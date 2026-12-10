@@ -1,7 +1,7 @@
 import { emptyState as v1Empty, foldEntry } from "./fold.js";
 import { emptyState as v4Empty, applyInPlace, opsOf, worldIdOf, DIALECT, VERSION } from "../../shared/protocol/fold.js";
 import { unNegZero } from "../../shared/protocol/round.js";
-import { canonRoles } from "../../shared/protocol/oldroles.js";
+import { canonRoles } from "../../shared/protocol/old-roles.js";
 import { encRaw as enc, encNameRaw as encName, dec, partSlot } from "../../shared/protocol/names.js";
 import { motionType } from "./shapes.js";
 import { qNorm, qRotate } from "../../shared/rot.js";
@@ -700,7 +700,7 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
   out["@world"] = repairWorld(w).c;
   for (const c of Object.values(out)) for (const [k, v] of Object.entries(c)) { const x = withoutAccounts(v); if (x !== v) c[k] = x; }
   for (const [id, c] of Object.entries(out)) { splitUnknown(c, col?.unknown && ((k, fields) => col.unknown.push({ component: k, id: dec(id) ?? id, fields, as: `${id} ${keyed("imported", k)}` }))); namespaceUnknown(c, ns); }
-  for (const [id, c] of Object.entries(out)) { unscalePivot(id, c, adjust); toSpec(id, c, adjust); for (const [k, v] of Object.entries(c)) c[k] = canonRoles(id, k, v); }   // as the fold reads it (#448 bot 1)
+  for (const [id, c] of Object.entries(out)) { unscalePivot(id, c, adjust); toSpec(id, c, adjust); for (const [k, v] of Object.entries(c)) c[k] = canonRoles(id, k, v); }
   return clone(out);
 }
 

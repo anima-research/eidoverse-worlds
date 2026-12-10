@@ -30,9 +30,10 @@ the other upload and connection limits. It also lists the settings that read `0`
 draw on a flat plane at y=0. The anima-research fork's `prod-serving` has that fix but lacks the sunflower maps and
 everything upstream added since July; don't start new servers on it.
 
-**Worlds that made their own `basic` or `guest` (upgrading past 2026-12-06).** From 2026-12-06, `basic` is the id of
-the bottom rung and `guest` is a reserved word. A world is **collided** if its log ever gave either id a rank as
-the world's own role, even if that role was deleted later. Its stored role words would now mean something else. A world whose role definitions
+**Worlds that made their own `basic`, `guest` or `member` (upgrading past 2026-12-06).** From 2026-12-06, `basic` is
+the id of the bottom rung and `guest` is a reserved word. Before that, from 2026-10-28, the bottom rung was called
+`member`. Until then, `member` was free for a world's own role. A world is **collided** if its log ever gave one of
+these ids a rank as the world's own role. This holds even if that role was deleted later. Its stored role words would now mean something else. A world whose role definitions
 were redacted is treated the same way, since they can't be checked. The server doesn't serve such a world. It says so
 at boot (`[boot] world "<name>" is NOT being served (PROTOCOL §7)`), and anyone its door would show it to is told why
 when they try to join. Nothing is deleted. Keep the directory as it is; you can ask the Eidoverse maintainers for an

@@ -5,7 +5,7 @@ import { isEntityId, isComponent, isIdentity, REDACTED } from "../fold.js";
 import { COMPONENTS, defOf, registered, baseOf, isNamespaced, outOfRange, rangeWords, YAW_LIMIT } from "../componentspec.js";
 import { partSlot } from "../names.js";
 import * as R from "../roles.js";
-import { canonRoles } from "../oldroles.js";
+import { canonRoles } from "../old-roles.js";
 import { graphemes, cleanText } from "../../text.js";
 import { mediaTier } from "../../mediasrc.js";
 import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS } from "../../particle_effects.js";
@@ -325,10 +325,17 @@ function schemaCheck(at, comp, v, { carry = false } = {}) {
   for (const [k, how] of Object.entries(def.clean ?? {})) if (typeof v[k] === "string") { const bad = cleanText(v[k], { lines: how === "lines" });
     if (bad) refuse("shape", `${at}.${k} ${bad.why}`, bad.fix); }
 }
+/** A written value as the fold will read it (member is basic in a role position); a role-defs naming both is refused, never
+ *  halved. The one write-time reading: the gate, a merge patch (writes.js) and a reaction's would-be value all go through it. */
+function writtenRoles(id, comp, v) {
+  if (id === "@world" && comp === "role-defs" && v && typeof v === "object" && !Array.isArray(v) && Object.hasOwn(v, "member") && Object.hasOwn(v, "basic"))
+    refuse("shape", "@world.role-defs names both member and basic: member is the basic role's earlier id, so the two are one role", "send basic alone");
+  return canonRoles(id, comp, v);
+}
 function effectCheck(s, id, act, h) {
   const c = s.entities[id]?.c ?? {}; const isObj = (x) => x && typeof x === "object" && !Array.isArray(x) && x !== REDACTED;
   const where = `reactions.${act}`;
-  const would = (comp, value) => { try { valueCheck(s, { id, comp, value: canonRoles(id, comp, value) }); }   // as the gate will write it
+  const would = (comp, value) => { try { valueCheck(s, { id, comp, value: writtenRoles(id, comp, value) }); }   // as the gate will write it
     catch (e) { if (!(e instanceof Refusal)) throw e; refuse(e.code, `${where} would set ${id}.${comp} to something the authority refuses: ${e.reason}`, e.fix, e.didYouMean ? { didYouMean: e.didYouMean } : undefined); } };
   if (h.kind !== "set" && h.kind !== "toggle") return;
   const { comp, field } = h.kind === "toggle" ? toggleOf(h) : { comp: h.component, field: h.field };
@@ -393,4 +400,4 @@ function bareYaw(yaw) {
   const within = (r) => +Math.atan2(Math.sin(r), Math.cos(r)).toFixed(4) || 0;
   refuse("shape", `yaw ${yaw} is past ±2π: a yaw is radians about +Y, not degrees`, `as degrees, ${yaw}° is yaw ${within(yaw * Math.PI / 180)}; as radians, the same heading is yaw ${within(yaw)}`);
 }
-export { bareYaw, isLookAt, isNum, nearMiss, restCheck, unknownKeys, valueCheck };
+export { bareYaw, isLookAt, isNum, nearMiss, restCheck, unknownKeys, valueCheck, writtenRoles };

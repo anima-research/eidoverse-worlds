@@ -104,22 +104,24 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["modlog merges role changes", "protocol/authority/moderation.js", "for (const o of opsQuiet(e)) if (o.id === \"@world\" && String(o.comp ?? \"\").startsWith(\"roles:\")) {", "for (const o of []) {", ["M9"]],
   ["modlog is for moderation powers", "protocol/authority/moderation.js", "modlog: (w, actor, a) => { const st = w.state(); if (!modHolder(st, actor) && roleOf(st, actor) !== \"owner\") refuse(", "modlog: (w, actor, a) => { const st = w.state(); if (false) refuse(", ["M9"]],
   ["guests rank by their guest role", "protocol/roles.js", "wc[`roles:${id}`].role : anon ? guestRoleOf(wc) : newcomer)?.id ?? BASE;", "wc[`roles:${id}`].role : anon ? BASE : newcomer)?.id ?? BASE;", ["M10", "R6"]],
-  // member is the basic role's earlier id (R 12-06): the fold reads it as basic (fold.js foldedValue → oldroles.js canonRoles)
+  // member is the basic role's earlier id (R 12-06): the fold reads it as basic (fold.js foldedValue → old-roles.js canonRoles)
   ["the fold reads member as basic", "protocol/fold.js", "    ent.c[comp] = foldedValue(id, comp, op.value); return;", "    ent.c[comp] = clone(op.value); return;", ["PL12", "PL16"]],
   ["entityBefore folds as the fold does", "protocol/authority/undo.js", "ent.c[o.comp] = foldedValue(id, o.comp, o.value);", "ent.c[o.comp] = clone(o.value);", ["PL12", "PL16"]],
-  ["a grant is a role position", "protocol/oldroles.js", "  if (id === \"@world\" && comp.startsWith(\"roles:\")) return \"role\" in v ? { ...v, role: one(v.role) } : v;\n", "", ["PL11", "PL12"]],
-  ["default-role is a role position", "protocol/oldroles.js", "  if (id === \"@world\" && comp === \"default-role\") return", "  if (false) return", ["PL11", "PL12"]],
-  ["a station's who is a role position", "protocol/oldroles.js", "if (comp === \"physics\" || comp === \"grabbable\" || comp === \"station\") return who(v);", "if (comp === \"physics\" || comp === \"grabbable\") return who(v);", ["PL12"]],
-  ["a reaction's who is a role position", "protocol/oldroles.js", "  if (comp === \"reactions\") return Object.fromEntries(", "  if (false) return Object.fromEntries(", ["PL12"]],
-  ["{roles} is a role position", "protocol/oldroles.js", "const rs = w.roles.map(one);", "const rs = w.roles;", ["PL11", "PL12", "PL16"]],
-  ["{roles} keeps basic once", "protocol/oldroles.js", "roles: rs.filter((r, i) => r !== \"basic\" || rs.indexOf(\"basic\") === i)", "roles: rs", ["PL11", "PL16"]],
-  ["a role-defs key is a role position", "protocol/oldroles.js", ".map(([k, d]) => [one(k), d]));", ".map(([k, d]) => [k, d]));", ["PL11", "PL12"]],
-  ["role-defs with member and basic: basic's entry wins", "protocol/oldroles.js", ".filter(([k]) => k !== \"member\" || !Object.hasOwn(v, \"basic\"))", ".filter(() => true)", ["PL16"]],
+  ["a grant is a role position", "protocol/old-roles.js", "  if (id === \"@world\" && comp.startsWith(\"roles:\")) return \"role\" in v ? { ...v, role: one(v.role) } : v;\n", "", ["PL11", "PL12"]],
+  ["default-role is a role position", "protocol/old-roles.js", "  if (id === \"@world\" && comp === \"default-role\") return", "  if (false) return", ["PL11", "PL12"]],
+  ["a station's who is a role position", "protocol/old-roles.js", "if (comp === \"physics\" || comp === \"grabbable\" || comp === \"station\") return who(v);", "if (comp === \"physics\" || comp === \"grabbable\") return who(v);", ["PL12"]],
+  ["a reaction's who is a role position", "protocol/old-roles.js", "  if (comp === \"reactions\") return Object.fromEntries(", "  if (false) return Object.fromEntries(", ["PL12"]],
+  ["{roles} is a role position", "protocol/old-roles.js", "const rs = w.roles.map(one);", "const rs = w.roles;", ["PL11", "PL12", "PL16"]],
+  ["{roles} keeps basic once", "protocol/old-roles.js", "roles: rs.filter((r, i) => r !== \"basic\" || rs.indexOf(\"basic\") === i)", "roles: rs", ["PL11", "PL16"]],
+  ["a role-defs key is a role position", "protocol/old-roles.js", ".map(([k, d]) => [one(k), d]));", ".map(([k, d]) => [k, d]));", ["PL11", "PL12"]],
+  ["role-defs with member and basic: basic's entry wins", "protocol/old-roles.js", ".filter(([k]) => k !== \"member\" || !Object.hasOwn(v, \"basic\"))", ".filter(() => true)", ["PL16"]],
   ["the moderation log reads a grant as the fold does", "protocol/authority/moderation.js", "const v = canonRoles(o.id, o.comp, o.value);", "const v = o.value;", ["PL20"]],
   ["a write naming member stores basic", "protocol/authority/gate.js", "if (op.op === \"set\" && \"value\" in op) op.value = writtenRoles(op.id, op.comp, op.value);", "", ["PL11", "PL28"]],
-  ["a role-defs naming member and basic is refused", "protocol/authority/gate.js", "Object.hasOwn(v, \"member\") && Object.hasOwn(v, \"basic\"))", "false)", ["PL28"]],
+  ["a role-defs naming member and basic is refused", "protocol/authority/checks.js", "Object.hasOwn(v, \"member\") && Object.hasOwn(v, \"basic\"))", "false)", ["PL28", "PL29"]],
   ["a merge patch reads member as basic before it merges", "protocol/authority/writes.js", "merge7396(e.c[a.component], writtenRoles(a.id, a.component, a.value))", "merge7396(e.c[a.component], a.value)", ["PL27"]],
-  ["a reaction's would-be value is checked as the gate will write it", "protocol/authority/checks.js", "valueCheck(s, { id, comp, value: canonRoles(id, comp, value) })", "valueCheck(s, { id, comp, value })", ["PL11"]],
+  ["a reaction's would-be value is checked as the gate will write it", "protocol/authority/checks.js", "valueCheck(s, { id, comp, value: writtenRoles(id, comp, value) })", "valueCheck(s, { id, comp, value })", ["PL11", "PL29"]],
+  ["a reaction's would-be role-defs is refused as the gate refuses it", "protocol/authority/checks.js", "valueCheck(s, { id, comp, value: writtenRoles(id, comp, value) })", "valueCheck(s, { id, comp, value: canonRoles(id, comp, value) })", ["PL29"]],
+  ["REDACTED folds as itself", "protocol/fold.js", "(v === REDACTED ? v : canonRoles(id, comp, clone(v)))", "canonRoles(id, comp, clone(v))", ["PL30"]],
   ["isRoleId: reserved ids", "protocol/roles.js", "(typeof x === \"string\" && CUSTOM_ID.test(x) && !RESERVED_IDS.has(x))", "(typeof x === \"string\" && CUSTOM_ID.test(x))", ["PL11"]],
   ["role-defs: reserved keys", "protocol/roles.js", "if (RESERVED_IDS.has(id)) return bad(\"shape\"", "if (false) return bad(\"shape\"", ["PL11"]],
   // a stored reserved id (guest) is never a role, and a who naming it admits owners only (fail closed)
@@ -138,6 +140,10 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a badge names a role by its label", "protocol/roles.js", "text: roleLabel(null, p.role, p.name ?? p.role)", "text: (p.name ?? p.role).toLowerCase()", ["P4"]],
   ["no id is held for built-ins to come (§7)", "protocol/roles.js", "if (RESERVED_IDS.has(id)) return bad(\"shape\", ", "if (RESERVED_IDS.has(id) || id === \"admin\") return bad(\"shape\", ", ["PL57"]],
   ["a collided role-defs is custom-shaped", "protocol/roles.js", "export const customShaped = (d) => isObj(d) && Number.isInteger(d.rank) && d.rank >= 1 && d.rank <= 254;", "export const customShaped = (d) => false;", ["PL26"]],
+  ["a custom shape starts at rank 1 (basic's own 0 is no collision)", "protocol/roles.js", "d.rank >= 1 && d.rank <= 254;", "d.rank >= 0 && d.rank <= 254;", ["PL26"]],
+  ["a custom shape ends at rank 254 (owner's 255 is no custom rank)", "protocol/roles.js", "d.rank >= 1 && d.rank <= 254;", "d.rank >= 1 && d.rank <= 255;", ["PL26"]],
+  ["a custom member from before 10-28 collides", "protocol/roles.js", "  member: Object.freeze({ since: \"2026-10-28\", now: \"a name for the lowest built-in role\" }),", "", ["PL26"]],
+  ["each colliding id is said with its own meaning", "../server/collided.ts", "const now = own.map((id) => `'${id}' has been ${(COLLIDING as any)[id]?.now ?? \"a word with another meaning\"}`);", "const now = [`'${own[0]}' has been ${(COLLIDING as any)[own[0]]?.now}`];", ["PL31"]],
   ["translation: v1 visitor and member are written basic", "../tools/import-v1/translate-v1.js", ": r && (r.role === \"visitor\" || r.role === \"member\") ? { ...r, role: \"basic\" } : r; }", ": r; }", ["T1", "T3"]],
   // S5, S6
   ["translation: the v1 projection reads a who as the fold does", "../tools/import-v1/translate-v1.js", " for (const [k, v] of Object.entries(c)) c[k] = canonRoles(id, k, v); }", " }", ["T5"]],
@@ -755,9 +761,11 @@ const cases: Case[] = [
       const wc = { "role-defs": { dj: { name: "DJ", rank: 150 }, builder: { name: "Maker" } } };
       return [RL.roleWords(wc, "dj"), RL.roleWords(wc, "builder"), RL.roleWords(wc, "moderator"), RL.roleWords(null, "basic"), RL.roleWords(null, "crew", "Crew")]; },
     good: (o) => JSON.stringify(o) === '["the DJ role","the Maker role","the moderator role","the basic role","the Crew role"]' },
-  { id: "PL26", what: "a collided log is read per op from a raw role-defs value: basic or guest with a custom rank (1–254) collides; admin, a built-in edit of basic (no rank) and a custom crew don't (PROTOCOL §7)", run() {
-      const c = (v: any) => RL.collidingIn?.(v); return [c({ basic: { name: "Crew", rank: 150 } }), c({ guest: { name: "G", rank: 50 } }), c({ admin: { name: "A", rank: 200 } }), c({ basic: { name: "Camper", can: { fly: true } }, member: { name: "M" } }), c({ crew: { name: "C", rank: 150 } })]; },
-    good: (o) => JSON.stringify(o) === '[["basic"],["guest"],[],[],[]]' },
+  { id: "PL26", what: "a collided log is read per op from a raw role-defs value: basic, guest or member (a custom id before 10-28) with a custom rank (1–254, both ends) collides; member at the built-in's own rank 0 doesn't; admin, a built-in edit of basic (no rank, or its own rank 0), rank 255, and a custom crew don't (PROTOCOL §7)", run() {
+      const c = (v: any) => RL.collidingIn?.(v), b = (rank: number) => c({ basic: { name: "Camper", rank } });
+      return [c({ basic: { name: "Crew", rank: 150 } }), c({ guest: { name: "G", rank: 50 } }), c({ member: { name: "Regular", rank: 120 } }), c({ member: { name: "Regular", rank: 0 } }), c({ admin: { name: "A", rank: 200 } }), c({ basic: { name: "Camper", can: { fly: true } }, member: { name: "M" } }), c({ crew: { name: "C", rank: 150 } }),
+        b(0), b(1), b(254), b(255)]; },
+    good: (o) => JSON.stringify(o) === '[["basic"],["guest"],["member"],[],[],[],[],[],["basic"],["basic"],[]]' },
   // Basil's second review of #448: a merge patch naming member does what the fold says it means; both ids at once is refused
   { id: "PL27", what: "a merge: true patch of role-defs naming member edits the basic role (the patch reads member as basic before the merge, as the fold would): basic's name changes and no member key is stored", run(s) { cast(s);
       const before = show(set(s, "olive", "role-defs", { basic: { name: "Camper" } }));
@@ -770,6 +778,22 @@ const cases: Case[] = [
       const patch = s.call("olive", "set", { id: "@world", component: "role-defs", value: { member: { name: "Crew" }, basic: { name: "B" } }, merge: true });
       return { whole: show(whole), patch: show(patch), name: s.w().state().entities["@world"].c["role-defs"]?.basic?.name }; },
     good: (o) => [o.whole, o.patch].every((t) => /^refused shape: .*member and basic/.test(t)) && o.name === "Camper" },
+  // Neon's first review of #448: write time agrees with fire time; REDACTED keeps its identity; every colliding id is explained
+  { id: "PL29", what: "a reaction that would set role-defs naming both member and basic is refused when it is written, as the gate would refuse it when it fires (never accepted, then refused at fire time)", run(s) { cast(s);
+      const r = set(s, "olive", "reactions", { fix: { kind: "set", component: "role-defs", value: { member: { name: "M" }, basic: { name: "B" } } } });
+      return { r: show(r), stored: "reactions" in s.w().state().entities["@world"].c }; },
+    good: (o) => /^refused shape: reactions\.fix would set @world\.role-defs .*member and basic/.test(o.r) && o.stored === false },
+  { id: "PL30", what: "the fold's REDACTED is itself after foldedValue in every role position (default-role, role-defs, roles:*, grabbable, reactions): readers test it by identity", run() {
+      return ["default-role", "role-defs", "roles:u-aaaaaaaaaaaaaaaaaaaa"].map((c) => F.foldedValue("@world", c, F.REDACTED) === F.REDACTED)
+        .concat(["grabbable", "reactions", "physics"].map((c) => F.foldedValue("ball", c, F.REDACTED) === F.REDACTED)); },
+    good: (o) => o.every((x: boolean) => x === true) && o.length === 6 },
+  { id: "PL31", what: "a collided world's reason names every id it made its own, each with what it has meant since (guest alone, basic and guest together), and a redacted role-defs is said too; every colliding id carries its day and words", async run() {
+      const C = await import(TREE + "server/collided.ts");
+      return { guest: C.collidedWhy(["guest"]), both: C.collidedWhy(["basic", "guest"]), red: C.collidedWhy([C.REDACTED_ID, "basic"]),
+        each: RL.COLLIDING_IDS.map((id: string) => { const w = RL.COLLIDING?.[id]; return !!w && /^\d{4}-\d\d-\d\d$/.test(w.since) && C.collidedWhy([id]).includes(`'${id}' has been ${w.now}`); }) }; },
+    good: (o) => o.guest === "Before 2026-12-06 it made its own role called 'guest'. Since then, 'guest' has been a reserved word, so the roles this world saved can't be read safely."
+      && o.both === "Before 2026-12-06 it made its own roles called 'basic' and 'guest'. Since then, 'basic' has been the name of the lowest built-in role and 'guest' has been a reserved word, so the roles this world saved can't be read safely."
+      && /^Before 2026-12-06 it made its own role called 'basic'\. .* A change to its roles was redacted from its log/.test(o.red) && o.each.length === 3 && o.each.every(Boolean) },
   { id: "PL57", what: "a world's own admin is just its role (no id is held for built-ins to come, §7): defined at rank 150 with build, its holder ranks 150 and a who naming it admits them, a stranger not", run() {
       const a = session(); a.call("olive", "create-world", { title: a.name }); const def = show(set(a, "olive", "role-defs", { admin: { name: "Admin", rank: 150, can: { build: true } } })); role(a, "ada", { role: "admin" });
       a.call("olive", "create", { id: "desk", model: "crate", components: { grabbable: { who: "admin" } }, place: { at: [0, 0] } }); const st = a.w().state();
@@ -793,13 +817,6 @@ const cases: Case[] = [
       const st = F.fold(r.out), c = st.entities?.[Object.keys(st.entities).find((k) => k.includes("ball")) ?? ""]?.c;
       return { div: r.stats.divergences, first: r.stats.firstDivergence, who: [c?.grabbable?.who, c?.station?.who, c?.reactions?.pull?.who], raw: r.out.some((e: any) => e.kind === "change" && JSON.stringify(e).includes('"member"')) }; },   // a change's ops; the imported request keeps the v1 args as written
     good: (o) => o.div === 0 && JSON.stringify(o.who) === '["basic",{"roles":["basic","builder"]},"basic"]' && o.raw === false },
-  { id: "T4", what: "translation never meets a custom basic or guest: v1 has no role-defs, and its fold keeps a grant naming either at the person's role before, so the translated world grants neither", async run() {
-      const V1 = await import(TREE + "tools/import-v1/fold.js"); const st = V1.emptyState();
-      const g = (id: string, role: string) => V1.foldEntry(st, { verb: "grant", actor: "olive", args: { id, role } });
-      g("olive", "owner"); g("gil", "guest"); g("bas", "basic"); g("vic", "visitor"); g("vic", "guest");
-      const w = TV1.project(st)["@world"]; const at = (who: string) => w[Object.keys(w).find((k) => k.startsWith("roles:") && k.includes(who)) ?? ""]?.role;
-      return { old: [st.roles.gil?.role, st.roles.bas?.role, st.roles.vic?.role], now: [at("gil"), at("bas"), at("vic")], defs: "role-defs" in w }; },
-    good: (o) => JSON.stringify(o.old) === '["builder","builder","visitor"]' && JSON.stringify(o.now) === '["builder","builder","basic"]' && o.defs === false },
   // ---- W: `who` names what it admits (recut item 8; house: "who as rank is a corner"): a role id (that rank or above, as
   // before), {permission} (anyone holding it, whatever the role is called) or {roles} (exactly those roles) ----
   { id: "W1", what: "who {permission: build} on a grabbable: a crew holder with build picks it up, a moderator holds build too, the basic role can't", run(s) { cast(s, { crew: true });

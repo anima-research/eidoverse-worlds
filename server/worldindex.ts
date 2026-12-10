@@ -7,8 +7,8 @@ import { modLogAt } from "./custody.ts";
 import { readLogBytes } from "./durable.ts";
 import { directoryFor } from "./directory.ts";
 import { recogniseOwner, type OldOwner, type Recognised } from "./ownerrecognise.ts";
-import { opsOf } from "../shared/protocol/fold.js";
-import { canonRoles } from "../shared/protocol/oldroles.js";
+import { opsOf, redactedOpsIn, REDACTED } from "../shared/protocol/fold.js";
+import { canonRoles } from "../shared/protocol/old-roles.js";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { runOneShot } from "./oneshot.ts";
 import { collidedBy } from "./collided.ts";
@@ -89,24 +89,29 @@ function read(name: string, sweeping: boolean): IndexEntry {
   return e;
 }
 
-const DOOR_LINE = /"id"\s*:\s*"@world"/;
+const DOOR_LINE = /"id"\s*:\s*"@world"/, REDACTION_LINE = /"kind"\s*:\s*"redaction"/;
 const isDoorComp = (k: unknown) => typeof k === "string" && (k === "access" || k === "default-role" || k === "role-defs" || k.startsWith("roles:"));
-/** The door (null when the log or moderator log can't be read) and the collided ids, which survive an unreadable moderator log. */
+/** The door (null when the log or moderator log can't be read) and the collided ids, which survive an unreadable moderator log.
+ *  It reads @world's door lines and every redaction, and a redacted door value reads as the fold reads it (§12). */
 function readDoor(d: string): { door: DoorRead | null; collided: string[] } {
-  const wc: Record<string, any> = {}, collided = new Set<string>();
+  const wc: Record<string, any> = {}, collided = new Set<string>(), held: any[] = [];   // held: the lines read, by seq (sparse)
   try {
-    for (const line of readLogBytes(path.join(d, "world.jsonl"), { cut: false }).toString("utf8").split("\n")) {
-      if (!line || !(DOOR_LINE.test(line) || line.includes("\\u"))) continue;   // a \u escape could spell @world or role-defs (PROTOCOL §7)
-      let e: any; try { e = JSON.parse(line); } catch { continue; }
-      if (e?.kind !== "change") continue;
-      for (const id of collidedBy(e)) collided.add(id);
-      let ops: any[] = []; try { ops = opsOf(e); } catch { continue; }
-      for (const o of ops) {
-        if (o?.id !== "@world" || !isDoorComp(o.comp)) continue;
-        if (o.op === "set" && o.value && typeof o.value === "object") wc[o.comp] = canonRoles("@world", o.comp, o.value);   // as the fold reads it (an old member is basic)
+    readLogBytes(path.join(d, "world.jsonl"), { cut: false }).toString("utf8").split("\n").forEach((line, seq) => {
+      if (!line || !(DOOR_LINE.test(line) || REDACTION_LINE.test(line) || line.includes("\\u"))) return;   // a \u escape could spell @world or role-defs (PROTOCOL §7)
+      try { held[seq] = JSON.parse(line); } catch { } });
+    const redacted = redactedOpsIn(held);
+    held.forEach((e, seq) => {
+      if (e?.kind !== "change") return;
+      let ops: any[] = []; try { ops = opsOf(e); } catch { return; }
+      ops.forEach((o, i) => {
+        if (o?.id !== "@world" || !isDoorComp(o.comp)) return;
+        const red = o.op === "set" && redacted(seq, e, i, o);
+        for (const id of collidedBy(o, red)) collided.add(id);
+        if (o.op === "set" && red) wc[o.comp] = REDACTED;
+        else if (o.op === "set" && o.value && typeof o.value === "object") wc[o.comp] = canonRoles("@world", o.comp, o.value);   // as the fold reads it (an old member is basic)
         else if (o.op === "delete") delete wc[o.comp];
-      }
-    }
+      });
+    });
   } catch { return { door: null, collided: [] }; }
   let mod: any[] | null = null; try { mod = modLogAt(path.join(d, "world.mod.jsonl")).mod; } catch { }
   return { door: mod ? { wc, mod } : null, collided: [...collided].sort() };

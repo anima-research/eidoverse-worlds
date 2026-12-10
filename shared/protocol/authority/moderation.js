@@ -1,6 +1,6 @@
 import { isIdentity } from "../fold.js";
 import * as R from "../roles.js";
-import { canonRoles } from "../oldroles.js";
+import { canonRoles } from "../old-roles.js";
 import { CTX } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { isE, opsQuiet } from "./storage.js";

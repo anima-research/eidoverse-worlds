@@ -759,6 +759,12 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
   fs.writeFileSync(path.join(PW, "crewmod", "world.jsonl"), [GENESIS, set("role-defs", { basic: { name: "Crew", rank: 150 } })].join("\n") + "\n");
   fs.mkdirSync(path.join(PW, "red"), { recursive: true });   // a redacted role-defs keeps id and comp; its value is a commitment
   fs.writeFileSync(path.join(PW, "red", "world.jsonl"), [GENESIS, JSON.stringify({ kind: "change", op: "set", body: { id: "@world", comp: "role-defs", commitment: "sha256:" + "0".repeat(64) } })].join("\n") + "\n");
+  // a redaction not yet rewritten into its target's line (§12): the target still holds its value, and the fold reads it redacted
+  const redaction = (...seqs: number[]) => JSON.stringify({ kind: "redaction", body: { values: seqs.map((seq) => ({ seq })) } });
+  fs.mkdirSync(path.join(PW, "redn"), { recursive: true });
+  fs.writeFileSync(path.join(PW, "redn", "world.jsonl"), [GENESIS, set("role-defs", { crew: { name: "Crew", rank: 150 } }), redaction(1)].join("\n") + "\n");
+  fs.mkdirSync(path.join(PW, "redacc"), { recursive: true });
+  fs.writeFileSync(path.join(PW, "redacc", "world.jsonl"), [GENESIS, set("access", { join: "listed" }), redaction(1)].join("\n") + "\n");
   fs.mkdirSync(path.join(PW, "keep"), { recursive: true });
   const caseless = fs.existsSync(path.join(PW, "KEEP"));
   const code = `const A = await import(${JSON.stringify(new URL("../../server/access.ts", import.meta.url).href)});
@@ -781,7 +787,8 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
       fsx.cpSync(pa.join(WD, "gone"), pa.join(WD, "late"), { recursive: true }); cp.execFileSync("touch", ["-r", ref, WD]); const late = opens("late");
       const fk = await L.forkWorld(new Wd.World("adm").log, "adm-fork", ada), defsOf = (n) => new Wd.World(n).log.live.state().entities["@world"].c["role-defs"];
       out.collided = { crewed: await told("crewed"), why: (await A.toldOf("crewed", as)).ids, hidden: await told("crewhid"), gone: await told("gone"), plain: await told("plain"), adm: await told("adm"),
-        esc: await told("esc"), red: await told("red"), late, listed: IX.collidedWorlds().map((x) => x.name),
+        esc: await told("esc"), red: await told("red"), late, redWhy: (await A.toldOf("red", as)).ids, redn: await told("redn"), rednWhy: (await A.toldOf("redn", as)).ids,
+        redacc: A.doorFor("redacc")?.wc?.access ?? null, listed: IX.collidedWorlds().map((x) => x.name),
         open: { crewed: opens("crewed"), gone: opens("gone"), esc: opens("esc"), plain: opens("plain"), adm: opens("adm") },
         fork: fk.ok ? { adm: defsOf("adm")?.admin, copy: defsOf("adm-fork")?.admin } : fk.err }; }
     for (const [k, until] of [["ended", now - 1000], ["live", now + 600_000]]) {
@@ -801,7 +808,9 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
       && ["crewed", "gone", "esc"].every((n) => /can't open on this server/.test(c.open?.[n] ?? "")) && c.open?.plain === "open" && c.open?.adm === "open",
       "B7c a collided log isn't served: a stranger is told why (an invite-only one stays unavailable) and World refuses it, a deleted custom basic still counts; a custom crew and a world's own admin load", c ?? r.stderr.toString().slice(-400));
     ok(clean && c?.esc === "collided", "B7c a custom basic whose line spells @world and role-defs with \\u escapes is still collided (the index parses any line with \\u)", c?.esc);
-    ok(clean && c?.red === "collided", "B7c a redacted role-defs can't be checked, so it counts as collided", c?.red);
+    ok(clean && c?.red === "collided" && JSON.stringify(c.redWhy) === '["(redacted)"]', "B7c a redacted role-defs can't be checked, so it counts as collided, and its reason says it was redacted", [c?.red, c?.redWhy]);
+    ok(clean && c?.redn === "collided" && JSON.stringify(c.rednWhy) === '["(redacted)"]', "B7c a role-defs named by a redaction whose line wasn't rewritten yet counts as collided too: the index reads redactions with the fold's parser", [c?.redn, c?.rednWhy]);
+    ok(clean && JSON.stringify(c?.redacc) === '{"redacted":true}', "B7c an unloaded world's door reads a redacted access as the fold does (absent(redacted), §12; not the value it held)", c?.redacc);
     ok(clean && /can't open on this server/.test(c?.late ?? ""), "B7c a collided world copied in within the listing's 2 s (the directory's mtime put back) is still refused: a listing miss for a directory that exists relists", c?.late);
     ok(clean && c?.listed?.includes("crewmod"), "B7c a collided world whose moderator log can't be read is still on the index's collided list (the boot notice names it)", c?.listed);
     ok(clean && admin(c?.fork?.adm) && admin(c?.fork?.copy), "B7c a world's own admin role forks: the copy keeps it, rank 150 with build", c?.fork); }

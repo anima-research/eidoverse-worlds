@@ -1005,10 +1005,11 @@ keeps `basic`'s entry and drops `member`'s. So nothing reading folded state sees
 patch is read so before it merges, and a `role-defs` write naming both is refused. A stored `guest` is no role,
 even in an old `role-defs`, and a `who` naming it admits owners only.
 
-A log is **collided** when any `set` of `@world.role-defs` in it gives `basic`
-or `guest` a custom shape (an integer `rank` 1–254), even if that role was later
-deleted. Before 12-06 a world could make its own role by either id, since
-`basic` was free and `guest` not yet reserved. Its stored role words now read
+A log is **collided** when any `set` of `@world.role-defs` in it gives `basic`,
+`guest` or `member` a custom shape (an integer `rank` 1–254). This holds even if
+that role was later deleted. Each of these ids was once free for a world's own
+role. Before 12-06, `basic` was free and `guest` was not yet reserved. Before
+10-28, `member` was free; from then until 12-06 it was the lowest built-in role. Its stored role words now read
 with another meaning, and nothing in the log marks when that meaning changed
 (the case §10's versioning rule names). A collided log is detected per op, on
 the raw entries, so the fold and its digests don't change. A redacted
@@ -1433,7 +1434,7 @@ them, and the suite holds them to it), not part of conformance.
   and is diagnosed `commitment-unredacted` naming its line. Nothing else follows:
   writes go on, and restoring the line is the operator's to do.
 - Redacting a `@world.role-defs` value makes the world collided for good (§7):
-  it can no longer be checked for a custom `basic` or `guest`.
+  it can no longer be checked for a custom `basic`, `guest` or `member`.
 
 ## 13. Genesis and governance
 

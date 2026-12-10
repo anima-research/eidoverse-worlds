@@ -3,8 +3,6 @@ import { cowState, applyCow, checkIJSON, isEntityId, isComponent, jcs, utf8Len, 
 import { PERSON_ID } from "../ids.js";
 import { COMPONENTS, defOf, baseOf, statusOf, canonicalName } from "../componentspec.js";
 import * as R from "../roles.js";
-import { canonRoles } from "../oldroles.js";
-import { isObj } from "../is.js";
 const { lockWord } = R;
 import { unNegZero } from "../round.js";
 import { CTX, UP } from "./ctx.js";
@@ -17,7 +15,7 @@ import { whoWords } from "../roles.js";
 import { installCheck, particlesCheck, pauseOnly, pausedBy, scriptRights, sponsorOf } from "./scripts.js";
 import { vacateWhy, vacatesFor } from "./occupants.js";
 import { capacityCheck } from "./capacity.js";
-import { colliderRules, restCheck, valueCheck, zoneRules } from "./checks.js";
+import { colliderRules, restCheck, valueCheck, writtenRoles, zoneRules } from "./checks.js";
 const guess = (...a) => UP.guess(...a);
 const occupyRights = (...a) => UP.occupyRights(...a);
 const serverWritten = (...a) => UP.serverWritten(...a);
@@ -58,12 +56,6 @@ function writeRateOf(w, actor, ms) {
 }
 export const REPAIR_COMP = (c) => c === "access" || c === "default-role" || c === "role-defs" || (typeof c === "string" && c.startsWith("roles:"));
 const operatorRepairs = (who, op) => !!CTX.operator && CTX.operator === who.actor && !who.cap && op.id === "@world" && REPAIR_COMP(op.comp) && (op.op === "set" || op.op === "delete");
-/** A written value as the fold will read it (member is basic in a role position); a role-defs naming both is refused, never halved (#448). */
-function writtenRoles(id, comp, v) {
-  if (id === "@world" && comp === "role-defs" && isObj(v) && Object.hasOwn(v, "member") && Object.hasOwn(v, "basic"))
-    refuse("shape", "@world.role-defs names both member and basic: member is the basic role's earlier id, so the two are one role", "send basic alone");
-  return canonRoles(id, comp, v);
-}
 function admit(w, st, who, ops) {
   const { actor, cap } = who;
   if (rated(cap)) rateCheck(w, actor);
