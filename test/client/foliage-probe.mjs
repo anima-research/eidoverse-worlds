@@ -16,7 +16,7 @@ import { launchBrowser, ownedWorld, checker, drawn } from '../harness/probe-harn
 import { GPU_GONE_EXPR, beyondGpuNoise } from '../harness/gpu-noise.ts';
 
 const { check, na, done } = checker();
-let pageMs = null;   // the page's own time, on the last line: the only one a passing suite shows in the gate log (its limit is 200 s)
+let pageMs = null;   // the page's own time, on the last line: the only one a passing suite shows in the gate log (its limit is 120 s)
 const world = await ownedWorld({});
 // Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser, page } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
@@ -41,7 +41,7 @@ try {
     const { THREE, scene, renderer } = await import('./lib/core.js');
     const { prepareObject } = await import('./lib/render/materials.js');
     const F = await import('./lib/vegetation/foliage.js');
-    const { renderAside } = await import('./lib/render/render.js');
+    const { renderAside, setWorldHold } = await import('./lib/render/render.js');
     // leaf texture: vertical leaflets — solid (255), a 1-texel 50% rim, see-through gaps (0)
     const N = 64, px = new Uint8Array(N * N * 4);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -69,24 +69,18 @@ try {
     cam.position.set(0.3, 50, -193); cam.lookAt(0.3, 50, -200); cam.updateMatrixWorld(true);
     const W = 320, H = 180;
     const rt = new THREE.RenderTarget(W, H, { type: THREE.UnsignedByteType });
-    // each shot renders the canopy alone, on a stage with fixed lights: no sky, environment, fog or sun of the live world,
-    // which go on changing while the probe waits for the cores. macOS CI read 63980 bytes different (the canopy's whole
-    // area) with every mesh drawn on the first try, twice (runs 47742616486, 47768021477); the control row below tells
-    // such drift apart from a real restore bug. The world scene keeps root between shots (overdraw, raycasts, warms).
+    // each shot renders the canopy alone on a fixed-light stage, not the live world, whose sky and sun move (commit 1fe58db57)
     const stage = new THREE.Scene(), key = new THREE.DirectionalLight(0xffffff, 2);
     key.position.set(1, 2, 3); stage.add(new THREE.AmbientLight(0xffffff, 0.5), key, key.target);
     let frames = 0; const tick = () => { frames++; if (ticking) requestAnimationFrame(tick); }; let ticking = true; requestAnimationFrame(tick);
-    // a shot is read only from a render that drew every visible canopy mesh in view. compileAsync resolving doesn't mean
-    // each pipeline is ready: on WebGL with a real GPU (KHR_parallel_shader_compile: macOS's Metal) three skips a draw
-    // whose program is still linking (Renderer._renderObjectDirect: pipelines.isReady), so a shot could miss leaves
-    // (water-cross WP7 saw exactly that on a Windows host forced to WebGL). Each try after the first waits a frame; 20 tries
-    // or 10 s at most, so the whole page evaluate stays inside its 120 s (macOS CI run 47762451849: 120 tries a shot
-    // pinned the page with no evidence); tries 0 = never complete, `missing` names what never drew, and the shot's rows are red
+    // a shot is read only from a render that drew every canopy mesh in view (a real GPU skips a draw whose program is still
+    // linking: commit 21aa39125); 20 tries or 10 s, a frame apart. tries 0 = never complete, and `missing` names what never drew
     const be = renderer.backend, draw0 = be.draw; let drew = null;
     be.draw = function (ro, info) { if (drew) drew.add(ro.object); return draw0.call(this, ro, info); };
     const shot = async () => { stage.add(root); try { return await shotOnStage(); } finally { scene.add(root); } };
     const shotOnStage = async () => {
-      await renderer.compileAsync(stage, cam);
+      // rt is bound only for the compile's synchronous start (it reads the target then): a page frame unbinds a stale one
+      renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(stage, cam); renderer.setRenderTarget(null); await compiled;
       const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
       const want = []; root.traverseVisible((o) => { if (o.isMesh && o.material.visible !== false && fr.intersectsObject(o)) want.push(o); });
       const label = (o) => o.userData.foliageCore ? `core${leaves.indexOf(o.parent)}` : o === glass ? 'glass' : `leaf${leaves.indexOf(o)}`;
@@ -112,10 +106,14 @@ try {
     F.setFoliageMode('soft');
     const gap = frames - f1;
     const soft2 = pixels ? await shot() : null;
-    // the control: soft → the same number of frames → soft, with no fast between. Different = drift (the picture moved
-    // with time alone), and restore's verdict can't be read from this host; identical = restore's diff is the round trip's
-    const f3 = frames; while (frames - f3 < gap) await new Promise((f) => requestAnimationFrame(f));
-    const softC = pixels ? await shot() : null;
+    // the control: soft → the same number of frames → soft, no fast between (different = the picture moved with time alone).
+    // The world pass is held for those frames: the stage doesn't see it, and on SwiftShader it is most of a frame's cost
+    let softC = null, gapMs = 0;
+    if (pixels) {
+      const f3 = frames, g0 = performance.now(); setWorldHold(true);
+      try { while (frames - f3 < gap) await new Promise((f) => requestAnimationFrame(f)); } finally { setWorldHold(false); }
+      gapMs = Math.round(performance.now() - g0); softC = await shot();
+    }
     ticking = false;
     delete be.draw;   // the backend's own draw (a prototype method) again
     // THE CLONE PATH (review 2, H1): a loaded prototype is prepared without foliage, every placement is a skeletonClone
@@ -156,11 +154,11 @@ try {
     const autoEff = F.foliageEffective();
     scene.remove(root);
     const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);
-    return { ms: Math.round(performance.now() - T0), reg, fastDbg, soft1, fast, soft2, softC, gap, odSoft: odSoft?.byTag?.canopy, odFast: odFast?.byTag?.canopy, glassUntouched, hits, autoEff, protoCores, cloneFast, cloneHits, cloneSoft, culledAtCompile, soft0: THREE.LessEqualDepth, gone };
-  }, pixels), new Promise((_, rej) => setTimeout(() => rej(new Error('page pinned 200 s')), 200000))]);   // 200 s: the control doubles the fast wait (35-50 s a page here)
+    return { ms: Math.round(performance.now() - T0), reg, fastDbg, soft1, fast, soft2, softC, gap, gapMs, odSoft: odSoft?.byTag?.canopy, odFast: odFast?.byTag?.canopy, glassUntouched, hits, autoEff, protoCores, cloneFast, cloneHits, cloneSoft, culledAtCompile, soft0: THREE.LessEqualDepth, gone };
+  }, pixels), new Promise((_, rej) => setTimeout(() => rej(new Error('page pinned 120 s')), 120000))]);
   pageMs = r.ms;
   const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n; };
-  console.log(`  registered ${JSON.stringify(r.reg)} | fast ${JSON.stringify(r.fastDbg)} | overdraw canopy soft ${JSON.stringify(r.odSoft)} fast ${JSON.stringify(r.odFast)} | hits ${r.hits.length} | shot tries soft/fast/soft ${[r.soft1, r.fast, r.soft2].map((x) => x ? `${x.tries} (${x.want} meshes)` : 'n/a').join(' / ')} | control gap ${r.gap} frames | page ${r.ms} ms`);
+  console.log(`  registered ${JSON.stringify(r.reg)} | fast ${JSON.stringify(r.fastDbg)} | overdraw canopy soft ${JSON.stringify(r.odSoft)} fast ${JSON.stringify(r.odFast)} | hits ${r.hits.length} | shot tries soft/fast/soft ${[r.soft1, r.fast, r.soft2].map((x) => x ? `${x.tries} (${x.want} meshes)` : 'n/a').join(' / ')} | control gap ${r.gap} frames in ${r.gapMs} ms | page ${r.ms} ms`);
   check('qualify: the 6 leaf planes register, the glass does not', r.reg.meshes === 6 && r.glassUntouched, JSON.stringify(r.reg));
   check('fast: every leaf shows its warmed core', r.fastDbg.showing === 6, JSON.stringify(r.fastDbg));
   const dev = JSON.stringify({ pre, gone: r.gone, platform: process.platform });
@@ -168,13 +166,17 @@ try {
   else check('device: gone before the probe\'s own code, on win32 WebGPU (the runner\'s loss, the header says why; the pixel rows below are n/a)', pre.gone && pre.webgpu, dev);
   const ROWS = ['control: soft → the same frames → soft, no fast between, is byte-identical (time alone moves nothing, so restore\'s verdict reads the round trip)', 'restore: soft → fast → soft is byte-identical', 'look: fast changes < 1% of the canopy\'s pixels (these planes sort back-to-front, so correct two-pass = blend; 0 measured)', 'fill: fast ≈ one solid layer per covered pixel plus rims (≤ 1.5; soft pays every layer)'];
   if (pixels) {
-    const tries = [r.soft1.tries, r.fast.tries, r.soft2.tries], whole = tries.every((t) => t > 0), seen = `tries soft/fast/soft ${tries.join('/')} of ${r.soft1.want}/${r.fast.want}/${r.soft2.want} meshes; never drawn ${JSON.stringify([r.soft1.missing, r.fast.missing, r.soft2.missing])}; ms ${[r.soft1.ms, r.fast.ms, r.soft2.ms].join('/')}`;
+    // a shot counts only if the read is the whole target and shows the canopy: an empty or black read would make every
+    // comparison below identical, so control, restore and look would pass on a stage that drew nothing
+    const lit = (x) => x.px.length === 320 * 180 * 4 ? x.px.reduce((n, v, i) => n + (i % 4 === 0 && v + x.px[i + 1] + x.px[i + 2] > 60 ? 1 : 0), 0) : -1;
+    const shots = [r.soft1, r.fast, r.soft2, r.softC], litPx = shots.map(lit), drawn = shots.every((x, i) => x.tries > 0 && litPx[i] > 1000);
+    const seen = `tries soft/fast/soft/soft ${shots.map((x) => x.tries).join('/')} of ${shots.map((x) => x.want).join('/')} meshes; lit px ${litPx.join('/')}; never drawn ${JSON.stringify(shots.map((x) => x.missing))}; ms ${shots.map((x) => x.ms).join('/')}`;
     const ctl = r.soft2.px.filter((v, i) => v !== r.softC.px[i]).length;
-    check(ROWS[0], r.soft2.tries > 0 && r.softC.tries > 0 && ctl === 0, `${ctl} bytes differ after ${r.gap} frames; tries ${r.soft2.tries}/${r.softC.tries}`);
+    check(ROWS[0], drawn && ctl === 0, `${ctl} bytes differ after ${r.gap} frames; ${seen}`);
     const back = r.soft1.px.filter((v, i) => v !== r.soft2.px[i]).length;
-    check(ROWS[1], whole && back === 0, `${back} bytes differ; ${seen}`);
+    check(ROWS[1], drawn && back === 0, `${back} bytes differ; ${seen}`);
     const d = diff(r.soft1.px, r.fast.px), share = d / Math.max(1, (r.odSoft?.covered ?? 1));
-    check(ROWS[2], whole && share < 0.01 && (r.odSoft?.covered ?? 0) > 1000, `${d} px differ (${(100 * share).toFixed(1)}% of ${r.odSoft?.covered} covered); ${seen}`);
+    check(ROWS[2], drawn && share < 0.01 && (r.odSoft?.covered ?? 0) > 1000, `${d} px differ (${(100 * share).toFixed(1)}% of ${r.odSoft?.covered} covered); ${seen}`);
     check(ROWS[3], r.odFast && r.odSoft && r.odFast.perCovered <= 1.5 && r.odSoft.perCovered > 3, `${r.odSoft?.perCovered} → ${r.odFast?.perCovered} layers/px`);
   } else {
     for (const row of ROWS) na(row, `no live device to draw on: ${JSON.stringify(pre)}`);
@@ -191,4 +193,4 @@ try {
   check('no page errors', noise.real.length === 0, JSON.stringify({ gpuGone: noise.gpuGone, dropped: noise.dropped, real: noise.real.slice(0, 2) }));
 } catch (e) { check('probe ran to completion', false, String(e).slice(0, 300)); }
 finally { await browser.close(); await world.close(); }
-done(pageMs === null ? "" : ` · page ${pageMs} ms of its 200 s`);
+done(pageMs === null ? "" : ` · page ${pageMs} ms of its 120 s`);
