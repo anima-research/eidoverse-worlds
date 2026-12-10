@@ -787,12 +787,13 @@ const cases: Case[] = [
       return ["default-role", "role-defs", "roles:u-aaaaaaaaaaaaaaaaaaaa"].map((c) => F.foldedValue("@world", c, F.REDACTED) === F.REDACTED)
         .concat(["grabbable", "reactions", "physics"].map((c) => F.foldedValue("ball", c, F.REDACTED) === F.REDACTED)); },
     good: (o) => o.every((x: boolean) => x === true) && o.length === 6 },
-  { id: "PL31", what: "a collided world's reason names every id it made its own, each with what it has meant since (guest alone, basic and guest together), and a redacted role-defs is said too; every colliding id carries its day and words", async run() {
+  { id: "PL31", what: "a collided world's reason names every id it made its own, each with what it has meant since (guest alone, basic and guest together, basic and member from different days), and a redacted role-defs is said too; every colliding id carries its day and words", async run() {
       const C = await import(TREE + "server/collided.ts");
-      return { guest: C.collidedWhy(["guest"]), both: C.collidedWhy(["basic", "guest"]), red: C.collidedWhy([C.REDACTED_ID, "basic"]),
+      return { guest: C.collidedWhy(["guest"]), both: C.collidedWhy(["basic", "guest"]), dates: C.collidedWhy(["basic", "member"]), red: C.collidedWhy([C.REDACTED_ID, "basic"]),
         each: RL.COLLIDING_IDS.map((id: string) => { const w = RL.COLLIDING?.[id]; return !!w && /^\d{4}-\d\d-\d\d$/.test(w.since) && C.collidedWhy([id]).includes(`'${id}' has been ${w.now}`); }) }; },
     good: (o) => o.guest === "Before 2026-12-06 it made its own role called 'guest'. Since then, 'guest' has been a reserved word, so the roles this world saved can't be read safely."
       && o.both === "Before 2026-12-06 it made its own roles called 'basic' and 'guest'. Since then, 'basic' has been the name of the lowest built-in role and 'guest' has been a reserved word, so the roles this world saved can't be read safely."
+      && o.dates === "Before 2026-12-06 it made its own role called 'basic'. Since then, 'basic' has been the name of the lowest built-in role, so the roles this world saved can't be read safely. Before 2026-10-28 it made its own role called 'member'. Since then, 'member' has been a name for the lowest built-in role, so the roles this world saved can't be read safely."
       && /^Before 2026-12-06 it made its own role called 'basic'\. .* A change to its roles was redacted from its log/.test(o.red) && o.each.length === 3 && o.each.every(Boolean) },
   { id: "PL57", what: "a world's own admin is just its role (no id is held for built-ins to come, §7): defined at rank 150 with build, its holder ranks 150 and a who naming it admits them, a stranger not", run() {
       const a = session(); a.call("olive", "create-world", { title: a.name }); const def = show(set(a, "olive", "role-defs", { admin: { name: "Admin", rank: 150, can: { build: true } } })); role(a, "ada", { role: "admin" });

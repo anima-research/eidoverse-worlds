@@ -739,7 +739,7 @@ if (runs("B5", "B12", "B16")) { const pair = crypto.generateKeyPairSync("ed25519
 //   B7  an unloaded world's door leaves out a torn last line (no newline), as the log's reader does
 //   B14 a timed grant that has ended in a world that can't log the end (no custody) still removes its holder at the sweep
 //   B7m an unloaded world's door reads an old member (10-28 → 12-06) as the fold does: basic, with its own name and powers
-//   B7c a collided log (PROTOCOL §7: its role-defs once made basic or guest its own role) isn't served: a stranger is told why
+//   B7c a collided log (PROTOCOL §7: its role-defs once made basic, guest or member its own role) isn't served: a stranger is told why
 //       in plain words (an invite-only one stays unavailable, no existence oracle) and World refuses it; a custom basic deleted
 //       since, one spelled with \u escapes, and a redacted role-defs all count; a custom crew loads, and so does a world's own
 //       admin, which also forks
