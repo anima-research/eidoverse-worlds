@@ -25,7 +25,7 @@ const MOTION = { Pendulum: { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period
   Spin: { type: "spin", axis: [0, 1, 0], degPerSec: 36, phase: 0 }, Orbit: { type: "orbit", radius: 2, degPerSec: 36, phase: 0 },
   Oscillate: { type: "oscillate", axis: [0, 1, 0], amp: 0.3, period: 4, phase: 0 }, Path: { type: "path", points: [[0, 0, 0], [1, 0, 0]], speed: 1, duration: 4, loop: "loop" } };
 const FIXTURE: Record<string, [string, any][]> = {
-  Light: [["light", { light: { color: 0xffd9a0, intensity: 16, range: 10 } }]],
+  Light: [["light", { light: { color: 0xffd9a0, intensity: 16, range: 10 } }], ["light", { light: { kind: "spot", color: 0xffd9a0, intensity: 16, range: 10, angle: Math.PI / 4, inner: 0.1 } }]],   // a spot, so its cone draws
   ...Object.fromEntries(Object.entries(MOTION).map(([card, m]) => [card, [["motion", { motion: m }]]])),
   Grabbable: [["grabbable", { grabbable: {} }]],
   Openable: [["openable", { openable: { open: false, angle: Math.PI / 2, axis: [0, 1, 0], time: 1 } }]],

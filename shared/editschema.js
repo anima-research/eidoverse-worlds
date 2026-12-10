@@ -389,13 +389,19 @@ export function inspectSchema(ent, id, live = {}) {
 
   if (compLight(ent)) {
     const src = c.light, lit = lightOf(ent); const L = (k, over) => rowOf('Light', k, src, over); const drawn = (k) => (lit ? { value: lit[k] } : {});
+    // a row per field the kind reads, as Unity's Light (Godot splits Omni/Spot/DirectionalLight3D): spot alone has a cone, a sun no reach
+    const kind = lit?.kind ?? 'point', sunKind = kind === 'directional';
     const fields = [
+      L('kind', { label: 'kind', value: kind, options: SPEC.light.enums.kind.map((v) => ({ v, label: v })) }),
       L('color', { label: 'color' }),
-      L('intensity', { label: 'brightness', t: 'range', max: Math.max(64, src.intensity ?? 16), step: 1, dp: 0, ...drawn('intensity') }),
-      L('range', { label: 'range', t: 'range', max: Math.max(40, src.range ?? 10), step: 1, dp: 0 }),
-      L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') }),
-      L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
-      L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
+      L('intensity', { label: 'brightness', t: 'range', max: Math.max(sunKind ? 8 : 64, src.intensity ?? 16), step: sunKind ? 0.1 : 1, dp: sunKind ? 1 : 0, ...drawn('intensity') }),
+      ...(sunKind ? [{ t: 'info', label: 'sun', value: 'This light is the world\'s sun if it comes first by id. It takes the place of the sky\'s sun and always casts shadows. The sky\'s sun is about 2.6 at noon.' }] : [
+        L('range', { label: 'range', t: 'range', max: Math.max(40, src.range ?? 10), step: 1, dp: 0 }),
+        L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') })]),
+      ...(kind === 'spot' ? [L('angle', { label: 'cone angle', ...drawn('angle') }), L('inner', { label: 'inner angle', ...drawn('inner') })] : []),
+      ...(sunKind ? [] : [L('shadows', { label: 'shadows' }),
+        L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
+        L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' })]),
     ];
     if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
@@ -1121,7 +1127,7 @@ export function editOps(ent, id, edits, live = {}) {
       return;
     }
     const known = f || group === 'parent' || (group === 'pivot' && ['x', 'y', 'z', 'centre', 'base', 'reset'].includes(k)) || (group === 'comp' && k) || (group === 'sockets' && (k === 'del' || k.includes('|')))
-      || ((group === 'picture' || group === 'sound') && !['upload'].includes(k));
+      || ((group === 'picture' || group === 'sound') && !['upload'].includes(k)) || (group === 'light' && isBag(c.light) && !!fieldOf('Light', k));
     if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
     if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
@@ -1170,8 +1176,8 @@ export function editOps(ent, id, edits, live = {}) {
         break;
       }
       case 'light': {
-        const b = bag('light', () => ({}));
-        if (!writeField('Light', k, key, f, raw, b)) errors.push(`${key}: no such field`);
+        const b = bag('light', () => ({}));   // a field this kind doesn't show (angle with kind: spot in one edit) is written from its own row
+        if (!writeField('Light', k, key, f ?? (isBag(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) errors.push(`${key}: no such field`);
         break;
       }
       case 'zone': {
