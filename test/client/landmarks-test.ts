@@ -110,7 +110,7 @@ function avatar() {
   assert.ok(!pointsUpTo('familiar').includes('eye_l'), 'eyes retain intimate tier');
 }
 let tested = 0, worst = 0;
-const good = suiteRigs().filter((r: any) => !r.err);
+const good = suiteRigs(), reached = new Set<string>();   // rig/side pairs with an unbounded palm-down reach
 for (const rig of good) for (const side of ['left', 'right']) for (const normal of [[0, -1, 0], [0, 0, -1]]) {
   const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
   const chain: any = measureChain(av, side + 'Hand');
@@ -132,8 +132,9 @@ for (const rig of good) for (const side of ['left', 'right']) for (const normal 
   const gap = actual.distanceTo(target);
   assert.ok(Math.abs(gap - out.res.gap) < 1e-6, `${rig.name}/${side}: reported gap follows actual palm`);
   assert.ok(gap <= Math.hypot(...chain.palmOffset) * 1.3 + 1e-6, 'difficult orientations never worsen the initial palm gap');
-  if (normal[1] === -1 && !out.res.bound.length) { worst = Math.max(worst, gap); tested++; }
+  if (normal[1] === -1 && !out.res.bound.length) { worst = Math.max(worst, gap); tested++; reached.add(`${rig.name}/${side}`); }
 }
-assert.ok(tested >= good.length, `${tested} unbounded palm reaches on ${good.length} rigs`);
+const missed = good.flatMap((r: any) => ['left', 'right'].map((side) => `${r.name}/${side}`)).filter((k: string) => !reached.has(k));
+assert.ok(!missed.length, `every rig reaches palm-down, unbounded, with both hands; not ${missed.join(', ')}`);
 assert.ok(worst < .005, `palm should land within 5mm, worst ${worst}`);
 console.log(`Landmark regressions passed; ${tested} unbounded palm reaches across ${good.length} rigs, worst ${(worst * 1000).toFixed(2)}mm.`);

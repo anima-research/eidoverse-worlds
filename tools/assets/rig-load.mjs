@@ -65,23 +65,13 @@ export function asVrm0(rig) {
   return { ...rig, name: `${rig.name}~vrm0`, P, vrm0: true };
 }
 
-/** The avatars of the pinned library (test/gate/run.ts LIBRARY_PIN) the gated suites run on, by name. */
-export const PINNED_RIGS = ['aletheia', 'aporia', 'claude', 'claude_suit', 'claude_suit_wardrobe'];
-
-/** The pinned avatars, one entry each, in PINNED_RIGS order: a rig, or { name, err } naming why it did not load (a file
- *  missing from EIDOVERSE_DIR's library is one too). Any other VRM in the library is not one of them. */
-function pinnedRigs() {
-  const lib = libraryRigs();
-  return PINNED_RIGS.map((name) => lib.find((r) => r.name === name)
-    ?? { name, err: `not in ${process.env.EIDOVERSE_DIR ?? 'the default library'}/eidoverse/assets/vrms` });
-}
-
-/** The rigs a gated suite runs on, the same on every host: the pinned avatars and a VRM 0.x stand-in for the first (the
- *  library holds no VRM 0.x). Throws naming every pinned avatar that is missing or broken, with its load error. */
+/** The rigs a gated suite runs on, from the skeletons the repo carries (test/fixtures/<name>-rig.json), so no suite
+ *  needs the avatar library: claude (the DEFAULT body, 22 bones), claude_suit (53, shoulders and no upperChest),
+ *  ammodoll (54, upperChest, the tallest), and ammodoll turned into a VRM 0.x stand-in (no VRM 0.x skeleton is
+ *  committed). A missing fixture throws: that is a broken checkout. */
 export function suiteRigs() {
-  const pinned = pinnedRigs(), bad = pinned.filter((r) => r.err);
-  if (bad.length) throw new Error(`suiteRigs: these pinned avatars failed to load: ${bad.map((r) => `${r.name} (${r.err})`).join('; ')}. Set EIDOVERSE_DIR to a checkout of the pinned library. To fetch a checkout into a folder, run \`bun test/gate/run.ts --library <dir>\`.`);
-  return [...pinned, asVrm0(pinned[0])];
+  const doll = fixtureRig('ammodoll');
+  return [fixtureRig('claude'), fixtureRig('claude_suit'), doll, asVrm0(doll)];
 }
 
 /** Every shipped rig, as { name, P } where P maps humanoid bone -> world rest

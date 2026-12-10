@@ -18,6 +18,9 @@ Inputs the gate's suites read. `v1-worlds/` are old-protocol worlds (its README 
   variants both have 6,040 triangles and the same millimetre-rounded bounds
   and visual-center offset.
 - `claude_suit-rig.json`: the same extraction for that avatar (`bun test/fixtures/rig-fixture.mjs claude_suit.vrm`).
+- `claude-rig.json`: the same extraction for the default body, `claude.vrm`, from the avatar library at its pin
+  (test/gate/run.ts `LIBRARY_PIN`). With `claude_suit-rig.json` and `ammodoll-rig.json` it is what `suiteRigs()`
+  (tools/assets/rig-load.mjs) returns, so the reach and ragdoll suites need no library on disk.
 - `mythos-wings-rig.json`: a different shape (hash, size, bone names), read by `test/client/flight-test.ts`; only
   `bun test/fixtures/flight-fixture.ts` writes it.
 - `fake-ktx2.ts` and `fake-ktx2-encoder.ts`: a stand-in KTX2 encoder, run as `toktx` or `ktx`. It writes a real KTX2

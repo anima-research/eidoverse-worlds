@@ -20,11 +20,9 @@ const check = (label: string, ok: boolean, detail?: string) => {
   if (!ok) failures++;
 };
 
-// A VRM1 rig for both bodies: the library's first (rig-load.mjs suiteRigs).
-const { suiteRigs } = await import("../../tools/assets/rig-load.mjs");
-const rig: any = suiteRigs().find((r: any) => !r.err && !r.vrm0);
-check("a VRM1 rig is available for the stand-ins", !!rig, "EIDOVERSE_DIR unset?");
-if (!rig) process.exit(1);
+// Both bodies wear the default body's skeleton, as the repo carries it (test/fixtures/claude-rig.json; a missing one throws).
+const { fixtureRig } = await import("../../tools/assets/rig-load.mjs");
+const rig: any = fixtureRig("claude");
 
 const DEFAULT_BODY = "eidoverse/assets/vrms/claude.vrm";
 const mkAgent = async () => {

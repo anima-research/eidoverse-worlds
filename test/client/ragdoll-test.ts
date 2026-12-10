@@ -59,7 +59,7 @@ function run(av: any, impulse: any = null, { dt = 1 / 60, maxSteps = 1200 } = {}
 const stretchOf = (rd: any) => Math.max(...rd.links.map((l: any) =>
   Math.abs(rd.p[l.a].distanceTo(rd.p[l.b]) - l.len) / l.len));
 
-// suiteRigs() throws naming a pinned rig that did not load. Its VRM 0.x stand-in is dropped: makeAvatar(rig.P) ignores vrm0
+// suiteRigs()' VRM 0.x stand-in is dropped: makeAvatar(rig.P) ignores vrm0, so it would be ammodoll run twice
 const FLEET = suiteRigs().filter((r: any) => !r.vrm0);
 const DEADLINE = TUNING.DEADLINE * 60;
 

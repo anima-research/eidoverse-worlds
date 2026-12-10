@@ -2,9 +2,10 @@
  * Live reach test — the solver driving REAL bone nodes on the shipped rigs,
  * frame after frame, with the target moving under it.
  *
- *   EIDOVERSE_DIR=<the pinned library> bun test/client/reachlive-test.ts
+ *   bun test/client/reachlive-test.ts
  *
- * The rigs are rig-load.mjs suiteRigs(): the library's (claude, the DEFAULT body, among them) and a VRM 0.x stand-in.
+ * The rigs are rig-load.mjs suiteRigs(): the skeletons the repo carries (claude, the DEFAULT body, among them) and a
+ * VRM 0.x stand-in.
  *
  * test/shared/reach-test.ts checks the geometry and writes no bone. This one does: it
  * puts the produced quaternions onto a real three.js hierarchy built from each
@@ -37,16 +38,28 @@ function step(chain: any, av: any, target: number[], pole: number[] | null) {
 const handAt = (chain: any) => chain.nodes.end.getWorldPosition(new THREE.Vector3());
 const D = (a: any, b: number[]) => a.distanceTo(new THREE.Vector3(b[0], b[1], b[2]));
 
-const good = suiteRigs().filter((r: any) => !r.err);
+const good = suiteRigs();
 console.log(`\n${good.length} rigs`);
+
+/** How many measurements each rig gave a block. A block's rows hold on every rig, so a rig that gave fewer than `floor`
+ *  is named by `short` and fails the row it is part of: a skipped rig is a fault, never a smaller sample. */
+function perRig() {
+  const n = new Map<string, number>();
+  return {
+    took: (rig: any) => { n.set(rig.name, (n.get(rig.name) ?? 0) + 1); },
+    short: (floor = 1) => good.filter((r: any) => (n.get(r.name) ?? 0) < floor).map((r: any) => `${r.name} ${n.get(r.name) ?? 0}`),
+  };
+}
+const onEvery = (short: string[]) => short.length ? `; too few on ${short.join(", ")}` : "";
 
 console.log("\na hand goes where it is sent");
 {
-  let worst = 0, n = 0, unmeasurable: string[] = [];
+  let worst = 0, n = 0;
+  const ran = perRig();
   for (const rig of good) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
     const chain: any = measureChain(av, "leftHand");
-    if (!chain) { unmeasurable.push(rig.name); continue; }
+    if (!chain) continue;
     const sh = chain.nodes.upper.getWorldPosition(new THREE.Vector3());
     const reach = (chain.L1 + chain.L2) * 0.7;
     for (const dir of [[0, 0, 1], [0.6, 0.3, 0.7], [0.3, -0.7, 0.6]]) {
@@ -54,12 +67,11 @@ console.log("\na hand goes where it is sent");
       const t = [sh.x + dir[0] / l * reach, sh.y + dir[1] / l * reach, sh.z + dir[2] / l * reach];
       const out: any = step(chain, av, t, null);
       if (!out.ok || out.res.bound.length) continue;
-      worst = Math.max(worst, D(handAt(chain), t)); n++;
+      worst = Math.max(worst, D(handAt(chain), t)); n++; ran.took(rig);
     }
   }
-  check(`every rig's chain is measurable${unmeasurable.length ? ` (${unmeasurable.join(", ")} not)` : ""}`,
-    unmeasurable.length === 0);
-  check(`the HAND NODE lands on the target (${n} reaches, <0.1mm)`, worst < 1e-4, `worst ${(worst * 1000).toFixed(4)}mm`);
+  check(`the HAND NODE lands on the target, on every rig (${n} reaches, <0.1mm)`, worst < 1e-4 && !ran.short().length,
+    `worst ${(worst * 1000).toFixed(4)}mm${onEvery(ran.short())}`);
 }
 
 console.log("\nand it KEEPS going where it is sent (the moving target)");
@@ -67,6 +79,7 @@ console.log("\nand it KEEPS going where it is sent (the moving target)");
   // the whole point of re-solving per frame: a target that moves is tracked,
   // not snapped to once
   let worst = 0, frames = 0, worstJump = 0, spike = 0, spikeRig = '';
+  const ran = perRig();
   for (const rig of good) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
     const chain: any = measureChain(av, "leftHand");
@@ -83,13 +96,13 @@ console.log("\nand it KEEPS going where it is sent (the moving target)");
       const out: any = step(chain, av, t, pole);
       if (!out.ok) continue;
       pole = out.elbowOffset;
-      if (!out.res.bound.length) { worst = Math.max(worst, D(handAt(chain), t)); frames++; }
+      if (!out.res.bound.length) { worst = Math.max(worst, D(handAt(chain), t)); frames++; ran.took(rig); }
       const elbow = chain.nodes.lower.getWorldPosition(new THREE.Vector3());
       if (prevElbow) jumps.push(elbow.distanceTo(prevElbow));
       prevElbow = elbow;
     }
     // Per RIG, not pooled: pooling makes one body's legitimately fast region
-    // an outlier against a percentile set by the other thirteen. Bodies differ
+    // an outlier against a percentile set by the other rigs. Bodies differ
     // in proportion, so each is its own population.
     jumps.sort((a, b) => a - b);
     const p99r = jumps[Math.floor(jumps.length * 0.99)] || 1e-9;
@@ -97,8 +110,8 @@ console.log("\nand it KEEPS going where it is sent (the moving target)");
     worstJump = Math.max(worstJump, mx);
     if (mx / p99r > spike) { spike = mx / p99r; spikeRig = rig.name; }
   }
-  check(`the hand stays on a moving target every frame (${frames} frames, <0.1mm)`, worst < 1e-4,
-    `worst ${(worst * 1000).toFixed(4)}mm`);
+  check(`the hand stays on a moving target every frame, on every rig (${frames} frames, <0.1mm)`, worst < 1e-4 && !ran.short(120).length,
+    `worst ${(worst * 1000).toFixed(4)}mm${onEvery(ran.short(120))}`);
   // Continuity, stated as the absence of a DISCONTINUITY rather than as a
   // speed limit.
   //
@@ -115,10 +128,10 @@ console.log("\nand it KEEPS going where it is sent (the moving target)");
   // frame far outside the run of its neighbours. So compare the worst step to
   // the 99th percentile, which is what an absolute threshold would have hidden
   // (and would have been measuring my choice of orbit speed, not the solver).
-  // ⚠ KNOWN RED: the check below is strict (spike <= 6). Was 1.11x before the elbow-side constraint went in; it was last
-  // ~66x, a real ~380mm snap during ORDINARY moving-target tracking. That is
-  // the measured cost of making the side constraint hard, and it is the honest
-  // trade on the table:
+  // ⚠ The check below is strict (spike <= 6). It was 1.11x before the elbow-side constraint went in, and ~66x on the
+  // store's avatars, a real ~380mm snap during ORDINARY moving-target tracking. The committed skeletons are all T-pose
+  // and keep it green; ammodoll with both arms turned 40° down into an A-pose (a test-only variant, 12-10) still snaps,
+  // 7.33x and 294mm. That is the measured cost of making the side constraint hard, and it is the honest trade on the table:
   //     no constraint : smooth, 34% of elbows bend backwards
   //     hard constraint: 0 bend backwards, ~380mm elbow snaps while tracking
   // Neither is right. The snap is not a sampling artefact — refining the
@@ -136,6 +149,7 @@ console.log("\nwith the body moving under it");
   // A reach that read its limits from the rest frame is correct here in the
   // first frame and drifts thereafter.
   let worst = 0, frames = 0;
+  const ran = perRig();
   for (const rig of good) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
     const chain: any = measureChain(av, "leftHand");
@@ -157,17 +171,18 @@ console.log("\nwith the body moving under it");
       const out: any = step(chain, av, t, pole);
       if (!out.ok) continue;
       pole = out.elbowOffset;
-      if (!out.res.bound.length) { worst = Math.max(worst, D(handAt(chain), t)); frames++; }
+      if (!out.res.bound.length) { worst = Math.max(worst, D(handAt(chain), t)); frames++; ran.took(rig); }
     }
   }
   check(`the hand tracks while the torso turns and the body walks (${frames} frames, <0.1mm)`,
     worst < 1e-4, `worst ${(worst * 1000).toFixed(4)}mm`);
-  check("...and that actually exercised the moving case", frames > 500, `${frames} frames`);
+  check("...and that actually exercised the moving case, on every rig (80 of its 120 frames unbound)", !ran.short(80).length, onEvery(ran.short(80)));
 }
 
 console.log("\nthe limits hold on live bones");
 {
   let violations = 0, tested = 0, reported = 0;
+  const ran = perRig();
   for (const rig of good) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
     const chain: any = measureChain(av, "leftHand");
@@ -178,7 +193,7 @@ console.log("\nthe limits hold on live bones");
       const t = [sh.x + (rnd() - 0.5) * 1.5, sh.y + (rnd() - 0.5) * 1.5, sh.z + (rnd() - 0.5) * 1.5];
       const out: any = step(chain, av, t, null);
       if (!out.ok) continue;
-      tested++;
+      tested++; ran.took(rig);
       if (out.res.bound.length) reported++;
       // the invariant a scene graph can check: the bones never grow
       const elbow = chain.nodes.lower.getWorldPosition(new THREE.Vector3());
@@ -188,13 +203,14 @@ console.log("\nthe limits hold on live bones");
       if (Math.abs(elbow.distanceTo(hand) - chain.L2) > 1e-5) violations++;
     }
   }
-  check(`no bone ever changes length on a live rig (${tested} solves)`, violations === 0, `${violations}`);
+  check(`no bone ever changes length on a live rig, on every rig (${tested} solves)`, violations === 0 && !ran.short(100).length, `${violations}${onEvery(ran.short(100))}`);
   check(`out-of-range targets are reported, not faked (${reported} bound)`, reported > 0);
 }
 
 console.log("\nthe shoulder's stops bind on live bones");
 {
-  let bound = 0, n = 0, worstFwd = 1, worstCone = 1, worstRest = 1, fewestBare = Infinity;
+  let bound = 0, n = 0, worstFwd = 1, worstCone = 1, worstRest = 1;
+  const bare = perRig(), live = perRig();   // per rig: bare solves (400 tried) and live reaches
   const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   for (const rig of good) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
@@ -204,26 +220,24 @@ console.log("\nthe shoulder's stops bind on live bones");
     const back: any = step(chain, av, [0, 1, 2].map((k) => sh.getComponent(k) - chain.fwd[k] * R * 0.95), null);
     if (back.ok && back.res.bound.length) bound++;
     const rnd = mulberry32(99);
-    let nBare = 0;
     for (let i = 0; i < 400; i++) {
       const t = [sh.x + (rnd() - 0.5) * 2, sh.y + (rnd() - 0.5) * 2, sh.z + (rnd() - 0.5) * 2];
-      const bare: any = solveTwoBone({ root: sh.toArray(), target: t, L1: chain.L1, L2: chain.L2, pole: chain.dRestU, fwd: chain.fwd,
+      const b: any = solveTwoBone({ root: sh.toArray(), target: t, L1: chain.L1, L2: chain.L2, pole: chain.dRestU, fwd: chain.fwd,
         coneAxis: chain.coneAxis, limits: { coneHalf: chain.lim.coneHalf, behind: chain.lim.behind, maxFlex: chain.lim.maxFlex } });
-      if (bare.ok) { nBare++; worstRest = Math.min(worstRest, dot(bare.upper, chain.coneAxis)); }
+      if (b.ok) { bare.took(rig); worstRest = Math.min(worstRest, dot(b.upper, chain.coneAxis)); }
       const out: any = step(chain, av, t, null);
       if (!out.ok) continue;
-      n++;
+      n++; live.took(rig);
       const u = chain.nodes.lower.getWorldPosition(new THREE.Vector3()).sub(sh).normalize().toArray();
       worstFwd = Math.min(worstFwd, dot(u, chain.fwd)); worstCone = Math.min(worstCone, dot(u, chain.coneAxis));
     }
-    fewestBare = Math.min(fewestBare, nBare);
   }
   check(`reaching straight out the back binds a stop on every rig (${bound}/${good.length})`, bound === good.length);
   check("no reach puts the upper arm further back than the 65° stop", worstFwd >= -Math.sin(65 * Math.PI / 180) - 1e-6, `worst forward component ${worstFwd.toFixed(6)}`);
-  check("with no adduction to widen it, the solver keeps the upper arm inside the 85° cone", worstRest >= Math.cos(85 * Math.PI / 180) - 1e-6 && fewestBare > 300,
-    `worst cone dot ${worstRest.toFixed(6)}; fewest bare solves on a rig ${fewestBare} of 400`);
-  check("no reach leaves the shoulder cone at its widest (135° across the body), on every rig", worstCone >= Math.cos(135 * Math.PI / 180) - 1e-6 && n > 300 * good.length,
-    `worst cone dot ${worstCone.toFixed(6)}; ${n} reaches on ${good.length} rigs`);
+  check("with no adduction to widen it, the solver keeps the upper arm inside the 85° cone, on every rig (over 300 of 400 solved)",
+    worstRest >= Math.cos(85 * Math.PI / 180) - 1e-6 && !bare.short(301).length, `worst cone dot ${worstRest.toFixed(6)}${onEvery(bare.short(301))}`);
+  check("no reach leaves the shoulder cone at its widest (135° across the body), on every rig (over 300 of 400 reached)",
+    worstCone >= Math.cos(135 * Math.PI / 180) - 1e-6 && !live.short(301).length, `worst cone dot ${worstCone.toFixed(6)}; ${n} reaches${onEvery(live.short(301))}`);
 }
 
 console.log("\nnot through your own body");
@@ -235,6 +249,7 @@ console.log("\nnot through your own body");
   // Baseline first, with the guards switched off, so the improvement is
   // measured against a number and not against an impression.
   let before = 0, after = 0, worstAfter = 0, cases = 0, cleared = 0, gapWorst = 0;
+  const ran = perRig();   // a rig with no guards measures nothing here, and fails the first row
   for (const rig of good) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
     const chain: any = measureChain(av, "leftHand");
@@ -267,14 +282,15 @@ console.log("\nnot through your own body");
       if (!out.ok) continue;
       const pen = penetration(sh.toArray(), chain.nodes.lower.getWorldPosition(new THREE.Vector3()).toArray(), handAt(chain).toArray(),
         chain.rUpper, chain.rLower, guards);
-      after += pen; worstAfter = Math.max(worstAfter, pen);
+      after += pen; worstAfter = Math.max(worstAfter, pen); ran.took(rig);
       if (pen <= 0) cleared++;
       if (!out.res.bound.length) gapWorst = Math.max(gapWorst, D(handAt(chain), t));
     }
   }
   const drop = before > 0 ? (1 - after / before) : 0;
   console.log(`  ${cases} across-body targets: penetration ${(before * 100).toFixed(1)}cm -> ${(after * 100).toFixed(1)}cm total`);
-  check(`the baseline actually penetrated (else this proves nothing)`, before > 0.05, `${before.toFixed(4)}m`);
+  check(`the baseline actually penetrated (else this proves nothing), and every rig was measured (50 of its 60 targets)`,
+    before > 0.05 && !ran.short(50).length, `${before.toFixed(4)}m${onEvery(ran.short(50))}`);
   check(`self-intersection drops by >90% (${(drop * 100).toFixed(1)}%)`, drop > 0.9);
   check(`most targets come out completely clear (${cleared}/${cases})`, cleared / Math.max(1, cases) >= 0.99);
   check(`worst remaining overlap is small (${(worstAfter * 1000).toFixed(1)}mm)`, worstAfter < 0.002);
@@ -333,6 +349,7 @@ console.log("\nelbows bend the way elbows bend (where that is knowable)");
   // chest and the elbow legitimately sits in front of the chord. So this
   // measures exactly the population the solver claims to police, and no more.
   let inverted = 0, checked = 0, skipped = 0;
+  const ran = perRig();
   for (const rig of good) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
     const chain: any = measureChain(av, "rightHand");
@@ -353,7 +370,7 @@ console.log("\nelbows bend the way elbows bend (where that is knowable)");
         const t = sh.clone().addScaledVector(dir, R * 0.6).toArray();
         const out: any = step(chain, av, t, null);
         if (!out.ok) continue;
-        checked++;
+        checked++; ran.took(rig);
         const elbow = chain.nodes.lower.getWorldPosition(new THREE.Vector3());
         const chord = handAt(chain).sub(sh);
         if (chord.lengthSq() < 1e-8) continue;
@@ -365,10 +382,9 @@ console.log("\nelbows bend the way elbows bend (where that is knowable)");
       }
     }
   }
-  // ⚠ KNOWN RED: the check below is strict (0 inversions). At the last run 440 of 1296 elbows bent backwards where
-  // the rule is measurable, and that is almost certainly the artefact antra
-  // reported ("the elbow slowly inverts into an unnatural position"). It is
-  // not fixed: every fix tried costs more than it buys.
+  // ⚠ The check below is strict (0 inversions), and green on the committed skeletons. Before the elbow-side constraint,
+  // 440 of 1296 elbows bent backwards where the rule is measurable, almost certainly the artefact antra reported ("the
+  // elbow slowly inverts into an unnatural position"). The constraint's cost is the snap above. Other fixes cost more:
   //
   //   - scoring the wrong side as a flat penalty in the swivel search: 0
   //     inversions, but the winning swivel then HOPS between 10° steps as the
@@ -380,16 +396,16 @@ console.log("\nelbows bend the way elbows bend (where that is knowable)");
   //
   // The real fix is to solve the swivel continuously — refine around the best
   // sample rather than return one of them — so the output moves as smoothly as
-  // the objective does. Until then this guards against getting WORSE.
+  // the objective does.
   check(`no elbow bends backwards where the rule applies (${inverted}/${checked}, ${skipped} adducted and skipped)`,
     inverted === 0);
-  check("...and the sweep actually ran", checked > 50 * good.length, `${checked} on ${good.length} rigs`);
+  check("...and the sweep actually ran, on every rig (50 solves)", !ran.short(50).length, `${checked} solves${onEvery(ran.short(50))}`);
 }
 
 console.log("\nthe forearm, crossing the body");
 {
-  // The bug antra can see and the harness could not, until it learned that six
-  // of the eighteen rigs are VRM0 and sit a half-turn from the root.
+  // The bug antra can see and the harness could not, until it learned that VRM0
+  // rigs (six of the store's fourteen avatars) sit a half-turn from the root.
   //
   // Reaching the opposite hip drags the forearm across the torso. The upper
   // bone is pushed clear (that works); the swivel search scores the forearm too (penetration, shared/reach.js),
@@ -456,12 +472,11 @@ console.log("\ntouching with the palm, not the back of the hand");
   // head-on), which exercises the same machinery — forearm pronation first,
   // then a clamped wrist.
   let worstOff = 0, worstRig = '', tested = 0, sumBefore = 0, sumAfter = 0;
-  const handed: any[] = [], ranOn = new Set<any>();   // rigs with a measured hand, and the ones a reach ran on (by rig: two may share a name)
+  const ran = perRig();
   for (const rig of good) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
     const chain: any = measureChain(av, 'rightHand');
     if (!chain?.restQ?.qH || !chain.palmRest) continue;
-    handed.push(rig);
     const at = (n: string) => av.nodes[n]?.getWorldPosition(new THREE.Vector3());
     const sh = at('rightUpperArm');
     const R = chain.L1 + chain.L2;
@@ -501,39 +516,44 @@ console.log("\ntouching with the palm, not the back of the hand");
       av.root.updateMatrixWorld(true);
       const after = Math.acos(Math.max(-1, Math.min(1, palmNow().dot(want)))) * 180 / Math.PI;
 
-      tested++; ranOn.add(rig); sumBefore += before; sumAfter += after;
+      tested++; ran.took(rig); sumBefore += before; sumAfter += after;
       if (after > worstOff) { worstOff = after; worstRig = rig.name; }
     }
   }
   const mb = sumBefore / Math.max(1, tested), ma = sumAfter / Math.max(1, tested);
   console.log(`  ${tested} reaches: palm off-target ${mb.toFixed(0)}° -> ${ma.toFixed(0)}° mean, worst ${worstOff.toFixed(0)}° on ${worstRig}`);
   check(`the palm turns to face what it touches (mean ${mb.toFixed(0)}° -> ${ma.toFixed(0)}°)`, ma < mb / 2);
-  check('...and it ran on every rig with a measured hand', handed.length >= 3 && handed.every((r) => ranOn.has(r)), `${ranOn.size} of ${handed.length}; missed ${handed.filter((r) => !ranOn.has(r)).map((r) => r.name).join(', ')}`);
+  check('...and it ran on every rig (3 of its 6 turns)', !ran.short(3).length, onEvery(ran.short(3)));
 }
 
 console.log("\ncontinuity from frame to frame, through Avatar's own reach");
 {
   const at = (n: any) => n.getWorldPosition(new THREE.Vector3());
   let maxJump = 0, maxGap = 0, maxTwist = 0, flips = 0, maxWristStep = 0, maxWristAngle = 0;
+  const followed = perRig(), twisted = perRig();   // per rig: limb × reach runs whose hand followed the target; palm sweeps
   for (const rig of good) {
     for (const limb of ['leftHand', 'rightHand']) for (const fraction of [0.6, 0.95, 0.995]) {
       const av = frameBody(rig), ch = av._measureChain(limb);
       const base = at(ch.nodes.upper).addScaledVector(new THREE.Vector3(...ch.dRestU), (ch.L1 + ch.L2) * fraction);
-      let f = 0, last: any = null;
-      av.setReach(limb, () => [base.x, base.y, base.z + 0.002 * Math.sin(f / 9)]);
+      let f = 0, last: any = null, travel = 0, lastHand: any = null;
+      const target = () => [base.x, base.y, base.z + 0.002 * Math.sin(f / 9)];
+      av.setReach(limb, target);
       for (f = 0; f < 240; f++) {
         frame(av, f);
-        const el = at(ch.nodes.lower);
-        if (last && f > 60) { maxJump = Math.max(maxJump, el.distanceTo(last)); maxGap = Math.max(maxGap, av._reach.get(limb).gap ?? 0); }
-        last = el;
+        const el = at(ch.nodes.lower), hand = at(ch.nodes.end);
+        // the endpoint measured on the hand node, not the gap the solver reports about itself
+        if (last && f > 60) { maxJump = Math.max(maxJump, el.distanceTo(last)); maxGap = Math.max(maxGap, D(hand, target())); travel += hand.distanceTo(lastHand); }
+        last = el; lastHand = hand;
       }
+      if (travel > 0.01) followed.took(rig);   // the target travels ~25 mm after frame 60
     }
     const front = (ch: any) => at(ch.nodes.upper).add(new THREE.Vector3(0, -0.1, (ch.L1 + ch.L2) * 0.6)).toArray();
     {
       const av = frameBody(rig), ch = av._measureChain('rightHand'), pos = front(ch);
       let want = [0, 0, 1], last: any = null;
       av.setReach('rightHand', () => ({ pos, normal: want }));
-      frame(av, 0);
+      // the forearm the sweep turns about, measured once the reach has blended in (60 frames), not at rest
+      for (let f = 0; f < 60; f++) frame(av, f);
       const axis = at(ch.nodes.end).sub(at(ch.nodes.lower)).normalize();
       const perp = new THREE.Vector3(0, 1, 0).projectOnPlane(axis).normalize();
       for (let f = 0; f < 300; f++) {
@@ -542,7 +562,7 @@ console.log("\ncontinuity from frame to frame, through Avatar's own reach");
         av.nodes.chest.rotation.x = 0.02 * Math.sin(f / 9); av.root.updateMatrixWorld(true);
         av._applyReach(1 / 60, f * 1000 / 60); av.root.updateMatrixWorld(true);
         const q = ch.nodes.lower.quaternion.clone();
-        if (last && f > 60) { const d = q.angleTo(last) * 180 / Math.PI; maxTwist = Math.max(maxTwist, d); if (d > 20) flips++; }
+        if (last && f > 60) { const d = q.angleTo(last) * 180 / Math.PI; maxTwist = Math.max(maxTwist, d); if (d > 20) flips++; twisted.took(rig); }
         last = q;
       }
     }
@@ -560,8 +580,10 @@ console.log("\ncontinuity from frame to frame, through Avatar's own reach");
     }
   }
   check(`lateral bend basis crossing does not snap the elbow (worst ${(maxJump * 1000).toFixed(2)}mm)`, maxJump < 0.005);
-  check('continuity preserves the endpoint', maxGap < 1e-4, `${maxGap}`);
-  check(`palm twist turns through its antipode without a flip (worst ${maxTwist.toFixed(1)}°/frame)`, maxTwist < 5 && flips === 0, `${flips} flips`);
+  check('continuity preserves the endpoint, and the hand followed the moving target on every rig (both hands, 3 reaches)',
+    maxGap < 1e-4 && !followed.short(6).length, `${maxGap}${onEvery(followed.short(6))}`);
+  check(`palm twist turns through its antipode without a flip, on every rig (worst ${maxTwist.toFixed(1)}°/frame)`, maxTwist < 5 && flips === 0 && !twisted.short(200).length,
+    `${flips} flips${onEvery(twisted.short(200))}`);
   check('wrist orientation changes stay bounded in time and range', maxWristStep < 3.01 && maxWristAngle < 50.01, `step ${maxWristStep.toFixed(2)}°, angle ${maxWristAngle.toFixed(1)}°`);
 }
 

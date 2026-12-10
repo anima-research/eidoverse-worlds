@@ -266,10 +266,10 @@ doesn't pay for its time (nissa, 2026-12-02).
 | fp-view | main | `test/client/fp-view-test.ts` | bun | 0.2 s | 180 s |
 | reachwire | main | `test/shared/reachwire-test.ts` | bun | 0.2 s | 180 s |
 | reach | main | `test/shared/reach-test.ts` | bun | 0.2 s | 180 s |
-| ragdoll | main | `test/client/ragdoll-test.ts` | EIDOVERSE_DIR | 1.4 s | 180 s |
-| agent-reach | main | `test/mcpl/reach-test.ts` | EIDOVERSE_DIR | 0.2 s | 180 s |
-| landmarks | main | `test/client/landmarks-test.ts` | EIDOVERSE_DIR | 0.1 s | 180 s |
-| reachlive | main | `test/client/reachlive-test.ts` | EIDOVERSE_DIR | 2 s | 180 s |
+| ragdoll | main | `test/client/ragdoll-test.ts` | bun | 1.4 s | 180 s |
+| agent-reach | main | `test/mcpl/reach-test.ts` | bun | 0.2 s | 180 s |
+| landmarks | main | `test/client/landmarks-test.ts` | bun | 0.1 s | 180 s |
+| reachlive | main | `test/client/reachlive-test.ts` | bun | 2 s | 180 s |
 | text | main | `test/shared/text-test.ts` | bun | ? | 300 s |
 | posture-tiles | main | `test/client/posture-tiles-test.ts` | bun | 0.5 s | 180 s |
 | poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | EIDOVERSE_DIR | 0.2 s | 180 s |
@@ -418,7 +418,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | blockers-mutants-c | main | `test/protocol/blockers-mutants.ts --group c` | bun | 110 s | 550 s |
 | blockers-mutants-d | main | `test/protocol/blockers-mutants.ts --group d` | bun | 110 s | 550 s |
 | blockers-mutants-e | main | `test/protocol/blockers-mutants.ts --group e` | bun | 110 s | 550 s |
-| blockers-mutants-f | main | `test/protocol/blockers-mutants.ts --group f` | EIDOVERSE_DIR | 14 s | 180 s |
+| blockers-mutants-f | main | `test/protocol/blockers-mutants.ts --group f` | bun | 14 s | 180 s |
 | scripts | main | `test/protocol/scripts-check.ts` | bun | 48 s | 240 s |
 | scripting | main | `test/protocol/scripting-check.ts` | bun | 2 s | 180 s |
 | grab | main | `test/protocol/grab-check.ts` | bun | 3.8 s | 180 s |
