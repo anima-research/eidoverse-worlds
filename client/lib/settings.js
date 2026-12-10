@@ -64,7 +64,7 @@ export const SETTINGS = {
   // the viewer's own brightness, in stops, on top of whatever the world and auto exposure give; not a post effect, so
   // post.enabled off leaves it in place. A world never sees or sets it. ±2 stops (R 12-09; Firestorm's exposure runs 0.5..4)
   'view.brightness': { type: 'enum', values: [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], default: 0, label: 'brightness',
-    hint: 'Your own brightness for every world, in stops: +1 is twice as bright, +2 four times, −1 half. Only your view changes. Changes live.' },
+    hint: 'Your own brightness in every world, in stops. One stop up is twice as bright, and two stops up is four times as bright. Only your view changes, and the change is live.' },
   'particles.density': { type: 'enum', values: ['low', 'med', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     shed: { floor: 'low' }, was: 'ew-particles', label: 'particles',
     hint: 'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.' },

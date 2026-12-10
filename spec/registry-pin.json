@@ -272,7 +272,7 @@
    "shadows": "no shadows: it lights through things (a directional light is the world's sun, which always casts: this field is not read on one)"
   },
   "docs": {
-   "kind": "point (shines every way), spot (a cone along its -Z) or directional (a sun: parallel light along its -Z everywhere, KHR_lights_punctual's; range and decay unread; the first by id is the renderer's sun)",
+   "kind": "point (shines every way), spot (a cone along its -Z) or directional (a sun: parallel light along its -Z everywhere, KHR_lights_punctual's; range, decay and daytime unread; the first by id is the renderer's sun, in place of the sky's, and casts; its intensity is on the sky's scale, noon about 2.6)",
    "color": "its colour, 0xRRGGBB, sRGB",
    "intensity": "how bright it is: candela at decay 2 (KHR_lights_punctual); three.js units under this light's decay otherwise. Default 25.93: main's default light's brightness at 5 m",
    "range": "a hard cutoff, metres: nothing beyond it is lit",
@@ -1817,7 +1817,7 @@
    }
   },
   "absentMeans": {
-   "tonemapMode": "aces: three's ACES Filmic, the curve every world had before the field (Godot's own default is linear)",
+   "tonemapMode": "aces: three's ACES Filmic, the curve every world had before the field (Godot's own default is linear). A world founded since 2026-12-10 gets neutral at its founding",
    "tonemapExposure": "1: the picture as the sky lights it",
    "fogDensity": "0.018: the fog every world had before the field",
    "ambientLightColor": "black (Godot's default): it adds nothing while the sky gives all the ambient",
@@ -1834,7 +1834,7 @@
    "autoExposureEnabled": "false: the exposure is fixed at tonemapExposure × the sky's, the look every world had (Godot's default)",
    "autoExposureScale": "0.4 (Godot 3's default)",
    "autoExposureSpeed": "0.5 (Godot 3's default)",
-   "autoExposureMinLuma": "0.05 (Godot 3's default)",
+   "autoExposureMinLuma": "0.16, so a dark view is brightened at most 2.5 times. Godot 3 uses 0.05, which brightens up to 8 times. A world may lower the value to allow more",
    "autoExposureMaxLuma": "8 (Godot 3's default)",
    "ssaoEnabled": "false: no ambient occlusion, the look every world had (Godot's default)",
    "ssaoRadius": "1 m (Godot's default)",

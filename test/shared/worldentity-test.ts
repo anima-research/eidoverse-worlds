@@ -49,7 +49,7 @@ function aliasBad(st: any): string | null {
   const view = worldComponents(st);
   if (canon(worldOf(view)) !== canon(worldState(st))) return `round trip: was ${canon(worldState(st)).slice(0, 200)} got ${canon(worldOf(view)).slice(0, 200)}`;
   const types = view.components.map((c: any) => c.type);
-  if (types.some((t: string) => !['Sky', 'Weather', 'Terrain', 'Grass'].includes(t))) return `a non-world component: ${types}`;
+  if (types.some((t: string) => !['Sky', 'Weather', 'Terrain', 'Grass', 'Environment'].includes(t))) return `a non-world component: ${types}`;
   if (new Set(types).size !== types.length) return `a component twice: ${types}`;
   const sky = view.components.find((c: any) => c.type === 'Sky'); const wx = view.components.find((c: any) => c.type === 'Weather');
   if (sky?.params && wx?.params && Object.keys(wx.params).some((k) => k in sky.params)) return 'a key in both Sky and Weather';
@@ -65,7 +65,7 @@ console.log('1. the alias both ways, through the real door:');
   let n = 0;
   const refusals: string[] = [];
   const step = (verb: string, args: any) => { const r = W.call(verb, args); n++; if (!r.ok) { refusals.push(`${verb} ${JSON.stringify(args).slice(0, 50)}: ${r.refused?.reason}`); return; } const b = aliasBad(W.view()); if (b) bad.push(`${verb} ${JSON.stringify(args).slice(0, 60)}: ${b}`); };
-  check('an empty world is an entity with no components (and round-trips to the view\'s nulls)', worldComponents(W.view()).components.length === 0 && aliasBad(W.view()) === null);
+  check('a new world is an entity whose one component is its starter environment, the Neutral tone curve (R 12-09), and round-trips', canon(worldComponents(W.view()).components.map((c: any) => [c.type, c.params])) === canon([['Environment', { tonemapMode: 'neutral' }]]) && aliasBad(W.view()) === null, canon(worldComponents(W.view()).components));
   step('weather', { weather: 'rain' });                                          // weather before any sky: the door makes a sky of it
   step('sky', { hours: 8, rate: 24, clouds: 'cumulus', ambient: 0.8 });
   step('weather', { weather: 'storm', transition: 12 });                     // a storm, easing in over 12 s
@@ -85,7 +85,7 @@ console.log('1. the alias both ways, through the real door:');
   const ov = W2.call('weather', { weather: 'storm' });   // the override
   const types = worldComponents(W2.view()).components.map((c: any) => `${c.type}:${Object.keys(c.params).sort().join(',')}`);
   check('…and reads as Sky (the day, the clouds) + Weather (weather, forecast, override) — not one opaque bag',
-    canon(types) === canon(['Sky:ambient,azimuth,clouds,hours,rate', 'Weather:forecast,override,weather']), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
+    canon(types) === canon(['Sky:ambient,azimuth,clouds,hours,rate', 'Weather:forecast,override,weather', 'Environment:tonemapMode']), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
   check('the world records are components (one engine record each), never addable to a thing',
     ['Sky', 'Weather', 'Terrain', 'Grass'].every((t) => /^[0-9a-f]{64}$/.test((RECORDS as any)[t]?.hash ?? '') && (RECORDS as any)[t].category === 'World')
     && !addable(componentsOf({ pos: [0, 0, 0] }).components).some((a: any) => (RECORDS as any)[a.name]?.world));
@@ -197,7 +197,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   // the world's environment (its own component, 12-07): only the fields edited, merged; absent ones stay absent
   const e1e = edit({ 'environment.tonemapExposure': '+=0.25', 'environment.ambientLightSkyContribution': 0.5 });
   check('environment fields are ONE set @world environment, merged (only those fields), and the door takes it', e1e.ops.length === 1 && e1e.ops[0].verb === 'set' && e1e.ops[0].args.component === 'environment' && e1e.ops[0].args.merge === true && e1e.one.ok, JSON.stringify([e1e.ops, e1e.one.refused]));
-  check('…read back as typed, and nothing else is written into it', readBack('environment.tonemapExposure') === 1.25 && readBack('environment.ambientLightSkyContribution') === 0.5 && canon(st().environment) === canon({ tonemapExposure: 1.25, ambientLightSkyContribution: 0.5 }), canon(st().environment));
+  check('…read back as typed, merged onto the founding\'s Neutral, and nothing else is written into it', readBack('environment.tonemapExposure') === 1.25 && readBack('environment.ambientLightSkyContribution') === 0.5 && canon(st().environment) === canon({ tonemapMode: 'neutral', tonemapExposure: 1.25, ambientLightSkyContribution: 0.5 }), canon(st().environment));
   // the ambient's colour is editable (without it the energy slider moves nothing: absent colour is black, Godot's default);
   // picked as #rrggbb (sRGB, what a picker shows) and stored linear, so the picked colour is the colour lit
   const e1c = edit({ 'environment.ambientLightColor': '#808080' });
@@ -207,8 +207,8 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   // the tone curve (environment.tonemapMode): an enum row of the registry's five, absent shown as aces; a pick is one merge
   const tmF = fieldAt(worldSchema(st(), { now: now() }), 'environment.tonemapMode');
   const e1t = edit({ 'environment.tonemapMode': 'agx' }), e1x = edit({ 'environment.tonemapMode': 'filmic' });
-  check('environment.tonemapMode is an enum row (linear | reinhard | aces | agx | neutral, absent shown as aces); a pick is one merge, read back; filmic is refused before sending',
-    tmF?.t === 'enum' && canon(tmF.options?.map((o: any) => o.v)) === canon(['linear', 'reinhard', 'aces', 'agx', 'neutral']) && tmF.value === 'aces' && tmF.def === 'aces'
+  check('environment.tonemapMode is an enum row (linear | reinhard | aces | agx | neutral; a new world shows its founding\'s neutral, absent reads aces); a pick is one merge, read back; filmic is refused before sending',
+    tmF?.t === 'enum' && canon(tmF.options?.map((o: any) => o.v)) === canon(['linear', 'reinhard', 'aces', 'agx', 'neutral']) && tmF.value === 'neutral' && tmF.def === 'aces'
       && e1t.one.ok && e1t.ops.length === 1 && e1t.ops[0].args.merge === true && st().environment?.tonemapMode === 'agx' && readBack('environment.tonemapMode') === 'agx' && e1x.errors.length === 1 && !e1x.ops.length,
     JSON.stringify({ tmF, errs: e1x.errors, env: st().environment }));
   // glow: a check (glowEnabled, absent off), Godot's numbers, the blend mode an enum; one merge
