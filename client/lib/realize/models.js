@@ -73,7 +73,7 @@ export function boxOf(id) {
   const obj = entities.get(id); if (!obj) return null;
   obj.updateWorldMatrix(true, true); _ib.copy(obj.matrixWorld).invert(); _bx.makeEmpty();
   const walk = (m) => {
-    if (m !== obj && m.userData?.entityId != null && m.userData.entityId !== id) return;
+    if (m !== obj && m.userData?.entityId != null && m.userData.entityId !== id && m.userData.piece !== true) return;   // its pieces count (R2), its cargo doesn't
     if (m.isMesh && m.geometry && !m.userData?.isGizmo) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
       _mb.copy(m.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(_ib, m.matrixWorld)); _bx.union(_mb); }
     for (const k of m.children) walk(k);

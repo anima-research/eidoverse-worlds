@@ -30,7 +30,7 @@ const TOOLS = [
   { id: 'move', icon: 'move', key: 'G', title: 'move (G) — drag moves; Shift+drag raises · G again or right-click: world / object axes' },
   { id: 'rotate', icon: 'rotateCw', key: 'E', title: 'rotate (E) — drag turns about up · E again or right-click: world / object axes' },
   { id: 'scale', icon: 'scale3d', key: 'R', title: 'scale (R) — drag sizes; the handles stretch one axis' },
-  { id: 'pivot', icon: 'locateFixed', key: 'P', title: 'pivot (P) — drag where it turns and scales from; it snaps to the model\'s centre, base, corners and faces. The thing never moves' },
+  { id: 'pivot', icon: 'locateFixed', key: 'P', title: 'origin (P) — drag where it turns and scales from; it snaps to the model\'s centre, base, corners and faces. The thing never moves: what it draws becomes a part of it, offset from the new origin' },
 ];
 
 const RTABS = [['inspector', 'Inspector'], ['attributes', 'Attributes'], ['history', 'History']];

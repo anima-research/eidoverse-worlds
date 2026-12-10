@@ -632,4 +632,9 @@ export function pinVerdict(pin, now = pinOf(), ack = null, date = new Date().toI
 export const outOfRange = (r, n) => (r.min !== undefined && n < r.min) || (r.gt !== undefined && n <= r.gt) || (r.max !== undefined && n > r.max);
 export const rangeWords = (r, fmt) => [r.gt !== undefined ? `> ${fmt ? fmt(r.gt) : r.gt}` : r.min !== undefined ? `≥ ${fmt ? fmt(r.min) : r.min}` : "", r.max !== undefined ? `≤ ${fmt ? fmt(r.max) : +r.max.toFixed(4)}` : ""].filter(Boolean).join(" and ");
 
+/** What moves from a thing to its body piece when its origin is set elsewhere (pieces.js originPlan): what is drawn or
+ *  placed in the thing's own frame, so it stays where it was in the world. A keyed part motion (motion:<slot>) goes
+ *  with the model it moves. Everything else (identity, behaviour, motion, physics, the collider preference) stays on
+ *  the thing, which collides as itself and its pieces. */
+export const BODY_COMPONENTS = Object.freeze(["model", "mesh", "material", "light", "sound", "text", "particles", "picture"]);
 export const PENDULUM = { type: "pendulum", axis: [1, 0, 0], amp: 0, period: 2.4, damp: 0.08, maxAmp: 0.9, phase: 0 };

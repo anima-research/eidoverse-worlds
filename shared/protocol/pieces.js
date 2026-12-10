@@ -1,6 +1,7 @@
 // pieces — parent {to, piece: true} marks a child as part of its parent (Godot's Node.owner, stored on the child; see
 // componentspec's parent.piece). The thing is the nearest ancestor-or-self that isn't a piece. Unmarked children (cargo,
 // a socket's occupant) are things of their own, so a world with no marks reads as before.
+import { BODY_COMPONENTS } from "./componentspec.js";
 
 /** The thing `id` is part of. `parentOf(k)`: k's parent component, null when it has none, undefined when k doesn't exist. */
 export function thingOf(parentOf, id) {
@@ -25,3 +26,31 @@ export const thingIn = (st, id) => thingOf((k) => { const e = st?.entities?.[k];
 export const thingInView = (ents, id) => thingOf((k) => { const e = ents?.[k]; return e ? e.parent ?? null : undefined; }, id);
 /** Is `id` a piece of a thing that exists (fold state)? */
 export const isPieceIn = (st, id) => thingIn(st, id) !== id;
+
+const qrot = ([x, y, z, w], [vx, vy, vz]) => { const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
+  return [vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx)]; };
+const r6 = (v) => Math.round(v * 1e6) / 1e6;
+const toBody = (k) => BODY_COMPONENTS.includes(k) || k.startsWith("motion:");
+/** "Set origin here": the writes that move a thing's origin to `p` (its own frame, before scale) and leave everything
+ *  where it is in the world, as Godot's or Resonite's "insert parent" does. The thing keeps its id, behaviour, motion and
+ *  whole transform; what it draws (BODY_COMPONENTS) moves to a new body piece the first time; every child shifts by −p.
+ *  `rec` is the thing's fold record ({transform, parent?, model?, …components}); `kids` its children as [[id, record]].
+ *  Returns {body: components | null, drop: [names], transform, kids: [[id, transform]]}, or {refused: why} for what this
+ *  can't carry yet: then the caller keeps the old pivot. */
+export function originPlan(rec, kids, p) {
+  const c = rec ?? {}, why = [];
+  if (c.physics?.kind === "dynamic") why.push("it is dynamic, and physics can't carry pieces yet");
+  if (["orbit", "path"].includes(c.motion?.type)) why.push(`its ${c.motion.type} is laid out where it stands`);
+  if (c.openable?.part || c.motion?.part) why.push("it moves a part of its model");
+  if (c.structure != null) why.push("it is a building");
+  if (c.home != null) why.push("its home is where it stands");
+  if (kids.some(([, k]) => k?.socket?.part)) why.push("a socket rides a part of its model");
+  if (why.length) return { refused: why.join("; ") };
+  const t = c.transform ?? {}, pos = t.pos ?? [0, 0, 0], q = t.q ?? [0, 0, 0, 1], s = t.scale ?? [1, 1, 1];
+  const moved = Object.keys(c).filter(toBody), body = moved.length ? Object.fromEntries(moved.map((k) => [k, c[k]])) : null;
+  const off = qrot(q, [0, 1, 2].map((i) => p[i] * s[i]));
+  const shift = (tr) => ({ ...tr, pos: [0, 1, 2].map((i) => r6((tr?.pos?.[i] ?? 0) - p[i])) });
+  return { body, drop: [...moved, ...(c.pivot !== undefined ? ["pivot"] : [])],
+    bodyTransform: { pos: p.map((v) => r6(-v)), q: [0, 0, 0, 1], scale: [1, 1, 1] },
+    transform: { pos: pos.map((v, i) => r6(v + off[i])), q, scale: s }, kids: kids.map(([id, k]) => [id, shift(k?.transform)]) };
+}

@@ -79,6 +79,51 @@ check("lint names a piece's reactions as never acting, and the thing they'd go t
 check("lint names a dynamic thing with pieces (no compound shapes yet)", lint.some((x: any) => x.kind === "dynamic-pieces" && x.id === "ball"), JSON.stringify(lint.map((x: any) => x.kind)));
 check("control: lint says nothing of the door's plain leaf, or the cup", !lint.some((x: any) => ["piece-acts", "dynamic-pieces"].includes(x.kind) && ["door-leaf", "door", "cup", "tray"].includes(x.id)));
 
+console.log("\nset origin here (pieces.js originPlan): the thing keeps its id and everything stays where it is");
+const OPm: any = await import("../../shared/requests.js");
+const { editOps } = await import("../../shared/editschema.js");
+const kidsOf = (id: string) => Object.keys(st().entities).filter((k) => st().entities[k].c.parent?.to === id).map((k) => [k, st().entities[k].c]);
+const wpos = (id: string) => { const m = W.call("measure", { id }); return m.ok ? m.bounds : null; };
+mk("gate", { transform: { pos: [-15, 0, 5], q: [0, Math.sin(0.3), 0, Math.cos(0.3)], scale: [2, 1, 1] }, label: "gate", mesh: { shape: "box", size: [1, 2, 0.1] }, openable: {}, pivot: { pos: [0.2, 0, 0] } });
+mk("gate-sign", { transform: T([0, 2.2, 0]), mesh: { shape: "box", size: [0.3, 0.2, 0.05] }, parent: { to: "gate" } });
+const signAt = () => W.call("inspect", { id: "gate-sign" }).world?.pos;
+const before = { gate: wpos("gate"), sign: signAt() };
+const so = OPm.setOrigin("gate", st().entities.gate.c, kidsOf("gate"), [-0.5, 0, 0]);
+const sent = so.request ? W.send(so.request) : null;
+const body = Object.keys(st().entities).find((k) => st().entities[k].c.parent?.to === "gate" && st().entities[k].c.parent.piece === true);
+const near3 = (a: number[] | undefined, b: number[] | undefined) => !!a && !!b && a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
+check("one gesture: the gate's mesh moves to a new piece, its pivot goes, and it keeps its id, label and openable",
+  !!sent?.ok && !!body && !!st().entities[body].c.mesh && !st().entities.gate.c.mesh && !st().entities.gate.c.pivot && st().entities.gate.c.openable && st().entities.gate.c.label === "gate",
+  JSON.stringify(sent?.refused ?? so.refused ?? null));
+check("…and nothing moves in the world: its shape (now its piece's) and its sign stand where they did", near3(wpos("gate")?.min, before.gate?.min) && near3(wpos("gate")?.max, before.gate?.max) && near3(signAt(), before.sign),
+  JSON.stringify([before, wpos("gate"), signAt()]));
+const t2 = st().entities.gate.c.transform;
+check("…its origin is where the old -X edge was, turned and scaled as the gate is: 0.5 × 2 m along its turned x", near3(t2.pos, [-15 - Math.cos(0.6) * 1, 0, 5 + Math.sin(0.6) * 1]), JSON.stringify(t2.pos));
+const again = OPm.setOrigin("gate", st().entities.gate.c, kidsOf("gate"), [0.25, 0, 0]);
+W.send(again.request);
+check("set again: no second piece; the piece and the sign shift instead", kidsOf("gate").filter(([, c]: any) => c.parent.piece === true).length === 1 && near3(wpos("gate")?.min, before.gate?.min) && near3(signAt(), before.sign),
+  JSON.stringify(kidsOf("gate").map(([k]: any) => k)));
+check("a dynamic thing's origin can't move yet: it says why, and the caller keeps a pivot", /dynamic/.test(OPm.setOrigin("ball", st().entities.ball.c, kidsOf("ball"), [0, 0.1, 0]).refused ?? ""));
+// the openable's hinge buttons (the Inspector's planner, editschema.editOps) write the same gesture
+mk("hatch", { transform: T([-15, 0, 15]), mesh: { shape: "box", size: [1, 0.1, 1] }, openable: {} });
+const v = W.view();
+const ed = editOps(v.entities.hatch, "hatch", { "openable.hingeL": true }, { world: v.entities, box: [[-0.5, 0, -0.5], [0.5, 0.1, 0.5]] });
+const hb = ed.ops?.[0] ? W.send(ed.ops[0]) : null;
+check("the hinge-on-its-left-edge button moves the hatch's origin to that edge, not a pivot", !!hb?.ok && !st().entities.hatch.c.pivot && Math.abs(st().entities.hatch.c.transform.pos[0] + 15.5) < 1e-6,
+  JSON.stringify([ed.errors, hb?.refused, st().entities.hatch.c.transform?.pos, st().entities.hatch.c.pivot]));
+// hang: the swing's origin goes to the tie under the beam
+mk("beam", { transform: T([10, 2.5, -14]), mesh: { shape: "box", size: [2, 0.2, 0.2] } });
+mk("seat2", { transform: T([25, 0, -12]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] }, motion: { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 2.4 } });
+const hs = W.call("place", { id: "seat2", hang: "beam", height: 0.5 });
+const sb = kidsOf("seat2").find(([, c]: any) => c.parent.piece === true);
+const seatBox = wpos("seat2");
+check("hang under a beam puts the seat's origin at the beam's underside, its mesh a piece below, and writes no pivot",
+  hs.ok && !!sb && !st().entities.seat2.c.pivot && !st().entities.seat2.c.mesh && Math.abs(W.call("inspect", { id: "seat2" }).world.pos[1] - (W.call("measure", { id: "beam" }).bounds.min[1])) < 1e-3 && Math.abs(seatBox?.min[1] - 0.5) < 0.05,
+  JSON.stringify([hs.refused ?? hs.notes?.find((n: any) => n.hinge), W.call("inspect", { id: "seat2" }).world?.pos, seatBox]));
+
+const moved = W.call("place", { id: "seat2", at: [15, -18] });
+check("a thing whose origin moved is still placed by its shape: the seat's piece lands on the ground", moved.ok && Math.abs(wpos("seat2")?.min[1]) < 1e-3, JSON.stringify(moved.refused ?? wpos("seat2")));
+
 console.log("\ntree operations walk down from the thing (controls)");
 const pub = W.call("publish", { from: "door", name: "door" });
 const rec: any = pub.ok ? W.getBlob(pub.notes?.find((n: any) => n.record)?.record) : null;

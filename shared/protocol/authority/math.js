@@ -89,6 +89,18 @@ function thingAabb(st, id) {
   const bs = [id, ...piecesOf(st, id)].map((k) => aabb(st, k)).filter(Boolean); if (!bs.length) return null;
   return { min: [0, 1, 2].map((i) => Math.min(...bs.map((b) => b.min[i]))), max: [0, 1, 2].map((i) => Math.max(...bs.map((b) => b.max[i]))) };
 }
+/** A thing with pieces as place reads a model ({box, size} in its own frame, before scale); null for one without. */
+function thingGeom(st, id) {
+  const ps = piecesOf(st, id); if (!ps.length) return null;
+  const rt = worldT(st, id), cs = [];
+  for (const k of [id, ...ps]) { const m = geomE(st.entities[k]); if (!m) continue; const [lo, hi] = boxOfM(m); const t = worldT(st, k);
+    for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) {
+      const w = qrot(t.q, [x * t.scale[0], y * t.scale[1], z * t.scale[2]]).map((v, i) => v + t.pos[i] - rt.pos[i]);
+      cs.push(qrot(qinv(rt.q), w).map((v, i) => v / (rt.scale[i] || 1))); } }
+  if (!cs.length) return null;
+  const lo = [0, 1, 2].map((i) => Math.min(...cs.map((c) => c[i]))), hi = [0, 1, 2].map((i) => Math.max(...cs.map((c) => c[i])));
+  return { box: [lo, hi], size: hi.map((v, i) => v - lo[i]) };
+}
 const thingObbs = (st, id) => [id, ...piecesOf(st, id)].flatMap((k) => obbs(st, k));
 function thingSurfaces(st, id) {
   const ps = piecesOf(st, id); if (!ps.length) return surfacesOf(st, id);
@@ -146,4 +158,4 @@ function rectMeets(s, min, max) {
   for (const ax of [u, v, [1, 0], [0, 1]]) if (Math.abs(d2(bc, ax)) >= hx * Math.abs(d2(u, ax)) + hz * Math.abs(d2(v, ax)) + bh[0] * Math.abs(ax[0]) + bh[1] * Math.abs(ax[1])) return false;
   return true;
 }
-export { NONE, UPRIGHT, aabb, piecesOf, thingAabb, thingObbs, thingSurfaces, inRect, rectMeets, ancestors, boxToObb, crs, descendants, dot, hits, isI, localFrom, obbs, overlap, qYaw, qinv, qmul, qrot, satCost, satDepth, solids, surfacesOf, worldT, yawQ };
+export { NONE, UPRIGHT, aabb, piecesOf, thingAabb, thingGeom, thingObbs, thingSurfaces, inRect, rectMeets, ancestors, boxToObb, crs, descendants, dot, hits, isI, localFrom, obbs, overlap, qYaw, qinv, qmul, qrot, satCost, satDepth, solids, surfacesOf, worldT, yawQ };

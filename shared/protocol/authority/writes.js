@@ -1,5 +1,6 @@
 import { isEntityId, isComponent, utf8Len } from "../fold.js";
 import { mintId } from "../ids.js";
+import { originPlan } from "../pieces.js";
 import { fillsFromImported, idOut } from "../view.js";
 import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform } from "../componentspec.js";
 import { offChain, carried, ENGINES, ends, endsUnder } from "../simlayer.js";
@@ -9,7 +10,7 @@ import { CTX, UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { modelOf, boxOfM, geomE } from "./catalogue.js";
 import { CHANGE, clone, createOps, delOp, followUp, lockedC, nonce16, qr3, scratch, setOp, versionSeq } from "./storage.js";
-import { NONE, aabb, ancestors, descendants, hits, localFrom, obbs, qYaw, qinv, qmul, qrot, inRect, surfacesOf, thingAabb, thingObbs, thingSurfaces, worldT, yawQ } from "./math.js";
+import { NONE, aabb, ancestors, descendants, hits, localFrom, obbs, qYaw, qinv, qmul, qrot, inRect, surfacesOf, thingAabb, thingGeom, thingObbs, thingSurfaces, worldT, yawQ } from "./math.js";
 import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow } from "./spatial.js";
 import { isSocketC } from "./sockets.js";
 import { madeBy, roleOf } from "./rights.js";
@@ -313,7 +314,7 @@ function buildTurn(ctx, a) {
 
 function buildPlace(ctx, a) {
   const e = needThing(ctx, a.id);
-  const m = geomE(e); if (!m) refuse("shape", modelOf(e.c.model) ? `${a.id}'s model hasn't been measured here, so it has no size to place` : `${a.id} has no model or mesh, so it has no size to place`, "set its transform directly");
+  const m = thingGeom(ctx.st, a.id) ?? geomE(e); if (!m) refuse("shape", modelOf(e.c.model) ? `${a.id}'s model hasn't been measured here, so it has no size to place` : `${a.id} has no model or mesh, so it has no size to place`, "set its transform directly");
   if (!a.__made) admit(ctx.w, ctx.st, { actor: ctx.actor }, [setOp(a.id, "transform", COMPONENTS.transform.defaults)]);
   const st = ctx.st, cur = worldT(st, a.id), scale = cur.scale;
   const fam = familyOf(st, a.id, 32);
@@ -439,9 +440,21 @@ function buildPlace(ctx, a) {
       .filter((b) => pos[0] >= b.min[0] - 1e-6 && pos[0] <= b.max[0] + 1e-6 && pos[2] >= b.min[2] - 1e-6 && pos[2] <= b.max[2] + 1e-6 && b.min[1] >= pos[1] + S[1] - 1e-6)
       .reduce((best, b) => (best === null || b.min[1] < best ? b.min[1] : best), null);
     if (tie !== null) {
-      const d = qrot(qinv(wt.q), [pos[0] - wt.pos[0], tie - wt.pos[1], pos[2] - wt.pos[2]]);
-      ops.push(setOp(a.id, "pivot", { pos: d.map((v, i) => r3(v / (scale[i] || 1))) }));
-      ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `it swings from the underside of ${a.hang} right above it (its pivot)` } });
+      const d = qrot(qinv(wt.q), [pos[0] - wt.pos[0], tie - wt.pos[1], pos[2] - wt.pos[2]]).map((v, i) => r3(v / (scale[i] || 1)));
+      // its origin moves to the tie (pieces.js originPlan); what that can't carry yet keeps a pivot there
+      const ti = ops.findLastIndex((o) => o.op === "set" && o.id === a.id && o.comp === "transform");
+      const kids = Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id).map((k) => [k, st.entities[k].c]);
+      const plan = originPlan({ ...e.c, transform: ops[ti].value }, kids, d);
+      if (plan.refused) { ops.push(setOp(a.id, "pivot", { pos: d }));
+        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `it swings from the underside of ${a.hang} right above it (its pivot: its origin can't move there, as ${plan.refused})` } }); }
+      else {
+        ops[ti] = setOp(a.id, "transform", plan.transform);
+        const bid = plan.body ? mint(ctx.st) : null;
+        if (bid) { ops.push(...createOps(bid, { ...plan.body, transform: plan.bodyTransform, parent: { to: a.id, piece: true } })); ctx.refs.add(bid); }
+        for (const k of plan.drop) ops.push(delOp(a.id, k));
+        for (const [k, t] of plan.kids) { ops.push(setOp(k, "transform", t)); ctx.refs.add(k); }
+        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `it swings from the underside of ${a.hang} right above it: its origin is there now${bid ? `, and what it draws is its piece ${bid}` : ""}` }, ...(bid ? { body: bid } : {}) });
+      }
     }
   }
   ctx.notes.push({ id: a.id, placed: { pos: wt.pos, restsAt: r3(restsAt), ...(a.lying ? { lying: true } : {}), yawDeg: r3(yaw * 180 / Math.PI), on: support, ridesWith: a.attach && support !== "ground" ? support : null }, ...(relaxed.length ? { relaxed } : {}) });

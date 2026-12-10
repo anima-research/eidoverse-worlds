@@ -9,6 +9,7 @@ import { enc, encName } from "./protocol/names.js";
 import { isPlaceholder } from "./protocol/ids.js";
 import { qNorm, qFromYaw, qWithHeading } from "./rot.js";
 import { isFiniteVec3 } from "./protocol/is.js";
+import { originPlan } from "./protocol/pieces.js";
 
 const E = (id) => (id === "@world" || isPlaceholder(id) ? id : enc(String(id ?? "")));
 const scale3 = (s) => (Number.isFinite(s) ? [s, s, s] : isFiniteVec3(s) ? [...s] : null);
@@ -73,6 +74,17 @@ export const unparent = (ent, id, worldPatch) => batch([unset(id, "parent"), set
  *  `station` when a person attaches there. One create; `id` null or a placeholder ('$seat'). */
 export const addSocket = (host, socket, { id = null, pos = null, q = null, station = null } = {}) =>
   create(id, { transform: { ...(pos ? { pos } : {}), ...(q ? { q } : {}), scale: [1, 1, 1] }, components: { parent: { to: E(host) }, socket, ...(station ? { station } : {}) } });
+/** "set origin here" (shared/protocol/pieces.js originPlan) as one gesture: `rec` is the thing's fold record, `kids` its
+ *  children as [[id, record]], `p` the new origin in its own frame. {request} or {refused: why}. */
+export function setOrigin(id, rec, kids, p) {
+  const plan = originPlan(rec, kids, p); if (plan.refused) return plan;
+  const ops = [];
+  if (plan.body) { const { model = null, ...comps } = plan.body; ops.push(create("$body", { model, transform: plan.bodyTransform, components: { ...comps, parent: { to: E(id), piece: true } } })); }
+  for (const k of plan.drop) ops.push(unset(id, k));
+  ops.push(set(id, "transform", plan.transform));
+  for (const [kid, tr] of plan.kids) ops.push(set(kid, "transform", tr));
+  return { request: batch(ops) };
+}
 /** one request for one gesture: a single op as itself, several as one batch (nested batches flattened). */
 export function batch(ops) {
   const flat = ops.filter(Boolean).flatMap((o) => (o.verb === "batch" ? o.args.requests : [o]));
