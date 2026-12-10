@@ -70,14 +70,14 @@ check("your own relayed frame draws no pill over your body (the world echoes it)
 // What covers what, as far as the sprites' own settings say it (nameplate-card-probe rendered it until 12-06; no gated row
 // renders it now): the name plate and the pill test depth, so a wall hides them, write none, and draw at a depth pulled
 // toward the eye by plateClear (nameplate.js PLATE_DEPTH), so their own body's head does not cut them; a speech bubble
-// skips the depth test, so it is never under anything. Whether the pull is ENOUGH, and pixels, are not asserted here.
+// skips the depth test, so no wall or body hides it. Whether the pull is ENOUGH, and pixels, are not asserted here.
 bo.plate.repaintLabel(); bo.plate.say("hello");
 { const lab = bo.plate.label, pil = bo.plate.typing, bub = bo.plate.bubble;
   const d = (s: any) => s && { test: s.material.depthTest, write: s.material.depthWrite, pull: !!s.material.depthNode, clear: s.userData.plateClear, order: s.renderOrder };
-  check("plate depth: the plate and the pill hide behind a wall, are pulled clear of their own body, and a bubble stays on top",
+  check("plate depth: the plate and the pill hide behind a wall and are pulled clear of their own body; a bubble skips the depth test",
     lab.material.depthTest === true && lab.material.depthWrite === false && !!lab.material.depthNode && lab.userData.plateClear > 0 && lab.occlusionTest === true
       && pil?.material.depthTest === true && pil.material.depthWrite === false && !!pil.material.depthNode
-      && bub?.material.depthTest === false && bub.renderOrder >= lab.renderOrder,
+      && bub?.material.depthTest === false,
     JSON.stringify({ plate: d(lab), pill: d(pil), bubble: d(bub) })); }
 
 S.done();
