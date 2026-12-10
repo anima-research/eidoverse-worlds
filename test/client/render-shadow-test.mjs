@@ -15,6 +15,11 @@
 //   G   the atlas follows the sun's shadow switch at once
 //   F   a lamp's shadow fades in and out as it gains or loses a casting seat (R 12-09, "fade in and out rather than popping")
 //   B   the cascades leave the 16-sampler budget room for ultra's 4 shadowed lamps
+//   D   every light filters with ONE fixed kernel, no per-pixel noise (R 12-09: "popping around a lot with the avatar idling …
+//       a weird hashmark/frosted checker glass"): three r186's 5 Vogel taps rotated by screen-space IGN are made for TAA to
+//       average, and there is none here. Castaño's 5×5 (The Witness; Bevy's non-TAA default): 9 bilinear compare taps
+//   A   a lit face does not shadow itself under that kernel: the bias grows with the slope (R 12-09, banded steps on a
+//       lamp-lit wall where the point lamp's cube face meets it at a glance, which the 2-texel disk of the same night began)
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register({ url: 'http://localhost/' });
 HTMLCanvasElement.prototype.getContext = function () { const a = new Proxy(function () {}, { get: (_t, k) => (k === 'width' ? 100 : a), apply: () => a, set: () => true }); return new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 100 }) : a), set: () => true }); };
@@ -129,6 +134,35 @@ const pg = rig.rigDebug()._slots[kg];
 check('F4 a lamp released while its shadow is up: the shadow goes with it the same frame, and the lamp that takes its slot casts nothing',
   kg >= 0 && pg.shadow.intensity === 0 && !(pg.position.distanceTo(new THREE.Vector3(0.5, 1.2, 1)) < 1e-6), { kg, intensity: pg.shadow.intensity });
 for (let j = 0; j < 8; j++) rig.releaseLight(`lamp:wait:${j}`); for (let i = 0; i < 30; i++) tick();
+
+// D: the kernel run on the CPU (shadowfilter.js's own arithmetic, numbers for nodes) over a step edge, with the hardware's
+// bilinear compare: weights sum to one, a receiver sliding 1/16 texel at a time moves the result by small even steps (no pop),
+// the same place always gives the same value (no noise), and the atlas border holds every texel it reads
+const SF = await import('../../client/lib/render/shadowfilter.js').catch((e) => ({ err: String(e) }));
+const num = (v) => ({ v, add: (b) => num(v + (b.v ?? b)), sub: (b) => num(v - (b.v ?? b)), mul: (b) => num(v * (b.v ?? b)), div: (b) => num(v / (b.v ?? b)), floor: () => num(Math.floor(v)), x: undefined });
+const vec = (x, y) => ({ x: num(x), y: num(y) });
+const edgeAt = 10.3;   // texels left of edgeAt are occluded
+const occ = (cx) => (cx < edgeAt ? 0 : 1);
+const bilinear = (x, y) => { const fx = x - 0.5, i = Math.floor(fx), a = fx - i; return (1 - a) * occ(i + 0.5) + a * occ(i + 1.5); };   // compare then blend, per axis (y is uniform here)
+const run = (x, y) => SF.taps5(vec(x, y), num).reduce((s, [w, tx, ty]) => s + w.v * bilinear(tx.v, ty.v), 0) / 144;
+if (SF.err) check('D0 shadowfilter.js loads', false, SF.err);
+else {
+  const sums = []; for (let s = 0; s < 1; s += 1 / 32) sums.push(SF.taps5(vec(7 + s, 3.25), num).reduce((a, [w]) => a + w.v, 0) / 144);
+  const xs = []; for (let x = 7; x <= 14; x += 1 / 16) xs.push(x);
+  const vals = xs.map((x) => run(x, 5.5)), steps = vals.slice(1).map((v, i) => v - vals[i]);
+  check('D1 Castaño\'s 5×5: its weights sum to one wherever the receiver falls in its texel', sums.every((v) => Math.abs(v - 1) < 1e-9), sums.slice(0, 4));
+  check('D2 a receiver sliding across a shadow edge 1/16 texel at a time: the shadow moves in small steps of one sign, no step larger than a sixteenth of the tent can make (no pop), across texel boundaries too',
+    steps.every((d) => d >= -1e-12) && Math.max(...steps) <= 1 / 16 / 2 + 1e-9 && vals[0] === 0 && vals.at(-1) === 1, { max: Math.max(...steps), first: vals[0], last: vals.at(-1) });
+  let reach = 0; for (let s = 0; s < 1; s += 1 / 64) for (const [, tx] of SF.taps5(vec(20 + s, 20), num)) { const c0 = Math.floor(tx.v - 0.5) + 0.5; reach = Math.max(reach, Math.abs(c0 - 20 - s), Math.abs(c0 + 1 - 20 - s)); }
+  check('D3 the kernel reads no texel further than its footprint, and each cascade tile\'s border is that wide (no read across into the next cascade)',
+    reach <= SF.FOOTPRINT_TEXELS && sn.viewports.every((v) => Math.abs(v.x % 1 - SF.FOOTPRINT_TEXELS / sn.tile()) < 1e-9), { reach, footprint: SF.FOOTPRINT_TEXELS, inset: sn.viewports[0].x % 1, want: SF.FOOTPRINT_TEXELS / sn.tile() });
+  check('D4 the sun\'s cascades, the spots and the point lamps all filter with it (no screen-space noise for a TAA this renderer does not have)',
+    sun.shadow.filterNode === SF.pcf5 && spot.shadow.filterNode === SF.pcf5 && point.shadow.filterNode === SF.pointPcf5,
+    { sun: sun.shadow.filterNode?.name ?? typeof sun.shadow.filterNode, spot: typeof spot.shadow.filterNode, point: typeof point.shadow.filterNode });
+  // A
+  check('A1 the lamps\' depth bias grows with the slope by the kernel\'s reach (spot: a bias node; point: the reach its filter applies)',
+    typeof spot.shadow.biasNode === 'object' && spot.shadow.biasNode !== null && point.shadow.kernelReach === SF.REACH_TEXELS, { spot: typeof spot.shadow.biasNode, point: point.shadow.kernelReach });
+}
 
 // B
 check('B1 at 16 sampler units the cascades leave room for ultra\'s 4 shadowed lamps', rig.lampShadowFit() === 4 && rig.rigDebug().shadows.castingSlots === 4,

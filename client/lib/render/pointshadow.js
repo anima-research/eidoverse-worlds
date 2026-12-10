@@ -1,6 +1,7 @@
 // three r186's point-shadow filter closes its near/far uniforms over the NodeBuilder, and its bind-group cache never lets go (~0.8 GB a rebuild): this is that filter (MIT, THIRD-PARTY.md) reading them by reference().
 // Delete when mrdoob/three.js#35741 is fixed. It is r186's filter: at any three bump re-copy it from the new pointShadowFilter (r187 rewrote it; test/client/point-shadow-leak-test.mjs's pixel rows go red). Every casting PointLight needs it: lightrig's casting slots are the only ones.
 import { castsInto } from './layers.js';   // the shadow cache reads the same rule
+import { pointReceiverZ } from './shadowfilter.js';
 const classes = new WeakMap();
 
 /** A PointShadowNode for `light` whose filter frees its builders, or null when this three has none (THREE, TSL passed in: the test drives real three). */
@@ -13,7 +14,8 @@ export function leanPointShadow(THREE, TSL, light) {
     const filter = Fn(({ filterFn, depthTexture, shadowCoord, shadow }, builder) => {
       const shadowPosition = shadowCoord.xyz.toConst();
       const shadowPositionAbs = shadowPosition.abs().toConst();
-      const viewZ = shadowPositionAbs.x.max(shadowPositionAbs.y).max(shadowPositionAbs.z);
+      let viewZ = shadowPositionAbs.x.max(shadowPositionAbs.y).max(shadowPositionAbs.z);
+      if (shadow.kernelReach) viewZ = pointReceiverZ(viewZ, shadowPosition, shadow);   // ours, not r186's: the kernel's slope bias (shadowfilter.js)
       const shadowCameraNear = reference('near', 'float', shadow.camera).setGroup(renderGroup);
       const shadowCameraFar = reference('far', 'float', shadow.camera).setGroup(renderGroup);
       const bias = reference('bias', 'float', shadow).setGroup(renderGroup);

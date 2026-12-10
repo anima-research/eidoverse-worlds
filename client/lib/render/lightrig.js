@@ -2,6 +2,7 @@ import { THREE, TSL, scene, camera, renderer, sun } from '../core.js';
 import { CascadedSunShadowNode, splitEnds } from './sunatlas.js';
 import { CONFIG, tee, bus } from '../base.js';
 import { leanPointShadow } from './pointshadow.js';
+import { pcf5, pointPcf5, spotBiasNode, REACH_TEXELS } from './shadowfilter.js';
 import { settings, SETTINGS } from '../settings.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
@@ -304,7 +305,15 @@ if (_shadowNodes) renderer._getShadowNodes = (m) => {
   }
   return _shadowNodes(m);
 }; else tee('[lightrig] this three has no renderer._getShadowNodes: casters draw their back faces (render-real SC1)');
-renderer.shadowMap.type = ({ basic: THREE.BasicShadowMap, pcf: THREE.PCFShadowMap, soft: THREE.PCFSoftShadowMap })[CONFIG.params.get('shadowtype')] ?? THREE.PCFSoftShadowMap;
+// The filter is shadowfilter.js's fixed 5×5 for every light; ?shadowtype=pcf is three's own (IGN-rotated, for TAA), basic none.
+const _shadowType = CONFIG.params.get('shadowtype');
+renderer.shadowMap.type = _shadowType === 'basic' ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+export const FIXED_KERNEL = _shadowType !== 'basic' && _shadowType !== 'pcf';
+if (FIXED_KERNEL) {
+  sun.shadow.filterNode = pcf5;
+  for (const sl of spotSlots) { sl.shadow.filterNode = pcf5; sl.shadow.kernelReach = REACH_TEXELS; sl.shadow.biasNode = spotBiasNode(sl); }
+  for (const pl of slots) if (pl.castShadow) { pl.shadow.filterNode = pointPcf5; pl.shadow.kernelReach = REACH_TEXELS; }
+}
 sun.castShadow = true;
 bornDrawn(sun);
 applyShadowPref(shadowsOn());

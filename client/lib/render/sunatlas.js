@@ -9,13 +9,14 @@
 //   blend   DirectionalLight3D.directional_shadow_blend_splits: the last 10% of each split's distance mixes into the
 //           next (scene_forward_clustered.glsl pssm_blend), and the far end fades out from fade_start 0.8 of the max
 //           (the same shader's fade_from / fade_to): no hard line where a cascade or the shadow ends
-//   disk    with blend_splits Godot keeps the PCF disk at its full texel count in every split (blur_factor term 1,
-//           scene_forward_clustered.glsl:2570): shadow.radius texels of the atlas, the same in every tile
+//   kernel  with blend_splits Godot keeps the PCF kernel at its full texel count in every split (blur_factor term 1,
+//           scene_forward_clustered.glsl:2570): shadowfilter.js's 5×5 in texels of the atlas, the same in every tile
 //   bias    normal bias in each cascade's own texels (light_storage.cpp normal_bias × shadow_texel_size), depth bias
 //           shadow_bias / 100 × (diameter + pancake) × the disk, over the tile's depth span
 // shadow.mapSize is the atlas (shadows.sunResolution); a cascade's tile is half of it each way, as Godot's quadrants.
 import { Compatibility, DepthTexture, GreaterEqualCompare, LessEqualCompare, LinearFilter, NearestFilter, BasicShadowMap, PCFShadowMap,
   ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, Frustum, WebGPUCoordinateSystem } from 'three/webgpu';
+import { FOOTPRINT_TEXELS } from './shadowfilter.js';
 import { Fn, If, float, mix, normalWorld, positionView, reference, renderGroup, shadowPositionWorld, smoothstep, uniform, vec3, vec4 } from 'three/tsl';
 
 export const SPLITS = [0.1, 0.2, 0.5];          // Light3D directional_shadow_split_1..3
@@ -66,7 +67,7 @@ export class CascadedSunShadowNode extends ShadowNode {
   /** Fit every cascade to the view (Godot's splits, bounding sphere, texel snap) and write the shader's per-cascade terms. */
   fit(view) {
     const n = this.cascades, t = this.tile(), sh = this.shadow;
-    const inset = Math.min(0.25, (Math.ceil(sh.radius) + 1) / t);     // a tile's border the disk could read across
+    const inset = Math.min(0.25, FOOTPRINT_TEXELS / t);              // a tile's border the kernel could read across
     const res = t * (1 - 2 * inset);
     const near = view.near, max = Math.max(near + 1e-3, Math.min(this.maxFar, view.far));
     const ends = splitEnds(n, near, max);
