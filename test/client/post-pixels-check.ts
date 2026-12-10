@@ -375,6 +375,30 @@ try {
     o2.byUnlit[1] < o2.byUnlit[0] * 0.95, JSON.stringify(o2.byUnlit));
   check("PXO4 an unlit surface (MeshBasic: pictures, text, screens) is never occluded, even standing in the crease", Math.abs(o2.unlit[1] - o2.unlit[0]) <= 1 && o2.unlit[0] > 20, JSON.stringify(o2));
 
+  // PXO10, PXO11: grain (R-TEST-render-stack, 12-09). A rect of floor in the box's penumbra: what AO makes of it (AO frame ÷ plain,
+  // linear) must be smooth: its 5 × 5 high pass, RMS, over its mean. PXO11: a chrome ball on the floor keeps its reflection (Godot)
+  const o10 = await js(`const p = globalThis.__pp, a = globalThis.__ao, T = p.THREE;
+    const lin = (v) => ((v / 255 + 0.055) / 1.055) ** 2.4, L = (px, i) => 0.2126 * lin(px[i]) + 0.7152 * lin(px[i + 1]) + 0.0722 * lin(px[i + 2]);
+    // high pass of f over the rect (5 × 5 box), RMS over the rect's mean of f
+    p.hpr = (f, x0, y0, x1, y1) => { let s2 = 0, sm = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { let b = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) b += f(x + dx, y + dy); const v = f(x, y); s2 += (v - b / 25) ** 2; sm += v; n++; } return Math.sqrt(s2 / n) / (sm / n); };
+    a.lights({ amb: true }); const [m0, m1] = await a.pair({});
+    const [xa, ya] = a.at(-1.6, 0, 1.3), [xb, yb] = a.at(0, 0, 0.6), x0 = Math.ceil(Math.min(xa, xb)) + 2, x1 = Math.floor(Math.max(xa, xb)) - 2, y0 = Math.ceil(Math.min(ya, yb)) + 2, y1 = Math.floor(Math.max(ya, yb)) - 2;
+    const ratio = (x, y) => { const i = (y * p.W + x) * 4; return L(m1, i) / Math.max(L(m0, i), 1e-4); };
+    const out = { rect: [x0, y0, x1, y1], grain: +p.hpr(ratio, x0, y0, x1, y1).toFixed(4), occl: +(1 - ratio((x0 + x1) >> 1, (y0 + y1) >> 1)).toFixed(3) };
+    // a chrome ball on the floor, lit by the environment and the ambient
+    const ball = new T.Mesh(new T.SphereGeometry(0.35, 48, 24), new T.MeshStandardNodeMaterial({ color: 0xffffff, metalness: 1, roughness: 0.05 }));
+    ball.position.set(1.0, 0.35, 0.9); a.S.add(ball); a.lights({ amb: true, env: true });
+    const [c0, c1] = await a.pair({ ssaoIntensity: 4 });
+    const q = a.cam.position.clone().sub(ball.position).add(new T.Vector3(0, -2.4, 0)).normalize().multiplyScalar(0.35).add(ball.position);   // its face toward the camera, tipped down toward the floor
+    const [bx, by] = a.at(q.x, q.y, q.z); out.chrome = [+p.lum(c0, bx, by, 0, 2).toFixed(1), +p.lum(c1, bx, by, 0, 2).toFixed(1)];
+    a.S.remove(ball); ball.geometry.dispose(); ball.material.dispose();
+    await a.off(); return out;`);
+  console.log(`  · ${JSON.stringify(o10)}`);
+  check("PXO10 AO has no grain: the floor in the box's penumbra, AO ÷ plain, has a 5 × 5 high pass under 0.8% of its mean (green 12-09: 0.59%; three's DenoiseNode: 1.1%), and it is occluded there",
+    o10.grain < 0.008 && o10.occl > 0.03, JSON.stringify(o10));
+  check("PXO11 a chrome ball (metalness 1, roughness 0.05) keeps its reflection under AO (intensity 4), as Godot's (reflective_f): its lower face within 2% of the plain frame's (green 12-09: 136 → 136; three's Lagarde occlusion: 136 → 71)",
+    o10.chrome[0] > 20 && Math.abs(o10.chrome[1] - o10.chrome[0]) <= 0.02 * o10.chrome[0], JSON.stringify(o10.chrome));
+
   // PXO8: a still is a second draw inside one animation frame (capture.js): the AO must be drawn from the pose it draws, not
   // the loop's last (as the scene pass and glow, PXA9). Ambient only; the box moves away within one task: where it stood,
   // the floor's crease is gone in that same draw
@@ -482,6 +506,25 @@ try {
     il.nearLin.every((n: number[]) => n[2] > 0.1 && Math.abs(n[1] - n[2]) <= 0.25 * n[2]), JSON.stringify({ display: il.near, linear: il.nearLin }));
   check("PXI1 …and falls off away from the wall (1.25 m out, dimmer than at its foot)", il.far[1] < il.near[0][1], JSON.stringify(il));
   check("PXI3 an unlit surface receives no bounce (Godot's SSIL is ambient light): the dark panel on the lit floor stays as it is", Math.abs(il.panel[1] - il.panel[0]) <= 1, JSON.stringify(il.panel));
+
+  // PXI4: a small bright emitter (radiance 30, a 6 cm sphere) over the floor, no wall: its bounce must not sparkle (Godot gathers from
+  // the colour's 5th mip; three's SSGI from the full-size colour gave a few rays per pixel a radiance of 30: R-TEST, 12-09)
+  const i4 = await js(`const p = globalThis.__pp, a = globalThis.__il, T = p.THREE, g = globalThis;
+    const lin = (v) => ((v / 255 + 0.055) / 1.055) ** 2.4, L = (px, i) => 0.2126 * lin(px[i]) + 0.7152 * lin(px[i + 1]) + 0.0722 * lin(px[i + 2]);
+    const bulbM = new T.MeshBasicNodeMaterial({ color: new T.Color().setRGB(30, 30, 30, T.LinearSRGBColorSpace) }); bulbM.toneMapped = false;
+    const bulb = new T.Mesh(new T.SphereGeometry(0.06, 24, 12), bulbM); bulb.position.set(0, 0.25, 0.4);
+    a.S.remove(a.wall); a.S.add(bulb);
+    g.__want.ssil = null; const plain = await p.settle(a.plainF);
+    g.__want.ssil = { ssilEnabled: true, ssilRadius: 2 }; const on = await p.settle(a.ilF);
+    a.S.remove(bulb); a.S.add(a.wall); bulb.geometry.dispose(); bulbM.dispose(); g.__want.ssil = null; await a.ilF(); a.restore();
+    const [cx, cy] = a.at(0, 0, 0.4), [ex, ey] = a.at(0.6, 0, 0.4), r = Math.max(4, Math.round(Math.abs(ex - cx)));
+    const x0 = Math.max(2, Math.round(cx - r)), x1 = Math.min(p.W - 2, Math.round(cx + r)), y0 = Math.max(2, Math.round(cy + 3)), y1 = Math.min(p.H - 2, Math.round(cy + r / 2));
+    const added = (x, y) => { const i = (y * p.W + x) * 4; return Math.max(0, L(on, i) - L(plain, i)); };
+    let sum = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { sum += added(x, y); n++; }
+    return { rect: [x0, y0, x1, y1], mean: +(sum / n).toFixed(5), grain: +p.hpr(added, x0, y0, x1, y1).toFixed(3) };`);
+  console.log(`  · ${JSON.stringify(i4)}`);
+  check("PXI4 a small bright emitter's bounce does not sparkle: the light SSIL adds to the floor below it has a 5 × 5 high pass under a quarter of its mean (green 12-09: 0.18; from the full-size colour: 0.32; as before, mip 0, full size, one denoise: 2.3), and it is there",
+    i4.mean > 0.002 && i4.grain < 0.25, JSON.stringify(i4));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("PX5 no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));

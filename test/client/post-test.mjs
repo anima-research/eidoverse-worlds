@@ -308,7 +308,7 @@ console.log('AMBIENT OCCLUSION — Godot\'s ssao_*: a pass drawn before the scen
   check('AO2 …absent fields are Godot\'s defaults: radius 1 m, intensity 2, power 1.5', near(p?.ao?.u.radius.value, 1) && near(p?.ao?.u.intensity.value, 2) && near(p?.ao?.u.power.value, 1.5), p?.ao && { r: p.ao.u.radius.value, i: p.ao.u.intensity.value, pw: p.ao.u.power.value });
   { const A = await import(lib('render/ao.js')), src = (await import('node:fs')).readFileSync(lib('render/ao.js'), 'utf8');
     check('AO2c GTAO\'s obscurance is halved before Godot\'s mapping (GTAO_TO_GODOT 0.5: Godot\'s numbers give about Godot\'s look; an inferred calibration, so a change to it must be deliberate)',
-      A.GTAO_TO_GODOT === 0.5 && /float\(1\)\.sub\(smooth\.r\)\.mul\(GTAO_TO_GODOT\)/.test(src), A.GTAO_TO_GODOT); }
+      A.GTAO_TO_GODOT === 0.5 && /float\(1\)\.sub\(smooth\)\.mul\(GTAO_TO_GODOT\)/.test(src), A.GTAO_TO_GODOT); }
   const quads = d.filter((x) => x.sc?.isQuadMesh);
   check('AO3 each frame the AO is drawn first, into its own target, then the main pipeline into the canvas (never nested inside the scene pass)',
     quads.length === 2 && quads[0].target === p?.pre?.target && quads[1].target === null && d.indexOf(quads[0]) < d.indexOf(quads[1]), d.map((x) => [x.sc?.name, x.target === null ? 'canvas' : x.target === p?.pre?.target ? 'pre-pass' : '?']));
