@@ -204,4 +204,28 @@ console.log('PREF — setAnisotropy, storage that throws, and the level read onc
     all(before, 8) && all(after, 8) && img.at.join() === '8' && img2.at.join() === '8' && M.storedAnisotropy() === 16,
     { before: before.levels, after: after.levels, img: img.at, img2: img2.at, stored: M.storedAnisotropy() }); }
 
+// every texture level the client writes goes through the dial: a fixed level anywhere in client/lib is a texture the
+// viewer's ceiling cannot reach (the XR panels, signs, pointer and ring icons each had a fixed 4; an HTMLMesh a vendored 16)
+console.log('EVERY SITE — each anisotropy the client writes is textureAnisotropy\'s, or a level the loader took from it');
+{ const { Glob } = await import('bun');
+  const root = fileURLToPath(new URL('../../client/lib/', import.meta.url));
+  const loaderOwn = new Set(['assets.js:t.anisotropy = aniso;', 'assets.js:tex.anisotropy = level;']);   // primeTextures, queueTexturePrime: computed by textureAnisotropy above them
+  const fixed: string[] = []; let sites = 0;
+  for await (const f of new Glob('**/*.js').scan(root)) {
+    const src = await Bun.file(root + f).text();
+    for (const m of src.matchAll(/[\w.]+\.anisotropy\s*=\s*[^;\n]+;?/g)) {
+      sites++;
+      if (!/=\s*textureAnisotropy\(/.test(m[0]) && !loaderOwn.has(`${f.split('/').pop()}:${m[0].trim()}`)) fixed.push(`${f}: ${m[0]}`);
+    }
+  }
+  const htmlMeshes: string[] = [];
+  for await (const f of new Glob('**/*.js').scan(root)) {
+    const src = await Bun.file(root + f).text();
+    for (const m of src.matchAll(/new HTMLMesh\([^\n]*\n(?:[^\n]*\n){0,4}/g)) if (!/prepareQuadMaterial\(/.test(m[0])) htmlMeshes.push(f);
+  }
+  const dq = await Bun.file(root + 'xr/domquad.js').text();
+  const prep = /export const prepareQuadMaterial[\s\S]{0,200}?map\.anisotropy = textureAnisotropy\(/.test(dq);
+  check(`X1 ${sites} anisotropy writes in client/lib: none is a fixed level, and every HTMLMesh passes prepareQuadMaterial, which caps its vendored 16`,
+    sites >= 9 && fixed.length === 0 && htmlMeshes.length === 0 && prep, { sites, fixed, htmlMeshes, prep }); }
+
 S.done();
