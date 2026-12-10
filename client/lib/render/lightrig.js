@@ -50,7 +50,21 @@ const _spotShadowsParam = CONFIG.params.get('spotshadows');
 // Every casting light's map is a sampler in every lit material: past the context's fragment texture units a program
 // fails to link (WebGL 2) or to get its bind group (WebGPU). MATERIAL_SAMPLERS is a fully mapped glTF material.
 const MATERIAL_SAMPLERS = 5;
-const FIXED_SAMPLERS = 2 + Math.max(1, Math.min(4, Math.max(0, +CONFIG.params.get('csm') || 0)));
+// The sun's shadow is Godot's PSSM, 2 splits (DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS), drawn by three's CSMShadowNode.
+// Godot's default is 4 splits, but three spends one sampler per cascade where Godot packs them in one atlas: 4 cascades
+// left the 16-unit budget (lampShadowFit) room for 2 shadowed lamps at ultra, not 4. ?csm=4 is Godot's 4, ?csm=1 one map.
+const _csmParam = CONFIG.params.get('csm');
+export const SUN_CASCADES = _csmParam == null || _csmParam === '' ? 2 : Math.min(4, Math.max(1, Math.round(+_csmParam) || 1));
+const FIXED_SAMPLERS = 2 + SUN_CASCADES;
+// Godot's soft shadow filter at its default quality, Soft Low (rendering/lights_and_shadows/{directional,positional}_shadow/
+// soft_shadow_filter_quality = 2): a disk of radius quality_radius 2.0 × Light3D.shadow_blur 1.0 texels of the light's own
+// map, for every light type alike (renderer_scene_render_rd.cpp:1194-1197, :1241-1244; scene_forward_lights_inc.glsl:312-408).
+// three r186's default radius is 1, and its point filter reads radius over mapSize in cube-direction units, where a face
+// texel spans 2 / mapSize: so a point lamp's disk was half a texel wide, the blockiest of the three kinds.
+export const SHADOW_KERNEL_TEXELS = 2;
+export const kernelRadius = (l) => (l.isPointLight ? 2 : 1) * SHADOW_KERNEL_TEXELS;
+/** A light's PCF disk radius in texels of its own map, as three's filters read shadow.radius (the rows of render-shadow-test). */
+export const kernelTexels = (l) => (l.isPointLight ? l.shadow.radius / 2 : l.shadow.radius);
 function readTextureUnits() {
   const o = Number(CONFIG.params.get('texunits'));
   if (Number.isFinite(o) && o > 0) return Math.round(o);
@@ -81,6 +95,7 @@ for (let i = 0; i < N_SLOTS; i++) {
     pl.shadow.camera.updateProjectionMatrix();
     pl.shadow.bias = BODY_DEPTH_BIAS;
     pl.shadow.normalBias = SHADOW_BIAS_TEXELS * shadowTexel();
+    pl.shadow.radius = kernelRadius(pl);
     const lean = leanPointShadow(THREE, TSL, pl);   // frees three r186's pinned builders (pointshadow.js)
     if (lean) pl.shadow.shadowNode = lean;
     bornDrawn(pl);
@@ -98,6 +113,7 @@ for (let i = 0; i < N_SPOT; i++) {
   const sl = new THREE.SpotLight(0xffffff, 0, 10, Math.PI / 4, 0, 1.7);
   sl.name = `spot${i}`;
   sl.castShadow = false;
+  sl.shadow.radius = kernelRadius(sl);
   if (i < N_SCAST) sl.shadow.mapSize.set(spotRes(), spotRes());
   if (i < N_SCAST_BORN) shapeSpotCaster(sl);
   rigGroup.add(sl); rigGroup.add(sl.target);
@@ -277,7 +293,7 @@ const sizeSpotMaps = (m) => { for (let i = 0; i < N_SCAST; i++) sizeShadowMap(sp
 // The sun's normal bias in texels of the map, as Godot's (light_storage.cpp: normal_bias × shadow_texel_size), so it follows
 // the resolution: 1.5 measured flush here (Godot's default 2.0). No depth bias, where Godot keeps a small one (shadow_bias
 // 0.1 / 100 × the split's range): none was needed with front faces (notes/eidoverse/PR-PIPELINE.md "Shadow contact gap")
-const SUN_BIAS_TEXELS = 1.5;
+const SUN_BIAS_TEXELS = 2;   // Godot's DirectionalLight3D shadow_normal_bias default (light_3d.cpp:638); 1.5 was measured under a 1-texel disk
 const SHADOW_HALF = 46;   // the sun map's half-width, m (updateShadow)
 const tuneSun = (n) => { sun.shadow.bias = 0; sun.shadow.normalBias = SUN_BIAS_TEXELS * (2 * SHADOW_HALF) / n; };
 export function setShadowRes(n) {
@@ -288,15 +304,56 @@ sun.shadow.mapSize.set(shadowRes(), shadowRes());
 if (lampMapFor(shadowRes()) !== SHADOW_MAP) setLampShadow({ map: lampMapFor(shadowRes()) });
 settings.subscribe('shadows.sunResolution', setShadowRes);
 settings.subscribe('shadows.spotResolution', sizeSpotMaps);
-const CSM_N = Math.min(4, Math.max(0, +CONFIG.params.get('csm') || 0));
+// Godot's splits (Light3D directional_shadow_split_1..3 = 0.1, 0.2, 0.5 of directional_shadow_max_distance 100 m): split k
+// ends at near + split_k × (max − near) (renderer_scene_cull.cpp:2214-2219). Each cascade is a quadrant of Godot's
+// directional atlas, so shadows.sunResolution is the atlas and a cascade's map is half of it (light_storage.cpp:2849-2868):
+// four cascades hold the memory one map of that size did. Stable as Godot's: three sizes a cascade by its frustum's
+// diagonal (rotation-invariant, as Godot's bounding sphere) and snaps its centre to the texel grid (CSMShadowNode.updateBefore).
 let csm = null;
-const CSM_FAR = +CONFIG.params.get('csmfar') || 150;
+const SUN_SPLITS = [0.1, 0.2, 0.5];
+const SUN_DEPTH_BIAS = 0.1, SUN_PANCAKE = 20;   // DirectionalLight3D shadow_bias, directional_shadow_pancake_size defaults
+const CSM_FAR = +CONFIG.params.get('csmfar') || 100;
 const CSM_MARGIN = 100;
-if (CSM_N >= 2) {
-  csm = new CSMShadowNode(sun, { cascades: CSM_N, maxFar: CSM_FAR, mode: CONFIG.params.get('csmmode') || 'practical', lightMargin: CSM_MARGIN });
+const splitEnds = (n, near, far) => [...SUN_SPLITS.slice(0, n - 1).map((k) => near + k * (far - near)), far];
+sun.shadow.radius = kernelRadius(sun);
+if (SUN_CASCADES >= 2) {
+  csm = new CSMShadowNode(sun, { cascades: SUN_CASCADES, maxFar: CSM_FAR, mode: 'custom', lightMargin: CSM_MARGIN,
+    customSplitsCallback: (n, near, far, out) => { for (const d of splitEnds(n, near, far)) out.push(d / far); } });
   sun.shadow.shadowNode = csm;
-  addEventListener('resize', () => { if (csm.camera) csm.updateFrustums(); });   // no camera until the first compiled frame (CSMShadowNode._init): a resize before that would throw
+  // three would take the camera of whatever first compiles a lit material (a thumbnail, a mirror): the view's, here
+  csm._init({ camera, renderer });
 }
+const _pm = new Float32Array(16);
+let _cascSize = 0;
+// Each frame: the cascades follow the sun's shadow state (the shadow switch and the governor gate sun.shadow); on a new
+// projection or size, Godot's per-cascade terms: normal bias in the cascade's own texels (light_storage.cpp normal_bias ×
+// shadow_texel_size) and its blur_factor, the first split's end over this one's (scene_forward_clustered.glsl:2535-2570),
+// so the penumbra is as wide in metres in every cascade.
+function syncCascades() {
+  const n = Math.max(16, Math.round(sun.shadow.mapSize.x / 2));
+  const e = camera.projectionMatrix.elements;
+  let moved = n !== _cascSize;
+  for (let i = 0; i < 16; i++) if (_pm[i] !== Math.fround(e[i])) { moved = true; _pm[i] = e[i]; }
+  if (moved) {
+    if (_cascSize) csm.updateFrustums();
+    _cascSize = n;
+    const ends = splitEnds(csm.cascades, camera.near, Math.min(camera.far, CSM_FAR));
+    csm.lights.forEach((l, i) => {
+      sizeShadowMap(l, n);
+      const c = l.shadow.camera;
+      const w = c.right - c.left;
+      l.shadow.normalBias = SUN_BIAS_TEXELS * w / n;
+      l.shadow.radius = kernelRadius(sun) * ends[0] / ends[i];
+      // Godot's depth bias grows with its disk: shadow_bias / 100 × the cascade's depth span (its diameter + the pancake)
+      // × max(soft_shadow_scale, 1) (light_storage.cpp:849-850). Without it the 2-texel disk reached past a lit face's own
+      // depth and grained it (render-shadow lab, crate face). three's span is near..far with its 100 m light margin.
+      l.shadow.bias = -(SUN_DEPTH_BIAS / 100) * (w + SUN_PANCAKE) * Math.max(kernelRadius(sun), 1) / (c.far - c.near);
+    });
+  }
+  for (const l of csm.lights) { l.shadow.intensity = sun.shadow.intensity; l.shadow.autoUpdate = sun.shadow.autoUpdate; }
+}
+/** The sun's maps as drawn: one per cascade, or its own (the render-shadow test and the lab read this). */
+export const sunShadowMaps = () => (csm ? csm.lights.map((l) => l.shadow) : [sun.shadow]);
 if (CONFIG.params.has('shadowfloat')) sun.shadow.mapType = THREE.FloatType;
 tuneSun(sun.shadow.mapSize.x);
 if (CONFIG.params.has('shadowdebug')) setTimeout(() => { try { const d = sun.position.clone().normalize(); tee(`[shadows] csm=${csm ? csm.cascades : 0} pref=${shadowsOn() ? 'on' : 'off'} map=${renderer.shadowMap.enabled} type=${renderer.shadowMap.type} size=${sun.shadow.mapSize.x} sun=(${d.x.toFixed(2)},${d.y.toFixed(2)},${d.z.toFixed(2)}) intensity=${sun.intensity.toFixed(2)} casters=${casterDebug().casters} casting=${casterDebug().casting}`);
@@ -586,7 +643,7 @@ const _rel = new THREE.Vector3(), _cw = new THREE.Vector3();
 const _ZERO = new THREE.Vector3();
 
 function updateShadow() {
-  if (csm) return;
+  if (csm) { syncCascades(); return; }
   const cam = sun.shadow.camera;
   _rel.copy(camera.getWorldPosition(_cw)).sub(sun.position);
   _sm.lookAt(sun.position, _ZERO, THREE.Object3D.DEFAULT_UP);

@@ -447,6 +447,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["lamp-slot-policy", "client/lamp-slot-policy-test.mjs", 1], // who may claim the one casting slot (lightrig.js attachLamps), and that it carries the lean point shadow (pointshadow.js)
   ["caster-rank", "client/caster-rank-test.mjs", 1], // the caster budget ranks by apparent size; an all-emitter thing is not offered
   ["light-pool", "client/light-pool-test.mjs", 1], // the point pool lights what is on screen; a dark mirror holds no slot, a strike gets one the frame it fires (lightrig.js assign)
+  ["render-shadow", "client/render-shadow-test.mjs", 1], // every light filters over a 2-texel disk; the sun is cascaded in Godot's shape (splits, atlas quadrants, blur_factor, biases) and follows the shadow switch (lightrig.js)
   ["casting-slot", "client/casting-slot-test.mjs", 1], // the casting slot draws shadows only for a holder that asked, composed with the viewer's switch (lightrig.js)
   ["lamp-cast", "client/lamp-cast-test.mjs", 1], // light.shadows: the best-ranked askers take the N casting slots (ew-lamp-shadows, at boot), each slot tuned for its holder (lightrig.js)
   ["shadow-cache", "client/shadow-cache-test.mjs", 1], // a casting slot's cube map redraws only when something it shows changed, a budgeted few a frame (lightrig.js shadowCacheCheck)
