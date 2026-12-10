@@ -163,10 +163,8 @@ async function pumpOptimize() {
       const estMB = Math.ceil(Bun.file(src).size * OPT_COST_FACTOR / 1_000_000);
       if (OPT_MEM_BUDGET_MB && estMB > OPT_MEM_BUDGET_MB) { defer(dest, `estimated ${estMB}MB > budget ${OPT_MEM_BUDGET_MB}MB`); continue; }
       mkdirSync(dirname(dest), { recursive: true });
-      // process.execPath = the running bun binary (PATH under systemd has no bun). The hard cap is the unit's cgroup
-      // (MemoryMax=, OOMPolicy=continue): on Linux the child raises its own oom_score_adj (disposable.ts), so when the cgroup
-      // runs out the kernel kills it, not the server, and the death below defers the item. No rlimit: RLIMIT_DATA charges
-      // bun's startup reservations, so bun aborts under some caps and runs without its JIT under most (docs/research/
+      // process.execPath = the running bun binary (PATH under systemd has no bun). The hard cap is the unit's cgroup, and the
+      // kernel's first pick is the child (disposable.ts): a death below defers the item (why no rlimit: docs/research/
       // service-hardening.md). The wrapper's own failures (126, 127) never read as a content verdict.
       const linux = process.platform === "linux";
       // OPT_CMD: a harness may own the child (test/server/optimize-pump-test.ts) — the real optimizer otherwise (logged at boot)
