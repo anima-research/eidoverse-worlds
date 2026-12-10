@@ -16,7 +16,7 @@
 //   "don’t show again" removes the chip and remembers it (ew-capnotice-dismissed) across a reload: a recovery seeded
 //   again before it shows no chip.
 // windows-latest's headless WebGPU drops the device after boot, and that real loss on top of the seeded ones takes the
-// graphics chip away (gpulost.js's stop rule). The rows that need the chip are then n/a, never a pass, and only when
+// graphics chip away (gpulost.js's stop rule) and opens the urgent 'graphics lost' notice in its place. The rows that need the chip are then n/a, never a pass, and only when
 // the page says its device is gone AND the row's own precondition is missing (no chip, no strip, no reseed: checker's
 // lost, gpu-noise.ts lostVerdict). A row whose precondition held is red as ever, and so is any step that throws.
 // Cut 12-06 (wall time: two more boots, ~2 min): the phone rows (three chips clear of the rail at 390x844, the popover
@@ -100,8 +100,11 @@ try {
   console.log('  ·', JSON.stringify({ backend, web, gpu }));
   check(`the WebGL 2 note is a chip exactly when the page runs WebGL (here: ${backend}); on WebGL a small amber chip (≤ 140×32), not a card`,
     backend === 'webgl' ? !!web && web.label === 'WebGL 2' && web.level === 'attn' && web.w <= 140 && web.h <= 32 && !(await pg.$('.capnotice:not(#lite-banner)')) : web === null, JSON.stringify({ backend, web }));
-  const pop = await popState(pg);   // #stpop exists only once a chip is posted, so no popover is n/a only when the page lost its device
-  await lost('…every chip\'s text folded away until asked', pop?.hidden === true, JSON.stringify({ pop }), async () => pop === null && await gone());
+  // #stpop exists only once a chip is posted, and the one notice that opens by itself is the urgent 'graphics lost' (capnotice.js
+  // ESSENTIAL: gpu-stop, posted when a real loss on top of the seeded ones hits gpulost.js's stop rule). Either is n/a only
+  // when the page lost its device; any other open popover is red
+  const pop = await popState(pg), stopOpen = !!pop && !pop.hidden && !!(await chip(pg, 'gpu-stop')) && /^Graphics lost again/.test(pop.text);
+  await lost('…every chip\'s text folded away until asked', pop?.hidden === true, JSON.stringify({ pop }), async () => (pop === null || stopOpen) && await gone());
   await lost('the graphics-reset chip is RED and shows the count gpulost recorded (×2)', gpu && gpu.level === 'err' && gpu.label === 'graphics reset ×2', JSON.stringify({ up, gpu }), async () => gpu === null && await gone());
   const hud = await box(pg, '#hud'), strip = await box(pg, '#hudstatus'), ear = await box(pg, '#earbtn'), mic = await box(pg, '#micbtn');
   await lost('the strip sits on the ∃’s row: its first line’s centre is the ∃’s', hud && strip && gpu && Math.abs((gpu.t + gpu.b) / 2 - (hud.t + hud.b) / 2) <= 1.5, JSON.stringify({ hud, strip, gpu }), async () => gpu === null && await gone());
