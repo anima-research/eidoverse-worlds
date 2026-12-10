@@ -592,7 +592,9 @@ function scenario() {
   c("olive", "create", { id: "w-1", model: "wall", components: { transform: T0([24, 0, 12]) } }, 2000);
   for (let k = 0; k < 12; k++) c("ann", "create", { id: `cr-${k}`, model: "crate", place: { on: `t-${k % 6}`, ...(k >= 6 ? { offset: [0.3, 0.1] } : {}) } }, 2000);
   for (let k = 0; k < 6; k++) c("ann", "create", { id: `bk-${k}`, model: "book", place: { on: "shelf-1", level: k % 4 } }, 2000);
-  c("ann", "create", { id: "seat", model: "crate", place: { hang: "frame", height: 0.5 } }, 2000);
+  // the seat comes with its hinge, so a hang leaves it as it is in both trees: the base wrote a pivot there, this tree moves
+  // its origin (pieces.js originPlan); G3 is about where the index hangs it, not how its hinge is stored
+  c("ann", "create", { id: "seat", model: "crate", components: { pivot: { pos: [0, 1.6, 0] } }, place: { hang: "frame", height: 0.5 } }, 2000);
   c("ann", "create", { id: "ch-1", model: "chair", place: { near: "t-2", facing: "t-2" } }, 2000); c("ann", "create", { id: "ch-2", model: "chair", place: { beside: "t-3", side: "left" } }, 2000);
   c("ann", "create", { id: "lamp", model: "floor-lamp", place: { against: "w-1" } }, 2000);
   c("ann", "place", { id: "cr-0", on: "t-1", facing: "ch-1" }, 2000); c("ann", "place", { id: "c-3", near: "c-4" }, 2000); c("ann", "place", { id: "c-5", at: [30, 9] }, 2000);
