@@ -6,6 +6,7 @@
 // @ts-nocheck
 import fs from "node:fs"; import path from "node:path"; import os from "node:os"; import crypto from "node:crypto"; import { spawnSync } from "node:child_process";
 import { tryUntil, until } from "../gate/wait.ts";
+import { linkInto } from "../gate/common.ts";
 import { FEATURE_ID, checkRequires, requiresAdd, featureDecision, declaredBefore, MAX_FEATURES, KNOWN_FEATURES, FEATURE_VERBS } from "../../shared/protocol/features.js";
 import { checkProvenance, provenanceOf } from "../../shared/protocol/provenance.js";
 import { sourceTreeSha256, sourceRevisionOf } from "../../server/provenance.ts";
@@ -88,6 +89,12 @@ try {
     fs.writeFileSync(path.join(R, "b.txt"), "new, untracked\n"); const h3 = await sourceTreeSha256(R);
     check("F24 sourceTreeSha256 hashes the running tree: 64 hex, moved by an edit and by an untracked file; the revision is git:sha1:<40 hex> with dirty read from the tree",
       /^[0-9a-f]{64}$/.test(h1) && h1 !== h2 && h2 !== h3 && /^git:sha1:[0-9a-f]{40}$/.test(r1.sourceRevision) && r1.dirty === false && r2.dirty === true && r1.sourceRevision === r2.sourceRevision, { h1, h2, h3, r1, r2 }); }
+  { // under the units the checkout is another user's (git calls that dubious ownership), reached through /opt, maybe a symlink
+    const R = path.join(S, "tree"), L = path.join(S, "tree-link"); linkInto(R, L);   // a junction on Windows
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1";
+    let got: unknown; try { got = { rev: sourceRevisionOf(L), tree: sourceTreeSha256(L) }; } catch (e) { got = String(e); } finally { delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER; }
+    check("F24 provenance from a checkout another user owns, through a symlink: the same revision and tree hash as read directly",
+      JSON.stringify(got) === JSON.stringify({ rev: sourceRevisionOf(R), tree: sourceTreeSha256(R) }), got); }
 
   // ---- F-3: the hello, pure ----
   const good = { dialect: DIALECT, v: VERSION, features: [] };

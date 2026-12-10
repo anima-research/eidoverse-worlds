@@ -7,10 +7,14 @@ import { provenanceOf } from "../shared/protocol/provenance.js";
 import { VERSION } from "../shared/protocol/fold.js";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 
+/** git's leading arguments for the checkout at `root`. It is named safe by its physical path, which is the path git checks:
+ *  this process already runs code from that checkout, so trusting its .git adds nothing. Under the units another user owns
+ *  it, and /opt may be a symlink. */
+export const gitAt = (root) => ["-c", `safe.directory=${fs.realpathSync(root)}`, "-C", root];
 /** sha256 over the working tree at `root`, as git sees it (tracked and untracked-unignored files, sorted paths, each path and
  *  its content hash): the exact source that ran. */
 export function sourceTreeSha256(root) {
-  const ls = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { encoding: "utf8", maxBuffer: 1 << 28 });
+  const ls = spawnSync("git", [...gitAt(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { encoding: "utf8", maxBuffer: 1 << 28 });
   if (ls.status !== 0) throw new Error(`git ls-files in ${root}: ${ls.stderr.trim()}`);
   const h = crypto.createHash("sha256");
   for (const rel of ls.stdout.split("\0").filter(Boolean).sort()) {
@@ -21,7 +25,7 @@ export function sourceTreeSha256(root) {
 }
 /** git's HEAD at `root` as a sourceRevision, and whether the tree differs from it. One git call: every translation runs this. */
 export function sourceRevisionOf(root) {
-  const r = spawnSync("git", ["-C", root, "status", "--porcelain=v2", "--branch"], { encoding: "utf8" });
+  const r = spawnSync("git", [...gitAt(root), "status", "--porcelain=v2", "--branch"], { encoding: "utf8" });
   const lines = r.status === 0 ? r.stdout.split("\n").filter(Boolean) : [];
   const head = lines.find((l) => l.startsWith("# branch.oid "))?.slice("# branch.oid ".length);
   if (!head || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head)) throw new Error(`no git revision at ${root}`);

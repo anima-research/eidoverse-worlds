@@ -31,9 +31,10 @@ The one difference: the checkout belongs to the deploy user, not the service use
   bun skips that silently, so `deploy-vps.sh` refuses one.
 - **Children:** the optimizer (`bun run server/optimize.ts`), buildcheck, the avatar importer and one-shots, each under
   `/bin/sh`, which raises its `oom_score_adj` first (`server/disposable.ts`); an encoder
-  it kills for memory kills the optimizer too, so the item is deferred. `toktx`/`ktx` when installed, and `git` (world
-  provenance, `/version`), which refuses a checkout another user owns unless it is named in `safe.directory` (the unit sets it by `GIT_CONFIG_*`; measured:
-  "dubious ownership" without).
+  it kills for memory ends the optimizer with exit 137, so the item is deferred. `toktx`/`ktx` when installed, and `git` (world
+  provenance, `/version`), which refuses a checkout another user owns unless it is named in `safe.directory` by its
+  physical path (measured: "dubious ownership" without, and with `/opt/eidoverse` when `/opt` is a symlink): the server
+  names its own checkout (`server/provenance.ts`, `gitAt`), so the unit sets nothing.
 - **Network:** listens on `PORT`; outbound STUN (`stun.l.google.com`, UDP) for the voice SFU; netlink for the interfaces
   werift offers. The bridge reaches Discord over HTTPS/WSS. So no `PrivateNetwork=` or `IPAddressDeny=`.
 

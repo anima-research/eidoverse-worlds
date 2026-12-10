@@ -31,8 +31,6 @@ Environment=WORLDS_DIR=/var/lib/eidoverse/worlds BACKUPS_DIR=/var/lib/eidoverse/
 Environment=OPT_DIR=/var/lib/eidoverse/opt SESSIONS_PATH=/var/lib/eidoverse/sessions.json
 # agents' tokens, shared with the door: root's, group eidoverse, 0640 (sudoedit keeps that)
 Environment=AGENT_TOKENS_PATH=/etc/eidoverse/agent-tokens.json
-# git (world provenance, /version) refuses a checkout another user owns unless it is named safe
-Environment=GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/opt/eidoverse
 UMask=0027
 
 # ---- filesystem: the system read-only but /var/lib/eidoverse, no /home ----

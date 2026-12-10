@@ -34,7 +34,7 @@ for pair in eidoverse:WORLDS_DIR:worlds eidoverse:BACKUPS_DIR:backups eidoverse:
 done
 # an env file wins over the unit's Environment= without a word, so one that sets a path the templates set would point a
 # unit where the checks here don't look: a different path goes in a drop-in, which `systemctl show` reads
-over=$(sudo sh -c 'grep -lE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS|GIT_CONFIG_[A-Z0-9_]*)=" /etc/eidoverse/*.env' 2>/dev/null || true)
+over=$(sudo sh -c 'grep -lE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS)=" /etc/eidoverse/*.env' 2>/dev/null || true)
 [ -z "$over" ] || refuse "$(echo $over) sets a path the units' templates set, and would win over the unit: move it to a drop-in (docs/operator/RUNNING-A-SERVER.md, \"The units\")"
 # bun loads a .env from its working directory and skips one it can't read without a word: a JOIN_TOKEN there would
 # leave the door open. What the units need goes in /etc/eidoverse/<unit>.env. Before this script has made the eidoverse

@@ -143,7 +143,7 @@ can't see `/home`, so anything they read from there (a library elsewhere, `KTX2_
 empty line (`BindReadOnlyPaths=`) clears it first. Settings go in `/etc/eidoverse/<unit>.env`, not a `.env` in the
 checkout: bun would skip one the units can't read without a word, so `deploy-vps.sh` stops on that. An env file wins
 over the unit's `Environment=`, so it must not set the paths the templates set (`WORLDS_DIR`, `BACKUPS_DIR`,
-`OPT_DIR`, `SESSIONS_PATH`, `MCPL_STATE`, `AGENT_TOKENS_PATH`, `MCPL_TOKENS`, `GIT_CONFIG_*`): systemd won't say it
+`OPT_DIR`, `SESSIONS_PATH`, `MCPL_STATE`, `AGENT_TOKENS_PATH`, `MCPL_TOKENS`): systemd won't say it
 was overridden, so `deploy-vps.sh` stops on one. A different path goes in a drop-in.
 
 **Limits** are rails, not quotas: `MemoryMax=80%` on the world server (it stops, and restarts, before the box runs out
@@ -184,7 +184,7 @@ Other units that run from the checkout (a captionbot, a renderer) change their p
 
 ```sh
 sudo sh -c 'grep -Hn /home /etc/systemd/system/eido*.service /etc/systemd/system/eido*.service.d/*.conf /etc/eidoverse/*.env'
-sudo sh -c 'grep -HnE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS|GIT_CONFIG_[A-Z0-9_]*)=" /etc/eidoverse/*.env'
+sudo sh -c 'grep -HnE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS)=" /etc/eidoverse/*.env'
 ls -la ~/eidoverse-worlds/.env* ~/eidoverse-worlds/services/chatbridge/.env* ~/.local/ktx
 ```
 

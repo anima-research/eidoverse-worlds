@@ -21,6 +21,7 @@ import { normalizeSnapFrame } from "../shared/snapframe.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
 import { hnSessions, hnJti, sessionFromCookie, sessionIdOf, sessionOfRequest, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, HN_ISSUER_KEY, HN_ISS, HN_AUD, HN_LOGIN_URL, HN_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
 import { verifyToken } from "./aid1.ts";
+import { gitAt } from "./provenance.ts";
 import { createNativeLogin } from "./native-login.ts";
 const nativeLogin = createNativeLogin({
   origin: ownOrigin,
@@ -188,7 +189,7 @@ const BUILD = (() => {
   const gitLine = (...args: string[]) => {
     try {
       return new TextDecoder().decode(
-        Bun.spawnSync(["git", ...args], { cwd: import.meta.dir }).stdout).trim();
+        Bun.spawnSync(["git", ...gitAt(import.meta.dir), ...args]).stdout).trim();
     } catch { return ""; }
   };
   const envIdentity = process.env.BUILD_SHA != null || process.env.BUILD_TIME != null
