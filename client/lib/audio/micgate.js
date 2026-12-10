@@ -5,7 +5,8 @@ const ATTACK_TAU = 0.008;
 const RELEASE_TAU = 0.03;
 const LOOKAHEAD = 0.05;
 const CUT_S = 0.005;
-const GAIN_CLOSED = 0.001;
+/** The gain the gate counts as closed (-60 dB): past it on a release, the lane is not sending (gateSending). */
+export const GAIN_CLOSED = 0.001;
 
 let _ctx = null, _src = null, _gain = null, _dest = null, _look = null;
 let _rawStream = null, _gatedStream = null, _level = () => 0;
@@ -322,7 +323,7 @@ export const SYNTH_HANG_MS = 700;
 export const SYNTH_AUDIBLE = 1e-5;
 
 /** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and a HANG_MS hang-time.
- *  It sends no 🎙 (voicemouths.js, the cue's one writer, reads micstate.js roomHears). `drive(open)` is the
+ *  It sends no 🎙 (voicemouths.js, the cue's one writer, is told as micstate.js roomHears changes). `drive(open)` is the
  *  transport's gain hand (it applies its own lane/mute authority first); `level()` returning 0 means muted: close,
  *  drop the speaking latch, learn nothing.
  *

@@ -951,7 +951,7 @@ t('...and the watch on that tail still ends (audio:ptt-tail-end, not late), so t
 ms.setPttHeld(true);
 await tryUntil('gold back under the key', () => gold());
 // push-to-talk turned off inside a release's tail: the cut stays a cut (driven again as a plain close it became voice
-// activation's fade, ~830 ms of whatever the room said next)
+// activation's fade, of whatever the room said next)
 await pause('the key held past the attack', 60);
 room = 1e-4;   // under the line: voice activation, once it decides, says closed
 gainLog.length = 0;

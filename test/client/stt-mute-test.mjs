@@ -2,7 +2,8 @@
 // nothing from you, captions included (micstate.js toggleMute). A moderator's voice mute is the server's, on voice
 // only: captions are says, which the moderator's chat mute governs (the server refuses them), so they keep posting.
 // Captions post only for speech the room heard (micstate.js roomHears): the recognizer hears you below the voice gate,
-// where the room does not, so a final result posts only if the room heard you at some point since the last one.
+// where the room does not, so a final result posts only if the room heard you within the 5 s before it, in the
+// recognizer's current session.
 // The lane is a device lane through the real gate (micstate.js, micgate.js) over a stub AudioContext whose analyser
 // hears `room`, as in voicemouths-cue-test.mjs.
 //
@@ -22,7 +23,8 @@ const said = [];
 mock.module(lib('net.js'), () => ({
   say: (text) => { said.push(text); }, sendTyping: () => {}, sendRequest: async () => ({ ok: true }), net: {},
 }));
-mock.module(lib('ui/ui.js'), () => ({ flashHint: () => {} }));
+const hints = [];
+mock.module(lib('ui/ui.js'), () => ({ flashHint: (m) => { hints.push(m); } }));
 let room = 0;   // the RMS the stub microphone hears
 const node = () => ({ connect() {}, disconnect() {} });
 mock.module(lib('audio/audioctx.js'), () => ({
@@ -95,17 +97,21 @@ await speak();
 rec.final('after unmute');
 t('unmuted: a final result is posted again', posted('after unmute'));
 
+// what the room heard before the mute is let go first, so only speech under the mute can vouch for this final
+await hush(); skew += 6000;
 ms.setModeratorMute(true);
+room = 0.5; await until('the gate open under the mute', () => ms.roomHearsDespiteModerator() && !ms.roomHears());
 rec.final('under a voice mute');
 t('a moderator\'s voice mute: captions still post (a chat mute is what refuses them), and the recognizer keeps listening',
   posted('under a voice mute') && rec.running);
 ms.setModeratorMute(false);
 
 // heard, then finalized after the voice went quiet (Chrome finalizes on the silence after speech)
+await hush(); skew += 6000;   // nothing earlier vouches for it
 await speak();
 await hush();
 rec.final('heard then finalized');
-t('a final result the room heard at some point since the last one is posted', posted('heard then finalized'));
+t('a final result the room heard in the 5 s before it is posted, though the room no longer hears you', posted('heard then finalized'));
 
 // two quick phrases, both heard, whose finals both land after the second has ended (a slow recognizer): both post
 skew += 6000;   // nothing heard for a while
@@ -168,6 +174,38 @@ t('...and its late error and end leave the new one alone: no error reported, sti
   !/err:network/.test(window.__sttTally()) && fresh.running && fresh.starts === freshStarts && !/restart failed/.test(window.__sttLast));
 fresh.final('the new session, heard');
 t('...and the new session keeps what the room heard: its final posts', posted('the new session, heard'));
+
+
+// a recognizer's 4 s "no audio reached it" check, scheduled while it was current, fires after it was replaced
+{ const realST = globalThis.setTimeout, checks = [];
+  globalThis.setTimeout = (fn, ms, ...a) => (ms === 4000 ? (checks.push(fn), 0) : realST(fn, ms, ...a));
+  setSTT(false); setSTT(true);
+  globalThis.setTimeout = realST;
+  const stale = rec;
+  stale.stop = function () { this.running = false; };   // ends later, not inside stop()
+  setSTT(false); setSTT(true);
+  hints.length = 0;
+  for (const fn of checks) fn();
+  stale.onnomatch?.();
+  t('a replaced recognizer\'s late 4 s check and its late nomatch are ignored: no contention hint, no mark',
+    checks.length === 1 && rec !== stale && hints.length === 0 && !/NO audio|nomatch/.test(window.__sttLast)); }
+
+// captions off while the recognizer is flushing a final: stop() delivers it into a session that is already over
+{ const before = window.__sttTally();
+  rec.flush = () => rec.final('flushed by the stop');
+  setSTT(false);
+  t('captions off: a final stop() delivers is the old session\'s (not posted, not counted)',
+    !posted('flushed by the stop') && window.__sttTally() === before);
+  setSTT(true); }
+
+// your own mute, then a caller that asks for captions anyway (mictoggle.js flipMic, V, after the consent question):
+// the recognizer holds its own capture, so it must not start
+{ ms.toggleMute(true);
+  const was = rec;
+  setSTT(true);
+  t('self-muted: asking for captions builds no recognizer and opens no microphone',
+    (rec === null || rec === was) && !(rec?.running) && window.__sttOn() === false);
+  ms.toggleMute(false); }
 
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);

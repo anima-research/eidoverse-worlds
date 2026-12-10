@@ -1,5 +1,5 @@
 import { CONFIG, bus } from '../base.js';
-import { micOn as meshMicOn, isMuted, micAnalyserLevel as meshMicLevel, roomHears } from './micstate.js';
+import { micOn as meshMicOn, isMuted, micAnalyserLevel as meshMicLevel } from './micstate.js';
 
 import { remotes, noteSpeaking } from '../player/remotes.js';
 import { sendTyping } from '../net.js';
@@ -26,19 +26,20 @@ const allPeerLevels = () => {
 
 const VOICE_GATE = 0.045;
 
-// its own timer, not the frame loop: rAF stops in a hidden tab while the mic keeps sending
-let _micGlyphOn = false, _micGlyphAt = 0;
-function updateSpeakCue(now) {
-  const show = roomHears();
-  if (show !== _micGlyphOn || (show && now - _micGlyphAt > 1500)) {
-    _micGlyphOn = show; _micGlyphAt = now;
-    sendTyping(null, show ? 'mic' : null);
-    getMe()?.setTyping(show ? 'mic' : null);
-  }
+// the 🎙 others see is roomHears(), told by micstate.js as it changes ('audio:room-hears'), so a press shorter than any
+// poll shows too. Remotes drop a 'mic' 4 s after the last one (nameplate.js), so while it shows it is re-sent every
+// 1.5 s on its own timer, not the frame loop: rAF stops in a hidden tab while the mic keeps sending. 'off' takes it
+// down at once.
+let _resend = null;
+function setSpeakCue(show) {
+  clearInterval(_resend); _resend = null;
+  const send = () => { sendTyping(null, show ? 'mic' : 'off'); getMe()?.setTyping(show ? 'mic' : null); };
+  send();
+  if (show) _resend = setInterval(send, 1500);
 }
-setInterval(() => updateSpeakCue(performance.now()), 100);
+bus.on('audio:room-hears', setSpeakCue);
 
-export function updateVoiceMouths(now) {
+export function updateVoiceMouths() {
   const me = getMe();
   if (me) me.voiceLevel = micIsOn() && !isMuted() ? myLevel() : null;
   const levels = allPeerLevels();

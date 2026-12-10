@@ -25,6 +25,7 @@ export function setModeratorMute(on) {
   if (next === _modMuted) return;
   _modMuted = next;
   _synthFrom = performance.now();
+  watchRoom();
   bus.emit('audio:mute', _muted);
 }
 /** Why the room can't hear a lane that is on: 'self' (toggleMute), 'moderator' (the server's mute), or null. */
@@ -37,6 +38,7 @@ export function setLaneEnabled(on, stream = _lane) {
   if (!_lane) return;
   if (_lane.synthetic) applySynthTracks();
   else for (const t of _lane.getTracks?.() ?? []) t.enabled = _laneOn;
+  watchRoom();
 }
 function applySynthTracks() {
   if (!_lane?.synthetic) return;
@@ -89,14 +91,10 @@ const _onset = makeOnsetGate({
     const want = micOn() ? open : false;
     driveGate(want, { cut: !want && (pttMode() || !micOn()), tail: !want && pttMode() && micOn() });
     if (gateUnavailable()) driveRawTracks(_laneOn && ungatedConsent() && (pttMode() ? want : micOn()));
-    _afterGate?.();
+    watchRoom();
   },
   held: () => (pttMode() ? _pttHeld : null),
 });
-let _afterGate = null;
-/** Run `fn` after each decision the voice gate applies: every tick while it watches a device lane, and at once on a
- *  push-to-talk press or release, a mute, or a consent change. A synth lane has no gate and never calls it. */
-export const afterGate = (fn) => { _afterGate = fn; };
 const gateAudio = () => _onset.apply();
 const startOnsetWatch = () => _onset.start();
 const stopOnsetWatch = () => _onset.stop();
@@ -155,9 +153,36 @@ const hears = (despiteModerator) => {
   }
 };
 export const roomHears = () => hears(false);
-/** roomHears() but for a moderator's voice mute: the voice reaches the server, which drops it. Captions are says,
- *  which the moderator's chat mute governs, so stt.js asks here. */
+/** roomHears() but for a moderator's voice mute: the voice reaches the server, which drops it. */
 export const roomHearsDespiteModerator = () => hears(true);
+
+// THE ONE WATCH ON roomHears(), at its source (as LiveKit's IsSpeakingChanged and hark's speaking/stopped_speaking
+// are): it looks after every decision the gate applies (each 20 ms tick on a device lane, and at once on a press, a
+// release, a mute, a consent change), after every change made here, and on a synth lane, which has no gate, on its own
+// 20 ms timer. A change is told on the bus as 'audio:room-hears' (true/false); when each answer was last true is kept,
+// so a reader asks when, with no hook of its own and no poll.
+let _hearing = false, _heardAt = -Infinity, _heardAtDespite = -Infinity, _wasDespite = false;
+function watchRoom() {
+  const now = performance.now(), d = hears(true), h = d && !_modMuted;
+  // the moment it stops counts too: the last tick it was true may be up to a tick before
+  if (h || _hearing) _heardAt = now;
+  if (d || _wasDespite) _heardAtDespite = now;
+  _wasDespite = d;
+  if (h !== _hearing) { _hearing = h; bus.emit('audio:room-hears', h); }
+}
+/** When the room last heard you (performance.now()): now, while it does; -Infinity if never. The read looks too, so
+ *  the answer is current, and a change it finds is told like any other. With despiteModerator, a
+ *  moderator's voice mute still counts as heard (roomHearsDespiteModerator): captions are says, which the moderator's
+ *  chat mute governs, so stt.js asks that way. */
+export const roomHeardAt = ({ despiteModerator = false } = {}) => {
+  watchRoom();
+  return despiteModerator ? _heardAtDespite : _heardAt;
+};
+let _synthWatch = null;
+const watchSynth = (on) => {
+  clearInterval(_synthWatch); _synthWatch = null;
+  if (on) _synthWatch = setInterval(watchRoom, 20);
+};
 
 /** Live mic level 0..1 for UI. */
 export function micAnalyserLevel() { return _meter(); }
@@ -179,11 +204,16 @@ export function gateFor(rawStream) {
   if (_raw !== rawStream) stopDevice(_raw);
   _laneOn = true;
   if (!rawStream || rawStream.synthetic) {
+    // the gate watches a device lane only: left running here, it would tick on, driving a graph nothing goes through
+    stopOnsetWatch();
     _raw = _gated = _lane = rawStream;
     _synthFrom = performance.now(); _synthAt = 0;
     applySynthTracks();
+    watchSynth(!!rawStream);
+    watchRoom();
     return rawStream;
   }
+  watchSynth(false);
   _raw = rawStream;
   const reused = _released ? attachSource(rawStream) : null;
   _released = false;
@@ -208,8 +238,10 @@ export function dropDevice() { stopDevice(_raw); _raw = null; setMicLive(false);
 /** Stop the onset watcher and forget the lane (device release is the caller's). */
 export function gateRelease() {
   stopOnsetWatch();
+  watchSynth(false);
   _released = true;
   _gated = _lane = null;
+  watchRoom();
 }
 
 /** Turn the mic on or off. The ONE entry point every UI uses. */
@@ -254,6 +286,7 @@ export function releaseMicrophone() {
   _raw = null;
   _released = true;
   stopOnsetWatch();
+  watchRoom();
   bus.emit('audio:mic', false);
 }
 

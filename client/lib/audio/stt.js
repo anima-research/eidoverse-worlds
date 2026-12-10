@@ -3,7 +3,7 @@ import { report, bus } from '../base.js';
 import { sttConsented, pttMode } from './voiceconsent.js';
 import { flashHint } from '../ui/ui.js';
 const logChat = (who, text) => import('../ui/chat.js').then((m) => m.logChat(who, text)).catch(() => {});
-import { micOn as meshMicOn, pttHeld, isMuted, roomHearsDespiteModerator, afterGate } from './micstate.js';
+import { micOn as meshMicOn, pttHeld, isMuted, roomHeardAt } from './micstate.js';
 function micIsLive() {
   try {
     if (isMuted()) return false;
@@ -19,11 +19,15 @@ let uttSeq = 0;
 let draining = false, listening = false;
 const keyAllows = () => !pttMode() || pttHeld() || draining;
 // the recognizer hears speech below the voice gate, which the room never does: a final result posts only if the room
-// heard you within HEARD_MS before it, in this session (a final does not reset it: two quick phrases can finalize together)
+// heard you within HEARD_MS before it, since this session began (a final does not use that up: two quick phrases can
+// finalize together). micstate.js keeps when the room last heard you; a moderator's voice mute counts as heard
+// (captions are says, which the moderator's chat mute governs).
 const HEARD_MS = 5000;
-let heardAt = -Infinity;
-const listenForRoom = () => { if (roomHearsDespiteModerator()) heardAt = performance.now(); };
-afterGate(() => { if (wanted) listenForRoom(); });
+let heardFrom = Infinity;
+const roomHeardLately = () => {
+  const at = roomHeardAt({ despiteModerator: true });
+  return at >= heardFrom && performance.now() - at <= HEARD_MS;
+};
 try { window.__sttOn = () => wanted; } catch { }
 
 const tally = Object.create(null);
@@ -43,22 +47,28 @@ try {
 export const sttAvailable = () => !!(window.SpeechRecognition ?? window.webkitSpeechRecognition);
 
 export function setSTT(on) {
+  // the recognizer holds its own capture: it runs only beside a live, unmuted mic, whoever asks
+  if (on && !micIsLive()) on = false;
   if (on && wanted && rec) return;
   wanted = on;
   if (!on) {
-    try { rec?.stop(); } catch { }
-    rec = null; listening = draining = false; heardAt = -Infinity;
+    // let go of it before stopping it: anything stop() delivers is the old session's
+    const prev = rec;
+    rec = null; listening = draining = false;
+    try { prev?.stop(); } catch { }
     return;
   }
+  heardFrom = performance.now();
   const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   if (!SR) { const m = 'no speech recognition in this browser — voice works, captions don’t'; flashHint(m); logChat('*', m); wanted = false; return; }
   const me = rec = new SR();
+  // a recognizer that is no longer current (replaced, or captions off) is ignored: its late events are not this session's
+  const own = (fn) => (...a) => { if (rec === me) fn(...a); };
   rec.continuous = true;
   rec.interimResults = false;
   rec.lang = navigator.language || 'en-US';
   try { window.__sttLang = rec.lang; } catch { }
-  rec.onresult = (e) => {
-    if (rec !== me) return;
+  rec.onresult = own((e) => {
     // count interims too: a stream that never finalizes (Android) looks like silence from outside
     let fin = 0, interim = 0;
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -69,20 +79,18 @@ export function setSTT(on) {
         + (fin === 0 && interim > 0 ? '  ← hearing you, never finalizing' : ''),
         fin ? 'result:final' : 'result:interim');
     } catch { }
-    listenForRoom();
     for (let i = e.resultIndex; i < e.results.length; i++) {
       if (!e.results[i].isFinal) continue;
       const text = e.results[i][0].transcript.trim();
       if (!text || !wanted || !micIsLive() || !keyAllows()) continue;
-      if (performance.now() - heardAt > HEARD_MS) { mark('A caption was dropped because the room had not heard you in the 5 seconds before it.', 'drop:unheard'); continue; }
+      if (!roomHeardLately()) { mark('A caption was dropped because the room had not heard you in the 5 seconds before it.', 'drop:unheard'); continue; }
       ++uttSeq; say(`🎙 ${text}`, { spoken: true, utt: uttSeq, live: true });
     }
-  };
+  });
   // Chrome ends recognition on silence: restart while wanted AND the mic is live
   // (SpeechRecognition holds its own capture, so the mic toggle must govern it; fails closed).
-  rec.onend = () => {
-    if (rec !== me) return;   // a replaced recognizer's late onend must not touch the current one's state
-    listening = false; heardAt = -Infinity;
+  rec.onend = own(() => {
+    listening = false; heardFrom = performance.now();
     const secs = ((performance.now() - firstStart) / 1000).toFixed(0);
     draining = false;
     if (wanted && micIsLive() && !keyAllows()) mark('idle: push-to-talk key up');
@@ -93,13 +101,13 @@ export function setSTT(on) {
       } catch (err) { mark(`restart failed: ${err?.message ?? err}`); report('stt restart', err); }
     }
     else if (wanted) { wanted = false; rec = null; mark('stopped: mic is off'); report('stt', 'stopped: mic is off'); }
-  };
+  });
   let sawAudio = false;
-  rec.onaudiostart = () => { sawAudio = true; mark('audio reached the recognizer', 'audiostart'); };
-  rec.onstart = () => {
+  rec.onaudiostart = own(() => { sawAudio = true; mark('audio reached the recognizer', 'audiostart'); });
+  rec.onstart = own(() => {
     mark('started', 'start');
     // started but no audio is the mic-contention signature, otherwise invisible
-    setTimeout(() => {
+    setTimeout(own(() => {
       if (wanted && !sawAudio) {
         mark('started but NO audio after 4s (mic contention?)');
         const m = 'captions: recognition started but no audio reached it — '
@@ -107,19 +115,19 @@ export function setSTT(on) {
         flashHint(m); logChat('*', m);
         report('stt', 'started but onaudiostart never fired (mic contention?)');
       }
-    }, 4000);
-  };
-  rec.onsoundstart = () => mark('sound detected (not necessarily speech)', 'sound');
-  rec.onspeechstart = () => mark('SPEECH detected', 'speech');
-  rec.onspeechend = () => mark('speech ended', 'speechend');
-  rec.onnomatch = () => {
+    }), 4000);
+  });
+  rec.onsoundstart = own(() => mark('sound detected (not necessarily speech)', 'sound'));
+  rec.onspeechstart = own(() => mark('SPEECH detected', 'speech'));
+  rec.onspeechend = own(() => mark('speech ended', 'speechend'));
+  rec.onnomatch = own(() => {
     mark('nomatch — heard something, recognised nothing', 'nomatch');
     const now = Date.now();
     if (now - lastMissNotice > 30_000) {
       lastMissNotice = now;
       logChat('*', '(didn\u2019t catch that)');
     }
-  };
+  });
   rec.onerror = (e) => {
     if (rec && rec !== me) return;   // replaced by a newer recognizer: its stale error is not this session's (captions off, `rec` null: still said)
     mark(`error: ${e.error}`, `err:${e.error}`);
