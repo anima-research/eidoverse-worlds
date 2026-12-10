@@ -1,5 +1,5 @@
 import { recordOf, recordComponents } from './protocol/view.js';
-import { materialize, COMPONENTS, spotConeRefusal } from './protocol/componentspec.js';
+import { materialize, COMPONENTS, spotConeRefusal, lightKindRefusal, lightDefault } from './protocol/componentspec.js';
 import { DESCRIPTORS, editorDefault, AXES } from './descriptors.js';
 import { ESSENTIAL_NAMES } from './particle_effects.js';
 import { qNorm, qFromYaw } from './rot.js';
@@ -407,7 +407,8 @@ export function lightOf(ent) {
   const decay = finite(src.decay) && src.decay >= 0 && src.decay <= 4 ? src.decay : undefined;
   return {
     color: finite(src.color) && src.color >= 0 && src.color <= 0xffffff ? Math.round(src.color) : LIGHT_DEFAULTS.color,
-    intensity: finite(src.intensity) && src.intensity >= 0 ? src.intensity : decay === undefined ? 16 : LIGHT_DEFAULTS.intensity,
+    // absent: the kind's default (componentspec lightDefault); a lamp stored before decay existed (none written) read 16, main's
+    intensity: finite(src.intensity) && src.intensity >= 0 ? src.intensity : src.kind !== 'directional' && decay === undefined ? 16 : lightDefault(src.kind).intensity,
     range: finite(src.range) && src.range > 0 ? src.range : LIGHT_DEFAULTS.range,
     important: src.important === true,
     shadows: src.shadows === true,
@@ -451,7 +452,7 @@ export function compRefusal(type, data, ent = null) {
     if (data.important !== undefined && typeof data.important !== 'boolean') return 'light important is true or false';
     if (data.daytime !== undefined && !COMPONENTS.light.enums.daytime.includes(data.daytime)) return 'light daytime is dim (follows the day) or full (burns at noon too)';
     if (data.decay !== undefined && !(finite(data.decay) && data.decay >= 0 && data.decay <= 4)) return 'light decay is a falloff exponent 0..4 (2 = inverse square)';
-    return spotConeRefusal(materialize('light', data).value);
+    return lightKindRefusal(data) ?? spotConeRefusal(materialize('light', data).value);
   }
   if (type === 'collider') {
     if (!isBag(data) || (data.shape !== 'mesh' && data.shape !== 'exact' && data.shape !== 'box' && data.shape !== 'sphere')) return 'a collider component is {shape: "mesh"} (its triangles), {shape: "box"} (its bounding box) or {shape: "sphere"} (a ball, for physics); remove it (data: null) to let the size decide';

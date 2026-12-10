@@ -7,7 +7,7 @@ import { graphemes } from './text.js';
 import { AXES, POSITIVE_AXES } from './axes.js';
 import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam } from './particle_effects.js';
 import { readOut, readLine } from './a11y.js';
-import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf, materialize } from './protocol/componentspec.js';
+import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf, materialize, LIGHT_READS, lightReaders, lightDefault } from './protocol/componentspec.js';
 import { componentsOf, addable, RECORDS, compRefusal, LIGHT_DEFAULTS, MESH_SHAPES, lightOf } from './components.js';
 import { draftsRead, readsDraft, isTrusted, toggleTrusted, TRUSTED, UNPROVEN_HINT } from './drafts.js';
 import { compileShader } from './shaderlang.js';
@@ -101,9 +101,7 @@ function rowOf(card, k, bag, over = {}) {
   return { ...widget, t, k, value, ...(def !== undefined && offersDef !== false && t !== 'check' ? { def } : {}), ...(f?.doc && over.hint === undefined ? { hint: f.doc } : {}), ...over };
 }
 const compLight = (ent) => isBag(ent?.light);
-// which kinds read a Light field the card shows only on some (componentspec light docs: a sun reads no reach, only a spot a cone)
-const LIGHT_ONLY = { angle: 'spot', inner: 'spot', range: 'point or spot', decay: 'point or spot', shadows: 'point or spot', important: 'point or spot', daytime: 'point or spot' };
-const lightReads = (kind, k) => !LIGHT_ONLY[k] || (LIGHT_ONLY[k] === 'spot' ? kind === 'spot' : kind !== 'directional');
+const lightReads = (kind, k) => !!LIGHT_READS[kind]?.includes(k);
 const compMesh = (ent) => isBag(ent?.mesh) && ent.model == null && MESH_SHAPES.includes(ent.mesh.shape);
 const uprightHint = (ent) => (ent?.q && Math.abs(ent.q[0]) < 1e-12 && Math.abs(ent.q[2]) < 1e-12 ? [0, ent.yaw ?? 0, 0] : null);
 const motionKeys = (ent) => Object.keys(recordComponents(ent)).filter((k) => (k === 'motion' || k.startsWith('motion:')) && ent[k] && typeof ent[k] === 'object' && MOTION_TYPES.includes(ent[k]?.type));
@@ -393,20 +391,22 @@ export function inspectSchema(ent, id, live = {}) {
   if (compLight(ent)) {
     const src = c.light, lit = lightOf(ent); const L = (k, over) => rowOf('Light', k, src, over); const drawn = (k) => (lit ? { value: lit[k] } : {});
     // a row per field the kind reads, as Unity's Light (Godot splits Omni/Spot/DirectionalLight3D): spot alone has a cone, a sun no reach
-    const kind = lit?.kind ?? 'point', sunKind = kind === 'directional';
-    const fields = [
-      L('kind', { label: 'kind', value: kind, options: SPEC.light.enums.kind.map((v) => ({ v, label: v })) }),
-      L('color', { label: 'color' }),
-      L('intensity', { label: 'brightness', t: 'range', max: Math.max(sunKind ? 8 : 64, src.intensity ?? 16), step: sunKind ? 0.1 : 1, dp: sunKind ? 1 : 0, ...drawn('intensity') }),
-      ...(sunKind ? [{ t: 'info', label: 'sun', value: 'This light is the world\'s sun if it comes first by id. It takes the place of the sky\'s sun and always casts shadows. The sky\'s sun is about 2.6 at noon.' }] : [
-        L('range', { label: 'range', t: 'range', max: Math.max(40, src.range ?? 10), step: 1, dp: 0 }),
-        L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') })]),
-      ...(kind === 'spot' ? [L('angle', { label: 'cone half-angle', hint: 'the cone\'s half-angle, in degrees, up to 90. It is measured from the light\'s -Z axis', ...drawn('angle') }),
-        L('inner', { label: 'inner angle', hint: 'the angle where the edge starts to soften, in degrees from the axis. It must be smaller than the cone\'s half-angle', ...drawn('inner') })] : []),
-      ...(sunKind ? [] : [L('shadows', { label: 'shadows' }),
-        L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
-        L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' })]),
-    ];
+    // a row per field the kind reads (componentspec LIGHT_READS), as Unity's Light; the brightness resets to the kind's own default
+    const kind = SPEC.light.enums.kind.includes(lit?.kind) ? lit.kind : 'point', sunKind = kind === 'directional';
+    const ROWS = {
+      kind: () => L('kind', { label: 'kind', value: kind, options: SPEC.light.enums.kind.map((v) => ({ v, label: v })) }),
+      color: () => L('color', { label: 'color' }),
+      intensity: () => L('intensity', { label: 'brightness', t: 'range', max: Math.max(sunKind ? 8 : 64, src.intensity ?? 0), step: sunKind ? 0.1 : 1, dp: sunKind ? 1 : 0, def: lightDefault(kind).intensity, ...drawn('intensity') }),
+      range: () => L('range', { label: 'range', t: 'range', max: Math.max(40, src.range ?? 10), step: 1, dp: 0 }),
+      decay: () => L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') }),
+      angle: () => L('angle', { label: 'cone half-angle', hint: 'the cone\'s half-angle, in degrees, up to 90. It is measured from the light\'s -Z axis', ...drawn('angle') }),
+      inner: () => L('inner', { label: 'inner angle', hint: 'the angle where the edge starts to soften, in degrees from the axis. It must be smaller than the cone\'s half-angle', ...drawn('inner') }),
+      shadows: () => L('shadows', { label: 'shadows' }),
+      important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
+      daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
+    };
+    const fields = LIGHT_READS[kind].map((k) => ROWS[k]());
+    if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'This light is the world\'s sun if it comes first by id. It takes the place of the sky\'s sun and always casts shadows. The sky\'s sun is about 2.6 at noon.' });
     if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
   }
@@ -1184,10 +1184,10 @@ export function editOps(ent, id, edits, live = {}) {
         // a field the kind after this edit reads, though the kind now doesn't show it (angle with kind: spot in one edit), is written
         // from its own row; one it doesn't read is refused, never written silently
         const was = lightOf({ light: c.light })?.kind ?? 'point', after = String(edits?.['light.kind'] ?? was);
-        if (!f && fieldOf('Light', k) && !lightReads(after, k)) { errors.push(`${key}: a ${after} light doesn't use ${k}. Only a ${LIGHT_ONLY[k]} light does. To change the kind of light, set light.kind in the same edit`); break; }
+        if (!f && fieldOf('Light', k) && LIGHT_READS[after] && !lightReads(after, k)) { errors.push(`${key}: a ${after} light doesn't use ${k}. Only a ${lightReaders(k)} light does. To change the kind of light, set light.kind in the same edit`); break; }
         if (!writeField('Light', k, key, f ?? (isBag(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) { errors.push(`${key}: no such field`); break; }
         // a new kind takes its own default brightness (a lamp's 25.93 cd would be ten noon suns), unless this edit sets one
-        if (k === 'kind' && b.kind !== was && !('light.intensity' in (edits ?? {}))) b.intensity = materialize('light', { kind: b.kind }).value.intensity;
+        if (k === 'kind' && b.kind !== was && !('light.intensity' in (edits ?? {}))) b.intensity = lightDefault(b.kind).intensity;
         break;
       }
       case 'zone': {
@@ -1405,7 +1405,9 @@ export function editOps(ent, id, edits, live = {}) {
   }
   for (const [type, b] of bags) {
     if (b === null) { comps.set(type, null); continue; }
-    if (type === 'light') { const why = compRefusal('light', b, ent); if (why) errors.push(`light: ${why}`); else comps.set('light', b); continue; }
+    if (type === 'light') {   // what the kind written doesn't read is left behind (a spot made a point drops its cone): the door refuses it
+      const reads = LIGHT_READS[b.kind ?? 'point']; if (reads) for (const k of Object.keys(b)) if (Object.hasOwn(SPEC.light.fields, k) && !reads.includes(k)) delete b[k];
+      const why = compRefusal('light', b, ent); if (why) errors.push(`light: ${why}`); else comps.set('light', b); continue; }
     if (type === 'mesh') { const why = compRefusal('mesh', b, ent); if (why) errors.push(`mesh: ${why}`); else comps.set('mesh', b); continue; }
     if (type === 'zone' || type === 'gi-volume') { comps.set(type, b); continue; }
     const n = type === 'picture' ? normalizePicture(b) : normalizeSound(b);

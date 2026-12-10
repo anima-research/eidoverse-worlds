@@ -212,11 +212,7 @@
   },
   "defaults": {
    "kind": "point",
-   "color": 16767392,
-   "range": 10,
-   "decay": 2,
-   "important": false,
-   "daytime": "dim"
+   "color": 16767392
   },
   "when": [
    {
@@ -224,7 +220,11 @@
      "kind": "point"
     },
     "set": {
-     "intensity": 25.93
+     "intensity": 25.93,
+     "range": 10,
+     "decay": 2,
+     "important": false,
+     "daytime": "dim"
     }
    },
    {
@@ -233,6 +233,10 @@
     },
     "set": {
      "intensity": 25.93,
+     "range": 10,
+     "decay": 2,
+     "important": false,
+     "daytime": "dim",
      "angle": 0.7853981633974483,
      "inner": 0
     }

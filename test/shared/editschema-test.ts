@@ -169,6 +169,20 @@ console.log("\nedits → the fewest door ops:");
         && !wide.ops.length && /inner angle \(50°\) must be smaller than its cone half-angle \(45°\)/.test(wide.errors.join(" ")) && !narrow.ops.length && narrow.errors.length === 1 && !fine.errors.length && fine.ops.length === 1
         && !made.ok && made.refused?.code === "bounds" && /must be smaller than its cone half-angle/.test(made.refused?.reason ?? ""),
       JSON.stringify({ toSun: iv(toSun), toSunAt: iv(toSunAt), toLamp: iv(toLamp), sunI, cone: coneOnPoint.errors, reach: reachOnSun.errors, wide: wide.errors, narrow: narrow.errors, fine: fine.errors, door: made.refused ?? made.ok })); }
+  // round 3 (cold read S-1, S-4): one default per kind and one table of what each kind reads, for the card, the editor and the door
+  { const C = await import("../../shared/components.js"), Z = await import("../../shared/zone.js");
+    const sunRow = fieldAt(inspectSchema({ ...lamp, light: { kind: "directional", intensity: 1 } }, "s"), "light.intensity");
+    const toPoint = sets(editOps({ ...lamp, light: { kind: "spot", intensity: 20, range: 6, angle: 0.5, inner: 0.1 } }, "sp", { "light.kind": "point" }), "light")[0]?.args.value;
+    const toSun = sets(editOps(lamp, "lamp", { "light.kind": "directional" }), "light")[0]?.args.value;
+    const W = scratchWorld("editschema-kinds"), pt = W.call("create", { id: "$p", components: { light: { kind: "point", angle: 0.5 } } }), dl = W.call("create", { id: "$d", components: { light: { kind: "directional", range: 5, shadows: true } } });
+    const bare = W.call("create", { id: "$b", components: { light: { kind: "directional" } } }), bareL = bare.ok ? W.state().entities[Object.values(bare.ids ?? {})[0] as string]?.c.light : null;
+    const st = { entities: { s: { c: { light: { kind: "directional" }, transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } } };
+    check("one default and one table per kind: a sun's brightness resets to 2.6; a spot made a point drops its cone, a lamp made a sun drops its reach; the door refuses a point with a cone and a sun with a range or shadows, and writes a bare sun with only kind, colour and 2.6; a sun with no intensity reads 2.6 in lightOf and lookOf",
+      sunRow?.def === 2.6 && toPoint && !("angle" in toPoint) && !("inner" in toPoint) && toPoint.range === 6 && toSun && !("range" in toSun) && !("important" in toSun) && toSun.intensity === 2.6
+        && !pt.ok && /a point light doesn't use angle/.test(pt.refused?.reason ?? "") && !dl.ok && /a directional light doesn't use range or shadows\. Only a point or spot light uses range/.test(dl.refused?.reason ?? "")
+        && JSON.stringify(Object.keys(bareL ?? {}).sort()) === JSON.stringify(["color", "intensity", "kind"]) && bareL?.intensity === 2.6
+        && C.lightOf({ light: { kind: "directional" } })?.intensity === 2.6 && Z.lookOf(st, null)?.sun?.intensity === 2.6,
+      JSON.stringify({ def: sunRow?.def, toPoint, toSun, pt: pt.refused?.reason ?? pt.ok, dl: dl.refused?.reason ?? dl.ok, bareL, lightOf: C.lightOf({ light: { kind: "directional" } })?.intensity, lookOf: Z.lookOf(st, null)?.sun })); }
   const rM = editOps(swing, "s", { "motion.amp": "+=10", "motion.plank|degPerSec": 90 });
   const mv = sets(rM, "motion"), cv = sets(rM, "motion:plank");
   check("whole motion → set motion keeping t0; part → set motion:plank; rpm retired", mv.length === 1 && mv[0].args.value.t0 === 123 && near(mv[0].args.value.amp, 0.4 + 10 / 180 * Math.PI, 1e-4) && cv.length === 1 && cv[0].args.value.degPerSec === 90 && cv[0].args.value.rpm === undefined, JSON.stringify(rM));

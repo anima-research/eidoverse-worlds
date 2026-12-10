@@ -1,5 +1,6 @@
 import { worldPose, offChain } from "./protocol/simlayer.js";
 import { qRotate, qConj } from "./rot.js";
+import { lightDefault } from "./protocol/componentspec.js";
 import { waterParams, mediumAt, waveHeight, inBox, excludes, MAX_WATER, MAX_AIR } from "./water.js";
 
 const fin = Number.isFinite;
@@ -157,7 +158,7 @@ export function lookOf(st, sky, { poseOf = (id) => worldPose(st, id) } = {}) {
     if (id === "@world" || L?.kind !== "directional" || offChain(st, id)) continue;
     const sunPose = poseOf(id); if (!sunPose) continue;
     const t = qRotate(sunPose.q ?? [0, 0, 0, 1], [0, 0, 1]);
-    sun = { id, color: Number.isInteger(L.color) ? L.color : 0xffffff, intensity: fin(L.intensity) ? L.intensity : 3, toward: t }; break; }
+    sun = { id, color: Number.isInteger(L.color) ? L.color : 0xffffff, intensity: fin(L.intensity) ? L.intensity : lightDefault("directional").intensity, toward: t }; break; }
   return { gradient, sun };
 }
 /** Does a world change touch lookOf? @world's sky, any light, the sun thing itself (`sunIds`: the last look's), or a reset. */

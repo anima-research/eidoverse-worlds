@@ -1,6 +1,6 @@
 import { grassAtWrite } from "../../shared/protocol/assetref.js";
 import { eidoHex } from "../../shared/eido.js";
-import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
+import { COMPONENTS, materialize, LIGHT_READS } from "../../shared/protocol/componentspec.js";
 import { partSlot } from "../../shared/protocol/names.js";
 import { AXES as AXIS_VECTORS } from "../../shared/axes.js";
 import { isSocketC } from "../../shared/protocol/authority/sockets.js";
@@ -54,7 +54,10 @@ export function repairComps(c0, { pathOf = null } = {}) {
     if ("material" in p) { edit(); if (p.surface === undefined) p.surface = p.material; delete p.material; }
     for (const k of ["layers", "mask", "ccd"]) if (k in p) { edit(); delete p[k]; }
     if (p !== c.physics) put("physics", p); }
-  if (isObj(c.light)) { let L = c.light; const edit = () => (L === c.light ? (L = { ...c.light }) : L);
+  if (isObj(c.light) && c.light.kind === "directional") {   // a sun reads its colour and intensity only (componentspec LIGHT_READS, @54)
+    const L = Object.fromEntries(Object.entries(c.light).filter(([k]) => (k in COMPONENTS.light.fields ? LIGHT_READS.directional.includes(k) : !(k in COMPONENTS.light.dropped))));
+    if (Object.keys(L).length !== Object.keys(c.light).length) put("light", L); }
+  else if (isObj(c.light)) { let L = c.light; const edit = () => (L === c.light ? (L = { ...c.light }) : L);
     if (L.decay === undefined) { edit(); L.decay = OLD_LIGHT_DECAY; if (L.intensity === undefined) L.intensity = OLD_LIGHT_INTENSITY; }
     if ("day" in L) { edit(); if (L.daytime === undefined && typeof L.day === "boolean") L.daytime = L.day ? "dim" : "full"; delete L.day; }
     if (L.daytime === undefined) { edit(); L.daytime = "dim"; }

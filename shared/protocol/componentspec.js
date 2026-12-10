@@ -42,10 +42,11 @@ export const COMPONENTS = {
   // before decay existed fell off as 1.7, which a translation writes on it (tools/import-v1) so it keeps its look.
   // intensity 25.93 = the old rig's 16 cd at decay 1.7, matched at 5 m: 16 × 5^0.3 (tools/import-v1/translate-v1.js parityIntensity)
   light:     { on: "thing", fields: { kind: "string", color: "int", intensity: "number", range: "number", angle: "number", inner: "number", decay: "number", important: "bool", daytime: "string", shadows: "bool" },
-    defaults: { kind: "point", color: 0xffd9a0, range: 10, decay: 2, important: false, daytime: "dim" }, enums: { kind: ["point", "spot", "directional"], daytime: ["dim", "full"] },
+    defaults: { kind: "point", color: 0xffd9a0 }, enums: { kind: ["point", "spot", "directional"], daytime: ["dim", "full"] },
     dropped: { day: "renamed daytime: 'dim' (true) | 'full' (false)" },
-    // intensity by kind: a lamp's 25.93 cd, a sun's 2.6, the sky's own noon sun on the same scale (sky.js renderSkyMesh 0.4 + 2.2)
-    when: [{ if: { kind: "point" }, set: { intensity: 25.93 } }, { if: { kind: "spot" }, set: { intensity: 25.93, angle: Math.PI / 4, inner: 0 } }, { if: { kind: "directional" }, set: { intensity: 2.6 } }],
+    // by kind (LIGHT_READS): a lamp's 25.93 cd and its reach; a sun's 2.6, the sky's own noon sun on the same scale (sky.js renderSkyMesh 0.4 + 2.2), and nothing it doesn't read
+    when: [{ if: { kind: "point" }, set: { intensity: 25.93, range: 10, decay: 2, important: false, daytime: "dim" } },
+      { if: { kind: "spot" }, set: { intensity: 25.93, range: 10, decay: 2, important: false, daytime: "dim", angle: Math.PI / 4, inner: 0 } }, { if: { kind: "directional" }, set: { intensity: 2.6 } }],
     ranges: { color: { min: 0, max: 0xffffff }, intensity: { min: 0 }, range: { gt: 0 }, angle: { gt: 0, max: Math.PI / 2 }, inner: { min: 0, max: Math.PI / 2 }, decay: { min: 0, max: 4 } },
     units: { range: "m", angle: "rad", inner: "rad" },
     absentMeans: { decay: "1.7: the falloff exponent the light rig used before it was written (three.js decay); an older light is written 1.7 when its world is translated",
@@ -591,6 +592,25 @@ export function unitTransform(v) {
  *  that's there. {value, filled: [fields written]}. A non-object value, or a name with no definition, comes back as it is. */
 /** Why a spot's cone is refused, or null: its inner angle must be below its cone half-angle (the edge softens from inner out
  *  to the cone; three draws an inner at or past the cone as no softening at all). A light that isn't a spot reads neither. */
+/** The fields each kind of light reads (its docs: a sun has no reach, only a spot a cone). One table for the Light card's rows,
+ *  the editor's refusal and the door's (lightKindRefusal). */
+export const LIGHT_READS = Object.freeze({
+  point: Object.freeze(["kind", "color", "intensity", "range", "decay", "shadows", "important", "daytime"]),
+  spot: Object.freeze(["kind", "color", "intensity", "range", "decay", "angle", "inner", "shadows", "important", "daytime"]),
+  directional: Object.freeze(["kind", "color", "intensity"]),
+});
+/** The kinds that read a light field, in words ("spot", "point or spot"). */
+export const lightReaders = (k) => Object.keys(LIGHT_READS).filter((kind) => LIGHT_READS[kind].includes(k)).join(" or ");
+/** A light of `kind` with every default written in (the registry's `when` rules): the one place a kind's defaults are read. */
+export const lightDefault = (kind = "point") => materialize("light", { kind: LIGHT_READS[kind] ? kind : "point" }).value;
+/** Why a light is refused for holding a field its kind doesn't read, or null (an unknown kind is the enum check's to refuse). */
+export function lightKindRefusal(v) {
+  const kind = v?.kind ?? "point"; if (!LIGHT_READS[kind]) return null;
+  const extra = Object.keys(v).filter((k) => Object.hasOwn(COMPONENTS.light.fields, k) && !LIGHT_READS[kind].includes(k));
+  if (!extra.length) return null;
+  const or = extra.length < 2 ? extra[0] : `${extra.slice(0, -1).join(", ")} or ${extra.at(-1)}`;
+  return `a ${kind} light doesn't use ${or}. ${extra.map((k) => `Only a ${lightReaders(k)} light uses ${k}`).join("; ")}. Leave ${extra.length > 1 ? "them" : "it"} out, or change the kind`;
+}
 export function spotConeRefusal(v) {
   if (!v || v.kind !== "spot" || typeof v.angle !== "number" || typeof v.inner !== "number" || v.inner < v.angle) return null;
   const deg = (r) => `${+(r * 180 / Math.PI).toFixed(1)}°`;

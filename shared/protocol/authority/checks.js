@@ -2,7 +2,7 @@ import { checkSocket, checkStation } from "../../sockbody.js";
 import { checkGrabbable } from "../../grab.js";
 import { forecastSpellingRefusal } from "../../forecast.js";
 import { isEntityId, isComponent, isIdentity, REDACTED } from "../fold.js";
-import { COMPONENTS, defOf, registered, baseOf, isNamespaced, outOfRange, rangeWords, YAW_LIMIT, spotConeRefusal } from "../componentspec.js";
+import { COMPONENTS, defOf, registered, baseOf, isNamespaced, outOfRange, rangeWords, YAW_LIMIT, spotConeRefusal, lightKindRefusal } from "../componentspec.js";
 import { partSlot } from "../names.js";
 import * as R from "../roles.js";
 import { graphemes, cleanText } from "../../text.js";
@@ -56,6 +56,7 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
   if (id === "@world" && comp === "trusted-components") { const bad = trustRefusal(v); if (bad) refuse("shape", `${at}: ${bad}`, "set {id: '@world', component: 'trusted-components', value: {components: ['<handle>/<name>', …]}} (the drafts this world trusts; delete the component to trust none)"); }
   if (id === "@world" && obj && !carry && (comp === "capacity" || comp === "script-settings")) { const top = comp === "capacity" ? CAPACITY_CEILING : scriptCeiling();
     for (const [k, n] of Object.entries(top)) if (Number.isFinite(v[k]) && v[k] > n) refuse("bounds", `${at}.${k} is ${v[k]}; this server allows at most ${n}`, `set it at ${n} or below (schema reports this server's defaults and ceilings)`, { ceiling: n }); }
+  if (comp === "light" && obj && !carry && lightKindRefusal(v)) refuse("shape", `${at}: ${lightKindRefusal(v)}`, COMPONENTS.light.help);
   if (comp === "light" && obj && !carry && spotConeRefusal(v)) refuse("bounds", `${at}: ${spotConeRefusal(v)}`, "set light with inner below angle (both radians: a spot's cone half-angle and where its edge starts to soften)");
   if (id === "@world" && comp === "access" && obj && v.soft !== undefined && v.max !== undefined && v.soft > v.max) refuse("bounds", `${at}.soft (${v.soft}) can't be above max (${v.max})`, "soft is the recommended capacity; max is the hard one");
   const whoOk = (x, where) => { if (carry || x === undefined) return;

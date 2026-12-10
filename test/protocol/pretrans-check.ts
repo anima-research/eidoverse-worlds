@@ -645,12 +645,12 @@ await C("D8s", "the old map spelling of sockets is no name (Mica 11-05: its rese
   return [!Object.hasOwn(CAT.COMPONENTS, "sockets") && !Object.hasOwn(pin, "sockets") && /  - sockets: the name is gone/.test(read("spec/REGISTRY-CHANGELOG.md")) && (CAT.COMPONENTS.parent?.legacy ?? []).includes("socket") && CAT.COMPONENTS.parent.fields.socket === "string" && !breaks.length && !!CAT.COMPONENTS.socket, { sockets: CAT.COMPONENTS.sockets ?? null, legacy: CAT.COMPONENTS.parent?.legacy, breaks }]; });
 await C("D8", "a definition's meaning is pinned: a changed default, type or enum is caught (spec/registry-pin.json); additions are fine", () => {
   const pin = JSON.parse(read("spec/registry-pin.json")); const now = CAT.pinOf?.(); const g = CAT.pinBreaks?.(pin, now) ?? ["no pinBreaks"];
-  const was = CAT.COMPONENTS.light.defaults.range; CAT.COMPONENTS.light.defaults.range = 17;
-  const moved = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? []; CAT.COMPONENTS.light.defaults.range = was;
+  const was = CAT.COMPONENTS.light.defaults.color; CAT.COMPONENTS.light.defaults.color = 17;
+  const moved = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? []; CAT.COMPONENTS.light.defaults.color = was;
   // an addition (with its meaning of absence stated: D11) is fine
   const am0 = CAT.COMPONENTS.light.absentMeans;   // light has its own absentMeans since the shape audit (10-16): put them back after the probe
   CAT.COMPONENTS.light.fields.extra = "number"; CAT.COMPONENTS.light.absentMeans = { ...(am0 ?? {}), extra: "no extra" }; const added = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? ["x"]; delete CAT.COMPONENTS.light.fields.extra; if (am0) CAT.COMPONENTS.light.absentMeans = am0; else delete CAT.COMPONENTS.light.absentMeans;
-  return [!g.length && moved.some((x: string) => /light\.range/.test(x)) && !added.length, { now: g.slice(0, 4), moved, added }]; });
+  return [!g.length && moved.some((x: string) => /light\.color/.test(x)) && !added.length, { now: g.slice(0, 4), moved, added }]; });
 await C("D8b", "the committed pin is exactly what the source pins now: a relaxed range drifts too, not only a break (run --pin)", () => {
   const pin = JSON.parse(read("spec/registry-pin.json")); const now = CAT.pinOf();
   const drift = Object.keys({ ...pin, ...now }).filter((k) => JSON.stringify(pin[k]) !== JSON.stringify(now[k]));
@@ -984,7 +984,7 @@ await C("PN2", "a break on a trial name (a narrowed range, a removed enum member
   const bare = CAT.pinVerdict(pin, now, null), acked = CAT.pinVerdict(pin, now, "test: why", "2026-10-16");
   return [!bare.ok && /--ack/.test(bare.why) && bare.breaks.length === 3 && acked.ok && /^- 2026-10-16: test: why\n/.test(acked.changelog) && /sound\.volume: its range narrowed/.test(acked.changelog) && /light\.kind: "spot" is no longer allowed/.test(acked.changelog) && /stage: the name is gone/.test(acked.changelog), [bare, acked]]; });
 await C("PN3", "a stable name's break is never re-pinned, acknowledged or not; an addition or a widened range needs no acknowledgement", () => {
-  const pin = CAT.pinOf(); pin.light.status = "stable"; const now = CAT.pinOf(); now.light.status = "stable"; now.light.defaults.range = 17;
+  const pin = CAT.pinOf(); pin.light.status = "stable"; const now = CAT.pinOf(); now.light.status = "stable"; now.light.defaults.color = 17;
   const st = CAT.pinVerdict(pin, now, "please"); const wide = CAT.pinOf(); wide.sound.ranges.volume = { min: 0, max: 2 }; wide.sound.fields.extra = "number"; wide.sound.absentMeans = { ...(wide.sound.absentMeans ?? {}), extra: "none" };
   const add = CAT.pinVerdict(CAT.pinOf(), wide, null);
   return [!st.ok && /STABLE/.test(st.why) && add.ok && !add.breaks.length && !add.changelog, [st.why, add]]; });

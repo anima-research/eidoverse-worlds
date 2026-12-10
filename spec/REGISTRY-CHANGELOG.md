@@ -506,3 +506,8 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
 - 2026-12-10: light intensity's default is by kind (cold read S6, the coordinator's call 2026-12-10): 25.93 for a point or a spot, 2.6 for a directional light, the sky's noon sun on the same scale; an inspector kind change takes the new kind's default
   - light.intensity: default 25.93 → gone
   - light.intensity: its meaning "how bright it is: candela at decay 2 (KHR_lights_punctual); three.js units under this light's decay otherwise. Default 25.93: main's default light's brightness at 5 m" → "how bright it is: candela at decay 2 (KHR_lights_punctual); three.js units under this light's decay otherwise; a directional light's is on the sky's scale. Default by kind: 25.93 for a point or a spot (main's default light's brightness at 5 m), 2.6 for a directional light (the sky's noon sun)"
+- 2026-12-10: light: a sun holds only what it reads (cold read S-4, the coordinator's call 2026-12-10): range, decay, important and daytime are defaults of a point or a spot (their when rules), not of every light; the door refuses a field the kind doesn't read (componentspec LIGHT_READS, lightKindRefusal); the v1 translator (@54) and its repair write a sun with only kind, colour and intensity
+  - light.range: default 10 → gone
+  - light.decay: default 2 → gone
+  - light.important: default false → gone
+  - light.daytime: default "dim" → gone
