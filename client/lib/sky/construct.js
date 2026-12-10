@@ -5,6 +5,7 @@
 // under water: it is not seen under an authored sky or under water.
 import * as TSL from 'three/tsl';
 import { THREE, scene, REST } from '../core.js';
+import { cameraPositionPrevious } from '../render/velocity.js';
 
 // `stars: false` leaves the dark and the glow alone: the one line to change for a plain void
 export const CONSTRUCT = Object.freeze({ stars: false, radius: 9000, glowFall: 16, cells: 96, share: 0.04, starPx: 1.3, star: 0xdfeee9, lowest: 0.035 });
@@ -37,6 +38,7 @@ function build() {
   const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
   mat.name = 'construct sky'; mat.colorNode = CONSTRUCT.stars ? sky.add(TSL.color(CONSTRUCT.star).mul(stars)) : sky;
   mat.positionNode = TSL.positionLocal.add(TSL.cameraPosition);                     // it travels with the eye: no star is ever nearer
+  mat.positionPreviousNode = TSL.positionLocal.add(cameraPositionPrevious);         // …last frame round last frame's eye (render/velocity.js)
   const m = new THREE.Mesh(new THREE.SphereGeometry(CONSTRUCT.radius, 48, 24), mat);
   m.name = 'construct sky'; m.renderOrder = -100; m.frustumCulled = false; m.raycast = () => {};
   m.userData = { noPick: true, skyExempt: true, noCamCollide: true, noSupportCheck: true, perfscopeIgnore: true, noWet: true, noCloudShadow: true };

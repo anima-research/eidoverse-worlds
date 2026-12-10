@@ -704,6 +704,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
 | xss-probe | browser | `test/protocol/xss-probe.ts` | Chromium | 15 s | 180 s |
 | post-pixels | browser | `test/client/post-pixels-check.ts` | Chromium | ? | 300 s |
+| taa-pixels | browser | `test/client/taa-pixels-check.ts` | Chromium | ? | 300 s |
 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 48 s | 240 s |
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |

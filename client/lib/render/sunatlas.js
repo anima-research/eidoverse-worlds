@@ -26,6 +26,7 @@ const DEPTH_BIAS = 0.1, PANCAKE = 20;             // shadow_bias, directional_sh
 
 const _m = new Matrix4(), _dir = new Vector3(), _up = new Vector3(), _c = new Vector3(), _p = new Vector3(), _a = new Vector3();
 const _corner = Array.from({ length: 8 }, () => new Vector3());
+const _pm = new Matrix4(), _pmi = new Matrix4(), _inv = new Matrix4();
 
 /** Where each cascade ends (view depth, m) for `n` cascades between near and max. */
 export const splitEnds = (n, near, max) => [...SPLITS.slice(0, n - 1).map((k) => near + k * (max - near)), max];
@@ -76,8 +77,11 @@ export class CascadedSunShadowNode extends ShadowNode {
     _up.set(0, 1, 0); if (Math.abs(_up.dot(_dir)) > 0.99) _up.set(0, 0, 1);
     _m.lookAt(_c.set(0, 0, 0), _a.copy(_dir).negate(), _up);           // light space: +z toward the sun, a pure rotation
     const toLight = _m.clone().transpose();
+    // fitted without TAA's jitter, and the camera's (jittered) matrices put back (render/taa.js)
+    _pm.copy(view.projectionMatrix); _pmi.copy(view.projectionMatrixInverse);
     view.updateMatrixWorld(); view.updateProjectionMatrix();
-    const inv = view.projectionMatrixInverse;
+    const inv = _inv.copy(view.projectionMatrixInverse);
+    view.projectionMatrix.copy(_pm); view.projectionMatrixInverse.copy(_pmi);
     const zN = view.reversedDepth ? 1 : (view.coordinateSystem === WebGPUCoordinateSystem ? 0 : -1);
     for (let i = 0; i < n; i++) {
       const end = ends[i], begin = i === 0 ? near : this.data[i - 1].z;   // a cascade covers the blend band before it

@@ -18,7 +18,7 @@
 // from the colour's 5th mip, so a small bright emitter does not sparkle (ssil.glsl: textureLod(last_frame, uv, 5.0)). ssilSharpness has no dial here
 // (reserved). ssilNormalRejection is SSGI's backface lighting, inverted (1: a surface facing away gives no light).
 import { THREE } from '../core.js';
-import { mrt, output, diffuseColor, vec3, uniform } from 'three/tsl';
+import { vec3, uniform } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { receivesAmbient } from './prepass.js';
@@ -35,10 +35,7 @@ export const SSIL_SCALE = 0.6;
 export const SSIL_RESOLUTION = 0.5, SSIL_SOURCE_MIP = 5, SSIL_MIP_LINES = 1080;
 export const ssilSourceMip = (h) => Math.max(0, SSIL_SOURCE_MIP + Math.log2(h / SSIL_MIP_LINES));
 
-// the scene pass's outputs while SSIL draws: the picture and the albedo. One MRT for the page, so a material's build with it
-// is made once (as ao.js's context)
-let MRT = null;
-export const ssilMrt = () => (MRT ??= mrt({ output, diffuseColor }));
+// the scene pass writes the albedo beside the picture while SSIL draws (render/post.js sceneMrt)
 
 /** One view's SSIL, from the scene pass's colour and albedo and the pre-pass. `occlusion`: the SSAO's visibility node, or
  *  null. Returns the bounce (a vec3 to add to the scene colour, before exposure) and its dials. */
