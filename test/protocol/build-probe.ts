@@ -1056,7 +1056,10 @@ try {
         await putBack(n0, D0, L0); }
       {
         await page(`(await import('/lib/edit/build.js')).setOwnOrigins(false); (await import('/lib/edit/build.js')).setSpace('rotate', 'world'); return true;`);
-        const okM = await place("mm-mira", [sx + 1, fy, sz + 3], [0.3, -0.3, 0.3]) && await place("mm-mirb", [sx - 1, fy, sz + 3], [0.3, -0.3, 0.3]);
+        const mkM = (id: string, x: number) => page(`const m = await import('/lib/net.js'); return JSON.stringify(await m.sendRequest('create', { id: '${id}', model: '${CRATE}', components: { transform: { pos: [${x}, ${fy}, ${sz + 3}], q: [0, 0, 0, 1], scale: [0.3, -0.3, 0.3] } } }));`);
+        const made = [await mkM("mm-mira", sx + 1), await mkM("mm-mirb", sx - 1)];
+        for (const n of ["mm-mira", "mm-mirb"]) NODE.set(n, n);
+        const okM = made.every((r) => JSON.parse(r ?? "{}").ok) && await drawn("mm-mira") && await drawn("mm-mirb");
         const tf = (n: string) => disk().entities[NODE.get(n)]?.c.transform;
         const sc = (n: string) => { const v = tf(n)?.scale; return Array.isArray(v) ? v : [v, v, v]; };
         const R30 = [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)];
@@ -1067,7 +1070,7 @@ try {
           await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
             return import('/lib/core.js').then((k) => { const o = c.object, T = k.THREE; if (!o) return false; ${how}; o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
           await frames(3); await gizmoUp(); const wrote = await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp();
-          return { okM, on, wrote, n0, a: tf("mm-mira"), b: tf("mm-mirb"), sel: await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`), gizmo: await evalJson(`({ a: globalThis.__gizmo?.().attached ?? null, m: globalThis.__gizmo?.().mode ?? null })`) }; };
+          return { okM, made, on, wrote, n0, a: tf("mm-mira"), b: tf("mm-mirb"), sel: await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`), gizmo: await evalJson(`({ a: globalThis.__gizmo?.().attached ?? null, m: globalThis.__gizmo?.().mode ?? null })`) }; };
         const t = await gizmoAct("rotate", "o.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 6))");
         check("MM90 a gizmo group turn of two things mirrored on Y (scale 0.3,-0.3,0.3): each stays mirrored on Y and its written turn is the 30° turn about Y (no 180° folded in)",
           okM && t.on && t.wrote && ["mm-mira", "mm-mirb"].every((n) => near(sc(n), [0.3, -0.3, 0.3], 1e-3) && turnOf(tf(n)?.q ?? [0, 0, 0, 1], R30) < 1e-3), t);
@@ -1104,7 +1107,7 @@ try {
         await putBack(n1, D0, L0); await onRecord("mm-chair"); await frames(3); }
       {
         await frame("mm-cart", 4);
-        await page(`const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); scene.attach(w.entities.get('mm-kid')); return true;`); await frames(2);
+        await page(`const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); globalThis.__kidWas = w.entities.get('mm-kid').parent; scene.attach(w.entities.get('mm-kid')); return true;`); await frames(2);
         const at = await ownPress("mm-kid", null);
         await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-kid', 'mm-box']); return true;`); await frames(2);
         const [K0, B0] = (await localOf(["mm-kid", "mm-box"])) ?? [], n0 = myActs().length;
@@ -1114,9 +1117,8 @@ try {
         const said = await barSaw(), local = (await localOf(["mm-kid", "mm-box"])) ?? [];
         check("MM93 a mesh drag pressed on a selected thing that can't take it (the kid drawn off its cart) moves nothing, writes nothing, and says why",
           !!at && near(local[0], K0) && near(local[1], B0) && myActs().length === n0 && said.some((x) => /can't move this way/.test(x)), { at, local, K0, B0, acts: actsSince(n0), said });
-        await page(`const w = await import('/lib/world.js'); w.entities.get('mm-cart').attach(w.entities.get('mm-kid')); (await import('/lib/edit/selection.js')).clear(); return true;`);
         if (myActs().length > n0) { await undo(); await waitDisk(() => myActs().length > n0 + 1); }
-        await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-kid' }); return true;`);
+        await page(`const w = await import('/lib/world.js'); globalThis.__kidWas.attach(w.entities.get('mm-kid')); delete globalThis.__kidWas; (await import('/lib/edit/selection.js')).clear(); return true;`);
         await onRecord("mm-kid"); await onRecord("mm-box"); await frames(3); await frame("mm-tbl", 1.5); }
     }
     await frame("mm-tbl", 1.5);

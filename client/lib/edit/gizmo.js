@@ -146,7 +146,7 @@ function abort(m) { Edits.putBack(gen, m ? MM.idsOf(m) : [attachedId]); }
 function endDrag() {
   release();
   const m = g, was = cancelled; g = null; held = false; cancelled = false;
-  if (was) return;
+  if (was) { MM.end(m); return; }
   if (dragTool === 'pivot') { endPivotDrag(); return; }
   if (!m) { abort(m); return; }
   if (!gen) return;
