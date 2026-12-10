@@ -526,7 +526,7 @@ export class AgentSenses {
       L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
-    const ents = [...this.a.entities.values()].filter((e) => !isSocketRec(e));
+    const ents = [...this.a.entities.values()].filter((e) => !isSocketRec(e) && this.a.mounts.get(e.id)?.piece !== true);   // a piece is told as part of its thing
     L.push(ents.length ? `\nThings (${ents.length}):` : "\nNo placed things yet.");
     const fx = new Map<string, Effective>();
     for (const e of ents) fx.set(e.id, this.a.eff(e.id, nowMs));
@@ -535,7 +535,7 @@ export class AgentSenses {
     for (const e of ordered) {
       const f = fx.get(e.id)!;
       // an Empty (PROTOCOL §3.2) has no lib and is not a light: say so, not ""
-      const short = (e.model ? modelWord(e.model) : "(empty)").split("_").slice(0, 5).join(" ")
+      const drawn = this.a.drawnModelOf(e.id); const short = (drawn ? modelWord(drawn) : "(empty)").split("_").slice(0, 5).join(" ")
         + (typeof e?.label === "string" && e.label ? ` "${e.label}"` : "");
       const c = recordComponents(e);
       const aff: string[] = [];

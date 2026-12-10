@@ -386,7 +386,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | hierarchy | main | `test/shared/hierarchy-test.ts` | bun | 17 s | 180 s |
 | verbclasses | main | `test/protocol/verbclasses-check.ts` | bun | 0 s | 180 s |
 | authority-layers | main | `test/protocol/authority-layers-check.ts` | bun | 0 s | 180 s |
-| object-root | main | `test/protocol/object-root-check.ts` | bun | ? | 300 s |
+| object-root | main | `test/protocol/object-root-check.ts` | bun | 1.2 s | 300 s |
 | ids | main | `test/protocol/ids-check.ts` | bun | 1.4 s | 180 s |
 | r8 | main | `test/protocol/r8-check.ts` | bun | 0.9 s | 180 s |
 | r9 | main | `test/protocol/r9-check.ts` | bun | 1.5 s | 180 s |

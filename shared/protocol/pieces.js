@@ -1,7 +1,7 @@
 // pieces — parent {to, piece: true} marks a child as part of its parent (Godot's Node.owner, stored on the child; see
 // componentspec's parent.piece). The thing is the nearest ancestor-or-self that isn't a piece. Unmarked children (cargo,
 // a socket's occupant) are things of their own, so a world with no marks reads as before.
-import { BODY_COMPONENTS } from "./componentspec.js";
+import { BODY_COMPONENTS, COMPONENTS } from "./componentspec.js";
 
 /** The thing `id` is part of. `parentOf(k)`: k's parent component, null when it has none, undefined when k doesn't exist. */
 export function thingOf(parentOf, id) {
@@ -25,33 +25,85 @@ export const thingIn = (st, id) => thingOf((k) => { const e = st?.entities?.[k];
 /** thingOf on a view's entities ({id: {parent?}}): the client's and agents' records. */
 export const thingInView = (ents, id) => thingOf((k) => { const e = ents?.[k]; return e ? e.parent ?? null : undefined; }, id);
 
+/** The model a thing draws: its own, else its first piece's that draws one (depth first), as after set-origin moved it
+ *  to a body piece. `rec(k)`: k's components ({model?, parent?}) or undefined; `kids(k)`: its children's ids. */
+export function drawnModel(id, rec, kids, n = 0) {
+  const m = rec(id)?.model; if (typeof m === "string" && m) return m;
+  if (n > 32) return null;
+  for (const k of kids(id) ?? []) if (k !== id && rec(k)?.parent?.piece === true) { const pm = drawnModel(k, rec, kids, n + 1); if (pm) return pm; }
+  return null;
+}
+/** What a thing is called where people read it: its label, else the name of the model it draws (modelLabel(model), or
+ *  the model itself), else its id. Every name shown for a thing comes from here (object-root-check NM1). */
+export function thingName(id, rec, kids, modelLabel) {
+  const l = rec(id)?.label; if (typeof l === "string" && l) return l;
+  const m = drawnModel(id, rec, kids); return m == null ? id : (modelLabel(m) ?? m);
+}
+
 const qrot = ([x, y, z, w], [vx, vy, vz]) => { const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
   return [vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx)]; };
 const r6 = (v) => Math.round(v * 1e6) / 1e6, r3 = (v) => Math.round(v * 1e3) / 1e3;
 const toBody = (k) => BODY_COMPONENTS.includes(k) || k.startsWith("motion:");
+// componentspec's frame / hostFrame markers: a field path ("*" each key or item, "" the whole component) and what moving
+// the origin does to it ("point", "points") or why it can't move yet
+const isPt = (v) => Array.isArray(v) && v.length >= 3 && [0, 1, 2].every((i) => Number.isFinite(v[i]));
+function walk(v, segs, fn) {
+  if (!segs.length) return fn(v);
+  if (v == null || typeof v !== "object") return v;
+  const [h, ...rest] = segs;
+  if (h === "*") return Array.isArray(v) ? v.map((x) => walk(x, rest, fn)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, rest, fn)]));
+  if (!Object.hasOwn(v, h)) return v;
+  return Array.isArray(v) ? v.map((x, k) => (String(k) === h ? walk(x, rest, fn) : x)) : { ...v, [h]: walk(v[h], rest, fn) };
+}
+const marksOf = (name, which) => Object.entries(COMPONENTS[name.split(":")[0]]?.[which] ?? {});
+/** One component's own-frame fields carried by `d` (the origin's move, own frame before scale): {value} or {refused}. */
+function carry(name, value, which, d) {
+  let v = value, why = null;
+  const pt = (x) => (isPt(x) ? [...[0, 1, 2].map((i) => r6(x[i] - d[i])), ...x.slice(3)] : x);
+  for (const [path, kind] of marksOf(name, which)) {
+    const segs = path === "" ? [] : path.split(".");
+    if (kind === "point") v = walk(v, segs, pt);
+    else if (kind === "points") v = walk(v, segs, (x) => (Array.isArray(x) ? x.map(pt) : x));
+    else walk(v, segs, (x) => { if (x !== undefined && x !== null && !why) why = kind; return x; });
+  }
+  return why ? { refused: why } : { value: v };
+}
+// The authority keeps a position to the millimetre in each frame: the pieces' (shifted by d, its own frame before scale)
+// and its own (moved by d turned and scaled, its parent's frame). Of the shifts on that grid within 1 mm of p, take the
+// one whose move lands nearest the grid too, so what it draws doesn't creep: exact for an unturned thing at a scale of
+// 1 or 2 (or a scale whose millimetre is whole), and a turned thing's drawing moves a fraction of a millimetre per gesture.
+function snapShift(pos, q, s, p) {
+  const P = p.map((v) => Math.round(v * 1e3)); let best = null;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let k = -1; k <= 1; k++) {
+    const d = [(P[0] + a) / 1e3, (P[1] + b) / 1e3, (P[2] + k) / 1e3], w = qrot(q, d.map((v, i) => v * s[i])).map((v, i) => pos[i] + v);
+    const err = Math.max(...w.map((v) => Math.abs(v - r3(v)))), far = a * a + b * b + k * k;
+    if (!best || err < best.err - 1e-9 || (err <= best.err + 1e-9 && far < best.far)) best = { d, at: w.map(r3), err, far }; }
+  return best;
+}
 /** "Set origin here": the writes that move a thing's origin to `p` (its own frame, before scale) and leave everything
  *  where it is in the world, as Godot's or Resonite's "insert parent" does. The thing keeps its id, behaviour, motion and
- *  whole transform; what it draws (BODY_COMPONENTS) moves to a new body piece the first time; every child shifts by −p.
+ *  whole transform; what it draws (BODY_COMPONENTS) moves to a new body piece the first time; every child shifts, and
+ *  each field componentspec marks as placed in the thing's frame (`frame`, a child's `hostFrame`) shifts with it.
  *  `rec` is the thing's fold record ({transform, parent?, model?, …components}); `kids` its children as [[id, record]].
- *  Returns {body: components | null, bodyTransform, drop: [names], transform, kids: [[id, transform]]}, or {refused: why} for what this
- *  can't carry yet: then the caller keeps the old pivot. */
+ *  Returns {body: components | null, bodyTransform, drop: [names], transform, comps: [[name, value]], kids: [[id, transform]],
+ *  kidComps: [[id, name, value]]}, or {refused: why} for what this can't carry yet: then the caller keeps a pivot. */
 export function originPlan(rec, kids, p) {
   const c = rec ?? {}, why = [];
   if (c.physics?.kind === "dynamic") why.push("it is dynamic, and physics can't move a dynamic thing with pieces yet");
   if (["orbit", "path"].includes(c.motion?.type)) why.push(`it has ${c.motion.type === "orbit" ? "an orbit" : "a path"} that is laid out around where it stands`);
-  if (c.openable?.part || c.motion?.part) why.push("a part of its model moves");
-  if (c.structure != null) why.push("it is a building");
-  if (c.home != null) why.push("it has a home position");
-  if (kids.some(([, k]) => k?.socket?.part)) why.push("a socket rides a part of its model");
-  if (why.length) return { refused: why.join(", and ") };
+  if (c.collider !== undefined) why.push("it has collider settings, and its pieces can't share them yet");
   const t = c.transform ?? {}, pos = t.pos ?? [0, 0, 0], q = t.q ?? [0, 0, 0, 1], s = t.scale ?? [1, 1, 1];
-  const moved = Object.keys(c).filter(toBody), body = moved.length ? Object.fromEntries(moved.map((k) => [k, c[k]])) : null;
-  // the authority keeps a position to the millimetre: round the new origin first, then shift by what it really moved, so
-  // what it draws doesn't creep a millimetre per gesture (exact for an unturned, unscaled thing; under 0.5 mm otherwise)
-  const off = qrot(q, [0, 1, 2].map((i) => p[i] * s[i])), at = pos.map((v, i) => r3(v + off[i]));
-  const d = qrot([-q[0], -q[1], -q[2], q[3]], at.map((v, i) => v - pos[i])).map((v, i) => v / (s[i] || 1));
+  const { d, at } = snapShift(pos, q, s, p);
+  const moved = Object.keys(c).filter(toBody), comps = [], kidComps = [];
+  for (const k of Object.keys(c)) { if (toBody(k)) continue; const r = carry(k, c[k], "frame", d);
+    if (r.refused) why.push(r.refused); else if (r.value !== c[k]) comps.push([k, r.value]); }
+  for (const [id, kc] of kids) for (const k of Object.keys(kc ?? {})) { const r = carry(k, kc[k], "hostFrame", d);
+    if (r.refused) why.push(r.refused); else if (r.value !== kc[k]) kidComps.push([id, k, r.value]); }
+  if (why.length) return { refused: [...new Set(why)].join(", and ") };
+  const unstamp = (k, v) => (k === "physics" && v && typeof v === "object" ? (({ shape, ...rest }) => rest)(v) : v);   // the authority measures it again
+  const body = moved.length ? Object.fromEntries(moved.map((k) => [k, unstamp(k, c[k])])) : null;
   const shift = (tr) => ({ ...tr, pos: [0, 1, 2].map((i) => r6((tr?.pos?.[i] ?? 0) - d[i])) });
   return { body, drop: [...moved, ...(c.pivot !== undefined ? ["pivot"] : [])],
     bodyTransform: { pos: d.map((v) => r6(-v)), q: [0, 0, 0, 1], scale: [1, 1, 1] },
-    transform: { pos: at, q, scale: s }, kids: kids.map(([id, k]) => [id, shift(k?.transform)]) };
+    transform: { pos: at, q, scale: s }, comps, kids: kids.map(([id, k]) => [id, shift(k?.transform)]), kidComps };
 }

@@ -59,6 +59,7 @@ import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
+import { drawnModel } from "../shared/protocol/pieces.js";
 import { handleOf, resolveThing } from "../shared/thingref.js";
 import { oldFormatWords } from "../shared/oldformat.js";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
@@ -209,9 +210,14 @@ export class WorldAgent {
   socketName(id: string) { const s = this.socketRec(id); return s ? `${s.host ? this.refName(String(s.host)) : s.host} (${s.name})` : this.entities.has(id) ? this.refName(id) : id; }
   handle(id: string): string { return handleOf(id, this.entities.keys()); }
   refName(id: string): string { const l = (this.entities.get(id) as any)?.label; if (typeof l === "string" && l.trim() && !/[/\[\]"]/.test(l)) { const r = this.thingRef(l); if ("id" in r && r.id === id) return l.trim(); } return this.handle(id); }
+  /** The model a thing draws, its own or a piece's (shared/protocol/pieces.js drawnModel). */
+  drawnModelOf(id: string): string | null {
+    return drawnModel(id, (k: string) => { const e: any = this.entities.get(k); return e ? { ...e, parent: this.mounts.get(k) ?? null } : undefined; },
+      (k: string) => [...this.mounts].filter(([, m]) => m.to === k).map(([c]) => c));
+  }
   thingLine(id: string): string {
     const e: any = this.entities.get(id); if (!e) return `[${this.handle(id)}]`;
-    const what = e.model ? modelWord(e.model).split("_").slice(0, 5).join(" ") : isSocketRec(e) ? "a socket" : "(empty)";
+    const m = this.drawnModelOf(id); const what = m ? modelWord(m).split("_").slice(0, 5).join(" ") : isSocketRec(e) ? "a socket" : "(empty)";
     const up = this.mounts.get(id)?.to; const f = this.eff(id, Date.now());
     const where = up && this.entities.has(up) ? `on ${(this.entities.get(up) as any)?.label ?? `[${this.handle(up)}]`}` : f.ok ? `at (${f.pos[0].toFixed(1)}, ${f.pos[1].toFixed(1)}, ${f.pos[2].toFixed(1)})` : "where unknown";
     return `${typeof e.label === "string" && e.label ? `"${e.label}" ` : ""}${what} ${where} [${this.handle(id)}]`;
@@ -901,6 +907,7 @@ export class WorldAgent {
         break;
       case "parent":
         if (this.ground.carried(id)) this.ground.dropSupport(id); else this.ground.trackSupport(this.ground.syncSupport(id));
+        this.ground.syncPieces(id);
         break;
       case "comp":
         if (comp === "particles" && live) {

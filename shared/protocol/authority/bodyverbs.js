@@ -11,8 +11,9 @@ import { UP, CTX } from "./ctx.js";
 import * as C from "../consent.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { delOp, lockedC, scratch, setOp } from "./storage.js";
-import { aabb, ancestors, descendants, localFrom, qYaw, worldT } from "./math.js";
-import { familyOf, groundOf, groundReady, hitsIx, near, spatial, supportBelow, supportUnder, thingAabb } from "./spatial.js";
+import { ancestors, descendants, localFrom, qYaw, worldT } from "./math.js";
+import { familyOf, groundOf, groundReady, hitsIx, near, supportBelow, supportUnder, thingAabb, thingSurfsIx } from "./spatial.js";
+import { thingIn } from "../pieces.js";
 import { admits, lastSetterOf, lockStrength, may, roleOf } from "./rights.js";
 import { whoWords } from "../roles.js";
 import { BODY_VERBS, bodyGate, farFrom, forgetReaches, noteBlastRefusals } from "./bodyconsent.js";
@@ -119,13 +120,13 @@ const EMBODIED_VERBS = {
     if (d > REACH) notes.push({ id: a.id, pulled: r3(d), why: `it was ${r3(d)} m away; its grabbable.range lets it fly to your hand` });
     if (prev && prev.by !== actor) notes.push({ id: a.id, takenFrom: prev.by, why: "the latest grab wins; they were told" });
     const fam = new Set([a.id, ...descendants(st, a.id)]);
-    const over = new Set(); if (!live) for (const s of spatial(st).rec.get(a.id)?.surfs ?? []) for (const k of near(st, [s.min[0], s.y - 0.02, s.min[1]], [s.max[0], Infinity, s.max[1]])) over.add(k);
-    const dependents = live ? [] : Object.keys(st.entities).filter((k) => { if (fam.has(k) || !over.has(k)) return false; const b = aabb(st, k);
+    const over = new Set(); if (!live) for (const s of thingSurfsIx(st, a.id)) for (const k of near(st, [s.min[0], s.y - 0.02, s.min[1]], [s.max[0], Infinity, s.max[1]])) over.add(thingIn(st, k));   // the index files pieces: what rests is their thing
+    const dependents = live ? [] : Object.keys(st.entities).filter((k) => { if (fam.has(k) || !over.has(k)) return false; const b = thingAabb(st, k);
       return b && !st.entities[k].c.parent && supportUnder(st, b, familyOf(st, k)).id === a.id; });
     const physW = !!st.entities["@world"]?.c["physics-engine"];
     if (physW && !live) for (const k of over) { const c = st.entities[k]?.c;
       if (!c || fam.has(k) || dependents.includes(k) || !c.parent || c.physics?.kind !== "dynamic" || w.presence.holds[k] || [k, ...ancestors(st, k)].some((x) => lockedC(st.entities[x]?.c))) continue;
-      if ((spatial(st).rec.get(a.id)?.surfs ?? []).some((s) => hitsIx(st, { min: [s.min[0], s.y - 0.01, s.min[1]], max: [s.max[0], s.y + 0.03, s.max[1]] }, k, 0))) dependents.push(k); }
+      if (thingSurfsIx(st, a.id).some((s) => hitsIx(st, { min: [s.min[0], s.y - 0.01, s.min[1]], max: [s.max[0], s.y + 0.03, s.max[1]] }, k, 0))) dependents.push(k); }
     if (physW && !live && !g.carries) for (const k of descendants(st, a.id)) if (st.entities[k]?.c.physics?.kind === "dynamic" && !dependents.includes(k)) dependents.push(k);
     for (const k of dependents) { const gk = grabOf(st.entities[k].c);
       const lockK = [k, ...ancestors(st, k)].find((x) => lockedC(st.entities[x]?.c)); if (lockK) refuse("locked", `${k} rests on ${a.id}, and ${lockK === k ? "it" : lockK} is locked, so picking ${a.id} up would move it`, `take ${k} off first, or unlock ${lockK} (delete {id: '${lockK}', component: 'lock'})`, { lock: lockK });
@@ -144,7 +145,7 @@ const EMBODIED_VERBS = {
     }
     if (dependents.length && spec && !carried(spec)) refuseForeign(spec, `picking that up would set ${dependents.join(", ")} falling (they rest on it)`);
     if (dependents.length && !spec) {
-      const ops = dependents.map((k) => { const b = aabb(st, k); const below = supportUnder(st, b, new Set([k, ...fam, ...descendants(st, k)])); const tk = worldT(st, k);
+      const ops = dependents.map((k) => { const b = thingAabb(st, k); const below = supportUnder(st, b, new Set([k, ...fam, ...descendants(st, k)])); const tk = worldT(st, k);
         return setOp(k, "transform", { ...tk, pos: [tk.pos[0], r3(tk.pos[1] - (b.min[1] - below.y)), tk.pos[2]] }); });
       plan = admit(w, st, { actor, cap: { kind: "system", ids: dependents, comps: ["transform"] } }, ops);
     }
@@ -203,7 +204,7 @@ const EMBODIED_VERBS = {
     if (pos === undefined) {
       const fam = new Set([a.id, ...descendants(st, a.id)]); const x = a.at ? a.at[0] : h.pose.pos[0], z = a.at ? a.at[1] : h.pose.pos[2];
       for (const k of Object.keys(w.presence.holds)) if (st.entities[k]) for (const d of [k, ...descendants(st, k)]) fam.add(d);
-      const q = spatial(st).rec.get(a.id)?.q; const under = q ? Math.max(0, t.pos[1] - q.min[1]) : 0;
+      const q = thingAabb(st, a.id); const under = q ? t.pos[1] - q.min[1] : 0;   // its origin can stand above or below its shape
       const sup = supportBelow(st, x, z, h.pose.pos[1], fam);
       pos = [r3(x), r3(sup.y + under), r3(z)]; }
     if (!Array.isArray(pos) || pos.length !== 3 || pos.some((n) => !Number.isFinite(n))) refuse("shape", "put takes pos: [x, y, z] (or nothing: straight down)", "");

@@ -4,14 +4,14 @@ import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
-import { obbs, satDepth, worldT } from "./math.js";
+import { satDepth, worldT } from "./math.js";
 import { isSocketC } from "./sockets.js";
 import { RESERVED, admits, may, rankOf, roleOf } from "./rights.js";
 import { reactionCap } from "./use.js";
 import { idOut } from "../view.js";
 import * as TR from "../sculpt.js";
 import { SCULPT, shapeable, shapeParams, groundArgs } from "../../terrainshape.js";
-import { groundOf, spend } from "./spatial.js";
+import { groundOf, spend, thingObbs } from "./spatial.js";
 const guess = (...a) => UP.guess(...a);
 const holdsRefs = (...a) => UP.holdsRefs(...a);
 const isNum = (...a) => UP.isNum(...a);
@@ -146,11 +146,21 @@ function buildUndo(ctx, a, w) {
   const othersSince = new Set(later.flatMap((e) => opsQuiet(e).map((o) => o.id)));
   for (let i = groups.length - 1; i >= 0; i--) { const g = groups[i]; const o = g.at(-1);
     if (!(g[0].op === "create" || (o.op === "set" && ["transform", "parent"].includes(o.comp)))) continue;
-    const trial = scratch(now, g); const mine = obbs(trial, o.id);
-    const hit = [...othersSince].find((x) => x !== o.id && trial.entities[x] && obbs(trial, x).some((sb) => mine.some((ma) => satDepth(ma, sb) > 0.02)));
+    const trial = scratch(now, g); const mine = thingObbs(trial, o.id);
+    const hit = [...othersSince].find((x) => x !== o.id && trial.entities[x] && thingObbs(trial, x).some((sb) => mine.some((ma) => satDepth(ma, sb) > 0.02)));
     if (hit) { const who = later.find((e) => opsQuiet(e).some((q) => q.id === hit))?.actor;
       skipped.push({ id: o.id, component: o.comp, why: `putting it back would land it on ${hit}, which ${said(who)} has placed since`, by: who }); groups.splice(i, 1); } }
-  return { groups, skipped }; };
+  // an origin change (pieces.js originPlan) writes a thing's transform and its children's together: it is put back whole
+  // or not at all, since half of it would move what it draws or carries
+  const kidOf = (id, t) => id !== t && (now.entities[id]?.c.parent?.to === t || before(id)?.c.parent?.to === t);
+  const pieced = (t) => flat.some((o) => o.op === "set" && o.comp === "parent" && o.value?.to === t && o.value.piece === true)
+    || Object.values(now.entities).some((e) => e.c.parent?.to === t && e.c.parent.piece === true);
+  let blocked = null;
+  for (const t of new Set(flat.filter((o) => o.op === "set" && o.comp === "transform").map((o) => o.id))) {
+    if (blocked || !flat.some((o) => kidOf(o.id, t)) || !pieced(t)) continue;
+    const fam = new Set([t, ...flat.filter((o) => kidOf(o.id, t)).map((o) => o.id)]); const s = skipped.find((x) => fam.has(x.id));
+    if (s) blocked = { thing: t, ...s, reason: `act ${target.seq} moved ${idOut(t)}'s origin, so it is undone whole or not at all. ${idOut(s.id)}${s.component ? `'s ${s.component}` : ""} can't be put back (${s.why}), so none of it is undone` }; }
+  return { groups, skipped, blocked }; };
   const isLift = (i) => { const e = E[i], c = E[e.cause]; return e.actor === "system" && isE(c) && c.kind === "request" && c.verb === "lift-sockets" && c.actor === "system"; };
   const liftedOps = (res) => { const lifts = X.changes.slice(firstAfter(X.changes, res.seq)).filter(isLift); if (!lifts.length) return [];
     const ops = opsQuiet(res), hit = [];
@@ -176,8 +186,8 @@ function buildUndo(ctx, a, w) {
     for (const q of acts) refuseLifted(q);
     if (acts.length > 20 && a.confirm !== true && a.dry !== true) refuse("confirm", `that rolls back ${acts.length} acts by ${said(a.actor)} since act ${from}`, "dry: true lists them; confirm: true does it", { acts: acts.length });
     let st = ctx.st; const all = []; const skippedAll = [], done = [];
-    for (const q of acts) { const { groups, skipped } = inverseOf(E[q], result(q), st); const ops = groups.flat();
-      skippedAll.push(...skipped); if (ops.length) { all.push(...ops); st = scratch(st, ops); done.push(q); } }
+    for (const q of acts) { const { groups, skipped, blocked } = inverseOf(E[q], result(q), st); const ops = blocked ? [] : groups.flat();
+      skippedAll.push(...(blocked ? [{ act: q, id: blocked.thing, why: blocked.reason, ...(blocked.by ? { by: blocked.by } : {}) }] : skipped)); if (ops.length) { all.push(...ops); st = scratch(st, ops); done.push(q); } }
     if (!all.length) refuse("conflict", `everything ${said(a.actor)} did since then has been changed by others since`, "their later work stands");
     if (skippedAll.length) ctx.notes.push({ skipped: skippedAll });
     ctx.actExtra = { rollback: { actor: a.actor, since: from, acts: done } };
@@ -204,7 +214,8 @@ function buildUndo(ctx, a, w) {
   if (target.verb === "sculpt" && TR.ADDITIVE.has(readBody(target.seq)?.args?.brush) && readBody(target.seq)?.clamped !== true) {
     const inv = sculptInverse(w, ctx, target, res, X);
     if (inv) { ctx.actExtra = { undoes: target.seq, inverse: true }; ctx.undid = { act: target.seq, kind: "undo", what: "sculpt" }; ctx.refs.add("@world"); return inv; } }
-  const { groups, skipped } = inverseOf(target, res, ctx.st);
+  const { groups, skipped, blocked } = inverseOf(target, res, ctx.st);
+  if (blocked) refuse("conflict", blocked.reason, "their later change stands. To move the origin back yourself, use the origin tool (P), or set the transforms by hand", { skipped, ...(blocked.by ? { by: blocked.by } : {}) });
   if (!groups.length) refuse("conflict", "everything that act touched has been changed by someone else since", "their later change stands (undo never writes over it); if you still want yours, make the change again yourself, and history shows who did what", { skipped });
   if (skipped.length) ctx.notes.push({ skipped });
   ctx.actExtra = { undoes: target.seq };

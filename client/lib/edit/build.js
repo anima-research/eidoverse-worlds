@@ -6,7 +6,7 @@ import { bus, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { discardObject, discardNow } from '../render/discard.js';
-import { entities, metaOf, bagOf, editHolds, thingOfId } from '../world.js';
+import { entities, metaOf, bagOf, editHolds, thingOfId, thingNameOf } from '../world.js';
 import { clickPick } from '../../../shared/protocol/pieces.js';
 import { reindexCollider } from '../colliders.js';
 import { heightAt } from '../terrain.js';
@@ -124,8 +124,7 @@ export function setInspectorHtml(line) {
 function showInspector(id) {
   const meta = metaOf(id) ?? {};
   ensureInspector();
-  const own = Edits.compsOf(id)?.label;
-  const label = (typeof own === 'string' && own) || (meta.model != null ? modelName(meta.model) : id);
+  const label = String(thingNameOf(id));
   const locked = isLocked(id);
   inspector.innerHTML =
     `<span><b>${escapeHtml(label.slice(0, 34))}</b></span>` +

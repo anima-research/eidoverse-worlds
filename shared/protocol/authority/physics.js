@@ -7,8 +7,8 @@ import { qFromYaw, qMul } from "../../rot.js";
 import { UP } from "./ctx.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { readback, delOp, holdsCustody, isE, opsQuiet, scratch, setOp } from "./storage.js";
-import { aabb, descendants, localFrom, worldT } from "./math.js";
-import { groundOf, groundReady, hitsIx, near, spatial, spend, supportBelow, supportUnder } from "./spatial.js";
+import { descendants, localFrom, worldT } from "./math.js";
+import { groundOf, groundReady, hitsIx, near, spatial, spend, supportBelow, supportUnder, thingAabb } from "./spatial.js";
 import { zonesOf, waterVolumes, worldLevelAt } from "../../zone.js";
 const actEntry = (...a) => UP.actEntry(...a);
 const admit = (...a) => UP.admit(...a);
@@ -61,7 +61,7 @@ function settleSim(w) {
         changeEntry(w, p2, w.append(actEntry(w, "system", "return-lost", { id: r.id, rest })));
         continue;
       }
-      const fam = new Set([r.id, ...descendants(st2, r.id)]); const bx = aabb(st2, r.id);
+      const fam = new Set([r.id, ...descendants(st2, r.id)]); const bx = thingAabb(st2, r.id);
       for (const k of Object.keys(w.presence.holds)) if (st2.entities[k]) for (const d of [k, ...descendants(st2, k)]) fam.add(d);
       if (!groundReady(st2)) continue;
       const sup = bx ? supportUnder(st2, bx, fam) : supportBelow(st2, r.p[0], r.p[2], r.p[1] + 0.02, fam);

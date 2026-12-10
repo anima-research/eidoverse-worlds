@@ -7,8 +7,8 @@ import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { delOp, isE, lockedC, setOp } from "./storage.js";
-import { aabb, ancestors, qrot, worldT } from "./math.js";
-import { piecesOf } from "./spatial.js";
+import { ancestors, qrot, worldT } from "./math.js";
+import { piecesOf, thingAabb, thingGeom } from "./spatial.js";
 import { implicitOpens, isSocketC, socketsOf, toggleOf } from "./sockets.js";
 import { admits } from "./rights.js";
 import { whoWords } from "../roles.js";
@@ -27,11 +27,20 @@ const setOccupant = (...a) => UP.setOccupant(...a);
 const occupantOn = (...a) => UP.occupantOn(...a);
 const vec3s = (...a) => UP.vec3s(...a);
 
+// a thing with pieces whose origin is at or above the top of their box hangs from its origin (pieces.js originPlan)
+const hungAtOrigin = (st, id) => { if (!piecesOf(st, id).length) return false; const g = thingGeom(st, id); return !!g && g.box[1][1] <= 1e-3; };
 function pivotOf(st, id) {
   const pv = st.entities[id]?.c.pivot?.pos; if (Array.isArray(pv) && pv.length === 3) return pv.slice();
-  if (piecesOf(st, id).length) return [0, 0, 0];   // its origin was set at its hinge (pieces.js originPlan)
-  const t = worldT(st, id); const p = st.entities[id]?.c.parent?.to; const pb = p && aabb(st, p);
+  if (hungAtOrigin(st, id)) return [0, 0, 0];
+  const t = worldT(st, id); const p = st.entities[id]?.c.parent?.to; const pb = p && thingAabb(st, p);
   return pb && pb.max[1] > t.pos[1] ? [0, r3((pb.max[1] - t.pos[1]) / t.scale[1]), 0] : null;
+}
+/** Where a swing's weight hangs, in its own frame before scale: its origin, or for a thing with pieces the middle of the
+ *  underside of their box (where its origin stood before it moved to the hinge), so the rope is as long either way. */
+function bobOf(st, id) {
+  if (!piecesOf(st, id).length) return [0, 0, 0];
+  const g = thingGeom(st, id); if (!g) return [0, 0, 0]; const [lo, hi] = g.box;
+  return [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2];
 }
 function reactionCap(ctx, id, comp, action) {
   const implicit = !ctx.st.entities[id]?.c.reactions?.[action] && action === "open" && implicitOpens(ctx.st.entities[id]);
@@ -112,8 +121,8 @@ function buildUse(ctx, a) {
     const now = ctx.w.now(), w0 = (2 * Math.PI) / (mo.period ?? 3.5), damp = mo.damp ?? 0;
     const t = mo.t0 != null ? Math.max(0, (now - mo.t0) / 1000) : 0;
     const a0 = (mo.amp ?? 0) * Math.exp(-damp * t), ph = w0 * t + (mo.phase ?? 0);
-    const pv = pivotOf(ctx.st, a.id), sc = worldT(ctx.st, a.id).scale;
-    const L = Math.max(0.2, Math.hypot(pv[0] * sc[0], pv[1] * sc[1], pv[2] * sc[2]));
+    const pv = pivotOf(ctx.st, a.id), sc = worldT(ctx.st, a.id).scale, bob = bobOf(ctx.st, a.id);
+    const L = Math.max(0.2, Math.hypot(...[0, 1, 2].map((i) => (pv[i] - bob[i]) * sc[i])));
     const dw = a.args?.impulse == null && typeof h.angular === "number" ? h.angular : along / L;
     const th = a0 * Math.cos(ph), vel = -a0 * w0 * Math.sin(ph) + dw;
     const amp = Math.min(mo.maxAmp ?? ABSENT_MAX_AMP, Math.hypot(th, vel / w0)), phase = Math.atan2(-(vel / w0), th);

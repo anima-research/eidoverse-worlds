@@ -12,6 +12,7 @@ import { readback, isE, lockedC, versionOf } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { qrot, worldT } from "./math.js";
 import { kidsMap, thingAabb, thingSurfaces } from "./spatial.js";
+import { thingName } from "../pieces.js";
 import { isSocketC, socketsOf, socketRole } from "./sockets.js";
 import { backward, creatorOf, effective, lockStrength, madeBy, roleOf } from "./rights.js";
 import { shieldOf } from "./bodyconsent.js";
@@ -25,9 +26,10 @@ const opsTouching = (...a) => UP.opsTouching(...a);
 const touchedOf = (...a) => UP.touchedOf(...a);
 const warnings = (...a) => UP.warnings(...a);
 
+const nameIn = (st, id) => thingName(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k), (m) => modelOf(m)?.label ?? null);
 const surfaceSize = (s) => (s.rect ? { size: [r3(2 * s.rect.hx), r3(2 * s.rect.hz)], xAxis: s.rect.u.map(r3) } : { size: [r3(s.max[0] - s.min[0]), r3(s.max[1] - s.min[1])] });
 function describe(st, id, live = {}, holds = {}, { full = false, w = null } = {}) {
-  const e = st.entities[id]; const t = worldT(st, id); const g = grabOf(e.c); const name = e.c.label ?? modelOf(e.c.model)?.label ?? e.c.model ?? id;
+  const e = st.entities[id]; const t = worldT(st, id); const g = grabOf(e.c); const name = nameIn(st, id);
   const ax = readOut(e.c, { name, heldBy: holds[id] ? said(holds[id].by) : null, sockets: socketsOf(st, id) });
   const desc = ax.description == null ? null : full || graphemes(ax.description) <= 200 ? ax.description : `${[...ax.description].slice(0, 200).join("")}… (inspect for all)`;
   return { id, name, ...(desc ? { description: desc } : {}), ...(ax.can.length ? { can: ax.can } : {}), ...(ax.state.length ? { state: ax.state } : {}), at: t.pos.map((n) => Math.round(n * 100) / 100),
@@ -38,7 +40,7 @@ function describe(st, id, live = {}, holds = {}, { full = false, w = null } = {}
     ...sayOf(st, e.c) };
 }
 const socketsLine = (st, id) => { const socks = socketsOf(st, id).filter((x) => x.id); return socks.length ? { sockets: socks.map((x) => ({ id: x.id, name: x.name, as: socketRole(st.entities[x.id].c) })) } : {}; };
-const sayOf = (st, c) => { const lines = saysOf(c, { nameOf: (x) => (st.entities[x] ? st.entities[x].c.label ?? modelOf(st.entities[x].c.model)?.label ?? x : said(x)), now: CTX.mintW?.now?.() ?? null });
+const sayOf = (st, c) => { const lines = saysOf(c, { nameOf: (x) => (st.entities[x] ? nameIn(st, x) : said(x)), now: CTX.mintW?.now?.() ?? null });
   return lines.length ? { says: lines } : {}; };
 
 const READ_VERBS = {

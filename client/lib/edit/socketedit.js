@@ -3,7 +3,7 @@ import { sendOps } from './writes.js';
 import { THREE, camera } from '../core.js';
 import { bus } from '../base.js';
 import { modelName } from '../assets.js';
-import { entities, metaOf, bags, bagOf, parentIdOf, childrenOf, findPart } from '../world.js';
+import { entities, metaOf, bags, bagOf, parentIdOf, childrenOf, findPart, thingNameOf } from '../world.js';
 import { socketsUnder } from '../../../shared/sockbody.js';
 import { motionNode } from '../../../shared/protocol/names.js';
 import { mouse } from '../player/controller.js';
@@ -90,7 +90,7 @@ function selectSocket(pick) {
   refreshSeatHighlight();
   engage('seatTurn');
   const meta = metaOf(pick.id) ?? {};
-  const label = meta.model != null ? modelName(meta.model) : pick.id;
+  const label = String(thingNameOf(pick.id));
   setInspectorHtml(
     html`<span><b>${pick.slot}</b> anchor on <b>${label.slice(0, 24)}</b></span><span style="color:var(--dim)">drag move · <kbd>Q</kbd><kbd>E</kbd> face · <kbd>Del</kbd> remove · <kbd>Esc</kbd> done</span>`);   // one html``: markup + markup would concatenate to a plain (text) string
 }

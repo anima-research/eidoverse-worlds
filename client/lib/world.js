@@ -4,7 +4,7 @@ import { THREE, scene, camera, renderer } from './core.js';
 import { report, bus, CONFIG } from './base.js';
 import { net, replica } from './net.js';
 import { enc, dec } from '../../shared/protocol/names.js';
-import { loadEidoModule, noiseTexture, loadTrack, loadDone, libLabels } from './assets.js';
+import { loadEidoModule, noiseTexture, loadTrack, loadDone, libLabels, modelName } from './assets.js';
 import { prepareObject } from './render/materials.js';
 import { beginWork } from './render/loadwork.js';
 import { reindexCollider } from './colliders.js';
@@ -21,7 +21,7 @@ import { warm, P_GATE } from './render/warmqueue.js';
 import { occupyCorrectionFor } from './player/occupants.js';
 import { applySeatCorrection } from '../../shared/seatcore.js';
 import { isOwner } from '../../shared/protocol/roles.js';
-import { thingOf } from '../../shared/protocol/pieces.js';
+import { drawnModel, thingName, thingOf } from '../../shared/protocol/pieces.js';
 
 /** id -> Object3D. `null` is a reservation held while the GLB downloads, so a duplicate spawn can't make two bodies. */
 export const entities = new Map();
@@ -41,6 +41,9 @@ export const childrenOf = (id) => replica.childrenOf?.(enc(String(id))).map(out)
 export const parentIdOf = (id) => { const p = replica.parentOf?.(enc(String(id))); return p == null ? null : out(p); };
 export const ancestorsOf = (id) => replica.ancestors?.(enc(String(id))).map(out) ?? [];
 /** The thing a hit entity is part of (parent.piece: shared/protocol/pieces.js), ids as the page spells them. */
+/** What a thing is called, and the model it draws (its own or a piece's): shared/protocol/pieces.js thingName. */
+export const thingNameOf = (id) => thingName(String(id), bagOf, childrenOf, (m) => modelName(m));
+export const drawnModelOf = (id) => drawnModel(String(id), bagOf, childrenOf);
 export const thingOfId = (id) => thingOf((k) => { const c = bagOf(k); return c ? (c.parent ? { ...c.parent, to: out(c.parent.to) } : null) : undefined; }, String(id));
 /** A host's sockets (a socket is a child entity with a `socket` component): [{id, name, sock}], from the fold's
  *  children index. The one reader every client surface shares. */

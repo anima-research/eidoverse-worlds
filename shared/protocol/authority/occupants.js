@@ -6,7 +6,7 @@ import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { lockedC } from "./storage.js";
-import { aabb, ancestors, descendants, worldT } from "./math.js";
+import { ancestors, descendants, ownAabb, worldT } from "./math.js";
 import { isSocketC } from "./sockets.js";
 const lacks = (...a) => UP.lacks(...a);
 const lastTouch = (...a) => UP.lastTouch(...a);
@@ -34,7 +34,7 @@ function leftOccupied(w, st, actor, to) {
 function occupant(w, st, id, actor) {
   const fam = new Set([id, ...descendants(st, id)]);
   for (const who of Object.keys(w.presence.occupants ?? {})) { const s = occupantOf(w, st, who); if (who !== actor && s && fam.has(s.to)) return { who, how: "sits on" }; }
-  const boxes = [...fam].map((k) => aabb(st, k)).filter(Boolean);
+  const boxes = [...fam].map((k) => ownAabb(st, k)).filter(Boolean);   // each of the family, pieces included
   for (const [who, b] of Object.entries(w.presence.bodies)) if (who !== actor && Array.isArray(b?.at) && boxes.some((x) => feetOn(x, b.at))) return { who, how: "is standing on" };
   return null;
 }

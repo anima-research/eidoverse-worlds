@@ -82,7 +82,9 @@ export function setOrigin(id, rec, kids, p) {
   if (plan.body) { const { model = null, ...comps } = plan.body; ops.push(create("$body", { model, transform: plan.bodyTransform, components: { ...comps, parent: { to: E(id), piece: true } } })); }
   for (const k of plan.drop) ops.push(unset(id, k));
   ops.push(set(id, "transform", plan.transform));
+  for (const [k, v] of plan.comps) ops.push(set(id, k, v));
   for (const [kid, tr] of plan.kids) ops.push(set(kid, "transform", tr));
+  for (const [kid, k, v] of plan.kidComps) ops.push(set(kid, k, v));
   return { request: batch(ops) };
 }
 /** one request for one gesture: a single op as itself, several as one batch (nested batches flattened). */

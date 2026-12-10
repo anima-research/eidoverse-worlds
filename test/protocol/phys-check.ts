@@ -11,7 +11,7 @@ import { simSnapshotOf, restsOf, ENGINES } from "../../shared/protocol/simlayer.
 import { simFold, simFolder, LAB_CATALOGUE } from "../harness/labmodels.js";   // the sim over the lab table (its logs name lab models)
 import { makeReplica, wireState } from "../../shared/protocol/replica.js";
 import { ENGINE, scratch } from "../gate/common.ts";
-import { worldT, yawQ, qrot, qmul, aabb, surfacesOf } from "../../shared/protocol/authority/math.js";
+import { worldT, yawQ, qrot, qmul, ownAabb as aabb, ownSurfaces as surfacesOf } from "../../shared/protocol/authority/math.js";
 import { supportBelow } from "../../shared/protocol/authority/spatial.js";
 import { labClock, pinEnv } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";

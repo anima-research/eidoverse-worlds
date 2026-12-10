@@ -67,7 +67,9 @@ mk("frame", { transform: T([10, 0, -10]), mesh: { shape: "box", size: [2, 2.5, 0
 mk("swing", { transform: T([20, 2.5, -10]) });
 mk("swing-seat", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] }, parent: { to: "swing", piece: true } });
 const hung = W.call("place", { id: "crate", hang: "swing", height: 0.5 });
-check("hang below a thing with no geometry of its own hangs below its seat", hung.ok, JSON.stringify(hung.refused ?? null));
+const crateAt = () => W.call("inspect", { id: "crate" }).world?.pos;
+check("hang below a thing with no geometry of its own hangs below its seat: its hinge at the seat's underside (2.5 m), its box at 0.5 m",
+  hung.ok && Math.abs(crateAt()?.[1] - 2.5) < 1e-3 && Math.abs(W.call("measure", { id: "crate" }).bounds?.min[1] - 0.5) < 1e-3, JSON.stringify([hung.refused ?? null, crateAt(), W.call("measure", { id: "crate" }).bounds]));
 
 console.log("\nlint");
 mk("bad-leaf", { transform: T([1, 0, 0]), mesh: LEAF, reactions: { knock: { kind: "script", script: "knock" } }, parent: { to: "frame", piece: true } });
@@ -101,7 +103,8 @@ check("one gesture: the gate's mesh moves to a new piece, its pivot goes, and it
 check("…and nothing moves in the world: its shape (now its piece's) and its sign stand where they did", near3(wpos("gate")?.min, before.gate?.min) && near3(wpos("gate")?.max, before.gate?.max) && near3(signAt(), before.sign),
   JSON.stringify([before, wpos("gate"), signAt()]));
 const t2 = st().entities.gate.c.transform;
-check("…its origin is where the old -X edge was, turned and scaled as the gate is: 0.5 × 2 m along its turned x", near3(t2.pos, [-15 - Math.cos(0.6) * 1, 0, 5 + Math.sin(0.6) * 1]), JSON.stringify(t2.pos));
+// (to within 3 mm: the shift is chosen on the millimetre grid of both frames, pieces.js snapShift)
+check("…its origin is where the old -X edge was, turned and scaled as the gate is: 0.5 × 2 m along its turned x", [-15 - Math.cos(0.6) * 1, 0, 5 + Math.sin(0.6) * 1].every((v, i) => Math.abs(v - t2.pos[i]) < 3e-3), JSON.stringify(t2.pos));
 const again = OPm.setOrigin("gate", st().entities.gate.c, kidsOf("gate"), [0.25, 0, 0]);
 W.send(again.request);
 check("set again: no second piece; the piece and the sign shift instead", kidsOf("gate").filter(([, c]: any) => c.parent.piece === true).length === 1 && near3(wpos("gate")?.min, before.gate?.min) && near3(signAt(), before.sign),
@@ -140,4 +143,166 @@ check("a duplicate of the door has its own leaf, a piece of the copy", dup.ok &&
 W.call("delete", { id: "door" });
 check("delete the door: the leaf goes with it", !st().entities.door && !st().entities["door-leaf"]);
 
+console.log("\nevery reader of a thing goes through one helper: its shape (spatial.js thing*), its name (pieces.js thingName), its frame (componentspec frame)");
+const fsm = await import("node:fs"); const pth = await import("node:path");
+const ROOT = pth.resolve(import.meta.dir, "../..");
+const filesIn = (dir: string, exts: RegExp): string[] => fsm.readdirSync(pth.join(ROOT, dir), { withFileTypes: true }).flatMap((d: any) =>
+  d.name === "node_modules" ? [] : d.isDirectory() ? filesIn(pth.join(dir, d.name), exts) : exts.test(d.name) ? [pth.join(dir, d.name)] : []);
+/** Lines matching `re` in `files` that no allowance covers: [file, snippet ("" = the whole file), why]. */
+const unexplained = (files: string[], re: RegExp, ok: [string, string, string][], passes = (l: string) => false) => files.flatMap((f) =>
+  fsm.readFileSync(pth.join(ROOT, f), "utf8").split("\n").map((l: string, i: number) => [f, i + 1, l] as const)
+    .filter(([, , l]) => re.test(l) && !passes(l) && !ok.some(([of, snip]) => of === f && (snip === "" || l.includes(snip)))).map(([f, n, l]) => `${f}:${n}: ${l.trim().slice(0, 120)}`));
+// a reader of one entity's own box, boxes, surfaces or model: where each is allowed, and why that isn't a thing's shape
+const SHAPE_OK: [string, string, string][] = [
+  ["shared/protocol/authority/math.js", "", "the per-entity primitives themselves"],
+  ["shared/protocol/authority/catalogue.js", "", "where a model's measurement is defined"],
+  ["shared/protocol/authority/spatial.js", "", "the index (one record per entity) and the thing helpers built on it"],
+  ["shared/protocol/authority/physics.js", "const q = ix.rec.get(id).q", "a step's broad phase walks what the index filed"],
+  ["shared/protocol/authority/occupants.js", "ownAabb(st, k)", "it unions every member of a family, pieces included"],
+  ["shared/protocol/authority/followups.js", "ix.rec.get(p)", "lint reads each part of the thing it judges"],
+  ["shared/protocol/authority/followups.js", "const go = ix.rec.get(o)", "an overlap is found per filed entity, and named by its thing"],
+  ["shared/protocol/authority/writes.js", "ixb.rec.get(g)", "a delete reads each deleted entity's surfaces, pieces among them"],
+  ["shared/protocol/authority/writes.js", "const q = ix.rec.get(id).q", "the place search walks what the index filed"],
+  ["shared/protocol/authority/drive.js", "geoOf(st, k)", "a hull sweeps what the index filed"],
+];
+const shapeFiles = ["shared/protocol/authority.js", ...filesIn("shared/protocol/authority", /\.js$/)];
+const strayShape = unexplained(shapeFiles, /\b(ownAabb|ownObbs|ownSurfaces|ownSolids|ownHits|geomE|geoOf)\(|\.rec\.get\(/, SHAPE_OK);
+check("SH1 every read of one entity's own geometry in the authority is the index's, or says why it isn't a thing's shape", shapeFiles.length > 20 && !strayShape.length, JSON.stringify(strayShape));
+// a name built from a label and a model: pieces.js thingName / drawnModel, or an entity's own row (said why)
+const NAME_OK: [string, string, string][] = [
+  ["mcpl/tools.ts", "return `[${ag.handle(e.id)}]${c.label", "a hierarchy row is one entity, and a piece has its own row"],
+  ["mcpl/tools.ts", "const hit = (e: any) =>", "the hierarchy's search matches each entity's row"],
+  ["shared/protocol/sandbox.js", "slug(isEido(comps.model)", "a new id's slug, from the components being created"],
+];
+const nameFiles = [...filesIn("shared", /\.js$/), ...filesIn("client/lib", /\.js$/), ...filesIn("mcpl", /\.ts$/)];
+const strayName = unexplained(nameFiles, /\.label\b.*(modelName\(|modelOf\(|modelWord\(|\.model\b)|(modelName\(|modelOf\(|modelWord\(|\.model\b).*\.label\b/, NAME_OK,
+  (l) => /thingName|drawnModel|nameIn\(/.test(l));
+check("NM1 every name built from a label and a model comes from pieces.js thingName or drawnModel, or is one entity's own row", nameFiles.length > 100 && !strayName.length, JSON.stringify(strayName));
+
+const piece = ([, c]: any) => c.parent?.piece === true;
+const go = (to: number[]) => W.call("move", { to, teleport: true });
+// support: a book on a tray whose top is a piece
+mk("tray-p", { transform: T([-6, 0, 10]), grabbable: {} });
+mk("tray-p-body", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.6, 0.1, 0.4] }, parent: { to: "tray-p", piece: true } });
+mk("book-p", { transform: T([-6.1, 0.1, 10]), mesh: { shape: "box", size: [0.1, 0.05, 0.1] } });
+// a lamp built of pieces (a base plate and a post), standing on the tray, and its twin on a table
+const lamp = (id: string, at: number[]) => { mk(id, { transform: T(at) });
+  mk(`${id}-base`, { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.1, 0.05, 0.1] }, parent: { to: id, piece: true } });
+  mk(`${id}-post`, { transform: T([0, 0.05, 0]), mesh: { shape: "box", size: [0.05, 0.2, 0.05] }, parent: { to: id, piece: true } }); };
+lamp("lamp-q", [-5.85, 0.1, 10]);
+go([-5.7, 0, 10.4]);
+const gt = W.call("grab", { id: "tray-p" });
+check("what rests on a piece rests on its thing: picking up the tray sets the book and the lamp on it down", gt.ok && Math.abs(c("book-p")?.transform.pos[1]) < 1e-3 && Math.abs(c("lamp-q")?.transform.pos[1]) < 1e-3
+  && (gt.notes ?? []).some((n: any) => n.setDown?.includes("book-p") && n.setDown.includes("lamp-q")), JSON.stringify([gt.refused, c("book-p")?.transform.pos, c("lamp-q")?.transform.pos, gt.notes]));
+mk("table-d", { transform: T([-10, 0, 9]), mesh: { shape: "box", size: [1, 0.8, 1] } }); lamp("lamp-d", [-10, 0.8, 9]);
+const dt = W.call("delete", { id: "table-d" });
+check("a thing whose shape is its pieces stood on what was deleted: it is set down whole, onto the ground", dt.ok && Math.abs(c("lamp-d")?.transform.pos[1]) < 1e-3, JSON.stringify([dt.refused, dt.notes, c("lamp-d")?.transform.pos]));
+W.call("drop", { id: "tray-p" });
+// put: a lantern whose origin is its handle, 0.4 m above its glass
+mk("lantern2", { transform: T([-3, 0.4, 10]), grabbable: {} });
+mk("lantern2-glass", { transform: T([0, -0.4, 0]), mesh: { shape: "box", size: [0.2, 0.3, 0.2] }, parent: { to: "lantern2", piece: true } });
+go([-2.7, 0, 10.4]); W.call("grab", { id: "lantern2" });
+const pt = W.call("put", { id: "lantern2" });
+check("put sets a thing down by its shape, wherever its origin is: the lantern's glass lands on the ground", pt.ok && Math.abs(W.call("measure", { id: "lantern2" }).bounds?.min[1]) < 1e-3,
+  JSON.stringify([pt.refused, W.call("measure", { id: "lantern2" }).bounds]));
+// grab's reach: the glass 1.36 m from the hand, the lantern's origin 1.77 m (range 1.5)
+mk("lantern3", { transform: T([0, 2.4, 10]), grabbable: {} });
+mk("lantern3-glass", { transform: T([0, -2.4, 0]), mesh: { shape: "box", size: [0.2, 0.3, 0.2] }, parent: { to: "lantern3", piece: true } });
+go([1.2, 0, 10]);
+const g3 = W.call("grab", { id: "lantern3" });
+check("grab reaches a thing by its shape: its glass is in reach, though its origin isn't", g3.ok, JSON.stringify(g3.refused ?? null));
+if (g3.ok) W.call("drop", { id: "lantern3" });
+// beside, against and near a thing whose shape is all its pieces' (the door's twin, its leaf 0.5 m along +X: x 3.5–4.5)
+mk("door2", { transform: T([3.5, 0, 13]) });
+mk("door2-leaf", { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: "door2", piece: true } });
+for (const k of ["b-beside", "b-against", "b-near"]) mk(k, { transform: T([8, 0, 18]), mesh: { shape: "box", size: [0.2, 0.2, 0.2] } });
+const bx = (id: string) => W.call("measure", { id }).bounds;
+const overlapsDoor = (id: string) => { const a = bx(id), b = bx("door2"); return !!a && !!b && [0, 1, 2].every((i) => a.min[i] < b.max[i] - 1e-3 && b.min[i] < a.max[i] - 1e-3); };
+const pb = W.call("place", { id: "b-beside", beside: "door2" }), pa = W.call("place", { id: "b-against", against: "door2" }), pn = W.call("place", { id: "b-near", near: "door2" });
+const fromDoor = (id: string) => { const a = bx(id), b = bx("door2"); return a && b ? Math.hypot((a.min[0] + a.max[0] - b.min[0] - b.max[0]) / 2, (a.min[2] + a.max[2] - b.min[2] - b.max[2]) / 2) : 0; };
+check("beside, against and near measure the thing by its pieces: each lands clear of the leaf, beside it, and near it by the leaf's size",
+  pb.ok && pa.ok && pn.ok && !["b-beside", "b-against", "b-near"].some(overlapsDoor) && bx("b-beside")?.min[0] > 4.5 - 1e-3 && fromDoor("b-near") > 0.85,
+  JSON.stringify([pb.refused, pa.refused, pn.refused, bx("b-beside"), bx("b-against"), bx("b-near")]));
+// a cup riding a table whose origin moves, then whose piece is reshaped
+mk("table-p", { transform: T([7, 0, 10]), mesh: { shape: "box", size: [1, 0.8, 1] } });
+mk("cup-p", { transform: T([0, 0.8, 0]), mesh: { shape: "box", size: [0.1, 0.1, 0.1] }, physics: { kind: "dynamic" }, parent: { to: "table-p" } });
+const cupW = () => W.call("inspect", { id: "cup-p" }).world?.pos;
+const so2 = W.send(OPm.setOrigin("table-p", c("table-p"), kidsOf("table-p"), [0.5, 0, 0]).request);
+check("moving a table's origin leaves the cup riding it where it was, still its cargo", !!so2.ok && c("cup-p")?.parent?.to === "table-p" && near3(cupW(), [7, 0.8, 10]),
+  JSON.stringify([so2.refused, so2.notes, c("cup-p")?.parent, cupW()]));
+const tb = kidsOf("table-p").find(piece)?.[0] as string;
+W.call("set", { id: tb, component: "mesh", value: { shape: "box", size: [1, 1.2, 1] } });
+check("reshaping the table's piece reshapes the table: the cup is set down onto its new top", Math.abs(cupW()?.[1] - 1.2) < 1e-3 && c("cup-p")?.parent?.to === "table-p", JSON.stringify(cupW()));
+// its name, after its model moved to a piece
+mk("box-n", { model: "crate", transform: T([10, 0, 10]) });
+const nameOf = (id: string) => (W.call("look", { limit: 400 }).things ?? []).find((t: any) => t.id === id)?.name;
+const n0 = nameOf("box-n");
+W.send(OPm.setOrigin("box-n", c("box-n"), kidsOf("box-n"), [0.2, 0, 0]).request);
+check("a thing whose model moved to its piece is still called by that model's name", !!n0 && n0 !== "box-n" && !c("box-n")?.model && nameOf("box-n") === n0, JSON.stringify([n0, nameOf("box-n")]));
+// own-frame fields (componentspec frame): a ladder's climb route, its place, its grip
+mk("ladder", { transform: T([13, 0, 10]), mesh: { shape: "box", size: [0.5, 3, 0.1] }, climb: { points: [[0, 0, 0.3], [0, 3, 0.3]] }, places: { foot: { at: [0, 0, 0.6] } }, grabbable: { grips: { rung: { pos: [0, 1, 0] } } } });
+const inWorld = () => { const o = W.call("inspect", { id: "ladder" }).world.pos, L = c("ladder"); const w = (p: number[]) => p.map((v, i) => r6(v + o[i]));
+  return JSON.stringify([L.climb.points.map(w), w(L.places.foot.at), w(L.grabbable.grips.rung.pos)]); };
+const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
+const l0 = inWorld(); const sl = W.send(OPm.setOrigin("ladder", c("ladder"), kidsOf("ladder"), [0.25, 0, 0]).request);
+check("its climb route, its places and its grips are in its own frame: they move with its origin, so they stay where they were", !!sl.ok && c("ladder").transform.pos[0] === 13.25 && inWorld() === l0, JSON.stringify([sl.refused, l0, inWorld()]));
+// what set origin can't carry yet, each said plainly (the caller keeps a pivot)
+const { originPlan } = await import("../../shared/protocol/pieces.js");
+const R0 = { transform: T([0, 0, 0]), mesh: LEAF };
+const CANT: [string, any, any[], RegExp][] = [
+  ["dynamic", { ...R0, physics: { kind: "dynamic" } }, [], /dynamic/], ["an orbit", { ...R0, motion: { type: "orbit" } }, [], /an orbit/],
+  ["a path", { ...R0, motion: { type: "path" } }, [], /a path/], ["an opening part", { ...R0, openable: { part: "lid" } }, [], /a part of its model moves/],
+  ["a part's motion", { ...R0, motion: { type: "spin", part: "fan" } }, [], /a part of its model moves/], ["a building", { ...R0, structure: {} }, [], /a building/],
+  ["a home", { ...R0, home: { pos: [0, 0, 0] } }, [], /home position/], ["a socket on a part", R0, [["s", { transform: T([0, 0, 0]), socket: { name: "s", part: "arm" } }]], /a socket rides a part/],
+  ["collider settings", { ...R0, collider: { enabled: false } }, [], /collider settings/], ["a zone", { ...R0, zone: { shape: "box", size: [1, 1, 1] } }, [], /its zone is centred/],
+  ["a grip on a part", { ...R0, grabbable: { grips: { h: { pos: [0, 0, 0], part: "handle" } } } }, [], /a grip is held on a part/]];
+const wrong = CANT.filter(([, rec, kids, re]) => !re.test(originPlan(rec, kids, [0.5, 0, 0]).refused ?? "")).map(([n]) => n);
+check(`set origin refuses what it can't carry yet, and says why: ${CANT.map(([n]) => n).join(", ")}`, !wrong.length && !originPlan(R0, [], [0.5, 0, 0]).refused, JSON.stringify(wrong));
+const fan = originPlan({ ...R0, model: "fan", "motion:blade": { type: "spin", axis: [0, 1, 0], degPerSec: 30, part: "blade" } }, [], [0.5, 0, 0]);
+check("a part's keyed motion (motion:<slot>) goes to the piece with the model it moves", !fan.refused && !!fan.body?.["motion:blade"] && fan.drop.includes("motion:blade"), JSON.stringify(fan));
+// a static thing's collision shape in the physics engine
+const { engineViewM } = await import("../../shared/protocol/simlayer.js");
+mk("crate-s", { transform: T([16, 0, 10]), mesh: { shape: "box", size: [1, 1, 1] }, physics: { kind: "static" } });
+const engAt = () => Object.entries(engineViewM(st(), {}).entities).filter(([k]) => thingIn(st(), k) === "crate-s").map(([, v]: any) => v.pos);
+const e0 = engAt(); W.send(OPm.setOrigin("crate-s", c("crate-s"), kidsOf("crate-s"), [0.5, 0, 0]).request);
+check("a static thing keeps its collision shape where it was: its physics goes to the piece with its mesh", e0.length === 1 && engAt().length === 1 && near3(engAt()[0], e0[0]), JSON.stringify([e0, engAt()]));
+// the millimetre: an unturned thing at scale 2, and a turned one, each with its origin moved the same way six times
+const creep = (id: string, tr: any) => { mk(id, { transform: tr, mesh: { shape: "box", size: [1, 2, 0.1] } }); const g0 = wpos(id);
+  for (let k = 0; k < 6; k++) W.send(OPm.setOrigin(id, c(id), kidsOf(id), [0.3337, 0, 0.0411]).request);
+  const g6 = wpos(id); return { at: c(id).transform.pos, moved: g0 && g6 ? Math.max(...[0, 1, 2].flatMap((i) => [Math.abs(g6.min[i] - g0.min[i]), Math.abs(g6.max[i] - g0.max[i])])) : null }; };
+const flat2 = creep("gate2", { pos: [-8, 0, 12], q: [0, 0, 0, 1], scale: [2, 1, 1] }), turned = creep("gate4", { pos: [-8, 0, 17], q: [0, Math.sin(0.3), 0, Math.cos(0.3)], scale: [2, 1, 1] });
+check("moving the origin again and again doesn't creep what it draws: not at all for an unturned thing at scale 2, under 0.3 mm a move for a turned one",
+  flat2.moved !== null && flat2.moved < 1e-6 && turned.moved !== null && turned.moved < 1.8e-3 && [...flat2.at, ...turned.at].every((v: number) => Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-6), JSON.stringify([flat2, turned]));
+
+console.log("\nan origin change is undone whole or not at all");
+W.call("set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
+mk("gate3", { transform: T([4, 0, 16]), label: "gate3", mesh: { shape: "box", size: [1, 2, 0.1] }, openable: {} });
+mk("gate3-sign", { transform: T([0, 2.2, 0]), mesh: { shape: "box", size: [0.3, 0.2, 0.05] }, parent: { to: "gate3" } });
+const sorted = (v: any): any => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+const fam3 = () => JSON.stringify(sorted(Object.fromEntries(Object.keys(st().entities).filter((k) => k === "gate3" || st().entities[k].c.parent?.to === "gate3").map((k) => [k, st().entities[k].c]))));
+const s0 = fam3(); const o3 = W.send(OPm.setOrigin("gate3", c("gate3"), kidsOf("gate3"), [-0.5, 0, 0]).request);
+const u3 = W.call("undo", {});
+check("control: undone with nobody in between, it comes back exactly: one record, its piece gone", !!o3.ok && u3.ok && fam3() === s0, JSON.stringify([o3.refused, u3.refused]));
+const o4 = W.send(OPm.setOrigin("gate3", c("gate3"), kidsOf("gate3"), [-0.5, 0, 0]).request);
+W.call("set", { id: "gate3", component: "transform", value: { ...c("gate3").transform, pos: [7, 0, 16] } }, "bob");
+const s4 = fam3(); const u4 = W.call("undo", {});
+check("after bob moved the gate, undoing its origin change is refused, saying who changed what, and nothing is written",
+  !!o4.ok && !u4.ok && u4.refused?.code === "conflict" && /gate3's origin/.test(u4.refused.reason) && /bob/.test(u4.refused.reason) && /gate3's transform/.test(u4.refused.reason) && fam3() === s4,
+  JSON.stringify(u4.refused ?? u4));
+const lab = W.call("set", { id: "gate3", component: "description", value: "a gate" });
+const since = { seq: o4.act, head: W.world().headAt(o4.act) };
+const rb = W.call("undo", { actor: W.owner, since });
+const skip = (rb.notes ?? []).flatMap((n: any) => n.skipped ?? []).find((x: any) => x.act === o4.act);
+check("a rollback leaves the origin change whole, says why, and rolls back the rest", rb.ok && !!lab.ok && c("gate3")?.description === undefined && fam3() !== s0 && kidsOf("gate3").some(piece) && skip?.by === "bob" && /origin/.test(skip?.why ?? ""),
+  JSON.stringify([rb.refused, rb.notes, c("gate3")?.description]));
+
+console.log("\nin a world running physics (last: it stamps shapes on everything made after)");
+const { DEFAULT_ENGINE } = await import("../../shared/protocol/simlayer.js");
+const pe = W.call("set", { id: "@world", component: "physics-engine", value: { engine: DEFAULT_ENGINE } });
+mk("table-e", { transform: T([-12, 0, -16]), mesh: { shape: "box", size: [1, 0.8, 1] } });
+mk("cup-e", { transform: T([0, 0.8, 0]), mesh: { shape: "box", size: [0.1, 0.1, 0.1] }, physics: { kind: "dynamic" }, parent: { to: "table-e" } });
+const se = W.send(OPm.setOrigin("table-e", c("table-e"), kidsOf("table-e"), [0.5, 0, 0]).request);
+const launched = Object.keys(W.world().sim?.()?.launched ?? {});
+check("moving a table's origin doesn't shake its cargo loose: the cup isn't launched, and still rides it", pe.ok && !!se.ok && c("cup-e")?.parent?.to === "table-e" && !launched.includes("cup-e"),
+  JSON.stringify([pe.refused, se.refused, se.notes, c("cup-e")?.parent, launched]));
 done();
