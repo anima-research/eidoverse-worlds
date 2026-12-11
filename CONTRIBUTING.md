@@ -30,6 +30,20 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 - New vocabulary (a component, an MCPL tool) climbs a ladder: [COMPONENT-LADDER](docs/contributing/COMPONENT-LADDER.md),
   [TOOL-LADDER](docs/contributing/TOOL-LADDER.md).
 
+## What we look for when deciding to merge
+
+These are heuristics, not rules. Each one has a reason, and the reason wins when they disagree.
+
+- **The simplest shape for the problem, not for the current code.** Design for the engine we want to maintain for 5–10 years. If the right shape needs a new component, format or file, build it. Never pick a shape because the code already happens to have one. We're in alpha: a change that's bigger now and simpler forever is the better trade.
+- **Prefer a standard over a bespoke format when the standard fits that shape.** glTF animations, existing protocol words (a named pose is already defined in POSE-WIRE), a switch already in the tree. The test is "does this fit the right shape?", not "does this already exist?"
+- **Compare with mature platforms first.** Any 3D editor, VR or co-building social platform: Godot, Unity, Unreal, Blender, Figma, Roblox (Studio and Team Create), Resonite, VRChat. Name the precedent you followed or the scar you're avoiding. Doing something different is fine; doing it without knowing why they didn't is not.
+- **Fix it where it's caused, and wait on state you can name.** A retry, a sleep or a check of how the output looks treats a symptom. If you must add one, say which known state you couldn't wait on. One-shot work (a capture, a bake, a thumbnail) is complete by construction.
+- **Fix the class, not the instance.** If the bug exists in three places, fix all three through one helper, and add a check that would catch a fourth.
+- **When review rounds keep adding code, stop and re-ask the shape.** This applies to reviewers too: a second flag, retry or special case is usually a sign the shape is wrong.
+- **Would we want to maintain this?** Every file, flag and schema is something we read forever.
+- **Comments: the five kinds only** (see [Style](#style)). The story goes in the commit message.
+- **Tests: every row goes red without the fix.** Watch it fail first. No rows nobody would miss.
+
 ## Where a file goes
 
 A file's directory says who runs it.
