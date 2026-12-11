@@ -158,7 +158,7 @@ function buildUndo(ctx, a, w) {
     if (hit) { const who = later.find((e) => opsQuiet(e).some((q) => q.id === hit))?.actor;
       skipped.push({ id: o.id, component: o.comp, why: `putting it back would land it on ${hit}, which ${said(who)} has placed since`, by: who }); groups.splice(i, 1); } }
   // a kid whose own parent group was set aside above still hangs under a parent being deleted: that create's group lets go of it
-  for (const g of groups) for (const k of g.letGo ?? []) if (!groups.some((x) => x.some((q) => q.id === k && q.comp === "parent"))) { g.unshift(setOp(k, "transform", worldT(now, k)), delOp(k, "parent")); ctx.refs.add(k); }
+  for (const g of groups) for (const k of g.letGo ?? []) if (!groups.some((x) => x.some((o) => o.id === k && o.comp === "parent"))) { g.unshift(setOp(k, "transform", worldT(now, k)), delOp(k, "parent")); ctx.refs.add(k); }
   // an origin change (objects.js originPlan) writes a thing's transform and its children's together: it is put back whole
   // or not at all, since half of it would move what it draws or carries
   const kidOf = (id, t) => id !== t && (now.entities[id]?.c.parent?.to === t || before(id)?.c.parent?.to === t);

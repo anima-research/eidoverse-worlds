@@ -23,7 +23,7 @@ const sameBox = (a, b) => !!a && !!b && [0, 1, 2].every((i) => Math.abs(a.min[i]
 function planResettle(w, asker, ops, before, after0) { let after = after0; const actor = "system";
   // an object's shape is its own and its parts' (objectGeom, in its own frame), so reshaping a part reshapes its object. An
   // object whose box still stands where it stood wasn't reshaped: its origin moved under it (objects.js originPlan)
-  const geomKey = (st, id) => { const e = st.entities[id]; const m = e ? objectGeom(st, id) : null; 
+  const geomKey = (st, id) => { const e = st.entities[id]; const m = e ? objectGeom(st, id) : null;
     return JSON.stringify([m ? boxOfM(m).map((v) => v.map(r6)) : null, e?.c.transform?.scale ?? [1, 1, 1]]); };
   const touched = ops.filter((o) => o.op === "create" || ((o.op === "set" || o.op === "delete") && (o.comp === undefined || o.comp === "mesh" || o.comp === "model" || o.comp === "transform" || o.comp === "parent")));
   const hosts = new Set(touched.flatMap((o) => [before.entities[o.id] ? objectIn(before, o.id) : null, after.entities[o.id] ? objectIn(after, o.id) : null])
