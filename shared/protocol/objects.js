@@ -3,11 +3,16 @@
 // nearest object-root ancestor-or-self, and with none to itself, so a world without roots reads as before. A click,
 // use or grab on a part goes to its object; the object's box and collider are its parts' together.
 import { BODY_COMPONENTS, COMPONENTS } from "./componentspec.js";
+import { r3, r6 } from "./round.js";
 
 export const ROOT = "object-root";
-/** The object `id` belongs to: its nearest ancestor-or-self carrying object-root, else `id` itself. `rec(k)`: k's
- *  components ({parent?, "object-root"?}, parent.to in the same id space), undefined when k doesn't exist. */
+/** A component as written by hand: physics without the shape the authority stamps on it. */
+export const unstampShape = (k, v) => (k === "physics" && v && typeof v === "object" && !Array.isArray(v) ? (({ shape, ...rest }) => rest)(v) : v);
+/** The object `id` belongs to: its nearest ancestor-or-self carrying object-root, else `id` itself. A socket is never
+ *  a root and never a part: it answers for itself, so use {id: socket} takes that seat. `rec(k)`: k's components
+ *  ({parent?, "object-root"?, socket?}, parent.to in the same id space), undefined when k doesn't exist. */
 export function rootOf(rec, id) {
+  if (rec(id)?.socket !== undefined) return id;
   let at = id;
   for (let n = 0; n < 64; n++) {
     const c = rec(at); if (c === undefined || c === null) return id;
@@ -17,14 +22,12 @@ export function rootOf(rec, id) {
   }
   return id;
 }
-/** Is `id` a part of another entity's object (not an object itself)? */
-export const isPart = (rec, id) => rootOf(rec, id) !== id;
 /** An object's parts: its descendants down to (not into) the next root, depth first. None unless `id` is a root.
  *  `kids(k)`: k's children's ids. */
 export function partsOf(rec, kids, id, n = 0) {
   if (n === 0 && rec(id)?.[ROOT] === undefined) return [];
   if (n > 64) return [];
-  return (kids(id) ?? []).filter((k) => k !== id && rec(k) && rec(k)[ROOT] === undefined).flatMap((k) => [k, ...partsOf(rec, kids, k, n + 1)]);
+  return (kids(id) ?? []).filter((k) => k !== id && rec(k) && rec(k)[ROOT] === undefined && rec(k).socket === undefined).flatMap((k) => [k, ...partsOf(rec, kids, k, n + 1)]);
 }
 /** Build mode's click on `hit` with `selected` the current pick: the object first, then (clicked again) the part under
  *  the pointer, as Unity's scene view picks a selection base ("First click selects the base / Second click selects the
@@ -54,8 +57,7 @@ export function objectName(id, rec, kids, modelLabel) {
 
 const qrot = ([x, y, z, w], [vx, vy, vz]) => { const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
   return [vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx)]; };
-const r6 = (v) => Math.round(v * 1e6) / 1e6, r3 = (v) => Math.round(v * 1e3) / 1e3;
-const toBody = (k) => BODY_COMPONENTS.includes(k) || k.startsWith("motion:");
+const toBody = (k) => BODY_COMPONENTS.includes(k) || k.startsWith("motion:") || k.startsWith("look-at:");   // a keyed motion or look-at moves a node of the model: it goes with the model
 // componentspec's frame / hostFrame markers: a field path ("*" each key or item, "" the whole component) and what moving
 // the origin does to it ("point", "points") or why it can't move yet
 const isPt = (v) => Array.isArray(v) && v.length >= 3 && [0, 1, 2].every((i) => Number.isFinite(v[i]));
@@ -104,6 +106,12 @@ export function originPlan(rec, kids, p) {
   if (c.physics?.kind === "dynamic") why.push("it is dynamic, and physics can't move a dynamic object with parts yet");
   if (["orbit", "path"].includes(c.motion?.type)) why.push(`it has ${c.motion.type === "orbit" ? "an orbit" : "a path"} that is laid out around where it stands`);
   if (c.collider !== undefined) why.push("it has collider settings, and its parts can't share them yet");
+  // a reaction acts on its own thing's components: one that plays, sets or toggles what would move to the body part would
+  // find nothing there, so the origin stays and a pivot is kept (the caller's fallback)
+  const acted = Object.entries(c.reactions && typeof c.reactions === "object" ? c.reactions : {}).flatMap(([act, h]) => {
+    const comp = h?.kind === "play" ? "sound" : h?.kind === "set" ? h.component : h?.kind === "toggle" ? (h.component ?? "openable") : null;
+    return typeof comp === "string" && toBody(comp) && c[comp] !== undefined ? [`its '${act}' reaction uses its ${comp}, and that ${comp} would move to another part`] : []; });
+  why.push(...acted);
   const t = c.transform ?? {}, pos = t.pos ?? [0, 0, 0], q = t.q ?? [0, 0, 0, 1], s = t.scale ?? [1, 1, 1];
   const { d, at } = snapShift(pos, q, s, p);
   const moved = Object.keys(c).filter(toBody), comps = [], kidComps = [];
@@ -112,8 +120,7 @@ export function originPlan(rec, kids, p) {
   for (const [id, kc] of kids) for (const k of Object.keys(kc ?? {})) { const r = carry(k, kc[k], "hostFrame", d);
     if (r.refused) why.push(r.refused); else if (r.value !== kc[k]) kidComps.push([id, k, r.value]); }
   if (why.length) return { refused: [...new Set(why)].join(", and ") };
-  const unstamp = (k, v) => (k === "physics" && v && typeof v === "object" ? (({ shape, ...rest }) => rest)(v) : v);   // the authority measures it again
-  const body = moved.length ? Object.fromEntries(moved.map((k) => [k, unstamp(k, c[k])])) : null;
+  const body = moved.length ? Object.fromEntries(moved.map((k) => [k, unstampShape(k, c[k])])) : null;   // the authority measures its shape again
   const shift = (tr) => ({ ...tr, pos: [0, 1, 2].map((i) => r6((tr?.pos?.[i] ?? 0) - d[i])) });
   return { body, drop: [...moved, ...(c.pivot !== undefined ? ["pivot"] : [])],
     bodyTransform: { pos: d.map((v) => r6(-v)), q: [0, 0, 0, 1], scale: [1, 1, 1] },

@@ -1418,6 +1418,8 @@ them, and the suite holds them to it), not part of conformance.
   `requires` is the sorted, unique list of feature ids (`namespace:name@major`, at most 64) a reader must implement to read
   the world; later ones are added only by a governance entry's `requiresAdd` (a monotonic union, never removed). A feature
   this reader doesn't implement, declared anywhere, means "unsupported feature" and no world (never a partial fold).
+  This reader implements one feature id, `eidoverse:object-root@1` (§3, Objects). This server's new worlds declare it, unless
+  their founding passes `requires: []`. So does a world that the translator makes. A fork declares what its source declared.
   `provenance {registry, writer}` names the writer and its exact source tree (`docs/decisions/LOG-VOCABULARY.md` §F F-2):
   the server's (`eidoverse-server`) at founding, the import tool's (`eidoverse-translate-v1`) at translation; it is the
   one carrier, and a translation's `translated` request and rollback manifest repeat it.

@@ -66,7 +66,7 @@ function occupiedRefuse(w, st, id, actor, what) {
 function occupyRights(w, st, s, who, role, norm, made) {
   const cap = who.cap; if (cap && cap.kind !== "reaction" && cap.kind !== "script") return;
   const holder = cap?.kind === "reaction" ? cap.author : cap?.kind === "script" ? cap.sponsor : who.actor;
-  // a socket is part of its host, and a part part of its object (objects.js): either one joining is an edit of that host
+  // a socket belongs to its host, and a part to its object (objects.js): either one joining is an edit of that host
   // (its rights), and its lock holds joining and leaving
   const hosts = new Map(); const joins = new Set();
   const objOf = (x, id) => { if (!x.entities[id]) return null; const o = objectIn(x, id); return o === id ? null : o; };

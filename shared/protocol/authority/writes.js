@@ -1,10 +1,7 @@
 import { isEntityId, isComponent, utf8Len } from "../fold.js";
 import { mintId } from "../ids.js";
 import { originPlan, objectIn } from "../objects.js";
-import { OBJECT_ROOTS, worldDeclares } from "../features.js";
-/** Does this world have objects (features.js OBJECT_ROOTS), so what is made is an object, and a hang may move an origin
- *  and make a body part? */
-const objectsOn = (w) => worldDeclares(w, OBJECT_ROOTS);
+import { objectsOn } from "../features.js";
 import { fillsFromImported, idOut } from "../view.js";
 import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform } from "../componentspec.js";
 import { offChain, carried, ENGINES, ends, endsUnder } from "../simlayer.js";
@@ -208,7 +205,7 @@ function buildCreate(ctx, a) {
   const out = {};
   for (const [k, v] of Object.entries(comps)) out[k] = resolve(ctx, id, k, v);
   if (!out.transform) out.transform = resolve(ctx, id, "transform", {});
-  if (a.part !== true && out["object-root"] === undefined && objectsOn(ctx.w)) out["object-root"] = {};   // what is made is an object (objects.js), unless asked for a part
+  if (a.part !== true && out["object-root"] === undefined && out.socket === undefined && objectsOn(ctx.w)) out["object-root"] = {};   // what is made is an object (objects.js), unless asked for a part; a socket is never one
   ctx.refs.add(id);
   const made = createOps(id, out);
   const place = placeAt ? { at: placeAt } : a.place;
@@ -269,9 +266,9 @@ function buildDelete(ctx, a) {
   const sf = ctx.w?.sim?.();
   for (const id of Object.keys(after.entities)) { if (!over.has(id)) continue; const b = objectAabb(after, id); if (!b || after.entities[id].c.parent) continue;
     if (ctx.w?.presence.holds?.[id] || sf?.launched?.[id]) continue;
-    const before = supportBelow(ctx.st, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], new Set([id]));
+    const before = supportBelow(ctx.st, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], familyOf(ctx.st, id));   // its own parts never hold it up
     if (!gone.has(before.id)) continue;
-    const now = supportBelow(after, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], new Set([id]));
+    const now = supportBelow(after, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], familyOf(after, id));
     const t = worldT(after, id); ops.push(followUp(setOp(id, "transform", { ...t, pos: [t.pos[0], r3(t.pos[1] - (b.min[1] - now.y)), t.pos[2]] }))); setDown.push({ id, onto: now.id }); ctx.refs.add(id); }
   if (setDown.length) ctx.notes.push({ setDown, why: "they were resting on what you deleted, so they were set down on what's below" });
   // as grab does (bodyverbs.js): a dynamic thing parented to something that stays, whose box TOUCHES one of the deleted
@@ -471,5 +468,4 @@ function buildPlace(ctx, a) {
   ctx.refs.add(a.id);
   return ops;
 }
-export { objectsOn };
 export { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needThing, notAThing, offRefuse, outsideWorld, resolve, serverWritten };

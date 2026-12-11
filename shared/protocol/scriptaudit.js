@@ -88,6 +88,7 @@ const WHO_WHY = "its result depends on who was near or what someone is called, w
  * @param {{run?: Function, depth?: number}} opts run = the sandbox's runScript (omit to skip re-runs)
  */
 export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
+  const FD = featureDecision(L, KNOWN_FEATURES);   // the log's feature declarations, read once
   const flags = [], skipped = []; let acts = 0, maxDepth = 0, reran = 0;
   L.forEach((a, seq) => {
     if (!isKinded(a) || a.kind !== "request" || !isScriptActor(a.actor) || a.verb !== "script") return; acts++;
@@ -113,7 +114,7 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
     if (!res.ok) { if (named) skipped.push({ seq, why: WHO_WHY }); else flags.push({ seq, check: "rerun", why: `the re-run failed: ${res.code}: ${res.why}` }); return; }
     if (jcs(readShape(res.reads)) !== jcs(readShape(b.reads))) { if (named && readShape(res.reads).names > 0) { skipped.push({ seq, why: WHO_WHY }); return; }
       flags.push({ seq, check: "reads", why: "the re-run asked different presence reads than the act records", want: readShape(res.reads), got: readShape(b.reads) }); return; }
-    const roots = declaredBefore(featureDecision(L.slice(0, seq), KNOWN_FEATURES), OBJECT_ROOTS, seq);   // as the authority stamped them (scriptrules stampRoots)
+    const roots = declaredBefore(FD, OBJECT_ROOTS, seq);   // as the authority stamped them (scriptrules stampRoots)
     const want = elide(st, stampMotions(st, stampRoots(res.ops, roots), a.ts));
     const outs = []; for (let i = seq + 1; i < L.length; i++) if (isKinded(L[i]) && L[i].cause === seq) outs.push(L[i]);
     const state = outs.find((e) => e.kind === "change");

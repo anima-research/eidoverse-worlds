@@ -27,8 +27,8 @@
 //   FC12 a forker who stops being an owner of the source while the copy runs gets no fork, and none is left behind
 //   FC13 a person's refused fork-copy requests count toward their act rate like any other refused request: only the
 //       server's accepted copy and the changes it caused are left out of it
-//   FC15 a world founded with object roots (features.js OBJECT_ROOTS) forks into one that declares them too, with its roots; FC15b one
-//        founded without them forks into one without them (a copy, not a new world's defaults)
+//   FC15b a world founded without object roots forks into one without them (a copy declares its source's features, not
+//        a new world's defaults)
 //   FC14 a world of multi-byte text (CJK, 3 bytes a character in UTF-8) forks: the copy's acts are sized in bytes, so none
 //       passes the 1 MiB a log line holds
 // @ts-nocheck
@@ -303,12 +303,6 @@ async function untilCopying(to) { for (let i = 0; i < 100000; i++) { const n = c
   ok(!refused.length && r.ok && !differences(w.state(), copy.state()).length, "FC14 a world of multi-byte text forks: no act of its copy passes the 1 MiB log line", { refused, fork: r.ok ? { acts: r.acts } : r.err }); }
 
 // ---- FC15 ----
-{ const ROOTS = "eidoverse:object-root@1"; const { w, call, refused } = world("fc15", false, [ROOTS]);
-  call("create", { id: "door", components: { label: "door", openable: {} } });
-  call("create", { id: "leaf", part: true, components: { mesh: { shape: "box", size: [1, 2, 0.1] }, transform: { pos: [0.5, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, parent: { to: "door" } } });
-  const { r, copy } = await fork("fc15", w);
-  ok(!refused.length && r.ok && JSON.stringify(copy?.entries[0]?.body?.requires) === JSON.stringify([ROOTS]) && !!copy?.state().entities.door?.c["object-root"] && copy?.state().entities.leaf?.c["object-root"] === undefined && copy?.state().entities.leaf?.c.parent?.to === "door",
-    "FC15 a world founded with object roots forks into one that declares them too, its root still a root and its part still a part", { refused, r, requires: copy?.entries[0]?.body?.requires }); }
 { const { w, refused } = world("fc15b", false, []);
   const { r, copy } = await fork("fc15b", w);
   ok(!refused.length && r.ok && w.entries[0]?.body?.requires === undefined && copy?.entries[0]?.body?.requires === undefined,

@@ -228,6 +228,29 @@ check('a root put on a part makes it an object of its own riding the door: the d
   JSON.stringify([has('door'), has('door-leaf')]));
 live('delete', { id: 'door-leaf', component: 'object-root' });
 await until('the leaf is a part again, and the door collides as it', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part === true && has('door'); });
+// a part rescaled inside its object: the object's collider grows with it (models.js refreshModel → refitThingOf)
+live('set', { id: 'door-leaf', component: 'transform', value: { pos: [0.5, 0, 0], q: [0, 0, 0, 1], scale: [3, 1, 1] } });
+await until('the leaf rescaled', () => { settled(); return Math.abs((stub.entities.get('door-leaf')?.scale?.x ?? 1) - 3) < 1e-6; });
+const wide = step(40, -41.4);
+check('a part rescaled three times as wide: its object (the open door) collides where the wider part now reaches', moved(wide, 40, -41.4), JSON.stringify(wide));
+live('set', { id: 'door-leaf', component: 'transform', value: { pos: [0.5, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+// a part switched off: its object no longer collides where it stood (models.js retire → refitThingOf)
+live('set', { id: 'door-leaf', component: 'disabled', value: true });
+await until('the leaf retired', () => { settled(); return !stub.entities.get('door-leaf'); });
+check('a part switched off: its object (an empty now with no parts) has no collider where it stood', !has('door') && !moved(step(40.5, -40), 40.5, -40), JSON.stringify([has('door'), step(40.5, -40)]));
+live('delete', { id: 'door-leaf', component: 'disabled' });
+await until('the leaf back, a part again', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part === true && has('door'); });
+// an object with parts set down off what carried it collides on its own (models.js execDismount → fitThing)
+for (const [id, components, part] of [['plinth', { transform: T0([70, 0, -40]), mesh: { shape: 'box', size: [0.5, 0.5, 0.5] } }, false], ['lamp', { transform: T0([0, 0.5, 0]), parent: { to: 'plinth' } }, false],
+  ['lamp-body', { transform: T0([0, 0, 0]), mesh: { shape: 'box', size: [0.3, 1, 0.3] }, parent: { to: 'lamp' } }, true]] as const)
+  if (!W.call('create', { id, components, ...(part ? { part: true } : {}) }).ok) throw new Error(`create ${id}`);
+S.applyView(structuredClone(W.view()));
+await until('the lamp and its body mounted', () => { settled(); return stub.entities.get('lamp-body')?.userData?.part === true && stub.entities.get('lamp')?.userData?.mountedTo === 'plinth'; });
+live('delete', { id: 'lamp', component: 'parent' });
+await until('the lamp stepped off the plinth', () => { settled(); return !stub.entities.get('lamp')?.userData?.mountedTo; });
+live('set', { id: 'lamp', component: 'transform', value: T0([72, 0, -40]) });
+await until('the lamp set down at 72', () => { settled(); return Math.abs((stub.entities.get('lamp')?.position?.x ?? 0) - 72) < 1e-6; });
+check('an empty object with a part, set down off what carried it, collides as its part', has('lamp') && moved(step(72, -40), 72, -40), JSON.stringify([has('lamp'), step(72, -40)]));
 live('delete', { id: 'door-leaf', component: 'parent' });
 await until('the leaf stepped off', () => !stub.entities.get('door-leaf')?.userData?.mountedTo);
 check('a part leaving its object: the empty it left has no collider, and the leaf collides on its own', !has('door') && has('door-leaf'), JSON.stringify([has('door'), has('door-leaf')]));

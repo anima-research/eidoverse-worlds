@@ -918,7 +918,7 @@ export class WorldAgent {
           if (fx.ok) this.senses.noteEmitter(actor, id, was?.particles ?? null, now?.particles ?? null, fx.pos, ts);
           else this.noteEffGap(id, fx.why);
         }
-        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled") { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
+        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled" || comp === "object-root") { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
         break;
     }
   }

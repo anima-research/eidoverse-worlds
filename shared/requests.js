@@ -9,7 +9,7 @@ import { enc, encName } from "./protocol/names.js";
 import { isPlaceholder } from "./protocol/ids.js";
 import { qNorm, qFromYaw, qWithHeading } from "./rot.js";
 import { isFiniteVec3 } from "./protocol/is.js";
-import { originPlan, ROOT } from "./protocol/objects.js";
+import { originPlan } from "./protocol/objects.js";
 
 const E = (id) => (id === "@world" || isPlaceholder(id) ? id : enc(String(id ?? "")));
 const scale3 = (s) => (Number.isFinite(s) ? [s, s, s] : isFiniteVec3(s) ? [...s] : null);
@@ -85,22 +85,6 @@ export function setOrigin(id, rec, kids, p) {
   for (const [k, v] of plan.comps) ops.push(set(id, k, v));
   for (const [kid, tr] of plan.kids) ops.push(set(kid, "transform", tr));
   for (const [kid, k, v] of plan.kidComps) ops.push(set(kid, k, v));
-  return { request: batch(ops) };
-}
-/** Group (Resonite's "parent under new slot", then RemoveChildrenObjectRoots): one new object at the middle of `things`
- *  ([[id, record]], each its fold record, all under the same parent or none), with each of them moved under it as a part:
- *  its transform made local to the new root, and its own object-root removed. {request} or {refused: why}. */
-export function group(things, { label = null } = {}) {
-  if (things.length < 2) return { refused: "To group things, select two or more of them." };
-  const up = things[0][1]?.parent?.to ?? null;
-  if (things.some(([, r]) => (r?.parent?.to ?? null) !== up)) return { refused: "Things can be grouped only when they hang under the same parent, or under none." };
-  const P = things.map(([, r]) => r?.transform?.pos ?? [0, 0, 0]);
-  const mid = [0, 1, 2].map((i) => Math.round((P.reduce((a, p) => a + p[i], 0) / P.length) * 1e3) / 1e3);
-  mid[1] = Math.min(...P.map((p) => p[1]));   // it stands on the ground they stand on
-  const ops = [create("$group", { transform: { pos: mid }, components: { [ROOT]: {}, ...(up ? { parent: { to: E(up) } } : {}), ...(label ? { label } : {}) } })];
-  for (const [id, r] of things) { const t = r?.transform ?? {};
-    ops.push(set(id, "parent", { to: "$group" }), set(id, "transform", { ...t, pos: (t.pos ?? [0, 0, 0]).map((v, i) => Math.round((v - mid[i]) * 1e6) / 1e6) }));
-    if (r?.[ROOT] !== undefined) ops.push(unset(id, ROOT)); }
   return { request: batch(ops) };
 }
 /** one request for one gesture: a single op as itself, several as one batch (nested batches flattened). */

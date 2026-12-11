@@ -288,9 +288,13 @@ console.log("a door built as an object with a part (shared/protocol/objects.js)"
   ag.st = { ...(ag.st ?? {}), entities: { door: { pos: [99.5, 0, 0], yaw: 0, "object-root": {} }, leaf: { model: "zz/leaf.glb", pos: [0, 0, 0], parent: { to: "door", offset: [0.5, 0, 0], q: [0, 0, 0, 1] } } } };
   ag.reconcileFromFold();
   check("the agent tells a part from the view it folds: the leaf belongs to the door", ag.mounts.get("leaf")?.to === "door" && ag.isPart("leaf") && !ag.isPart("door"), JSON.stringify(ag.mounts.get("leaf")));
-  ag.entities.set("leaf", { ...ag.entities.get("leaf"), "object-root": {} }); ag.mounts.set("leaf", { to: "door", offset: [0.5, 0, 0] });
-  await ag.ground.syncSupport("leaf");
-  check("control: the same leaf with a root of its own is an object riding the door, so no support of its own", supportShape("w/leaf") === null && near(groundAt(99.5, 2.05, -0.8), 0) && near(groundAt(100.3, 2.05, 0), 0), String(supportShape("w/leaf")));
+  ag.mounts.set("leaf", { to: "door", offset: [0.5, 0, 0] }); ag.entities.set("door", door(false)); await ag.ground.syncSupport("leaf");
+  await tryUntil("the leaf, a part, holds a body up again", () => near(groundAt(100.3, 2.05, 0), 2), { ms: 500, step: 10 });
+  // a root put on the leaf while the agent watches (the view's comp change): it is an object riding the door now
+  const was = ag.entities.get("leaf"); ag.entities.set("leaf", { ...was, "object-root": {} });
+  ag.onThingChange({ id: "leaf", what: "comp", comp: "object-root" }, was, true, "x", 0);
+  await tryUntil("the leaf's own support is gone", () => supportShape("w/leaf") === null, { ms: 1000, step: 10 });
+  check("a root put on the leaf while the agent watches: it is an object riding the door, so no support of its own", supportShape("w/leaf") === null && near(groundAt(99.5, 2.05, -0.8), 0) && near(groundAt(100.3, 2.05, 0), 0), String(supportShape("w/leaf")));
 }
 
 console.log("a part of an object follows when what carries that object moves");

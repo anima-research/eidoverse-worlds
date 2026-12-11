@@ -2,6 +2,7 @@ import { fold, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } 
 import { materialize, refsOf } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { UP } from "./ctx.js";
+import { objectIn } from "../objects.js";
 import { refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
 import { satDepth, worldT } from "./math.js";
@@ -129,8 +130,11 @@ function buildUndo(ctx, a, w) {
     const by = touchedBy(id, whole ? undefined : comp) ?? (o.op === "create" ? socketWorkBy(id) : null);
     if (by) { skipped.push({ id, component: comp, why: `${said(by)} changed it since`, by }); continue; }
     if (o.op === "create") { if (now.entities[id]) { const kidsOf = (p) => Object.keys(now.entities).filter((k) => now.entities[k].c.parent?.to === p && !madeHere.has(k));
-        const parts = kidsOf(id).filter((k) => isSocketC(now.entities[k].c)); const kids = [...kidsOf(id).filter((k) => !parts.includes(k)), ...parts.flatMap(kidsOf)];
-        groups.push([...kids.flatMap((k) => [setOp(k, "transform", worldT(now, k)), delOp(k, "parent")]), ...parts.map((k) => delOp(k)), delOp(id)]); kids.forEach((k) => ctx.refs.add(k)); } }
+        const parts = kidsOf(id).filter((k) => isSocketC(now.entities[k].c)); const all = [...kidsOf(id).filter((k) => !parts.includes(k)), ...parts.flatMap(kidsOf)];
+        // a kid this act moved under it gets its own parent put back below; the create's group lets go only of the rest
+        const own = (k) => keys.has(`${k}|parent`) && !touchedBy(k, "parent"); const kids = all.filter((k) => !own(k));
+        const g = [...kids.flatMap((k) => [setOp(k, "transform", worldT(now, k)), delOp(k, "parent")]), ...parts.map((k) => delOp(k)), delOp(id)];
+        g.letGo = all.filter(own); groups.push(g); kids.forEach((k) => ctx.refs.add(k)); } }
     else if (whole) { const old = before(id); if (old && !now.entities[id]) (ctx.restores ??= new Set()).add(id), groups.push(createOps(id, Object.fromEntries(Object.entries(old.c).filter(([, v]) => v !== REDACTED)))); }
     else { const old = before(id)?.c[comp];
       if (old === REDACTED) { skipped.push({ id, component: comp, why: "its old value was purged" }); continue; }
@@ -144,12 +148,17 @@ function buildUndo(ctx, a, w) {
     ctx.refs.add(id);
   }
   const othersSince = new Set(later.flatMap((e) => opsQuiet(e).map((o) => o.id)));
+  const objOfNow = (k) => (now.entities[k] ? objectIn(now, k) : before(k) ? objectIn({ entities: { ...now.entities, [k]: before(k) } }, k) : k);
   for (let i = groups.length - 1; i >= 0; i--) { const g = groups[i]; const o = g.at(-1);
     if (!(g[0].op === "create" || (o.op === "set" && ["transform", "parent"].includes(o.comp)))) continue;
-    const trial = scratch(now, g); const mine = objectObbs(trial, o.id);
+    // an object's groups go back together (an origin change moves its root and its parts at once): try them as one
+    const mineObj = objOfNow(o.id); const together = groups.filter((x) => x.some((q) => objOfNow(q.id) === mineObj)).flat();
+    const trial = scratch(now, together.length ? together : g); const mine = objectObbs(trial, o.id);
     const hit = [...othersSince].find((x) => x !== o.id && trial.entities[x] && objectObbs(trial, x).some((sb) => mine.some((ma) => satDepth(ma, sb) > 0.02)));
     if (hit) { const who = later.find((e) => opsQuiet(e).some((q) => q.id === hit))?.actor;
       skipped.push({ id: o.id, component: o.comp, why: `putting it back would land it on ${hit}, which ${said(who)} has placed since`, by: who }); groups.splice(i, 1); } }
+  // a kid whose own parent group was set aside above still hangs under a parent being deleted: that create's group lets go of it
+  for (const g of groups) for (const k of g.letGo ?? []) if (!groups.some((x) => x.some((q) => q.id === k && q.comp === "parent"))) { g.unshift(setOp(k, "transform", worldT(now, k)), delOp(k, "parent")); ctx.refs.add(k); }
   // an origin change (objects.js originPlan) writes a thing's transform and its children's together: it is put back whole
   // or not at all, since half of it would move what it draws or carries
   const kidOf = (id, t) => id !== t && (now.entities[id]?.c.parent?.to === t || before(id)?.c.parent?.to === t);

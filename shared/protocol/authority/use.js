@@ -10,6 +10,7 @@ import { delOp, isE, lockedC, setOp } from "./storage.js";
 import { ancestors, qrot, worldT } from "./math.js";
 import { partsIn, objectAabb, objectGeom } from "./spatial.js";
 import { implicitOpens, isSocketC, socketsOf, toggleOf } from "./sockets.js";
+import { objectIn } from "../objects.js";
 import { admits } from "./rights.js";
 import { whoWords } from "../roles.js";
 const ABSENT_MAX_AMP = 1.1;
@@ -228,6 +229,7 @@ function worldHears(w, id, action, by, act, args, held, ran) {
   return out;
 }
 function scriptUse(w, sid, sponsor, cause, u) {
+  if (typeof u.id === "string" && w.state().entities[u.id]) u = { ...u, id: objectIn(w.state(), u.id) };   // a part's use goes to its object, as a person's does (authority.js UP_TO_OBJECT)
   const actor = `script:${sid}`, req = { id: u.id, action: u.action, ...(u.args !== undefined ? { args: u.args } : {}) }, out = { id: u.id, action: u.action };
   try {
     const probe = buildUse({ st: w.state(), actor, asker: sponsor, w, notes: [], refs: new Set() }, req);

@@ -7,9 +7,10 @@ import { refuse, said } from "./refuse.js";
 import { clone, createOps, delOp, setOp } from "./storage.js";
 import { descendants, worldT } from "./math.js";
 import { creatorOf } from "./rights.js";
-import { OBJECT_ROOTS, worldDeclares } from "../features.js";
+import { objectsOn } from "../features.js";
+import { unstampShape } from "../objects.js";
 /** A copy's top is an object (objects.js) where the world has objects; where it doesn't, a copy carries no roots. */
-const rooted = (w, c, top) => { if (!worldDeclares(w, OBJECT_ROOTS)) delete c["object-root"]; else if (top) c["object-root"] = {}; return c; };
+const rooted = (w, c, top) => { if (!objectsOn(w)) delete c["object-root"]; else if (top && c.socket === undefined) c["object-root"] = {}; return c; };   // a socket is never a root
 const guess = (...a) => UP.guess(...a);
 const mint = (...a) => UP.mint(...a);
 const resolve = (...a) => UP.resolve(...a);
@@ -86,13 +87,13 @@ function buildUpdate(ctx, a, w) {
   const B = Object.fromEntries(base.parts.map((p) => [p.key, inIds(p.components)])), T = Object.fromEntries(theirs.parts.map((p) => [p.key, inIds(p.components)]));
   const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   const ops = [], made = [], conflicts = [], kept = [], orphaned = [];
-  const unstamp = (k, v) => (k === "physics" && v && typeof v === "object" && !Array.isArray(v) ? (({ shape, ...rest }) => rest)(v) : v);
+  const unstamp = unstampShape;
   const onlyStamp = (k, v) => k === "physics" && eq(Object.keys(unstamp(k, v) ?? {}), ["kind"]) && (v.kind === "static" || v.kind === "kinematic");
   const skipComp = new Set(["copy-of", "parent"]);
   const unmerged = new Set(["copy-of"]);
   for (const key of new Set([...Object.keys(B), ...Object.keys(T)])) {
     const id = idOf(key), mineE = ctx.st.entities[id];
-    if (!B[key]) { const c = clone(T[key]); c["copy-of"] = { from: a.to, key };
+    if (!B[key]) { const c = clone(T[key]); c["copy-of"] = { from: a.to, key }; rooted(w ?? ctx.w, c, key === base.root);
       made.push(...createOps(id, c)); continue; }
     if (!T[key]) { if (mineE && Object.keys(B[key]).every((k) => skipComp.has(k) || eq(unstamp(k, B[key][k]), unstamp(k, mineE.c[k]))) && Object.keys(mineE.c).every((k) => skipComp.has(k) || Object.hasOwn(B[key], k) || onlyStamp(k, mineE.c[k]))) ops.push(delOp(id)); else if (mineE) orphaned.push(id); continue; }
     if (!mineE) { kept.push({ id, why: "you deleted it in this copy" }); continue; }

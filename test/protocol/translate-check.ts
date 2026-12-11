@@ -15,6 +15,7 @@
 //   F51d, F53c-e  @43: a clamped speed factor said; lamps beside an own light; an unreadable model said; a clamped floor said
 //   DT8     @34 (decision table row 8): main's ambient motes' count, range and colour in a derived dust document
 //   DT9     @33 (decision table row 9): a seat with no pos sits at main's [0, 0.5, 0]
+//   OR1     @52: every old thing is an object (object-root), and its lifted sockets are not
 //   V5      the translator is the current TRANSLATOR, and a report reviewed under the previous one is refused, naming the earlier translator
 //   V6      the report's output digest: what would be written changed since the dry run (same counts) → refused, re-run the dry run
 //   V7      a vehicle hull this host measures: the CLI's dry run → --approved applies (review delta-260 #1), walls set off by its box
@@ -37,6 +38,7 @@ import { COMPONENTS } from "../../shared/protocol/componentspec.js";
 import * as ACC from "../../shared/protocol/access.js";
 import * as FOLD1 from "../../tools/import-v1/fold.js";
 import * as RIGHTS from "../../shared/protocol/authority/rights.js";
+import { fold } from "../../shared/protocol/fold.js";
 
 let pass = 0, fail = 0;
 const ok = (cond: any, what: string, detail?: any) => { if (cond) { pass++; console.log(`  ok  ${what}`); } else { fail++; console.log(`  FAIL ${what}${detail !== undefined ? ` — ${JSON.stringify(detail)?.slice(0, 900)}` : ""}`); } };
@@ -367,6 +369,11 @@ row("DT9", () => { const { E } = tr([OWNER, ["olga", "spawn", { id: "s", lib: "x
   const S = E.s?.sockets ?? {};
   ok(JSON.stringify(S.bare?.pos) === "[0,0.5,0]" && JSON.stringify(S.nul?.pos) === "[0,0.5,0]" && JSON.stringify(S.set?.pos) === "[1,0.2,0]",
     "DT9 a seat with no pos (or a null one) sits at main's [0, 0.5, 0]; a written pos is kept", S); });
+row("OR1", () => { const { r } = tr([OWNER, ["olga", "spawn", { id: "bench", lib: "x.glb" }], ["olga", "comp", { id: "bench", type: "sockets", data: { l: { pos: [-0.3, 0.45, 0] }, r: { pos: [0.3, 0.45, 0] } } }]]);
+  const E = Object.fromEntries(Object.entries<any>(fold(r.out).entities).map(([k, e]) => [k, e.c]));   // the log as written, the lifted sockets in it
+  const kids = Object.entries<any>(E).filter(([, c]) => c.socket), host = E.bench;
+  ok(!!host?.["object-root"] && kids.length === 2 && kids.every(([, c]) => c["object-root"] === undefined),
+    "OR1 @52: an old thing comes across as an object (its object-root), and its lifted sockets carry none (a socket is never a root)", { host: host?.["object-root"], kids: kids.map(([k, c]) => [k, c["object-root"]]) }); });
 row("S3-T2", () => { const { E } = tr([OWNER, ["olga", "spawn", { id: "s", lib: "x.glb" }], ["olga", "comp", { id: "s", type: "sockets", data: { a: { pos: [0, 0.5, 0], seatAnchor: "surface" }, b: { pos: [1, 0.5, 0], seatAnchor: "hips" } } }]]);
   const S = E.s.sockets ?? {}, kids = Object.values<any>(E).filter((c) => c.socket);
   const body = (n: string) => S[n]?.body ?? kids.find((k) => k.socket?.name === n)?.station;

@@ -74,6 +74,8 @@ export const declaredBefore = (decision, id, seq) => decision.declaredAt[id] !==
 /** Does world `w` (its log, w.entries) declare feature `id` now? Kept per world and extended by the entries appended since
  *  it was last asked, so a request pays for its own entries, not the log's (featureDecision walks them all). */
 const DECLARES = new WeakMap();
+/** Does world `w` have objects (object-root), so what is made gets a root? */
+export const objectsOn = (w) => worldDeclares(w, OBJECT_ROOTS);
 export function worldDeclares(w, id) {
   const E = w?.entries; if (!E?.length) return false;
   let m = DECLARES.get(w);

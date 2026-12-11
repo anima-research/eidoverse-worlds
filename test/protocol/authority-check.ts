@@ -1484,10 +1484,9 @@ if (runs("SR2a", "SR2b", "SR2c", "SR2d", "SR2e")) { const W = () => openWorld(ro
   const nEnt = () => Object.keys(W().state().entities).length - 1;
   R("ann", "create-world", { title: "sockcap" }); R("ann", "set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } });
   R("ann", "set", { id: "@world", component: "capacity", value: { guestEntities: 1000, entities: 2000 } });
-  // the review's C1: fresh guest identities, one batch of 20 described sockets each, onto one guest's crate (each description
-  // 450 characters, so a batch stays under a guest's 32 KiB in 10 s with every socket's object-root: the ceiling met is the host's)
+  // the review's C1: fresh guest identities, one batch of 20 described sockets each, onto one guest's crate
   R("g1", "create", { id: "gbox", model: "crate" }); let n = 0, last = null;
-  for (let i = 0; i < 40; i++) { const x = R(`g${i + 2}`, "batch", { requests: Array.from({ length: 20 }, (_, j) => ({ verb: "create", args: { id: `gs-${i}-${j}`, components: { parent: { to: "gbox" }, socket: { name: `n${i}x${j}` }, description: "x".repeat(450) } } })) }); if (x.ok) n += 20; else { last = x; break; } }
+  for (let i = 0; i < 40; i++) { const x = R(`g${i + 2}`, "batch", { requests: Array.from({ length: 20 }, (_, j) => ({ verb: "create", args: { id: `gs-${i}-${j}`, components: { parent: { to: "gbox" }, socket: { name: `n${i}x${j}` }, description: "x".repeat(500) } } })) }); if (x.ok) n += 20; else { last = x; break; } }
   ok(code(last) === "full" && n <= 64 && nSock() === n, "SR2a the review's C1 (a pool of guests, 20 described sockets a batch onto one crate) is refused full, at the host's ceiling", { n, last: last?.refused, sockets: nSock() });
   // the guests' pool, across hosts: their sockets and their things are one pool
   const guests0 = 1 + n; R("ann", "set", { id: "@world", component: "capacity", value: { guestEntities: guests0 + 30 } });
