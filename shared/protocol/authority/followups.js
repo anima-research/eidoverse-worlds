@@ -1,5 +1,5 @@
 import { REDACTED } from "../fold.js";
-import { baseOf, mapRefs, refsOf, refFields } from "../componentspec.js";
+import { baseOf, defOf, mapRefs, refsOf, refFields, registered } from "../componentspec.js";
 import { mediaTier, tierWords } from "../../mediasrc.js";
 import { ENGINES, carried } from "../simlayer.js";
 import { refuseForeign } from "./physics.js";
@@ -69,15 +69,16 @@ const shapeFor = (model, req) => { const m = geomOf(model); if (!m) return null;
   if (req === "sphere") return { type: "sphere", radius: r4(Math.max(...[0, 1, 2].map((k) => (b[1][k] - b[0][k]) / 2))), pos: [0, 1, 2].map((k) => r4((b[0][k] + b[1][k]) / 2)) };
   return b.map((c) => c.map(r4)); };
 const SHAPE_COMPS = new Set(["physics", "model", "collider", "mesh", "openable"]);
+const isMotion = (comp) => registered(baseOf(comp)) === "motion";
 function stampShapes(ctx, ops) {
   if (ctx.cap || !ops.length) return ops;
-  if (!ops.some((o) => o.op === "create" || o.comp === undefined || SHAPE_COMPS.has(o.comp) || o.comp.startsWith("motion:") || o.comp === "motion" || o.comp === "physics-engine")) return ops;
+  if (!ops.some((o) => o.op === "create" || o.comp === undefined || SHAPE_COMPS.has(o.comp) || isMotion(o.comp) || o.comp === "physics-engine")) return ops;
   const after = scratch(ctx.st, ops); const simOn = !!after.entities["@world"]?.c["physics-engine"];
   const ids = new Set();
   for (const o of ops) if ((o.op === "set" || o.op === "delete") && o.comp && (o.comp === "physics" || o.comp === "model" || o.comp === "collider" || o.comp === "mesh")) ids.add(o.id);
-  for (const o of ops) if (o.op === "set" && o.comp && (o.comp === "motion" || o.comp.startsWith("motion:") || o.comp === "openable")) ids.add(o.id);
+  for (const o of ops) if (o.op === "set" && o.comp && (isMotion(o.comp) || o.comp === "openable")) ids.add(o.id);
   const moves = (id) => { for (let k = id, n = 0; k && n < 33; k = after.entities[k]?.c.parent?.to, n++) { const c = after.entities[k]?.c; if (!c) break;
-    if (c.openable !== undefined || Object.keys(c).some((x) => x === "motion" || x.startsWith("motion:"))) return true; } return false; };
+    if (c.openable !== undefined || Object.keys(c).some(isMotion)) return true; } return false; };
   if (simOn) for (const o of ops) if (o.op === "create") ids.add(o.id);
   if (ops.some((o) => o.id === "@world" && o.comp === "physics-engine" && o.op === "set") && simOn) for (const id of Object.keys(after.entities)) ids.add(id);
   ids.delete("@world");
@@ -107,18 +108,19 @@ function stampShapes(ctx, ops) {
   if (rounded.length) ctx.notes.push({ component: "physics", field: "shape", ids: rounded.length <= 12 ? rounded : rounded.length, why: "a cylinder or a capsule is stamped as its bounding BOX: no carried engine reads a cylinder, so it collides, stacks and measures as a box" });
   return out;
 }
-const MEDIA = { sound: ["src", "audio"], picture: ["src", "image"], material: ["texture", "image"] };
+const mediaOf = (o) => (o.op === "set" ? defOf(o.comp)?.media : undefined);
 function stampMedia(ctx, ops) {
-  if (!ops.some((o) => o.op === "set" && Object.hasOwn(MEDIA, o.comp))) return ops;
+  if (!ops.some(mediaOf)) return ops;
   return ops.map((o) => {
-    if (o.op !== "set" || !Object.hasOwn(MEDIA, o.comp) || !o.value || typeof o.value !== "object" || Array.isArray(o.value)) return o;
-    const v = o.value; const prev = ctx.st.entities[o.id]?.c[o.comp]; const [f, kind] = MEDIA[o.comp];
-    if (typeof v[f] === "string" && /^https:/i.test(v[f]) && (!prev || prev[f] !== v[f])) { const t = mediaTier(v[f], kind);
+    const media = mediaOf(o);
+    if (!media || !o.value || typeof o.value !== "object" || Array.isArray(o.value)) return o;
+    const v = o.value; const prev = ctx.st.entities[o.id]?.c[o.comp];
+    for (const [f, kind] of Object.entries(media)) if (typeof v[f] === "string" && /^https:/i.test(v[f]) && (!prev || prev[f] !== v[f])) { const t = mediaTier(v[f], kind);
       if (t.tier === "host" || t.tier === "link") ctx.notes.push({ id: o.id, component: o.comp, field: f, reach: t.tier === "host" ? "everyone" : "opted-in", why: tierWords(t, kind) }); }
-    if (o.comp !== "sound" || v.playing === false) return o;
+    if (registered(baseOf(o.comp)) !== "sound" || v.playing === false) return o;
     const p = prev && typeof prev === "object" && !Array.isArray(prev) ? prev : null;
     if (p && p.playing !== false && p.src === v.src && v.t0 !== undefined) return o;
-    const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: "sound", field: "t0", kept: t0, why: "stamped by the authority: it starts now, for everyone at once" });
+    const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: o.comp, field: "t0", kept: t0, why: "stamped by the authority: it starts now, for everyone at once" });
     return { ...o, value: { ...v, t0 } };
   });
 }

@@ -212,7 +212,7 @@ function rights(w, st, s, who, role, op, at, made, pause) {
     if (!k || !g.body.owners?.some((t) => t.includes(k)) || w.entries.some((e) => isE(e) && e.kind === "change")) refuse("rights", "founding writes happen once, in a world this server founded", ""); }
 }
 const isKeyed = (comp) => typeof comp === "string" && comp.includes(":");
-export const keyKind = (comp) => COMPONENTS[comp.slice(0, comp.indexOf(":"))]?.key ?? "instance";
+export const keyKind = (comp) => defOf(comp)?.key ?? "instance";
 function ownerSince(w, st, x) {
   if (roleOf(st, x, false) !== "owner") return Infinity;
   const comp = `roles:${x}`; let since = -1;
