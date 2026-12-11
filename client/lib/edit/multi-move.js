@@ -96,7 +96,12 @@ export function turnAbout(ids, space, individual) {
  *  these axes then turns the thing the other way about y and z (localTurn). */
 export function axesTurn(obj, out = new THREE.Quaternion()) {
   if (obj.parent) { obj.parent.updateWorldMatrix(true, false); _ax.copy(obj.parent.matrixWorld); } else _ax.identity();
-  _ax.multiply(_ar.makeRotationFromQuaternion(obj.quaternion)).extractBasis(_x, _y, _z);
+  return turnOf(_ax.multiply(_ar.makeRotationFromQuaternion(obj.quaternion)), out);
+}
+/** The turn in a matrix's linear part, made orthonormal (z kept, then y, then x), so it is a unit quaternion even when a
+ *  stretched carrier skews the axes. `.flipped` says the axes were left-handed (a mirror); x is flipped to right them. */
+function turnOf(m, out) {
+  m.extractBasis(_x, _y, _z);
   const flipped = _x.dot(_v.crossVectors(_y, _z)) < 0;
   _z.normalize(); _x.crossVectors(_y, _z).normalize(); _y.crossVectors(_z, _x);
   out.setFromRotationMatrix(_ar.makeBasis(_x, _y, _z)).normalize();
@@ -141,9 +146,7 @@ function place(o, it, d, about) {
     _a.copy(_mp).invert().multiply(_t.makeTranslation(P.x, P.y, P.z)).multiply(_t.makeRotationFromQuaternion(d.turn))
       .multiply(_t.makeTranslation(-P.x, -P.y, -P.z)).multiply(_mp);
     o.position.applyMatrix4(_a);
-    _a.extractBasis(_x, _y, _z);
-    _dq.setFromRotationMatrix(_t.makeBasis(_x.normalize(), _y.normalize(), _z.normalize()));
-    o.quaternion.premultiply(_dq);
+    o.quaternion.premultiply(turnOf(_a, _dq));
   } else if (d.scale) {
     o.scale.multiply(d.scale);
     o.position.add(_v.copy(it.s).sub(o.scale).multiply(it.pivot).applyQuaternion(it.q));
@@ -195,9 +198,12 @@ export function ops(st, opsFor) {
 
 /** The ids a drag holds. */
 export const idsOf = (st) => (st?.items ?? []).map((it) => it.id);
-/** The last pose sample of every thing in the drag, so others drop the claims at once. Send it AFTER the release request,
- *  so the request never waits behind them. A put-back sends samples only for what it still holds (writes.js putBack); this
- *  one closes the rest, and says where a thing stands after anything that landed since. */
-export function end(st) {
-  for (const it of st?.items ?? []) { const o = entities.get(it.id); if (o) sample(it.id, o, { end: true }); }
+/** Every way a drag ends goes through here. With `back`, first put back what generation `gen` still holds (writes.js
+ *  putBack, which sends those things' last samples itself). Then the last pose sample of every other thing in the drag,
+ *  so others drop each claim at once and see where it stands. On a release that writes, call it AFTER the request, so the
+ *  request never waits behind the samples. */
+export function finish(st, gen, back = false) {
+  const ids = idsOf(st), ended = back ? new Set(ids.filter((id) => Edits.holds(gen, id))) : new Set();
+  if (back) Edits.putBack(gen, ids);
+  for (const it of st?.items ?? []) { const o = !ended.has(it.id) && entities.get(it.id); if (o) sample(it.id, o, { end: true }); }
 }

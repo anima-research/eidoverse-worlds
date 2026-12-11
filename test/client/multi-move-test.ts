@@ -141,7 +141,7 @@ check("rotate, no shared centre (individual origins): each thing turns by the de
   const turned = (v: number[]) => new THREE.Vector3(...v).applyQuaternion(R).toArray();
   check("…so the group keeps its shape: every offset between two of them is the start offset, turned",
     near(off(b, a), turned([5, 0, 0])) && near(off(c, a), turned([0, 0, 5])) && near(off(c, b), turned([-5, 0, 5])), JSON.stringify({ ba: off(b, a), ca: off(c, a), cb: off(c, b) }));
-  stub.drags.length = 0; MM.end(g);
+  stub.drags.length = 0; MM.finish(g, 0);
   const last = (id: string) => stub.drags.find((d: any[]) => d[0] === id);
   const wrote = MM.ops(g, (id: string, o: THREE.Object3D) => ({ ops: [{ id, pos: o.position.toArray(), q: o.quaternion.toArray() }] }));
   const w = (id: string) => wrote.ops.find((x: any) => x.id === id);
@@ -243,7 +243,7 @@ for (let t = 0; t < 10; t++) { st.lastSent = performance.now() - MM.RELAY_MS; st
 const covered = new Set(stub.drags.map((d: any[]) => d[0]).filter((id: string) => id !== "a"));
 check("relay: the grabbed thing every tick, and RELAY_PER_TICK of the ten others", leadEvery && perTick.every((n) => n === MM.RELAY_PER_TICK), JSON.stringify(perTick));
 check("...round-robin, so every other thing is relayed once in ten ticks", covered.size === 10, JSON.stringify([...covered]));
-stub.drags.length = 0; MM.end(st);
+stub.drags.length = 0; MM.finish(st, 0);
 check("end: a last sample for every thing in the drag", stub.drags.length === 11 && stub.drags[0][0] === "a" && stub.drags.every((d: any[]) => d[4]?.end), `${stub.drags.length}`);
 check("G3-029 end: every last sample carries its thing's size, so a watcher of a group scale sees where it stopped", stub.drags.every((d: any[]) => Array.isArray(d[4]?.scale) && d[4].scale.length === 3), JSON.stringify(stub.drags.map((d: any[]) => d[4])));
 for (const id of many) gone(id);
@@ -296,6 +296,10 @@ for (const id of many) gone(id);
   car.scale.set(1, 3, 1); car.updateMatrixWorld(true);
   const qs = MM.axesTurn(kid);
   check("axesTurn: under a stretched carrier (scale 1,3,1) the handles' turn is still a unit quaternion", Math.abs(qs.length() - 1) < 1e-9, qs.length());
+  kid.quaternion.identity(); kid.updateMatrixWorld(true);
+  const sw = MM.begin(["mkid"]);
+  MM.pose(sw, { turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 4) });
+  check("pose: a world-axes turn of a thing on a stretched carrier (scale 1,3,1) leaves it a unit quaternion", Math.abs(kid.quaternion.length() - 1) < 1e-9, kid.quaternion.length());
   gone("mkid"); gone("mcar");
 }
 {
@@ -305,6 +309,16 @@ for (const id of many) gone(id);
   stub.records.set("b", { parent: { to: "a" } });
   check("reparented: a thing in the drag put on another carrier in the log since the drag began is seen", before === false && MM.reparented(m) === true, JSON.stringify({ before, after: MM.reparented(m) }));
   stub.records.set("b", {});
+}
+
+{
+  reset(); const m = MM.begin(["a", "b"]);
+  stub.held.set("a", 2); stub.held.set("b", 1); stub.drags.length = 0; stub.putBacks.length = 0;
+  MM.finish(m, 1, true);
+  const ends = stub.drags.filter((d: any[]) => d[4]?.end).map((d: any[]) => d[0]).sort().join();
+  check("finish: a release that writes nothing puts back what its generation holds, and still ends the claim of a thing a newer edit took (one end sample each)",
+    stub.putBacks.join() === "b" && ends === "a,b", JSON.stringify({ putBacks: stub.putBacks, ends }));
+  stub.held.clear(); stub.drags.length = 0;
 }
 
 Sel.set(["a", "b"]);

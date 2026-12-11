@@ -65,7 +65,7 @@ const editable = MM.takes;
 const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
 let seatMemo = null, seatFlipped = false;
 function seatIds(id) {
-  const key = `${Sel.mark()} ${id} ${(Sel.selection().ids ?? []).map((x) => MM.carriersOf(x).join()).join('|')}`;
+  const key = `${Sel.mark()} ${id}`;
   if (seatMemo?.key !== key) seatMemo = { key, ids: [id, ...MM.followersOf(id, (x) => editable(x, 'rotate')).ids] };
   return seatMemo.ids;
 }
@@ -148,25 +148,23 @@ function endPivotDrag() {
   flashHint(snapped ? html`pivot → <b>${snapped}</b>` : data ? 'pivot moved — the thing stays where it is' : 'pivot back at the origin', 2200);
   bus.emit('pivot-set', { id, pos: p, snapped });
 }
-function abort(m) { Edits.putBack(gen, m ? MM.idsOf(m) : [attachedId]); }
 function endDrag() {
   release();
   const m = g, was = cancelled; g = null; held = false; cancelled = false;
-  if (was) { MM.end(m); return; }
+  if (was) { MM.finish(m, gen); return; }
   if (dragTool === 'pivot') { endPivotDrag(); return; }
-  if (!m) { abort(m); return; }
-  if (!gen) return;
+  if (!m || !gen) return;
   MM.pose(m, delta());
   const mode = { translate: 'move', rotate: 'rotate', scale: 'scale' }[controls.mode];
   const out = MM.ops(m, (id, o) => { const rec = foldRecord(id); if (!rec) return null;
     const pose = { pos: o.position.toArray(), q: o.quaternion.toArray(), scale: o.scale.toArray() };
     return editOps(rec, id, mode === 'move' ? poseEdits(rec, id, 'move', pose) : { ...poseEdits(rec, id, 'move', pose), ...poseEdits(rec, id, mode, pose) }); });
-  if (out.errors.length || !out.ops.length) { abort(m); if (out.errors.length) flashHint(out.errors.join(' · '), 5000); return; }
+  if (out.errors.length || !out.ops.length) { MM.finish(m, gen, true); if (out.errors.length) flashHint(out.errors.join(' · '), 5000); return; }
   const n = m.items.length;
   const what = `${mode === 'move' ? 'move' : mode === 'rotate' ? 'rotate' : 'resize'} ${n > 1 ? `${n} things` : attachedId}`;
   bus.emit('gizmo-release', { id: attachedId, ops: out.ops, ids: MM.idsOf(m) });
   Edits.sendOps(out.ops, { what, base: Object.keys(out.base).length ? out.base : null });
-  MM.end(m);
+  MM.finish(m, gen);
 }
 
 function cancelDrag() {
@@ -185,6 +183,8 @@ export function initGizmo() {
   bus.on('pose-revert', ({ id, only } = {}) => {
     if (!held || gen || cancelled || dragTool === 'pivot' || only?.every((k) => k === 'mesh')) return;
     if (MM.touches(g ? MM.idsOf(g) : [attachedId], id)) cancelled = true; });
+  const forgetSeat = () => { seatMemo = null; };
+  bus.on('comp', forgetSeat); bus.on('entity', forgetSeat); bus.on('mount', forgetSeat);
   bus.on('tool', sync); bus.on('tool-space', sync); bus.on('selection', sync); bus.on('build-mode', sync); bus.on('comp', sync); bus.on('grip-edit', sync);
   globalThis.__gizmo = () => ({ attached: attachedId, groupSeat, proxyPos: proxy.position.toArray(), mode: controls?.mode ?? null, showX: controls?.showX, showZ: controls?.showZ, controls });
 }

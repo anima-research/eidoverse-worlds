@@ -44,7 +44,9 @@
 //       in world axes turns them as one about their shared centre, for Bob too (MM86), and with individual origins picked from the
 //       rotate tool's right-click menu (MM87) each turns in place (MM88); a gizmo turn or resize of two things mirrored on Y keeps
 //       them mirrored on Y (MM90); adding to the selection mid-drag cancels it, mesh and gizmo (MM91); every thing a gizmo drag
-//       moves is held from demotion (MM92); a mesh drag pressed on a thing that can't take it moves nothing and says so (MM93)
+//       moves is held from demotion (MM92); a mesh drag pressed on a thing that can't take it moves nothing and says so (MM93);
+//       a selection change before the travel drops the press (MM94); a selection of over 2×MAX_GROUP shows no unmeasured box
+//       (MM95); the shared-centre handles follow a thing becoming editable with the selection unchanged (MM96)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -1119,6 +1121,40 @@ try {
         if (myActs().length > n0) { await undo(); await waitDisk(() => myActs().length > n0 + 1); }
         await page(`const w = await import('/lib/world.js'); globalThis.__kidWas.attach(w.entities.get('mm-kid')); delete globalThis.__kidWas; (await import('/lib/edit/selection.js')).clear(); return true;`);
         await onRecord("mm-kid"); await onRecord("mm-box"); await frames(3); await frame("mm-tbl", 1.5); }
+      {
+        const at = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`); await frames(2);
+        const [B0, T0, C0] = (await localOf(["mm-box", "mm-tbl", "mm-chair"])) ?? [], n0 = myActs().length;
+        const d94 = at ? await gesture(at, [at[0] + 30, at[1] + 10], undefined, { arms: false, preArm: () => page(`(await import('/lib/edit/selection.js')).extend(['mm-chair']); return true;`) }) : 'nopress';
+        await frames(3); await caughtUp();
+        const l94 = (await localOf(["mm-box", "mm-tbl", "mm-chair"])) ?? [];
+        check("MM94 a thing added to the selection between the press and the travel drops the press: it never arms, nothing moves or is written",
+          !!at && d94 === null && near(l94[0], B0) && near(l94[1], T0) && near(l94[2], C0) && myActs().length === n0, { at, d94, l94, acts: actsSince(n0) });
+        if (myActs().length > n0) { await undo(); await waitDisk(() => myActs().length > n0 + 1); }
+        await page(`for (const n of ['mm-box', 'mm-tbl', 'mm-chair']) (await import('/lib/base.js')).bus.emit('pose-revert', { id: n }); (await import('/lib/edit/selection.js')).clear(); return true;`);
+        await onRecord("mm-box"); await onRecord("mm-tbl"); await onRecord("mm-chair"); await frames(3); }
+      {
+        const o95 = await page(`const w = await import('/lib/world.js'), Sel = await import('/lib/edit/selection.js'), M = await import('/lib/edit/multi-move.js'), { scene } = await import('/lib/core.js');
+          (await import('/lib/edit/build.js')).setTool('move');
+          const ids = [...w.entities.keys()].filter((id) => w.entities.get(id)); Sel.set(ids);
+          const hs = []; scene.traverse((o) => { if (o.type === 'Box3Helper' && o.visible && o.material?.opacity !== undefined && o.material.color?.getHex() === 0x8fe8c8) hs.push(o); });
+          const out = { n: ids.length, cap: M.MAX_GROUP, shown: hs.length, empty: hs.filter((h) => h.box.isEmpty()).length };
+          Sel.clear(); return out;`);
+        check("MM95 a selection of more than twice MAX_GROUP things draws no box before it is measured (no empty box shown)", o95.n > 2 * o95.cap && o95.empty === 0, o95);
+        await frames(3); }
+      {
+        await page(`const b = await import('/lib/edit/build.js'); b.setSpace('rotate', 'world'); b.setOwnOrigins(false); b.setTool('rotate'); (await import('/lib/edit/selection.js')).clear(); return true;`);
+        const off = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-plat', component: 'disabled', value: true })).ok;`);
+        await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-plat']?.c?.disabled === true)`); await frames(3);
+        await page(`(await import('/lib/edit/selection.js')).set(['mm-chair', 'mm-plat']); return true;`);
+        const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-chair'`); await frames(6);
+        const before = await evalJson(`globalThis.__gizmo().groupSeat`);
+        await page(`const m = await import('/lib/net.js'); await m.sendRequest('delete', { id: 'mm-plat', component: 'disabled' }); return true;`);
+        await waitFor(`import('/lib/net.js').then((m) => !m.replica.st.entities['mm-plat']?.c?.disabled)`);
+        const after = await waitFor(`globalThis.__gizmo?.().groupSeat === true`, 4000);
+        check("MM96 (setup) the platform switched off, the chair and it selected under the rotate tool: the handles sit on the chair alone", off && on && before === false, { off, on, before });
+        check("MM96 …and once it is switched on again, with the selection unchanged, the handles move to their shared centre", after, { after, g: await evalJson(`({ seat: globalThis.__gizmo().groupSeat, at: globalThis.__gizmo().proxyPos })`) });
+        await page(`(await import('/lib/edit/selection.js')).clear(); (await import('/lib/edit/build.js')).setTool('move'); return true;`); await frames(3); }
     }
     await frame("mm-tbl", 1.5);
     { const at62 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);

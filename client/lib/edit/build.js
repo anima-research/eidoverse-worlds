@@ -116,7 +116,7 @@ setBuildingProbe(() => buildMode);
 const outlines = new Map();
 function outlineFor(id) {
   let h = outlines.get(id);
-  if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = true; scene.add(h); outlines.set(id, h); }
+  if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = true; h.visible = false; scene.add(h); outlines.set(id, h); }
   return h;
 }
 let outlineTurn = 0;
@@ -191,7 +191,7 @@ function endDrags() {
 function cancelDrag() {
   const d = dragging; dragging = null;
   if (!d?.armed) return false;
-  Edits.putBack(d.gen, MM.idsOf(d.g)); release();
+  MM.finish(d.g, d.gen, true); release();
   flashHint('move cancelled — nothing written');
   return true;
 }
@@ -200,7 +200,6 @@ const dragCancels = [];
 export function onDragCancel(fn) { dragCancels.push(fn); }
 /** Measure every selected thing's box again now. */
 export function refreshOutline() { drawOutlines(); }
-function selectionHolds(first, ids) { const s = Sel.selection(); return s.kind === 'things' && s.ids[0] === first && ids.every((x) => s.ids.includes(x)); }
 onEditHold((id) => {
   if (dragging && (dragging.g ? MM.idsOf(dragging.g) : [dragging.id]).includes(id)) return true;
   const sid = buildMode ? primaryThing() : null;
@@ -425,7 +424,7 @@ function commitPlace(d) {
   MM.pose(d.g, d.last);
   const tf = (x, ob) => OP.setTransform(state.st.entities?.[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
   const out = MM.ops(d.g, (x, ob) => (state.st.entities?.[x] ? { ops: [tf(x, ob)] } : null));
-  if (out.errors.length) { Edits.putBack(d.gen, MM.idsOf(d.g)); flashHint(out.errors.join(' · '), 5000); return false; }
+  if (out.errors.length) { flashHint(out.errors.join(' · '), 5000); return false; }
   const n = d.g.items.length;
   Edits.sendOps(out.ops, { what: n > 1 ? `move ${n} things` : `move ${d.id}`, base: out.base });
   return true;
@@ -556,14 +555,12 @@ addEventListener('mousemove', (e) => {
       && Math.hypot(e.clientX - dragging.startX, e.clientY - dragging.startY) > DRAG_SLOP) {
     if (dragging.refused) { flashHint(MM.skippedHint(1, dragging.mode), 3500); dragging.mode = 'select'; dragging.traveled = true; return; }
     if (1 + dragging.follow.length > MM.MAX_GROUP) { flashHint(MM.tooManyHint(1 + dragging.follow.length), 6000); dragging = null; return; }
+    if (Sel.mark() !== dragging.mark) { dragging = null; return; }
     if (dragging.shiftPick) {
-      const s = Sel.selection();
-      if (dragging.many && !(s.ids?.length === dragging.many.length && selectionHolds(s.ids[0], dragging.many))) { dragging = null; return; }
       if (dragging.many) pressedFirst(dragging.pressed, dragging.many);
       else select(dragging.pressed);
       dragging.shiftPick = false;
     }
-    if (selected?.id !== dragging.pressed || !selectionHolds(dragging.pressed, [dragging.id, ...dragging.follow])) { dragging = null; return; }
     if (dragging.reverted) { dragging = null; return; }
     const ids = [dragging.id, ...dragging.follow];
     dragging.g = MM.begin(ids, dragging.mode === 'rotate' ? MM.turnAbout(ids, getSpace('rotate'), ownOrigins) : null);
@@ -583,9 +580,8 @@ addEventListener('mouseup', () => {
   if (click && dragging.keepMany) select(dragging.pressed);
   if (dragging?.armed) {
     release();
-    if (selected && entities.get(dragging.id) && !still(dragging.last)) commitPlace(dragging);
-    else Edits.putBack(dragging.gen, MM.idsOf(dragging.g));
-    MM.end(dragging.g);
+    const wrote = !!selected && !!entities.get(dragging.id) && !still(dragging.last) && commitPlace(dragging);
+    MM.finish(dragging.g, dragging.gen, !wrote);
   }
   dragging = null;
 });
