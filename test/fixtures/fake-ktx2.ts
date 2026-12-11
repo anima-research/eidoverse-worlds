@@ -9,11 +9,11 @@ export { CANNED_KTX2, ktx2At, pngSize } from "./fake-ktx2-encoder.ts";
 const SCRIPT = fileURLToPath(new URL("./fake-ktx2-encoder.ts", import.meta.url));
 
 /** An executable named `toktx` or `ktx` in a fresh temp dir (optimize.ts tells the two by basename), running
- *  fake-ktx2-encoder.ts with this bun. `env` is set by the wrapper itself (FAKE_TOKTX_ARGLOG, FAKE_TOKTX_MODE…), so it
- *  holds whoever spawns the encoder. Remove `dir` when done. */
+ *  fake-ktx2-encoder.ts with this bun as that tool (FAKE_KTX2_KIND). `env` is set by the wrapper itself
+ *  (FAKE_TOKTX_ARGLOG, FAKE_TOKTX_MODE…), so it holds whoever spawns the encoder. Remove `dir` when done. */
 export function fakeKtx2Encoder(kind: "toktx" | "ktx" = "toktx", env: Record<string, string> = {}): { path: string; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), `ew-fake-${kind}-`));
-  const sets = Object.entries(env);
+  const sets = Object.entries({ ...env, FAKE_KTX2_KIND: kind });
   // process.execPath, not "bun": the Windows .cmd shim (docs/history/INCIDENTS.md)
   if (process.platform === "win32") {
     const path = join(dir, `${kind}.cmd`);

@@ -1,7 +1,8 @@
 // test/fixtures/fake-ktx2-encoder.ts — the stand-in KTX2 encoder that test/fixtures/fake-ktx2.ts wraps as `toktx` or `ktx`.
 // argv is the real tool's: toktx [...flags, out, in]; ktx create [...flags, in, out]. It writes a real KTX2 container at
 // the size it was asked for (toktx's --resize WxH, else the input PNG's own size), and FAKE_TOKTX_MODE picks a failure.
-// An option the real tool does not have fails the encode (KTX_CREATE_OPTIONS, TOKTX_OPTIONS).
+// It is the tool its wrapper names (FAKE_KTX2_KIND): `ktx` without `create`, or `toktx` with it, fails the encode, and so
+// does an option the real tool does not have (KTX_CREATE_OPTIONS, TOKTX_OPTIONS).
 import fs from "node:fs";
 import path from "node:path";
 
@@ -50,8 +51,11 @@ export const TOKTX_OPTIONS = new Set([
 ]);
 
 if (import.meta.main) {
-  const argv = process.argv.slice(2);
-  const create = argv[0] === "create";
+  const argv = process.argv.slice(2), kind = process.env.FAKE_KTX2_KIND;
+  const create = kind === "ktx";
+  if ((kind !== "ktx" && kind !== "toktx") || create !== (argv[0] === "create")) {
+    console.error(`fake ${kind}: not a ${kind} command line: ${argv.join(" ")}`); process.exit(1);
+  }
   const known = create ? KTX_CREATE_OPTIONS : TOKTX_OPTIONS;
   const unknown = argv.filter((a) => a.startsWith("--")).map((a) => a.slice(2).split("=")[0]).filter((o) => !known.has(o));
   if (unknown.length) { console.error(`fake ${create ? "ktx create" : "toktx"}: unknown option --${unknown.join(", --")}`); process.exit(1); }
