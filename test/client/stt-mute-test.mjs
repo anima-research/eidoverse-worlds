@@ -125,8 +125,8 @@ t('two heard phrases finalized late, together: both post (a final does not use u
 
 // the same millisecond on both sides of a session's start, on a held clock: the room stops hearing you and the session
 // restarts in one reading of the clock. What it heard belongs to the old session; hearing you now belongs to the new one.
-{ const held = performance.now(), clock = performance.now; performance.now = () => held;
-  await speak();
+{ await speak();                        // before the clock is held, so until()'s timeout still runs
+  const held = performance.now(), clock = performance.now; performance.now = () => held;
   ms.roomHeardAt();                       // the watch sees the room hearing you at `held`
   carried = false; ms.roomHeardAt();      // the transport drops the lane: not heard, in the same millisecond
   rec.stop();                             // the session ends and restarts, still in that millisecond
