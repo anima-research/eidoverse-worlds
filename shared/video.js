@@ -1,4 +1,4 @@
-import { gainAt, SOUND_MAX_RADIUS } from './sound.js';
+import { gainAt } from './sound.js';
 import { graphemes, graphemeList, quoted } from './text.js';
 
 export { gainAt };
@@ -8,7 +8,7 @@ export const VIDEO_SOURCE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 export const VIDEO_DESCRIPTION_MAX = 200;
 export const VIDEO_DESCRIPTION_HINT = 'Describes in words what the screen is for, for people who can\'t see it and for agents';
 export const VIDEO_MAX_WIDTH = 20;
-export const VIDEO_MAX_RADIUS = SOUND_MAX_RADIUS;
+export const VIDEO_MAX_RADIUS = 100;
 export const VIDEO_DEFAULTS = Object.freeze({ volume: 0.8, near: 1.5, radius: 12, spatial: true, width: 4, lit: 'self' });
 export const VIDEO_LIT = Object.freeze({ self: 'self-lit (a screen)', scene: 'lit by the scene' });
 const KNOWN_KEYS = new Set(['source', 'volume', 'near', 'radius', 'spatial', 'width', 'lit', 'description']);
