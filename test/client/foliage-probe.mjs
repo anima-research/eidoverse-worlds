@@ -28,12 +28,7 @@ try {
   await pg.goto(`${world.origin}/?world=staging&name=folprobe&key=${world.key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => globalThis.__ewEngineUp && globalThis.EW?.overdraw, null, { timeout: 60000 });
   await drawn(pg, 120);   // the boot's first frames
-  // windows-latest's headless Chrome takes the WebGPU device away soon after boot (gpu-noise.ts, clone-discard-check.ts):
-  // nothing renders into a target, and three's readRenderTargetPixelsAsync throws "reading 'format'" on its
-  // never-allocated texture (CI run 47742616486; a GPU host gives the same throw after CDP Browser.crashGpuProcess).
-  // There, and only there (win32, WebGPU, dead before the probe's own code), the pixel rows (control, restore, look, fill) are
-  // n/a with an OPTIONAL line and every other row still counts; a device dead on any other host, or one that dies
-  // during the probe, is red
+  // win32 WebGPU device dead before the probe: pixel rows n/a (CI 47742616486); dead anywhere else, or mid-probe, is red
   const pre = await pg.evaluate(`${GPU_GONE_EXPR}.then(async (gone) => ({ gone, webgpu: !(await import('/lib/core.js')).renderer?.backend?.isWebGLBackend }))`);
   const pixels = !(pre.gone && pre.webgpu && process.platform === 'win32');
   const r = await Promise.race([pg.evaluate(async (pixels) => {

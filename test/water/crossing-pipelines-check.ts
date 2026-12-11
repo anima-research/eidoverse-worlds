@@ -192,7 +192,7 @@ try {
       fm.errors.length === 0 && fm.debug.waters === 1 && !fm.gone && fm.tries.every((t: number) => t > 0) && new Set(fm.airAt).size === 1 && fog > 0 && at > fog && below === fog && other === fog && named === at,
       JSON.stringify({ backend: fm.backend, ms: fm.ms, fog, cleared: at, below, otherBody: other, named, tries: fm.tries, airFog: fm.airAt, gone: fm.gone, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
   // WP8 the fog's mask bit test (watervolumes.js clears, which WP7's fog and dryAt use) on this GPU, for every mask fogSlots
-  // can make (MAX_WATER + 1 bits) and every bit: WP7's one body reads bit 0 alone. One render, a pixel per case: x = mask × bits + bit
+  // can make (MAX_WATER + 1 bits) and every bit: WP7's one body reads bit 1 alone. One render, a pixel per case: x = mask × bits + bit
   const b8 = await js(`const T0 = performance.now(), { THREE, TSL, renderer } = await import('/lib/core.js'), { renderAside } = await import('/lib/render/render.js');
     const { clears } = await import('/lib/realize/watervolumes.js'), { MAX_WATER } = await import('/shared/water.js');
     const { int, float, select, screenCoordinate, vec4 } = TSL, BITS = MAX_WATER + 1, MASKS = 1 << BITS, W = MASKS * BITS;
