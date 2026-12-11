@@ -1688,6 +1688,8 @@ body.touch #touch { display: block; }
 .sp-bump { width: 22px; padding: 2px 0; background: var(--well); border: none; color: var(--fg); border-radius: 4px; cursor: pointer; }
 .sp-bump:hover { background: var(--act); }
 .sp-num { width: 54px; background: var(--panel); border: 1px solid var(--edge); color: var(--fg); border-radius: 4px; padding: 2px 4px; }
+/* a sideways touch drag scrubs; the browser keeps an up/down drag as a pan and says pointercancel when it takes one */
+.sp-num, .sp-label.sp-chan { touch-action: pan-y pinch-zoom; }
 .sp-vec { display: flex; gap: 6px; flex-wrap: wrap; }
 .sp-text { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--edge); color: var(--fg); border-radius: 4px; padding: 3px 6px; }
 .sp-btn { background: var(--brand); border: none; color: #14100c; font-weight: 600; border-radius: 6px; padding: 4px 10px; cursor: pointer; }

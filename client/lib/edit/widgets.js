@@ -242,7 +242,7 @@ export const WIDGETS = {
         st.bindScrub(label, (e) => { if (label._ranged) { label._ranged = false; return; } selectKey(e); });
         st.onSelectKey = selectKey;
         const rangeDrag = (src) => src.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const y0 = e.clientY, x0 = e.clientX, keep = e.ctrlKey || e.metaKey;   // keys: selectExtend
-          const move = (ev) => { if (!src._ranging) { if (Math.abs(ev.clientY - y0) < 6 || Math.abs(ev.clientY - y0) < Math.abs(ev.clientX - x0)) return; src._ranging = true; src._ranged = true; src.blur?.(); }
+          const move = (ev) => { if (!src._ranging) { if (st.scrubbing?.()) return; if (Math.abs(ev.clientY - y0) < 6 || Math.abs(ev.clientY - y0) < Math.abs(ev.clientX - x0)) return; src._ranging = true; src._ranged = true; src.blur?.(); }
             const over = document.elementFromPoint(x0, ev.clientY)?.closest?.('.sp-row'); if (over && chans().includes(over)) { selectRun(row, over, keep); row.parentElement._chanAnchor = row; } };
           const up = () => { removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); setTimeout(() => { src._ranging = false; src._ranged = false; }, 0); };
           addEventListener('pointermove', move, true); addEventListener('pointerup', up, true); });

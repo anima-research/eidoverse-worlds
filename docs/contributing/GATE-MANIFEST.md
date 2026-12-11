@@ -386,6 +386,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | unknown-comp | main | `test/client/unknown-comp-test.ts` | bun | 1.1 s | 180 s |
 | reach-order | main | `test/client/reach-order-test.ts` | bun | 1.5 s | 180 s |
 | editcommit | main | `test/client/editcommit-test.ts` | bun | 0.8 s | 180 s |
+| multi-move | main | `test/client/multi-move-test.ts` | bun | ? | 300 s |
 | hierarchy-commit | main | `test/client/hierarchy-commit-test.ts` | bun | 0.6 s | 180 s |
 | hierarchy | main | `test/shared/hierarchy-test.ts` | bun | 17 s | 180 s |
 | verbclasses | main | `test/protocol/verbclasses-check.ts` | bun | 0 s | 180 s |
@@ -702,6 +703,8 @@ doesn't pay for its time (nissa, 2026-12-02).
 | lock-strength | browser | `test/client/lock-strength-test.ts` | Chromium | 10 s | 180 s |
 | swim-lists | browser | `test/client/swim-lists-test.ts` | Chromium | 10 s | 180 s |
 | build-client | browser | `test/protocol/build-probe.ts` | Chromium | 8.1 s | 180 s |
+| multi-move-browser-a | browser | `test/protocol/multi-move-probe.ts --group a` | Chromium | 95 s | 475 s |
+| multi-move-browser-b | browser | `test/protocol/multi-move-probe.ts --group b` | Chromium | 80 s | 400 s |
 | comps-parity | browser | `test/client/comps-parity-test.ts` | Chromium | ? | 300 s |
 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
