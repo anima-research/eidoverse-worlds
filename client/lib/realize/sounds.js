@@ -42,7 +42,7 @@ import { playWhenAllowed } from '../audio/audiounlock.js';
 import { volumeFor } from '../audio/voiceconsent.js';
 import { registerEditor, registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
-import { normalizeSound, gainAt, TAPER_START, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_STORE, SOUND_MAX_RADIUS } from '../../../shared/sound.js';
+import { normalizeSound, gainAt, evenGainAt, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_STORE, SOUND_MAX_RADIUS } from '../../../shared/sound.js';
 import { mediaTier, clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
 import { allowUntrusted, isMineMuted, toggleMineMuted, RIGHTS_WARNING } from '../mediaprefs.js';
 import { escapeHtml as esc } from '../ui/markup.js';
@@ -179,7 +179,7 @@ export function tickSounds() {
     if (!root || isMineMuted(h.id) || !h.sound.playing || h.done) { h.want = 0; continue; }
     root.getWorldPosition(_pos);
     const d = _pos.distanceTo(_me), R = h.sound.radius;
-    const dist = h.sound.spatial === false ? (d >= R ? 0 : d <= TAPER_START * R ? 1 : (1 - (d - TAPER_START * R) / ((1 - TAPER_START) * R)) ** 2) : gainAt(d, h.sound.near, R);
+    const dist = h.sound.spatial === false ? evenGainAt(d, R) : gainAt(d, h.sound.near, R);
     h.want = h.sound.volume * dist;
     if (h.panner) { const p = h.panner; if (p.positionX) { p.positionX.value = _pos.x; p.positionY.value = _pos.y; p.positionZ.value = _pos.z; } else p.setPosition(_pos.x, _pos.y, _pos.z); }
     if (h.want > 0) want.push(h);

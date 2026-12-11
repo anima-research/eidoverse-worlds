@@ -1,4 +1,4 @@
-import { gainAt } from './sound.js';
+import { gainAt, evenGainAt } from './sound.js';
 import { graphemes, graphemeList, quoted } from './text.js';
 
 export { gainAt };
@@ -115,7 +115,7 @@ export function videoGain(video, d, listenerGain = 1) {
   const radius = num(v.radius, 1, VIDEO_MAX_RADIUS, VIDEO_DEFAULTS.radius);
   const near = Math.min(radius, num(v.near, Number.MIN_VALUE, VIDEO_MAX_RADIUS, VIDEO_DEFAULTS.near));
   const lg = Number.isFinite(listenerGain) ? Math.min(1, Math.max(0, listenerGain)) : 1;
-  return num(v.volume, 0, 1, VIDEO_DEFAULTS.volume) * (v.spatial === false ? (d >= 0 && d < radius ? 1 : 0) : gainAt(d, near, radius)) * lg;
+  return num(v.volume, 0, 1, VIDEO_DEFAULTS.volume) * (v.spatial === false ? evenGainAt(d, radius) : gainAt(d, near, radius)) * lg;
 }
 
 /** {state, ageS} for an observation {state, at}: a missing, malformed or stale one reads as unknown (ageS null: never observed). */
