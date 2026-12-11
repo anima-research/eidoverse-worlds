@@ -16,10 +16,14 @@ const SHOT = process.env.SHOT ?? join(tmpdir(), 'lite-banner.png');
 let fail = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.log(`  ${c ? '✓' : '✗'} ${n}${d ? ' — ' + d : ''}`); };
 // windows-latest's headless WebGPU drops a full client's device; launchBrowser's contexts are seeded at gpulost.js's stop
 // rule, so the page stays (no reload) and says so with its 'graphics lost' chip. The page errors that count: all but the headless
-// GPU noise, dropped only once the page lost its device (gpu-noise.ts). The last line sums what was dropped, as the other
-// probes' notes say it: the only line run.ts prints of a passing suite
+// GPU noise, dropped only once the page lost its device (gpu-noise.ts). A page's errors are judged while that page is up:
+// settle() before the probe navigates away (a lite page after a full one has no device to have lost). The last line sums
+// what was dropped, as the other probes' notes say it: the only line run.ts prints of a passing suite
 let noiseDropped = 0;
-const realErrs = async (p, errs) => { const { real, gpuGone, dropped } = await beyondGpuNoise(errs, (x) => p.evaluate(x)); noiseDropped += dropped; return { real, d: JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }).slice(0, 300) }; };
+const ERRS = new WeakMap();   // page → errors not yet judged, the ones judged real, what was dropped
+const watchErrs = (p) => { const e = { open: [], real: [], dropped: 0, gone: false }; ERRS.set(p, e); p.on('pageerror', (x) => e.open.push(x.message)); };
+const settle = async (p) => { const e = ERRS.get(p); const r = await beyondGpuNoise(e.open.splice(0), (x) => p.evaluate(x)); e.real.push(...r.real); e.dropped += r.dropped; e.gone ||= r.gpuGone; };
+const realErrs = async (p) => { await settle(p); const e = ERRS.get(p); noiseDropped += e.dropped; return { real: e.real, d: JSON.stringify({ gpuGone: e.gone, dropped: e.dropped, real: e.real.slice(0, 3) }).slice(0, 300) }; };
 // Windows: windows-latest gives a page no WebGL 2, so the full client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser: b } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 // two painted frames: a layout that follows a resize or a ResizeObserver has run
@@ -45,11 +49,10 @@ try {
   // after a press that chooses a client: the page reloads, lands in that client, and the ADDRESS carries no ?lite
   // (a ?lite=0 left there would outrank the crash tripwire and reload a phone into the same crash — review #212)
   // act() is the press; the navigation is awaited from BEFORE it (the address can be unchanged: a plain reload)
-  const landedAfter = async (p, lite, act) => { const nav = p.waitForEvent('framenavigated', { timeout: 15000 }).catch(() => null); await act(); await nav;
+  const landedAfter = async (p, lite, act) => { await settle(p); const nav = p.waitForEvent('framenavigated', { timeout: 15000 }).catch(() => null); await act(); await nav;
     return p.waitForFunction((want) => globalThis.__ewLite === want && !new URLSearchParams(location.search).has('lite'), lite, { timeout: 30000, polling: 250 }).then(() => true, () => false); };
   const run = async (label, q, seed, dev = PHONE) => {
-    const ctx = await b.newContext(dev); const p = await ctx.newPage(); const errs = [];
-    p.on('pageerror', e => errs.push(e.message));
+    const ctx = await b.newContext(dev); const p = await ctx.newPage(); watchErrs(p);
     if (seed) await p.addInitScript(() => { if (sessionStorage.getItem('probe-seeded')) return; sessionStorage.setItem('probe-seeded', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now() - 5000)); })   /* ONE death, not one per navigation */;
     await p.goto(`${O}/?world=busy&name=${label}&key=${K}${q}`);
     await p.waitForFunction(() => globalThis.__ewLite !== undefined && document.querySelector('#lite-action-host #hud'), null, { timeout: 30000 });
@@ -59,9 +62,9 @@ try {
         clearOfActions: (() => { const e = document.getElementById('lite-action-host')?.getBoundingClientRect(); return !bn || !e || rc.top >= e.bottom; })(),
         chatTail: [...document.querySelectorAll('#chatlog > *')].slice(-1).map(e => e.textContent.slice(0, 30))[0] };
     });
-    return { p, ctx, r, errs };
+    return { p, ctx, r };
   };
-  let { p, ctx, r, errs } = await run('crashed', '', true);
+  let { p, ctx, r } = await run('crashed', '', true);
   console.log('phone crash:', JSON.stringify(r));
   ok('a phone whose last boot died is lite (why=crash)', r.lite === true && r.why === 'crash');
   ok('…and SAYS so in a pinned card, on screen (pinned above the chat, not a #chatlog line)', !!r.banner && /didn't finish loading/.test(r.banner) && r.onScreen, r.chatTail);
@@ -87,13 +90,13 @@ try {
   // (an OOM runs no pagehide, which a navigation from a live page always fires — so the death is planted at the start
   //  of the NEXT document, the state an OOM-killed tab leaves behind)
   await p.addInitScript(() => { if (sessionStorage.getItem('probe-died')) return; sessionStorage.setItem('probe-died', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now())); });
-  await p.goto(p.url()); await p.waitForFunction(() => globalThis.__ewLite !== undefined, null, { timeout: 30000 });
+  await settle(p); await p.goto(p.url()); await p.waitForFunction(() => globalThis.__ewLite !== undefined, null, { timeout: 30000 });
   const again = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
   ok('…and if the 3D world then kills the phone, reloading that address lands in lite (crash), not the same crash', again.lite === true && again.why === 'crash', JSON.stringify(again));
-  { const e = await realErrs(p, errs); ok('no page errors (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
+  { const e = await realErrs(p); ok('no page errors (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
 
   { // a FRESH phone (no history) starts in lite; choosing 3D is remembered on that device
-    const ctx = await b.newContext(PHONE); const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+    const ctx = await b.newContext(PHONE); const p = await ctx.newPage(); watchErrs(p);
     await p.goto(`${O}/?world=busy&name=freshphone&key=${K}`);
     await p.waitForFunction(() => globalThis.__ewLite !== undefined && document.querySelector('#lite-action-host #hud'), null, { timeout: 30000 });
     await tryUntil('the lite card is up', () => p.evaluate(() => !!document.getElementById('lite-banner')), { ms: 10000 }); await frames(p);
@@ -126,14 +129,14 @@ try {
     await shoot(p, { path: SHOT.replace('.png', '-compose-grow.png') });
     await box.fill('');
     ok('…the ∃ goes full and remembers it (ew-lite=0), address clean', await landedAfter(p, false, () => p.locator('#hud').click()) && await p.evaluate(() => localStorage.getItem('ew-lite') === '0'));
-    await p.goto(`${O}/?world=busy&name=freshphone&key=${K}`);
+    await settle(p); await p.goto(`${O}/?world=busy&name=freshphone&key=${K}`);
     await p.waitForFunction(() => globalThis.__ewLite !== undefined, null, { timeout: 30000 });
     const g = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
     ok('…so the next plain visit on that phone is full (why=saved)', g.lite === false && g.why === 'saved', JSON.stringify(g));
-    { const e = await realErrs(p, errs); ok('no page errors on the fresh phone (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
+    { const e = await realErrs(p); ok('no page errors on the fresh phone (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
   }
 
-  ({ p, ctx, r, errs } = await run('asked', '&lite=1', false, DESK));
+  ({ p, ctx, r } = await run('asked', '&lite=1', false, DESK));
   { // a WIDE desktop window: lite keeps to a centred column; tiles stay tiles, packed against the ∃
     await p.setViewportSize({ width: 2000, height: 1000 }); await tryUntil('the page is 2000 wide', () => p.evaluate(() => innerWidth === 2000), { ms: 5000 }); await frames(p);
     const W = await p.evaluate(() => { const R = (q) => document.querySelector(q)?.getBoundingClientRect(); const t = [...document.querySelectorAll('.lite-action')].map((b) => b.getBoundingClientRect());
@@ -149,7 +152,7 @@ try {
   await shoot(p, { path: SHOT });
   ok('the ∃ lands in the full world from a ?lite=1 link too (the link param dropped)', await landedAfter(p, false, () => p.locator('#hud').click()), p.url()); await ctx.close();
 
-  ({ p, ctx, r, errs } = await run('dismiss', '', true));
+  ({ p, ctx, r } = await run('dismiss', '', true));
   await p.evaluate(() => { globalThis.__roOff = 0; const d = ResizeObserver.prototype.disconnect; ResizeObserver.prototype.disconnect = function () { globalThis.__roOff++; return d.call(this); }; });
   await p.locator('#lite-banner .cn-ok').click();
   ok('got it dismisses it', await p.evaluate(() => !document.getElementById('lite-banner')));
@@ -157,7 +160,7 @@ try {
   ok('…and stops following the action row (its ResizeObserver disconnects)', await p.evaluate(() => globalThis.__roOff === 1)); await ctx.close();
 
   { // a DESKTOP whose last boot died: full client, plus a pill offering the light version
-    const ctx = await b.newContext(DESK); const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+    const ctx = await b.newContext(DESK); const p = await ctx.newPage(); watchErrs(p);
     await p.addInitScript(() => { if (sessionStorage.getItem('probe-seeded')) return; sessionStorage.setItem('probe-seeded', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now() - 5000)); })   /* ONE death, not one per navigation */;
     await p.goto(`${O}/?world=busy&name=deskcrash&key=${K}`);
     await p.waitForFunction(() => globalThis.__ewLite !== undefined, null, { timeout: 30000 });
@@ -207,7 +210,7 @@ try {
     ok('confirm: Tab cycles OK ↔ Cancel inside the card; Enter on Cancel cancels', onNo && backOk && await p.evaluate(() => !document.getElementById('confirm-center') && globalThis.__ewLite === false));
     ok('…and again before the final Switch', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
     ok('…Switch lands in the lite client and REMEMBERS it (ew-lite=1), address clean', await landedAfter(p, true, async () => { await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 }); await p.locator('#confirm-center .cc-ok').click(); }) && await p.evaluate(() => localStorage.getItem('ew-lite') === '1'));
-    { const e = await realErrs(p, errs); ok('no page errors on the desktop retry (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
+    { const e = await realErrs(p); ok('no page errors on the desktop retry (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
   }
 } catch (e) { fail++; console.log('PROBE FAILED', e.message); } finally { await b.close(); await world.close(); }
 const noiseNote = noiseDropped ? ` · GPU noise: ${noiseDropped} dropped, gpuGone true` : '';   // a page drops noise only once gone (realErrors)
