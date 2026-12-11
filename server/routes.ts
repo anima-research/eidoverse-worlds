@@ -853,7 +853,9 @@ const ROUTES: Route[] = [
       if (url.searchParams.get("native") === "1" && /\.(glb|vrm)$/i.test(rel)) {
         const patched = normalize(join(PATCH_DIR, rel));
         if (patched.startsWith(PATCH_DIR + sep) && existsSync(patched)) return serveFrom(PATCH_DIR, rel, true, req, versioned);
-        if (rel.startsWith("store/")) return serveFrom(OPT_DIR, rel, true, req, true);
+        // a store/ original: the upload overlay, else the library's own store/ (server/eidoindex.ts originalOf's rungs)
+        const up = normalize(join(OPT_DIR, rel));
+        if (rel.startsWith("store/") && up.startsWith(OPT_DIR + sep) && existsSync(up)) return serveFrom(OPT_DIR, rel, true, req, true);
         return serveFrom(LIBRARY_DIR, rel, true, req, versioned);
       }
       {
