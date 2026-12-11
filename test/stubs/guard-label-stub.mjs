@@ -17,6 +17,8 @@ export const editors = [];
 export const registerEditor = (fn) => { editors.push(fn); };
 export const registerHandler = () => {};   // the build-mode gestures (upload); these suites test the html block
 export const commitEdit = () => ({ ok: true, errors: [] });
+// pictures.js: core.js — a picture's texture is clamped to the renderer's maximum anisotropy
+export const renderer = { getMaxAnisotropy: () => 16 };
 // pictures.js: assets.js / ui.js — hang() primes the image; upload failures toast
 export const primeFiles = async () => {};
 export const toast = () => {};
