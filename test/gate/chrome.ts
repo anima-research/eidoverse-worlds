@@ -152,10 +152,15 @@ export function reapAtExit(child: { pid?: number; exitCode: number | null; signa
   // on Windows the browser's own children outlive a plain kill: its tree, synchronously
   const reap = () => {
     if (child.exitCode == null && child.signalCode == null && child.pid) { if (process.platform === "win32") killSuiteAtExit(child.pid); else try { child.kill("SIGKILL"); } catch { /* gone */ } }
-    // Windows frees a killed tree's file handles a moment later (EBUSY), and Bun's rmSync ignores maxRetries: retry for up to
-    // 3 s, sleeping synchronously ('exit' has no event loop)
+    // until it stays gone, for up to 3 s, sleeping synchronously ('exit' has no event loop): Windows frees a killed tree's
+    // handles a moment later (EBUSY; Bun's rmSync ignores maxRetries), and on Linux a dying browser's helpers can still write
     const nap = new Int32Array(new SharedArrayBuffer(4)), end = performance.now() + 3000;
-    for (;;) { try { fs.rmSync(profile, { recursive: true, force: true }); return; } catch { if (performance.now() > end) return; Atomics.wait(nap, 0, 0, 100); } }
+    for (;;) {
+      try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: next pass */ }
+      if (performance.now() > end) return;
+      Atomics.wait(nap, 0, 0, 100);
+      if (!fs.existsSync(profile)) return;
+    }
   };
   UNCLOSED.add(reap);
   if (!reapArmed) { reapArmed = true; process.on("exit", () => { for (const r of UNCLOSED) r(); }); }
@@ -177,12 +182,12 @@ export async function cdpPage({ args = [] }: { args?: string[] } = {}) {
   let ws: WebSocket | null = null;
   // ask Chrome to quit (it takes its helper processes with it; a kill takes only the main one), then make sure
   const close = async () => {
-    unreap();
     if (ws && ws.readyState === WebSocket.OPEN) {
       await new Promise<void>((res) => { ws!.addEventListener("close", () => res()); try { ws!.send(JSON.stringify({ id: 1e9, method: "Browser.close" })); } catch { res(); } setTimeout(res, 3000); });
       await until("Chrome has exited", () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 }).catch(() => {});
     }
     killChild(child); try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* still locked: the scratch dir goes with the suite */ }
+    unreap();   // last: a process that exits during the wait above is still reaped
   };
   try {
     const target = await until("Chromium lists its blank page", async () => {

@@ -105,10 +105,11 @@ export async function launchCdp({ args = [], exe = findChrome() } = {}) {
   const C = cdpClient(ws);
   let closed = false;
   const close = async () => {
-    if (closed) return; closed = true; unreap();
+    if (closed) return; closed = true;
     C.send('Browser.close').catch(() => { /* it closes the socket as it goes */ });
     await until('Chrome exits', () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 }).catch(() => {});
     killChild(child); try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: goes with the scratch dir */ }
+    unreap();   // last: a process that exits during the wait above is still reaped
   };
   const page = async ({ initScripts = [], permissions = [], viewport = null, touch = false, mobile = false, deviceScaleFactor = 1, userAgent = null, ctxRoutes = [] } = {}) => {
     const { browserContextId } = await C.send('Target.createBrowserContext', { disposeOnDetach: true });
