@@ -3,9 +3,15 @@
 // analysers live here, voicesfu.js): voicesfubridge.js sets each speaker's <audio> volume.
 let ctx = null;
 
-/** The page's AudioContext. Created on first use, resumed opportunistically. */
+const onGesture = () => { if (ctx?.state === 'suspended') ctx.resume().catch(() => {}); };
+
+/** The page's AudioContext. Created on first use, resumed opportunistically and on every user gesture. */
 export function audioContext() {
-  if (!ctx) ctx = new (window.AudioContext ?? window.webkitAudioContext)();
+  if (!ctx) {
+    ctx = new (window.AudioContext ?? window.webkitAudioContext)();
+    // Chrome keeps a context made before a user gesture suspended, and resume() only takes inside one
+    for (const type of ['pointerdown', 'keydown', 'touchend']) globalThis.document?.addEventListener?.(type, onGesture, { capture: true, passive: true });
+  }
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   return ctx;
 }
