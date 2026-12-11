@@ -415,9 +415,12 @@ const cases: Case[] = [
       // (#376 review 1) and the spec's own words for the old spelling (what checks.js quotes when it refuses one) say it is
       // refused, not taken and stored
       && o.words.every((w: string) => /refuse[sd]/.test(w) && !/taken and stored/.test(w)) },
-  { id: "A2b", what: "…and no registry text sends a reader to the world's maintenance command (deleted 11-04: a stored old spelling is read by its reader, an imported world is written new)", async run() {
+  { id: "A2b", what: "…and nothing in the product sends a reader to the world's maintenance command (deleted 11-04: a stored old spelling is read by its reader, an imported world is written new): no registry entry, and no source file in shared/, server/, client/lib/ or mcpl/ (the Inspector's descriptors among them)", async run() {
       const { COMPONENTS } = await import(TREE + "shared/protocol/componentspec.js");
-      return Object.entries(COMPONENTS).filter(([, d]) => /maintenance command/.test(JSON.stringify(d))).map(([n]) => n); },
+      const walk = (d: string): string[] => fs.readdirSync(TREE + d, { withFileTypes: true }).flatMap((e) => e.name === "node_modules" || e.name.startsWith(".") ? []
+        : e.isDirectory() ? walk(`${d}/${e.name}`) : /\.(js|mjs|ts)$/.test(e.name) ? [`${d}/${e.name}`] : []);
+      const files = ["shared", "server", "client/lib", "mcpl"].flatMap(walk).filter((f) => /maintenance command/.test(fs.readFileSync(TREE + f, "utf8")));
+      return [...Object.entries(COMPONENTS).filter(([, d]) => /maintenance command/.test(JSON.stringify(d))).map(([n]) => n), ...files]; },
     good: (o) => Array.isArray(o) && o.length === 0 },
   { id: "A3", what: "…anim is an OPEN name: one the body doesn't know is admitted and held as the body's default (by size), never refused; a built-in one (torch) is held as named", async run(s) {
       s.call("olive", "create-world", { title: s.name }); s.call("olive", "create", { id: "cup", model: "book", place: { at: [0, 0] } });
