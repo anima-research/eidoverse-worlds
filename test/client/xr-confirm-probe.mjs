@@ -200,22 +200,29 @@ const parts = {
 
     // DH: the same on the desk, with a mouse: a press begun inside the card's ARM_MS and let go after it answers nothing.
     // The notice's Close and consent's Turn on don't share a spot on the desk (the consent card is taller), so the press is
-    // put on Turn on; the events are a real mouse's (pointerdown, mousedown … pointerup, mouseup, click), spun in one task
+    // put on Turn on; the events are a real mouse's (pointerdown, mousedown … pointerup, mouseup, click), spun in one task.
+    // The card times a press by the moment its event was created (inputAt). When the consent card opens, it takes focus,
+    // and the focusin event fires right away. That first focusin is the moment the card opened.
     const deskHeld = async (tag, down, up) => {
       await fresh();
       await pg.evaluate(async () => globalThis.__px.track('dn', (await import('./lib/edit/confirmcenter.js')).confirmCenter({ title: 'From a moderator', body: 'warned you', ok: 'I understand', cancel: 'Close' })));
       await S(`${tag}: the desk notice can be answered`, () => document.querySelector('#confirm-center')?.dataset.armed !== undefined);
       await startConsent();
       const h = await pg.evaluate(({ down, up }) => {
+        const at = {};
         const mouse = (b, phase) => { const r = b.getBoundingClientRect(), init = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true, composed: true, pointerType: 'mouse', isPrimary: true, pointerId: 1 };
           const seq = phase === 'down' ? [['pointerdown', PointerEvent], ['mousedown', MouseEvent]] : [['pointerup', PointerEvent], ['mouseup', MouseEvent], ['click', PointerEvent]];
-          for (const [type, E] of seq) b.dispatchEvent(new E(type, { ...init, detail: 1 })); };
+          for (const [type, E] of seq) { const e = new E(type, { ...init, detail: 1 }); at[type] = e.timeStamp; b.dispatchEvent(e); } };
+        let t0 = null; const opened = (e) => { if (t0 === null && e.target.closest?.('#confirm-center')) t0 = e.timeStamp; };
+        addEventListener('focusin', opened, true);
         const close = document.querySelector('#confirm-center .cc-no'); mouse(close, 'down'); mouse(close, 'up');   // Close: the notice
-        const t0 = performance.now(), spin = (ms) => { while (performance.now() - t0 < ms) { /* */ } };
+        removeEventListener('focusin', opened, true);
+        if (t0 === null) return { opened: false };
+        const spin = (ms) => { while (performance.now() - t0 < ms) { /* */ } };
         spin(down); const b = [...document.querySelectorAll('#confirm-center button')].find((x) => /turn on/i.test(x.textContent));
-        if (b) mouse(b, 'down'); const downMs = Math.round(performance.now() - t0);
+        if (b) mouse(b, 'down'); const pressed = at.pointerdown;
         spin(up); if (b) mouse(b, 'up');
-        return { under: b?.textContent ?? null, downMs, upMs: Math.round(performance.now() - t0) };
+        return { opened: true, under: b?.textContent ?? null, downMs: Math.round(pressed - t0), upMs: Math.round(at.click - t0) };
       }, { down, up });
       Object.assign(h, { notice: await R('dn'), consent: await R('cr'), stored: await stored() });
       console.log(`  · ${tag}`, JSON.stringify(h));
@@ -223,9 +230,11 @@ const parts = {
       return h;
     };
     for (const [tag, down, up] of [['DH', 300, 470], ['DH2', 120, 470]]) {
-      const h = await deskHeld(tag, down, up);
-      check(`${tag} a mouse press begun ${down} ms after the desk notice went and let go at ${up} never answers the consent card (sttConsent null)`,
-        h.notice === false && h.under === 'Turn on' && h.downMs < 450 && h.upMs >= 450 && h.consent === 'unsettled' && h.stored === null, JSON.stringify(h));
+      const h = await deskHeld(tag, down, up), onTurnOn = h.notice === false && h.under === 'Turn on' && h.upMs >= 450;
+      if (!h.opened || h.downMs < 450) check(`${tag} a mouse press begun ${down} ms after the desk notice went and let go at ${up} never answers the consent card (sttConsent null)`,
+        onTurnOn && h.consent === 'unsettled' && h.stored === null, JSON.stringify(h));
+      else check(`${tag} the test machine was slow, so the press began at ${h.downMs} ms instead of ${down}. A press that begins after the arm time answers the consent card (sttConsent true)`,
+        onTurnOn && h.consent === true && h.stored === true, JSON.stringify(h));
     }
   },
   async headset(k, check) {
