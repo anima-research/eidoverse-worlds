@@ -15,9 +15,11 @@ const O = world.origin, K = encodeURIComponent(world.key);
 const SHOT = process.env.SHOT ?? join(tmpdir(), 'lite-banner.png');
 let fail = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.log(`  ${c ? '✓' : '✗'} ${n}${d ? ' — ' + d : ''}`); };
 // windows-latest's headless WebGPU drops a full client's device; launchBrowser's contexts are seeded at gpulost.js's stop
-// rule, so the page stays (no reload) and says so with its 'graphics lost' chip. The page errors that count: the headless
-// GPU noise is dropped only once the page lost its device (gpu-noise.ts)
-const realErrs = async (p, errs) => { const { real, gpuGone, dropped } = await beyondGpuNoise(errs, (x) => p.evaluate(x)); return { real, d: JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }).slice(0, 300) }; };
+// rule, so the page stays (no reload) and says so with its 'graphics lost' chip. The page errors that count: all but the headless
+// GPU noise, dropped only once the page lost its device (gpu-noise.ts). The last line sums what was dropped, as the other
+// probes' notes say it: the only line run.ts prints of a passing suite
+let noiseDropped = 0;
+const realErrs = async (p, errs) => { const { real, gpuGone, dropped } = await beyondGpuNoise(errs, (x) => p.evaluate(x)); noiseDropped += dropped; return { real, d: JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }).slice(0, 300) }; };
 // Windows: windows-latest gives a page no WebGL 2, so the full client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser: b } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 // two painted frames: a layout that follows a resize or a ResizeObserver has run
@@ -208,4 +210,5 @@ try {
     { const e = await realErrs(p, errs); ok('no page errors on the desktop retry (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
   }
 } catch (e) { fail++; console.log('PROBE FAILED', e.message); } finally { await b.close(); await world.close(); }
-console.log(fail ? `${fail} failed` : 'all green'); process.exit(fail ? 1 : 0);
+const noiseNote = noiseDropped ? ` · GPU noise: ${noiseDropped} dropped, gpuGone true` : '';   // a page drops noise only once gone (realErrors)
+console.log(fail ? `${fail} failed${noiseNote}` : `all green${noiseNote}`); process.exit(fail ? 1 : 0);
