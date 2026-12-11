@@ -121,6 +121,7 @@ const V = await import(TREE + "shared/video.js").catch(none);
 const VS = await import(TREE + "server/videosources.ts").catch(none);
 const ES = await import(TREE + "shared/editschema.js").catch(none);
 const CO = await import(TREE + "shared/components.js").catch(none);
+const CS = await import(TREE + "shared/protocol/componentspec.js").catch(none);
 const root = scratch("vid");
 
 function openWorld(name: string) {
@@ -315,6 +316,13 @@ const cases: Case[] = [
     good: (o) => o.set === "ok" && o.pub === "ok" && o.made === "ok" && o.copied?.source === "solstice" && o.copied.description === "the solstice stage" },
 
   // ---------------- B: the broker ----------------
+  { id: "M13", what: "the inspector offers what the door takes: its near and radius sliders stop at the spec's caps (Hesperus, #332 in-shape 4)", run() {
+      const sc = ES?.inspectSchema?.({ model: "crate", pos: [0, 0, 0], video: { source: "solstice" } }, "thing", { box: [[-0.3, 0, -0.3], [0.3, 0.6, 0.3]], parts: [] });
+      const g = sc?.groups?.find?.((x) => x.group === "video");
+      const max = Object.fromEntries((g?.fields ?? []).filter((f) => f.k === "near" || f.k === "radius").map((f) => [f.k, f.max]));
+      const spec = CS?.COMPONENTS?.video?.ranges ?? {};
+      return { max, spec: { near: spec.near?.max, radius: spec.radius?.max }, clamp: V?.normalizeVideo?.({ source: "solstice", radius: 150 })?.video?.radius }; },
+    good: (o) => o.max.near === o.spec.near && o.max.radius === o.spec.radius && o.spec.radius === 100 && o.clamp === o.spec.radius },
   { id: "B1", what: "the registry: a credential inside a URL, a bad id, an api without a path, a non-http WHEP are dropped by id; a good entry is admitted", run() {
       const { sources, dropped } = VS.parseRegistry?.({ sources: { solstice: { whep: `${APP}/screen/whep`, api: APP, path: "screen" },
         "creds-in-url": { whep: "http://user:pw@host/screen/whep" }, "Bad.Id": { whep: `${APP}/x/whep` }, "no-path": { whep: `${APP}/x/whep`, api: APP }, "rtmp-src": { whep: "rtmp://host/screen" } } }) ?? {};
