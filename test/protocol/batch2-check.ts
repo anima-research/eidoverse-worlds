@@ -133,7 +133,7 @@ const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `re
 const comp = (s: any, id: string, c: string) => s.w().state().entities[id]?.c[c];
 function cast(s: any) {
   s.call("olive", "create-world", { title: s.name });
-  for (const [who, role] of [["bob", "builder"], ["vic", "member"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
+  for (const [who, role] of [["bob", "builder"], ["vic", "basic"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
 const IMG = "store/images/0123456789abcdef.png", AUD = "store/audio/0123456789abcdef.ogg";
 const ZWJ = "👨‍👩‍👧‍👦";
@@ -396,7 +396,7 @@ const cases: Case[] = [
       const people = CR.creditsOf?.(s.entries(), "lamp") ?? null;
       return { people: people?.map((p: any) => [p.by, p.did.map((d: any) => `${d.what}${d.n > 1 ? ` ×${d.n}` : ""}`)]) }; },
     good: (o) => JSON.stringify(o.people) === JSON.stringify([["bob", ["made it"]], ["ann", ["moved it", "lit it"]]]) },
-  { id: "C2", what: "creditsOf: vic's refused set (a visitor) never counts", run(s) { cast(s);
+  { id: "C2", what: "creditsOf: vic's refused set (a basic-role participant) never counts", run(s) { cast(s);
       s.call("bob", "create", { id: "lamp", components: { label: "lamp", transform: { pos: [0, 0, 0] } } });
       const r = s.call("vic", "set", { id: "lamp", component: "label", value: "mine" });
       const people = CR.creditsOf?.(s.entries(), "lamp") ?? null;

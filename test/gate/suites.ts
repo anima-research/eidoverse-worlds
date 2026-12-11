@@ -132,7 +132,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["oneshot", "protocol/oneshot-check.ts", 1],   // Mica 11-05: a one-shot world.ts child (the server's owner lookup and upgrade) is framed; a post-answer stall is bounded forced cleanup, a handle, a partial frame or a descendant refused
   ["version-route", "client/version-route-test.ts", 1],   // its own suite, not client-tools' 15 s import-only run: a kill there left its nonces (#260 review)
   ["migrate-identities", "protocol/migrate-identities-check.ts", 1],   // migrate-identities.ts: one id per person everywhere (actors, role keys, say.to, capability, sponsor, the moderator log), a gate that reads the two logs side by side, refused twice
-  ["oldworlds", "server/oldworlds-test.ts", 1], // owner 10-15: an old-format world is found and named at boot (the exact translate command), and a visitor is told in plain words
+  ["oldworlds", "server/oldworlds-test.ts", 1], // owner 10-15: an old-format world is found and named at boot (the exact translate command), and a participant is told in plain words
   ["browser", "protocol/browser-check.ts", 1],   // the shared core imported by headless Chromium, byte-for-byte with bun
   ["descriptors", "shared/descriptor-defaults-test.ts", 1], // C5 (DEBT 10-12 #3a): every record and inspector default is the registry's, through the editor translation
   ["schema-layers", "shared/schema-layers-test.ts", 1], // one description per component field (componentspec.js): the inspector, the door's refusals and limitsOf all read it
@@ -265,6 +265,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["confirmcenter", "client/confirmcenter-test.ts", 1], // bot #213: an interrupting ask answers the open centre card with ITS cancel (false / null / its own)
   ["voiceconsent", "client/voiceconsent-test.mjs", 1], // speech-to-text consent: one withdrawn in another tab is withdrawn here (the recognizer told)
   ["rolespanels-access", "client/rolespanels-access-test.ts", 1], // 333-cm a1/a2: a two-write door is one {requests} batch; the newcomer warning reads default-role.can
+  ["people-menu", "client/people-menu-test.ts", 1], // #448 bot 3: the desktop person menu dims its rank line by id, never by wording
   ["groundpanel", "client/groundpanel-test.ts", 1], // 333-cm a6/a7: grow never sends a delete; a palette missing a grass dial says so instead of throwing
   ["editquad", "client/editquad-test.ts", 1], // 333-cm a9: the edit quad offers a padlock only where the viewer may lift it (r.lockable), and faces a range as the desktop does
   ["windows-guard", "client/windows-guard-test.ts", 1], // bot #578/#579: windows.js loads where storage throws; the painted min-width yields to a narrow viewport
@@ -290,7 +291,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["agenttools", "protocol/agenttools-check.ts", 1], // the agent's tools on a real server (tools audit 10-07): move walks the authority's body (walls), create {from}, a refused shove is an error, MCP annotations, look points at real tools
   ["look", "mcpl/look-test.ts", 1], // look says which way each person faces, from pose.yaw (#225)
   ["presence", "protocol/presence-check.ts", 1], // security pass 3 H2: no one shows under another account's name; puppet/bodydrag/typing reach the identity named; a whisper reaches nobody (removed)
-  ["modhole", "protocol/modhole-check.ts", 1],   // security pass 3: nothing a world sends runs as code in a visitor's browser; EW.mods.put/run need your hand
+  ["modhole", "protocol/modhole-check.ts", 1],   // security pass 3: nothing a world sends runs as code in a participant's browser; EW.mods.put/run need your hand
   ["xss-probe", "protocol/xss-probe.ts", 1],     // security pass 3 H1 in headless Chromium: a hostile display name is text everywhere; the page's CSP refuses inline script and lets the client run
   ["pretrans", "protocol/pretrans-check.ts", 1], // review 10-07 "protocol shape": the edges the Commons translation makes permanent (names, defaults, ids, refs, governance, models, privacy)
   ["soundclock", "protocol/soundclock-check.ts", 1], // a sound's shared playhead is on the server's clock (serverNow), never Date.now

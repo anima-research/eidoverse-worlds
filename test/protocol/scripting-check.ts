@@ -40,7 +40,7 @@ const cases: Case[] = [
   { id: "K2", what: "greeter: two arrivals get two greetings; its count lives in a component and carries between events", run() {
       if (!RUN) return { absent: true };
       return RUN.runEvents(example("greeter.js"), { self: "sign", knobs: { greeting: "welcome to the meadow" }, events: [{ on: "enter", by: "you" }, { on: "enter", by: "kit" }] }); },
-    good: (o) => JSON.stringify(o.says) === JSON.stringify(["welcome to the meadow, you — you are visitor #1", "welcome to the meadow, kit — you are visitor #2"]) && o.state?.sign?.["example.org/greeter"]?.met === 2 && o.failed.length === 0 },
+    good: (o) => JSON.stringify(o.says) === JSON.stringify(["welcome to the meadow, you — you are arrival #1", "welcome to the meadow, kit — you are arrival #2"]) && o.state?.sign?.["example.org/greeter"]?.met === 2 && o.failed.length === 0 },
   { id: "K3", what: "bellkeeper: a ring swings the bell (pendulum), says who rang it, and world.use()s the lamp it names; another action does nothing", run() {
       if (!RUN) return { absent: true };
       return RUN.runEvents(example("bellkeeper.js"), { self: "bell1", knobs: { period: 2, note: "the bell tolls", lamp: "lamp1" }, events: [{ on: "use", action: "ring", by: "you" }, { on: "use", action: "kick", by: "you" }] }); },

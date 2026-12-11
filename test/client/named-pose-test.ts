@@ -222,7 +222,7 @@ async function wirePart() {
       const owner: any = await agent(`headless-${r.name}`);
       owner.bodyBoneNames = ["Hip", "Spine02", "Head", ...WING_BONES];
       owner.loadBodyBones = async () => owner.bodyBoneNames;
-      owner.myRights = { role: "member", fly: false };
+      owner.myRights = { role: "basic", fly: false };
       await r.headless.strike(owner);
       owner.tick();
       await settle(() => sampleOf(peer, owner.name)?.poses?.includes(r.name), `${r.name} headless strike`);
@@ -330,7 +330,7 @@ async function browserOwnerPart() {
   const mybody: any = await import("../../client/lib/player/mybody.js");
   let owner: any = body(WING_BONES);
   controller.setMeHook(() => owner);
-  controller.setRightsHook(() => ({ role: "member", can: [] }));
+  controller.setRightsHook(() => ({ role: "basic", can: [] }));
   controller.armFlight(WING_BONES, "owner");
   const sent: string[] = [];
   netmod.net.joined = true;
@@ -389,7 +389,7 @@ async function browserOwnerPart() {
   pressG();
   check("G on a winged body folds again", controller.folded() === true && /wings folded/.test(hints.at(-1) ?? ""), hints.at(-1));
   pressG();   // open the winged body's wings again, so F may take off
-  controller.setRightsHook(() => ({ role: "member", fly: true }));   // as main.js wires it, before the body is armed
+  controller.setRightsHook(() => ({ role: "basic", fly: true }));   // as main.js wires it, before the body is armed
   controller.armFlight(WING_BONES, "owner");
   bus.emit("key", { code: "KeyF", repeat: false });
   const up = controller.flying();

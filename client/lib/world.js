@@ -321,7 +321,7 @@ export function applyAssetState(args) {
 /** Mirror one role record so the UI can say what someone is here. Enforcement is the server's (`your-rights`). */
 export function applyGrantState(id, rec) {
   if (!rec) { worldRoles.delete(id); bus.emit('roles', { id, role: null }); return; }
-  worldRoles.set(id, { role: rec.role ?? 'member', gen: rec.can?.generate === true, fly: rec.can?.fly === true || Boolean(rec.fly) });
+  worldRoles.set(id, { role: rec.role ?? 'basic', gen: rec.can?.generate === true, fly: rec.can?.fly === true || Boolean(rec.fly) });
   bus.emit('roles', { id, ...worldRoles.get(id) });
 }
 

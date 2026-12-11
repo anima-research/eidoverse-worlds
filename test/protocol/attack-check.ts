@@ -24,14 +24,14 @@ function session(d, name) {
 }
 const ok = (r) => r?.ok === true, crashed = (r) => !!r?.crashed, refused = (r) => r?.ok === false;
 const show = (r) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `refused ${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 90)}`);
-// a world: owner olive, builder bob, member vic (zed is a stranger)
+// a world: owner olive, builder bob, vic (basic role) (zed is a stranger)
 function cast(s) {
   s.call("olive", "create-world", { title: s.name });
   s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
-  s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+  s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   // these attacks are set in a world whose strangers can't build: since R 10-21 a NEW world's newcomers build (starter
-  // config), so the cast gates newcomers to member, as an owner would
-  s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "member" } });
+  // config), so the cast gates newcomers to basic, as an owner would
+  s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "basic" } });
 }
 const look = (s, id) => s.call("olive", "inspect", { id });
 
@@ -51,7 +51,7 @@ const attacks = [
       s.call("bob", "create", { id: "statue", model: "crate", place: { at: [2, 2] } }); s.call("olive", "set", { id: "statue", component: "lock", value: true });
       return { open: s.call("bob", "set", { id: "statue", component: "motion", value: { type: "spin" } }), move: s.call("bob", "set", { id: "statue", component: "transform", value: { pos: [0, 0, 0] } }) }; },
     baseBad: (o) => ok(o.open), nowGood: (o) => o.open.refused?.code === "locked" && o.move.refused?.code === "locked" },
-  { id: "H1d", what: "one change, two answers: `placer` refused by set, written by a visitor's use", run(s) { cast(s);
+  { id: "H1d", what: "one change, two answers: `placer` refused by set, written by a basic-role participant's use", run(s) { cast(s);
       s.call("bob", "create", { id: "bell", model: "bell", place: { at: [1, 1] } });
       const direct = s.call("bob", "set", { id: "bell", component: "placer", value: { who: "olive" } });
       s.call("bob", "set", { id: "bell", component: "reactions", value: { ring: { kind: "set", component: "placer", value: { who: "olive" } } } });
@@ -71,29 +71,29 @@ const attacks = [
   { id: "H1f", what: "a handler outlives its author's rights (bob demoted, vic still uses bob's handler on a thing bob can't touch now)", run(s) { cast(s);
       s.call("bob", "create", { id: "lever", model: "crate", place: { at: [4, 0] } });
       s.call("bob", "set", { id: "lever", component: "reactions", value: { yank: { kind: "set", component: "label", value: "yanked" } } });
-      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
       return { bobSet: s.call("bob", "set", { id: "lever", component: "label", value: "mine" }), attack: s.call("vic", "use", { id: "lever", action: "yank" }) }; },
     baseBad: (o) => refused(o.bobSet) && ok(o.attack), nowGood: (o) => refused(o.bobSet) && o.attack.refused?.code === "rights" },
   { id: "H1g", what: "undo ignores rank and locks: demoted bob undoes his move of a crate olive has since locked", run(s) { cast(s);
       s.call("bob", "create", { id: "crate-1", model: "crate", place: { at: [0, 0] } }); s.call("bob", "set", { id: "crate-1", component: "transform", value: { pos: [3, 0, 3] } });
-      s.call("olive", "set", { id: "crate-1", component: "lock", value: true }); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+      s.call("olive", "set", { id: "crate-1", component: "lock", value: true }); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
       const set = s.call("bob", "set", { id: "crate-1", component: "transform", value: { pos: [0, 0, 0] } });
       return { set, attack: s.call("bob", "undo", {}), pos: look(s, "crate-1").components?.transform?.pos }; },
     baseBad: (o) => refused(o.set) && ok(o.attack), nowGood: (o) => refused(o.set) && ["rights", "locked"].includes(o.attack.refused?.code) && JSON.stringify(o.pos) === "[3,0,3]" },
   { id: "H1h", what: "put checks the lock again, not only at grab: a lock set while it is held refuses the put (time-of-check/time-of-use; H1h2/H1h3 split rank out)", run(s) { cast(s);
-      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); const grab = s.call("vic", "grab", { id: "ball" });
       s.call("olive", "set", { id: "ball", component: "lock", value: true });
       return { grab, attack: s.call("vic", "put", { id: "ball" }), pos: look(s, "ball").components?.transform?.pos }; },
     baseBad: (o) => ok(o.grab) && ok(o.attack), nowGood: (o) => ok(o.grab) && refused(o.attack) && JSON.stringify(o.pos) === "[0,0,0]" },
-  { id: "H1h2", what: "…the same, split: only the role changes between grab and put (a builder holding a builder-only ball is demoted to member)", run(s) { cast(s);
+  { id: "H1h2", what: "…the same, split: only the role changes between grab and put (a builder holding a builder-only ball is demoted to basic)", run(s) { cast(s);
       s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "builder" } });
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "builder" } }, place: { at: [0, 0] } });
-      s.call("vic", "move", { to: [0, 0, 0.5] }); s.call("vic", "grab", { id: "ball" }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+      s.call("vic", "move", { to: [0, 0, 0.5] }); s.call("vic", "grab", { id: "ball" }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
       return { attack: s.call("vic", "put", { id: "ball" }) }; },
     baseBad: (o) => ok(o.attack), nowGood: (o) => o.attack.refused?.code === "rights" },
   { id: "H1h3", what: "…and only the lock changes between grab and put", run(s) { cast(s);
-      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); s.call("vic", "grab", { id: "ball" }); s.call("olive", "set", { id: "ball", component: "lock", value: true });
       return { attack: s.call("vic", "put", { id: "ball" }) }; },
     baseBad: (o) => ok(o.attack), nowGood: (o) => o.attack.refused?.code === "locked" },
@@ -104,7 +104,7 @@ const attacks = [
       return { attack: s.call("bob", "create", { from: hash, id: "@x/../y" }), dry, wrote }; },
     baseBad: (o) => ok(o.attack) && o.wrote > 0, nowGood: (o) => o.attack.refused?.code === "shape" && ok(o.dry) && o.wrote === 0 },
   { id: "L1low", what: "put of a thing that was deleted while held (an unhandled 500)", run(s) { cast(s);
-      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); const grab = s.call("vic", "grab", { id: "ball" }); s.call("olive", "delete", { id: "ball" });
       return { grab, attack: s.call("vic", "put", { id: "ball" }) }; },
     baseBad: (o) => crashed(o.attack), nowGood: (o) => ok(o.grab) && o.attack.refused?.code === "gone" }, // the hold is asserted: gripOf says gone with or without one
@@ -118,7 +118,7 @@ const attacks = [
   { id: "H4b", what: "@world deleted outright by its owner", run(s) { cast(s);
       return { attack: s.call("olive", "delete", { id: "@world" }), after: s.call("olive", "look", {}), bobBuild: s.call("bob", "create", { model: "crate", place: { at: [1, 1] } }) }; },
     baseBad: (o) => ok(o.attack) && refused(o.bobBuild), nowGood: (o) => o.attack.refused?.code === "world" && ok(o.bobBuild) },
-  { id: "H4c", what: "open by absence: the only owner removes her role; then a stranger and a declared member can build", run(s) { cast(s);
+  { id: "H4c", what: "open by absence: the only owner removes her role; then a stranger and a declared basic-role participant can build", run(s) { cast(s);
       const attack = s.call("olive", "delete", { id: "@world", component: "roles:olive" });
       return { attack, zed: s.call("zed", "create", { model: "crate", place: { at: [2, 2] } }), vic: s.call("vic", "create", { model: "crate", place: { at: [3, 3] } }) }; },
     baseBad: (o) => ok(o.attack) && ok(o.zed) && ok(o.vic), nowGood: (o) => o.attack.refused?.code === "last-owner" && refused(o.zed) && refused(o.vic) },
@@ -144,20 +144,20 @@ const attacks = [
   // PROTOCOL §7a, "Revoke and the past": taking a permission away stops future acts, an undo through a handler included
   { id: "L7b", what: "undoing your own use through a handler whose who no longer admits you is refused", run(s) { cast(s);
       s.call("bob", "create", { id: "lever", model: "crate", place: { at: [-3, 3] } });
-      s.call("bob", "set", { id: "lever", component: "reactions", value: { yank: { kind: "set", component: "label", value: "yanked", who: "member" } } });
+      s.call("bob", "set", { id: "lever", component: "reactions", value: { yank: { kind: "set", component: "label", value: "yanked", who: "basic" } } });
       const use = s.call("vic", "use", { id: "lever", action: "yank" });
       const raise = s.call("bob", "set", { id: "lever", component: "reactions", value: { yank: { kind: "set", component: "label", value: "yanked", who: "builder" } } });
       return { use, raise, attack: s.call("vic", "undo", {}) }; },
     baseBad: () => true, nowGood: (o) => ok(o.use) && ok(o.raise) && o.attack.refused?.code === "rights" },
 ];
 
-// A world whose log names no owner (an import, a hand-edited log): nobody is above visitor, whatever roles say.
+// A world whose log names no owner (an import, a hand-edited log): nobody is above the basic role, whatever roles say.
 function ownerless(d) {
   const name = "atk-ownerless"; for (const f of [`${name}.jsonl`, `${name}.presence.json`]) fs.rmSync(`${d.root}worlds/${f}`, { force: true });
   const s = session(d, name); s.call("olive", "create-world", { title: name }); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
   // rewrite the log so that olive's owner role was never there (same entries otherwise)
   const p = `${d.root}worlds/${name}.jsonl`; const lines = fs.readFileSync(p, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-  for (const e of lines) { for (const o of [e.args, ...(e.args?.requests ?? []).map((x) => x.args), e.body, ...(e.body?.ops ?? [])]) if (o) { if (o.components) delete o.components["roles:olive"]; if ((o.component ?? o.comp) === "roles:olive") { o.value = { role: "member" }; } } }
+  for (const e of lines) { for (const o of [e.args, ...(e.args?.requests ?? []).map((x) => x.args), e.body, ...(e.body?.ops ?? [])]) if (o) { if (o.components) delete o.components["roles:olive"]; if ((o.component ?? o.comp) === "roles:olive") { o.value = { role: "basic" }; } } }
   fs.writeFileSync(p, lines.map((e) => JSON.stringify(e)).join("\n") + "\n");
   return { bob: s.call("bob", "create", { model: "crate", place: { at: [1, 1] } }), zed: s.call("zed", "create", { model: "crate", place: { at: [2, 2] } }) };
 }
@@ -169,7 +169,7 @@ attacks.push({ id: "H4f", what: "a log with no owner at all: roles:bob says buil
 function physLog(d) {
   const s = session(d, "atk-phys"); clock.t = 1800000000000;
   s.call("rowan", "create-world", { title: "p" }); s.call("rowan", "set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } });
-  s.call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+  s.call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
   s.call("rowan", "move", { to: [0, 0, -0.5] }); s.call("rowan", "grab", { id: "ball" }); s.call("rowan", "throw", { id: "ball", v: [0, 2, 3] });
   clock.t += 6000; s.call("rowan", "wait", {});
   return s.world();

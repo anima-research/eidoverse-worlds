@@ -162,7 +162,7 @@ export function txnRefusal(o) {
 // lets the WHOLE body of a request, say or physics entry be purged, so every such read goes through readback(): the body, or
 // null when it is purged — named by a purge entry later in the log (the authority's in-memory entry still holds it), or
 // already rewritten to its {commitment} stub on disk. Null is UNKNOWN, and each reader says what unknown means for it (never
-// "the default": a purged cause act must not make an owner's chosen build look stamped, or a handler's write the visitor's).
+// "the default": a purged cause act must not make an owner's chosen build look stamped, or a handler's write the participant's).
 const purgeIx = new WeakMap();
 /** Seed the purge index for a log whose first n lines hold no purge (server/foldviews.ts). */
 export const seedPurgedSeqs = (w, n) => { purgeIx.set(w.entries, { n, seqs: new Set() }); };
