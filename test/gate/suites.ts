@@ -539,6 +539,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["object-lod", "server/object-lod-test.ts", 1], // object LODs: the recipe in the URL and filename, the library sweep, no encoder sparing geometry work, and a recipe pull under a running sequencer (on an engineCopy) can't pin
   ["seat-lifecycle", "server/seat-lifecycle-test.ts", 1], // #101's matrix on a real sequencer and WorldAgent: profile verdicts, the proposal door, countersign at a reviewed revision, a legacy and a surface seat (socket children), live invalidation; reads the library's rigs
   ["name-snowball", "client/name-snowball-test.ts", 1], // #221: a renderer's or spectator's stored name never grows its transport prefix: nameFromJoinAck, and net.js onSnapshot calling it (fresh process per page load)
+  ["presence-clock", "client/presence-clock-test.ts", 1], // the present/away clock (presence.js): coming back to the tab counts as input
 ];
 
 // ---- lanes ----
