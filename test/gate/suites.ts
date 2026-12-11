@@ -541,6 +541,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["name-snowball", "client/name-snowball-test.ts", 1], // #221: a renderer's or spectator's stored name never grows its transport prefix: nameFromJoinAck, and net.js onSnapshot calling it (fresh process per page load)
   ["presence-clock", "client/presence-clock-test.ts", 1], // the present/away clock (presence.js): coming back to the tab counts as input
   ["eidoindex-store", "server/eidoindex-store-test.ts", 1], // a store/ blob's original is found on every rung /library serves it from, minus patches (the translator kept library store/ models unaddressed)
+  ["render-census", "client/render-census-test.mjs", 1], // the XR render census counts only while presenting; a session starts from zero and reports its tail at the end
 ];
 
 // ---- lanes ----
