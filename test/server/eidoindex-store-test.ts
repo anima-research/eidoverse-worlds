@@ -3,7 +3,7 @@
 // (server/eidoindex.ts) looked only in the overlay, so a translated world kept library store/ models as plain paths
 // ("no bytes on this host") although the server served them.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/eidoindex-store-test.ts
-// Mutations (each must go red): the rungs swapped; the patch rung added.
+// Mutations (each must go red): the rungs swapped; the patch rung added; ".." refused anywhere in the name.
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +22,7 @@ writeFileSync(join(lib, inLib.rel), inLib.bytes);
 writeFileSync(join(opt, inOpt.rel), inOpt.bytes);
 writeFileSync(join(opt, both.rel), both.bytes); writeFileSync(join(lib, both.rel), "glTF a different copy");
 const onlyPatched = blob("glTF patched only"); writeFileSync(join(patch, onlyPatched.rel), onlyPatched.bytes);
+mkdirSync(join(lib, "models"), { recursive: true }); writeFileSync(join(lib, "models", "robot..v2.glb"), "glTF a name with two dots");
 
 try {
   const { originalOf, contentAddressOf, storeNameMatches } = await import("../../server/eidoindex.ts");
@@ -34,6 +35,8 @@ try {
   check("the overlay outranks the library, as on /library", originalOf(both.rel) === join(opt, both.rel), String(originalOf(both.rel)));
   check("a patched copy is never taken for an original", originalOf(onlyPatched.rel) === null, String(originalOf(onlyPatched.rel)));
   check("a missing blob is still null", originalOf("store/0000000000000000.glb") === null);
+  check("\"..\" inside a name is a name (robot..v2.glb), as /library reads it (libfile.ts)", originalOf("models/robot..v2.glb") === join(lib, "models/robot..v2.glb"), String(originalOf("models/robot..v2.glb")));
+  check("…while a \"..\" segment is still refused", originalOf("models/../../x.glb") === null && originalOf("store/../store/" + inLib.rel.slice(6)) === null);
 } finally { rmSync(root, { recursive: true, force: true }); }
 console.log(`${tally.passed} passed, ${tally.failed} failed`);
 process.exit(tally.failed ? 1 : 0);
