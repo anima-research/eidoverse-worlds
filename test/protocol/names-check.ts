@@ -85,7 +85,7 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   // two guards refuse a station's pose: its fields (sockbody's unknown key) and its dropped entry (checks.js); both go (G4-151)
   ["the station takes pose again", "shared/protocol/componentspec.js", [
     ["station:   { on: \"thing\", fields: { action: \"string\", anim: \"any\",", "station:   { on: \"thing\", fields: { action: \"string\", anim: \"any\", pose: \"any\","],
-    ["               dropped: { pose: \"the field is now named anim. The authority refuses a write of pose, so write anim instead. A stored pose keeps its name until the world's maintenance command renames it\" },\n", ""]], "", ["A5"]],
+    ["               dropped: { pose: \"the field is now named anim. The authority refuses a write of pose, so write anim instead. A stored pose is still read as anim, and an imported world is written with anim\" },\n", ""]], "", ["A5"]],
   ["the wire says wingsFolded", "shared/wingpresence.js", "return { poses: folded === true ? [WINGS_FOLDED] : [] };", "return { wingsFolded: folded === true };", ["A6"]],
   ["the old flag isn't read", "shared/wingpresence.js", "return typeof sample.wingsFolded === 'boolean' ? sample.wingsFolded : null;", "return null;", ["A6"]],
   ["the fence drops poses", "server/posecheck.ts", "if (\"poses\" in p) { const c = cleanPoses(p.poses); if (c) p.poses = c; else delete p.poses; }", "delete p.poses;", ["A6"]],
@@ -415,6 +415,13 @@ const cases: Case[] = [
       // (#376 review 1) and the spec's own words for the old spelling (what checks.js quotes when it refuses one) say it is
       // refused, not taken and stored
       && o.words.every((w: string) => /refuse[sd]/.test(w) && !/taken and stored/.test(w)) },
+  { id: "A2b", what: "…and nothing in the product sends a reader to the world's maintenance command (deleted 11-04: a stored old spelling is read by its reader, an imported world is written new): no registry entry, and no source file in shared/, server/, client/lib/ or mcpl/ (the Inspector's descriptors among them)", async run() {
+      const { COMPONENTS } = await import(TREE + "shared/protocol/componentspec.js");
+      const walk = (d: string): string[] => fs.readdirSync(TREE + d, { withFileTypes: true }).flatMap((e) => e.name === "node_modules" || e.name.startsWith(".") ? []
+        : e.isDirectory() ? walk(`${d}/${e.name}`) : /\.(js|mjs|ts)$/.test(e.name) ? [`${d}/${e.name}`] : []);
+      const files = ["shared", "server", "client/lib", "mcpl"].flatMap(walk).filter((f) => /maintenance command/.test(fs.readFileSync(TREE + f, "utf8")));
+      return [...Object.entries(COMPONENTS).filter(([, d]) => /maintenance command/.test(JSON.stringify(d))).map(([n]) => n), ...files]; },
+    good: (o) => Array.isArray(o) && o.length === 0 },
   { id: "A3", what: "…anim is an OPEN name: one the body doesn't know is admitted and held as the body's default (by size), never refused; a built-in one (torch) is held as named", async run(s) {
       s.call("olive", "create-world", { title: s.name }); s.call("olive", "create", { id: "cup", model: "book", place: { at: [0, 0] } });
       const r = s.call("olive", "set", { id: "cup", component: "grabbable", value: { anim: "juggle-overhand" } });

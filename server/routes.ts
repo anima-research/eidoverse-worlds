@@ -4,7 +4,7 @@ import { sfuDiag } from "./sfuadapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
 import { hexOfLibRel } from "../shared/eido.js";
 import { isReservedAnimName } from "../shared/animdefs.js";
-import { eidoFile, eidoRel } from "./eidoindex.ts";
+import { eidoFile, eidoRel, originalRung } from "./eidoindex.ts";
 import { randomBytes } from "node:crypto";
 import { agentGuideResponse } from "./briefing.ts";
 import { creditsFor } from "../shared/libcredits.js";
@@ -269,7 +269,7 @@ function servedGlbPath(rel: string): { path: string; as: "patched copy" | "KTX2 
   }
   const o = join(OPT_DIR, rel);
   if (existsSync(o)) return { path: o, as: "optimized copy" };
-  return { path: rel.startsWith("store/") ? join(OPT_DIR, rel) : join(LIBRARY_DIR, rel), as: "original" };
+  return { path: join(originalRung(rel) ?? LIBRARY_DIR, rel), as: "original" };
 }
 const perfPair = (rel: string, original: string) => {
   const s = servedGlbPath(rel);
@@ -853,8 +853,7 @@ const ROUTES: Route[] = [
       if (url.searchParams.get("native") === "1" && /\.(glb|vrm)$/i.test(rel)) {
         const patched = normalize(join(PATCH_DIR, rel));
         if (patched.startsWith(PATCH_DIR + sep) && existsSync(patched)) return serveFrom(PATCH_DIR, rel, true, req, versioned);
-        if (rel.startsWith("store/")) return serveFrom(OPT_DIR, rel, true, req, true);
-        return serveFrom(LIBRARY_DIR, rel, true, req, versioned);
+        return serveFrom(originalRung(rel) ?? LIBRARY_DIR, rel, true, req, versioned);   // after a deliberate patch, the original
       }
       {
         const p = normalize(join(PATCH_DIR, rel));

@@ -692,6 +692,9 @@ doesn't pay for its time (nissa, 2026-12-02).
 | object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
 | seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | EIDOVERSE_DIR | 16 s | 180 s |
 | name-snowball | main | `test/client/name-snowball-test.ts` | bun | 0.3 s | 180 s |
+| presence-clock | main | `test/client/presence-clock-test.ts` | bun | 0.3 s | 180 s |
+| eidoindex-store | main | `test/server/eidoindex-store-test.ts` | bun | 0.3 s | 180 s |
+| render-census | main | `test/client/render-census-test.mjs` | bun | 0.3 s | 180 s |
 | typing-mcpl | main | `test/server/typing-mcpl-test.ts` | bun | ? | 300 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 90 s | 450 s |

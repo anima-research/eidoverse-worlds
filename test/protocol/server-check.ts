@@ -232,13 +232,13 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
     const cn = await ya.req("create", { id: "yawnull", model: "test/cup.glb", at: { pos: [-5, 0, -5], yaw: null } }); await pause("a refused yaw has had its chance to land in the log (it must not)", 150);
     ok(yawRefusal(cn) && !IDS.map.has("yawnull"), "SY3 create {at: {yaw: null}} is refused as shape, the reason naming yaw (nothing minted)", cn);
     ok(onlyRefused(n0) && Object.keys(ents()).sort().join() === ids0, "SY3 …and the log gains no change entry: no thing exists that didn't before", WL().slice(n0)); }
-  // a copy's at reaches bareYaw itself (plain create's at has its own number check, authority/writes.js createAt): the door #324 changed
+  // a copy's at and a plain create's at share one shape check (authority/blueprints.js checkAtObject)
   const cp = await ya.req("create", { from: "yawbox", at: { pos: [-6, 0, -6], yaw: 0.3 } });
   const cpId = cp.notes?.find((n: any) => n.copied)?.as;
   ok(cp.ok && turned(ents()[cpId]?.c.transform?.q, 0.3), "SY4 create {from, at: {yaw: 0.3}} is accepted and the copy stands turned 0.3 rad", [cp.refused ?? cp.notes, ents()[cpId]?.c.transform]);
   { const n0 = WL().length, ids0 = Object.keys(ents()).sort().join();
     const cn = await ya.req("create", { from: "yawbox", at: { pos: [-7, 0, -7], yaw: null } }); await pause("a refused yaw has had its chance to land in the log (it must not)", 150);
-    ok(yawRefusal(cn) && /must be a number/.test(cn.refused?.reason ?? ""), "SY5 create {from, at: {yaw: null}} is refused as shape: yaw must be a number (never coerced to 0)", cn);
+    ok(yawRefusal(cn) && /yaw is a number/.test(cn.refused?.reason ?? ""), "SY5 create {from, at: {yaw: null}} is refused as shape: yaw is a number (never coerced to 0), as a plain create says it", cn);
     ok(onlyRefused(n0) && Object.keys(ents()).sort().join() === ids0, "SY5 …and the log gains no change entry: no copy exists", WL().slice(n0)); }
   { const n0 = WL().length, t0 = JSON.stringify(ents()[IDS.of("yawbox")]?.c.transform);
     const sn = await ya.req("set", { id: "yawbox", component: "transform", value: { yaw: null } }); await pause("a refused yaw has had its chance to land in the log (it must not)", 150);

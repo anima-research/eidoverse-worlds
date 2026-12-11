@@ -31,6 +31,11 @@ writeFileSync(join(root, "opt", "box%43.glb"), "opt-literal");
 mkdirSync(join(root, "patched", "eidoverse/assets/models"), { recursive: true });
 writeFileSync(join(models, "forked.glb"), "library-original");
 writeFileSync(join(root, "patched", "eidoverse/assets/models/forked.glb"), "patched-fork");
+// A store/ blob only the asset library's own store/ carries is served on ?native=1 too, as without it (overlay, then library)
+mkdirSync(join(lib, "store"), { recursive: true }); writeFileSync(join(lib, "store", "00c0ffee00c0ffee.glb"), "library-store");
+mkdirSync(join(root, "opt", "store"), { recursive: true }); writeFileSync(join(root, "opt", "store", "00beef0000beef00.glb"), "opt-store");
+// …and one both rungs hold with different bytes: the overlay's is the original, as on the plain request
+writeFileSync(join(root, "opt", "store", "00ab00ab00ab00ab.glb"), "opt-both"); writeFileSync(join(lib, "store", "00ab00ab00ab00ab.glb"), "lib-both");
 
 const run = await scratchSequencer("library-decode", {
   portFrom: 9780,
@@ -62,6 +67,10 @@ try {
   await expect("x%5c..%5c..%5clibrary-backup%5csecret.json", 403);
   await expect("eidoverse/assets/models/forked.glb", 200, "patched-fork");
   await expect("eidoverse/assets/models/forked.glb?native=1", 200, "patched-fork");
+  await expect("store/00c0ffee00c0ffee.glb", 200, "library-store");
+  await expect("store/00c0ffee00c0ffee.glb?native=1", 200, "library-store");
+  await expect("store/00beef0000beef00.glb?native=1", 200, "opt-store");
+  await expect("store/00ab00ab00ab00ab.glb?native=1", 200, "opt-both");
 } finally {
   await run.cleanup(tally.failed ? 1 : 0);
   rmSync(root, { recursive: true, force: true });
