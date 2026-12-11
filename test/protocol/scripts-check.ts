@@ -43,9 +43,9 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   // [name, file, find, replace, cases]; find may be [find, replace, file?][] for a gate held in two places
   ["install: scope within installer's rights", "authority/scripts.js", "if (need) refuse(\"rights\", `${at}'s scope reaches", "if (false) refuse(\"rights\", `${at}'s scope reaches", ["B1"]],
   ["sponsor's role NOW", "authority/scripts.js", "const need = lacks(w, st, cap.sponsor, op,", "const need = null && lacks(w, st, cap.sponsor, op,", ["B2", "B3", "B24"]],
-  ["scope narrowing", "authority/scripts.js", "if (!mine || (op.comp !== undefined && !inComps(cap.comps, op.comp))", "if (false && (!mine || (op.comp !== undefined && !inComps(cap.comps, op.comp)))", ["B4"]],
+  ["scope narrowing", "authority/scripts.js", "if (!mine || (op.comp !== undefined && !root && !inComps(cap.comps, op.comp))", "if (false && (!mine || (op.comp !== undefined && !root && !inComps(cap.comps, op.comp)))", ["B4"]],
   ["sponsor = latest write (not creator)", "authority/scripts.js", "const W = scriptWrites(w, id, key);\n  for (let k = 0; k < W.length; k++)", "const W = scriptWrites(w, id, key).slice(-1);\n  for (let k = 0; k < W.length; k++)", ["B18"]],
-  ["no-op elision", "authority/scriptrun.js", "const ops = SR.elide(st, SR.stampMotions(st, res.ops, now));", "const ops = SR.stampMotions(st, res.ops, now);", ["B16", "B5"]],
+  ["no-op elision", "authority/scriptrun.js", "const ops = SR.elide(st, SR.stampMotions(st, SR.stampRoots(res.ops, worldDeclares(w, OBJECT_ROOTS)), now));", "const ops = SR.stampMotions(st, SR.stampRoots(res.ops, worldDeclares(w, OBJECT_ROOTS)), now);", ["B16", "B5"]],
   ["timers sleep with nobody present", "authority/scriptrun.js", "if (!present && v.always !== true) { rt.sleepingSince ??= now;", "if (false) { rt.sleepingSince ??= now;", ["B5", "E4"]],
   ["world hourly budget", "authority/scriptrun.js", ": B.all + cost > cfg.budget ?", ": false ?", ["B6"]],
   ["sponsor's fair share", "authority/scriptrun.js", ": B.bySponsor + cost > B.share ?", ": false ?", ["B6b"]],
