@@ -701,6 +701,7 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
   for (const c of Object.values(out)) for (const [k, v] of Object.entries(c)) { const x = withoutAccounts(v); if (x !== v) c[k] = x; }
   for (const [id, c] of Object.entries(out)) { splitUnknown(c, col?.unknown && ((k, fields) => col.unknown.push({ component: k, id: dec(id) ?? id, fields, as: `${id} ${keyed("imported", k)}` }))); namespaceUnknown(c, ns); }
   for (const [id, c] of Object.entries(out)) { unscalePivot(id, c, adjust); toSpec(id, c, adjust); }
+  for (const [id, c] of Object.entries(out)) if (id !== "@world") c["object-root"] = {};   // every old thing is an object of its own (objects.js)
   return clone(out);
 }
 
@@ -777,7 +778,7 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
     if (Number.isInteger(e.ts)) { if (e.ts < lastTs) { e.ts = lastTs; stats.tsClamped = (stats.tsClamped ?? 0) + 1; } lastTs = e.ts; }
     const seq = out.length; out.push(e);
     if (e.kind === "genesis") world = worldIdOf(e);
-    if (e.kind === "change") for (const o of opsOf(e)) { const f = featureOfOp(o);   // v1 has no pieces: a translation never writes one, and must not without declaring it
+    if (e.kind === "change") for (const o of opsOf(e)) { const f = featureOfOp(o);   // a feature's component is written only where the translated genesis declares it
       if (f && !(out[0]?.body?.requires ?? []).includes(f)) throw new Error(`translated seq ${seq} writes ${o.id}'s ${o.comp}, which uses the feature ${f}, and the translated genesis doesn't declare it`); }
     if (e.kind === "change") { for (const o of opsOf(e)) if (o.op === "create" && PERSON24.test(o.id)) throw new Error(`entity id ${o.id} (translated seq ${seq}) wears the reserved person shape u-[a-z2-7]{24} (P3): resolve it by hand. Nothing written`);
       applyInPlace(v4, opsOf(e), seq); }

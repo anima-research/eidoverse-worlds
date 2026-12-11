@@ -293,7 +293,7 @@ if (cmd === "found") {
   const tmp = path.join(WORLDS_DIR, `.founding-${name}-${crypto.randomBytes(4).toString("hex")}`);
   if (process.env.WORLD_TS_DIE_WHILE_FOUNDING) { const open = fs.openSync;
     (fs as any).openSync = (p: any, f: any, ...m: any[]) => { if (f === "a" && String(p).endsWith("world.jsonl") && (fs.statSync(p, { throwIfNoEntry: false })?.size ?? 0) > 0) process.exit(9); return open(p, f, ...m); }; }
-  // absent: what a new world declares here (features.js NEW_WORLD_FEATURES, pieces); "none": no feature, so engines without them read it
+  // absent: what a new world declares here (features.js NEW_WORLD_FEATURES: object roots); "none": no feature, so engines without them read it
   const requires = flag("requires") === "none" ? [] : flag("requires") ? [...new Set(flag("requires")!.split(",").map((x) => x.trim()).filter(Boolean))].sort() : null;
   let r; try { r = foundWorld(tmp, name, owner!, flag("title"), undefined, requires ? { requires } : {}); } catch (e: any) { fs.rmSync(tmp, { recursive: true, force: true }); die(String(e?.message ?? e)); }
   { const w = inTheWay(tmp, dest); if (w.length) { fs.rmSync(tmp, { recursive: true, force: true }); die(`${dest} already holds ${w.join(", ")}, where the new world's files would go. Nothing was changed.`); } }

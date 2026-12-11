@@ -3,7 +3,7 @@
 //   IM-I1   the approval act is written inside translate: every change's cause is the act it answers
 //   IM-I25  the writer refuses an approval (validly countersigned) of a report that isn't this log's
 //   IM-I34  the dry-run report counts the renames the real run makes (and its hash is the writer's)
-//   IM-P1   a translated world declares pieces at its founding (R 12-10): genesis requires eidoverse:pieces@1
+//   IM-P1   a translated world declares object roots at its founding (R 12-10), and every old thing is an object: each carries object-root
 //   IM-I6   a v1 ban (lowercased by the v1 fold) lands on the person the grant named: held by pretrans-check K22, no row here
 //   IM-I6b  …and two different names stay two people: v1 kept roles and acts under the exact name (Ann / ann. / ann_ /
 //           A.N.N, two emoji, Ann and ann with two accounts); a lowered ban key that two names share stays its own
@@ -93,14 +93,15 @@ const BASIC = [
   { actor: "Bob", verb: "say", args: { text: "hello" } },
   { actor: "Ann", verb: "place", args: { id: "table", pos: [2, 0, 2] } }];
 
-// ---- IM-P1: a translated world is a new world, so it declares pieces at its founding (R 12-10) ----
+// ---- IM-P1: a translated world is a new world, so it declares object roots at its founding, and each old thing is an object (R 12-10) ----
 row("IM-P1", () => {
-  const { featureDecision, KNOWN_FEATURES, PIECES } = FEAT;
+  const { featureDecision, KNOWN_FEATURES, OBJECT_ROOTS } = FEAT;
   const w = oldWorld(BASIC); const { hash } = W1.reportV1World(w.src, { name: "new" });
   W1.translateV1World(w.src, w.dest, { approval: approvalFor(w, hash) });
   const L = linesOf(w.dest), d = featureDecision(L, KNOWN_FEATURES), st = fold(L);
-  ok(JSON.stringify(L[0].body.requires) === JSON.stringify([PIECES]) && d.declaredAt[PIECES] === 0 && !d.unsupported && st.status === "ok",
-    "IM-P1 a translated world's genesis declares pieces (eidoverse:pieces@1), so a piece can be written in it from its first change", { requires: L[0].body.requires, status: st.status });
+  const things = Object.keys(st.entities ?? {}).filter((k) => k !== "@world");
+  ok(JSON.stringify(L[0].body.requires) === JSON.stringify([OBJECT_ROOTS]) && d.declaredAt[OBJECT_ROOTS] === 0 && !d.unsupported && st.status === "ok" && things.length > 0 && things.every((k) => st.entities[k].c["object-root"] !== undefined),
+    "IM-P1 a translated world's genesis declares object roots (eidoverse:object-root@1), and every old thing comes across as an object of its own (its object-root)", { things: things.map((k) => [k, st.entities[k].c["object-root"]]), requires: L[0].body.requires, status: st.status });
 });
 
 // ---- IM-I1, IM-I25, IM-I34: the approval and the report it binds ----
