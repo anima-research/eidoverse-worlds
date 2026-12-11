@@ -24,6 +24,18 @@ const httpUrl = (s: unknown): string | null => {
   if (typeof s !== "string" || s.length > 2048) return null;
   try { const u = new URL(s); return (u.protocol === "http:" || u.protocol === "https:") && !u.username && !u.password ? u.toString() : null; } catch { return null; }
 };
+export const STATE_MAX = 64 * 1024;
+/** A response body as text, or null once it passes max bytes (the rest is never read). */
+async function readCapped(r: Response, max: number): Promise<string | null> {
+  const reader = r.body?.getReader(); if (!reader) return "";
+  const parts: Uint8Array[] = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    n += value.byteLength; if (n > max) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(parts));
+}
 const basic = (s: Source) => (s.user ? "Basic " + Buffer.from(`${s.user}:${s.pass ?? ""}`).toString("base64") : undefined);
 
 /** Parse a registry document into sources and the ids it dropped (by id only: a bad entry's contents aren't echoed). */
@@ -78,11 +90,12 @@ async function observe(s: Source): Promise<void> {
   if (s.ended) { noteSourceState(s.id, { state: "ended", at: Date.now() }); return; }
   if (!s.api || !s.path) return;
   try {
-    const r = await fetch(new URL(`v3/paths/get/${s.path}`, s.api.endsWith("/") ? s.api : s.api + "/"), { headers: basic(s) ? { authorization: basic(s)! } : {}, signal: AbortSignal.timeout(APPLIANCE_TIMEOUT_MS) });
+    const r = await fetch(new URL(`v3/paths/get/${s.path}`, s.api.endsWith("/") ? s.api : s.api + "/"), { headers: basic(s) ? { authorization: basic(s)! } : {}, redirect: "error", signal: AbortSignal.timeout(APPLIANCE_TIMEOUT_MS) });
     if (SOURCES.get(s.id) !== s) return;
     if (r.status === 404) { LAST_BYTES.delete(s.id); noteSourceState(s.id, { state: "offline", at: Date.now() }); return; }
     if (!r.ok) return;
-    const j: any = await r.json();
+    const text = await readCapped(r, STATE_MAX); if (text === null) return;
+    const j: any = JSON.parse(text);
     if (SOURCES.get(s.id) !== s) return;
     const bytes = Number(j?.bytesReceived); const prev = LAST_BYTES.get(s.id);
     if (Number.isFinite(bytes)) LAST_BYTES.set(s.id, bytes);
@@ -111,7 +124,7 @@ async function closeSession(s: Session, why: string, code: string): Promise<void
   try { s.client?.ws?.send(JSON.stringify({ type: "video-closed", session: s.id, id: s.entity, why, code })); } catch { /* gone */ }
   // mediamtx reaps idle WHEP sessions, so a DELETE it refuses or doesn't answer isn't retried
   if (s.resource) {
-    try { const r = await fetch(s.resource, { method: "DELETE", headers: s.auth ? { authorization: s.auth } : {}, signal: AbortSignal.timeout(APPLIANCE_TIMEOUT_MS) }); if (!r.ok && r.status !== 404) console.warn(`[video] the appliance for '${s.source}' refused closing a session (${r.status}); it reaps idle sessions itself`); }
+    try { const r = await fetch(s.resource, { method: "DELETE", headers: s.auth ? { authorization: s.auth } : {}, redirect: "error", signal: AbortSignal.timeout(APPLIANCE_TIMEOUT_MS) }); if (!r.ok && r.status !== 404) console.warn(`[video] the appliance for '${s.source}' refused closing a session (${r.status}); it reaps idle sessions itself`); }
     catch { console.warn(`[video] the appliance for '${s.source}' didn't answer closing a session; it reaps idle sessions itself`); }
   }
 }
@@ -151,15 +164,17 @@ async function connect(c: any, msg: any, src: Source, token: string, inFlight: M
   const world = c.world;
   const bound = boundOf(world, msg.id)!;
   let r: Response;
-  try { r = await fetch(src.whep, { method: "POST", headers: { "content-type": "application/sdp", ...(basic(src) ? { authorization: basic(src)! } : {}) }, body: msg.sdp, signal: AbortSignal.timeout(APPLIANCE_TIMEOUT_MS) }); }
+  try { r = await fetch(src.whep, { method: "POST", headers: { "content-type": "application/sdp", ...(basic(src) ? { authorization: basic(src)! } : {}) }, body: msg.sdp, redirect: "error", signal: AbortSignal.timeout(APPLIANCE_TIMEOUT_MS) }); }
   catch { return no("the projector didn't answer", "unreachable"); }
-  const answer = await r.text().catch(() => "");
+  const capped = await readCapped(r, SDP_MAX).catch(() => "");
+  const answer = capped ?? "";
   if (r.status === 404) return no(`the source '${src.id}' isn't publishing`, "not-publishing");
   if (r.status !== 201) return no(`the projector refused the offer (${r.status})`, "refused");
   // WHEP closes a session by DELETE at its Location: one on another origin would be sent the read credential
   const resource = sameOrigin(r.headers.get("location"), src.whep);
   const s: Session = { id: randomUUID(), resource, source: src.id, world, entity: msg.id, client: c, bound, auth: basic(src) };
   if (!resource) return no("the projector's answer named no session this server can close", "refused");
+  if (capped === null) { SESSIONS.set(s.id, s); await closeSession(s, "the projector's answer was too large", "refused"); return no(`the projector's answer was larger than ${SDP_MAX} bytes`, "refused"); }
   if (!answer) { SESSIONS.set(s.id, s); await closeSession(s, "the projector sent an empty answer", "refused"); return no("the projector sent an empty answer", "refused"); }
   if (c.world !== world || c.spectator || boundOf(world, msg.id) !== bound || !world.clients?.has?.(c)) { SESSIONS.set(s.id, s); await closeSession(s, "the screen changed while connecting", "changed"); return no("the screen changed while connecting", "changed"); }
   const nowSrc = SOURCES.get(src.id);
