@@ -331,8 +331,10 @@ const cases: Case[] = [
       const pick = ES?.addOps?.(ent, "thing", "Video", "movie-night");
       V.applyStateFrame?.({ states: [], admitted: [] });
       const none = ES?.addOps?.(ent, "thing", "Video");
-      return { ask: { ops: ask?.ops?.length, options: ask?.choice?.options?.map((o) => o.v) }, pick: pick?.ops?.[0]?.value?.source ?? pick?.ops?.[0]?.data?.source ?? JSON.stringify(pick?.ops?.[0] ?? null).match(/movie-night/)?.[0], none: none?.errors?.[0] ?? null, noneChoice: !!none?.choice }; },
-    good: (o) => o.ask.ops === 0 && o.ask.options?.join() === "solstice,movie-night" && o.pick === "movie-night" && /VIDEO_SOURCES|admits no/.test(o.none ?? "") && !o.noneChoice },
+      const menu = (admitted) => { V.applyStateFrame?.({ states: [], admitted }); const a = ES?.inspectSchema?.(ent, "thing", { box: [[-0.3, 0, -0.3], [0.3, 0.6, 0.3]], parts: [] })?.sections?.add?.find((x) => x.name === "Video"); return { blocked: a?.blocked ?? null, asks: a?.asks ?? null }; };
+      const offered = menu(["solstice"]), closed = menu([]);
+      return { offered, closed, ask: { ops: ask?.ops?.length, options: ask?.choice?.options?.map((o) => o.v) }, pick: pick?.ops?.[0]?.value?.source ?? pick?.ops?.[0]?.data?.source ?? JSON.stringify(pick?.ops?.[0] ?? null).match(/movie-night/)?.[0], none: none?.errors?.[0] ?? null, noneChoice: !!none?.choice }; },
+    good: (o) => !o.offered.blocked && o.offered.asks === "source" && /VIDEO_SOURCES/.test(o.closed.blocked ?? "") && o.ask.ops === 0 && o.ask.options?.join() === "solstice,movie-night" && o.pick === "movie-night" && /VIDEO_SOURCES|admits no/.test(o.none ?? "") && !o.noneChoice },
   { id: "B1", what: "the registry: a credential inside a URL, a bad id, an api without a path, a non-http WHEP are dropped by id; a good entry is admitted", run() {
       const { sources, dropped } = VS.parseRegistry?.({ sources: { solstice: { whep: `${APP}/screen/whep`, api: APP, path: "screen" },
         "creds-in-url": { whep: "http://user:pw@host/screen/whep" }, "Bad.Id": { whep: `${APP}/x/whep` }, "no-path": { whep: `${APP}/x/whep`, api: APP }, "rtmp-src": { whep: "rtmp://host/screen" } } }) ?? {};

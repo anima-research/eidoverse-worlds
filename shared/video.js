@@ -48,9 +48,11 @@ export function noteSourceState(id, obs) { if (typeof id === 'string' && obs && 
 /** Forgets a revoked source: look reads it as never observed. */
 export function forgetSourceState(id) { OBSERVED.delete(id); }
 export const sourceStateOf = (id) => OBSERVED.get(id) ?? null;
-/** Applies a video-state frame. The latest frame is the whole story: a source it doesn't list is forgotten. Frames carry
- *  ages, not timestamps, and each is restamped on this process's clock. */
+/** Applies a video-state frame: the sources it says are admitted, and their observations. The latest frame is the whole
+ *  story: a source it doesn't list is forgotten. Frames carry ages, not timestamps, and each is restamped on this
+ *  process's clock. */
 export function applyStateFrame(frame, now = Date.now()) {
+  if (Array.isArray(frame?.admitted)) admitVideoSources(frame.admitted);
   const seen = new Set();
   for (const x of frame?.states ?? []) if (x && typeof x.source === 'string' && SOURCE_STATES.includes(x.state) && Number.isFinite(x.ageMs)) { noteSourceState(x.source, { state: x.state, at: now - x.ageMs }); seen.add(x.source); }
   for (const id of [...OBSERVED.keys()]) if (!seen.has(id)) OBSERVED.delete(id);

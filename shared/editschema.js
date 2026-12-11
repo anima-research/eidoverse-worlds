@@ -2,7 +2,7 @@ import { LAYERS, LAYER_KEY, defaultLayer } from './layers.js';
 import * as OP from './requests.js';
 import { normalizePicture, PICTURE_LIT, PICTURE_DESCRIPTION_MAX, DESCRIPTION_HINT } from './picture.js';
 import { normalizeSound, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_MAX_RADIUS } from './sound.js';
-import { normalizeVideo, VIDEO_DESCRIPTION_MAX, VIDEO_DESCRIPTION_HINT, VIDEO_MAX_RADIUS } from './video.js';
+import { normalizeVideo, admittedSources, VIDEO_DESCRIPTION_MAX, VIDEO_DESCRIPTION_HINT, VIDEO_MAX_RADIUS } from './video.js';
 import { mediaTier, tierWords } from './mediasrc.js';
 import { graphemes } from './text.js';
 import { AXES, POSITIVE_AXES } from './axes.js';
@@ -815,8 +815,9 @@ function componentSections(ent, groups, live = {}, id = '?') {
     .map((a) => {
       const plan = a.unmet ? planNeeds(ent, id, a.name) : null;
       const needsWhy = plan?.choice && !plan.choice.options.length ? plan.choice.prompt : null;
-      const blocked = needsWhy ?? WIRE_BLOCKED[a.name]?.(have, ent) ?? null;
-      return { ...a, blocked, ...(plan?.brings ? { brings: plan.brings } : {}), ...(plan?.choice?.options.length ? { asks: plan.choice.need } : {}) };
+      const noSource = a.name === 'Video' && !admittedSources().length ? 'this server admits no video sources yet: its operator lists them in VIDEO_SOURCES' : null;
+      const blocked = needsWhy ?? WIRE_BLOCKED[a.name]?.(have, ent) ?? noSource;
+      return { ...a, blocked, ...(plan?.brings ? { brings: plan.brings } : {}), ...(plan?.choice?.options.length ? { asks: plan.choice.need } : a.name === 'Video' && !noSource ? { asks: 'source' } : {}) };
     });
   for (const name of ['Model', 'Structure', 'Parent']) if (!have.has(name) && !add.some((a) => a.name === name) && WIRE_BLOCKED[name])
     add.push({ name, category: RECORDS[name].category, summary: RECORDS[name].summary, hash: RECORDS[name].hash, blocked: WIRE_BLOCKED[name](have, ent) });
@@ -893,7 +894,7 @@ export function addOps(ent, id, name, value) {
   const np = planNeeds(ent, id, name, value);
   if (np.choice) return { ops: [], errors: np.choice.options.length ? [] : [np.choice.prompt], choice: np.choice };
   const own = addOwnOps(ent, id, name, np.ops.length ? undefined : value);
-  if (own.errors.length) return own;
+  if (own.errors.length || own.choice) return own;
   return { ops: [...np.ops, ...own.ops], errors: [], ...(np.brings ? { brings: np.brings } : {}) };
 }
 const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.parent?.offset) ? ent.parent.offset : Array.isArray(ent?.pos) ? ent.pos : [0, 0, 0]).map((v) => round(+v || 0, 4));
@@ -945,7 +946,9 @@ function addOwnOps(ent, id, name, value) {
   if (name === 'Video') {
     if (c.video != null) return { ops: [], errors: [`${id} already has a video`] };
     const bag = typeof value === 'string' ? { source: value.trim() } : isBag(value) ? value : null;
-    if (!bag) return { ops: [], errors: ['a video names its source: an id this server admits, like {source: "solstice"}'] };
+    if (!bag) { const ids = admittedSources();
+      if (!ids.length) return { ops: [], errors: ['this server admits no video sources yet: its operator lists them in VIDEO_SOURCES'] };
+      return { ops: [], errors: [], choice: { component: 'Video', need: 'source', prompt: 'Which stream should it show?', options: ids.map((v) => ({ v, label: v })) } }; }
     const n = normalizeVideo(bag); if (!n.ok) return { ops: [], errors: [`video: ${n.why}`] };
     return { ops: [OP.set(id, 'video', n.video)], errors: [] };
   }
