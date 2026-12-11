@@ -55,6 +55,34 @@ mediamtx writes an auto-generated DTLS certificate (`auto.crt`, `auto.key`)
 into whatever directory it runs from. Run it from scratch space, as the smoke
 does, not from the repository.
 
+## The sequencer's source registry
+
+`VIDEO_SOURCES` names a JSON file the sequencer reads at boot and again whenever
+it changes, so an operator can admit, revoke or end a source without a restart
+(`server/videosources.ts`). With no file named, no source is admitted and every
+`video` write is refused at the door.
+
+```json
+{ "sources": { "solstice": { "whep": "http://127.0.0.1:8889/screen/whep",
+                             "user": "reader", "pass": "…",
+                             "api": "http://127.0.0.1:9997", "path": "screen",
+                             "ended": false } } }
+```
+
+- `whep` is the appliance's play face. `user`/`pass` are its read key.
+- `api` and `path` are where its state is read (optional; without them a
+  source's state is never observed and reads as unknown).
+- `ended` is the operator saying the event is over.
+
+The endpoint and the key never leave the sequencer: worlds name the id, and the
+sequencer brokers each viewer's WHEP session. A malformed entry is dropped and
+named by its id alone. A revoked or changed entry closes the sessions on it.
+
+What this can't hide: the media flows between the browser and the appliance, so
+the answer's ICE candidates carry the appliance's media address (an IP and a UDP
+port). That is transport, not the endpoint or a key; only a relay (TURN, or the
+SFU) would hide it.
+
 ## Faces
 
 | face | URL | who |
