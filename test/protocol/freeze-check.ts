@@ -6,7 +6,7 @@
 // @ts-nocheck
 import fs from "node:fs"; import path from "node:path"; import os from "node:os"; import crypto from "node:crypto"; import { spawnSync } from "node:child_process";
 import { tryUntil, until } from "../gate/wait.ts";
-import { FEATURE_ID, checkRequires, requiresAdd, featureDecision, declaredBefore, MAX_FEATURES, KNOWN_FEATURES, FEATURE_VERBS } from "../../shared/protocol/features.js";
+import { FEATURE_ID, checkRequires, requiresAdd, featureDecision, declaredBefore, MAX_FEATURES, KNOWN_FEATURES, FEATURE_VERBS, NEW_WORLD_FEATURES } from "../../shared/protocol/features.js";
 import { checkProvenance, provenanceOf } from "../../shared/protocol/provenance.js";
 import { sourceTreeSha256, sourceRevisionOf } from "../../server/provenance.ts";
 import { checkHello, missingFeatures, NEED, helloOf } from "../../shared/protocol/hello.js";
@@ -91,7 +91,7 @@ try {
       /^[0-9a-f]{64}$/.test(h1) && h1 !== h2 && h2 !== h3 && /^git:sha1:[0-9a-f]{40}$/.test(r1.sourceRevision) && r1.dirty === false && r2.dirty === true && r1.sourceRevision === r2.sourceRevision, { h1, h2, h3, r1, r2 }); }
 
   // ---- F-3: the hello, pure ----
-  const good = { dialect: DIALECT, v: VERSION, features: [] };
+  const good = { dialect: DIALECT, v: VERSION, features: [...NEW_WORLD_FEATURES] };   // what this engine's clients declare for a new world
   check("F22 (pure) a known hello passes; an unknown dialect or v, a stray key (a minor: there is none), a missing hello, or a malformed features list is update-required with need {dialect, v} and nothing else",
     checkHello(good) === null && [undefined, null, {}, { ...good, dialect: "other" }, { ...good, v: 3 }, { ...good, minor: 1 }, { ...good, features: "x" }, { ...good, features: ["BAD"] }]
       .every((h) => { const r = checkHello(h); return r?.type === "refused" && r.code === "update-required" && Object.keys(r).sort().join() === "code,need,type" && Object.keys(r.need).sort().join() === "dialect,v"; }));
@@ -119,8 +119,8 @@ try {
   { const r = await join(port, { world: "nope", id: "ann" }); const text = JSON.stringify(r.msgs);
     check("F22 the hello is always required (S5: no knob): the same join with none is refused update-required before any world lookup, naming no world", r.msgs.length === 1 && r.msgs[0].code === "update-required" && !/nope/.test(text) && r.close === 4005, r); }
   { const r = await join(port, { world: "here", id: "ann", hello: good }); const snap = r.msgs.find((m) => m.type === "snapshot");
-    check("F23 a known hello joins, and the snapshot repeats the authoritative {dialect, v, requires} (no minor)", snap && snap.dialect === DIALECT && snap.v === VERSION && !("minor" in snap) && Array.isArray(snap.requires) && snap.requires.length === 0, snap && { dialect: snap.dialect, v: snap.v, minor: snap.minor, requires: snap.requires }); }
-  { const r = await join(port, { world: "here", id: "ann", hello: { ...good, features: ["a:b@1"] } });
+    check("F23 a known hello joins, and the snapshot repeats the authoritative {dialect, v, requires} (no minor)", snap && snap.dialect === DIALECT && snap.v === VERSION && !("minor" in snap) && JSON.stringify(snap.requires) === JSON.stringify(NEW_WORLD_FEATURES), snap && { dialect: snap.dialect, v: snap.v, minor: snap.minor, requires: snap.requires }); }
+  { const r = await join(port, { world: "here", id: "ann", hello: { ...good, features: ["a:b@1", ...NEW_WORLD_FEATURES] } });
     check("F23 a client declaring more features than the world requires is not refused", r.msgs.some((m) => m.type === "snapshot"), r.msgs.map((m) => m.type)); }
   const W2 = path.join(S, "w2"); fs.mkdirSync(W2); found(W2, "here");
   // a world whose genesis names a founder key in tier 0 (create-world {ownerKey}), for F26's real-key row

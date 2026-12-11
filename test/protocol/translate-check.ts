@@ -15,6 +15,7 @@
 //   F51d, F53c-e  @43: a clamped speed factor said; lamps beside an own light; an unreadable model said; a clamped floor said
 //   DT8     @34 (decision table row 8): main's ambient motes' count, range and colour in a derived dust document
 //   DT9     @33 (decision table row 9): a seat with no pos sits at main's [0, 0.5, 0]
+//   OR1     @53: every old thing is an object (object-root), and its lifted sockets are not
 //   V5      the translator is the current TRANSLATOR, and a report reviewed under the previous one is refused, naming the earlier translator
 //   V6      the report's output digest: what would be written changed since the dry run (same counts) → refused, re-run the dry run
 //   V7      a vehicle hull this host measures: the CLI's dry run → --approved applies (review delta-260 #1), walls set off by its box
@@ -37,6 +38,7 @@ import { COMPONENTS } from "../../shared/protocol/componentspec.js";
 import * as ACC from "../../shared/protocol/access.js";
 import * as FOLD1 from "../../tools/import-v1/fold.js";
 import * as RIGHTS from "../../shared/protocol/authority/rights.js";
+import { fold } from "../../shared/protocol/fold.js";
 
 let pass = 0, fail = 0;
 const ok = (cond: any, what: string, detail?: any) => { if (cond) { pass++; console.log(`  ok  ${what}`); } else { fail++; console.log(`  FAIL ${what}${detail !== undefined ? ` — ${JSON.stringify(detail)?.slice(0, 900)}` : ""}`); } };
@@ -311,12 +313,12 @@ row("F53e", () => { const { r, W } = tr([OWNER, ["olga", "spawn", { id: "land", 
 row("V5", () => { const root = scratch("translate-v5"), W = path.join(root, "worlds"), d = path.join(W, "den"); fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, "log.jsonl"), log([OWNER]).map((e) => JSON.stringify(e)).join("\n") + "\n");
   const env = { ...process.env, WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), BACKUPS_DIR: path.join(root, "backups"), TRUST_NAMES: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
-  const rep = Bun.spawnSync(["bun", "-e", `import { reportV1World } from "./tools/import-v1/world.ts"; import { sha256 } from "./shared/protocol/hash.js"; const { report } = reportV1World(${JSON.stringify(d)}); console.log("H " + sha256(JSON.stringify({ ...report, translator: "eidoverse/translate-v1@51" })));`], { cwd: ENGINE, env });
+  const rep = Bun.spawnSync(["bun", "-e", `import { reportV1World } from "./tools/import-v1/world.ts"; import { sha256 } from "./shared/protocol/hash.js"; const { report } = reportV1World(${JSON.stringify(d)}); console.log("H " + sha256(JSON.stringify({ ...report, translator: "eidoverse/translate-v1@52" })));`], { cwd: ENGINE, env });
   const old = /H ([0-9a-f]{64})/.exec(rep.stdout.toString())?.[1];
   const up = Bun.spawnSync(["bun", "tools/world.ts", "translate", "--no-founder-key", "--operator-only-no-owner", "--approved", old ?? "x", "--", "den"], { cwd: ENGINE, env });
   const said = up.stdout.toString() + up.stderr.toString();
-  ok(TV1.translatorVersion(TV1.TRANSLATOR) === 52 && TV1.translatorVersion(TV1.TRANSLATOR_SIM) === 52 && old && up.exitCode !== 0 && /is not the one that was approved/.test(said) && /earlier translator than eidoverse\/translate-v1@52/.test(said) && fs.existsSync(path.join(d, "log.jsonl")) && !fs.existsSync(path.join(d, "world.jsonl")),
-    "V5 the translator is @52; a report reviewed under @51, the one before, is refused, saying an earlier translator's review never approves this one, and nothing moves", { v: TV1.TRANSLATOR, said: said.slice(-500) }); });
+  ok(TV1.translatorVersion(TV1.TRANSLATOR) === 53 && TV1.translatorVersion(TV1.TRANSLATOR_SIM) === 53 && old && up.exitCode !== 0 && /is not the one that was approved/.test(said) && /earlier translator than eidoverse\/translate-v1@53/.test(said) && fs.existsSync(path.join(d, "log.jsonl")) && !fs.existsSync(path.join(d, "world.jsonl")),
+    "V5 the translator is @53; a report reviewed under @52, the one before, is refused, saying an earlier translator's review never approves this one, and nothing moves", { v: TV1.TRANSLATOR, said: said.slice(-500) }); });
 
 row("V6", () => { const root = scratch("translate-v6"), W = path.join(root, "worlds"), d = path.join(W, "den"), opt = path.join(root, "opt"); fs.mkdirSync(d, { recursive: true }); fs.mkdirSync(path.join(opt, "store"), { recursive: true });
   fs.writeFileSync(path.join(d, "log.jsonl"), log([OWNER, ["olga", "spawn", { id: "boat", lib: "store/boat.glb" }]]).map((e) => JSON.stringify(e)).join("\n") + "\n");
@@ -367,6 +369,11 @@ row("DT9", () => { const { E } = tr([OWNER, ["olga", "spawn", { id: "s", lib: "x
   const S = E.s?.sockets ?? {};
   ok(JSON.stringify(S.bare?.pos) === "[0,0.5,0]" && JSON.stringify(S.nul?.pos) === "[0,0.5,0]" && JSON.stringify(S.set?.pos) === "[1,0.2,0]",
     "DT9 a seat with no pos (or a null one) sits at main's [0, 0.5, 0]; a written pos is kept", S); });
+row("OR1", () => { const { r } = tr([OWNER, ["olga", "spawn", { id: "bench", lib: "x.glb" }], ["olga", "comp", { id: "bench", type: "sockets", data: { l: { pos: [-0.3, 0.45, 0] }, r: { pos: [0.3, 0.45, 0] } } }]]);
+  const E = Object.fromEntries(Object.entries<any>(fold(r.out).entities).map(([k, e]) => [k, e.c]));   // the log as written, the lifted sockets in it
+  const kids = Object.entries<any>(E).filter(([, c]) => c.socket), host = E.bench;
+  ok(!!host?.["object-root"] && kids.length === 2 && kids.every(([, c]) => c["object-root"] === undefined),
+    "OR1 @53: an old thing comes across as an object (its object-root), and its lifted sockets carry none (a socket is never a root)", { host: host?.["object-root"], kids: kids.map(([k, c]) => [k, c["object-root"]]) }); });
 row("S3-T2", () => { const { E } = tr([OWNER, ["olga", "spawn", { id: "s", lib: "x.glb" }], ["olga", "comp", { id: "s", type: "sockets", data: { a: { pos: [0, 0.5, 0], seatAnchor: "surface" }, b: { pos: [1, 0.5, 0], seatAnchor: "hips" } } }]]);
   const S = E.s.sockets ?? {}, kids = Object.values<any>(E).filter((c) => c.socket);
   const body = (n: string) => S[n]?.body ?? kids.find((k) => k.socket?.name === n)?.station;

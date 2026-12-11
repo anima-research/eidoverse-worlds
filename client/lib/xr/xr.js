@@ -16,7 +16,7 @@ import { xrPanelsEnter, xrPanelsExit, xrPanelsPick, xrPanelsAt, xrPanelsPress, x
 import { TEXT_SEL, domQuadsScroll, domQuadResizeBegin, domQuadResizeMove, domQuadResizeEnd, domQuadsRevealOnly, domQuadMesh } from './domquad.js';
 import { myState, xrIntent, camYaw, setCamYaw, setXrProbe } from '../player/controller.js';
 import { ringActionEntries } from '../ui/actionbar.js';
-import { entities, bagOf, socketsOn } from '../world.js';
+import { entities, bagOf, socketsOn, objectOfId } from '../world.js';
 import { xrHand as grabHand, bindPresenting as bindGrabPresenting } from '../thingphysics.js';
 import { flashHint, toast } from '../ui/ui.js';
 import { vrMicPreflight } from './vrmic.js';
@@ -235,7 +235,8 @@ function rayHitEntity(handRay, far = 24) {
   let n = hit?.object;
   while (n && !n.userData.entityId) n = n.parent;
   const normal = hit?.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null;
-  return n ? { id: n.userData.entityId, dist: hit.distance, point: hit.point, normal, interactable: interactable(bagOf(n.userData.entityId), socketsOn(n.userData.entityId).length) } : null;
+  const id = n ? objectOfId(n.userData.entityId) : null;   // a part's object (shared/protocol/objects.js)
+  return n ? { id, dist: hit.distance, point: hit.point, normal, interactable: interactable(bagOf(id), socketsOn(id).length) } : null;
 }
 
 

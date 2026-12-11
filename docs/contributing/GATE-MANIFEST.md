@@ -391,6 +391,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | hierarchy | main | `test/shared/hierarchy-test.ts` | bun | 17 s | 180 s |
 | verbclasses | main | `test/protocol/verbclasses-check.ts` | bun | 0 s | 180 s |
 | authority-layers | main | `test/protocol/authority-layers-check.ts` | bun | 0 s | 180 s |
+| object-root | main | `test/protocol/object-root-check.ts` | bun | 1.2 s | 180 s |
 | ids | main | `test/protocol/ids-check.ts` | bun | 1.4 s | 180 s |
 | r8 | main | `test/protocol/r8-check.ts` | bun | 0.9 s | 180 s |
 | r9 | main | `test/protocol/r9-check.ts` | bun | 1.5 s | 180 s |
@@ -710,6 +711,10 @@ doesn't pay for its time (nissa, 2026-12-02).
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
+| xr-lifecycle | browser | `test/client/xr-lifecycle-probe.mjs` | Chromium | 28 s | 180 s |
+| xr-quad-softswap | browser | `test/client/xr-quad-softswap-probe.mjs` | Chromium | 22 s | 180 s |
+| xr-eye-binding | browser | `test/client/xr-eye-binding-probe.mjs` | Chromium | 2 s | 180 s |
+| htmlmesh-pick | browser | `test/client/htmlmesh-pick-probe.mjs` | Chromium | 3 s | 180 s |
 | xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |

@@ -59,6 +59,7 @@ import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
+import { drawnModel, MEMBERSHIP, rootOf } from "../shared/protocol/objects.js";
 import { handleOf, resolveThing } from "../shared/thingref.js";
 import { oldFormatWords } from "../shared/oldformat.js";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
@@ -191,6 +192,7 @@ export class WorldAgent {
   private holdsNow: Record<string, any> = {};
   private walkCap: { v: number; until: number } | null = null;
   entities = new Map<string, Entity>();
+  requires: string[] = [];
   mounts = new Map<string, { to: string; offset?: number[]; yaw?: number; q?: number[] }>();
   /** Bodies' seats are PRESENCE (bodies aren't entities, nothing is logged): a body's pose frame carries
    *  `seat: {to: <socket id>}` while it sits (an older client's {to: host, slot} is read as that host's socket of that
@@ -209,9 +211,16 @@ export class WorldAgent {
   socketName(id: string) { const s = this.socketRec(id); return s ? `${s.host ? this.refName(String(s.host)) : s.host} (${s.name})` : this.entities.has(id) ? this.refName(id) : id; }
   handle(id: string): string { return handleOf(id, this.entities.keys()); }
   refName(id: string): string { const l = (this.entities.get(id) as any)?.label; if (typeof l === "string" && l.trim() && !/[/\[\]"]/.test(l)) { const r = this.thingRef(l); if ("id" in r && r.id === id) return l.trim(); } return this.handle(id); }
+  private recOf = (k: string) => { const e: any = this.entities.get(k); return e ? { ...e, parent: this.mounts.get(k) ?? null } : undefined; };
+  /** The model an object draws, its own or a part's (shared/protocol/objects.js drawnModel). */
+  drawnModelOf(id: string): string | null {
+    return drawnModel(id, this.recOf, (k: string) => [...this.mounts].filter(([, m]) => m.to === k).map(([c]) => c));
+  }
+  /** Is it a part of another entity's object (shared/protocol/objects.js), not an object of its own? */
+  isPart(id: string): boolean { return rootOf(this.recOf, id) !== id; }
   thingLine(id: string): string {
     const e: any = this.entities.get(id); if (!e) return `[${this.handle(id)}]`;
-    const what = e.model ? modelWord(e.model).split("_").slice(0, 5).join(" ") : isSocketRec(e) ? "a socket" : "(empty)";
+    const m = this.drawnModelOf(id); const what = m ? modelWord(m).split("_").slice(0, 5).join(" ") : isSocketRec(e) ? "a socket" : "(empty)";
     const up = this.mounts.get(id)?.to; const f = this.eff(id, Date.now());
     const where = up && this.entities.has(up) ? `on ${(this.entities.get(up) as any)?.label ?? `[${this.handle(up)}]`}` : f.ok ? `at (${f.pos[0].toFixed(1)}, ${f.pos[1].toFixed(1)}, ${f.pos[2].toFixed(1)})` : "where unknown";
     return `${typeof e.label === "string" && e.label ? `"${e.label}" ` : ""}${what} ${where} [${this.handle(id)}]`;
@@ -518,6 +527,7 @@ export class WorldAgent {
           case "snapshot":
             this.briefing = null;
             this.snapshot = msg.state ? { dialect: msg.dialect, v: msg.v, world: msg.world, name: msg.name, seq: msg.seq } : null;
+            this.requires = Array.isArray(msg.requires) ? msg.requires : [];   // the features this world declares
             // Our surface generation, issued by the server on acceptance —
             // every attest must echo it or the receipt is refused.
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;
@@ -886,11 +896,12 @@ export class WorldAgent {
         if (live && now?.particles != null) { const fx = this.eff(id, this.serverNow()); if (fx.ok) this.senses.noteEmitter(actor, id, null, now.particles, fx.pos, ts); else { this.noteEffGap(id, fx.why); this.noteBuild(actor, now?.pos); } }
         else if (live) this.noteBuild(actor, now?.pos);
         this.ground.trackSupport(this.ground.syncSupport(id));
-        if (this.mounts.has(id)) this.ground.dropSupport(id);
+        if (this.ground.carried(id)) this.ground.dropSupport(id);
         break;
       case "pose":
         if (live) this.noteBuild(actor, now?.pos);
         this.ground.trackSupport(this.ground.syncSupport(id));
+        this.ground.syncParts(id);
         break;
       case "gone":
         if (live && was?.particles != null) this.senses.noteEmitter(actor, id, was.particles, null, was?.pos, ts);
@@ -898,7 +909,8 @@ export class WorldAgent {
         this.ground.dropSupport(id);
         break;
       case "parent":
-        if (this.mounts.has(id)) this.ground.dropSupport(id); else this.ground.trackSupport(this.ground.syncSupport(id));
+        if (this.ground.carried(id)) this.ground.dropSupport(id); else this.ground.trackSupport(this.ground.syncSupport(id));
+        this.ground.syncParts(id);
         break;
       case "comp":
         if (comp === "particles" && live) {
@@ -906,7 +918,7 @@ export class WorldAgent {
           if (fx.ok) this.senses.noteEmitter(actor, id, was?.particles ?? null, now?.particles ?? null, fx.pos, ts);
           else this.noteEffGap(id, fx.why);
         }
-        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled") this.ground.trackSupport(this.ground.syncSupport(id));
+        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled" || MEMBERSHIP.includes(comp ?? "")) { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
         break;
     }
   }

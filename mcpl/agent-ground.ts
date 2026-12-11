@@ -289,7 +289,22 @@ export class AgentGround {
     void p.finally(() => this.supportPending.delete(p));
   }
 
+  /** Collides as its carrier, so no support of its own: mounted, and not a part of an object (objects.js). A part
+   *  collides itself at its world pose, as the browser fits it into its object's collider (models.js fitThing). */
+  carried(id: string): boolean { return this.a.mounts.has(id) && !this.a.isPart(id); }
+  /** Something moved, swung, changed parent or changed what it belongs to: everything mounted below it is synced, under
+   *  another object too (a lantern's glass, on a tray). syncSupport decides each: a part fits its own support, and one
+   *  that just stopped being a part (carried) drops it. */
+  syncParts(id: string, depth = 0) {
+    if (depth > 32) return;
+    for (const [k, m] of this.a.mounts) if (m.to === id && k !== id) { this.trackSupport(this.syncSupport(k)); this.syncParts(k, depth + 1); }
+  }
+
   private openPosed(id: string, e: Entity | undefined): Entity | undefined {
+    if (e && this.a.isPart(id)) {   // where its object's pose and swing put it; none while its object moves
+      const f = this.a.eff(id, this.a.serverNow());
+      return f.ok && !f.moving ? { ...e, pos: f.pos, yaw: f.yaw, q: f.quat, scale: f.scale, scale3: f.scale3 } : undefined;
+    }
     const o = (e as any)?.openable;
     if (!e || !o || typeof o !== "object" || o.open !== true || o.part || this.a.mounts.has(id)) return e;
     const f = this.a.eff(id, this.a.serverNow());
@@ -359,14 +374,15 @@ export class AgentGround {
     const before = this.a.entities.get(id);
     if (!before?.model) { this.dropSupport(id); return; }
     if (solidOffRecord(before) || switchedOff(this.a.entities, id)) { this.dropSupport(id); return; }
-    if (this.hasActiveMotion(before) || this.a.mounts.has(id)) { this.dropSupport(id); return; }
+    if (this.hasActiveMotion(before) || this.carried(id)) { this.dropSupport(id); return; }
     if (collisionElsewhere(before)) { this.dropSupport(id); await this.meshFor(before.model); return; }
     const [g, mesh] = await Promise.all([this.geomFor(before.model), this.meshFor(before.model)]);
     const e = this.openPosed(id, this.a.entities.get(id));
     const askAgain = () => { if (!g && this.geomRefused.has(before.model)) this.retrySupport(id, before.model, tries); };
-    if (!e || e.model !== before.model || this.a.closed) return;
+    if (!e) { this.dropSupport(id); return; }
+    if (e.model !== before.model || this.a.closed) return;
     if (!g && !mesh) { const had = this.supportFit.get(id); if (had?.model !== e.model || had.place !== placeKey(e)) this.dropSupport(id); askAgain(); return; }
-    if (this.hasActiveMotion(e) || this.a.mounts.has(id) || collisionElsewhere(e) || switchedOff(this.a.entities, id)) { this.dropSupport(id); return; }
+    if (this.hasActiveMotion(e) || this.carried(id) || collisionElsewhere(e) || switchedOff(this.a.entities, id)) { this.dropSupport(id); return; }
     const s = e.scale ?? 1;
     const s3 = Array.isArray(e.scale3) && e.scale3.length === 3 && e.scale3.every(Number.isFinite) ? e.scale3 as number[] : [s, s, s];
     if (!isFiniteVec3(e.pos) || !Number.isFinite(s) || !Number.isFinite(e.yaw ?? 0)) {
@@ -433,7 +449,7 @@ export class AgentGround {
     if (this.fits.get(id) !== t) return true;
     this.fits.delete(id);
     const now = this.a.entities.get(id);
-    if (!this.a.closed && now && now.model === model && !this.a.mounts.has(id) && !this.hasActiveMotion(now)) return false;
+    if (!this.a.closed && now && now.model === model && !this.carried(id) && !this.hasActiveMotion(now)) return false;
     this.dropSupport(id);
     return true;
   }

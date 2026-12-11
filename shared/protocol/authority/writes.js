@@ -1,5 +1,7 @@
 import { isEntityId, isComponent, utf8Len } from "../fold.js";
 import { mintId } from "../ids.js";
+import { originPlan, objectIn } from "../objects.js";
+import { objectsOn } from "../features.js";
 import { fillsFromImported, idOut } from "../view.js";
 import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform } from "../componentspec.js";
 import { offChain, carried, ENGINES, ends, endsUnder } from "../simlayer.js";
@@ -7,10 +9,10 @@ import { atWrite } from "../assetref.js";
 import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
-import { modelOf, boxOfM, geomE } from "./catalogue.js";
+import { modelOf, boxOfM } from "./catalogue.js";
 import { CHANGE, clone, createOps, delOp, followUp, lockedC, nonce16, qr3, scratch, setOp, versionSeq } from "./storage.js";
-import { NONE, aabb, ancestors, descendants, hits, localFrom, obbs, qYaw, qinv, qmul, qrot, inRect, surfacesOf, worldT, yawQ } from "./math.js";
-import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow } from "./spatial.js";
+import { NONE, ancestors, descendants, localFrom, qYaw, qinv, qmul, qrot, inRect, worldT, yawQ } from "./math.js";
+import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces } from "./spatial.js";
 import { isSocketC } from "./sockets.js";
 import { madeBy, roleOf } from "./rights.js";
 import { inboxPush } from "./bodyconsent.js";
@@ -203,13 +205,14 @@ function buildCreate(ctx, a) {
   const out = {};
   for (const [k, v] of Object.entries(comps)) out[k] = resolve(ctx, id, k, v);
   if (!out.transform) out.transform = resolve(ctx, id, "transform", {});
+  if (a.part !== true && out["object-root"] === undefined && out.socket === undefined && objectsOn(ctx.w)) out["object-root"] = {};   // what is made is an object (objects.js), unless asked for a part; a socket is never one
   ctx.refs.add(id);
   const made = createOps(id, out);
   const place = placeAt ? { at: placeAt } : a.place;
   if (!place) return made;
   admit(ctx.w, ctx.st, { actor: ctx.actor }, made);
   const placed = buildPlace({ ...ctx, st: scratch(ctx.st, made) }, { ...place, id, __made: true });
-  return [...made.filter((o) => !(o.op === "set" && (o.comp === "transform" || o.comp === "parent"))), ...placed.filter((o) => o.op === "set")];
+  return [...made.filter((o) => !(o.op === "set" && (o.comp === "transform" || o.comp === "parent"))), ...placed.filter((o) => o.op === "set" || o.op === "create" || (o.op === "delete" && o.comp !== undefined && o.comp !== "parent"))];   // a hang may make a body part and move what it draws there
 }
 
 const serverWritten = (at) => refuse("server-written", `${at} is written by the server (on a copy of a blueprint, a duplicate or a rebase), not by hand`, "create {from: <blueprint hash or a thing's id>} makes a copy that carries it; update {copy, to} moves a copy to a newer record");
@@ -259,13 +262,13 @@ function buildDelete(ctx, a) {
   const gone = new Set([a.id, ...kids]); const ops = [...kids.reverse(), a.id].map((id) => delOp(id));
   const after = scratch(ctx.st, ops); const setDown = [];
   const ixb = spatial(ctx.st); const over = new Set();
-  for (const g of gone) for (const s of ixb.rec.get(g)?.surfs ?? []) for (const id of near(ctx.st, [s.min[0], s.y - 0.02, s.min[1]], [s.max[0], Infinity, s.max[1]])) over.add(id);
+  for (const g of gone) for (const s of ixb.rec.get(g)?.surfs ?? []) for (const id of near(ctx.st, [s.min[0], s.y - 0.02, s.min[1]], [s.max[0], Infinity, s.max[1]])) over.add(objectIn(ctx.st, id));   // the index files parts: what rests is their object
   const sf = ctx.w?.sim?.();
-  for (const id of Object.keys(after.entities)) { if (!over.has(id)) continue; const b = aabb(after, id); if (!b || after.entities[id].c.parent) continue;
+  for (const id of Object.keys(after.entities)) { if (!over.has(id)) continue; const b = objectAabb(after, id); if (!b || after.entities[id].c.parent) continue;
     if (ctx.w?.presence.holds?.[id] || sf?.launched?.[id]) continue;
-    const before = supportBelow(ctx.st, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], new Set([id]));
-    if (!gone.has(before.id)) continue;
-    const now = supportBelow(after, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], new Set([id]));
+    const before = supportBelow(ctx.st, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], familyOf(ctx.st, id));   // its own parts never hold it up
+    if (!gone.has(before.part)) continue;   // the very thing it stood on is going (a part deleted alone, its object staying, counts)
+    const now = supportBelow(after, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], familyOf(after, id));
     const t = worldT(after, id); ops.push(followUp(setOp(id, "transform", { ...t, pos: [t.pos[0], r3(t.pos[1] - (b.min[1] - now.y)), t.pos[2]] }))); setDown.push({ id, onto: now.id }); ctx.refs.add(id); }
   if (setDown.length) ctx.notes.push({ setDown, why: "they were resting on what you deleted, so they were set down on what's below" });
   // as grab does (bodyverbs.js): a dynamic thing parented to something that stays, whose box TOUCHES one of the deleted
@@ -313,7 +316,7 @@ function buildTurn(ctx, a) {
 
 function buildPlace(ctx, a) {
   const e = needThing(ctx, a.id);
-  const m = geomE(e); if (!m) refuse("shape", modelOf(e.c.model) ? `${a.id}'s model hasn't been measured here, so it has no size to place` : `${a.id} has no model or mesh, so it has no size to place`, "set its transform directly");
+  const m = objectGeom(ctx.st, a.id); if (!m) refuse("shape", modelOf(e.c.model) ? `${a.id}'s model hasn't been measured here, so it has no size to place` : `${a.id} has no model or mesh, so it has no size to place`, "set its transform directly");
   if (!a.__made) admit(ctx.w, ctx.st, { actor: ctx.actor }, [setOp(a.id, "transform", COMPONENTS.transform.defaults)]);
   const st = ctx.st, cur = worldT(st, a.id), scale = cur.scale;
   const fam = familyOf(st, a.id, 32);
@@ -334,11 +337,11 @@ function buildPlace(ctx, a) {
       if (local) { const q = ix.rec.get(id).q; if (q.min[0] > box.max[0] || q.max[0] < box.min[0] || q.min[1] > box.max[1] || q.max[1] < box.min[1] || q.min[2] > box.max[2] || q.max[2] < box.min[2]) continue; spend(1); }
       if (B ? hitsIx(st, box, id, 0.01, B) : hitsIx(st, box, id, 0.01)) return id; } return null; };
   const relaxed = []; let pos, support;
-  const centreOf = (id) => { const b = aabb(st, id); if (b) return [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2]; return worldT(st, id)?.pos; };
+  const centreOf = (id) => { const b = objectAabb(st, id); if (b) return [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2]; return worldT(st, id)?.pos; };
   const faceYaw = (p) => { if (!a.facing) return yaw; const tgt = Array.isArray(a.facing) ? [a.facing[0], 0, a.facing[1]] : centreOf(a.facing);
     if (!tgt) refuse("not-found", `can't face '${a.facing}': facing takes a thing's id or an [x, z] point, not a direction word`, "e.g. facing: 'door-1', or facing: [0, -5] to face north-ish (−z)", { didYouMean: guess(String(a.facing), Object.keys(st.entities)) }); const d = [tgt[0] - p[0], tgt[2] - p[2]]; return Math.atan2(d[0], d[1]) + (a.away ? Math.PI : 0); };
   if (a.on) {
-    const surfs = surfacesOf(st, a.on); if (!st.entities[a.on]) refuse("not-found", `no '${a.on}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guess(a.on, Object.keys(st.entities)) });
+    const surfs = objectSurfaces(st, a.on); if (!st.entities[a.on]) refuse("not-found", `no '${a.on}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guess(a.on, Object.keys(st.entities)) });
     if (!surfs.length) refuse("no-surface", `${a.on} has no surface to put things on`, `measure {id: '${a.on}'} shows its surfaces`);
     const s = surfs[a.level ?? surfs.length - 1] ?? refuse("no-surface", surfs.length === 1 ? `${a.on} has one level, 0` : `${a.on} has levels 0–${surfs.length - 1}`,
       `level takes ${surfs.length === 1 ? "0" : `0–${surfs.length - 1}`} (measure {id: '${a.on}'} shows each), or leave it out for the top one`);
@@ -375,16 +378,16 @@ function buildPlace(ctx, a) {
     if (best.d > 0.01) relaxed.push(`moved ${r3(best.d)} m from where you asked to stay clear and fully supported`);
     pos = [best.x, s.y, best.z]; support = a.on; if (a.attach === undefined) a.attach = true;
   } else if (a.hang) {
-    const ft = worldT(st, a.hang), fb = aabb(st, a.hang); if (!fb) refuse("not-found", `no solid '${a.hang}'`, "", { didYouMean: guess(a.hang, Object.keys(st.entities)) });
+    const ft = worldT(st, a.hang), fb = objectAabb(st, a.hang); if (!fb) refuse("not-found", `no solid '${a.hang}'`, "", { didYouMean: guess(a.hang, Object.keys(st.entities)) });
     yaw = qYaw(ft.q); const right = qrot(ft.q, [1, 0, 0]); const along = a.along ?? 0; const h = a.height ?? 0.5;
     if (h + m.size[1] * scale[1] > fb.max[1]) refuse("no-room", `${a.id} can't hang ${h} m up from ${a.hang}: its top is at ${r3(fb.max[1])} m`, "use a lower height");
     const fc = centreOf(a.hang); pos = [fc[0] + right[0] * along, h, fc[2] + right[2] * along]; support = a.hang; a.attach = true;
     { const [hx, hz] = half(yaw); const box = { min: [pos[0] - hx, h, pos[2] - hz], max: [pos[0] + hx, h + S[1], pos[2] + hz] };
-      if (hits(box, st, a.hang, 0.01)) refuse("inside", `hanging there would put ${a.id} inside ${a.hang}'s solid parts`, `${a.hang} isn't something to hang from at that spot; hang from a frame or beam (find {query: 'frame'}), or use along to move clear`); }
+      if (objectHits(box, st, a.hang, 0.01)) refuse("inside", `hanging there would put ${a.id} inside ${a.hang}'s solid parts`, `${a.hang} isn't something to hang from at that spot; hang from a frame or beam (find {query: 'frame'}), or use along to move clear`); }
   } else if (a.beside) {
-    const nb = aabb(st, a.beside); const nt = worldT(st, a.beside); if (!nb) refuse("not-found", `no solid '${a.beside}'`, "", { didYouMean: guess(a.beside, Object.keys(st.entities)) });
+    const nb = objectAabb(st, a.beside); const nt = worldT(st, a.beside); if (!nb) refuse("not-found", `no solid '${a.beside}'`, "", { didYouMean: guess(a.beside, Object.keys(st.entities)) });
     yaw = qYaw(nt.q); const right = qrot(nt.q, [1, 0, 0]), fwd = qrot(nt.q, [0, 0, 1]); const dir = a.side === "left" ? -1 : 1;
-    const nm = geomE(st.entities[a.beside]);
+    const nm = objectGeom(st, a.beside);
     const nh = nm.size[0] * nt.scale[0] / 2, mh = m.size[0] * scale[0] / 2, gap = a.gap ?? 0.005;
     const flush = ((m.size[2] * scale[2]) - (nm.size[2] * nt.scale[2])) / 2;
     let k = nh + mh + gap, p, blocker = null;
@@ -396,7 +399,7 @@ function buildPlace(ctx, a) {
     pos = p; support = supportBelow(st, p[0], p[2], p[1] + 0.01, fam).id; if (a.attach === undefined) a.attach = true;
     const sb = supportBelow(st, p[0], p[2], p[1] + 0.01, fam); if (Math.abs(sb.y - p[1]) > 0.02) refuse("unsupported", `there's nothing to stand on ${a.side ?? "right"} of ${a.beside}`, "try the other side, or 'on' with an offset");
   } else if (a.against) {
-    const b = aabb(st, a.against); if (!b) refuse("not-found", `no solid '${a.against}'`, "look lists what's here", { didYouMean: guess(a.against, Object.keys(st.entities)) });
+    const b = objectAabb(st, a.against); if (!b) refuse("not-found", `no solid '${a.against}'`, "look lists what's here", { didYouMean: guess(a.against, Object.keys(st.entities)) });
     const thinX = b.max[0] - b.min[0] < b.max[2] - b.min[2];
     const c = [(b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2];
     const side = a.side ?? (thinX ? Math.sign(cur.pos[0] - c[0]) || 1 : Math.sign(cur.pos[2] - c[1]) || 1);
@@ -408,7 +411,7 @@ function buildPlace(ctx, a) {
       pos[1] = a.height; support = a.against; if (a.attach === undefined) a.attach = true; a.__mounted = true; }
     if (a.facing) relaxed.push("'facing' ignored: against a wall, a thing faces away from it");
   } else if (a.near) {
-    const t = worldT(st, a.near); const b = aabb(st, a.near); if (!t) refuse("not-found", `no '${a.near}'`, "");
+    const t = worldT(st, a.near); const b = objectAabb(st, a.near); if (!t) refuse("not-found", `no '${a.near}'`, "");
     const gap = a.gap ?? 0.3; let ok = null;
     for (let i = 0; i < 16 && !ok; i++) { const ang = (a.side ?? 0) + i * Math.PI / 8 * (i % 2 ? 1 : -1) * Math.ceil(i / 2) / Math.max(1, i);
       const R = (b ? Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2 : 0) + Math.max(...half(yaw)) + gap;
@@ -425,7 +428,7 @@ function buildPlace(ctx, a) {
     const hit = free(pos[0], pos[1], pos[2], yaw, new Set()); if (hit) relaxed.push(`overlaps ${hit}: nothing nearer was free`); }
   const off = qrot(yawQ(yaw), C); const restsAt = pos[1];
   const wt = { pos: [pos[0] - off[0], pos[1] - lo[1], pos[2] - off[2]].map(r3), q: qr3(qmul(yawQ(yaw), tilt)), scale };
-  const ops = [];
+  const ops = []; let at = wt.pos;   // where its origin stands, for the placed note (a hang may move it to the hinge)
   if (a.attach && support !== "ground") {
     ops.push(setOp(a.id, "parent", { to: support }));
     const s2 = scratch(st, [setOp(a.id, "parent", { to: support })]);
@@ -435,16 +438,33 @@ function buildPlace(ctx, a) {
     ops.push(setOp(a.id, "transform", wt));
   }
   if (a.hang && !e.c.pivot) {
-    const tie = obbs(st, a.hang).map((o) => { const ext = [0, 1, 2].map((i) => o.ax.reduce((acc, axv, j) => acc + Math.abs(axv[i]) * o.h[j], 0)); return { min: o.c.map((v, i) => v - ext[i]), max: o.c.map((v, i) => v + ext[i]) }; })
+    const tie = objectObbs(st, a.hang).map((o) => { const ext = [0, 1, 2].map((i) => o.ax.reduce((acc, axv, j) => acc + Math.abs(axv[i]) * o.h[j], 0)); return { min: o.c.map((v, i) => v - ext[i]), max: o.c.map((v, i) => v + ext[i]) }; })
       .filter((b) => pos[0] >= b.min[0] - 1e-6 && pos[0] <= b.max[0] + 1e-6 && pos[2] >= b.min[2] - 1e-6 && pos[2] <= b.max[2] + 1e-6 && b.min[1] >= pos[1] + S[1] - 1e-6)
       .reduce((best, b) => (best === null || b.min[1] < best ? b.min[1] : best), null);
     if (tie !== null) {
-      const d = qrot(qinv(wt.q), [pos[0] - wt.pos[0], tie - wt.pos[1], pos[2] - wt.pos[2]]);
-      ops.push(setOp(a.id, "pivot", { pos: d.map((v, i) => r3(v / (scale[i] || 1))) }));
-      ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `it swings from the underside of ${a.hang} right above it (its pivot)` } });
+      const d = qrot(qinv(wt.q), [pos[0] - wt.pos[0], tie - wt.pos[1], pos[2] - wt.pos[2]]).map((v, i) => r3(v / (scale[i] || 1)));
+      // its origin moves to the tie (objects.js originPlan); what that can't carry yet keeps a pivot there
+      const ti = ops.findLastIndex((o) => o.op === "set" && o.id === a.id && o.comp === "transform");
+      const kids = Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id).map((k) => [k, st.entities[k].c]);
+      const plan = objectsOn(ctx.w) ? originPlan({ ...e.c, transform: ops[ti].value }, kids, d) : null;
+      if (!plan) { ops.push(setOp(a.id, "pivot", { pos: d }));   // a world without objects hangs it as it always has
+        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `it swings from the underside of ${a.hang} right above it (its pivot)` } }); }
+      else if (plan.refused) { ops.push(setOp(a.id, "pivot", { pos: d }));
+        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `${a.id} hangs from the underside of ${a.hang} above it, and its pivot is at that hinge. ${a.id}'s origin can't move to the hinge yet, because ${plan.refused}` } }); }
+      else {
+        ops[ti] = setOp(a.id, "transform", plan.transform);
+        at = wt.pos.map((v, i) => r3(v + qrot(wt.q, d.map((x, k) => x * (scale[k] || 1)))[i]));
+        const bid = plan.body ? mint(ctx.st) : null;
+        if (bid) { ops.push(...createOps(bid, { ...plan.body, transform: plan.bodyTransform, parent: { to: a.id } })); ctx.refs.add(bid); }   // no object-root: a part of the hung object
+        for (const k of plan.drop) ops.push(delOp(a.id, k));
+        for (const [k, v] of plan.comps) ops.push(setOp(a.id, k, v));
+        for (const [k, t] of plan.kids) { ops.push(setOp(k, "transform", t)); ctx.refs.add(k); }
+        for (const [k, c, v] of plan.kidComps) ops.push(setOp(k, c, v));
+        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `${a.id} hangs from the underside of ${a.hang} above it. Its origin is now at the hinge${bid ? `, and its model or mesh is in a part called ${bid}` : ""}` }, ...(bid ? { body: bid } : {}) });
+      }
     }
   }
-  ctx.notes.push({ id: a.id, placed: { pos: wt.pos, restsAt: r3(restsAt), ...(a.lying ? { lying: true } : {}), yawDeg: r3(yaw * 180 / Math.PI), on: support, ridesWith: a.attach && support !== "ground" ? support : null }, ...(relaxed.length ? { relaxed } : {}) });
+  ctx.notes.push({ id: a.id, placed: { pos: at, restsAt: r3(restsAt), ...(a.lying ? { lying: true } : {}), yawDeg: r3(yaw * 180 / Math.PI), on: support, ridesWith: a.attach && support !== "ground" ? support : null }, ...(relaxed.length ? { relaxed } : {}) });
   ctx.refs.add(a.id);
   return ops;
 }

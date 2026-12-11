@@ -4,7 +4,7 @@ import { THREE, scene, camera, renderer } from './core.js';
 import { report, bus, CONFIG } from './base.js';
 import { net, replica } from './net.js';
 import { enc, dec } from '../../shared/protocol/names.js';
-import { loadEidoModule, noiseTexture, loadTrack, loadDone, libLabels } from './assets.js';
+import { loadEidoModule, noiseTexture, loadTrack, loadDone, libLabels, modelName } from './assets.js';
 import { prepareObject } from './render/materials.js';
 import { beginWork } from './render/loadwork.js';
 import { reindexCollider } from './colliders.js';
@@ -21,6 +21,7 @@ import { warm, P_GATE } from './render/warmqueue.js';
 import { occupyCorrectionFor } from './player/occupants.js';
 import { applySeatCorrection } from '../../shared/seatcore.js';
 import { isOwner } from '../../shared/protocol/roles.js';
+import { drawnModel, objectName, rootOf } from '../../shared/protocol/objects.js';
 
 /** id -> Object3D. `null` is a reservation held while the GLB downloads, so a duplicate spawn can't make two bodies. */
 export const entities = new Map();
@@ -39,6 +40,13 @@ const out = (k) => dec(k) ?? k;
 export const childrenOf = (id) => replica.childrenOf?.(enc(String(id))).map(out) ?? [];
 export const parentIdOf = (id) => { const p = replica.parentOf?.(enc(String(id))); return p == null ? null : out(p); };
 export const ancestorsOf = (id) => replica.ancestors?.(enc(String(id))).map(out) ?? [];
+// a fold record with its parent's id as the page spells it, for shared/protocol/objects.js
+const recOf = (k) => { const c = bagOf(k); return c ? (c.parent ? { ...c, parent: { ...c.parent, to: out(c.parent.to) } } : c) : undefined; };
+/** The object a hit entity belongs to (its nearest object-root, or itself: shared/protocol/objects.js), ids as the page spells them. */
+export const objectOfId = (id) => rootOf(recOf, String(id));
+/** What an object is called, and the model it draws (its own or a part's): shared/protocol/objects.js objectName. */
+export const objectNameOf = (id) => objectName(String(id), recOf, childrenOf, (m) => modelName(m));
+export const drawnModelOf = (id) => drawnModel(String(id), recOf, childrenOf);
 /** A host's sockets (a socket is a child entity with a `socket` component): [{id, name, sock}], from the fold's
  *  children index. The one reader every client surface shares. */
 export const socketsOn = (host) => socketsUnder(String(host), childrenOf, bagOf);
