@@ -110,6 +110,14 @@ function snapShift(pos, q, s, p) {
     if (!best || err < best.err - 1e-9 || (err <= best.err + 1e-9 && far < best.far)) best = { d, at: w.map(r3), err, far }; }
   return best;
 }
+/** What leaves a thing when its origin moves: what it draws goes to its body part, and its pivot goes (originPlan drop). */
+const leavesRoot = (k) => toBody(k) || k === "pivot";
+/** Whether a component of a thing whose origin an act moved is tied to that origin, so that undoing the move without it
+ *  would leave it wrong: the thing's place (transform, parent, the thing itself), what originPlan takes off it
+ *  (leavesRoot), or a field marked as placed in its frame (`frame`; a child's `hostFrame`), which originPlan shifts.
+ *  Read from originPlan's own tables (object-root-check UN11). `kid`: it is one of the thing's children. */
+export const originCoupled = (comp, kid = false) => comp === undefined || comp === "transform" || comp === "parent"
+  || (kid ? marksOf(comp, "hostFrame").length > 0 : leavesRoot(comp) || marksOf(comp, "frame").length > 0);
 /** "Set origin here": the writes that move a thing's origin to `p` (its own frame, before scale) and leave everything
  *  where it is in the world, as Godot's or Resonite's "insert parent" does. The thing keeps its id, behaviour, motion and
  *  whole transform; what it draws (BODY_COMPONENTS) moves to a new body part the first time; every child shifts, and
@@ -138,7 +146,7 @@ export function originPlan(rec, kids, p) {
   if (why.length) return { refused: [...new Set(why)].join(", and ") };
   const body = moved.length ? Object.fromEntries(moved.map((k) => [k, unstampShape(k, c[k])])) : null;   // the authority measures its shape again
   const shift = (tr) => ({ ...tr, pos: [0, 1, 2].map((i) => r6((tr?.pos?.[i] ?? 0) - d[i])) });
-  return { body, drop: [...moved, ...(c.pivot !== undefined ? ["pivot"] : [])],
+  return { body, drop: Object.keys(c).filter(leavesRoot),
     bodyTransform: { pos: d.map((v) => r6(-v)), q: [0, 0, 0, 1], scale: [1, 1, 1] },
     transform: { pos: at, q, scale: s }, comps, kids: kids.map(([id, k]) => [id, shift(k?.transform)]), kidComps };
 }

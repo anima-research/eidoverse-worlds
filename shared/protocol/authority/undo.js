@@ -2,7 +2,7 @@ import { fold, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } 
 import { materialize, refsOf } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { UP } from "./ctx.js";
-import { isRootC, movedWith, objectIn } from "../objects.js";
+import { isRootC, movedWith, objectIn, originCoupled } from "../objects.js";
 import { refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
 import { satDepth, worldT } from "./math.js";
@@ -57,8 +57,9 @@ export function seedActIndex(w, n, v, st) { w.__actIndex = Object.assign(freshIn
 /** The same index built from nothing over `entries` (the reference the incremental one must equal). */
 export function actIndexFresh(entries) { return actIndexOf({ entries }); }
 /** Whether an op changes where a thing is: makes or removes a whole entity, or sets or removes its transform or parent.
- *  Undo asks it of a group (is it tried for what it lands on?) and of an origin change's children (is the act whole or
- *  nothing?); one answer for both (object-root-check UN9, UN10). */
+ *  Undo asks it of a group (is it tried for what it lands on? a whole delete isn't: it puts nothing anywhere) and of an
+ *  origin change's children (did the act move this one?) (object-root-check UN9, UN10, UN12). What an origin carries is
+ *  objects.js originCoupled's question, not this one. */
 const places = (op, comp) => (comp === undefined ? op === "create" || op === "delete" : (op === "set" || op === "delete") && (comp === "transform" || comp === "parent"));
 const firstAfter = (a, seq) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= seq) lo = m + 1; else hi = m; } return lo; };
 /** A thing as it was just before entry `seq` (= fold(entries, {until: seq - 1}).entities[id]), from its own history
@@ -155,7 +156,7 @@ function buildUndo(ctx, a, w) {
   // every group is tried at once, so each thing is read where the whole undo puts it: a part beside its restored root, a
   // child object under its root's restored origin. A thing that would land on what someone placed since is set aside
   // with its family (what this undo also puts back above it), so no root comes back without its parts
-  const moves = (g) => { const o = g.at(-1); return g[0].op === "create" || places(o.op, o.comp); };
+  const moves = (g) => { const o = g.at(-1); return g[0].op === "create" || (o.comp !== undefined && places(o.op, o.comp)); };   // a whole delete puts nothing anywhere
   const trial = scratch(now, groups.flat()); const touched = new Set(groups.filter(moves).flatMap((g) => g.map((q) => q.id)));
   // two questions, two answers. What is set aside together: famOf (objects.js movedWith). Whether a hit is real: a
   // different object that the undo newly puts into this one, overlapping in the trial and not already in `now`. That
@@ -181,7 +182,7 @@ function buildUndo(ctx, a, w) {
   for (const t of new Set(flat.filter((o) => o.op === "set" && o.comp === "transform").map((o) => o.id))) {
     if (blocked || madeHere.has(t) || !flat.some((o) => kidMoved(o, t)) || !isObj(t)) continue;   // a thing this act made had no earlier origin, so its transform is no origin change (UN9)
     const fam = new Set([t, ...flat.filter((o) => kidMoved(o, t)).map((o) => o.id)]);
-    const s = skipped.find((x) => fam.has(x.id) && places(x.component === undefined ? "delete" : "set", x.component));   // only where something is: a skipped label goes back without it
+    const s = skipped.find((x) => fam.has(x.id) && originCoupled(x.component, x.id !== t));   // only what the origin carries (objects.js): a skipped label goes back without it
     if (s) blocked = { thing: t, ...s, reason: `act ${target.seq} moved ${idOut(t)}'s origin, so it is undone whole or not at all. ${idOut(s.id)}${s.component ? `'s ${s.component}` : ""} can't be put back (${s.why}), so none of it is undone` }; }
   return { groups, skipped, blocked }; };
   const isLift = (i) => { const e = E[i], c = E[e.cause]; return e.actor === "system" && isE(c) && c.kind === "request" && c.verb === "lift-sockets" && c.actor === "system"; };

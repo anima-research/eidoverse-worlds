@@ -436,6 +436,40 @@ check("UN10 a rename isn't a move: an act that moved a house and renamed its cha
   && !!m12.ok && u12.ok && c("house12-chair")?.label === undefined && Math.abs(c("house12")?.transform.pos[2] + 58) < 1e-6,
   JSON.stringify([m10.refused, u10.refused ?? u10.notes, m11.refused, u11.refused ?? u11.notes, m12.refused, u12.refused ?? u12.notes, c("house12-chair")?.label]));
 
+// what an origin change carries (objects.js originCoupled: what it moves to the body part, what it shifts in the thing's
+// frame) can't be left behind: bob's later mesh or places on the door make the undo whole or nothing
+const originThen = (id: string, x: number, comps: any, edit: [string, any]) => { mk(id, { transform: T([x, 0, -80]), ...comps });
+  const o = W.send(OPm.setOrigin(id, c(id), kidsOf(id), [-0.5, 0, 0]).request); const was = c(id)?.transform.pos[0];
+  W.call("set", { id, component: edit[0], value: edit[1] }, "bob"); const u = W.call("undo", { act: o.act });
+  const body = kidsOf(id).find(([, kc]: any) => kc["object-root"] === undefined && kc.mesh);
+  return { moved: !!o.ok, undone: !!u.ok, code: u.refused?.code ?? null, body: !!body, stays: Math.abs(c(id)?.transform.pos[0] - was) < 1e-6 }; };
+const oMesh = originThen("door11", 190, { mesh: box([1, 2, 0.1]) }, ["mesh", box([0.1, 0.1, 0.1])]);
+const oPlaces = originThen("door11b", 194, { mesh: box([1, 2, 0.1]), places: { front: { at: [0, 0, 1] } } }, ["places", { front: { at: [0.5, 0, 1.2] } }]);
+const { originCoupled } = await import("../../shared/protocol/objects.js");
+const richPlan = originPlan({ transform: T([0, 0, 0]), mesh: box([1, 1, 1]), material: { color: "#fff" }, light: { kind: "point" }, pivot: { pos: [0, 0, 0] }, label: "x",
+  places: { front: { at: [0, 0, 1] } }, grabbable: { grips: { h: { pos: [0, 1, 0] } } }, climb: { points: [[0, 0, 0], [0, 1, 0]] } }, [["k", { transform: T([1, 0, 0]), station: { exit: [0, 0, 1] }, label: "k" }]], [0.25, 0, 0]);
+const uncoupled = richPlan.refused ? [richPlan.refused] : [...richPlan.drop.filter((k: string) => !originCoupled(k)), ...richPlan.comps.map(([k]: any) => k).filter((k: string) => !originCoupled(k)),
+  ...richPlan.kidComps.map(([, k]: any) => k).filter((k: string) => !originCoupled(k, true)), ...["label"].filter((k) => originCoupled(k) || originCoupled(k, true))];
+check("UN11a everything an origin change writes off its thing or shifts in its children is origin-coupled (objects.js originCoupled, from originPlan's tables), and a label isn't",
+  !richPlan.refused && richPlan.drop.length >= 4 && richPlan.comps.length >= 3 && richPlan.kidComps.length >= 1 && uncoupled.length === 0, JSON.stringify([uncoupled, richPlan.drop, richPlan.comps?.map(([k]: any) => k), richPlan.kidComps?.map(([, k]: any) => k)]));
+check("UN11 an origin change bob has built on since (a mesh on the door where its origin now is, or its places in the new frame) isn't half undone: refused, its body part kept, the origin where it is",
+  [oMesh, oPlaces].every((r) => r.moved && !r.undone && r.code === "conflict" && r.body && r.stays), JSON.stringify({ oMesh, oPlaces }));
+// a whole delete puts nothing anywhere: undoing the act that made a box lets go of what hangs under it in place, and that
+// letting go never ties two things into one family (lamp2 goes back though lamp1 can't)
+mk("tray12", { transform: T([20, 0, -100]), mesh: box([0.4, 0.4, 0.4]) });
+mk("lamp12a", { transform: T([-30, 0, 40]), mesh: box([0.4, 0.4, 0.4]) }); mk("lamp12b", { transform: T([-25, 0, 40]), mesh: box([0.4, 0.4, 0.4]) });
+const a12 = W.call("batch", { requests: [{ verb: "create", args: { id: "$box", components: { transform: T([10, 0, -100]) } } },
+  { verb: "set", args: { id: "lamp12a", component: "transform", value: T([-30, 0, 42]) } }, { verb: "set", args: { id: "lamp12b", component: "transform", value: T([-25, 0, 42]) } }] });
+const box12 = a12.ids?.$box;
+const p12 = W.call("batch", { requests: [{ verb: "set", args: { id: "tray12", component: "parent", value: { to: box12 } } },
+  { verb: "set", args: { id: "lamp12a", component: "parent", value: { to: "tray12" } } }, { verb: "set", args: { id: "lamp12b", component: "parent", value: { to: "tray12" } } }] });
+const v12 = W.call("create", { id: "vase12", components: { transform: T([-10, 0, -60]), mesh: box([0.4, 0.4, 0.4]) } }, "bob");   // where lamp12a's old place lands, under the tray
+const u12b = W.call("undo", { act: a12.act });
+const skip12 = (u12b.notes ?? []).flatMap((n: any) => n.skipped ?? []).map((x: any) => x.id);
+check("UN12 undoing the act that made a box and moved two lamps, since hung on a tray on that box, with bob's vase where one lamp goes back: that lamp is set aside, the other goes back",
+  !!a12.ok && !!p12.ok && !!v12.ok && u12b.ok && skip12.includes("lamp12a") && !skip12.includes("lamp12b") && JSON.stringify(c("lamp12b")?.transform.pos) === "[-25,0,40]" && !c(box12),
+  JSON.stringify([u12b.refused ?? u12b.notes, c("lamp12b")?.transform.pos]));
+
 console.log("\na world founded without object roots (features.js OBJECT_ROOTS) works as it always has");
 const W0 = scratchWorld("objroot-plain", { requires: [] });   // requires: [] founds without the engine's defaults
 const st0 = () => W0.state(), c0 = (id: string) => st0().entities[id]?.c;
