@@ -110,6 +110,7 @@ const imp = (p: string) => import(path.join(T, p));   // a module the tree lacks
 const D = await imp("shared/protocol/authority.js"), CAT = await imp("shared/protocol/componentspec.js"), TS = await imp("shared/protocol/verbspec.js");
 const SD = await imp("test/harness/scratchworld.ts"), TV1 = await imp("tools/import-v1/translate-v1.js"), FOLD = await imp("shared/protocol/fold.js");
 const ME = await imp("shared/motioneval.js"), ES = await imp("shared/editschema.js"), RF = await imp("shared/protocol/refusal.js");
+const VID = await imp("shared/video.js");
 const S = suite("shiplist", { cap: 500 });
 const ok = (id: string, cond: any, what: string, detail?: any) => { if (S.runs(id)) S.ok(cond, `${id} ${what}`, detail); };
 async function C(id: string, what: string, fn: () => any) {
@@ -200,10 +201,11 @@ await C("O8", "a body walks through an open door, not a shut one (the authority'
 // ---- R: reactions ----
 await C("R1", "every entry Add Component offers (a modelled thing; a swinging one) and plans without a choice or an error is one the authority takes; the ones it can't plan are exactly the three added by a gesture and, on the swinging thing, all five motions (it already moves as a whole)", () => {
   const out: any[] = [], skipped: string[] = []; let tried = 0;
+  VID.admitVideoSources(["solstice"]);   // a Video is added by value: a source this server admits
   for (const [label, ent, value] of [["plain", { model: "crate", pos: [0, 0, 0] }, undefined], ["swing", { model: "crate", pos: [0, 0, 0], motion: { type: "pendulum", amp: 0, period: 3.5 } }, undefined]] as any) {
     const sc = ES.inspectSchema(ent, "thing", { box: [[-0.3, 0, -0.3], [0.3, 0.6, 0.3]], parts: ["lid"] });
     for (const a of sc.sections.add) { if (a.blocked) continue;
-      const v = a.name === "Annotation" ? "local/recipe" : a.name === "Label" ? "x" : value;
+      const v = a.name === "Annotation" ? "local/recipe" : a.name === "Label" ? "x" : a.name === "Video" ? "solstice" : value;
       const r0 = ES.addOps(ent, "thing", a.name, v); if (r0.choice || r0.errors.length) { skipped.push(`${label}/${a.name}`); continue; }
       if (!r0.ops?.length) { out.push(`${label}/${a.name}: planned no ops`); continue; }
       tried++; const W = world("r1"); const made = W.call("create", { id: "thing", model: "crate", components: Object.fromEntries(Object.entries(recordComponents(ent)).filter(([k]) => k !== "pos")), place: { at: [0, 0] } });
