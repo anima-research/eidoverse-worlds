@@ -335,6 +335,13 @@ const cases: Case[] = [
       const offered = menu(["solstice"]), closed = menu([]);
       return { offered, closed, ask: { ops: ask?.ops?.length, options: ask?.choice?.options?.map((o) => o.v) }, pick: pick?.ops?.[0]?.value?.source ?? pick?.ops?.[0]?.data?.source ?? JSON.stringify(pick?.ops?.[0] ?? null).match(/movie-night/)?.[0], none: none?.errors?.[0] ?? null, noneChoice: !!none?.choice }; },
     good: (o) => !o.offered.blocked && o.offered.asks === "source" && /VIDEO_SOURCES/.test(o.closed.blocked ?? "") && o.ask.ops === 0 && o.ask.options?.join() === "solstice,movie-night" && o.pick === "movie-night" && /VIDEO_SOURCES|admits no/.test(o.none ?? "") && !o.noneChoice },
+  { id: "M15", what: "spatial off is sound's even law: full inside the taper, sound's same 5% fade to silence at the radius, not a step (Hesperus, #332 in-shape optional; video's spec says sound's law)", run() {
+      const v = { source: "solstice", volume: 1, near: 1.5, radius: 10, spatial: false }, R = 10, t0 = 0.95 * R;
+      const at = (d) => V.videoGain?.(v, d);
+      const even = (d) => SOUND.evenGainAt?.(d, R);
+      const ds = [0, 5, t0, 9.6, 9.75, 9.9, 9.999, 10, 11];
+      return { video: ds.map(at), sound: ds.map(even) }; },
+    good: (o) => o.video[0] === 1 && o.video[1] === 1 && o.video[2] === 1 && o.video[3] > 0 && o.video[3] < 1 && o.video[4] < o.video[3] && o.video[5] < o.video[4] && o.video[6] < 0.001 && o.video[7] === 0 && o.video[8] === 0 && o.video.every((g, i) => g === o.sound[i]) },
   { id: "B1", what: "the registry: a credential inside a URL, a bad id, an api without a path, a non-http WHEP are dropped by id; a good entry is admitted", run() {
       const { sources, dropped } = VS.parseRegistry?.({ sources: { solstice: { whep: `${APP}/screen/whep`, api: APP, path: "screen" },
         "creds-in-url": { whep: "http://user:pw@host/screen/whep" }, "Bad.Id": { whep: `${APP}/x/whep` }, "no-path": { whep: `${APP}/x/whep`, api: APP }, "rtmp-src": { whep: "rtmp://host/screen" } } }) ?? {};
