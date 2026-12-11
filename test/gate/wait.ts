@@ -44,6 +44,17 @@ export async function tryUntil<T>(what: string, probe: () => T | Promise<T>, opt
   try { return await until(what, probe, opts); } catch (e) { if (e instanceof WaitTimeout) return undefined; throw e; }
 }
 
+/** `tryUntil` as a yes or no, for a row whose condition is the wait: a slow machine delays a pass, never fails one. */
+export async function came(probe: () => unknown, opts: { ms?: number; step?: number } = {}): Promise<boolean> {
+  return (await tryUntil("the row's condition", probe, opts)) !== undefined;
+}
+
+/** `until(what, probe)` for a wait a run can't go on without: a timeout ends the run, named, through the bench's `die`
+ *  (which tears the bench down). `need(probe, what, ms?)`. */
+export function untilOr(die: (code: number, why: string) => unknown, defaultMs = 60_000) {
+  return (probe: () => unknown, what: string, ms = defaultMs) => until(what, probe, { ms, step: 150 }).catch((e) => die(1, `timed out: ${(e as Error).message}`));
+}
+
 /** A fixed wait where elapsed time is itself what's tested. Not scaled. */
 export function pause(why: string, ms: number): Promise<void> {
   if (!why) throw new Error("pause() needs a reason: if you're waiting for something to happen, use until()");

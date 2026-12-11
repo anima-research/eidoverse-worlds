@@ -191,4 +191,36 @@ check('data boxes never claim exact/interior (no triangles to read)',
   colliders.get('post')?.exact === null && colliders.get('crate')?.interior === false);
 clean();
 
+
+// where the rain lands (terrain.js rainSurfaceAt, the sky's groundHeightAt; from rain-splash-probe, 12-06); each change
+// says 'ground-changed', which re-bakes the splash ground (sky.js invalidateGround)
+{
+  const T = await import('../../client/lib/terrain.js'), { bus } = await import('../../client/lib/base.js');
+  let said = 0; bus.on('ground-changed', () => said++);
+  const told = () => { const n = said; said = 0; return n; };
+  // a terrain 40 m square centred on (10, 0): a slope, 0 m at its west edge rising 0.1 m a metre
+  const slope = { heightAt: (x: number) => (x + 10) * 0.1, mesh: { geometry: { boundingBox: { min: { x: -20, z: -20 }, max: { x: 20, z: 20 } } }, position: { x: 10, z: 0 }, userData: {} } };
+  T.setTerrain(null); T.setWaterField(null); told();
+  T.setFlatGround(1.5);
+  check('R1 with no terrain, the rain lands on the stage floor, and moving the floor says ground-changed', told() === 1 && T.rainSurfaceAt(3, 4) === 1.5, T.rainSurfaceAt(3, 4));
+  T.setTerrain(slope);
+  check('R3 a terrain is the surface (here 2 m up its slope at x 10), and setting it says ground-changed', told() === 1 && Math.abs(T.rainSurfaceAt(10, 0) - 2) < 1e-9, T.rainSurfaceAt(10, 0));
+  // (the edge is the mesh's box where the mesh stands: x from -10 to 30 here, so -15 is past it though the box alone reaches it)
+  const edges = () => [[31, 0], [10, -21], [10, 21], [-15, 0]].map(([x, z]) => T.rainSurfaceAt(x, z));
+  const edge = edges(), inside = T.rainSurfaceAt(-9.5, 0);
+  // a rebuilt terrain is judged by its own edge: the same slope standing 40 m further east
+  T.setTerrain({ ...slope, mesh: { ...slope.mesh, position: { x: 50, z: 0 } } });
+  const moved = [T.rainSurfaceAt(31, 0), T.rainSurfaceAt(-9.5, 0)];
+  T.setTerrain(slope); told();
+  check('R5 past the terrain\'s edge there is no surface: no splash (null), not the floor beneath; a rebuilt terrain has its own edge',
+    edge.every((h) => h === null) && inside !== null && moved[0] !== null && moved[1] === null, { edge, inside, moved });
+  T.setWaterField({ level: 1.2 });
+  check('R6 water over the terrain is the surface where it is higher, the terrain where that is; setting it says ground-changed', told() === 1 && T.rainSurfaceAt(-5, 0) === 1.2 && Math.abs(T.rainSurfaceAt(10, 0) - 2) < 1e-9, [T.rainSurfaceAt(-5, 0), T.rainSurfaceAt(10, 0)]);
+  T.setWaterField(null);
+  check('R8 …and taking it away says so, and the terrain is the surface again', told() === 1 && Math.abs(T.rainSurfaceAt(-5, 0) - 0.5) < 1e-9, T.rainSurfaceAt(-5, 0));
+  T.setTerrain(null);
+  check('R9 the terrain gone: ground-changed, and the rain lands on the floor again', told() === 1 && T.rainSurfaceAt(31, 0) === 1.5, T.rainSurfaceAt(31, 0));
+  T.setFlatGround(0);
+}
+
 S.done();

@@ -30,6 +30,12 @@ for (const bad of [[0, 0, 0, 0], [1, 2, 3], 'q', [NaN, 0, 0, 1]]) {
 n = out.length;
 MESSAGES['drag'](ctx, { type: 'drag', id: 'crate', pos: [1, 0, 2], yaw: 0.3 });
 check('a yaw-only drag (an old client) relays exactly as before', out.length === n + 1 && !('q' in out.at(-1)), JSON.stringify(out.at(-1)));
+// a live scale follows the transform's own rule (componentspec: within ±1000, never within 1e-4 of zero; negative mirrors)
+for (const [sc, relayed] of [[[2, 1, 0.5], true], [[-1, 1, 1], true], [[-2, -0.5, 3], true], [[0, 1, 1], false], [[1e-5, 1, 1], false], [[1001, 1, 1], false], [[1, 1], false]] as const) {
+  n = out.length;
+  MESSAGES['drag'](ctx, { type: 'drag', id: 'crate', pos: [1, 0, 2], yaw: 0.3, scale: sc });
+  check(`a live scale ${JSON.stringify(sc)} is ${relayed ? '' : 'not '}relayed`, out.length === n + 1 && (relayed ? JSON.stringify(out.at(-1).scale) === JSON.stringify(sc) : !('scale' in out.at(-1))), JSON.stringify(out.at(-1)));
+}
 // the live drag agrees with the release's gate: a basic-role participant (who can't commit the move) slides nothing for anyone
 { n = out.length;
   MESSAGES['drag']({ ...ctx, c: { id: 'v', actorId: 'u-visitor', world, spectator: false } }, { type: 'drag', id: 'crate', pos: [9, 0, 9], yaw: 0, q: [0, 0, 0, 1] });

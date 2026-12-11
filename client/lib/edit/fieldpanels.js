@@ -179,20 +179,39 @@ function stepper(value, f, commit) {
     num.classList.remove('scrub');
     try { (d.src ?? num).releasePointerCapture(d.id); } catch { }
     scrubHint(false);
-    if (d.armed) { cur.mixed = d.mixed; show(d.w0); commit(d.w0, { live: true }); wire = d.w0; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); }
+    if (d.armed) { cur.mixed = d.mixed; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); show(d.w0); commit(d.w0, { live: true, end: true }); wire = d.w0; }
   };
   wrap.peer = { begin: () => ({ w0: wire, face0: +toFace(wire) }),
     to: (face, live) => { cur.mixed = false; const w = soft(toWire(face)); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
     restore: (w0) => { show(w0); commit(w0, { live: true }); wire = w0; } };
   const peersOf = () => (wrap.peers?.() ?? []).filter((p) => p && p !== wrap && p.peer).map((p) => ({ p, ...p.peer.begin() }));
+  const liftDrag = (d) => {
+    document.removeEventListener('keydown', onDragKey, true);
+    num.classList.remove('scrub');
+    scrubHint(false);
+    try { d.src.releasePointerCapture(d.id); } catch { /* fine */ }
+    if (d.cur != null && d.cur !== d.w0 && d.peers?.length && wrap.commitRun && wrap.key) {
+      const pairs = { [wrap.key]: +toFace(d.cur) };
+      for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
+      wrap.commitRun(pairs);
+    } else {
+      if (d.cur != null && d.cur !== d.w0) { commit(d.cur); for (const q of d.peers ?? []) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); }
+      else if (d.cur != null) { for (const q of d.peers ?? []) q.p.peer.restore(q.w0); commit(d.w0, { live: true, end: true }); }
+    }
+  };
   const bindScrub = (src, onClick) => {
+  const other = (e) => drag && e.pointerId !== undefined && e.pointerId !== drag.id;
   src.addEventListener('pointerdown', (e) => {
     if (disabled || e.button !== 0) return;
+    if (drag?.armed) {
+      if (other(e)) return;
+      const d = drag; drag = null; liftDrag(d);
+    }
     if ((e.shiftKey || e.ctrlKey || e.metaKey) && wrap.onSelectKey) { e.preventDefault(); wrap.onSelectKey(e); return; }   // keys: selectExtend
     drag = { id: e.pointerId, x0: e.clientX, lastX: e.clientX, w0: wire, face0: +toFace(wire), dist: 0, armed: false, src, onClick, peers: [] };
   });
   src.addEventListener('pointermove', (e) => {
-    if (!drag || drag.src !== src) return;
+    if (!drag || drag.src !== src || other(e)) return;
     if (src._ranging) { drag = null; return; }
     const dx = e.clientX - drag.lastX; drag.lastX = e.clientX;
     drag.dist += dx * (e.shiftKey ? 0.1 : 1);   // keys: scrub
@@ -215,29 +234,19 @@ function stepper(value, f, commit) {
     for (const q of drag.peers) q.p.peer.to(e.ctrlKey || e.metaKey ? Math.round(q.face0 + drag.dFace) : q.face0 + drag.dFace, true);   // keys: scrub
   });
   const endDrag = (e) => {
-    if (!drag || drag.src !== src) return;
+    if (!drag || drag.src !== src || other(e)) return;
     const d = drag; drag = null;
-    if (d.armed) {
-      document.removeEventListener('keydown', onDragKey, true);
-      num.classList.remove('scrub');
-      scrubHint(false);
-      try { src.releasePointerCapture(d.id); } catch { }
-      if (d.cur != null && d.cur !== d.w0 && d.peers?.length && wrap.commitRun && wrap.key) {
-        const pairs = { [wrap.key]: +toFace(d.cur) };
-        for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
-        wrap.commitRun(pairs);
-      } else {
-        if (d.cur != null && d.cur !== d.w0) commit(d.cur); else if (d.cur != null) commit(d.w0, { live: true });
-        for (const q of d.peers ?? []) { if (d.cur != null && d.cur !== d.w0) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); else q.p.peer.restore(q.w0); }
-      }
-    } else if (e.type === 'pointerup') { if (d.onClick) d.onClick(e); else { num.focus(); num.select(); } }
+    if (d.armed) liftDrag(d);
+    else if (e.type === 'pointerup') { if (d.onClick) d.onClick(e); else { num.focus(); num.select(); } }
   };
   src.addEventListener('pointerup', endDrag);
-  src.addEventListener('pointercancel', endDrag);
+  // the browser says pointercancel when it takes the touch for a pan or zoom: not a lift
+  src.addEventListener('pointercancel', (e) => { if (!drag || drag.src !== src || other(e)) return; cancelDrag(); });
   src.addEventListener('lostpointercapture', () => { if (drag?.armed && drag.src === src) endDrag({ type: 'lost' }); });
   };
   bindScrub(num, null);
   wrap.bindScrub = bindScrub; wrap.num = num;
+  wrap.scrubbing = () => !!drag?.armed;
 
   if (!compact) {
     const minus = el('button', 'sp-bump', '−');
