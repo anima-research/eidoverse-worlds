@@ -41,10 +41,12 @@ S.check('a key press brings it back to present', presence() === 'present');
 show(true);
 S.check('tab hidden: away', presence() === 'away');
 T += 600_000;
+G.__pr = [];
 show(false);
 S.check('tab shown again after 10 min: present', presence() === 'present');
+S.check('...and the return is announced once (presence:me present)', JSON.stringify(G.__pr) === '[["presence:me","present"]]', JSON.stringify(G.__pr));
 T += 5_000; tick!();
-S.check('...and the next clock tick keeps it present (coming back counts as input)', presence() === 'present', presence());
+S.check('...and the next clock tick keeps it present (coming back counts as input)', presence() === 'present' && G.__pr.length === 1, JSON.stringify({ now: presence(), said: G.__pr }));
 
 setPresence('busy'); show(true); show(false);
 S.check('a chosen busy holds through hide and show', presence() === 'busy');
