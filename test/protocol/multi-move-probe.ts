@@ -15,7 +15,7 @@
 //       drag released where it began puts back what it took from an older drag's refusal, and an over-cap gizmo drag holds
 //       nothing, so an older refusal puts its thing back (and its hint shows while held); a gizmo release writes a follower whose object was
 //       swapped mid-drag where the drag put it; a follower whose object goes away mid-drag makes either release write
-//       nothing, and a mesh release whose lead went away puts its followers back (MM34); a pivot-tool drag holds nothing against an older lock question and writes the pivot it was given
+//       nothing, and a mesh release whose lead went away puts its followers back (MM34); a pivot-tool drag holds nothing against an older lock question and moves the origin it was given
 //       (MM30), and a press after a tool key mid-drag drags the new tool's seat (MM39); a gizmo drag held still keeps
 //       relaying (MM31); a selection change before the travel drops the press, as does a dropped follower and a changed
 //       Shift-press group, shrunk or grown (MM32, MM36, MM40, MM42), while an unchanged one drags (MM41) (the planar
@@ -1293,21 +1293,28 @@ try {
     }
 
 
-    const pivotOn = () => disk().entities[NODE.get("mm-box")]?.c.pivot?.pos ?? null;
+    // in a world with objects (new worlds declare them) the pivot tool's release moves the box's origin (gizmo.js endPivotDrag,
+    // shared/protocol/objects.js originPlan): its transform moves and what it draws stays put, so these rows read both
+    // (the crate's own mesh, wherever it hangs: the root, its model gone to a body part, draws a stand-in cube at its origin)
+    const drawnAt = () => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const m = w.entities.get('mm-box')?.getObjectByName('Crate_LP');
+      return m ? new c.THREE.Box3().setFromObject(m, true).getCenter(new c.THREE.Vector3()).toArray() : null; })`);
+    const undoTo = async (B: any) => { await undo(); await waitDisk(() => near(pose("mm-box"), B, 0.001)); await onRecord("mm-box"); await frames(3); };
     const pivotDrag = async () => { await page(`(await import('/lib/edit/selection.js')).set(['mm-box']); (await import('/lib/edit/build.js')).setTool('pivot'); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box' && globalThis.__gizmo?.().mode === 'translate'`);
       await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(2); return on; };
-    const unpivot = async () => { await page(`const m = await import('/lib/net.js'); if (m.replica.st.entities['mm-box']?.c?.pivot) await m.sendRequest('delete', { id: 'mm-box', component: 'pivot' }); return true;`);
-      await waitFor(`import('/lib/net.js').then((m) => !m.replica.st.entities['mm-box']?.c?.pivot)`); };
-    let P_ctrl: any = null;
-    { const on = await pivotDrag(); await gizmoUp(); await frames(3); await caughtUp(); P_ctrl = pivotOn();
-      check("MM30 (setup) a control: an untouched pivot-tool drag of the box, with no question open, writes its pivot", on, { on, pivot: P_ctrl });
-      await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`); await unpivot(); await onRecord("mm-box"); await frames(3); }
+    let O_ctrl: any = null;
+    { const B0 = pose("mm-box"), D0 = await drawnAt(), n0 = myActs().length;
+      const on = await pivotDrag(); await gizmoUp(); await waitDisk(() => myActs().length === n0 + 1, 4000); await frames(3); await caughtUp(); O_ctrl = pose("mm-box");
+      let D1: any = null; await tryUntil("the box is drawn after its origin moved", async () => { D1 = await drawnAt(); return near(D1, D0, 0.005) || null; }, { ms: 4000 });
+      check("MM30 (setup) a control: an untouched pivot-tool drag of the box, with no question open, moves its origin (one write), and the box is drawn where it was",
+        on && myActs().length === n0 + 1 && !near(O_ctrl, B0, 0.001) && near(D1, D0, 0.005), { on, acts: actsSince(n0), origin: O_ctrl, B0, drawn: D1, D0 });
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
+      if (myActs().length > n0) await undoTo(B0); }
     { const atP = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       const lk = atP && await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-tbl', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-tbl']?.c?.lock === true)`);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
-      const B0 = pose("mm-box"), T0 = pose("mm-tbl");
+      const B0 = pose("mm-box"), T0 = pose("mm-tbl"), D0 = await drawnAt(), n0 = myActs().length;
       if (atP) await gesture(atP, [atP[0] + 30, atP[1] + 10]);
       const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
       const held = await localOf(["mm-box"]);
@@ -1317,16 +1324,21 @@ try {
       await cardArmed("MM30");
       await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`);
       await frames(3); await caughtUp();
-      await gizmoUp(); await frames(3); await caughtUp();
-      const local = await localOf(["mm-box", "mm-tbl"]);
-      check("MM30 a lock question cancelled during a pivot-tool drag of the box puts the box back as well as the table (the pivot drag holds nothing)",
-        near(local?.[0], B0) && near(local?.[1], T0) && near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0), { local, B0, T0, disk: [pose("mm-box"), pose("mm-tbl")] });
-      const P1 = pivotOn(), sameP = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b) || near(a, b, 0.005);
-      const rep1 = await tryUntil("the replica has the box's pivot", () => evalJson(`import('/lib/net.js').then((m) => JSON.stringify(m.replica.st.entities['mm-box']?.c?.pivot?.pos ?? null))`).then((j) => (j === JSON.stringify(P1) ? j : null)), { ms: 4000 });
-      check("MM30 …and its release writes the pivot an untouched pivot drag writes (measured against the box as it was at the press), not one off by the put-back",
-        sameP(P1, P_ctrl) && !!rep1, { pivot: P1, control: P_ctrl, replica: rep1 ?? null });
-      await page(`(await import('/lib/edit/build.js')).setTool('move'); const m = await import('/lib/net.js'); await m.sendRequest('delete', { id: 'mm-tbl', component: 'lock' }); return true;`);
-      await unpivot();
+      // read while the pivot drag is still held: its release moves the origin from the log, so after it a box the cancel
+      // failed to put back would be drawn right anyway
+      const Dh = await drawnAt(), tblL = (await localOf(["mm-tbl"]))?.[0];
+      await gizmoUp(); await waitDisk(() => myActs().length === n0 + 1, 4000); await frames(3); await caughtUp();
+      const D1 = await drawnAt();
+      check("MM30 a lock question cancelled during a pivot-tool drag of the box puts the box back as well as the table at once (the pivot drag holds nothing): the box is drawn where it was at the press, before the release and after it, the table where the log has it",
+        near(Dh, D0, 0.005) && near(D1, D0, 0.005) && near(tblL, T0) && near(pose("mm-tbl"), T0), { held: Dh, released: D1, D0, tblL, T0, tblDisk: pose("mm-tbl") });
+      const O1 = pose("mm-box");
+      const rep1 = await tryUntil("the replica has the box's origin", () => evalJson(`import('/lib/net.js').then((m) => JSON.stringify(m.replica.st.entities['mm-box']?.c?.transform?.pos ?? null))`).then((j) => (j === JSON.stringify(O1) ? j : null)), { ms: 4000 });
+      check("MM30 …and its release (one write) moves the origin where an untouched pivot drag moves it (measured against the box as it was at the press), not one off by the put-back",
+        myActs().length === n0 + 1 && near(O1, O_ctrl, 0.005) && !!rep1, { origin: O1, control: O_ctrl, replica: rep1 ?? null, acts: actsSince(n0) });
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
+      if (myActs().length > n0) await undoTo(B0);   // before the lock goes: undo takes back my last act, and the unlock would be it
+      await page(`const m = await import('/lib/net.js'); await m.sendRequest('delete', { id: 'mm-tbl', component: 'lock' }); return true;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-tbl']?.c?.lock === undefined)`);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
 
@@ -1334,16 +1346,18 @@ try {
       const onT = await waitFor(`globalThis.__gizmo?.().attached === 'mm-tbl'`);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const onB = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
+      const B0 = pose("mm-box"), n0 = myActs().length;
       const seat = await evalJson(`Promise.all([import('/lib/world.js')]).then(([w]) => ({ proxy: globalThis.__gizmo().proxyPos, tbl: w.entities.get('mm-tbl').position.toArray(), box: w.entities.get('mm-box').position.toArray() }))`);
       check("MM39 (setup) the pivot tool on the table, then the move gizmo on the box: the handles sit on the box, not left on the table", onT && onB && near(seat?.proxy, seat?.box, 0.05) && !near(seat?.proxy, seat?.tbl, 0.05), seat);
       const vp = await page(`const b = await import('/lib/edit/build.js'); const c = globalThis.__gizmo().controls;
         c.dispatchEvent({ type: 'dragging-changed', value: true }); b.setTool('pivot'); c.dispatchEvent({ type: 'dragging-changed', value: false });
         c.dispatchEvent({ type: 'dragging-changed', value: true }); const vp = globalThis.__gizmo().attached === 'mm-box'; c.dispatchEvent({ type: 'dragging-changed', value: false }); return vp;`);
-      await frames(3); await caughtUp();
-      const P1 = pivotOn(), same = JSON.stringify(P1) === JSON.stringify(P_ctrl) || near(P1, P_ctrl, 0.005);
-      check("MM39 a press right after a gizmo drag that P was pressed during is a pivot drag on the proxy at the box, and writes the box's own pivot (the control's), not the table's place",
-        vp === true && same, { vp, pivot: P1, control: P_ctrl });
-      await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`); await unpivot();
+      await waitDisk(() => myActs().length === n0 + 1, 4000); await frames(3); await caughtUp();
+      const O1 = pose("mm-box");
+      check("MM39 a press right after a gizmo drag that P was pressed during is a pivot drag on the proxy at the box, and moves the box's own origin where the control did (one write), not to the table's place",
+        vp === true && myActs().length === n0 + 1 && near(O1, O_ctrl, 0.005), { vp, origin: O1, control: O_ctrl, acts: actsSince(n0) });
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
+      if (myActs().length > n0) await undoTo(B0);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
