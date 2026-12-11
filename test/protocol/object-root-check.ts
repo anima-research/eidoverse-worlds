@@ -389,7 +389,7 @@ mk("house", { transform: T([90, 0, -60]), mesh: box([4, 0.1, 4]) }); mk("house-c
 const hm = W.call("batch", { requests: [{ verb: "set", args: { id: "house", component: "transform", value: T([90, 0, -52]) } }, { verb: "set", args: { id: "house-chair", component: "transform", value: T([-1, 0.5, 0]) } }] });
 const hc = W.call("create", { id: "house-cup", components: { transform: T([1, 0.5, 0]), mesh: box([0.2, 0.2, 0.2]), parent: { to: "house" } } }, "bob");   // in the house, where the chair goes back
 const hu = W.call("undo", { act: hm.act });
-check("UN8 a house and the chair in it moved in one act, and bob's cup set in the house where the chair goes back: the chair would land on the cup, so neither comes back (as main)",
+check("UN8 a house and the chair in it moved in one act, and bob's cup set in the house where the chair goes back: the chair would land on the cup, so neither comes back and the chair doesn't land on the cup",
   !!hm.ok && !!hc.ok && !hu.ok && hu.refused?.code === "conflict" && Math.abs(c("house")?.transform.pos[2] + 52) < 1e-6 && Math.abs(c("house-chair")?.transform.pos[0] + 1) < 1e-6,
   JSON.stringify([hm.refused, hc.refused, hu.refused ?? hu.notes]));
 // an origin change creeps what it carries by under a millimetre: a child sunk about 2 cm into its root (either side of the
@@ -401,6 +401,35 @@ const grazes = ([[260, 200, 0, 0.0201], [278, 200, 0, 0.0205], [254, 206, 0.3, 0
   return { p, d, turn, r: undoneAfter(W.send(OPm.setOrigin(p, c(p), kidsOf(p), [0.3337, 0, 0.0411]).request), `${p}-c`) }; });
 check("UN6 an origin change undone after bob renamed a child grazing its root: the child, sunk 2 cm either side of the bar, is already touching, not landed on, every time",
   grazes.every((g) => g.r === "ok"), JSON.stringify(grazes.filter((g) => g.r !== "ok")));
+
+// an act that hung an unparented thing: undoing it takes the parent off, which moves the thing, so it is tried for what it
+// lands on like any move, and set aside with its transform
+const vaseAt = (id: string, pos: number[]) => W.call("create", { id, components: { transform: T(pos), mesh: box([0.4, 0.4, 0.4]) } }, "bob");
+const wAt = (id: string) => { const m = W.call("measure", { id }); return m.ok ? m.bounds.min.map((v: number, i: number) => (v + m.bounds.max[i]) / 2) : null; };
+mk("host9", { transform: T([120, 0, -70]), mesh: box([1, 0.8, 1]) }); mk("cup9", { transform: T([110, 0, -70]), mesh: box([0.4, 0.4, 0.4]) });
+const h9 = W.call("batch", { requests: [{ verb: "set", args: { id: "cup9", component: "parent", value: { to: "host9" } } }, { verb: "set", args: { id: "cup9", component: "transform", value: T([0, 1, 0]) } }] });
+const v9 = vaseAt("vase9", [110, 0, -70]); const at9 = wAt("cup9"); const u9 = W.call("undo", { act: h9.act });
+const near3b = (a: any, b: any) => !!a && !!b && a.every((v: number, i: number) => Math.abs(v - b[i]) < 1e-3);
+check("UN9 undoing a hang of an unparented thing onto a table, with bob's vase where it stood: refused, and it is left hanging where it is (the parent isn't taken off without its transform)",
+  !!h9.ok && !!v9.ok && !u9.ok && u9.refused?.code === "conflict" && c("cup9")?.parent?.to === "host9" && near3b(wAt("cup9"), at9),
+  JSON.stringify({ u9: u9.refused?.code ?? "ok", cup9: [c("cup9")?.parent, wAt("cup9"), at9] }));
+// renaming a child isn't moving it: an act that moved an object and renamed its child is undone, the root moved back and
+// the label bob changed since left as his
+mk("house10", { transform: T([160, 0, -70]), mesh: box([2, 0.1, 2]) }); mk("house10-chair", { transform: T([0.5, 0.5, 0]), mesh: box([0.5, 0.8, 0.5]), parent: { to: "house10" } });
+const m10 = W.call("batch", { requests: [{ verb: "set", args: { id: "house10", component: "transform", value: T([160, 0, -64]) } }, { verb: "set", args: { id: "house10-chair", component: "label", value: "oak" } }] });
+W.call("set", { id: "house10-chair", component: "label", value: "pine" }, "bob"); const u10 = W.call("undo", { act: m10.act });
+mk("house11", { transform: T([170, 0, -70]), mesh: box([2, 0.1, 2]) }); mk("house11-chair", { transform: T([0.5, 0.5, 0]), mesh: box([0.5, 0.8, 0.5]), parent: { to: "house11" } });
+const m11 = W.call("batch", { requests: [{ verb: "set", args: { id: "house11", component: "transform", value: T([170, 0, -64]) } }, { verb: "set", args: { id: "house11-chair", component: "transform", value: T([-0.5, 0.5, 0]) } },
+  { verb: "set", args: { id: "house11", component: "label", value: "oak" } }] });   // moved with its chair, and renamed
+W.call("set", { id: "house11", component: "label", value: "pine" }, "bob"); const u11 = W.call("undo", { act: m11.act });
+mk("house12", { transform: T([180, 0, -70]), mesh: box([2, 0.1, 2]) }); mk("house12-chair", { transform: T([0.5, 0.5, 0]), mesh: box([0.5, 0.8, 0.5]), parent: { to: "house12" } });
+const m12 = W.call("batch", { requests: [{ verb: "set", args: { id: "house12", component: "transform", value: T([180, 0, -64]) } }, { verb: "set", args: { id: "house12-chair", component: "label", value: "oak" } }] });
+W.call("set", { id: "house12", component: "transform", value: T([180, 0, -58]) }, "bob"); const u12 = W.call("undo", { act: m12.act });   // bob moved the house since
+check("UN10 a rename isn't a move: an act that moved a house and renamed its chair, or moved it with its chair and renamed the house, each renamed again by bob, is undone, the house and chair back and bob's name kept, said so; and one bob has moved the house since gives the chair its old name back, the house where bob put it",
+  !!m10.ok && u10.ok && Math.abs(c("house10")?.transform.pos[2] + 70) < 1e-6 && c("house10-chair")?.label === "pine" && (u10.notes ?? []).some((n: any) => (n.skipped ?? []).some((x: any) => x.id === "house10-chair" && x.component === "label"))
+  && !!m11.ok && u11.ok && Math.abs(c("house11")?.transform.pos[2] + 70) < 1e-6 && Math.abs(c("house11-chair")?.transform.pos[0] - 0.5) < 1e-6 && c("house11")?.label === "pine"
+  && !!m12.ok && u12.ok && c("house12-chair")?.label === undefined && Math.abs(c("house12")?.transform.pos[2] + 58) < 1e-6,
+  JSON.stringify([m10.refused, u10.refused ?? u10.notes, m11.refused, u11.refused ?? u11.notes, m12.refused, u12.refused ?? u12.notes, c("house12-chair")?.label]));
 
 console.log("\na world founded without object roots (features.js OBJECT_ROOTS) works as it always has");
 const W0 = scratchWorld("objroot-plain", { requires: [] });   // requires: [] founds without the engine's defaults
