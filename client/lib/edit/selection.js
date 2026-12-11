@@ -1,23 +1,16 @@
-// selection — the editor's ONE selection: `{ ids, kind }`, PRIMARY first; one 'selection' bus event per change, none
-// for a no-op. Headless: nothing here knows whether an id exists (callers check `entities`).
-//
-//   kind: 'things' (placed entities) | 'world' (the @world entity) | 'env:<key>' (the world with one environment
-//         card in focus) | null when empty
-//
-// scenegraph.sceneSelected() and panels.js selection() are thin adapters over this: the 'things' view of the store.
 import { bus } from '../base.js';
 
 let ids = [];
 let kind = null;
-let act = null;   // the ACTIVE id: the last one clicked. null = the primary stands in
-let gen = 0;      // bumped on every change: a selection made later (when an async reply lands) checks it hasn't moved
+let act = null;
+let gen = 0;
 
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const dedupe = (list) => { const out = []; for (const id of list ?? []) if (id != null && !out.includes(id)) out.push(id); return out; };
 
 function commit(next, k, a = act) {
   const nk = next.length ? k : null;
-  const na = a != null && a !== next[0] && next.includes(a) ? a : null;   // the primary as active is the default: stored as null, so it is no change
+  const na = a != null && a !== next[0] && next.includes(a) ? a : null;
   if (nk === kind && same(next, ids) && na === act) return false;
   ids = next; kind = nk; act = na; gen++;
   bus.emit('selection', selection());
@@ -29,7 +22,8 @@ export const selection = () => ({ ids: [...ids], kind });
 /** The first id, or null. */
 export const primary = () => ids[0] ?? null;
 /** The ACTIVE id: the last one clicked (a Ctrl-click's add, a Shift range's far end), which the multi-selection Inspector
- *  names (Unity's active object, Blender's active). Not the primary: the gizmo and every single-thing tool keep the first.
+ *  names (Unity's active object, Blender's active). Not the primary: every single-thing tool keeps the first, and the gizmo goes on the first or the topmost selected thing it
+ *  rides (multi-move.js leadOf).
  *  Always one of the ids; the primary when nothing clicked is still selected. */
 export const active = () => (act != null && ids.includes(act) ? act : ids[0] ?? null);
 export const isSelected = (id) => ids.includes(id);
@@ -50,7 +44,7 @@ export function extend(list, k = 'things') {
 export function toggle(id, k = 'things') {
   if (id == null) return false;
   if (kind !== null && kind !== k) return set([id], k);
-  return ids.includes(id) ? commit(ids.filter((x) => x !== id), k) : commit([...ids, id], k, id);   // an add is the one clicked: active
+  return ids.includes(id) ? commit(ids.filter((x) => x !== id), k) : commit([...ids, id], k, id);
 }
 export function clear() { return commit([], null, null); }
 

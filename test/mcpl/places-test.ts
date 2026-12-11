@@ -169,6 +169,37 @@ try {
   check("a named spot on the floor is reached on the floor, not on the footstool beside it",
     /arrived at tower\/by_stool/.test(r) && near(a.pos.y, gy + FLOOR), `${r} ${at()}`);
 
+  // #379 (the Rookery's question on 7bf2bc613: was the switch flipped in a running world?): the tower and the stool
+  // switched off in this running world with the body standing in the hall, then on again. Off: look doesn't put the body
+  // in the hall, move to the tower's places is refused as switched off, name_place not told where finds no thing that is
+  // on within 15 m (the switched-off tower is not one), told the tower it says move doesn't reach the name yet; on
+  // again: the hall, the walk to it and the name are back. The switch is the authority's `disabled` component.
+  {
+    const ids = [sceneId(a, "tower"), sceneId(a, "stool")];
+    const sw = async (off: boolean) => {
+      for (const id of ids) await a.request(off ? "set" : "delete", { id, component: "disabled", ...(off ? { value: true } : {}) });
+      await tryUntil(`the tower and stool are ${off ? "off" : "on"}`, () => ids.every((id) => (a.entities.get(id)?.disabled === true) === off), { ms: 3000, step: 20 });
+    };
+    const youAreIn = async () => (await tool("look", {})).split("\n").find((l) => l.startsWith("You are in")) ?? "(no 'You are in' line)";
+    check("(379 control) the body stands in the hall while the tower is on", /tower\/hall/.test(await youAreIn()), `${await youAreIn()} ${at()}`);
+    await sw(true);
+    const inOff = await youAreIn(), walkOff = await tool("move", { to: "tower/hall", run: true });
+    const bare = await tool("name_place", { name: "while_off" }), told = await tool("name_place", { name: "while_off", on: "tower" });
+    check("379 the tower switched off in a running world: look doesn't put the body in its hall, and move to its hall is refused as switched off",
+      !/tower\//.test(inOff) && /switched off/.test(walkOff) && !/arrived/.test(walkOff), `${inOff} | ${walkOff}`);
+    check("379 ...name_place not told where doesn't hang the name on it; told the tower, it writes the name and says move doesn't reach it yet",
+      /no placed thing within 15m/.test(bare) && /named this spot "while_off" on \[tower\], but move .* doesn't reach it now: .*switched off/.test(told), `${bare} | ${told}`);
+    await sw(false);
+    await tryUntil("the tower's support is back", () => a.ground.supportIds?.get(ids[0]), { ms: 5000, step: 50 });
+    await a.ground.supportReady(); await fitted("tower");
+    r = await tool("move", { to: "tower/hall", run: true });
+    check("379 ...switched on again: move reaches its hall on its floor, and look puts the body in it",
+      /arrived at tower\/hall/.test(r) && near(a.pos.y, gy + FLOOR) && /tower\/hall/.test(await youAreIn()), `${r} ${at()}`);
+    r = await tool("move", { to: "tower/while_off", run: true });
+    check("379 ...and the name written while it was off is reached", /arrived at tower\/while_off/.test(r), `${r} ${at()}`);
+    await tool("name_place", { name: "while_off", remove: true, on: "tower" });
+  }
+
   // a person
   await friend.walkTo(-1.5, -1.5, true);
   r = await tool("move", walkWords({ to: "friend", run: true }));
@@ -181,8 +212,8 @@ try {
     try {
       await squatter.connect();
       await squatter.walkTo(-15, -15, true);
-      await tryUntil("a visitor named Tower is here", () => [...a.people.keys()].some((k: string) => k.toLowerCase() === "tower"), { ms: 2000, step: 50 });
-      check("(a visitor named \"Tower\" is here)", [...a.people.keys()].some((k: string) => k.toLowerCase() === "tower"), [...a.people.keys()].join(","));
+      await tryUntil("a participant named Tower is here", () => [...a.people.keys()].some((k: string) => k.toLowerCase() === "tower"), { ms: 2000, step: 50 });
+      check("(a participant named \"Tower\" is here)", [...a.people.keys()].some((k: string) => k.toLowerCase() === "tower"), [...a.people.keys()].join(","));
       r = await tool("move", walkWords({ to: "tower", run: true }));
       check("move {to: \"tower\"} goes to the tower's entrance, not to the person called Tower", /arrived at tower\/entrance/.test(r), `${r} ${at()}`);
     } finally { try { squatter.close(); } catch { /* gone */ } }
@@ -195,8 +226,8 @@ try {
     try {
       await squatter.connect();
       await squatter.walkTo(-15, -15, true);
-      await tryUntil("a visitor named Belfry is here", () => [...a.people.keys()].some((k: string) => k.toLowerCase() === "belfry"), { ms: 2000, step: 50 });
-      check("(tower2 is labelled \"Belfry\", and a visitor named \"Belfry\" is here)", a.entities.get(sceneId(a, "tower2"))?.label === "Belfry" && [...a.people.keys()].some((k: string) => k.toLowerCase() === "belfry"), [...a.people.keys()].join(","));
+      await tryUntil("a participant named Belfry is here", () => [...a.people.keys()].some((k: string) => k.toLowerCase() === "belfry"), { ms: 2000, step: 50 });
+      check("(tower2 is labelled \"Belfry\", and a participant named \"Belfry\" is here)", a.entities.get(sceneId(a, "tower2"))?.label === "Belfry" && [...a.people.keys()].some((k: string) => k.toLowerCase() === "belfry"), [...a.people.keys()].join(","));
       r = await tool("move", { to: "belfry", run: true });
       check("move {to: \"belfry\"} goes to the thing labelled Belfry (its entrance), not to the person called Belfry", /arrived at Belfry\/entrance/.test(r), `${r} ${at()}`);   // a thing is read by its label (R 10-17)
     } finally { try { squatter.close(); } catch { /* gone */ } }

@@ -42,6 +42,7 @@ const HOUSE = {
   ],
 };
 const plan = planStructure(HOUSE);
+const groundRoomAt05 = () => describeHere(plan, 0.5, 0.5, 0.1)!;
 const upperY = plan.levels[1].y;      // the upstairs walk surface, grid-local == world here (building at origin, scale 1)
 
 function agentIn(y: number, opts: { pos?: number[]; scale?: number; before?: Record<string, any>; house?: any } = {}) {
@@ -1002,8 +1003,8 @@ console.log("\nGreptile's review of October 19: a floor walk's lowest ground, th
 {
   // A floor walk's feet go no lower than its floor's height, so its grid
   // stands nowhere lower (onOrAboveFloor). On a one-row deck with a chest
-  // across it, each walk round the chest below is refused, where the grid
-  // used to route it with the feet held at the deck's height over the air.
+  // across it, each walk round the chest below is refused, never routed
+  // with the feet held at the deck's height over the air.
   const { boxMesh } = await import("../fixtures/two-storey-fixture.ts");
   const { registerMeshSupport, removeSupport } = await import("../../mcpl/physics.ts");
   const deckOf = (n: number) => ({ levels: [{ y: 3, tiles: Array.from({ length: n }, (_, i) => [i, 0]), walls: [], apertures: [] }] });
@@ -1047,8 +1048,8 @@ console.log("\nGreptile's review of October 19: a floor walk's lowest ground, th
 {
   // A storey holds the feet from a route step below its floor to just under
   // its height above it (the grid's wallH, 2.8 m by default): feet on
-  // something placed on the floor are on the storey. At 0.53 m above it they
-  // used to be the terrain's.
+  // something placed on the floor are on the storey: at 0.53 m above it they
+  // are the storey's, not the terrain's.
   const support = (y: number) => agentIn(y).walkSupport();
   const on = support(upperY + 0.53);
   check("feet on a top 0.53 m above the upper floor are on the upper storey", on.kind === "floor" && Math.abs(on.height - upperY) < 1e-9, JSON.stringify(on));
@@ -1142,7 +1143,7 @@ console.log("\nGreptile's review of October 19: a floor walk's lowest ground, th
     const ag = agentIn(upperY);
     ag.avatar = "winged.vrm";
     ag.bodyBoneNames = WINGED; ag.bodyBonesFor = ag.avatar;
-    ag.flightCap = devFlightProvider({ allow: [ag.name], bones: WINGED });
+    ag.flightCap = devFlightProvider({ allow: [ag.name] });
     if (laid) { ag.clip = "ragdoll"; ag.heldPose = { hips: [0, 0, 0, 1] }; ag.heldPoseAuthored = false; ag.pos.y = upperY - 0.7; }
     return ag;
   };
@@ -1195,6 +1196,60 @@ console.log("\nGreptile's review of October 19: a floor walk's lowest ground, th
   lying.clip = "ragdoll"; lying.heldPose = { hips: [0, 0, 0, 1] }; lying.heldPoseAuthored = false; lying.pos.y = upperY - 0.7;
   const told = String(lying.look()).split("\n").find((l: string) => l.includes("(inside [house]")) ?? "";
   check("a body laid down upstairs is told the upper floor's room, as a standing one is", told.startsWith(upstairsRoom), told);
+}
+// #347 bot 1: a building whose collision is off for bodies (collider.enabled false, or blocks without bodies) has no
+// wall or floor a walker meets in the browser (client/lib/realize/structure.js `solid`, fitStructureBoxes): no upper
+// floor to stand on, no wall to route around or be refused by
+console.log("\na building with its collision off for bodies\n");
+for (const [what, collider, off] of [["collider.enabled false", { enabled: false }, true], ["blocks without bodies", { blocks: ["things"] }, true],
+  ["(control) blocks with bodies", { blocks: ["bodies", "things"] }, false]] as const) {
+  const up = agentIn(upperY), out = agentIn(0);
+  up.entities.get("house").collider = collider; out.entities.get("house").collider = collider;
+  const under = up.ground.storeyUnder(0.5, 0.5, upperY), floors = up.ground.floorsAt(0.5, 0.5, { entity: "house", level: 1 });
+  const walk = await tryWalk(out, 0.5, -3);   // from the kitchen out through its north wall (the shell has no ground-floor door)
+  // look's "where you are" (a room's doors, or "sealed") reads the same structures the routes do (#347 bot 2 on 127233507)
+  const inside = String(out.look()).split("\n").some((l: string) => l.includes("(inside [house]"));
+  if (off) check(`${what}: no upper floor to stand on, and a walk out through its wall sets off`,
+    under === null && up.ground.groundAt(0.5, 0.5, upperY) === 0 && floors.length === 1 && floors[0].entity === null && walk.setOff,
+    JSON.stringify({ under, floors, walk }));
+  else check(`${what}: its upper floor holds the feet, and its wall refuses the walk`,
+    under?.entity === "house" && floors.length === 2 && !walk.setOff && /no route/.test(walk.refusal), JSON.stringify({ under, floors, walk }));
+  check(off ? `${what}: look tells of no room in it (no "sealed" room the routes walk out of)` : `${what}: look tells of the room the body stands in`,
+    inside === !off, String(out.look()).split("\n").find((l: string) => l.includes("inside [")) ?? "(no room line)");
+}
+// #347 bot 1 on 0c28db5e9: a building switched off (componentspec disabled), itself or a carrier it hangs under, is not
+// drawn and has no box in the browser (client/lib/realize/structure.js realize: offIn): no upper floor, no wall, no room
+console.log("\na building switched off, itself or up its chain\n");
+for (const [what, off, carried, carrierOff] of [["disabled itself", true, false, false], ["its carrier disabled", true, true, true],
+  ["(control) under a carrier that is on", false, true, false]] as const) {
+  const up = agentIn(upperY), out = agentIn(0);
+  for (const ag of [up, out]) {
+    const house = ag.entities.get("house");
+    if (!carried) house.disabled = true;
+    else {
+      ag.entities.set("carrier", { id: "carrier", model: "", pos: [0, 0, 0], yaw: 0, actor: "test", ...(carrierOff ? { disabled: true } : {}) });
+      house.parent = { to: "carrier", offset: [0, 0, 0] }; ag.mounts.set("house", { to: "carrier", offset: [0, 0, 0] });
+    }
+  }
+  const under = up.ground.storeyUnder(0.5, 0.5, upperY), floors = up.ground.floorsAt(0.5, 0.5, { entity: "house", level: 1 });
+  const walk = await tryWalk(out, 0.5, -3);
+  const inside = String(out.look()).split("\n").some((l: string) => l.includes("(inside [house]"));
+  if (off) check(`${what}: no upper floor to stand on, and a walk out through its wall sets off`,
+    under === null && floors.length === 1 && floors[0].entity === null && walk.setOff, JSON.stringify({ under, floors, walk }));
+  else check(`${what}: its upper floor holds the feet, and its wall refuses the walk`,
+    under?.entity === "house" && floors.length === 2 && !walk.setOff && /no route/.test(walk.refusal), JSON.stringify({ under, floors, walk }));
+  check(off ? `${what}: look tells of no room in it` : `${what}: look tells of the room the body stands in`, inside === !off,
+    String(out.look()).split("\n").find((l: string) => l.includes("inside [")) ?? "(no room line)");
+}
+{
+  // G2-056: look's room-of reads where the house IS (eff: its mount chain and motion), not its saved pose. The house is
+  // saved at (20, 0, 20) but carried to the origin, where the body stands in its kitchen.
+  const ag = agentIn(0.1, { pos: [20, 0, 20] });
+  ag.pos = { x: 0.5, y: 0.1, z: 0.5 };
+  const real = ag.eff.bind(ag);
+  ag.eff = (id: string, t: number) => { const fx = real(id, t); return id === "house" && fx.ok ? { ...fx, pos: [0, 0, 0] } : fx; };
+  const told = String(ag.look()).split("\n").find((l: string) => l.includes("(inside [house]")) ?? "";
+  check("look says the room a body is in from where the house is now, not its saved pose (G2-056)", told.startsWith(groundRoomAt05()), told || "(no room line)");
 }
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

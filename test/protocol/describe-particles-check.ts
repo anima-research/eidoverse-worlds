@@ -74,7 +74,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["openable's affordance is generated", "shared/a11y.js", "if (isObj(c.openable)) out.can.push(", "if (false) out.can.push(", ["D2"]],
   ["a description is bounded", "shared/protocol/authority/checks.js", "if (def.maxLen !== undefined && graphemes(v) > def.maxLen) refuse(", "if (false) refuse(", ["D1"]],
   ["look clips a description", "shared/protocol/authority/reads.js", "full || graphemes(ax.description) <= 200 ? ax.description", "true ? ax.description", ["D4"]],
-  ["CONTROL (no-op: must stay green)", "shared/a11y.js", "// a11y — how", "//  a11y — how", []],
+  ["CONTROL (no-op: must stay green)", "shared/a11y.js", "export const DESCRIPTION_LOOK_MAX = 200;", "export const  DESCRIPTION_LOOK_MAX = 200;", []],
 ];
 if (argv.includes("--mutants")) await runMutants("describe-particles-check", MUTANTS, {
   tree: () => { const d = scratch("dpmut");
@@ -121,7 +121,7 @@ const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `re
 const comp = (s: any, id: string, c: string) => s.w().state().entities[id]?.c[c];
 function cast(s: any) {
   s.call("olive", "create-world", { title: s.name });
-  for (const [who, role] of [["bob", "builder"], ["vic", "member"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
+  for (const [who, role] of [["bob", "builder"], ["vic", "basic"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
 const thing = (s: any, id: string, components: any = {}) => s.call("olive", "create", { id, components: { transform: { pos: [0, 0, 0] }, ...components } });
 const lookOf = (s: any, id: string, who = "olive") => (s.call(who, "look", {}).things ?? []).find((t: any) => t.id === id) ?? null;
@@ -197,7 +197,7 @@ const cases: Case[] = [
         total: up(doc({ emitters: [{ ...e0, spawn: { amount: 4000 } }, { ...e0, spawn: { amount: 4000 } }, { ...e0, spawn: { amount: 1 } }] })), life: up(doc({ emitters: [{ ...e0, spawn: { amount: 4, lifetime: 31 } }] })),
         tex: up(doc({ emitters: [{ ...e0, render: { texture: "../../etc/passwd.png" } }] })), mod: up(doc({ emitters: [{ ...e0, turbulence: {} }] })), kind: up({ kind: "nope", v: 1, emitters: [] }) }; },
     good: (o) => o.good === "ok" && Object.entries(o).every(([k, c]) => k === "good" || c === "shape") },
-  { id: "X7", what: "an address nothing here stores is not-found; a visitor can't upload a document but may read one", run(s) { cast(s); thing(s, "lantern");
+  { id: "X7", what: "an address nothing here stores is not-found; a basic-role participant can't upload a document but may read one", run(s) { cast(s); thing(s, "lantern");
       return { nf: code(s.call("olive", "set", { id: "lantern", component: "particles", value: { effect: `sha256:${"0".repeat(64)}` } })), vis: code(s.call("vic", "upload", { effect: doc() })), read: show(s.call("vic", "effect", { name: "fire" })) }; },
     good: (o) => o.nf === "not-found" && o.vis === "rights" && o.read === "ok" },
   { id: "X8", what: "a held thing's fx is reserved (shape audit 10-16): refused in the older bag's shape and in today's alike", run(s) { cast(s); thing(s, "hose");
@@ -282,7 +282,7 @@ const cases: Case[] = [
       const a = run(e, 0.7, 11), b = run(e, 0.7, 11), c = run(e, 0.7, 12); return { same: a.pos.join() === b.pos.join(), diff: a.pos.join() !== c.pos.join() }; },
     good: (o) => o.same && o.diff },
 
-  // ---------------- P: the pins before the trial ships (lead 10-17, REVIEW-particles-shape-2026-10-17 §5) ----------------
+  // ---------------- P: the pins before the trial ships (lead 10-17) ----------------
   { id: "P1", what: "angles in an effect document are radians (PROTOCOL §9.2): spread π/9 is taken at upload, 20 (a degree value) refused (0..π); a cone's default spread is π/4 and a ring's cone π/2; fire spins in rad and rad/s", run(s) { cast(s);
       const e0 = doc().emitters[0]; const up = (sp: number) => show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, velocity: { ...e0.velocity, spread: sp } }] }) }));
       const r = PE.resolveEmitter({ spawn: { amount: 1 } }); const rot = PE.ESSENTIALS.fire.emitters[0].rotation;

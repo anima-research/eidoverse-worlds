@@ -1,31 +1,14 @@
-// eidosim's adapter: the engine (./eidosim.js) behind the sim API the protocol's sim layer drives (emptySim, tickOf,
-// simEntry, advanceSim, simSnapshot, simPose).
-//
-// What a body is here: a LAUNCHED thing flies; a dynamic thing at rest that no lock holds is a sleeping body, woken when
-// a moving body touches it, and flies under the launch that touched it; every other modelled thing with a box is a static
-// collider. A body that comes to rest is a collider (or a sleeper) again. Inside a flight: rigid boxes and spheres with
-// full rotation (q, w), oriented-box statics, a height-field ground, soft-step contacts, swept against what rests (CCD).
-//
-// STATE IS PLAIN JSON and is the truth: an engine world is built from it for each advance and written back. Per body the
-// truth is the CENTRE pose (c, q, v, w) plus the engine's sleep record; `p` (the entity origin) is derived and never read
-// back, so any advance schedule reaching tick T gives the same bits. No yaw is stored: readers derive it from q (a host
-// atan2 inside digested state could differ between runtimes).
-
 import { createWorld, VERSION } from './eidosim.js';
 import { terrainParams, makeHeightField } from './terrainmath.js';
 import { sinT, cosT } from './simmath.js';
 
 export const SIM_ID = VERSION;
 const MIN_TICK_MS = 16, MAX_TICK_MS = 1000;
-export const TICK_MS = { min: MIN_TICK_MS, max: MAX_TICK_MS };   // an epoch outside these never starts: the authority refuses it
-const MAX_FLIGHT_TICKS = 20000;   // runaway backstop: force rest
+export const TICK_MS = { min: MIN_TICK_MS, max: MAX_TICK_MS };
+const MAX_FLIGHT_TICKS = 20000;
 const SUBSTEPS = 4, DENSITY = 1000, FRICTION = 0.6, GRAVITY = [0, -9.81, 0];
-// a sphere's rolling resistance (Box3D's model: the rolling torque is ROLLING × radius × the normal force): with none, a
-// thrown ball would roll until the runaway backstop. 0.05 stops a 2 m/s ball in ~6 s (decel μr·g/1.4 = 0.35 m/s²)
 const ROLLING = 0.05;
 const MAX_SPEED = 20;
-// spin is capped as the authority caps v (ENGINES[].maxSpeed): no corner may move faster than MAX_SPEED (|w|·|half|),
-// else a spun throw rolls off at any speed. Exact ops only (+ − × ÷ √).
 function spinCap(w, half) {
   const r = Math.sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]), m = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
   if (!(r > 0) || m * r <= MAX_SPEED) return w;
@@ -43,25 +26,19 @@ export function tickOf(sim, ts) {
 const vec3ok = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
 const quatOk = (q) => Array.isArray(q) && q.length === 4 && q.every(Number.isFinite) && q.some((x) => x !== 0);
 const boxOk = (b) => Array.isArray(b) && b.length === 2 && vec3ok(b[0]) && vec3ok(b[1]) && b[0].every((x, i) => x <= b[1][i]);
-const scale3 = (s) => (vec3ok(s) ? s.map((x) => (Math.abs(x) > 0 ? Math.abs(x) : 1)) : Number.isFinite(s) && s !== 0 ? [Math.abs(s), Math.abs(s), Math.abs(s)] : [1, 1, 1]); // a mirror is the same box
+const scale3 = (s) => (vec3ok(s) ? s.map((x) => (Math.abs(x) > 0 ? Math.abs(x) : 1)) : Number.isFinite(s) && s !== 0 ? [Math.abs(s), Math.abs(s), Math.abs(s)] : [1, 1, 1]);
 const qrot = (q, v) => {
   const tx = 2 * (q[1] * v[2] - q[2] * v[1]), ty = 2 * (q[2] * v[0] - q[0] * v[2]), tz = 2 * (q[0] * v[1] - q[1] * v[0]);
   return [v[0] + q[3] * tx + (q[1] * tz - q[2] * ty), v[1] + q[3] * ty + (q[2] * tx - q[0] * tz), v[2] + q[3] * tz + (q[0] * ty - q[1] * tx)];
 };
-// a lib's box [[min],[max]] in the entity's frame, scaled: its half extents and the centre's offset from the origin
 function geometry(box, scale) {
   const half = [0, 1, 2].map((k) => (box[1][k] - box[0][k]) * 0.5 * scale[k]);
   const off = [0, 1, 2].map((k) => (box[0][k] + box[1][k]) * 0.5 * scale[k]);
-  // a box with no extent on an axis is given a sliver (a 2 cm-thick sign is still a thing you can hit)
   return { half: half.map((h) => (h > 0.005 ? h : 0.005)), off };
 }
-// a thing's collider: a stamped sphere ({type: 'sphere', radius, pos?}: radius × its largest |scale|, centred at pos in
-// its own frame), else its model's box. A sphere's half is its bounding half extent, so the spin cap and cull reach stay
-// conservative for it.
 function collider(sim, ent) {
   const sc = scale3(ent.scale3 ?? ent.scale), sh = ent.shape;
   if (sh && sh.type === 'sphere' && Number.isFinite(sh.radius) && sh.radius > 0) {
-    // radius and centre both scale by the largest |scale| (a per-axis centre with a max radius would float or bury it)
     const k = Math.max(sc[0], sc[1], sc[2]), r = sh.radius * k, at = vec3ok(sh.pos) ? sh.pos : [0, 0, 0];
     return { shape: 'sphere', radius: r, half: [r, r, r], off: [at[0] * k, at[1] * k, at[2] * k] };
   }
@@ -70,7 +47,6 @@ function collider(sim, ent) {
 }
 const centreOf = (pos, q, off) => { const r = qrot(q, off); return [pos[0] + r[0], pos[1] + r[1], pos[2] + r[2]]; };
 const originOf = (c, q, off) => { const r = qrot(q, off); return [c[0] - r[0], c[1] - r[1], c[2] - r[2]]; };
-// the entity view's rotation: its q when the view carries one, else its yaw (the older view), as a quaternion
 const quatOf = (ent) => (quatOk(ent?.q) ? ent.q.slice() : [0, sinT((ent?.yaw ?? 0) / 2), 0, cosT((ent?.yaw ?? 0) / 2)]);
 
 function nextUid(sim) { const u = sim.e2.nextUid; sim.e2.nextUid = u + 1; return u; }
@@ -93,7 +69,7 @@ export function simEntry(sim, entry, st) {
     sim.epoch = { sim: a.sim, tickMs: a.tickMs, ts: entry.ts, seq: entry.seq, ...(a.sim === SIM_ID ? {} : { foreign: true }) };
     if (sim.epoch.foreign) return;
     sim.e2 = { nextUid: 0, stepNo: 0, impulses: [], manifolds: [], pairs: [] };
-    sim.terrain = st?.terrain ? terrainParams(st.terrain) : null; groundOf(sim);   // (its height function, built now: see `fields`)
+    sim.terrain = st?.terrain ? terrainParams(st.terrain) : null; groundOf(sim);
     if (a.boxes && typeof a.boxes === 'object') for (const lib of Object.keys(a.boxes)) if (boxOk(a.boxes[lib])) sim.boxes[lib] = a.boxes[lib];
     for (const id of Object.keys(st?.entities ?? {})) setStatic(sim, id, st.entities[id]);
     return;
@@ -106,13 +82,13 @@ export function simEntry(sim, entry, st) {
     for (const id of Object.keys(st?.entities ?? {})) setStatic(sim, id, st.entities[id]);
     return;
   }
-  if (entry.verb === 'launch') {   // {id, p (origin), v, q?, w?}: the thing leaves the statics and flies from exactly this state
+  if (entry.verb === 'launch') {
     const ent = st?.entities?.[a.id]; if (!ent || !vec3ok(a.p) || !vec3ok(a.v)) return;
     const col = collider(sim, ent); if (!col) return;
     advanceSim(sim, tickOf(sim, entry.ts));
     const q = quatOk(a.q) ? a.q.slice() : quatOf(ent), { half, off } = col;
     const uid = sim.statics[a.id]?.uid ?? sim.bodies[a.id]?.uid ?? nextUid(sim);
-    delete sim.statics[a.id]; delete sim.bodies[a.id];   // re-insert: order follows the last intent
+    delete sim.statics[a.id]; delete sim.bodies[a.id];
     const c = centreOf(a.p, q, off);
     sim.bodies[a.id] = { uid, c, q, v: a.v.slice(), w: spinCap(vec3ok(a.w) ? a.w.slice() : [0, 0, 0], half), half, off, ...(col.shape === 'sphere' ? { shape: 'sphere', radius: col.radius } : {}), dyn: ent.kind === 'dynamic', ...material(ent),
       p: a.p.slice(), resting: false, seq: entry.seq, born: sim.tick, awake: true, sleepTime: 0, sleepTag: null };
@@ -128,10 +104,6 @@ export function simEntry(sim, entry, st) {
 const RELEASERS = new Set(['place', 'spawn', 'remove', 'mount', 'dismount', 'motion', 'light']);
 const RESEATERS = new Set(['place', 'spawn', 'dismount', 'light']);
 
-// height fields are compiled once per params object (outside the state: the state stays plain JSON), and when the sim is
-// handed its ground, not when it first steps: a shaped ground's params only NAME its heightmap grid and its sculpted layer
-// (shared/terrainshape.js keeps the last few by name), and a field holds what it found from then on. A copy of a sim
-// made here (simCopy) keeps its source's field, so it never looks a name up again either.
 const fields = new WeakMap();
 function groundOf(sim) {
   if (!sim.terrain) return { height: () => 0 };
@@ -139,30 +111,24 @@ function groundOf(sim) {
   return { height: f };
 }
 
-// a static's world box (its centre c, turn q, half extents), for culling
 function staticBox(s) {
   const [x, y, z, w] = s.q, h = s.half;
   const m = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]];
   const e = [0, 1, 2].map((k) => Math.abs(m[k][0]) * h[0] + Math.abs(m[k][1]) * h[1] + Math.abs(m[k][2]) * h[2]);
   return [s.c[0] - e[0], s.c[1] - e[1], s.c[2] - e[2], s.c[0] + e[0], s.c[1] + e[1], s.c[2] + e[2]];
 }
-const SBOX = new WeakMap();   // a static row's world box, cached on the row object (a clone recomputes; rows are never edited in place)
+const SBOX = new WeakMap();
 const hits = (a, b) => !(a[0] > b[3] || a[3] < b[0] || a[1] > b[4] || a[4] < b[1] || a[2] > b[5] || a[5] < b[2]);
-const CULL_SLACK = 1;   // m beyond a flyer's reach in one tick; a miss is caught after the step and the tick redone whole
-// the region a flyer could touch this tick: its box now, grown by how far any point of it can go in dt, plus slack
+const CULL_SLACK = 1;
 function reachBox(b, dt, slack) {
   const r = Math.sqrt(b.half[0] * b.half[0] + b.half[1] * b.half[1] + b.half[2] * b.half[2]);
   const sp = Math.sqrt(b.v[0] * b.v[0] + b.v[1] * b.v[1] + b.v[2] * b.v[2]) + Math.sqrt(b.w[0] * b.w[0] + b.w[1] * b.w[1] + b.w[2] * b.w[2]) * r;
   const g = r + (2 * sp + 9.81 * dt) * dt + slack;
   return [b.c[0] - g, b.c[1] - g, b.c[2] - g, b.c[0] + g, b.c[1] + g, b.c[2] + g];
 }
-// Build the engine world from the state: statics (`keep`: only these) and flying bodies, in uid order so the engine's
-// pair order is the same in every runtime and across any rebuild.
 function hydrate(sim, keep = null) {
   const rows = [];
   for (const id of Object.keys(sim.statics)) { const s = sim.statics[id]; if (keep && !keep.has(id)) continue;
-    // a dynamic thing at rest is a SLEEPING body (its own island, tag 's<uid>') so a flyer that reaches it wakes it the
-    // engine's own way; anything else at rest is a static collider
     rows.push({ spec: { uid: s.uid, shape: s.shape ?? 'box', half: s.half, radius: s.radius, ...(s.shape === 'sphere' ? { rollingResistance: ROLLING } : {}), pos: s.c, rot: s.q, ...(s.dyn ? { ccd: true } : { static: true }), friction: s.friction, frictionCombine: s.frictionCombine },
       p: s.c, q: s.q, v: [0, 0, 0], w: [0, 0, 0], awake: false, sleepTime: 0, sleepTag: s.dyn ? `s${s.uid}` : null }); }
   const ids = [];
@@ -176,22 +142,18 @@ function hydrate(sim, keep = null) {
   return { W, ids, index };
 }
 
-export const cullStats = { redo: 0 };   // how often a culled tick was redone whole (tests read it)
-export const _cull = { off: false, slack: null };   // tests only: hold every static, or force a cull slack
+export const cullStats = { redo: 0 };
+export const _cull = { off: false, slack: null };
 export function advanceSim(sim, toTick) {
   if (!sim.epoch || sim.epoch.foreign || !sim.e2) { if (toTick > sim.tick) sim.tick = toTick; return sim; }
   const live = () => Object.keys(sim.bodies).filter((id) => !sim.bodies[id].resting);
   if (!live().length) { if (toTick > sim.tick) sim.tick = toTick; return sim; }
-  // The world is rebuilt from the JSON every tick (a rest turns a body into a static, and a multi-tick jump must
-  // match tick-by-tick). Each tick holds only the statics a flyer could reach (hydrating every static is too slow in a
-  // big world); if after the step a left-out static touches a flyer's swept box, the tick is redone with every static.
   const dt = sim.epoch.tickMs / 1000; let W, ids, index;
   const save = () => { const ex = W.exportState(); sim.e2.stepNo = ex.stepNo; sim.e2.impulses = ex.impulses; sim.e2.manifolds = ex.manifolds; sim.e2.pairs = ex.pairs; };
   const sbox = (id) => { const row = sim.statics[id]; let b = SBOX.get(row); if (!b) SBOX.set(row, (b = staticBox(row))); return b; };
   while (sim.tick < toTick) {
     const flyers = Object.keys(sim.bodies).filter((id) => !sim.bodies[id].resting).map((id) => sim.bodies[id]);
     const reach = flyers.map((b) => reachBox(b, dt, _cull.slack ?? CULL_SLACK)), keep = new Set();
-    // a static named in a kept warm start stays too: the engine drops a pair's impulses when either body leaves the world
     const named = new Set();
     for (const M of [sim.e2.impulses, sim.e2.manifolds, sim.e2.pairs]) for (const [key] of M) { const [i, j] = key.split(":"); named.add(+i); named.add(+j); }
     for (const id of Object.keys(sim.statics)) if (_cull.off || named.has(sim.statics[id].uid) || reach.some((r) => hits(r, sbox(id)))) keep.add(id);
@@ -207,7 +169,6 @@ export function advanceSim(sim, toTick) {
       if (missed) { cullStats.redo++; sim.e2 = JSON.parse(before); ({ W, ids, index } = hydrate(sim)); W.step(dt);
         woke.length = 0; for (const id of Object.keys(sim.statics)) if (sim.statics[id].dyn && W.bodies[index.get(sim.statics[id].uid)].awake) woke.push(id); }
     }
-    // a woken sleeper flies under the launch that woke it (the engine's wokeBy), never the newest launch anywhere
     const seqOfUid = new Map(Object.values(sim.bodies).filter((b) => !b.resting).map((b) => [b.uid, b.seq]));
     const latest = Math.max(...flyers.map((b) => b.seq));
     sim.tick++;
@@ -231,15 +192,12 @@ export function advanceSim(sim, toTick) {
   if (toTick > sim.tick) sim.tick = toTick;
   return sim;
 }
-// at rest it is a collider again where it lies (a sleeper if it's dynamic and free), keeping its uid
 function restBody(sim, id, b) {
-  // the engine's sleep tag names an island by index in that tick's world, which culling changes: a static carries none
   b.resting = true; b.v = [0, 0, 0]; b.w = [0, 0, 0]; b.awake = false; b.sleepTag = null;
   sim.statics[id] = { uid: b.uid, c: b.c.slice(), q: b.q.slice(), half: b.half, ...(b.shape === 'sphere' ? { shape: 'sphere', radius: b.radius } : {}), ...(b.dyn ? { dyn: true, off: b.off } : {}), friction: b.friction, frictionCombine: b.frictionCombine };
 }
 
 export function simPose(sim, id) { const b = sim.bodies[id]; return b ? { p: b.p, q: b.q, resting: b.resting } : null; }
-// plain JSON, keys in insertion order (entry order): the snapshot IS the state
 export const simSnapshot = (sim) => JSON.parse(JSON.stringify(sim));
 /** A copy of a sim to step on its own (a prediction, a rest's forecast): its state, with the ground its source stands on. */
 export function simCopy(sim) { const s = JSON.parse(JSON.stringify(sim)); const f = sim?.terrain && fields.get(sim.terrain); if (f && s.terrain) fields.set(s.terrain, f); return s; }

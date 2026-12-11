@@ -1688,6 +1688,8 @@ body.touch #touch { display: block; }
 .sp-bump { width: 22px; padding: 2px 0; background: var(--well); border: none; color: var(--fg); border-radius: 4px; cursor: pointer; }
 .sp-bump:hover { background: var(--act); }
 .sp-num { width: 54px; background: var(--panel); border: 1px solid var(--edge); color: var(--fg); border-radius: 4px; padding: 2px 4px; }
+/* a sideways touch drag scrubs; the browser keeps an up/down drag as a pan and says pointercancel when it takes one */
+.sp-num, .sp-label.sp-chan { touch-action: pan-y pinch-zoom; }
 .sp-vec { display: flex; gap: 6px; flex-wrap: wrap; }
 .sp-text { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--edge); color: var(--fg); border-radius: 4px; padding: 3px 6px; }
 .sp-btn { background: var(--brand); border: none; color: #14100c; font-weight: 600; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
@@ -1728,8 +1730,8 @@ body.touch #touch { display: block; }
 /* ---- build mode: the look (DESIGN-SPEC 2026-09-30, for R: "dark gray, utilitarian — Resonite/Godot/
    Blender/Maya"). The chrome is grey; the WORLD is the only colour. Colour in the chrome means one of:
    selection/focus (accent), an axis (x/y/z), danger, or a driven value.
-   The --e-* values have ONE source: client/lib/edit/theme.js (the VR painter imports it). They are
-   literals here so first paint needs no script; test/client/edittheme-test.ts fails if the two differ.
+   The --e-* values are kept twice: here, as literals so first paint needs no script, and in
+   client/lib/edit/theme.js (the VR painter imports it). Change both; test/client/edittheme-test.ts fails if they differ.
    Scoped to the edit workspace / edit frames only — the HUD outside build mode never sees them. */
 body.edit-workspace, .frame.edit {
   --e-bg0: #161618; --e-bg1: #1e1e21; --e-bg2: #26262a; --e-well: #121214; --e-line: #2f2f35;
@@ -1940,11 +1942,9 @@ body.edit-workspace [data-frame="console"] { z-index: 30 !important; }   /* over
 .edit-tools { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-left: none; border-radius: 0 6px 6px 0; }
 .edit-tool { width: 36px; height: 34px; padding: 0; font-size: 17px; line-height: 1; background: none; border: none; color: #b8b8bd; border-radius: 6px; cursor: pointer; }
 .edit-tool:hover { background: rgb(255 255 255 / .07); color: #f0f0f2; }
-.edit-tool.on { background: #3a3a3f; color: #ffffff; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18); }
 .edit-tool:disabled { opacity: .35; cursor: not-allowed; }
 .edit-tool { position: relative; }
 .edit-tool-key { position: absolute; right: 3px; bottom: 2px; font: 9px var(--font-code); color: #8e8e94; }
-.edit-tool.on .edit-tool-key { color: #dcdce0; }
 .edit-menus { display: flex; gap: 2px; }
 .edit-menu { position: relative; display: inline-block; }
 .edit-btn { background: none; border: none; color: #cfcfd4; font: 500 12px var(--font); letter-spacing: .01em; padding: 5px 9px; border-radius: 5px; cursor: pointer; }
@@ -2052,7 +2052,6 @@ body.edit-workspace :is(#micbtn, #earbtn, #xrbtn):hover { background: var(--e-ho
 .edit-viewbtns { display: flex; gap: 2px; margin-left: 10px; padding-left: 10px; border-left: 1px solid rgb(255 255 255 / .1); }
 .edit-vbtn { width: 30px; height: 28px; padding: 0; font-size: 15px; line-height: 1; background: none; border: none; color: #b8b8bd; border-radius: 5px; cursor: pointer; }
 .edit-vbtn:hover { background: rgb(255 255 255 / .08); color: #fff; }
-.edit-vbtn.on { background: #3a3a3f; color: #fff; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18); }
 .edit-seat { width: 40px; flex: none; align-self: center; height: 22px; box-sizing: border-box; border-right: 1px solid var(--e-line, #2f2f35); margin-right: 4px; }   /* the corner: ∃ + glyphs; width = fitSeat (edit/layout.js) */
 body.edit-workspace .edit-tools { z-index: 26; border-radius: 0; border-right: 1px solid rgb(255 255 255 / .08); background: #1a1a1c; }   /* under the dock (28): the rail is behind the wrench, never over it */
 /* the wrench carries the mode: an amber box, instead of a rim around the world */
@@ -2190,7 +2189,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 // byte-for-byte the one net would send; any mismatch closes it unadopted.
 // Inline rather than a file: a separate script would cost a blocking fetch
 // on exactly the RTT this exists to save. Eligibility is the common
-// returning-resident path only — first-run visitors get the door first,
+// returning-resident path only — first-run participants get the door first,
 // spectators/renderers take the normal path, ?earlysock=0 disables.
 (() => {
   try {
@@ -2247,7 +2246,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     // replica: a world sends this page its own log stream (slice 3b; net.js sendJoin says the same, and
     // a v1 world ignores it)
     // hello: shared/protocol/hello.js helloOf(), spelled out (an inline script imports nothing); refusedjoin-check W0 joins with it
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'join', world, id: name, avatar, spectate: false, renderer: false, token, ...(account ? { account } : {}), replica: true, session, clock: true, hello: { dialect: 'eidoverse-log', v: 4, features: [] } }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'join', world, id: name, avatar, spectate: false, renderer: false, token, ...(account ? { account } : {}), replica: true, session, clock: true, hello: { dialect: 'eidoverse-log', v: 4, features: ['eidoverse:object-root@1'] } }));
     ws.onmessage = (ev) => {
       stash.buffered.push(ev.data);
       stash.arrived.push(performance.now());
@@ -2352,7 +2351,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
       if (stored === '1' || stored === '0') return { lite: stored === '1', why: 'saved' };
       // 4. No rendering API at all. Not a heuristic — a fact.
       if (!gpuApi) return { lite: true, why: 'no-gpu' };
-      // 4b. A PHONE OR TABLET STARTS IN LITE: a phone visitor would rather start in chat than watch
+      // 4b. A PHONE OR TABLET STARTS IN LITE: someone on a phone would rather start in chat than watch
       //     the world crash, and the ∃ logo there ("Tap the ∃ to load the full 3D world") is one press,
       //     saved per device (3) so it isn't asked again; a saved "3D" that then dies is caught by (2),
       //     once. Desktops and headsets start full.
@@ -2616,7 +2615,7 @@ html.lite #lite-action-host #hud.emark svg { width: 30px; height: 30px; }   /* m
 
 #lite-banner .cn-btns button { min-height: 44px; font-size: 15px; }
 
-/* The key door. A first-time key-gated visitor has no other way in, and the full
+/* The key door. A first-time key-gated participant has no other way in, and the full
    client is not an option for the device this exists for. */
 #lite-door {
   position: fixed; inset: 0; z-index: 90;

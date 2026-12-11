@@ -14,7 +14,7 @@
  * Run: bun run test/server/seats-store-test.ts   (scratch dirs only)
  */
 
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, appendFileSync as appendFileSyncReal } from "node:fs";
+import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, appendFileSync as appendFileSyncReal } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -85,6 +85,43 @@ try {
     check("a second process cannot countersign from a stale snapshot", p2.ok && !clobber.ok && /re-list/.test(clobber.why));
     const honest = storeB.accept("seatdummy", "sitchair", "receipt2", "op", 3) as any;
     check("…and succeeds after re-reviewing the moved store", honest.ok && honest.rev === 4);
+  }
+
+  console.log("B3 — a landed write is synced: the receipt before the snapshot (G2-072)");
+  {
+    const real = fs.fsyncSync, kind = (fd: number) => { let p = ""; try { p = fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { }
+      return p.endsWith("profiles.log.jsonl") ? "log" : p.endsWith(".tmp") ? "snapshot"
+        : p === seatsDir ? (existsSync(join(seatsDir, "profiles.json.tmp")) ? "dir, before the rename" : "dir") : p ? "other" : "?"; };
+    const probeFd = fs.openSync(seatsDir, "r"), named = kind(probeFd) !== "?"; fs.closeSync(probeFd);
+    if (!named) check("(no /proc to name fds: the fsync order rows are skipped)", true);
+    else {
+      const store = new SeatStore(OPT, LIB), order: string[] = [];
+      (fs as any).fsyncSync = (fd: number) => { order.push(kind(fd)); return real(fd); };
+      let r: any; try { r = store.propose(profile("seatdummy"), "aid1:someone"); } finally { (fs as any).fsyncSync = real; }
+      check("a landed proposal fsyncs its log line and the log's name, then its snapshot, then the snapshot's new name", r.ok
+        && order.indexOf("log") >= 0 && order.indexOf("log") < order.indexOf("snapshot")
+        && (process.platform === "win32" || order.slice(order.indexOf("log"), order.indexOf("snapshot")).includes("dir"))
+        && (process.platform === "win32" || order.lastIndexOf("dir") > order.indexOf("snapshot")), JSON.stringify({ r, order }));
+
+      const fresh = mkdtempSync(join(tmpdir(), "seatstore-new-")), named: string[] = [];
+      (fs as any).fsyncSync = (fd: number) => { try { named.push(fs.readlinkSync(`/proc/self/fd/${fd}`)); } catch { } return real(fd); };
+      let first: any; try { first = new SeatStore(fresh, LIB).propose(profile("seatdummy"), "aid1:first", { allowUnrostered: true }); } finally { (fs as any).fsyncSync = real; }
+      check("a first write, into a store with no seats directory yet, syncs the new directory's name in its parent",
+        first.ok && named.includes(fresh), JSON.stringify({ first, named }));
+      rmSync(fresh, { recursive: true, force: true });
+
+      const snapBefore = snapshotOf();
+      (fs as any).fsyncSync = (fd: number) => { if (kind(fd) === "log") { const e: any = new Error("EIO (injected)"); e.code = "EIO"; throw e; } return real(fd); };
+      let f: any; try { f = store.propose(profile("seatdummy"), "aid1:eio"); } finally { (fs as any).fsyncSync = real; }
+      check("a log fsync that fails refuses the write and leaves the snapshot as it was",
+        !f.ok && /failed to sync seat log/.test(f.why) && snapshotOf() === snapBefore, JSON.stringify(f));
+      const folded: string[] = [];
+      (fs as any).fsyncSync = (fd: number) => { folded.push(kind(fd)); return real(fd); };
+      let again: SeatStore; try { again = new SeatStore(OPT, LIB); } finally { (fs as any).fsyncSync = real; }
+      check("…and the next load folds the receipt forward, syncing the log and its name before the snapshot it rewrites",
+        again!.rev === store.rev + 1 && folded.includes("log") && folded.indexOf("log") < folded.indexOf("snapshot")
+        && (process.platform === "win32" || folded.slice(folded.indexOf("log"), folded.indexOf("snapshot")).includes("dir")), JSON.stringify({ rev: again!.rev, folded }));
+    }
   }
 
   console.log("B3 — injected faults leave no unreceipted state");
@@ -198,6 +235,112 @@ try {
     const breaker = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 500 });
     const broke = breaker.propose(profile("seatdummy"), "after-crash") as any;
     check("a dead writer's lock is broken (pid-verified, fresh stamp and all) and the write proceeds", broke.ok === true, JSON.stringify(broke));
+
+    const tombs = () => fs.readdirSync(seatsDir).filter((f) => f.includes(".tomb-"));
+    const lockNonce = () => { let raw: string; try { raw = readFileSync(join(seatsDir, ".write-lock"), "utf8"); } catch { return null; }
+      try { return JSON.parse(raw).nonce; } catch { return raw; } };
+    const clearLock = () => { rmSync(join(seatsDir, ".write-lock"), { force: true }); for (const f of tombs()) rmSync(join(seatsDir, f), { force: true }); };
+    const corpse = (nonce: string) => writeFileSync(join(seatsDir, ".write-lock"), JSON.stringify({ pid: 999_999_999, nonce, ts: Date.now() }));
+    const onClaim = (f: (lock: string) => void) => { let fired = false; return { fired: () => fired, renameSync: (from: any, to: any) => {
+      if (!fired && String(from).endsWith(".write-lock") && String(to).includes(".tomb-")) { fired = true; f(String(from)); }
+      return fs.renameSync(from, to); } }; };
+
+    corpse("stuck-corpse");
+    const t0 = Date.now(); let lateTries = 0;
+    const stuck = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: {
+      renameSync: (from: any, to: any) => {
+        if (String(from).endsWith(".write-lock") && Date.now() - t0 < 10_000) throw new Error("EPERM (injected)");
+        if (String(from).endsWith(".write-lock")) lateTries++;
+        return fs.renameSync(from, to);
+      },
+    } });
+    const st = stuck.propose(profile("seatdummy"), "stuck-breaker") as any;
+    check("G2-074 an unclaimable dead lock times out at the deadline (503), not past it",
+      !st.ok && st.status === 503 && lateTries === 0, JSON.stringify({ st, lateTries, ms: Date.now() - t0 }));
+    clearLock();
+
+    writeFileSync(join(seatsDir, ".write-lock"), JSON.stringify({ pid: process.pid, nonce: "held-live", ts: Date.now() }));
+    const wall = Date.now, live = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200 }); let calls = 0;
+    Date.now = () => wall() - (calls++ ? 3000 : 0);
+    const w0 = performance.now(); let back: any;
+    try { back = live.propose(profile("seatdummy"), "clock-stepped"); } finally { Date.now = wall; }
+    const waited = performance.now() - w0;
+    check("G2-074 a wall clock stepped back 3 s while a live holder keeps the lock doesn't stretch the 200 ms wait",
+      !back.ok && back.status === 503 && waited < 2000, JSON.stringify({ back, waited: Math.round(waited) }));
+    clearLock();
+
+    corpse("corpse-2");
+    let raced = false;
+    const pb = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: { renameSync: (from: any, to: any) => {
+      if (raced || !String(from).endsWith(".write-lock") || !String(to).includes(".tomb-")) return fs.renameSync(from, to);
+      raced = true;
+      writeFileSync(from, JSON.stringify({ pid: process.pid, nonce: "newer", ts: Date.now() }));
+      fs.renameSync(from, to);
+      writeFileSync(from, JSON.stringify({ pid: process.pid, nonce: "newcomer", ts: Date.now() }));
+    } } }).propose(profile("seatdummy"), "put-back") as any;
+    check("G3-085 a put-back never clobbers a lock taken since the claim caught a newer one; no tomb is left",
+      raced && !pb.ok && lockNonce() === "newcomer" && tombs().length === 0, JSON.stringify({ pb, lock: lockNonce(), tombs: tombs() }));
+    clearLock();
+
+    corpse("corpse-3");
+    const caught = onClaim((lock) => writeFileSync(lock, JSON.stringify({ pid: process.pid, nonce: "newer", ts: Date.now() })));
+    const rs = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: { renameSync: caught.renameSync } }).propose(profile("seatdummy"), "restorer") as any;
+    check("…with no newcomer, the newer lock the claim caught is put back as it was (and the writer waits on it)",
+      caught.fired() && !rs.ok && lockNonce() === "newer" && tombs().length === 0, JSON.stringify({ rs, lock: lockNonce(), tombs: tombs() }));
+    clearLock();
+
+    corpse("corpse-5");
+    const noLinks = onClaim((lock) => writeFileSync(lock, JSON.stringify({ pid: process.pid, nonce: "newer", ts: Date.now() })));
+    const nl = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: {
+      renameSync: (from: any, to: any) => { noLinks.renameSync(from, to);
+        if (String(to).includes(".tomb-")) writeFileSync(from, JSON.stringify({ pid: process.pid, nonce: "newcomer", ts: Date.now() })); },
+      linkSync: () => { const e: any = new Error("EPERM (injected: no hard links here)"); e.code = "EPERM"; throw e; } } }).propose(profile("seatdummy"), "no-links") as any;
+    check("…and where the link fails another way (EPERM: no hard links here), the tomb is dropped, never renamed over a lock taken since",
+      noLinks.fired() && !nl.ok && lockNonce() === "newcomer" && tombs().length === 0, JSON.stringify({ nl, lock: lockNonce(), tombs: tombs() }));
+    clearLock();
+
+    corpse("corpse-4");
+    const blank = onClaim((lock) => writeFileSync(lock, ""));
+    const bl = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: { renameSync: blank.renameSync } }).propose(profile("seatdummy"), "blank") as any;
+    check("…and a caught lock that won't parse yet (a writer between its create and its write) is put back too, no tomb left",
+      blank.fired() && !bl.ok && existsSync(join(seatsDir, ".write-lock")) && readFileSync(join(seatsDir, ".write-lock"), "utf8") === "" && tombs().length === 0,
+      JSON.stringify({ bl, files: fs.readdirSync(seatsDir) }));
+    clearLock();
+
+    const lockSynced: string[] = [];
+    const sy = new SeatStore(OPT, LIB, {}, { lockFs: { fsyncSync: (fd: number) => {
+      try { lockSynced.push(fs.readlinkSync(`/proc/self/fd/${fd}`)); } catch { lockSynced.push(`fd ${fd}`); }
+      return fs.fsyncSync(fd); } } as any }).propose(profile("seatdummy"), "synced-lock") as any;
+    check("#426 R2-2 the lock's record is synced before its descriptor closes (no lock that names nobody after a power cut)",
+      sy.ok === true && lockSynced.some((p) => p === join(seatsDir, ".write-lock") || p.startsWith("fd ")), JSON.stringify({ sy, lockSynced }));
+    clearLock();
+
+    writeFileSync(join(seatsDir, ".write-lock"), JSON.stringify({ pid: 999_999_999, ts: Date.now() }));
+    const nameless = onClaim((lock) => writeFileSync(lock, ""));
+    const nn = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 1500, lockFs: { renameSync: nameless.renameSync } }).propose(profile("seatdummy"), "nonceless") as any;
+    check("#426 R2-2 a dead writer's lock with no nonce never lets a claim unlink the unwritten lock it catches",
+      !nn.ok && existsSync(join(seatsDir, ".write-lock")) && tombs().length === 0, JSON.stringify({ nn, fired: nameless.fired(), files: fs.readdirSync(seatsDir) }));
+    clearLock();
+
+    const unwedged: Record<string, any> = {};
+    for (const [what, bytes] of [["empty", ""], ["nonceless", JSON.stringify({ pid: 999_999_999 })]]) {
+      writeFileSync(join(seatsDir, ".write-lock"), bytes);
+      const e0 = performance.now();
+      const r = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 3000 }).propose(profile("seatdummy"), `after-${what}`) as any;
+      unwedged[what] = { ok: r.ok, why: r.why, ms: Math.round(performance.now() - e0), tombs: tombs().length };
+    }
+    check("#426 R2-2 a lock that names no writer (empty after a power cut, or no nonce) is broken after its grace, not held to 503 forever",
+      Object.values(unwedged).every((u) => u.ok === true && u.ms >= 900 && u.tombs === 0), JSON.stringify(unwedged));
+    clearLock();
+
+    const revTorn = new SeatStore(OPT, LIB).rev;
+    appendFileSyncReal(join(seatsDir, "profiles.log.jsonl"), `{"ts":${Date.now()},"rev":${revTorn + 1},"action":"propo`);
+    const afterTear = new SeatStore(OPT, LIB).propose(profile("seatdummy"), "after-tear") as any;
+    const reborn = new SeatStore(OPT, LIB);
+    const tornLines = logOf()!.trimEnd().split("\n").filter((l) => { try { JSON.parse(l); return false; } catch { return true; } });
+    check("#426 R2-2 a torn last log line is cut before the next receipt is appended: the receipt stays whole and the next load isn't quarantined",
+      afterTear.ok === true && reborn.quarantineReason === null && reborn.rev === revTorn + 1 && tornLines.length === 0,
+      JSON.stringify({ afterTear, quarantine: reborn.quarantineReason, rev: reborn.rev, revTorn, tornLines }));
 
     // #105 round 3 — release-safety + commit gate: the lock is swapped to a
     // successor's mid-transaction (inside A's provenance append, after the

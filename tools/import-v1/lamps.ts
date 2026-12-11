@@ -1,12 +1,9 @@
-// tools/import-v1/lamps.ts — the lamps main's client inferred for a glowing model (main client/lib/render/lightrig.js
-// attachLamps at ccd5c53f), measured from the GLB here so the translator writes them as light things (@31, LEGACY-PINS item 6).
-// Importer-only: this protocol infers nothing at runtime (an emissive material glows; a light is a light component).
 // @ts-nocheck
 import { resolveLibFile } from "../../server/libfile.ts";
 
 /** One lamp as main drew it: where (the model's own frame, before its scale), its colour (0xRRGGBB, sRGB), and main's rig numbers. */
 export type Lamp = { at: number[]; color: number; intensity: number; range: number; decay: number };
-const cache = new Map<string, Lamp[] | { unmeasured: string }>();   // unmeasured: the file was here but could not be read (said in the report); warmed again next time
+const cache = new Map<string, Lamp[] | { unmeasured: string }>();
 let ioP: Promise<any> | null = null;
 const io = () => (ioP ??= (async () => {
   const { NodeIO } = await import("@gltf-transform/core");
@@ -15,7 +12,7 @@ const io = () => (ioP ??= (async () => {
   return new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "draco3d.decoder": await draco3d.createDecoderModule() });
 })());
 
-const mul = (a: number[], b: number[]) => { const o = new Array(16).fill(0);   // column-major 4×4, as glTF stores them
+const mul = (a: number[], b: number[]) => { const o = new Array(16).fill(0);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
 const apply = (m: number[], p: number[]) => [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
 const toSrgb = (x: number) => { const v = Math.max(0, Math.min(1, x)); return v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055; };
@@ -42,7 +39,7 @@ export function lampsOfDoc(doc: any): Lamp[] {
   const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
   for (const n of scene?.listChildren() ?? []) visit(n, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   return found.slice(0, 2).map(({ at, glow, e }) => {
-    const sat = Math.max(...e) - Math.min(...e);   // saturated emissive keeps its colour; whitish reads as a warm bulb
+    const sat = Math.max(...e) - Math.min(...e);
     return { at: at.map((x) => +x.toPrecision(9)), color: sat > 0.25 ? hex(e) : 0xffd9a0, intensity: Math.min(40, 6 + 2.6 * glow), range: 12, decay: 1.7 };
   });
 }
@@ -52,7 +49,7 @@ export async function warmLamps(libs: Iterable<unknown>) {
   for (const lib of new Set([...libs].filter((x): x is string => typeof x === "string"))) {
     if (Array.isArray(cache.get(lib))) continue;
     let lamps: Lamp[] | { unmeasured: string } = [];
-    try { const f = resolveLibFile(lib); if (f) lamps = lampsOfDoc(await (await io()).read(f)); } catch (e: any) { lamps = { unmeasured: `unreadable here: ${String(e?.message ?? e).slice(0, 120)}` }; }   // bot review 442: never silently none
+    try { const f = resolveLibFile(lib); if (f) lamps = lampsOfDoc(await (await io()).read(f)); } catch (e: any) { lamps = { unmeasured: `unreadable here: ${String(e?.message ?? e).slice(0, 120)}` }; }
     cache.set(lib, lamps);
   }
 }

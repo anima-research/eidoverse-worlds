@@ -1,26 +1,10 @@
-// shared/protocol/replica.js — a world as a CLIENT holds it. Pure; the browser (client/lib/net.js) and the
-// suites (test/protocol/authority-check.ts) run the same code.
-//
-// The client folds the log itself, from the server's own log stream:
-//   adopt(snap)        the join snapshot: {dialect, v, world, seq, state: wireState(fold), physics, actor?, names?, …}, the fold as the
-//                      server holds it at `seq` (a client can't refold the whole log on join; it adopts a snapshot). An unknown
-//                      {dialect, v} is refused before anything is folded: status `unknown-version`, no state
-//   ingest(entries, from, names)
-//                      the `log` message: the raw entries the authority just wrote, folded with the fold's own ops
-//                      (opsOf + applyInPlace, the strict reader's code). A gap, a redaction (retroactive by law, L1), a
-//                      governance entry or a genesis means this client can't continue: it asks for a fresh snapshot (`resync`).
-//
-// What the renderer reads: the VIEW of this fold (view.js viewState), recomputed from the fold itself,
-// so there's nothing held beside it to drift; client/lib/state.js diffs successive views and tells the realizers
-// what changed, in the protocol's terms. `say` entries come back as chat lines ({seq, ts, actor, by, text,
-// to?} plus spokenOf's fields): chat isn't world state, it's the log's own kind.
 import { opsOf, applyInPlace, emptyState, REDACTED, Malformed, DIALECT, VERSION } from "./fold.js";
 import { simFolder, simSnapshotOf, advanceSim, simCopy, tickOf, carried } from "./simlayer.js";
 import { viewState, idOut } from "./view.js";
 import { learnNames, actorName } from "./names.js";
 import { simInputsMissing } from "./siminputs.js";
+import { effectiveClock } from "../forecast.js";
 
-/** A say's spoken trio (the authority validated it at admission; this is a reader's own guard): display metadata only. */
 export const spokenOf = (b) => (b?.spoken === true && Number.isSafeInteger(b.utt) ? { spoken: true, utt: b.utt, ...(Number.isFinite(b.t0) ? { t0: b.t0 } : {}) } : {});
 
 /** The fold ON THE WIRE (server side): {id: {born, c: {comp: {v: value} | {redacted: true}}}}, the digest's own wrapping
@@ -41,16 +25,11 @@ export function stateFromWire(wire) {
   return st;
 }
 
-/** Freeze one entity's record in place: its bag and every value under it. The fold never mutates a value (a set
- *  replaces one), so a frozen record only ever stops a READER's stray write, which would otherwise corrupt this
- *  client's fold. */
 function freezeRecord(e) {
   if (!e || Object.isFrozen(e.c)) return;
   const deep = (x) => { if (x && typeof x === "object" && !Object.isFrozen(x)) { Object.freeze(x); for (const k of Object.keys(x)) deep(x[k]); } };
   deep(e.c);
 }
-/** The same entity, thawed for the fold to write (a shallow copy of its bag: the values stay frozen and are never
- *  mutated in place, only replaced). */
 const thawed = (e) => ({ born: e.born, c: Object.assign(Object.create(null), e.c) });
 
 /** `freeze`: dev-mode guard (on by default for every caller, so every suite runs with it; client/lib/net.js
@@ -58,10 +37,6 @@ const thawed = (e) => ({ born: e.born, c: Object.assign(Object.create(null), e.c
 export function makeReplica({ freeze = true } = {}) {
   const v = { active: false, status: null, st: null, seq: -1, world: null, you: null, names: Object.create(null), stats: { ingested: 0, resyncs: 0 }, frozen: !!freeze };
   const freezeAll = () => { if (freeze && v.st) for (const id of Object.keys(v.st.entities)) freezeRecord(v.st.entities[id]); };
-  // The tree's edges, indexed from the records' own `parent` fields (ids as the fold spells them): rebuilt at adopt,
-  // kept at every ingest from the ops' ids (an op names the one record it touched; a parent edge lives on the child).
-  // One index for every reader (carrier checks, socket re-seat, the Hierarchy). A carrier that is gone while a child
-  // still names it keeps that child listed: the index answers what the records say, exactly as a scan would.
   const kids = new Map(), par = new Map();
   const link = (id, to) => { let s = kids.get(to); if (!s) kids.set(to, (s = new Set())); s.add(id); par.set(id, to); };
   const unlink = (id) => { const was = par.get(id); if (was === undefined) return; const s = kids.get(was); if (s) { s.delete(id); if (!s.size) kids.delete(was); } par.delete(id); };
@@ -72,18 +47,10 @@ export function makeReplica({ freeze = true } = {}) {
   v.parentOf = (id) => par.get(id) ?? null;
   /** The ids above `id`, nearest first; stops at a carrier that is absent or a cycle (an old log may hold one). */
   v.ancestors = (id) => { const out = []; const seen = new Set([id]); for (let p = par.get(id); p !== undefined && v.st?.entities?.[p] && !seen.has(p); p = par.get(p)) { out.push(p); seen.add(p); } return out; };
-  // actors are opaque ids (u-…); their display names come from the authority's directory, never from the log (§2.3)
   const learn = (names) => { if (names && typeof names === "object") { learnNames(names); for (const [k, n] of Object.entries(names)) if (typeof n === "string") v.names[k] = n; } };
   v.nameOf = (id) => actorName(id);
-  // The sim layer beside the fold: the SAME simFolder the authority runs, fed the same entries, with
-  // no catalogue of its own (geometry is the log's physics.shape, as on the server). Canonical: it advances only by the
-  // entries' own ts, never by this machine's clock (a fast clock would otherwise apply a later entry at the wrong tick).
-  // What the screen shows is a COPY of it advanced to display time (simAt / simClone): a flight on screen is the
-  // engine's flight, and it rests bit for bit where the authority will log the rest.
   let E = [], folder = null;
   v.sim = null; v.simVersion = 0;
-  // An input the log only names (siminputs.js: a heightmap's grid) may land after the entries that read it: keep the cut
-  // from before the first such entry and refold from it when it lands; WAIT_MAX bounds an input that never comes.
   let waiting = null; const WAIT_MAX = 5000;
   const feedOne = (seq, e) => { E[seq] = e; folder.feed(seq); if (!(e.kind === "physics" && e.verb === "launch")) delete E[seq]; };
   const snapNow = () => { const f = folder.view(); return JSON.parse(JSON.stringify({ state: wireState(f.st), physics: simSnapshotOf(f, E) })); };
@@ -93,13 +60,10 @@ export function makeReplica({ freeze = true } = {}) {
     startSim(snap); for (const [seq, e] of fed) feedOne(seq, e);
     v.sim = folder.view(); v.simVersion++;
   };
-  /** The browser's draw clones v.sim itself (never simAt): its door to the refold once a late input lands. */
   v.settleInputs = inputsLanded;
   const startSim = (snap) => {
     E = []; const cut = snap.physics ?? null;
     for (const [q, e] of Object.entries(cut?.launches ?? {})) E[Number(q)] = e;
-    // a joiner decides for itself whether it carries the cut's engine build (the sender's word isn't evidence), and a
-    // cut with no engine state can't be flown here: mid-epoch, a sim is only ever started from a cut
     const spec = cut?.spec ?? null, foreign = !!spec && (!carried(spec) || !cut?.sim);
     folder = simFolder(E, { models: {}, from: { st: stateFromWire(snap.state), clock: cut?.clock ?? 0, spec, foreign, sim: foreign ? null : cut?.sim ?? null, launched: cut?.launched ?? {}, lifted: cut?.lifted ?? [], unknownEpoch: !!cut?.unknownEpoch, unknownHold: !!cut?.unknownHold } });
     v.sim = folder.view(); v.simVersion++;
@@ -108,12 +72,12 @@ export function makeReplica({ freeze = true } = {}) {
   v.adopt = (snap) => {
     if (!snap || typeof snap !== "object" || snap.dialect !== DIALECT || snap.v !== VERSION) { v.reset(); v.status = "unknown-version"; return false; }
     v.status = "ok"; v.st = stateFromWire(snap.state); v.seq = Number.isInteger(snap.seq) ? snap.seq : -1; v.world = snap.world ?? null; v.active = true;
-    v.you = typeof snap.actor === "string" ? snap.actor : null;   // the snapshot's `actor`: this joiner's id in the log (`you` is the connection's)
+    v.you = typeof snap.actor === "string" ? snap.actor : null;
     learn(snap.names);
     freezeAll();
     rebuildIndex();
     startSim(snap);
-    waiting = simInputsMissing(v.st).length ? { snap: snapNow(), fed: [] } : null;   // the snapshot is the folder's, as mid-session
+    waiting = simInputsMissing(v.st).length ? { snap: snapNow(), fed: [] } : null;
     return true;
   };
   v.reset = () => { waiting = null; v.active = false; v.status = null; v.st = null; v.seq = -1; v.world = null; E = []; folder = null; v.sim = null; v.simVersion++; kids.clear(); par.clear(); };
@@ -130,15 +94,16 @@ export function makeReplica({ freeze = true } = {}) {
   };
   /** The view the renderer and panels read, carrying a chat window (chat isn't in the fold). */
   v.view = (chat) => viewState(v.st, { recentChat: chat?.recentChat ?? [], chatTotal: chat?.chatTotal ?? 0 });
-  /** Fold the authority's fresh entries. Returns {changed, says: [chat lines], resync, why?, ts?, actor?, sky?}. */
+  /** Fold the authority's fresh entries. Returns {changed, says: [chat lines], resync, why?, ts?, actor?, sky?, clock?}. `sky`
+   *  names the last entry that wrote the sky, and `clock` names the last entry that changed the time of day. */
   v.ingest = (entries, from, names) => {
     learn(names);
     if (!v.active) return { changed: false, says: [], resync: false };
     inputsLanded();
-    const says = []; let changed = false, ts = null, actor = null, lastAct = null, sky = null;
+    const says = []; let changed = false, ts = null, actor = null, lastAct = null, sky = null, clock = null;
     for (let i = 0; i < (entries?.length ?? 0); i++) {
       const seq = from + i; const e = entries[i];
-      if (seq <= v.seq) continue;                                    // already folded (a re-delivery)
+      if (seq <= v.seq) continue;
       if (seq !== v.seq + 1) { v.stats.resyncs++; return { changed: false, says: [], resync: true, why: `gap ${v.seq} → ${seq}` }; }
       if (e && typeof e === "object" && (e.kind === "redaction" || e.kind === "genesis" || e.kind === "governance")) { v.stats.resyncs++; return { changed: false, says: [], resync: true, why: e.kind }; }
       let ok = !!(e && typeof e === "object" && !(e instanceof Malformed));
@@ -146,25 +111,25 @@ export function makeReplica({ freeze = true } = {}) {
         try {
           const ops = opsOf(e);
           if (freeze) for (const o of ops) { const ent = typeof o?.id === "string" ? v.st.entities[o.id] : undefined; if (ent && Object.isFrozen(ent.c)) v.st.entities[o.id] = thawed(ent); }
-          // the sky's provenance: a stored sky carries no seq/by (the log does), so the entry that wrote it names them
-          if (ops.some(({ id, comp } = {}) => id === "@world" && comp === "sky"))   /* an op's comp field, not a record's bag */ sky = { seq, by: lastAct ?? v.nameOf(e.actor) };
+          const skyWrite = ops.some(({ id, comp } = {}) => id === "@world" && comp === "sky");
+          const skyWas = skyWrite ? structuredClone(v.st.entities["@world"]?.c?.sky ?? null) : null;
+          if (skyWrite) sky = { seq, by: lastAct ?? v.nameOf(e.actor) };
           try { applyInPlace(v.st, ops, seq); changed = true; }
           finally { for (const o of ops) if (typeof o?.id === "string") { if (freeze) freezeRecord(v.st.entities[o.id]); reindex(o.id); } }
+          if (skyWrite && clockMoved(skyWas, v.st.entities["@world"]?.c?.sky ?? null, Number.isInteger(e.ts) ? e.ts : 0)) clock = sky;
         } catch (x) { if (!(x instanceof Malformed)) throw x; ok = false; }
       }
-      // (only launches are kept: a later rest names its launch as its cause; nothing else is read back)
       if (ok && folder) { const rev = v.sim?.rev;
-        // v.st already holds this entry: if it names an input this machine lacks, the cut is the folder from just before it
         if (!waiting && e.kind === "change" && simInputsMissing(v.st).length) waiting = { snap: snapNow(), fed: [] };
         feedOne(seq, e);
         if (waiting && waiting.fed.push([seq, e]) > WAIT_MAX) waiting = null;
-        if (v.sim?.rev !== rev) v.simVersion++; }   // the engine moved: the screen re-copies; a say or a label didn't: it keeps its copy
+        if (v.sim?.rev !== rev) v.simVersion++; }
       if (e?.kind === "say" && typeof e.body?.text === "string") says.push({ seq, ts: e.ts, actor: v.nameOf(e.actor), by: String(e.actor), text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: v.nameOf(e.body.to) } : {}), ...spokenOf(e.body) });
       if (e?.kind === "request") { lastAct = v.nameOf(e.actor); if (actor === null) actor = lastAct; }
       if (Number.isInteger(e?.ts)) ts = e.ts;
       v.seq = seq; v.stats.ingested++;
     }
-    return { changed, says, resync: false, ts, actor, ...(sky ? { sky } : {}) };
+    return { changed, says, resync: false, ts, actor, ...(sky ? { sky } : {}), ...(clock ? { clock } : {}) };
   };
   return v;
 }
@@ -177,3 +142,8 @@ export function clientSnapshotOf(w) {
 }
 /** The version a snapshot carries ({dialect, v}: what adopt checks first), for a snapshot built by hand. */
 export const snapshotVersion = () => ({ dialect: DIALECT, v: VERSION });
+
+function clockMoved(was, now, t) {
+  const a = effectiveClock(was, t), b = effectiveClock(now, t), dh = Math.abs(a.hour - b.hour) % 24;
+  return a.mode !== b.mode || a.tz !== b.tz || a.requestedTz !== b.requestedTz || (a.rate ?? 0) !== (b.rate ?? 0) || Math.min(dh, 24 - dh) > 1e-6;
+}

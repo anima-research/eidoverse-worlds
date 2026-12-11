@@ -6,7 +6,10 @@
 //   N5 PROTOCOL.md never calls a code file normative (code is informative: NORMATIVE.md says so)
 //   N6–N9 (recut C12) the refusal codes and the readback table are PINNED in spec/ (refusal-codes.json, readback.json): the
 //   pins equal the code, a removal or a changed meaning re-pins only with --ack (a REGISTRY-CHANGELOG line), an addition freely
-//   N10 that line is in the record: a break between an earlier pin (the base's, the previous version) and now has a changelog line
+//   N10 that line is in the record: a break between an earlier pin and now has a changelog line. On a branch whose base is an
+//   ancestor of HEAD, the earlier pin is only the base's (the branch's net change); on main itself, or with a base that
+//   isn't an ancestor of HEAD, the base's and the previous version (before the newest change); with no base, only the
+//   previous version
 //   N11 tel0s's #260 rulings (11-06) are written: D1, D2, D6, D8
 //   bun test/protocol/normative-check.ts --pin [--ack "<why>"]   re-pin both from the code
 // A failing row means one of the two moved: change the other in the same commit, or mark the row's status.
@@ -75,11 +78,11 @@ check("N1", `the normative set's ${listed.length} files exist, all under spec/`,
 // N4
 const roles = section("### World roles");
 const ladder = roles.match(/^\| The ladder \|([^|]*)/m)?.[1] ?? "";
-const want = ["member", "builder", "moderator", "owner"].map((k) => `\`${k}\` ${R.RANK[k]}`);
+const want = ["basic", "builder", "moderator", "owner"].map((k) => `\`${k}\` ${R.RANK[k]}`);
 const perms = (roles.match(/^\| Permissions \|([^|]*)/m)?.[1].match(/`[A-Za-z]+`/g) ?? []).map((x) => x.slice(1, -1));
 const built = roles.match(/^\| Built-in roles \|([^|]*)/m)?.[1] ?? "";
 const can = (k: string) => Object.keys(R.BUILTIN[k].can).filter((x) => R.BUILTIN[k].can[x]);
-const builtOk = can("member").length === 0 && /member: none/.test(built) && /builder: build, editOthers, scripts/.test(built) && can("builder").join() === "build,editOthers,scripts"
+const builtOk = can("basic").length === 0 && /basic: none/.test(built) && /builder: build, editOthers, scripts/.test(built) && can("builder").join() === "build,editOthers,scripts"
   && can("moderator").join() === "build,editOthers,scripts,pauseScripts,mute,kick,ban,grantRoles" && /moderator: those \+ pauseScripts, mute, kick, ban, grantRoles/.test(built)
   && can("owner").length === R.PERMISSION_NAMES.length && /owner: all/.test(built);
 const caps = R.MUTE_MAX_MIN === 7 * 1440 && !("KICK_MAX_MIN" in R) && R.REASON_MAX === 500 && /mute ≤ 7 days · a kick has no length .* · reason ≤ 500/.test(roles);
@@ -117,9 +120,9 @@ check("N5", "PROTOCOL.md never calls a code file normative", !codeNormative.leng
 
 // N10: N6/N7 compare the pins to the code, so the code and a pin edited together, with no changelog line, passed them
 { const files = [RC_PIN, RB_PIN]; const now = (f: string) => (existsSync(ROOT + f) ? readFileSync(ROOT + f, "utf8") : null);
-  const r = PH.unacknowledged(ROOT, files, "spec/REGISTRY-CHANGELOG.md", now, (was, is) => pinBreaksC12(was[RC_PIN] ?? {}, was[RB_PIN] ?? {}, is[RC_PIN] ?? { codes: {} }, is[RB_PIN] ?? {}));
-  check("N10", `a pin break is acknowledged in the record: every break between an earlier ${RC_PIN} / ${RB_PIN} (the base's, where this branch left origin/main; and the previous version, before the newest change) and now is a \`  - <break>\` line spec/REGISTRY-CHANGELOG.md gained since then`,
-    r.judged.length >= 1 && !r.out.length, { judged: r.judged, base: r.base, unacknowledged: r.out.slice(0, 8) }); }
+  const what = `a pin break is acknowledged in the record: every break between an earlier ${RC_PIN} / ${RB_PIN} and now is a \`  - <break>\` line spec/REGISTRY-CHANGELOG.md gained since then: on a branch, the base's (the newest merge-base with origin/anima/upstream main, or --base), which is the branch's net change, what reaches main; on main itself, or with a --base that isn't an ancestor of HEAD, the previous version too (before the newest change); with no base, only the previous version`;
+  let r: any; try { r = PH.unacknowledged(ROOT, files, "spec/REGISTRY-CHANGELOG.md", now, (was, is) => pinBreaksC12(was[RC_PIN] ?? {}, was[RB_PIN] ?? {}, is[RC_PIN] ?? { codes: {} }, is[RB_PIN] ?? {})); } catch (err: any) { r = { threw: PH.reason(err) }; }   // a throw (a base it can't read) is a red row, as pretrans's C() makes it
+  const threw = "threw" in r; check("N10", what, !threw && r.judged.length >= 1 && !r.out.length, threw ? { threw: r.threw } : { judged: r.judged, base: r.base, unacknowledged: r.out.slice(0, 8) }); }
 
 // N11: tel0s's #260 rulings (11-06, delegated by antra) are written: D1 posture and exit rule, D2, D6, and D8 (no roles row's source
 // is a lead's or house's call any more: each is ratified, or marked `proposal · lead`)

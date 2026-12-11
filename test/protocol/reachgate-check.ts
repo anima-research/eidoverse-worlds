@@ -13,7 +13,8 @@
 //   RG8  a hand toward someone who isn't here: stripped (it would land on whoever arrives under the name)
 //   RG9  the target opens touch: the reach verb's touch relays; closing it ends it again
 //   RG10 the target is never told about a stripped reach as a touch, and nothing is appended to the log
-// The asks (RG11–RG13, RG15–RG17, RL3) went with the ask (R 10-28; branch archive/consent-ask keeps them).
+// The asks (RG11–RG13, RG15–RG17 but RG16c, RL3) went with the ask (R 10-28; branch archive/consent-ask keeps them).
+// Retired, numbers not reused: RG3 (the friends tier is gone), AG3/AG4 (an allow is every class, so no one-limb split).
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -21,6 +22,7 @@ import { scratch } from "../gate/common.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
+import { scratchState } from "../harness/harness.ts";
 const root = scratch("reachgate");
 process.env.WORLDS_DIR = path.join(root, "w"); process.env.OPT_DIR = path.join(root, "opt"); process.env.SKIP_OPT_SWEEP = "1";
 process.env.JOIN_TOKEN ??= "test-door";
@@ -74,7 +76,6 @@ const head0 = w.log.seq;
   ok(out && !out.reach, "RG2 a stranger's hand on Vic's shoulder (Vic: touch off, move on) is stripped", out);
   ok(r.length === 1 && r[0].class === "touch" && r[0].fix === "leave it be: it is theirs to open" && !/ask/.test(JSON.stringify(r[0])), "RG2 …and Sly is told it is Vic's to open (nothing asks)", r); }
 
-// RG3 RETIRED (recut A2, 10-20): it tested the friends tier, which is gone.
 // RG4
 { const r = req(vic, "consent", { allow: sly.actorId });
   ok(r?.ok, "(RG4 setup) Vic puts Sly on her allow list (her touch gate stays off)", r);
@@ -417,7 +418,7 @@ let skipped = null; const SKIP = Symbol("skip");
 { const { ENGINE } = await import("../gate/common.ts");
   const W = path.join(root, "ag"), OPT = path.join(root, "agopt"); fs.mkdirSync(W, { recursive: true }); fs.mkdirSync(OPT, { recursive: true });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, OPT_DIR: OPT, SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
+  const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
   const r0 = Bun.spawnSync(["bun", "tools/world.ts", "found", "yard", "--owner", "Ann"], { cwd: ENGINE, env: env() });
   ok(r0.exitCode === 0, "(AG setup) found yard", r0.stderr.toString().slice(-300));
@@ -474,8 +475,6 @@ let skipped = null; const SKIP = Symbol("skip");
     const r2 = await call("reach", { who: "Vic", point: "shoulder_l" }); await tryUntil("Vic receives the agent's hand on her shoulder", () => seenReach(k, "shoulder_l"), { ms: 3000 });
     ok(seenReach(k, "shoulder_l"), "AG2 allowed by name, the agent's hand on Vic's shoulder relays", msgs.slice(k).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-2));
     ok(!/not shown/.test(T(r2)) && ag.reaches.has("rightHand"), "AG2 …and the reply claims no refusal", T(r2));
-    // AG3, AG4 RETIRED (R 10-28): they held one limb refused (intimate) beside one allowed (touch) on the same body; an allow
-    // is now every class and both points are behind one gate, so one body can't refuse one hand and take the other
   } catch (e) { if (e !== SKIP) ok(false, "AG threw", String(e?.stack ?? e).slice(0, 600)); else console.log(`  SKIP AG1-AG2: the agent can't load here (${skipped}); NODE_PATH=<node_modules with it> runs them`); }
   try { ag?.close(); } catch {} try { vs?.close(); } catch {} try { proc.kill(); } catch {} }
 

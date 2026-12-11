@@ -1,5 +1,5 @@
-// micstate.js + micgate.js EXECUTED, one process: the transport seam, every micstate.js export (micgate's own setMonitorDelay
-// isn't called), the ungated lane, release. Stubs stop at
+// micstate.js + micgate.js EXECUTED, one process: the transport seam, every micstate.js export (row E20 holds that; micgate's
+// own setMonitorDelay isn't called), the ungated lane, release. Stubs stop at
 // the browser boundary (AudioContext, net); `ctx` picks which AudioContext the next gateFor meets. PTT: mic-ptt-test.mjs.
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
@@ -14,13 +14,15 @@ mock.module(lib("net.js"), () => ({ sendTyping: () => {}, say: () => {}, sendReq
 const mkTrack = (label) => ({ kind: "audio", label, enabled: true, stopped: false, readyState: "live", stop() { this.stopped = true; } });
 const mkStream = (label, synthetic = false) => { const t = mkTrack(label); return { synthetic, _t: t, getTracks: () => [t], getAudioTracks: () => [t] }; };
 const node = () => ({ connect() {}, disconnect() {}, gain: { value: 0, setTargetAtTime() {} }, delayTime: { value: 0, setTargetAtTime() {} } });
+let reads = 0;   // the onset machine reads the level once per 20 ms tick: a count of its ticks
+const ticks = (n, what) => { const from = reads; return tryUntil(`${n} onset ticks run ${what}`, () => reads >= from + n); };
 // "none": no createMediaStreamDestination, so the gate graph cannot build; "full": the graph builds and each destination
 // is a DISTINCT lane stream (else the release rows are vacuous)
-let ctx = "none";
+let ctx = "none", analyserFails = false;
 mock.module(lib("audio/audioctx.js"), () => ({
   audioContext: () => ({
     currentTime: 0, sampleRate: 48000, state: "running", destination: node(),
-    createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData() {}, connect() {}, disconnect() {} }),
+    createAnalyser: () => { if (analyserFails) throw new Error("no analyser"); return { fftSize: 0, getFloatTimeDomainData() { reads++; }, connect() {}, disconnect() {} }; },
     createMediaStreamSource: () => node(),
     ...(ctx === "full" ? { createGain: node, createDelay: node, createMediaStreamDestination: () => ({ ...node(), stream: mkStream("lane") }) } : {}),
   }),
@@ -96,7 +98,7 @@ r = ran(() => m.selfMonitoring()); check("E8 selfMonitoring() runs", !r, r);
 r = ran(() => m.gateRelease()); check("E9 gateRelease() runs", !r, r);
 r = ran(() => m.releaseMicrophone()); check("E10 releaseMicrophone() runs", !r, r);
 r = ran(() => m.selfMonitor(false)); check("E11 selfMonitor(false) runs", !r, r);
-r = ran(() => { m.pttHeld(); m.ungatedAllowed(); m.rawMicStream(); m.micDeviceLive(); }); check("E12 pttHeld / ungatedAllowed / rawMicStream / micDeviceLive run", !r, r);
+r = ran(() => { m.pttHeld(); m.ungatedAllowed(); m.rawMicStream(); m.micDeviceLive(); m.micDeviceLevel(); }); check("E12 pttHeld / ungatedAllowed / rawMicStream / micDeviceLive / micDeviceLevel run", !r, r);
 
 // ── the UNGATED lane (#148): the graph cannot build and raw was consented, so PTT drives the raw track's `enabled` ──────
 const track = mkTrack("ungated");
@@ -149,7 +151,7 @@ m.setPttHeld(true);
 check("U19 precondition: held on the ungated lane transmits", track.enabled === true && m.micOn() === true);
 transportMicOff();
 check("U20 held → mic OFF: raw track is disabled at once", track.enabled === false);
-await pause("four-plus 20 ms onset ticks with the key still down", 90);
+check("U20b: the onset machine runs four ticks while the key is still held down.", !!(await ticks(4, "while the key is still held down")));
 check("U21 held → mic OFF → ticks: raw track STAYS disabled", track.enabled === false);
 check("U22 …micOn() is false", m.micOn() === false);
 check("U23 …speaking is false", m.micGateInfo().speaking === false);
@@ -167,7 +169,7 @@ transportMicOff();
 vc.setPttMode(false);
 check("U29 armed → mic OFF → leave PTT: raw track stays disabled", track.enabled === false);
 check("U30 …gateOpenness() stays 0", mg.gateOpenness() === 0);
-await pause("four-plus 20 ms onset ticks in voice activation", 90);
+check("U30b: the onset machine runs four ticks after the mode goes back to voice activation.", !!(await ticks(4, "in voice activation")));
 check("U31 …and stays so across ticks in voice activation", track.enabled === false && mg.gateOpenness() === 0);
 transportMicOn();
 check("U32 mic ON under voice activation: the consented raw lane is open again", track.enabled === true && mg.gateOpenness() === 1 && m.micOn() === true);
@@ -195,9 +197,86 @@ const synth = mkStream("synth", true);
 check("R11 synthetic source bypasses the gate (lane === source)", m.gateFor(synth) === synth);
 m.releaseMicrophone();
 check("R12 synthetic release stops the generator (it IS the device)", synth._t.stopped);
+// the synth lane's room watch (micstate.js watchSynth) stops with it: each of its 20 ms looks reads the lane's tracks
+{ let looks = 0; const get = synth.getAudioTracks; synth.getAudioTracks = () => { looks++; return get(); };
+  await pause('five turns of a running 20 ms watch', 100);
+  synth.getAudioTracks = get;
+  check("R12b …and its 20 ms room watch stops: nothing looks at the released lane for 100 ms", looks === 0, `${looks} looks`); }
 r = ran(() => { m.releaseMicrophone(); m.releaseMicrophone(); });
 check("R13 repeated synthetic release does not throw", !r, r);
 const synth2 = mkStream("synth-2", true);
 check("R14 a new synthetic source acquires cleanly after release", m.gateFor(synth2) === synth2);
+
+// ── the room's side (roomHears and what it reads), called here too; mic-room-hears-test.mjs runs them through the transport ──
+m.toggleMute(false); m.setModeratorMute(false); m.setLaneEnabled(true);
+r = ran(() => { m.setLaneCarrier(() => true); m.muteReason(); m.laneSynthetic(); });
+check("E13 setLaneCarrier / muteReason / laneSynthetic run, and a carrier that says yes is believed", !r && m.laneCarried() === true && m.laneSynthetic() === true && m.muteReason() === null, r);
+let heard;
+r = ran(() => { heard = m.roomHears(); });
+check("E14 roomHears() runs: a carried synth lane that has said nothing is not heard", !r && heard === false, r || String(heard));
+r = ran(() => { m.setModeratorMute(true); });
+check("E15 setModeratorMute(true) runs and is the mute's reason", !r && m.muteReason() === "moderator", r || String(m.muteReason()));
+m.setModeratorMute(false);
+r = ran(() => { m.setLaneEnabled(false); });
+check("E16 setLaneEnabled(false) runs: the synth lane's track is off, and on again with (true)", !r && synth2._t.enabled === false && (m.setLaneEnabled(true), synth2._t.enabled === true), r);
+// Under a moderator's voice mute, the server drops the voice, so roomHears() is false. Captions are chat messages, and the
+// moderator's chat mute governs those, so stt.js asks with despiteModerator, which stays true.
+// The clock is held and moved by hand: no row here may depend on performance.now() advancing between two reads.
+{ const realPerf = performance.now; let clock = 1000; performance.now = () => clock;
+  synth2.audibleAt = () => clock + 1;   // the synth lane is sounding now (a frame newer than any boundary set now)
+  const told = [], off = bus.on("audio:room-hears", (h) => told.push(h));
+  const before = m.roomHears();
+  m.roomHeardAt(); told.length = 0;   // a read looks too: the watch has seen the lane sounding, at 1000
+  clock = 1010;
+  m.setModeratorMute(true);
+  const muted = [m.roomHears(), m.roomHearsDespiteModerator()], toldAtMute = told.slice();
+  clock = 1020;
+  const heard = [m.roomHeardAt(), m.roomHeardAt({ despiteModerator: true })];
+  m.setModeratorMute(false);
+  const toldAtUnmute = told.slice();
+  check("E16b a sounding synth lane under a moderator's voice mute: roomHears() is false, roomHearsDespiteModerator() is true",
+    before === true && muted[0] === false && muted[1] === true, JSON.stringify({ before, muted }));
+  // the one watch (micstate.js watchRoom): the change is told in the same turn, and when each answer was last true is kept
+  check("E16c the mute and its lifting are each told on 'audio:room-hears' at once, with no timer turn between",
+    JSON.stringify(toldAtMute) === "[false]" && JSON.stringify(toldAtUnmute) === "[false,true]", JSON.stringify({ toldAtMute, toldAtUnmute }));
+  check("E16d roomHeardAt(): the last look that saw the room hearing (1000), and now for despiteModerator (1020: the voice still reaches the server)",
+    heard[0] === 1000 && heard[1] === 1020, JSON.stringify(heard));
+  // your own mute on a synth lane: the unmute is told in its own turn (the tracks are back on before the watch looks)
+  told.length = 0;
+  m.toggleMute(true); clock = 1030; m.toggleMute(false);
+  check("E16e a synth lane muted and unmuted: both told at once, the unmute in its own turn", JSON.stringify(told) === "[false,true]", JSON.stringify(told));
+  // the voice stops, and the next look comes 6 s later (a stalled tab, a sleep): that look stamps nothing
+  synth2.audibleAt = () => -Infinity;
+  clock = 7030;
+  const stale = m.roomHeardAt({ despiteModerator: true });
+  check("E16f a look long after the voice stopped stamps nothing: when the room last heard you stays the last look that saw it (1030)",
+    stale === 1030, String(stale));
+  off(); delete synth2.audibleAt; performance.now = realPerf; }
+// a transport whose check throws: not heard, and told to the console once (laneCarried used to swallow it, so roomHears's
+// warning never saw it)
+{ const warns = [], realWarn = console.warn;
+  console.warn = (...a) => { if (/roomHears\(\) threw/.test(String(a[0]))) warns.push(a[1]?.message); else realWarn(...a); };
+  m.setLaneCarrier(() => { throw new Error("transceivers gone"); });
+  const answers = [m.roomHears(), m.roomHears(), m.roomHears()];
+  console.warn = realWarn;
+  check("E17 a carrier that throws: roomHears() is false each time and the throw is told to the console once", answers.every((a) => a === false) && warns.length === 1 && warns[0] === "transceivers gone", JSON.stringify({ answers, warns }));
+  r = ran(() => m.laneCarried());
+  check("E18 …and laneCarried() itself still does not throw", !r && m.laneCarried() === false, r);
+  m.setLaneCarrier(null); }
+r = ran(() => m.dropDevice());
+check("E19 dropDevice() runs: the device is stopped and the mic is not on", !r && synth2._t.stopped === false && m.micOn() === false && m.rawMicStream() === null, r);
+// the header's claim, kept true by a row: every export of the module is called somewhere in this file
+{ const self = readFileSync(new URL(import.meta.url), "utf8");
+  const uncalled = Object.keys(m).filter((k) => !new RegExp(`\\bm\\.${k}\\s*\\(`).test(self));
+  check("E20 every micstate.js export is called in this file", uncalled.length === 0, uncalled.join(", ")); }
+// a level meter that cannot be built reads silence, and says so (finding 12 of #383's review): the gate stays shut on it
+{ const warns = [], realWarn = console.warn;
+  console.warn = (...a) => { if (/the level meter could not be built/.test(String(a[0]))) warns.push(a[1]?.message); else realWarn(...a); };
+  analyserFails = true;
+  const meter = mg.makeLevelMeter(() => mkStream("unmeasurable"));
+  let levels = [];
+  r = ran(() => { levels = [meter(), meter(), meter()]; });
+  analyserFails = false; console.warn = realWarn;
+  check("E21 a level meter whose analyser cannot be built: it reads 0 each time, does not throw, and the console is told once", !r && levels.length === 3 && levels.every((l) => l === 0) && warns.length === 1 && warns[0] === "no analyser", JSON.stringify({ r, levels, warns })); }
 
 done();

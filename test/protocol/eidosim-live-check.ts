@@ -24,17 +24,17 @@ function pg(name) {
   call(name, "rowan", "create-world", { title: name });
   call(name, "rowan", "set", { id: "@world", component: "physics-engine", value: ENG });
   call(name, "rowan", "set", { id: "@world", component: "access", value: { join: "anyone" } });
-  call(name, "rowan", "create", { id: "crate-1", model: "crate", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [2, 0] } });
-  call(name, "rowan", "create", { id: "tgt", model: "crate", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 2.2] } });
+  call(name, "rowan", "create", { id: "crate-1", model: "crate", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [2, 0] } });
+  call(name, "rowan", "create", { id: "tgt", model: "crate", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 2.2] } });
   return name;
 }
-function shoot(W, who = "vic", v = [0, -1, 6]) {   // a visitor throws crate-1 at tgt
+function shoot(W, who = "vic", v = [0, -1, 6]) {   // vic throws crate-1 at tgt
   call(W, who, "move", { to: [2, 0, -0.5] }); const g = call(W, who, "grab", { id: "crate-1" });
   call(W, who, "move", { to: [0, 0, 0.4] }); const t = call(W, who, "throw", { id: "crate-1", v });
   call(W, who, "wait", {}, 20000); return g.ok && t.ok;
 }
 { const W = pg("k0"); const p0 = pos(W, "tgt"); const s = shoot(W);
-  ok(s && J(pos(W, "tgt")) !== J(p0), "K0 control: a visitor's throw knocks an unlocked dynamic crate", { s, before: p0, after: pos(W, "tgt") }); }
+  ok(s && J(pos(W, "tgt")) !== J(p0), "K0 control: vic's throw knocks an unlocked dynamic crate", { s, before: p0, after: pos(W, "tgt") }); }
 { const W = pg("k1"); call(W, "rowan", "set", { id: "tgt", component: "lock", value: true }); const p0 = pos(W, "tgt"); const s = shoot(W);
   ok(s && J(pos(W, "tgt")) === J(p0) && !restsOf(log(W)).some((r) => r.id === "tgt"), "K1 locked AFTER it was placed: not knocked", { s, before: p0, after: pos(W, "tgt") }); }
 { const W = pg("k1u"); call(W, "rowan", "set", { id: "tgt", component: "lock", value: true }); call(W, "rowan", "delete", { id: "tgt", component: "lock" });
@@ -46,7 +46,7 @@ function shoot(W, who = "vic", v = [0, -1, 6]) {   // a visitor throws crate-1 a
 { const W = pg("k3"); call(W, "rowan", "create", { id: "vase", model: "crate", components: { lock: true, parent: { to: "tgt" }, transform: { pos: [0, 0.5, 0], q: [0, 0, 0, 1], scale: [0.5, 0.5, 0.5] } } });
   const v0 = wpos(W, "vase"), p0 = pos(W, "tgt"); const s = shoot(W);
   ok(s && J(wpos(W, "vase")) === J(v0) && J(pos(W, "tgt")) === J(p0), "K3 carrying something locked: not knocked (as a hand can't lift it)", { s, vase: [v0, wpos(W, "vase")], tgt: [p0, pos(W, "tgt")] }); }
-{ const W = pg("k4"); call(W, "rowan", "create", { id: "top", model: "crate", components: { physics: { kind: "dynamic", who: "member" }, parent: { to: "tgt" }, transform: { pos: [0, 0.5, 0], q: [0, 0, 0, 1], scale: [0.5, 0.5, 0.5] } } });
+{ const W = pg("k4"); call(W, "rowan", "create", { id: "top", model: "crate", components: { physics: { kind: "dynamic", who: "basic" }, parent: { to: "tgt" }, transform: { pos: [0, 0.5, 0], q: [0, 0, 0, 1], scale: [0.5, 0.5, 0.5] } } });
   const t0 = wpos(W, "top"); const s = shoot(W, "vic", [0, -1, 8]); const L = log(W), v = view(W), R = restsOf(L);
   const rt = R.find((r) => r.id === "top"), rg = R.find((r) => r.id === "tgt");
   ok(s && !!rt && !!rg && rt.cause === rg.cause && v.checks.agree >= 3 && !v.checks.disagree.length && J(wpos(W, "top")) !== J(t0),
@@ -56,7 +56,7 @@ function shoot(W, who = "vic", v = [0, -1, 6]) {   // a visitor throws crate-1 a
   const w = openLive(dir, "lv", { now: () => now, custodyFile: root + "custody.json", nameOf: () => null, kindOf: () => "human" });
   const c = (a, v, args = {}, step = 100) => { now += step; return request(w, a, v, args); };
   c("rowan", "create-world", { title: "lv" }); c("rowan", "set", { id: "@world", component: "physics-engine", value: ENG });
-  c("rowan", "create", { id: "rb", model: "ball", components: { collider: { shape: "sphere" }, physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+  c("rowan", "create", { id: "rb", model: "ball", components: { collider: { shape: "sphere" }, physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
   c("rowan", "move", { to: [0, 0, -0.5] }); const g = c("rowan", "grab", { id: "rb" }), t = c("rowan", "throw", { id: "rb", v: [0, 1, 3] });
   const flying = !!w.sim().sim.bodies.rb; c("rowan", "wait", {}, 15000);
   const R = restsOf(readLog(fs.readFileSync(dir + "world.jsonl"))), p = w.state().entities.rb.c.transform.pos;
@@ -97,14 +97,14 @@ function shoot(W, who = "vic", v = [0, -1, 6]) {   // a visitor throws crate-1 a
   ok(made.every(Boolean) && onDoor.ok && onWall.ok && Array.isArray(ballS) && ballS.length === 0,
     "K7 a door or a wall laid flat has its top as a surface (a bell goes on it); a ball on its side still offers none", { made, door: onDoor.ok ?? onDoor.refused, wall: onWall.ok ?? onWall.refused, ball: ballS }); }
 // K8, K9 (review r6): a socket's rotation is written unit (it was rounded only: 0.707); a thing laid down offers its
-// levels bottom to top with no face buried under its own parts, so the default (the last) is its top and has room
+// levels bottom to top, so the default (the last) is its top
 { const root4 = fs.mkdtempSync(root + "/r6-") + "/"; let now = 1800000000000; const dir = root4 + "w/"; fs.mkdirSync(dir);
   const w = openLive(dir, "w", { now: () => now, custodyFile: root4 + "custody.json", nameOf: () => null, kindOf: () => "human" });
   const c = (a, v, args = {}, step = 1000) => { now += step; return request(w, a, v, args); };
   c("rowan", "create-world", { title: "r6" });
   c("rowan", "create", { id: "rack", model: "crate", place: { at: [0, 0] } });
   c("rowan", "create", { id: "rack-hook", components: { parent: { to: "rack" }, transform: { pos: [0, 0.8, 0], q: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: [1, 1, 1] }, socket: { name: "hook", accepts: ["key"], radius: 0.3 } } });
-  c("rowan", "create", { id: "key", model: "book", components: { grabbable: { who: "member", fits: ["key"] } }, place: { at: [1, 0] } });
+  c("rowan", "create", { id: "key", model: "book", components: { grabbable: { who: "basic", fits: ["key"] } }, place: { at: [1, 0] } });
   c("rowan", "move", { to: [0.8, 0, 0.6] }); c("rowan", "grab", { id: "key" }); const d = c("rowan", "drop", { id: "key", pos: [0.1, 0.75, 0.05] });
   const kq = w.state().entities.key?.c.transform?.q; const kp = w.state().entities.key?.c.parent?.to;
   // sockets are child entities (10-14): a snapped thing's parent is the SOCKET, whose parent is the host

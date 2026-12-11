@@ -1,13 +1,5 @@
-// reach — two-bone inverse kinematics, closed-form (every client solves the same arm, given the same last swivel: §11's
-// tie-break memory is per client), bounded by the ragdoll's joint
-// limits (shared/joints.js). The § references below are to docs/research/two-bone-reach.md.
-//
-// Pure: arrays of numbers in and out; the caller (client/lib/avatar/reachbone.js) measures the skeleton and writes the answer
-// back onto bones.
-
 import { qMul as qMulq, qConj, qRotate as qRot, qAxisAngle } from './rot.js';
 
-// ---- the vector ops this needs --------------------------------------------
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
@@ -39,7 +31,6 @@ export function clampToCone(v, axis, half) {
   const c = dot(v, axis);
   const cosHalf = Math.cos(half);
   if (c >= cosHalf) return { v, clamped: false };
-  // v antiparallel to the axis: every plane is equally valid; pick one deterministically, never NaN
   let n = norm(cross(axis, v));
   if (!n) {
     const alt = Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
@@ -55,8 +46,6 @@ export function clampBehind(v, fwd, minFwd) {
   if (f >= minFwd) return { v, clamped: false };
   let planar = norm(sub(v, mul(fwd, f)));
   if (!planar) {
-    // v antiparallel to forward: pick a direction deterministically. Never `fwd`: that flips a limb reaching
-    // backwards 180° in one frame (measure-zero, so no fuzz finds it)
     const alt = Math.abs(fwd[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
     planar = norm(sub(alt, mul(fwd, dot(alt, fwd))));
     if (!planar) return { v, clamped: false };
@@ -98,8 +87,6 @@ export function solveTwoBone(o) {
   const bound = [];
   const aim = mul(to, 1 / d0);
 
-  // ---- the triangle: how far the hand can be, and how bent the elbow is. It closes only for |L1-L2| <= d <= L1+L2;
-  // EPS keeps the law of cosines off its singular ends
   const EPS = 1e-6;
   let d = clamp(d0, Math.abs(L1 - L2) + EPS, L1 + L2 - EPS);
   if (d < d0 - 1e-12) bound.push('reach');
@@ -111,15 +98,12 @@ export function solveTwoBone(o) {
   if (flex > maxFlex || flex < minFlex) {
     flex = clamp(flex, minFlex, maxFlex);
     bound.push('hinge');
-    // a clamped elbow changes the reach: rebuild the triangle from the angle (§3)
     interior = Math.PI - flex;
     d = Math.sqrt(Math.max(EPS, L1 * L1 + L2 * L2 - 2 * L1 * L2 * Math.cos(interior)));
   }
 
-  // ---- the bend plane, chosen by the pole hint
   let poleDir = o.pole ? norm(sub(o.pole, mul(aim, dot(o.pole, aim)))) : null;
   if (!poleDir) {
-    // no usable hint (or one parallel to the aim): a deterministic, anatomically sane fallback
     const alt = o.fwd ? mul(o.fwd, -1) : [0, -1, 0];
     poleDir = norm(sub(alt, mul(aim, dot(alt, aim))))
       ?? norm(sub([0, -1, 0], mul(aim, dot([0, -1, 0], aim))))
@@ -130,26 +114,19 @@ export function solveTwoBone(o) {
 
   const alpha = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
 
-  // ---- where the UPPER BONE may point: the limits constrain the bone, not the aim. Cone, frontal stop and torso
-  // alternate to a fixed point (convex caps converge), bounded, and `infeasible` is reported (§4).
   let upper = rotateAbout(aim, axis, alpha);
   let hitCone = false, hitBehind = false, hitBody = false;
 
-  // ---- the shoulder's envelope is not a circle: across the chest opens to coneAcross with the adduction the reach
-  // ASKS for, measured before any clamp (§5)
   const wantAdduction = o.inward ? clamp(dot(upper, o.inward), 0, 1) : 0;
   const coneHalfEff = (lim.coneAcross != null && o.inward)
     ? lim.coneHalf + (lim.coneAcross - lim.coneHalf) * wantAdduction
     : lim.coneHalf;
 
-  // ---- and the torso pushes the UPPER BONE, a projection in the same loop: rotated about the shoulder just far enough
-  // to lift its deepest point out of each capsule (§6)
   const pushOutOfBody = (v) => {
     if (!o.guards?.length) return { v, moved: false };
     const rU = o.rUpper ?? 0;
     let out = v, moved = false;
     for (const g of o.guards) {
-      // the UPPER bone only: the forearm is the swivel's business (§6)
       const min = g.r + rU * CONTACT;
       const w = g.warp;
       const elbow = add(root, mul(out, L1));
@@ -158,11 +135,10 @@ export function solveTwoBone(o) {
       const arm = sub(cc.c1, warpPt(root, w));
       const armLen = len(arm);
       if (armLen < 1e-4) continue;
-      // the push direction is found in warped space and carried back (unwarpDir)
       const n = unwarpDir(norm(sub(cc.c1, cc.c2)) ?? [0, 0, 0], w);
-      if (!n || !len(n)) continue;            // dead centre: no direction to push
+      if (!n || !len(n)) continue;
       const ax = norm(cross(sub(elbow, root), n));
-      if (!ax) continue;                      // already pushing along the bone
+      if (!ax) continue;
       const theta = Math.min(0.6, (min - cc.d) / Math.max(armLen, 1e-4));
       out = norm(rotateAbout(out, ax, theta)) ?? out;
       moved = true;
@@ -188,7 +164,6 @@ export function solveTwoBone(o) {
       if (p.moved) { upper = p.v; moved = true; hitBody = true; }
       if (!moved) { feasible = true; break; }
     }
-    // report what binds AT THE FIXED POINT, not what fired on the way there (§4)
     const onBoundary = (v, ref, want) => Math.abs(dot(v, ref) - want) < 1e-6;
     if (hitCone && o.coneAxis && onBoundary(upper, o.coneAxis, Math.cos(coneHalfEff))) bound.push('cone');
     if (hitBehind && o.fwd && onBoundary(upper, o.fwd, minFwd)) bound.push('behind');
@@ -196,13 +171,11 @@ export function solveTwoBone(o) {
     if (!feasible) bound.push('infeasible');
   }
 
-  // ---- the forearm: aim it at the target from wherever the elbow ended up, then let the hinge have the last word.
-  // When nothing above bound, this reproduces the analytic triangle exactly.
   const elbow = add(root, mul(upper, L1));
   const toTargetFromElbow = sub(target, elbow);
   let lower = norm(toTargetFromElbow) ?? [...upper];
   const back = mul(upper, -1);
-  const inter = Math.acos(clamp(dot(back, lower), -1, 1));   // elbow interior angle
+  const inter = Math.acos(clamp(dot(back, lower), -1, 1));
   const wantInter = clamp(inter, Math.PI - maxFlex, Math.PI - minFlex);
   if (Math.abs(wantInter - inter) > 1e-12) {
     if (!bound.includes('hinge')) bound.push('hinge');
@@ -218,15 +191,10 @@ export function solveTwoBone(o) {
   };
 }
 
-// ---- directions -> bone rotations ------------------------------------------
-// A normalized VRM rig's rest rotations are identity, so a bone's rotation is the minimal arc from its rest direction to
-// its wanted one, less its parent's. Roll stays zero: twist belongs to whoever aims the hand (§13).
-
 /** Quaternion (x,y,z,w) taking unit `a` to unit `b`, by the shortest arc. */
 export function qFromUnitVectors(a, b) {
   let w = 1 + dot(a, b);
   if (w < 1e-8) {
-    // antiparallel: any perpendicular axis is a valid 180° turn
     const alt = Math.abs(a[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0];
     const ax = norm(cross(a, alt)) ?? [0, 0, 1];
     return [ax[0], ax[1], ax[2], 0];
@@ -254,14 +222,11 @@ export function chainLocalQuats(dRestUpper, dRestLower, dWantUpper, dWantLower, 
   const qL0 = rest?.qL ?? [0, 0, 0, 1];
   const qPnow = rest?.qPnow ?? qP0;
 
-  // how far the parent has turned since rest: what carries a rest-frame direction into the current pose
   const dP = qMulq(qPnow, qConj(qP0));
 
-  // upper: rest direction carried by the parent, then swung onto the target
   const restU = qRot(dP, dRestUpper);
   const U = qMulq(qFromUnitVectors(restU, dWantUpper), qMulq(dP, qU0));
 
-  // lower: hangs off the upper, so its rest is carried by the upper's OWN change since rest
   const dU = qMulq(U, qConj(qU0));
   const restL = qRot(dU, dRestLower);
   const V = qMulq(qFromUnitVectors(restL, dWantLower), qMulq(dU, qL0));
@@ -274,10 +239,6 @@ export function chainLocalQuats(dRestUpper, dRestLower, dWantUpper, dWantLower, 
   };
 }
 
-
-// ---- not through your own body ---------------------------------------------
-// The elbow's SWIVEL about the shoulder-hand axis clears the body without moving the hand (§7). Thicknesses are
-// shared/joints.js's (§2).
 
 /** Closest points of two segments {d, c1, c2}, by the standard clamped-parameter method; zero-length segments fall
  *  through to point cases. segSegDist is the distance alone. */
@@ -322,18 +283,12 @@ export function segSegDist(p1, q1, p2, q2) {
   return len(sub(add(p1, mul(d1, s)), add(p2, mul(d2, t))));
 }
 
-// The share of a limb's radius that counts toward clearance: most of it may sink in (contact is what touching IS); the
-// centreline must stay outside (§8).
-const CONTACT = 0.25;
+export const CONTACT = 0.25;
 
 
-// ---- bodies are not round ---------------------------------------------------
-// A guard's WARP {r, u, f, k}: its body-frame basis and front-to-back thinness. Distances are measured where that ellipse
-// is a circle (scaling is linear, so segment distance survives it; §9).
 const warpPt = (p, w) => (!w ? p : [
   dot(p, w.r), dot(p, w.u), dot(p, w.f) * w.k,
 ]);
-/** Carry a direction measured in warped space back to the real one. */
 const unwarpDir = (n, w) => {
   if (!w) return n;
   const v = [
@@ -372,7 +327,7 @@ export function clipGuardNear(g, target, R) {
   if (A < 1e-12) return segSegDist(target, target, g.a, g.b) < R ? [] : [g];
   const B = 2 * dot(m, d), C = dot(m, m) - R * R;
   const disc = B * B - 4 * A * C;
-  if (disc <= 0) return [g];                       // never within R: keep whole
+  if (disc <= 0) return [g];
   const rt = Math.sqrt(disc);
   const s0 = (-B - rt) / (2 * A), s1 = (-B + rt) / (2 * A);
   const lo = clamp(s0, 0, 1), hi = clamp(s1, 0, 1);
@@ -383,7 +338,6 @@ export function clipGuardNear(g, target, R) {
 }
 
 const SWIVELS = (() => {
-  // ordered by |angle|: the first clear one is the least departure from the pole hint, the same on every client (§7)
   const out = [0];
   for (let a = 10; a <= 170; a += 10) { out.push(a * Math.PI / 180, -a * Math.PI / 180); }
   return out;
@@ -400,10 +354,8 @@ const SWIVELS = (() => {
 export function solveTwoBoneClear(o, guards) {
   const rU = o.rUpper ?? 0, rL = o.rLower ?? 0;
   const lim = o.limits ?? {};
-  // m of penetration that still counts as clear: a pose on the boundary would flicker as the body breathes (§11)
   const CLEAR = 0.001;
 
-  // clip each guard where the hand is going (§10); a guard wholly within the clip radius clips to nothing
   guards = (guards ?? []).flatMap((g) => clipGuardNear(g, o.target, g.r + rL * CONTACT));
   o = { ...o, guards };
 
@@ -412,8 +364,6 @@ export function solveTwoBoneClear(o, guards) {
   const reachDir = norm(toTarget);
   const fullDist = len(toTarget);
 
-  // ---- best pose for ONE target: the least swivel that clears the body. The chord test (which way the elbow folds)
-  // is a proxy sound only while the arm isn't adducted, so it's gated on the reach's adduction (§11)
   const sideOf = (res, target) => {
     if (!o.fwd || !lim.hingeDir || !res?.ok) return 1;
     const chord = norm(sub(res.hand, root));
@@ -421,7 +371,7 @@ export function solveTwoBoneClear(o, guards) {
     const e = sub(res.elbow, root);
     const perp = sub(e, mul(chord, dot(e, chord)));
     const pl = len(perp);
-    if (pl < 1e-4) return 1;                       // straight arm: no bend to judge
+    if (pl < 1e-4) return 1;
     return dot(mul(perp, 1 / pl), o.fwd) * -Math.sign(lim.hingeDir);
   };
 
@@ -438,12 +388,9 @@ export function solveTwoBoneClear(o, guards) {
     const aimDir = aim;
     const adducted = o.inward && aimDir ? Math.max(0, dot(aimDir, o.inward)) : 0;
     const judgeSide = !!(lim.hingeDir && o.fwd) && adducted < 0.35;
-    // accepting a fresh pose is strict; keeping the incumbent tolerates a few degrees, or noise flips it (§11)
     const okSide = (res) => !judgeSide || sideOf(res, target) >= 0;
     const okSideHeld = (res) => !judgeSide || sideOf(res, target) >= -0.08;
 
-    // the previous physical elbow, tried first when its endpoint was reached; never the sweep's base pole, which
-    // would feed our own output back (§11)
     if (Number.isFinite(o.lastGap) && o.lastGap <= 1e-4 && Array.isArray(o.lastElbow) && o.lastElbow.length === 3 && o.lastElbow.every(Number.isFinite)) {
       const held = solveTwoBone({ ...oo, pole: o.lastElbow });
       if (held?.ok && penOf(held) <= CLEAR && okSideHeld(held) && held.gap <= base.gap + 0.005) {
@@ -451,7 +398,6 @@ export function solveTwoBoneClear(o, guards) {
       }
     }
 
-    // ---- keep the swivel we had, while it is still clear: tried first, so a near-tie can't alternate (§11)
     if (o.lastSwivel != null) {
       const held = at(o.lastSwivel);
       if (held?.ok && penOf(held) <= CLEAR && okSideHeld(held)) {
@@ -467,7 +413,6 @@ export function solveTwoBoneClear(o, guards) {
       if (!res.ok) continue;
       const pen = penOf(res);
       if (pen <= CLEAR && okSide(res)) return { res, pen: 0, swivel: th };
-      // keep the least-bad CORRECT-SIDE option ahead of any inverted one
       const cand = { res, pen, swivel: th };
       if (okSide(res) && (!best || pen < best.pen)) best = cand;
       if (pen < fallback.pen) fallback = cand;
@@ -483,8 +428,6 @@ export function solveTwoBoneClear(o, guards) {
     return { ...full.res, swivel: full.swivel, penetration: 0, retreat: 1 };
   }
 
-  // ---- it cannot get there: find the nearest pose the body allows. It is OFF the line to the target, so sample
-  // directions in a cone about it and distances along each, score by where the hand lands, cheap probe first (§12)
   if (!reachDir || fullDist < 1e-6) {
     return { ...full.res, swivel: full.swivel, penetration: full.pen, retreat: 1 };
   }
@@ -501,8 +444,7 @@ export function solveTwoBoneClear(o, guards) {
     return { r, pen: guards.length ? penetration(root, r.elbow, r.hand, rU, rL, guards) : 0 };
   };
 
-  // ---- stickiness: a DEADBAND LATCH, not feedback. A rival must beat the incumbent by STICK to take its place (§11)
-  const STICK = 0.03;                       // metres of "clearly better"
+  const STICK = 0.03;
   const prev = o.lastPick ?? null;
   const shortlist = [];
   for (const dev of DEV) {
@@ -514,7 +456,6 @@ export function solveTwoBoneClear(o, guards) {
         const target = add(root, mul(dir, fullDist * f));
         const c = cheapPen(target);
         if (!c) continue;
-        // score by where the HAND lands against what was asked for
         shortlist.push({ target, miss: len(sub(o.target, c.r.hand)), pen: c.pen });
       }
     }
@@ -529,7 +470,6 @@ export function solveTwoBoneClear(o, guards) {
     if (!best || miss < best.miss) best = { ...r, miss, pick: cand.target };
   }
 
-  // the incumbent gets a FULL evaluation, outside the shortlist, and keeps its place unless beaten by STICK
   if (prev) {
     const r = bestFor(prev);
     if (r && r.pen <= CLEAR) {
@@ -546,9 +486,6 @@ export function solveTwoBoneClear(o, guards) {
     bound: [...(best.res.bound ?? []), 'body'],
   };
 }
-
-// ---- and which way the palm faces ------------------------------------------
-// The forearm's twist (TWIST.lowerArm = 80°) turns the palm first; the wrist takes the rest, clamped (§14).
 
 /** Shorten a rotation to at most `maxAng`, keeping its axis. */
 export function qClampAngle(q, maxAng) {
@@ -586,8 +523,8 @@ function stepQuaternion(from, to, maxAngle) {
  * @returns {{lowerFrame: number[], handLocal: number[], residualDeg: number}}
  */
 export function orientPalm(o) {
-  const relH = qMulq(qConj(o.qL0), o.qH0);          // hand, relative to forearm
-  const aPalm = qRot(qConj(o.qH0), o.palmRest);      // palm axis in the hand's own frame
+  const relH = qMulq(qConj(o.qL0), o.qH0);
+  const aPalm = qRot(qConj(o.qH0), o.palmRest);
   const twistMax = o.twistMax ?? (80 * Math.PI / 180);
   const wristMax = o.wristMax ?? (50 * Math.PI / 180);
 
@@ -598,7 +535,6 @@ export function orientPalm(o) {
   if (!axis) return { lowerFrame, handLocal: relH, residualDeg: 0 };
   let twist = 0;
 
-  // ---- pronation: the component of the correction the forearm can make
   const flat = (v) => norm(sub(v, mul(axis, dot(v, axis))));
   const p0 = flat(palm), p1 = flat(o.want);
   if (p0 && p1) {
@@ -608,10 +544,9 @@ export function orientPalm(o) {
     if (Number.isFinite(o.lastTwist)) {
       const previous = clamp(o.lastTwist, -twistMax, twistMax);
       const error = (t) => Math.acos(clamp(dot(rotateAbout(p0, axis, t), p1), -1, 1));
-      // across the ±π boundary both saturated choices are nearly tied: keep the incumbent until the other is materially better
       if (previous * twist < 0 && error(previous) <= error(twist) + 5 * Math.PI / 180) twist = previous;
       if (Number.isFinite(o.dt)) {
-        const step = Math.PI * clamp(o.dt, 0, 0.1); // <=180 degrees/sec
+        const step = Math.PI * clamp(o.dt, 0, 0.1);
         twist = clamp(twist, previous - step, previous + step);
       }
     }
@@ -620,7 +555,6 @@ export function orientPalm(o) {
   H = qMulq(lowerFrame, relH);
   palm = qRot(H, aPalm);
 
-  // ---- the wrist takes what is left, within its range
   const delta = qClampAngle(qFromUnitVectors(palm, o.want), wristMax);
   let handLocal = qMulq(qConj(lowerFrame), qMulq(delta, H));
   if (o.lastWrist && Number.isFinite(o.dt)) handLocal = stepQuaternion(o.lastWrist, handLocal, Math.PI * clamp(o.dt, 0, .1));

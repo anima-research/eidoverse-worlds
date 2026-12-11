@@ -99,7 +99,7 @@
   "own-ok": 1
  },
  "test/client/skypanel-state-test.ts": {
-  "bare-wait": 2,
+  "bare-wait": 1,
   "own-ok": 1
  },
  "test/client/sound-editor-test.ts": {
@@ -118,9 +118,6 @@
  "test/harness/inspectharness.ts": {
   "bare-wait": 1
  },
- "test/mcpl/buildcheck-route-test.ts": {
-  "bare-wait": 1
- },
  "test/mcpl/consent-replay-test.ts": {
   "bare-wait": 2,
   "own-ok": 1
@@ -136,23 +133,22 @@
   "own-ok": 1
  },
  "test/mcpl/support-swap-test.ts": {
-  "bare-wait": 2,
   "own-ok": 1
  },
  "test/protocol/access-check.ts": {
-  "bare-wait": 6
+  "bare-wait": 5
  },
  "test/protocol/batch2-probe.ts": {
   "bare-wait": 6
  },
  "test/protocol/build-probe.ts": {
-  "bare-wait": 5
+  "bare-wait": 1
  },
  "test/protocol/catalogue-check.ts": {
   "own-ok": 1
  },
  "test/protocol/client-check.ts": {
-  "bare-wait": 48
+  "bare-wait": 33
  },
  "test/protocol/climb-env-check.ts": {
   "own-ok": 1
@@ -188,7 +184,7 @@
   "bare-wait": 5
  },
  "test/protocol/party-probe.ts": {
-  "bare-wait": 32
+  "bare-wait": 31
  },
  "test/protocol/physics-volume-check.ts": {
   "own-ok": 1
@@ -202,14 +198,11 @@
  "test/protocol/reset-race-check.ts": {
   "own-ok": 1
  },
- "test/protocol/scripting-check.ts": {
-  "own-ok": 1
- },
  "test/protocol/scripts-check.ts": {
   "bare-wait": 15
  },
  "test/protocol/shiplist-probe.ts": {
-  "bare-wait": 103
+  "bare-wait": 116
  },
  "test/protocol/simckpt-check.ts": {
   "own-ok": 1
@@ -236,7 +229,7 @@
   "own-ok": 1
  },
  "test/server/knockdown-test.ts": {
-  "bare-wait": 9,
+  "bare-wait": 8,
   "own-ok": 1
  },
  "test/server/msgrate-test.ts": {

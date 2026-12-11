@@ -275,4 +275,53 @@ console.log('\n— the PRODUCT runs this sequence (the wiring the reviewer broke
     (xr.match(/nativeRAF/g) ?? []).length <= 4, `${(xr.match(/nativeRAF/g) ?? []).length} references`);
 }
 
+console.log('\n— a frame still waiting on the session when it ends is handed to the window clock —');
+{
+  // The session never calls what is waiting on it once it has ended, so a rAF loop (the audio panel's level bar)
+  // died mid-state on every VR exit. The restore hands each waiting callback on, once.
+  const w = fakeWindow(), s = fakeSession();
+  w.__xrClockGen = 0;
+  installFrameClock({ win: w, session: s, saved: null });
+  const ran = [];
+  w.requestAnimationFrame((t) => ran.push(['loop', t]));
+  const cancelId = w.requestAnimationFrame(() => ran.push(['cancelled']));
+  w.cancelAnimationFrame(cancelId);
+  const lateCalls = s.calls.slice();   // what the session holds, as a runtime that calls late would
+  check('setup: both callbacks went to the session clock', s.calls.length === 2 && w.calls.length === 0, `${s.calls.length}/${w.calls.length}`);
+  s.end();
+  check('at the end, the waiting callback is handed to the window clock (and only that one: a cancelled one is not)',
+    w.calls.length === 1, `${w.calls.length} on the window`);
+  w.calls.splice(0).forEach((cb) => cb(42));
+  check('…and it runs there', ran.length === 1 && ran[0][0] === 'loop' && ran[0][1] === 42, JSON.stringify(ran));
+  lateCalls.forEach((cb) => cb(43));   // a session that calls back after its end anyway
+  check('…once: a late call from the ended session does not run it again', ran.length === 1, JSON.stringify(ran));
+  // a window clock that refuses one waiting callback at the session's end: the rest are still handed on, and the drop is said
+  { const w3 = fakeWindow(), s3 = fakeSession();
+    w3.__xrClockGen = 0;
+    // the window's own clock, as the frame clock will save and restore it: it refuses the first callback once `refusing`
+    const nativeRaf = w3.requestAnimationFrame; let refusing = false, n = 0;
+    w3.requestAnimationFrame = function (cb) { if (refusing && n++ === 0) throw new Error('the window is going away'); return nativeRaf.call(w3, cb); };
+    installFrameClock({ win: w3, session: s3, saved: null });
+    const ran3 = [];
+    w3.requestAnimationFrame(() => ran3.push('refused')); w3.requestAnimationFrame(() => ran3.push('kept'));
+    refusing = true;
+    const warns = [], realWarn = console.warn;
+    console.warn = (...a) => { warns.push(`${a[0]} ${a[1]?.message ?? ''}`); };
+    s3.end();
+    console.warn = realWarn;
+    w3.calls.splice(0).forEach((cb) => cb(1));
+    check('a window clock that refuses a waiting callback: the others are still handed on, and the dropped loop is told to the console',
+      ran3.join() === 'kept' && warns.length === 1 && /could not be handed to the window clock/.test(warns[0]) && /going away/.test(warns[0]), JSON.stringify({ ran3, warns })); }
+  // superseded: a newer session owns the clock, so the old one's waiting callbacks go onto the newer shim
+  const w2 = fakeWindow(), a = fakeSession(), b = fakeSession();
+  w2.__xrClockGen = 0;
+  const fcA = installFrameClock({ win: w2, session: a, saved: null });
+  const sawA = [];
+  w2.requestAnimationFrame(() => sawA.push('a-frame'));
+  installFrameClock({ win: w2, session: b, saved: fcA.native });   // save-once, as xr.js passes it
+  a.end();
+  check('superseded: the old session\'s waiting callback goes to the clock the window has now (the newer session)',
+    b.calls.length === 1 && w2.calls.length === 0, `newer=${b.calls.length} window=${w2.calls.length}`);
+}
+
 S.done();

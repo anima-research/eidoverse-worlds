@@ -214,6 +214,22 @@ console.log("DOCK — the rail clears the joystick (mobile landscape)");
   setVp(vw0, vh0);
 }
 
+console.log("DOCK: dragging the grip moves the dock, and the dock then sends dock-moved on the bus.");
+{
+  const moved: string[] = [];
+  bus.on("dock-moved", () => moved.push(dock().dataset.edge ?? ""));
+  const grip = dock().querySelector(".dock-grip")!;
+  const at = (type: string, x: number, y: number) => new PointerEvent(type, { clientX: x, clientY: y, bubbles: true });
+  grip.dispatchEvent(at("pointerdown", 10, innerHeight / 2));
+  window.dispatchEvent(at("pointermove", innerWidth - 5, innerHeight / 2));
+  check("Dragging the dock to the right edge moves it there, and dock-moved is sent once, after the move.", moved.length === 1 && moved[0] === "right", JSON.stringify(moved));
+  window.dispatchEvent(at("pointerup", innerWidth - 5, innerHeight / 2));
+  window.dispatchEvent(at("pointermove", 5, innerHeight / 2));
+  check("After the grip is released, moving the pointer neither moves the dock nor sends an event.", moved.length === 1 && dock().dataset.edge === "right", JSON.stringify({ moved, edge: dock().dataset.edge }));
+  localStorage.removeItem("ew-dock-pos");
+  window.dispatchEvent(new Event("resize"));
+}
+
 console.log("DOCK — registerPanel (the mod seam)");
 let mounted: any = null;
 const modF = registerPanel({ id: "modx", title: "mod x", mount: (body: HTMLElement, f: any) => { mounted = { body, f }; } });
@@ -250,6 +266,20 @@ check("∃ click opens it — a dropdown now, NOT arranging (HUD layout mode is 
 top("panels")!.click();
 check("Panels ▸ opens its flyout", sub().hidden === false && top("panels")!.classList.contains("subopen"));
 check("voice rows lead: mic, ears, VR", ["glyph:mic", "glyph:ear", "glyph:xr"].every((k) => !!row(k)));
+{ // the mic row follows the HUD glyph as it changes (mictoggle.js announces 'mic:indicator'), not at the 2 s sweep
+  const { __setMicIndicator } = await import("../stubs/dock-stub.mjs") as any;
+  const drawnKey = () => row("glyph:mic")!.querySelector("svg")?.getAttribute("data-key");
+  __setMicIndicator("hot"); bus.emit("mic:indicator", "hot");
+  check("the open menu's mic row re-stamps gold the moment the indicator changes, not at the next 2 s sweep", drawnKey() === "hot", String(drawnKey()));
+  __setMicIndicator("on"); bus.emit("mic:indicator", "on");
+  check("...and back to plain as it ends", drawnKey() === "on", String(drawnKey()));
+  // one read gives the row its key and its glyph: a state that changes between two reads can't leave them apart
+  __setMicIndicator("off"); bus.emit("mic:indicator", "off");   // stamped off first, so the next change re-stamps
+  __setMicIndicator("flip"); bus.emit("mic:indicator", "flip");
+  const r = row("glyph:mic")!;
+  check("the row's recorded key and its drawn glyph come from one read", r.dataset.on === drawnKey(), `${r.dataset.on} vs ${drawnKey()}`);
+  __setMicIndicator(null); bus.emit("mic:indicator", null);
+}
 check("VR row is dead when no headset is sensed (disabled row + disabled pin)", row("glyph:xr")!.disabled && pin("glyph:xr")!.disabled);
 check("every window with a frame has a row; a frameless entry has none", ["chat", "world", "actions", "debug", "modx"].every((id) => !!row(id)) && !row("nofrx"));
 check("the wrench has a row while gated open", !!row("edit"));
@@ -483,6 +513,8 @@ console.log("DOCK — the waterfall: its top level (owner, 10-01)");
   toggleEMenu(true); top("about")!.click();
   await tick(); await tick(); await tick();
   check("About ▸ shows the build's version from /version", sub().hidden === false && /build abc1234/.test(sub().textContent!) && /code from/.test(sub().textContent!), sub().textContent!);
+  const credits = sub().querySelector('a[href="/credits.html"]') as HTMLAnchorElement | null;
+  check("…and links the credits page, opening in a new tab", !!credits && credits.target === "_blank" && /credits/i.test(credits.textContent ?? ""), sub().innerHTML.slice(0, 300));
   top("panels")!.click();
   check("…and Panels ▸ takes the flyout's place (one at a time)", sub().querySelector(".mrow[data-layout]") !== null && !/abc1234/.test(sub().textContent!));
 }
@@ -698,7 +730,7 @@ console.log("DOCK BOOT — a builder's unpinned wrench stays unpinned across a r
   gate.open = true; bus.emit("your-rights");
   check("…a real grant later in the session still pins it", saved().includes("edit") && btn().hidden === false, JSON.stringify(saved()));
 }
-console.log("DOCK BOOT — a visitor's first report is a level too");
+console.log("DOCK BOOT — a participant's first report is a level too");
 {
   localStorage.setItem("ew-dock-pins", JSON.stringify(["chat", "edit"]));   // pinned (a builder somewhere, once)
   const gate = { open: false };

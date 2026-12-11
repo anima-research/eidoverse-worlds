@@ -68,7 +68,7 @@ console.log("\nschema is a function of the record:");
   const G = s.groups.map((g) => g.group);
   // step 3: the channel box's Rotate channels are their own group, `rot` (test/shared/channelbox-test.ts)
   check("a chair: pos · rot · parent · flags · sockets · hmat (its Material card, R 10-10) · comp", JSON.stringify(G) === '["pos","rot","parent","flags","sockets","hmat","comp"]', JSON.stringify(G));
-  check("locked → transform stays editable and says moving it asks first (the door decides, §5)", fieldAt(s, "pos.x")!.disabled !== true && /locked — moving it asks first/.test(fieldAt(s, "pos.x")!.hint), JSON.stringify(fieldAt(s, "pos.x")));
+  check("locked → transform stays editable and says moving it asks first (the door decides, §7 Locks)", fieldAt(s, "pos.x")!.disabled !== true && /locked — moving it asks first/.test(fieldAt(s, "pos.x")!.hint), JSON.stringify(fieldAt(s, "pos.x")));
   // 09-23: raw rows are `json` fields (multi-line, validated as you type), no longer single-line text
   check("unknown comp 'local/recipe' is a raw-JSON field; sockets/lock are NOT duplicated there", fieldAt(s, "comp.local/recipe")?.t === "json" && !fieldAt(s, "comp.sockets") && !fieldAt(s, "comp.lock"));
   check("sockets: one row per socket child (its id, its name), no per-slot channels (each child is edited as itself)", fieldAt(s, "sockets.slots")?.t === "list" && JSON.stringify(fieldAt(s, "sockets.slots")?.rows.map((r: any) => [r.id, r.label])) === '[["seat","seat"],["side","side"]]' && !fieldAt(s, "sockets.side|rot|1") && fieldAt(s, "sockets.add")?.t === "btn", JSON.stringify(fieldAt(s, "sockets.slots")));
@@ -88,7 +88,7 @@ console.log("\nschema is a function of the record:");
   check("motion group covers the whole comp AND the part", fieldAt(w, "motion.amp")?.t === "num" && fieldAt(w, "motion.plank|degPerSec")?.value === 60);
   check("axis vector reads back as a name", fieldAt(w, "motion.axis")?.value === "x");
   const m = inspectSchema(cargo, "k");
-  // step 4 (design §3): a child's transform is LOCAL to its parent and editable — the mount's offset, not the fold's pre-mount pos
+  // a child's transform is LOCAL to its parent and editable — the mount's offset, not the fold's pre-mount pos
   check("mounted → transform is local (the mount offset), editable, and says which parent", !fieldAt(m, "pos.x")!.disabled && fieldAt(m, "pos.y")!.value === 1 && fieldAt(m, "pos.x")!.value === 0
     && m.groups.find((g: any) => g.group === "pos")!.local === "truck" && fieldAt(m, "parent.to")!.value === "truck");
   check("null record → empty", inspectSchema(null, "zz").groups.length === 0);
@@ -221,12 +221,14 @@ console.log("\ndescribeSchema reads like an inspector:");
     k: { ...cargo, parent: { to: "truck", socket: "bed" } } };
   const t3 = describeSchema(inspectSchema(world.k, "k", { world }));
   check("read-only fields say why (a part-socket occupant)", /read-only: rides truck's moving part arm/.test(t3), t3.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
+  const lw = { ...world, k: { ...world.k, lock: true } }, t3l = describeSchema(inspectSchema(lw.k, "k", { world: lw }));
+  check("a locked part-socket occupant (an old-spelling record: parent.socket names the carrier's socket) gives the reason its fields are read-only (it rides the part), not the lock", /read-only: rides truck's moving part arm/.test(t3l) && !/read-only: locked/.test(t3l), t3l.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
   const t4 = describeSchema(inspectSchema({ ...cargo, lock: true }, "k"));
-  check("a locked thing is NOT read-only in the description (the door asks; §5)", !/read-only/.test(t4) && /pos\.x = 0/.test(t4), t4.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
+  check("a locked thing is NOT read-only in the description (the door asks; §7 Locks)", !/read-only/.test(t4) && /pos\.x = 0/.test(t4), t4.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
   check("parseEntry passes numbers and refuses garbage", parseEntry(4, 0) === 4 && parseEntry("x", 0) === null);
 }
 
-console.log("\nguard is merged into lock (PROTOCOL §5): an old habit is taught, never silently turned into a lock:");
+console.log("\nguard is merged into lock (PROTOCOL §7 Locks): an old habit is taught, never silently turned into a lock:");
 {
   const g = editOps({ pos: [0, 0, 0] }, "crate", { "flags.guard": true });
   check("flags.guard is refused, naming flags.lock; nothing sent", g.ops.length === 0 && /merged into `lock`/.test(g.errors[0] ?? "") && /flags\.lock/.test(g.errors[0] ?? ""), JSON.stringify(g));
@@ -300,7 +302,7 @@ console.log("\nthe JSON escape hatch: every typed group, addressed to its comp, 
 
 console.log("\nphysics as fields (R 10-10: 'hard to interact with unless you know code'):");
 {
-  const box = { model: "eidoverse/assets/models/crate_large_blue.glb", pos: [0, 0, 0], physics: { kind: "dynamic", who: "member", shape: [[-1, 0, -1], [1, 2, 1]] } };
+  const box = { model: "eidoverse/assets/models/crate_large_blue.glb", pos: [0, 0, 0], physics: { kind: "dynamic", who: "basic", shape: [[-1, 0, -1], [1, 2, 1]] } };
   const m = inspectSchema(box, "pb1"); const g = m.groups.find((x: any) => x.group === "physics");
   // shape audit 10-16: friction and bounciness are reserved (no engine reads them) and ccd is cut: said, never offered
   check("a physics component gets its own card of fields (body, pushed by, mass; the reserved ones said, not offered) and its JSON hatch",
@@ -465,23 +467,25 @@ console.log("\ntrusted drafts (the ladder's second rung):");
 // alone; the others still commit (an agent's multi-field edit keeps what was right).
 {
   const { DESCRIPTORS, materializedOf } = await import("../../shared/descriptors.js");
-  const BAD: Record<string, string> = { num: "zz", color: "zz", enum: "no-such-option" };
+  const BAD: Record<string, string> = { num: "zz", range: "zz", color: "zz", enum: "no-such-option" };
   const tried: string[] = [], rowless: string[] = [], wrong: string[] = [], skipped: string[] = [];
   for (const [card, d] of Object.entries<any>(DESCRIPTORS)) {
     for (const fd of d.fields) {
       const ui = fd.ui; if (fd.path == null || !ui || !BAD[ui.t]) continue;
       if (ui.own || (ui.t === "enum" && !ui.closed)) { skipped.push(`${card}.${fd.k}`); continue; }   // the row's own widget, or an open enum: nothing to refuse
       const v = materializedOf(card); if (card === "Path") v.points = [[0, 0, 0], [0, 0, 4]];
-      const ent = { model: "crate.glb", pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, [d.key]: v };
-      const g = inspectSchema(ent, "x").groups.find((gr: any) => gr.group !== "pos" && gr.fields.some((x: any) => x.k === fd.k && x.t === ui.t));
+      if (card === "Path" && fd.k === "duration") delete v.speed;   // a path shows duration only when it has no speed
+      if (ui.def === false && v[fd.path] === undefined) v[fd.path] = ui.t === "color" ? 0 : (ui.softMin ?? ui.min ?? 0) + 1;   // a def:false field has a row only once it has a value
+      const ent = { ...(d.key === "mesh" ? {} : { model: "crate.glb" }), pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, [d.key]: v };
+      const g = inspectSchema(ent, "x").groups.find((gr: any) => gr.group !== "pos" && gr.fields.some((x: any) => x.k === fd.k && (x.t === ui.t || (ui.t === "num" && x.t === "range"))));
       if (!g) { rowless.push(`${card}.${fd.k}`); continue; }
       const r = editOps(ent, "x", { [`${g.group}.${fd.k}`]: BAD[ui.t] });
       tried.push(`${g.group}.${fd.k}`);
       if (r.ops.length || !r.errors.length) wrong.push(`${card}.${fd.k}: ${JSON.stringify(r)}`);
     }
   }
-  check(`F2a every typed, non-own descriptor field refuses a bad value with an error and NO op (${tried.length} tried; ${skipped.length} skipped as own/open: ${skipped.join(", ") || "none"}; no row on a bare seed: ${rowless.join(", ") || "none"})`,
-    tried.length >= 30 && !wrong.length, wrong.join("\n      "));
+  check(`F2a every typed, non-own descriptor field refuses a bad value with an error and NO op (${tried.length} tried; ${skipped.length} skipped as own/open: ${skipped.join(", ") || "none"})`,
+    tried.length >= 30 && !wrong.length && !rowless.length, [...wrong, ...rowless.map((k) => `${k}: no row on its seed, so never tried`)].join("\n      "));
   const both = editOps(lamp, "l", { "light.color": "zz", "light.intensity": 5 });
   check("F2b a refused field drops alone: the valid field in the same edit still commits, the old colour untouched",
     both.errors.length === 1 && sets(both, "light").length === 1 && val(both, "light").intensity === 5 && val(both, "light").color === 0xff8800, JSON.stringify(both));

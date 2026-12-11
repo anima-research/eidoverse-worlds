@@ -32,7 +32,7 @@ await tryRow('TF', () => {
   const P = read('spec/PROTOCOL.md');
   check('TF2 PROTOCOL §9 writes the composition rule down (glTF: local = T · R · S, world = parent × local)', /T · R · S/.test(P) && /### 9\.3/.test(P), '');
   const S = read('shared/rot.js'), at = S.indexOf('export function composePose'), doc = S.slice(at - 1200, at);
-  check('TF3 the one world-pose composer (rot.js composePose, under simlayer\'s and hierarchy\'s worldPose) says where it is exact and where it approximates glTF (a TODO, not a silent difference)', at > 0 && /TODO/.test(doc) && /shear/i.test(doc), '');
+  check('TF3 the one world-pose composer (rot.js composePose, under simlayer\'s and hierarchy\'s worldPose) says where it is exact and where it approximates glTF', at > 0 && /shear/i.test(doc), '');
   // the exact case: a rotated, uniformly scaled parent
   const s = Math.SQRT1_2; const st = { entities: { p: { c: { transform: { pos: [1, 0, 0], q: [0, s, 0, s], scale: [2, 2, 2] } } }, k: { c: { parent: { to: 'p' }, transform: { pos: [1, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } } };
   const w = worldPose(st, 'k');
@@ -62,7 +62,8 @@ await tryRow('PV', () => {
   const P = COMPONENTS.pivot;
   check('PV1 pivot registers {pos: vec3}: metres, own frame, ±1e4, and what absence means (its origin)', JSON.stringify(P.fields) === '{"pos":"vec3"}' && P.units?.pos === 'm' && P.ranges?.pos?.max === 1e4 && /origin/.test(P.absentMeans?.pos ?? '') && /origin/.test(pinOf().pivot.absentMeans?.pos ?? ''), P);
   const W = scratchWorld('w2p-pivot').seed({ gate: { model: 'crate', pos: [0, 0, 0] } });
-  check('PV2 the door still takes {pos} and refuses anything else', W.call('set', { id: 'gate', component: 'pivot', value: { pos: [0.5, 0, 0] } }).ok && code(W.call('set', { id: 'gate', component: 'pivot', value: { pos: [0, 0, 0], q: [0, 0, 0, 1] } })) !== 'ok');
+  { const extra = W.call('set', { id: 'gate', component: 'pivot', value: { pos: [0, 0, 0], q: [0, 0, 0, 1] } });
+    check('PV2 the door still takes {pos} and refuses anything else', W.call('set', { id: 'gate', component: 'pivot', value: { pos: [0.5, 0, 0] } }).ok && code(extra) === 'shape' && /must be \{pos: \[x,y,z\]\}/.test(extra.refused?.reason ?? ''), extra.refused); }
 });
 
 // ===================================================================== motion: trims, readings into the registry, one hinge
@@ -122,7 +123,7 @@ await tryRow('PH', () => {
   const W = scratchWorld('w2p-physics').seed({ ball: { model: 'crate', pos: [0, 0, 0] } });
   check('PH2 physics {} is refused: kind is required', code(W.call('set', { id: 'ball', component: 'physics', value: {} })) === 'schema');
   const ok = W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic' } });
-  check('PH2 …{kind: dynamic} is taken, who materialized', ok.ok && W.state().entities.ball.c.physics.who === 'member', [ok.refused, W.state().entities.ball.c.physics]);
+  check('PH2 …{kind: dynamic} is taken, who materialized', ok.ok && W.state().entities.ball.c.physics.who === 'basic', [ok.refused, W.state().entities.ball.c.physics]);
   check('PH3 …mass is taken (the shove reads it)', W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic', mass: 2 } }).ok);
   check('PH3 a reserved field is refused as reserved: friction, surface, centerOfMass', ['centerOfMass', 'friction', 'surface'].every((k) => code(W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic', [k]: k === 'surface' ? 'ice' : k === 'centerOfMass' ? [0, 0, 0] : 1 } })) === 'reserved'));
   check('PH4 layers, mask, ccd are refused (cut)', ['layers', 'mask', 'ccd'].every((k) => code(W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic', [k]: k === 'ccd' ? true : 1 } })) === 'schema'));

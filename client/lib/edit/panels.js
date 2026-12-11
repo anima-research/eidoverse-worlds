@@ -1,14 +1,10 @@
-// panels — build mode's panels (Hierarchy, Build, Inspector, Attributes, History, Console) as FIELDS (fieldpanels.js):
-// one declaration is a desktop frame and a VR quad. This file decides what the rows are and what a row's action does;
-// the writes are writes.js's and inspect.js's. A number a motion comp drives shows its REST pose, marked.
-
 import * as OP from '../../../shared/requests.js';
 import { worldHistoryRows, historyView, HISTORY_MODES, mergeHistory } from './historyrows.js';
 import { creditLine } from '../../../shared/libcredits.js';
-import { THREE, scene } from '../core.js';
+import { THREE } from '../core.js';
 import { bus, CONFIG } from '../base.js';
-import { serverNow } from '../serverclock.js';   // a server stamp is read on the authority's clock
-import { entities, bagOf, avatarMounts } from '../world.js';
+import { serverNow } from '../serverclock.js';
+import { entities, bagOf, avatarMounts, drawnModelOf, objectNameOf } from '../world.js';
 import { compEntries, compKeys } from '../../../shared/protocol/view.js';
 import { requestDebug, sendRequest, replica, net } from '../net.js';
 import { flashHint, html } from '../ui/ui.js';
@@ -16,7 +12,6 @@ import { openGripEditor } from './gripedit.js';
 import { makeSchemaFrame, resolveDelta, resolveDeltaEach, getScrubFeel, setScrubFeel, SCRUB_SPEEDS } from './fieldpanels.js';
 import { registerXRPanel } from '../xr/xrpanels.js';
 import { treeData, sceneSelected, sceneSelect } from '../scenegraph.js';
-// a seated person's row in the hierarchy (not an entity: no drag, no lock, no selection)
 const OCC_ROW = 'occupant:';
 import * as Sel from './selection.js';
 import { latestRead } from './latestread.js';
@@ -38,7 +33,6 @@ import { offIn } from '../realize/models_field.js';
 import { schemaFor, commitEdit, commitMany, planEdit, keepView, setEditHooks, endGesture, foldRecord, mayShape, mayGround } from './inspect.js';
 import { channels, fieldAt, ADD_WORDS, libLabel } from '../../../shared/editschema.js';
 import { askCenter, confirmCenter } from './confirmcenter.js';
-import { xrActive } from '../xr/xrask.js';
 import { frontOf, addOnFace } from '../facemedia.js';
 import { lightCasting } from '../render/lightgizmo.js';
 import { myState, frameOn } from '../player/controller.js';
@@ -54,44 +48,35 @@ import { called } from '../ui/plainwords.js';
 const _wp = new THREE.Vector3();
 const round = (v, dp = 3) => +(+v).toFixed(dp);
 
-// collapsed groups remembered per LIB (a chair's Components stays open for every chair), not per object
 const FOLD_LS = 'ew-insp-fold';
 let folds = {};
-try { folds = JSON.parse(localStorage.getItem(FOLD_LS) || '{}'); } catch { /* fresh */ }
+try { folds = JSON.parse(localStorage.getItem(FOLD_LS) || '{}'); } catch { }
 const foldKey = (id) => (id === WORLD_ID ? WORLD_ID : `${bagOf(id)?.model ?? '?'}`);
 const isOpen = (id, g) => !(folds[foldKey(id)]?.[g]);
 function toggleFold(id, g) {
   const k = foldKey(id); folds[k] ??= {}; folds[k][g] = !folds[k][g];
-  try { localStorage.setItem(FOLD_LS, JSON.stringify(folds)); } catch { /* fine */ }
+  try { localStorage.setItem(FOLD_LS, JSON.stringify(folds)); } catch { }
 }
-let arming = null;   // the child id waiting for a row click to name its parent
-// a ref field awaiting a target, { id, key } (e.g. 'look.target'): the next pick, tree row or world, commits that id
+let arming = null;
 let armingRef = null;
-// a need awaiting the viewer (shared/editschema.js `asks`), { id, ask }: answering re-commits the same address
 let pendingAsk = null;
-let filter = '';     // the hierarchy's filter text: non-matches hide, ancestors of a match stay (dimmed)
-// ids whose children are folded: this viewer's, per world, never on the wire; a selection unfolds its ancestors
+let filter = '';
 const HFOLD_LS = () => `ew-hier-fold:${CONFIG.world ?? ''}`;
 const collapsed = new Set((() => { try { const v = JSON.parse(localStorage.getItem(HFOLD_LS()) || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } })());
-// with 'list components' on, things start FOLDED; opening one is remembered here (per viewer, like the folds)
 const openComps = new Set((() => { try { const v = JSON.parse(localStorage.getItem('ew.hierarchy.opencomps') || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } })());
 const isFolded = (id) => (hopts.comps ? !openComps.has(id) : collapsed.has(id));
 const setFolded = (id, shut) => { if (hopts.comps) { if (shut) openComps.delete(id); else openComps.add(id); } if (shut) collapsed.add(id); else collapsed.delete(id); };
 const descendantsOf = (id) => { const w = state.st.entities ?? {}, out = []; const kids = (p) => Object.keys(w).filter((k) => w[k]?.parent?.to === p);
   for (let q = kids(id), n = 0; q.length && n < 4096; n++) { const k = q.shift(); out.push(k); q.push(...kids(k)); } return out; };
-function saveFolds() { try { localStorage.setItem(HFOLD_LS(), JSON.stringify([...collapsed])); localStorage.setItem('ew.hierarchy.opencomps', JSON.stringify([...openComps].slice(-2000))); } catch { /* a private window: folds last the session */ } }
-/** Unfold every ancestor of `id` (a selection reveals itself). */
+function saveFolds() { try { localStorage.setItem(HFOLD_LS(), JSON.stringify([...collapsed])); localStorage.setItem('ew.hierarchy.opencomps', JSON.stringify([...openComps].slice(-2000))); } catch { } }
 function revealPath(id) {
   let changed = false;
   for (const a of ancestors(state.st.entities ?? {}, id)) { if (collapsed.delete(a)) changed = true; if (hopts.comps && !openComps.has(a)) { openComps.add(a); changed = true; } }
   if (changed) saveFolds();
   return changed;
 }
-let visibleRows = [];          // the rows as last painted, for ↑/↓
+let visibleRows = [];
 
-// ---------------------------------------------------------------- the world entity
-// `@world` (shared/worldentity.js) is the fold's sky/terrain/grass as one entity, not in `entities`.
-// Its selection is edit/selection.js kind 'world' (or 'env:<key>'), exclusive with a thing selection.
 const worldSel = () => { const k = Sel.selection().kind; return k === 'world' || String(k).startsWith('env:'); };
 const envFocus = () => { const k = Sel.selection().kind; return String(k).startsWith('env:') ? k.slice(4) : null; };
 /** Create ▸ Environment (layout.js): select the world with one of its cards open and the Build tab's World presets
@@ -100,27 +85,24 @@ export function openWorldCard(key) {
   if (key) openEnvCard(key);
   if (buildFolds.world) buildFolds.world = false;
   selectWorld(key);
+  if (key) scrollToEnvCard(key);   // as the Hierarchy's environment row does (G2-067)
 }
-const openEnvCard = (key) => { const g = `c:${key}`; if (!isOpen(WORLD_ID, g)) toggleFold(WORLD_ID, g); };   // a card folds under c:<its key> (pushCards)
-/** An Inspector card's header, found by its title. */
+const openEnvCard = (key) => { const g = `c:${key}`; if (!isOpen(WORLD_ID, g)) toggleFold(WORLD_ID, g); };
+/** After the repaint, the world card's header for `key` scrolled into view. */
+const scrollToEnvCard = (key) => { const title = schemaFor(WORLD_ID)?.sections?.list?.find((x) => x.key === key)?.title ?? key; requestAnimationFrame(() => cardHeader(title)?.scrollIntoView?.({ block: 'nearest' })); };
 const cardHeader = (title) => [...document.querySelectorAll('[data-frame="inspector"] .sp-group')].find((b) => b.textContent.replace(/^[▸▾]\s*/, '').trim().startsWith(title));
 function selectWorld(env = null) {
   arming = null; armingRef = null;
   Sel.set([WORLD_ID], env ? `env:${env}` : 'world');
   repaintAll();
 }
-// the palettes the World tiles offer (defs/sky/_presets.json, defs/ground/_palette.json): a pick writes concrete verb
-// args, never a preset's name
 let skyPresets = null, groundPal = null;
 function loadWorldDefs() {
-  defsRegistry().then((reg) => { skyPresets = reg.skyPresets ?? null; groundPal = reg.groundPalette ?? null; repaintAll(); }).catch(() => { /* the tiles say the palette is missing */ });
+  defsRegistry().then((reg) => { skyPresets = reg.skyPresets ?? null; groundPal = reg.groundPalette ?? null; repaintAll(); }).catch(() => { });
 }
-// the world's display name: @world's about.name, else the name in its address
 const worldName = () => replica.st?.entities?.['@world']?.c?.about?.name || CONFIG.world || 'World';
-// the World row says which world: 'World: <name>', the globe icon and a tooltip
 const worldRowFields = () => ({ t: 'list', k: 'wsel', rows: [{ id: WORLD_ID, icon: 'globe', kind: 'World', label: worldName(), sub: describeWorld(state.st, serverNow(), { presets: skyPresets, clock: false }), active: worldSel(),
   title: 'the world itself: its sky, weather, rules and settings. Click to edit them in the Inspector.' }, ...envRows()] });
-// @world's components hang under the World row so they can be found and removed: a click opens the card, ✕ removes.
 const ENV = [
   { key: 'sky', label: 'Sky', icon: 'sun', gone: 'a plain clear sky' },
   { key: 'weather', label: 'Weather', icon: 'sparkle', gone: 'clear weather (a forecast stops too)' },
@@ -128,11 +110,8 @@ const ENV = [
   { key: 'grass', label: 'Grass', icon: 'plant', gone: 'no grass' },
 ];
 const wxOf = () => state.st.sky?.weather ?? state.st.sky?.override?.weather ?? null;
-/** Remove one environment component (sky/weather/terrain/grass): the same edit from the Hierarchy row's ✕, the World section's
- *  button and the card's remove button (mow, for grass). */
 function removeEnv(key) {
   const e = ENV.find((x) => x.key === key); if (!e) return;
-  // weather.remove, not a clear pick: under a forecast a pick is an override its next segment undoes
   const path = key === 'grass' ? 'grass.mow' : `${key}.remove`;
   const r = commitEdit(WORLD_ID, path, true);
   flashHint(r.errors?.length ? r.errors.join(' · ') : `${e.label} removed: ${e.gone} (Ctrl+Z brings it back)`, r.errors?.length ? 5000 : 2600, r.errors?.length ? 'attn' : undefined);
@@ -146,27 +125,18 @@ function envRows() {
     title: `the world's ${e.label.toLowerCase()}: click to edit it in the Inspector${may ? `; ✕ removes it (${e.gone})` : ''}`,
     actions: may ? [{ k: 'envdel', label: '✕', danger: true, hover: true, title: `remove: ${e.gone}` }] : [] }; });
 }
-// HIERARCHY VIEW OPTIONS: a row is its name, the rest on hover or by switch. Off by default; kept per browser.
 const HOPTS = { ids: 'show ids', kinds: 'show kinds', comps: 'list components' };
 let hopts = { ids: false, kinds: false, comps: false, only: null };
-// the row filters: a match keeps its ancestors, like the text filter
 const ONLY = {
   all: { label: 'show every row', test: null },
   off: { label: 'only switched off', none: 'is switched off', test: (id, w) => w[id]?.disabled === true },
   mine: { label: 'only hidden in my view', none: 'is hidden in your view', test: (id) => isMineHidden(id) },
   locked: { label: 'only locked', none: 'is locked', test: (id) => !!bagOf(id)?.lock },
 };
-try { Object.assign(hopts, JSON.parse(localStorage.getItem('ew.hierarchy.view') ?? '{}')); } catch { /* a private window, or a bad value: the defaults */ }
-const saveHopts = () => { try { localStorage.setItem('ew.hierarchy.view', JSON.stringify(hopts)); } catch { /* no storage */ } };
+try { Object.assign(hopts, JSON.parse(localStorage.getItem('ew.hierarchy.view') ?? '{}')); } catch { }
+const saveHopts = () => { try { localStorage.setItem('ew.hierarchy.view', JSON.stringify(hopts)); } catch { } };
 
-// ---------------------------------------------------------------- multi-selection
-// One store (edit/selection.js), PRIMARY first. The inspector shows the channels all selected things share;
-// typing writes each, undone as one compound step.
-const outlines = new Map();    // id → BoxHelper for the non-primary ids (the primary keeps build.js's outline)
-/** Find a painted field by its dispatch key (`ed:look.target`, `ch:pos.x`). */
 function fieldByKey(fields, action) { return (fields ?? []).find((f) => f.k === action); }
-/** Complete an armed ref pick: commit the target id into the waiting field.
- *  Returns true if a pick was pending and consumed. */
 function completeRefPick(targetId) {
   if (!armingRef || !targetId || String(targetId).startsWith(OCC_ROW)) return false;
   const { id, key } = armingRef; armingRef = null;
@@ -183,53 +153,33 @@ export function selection() {
   const s = Sel.selection();
   return s.kind === 'things' ? s.ids.filter((id) => entities.get(id)) : [];
 }
-/** …and for a delete, every selected thing the fold holds: a switched-off (or not yet loaded) thing has no realized object
-  *  but is still in the Hierarchy, and must still be removable. */
 const removable = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids.filter((id) => state.st.entities?.[id]) : []; };
-/** Shift-click: every displayed live row (a switched-off one is skipped) from the anchor (last row clicked, else the
-  *  active thing) to `id` replaces the selection (Ctrl+Shift adds). The anchor stays put for re-ranging; with no anchor
-  *  displayed it selects `id` and anchors there. Always true. */
 let hAnchor = null;
 function rangeSelect(id, add) {
   const rows = visibleRows.filter((r) => entities.get(r));
-  const from = [hAnchor, Sel.active()].find((a) => a != null && rows.includes(a) && Sel.isSelected(a));   // a stale anchor (since deselected) gives way
+  const from = [hAnchor, Sel.active()].find((a) => a != null && rows.includes(a) && Sel.isSelected(a));
   const i = rows.indexOf(from), j = rows.indexOf(id);
   if (i < 0 || j < 0) { sceneSelect(id); hAnchor = id; return true; }
-  const run = i <= j ? rows.slice(i, j + 1) : rows.slice(j, i + 1).reverse();   // the anchor first (the primary), the row clicked last
+  const run = i <= j ? rows.slice(i, j + 1) : rows.slice(j, i + 1).reverse();
   Sel.set(add ? [...selection(), ...run.filter((r) => !Sel.isSelected(r))] : run, 'things', id);
   return true;
 }
 function extendSelection(id) {
   if (!entities.get(id)) return;
-  Sel.toggle(id);   // taking the primary out promotes the next and keeps the rest, in one event
+  Sel.toggle(id);
 }
-function syncOutlines() {
-  const extra = new Set(selection().slice(1));
-  for (const [id, h] of outlines) if (!extra.has(id)) { scene.remove(h); h.dispose?.(); outlines.delete(id); }
-  for (const id of extra) {
-    const obj = entities.get(id); if (!obj) continue;
-    let h = outlines.get(id);
-    if (!h) { h = new THREE.BoxHelper(obj, 0x8fe8c8); h.material.transparent = true; h.material.opacity = 0.55; scene.add(h); outlines.set(id, h); }
-    else h.setFromObject(obj);
-  }
-}
-
-// ---------------------------------------------------------------- scripts roster
-// the world's scripts, for the Hierarchy's badges, the Scripts group and the Console: the same world_debug an agent
-// reads, polled while the panels show
-let behaviors = [];   // {id: "<thing>/<name>", attach, status, …}
-/** The authority ops that remove one script: script:<name> on its thing, or an imported world's carried behaviour record. */
+let behaviors = [];
 const unbindOps = (id) => { const s = String(id); const i = s.indexOf('/');
   return s.startsWith('imported-behavior:') ? [OP.unset('@world', s)] : i > 0 ? [OP.unset(s.slice(0, i), `script:${s.slice(i + 1)}`)] : []; };
 const running = (b) => b.status === 'active' || b.status === 'asleep';
 let shown = false;
 let rosterTimer = 0;
-let behaviorsMiss = null;   // why the last roster read got no answer (behaviors keeps the last answered roster), or null
-let rosterAsked = 0, rosterShown = 0;   // polls overlap: a read older than the one shown lands as nothing
+let behaviorsMiss = null;
+let rosterAsked = 0, rosterShown = 0;
 async function refreshBehaviors() {
   const n = ++rosterAsked;
   let r = null, miss = null;
-  try { r = await requestDebug({ scripts: true }); } catch (e) { miss = e.message; }   // the roster is a refinement, never a gate
+  try { r = await requestDebug({ scripts: true }); } catch (e) { miss = e.message; }
   if (n < rosterShown) return;
   rosterShown = n; behaviorsMiss = miss;
   if (r) behaviors = (r.events ?? []).filter((e) => e.kind === 'script');
@@ -239,7 +189,7 @@ async function refreshBehaviors() {
 function badgesFor(id) {
   const out = [];
   for (const [type, data] of compEntries(bagOf(id))) {
-    if (type === 'lock' || type === 'hidden' || type === 'label') continue;   // lock has its glyph, label IS the row's name, hidden is added once below
+    if (type === 'lock' || type === 'hidden' || type === 'label') continue;
     if (type === 'motion' || type.startsWith('motion:')) out.push(`${type}(${data?.type ?? '…'})`);
     else if (type === 'reactions') out.push(`${type}(${Object.keys(data ?? {}).join(',')})`);
     else if (type === 'socket') out.push(`socket(${data?.name ?? ''})`);
@@ -249,62 +199,53 @@ function badgesFor(id) {
   return out;
 }
 
-// ---------------------------------------------------------------- hierarchy
-let claimsByOthers = {};   // id -> name, from build.js's drag claims (bus 'claims')
+let claimsByOthers = {};
 bus.on('claims', (c) => { claimsByOthers = c ?? {}; repaintAll(); });
 function hierarchyFields() {
-  // the tree is the FOLD's (shared/hierarchy.js): a still-loading child sits under its parent; seated people are rows
   const { occupants } = treeData();
   const world = state.st.entities ?? {};
   const sel = sceneSelected();
   const q = filter.trim().toLowerCase();
-  // a socket's row is its name (a seat, a hook: kindHint says which), unless someone labelled it
   const nameOnly = (id) => { const c = bagOf(id); const l = c?.label; return typeof l === 'string' && l ? l : typeof c?.socket?.name === 'string' ? c.socket.name : null; };
-  // ids are hidden by default: a row is its label, else its kind, never its id ('show ids' adds it).
-  // Siblings that read the same get a dim short handle, only those twins.
   const shownName = (id) => nameOnly(id) ?? (kindHint(world[id]) || 'thing');
   const labelOf = (id) => { const l = shownName(id); return hopts.ids ? `${l}  (${id})` : l; };
   const twinOf = (() => { if (hopts.ids) return () => null; const all = Object.keys(world).filter((k) => k !== WORLD_ID); const groups = new Map();
     for (const k of all) { const key = `${world[k]?.parent?.to ?? ''}\u0000${shownName(k).trim().toLowerCase()}`; groups.set(key, (groups.get(key) ?? 0) + 1); }
     return (id) => (groups.get(`${world[id]?.parent?.to ?? ''}\u0000${shownName(id).trim().toLowerCase()}`) > 1 ? `#${handleOf(id, all)}` : null); })();
   const only = ONLY[hopts.only]?.test ?? null;
-  const textHit = (id) => [id, world[id]?.label ?? '', world[id]?.model ?? '', world[id]?.model != null ? modelName(world[id].model) : '', kindHint(world[id]), ...Object.keys(recordComponents(world[id]))].join(' ').toLowerCase().includes(q);
+  const textHit = (id) => { const m = drawnModelOf(id); return [id, world[id]?.label ?? '', m ?? '', m != null ? modelName(m) : '', kindHint(world[id]), ...Object.keys(recordComponents(world[id]))].join(' ').toLowerCase().includes(q); };
   const matches = q || only ? (id) => (!q || textHit(id)) && (!only || only(id, world)) : null;
-  // an occupant's or a component's row matches only where its thing passes the row filter too
   const underOk = (id) => !only || only(id, world);
   const occupantsOf = (id) => (occupants.get(id) ?? []).map((r) => ({ id: `${OCC_ROW}${r}`, match: (q ? r.toLowerCase().includes(q) : !only) && underOk(id) }));
-  // with 'list components' on, a thing's components are greyed rows under it (they fold with it, like its children)
   const compsOfRow = (id) => (hopts.comps ? compKeys(bagOf(id)).filter((k) => k !== 'label').sort().map((k) => ({ id: `comp:${id}:${k}`, match: (q ? k.toLowerCase().includes(q) : !only) && underOk(id) })) : []);
   const underOf = (id) => [...occupantsOf(id), ...compsOfRow(id)];
   const rows = treeRows(world, { collapsed: { has: isFolded }, matches, extra: underOf }).map((t) => {
     if (t.extra && t.id.startsWith('comp:')) return { id: t.id, label: t.id.slice(t.id.lastIndexOf(':') + 1), depth: t.depth, noDrag: true, dim: true, title: `a component of ${t.id.slice(5, t.id.lastIndexOf(':'))}: click to select it` };
     if (t.extra) return { id: t.id, label: `🧍 ${t.id.slice(OCC_ROW.length)}`, depth: t.depth, noDrag: true };
     const id = t.id; const bag = bagOf(id) ?? {};
-    const badges = hopts.kinds ? badgesFor(id) : [];   // what it carries (grabbable · physics) is 'show kinds'; state badges below always show
-    const off = offIn(world, id);   // switched off (itself or above): not loaded, so not 'loading…'
+    const badges = hopts.kinds ? badgesFor(id) : [];
+    const off = offIn(world, id);
     if (!entities.get(id) && !off) badges.unshift('loading…');
     if (bag.hidden === true) badges.push('hidden');
-    if (claimsByOthers[id]) badges.push(`editing: ${claimsByOthers[id]}`);   // a live drag by someone else (build.js claims)
-    { const tw = twinOf(id); if (tw) badges.unshift(tw); }   // a twin's short handle, dim, first (shared/thingref.js)
+    if (claimsByOthers[id]) badges.push(`editing: ${claimsByOthers[id]}`);
+    { const tw = twinOf(id); if (tw) badges.unshift(tw); }
     const selfOff = world[id]?.disabled === true;
-    if (off && !selfOff) badges.push('off (above)');   // its own box is ticked; what it hangs under is not
+    if (off && !selfOff) badges.push('off (above)');
     const bpLink = world[id]?.['copy-of'];
     const sub = bpLink && typeof bpLink === 'object' ? `${kindHint(world[id])} · ${bpLink.hash ? `${bpLink.name ?? 'blueprint'} copy` : `part ${bpLink.part}`}` : kindHint(world[id]);
-    // a child of a locked thing is held by that lock (the authority refuses moving it): its row says so, not an open padlock
     let heldBy = null; for (let p = world[id]?.parent?.to, n = 0; p && n < 32 && !heldBy; p = world[p]?.parent?.to, n++) if (bagOf(p)?.lock) heldBy = p;
-    // the row says the name; the rest is on hover (and in the row with 'show ids' / 'show kinds')
     const title = [nameOnly(id) ? `${nameOnly(id)}  (id ${id})` : `id ${id}`, sub].filter(Boolean).join(' — ');
     return { id, label: labelOf(id), ...(hopts.kinds ? { sub } : {}), title, depth: t.depth, active: id === sel, multi: id !== sel && Sel.isSelected(id), badges, locked: !!bag.lock, mine: isMineHidden(id),
       ...(bag.lock ? { lockLevel: lockWord(lockStrengthOf(id), bagOf('@world') ?? {}) } : {}), ...(heldBy && !bag.lock ? { heldBy, heldByLabel: labelOf(heldBy) } : {}),
       lockable: Edits.mayLift() && (!bag.lock || mayLiftLevel(id)),   // only someone with `build` locks and unlocks (writes.js mayLift; spec/PROTOCOL.md §7 Locks); a lock above your rank isn't yours to lift
       enabled: !selfOff, ...(off ? { off: true } : {}),
-      kids: t.kids, open: t.open, ...(t.dim ? { dim: true } : {}) };   // a filter looks inside folded nodes, so the glyph says open
+      kids: t.kids, open: t.open, ...(t.dim ? { dim: true } : {}) };
   });
   for (const r of rows) {
     if (String(r.id).startsWith(OCC_ROW) || String(r.id).startsWith('comp:')) continue;
     const mounted = !!world[r.id]?.parent;
     const lab = bagOf(r.id)?.label;
-    r.rename = typeof lab === 'string' ? lab : '';   // the label comp; empty = the row says what it is (its kind), never its id
+    r.rename = typeof lab === 'string' ? lab : '';
     r.menu = [
       { k: 'rename', label: 'rename  (F2)' },
       { k: 'find', label: 'find  (F)' },
@@ -321,14 +262,11 @@ function hierarchyFields() {
   visibleRows = rows.filter((r) => !String(r.id).startsWith(OCC_ROW) && !String(r.id).startsWith('comp:')).map((r) => r.id);
   return [
     { t: 'text', k: 'filter', label: '', value: filter, placeholder: 'filter — id, label, lib, component ⏎', hint: 'non-matches hide; a match keeps its ancestors' },
-    // Options ▾: one menu for every view switch; an active row filter says so on the bar (a filter nobody sees is a trap)
     { t: 'pop', k: 'hopts', label: only ? `Options ▾ · ${ONLY[hopts.only].label}` : 'Options ▾', plain: true, deskOnly: true, bar: true, hint: 'what each row shows: names only, unless you turn more on',
       items: [...Object.keys(HOPTS).map((k) => ({ k: `hopt:${k}`, label: `${hopts[k] ? '✓' : ' '} ${HOPTS[k]}` })),
         ...Object.entries(ONLY).map(([k, o]) => ({ k: `honly:${k}`, label: `${(hopts.only ?? 'all') === k ? '✓' : ' '} ${o.label}` })),
         { k: 'fold:all-open', label: '  expand all' }, { k: 'fold:all-shut', label: '  collapse all' }] },
-    // never lose track of what you hid. On the Options line, not its own: a line that comes and goes jumps the scroll
     ...(myHiddenCount() ? [{ t: 'btn', k: 'myshowall', label: `${myHiddenCount()} hidden in your view · show all`, bar: true, hint: 'things you hid with the eye: only your view, nobody else is affected' }] : []),
-    // pinned: the world entity, first row under the filter, never filtered out (Blender's Scene Collection)
     worldRowFields(),
     { t: 'tree', k: 'sel', rows, settle: enabledSettle, rootDrop: 'drop here: no parent', empty: q ? `nothing matches "${filter}"` : only ? `nothing ${ONLY[hopts.only].none}` : 'nothing placed yet — press B in the world to place things' },
   ];
@@ -346,34 +284,31 @@ function hierarchyDispatch(action, payload, _field, opts = {}) {
     case 'myhide': myHide(payload); return;
     case 'enable': { const id = payload?.id ?? payload; if (id) setEnabled(id, payload?.on ?? state.st.entities[id]?.disabled === true); return; }
     case 'myshowall': { const n = showAllMine(); flashHint(`${n} shown again`, 2000); repaintAll(); return; }
-    case 'wsel': {   // the pinned World row, and its environment rows (env:<key>)
+    case 'wsel': {
       if (arming || armingRef) { arming = null; armingRef = null; flashHint('the world is not a thing to point at — pick a thing; a drop on the root strip unparents', 4000); break; }
       const env = String(payload ?? '').startsWith('env:') ? String(payload).slice(4) : null;
       if (env) openEnvCard(env);
       selectWorld(env);
-      if (env) { const title = schemaFor(WORLD_ID)?.sections?.list?.find((x) => x.key === env)?.title ?? env; requestAnimationFrame(() => cardHeader(title)?.scrollIntoView?.({ block: 'nearest' })); }
+      if (env) scrollToEnvCard(env);
       return;
     }
-    case 'envdel': removeEnv(String(payload ?? '').slice(4)); return;   // ✕ on an environment row
+    case 'envdel': removeEnv(String(payload ?? '').slice(4)); return;
     case 'sel': {
       if (String(payload).startsWith(OCC_ROW)) return;
-      if (String(payload).startsWith('comp:')) payload = payload.slice(5, payload.lastIndexOf(':'));   // a component's row selects its thing
-      if (armingRef && completeRefPick(payload)) break;   // a row click names a ref target
+      if (String(payload).startsWith('comp:')) payload = payload.slice(5, payload.lastIndexOf(':'));
+      if (armingRef && completeRefPick(payload)) break;
       if (arming && payload !== arming) { const child = arming; arming = null; reparent(child, payload); sceneSelect(child); break; }
-      // Shift selects the RANGE from the last row clicked, in the rows as displayed; Ctrl/Cmd toggles one; a plain click selects.
-      // A caller sending only `extend` toggles.
       if (opts.range && rangeSelect(payload, !!opts.toggle)) return;
       if (opts.toggle || (opts.extend && !opts.range)) { extendSelection(payload); hAnchor = payload; return; }
       sceneSelect(payload); hAnchor = payload;
       break;
     }
     case 'lock': toggleLock(payload); break;
-    case 'rename': {   // an empty name clears the label: the row says what it is again
+    case 'rename': {
       const r = commitEdit(payload, 'flags.label', opts?.value ?? '');
       if (r.errors?.length) flashHint(r.errors.join(' · '), 5000);
       break;
     }
-    // menu items act on the row they were opened on: select it first
     case 'find': if (payload && payload !== sel) sceneSelect(payload); findSelected(); break;
     case 'attach': {
       if (arming === payload) { arming = null; flashHint('attach cancelled', 3000); break; }
@@ -391,7 +326,7 @@ function hierarchyDispatch(action, payload, _field, opts = {}) {
     case 'hide': { const id = payload ?? sel; if (id) commitEdit(id, 'flags.hidden', bagOf(id)?.hidden !== true); break; }
     case 'off': { const id = payload ?? sel; if (id) commitEdit(id, 'flags.disabled', state.st.entities[id]?.disabled !== true); break; }
     case 'duplicate': duplicate(payload ?? sel); break;
-    case 'step': {   // ↑/↓ through the rows as painted
+    case 'step': {
       const i = visibleRows.indexOf(sel);
       const next = visibleRows[Math.max(0, Math.min(visibleRows.length - 1, (i < 0 ? 0 : i) + payload))];
       if (next && next !== sel) sceneSelect(next);
@@ -401,19 +336,15 @@ function hierarchyDispatch(action, payload, _field, opts = {}) {
   repaintAll();
 }
 
-/** Reparent `id` onto `onto` (null = root), keeping its world pose: the parent.to edit (shared/editschema.js).
- *  Refusals are shown before sending; ONE undo step however many ops. */
 function reparent(id, onto) {
   if (!id || !foldRecord(id)) return;
   if (onto === id) return;
   const r = commitEdit(id, 'parent.to', onto ?? null);
   if (r.errors?.length) { flashHint(r.errors.join(' · '), 5000); return r; }
-  if (onto && collapsed.delete(onto)) saveFolds();   // show where it went
+  if (onto && collapsed.delete(onto)) saveFolds();
   return r;
 }
 
-/** A copy of a thing: the authority's create {from: id}, one act. Copies are independent: the second copy of the same
- *  unlinked thing suggests a blueprint instead. */
 const dupCount = new Map();
 function duplicate(id) {
   const rec = foldRecord(id); const obj = entities.get(id);
@@ -425,9 +356,6 @@ function duplicate(id) {
     const out = Edits.idOut(nid); flashHint(html`<b>${called(out)}</b> — a copy of ${called(id)}${nudge}`, nudge ? 8000 : 4000); setTimeout(() => { if (entities.has(out) && Sel.mark() === since) sceneSelect(out); }, 400); });
 }
 
-// a lock's strength is its setter's rank: the authority's inspect says it (lock.rank); this only keeps the padlock
-// honest, the authority decides. Asked ONCE per lock (again after a backoff on a refusal), not per component change,
-// and dropped when the lock changes or goes.
 const lockStrength = new Map(), lockAsk = backoff();
 const lockStrengthOf = (id) => {
   if (!bagOf(id)?.lock) return RANK.builder;
@@ -443,33 +371,31 @@ async function toggleLock(id) {
   const lk = bagOf(id)?.lock;
   if (!Edits.mayLift()) { flashHint('only builders and owners can lock or unlock things here'); return; }
   if (!lk) { Edits.lock(id, true); return; }
-  // unlocking someone else's lock is a click-through, as moving a locked thing is: say whose it is and at what level
-  const by = lockerOf(id), word = lockWord(lockStrengthOf(id), bagOf('@world') ?? {});
+  const lockNow = () => sendRequest('inspect', { id }).then((r) => (r?.ok ? r.touched?.lock ?? null : null), () => null);
+  const asked = await lockNow();
+  const by = asked?.by ?? lockerOf(id), word = lockWord(lockStrengthOf(id), bagOf('@world') ?? {});
   if (by && by !== net.you) {
     const yes = await confirmCenter({ title: 'Unlock it?', body: `${Edits.nameOf(by)} locked this (${word} may lift it). Unlocking lets anyone who may build here move or remove it; History shows who unlocked it.`, ok: 'Unlock', cancel: 'Keep it locked' });
     if (!yes) return;
+    if (!bagOf(id)?.lock) return;
+    if ((await lockNow())?.seq !== asked?.seq) return toggleLock(id);
   }
   Edits.lock(id, false);
 }
 function findSelected() {
   const sel = sceneSelected(); const obj = entities.get(sel); if (!obj) return;
   const p = obj.getWorldPosition(_wp);
-  // F frames it (Maya, Blender's numpad .): the edit camera centres on its bounds
   const box = new THREE.Box3().setFromObject(obj), c = box.isEmpty() ? p.clone() : box.getCenter(new THREE.Vector3()), r = box.isEmpty() ? 1 : box.getSize(new THREE.Vector3()).length() / 2;
   frameOn(c, r);
   flashHint(html`<b>${sel}</b> is ${p.distanceTo(myState.pos).toFixed(0)}m away at (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`, 5000);
 }
 
-/** Reset the selection's transform: 'pos' → translate 0, 'rot' → rotate 0, 'scale' → 1, 'all' → the three. Keys follow
-  *  the tools (G move, E rotate, R scale): Alt+G/E/R, Ctrl+G all. One request per thing, so one Ctrl+Z each. */
 const RESET = { pos: { 'pos.x': 0, 'pos.y': 0, 'pos.z': 0 }, rot: { 'rot.x': 0, 'rot.y': 0, 'rot.z': 0 }, scale: { 'pos.sx': 1, 'pos.sy': 1, 'pos.sz': 1 } };
-// quaternion order has no rotate x/y/z: rotate 0 is the identity quaternion there
 const RESET_Q = { 'rot.qx': 0, 'rot.qy': 0, 'rot.qz': 0, 'rot.qw': 1 };
 function resetTransform(what) {
   const ids = selection(); if (!ids.length) { flashHint('select something first: Alt+G resets its translate, Alt+E rotate, Alt+R scale, Ctrl+G all three', 3500); return; }
   const want = what === 'all' ? { ...RESET.pos, ...RESET.rot, ...RESET.scale } : RESET[what]; if (!want) return;
   for (const id of ids) {
-    // only the channels this thing has (quaternion order has no rotate x/y/z)
     const have = new Set(channels(schemaFor(id)).map((c) => c.key));
     const wantHere = 'rot.x' in want && !have.has('rot.x') ? { ...want, ...RESET_Q } : want;
     const edits = Object.fromEntries(Object.entries(wantHere).filter(([k]) => have.has(k)));
@@ -478,17 +404,15 @@ function resetTransform(what) {
   flashHint(`${what === 'all' ? 'transform' : { pos: 'translate', rot: 'rotate', scale: 'scale' }[what]} reset${ids.length > 1 ? ` on ${ids.length} things` : ''} — Ctrl+Z undoes`, 2200);
 }
 
-// ---------------------------------------------------------------- inspector
-let painted = [];      // the inspector's last field list (a canvas stepper's delta resolves against it)
-let gesture = null;    // { before, cur } while a transform drag is in flight (the start pose, and the pose the preview shows)
+let painted = [];
+let gesture = null;
+function endPoseScrub() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
 
-/** Is a whole-entity motion composing onto this thing's rest pose? */
 function drivenBy(id, obj) {
   if (obj?.userData?.mountedTo) return null;
   const m = bagOf(id)?.motion;
   return m?.type && !m.part ? 'motion' : null;
 }
-/** The pose a transform edit writes — the FOLD's, which is the rest pose by definition. */
 function restPose(id, obj) {
   const rec = foldRecord(id);
   return rec
@@ -496,11 +420,9 @@ function restPose(id, obj) {
     : { pos: [round(obj.position.x), round(obj.position.y), round(obj.position.z)], yaw: round(obj.rotation.y, 4), scale: round(obj.scale?.x ?? 1) };
 }
 
-/** The multi-selection Inspector: channels EVERY selected thing has (the ACTIVE one's value, '—' where they differ),
- *  flags, remove. */
 function multiFields(ids) {
   const act = ids.includes(Sel.active()) ? Sel.active() : ids[0];
-  const order = [act, ...ids.filter((x) => x !== act)];   // the active one's values lead
+  const order = [act, ...ids.filter((x) => x !== act)];
   const schemas = order.map((id) => schemaFor(id));
   const chans = schemas.map((sc) => new Map(channels(sc).map((c) => [c.key, c])));
   const others = order.slice(1).map(thingName);
@@ -523,13 +445,11 @@ function multiFields(ids) {
     const on = vals.every(Boolean), mixed = vals.some(Boolean) && !on;
     f.push({ t: 'check', k: `ed:flags.${k}`, label: k === 'lock' ? 'locked in place' : 'hidden', value: on, mixed, hint: mixed ? '— : some are, some aren\'t; checking sets every one' : undefined });
   }
-  f.push({ t: 'btn', k: 'remove', label: `remove ${ids.length}`, danger: true, vrOnly: true });   // desktop removes with Del / Backspace / X / right-click / Edit ▸ delete; a headset has no keys
+  f.push({ t: 'btn', k: 'remove', label: `remove ${ids.length}`, danger: true, vrOnly: true });
   painted = f;
   return f;
 }
 
-// ---------------------------------------------------------------- inspector filter
-// Hide non-matches and OPEN groups holding a hit (by label or key); a matching group name keeps all its fields.
 let ifilter = '';
 function filterFields(f, q) {
   const needle = String(q ?? '').trim().toLowerCase();
@@ -542,7 +462,7 @@ function filterFields(f, q) {
   };
   for (const x of f) {
     if (x.t === 'group') { flush(); group = x; rows = []; groupHit = has(x); continue; }
-    if (!group) { out.push(x); continue; }   // the header and the filter box
+    if (!group) { out.push(x); continue; }
     rows.push(x);
   }
   flush();
@@ -550,7 +470,6 @@ function filterFields(f, q) {
   return out;
 }
 
-/** One card row from the schema, by address (the fieldpanels.js spec plus its dispatch key). */
 function cardRow(schema, id, addr) {
   const nf = fieldAt(schema, addr); if (!nf) return null;
   const r = { ...nf, k: nf.commit ? `ed:${nf.commit}` : `ed:${addr}`, path: nf.commit ?? addr, ...(nf.t === 'num' ? { compact: true } : {}) };
@@ -558,51 +477,40 @@ function cardRow(schema, id, addr) {
   if (nf.t === 'list') r.rows = (nf.rows ?? []).map((x) => ({ ...x, actions: (x.actions ?? []).map((a) => ({ ...a, k: `ed:${addr.slice(0, addr.indexOf('.'))}.${a.k}` })) }));
   return r;
 }
-/** The cards: one per component, each owning its fields by group.k address — a thing's (inspectSchema) and the
- *  world's (worldSchema) alike. */
 function pushCards(f, schema, id, opts = {}) {
   const { locked = false, afterTransform = [], away = null } = opts;
   const touched = id !== WORLD_ID ? authorityInspect(id)?.touched ?? {} : {};
   for (const sec of schema.sections.list) {
-    if (sec.type === 'Parent' && !opts.withParent) continue;   // parenting is the Hierarchy's (and Attributes')
+    if (sec.type === 'Parent' && !opts.withParent) continue;
     const key = `c:${sec.key ?? sec.type}`;
     const prov = sec.present !== false ? touchLine(touched[wireOf(sec)]) : null;
     const acts = sec.removable && sec.key ? [{ k: `ed:remove.${sec.key}`, icon: 'x', title: `remove ${sec.title}`, danger: true }] : [];
-    // provenance pill (docs/contributing/COMPONENT-LADDER.md): amber = a draft this client reads, blue = a draft trusted in this
-    // world, hollow = a namespaced component nothing here reads; a core component has none
     const dot = sec.trusted ? 'trusted' : sec.draft ? 'draft' : (sec.key && String(sec.key).includes('/') ? 'foreign' : null);
     f.push({ t: 'group', k: key, actions: acts, ...(dot ? { dot } : {}), label: `${sec.title}${locked && sec.type === 'Transform' ? ' 🔒' : ''}${sec.present === false ? (sec.type === 'Parent' ? ' · none' : ' · default') : ''}`, ...(away && sec.type === 'Transform' ? away : {}), hint: `${prov ? `${prov}\n` : ''}${sec.summary} — ${sec.category} · engine record ${(sec.hash ?? 'draft').slice(0, 12)}${sec.status ? ` · ${sec.status}${sec.status === 'trial' ? ' (its shape may change during the alpha)' : ''}` : ''}${sec.part ? ` · part: ${sec.part}` : ''}`, open: isOpen(id, key), ...(prov ? { prov } : {}) });
     for (const [label, value] of sec.info ?? []) f.push({ t: 'info', label, value });
-    // an alias (pos.yaw) stays addressable for agents but isn't drawn; rotation order and the quaternion wait for the group below
     const quat = [];
     for (const addr of sec.fields) {
       const r = cardRow(schema, id, addr); if (!r || r.alias) continue;
-      if (r.row === 'quat' || addr === 'rot.order') quat.push(r); else f.push(r);   // rarely needed until rigs
+      if (r.row === 'quat' || addr === 'rot.order') quat.push(r); else f.push(r);
     }
-    // groups are FLAT markers, so a folded Transform omits its sub-header (unless the filter opens it). Rotation
-    // order and the quaternion live in Attributes, except in quaternion mode, where they ARE the rotation.
     if (quat.length && sec.quatOpen && (isOpen(id, key) || ifilter.trim())) {
       const qk = `${key}:quat`;
       f.push({ t: 'group', k: qk, label: 'Advanced', hint: 'rotation order and the quaternion (the rotation as it is stored: four numbers that never gimbal-lock) — rarely needed until rigs', open: isOpen(id, qk) });
       f.push(...quat);
     }
-    if (sec.removable && sec.key) f.push({ t: 'btn', k: `ed:remove.${sec.key}`, label: `remove ${sec.title}`, danger: true, vrOnly: true });   // desktop: the ✕ on the title line
-    // Add Component and New Script sit right under Transform, not at the foot of a long list
+    if (sec.removable && sec.key) f.push({ t: 'btn', k: `ed:remove.${sec.key}`, label: `remove ${sec.title}`, danger: true, vrOnly: true });
     if (sec.type === 'Transform' && afterTransform.length) f.push(...afterTransform);
   }
 }
 
-/** The world entity in the Inspector: a header, then its Sky / Weather / Terrain / Grass / Trusted components cards
- *  from shared/worldentity.js worldSchema (inspect.js commitEdit routes @world edits). */
 function worldFields() {
   const schema = schemaFor(WORLD_ID);
   const f = [
     { t: 'info', label: 'name', value: worldName(), hint: 'the world itself: its sky, weather, ground and grass are its components' },
     { t: 'info', label: 'id', value: WORLD_ID, dim: true, hint: 'the world entity\'s permanent id: agents and scripts name it @world' },
   ];
-  if (mayShape() === false) f.push({ t: 'info', label: '', value: mayGround() === false ? 'shaping the world is the owner\'s — read-only for you' : 'the sky, weather and grass are the owner\'s — read-only for you; the ground is yours to shape' });
+  if (mayShape() === false) f.push({ t: 'info', label: '', value: mayGround() === false ? 'shaping the world needs editWorld (an owner\'s; an owner can grant it to a role), and the ground needs build — read-only for you' : 'the sky, weather and grass need editWorld (an owner\'s; an owner can grant it to a role) — read-only for you; the ground is yours to shape' });
   pushCards(f, schema, WORLD_ID);
-  // no terrain yet: the card's only row pointed elsewhere; put Build ▸ World's ground shapes in it
   if (!state.st.terrain) {
     const at = f.findIndex((x) => x.t === 'info' && /no terrain authored/.test(String(x.value ?? '')));
     const shapes = Object.keys(groundPal?.shapes ?? {}).filter((k) => k !== 'doc');
@@ -614,15 +522,13 @@ function worldFields() {
   return shown;
 }
 
-// who made it is never stored: ask the authority's `inspect`, as an agent does (derived.madeBy), per thing, re-asked
-// when its components change (the key); it also says who last changed each component, and when
 const inspectCache = new Map();
-const pacedRead = latestRead(250);   // the Inspector's and the History's re-reads: one in flight per thing, the newest wins
+const pacedRead = latestRead(250);
 function authorityInspect(id) {
   const key = JSON.stringify(Edits.compsOf(id));
   const c = inspectCache.get(id);
   if (c?.key === key) return c.reply;
-  inspectCache.set(id, { key, reply: c?.reply ?? null });   // keep showing the last answer while the new one comes
+  inspectCache.set(id, { key, reply: c?.reply ?? null });
   pacedRead(`inspect:${id}`, () => sendRequest('inspect', { id }).then((r) => { if (inspectCache.get(id)?.key === key && r?.ok) { inspectCache.set(id, { key, reply: r }); repaintAll(); } }).catch(() => inspectCache.delete(id)));
   return c?.reply ?? null;
 }
@@ -630,7 +536,6 @@ function placedBy(id) {
   const r = authorityInspect(id);
   return r ? (r.derived?.madeBy ? Edits.nameOf(r.derived.madeBy) : 'unknown') : '…';
 }
-// a card's component name: keyed sections carry it; the core ones (Transform, built from the record) go by their type
 const wireOf = (sec) => sec.key ?? sec.type.toLowerCase();
 const ago = (ts) => agoWords(ts, serverNow());
 const touchLine = (t) => touchWords(t, serverNow());
@@ -641,20 +546,16 @@ function lastChange(id) {
   return v.created ? `made by ${Edits.nameOf(v.by)} · ${ago(v.ts)}` : `${Edits.nameOf(v.by)} · ${sec?.title ?? comp} · ${ago(v.ts)}`;
 }
 
-const thingName = (id) => { const l = bagOf(id)?.label; return typeof l === 'string' && l ? l : (kindHint(state.st.entities?.[id]) || 'thing'); };   // never the id
-/** The ENABLED box leading every thing's Inspector header: ticked = on. It is the `disabled` component read inverted,
-  *  so it is there whether the thing is on or off. */
+const thingName = (id) => { const l = bagOf(id)?.label; return typeof l === 'string' && l ? l : (kindHint(state.st.entities?.[id]) || 'thing'); };
 const enabledBox = (id) => { const on = state.st.entities[id]?.disabled !== true;
   const words = on ? 'Enabled. Untick to switch it off for everyone: it stays in the Hierarchy, but nobody downloads, sees or touches it, and it has no physics (what hangs under it goes with it).'
     : 'Switched off for everyone: nobody downloads, sees or touches it. Tick to switch it back on.';
   return { t: 'check', k: 'henabled', label: '', vrLabel: 'enabled', value: on, settle: enabledSettle, bar: true, cls: 'sp-enabled', path: 'flags.disabled',
     hint: withKeys(words, 'toggleEnabled') }; };
-let lastAway = null;   // { id, m }: the distance the Inspector's Transform title last showed (its ticker repaints on a change)
-/** the thing's short handle (shared/thingref.js handleOf over every id but the world's, exactly as the Hierarchy's twins) */
+let lastAway = null;
 const idHandle = (id) => handleOf(id, Object.keys(state.st.entities ?? {}).filter((k) => k !== WORLD_ID));
-/** the name line's dim #handle: the shortest unique prefix of the id (an id of ≤ 12 characters shows whole), so it can grow as ids are added; clicking copies the full id */
 const idHandleRow = (id) => ({ t: 'btn', k: 'copyid', label: `#${idHandle(id)}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
-  hint: `#${idHandle(id)} is its id (${id}), the one agents and the log use. It is permanent, minted by the world, and can't be renamed: the name is its label. Click to copy the full id.` });
+  hint: `#${idHandle(id)} is a short form of its id (${id}), the one agents and the log use; the short form can grow as things are added. The id is permanent, minted by the world, and can't be renamed: the name is its label. Click to copy the full id.` });
 function inspectorFields() {
   if (worldSel()) return worldFields();
   const id = sceneSelected();
@@ -662,18 +563,15 @@ function inspectorFields() {
   const ids = selection();
   if (ids.length > 1) return multiFields(ids);
   const obj = entities.get(id); const bag = bagOf(id) ?? {};
-  // the fold knows the thing before its model arrives: entities holds null while the GLB loads
-  const schema = schemaFor(id);           // ONE declaration: shared/editschema.js
-  // the name line's dim #handle, computed over every id as hierarchyFields does so the two agree; click copies the full id
+  const schema = schemaFor(id);
   const handleRow = idHandleRow(id);
-  if (!obj && offIn(state.st.entities, id)) {   // switched off: nothing loaded, so no transform to show; the way back on
+  if (!obj && offIn(state.st.entities, id)) {
     const self = state.st.entities[id]?.disabled === true; let up = id; if (!self) for (let k = state.st.entities[id]?.parent?.to; k; k = state.st.entities[k]?.parent?.to) if (state.st.entities[k]?.disabled === true) { up = k; break; }
     return [enabledBox(id), { t: 'info', label: '', vrLabel: 'name', value: thingName(id), bar: true, cls: 'sp-title' }, handleRow,
       { t: 'info', label: 'state', value: self ? 'switched off: nobody downloads, sees or touches it' : `switched off with ${thingName(up)}, which it hangs under` },
       ...(self ? [] : [{ t: 'btn', k: `selup:${up}`, label: `select ${thingName(up)}` }])]; }
   if (!obj) return [{ t: 'info', label: 'state', value: 'loading…', hint: 'its model is still downloading' }];
   const locked = !!bag.lock;
-  // distance rides the Transform card's title line, dim ('Transform · 12 m away'), world coordinates on its tooltip
   const wp = obj.getWorldPosition(_wp); const awayM = Math.round(wp.distanceTo(myState.pos)); lastAway = { id, m: awayM };
   const away = { sub: `${awayM} m away`, subHint: `${awayM} m from you; in the world at (${wp.x.toFixed(1)}, ${wp.y.toFixed(1)}, ${wp.z.toFixed(1)})` };
 
@@ -681,11 +579,9 @@ function inspectorFields() {
     { t: 'info', label: 'placed by', value: placedBy(id), hint: 'who first made it' },
   ];
 
-  // one card per component (schema.sections), each owning its fields by group.k address
   if (schema.sections) {
-    // the name line: title, id, then the eye (my view only, the Hierarchy's switch) and the padlock
     let nameRow = null;
-    for (const a of schema.sections.header ?? []) { const r = cardRow(schema, id, a); if (r && !a.startsWith('parent.') && a !== 'flags.hidden' && a !== 'flags.disabled') { if (a === 'flags.label') nameRow = r; else f.push(r); } }   // flags.disabled: the ENABLED box leads the header (one switch, one place)
+    for (const a of schema.sections.header ?? []) { const r = cardRow(schema, id, a); if (r && !a.startsWith('parent.') && a !== 'flags.hidden' && a !== 'flags.disabled') { if (a === 'flags.label') nameRow = r; else f.push(r); } }
     { const mine = isMineHidden(id), lk = bagOf(id)?.lock;
       const line = [
         enabledBox(id),
@@ -695,7 +591,7 @@ function inspectorFields() {
         { t: 'btn', k: 'hlock', icon: lk ? 'lock' : 'lockOpen', label: '', on: !!lk, bar: true, deskOnly: true, cls: 'sp-iconbtn',
           hint: lk ? 'Locked: no drags, edits or scripts change it until it is unlocked (a builder who may lift the lock edits through it). Click to unlock.' : 'Lock it: nobody\'s drags, edits or scripts change it until it is unlocked (sitting on it and using it stay open; a builder who may lift the lock edits through it).' },
       ];
-      f.unshift(...line); }   // parenting is the Hierarchy's job; agents keep parent.* in edit
+      f.unshift(...line); }
     if (pendingAsk?.id === id) {
       const q = pendingAsk.ask;
       f.push({ t: 'group', k: 'c:ask', label: q.kind === 'confirm' ? `Remove ${q.type}?` : `${q.component} needs a choice`, open: true });
@@ -706,7 +602,6 @@ function inspectorFields() {
     }
     const adds = [];
     if (schema.sections.add.length) {
-      // desktop: ONE button opening a searchable list; the VR quad keeps the flat rows below
       const keyOf = (a) => ({ Picture: 'ed:comp.add:picture', Sound: 'ed:comp.add:sound', Sockets: 'ed:sockets.add' }[a.name] ?? `ed:add.${a.name}`);
       adds.push({ t: 'pop', k: 'c:+pop', label: 'Add Component…', icon: 'plus', cls: 'sp-add', deskOnly: true, unfold: true, bar: true, recentKey: 'components', hint: 'add a light, motion, sound, collider…',
         items: schema.sections.add.map((a) => ({ k: keyOf(a), label: `${a.label ?? a.name}${a.asks ? '…' : ''}`, category: a.category, disabled: !!a.blocked, keywords: ADD_WORDS[a.name] ?? [], ...(a.chip ? { chip: a.chip } : {}),
@@ -721,29 +616,23 @@ function inspectorFields() {
         }
       }
     }
-    // the new-script button goes after the desktop's Add Component, BEFORE the VR-only Add Component group (a row after
-    // that group's header would fold into it)
     if (id !== WORLD_ID) { const at = adds.findIndex((r) => r.vrOnly && r.t === 'group'); adds.splice(at < 0 ? adds.length : at, 0, { t: 'btn', k: 'newscript', label: 'Add Script…', icon: 'scrollText', cls: 'sp-add', deskOnly: true, unfold: true, bar: true, disabled: !mayScript(),
       hint: mayScript() ? 'write a script that runs when someone uses this, or on a timer' : 'making scripts needs the scripts switch (the owner gives it)' }); }
     pushCards(f, schema, id, { locked, afterTransform: adds, away });
-    // the cards' foot: this thing's latest change in one line, the doorway to History (which lives beside the Inspector)
-    const lc = lastChange(id);
-    if (lc) f.push({ t: 'btn', k: 'history', label: `last change: ${lc} — History ›`, hint: 'the most recent change to this thing, from the world log. History lists them all, newest first; each card\'s tooltip says who last set it' });
-  } else {   // a schema without sections (inspect.js schemaFor found no record): the channels lane, then the groups
-  // CHANNELS — the numeric lane: every num in the schema, transform first
+    const lc = lastChange(id);   // unfold: on a thing whose only card is Transform, the folded Add Component group comes right before it
+    if (lc) f.push({ t: 'btn', k: 'history', unfold: true, label: `last change: ${lc} — History ›`, hint: 'the most recent change to this thing, from the world log. History lists them all, newest first; each card\'s tooltip says who last set it' });
+  } else {
   f.push({ t: 'group', k: 'channels', label: `Channels${locked ? ' 🔒' : ''}${obj.userData.mountedTo ? ' (mounted)' : ''}`, open: isOpen(id, 'channels') });
   for (const c of channels(schema)) {
     f.push({ ...c, k: `ch:${c.key}`, path: c.key, label: c.group === 'pos' ? c.label : `${c.group} · ${c.label ?? c.k}`, compact: true });
   }
 
-  // GROUPS — flags, then every component group the schema declares, then the raw-JSON floor
   const groupOf = (name) => schema.groups.find((g) => g.group === name);
   const addGroup = (g, key, title) => {
     if (!g) return;
     const name = String(title ?? g.label ?? g.group);
     f.push({ t: 'group', k: `g:${key}`, label: name.charAt(0).toUpperCase() + name.slice(1), open: isOpen(id, `g:${key}`) });
     for (const nf of g.fields) {
-          // a field may name its own commit address (a typed group's JSON hatch commits comp.<type>)
       const row = { ...nf, k: nf.commit ? `ed:${nf.commit}` : nf.k != null ? `ed:${g.group}.${nf.k}` : undefined, path: nf.commit ?? (nf.k != null ? `${g.group}.${nf.k}` : undefined), ...(nf.t === 'num' ? { compact: true } : {}) };
       if (nf.t === 'ref') row.arming = !!armingRef && armingRef.id === id && armingRef.key === `${g.group}.${nf.k}`;
       if (nf.t === 'list') row.rows = (nf.rows ?? []).map((r) => ({ ...r, actions: (r.actions ?? []).map((a) => ({ ...a, k: `ed:${g.group}.${a.k}` })) }));
@@ -757,26 +646,22 @@ function inspectorFields() {
   }
 
   const mine = behaviors.filter((b) => b.attach === id);
-  // Scripts: its own group, so it never folds under the VR-only Add Component rows above. The new-script button sits
-  // under Transform when the schema has sections, else here (scriptcard.js)
   const scriptsUp = !!schema.sections && id !== WORLD_ID;
   if (mine.length || (id !== WORLD_ID && !scriptsUp)) f.push({ t: 'group', k: 'behaviors', label: mine.length ? `Scripts (${mine.length})` : 'Scripts', open: isOpen(id, 'behaviors') });
   if (mine.length) f.push({ t: 'list', k: 'scripts', rows: mine.map((b) => ({ id: b.id, label: `${running(b) ? '▶' : '⏸'} ${b.id}`, sub: `${b.timers ? `${b.timers}⏲ ` : ''}${b.status ?? ''}`, actions: [{ k: 'unbind', label: 'remove', danger: true }] })) });
   if (id !== WORLD_ID && !scriptsUp) f.push({ t: 'btn', k: 'newscript', label: 'new script…', icon: 'scrollText', deskOnly: true, disabled: !mayScript(),
     hint: mayScript() ? 'write a script that runs when someone uses this, or on a timer' : 'making scripts needs the scripts switch (the owner gives it)' });
-  f.push({ t: 'btn', k: 'remove', label: 'remove', danger: true, vrOnly: true });   // desktop removes with Del / Backspace / X / right-click / Edit ▸ delete; a headset has no keys
+  f.push({ t: 'btn', k: 'remove', label: 'remove', danger: true, vrOnly: true });
   const shown = filterFields(f, ifilter);
   painted = shown;
   return shown;
 }
 
-// bumped when a switch has its answer: the ENABLED boxes drop the click they were holding and show the record
 let enabledSettle = 0;
 function setEnabled(id, on) {
   if ((state.st.entities[id]?.disabled !== true) === on) { enabledSettle++; repaintAll(); return; }
   const r = commitEdit(id, 'flags.disabled', !on);
   if (r?.errors?.length) { flashHint(r.errors.join(' · '), 5000, 'attn'); enabledSettle++; repaintAll(); return; }
-  // the hint waits for the authority: a refusal says its own words (writes.js), and the boxes go back to the record
   Promise.resolve(r?.reply).then((x) => {
     if (x?.ok) flashHint(on ? `${thingName(id)} switched back on` : `${thingName(id)} switched off for everyone (Ctrl+Z switches it back on)`, 2600);
   }).finally(() => { enabledSettle++; repaintAll(); });
@@ -784,17 +669,16 @@ function setEnabled(id, on) {
 function inspectorDispatch(action, payload, field, opts = {}) {
   const id = worldSel() ? WORLD_ID : sceneSelected(); const obj = entities.get(id);
   if (action === 'fold') { toggleFold(id, payload); repaintAll(); return; }
-  // a scrubbed RUN of channels (Maya's channel box): one edit for all of them, FACE values, one Ctrl+Z (fieldpanels.js commitRun)
-  // the whole selection, or the world: never only the primary, and a World run commits too
   if (action === '__run' && id && payload && typeof payload === 'object') {
     const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
     const ids = id === WORLD_ID ? null : selection();
-    const r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); endGesture(); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
+    let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
+    if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'history') { bus.emit('edit-righttab', 'history'); return; }
-  if (action === 'goto') {   // a driven field's ~: open the driver's card and bring it into view
+  if (action === 'goto') {
     const g = `c:${payload}`; if (!isOpen(id, g)) toggleFold(id, g);
     repaintAll();
-    const title = schemaFor(id)?.sections?.list?.find((x) => wireOf(x) === payload)?.title ?? String(payload);   // found by component, not by words
+    const title = schemaFor(id)?.sections?.list?.find((x) => wireOf(x) === payload)?.title ?? String(payload);
     requestAnimationFrame(() => {
       const h = cardHeader(title);
       if (h) { h.scrollIntoView({ block: 'center' }); h.classList.add('sp-flash'); setTimeout(() => h.classList.remove('sp-flash'), 900); } });
@@ -805,14 +689,14 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action.startsWith('selup:')) { sceneSelect(action.slice(6)); return; }
   if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
   if (action === 'myhide' && id && id !== WORLD_ID) { myHide(id); return; }
-  if (action === 'copyid' && id) { const cid = selection().includes(Sel.active()) ? Sel.active() : id;   // the name line's thing: the active one when several are selected
-    try { void navigator.clipboard?.writeText(String(cid)); flashHint(`copied its id: ${cid}`); } catch { /* no clipboard: the tooltip shows it */ } return; }
+  if (action === 'copyid' && id) { const cid = selection().includes(Sel.active()) ? Sel.active() : id;
+    try { void navigator.clipboard?.writeText(String(cid)); flashHint(`copied its id: ${cid}`); } catch { } return; }
   if (action === 'ed:grabbable.gripedit') { openGripEditor(id); return; }
-  if (action === 'ed:home.sethere') { void Edits.setHomeHere([id]); return; }   // the Home card's button: where it is now (writes.js)
-  if (id === WORLD_ID && WORLD_PICKS[action]) { pickWorld(action, payload); repaintAll(); return; }   // the Terrain card's shape tiles
-  if (id === WORLD_ID) {   // the world's cards: every field commits through inspect.js's @world path
+  if (action === 'ed:home.sethere') { void Edits.setHomeHere([id]); return; }
+  if (id === WORLD_ID && WORLD_PICKS[action]) { pickWorld(action, payload); repaintAll(); return; }
+  if (id === WORLD_ID) {
     if (!action.startsWith('ed:') && !action.startsWith('ch:')) return;
-    const isDelta = typeof payload === 'object' && payload && 'delta' in payload;   // a VR stepper
+    const isDelta = typeof payload === 'object' && payload && 'delta' in payload;
     const v = isDelta ? resolveDelta(painted, action, payload) : payload;
     if (isDelta && v == null) return;
     const r = commitEdit(WORLD_ID, action.slice(3), v, opts);
@@ -828,8 +712,6 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   }
   if (!obj) return;
 
-  // ref field: a click with NO payload arms the pick (or cancels it); a null
-  // payload clears the target (a real commit); an id falls through to commit.
   if ((action.startsWith('ed:') || action.startsWith('ch:')) && payload === undefined) {
     const key = action.slice(3);
     const f = fieldByKey(painted, action);
@@ -843,29 +725,26 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   const live = !!opts.live;
   const ids = selection();
   if (ids.length > 1) {
-    if (live) return;                                   // no multi preview: the commit is the feedback
+    if (live) return;
     if (action === 'remove') { removeMany(ids); return; }
     if (action.startsWith('ch:') || action.startsWith('ed:')) {
       const key = action.slice(3);
       const isDelta = typeof payload === 'object' && payload && 'delta' in payload;
       const vs = resolveDeltaEach(ids, action, payload, (each) => fieldAt(schemaFor(each), key), painted);
-      // every selected thing's change in ONE request (a batch): one act, one Ctrl+Z
       const ops = [], errors = [];
       for (const each of ids) { const v = vs.get(each); if (isDelta && v == null) continue; const plan = planEdit(each, key, v); keepView(each, plan); errors.push(...plan.errors); ops.push(...plan.ops); }
-      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things`, revert: () => ids.forEach((x) => Edits.revertPose(x)) });
+      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things` });
       if (errors.length) flashHint(errors.join(' · '), 5000);
       repaintAll();
     }
     return;
   }
 
-  // transform channels: preview locally while dragging (no log traffic), one
-  // whole transform on release, carrying the pose the channels show
   if (/^ch:pos\.(x|y|z|yaw|scale)$/.test(action)) {
     const k = action.slice(7);
     const driven = drivenBy(id, obj);
+    if (gesture?.id === id && !Edits.holds(gesture.gen, id)) gesture = null;
     const before = gesture?.before ?? restPose(id, obj);
-    // from the pose the channels SHOW: a run scrubs several, each preview keeps the others', the leader's release carries all
     const shown = gesture?.cur ?? before;
     const next = { ...shown, pos: [...shown.pos] };
     const val = (cur) => (typeof payload === 'object' && payload && 'delta' in payload ? cur + payload.delta : payload);
@@ -874,33 +753,30 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     else next.pos['xyz'.indexOf(k)] = round(val(before.pos['xyz'.indexOf(k)]));
     if (next.pos.some(Number.isNaN)) return;
     if (live) {
-      // a live call back AT the start pose is a cancelled/no-op drag ending
-      if (JSON.stringify(next) === JSON.stringify(before)) gesture = null; else { gesture ??= { before }; gesture.cur = next; }
-      if (!driven) {   // a driven thing can't preview: the motion owns the frame
+      if (!opts.end) { gesture ??= { id, before, gen: Edits.hold([id]) }; gesture.cur = next; }
+      if (!driven) {
         obj.position.set(...next.pos); obj.rotation.y = next.yaw; obj.scale.setScalar(next.scale);
         reindexCollider(id); refreshOutline();
       }
+      if (opts.end) { endPoseScrub(); endGesture(); }
       return;
     }
-    gesture = null;
-    if (JSON.stringify(next) === JSON.stringify(before)) return;
-    // the whole transform (local for a child): a heading turns it about up keeping its tilt; scale sets all three axes
+    if (JSON.stringify(next) === JSON.stringify(before)) { endPoseScrub(); return; }
     const patch = { pos: next.pos, ...(k === 'yaw' ? { yaw: next.yaw } : {}), ...(k === 'scale' ? { scale: next.scale } : {}) };
-    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}`, revert: () => Edits.revertPose(id) });
+    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}` });
+    endPoseScrub();
     repaintAll();
     return;
   }
-  // Add Component › Text on a model: a sign on its front face, its own child (facemedia.js)
   if (action === 'ed:add.Text' && !live && frontOf(id)) { addOnFace(id, 'text', { text: 'Hello' }); repaintAll(); return; }
-  // every other field, from either lane: ch:<group.k> / ed:<group.k> → the shared commit path
   if (action.startsWith('ch:') || action.startsWith('ed:')) {
     const key = action.slice(3);
-    const isDelta = typeof payload === 'object' && payload && 'delta' in payload;   // a VR stepper
+    const isDelta = typeof payload === 'object' && payload && 'delta' in payload;
     const v = isDelta ? resolveDelta(painted, action, payload) : payload;
     if (isDelta && v == null) return;
     const r = commitEdit(id, key, v, opts);
+    if (live && opts.end) endPoseScrub();
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000);
-    // a need that asks (a choice with options, or a remove-both) is a prompt, not an error
     const ask = r.asks?.find((q) => q.kind === 'confirm' || q.options?.length);
     if (ask) pendingAsk = { id, ask };
     if (!live) repaintAll();
@@ -909,7 +785,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   switch (action) {
     case 'remove': removeMany([id]); break;
     case 'unbind': Edits.sendOps(unbindOps(payload), { what: `remove ${payload}`, expect: false }); setTimeout(refreshBehaviors, 400); break;
-    case 'scripts': watchScript(payload); break;   // a script row → the Console, watching it
+    case 'scripts': watchScript(payload); break;
     case 'newscript': openNewScript(id).then(async (r) => { if (!r.ok) return; await refreshBehaviors(); watchScript(`${r.id}/${r.name}`);
       flashHint(html`script <b>${r.name}</b> is on ${called(r.id)}${r.action ? ` — use it (${r.action}) to run it` : ''}; its log is in the Console`, 5000); }); break;
     default: if (action.startsWith('uncomp:')) commitEdit(id, `comp.${action.slice(7)}`, null);
@@ -917,36 +793,31 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   repaintAll();
 }
 
-// ---------------------------------------------------------------- console
-// Every script bound in this world and one's live console.log() ring, polled while open (agents: world_debug).
-let watching = null;           // behavior id whose log is open
-let watchLog = null;           // { id, status, lines, unread? } from the last poll
-let watchAsked = 0, watchShown = 0;   // as the rosters': a log read older than the one shown lands as nothing
-/** Watch another script (or none): what was read for the one before isn't this one's log. */
+let watching = null;
+let watchLog = null;
+let watchAsked = 0, watchShown = 0;
 const setWatching = (id) => { if (id !== watching) watchLog = null; watching = id; };
 async function refreshWatch() {
   if (!watching) { watchLog = null; return; }
   const id = watching, n = ++watchAsked;
   let d = null, miss = null;
   try { d = await requestDebug({ script: id, limit: 40 }); } catch (e) { miss = e.message; }
-  if (n < watchShown || id !== watching) return;   // older than what is shown, or read for a script no longer watched
+  if (n < watchShown || id !== watching) return;
   watchShown = n;
   watchLog = miss == null
     ? { id, status: d?.status ?? '?', lines: (d?.events ?? []).map((e) => `${new Date(e.ts).toTimeString().slice(0, 8)}  ${e.line}`) }
-    // a poll that fails keeps this script's last good tail, under a status that says so
     : { id, status: `the log couldn't be read (${miss})`, lines: watchLog?.id === id ? watchLog.lines : [], unread: true };
 }
 function consoleFields() {
   const miss = behaviorsMiss && `the scripts couldn't be read (${behaviorsMiss})`;
-  const f = miss && behaviors.length ? [{ t: 'info', label: '', value: `these are from the last answer — ${miss}` }] : [];   // the note first: the VR painter ellipsizes a long row
+  const f = miss && behaviors.length ? [{ t: 'info', label: '', value: `these are from the last answer — ${miss}` }] : [];
   f.push({ t: 'list', k: 'cwatch', empty: miss || 'no scripts in this world — a script is a script:<name> component on a thing (docs/guide/SCRIPTS.md)',
-    rows: behaviors.map((b) => ({ id: b.id, label: b.id,   // words, not glyphs: the VR painter has no icon for these
+    rows: behaviors.map((b) => ({ id: b.id, label: b.id,
       sub: [running(b) ? 'running' : (b.status ?? 'paused'), b.attach ? `on ${b.attach}` : 'world', b.timers ? `${b.timers} timer${b.timers === 1 ? '' : 's'}` : null].filter(Boolean).join(' · '),
       active: b.id === watching,
       actions: [...(b.attach ? [{ k: 'cgoto', label: 'select' }] : []), { k: 'unbind', label: 'remove', danger: true }] })) });
   if (watching) {
     const log = watchLog;
-    // a failure leads: the VR painter ellipsizes a long header
     f.push({ t: 'group', k: 'clog', label: log?.unread ? `${log.status} — ${watching}` : `${watching} — ${log?.status ?? '…'}`, open: true });
     f.push({ t: 'log', k: 'clines', lines: log?.lines ?? [], empty: !log ? '(waiting for the log)' : log.unread ? "(the log wasn't read)" : '(console empty — console.log() writes here)' });
   }
@@ -963,25 +834,20 @@ function consoleDispatch(action, payload) {
     case 'cwatch': setWatching(payload === watching ? null : payload); refreshWatch().then(repaintAll); break;
     case 'cgoto': { const b = behaviors.find((x) => x.id === payload); if (b?.attach && entities.has(b.attach)) sceneSelect(b.attach); break; }
     case 'unbind': Edits.sendOps(unbindOps(payload), { what: `remove ${payload}`, expect: false }); if (watching === payload) setWatching(null); setTimeout(refreshBehaviors, 400); break;
-    case 'fold': break;   // the log header is not a fold
+    case 'fold': break;
   }
   repaintAll();
 }
 
 function removeMany(ids) {
-  // a locked thing is asked about by the authority's refusal ("This is locked. Delete anyway?"), not filtered out here
   const go = ids.filter((id) => state.st.entities?.[id]);
   if (!go.length) return false;
-  Edits.del(go); if (selection().length > 1) Sel.set([selection()[0]]); return true;   // one request: delete, or a batch of them (one act)
+  Edits.del(go); if (selection().length > 1) Sel.set([selection()[0]]); return true;
 }
 
-// ---------------------------------------------------------------- build
-// Build tab: re-hosts of existing paths, never second implementations: Blueprints via build.js holdGhost, Tools via
-// build.js / structure_ui.js / socketedit.js, World via shared/worldentity.js worldPick, Save as Blueprint via the
-// authority's publish (writes.js). The VR quad offers Blueprints (worldquad.js spawnAhead) and World only.
 const buildFolds = {};
-let libQ = '';            // the Library search box
-let libHits = null;       // search results; null = the curated starters (an empty box shows those, as catalog.js does)
+let libQ = '';
+let libHits = null;
 let libSeq = 0;
 async function searchLibrary(q) {
   libQ = q; const n = ++libSeq;
@@ -989,14 +855,13 @@ async function searchLibrary(q) {
   try {
     const hits = await (await fetch(`/library-models?q=${encodeURIComponent(q)}`)).json();
     if (n === libSeq) { libHits = Array.isArray(hits) ? hits : []; repaintAll(); }
-  } catch { /* keep the last list; the box still shows what was asked */ }
+  } catch { }
 }
 const libModels = () => libHits ?? starterModels().map((m) => ({ ...m, preview: m.path.replace(/\.glb$/, '_preview.jpg') }));
 const libTiles = (pics) => ({ t: 'tiles', k: 'place', value: null, empty: libQ ? `nothing matches "${libQ}"` : 'the library is empty',
   options: libModels().map((m) => ({ v: m.path, label: m.name, ...(pics && m.preview ? { img: `/library/${m.preview}` } : {}),
     hint: `${pics ? 'a blueprint of one Model — click, then click the world to place it' : 'a blueprint of one Model — places it 1.5 m ahead of you'}${m.credits ? `\n${creditLine(m.credits)}` : ''}` })) });
 
-// the rail's transform tools (layout.js TOOLS) less pivot — the same ids build.js setTool takes
 const TRANSFORM_TILES = [
   { v: 'select', label: 'select', icon: 'mousePointer2', hint: 'Q — click picks, a drag never moves' },
   { v: 'move', label: 'move', icon: 'move', hint: 'G — drag moves; Shift+drag raises' },
@@ -1013,8 +878,6 @@ const blueprintFields = (pics) => [
   ...savedFields(pics),
 ];
 function savedFields(pics) { return savedFieldsHere(); }
-/** This world's blueprints (@world blueprints:<hash>, written by the authority's publish): a pick places a copy 1.5 m
- *  ahead (create {from: hash, at}); Save as blueprint is publish {from, name} on the selection. */
 function savedFieldsHere() {
   const lib = Edits.blueprints(); const sel = selection();
   return [
@@ -1027,27 +890,24 @@ function savedFieldsHere() {
 }
 const aheadPose = () => { const yaw = myState.yaw ?? 0;
   return { pos: [myState.pos.x + Math.sin(yaw) * 1.5, myState.pos.y, myState.pos.z + Math.cos(yaw) * 1.5].map((v) => +v.toFixed(2)), q: [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)].map((v) => +v.toFixed(4)) }; };
-/** A copy 1.5 m ahead, facing the way you face — the hand-free place (worldquad.js spawnAhead's pose). */
 function placeAhead(hash) { return Edits.copyBlueprint(hash, aheadPose()); }
 
-/** The World section: one row of tiles per component, each reading its current choice. */
 function worldBuildFields() {
   const owner = mayShape() !== false, builder = mayGround() !== false;
-  const ro = owner ? {} : { disabled: true }, rg = builder ? {} : { disabled: true };   // the ground (shape, colour) takes build; the rest editWorld
+  const ro = owner ? {} : { disabled: true }, rg = builder ? {} : { disabled: true };
   const now = serverNow();
   const ch = worldChoice(state.st, { pal: groundPal, presets: skyPresets, now });
   const names = (o) => Object.keys(o ?? {}).filter((k) => k !== 'doc');
   const f = [
     { t: 'group', k: 'world', label: 'World', open: !buildFolds.world },
     worldRowFields(),
-    ...(owner ? [] : [{ t: 'info', label: '', value: builder ? 'the sky, grass and weather are the owner\'s — read-only for you; the ground is yours to shape' : 'shaping the world is the owner\'s — these are read-only for you' }]),
-    // remove what's there from the world's own section too: the same edit as the Hierarchy row's ✕ and the card's button
+    ...(owner ? [] : [{ t: 'info', label: '', value: builder ? 'the sky, grass and weather need editWorld (an owner\'s; an owner can grant it to a role) — read-only for you; the ground is yours to shape' : 'shaping the world needs editWorld (an owner\'s; an owner can grant it to a role), and the ground needs build — these are read-only for you' }]),
     ...(owner || builder ? envRows().filter((r) => r.actions.length).map((r) => ({ t: 'btn', k: `envdel-${r.id.slice(4)}`, label: `✕ remove ${r.label.toLowerCase()}`, icon: r.icon, hint: `remove: ${ENV.find((e) => e.key === r.id.slice(4))?.gone} (Ctrl+Z brings it back)` })) : []),
     { t: 'info', label: 'sky', value: ch.sky ? `${ch.sky} — a pick replaces the sky; the weather stays` : 'custom — a pick replaces the sky; the weather stays' },
     { t: 'tiles', k: 'wsky', value: ch.sky, empty: 'this world serves no sky presets (defs/sky/_presets.json)', options: names(skyPresets).map((n) => ({ v: n, label: n, hint: `the sky at ${skyPresets[n].hours ?? '?'}h${skyPresets[n].clouds ? `, ${skyPresets[n].clouds}` : ''}` })), ...ro },
     { t: 'info', label: 'ground', value: 'shape and colour — each pick changes only its own dial' },
     { t: 'tiles', k: 'wshape', value: ch.shape, empty: 'this world serves no ground palette (defs/ground/_palette.json)', options: names(groundPal?.shapes).map((n) => ({ v: n, label: n, hint: `${groundPal.shapes[n]} m of relief` })), ...rg },
-    { t: 'tiles', k: 'wtint', value: ch.tint, options: names(groundPal?.tints).map((n) => ({ v: n, label: n, hint: `${groundPal.tints[n].layer} ground, grass to match` })), ...rg },
+    { t: 'tiles', k: 'wtint', value: ch.tint, options: names(groundPal?.tints).map((n) => ({ v: n, label: n, hint: `${groundPal.tints[n].layer} ground; blade grass planted after this matches (${owner ? 'replant to recolour what grows' : 'replanting, which needs editWorld, recolours what grows'})` })), ...rg },
     { t: 'info', label: 'grass', value: ch.plant ? `${ch.plant} growing` : state.st.grass ? 'something the palette does not name is growing' : 'nothing growing' },
     { t: 'tiles', k: 'wplant', value: ch.plant, options: [...names(groundPal?.plantings).map((n) => ({ v: n, label: n, hint: 'plant it (replaces what grows now)' })), ...(groundPal ? [{ v: '@mow', label: 'mow', hint: 'clear the field' }] : [])], ...ro },
     { t: 'info', label: 'weather', value: state.st.sky?.forecast ? 'a forecast governs — a pick holds until its next change' : 'a pick sets it' },
@@ -1056,7 +916,6 @@ function worldBuildFields() {
   return f;
 }
 const WORLD_PICKS = { wsky: 'sky', wshape: 'shape', wtint: 'tint', wplant: 'plant', wwx: 'weather' };
-/** A World tile: the pick as one request (shared/worldentity.js worldPick): one act, one Ctrl+Z. */
 function pickWorld(action, v) {
   const kind = action === 'wplant' && v === '@mow' ? 'mow' : WORLD_PICKS[action];
   const r = worldPick(state.st, kind, v, { pal: groundPal, presets: skyPresets, now: serverNow(), mayShape: mayShape(), mayGround: mayGround() });
@@ -1071,8 +930,6 @@ function buildFields() {
   return [
     ...blueprintFields(true),
     { t: 'group', k: 'tools', label: 'Tools', open: !buildFolds.tools },
-    // one tool is active: an armed building tool or seat placement owns the next click, so the
-    // transform tile reads armed only while neither is
     { t: 'tiles', k: 'ttool', value: st || socketArmed() ? null : transformTool(), options: TRANSFORM_TILES },
     { t: 'tiles', k: 'stool', value: st, options: structureTools().map((x) => ({ v: x.k, label: x.label, icon: x.icon, hint: x.hint })) },
     { t: 'tiles', k: 'xtool', value: socketArmed() ? 'seat' : null, disabled: !sel && !socketArmed(),
@@ -1087,19 +944,17 @@ function buildDispatch(action, payload) {
   switch (action) {
     case 'fold': buildFolds[payload] = !buildFolds[payload]; break;
     case 'wsel': selectWorld(); return;
-    // a transform tile is the same call as its key (Q/G/E/R); picking one also puts down an armed
-    // building tool or seat placement, which would otherwise keep the next click
     case 'ttool': if (structureTool()) setStructureTool(null); cancelSocketArm(); setTransformTool(payload); break;
-    case 'stool': cancelSocketArm(); setStructureTool(structureTool() === payload ? null : payload); break;   // the armed tile again = drop it
+    case 'stool': cancelSocketArm(); setStructureTool(structureTool() === payload ? null : payload); break;
     case 'xtool': if (socketArmed()) cancelSocketArm(); else { if (structureTool()) setStructureTool(null); armSocketPlacement(sceneSelected()); } break;
     case 'snew': newBuilding(null); break;
     case 'light': holdGhost('@light', 'light'); break;
     case 'bp': placeAhead(payload); break;
     case 'bpsave': { const ids = selection(); if (!ids.length) break;
-      // the name is asked for, never a hash: offer its label, else its model's name (the inspector's header), else its id
       const one = ids.length === 1 ? foldRecord(ids[0]) : null;
-      const offer = ids.length === 1 ? String(one?.label ?? (one?.model != null ? modelName(one.model) : ids[0])) : `${ids.length} things`;
-      (xrActive() ? Promise.resolve(offer) : askCenter({ title: 'Save as blueprint', body: 'A name for it in Blueprints › saved here, where you place copies of it.', value: offer, ok: 'Save' }))
+      const offer = ids.length === 1 ? String(objectNameOf(ids[0])) : `${ids.length} things`;
+      // in a headset askCenter asks on the ask quad, typed on the VR keyboard (xr/xrask.js askXR)
+      askCenter({ title: 'Save as blueprint', body: 'A name for it in Blueprints › saved here, where you place copies of it.', value: offer, ok: 'Save' })
         .then((name) => { if (!name) return;
           Edits.publish(ids, name).then((r) => { if (r.ok) flashHint(html`saved <b>${name}</b> as a blueprint — it's in Blueprints › saved here`, 4000); repaintAll(); }); });
       break; }
@@ -1121,7 +976,6 @@ function buildVRFields() {
   ];
 }
 function buildVRDispatch(action, payload) {
-  // the rows the VR panel shares with the desktop one (blueprintFields, worldBuildFields) answer the same way
   if (action === 'bpsave' || String(action).startsWith('envdel-')) { buildDispatch(action, payload); return; }
   if (WORLD_PICKS[action]) pickWorld(action, payload);
   else if (action === 'fold') buildFolds[payload] = !buildFolds[payload];
@@ -1131,47 +985,36 @@ function buildVRDispatch(action, payload) {
   repaintAll();
 }
 
-// ---------------------------------------------------------------- History
-// The selected thing's acts (or the world's), paged from the log via the agent's `history` request; nothing stored.
-// Credits are view modes (historyrows.js historyView), this viewer's only, never logged.
 const hist = { key: null, entries: [], next: null, loading: false, id: null, mode: 'time', who: null, gen: 0, paged: false, failed: null };
 const histRetry = backoff(2000, 30000);
-// A thing's history re-reads whenever it changes (components in the key), showing the newest page; a refresh keeps
-// Older… pages already read when its page meets them, else starts over (historyrows.js mergeHistory), and one
-// answered after a newer refresh is dropped.
+let histTimer = null;
 function histLoad(id, more = false) {
-  // a re-read queued for a thing the panel has left must not run: its newer generation drops the selected thing's answer
   if (id !== hist.id) return Promise.resolve();
   const before = more ? hist.next : undefined;
   const gen = more ? hist.gen : ++hist.gen;
   hist.loading = true;
   return sendRequest('history', id ? { id, limit: 20, ...(before != null ? { before } : {}) } : { limit: 30 }).then((r) => {
-    if (hist.id !== id || (!more && gen !== hist.gen)) return;   // a newer read owns the panel now
-    // refused or timed out: say so and ask again later, not at once (histFailed)
+    if (hist.id !== id || (!more && gen !== hist.gen)) return;
     if (!r?.ok) { histFailed(id, r?.refused?.reason ?? 'no answer', more); return; }
-    hist.failed = null; histRetry.reset();
+    hist.failed = null; histRetry.reset(); clearTimeout(histTimer); histTimer = null;
     const rows = id ? r.entries : worldHistoryRows(r.entries, Edits.nameOf);
     if (!id) { hist.entries = more ? [...hist.entries, ...rows] : rows; hist.next = r.next ?? null; }
     else ({ entries: hist.entries, next: hist.next, paged: hist.paged } = mergeHistory(hist, rows, r.next ?? null, more));
     hist.loading = false; repaintAll();
-  }).catch((e) => { if (hist.id !== id) return; hist.loading = false; hist.failed = String(e?.message ?? e); repaintAll(); });   // a bug in reading the reply: say so, never retry it
+  }, (e) => { if (hist.id !== id || (!more && gen !== hist.gen)) return; histFailed(id, String(e?.message ?? e), more); })
+    .catch((e) => { if (hist.id !== id) return; hist.loading = false; hist.failed = String(e?.message ?? e); repaintAll(); });
 }
-// A refused or unanswered read says so and asks again, backing off (2 s, 4 s, … 30 s): a `rate` refusal met with steady reads
-// stays refused. An Older… read isn't re-asked (that would fetch the NEWEST page again); the person can press Older… again.
-// The whole world's view needs no timer: its key changes every 3 s, so the next repaint re-reads.
 function histFailed(id, why, more = false) {
   hist.loading = false; hist.failed = why;
   if (more) { flashHint(`couldn't read older history: ${why}`, 3000); repaintAll(); return; }
   repaintAll();
-  if (id == null) return;
-  const wait = histRetry.next();
-  setTimeout(() => { if (hist.failed && hist.id === id) { hist.key = null; repaintAll(); } }, wait);
+  clearTimeout(histTimer);
+  histTimer = setTimeout(() => { histTimer = null; if (hist.failed && hist.id === id) { hist.key = null; repaintAll(); } }, histRetry.next());
 }
 function historyFields() {
   const id = worldSel() ? null : sceneSelected() ?? null;
-  // re-read when the selection changes or the thing does (its components), or the world log moves (nothing selected)
   const key = id ? `${id}|${JSON.stringify(Edits.compsOf(id))}` : `@|${entities.size}|${Math.floor(serverNow() / 3000)}`;
-  if (key !== hist.key) { hist.key = key; if (hist.id !== id) { hist.entries = []; hist.next = null; hist.who = null; hist.paged = false; hist.failed = null; histRetry.reset(); } hist.id = id; pacedRead(`history:${id ?? '@'}`, () => histLoad(id)); }
+  if (key !== hist.key && (hist.id !== id || !histTimer)) { hist.key = key; if (hist.id !== id) { hist.entries = []; hist.next = null; hist.who = null; hist.paged = false; hist.failed = null; histRetry.reset(); clearTimeout(histTimer); histTimer = null; } hist.id = id; pacedRead(`history:${id ?? '@'}`, () => histLoad(id)); }
   const f = [{ t: 'info', label: id ? 'history of' : 'history', value: id ? (bagOf(id)?.label ?? id) : 'the whole world, newest first — select a thing for its own', hint: 'from the world log: who did what, when' }];
   const view = historyView(hist.entries, Edits.nameOf, { mode: hist.mode, who: hist.who });
   const people = historyView(hist.entries, Edits.nameOf, { mode: 'top' }).people ?? [];
@@ -1179,8 +1022,7 @@ function historyFields() {
   if (hist.mode === 'person') f.push({ t: 'enum', k: 'who', label: 'person', value: hist.who ?? '', options: [{ v: '', label: '(pick someone)' }, ...people.map((p) => ({ v: p.by, label: `${p.who} (${p.deeds})` }))] });
   if (!hist.entries.length) f.push({ t: 'info', label: '', value: hist.loading ? 'reading the log…' : hist.failed ? `couldn't read the log: ${hist.failed}` : 'nothing yet' });
   const row = (e) => {
-    // what changed, not just where: the authority's per-component diff ('text: width 5.08 → 3.91')
-    const diff = e.diff && !e.changed?.includes('(created)') ? Object.entries(e.diff).map(([c, d]) => `${c}: ${d}`).join(' · ') : '';   // a creation says so; its every field isn't news
+    const diff = e.diff && !e.changed?.includes('(created)') ? Object.entries(e.diff).map(([c, d]) => `${c}: ${d}`).join(' · ') : '';
     const what = `${e.verb}${e.target ? ` ${e.target}` : ''}${diff ? ` · ${diff}` : e.changed?.length ? ` · ${e.changed.join(', ')}` : ''}${e.undoes !== undefined ? ` (undoes #${e.undoes})` : ''}`;
     f.push({ t: 'info', k: `h:${e.seq}`, label: e.ts ? agoWords(e.ts, serverNow()) : `#${e.seq}`, value: e.text ?? `${e.who ?? Edits.nameOf(e.by)} · ${what}`, hint: `${diff ? diff + '\n' : ''}act #${e.act ?? e.seq} in the log${e.ts ? ` · ${new Date(e.ts).toLocaleString()}` : ''}` });
   };
@@ -1197,8 +1039,6 @@ function historyDispatch(action, value) {
   else if (typeof action === 'string' && action.startsWith('who:')) { hist.mode = 'person'; hist.who = action.slice(4); repaintAll(); }
 }
 
-// ---------------------------------------------------------------- Attributes (Maya's Attribute Editor)
-// everything about the selection, including what the Inspector leaves out: id, parent, hidden-for-EVERYONE, raw JSON
 let attrPainted = [];
 function attributesFields() {
   const id = worldSel() ? null : sceneSelected();
@@ -1208,9 +1048,8 @@ function attributesFields() {
   const hid = cardRow(schema, id, 'flags.hidden');
   if (hid) f.push({ ...hid, label: 'hidden for all', hint: 'Hidden from EVERYONE in this world (a world edit). The eye in the Inspector and the Hierarchy hides it in your view only.' });
   const lk = cardRow(schema, id, 'flags.lock'); if (lk) f.push({ ...lk, label: 'locked' });
-  const ly = cardRow(schema, id, 'flags.layer'); if (ly) f.push(ly);   // the selection layer (Select ▾ in the viewport bar)
-  const ct = cardRow(schema, id, 'flags.clickthrough'); if (ct) f.push(ct);   // clicks go through: beside the layer, which it may merge into
-  // the Transform's advanced rows: rotation order and the quaternion as stored
+  const ly = cardRow(schema, id, 'flags.layer'); if (ly) f.push(ly);
+  const ct = cardRow(schema, id, 'flags.clickthrough'); if (ct) f.push(ct);
   const tsec = schema.sections?.list?.find((x) => x.type === 'Transform');
   const adv = (tsec?.fields ?? []).map((addr) => [addr, cardRow(schema, id, addr)]).filter(([addr, r]) => r && !r.alias && (r.row === 'quat' || addr === 'rot.order')).map(([, r]) => r);
   if (adv.length && !tsec.quatOpen) { f.push({ t: 'group', k: 'a:rot', label: 'Rotation, as stored', open: isOpen(id, 'a:rot'), hint: 'rotation order and the quaternion (four numbers that never gimbal-lock): rarely needed until rigs' }); f.push(...adv); }
@@ -1229,35 +1068,29 @@ function attributesDispatch(action, payload, field, opts = {}) {
   try { return inspectorDispatch(action, payload, field, opts); } finally { painted = keep; }
 }
 
-// ---------------------------------------------------------------- mounting
 const PANELS = [
-  { id: 'hierarchy', title: 'Hierarchy', theme: 'edit', fields: hierarchyFields, dispatch: hierarchyDispatch, frame: { x: 64, y: 60, w: 300, h: 380, minW: 220, minH: 160 } },   // x clears the dock rail (left:10 + 34px buttons + padding)
-  // docked as a tab beside the Hierarchy by layout.js (Build | Hierarchy); its VR body is its own field list
+  { id: 'hierarchy', title: 'Hierarchy', theme: 'edit', fields: hierarchyFields, dispatch: hierarchyDispatch, frame: { x: 64, y: 60, w: 300, h: 380, minW: 220, minH: 160 } },
   { id: 'build', title: 'Build', theme: 'edit', fields: buildFields, dispatch: buildDispatch, vr: { fields: buildVRFields, dispatch: buildVRDispatch }, frame: { x: 64, y: 60, w: 300, h: 380, minW: 220, minH: 160 } },
   { id: 'inspector', title: 'Inspector', theme: 'edit', fields: inspectorFields, dispatch: inspectorDispatch, frame: { x: -330, y: 60, w: 320, h: 520, minW: 250, minH: 160 } },
-  // docked as a tab beside the Inspector by layout.js (Inspector | History)
   { id: 'history', title: 'History', theme: 'edit', fields: historyFields, dispatch: historyDispatch, frame: { x: -330, y: 60, w: 320, h: 520, minW: 250, minH: 160 } },
-  // docked as a third tab (Inspector | Attributes | History): Maya's Attribute Editor to the Inspector's channel box
   { id: 'attributes', title: 'Attributes', theme: 'edit', fields: attributesFields, dispatch: attributesDispatch, frame: { x: -330, y: 60, w: 320, h: 520, minW: 250, minH: 160 } },
-  // optional: never auto-shown on entering build mode (View ▸ console, or a script row in the inspector)
   { id: 'console', title: 'Console', theme: 'edit', fields: consoleFields, dispatch: consoleDispatch, optional: true, frame: { x: 'center', y: -24, w: 560, h: 240, minW: 320, minH: 120 } },
 ];
 const frames = new Map();
 let queued = false;
 function repaintAll() {
-  globalThis.__panelTrace?.push(['ask', performance.now() | 0, queued]);   // probe hook; inert otherwise
+  globalThis.__panelTrace?.push(['ask', performance.now() | 0, queued]);
   if (queued) return;
   queued = true;
   requestAnimationFrame(() => {
     queued = false;
     globalThis.__panelTrace?.push(['paint', performance.now() | 0]);
-    lastAway = null;   // inspectorFields sets it again if it still shows a thing's distance
+    lastAway = null;
     for (const p of PANELS) frames.get(p.id)?.set(p.fields(), (a, v, fld, o) => p.dispatch(a, v, fld, o));
     bus.emit('xr:repaint');
   });
 }
 
-/** The Inspector header's scrub-feel dials (Maya's Channel Box icons): speed and accelerating. Per viewer. */
 function scrubFeelButtons(root) {
   const btns = root.querySelector('.fr-btns'); if (!btns) return;
   const mk = (cls) => { const b = document.createElement('button'); b.className = `fr-btn sp-scrubfeel ${cls}`; Object.assign(b.style, { fontSize: '10px', padding: '0 5px', width: 'auto', opacity: '0.8' }); return b; };
@@ -1274,32 +1107,25 @@ function scrubFeelButtons(root) {
 
 export function initEditPanels() {
   for (const p of PANELS) {
-    registerXRPanel({ ...p, ...(p.vr ?? {}) });            // the VR body (a panel may declare its own)
-    const sf = makeSchemaFrame(p.id, { title: p.title, ...p.frame, hidden: true, className: 'edit' });   // the desktop body
+    registerXRPanel({ ...p, ...(p.vr ?? {}) });
+    const sf = makeSchemaFrame(p.id, { title: p.title, ...p.frame, hidden: true, className: 'edit' });
     if (p.id === 'inspector') scrubFeelButtons(sf.frame.el);
     frames.set(p.id, sf);
   }
-  // the Transform title's 'N m away' follows you: twice a second, repaint only when the whole metres changed (an in-place update)
   setInterval(() => { if (!lastAway || document.hidden || !frames.get('inspector')?.frame?.el?.getClientRects().length) return; const id = sceneSelected(); const o = id === lastAway.id ? entities.get(id) : null;
     if (!o) { lastAway = null; return; } if (Math.round(o.getWorldPosition(_wp).distanceTo(myState.pos)) !== lastAway.m) repaintAll(); }, 500);
-  bus.on('selection', () => { const id = sceneSelected(); if (id) revealPath(id); });   // before the paint: a selected child's ancestors unfold
-  for (const ev of ['entity', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs']) bus.on(ev, repaintAll);   // view-prefs: this viewer's rotate order; log-applied: a world's library lives on @world, which the realizers never touch
-  // the world entity's components are the fold's sky / terrain / grass: repaint when a world verb folds
-  // …and the Build panel's saved blueprints when a record is published
+  bus.on('selection', () => { const id = sceneSelected(); if (id) revealPath(id); });
+  for (const ev of ['entity', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs']) bus.on(ev, repaintAll);
   const WORLD_KEYS = new Set(['sky', 'terrain', 'grass', 'blueprints'])
   onWorldChange((ev) => { if (ev.type !== 'change' && (ev.type !== 'world' || WORLD_KEYS.has(ev.key))) repaintAll(); });
   onWorldChange(({ type, id, what, comp }) => { if (type === 'reset' || type === 'hydrated') lockStrength.clear(); else if (type === 'change' && (what === 'gone' || comp === 'lock')) lockStrength.delete(id); });
   loadWorldDefs(); bus.on('defs-updated', loadWorldDefs);
-  // a drag's `before` never outlives its primary; the extras' outlines follow the set
   let lastPrimary = null;
-  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; gesture = null; pendingAsk = null; endGesture(); } syncOutlines(); });
-  bus.on('edit-extend', (id) => extendSelection(id));   // Ctrl-click in the viewport (build.js)
-  // a box drawn in the viewport (Shift-drag on bare space, build.js): ADD each to the selection (never toggles one off)
+  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; endPoseScrub(); pendingAsk = null; endGesture(); } });
+  bus.on('edit-extend', (id) => extendSelection(id));
   bus.on('edit-select-add', (ids) => { const list = (ids ?? []).filter((id) => entities.get(id)); if (list.length) Sel.extend(list); });
-  // an armed attach completes on a VIEWPORT pick too; the child is re-selected after, so the inspector shows what moved
   bus.on('selection', ({ ids, kind }) => {
     const id = kind === 'things' ? ids[0] ?? null : null;
-    // a ref pick armed from the inspector: the world-clicked id is the target; the edited entity stays selected
     if (armingRef && id && id !== armingRef.id && !String(id).startsWith(OCC_ROW)) {
       const back = armingRef.id;
       if (completeRefPick(id)) { sceneSelect(back); return; }
@@ -1309,28 +1135,24 @@ export function initEditPanels() {
     reparent(child, id);
     sceneSelect(child);
   });
-  bus.on('entity', () => { if (outlines.size) syncOutlines(); });
-  bus.on('disabled-changed', () => repaintAll());   // switched off or on: the Inspector and the Hierarchy say so at once
-  // leaving build mode keeps the primary thing (the look-mode scene panel shows it) and drops the rest
-  bus.on('build-mode', (on) => { if (!on) { armingRef = null; const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
+  bus.on('disabled-changed', () => repaintAll());
+  bus.on('build-mode', (on) => { if (!on) { armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
   setEditHooks({ casting: lightCasting });
-  // Del / Backspace / X act on what the inspector shows — every selected thing, one undo
   setRemoveHook(() => removeMany(removable()));
-  bus.on('edit-find', () => findSelected());              // F in the viewport
-  bus.on('edit-reset', (what) => resetTransform(what));   // Alt+G / Alt+E / Alt+R, Ctrl+G in the viewport
+  bus.on('edit-find', () => findSelected());
+  bus.on('edit-reset', (what) => resetTransform(what));
   bus.on('key', (e) => {   // Ctrl+D duplicates (Maya, Unity, Godot), Alt+D as well; preventDefault stops the bookmark
     if (!shown || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
     if (sceneSelected()) { e.preventDefault(); hierarchyDispatch('duplicate', sceneSelected()); }
   });
-  bus.on('key', (e) => {   // Alt+Shift+A: the selection's ENABLED box (Unity's toggle active); the primary decides which way
+  bus.on('key', (e) => {
     if (!shown || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
-    const sel = Sel.selection();   // not selection(): that keeps live things only, and a switched-off thing is still selected
+    const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();
     const on = state.st.entities[ids[0]]?.disabled === true;
     for (const id of ids) setEnabled(id, on);
   });
-  // ↑/↓ walk the tree ONLY while it has focus (on the window they walk: controller.js); the frame listener stops them first
   const hf = frames.get('hierarchy');
   if (hf) {
     const scroll = hf.frame.body.querySelector('.schema-scroll');
@@ -1338,7 +1160,7 @@ export function initEditPanels() {
     scroll.addEventListener('pointerdown', () => { if (!/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) scroll.focus({ preventScroll: true }); });
     hf.frame.el.addEventListener('keydown', (e) => {
       if (/INPUT|TEXTAREA/.test(e.target?.tagName ?? '')) return;
-      if (e.code === 'F2') {   // rename the selected row in place
+      if (e.code === 'F2') {
         const sel = sceneSelected(); if (!sel) return;
         const line = [...scroll.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === sel);
         if (line?._rename) { e.preventDefault(); e.stopPropagation(); line._rename(); }
@@ -1351,14 +1173,13 @@ export function initEditPanels() {
   }
   bus.on('selection', () => { if (shown) refreshBehaviors(); });
   repaintAll();
-  globalThis.__editPanels = editPanelsDebug;   // harness window (probes read it, nothing else does)
+  globalThis.__editPanels = editPanelsDebug;
   globalThis.__editStep = (d) => { const sel = sceneSelected(); const i = visibleRows.indexOf(sel); hierarchyDispatch('step', d); return { sel, i, rows: [...visibleRows], after: sceneSelected(), has: entities.has(visibleRows[i + d]) }; };
   import('./layout.js').then((m) => { globalThis.__editLayout = m.editLayoutDebug; });
   const show = (on) => {
     shown = !!on;
     for (const p of PANELS) { const sf = frames.get(p.id); if (!sf) continue; if (!on) sf.frame.hide(); else if (!p.optional) sf.frame.show(); }
     clearInterval(rosterTimer); rosterTimer = 0;
-    // the roster every 5 s; with the console open (someone is reading it), the roster and a watched log every 2.5 s
     if (on) { refreshBehaviors(); let n = 0; rosterTimer = setInterval(async () => {
       const open = frames.get('console')?.frame.visible;
       if (!open && (n++ % 2)) return;
@@ -1368,11 +1189,12 @@ export function initEditPanels() {
   return { show };
 }
 
-/** harness window */
 export const editPanelsDebug = () => ({
   hierarchy: hierarchyFields().length, hierFields: () => hierarchyFields(), consoleFields: () => consoleFields(), consoleEmpty: () => frames.get('console')?.frame.body.querySelector('.sp-empty')?.textContent ?? null, watch: (id) => watchScript(id), inspector: inspectorFields().length, inspFields: () => inspectorFields(),
-  inspDo: (a, v) => inspectorDispatch(a, v), hierDo: (a, v) => hierarchyDispatch(a, v),
+  inspDo: (a, v, o) => inspectorDispatch(a, v, undefined, o), hierDo: (a, v) => hierarchyDispatch(a, v),
   build: buildFields().length, buildFields: () => buildFields(), buildVR: buildVRFields().length, buildVRFields: () => buildVRFields(), buildVRDo: (a, v) => buildVRDispatch(a, v), worldSel: worldSel(), selected: sceneSelected(), arming,
   groups: sceneSelected() ? schemaFor(sceneSelected()).groups.map((g) => g.group) : [], behaviors: behaviors.length, rows: visibleRows, selection: selection(),
   watching, consoleLines: watchLog?.lines?.length ?? 0,
 });
+
+export const _test = { historyFields };

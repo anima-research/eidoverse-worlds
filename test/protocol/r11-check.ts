@@ -1,4 +1,4 @@
-// test/protocol/r11-check.ts — review round 11 (REVIEW-stern-r11, REVIEW-claims-r11 repo items, 2026-10-17): the
+// test/protocol/r11-check.ts — review round 11 (2026-10-17): the
 // fixes, each row red first (against 00a5e276); all but R1, D4 and D5 are held by a mutation below.
 //   bun test/protocol/r11-check.ts                 every row
 //   bun test/protocol/r11-check.ts --only C4,D3    just those
@@ -31,7 +31,7 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 // [name, file under the tree, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
   // C1–C3, C6's mutants RETIRED with their rows (recut A2; #260 390); C4 is held by this one
-  ["the door doesn't take the retired words", "shared/protocol/verbspec.js", ", delegate: { type: \"any\", doc: \"retired (recut A2)\" }", ", delegateX: { type: \"any\", doc: \"retired (recut A2)\" }", ["C5"]],
+  ["the door doesn't take the retired words", "shared/protocol/verbspec.js", ", delegate: { type: \"any\", doc: \"retired\" }", ", delegateX: { type: \"any\", doc: \"retired\" }", ["C5"]],
   ["a stored table migrates only narrower: a pause still refuses", "shared/protocol/consent.js", "return t.paused || modes.includes(\"deny\") ? \"refuse\"", "return modes.includes(\"deny\") ? \"refuse\"", ["C4"]],
   ["a stored table migrates only narrower: a closed cell still refuses", "shared/protocol/consent.js", "return t.paused || modes.includes(\"deny\") ? \"refuse\"", "return t.paused ? \"refuse\"", ["C4"]],
   ["a seated declaration says nothing", "mcpl/tools.ts", "and grants nothing${seated}`); }", "and grants nothing`); }", ["B1"]],
@@ -39,7 +39,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the consent code's old words", "shared/protocol/refusalcodes.js", "(touch, pose, shove, displace…)", "(touch, pose, shove, move…)", ["D1"]],
   ["move's old name order", "AGENTS.md", "a thing by id (its entrance, else beside it), a place's name or label, a thing's label or handle,", "a thing (id, label or handle: its entrance, else beside it), a place's name or label,", ["D2"]],
   ["attach takes pose again", "mcpl/tools.ts", ", action: { type: \"string\" } }, required: [\"to\"] } },", ", action: { type: \"string\" }, pose: { type: \"string\" } }, required: [\"to\"] } },", ["D3"]],
-  ["CONTROL (no-op: must stay green)", "shared/protocol/authority/gate.js", "// ---------- L7: the one gate ----------", "// ---------- L7:  the one gate ----------", []],
+  ["CONTROL (no-op: must stay green)", "shared/protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const args = ["bun", path.join(ENGINE, "test/protocol/r11-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];

@@ -1,41 +1,21 @@
-// shared/protocol/authority/catalogue.js — the model catalogue and a thing's geometry. A leaf: math and the spatial
-// index read a thing's box through geomE; nothing here reaches the gate. Out of a call CTX.cat is NO_CATALOGUE: a test
-// reading the index injects its own (test/harness/labmodels.js LAB_CATALOGUE).
 import { REDACTED } from "../fold.js";
 import { COMPONENTS } from "../componentspec.js";
 import { collisionBoxes } from "../../structure.js";
 import { CTX } from "./ctx.js";
 import { isNum } from "../is.js";
-// ---------- the model catalogue ----------
-// The engine's models are library paths measured from their GLBs (server/modelcatalogue.ts; the lab hosts inject LAB_CATALOGUE),
-// so the catalogue is injected: io.catalogue = { get(name) → entry | undefined,
-// list(query) → [name, entry][] }. An entry is { label, size?, box?, surfaces, solids?, sockets? }:
-//   box      [[x,y,z], [x,y,z]] in the model's frame (a GLB's origin is wherever its author put it); absent → the lab's
-//            convention, a size-box with the origin at the base centre;
-//   surfaces [{y, x?: [min,max], z?: [min,max], inset?}] in the model's frame (measured flat zones carry x/z);
-//   size     absent → a model this server can name but not measure (no placement help, no collisions, said so).
-// request() sets CTX.cat for the duration of one synchronous call; nothing in the authority awaits, so calls can't interleave.
-// a catalogue's get answers own keys only, never a prototype's ("constructor": L1's no-prototype rule)
 export const NO_CATALOGUE = Object.freeze({ get: () => undefined, list: () => [] });
 CTX.cat = NO_CATALOGUE;
 const modelOf = (name) => (typeof name === "string" ? CTX.cat.get(name) : undefined);
 const geomOf = (name) => { const m = modelOf(name); return m && m.size ? m : undefined; };
 const boxOfM = (m) => m.box ?? [[-m.size[0] / 2, 0, -m.size[2] / 2], [m.size[0] / 2, m.size[1], m.size[2] / 2]];
-// A building (`structure`) is solid where its walls are, not where its placeholder model is: its geometry is
-// shared/structure.js collisionBoxes (as the browser's colliders), its floors are surfaces, and a doorway is the absence
-// of a box. Cached per structure VALUE (values are replaced, never mutated), so the spatial index's identity checks
-// hold. Past STRUCT_MAX solid boxes the building's whole box stands (as server/solids.ts does).
 const STRUCT_MAX = 512; const STRUCTGEO = new WeakMap();
 function structGeom(v) {
   if (!v || typeof v !== "object" || Array.isArray(v) || v === REDACTED) return undefined;
   if (STRUCTGEO.has(v)) return STRUCTGEO.get(v);
-  // a building whose boxes can't be derived has no solid geometry here (walked and placed through), so the operator is told,
-  // once per structure value (the result is cached per value just below)
   let boxes = []; try { boxes = collisionBoxes(v); } catch (e) { boxes = []; console.warn(`[authority] a structure's collision boxes couldn't be derived, so nothing in it is solid here: ${String(e?.message ?? e).slice(0, 200)}`); }
   const ok = (b) => [b.x0, b.y0, b.z0, b.x1, b.y1, b.z1].every(Number.isFinite);
   const lohi = (b) => [[Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.min(b.z0, b.z1)], [Math.max(b.x0, b.x1), Math.max(b.y0, b.y1), Math.max(b.z0, b.z1)]];
   const walls = boxes.filter((b) => ok(b) && b.kind !== "floor").map(lohi);
-  // floors as surfaces, one per row run of tiles at one height (a 30 × 30 floor is 30 surfaces, not 900)
   const rows = new Map(); for (const b of boxes) if (ok(b) && b.kind === "floor") { const [lo, hi] = lohi(b); const k = `${hi[1]}|${lo[2]}|${hi[2]}`; let a = rows.get(k); if (!a) rows.set(k, (a = [])); a.push([lo[0], hi[0], lo[1]]); }
   const surfaces = [], floors = [];
   for (const [k, a] of rows) { const [y, z0, z1] = k.split("|").map(Number); a.sort((p, q) => p[0] - q[0]);
@@ -43,14 +23,11 @@ function structGeom(v) {
       surfaces.push({ y, x: [x0, x1], z: [z0, z1] }); floors.push([[x0, y0, z0], [x1, y, z1]]); } }
   const all = [...walls, ...floors];
   let g;
-  if (!all.length) g = undefined;   // an empty plan (a building just started): nothing to stand on or bump into
+  if (!all.length) g = undefined;
   else { const lo = [0, 1, 2].map((i) => Math.min(...all.map((b) => b[0][i]))), hi = [0, 1, 2].map((i) => Math.max(...all.map((b) => b[1][i])));
     g = { label: "a building", structure: true, box: [lo, hi], size: hi.map((x, i) => x - lo[i]), surfaces, solids: walls.length > STRUCT_MAX ? [[lo, hi]] : walls }; }
   STRUCTGEO.set(v, g); return g;
 }
-// a mesh thing's geometry, from its component alone (componentspec `mesh`): base-centred like a measured
-// model, so boxOfM's default box is its box; a sphere and a capsule are `round` (they offer no face when tipped). Cached per
-// VALUE, as structGeom
 const r4 = (n) => Math.round(n * 1e4) / 1e4;
 export const MESH_SIZE = COMPONENTS.mesh.ranges.size;
 const MESHGEO = new WeakMap();

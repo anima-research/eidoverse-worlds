@@ -1,6 +1,3 @@
-// plainwords — the authority's refusals and warnings as a HUMAN reads them: what they tried and why, with
-// things named by their labels (or what they are), never hex ids or tool syntax. shared/protocol/refusal.js does the wording;
-// this file knows the world: which words are things here, and what humans call them. Agents keep refusalText.
 import { bagOf, entities } from '../world.js';
 import { state } from '../state.js';
 import { plainRefusal, warningText } from '../../../shared/protocol/refusal.js';
@@ -26,7 +23,6 @@ export function typeable(id) {
   const l = bagOf(id)?.label; if (typeof l === 'string' && l.trim() && !/\s/.test(l.trim()) && resolveThing(l, all).id === id) return l.trim();
   return handleOf(id, entities.keys());
 }
-/** A door refusal for a person. */
 export const plain = (what, r) => plainRefusal(what, r, nameOf);
 /** A door warning ({id, kind, …}) for a person. */
 export const warnPlain = (w) => warningText(w, nameOf);

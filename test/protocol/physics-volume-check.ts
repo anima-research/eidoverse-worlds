@@ -29,7 +29,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the walk asks no mode", "mover.js", "env.speedAt(pos, st0?.swimming ? \"swim\" : \"walk\")", "env.speedAt(pos)", ["A6"]],
   ["any modes pass the door", "protocol/authority/checks.js", "if (pa?.modes !== undefined && !(Array.isArray(pa.modes) && pa.modes.length && pa.modes.every((m) => VOLUME_MODES.includes(m)))) {", "if (false) {", ["A7"]],
   ["the old name gets no pointer", "protocol/authority/checks.js", "name === \"physics-area\" ? [\"physics-volume\"] :", "false ? [] :", ["A10"]],
-  ["CONTROL (no-op: must stay green)", "zone.js", "// shared/zone.js — a world's", "//  shared/zone.js — a world's", []],
+  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", "export function  zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/physics-volume-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -79,7 +79,7 @@ function session() {
   const call = (verb: string, args: any = {}, actor = "olive", ms = 1000) => { clock.advance(ms);
     try { return D.request(Wd(), actor, verb, args); } catch (e) { return { crashed: `${e?.constructor?.name}: ${e?.message}`.slice(0, 200) }; } };
   call("create-world", { title: name });
-  call("set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+  call("set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   return { call, st: () => Wd().state(), w: Wd };
 }
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 160)}`);

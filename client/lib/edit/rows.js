@@ -1,6 +1,3 @@
-// rows — the house row builders (name span, control, readout). They own layout and wiring, never state: state lives in
-// the table the caller hands in, so "reset" is write-then-repaint everywhere.
-
 const mk = (tag, className, cssText) => {
   const n = document.createElement(tag);
   if (className) n.className = className;
@@ -8,7 +5,6 @@ const mk = (tag, className, cssText) => {
   return n;
 };
 
-/** The house <select> skin. */
 export const SELECT_CSS = 'font:11px var(--font); background:rgba(4,14,20,.9); '
   + 'color:var(--fg); border:1px solid var(--edge); border-radius:5px; padding:5px;';
 
@@ -21,20 +17,20 @@ export const SELECT_CSS = 'font:11px var(--font); background:rgba(4,14,20,.9); '
  *    fmt(k, v) — readout text (default String(v))
  *    label(k)  — row name (default the key itself)
  *    onSet(k)  — called after every write (live retune hooks)
- *    vW        — the value column's width (nmW is accepted but unused: the label width is CSS's)
+ *    vW        — the value column's width (the label column's is CSS's: index.html's row rule)
  *  Returns { el, repaint } — repaint re-reads the table into fresh rows, which
  *  is the whole reset story: write the defaults, call repaint. */
 export function sliderTable(fields, obj, {
   get = (k) => obj[k], set = (k, v) => { obj[k] = v; },
   fmt = (k, v) => String(v), label = (k) => k, onSet = null,
-  nmW = '54px', vW = '44px',
+  vW = '44px',
 } = {}) {
   const el = mk('div', null, 'display:flex;flex-direction:column;gap:3px');
   const repaint = () => {
     el.textContent = '';
     for (const [f, lo, hi, st] of fields) {
       if (get(f) === undefined) continue;
-      const wrap = mk('div', 'row wide');   // THE ROW RULE (index.html): a label column, then the control column
+      const wrap = mk('div', 'row wide');
       const nm = mk('span', 'nm');
       nm.textContent = label(f);
       const sl = mk('input');
@@ -55,7 +51,6 @@ export function sliderTable(fields, obj, {
 
 /** A labelled checkbox row. get/set keep the state in the caller's table. */
 export function checkRow(labelText, get, set, { className = 'row' } = {}) {
-  // a <label>, so a click on the words toggles it
   const wrap = mk('label', className === 'row' ? 'row wide' : className);
   const cb = mk('input');
   cb.type = 'checkbox';
@@ -86,7 +81,6 @@ export function selectRow(labelText, options, value, onChange) {
   return { row, select: sel };
 }
 
-/** A button. */
 export function btn(labelText, fn, cssText = '') {
   const b = mk('button', null, cssText);
   b.textContent = labelText;
@@ -101,7 +95,6 @@ export function btnRow(...buttons) {
   return wrap;
 }
 
-/** The '— section —' divider the tuning panels stack between families. */
 export function sectionHead(text) {
   const h = mk('div', 'row', 'margin-top:6px;opacity:.75');
   h.textContent = `— ${text} —`;

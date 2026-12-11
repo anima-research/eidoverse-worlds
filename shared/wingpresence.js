@@ -1,6 +1,3 @@
-// wingpresence — folded wings as a NAMED POSE on the presence packet: `poses: [names]`, each resolved by the receiving
-// rig (never rig-specific quaternions on the wire). The old boolean `wingsFolded` is still read, never written.
-
 export const WINGS_FOLDED = 'wings-folded';
 /** A pose name on the wire: the animation library's and the rigs' grammar (shared/grab.js ANIM_RE). */
 export const POSE_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/;

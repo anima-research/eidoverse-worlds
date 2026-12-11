@@ -1,4 +1,4 @@
-// test/protocol/physlive-check.ts — physics as the RUNNING server holds it, and as a client folds it (design 20 on the client).
+// test/protocol/physlive-check.ts — physics as the RUNNING server holds it, and as a client folds it.
 // phys-check.ts runs the authority over the lab catalogue's colliders (simFold's default MODELS); the live server passes
 // simModels {} (geometry enters the sim only through the log, Covenant III), so a suite that only ever ran the lab
 // configuration never saw what a real world does. usage: bun test/protocol/physlive-check.ts
@@ -48,7 +48,7 @@ function playground(clock = "pinned") {
   call("rowan", "create-world", { title: "pg" });
   call("rowan", "set", { id: "@world", component: "physics-engine", value: ENG });
   call("rowan", "create", { id: "table-1", model: "table", place: { at: [0, 4] } });
-  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
   call("rowan", "move", { to: [0, 0, -0.5] });
   return x;
 }
@@ -99,7 +99,7 @@ function playground(clock = "pinned") {
 {
   const { call, w, L, walk } = playground();
   call("vic", "move", { to: [0, 0, -3] });
-  call("rowan", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+  call("rowan", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   ok(code(call("rowan", "punt", { id: "table-1" })) === "not-dynamic", "K1 a static thing can't be punted");
   ok(code(call("vic", "punt", { id: "ball" })) === "out-of-reach", "K2 punting needs the thing at your feet");
   const p = call("rowan", "punt", { id: "ball", power: 4 });
@@ -141,9 +141,9 @@ function playground(clock = "pinned") {
   call("rowan", "put", { id: "ball" }, 100);
   const b3 = w.state().entities.ball.c.transform.pos;
   walk("rowan", [b3[0], 0, b3[2] - 0.4]); walk("vic", [b3[0] + 0.4, 0, b3[2]]);
-  call("rowan", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+  call("rowan", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   ok(call("rowan", "punt", { id: "ball", v: [0, 3, 0] }).ok, "K16 rowan pops it straight up");
-  ok(code(call("vic", "punt", { id: "ball" }, 20)) === "rights", "K17 a visitor can't volley a builder's ball in the air either (physics.who)");
+  ok(code(call("vic", "punt", { id: "ball" }, 20)) === "rights", "K17 a basic-role participant can't volley a builder's ball in the air either (physics.who)");
   // a lock on what it rests on binds a punt, as it binds a grab
   call("rowan", "create", { id: "tb2", model: "table", place: { at: [6, 6] } });
   call("rowan", "create", { id: "b2", model: "ball", components: { physics: { kind: "dynamic" } }, place: { on: "tb2" } });
@@ -179,7 +179,7 @@ function playground(clock = "pinned") {
   call("rowan", "create", { id: "wall-w", model: "wall", place: { at: [0, 1.5] } });
   const n0 = L().length;
   { const r = call("rowan", "move", { to: [0, 0, 10] }); ok(code(r) === "too-fast", "W1 a step too far is refused", r); }
-  { const r = call("rowan", "move", { to: [0, 0, 3] }); ok(code(r) === "solid", "W2 a step through the table is refused", r); }
+  { const r = call("rowan", "move", { to: [0, 0, 3] }); ok(code(r) === "solid" && r.refused?.blocker === "wall-w", "W2 a step through the wall is refused, naming it", r); }   // wall-w stands between (G4-152)
   ok(L().length === n0, "W3 …and neither refusal is written to the log (a person's client sends steps several times a second)", L().slice(n0).map((e) => [e.kind, e.verb, e.body?.refused]));
   const x = live(); x.call("rowan", "create-world", { title: "w" }); x.call("rowan", "create", { id: "wall", model: "wall", place: { at: [0, 0] } });
   const n1 = x.L().length;

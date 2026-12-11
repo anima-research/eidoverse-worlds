@@ -1,21 +1,8 @@
-// people — who someone is here and what you may do to them.
-//
-// One function decides the menu: personActions(me, them) in shared/protocol/roles.js. A member sees "Mention" plus
-// the consent rows (consentItems); when rank alone hides the rest, one dim line says so. This file draws the menu
-// on three surfaces; the authority decides every act again (the menu is a courtesy, never the gate):
-//   desktop  right-click a row in Chat › People, or the ⋯ on a nameplate card: the house context menu; an act with
-//            choices (how long, which channels, why) opens one small centred card
-//   phone    long-press a row (500 ms, a haptic pulse where the device has one), or the card's ⋯: a bottom sheet at full
-//            width (the people column is 72–260 px), with large chips and no free text required
-//   VR       no popups and no long-presses in a headset (audiopanel.js): a trigger on a row expands an inline strip of
-//            rows under it, choices are rows of chips, and kick and ban take a second trigger on a "confirm" row
-// The role ▸ submenu lists the roles you may give (grantableRoles: ranked below yours, with only permissions you hold).
-// The badge: none for a member, "guest" for someone without an account, else the role's name (badgeOf).
 import { CONFIG, bus, report } from '../base.js';
 import { net, identities, guests, sendRequest, replica } from '../net.js';
 import { contextMenu, closeContextMenu } from '../edit/fieldpanels.js';
 import * as R from '../../../shared/protocol/roles.js';
-import { plainRefusal } from '../../../shared/protocol/refusal.js';   // the door's words, its fix and names
+import { plainRefusal } from '../../../shared/protocol/refusal.js';
 import { listOf, setListed, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
 import { moderatorHeader } from './chat.js';
 
@@ -28,16 +15,15 @@ const wc = () => replica.st?.entities?.['@world']?.c ?? {};
 export function personOf(display) {
   const me = display === CONFIG.name;
   if (me) { const r = net.myRights ?? {};
-    return { display, me, id: net.you ?? null, anon: !!r.guest, role: r.role ?? 'member', name: r.roleName ?? r.role, rank: r.rank ?? 0, permissions: r.permissions ?? [], muted: !!r.muted }; }
+    return { display, me, id: net.you ?? null, anon: !!r.guest, role: r.role ?? 'basic', name: r.roleName ?? r.role, rank: r.rank ?? 0, permissions: r.permissions ?? [], muted: !!r.muted }; }
   const id = identities.get(display) ?? null, anon = guests.has(display);
-  const e = id ? R.effectiveOf(wc(), id, { anon }) : { role: 'member', name: 'Member', rank: 0, permissions: [] };
+  const e = id ? R.effectiveOf(wc(), id, { anon }) : { role: 'basic', name: 'Basic', rank: 0, permissions: [] };
   return { display, me: false, id, anon, ...e, muted: !!(id && net.modMuted?.[id]) };
 }
 export const myself = () => personOf(CONFIG.name);
-/** The items the menu shows for this person (pure: roles.js personActions). */
 function menuFor(display) {
   const me = myself(), them = personOf(display);
-  if (!them.id && !them.me) return [{ id: 'mention', label: 'Mention' }];   // not known to the authority yet (an old client)
+  if (!them.id && !them.me) return [{ id: 'mention', label: 'Mention' }];
   const items = R.personActions(me, them, { muted: them.muted });
   if (them.me) return items;
   return [...items, ...consentItems(them.id)];
@@ -46,8 +32,6 @@ export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(displa
   return b ? `<span class="who-badge" data-tone="${b.tone}">${esc(b.text)}</span>` : ''; };
 export const isPhone = () => (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches) || innerWidth <= 600;
 
-// ---------------------------------------------------------------- the acts
-// One duration list for every act, cut to each act's limit (roles.js: a mute lasts at most 7 days; a kick has no length).
 const DURATIONS = [[10, '10 min'], [60, '1 hour'], [1440, '1 day'], [10080, '7 days'], [43200, '30 days']];
 const LIMIT = { mute: [5, 10080], ban: [1440, Infinity] };
 const PRESETS = Object.fromEntries(Object.entries(LIMIT).map(([v, [lo, hi]]) => [v, DURATIONS.filter(([m]) => m >= lo && m <= hi)]));
@@ -74,14 +58,13 @@ export function act(item, display, surface = 'card') {
   }
 }
 
-// ---------------------------------------------------------------- the menu, per surface
 /** Desktop: the house context menu at (x, y). */
 export function menuAt(display, x, y) {
   const items = menuFor(display);
   contextMenu(x, y, items.map((it) => ({ k: it.id, label: it.label, ...(it.dim ? { title: it.label } : {}), ...(it.danger || ['kick', 'ban'].includes(it.id) ? { danger: true } : {}) })),
     (k) => { if (k !== 'rank-line') act(k, display, 'card'); });
   const m = document.querySelector('.sp-ctx'); m?.setAttribute('data-person', display);
-  for (const b of m?.querySelectorAll('.sp-ctx-item') ?? []) if (b.textContent.startsWith("they're")) { b.classList.add('dim'); b.disabled = true; }
+  const bs = m?.querySelectorAll('.sp-ctx-item') ?? []; items.forEach((it, i) => { if (it.id === 'rank-line' && bs[i]) { bs[i].classList.add('dim'); bs[i].disabled = true; } });
   const head = document.createElement('div'); head.className = 'sp-ctx-head'; head.textContent = display; m?.prepend(head);
   return m;
 }
@@ -96,10 +79,9 @@ export function sheetFor(display) {
     b.onclick = () => { if (!sh.armed) return; if (!VERB[it.id] && it.id !== 'role') closeSheet(); act(it.id, display, 'sheet'); };
     sh.body.append(b);
   }
-  // the press that opened the sheet is still down; rows act only after a fresh press that starts inside the sheet
   sh.armed = false;
   sh.root.hidden = false; requestAnimationFrame(() => sh.root.classList.add('open'));
-  try { navigator.vibrate?.(15); } catch { /* no haptics */ }
+  try { navigator.vibrate?.(15); } catch { }
   return sh.root;
 }
 /** VR (and any surface without popups): an inline strip of rows in `host` (under the person's row). */
@@ -127,11 +109,9 @@ function sheet() {
 }
 function closeSheet() { if (!sh) return; sh.root.classList.remove('open'); sh.root.hidden = true; }
 
-// ---------------------------------------------------------------- the role ▸ submenu
 function roleMenu(display, surface) {
   const me = myself(), them = personOf(display);
   const roles = R.grantableRoles(wc(), me).filter((r) => r.id !== 'none');
-  // merge when the entry exists: the role menu must not wipe the person's exceptions/note
   const pick = (rid) => run('set', { id: '@world', component: `roles:${them.id}`, value: { role: rid }, ...(wc()[`roles:${them.id}`] ? { merge: true } : {}) }, `make ${display} ${rid}`);
   const items = [...roles.map((r) => ({ k: r.id, label: `${r.id === them.role ? '✓ ' : ''}${r.name}` })), ...(R.isOwner(me) || me.permissions.includes('grantRoles') ? [{ k: '::can', label: 'Exceptions…' }] : [])];
   const choose = (k) => (k === '::can' ? openCanForm(display, surface) : pick(k));
@@ -142,8 +122,6 @@ function roleMenu(display, surface) {
   for (const it of items) { const b = document.createElement('button'); b.type = 'button'; b.className = 'pm-row'; b.textContent = it.label; b.onclick = (e) => { e.stopPropagation(); if (surface === 'sheet') closeSheet(); choose(it.k); }; host.append(b); }
 }
 
-// ---------------------------------------------------------------- my lists, per person
-// Always allow / Never allow / Default per person (by identity, ✓ on the current one) → consent.js lists; consentsync sends.
 const LIST_ITEMS = [['consent-allow', 'allow', 'Always allow'], ['consent-block', 'block', 'Never allow'], ['consent-default', null, 'Default']];
 function consentItems(id) {
   const now = listOf(id);
@@ -159,11 +137,8 @@ function listPerson(item, display) {
   return changed;
 }
 
-// ---------------------------------------------------------------- the one form (warn, mute, kick, ban)
 let card = null;
 function closeCard() { card?.remove(); card = null; }
-/** The form: who (name + identity, small: homoglyphs), how long (preset chips), channels (mute), why (chips + text),
- *  confirm. In a strip (VR), kick/ban confirm with a second press on a confirm row. */
 function openForm(verb, display, surface = 'card') {
   const them = personOf(display), me = myself();
   const st = { len: (PRESETS[verb] ?? [])[0]?.[0], forever: false, ch: new Set(['voice', 'chat']), reason: '', why: '' };
@@ -195,7 +170,7 @@ function openForm(verb, display, surface = 'card') {
     e.stopPropagation();
     const reason = [st.reason, st.why.trim()].filter(Boolean).join(': ');
     if (verb === 'warn' && !reason) { go.textContent = 'say why first'; return; }
-    if (strip && ['kick', 'ban'].includes(verb) && !armed) { armed = true; go.textContent = `confirm: ${VERB[verb].toLowerCase()} ${display}`; go.classList.add('armed'); return; }   // VR: a second trigger, never a centred dialog
+    if (strip && ['kick', 'ban'].includes(verb) && !armed) { armed = true; go.textContent = `confirm: ${VERB[verb].toLowerCase()} ${display}`; go.classList.add('armed'); return; }
     const args = { who: them.id, ...(reason ? { reason } : {}) };
     if (verb === 'mute') Object.assign(args, { minutes: st.len, channels: [...st.ch] });
     if (verb === 'ban' && !st.forever) args.days = st.len / 1440;
@@ -206,11 +181,10 @@ function openForm(verb, display, surface = 'card') {
   if (surface === 'card') { closeCard(); card = document.createElement('div'); card.id = 'person-form'; const c = document.createElement('div'); c.className = 'pm-card panel'; c.setAttribute('role', 'dialog'); c.append(host); card.append(c);
     card.addEventListener('pointerdown', (e) => { if (e.target === card) closeCard(); }); card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeCard(); } });
     document.body.append(card); go.focus(); }
-  else if (surface === 'sheet') { const s2 = sheet(); s2.title.textContent = ''; s2.body.innerHTML = ''; s2.body.append(host); s2.root.hidden = false; s2.root.classList.add('open'); }   // the form names them itself
+  else if (surface === 'sheet') { const s2 = sheet(); s2.title.textContent = ''; s2.body.innerHTML = ''; s2.body.append(host); s2.root.hidden = false; s2.root.classList.add('open'); }
   else { surface.strip.innerHTML = ''; surface.strip.append(host); }
   return host;
 }
-/** Exceptions… (per-person can): one toggle per permission, three states (role's own / on / off). Owners and grantRoles. */
 function openCanForm(display, surface) {
   const them = personOf(display); const cur = wc()[`roles:${them.id}`]?.can ?? {};
   const host = document.createElement('div'); host.className = 'pm-form';
@@ -224,7 +198,6 @@ function openCanForm(display, surface) {
     r.append(l, sel); host.append(r);
   }
   const b = document.createElement('button'); b.type = 'button'; b.className = 'pm-go'; b.textContent = 'Save';
-  // an existing entry is patched (its note stays); someone on the default role gets an entry naming their role
   const has = !!wc()[`roles:${them.id}`];
   // a merge keeps keys it isn't sent (RFC 7396): an exception set back to "as the role" goes as null, which removes it
   b.onclick = async () => { const cleared = Object.fromEntries(Object.keys(cur).filter((k) => !(k in st)).map((k) => [k, null]));
@@ -236,7 +209,6 @@ function openCanForm(display, surface) {
   else { surface.strip.innerHTML = ''; surface.strip.append(host); }
 }
 
-// a warning is a notice you dismiss: the house centred card, or in a headset the XR quad (xrask.js)
 bus.on('warned', (m) => { import('../xr/xrask.js').then(({ xrActive, chooseXR }) => (xrActive()
   ? chooseXR({ title: moderatorHeader(CONFIG.world), body: `${m.by} warned you: ${String(m.reason ?? '')}`, choices: [{ v: 'ok', label: 'I understand' }], cancel: 'ok' })
   : import('../edit/confirmcenter.js').then(({ confirmCenter }) => confirmCenter({ title: moderatorHeader(CONFIG.world), body: `${m.by} warned you: ${String(m.reason ?? '')}`, ok: 'I understand', cancel: 'Close' })))).catch((e) => report('warned', e)); });

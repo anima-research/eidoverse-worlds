@@ -1,17 +1,11 @@
-// server/worldlog.ts — a world's log as this server holds it: the authority over the world's directory. World (server/world.ts)
-// holds one WorldLog. Every write is a request through the authority (shared/protocol/authority.js); request() is the one
-// door for a person's write, and the authority's own clocks (tick, settle, expire-roles) enter through their methods below.
-// Every client folds the log itself: a joiner adopts the authority's snapshot (clientSnapshot) and folds the raw entries it is
-// sent as {type: "log"}. `state` is the view of the fold (shared/protocol/view.js) plus the chat window, for this server's own
-// readers. Chat lines (say entries) are numbered seq × 1000.
 import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
-import { WORLDS_DIR, STATE_CACHE_EVERY, SIM_CHECKPOINT_EVERY, RATE_POLICY } from "./config.ts";
+import { WORLDS_DIR, STATE_CACHE_EVERY, SIM_CHECKPOINT_EVERY, RATE_POLICY, FORK_MAX_BYTES } from "./config.ts";
 import { directoryFor } from "./directory.ts";
 import { mkdirDurable, replaceDurable, syncDir, syncFile, syncTree } from "./durable.ts";
-import { forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, actIndexOf, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives } from "../shared/protocol/authority.js";
-import { authorityTime } from "./readmeter.ts";
+import { WORK_BUDGET, forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, actIndexOf, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives } from "../shared/protocol/authority.js";
+import { authorityTime, METER_SCALE } from "./readmeter.ts";
 import { txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
 import { clientSnapshotOf, spokenOf } from "../shared/protocol/replica.js";
 import { viewState, idOut } from "../shared/protocol/view.js";
@@ -25,7 +19,6 @@ type Any = any;
 /** One chat line as this server's readers hold it (the chat window, history pages, the attest lookup): a say entry
  *  numbered seq × 1000, its actor a display name. */
 export type ChatLine = { seq: number; ts: number; actor: string; verb: "say"; args: { text: string; to?: string; spoken?: boolean; utt?: number; t0?: number } };
-/** The view of the fold (shared/protocol/view.js viewState) plus the chat window. */
 export type WorldView = { entities: Record<string, Any>; terrain: Any; terrainFeatures: Record<string, Any>; terrainTiles: Record<string, number[]>; grass: Any; sky: Any; assets: Any[]; recentChat: Any[]; chatTotal: number; roles: Record<string, Any>; bans: Record<string, Any> };
 
 /** An entry as clients are sent it: without the chain fields (world, head, sig) and an act/say body's salt, which nothing
@@ -36,13 +29,11 @@ export function wireEntry(e: Any) {
   if ((rest.kind === "say" || rest.kind === "request") && rest.body && typeof rest.body === "object" && !Array.isArray(rest.body) && "salt" in rest.body) { const { salt: _t, ...b } = rest.body; rest.body = b; }
   return rest;
 }
-/** Does this world's directory hold a log? (Decided once, when the world is first opened.) */
 export function isWorldSaved(name: string): boolean { const d = path.join(WORLDS_DIR, name); return isWorldDir(d) && !isSwapUnfinished(d); }
 
-/** What a WorldLog needs from the World around it (injected: this file never imports world.ts). */
 export type LogHost = {
-  broadcast(msg: unknown): void;           // every client in the world
-  rightsChanged(): void;                   // tell every client its rights again
+  broadcast(msg: unknown): void;
+  rightsChanged(): void;
   debug(kind: string, detail: Record<string, unknown>): void;
   /** who is here (embodied, not spectating): their identity and last known position. Scripts' timers sleep when this
    *  is empty (an `always` timer excepted), and world.near(r) reads it */
@@ -63,7 +54,6 @@ export type LogHost = {
  *  when the connection changed under the request; when the door, the role or operator status changed, sending again from
  *  a new connection meets the same answer. */
 export function recheckFix(reason: string): string {
-  // operator status granted while it waited: sending again is decided anew, as a role change is
   if (/became a server operator/.test(reason)) return "send it again if you still mean it, as the operator this account is now";
   if (/door no longer lets|operator status changed|needs a server operator/.test(reason)) return "sending it again won't change this: what this account may do here changed";
   if (/role here changed/.test(reason)) return "send it again if you still mean it, under your role as it is now";
@@ -73,31 +63,22 @@ export function recheckFix(reason: string): string {
 export class WorldLog {
   name: string;
   live: Any;
-  /** The view of the fold + the chat window (the readers above). Rebuilt lazily by its next reader after a write. */
   private _state!: WorldView;
   get state(): WorldView { if (this.stale) this.freshen(); return this._state; }
   /** the last 256 says (the attest handler's lookup: a voice leg's receipt names one by seq) */
   recentSays: ChatLine[] = [];
   poses: Record<string, unknown> = {};
-  /** The chat lines, newest last (readHistory's source; the log itself is the authority's `history`). */
   private hist: ChatLine[] = [];
   private dir: string;
   private posesPath: string;
   private host: LogHost | null = null;
-  /** counters, for /tick-style inspection and the tests */
   stats = { requests: 0, writes: 0 };
-  /** Set by World.resetWorld before the fresh log takes this one's place: a request that was awaiting warm() must not
-   *  append the old world's line into the new world's file. */
   retired = false;
-  /** what a write to a retired log is answered (a reset's own retire: RESET; a reset that failed partway: HALF_RESET) */
   private retiredAs: Any = WorldLog.RESET;
   retire(as: Any = WorldLog.RESET) { this.retired = true; this.retiredAs = as; }
   private static RESET = { ok: false, refused: { code: "reset", reason: "this world was reset while the request waited; it is a new world now", fix: "reload, then send it again" } };
-  /** A reset that failed after the old log was moved aside: this log takes no writes, since appendDurable
-   *  opens by path and would start a new world.jsonl holding only what came after (a broken chain on disk). */
   static HALF_RESET = { ok: false, refused: { code: "reset", reason: "this world's reset failed partway and its log was moved aside, so this world takes no writes until the server's operator puts it back",
     fix: "sending it again won't change that; the world's senior owner may reset it again, which is safe: it finishes the erase, and the old log stays in the archive the first attempt made" } };
-  /** every actor this log names (opaque ids): clients are sent their display names, from the directory (§2.3) */
   private actors = new Set<string>();
   private names(ids: Iterable<string>) { return directoryFor(WORLDS_DIR).names(ids); }
 
@@ -105,37 +86,27 @@ export class WorldLog {
     this.name = name;
     this.dir = path.join(WORLDS_DIR, name);
     this.posesPath = path.join(this.dir, "poses.json");
-    // a host that can't say when someone arrived (none attached yet) hides every say: a floor at the head (fail closed)
-    this.live = openLive(this.dir, name, { catalogue: ENGINE_CATALOGUE, rate: RATE_POLICY, present: () => this.host?.present?.() ?? [],
+    this.live = openLive(this.dir, name, { catalogue: ENGINE_CATALOGUE, rate: RATE_POLICY, workClockMs: WORK_BUDGET.ms * METER_SCALE, present: () => this.host?.present?.() ?? [],
       sayFloor: (a: string) => (this.host?.sayFloor ? this.host.sayFloor(a) : Infinity),
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });
-    for (const a of this.live.actors()) this.actors.add(a);   // the host's index (livehost.ts): never a scan of the prefix
-    // a world opened after a crash: what was held when the host stopped is settled now (nobody is connected yet), and
-    // logged, so a joiner's cut already has it back in the world (authority.js settleOrphans)
+    for (const a of this.live.actors()) this.actors.add(a);
     try { const settled = settleOrphans(this.live, []); if (settled.length) console.log(`[world:${name}] settled ${settled.length} hold(s) left from before the restart: ${JSON.stringify(settled).slice(0, 300)}`); }
     catch (err) { console.error(`[world:${name}] settling orphaned holds`, err); }
-    // a world this server can't sign for loads and reads; the authority refuses its writes (custody): said once at load
     if (this.live.exists && this.live.custody()?.sign && this.live.custody().sequencer() !== this.live.entries[0]?.body?.sequencer) {
       const why = "this server doesn't hold the key that signs this world"; console.warn(`[world:${name}] this server can't sign for this world (custody): ${why}`);
       this.loadNotes = [{ skipped: "custody", why }]; }
     const st = this.live.state();
     if (st.status !== "ok") console.warn(`[world:${name}] log folds to '${st.status}': the authority will refuse writes`);
-    // §12: a value stripped to its commit that no purge names: the log was changed outside the purge rule. Said, not enforced:
-    // the value reads as unknown, and writes go on
     const altered = (st.diagnostics ?? []).filter(([, c]: Any) => c === "commitment-unredacted");
     if (altered.length) console.warn(`[world:${name}] log was changed outside its purge rule at line(s) ${altered.map(([q]: Any) => q).join(", ")} (a value stripped to its commit, no purge naming it): it reads as unknown. The operator can, with the world closed, restore those lines from a backup of the log and reopen it (each restored whole keeps its commit, so later lines still verify)`);
     this._state = this.view();
-    // chat: the last 40 says, through the window's own rule; chatTotal counts every line ever said here
     const says: number[] = this.live.saySeqs();
     if (this._state) this._state.chatTotal = Math.max(0, says.length - 40);
     for (const q of says.slice(-40)) this.hearSay(this.live.entries[q]);
-    if (fs.existsSync(this.posesPath)) { try { this.poses = JSON.parse(fs.readFileSync(this.posesPath, "utf8")); } catch { /* corrupt = fresh */ } }
-    // standing models, measured for the authority; a request waits for them (one decided before they were sized would
-    // be logged for good)
+    if (fs.existsSync(this.posesPath)) { try { this.poses = JSON.parse(fs.readFileSync(this.posesPath, "utf8")); } catch { } }
     this.standing = warm(Object.values(st.entities ?? {}).map((e: Any) => e.c.model)).catch(() => {});
   }
-  /** what the load found (a world this server can't sign for), said to the flight recorder when a world attaches */
   private loadNotes: Record<string, unknown>[] = [];
   private standing: Promise<unknown> = Promise.resolve();
   attach(host: LogHost) { this.host = host; for (const n of this.loadNotes) host.debug("custody", n); }
@@ -143,7 +114,6 @@ export class WorldLog {
   private view(): WorldView {
     return viewState(this.live.state(), { recentChat: this._state?.recentChat ?? [], chatTotal: this._state?.chatTotal ?? 0 }) as WorldView;
   }
-  /** One say entry: into the chat window and readHistory, as {seq: seq × 1000, …}. */
   private sayLine(e: Any): ChatLine {
     const who = (x: string) => directoryFor(WORLDS_DIR).nameOf(x) ?? idOut(x);
     return { seq: e.seq * 1000, ts: e.ts, actor: who(String(e.actor)), verb: "say", args: { text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: who(String(e.body.to)) } : {}), ...spokenOf(e.body) } } as ChatLine;
@@ -153,7 +123,6 @@ export class WorldLog {
     hear(this._state, { actor: line.actor, text: (line.args as Any).text, ts: line.ts, seq: line.seq });
     this.record(line);
   }
-  /** Write the fold cache if it is behind (server/statecache.ts): a clean shutdown calls it. */
   saveStateCache() { if (!this.retired) this.live.saveCache?.(); }
   /** A clean shutdown: a sim checkpoint when the engine's tail is a tenth of SIM_CHECKPOINT_EVERY or more (so the next boot
    *  replays little), before saveStateCache (which then covers it). Never throws: the log is already whole without it. */
@@ -202,14 +171,10 @@ export class WorldLog {
     if (r && typeof r === "object") authorityTime.set(r, performance.now() - t0);
     return r;
   }
-  /** After a request (returned or thrown): publish what reached the log, the holds if they changed, the inbox. A publish
-   *  that fails is logged, never turned into the request's outcome (its lines are durable whatever a socket did). */
   private publish(from: number, held: string) {
     try { if (this.live.entries.length > from) this.afterWrite(from); } catch (err) { console.error(`[world:${this.name}] publishing seq ${from}… failed`, err); }
     try { if (this.holdsKey() !== held) this.host?.broadcast({ type: "holds", world: this.name, holds: this.holds() }); this.forwardInbox(); }
     catch (err) { console.error(`[world:${this.name}] holds/inbox after a request failed`, err); }
-    // a request may have closed someone's table (a gate shut, someone blocked): what rests on them is held to it now,
-    // not at the reacher's next packet
     try { this.host?.regateReaches?.(); } catch (err) { console.error(`[world:${this.name}] re-gating reaches after a request failed`, err); }
   }
   /** A server operator's recorded repair (authority.js operatorRepair: @world's roles/access/default-role/role-defs, unban;
@@ -222,7 +187,7 @@ export class WorldLog {
     let r: Any = null; let threw: unknown = null;
     try { r = authorityOperatorRepair(live, actor, verb, args); }
     catch (err) { threw = err ?? new Error("the repair threw"); }
-    finally { this.publish(from, held); }   // the same transaction as requestSync: what reached the log is published
+    finally { this.publish(from, held); }
     const o = txnOutcome(live, from, { threw: threw !== null, error: threw, refused: !!r && typeof r === "object" && r.ok === false, wedgedBefore });
     if (threw !== null) { console.error(`[world:${this.name}] operator repair ${verb.slice(0, 32)} threw (${o.outcome}):`, threw); return txnRefusal(o); }
     if (r && typeof r === "object") r.txn = o.outcome;
@@ -248,30 +213,25 @@ export class WorldLog {
     if (this.retired) return false;
     return reachLetGo(this.live, from, aimed);
   }
-  /** per person: the `n` of the last message forwarded (authority.js inboxPush numbers each one, and the count outlives the
-   *  200 cap and an `inbox` drain), so a queue that is full, or was emptied, still forwards what is new (not the array's
-   *  length, which sticks at 200) */
   private inboxSent = new Map<string, number>();
-  /** The authority's body inbox (acts delivered, revocations, refused reaches, a seat let go: PROTOCOL §5) reaches its person: what's new since we
-   *  last sent is pushed to their socket as {type: "body-inbox", messages}. The inbox itself is left as the authority keeps it, so `inbox` still answers an agent that polls. */
   private forwardInbox() {
     const box = this.live.presence?.inbox as Record<string, { n?: number }[]> | undefined; if (!box || !this.host?.toActor) return;
     for (const [who, msgs] of Object.entries(box)) {
       const sent = this.inboxSent.get(who) ?? 0; const fresh = msgs.filter((m) => (m?.n ?? 0) > sent); if (!fresh.length) continue;
       if (this.host.toActor(who, { type: "body-inbox", world: this.name, messages: fresh })) this.inboxSent.set(who, fresh[fresh.length - 1].n ?? sent);
     }
-    for (const who of this.inboxSent.keys()) if (!box[who]) this.inboxSent.delete(who);   // drained by `inbox`: what comes next is all new
+    for (const who of this.inboxSent.keys()) if (!box[who]) this.inboxSent.delete(who);
   }
-  /** Who holds what (the authority's presence plane, design 20 P2): {id: {by}}. Never logged; every client draws a held thing
-   *  in its holder's hand, so it is sent whenever it changes, and in every join cut. */
+  /** Who holds what (the authority's presence plane): {id: {by, hand?, grip? or offset?, second?}} (shared/grab.js
+   *  holdWire). Never logged; every client draws a held thing in its holder's hand, so it is sent whenever it changes,
+   *  and in every join cut. */
   holds(): Record<string, { by: string }> {
     const out: Record<string, { by: string }> = {};
-    // the hold record (shared/grab.js holdWire): by, hand, grip or offset, second: every client draws it from these
     for (const [id, h] of Object.entries(this.live.presence.holds ?? {}) as [string, Any][]) out[id] = holdWire(h) as { by: string };
     return out;
   }
   private holdsKey() { return JSON.stringify(this.holds()); }
-  /** A person's last connection left (not a takeover): what they held is dropped into the world (orphans, 18a), and the
+  /** A person's last connection left (not a takeover): what they held is dropped into the world, and the
    *  authority forgets their body. Their tracked body, if any, is all `leave` needs. */
   departed(actor: string) {
     if (!this.live.presence.bodies?.[actor]) return;
@@ -294,7 +254,6 @@ export class WorldLog {
     try { ended = authorityExpireRoles(this.live); } finally { if (this.live.entries.length > from) this.afterWrite(from); }
     return ended;
   }
-  /** The engine's heartbeat (server.ts `physics`): rests log at tick cadence with nobody asking, so requests no longer carry the settling. */
   settle() {
     if (this.retired) return;
     if (this.live.state().status !== "ok") return;
@@ -302,33 +261,27 @@ export class WorldLog {
     try { authoritySettle(this.live); authorityDrives(this.live); }
     finally { if (this.live.entries.length > from) this.afterWrite(from); if (this.holdsKey() !== held) this.host?.broadcast({ type: "holds", world: this.name, holds: this.holds() }); }
   }
-  /** Someone arrived or left: scripts that listen for enter / leave hear it (by their identity). */
   presenceScripts(kind: "enter" | "leave", who: string) {
     if (this.retired) return;
     if (this.live.state().status !== "ok") return;
     const from = this.live.entries.length;
     try { presenceEvent(this.live, kind, who); } finally { if (this.live.entries.length > from) this.afterWrite(from); }
   }
-  /** The authority's status view of every script here (debug panel, world_debug {behaviors}). */
   scriptsView(id?: string, floor: number | null = null) { return scriptsView(this.live, id, floor); }
 
-  /** Send what the authority just wrote: the raw entries, to every client (they all fold the log). Chat lines go into the
-   *  window; the view goes stale for its next reader; a role change re-sends everyone's rights. */
   private stale = false;
   private afterWrite(from: number) {
     this.stats.writes++;
     const fresh = this.live.entries.slice(from);
     const newActors = [...new Set(fresh.map((e: Any) => e?.actor).filter((a: Any) => typeof a === "string" && !this.actors.has(a)))] as string[];
     newActors.forEach((a) => this.actors.add(a));
-    // a role written for someone who never acted here: clients need their name too, or the narration says "made u-…"
     const named = new Set<string>(newActors);
-    for (const e of fresh) { if (e?.kind !== "change") continue; let ops: Any[] = []; try { ops = opsOf(e); } catch { /* malformed: nothing to name */ }
+    for (const e of fresh) { if (e?.kind !== "change") continue; let ops: Any[] = []; try { ops = opsOf(e); } catch { }
       for (const o of ops) if (o?.id === "@world" && String(o.comp ?? "").startsWith("roles:")) named.add(String(o.comp).slice(6)); }
     const msg = { type: "log", world: this.name, from, entries: fresh.map(wireEntry), ...(named.size ? { names: this.names(named) } : {}) };
     this.host?.broadcast(msg);
     for (const e of fresh) if (e?.kind === "say") this.hearSay(e);
     this.stale = true;
-    // anything that can change what someone may do: a role, the definitions, the default role, access
     const roles = (e: Any) => { try { return e?.kind === "change" && opsOf(e).some((o: Any) => o.id === "@world" && (String(o.comp ?? "").startsWith("roles:") || ["role-defs", "default-role", "access"].includes(o.comp))); } catch { return false; } };
     if (fresh.some(roles)) this.host?.rightsChanged();
   }
@@ -337,26 +290,24 @@ export class WorldLog {
     if (e.verb === "say") { this.recentSays.push(e); if (this.recentSays.length > 256) this.recentSays.shift(); }
   }
 
-  // ---- what the World and server.ts read ----
   /** A page of chat history, paged back from `before`, each page oldest first (the whole log is in memory: every line ever said here). `floor`:
-   *  speech is arrival-only, so a say at or below this log seq isn't read back (null = an admin: every say). */
+   *  speech is arrival-only, so a say at or below this log seq isn't read back (null = an admin: every say). `floored` is true
+   *  when this reader can't read speech from before they arrived. It is the same on every page, so it says nothing about what
+   *  was said before then. */
   readHistory({ before = Infinity, after = -Infinity, limit = 50, verbs = null as Set<string> | null, floor = Infinity as number | null }) {
-    // the whole log is in memory (live.entries): page back through every chat line ever said, not the ones heard since load
-    if (verbs && !verbs.has("say")) return { entries: [], oldestSeq: null, hasMore: false };
-    const out: ChatLine[] = []; let more = false; const E = this.live.entries, S: number[] = this.live.saySeqs();   // every say's seq (livehost.ts)
+    if (verbs && !verbs.has("say")) return { entries: [], oldestSeq: null, hasMore: false, floored: floor !== null };
+    const out: ChatLine[] = []; let more = false; const E = this.live.entries, S: number[] = this.live.saySeqs();
     for (let k = S.length - 1; k >= 0; k--) { const e = E[S[k]]; if (!e || e.kind !== "say" || e.body?.commitment !== undefined) continue;
-      if (floor !== null && !(e.seq > floor)) break;   // before the asker arrived: older lines are older still
+      if (floor !== null && !(e.seq > floor)) break;
       const seq = e.seq * 1000; if (seq >= before) continue; if (seq <= after) break;
       if (out.length === limit) { more = true; break; } out.push(this.sayLine(e)); }
     out.reverse();
-    return { entries: out, oldestSeq: out.length ? out[0].seq : null, hasMore: more };
+    return { entries: out, oldestSeq: out.length ? out[0].seq : null, hasMore: more, floored: floor !== null };
   }
-  /** Bring the view up to date (the chat window is kept), before anyone reads it again. */
   private freshen() {
     this.stale = false;
     this._state = this.view();
   }
-  /** The role the authority gives this identity (the authority is what admits writes). */
   roleOf(actor: string): string { return roleIn(this.live.state(), actor, { anon: directoryFor(WORLDS_DIR).entry(actor)?.kind === "anon" }); }
   /** does `actor` hold `permission` now: an ended timed grant is absent at `now`, as the door reads it (access.ts listedIn),
    *  before the authority's sweep writes its end */
@@ -373,29 +324,25 @@ export class WorldLog {
     const out = new Set<string>([...this.actors, ...Object.keys(this.poses)]);
     for (const k of Object.keys(this.live.state().entities?.["@world"]?.c ?? {})) if (k.startsWith("roles:")) out.add(k.slice(6));
     for (const m of this.live.mod ?? []) if (typeof m?.who === "string") out.add(m.who);
-    for (const id of [...out]) if (!/^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/.test(id)) out.delete(id);   // the system's own (system, world, script:…) aren't people
+    for (const id of [...out]) if (!/^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/.test(id)) out.delete(id);
     return out;
   }
-  /** The authority's moderator log says this identity is banned here (authority.js isBanned): join must refuse it too. */
   bannedHere(actor: string): boolean { return isBanned(this.live, actor); }
   private anon(actor: string) { return directoryFor(WORLDS_DIR).entry(actor)?.kind === "anon"; }
   /** What this identity may do here, from the authority (roles.js effectiveOf): {role, name, rank, can, switches}. */
   rightsOf(actor: string) { return effectiveIn(this.live.state(), actor, { anon: this.anon(actor) }); }
   /** A mute in force here (voice or chat): {until, by, reason?} or null. */
   mutedHere(actor: string, channel?: "voice" | "chat"): Any { return muteOf(this.live, actor, channel); }
-  /** Everything in force now, per identity (the sweep that re-applies voice mutes reads it). */
   sanctions(): Record<string, Any> { return sanctionsNow(this.live); }
-  /** The most senior owner (reset is theirs alone). */
   seniorOwner(): string | null { return seniorOwnerOf(this.live); }
   /** @world.access ({join, max?, soft?}) or null. */
   access(): Any { const a = this.live.state().entities?.["@world"]?.c?.access; return a && typeof a === "object" ? a : null; }
-  /** Has this identity a roles:<id> here (access.join 'listed')? */
   listedHere(actor: string): boolean { return !!this.live.state().entities?.["@world"]?.c?.[`roles:${actor}`]; }
   /** What a client that folds the log adopts at join: the fold itself (shared/protocol/replica.js wireState), its head, and
    *  the asker's own acts that undo could still take back (newest last), so Ctrl+Z survives a reload. */
   clientSnapshot(actor: string) {
     const X = actIndexOf(this.live); const E = this.live.entries;
-    const acts: number[] = X.actsOf.get(actor) ?? [], mine: number[] = [];   // newest first, so only the last 40 are read
+    const acts: number[] = X.actsOf.get(actor) ?? [], mine: number[] = [];
     for (let k = acts.length - 1; k >= 0 && mine.length < 40; k--) { const q = acts[k]; if (!["undo", "create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && !X.undone.has(q) && X.resultOf.has(q)) mine.push(q); }
     mine.reverse();
     return { ...clientSnapshotOf(this.live), mine, actor, names: this.names([...this.actors, actor]), holds: this.holds() };
@@ -405,23 +352,19 @@ export class WorldLog {
     this.poses[id] = settle(pose);
     try { replaceDurable(this.posesPath, JSON.stringify(this.poses)); } catch (err) { console.error(`[world:${this.name}] poses`, err); }
   }
-  /** The snapshot's {name (the directory), verbs (how to talk to it)}; {dialect, v, world} come from clientSnapshot and
-   *  versionLine (server.ts). */
   info() { return { name: this.name, verbs: "send {type: 'request', id, verb, args}; reply {type: 'reply', id, …}" }; }
 }
 
-// ---- founding and translating (tools/world.ts is the command line) ----
 import { opsOf } from "../shared/protocol/fold.js";
 import { isOwner } from "../shared/protocol/roles.js";
 import { envNumber, WORLD_NAME_RE } from "./limits.ts";
+import { KNOWN_FEATURES, featureDecision } from "../shared/protocol/features.js";
 
 /** Found a new world in `dir` (which must not hold a world): genesis + the founding act, through the authority. */
 export function foundWorld(dir: string, name: string, owner: string, title?: string, now?: () => number, args: Record<string, unknown> = {}) {
   if (fs.existsSync(path.join(dir, "world.jsonl")) || fs.existsSync(path.join(dir, "log.jsonl"))) throw new Error(`${dir} already holds a world`);
   mkdirDurable(dir);   // the world's directory is named in its parent, which a crash can lose like the log's first line
   const w = openLive(dir, name, { now });
-  // the owner is an account (human:…, agent:…, local:…); a bare name means `local:<name>`, the account a TRUST_NAMES
-  // server gives that typed name. Its opaque id comes from the authority directory.
   const acct = /^(human|agent|aid1|local):/.test(owner) ? owner : `local:${owner.toLowerCase()}`;
   const id = directoryFor(path.dirname(dir)).resolve({ sub: acct, name: acct.startsWith("local:") ? owner : acct.split(":").pop()! });
   const r = authorityRequest(w, id, "create-world", { title: title ?? name, ...args });
@@ -429,10 +372,6 @@ export function foundWorld(dir: string, name: string, owner: string, title?: str
   return { worldId: w.worldId, owner: id, account: acct, entries: w.entries.length };
 }
 
-// ---------- founding: a new, empty world its founder owns ----------
-// The authority's own founding act, built aside and renamed into place. Who may is requestwire.ts world-found; the engine
-// sets no quotas: how many worlds, and how often, is the server runner's policy.
-// .founders.json records who founded what (name → {account, actor, ts}); a dot-name is never a world.
 const FOUND_NAME = /^[a-z0-9][a-z0-9-]{2,31}$/;
 const foundersPath = () => path.join(WORLDS_DIR, ".founders.json");
 /** The ledger; {} only when there is none yet. An unreadable one throws, so a founding never replaces it. */
@@ -443,7 +382,7 @@ export function foundersLedger(): Record<string, { account: string; actor: strin
 /** Why `name` can't be founded (a sentence for the person), or null when it can. */
 export function foundRefusal(name: string, exists: (n: string) => boolean): string | null {
   if (!FOUND_NAME.test(name)) return `"${name.slice(0, 40)}" can't be a world's name: 3 to 32 lowercase letters, digits and '-', starting with a letter or digit`;
-  if (exists(name)) return `"${name}" isn't available — pick another name`;   // generic: creating may learn a name is taken, never whose or what kind
+  if (exists(name)) return `"${name}" isn't available — pick another name`;
   return null;
 }
 /** Found `name` for `actor` (its owner), recording it in the ledger. Built aside, renamed into place: nothing half-made. */
@@ -463,25 +402,19 @@ export function foundOwnedWorld(name: string, actor: string, account: string, ti
     const w = openLive(tmp, name, { catalogue: ENGINE_CATALOGUE });
     const r = authorityRequest(w, actor, "create-world", { title: String(title || name).slice(0, 80) });
     if (!r.ok) throw new Error(`the authority refused the founding: ${r.refused?.reason}`);
-    if (fs.existsSync(dest)) throw new Error(`"${name}" isn't available — pick another name`);   // taken while this one was built
-    // the ledger row is durable first (a crash between leaves a row for no world, which a retry overwrites, never a world
-    // with no row); the name is synced after the rename, and a sync that fails is logged, not refused
+    if (fs.existsSync(dest)) throw new Error(`"${name}" isn't available — pick another name`);
     replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;
     fs.renameSync(tmp, dest); renamed = true;
-    // the world is there; its name not yet synced is said, not a failed founding
     try { syncDir(WORLDS_DIR); } catch (e) { console.warn(`[world] "${name}" founded, but ${WORLDS_DIR} wasn't synced (its name may not survive a crash just now): ${e}`); }
     return { ok: true, worldId: w.worldId };
   } catch (e: Any) {
     fs.rmSync(tmp, { recursive: true, force: true });
-    // a row for a world this founding didn't make (a name taken meanwhile is someone else's world, never this row's)
-    if (rowWritten && !renamed) try { replaceDurable(foundersPath(), JSON.stringify(L, null, 1)); } catch { /* a row for no world: harmless */ }
+    if (rowWritten && !renamed) try { replaceDurable(foundersPath(), JSON.stringify(L, null, 1)); } catch { }
     return { ok: false, err: String(e?.message ?? e) };
   }
 }
 
-// ---------- fork and reset ----------
 const headOf = (live: Any) => live.headAt(live.entries.length - 1);
-/** A thing's parents before it: a batch creates children after what they hang from. */
 function parentsFirst(st: Any): string[] {
   const out: string[] = [], seen = new Set<string>();
   const visit = (id: string, depth = 0) => { if (seen.has(id) || depth > 64) return; seen.add(id);
@@ -489,62 +422,94 @@ function parentsFirst(st: Any): string[] {
   for (const id of Object.keys(st.entities)) if (id !== "@world") visit(id);
   return out;
 }
-/** Every component of the source as ordinary requests (the same gate as a hand edit), in batches under the
- *  1 MiB line cap. Locks and pins are written last, after everything they'd protect exists. */
-function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) => boolean) {
+const CHUNK = 400_000;   // bytes of requests per act of a fork's copy (a log line holds at most 1 MiB, §1)
+const turn = () => new Promise<void>((r) => setImmediate(r));
+async function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) => boolean) {
   const reqs: Any[] = [], late: Any[] = [];
-  for (const [k, v] of Object.entries<Any>(st.entities["@world"]?.c ?? {})) if (!skipWorld(k)) reqs.push({ verb: "set", args: { id: "@world", component: k, value: v } });
+  const held = st.entities["@world"]?.c ?? {};
+  for (const [k, v] of Object.entries<Any>(held)) if (!skipWorld(k)) reqs.push({ verb: "set", args: { id: "@world", component: k, value: v } });
+  for (const k of Object.keys(w.state().entities["@world"]?.c ?? {})) if (!skipWorld(k) && !Object.hasOwn(held, k)) reqs.push({ verb: "delete", args: { id: "@world", component: k } });
   for (const id of parentsFirst(st)) {
     const { model, lock, ...comps } = st.entities[id].c;
     reqs.push({ verb: "create", args: { id, ...(model !== undefined ? { model } : {}), components: comps } });
     if (lock !== undefined) late.push({ verb: "set", args: { id, component: "lock", value: lock } });
   }
-  const all = [...reqs, ...late]; let batch: Any[] = [], size = 0, acts = 0;
-  const flush = () => { if (!batch.length) return; const r = forkCopy(w, actor, { requests: batch, throughLock: true });   // logged as fork-copy: inherited, not born
-    if (!r.ok) throw new Error(`the copy was refused at ${JSON.stringify(batch[r.refused?.index ?? 0]?.args?.id ?? "?")}: ${r.refused?.code} ${r.refused?.reason}`); acts++; batch = []; size = 0; };
-  for (const q of all) { const n = JSON.stringify(q).length; if (size + n > 400_000) flush(); batch.push(q); size += n; }
-  flush();
-  return acts;
+  const acts: Any[][] = []; let batch: Any[] = [], size = 0;
+  for (const q of [...reqs, ...late]) { const n = Buffer.byteLength(JSON.stringify(q)); if (batch.length && size + n > CHUNK) { acts.push(batch); batch = []; size = 0; await turn(); } batch.push(q); size += n; }
+  if (batch.length) acts.push(batch);
+  for (const [i, b] of acts.entries()) {
+    const r = forkCopy(w, actor, { requests: b, throughLock: true });
+    if (!r.ok) { const first = b[0]?.args?.id;
+      throw new Error(`the fork failed at step ${i + 1} of ${acts.length}${first !== "@world" && first !== undefined ? ` (starting at ${JSON.stringify(first)})` : ""}, and no fork was created. ${r.refused?.code}: ${r.refused?.reason}`); }
+    await turn();
+  }
+  return acts.length;
 }
-const canonOf = (st: Any, skipWorld: (k: string) => boolean) => JSON.stringify(Object.keys(st.entities).sort().map((id) => [id,
-  Object.keys(st.entities[id].c).filter((k) => id !== "@world" || !skipWorld(k)).sort().map((k) => [k, st.entities[id].c[k]])]));
+async function stateBytes(st: Any) {
+  let bytes = 0, since = 0;
+  for (const e of Object.values<Any>(st.entities)) { const n = Buffer.byteLength(JSON.stringify(e.c)); bytes += n; if ((since += n) > CHUNK) { since = 0; await turn(); } }
+  return bytes;
+}
+const megabytes = (n: number) => String(Number((n / 1_000_000).toFixed(1)));
+const megabytesOver = (n: number, cap: number) => { for (let d = 1; d <= 6; d++) { const x = Number((n / 1_000_000).toFixed(d)); if (x > cap / 1_000_000) return String(x); } return String(n / 1_000_000); };
+async function sameState(a: Any, b: Any, skipWorld: (k: string) => boolean) {
+  const ids = Object.keys(a.entities).sort(), other = Object.keys(b.entities).sort();
+  if (ids.length !== other.length || ids.some((id, i) => id !== other[i])) return false;
+  const one = (st: Any, id: string) => JSON.stringify(Object.keys(st.entities[id].c).filter((k) => id !== "@world" || !skipWorld(k)).sort().map((k) => [k, st.entities[id].c[k]]));
+  let since = 0;
+  for (const id of ids) { const x = one(a, id); if (x !== one(b, id)) return false; if ((since += x.length) > CHUNK) { since = 0; await turn(); } }
+  return true;
+}
 
+const forkersCopying = new Set<string>();
 /** Fork: a NEW world (its own genesis, so its own identity) whose founding act names where it came from
  *  ({world, name, seq, head}), holding a copy of the source's current state. Built in a hidden directory and renamed into
  *  place only once its state equals the source's, so a failed fork leaves nothing. Chat history isn't copied: the
- *  source's log stays the record, and the fork links to it. */
-export function forkWorld(src: WorldLog, to: string, forker: string): { ok: true; worldId: string; things: number; acts: number; importedRoles: number } | { ok: false; err: string } {
+ *  source's log stays the record, and the fork links to it. Resolves, never rejects; it yields to the event loop between
+ *  acts, so the copy is of the source as it stood when the fork began. One fork at a time per forker.
+ *  `stillMay`: the caller's own re-check, asked just before the rename (the world-fork handler's: the world wasn't reset, and
+ *  the forker still owns it and isn't banned from it or from the server); "reset" or "denied" refuses the fork. */
+export async function forkWorld(src: WorldLog, to: string, forker: string, opts: { stillMay?: () => "reset" | "denied" | null } = {}): Promise<{ ok: true; worldId: string; things: number; acts: number; importedRoles: number } | { ok: false; err: string }> {
   if (!WORLD_NAME_RE.test(to)) return { ok: false, err: `bad world name "${to}" — letters, digits, - and _ only` };
   if (to === src.name) return { ok: false, err: "a world can't be copied onto itself" };
   const dest = path.join(WORLDS_DIR, to);
   if (fs.existsSync(dest)) return { ok: false, err: `"${to}" isn't available — pick another name` };
+  if (forkersCopying.has(forker)) return { ok: false, err: "you already have a world fork in progress. Wait for it to finish, then try again" };
   const tmp = path.join(WORLDS_DIR, `.forking-${to}-${crypto.randomBytes(4).toString("hex")}`);
+  forkersCopying.add(forker);
   try {
     const st = src.live.state();
+    const at = src.live.entries.length - 1;   // genesis.parent {world, seq, head}: the merge base (PROTOCOL §13)
+    const head = src.live.headAt(at);
+    const bytes = await stateBytes(st);
+    if (bytes > FORK_MAX_BYTES) throw new Error(`this world is ${megabytesOver(bytes, FORK_MAX_BYTES)} MB of JSON state, over this server's ${megabytes(FORK_MAX_BYTES)} MB fork limit, so no fork was created. Ask the server's operator to raise FORK_MAX_MB`);
     fs.mkdirSync(tmp, { recursive: true });
-    const blobs = path.join(WORLDS_DIR, src.name, "blobs");   // content-addressed (blueprints, script sources): all of them travel
+    const blobs = path.join(WORLDS_DIR, src.name, "blobs");
     if (fs.existsSync(blobs)) { fs.cpSync(blobs, path.join(tmp, "blobs"), { recursive: true }); syncTree(path.join(tmp, "blobs")); }   // cpSync syncs nothing
     const w = openLive(tmp, to, { catalogue: ENGINE_CATALOGUE });
     const title = st.entities["@world"]?.c.about?.name ?? to;
-    const at = src.live.entries.length - 1;   // genesis.parent {world, seq, head}: the merge base (PROTOCOL §13)
-    const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head: src.live.headAt(at) } });
+    const req = featureDecision(src.live.entries.slice(0, at + 1), KNOWN_FEATURES).requires;   // a copy declares what its source declared
+    const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head }, requires: req });
     if (!r0.ok) throw new Error(`founding refused: ${r0.refused?.reason}`);
-    // the founding act wrote about and the forker's role; canonOf uses the same skip, so they agree
-    const skip = (k: string) => k === "about" || k === `roles:${forker}`;
-    const acts = copyInto(w, forker, st, skip);
-    const back = w.state();
-    if (canonOf(back, skip) !== canonOf(st, skip)) throw new Error("the copy doesn't match the source (nothing was kept)");
-    fs.renameSync(tmp, dest); syncDir(WORLDS_DIR);   // the fork's name, durable before it is answered
-    // roles held by names with no account yet travel too: a later bind (operator-bind) reaches this copy as well, so it is counted and said
+    const skip = (k: string) => k === `roles:${forker}`;
+    const acts = await copyInto(w, forker, st, skip);
+    if (!(await sameState(w.state(), st, skip))) throw new Error("the copy doesn't match the source (nothing was kept)");
+    if (src.live.entries.slice(at + 1).some((e: Any) => e?.kind === "redaction"))
+      throw new Error("fork cancelled: something in this world was redacted while it was being copied, so no fork was created. Try forking again");
+    const gone = opts.stillMay?.() ?? null;
+    if (gone === "reset") throw new Error("fork cancelled: this world was reset while it was being copied, so no fork was created");
+    if (gone === "denied" || !isOwner(roleIn(src.live.state(), forker, { anon: directoryFor(WORLDS_DIR).entry(forker)?.kind === "anon" })) || isBanned(src.live, forker))
+      throw new Error("fork cancelled: you are no longer allowed to fork this world, so no fork was created");
+    if (fs.existsSync(dest)) throw new Error(`fork cancelled: the name "${to}" was taken while this world was being copied, so no fork was created. Pick another name`);
+    fs.renameSync(tmp, dest); syncDir(WORLDS_DIR);
     const dir = directoryFor(WORLDS_DIR);
     const importedRoles = Object.keys(st.entities["@world"]?.c ?? {}).filter((k) => k.startsWith("roles:") && !skip(k) && dir.entry(k.slice(6))?.kind === "imported").length;
     return { ok: true, worldId: w.worldId, things: Object.keys(st.entities).length - 1, acts, importedRoles };
   } catch (e: Any) {
     fs.rmSync(tmp, { recursive: true, force: true });
     return { ok: false, err: String(e?.message ?? e) };
-  }
+  } finally { forkersCopying.delete(forker); }
 }
-/** `to` gets `from`'s bytes as a second name (a hard link), or as a synced copy where links aren't supported. */
 function keepCopy(from: string, to: string) {
   try { fs.linkSync(from, to); return; } catch (e: Any) { if (!["EPERM", "ENOTSUP", "EXDEV", "EOPNOTSUPP", "ENOSYS"].includes(e?.code)) throw e; }
   fs.copyFileSync(from, to); syncFile(to);
@@ -556,11 +521,9 @@ export function resetWorld(log: WorldLog): string {
   const st = log.live.state();
   const held = Object.entries<Any>(st.entities["@world"]?.c ?? {}).filter(([k, v]) => k.startsWith("roles:") && isOwner(v)).map(([k]) => k.slice(6));
   if (!held.length) throw new Error("this world has no owner to found it again");
-  // the senior owner founds it again, so seniority survives the reset
   const senior = seniorOwnerOf(log.live), owners = senior && held.includes(senior) ? [senior, ...held.filter((o) => o !== senior)] : held;
   const prev = { world: log.live.worldId, name: log.name, head: headOf(log.live) };
   const dir = path.join(WORLDS_DIR, log.name);
-  // found the fresh world ASIDE first: a refused founding changes nothing; only then do the files trade places
   const fresh = path.join(WORLDS_DIR, `.refound-${log.name}-${crypto.randomBytes(4).toString("hex")}`);
   try {
     fs.mkdirSync(fresh, { recursive: true });
@@ -569,39 +532,28 @@ export function resetWorld(log: WorldLog): string {
     if (!r0.ok) throw new Error(`founding again refused: ${r0.refused?.reason}`);
     for (const o of owners.slice(1)) { const r = authorityRequest(w, owners[0], "set", { id: "@world", component: `roles:${o}`, value: { role: "owner" } });
       if (!r.ok) throw new Error(`restoring owner ${o} refused: ${r.refused?.reason}`); }
-    // a world with a door stays behind it: erasing the content must not open it to everyone or drop its watch rule, age
-    // or size limit. Its door (access, default-role, role-defs) and every live role come back; a timed grant keeps its
-    // end, one already past is left behind.
     const wc = st.entities["@world"]?.c ?? {};
     const now = Date.now();
     const keep: [string, Any][] = Object.entries<Any>(wc).filter(([k, v]) => (k === "access" || k === "default-role" || k === "role-defs"
       || (k.startsWith("roles:") && !isOwner(v))) && !(Number.isSafeInteger(v?.until) && v.until <= now));
-    keep.sort(([a], [b]) => (a === "role-defs" ? -1 : b === "role-defs" ? 1 : 0));   // custom roles first: a role refers to them
+    keep.sort(([a], [b]) => (a === "role-defs" ? -1 : b === "role-defs" ? 1 : 0));
     for (const [k, v] of keep) { const r = authorityRequest(w, owners[0], "set", { id: "@world", component: k, value: v });
       if (!r.ok) throw new Error(`keeping ${k} through the reset refused: ${r.refused?.reason}`); }
   } catch (e) { fs.rmSync(fresh, { recursive: true, force: true }); throw e; }
   const arch = path.join(dir, `reset-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   mkdirDurable(arch);
-  // from the first rename on, a failure has changed something: it says where the old log went
-  dropCache(dir);   // derived from the log that leaves (server/statecache.ts): the fresh world derives its own
-  // the old files are linked into the archive, then the fresh log renamed over world.jsonl: no moment, crash or failure leaves the
-  // world without a log
+  dropCache(dir);
   const logFile = path.join(dir, "world.jsonl"), poses = path.join(dir, "poses.json"); let linked = false, posesMoved = false;
   try {
     if (fs.existsSync(logFile)) { keepCopy(logFile, path.join(arch, "world.jsonl")); linked = true; }
-    if (fs.existsSync(poses)) { fs.renameSync(poses, path.join(arch, "poses.json")); posesMoved = true; }   // the old world's poses: the archive's now
-    syncDir(arch);   // the archive's names first, then the world's: a crash never loses the old log
+    if (fs.existsSync(poses)) { fs.renameSync(poses, path.join(arch, "poses.json")); posesMoved = true; }
+    syncDir(arch);
     fs.renameSync(path.join(fresh, "world.jsonl"), logFile);
   } catch (e: Any) { const err: Any = new Error(String(e?.message ?? e)); err.movedTo = arch; err.freshAt = fresh;
-    // not swapped: the old log and poses are put back where they were, and the archive goes (the world stays live); logMoved
-    // also covers an earlier failed reset that left no world.jsonl
-    if (posesMoved) try { fs.renameSync(path.join(arch, "poses.json"), poses); } catch { /* the archive keeps it */ }
-    if (linked) try { fs.unlinkSync(path.join(arch, "world.jsonl")); } catch { /* gone */ } try { fs.rmdirSync(arch); } catch { /* not empty */ }
+    if (posesMoved) try { fs.renameSync(path.join(arch, "poses.json"), poses); } catch { }
+    if (linked) try { fs.unlinkSync(path.join(arch, "world.jsonl")); } catch { } try { fs.rmdirSync(arch); } catch { }
     err.logMoved = !fs.existsSync(logFile); throw err; }
-  // the fresh log is in place: a sync that fails now is said, never a failed reset (the world would be retired for nothing)
   try { syncDir(dir); } catch (e) { console.warn(`[world] reset: ${dir} wasn't synced after the swap (the fresh log is in place): ${e}`); }
-  // the fresh log is in place, and nothing left in the scratch directory is used again: failing to remove it, whole or in
-  // part, leaves litter for the operator, not a failed reset
   try { fs.rmSync(fresh, { recursive: true, force: true }); } catch (e) { console.warn(`[world] reset left its scratch directory ${fresh}: ${e}`); }
   return arch;
 }

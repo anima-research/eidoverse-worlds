@@ -120,6 +120,29 @@ try {
   const c7b = await evalJson(consoleNow);
   check("LS7b …and shows no earlier answer as its current log while that read is out", idleAge < 7500 && /^chest\/blink — …$/.test(c7b.log ?? '') && !c7b.lines?.length, JSON.stringify({ idleAge, c7b }));
   await evalJson(`import('/lib/edit/panels.js').then((E) => E.editPanelsDebug().watch(null)).then(() => (window.__debugMode = 'pass', true))`);
+  // LS8 (#386 review, auto-review 2): "Unlock it?" can wait (asks queue, edit/confirmcenter.js), so the lock it named may
+  // have been lifted and another set by the time it is answered: its Unlock must not lift the new lock unasked
+  const card = `(document.querySelector('#confirm-center #cc-title')?.textContent ?? null)`;
+  const armedUnlock = `${card} === 'Unlock it?' && document.querySelector('#confirm-center')?.dataset.armed !== undefined`;
+  const press = (label: string) => evalJson(`(() => { const b = [...document.querySelectorAll('#confirm-center button')].find((x) => x.textContent === ${JSON.stringify(label)}); b?.click(); return !!b; })()`);
+  check('(setup) LS8 the crate holds bob\'s lock', await folded(`!!e['crate']?.c.lock`));
+  // the owner's page has read who set it (the inspector names bob): the question is asked, as it is once the panel has painted
+  await evalJson(`import('/lib/scenegraph.js').then((S) => { S.sceneSelect('crate'); return true; })`);
+  await tryUntil('LS8: the inspector has read the lock', async () => (await evalJson(`/bob/.test(document.querySelector('[data-frame="inspector"]')?.textContent ?? '')`)) || null, { ms: 15000 });
+  await evalJson(`import('/lib/edit/panels.js').then((E) => { E.editPanelsDebug().hierDo('lock', 'crate'); return true; })`);
+  const asked1 = await waitFor(armedUnlock);
+  const lifted = await bobAsks('delete', { id: crate, component: 'lock' }), relocked = await bobAsks('set', { id: crate, component: 'lock', value: true });
+  check('(setup) LS8 while it is asked, bob lifts his lock and sets a new one', asked1 && lifted?.ok === true && relocked?.ok === true && await folded(`!!e['crate']?.c.lock`), JSON.stringify({ asked1, lifted, relocked }));
+  await evalJson(`(document.querySelector('#confirm-center').dataset.probeOld = '1', true)`);
+  const pressed = await press('Unlock');
+  // asked again (a new card, about the lock there now), or the lock gone
+  const freshCard = `${armedUnlock} && document.querySelector('#confirm-center')?.dataset.probeOld === undefined`;
+  await waitFor(`import('/lib/net.js').then((m) => !m.replica.st.entities['crate']?.c.lock || (${freshCard}))`);
+  const ls8 = { pressed, again: await evalJson(freshCard), locked: await evalJson(`import('/lib/net.js').then((m) => !!m.replica.st.entities['crate']?.c.lock)`) };
+  check('LS8 Unlock on a question whose lock was lifted and set again meanwhile asks again about the new lock, which stays on', ls8.pressed && ls8.again && ls8.locked, JSON.stringify(ls8));
+  // the control: Unlock on the question about the lock there now lifts it
+  if (ls8.again) await press('Unlock');
+  check('LS8b …and Unlock on that question lifts it', ls8.again && await folded(`!e['crate']?.c.lock`), JSON.stringify(ls8));
   check('no page errors', (await evalJson(`window.__errs`))?.length === 0, JSON.stringify(await evalJson(`window.__errs`)));
 } catch (e: any) { check('the test ran to the end', false, String(e?.stack ?? e).slice(0, 500)); }
 finally {

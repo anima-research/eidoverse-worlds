@@ -68,7 +68,7 @@ export const makeAvatar = async (who, path) => ({ id: who, vrm: { scene: { trave
 export const contributeThumbnail = rec('contributeThumbnail');
 
 // ---- controller.js
-export const armFlight = () => false;
+export const armFlightForBody = () => '';   // mybody.js arms flight through this (it returns the toast to show)
 export const folded = () => false;
 
 // ---- capnotice.js
@@ -84,6 +84,8 @@ export const earOn = () => false;
 export const glyphPinned = () => false;
 export const setGlyphPinned = rec('setGlyphPinned');
 export const micGlyph = () => '';
+export const micIndicatorState = () => 'off';   // ui-menu.js keys the mic row's repaint on it
+export const micIndicator = () => ({ state: 'off', svg: () => '' });   // ui-menu.js takes the mic row's key and glyph from one read
 export const earGlyph = () => '';
 export const xrGlyph = () => '';
 export const xrGlyphAvailable = () => false;

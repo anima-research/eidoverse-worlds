@@ -35,7 +35,7 @@ const near = (a: number[], b: number[], e = 2e-3) => a.length === b.length && a.
 const lampWorld = () => {
   const W = scratchWorld('blueprint');
   W.call('set', { id: '@world', component: 'roles:bld', value: { role: 'builder' } });
-  W.call('set', { id: '@world', component: 'roles:vis', value: { role: 'member' } });
+  W.call('set', { id: '@world', component: 'roles:vis', value: { role: 'basic' } });
   // a lamp: a model with a label, and a bulb child (an Empty with its own light) 1.2 m up: the LIGHT lives on the bulb.
   W.seed({
     lamp: { model: LAMP, pos: [7, 0, 7], yaw: 1, label: 'a lamp' },
@@ -48,7 +48,7 @@ let HV = '';   // the record's hash, "sha256:<hex>"
 {
   const W = lampWorld();
   const vis = W.call('publish', { from: 'lamp', name: 'Lamp' }, 'vis');
-  check('a member may not publish (rank)', vis.ok === false && vis.refused?.code === 'rights', J(vis));
+  check('a basic-role participant may not publish (no build permission by default)', vis.ok === false && vis.refused?.code === 'rights', J(vis));
   const r = W.call('publish', { from: 'lamp', name: 'Lamp' }, 'bld');
   HV = r.notes?.find((n: any) => n.record)?.record ?? '';
   const hex = HV.replace(/^sha256:/, '');
@@ -86,8 +86,9 @@ let HV = '';   // the record's hash, "sha256:<hex>"
   const W2 = scratchWorld('blueprint');
   const c4 = W2.call('create', { from: HV });
   check('a record that isn\'t one of THIS world\'s blueprints is refused (publish it here first)', c4.ok === false && ['not-published', 'not-found'].includes(c4.refused?.code), J(c4));
+  const bulbId = partOf(E(), 'lamp-1', 'bulb');
   const u = W.call('undo', {}, 'bld');
-  check('one undo (the door\'s, of the create) takes the whole copy away', u.ok && !E()['lamp-1'] && !E()[partOf(E(), 'lamp-1', 'bulb')] && !!E().lamp, J([u.refused, Object.keys(E())]));
+  check('one undo (the door\'s, of the create) takes the whole copy away', u.ok && !!bulbId && !E()['lamp-1'] && !E()[bulbId] && !!E().lamp, J([u.refused, bulbId, Object.keys(E())]));
   // a copy edited for itself is just a thing (the link stays): editing it never touches the record or other copies
   W.call('create', { id: 'lamp-2', from: HV, at: { pos: [0, 0, 0] } }, 'bld');
   W.call('create', { id: 'lamp-3', from: HV, at: { pos: [2, 0, 0] } }, 'bld');
@@ -124,7 +125,7 @@ let HV = '';   // the record's hash, "sha256:<hex>"
   check('…and a viewer reading the copy in ZXY reads it in ZXY, from its own settings', fieldAt(inspectSchema(shade, id('shade')!, { rotOrder: 'ZXY' }), 'rot.order')?.value === 'ZXY'
     && fieldAt(inspectSchema(shade, id('shade')!), 'rot.order')?.value === 'XYZ');
   check('the glow is an Empty whose light burns at noon; the base collides as a box', glow.model === undefined && glow?.light?.daytime === 'full' && glow.light.color === 0xff8800 && E.desk2?.collider?.shape === 'box', J([glow, E.desk2.comp]));
-  // a lock binds removal (§5), and undoing a create removes: the door refuses the bare undo `locked` (v1's inverses
+  // a lock binds removal (§7 Locks), and undoing a create removes: the door refuses the bare undo `locked` (v1's inverses
   // unlocked first). The person is asked "Move anyway?" (edit/writes.js: undo offers through, not unlock); throughLock takes it.
   const u0 = W.call('undo', {});
   check('a bare undo of the copy is refused `locked` (its shade is locked), and nothing is removed', u0.ok === false && u0.refused?.code === 'locked' && ['desk', 'arm', 'shade', 'glow'].every((k) => !!W.view().entities[partOf(W.view().entities, 'desk2', k)]), J(u0));

@@ -6,7 +6,7 @@
 // @ts-nocheck
 import fs from "node:fs"; import path from "node:path"; import os from "node:os"; import crypto from "node:crypto"; import { spawnSync } from "node:child_process";
 import { tryUntil, until } from "../gate/wait.ts";
-import { FEATURE_ID, checkRequires, requiresAdd, featureDecision, declaredBefore, MAX_FEATURES, KNOWN_FEATURES, FEATURE_VERBS } from "../../shared/protocol/features.js";
+import { FEATURE_ID, checkRequires, requiresAdd, featureDecision, declaredBefore, MAX_FEATURES, KNOWN_FEATURES, FEATURE_VERBS, NEW_WORLD_FEATURES } from "../../shared/protocol/features.js";
 import { checkProvenance, provenanceOf } from "../../shared/protocol/provenance.js";
 import { sourceTreeSha256, sourceRevisionOf } from "../../server/provenance.ts";
 import { checkHello, missingFeatures, NEED, helloOf } from "../../shared/protocol/hello.js";
@@ -15,6 +15,7 @@ import { PERSON_ID } from "../../shared/protocol/ids.js";
 import { ACTOR_ID } from "../../shared/protocol/names.js";
 import { custodyVerdict, readOnlyCustody, backupManifestOf, checkBackupManifest, MANIFEST } from "../../server/custodycheck.ts";
 import { openLive } from "../harness/labhost.ts";
+import { startServer as startServerIn } from "../harness/harness.ts";
 import { backupWorld } from "../../server/backups.ts";
 import { foundWorld } from "../../server/worldlog.ts";
 import { request } from "../../shared/protocol/authority.js";
@@ -90,20 +91,19 @@ try {
       /^[0-9a-f]{64}$/.test(h1) && h1 !== h2 && h2 !== h3 && /^git:sha1:[0-9a-f]{40}$/.test(r1.sourceRevision) && r1.dirty === false && r2.dirty === true && r1.sourceRevision === r2.sourceRevision, { h1, h2, h3, r1, r2 }); }
 
   // ---- F-3: the hello, pure ----
-  const good = { dialect: DIALECT, v: VERSION, features: [] };
+  const good = { dialect: DIALECT, v: VERSION, features: [...NEW_WORLD_FEATURES] };   // what this engine's clients declare for a new world
   check("F22 (pure) a known hello passes; an unknown dialect or v, a stray key (a minor: there is none), a missing hello, or a malformed features list is update-required with need {dialect, v} and nothing else",
     checkHello(good) === null && [undefined, null, {}, { ...good, dialect: "other" }, { ...good, v: 3 }, { ...good, minor: 1 }, { ...good, features: "x" }, { ...good, features: ["BAD"] }]
       .every((h) => { const r = checkHello(h); return r?.type === "refused" && r.code === "update-required" && Object.keys(r).sort().join() === "code,need,type" && Object.keys(r.need).sort().join() === "dialect,v"; }));
   check("F23 (pure) unsupported-feature names the missing ids only; nothing missing is no refusal", missingFeatures(["a:b@1", "c:d@1"], ["c:d@1"])?.need.join() === "a:b@1" && Object.keys(missingFeatures(["a:b@1"], [])).sort().join() === "code,need,type" && missingFeatures(["a:b@1"], ["a:b@1"]) === null && missingFeatures([], undefined) === null);
 
   // ---- F-3 on the server: the hello before any world lookup; F26: a key is not admission ----
-  const freePort = async (from: number) => { for (let p = from; p < from + 200; p++) { const ok = await new Promise((res) => { try { const s = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); s.stop(true); res(true); } catch { res(false); } }); if (ok) return p; } throw new Error("no free port"); };
   const startServer = async (worlds: string, tag: string, env: Record<string, string>, pre: string[] = []) => {
-    const port = await freePort(9100 + procs.length * 7); const logf = path.join(S, `${tag}.log`);
-    const p = Bun.spawn([process.execPath, ...pre, "server/server.ts"], { cwd: ENGINE, env: { ...process.env, PORT: String(port), WORLDS_DIR: worlds, SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1", JOIN_TOKEN: "", SERVER_OPERATORS: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...env }, stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
-    procs.push(p);
-    if (!(await tryUntil(`the ${tag} server answers /worlds`, async () => (await fetch(`http://127.0.0.1:${port}/worlds`, { signal: AbortSignal.timeout(1000) })).status > 0, { ms: 115_000, step: 150 }))) throw new Error(`${tag} server didn't come up: ${fs.existsSync(logf + ".err") ? fs.readFileSync(logf + ".err", "utf8").slice(-800) : ""}`);
-    return port;
+    const s = await startServerIn({ ...process.env, WORLDS_DIR: worlds, SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1", JOIN_TOKEN: "", SERVER_OPERATORS: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...env },
+      S, { from: 9100, probe: "/health", ms: 115_000, args: pre, tag });
+    procs.push(s.proc);
+    if (s.dead) throw new Error(`${tag} server didn't come up: ${fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8").slice(-800) : ""}`);
+    return s.port;
   };
   /** One join; resolves with every message received and the close code. */
   const join = (port: number, msg: any) => new Promise<{ msgs: any[]; close: number }>((res) => {
@@ -119,17 +119,23 @@ try {
   { const r = await join(port, { world: "nope", id: "ann" }); const text = JSON.stringify(r.msgs);
     check("F22 the hello is always required (S5: no knob): the same join with none is refused update-required before any world lookup, naming no world", r.msgs.length === 1 && r.msgs[0].code === "update-required" && !/nope/.test(text) && r.close === 4005, r); }
   { const r = await join(port, { world: "here", id: "ann", hello: good }); const snap = r.msgs.find((m) => m.type === "snapshot");
-    check("F23 a known hello joins, and the snapshot repeats the authoritative {dialect, v, requires} (no minor)", snap && snap.dialect === DIALECT && snap.v === VERSION && !("minor" in snap) && Array.isArray(snap.requires) && snap.requires.length === 0, snap && { dialect: snap.dialect, v: snap.v, minor: snap.minor, requires: snap.requires }); }
-  { const r = await join(port, { world: "here", id: "ann", hello: { ...good, features: ["a:b@1"] } });
+    check("F23 a known hello joins, and the snapshot repeats the authoritative {dialect, v, requires} (no minor)", snap && snap.dialect === DIALECT && snap.v === VERSION && !("minor" in snap) && JSON.stringify(snap.requires) === JSON.stringify(NEW_WORLD_FEATURES), snap && { dialect: snap.dialect, v: snap.v, minor: snap.minor, requires: snap.requires }); }
+  { const r = await join(port, { world: "here", id: "ann", hello: { ...good, features: ["a:b@1", ...NEW_WORLD_FEATURES] } });
     check("F23 a client declaring more features than the world requires is not refused", r.msgs.some((m) => m.type === "snapshot"), r.msgs.map((m) => m.type)); }
   const W2 = path.join(S, "w2"); fs.mkdirSync(W2); found(W2, "here");
+  // a world whose genesis names a founder key in tier 0 (create-world {ownerKey}), for F26's real-key row
+  const founderKey = `ed25519:${crypto.generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64url")}`;
+  foundWorld(path.join(W2, "keyed"), "keyed", "olive", undefined, undefined, { ownerKey: founderKey });
+  const keyedTier0 = readLog(fs.readFileSync(path.join(W2, "keyed", "world.jsonl")))[0]?.body?.owners?.[0] ?? null;
   const port2 = await startServer(W2, "strict", { JOIN_TOKEN: "sesame" });
   { const r = await join(port2, { world: "nope", id: "ann", token: "sesame" }); const text = JSON.stringify(r.msgs);
     check("F22 behind a join token too, a missing hello fails loudly (update-required), with no legacy default and no world name", r.msgs.length === 1 && r.msgs[0].code === "update-required" && !/nope/.test(text), r); }
   { const r = await join(port2, { world: "here", id: "ann", token: "wrong", hello: { ...good, v: VERSION + 1 } });
     check("F23 step 1 precedes step 2: a principal the door refuses gets the door's refusal, never update-required or unsupported-feature", r.msgs.length === 1 && r.msgs[0].type === "error" && !/update-required|unsupported-feature/.test(JSON.stringify(r.msgs)) && r.close === 4003, r); }
   { const r = await join(port2, { world: "here", id: "ann", ownerKey: "ed25519:BP7aKo17f474DD1aBSLG0a3Pb29Qs3yqQ6Ve0wSRVD0", hello: good });
-    check("F26 a key alone is no admission: a join presenting an ownerKey and no host credential is refused at the door (an arbitrary key: this genesis names no founder's, so a real founder key is untested)", r.msgs.length === 1 && r.msgs[0].type === "error" && /token/.test(r.msgs[0].error) && r.close === 4003, r); }
+    check("F26 a key alone is no admission: a join presenting an ownerKey and no host credential is refused at the door (an arbitrary key)", r.msgs.length === 1 && r.msgs[0].type === "error" && /token/.test(r.msgs[0].error) && r.close === 4003, r); }
+  { const r = await join(port2, { world: "keyed", id: "ann", ownerKey: founderKey, hello: good });
+    check("F26 …nor the world's own founder key: a join presenting the key its genesis names in tier 0, with no host credential, is refused at the door", JSON.stringify(keyedTier0) === JSON.stringify([founderKey]) && r.msgs.length === 1 && r.msgs[0].type === "error" && /token/.test(r.msgs[0].error) && r.close === 4003, { tier0: keyedTier0, r }); }
   console.log("  (F26 pending design row, not a check) create quota: the server sets no per-identity create quota today (worldlog.ts: 'sets no quotas'), so 'no quota without a host capability' has nothing to bind to yet");
   // F23 step 4 over a world that requires a feature: a server that implements test:probe@1 (a preload adds it), a world founded requiring it
   const PROBE = "test:probe@1", pre = path.join(S, "probe-feature.ts");
@@ -211,7 +217,6 @@ try {
     PERSON_ID.test(b32(20)) && PERSON_ID.test(b32(24)) && [19, 21, 22, 23, 25, 28, 32].every((n) => !PERSON_ID.test(b32(n))) && !PERSON_ID.test("u-" + "A".repeat(20)) && !PERSON_ID.test("u-" + "1".repeat(20))
     && (b32(24).match(ACTOR_ID) ?? [])[0] === b32(24) && (b32(20).match(ACTOR_ID) ?? [])[0] === b32(20) && (("x " + b32(22) + " y").match(ACTOR_ID) ?? []).length === 0);
   { const g = spawnSync("grep", ["-rlE", "u-\\[a-z2-7\\]\\{20\\}[$\\\\]", "shared", "server", "client/lib", "mcpl", "--include=*.js", "--include=*.ts"], { cwd: ENGINE, encoding: "utf8" });
-    const left = g.stdout.split("\n").filter(Boolean);
-    check("P3 no runtime person-shape site still reads a bare u-{20} (the class, not the six sites the design lists)", left.length === 0, left); }
+    check("P3 no runtime person-shape site still reads a bare u-{20} (the class, not the six sites the design lists)", g.status === 1, { status: g.status, error: g.error?.message, stderr: g.stderr, left: g.stdout }); }
 } finally { for (const p of procs) try { p.kill(); } catch {} fs.rmSync(S, { recursive: true, force: true }); }
 console.log(`[freeze-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

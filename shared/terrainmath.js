@@ -13,15 +13,16 @@
 
 import { shapeParams, shapeHeight } from './terrainshape.js';
 
-/** Normalize terrain-verb args to the canonical parameter set, with the
- *  TOOLKIT's own defaults — the sim must assume exactly what the mesh
- *  builder assumes. @param {Record<string, unknown>} a */
+/** @param {Record<string, unknown>} a */
 /** A flat ground's height (terrain {kind: 'flat', height}), else null: the readers that build no mesh for it ask this. */
 export const flatHeightOf = (a) => (a?.kind === 'flat' ? (typeof a.height === 'number' && Number.isFinite(a.height) ? a.height : 0) : null);
 
+/** Normalize terrain-verb args to the canonical parameter set, with the
+ *  TOOLKIT's own defaults — the sim must assume exactly what the mesh
+ *  builder assumes. @param {Record<string, unknown>} a */
 export function terrainParams(a) {
   const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-  if (a?.kind === 'flat') return { flat: num(a.height, 0), size: 200 };   // level ground (componentspec terrain kind flat); size: the no-terrain projection's
+  if (a?.kind === 'flat') return { flat: num(a.height, 0), size: 200 };
   const shape = shapeParams(a);
   return {
     ...(shape ? { shape } : {}),
@@ -40,7 +41,6 @@ export function terrainParams(a) {
  *  @returns {(x: number, z: number) => number} */
 export function makeHeightField(P) {
   if (typeof P.flat === 'number') { const h = P.flat; return () => h; }
-  // mulberry32 — integer ops only, bit-exact on every engine; a copy, not shared/rand.js, on purpose: the sim's import closure is pinned (siminputs-check.ts)
   let s = (P.seed | 0) || 1;
   const rand = () => {
     s |= 0; s = (s + 0x6D2B79F5) | 0;
@@ -60,7 +60,6 @@ export function makeHeightField(P) {
     return lerp(lerp(g(xi, yi), g(xi + 1, yi), sm(xf)),
       lerp(g(xi, yi + 1), g(xi + 1, yi + 1), sm(xf)), sm(yf));
   };
-  // 1 - 0.5^octaves, accumulated by exact halving (no Math.pow)
   let norm = 1, half = 1;
   for (let o = 0; o < P.octaves; o++) { half *= 0.5; }
   norm = 1 - half;
@@ -74,7 +73,7 @@ export function makeHeightField(P) {
     const u = (x / size + 0.5) * frequency, v = (z / size + 0.5) * frequency;
     let h = (fbm(u, v) - 0.5) * 2 * amplitude;
     if (flatRadius > 0) {
-      const d = Math.sqrt(x * x + z * z);          // sqrt, not hypot — see header
+      const d = Math.sqrt(x * x + z * z);
       const k = sm((d - flatRadius) / Math.max(0.001, flatRadius * 0.6));
       h = lerp(flatHeight, h, k);
     }

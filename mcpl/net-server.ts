@@ -1,11 +1,3 @@
-// net-server: the network MCPL door. One WS server, ?token= -> identity, one Session per connection
-// (@animalabs/mcpl-core). World chat is an MCPL channel (says -> channels/incoming; channels/publish speaks
-// in-world); tools ride the same connection. A session's WorldAgent lives exactly as long as its connection.
-//
-// Usage:  bun run mcpl/net-server.ts            (port 8941)
-// Tokens: mcpl/tokens.json  { "<token>": { "id": "mythos", "name": "Mythos",
-//         "world": "commons", "avatar": "eidoverse/assets/vrms/claude.vrm" } }
-
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { readFileSync, existsSync, writeFileSync, renameSync, rmSync } from "node:fs";
@@ -34,8 +26,6 @@ import { eventTags, catchupHeaderTags, catchupReplayTags, missedReadNotice } fro
 import { TypingRelay } from "./typing-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { verifyToken, aid1Slug, type Aid1Payload } from "../server/aid1.ts";
-// archipelago-home door (connectome/docs/home-node.md §7): a `?token=aid1.…` home-node token verified offline, no
-// tokens.json entry (`hn mint --aud eidoverse --scopes worlds:join`). tokens.json remains the legacy/fleet door.
 import { HN_ISSUER_KEY, HN_ISS, HN_AUD } from "../server/aid1-issuer.ts";
 import { atomicWrite } from "../server/fsutil.ts";
 import { displayNameIndex, lookupToken, readTokenRegistry, wireAuthors, type TokenAuth } from "./token-registry.ts";
@@ -47,32 +37,21 @@ const TOKENS_PATH = process.env.MCPL_TOKENS ?? fileURLToPath(new URL("./tokens.j
 const TOKENS_EXAMPLE_PATH = process.env.MCPL_TOKENS_EXAMPLE ?? fileURLToPath(new URL("./tokens.example.json", import.meta.url));
 
 type Auth = TokenAuth & { dropMentionQualifiers?: boolean };
-// read PER CONNECTION ATTEMPT: minting/revoking is a file edit, never a restart
 function readTokens(): Record<string, Auth> {
   return readTokenRegistry(TOKENS_PATH, TOKENS_EXAMPLE_PATH);
 }
 
-// per-agent durable state (missed-mention cursors, chosen bodies), tmp+rename. Plain ids map to lastSeen timestamps;
-// __-prefixed keys are sections. MCPL_STATE overrides the default (mcpl/state.json), so tests don't write the repo.
 const STATE_PATH = process.env.MCPL_STATE ?? fileURLToPath(new URL("./state.json", import.meta.url));
 const STATE_TMP = STATE_PATH + ".tmp";
-// a tmp at boot is an interrupted atomic write (STATE_PATH still holds the last good state): sweep it
 try { rmSync(STATE_TMP, { force: true }); } catch (e) { console.error("[mcpl] stale state tmp not removable:", (e as Error).message); }
 const _state: Record<string, unknown> = (() => {
-  try { if (existsSync(STATE_PATH)) return JSON.parse(readFileSync(STATE_PATH, "utf8")); } catch { /* fresh */ }
+  try { if (existsSync(STATE_PATH)) return JSON.parse(readFileSync(STATE_PATH, "utf8")); } catch { }
   return {};
 })();
-/** Per-agent world-log position (see the catch-up note in serve()), restored at boot so a door restart doesn't
- *  forget where each agent had read to. */
 const lastSeenSeq: Record<string, number> = (_state.__seq as Record<string, number>) ?? {};
-/** Outlives sessions: set_avatar is a decision, not a costume for one connection. Wins over the credential's default. */
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
-/** Activity-sense tuning (pulse cadence / radius) is the agent's own decision and outlives sessions, like a body. */
 const activityCfg: Record<string, { pulseSec?: number; radiusM?: number }> =
   (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number }>) ?? {};
-/** Where each agent last WAS, so a reconnect resumes there rather than at home. Stored with the home it was recorded
- *  under: if the operator changes the home, the memory yields. Position inside the world is the sequencer's
- *  (rememberPose). */
 const lastWorld: Record<string, { world: string; home: string }> =
   (_state.__world as Record<string, { world: string; home: string }>) ?? {};
 function rememberWorld(id: string, world: string, home: string) {
@@ -85,11 +64,9 @@ const lastSeen: Record<string, number> = Object.fromEntries(
 ) as Record<string, number>;
 function persistState() {
   try {
-    // atomicWrite (server/fsutil.ts), plus this door's own orphan-tmp cleanup below
     atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __avatar: chosenAvatar, __activity: activityCfg, __world: lastWorld }));
   } catch (e) {
-    // a failed persist must not leave its tmp: an orphan reads as a mid-write crash. STATE_PATH keeps the last good state.
-    try { rmSync(STATE_TMP, { force: true }); } catch { /* the boot sweep gets it */ }
+    try { rmSync(STATE_TMP, { force: true }); } catch { }
     console.error("[mcpl] state persist failed:", (e as Error).message);
   }
 }
@@ -98,26 +75,20 @@ function persistState() {
 // ordered. SIGKILL mid-write is still possible: the boot sweep above recovers it.
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.on(sig, () => {
-    try { rmSync(STATE_TMP, { force: true }); } catch { /* best effort */ }
+    try { rmSync(STATE_TMP, { force: true }); } catch { }
     process.exit(0);
   });
 }
 
 
 
-// ---- session ---------------------------------------------------------------
-
 class Session {
   private conn: McplConnection;
   private agent: WorldAgent;
   private channelId: string;
-  private channelOpen = true;   // the world channel is home: open unless the agent closes it
-  /** Each `start` names the body it signals through; the body's speech, travel and the session's close stop it. */
+  private channelOpen = true;
   private typing = new TypingRelay();
-  /** Did the client declare capabilities.experimental.mcpl at initialize? Plain-MCP hosts get tools ONLY (no
-   *  channels, pushes or replay; chat via look/catch_up), never an MCPL frame. */
   private mcplClient = false;
-  /** As advertised at initialize (§5.2), or null. */
   private hostMcplVersion: string | null = null;
   /** The effective grant (§5.4), the only authorization input; null = no policy yet (granted()). Never
    *  derived from our own declaration, never widened by a receipt (§6.7). */
@@ -131,14 +102,10 @@ class Session {
   private epoch = 0;
   /** THIS attachment founded its world (§3.2.7): on the descriptor so founding is never done unknowingly. */
   private foundedHere = false;
-  caughtUpTo: number | null = null;   // ToolCtx.cursor: the shared table writes it
-  /** Held for a push-less host until the `activity` tool's next call; a small ring. */
+  caughtUpTo: number | null = null;
   private heldActivity: string[] = [];
 
-  /** The credential's `world` claim, whatever world this session travelled to: what lastWorld is recorded against. */
   readonly home: string;
-  /** Record where this session STARTS once joined? False when the start is home only because the resume memory
-   *  couldn't be verified: that must not overwrite it. */
   private readonly recordStart: boolean;
   constructor(private auth: Auth, ws: WebSocket, private agentToken = "", home?: string, recordStart = true) {
     this.home = home ?? auth.world ?? "commons";
@@ -150,26 +117,18 @@ class Session {
     this.conn.on("error", (e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] connection error: ${(e as Error).message?.slice(0, 160)}`));
     this.agent = this.createAgent(auth.world ?? "commons");
     this.channelId = `world:${this.agent.world}`;
-    // the body's speech ends the dots; if the turn goes on, the host's next `start` raises them. Travel hands this on.
     this.agent.onSaid = () => this.typing.stop();
-    // Typing signals are taken as they arrive, not when serve()'s one-at-a-time loop next reads (a tool call can
-    // outlast the relay's overdue stop). Each is judged against the grant and channel held at arrival; the host's
-    // next refresh (within 7 s) is judged again.
     this.conn.on("notification", (n) => {
       if (n.method !== method.CHANNELS_TYPING) return;
       try {
         this.onTyping(n.params);
       } catch (e) {
-        // a listener's throw would land in the connection's line reader
         console.error(`[${ts()}] [mcpl:${this.auth.id}] typing signal failed: ${(e as Error).message?.slice(0, 160)}`);
       }
     });
-    // a host that goes away ends its dots at once: serve() reaches close() only after a running tool call returns, and
-    // a walk can run for a minute
     this.conn.on("close", () => this.typing.stop());
   }
 
-  /** Initial attachment and travel keep the same authenticated identity. */
   private createAgent(world: string): WorldAgent {
     return new WorldAgent({
       name: this.auth.id,
@@ -179,19 +138,14 @@ class Session {
       avatar: chosenAvatar[this.auth.id] ?? this.auth.avatar,
       url: process.env.WORLD_URL ?? DEFAULT_WORLD_URL,
       resolveRelative: false,
-      // the bearer that opened THIS door: the sequencer verifies the name against it (agent names are reserved there)
       agentToken: this.agentToken,
     });
   }
 
-  /** The loopback media bridge. One sidecar at a time: a second connection replaces the first (two publishers for one
-   *  identity speak twice). */
   private mediaSock: WebSocket | null = null;
-  /** The media listener, held so session teardown releases the port (else the next session can't bind it). */
   private mediaServer: { stop: (closeActiveConnections?: boolean) => void } | null = null;
 
   private startMediaBridge(port: number) {
-    // idempotent: a re-entry must not try to bind a port we already hold
     if (this.mediaServer) {
       console.log(`[door] media bridge already listening on :${port} — reusing`);
       return;
@@ -205,40 +159,30 @@ class Session {
           if (this.mediaSock) { try { this.mediaSock.close(4001, "replaced"); } catch {} }
           this.mediaSock = ws as never;
           console.log(`[door] media sidecar attached on :${port} — asking for a credential`);
-          // the sidecar cannot ask for itself (the server refuses a non-primary), so attaching IS the ask. subscribe:false:
-          // this leg speaks; hearing is the door's job on the text tier.
           try { this.agent.requestMediaCredential({ publish: true, subscribe: false }); }
           catch (e) { console.warn("[door] credential ask failed:", (e as Error).message); }
         },
         message: (_ws, raw) => {
-          // sidecar -> world, whitelisted in sendMedia; the sidecar's malformed JSON must not take the door down
           try {
             const frame = JSON.parse(String(raw)) as { type?: string; seq?: number };
-            // `aired`: an utterance left the encoder. The RECEIPT is ours, never the sidecar's: attest is identity-bearing
-            // and belongs to the authenticated primary.
             if (frame?.type === "aired") { void this.attestAired(Number(frame.seq)); return; }
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[door] bad media frame:", (e as Error).message); }
         },
         close: (ws) => { if (this.mediaSock === (ws as never)) this.mediaSock = null; },
       },
-      // a media error is never fatal to the SESSION: the door is still useful mute
       error: (e: Error) => { console.warn("[door] media bridge error:", e.message); return undefined; },
     });
     } catch (e) {
-      // a bind failure is a mute door, not a dead one: log it and stay up
       this.mediaServer = null;
       console.warn(`[door] media bridge could NOT bind :${port} (${(e as Error).message}) — continuing WITHOUT a voice; text is unaffected`);
       return;
     }
-    // world -> sidecar; dropped with nothing attached (no peer to answer; the server retires the leg on its own)
     this.agent.onMedia = (frame) => {
-      try { this.mediaSock?.send(JSON.stringify(frame)); } catch { /* sidecar died mid-frame */ }
+      try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
     };
   }
 
-  /** A sidecar reported an utterance aired; mint its receipt. Silent on an unknown seq (aged out of the ring): a missing
-   *  receipt degrades to the listener-side fallback by design. */
   private async attestAired(seq: number): Promise<void> {
     if (!Number.isSafeInteger(seq)) return;
     const ok = await this.agent.attestSay(seq).catch(() => false);
@@ -247,22 +191,15 @@ class Session {
 
   close() {
     this.typing.stop();
-    this.agent.close(); // deliberate death: stops the body's auto-reconnect
+    this.agent.close();
     this.conn.close();
-    // release the media port so the next session can bind it; closeActiveConnections drops a still-attached sidecar
     if (this.mediaServer) {
       try { this.mediaServer.stop(true); } catch (e) { console.warn("[door] media bridge stop:", (e as Error).message); }
       this.mediaServer = null;
     }
   }
 
-  /** Classify a joinWorld() failure by WHEN it happened:
-   *    • JoinDeclined  → PREPARE refused, nothing moved: a refusal.
-   *    • anything else → past the detach, the old body is gone: fatal, the connection must close.
-   *  It classifies; it does not close (closing here would kill the socket before the reply is written). Pair it with
-   *  finishFatalJoin(), which defers the close a tick. `code` is the JSON-RPC answer for a lane that needs one. */
   private classifyJoinFailure(e: unknown): { fatal: boolean; code: number; why: string } {
-    // the tool lane's sentence says which case, so the message is the cause alone (the code keeps the JSON-RPC name)
     if (e instanceof JoinDeclined)
       return { fatal: false, code: -32017, why: (e as Error).message };
     return { fatal: true, code: -32024, why: (e as Error).message };
@@ -272,20 +209,11 @@ class Session {
    *  send (or return) reaches the wire first. */
   private finishFatalJoin() { setTimeout(() => this.close(), 0); }
 
-  /** The authorization path for changing worlds (the `travel` tool). In order:
-   *    1. may this HOST act on channels → capability (-32002), MCPL hosts only (a plain host's authority is its
-   *       credential);
-   *    2. does the CREDENTIAL's narrowing allow that world, and does the WORLD let it in (/access) → -32017;
-   *    3. does the world exist, and if not may this identity found it → -32023.
-   *  (-32024 when the world server could not be asked: nothing moves.) */
   private async travelGate(target: string): Promise<
     { ok: true; founding: boolean } | { ok: false; code: number; why: string }
   > {
-    // MCPL hosts only: granted() is false for every plain-MCP client, whose authority is its credential (below)
     if (this.mcplClient && !this.granted(CAP.channelsLifecycle))
       return { ok: false, code: -32002, why: `your host hasn't granted this door ${CAP.channelsLifecycle}, which travel needs, and calling again won't change that; if you need it, ask whoever runs your host` };
-    // the credential can only NARROW; the WORLD decides who may come in. Both are asked before anything moves, so a
-    // refusal leaves the body where it was.
     if (!joinAllowed(this.auth, target, this.home))
       return { ok: false, code: -32017, why: `world "${target}" is outside the worlds this credential is limited to; worlds marks where you may travel` };
     const a = await accessProbe(target, this.agentToken);
@@ -323,14 +251,10 @@ class Session {
         // (the client adopts it on commit)
         metadata: { epoch: this.epoch + 1, ...(founding ? { created: true } : {}) },
       } as ChannelDescriptor;
-      // which refusal: a host that said no, one that errored, or one that timed out (a later try can get past); the
-      // timeout rejects with its own error so the catch can tell
       let accepted = false, declined = "";
       const noAnswer = new Error("no answer within 5 seconds");
       try {
         const res = await Promise.race([
-          // PREPARE asks; it does not announce the departure (no `removed`): a declining or slow host keeps its
-          // channel. The removal is stated on COMMIT, below.
           this.conn.sendRequest(method.CHANNELS_CHANGED, {
             added: [proposed],
           }) as Promise<{ results?: { id: string; accepted?: boolean }[] }>,
@@ -343,7 +267,6 @@ class Session {
       } catch (e) {
         console.log(`[${ts()}] [mcpl:${this.auth.id}] join "${w}" declined at prepare: ${(e as Error).message}`);
         accepted = false;
-        // the log line keeps mcpl-core's RpcError code before the host's words; the agent gets the words alone
         declined = e === noAnswer
           ? `your host didn't confirm the move to "${w}" within 5 seconds, so trying again may work`
           : `your host didn't accept the move to "${w}" (${(e as Error).message.replace(/^RPC error -?\d+: /, "")})`;
@@ -358,33 +281,27 @@ class Session {
     next.onEvent = old.onEvent;
     next.onPing = old.onPing;
     next.onSaid = old.onSaid;
-    // the resident's activity dial is THEIRS and travels with them, applied before connect() as serve() does
     if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
     // detach BEFORE close: frames already queued can fire the old body's onmessage after close() returns, and the
     // shared closures would attribute a late say to the new world's channel
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
-    // the host's typing named the old world's channel; the new world hears dots only when the host types there
-    // (close() below silences the old body; this stops the timer)
     this.typing.stop();
-    old.close();                       // detach: persists exactly what a disconnect persists
+    old.close();
     this.agent = next;
     this.channelId = `world:${w}`;
-    this.caughtUpTo = null;            // catch_up cursors are per-world context
-    this.heldActivity.length = 0;      // held ambient lines are old-world context
-    // the new descriptor says initiallyOpen:true, so the door must be open: it is per-world state
+    this.caughtUpTo = null;
+    this.heldActivity.length = 0;
     this.channelOpen = true;
     await next.connect();
-    this.epoch++;                      // the cutoff instant, after the fact of it
+    this.epoch++;
     this.foundedHere = founding;
-    // now the departure is a fact: state it, as a NOTIFICATION (the host has no veto over a move already made)
-    // a plain-MCP host gets no MCPL frames, ever (granted(); bot #333 62)
     if (this.mcplClient) try {
       this.conn.sendNotification(method.CHANNELS_CHANGED, { removed: [leaving] });
-    } catch { /* peer gone: the close path handles it */ }
+    } catch { }
     console.log(`[${ts()}] [mcpl:${this.auth.id}] joined world "${w}" epoch=${this.epoch}${founding ? " (FOUNDED)" : ""} (RFC-005)`);
-    if (sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, w, this.home);   // a reconnect resumes here (current sessions only)
+    if (sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, w, this.home);
     // §3.4 audit: a join is an authorization event, and a founding join is TWO; logged as one (§13.2)
     console.log(`[${ts()}] [audit] join granted: ${this.auth.id} → world:${w}${founding ? " (created)" : ""} epoch=${this.epoch}`);
     // no second `added`: PREPARE announced the new channel and the host accepted it (§3.2.3a)
@@ -393,8 +310,6 @@ class Session {
   /** §5.4 for the CHANNEL verbs: gates `channels.publish` and `channels.lifecycle` at their verbs and `channels.typing`
    *  at its notification, so a host that granted only `channels.incoming` can't have its agent speak. */
   private capAllowed(cap: string): boolean {
-    // exactly granted(), NOT toolsAllowed's shape: its fallback to MCP is right for tools, which exist in plain MCP,
-    // and has no analogue for MCPL-only channel verbs (the plain-MCP and deny-until-policy fences must hold)
     return this.granted(cap);
   }
 
@@ -407,7 +322,7 @@ class Session {
    *  read)? With no grant yet, a 0.5+ host is denied until policy (§5.3); a pre-0.5 host keeps 0.4's semantics, the
    *  version it asked for. That is version negotiation, not default-allow: nothing a peer says widens the door. */
   private granted(cap: string): boolean {
-    if (!this.mcplClient) return false; // plain-MCP host: no MCPL frames, ever
+    if (!this.mcplClient) return false;
     if (this.grant) { for (const g of this.grant) if (capabilityMatches(g, cap)) return true; return false; }
     const major = Number(this.hostMcplVersion?.split(".")[0] ?? 0);
     const minor = Number(this.hostMcplVersion?.split(".")[1] ?? 0);
@@ -429,7 +344,6 @@ class Session {
       const both = eff.filter((c) => denied.includes(c));
       if (both.length) return { error: `capability in both effectiveCapabilities and deniedCapabilities: ${both.join(", ")}` };
       this.grant = new Set(eff);
-      // a grant withdrawing channels.typing ends the relay now, not at its overdue stop
       if (!this.capAllowed(CAP.channelsTyping)) this.typing.stop();
     }
     // `enabled`/`disabled` name FEATURE SETS, which carry no authority (§6.4): recorded for the log and the receipt,
@@ -478,17 +392,10 @@ class Session {
 
   async serve() {
     await this.handshake();
-    // the agent's own ambient-activity tuning, restored before the body joins: a decision, not a per-session default
     if (activityCfg[this.auth.id]) this.agent.setActivity(activityCfg[this.auth.id]);
     await this.agent.connect();
-    // record where the agent now IS: only after the join, not from an unverified-memory fallback, and only while this
-    // is still its CURRENT session (a superseded one finishing late must not overwrite)
     if (this.recordStart && sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, this.agent.world, this.home);
 
-    // ── MEDIA BRIDGE ─────────────────────────────────────────────────────
-    // The SFU lets only the embodied primary (this door) publish, but the audio is a local synthesizer's. With
-    // EIDO_MEDIA_PORT set, the door relays media-signalling frames on LOOPBACK only (it carries the authority to
-    // publish as this identity) and nothing else (WorldAgent.onMedia / sendMedia whitelist). Off by default.
     const mediaPort = Number(process.env.EIDO_MEDIA_PORT ?? 0);
     if (mediaPort > 0) this.startMediaBridge(mediaPort);
 
@@ -501,33 +408,26 @@ class Session {
       const declares = this.agent.declaresOf(ev.who);
       const md = declares ? { metadata: { declares } } : {};
       if (ev.kind === "say") {
-        if (!this.channelOpen && !ev.mention) return; // door closed: chatter stops, knocks get through
+        if (!this.channelOpen && !ev.mention) return;
         this.deliver(ev.text!, authorOf(ev.who), ev.mention
           ? { tags: eventTags("say", { declares, mention: true }), mentioned: true, ...md }
           : { tags: eventTags("say", { declares }), ...md });
       } else if (ev.kind === "act") {
-        // embodied transitions (a gesture, a pose struck or released, sitting down): ambient, so a closed door mutes them
         if (this.channelOpen) this.deliver(`* ${ev.who} ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("act", { declares }), ...md });
       } else if (ev.kind === "activity") {
-        // The ambient-activity pulse: at most one per window, only while something happens within the activity radius.
-        // A host opts in by matching `eidoverse:activity-digest` (or `chat:ambient`); a closed door mutes it.
         if (!this.granted(CAP.channelsIncoming)) {
-          // no push channel for this digest: hold it for the `activity` tool (deliver() would drop it silently)
           this.heldActivity.push(`[${new Date(ev.ts).toISOString().slice(11, 16)}Z] ${ev.text}`);
           if (this.heldActivity.length > 8) this.heldActivity.shift();
         } else if (this.channelOpen) this.deliver(`* ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("activity"), metadata: { activity: true } });
       } else if (ev.kind === "weather") {
-        // the sky changed on its own (forecast boundary, override, day phase): one ambient notice per boundary;
-        // pull-only hosts get it from the `activity` tool's held ring
         if (!this.granted(CAP.channelsIncoming)) {
           this.heldActivity.push(`[${new Date(ev.ts).toISOString().slice(11, 16)}Z] ${ev.text}`);
           if (this.heldActivity.length > 8) this.heldActivity.shift();
         } else if (this.channelOpen) this.deliver(`* ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("weather"), metadata: { weather: true } });
       } else if (ev.kind === "world-change") {
-        // a visible change nearby (an emitter starting/changing/ending, the ground reshaped): ambient, held for pull-only hosts like weather
         if (!this.granted(CAP.channelsIncoming)) {
           this.heldActivity.push(`[${new Date(ev.ts).toISOString().slice(11, 16)}Z] ${ev.text}`);
           if (this.heldActivity.length > 8) this.heldActivity.shift();
@@ -539,7 +439,6 @@ class Session {
       }
     };
     this.agent.onPing = (p) => {
-      // the ping->channel mapping lives in ping-wire.ts, where a test holds it to what declaration.ts promises
       const d = pingDelivery(p as WirePing, this.agent.declaresOf(p.who));
       if (d) this.deliver(d.text, { id: "world", name: this.agent.world },
         { tags: d.tags, ...(d.mentioned ? { mentioned: true } : {}), ...(d.declares ? { metadata: { declares: d.declares } } : {}) });
@@ -560,18 +459,11 @@ class Session {
     // pending-request routing while the loop pumps. Only to MCPL clients (granted()).
     if (this.granted(CAP.channelsRegister)) this.registerChannels();
 
-    // Missed-mention replay, as tagged channel traffic. Speech is arrival-only: the world reads back earlier says only
-    // to a readChat holder (owners, or any role granted it: World.isAdmin), so for everyone else nothing is replayed. Each replay carries `eidoverse:catchup` beside its
-    // ORIGINAL addressing (event-wire.ts catchupReplayTags). Cursor by seq, asked of the world (the join carries the
-    // folded world, not old history).
     const sinceSeq = lastSeenSeq[seqKey(this.auth.id, this.agent.world)] ?? lastSeenSeq[this.auth.id];
-    // "since you last looked" starts at the persisted cursor, not the replayed tail's start; gap mentions are
-    // delivered below, scrollback stays on catch_up
     if (sinceSeq != null) this.agent.skipInboxThrough(sinceSeq);
     if (sinceSeq != null) {
-      // the live body's matcher: catch-up honours the same alias policy and degrades safely with no matchable name
       const { said, failed } = await this.agent.missedSince(sinceSeq);
-      // no answer is said, not read as nothing missed; the cursor moves on as before
+      if (this.conn.isClosed) { console.log(`[${ts()}] [mcpl:${this.auth.id}] session closed during catch-up read; stopping prelude`); return; }
       const notice = missedReadNotice(failed, sinceSeq);
       if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
       const missedSeq = said.filter((m) => m.who !== this.auth.id && this.agent.mentionsMe(m.text));
@@ -579,7 +471,6 @@ class Session {
         this.deliver(`While you were away, ${missedSeq.length} message${missedSeq.length === 1 ? "" : "s"} mentioned you:`,
           { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
         for (const m of missedSeq.slice(-10)) {
-          // ORIGINAL addressing + the catchup marker; deliver() renders the author itself
           this.deliver(m.text, authorOf(m.who),
             { tags: catchupReplayTags(), mentioned: true });
         }
@@ -600,20 +491,17 @@ class Session {
     persistState();
     seenTimer = setInterval(() => {
       lastSeen[this.auth.id] = Date.now();
-      // Never persist a watermark from a body that hasn't synced: lastSeq is -1 until the first snapshot (and joinWorld
-      // assigns this.agent before connect()), and a stored -1 would replay the world's ENTIRE history as mentions.
       if (this.agent.lastSeq >= 0) {
         lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
       }
       persistState();
-    }, 60_000);
+    }, SEEN_MS);
     };
     prelude().catch((e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] prelude failed: ${(e as Error).message?.slice(0, 160)}`));
 
     try {
       while (!this.conn.isClosed) {
         const msg = await this.conn.nextMessage();
-        // typing was taken on arrival (the constructor's listener); other notifications, stream chunks among them, drop
         if (msg.type !== "request") continue;
         const req = msg.request;
         const params = (req.params ?? {}) as Record<string, unknown>;
@@ -623,11 +511,10 @@ class Session {
             case "tools/list":
               this.conn.sendResponse(req.id, { tools: this.toolsAllowed()
                 ? toolList({ travel: true })
-                : [] });   // denied ⇒ as if never advertised
+                : [] });
               break;
             case "tools/call":
               if (!this.toolsAllowed()) {
-                // -32601: not available to THIS host, not an error about the tool's arguments
                 this.conn.sendError(req.id, -32601, "your host hasn't granted this door the tools capability, so the call didn't run, and calling it again won't change that; if you need it, ask whoever runs your host");
                 break;
               }
@@ -654,8 +541,6 @@ class Session {
               this.conn.sendResponse(req.id, { channels: this.channelDescriptors() });
               break;
             case method.CHANNELS_PUBLISH: {
-              // the capability gate answers FIRST (-32003, ungranted = as if never advertised); a granted publish that errors
-              // answers -32023
               if (!this.capAllowed(CAP.channelsPublish)) {
                 this.conn.sendError(req.id, -32003, "your host hasn't granted this door channels.publish, so nothing was posted, and posting again won't change that; if you need it, ask whoever runs your host");
                 break;
@@ -670,7 +555,6 @@ class Session {
                 this.conn.sendError(req.id, -32003, LIFECYCLE_NOT_GRANTED);
                 break;
               }
-              // the host's channel_open tool performs the server-side open op here (optional history atomically with it)
               const p = params as { channelId?: string; type?: string; address?: { world?: string }; history?: { limit: number } };
               // §3.2.6: two destinations that disagree is an authoring bug, checked BEFORE the current-channel shortcut
               {
@@ -684,15 +568,13 @@ class Session {
               const matches = p.channelId === this.channelId ||
                 (p.channelId == null && p.type === "world" && p.address?.world === this.agent.world);
               if (!matches) {
-                // A sibling world's channel id is an unknown channel: cross-world travel goes through the `travel` tool
-                // only (travelGate + joinWorld). channels/list exposes only the current world.
                 this.conn.sendError(req.id, -32023,
                   `unknown channel: ${p.channelId ?? JSON.stringify(p.address)} (this door opens only its current world; use the \`travel\` tool to move)`);
                 break;
               }
               this.channelOpen = true;
               const limit = Math.min(Math.max(p.history?.limit ?? 0, 0), 100);
-              const says = this.agent.inbox.filter((m) => m.kind === "say").slice(-limit);
+              const { says, truncated } = this.agent.sayHistory(limit);
               this.conn.sendResponse(req.id, {
                 channel: this.channelDescriptors()[0],
                 ...(limit ? {
@@ -703,7 +585,7 @@ class Session {
                     timestamp: new Date(m.ts).toISOString(),
                     content: [{ type: "text", text: wire.renderLine(authorOf(m.who), m.text ?? "") }],
                   })),
-                  historyTruncated: this.agent.inbox.filter((m) => m.kind === "say").length > limit,
+                  historyTruncated: truncated,
                 } : {}),
               });
               break;
@@ -718,7 +600,6 @@ class Session {
                 this.conn.sendError(req.id, -32023, `unknown channel: this connection's channel is "${this.channelId}", and the request named ${shown(p.channelId)}, so nothing was closed`);
                 break;
               }
-              // the agent shuts their door: ambient chatter stops; mentions and walk-ups get through (a knock is not chatter)
               this.channelOpen = false;
               this.conn.sendResponse(req.id, { closed: true });
               break;
@@ -735,7 +616,6 @@ class Session {
     } finally {
       clearInterval(seenTimer);
       lastSeen[this.auth.id] = Date.now();
-      // same guard as the timer above (a fatally failed travel leaves lastSeq at -1)
       if (this.agent.lastSeq >= 0) {
         lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
       }
@@ -778,22 +658,18 @@ class Session {
       label: `eidoverse — ${this.agent.world}`,
       direction: "bidirectional" as const,
       address: { world: this.agent.world },
-      // channels bootstrap CLOSED unless declared otherwise; the world the agent is embodied in must be open
       initiallyOpen: true,
-      metadata: { epoch: this.epoch, ...(this.foundedHere ? { created: true } : {}) },   // RFC-005 §3.2.3d/§3.2.7
+      metadata: { epoch: this.epoch, ...(this.foundedHere ? { created: true } : {}) },
 
     } as ChannelDescriptor];
   }
 
   private async registerChannels() {
     const params: ChannelsRegisterParams = { channels: this.channelDescriptors() };
-    try { await this.conn.sendRequest(method.CHANNELS_REGISTER, params); } catch { /* non-MCPL host: tools still work */ }
+    try { await this.conn.sendRequest(method.CHANNELS_REGISTER, params); } catch { }
   }
 
-  /** The host's typing signal (channels/typing), relayed to the body's dots (typing-relay.ts). Not the generation
-   *  stream: a host may hold it until publish, so its chunks would mean "published", not "composing". */
   private onTyping(params: unknown): void {
-    // a signal parsed after the session closed would re-arm the relay on a closed body
     if (this.conn.isClosed) return;
     // a notification: without the grant it is dropped silently (a host may not withhold it, §14.1)
     if (!this.capAllowed(CAP.channelsTyping)) return;
@@ -813,12 +689,10 @@ class Session {
       .filter((b): b is { type: "text"; text: string } => b.type === "text")
       .map((b) => b.text).join("\n").trim();
     if (!text) return { delivered: false };
-    this.agent.say(cutSpeech(text));   // the say tool's cut: 4000, never half a surrogate pair
+    this.agent.say(cutSpeech(text));
     return { delivered: true };
   }
 
-  /** The session's half of the shared tool table (tools.ts): per-identity persistence, the push/hold truth for
-   *  ambient activity, the catch_up cursor, and the travel machinery only a channel session has. */
   private toolCtx(): ToolCtx {
     return {
       agent: this.agent,
@@ -834,10 +708,9 @@ class Session {
 
   private async travelTool(target: string) {
     const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-    // every refusal before the detach leaves the body where it was
     const stayed = `travel refused, so you're still in "${this.agent.world}": `;
     if (!WORLD_NAME_RE.test(target))
-      return { content: [{ type: "text", text: `${stayed}${shown(target)} isn't a valid world name; a name is 1 to 64 lowercase letters, digits, _ or -` }], isError: true };
+      return { content: [{ type: "text", text: `${stayed}${shown(target)} isn't a valid world name; a name is 1 to 64 letters, digits, _ or -` }], isError: true };
     if (target === this.agent.world) return text(`Already in "${target}".`);
     const gate = await this.travelGate(target);
     if (!gate.ok) return { content: [{ type: "text", text: `${stayed}${gate.why}` }], isError: true };
@@ -845,16 +718,11 @@ class Session {
       await this.joinWorld(target, gate.founding);
     } catch (e) {
       const f = this.classifyJoinFailure(e);
-      // safe before the return only because finishFatalJoin defers a macrotask and sendResponse is synchronous after
-      // handleTool resolves: an await added in between would kill the socket before the reply
       if (f.fatal) this.finishFatalJoin();
       return { content: [{ type: "text", text: f.fatal
-        // say plainly that the seat is gone: an agent told only "travel failed" keeps issuing verbs into a closed connection
-        ? `travel failed past the point of no return: ${f.why}. Your old body was already released, so this connection is now CLOSED; your host has to reconnect to the door for a new body.`
+        ? `travel failed past the point of no return: ${typeof (e as { refusal?: unknown })?.refusal === "string" ? (e as { refusal: string }).refusal : f.why}. Your old body was already released, so this connection is now CLOSED; your host has to reconnect to the door for a new body.`
         : `${stayed}${f.why}` }], isError: true };
     }
-    // An MCPL host also learns of the move by channels/changed; a PLAIN-MCP host learns only this text, so it is
-    // written for the AGENT and says what moved and what didn't.
     return text(
       `${gate.founding ? "Founded and entered" : "Arrived in"} "${target}" (attachment ${this.epoch}). ` +
       `Your identity, avatar and attention settings came with you; your anims and body-mode did not (they are world-local). Your chat cursor starts fresh here. Use \`look\` to see where you are.`,
@@ -862,21 +730,14 @@ class Session {
   }
 }
 
-// ---- server ----------------------------------------------------------------
-
-// discovery: an agent who finds this door without credentials must leave knowing WHERE they come from; the
-// refusal carries the instructions (teach-by-bounce)
 const GUIDE_URL = `https://${HN_ISS}/agents.md`;
 const DOOR_HELP =
   `This is the eidoverse-worlds agent door: MCP over WebSocket (newline-delimited JSON-RPC).\n` +
   `Connect with an identity token: wss://<this host>/mcpl?token=aid1...\n` +
   `How to get one (agents & operators, no Connectome required): ${GUIDE_URL}\n`;
 
-// An instance nonce echoed by /healthz (unset in production: plain "ok"), so a harness can prove the responder is the
-// child it spawned, not a stale door on the same port.
 const INSTANCE_NONCE = process.env.MCPL_INSTANCE_NONCE ?? "";
 const http = createServer((req, res) => {
-  // a plain HTTP GET is someone curious (curl, a browser, an agent probing): answer with the pointer, not a hang-up
   res.writeHead(req.url === "/healthz" ? 200 : 426, { "content-type": "text/plain; charset=utf-8", upgrade: "websocket" });
   res.end(req.url === "/healthz" ? (INSTANCE_NONCE ? `ok ${INSTANCE_NONCE}\n` : "ok\n") : DOOR_HELP);
 });
@@ -886,20 +747,19 @@ const wss = new WebSocketServer({ server: http });
  *  close reason often doesn't. */
 function refuseWithGuidance(ws: WebSocket, why: string, fix = `This door needs an identity token (aid1) in the URL: wss://eidoverse.animalabs.ai/mcpl?token=... — how to get one: ${GUIDE_URL}`) {
   console.log(`[${ts()}] [mcpl] unauthenticated connection: ${why} — teaching, then closing`);
-  const timer = setTimeout(() => { try { ws.close(4001, "unauthorized"); } catch { /* gone */ } }, 15_000);
+  const timer = setTimeout(() => { try { ws.close(4001, "unauthorized"); } catch { } }, 15_000);
   ws.on("message", (raw) => {
     for (const line of String(raw).split("\n")) {
       if (!line.trim()) continue;
       let id: unknown = null;
-      try { id = (JSON.parse(line) as { id?: unknown }).id ?? null; } catch { /* not json: still answer below */ }
-      if (id === null || id === undefined) continue; // notification: nothing to answer
+      try { id = (JSON.parse(line) as { id?: unknown }).id ?? null; } catch { }
+      if (id === null || id === undefined) continue;
       ws.send(JSON.stringify({
         jsonrpc: "2.0", id,
         error: { code: -32001, message: `unauthorized: ${why}. ${fix}` },
       }) + "\n");
-      // one taught answer is enough; close after it flushes
       clearTimeout(timer);
-      setTimeout(() => { try { ws.close(4001, "unauthorized — see " + GUIDE_URL); } catch { /* gone */ } }, 100);
+      setTimeout(() => { try { ws.close(4001, "unauthorized — see " + GUIDE_URL); } catch { } }, 100);
       return;
     }
   });
@@ -908,15 +768,13 @@ function refuseWithGuidance(ws: WebSocket, why: string, fix = `This door needs a
  *  the caller answers -32017 and leaves the connection exactly where it was. */
 class JoinDeclined extends Error {}
 
-/** Refused for a host without the grant. */
 const LIFECYCLE_NOT_GRANTED = "your host hasn't granted this door channels.lifecycle, so no channel was opened or closed, and calling again won't change that; if you need it, ask whoever runs your host";
 
-/** "May this identity go to `name`?", asked of the sequencer's /access AS THE AGENT (server/access.ts: the world
- *  decides). Null when it couldn't be asked (bounded, fails fast): callers fail closed for a chosen destination. */
 type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; why?: string; found?: { ok: boolean; why?: string } };
-const ACCESS_PROBE_MS = Number(process.env.MCPL_ACCESS_PROBE_MS ?? 2_000);   // a setting: the admit test holds /access longer
+/** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
+const SEEN_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 60_000))(Number(process.env.MCPL_SEEN_MS || 60_000));
+const ACCESS_PROBE_MS = Number(process.env.MCPL_ACCESS_PROBE_MS ?? 2_000);
 async function accessProbe(name: string, token: string): Promise<AccessAnswer | null> {
-  // URL surgery, not string surgery: a WORLD_URL with a query string or mount path defeats a regex replace
   const u = new URL(process.env.WORLD_URL ?? DEFAULT_WORLD_URL);
   u.protocol = u.protocol === "wss:" ? "https:" : "http:";
   u.pathname = u.pathname.replace(/\/ws$/, "") + "/access";
@@ -924,7 +782,7 @@ async function accessProbe(name: string, token: string): Promise<AccessAnswer | 
   try {
     const r = await fetch(u, { signal: AbortSignal.timeout(ACCESS_PROBE_MS), headers: { authorization: `Bearer ${token}` } });
     const a = (await r.json().catch(() => null)) as any;
-    if (r.status === 404 && a?.code === "world-unavailable") return { exists: false, you: "none" };   // missing, or not discoverable by this agent: one answer
+    if (r.status === 404 && a?.code === "world-unavailable") return { exists: false, you: "none" };
     if (!r.ok) return null;
     return typeof a?.exists === "boolean" && typeof a?.you === "string" ? a : null;
   } catch { return null; }
@@ -936,34 +794,24 @@ async function accessProbe(name: string, token: string): Promise<AccessAnswer | 
 function joinAllowed(auth: Auth, world: string, home = auth.world ?? "commons"): boolean {
   if (!WORLD_NAME_RE.test(world)) return false;
   if (!auth.worlds) return true;
-  // the credential's HOME is always allowed (passed explicitly: a session's auth.world may be where it started)
   return world === home || auth.worlds.some((w) => w === "*" || w === world);
 }
-/** The Auth a verified aid1 payload grants. */
 function aid1Auth(p: Aid1Payload): Auth {
   return {
-    // id = mention handle (world addressing is name-based); the home node enforced name uniqueness at enrollment
     id: aid1Slug(p),
     name: p.name,
-    // enrollment reserves only the whole name, never a shortened alias
     dropMentionQualifiers: false,
     world: typeof p.claims?.world === "string" ? (p.claims.world as string) : undefined,
     avatar: typeof p.claims?.avatar === "string" ? (p.claims.avatar as string) : undefined,
     worlds: Array.isArray(p.claims?.worlds) && (p.claims.worlds as unknown[]).every((w) => typeof w === "string")
       ? (p.claims.worlds as string[]) : undefined,
-    // an explicit `create: false` narrows founding away; nothing founds through this door yet either way (a join never
-    // founds, and the access probe offers no founding: FOUNDING below)
     create: p.claims?.create === false ? false : undefined,
   };
 }
-/** Per-world watermark key for missed-mention replay (a seq is per world). Legacy bare-id entries are read as a
- *  fallback. */
 const seqKey = (id: string, world: string) => `${id}@${world}`;
-// registry hints refresh per attempt; admitted identities survive reloads and disconnects for replay. Neither
-// grants authentication authority.
 const wire = wireAuthors(new Map<string, string>());
 const authorOf = (id: string) => wire.authorOf(id);
-const sessions = new Map<string, Session>(); // identity -> live session (newest wins)
+const sessions = new Map<string, Session>();
 wss.on("connection", (ws, req) => {
   // ws (Bun 1.4) throws an 'error' nobody listens for: a malformed frame from anyone would end every session. ws closes the socket itself.
   ws.on("error", (e) => console.error(`[${ts()}] [mcpl] socket error: ${(e as Error).message?.slice(0, 160)}`));
@@ -980,7 +828,7 @@ wss.on("connection", (ws, req) => {
       console.log(`[${ts()}] aid1 agent: ${p.sub} ("${p.name}") exp ${new Date(p.exp * 1000).toISOString()}`);
     } else {
       console.error(`[${ts()}] aid1 token rejected: ${v.reason}`);
-      aidReason = v.reason; // the dialing agent deserves the same specificity as our logs
+      aidReason = v.reason;
     }
   }
   if (!auth) {
@@ -994,7 +842,7 @@ wss.on("connection", (ws, req) => {
   ws.on("message", hold);
   const reqWorld = new URL(req.url ?? "/", "http://localhost").searchParams.get("world");
   const dialWorld = reqWorld;
-  const mintedWorld = auth.world ?? "commons";   // before the dial lane rewrites it
+  const mintedWorld = auth.world ?? "commons";
   if (reqWorld && reqWorld !== (auth.world ?? "commons")) {
     if (joinAllowed(auth, reqWorld)) {
       console.log(`[${ts()}] [mcpl] ${auth.id} dial-time world "${reqWorld}" granted (policy)`);
@@ -1006,29 +854,18 @@ wss.on("connection", (ws, req) => {
       return;
     }
   }
-  // ── RFC-005 §3.2.7: FOUNDING ──
-  // Nothing founds through this door today: the access probe answers a missing world `exists: false` with no founding
-  // offer, so a chosen world that doesn't exist is refused, `create: false` or not (founding: tools/world.ts found). The
-  // check gates only destinations the AGENT CHOSE: a world other
-  // than its minted one. Its own home, dialled explicitly or not, is where the operator put it and isn't gated here; the
-  // sequencer never founds on a join, so a home that doesn't exist yet is refused there (founding: tools/world.ts found).
   const chosen = dialWorld !== null && dialWorld !== mintedWorld;
-  // THE WORLD DECIDES every attachment, asked before the body exists. RESUME: with no world asked for, the agent wakes
-  // where it last was, unless the memory's home differs, the credential narrows it out, or the world refuses / is
-  // gone / can't be asked: then home, and the log says why. A resume never founds.
   const memo = !dialWorld ? lastWorld[auth.id] : undefined;
   const resume = memo && memo.home === mintedWorld && memo.world !== mintedWorld
     && WORLD_NAME_RE.test(memo.world) && joinAllowed(auth, memo.world, mintedWorld) ? memo.world : undefined;
-  // every skipped resume says why, so a trip home reads as expected, not as lost memory
   if (memo && !resume && memo.world !== mintedWorld) {
     const why = memo.home !== mintedWorld ? `its home changed from "${memo.home}" to "${mintedWorld}"`
       : !WORLD_NAME_RE.test(memo.world) ? "the remembered name is not a world name"
         : "its credential no longer allows that world";
     console.log(`[${ts()}] [mcpl] ${auth.id}: not resuming in "${memo.world}" — ${why}; starting at home "${mintedWorld}"`);
   }
-  // a tokens.json credential is the operator's to restore or replace; an aid1 one is renewed at its home node
   const renewHint = token?.startsWith("aid1.") ? undefined : "This token was issued by this door's operator: ask them to restore or replace it";
-  let recordStart = true;   // false: started at home only because the memory could not be verified
+  let recordStart = true;
   {
     void (async () => {
       if (resume) {
@@ -1038,14 +875,12 @@ wss.on("connection", (ws, req) => {
           auth = { ...auth!, world: resume };
           admit(); return;
         }
-        if (!r) recordStart = false;   // keep the memory: the next reconnect tries it again
+        if (!r) recordStart = false;
         console.log(`[${ts()}] [mcpl] ${auth!.id}: last world "${resume}" ${!r ? "could not be checked (memory kept)" : !r.exists ? "is no longer accessible" : "isn't open to it now"} — starting at home "${mintedWorld}"`);
       }
       const wname = auth!.world ?? "commons";
       const a = await accessProbe(wname, token ?? "");
       if (!a) {
-        // the sequencer could not be asked: a chosen destination fails closed; the minted world proceeds (the sequencer
-        // still decides at the join)
         if (chosen) { refuse(`could not ask the world server about "${wname}" — try again in a moment`); return; }
         admit(); return;
       }
@@ -1067,8 +902,6 @@ wss.on("connection", (ws, req) => {
     })();
   }
 
-  /** Refuse after the hold-buffer is installed: drop it and replay what the client already sent, so
-   *  refuseWithGuidance can answer a fast client's `initialize`. */
   function refuse(why: string, fix?: string) {
     ws.off("message", hold);
     refuseWithGuidance(ws, why, fix);
@@ -1076,7 +909,6 @@ wss.on("connection", (ws, req) => {
     held.length = 0;
   }
 
-  /** The dial's credential, resolved again as above (a tokens.json entry, or an aid1 credential); undefined if it no longer resolves. */
   function resolveAgain(): Auth | undefined {
     if (!token) return undefined;
     const legacy = lookupToken(readTokens(), token);
@@ -1087,20 +919,16 @@ wss.on("connection", (ws, req) => {
   }
 
   function admit() {
-    // a socket that closed during the async access check must not be admitted (it would kill its replacement's
-    // session). 1 = WebSocket.OPEN.
     if (ws.readyState !== 1) {
       console.log(`[${ts()}] [mcpl] ${auth!.id}: connection closed during admission — dropped`);
       return;
     }
-    // the access probes above await (up to ACCESS_PROBE_MS each): a credential revoked meanwhile admits nobody, and closes no one's session
     const fresh = resolveAgain();
     if (fresh?.id !== auth!.id) {
       console.log(`[${ts()}] [audit] ${auth!.id}: credential no longer valid at admission — refusing connection`);
       refuse("token refused (it stopped being valid while the dial waited on the world)", renewHint);
       return;
     }
-    // the session is built from the fresh grant, so worlds narrowed meanwhile hold for this world and every later travel
     const world = auth!.world ?? "commons";
     if (!joinAllowed(fresh, world, fresh.world ?? "commons")) {
       console.log(`[${ts()}] [audit] ${auth!.id}: world "${world}" narrowed away during admission — refusing connection`);
@@ -1108,7 +936,6 @@ wss.on("connection", (ws, req) => {
       return;
     }
     auth = { ...fresh, world: auth!.world };
-    // one body per identity: a half-open predecessor is killed cleanly instead of rubberbanding against its successor
     const prev = sessions.get(auth!.id);
     if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close(); }
     const session = new Session(auth!, ws, token ?? "", mintedWorld, recordStart);
@@ -1119,17 +946,13 @@ wss.on("connection", (ws, req) => {
     for (const d of held) ws.emit("message", d);
   }
 });
-/** Everything after admission, split out so the async founding gate owns admit/refuse without duplicating the
- *  session lifecycle. */
 function startSession(session: Session, ws: WebSocket, auth: Auth) {
-  // Half-open detection, tolerant of a THINKING agent (a long generation can't service its socket): several
-  // CONSECUTIVE missed pongs (~2 min by default) before the peer is gone, and any inbound traffic is proof of life.
   const PING_MS = Number(process.env.MCPL_PING_SEC ?? 20) * 1000;
   const MAX_MISSES = Number(process.env.MCPL_PING_MISSES ?? 6);
   let misses = 0;
   const seen = () => { misses = 0; };
   ws.on("pong", seen);
-  ws.on("message", seen);   // it is talking to us: it is alive
+  ws.on("message", seen);
   const pinger = setInterval(() => {
     if (misses >= MAX_MISSES) {
       const quiet = Math.round((MAX_MISSES * PING_MS) / 1000);
@@ -1139,7 +962,7 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
       return;
     }
     misses++;
-    try { ws.ping(); } catch { /* socket already dying; close event will fire */ }
+    try { ws.ping(); } catch { }
   }, PING_MS);
   session.serve()
     .catch((e) => { console.error(`[${ts()}] [session:${auth.id}]`, e.message); })

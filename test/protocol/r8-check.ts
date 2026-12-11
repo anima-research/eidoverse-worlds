@@ -1,4 +1,4 @@
-// test/protocol/r8-check.ts — review round 8 (REVIEW-holes-r8-2026-10-17, REVIEW-scars-r8-2026-10-17): the fixes the
+// test/protocol/r8-check.ts — review round 8 (2026-10-17): the fixes the
 // scars suite doesn't hold. Every row was red first.
 //   bun test/protocol/r8-check.ts                 every row
 //   bun test/protocol/r8-check.ts --only H1,R2    just those
@@ -27,13 +27,13 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 // [name, file under shared/, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
   ["a delete clears script scopes again", "protocol/authority/followups.js", "baseOf(k) === \"script\" || ", "", ["H1"]],
-  ["a fork's copy stamps model-hash", "protocol/authority/followups.js", "if (!ids.size || CTX.forking) return ops;", "if (!ids.size) return ops;", ["H2"]],
+  ["a fork's copy runs the follow-ups (model-hash stamped)", "protocol/authority/writes.js", "const ops = verb === \"fork-copy\" ? build(ctx) : ", "const ops = false ? build(ctx) : ", ["H2"]],
   ["ref clears admitted on the deleter's rights", "protocol/authority/gate.js", "const fu = raw[FOLLOW_UP] === true;", "const fu = false;", ["R1", "R2", "R3", "R4"]],
   ["undo's ref restores on the undoer's rights", "protocol/authority/undo.js", "const g = setOp(id, comp, nv); g[FOLLOW_UP] = true;", "const g = setOp(id, comp, nv);", ["R4"]],
   ["enter records who", "protocol/authority/scriptrun.js", "const anon = ANON_EVENTS.has(ev.on) || (GRIP_EVENTS.has(ev.on) && ev.seq === undefined);", "const anon = false;", ["P1", "P2"]],
   ["the auditor re-runs an arrival with no one", "protocol/scriptaudit.js", "if (anonWho) event.by = ARRIVAL_STAND_IN;", "", ["P1"]],
   ["the auditor flags an arrival it can't re-run", "protocol/scriptaudit.js", "    if (anonWho) { const r2 =", "    if (false) { const r2 =", ["P2"]],
-  ["CONTROL (no-op: must stay green)", "protocol/authority/gate.js", "// ---------- L7: the one gate ----------", "// ---------- L7:  the one gate ----------", []],
+  ["CONTROL (no-op: must stay green)", "protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const args = ["bun", path.join(ENGINE, "test/protocol/r8-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
@@ -124,7 +124,7 @@ const cases: Case[] = [
       const { model, lock, ...comps } = src;
       let r; try { r = D.forkCopy(B.w(), "olive", { requests: [{ verb: "create", args: { id: "crow", model, components: comps } }], throughLock: true }); } catch (e) { r = { crashed: String(e) }; }
       const got = B.w().state().entities.crow?.c; hashed = false;
-      return { c: show(c), r: show(r), hadHash: "model-hash" in src, same: JSON.stringify(src) === JSON.stringify(got) }; },
+      return { c: show(c), r: show(r), hadHash: "model-hash" in src, same: F.jcs(src) === F.jcs(got) }; },   // as values (canonical JSON): a fork writes the model after the other components
     good: (o) => o.c === "ok" && o.r === "ok" && !o.hadHash && o.same },
   // ---------------- R ----------------
   { id: "R1", what: "vic's keyed look-at:eye aims at bob's door: bob's delete goes through, and vic's look-at is cleared (noted)", run(s) { cast(s);

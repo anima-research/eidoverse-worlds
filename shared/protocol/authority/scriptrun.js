@@ -1,12 +1,9 @@
-// shared/protocol/authority/scriptrun.js — scripts, the running half (activation): one activation (activate),
-// withAuthority, the server's settle/tick/checkpoint beat, timed grants' end (expireRoles), orphan settlement, the presence
-// and hand events and their drains, the status view, and the script verbs (upload, effect, adopt, scripts) as SCRIPT_VERBS,
-// which authority.js spreads into VERBS (the standing half is authority/scripts.js). The gate, the engine's settle and
-// the returns home are above it, through UP.
 import { grabOf } from "../../grab.js";
 import { isIdentity, REDACTED } from "../fold.js";
 import { dec } from "../names.js";
+import { roleLabel } from "../roles.js";
 import * as SR from "../scriptrules.js";
+import { objectsOn } from "../features.js";
 import { effectFor, effectBlobName, EFFECT_KIND, ESSENTIAL_NAMES } from "../../particle_effects.js";
 import { livePoses, digestOf, simSnapshotOf, lostPlace, ends, endsUnder } from "../simlayer.js";
 import { CTX, UP } from "./ctx.js";
@@ -14,11 +11,10 @@ import { Refusal, refuse, said } from "./refuse.js";
 import { readback, purgedSeqs, delOp, holdsCustody, isE, opsQuiet, setOp, versionSeq } from "./storage.js";
 import { worldT } from "./math.js";
 import { r3 } from "../round.js";
-import { isBanned, isScriptActor, lastSetterOf, may, muteOf, roleOf } from "./rights.js";
+import { isBanned, isScriptActor, lastSetterOf, may, muteOf, roleOf, youHold } from "./rights.js";
 import { bodyGate, farFrom } from "./bodyconsent.js";
-import { scriptUse } from "./use.js";
+import { scriptUse, useScopeWhy } from "./use.js";
 import { DRY, DUTY, allScripts, budgetOf, dutyLeft, dutyLog, limitWhose, logRt, overCpu, pausedBy, presentOf, rtKey, rtOf, sampleOf, scopeIds, scriptDepth, scriptsCfg, sponsorOf, uploadEffect } from "./scripts.js";
-// the layers above this one, reached through UP (ctx.js; a leaf may not import them: authority-layers-check)
 const admit = (...a) => UP.admit(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
 const changeShape = (...a) => UP.changeShape(...a);
@@ -36,32 +32,20 @@ const returnHome = (...a) => UP.returnHome(...a);
 const returnPlan = (...a) => UP.returnPlan(...a);
 const settleSim = (...a) => UP.settleSim(...a);
 
-// what an act records of its event: everything but what its trigger already holds (a say's text and `to`, a use's args),
-// so purging that say or that request purges it everywhere (an auditor reads it from the trigger: scriptaudit.js)
 const recorded = (ev) => { const { text, to, args, ...rest } = ev; return ev.seq !== undefined ? rest : ev; };
-// an arrival or a departure is presence (a signed act naming who came and went would be an attendance list): its
-// activation records no identity; the script still hears `by` live. The auditor re-runs it with a stand-in (scriptaudit.js)
 const ANON_EVENTS = new Set(["enter", "leave"]), GRIP_EVENTS = new Set(["grab", "release"]);
 const anonEvent = ({ by: _by, ...rest }) => rest;
 const overBudget = (st, B, cfg, key, sponsor, cost) => (B.mine >= cfg.rate ? `${key} logged ${B.mine} activations in the last minute; the rate is ${cfg.rate}`
   : B.all + cost > cfg.budget ? `this world's scripts wrote ${B.all} entries in the last hour; the budget is ${cfg.budget}, ${limitWhose(st, cfg, "budget")}`
   : B.bySponsor + cost > B.share ? `${said(sponsor)}'s scripts wrote ${B.bySponsor} entries in the last hour; each of the ${B.sponsors} sponsors here gets ${B.share} of the world's ${cfg.budget}` : null);
-// A script whose value stands but whom no write in the log answers for (its install act purged, say): it doesn't run.
-// Nobody is on record as its creator then, so only an owner may write the key, and adopt is the recovery that names a
-// sponsor: a set of the same value changes nothing more than `paused`, and sponsorOf passes over such a write
 const UNSPONSORED = "nobody in this world's log answers for it (its install isn't there, as when it was purged), so it doesn't run; an owner may adopt it (adopt {id, script}), which makes them its sponsor";
-// Why a script is paused for failing, with the last failure, since a deterministic one fails the same way when retried
 const pausedWhy = (rt) => `paused after ${rt.fails} failed activations in a row${rt.lastFail ? ` (the last: ${rt.lastFail.code}: ${rt.lastFail.why})` : ""}; ` +
   "fix what failed, then set the script again; setting the same value only retries, which helps if the cause has passed";
-// Why a script's source can't run: not stored here (a host's missing file, or no blob), unreadable (it fails its name's
-// hash, or won't parse), or not a script's source. Each is fixed the same way.
 const sourceWhy = (blob, unreadable, src) => `${unreadable ? `its source ${src} couldn't be read here` : !blob ? `its source ${src} isn't stored here`
   : `its source ${src} isn't ${SR.LANG} source`}; upload the source again (upload {text}) and set the reply's src in the script`;
-// One activation. ev = {on, by?, seq?, cause?, dry?, …the event's own fields}. Returns what happened; a refused or failed
-// activation logs NOTHING (its reason goes to the script's console ring and the status view).
 function activate(w, id, name, ev) {
   const st = w.state(), key = `script:${name}`, v = st.entities[id]?.c[key], cfg = scriptsCfg(st);
-  const { cause, dry, requester, ...event } = ev;   // requester: who asked for a dry run (the event's `by` may be one it simulates)
+  const { cause, dry, requester, ...event } = ev;
   const rt = dry ? { console: [] } : rtOf(w, id, name);
   const out = (status, extra = {}) => { if (!dry) { const { logs, ...line } = extra; logRt(w, rt, { on: ev.on, status, ...line, ...(logs ? { logs } : {}), ...(ev.on === "say" && Number.isInteger(ev.seq) ? { sayAt: ev.seq } : {}) }); rt.status = status; }
     return { script: key, id, status, ...extra }; };
@@ -70,18 +54,17 @@ function activate(w, id, name, ev) {
   if (cfg.run === false) return out("stopped", { why: "@world.script-settings.run is false (the owner's kill permission)" });
   const sp = sponsorOf(w, id, key); if (!sp) return out("not-installed", { why: UNSPONSORED });
   if (isBanned(w, sp.sponsor)) return out("suspended", { why: `suspended: sponsor ${said(sp.sponsor)} is banned (moderator log); nothing ran` });
-  const ver = lastTouch(w, id, key)?.seq; if (!dry && rt.ver !== ver) { rt.ver = ver; rt.fails = 0; rt.lastFail = null; } // a re-set (a fix) clears the failure count
+  const ver = lastTouch(w, id, key)?.seq; if (!dry && rt.ver !== ver) { rt.ver = ver; rt.fails = 0; rt.lastFail = null; }
   if (!dry && (rt.fails ?? 0) >= cfg.fails) return out("paused", { why: pausedWhy(rt) });
   const depth = 1 + (cause !== undefined ? scriptDepth(w, cause) : 0);
   if (depth > cfg.depth) return out("refused", { code: "depth", why: `cascade depth ${depth} > ${cfg.depth}` });
   if (!w.scripts) return out("unavailable", { why: "this server has no script sandbox" });
   let blob = null, unreadable = false; try { blob = w.getBlob(v.src); } catch (e) { unreadable = e?.code !== "ENOENT"; }
-  // a say handler's error text may echo the say, so the paused status keeps its code only; the ring (floor-gated) has the words
   const fail = (code, why, logs) => { if (!dry && code !== "unavailable") { rt.fails = (rt.fails ?? 0) + 1; rt.lastFail = { code, why: ev.on === "say" ? "a say handler failed; its console ring has the error" : why }; } return out(code === "unavailable" ? "unavailable" : "failed", { code, why, ...(logs?.length ? { logs } : {}), ...(dry ? {} : { fails: rt.fails }) }); };
   if (!blob || blob.lang !== SR.LANG || typeof blob.text !== "string") return fail("source", sourceWhy(blob, unreadable, v.src));
-  const actSeq = w.entries.length, seed = SR.seedOf(w.worldId, actSeq, `${id}/${key}`), now = w.nextTs(); // the clock is frozen at the act's own ts
+  const actSeq = w.entries.length, seed = SR.seedOf(w.worldId, actSeq, `${id}/${key}`), now = w.nextTs();
   if (!dry) { const why = overCpu(w, now, id, key, sp.sponsor, cfg); if (why) return out("refused", { code: "budget", why, sponsor: sp.sponsor }); }
-  const B = budgetOf(w, st, now, id, key, sp.sponsor, cfg); // spent already: refused before it costs the authority a run
+  const B = budgetOf(w, st, now, id, key, sp.sponsor, cfg);
   { const why = overBudget(st, B, cfg, key, sp.sponsor, 1); if (why) return out("refused", { code: "budget", why, sponsor: sp.sponsor }); }
   const here = presentOf(w), me = worldT(st, id)?.pos ?? [0, 0, 0];
   if (dutyLeft(w.worldId) <= 0) return out("refused", { code: "busy", why: `the authority's scripts have used their share of the last second (${DUTY.maxMs} ms for every world here, ${Math.round(DUTY.maxMs * DUTY.worldShare)} for one); it runs again when there's time`, sponsor: sp.sponsor });
@@ -92,47 +75,42 @@ function activate(w, id, name, ev) {
   const res = w.scripts.run({ text: blob.text, self: id, key, event, knobs: v.knobs ?? {}, now, seed, api: SR.API, st,
     near: (r) => [...here].filter(([, at]) => at && dist(at, me) <= r).map(([k, at]) => ({ id: k, d: r3(dist(at, me)) })).sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0)), count: () => here.size,
     name: (who) => (typeof who === "string" && (isIdentity(who) || isScriptActor(who)) ? CTX.nameOf?.(who) ?? dec(who) ?? null : null) });
-  { const ms = performance.now() - t0; dutyLog.push({ at: performance.now(), ms, w: w.worldId }); } // dry runs spend the thread too
+  { const ms = performance.now() - t0; dutyLog.push({ at: performance.now(), ms, w: w.worldId }); }
   if (!dry) { const ms = performance.now() - t0;
     (w.presence.scriptRuns ??= []).push({ ts: now, id, key, sponsor: sp.sponsor, ms: Math.round(ms) }); w.presenceDirty = true; }
   if (!res.ok) return fail(res.code, res.why, res.logs);
   const logs = res.logs.length ? { logs: res.logs } : {};
-  const ops = SR.elide(st, SR.stampMotions(st, res.ops, now));   // a motion on the authority's clock, then the script batch's elision of no-op writes
+  const ops = SR.elide(st, SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now));
   const uses = res.uses ?? [];
   if (!ops.length && !res.says.length && !res.bodies.length && !uses.length) { if (!dry) rt.fails = 0; return out("nothing", { why: res.ran ? "nothing changed: no entry" : `it has no handler for '${ev.on}'`, ...logs }); }
   const cap = { kind: "script", key, id, sponsor: sp.sponsor, ids: scopeIds(st, id, v.scope?.ids), comps: v.scope?.comps ?? [], create: !!v.scope?.create };
   const mark = (code, why) => out("refused", { code, why, sponsor: sp.sponsor, ...logs });
   if (res.says.length && !v.scope?.say) return mark("scope", `${key} doesn't declare say: true`);
-  if (res.says.length && muteOf(w, sp.sponsor, "chat")) return mark("muted", `its sponsor ${said(sp.sponsor)} is muted in this world's chat; nothing ran`);   // as the say verb
+  if (res.says.length && muteOf(w, sp.sponsor, "chat")) return mark("muted", `its sponsor ${said(sp.sponsor)} is muted in this world's chat; nothing ran`);
   for (const b of res.bodies) if (!(v.scope?.bodies ?? []).includes(b.kind)) return mark("scope", `${key} doesn't declare bodies: ['${b.kind}']`);
-  for (const u of uses) if (!cap.ids.includes(u.id)) return mark("scope", `${key} on ${id} may use only ${cap.ids.join(", ") || "nothing"}, not ${u.id}`);
-  { const why = overBudget(st, B, cfg, key, sp.sponsor, 1 + (ops.length ? 1 : 0) + res.says.length + uses.length); if (why) return mark("budget", why); } // what it would actually write
+  { const why = overBudget(st, B, cfg, key, sp.sponsor, 1 + (ops.length ? 1 : 0) + res.says.length + uses.length); if (why) return mark("budget", why); }
   let plan = null;
   if (ops.length) try { plan = admit(w, st, { actor: `script:${id}`, cap }, ops); } catch (e) { if (!(e instanceof Refusal)) throw e; return mark(e.code, e.reason); }
-  // range from the scripted thing (@world has no place), before consent and before a dry run answers: it asks no one
+  for (const u of uses) { const why = useScopeWhy(cap, plan?.after ?? st, u); if (why) return mark("scope", why); }   // read where the use acts: after this act's own ops
   for (const b of res.bodies) { const far = farFrom(w, `script:${id}`, id === "@world" ? null : worldT(st, id)?.pos, b.to); if (far) return mark(far.code, `${far.reason}: ${id === "@world" ? "put the script on a placed thing" : "bring the thing and its target closer"}`); }
   if (dry) return { script: key, id, status: "would-run", would: plan?.ops ?? [], says: res.says, bodies: res.bodies, ...(uses.length ? { uses } : {}), sponsor: sp.sponsor, fuel: res.fuel, note: "dry: nothing was written; body effects still meet each body's consent when it runs", ...logs };
   const gates = [];
   for (const b of res.bodies) { const g = bodyGate(w, `script:${id}`, b.to, b.kind, { spec: b.spec, script: key, sponsor: sp.sponsor }); if (!g.ok) return mark(g.code, g.reason); gates.push({ ...b, consent: g.consent, deliver: g.deliver }); }
-  // an arrival, a departure, or a hand event with no entry of its own records no identity: the log would otherwise hold
-  // who handled what only because a script listened. A hand event with an act already names its actor: keep `trigger`
   const anon = ANON_EVENTS.has(ev.on) || (GRIP_EVENTS.has(ev.on) && ev.seq === undefined);
   const actE = { kind: "request", actor: `script:${id}`, verb: "script", ...(cause !== undefined ? { cause } : {}),
     body: { script: key, src: v.src, sponsor: sp.sponsor, sponsorAt: sp.sponsorAt, on: ev.on, ...(ev.by && !anon ? { trigger: { actor: ev.by, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) } } : {}),
       event: anon ? anonEvent(recorded(event)) : recorded(event), seq: actSeq - 1, seed, depth, engine: SR.ENGINE, api: SR.API, ...(res.reads ? { reads: res.reads } : {}),
-      // a body effect is recorded as WHAT and ON WHOM, never which consent let it through: an allow list vs an open gate is a
-      // relationship fact, and consent is presence, never appended
       ...(gates.length ? { bodies: gates.map((g) => ({ kind: g.kind, to: `body:${g.to}` })) } : {}), ...(uses.length ? { uses } : {}) } };
   const sayE = (t, c) => ({ kind: "say", actor: `script:${id}`, cause: c, body: { text: t } });
   let act, state = null;
   w.pinTs = now;
   try {
     try { w.fits(actE, ...(plan ? [changeShape(plan, actSeq, w)] : []), ...res.says.map((t) => sayE(t, actSeq))); } catch (e) { if (!(e instanceof Refusal)) throw e; return mark(e.code, e.reason); }
-    act = w.append(actE); if (plan) { state = changeEntry(w, plan, act); UP.letGoEdited(w, plan, act, st, w.state(), `script:${id}`); }   // a script's move lets go as an edit's does
+    act = w.append(actE); if (plan) { state = changeEntry(w, plan, act); UP.letGoEdited(w, plan, act, st, w.state(), `script:${id}`); }
     for (const t of res.says) (w.sayQ ??= []).push(w.append(sayE(t, act)));
   } finally { w.pinTs = null; }
   for (const g of gates) g.deliver();
-  rt.fails = 0; const used = uses.map((u) => scriptUse(w, id, sp.sponsor, act, u));   // after its own batch, each through the target's gate
+  rt.fails = 0; const used = uses.map((u) => scriptUse(w, id, sp.sponsor, act, u, cap));
   return out("ran", { act, ...(state !== null ? { state } : {}), ops: ops.length, sponsor: sp.sponsor, ...(used.length ? { uses: used.map(({ script: _s, ...u }) => u) } : {}), ...logs });
 }
 function withAuthority(w, fn) {
@@ -146,29 +124,25 @@ function withAuthority(w, fn) {
  * first (the fallback for a host without a heartbeat) and finds nothing left to do. Returns how many entries it wrote.
  */
 export function settle(w, { maxTicks = 8 } = {}) {
-  // without the world's key nothing can be logged (storage's append refuses), so the heartbeat doesn't start what it can't write
   if (!w.exists || w.state().status !== "ok" || !holdsCustody(w)) return 0;
   return withAuthority(w, () => {
     const clock = w.now; const t0 = clock(); const cap = w.simCapTs?.(maxTicks); const t = cap !== null && cap !== undefined && cap < t0 ? cap : t0;
-    w.now = () => t;   // one clock for the pass, as a request has: a rest's digest and its ts agree
+    w.now = () => t;
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
     const n0 = w.entries.length;
     CTX.work = { left: Infinity, until: Infinity, k: 0 };
     restampEngine(w); settleSim(w); returnDue(w); checkpointSim(w);
-    drainAll(w);   // what the beat logged reaches scripts, as a request's entries do
+    drainAll(w);
     return w.entries.length - n0;
   });
 }
-// A checkpoint is a persisted joiner cut (simSnapshotOf), so a boot need not re-simulate every flight: written at a quiet
-// moment after launches as one `physics` entry (verb checkpoint) naming a blob, or once w.simCheckpointEvery entries of any kind
-// follow the last one and something the sim folds is among them. A host with the engine boots from the last valid checkpoint; other readers fold past it.
 const CHECKPOINT_QUIET_MS = 20000;
 /** checkpointSim's scan of the log, advanced to its end (a pure fold of kinds, verbs and ts; a host seeds w.ckptScan from its
  *  fold cache, server/foldviews.ts). `k`: advance this copy instead of w's own. */
 export function ckptScanOf(w, k = (w.ckptScan ??= { to: -1, launches: 0, newest: -Infinity, base: -1, moved: false })) {
   const E = w.entries;
   for (let s = k.to + 1; s < E.length; s++) { const e = E[s]; k.to = s; if (!e || typeof e !== "object") continue;
-    if (e.kind === "redaction") { k.base = -1; k.moved = true; continue; }   // a boot replays from genesis after a purge (livehost)
+    if (e.kind === "redaction") { k.base = -1; k.moved = true; continue; }
     if (e.kind === "change") { k.moved = true; continue; }
     if (e.kind !== "physics") continue;
     if (e.verb === "checkpoint") { k.launches = 0; k.newest = -Infinity; k.base = s; k.moved = false; }
@@ -177,16 +151,13 @@ export function ckptScanOf(w, k = (w.ckptScan ??= { to: -1, launches: 0, newest:
 }
 function checkpointSim(w, { every = w.simCheckpointEvery ?? 0 } = {}) {
   if (typeof w.putBlob !== "function" || !w.state().entities["@world"]?.c["physics-engine"]) return;
-  // incremental (never a whole-log scan every beat): what's been counted stays counted
   const E = w.entries; const k = ckptScanOf(w);
   const afterLaunch = k.launches > 0 && w.now() - k.newest >= CHECKPOINT_QUIET_MS;
   const longTail = every > 0 && k.moved && E.length - 1 - k.base >= every;
   if (!afterLaunch && !longTail) return;
   const sf = w.sim(); if (!sf.sim || sf.foreign || Object.keys(livePoses(sf)).length || sf.rested.length || (w.unsettled?.length ?? 0)) return;
-  // the cut rides as a JSON string: the blob store sorts keys, and the engine's object order is the law's (ties by
-  // insertion order). Clock and tick ride in the entry, so an unchanged engine at rest is the same blob
   const cut = simSnapshotOf(sf, E); cut.clock = null; cut.sim.tick = null;
-  const state = w.putBlob({ snapshotJson: JSON.stringify(cut) });   // the checkpoint blob: snapshotJson, read by livehost.ts
+  const state = w.putBlob({ snapshotJson: JSON.stringify(cut) });
   w.append({ kind: "physics", actor: "sim", verb: "checkpoint", body: { seq: E.length - 1, engine: { engine: sf.spec.engine }, tick: sf.sim.tick, clock: sf.clock, sim: digestOf(sf.sim), state } });
 }
 /** A checkpoint now if the tail is at least `every` (a host's clean shutdown). Returns how many entries it wrote (0 or 1). */
@@ -201,8 +172,6 @@ export function checkpointNow(w, { every = 1 } = {}) {
  * (server: once a second); it never runs inside a request.
  */
 export function tick(w) {
-  // without the world's key nothing a script writes can be logged (storage's append refuses), so, as settle() and
-  // expireRoles() do, the timers don't start what they can't write
   if (!w.exists || w.state().status !== "ok" || !holdsCustody(w)) return [];
   return withAuthority(w, () => {
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
@@ -216,7 +185,7 @@ export function tick(w) {
       const sp = sponsorOf(w, id, `script:${name}`);
       ran.push(activate(w, id, name, { on: slept !== null ? "wake" : "tick", ...(slept !== null ? { slept } : {}), ...(sp ? { cause: sp.sponsorAt } : {}) }));
     }
-    drainAll(w);   // what its scripts wrote sets off others, as a request's entries do
+    drainAll(w);
     return ran;
   });
 }
@@ -232,14 +201,11 @@ export function expireRoles(w) {
     if (!ids.length) return [];
     const ops = ids.map((id) => delOp("@world", `roles:${id}`));
     let plan; try { plan = admit(w, w.state(), { actor: "system", cap: { kind: "system", ids: ["@world"], comps: ids.map((id) => `roles:${id}`) } }, ops); }
-    catch (x) { if (!(x instanceof Refusal)) throw x; return []; }   // e.g. it would leave the world with no owner: never (owners don't expire)
+    catch (x) { if (!(x instanceof Refusal)) throw x; return []; }
     changeEntry(w, plan, w.append({ kind: "request", actor: "system", verb: "expire-roles", body: { ids, why: "timed grants whose until has passed" } }));
     return ids;
   });
 }
-// Bounded (it runs at world load on the shared thread): at most ORPHANS.holders holders leave a load (the rest's holds
-// just end, {deferred}, and their lifts settle with the others, in this same load while under ORPHANS.lifts) and
-// ORPHANS.lifts lifts; only the lifts past that wait for the next load
 export const ORPHANS = { holders: 16, lifts: 64 };
 /** A world opened after its host stopped without settling presence (a crash: no leave ran). A persisted hold
  *  (test/harness/filehost.ts) is settled as `leave` settles it. A lost hold (server/livehost.ts) left the thing lifted out
@@ -247,7 +213,7 @@ export const ORPHANS = { holders: 16, lifts: 64 };
  *  writing where the log last had it, or a return-home. `present` = identities connected now. Returns what it settled. */
 export function settleOrphans(w, present = []) {
   if (!w.exists || w.state().status !== "ok") return [];
-  const here = new Set(present); const out = [], ended = [];   // ended: holds that end here with no act, heard as a drop
+  const here = new Set(present); const out = [], ended = [];
   const holders = [...new Set(Object.values(w.presence.holds ?? {}).map((h) => h?.by))].filter((who) => !here.has(who));
   if (holders.length > ORPHANS.holders) { const late = new Set(holders.slice(ORPHANS.holders));
     for (const [id, h] of Object.entries(w.presence.holds)) if (late.has(h?.by)) { ended.push({ id, by: h.by }); delete w.presence.holds[id]; }
@@ -255,25 +221,21 @@ export function settleOrphans(w, present = []) {
     out.push({ deferred: late.size, why: `more than ${ORPHANS.holders} holders at once: their holds ended; what they lifted settles with the rest, now while under ${ORPHANS.lifts} lifts, else at the next load` }); }
   for (const who of holders.slice(0, ORPHANS.holders)) {
     const r = request(w, who, "leave", {}); out.push({ holder: who, left: r.ok, dropped: r.dropped ?? [] });
-    // a holder the authority won't take requests from now (banned since): the hold just ends, and what the log lifted is
-    // settled below by the authority, as leave's own refusal is
     if (!r.ok) { for (const [id, h] of Object.entries(w.presence.holds)) if (h.by === who) { ended.push({ id, by: who }); delete w.presence.holds[id]; } delete w.presence.bodies[who]; } }
   if (holdsCustody(w)) withAuthority(w, () => {
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
     for (const { id, by } of ended) if (w.state().entities[id]) heldEvent(w, "release", id, { by, how: "drop" });
     orphanReturns(w, out);
-    drainAll(w);   // watching scripts hear each settlement's release, as a request's are (heldEvent)
+    drainAll(w);
   });
   if (out.length) w.savePresence();
   return out;
 }
 function orphanReturns(w, out) {
-  // the holds end above (presence is this server's own); what the log lifted is settled by a server that can sign for the
-  // world, since this one can't log the settlement
   const st = w.state(); if (!st.entities["@world"]?.c["physics-engine"]) return;
   let settled = 0, waiting = 0;
   for (const [id, lift] of orphanLifts(w)) {
-    if (w.presence.holds[id] || !st.entities[id] || lostPlace(st, id)) continue;   // a place the record lost stays where it is
+    if (w.presence.holds[id] || !st.entities[id] || lostPlace(st, id)) continue;
     if (settled++ >= ORPHANS.lifts) { waiting++; continue; }
     const g = grabOf(st.entities[id].c);
     if (g?.release === "return" && g.home) { const { plan } = returnPlan(w, w.state(), id, g); if (plan) { const back = returnHome(w, id, plan, lift.seq); heldEvent(w, "release", id, { by: lift.by, how: "return", seq: back.act }); out.push({ id, returned: "home" }); continue; } }
@@ -285,23 +247,19 @@ function orphanReturns(w, out) {
   }
   if (waiting) out.push({ deferred: waiting, why: `more than ${ORPHANS.lifts} lifted things at once: the rest settle at the next load` });
 }
-// Things the log has lifted out of the engine (a grab's lift, a catch) with nothing after that puts them back: no launch,
-// and no write that ends the hold (simlayer's ends() and endsUnder()). An epoch cut doesn't end one. Incremental while the
-// log holds no purge (a purge changes what an earlier lift reads back); a host seeds w.__orphans (server/foldviews.ts).
 function orphanLifts(w) {
   if (purgedSeqs(w).size) { delete w.__orphans; return orphanScan(w, { n: 0, lifted: new Map(), parentOf: new Map() }).lifted; }
   return orphanScan(w, (w.__orphans ??= { n: 0, lifted: new Map(), parentOf: new Map() })).lifted;
 }
 export function orphanScan(w, sc) {
-  const { lifted, parentOf } = sc;   // parentOf: each thing's parent as the log has it so far
+  const { lifted, parentOf } = sc;
   const under = (k, id) => { for (let p = parentOf.get(k), n = 0; p && n < 33; p = parentOf.get(p), n++) if (p === id) return true; return false; };
   for (; sc.n < w.entries.length; sc.n++) { const seq = sc.n, e = w.entries[seq];
     if (!isE(e)) continue;
-    if (e.kind === "physics" && (e.verb === "lift" || e.verb === "catch") && readback(w, seq)?.id) lifted.set(readback(w, seq).id, { seq, by: e.actor });   // READBACK: a purged lift names nothing to return
+    if (e.kind === "physics" && (e.verb === "lift" || e.verb === "catch") && readback(w, seq)?.id) lifted.set(readback(w, seq).id, { seq, by: e.actor });
     else if (e.kind === "physics" && e.verb === "launch") lifted.delete(readback(w, seq)?.id);
     else if (e.kind === "change") { const ops = opsQuiet(e);
       for (const o of ops) if (o.comp === "parent") parentOf.set(o.id, o.op === "set" && typeof o.value?.to === "string" ? o.value.to : null);
-      // the engine's own lifecycle (simlayer ends() and endsUnder(), read after the whole entry as the replay does)
       for (const o of ops) { if (o.op === "create" || ends(o)) lifted.delete(o.id);
         if (endsUnder(o)) for (const k of [...lifted.keys()]) if (under(k, o.id)) lifted.delete(k); }
       for (const o of ops) if (o.op === "delete" && o.comp === undefined) parentOf.delete(o.id); }
@@ -312,29 +270,21 @@ export function orphanScan(w, sc) {
  *  the act records no identity, ANON_EVENTS). The act's cause is the entry that made the script's sponsor (an arrival isn't
  *  logged on every path). */
 export function presenceEvent(w, kind, who) {
-  // a world this server can't sign for: what a script writes can't be logged, so its enter and leave scripts don't start (as tick)
   if (!w.exists || w.state().status !== "ok" || !["enter", "leave"].includes(kind) || !isIdentity(who) || !holdsCustody(w)) return [];
   return withAuthority(w, () => {
     w.changedQ = []; w.sayQ = []; w.heldQ = []; const ran = [];
     for (const { id, name, v } of allScripts(w.state())) if (Array.isArray(v.on) && v.on.includes(kind)) { const sp = sponsorOf(w, id, `script:${name}`);
       ran.push(activate(w, id, name, { on: kind, by: who, ...(sp ? { cause: sp.sponsorAt } : {}) })); }
-    drainAll(w);   // (as tick)
+    drainAll(w);
     return ran;
   });
 }
-// grab and release: every script whose scope covers the thing and lists the event hears it, once. The cause is the event's
-// own act when there is one, else the entry that made the script's sponsor. Fields: by, id, hand, grip? (grab); by, id,
-// how (put | drop | throw | stay | return | snap | left | fell | edited), socket?, to? (release); seq when logged.
 const heldEvent = (w, kind, id, ev) => { (w.heldQ ??= []).push({ kind, id, ev }); };
-// Everything a write set off, until nothing is left: a hand event's scripts may write (changed:, say), and a changed:
-// script's move may let go of a held thing (letGoEdited), which is a hand event again. So the two queues are drained in
-// turn until neither holds anything (drainScripts loops on its own two), a few rounds at most.
 function drainAll(w) {
   for (let k = 0; k < 8; k++) { drainHeld(w); drainScripts(w); if (!w.heldQ?.length) break; }
   if (w.heldQ) w.heldQ.length = 0;
   dropDeadRings(w);
 }
-// a deleted script's console ring would otherwise sit in presence (saved whole) for ever
 function dropDeadRings(w) {
   const R = w.presence.scripts; if (!R) return; const live = new Set(allScripts(w.state()).map((x) => rtKey(x.id, x.name)));
   for (const k of Object.keys(R)) if (!live.has(k)) { delete R[k]; w.presenceDirty = true; }
@@ -348,8 +298,6 @@ function drainHeld(w) {
       activate(w, sid, name, { on: kind, id, ...ev, ...(ev.seq !== undefined ? { cause: ev.seq } : sp ? { cause: sp.sponsorAt } : {}) }); } }
   if (w.heldQ) w.heldQ.length = 0;
 }
-// What a request's (or an activation's) entries set off: `changed:<comp>` for a change entry that changes <comp> on an id
-// in the script's scope; `say` for a say entry. One activation per (script, triggering entry); a script never hears its own.
 function drainScripts(w) {
   let guard = 0;
   while ((w.changedQ?.length || w.sayQ?.length) && guard++ < 1000) {
@@ -367,13 +315,8 @@ function drainScripts(w) {
   }
   if (w.changedQ) w.changedQ.length = 0; if (w.sayQ) w.sayQ.length = 0;
 }
-// The status view: not-installed / suspended / paused / stopped / failed / unavailable / dormant (and why, since when) / asleep / active.
-// A view, never logged.
-/** Whether the sandbox here can run a script: true, or why not (its own available()). One with no available() runs
- *  whatever it's given, as activate runs it, so it counts as available. */
 const sandboxUp = (w) => (typeof w.scripts?.available === "function" ? w.scripts.available() : true);
 const SANDBOX_DOWN = "this server's script sandbox isn't available (it didn't load, or the host can't isolate scripts), so no script runs here; only the server's operator can repair or enable it, and asking again won't change it until then";
-// a say heard at or below the reader's floor (storage.js sayFloor) keeps its console lines and why to itself, as history does
 const ringFor = (lines, floor) => lines.map(({ sayAt, ...l }) => (floor != null && sayAt !== undefined && sayAt <= floor ? { ts: l.ts, on: l.on, status: l.status, hidden: "a say from before you arrived" } : l));
 function scriptStatus(w, st, id, name, v, floor = null) {
   const key = `script:${name}`, sp = sponsorOf(w, id, key), rt = w.presence.scripts?.[rtKey(id, name)], cfg = scriptsCfg(st);
@@ -388,15 +331,12 @@ function scriptStatus(w, st, id, name, v, floor = null) {
   if (cfg.run === false) return { ...base, status: "stopped", why: "@world.script-settings.run is false" };
   if (!src) return { ...base, status: "failed", why: sourceWhy(src, unreadable, v.src) };
   if (!w.scripts) return { ...base, status: "unavailable", why: "this server has no script sandbox" };
-  // a sandbox that's here but whose runtime didn't load says unavailable to every activation, so its status says so too, as
-  // scriptsOf's `sandbox` line does. Its own error stays in the server's log: it names
-  // the host's files, and what a script's author needs is that only the operator can mend it
   if (sandboxUp(w) !== true) return { ...base, status: "unavailable", why: SANDBOX_DOWN };
   if (rt?.fails >= cfg.fails && rt.ver === lastTouch(w, id, key)?.seq) return { ...base, status: "paused", why: pausedWhy(rt) };
   const role = roleOf(st, sp?.sponsor); const lost = [];
   for (const x of scopeIds(st, id, v.scope?.ids)) for (const c of v.scope?.comps ?? []) { if (sp?.sponsor && lacks(w, st, sp.sponsor, { op: "set", id: x, comp: sampleOf(c) }, null, { viaCap: true })) lost.push(`${x}.${c}`); }
   if (lost.length) { const since = lastSetterOf(w, "@world", `roles:${sp.sponsor}`);
-    return { ...base, status: "dormant", why: `dormant: sponsor ${said(sp.sponsor)} (${role} now${since ? `, since seq ${since.seq}` : ""}) can no longer change ${lost.join(", ")}`, adopt: `an owner may: adopt {id: '${id}', script: '${name}'}` }; }
+    return { ...base, status: "dormant", why: `dormant: sponsor ${said(sp.sponsor)} (${roleLabel(st.entities["@world"]?.c, role)} now${since ? `, since seq ${since.seq}` : ""}) can no longer change ${lost.join(", ")}`, adopt: `an owner may: adopt {id: '${id}', script: '${name}'}` }; }
   return { ...base, status: rt?.status === "asleep" ? "asleep" : "active" };
 }
 function scriptsOf(w, st, id, floor = null) {
@@ -405,52 +345,42 @@ function scriptsOf(w, st, id, floor = null) {
 }
 /** The status view for a host's own readers (a server's debug panel): what `scripts {id?}` answers, without a request. */
 export function scriptsView(w, id, floor = null) { if (!w.exists || w.state().status !== "ok") return { scripts: [], imported: [] }; return withAuthority(w, () => scriptsOf(w, w.state(), id, floor)); }
-// an imported world carries its old bindings as @world imported-behavior:<name> (their old shape, kept as a record). The authority never runs them.
 const IMPORTED_WHY = "an imported behaviour, carried by translation from the world's old log. It doesn't run here: it was written for the old script API (world.emit, world.kv) with its author's rights and no declared scope. Re-install it as script:<name> on the thing it belongs to: rewrite the source for today's script API (docs/guide/SCRIPTS.md), upload {text}, then set script:<name> {src, scope, on}";
 function importedBehaviours(w, st) {
   return Object.entries(st.entities["@world"]?.c ?? {}).filter(([k]) => k.startsWith("imported-behavior:")).map(([k, b]) => ({ id: "@world", behavior: k,
     attach: b?.attach ?? null, src: b?.src ?? null, author: b?.author ?? null, status: "needs-reinstall", why: IMPORTED_WHY }));
 }
 const SCRIPT_VERBS = {
-  // ---- scripts ----
-  // a script's source is a blob (§2.2): stored once by its hash; not world state, so not logged. Hygiene and syntax are
-  // checked here (to teach early) and again at install (what binds).
   upload(w, actor, a) {
     if (a.effect !== undefined) return uploadEffect(w, actor, a);
-    if (!may(w.state(), actor, "scripts")) refuse("rights", `uploading a script needs the scripts permission; you are ${roleOf(w.state(), actor)}`, "ask the world's owner", { needs: "scripts" });
+    if (!may(w.state(), actor, "scripts")) refuse("rights", `uploading a script needs the scripts permission; ${youHold(w.state(), actor)}`, "ask the world's owner", { needs: "scripts" });
     if (typeof a.text !== "string") refuse("shape", "upload {text}: the script's JavaScript source", "docs/guide/SCRIPTS.md");
-    { const now = w.now(), U = ((w.presence.uploads ??= {})[actor] ??= []).filter((t) => now - t < 60000); w.presence.uploads[actor] = U; // presence: never logged
+    { const now = w.now(), U = ((w.presence.uploads ??= {})[actor] ??= []).filter((t) => now - t < 60000); w.presence.uploads[actor] = U;
       if (U.length >= SR.LIMITS.uploads) refuse("rate", `${said(actor)} has uploaded ${U.length} sources in the last minute; at most ${SR.LIMITS.uploads}`, "slow down");
       U.push(now); w.presenceDirty = true; }
     const dirty = SR.hygiene(a.text); if (dirty) refuse(dirty.code, dirty.reason, dirty.fix ?? "refused: reviewers must see what runs");
     const syn = w.scripts?.checkSyntax?.(a.text); if (syn) refuse("syntax", syn.why, "docs/guide/SCRIPTS.md shows the API");
-    if (a.dry) return { ok: true, dry: true, note: syn === undefined ? "it's clean; syntax unchecked (no sandbox here); nothing stored" : "it parses and is clean; nothing stored" };   // undefined = no checker ran (sandbox.js checkSyntax)
+    if (a.dry) return { ok: true, dry: true, note: syn === undefined ? "it's clean; syntax unchecked (no sandbox here); nothing stored" : "it parses and is clean; nothing stored" };
     return { ok: true, src: w.putBlob({ lang: SR.LANG, api: SR.API, text: a.text }), next: "set {id, component: 'script:<name>', value: {src, scope: {ids: 'self', comps: [...]}, on: ['use']}}" };
   },
-  // a particle effect document by name (an Essential's, or one stored here): what a renderer draws and an agent reads
-  // to know an effect's modules and params. Unlogged; anyone here may read it (it's what every visitor's machine runs)
   effect(w, actor, a) {
     if (typeof a.name !== "string") refuse("shape", "effect {name}: an Essentials name or a stored effect's address (sha256:<64 hex>)", `the Essentials: ${ESSENTIAL_NAMES.join(", ")}`);
     const b = effectBlobName(a.name); let doc = null;
-    if (b) { try { doc = w.getBlob(b); } catch { /* below */ } } else doc = effectFor(a.name);
+    if (b) { try { doc = w.getBlob(b); } catch { } } else doc = effectFor(a.name);
     if (!doc || doc.kind !== EFFECT_KIND) refuse("not-found", `no particle effect ${a.name} here`, `the Essentials: ${ESSENTIAL_NAMES.join(", ")}; upload {effect: {…}} stores one`, b ? undefined : { didYouMean: guess(a.name, ESSENTIAL_NAMES) });
     return { ok: true, name: a.name, effect: doc }; },
-  // recovery is an explicit, logged adopt: a NEW life of the key (delete + set, one batch), so the adopter becomes its
-  // creator and sponsor; install checks apply with the adopter's rights. `base` makes two racing adopters one winner.
   adopt: (w, actor, a) => commit(w, actor, "adopt", a, (ctx) => { const e = needThing(ctx, a.id); const key = `script:${a.script}`; const v = e.c[key];
     if (!v || typeof v !== "object") refuse("not-found", `${a.id} has no ${key}`, "scripts lists them");
     const lt = lastTouch(w, a.id, key); const base = a.base === undefined ? undefined : versionSeq(w, a.base, "base");
     if (base !== undefined && lt && lt.seq > base) refuse("stale", `${a.id}.${key} changed since version ${base}: ${said(lt.actor)} at ${lt.seq}`, "scripts shows who sponsors it now");
     const was = sponsorOf(w, a.id, key); ctx.actExtra = { adopts: { script: key, was: was?.sponsor ?? null, wasAt: was?.sponsorAt ?? null } }; ctx.refs.add(a.id);
     return [delOp(a.id, key), setOp(a.id, key, v)]; }),
-  // the status view (unlogged): every script here, its sponsor and why it does or doesn't run; imported behaviours
-  // that need re-installing. With {id, script, test: {on, …}}: a dry run: what it WOULD write, refused or not.
   scripts(w, actor, a) { const st = w.state();
     if (a.test !== undefined) {
       if (!may(st, actor, "build")) refuse("rights", "a dry run needs builder (it spends the authority's time)", "");
-      if (!a.test || typeof a.test !== "object" || typeof a.test.on !== "string") refuse("shape", "test is an event {on: 'use'|'tick'|'wake'|'say'|'enter'|'leave'|'changed:<comp>', …}", "e.g. scripts {id: 'bell1', script: 'bell', test: {on: 'use', action: 'ring'}}");
+      if (!a.test || typeof a.test !== "object" || typeof a.test.on !== "string") refuse("shape", "test is an event {on: 'use'|'tick'|'wake'|'say'|'enter'|'leave'|'grab'|'release'|'changed:<comp>', …}", "e.g. scripts {id: 'bell1', script: 'bell', test: {on: 'use', action: 'ring'}}");
       if (!st.entities[a.id]?.c[`script:${a.script}`]) refuse("not-found", `${a.id} has no script:${a.script}`, "scripts lists them");
-      const { cause: _c, dry: _d, ...ev } = a.test; // a test event is the event's own fields; never a cause (depth) of its own
+      const { cause: _c, dry: _d, ...ev } = a.test;
       return { ok: true, dry: true, test: activate(w, a.id, a.script, { by: actor, ...ev, dry: true, requester: actor }) }; }
     return { ok: true, ...scriptsOf(w, st, a.id, typeof w.sayFloor === "function" ? w.sayFloor(actor) : null) }; },
 };

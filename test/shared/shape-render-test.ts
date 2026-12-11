@@ -147,7 +147,7 @@ await tryRow('AD', async () => {
     const LL = () => readLog(fs.readFileSync(dir + 'world.jsonl'));
     lc('rowan', 'create-world', { title: 'fly' });
     lc('rowan', 'set', { id: '@world', component: 'physics-engine', value: { engine: 'eidosim@1.0.0' } });
-    lc('rowan', 'create', { id: 'cuball', model: CA, components: { physics: { kind: 'dynamic', who: 'member' }, transform: { pos: [0, 0, 0], scale: 0.3 } } });
+    lc('rowan', 'create', { id: 'cuball', model: CA, components: { physics: { kind: 'dynamic', who: 'basic' }, transform: { pos: [0, 0, 0], scale: 0.3 } } });
     lc('rowan', 'move', { to: [0, 0, -0.5] });
     const rep = makeReplica(); rep.adopt(JSON.parse(JSON.stringify({ ...clientSnapshotOf(lw), you: 'vic' })));
     const from = LL().length; const pr = lc('rowan', 'punt', { id: 'cuball', power: 6 }); rep.ingest(LL().slice(from), from);
@@ -171,8 +171,10 @@ await tryRow('PT', async () => {
   let r = W.call('set', { id: 'torch', component: 'particles', value: { effect: 'fire' } });
   check('PT4 effect: fire is stored as written, by its name (R 10-17: a reference is its name or path; the code that ships the Essential is what resolves it)', r.ok && W.state().entities.torch.c.particles.effect === 'fire', [r.refused, W.state().entities.torch.c.particles]);
   r = W.call('set', { id: 'torch', component: 'particles', value: { effect: 'fire', params: { count: 40 } } });
-  check('PT4 …its params are still checked against fire\'s own', r.ok && code(W.call('set', { id: 'torch', component: 'particles', value: { effect: 'fire', params: { nope: 1 } } })) !== 'ok', r.refused);
-  check('PT5 the first protocol\'s spelling is still refused at write', code(W.call('set', { id: 'torch', component: 'particles', value: { preset: 'fire' } })) !== 'ok');
+  { const bad = W.call('set', { id: 'torch', component: 'particles', value: { effect: 'fire', params: { nope: 1 } } });
+    check('PT4 …its params are still checked against fire\'s own', r.ok && code(bad) === 'shape' && /fire has no param 'nope'/.test(bad.refused?.reason ?? ''), bad.refused); }
+  { const old = W.call('set', { id: 'torch', component: 'particles', value: { preset: 'fire' } });
+    check('PT5 the first protocol\'s spelling is still refused at write', code(old) === 'shape' && /preset is the first protocol's spelling/.test(old.refused?.reason ?? ''), old.refused); }
   check('PT6 particles on @world is refused (on: thing)', code(W.call('set', { id: '@world', component: 'particles', value: { effect: 'fire' } })) === 'thing-only');
   const { repairComps } = await repairMod();
   const R = repairComps({ particles: { effect: 'smoke', scale: 2 } }).c;
@@ -199,7 +201,8 @@ await tryRow('GR', async () => {
   check('GR5 the old makeGrass knobs are taken and stored in the flora spelling (the reader\'s own mapping, once)', r.ok && JSON.stringify(g2) === JSON.stringify(FA.mapGrassArgs({ width: 20, depth: 20, bladeHeight: 0.5, spacing: 0.26, perCell: 4, color: 0x557733 })), [r.refused, g2]);
   r = W.call('set', { id: '@world', component: 'grass', value: { species: 'grass', width: 10, depth: 10, seed: 3, size: 12 } });
   check('GR6 seed and size are taken (the reader honours both)', r.ok, r.refused);
-  check('GR6 …an unknown preset is refused at write (it would throw in every reader)', code(W.call('set', { id: '@world', component: 'grass', value: { preset: 'tundra' } })) !== 'ok');
+  { const tundra = W.call('set', { id: '@world', component: 'grass', value: { preset: 'tundra' } });
+    check('GR6 …an unknown preset is refused at write (it would throw in every reader)', code(tundra) === 'shape' && /unknown preset 'tundra'/.test(tundra.refused?.reason ?? ''), tundra.refused); }
   const { repairWorld } = await repairMod();
   const R1 = repairWorld({ grass: { preset: 'mojave', width: 40, depth: 30, seed: 5 } }).c.grass;
   const R2 = repairWorld({ grass: { width: 20, bladeHeight: 0.5, color: 0x557733 } }).c.grass;
@@ -252,7 +255,7 @@ await tryRow('MA', async () => {
   check('MA2 the door takes a material on a node', r1.ok && W.state().entities.tv.c.material?.node === 'screen' && W.state().entities.tv.c.material?.description === 'static', r1.refused);
   const r2 = W.call('set', { id: 'tv', component: 'material', value: { node: 'screen', texture: 'http://example.com/x.png' } });
   const r3 = W.call('set', { id: 'tv', component: 'material', value: { texture: 'store/images/0123456789abcdef.png' } });
-  check('MA2 …refuses a texture nobody may fetch (the picture rule) and a missing node', code(r2) === 'shape' && /texture/.test(r2.refused?.reason ?? '') && code(r3) !== 'ok', [r2.refused, r3.refused]);
+  check('MA2 …refuses a texture nobody may fetch (the picture rule) and a missing node', code(r2) === 'shape' && /texture/.test(r2.refused?.reason ?? '') && code(r3) === 'schema' && /material needs node/.test(r3.refused?.reason ?? ''), [r2.refused, r3.refused]);
   const Ma = await import('../../shared/material.js'), { saysOf } = await import('../../shared/says.js');
   check('MA3 look reads it: what the author said, on which node', Ma.describeMaterial({ node: 'screen', texture: 'store/images/a.png', description: 'static' }) === 'an image on its screen: «static»' && saysOf({ material: { node: 'screen', texture: 'store/images/a.png' } }).includes('an image on its screen (a.png)'), saysOf({ material: { node: 'screen', texture: 'store/images/a.png' } }));
   const host = read('client/lib/realize/material.js');
@@ -343,7 +346,8 @@ await tryRow('TE', async () => {
   check('TE7 water: on @world or a thing (no `on`), {level (m), color (int), opacity, kind, flow, waves, attenuationColor/Distance, scatterColor, density}, trial', Wa?.on === undefined && keys(Wa.fields) === keys({ level: 1, color: 1, opacity: 1, kind: 1, flow: 1, waves: 1, attenuationColor: 1, attenuationDistance: 1, scatterColor: 1, density: 1 }) && Wa.fields.color === 'int' && Wa.units?.level === 'm' && statusOf('water') === 'trial', Wa);
   r = W.call('set', { id: '@world', component: 'water', value: { level: 0.5, color: 0x1d5a6e } });
   check('TE8 the door takes a water', r.ok, r.refused);
-  check('TE8 …@world needs its level; on a thing, a sibling zone (shared/zone.js)', code(W.call('set', { id: '@world', component: 'water', value: { color: 0x1d5a6e } })) !== 'ok' && /sibling zone/.test(W.call('create', { components: { transform: { pos: [0, 0, 0] }, water: {} } }).refused?.fix ?? ''));
+  const levelless = W.call('set', { id: '@world', component: 'water', value: { color: 0x1d5a6e } });
+  check('TE8 …@world needs its level; on a thing, a sibling zone (shared/zone.js)', code(levelless) === 'schema' && /@world\.water needs level/.test(levelless.refused?.reason ?? '') && /sibling zone/.test(W.call('create', { components: { transform: { pos: [0, 0, 0] }, water: {} } }).refused?.fix ?? ''));
   const S = read('shared/protocol/authority/spatial.js');
   check('TE9 the authority\'s ground reads its water level from the water component', /\bworldWater\(\s*\w/.test(S), S.match(/.*worldWater.*/g));   // the call, not the import
   const { repairWorld } = await repairMod();

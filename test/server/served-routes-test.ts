@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
-import { freePort } from "../harness/harness.ts";
+import { freePort, scratchState, ownChild } from "../harness/harness.ts";
 
 const S = suite("served-routes");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -21,10 +21,10 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const NONCE = randomUUID();
 const scratch = mkdtempSync(join(tmpdir(), "served-routes-"));
 // process.execPath, not "bun": on Windows the PATH "bun" is a .cmd shim whose pid dies at once, so the server outlives the test
-const server = spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {
-  env: { ...process.env, PORT: String(PORT), JOIN_TOKEN: "served-routes-test", WORLDS_DIR: scratch, EIDO_BOOT_NONCE: NONCE },
+const server = ownChild(spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {
+  env: { ...process.env, ...scratchState(), PORT: String(PORT), JOIN_TOKEN: "served-routes-test", WORLDS_DIR: scratch, EIDO_BOOT_NONCE: NONCE, GZIP_MAX_MB: "1" },
   stdio: "ignore",
-});
+}));
 const childAlive = () => server.exitCode === null && !server.killed;
 const ours = async () => { try { return (await (await fetch(`${BASE}/version`)).json()).nonce === NONCE; } catch { return false; } };
 process.on("exit", () => {
@@ -36,6 +36,29 @@ let up = false;
 up = !!(await tryUntil("the child answers as ours", async () => !childAlive() || await ours(), { ms: 15_000, step: 250 })) && childAlive() && await ours();
 check("listener on a verified-free port is OUR child (nonce round-trip)", up, `:${PORT} child ${childAlive() ? "alive" : `exited ${server.exitCode}`}`);
 if (!up) { console.log("\n  refusing to test an unowned server\n"); process.exit(1); }
+
+// containment (#381 bot review 1): the store a test child gets, read in a fresh process under each environment. An OPT_DIR
+// inherited from the shell may be a live server's, so it is kept only inside the gate's scratch; a store the test names is its own
+{
+  const HARNESS = join(import.meta.dir, "..", "harness", "harness.ts");
+  const stateIn = (env: Record<string, string | undefined>, opt?: string, relay?: string) => {
+    const r = Bun.spawnSync([process.execPath, "-e", `const { scratchState } = await import(${JSON.stringify(HARNESS)}); console.log(JSON.stringify(scratchState(${JSON.stringify(opt ?? null)} ?? undefined, ${JSON.stringify(relay ?? null)} ?? undefined)))`],
+      { env: { ...process.env, PROTOCOL_SCRATCH: undefined, OPT_DIR: undefined, RELAY_STATE_DIR: undefined, ...env } });
+    try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!); } catch { return { err: r.stderr.toString().slice(-300) }; }
+  };
+  const box = mkdtempSync(join(tmpdir(), "served-routes-state-")), live = join(box, "live-opt"), gate = join(box, "gate");
+  const fromShell = stateIn({ OPT_DIR: live });
+  check("an OPT_DIR inherited from the shell (a live store) is never a test child's: it gets a scratch store, and its relay state follows",
+    !!fromShell.OPT_DIR && fromShell.OPT_DIR !== live && !fromShell.OPT_DIR.startsWith(box) && fromShell.RELAY_STATE_DIR === fromShell.OPT_DIR, fromShell);
+  const fromGate = stateIn({ PROTOCOL_SCRATCH: gate, OPT_DIR: join(gate, "opt") });
+  check("…the gate's own OPT_DIR, inside its PROTOCOL_SCRATCH, is kept (it holds the seeded prop fixtures)", fromGate.OPT_DIR === join(gate, "opt"), fromGate);
+  const named = stateIn({ OPT_DIR: live }, join(box, "mine"));
+  check("…and a store the test names itself is used, whatever the shell exported", named.OPT_DIR === join(box, "mine"), named);
+  const relayed = stateIn({ OPT_DIR: live, RELAY_STATE_DIR: join(box, "shell-relay") }, undefined, join(box, "my-relay")), inheritedRelay = stateIn({ RELAY_STATE_DIR: join(box, "shell-relay") }, undefined, join(box, "shell-relay"));
+  check("…a relay dir the test names is kept; one merely inherited from the shell follows the scratch store",
+    relayed.RELAY_STATE_DIR === join(box, "my-relay") && inheritedRelay.RELAY_STATE_DIR === inheritedRelay.OPT_DIR && !inheritedRelay.OPT_DIR?.startsWith(box), { relayed, inheritedRelay });
+  try { rmSync(box, { recursive: true, force: true }); } catch { /* best effort */ }
+}
 
 // [path, expected status, byte floor]; a truncated serve is as dead as a 404. The static tree is rooted AT client/.
 const ROUTES: [string, number, number][] = [
@@ -54,6 +77,10 @@ const ROUTES: [string, number, number][] = [
   // vendored phonemizer runtime (see client/vendor/piper/NOTICE.md)
   ["/vendor/piper/piper_phonemize.wasm", 200, 100_000],
   ["/vendor/piper/piper_phonemize.data", 200, 1_000_000],
+  // the credits page (E ▸ About links it), and the vendored GPL runtime's licence and notice it points to
+  ["/credits.html", 200, 5_000],
+  ["/vendor/piper/LICENSE-GPL-3.0.txt", 200, 30_000],
+  ["/vendor/piper/NOTICE.md", 200, 1_000],
   // the worker itself, and the modules it imports at runtime
   ["/lib/audio/phon.worker.js", 200, 500],
   ["/lib/audio/tts.js", 200, 1_000],
@@ -74,6 +101,12 @@ for (const [path, status, minBytes] of ROUTES) {
       `status=${res.status} bytes=${body.byteLength} (need ${status}, ≥${minBytes}) html=${html} COOP=${coop} COEP=${coep}`);
   } catch (e) { check(path, false, String(e).slice(0, 60)); }
 }
+
+try {
+  const page = await (await fetch(`${BASE}/credits.html`)).text();
+  const items = page.match(/class="item\b/g)?.length ?? 0, empty = page.match(/href=""/g)?.length ?? 0;
+  check("/credits.html lists at least 15 credited works, and no link in it is empty", items >= 15 && empty === 0, `items=${items} empty hrefs=${empty}`);
+} catch (e) { check("/credits.html lists its credits", false, String(e).slice(0, 60)); }
 
 // the client tree is served as /shared/ is (the control): gzipped on request, and an ETag revalidation is a 304
 for (const path of ["/", "/lib/core.js", "/shared/components.js"]) {
@@ -96,6 +129,16 @@ try {
     gz.headers.get("content-encoding") === "gzip" && !plain.headers.get("content-encoding") && vary(gz) && vary(plain) && !!gz.headers.get("etag") && gz.headers.get("etag") !== plain.headers.get("etag"),
     `gz vary=${gz.headers.get("vary")} etag=${gz.headers.get("etag")}; plain vary=${plain.headers.get("vary")} etag=${plain.headers.get("etag")}`);
 } catch (e) { check("gzip/identity Vary and ETag", false, String(e).slice(0, 60)); }
+
+// a file past GZIP_MAX_MB (1 here) is served as it is: gzipping it in-process would hold the serving thread, and its copy
+// the gzip cache. It names one encoding, so it carries no Vary and no -gz ETag.
+try {
+  const big = "/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm";   // 13 MB, a gzippable type
+  const res = await fetch(`${BASE}${big}`, { headers: { "accept-encoding": "gzip" } }); const n = (await res.arrayBuffer()).byteLength;
+  check(`a file over GZIP_MAX_MB comes back plain, without Vary (${big})`,
+    res.status === 200 && !res.headers.get("content-encoding") && !/accept-encoding/i.test(res.headers.get("vary") ?? "") && !/-gz"$/.test(res.headers.get("etag") ?? "") && n > 1_000_000,
+    `status=${res.status} encoding=${res.headers.get("content-encoding")} vary=${res.headers.get("vary")} etag=${res.headers.get("etag")} bytes=${n}`);
+} catch (e) { check("a file over GZIP_MAX_MB comes back plain", false, String(e).slice(0, 60)); }
 
 // a q of 0 refuses gzip (RFC 9110 12.5.3): the file comes plain
 for (const ae of ["gzip;q=0", "br, GZIP; q=0.0, identity"]) {

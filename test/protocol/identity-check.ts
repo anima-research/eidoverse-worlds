@@ -12,7 +12,7 @@
 //   H4  a guest is never given the world's default role unless the owner opts guests in (H4g: `guests`, never above the
 //       default); a door ban removes the person now; a guest's ban names the connection, so reconnecting as a fresh guest is refused
 //   H5  an owner can't demote the founder; default-role can't be owner; an owner can't be banned
-//   H2  rights are read by identity: a visitor can't set the world; a role granted to an id is that socket's, never a name's
+//   H2  rights are read by identity: a basic-role participant can't set the world; a role granted to an id is that socket's, never a name's
 //   RK  owner seniority by grant: (founder, senior, junior) × (demote, re-affirm, ban), the junior refused every time
 //   M2  joins at once each get their own id, and the directory file keeps every one
 //   ID  one account is the same identity in every world on the authority (per-world ids, review M6, withdrawn: R 10-06)
@@ -29,7 +29,7 @@
 //   MA  a pose past the size cap isn't relayed or remembered; one websocket message past the cap closes the socket
 //   LC  on a box with a JOIN_TOKEN, /worlds, /snap, /geom?world and /relay-diag need a key a join would take
 //   RS  roles and moderation at the server (research roles S4): your-rights from the authority, voice-moderate as the authority's
-//       identity-keyed logged mute (surviving a reconnect), a kick that lets them straight back (R 10-28), warn and
+//       identity-keyed logged mute (surviving a reconnect), a kick that lets them straight back (R 10-28), warn (RS5d: to someone absent, said undelivered) and
 //       mute notices, access (listed / max with the moderator bypass); RS7 reset is the most senior owner's;
 //       RS8 whisper is removed (R 10-18: refused `removed`, delivered to nobody); RS9 the ban list,
 //       a guest's ban by address (a kick bars no address); RS10 speech is arrival-only: no say before you arrived reaches a non-admin by either
@@ -51,7 +51,7 @@ import { suite } from "../gate/suite.ts";
 import { startServer } from "../harness/harness.ts";
 
 const root = scratch("identity");
-const { ok, done } = suite("identity-check", { quiet: true });
+const { ok, done, runs } = suite("identity-check", { quiet: true });   // runs(ids…): --only runs just the blocks holding the rows it names
 
 // a test home-node issuer
 const pair = generateKeyPairSync("ed25519");
@@ -93,13 +93,13 @@ const you = (j) => j.snapshot?.actor;
 // ---- C3: a bare name in SERVER_OPERATORS (or the legacy WORLD_ADMIN) is refused loudly; the server still boots (accounts only) ----
 const bootErr = (s) => (fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8") : "") + (fs.existsSync(s.log) ? fs.readFileSync(s.log, "utf8") : "");
 const namesBoth = (err) => /SERVER_OPERATORS/.test(err) && /WORLD_ADMIN/.test(err) && /SERVER_OPERATORS=human:discord:/.test(err);
-for (const v of ["SERVER_OPERATORS", "WORLD_ADMIN"]) { const s = await start({ [v]: "Marigold" }); const err = bootErr(s);
+if (runs("C3")) for (const v of ["SERVER_OPERATORS", "WORLD_ADMIN"]) { const s = await start({ [v]: "Marigold" }); const err = bootErr(s);
   ok(!s.dead && /REFUSED: .*isn't an account/.test(err) && namesBoth(err) && /\/setup#token=/.test(err),
     `C3 ${v}=<a display name> is refused loudly, naming both variables and the exact form to write; the server still boots (no lockout) and, with no operator left, prints the setup link`, err.slice(-400));
   try { s.proc.kill(); await s.proc.exited; } catch {}
   for (const f of [s.log, s.log + ".err"]) fs.rmSync(f, { force: true }); }   // it booted: its port and log name are the next start's
 // C3b (review full-260 L10): the good entries still operate beside a bad one; an operators file that doesn't read is refused, not fatal
-{ const ops = (e, file = null) => { const W2 = path.join(root, `w-ops-${Math.random().toString(36).slice(2)}`); fs.mkdirSync(W2, { recursive: true }); if (file !== null) fs.writeFileSync(path.join(W2, ".operators.json"), file);
+if (runs("C3b")) { const ops = (e, file = null) => { const W2 = path.join(root, `w-ops-${Math.random().toString(36).slice(2)}`); fs.mkdirSync(W2, { recursive: true }); if (file !== null) fs.writeFileSync(path.join(W2, ".operators.json"), file);
     const r = Bun.spawnSync(["bun", "-e", `const m = await import("./server/operators.ts"); console.log(JSON.stringify([...m.OPERATORS].sort()))`], { cwd: ENGINE, env: env({ WORLDS_DIR: W2, ...e }) });
     return { set: r.stdout.toString().trim().split("\n").pop(), err: r.stderr.toString(), code: r.exitCode }; };
   const mixed = ops({ SERVER_OPERATORS: "human:test:a, Marigold" }), torn = ops({ SERVER_OPERATORS: "human:test:a" }, "{ not json");
@@ -107,23 +107,29 @@ for (const v of ["SERVER_OPERATORS", "WORLD_ADMIN"]) { const s = await start({ [
     && torn.code === 0 && torn.set === JSON.stringify(["human:test:a"]) && /REFUSED .*\.operators\.json: it doesn't read/.test(torn.err),
     "C3b a bad entry beside a good one: the good one operates, the bad is refused loudly; an operators file that doesn't read is refused, not fatal", { mixed, torn }); }
 // C3s (review full-260 L13): a refused session (not human:) is kept on disk, as its boot line says, until it expires
-{ const sf = path.join(root, "sessions-c3s.json"); const H = "1".repeat(64), A = "2".repeat(64);
+if (runs("C3s")) { const sf = path.join(root, "sessions-c3s.json"); const H = "1".repeat(64), A = "2".repeat(64);
   fs.writeFileSync(sf, JSON.stringify({ [H]: { sub: "human:test:h", name: "Hu", exp: Date.now() + 3600_000 }, [A]: { sub: "agent:token:x", name: "Ag", exp: Date.now() + 3600_000 } }), { mode: 0o600 });
   const r = Bun.spawnSync(["bun", "-e", `const m = await import("./server/auth.ts"); m.saveSessions();`], { cwd: ENGINE, env: env({ SESSIONS_PATH: sf }) });
   const said = r.stdout.toString() + r.stderr.toString(), disk = JSON.parse(fs.readFileSync(sf, "utf8"));
   ok(/1 session\(s\) refused .*kept on disk until it expires/.test(said) && disk[A]?.sub === "agent:token:x" && disk[H]?.sub === "human:test:h",
     "C3s a refused session's boot line is true: after a save it is still on disk (until it expires), proving nobody", { said: said.slice(-300), keys: Object.keys(disk).length }); }
-// C3n: an empty HN_NATIVE_ORIGIN is unset, for the socket guard (auth.ts ownOrigin) and for the native pairing page
-{ const { ownOrigin } = await import("../../server/auth.ts"), was = process.env.HN_NATIVE_ORIGIN, req = new Request("http://self.test:8940/native/approve", { headers: { host: "self.test:8940" } });
+// C3n: an empty HN_NATIVE_ORIGIN is unset, for the socket guard (auth.ts ownOrigin) and for the native pairing page, one reader for both
+if (runs("C3n")) { const { ownOrigin } = await import("../../server/auth.ts"), was = process.env.HN_NATIVE_ORIGIN, req = new Request("http://self.test:8940/native/approve", { headers: { host: "self.test:8940" } });
   process.env.HN_NATIVE_ORIGIN = ""; const unset = ownOrigin(req); process.env.HN_NATIVE_ORIGIN = "https://x.test"; const set = ownOrigin(req);
   if (was === undefined) delete process.env.HN_NATIVE_ORIGIN; else process.env.HN_NATIVE_ORIGIN = was;
   ok(unset === "http://self.test:8940" && set === "https://x.test", "C3n an empty HN_NATIVE_ORIGIN means the request's own origin for the socket guard (auth.ts ownOrigin)", { unset, set });
-  const { nativeOriginOf } = await import("../../server/native-login.ts"), routes = fs.readFileSync(new URL("../../server/routes.ts", import.meta.url), "utf8");
-  ok(nativeOriginOf("") === "https://eidoverse.animalabs.ai" && nativeOriginOf(undefined) === nativeOriginOf("") && nativeOriginOf("http://x.test") === "http://x.test" && /origin: nativeOriginOf\(\),/.test(routes),
-    "C3n the native pairing page defaults to the public show's origin, unset or empty, as main did (routes pass nativeOriginOf())", nativeOriginOf("")); }
+  // a scheme-less setting ("localhost:8940") has the opaque URL origin "null", as a chrome-extension:// Origin does: ownOrigin
+  // refuses it (a throw, which the socket guard reads as cross-site), so no foreign page's upgrade equals it (bot #364 finding 1)
+  { const { crossSiteUpgrade } = await import("../../server/auth.ts"), ext = new Request("http://self.test:8940/ws", { headers: { host: "self.test:8940", origin: "chrome-extension://abcdefghijklmnop" } });
+    process.env.HN_NATIVE_ORIGIN = "localhost:8940"; let read; try { read = ownOrigin(req); } catch (e) { read = `threw ${e.name}`; } const upgrade = crossSiteUpgrade(ext);
+    if (was === undefined) delete process.env.HN_NATIVE_ORIGIN; else process.env.HN_NATIVE_ORIGIN = was;
+    ok(/^threw/.test(read) && upgrade === true, "C3n a scheme-less HN_NATIVE_ORIGIN is no origin for the socket guard: ownOrigin throws and a chrome-extension:// Origin's upgrade is cross-site", { read, upgrade }); }
+  const routes = fs.readFileSync(new URL("../../server/routes.ts", import.meta.url), "utf8");
+  ok(/origin: ownOrigin,/.test(routes) && !/eidoverse\.animalabs\.ai/.test(fs.readFileSync(new URL("../../server/native-login.ts", import.meta.url), "utf8")),
+    "C3n the native pairing page is this server's own origin too (routes pass auth.ts ownOrigin; native-login.ts names no other site): a self-hosted server never pairs on the public show's", routes.match(/origin: [^,]*,/)?.[0]); }
 // C3t: auth.ts's agent-token cache keys on tokens.json AND tokens.example.json (a key the example gains is refused without a
 // touch of tokens.json), and an example-key enrolment keeps its aid1 subs mapping (proven by the aid1 signature, not the key), as main mapped every subs entry
-{ const d = fs.mkdtempSync(path.join(root, "c3t-")), tp = path.join(d, "tokens.json"), ep = path.join(d, "tokens.example.json");
+if (runs("C3t")) { const d = fs.mkdtempSync(path.join(root, "c3t-")), tp = path.join(d, "tokens.json"), ep = path.join(d, "tokens.example.json");
   fs.writeFileSync(tp, JSON.stringify({ "k-own": { id: "wren" }, "k-pub": { id: "moss", subs: ["agent:moss@home.test"] } }));
   fs.writeFileSync(ep, JSON.stringify({ "k-pub": { id: "moss" } })); fs.utimesSync(ep, 1_700_000_000, 1_700_000_000);
   const r = Bun.spawnSync(["bun", "-e", `const fs = await import("node:fs"), m = await import("./server/auth.ts"), ep = ${JSON.stringify(ep)};
@@ -135,7 +141,7 @@ for (const v of ["SERVER_OPERATORS", "WORLD_ADMIN"]) { const s = await start({ [
   ok(got?.first?.join && "refused" in got.first.join, "C3t …and the join's own reading of it (auth.ts accountOf, what server.ts's join calls) refuses the example key too", got?.first?.join);
   ok(got?.own === null, "C3t a key the example file gains is refused at once: the cache keys on both files' mtimes", got); }
 // C3m (R 10-27): SERVER_OPERATORS is the variable; WORLD_ADMIN is still read for one release, merged in, with one deprecation line
-{ const ops = (e) => { const r = Bun.spawnSync(["bun", "-e", `const m = await import("./server/operators.ts"); console.log(JSON.stringify([...m.OPERATORS].sort()))`],
+if (runs("C3m")) { const ops = (e) => { const r = Bun.spawnSync(["bun", "-e", `const m = await import("./server/operators.ts"); console.log(JSON.stringify([...m.OPERATORS].sort()))`],
     { cwd: ENGINE, env: env(e) }); return { set: r.stdout.toString().trim().split("\n").pop(), err: r.stderr.toString() + r.stdout.toString() }; };
   const a = ops({ SERVER_OPERATORS: "human:test:a" }), b = ops({ SERVER_OPERATORS: "human:test:a, human:test:b", WORLD_ADMIN: "human:test:c" });
   ok(a.set === JSON.stringify(["human:test:a"]) && !/deprecat/i.test(a.err), "C3m SERVER_OPERATORS alone names the operators, with no deprecation line", a);
@@ -150,43 +156,44 @@ const srv = await start();
 ok(!srv.dead, "(setup) the server is up", srv.dead ? fs.readFileSync(srv.log + ".err", "utf8").slice(-400) : "");
 
 // ---- H3: no founding by joining ----
-{ const g = await sock(srv.port); const j = await g.join("nowhere", "Ann");
+if (runs("H3")) { const g = await sock(srv.port); const j = await g.join("nowhere", "Ann");
   ok(!j.snapshot && /No accessible world named nowhere\./.test(j.errors.join(" ")) && !fs.existsSync(path.join(W, "nowhere")), "H3 joining a name nobody founded is refused; nothing is written", j.errors); g.close(); }
 
 // ---- C1: a token's proof dies with its join ----
-{ const s = await sock(srv.port);
+if (runs("C1")) { const s = await sock(srv.port);
   const a = await s.join("garden", "Rowan", { agentToken: "tok-rowan" });
   ok(!!a.snapshot && a.snapshot.you === "Rowan", "(C1 setup) Rowan joins with Rowan's enrolment token", a.errors);
   const b = await s.join("garden", "Wren");   // same socket, no token, another enrolled agent's name
   ok(!b.snapshot && /reserved agent name/.test(b.errors.join(" ")), "C1 a second join on the same socket can't wear another agent's name (refused as reserved, not as a timeout)", b.errors);
   s.close(); }
-{ const s = await sock(srv.port);   // the review's exploit: an UNenrolled aid1 agent's proof reused to become another name
+if (runs("C1")) { const s = await sock(srv.port);   // the review's exploit: an UNenrolled aid1 agent's proof reused to become another name
   const a = await s.join("garden", "x", { agentToken: mint({ kind: "agent", name: "Moth", sub: "agent:moth@home.test" }) });
   const b = await s.join("garden", "Lark");
   ok(!!a.snapshot && !b.snapshot && /already joined as someone else/.test(b.errors.join(" ")), "C1 a proven aid1 agent can't rejoin on its socket as another (unenrolled) name and keep the proof (the socket's identity pin says so)", [a.snapshot?.you, b.snapshot?.you, b.errors]);
   s.close(); }
-{ const s = await sock(srv.port);   // and the other way: a guest socket can't later become an agent without a NEW socket
+if (runs("C1")) { const s = await sock(srv.port);   // and the other way: a guest socket can't later become an agent without a NEW socket
   await s.join("garden", "drifter");
   const b = await s.join("garden", "Rowan", { agentToken: "tok-rowan" });
   ok(!b.snapshot && /already joined as someone else/.test(b.errors.join(" ")), "C1 a socket's identity is fixed at its first join (reconnect to be someone else)", b.errors);
   s.close(); }
 
 // ---- C2: aid1 agents ----
-{ const h = await sock(srv.port); const j = await h.join("garden", "fable", { agentToken: mint({ kind: "human", name: "Fable", sub: "human:discord:77" }) });
+if (runs("C2")) { const h = await sock(srv.port); const j = await h.join("garden", "fable", { agentToken: mint({ kind: "human", name: "Fable", sub: "human:discord:77" }) });
   ok(!j.snapshot && /isn't an agent's/.test(j.errors.join(" ")), "C2 a HUMAN's aid1 credential presented as an agent token is refused", j.errors); h.close(); }
-{ const a1 = await sock(srv.port); const j1 = await a1.join("garden", "x", { agentToken: mint({ kind: "agent", name: "Wren", sub: "agent:wren@home.test" }) });
+if (runs("C2")) { const a1 = await sock(srv.port); const j1 = await a1.join("garden", "x", { agentToken: mint({ kind: "agent", name: "Wren", sub: "agent:wren@home.test" }) });
   const t1 = await sock(srv.port); const j2 = await t1.join("orchard", "Wren", { agentToken: "tok-wren" });
   ok(j1.snapshot?.you === "Wren", "C2 an aid1 agent whose subject an enrolment lists IS that enrolled agent (named by the enrolment)", [j1.snapshot?.you, j1.errors]);
+  ok(j2.snapshot?.you === "Wren" && !!you(j1) && you(j2) === you(j1), "C2 …the same identity its enrolment token wears (the two doors are one Wren)", [j2.snapshot?.you, you(j2), you(j1), j2.errors]);
   const imp = await sock(srv.port); const j3 = await imp.join("garden", "x", { agentToken: mint({ kind: "agent", name: "Wren", sub: "agent:wren@elsewhere.test" }) });
   ok(j3.snapshot ? (j3.snapshot.you !== "Wren" && you(j3) !== you(j1)) : /reserved agent name/.test(j3.errors.join(" ")), "C2 another aid1 agent whose NAME slugs to an enrolled agent's isn't them (refused as reserved, or its own identity)", [j3.snapshot?.you, j3.errors]);
   a1.close(); t1.close(); imp.close(); }
 // C2f (security review 10-18 L11): a reserved name is matched FOLDED, as display collisions are: "Wre n" and "wren." are Wren
-{ const out = [];
+if (runs("C2f")) { const out = [];
   for (const typed of ["Wre n", "wren.", "WREN", "W r e n"]) { const s = await sock(srv.port); const j = await s.join("orchard", typed, {}); out.push([typed, j.errors, s.closed, !!j.snapshot]); s.close(); }
   ok(out.every(([, errs, closed, got]) => !got && closed === 4004 && errs.some((e) => /reserved agent name/.test(e))), "C2f a reserved agent name folded (spaces, punctuation, case) is refused to anyone without that enrolment's proof", out); }
 
 // ---- H1: names aren't identities ----
-{ const ann = await sock(srv.port); const ja = await ann.join("garden", "Ann");   // TRUST_NAMES: local:ann, the founder
+if (runs("H1")) { const ann = await sock(srv.port); const ja = await ann.join("garden", "Ann");   // TRUST_NAMES: local:ann, the founder
   const fake = await sock(srv.port); const jf = await fake.join("garden", "Ann​");   // zero-width trick
   await tryUntil("Ann's stale session is closed by the takeover", () => ann.closed != null, { ms: 3000, step: 20 });
   // on a private TRUST_NAMES server a typed name IS the account (local:ann): the zero-width trick folds away, so this is Ann's
@@ -195,20 +202,20 @@ ok(!srv.dead, "(setup) the server is up", srv.dead ? fs.readFileSync(srv.log + "
   ann.close(); fake.close(); }
 
 const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names are no account
-{ const ann = await sock(S2.port); const ja = await ann.join("garden", "Ann", { agentToken: mint({ kind: "agent", sub: "agent:ann@home.test", name: "Annbot" }) });
+if (runs("H1")) { const ann = await sock(S2.port); const ja = await ann.join("garden", "Ann", { agentToken: mint({ kind: "agent", sub: "agent:ann@home.test", name: "Annbot" }) });
   const g = await sock(S2.port); const jg = await g.join("garden", "Annbot");
   await ann.req("help");   // a reply on Ann's own socket: a kick from the guest's join would have closed it first
   ok(ann.closed == null && jg.snapshot && /\(guest\)/.test(jg.snapshot.you) && you(jg) !== you(ja), "H1 a guest typing a present agent's name is a separate guest, shown as one; nobody is kicked", [jg.snapshot?.you, ann.closed]);
   ann.close(); g.close(); }
 // GN (from security-check H1, H2, M2, retired): guests typing one name in quick succession are each their own identity, nobody kicked; a guest can't set @world
-{ const gs = []; for (let i = 0; i < 5; i++) { const g = await sock(S2.port); gs.push([g, await g.join("garden", "Guest")]); }
+if (runs()) { const gs = []; for (let i = 0; i < 5; i++) { const g = await sock(S2.port); gs.push([g, await g.join("garden", "Guest")]); }
   const sky = await gs[0][0].req("set", { id: "@world", component: "sky", value: { hours: 18 } }), ids = gs.map(([, j]) => you(j));   // the reply comes after any kick the joins set off
   ok(ids.every(Boolean) && new Set(ids).size === 5 && gs.every(([g]) => g.closed == null) && sky.refused?.code === "rights",
     "GN five guests typing one name back to back: five identities, none kicked; a guest's set of @world is refused (rights)", { ids, closed: gs.map(([g]) => g.closed), sky: sky.refused ?? sky });
   for (const [g] of gs) g.close(); }
 
 // ---- H4 / H5 on the public door ----
-{ // the founder (local:ann) can't reach the public door; make a world whose owner is an agent account we can prove
+if (runs("H4", "H2", "H4g", "T1c", "H5", "H4p", "H4p2")) { // the founder (local:ann) can't reach the public door; make a world whose owner is an agent account we can prove
   const fo = tool(["found", "meadow", "--owner", "agent:token:rowan"]);
   ok(fo.code === 0, "(H setup) found meadow owned by the Rowan enrolment", fo.out);
   const S3 = await start({ TRUST_NAMES: "", VOICE_TRANSPORT: "sfu" });   // voice on: the voice-moderate gate is tested here
@@ -216,27 +223,27 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
   ok(jo.snapshot?.yourRights?.role === "owner", "(H setup) Rowan owns meadow", jo.snapshot?.yourRights);
   ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "builder" } })).ok, "(H setup) meadow's default role: builder");
   const g = await sock(S3.port); const jg = await g.join("meadow", "drifter");
-  ok(jg.snapshot?.yourRights?.role === "member" && (await g.req("create", { id: "box1", model: "crate" })).refused?.code === "rights", "H4 a guest is never given the default role: a member, and refused a build", jg.snapshot?.yourRights);
+  ok(jg.snapshot?.yourRights?.role === "basic" && (await g.req("create", { id: "box1", model: "crate" })).refused?.code === "rights", "H4 a guest is never given the default role: the basic role, and refused a build", jg.snapshot?.yourRights);
   { const sky = await g.req("set", { id: "@world", component: "sky", value: { hours: 18 } });
-    ok(sky.refused?.code === "rights", "H2 a visitor can't set a world property (rights read by identity)", sky); }
+    ok(sky.refused?.code === "rights", "H2 a basic-role participant can't set a world property (rights read by identity)", sky); }
   const wren = await sock(S3.port); const jw = await wren.join("meadow", "Wren", { agentToken: "tok-wren" });
   ok(jw.snapshot?.yourRights?.role === "builder", "H4 …while a proven account does get it (builder)", jw.snapshot?.yourRights);
   // …unless the world's owner opts guests in (R 10-06: whether strangers without an account may build is the world's
   // choice; the Commons does). Explicit, default off, and never above the world's default role.
-  ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "member", guests: "builder" } })).refused?.code === "shape", "H4g guests can't be given more than everyone else (guests ≤ the default role)");
+  ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "basic", guests: "builder" } })).refused?.code === "shape", "H4g guests can't be given more than everyone else (guests ≤ the default role)");
   ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } })).ok, "(H4g setup) meadow lets guests build");
   { const g2 = await sock(S3.port); const jg2 = await g2.join("meadow", "drifter2");
     const made = await g2.req("create", { id: "guestbox", model: "crate_large_red.glb" });
     ok(jg2.snapshot?.yourRights?.role === "builder" && made.ok, "H4g …and a guest arriving now is a builder, and can build", [jg2.snapshot?.yourRights, made.refused]);
     g2.close(); }
-  ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "builder" } })).ok, "(H4g teardown) back to guests-as-visitors");
+  ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "builder" } })).ok, "(H4g teardown) back to guests at the basic role");
   { const rb = await own.req("set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
     ok(rb.refused?.code === "shape" && /identity/.test(rb.refused.reason ?? ""), "T1c roles:<key> must be someone the directory knows (roles:bob matched nobody, silently)", rb.refused);
     ok((await own.req("set", { id: "@world", component: `roles:${jw.snapshot.actor}`, value: { role: "builder" } })).ok, "T1c …a known person's identity is taken"); }
   // H5: default-role owner refused; a junior owner can't demote the founder; owners can't be banned
   ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "owner" } })).refused?.code === "shape", "H5 default-role can't be owner");
   ok((await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "owner" } })).ok, "(H5 setup) Rowan makes Wren an owner");
-  const demote = await wren.req("set", { id: "@world", component: `roles:${you(jo)}`, value: { role: "member" } });
+  const demote = await wren.req("set", { id: "@world", component: `roles:${you(jo)}`, value: { role: "basic" } });
   ok(demote.refused?.code === "rights" && /longer than you/.test(demote.refused.reason), "H5 the junior owner can't demote the founder", demote.refused);
   ok((await wren.req("ban", { who: you(jo) })).refused?.code === "rights", "H5 an owner can't be banned");
   ok((await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "builder" } })).ok, "H5 …but the senior owner can demote the junior one");
@@ -265,16 +272,16 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
   // a live drag is presence gated on the AUTHORITY's role for the person's directory identity.
   // Proven accounts only here: this world now bans every guest from this address (H4 above)
   { const moss = await sock(S3.port); const jm = await moss.join("meadow", "Moss", { agentToken: "tok-moss" });
-    await own.req("set", { id: "@world", component: `roles:${you(jm)}`, value: { role: "member" } });
+    await own.req("set", { id: "@world", component: `roles:${you(jm)}`, value: { role: "basic" } });
     const k = own.msgs.length;
     moss.raw({ type: "drag", id: "x", pos: [1, 0, 1] }); await moss.req("help");   // Moss's drag is handled before this reply
     wren.raw({ type: "drag", id: "x", pos: [2, 0, 2] });
     await tryUntil("Wren's drag reaches Rowan", () => own.msgs.slice(k).some((m) => m.type === "drag" && m.pos?.[0] === 2), { ms: 3000, step: 20 });
     const drags = own.msgs.slice(k).filter((m) => m.type === "drag").map((m) => m.pos[0]);
-    ok(!!jm.snapshot && JSON.stringify(drags) === "[2]", "a visitor's live drag isn't relayed; a builder's is (the authority's role for their identity)", [drags, jm.errors]);
+    ok(!!jm.snapshot && JSON.stringify(drags) === "[2]", "a basic-role participant's live drag isn't relayed; a builder's is (the authority's role for their identity)", [drags, jm.errors]);
     moss.close(); }
   // muting someone for EVERYONE needs the mute permission, read from the authority's role (here only the owner holds it;
-  // RS2: a moderator does too). A listed member and an unlisted stranger (meadow's newcomer role, builder) both try; the
+  // RS2: a moderator does too). A listed participant with the basic role and an unlisted stranger (meadow's newcomer role, builder) both try; the
   // owner's own unmute is the control that the gate is reachable at all.
   { const fern = await sock(S3.port); const jf = await fern.join("meadow", "Fern", { agentToken: "tok-fern" });
     const vis = await sock(S3.port); const jv = await vis.join("meadow", "Moss", { agentToken: "tok-moss" });
@@ -283,12 +290,15 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
     fern.raw({ type: "voice-moderate", id: "Wren", muted: true }); vis.raw({ type: "voice-moderate", id: "Wren", muted: true });
     await tryUntil("both refusals are answered", () => fern.msgs.slice(kf).some((m) => m.type === "error") && vis.msgs.slice(kv).some((m) => m.type === "error"), { ms: 5000, step: 20 });
     const byOthers = own.msgs.slice(k).filter((m) => m.type === "voice-moderated").map((m) => m.by);
+    const why = (sk, k0) => sk.msgs.slice(k0).find((m) => m.type === "error")?.error ?? null;   // the refusal's cause, not just any error
+    const refusals = [why(fern, kf), why(vis, kv)];
     own.raw({ type: "voice-moderate", id: "Wren", muted: false });
     const owners = () => own.msgs.slice(k).filter((m) => m.type === "voice-moderated").map((m) => m.by);
     await tryUntil("the owner's voice-moderated", () => owners().length > 0, { ms: 5000 });   // the owner's reply, not a fixed pause
     const all = owners();
-    ok(jf.snapshot?.yourRights?.role === "builder" && jv.snapshot?.yourRights?.role === "member" && byOthers.length === 0 && all.length === 1,
-      "voice-moderate (mute for everyone) needs the mute permission (an owner has it): a stranger (a builder, meadow's newcomer role) and a member are refused, the owner isn't", [jf.snapshot?.yourRights?.role, jv.snapshot?.yourRights?.role, all]);
+    ok(jf.snapshot?.yourRights?.role === "builder" && jv.snapshot?.yourRights?.role === "basic" && byOthers.length === 0 && all.length === 1
+      && /^muting someone needs mute; you hold the builder role/.test(refusals[0] ?? "") && /^muting someone needs mute; you hold the basic role/.test(refusals[1] ?? ""),
+      "voice-moderate (mute for everyone) needs the mute permission (an owner has it): a stranger (a builder, meadow's newcomer role) and a basic-role participant are refused for it, the owner isn't", [jf.snapshot?.yourRights?.role, jv.snapshot?.yourRights?.role, all, refusals]);
     await own.req("set", { id: "@world", component: "default-role", value: { role: "builder" } });
     fern.close(); vis.close(); }
   const elsewhere = await sock(S3.port); const je = await elsewhere.join("garden", "someone-new");
@@ -296,7 +306,7 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
   for (const s of [own, wren, again, elsewhere]) s.close(); S3.proc.kill(); }
 
 // ---- RS: roles and moderation at the server (research roles S4) ----
-{ ok(tool(["found", "heath", "--owner", "agent:token:rowan"]).code === 0, "(RS setup) found heath owned by the Rowan enrolment");
+if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS6", "RS7", "RS8", "RS9", "RS10", "RS10b", "RS10c")) { ok(tool(["found", "heath", "--owner", "agent:token:rowan"]).code === 0, "(RS setup) found heath owned by the Rowan enrolment");
   const S4 = await start({ TRUST_NAMES: "", VOICE_TRANSPORT: "sfu", SERVER_OPERATORS: "agent:token:opal" });
   const own = await sock(S4.port); const jo = await own.join("heath", "Rowan", { agentToken: "tok-rowan" });
   const fern = await sock(S4.port); const jf = await fern.join("heath", "Fern", { agentToken: "tok-fern" });
@@ -335,9 +345,10 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
     // sweep applies the sanctions in force to the new leg
     const kc = m2.msgs.length; m2.raw({ type: "relay-cred" });
     const gotCred = !!(await tryUntil("Moss's fresh relay credential", () => m2.msgs.slice(kc).some((m) => m.type === "relay-cred"), { ms: 5000, step: 20 }));
-    // muted again within a sweep tick (2 s) at the latest: the mint resets the id, the sweep re-applies what is in force
-    const diag3 = (await tryUntil("Moss is muted on the fresh leg", async () => { const d = await (await fetch(`http://127.0.0.1:${S4.port}/relay-diag?world=heath`)).json(); return (d.moderatorMuted ?? []).includes("Moss") ? d : null; }, { ms: 6000 })) ?? {};
-    ok(gotCred && (diag3.moderatorMuted ?? []).includes("Moss"), "RS2b a muted person who asks for a fresh relay credential is still muted at the SFU", [gotCred, diag3.moderatorMuted]);
+    // muted again BEFORE the credential is answered: the mint resets the id and its own sweep re-applies what is in force
+    // (server.ts relay-cred), so read at once; waiting out the 2 s sweep tick would pass with the mint's sweep gone (G4-147)
+    const diag3 = await (await fetch(`http://127.0.0.1:${S4.port}/relay-diag?world=heath`)).json();
+    ok(gotCred && (diag3.moderatorMuted ?? []).includes("Moss"), "RS2b a muted person who asks for a fresh relay credential is still muted at the SFU, from the moment it's answered", [gotCred, diag3.moderatorMuted]);
     // a builder (no mute permission) can't, and an unmute by the moderator lifts it at the SFU
     const kw = wren.msgs.length; wren.raw({ type: "voice-moderate", id: "Moss", muted: false });
     const wrenErr = await tryUntil("wren's unmute is answered with an error", () => wren.msgs.slice(kw).find((m) => m.type === "error"), { ms: 5000 });   // the refusal, not a 300 ms guess
@@ -345,6 +356,34 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
     fern.raw({ type: "voice-moderate", id: "Moss", muted: false });
     const after = (await tryUntil("the moderator's unmute reaches the SFU", async () => { const m = (await (await fetch(`http://127.0.0.1:${S4.port}/relay-diag?world=heath`)).json()).moderatorMuted ?? []; return m.includes("Moss") ? null : m; }, { ms: 5000 })) ?? ["Moss"];
     ok(!!wrenErr && still.includes("Moss") && !after.includes("Moss"), "RS2 a builder's voice-moderate is refused (needs mute, told in an error); the moderator's unmute lifts it", [wrenErr, still, after]);
+    // RS2c (#349): rights re-sent by a role change agree with the SFU. A timed voice mute ends by the clock, and the 2 s
+    // sweep is what lifts it at the SFU; a role change landing between the two used to tell the person "unmuted" while
+    // ingress still dropped them (their glyph gold, nothing heard). The role change now runs the sweep first.
+    { const diagMuted = async () => ((await (await fetch(`http://127.0.0.1:${S4.port}/relay-diag?world=heath`)).json()).moderatorMuted ?? []);
+      // the 2 s sanctions sweep's run count (GET /tick): an attempt counts only if no sweep ran between the expiry and the
+      // asserts, so the role change alone is what had to release the SFU
+      const sweeps = async () => ((await (await fetch(`http://127.0.0.1:${S4.port}/tick`)).json()).systems ?? []).find((x) => x.name === "sanctions")?.runs ?? -1;
+      let clean = null; const tries = [];
+      for (let attempt = 1; attempt <= 6 && !clean; attempt++) {
+        fern.raw({ type: "voice-moderate", id: "Moss", muted: true, minutes: 0.05 });   // 3 s
+        const until = await tryUntil("Moss's 3 s mute reaches him and the SFU", async () => {
+          const r = [...m2.msgs].reverse().find((m) => m.type === "your-rights")?.rights;
+          return r?.muted?.channels?.includes("voice") && (await diagMuted()).includes("Moss") ? r.muted.until : null; }, { ms: 5000, step: 20 });
+        await tryUntil("the mute has ended by the clock", () => typeof until === "number" && Date.now() > until + 20, { ms: 6000, step: 5 });
+        const r0 = await sweeps(), stillHeld = (await diagMuted()).includes("Moss");
+        const kr = m2.msgs.length;
+        await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "basic" } });
+        const told = await tryUntil("Moss is re-sent his rights, unmuted", () => m2.msgs.slice(kr).find((m) => m.type === "your-rights" && !m.rights?.muted), { ms: 5000, step: 5 });
+        const atSfu = await diagMuted();
+        const r1 = await sweeps();
+        await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "builder" } });
+        tries.push({ attempt, r0, r1, stillHeld, told: !!told, atSfu });
+        if (stillHeld && r1 === r0) clean = { told, atSfu };   // the race was live, and the sweep stayed out of it
+        else await tryUntil("the SFU lets Moss go before the next attempt", async () => !(await diagMuted()).includes("Moss"), { ms: 5000 });
+      }
+      ok(!!clean && !!clean.told && !clean.atSfu.includes("Moss"),
+        "RS2c rights re-sent by a role change after a timed voice mute ends agree with the SFU (the sweep runs first: told unmuted means unmuted), on a run the 2 s sweep stayed out of",
+        tries); }
     // RS3 (R 10-28, conventional): a kick removes them now and they may come straight back; a kick with a length is refused
     const timed = await fern.req("kick", { who: you(jm2), minutes: 5 });
     const kk = await fern.req("kick", { who: you(jm2), reason: "cool off" });
@@ -375,6 +414,10 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
     const toldWarn = (x: { msgs: any[] }) => x.msgs.filter((m) => m.type === "moderated" && m.verb === "warn");
     ok(wn.ok && toldWarn(fern).length === 1 && /warned Moss/.test(toldWarn(fern)[0].text ?? "") && toldWarn(own).length === 0 && toldWarn(rejoin).length === 0,
       "RS5b the moderator's /warn is confirmed to the moderator alone", [toldWarn(fern), toldWarn(own).length, toldWarn(rejoin).length]);
+    { const k = fern.msgs.length; const wa = await fern.req("warn", { who: "u-nobody-here", reason: "for the record" });
+      const line = await tryUntil("the absent warning's line reaches its moderator", () => fern.msgs.slice(k).find((m) => m.type === "moderated" && m.verb === "warn"), { ms: 3000, step: 20 });
+      ok(wa.ok && /offline; saved to mod log only/.test(line?.text ?? "") && !/offline; saved to mod log only/.test(toldWarn(fern)[0].text ?? ""),
+        "RS5d a /warn for someone absent is confirmed as offline, saved to the mod log only; one for someone present isn't", [wa, line, toldWarn(fern)[0]]); }
     // RS6: access: 'listed' admits only people with a role here; a moderator gets in past max
     await own.req("set", { id: "@world", component: "access", value: { join: "listed" } });
     const st = await sock(S4.port); const js = await st.join("heath", "Stranger", { agentToken: mint({ kind: "agent", name: "Stranger", sub: "agent:stranger@home.test" }) });
@@ -401,10 +444,10 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
     const fernGot = mo.msgs.some((m) => m.type === "whisper" || JSON.stringify(m).includes("why was I muted") || JSON.stringify(m).includes("psst"));
     ok(vyRef?.refused?.code === "removed" && /removed/.test(vyRef?.error ?? "") && rq.ok === false && rq.refused?.code === "removed" && !fernGot,
       "RS8 whisper is removed: the message is refused as `removed` in words, the request of that name likewise, and nothing reaches the person named", [vyRef, rq.refused, fernGot]);
-    // RS9 (review 10-07): a visitor can't read the ban list; a guest's ban holds against a fresh guest connection, a kick doesn't (R 10-28)
+    // RS9 (review 10-07): a basic-role participant can't read the ban list; a guest's ban holds against a fresh guest connection, a kick doesn't (R 10-28)
     const gv = await sock(S4.port); const jg = await gv.join("heath", "visitor-x");   // a guest (no account on this server)
     const kb = gv.msgs.length; gv.raw({ type: "world-bans" });
-    const visBans = (await tryUntil("the visitor's ban-list ask is answered", () => gv.msgs.slice(kb).find((m) => m.type === "error" || m.type === "mod"), { ms: 3000, step: 20 }))?.error ?? "";   // a refusal, not a mod result (review of #260, server I33)
+    const visBans = (await tryUntil("the guest's ban-list ask is answered", () => gv.msgs.slice(kb).find((m) => m.type === "error" || m.type === "mod"), { ms: 3000, step: 20 }))?.error ?? "";   // a refusal, not a mod result (review of #260, server I33)
     const kk = await own.req("kick", { who: you(jg) }); await tryUntil("the kicked guest is closed", () => gv.closed != null, { ms: 3000, step: 20 });
     const g2 = await sock(S4.port); const jg2 = await g2.join("heath", "visitor-y");
     const bb = await own.req("ban", { who: you(jg2), days: 1 }); await tryUntil("the banned guest is closed", () => g2.closed != null, { ms: 3000, step: 20 });
@@ -429,11 +472,11 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
       "RS10 speech is arrival-only: a stranger and a moderator who arrived after a say read none of it back (history, the authority's history, the join); an owner arriving later reads the master log", seen10);
     // RS10b (the house's view, #260 10-20): reading speech back is a permission a role holds (readChat), not a role named in
     // the protocol: Newt, granted readChat alone, reads the master log on a fresh arrival; still nothing for Newt before it
-    const gr = await w2.req("set", { id: "@world", component: `roles:${you(jn)}`, value: { role: "member", can: { readChat: true } } });
+    const gr = await w2.req("set", { id: "@world", component: `roles:${you(jn)}`, value: { role: "basic", can: { readChat: true } } });
     const nt2 = await sock(S4.port); const jn2 = await nt2.join("heath", "Newt", { agentToken: mint({ kind: "agent", name: "Newt", sub: "agent:newt@home.test" }) });
     const seen10b = { granted: gr.ok ?? gr, ws: await hist2(nt2), req: await histReq(nt2, { verbs: ["say"], limit: 200 }), total: jn2.snapshot?.chat?.chatTotal };
     ok(seen10b.granted === true && some(seen10b.ws) && some(seen10b.req) && seen10b.total > 0,
-      "RS10b reading speech back is a permission (readChat), not a role: a member granted it reads the master log on its next arrival", seen10b);
+      "RS10b reading speech back is a permission (readChat), not a role: a basic-role participant granted it reads the master log on its next arrival", seen10b);
     // RS10c (R 11-02): a server operator holding no role here reads speech from its arrival, like anyone
     const op = await sock(S4.port); const jop = await op.join("heath", "Opal", { agentToken: "tok-opal" });
     const seen10c = { joinErr: jop.errors, joined: !!jop.snapshot, ws: await hist2(op), req: await histReq(op, { verbs: ["say"], limit: 200 }), total: jop.snapshot?.chat?.chatTotal };
@@ -444,7 +487,7 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
   for (const x of [own, fern, wren]) x.close(); S4.proc.kill(); }
 
 // ---- AG (pure): a Discord account's age is its snowflake's timestamp; the gate's policy, case by case ----
-{ let A = null; try { A = await import(path.join(ENGINE, "server/accountage.ts")); } catch (e) { A = null; }
+if (runs("AG1", "AG2")) { let A = null; try { A = await import(path.join(ENGINE, "server/accountage.ts")); } catch (e) { A = null; }
   // Discord's own documented example: snowflake 175928847299117063 was made at 1462015105796 ms (2016-04-30 11:18:25.796 UTC)
   const t = A?.accountCreatedAt?.("human:discord:175928847299117063");
   ok(t === 1462015105796 && new Date(t).toISOString() === "2016-04-30T11:18:25.796Z" && A.accountCreatedAt("human:discord:abc") === null
@@ -461,7 +504,7 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
     [young, R({ anonymous: true }), R({ account: "human:github:5" })]); }
 
 // ---- GG / AG (server): a guest's mute carries by address; minimum account age ----
-{ ok(tool(["found", "moor", "--owner", "agent:token:rowan"]).code === 0, "(GG setup) found moor owned by the Rowan enrolment");
+if (runs("GG1", "GG2", "GG5", "GG6", "AG3", "AG4", "AG5")) { ok(tool(["found", "moor", "--owner", "agent:token:rowan"]).code === 0, "(GG setup) found moor owned by the Rowan enrolment");
   const S5 = await start({ TRUST_NAMES: "", VOICE_TRANSPORT: "sfu" });
   const own = await sock(S5.port); const jo = await own.join("moor", "Rowan", { agentToken: "tok-rowan" });
   const guest = async (n) => { const s = await sock(S5.port); const j = await s.join("moor", n); return [s, j]; };
@@ -537,18 +580,18 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
   own.close(); S5.proc.kill(); }
 
 // ---- one person, one identity on this server (R 10-06: friends, messages, invites need it; per-world ids withdrawn) ----
-{ const a = await sock(S2.port); const ja = await a.join("garden", "x", { agentToken: "tok-rowan" });
+if (runs()) { const a = await sock(S2.port); const ja = await a.join("garden", "x", { agentToken: "tok-rowan" });
   const b = await sock(S2.port); const jb = await b.join("orchard", "x", { agentToken: "tok-rowan" });
   ok(you(ja) && you(ja) === you(jb), "ID one account is the same identity in every world on the authority", [you(ja), you(jb)]);
   a.close(); b.close(); }
 // TV5 (review 1.2): one id on two tokens (a key rotation) is one account, whichever key comes
-{ const a = await sock(srv.port); const ja = await a.join("garden", "x", { agentToken: "tok-sage-old" });
+if (runs("TV5")) { const a = await sock(srv.port); const ja = await a.join("garden", "x", { agentToken: "tok-sage-old" });
   const b = await sock(srv.port); const jb = await b.join("orchard", "x", { agentToken: "tok-sage-new" });
   ok(!!ja.snapshot && !!jb.snapshot && you(ja) === you(jb), "TV5 one enrolment id on two tokens (a key rotation): both keys join, as the same account", [you(ja), you(jb), ja.errors, jb.errors]);
   a.close(); b.close(); }
 
 // ---- M2: joins at once each get their own id, and the directory file keeps every one ----
-{ const names = ["Guest0", "Guest1", "Guest2", "Guest3", "Guest4"];
+if (runs("M2")) { const names = ["Guest0", "Guest1", "Guest2", "Guest3", "Guest4"];
   const socks = await Promise.all(names.map(() => sock(srv.port)));
   const ids = (await Promise.all(socks.map((s, i) => s.join("garden", names[i])))).map(you);
   const { directoryFileIn } = await import("../../server/keyfiles.ts");
@@ -558,7 +601,7 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
 
 // ---- RK: owner seniority over (founder, senior, junior) × (demote, re-affirm, ban); owners granted in DESCENDING id order,
 // so a rank read off the id string instead of the grant disagrees on every pair ----
-{ ok(tool(["found", "fen", "--owner", "agent:token:rowan"]).code === 0, "(RK setup) found fen owned by the Rowan enrolment");
+if (runs("H2")) { ok(tool(["found", "fen", "--owner", "agent:token:rowan"]).code === 0, "(RK setup) found fen owned by the Rowan enrolment");
   const S6 = await start({ TRUST_NAMES: "" });
   const at = async (n, t) => { const s = await sock(S6.port); const j = await s.join("fen", n, { agentToken: t }); return { s, id: you(j), n }; };
   const F = await at("Rowan", "tok-rowan"), x = await at("Wren", "tok-wren"), y = await at("Fern", "tok-fern"), m = await at("x", mint({ kind: "agent", name: "Bracken", sub: "agent:bracken@home.test" }));
@@ -567,13 +610,13 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
   ok((await role(F, A, "owner")).ok && (await role(F, B, "owner")).ok && A.id > B.id, "(RK setup) the founder makes A, then B, owners; A's id sorts after B's", [A.id, B.id]);
   const pairs = [["founder", F, "senior", A], ["founder", F, "junior", B], ["senior", A, "junior", B]];
   for (const [sn, S, jn, J] of pairs) {
-    for (const [op, run] of [["demote", () => role(J, S, "member")], ["re-affirm", () => role(J, S, "owner")], ["ban", () => J.s.req("ban", { who: S.id })]]) {
+    for (const [op, run] of [["demote", () => role(J, S, "basic")], ["re-affirm", () => role(J, S, "owner")], ["ban", () => J.s.req("ban", { who: S.id })]]) {
       const r = await run();
       ok(r.refused?.code === "rights" && (op === "ban" || /longer than you/.test(r.refused.reason ?? "")), `RK the ${jn} owner can't ${op} the ${sn} owner`, r.refused ?? r); } }
   ok((await role(A, B, "owner")).ok, "RK a senior owner may re-affirm a junior one");
   ok((await role(A, B, "builder")).ok && (await role(F, A, "builder")).ok, "RK …and demote them: the senior owner demotes the junior, the founder the senior");
   // H2: a role granted under the opaque id is what that socket's rights read; a guest typing the name gets none of it
-  ok((await F.s.req("set", { id: "@world", component: "default-role", value: { role: "member" } })).ok && (await m.s.req("create", { id: "rk-box0", model: "crate_large_red.glb" })).refused?.code === "rights", "(H2 setup) newcomers are members: Bracken can't build yet");
+  ok((await F.s.req("set", { id: "@world", component: "default-role", value: { role: "basic" } })).ok && (await m.s.req("create", { id: "rk-box0", model: "crate_large_red.glb" })).refused?.code === "rights", "(H2 setup) newcomers hold the basic role: Bracken can't build yet");
   ok((await role(F, m, "builder")).ok && (await m.s.req("create", { id: "rk-box", model: "crate_large_red.glb" })).ok, "H2 a role granted to an identity is what its socket's rights read (Bracken builds now)");
   { const g = await sock(S6.port); const jg = await g.join("fen", "Bracken");
     ok(!!jg.snapshot && you(jg) !== m.id && (await g.req("create", { id: "rk-box2", model: "crate_large_red.glb" })).refused?.code === "rights", "H2 …and a guest typing that name is someone else, with no build", [you(jg), m.id]); g.close(); }
@@ -583,7 +626,7 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
 // a login without worlds:join|spectate is refused. AC: one agent credential is one account at every door ----
 const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { method: "POST", body: JSON.stringify({ token }) })
   .then(async (r) => ({ status: r.status, cookie: !!r.headers.get("set-cookie"), body: await r.json().catch(() => ({})) }));
-{ const agent = await postAuth(srv.port, mint({ kind: "agent", sub: "agent:quill@home.test", name: "Quill" }));
+if (runs("AU1", "AU2", "AU3", "AU4", "AU5")) { const agent = await postAuth(srv.port, mint({ kind: "agent", sub: "agent:quill@home.test", name: "Quill" }));
   ok(agent.status === 403 && !agent.cookie && /agent/.test(agent.body.error ?? "") && /join/.test(agent.body.error ?? ""), "AU1 /auth refuses an agent's credential, pointing it at the join door", agent);
   const noScope = await postAuth(srv.port, mint({ kind: "human", sub: "human:discord:41", scopes: ["worlds:upload"] }));
   ok(noScope.status === 403 && !noScope.cookie && /worlds:join/.test(noScope.body.error ?? ""), "AU2 /auth refuses a login with neither worlds:join nor worlds:spectate (httpCaller's rule)", noScope);
@@ -594,7 +637,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
   ok(watch.status === 200 && watch.cookie && join.status === 200 && join.cookie, "AU4 …a person with worlds:spectate or worlds:join gets a session", [watch.status, join.status]);
   const big = await fetch(`http://127.0.0.1:${srv.port}/auth`, { method: "POST", body: JSON.stringify({ token: mint({ kind: "human", sub: "human:discord:44" }), pad: "x".repeat(70 * 1024) }) });
   ok(big.status === 413 && !big.headers.get("set-cookie"), "AU5 a body over /auth's 64 KiB cap is 413, not a token refusal", big.status); }
-{ const quill = mint({ kind: "agent", sub: "agent:quill@home.test", name: "Quill" });
+if (runs("AC1", "AC2", "AC3")) { const quill = mint({ kind: "agent", sub: "agent:quill@home.test", name: "Quill" });
   const wrenAid1 = mint({ kind: "agent", sub: "agent:wren@home.test", name: "Wren" });
   const q = await sock(srv.port); const jq = await q.join("garden", "x", { agentToken: quill });
   // the HTTP door and the operator's door, in-process against the same directory, for each credential
@@ -616,7 +659,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
 
 // ---- SA: stored accounts are checked at boot (accounts review 10-28): one outside ^(human|agent:token|aid1|local): is
 // refused and said (count and names), and stays on disk; a session's sub must be human:… to be anyone ----
-{ const D = path.join(root, "sa"); fs.mkdirSync(D, { recursive: true });
+if (runs("SA1", "SA2")) { const D = path.join(root, "sa"); fs.mkdirSync(D, { recursive: true });
   fs.writeFileSync(path.join(D, ".bans.json"), JSON.stringify({ "acct:human:discord:9": { by: "op", ts: 1, name: "Good", account: "human:discord:9" },
     "acct:agent:odd@x": { by: "op", ts: 1, name: "Oddban", account: "agent:odd@x" }, "old": { by: "op", ts: 1, sub: "agent-7f3a" } }));
   fs.writeFileSync(path.join(D, ".directory.json"), JSON.stringify({ v: 2, ids: { "u-aaaaaaaaaaaaaaaaaaaa": { name: "Fine", subs: ["local:fine"], kind: "account", since: 1 },
@@ -631,7 +674,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
     "SA1 a stored ban whose account isn't one of the shapes is refused and named at boot, and kept on disk (a legacy sub record is its own rule)", { res, out: out.slice(-400) });
   ok(res.fine && !res.odd && /1 stored account\(s\) refused/.test(out) && /Oddone/.test(out) && disk(".directory.json").ids["u-bbbbbbbbbbbbbbbbbbbb"]?.subs?.[0] === "agent:odd@x",
     "SA2 a directory account outside the shapes is refused (nobody wears it) and named at boot, and kept on disk", { res, out: out.slice(-400) }); }
-{ const SF = path.join(root, "sa-sessions.json"), sid = "c".repeat(64), exp = Date.now() + 3600_000;
+if (runs("SA3")) { const SF = path.join(root, "sa-sessions.json"), sid = "c".repeat(64), exp = Date.now() + 3600_000;
   fs.writeFileSync(SF, JSON.stringify({ [sid]: { sub: "agent:token:rowan", name: "Notrowan", scopes: ["worlds:join"], exp } }));
   const S6 = await start({ SESSIONS_PATH: SF });
   const log = (await tryUntil("the boot log names the refused session", () => { const t = bootErr(S6); return /1 session\(s\) refused/.test(t) ? t : null; }, { ms: 5000 })) ?? bootErr(S6);   // the line can land after start() under load
@@ -644,7 +687,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
 // HTTP doors' rule at /ws: Sec-Fetch-Site other than same-origin is refused; with no Sec-Fetch-Site, an Origin that isn't
 // this request's own scheme+host is (same-origin decides alone: a proxy's Host may differ);
 // no Origin (a native client) and no cookie (a guest, an agent's token) are as before ----
-{ const SF = path.join(root, "cs-sessions.json"), sid = "d".repeat(64), exp = Date.now() + 3600_000;
+if (runs("CS1", "CS2", "CS3")) { const SF = path.join(root, "cs-sessions.json"), sid = "d".repeat(64), exp = Date.now() + 3600_000;
   fs.writeFileSync(SF, JSON.stringify({ [sid]: { sub: "human:test:cs", name: "Cass", scopes: ["worlds:join"], exp } }));
   const S7 = await start({ SESSIONS_PATH: SF }); const ck = { cookie: `ew_sess=${sid}` }, host = `127.0.0.1:${S7.port}`;
   // a refusal is named by the door's status (403 is the cross-site rule, routes.ts /ws), never "any throw": the upgrade is re-asked as a plain fetch
@@ -665,7 +708,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
 
 // ---- TV: a tokens.json enrolment id is ^[a-z0-9][a-z0-9_-]{0,31}$ (lowercased), no other differing only in case; a refused one proves
 // nobody, its name stays reserved, and the load says which (accounts review 10-28) ----
-{ const TF = path.join(root, "tv-tokens.json");
+if (runs("TV1", "TV2", "TV3")) { const TF = path.join(root, "tv-tokens.json");
   fs.writeFileSync(TF, JSON.stringify({ t1: { id: "Ok-1" }, t2: { id: "has space" }, t3: { id: "x".repeat(33) }, t4: { id: "Dup" }, t5: { id: "dup" }, t6: { id: "-lead" }, t7: { id: "pair" }, t8: { id: "pair" } }));
   const code = `const { agentTokens } = await import("./server/auth.ts"); const a = agentTokens();
     console.log("RESULT " + JSON.stringify({ proves: [...a.byToken.values()].sort(), reserved: [...a.names].sort() }));`;
@@ -677,7 +720,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
 
 // ---- NT: a name another account wears gets a tag that shows none of the account's id (it was its last four characters:
 // a Discord id's digits), the same tag each time (accounts review 10-28) ----
-{ const login = async (sub) => { const r = await fetch(`http://127.0.0.1:${srv.port}/auth`, { method: "POST", body: JSON.stringify({ token: mint({ kind: "human", sub, name: "Juniper", scopes: ["worlds:join", "worlds:spectate"] }) }) });
+if (runs("NT1")) { const login = async (sub) => { const r = await fetch(`http://127.0.0.1:${srv.port}/auth`, { method: "POST", body: JSON.stringify({ token: mint({ kind: "human", sub, name: "Juniper", scopes: ["worlds:join", "worlds:spectate"] }) }) });
     return /ew_sess=[a-f0-9]{64}/.exec(r.headers.get("set-cookie") ?? "")?.[0]; };
   const first = await login("human:discord:111111"), second = await login("human:discord:987654321");
   const a = await sock(srv.port, { cookie: first }); const ja = await a.join("garden", "x"); a.close();
@@ -691,7 +734,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
 
 // ---- HB: presence by identity (pass 2 H-B). Marigold (an aid1 agent account) leaves; a different account (TRUST_NAMES: a
 // typed name is local:<name>) joins wearing her name: no remembered pose ----
-{ const tokR = () => mint({ kind: "agent", name: "Marigold", sub: "agent:marigold@home.test" });   // an aid1 account (an agent: a person signs in by cookie)
+if (runs()) { const tokR = () => mint({ kind: "agent", name: "Marigold", sub: "agent:marigold@home.test" });   // an aid1 account (an agent: a person signs in by cookie)
   const r1 = await sock(srv.port); const j1 = await r1.join("garden", "x", { agentToken: tokR() });
   const name = j1.snapshot?.you ?? "marigold";
   r1.raw({ type: "pose", pose: { p: [7, 0, -3], yaw: 0.5, speed: 0, clip: "idle" } }); await r1.req("help");   // the pose is handled before this reply
@@ -707,7 +750,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
   r2.close(); }
 
 // ---- MA: a pose past the cap is dropped, never relayed or remembered; one message past the cap closes the socket ----
-{ const a = await sock(srv.port); await a.join("garden", "Sorrel"); const b = await sock(srv.port); await b.join("garden", "Yarrow");
+if (runs()) { const a = await sock(srv.port); await a.join("garden", "Sorrel"); const b = await sock(srv.port); await b.join("garden", "Yarrow");
   const big = { p: [1, 0, 1], yaw: 0, speed: 0, clip: "idle", pose: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`b${i}`, Array.from({ length: 30 }, () => 0.123456789)])) };
   const k = b.msgs.length;
   a.raw({ type: "pose", pose: big }); const seen = await a.req("help");   // a reply on Sorrel's socket: the big pose was handled before it
@@ -731,7 +774,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
 // The client shows names as text now (client/lib/ui/markup.js); a name that IS markup is still refused at the door. < > and " —
 // the three that open a tag or close a double-quoted attribute; & and ' stay (Tom & Jerry, O'Brien are names), so another
 // reader of the presence plane that builds HTML (an agent's page, a bot) must still escape them.
-{ for (const bad of [`<img src=x onerror="alert(1)">`, "Ann<b>", "x>y", `Ro"wan`]) {
+if (runs()) { for (const bad of [`<img src=x onerror="alert(1)">`, "Ann<b>", "x>y", `Ro"wan`]) {
     const g = await sock(srv.port); const j = await g.join("garden", bad);
     ok(!j.snapshot && j.errors.some((e) => /name/i.test(e) && /</.test(e)) && !/[{}]/.test(j.errors.join(" ")), `NM a name with markup characters is refused, in words (${JSON.stringify(bad)})`, j.errors);
     g.close(); }
@@ -744,7 +787,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
     [nameAtDoor("Ann<b>", { typed: true }), nameAtDoor("Ann<b>", { typed: false })]); }
 
 // ---- M3: the perf beacon keeps no raw address (security pass 3) ----
-{ const r = await fetch(`http://127.0.0.1:${srv.port}/perflog`, { method: "POST", headers: { "x-real-ip": "203.0.113.77" }, body: JSON.stringify({ kind: "load", ms: 1234 }) });
+if (runs("M3")) { const r = await fetch(`http://127.0.0.1:${srv.port}/perflog`, { method: "POST", headers: { "x-real-ip": "203.0.113.77" }, body: JSON.stringify({ kind: "load", ms: 1234 }) });
   const f = path.join(W, ".perflogs.jsonl"), read = () => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "");
   await tryUntil("the beacon line is written", () => /"ms":1234/.test(read()), { ms: 3000, step: 20 });
   const txt = read();
@@ -753,15 +796,15 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
   ok(!txt.includes("203.0.113.77") && last && !("ip" in last) && /^[0-9a-f]{16,}$/.test(String(last.addr ?? "")), "M3 /perflog stores a hashed address, never the raw IP", last); }
 
 // ---- LC: the world's live state is behind the same door as a join ----
-{ const SF = path.join(root, "nc-sessions.json"), sid = "e".repeat(64);
+if (runs()) { const SF = path.join(root, "nc-sessions.json"), sid = "e".repeat(64);
   fs.writeFileSync(SF, JSON.stringify({ [sid]: { sub: "human:test:nat", name: "Nat", scopes: ["worlds:join"], exp: Date.now() + 3600_000, native: true } }));
   const SN = await start({ JOIN_TOKEN: "door-key", SESSIONS_PATH: SF });
   const get = (h) => fetch(`http://127.0.0.1:${SN.port}/worlds`, { headers: { cookie: `ew_sess=${sid}`, ...h }, signal: AbortSignal.timeout(3000) }).then((r) => r.status).catch(() => -1);
   const got = { native: await get({}), own: await get({ "sec-fetch-site": "same-origin" }), cross: await get({ "sec-fetch-site": "cross-site" }), none: await fetch(`http://127.0.0.1:${SN.port}/worlds`, { signal: AbortSignal.timeout(3000) }).then((r) => r.status).catch(() => -1) };
   ok(got.native === 200 && got.own === 200 && got.cross === 401 && got.none === 401,
-    "NC a signed-in native client (a cookie, no fetch metadata) reads gated /worlds on a door-keyed server; the same cookie from another site's page, or no cookie, is 401 (Unreal bridge design §7.1)", got);
+    "NC a signed-in native client (a cookie, no fetch metadata) reads gated /worlds on a door-keyed server; the same cookie from another site's page, or no cookie, is 401 (docs/operator/NATIVE-LOGIN.md)", got);
   SN.proc.kill(); }
-{ const S4 = await start({ JOIN_TOKEN: "door-key" });
+if (runs()) { const S4 = await start({ JOIN_TOKEN: "door-key" });
   const get = (p, key) => fetch(`http://127.0.0.1:${S4.port}${p}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(3000) }).then((r) => r.status).catch(() => -1);
   const noKey = [await get("/worlds"), await get("/geom?world=garden"), await get("/snap?world=garden&follow=x"), await get("/relay-diag?world=garden")];
   const withKey = [await get("/worlds", "door-key"), await get("/geom?world=garden", "tok-rowan"), await get("/relay-diag?world=garden", "door-key")];

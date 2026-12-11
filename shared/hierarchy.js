@@ -1,15 +1,3 @@
-// hierarchy — the scene tree as a pure function of the fold. Read by the Hierarchy panel, the inspector's Parent field
-// and the agent's `inspect` / `hierarchy` tools.
-//
-// `world` is the fold's entities map ({ id: record }). A record's `parent` ({ to, socket?, offset?, yaw?, q? }) is the only edge.
-//
-// A child's transform is LOCAL to its parent, as the renderer realizes it (client/lib/realize/models.js execMount):
-//   position = parent.offset ?? socket.pos ?? [0,0,0]   (carrier frame)
-//   rotation = parent.q ?? R_y(parent.yaw ?? socket.yaw ?? 0)
-//   scale    = the child's own `scale` (the carrier's scale multiplies it)
-// and while mounted the fold's `pos`/`q` on the child are its pre-mount pose,
-// unused until a dismount stamps a new one.
-
 import * as OP from './requests.js';
 import { enc } from './protocol/names.js';
 import { scale3, scaleWire, entScale } from './scale3.js';
@@ -19,7 +7,6 @@ import { socketRole } from './sockbody.js';
 import { r9 } from './protocol/round.js';
 import { modelWord } from './eido.js';
 
-/** A pure turn about +Y (no tilt): such an orientation travels as a bare yaw. */
 const upright = (q) => Math.abs(q[0]) < 1e-9 && Math.abs(q[2]) < 1e-9;
 
 /** The socket a mount names, resolved on its carrier, or null. Only old-spelling records have one (imported folds via
@@ -30,8 +17,6 @@ export function socketOf(world, rel) {
   return s && typeof s === 'object' ? s : null;
 }
 
-/** Is `rel.to` a carrier this record actually rides (present in the world)?
- *  The renderer leaves a child whose carrier is missing where the fold put it. */
 const ridden = (world, ent) => !!ent?.parent?.to && !!world?.[ent.parent.to];
 
 /** An entity's LOCAL transform: its own pose for a root, the mount's for a
@@ -73,10 +58,8 @@ export function worldPose(world, id) {
   const ent = world?.[id];
   if (!ent) return null;
   const ids = [id, ...ancestors(world, id)].reverse();
-  // the top of the chain is a root: its own pose IS its world pose ({} = "treat as root": no carrier lookups)
   const chain = ids.map((k, i) => { const L = localOf(world[k], i === 0 ? {} : world); return { pos: L.pos, q: L.q ?? qFromYaw(L.yaw), scale: L.scale }; });
   if (chain.length === 1) return chain[0];
-  // a scale is one number or [x,y,z] (shared/scale3.js)
   const w = composePose(chain.map((L) => ({ ...L, scale: scale3(L.scale) })));
   return { ...w, scale: scaleWire(w.scale) };
 }
@@ -112,9 +95,9 @@ export function childrenOf(world, id) {
 export function kindHint(ent) {
   if (!ent) return '?';
   const c = ent.c ?? ent;
-  const words = [typeof c.model === 'string' ? modelWord(c.model).split('_').slice(0, 3).join(' ') : null,   // an address: the word for it, never its hex (shared/eido.js)
+  const words = [typeof c.model === 'string' ? modelWord(c.model).split('_').slice(0, 3).join(' ') : null,
     isMeshBag(c.mesh) ? c.mesh.shape : null, lightOf(c) ? 'light' : null,
-    c.socket && typeof c.socket === 'object' && !Array.isArray(c.socket) ? socketRole(c) : null].filter(Boolean);   // what a socket is for: station, snap or attach (never stored)
+    c.socket && typeof c.socket === 'object' && !Array.isArray(c.socket) ? socketRole(c) : null].filter(Boolean);
   return words.length ? words.join(' + ') : 'empty';
 }
 
@@ -123,7 +106,6 @@ export function kindHint(ent) {
  *  its members from the tree). */
 export function treeOf(world) {
   const kids = new Map(); const roots = [];
-  // ordered by the name a person sees, numbers as numbers ('domino 3' before 'domino 11')
   const nm = (id) => { const l = world[id]?.label; return typeof l === 'string' && l ? l : id; };
   const order = Object.keys(world ?? {}).sort((a, b) => nm(a).localeCompare(nm(b), 'en', { numeric: true, sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0));
   for (const id of order) {
@@ -171,7 +153,7 @@ export function parentOps(world, id, to) {
   const ent = world?.[id];
   if (!ent) return { ops: [], errors: [`${id} is not in the world`] };
   to = to == null || to === '' ? null : String(to);
-  const was = ent.parent?.to ?? null;   // a carrier that is gone still counts: unparenting clears the dangling edge
+  const was = ent.parent?.to ?? null;
   if (to === was) return { ops: [], errors: [to ? `${id} is already under ${to}` : `${id} already has no parent`] };
   if (to && !world[to]) return { ops: [], errors: [`no ${to} here to parent under`] };
   const cyc = cycleRefusal(world, id, to);

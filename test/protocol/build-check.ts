@@ -1,4 +1,4 @@
-// test/protocol/build-check.ts — ship-list group B (AUDIT-shiplist-blockers-2026-10-07): what a builder makes, through the authority.
+// test/protocol/build-check.ts — ship-list group B (audit 10-07): what a builder makes, through the authority.
 //   bun test/protocol/build-check.ts                 every case
 //   bun test/protocol/build-check.ts --only W1,N1    just those
 //   bun test/protocol/build-check.ts --tree <dir>    the cases against another checkout (the base, a mutant)
@@ -97,7 +97,7 @@ const T0 = (pos: number[], yaw = 0) => ({ pos, q: [0, Math.sin(yaw / 2), 0, Math
 function cast(s: any) {
   s.call("olive", "create-world", { title: s.name });
   s.call("olive", "set", { id: "@world", component: "bounds", value: { min: [-200, 0, -200], max: [200, 50, 200] } });
-  for (const [who, role] of [["bob", "builder"], ["vic", "member"], ["ann", "member"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
+  for (const [who, role] of [["bob", "builder"], ["vic", "basic"], ["ann", "basic"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
 // a 4 × 4 room (cells 0..3), a door in its south wall (the edge z = 4, x 1..2) and a window in its east wall (x = 4, z 1..2),
 // made by the editor's own planner (shared/structure-edit.js), as the Room / Door / Window tools make one
@@ -137,7 +137,7 @@ const cases: { id: string; what: string; run: (s: any) => any; good: (o: any) =>
       s.call("olive", "create", { id: "home", model: PLACEHOLDER, components: { transform: T0([10, 0, 10]), structure: house() } });
       const floorTop = 0.1;   // GRID_DEFAULTS.slabT: the floor's top
       const r: any = {};
-      r.book = s.call("olive", "create", { id: "mug", model: "book", components: { transform: T0([12, floorTop, 12]), grabbable: { who: "member" } } });
+      r.book = s.call("olive", "create", { id: "mug", model: "book", components: { transform: T0([12, floorTop, 12]), grabbable: { who: "basic" } } });
       r.bookWarn = (s.call("olive", "lint", { id: "mug" }).warnings ?? []).map((x: any) => `${x.kind}:${x.with ?? x.into ?? x.above ?? ""}`);
       r.placed = s.call("bob", "create", { id: "crate-2", model: "crate", place: { at: [12.5, 12.5] } });
       r.placedY = s.w().state().entities["crate-2"]?.c.transform?.pos?.[1];
@@ -167,10 +167,10 @@ const cases: { id: string; what: string; run: (s: any) => any; good: (o: any) =>
         r.parts.push(mine.length); }
       const st = s.w().state(); const copies = Object.keys(st.entities).filter((x) => st.entities[x].c["copy-of"]?.from === h);
       const roots = copies.filter((x) => !st.entities[x].c.parent); const legsOf = (root: string) => copies.filter((x) => st.entities[x].c.parent?.to === root).length;
-      r.legsPerRoot = roots.map(legsOf); r.unique = new Set(copies).size === copies.length;
+      r.legsPerRoot = roots.map(legsOf);
       return r; },
     good: (o) => o.legRec === "ok" && o.copies.every((x: string) => x === "ok") && o.tableRec === "ok" && Array.isArray(o.keys) && new Set(o.keys).size === o.keys.length && o.keys.length === 3
-      && o.placed.every((x: string) => x === "ok") && JSON.stringify(o.parts) === "[3,6,9]" && JSON.stringify(o.legsPerRoot) === "[2,2,2]" && o.unique },
+      && o.placed.every((x: string) => x === "ok") && JSON.stringify(o.parts) === "[3,6,9]" && JSON.stringify(o.legsPerRoot) === "[2,2,2]" },
   { id: "N2", what: "a group publish of the two leg copies places, twice", run(s) { cast(s);
       s.call("bob", "create", { id: "leg", model: "crate", components: { transform: T0([0, 0, 0]) } });
       const lh = s.call("bob", "publish", { from: "leg", name: "leg" }).notes?.find((n: any) => n.record)?.record;
@@ -203,7 +203,7 @@ const cases: { id: string; what: string; run: (s: any) => any; good: (o: any) =>
 
   // ---------------- K: a script from the editor ----------------
   // the card's requests (client/lib/edit/scriptplan.js), as client/lib/edit/scriptcard.js sends them: upload, then ONE batch
-  { id: "K1", what: "the editor's new use-script: upload → one batch (script:<name> + its reaction) → a visitor's use runs it → scripts {id} lists it active", run(s) { cast(s);
+  { id: "K1", what: "the editor's new use-script: upload → one batch (script:<name> + its reaction) → a basic-role participant's use runs it → scripts {id} lists it active", run(s) { cast(s);
       if (!NS) return { planner: "absent" };
       s.call("olive", "create", { id: "bell", model: "crate", components: { transform: T0([0, 0, 0]), label: "a bell" } });
       const thing = s.w().state().entities.bell.c;

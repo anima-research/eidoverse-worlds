@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { until } from "./wait.ts";
-import { killChild } from "./procgroup.ts";
+import { killChild, killSuiteAtExit } from "./procgroup.ts";
 
 const SYSTEM: Record<string, string[]> = {
   win32: [
@@ -75,11 +75,12 @@ export function platformArgs(platform: NodeJS.Platform = process.platform): stri
     // --use-mock-keychain too). On a display-less runner VM Chrome's vsync source barely ticks, so anything that moves on
     // frames ran at ~2 fps: vsync off. Not --disable-frame-rate-limit too: unbounded frames starved a 3-core runner.
     ...(platform === "darwin" ? ["--use-mock-keychain", "--disable-gpu-vsync"] : []),
-    // Windows: a GPU-less host (GitHub's windows-latest) has no WebGPU adapter, and current Chrome no longer falls back to
-    // SwiftShader for WebGL on its own: getContext() returns null and the page never boots. The first flag allows the
-    // software fallback (a host with a GPU keeps its GPU); --use-angle=d3d11 makes it fast enough. Both are needed:
-    // d3d11 alone never booted.
-    ...(platform === "win32" ? ["--enable-unsafe-swiftshader", "--use-angle=d3d11"] : []),
+    // Windows: a GPU-less host (GitHub's windows-latest) has no GPU adapter of its own (a host with a GPU keeps it).
+    // --enable-unsafe-webgpu gives its pages a WebGPU adapter: without it a page that doesn't force WebGL never boots
+    // (#447). The other two were the WebGL fallback (10-23, c46ae4a5c: client 205/0 in ~60 s; ANGLE's swiftshader backend
+    // ran past 300 s, d3d11 alone never booted). On 12-04 the runner's getContext('webgl2') was null even with them
+    // (browser-probe 47419843006), so probes that need WebGL 2 are n/a there (probe-harness xrGLOrNa).
+    ...(platform === "win32" ? ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-angle=d3d11"] : []),
     ...(process.env.EIDO_CHROME_ARGS ?? "").split(/\s+/).filter(Boolean),
   ];
 }
@@ -125,11 +126,45 @@ export function cdpOn(ws: WebSocket): Cdp {
         const timer = setTimeout(() => finish(new Error(`${method}: timed out`)), CDP_CALL_MS);
         ws.addEventListener("message", onMsg);
         ws.addEventListener("close", onClose);
+        // closing or closed: a send now is discarded, so no reply can come (and once closed, no close event either): the call
+        // would wait out CDP_CALL_MS
+        if (ws.readyState >= 2) { finish(new Error(`${method}: browser connection closed`)); return; }
         try { ws.send(JSON.stringify({ id: myId, method, params })); }
         catch (err) { finish(err as Error); }
       });
     },
   };
+}
+
+/** Runtime.evaluate awaited by value, in one command, with the page holding the expression's promise until a task after it
+ *  settles (the inspector's own hold is weak: git log -S evaluateHeld). The expression runs by indirect eval, as a script. */
+export function evaluateHeld(send: (method: string, params: Record<string, unknown>) => Promise<any>, params: Record<string, unknown>): Promise<any> {
+  const expression = `(() => { const v = (0, eval)(${JSON.stringify(String(params.expression))}); if (v instanceof Promise) { const held = (globalThis.__evaluateHeld ??= new Set()); held.add(v);
+    const drop = () => setTimeout(() => held.delete(v)); v.then(drop, drop); } return v; })()`;
+  return send("Runtime.evaluate", { ...params, expression, awaitPromise: true, returnByValue: true });
+}
+
+// Every launched browser not yet closed, reaped as the process exits: a probe or suite that ends early (a process.exit, a throw
+// before its try/finally) leaves no Chrome or profile behind. 'exit' runs only synchronous code. Returns what close() calls to take it off the list.
+const UNCLOSED = new Set<() => void>();
+let reapArmed = false;
+export function reapAtExit(child: { pid?: number; exitCode: number | null; signalCode: string | null; kill(sig?: NodeJS.Signals): boolean }, profile: string): () => void {
+  // on Windows the browser's own children outlive a plain kill: its tree, synchronously
+  const reap = () => {
+    if (child.exitCode == null && child.signalCode == null && child.pid) { if (process.platform === "win32") killSuiteAtExit(child.pid); else try { child.kill("SIGKILL"); } catch { /* gone */ } }
+    // until it stays gone, for up to 3 s, sleeping synchronously ('exit' has no event loop): Windows frees a killed tree's
+    // handles a moment later (EBUSY; Bun's rmSync ignores maxRetries), and on Linux a dying browser's helpers can still write
+    const nap = new Int32Array(new SharedArrayBuffer(4)), end = performance.now() + 3000;
+    for (;;) {
+      try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: next pass */ }
+      if (performance.now() > end) return;
+      Atomics.wait(nap, 0, 0, 100);
+      if (!fs.existsSync(profile)) return;
+    }
+  };
+  UNCLOSED.add(reap);
+  if (!reapArmed) { reapArmed = true; process.on("exit", () => { for (const r of UNCLOSED) r(); }); }
+  return () => { UNCLOSED.delete(reap); };
 }
 
 /** One headless page, driven over raw CDP on the runtime's own WebSocket: the way every browser suite drives Chrome.
@@ -143,6 +178,7 @@ export async function cdpPage({ args = [] }: { args?: string[] } = {}) {
   const port = await new Promise<number>((res, rej) => { const s = net.createServer(); s.on("error", rej); s.listen(0, "127.0.0.1", () => { const p = (s.address() as net.AddressInfo).port; s.close(() => res(p)); }); });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "cdp-page-"));
   const child = spawn(exe, [...chromeArgs({ port, profile, extra: args }), "about:blank"], { stdio: "ignore", windowsHide: true });
+  const unreap = reapAtExit(child, profile);
   let ws: WebSocket | null = null;
   // ask Chrome to quit (it takes its helper processes with it; a kill takes only the main one), then make sure
   const close = async () => {
@@ -151,6 +187,7 @@ export async function cdpPage({ args = [] }: { args?: string[] } = {}) {
       await until("Chrome has exited", () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 }).catch(() => {});
     }
     killChild(child); try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* still locked: the scratch dir goes with the suite */ }
+    unreap();   // last: a process that exits during the wait above is still reaped
   };
   try {
     const target = await until("Chromium lists its blank page", async () => {
@@ -167,7 +204,7 @@ export async function cdpPage({ args = [] }: { args?: string[] } = {}) {
     const cdp = cdpOn(ws);
     await cdp.send("Runtime.enable"); await cdp.send("Page.enable");
     const evaluate = async (expression: string): Promise<any> => {
-      const r: any = await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      const r: any = await evaluateHeld(cdp.send, { expression });
       if (r.exceptionDetails) throw new Error(`evaluate: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
       return r.result.value;
     };

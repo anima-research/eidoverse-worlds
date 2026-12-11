@@ -1,23 +1,10 @@
-// vrmic — ask for the microphone BEFORE the headset goes on, since a browser's permission prompt cannot be relied
-// on to show during an immersive session. Two halves:
-//
-//   1. PRE-VR. The visor press reads the permission without prompting. Only when it is open ('prompt', or 'unknown'
-//      with no usable Permissions API) and this browser has never chosen (or VR promised to ask) does a 2D step ask "Voice in VR?" — Allow runs getUserMedia on the flat page and
-//      stops the tracks at once (permission is not consent to speak; the mic stays off), then an "Enter VR" button,
-//      because requestSession needs a fresh user gesture.
-//   2. IN VR. The ring's mic press with the permission still open makes one bounded attempt (micstate.toggleMic).
-//      If no mic is live by TRY_MS and the permission is still not granted, the intent is retracted, a head-locked
-//      note says why, and a flag makes the next flat-page moment ask; once granted, a mic not yet live keeps the
-//      intent (vrmic_policy.js inVrAfterTry). Nothing here is awaited by the exit.
-//
-// The decisions are vrmic_policy.js (pure, tested); this file is the effects.
 import { bus, CONFIG } from '../base.js';
 import { flashHint, toast } from '../ui/ui.js';
 import { THREE, camera, renderer } from '../core.js';
-import { quadMaterial } from './quadcolour.js';   // the plate's colours as authored, not ACES-washed
+import { quadMaterial } from './quadcolour.js';
 import { preVrStep, inVrMicPlan, inVrAfterTry, afterExitStep, MIC_CHOICE_KEY, MIC_PENDING_KEY } from './vrmic_policy.js';
 
-export const TRY_MS = 6000;          // long enough to answer a prompt the headset does show
+export const TRY_MS = 6000;
 const EXIT_ASK_DELAY_MS = 1500;      // lets a browser prompt left over from VR show first
 
 const ls = {
@@ -43,25 +30,27 @@ bus.on('xr:state', (on) => {
   presenting = !!on;
   if (presenting) return;
   clearNote();
-  // never awaited by the exit
   if (pending()) setTimeout(() => { void askAfterExit(); }, EXIT_ASK_DELAY_MS);
 });
 
 const DENIED_FIX = 'open this site\'s settings (the icon at the left of the address bar), allow the microphone, then reload';
 let deniedHinted = false;
 
-// ── 1. the visor press ──────────────────────────────────────────────────────────────────────────────────────────────
 let cardOpen = false, preflighting = false;
 /** xr.js's visor click. `proceed` runs at once (straight in) or from a later, fresh click on the step.
  *  Resolves to 'straight' | 'asked' | 'busy' (a press while one is in hand). */
 export async function vrMicPreflight(proceed) {
   if (cardOpen) return 'asked';
-  if (preflighting) return 'busy';   // a second press inside the permission read would open a second step
+  if (preflighting) return 'busy';
   preflighting = true;
-  let state;
-  try { state = await micPermissionState(); } finally { preflighting = false; }
-  const d = preVrStep({ state, remembered: remembered(), pending: pending() });
-  globalThis.__vrmic = { ...(globalThis.__vrmic ?? {}), lastPre: { state, ...d } };   // harness window
+  let state, micOn;
+  try {
+    state = await micPermissionState();
+    micOn = await import('../audio/micstate.js').then((M) => M.micOn(), () => false);
+  } finally { preflighting = false; }
+  const d = preVrStep({ state, remembered: remembered(), pending: pending(), micOn });
+  if (micOn && pending()) setPending(false);
+  globalThis.__vrmic = { ...(globalThis.__vrmic ?? {}), lastPre: { state, ...d } };
   if (d.step === 'straight') {
     if (d.hint === 'denied' && !deniedHinted) {
       deniedHinted = true;
@@ -74,7 +63,6 @@ export async function vrMicPreflight(proceed) {
   return 'asked';
 }
 
-// ── 2. the ring's mic press while presenting ────────────────────────────────────────────────────────────────────────
 let trying = false;
 /** main.js routes the ring's 'xr:mic' here. Outside VR, or turning the mic off, it is exactly toggleMic. */
 export async function xrMicPress() {
@@ -83,7 +71,7 @@ export async function xrMicPress() {
   const plan = turningOn && presenting ? inVrMicPlan({ turningOn, presenting, state: await micPermissionState() }) : 'proceed';
   if (plan === 'proceed') return M.toggleMic(CONFIG.name);
   if (plan === 'blocked') { vrNote('Microphone is blocked for this site — allow it in the browser\'s site settings after you leave VR'); return false; }
-  if (trying) return false;                       // one attempt in flight is the whole budget
+  if (trying) return false;
   trying = true;
   let rec = null;
   try {
@@ -92,38 +80,31 @@ export async function xrMicPress() {
     const v = inVrAfterTry({ micOn: M.micOn(), state: await micPermissionState() });
     rec = { how, verdict: v };
     if (v === 'ok') return true;
-    // retract: an early press is only an intent (voicesfu wantMic), and the bridge would replay it later in the headset
     await retract();
     if (v === 'blocked') { vrNote(`Microphone is blocked for this site — allow it in the browser's site settings${presenting ? ' after you leave VR' : ''}`); return false; }
     setPending(true);
-    // the session may have ended during the try, before pending was set: the ask is ours to schedule
     if (presenting) vrNote('Microphone needs permission — you\'ll be asked when you leave VR');
     else setTimeout(() => { void askAfterExit(); }, EXIT_ASK_DELAY_MS);
     watchForGrant();
     return false;
   } finally {
     trying = false;
-    // the harness window is written LAST, after every effect above has landed
     if (rec) globalThis.__vrmic = { ...(globalThis.__vrmic ?? {}), lastTry: rec };
   }
 }
 
-/** Take back a mic intent whose acquisition is still hanging; voicesfu re-reads intent after its await, so a
- *  late device is stopped there, not published. */
 async function retract() {
   try {
     const S = await import('../audio/voicesfu.js');
     if (S.sfuMicWanted() && !S.sfuMicOn()) { await S.sfuMic(false); bus.emit('audio:mic', false); }
-  } catch { /* no transport in this context */ }
+  } catch { }
 }
 
-/** The permission can still change while in VR (a late prompt, answered after the timeout). One watcher, however
- *  many tries failed. */
 let watchingGrant = false;
 function watchForGrant() {
   if (watchingGrant) return;
   const q = navigator.permissions?.query?.({ name: 'microphone' });
-  if (!q) return;                                 // no Permissions API: nothing to watch, so not 'watching'
+  if (!q) return;
   watchingGrant = true;
   q.then((st) => {
     const on = () => {
@@ -137,7 +118,6 @@ function watchForGrant() {
   }, () => { watchingGrant = false; });
 }
 
-// ── the first flat-page moment after VR ─────────────────────────────────────────────────────────────────────────────
 async function askAfterExit() {
   if (presenting || cardOpen) return;
   const step = afterExitStep({ pending: pending(), state: await micPermissionState() });
@@ -146,9 +126,8 @@ async function askAfterExit() {
   if (step === 'clear-denied') { setPending(false); toast(`Microphone is blocked for this site. To use voice: ${DENIED_FIX}.`, 'warn', 10000); return; }
   openCard({ mode: 'after' });
 }
-export const __askAfterExit = askAfterExit;   // harness
+export const __askAfterExit = askAfterExit;
 
-// ── the 2D step ─────────────────────────────────────────────────────────────────────────────────────────────────────
 function openCard({ mode, proceed = null }) {
   cardOpen = true;
   const scrim = document.createElement('div');
@@ -170,7 +149,7 @@ function openCard({ mode, proceed = null }) {
   const close = () => { if (!scrim.isConnected) return; scrim.remove(); cardOpen = false; removeEventListener('keydown', onKey, true); };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   addEventListener('keydown', onKey, true);
-  scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim) close(); });   // a cancel, not a choice: nothing remembered, no entry
+  scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim) close(); });
   scrim.querySelector('[data-act=later]').onclick = () => {
     ls.set(MIC_CHOICE_KEY, 'later'); setPending(false);
     close();
@@ -179,9 +158,7 @@ function openCard({ mode, proceed = null }) {
   scrim.querySelector('[data-act=allow]').onclick = async (e) => {
     setPending(false);
     const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'waiting for the browser…';
-    // remembered only once the browser answers, or a stored 'allow' would send every later press straight in
     const asked = askDevice().then((r) => { ls.set(MIC_CHOICE_KEY, 'allow'); return r; });
-    // bounded: an unanswered prompt must not hold the way into VR (a late answer's tracks are still stopped)
     const got = await Promise.race([asked, new Promise((r) => setTimeout(() => r({ ok: false, name: 'unanswered' }), TRY_MS))]);
     globalThis.__vrmic = { ...(globalThis.__vrmic ?? {}), lastAsk: got };
     if (!scrim.isConnected) return;
@@ -209,7 +186,6 @@ function openCard({ mode, proceed = null }) {
   scrim.querySelector('[data-act=allow]').focus();
 }
 
-/** One flat-page getUserMedia for the permission only: every track is stopped before this returns. */
 async function askDevice() {
   let s = null;
   try {
@@ -218,7 +194,7 @@ async function askDevice() {
   } catch (e) {
     return { ok: false, name: e?.name ?? String(e) };
   } finally {
-    for (const t of s?.getTracks?.() ?? []) { try { t.stop(); } catch { /* gone */ } }
+    for (const t of s?.getTracks?.() ?? []) { try { t.stop(); } catch { } }
     if (s) globalThis.__vrmic = { ...(globalThis.__vrmic ?? {}), stoppedTracks: s.getTracks().map((t) => t.readyState) };
   }
 }

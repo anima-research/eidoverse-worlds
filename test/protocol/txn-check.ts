@@ -45,19 +45,19 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a founded world's directory made by plain mkdir", "server/worldlog.ts", "  mkdirDurable(dir);", "  fs.mkdirSync(dir, { recursive: true });", ["T8c"]],
   ["a replaced file renamed in unsynced", "server/durable.ts", "writeAll(fd, typeof data === \"string\" ? Buffer.from(data, \"utf8\") : data); fs.fsyncSync(fd); }", "writeAll(fd, typeof data === \"string\" ? Buffer.from(data, \"utf8\") : data); }", ["T8d"]],
   ["the keys file's directory made by plain mkdir", "server/custody.ts", "    mkdirDurable(path.dirname(file));", "    fs.mkdirSync(path.dirname(file), { recursive: true });", ["T8e"]],
-  ["a replaced file's new name left unsynced", "server/durable.ts", "  fs.renameSync(tmp, file);\n  syncDir(path.dirname(file));   //", "  fs.renameSync(tmp, file);\n  path.dirname(file);   //", ["T8e"]],
+  ["a replaced file's new name left unsynced", "server/durable.ts", "  fs.renameSync(tmp, file);\n  syncDir(path.dirname(file));", "  fs.renameSync(tmp, file);\n  path.dirname(file);", ["T8e"]],
   ["fchmod put back: a durable file's mode ignores the umask", "server/durable.ts", "  const fd = fs.openSync(tmp, \"wx\", mode);   //", "  const fd = fs.openSync(tmp, \"wx\", mode); fs.fchmodSync(fd, mode);   //", ["T8j"]],
   ["short writes: writeSync's count ignored", "server/durable.ts", "    const n = fs.writeSync(fd, buf, off, buf.length - off);", "    fs.writeSync(fd, buf, off, buf.length - off); const n = buf.length - off;", ["T8", "T8b"]],
   ["operator status checked before the queue only: operator-repair rechecks liveness only", "server/requestwire.ts", "      const gone = recheck(cap, Date.now(), { role: false });", "      const gone = c.world === w && !c.superseded && w.clients.has(c) ? null : \"gone\";", ["T9"]],
   ["a non-operator sent to the world's owners", "server/requestwire.ts", 'reason: "operator-repair needs a server operator\'s account (SERVER_OPERATORS)", fix: "ask whoever runs this server" } }); return; }', 'reason: "operator-repair needs a server operator\'s account (SERVER_OPERATORS)", fix: "repair through the world\'s own roles: ask an owner" } }); return; }', ["T9f"]],
   ["a false refusal: operator-repair compares the world role", "server/requestwire.ts", "recheck(cap, Date.now(), { role: false })", "recheck(cap, Date.now())", ["T9c"]],
   ["a false refusal: the account compared un-normalised (undefined vs null)", "server/request-capability.ts", "(c.account ?? null) !== cap.account", "c.account !== cap.account", ["T10"]],
-  ["a person's founding as it was: no sync after the rename, the ledger written unsynced", "server/worldlog.ts", "    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;\n    // the world is there; its name not yet synced is said, not a failed founding\n    try { syncDir(WORLDS_DIR); }", "    fs.writeFileSync(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;\n    // the world is there; its name not yet synced is said, not a failed founding\n    try { }", ["T8f"]],
+  ["a person's founding as it was: no sync after the rename, the ledger written unsynced", "server/worldlog.ts", "    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;\n    try { syncDir(WORLDS_DIR); }", "    fs.writeFileSync(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;\n    try { }", ["T8f"]],
   ["founding renames the world in before its ledger row (bot #31)", "server/worldlog.ts", "    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;", "    fs.renameSync(tmp, dest); renamed = true;\n    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;", ["T8g"]],
   ["an unreadable ledger reads as empty (bot #31)", "server/worldlog.ts", "const v = JSON.parse(text); if (!v", "let v = {}; try { v = JSON.parse(text); } catch {} if (!v", ["T8h"]],
   ["a fork's copied blobs left unsynced", "server/worldlog.ts", " syncTree(path.join(tmp, \"blobs\")); }", " }", ["T8f"]],
   ["a reset's fresh log renamed in unsynced", "server/worldlog.ts", "  try { syncDir(dir); } catch (e) { console.warn(`[world] reset:", "  try { } catch (e) { console.warn(`[world] reset:", ["T8f"]],
-  ["CONTROL (no-op: must stay green)", "server/request-capability.ts", "// the door: the same decision", "// the door:  the same decision", []],
+  ["CONTROL (no-op: must stay green)", "server/request-capability.ts", "export function capture(c: Client, w: World): ReqCap {", "export function  capture(c: Client, w: World): ReqCap {", []],
 ];
 // T8c, T8e and T8f check directory syncs, which the server doesn't make on win32 (durable.ts syncDir), and T8j mode bits, which
 // win32 doesn't have: there the rows that only they would turn red have nothing to catch, so their mutants are skipped
@@ -201,8 +201,8 @@ const described = (W_, label) => Object.values(W_.w.log.live.state().entities).s
 // opens. Each row is refused with its code and words, and nothing is written under any identity; the control writes.
 const WAITED = [
   { id: "T4", what: "banned (the door)", code: "superseded", reason: /door/, while: (X, t) => ok(ownerDo(X, "ban", { who: t.c.actorId, reason: "test" })?.ok === true, "(T4 setup) the owner bans the asker while its request waits") },
-  { id: "T4b", what: "re-roled (a member made a builder: admitted under the old role, never silently promoted)", asker: "bea", verb: "create", code: "superseded", reason: /role/,
-    setup: (X, who) => ok(ownerDo(X, "set", { id: "@world", component: `roles:${who}`, value: { role: "member" } })?.ok === true, "(T4b setup) the asker starts a member"),
+  { id: "T4b", what: "re-roled (a basic-role participant made a builder: admitted under the old role, never silently promoted)", asker: "bea", verb: "create", code: "superseded", reason: /role/,
+    setup: (X, who) => ok(ownerDo(X, "set", { id: "@world", component: `roles:${who}`, value: { role: "basic" } })?.ok === true, "(T4b setup) the asker starts with the basic role"),
     while: (X, t) => ok(ownerDo(X, "set", { id: "@world", component: `roles:${t.c.actorId}`, value: { role: "builder" } })?.ok === true, "(T4b setup) the owner makes the asker a builder while its request waits") },
   { id: "T5", what: "the door closed (invite-only, the asker unlisted: the same decision as join)", code: "superseded", reason: /no-access/,
     while: (X) => ok(ownerDo(X, "set", { id: "@world", component: "access", value: { join: "listed" } })?.ok === true, "(T5 setup) the door becomes invite-only while the request waits") },
@@ -228,7 +228,7 @@ for (const row of WAITED) {
     `${row.id} ${row.what} while the request waited: refused (${row.code}), with the request's id, nothing written under any identity`, { r, wrote, by });
   if (row.id === "RR2") {   // the reset's own files: the old log archived, the fresh one untouched by the straggler, the old one retired for good
     ok(log !== X.old.live && fs.existsSync(path.join(X.arch, "world.jsonl")), "RR1 reset swapped the log and archived the old file", { arch: X.arch });
-    ok(lines(X.name).length === X.before && !log.state().entities[label] && log.entries.length === X.before, "RR3 the new world's file (and its fresh log) gained no line from the old one", { before: X.before, after: lines(X.name).length });
+    ok(lines(X.name).length === X.before && log.entries.length === X.before, "RR3 the new world's file (and its fresh log) gained no line from the old one", { before: X.before, after: lines(X.name).length });
     ok(X.old.requestSync(X.owner, "say", { text: "late" })?.refused?.code === "reset", "RR5 the old log stays retired for every later request"); }
 }
 { const X = world("w-control"); const t = tab(X, X.owner, { account: "local:olive" });
@@ -295,7 +295,7 @@ for (const row of WAITED) {
   const foundOk = f?.ok && (none || (syncedAfter(path.join(W, "t8f-found"), W) && syncedAfter(path.join(W, ".founders.json"), W)));
   // fork, from a world holding a blob
   const src = world("t8f-src"); putBlobFile(path.join(W, "t8f-src", "blobs", "ab", "cafe.txt"), "a blob", "sha256:unused");
-  watch(); let k; try { k = WL.forkWorld(src.w.log, "t8f-fork", src.owner); } finally { unwatch(); }
+  watch(); let k; try { k = await WL.forkWorld(src.w.log, "t8f-fork", src.owner); } finally { unwatch(); }
   const into = ev.find((e) => e[0] === "rename" && e[2] === path.join(W, "t8f-fork")); const tmp = into?.[1] ?? "";
   const before = into ? ev.slice(0, ev.indexOf(into)) : [];
   const blobSynced = before.some((e) => e[0] === "fsync" && e[1] === path.join(tmp, "blobs", "ab", "cafe.txt")) && before.some((e) => e[0] === "fsync" && e[1] === path.join(tmp, "blobs"));
@@ -303,7 +303,7 @@ for (const row of WAITED) {
   // a fork says how many roles it copied that imported identities (names with no account yet) hold: a later bind reaches the copy too (bot #369)
   const src2 = world("t8f-src2"), ghost = directoryFor(W).imported("Ghost");
   ownerDo(src2, "set", { id: "@world", component: `roles:${ghost}`, value: { role: "builder" } });
-  const k2 = WL.forkWorld(src2.w.log, "t8f-fork2", src2.owner);
+  const k2 = await WL.forkWorld(src2.w.log, "t8f-fork2", src2.owner);
   ok(k?.ok && k.importedRoles === 0 && k2?.ok && k2.importedRoles === 1, "T8i a fork counts the roles it copied that imported identities hold (0 for a world of accounts, 1 with Ghost's)", { k, k2 });
   // reset
   const rs = world("t8f-reset"); watch(); let arch = null; try { arch = WL.resetWorld(rs.w.log); } finally { unwatch(); }

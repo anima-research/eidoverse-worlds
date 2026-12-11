@@ -1,15 +1,3 @@
-// scenegraph — the world as a tree, and the scripts that animate it. Two sections in the world panel:
-//
-//   🌳 scene    every realized entity as a row (a switched-off thing is retired from the scene: no row; mounted
-//               things indent under their parent, seated bodies as occupants). A selected row opens the inspector: a transform editor (pos / yaw / scale), the semantic editors
-//               evaluator modules register through edit/inspect.js, a meaning-free component editor (any comp type
-//               as raw JSON; a save replaces that type's data wholesale), and find / attach / detach / remove.
-//               Attach keeps the current world transform (shared/hierarchy.js).
-//   📜 scripts  every script:<name> with its status, what it's on, its timers, and, selected, its console, polled
-//               while open. Agents get the same data via world_debug. Retired once the replica is active (below).
-//
-// Everything here reads client state and sends requests; the authority enforces rights, buttons just try.
-
 import { THREE } from './core.js';
 import { CONFIG, bus } from './base.js';
 import * as Sel from './edit/selection.js';
@@ -17,7 +5,7 @@ import { entities, metaOf, bagOf, avatarMounts } from './world.js';
 import { compEntries } from '../../shared/protocol/view.js';
 import { editorsFor, commitEdit } from './edit/inspect.js';
 import { requestDebug, replica } from './net.js';
-import { sendOps, del, revertPose } from './edit/writes.js';
+import { sendOps, del } from './edit/writes.js';
 import * as OP from '../../shared/requests.js';
 import { state } from './state.js';
 import { offIn } from './realize/models_field.js';
@@ -33,11 +21,9 @@ import { escapeHtml as esc } from './ui/markup.js';
 
 const _wp = new THREE.Vector3();
 
-// ============================================================ 🌳 scene
-
 let sceneApi = null;
 let sceneBody = null;
-let arming = null;         // child id waiting for a parent click
+let arming = null;
 
 function badgesFor(id) {
   const out = [];
@@ -64,18 +50,16 @@ export function treeData() {
   const occupants = new Map();
   for (const [oid, m] of avatarMounts) {
     if (!occupants.has(m.to)) occupants.set(m.to, []);
-    occupants.get(m.to).push(oid);   // m.to is the socket: the occupant's row hangs under the socket's
+    occupants.get(m.to).push(oid);
   }
   return { roots, kids, occupants };
 }
 
-let editingComp = null;    // comp type whose JSON is open, or true for a new one
+let editingComp = null;
 
 function paintScene(force = false) {
   if (!sceneBody) return;
   const selected = sceneSelected();
-  // don't rebuild the DOM under the pointer: an open JSON textarea or a focused control holds repaints;
-  // opening/closing an editor repaints with force
   if (!force) {
     if (editingComp != null) return;
     const ae = document.activeElement;
@@ -84,7 +68,7 @@ function paintScene(force = false) {
   const { roots, kids, occupants } = treeData();
   const rows = [];
   const row = (id, depth) => {
-    const short = kindHint(bagOf(id));   // what it carries, a model by its word (never its hex)
+    const short = kindHint(bagOf(id));
     const badges = badgesFor(id);
     const scripts = behaviorRows.filter((b) => b.attach === id).map((b) => `📜${b.id}`);
     rows.push(`<div class="who-row sg-row${id === selected ? ' sel' : ''}" data-id="${esc(id)}" style="cursor:pointer;padding-left:${depth * 14}px">
@@ -104,13 +88,11 @@ function paintScene(force = false) {
     const meta = metaOf(selected);
     const bag = bagOf(selected);
     const pos = obj ? obj.getWorldPosition(_wp) : null;
-    const isLight = !!obj?.userData?.empty && !!bag?.light && bag.light.kind !== 'spot';   // a bare bulb; a spot shines along its -Z: its yaw is its aim
+    const isLight = !!obj?.userData?.empty && !!bag?.light && bag.light.kind !== 'spot';
 
-    // transform editor: values in the entity's local frame (labelled when mounted); yaw/scale make no sense on a bulb
     let transform = '';
     if (obj) {
       const n2 = (v) => Number(v.toFixed(2));
-      // a locked thing: the authority asks before it moves ("This is locked. Move anyway?")
       const locked = !!bag?.lock;
       const cell = (f, v, step) => `<input type="number" data-tf="${f}" value="${v}" step="${step}" style="width:4.5em">`;
       transform = `<div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:4px 0">
@@ -121,12 +103,10 @@ function paintScene(force = false) {
       </div>`;
     }
 
-    // semantic editors — whatever evaluator modules registered for this thing
     const target = selected;
     eds = editorsFor({ id: selected, obj, meta, bag, esc,
       commit: (component, value) => sendOps([value == null ? OP.unset(target, component) : OP.set(target, component, value)], { what: `${component} on ${target}` }) });
 
-    // component editor: any comp type as a row, edited as raw JSON; a save replaces that type's data wholesale, ✕ unsets
     const compRows = compEntries(bag).map(([type, data]) => {
       if (editingComp === type) {
         return `<div style="margin:2px 0"><b>${esc(type)}</b>
@@ -166,7 +146,7 @@ function paintScene(force = false) {
       if (arming && arming !== id) { doAttach(arming, id); arming = null; return; }
       arming = null;
       editingComp = null;
-      if (id === selected) Sel.clear(); else Sel.set([id]);   // 'selection' repaints
+      if (id === selected) Sel.clear(); else Sel.set([id]);
     };
   }
   sceneBody.querySelector('[data-act="find"]')?.addEventListener('click', () => {
@@ -180,11 +160,8 @@ function paintScene(force = false) {
     flashHint(arming ? 'now click the row of its new parent' : 'attach cancelled', 4000);
     paintScene();
   });
-  // semantic editors wire their own controls
-  for (const e of eds) { try { e.wire(sceneBody); } catch { /* an editor must not break the panel */ } }
+  for (const e of eds) { try { e.wire(sceneBody); } catch { } }
 
-  // transform: one setTransform per change, carrying only the field that changed (the shown yaw is whole degrees and
-  // the shown scale one number: resubmitting them would flatten a tilt or a per-axis scale). No local preview.
   for (const el of sceneBody.querySelectorAll('[data-tf]')) {
     el.addEventListener('change', () => {
       const f = el.dataset.tf, v = Number(el.value), id = selected;
@@ -196,11 +173,10 @@ function paintScene(force = false) {
       else if (f === 'yaw') patch = { yaw: v * Math.PI / 180 };
       else if (f === 'scale') patch = { scale: v };
       else return;
-      sendOps([OP.setTransform(cur, id, patch)], { what: `move ${id}`, revert: () => revertPose(id) });
+      sendOps([OP.setTransform(cur, id, patch)], { what: `move ${id}` });
     });
   }
 
-  // component editor: ✎ opens raw JSON, apply parses + commits, ✕ removes
   for (const b of sceneBody.querySelectorAll('[data-ce-edit]')) {
     b.onclick = () => { editingComp = b.dataset.ceEdit; paintScene(true); };
   }
@@ -235,7 +211,6 @@ function paintScene(force = false) {
 
 /** The selected thing's id, or null (edit/selection.js). */
 export const sceneSelected = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids[0] ?? null : null; };
-// while the build-mode frames are up they are the inspector: a selection must not also open the World panel
 let editUI = false;
 bus.on('build-mode', (on) => { editUI = !!on; });
 /** Clear the inspector's selection (Esc, Edit ▸ deselect) — sceneSelect refuses a null id. */
@@ -246,12 +221,11 @@ export function sceneDeselect() {
 }
 /** World-click → panel: select the entity's row, open the scene section and scroll the row into view (build.js). */
 export function sceneSelect(id) {
-  if (id == null || (!entities.has(id) && !offIn(state.st.entities, id))) return;   // a switched-off thing is selectable: not realized, still there
+  if (id == null || (!entities.has(id) && !offIn(state.st.entities, id))) return;
   arming = null;
   editingComp = null;
-  if (!Sel.set([id])) followSelection(Sel.selection());   // already selected: still bring the row into view
+  if (!Sel.set([id])) followSelection(Sel.selection());
 }
-/** The panel follows the selection, whoever set it (a viewport pick, the Hierarchy, a command). */
 function followSelection({ ids, kind }) {
   const id = kind === 'things' ? ids[0] ?? null : null;
   if (!sceneApi) return;
@@ -261,7 +235,6 @@ function followSelection({ ids, kind }) {
     sceneBody?.querySelector(`.sg-row[data-id="${CSS.escape(id)}"]`)
       ?.scrollIntoView({ block: 'nearest' });
   };
-  // toggle(true) assigns sceneBody synchronously before its roster fetch: paint now, and again when the roster lands
   const t = sceneApi.toggle(true);
   reveal();
   Promise.resolve(t).then(reveal).catch(() => {});
@@ -275,8 +248,6 @@ export function sceneAttach(childId, parentId, slot) {
   }
   doAttach(childId, parentId);
 }
-// one path for every attach and detach (panel, /mount, /dismount, Hierarchy, Inspector): edit/inspect.js commitEdit
-// over shared/hierarchy.js, which refuses a loop / lock / guard by name and lands as one undo step
 function doAttach(childId, parentId) {
   if (childId === parentId) return;
   const r = commitEdit(childId, 'parent.to', parentId);
@@ -290,15 +261,13 @@ function doDetach(id) {
   if (r.errors?.length) logChat('*', r.errors.join(' · '));
 }
 
-// ============================================================ 📜 scripts
-
 let scriptsApi = null;
 let scriptsBody = null;
-let behaviorRows = [];     // last roster — also feeds the 📜 badges in the tree
-let watching = null;       // behavior id whose console is open
+let behaviorRows = [];
+let watching = null;
 let pollTimer = null;
-let rosterMiss = null;     // why the last roster read got no answer (the rows kept are the last answered ones), or null
-let rosterAsked = 0, rosterShown = 0;   // polls overlap: a read older than the one shown lands as nothing
+let rosterMiss = null;
+let rosterAsked = 0, rosterShown = 0;
 
 async function refreshRoster() {
   const n = ++rosterAsked;
@@ -309,7 +278,7 @@ async function refreshRoster() {
   if (r) behaviorRows = (r.events ?? []).filter((e) => e.kind === 'script');
 }
 
-let paintAsked = 0, paintShown = 0;   // paints overlap on their log read: an older one landing after a newer changes nothing
+let paintAsked = 0, paintShown = 0;
 async function paintScripts() {
   if (!scriptsBody) return;
   const n = ++paintAsked, id = watching;
@@ -325,7 +294,7 @@ async function paintScripts() {
         <button data-act="unbind">remove</button>
       </div></div>`;
   }
-  if (n < paintShown || id !== watching) return;   // older than what is shown, or painted for a script no longer watched
+  if (n < paintShown || id !== watching) return;
   paintShown = n;
   const rows = behaviorRows.map((b) => {
     const ok = b.status === 'active' || b.status === 'asleep';
@@ -342,31 +311,26 @@ async function paintScripts() {
     el.onclick = () => { watching = el.dataset.id === watching ? null : el.dataset.id; paintScripts(); };
   }
   scriptsBody.querySelector('[data-act="unbind"]')?.addEventListener('click', async () => {
-    const w = String(id); const i = w.indexOf('/');   // the script this paint shows, whatever is watched since
+    const w = String(id); const i = w.indexOf('/');
     sendOps(w.startsWith('imported-behavior:') ? [OP.unset('@world', w)] : [OP.unset(w.slice(0, i), `script:${w.slice(i + 1)}`)], { what: `remove ${w}`, expect: false });
     watching = null;
     setTimeout(async () => { await refreshRoster(); paintScripts(); paintScene(); }, 400);
   });
 }
 
-// ============================================================ wiring
-
 export function initSceneGraph() {
   sceneApi = makeSection('🌳 scene', async (body) => {
     sceneBody = body;
-    await refreshRoster();      // the tree shows 📜 badges too
+    await refreshRoster();
     paintScene();
   }, { id: 'scene' });
 
-  // the scripts section is retired once the replica is active: scripts live in Moderation › Scripts and on the
-  // Inspector's script card; an imported world's old bindings in World Settings › Old world
   bus.on('hydrated', () => { if (replica.active && scriptsApi) { scriptsApi.remove(); scriptsApi = null; } });
   scriptsApi = makeSection('📜 scripts', async (body) => {
     scriptsBody = body;
     await refreshRoster();
     await paintScripts();
     clearInterval(pollTimer);
-    // live console: poll while the section is open
     pollTimer = setInterval(async () => {
       if (!scriptsApi?.isOpen) { clearInterval(pollTimer); pollTimer = null; return; }
       await refreshRoster();
@@ -374,7 +338,6 @@ export function initSceneGraph() {
     }, 2500);
   }, { id: 'scripts' });
 
-  // keep the tree honest while it's visible
   let repaintQueued = false;
   const repaint = () => {
     if (repaintQueued || !sceneApi?.isOpen) return;

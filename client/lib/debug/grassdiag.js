@@ -1,30 +1,3 @@
-// grassdiag — which part of the meadow is eating the GPU? (TEL0S_NOTES §22)
-//
-// On a vsync-bound machine the grass cost hides inside 'render' as GPU time, invisible to the per-system CPU bill.
-// So this measures by DIFFERENCE: freeze one component at a time for a few seconds and watch fps / frame-ms
-// recover. Run from the console:
-//
-//   await EW.grassDiag()               // ~45s, prints a table, restores all (terrain and grass come back shown)
-//   await EW.grassDiag({ secsPer: 5 }) // longer phases on a noisy machine
-//
-// The phases:
-//   pushers off   the 4-slot per-vertex displacement loop goes to zero work
-//                 (an empty pusher list — the shader's early-out)
-//   autos off     wind + gust + billboards + tile ticks freeze (coarse
-//                 bucket: everything riding _autoParticleSystems, pushers
-//                 included — reads as "all grass animation")
-//   blades far    every tile drops to the far-LOD index (every blade at
-//                 2 segments instead of 4 — the §17b lever, forced)
-//   density low   instance count to 35% (the governor's deepest shed)
-//   grass hidden  the whole field skipped — total grass cost, the ceiling
-// Around them: sky hidden, terrain hidden, each stroke hidden (when several), the near ring or the far sea alone at
-// 35%, and render scale 80%.
-//
-// Interpretation on a 60Hz vsync-bound machine: deltas clamp at the vsync
-// floor (16.7ms), so read RECOVERY — the first phase that reaches the
-// no-grass fps names a cost that is enough to drop under the floor, not
-// necessarily the biggest (a smaller one can also clear it); compare frame-ms.
-
 import { perf } from '../render/perf.js';
 import { renderer, THREE } from '../core.js';
 import { freezePushers, forceBladeLod, setDiagDensityScope, DENSE_BASE } from '../vegetation/flora.js';
@@ -34,9 +7,8 @@ import { governorDebug } from '../render/governor.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Sample fps/ms/worst over ~secs (1Hz pulses drive perf). */
 async function sample(secs) {
-  await sleep(1200);                       // settle: one full pulse past the toggle
+  await sleep(1200);
   const fps = [], ms = [], worst = [];
   let doubled = 0, spikes = 0;
   for (let i = 0; i < Math.max(2, secs - 1); i++) {
@@ -50,8 +22,6 @@ async function sample(secs) {
     fps: fps[Math.floor(fps.length / 2)],
     ms: +ms[Math.floor(ms.length / 2)].toFixed(1),
     worst: Math.round(Math.max(...worst)),
-    // pacing vs stutter (§22p): doubled/s is EXPECTED to be nonzero whenever fps < refresh (vsync arithmetic);
-    // spikes/s > 0 is the only line that means a real hitch
     doubledPerSec: +(doubled / n).toFixed(1),
     spikesPerSec: +(spikes / n).toFixed(1),
   };
@@ -70,8 +40,6 @@ export async function grassDiag({ secsPer = 4 } = {}) {
     out.push({ phase: name, ...(await sample(secsPer)) });
     off();
   };
-  // §22m: the header prints the regime (pixel ratio, buffer size, render-scale dial, per-stroke material), and
-  // scene-level phases attribute the NON-grass draw too.
   const g = governorDebug();
   const size = renderer.getDrawingBufferSize?.(new THREE.Vector2()) ?? null;
   const strokes = grassTiles().strokes;
@@ -91,7 +59,6 @@ export async function grassDiag({ secsPer = 4 } = {}) {
       await run('terrain hidden', () => { terrain.visible = false; },
         () => { terrain.visible = true; });
     }
-    // per-stroke isolation: with several strokes, name WHICH one bills
     const live = getGrassField()?._strokes ?? [];
     if (live.length > 1) {
       for (const f of live) {
@@ -108,7 +75,6 @@ export async function grassDiag({ secsPer = 4 } = {}) {
     await run('blades far-LOD everywhere', () => forceBladeLod('far'), () => forceBladeLod(null));
     await run('density 35%', () => field.setDensity?.(0.35),
       () => field.setDensity?.(savedDensity));
-    // §22c: density-shaped phases, split by WHERE and WHAT
     await run('near ring only @35%', () => setDiagDensityScope({ near: 0.35, far: 1 }),
       () => setDiagDensityScope(null));
     await run('far sea only @35%', () => setDiagDensityScope({ near: 1, far: 0.35 }),
@@ -119,7 +85,6 @@ export async function grassDiag({ secsPer = 4 } = {}) {
     await run('grass hidden', () => { field.mesh.visible = false; },
       () => { field.mesh.visible = true; });
   } finally {
-    // belt & braces — a throw mid-phase must not leave the world frozen
     skyObjs.forEach((o, i) => { o.visible = skyVis[i]; });
     if (terrain) terrain.visible = true;
     for (const f of getGrassField()?._strokes ?? []) if (f.mesh) f.mesh.visible = true;

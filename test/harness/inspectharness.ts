@@ -52,13 +52,15 @@ export function inspectHarness(tag = "inspect", { actor = "olive" } = {}) {
         // the names the edit path's modules import from these exist (no-ops where it never calls them); not all of client/lib's (vehicles.js's sendDrive isn't here)
         const noop = (names) => names.map((n) => `export const ${n} = () => {};`).join(" ");
         const src = {
-          world: `const H = globalThis.__ih; export const entities = H.entities; export const bagOf = (id) => H.replica.st?.entities?.[id]?.c ?? null; export function* bags() { for (const [k, e] of Object.entries(H.replica.st?.entities ?? {})) if (k !== '@world') yield [k, e.c]; } export const metaOf = () => null; export const avatarMounts = new Map(); export const editHolds = new Map(); export const behaviors = new Map();
+          world: `const H = globalThis.__ih; export const entities = H.entities; export const bagOf = (id) => H.replica.st?.entities?.[id]?.c ?? null; export function* bags() { for (const [k, e] of Object.entries(H.replica.st?.entities ?? {})) if (k !== '@world') yield [k, e.c]; } export const metaOf = () => null; export const avatarMounts = new Map(); export const editHolds = new Map(); export const onEditHold = () => {}; export const isEditHeld = () => false; export const behaviors = new Map();
             export const findPart = () => null; ${noop(["mountTransform", "setBodySeat", "socketWorldPos"])}`,
           state: `export const state = globalThis.__ih.state; export const onWorldChange = () => () => {}; ${noop(["applyView", "foldLive", "hydrate", "reset"])}`,
           net: `const H = globalThis.__ih;
             export const net = { myId: H.actor, myRights: { role: 'owner' } };
             export const replica = H.replica; export const replicaActive = () => true;
             export const sendDrag = (...a) => { H.drags.push(a); };
+            export const dragsOf = (id) => H.drags.filter((a) => a[0] === id).length;
+            export const dragsSnapshot = () => { const m = new Map(); for (const [id] of H.drags) m.set(id, (m.get(id) ?? 0) + 1); return m; };
             export const sendRequest = async (verb, args) => { H.sent.push({ verb, args: JSON.parse(JSON.stringify(args ?? {})) }); const r = H.W.call(verb, args, H.actor); H.sync(); return r; };
             ${noop(["requestDebug", "requestHistory", "say", "sendAnim", "sendBodyDrag", "sendLease", "sendRelayCredRequest", "sendTyping", "sendVoiceConsent"])}`,
           panels: `export const SCRUB_SPEEDS = {}; ${noop(["renderDOM", "getScrubFeel", "hitRegion", "makeSchemaFrame", "renderCanvas", "resolveDelta", "setScrubFeel"])}`,

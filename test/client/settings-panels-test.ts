@@ -21,6 +21,7 @@ plugin({ name: 'settings-stubs', setup(b) {
 
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { suite } from "../gate/suite.ts";
+import { pause } from "../gate/wait.ts";
 GlobalRegistrator.register();
 // happy-dom's global registrar ships no `Option`; videopanel builds its selects with `new Option(text, value)`
 (globalThis as any).Option = function (text: string, value?: string) { const o = document.createElement('option'); o.text = text; if (value !== undefined) o.value = value; return o; };
@@ -131,7 +132,7 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
 
 // ============================================================ video rows
 console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload');
-{ video.initVideoPanel();
+{ localStorage.setItem('ew-anisotropy', '2'); video.initVideoPanel();
   const body = await openSection('video');
   const sel = (label: string) => body.querySelector(`select[aria-label^="${label}"]`) as HTMLSelectElement;
   const row = (el: Element) => el.closest('.row') as HTMLElement;
@@ -144,6 +145,8 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   renderer.value = 'webgpu'; fire(renderer, 'change');
   check('force WebGPU writes PREF_BACKEND', localStorage.getItem(stub.PREF_BACKEND) === 'webgpu');
   check('the reload button is not duplicated', row(renderer).querySelectorAll('button.reload').length === 1);
+  { const t = (row(renderer).querySelector('button.reload') as HTMLElement).title;
+    check('its reload title names the renderer\'s own override (?webgl=1 / ?webgpu=1), not ?msaa= (G2-050)', t.includes('?webgl=1 or ?webgpu=1') && !t.includes('msaa'), t); }
   renderer.value = 'auto'; fire(renderer, 'change');
   check('auto removes the key', localStorage.getItem(stub.PREF_BACKEND) === null);
   check('force WebGPU is greyed on a machine without WebGPU (stub: WEBGPU_POSSIBLE=false)', (renderer.querySelector('option[value=webgpu]') as HTMLOptionElement).disabled);
@@ -175,6 +178,14 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   msaa.checked = false; fire(msaa, 'change');
   check('unchecking writes PREF_MSAA=0', localStorage.getItem(stub.PREF_MSAA) === '0', String(localStorage.getItem(stub.PREF_MSAA)));
   check('…and the row needs a reload', !!row(msaa).querySelector('button.reload'));
+  { const t = (row(msaa).querySelector('button.reload') as HTMLElement).title;
+    check('its reload title names ?msaa=, not the renderer\'s parameters (G2-050)', t.includes('?msaa=') && !t.includes('webgl'), t); }
+  // texture filtering (render/anisotropy.js, real here: it reads and writes the pref itself): the viewer's dial, on reload
+  const aniso = sel('texture filtering');
+  check('a "texture filtering" row offers 1, 2, 4, 8, 16 (×) and shows the stored 2', !!aniso && [...aniso.options].map((o) => o.value).join(',') === '1,2,4,8,16' && aniso.value === '2' && aniso.selectedOptions[0]?.text === '2×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
+  aniso.value = '8'; fire(aniso, 'change');
+  { const t = (row(aniso).querySelector('button.reload') as HTMLElement)?.title ?? '';
+    check('choosing 8× writes ew-anisotropy=8, the hint says so (on reload), and the row offers a reload with its own title (no address override, no "undefined")', localStorage.getItem('ew-anisotropy') === '8' && ui.el.hint.innerHTML.includes('texture filtering: 8×') && ui.el.hint.innerHTML.includes('on reload') && !!t && !t.includes('undefined') && !t.includes('address'), { stored: localStorage.getItem('ew-anisotropy'), hint: ui.el.hint.innerHTML, title: t }); }
 
   console.log('VIDEO — the same dials as a VR quad');
   const quad = xrPanels.get('settings');
@@ -189,6 +200,10 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   const scaleList = f.find((x: any) => x.label === 'render scale');
   check('the quad\'s scale list marks the current value active', scaleList?.rows.find((r: any) => r.active)?.id === '0.85', JSON.stringify(scaleList?.rows.map((r: any) => [r.id, r.active])));
   check('the quad\'s msaa check reads the pref', f.find((x: any) => x.k === 'msaa')?.value === false);
+  const anisoList = (fs: any[]) => fs.find((x: any) => x.label === 'texture filtering (on reload)');
+  check('the quad lists texture filtering (on reload), 1–16, the stored 8 active', anisoList(f)?.rows.map((r: any) => r.id).join(',') === '1,2,4,8,16' && anisoList(f)?.rows.find((r: any) => r.active)?.id === '8', JSON.stringify(anisoList(f)));
+  quad.dispatch('aniso', '2');
+  check('quad dispatch(aniso, "2") writes ew-anisotropy=2 and the quad shows 2 active', localStorage.getItem('ew-anisotropy') === '2' && anisoList(quad.fields())?.rows.find((r: any) => r.active)?.id === '2', { stored: localStorage.getItem('ew-anisotropy'), list: anisoList(quad.fields()) });
   quad.dispatch('fulldetail', true);
   check('quad dispatch(fulldetail) reaches setFullDetail', since(c2, 'setFullDetail')[0]?.[1] === true);
   check('…and the quad\'s full-detail check reads it back', quad.fields().find((x: any) => x.k === 'fulldetail')?.value === true);
@@ -310,6 +325,11 @@ console.log('TABS — every registered section is a tab; choosing one shows its 
   { const ws = ui.makeSection('WS probe', () => {}, { id: 'ws-probe', host: 'world-settings' }); ws.toggle(true); await tick();
     const opened = ws.box.classList.contains('open'); ui.collapseAll(); await tick();
     check('...and a World Settings tab too (every tabbed frame, #577)', opened && !ws.box.classList.contains('open'), { opened, after: ws.box.className }); }
+  // collapseAll before a new tab's queued ensureTab has run (gates under load, 11-19..11-24): the queue must not reopen it
+  { const ws2 = ui.makeSection('WS probe 2', () => {}, { id: 'ws-probe-2', host: 'world-settings' }); await ws2.toggle(true);
+    const opened = ws2.box.classList.contains('open');
+    ui.collapseAll(); await pause('let the cancelled ensureTab\'s turn pass: timers fire in order', 0); await tick();
+    check('...and a collapse made before a new tab\'s queued pass stays collapsed after it', opened && !ws2.box.classList.contains('open'), { opened, after: ws2.box.className }); }
   frame.hide(); frame.show(); await tick();
   check('shown again with nothing chosen, the frame opens its last tab (the last of them)', state() === alone(secs().at(-1)!.key), state());
 

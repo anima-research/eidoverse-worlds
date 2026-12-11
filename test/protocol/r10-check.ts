@@ -1,4 +1,4 @@
-// test/protocol/r10-check.ts — review round 10 (REVIEW-holes-r10, REVIEW-scars-r10, REVIEW-claims-r10, 2026-10-17): the
+// test/protocol/r10-check.ts — review round 10 (2026-10-17): the
 // fixes, each row red first (against caab0868) and most held by a mutation below (F4 and the X rows have none).
 //   bun test/protocol/r10-check.ts                 every row
 //   bun test/protocol/r10-check.ts --only S1,A1    just those
@@ -33,6 +33,7 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 
 // [name, file under the tree, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
+  ["the auditor compares a rerun's sets raw", "shared/protocol/scriptaudit.js", "value: op === \"set\" ? canonRoles(id, comp, value) : value", "value", ["Z1"]],
   ["a sit from anywhere", "shared/protocol/authority/use.js", "if (!inOccupyReach(from, sp, OCCUPY_REACH.lag)) refuse(", "if (false) refuse(", ["S1"]],
   ["every seat re-anchors", "shared/protocol/authority/occupants.js", "|| w.presence.occupants?.[who]?.near !== true) return null;", ") return null;", ["S2"]],
   ["the first step keeps the seat", "shared/protocol/authority/bodyverbs.js", "if (w.presence.occupants?.[actor]) clearOccupant(w, actor); }", "}", ["S3"]],
@@ -53,7 +54,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the exemption counts follow-ups as edits", "shared/protocol/authority/occupants.js", "(lastTouch(w, from, key, { authored: true })?.seq ?? Infinity) < since", "(lastTouch(w, from, key)?.seq ?? Infinity) < since", ["U3"]],
   ["undo restores references to things gone since", "shared/protocol/authority/undo.js", "const nv = since.size ? withoutRefs(id, comp, old, since) : old;", "const nv = old;", ["L1"]],
   ["a body verb read through the prototype", "mcpl/tools.ts", "if (Object.hasOwn(BODY_VERBS, verb)) return", "if (BODY_VERBS[verb]) return", ["L2"]],
-  ["CONTROL (no-op: must stay green)", "shared/protocol/authority/gate.js", "// ---------- L7: the one gate ----------", "// ---------- L7:  the one gate ----------", []],
+  ["CONTROL (no-op: must stay green)", "shared/protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const args = ["bun", path.join(ENGINE, "test/protocol/r10-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
@@ -145,7 +146,7 @@ const section = (md: string, head: RegExp) => { const i = md.search(head); if (i
 
 // builder bob's lever whose reset names only x; the deleter deletes x (the handler goes, a follow-up delete) and undoes it
 function leverUndo(s: any, who: string) {
-  s.call("olive", "create-world", { title: s.name }); roles(s, { bob: "builder", vic: "member" });
+  s.call("olive", "create-world", { title: s.name }); roles(s, { bob: "builder", vic: "basic" });
   s.call("bob", "create", { id: "x", model: "crate", place: { at: [6, 0] } });
   const c = s.call("bob", "create", { id: "lever", model: "crate", components: { reactions: { go: { kind: "reset", targets: ["x"] } } }, place: { at: [0, 0] } });
   s.call("bob", "set", { id: "x", component: "transform", value: { pos: [7, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
@@ -158,8 +159,8 @@ function leverUndo(s: any, who: string) {
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
 const cases: Case[] = [
   // ---------------- S: a sit is within reach ----------------
-  { id: "S1", what: "(holes M1, p3) a world with a spawn at [-18,0,0]: visitor vic, refused a teleport to olive's chair at [17,0], is refused `use sit` from 35 m too (out-of-reach), stays tracked at the spawn, and his step to the chair is too-fast; only refusals logged. Within reach the sit is fine", run(s) {
-      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "member" });
+  { id: "S1", what: "(holes M1, p3) a world with a spawn at [-18,0,0]: vic (basic role), refused a teleport to olive's chair at [17,0], is refused `use sit` from 35 m too (out-of-reach), stays tracked at the spawn, and his step to the chair is too-fast; only refusals logged. Within reach the sit is fine", run(s) {
+      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "basic" });
       s.call("olive", "set", { id: "@world", component: "spawn", value: { pos: [-18, 0, 0] } });
       mkSeat(s, "olive", { id: "chair", model: "chair", place: { at: [17, 0] } });
       mkSeat(s, "olive", { id: "stool", model: "chair", place: { at: [-15, 0] } });
@@ -173,7 +174,7 @@ const cases: Case[] = [
       return { tp: show(tp), sit: show(sit), m1: show(m1), at, logged, near: show(near), seat: s.w().presence.occupants?.vic ?? null }; },
     good: (o) => /^refused spawn/.test(o.tp) && /^refused out-of-reach/.test(o.sit) && /^refused too-fast/.test(o.m1) && JSON.stringify(o.at) === "[-18,0,0]" && o.logged.every((x: string) => / refused$/.test(x)) && o.near === "ok" && o.seat?.near === true },
   { id: "S2", what: "(holes M1 b) a seat not boarded within reach (no `near`: a presence file from before r10, or a body not tracked when it sat) never re-anchors the track: the step off is measured from where the body was", run(s) {
-      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "member", bob: "builder" });
+      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "basic", bob: "builder" });
       mkSeat(s, "olive", { id: "chair", model: "chair", place: { at: [20, 0] } });
       s.call("vic", "move", { to: [0, 0, 0] });
       s.w().presence.occupants = { vic: { to: Object.keys(s.w().state().entities).find((k) => s.w().state().entities[k].c.parent?.to === "chair"), since: s.entries().length } };
@@ -185,7 +186,7 @@ const cases: Case[] = [
       return { m: show(m), mv: show(mv), at: s.w().presence.bodies.vic?.at, msgAt: msg?.at ?? null, told: !!msg }; },
     good: (o) => /^refused too-fast/.test(o.m) && o.mv === "ok" && JSON.stringify(o.at) === "[0,0,0]" && o.msgAt === null && o.told },
   { id: "S3", what: "(holes L5) the first step off a seat is the stand-up: under a metre from the seat clears it (not only past 1 m)", run(s) {
-      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "member" });
+      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "basic" });
       mkSeat(s, "olive", { id: "chair", model: "chair", place: { at: [4, 0] } });
       s.call("vic", "move", { to: [4, 0, -0.6] }); const sit = s.call("vic", "use", { id: "chair", action: "sit" });
       const was = seated(s, "vic"); const step = s.call("vic", "move", { to: [4.5, 0, -0.6] });
@@ -208,11 +209,11 @@ const cases: Case[] = [
         { kind: "request", actor: "olive", verb: "delete", body: {} }, { ...mk([{ op: "delete", id: "x" }, { op: "delete", id: "d", comp: "script:a" }], "olive", [1]), cause: 3 },
         { kind: "request", actor: "olive", verb: "undo", body: {} }, { ...mk([{ op: "create", id: "x" }, { op: "set", id: "d", comp: "script:a", value: { src: "s" } }], "olive", [1]), cause: 5 }];
       o.sponsor = AU.sponsorAt(H, "d", "script:a", H.length - 1)?.rights ?? null; o.hCreator = AU.creatorAt(H, "d", "script:a", H.length - 1)?.rights ?? null;
-      roles(s, { bob: "member" }); o.demoted = show(s.call("vic", "use", { id: "lever", action: "go" }));
+      roles(s, { bob: "basic" }); o.demoted = show(s.call("vic", "use", { id: "lever", action: "go" }));
       return o; },
     good: (o) => o.un === "ok" && o.creator === "bob" && o.setter?.by === "bob" && o.setter?.deleted === false && o.at === "bob" && o.sponsor === "bob" && o.hCreator === "bob" && /set up by bob/.test(o.demoted) },
   { id: "H3", what: "…but a key's new life isn't merged with its old: after the follow-up delete, builder wes writes lever.reactions anew; its creator and author are wes", run(s) {
-      s.call("olive", "create-world", { title: s.name }); roles(s, { bob: "builder", wes: "builder", vic: "member" });
+      s.call("olive", "create-world", { title: s.name }); roles(s, { bob: "builder", wes: "builder", vic: "basic" });
       s.call("bob", "create", { id: "x", model: "crate", place: { at: [6, 0] } });
       s.call("bob", "create", { id: "lever", model: "crate", components: { reactions: { go: { kind: "reset", targets: ["x"] } } }, place: { at: [0, 0] } });
       s.call("olive", "delete", { id: "x" });
@@ -227,6 +228,15 @@ const cases: Case[] = [
             { kind: "request", actor: "olive", verb: "undo", body: {} }, { ...mk([{ op: "set", id: "l", comp: "reactions", value: 2 }], "olive", [0]), cause: 7 }], presence: {} };
           return { creator: RT.creatorOf(W2, "l", "reactions")?.by ?? null, at: AU.creatorAt(W2.entries, "l", "reactions", W2.entries.length - 1)?.rights ?? null }; })() }; },
     good: (o) => o.nw === "ok" && o.creator === "wes" && o.at === "wes" && o.hand.creator === "wes" && o.hand.at === "wes" },
+  { id: "Z1", what: "(#448) an old script that sets a who of member, rerun by the auditor: its writes compare as the gate wrote them (basic), so an honest run isn't flagged", run() {
+      const s = session(); s.call("olive", "create-world", { title: s.name });
+      s.call("olive", "create", { id: "door", model: "crate", place: { at: [0, 0] } });
+      const u = s.call("olive", "upload", { text: 'world.on("enter", (e) => { world.set("self", "grabbable", { who: "member" }); });' });
+      const ins = s.call("olive", "set", { id: "door", component: "script:greet", value: { src: u.src, scope: { ids: "self", comps: ["grabbable"] }, on: ["enter"] } });
+      s.step(); const ran = D.presenceEvent(s.w(), "enter", "u-vicvicvicvicvicvicvi");
+      const A = AU.auditScripts(s.entries(), s.w().getBlob, { run: SB.runScript });
+      return { ins: show(ins), ran: ran?.[0]?.status, stored: s.w().state().entities.door.c.grabbable?.who, flags: A.flags, reran: A.reran }; },
+    good: (o) => o.ins === "ok" && o.stored === "basic" && o.reran >= 1 && o.flags.length === 0 },
   // ---------------- A: the auditor's stand-ins ----------------
   { id: "A1", what: "(holes M3, p4) a door's enter script counts minted ids (u-…) and notes other shapes: an identity of another shape arrives (honest log) — no `rerun` flag (verified or listed as not re-runnable); a minted id arriving verifies clean", run() {
       const out: any = {};
@@ -289,7 +299,7 @@ const cases: Case[] = [
     good: (o) => o.v === "ok" && o.d === "ok" && Math.abs(o.y) < 1e-6 && JSON.stringify(o.fu) === '["set vase.transform"]' && o.lock === true && o.creator === "olive" },
   // ---------------- U: vacated ----------------
   { id: "U1", what: "(holes L6) olive removes the seat vic sits on: vic gets `vacated {socket, at}` in his inbox (as for an edit), and his track restarts at the seat", run(s) {
-      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "member" });
+      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "basic" });
       mkSeat(s, "olive", { id: "chair", model: "chair", place: { at: [4, 0] } });
       s.call("vic", "move", { to: [4, 0, -0.6] }); s.call("vic", "use", { id: "chair", action: "sit" });
       const sock = s.w().presence.occupants?.vic?.to;
@@ -303,7 +313,7 @@ const cases: Case[] = [
         browser: /dismountMe\('script', vacatedAt\(u\)\)/.test(src) && /if \(at\) off\.set\(at\[0\], at\[1\], at\[2\]\)/.test(src), agent: /vacatedAt\(m\)/.test(agent) }; },
     good: (o) => JSON.stringify(o.good) === "[1,2,3]" && o.bad === null && o.none === null && o.short === null && o.browser && o.agent },
   { id: "U3", what: "(claims O3) vic rides olive's carousel (set up before he sat); a thing its other handler named is deleted (a follow-up clear on the carousel's reactions); the carousel's turn still carries him", run(s) {
-      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "member" });
+      s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "basic" });
       s.call("olive", "create", { id: "x", model: "crate", place: { at: [9, 0] }, components: { home: { pos: [9, 0, 0] } } });
       mkSeat(s, "olive", { id: "carousel", model: "chair", components: { reactions: { turn: { kind: "set", component: "motion", value: { type: "spin", axis: [0, 1, 0], speed: 30 } }, sweep: { kind: "reset", targets: ["x"] } } }, place: { at: [4, 0] } });
       s.call("vic", "move", { to: [4, 0, -0.6] }); const sit = s.call("vic", "use", { id: "carousel", action: "sit" });

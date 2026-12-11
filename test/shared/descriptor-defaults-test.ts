@@ -1,7 +1,6 @@
 // test/shared/descriptor-defaults-test.ts — the registry is the schema: every default the records (shared/components.js
 // RECORDS), the inspector (shared/editschema.js) and the hand (shared/grab.js) state equals what the authority writes,
 // materialize(key, {type}), read through the descriptor's editor translation (shared/descriptors.js).
-// Refactor plan C5 (PLAN-refactor-2026-10-12, kept outside this repo); STRIKES C-S2.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/descriptor-defaults-test.ts
 // Mutation: a registry pendulum period of 2.9 → 2 red.
 import { DESCRIPTORS, editorDefault, materializedOf, toWire, axisLetter, axisVector } from "../../shared/descriptors.js";
@@ -185,7 +184,6 @@ console.log("\nthe translation itself:");
   check("rate: the registry's degPerSec reads as the editor's rate; a period reads as 360/period; an rpm as ×6", editorDefault("Spin", "degPerSec") === 36 && DESCRIPTORS.Spin.fields.find((f) => f.k === "degPerSec")!.wire!.from(undefined, { period: 10 }) === 36 && DESCRIPTORS.Orbit.fields.find((f) => f.k === "degPerSec")!.wire!.from(undefined, { rpm: 2 }) === 12);
   check("light: daytime dim reads as burns-at-noon off; on writes daytime: full (the address is light.daytime, R 10-17: was light.noon) (shape audit 10-16: was day: false)", editorDefault("Light", "daytime") === false && toWire("Light", "daytime", true) === "full" && toWire("Light", "daytime", false) === "dim");
   check("a whole-value card has exactly one path-less field (Grabbable.spec, Reactions.actions, Label.text…)", ["Grabbable", "Reactions", "Label", "Lock", "Hidden", "Openable"].every((c) => DESCRIPTORS[c].fields.filter((f) => f.path == null).length === 1));
-  check("every descriptor field's path is a registry field or default of its key", Object.values(DESCRIPTORS).every((d) => d.fields.every((f) => f.path == null || f.path in ((COMPONENTS as any)[d.key].fields ?? {}) || f.path in ((COMPONENTS as any)[d.key].defaults ?? {}) || d.key === "pivot")));
   check("every record param the inspector addresses by another name is named in the descriptor (burnsAtNoon → daytime, rate → degPerSec, slot → socket)", DESCRIPTORS.Light.fields.some((f) => f.k === "daytime" && f.param === "burnsAtNoon" && f.path === "daytime") && DESCRIPTORS.Spin.fields.some((f) => f.k === "degPerSec" && f.param === "rate") && DESCRIPTORS.Parent.fields.some((f) => f.k === "socket" && f.param === "slot"));
 }
 

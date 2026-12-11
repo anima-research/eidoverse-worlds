@@ -12,7 +12,7 @@
 //   M  the component: its meaning, the door, look
 //   B  the broker: registry, source state, sessions
 //   K  kept (green at base and now)
-// The real appliance (mediamtx + a synthetic OBS feed, two browsers) is test/protocol/video-probe.ts: this file is what can be
+// The real appliance (mediamtx + a synthetic OBS feed, two browsers) is test/labs/video.lab.ts: this file is what can be
 // checked without a browser, exactly.
 // @ts-nocheck
 import "../harness/fixture-ids.ts";

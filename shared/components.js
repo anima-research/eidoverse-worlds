@@ -1,22 +1,3 @@
-// shared/components.js — the component library, engine rung (RFC #208, data-only).
-//
-// An entity is a Transform plus a list of components. Each component type is an
-// immutable, content-addressed RECORD: a name, a parameter schema (type, default,
-// range, unit), what it needs, what an old client shows instead, and the line a
-// text-tier resident reads. No record carries code; the realizers that give the
-// built-ins behaviour are the engine's own.
-//
-// Every spelling the wire has is an ALIAS here: `lib`,
-// `collide`, `parent`, `comp.motion` with its `type` enum, `comp.sockets`, …,
-// `comp.light` on a thing of its own, `comp.collider`, and the Empty — a spawn with no
-// `lib`. (The old protocol's `kind: "light"` light entity is gone from the view:
-// the importer rewrites it to comp.light.) `componentsOf` reads any folded entity as a component list,
-// and `entityOf` writes a component list back to those bytes; an instance's `key` says which comp-bag key it came from. Nothing in an existing
-// world is rewritten (RFC: updates are offered, never applied);
-// test/shared/components-corpus-test.ts proves the round trip on the conformance fixtures and every dir in COMPONENTS_CORPUS.
-//
-// Pure: no DOM, no three, no I/O. Server, browser, mcpl and tests import it.
-
 import { recordOf, recordComponents } from './protocol/view.js';
 import { materialize, COMPONENTS } from './protocol/componentspec.js';
 import { DESCRIPTORS, editorDefault, AXES } from './descriptors.js';
@@ -44,42 +25,24 @@ export function canon(v) {
   throw new Error(`canon: unsupported ${typeof v}`);
 }
 
-// SHA-256 (shared/sha256.js, a leaf module: protocol/hash.js imports it there, so it never cycles through this file)
 import { sha256hex, sha256hexBytes } from './sha256.js';
 export { sha256hex, sha256hexBytes };
 
-// ------------------------------------------------------------ the records
-// Param types: num (unit, min, max), bool, vec3, color, text, asset (a library path), ref (another entity's id), choice (a
-// closed set that IS a set — a particle preset, a loop mode — not a type switch), list, json.
-//
-// ONE description: a registered component's params are DERIVED here from the registry
-// (shared/protocol/componentspec.js: fields, defaults, ranges, units, docs) through its descriptor (shared/
-// descriptors.js: which fields the card shows, the editor's spellings — rate, burnsAtNoon, slot — and its translations).
-// This file adds no type, limit, unit or doc of its own for a registered field: paramsOf() throws if a hand entry tries.
-// What a record may still say by hand is the ALIAS LAYER's own: a param the wire doesn't spell as a field (Transform's
-// yaw, a Model's lib, Sockets' slots, a card's whole-value json), and READS — the value a reader uses when
-// the key is absent and the registry writes nothing (a pendulum's pivot, a path's points): the descriptor's `absent` prose
-// says the same in words (test/shared/descriptor-defaults-test.ts), and `partDefault` where a part's reading differs.
 const UNIT_OF = { vec3: 'vec3', bool: 'bool', number: 'num', int: 'num', string: 'text', array: 'json', object: 'json', ref: 'ref', refs: 'list', target: 'ref', axis: 'choice', any: 'json', people: 'list', person: 'ref' };
 const WIDGET_OF = { color: 'color', check: 'bool', enum: 'choice', ref: 'ref', text: 'text', num: 'num' };
 const AXIS_LETTERS = Object.keys(AXES);
-/** A record's params from its descriptor: every shown field with the registry's type, default (through the editor's
- *  translation), limits, unit and doc. `hand` adds the alias layer's own entries and READS (see above); it may not restate
- *  a derived fact (type, min, max, unit, hint) for a registry field. */
 function paramsOf(card, hand = {}) {
   const d = DESCRIPTORS[card]; if (!d) return hand;
   const def = COMPONENTS[d.key]; const out = {};
   for (const f of d.fields) {
-    if (f.path == null) { out[f.param] = hand[f.param] ?? { t: 'json', default: {} }; continue; }   // the whole-value field (spec, slots, text…) is the hand's
+    if (f.path == null) { out[f.param] = hand[f.param] ?? { t: 'json', default: {} }; continue; }
     const h = hand[f.param] ?? {};
     for (const k of ['min', 'max', 'unit', 'hint']) if (k in h) throw new Error(`components: ${card}.${f.param} restates ${k}; it is the registry's (componentspec ${d.key}.${f.path})`);
-    // the alias layer may REFINE a registry type into its own vocabulary (a string that is a library path: asset; an array
-    // of vectors: list of vec3), never contradict it
     if ('t' in h && !((h.t === 'asset' && f.t === 'string') || (h.t === 'list' && f.t === 'array'))) throw new Error(`components: ${card}.${f.param} restates t; it is the registry's (componentspec ${d.key}.${f.path})`);
     const dflt = editorDefault(card, f.k);
     const p = { t: h.t ?? (f.ui?.t ? WIDGET_OF[f.ui.t] ?? f.ui.t : UNIT_OF[f.t] ?? 'json'), default: dflt !== undefined ? dflt : (h.default ?? null) };
     if (h.of) p.of = h.of;
-    if (f.t === 'vec3' && !h.t) p.t = 'vec3';   // a vec3's rows are the card's own channels; the param is the vector
+    if (f.t === 'vec3' && !h.t) p.t = 'vec3';
     if (f.t === 'axis') { p.t = 'choice'; p.options = AXIS_LETTERS; p.custom = 'vec3'; }
     else if (def.enums?.[f.path]) { p.t = 'choice'; p.options = [...def.enums[f.path]]; }
     if ((def.required ?? []).includes(f.path)) p.required = true;
@@ -89,17 +52,14 @@ function paramsOf(card, hand = {}) {
     for (const k of ['default', 'partDefault', 'wire', 'options', 'custom']) if (k in h && !(k === 'default' && dflt !== undefined)) p[k] = h[k];
     out[f.param] = p;
   }
-  for (const [k, v] of Object.entries(hand)) if (!(k in out)) out[k] = v;   // the alias layer's own params (yaw, …)
+  for (const [k, v] of Object.entries(hand)) if (!(k in out)) out[k] = v;
   return out;
 }
-/** A world record's params from the registry's world component (sky, terrain, grass): type, limits, unit, doc; the
- *  defaults are the renderer's READS of absence (the world verbs fold wholesale; the registry writes none). */
 function worldParams(key, hand) {
   const def = COMPONENTS[key]; const out = {};
   for (const [name, h] of Object.entries(hand)) {
     const t = def.fields?.[name];
     for (const k of ['t', 'min', 'max', 'unit', 'hint']) if (t && k in h) throw new Error(`components: ${key}.${name} restates ${k}; it is the registry's`);
-    // a default is the registry's where it has one, so the inspector and the sim agree
     if ('default' in h && def.defaults && name in def.defaults) throw new Error(`components: ${key}.${name} restates its default; it is the registry's`);
     const p = { ...h, t: h.t ?? (t ? UNIT_OF[t] ?? 'json' : 'json'), ...(def.defaults && name in def.defaults ? { default: def.defaults[name] } : {}) };
     if (h.options) p.t = 'choice';
@@ -116,8 +76,6 @@ const DEFS = [
   { name: 'Transform', category: 'Core', builtin: true, summary: 'where it is: position, heading, size',
     params: paramsOf('Transform', { yaw: { ...deg, default: 0 } }),   // no rotOrder: the rotate order is the viewer's (spec/PROTOCOL.md §9.1; client/lib/edit/viewprefs.js)
     fallback: { text: 'at (x, y, z)' } },
-  // Pivot (Roblox's PivotOffset): where it turns and scales from, in its own frame before scale. It never
-  // moves the thing or changes how it draws: only the handles, the turn and the size go about it.
   { name: 'Pivot', category: 'Core', summary: 'where it turns and scales from (its own frame); never moves it',
     params: paramsOf('Pivot', { pos: { default: [0, 0, 0] } }),
     fallback: { text: 'turns about <pos>' } },
@@ -131,8 +89,6 @@ const DEFS = [
     params: paramsOf('Light'),
     fallback: { visual: 'a glowing gizmo when the slot pool is spent', text: '(light)' },
     note: 'wire: comp.light {color, intensity, range, decay, important, daytime}, on any thing (beside a model or a mesh too); Add Component ▸ Light on a model or a mesh puts it on a child (a metre up on a model, half a metre over a mesh\'s top), so its pose is its own' },
-  // the motions' READS: a whole thing swings and turns about its Pivot component, else its origin; a part about its own
-  // origin; an orbit's part circles at 1 m
   { name: 'Pendulum', category: 'Motion', summary: 'swings back and forth about an axis',
     params: paramsOf('Pendulum', { part, pivot: { default: [0, 0, 0], partDefault: [0, 0, 0] } }),
     fallback: { visual: 'stands still', text: 'in motion (pendulum)' } },
@@ -151,30 +107,20 @@ const DEFS = [
   { name: 'Sockets', category: 'Interaction', needs: ['Model'], summary: 'attachment points: a person attaches by using one (a chair, a swing, a saddle); things attach by parent',
     params: paramsOf('Sockets', { slots: { t: 'list', of: 'seat', default: {}, hint: 'slot → {pos, yaw?, part?, body?: {action, pose, exit, who}}' } }),
     seat: { bodyDefault: [0, 0.5, 0], cargoDefault: [0, 0, 0], pose: 'sitchair' }, fallback: { text: 'attach points: <slots>' } },
-  // grabbable (shared/grab.js): its own component, apart from physics. The spec is the
-  // component's whole value; the inspector's card edits its fields, and its JSON hatch reaches grips, home and fx
   { name: 'Grabbable', category: 'Interaction', needs: ['Model'], summary: 'it can be picked up and carried: who may, how it is held (grips), where it goes when let go, what using it while held does',
     params: paramsOf('Grabbable', { spec: { t: 'json', default: {}, hint: '{who, enabled, steal, range, priority, hold, pose, grips, twoHanded, throw, release, returnAfter, home, fits, use, prompt, fx}' } }),
     fallback: { text: 'can be picked up' }, note: 'wire: the grabbable component; a dynamic thing with no grabbable is carryable by physics.who (the migration fallback)' },
-  // openable (shared/protocol/componentspec.js): it opens and closes when used. The spec is the component's whole value; the
-  // card edits open, locked, how it opens and how long it takes; its JSON hatch reaches the rest (part)
   { name: 'Openable', category: 'Interaction', summary: 'opens and closes when someone uses it: a door, a gate, a lid, a hatch',
     params: paramsOf('Openable', { spec: { t: 'json', default: {}, hint: '{open, locked, angle, axis, slide, time, part}' } }),
     fallback: { visual: 'drawn closed until a client animates it', text: 'opens (open or shut)' } },
   { name: 'Parent', category: 'Interaction', summary: 'what it rides: its parent (wire: parent, written by mount)',
     params: paramsOf('Parent', { to: { default: null }, slot: { default: null }, offset: { t: 'vec3', default: null }, yaw: { ...deg, default: null } }),
     fallback: { text: 'on <to>' } },
-  // Reactions is added empty (its
-  // actions are written on its card: toggle, set, play, reset, script) and needs nothing
   { name: 'Reactions', category: 'Interaction', summary: 'what a `use` does: its actions (toggle, set, play, reset, script); an Openable brings its own',
     params: paramsOf('Reactions', { actions: { t: 'json', default: {} } }), fallback: { text: 'reacts to: <actions>' } },
-  // Particles v2: the instance names an effect document (shared/particle_effects.js) and sets
-  // its params; the first protocol's flat knobs are params of the Essentials now, and an older bag round-trips through
-  // `extra` as every unknown key does
   { name: 'Particles', category: 'Effects', summary: 'an effect: fire, smoke, sparks… or a stored effect document',
     params: paramsOf('Particles', { effect: { options: [...ESSENTIAL_NAMES], default: null }, part: { default: null }, at: { default: [0, 0, 0] }, seed: { default: null }, params: { default: null } }),
     fallback: { visual: 'an effect this client doesn\'t know draws nothing', text: 'described by its effect' } },
-  // a picture is a quad of its own; its describing text is description; a sound is silent at radius (cap 200: sound.js SOUND_MAX_RADIUS)
   { name: 'Picture', category: 'Rendering', summary: 'an image: a framed picture of its own, its height from the image',
     params: paramsOf('Picture', { src: { t: 'asset', default: null } }),
     fallback: { visual: 'nothing hung', text: 'not shown: <why>' } },
@@ -201,24 +147,15 @@ const DEFS = [
   { name: 'Lock', category: 'Rules', summary: 'nailed down: nobody can move, replace or remove it', params: {}, fallback: { text: '🔒 locked' } },
   { name: 'Hidden', category: 'Rendering', summary: 'not drawn, still there', params: {}, fallback: { text: '(hidden)' } },
   { name: 'Label', category: 'Core', summary: 'a display name people see', params: paramsOf('Label', { text: { t: 'text', default: '', max: COMPONENTS.label.maxLen } }), fallback: { text: 'the label' } },
-  // how it is described to anyone who reads rather than sees; the header's, beside its name
   { name: 'Description', category: 'Core', summary: 'how it is described to anyone who reads it', params: paramsOf('Description', { text: { t: 'text', default: '', max: COMPONENTS.description.maxLen } }), fallback: { text: 'the description' } },
   { name: 'Captions', category: 'Media', readOnly: true, summary: 'live captions (written by the caption verb)', params: paramsOf('Captions', { feed: { t: 'json', default: null } }), fallback: { text: 'captions' } },
   { name: 'Stage', category: 'Media', summary: 'who is speaking (captionbot)', params: paramsOf('Stage', { speaker: { default: null } }), fallback: { text: 'components: stage' } },
-  // primitives: a parametric body, registered bare (componentspec `mesh`); it may sit beside a model or a light
   { name: 'Mesh', category: 'Rendering', summary: 'a parametric body with no model: a box, sphere, cylinder, plane or capsule, sized in metres',
     params: paramsOf('Mesh', { size: { default: [1, 1, 1] } }),
     fallback: { visual: 'a grey body', text: '(a <shape>)' },
     note: 'wire: comp.mesh {shape, size}; it may sit beside a model or a light. Its one material slot is \'surface\'' },
   { name: 'Annotation', category: 'Data', summary: 'any other data a world invents (recipe, notice, story…)',
     params: { type: { t: 'text', default: null, required: true }, data: { t: 'json', default: null } }, fallback: { text: 'components: <type>' } },
-  // The world entity's components (shared/worldentity.js): `@world`
-  // is ONE entity whose bag is these four, aliased both ways onto the fold's
-  // state.sky / state.terrain / state.grass. `world: true` keeps them off every
-  // other entity's Add Component; the world has exactly one of each. Their
-  // defaults are the renderer's READS of absence (the sky, terrain and grass
-  // verbs fold wholesale; the registry writes none); types, limits, units and
-  // docs are the registry's (worldParams).
   { name: 'Sky', category: 'World', world: true, summary: 'the time of day, the clock, clouds and light',
     params: worldParams('sky', { hours: {}, rate: {}, tz: { default: null },
       clouds: { options: [...CLOUDS] },
@@ -239,13 +176,6 @@ const DEFS = [
 ];
 
 function freeze(o) { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; }
-// A record's hash covers its MEANING, not its prose: `summary`,
-// `note`, every `hint` (on the record or any parameter) and `fallback.text`
-// are documentation, and rewording them must not mint a new version of the
-// component. Everything else — kind, v, name, params with their types,
-// defaults and ranges, needs, category, the fallback's visual — is hashed.
-// Exactly those places, so a parameter that happens to be NAMED note or hint
-// still counts.
 function meaningOf(rec) {
   const { summary: _s, note: _n, hint: _h, hash: _x, ...out } = rec;
   if (out.params) out.params = Object.fromEntries(Object.entries(out.params).map(([k, p]) => {
@@ -267,24 +197,16 @@ export const RECORDS = freeze(Object.fromEntries(DEFS.map((d) => {
 export const CATEGORIES = [...new Set(DEFS.map((d) => d.category))];
 export const recordFor = (name) => RECORDS[name] ?? null;
 
-// ------------------------------------------------------------ aliases: old spelling ⇄ components
 const MOTION = { pendulum: 'Pendulum', spin: 'Spin', orbit: 'Orbit', oscillate: 'Oscillate', path: 'Path' };
 const MOTION_TYPE = Object.fromEntries(Object.entries(MOTION).map(([k, v]) => [v, k]));
-// keys a motion bag may carry that are not parameters: who/when stamps the
-// fold or a reaction wrote. Kept so the round trip is byte-exact.
 const MOTION_STAMPS = ['t0', 'cause', 'by'];
-// keys of the record that are not components: who/when the sequencer stamped
 const STAMPS = ['placer', 'born', 'actor', 'ts', 'box'];
-const FLAG = { lock: 'Lock' };   // the old `guard` merged into lock (spec/PROTOCOL.md §5): no world carries one
+const FLAG = { lock: 'Lock' };
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 const omit = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
 const isBag = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
-// A comp-bag Light/Collider: the bag's keys map to the record's params by their
-// wire names (Light's `daytime: 'full'` is the record's burnsAtNoon); any other
-// daytime is kept verbatim in `wire`, and keys the record has no param for ride
-// `extra.unknown`, so the bytes always come back.
 const COMP_WIRE = { Light: { color: 'color', intensity: 'intensity', range: 'range', decay: 'decay', important: 'important' }, Collider: { shape: 'shape' } };
 function compInstance(type, key, data) {
   const params = {}; const extra = {}; let wire;
@@ -313,7 +235,7 @@ export function componentsOf(ent) {
   if (!ent || typeof ent !== 'object') return { components: [], stamps: {} };
   ent = recordOf(ent);
   const out = [];
-  const tf = pick(ent, ['pos', 'q', 'yaw', 'scale', 'scale3']);   // scale3: a stretched thing's per-axis scale (view.js), kept through the round trip
+  const tf = pick(ent, ['pos', 'q', 'yaw', 'scale', 'scale3']);
   out.push({ type: 'Transform', params: tf });
   if (ent.model !== undefined) out.push({ type: 'Model', params: { lib: ent.model } });
   if (ent.collide !== undefined) out.push({ type: 'Collider', params: { shape: ent.collide } });
@@ -321,7 +243,7 @@ export function componentsOf(ent) {
   const c = recordComponents(ent);
   for (const key of Object.keys(c)) {
     const data = c[key];
-    if (key === 'model' || key === 'parent') continue;   // lifted above (Model, Parent): the record is flat, so they are in c too
+    if (key === 'model' || key === 'parent') continue;
     if (key in FLAG) { out.push({ type: FLAG[key], key, params: {}, wire: { value: data } }); continue; }
     if (key === 'hidden') { out.push({ type: 'Hidden', key, params: {}, wire: { value: data } }); continue; }
     if (key === 'label') { out.push({ type: 'Label', key, params: { text: data } }); continue; }
@@ -332,7 +254,7 @@ export function componentsOf(ent) {
       const params = {}; const extra = {};
       for (const [k, v] of Object.entries(data)) {
         if (k === 'type') continue;
-        if (k === 'node' && key.startsWith('motion:') && typeof v === 'string') { params.part = v; continue; }   // the node it moves (motion:<slot> {node}): the record's part
+        if (k === 'node' && key.startsWith('motion:') && typeof v === 'string') { params.part = v; continue; }
         if (known.includes(k)) params[k] = v;
         else if (type === 'Spin' && (k === 'degPerSec' || k === 'rpm')) { params.rate = v; (extra.rateKey ??= k); }
         else if (type === 'Orbit' && k === 'degPerSec') { params.rate = v; extra.rateKey = k; }
@@ -345,9 +267,6 @@ export function componentsOf(ent) {
       out.push(inst);
       continue;
     }
-    // a Light or a Collider as a component. Only a plain
-    // object is one; any other data under these keys predates the meaning
-    // (none in the corpus) and stays an Annotation, so its bytes still return.
     if ((key === 'light' || key === 'collider') && isBag(data)) { out.push(compInstance(key === 'light' ? 'Light' : 'Collider', key, data)); continue; }
     if (key === 'mesh' && isBag(data)) { out.push({ type: 'Mesh', key, params: { ...data } }); continue; }
     if (key === 'pivot' && isBag(data) && Array.isArray(data.pos) && data.pos.length === 3 && Object.keys(data).every((k) => k === 'pos')) { out.push({ type: 'Pivot', key, params: { pos: data.pos } }); continue; }
@@ -391,7 +310,6 @@ export function entityOf({ components, stamps = {} }) {
         break;
       }
       case 'Model': ent.model = p.lib; break;
-      // keyed = comp.collider; keyless = the spawn verb's legacy `collide`
       case 'Collider': if (inst.key != null) comp[inst.key] = compBag(inst); else ent.collide = p.shape; break;
       case 'Parent': ent.parent = { ...p }; break;
       case 'Pivot': comp[inst.key ?? 'pivot'] = { pos: p.pos }; break;
@@ -432,7 +350,7 @@ export function entityOf({ components, stamps = {} }) {
       default: throw new Error(`entityOf: no alias for ${inst.type}`);
     }
   }
-  Object.assign(ent, comp);   // components sit flat on the record (view.js): no bag
+  Object.assign(ent, comp);
   return { ...ent, ...stamps };
 }
 
@@ -459,18 +377,11 @@ export function addable(components, { unmet = false, met = null } = {}) {
   return out;
 }
 
-// ------------------------------------------------------------ one reading, every surface
-// The browser, the text tier and the inspector each need to ask "is this a
-// light, and with what?" of an entity that may use either spelling. They ask
-// HERE, so the answer (and its defaults, which are the fold's) is written once.
-// the registry's light (componentspec.js), the three fields every reading needs: what the authority writes into a bare {light: {}}
 export const LIGHT_DEFAULTS = Object.freeze((({ color, intensity, range }) => ({ color, intensity, range }))(materialize('light', {}).value));
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
 /** The light an entity casts, normalized, or null: a plain-object comp.light on any entity (a bare light, or an imported
  *  lamp that is a model too). A field of the wrong type reads as its default — never a throw, never NaN reaching the rig. */
-// a value a reader can't read is that component absent (one rule with isMeshBag): an unknown
-// kind is no light, never a point light. decay is part of the value (absent: the rig's old 1.7); daytime is dim | full
 export function lightOf(ent) {
   if (!ent || typeof ent !== 'object') return null;
   const src = isBag(ent?.light) ? ent.light : null;
@@ -478,16 +389,14 @@ export function lightOf(ent) {
   if (src.kind !== undefined && !COMPONENTS.light.enums.kind.includes(src.kind)) return null;
   // an unknown daytime drops only daytime (spec/PROTOCOL.md §9.2): it reads at its meaning of absence; kind says what the light IS, so an unknown kind is no light
   const daytime = COMPONENTS.light.enums.daytime.includes(src.daytime) ? src.daytime : undefined;
-  const decay = finite(src.decay) && src.decay >= 0 && src.decay <= 4 ? src.decay : undefined;   // unread: an older value (the rig's 1.7 and 16)
+  const decay = finite(src.decay) && src.decay >= 0 && src.decay <= 4 ? src.decay : undefined;
   return {
     color: finite(src.color) && src.color >= 0 && src.color <= 0xffffff ? Math.round(src.color) : LIGHT_DEFAULTS.color,
-    intensity: finite(src.intensity) && src.intensity >= 0 ? src.intensity : decay === undefined ? 16 : LIGHT_DEFAULTS.intensity,   // an older light's reading (16)
+    intensity: finite(src.intensity) && src.intensity >= 0 ? src.intensity : decay === undefined ? 16 : LIGHT_DEFAULTS.intensity,
     range: finite(src.range) && src.range > 0 ? src.range : LIGHT_DEFAULTS.range,
     important: src.important === true,
     decay: decay ?? 1.7,
     daytime: daytime ?? 'dim',
-    // a spot's cone, glTF's half-angles (rad): angle = outer (default π/4), inner where the edge starts to soften
-    // a point light is the default and says nothing more; a spot adds its kind and cone; a sun its kind (models.js leaves it to the rig)
     ...(src.kind === 'spot' ? (() => { const angle = finite(src.angle) && src.angle > 0 && src.angle <= Math.PI / 2 ? src.angle : Math.PI / 4;
       return { kind: 'spot', angle, inner: finite(src.inner) && src.inner >= 0 && src.inner < angle ? src.inner : 0 }; })()
       : src.kind === 'directional' ? { kind: 'directional' } : {}),
@@ -500,7 +409,7 @@ export function lightOf(ent) {
  *  walk on, a ball is what its size decides. */
 export function colliderOf(ent) {
   const s = isBag(ent?.collider) ? ent.collider.shape : undefined;
-  if (s === 'mesh' || s === 'exact') return 'exact';   // the walker's word for its triangles; `exact` is an older stored word
+  if (s === 'mesh' || s === 'exact') return 'exact';
   if (s === 'box') return s;
   return ent?.collide;
 }
@@ -508,7 +417,6 @@ export function colliderOf(ent) {
 /** A `mesh` component a reader may draw: a bag whose shape the registry names (a malformed mesh is absent, never a throw). */
 export const isMeshBag = (m) => isBag(m) && COMPONENTS.mesh.enums.shape.includes(m.shape);
 
-/** The mesh component's shape names (the registry's enum). */
 export const MESH_SHAPES = COMPONENTS.mesh.enums.shape;
 /** Why a comp of type mesh/light/collider would be refused, or null; the inspector and blueprints ask here, so a
  *  refusal reads the same. `data: null` (removal) is always fine; keys a record does not name are allowed. */

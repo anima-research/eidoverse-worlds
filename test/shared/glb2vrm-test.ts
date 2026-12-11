@@ -91,6 +91,21 @@ console.log("--measure on a VRM 1.0 reads its humanoid map by node index");
   check("--measure reads head and hips by their humanoid node, not the first unnamed node (#509)", m.code === 0 && /head Y 1\.60\s+hips Y 1\.00/.test(m.out), m.out.trim() + m.err.trim());
 }
 
+console.log("--measure on a VRM 1.0 without toe bones (optional in VRM 1.0) still reports");
+{
+  const at = (name: string, t: number[]) => ({ name, translation: t });
+  const nodes = [at("head", [0, 1.6, 0]), at("hips", [0, 1, 0]), at("lhand", [0.5, 1.2, 0]), at("lfoot", [0.1, 0.1, 0]), at("rfoot", [-0.1, 0.1, 0])];
+  const humanBones = { head: { node: 0 }, hips: { node: 1 }, leftHand: { node: 2 }, leftFoot: { node: 3 }, rightFoot: { node: 4 } };
+  const p = join(dir, "toeless.vrm");
+  writeFileSync(p, glbOf({ asset: { version: "2.0" }, nodes, scenes: [{ nodes: nodes.map((_, i) => i) }], extensions: { VRMC_vrm: { humanoid: { humanBones } } } }));
+  const m = await run(p, "--measure");
+  check("G2-090 --measure on a toeless VRM 1.0 exits 0 and says the facing is unmeasured", m.code === 0 && /forward .*not measured/.test(m.out) && /head Y 1\.60\s+hips Y 1\.00/.test(m.out), m.out.trim() + m.err.trim());
+  const q = join(dir, "one-toe.vrm");
+  writeFileSync(q, glbOf({ asset: { version: "2.0" }, nodes: [...nodes, at("ltoe", [0.1, 0, 0.2])], scenes: [{ nodes: [...nodes.keys(), nodes.length] }], extensions: { VRMC_vrm: { humanoid: { humanBones: { ...humanBones, leftToes: { node: nodes.length } } } } } }));
+  const o = await run(q, "--measure");
+  check("G2-090 …with only leftToes, --measure says a toe bone is missing, not that there are none", o.code === 0 && /forward .*not measured without both toe bones/.test(o.out) && !/no toe bones/.test(o.out), o.out.trim() + o.err.trim());
+}
+
 console.log("prefix variants still identify as mixamo");
 {
   for (const variant of ["mixamorigHips", "mixamorig1:Hips", "MixamoRig:Hips"]) {
@@ -112,13 +127,16 @@ console.log("an unknown rig gets the contract, not one bone");
 
 console.log("a tripo-named rig passes the gate");
 {
-  // Bones alone are not a convertible body (no skin, no mesh), so conversion
-  // still fails downstream. The assertion is that it gets PAST the gate:
-  // whatever it dies of is not a family rejection (checked as: neither of the gate's two refusal messages).
-  const glb = write("tripo.glb", ["Armature", ...TRIPO_BONES]);
-  const r = await run(glb, "--name", "t");
-  check("not refused as mixamo", !/Mixamo rig detected/.test(r.err), r.err.trim());
-  check("not refused as unknown", !/not a Tripo rig\?/.test(r.err), r.err.trim());
+  // a skeleton with bone positions and no skin: --measure reads it by Tripo name, and conversion gets as far as the
+  // inverse bind matrices, which need the BIN chunk a mesh brings
+  const Y: Record<string, number[]> = { Hip: [0, 1, 0], Head: [0, 1.6, 0], L_Hand: [0.5, 1.2, 0], L_Foot: [0.1, 0.1, 0], L_ToeBase: [0.1, 0.05, 0.15], R_Foot: [-0.1, 0.1, 0], R_ToeBase: [-0.1, 0.05, 0.15] };
+  const nodes = ["Armature", "Waist", "NeckTwist02", ...TRIPO_BONES].map((name) => ({ name, translation: Y[name] ?? [0, 0, 0] }));
+  const glb = join(dir, "tripo.glb");
+  writeFileSync(glb, glbOf({ asset: { version: "2.0" }, nodes, scenes: [{ nodes: nodes.map((_, i) => i) }] }));
+  const m = await run(glb, "--measure");
+  check("--measure exits 0 and reads the rig by its Tripo bone names", m.code === 0 && /vrm1=false/.test(m.out) && /head Y 1\.60\s+hips Y 1\.00/.test(m.out), m.out.trim() + m.err.trim());
+  const r = await run(glb, "--name", "t", "--out", join(dir, "t.vrm"));
+  check("convert gets past the gate to the skin rewrite, where a rig without a mesh stops (no BIN chunk)", r.code === 1 && /no BIN chunk/.test(r.err) && !/Mixamo rig detected|not a Tripo rig\?/.test(r.err), r.err.trim());
 }
 
 rmSync(dir, { recursive: true, force: true });

@@ -80,10 +80,11 @@ try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
     window.__refused = []; import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); });` });
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  // WebGL 2 on Linux/macOS: the headless WebGPU path fails its buffers and climbs in memory there. NOT on Windows: with the
-  // runner's software flags (chrome.ts) a forced WebGL 2 context is null there and the page never boots, while
-  // WebGPU boots and passes. Cost: the forced-WebGL boot path has no Windows coverage in this suite.
-  const backend = process.platform === "win32" ? "" : "&webgl=1";
+  // Headless Chrome loses the WebGPU device about 1 s into the page, and the harness's GPU guard then stops the
+  // renderer. Nothing draws after that, but the frame loop still runs. Screenshots need a renderer that keeps drawing,
+  // so PARTY_SHOTS forces WebGL, except on Windows. A forced WebGL 2 context is null under the Windows runner's flags
+  // (chrome.ts).
+  const backend = shotDir && process.platform !== "win32" ? "&webgl=1" : "";
   await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}${backend}` });
   let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
@@ -91,6 +92,14 @@ try {
   await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   await waitFor(`import('/lib/player/mybody.js').then((m) => !!m.getMe())`, 30000);
+  // Software WebGL draws every frame for the whole run, which takes about 720 s on ubuntu-latest, longer than the
+  // timeout. Stop here and name the device instead.
+  const gpu = await evalJson(`import('/lib/core.js').then((c) => { const gl = c.renderer.backend?.gl, ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    return { backend: c.backendName(), device: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : null, stopped: !!globalThis.__gpuLost?.fired }; })`);
+  if (!shotDir && gpu?.backend === "webgl" && /swiftshader|llvmpipe|software/i.test(gpu.device ?? "")) {
+    check("(setup) the page isn't on software WebGL, which this suite's time budget can't absorb", false, gpu);
+    await die(1, `the page fell back to software WebGL (${gpu.device}): the run would outlast its timeout`);
+  }
   const T0 = Date.now();
   const ONLY = (process.env.PARTY_ONLY ?? '').split(',').filter(Boolean);   // PARTY_ONLY=B5,S4 runs just those (a re-check); a stage may need an earlier one's thing (B4 selects B2's box2)
   const stage = async (id: string, fn: () => Promise<void>) => { if (ONLY.length && !ONLY.includes(id)) return; console.log(`  · ${id} at ${((Date.now() - T0) / 1000).toFixed(0)} s`); try { await fn(); } catch (e) { check(`${id} (the stage threw)`, false, String(e?.message ?? e)); } };
@@ -202,6 +211,7 @@ try {
     const focus = await evalJson(`document.activeElement?.textContent ?? ''`);
     check("S1a 'Delete anyway' is not the focused answer", !/Delete anyway/.test(focus), focus);
     await shot("S1-locked-X");
+    await waitFor(`document.querySelector('#confirm-center')?.dataset.armed !== undefined`);   // the card counts no key in its first moment (confirmcenter.js ARM_MS)
     await press("Enter"); await sleep(1200);
     check("S1b Enter on the question deletes nothing", !!disk().entities[NODE.get("lockd")] && !(await evalJson(`!!document.querySelector('#confirm-center')`)));
   });
@@ -250,7 +260,7 @@ try {
     const dflt = asked ? await evalJson(`document.querySelector('#confirm-center input').value`) : null;
     check("S5a Save as blueprint asks for a name", asked);
     check("S5b …offering a person's word for it (its model's name), not a hex id", asked && /crate/i.test(dflt) && !/^[0-9a-f]{8}$/.test(dflt), dflt);
-    if (asked) { await evalJson(`(() => { const i = document.querySelector('#confirm-center input'); i.focus(); i.select(); return true; })()`); await type("Party stage"); await press("Enter"); }
+    if (asked) { await evalJson(`(() => { const i = document.querySelector('#confirm-center input'); i.focus(); i.select(); return true; })()`); await type("Party stage"); await waitFor(`document.querySelector('#confirm-center')?.dataset.armed !== undefined`); await press("Enter"); }
     check("S5c …and saves it under the name given", await waitDisk(() => Object.entries(disk().entities["@world"]?.c ?? {}).some(([k, v]: any) => k.startsWith("blueprints:") && v?.name === "Party stage"), 5000),
       Object.entries(disk().entities["@world"]?.c ?? {}).filter(([k]) => k.startsWith("blueprints:")).map(([, v]: any) => v?.name));
   });
@@ -292,7 +302,13 @@ try {
   // ---- M: moderation commands ----
   await stage("M", async () => {
     await buildMode(false);
-    const vic = guest("vicky"); await vic.join(); await sleep(800);
+    const vic = guest("vicky"); await vic.join();
+    check("M (setup) vicky's presence reached the page: it knows her name, so /mute vicky has someone to find", await waitFor(`import('/lib/net.js').then((m) => !!m.identityOf('vicky'))`));
+    // her record is set before her avatar loads (remotes.js: avatar null, loading), and the frame loop skips a record without
+    // one: wait for the avatar (loaded, or the capsule floor) and then two frames, so M3's loop has had her to draw
+    check("M (setup) …and her body is among the page's remotes with its avatar, and two frames have passed since (what M3's frame loop draws)",
+      await waitFor(`import('/lib/player/remotes.js').then((r) => !!r.remotes.get('vicky')?.avatar)`, 20000) && await evalJson(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`),
+      await evalJson(`import('/lib/player/remotes.js').then((r) => [...r.remotes].map(([k, v]) => [k, !!v.avatar, !!v.loading]))`));
     const say = async (s: string) => { await clickEl(`document.getElementById('chatline')`); await evalJson(`(() => { const t = document.getElementById('chatline'); t.value = ''; t.focus(); return true; })()`); await type(s); await press("Enter"); await sleep(700); };
     const log = () => evalJson(`document.querySelector('[data-frame="chat"]')?.textContent ?? ''`);
     // each is confirmed to its moderator in chat (the moderated line): waited for, never a moment

@@ -1,6 +1,3 @@
-// voicemouths — live voice as presence: mouths driven by real amplitude, 🎙 glyph while you
-// speak. STT stays on the log plane and lands afterward as an ordinary say.
-
 import { CONFIG, bus } from '../base.js';
 import { micOn as meshMicOn, isMuted, micAnalyserLevel as meshMicLevel } from './micstate.js';
 
@@ -8,7 +5,6 @@ import { remotes, noteSpeaking } from '../player/remotes.js';
 import { sendTyping } from '../net.js';
 import { getMe } from '../player/mybody.js';
 
-// ask the SFU bridge's globals first (voicesfubridge.js installs them), then micstate — as mictoggle.js and stt.js do
 const micIsOn = () => {
   try {
     if (typeof window.__sfuMicOn === 'function') return !!window.__sfuMicOn();
@@ -23,33 +19,29 @@ const myLevel = () => {
 };
 const allPeerLevels = () => {
   try {
-    // an empty Map before the bridge installs the global
     if (typeof window.relayPeerLevels === 'function') return window.relayPeerLevels();
     return new Map();
   } catch { return new Map(); }
 };
 
-const VOICE_GATE = 0.045;        // below this is room tone, not speech
-let _micGlyphOn = false, _micGlyphAt = 0, _micTail = 0;
+const VOICE_GATE = 0.045;
 
-export function updateVoiceMouths(now) {
-  // mine: local analyser, no round trip
+// the 🎙 others see is roomHears(), told by micstate.js as it changes ('audio:room-hears'), so a press shorter than any
+// poll shows too. Remotes drop a 'mic' 4 s after the last one (nameplate.js), so while it shows it is re-sent every
+// 1.5 s on its own timer, not the frame loop: rAF stops in a hidden tab while the mic keeps sending. 'off' takes it
+// down at once.
+let _resend = null;
+function setSpeakCue(show) {
+  clearInterval(_resend); _resend = null;
+  const send = () => { sendTyping(null, show ? 'mic' : 'off'); getMe()?.setTyping(show ? 'mic' : null); };
+  send();
+  if (show) _resend = setInterval(send, 1500);
+}
+bus.on('audio:room-hears', setSpeakCue);
+
+export function updateVoiceMouths() {
   const me = getMe();
-  if (me) {
-    const live = micIsOn() && !isMuted();
-    me.voiceLevel = live ? myLevel() : null;
-    // 🎙 tracks actual speech, not "mic on", with a short tail so pauses don't strobe it
-    const speaking = live && me.voiceLevel > VOICE_GATE;
-    if (speaking) _micTail = now + 900;
-    const show = now < _micTail;
-    if (show !== _micGlyphOn || (show && now - _micGlyphAt > 1500)) {
-      _micGlyphOn = show; _micGlyphAt = now;
-      sendTyping(null, show ? 'mic' : null);
-      me.setTyping(show ? 'mic' : null);
-    }
-    if (speaking) me.speakUntil = now + 400;   // keeps head/gaze life going
-  }
-  // theirs: one analyser per inbound stream
+  if (me) me.voiceLevel = micIsOn() && !isMuted() ? myLevel() : null;
   const levels = allPeerLevels();
   for (const [id, r] of remotes) {
     const lv = levels.get(id);
@@ -58,14 +50,10 @@ export function updateVoiceMouths(now) {
   }
 }
 
-// captions are the live performance (bubble + mouth); the logged say carries spoken:true and
-// realize/livechat.js does not re-perform it once the voice leg's receipt lands. caption and
-// speech are one routine on two bus names.
 function performSpeech({ actor, text }) {
   const av = actor === CONFIG.name ? getMe() : remotes.get(actor)?.avatar;
   av?.say(text);
   if (actor !== CONFIG.name) noteSpeaking(actor, Math.min(12000, 3000 + text.length * 30));
 }
-// subscribes on import; nothing emits either event before connect()
 bus.on('caption', performSpeech);
 bus.on('speech', performSpeech);

@@ -29,9 +29,15 @@ class FakeAudioData {
   }
   close() {}
 }
+let rejectWrites = false;   // a generator whose writable refuses frames (a closed stream rejects write() async)
+let holdWrites = false;     // a generator that has not yet taken its frames: each write() stays pending until settleHeld()
+const heldWrites: (() => void)[] = [];
+const settleHeld = () => { for (const go of heldWrites.splice(0)) go(); };
 class FakeWriter {
   closed = false;
-  write(d: FakeAudioData) { written.push({ frames: d.numberOfFrames, ts: d.timestamp, loud: d.loud, sum: d.sum }); return Promise.resolve(); }
+  write(d: FakeAudioData) { written.push({ frames: d.numberOfFrames, ts: d.timestamp, loud: d.loud, sum: d.sum });
+    if (holdWrites) return new Promise<void>((res) => heldWrites.push(res));
+    return rejectWrites ? Promise.reject(new Error("the stream is closed")) : Promise.resolve(); }
   close() { this.closed = true; return Promise.resolve(); }
 }
 let generatorCount = 0;
@@ -63,13 +69,13 @@ class FakeAudioCtx {
   createAnalyser() { return { fftSize: 0, connect() {}, disconnect() {}, getFloatTimeDomainData(b: Float32Array) { b.fill(0); } }; }
   // the sidetone: each scheduled chunk records the gain it plays through
   currentTime = 0; destination = {};
-  createBuffer(_c: number, n: number, sr: number) { const d = new Float32Array(n); return { duration: n / sr, getChannelData: () => d }; }
+  createBuffer(_c: number, n: number, sr: number) { buffered.push(n); const d = new Float32Array(n); return { duration: n / sr, getChannelData: () => d }; }
   createBufferSource() {
     let to: { gain?: { value: number } } = {};
     return { connect(g: typeof to) { to = g; }, start() { monitored.push(to.gain?.value ?? NaN); }, stop() {} };
   }
 }
-const monitored: number[] = [];
+const monitored: number[] = [], buffered: number[] = [];
 (globalThis as Record<string, unknown>).AudioContext = FakeAudioCtx;
 class FakePC {
   senders: { track: { kind: string; id: string } | null; replaceTrack(t: unknown): Promise<void> }[] = [];
@@ -140,6 +146,58 @@ console.log("\n— speak: canonical own say → one performance —");
   check("engine called exactly once", synthCalls.length === 1, `${synthCalls.length}`);
   check("pcm reached the generator writer", written.length > 0, `${written.length} writes`);
   check("synthesized SPEECH reached the wire (amplitude, not just silence)", speechFrames() > 0, `${speechFrames()}`);
+}
+
+console.log("\n— the pacer's own record of what it sent (micstate.js reads it: an analyser on the track can be stalled) —");
+{
+  const sp = vsrc.synthProvider();
+  let before = performance.now();
+  await pause("a millisecond, so a frame written now is after `before`", 2);
+  written.length = 0;
+  await tts.speak("too quiet");   // the fake engine's 7/32768 ≈ -73 dBFS: speech on the wire, quiet but not silence
+  const quietPlayed = await tryUntil("the quiet line played out", drained);
+  check("a quiet line (-73 dBFS) played out, and counts: the synth lane has no gate, so it was sent",
+    !!quietPlayed && typeof sp.audibleAt === "function" && sp.audibleAt() > before,
+    `played=${!!quietPlayed} audibleAt=${sp.audibleAt?.()} before=${before}`);
+  // a frame the generator refuses was not sent: it stamps nothing
+  await pause("past the quiet line's last stamp", 50);
+  const stampBefore = sp.audibleAt?.() ?? 0;
+  rejectWrites = true; written.length = 0;
+  tts.setTtsSource(async () => ({ pcm: new Int16Array(4000).fill(8000), sampleRate: 22050 }), "fake-engine");
+  await tts.speak("refused");
+  const refusedPlayed = await tryUntil("the refused line played out", drained);
+  await pause("the rejected writes settle", 30);
+  check("a loud line the generator refused (write() rejected): audibleAt does not move",
+    !!refusedPlayed && sp.audibleAt() === stampBefore, `played=${!!refusedPlayed} ${sp.audibleAt()} vs ${stampBefore}`);
+  rejectWrites = false;
+  // a frame the generator has been handed but has not taken yet is not sent yet: it stamps nothing until the write settles.
+  // Every write stays held until the whole line has been handed over, so each loud frame is a held one: a stamp after
+  // settledAt can come only from a held write settling (what the pacer writes after the line is silence, which stamps nothing)
+  holdWrites = true; written.length = 0;
+  await tts.speak("pending");
+  const handed = await tryUntil("the whole loud line handed to the generator, none taken", () => drained() && heldWrites.length > 0);
+  await pause("time for a stamp made at submission to show", 30);
+  const stampPending = sp.audibleAt();
+  const settledAt = performance.now();
+  settleHeld();
+  await pause("the settled writes' continuations run", 10);
+  const stampSettled = sp.audibleAt();
+  holdWrites = false; settleHeld();   // the silence held meanwhile
+  check("a loud line whose writes are still pending: audibleAt does not move until the generator takes a frame, and then it does",
+    !!handed && stampPending === stampBefore && stampSettled >= settledAt, `handed=${!!handed} pending=${stampPending} before=${stampBefore} after=${stampSettled} settledAt=${settledAt}`);
+  await pause("past the pending line's last stamp", 50);
+  before = performance.now();
+  await pause("a millisecond, so a frame written now is after `before`", 2);
+  written.length = 0;
+  await tts.speak("loud");   // ≈ -12 dBFS
+  const loudPlayed = await tryUntil("the loud line played out", drained);
+  const at = sp.audibleAt?.() ?? 0;
+  check("an audible line: audibleAt is when the generator took it (performance.now)", !!loudPlayed && at >= before && at <= performance.now(),
+    `played=${!!loudPlayed} audibleAt=${at} before=${before}`);
+  await pause("silence after the line: the pacer keeps writing, all of it silent", 100);
+  check("...and silence after it does not move audibleAt", sp.audibleAt() === at, `${sp.audibleAt()} vs ${at}`);
+  check("level() reads the last frame written (silence now)", typeof sp.level === "function" && sp.level() < 0.005, `${sp.level?.()}`);
+  tts.setTtsSource(engine, "fake-engine");
 }
 
 console.log("\n— speakOwnSays: the bridge, and the mic-live discard policy —");
@@ -311,7 +369,7 @@ console.log("\n— a burst: twelve lines queued at once all drain —");
   synthDelay = 5;
 }
 
-console.log("\n— voicestore: identity is digests (remember/forget, IndexedDB, is not run here) —");
+console.log("\n— voicestore: a voice is known by the digests of its files —");
 {
   const store = await import("../../client/lib/audio/voicestore.js");
   const onnx = new File([new Uint8Array(1024).fill(1)], "voice.onnx");
@@ -337,6 +395,87 @@ console.log("\n— voicestore: identity is digests (remember/forget, IndexedDB, 
     idA.id !== idC.id && idA.modelSha256 === idC.modelSha256 && idA.configSha256 !== idC.configSha256);
 }
 
+console.log("\n— voicestore: remember, list, open and forget run on a stand-in for IndexedDB —");
+{
+  // The browser boundary: an IndexedDB with object stores keyed by explicit keys, whose open request and transactions
+  // complete on a later task, as the real ones do. `refuse` makes open() throw, as a private-browsing profile's does.
+  const dbs = new Map<string, Map<string, Map<unknown, unknown>>>();
+  let refuse = false, failOpen = false;
+  const later = (f: () => void) => setTimeout(f, 0);
+  (globalThis as Record<string, unknown>).indexedDB = {
+    open(name: string) {
+      if (refuse) throw new Error("IndexedDB refused");
+      const req: Record<string, any> = {};
+      if (failOpen) { later(() => { req.error = new Error("the open request failed"); req.onerror?.(); }); return req; }
+      later(() => {
+        const fresh = !dbs.has(name); if (fresh) dbs.set(name, new Map());
+        const stores = dbs.get(name)!;
+        req.result = {
+          objectStoreNames: { contains: (n: string) => stores.has(n) },
+          createObjectStore: (n: string) => { stores.set(n, new Map()); },
+          close() {},
+          transaction(n: string, mode: string) {
+            const data = stores.get(n)!, t: Record<string, any> = {};
+            const write = (f: () => unknown) => { if (mode !== "readwrite") throw new Error("ReadOnlyError"); return { result: f() }; };
+            t.objectStore = () => ({
+              put: (v: unknown, k: unknown) => write(() => { data.set(k, v); return k; }),
+              delete: (k: unknown) => write(() => { data.delete(k); return undefined; }),
+              getAll: () => ({ result: [...data.values()] }),
+            });
+            later(() => t.oncomplete?.());
+            return t;
+          },
+        };
+        if (fresh) req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+  const store = await import("../../client/lib/audio/voicestore.js");
+  check("canRemember is false here, because this page has no file picker.", store.canRemember() === false);
+  (window as Record<string, unknown>).showOpenFilePicker = async () => [];
+  check("canRemember is true once the page has IndexedDB and a file picker.", store.canRemember() === true);
+  const handle = (name: string, state = "granted") => ({ name, queryPermission: async () => state, getFile: async () => new File(["x"], name) });
+  const realNow = Date.now;
+  let clock = 1_000; Date.now = () => clock;
+  try {
+    const savedA = await store.rememberVoice("id-a", "amy", [handle("amy.onnx"), handle("amy.onnx.json")], { id: "id-a" });
+    clock = 2_000;
+    const savedB = await store.rememberVoice("id-b", "ben", [handle("ben.onnx"), handle("ben.onnx.json")]);
+    const two = await store.listVoices();
+    check("Two remembered voices are listed newest first, with their names, file handles and identity.",
+      savedA === true && savedB === true && two.map((v: { id: string }) => v.id).join() === "id-b,id-a" && two[1].name === "amy" && two[1].handles.length === 2 && two[1].identity?.id === "id-a",
+      JSON.stringify(two.map((v: { id: string; name: string }) => [v.id, v.name])));
+    const files = await store.openVoice(two[1]);
+    check("With read permission, opening a remembered voice gives back its files.", files.map((f: File) => f.name).join() === "amy.onnx,amy.onnx.json", files.map((f: File) => f.name).join());
+    clock = 3_000;
+    await store.rememberVoice("id-a", "amy renamed", [handle("amy.onnx"), handle("amy.onnx.json")]);
+    const again = await store.listVoices();
+    check("Remembering the same id again replaces the old entry, and it becomes the newest.", again.map((v: { id: string }) => v.id).join() === "id-a,id-b" && again[0].name === "amy renamed",
+      JSON.stringify(again.map((v: { id: string; name: string }) => [v.id, v.name])));
+    check("A voice with no file handles is not stored.", (await store.rememberVoice("id-c", "cal", [])) === false && (await store.listVoices()).length === 2);
+    const forgot = await store.forgetVoice("id-a");
+    const left = await store.listVoices();
+    check("Forgetting a voice removes it and keeps the other one.", forgot === true && left.map((v: { id: string }) => v.id).join() === "id-b", JSON.stringify(left.map((v: { id: string }) => v.id)));
+  } finally { Date.now = realNow; }
+  refuse = true;
+  const warn = console.warn; console.warn = () => {};
+  const refused = { remember: await store.rememberVoice("id-d", "dee", [handle("d.onnx")]), forget: await store.forgetVoice("id-b") };
+  console.warn = warn;
+  check("When IndexedDB refuses to open, remember and forget return false and do not throw.", refused.remember === false && refused.forget === false, JSON.stringify(refused));
+  refuse = false; failOpen = true;
+  const settled: Record<string, unknown> = {};
+  console.warn = () => {};
+  void store.rememberVoice("id-e", "eve", [handle("e.onnx")]).then((v: unknown) => { settled.remember = v; });
+  void store.forgetVoice("id-b").then((v: unknown) => { settled.forget = v; });
+  await tryUntil("remember and forget finish after the open request fails", () => "remember" in settled && "forget" in settled);
+  console.warn = warn; failOpen = false;
+  check("When the open request fails later, remember returns false, and forget returns false too.", settled.remember === false && settled.forget === false, JSON.stringify(settled));
+  delete (globalThis as Record<string, unknown>).indexedDB;
+  delete (window as Record<string, unknown>).showOpenFilePicker;
+}
+
 console.log("\n— sidetone: the tts slider moves only what you hear of yourself, never the wire —");
 {
   const vc = await import("../../client/lib/audio/voiceconsent.js");
@@ -357,22 +496,24 @@ console.log("\n— sidetone: the tts slider moves only what you hear of yourself
   vc.setVolume("tts", 1);
 }
 
-console.log("\n— negative control: a disconnected feature must FAIL this suite —");
+console.log("\n— negative control: the speech check used above can also come out false —");
 {
-  // If tts.js stopped registering its provider, or speak() stopped writing to
-  // the generator, the checks above go red. This proves the harness sees the
-  // wire and that the provider can be unset; it does not rerun any check with it
-  // unset, so it doesn't show the suite going red.
-  written.length = 0;
-  const before = written.length;
-  await tts.speak("control");
-  await tryUntil("the control line played out", drained);
-  void before;
-  check("control: harness observes real SPEECH on the real wire", speechFrames() > 0, `${speechFrames()}`);
-  const spGone = vsrc.setSynthProvider(null);
-  check("control: provider CAN be disconnected (and this suite would notice)",
-    spGone === null && vsrc.synthProvider() === null);
-  // restore for any later block
+  const playOut = async (line: string) => {
+    written.length = 0;
+    const queued = await tts.speak(line);
+    await until(`the "${line}" line played out`, () => tts.mouthInfo().queued === 0 && written.length > 0);
+    return { queued, frames: written.length, speech: speechFrames() };
+  };
+  const voiced = await playOut("control");
+  check("Control: for a voiced line, the check finds speech on the wire.", voiced.queued === true && voiced.speech > 0, JSON.stringify(voiced));
+  const silentAsked: string[] = [];
+  tts.sidetone(true);
+  const buffered0 = buffered.length;
+  tts.setTtsSource(async (text: string) => { silentAsked.push(text); return { pcm: new Int16Array(1000), sampleRate: 22050 }; }, "silent-engine");
+  const silent = await playOut("silent control");
+  check("Control: the silent engine renders a line, the line is played and written, and the check finds no speech in it.",
+    silentAsked.join() === "silent control" && silent.queued === true && silent.frames > 0 && silent.speech === 0, JSON.stringify({ ...silent, silentAsked }));
+  check("Control: the engine's 1000 silent samples are handed to the pacer.", buffered.slice(buffered0).includes(1000), JSON.stringify(buffered.slice(buffered0)));
   tts.setTtsSource(engine, "fake-engine"); tts.setTtsEnabled(true);
 }
 

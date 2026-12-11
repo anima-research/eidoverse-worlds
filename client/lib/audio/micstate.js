@@ -1,108 +1,200 @@
-// micstate — the mic's audio machinery, independent of how the audio LEAVES.
-//
-// Owns the gate lane, mute, push-to-talk, the onset watcher and the one answer to
-// "is my mic on" (micOn). Nothing here knows about peers, SDP or transports: a
-// transport calls gateFor(rawStream) and publishes what it gets back.
-
-// flashHint lives in ui.js; lazy-imported at its one call site so headless
-// contexts that touch the mic don't drag in ui.js (and THREE).
-import { bus } from '../base.js';
-// tone 'attn': a press that did not turn the mic on is "something you asked for didn't happen, and why" (ui.js flashHint)
+import { bus, warnRarely } from '../base.js';
 const flashHint = (msg) => import('../ui/ui.js').then((u) => u.flashHint(msg, 4000, 'attn')).catch(() => {});
-import { sendTyping } from '../net.js';
 import { gateThreshold, pttMode } from './voiceconsent.js';
 import { gateStream, attachSource, detachSource, driveGate, driveRawTracks, setMonitor, monitoring,
-         gateUnavailable, ungatedConsent,
-         makeOnsetGate, makeLevelMeter } from './micgate.js';
-// Unused here: the meter (micgate.js makeLevelMeter) takes micgate's own audioContext import.
+         gateUnavailable, ungatedConsent, onUngatedConsent, gateSending, gateRunning, gateTailLeft,
+         makeOnsetGate, makeLevelMeter, SYNTH_HANG_MS, SYNTH_AUDIBLE } from './micgate.js';
 import { audioContext } from './audioctx.js';
 
-// Mute and the lane are microphone facts, not transport facts, so they live here.
-let _lane = null;          // the stream currently on the wire (gated or synth)
+let _lane = null;
 let _muted = false;
 
 export const isMuted = () => _muted;
 export function toggleMute(on) {
   _muted = on === undefined ? !_muted : !!on;
-  gateAudio(Date.now());   // apply immediately — mute is authoritative
+  _synthFrom = performance.now();
+  applySynthTracks();   // before the gate's decision, whose watch reads the tracks
+  gateAudio();
   bus.emit('audio:mute', _muted);
   return _muted;
 }
 
-// ── push-to-talk: the key IS the gate ───────────────────────────────────────
-// In PTT mode the level machinery keeps running (meter, noise floor) but the gate
-// DECISION is the held key alone, not key AND level. The micgate envelope and
-// lookahead still shape the open. Mute stays authoritative above this.
+let _modMuted = false;
+export function setModeratorMute(on) {
+  const next = !!on;
+  if (next === _modMuted) return;
+  _modMuted = next;
+  _synthFrom = performance.now();
+  watchRoom();
+  bus.emit('audio:mute', _muted);
+}
+/** Why the room can't hear a lane that is on: 'self' (toggleMute), 'moderator' (the server's mute), or null. */
+export const muteReason = () => (_muted ? 'self' : _modMuted ? 'moderator' : null);
+
+let _laneOn = true;
+export function setLaneEnabled(on, stream = _lane) {
+  if (stream !== _lane) { for (const t of stream?.getTracks?.() ?? []) t.enabled = !!on; return; }
+  _laneOn = !!on;
+  if (!_lane) return;
+  if (_lane.synthetic) applySynthTracks();
+  else for (const t of _lane.getTracks?.() ?? []) t.enabled = _laneOn;
+  watchRoom();
+}
+function applySynthTracks() {
+  if (!_lane?.synthetic) return;
+  for (const t of _lane.getTracks?.() ?? []) t.enabled = _laneOn && !_muted;
+}
+
 let _pttHeld = false;
 export const pttHeld = () => _pttHeld;
 export function setPttHeld(on) {
   const next = !!on;
   if (next === _pttHeld) return;
   _pttHeld = next;
-  const now = Date.now();
-  // The press is a gesture: announce the 🎙 on it, through the machine's
-  // once-per-1.5s rate limit.
-  if (next && pttMode() && micOn()) _onset.press(now);
-  gateAudio(now);   // apply immediately — a 20ms tick is an audible latency here
-  bus.emit('audio:ptt-held', next);   // stt.js: captions follow the key
+  gateAudio();
+  bus.emit('audio:ptt-held', next);
+  watchTail();
+}
+let _tailTimer = null, _tailWatch = 0;
+function watchTail() {
+  clearTimeout(_tailTimer); _tailTimer = null;
+  const mine = ++_tailWatch;
+  if (gateTailLeft() <= 0) return;
+  const going = () => {
+    if (mine !== _tailWatch) return false;
+    if (gateTailLeft() > 0) return true;
+    clearTimeout(_tailTimer); _tailTimer = null; _tailWatch++;
+    bus.emit('audio:ptt-tail-end');
+    return false;
+  };
+  const arm = () => { _tailTimer = setTimeout(() => { if (going()) arm(); }, Math.ceil(gateTailLeft()) + 1); };
+  arm();
+  const frame = () => { if (going()) globalThis.requestAnimationFrame(frame); };
+  if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(frame);
 }
 bus.on('audio:ptt', (on) => {
-  const now = Date.now();
   if (on) {
-    // Arming closes the gate now, not on the next tick: on an ungated lane that
-    // tick would be a window of raw transmission.
-    gateAudio(now);
+    gateAudio();
+    watchTail();
     return;
   }
-  // Leaving PTT with the key down: drop it, so the next regime starts closed.
   if (_pttHeld) _pttHeld = false;
-  // The drive closure restores an ungated lane to raw-and-open unless muted or
-  // the device is off — one writer for the raw tracks.
-  gateAudio(now);
+  gateAudio();
 });
 
-// The onset watcher: micgate.js's makeOnsetGate/makeLevelMeter, instantiated
-// over this module's own lane and mute.
-const _meter = makeLevelMeter(() => (!_lane || _muted) ? null : (_raw || _lane));
+const _deviceMeter = makeLevelMeter(() => _lane ? (_raw || _lane) : null);
+const _meter = () => (_muted ? 0 : _deviceMeter());
 const _onset = makeOnsetGate({
   level: _meter,
   threshold: gateThreshold,
   drive: (open) => {
-    // The machine's decision (level, or the held key) is one input; the lane's
-    // authority is the other, and it is the same answer micOn() gives everyone:
-    // a lane exists, a device is capturing, and the person has not muted.
     const want = micOn() ? open : false;
-    driveGate(want);
-    // No graph (gate unavailable, raw consented): the decision goes to the raw
-    // tracks. PTT closes the wire; voice activation leaves the lane raw, but only
-    // while the mic is on. The transport writes the same answer, so a tick can
-    // never re-open what the microphone control closed.
-    if (gateUnavailable()) driveRawTracks(pttMode() ? want : micOn());
+    driveGate(want, { cut: !want && (pttMode() || !micOn()), tail: !want && pttMode() && micOn() });
+    if (gateUnavailable()) driveRawTracks(_laneOn && ungatedConsent() && (pttMode() ? want : micOn()));
+    watchRoom();
   },
-  announce: () => sendTyping(null, 'mic'),
-  // PTT hands the machine a held answer; null means "decide by level".
   held: () => (pttMode() ? _pttHeld : null),
 });
-const gateAudio = (now) => _onset.apply(now);
+const gateAudio = () => _onset.apply();
 const startOnsetWatch = () => _onset.start();
 const stopOnsetWatch = () => _onset.stop();
 
-/** What the gate is actually doing right now — for the meter and for tuning. */
-// `speaking` is what the room gets: the lane's authority (no lane, muted) is
-// applied here as in the drive closure, so the pill and the audio agree.
+onUngatedConsent(() => gateAudio());
+
+// A synth voice has no gate (gateFor passes it through): audible is speaking, held through the gaps between sentences
+// for SYNTH_HANG_MS (micgate.js), longer than the mic gate's hang. When it was last audible is the source's own record where it
+// keeps one (tts.js's pacer: `audibleAt` on the synthetic stream, voicesource.js), because the generator reaches WebRTC
+// without the AudioContext, whose clock can stall while it plays. A source without one is sampled through the analyser
+// on each read. Only sound after _synthFrom counts: a mute or a new synth lane starts the hang afresh (strictly after,
+// so a frame stamped in the same millisecond as the boundary is the old side's). Times are performance.now(): a
+// monotonic clock, so a wall-clock step can't hold the hang open or put new sound before the boundary.
+let _synthFrom = 0, _synthAt = 0;
+function synthHeardAt(level) {
+  const at = _lane.audibleAt?.();
+  if (typeof at === 'number') return at;
+  if (level > SYNTH_AUDIBLE) _synthAt = performance.now();
+  return _synthAt;
+}
+const laneTracks = () => _lane?.getAudioTracks?.() ?? _lane?.getTracks?.() ?? [];
+const someTrackOn = (tracks) => tracks.some((t) => t.enabled && t.readyState !== 'ended');
+
+/** What the lane is sending right now, before the transport: the gate's threshold and hang, the held key, mute, a raw
+ *  lane, a synth voice. The room hearing it is roomHears(), which adds the transport and the moderator mute. */
 export const micGateInfo = () => {
   const info = _onset.info();
-  return micOn() ? info : { ...info, speaking: false };
+  if (_lane?.synthetic) {
+    const now = performance.now(), at = synthHeardAt(info.level);
+    return { ...info, speaking: !_muted && at > _synthFrom && now - at <= SYNTH_HANG_MS };
+  }
+  if (!micOn()) return { ...info, speaking: false };
+  if (gateUnavailable()) return { ...info, speaking: ungatedConsent() && someTrackOn(_raw?.getAudioTracks?.() ?? []) };
+  // a gated lane is sending while the gate is open (threshold, hang, the held key) or its gain is still fading out, and
+  // only while its audio graph runs: a suspended AudioContext sends silence
+  return { ...info, speaking: gateRunning() && (!!info.speaking || gateSending()) };
+};
+/** Is the lane on the wire a synthesized voice (a synth provider, not a microphone)? */
+export const laneSynthetic = () => !!_lane?.synthetic;
+
+let _carrier = null;
+export const setLaneCarrier = (fn) => { _carrier = fn; };
+const carried = () => !!_lane && !!_carrier?.(_lane);   // may throw: roomHears() is where a throw is told
+export const laneCarried = () => { try { return carried(); } catch { return false; } };
+
+/** THE ONE ANSWER TO "IS MY VOICE GOING OUT TO THE ROOM RIGHT NOW". The lane is sending (micGateInfo), its track is
+ *  on, the transport carries it to the server, and no moderator has muted you (the server would drop it). It stops at
+ *  the server: the SFU forwards only to listeners who consented to hear voices, and distance fades it, so whether
+ *  anyone hears it (consent, distance, an empty room) is not counted. Every indicator that goes gold asks here. */
+const hears = (despiteModerator) => {
+  try {
+    return !!_lane && (despiteModerator || !_modMuted) && someTrackOn(laneTracks()) && carried() && !!micGateInfo().speaking;
+  } catch (e) {
+    warnRarely('room-hears', '[mic] roomHears() threw; the indicators read it as not sending', e);
+    return false;
+  }
+};
+export const roomHears = () => hears(false);
+/** roomHears() but for a moderator's voice mute: the voice reaches the server, which drops it. stt.js asks here and
+ *  roomHeardAt({ despiteModerator: true }). */
+export const roomHearsDespiteModerator = () => hears(true);
+
+// THE ONE WATCH ON roomHears(), at its source (as LiveKit's IsSpeakingChanged and hark's speaking/stopped_speaking
+// are): it looks after every decision the gate applies (each 20 ms tick on a device lane, and at once on a press, a
+// release, a mute, a consent change), after every change made here, and on a synth lane, which has no gate, on its own
+// 20 ms timer. A change is told on the bus as 'audio:room-hears' (true/false); when each answer was last true is kept,
+// so a reader asks when, with no hook of its own and no poll. A time is only ever a look that saw it true: the look that
+// sees it stop may come long after (a stalled tab, a sleep), so it stamps nothing.
+let _hearing = false, _heardAt = -Infinity, _heardAtDespite = -Infinity;
+function watchRoom() {
+  const now = performance.now(), d = hears(true), h = d && !_modMuted;
+  if (h) _heardAt = now;
+  if (d) _heardAtDespite = now;
+  if (h !== _hearing) { _hearing = h; bus.emit('audio:room-hears', h); }
+}
+/** When the room last heard you (performance.now()): now, while it does; -Infinity if never. The read looks too, so
+ *  the answer is current, and a change it finds is told like any other. With despiteModerator, a
+ *  moderator's voice mute still counts as heard (roomHearsDespiteModerator): captions are says, which the moderator's
+ *  chat mute governs, so stt.js asks that way. */
+export const roomHeardAt = ({ despiteModerator = false } = {}) => {
+  watchRoom();
+  return despiteModerator ? _heardAtDespite : _heardAt;
+};
+let _synthWatch = null;
+const watchSynth = (on) => {
+  clearInterval(_synthWatch); _synthWatch = null;
+  if (on) _synthWatch = setInterval(watchRoom, 20);
 };
 
 /** Live mic level 0..1 for UI. */
 export function micAnalyserLevel() { return _meter(); }
-
-// ── the transport-facing seam ───────────────────────────────────────────────
+/** The sensitivity bar's level 0..1. A device lane: the device while it is on, muted or not (the bar still moves while
+ *  muted, so it can be tuned), and 0 once the mic is off. A synth lane: the source's own level where it keeps one. */
+export const micDeviceLevel = () => {
+  if (_lane?.synthetic) { const l = _lane.level?.(); return typeof l === 'number' ? l : _deviceMeter(); }
+  return _deviceLive ? _deviceMeter() : 0;
+};
 
 let _raw = null, _gated = null, _released = false;
-// _raw is the one reference to the device, so the device stops when _raw lets go of it (a synth source is the provider's)
-const stopDevice = (s) => { if (s && !s.synthetic) for (const t of s.getTracks()) { try { t.stop(); } catch { /* already dead */ } } };
+const stopDevice = (s) => { if (s && !s.synthetic) for (const t of s.getTracks()) { try { t.stop(); } catch { } } };
 
 /** Gate a raw device stream and return what should go on the wire.
  *  A SYNTHETIC source bypasses the gate: no room noise to gate, and the WebAudio
@@ -110,19 +202,28 @@ const stopDevice = (s) => { if (s && !s.synthetic) for (const t of s.getTracks()
  *  decides, never the transport. */
 export function gateFor(rawStream) {
   if (_raw !== rawStream) stopDevice(_raw);
-  if (!rawStream || rawStream.synthetic) { _raw = _gated = _lane = rawStream; return rawStream; }
+  _laneOn = true;
+  if (!rawStream || rawStream.synthetic) {
+    // the gate watches a device lane only: left running here, it would tick on, driving a graph nothing goes through
+    stopOnsetWatch();
+    _raw = _gated = _lane = rawStream;
+    _synthFrom = performance.now(); _synthAt = 0;
+    applySynthTracks();
+    watchSynth(!!rawStream);
+    watchRoom();
+    return rawStream;
+  }
+  watchSynth(false);
   _raw = rawStream;
-  // Reuse a standing lane: attachSource returns the same gated stream the
-  // senders already hold, so returning from a release costs zero renegotiation.
   const reused = _released ? attachSource(rawStream) : null;
   _released = false;
   _gated = reused || gateStream(rawStream, micAnalyserLevel);
   _lane = _gated;
+  // a reused lane's track comes back on with _laneOn, whatever the transport last wrote to it
+  for (const t of _lane?.getTracks?.() ?? []) t.enabled = true;
   _deviceLive = true;
   startOnsetWatch();
-  // Apply the current authority (mute, held key) synchronously: an ungated raw
-  // track arrives enabled, and the first tick is 20 ms away.
-  gateAudio(Date.now());
+  gateAudio();
   return _gated;
 }
 
@@ -137,18 +238,16 @@ export function dropDevice() { stopDevice(_raw); _raw = null; setMicLive(false);
 /** Stop the onset watcher and forget the lane (device release is the caller's). */
 export function gateRelease() {
   stopOnsetWatch();
+  watchSynth(false);
   _released = true;
   _gated = _lane = null;
+  watchRoom();
 }
 
 /** Turn the mic on or off. The ONE entry point every UI uses. */
 export async function toggleMic() {
   const fn = typeof window !== 'undefined' ? window.__sfuMic : null;
-  // The server's "no relay" outranks the hook: voicesfubridge installs __sfuMic
-  // whatever the server runs, so without this a relay-less world swallows every
-  // ON press. net.js sets __voiceRelayAbsent. (Turning OFF still goes through.)
   if (!fn || (typeof window !== 'undefined' && window.__voiceRelayAbsent && !micOn())) {
-    // No bridge yet: relay still connecting, or this world has none (net.js flags it).
     flashHint(window.__voiceRelayAbsent
       ? 'this world has no voice relay — the mic can\'t go live here'
       : 'voice is still connecting — try again in a moment');
@@ -164,12 +263,8 @@ export async function toggleMic() {
  *  liveness through setMicLive(); everything else in the client asks HERE. */
 let _deviceLive = false;
 export function setMicLive(on) {
-  const next = !!on;
-  if (next === _deviceLive) return;
-  _deviceLive = next;
-  // Liveness is part of the gate's authority, so re-apply now: on mic ON the
-  // transport re-enables an ungated raw track and PTT-with-key-up must close it.
-  gateAudio(Date.now());
+  _deviceLive = !!on;
+  gateAudio();
 }
 export const micOn = () => !!_lane && _deviceLive && !_muted;
 /** The device leg of micOn() on its own — what the transport last reported.
@@ -184,16 +279,15 @@ export const micDeviceLive = () => _deviceLive;
  *  Reacquiring reconnects a new source into the same graph at zero cost. */
 export function releaseMicrophone() {
   if (!_lane) return;
-  // Stop ONLY the raw device, never `_lane` (rule 2). Where the lane IS the
-  // device (synthetic / gate-unavailable, raw === lane) rule 1 wins. _raw is null
-  // after the first release, so repeats are harmless.
   if (_raw) for (const t of _raw.getTracks()) t.stop();
   _deviceLive = false;
-  driveGate(false);
+  driveGate(false, { cut: true });
   detachSource();
   _raw = null;
   _released = true;
   stopOnsetWatch();
+  watchSynth(false);
+  watchRoom();
   bus.emit('audio:mic', false);
 }
 

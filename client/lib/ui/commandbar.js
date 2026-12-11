@@ -1,14 +1,3 @@
-// commandbar — the lantern: one line for everything: type to talk, `/` for commands, or a word ("sky", "wave", "mute") for the
-// matching ACTIONS, with their keys shown so the keys teach themselves.
-//
-// Ctrl/Cmd+K or the resting line bottom-centre opens it; Enter-to-chat is untouched. It owns no knowledge of what can
-// be done (actions.js, filled at each definition site) and no send path: plain text and /commands go through the
-// chat compose box's own submit (chat.submit), so there is one path.
-//
-// THE KEYS: Enter SAYS what you typed — always; the say row is first. Tab DOES the highlighted action (default: the
-// best match, wearing a Tab badge). So "sit"+Enter says "sit", "sit"+Tab sits. Two exceptions to Enter-says: text
-// starting with "/" (the command path), and a highlight the person MOVED themselves (↑/↓ or the mouse onto a row) —
-// then Enter runs that row.
 import { list, grouped } from './actions.js';
 import { svg, has, rsvg, hasLine, fsvg, hasFill } from './icons.js';
 import { escapeHtml as esc } from './markup.js';
@@ -16,14 +5,14 @@ import { bus } from '../base.js';
 
 const SEEN_LS = 'ew-lantern-seen';
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent || '');
-export const CHORD = isMac ? '⌘K' : 'Ctrl K';   // the rail's search entry shows it too (ui-dock.js)
+export const CHORD = isMac ? '⌘K' : 'Ctrl K';
 
 let root = null, input = null, listEl = null, pill = null;
-let rows = [];        // what is on screen, selectable, in display order
+let rows = [];
 let sel = 0;
-let best = -1;        // the default highlight for this query (the best action row); -1: nothing to do
-let moved = false;    // the person moved the highlight themselves: Enter runs it
-let prevFocus = null; // what had focus when it opened: closing hands it back
+let best = -1;
+let moved = false;
+let prevFocus = null;
 let deps = { submit: () => {} };
 
 
@@ -35,14 +24,14 @@ export function openLantern(text = '') {
   place();
   root.hidden = false;
   pill?.classList.add('open');
-  document.body.classList.add('lantern-open');   // the hint bar shares the bottom band (index.html)
+  document.body.classList.add('lantern-open');
   input.value = text;
   render.lastQ = null;
   render();
   input.focus();
   try { localStorage.setItem(SEEN_LS, '1'); } catch { /* private mode */ }
   if (pill?.classList.contains('fresh')) { pill.classList.remove('fresh'); paintPill(); }
-  bus.emit('lantern');   // the rail's search entry lights with it (ui-dock.js)
+  bus.emit('lantern');
 }
 
 export function closeLantern() {
@@ -61,10 +50,6 @@ export function closeLantern() {
   bus.emit('lantern');
 }
 
-// ---------------------------------------------------------------- rows
-
-// icon: an icons.js name (line weight first — the mockup's rows are line glyphs), an
-// emoji literal (gestures, as their tiles wear them), or a neutral dot
 function iconHtml(icon) {
   if (icon && hasLine(icon)) return rsvg(icon, 16);
   if (icon && has(icon)) return svg(icon, 16);
@@ -73,8 +58,6 @@ function iconHtml(icon) {
   return '<span class="ln-dot"></span>';
 }
 
-// a command's help line "/anim <name> — play one of the action bar's anims once" reads as
-// title "play one of …", detail "<name>", badge "/anim"
 function commandRow(a) {
   const help = String(a.detail ?? '');
   const m = help.match(/^\/\S+\s*(.*?)\s+—\s+(.*)$/);
@@ -84,9 +67,8 @@ function commandRow(a) {
 }
 
 function build(q) {
-  const out = [];   // [{ group|null, rows: [{ kind, title, sub?, badge?, icon?, action? }] }]
+  const out = [];
   if (q.startsWith('/')) {
-    // the existing command path, verbatim; matching commands below it as a reminder of what exists
     out.push({ group: null, rows: [{ kind: 'raw', title: `run ${q}`, icon: 'chat-circle' }] });
     const word = q.slice(1).split(/\s+/)[0];
     const cmds = list(word).filter((r) => r.action.group === 'commands' && r.action.title.startsWith(`/${word}`));
@@ -97,14 +79,13 @@ function build(q) {
   const groups = grouped(results).map(({ group, rows: rs }) => ({ group, rows: rs.map(toRow) }));
   if (!q) return groups;
   const say = { group: null, rows: [{ kind: 'say', title: `say “${q}” in chat`, icon: 'chat-circle' }] };
-  return [say, ...groups];   // speech first, always: Enter says it
+  return [say, ...groups];
 }
 function toRow({ action: a }) {
   if (a.group === 'commands') return { kind: 'action', action: a, icon: a.icon, ...commandRow(a) };
   return { kind: 'action', action: a, title: a.title, sub: a.detail ?? '', badge: a.key ?? '', icon: a.icon };
 }
 
-// the typed text lit inside the title, where the title starts with it or a word does
 function lit(title, q) {
   const t = String(title);
   if (!q || q.startsWith('/')) return esc(t);
@@ -116,7 +97,6 @@ function lit(title, q) {
 
 function rowHtml(r, i, q) {
   const on = i === sel;
-  // the badge that says what Enter / Tab will do on THIS row, right now
   let act = '';
   if (r.kind === 'say') act = moved ? '' : 'Enter';
   else if (r.kind === 'raw') act = on ? 'Enter' : '';
@@ -136,7 +116,6 @@ function render() {
   const groups = build(q);
   rows = groups.flatMap((g) => g.rows);
   if (q !== render.lastQ) {
-    // a new query resets the highlight to the best ACTION (not the say row: Enter already says it)
     moved = false;
     best = rows.findIndex((r) => r.kind === 'action' || r.kind === 'raw');
     sel = Math.max(0, best);
@@ -157,7 +136,6 @@ function select(i, byPerson) {
   sel = (i + rows.length) % rows.length;
   if (byPerson) moved = sel !== best || moved;
   const q = input.value.trim();
-  // repaint only the rows (badges move with the highlight)
   for (const el of listEl.querySelectorAll('.ln-row')) {
     const n = Number(el.dataset.i);
     el.outerHTML = rowHtml(rows[n], n, q);
@@ -170,7 +148,7 @@ function runRow(r) {
   if (!r) return;
   if (r.kind === 'raw' || r.kind === 'say') { if (q) { closeLantern(); deps.submit(q); } return; }
   const a = r.action;
-  if (typeof a.fill === 'string' && typeof a.run !== 'function') {   // a command that needs its argument: keep typing
+  if (typeof a.fill === 'string' && typeof a.run !== 'function') {
     input.value = a.fill; render(); input.focus(); return;
   }
   closeLantern();
@@ -180,16 +158,10 @@ function runRow(r) {
 function onEnter() {
   const q = input.value.trim();
   if (q.startsWith('/') || moved || !q) { if (moved || q) runRow(rows[sel]); return; }
-  closeLantern(); deps.submit(q);   // Enter says it
+  closeLantern(); deps.submit(q);
 }
 
-// ---------------------------------------------------------------- placement
-// One horizontal axis for the resting line, the hint bar that borrows its spot, and the open panel: the viewport's
-// centre, unless that would sit on the chat frame's compose box — then the centre of the free span beside the frame.
-// A pill MOVED in HUD layout mode sits where it was put: --ln-x and --ln-b carry its centre and bottom to the hint bar
-// too, and the open panel takes its own clamped centre (--ln-px), hanging DOWN from a pill in the top half.
-// Phones keep the corner glyph (index.html's ≤600px rules); the spot is a desktop one.
-const POS_LS = 'ew-lantern-pos';   // {x: centre as a fraction of the width, b: px from the bottom}
+const POS_LS = 'ew-lantern-pos';
 let spot = null;
 try { spot = JSON.parse(localStorage.getItem(POS_LS) || 'null'); } catch { /* private mode */ }
 let lastX = null;
@@ -215,7 +187,6 @@ function place() {
       const half = Math.max(pw, root.hidden ? 0 : root.offsetWidth, Math.min(580, innerWidth - 24)) / 2;
       const lo = x - half - 12, hi = x + half + 12;
       if (hi > c.left && lo < c.right) {
-        // free span to the right or left of the compose box; take the wider one
         const right = [c.right + 12, innerWidth - 12], left = [12, c.left - 12];
         const span = right[1] - right[0] >= left[1] - left[0] ? right : left;
         x = Math.round((span[0] + span[1]) / 2);
@@ -226,7 +197,6 @@ function place() {
   lastX = x;
   setVar('--ln-x', `${x}px`);
   setVar('--ln-b', spot ? `${b}px` : null);
-  // the open panel: centred on the pill as far as the viewport lets it, below a pill in the top half
   const half = Math.min(580, innerWidth - 24) / 2;
   setVar('--ln-px', `${Math.round(Math.min(Math.max(x, half + 12), innerWidth - half - 12))}px`);
   const down = !!spot && innerHeight - b - PILL_H / 2 < innerHeight / 2;
@@ -240,13 +210,11 @@ export function resetPillPlace() {
   place();
 }
 
-// Dragging the pill: only in HUD layout mode (body.arranging), never while the layout is locked (body.ui-locked),
-// never on a phone. A press that does not travel is still a click; one that does moves the pill and eats its click.
 let dragged = false;
 function initPillDrag() {
   pill.addEventListener('pointerdown', (e) => {
     const b = document.body.classList;
-    dragged = false;   // a release that produced no click (let go off the pill) leaves nothing to eat
+    dragged = false;
     if (e.button !== 0 || !b.contains('arranging') || b.contains('ui-locked') || innerWidth <= 600) return;
     const sx = e.clientX, sy = e.clientY;
     const x0 = parseFloat(document.documentElement.style.getPropertyValue('--ln-x')) || innerWidth / 2;
@@ -259,21 +227,18 @@ function initPillDrag() {
       moving = true;
       spot = { x: (x0 + dx) / innerWidth, b: b0 - dy };
       place();
-      // what place() clamped to is what gets kept
       spot = { x: parseFloat(document.documentElement.style.getPropertyValue('--ln-x')) / innerWidth,
         b: parseFloat(document.documentElement.style.getPropertyValue('--ln-b')) };
     };
     const up = () => {
       pill.removeEventListener('pointermove', move); pill.removeEventListener('pointerup', up); pill.removeEventListener('pointercancel', up);
       if (!moving) return;
-      dragged = true;   // the click this release produces is the drag's, not an open (onclick consumes it)
+      dragged = true;
       try { localStorage.setItem(POS_LS, JSON.stringify({ x: +spot.x.toFixed(4), b: Math.round(spot.b) })); } catch { /* private mode */ }
     };
     pill.addEventListener('pointermove', move); pill.addEventListener('pointerup', up); pill.addEventListener('pointercancel', up);
   });
 }
-
-// ---------------------------------------------------------------- boot
 
 // THE RESTING LINE'S TWO PERMISSIONS. PINNED (the default) = the pill rests bottom-centre; unpinned = no resting pill,
 // but Ctrl/Cmd+K and the rail's search entry still open the lantern. QUIET = Tab put the panels away (windows.js
@@ -296,12 +261,11 @@ function paintRest() {
   pill?.classList.toggle('quiet', quiet);
 }
 
-// the bar wears the same lantern its Panels row does, so the two read as one thing; the ∃ stays the menu's
 const EMARK = () => fsvg('lantern', 20) || '∃';
 
 function paintPill() {
   const fresh = pill.classList.contains('fresh');
-  pill.innerHTML = `<span class="lp-glyph" aria-hidden="true">${EMARK().replace(/width="20" height="20"/, `width="20" height="20"`)}</span>`
+  pill.innerHTML = `<span class="lp-glyph" aria-hidden="true">${EMARK()}</span>`
     + `<span class="lp-text">${fresh ? '<kbd>WASD</kbd> move · type or say anything — try <q>wave</q>' : 'type or say anything'}</span>`
     + `<kbd class="lp-chord">${CHORD}</kbd>`;
 }
@@ -337,43 +301,34 @@ export function initLantern({ submit } = {}) {
 
   input.addEventListener('input', render);
   input.addEventListener('keydown', (e) => {
-    e.stopPropagation();                        // typing is never walking (chat.js does the same)
+    e.stopPropagation();
     if (e.key === 'ArrowDown') { e.preventDefault(); select(sel + 1, true); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1, true); }
     else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
-    else if (e.key === 'Tab') { e.preventDefault(); if (!e.shiftKey && rows[sel]?.kind !== 'say') runRow(rows[sel]); }   // Tab never says
+    else if (e.key === 'Tab') { e.preventDefault(); if (!e.shiftKey && rows[sel]?.kind !== 'say') runRow(rows[sel]); }
     else if (e.key === 'Escape') { e.preventDefault(); closeLantern(); }
   });
-  // nothing in the panel takes focus from the line — rows, the gaps between them, the footer — or the
-  // blur would close it 120 ms later (below). The line itself keeps its own caret placement.
   for (const t of ['pointerdown', 'mousedown']) root.addEventListener(t, (e) => { if (e.target !== input) e.preventDefault(); });
   listEl.addEventListener('pointermove', (e) => {
     const r = e.target.closest('.ln-row');
     if (r && Number(r.dataset.i) !== sel) select(Number(r.dataset.i), true);
   });
-  // the pointer leaving gives the highlight back to the best match (and Enter back to speech)
   listEl.addEventListener('pointerleave', () => { if (moved) { moved = false; select(Math.max(0, best), false); } });
   listEl.addEventListener('click', (e) => {
     const r = e.target.closest('.ln-row');
     if (r) runRow(rows[Number(r.dataset.i)]);
   });
-  // a click anywhere else closes it — except on a TOGGLE (the pill, the rail's search, the ∃ menu's rows: anything
-  // marked data-lantern-toggle), whose own click closes it. Closing here too raced the click: mousedown focuses the
-  // button, this fires 120 ms later, and a click released after that found the lantern closed and opened it again.
   input.addEventListener('blur', () => setTimeout(() => {
     if (isLanternOpen() && !root.contains(document.activeElement) && !document.activeElement?.closest?.('[data-lantern-toggle]')) closeLantern();
   }, 120));
 
-  // Ctrl/Cmd+K from anywhere — even from inside the chat box — captured before the
-  // world's key handlers so K never also reaches them
   addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.code !== 'KeyK' || e.altKey || e.shiftKey) return;
-    if (document.querySelector('.scrim.open')) return;   // a modal (help, the door) owns the keyboard
+    if (document.querySelector('.scrim.open')) return;
     e.preventDefault(); e.stopPropagation();
     if (isLanternOpen()) closeLantern(); else openLantern();
   }, true);
 
-  // frames move and close under us: keep the axis clear of the compose box
   place();
   addEventListener('resize', place);
   setInterval(place, 500);
