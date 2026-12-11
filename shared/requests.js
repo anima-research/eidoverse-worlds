@@ -9,7 +9,7 @@ import { enc, encName } from "./protocol/names.js";
 import { isPlaceholder } from "./protocol/ids.js";
 import { qNorm, qFromYaw, qWithHeading } from "./rot.js";
 import { isFiniteVec3 } from "./protocol/is.js";
-import { originPlan } from "./protocol/pieces.js";
+import { originPlan, ROOT } from "./protocol/objects.js";
 
 const E = (id) => (id === "@world" || isPlaceholder(id) ? id : enc(String(id ?? "")));
 const scale3 = (s) => (Number.isFinite(s) ? [s, s, s] : isFiniteVec3(s) ? [...s] : null);
@@ -26,13 +26,13 @@ export const use = (id, action = null, args = null) => ({ verb: "use", args: { i
 /** make a thing. components: {name: value}; the transform is whole (missing parts default). The authority mints its id
  *  (writers never choose ids): pass null, or a placeholder ('$lamp') when the same request (a batch) refers to it
  *  or the reply's ids map should say what it became. */
-export function create(id, { model = null, transform = {}, components = {}, from = null } = {}) {
+export function create(id, { model = null, transform = {}, components = {}, from = null, part = false } = {}) {
   const bad = (v) => v != null && (typeof v !== "object" || Array.isArray(v));
   const comps = {}; let t = transform == null || bad(transform) ? {} : transform, raw = bad(transform) ? transform : undefined;
   for (const [k, v] of Object.entries(components)) { if (encName(k) === "transform") { if (bad(v)) raw = v; else if (v != null) t = { ...t, ...v }; } else comps[encName(k)] = v; }
   const field = (v, ok, dflt) => (v === undefined ? dflt : ok(v) ?? v);
   const whole = raw !== undefined ? raw : { pos: field(t.pos, (p) => (isFiniteVec3(p) ? [...p] : undefined), [0, 0, 0]), q: field(t.q, qNorm, [0, 0, 0, 1]), scale: field(t.scale, scale3, [1, 1, 1]) };
-  return { verb: "create", args: { ...(id == null ? {} : { id: E(id) }), ...(model ? { model } : {}), ...(from ? { from } : {}),
+  return { verb: "create", args: { ...(id == null ? {} : { id: E(id) }), ...(model ? { model } : {}), ...(from ? { from } : {}), ...(part ? { part: true } : {}),
     components: { ...comps, transform: whole } } };
 }
 
@@ -74,17 +74,33 @@ export const unparent = (ent, id, worldPatch) => batch([unset(id, "parent"), set
  *  `station` when a person attaches there. One create; `id` null or a placeholder ('$seat'). */
 export const addSocket = (host, socket, { id = null, pos = null, q = null, station = null } = {}) =>
   create(id, { transform: { ...(pos ? { pos } : {}), ...(q ? { q } : {}), scale: [1, 1, 1] }, components: { parent: { to: E(host) }, socket, ...(station ? { station } : {}) } });
-/** "set origin here" (shared/protocol/pieces.js originPlan) as one gesture: `rec` is the thing's fold record, `kids` its
+/** "set origin here" (shared/protocol/objects.js originPlan) as one gesture: `rec` is the object's fold record, `kids` its
  *  children as [[id, record]], `p` the new origin in its own frame. {request} or {refused: why}. */
 export function setOrigin(id, rec, kids, p) {
   const plan = originPlan(rec, kids, p); if (plan.refused) return plan;
   const ops = [];
-  if (plan.body) { const { model = null, ...comps } = plan.body; ops.push(create("$body", { model, transform: plan.bodyTransform, components: { ...comps, parent: { to: E(id), piece: true } } })); }
+  if (plan.body) { const { model = null, ...comps } = plan.body; ops.push(create("$body", { model, transform: plan.bodyTransform, components: { ...comps, parent: { to: E(id) } }, part: true })); }
   for (const k of plan.drop) ops.push(unset(id, k));
   ops.push(set(id, "transform", plan.transform));
   for (const [k, v] of plan.comps) ops.push(set(id, k, v));
   for (const [kid, tr] of plan.kids) ops.push(set(kid, "transform", tr));
   for (const [kid, k, v] of plan.kidComps) ops.push(set(kid, k, v));
+  return { request: batch(ops) };
+}
+/** Group (Resonite's "parent under new slot", then RemoveChildrenObjectRoots): one new object at the middle of `things`
+ *  ([[id, record]], each its fold record, all under the same parent or none), with each of them moved under it as a part:
+ *  its transform made local to the new root, and its own object-root removed. {request} or {refused: why}. */
+export function group(things, { label = null } = {}) {
+  if (things.length < 2) return { refused: "To group things, select two or more of them." };
+  const up = things[0][1]?.parent?.to ?? null;
+  if (things.some(([, r]) => (r?.parent?.to ?? null) !== up)) return { refused: "Things can be grouped only when they hang under the same parent, or under none." };
+  const P = things.map(([, r]) => r?.transform?.pos ?? [0, 0, 0]);
+  const mid = [0, 1, 2].map((i) => Math.round((P.reduce((a, p) => a + p[i], 0) / P.length) * 1e3) / 1e3);
+  mid[1] = Math.min(...P.map((p) => p[1]));   // it stands on the ground they stand on
+  const ops = [create("$group", { transform: { pos: mid }, components: { [ROOT]: {}, ...(up ? { parent: { to: E(up) } } : {}), ...(label ? { label } : {}) } })];
+  for (const [id, r] of things) { const t = r?.transform ?? {};
+    ops.push(set(id, "parent", { to: "$group" }), set(id, "transform", { ...t, pos: (t.pos ?? [0, 0, 0]).map((v, i) => Math.round((v - mid[i]) * 1e6) / 1e6) }));
+    if (r?.[ROOT] !== undefined) ops.push(unset(id, ROOT)); }
   return { request: batch(ops) };
 }
 /** one request for one gesture: a single op as itself, several as one batch (nested batches flattened). */

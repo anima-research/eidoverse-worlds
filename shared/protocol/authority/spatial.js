@@ -3,8 +3,8 @@ import { CTX } from "./ctx.js";
 import { refuse } from "./refuse.js";
 import { NO_CATALOGUE, boxOfM, geomE } from "./catalogue.js";
 import { boxToObb, inRect, overlap, ownAabb, ownObbs, ownSurfaces, qinv, qrot, rectMeets, satCost, satDepth, worldT } from "./math.js";
-import { thingIn } from "../pieces.js";
-import { PIECES, VOLATILE, isPiece } from "./storage.js";
+import { objectIn, partsOf } from "../objects.js";
+import { ROOTS, VOLATILE, isRoot } from "./storage.js";
 import { terrainParams, makeHeightField } from "../../terrainmath.js";
 import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrainshape.js";
 export const WORK_BUDGET = { units: 350000, ms: 150 };
@@ -21,7 +21,7 @@ function geoOf(st, id) {
   while (p && n++ <= 33 && st.entities[p]) { const x = st.entities[p]; chain.push(x, x.c.transform, x.c.parent); p = x.c.parent?.to; }
   const g = GEO.get(e);
   if (g && g.id === id && g.m === m && g.chain.length === chain.length && g.chain.every((x, i) => x === chain[i])) return g;
-  const box = m ? ownAabb(st, id) : null; const ob = box ? ownObbs(st, id) : []; const surfs = box ? ownSurfaces(st, id) : [];   // the index files each entity, a piece under its own id
+  const box = m ? ownAabb(st, id) : null; const ob = box ? ownObbs(st, id) : []; const surfs = box ? ownSurfaces(st, id) : [];   // the index files each entity, a part under its own id
   const ext = ob.map((o) => { const h = [0, 1, 2].map((i) => o.ax.reduce((a, axv, j) => a + Math.abs(axv[i]) * o.h[j], 0)); return { h, min: o.c.map((v, i) => v - h[i]), max: o.c.map((v, i) => v + h[i]) }; });
   let q = null;
   if (box) { q = { min: box.min.slice(), max: box.max.slice() };
@@ -40,7 +40,7 @@ const cellsOf = (g) => { if (g.cells !== undefined) return g.cells;
   if (![x0, x1, z0, z1].every(inGrid) || (x1 - x0 + 1) * (z1 - z0 + 1) > BIG) return (g.cells = null);
   const out = []; for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) out.push(cellKey(x, z)); return (g.cells = out); };
 const LASTIX = new WeakMap();
-function spatial(st) { const ix = spatialIx(st); PIECES.set(st.entities, ix.pieces); return ix; }
+function spatial(st) { const ix = spatialIx(st); ROOTS.set(st.entities, ix.roots); return ix; }
 function spatialIx(st) {
   const ver = CTX.cat.version ?? 0; let ix = SPATIAL.get(st);
   if (ix && ix.cat === CTX.cat && ix.ver === ver) return ix;
@@ -60,8 +60,8 @@ function hullOnly(st) { let a = HULLONLY.get(st.entities); if (a) return a;
   a = Object.keys(st.entities).filter((id) => !offChain(st, id) && !solidOff(st.entities[id].c, "hulls", null) && solidOff(st.entities[id].c, "bodies"));
   if (!VOLATILE.has(st.entities)) HULLONLY.set(st.entities, a); return a; }
 function buildIx(st, ver) {
-  const ix = { cat: CTX.cat, ver, ents: st.entities, order: new Map(), next: 0, rec: new Map(), grid: new Map(), big: [], kids: null, memo: new Map(), pieces: 0 };
-  for (const id of Object.keys(st.entities)) { ix.order.set(id, ix.next++); if (isPiece(st.entities[id])) ix.pieces++;   // counted: a world with none never walks for them
+  const ix = { cat: CTX.cat, ver, ents: st.entities, order: new Map(), next: 0, rec: new Map(), grid: new Map(), big: [], kids: null, memo: new Map(), roots: 0 };
+  for (const id of Object.keys(st.entities)) { ix.order.set(id, ix.next++); if (isRoot(st.entities[id])) ix.roots++;   // counted: a world with none never walks for parts
     if (unindexed(st, id)) continue;
     const g = geoOf(st, id); if (!g?.q) continue; ix.rec.set(id, g); fileIx(ix, id, g, null); }
   return ix;
@@ -77,7 +77,7 @@ function deriveIx(prev, st) {
   if (added.length) { const nu = new Set(added); for (const id of keys) if (nu.has(E[id].c.parent?.to)) todo.push(id); }
   while (todo.length) { const t = todo.pop(); touched.add(t); for (const k of pk.get(t) ?? []) if (!touched.has(k)) todo.push(k); if (touched.size > 2048) return null; }
   const ix = { cat: CTX.cat, ver: prev.ver, ents: E, order: prev.order, next: prev.next, rec: new Map(prev.rec), grid: new Map(prev.grid), big: prev.big, kids: prev.kids, memo: new Map(),
-    pieces: prev.pieces + changed.reduce((n, id) => n + isPiece(E[id]) - isPiece(P[id]), 0) - removed.reduce((n, id) => n + isPiece(P[id]), 0) };
+    roots: prev.roots + changed.reduce((n, id) => n + isRoot(E[id]) - isRoot(P[id]), 0) - removed.reduce((n, id) => n + isRoot(P[id]), 0) };
   if (added.length || removed.length) { ix.order = new Map(prev.order); for (const id of removed) ix.order.delete(id); for (const id of added) ix.order.set(id, ix.next++);
     let last = -1; for (const id of keys) { const o = ix.order.get(id); if (!(o > last)) return null; last = o; } }
   const cloned = new Set();
@@ -95,19 +95,18 @@ function kidsOfIx(ix, ents) {
   return (ix.kids = kids);
 }
 const kidsMap = (st) => kidsOfIx(spatial(st), st.entities);
-// R2: a thing's shape is its own and its pieces' (parent.piece). Every reader of a named thing's box, boxes, surfaces or
+// R2: an object's shape is its own and its parts' (objects.js). Every reader of a named object's box, boxes, surfaces or
 // size goes through these; math.js's own* read one entity, for the index and what walks it (object-root-check SH1).
-const piecesOf = (st, id, n = 0) => (n > 32 || !(PIECES.get(st.entities) ?? spatial(st).pieces) ? [] : (kidsMap(st).get(id) ?? []).filter((k) => k !== id && st.entities[k]?.c.parent?.piece === true)
-  .flatMap((k) => [k, ...piecesOf(st, k, n + 1)]));
-const partsOf = (st, id) => [id, ...piecesOf(st, id)];
+const partsIn = (st, id) => (!(ROOTS.get(st.entities) ?? spatial(st).roots) ? [] : partsOf((k) => st.entities[k]?.c, (k) => kidsMap(st).get(k), id));
+const withParts = (st, id) => [id, ...partsIn(st, id)];
 function unionBox(bs) {
   if (!bs.length) return null;
   return { min: [0, 1, 2].map((i) => Math.min(...bs.map((b) => b.min[i]))), max: [0, 1, 2].map((i) => Math.max(...bs.map((b) => b.max[i]))) };
 }
-const thingAabb = (st, id) => unionBox(partsOf(st, id).map((k) => ownAabb(st, k)).filter(Boolean));
-/** A thing as place reads a model: {box, size} in its own frame before scale (its own model's, or its pieces' together). */
-function thingGeom(st, id) {
-  const ps = piecesOf(st, id); const own = geomE(st.entities[id]); if (!ps.length) return own;
+const objectAabb = (st, id) => unionBox(withParts(st, id).map((k) => ownAabb(st, k)).filter(Boolean));
+/** An object as place reads a model: {box, size} in its own frame before scale (its own model's, or its parts' together). */
+function objectGeom(st, id) {
+  const ps = partsIn(st, id); const own = geomE(st.entities[id]); if (!ps.length) return own;
   const rt = worldT(st, id), cs = [];
   for (const k of [id, ...ps]) { const m = geomE(st.entities[k]); if (!m) continue; const [lo, hi] = boxOfM(m); const t = worldT(st, k);
     for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) {
@@ -117,14 +116,14 @@ function thingGeom(st, id) {
   const lo = [0, 1, 2].map((i) => Math.min(...cs.map((c) => c[i]))), hi = [0, 1, 2].map((i) => Math.max(...cs.map((c) => c[i])));
   return { box: [lo, hi], size: hi.map((v, i) => v - lo[i]) };
 }
-const thingObbs = (st, id) => partsOf(st, id).flatMap((k) => ownObbs(st, k));
-function thingSurfaces(st, id) {
-  const ps = piecesOf(st, id); if (!ps.length) return ownSurfaces(st, id);
+const objectObbs = (st, id) => withParts(st, id).flatMap((k) => ownObbs(st, k));
+function objectSurfaces(st, id) {
+  const ps = partsIn(st, id); if (!ps.length) return ownSurfaces(st, id);
   return [id, ...ps].flatMap((k) => ownSurfaces(st, k)).sort((p, q) => p.y - q.y).map((x, i) => ({ ...x, id, level: i }));
 }
-const thingHits = (box, st, id, eps) => { const B = boxToObb(box); return thingObbs(st, id).some((o) => satDepth(B, o) > eps); };
-/** The surfaces the index filed for a thing and its pieces (what rests on it rests on one of these). */
-const thingSurfsIx = (st, id) => partsOf(st, id).flatMap((k) => spatial(st).rec.get(k)?.surfs ?? []);
+const objectHits = (box, st, id, eps) => { const B = boxToObb(box); return objectObbs(st, id).some((o) => satDepth(B, o) > eps); };
+/** The surfaces the index filed for an object and its parts (what rests on it rests on one of these). */
+const objectSurfsIx = (st, id) => withParts(st, id).flatMap((k) => spatial(st).rec.get(k)?.surfs ?? []);
 
 /** For tests: does the index this state's queries use (built or derived) file exactly what a fresh build files? A list
  *  of differences, empty when it does. */
@@ -132,7 +131,7 @@ export function indexAudit(w) {
   const prevCat = CTX.cat; CTX.cat = w.catalogue ?? NO_CATALOGUE;
   try { const st = w.state(); const ix = spatial(st); const fresh = buildIx(st, ix.ver); const out = [];
     const norm = (x) => ({ ids: [...x.rec.keys()].sort().join(), grid: [...x.grid.entries()].map(([k, a]) => `${k}:${[...a].sort().join()}`).sort().join(";"), big: [...x.big].sort().join(),
-      order: Object.keys(st.entities).filter((id) => x.order.has(id)).sort((a, b) => x.order.get(a) - x.order.get(b)).join(), boxes: [...x.rec.entries()].map(([id, g]) => `${id}:${JSON.stringify(g.q)}`).sort().join(), pieces: String(x.pieces) });
+      order: Object.keys(st.entities).filter((id) => x.order.has(id)).sort((a, b) => x.order.get(a) - x.order.get(b)).join(), boxes: [...x.rec.entries()].map(([id, g]) => `${id}:${JSON.stringify(g.q)}`).sort().join(), roots: String(x.roots) });
     const a = norm(ix), b = norm(fresh); for (const k of Object.keys(a)) if (a[k] !== b[k]) out.push(k);
     if (JSON.stringify([...kidsMap(st).entries()]) !== JSON.stringify([...kidsOfIx({ kids: null }, st.entities).entries()])) out.push("kids");
     for (const id of Object.keys(st.entities)) { const box = unindexed(st, id) ? null : ownAabb(st, id);
@@ -194,7 +193,7 @@ function groundNow(st) {
 const groundReady = (st) => groundOf(st).ready;
 const terrainAt = (st, x, z) => { const y = groundOf(st).height(x, z); return Number.isFinite(y) ? y : 0; };
 
-// what holds something up is a thing: a piece's surface is reported as its thing's
+// what holds something up is an object: a part's surface is reported as its object's
 function supportBelow(st, x, z, y, ignore = new Set()) {
   let best = { y: terrainAt(st, x, z), id: "ground" };
   const ix = spatial(st);
@@ -203,7 +202,7 @@ function supportBelow(st, x, z, y, ignore = new Set()) {
     for (const s of ix.rec.get(id).surfs)
       if (inRect(s, x, z) && s.y <= y + 0.02 && s.y > best.y) best = { y: s.y, id };
   }
-  return best.id === "ground" ? best : { ...best, id: thingIn(st, best.id) };
+  return best.id === "ground" ? best : { ...best, id: objectIn(st, best.id) };
 }
 
 function supportUnder(st, b, ignore) {
@@ -214,7 +213,7 @@ function supportUnder(st, b, ignore) {
   const ix = spatial(st);
   for (const id of near(st, [b.min[0], -Infinity, b.min[2]], [b.max[0], Infinity, b.max[2]])) { if (ignore.has(id)) continue;
     for (const s of ix.rec.get(id).surfs) if (rectMeets(s, [b.min[0], b.min[2]], [b.max[0], b.max[2]]) && s.y <= b.min[1] + 0.02 && s.y > best.y) best = { y: s.y, id }; }
-  return best.id === "ground" ? best : { ...best, id: thingIn(st, best.id) };
+  return best.id === "ground" ? best : { ...best, id: objectIn(st, best.id) };
 }
 
-export { GEO, LASTIX, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, piecesOf, spatial, spend, supportBelow, supportUnder, thingAabb, thingGeom, thingHits, thingObbs, thingSurfaces, thingSurfsIx };
+export { GEO, LASTIX, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, partsIn, spatial, spend, supportBelow, supportUnder, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces, objectSurfsIx };

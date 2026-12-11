@@ -1,23 +1,23 @@
-// object-root-check — a thing built as a root with pieces (parent {to, piece: true}, componentspec's parent.piece):
-// the door is the root at its hinge, carrying the id, label and openable; its leaf is a piece offset beside it. What
-// starts at a piece resolves up to the thing (R1); the thing's shape reads down through its pieces (R2); tree
-// operations already walk down from the root (publish, duplicate, delete), and cargo stays a thing of its own.
+// object-root-check — an object is a root and its parts (the object-root component, shared/protocol/objects.js): the
+// door is the root at its hinge, carrying the id, label and openable; its leaf is a part offset beside it. What starts
+// at a part resolves up to its object (R1); the object's shape reads down through its parts (R2); tree operations walk
+// down from the root (publish, duplicate, delete); and a cup made on a tray has its own root, so it stays its own object.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/object-root-check.ts
 // Through the real authority (scratch world, test/harness/scratchworld.ts). No server, no browser.
 import { suite } from "../gate/suite.ts";
 import { scratchWorld } from "../harness/scratchworld.ts";
-import { thingIn, clickPick } from "../../shared/protocol/pieces.js";
+import { objectIn, clickPick } from "../../shared/protocol/objects.js";
 
 const { check, done } = suite("object-root");
-const W = scratchWorld("objroot");   // founded naming no requires: a new world has pieces (features.js NEW_WORLD_FEATURES, R 12-10)
-check("a world founded naming no features declares pieces in its genesis (R 12-10: pieces on from the start in new worlds)",
-  JSON.stringify(W.world().entries[0]?.body?.requires) === JSON.stringify(["eidoverse:pieces@1"]), JSON.stringify(W.world().entries[0]?.body));
+const W = scratchWorld("objroot");   // founded naming no requires: a new world has objects (features.js NEW_WORLD_FEATURES, R 12-10)
+check("a world founded naming no features declares object roots in its genesis (R 12-10: a new world has them from the start)",
+  JSON.stringify(W.world().entries[0]?.body?.requires) === JSON.stringify(["eidoverse:object-root@1"]), JSON.stringify(W.world().entries[0]?.body));
 const LEAF = { shape: "box", size: [1, 2, 0.1] };
-const mk = (id: string, components: any) => { const r = W.call("create", { id, components }); if (!r.ok) throw new Error(`create ${id}: ${JSON.stringify(r.refused)}`); return r; };
+const mk = (id: string, components: any, part = false) => { const r = W.call("create", { id, components, ...(part ? { part: true } : {}) }); if (!r.ok) throw new Error(`create ${id}: ${JSON.stringify(r.refused)}`); return r; };
 const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
-// the door: an empty at its hinge line, with the leaf as a piece 0.5 m along its +X
+// the door: an empty at its hinge line, with the leaf as a part 0.5 m along its +X
 mk("door", { transform: T([0, 0, -5]), label: "door", openable: {} });
-mk("door-leaf", { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: "door", piece: true } });
+mk("door-leaf", { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: "door" } }, true);
 // cargo: a cup riding a tray that opens (a lid), with no action of its own
 mk("tray", { transform: T([6, 0, -5]), mesh: { shape: "box", size: [1, 0.8, 1] }, openable: {} });
 mk("cup", { transform: T([0, 0.8, 0]), mesh: { shape: "box", size: [0.1, 0.1, 0.1] }, parent: { to: "tray" } });
@@ -27,24 +27,25 @@ const st = () => W.state();
 const c = (id: string) => st().entities[id]?.c;
 
 console.log("\nthe mark");
-check("the leaf's piece mark is stored on its parent component", c("door-leaf")?.parent?.piece === true, JSON.stringify(c("door-leaf")?.parent));
-check("thingOf: the leaf is part of the door; the door, the cup and the tray are their own things",
-  thingIn(st(), "door-leaf") === "door" && thingIn(st(), "door") === "door" && thingIn(st(), "cup") === "cup" && thingIn(st(), "tray") === "tray");
+check("the mark is on the root: the door and the tray carry object-root, and so does the cup made on the tray; the leaf made as a part doesn't",
+  !!c("door")?.["object-root"] && !!c("tray")?.["object-root"] && !!c("cup")?.["object-root"] && c("door-leaf")?.["object-root"] === undefined, JSON.stringify([c("door"), c("door-leaf")]));
+check("objectOf: the leaf belongs to the door; the door, the cup and the tray are objects of their own",
+  objectIn(st(), "door-leaf") === "door" && objectIn(st(), "door") === "door" && objectIn(st(), "cup") === "cup" && objectIn(st(), "tray") === "tray");
 
-console.log("\nbuild mode's click (pieces.js clickPick, as client/lib/edit/build.js calls it)");
-const pickOn = (hit: string, sel: string | null) => clickPick(hit, sel, (k: string) => thingIn(st(), k));
+console.log("\nbuild mode's click (objects.js clickPick, as client/lib/edit/build.js calls it)");
+const pickOn = (hit: string, sel: string | null) => clickPick(hit, sel, (k: string) => objectIn(st(), k));
 check("a first click on the leaf selects the door", pickOn("door-leaf", null) === "door" && pickOn("door-leaf", "tray") === "door");
 check("clicked again, with the door selected, it selects the leaf; and the leaf stays picked", pickOn("door-leaf", "door") === "door-leaf" && pickOn("door-leaf", "door-leaf") === "door-leaf");
-check("control: a click on cargo selects the cargo", pickOn("cup", null) === "cup");
+check("control: a click on the cup on the tray selects the cup: its own root is the nearest", pickOn("cup", null) === "cup");
 
-console.log("\nR1: what starts at a piece goes to its thing");
+console.log("\nR1: what starts at a part goes to its object");
 const used = W.call("use", { id: "door-leaf", action: "open" });
 check("use on the leaf opens the door", used.ok && c("door")?.openable?.open === true, JSON.stringify(used.refused ?? c("door")?.openable));
 W.call("use", { id: "door", action: "open" });   // shut again (a toggle)
 const cupUse = W.call("use", { id: "cup", action: "open" });
-check("control: use on cargo doesn't climb to the tray it rides (it offers nothing of its own)", !cupUse.ok && c("tray")?.openable?.open !== true, JSON.stringify(cupUse.refused?.code));
+check("control: use on the cup doesn't climb to the tray it rides (it offers nothing of its own)", !cupUse.ok && c("tray")?.openable?.open !== true, JSON.stringify(cupUse.refused?.code));
 
-console.log("\nR2: a thing's shape reads down through its pieces");
+console.log("\nR2: an object's shape reads down through its parts");
 const m = W.call("measure", { id: "door" });
 check("measure on the door gives the leaf's box", m.ok && Math.abs(m.bounds?.min[0] - 0) < 1e-6 && Math.abs(m.bounds?.max[0] - 1) < 1e-6 && Math.abs(m.bounds?.max[1] - 2) < 1e-6, JSON.stringify(m.bounds ?? m.refused));
 const onDoor = W.call("place", { id: "crate", on: "door" });
@@ -52,41 +53,41 @@ const crateY = st().entities.crate?.c.transform?.pos?.[1];
 check("place on the door sets the crate on the leaf's top", onDoor.ok && Math.abs(crateY - 2) < 0.05, JSON.stringify(onDoor.refused ?? crateY));
 const look = W.call("look", {});
 const rows = (look.things ?? []).map((t: any) => t.id);
-check("look shows the door once and the leaf not as a thing of its own", rows.includes("door") && !rows.includes("door-leaf"), JSON.stringify(rows));
-check("control: look still shows the cup on the tray as its own thing", rows.includes("cup"), JSON.stringify(rows));
+check("look shows the door once, and the leaf not as an object of its own", rows.includes("door") && !rows.includes("door-leaf"), JSON.stringify(rows));
+check("control: look still shows the cup on the tray as its own object", rows.includes("cup"), JSON.stringify(rows));
 
-// a lantern you can pick up, its glass a piece; the owner's body stands beside it
+// a lantern you can pick up, its glass a part; the owner's body stands beside it
 mk("lantern", { transform: T([3, 0, -2]), grabbable: {} });
-mk("lantern-glass", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.2, 0.3, 0.2] }, parent: { to: "lantern", piece: true } });
+mk("lantern-glass", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.2, 0.3, 0.2] }, parent: { to: "lantern" } }, true);
 W.call("arrive", {}); W.call("move", { to: [3, 0, -1.5] });
 const g = W.call("grab", { id: "lantern-glass" });
 const holds = W.world().presence.holds;
 check("grab on the glass picks up the lantern", g.ok && holds.lantern?.by === W.owner && !holds["lantern-glass"], JSON.stringify(g.refused ?? Object.keys(holds)));
 W.call("drop", { id: "lantern" });
 
-// a frame, and a swing that hangs from it: its root at the tie, its seat a piece below
+// a frame, and a swing that hangs from it: its root at the tie, its seat a part below
 mk("frame", { transform: T([10, 0, -10]), mesh: { shape: "box", size: [2, 2.5, 0.2] } });
 mk("swing", { transform: T([20, 2.5, -10]) });
-mk("swing-seat", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] }, parent: { to: "swing", piece: true } });
+mk("swing-seat", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] }, parent: { to: "swing" } }, true);
 const hung = W.call("place", { id: "crate", hang: "swing", height: 0.5 });
 const crateAt = () => W.call("inspect", { id: "crate" }).world?.pos;
 check("hang below a thing with no geometry of its own hangs below its seat: its hinge at the seat's underside (2.5 m), its box at 0.5 m",
   hung.ok && Math.abs(crateAt()?.[1] - 2.5) < 1e-3 && Math.abs(W.call("measure", { id: "crate" }).bounds?.min[1] - 0.5) < 1e-3, JSON.stringify([hung.refused ?? null, crateAt(), W.call("measure", { id: "crate" }).bounds]));
 
 console.log("\nlint");
-mk("bad-leaf", { transform: T([1, 0, 0]), mesh: LEAF, reactions: { knock: { kind: "script", script: "knock" } }, parent: { to: "frame", piece: true } });
+mk("bad-leaf", { transform: T([1, 0, 0]), mesh: LEAF, reactions: { knock: { kind: "script", script: "knock" } }, parent: { to: "frame" } }, true);
 mk("ball", { transform: T([-10, 0, -10]), mesh: { shape: "sphere", size: [0.3, 0.3, 0.3] }, physics: { kind: "dynamic" } });
-mk("ball-skin", { transform: T([0, 0, 0]), mesh: { shape: "sphere", size: [0.31, 0.31, 0.31] }, parent: { to: "ball", piece: true } });
+mk("ball-skin", { transform: T([0, 0, 0]), mesh: { shape: "sphere", size: [0.31, 0.31, 0.31] }, parent: { to: "ball" } }, true);
 const lint = W.call("lint", {}).warnings ?? [];
-const acts = lint.find((x: any) => x.kind === "piece-acts");
-check("lint names a piece's reactions as never acting, and the thing they'd go to", acts?.id === "bad-leaf" && acts.thing === "frame" && acts.comps?.includes("reactions"), JSON.stringify(acts ?? lint));
-check("lint names a dynamic thing with pieces (no compound shapes yet)", lint.some((x: any) => x.kind === "dynamic-pieces" && x.id === "ball"), JSON.stringify(lint.map((x: any) => x.kind)));
+const acts = lint.find((x: any) => x.kind === "part-acts");
+check("lint names a part's reactions as never acting, and the object they'd go to", acts?.id === "bad-leaf" && acts.object === "frame" && acts.comps?.includes("reactions"), JSON.stringify(acts ?? lint));
+check("lint names a dynamic object with parts (no compound shapes yet)", lint.some((x: any) => x.kind === "dynamic-parts" && x.id === "ball"), JSON.stringify(lint.map((x: any) => x.kind)));
 // the swing stands 2.5 m up with nothing under it: lint says so of the swing, measured by its seat, not of the seat
-check("lint says a thing with pieces floats, by its pieces' box, and not its piece", lint.some((x: any) => x.kind === "floating" && x.id === "swing") && !lint.some((x: any) => ["floating", "sunk"].includes(x.kind) && x.id === "swing-seat"),
+check("lint says an object with parts floats, by its parts' box, and not its part", lint.some((x: any) => x.kind === "floating" && x.id === "swing") && !lint.some((x: any) => ["floating", "sunk"].includes(x.kind) && x.id === "swing-seat"),
   JSON.stringify(lint.filter((x: any) => ["floating", "sunk"].includes(x.kind)).map((x: any) => x.id)));
-check("control: lint says nothing of the door's plain leaf, or the cup", !lint.some((x: any) => ["piece-acts", "dynamic-pieces"].includes(x.kind) && ["door-leaf", "door", "cup", "tray"].includes(x.id)));
+check("control: lint says nothing of the door's plain leaf, or the cup", !lint.some((x: any) => ["part-acts", "dynamic-parts"].includes(x.kind) && ["door-leaf", "door", "cup", "tray"].includes(x.id)));
 
-console.log("\nset origin here (pieces.js originPlan): the thing keeps its id and everything stays where it is");
+console.log("\nset origin here (objects.js originPlan): the object keeps its id and everything stays where it is");
 const OPm: any = await import("../../shared/requests.js");
 const { editOps } = await import("../../shared/editschema.js");
 const kidsOf = (id: string) => Object.keys(st().entities).filter((k) => st().entities[k].c.parent?.to === id).map((k) => [k, st().entities[k].c]);
@@ -97,25 +98,25 @@ const signAt = () => W.call("inspect", { id: "gate-sign" }).world?.pos;
 const before = { gate: wpos("gate"), sign: signAt() };
 const so = OPm.setOrigin("gate", st().entities.gate.c, kidsOf("gate"), [-0.5, 0, 0]);
 const sent = so.request ? W.send(so.request) : null;
-const body = Object.keys(st().entities).find((k) => st().entities[k].c.parent?.to === "gate" && st().entities[k].c.parent.piece === true);
+const body = Object.keys(st().entities).find((k) => st().entities[k].c.parent?.to === "gate" && st().entities[k].c["object-root"] === undefined);
 const near3 = (a: number[] | undefined, b: number[] | undefined) => !!a && !!b && a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
-check("one gesture: the gate's mesh moves to a new piece, its pivot goes, and it keeps its id, label and openable",
+check("one gesture: the gate's mesh moves to a new part (no root of its own), its pivot goes, and it keeps its id, label and openable",
   !!sent?.ok && !!body && !!st().entities[body].c.mesh && !st().entities.gate.c.mesh && !st().entities.gate.c.pivot && st().entities.gate.c.openable && st().entities.gate.c.label === "gate",
   JSON.stringify(sent?.refused ?? so.refused ?? null));
-check("…and nothing moves in the world: its shape (now its piece's) and its sign stand where they did", near3(wpos("gate")?.min, before.gate?.min) && near3(wpos("gate")?.max, before.gate?.max) && near3(signAt(), before.sign),
+check("…and nothing moves in the world: its shape (now its part's) and its sign stand where they did", near3(wpos("gate")?.min, before.gate?.min) && near3(wpos("gate")?.max, before.gate?.max) && near3(signAt(), before.sign),
   JSON.stringify([before, wpos("gate"), signAt()]));
 const t2 = st().entities.gate.c.transform;
-// (to within 3 mm: the shift is chosen on the millimetre grid of both frames, pieces.js snapShift)
+// (to within 3 mm: the shift is chosen on the millimetre grid of both frames, objects.js snapShift)
 check("…its origin is where the old -X edge was, turned and scaled as the gate is: 0.5 × 2 m along its turned x", [-15 - Math.cos(0.6) * 1, 0, 5 + Math.sin(0.6) * 1].every((v, i) => Math.abs(v - t2.pos[i]) < 3e-3), JSON.stringify(t2.pos));
 const again = OPm.setOrigin("gate", st().entities.gate.c, kidsOf("gate"), [0.25, 0, 0]);
 W.send(again.request);
-check("set again: no second piece; the piece and the sign shift instead", kidsOf("gate").filter(([, c]: any) => c.parent.piece === true).length === 1 && near3(wpos("gate")?.min, before.gate?.min) && near3(signAt(), before.sign),
+check("set again: no second part; the part and the sign shift instead", kidsOf("gate").filter(([, c]: any) => c["object-root"] === undefined).length === 1 && near3(wpos("gate")?.min, before.gate?.min) && near3(signAt(), before.sign),
   JSON.stringify(kidsOf("gate").map(([k]: any) => k)));
 check("a dynamic thing's origin can't move yet: it says why, and the caller keeps a pivot", /dynamic/.test(OPm.setOrigin("ball", st().entities.ball.c, kidsOf("ball"), [0, 0.1, 0]).refused ?? ""));
 // the openable's hinge buttons (the Inspector's planner, editschema.editOps) write the same gesture
 mk("hatch", { transform: T([-15, 0, 15]), mesh: { shape: "box", size: [1, 0.1, 1] }, openable: {} });
 const v = W.view();
-const ed = editOps(v.entities.hatch, "hatch", { "openable.hingeL": true }, { world: v.entities, box: [[-0.5, 0, -0.5], [0.5, 0.1, 0.5]], pieces: true });   // this world declares pieces
+const ed = editOps(v.entities.hatch, "hatch", { "openable.hingeL": true }, { world: v.entities, box: [[-0.5, 0, -0.5], [0.5, 0.1, 0.5]], objects: true });   // this world declares object roots
 const hb = ed.ops?.[0] ? W.send(ed.ops[0]) : null;
 check("the hinge-on-its-left-edge button moves the hatch's origin to that edge, not a pivot", !!hb?.ok && !st().entities.hatch.c.pivot && Math.abs(st().entities.hatch.c.transform.pos[0] + 15.5) < 1e-6,
   JSON.stringify([ed.errors, hb?.refused, st().entities.hatch.c.transform?.pos, st().entities.hatch.c.pivot]));
@@ -123,29 +124,31 @@ check("the hinge-on-its-left-edge button moves the hatch's origin to that edge, 
 mk("beam", { transform: T([10, 2.5, -14]), mesh: { shape: "box", size: [2, 0.2, 0.2] } });
 mk("seat2", { transform: T([25, 0, -12]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] }, motion: { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 2.4 } });
 const hs = W.call("place", { id: "seat2", hang: "beam", height: 0.5 });
-const sb = kidsOf("seat2").find(([, c]: any) => c.parent.piece === true);
+const sb = kidsOf("seat2").find(([, c]: any) => c["object-root"] === undefined);
 const seatBox = wpos("seat2");
-check("hang under a beam puts the seat's origin at the beam's underside, its mesh a piece below, and writes no pivot",
+check("hang under a beam puts the seat's origin at the beam's underside, its mesh a part below, and writes no pivot",
   hs.ok && !!sb && !st().entities.seat2.c.pivot && !st().entities.seat2.c.mesh && Math.abs(W.call("inspect", { id: "seat2" }).world.pos[1] - (W.call("measure", { id: "beam" }).bounds.min[1])) < 1e-3 && Math.abs(seatBox?.min[1] - 0.5) < 0.05,
   JSON.stringify([hs.refused ?? hs.notes?.find((n: any) => n.hinge), W.call("inspect", { id: "seat2" }).world?.pos, seatBox]));
 
 const placedNote = hs.notes?.find((x: any) => x.placed)?.placed;
 check("…and its placed note says where it stands now, its new origin", near3(placedNote?.pos, W.call("inspect", { id: "seat2" }).world?.pos), JSON.stringify([placedNote, W.call("inspect", { id: "seat2" }).world?.pos]));
 const moved = W.call("place", { id: "seat2", at: [15, -18] });
-check("a thing whose origin moved is still placed by its shape: the seat's piece lands on the ground", moved.ok && Math.abs(wpos("seat2")?.min[1]) < 1e-3, JSON.stringify(moved.refused ?? wpos("seat2")));
+check("an object whose origin moved is still placed by its shape: the seat's part lands on the ground", moved.ok && Math.abs(wpos("seat2")?.min[1]) < 1e-3, JSON.stringify(moved.refused ?? wpos("seat2")));
 
-console.log("\ntree operations walk down from the thing (controls)");
+console.log("\ntree operations walk down from the object's root");
 const pub = W.call("publish", { from: "door", name: "door" });
 const rec: any = pub.ok ? W.getBlob(pub.notes?.find((n: any) => n.record)?.record) : null;
 const leafPart = rec?.parts?.find((p: any) => p.components?.mesh);
-check("publish from the door carries the leaf, still a piece", !!leafPart && leafPart.components.parent?.piece === true, JSON.stringify(rec?.parts?.map((p: any) => p.components?.parent ?? null)));
+check("publish from the door carries the leaf, still a part (only the door's record has a root)", !!leafPart && leafPart.components["object-root"] === undefined && rec.parts.filter((p: any) => p.components?.["object-root"]).length === 1,
+  JSON.stringify(rec?.parts?.map((p: any) => [p.components?.parent ?? null, p.components?.["object-root"] ?? null])));
 const dup = W.call("create", { from: "door", at: { pos: [0, 0, -10], yaw: 0 } });
-const copy = Object.entries(st().entities).find(([k, e]: any) => k !== "door-leaf" && e.c.parent?.piece === true && e.c.parent.to !== "door");
-check("a duplicate of the door has its own leaf, a piece of the copy", dup.ok && !!copy, JSON.stringify(dup.refused ?? null));
+const dupTop = Object.keys(st().entities).find((k) => st().entities[k].c["copy-of"] === undefined && k !== "door" && st().entities[k].c.label === "door");
+const copy = Object.entries(st().entities).find(([k, e]: any) => k !== "door-leaf" && e.c.parent?.to === dupTop && e.c["object-root"] === undefined);
+check("a duplicate of the door is an object of its own (its top has a root) with its own leaf, a part of the copy", dup.ok && !!dupTop && !!st().entities[dupTop].c["object-root"] && !!copy, JSON.stringify(dup.refused ?? dupTop ?? null));
 W.call("delete", { id: "door" });
 check("delete the door: the leaf goes with it", !st().entities.door && !st().entities["door-leaf"]);
 
-console.log("\nevery reader of a thing goes through one helper: its shape (spatial.js thing*), its name (pieces.js thingName), its frame (componentspec frame)");
+console.log("\nevery reader of an object goes through one helper: its shape (spatial.js object*), its name (objects.js objectName), its frame (componentspec frame)");
 const fsm = await import("node:fs"); const pth = await import("node:path");
 const ROOT = pth.resolve(import.meta.dir, "../..");
 const filesIn = (dir: string, exts: RegExp): string[] => fsm.readdirSync(pth.join(ROOT, dir), { withFileTypes: true }).flatMap((d: any) =>
@@ -158,89 +161,89 @@ const unexplained = (files: string[], re: RegExp, ok: [string, string, string][]
 const SHAPE_OK: [string, string, string][] = [
   ["shared/protocol/authority/math.js", "", "the per-entity primitives themselves"],
   ["shared/protocol/authority/catalogue.js", "", "where a model's measurement is defined"],
-  ["shared/protocol/authority/spatial.js", "", "the index (one record per entity) and the thing helpers built on it"],
+  ["shared/protocol/authority/spatial.js", "", "the index (one record per entity) and the object helpers built on it"],
   ["shared/protocol/authority/physics.js", "const q = ix.rec.get(id).q", "a step's broad phase walks what the index filed"],
-  ["shared/protocol/authority/occupants.js", "ownAabb(st, k)", "it unions every member of a family, pieces included"],
-  ["shared/protocol/authority/followups.js", "ix.rec.get(p)", "lint reads each part of the thing it judges"],
-  ["shared/protocol/authority/followups.js", "const go = ix.rec.get(o)", "an overlap is found per filed entity, and named by its thing"],
-  ["shared/protocol/authority/writes.js", "ixb.rec.get(g)", "a delete reads each deleted entity's surfaces, pieces among them"],
+  ["shared/protocol/authority/occupants.js", "ownAabb(st, k)", "it unions every member of a family, parts included"],
+  ["shared/protocol/authority/followups.js", "ix.rec.get(p)", "lint reads each part of the object it judges"],
+  ["shared/protocol/authority/followups.js", "const go = ix.rec.get(o)", "an overlap is found per filed entity, and named by its object"],
+  ["shared/protocol/authority/writes.js", "ixb.rec.get(g)", "a delete reads each deleted entity's surfaces, parts among them"],
   ["shared/protocol/authority/writes.js", "const q = ix.rec.get(id).q", "the place search walks what the index filed"],
   ["shared/protocol/authority/drive.js", "geoOf(st, k)", "a hull sweeps what the index filed"],
 ];
 const shapeFiles = ["shared/protocol/authority.js", ...filesIn("shared/protocol/authority", /\.js$/)];
 const strayShape = unexplained(shapeFiles, /\b(ownAabb|ownObbs|ownSurfaces|ownSolids|ownHits|geomE|geoOf)\(|\.rec\.get\(/, SHAPE_OK);
-check("SH1 every read of one entity's own geometry in the authority is the index's, or says why it isn't a thing's shape", shapeFiles.length > 20 && !strayShape.length, JSON.stringify(strayShape));
-// a name built from a label and a model: pieces.js thingName / drawnModel, or an entity's own row (said why)
+check("SH1 every read of one entity's own geometry in the authority is the index's, or says why it isn't an object's shape", shapeFiles.length > 20 && !strayShape.length, JSON.stringify(strayShape));
+// a name built from a label and a model: objects.js objectName / drawnModel, or an entity's own row (said why)
 const NAME_OK: [string, string, string][] = [
-  ["mcpl/tools.ts", "return `[${ag.handle(e.id)}]${c.label", "a hierarchy row is one entity, and a piece has its own row"],
+  ["mcpl/tools.ts", "return `[${ag.handle(e.id)}]${c.label", "a hierarchy row is one entity, and a part has its own row"],
   ["mcpl/tools.ts", "const hit = (e: any) =>", "the hierarchy's search matches each entity's row"],
   ["shared/protocol/sandbox.js", "slug(isEido(comps.model)", "a new id's slug, from the components being created"],
 ];
 const nameFiles = [...filesIn("shared", /\.js$/), ...filesIn("client/lib", /\.js$/), ...filesIn("mcpl", /\.ts$/)];
 const strayName = unexplained(nameFiles, /\.label\b.*(modelName\(|modelOf\(|modelWord\(|\.model\b)|(modelName\(|modelOf\(|modelWord\(|\.model\b).*\.label\b/, NAME_OK,
-  (l) => /thingName|drawnModel|nameIn\(/.test(l));
-check("NM1 every name built from a label and a model comes from pieces.js thingName or drawnModel, or is one entity's own row", nameFiles.length > 100 && !strayName.length, JSON.stringify(strayName));
+  (l) => /objectName|drawnModel|nameIn\(/.test(l));
+check("NM1 every name built from a label and a model comes from objects.js objectName or drawnModel, or is one entity's own row", nameFiles.length > 100 && !strayName.length, JSON.stringify(strayName));
 
-const piece = ([, c]: any) => c.parent?.piece === true;
+const isPartRec = ([, c]: any) => c["object-root"] === undefined;   // a child with no root of its own is a part
 const go = (to: number[]) => W.call("move", { to, teleport: true });
-// support: a book on a tray whose top is a piece
+// support: a book on a tray whose top is a part
 mk("tray-p", { transform: T([-6, 0, 10]), grabbable: {} });
-mk("tray-p-body", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.6, 0.1, 0.4] }, parent: { to: "tray-p", piece: true } });
+mk("tray-p-body", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.6, 0.1, 0.4] }, parent: { to: "tray-p" } }, true);
 mk("book-p", { transform: T([-6.1, 0.1, 10]), mesh: { shape: "box", size: [0.1, 0.05, 0.1] } });
-// a lamp built of pieces (a base plate and a post), standing on the tray, and its twin on a table
+// a lamp built of parts (a base plate and a post), standing on the tray, and its twin on a table
 const lamp = (id: string, at: number[]) => { mk(id, { transform: T(at) });
-  mk(`${id}-base`, { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.1, 0.05, 0.1] }, parent: { to: id, piece: true } });
-  mk(`${id}-post`, { transform: T([0, 0.05, 0]), mesh: { shape: "box", size: [0.05, 0.2, 0.05] }, parent: { to: id, piece: true } }); };
+  mk(`${id}-base`, { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.1, 0.05, 0.1] }, parent: { to: id } }, true);
+  mk(`${id}-post`, { transform: T([0, 0.05, 0]), mesh: { shape: "box", size: [0.05, 0.2, 0.05] }, parent: { to: id } }, true); };
 lamp("lamp-q", [-5.85, 0.1, 10]);
 go([-5.7, 0, 10.4]);
 const gt = W.call("grab", { id: "tray-p" });
-check("what rests on a piece rests on its thing: picking up the tray sets the book and the lamp on it down", gt.ok && Math.abs(c("book-p")?.transform.pos[1]) < 1e-3 && Math.abs(c("lamp-q")?.transform.pos[1]) < 1e-3
+check("what rests on a part rests on its object: picking up the tray sets the book and the lamp on it down", gt.ok && Math.abs(c("book-p")?.transform.pos[1]) < 1e-3 && Math.abs(c("lamp-q")?.transform.pos[1]) < 1e-3
   && (gt.notes ?? []).some((n: any) => n.setDown?.includes("book-p") && n.setDown.includes("lamp-q")), JSON.stringify([gt.refused, c("book-p")?.transform.pos, c("lamp-q")?.transform.pos, gt.notes]));
 mk("table-d", { transform: T([-10, 0, 9]), mesh: { shape: "box", size: [1, 0.8, 1] } }); lamp("lamp-d", [-10, 0.8, 9]);
 const dt = W.call("delete", { id: "table-d" });
-check("a thing whose shape is its pieces stood on what was deleted: it is set down whole, onto the ground", dt.ok && Math.abs(c("lamp-d")?.transform.pos[1]) < 1e-3, JSON.stringify([dt.refused, dt.notes, c("lamp-d")?.transform.pos]));
+check("an object whose shape is its parts stood on what was deleted: it is set down whole, onto the ground", dt.ok && Math.abs(c("lamp-d")?.transform.pos[1]) < 1e-3, JSON.stringify([dt.refused, dt.notes, c("lamp-d")?.transform.pos]));
 W.call("drop", { id: "tray-p" });
 // put: a lantern whose origin is its handle, 0.4 m above its glass
 mk("lantern2", { transform: T([-3, 0.4, 10]), grabbable: {} });
-mk("lantern2-glass", { transform: T([0, -0.4, 0]), mesh: { shape: "box", size: [0.2, 0.3, 0.2] }, parent: { to: "lantern2", piece: true } });
+mk("lantern2-glass", { transform: T([0, -0.4, 0]), mesh: { shape: "box", size: [0.2, 0.3, 0.2] }, parent: { to: "lantern2" } }, true);
 go([-2.7, 0, 10.4]); W.call("grab", { id: "lantern2" });
 const pt = W.call("put", { id: "lantern2" });
 check("put sets a thing down by its shape, wherever its origin is: the lantern's glass lands on the ground", pt.ok && Math.abs(W.call("measure", { id: "lantern2" }).bounds?.min[1]) < 1e-3,
   JSON.stringify([pt.refused, W.call("measure", { id: "lantern2" }).bounds]));
 // grab's reach: the glass 1.36 m from the hand, the lantern's origin 1.77 m (range 1.5)
 mk("lantern3", { transform: T([0, 2.4, 10]), grabbable: {} });
-mk("lantern3-glass", { transform: T([0, -2.4, 0]), mesh: { shape: "box", size: [0.2, 0.3, 0.2] }, parent: { to: "lantern3", piece: true } });
+mk("lantern3-glass", { transform: T([0, -2.4, 0]), mesh: { shape: "box", size: [0.2, 0.3, 0.2] }, parent: { to: "lantern3" } }, true);
 go([1.2, 0, 10]);
 const g3 = W.call("grab", { id: "lantern3" });
 check("grab reaches a thing by its shape: its glass is in reach, though its origin isn't", g3.ok, JSON.stringify(g3.refused ?? null));
 if (g3.ok) W.call("drop", { id: "lantern3" });
-// beside, against and near a thing whose shape is all its pieces' (the door's twin, its leaf 0.5 m along +X: x 3.5–4.5)
+// beside, against and near an object whose shape is all its parts' (the door's twin, its leaf 0.5 m along +X: x 3.5–4.5)
 mk("door2", { transform: T([3.5, 0, 13]) });
-mk("door2-leaf", { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: "door2", piece: true } });
+mk("door2-leaf", { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: "door2" } }, true);
 for (const k of ["b-beside", "b-against", "b-near"]) mk(k, { transform: T([8, 0, 18]), mesh: { shape: "box", size: [0.2, 0.2, 0.2] } });
 const bx = (id: string) => W.call("measure", { id }).bounds;
 const overlapsDoor = (id: string) => { const a = bx(id), b = bx("door2"); return !!a && !!b && [0, 1, 2].every((i) => a.min[i] < b.max[i] - 1e-3 && b.min[i] < a.max[i] - 1e-3); };
 const pb = W.call("place", { id: "b-beside", beside: "door2" }), pa = W.call("place", { id: "b-against", against: "door2" }), pn = W.call("place", { id: "b-near", near: "door2" });
 const fromDoor = (id: string) => { const a = bx(id), b = bx("door2"); return a && b ? Math.hypot((a.min[0] + a.max[0] - b.min[0] - b.max[0]) / 2, (a.min[2] + a.max[2] - b.min[2] - b.max[2]) / 2) : 0; };
-check("beside, against and near measure the thing by its pieces: each lands clear of the leaf, beside it, and near it by the leaf's size",
+check("beside, against and near measure the object by its parts: each lands clear of the leaf, beside it, and near it by the leaf's size",
   pb.ok && pa.ok && pn.ok && !["b-beside", "b-against", "b-near"].some(overlapsDoor) && bx("b-beside")?.min[0] > 4.5 - 1e-3 && fromDoor("b-near") > 0.85,
   JSON.stringify([pb.refused, pa.refused, pn.refused, bx("b-beside"), bx("b-against"), bx("b-near")]));
-// a cup riding a table whose origin moves, then whose piece is reshaped
+// a cup riding a table whose origin moves, then whose part is reshaped
 mk("table-p", { transform: T([7, 0, 10]), mesh: { shape: "box", size: [1, 0.8, 1] } });
 mk("cup-p", { transform: T([0, 0.8, 0]), mesh: { shape: "box", size: [0.1, 0.1, 0.1] }, physics: { kind: "dynamic" }, parent: { to: "table-p" } });
 const cupW = () => W.call("inspect", { id: "cup-p" }).world?.pos;
 const so2 = W.send(OPm.setOrigin("table-p", c("table-p"), kidsOf("table-p"), [0.5, 0, 0]).request);
 check("moving a table's origin leaves the cup riding it where it was, still its cargo", !!so2.ok && c("cup-p")?.parent?.to === "table-p" && near3(cupW(), [7, 0.8, 10]),
   JSON.stringify([so2.refused, so2.notes, c("cup-p")?.parent, cupW()]));
-const tb = kidsOf("table-p").find(piece)?.[0] as string;
+const tb = kidsOf("table-p").find(isPartRec)?.[0] as string;
 W.call("set", { id: tb, component: "mesh", value: { shape: "box", size: [1, 1.2, 1] } });
-check("reshaping the table's piece reshapes the table: the cup is set down onto its new top", Math.abs(cupW()?.[1] - 1.2) < 1e-3 && c("cup-p")?.parent?.to === "table-p", JSON.stringify(cupW()));
-// its name, after its model moved to a piece
+check("reshaping the table's part reshapes the table: the cup is set down onto its new top", Math.abs(cupW()?.[1] - 1.2) < 1e-3 && c("cup-p")?.parent?.to === "table-p", JSON.stringify(cupW()));
+// its name, after its model moved to a part
 mk("box-n", { model: "crate", transform: T([10, 0, 10]) });
 const nameOf = (id: string) => (W.call("look", { limit: 400 }).things ?? []).find((t: any) => t.id === id)?.name;
 const n0 = nameOf("box-n");
 W.send(OPm.setOrigin("box-n", c("box-n"), kidsOf("box-n"), [0.2, 0, 0]).request);
-check("a thing whose model moved to its piece is still called by that model's name", !!n0 && n0 !== "box-n" && !c("box-n")?.model && nameOf("box-n") === n0, JSON.stringify([n0, nameOf("box-n")]));
+check("an object whose model moved to its part is still called by that model's name", !!n0 && n0 !== "box-n" && !c("box-n")?.model && nameOf("box-n") === n0, JSON.stringify([n0, nameOf("box-n")]));
 // own-frame fields (componentspec frame): a ladder's climb route, its place, its grip
 mk("ladder", { transform: T([13, 0, 10]), mesh: { shape: "box", size: [0.5, 3, 0.1] }, climb: { points: [[0, 0, 0.3], [0, 3, 0.3]] }, places: { foot: { at: [0, 0, 0.6] } }, grabbable: { grips: { rung: { pos: [0, 1, 0] } } } });
 const inWorld = () => { const o = W.call("inspect", { id: "ladder" }).world.pos, L = c("ladder"); const w = (p: number[]) => p.map((v, i) => r6(v + o[i]));
@@ -249,7 +252,7 @@ const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
 const l0 = inWorld(); const sl = W.send(OPm.setOrigin("ladder", c("ladder"), kidsOf("ladder"), [0.25, 0, 0]).request);
 check("its climb route, its places and its grips are in its own frame: they move with its origin, so they stay where they were", !!sl.ok && c("ladder").transform.pos[0] === 13.25 && inWorld() === l0, JSON.stringify([sl.refused, l0, inWorld()]));
 // what set origin can't carry yet, each said plainly (the caller keeps a pivot)
-const { originPlan } = await import("../../shared/protocol/pieces.js");
+const { originPlan } = await import("../../shared/protocol/objects.js");
 const R0 = { transform: T([0, 0, 0]), mesh: LEAF };
 const CANT: [string, any, any[], RegExp][] = [
   ["dynamic", { ...R0, physics: { kind: "dynamic" } }, [], /dynamic/], ["an orbit", { ...R0, motion: { type: "orbit" } }, [], /an orbit/],
@@ -261,13 +264,13 @@ const CANT: [string, any, any[], RegExp][] = [
 const wrong = CANT.filter(([, rec, kids, re]) => !re.test(originPlan(rec, kids, [0.5, 0, 0]).refused ?? "")).map(([n]) => n);
 check(`set origin refuses what it can't carry yet, and says why: ${CANT.map(([n]) => n).join(", ")}`, !wrong.length && !originPlan(R0, [], [0.5, 0, 0]).refused, JSON.stringify(wrong));
 const fan = originPlan({ ...R0, model: "fan", "motion:blade": { type: "spin", axis: [0, 1, 0], degPerSec: 30, part: "blade" } }, [], [0.5, 0, 0]);
-check("a part's keyed motion (motion:<slot>) goes to the piece with the model it moves", !fan.refused && !!fan.body?.["motion:blade"] && fan.drop.includes("motion:blade"), JSON.stringify(fan));
+check("a model part's keyed motion (motion:<slot>) goes to the body part with the model it moves", !fan.refused && !!fan.body?.["motion:blade"] && fan.drop.includes("motion:blade"), JSON.stringify(fan));
 // a static thing's collision shape in the physics engine
 const { engineViewM } = await import("../../shared/protocol/simlayer.js");
 mk("crate-s", { transform: T([16, 0, 10]), mesh: { shape: "box", size: [1, 1, 1] }, physics: { kind: "static" } });
-const engAt = () => Object.entries(engineViewM(st(), {}).entities).filter(([k]) => thingIn(st(), k) === "crate-s").map(([, v]: any) => v.pos);
+const engAt = () => Object.entries(engineViewM(st(), {}).entities).filter(([k]) => objectIn(st(), k) === "crate-s").map(([, v]: any) => v.pos);
 const e0 = engAt(); W.send(OPm.setOrigin("crate-s", c("crate-s"), kidsOf("crate-s"), [0.5, 0, 0]).request);
-check("a static thing keeps its collision shape where it was: its physics goes to the piece with its mesh", e0.length === 1 && engAt().length === 1 && near3(engAt()[0], e0[0]), JSON.stringify([e0, engAt()]));
+check("a static thing keeps its collision shape where it was: its physics goes to the part with its mesh", e0.length === 1 && engAt().length === 1 && near3(engAt()[0], e0[0]), JSON.stringify([e0, engAt()]));
 // the millimetre: an unturned thing at scale 2, and a turned one, each with its origin moved the same way six times
 const creep = (id: string, tr: any) => { mk(id, { transform: tr, mesh: { shape: "box", size: [1, 2, 0.1] } }); const g0 = wpos(id);
   for (let k = 0; k < 6; k++) W.send(OPm.setOrigin(id, c(id), kidsOf(id), [0.3337, 0, 0.0411]).request);
@@ -284,7 +287,7 @@ const sorted = (v: any): any => (Array.isArray(v) ? v.map(sorted) : v && typeof 
 const fam3 = () => JSON.stringify(sorted(Object.fromEntries(Object.keys(st().entities).filter((k) => k === "gate3" || st().entities[k].c.parent?.to === "gate3").map((k) => [k, st().entities[k].c]))));
 const s0 = fam3(); const o3 = W.send(OPm.setOrigin("gate3", c("gate3"), kidsOf("gate3"), [-0.5, 0, 0]).request);
 const u3 = W.call("undo", {});
-check("control: undone with nobody in between, it comes back exactly: one record, its piece gone", !!o3.ok && u3.ok && fam3() === s0, JSON.stringify([o3.refused, u3.refused]));
+check("control: undone with nobody in between, it comes back exactly: one record, its part gone", !!o3.ok && u3.ok && fam3() === s0, JSON.stringify([o3.refused, u3.refused]));
 const o4 = W.send(OPm.setOrigin("gate3", c("gate3"), kidsOf("gate3"), [-0.5, 0, 0]).request);
 W.call("set", { id: "gate3", component: "transform", value: { ...c("gate3").transform, pos: [7, 0, 16] } }, "bob");
 const s4 = fam3(); const u4 = W.call("undo", {});
@@ -295,42 +298,71 @@ const lab = W.call("set", { id: "gate3", component: "description", value: "a gat
 const since = { seq: o4.act, head: W.world().headAt(o4.act) };
 const rb = W.call("undo", { actor: W.owner, since });
 const skip = (rb.notes ?? []).flatMap((n: any) => n.skipped ?? []).find((x: any) => x.act === o4.act);
-check("a rollback leaves the origin change whole, says why, and rolls back the rest", rb.ok && !!lab.ok && c("gate3")?.description === undefined && fam3() !== s0 && kidsOf("gate3").some(piece) && skip?.by === "bob" && /origin/.test(skip?.why ?? ""),
+check("a rollback leaves the origin change whole, says why, and rolls back the rest", rb.ok && !!lab.ok && c("gate3")?.description === undefined && fam3() !== s0 && kidsOf("gate3").some(isPartRec) && skip?.by === "bob" && /origin/.test(skip?.why ?? ""),
   JSON.stringify([rb.refused, rb.notes, c("gate3")?.description]));
 
-console.log("\na world founded without pieces (features.js PIECES) works as it always has");
+console.log("\na world founded without object roots (features.js OBJECT_ROOTS) works as it always has");
 const W0 = scratchWorld("objroot-plain", { requires: [] });   // requires: [] founds without the engine's defaults
 const st0 = () => W0.state(), c0 = (id: string) => st0().entities[id]?.c;
 const mk0 = (id: string, components: any) => { const r = W0.call("create", { id, components }); if (!r.ok) throw new Error(`create ${id}: ${JSON.stringify(r.refused)}`); return r; };
 mk0("beam", { transform: T([0, 2.5, 0]), mesh: { shape: "box", size: [2, 0.2, 0.2] } });
 mk0("seat", { transform: T([5, 0, 5]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] } });
 const h0 = W0.call("place", { id: "seat", hang: "beam", height: 0.5 });
-check("a hang there writes a pivot at the hinge and makes no piece, as before", h0.ok && Array.isArray(c0("seat")?.pivot?.pos) && !!c0("seat")?.mesh && !Object.values(st0().entities).some((e: any) => e.c.parent?.piece === true),
+check("there, what is made has no root, and a hang writes a pivot at the hinge and makes no part, as before", h0.ok && Array.isArray(c0("seat")?.pivot?.pos) && !!c0("seat")?.mesh && !Object.values(st0().entities).some((e: any) => e.c["object-root"] !== undefined) && Object.keys(st0().entities).length === 3,
   JSON.stringify([h0.refused, c0("seat")?.pivot]));
-const p0 = W0.call("create", { id: "leaf", components: { transform: T([1, 0, 0]), mesh: LEAF, parent: { to: "beam", piece: true } } });
-const { PIECES } = await import("../../shared/protocol/features.js");
-check("a piece written there is refused, saying the world was made without pieces, and nothing is written", !p0.ok && p0.refused?.code === "unsupported-feature" && p0.refused.reason === "This world was made without pieces, so nothing in it can be a piece." && p0.refused.features?.includes(PIECES) && !st0().entities.leaf,
+const p0 = W0.call("set", { id: "beam", component: "object-root", value: {} });
+const { OBJECT_ROOTS } = await import("../../shared/protocol/features.js");
+check("a root written there is refused, saying the world was made before object roots, and nothing is written", !p0.ok && p0.refused?.code === "unsupported-feature" && p0.refused.reason === "This world was made before objects had roots, so nothing in it can be marked as the root of an object." && p0.refused.features?.includes(OBJECT_ROOTS) && c0("beam")?.["object-root"] === undefined, !st0().entities.leaf,
   JSON.stringify(p0.refused));
 mk0("lid", { transform: T([-5, 0, 5]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] }, openable: {} });
-const ed0 = editOps(W0.view().entities.lid, "lid", { "openable.hingeL": true }, { world: W0.view().entities, box: [[-0.3, 0, -0.15], [0.3, 0.05, 0.15]], pieces: false });
-check("the Inspector's hinge button there writes a pivot, not an origin change", !ed0.errors?.length && JSON.stringify(ed0.ops).includes('"pivot"') && !JSON.stringify(ed0.ops).includes('"piece"'), JSON.stringify(ed0));
+const ed0 = editOps(W0.view().entities.lid, "lid", { "openable.hingeL": true }, { world: W0.view().entities, box: [[-0.3, 0, -0.15], [0.3, 0.05, 0.15]], objects: false });
+check("the Inspector's hinge button there writes a pivot, not an origin change", !ed0.errors?.length && JSON.stringify(ed0.ops).includes('"pivot"') && !JSON.stringify(ed0.ops).includes('"create"'), JSON.stringify(ed0));
 
-console.log("\na piece is part of the thing it joins, so joining one is an edit of that thing (as a socket is of its host)");
+console.log("\na part belongs to the object it joins, so joining one is an edit of that object (as a socket is of its host)");
 const Wr = scratchWorld("objroot-rights");
 Wr.call("set", { id: "@world", component: "role-defs", value: { builder: { can: { editOthers: false } } } });
 Wr.call("set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
 Wr.call("create", { id: "gate", components: { transform: T([0, 0, 0]), label: "gate", openable: {} } });
 Wr.call("create", { id: "slat", components: { transform: T([3, 0, 0]), mesh: LEAF } }, "bob");
-const pj = Wr.call("set", { id: "slat", component: "parent", value: { to: "gate", piece: true } }, "bob");
-const pc = Wr.call("create", { id: "slat2", components: { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: "gate", piece: true } } }, "bob");
+Wr.call("delete", { id: "slat", component: "object-root" }, "bob");   // on its own it is still its own object: nothing above it has a root
+const pj = Wr.call("set", { id: "slat", component: "parent", value: { to: "gate" } }, "bob");
+const pc = Wr.call("create", { id: "slat2", part: true, components: { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: "gate" } } }, "bob");
 const cg = Wr.call("create", { id: "parcel", components: { transform: T([0, 1, 0]), mesh: { shape: "box", size: [0.2, 0.2, 0.2] }, parent: { to: "gate" } } }, "bob");
-check("PR1 a builder without editOthers can't make a thing of their own a piece of another's thing, by a move or a create; cargo on it is unchanged",
-  !pj.ok && pj.refused?.code === "rights" && /editOthers/.test(pj.refused.reason) && /a piece is part of its thing/.test(pj.refused.reason) && !pc.ok && pc.refused?.code === "rights"
+check("PR1 a builder without editOthers can't make a thing of their own a part of another's object, by a move or a create; an object of its own riding it is unchanged",
+  !pj.ok && pj.refused?.code === "rights" && /editOthers/.test(pj.refused.reason) && /a part belongs to its object/.test(pj.refused.reason) && !pc.ok && pc.refused?.code === "rights"
   && Wr.state().entities.slat.c.parent === undefined && !Wr.state().entities.slat2 && !!cg.ok, JSON.stringify([pj.refused, pc.refused, cg.refused]));
 Wr.call("set", { id: "gate", component: "lock", value: true });
-Wr.call("create", { id: "slat3", components: { transform: T([6, 0, 0]), mesh: LEAF } });
-const pl = Wr.call("set", { id: "slat3", component: "parent", value: { to: "gate", piece: true } });
-check("PR2 joining a locked thing as a piece is held by its lock, even for its owner", !pl.ok && pl.refused?.code === "locked" && Wr.state().entities.slat3.c.parent === undefined, JSON.stringify(pl.refused));
+Wr.call("create", { id: "slat3", part: true, components: { transform: T([6, 0, 0]), mesh: LEAF } });
+const pl = Wr.call("set", { id: "slat3", component: "parent", value: { to: "gate" } });
+check("PR2 joining a locked object as a part is held by its lock, even for its owner", !pl.ok && pl.refused?.code === "locked" && Wr.state().entities.slat3.c.parent === undefined, JSON.stringify(pl.refused));
+
+console.log("\nGroup, and a root added or taken away (Resonite: parent under a new slot, then RemoveChildrenObjectRoots)");
+mk("stool-a", { transform: T([20, 0, 20]), mesh: { shape: "box", size: [0.4, 0.5, 0.4] } });
+mk("stool-b", { transform: T([21, 0, 20]), mesh: { shape: "box", size: [0.4, 0.5, 0.4] } });
+const gr = OPm.group([["stool-a", c("stool-a")], ["stool-b", c("stool-b")]], { label: "stools" });
+const gs = gr.request ? W.send(gr.request) : null;
+const grp = c("stool-a")?.parent?.to;
+check("GR1 Group makes one new object at their middle, and each grouped thing becomes a part of it: its own root taken away, standing where it stood",
+  !!gs?.ok && !!grp && grp === c("stool-b")?.parent?.to && !!c(grp)?.["object-root"] && c(grp)?.label === "stools" && c("stool-a")["object-root"] === undefined && c("stool-b")["object-root"] === undefined
+  && objectIn(st(), "stool-a") === grp && near3(W.call("inspect", { id: "stool-a" }).world?.pos, [20, 0, 20]) && near3(W.call("inspect", { id: "stool-b" }).world?.pos, [21, 0, 20]),
+  JSON.stringify([gr.refused, gs?.refused, grp && c(grp), c("stool-a")]));
+check("GR2 Group refuses things under different parents, saying so", /under the same parent/.test(OPm.group([["stool-a", c("stool-a")], ["cup", c("cup")]]).refused ?? ""));
+const back = W.call("set", { id: "stool-b", component: "object-root", value: {} });
+check("GR3 a root put back on a grouped thing makes it its own object again, still riding the group", back.ok && objectIn(st(), "stool-b") === "stool-b" && c("stool-b")?.parent?.to === grp, JSON.stringify(back.refused));
+// a blueprint's copy is an object at its top, its parts still parts
+mk("shelf", { transform: T([24, 0, 20]), label: "shelf" });
+mk("shelf-board", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [1, 0.05, 0.3] }, parent: { to: "shelf" } }, true);
+const sp = W.call("publish", { from: "shelf", name: "shelf" });
+const hash = sp.notes?.find((n: any) => n.record)?.record;
+const inst = hash ? W.call("create", { from: hash, at: { pos: [26, 0, 20], yaw: 0 } }) : null;
+const instTop = Object.keys(st().entities).find((k) => st().entities[k].c["copy-of"]?.from === hash && !st().entities[k].c.parent);
+const instBoard = Object.keys(st().entities).find((k) => st().entities[k].c["copy-of"]?.from === hash && st().entities[k].c.parent?.to === instTop);
+check("BP1 a blueprint's copy is an object: its top has a root, and its board is a part of it", !!inst?.ok && !!instTop && !!c(instTop)?.["object-root"] && !!instBoard && objectIn(st(), instBoard) === instTop,
+  JSON.stringify([inst?.refused, instTop, instBoard]));
+const dupPart = W.call("create", { from: "shelf-board", at: { pos: [0, 0.5, 0], yaw: 0 } });
+const dpId = Object.keys(st().entities).find((k) => k !== "shelf-board" && st().entities[k].c.parent?.to === "shelf" && st().entities[k].c.mesh);
+check("DP1 a duplicate of a part is an object of its own at its top (its root written), riding the same parent", !!dupPart.ok && !!dpId && !!c(dpId)?.["object-root"] && objectIn(st(), dpId) === dpId,
+  JSON.stringify([dupPart.refused, dpId, dpId && c(dpId)]));
 
 console.log("\nwhat a person reads when this engine is too old for a world");
 const { NEWER_ENGINE } = await import("../../shared/protocol/hello.js");

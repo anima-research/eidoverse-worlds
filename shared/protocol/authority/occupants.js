@@ -1,3 +1,4 @@
+import { objectIn } from "../objects.js";
 import { TRACK } from "../../mover.js";
 import { baseOf } from "../componentspec.js";
 import { offChain } from "../simlayer.js";
@@ -34,7 +35,7 @@ function leftOccupied(w, st, actor, to) {
 function occupant(w, st, id, actor) {
   const fam = new Set([id, ...descendants(st, id)]);
   for (const who of Object.keys(w.presence.occupants ?? {})) { const s = occupantOf(w, st, who); if (who !== actor && s && fam.has(s.to)) return { who, how: "sits on" }; }
-  const boxes = [...fam].map((k) => ownAabb(st, k)).filter(Boolean);   // each of the family, pieces included
+  const boxes = [...fam].map((k) => ownAabb(st, k)).filter(Boolean);   // each of the family, parts included
   for (const [who, b] of Object.entries(w.presence.bodies)) if (who !== actor && Array.isArray(b?.at) && boxes.some((x) => feetOn(x, b.at))) return { who, how: "is standing on" };
   return null;
 }
@@ -65,21 +66,21 @@ function occupiedRefuse(w, st, id, actor, what) {
 function occupyRights(w, st, s, who, role, norm, made) {
   const cap = who.cap; if (cap && cap.kind !== "reaction" && cap.kind !== "script") return;
   const holder = cap?.kind === "reaction" ? cap.author : cap?.kind === "script" ? cap.sponsor : who.actor;
-  // a socket is part of its host, and a piece (parent.piece) part of the thing it is attached to: either one joining or
-  // leaving is an edit of that host (its rights to join, its lock both ways)
+  // a socket is part of its host, and a part part of its object (objects.js): either one joining is an edit of that host
+  // (its rights), and its lock holds joining and leaving
   const hosts = new Map(); const joins = new Set();
-  const hostOf = (c, piece) => (piece ? (c?.parent?.piece === true ? c.parent.to : null) : isSocketC(c) ? c.parent?.to : null);
+  const objOf = (x, id) => { if (!x.entities[id]) return null; const o = objectIn(x, id); return o === id ? null : o; };
   for (const op of norm) { const was = st.entities[op.id]?.c, now = s.entities[op.id]?.c;
-    for (const piece of [false, true]) { const h0 = hostOf(was, piece), h1 = hostOf(now, piece);
-      for (const h of [h0, h1]) if (h && !hosts.has(h)) hosts.set(h, { op, piece });
+    for (const part of [false, true]) { const h0 = part ? objOf(st, op.id) : isSocketC(was) ? was.parent?.to : null, h1 = part ? objOf(s, op.id) : isSocketC(now) ? now.parent?.to : null;
+      for (const h of [h0, h1]) if (h && !hosts.has(h)) hosts.set(h, { op, part });
       if (h1 && h1 !== h0) joins.add(h1); } }
-  for (const [h, { op, piece }] of hosts) { if (made.has(h) || !st.entities[h]) continue;
-    const at = piece ? h + " (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")" : h + "'s sockets (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")";
-    const as = { op: "set", id: h, comp: piece ? "parent" : "sockets" };
+  for (const [h, { op, part }] of hosts) { if (made.has(h) || !st.entities[h]) continue;
+    const at = part ? h + " (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")" : h + "'s sockets (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")";
+    const as = { op: "set", id: h, comp: part ? "parent" : "sockets" };
     const n = joins.has(h) ? lacks(w, st, holder, as, made, { viaCap: !!cap }) : null;
     const whose = cap ? " (" + said(holder) + "'s, whose rights this write carries)" : "; you are " + role;
-    if (n && piece) refuse("rights", "Making " + op.id + " a piece of " + h + " counts as an edit of " + h + ", because a piece is part of its thing. That needs " + needWords(n) + (cap ? whose : ", and you are " + role) + ".",
-      "Ask " + h + "'s builder or an owner. You can add pieces to your own things without asking.", { needs: n, host: h });
+    if (n && part) refuse("rights", "Making " + op.id + " a part of " + h + " counts as an edit of " + h + ", because a part belongs to its object. That needs " + needWords(n) + (cap ? whose : ", and you are " + role) + ".",
+      "Ask " + h + "'s builder or an owner. You can add parts to your own objects without asking.", { needs: n, host: h });
     if (n) refuse("rights", "a socket is part of its host, so " + op.id + " is an edit of " + at + ": that needs " + needWords(n) + whose, "ask " + h + "'s builder or an owner; a socket on a thing of your own needs nothing more", { needs: n, host: h });
     const k = lockedC(st.entities[h]?.c) ? h : ancestors(st, h).find((x) => lockedC(st.entities[x]?.c));
     if (k) lockCheck(w, st, who, role, k, { ...as, id: op.id }, at); }

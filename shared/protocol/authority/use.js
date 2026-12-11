@@ -8,7 +8,7 @@ import { UP } from "./ctx.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { delOp, isE, lockedC, setOp } from "./storage.js";
 import { ancestors, qrot, worldT } from "./math.js";
-import { piecesOf, thingAabb, thingGeom } from "./spatial.js";
+import { partsIn, objectAabb, objectGeom } from "./spatial.js";
 import { implicitOpens, isSocketC, socketsOf, toggleOf } from "./sockets.js";
 import { admits } from "./rights.js";
 import { whoWords } from "../roles.js";
@@ -27,19 +27,19 @@ const setOccupant = (...a) => UP.setOccupant(...a);
 const occupantOn = (...a) => UP.occupantOn(...a);
 const vec3s = (...a) => UP.vec3s(...a);
 
-// a thing with pieces whose origin is at or above the top of their box hangs from its origin (pieces.js originPlan)
-const hungAtOrigin = (st, id) => { if (!piecesOf(st, id).length) return false; const g = thingGeom(st, id); return !!g && g.box[1][1] <= 1e-3; };
+// an object with parts whose origin is at or above the top of their box hangs from its origin (objects.js originPlan)
+const hungAtOrigin = (st, id) => { if (!partsIn(st, id).length) return false; const g = objectGeom(st, id); return !!g && g.box[1][1] <= 1e-3; };
 function pivotOf(st, id) {
   const pv = st.entities[id]?.c.pivot?.pos; if (Array.isArray(pv) && pv.length === 3) return pv.slice();
   if (hungAtOrigin(st, id)) return [0, 0, 0];
-  const t = worldT(st, id); const p = st.entities[id]?.c.parent?.to; const pb = p && thingAabb(st, p);
+  const t = worldT(st, id); const p = st.entities[id]?.c.parent?.to; const pb = p && objectAabb(st, p);
   return pb && pb.max[1] > t.pos[1] ? [0, r3((pb.max[1] - t.pos[1]) / t.scale[1]), 0] : null;
 }
-/** Where a swing's weight hangs, in its own frame before scale: its origin, or for a thing with pieces the middle of the
+/** Where a swing's weight hangs, in its own frame before scale: its origin, or for an object with parts the middle of the
  *  underside of their box (where its origin stood before it moved to the hinge), so the rope is as long either way. */
 function bobOf(st, id) {
-  if (!piecesOf(st, id).length) return [0, 0, 0];
-  const g = thingGeom(st, id); if (!g) return [0, 0, 0]; const [lo, hi] = g.box;
+  if (!partsIn(st, id).length) return [0, 0, 0];
+  const g = objectGeom(st, id); if (!g) return [0, 0, 0]; const [lo, hi] = g.box;
   return [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2];
 }
 function reactionCap(ctx, id, comp, action) {

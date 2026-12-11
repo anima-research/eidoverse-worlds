@@ -1,41 +1,53 @@
-// pieces — parent {to, piece: true} marks a child as part of its parent (Godot's Node.owner, stored on the child; see
-// componentspec's parent.piece). The thing is the nearest ancestor-or-self that isn't a piece. Unmarked children (cargo,
-// a socket's occupant) are things of their own, so a world with no marks reads as before.
+// objects — an object is a root and its parts (Resonite's ObjectRoot): an entity carrying the `object-root` component
+// marks the top of one, and every descendant down to the next root is one of its parts. An entity belongs to its
+// nearest object-root ancestor-or-self, and with none to itself, so a world without roots reads as before. A click,
+// use or grab on a part goes to its object; the object's box and collider are its parts' together.
 import { BODY_COMPONENTS, COMPONENTS } from "./componentspec.js";
 
-/** The thing `id` is part of. `parentOf(k)`: k's parent component, null when it has none, undefined when k doesn't exist. */
-export function thingOf(parentOf, id) {
+export const ROOT = "object-root";
+/** The object `id` belongs to: its nearest ancestor-or-self carrying object-root, else `id` itself. `rec(k)`: k's
+ *  components ({parent?, "object-root"?}, parent.to in the same id space), undefined when k doesn't exist. */
+export function rootOf(rec, id) {
   let at = id;
-  for (let n = 0; n < 32; n++) {
-    const p = parentOf(at);
-    if (p?.piece !== true || typeof p.to !== "string" || p.to === id || parentOf(p.to) === undefined) return at;
-    at = p.to;
+  for (let n = 0; n < 64; n++) {
+    const c = rec(at); if (c === undefined || c === null) return id;
+    if (c[ROOT] !== undefined) return at;
+    const up = c.parent?.to; if (typeof up !== "string" || up === id) return id;
+    at = up;
   }
-  return at;
+  return id;
 }
-/** Build mode's click on `hit` with `selected` the current pick: the thing first, then (clicked again) the piece under the
- *  pointer, as Unity's scene view picks a selection base ("First click selects the base / Second click selects the
+/** Is `id` a part of another entity's object (not an object itself)? */
+export const isPart = (rec, id) => rootOf(rec, id) !== id;
+/** An object's parts: its descendants down to (not into) the next root, depth first. None unless `id` is a root.
+ *  `kids(k)`: k's children's ids. */
+export function partsOf(rec, kids, id, n = 0) {
+  if (n === 0 && rec(id)?.[ROOT] === undefined) return [];
+  if (n > 64) return [];
+  return (kids(id) ?? []).filter((k) => k !== id && rec(k) && rec(k)[ROOT] === undefined).flatMap((k) => [k, ...partsOf(rec, kids, k, n + 1)]);
+}
+/** Build mode's click on `hit` with `selected` the current pick: the object first, then (clicked again) the part under
+ *  the pointer, as Unity's scene view picks a selection base ("First click selects the base / Second click selects the
  *  topmost", SceneViewPicking.cs). Alt can't be the modifier here: Alt+drag orbits the edit camera. */
-export function clickPick(hit, selected, thingOfHit) {
-  const t = thingOfHit(hit);
+export function clickPick(hit, selected, objectOfHit) {
+  const t = objectOfHit(hit);
   return t !== hit && selected !== t && selected !== hit ? t : hit;
 }
-/** thingOf on the authority's fold state ({entities: {id: {c}}}). */
-export const thingIn = (st, id) => thingOf((k) => { const e = st?.entities?.[k]; return e ? e.c.parent ?? null : undefined; }, id);
-/** thingOf on a view's entities ({id: {parent?}}): the client's and agents' records. */
-export const thingInView = (ents, id) => thingOf((k) => { const e = ents?.[k]; return e ? e.parent ?? null : undefined; }, id);
+/** rootOf on the authority's fold state ({entities: {id: {c}}}). */
+export const objectIn = (st, id) => rootOf((k) => st?.entities?.[k]?.c, id);
+/** rootOf on a view's entities ({id: {parent?, …components}}): the client's and agents' records. */
+export const objectInView = (ents, id) => rootOf((k) => ents?.[k], id);
 
-/** The model a thing draws: its own, else its first piece's that draws one (depth first), as after set-origin moved it
- *  to a body piece. `rec(k)`: k's components ({model?, parent?}) or undefined; `kids(k)`: its children's ids. */
-export function drawnModel(id, rec, kids, n = 0) {
+/** The model an object draws: its own, else its first part's that draws one (depth first), as after set-origin moved it
+ *  to a body part. `rec(k)`: k's components or undefined; `kids(k)`: its children's ids. */
+export function drawnModel(id, rec, kids) {
   const m = rec(id)?.model; if (typeof m === "string" && m) return m;
-  if (n > 32) return null;
-  for (const k of kids(id) ?? []) if (k !== id && rec(k)?.parent?.piece === true) { const pm = drawnModel(k, rec, kids, n + 1); if (pm) return pm; }
+  for (const k of partsOf(rec, kids, id)) { const pm = rec(k)?.model; if (typeof pm === "string" && pm) return pm; }
   return null;
 }
-/** What a thing is called where people read it: its label, else the name of the model it draws (modelLabel(model), or
- *  the model itself), else its id. Every name shown for a thing comes from here (object-root-check NM1). */
-export function thingName(id, rec, kids, modelLabel) {
+/** What an object is called where people read it: its label, else the name of the model it draws (modelLabel(model), or
+ *  the model itself), else its id. Every name shown for an object comes from here (object-root-check NM1). */
+export function objectName(id, rec, kids, modelLabel) {
   const l = rec(id)?.label; if (typeof l === "string" && l) return l;
   const m = drawnModel(id, rec, kids); return m == null ? id : (modelLabel(m) ?? m);
 }
@@ -68,7 +80,7 @@ function carry(name, value, which, d) {
   }
   return why ? { refused: why } : { value: v };
 }
-// The authority keeps a position to the millimetre in each frame: the pieces' (shifted by d, its own frame before scale)
+// The authority keeps a position to the millimetre in each frame: the parts' (shifted by d, its own frame before scale)
 // and its own (moved by d turned and scaled, its parent's frame). Of the shifts on that grid within 1 mm of p, take the
 // one whose move lands nearest the grid too, so what it draws doesn't creep: exact for an unturned thing at a scale of
 // 1 or 2 (or a scale whose millimetre is whole), and a turned thing's drawing moves a fraction of a millimetre per gesture.
@@ -82,16 +94,16 @@ function snapShift(pos, q, s, p) {
 }
 /** "Set origin here": the writes that move a thing's origin to `p` (its own frame, before scale) and leave everything
  *  where it is in the world, as Godot's or Resonite's "insert parent" does. The thing keeps its id, behaviour, motion and
- *  whole transform; what it draws (BODY_COMPONENTS) moves to a new body piece the first time; every child shifts, and
+ *  whole transform; what it draws (BODY_COMPONENTS) moves to a new body part the first time; every child shifts, and
  *  each field componentspec marks as placed in the thing's frame (`frame`, a child's `hostFrame`) shifts with it.
  *  `rec` is the thing's fold record ({transform, parent?, model?, …components}); `kids` its children as [[id, record]].
  *  Returns {body: components | null, bodyTransform, drop: [names], transform, comps: [[name, value]], kids: [[id, transform]],
  *  kidComps: [[id, name, value]]}, or {refused: why} for what this can't carry yet: then the caller keeps a pivot. */
 export function originPlan(rec, kids, p) {
   const c = rec ?? {}, why = [];
-  if (c.physics?.kind === "dynamic") why.push("it is dynamic, and physics can't move a dynamic thing with pieces yet");
+  if (c.physics?.kind === "dynamic") why.push("it is dynamic, and physics can't move a dynamic object with parts yet");
   if (["orbit", "path"].includes(c.motion?.type)) why.push(`it has ${c.motion.type === "orbit" ? "an orbit" : "a path"} that is laid out around where it stands`);
-  if (c.collider !== undefined) why.push("it has collider settings, and its pieces can't share them yet");
+  if (c.collider !== undefined) why.push("it has collider settings, and its parts can't share them yet");
   const t = c.transform ?? {}, pos = t.pos ?? [0, 0, 0], q = t.q ?? [0, 0, 0, 1], s = t.scale ?? [1, 1, 1];
   const { d, at } = snapShift(pos, q, s, p);
   const moved = Object.keys(c).filter(toBody), comps = [], kidComps = [];

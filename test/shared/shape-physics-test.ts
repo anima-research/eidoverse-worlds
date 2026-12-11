@@ -41,7 +41,7 @@ await tryRow('TF', () => {
 
 // ===================================================================== parent: −order
 await tryRow('PA', () => {
-  check('PA1 parent is {to, socket (legacy), piece}: no order, no default', JSON.stringify(Object.keys(COMPONENTS.parent.fields)) === '["to","socket","piece"]' && !COMPONENTS.parent.defaults, COMPONENTS.parent);
+  check('PA1 parent is {to, socket (legacy)}: no order, no default', JSON.stringify(Object.keys(COMPONENTS.parent.fields)) === '["to","socket"]' && !COMPONENTS.parent.defaults, COMPONENTS.parent);
   const W = scratchWorld('w2p-parent').seed({ table: { model: 'crate', pos: [0, 0, 0] }, cup: { model: 'crate', pos: [3, 0, 0] } });
   const r = W.call('set', { id: 'cup', component: 'parent', value: { to: 'table', order: 'a0' } });
   check('PA2 a written order is taken and dropped: the stored parent is {to}', r.ok && JSON.stringify(W.state().entities.cup.c.parent) === '{"to":"table"}', [r.refused, W.state().entities.cup.c.parent]);

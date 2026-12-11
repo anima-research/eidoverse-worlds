@@ -901,21 +901,21 @@ if (runs("UR6")) { const nw = callAt("noopundo"); nw("ann", "create-world", { ti
 // ---- HG: a hung thing swings from the underside of what's above it, and everyone reads the same hinge (Rowan) ----
 if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
   const { evalWholeMotion, qApply } = await import("../../shared/motioneval.js");
-  hw("ann", "create-world", { title: "hinge", requires: ["eidoverse:pieces@1"] });   // a world with pieces: the hang moves the origin
+  hw("ann", "create-world", { title: "hinge" });   // a new world has object roots: the hang moves the origin
   hw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   const r = hw("ann", "create", { id: "seat", model: "swing-seat", place: { hang: "frame", height: 0.45 } });
   const W = () => openWorld(root, "hinge").state();
-  // since the object root (shared/protocol/pieces.js originPlan), a hang moves the seat's origin to the hinge, and its model to a body piece
+  // since object roots (shared/protocol/objects.js originPlan), a hang moves the seat's origin to the hinge, and its model to a body part
   const st = W(); const sp = st.entities.seat.c.transform; const fp = st.entities.frame.c.transform;
-  const body = Object.keys(st.entities).find((k) => st.entities[k].c.parent?.to === "seat" && st.entities[k].c.parent.piece === true);
+  const body = Object.keys(st.entities).find((k) => st.entities[k].c.parent?.to === "seat" && st.entities[k].c["object-root"] === undefined);
   const piv = [0, 0, 0], originWorldY = fp.pos[1] + sp.pos[1];
   ok(r.ok && !st.entities.seat.c.pivot && !st.entities.seat.c.model && body && st.entities[body].c.model === "swing-seat" && Math.abs(originWorldY - 2.1) < 1e-3,
-    "HG1 hanging puts the seat's origin at the beam's UNDERSIDE (y 2.1), not the frame's top (2.2), its model a piece below; no pivot", { originWorldY, body, notes: r.notes });
+    "HG1 hanging puts the seat's origin at the beam's UNDERSIDE (y 2.1), not the frame's top (2.2), its model a part below; no pivot", { originWorldY, body, notes: r.notes });
   hw("ann", "set", { id: "seat", component: "motion", value: { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 3, t0: 0 } });
   const ins = hw("ann", "inspect", { id: "seat" });
   ok(JSON.stringify(ins.derived?.pivot) === JSON.stringify(piv), "HG2 inspect reports that same hinge (its origin) as the pendulum's pivot", ins.derived);
-  // the seat as stored: its origin (the hinge) in the world, and its piece below it; mid-swing the hinge stays put and the
-  // piece, 1.65 m below on the rope, has swung aside
+  // the seat as stored: its origin (the hinge) in the world, and its part below it; mid-swing the hinge stays put and the
+  // part, 1.65 m below on the rope, has swung aside
   const base = { pos: [0, 1, 2].map((i) => fp.pos[i] + sp.pos[i]), yaw: 0, pivot: piv };
   const bl = st.entities[body].c.transform.pos;
   const mid = evalWholeMotion(base, { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 3, t0: 0 }, 1000);
@@ -930,13 +930,13 @@ if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
 // ---- SW: a push (old-vs-new review 10-06 #5) — the impulse kind, reserved at the shape audit (10-16) and open again since
 // Mica 10-31 (decision row 19): a builder writes it, use swings the seat, and the v1 mapping a translated world carries ----
 if (runs("SW1", "SW1b", "SW1c", "SW4")) { const sw = callAt("swingpush");
-  sw("ann", "create-world", { title: "swingpush", requires: ["eidoverse:pieces@1"] });
+  sw("ann", "create-world", { title: "swingpush" });
   sw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   sw("ann", "create", { id: "seat", model: "swing-seat", place: { hang: "frame", height: 0.45 } });
   // Mica 10-31 (matrix 8, decision row 19): main let a builder write the script-free push; the engine runs it (use.js), so it's open again
-  // the control: the same seat drawn where the hang's piece draws it, with a pivot at the same hinge (main's shape), so a
+  // the control: the same seat drawn where the hang's part draws it, with a pivot at the same hinge (main's shape), so a
   // push swings both alike: the rope is as long from the hinge to the seat either way (use.js bobOf)
-  const s0 = openWorld(root, "swingpush").state(); const bodyId = Object.keys(s0.entities).find((k) => s0.entities[k].c.parent?.to === "seat" && s0.entities[k].c.parent.piece === true)!;
+  const s0 = openWorld(root, "swingpush").state(); const bodyId = Object.keys(s0.entities).find((k) => s0.entities[k].c.parent?.to === "seat" && s0.entities[k].c["object-root"] === undefined)!;
   const sp = s0.entities.seat.c.transform.pos, fp = s0.entities.frame.c.transform.pos, bl = s0.entities[bodyId].c.transform.pos;
   sw("ann", "create", { id: "seat-c", model: "swing-seat", components: { transform: { pos: [0, 1, 2].map((i) => fp[i] + sp[i] + bl[i] + (i === 0 ? 3 : 0)), q: [0, 0, 0, 1], scale: [1, 1, 1] }, pivot: { pos: bl.map((v: number) => -v) } } });
   const p0 = sw("ann", "set", { id: "seat", component: "reactions", value: { push: { kind: "impulse", strength: 0.5 } } });
@@ -1484,9 +1484,10 @@ if (runs("SR2a", "SR2b", "SR2c", "SR2d", "SR2e")) { const W = () => openWorld(ro
   const nEnt = () => Object.keys(W().state().entities).length - 1;
   R("ann", "create-world", { title: "sockcap" }); R("ann", "set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } });
   R("ann", "set", { id: "@world", component: "capacity", value: { guestEntities: 1000, entities: 2000 } });
-  // the review's C1: fresh guest identities, one batch of 20 described sockets each, onto one guest's crate
+  // the review's C1: fresh guest identities, one batch of 20 described sockets each, onto one guest's crate (each description
+  // 450 characters, so a batch stays under a guest's 32 KiB in 10 s with every socket's object-root: the ceiling met is the host's)
   R("g1", "create", { id: "gbox", model: "crate" }); let n = 0, last = null;
-  for (let i = 0; i < 40; i++) { const x = R(`g${i + 2}`, "batch", { requests: Array.from({ length: 20 }, (_, j) => ({ verb: "create", args: { id: `gs-${i}-${j}`, components: { parent: { to: "gbox" }, socket: { name: `n${i}x${j}` }, description: "x".repeat(500) } } })) }); if (x.ok) n += 20; else { last = x; break; } }
+  for (let i = 0; i < 40; i++) { const x = R(`g${i + 2}`, "batch", { requests: Array.from({ length: 20 }, (_, j) => ({ verb: "create", args: { id: `gs-${i}-${j}`, components: { parent: { to: "gbox" }, socket: { name: `n${i}x${j}` }, description: "x".repeat(450) } } })) }); if (x.ok) n += 20; else { last = x; break; } }
   ok(code(last) === "full" && n <= 64 && nSock() === n, "SR2a the review's C1 (a pool of guests, 20 described sockets a batch onto one crate) is refused full, at the host's ceiling", { n, last: last?.refused, sockets: nSock() });
   // the guests' pool, across hosts: their sockets and their things are one pool
   const guests0 = 1 + n; R("ann", "set", { id: "@world", component: "capacity", value: { guestEntities: guests0 + 30 } });

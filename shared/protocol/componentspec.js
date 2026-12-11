@@ -35,9 +35,10 @@ export const COMPONENTS = {
     docs: { pos: "the point it turns and scales about, [x, y, z] metres in its own frame before scale" },
     absentMeans: { pos: "it turns and scales about its origin, [0, 0, 0]" },
     help: "{pos: [x,y,z]}: where it turns and scales from, in its own frame before scale ([0,0,0] = its origin). Never moves it or changes how it draws. A whole thing's motion and openable turn about it; absent, about its origin" },
-  parent:    { status: "trial", on: "thing", fields: { to: "ref", socket: "string", piece: "bool" }, required: ["to"], legacy: ["socket"], dropped: { order: "sibling order: read by nothing (every stored value was \"a0\")" },
-    absentMeans: { piece: "its parent carries it, but it is a thing of its own, like cargo on a tray" },
-    docs: { to: "the thing it rides: its transform becomes local to this parent", socket: "the old spelling of a socket attachment: parent to the socket child instead", piece: "true makes it a piece. A piece is part of the thing it is attached to, and it is not a thing of its own. A click, use or grab on a piece goes to that thing. The thing's size includes its pieces, though for now dynamic things can't have any" }, help: "{to: id, piece?: true}. Its transform becomes local to its parent. With piece: true it is part of its parent, the way a door's leaf is part of the door. To attach it at a socket, make the socket its parent; a socket is a child of its host. The socket field is an old spelling, read only in old logs" },
+  parent:    { status: "trial", on: "thing", fields: { to: "ref", socket: "string" }, required: ["to"], legacy: ["socket"], dropped: { order: "sibling order: read by nothing (every stored value was \"a0\")" },
+    docs: { to: "the thing it rides: its transform becomes local to this parent", socket: "the old spelling of a socket attachment: parent to the socket child instead" }, help: "{to: id}; its transform becomes local to the parent. To attach at a socket, parent to the socket (a child entity of its host). socket: the old spelling, read in old logs and lifted at the door" },
+  "object-root": { on: "thing", fields: {},
+    help: "{}: It marks the top of an object. The things under it are its parts. A thing with its own object-root is a new object, with parts of its own. A thing with no root above it is an object by itself. A click, use or grab on a part acts on the whole object. The object's size and collider include all of its parts" },
   // the punctual light every engine shares (glTF KHR_lights_punctual): a spot's cone is HALF-angles in radians, shining
   // along the thing's local -Z. decay is part of the value (2 = inverse square, so intensity is candela); a light stored
   // before decay existed fell off as 1.7, which a translation writes on it (tools/import-v1) so it keeps its look.
@@ -632,7 +633,7 @@ export function pinVerdict(pin, now = pinOf(), ack = null, date = new Date().toI
 export const outOfRange = (r, n) => (r.min !== undefined && n < r.min) || (r.gt !== undefined && n <= r.gt) || (r.max !== undefined && n > r.max);
 export const rangeWords = (r, fmt) => [r.gt !== undefined ? `> ${fmt ? fmt(r.gt) : r.gt}` : r.min !== undefined ? `≥ ${fmt ? fmt(r.min) : r.min}` : "", r.max !== undefined ? `≤ ${fmt ? fmt(r.max) : +r.max.toFixed(4)}` : ""].filter(Boolean).join(" and ");
 
-/** What moves from a thing to its body piece when its origin is set elsewhere (pieces.js originPlan): what is drawn or
+/** What moves from a thing to its body part when its origin is set elsewhere (objects.js originPlan): what is drawn or
  *  placed in the thing's own frame, so it stays where it was in the world, and physics, whose shape is a measurement of
  *  the model. A keyed part motion (motion:<slot>) goes with the model it moves. Everything else (identity, behaviour,
  *  motion) stays on the thing. What stays and is placed in its own frame says so in its def: `frame` maps a field path

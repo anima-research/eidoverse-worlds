@@ -185,20 +185,20 @@
   "status": "trial",
   "fields": {
    "to": "ref",
-   "socket": "string",
-   "piece": "bool"
+   "socket": "string"
   },
   "required": [
    "to"
   ],
-  "absentMeans": {
-   "piece": "its parent carries it, but it is a thing of its own, like cargo on a tray"
-  },
   "docs": {
    "to": "the thing it rides: its transform becomes local to this parent",
-   "socket": "the old spelling of a socket attachment: parent to the socket child instead",
-   "piece": "true makes it a piece. A piece is part of the thing it is attached to, and it is not a thing of its own. A click, use or grab on a piece goes to that thing. The thing's size includes its pieces, though for now dynamic things can't have any"
+   "socket": "the old spelling of a socket attachment: parent to the socket child instead"
   },
+  "on": "thing"
+ },
+ "object-root": {
+  "status": "trial",
+  "fields": {},
   "on": "thing"
  },
  "light": {

@@ -11,26 +11,26 @@ import { geomOf, boxOfM, meshShape } from "./catalogue.js";
 import { delOp, followUp, cascadeOf, isE, lockedC, opsQuiet, qr3, scratch, setOp } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { ancestors, descendants, localFrom, qYaw, satCost, satDepth, worldT } from "./math.js";
-import { familyOf, groundOf, groundReady, near, piecesOf, spatial, spend, supportBelow, supportUnder, thingAabb, thingGeom } from "./spatial.js";
+import { familyOf, groundOf, groundReady, near, partsIn, spatial, spend, supportBelow, supportUnder, objectAabb, objectGeom } from "./spatial.js";
 import { backward, entryBy } from "./rights.js";
 import { admit } from "./gate.js";
-import { thingIn } from "../pieces.js";
+import { objectIn } from "../objects.js";
 const boundsOf = (...a) => UP.boundsOf(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
 const outsideWorld = (...a) => UP.outsideWorld(...a);
 
 const sameBox = (a, b) => !!a && !!b && [0, 1, 2].every((i) => Math.abs(a.min[i] - b.min[i]) < 5e-4 && Math.abs(a.max[i] - b.max[i]) < 5e-4);
 function planResettle(w, asker, ops, before, after0) { let after = after0; const actor = "system";
-  // a thing's shape is its own and its pieces' (thingGeom, in its own frame), so reshaping a piece reshapes its thing. A
-  // thing whose box still stands where it stood wasn't reshaped: its origin moved under it (pieces.js originPlan)
-  const geomKey = (st, id) => { const e = st.entities[id]; const m = e ? thingGeom(st, id) : null; const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  // an object's shape is its own and its parts' (objectGeom, in its own frame), so reshaping a part reshapes its object. An
+  // thing whose box still stands where it stood wasn't reshaped: its origin moved under it (objects.js originPlan)
+  const geomKey = (st, id) => { const e = st.entities[id]; const m = e ? objectGeom(st, id) : null; const r6 = (v) => Math.round(v * 1e6) / 1e6;
     return JSON.stringify([m ? boxOfM(m).map((v) => v.map(r6)) : null, e?.c.transform?.scale ?? [1, 1, 1]]); };
   const touched = ops.filter((o) => o.op === "create" || ((o.op === "set" || o.op === "delete") && (o.comp === undefined || o.comp === "mesh" || o.comp === "model" || o.comp === "transform" || o.comp === "parent")));
-  const hosts = new Set(touched.flatMap((o) => [before.entities[o.id] ? thingIn(before, o.id) : null, after.entities[o.id] ? thingIn(after, o.id) : null])
-    .filter((t) => t && before.entities[t] && after.entities[t] && geomKey(before, t) !== geomKey(after, t) && !sameBox(thingAabb(before, t), thingAabb(after, t))));
+  const hosts = new Set(touched.flatMap((o) => [before.entities[o.id] ? objectIn(before, o.id) : null, after.entities[o.id] ? objectIn(after, o.id) : null])
+    .filter((t) => t && before.entities[t] && after.entities[t] && geomKey(before, t) !== geomKey(after, t) && !sameBox(objectAabb(before, t), objectAabb(after, t))));
   if (!hosts.size) return null;
   const occupants = Object.keys(after.entities).filter((k) => { const c = after.entities[k].c;
-    return hosts.has(c.parent?.to) && c.physics?.kind === "dynamic" && !lockedC(c) && !w.presence.holds[k] && !w.presence.holds[c.parent.to] && !after.entities[k].c.disabled && thingAabb(after, k); });
+    return hosts.has(c.parent?.to) && c.physics?.kind === "dynamic" && !lockedC(c) && !w.presence.holds[k] && !w.presence.holds[c.parent.to] && !after.entities[k].c.disabled && objectAabb(after, k); });
   if (!occupants.length) return null;
   const spec = after.entities["@world"]?.c["physics-engine"];
   if (!groundReady(after)) return { actor, asker, hosts, occupants: [], admitted: null, launches: [], note: { kept: occupants, why: "they were resting on a thing whose shape changed, but this world's ground is still loading: they are left as they are on it (a rescaled host carries them with it) rather than fall onto a guessed height. Nothing sets them down once it has loaded: a later change to the host's shape does, or moving them" } };
@@ -45,7 +45,7 @@ function planResettle(w, asker, ops, before, after0) { let after = after0; const
     return { actor, asker, hosts, occupants: dropped, admitted, launches, note: { fell: dropped, why: "they were resting on a thing whose shape changed; they fall to its new top (physics will log where they land)" } };
   }
   if (spec && !carried(spec)) refuseForeign(spec, `reshaping that would re-drop ${occupants.join(", ")} (resting on it)`);
-  const setOps = occupants.flatMap((k) => { const host = after.entities[k].c.parent.to; const b = thingAabb(after, k); const hb = thingAabb(after, host); const wt = worldT(after, k);
+  const setOps = occupants.flatMap((k) => { const host = after.entities[k].c.parent.to; const b = objectAabb(after, k); const hb = objectAabb(after, host); const wt = worldT(after, k);
     const lift = hb ? Math.max(0, hb.max[1] - b.min[1]) : 0; const probe = { min: [b.min[0], b.min[1] + lift, b.min[2]], max: [b.max[0], b.max[1] + lift, b.max[2]] };
     const below = supportUnder(after, probe, new Set([k, ...descendants(after, k)])); const wpos = [wt.pos[0], r3(wt.pos[1] - (b.min[1] - below.y)), wt.pos[2]];
     if (!hb) return [delOp(k, "parent"), setOp(k, "transform", { pos: wpos, q: qr3(wt.q), scale: wt.scale.map(r3) })];
@@ -226,30 +226,31 @@ function danglingRefs(st, ids) {
       for (const r of refsOf(k, v)) if (!st.entities[r.id]) out.push({ id, kind: "dangling", at: `${id}.${r.path.replace(/^[^.[]*/, k)}`, names: r.id, fix: `nothing here is called '${r.id}': point it at something that is, or clear it` }); } }
   return out;
 }
-// a piece's own use, grab or drive never runs (they go to its thing: pieces.js); eidosim has no compound shape for a
-// dynamic thing with pieces
-const PIECE_SHADOWED = ["reactions", "openable", "grabbable", "drive"];
-function pieceWarnings(st, id) {
+// a part's own use, grab or drive never runs (they go to its object: objects.js); eidosim has no compound shape for a
+// dynamic object with parts
+const PART_SHADOWED = ["reactions", "openable", "grabbable", "drive"];
+function partWarnings(st, id) {
   const c = st.entities[id]?.c; if (!c) return [];
   const out = [];
-  if (c.parent?.piece === true) { const comps = PIECE_SHADOWED.filter((k) => c[k] !== undefined).concat(c.physics?.kind === "dynamic" ? ["physics"] : []);
-    if (comps.length) out.push({ id, kind: "piece-acts", thing: thingIn(st, id), comps }); }
-  if (c.physics?.kind === "dynamic" && piecesOf(st, id).length) out.push({ id, kind: "dynamic-pieces" });
+  const obj = objectIn(st, id);
+  if (obj !== id) { const comps = PART_SHADOWED.filter((k) => c[k] !== undefined).concat(c.physics?.kind === "dynamic" ? ["physics"] : []);
+    if (comps.length) out.push({ id, kind: "part-acts", object: obj, comps }); }
+  if (c.physics?.kind === "dynamic" && partsIn(st, id).length) out.push({ id, kind: "dynamic-parts" });
   return out;
 }
 function warnings(st, ids, strict = false) {
   const out = []; const ix = spatial(st); const pairs = new Map();
   const B = boundsOf(st), ground = groundReady(st); let k = 0; const was = CTX.work.what;
   CTX.work.what = ids.length === 1 ? `checking ${ids[0]}` : `checking ${ids.length} things`;
-  // a thing is judged whole, by its own shape and its pieces' (a piece named here is checked as its thing)
-  const things = [...new Set(ids.map((id) => (st.entities[id] ? thingIn(st, id) : id)))];
+  // an object is judged whole, by its own shape and its parts' (a part named here is checked as its object)
+  const things = [...new Set(ids.map((id) => (st.entities[id] ? objectIn(st, id) : id)))];
   try {
-  for (const id of ids) out.push(...pieceWarnings(st, id));
+  for (const id of ids) out.push(...partWarnings(st, id));
   for (; k < things.length; k++) { const id = things[k];
-    const recs = [id, ...piecesOf(st, id)].map((p) => ix.rec.get(p)).filter((g) => g?.box);
-    const b = recs.length ? thingAabb(st, id) : null; if (!b) continue;
+    const recs = [id, ...partsIn(st, id)].map((p) => ix.rec.get(p)).filter((g) => g?.box);
+    const b = recs.length ? objectAabb(st, id) : null; if (!b) continue;
     const fam = familyOf(st, id); const deep = new Map();
-    for (const g of recs) for (const o of near(st, g.q.min, g.q.max)) { if (fam.has(o)) continue; const go = ix.rec.get(o); const ot = thingIn(st, o);
+    for (const g of recs) for (const o of near(st, g.q.min, g.q.max)) { if (fam.has(o)) continue; const go = ix.rec.get(o); const ot = objectIn(st, o);
       if (pairs.get(ot)?.has(id)) continue;
       for (let i = 0; i < g.obbs.length; i++) for (let j = 0; j < go.obbs.length; j++) { const x = g.ext[i], y = go.ext[j]; spend(1);
         if (x.min[0] > y.max[0] || x.max[0] < y.min[0] || x.min[1] > y.max[1] || x.max[1] < y.min[1] || x.min[2] > y.max[2] || x.max[2] < y.min[2]) continue;
@@ -259,9 +260,9 @@ function warnings(st, ids, strict = false) {
     if (!ground) { if (strict) groundOf(st).height(cx, cz);
       if (B && (outsideWorld(B, b.min) || outsideWorld(B, b.max))) out.push({ id, kind: "out-of-bounds", bounds: B }); continue; }
     const sup = supportBelow(st, cx, cz, b.min[1], fam);
-    const hungFrom = ancestors(st, id).find((p) => { const pb = thingAabb(st, p); return pb && pb.max[1] > b.max[1]; });
+    const hungFrom = ancestors(st, id).find((p) => { const pb = objectAabb(st, p); return pb && pb.max[1] > b.max[1]; });
     if (!hungFrom && sup.y - b.min[1] > 0.005 && sup.y - b.min[1] < 0.3) out.push({ id, kind: "sunk", depth: r3(sup.y - b.min[1]), into: sup.id });
-    const mounted = ancestors(st, id).some((p) => { const pb = thingAabb(st, p); return pb && pb.min[1] <= b.min[1] && pb.max[1] >= b.max[1]; });
+    const mounted = ancestors(st, id).some((p) => { const pb = objectAabb(st, p); return pb && pb.min[1] <= b.min[1] && pb.max[1] >= b.max[1]; });
     const under = supportUnder(st, b, fam);
     if (b.min[1] - under.y > 0.03 && !hungFrom && !mounted) out.push({ id, kind: "floating", gap: r3(b.min[1] - under.y), above: under.id });
     if (B && (outsideWorld(B, b.min) || outsideWorld(B, b.max))) out.push({ id, kind: "out-of-bounds", bounds: B });

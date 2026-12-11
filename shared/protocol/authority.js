@@ -71,7 +71,7 @@ import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouchi
 export { TOUCH_HORIZON } from "./authority/followups.js";
 import { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needThing, notAThing, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
-import { thingIn } from "./pieces.js";
+import { objectIn } from "./objects.js";
 
 
 function wire(args) {
@@ -120,7 +120,7 @@ export function request(w, actor, verb, args = {}) {
     const bad = validate(verb, plain); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); }
     if (expect !== undefined) expectCheck(w, expect);
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
-    if (UP_TO_THING.has(verb) && w.exists && typeof args.id === "string") { const t = thingIn(w.state(), args.id); if (t !== args.id) args = { ...args, id: t }; }   // R1: shared/protocol/pieces.js
+    if (UP_TO_OBJECT.has(verb) && w.exists && typeof args.id === "string") { const t = objectIn(w.state(), args.id); if (t !== args.id) args = { ...args, id: t }; }   // R1: the object a part belongs to (objects.js)
     const r = h(w, actor, args);
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
     if (own) drainAll(w);
@@ -134,8 +134,8 @@ export function request(w, actor, verb, args = {}) {
     throw e;
   } finally { exit(); }
 }
-/** Verbs that act on the thing whose piece was named (a hit leaf uses, grabs, punts or drives its door). */
-const UP_TO_THING = new Set(["use", "grab", "punt", "drive"]);
+/** Verbs that act on the object whose part was named (a hit leaf uses, grabs, punts or drives its door). */
+const UP_TO_OBJECT = new Set(["use", "grab", "punt", "drive"]);
 const UNSEEN_CODES = new Set();
 const noteCode = (c) => { if (!isRefusalCode(c)) UNSEEN_CODES.add(String(c)); };
 export function unregisteredCodes() { return [...UNSEEN_CODES]; }

@@ -11,7 +11,7 @@ import { reactionCap } from "./use.js";
 import { idOut } from "../view.js";
 import * as TR from "../sculpt.js";
 import { SCULPT, shapeable, shapeParams, groundArgs } from "../../terrainshape.js";
-import { groundOf, spend, thingObbs } from "./spatial.js";
+import { groundOf, spend, objectObbs } from "./spatial.js";
 const guess = (...a) => UP.guess(...a);
 const holdsRefs = (...a) => UP.holdsRefs(...a);
 const isNum = (...a) => UP.isNum(...a);
@@ -146,18 +146,17 @@ function buildUndo(ctx, a, w) {
   const othersSince = new Set(later.flatMap((e) => opsQuiet(e).map((o) => o.id)));
   for (let i = groups.length - 1; i >= 0; i--) { const g = groups[i]; const o = g.at(-1);
     if (!(g[0].op === "create" || (o.op === "set" && ["transform", "parent"].includes(o.comp)))) continue;
-    const trial = scratch(now, g); const mine = thingObbs(trial, o.id);
-    const hit = [...othersSince].find((x) => x !== o.id && trial.entities[x] && thingObbs(trial, x).some((sb) => mine.some((ma) => satDepth(ma, sb) > 0.02)));
+    const trial = scratch(now, g); const mine = objectObbs(trial, o.id);
+    const hit = [...othersSince].find((x) => x !== o.id && trial.entities[x] && objectObbs(trial, x).some((sb) => mine.some((ma) => satDepth(ma, sb) > 0.02)));
     if (hit) { const who = later.find((e) => opsQuiet(e).some((q) => q.id === hit))?.actor;
       skipped.push({ id: o.id, component: o.comp, why: `putting it back would land it on ${hit}, which ${said(who)} has placed since`, by: who }); groups.splice(i, 1); } }
-  // an origin change (pieces.js originPlan) writes a thing's transform and its children's together: it is put back whole
+  // an origin change (objects.js originPlan) writes a thing's transform and its children's together: it is put back whole
   // or not at all, since half of it would move what it draws or carries
   const kidOf = (id, t) => id !== t && (now.entities[id]?.c.parent?.to === t || before(id)?.c.parent?.to === t);
-  const pieced = (t) => flat.some((o) => o.op === "set" && o.comp === "parent" && o.value?.to === t && o.value.piece === true)
-    || Object.values(now.entities).some((e) => e.c.parent?.to === t && e.c.parent.piece === true);
+  const isObj = (t) => (now.entities[t]?.c["object-root"] ?? before(t)?.c?.["object-root"]) !== undefined;   // an object: its origin moves with its parts
   let blocked = null;
   for (const t of new Set(flat.filter((o) => o.op === "set" && o.comp === "transform").map((o) => o.id))) {
-    if (blocked || !flat.some((o) => kidOf(o.id, t)) || !pieced(t)) continue;
+    if (blocked || !flat.some((o) => kidOf(o.id, t)) || !isObj(t)) continue;
     const fam = new Set([t, ...flat.filter((o) => kidOf(o.id, t)).map((o) => o.id)]); const s = skipped.find((x) => fam.has(x.id));
     if (s) blocked = { thing: t, ...s, reason: `act ${target.seq} moved ${idOut(t)}'s origin, so it is undone whole or not at all. ${idOut(s.id)}${s.component ? `'s ${s.component}` : ""} can't be put back (${s.why}), so none of it is undone` }; }
   return { groups, skipped, blocked }; };

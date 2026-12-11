@@ -261,7 +261,7 @@ Fixtures F22–F31 in §5, except F25 (deferred, §5).
     i.e. namespace:name@major, ≤ 88 chars; ≤ 64 ids per world
     a new major is a new id; no ranges, no wildcards
   ```
-  This reader implements one feature id, `eidoverse:pieces@1` (`parent {to, piece: true}`: a child that is part of its parent's thing; `features.js KNOWN_FEATURES`, `reader.py KNOWN_FEATURES`). Each new world on this server has pieces from the start (`features.js NEW_WORLD_FEATURES`; `create-world {requires: []}` founds one without), and so does each world that the translator makes (since `translate-v1@52`). A fork keeps the features of the world that it was copied from.
+  This reader implements one feature id, `eidoverse:object-root@1` (the `object-root {}` component: the root of an object, a root and its parts; `features.js KNOWN_FEATURES`, `reader.py KNOWN_FEATURES`). Each new world on this server has object roots from the start (`features.js NEW_WORLD_FEATURES`; `create-world {requires: []}` founds one without), and so does each world that the translator makes (since `translate-v1@52`). A fork keeps the features of the world that it was copied from.
 - **F-2 Writer provenance.** Exact object (`shared/protocol/provenance.js`):
   ```json
   "provenance": {

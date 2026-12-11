@@ -5,7 +5,7 @@ import { UP } from "./ctx.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { holdsCustody, lockedC, qr3, scratch, setOp } from "./storage.js";
 import { ancestors, satDepth, worldT } from "./math.js";
-import { familyOf, geoOf, groundOf, hitsIx, hullOnly, near, spend, thingObbs } from "./spatial.js";
+import { familyOf, geoOf, groundOf, hitsIx, hullOnly, near, spend, objectObbs } from "./spatial.js";
 import { maskOf, solidOff } from "../simlayer.js";
 import { clearOccupant, occupantOf } from "./occupants.js";
 import { withAuthority } from "./scriptrun.js";
@@ -29,7 +29,7 @@ function edited(w, st, host, L) {
 export function hullHit(st, id, pose, from) {
   const e = st.entities[id]; if (!e || solidOff(e.c)) return null;
   const fam = familyOf(st, id), G = groundOf(st), mask = maskOf(e.c);
-  const at = (p) => thingObbs(scratch(st, [setOp(id, "transform", { ...(e.c.transform ?? {}), pos: p.pos, q: p.q })]), id);
+  const at = (p) => objectObbs(scratch(st, [setOp(id, "transform", { ...(e.c.transform ?? {}), pos: p.pos, q: p.q })]), id);
   const ext = (o) => { const h = [0, 1, 2].map((i) => o.ax.reduce((a, axv, j) => a + Math.abs(axv[i]) * o.h[j], 0)); return { min: o.c.map((v, i) => v - h[i]), max: o.c.map((v, i) => v + h[i]) }; };
   const depths = (H) => { const out = new Map();
     for (const o of H) { const x = ext(o);

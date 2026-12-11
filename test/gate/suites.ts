@@ -199,7 +199,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["verbclasses", "protocol/verbclasses-check.ts", 1], // one home for READ_ONLY/GHOST_OK/WIRE_READS/PERSON_ACTS (DEBT 10-12 #10); classes pinned as of 10-12
   ["authority-layers", "protocol/authority-layers-check.ts", 1], // C11 (DEBT 10-12 #4b): the authority split is a DAG — a leaf under shared/protocol/authority/ never imports the gate or a leaf above it
   ["authority", "protocol/authority-check.ts", 1],
-  ["object-root", "protocol/object-root-check.ts", 1], // a thing built as a root with pieces (parent.piece): use, measure, place and look resolve to the thing; publish, copy and delete walk down
+  ["object-root", "protocol/object-root-check.ts", 1], // an object is a root and its parts (object-root): use, measure, place and look resolve to the object; publish, copy and delete walk down
   ["ids", "protocol/ids-check.ts", 1], // ID HARDENING: opaque minting, writers never choose ids ($placeholders), delete clears refs, lint finds dangling ones
   ["scars", "protocol/scars-check.ts", 1],       // 02:45 engine-scars + consent gaps: refused acts keep names + code, look's own table, an edit that moves a seat unseats its occupants (sitting is consent), READBACK vs purge, the refusal-code registry, a VERBSPEC row per verb, the spec pins
   ["r8", "protocol/r8-check.ts", 1],             // review round 8 (10-17): a delete never re-sponsors a script; a fork copies no new model-hash; ref clears are the authority's follow-up (no third-party veto); the shape marker is the system's act; enter/leave record no identity

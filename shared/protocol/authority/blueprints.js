@@ -7,6 +7,9 @@ import { refuse, said } from "./refuse.js";
 import { clone, createOps, delOp, setOp } from "./storage.js";
 import { descendants, worldT } from "./math.js";
 import { creatorOf } from "./rights.js";
+import { OBJECT_ROOTS, worldDeclares } from "../features.js";
+/** A copy's top is an object (objects.js) where the world has objects; where it doesn't, a copy carries no roots. */
+const rooted = (w, c, top) => { if (!worldDeclares(w, OBJECT_ROOTS)) delete c["object-root"]; else if (top) c["object-root"] = {}; return c; };
 const guess = (...a) => UP.guess(...a);
 const mint = (...a) => UP.mint(...a);
 const resolve = (...a) => UP.resolve(...a);
@@ -147,6 +150,7 @@ function buildCreateFrom(ctx, a) {
     if (c.parent) c.parent = { ...c.parent, to: ids.get(c.parent.to) };
     rebindAll(c, (x, at) => { if (ids.has(x)) return ids.get(x); unbound.push({ from: `${idAt[i]}.${at}`, was: x }); return null; });
     c["copy-of"] = { from: a.from, key: p.key };
+    rooted(w, c, idAt[i] === id);
     ops.push(...createOps(idAt[i], c)); ctx.refs.add(idAt[i]); }
   if (unbound.length) ctx.notes.push({ unbound, why: "the record named things that aren't parts of it: those links aren't wired in the copy (set them again)" });
   return ops;
@@ -169,6 +173,7 @@ function buildDuplicate(ctx, a) {
     rebindAll(c, (x, at) => { if (ids.has(x)) return ids.get(x); keptLinks.push({ from: `${ids.get(sid)}.${at}`, to: x, why: `${x} wasn't copied` }); return x; });
     if (sid === src) { const t = { ...COMPONENTS.transform.defaults, ...(c.transform ?? {}) };
       c.transform = resolve(ctx, id, "transform", a.at ?? { pos: [t.pos[0] + 0.5, t.pos[1], t.pos[2]] }, t); }
+    rooted(ctx.w, c, sid === src);
     ops.push(...createOps(ids.get(sid), c)); ctx.refs.add(ids.get(sid)); }
   ctx.notes.push({ copied: src, as: id, parts: all.length, ...(locks ? { why: "a lock isn't copied: the copy is free to move" } : {}), ...(keptLinks.length ? { keptLinks } : {}) });
   return ops;

@@ -11,8 +11,8 @@ import { modelOf } from "./catalogue.js";
 import { readback, isE, lockedC, versionOf } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { qrot, worldT } from "./math.js";
-import { kidsMap, thingAabb, thingSurfaces } from "./spatial.js";
-import { thingName } from "../pieces.js";
+import { kidsMap, objectAabb, objectSurfaces } from "./spatial.js";
+import { objectIn, objectName } from "../objects.js";
 import { isSocketC, socketsOf, socketRole } from "./sockets.js";
 import { backward, creatorOf, effective, lockStrength, madeBy, roleOf } from "./rights.js";
 import { shieldOf } from "./bodyconsent.js";
@@ -26,7 +26,7 @@ const opsTouching = (...a) => UP.opsTouching(...a);
 const touchedOf = (...a) => UP.touchedOf(...a);
 const warnings = (...a) => UP.warnings(...a);
 
-const nameIn = (st, id) => thingName(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k), (m) => modelOf(m)?.label ?? null);
+const nameIn = (st, id) => objectName(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k), (m) => modelOf(m)?.label ?? null);
 const surfaceSize = (s) => (s.rect ? { size: [r3(2 * s.rect.hx), r3(2 * s.rect.hz)], xAxis: s.rect.u.map(r3) } : { size: [r3(s.max[0] - s.min[0]), r3(s.max[1] - s.min[1])] });
 function describe(st, id, live = {}, holds = {}, { full = false, w = null } = {}) {
   const e = st.entities[id]; const t = worldT(st, id); const g = grabOf(e.c); const name = nameIn(st, id);
@@ -65,7 +65,7 @@ const READ_VERBS = {
     const st = w.state(); const ids = Object.keys(st.entities).filter((k) => k !== "@world" && !st.entities[k].c.parent);
     const lim = a.limit ?? 40;
     const live = enginePoses(w.sim());
-    const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64) return; const fold = isSocketC(st.entities[id]?.c) || st.entities[id]?.c.parent?.piece === true; if (!fold) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };
+    const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64) return; const fold = isSocketC(st.entities[id]?.c) || objectIn(st, id) !== id; if (!fold) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };
     ids.forEach((id) => tree(id, 0));
     const all = order.slice(0, lim).map(([id, d]) => ({ ...describe(st, id, live, w.presence.holds, { w }), depth: d })); const total = order.length;
     const P = w.presence; const bodies = Object.entries(P.bodies).map(([id, b]) => ({ id, at: b.at,
@@ -84,10 +84,10 @@ const READ_VERBS = {
       children: Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id), ...offersFor(st, a.id, actor), yourRole: roleOf(st, actor) };
   },
   measure(w, actor, a) {
-    const st = w.state(); const b = thingAabb(st, a.id); if (!b) return { ok: false, refused: { code: "no-model", reason: `${a.id} has no model or mesh to measure` } };
+    const st = w.state(); const b = objectAabb(st, a.id); if (!b) return { ok: false, refused: { code: "no-model", reason: `${a.id} has no model or mesh to measure` } };
     const t = worldT(st, a.id);
     return { ok: true, id: a.id, bounds: { min: b.min.map(r3), max: b.max.map(r3) }, size: b.max.map((v, i) => r3(v - b.min[i])),
-      front: qrot(t.q, [0, 0, 1]).map(r3), surfaces: thingSurfaces(st, a.id).map((s) => ({ level: s.level, y: r3(s.y), ...surfaceSize(s) })) };
+      front: qrot(t.q, [0, 0, 1]).map(r3), surfaces: objectSurfaces(st, a.id).map((s) => ({ level: s.level, y: r3(s.y), ...surfaceSize(s) })) };
   },
   find(w, actor, a) {
     const q = (a.query ?? "").toLowerCase();

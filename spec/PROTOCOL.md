@@ -270,7 +270,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   is a component's meaning, and an authority answers `schema {component?}` with the same. Among them: `transform
   {pos, q, scale}`, `model` (a library path, stored as written; `model-hash`
   `sha256:<64 hex>` beside it when the server knows the bytes), `label`, `description`, `parent {to}`,
-  `pivot {pos}`, `light`, `mesh`, `motion` (a whole thing's; `motion:<slot> {node, …}` moves one node of its model: `node` is the node's name as the model file spells it, any characters, DATA and never part of a key; `<slot>` is a short local tag, and readers find the part by `node`), `socket {name, part?, accepts?, radius?}` (an attach point: a
+  `object-root {}` (see Objects below), `pivot {pos}`, `light`, `mesh`, `motion` (a whole thing's; `motion:<slot> {node, …}` moves one node of its model: `node` is the node's name as the model file spells it, any characters, DATA and never part of a key; `<slot>` is a short local tag, and readers find the part by `node`), `socket {name, part?, accepts?, radius?}` (an attach point: a
   child entity of the thing it is on, carrying `parent {to: <host>}`), `station {action, anim, anchor,
   exit?, leaveBy?, who?}` (what a person's body does at that socket, on the same entity; `anim`, like
   `grabbable.anim`, is an open name of a pose (one frame, only the bones it names) or a clip (more than one key):
@@ -286,6 +286,14 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `@world`: `about`, `bounds`, `spawn`, `roles:<identity>`, `default-role`,
   `sky`, `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
   `script-settings`, `blueprints:<hash>`, `assets:<key>`, `capacity`, `schemas:<name>` (reserved).
+- **Objects.** An object is a root and its parts. The root is the entity with the `object-root {}` component. The
+  entities under the root are its parts. If a part has its own `object-root`, it is the root of another object. An entity
+  belongs to the nearest root at or above it. If there is no root above it, the entity is an object by itself, so in a
+  world with no roots each entity is one object. `use`, `grab`, `punt` and `drive` act on the whole object, even when the
+  request names a part. An object's size, surfaces and collider include all of its parts. The component belongs to the
+  feature `eidoverse:object-root@1`. A world declares that feature in its genesis `requires` before it has any root. On
+  this server, `create` makes each new thing a root, unless the request asks for a part with `part: true`. A duplicate and
+  a blueprint's copy get a root at their top too. This is how Resonite's ObjectRoot and Unity's prefab root work.
 - **A mesh is a parametric body.** `mesh {shape, size}` draws a parametric
   body (box, sphere, cylinder, plane, capsule); on a thing with no model the
   authority reads its size as it reads a measured model's, so the thing can be
