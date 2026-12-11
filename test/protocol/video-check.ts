@@ -151,12 +151,13 @@ const sayLines = (s: any, id: string) => (s.call("olive", "look", {}).things ?? 
 const admit = (ids: string[]) => V.admitVideoSources?.(ids);
 
 // ---- a fake appliance: WHEP (POST → 201 + Location; DELETE) and mediamtx's paths API, recording every request ----
-const FAKE = { log: [] as any[], paths: {} as Record<string, any>, whepStatus: 201, apiDown: false, delays: [] as number[], deleteDelay: 0, answer: null as null | { location?: string | null; body?: string }, deleteHold: null as null | Promise<void>, postHold: null as null | Promise<void> };
+const FAKE = { redirect: false, log: [] as any[], paths: {} as Record<string, any>, whepStatus: 201, apiDown: false, delays: [] as number[], deleteDelay: 0, answer: null as null | { location?: string | null; body?: string }, deleteHold: null as null | Promise<void>, postHold: null as null | Promise<void> };
 const fake = Bun.serve({ port: 0, async fetch(req) {
   const u = new URL(req.url); const body = req.method === "POST" ? await req.text() : "";
   FAKE.log.push({ method: req.method, path: u.pathname, auth: req.headers.get("authorization"), body });
   if (req.method === "POST" && FAKE.delays.length) await pause("a slow appliance, per offer", FAKE.delays.shift()!);
   if (req.method === "POST" && FAKE.postHold) await FAKE.postHold;   // held until the case lets it answer: an order, not a timing
+  if (FAKE.redirect && (u.pathname.startsWith("/v3/paths/get/") || (req.method === "POST" && u.pathname.endsWith("/whep")))) return new Response(null, { status: 307, headers: { location: `http://127.0.0.1:${foreignServer.port}${u.pathname}` } });
   if (u.pathname.startsWith("/v3/paths/get/")) { if (FAKE.apiDown) return new Response("down", { status: 503 }); const p = FAKE.paths[u.pathname.slice(14)]; return p ? Response.json(p) : new Response("not found", { status: 404 }); }
   if (req.method === "POST" && u.pathname.endsWith("/whep")) {
     if (FAKE.whepStatus !== 201) return new Response("no", { status: FAKE.whepStatus });
@@ -170,7 +171,7 @@ const fake = Bun.serve({ port: 0, async fetch(req) {
 const APP = `http://127.0.0.1:${fake.port}`;
 // another origin, as a compromised appliance's Location might name: anything it receives is a leak
 const FOREIGN = { log: [] as any[] };
-const foreignServer = Bun.serve({ port: 0, fetch(req) { FOREIGN.log.push({ method: req.method, auth: req.headers.get("authorization") }); return new Response(null, { status: 200 }); } });
+const foreignServer = Bun.serve({ port: 0, async fetch(req) { FOREIGN.log.push({ method: req.method, auth: req.headers.get("authorization"), body: req.method === "POST" ? await req.text() : "" }); return new Response(null, { status: 200 }); } });
 const SECRET = "reader:s3cret-read-key";
 const REG = (extra = {}) => ({ sources: { solstice: { whep: `${APP}/screen/whep`, user: "reader", pass: "s3cret-read-key", api: APP, path: "screen" }, ...extra } });
 const install = (doc: any) => VS.installSources?.(VS.parseRegistry(doc).sources);
@@ -506,6 +507,17 @@ const cases: Case[] = [
       FAKE.paths.screen = { ready: true }; await VS.observeAll?.(); const noCounter = st();
       FAKE.paths = {}; return { missing, backFirst, live, noCounter }; },
     good: (o) => o.missing === "offline" && o.backFirst === null && o.live === "live" && o.noCounter === "live" },
+  { id: "B15", what: "an appliance that redirects is not followed (the viewer's SDP and the state poll never reach another origin), and an answer past SDP_MAX is refused and its session closed (Hesperus, #332 in-shape optional)", async run() {
+      install(REG()); FAKE.whepStatus = 201; FAKE.answer = null; FAKE.delays = []; FAKE.deleteDelay = 0; FOREIGN.log = []; FAKE.redirect = true;
+      const w = fakeWorld({ source: "solstice" }); const { c } = viewer(w);
+      const redirected = await VS.offer?.(c, { id: "screen", sdp: "v=0 the-secret-offer" }, 21e9);
+      V.forgetSourceState?.("solstice"); FAKE.paths = { screen: { ready: true, bytesReceived: 1 } }; await VS.observeAll?.();
+      const foreign = FOREIGN.log.map((x) => `${x.method}:${x.body?.length ?? 0}`); FAKE.redirect = false;
+      FAKE.log = []; FAKE.answer = { body: "v=0\r\n" + "a=x\r\n".repeat(Math.ceil(((VS.SDP_MAX ?? 65536) + 1) / 5)) };
+      const { c: c2 } = viewer(fakeWorld({ source: "solstice" }));
+      const big = await VS.offer?.(c2, { id: "screen", sdp: "v=0 o" }, 23e9); await tick(); FAKE.answer = null;
+      return { redirected: { type: redirected?.type, code: redirected?.code }, foreign, big: { type: big?.type, code: big?.code, why: big?.why, sdpLen: big?.sdp?.length ?? 0 }, closed: FAKE.log.filter((x) => x.method === "DELETE").length, held: VS.sessionCount?.(c2) }; },
+    good: (o) => o.redirected.type === "video-error" && o.foreign.length === 0 && o.big.type === "video-error" && o.big.code === "refused" && /larger/.test(o.big.why ?? "") && o.big.sdpLen === 0 && o.closed === 1 && o.held === 0 },
   { id: "B7", what: "what a world is told: each admitted source's state with its AGE (ms), never a timestamp, never an endpoint", run() {
       install(REG()); const now = 7e12; V.noteSourceState?.("solstice", { state: "live", at: now - 2500 });
       const f = VS.stateFrame?.(now); return { f, s: JSON.stringify(f) }; },
