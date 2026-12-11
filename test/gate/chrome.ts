@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { until } from "./wait.ts";
-import { killChild } from "./procgroup.ts";
+import { killChild, killSuiteAtExit } from "./procgroup.ts";
 
 const SYSTEM: Record<string, string[]> = {
   win32: [
@@ -144,6 +144,21 @@ export function evaluateHeld(send: (method: string, params: Record<string, unkno
   return send("Runtime.evaluate", { ...params, expression, awaitPromise: true, returnByValue: true });
 }
 
+// Every launched browser not yet closed, reaped as the process exits: a probe or suite that ends early (a process.exit, a throw
+// before its try/finally) leaves no Chrome or profile behind. 'exit' runs only synchronous code. Returns what close() calls to take it off the list.
+const UNCLOSED = new Set<() => void>();
+let reapArmed = false;
+export function reapAtExit(child: { pid?: number; exitCode: number | null; signalCode: string | null; kill(sig?: NodeJS.Signals): boolean }, profile: string): () => void {
+  // on Windows the browser's own children outlive a plain kill: its tree, synchronously
+  const reap = () => {
+    if (child.exitCode == null && child.signalCode == null && child.pid) { if (process.platform === "win32") killSuiteAtExit(child.pid); else try { child.kill("SIGKILL"); } catch { /* gone */ } }
+    try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked */ }
+  };
+  UNCLOSED.add(reap);
+  if (!reapArmed) { reapArmed = true; process.on("exit", () => { for (const r of UNCLOSED) r(); }); }
+  return () => { UNCLOSED.delete(reap); };
+}
+
 /** One headless page, driven over raw CDP on the runtime's own WebSocket: the way every browser suite drives Chrome.
  *  Not playwright: under Bun on Windows its launch (extra pipe descriptors Bun's spawn doesn't pass) and its connectOverCDP
  *  (its websocket transport) both hang to their timeouts (10-22, Burrow: the same launch took 112 ms under Node). The page
@@ -155,9 +170,11 @@ export async function cdpPage({ args = [] }: { args?: string[] } = {}) {
   const port = await new Promise<number>((res, rej) => { const s = net.createServer(); s.on("error", rej); s.listen(0, "127.0.0.1", () => { const p = (s.address() as net.AddressInfo).port; s.close(() => res(p)); }); });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "cdp-page-"));
   const child = spawn(exe, [...chromeArgs({ port, profile, extra: args }), "about:blank"], { stdio: "ignore", windowsHide: true });
+  const unreap = reapAtExit(child, profile);
   let ws: WebSocket | null = null;
   // ask Chrome to quit (it takes its helper processes with it; a kill takes only the main one), then make sure
   const close = async () => {
+    unreap();
     if (ws && ws.readyState === WebSocket.OPEN) {
       await new Promise<void>((res) => { ws!.addEventListener("close", () => res()); try { ws!.send(JSON.stringify({ id: 1e9, method: "Browser.close" })); } catch { res(); } setTimeout(res, 3000); });
       await until("Chrome has exited", () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 }).catch(() => {});

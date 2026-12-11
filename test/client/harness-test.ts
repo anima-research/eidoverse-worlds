@@ -3,6 +3,7 @@
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { scratchBench, scratchSequencer, startServer, mkCheck, ROOT } from '../harness/harness.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { spawnSync } from 'node:child_process';
@@ -105,6 +106,22 @@ try {
     check('xrGLOrNa: each kind of page asks for its own context (xrCompatible for an ?xr=1 boot), and row H0 says which kind it is', xrAsk?.xrCompatible === true && JSON.stringify(plain.asked) === '{}' && /an \?xr=1 boot/.test(linux.checks[0]?.[0] ?? '') && /a forced-WebGL page/.test(plain.checks[0]?.[0] ?? ''), JSON.stringify({ xr: linux.asked, plain: plain.asked, rows: [linux.checks[0]?.[0], plain.checks[0]?.[0]] }));
     // a probe's [origin] is a URL: --only's value (a row id) is not one
     check("liveArg: a probe's origin argument is the first http(s) URL on argv; the value after --only is never one", liveArg(['--only', 'H0']) === null && liveArg(['--full', '--only', 'H0', 'http://127.0.0.1:8080']) === 'http://127.0.0.1:8080' && liveArg([]) === null, JSON.stringify([liveArg(['--only', 'H0']), liveArg(['--full', '--only', 'H0', 'http://127.0.0.1:8080'])]));
+  }
+  { // cdp-pw: a probe that ends before its browser's close (done()'s process.exit, a throw before its try/finally) leaks nothing
+    const early = join(scratch, 'early-exit.mjs');
+    writeFileSync(early, `import { launchCdp } from ${JSON.stringify(pathToFileURL(join(ROOT, 'test/harness/cdp-pw.mjs')).href)};
+const b = await launchCdp();
+console.log(JSON.stringify({ pid: b.pid, profile: b.profile }));
+process.exit(1);
+`);
+    const r = spawnSync(process.execPath, [early], { encoding: 'utf8', timeout: 90_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' } });
+    let got: { pid?: number; profile?: string } = {}; try { got = JSON.parse(r.stdout.trim().split('\n').pop() || '{}'); } catch { /* reported below */ }
+    const alive = (pid?: number) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
+    // a SIGKILL is delivered, not done: wait for its effect, briefly
+    const gone = await tryUntil('the early-exit browser and its profile are gone', () => (!alive(got.pid) && !!got.profile && !existsSync(got.profile)) || null, { ms: 10_000 });
+    if (!gone && got.pid) try { process.kill(got.pid, 'SIGKILL'); } catch { /* gone */ }
+    check('cdp-pw: a probe that exits without closing its browser leaves no Chrome and no profile behind', !!got.pid && !!gone,
+      JSON.stringify({ ...got, status: r.status, alive: alive(got.pid), profileLeft: !!got.profile && existsSync(got.profile), err: r.stderr?.slice(0, 200) }));
   }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { findChrome, chromeArgs, evaluateHeld } from '../gate/chrome.ts';
+import { findChrome, chromeArgs, evaluateHeld, reapAtExit } from '../gate/chrome.ts';
 import { killChild } from '../gate/procgroup.ts';
 import { until, tryUntil, pause, WAIT_SCALE } from '../gate/wait.ts';
 
@@ -96,6 +96,7 @@ export async function launchCdp({ args = [], exe = findChrome() } = {}) {
   const port = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cdp-pw-'));
   const child = spawn(exe, [...chromeArgs({ port, profile, extra: args }), 'about:blank'], { stdio: 'ignore', windowsHide: true });
+  const unreap = reapAtExit(child, profile);
   const info = await until('Chromium answers /json/version', async () => {
     try { return await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { return null; }
   }, { ms: 60_000 });
@@ -104,7 +105,7 @@ export async function launchCdp({ args = [], exe = findChrome() } = {}) {
   const C = cdpClient(ws);
   let closed = false;
   const close = async () => {
-    if (closed) return; closed = true;
+    if (closed) return; closed = true; unreap();
     C.send('Browser.close').catch(() => { /* it closes the socket as it goes */ });
     await until('Chrome exits', () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 }).catch(() => {});
     killChild(child); try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: goes with the scratch dir */ }
@@ -133,7 +134,7 @@ export async function launchCdp({ args = [], exe = findChrome() } = {}) {
       close: async () => { for (const p of [...pages]) await p.close(); },
     };
   };
-  return { page, newContext, newPage: () => page(), close, port };
+  return { page, newContext, newPage: () => page(), close, port, pid: child.pid, profile };
 }
 
 function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [] }) {
