@@ -6,8 +6,8 @@ import { bus, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { discardObject, discardNow } from '../render/discard.js';
-import { entities, metaOf, bagOf, editHolds, thingOfId, thingNameOf } from '../world.js';
-import { clickPick } from '../../../shared/protocol/pieces.js';
+import { entities, metaOf, bagOf, editHolds, objectOfId, objectNameOf } from '../world.js';
+import { clickPick } from '../../../shared/protocol/objects.js';
 import { reindexCollider } from '../colliders.js';
 import { heightAt } from '../terrain.js';
 import { net, sendDrag } from '../net.js';
@@ -124,7 +124,7 @@ export function setInspectorHtml(line) {
 function showInspector(id) {
   const meta = metaOf(id) ?? {};
   ensureInspector();
-  const label = String(thingNameOf(id));
+  const label = String(objectNameOf(id));
   const locked = isLocked(id);
   inspector.innerHTML =
     `<span><b>${escapeHtml(label.slice(0, 34))}</b></span>` +
@@ -464,7 +464,7 @@ canvas.addEventListener('mousedown', (e) => {
   let root = hit.object;
   while (root && !root.userData.entityId) root = root.parent;
   if (!root) return;
-  const id = clickPick(root.userData.entityId, primaryThing(), thingOfId);
+  const id = clickPick(root.userData.entityId, primaryThing(), objectOfId);
   if (id !== root.userData.entityId) root = entities.get(id) ?? root;
   if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', id); e.preventDefault(); return; }   // keys: selectExtend
   const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== id;   // keys: selectExtend

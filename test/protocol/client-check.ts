@@ -607,10 +607,10 @@ try {
     const o = W.entities.get('pt'); o.updateWorldMatrix(true, false); const c = __gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
     c.object.position.set(mid[0] + 0.05, mid[1] + 0.03, mid[2]).applyMatrix4(o.matrixWorld); c.object.updateMatrixWorld(true);
     c.dispatchEvent({ type: 'objectChange' }); c.dispatchEvent({ type: 'dragging-changed', value: false }); return JSON.stringify(mid.map((v) => Math.round(v * 1e4) / 1e4));`);
-  // since the object root (shared/protocol/pieces.js originPlan): the P tool moves the crate's origin; its model becomes a piece
-  const ptNow = () => disk().entities[IDS.of("pt")]?.c, ptBody = () => Object.entries(disk().entities).find(([, e]: any) => e.c.parent?.to === IDS.of("pt") && e.c.parent.piece === true) as any;
+  // since the object root (shared/protocol/objects.js originPlan): the P tool moves the crate's origin; its model becomes a part
+  const ptNow = () => disk().entities[IDS.of("pt")]?.c, ptBody = () => Object.entries(disk().entities).find(([, e]: any) => e.c.parent?.to === IDS.of("pt") && e.c["object-root"] === undefined) as any;
   const wantAt = JSON.parse(ptBefore).pos.map((v: number, i: number) => Math.round((v + JSON.parse(centre)[i]) * 1e4) / 1e4);
-  check("PT2 releasing near the middle snaps the origin to the model's centre (to the millimetre the log keeps): ONE act, the model now a piece", await waitDisk(() => myActs().length === nPt + 1 && ptNow()?.transform?.pos.every((v: number, i: number) => Math.abs(v - wantAt[i]) < 0.0006) && !ptNow()?.model && !!ptBody()?.[1].c.model),
+  check("PT2 releasing near the middle snaps the origin to the model's centre (to the millimetre the log keeps): ONE act, the model now a part", await waitDisk(() => myActs().length === nPt + 1 && ptNow()?.transform?.pos.every((v: number, i: number) => Math.abs(v - wantAt[i]) < 0.0006) && !ptNow()?.model && !!ptBody()?.[1].c.model),
     { centre, wantAt, t: ptNow()?.transform, body: ptBody()?.[1].c, acts: myActs().slice(nPt).map((a) => a.e.body?.args) });
   const drawnAt = () => { const b = ptBody()?.[1].c.transform.pos, o = ptNow()?.transform.pos; return b && o ? o.map((v: number, i: number) => Math.round((v + b[i]) * 1e4) / 1e4) : null; };
   check("PT3 …and the crate itself did not move: its model stands where it stood", JSON.stringify(drawnAt()) === JSON.stringify(JSON.parse(ptBefore).pos.map((v: number) => Math.round(v * 1e4) / 1e4)), [ptBefore, drawnAt()]);

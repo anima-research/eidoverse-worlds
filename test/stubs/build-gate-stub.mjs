@@ -53,8 +53,8 @@ export const entities = new Map();
 export const entityMeta = new Map();
 export const comps = new Map();   // the suite's driver: what bagOf answers
 export const bagOf = (id) => comps.get(id) ?? null;
-export const thingOfId = (id) => id;   // world.js: no pieces in this cone
-export const thingNameOf = (id) => String(id);
+export const objectOfId = (id) => id;   // world.js: no object roots in this cone
+export const objectNameOf = (id) => String(id);
 export const drawnModelOf = () => null;
 export function* bags() { yield* comps; }
 export const metaOf = (id) => entityMeta.get(id) ?? null;

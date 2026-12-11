@@ -23,7 +23,7 @@ import { stillArriving, footprintOf } from '../arrivalnear.js';
 import { recordComponents } from '../../../shared/protocol/view.js';
 import { R_BASE, residencyRadiusFor } from '../../../shared/lod-distance.js';
 import { worldPose, ancestors } from '../../../shared/hierarchy.js';
-import { thingInView } from '../../../shared/protocol/pieces.js';
+import { objectInView } from '../../../shared/protocol/objects.js';
 
 const RETRY_AFTER_MS = 30_000;
 /** Is this entity's model still on its way here (arrivalnear.js stillArriving)?
@@ -73,7 +73,7 @@ export function boxOf(id) {
   const obj = entities.get(id); if (!obj) return null;
   obj.updateWorldMatrix(true, true); _ib.copy(obj.matrixWorld).invert(); _bx.makeEmpty();
   const walk = (m) => {
-    if (m !== obj && m.userData?.entityId != null && m.userData.entityId !== id && m.userData.piece !== true) return;   // its pieces count (R2), its cargo doesn't
+    if (m !== obj && m.userData?.entityId != null && m.userData.entityId !== id && m.userData.part !== true) return;   // its parts count (R2), another object riding it doesn't
     if (m.isMesh && m.geometry && !m.userData?.isGizmo) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
       _mb.copy(m.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(_ib, m.matrixWorld)); _bx.union(_mb); }
     for (const k of m.children) walk(k);
@@ -369,17 +369,26 @@ function partsChanged(id, obj, ent) {
   registerCaster(id, obj);
   bus.emit('entity', { id, kind: 'place' });
 }
-// R3: a thing collides as itself and its pieces (parent.piece), as a Godot body owns the shapes under it: its collider is
-// fitted over its subtree, and refitted when a piece mounts, leaves or reshapes. An empty with no pieces has none.
-const hasPieces = (id) => [...(sceneChildren.get(id) ?? [])].some((cid) => entities.get(cid)?.userData?.piece === true);
+// R3: an object collides as itself and its parts (shared/protocol/objects.js), as a Godot body owns the shapes under it:
+// its collider is fitted over its subtree, and refitted when a part mounts, leaves or reshapes. An empty with no parts
+// has none. userData.part is set at mount and when an object-root comes or goes (rootChanged).
+const isPartNow = (id) => objectInView(state.st.entities, String(id)) !== String(id);
+const hasParts = (id) => [...(sceneChildren.get(id) ?? [])].some((cid) => entities.get(cid)?.userData?.part === true);
 function fitThing(id) {
   const ent = state.st.entities[id], obj = entities.get(id);
   if (!ent || !obj || isPlaceholder(obj) || obj.userData.tier === 'lod' || promoteTail.has(id)) return;
-  if (collisionOwnedElsewhere(ent, obj.userData.mountedTo) || (obj.userData.empty && !hasPieces(id))) { if (colliders.has(id)) removeCollider(id); return; }
+  if (collisionOwnedElsewhere(ent, obj.userData.mountedTo) || (obj.userData.empty && !hasParts(id))) { if (colliders.has(id)) removeCollider(id); return; }
   fitCollider(id, obj, { collide: colliderOf(ent), scale: ent.scale || 1, localFrame: true });
   bus.emit('entity', { id, kind: 'place' });
 }
-function refitThingOf(id) { const t = thingInView(state.st.entities, id); if (t !== id) fitThing(t); }
+/** An object-root came or went on `id`: it and what hangs under it may have joined or left an object. */
+function rootChanged(id, n = 0) {
+  if (n > 64) return;
+  const obj = entities.get(id); if (obj && obj.userData.mountedTo != null) { if (isPartNow(id)) obj.userData.part = true; else delete obj.userData.part; }
+  for (const cid of sceneChildren.get(id) ?? []) rootChanged(cid, n + 1);
+  if (n === 0) { fitThing(id); const up = obj?.userData.mountedTo; if (up != null) fitThing(objectInView(state.st.entities, String(up))); }
+}
+function refitThingOf(id) { const t = objectInView(state.st.entities, id); if (t !== id) fitThing(t); }
 
 /** The Inspector's live preview of a mesh card scrub: the geometry as the field reads now, before release. The fold's
  *  echo (syncParts, keyed) settles it. */
@@ -461,7 +470,7 @@ function syncCompLight(id) {
 function applyColliderPref(id) {
   const ent = state.st.entities[id], obj = entities.get(id);
   if (collisionOwnedElsewhere(ent, obj?.userData?.mountedTo)) { if (colliders.has(id)) removeCollider(id); return; }
-  if (!colliders.has(id) && obj?.userData?.empty && hasPieces(id)) { fitThing(id); return; }
+  if (!colliders.has(id) && obj?.userData?.empty && hasParts(id)) { fitThing(id); return; }
   if (!colliders.has(id) && obj && !isPlaceholder(obj) && obj.userData.tier !== 'lod' && !obj.userData.empty) { fitCollider(id, obj, { collide: colliderOf(ent), scale: ent.scale || 1, localFrame: true }); bus.emit('entity', { id, kind: 'place' }); return; }
   const e = colliders.get(id);
   if (!e) return;
@@ -543,6 +552,7 @@ function onComp(id, type) {
   if (type === 'mesh' || type === 'socket') { syncParts(id); syncCompLight(id); }
   if (type === 'collider') applyColliderPref(id);
   if (type === 'socket') execMount(id);
+  if (type === 'object-root') rootChanged(id);
   bus.emit('comp', { id, type, data });
 }
 
@@ -572,7 +582,7 @@ function execMount(id) {
   const partNode = part && !parent.userData.standIn ? findPart(parent, part) : null;
   const relKey = JSON.stringify([rel, part, !!partNode, !!parent.userData.standIn]);
   if (child.userData.mountRel === relKey) return;
-  const left = child.userData.piece === true ? child.userData.mountedTo : null;   // a piece moving on: its old thing refits
+  const left = child.userData.part === true ? child.userData.mountedTo : null;   // a part moving on: its old object refits
   // a loop (a log written before the authority refused them): parenting a thing under its own descendant would make
   // three.js recurse forever; leave it where it stands (shared/hierarchy.js treeOf shows both as roots)
   for (let p = parent; p; p = p.parent) if (p === child) return;
@@ -585,11 +595,11 @@ function execMount(id) {
   child.userData.base = { pos: child.position.toArray(), yaw: child.rotation.y, q: child.quaternion.toArray() };
   child.userData.mountedTo = rel.to;
   child.userData.mountRel = relKey;
-  if (rel.piece === true) child.userData.piece = true; else delete child.userData.piece;
+  if (isPartNow(id)) child.userData.part = true; else delete child.userData.part;
   indexSceneMount(id, rel.to);
   removeCollider(id);
-  if (left) fitThing(thingInView(state.st.entities, left));
-  if (child.userData.piece) refitThingOf(id);
+  if (left) fitThing(objectInView(state.st.entities, left));
+  if (child.userData.part) refitThingOf(id);
   bus.emit('mount', { id, to: rel.to });
   if (!parent.userData.standIn) pruneStandIn(rel.to);
 }
@@ -644,13 +654,13 @@ function restandWaiting(id, seen = new Set()) {
 function execDismount(id, ent) {
   const obj = entities.get(id);
   if (obj && obj.userData.mountedTo) {
-    const was = obj.userData.mountedTo, wasPiece = obj.userData.piece === true;
+    const was = obj.userData.mountedTo, wasPart = obj.userData.part === true;
     scene.attach(obj);
     delete obj.userData.mountedTo;
     delete obj.userData.mountRel;
-    delete obj.userData.piece;
+    delete obj.userData.part;
     indexSceneMount(id, null);
-    if (wasPiece) fitThing(thingInView(state.st.entities, was));
+    if (wasPart) fitThing(objectInView(state.st.entities, was));
     if (ent?.pos) obj.position.set(...ent.pos);
     if (ent?.q || ent?.yaw != null) orientObj(obj, ent);
     applyScale(obj, entScale(ent) ?? 1);

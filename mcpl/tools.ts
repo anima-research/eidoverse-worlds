@@ -151,7 +151,7 @@ for (const n of Object.keys(ANNOTATIONS)) if (!TOOL_ROWS.some((t) => t.name === 
 import { recordComponents } from "../shared/protocol/view.js";
 import { bodyStructure, noOwnCollider } from "./agent-result.ts";
 import { modelWord } from "../shared/eido.js";
-import { PIECES } from "../shared/protocol/features.js";
+import { OBJECT_ROOTS } from "../shared/protocol/features.js";
 import { WINGS_FOLDED } from "../shared/wingpresence.js";
 import { PoseClips } from "./pose-clips.ts";
 import { BODY_MODES, isBodyMode } from "../shared/bodymode.js";
@@ -1122,7 +1122,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const base = ag.componentsOf(wireId);
       const { ops, errors, asks } = id === WORLD_ID
         ? { ...worldEditOps(ag.worldFold(), (a.set ?? {}) as Record<string, unknown>, { now: Date.now() }), asks: undefined }
-        : editOps(rec, id, (a.set ?? {}) as Record<string, unknown>, { world: foldWorld(ag), pieces: (ag.requires ?? []).includes(PIECES), box: rec.model ? await ag.modelBox(String(rec.model)) : null });
+        : editOps(rec, id, (a.set ?? {}) as Record<string, unknown>, { world: foldWorld(ag), objects: (ag.requires ?? []).includes(OBJECT_ROOTS), box: rec.model ? await ag.modelBox(String(rec.model)) : null });
       const L: string[] = [];
       for (const e of errors) L.push(`refused: ${e}`);
       for (const q of (asks ?? []) as any[]) if (q.kind === 'confirm' || q.options.length) L.push(q.kind === 'choice'

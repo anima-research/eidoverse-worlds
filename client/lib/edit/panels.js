@@ -4,7 +4,7 @@ import { creditLine } from '../../../shared/libcredits.js';
 import { THREE, scene } from '../core.js';
 import { bus, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
-import { entities, bagOf, avatarMounts, drawnModelOf, thingNameOf } from '../world.js';
+import { entities, bagOf, avatarMounts, drawnModelOf, objectNameOf } from '../world.js';
 import { compEntries, compKeys } from '../../../shared/protocol/view.js';
 import { requestDebug, sendRequest, replica, net } from '../net.js';
 import { flashHint, html } from '../ui/ui.js';
@@ -959,7 +959,7 @@ function buildDispatch(action, payload) {
     case 'bp': placeAhead(payload); break;
     case 'bpsave': { const ids = selection(); if (!ids.length) break;
       const one = ids.length === 1 ? foldRecord(ids[0]) : null;
-      const offer = ids.length === 1 ? String(thingNameOf(ids[0])) : `${ids.length} things`;
+      const offer = ids.length === 1 ? String(objectNameOf(ids[0])) : `${ids.length} things`;
       // in a headset askCenter asks on the ask quad, typed on the VR keyboard (xr/xrask.js askXR)
       askCenter({ title: 'Save as blueprint', body: 'A name for it in Blueprints › saved here, where you place copies of it.', value: offer, ok: 'Save' })
         .then((name) => { if (!name) return;

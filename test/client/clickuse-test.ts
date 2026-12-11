@@ -9,16 +9,16 @@ import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { suite } from "../gate/suite.ts";
 const THREE_PATH = fileURLToPath(new URL('../../client/node_modules/three/build/three.module.js', import.meta.url));
-const PIECES_PATH = fileURLToPath(new URL('../../shared/protocol/pieces.js', import.meta.url));
+const OBJECTS_PATH = fileURLToPath(new URL('../../shared/protocol/objects.js', import.meta.url));
 const STUBS: Record<string, string> = {
   core: `import * as THREE from ${JSON.stringify(THREE_PATH)}; export { THREE };
     export const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 100); camera.position.set(0, 1.6, 0); camera.lookAt(0, 0.4, -3); camera.updateMatrixWorld(true);
     const L = {}; export const canvas = { style: {}, addEventListener: (k, f) => { (L[k] ??= []).push(f); }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }), _fire: (k, e) => { for (const f of L[k] ?? []) f(e); } };
     globalThis.__cu.core = { THREE, camera, canvas };`,
   'edit/myview': `export const outOfMyView = () => false;`,
-  world: `import { thingOf } from ${JSON.stringify(PIECES_PATH)};
+  world: `import { rootOf } from ${JSON.stringify(OBJECTS_PATH)};
     export const entities = new Map(); export const bags = {}; export const bagOf = (id) => bags[id]; export const socketsOn = () => [];
-    export const thingOfId = (id) => thingOf((k) => (bags[k] ? bags[k].parent ?? null : undefined), id); globalThis.__cu.world = { entities, bags };`,
+    export const objectOfId = (id) => rootOf((k) => bags[k], String(id)); globalThis.__cu.world = { entities, bags };`,
   'edit/fieldpanels': `export const menus = []; export function contextMenu(x, y, items) { menus.push(items); } export function closeContextMenu() {} globalThis.__cu.panels = { menus };`,
   'ui/ui': `export const flashHint = () => {};`,
   'xr/xrask': `export const xrActive = () => false;`,
@@ -28,7 +28,8 @@ const STUBS: Record<string, string> = {
       grab: (id) => calls.push(['grab', id]), put: (id, at) => calls.push(['put', id, at]), throw: () => calls.push(['throw']), punt: () => {}, canPunt: () => true, canPutAt: () => true };
     globalThis.__cu.tp = { held, calls };`,
   // the real ui/useprompt.js (the E prompt) is imported below, beside the stand-in clickuse.js gets: these are its other imports
-  'up/world': `export const entities = globalThis.__cu.world.entities; export const bagOf = (id) => globalThis.__cu.world.bags[id]; export const bags = () => Object.entries(globalThis.__cu.world.bags);`,
+  'up/world': `import { rootOf } from ${JSON.stringify(OBJECTS_PATH)}; export const entities = globalThis.__cu.world.entities; export const bagOf = (id) => globalThis.__cu.world.bags[id]; export const bags = () => Object.entries(globalThis.__cu.world.bags);
+    export const objectOfId = (id) => rootOf((k) => globalThis.__cu.world.bags[k], String(id));`,
   'up/base': `export const bus = { on: () => {}, emit: () => {} };`,
   'up/actions': `export const register = () => {};`,
   'up/net': `export const sendRequest = () => {};`,
@@ -95,34 +96,34 @@ tp.held.splice(0, Infinity); panels.menus.length = 0; click(2);
 check('holding nothing, a right-click on the desk opens no menu', panels.menus.length === 0, JSON.stringify(panels.menus));
 check('holding nothing, the crate offers pick up', keys(cu.offersOf('crate')).includes('grab'));
 
-// ---- a door built as a root at its hinge with its leaf as a piece (parent {to, piece: true}): the click lands on the leaf's
-// mesh and goes to the door, which offers open; a cup riding a tray (cargo, no mark) stays a thing of its own
+// ---- a door built as an object root at its hinge with its leaf as a part (no root of its own): the click lands on the leaf's
+// mesh and goes to the door, which offers open; a leaf with its own root stays an object of its own
 for (const id of ['desk', 'crate']) { scene.remove(world.entities.get(id)); world.entities.delete(id); delete world.bags[id]; }
 const door = new THREE.Group(); door.position.set(-0.5, 0, -3); door.userData.entityId = 'door'; scene.add(door);
-world.entities.set('door', door); world.bags.door = { label: 'door', openable: {} };
+world.entities.set('door', door); world.bags.door = { label: 'door', openable: {}, 'object-root': {} };
 const leaf = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 0.1)); leaf.position.set(0.5, 1, 0); leaf.userData.entityId = 'door-leaf'; door.add(leaf);
-world.entities.set('door-leaf', leaf); world.bags['door-leaf'] = { parent: { to: 'door', piece: true } };
+world.entities.set('door-leaf', leaf); world.bags['door-leaf'] = { parent: { to: 'door' } };
 scene.updateMatrixWorld(true);
-check('a click on a piece goes to its thing: the leaf\'s mesh gives the door', cu.thingAt(50, 50) === 'door', cu.thingAt(50, 50));
+check('a click on a part goes to its object: the leaf\'s mesh gives the door', cu.thingAt(50, 50) === 'door', cu.thingAt(50, 50));
 check('…and its menu is the door\'s: open', keys(cu.offersOf(cu.thingAt(50, 50) ?? 'none')).includes('use:open'), JSON.stringify(keys(cu.offersOf(cu.thingAt(50, 50) ?? 'none'))));
+world.bags['door-leaf'] = { parent: { to: 'door' }, 'object-root': {} };
+check('control: the same leaf with a root of its own is an object of its own', cu.thingAt(50, 50) === 'door-leaf', cu.thingAt(50, 50));
 world.bags['door-leaf'] = { parent: { to: 'door' } };
-check('control: the same leaf as cargo (no mark) is a thing of its own', cu.thingAt(50, 50) === 'door-leaf', cu.thingAt(50, 50));
-world.bags['door-leaf'] = { parent: { to: 'door', piece: true } };
 
-// ---- the E prompt (the real ui/useprompt.js) measures reach to the thing's shape, its pieces included: a swing whose
-// root is the beam 3 m up, with its seat a piece hanging 2.5 m below, is in reach of someone standing beside the seat
+// ---- the E prompt (the real ui/useprompt.js) measures reach to the object's shape, its parts included: a swing whose
+// root is the beam 3 m up, with its seat a part hanging 2.5 m below, is in reach of someone standing beside the seat
 const UPm: any = await import('../../client/lib/ui/useprompt.js');
 UPm.initUsePrompt({ myPos: () => new THREE.Vector3(0, 0, 0), camera: core.camera, editing: () => false, busy: () => false });
 for (const id of ['door', 'door-leaf']) { world.entities.get(id)?.parent?.remove(world.entities.get(id)); world.entities.delete(id); delete world.bags[id]; }
 const swing = new THREE.Group(); swing.position.set(0, 3, -1.5); swing.userData.entityId = 'swing'; scene.add(swing);
-world.entities.set('swing', swing); world.bags.swing = { reactions: { push: { kind: 'script', script: 'push' } } };
+world.entities.set('swing', swing); world.bags.swing = { reactions: { push: { kind: 'script', script: 'push' } }, 'object-root': {} };
 const seat = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.1, 0.4)); seat.position.set(0, -2.5, 0); seat.userData.entityId = 'swing-seat'; swing.add(seat);
-world.entities.set('swing-seat', seat); world.bags['swing-seat'] = { parent: { to: 'swing', piece: true } };
+world.entities.set('swing-seat', seat); world.bags['swing-seat'] = { parent: { to: 'swing' } };
 scene.updateMatrixWorld(true);
 check('the E prompt offers the high swing whose seat hangs within reach', UPm.usable()?.id === 'swing', JSON.stringify(UPm.usable()));
+world.bags['swing-seat'] = { parent: { to: 'swing' }, 'object-root': {} };
+check('control: the same seat as an object of its own doesn\'t bring the swing into reach', UPm.usable() === null, JSON.stringify(UPm.usable()));
 world.bags['swing-seat'] = { parent: { to: 'swing' } };
-check('control: the same seat as cargo (no mark) doesn\'t bring the swing into reach, as before pieces', UPm.usable() === null, JSON.stringify(UPm.usable()));
-world.bags['swing-seat'] = { parent: { to: 'swing', piece: true } };
 swing.remove(seat); scene.updateMatrixWorld(true);
 check('control: the same swing with no seat below is out of reach', UPm.usable() === null, JSON.stringify(UPm.usable()));
 

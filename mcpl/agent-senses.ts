@@ -526,7 +526,7 @@ export class AgentSenses {
       L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
-    const ents = [...this.a.entities.values()].filter((e) => !isSocketRec(e) && this.a.mounts.get(e.id)?.piece !== true);   // a piece is told as part of its thing
+    const ents = [...this.a.entities.values()].filter((e) => !isSocketRec(e) && !this.a.isPart(e.id));   // a part is told as part of its object
     L.push(ents.length ? `\nThings (${ents.length}):` : "\nNo placed things yet.");
     const fx = new Map<string, Effective>();
     for (const e of ents) fx.set(e.id, this.a.eff(e.id, nowMs));

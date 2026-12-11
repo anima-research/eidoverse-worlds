@@ -59,7 +59,7 @@ import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
-import { drawnModel } from "../shared/protocol/pieces.js";
+import { drawnModel, rootOf } from "../shared/protocol/objects.js";
 import { handleOf, resolveThing } from "../shared/thingref.js";
 import { oldFormatWords } from "../shared/oldformat.js";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
@@ -193,7 +193,7 @@ export class WorldAgent {
   private walkCap: { v: number; until: number } | null = null;
   entities = new Map<string, Entity>();
   requires: string[] = [];
-  mounts = new Map<string, { to: string; offset?: number[]; yaw?: number; q?: number[]; piece?: true }>();
+  mounts = new Map<string, { to: string; offset?: number[]; yaw?: number; q?: number[] }>();
   /** Bodies' seats are PRESENCE (bodies aren't entities, nothing is logged): a body's pose frame carries
    *  `seat: {to: <socket id>}` while it sits (an older client's {to: host, slot} is read as that host's socket of that
    *  name: resolveSeat). Others' come from their frames; mine rides my frames. */
@@ -211,11 +211,13 @@ export class WorldAgent {
   socketName(id: string) { const s = this.socketRec(id); return s ? `${s.host ? this.refName(String(s.host)) : s.host} (${s.name})` : this.entities.has(id) ? this.refName(id) : id; }
   handle(id: string): string { return handleOf(id, this.entities.keys()); }
   refName(id: string): string { const l = (this.entities.get(id) as any)?.label; if (typeof l === "string" && l.trim() && !/[/\[\]"]/.test(l)) { const r = this.thingRef(l); if ("id" in r && r.id === id) return l.trim(); } return this.handle(id); }
-  /** The model a thing draws, its own or a piece's (shared/protocol/pieces.js drawnModel). */
+  private recOf = (k: string) => { const e: any = this.entities.get(k); return e ? { ...e, parent: this.mounts.get(k) ?? null } : undefined; };
+  /** The model an object draws, its own or a part's (shared/protocol/objects.js drawnModel). */
   drawnModelOf(id: string): string | null {
-    return drawnModel(id, (k: string) => { const e: any = this.entities.get(k); return e ? { ...e, parent: this.mounts.get(k) ?? null } : undefined; },
-      (k: string) => [...this.mounts].filter(([, m]) => m.to === k).map(([c]) => c));
+    return drawnModel(id, this.recOf, (k: string) => [...this.mounts].filter(([, m]) => m.to === k).map(([c]) => c));
   }
+  /** Is it a part of another entity's object (shared/protocol/objects.js), not an object of its own? */
+  isPart(id: string): boolean { return rootOf(this.recOf, id) !== id; }
   thingLine(id: string): string {
     const e: any = this.entities.get(id); if (!e) return `[${this.handle(id)}]`;
     const m = this.drawnModelOf(id); const what = m ? modelWord(m).split("_").slice(0, 5).join(" ") : isSocketRec(e) ? "a socket" : "(empty)";
@@ -850,8 +852,7 @@ export class WorldAgent {
       if (p) this.mounts.set(id, { to: p.to,
         ...(p.offset != null ? { offset: p.offset } : {}),
         ...(p.yaw != null ? { yaw: p.yaw } : {}),
-        ...(p.q != null ? { q: p.q } : {}),   // the relative orientation (PROTOCOL §9.1): foldRecord's parent must not lose it
-        ...(p.piece === true ? { piece: true } : {}) });
+        ...(p.q != null ? { q: p.q } : {}) });   // the relative orientation (PROTOCOL §9.1): foldRecord's parent must not lose it
     }
     for (const [id, m] of this.bodySeats) this.mounts.set(id, { ...m });
     if (this.myOccupancy) this.mounts.set(this.name, { ...this.myOccupancy });
@@ -900,7 +901,7 @@ export class WorldAgent {
       case "pose":
         if (live) this.noteBuild(actor, now?.pos);
         this.ground.trackSupport(this.ground.syncSupport(id));
-        this.ground.syncPieces(id);
+        this.ground.syncParts(id);
         break;
       case "gone":
         if (live && was?.particles != null) this.senses.noteEmitter(actor, id, was.particles, null, was?.pos, ts);
@@ -909,7 +910,7 @@ export class WorldAgent {
         break;
       case "parent":
         if (this.ground.carried(id)) this.ground.dropSupport(id); else this.ground.trackSupport(this.ground.syncSupport(id));
-        this.ground.syncPieces(id);
+        this.ground.syncParts(id);
         break;
       case "comp":
         if (comp === "particles" && live) {
@@ -917,7 +918,7 @@ export class WorldAgent {
           if (fx.ok) this.senses.noteEmitter(actor, id, was?.particles ?? null, now?.particles ?? null, fx.pos, ts);
           else this.noteEffGap(id, fx.why);
         }
-        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled") { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncPieces(id); }
+        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled") { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
         break;
     }
   }

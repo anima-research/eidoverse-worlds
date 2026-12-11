@@ -1,5 +1,5 @@
 import { materialsOf } from '../realize/material_draft.js';
-import { PIECES } from '../../../shared/protocol/features.js';
+import { OBJECT_ROOTS } from '../../../shared/protocol/features.js';
 import { isMineMuted, allowUntrusted } from '../mediaprefs.js';
 import { rotOrderFor, setRotOrder } from './viewprefs.js';
 import { entities } from '../world.js';
@@ -59,7 +59,7 @@ export function liveFor(id) {
     euler: eulerHint(id, foldRecord(id)),
     rotOrder: rotOrderFor(id),
     world: state.st.entities ?? {},
-    pieces: (net.requires ?? []).includes(PIECES),
+    objects: (net.requires ?? []).includes(OBJECT_ROOTS),
     box: boxOf(id),
     mutedForMe: isMineMuted(id), untrusted: allowUntrusted(),
     effects: effectLookup,

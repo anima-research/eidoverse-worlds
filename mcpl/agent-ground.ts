@@ -289,17 +289,17 @@ export class AgentGround {
     void p.finally(() => this.supportPending.delete(p));
   }
 
-  /** Collides as its carrier, so no support of its own: mounted, and not a piece (parent.piece). A piece collides itself
-   *  at its world pose, as the browser fits it into its thing's collider (models.js fitThing). */
-  carried(id: string): boolean { const m = this.a.mounts.get(id); return !!m && m.piece !== true; }
-  /** A thing moved, swung or changed parent: every piece below it follows, under cargo too (a lantern's glass, on a tray). */
-  syncPieces(id: string, depth = 0) {
+  /** Collides as its carrier, so no support of its own: mounted, and not a part of an object (objects.js). A part
+   *  collides itself at its world pose, as the browser fits it into its object's collider (models.js fitThing). */
+  carried(id: string): boolean { return this.a.mounts.has(id) && !this.a.isPart(id); }
+  /** Something moved, swung or changed parent: every part below it follows, under another object too (a lantern's glass, on a tray). */
+  syncParts(id: string, depth = 0) {
     if (depth > 32) return;
-    for (const [k, m] of this.a.mounts) if (m.to === id && k !== id) { if (m.piece === true) this.trackSupport(this.syncSupport(k)); this.syncPieces(k, depth + 1); }
+    for (const [k, m] of this.a.mounts) if (m.to === id && k !== id) { if (this.a.isPart(k)) this.trackSupport(this.syncSupport(k)); this.syncParts(k, depth + 1); }
   }
 
   private openPosed(id: string, e: Entity | undefined): Entity | undefined {
-    if (e && this.a.mounts.get(id)?.piece === true) {   // where its thing's pose and swing put it; none while its thing moves
+    if (e && this.a.isPart(id)) {   // where its object's pose and swing put it; none while its object moves
       const f = this.a.eff(id, this.a.serverNow());
       return f.ok && !f.moving ? { ...e, pos: f.pos, yaw: f.yaw, q: f.quat, scale: f.scale, scale3: f.scale3 } : undefined;
     }
