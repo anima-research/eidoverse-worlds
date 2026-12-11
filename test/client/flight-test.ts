@@ -628,7 +628,7 @@ console.log('\nCAPABILITY -- default deny, action-time, the grant alone');
 // ------------------------------------------------- the grant, and only the grant
 console.log('\nPERMISSION IS THE GRANT -- no body shape gates flight (R 11-12: clouds, dragons, psychics)');
 {
-  const granted = worldFlightProvider({ rights: () => ({ role: 'member', fly: true }) });
+  const granted = worldFlightProvider({ rights: () => ({ role: 'basic', fly: true }) });
   const ungranted = worldFlightProvider({ rights: () => ({ role: 'owner', fly: false }) });
   const VROID = ['J_Bip_C_Hips', 'J_Bip_C_Spine', 'J_Bip_C_Chest', 'J_Bip_C_UpperChest', 'J_Bip_C_Neck', 'J_Bip_C_Head'];
   const CLOUD = ['Cloud_Root', 'Puff_0', 'Puff_1'];
@@ -676,9 +676,9 @@ console.log('\nDEFAULT-DENY -- the grant is the permission, whatever the body');
         !resolveFlight(withRights({ role: 'owner', gen: true, fly: false }),
                        { identity: 'm', avatar: av }).enabled);
   check('only fly === true grants: fly: 1, fly: "true" and fly: {} are no',
-        [1, 'true', {}].every((fly) => !resolveFlight(withRights({ role: 'member', fly }), { identity: 'm' }).enabled));
+        [1, 'true', {}].every((fly) => !resolveFlight(withRights({ role: 'basic', fly }), { identity: 'm' }).enabled));
   check('an explicit world grant DOES -- and only then',
-        resolveFlight(withRights({ role: 'member', gen: false, fly: true }),
+        resolveFlight(withRights({ role: 'basic', gen: false, fly: true }),
                       { identity: 'm', avatar: av }).enabled);
   // Flight is the world's grant, not the body's shape (more bodies: PERMISSION IS THE GRANT above).
   const wingless = { boneNames: ['hips', 'spine', 'head'] };

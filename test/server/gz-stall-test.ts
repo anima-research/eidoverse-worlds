@@ -1,6 +1,6 @@
 // gz-stall-test: gzip runs on the serving thread (server/gzcache.ts, a cache miss is Bun.gzipSync), so a body over GZIP_MAX_MB
 // (default 32) is served as it is, uncompressed, by design: a big avatar is mostly packed binary (it shrinks some 25%) and
-// gzipping 40 MB holds every visitor's requests for the better part of a second (a cold cache after a restart, or a few big
+// gzipping 40 MB holds everyone's requests for the better part of a second (a cold cache after a restart, or a few big
 // bodies thrashing GZIP_CACHE_MB, does it again and again). Real route(), temp dirs. After the cold review's gz-stall repro.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/gz-stall-test.ts
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";

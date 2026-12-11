@@ -52,7 +52,7 @@
 // TRIAL: the effect document format is trial and expected to grow: additions are additive, and a breaking change ships
 // with a translator.
 //
-// Every number is bounded (EFFECT_LIMITS): a document runs on every visitor's machine, so its cost is checked at the door.
+// Every number is bounded (EFFECT_LIMITS): a document runs on everyone's machine, so its cost is checked at the door.
 import { sha256 } from './protocol/hash.js';
 import { isNum, isObj } from './protocol/is.js';
 

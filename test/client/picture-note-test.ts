@@ -285,4 +285,27 @@ console.log('\n9. a picture set before its thing spawns (ported from batch2-prob
 } catch (e) {
   check('9. the pending leg ran to its end', false, String((e as Error)?.message ?? e));
 }
+
+console.log('\n10. a picture takes the viewer\'s anisotropy, a library file and a link alike (render/anisotropy.js)');
+{
+  localStorage.setItem('ew-anisotropy', '8');
+  (await import('../../client/lib/render/anisotropy.js')).__resetForTest();
+  const g: any = globalThis;
+  const saved = { door: g.loadImageTexture, Deno: g.Deno, Image: g.Image, bitmap: g.createImageBitmap, make: document.createElement.bind(document), CT: stub.THREE.CanvasTexture };
+  const asked: any[] = [];
+  g.loadImageTexture = async (_b: unknown, opts: any) => { asked.push(opts); return { anisotropy: 1 }; };
+  g.Deno = { ...(g.Deno ?? {}), readFileSync: () => new Uint8Array(8) };
+  g.Image = class { onload: any; set src(_u: string) { queueMicrotask(() => this.onload()); } };
+  g.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
+  (document as any).createElement = (t: string) => (t === 'canvas' ? { getContext: () => ({ drawImage() {} }) } : saved.make(t));
+  stub.THREE.CanvasTexture = class { userData: any = {}; anisotropy = 1; };
+  let link: any = null, err = '';
+  try { await pics.imageTexture('store/images/0123456789abcdef.png', true); link = await pics.imageTexture('https://example.com/a.png', true); } catch (e: any) { err = String(e); }
+  Object.assign(g, { loadImageTexture: saved.door, Deno: saved.Deno, Image: saved.Image, createImageBitmap: saved.bitmap });
+  (document as any).createElement = saved.make; stub.THREE.CanvasTexture = saved.CT;
+  localStorage.removeItem('ew-anisotropy'); (await import('../../client/lib/render/anisotropy.js')).__resetForTest();
+  check('A1 a library picture asks the image door for up to 16, and a link\'s texture is set to the booted 8 before its upload',
+    !err && asked.length === 1 && asked[0]?.anisotropy === 16 && link?.anisotropy === 8, { err, asked, link: link?.anisotropy });
+}
+
 S.done();

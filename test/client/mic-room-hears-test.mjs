@@ -228,12 +228,12 @@ t('muted: its tooltip says none of your voice goes out', /muted — none of your
 t('muted carries no synth waves (only a synth voice that is going out does, mic on or off)', !waves(), state());
 ms.toggleMute(false);
 await tryUntil('unmuted, gold again', () => gold() && !slashed());
-bus.emit('your-rights', { role: 'member', muted: { channels: ['voice'], until: null } });
+bus.emit('your-rights', { role: 'basic', muted: { channels: ['voice'], until: null } });
 await pause(`a moderator's voice mute (the SFU drops us at ingress): ${POLLS}`, 400);
 t("moderator voice mute: not gold, though the lane is open (the server drops it)", !gold() && !barGold(), state());
 t('...the glyph shows the mute and the tooltip names the moderator',
   slashed() && /moderator/.test(document.querySelector('#micbtn').title), state());
-bus.emit('your-rights', { role: 'member' });
+bus.emit('your-rights', { role: 'basic' });
 t('the moderator lifts it: gold again', !!(await tryUntil('gold after the lift', () => gold() && barGold())), state());
 ms.setPttHeld(false);
 await tryUntil('key up: the gold goes out', () => !gold());
@@ -257,12 +257,12 @@ t('muted, speech-to-text on, push-to-talk: the tooltip says captions post while 
   !!(await tryUntil('the tooltip names the key and the drain', () => /captions still post while you hold the push-to-talk key, and just after/.test(tip()))), tip());
 
 vc.setPttMode(false);
-net.myRights = { role: 'member', muted: { channels: ['voice', 'chat'], until: null } }; bus.emit('your-rights', net.myRights);
+net.myRights = { role: 'basic', muted: { channels: ['voice', 'chat'], until: null } }; bus.emit('your-rights', net.myRights);
 t('muted by a moderator in voice and chat, speech-to-text on: the tooltip says none of your voice goes out (say is refused; the refusal itself is the server\'s, not run here)',
   !!(await tryUntil('the tooltip drops the captions clause', () => /none of your voice goes out/.test(tip()) && !/caption/.test(tip()))), tip());
 // the mic off and muted: turning it on starts consented speech-to-text (stt.js syncSTT), so the tooltip can't promise
 // that nothing reaches the room
-net.myRights = { role: 'member' }; bus.emit('your-rights', net.myRights);
+net.myRights = { role: 'basic' }; bus.emit('your-rights', net.myRights);
 await sfu.sfuMic(false);
 t('mic off and self-muted, speech-to-text on: turning the mic on won\'t let the room hear your voice, but captions would post',
   !!(await tryUntil('mic off, self-muted tooltip', () => /^mic off, and muted — turning the mic on won't let the room hear your voice, but your speech-to-text captions would post\n/.test(tip()))), tip());
@@ -271,15 +271,15 @@ t('...and under push-to-talk, the clause names the key and the drain',
   !!(await tryUntil('mic off, self-muted, PTT tooltip', () => /captions would post while you hold the push-to-talk key, and just after\n/.test(tip()))), tip());
 vc.setPttMode(false);
 ms.toggleMute(false);
-net.myRights = { role: 'member', muted: { channels: ['voice', 'chat'], until: null } }; bus.emit('your-rights', net.myRights);
+net.myRights = { role: 'basic', muted: { channels: ['voice', 'chat'], until: null } }; bus.emit('your-rights', net.myRights);
 t('mic off under a moderator\'s voice and chat mute, speech-to-text on: turning the mic on won\'t reach the room (no captions either)',
   !!(await tryUntil('mic off, chat-muted tooltip', () => /^mic off — and a moderator has muted your voice here: turning the mic on won't reach the room\n/.test(tip()))), tip());
-net.myRights = { role: 'member', muted: { channels: ['voice'], until: null } }; bus.emit('your-rights', net.myRights);
+net.myRights = { role: 'basic', muted: { channels: ['voice'], until: null } }; bus.emit('your-rights', net.myRights);
 t('mic off under a moderator\'s voice mute, speech-to-text on: turning the mic on won\'t let the room hear it, but captions would post',
   !!(await tryUntil('mic off, voice-muted tooltip', () => /^mic off — and a moderator has muted your voice here: turning the mic on won't let the room hear it, but your speech-to-text captions would post\n/.test(tip()))), tip());
 t('the mic tooltip says mic and hearing on/off are visible to everyone in this world, on and off (docs/reference/POSE-WIRE.md)',
   /mic and hearing on\/off are visible to everyone in this world/.test(micTitle) && /mic and hearing on\/off are visible to everyone in this world/.test(tip()), `on="${micTitle}" off="${tip()}"`);
-net.myRights = { role: 'member' }; bus.emit('your-rights', net.myRights);
+net.myRights = { role: 'basic' }; bus.emit('your-rights', net.myRights);
 document.querySelector('#micbtn').click();
 const clickedOn = !!(await tryUntil('a click on the HUD mic turns it on', () => !slashed() && !/^mic off/.test(tip())));
 document.querySelector('#micbtn').click();
@@ -292,10 +292,10 @@ vc.setSttConsent(false); sttAv = false;
 ms.toggleMute(false);
 t('...and unmuted, the slash goes from the indicator', !!(await tryUntil('the indicator repaints unmuted',
   () => mt.micIndicatorState() === 'on' && xrShows() && !xrLast().includes('x1="7" y1="4"'))), xrState());
-bus.emit('your-rights', { role: 'member', muted: { channels: ['voice'], until: null } });
+bus.emit('your-rights', { role: 'basic', muted: { channels: ['voice'], until: null } });
 t("in VR, a moderator's mute while silent: the indicator shows it", !!(await tryUntil('the indicator repaints for the moderator',
   () => mt.micIndicatorState() === 'muted' && xrShows() && xrLast().includes('x1="7" y1="4"'))), xrState());
-bus.emit('your-rights', { role: 'member' });
+bus.emit('your-rights', { role: 'basic' });
 t('...and lifted, the stale slash goes', !!(await tryUntil('the indicator repaints after the lift',
   () => mt.micIndicatorState() === 'on' && xrShows() && !xrLast().includes('x1="7" y1="4"'))), xrState());
 vc.setPttMode(false);
@@ -616,7 +616,7 @@ room = 0;
 // a moderator's mute with the mic off: the tooltip names it (V can't make the voice reach the room)
 await sfu.sfuMic(false);
 await tryUntil('mic off', () => !mt.micLive());
-bus.emit('your-rights', { role: 'member', muted: { channels: ['voice'], until: null } });
+bus.emit('your-rights', { role: 'basic', muted: { channels: ['voice'], until: null } });
 t('mic off under a moderator mute: the tooltip names the moderator, not "V to talk"',
   !!(await tryUntil('the tooltip names the moderator', () => /moderator/.test(document.querySelector('#micbtn').title)
     && !/V to talk|arm push-to-talk/.test(document.querySelector('#micbtn').title))), state());
@@ -624,7 +624,7 @@ t('mic off under a moderator mute: the tooltip names the moderator, not "V to ta
 await sfu.sfuMic(true); negotiated(pc);
 await tryUntil('mic on, moderator-muted', () => mt.micLive() && slashed());
 t('the menu mic icon shows the moderator mute (slashed), as the HUD does', /x1="7" y1="4"/.test(mt.micGlyph(16)), mt.micGlyph(16));
-bus.emit('your-rights', { role: 'member' });
+bus.emit('your-rights', { role: 'basic' });
 vc.setPttMode(true); ms.setPttHeld(true);
 await tryUntil('gold again', () => gold());
 t('...and gold while the voice is going out', mt.micGlyph(16).includes('drop-shadow'), mt.micGlyph(16));
@@ -979,12 +979,12 @@ synthOn = true; gumFails = false;
 await sfu.sfuMic(false); negotiated(pc);   // mic off with a provider: the synth lane
 playing = true;
 t('setup: the synth voice going out with the mic off (gold, waves)', !!(await tryUntil('synth gold', () => gold() && waves())), state());
-bus.emit('your-rights', { role: 'member', muted: { channels: ['voice'], until: null } });
+bus.emit('your-rights', { role: 'basic', muted: { channels: ['voice'], until: null } });
 playing = false;   // the word the server is now dropping ends here
 t('a synth voice, the mic off, muted by a moderator: not gold, and the tooltip names the moderator, not "V to talk"',
   !!(await tryUntil('the tooltip names the moderator', () => !gold() && /moderator has muted/.test(document.querySelector('#micbtn').title)
     && !/V to talk|arm push-to-talk/.test(document.querySelector('#micbtn').title))), state());
-bus.emit('your-rights', { role: 'member' });   // lifted inside the 700 ms hang
+bus.emit('your-rights', { role: 'basic' });   // lifted inside the 700 ms hang
 const goldAfterLift = ms.roomHears();
 t('the mute lifted inside the synth hang: the word the server dropped does not turn gold after it', goldAfterLift === false, `roomHears=${goldAfterLift}`);
 synthOn = false;

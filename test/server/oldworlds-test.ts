@@ -8,7 +8,7 @@
 //          old (run after O6 and O7: it consumes the old world they read)
 //   O6     the boot notice: one block per world, NOT served, the command with this WORLDS_DIR, the "kept untouched" line,
 //          and one summary line
-//   O7     what a visitor is told, for both kinds: plain words, no command line
+//   O7     what a participant is told, for both kinds: plain words, no command line
 //   O8     an ownerless world's printed commands claim it for the operator who runs them (EIDO_UPGRADER_ACCOUNT, --claim)
 //   O9     shellWord: bash reads each word back as it was (no ~ expansion)
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/oldworlds-test.ts
@@ -93,7 +93,7 @@ ok(oldWorldAt(W, "garden") === null && oldWorldAt(W, "oldtown-2") === null && ol
   const empty = path.join(base, "none"); fs.mkdirSync(empty); tool(["found", "only", "--owner", "Ann"], empty);
   ok(bootNotice(empty) === "" && oldWorldsIn(empty).length === 0, "O6 a dir with no old world prints nothing"); }
 
-// ---- O7: what a visitor is told ----
+// ---- O7: what a participant is told ----
 { const v1 = visitorText("oldtown", "translatable"), v2 = visitorText("prenamed", "pre-names");
   ok(v1 === `"oldtown" was saved by an older version of Eidoverse and needs a one-time conversion by whoever runs this server or the world's owner. Nothing is lost — the world's log is kept as it was.`, "O7 the translatable visitor text, verbatim", v1);
   ok(/^"prenamed" /.test(v2) && /whoever runs this server/.test(v2) && /kept as it was/.test(v2) && v2 !== v1.replace("oldtown", "prenamed"), "O7 the pre-names visitor text, in its own words", v2);
