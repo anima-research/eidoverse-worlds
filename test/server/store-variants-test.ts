@@ -16,7 +16,7 @@
 // A FAKE toktx (FAKE_TOKTX_MODE) covers the seams; the real encoder runs if present (a small source, then the 2048² budget). Sections 4-8 spawn the real
 // sequencer (up means OUR child: it echoes this run's WORLD_INSTANCE_NONCE).
 
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, chmodSync, statSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, statSync, realpathSync } from "node:fs";
 import { startServer as startServerIn } from "../harness/harness.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { engineCopy, scratch } from "../gate/common.ts";
@@ -28,6 +28,7 @@ import { isStoreOriginal, isKtx2Variant, isServingArtifact, ktx2VariantPath, sto
   capTexels, verdictStands, recipeStamp, KTX2_TEXEL_CAP, KTX2_RECIPE,
   LOD_RECIPE, LOD_GEN, LOD_MIN_VERTS, lodRecipeFor, lodVariantPath, isLodVariant, lodVerdictKind, lodVerdictFinal, hasStamp, readVerdict } from "../../server/store-variants.ts";
 import { findKtx2Encoder, isKtx2Container, lodGpuRefusal } from "../../server/optimize.ts";
+import { argvLog, fakeKtx2Encoder, hasOnce, CANNED_KTX2 } from "../fixtures/fake-ktx2.ts";
 import { toolsStamp, toolsDigest, toolVersions, currentToolsDigest, hasToolsStamp } from "../../server/tools-stamp.ts";
 import { KTX2_KEY, KTX2_QUERY, wantsKtx2, withKtx2, keyFromVersion, negotiate } from "../../shared/ktx2.js";
 
@@ -296,57 +297,10 @@ const isKtx2Glb = (bytes: Uint8Array) => {
   } catch { return false; }
 };
 
-// ---------------------------------------------- the fake encoder
-// a real 4×4 ETC1S KTX2 (toktx v4.4.2, 506 bytes) for "ok": the optimizer checks the container magic, and "garbage" is
-// that check's control
-const CANNED_KTX2 = Uint8Array.from(atob(
-  "q0tUWCAyMLsNChoKAAAAAAEAAAAEAAAABAAAAAAAAAAAAAAAAQAAAAMAAAABAAAAmAAAACwAAADEAAAAeAAAAEABAAAAAAAAtwAAAAAAAAD5AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAD4AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAD3AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAAsAAAAAAAAAAIAKACjAQIAAwMAAAgAAAAAAAAAAAA/AAAAAAAAAAAA/////xIAAABLVFhvcmllbnRhdGlvbgByZAAAACcAAABLVFh3cml0ZXIAdG9rdHggdjQuNC4yIC8gbGlia3R4IHY0LjQuMgAALgAAAEtUWHdyaXRlclNjUGFyYW1zAC0tZW5jb2RlIGV0YzFzIC0tcWxldmVsIDEyOAAAAAAAAAADAAMALwAAAA0AAAArAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAALABIAAAAAAACIIEDVAAAAAGBQMu0EYGABMAAAAAAAAIBCAKQAAAAAAEGiR9GgYpPr//4cqVf9XVVVVBQDBRAAAAAAAAPJfbQCYAAAAAAAAQUYATAAQAAAAgEBxADABAAAAAACAAAIMBgo="),
-  (c) => c.charCodeAt(0));
+// ---------------------------------------------- the fake encoder (test/fixtures/fake-ktx2.ts)
+// "ok" writes a real KTX2 container (the optimizer checks the magic), "garbage" is that check's control
+const { path: FAKE_TOKTX, dir: FAKE_DIR } = fakeKtx2Encoder("toktx");
 check("the canned KTX2 carries the container magic", isKtx2Container(CANNED_KTX2));
-
-const FAKE_DIR = mkdtempSync(join(tmpdir(), "ew-fake-toktx-"));
-const FAKE_SCRIPT = join(FAKE_DIR, "fake-toktx.ts");
-writeFileSync(join(FAKE_DIR, "canned.ktx2"), CANNED_KTX2);
-writeFileSync(FAKE_SCRIPT, `// fake toktx — argv shape is toktx's: [...flags, outPath, inPath]
-const argv = process.argv.slice(2);
-const outPath = argv[argv.length - 2], inPath = argv[argv.length - 1];
-const mode = process.env.FAKE_TOKTX_MODE ?? "ok";
-if (process.env.FAKE_TOKTX_ARGLOG) (await import("node:fs")).appendFileSync(process.env.FAKE_TOKTX_ARGLOG, argv.join(" ") + String.fromCharCode(10));
-const counter = process.env.FAKE_TOKTX_COUNTER;
-let n = 1;
-if (counter) {
-  const fs = await import("node:fs");
-  n = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
-  fs.writeFileSync(counter, String(n));
-}
-if (mode === "hang") {   // an encode that never answers, naming itself, the process that started it and its temp dir (a JSON line)
-  const dir = (await import("node:path")).dirname(outPath);
-  const fs = await import("node:fs"), release = process.env.FAKE_TOKTX_PIDS + ".release";
-  fs.appendFileSync(process.env.FAKE_TOKTX_PIDS!, JSON.stringify({ pid: process.pid, ppid: process.ppid, dir }) + String.fromCharCode(10));
-  const logs = (await import("node:path")).dirname(release);   // released, or the suite's logs dir is gone (its exit cleanup)
-  setInterval(() => { if (fs.existsSync(release) || !fs.existsSync(logs)) process.exit(0); }, 100); await new Promise(() => {});   // no pid is killed
-}
-if (mode === "fail" || (mode === "fail-second" && n % 2 === 0)) { console.error("fake toktx: refusing " + inPath); process.exit(1); }
-const fs = await import("node:fs");
-if (mode === "garbage") { fs.writeFileSync(outPath, fs.readFileSync(inPath)); process.exit(0); }   // exit 0, bytes are the PNG
-if (mode === "bloat") {   // a real KTX2 header followed by a megabyte of padding — bigger than any fixture source
-  const canned = fs.readFileSync(new URL("./canned.ktx2", import.meta.url));
-  fs.writeFileSync(outPath, Buffer.concat([canned, Buffer.alloc(1 << 20)])); process.exit(0);
-}
-fs.copyFileSync(new URL("./canned.ktx2", import.meta.url), outPath);
-process.exit(0);
-`);
-// the wrapper: findKtx2Encoder wants an existing path, and the optimizer spawns it directly and detects toktx by basename.
-// process.execPath, not "bun" (the Windows .cmd shim; docs/history/INCIDENTS.md)
-let FAKE_TOKTX: string;
-if (process.platform === "win32") {
-  FAKE_TOKTX = join(FAKE_DIR, "toktx.cmd");
-  writeFileSync(FAKE_TOKTX, `@echo off\r\n"${process.execPath}" run "${FAKE_SCRIPT}" %*\r\nexit /b %ERRORLEVEL%\r\n`);
-} else {
-  FAKE_TOKTX = join(FAKE_DIR, "toktx");
-  writeFileSync(FAKE_TOKTX, `#!/bin/sh\nexec "${process.execPath}" run "${FAKE_SCRIPT}" "$@"\n`);
-  chmodSync(FAKE_TOKTX, 0o755);
-}
 
 /** upload.ts's exact spawn for a --ktx2 item, with the encoder chosen. */
 async function runKtx2(src: string, dest: string, env: Record<string, string>) {
@@ -405,12 +359,12 @@ console.log("\n  the optimizer, against the fake encoder:");
     const big = place(await fixtureGlb("big", 2, false, 2048));
     const arglog = join(tmp, "argv.log");
     r = await runKtx2(big, ktx2VariantPath(big), { KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "ok", FAKE_TOKTX_ARGLOG: arglog });
-    let argv = existsSync(arglog) ? readFileSync(arglog, "utf8") : "";
-    check("2048² textures: the encoder is asked to --resize 1024x1024, once per texture", r.code === 0 && (argv.match(/--resize 1024x1024/g) ?? []).length === 2, argv.trim().split("\n").map((l) => l.slice(0, 80)).join(" | "));
+    let argvs = argvLog(arglog);
+    check("2048² textures: the encoder is asked to --resize 1024x1024, once per texture", r.code === 0 && argvs.length === 2 && argvs.every((a) => hasOnce(a, "--resize", "1024x1024")), JSON.stringify(argvs).slice(0, 400));
     rmSync(arglog, { force: true });
     r = await runKtx2(two, ktx2VariantPath(two) + ".small", { KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "ok", FAKE_TOKTX_ARGLOG: arglog });
-    argv = existsSync(arglog) ? readFileSync(arglog, "utf8") : "";
-    check("64² textures: no --resize (never upscaled)", r.code === 0 && !argv.includes("--resize"));
+    argvs = argvLog(arglog);
+    check("64² textures: no --resize (never upscaled)", r.code === 0 && argvs.length > 0 && argvs.every((a) => !a.includes("--resize")), JSON.stringify(argvs).slice(0, 400));
     // a size refusal names its recipe
     r = await runKtx2(two, ktx2VariantPath(two) + ".bloat", { KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "bloat" });
     check("a size refusal (exit 2) carries the recipe stamp — a later recipe can tell it is stale", r.code === 2 && !r.wrote && r.err.includes(recipeStamp()), `exit ${r.code}: ${r.err.split("\n").pop()}`);

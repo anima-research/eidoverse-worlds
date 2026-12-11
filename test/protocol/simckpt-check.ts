@@ -11,6 +11,7 @@
 //   PC5 an audit re-run accepts the log: the strict fold, a sim replay from genesis (no disagreement), every checkpoint bootable,
 //       and the reference reader and chain verifier (spec/conformance, when python3 has `cryptography`)
 //   PC6 a clean shutdown (checkpointNow) writes one for a non-trivial tail, none for a trivial one
+//   PC6b a host with no blob store (worldOf without putBlob) skips the checkpoint instead of throwing
 //   PC7 the fold cache covers the last checkpoint, so a boot's cut takes its state from the resume (no second fold)
 //   PC8 an older checkpoint (time inside the blob) still boots
 //   PC9 log-size cost on a busy world (printed) and boot before/after on a generated large log (printed; the replay must shrink)
@@ -28,7 +29,8 @@ Object.assign(process.env, { WORLDS_DIR: W, BACKUPS_DIR: path.join(root, "backup
 const A = await import("../../shared/protocol/authority.js"); const { request, settle } = A;
 const checkpointNow = A.checkpointNow ?? (() => 0);   // absent before 10-28: its rows go red, the rest still run
 const { readLog, fold, worldIdOf, digest } = await import("../../shared/protocol/fold.js");
-const { seal } = await import("../../shared/protocol/authority/storage.js");
+const S = await import("../../shared/protocol/authority/storage.js"); const { seal } = S;
+const { MODELS } = await import("../harness/labmodels.js");
 const { simSnapshotOf, digestOf, livePoses } = await import("../../shared/protocol/simlayer.js"); const { simFold } = await import("../harness/labmodels.js");
 const { openLive } = await import("../harness/labhost.ts");
 const { custodyAt } = await import("../../server/custody.ts");
@@ -148,6 +150,14 @@ const sameAsGenesis = (b) => digestOf(b.sim().sim) === digestOf(simFold(b.entrie
   labels(x, 50); T += 100; const n = checkpointNow(x.w, { every: 100 });
   ok(n === 1 && isCk(x.w.entries.at(-1)), "PC6 a shutdown with a non-trivial tail writes one", { n, len: x.w.entries.length });
   ok(reopen(x.dir).bootedFrom === x.w.entries.length - 1, "PC6 …and the next boot replays nothing into the engine"); }
+
+// ---- PC6b ----
+{ const x = world("nb", 6, 1000); labels(x, 50); T += 100;
+  const twin = (blobs) => S.worldOf({ name: "nb", entries: x.w.entries.slice(), now: () => T, writeLine: () => {}, simModels: MODELS,
+    ...(blobs ? { putBlob: () => `sha256:${"0".repeat(64)}`, getBlob: () => null } : {}) });
+  const run = (w) => { try { return checkpointNow(w, { every: 100 }); } catch (e) { return `${e?.constructor?.name}: ${e?.message}`; } };
+  const withBlobs = run(twin(true)), blobless = run(twin(false));
+  ok(withBlobs === 1 && blobless === 0, "PC6b a host with no blob store skips the checkpoint a host with one writes", { withBlobs, blobless }); }
 
 // ---- PC7 ----
 { const x = world("k", 6, N, { stateCache: { every: 50 } }); labels(x, N + 3); const C = cks(x.w);

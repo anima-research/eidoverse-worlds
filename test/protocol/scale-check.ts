@@ -64,6 +64,8 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["place: a ring's sides bound its distance", "shared/protocol/authority/writes.js", "if (lb > best.d) break; }", "if (lb > best.d + 1e9) break; }", ["Q6"]],
   ["the work budget", "shared/protocol/authority/spatial.js", "if ((CTX.work.left -= n) < 0 || ((CTX.work.k += n) >= 64 && ((CTX.work.k = 0), clockMs() > CTX.work.until))) {", "if (false) {", ["Q2", "Q3"]],
   ["the work clock", "shared/protocol/authority/spatial.js", "((CTX.work.k = 0), clockMs() > CTX.work.until))) {", "((CTX.work.k = 0), false))) {", ["Q2c"]],
+  ["a world's own work clock", "shared/protocol/authority.js", "until: clockMs() + (w.workClockMs ?? WORK_BUDGET.ms), k: 0 });", "until: clockMs() + WORK_BUDGET.ms, k: 0 });", ["Q2c"]],
+  ["durable writes run off the work clock", "shared/protocol/authority/ctx.js", "finally { work.offClock = false; work.until += clockMs() - t0; }", "finally { work.offClock = false; }", ["Q2d"]],
   ["a write's warnings never refuse it", "shared/protocol/authority/followups.js", "if (strict || !(e instanceof Refusal) || e.code !== \"too-costly\") throw e;", "throw e;", ["Q3"]],
   ["look walks the children map", "shared/protocol/authority/reads.js", "for (const k of kids.get(id) ?? []) tree(k, sock ? d : d + 1, n + 1); };", "for (const k of Object.keys(st.entities).filter((x) => st.entities[x].c.parent?.to === id)) tree(k, sock ? d : d + 1, n + 1); };", ["S4"]],
   ["capacity.entities", "shared/protocol/authority/capacity.js", "if (after > before && after > cap.entities) refuse(\"full\"", "if (false) refuse(\"full\"", ["C1", "C2"]],
@@ -101,7 +103,7 @@ async function runSelf(tree: string, only: string[] | null, timeoutMs = 0) {
 }
 function mutantTree(tag: string) {
   const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "test", "defs", "client"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));
+  for (const sub of ["shared", "server", "tools", "test", "defs", "client", "mcpl"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));
   for (const f of ["package.json", "tsconfig.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
   linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
   return d;
@@ -153,7 +155,7 @@ const clock = labClock(); let N = 0;
 function open(name: string, o: any = {}) {
   const dir = path.join(root, "worlds", name); fs.mkdirSync(dir, { recursive: true });
   const w = L.openLive(dir, name, { now: () => pinned(clock.t), scripts: o.scripts ?? null, custodyFile: path.join(root, "custody.json"),
-    nameOf: () => null, kindOf: o.kindOf ?? (() => "human"), catalogue: o.catalogue ?? LAB_CATALOGUE });
+    nameOf: () => null, kindOf: o.kindOf ?? (() => "human"), catalogue: o.catalogue ?? LAB_CATALOGUE, workClockMs: o.workClockMs });
   if (o.presence) Object.assign(w.presence, o.presence);
   return w;
 }
@@ -179,6 +181,10 @@ const METER: { units: number } | undefined = SPM?.WORK_METER; const BUDGET: numb
 const SHIPPED_MS: number | undefined = SPM?.WORK_BUDGET?.ms;
 if (SPM?.WORK_BUDGET) SPM.WORK_BUDGET.ms = BACKSTOP_MS;
 const clockAt = (ms: number, f: () => any) => { const SP = SPM?.WORK_BUDGET; if (!SP) return f(); const ms0 = SP.ms; SP.ms = ms; try { return f(); } finally { SP.ms = ms0; } };
+const SLOW_FSYNC_MS = 200;
+const slowDisk = (ms: number, f: () => any) => { const f0 = fs.fsyncSync; let fsyncs = 0;
+  fs.fsyncSync = (fd: number) => { fsyncs++; const t = performance.now() + ms; while (performance.now() < t); return f0(fd); };
+  try { return { r: f(), fsyncs }; } finally { fs.fsyncSync = f0; } };
 const timed = (f: () => any) => { const u0 = METER?.units ?? 0; const t0 = performance.now(); const r = f(); const x = { ms: performance.now() - t0, r, units: (METER?.units ?? 0) - u0 }; return x; };
 // counted work, the same on every host (S3, S7): test/gate/counted.ts's whole-world reads and copies, plus the WORK_METER units
 // the request spent (a scan that replaces an index query never calls spend(), so its units stay flat: the reads see it)
@@ -308,8 +314,16 @@ const cases: Case[] = [
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "mug", model: "crate", components: { transform: T0([2, 0, 600]) } });
       if (!SPM?.WORK_BUDGET) return { missing: true };
-      const x = clockAt(-1, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true }))); return { code: code(x.r), units: x.units, budget: BUDGET, shipped: SHIPPED_MS }; },
-    good: (o) => o.code === "too-costly" && o.units > 0 && o.units < 1000 && o.shipped === 150 },
+      const x = clockAt(-1, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })));
+      s.reopen({ workClockMs: -1 }); const own = clockAt(Infinity, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })));
+      return { code: code(x.r), units: x.units, own: code(own.r), ownUnits: own.units, budget: BUDGET, shipped: SHIPPED_MS }; },
+    good: (o) => o.code === "too-costly" && o.units > 0 && o.units < 1000 && o.own === "too-costly" && o.ownUnits > 0 && o.ownUnits < 1000 && o.shipped === 150 },
+  { id: "Q2d", what: `a create on a slow disk keeps its placement warnings: with each fsync taking ${SLOW_FSYNC_MS} ms, its durable writes run off the 150 ms work clock`, run(s) { cast(s);
+      if (!SPM?.WORK_BUDGET) return { missing: true };
+      fill(s, 80, () => [0, 0, 0]);
+      const x = slowDisk(SLOW_FSYNC_MS, () => clockAt(SHIPPED_MS ?? 150, () => s.call("olive", "create", { id: "cloud", model: "crate", components: { transform: T0([0, 4, 0]) } })));
+      return { made: show(x.r), warned: (x.r?.warnings ?? []).map((w: any) => w.kind), fsyncs: x.fsyncs }; },
+    good: (o) => o.made === "ok" && o.fsyncs >= 2 && o.warned.includes("floating") && !o.warned.includes("unchecked") },
   { id: "Q3", what: "check {} on a heap of 700 things in one spot is refused too-costly inside the budget, saying what it was checking; a batch of 120 creates into the heap still lands, its warnings saying what went unchecked", run(s) { cast(s);
       fill(s, 700, () => [0, 0, 0]);
       const [c, one, mk] = clockAt(Infinity, () => [timed(() => s.call("vic", "lint", {})), timed(() => s.call("vic", "lint", { id: "c-3" })),

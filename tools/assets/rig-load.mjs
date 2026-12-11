@@ -14,8 +14,9 @@ export { worldPositions };
 export const VRM_DIR = fileURLToPath(new URL('../../assets/opt/eidoverse/assets/vrms/', import.meta.url));
 
 /** The rigs the world's library serves straight (claude, the DEFAULT body, among them). A rig assets/opt also holds
- *  is listed here too, so [...rigs(), ...libraryRigs()] names it twice. Opt-in, so the ragdoll's measured baseline
- *  is not silently re-based; the reach suites take it. [] when the library is not on disk. */
+ *  is listed here too, so [...rigs(), ...libraryRigs()] names it twice (rigNamed() in test/fixtures/reach-frame-fixture.ts
+ *  takes the first). suiteRigs() reads neither: it loads the committed skeleton fixtures.
+ *  [] when the library is not on disk. */
 export function libraryRigs(dir = process.env.EIDOVERSE_DIR
   ? `${process.env.EIDOVERSE_DIR}/eidoverse/assets/vrms/`
   : fileURLToPath(new URL('../../../eidoverse-video/eidoverse/assets/vrms/', import.meta.url))) {
@@ -57,6 +58,21 @@ export function rigFromGltf(name, g) {
 export function fixtureRig(name) {
   const g = JSON.parse(readFileSync(fileURLToPath(new URL(`../../test/fixtures/${name}-rig.json`, import.meta.url)), 'utf8'));
   return { ...rigFromGltf(name, g), fixture: true };
+}
+
+/** A VRM 0.x stand-in made from a VRM 1 rig: the same skeleton turned to face -Z, flagged vrm0. */
+export function asVrm0(rig) {
+  const P = Object.fromEntries(Object.entries(rig.P).map(([b, p]) => [b, new THREE.Vector3(-p.x, p.y, -p.z)]));
+  return { ...rig, name: `${rig.name}~vrm0`, P, vrm0: true };
+}
+
+/** The rigs a gated suite runs on, from the skeletons the repo carries (test/fixtures/<name>-rig.json), so no suite
+ *  needs the avatar library: claude (the DEFAULT body, 22 bones), claude_suit (53, shoulders and no upperChest),
+ *  ammodoll (54, upperChest, the tallest), and ammodoll turned into a VRM 0.x stand-in (no VRM 0.x skeleton is
+ *  committed). A missing fixture throws: that is a broken checkout. */
+export function suiteRigs() {
+  const doll = fixtureRig('ammodoll');
+  return [fixtureRig('claude'), fixtureRig('claude_suit'), doll, asVrm0(doll)];
 }
 
 /** Every shipped rig, as { name, P } where P maps humanoid bone -> world rest
