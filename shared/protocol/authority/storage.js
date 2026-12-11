@@ -4,6 +4,7 @@ import * as R from "../roles.js";
 import { simFold } from "../simlayer.js";
 import { r3 } from "../round.js";
 import { refuse } from "./refuse.js";
+import { offClock } from "./ctx.js";
 import { migratePresence } from "../consent.js";
 const VOLATILE = new WeakSet();
 const CHANGE = Symbol("admitted change write");
@@ -18,10 +19,11 @@ export const posAt = (e, i) => { if (e && typeof e === "object") Object.definePr
  *   writeLine appends one already-checked line (no trailing LF) to durable storage.
  *   now: the authority's clock in ms (§2.1 ts); pace (optional): a monotonic ms clock the speed track measures elapsed
  *   time by (a stepped-back wall clock holds `now` still); presence: the unlogged presence plane (P1, P2).
+ *   workClockMs (optional): one request's work clock (default WORK_BUDGET.ms); log, presence and blob writes run off it.
  */
 export function worldOf(io) {
   const { name, entries, getBlob, putBlob } = io;
-  const w = { name, entries, getBlob, putBlob, exists: entries.length > 0, catalogue: io.catalogue ?? null };
+  const w = { name, entries, getBlob, putBlob: typeof putBlob === "function" ? (v) => offClock(() => putBlob(v)) : putBlob, exists: entries.length > 0, catalogue: io.catalogue ?? null };
   const simModels = io.simModels ?? {};
   w.worldId = entries[0] && !(entries[0] instanceof Malformed) ? worldIdOf(entries[0]) : null;
   w.random = io.random ?? null;
@@ -33,11 +35,12 @@ export function worldOf(io) {
   w.scripts = io.scripts ?? null;
   w.present = io.present ?? null;
   w.sayFloor = io.sayFloor ?? null;
+  w.workClockMs = io.workClockMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };
   if (w.presence.seats && !w.presence.occupants) w.presence.occupants = w.presence.seats;
   delete w.presence.seats;
   if (migratePresence(w.presence)) w.presenceDirty = true;
-  w.savePresence = () => io.savePresence?.(w.presence);
+  w.savePresence = () => offClock(() => io.savePresence?.(w.presence));
   w.custody = () => io.custody ?? null;
   if (io.provenance) w.provenance = io.provenance;
   // §2.1: moderation lives in a SEPARATE moderator log with the authority's enforcement, never in the world log
@@ -48,7 +51,7 @@ export function worldOf(io) {
   w.wedged = {}; w.wedgedAt = null;
   const durably = (what, write) => {
     if (w.wedged[what]) throw Object.assign(new Error(`storage: ${name}'s ${what} is not written: an earlier write failed (${w.wedged[what]}), so what is on disk is unknown; reopen the world from disk`), { wedged: what });
-    try { write(); } catch (x) { w.wedged[what] = String(x?.message ?? x); if (what === "log") w.wedgedAt = entries.length; throw x; } };
+    try { offClock(write); } catch (x) { w.wedged[what] = String(x?.message ?? x); if (what === "log") w.wedgedAt = entries.length; throw x; } };
   w.appendMod = (e) => { const r = { ts: Math.floor(w.now()), ...e }; durably("moderator log", () => io.appendMod?.(r)); w.mod.push(r); };
   let cache = null;
   w.state = () => { if (cache?.n === entries.length) return cache.st;
@@ -159,7 +162,7 @@ export function txnRefusal(o) {
 // lets the WHOLE body of a request, say or physics entry be purged, so every such read goes through readback(): the body, or
 // null when it is purged — named by a purge entry later in the log (the authority's in-memory entry still holds it), or
 // already rewritten to its {commitment} stub on disk. Null is UNKNOWN, and each reader says what unknown means for it (never
-// "the default": a purged cause act must not make an owner's chosen build look stamped, or a handler's write the visitor's).
+// "the default": a purged cause act must not make an owner's chosen build look stamped, or a handler's write the participant's).
 const purgeIx = new WeakMap();
 /** Seed the purge index for a log whose first n lines hold no purge (server/foldviews.ts). */
 export const seedPurgedSeqs = (w, n) => { purgeIx.set(w.entries, { n, seqs: new Set() }); };
@@ -230,10 +233,17 @@ const setOp = (id, comp, value) => ({ op: "set", id, comp, value });
 const IMPORTED_ONLY = (comp) => typeof comp === "string" && /^imported(?:-(?:behavior|bans))?(?::|$)/.test(comp);
 const delOp = (id, comp) => (comp === undefined ? { op: "delete", id } : { op: "delete", id, comp });
 const createOps = (id, comps) => [{ op: "create", id }, ...Object.entries(comps).map(([k, v]) => setOp(id, k, v))];
-const scratch = (st, ops) => { const s = applyCow(cowState(st), ops); if (VOLATILE.has(st.entities)) VOLATILE.add(s.entities); return s; };
+// how many object roots (object-root) a state's entities hold, where known without a pass over them: the spatial index
+// files it for the states it indexes, and a scratch state carries its base's on by what its ops touched. A world with
+// none has no parts, so nothing walks for them
+const ROOTS = new WeakMap();
+const isRoot = (e) => (e?.c["object-root"] !== undefined ? 1 : 0);
+const carryRoots = (st, s, ops) => { const n = ROOTS.get(st.entities);
+  if (n !== undefined) ROOTS.set(s.entities, n + [...new Set(ops.map((o) => o.id))].reduce((k, id) => k + isRoot(s.entities[id]) - isRoot(st.entities[id]), 0)); };
+const scratch = (st, ops) => { const s = applyCow(cowState(st), ops); if (VOLATILE.has(st.entities)) VOLATILE.add(s.entities); carryRoots(st, s, ops); return s; };
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "thing";
 
 const FOLLOW_UP = Symbol("follow-up");
 const followUp = (o) => { o[FOLLOW_UP] = true; return o; };
 export { cascadeOf };
-export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, VOLATILE, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, versionOf, versionSeq };
+export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, ROOTS, VOLATILE, carryRoots, isRoot, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, versionOf, versionSeq };

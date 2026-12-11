@@ -21,7 +21,7 @@ try {
     const saved = { parent: camera.parent, p: camera.position.clone(), q: camera.quaternion.clone() };
     const rig = new THREE.Group(); rig.position.set(200, 0, -300); scene.add(rig);
     rig.add(camera); camera.position.set(0, 1.6, 0); camera.updateMatrixWorld(true); rig.updateMatrixWorld(true);
-    // no avatar focus (entDist skips a null one): it is min()'d in, so a focus at the rig (or the headless visitor at
+    // no avatar focus (entDist skips a null one): it is min()'d in, so a focus at the rig (or the headless viewer at
     // the origin) would supply both distances and mask the camera read. The page is thrown away after, so no restore.
     M.setResidencyFocus(() => null);
     const out = {

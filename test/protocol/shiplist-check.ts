@@ -15,7 +15,7 @@
 //       is taken, using it is refused not-pushable (R6); a use whose component was removed since says so and writes nothing
 //   M   motion: the authority takes spin/orbit/path's conventional fields; the evaluator honours an orbit's period; the
 //       importer translates rpm and keeps center/face/period/points instead of parking them in imported:motion
-//   H   help text: physics.who and grabbable.who default to member (visitor until R 10-21), and every place an agent reads says so
+//   H   help text: physics.who and grabbable.who default to basic (visitor until R 10-21, member until R 12-06), and every place an agent reads says so
 //   P   people: a refusal in a person's words (no code, no tool syntax, things by label); warnings by label
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
@@ -48,7 +48,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a turn keeps the hinge", "shared/motioneval.js", "const shift = qApply(q0, [pv[0] - rp[0], pv[1] - rp[1], pv[2] - rp[2]]);\n  return { pos: base.pos.map((v, i) => v + shift[i]), q: qMul(q0, q) };", "return { pos: [...base.pos], q: qMul(q0, q) };", ["O6"]],
   ["the tween eases from where it was", "shared/motioneval.js", "return tw.from + (tw.to - tw.from) * u * u * (3 - 2 * u);", "return tw.to;", ["O6"]],
   ["Add Openable brings its open action", "shared/editschema.js", "...(rx.open ? [] : [OP.set(id, 'reactions', { ...rx, open: { kind: 'toggle', unless: 'locked' } })])], errors: [] };", "], errors: [] };", ["O7"]],
-  ["the hinge button", "shared/editschema.js", "comps.set('pivot', { pos: [round(k === 'hingeL' ? box[0][0] : box[1][0], 4)", "comps.set('pivot', { pos: [round(0 && k === 'hingeL' ? box[0][0] : box[1][0], 4)", ["O7"]],
+  ["the hinge button", "shared/editschema.js", "const at = [round(k === 'hingeL' ? box[0][0] : box[1][0], 4)", "const at = [round(0 && k === 'hingeL' ? box[0][0] : box[1][0], 4)", ["O7"]],
   ["a handler's effect is checked at write", "shared/protocol/authority/checks.js", "handlerCheck(at, act, h); effectCheck(s, id, act, h); } }", "handlerCheck(at, act, h); } }", ["R2", "R3", "R4"]],
   ["…the value it would write", "shared/protocol/authority/checks.js", "else would(comp, field === undefined ? h.value : { ...c[comp], [field]: h.value });", "", ["R2"]],
   ["…a field needs its component", "shared/protocol/authority/checks.js", "if (field !== undefined && !isObj(c[comp])) refuse(\"no-target\"", "if (false) refuse(\"no-target\"", ["R3"]],
@@ -64,8 +64,8 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["the importer: rpm → degPerSec", "tools/import-v1/translate-v1.js", "k === \"motion\" ? newMotion(v) : k === \"captions\"", "k === \"motion\" ? v : k === \"captions\"", ["M4"]],
   ["the editor's rate drops the period", "shared/descriptors.js", "clears: ['rpm', 'period']", "clears: ['rpm']", ["M5"]],
   ["Add Path starts where it stands", "shared/editschema.js", "  return [p0, [p0[0], p0[1], round(p0[2] + 2, 4)]]; };", "  return [[0, 0, 0], [0, 0, 2]]; };", ["M5"]],
-  ["help: physics.who's default", "shared/protocol/componentspec.js", "when it has no grabbable; default member)", "when it has no grabbable; default builder)", ["H1"]],
-  ["help: punt's default", "shared/protocol/verbspec.js", "who may is physics.who (default member)", "who may is physics.who (default builder)", ["H1"]],
+  ["help: physics.who's default", "shared/protocol/componentspec.js", "when it has no grabbable; default basic)", "when it has no grabbable; default builder)", ["H1"]],
+  ["help: punt's default", "shared/protocol/verbspec.js", "who may is physics.who (default basic)", "who may is physics.who (default builder)", ["H1"]],
   ["an open door is out of the way", "shared/protocol/authority/physics.js", "except.has(id) || openNow(st, id)) continue;", "except.has(id)) continue;", ["O8"]],
   ["a person's refusal drops tool syntax", "shared/protocol/refusal.js", "const fix = plainFix(r.fix);", "const fix = r.fix ?? \"\";", ["P1"]],
   ["a person's refusal names things", "shared/protocol/refusal.js", "const n = nameOf(id); if (!n) return m;", "const n = null; if (!n) return m;", ["P1", "P2"]],
@@ -137,7 +137,7 @@ await C("O2", "the authority takes openable {open, locked, angle, axis, time} an
   const bad = [{ open: false, angle: 1, slide: [1, 0, 0] }, { open: false, time: 11 }, { open: false, angle: 4 }, { open: false, slide: [20, 0, 0] }, { open: "yes" }].map((v) => why(W.call("set", { id: "gate", component: "openable", value: v })));
   return [good.every((x) => x === "ok") && bad.every((x) => x !== "ok"), { good, bad }];
 });
-await C("O3", "a visitor's use opens it (toggle's default is openable.open) and closes it again", () => {
+await C("O3", "another participant's use opens it (toggle's default is openable.open) and closes it again", () => {
   const W = world(); W.call("create", { id: "gate", model: "door", components: { openable: { open: false, locked: false }, reactions: { open: { kind: "toggle", unless: "locked" } } }, place: { at: [0, 0] } });
   const u1 = W.call("use", { id: "gate" }, "vic"); const o1 = W.state().entities.gate.c.openable?.open;
   const u2 = W.call("use", { id: "gate" }, "vic"); const o2 = W.state().entities.gate.c.openable?.open;
@@ -169,7 +169,7 @@ await C("O6", "every client's pose: a quarter turn about a hinge keeps the hinge
   const ease = F(tw, 0) === 0 && F(tw, 500) === 0.5 && F(tw, 1000) === 1 && F(tw, 250) < 0.25 && F({ from: 0.5, to: 0, t0: 0, dur: 500 }, 250) === 0.25;
   return [hingeStill && turned && slid && ease, { hingeStill, turned, slid, sl, ease }];
 });
-await C("O7", "the editor: Add Component offers Openable; it writes the openable and its open action (the authority takes them, a visitor opens it); the card has its fields; a hinge button puts the pivot on an edge; removing it takes its action along", () => {
+await C("O7", "the editor: Add Component offers Openable; it writes the openable and its open action (the authority takes them, another participant opens it); the card has its fields; a hinge button puts the pivot on an edge; removing it takes its action along", () => {
   const ent = { model: "door", pos: [0, 0, 0] }; const sc = ES.inspectSchema(ent, "gate", {});
   const offered = (sc.sections?.add ?? []).some((a: any) => a.name === "Openable" && !a.blocked);
   const add = ES.addOps(ent, "gate", "Openable");
@@ -301,11 +301,11 @@ await C("M5", "the editor: a rate typed on an orbit drops its period (one speed)
 });
 
 // ---- H: help text ----
-await C("H1", "what agents read says physics.who and grabbable.who default to member (3b3ad8e2; visitor until R 10-21), never builder", () => {
+await C("H1", "what agents read says physics.who and grabbable.who default to basic (3b3ad8e2; visitor until R 10-21, member until R 12-06), never builder", () => {
   const agents = fs.readFileSync(path.join(T, "AGENTS.md"), "utf8"), i = agents.indexOf("`grabbable.who` says who may pick it up");   // the passage itself, not a phrase that may have gone
   const texts = [CAT.COMPONENTS.physics.help, CAT.COMPONENTS.grabbable.help, JSON.stringify(TS), i < 0 ? "" : agents.slice(i, i + 400)];
   const bad = texts.filter((t) => /default builder/.test(t)).map((t) => t.slice(0, 80));
-  return [!bad.length && texts.every((t) => t.length > 0) && texts.every((t) => /default member/.test(t)), { bad, lens: texts.map((t) => t.length), agents: texts[3].slice(0, 120) }];
+  return [!bad.length && texts.every((t) => t.length > 0) && texts.every((t) => /default basic/.test(t)), { bad, lens: texts.map((t) => t.length), agents: texts[3].slice(0, 120) }];
 }).catch(() => {});
 
 // ---- P: people ----
@@ -318,7 +318,7 @@ await C("P1", "a refusal for a person: what they tried and why, no refusal code,
   return [p.includes("“Front door”") && !/3485c78e|\(locked\)|\{|throughLock|§/.test(p) && /ask someone who can/i.test(plainTeach) && plainTeach.includes("“Desk lamp”") && agent.includes("(locked)") && agent.includes("throughLock"), { p, plainTeach, agent }];
 });
 await C("P1c", "a fix whose plain clauses come before its tool syntax keeps them for a person (the owner-only refusal's 'ask the world's owner' was dropped whole)", () => {
-  const r = { refused: { code: "rights", reason: "changing @world.about needs an owner; you are a builder", fix: "ask the world's owner; help shows your role and permissions; say {text, to: <owner>} reaches them" } };
+  const r = { refused: { code: "rights", reason: "changing @world.about needs an owner; you hold the builder role", fix: "ask the world's owner; help shows your role and permissions; say {text, to: <owner>} reaches them" } };
   const p = RF.plainRefusal("change about", r);
   return [/Ask the world's owner; help shows your role and permissions/.test(p) && !/[{}<]/.test(p), { p }];
 });

@@ -78,7 +78,7 @@ const read = (p) => readLog(fs.readFileSync(p));
   const world = (name) => { const dir = path.join(W, name); fs.mkdirSync(dir, { recursive: true }); const w = openLive(dir, name, opts());
     const call = (verb, args = {}) => { T += 100; return request(w, "rowan", verb, args); };
     call("create-world", { title: name }); call("set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0", tickMs: TICK } });
-    for (let i = 0; i < 3; i++) call("create", { id: `cr-${i}`, model: "crate", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [i * 2, 3] } });
+    for (let i = 0; i < 3; i++) call("create", { id: `cr-${i}`, model: "crate", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [i * 2, 3] } });
     for (let k = 0; k < 400 && Object.values(w.simPeek().sim?.bodies ?? {}).some((b) => !b.resting); k++) { T += TICK; settle(w); }
     return { dir, w, call }; };
   const isCk = (e) => e?.kind === "physics" && e.verb === "checkpoint";

@@ -1,7 +1,9 @@
 import { grabOf } from "../../grab.js";
 import { isIdentity, REDACTED } from "../fold.js";
 import { dec } from "../names.js";
+import { roleLabel } from "../roles.js";
 import * as SR from "../scriptrules.js";
+import { objectsOn } from "../features.js";
 import { effectFor, effectBlobName, EFFECT_KIND, ESSENTIAL_NAMES } from "../../particle_effects.js";
 import { livePoses, digestOf, simSnapshotOf, lostPlace, ends, endsUnder } from "../simlayer.js";
 import { CTX, UP } from "./ctx.js";
@@ -9,9 +11,9 @@ import { Refusal, refuse, said } from "./refuse.js";
 import { readback, purgedSeqs, delOp, holdsCustody, isE, opsQuiet, setOp, versionSeq } from "./storage.js";
 import { worldT } from "./math.js";
 import { r3 } from "../round.js";
-import { isBanned, isScriptActor, lastSetterOf, may, muteOf, roleOf } from "./rights.js";
+import { isBanned, isScriptActor, lastSetterOf, may, muteOf, roleOf, youHold } from "./rights.js";
 import { bodyGate, farFrom } from "./bodyconsent.js";
-import { scriptUse } from "./use.js";
+import { scriptUse, useScopeWhy } from "./use.js";
 import { DRY, DUTY, allScripts, budgetOf, dutyLeft, dutyLog, limitWhose, logRt, overCpu, pausedBy, presentOf, rtKey, rtOf, sampleOf, scopeIds, scriptDepth, scriptsCfg, sponsorOf, uploadEffect } from "./scripts.js";
 const admit = (...a) => UP.admit(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
@@ -78,7 +80,7 @@ function activate(w, id, name, ev) {
     (w.presence.scriptRuns ??= []).push({ ts: now, id, key, sponsor: sp.sponsor, ms: Math.round(ms) }); w.presenceDirty = true; }
   if (!res.ok) return fail(res.code, res.why, res.logs);
   const logs = res.logs.length ? { logs: res.logs } : {};
-  const ops = SR.elide(st, SR.stampMotions(st, res.ops, now));
+  const ops = SR.elide(st, SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now));
   const uses = res.uses ?? [];
   if (!ops.length && !res.says.length && !res.bodies.length && !uses.length) { if (!dry) rt.fails = 0; return out("nothing", { why: res.ran ? "nothing changed: no entry" : `it has no handler for '${ev.on}'`, ...logs }); }
   const cap = { kind: "script", key, id, sponsor: sp.sponsor, ids: scopeIds(st, id, v.scope?.ids), comps: v.scope?.comps ?? [], create: !!v.scope?.create };
@@ -86,10 +88,10 @@ function activate(w, id, name, ev) {
   if (res.says.length && !v.scope?.say) return mark("scope", `${key} doesn't declare say: true`);
   if (res.says.length && muteOf(w, sp.sponsor, "chat")) return mark("muted", `its sponsor ${said(sp.sponsor)} is muted in this world's chat; nothing ran`);
   for (const b of res.bodies) if (!(v.scope?.bodies ?? []).includes(b.kind)) return mark("scope", `${key} doesn't declare bodies: ['${b.kind}']`);
-  for (const u of uses) if (!cap.ids.includes(u.id)) return mark("scope", `${key} on ${id} may use only ${cap.ids.join(", ") || "nothing"}, not ${u.id}`);
   { const why = overBudget(st, B, cfg, key, sp.sponsor, 1 + (ops.length ? 1 : 0) + res.says.length + uses.length); if (why) return mark("budget", why); }
   let plan = null;
   if (ops.length) try { plan = admit(w, st, { actor: `script:${id}`, cap }, ops); } catch (e) { if (!(e instanceof Refusal)) throw e; return mark(e.code, e.reason); }
+  for (const u of uses) { const why = useScopeWhy(cap, plan?.after ?? st, u); if (why) return mark("scope", why); }   // read where the use acts: after this act's own ops
   for (const b of res.bodies) { const far = farFrom(w, `script:${id}`, id === "@world" ? null : worldT(st, id)?.pos, b.to); if (far) return mark(far.code, `${far.reason}: ${id === "@world" ? "put the script on a placed thing" : "bring the thing and its target closer"}`); }
   if (dry) return { script: key, id, status: "would-run", would: plan?.ops ?? [], says: res.says, bodies: res.bodies, ...(uses.length ? { uses } : {}), sponsor: sp.sponsor, fuel: res.fuel, note: "dry: nothing was written; body effects still meet each body's consent when it runs", ...logs };
   const gates = [];
@@ -108,7 +110,7 @@ function activate(w, id, name, ev) {
     for (const t of res.says) (w.sayQ ??= []).push(w.append(sayE(t, act)));
   } finally { w.pinTs = null; }
   for (const g of gates) g.deliver();
-  rt.fails = 0; const used = uses.map((u) => scriptUse(w, id, sp.sponsor, act, u));
+  rt.fails = 0; const used = uses.map((u) => scriptUse(w, id, sp.sponsor, act, u, cap));
   return out("ran", { act, ...(state !== null ? { state } : {}), ops: ops.length, sponsor: sp.sponsor, ...(used.length ? { uses: used.map(({ script: _s, ...u }) => u) } : {}), ...logs });
 }
 function withAuthority(w, fn) {
@@ -334,7 +336,7 @@ function scriptStatus(w, st, id, name, v, floor = null) {
   const role = roleOf(st, sp?.sponsor); const lost = [];
   for (const x of scopeIds(st, id, v.scope?.ids)) for (const c of v.scope?.comps ?? []) { if (sp?.sponsor && lacks(w, st, sp.sponsor, { op: "set", id: x, comp: sampleOf(c) }, null, { viaCap: true })) lost.push(`${x}.${c}`); }
   if (lost.length) { const since = lastSetterOf(w, "@world", `roles:${sp.sponsor}`);
-    return { ...base, status: "dormant", why: `dormant: sponsor ${said(sp.sponsor)} (${role} now${since ? `, since seq ${since.seq}` : ""}) can no longer change ${lost.join(", ")}`, adopt: `an owner may: adopt {id: '${id}', script: '${name}'}` }; }
+    return { ...base, status: "dormant", why: `dormant: sponsor ${said(sp.sponsor)} (${roleLabel(st.entities["@world"]?.c, role)} now${since ? `, since seq ${since.seq}` : ""}) can no longer change ${lost.join(", ")}`, adopt: `an owner may: adopt {id: '${id}', script: '${name}'}` }; }
   return { ...base, status: rt?.status === "asleep" ? "asleep" : "active" };
 }
 function scriptsOf(w, st, id, floor = null) {
@@ -351,7 +353,7 @@ function importedBehaviours(w, st) {
 const SCRIPT_VERBS = {
   upload(w, actor, a) {
     if (a.effect !== undefined) return uploadEffect(w, actor, a);
-    if (!may(w.state(), actor, "scripts")) refuse("rights", `uploading a script needs the scripts permission; you are ${roleOf(w.state(), actor)}`, "ask the world's owner", { needs: "scripts" });
+    if (!may(w.state(), actor, "scripts")) refuse("rights", `uploading a script needs the scripts permission; ${youHold(w.state(), actor)}`, "ask the world's owner", { needs: "scripts" });
     if (typeof a.text !== "string") refuse("shape", "upload {text}: the script's JavaScript source", "docs/guide/SCRIPTS.md");
     { const now = w.now(), U = ((w.presence.uploads ??= {})[actor] ??= []).filter((t) => now - t < 60000); w.presence.uploads[actor] = U;
       if (U.length >= SR.LIMITS.uploads) refuse("rate", `${said(actor)} has uploaded ${U.length} sources in the last minute; at most ${SR.LIMITS.uploads}`, "slow down");

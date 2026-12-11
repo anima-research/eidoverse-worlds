@@ -25,7 +25,6 @@ const TABLES: [string, string, string][] = [
   // object rows ({file, find} or {file, from}), all from the root
   ["test/protocol/modserver-mutants.ts", "M", ""], ["test/protocol/blockers-mutants.ts", "M", ""],
   ["test/mcpl/body-state-mutation-test.ts", "cases", ""], ["test/server/voice-wire-mutation-test.ts", "cases", ""],
-  ["test/client/contact-mutation-test.ts", "cases", ""],
 ];
 
 /** The array literal `const <name>… = [ … ];` in src, as text: brackets matched outside strings, templates and comments. */

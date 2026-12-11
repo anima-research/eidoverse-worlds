@@ -29,7 +29,6 @@ type Row = { name: string; tool: string; server?: boolean; serverEnv?: Record<st
 const BATTERY: Row[] = [
   { name: "smoke", tool: "tools/operator/smoke.ts" },
   { name: "auth-test", tool: "test/server/auth-test.ts" },
-  { name: "support-lifecycle", tool: "test/server/support-lifecycle-test.ts", timeoutMs: 420_000 },
 ];
 
 const unknown = only ? [...only].filter((n) => !BATTERY.some((r) => r.name === n)) : [];

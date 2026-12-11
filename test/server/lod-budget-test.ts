@@ -6,8 +6,8 @@
 //     material's measured cap.
 //   - the bounds gate: a silhouette moved by less than the budget passes (a 1 m prop: 2 cm gate, 4 cm budget); one
 //     moved by twice the budget is still refused;
-//   - a texture-only LOD: vertices stuck over 0.6×, but textures at ≤ LOD_TEX_ONLY of the full tier → served (needs the
-//     real KTX2 encoder; without one the check FAILS, never a silent pass), and the capped maps are IN the file;
+//   - a texture-only LOD: vertices stuck over 0.6×, but textures at ≤ LOD_TEX_ONLY of the full tier → served, and the
+//     capped maps are IN the file (asked of the stand-in encoder, test/fixtures/fake-ktx2.ts, as toktx --resize);
 //   - the density rule: the least-dense area binds (area-weighted p10), never above the house cap; every instance and
 //     every axis of a node's scale counts.
 // Mutations witnessed red: texelsPerMetre → Infinity in lodTexelCaps (every cap back to the house cap); the node's
@@ -17,7 +17,11 @@
 import { Document } from "@gltf-transform/core";
 import { KHRTextureTransform, KHRMaterialsSpecular } from "@gltf-transform/extensions";
 import { NodeIO } from "@gltf-transform/core";
-import { lodBudget, lodTexelCaps, optimizeGlbLod, findKtx2Encoder, meshWorldScale, minTexelDensity } from "../../server/optimize.ts";
+import { lodBudget, lodTexelCaps, optimizeGlbLod, meshWorldScale, minTexelDensity, getSharp } from "../../server/optimize.ts";
+import { fakeKtx2Encoder } from "../fixtures/fake-ktx2.ts";
+import { suite } from "../gate/suite.ts";
+import { rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 // these tests exercise the REDUCER's mechanics on fixtures sized around a 1,000-vertex floor; the production floor
 // (LOD_MIN_VERTS, a policy) is pinned in store-variants-test
 const lodAtTestFloor = (b: Uint8Array, e: string | null, m?: (d: any) => void) => optimizeGlbLod(b, e, m, { minVerts: 1_000 });
@@ -26,12 +30,12 @@ import draco3d from "draco3dgltf";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { parseGlb } from "../../server/glbparse.ts";
 import { LOD_NEAR_MIN } from "../../client/lib/render/lod_policy.js";
-import sharp from "sharp";
 import { lodNearest } from "../../shared/lod-distance.js";
 import { LOD_PX, LOD_PPD, LOD_TEXELS_PER_PX, LOD_TEX_ONLY, KTX2_TEXEL_CAP } from "../../server/store-variants.ts";
+const { sharp } = await getSharp();   // gltf-transform's own copy: one libvips per process (optimize.ts)
 
-let pass = 0, fail = 0;
-const check = (n: string, ok: boolean, d: unknown = "") => { ok ? pass++ : fail++; console.log(`  ${ok ? "\x1b[32m✓" : "\x1b[31m✗"}\x1b[0m ${n}${ok ? "" : `  ${JSON.stringify(d)}`}`); };
+const S = suite("lod-budget");
+const check = (n: string, ok: boolean, d: unknown = "") => S.check(n, ok, d);
 
 /** A PNG header is all getSize() reads: the IHDR width/height. */
 function pngHeader(w: number, h: number) {
@@ -279,20 +283,19 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
 // base-colour map. 1024² over 6 m is ~170 texels/m flat — less on its steepest facets, which bind — against the ~37
 // its LOD distance resolves → 512², a quarter of the memory: served for its textures. The same field at 64² has nothing to give (the floor): refused as ineffective.
 {
-  const enc = findKtx2Encoder();
-  check("(setup) a KTX2 encoder on this host — the texture-only checks need the real encoder", !!enc, null);
-  if (enc) {
+  const { path: enc, dir: encDir } = fakeKtx2Encoder("toktx");
+  {
     const big = await lodAtTestFloor(await field(1024), enc);
     check("a 1024²-textured field whose vertices stay over 0.6× is served as a TEXTURE-ONLY LOD", !!big.out && big.texOnly === true && big.after > big.before * 0.6 && (big.texRatio ?? 1) <= LOD_TEX_ONLY,
       { kind: big.kind, verdict: big.verdict, before: big.before, after: big.after, texRatio: big.texRatio });
     // the caps must reach the FILE, not only the returned ratio: the base-colour map inside the LOD is the capped size (512²), read off
     // the KTX2 header in the output GLB
     const dims = (out: Uint8Array) => { const { json, bin } = parseGlb(out); return (json.images ?? []).map((im: any) => {
-      const bv = json.bufferViews[im.bufferView]; return new DataView(bin!.buffer, bin!.byteOffset + (bv.byteOffset ?? 0), bv.byteLength).getUint32(20, true); }); };
+      const bv = json.bufferViews[im.bufferView]; const dv = new DataView(bin!.buffer, bin!.byteOffset + (bv.byteOffset ?? 0), bv.byteLength); return [dv.getUint32(20, true), dv.getUint32(24, true)]; }); };
     const fieldDoc = await new NodeIO().readBinary(await field(1024));
     const want = lodTexelCaps(fieldDoc, lodBudget(fieldDoc).texelsPerMetre).get(fieldDoc.getRoot().listTextures()[0]);
     check(`…and the LOD FILE carries the capped map (${want}², what the field's density needs), not the 1024² the full tier has`,
-      !!big.out && want! < 1024 && JSON.stringify(dims(big.out)) === JSON.stringify([want]), { file: big.out ? dims(big.out) : null, want });
+      !!big.out && want! < 1024 && JSON.stringify(dims(big.out)) === JSON.stringify([[want, want]]), { file: big.out ? dims(big.out) : null, want });
     check("…on the REGULAR pass's geometry, not the Permissive retry's seam-crossing collapses", big.permissive === false, big.permissive);
     const small = await lodAtTestFloor(await field(64), enc);
     check("…and the same field at 64², with nothing to give, is refused as ineffective", !small.out && small.kind === "ineffective", { kind: small.kind, texRatio: small.texRatio });
@@ -309,7 +312,7 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
     const srcB = await bb(await field(1024)), outB = pushed.out ? await bb(pushed.out) : null;
     check("…its geometry is the SOURCE's (world bounds unchanged), not the broken pass's",
       !!outB && [0, 1, 2].every((i) => Math.abs(outB.min[i] - srcB.min[i]) < 1e-3 && Math.abs(outB.max[i] - srcB.max[i]) < 1e-3), { srcB, outB });
-    check("…and its maps are capped in the file", !!pushed.out && JSON.stringify(dims(pushed.out)) === JSON.stringify([want]), pushed.out ? dims(pushed.out) : null);
+    check("…and its maps are capped in the file", !!pushed.out && JSON.stringify(dims(pushed.out)) === JSON.stringify([[want, want]]), pushed.out ? dims(pushed.out) : null);
     // a regular pass that reduces PARTLY (not to the bar) and breaks nothing: texture-only rides ITS geometry — the
     // irreducible faceted field plus a smooth sphere that reduces, together over 0.6×
     const mixed = await lodAtTestFloor(await field(1024, 6, true), enc);
@@ -322,13 +325,13 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
     // a 2 m field: the regular pass can't reach the bar, the Permissive retry can (09-29 scan: 9600 → ~1370)
     const permTex = await lodAtTestFloor(await field(1024, 2), enc);
     check("a Permissive geometry LOD carries CAPPED textures too (its own doc's caps reach the encoder)",
-      !!permTex.out && permTex.permissive === true && dims(permTex.out)[0] < 1024, { permissive: permTex.permissive, dims: permTex.out ? dims(permTex.out) : null });
+      !!permTex.out && permTex.permissive === true && dims(permTex.out)[0].every((x: number) => x < 1024), { permissive: permTex.permissive, dims: permTex.out ? dims(permTex.out) : null });
     // under the vertex floor: nothing is simplified, but a heavy map still earns a texture-only LOD
     const noise = async (n: number) => { let sd = 11; const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
       return new Uint8Array(await sharp(new Uint8Array(n * n * 3).map(() => Math.floor(rr() * 256)), { raw: { width: n, height: n, channels: 3 } }).png().toBuffer()); };
     const lightTex = await lodAtTestFloor(await new NodeIO().writeBinary(quad(2, 1024, { png: await noise(1024) }).doc), enc);
     check("a 4-vertex quad with a 1024² map — under the vertex floor — gets a TEXTURE-ONLY LOD, geometry untouched",
-      !!lightTex.out && lightTex.texOnly === true && lightTex.after === lightTex.before && JSON.stringify(dims(lightTex.out)) !== "[1024]",
+      !!lightTex.out && lightTex.texOnly === true && lightTex.after === lightTex.before && dims(lightTex.out).length > 0 && dims(lightTex.out).every(([w, h]: number[]) => w < 1024 && h < 1024),
       { kind: lightTex.kind, verdict: lightTex.verdict, after: lightTex.after, before: lightTex.before, dims: lightTex.out ? dims(lightTex.out) : null });
     const lightPlain = await lodAtTestFloor(await new NodeIO().writeBinary(quad(2, 64, { png: await noise(64) }).doc), enc);
     check("…and the same quad with a 64² map is 'already light'", !lightPlain.out && lightPlain.kind === "light", { kind: lightPlain.kind, verdict: lightPlain.verdict });
@@ -338,8 +341,9 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
     check("an 841-vertex textured sphere under the floor: texture-only, every vertex kept", !!under.out && under.texOnly === true && under.after === under.before && under.before === 841,
       { kind: under.kind, verdict: under.verdict, before: under.before, after: under.after });
   }
+  rmSync(encDir, { recursive: true, force: true });
 }
 // the CLI's usage line names every mode its parser takes, --lod included
-{ const p = Bun.spawnSync([process.execPath, new URL("../../server/optimize.ts", import.meta.url).pathname, "--lod"], { env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+{ const p = Bun.spawnSync([process.execPath, fileURLToPath(new URL("../../server/optimize.ts", import.meta.url)), "--lod"], { env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
   const err = p.stderr.toString(); check("a bad CLI call's usage names --lod beside the --ktx2 modes", p.exitCode === 1 && /usage:.*--lod/.test(err), { exit: p.exitCode, err: err.slice(0, 200) }); }
-console.log(`${fail ? "\x1b[31m" : "\x1b[32m"}${pass} passed, ${fail} failed\x1b[0m`); process.exit(fail ? 1 : 0);
+S.done();

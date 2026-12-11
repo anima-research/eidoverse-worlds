@@ -166,17 +166,17 @@ const comps = (hw) => hw.log.live.state().entities["@world"]?.c ?? {};
 // RS9: a world at the default door (no access component) keeps its grants and default-role (custom role-defs aren't driven here)
 { const { owner } = foundWorld(path.join(process.env.WORLDS_DIR, "nodoor"), "nodoor", "olive"); const hw = new World("nodoor"); const bob = idOf("bob");
   const a = hw.log.requestSync(owner, "set", { id: "@world", component: `roles:${bob}`, value: { role: "builder" } });
-  const b = hw.log.requestSync(owner, "set", { id: "@world", component: "default-role", value: { role: "member" } });
+  const b = hw.log.requestSync(owner, "set", { id: "@world", component: "default-role", value: { role: "basic" } });
   const had = comps(hw).access; hw.resetWorld(); const c = comps(hw);
-  ok(a?.ok && b?.ok && had == null && c[`roles:${bob}`]?.role === "builder" && c["default-role"]?.role === "member",
+  ok(a?.ok && b?.ok && had == null && c[`roles:${bob}`]?.role === "builder" && c["default-role"]?.role === "basic",
     "RS9 a reset of a world with no access component keeps its grants and default-role", { a: a?.ok ?? a?.refused, b: b?.ok ?? b?.refused, had, kept: Object.keys(c) }); }
 // RS13: the senior owner founds the fresh world: B (senior once A stepped down and B made A owner again) stays senior after the reset
 { const { owner: A } = foundWorld(path.join(process.env.WORLDS_DIR, "senior"), "senior", "olive"); const hw = new World("senior"); const B = idOf("bea");
   const r1 = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${B}`, value: { role: "owner" } });
-  const r2 = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${A}`, value: { role: "member" } });
+  const r2 = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${A}`, value: { role: "basic" } });
   const r3 = hw.log.requestSync(B, "set", { id: "@world", component: `roles:${A}`, value: { role: "owner" } });
   const was = hw.log.seniorOwner(); hw.resetWorld();
-  const now = hw.log.seniorOwner(), demote = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${B}`, value: { role: "member" } });
+  const now = hw.log.seniorOwner(), demote = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${B}`, value: { role: "basic" } });
   ok(r1?.ok && r2?.ok && r3?.ok && was === B && now === B && !demote?.ok,
     "RS13 the senior owner stays senior through a reset (the junior can't demote them after)", { r: [r1?.ok, r2?.ok, r3?.ok], was, now, B, demote: demote?.ok ?? demote?.refused?.code }); }
 // DW1 (bot review of #260, #2): remembered poses are replaced durably (the file synced before its rename)

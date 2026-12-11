@@ -17,13 +17,15 @@ export const editors = [];
 export const registerEditor = (fn) => { editors.push(fn); };
 export const registerHandler = () => {};   // the build-mode gestures (upload); these suites test the html block
 export const commitEdit = () => ({ ok: true, errors: [] });
+// pictures.js: core.js — a picture's texture is clamped to the renderer's maximum anisotropy
+export const renderer = { getMaxAnisotropy: () => 16 };
 // pictures.js: assets.js / ui.js — hang() primes the image; upload failures toast
 export const primeFiles = async () => {};
 export const toast = () => {};
 // scenegraph.js: net.js — the roster fetch behind the 📜 badges
 export const requestDebug = async () => ({ events: [] });
 // scenegraph.js: base.js
-export const CONFIG = {};
+export const CONFIG = { params: new URLSearchParams('') };   // settings.js reads CONFIG.params at module scope (render/anisotropy.js imports it)
 // scenegraph.js: chat.js
 export const logChat = () => {};
 

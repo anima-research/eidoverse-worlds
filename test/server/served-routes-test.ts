@@ -77,6 +77,10 @@ const ROUTES: [string, number, number][] = [
   // vendored phonemizer runtime (see client/vendor/piper/NOTICE.md)
   ["/vendor/piper/piper_phonemize.wasm", 200, 100_000],
   ["/vendor/piper/piper_phonemize.data", 200, 1_000_000],
+  // the credits page (E ▸ About links it), and the vendored GPL runtime's licence and notice it points to
+  ["/credits.html", 200, 5_000],
+  ["/vendor/piper/LICENSE-GPL-3.0.txt", 200, 30_000],
+  ["/vendor/piper/NOTICE.md", 200, 1_000],
   // the worker itself, and the modules it imports at runtime
   ["/lib/audio/phon.worker.js", 200, 500],
   ["/lib/audio/tts.js", 200, 1_000],
@@ -97,6 +101,12 @@ for (const [path, status, minBytes] of ROUTES) {
       `status=${res.status} bytes=${body.byteLength} (need ${status}, ≥${minBytes}) html=${html} COOP=${coop} COEP=${coep}`);
   } catch (e) { check(path, false, String(e).slice(0, 60)); }
 }
+
+try {
+  const page = await (await fetch(`${BASE}/credits.html`)).text();
+  const items = page.match(/class="item\b/g)?.length ?? 0, empty = page.match(/href=""/g)?.length ?? 0;
+  check("/credits.html lists at least 15 credited works, and no link in it is empty", items >= 15 && empty === 0, `items=${items} empty hrefs=${empty}`);
+} catch (e) { check("/credits.html lists its credits", false, String(e).slice(0, 60)); }
 
 // the client tree is served as /shared/ is (the control): gzipped on request, and an ETag revalidation is a 304
 for (const path of ["/", "/lib/core.js", "/shared/components.js"]) {

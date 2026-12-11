@@ -14,7 +14,7 @@ function selectRow(label, hint, options, value, onChange) {
   const sel = document.createElement('select');
   sel.setAttribute('aria-label', `${label} — local only, never shared with the world`);
   for (const [v, text] of options) sel.appendChild(new Option(text, v));
-  sel.value = value;
+  sel.value = String(value);
   sel.onchange = () => onChange(sel.value, row);
   const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = hint;
   const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(sel);
@@ -52,6 +52,7 @@ const SHOW = {
   'view.brightness': (v) => { const a = Math.abs(v), w = Math.trunc(a); return v === 0 ? 'normal' : `${v > 0 ? '+' : '−'}${w || ''}${a % 1 ? '½' : ''} stop${a > 1 ? 's' : ''}`; },
   'shadows.sunResolution': (v) => `${v}²`,
   'shadows.spotResolution': (v) => `${v}²`,
+  'textures.anisotropy': (v) => `${v}×`,
   'shadows.lampCount': (v) => (v > lampShadowFit() ? `${v} (this GPU fits ${lampShadowFit()})` : `${v}`),
   'models.detail': (v) => ({ eco: 'eco (reduce sooner)', balanced: 'balanced', full: 'full detail' })[v],
 };
@@ -150,7 +151,7 @@ function settingRow(id, r) {
     }
     if (id === 'render.backend') backendWarning(row, v);
     const note = NOTE[id]?.();
-    flashHint(`${r.label}: ${said(id, v)}${note ? ` — ${note}` : ''}`);
+    flashHint(`${r.label}: ${said(id, v)}${r.reload && settings.pendingReload(id) ? ' (on reload)' : ''}${note ? ` — ${note}` : ''}`);   // #449's hint: a reload row says when it applies
   };
   if (r.type === 'bool') {
     const row = checkRow(r.label, hint, checked(id), (on, el) => { choose(id, on); after(on, el); });

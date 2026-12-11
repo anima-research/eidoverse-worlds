@@ -8,7 +8,7 @@
 // testimony like `say`; `end` clears current perception, not history.
 // The bot needs to be one of its screen's captioners — whoever may edit the
 // screen sets `captioners {ids: [<the bot's identity>]}` on it (the bot logs
-// its identity when it joins) — and nothing more: it joins as a visitor.
+// its identity when it joins) — and nothing more: it joins with whatever role the world gives it.
 //
 // Env:
 //   STREAM_URL     rtsp://127.0.0.1:8554/screen   (deploy/projector; or FILE=path.wav, 16 kHz mono PCM16, to rehearse,

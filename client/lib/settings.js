@@ -65,6 +65,12 @@ export const SETTINGS = {
   // post.enabled off leaves it in place. A world never sees or sets it. ±2 stops (R 12-09; Firestorm's exposure runs 0.5..4)
   'view.brightness': { type: 'enum', values: [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], default: 0, label: 'brightness',
     hint: 'Your own brightness in every world, in stops. One stop up is twice as bright, and two stops up is four times as bright. Only your view changes, and the change is live.' },
+  // anisotropic filtering (render/anisotropy.js, #449): a ceiling on every texture's level, as Godot's
+  // rendering/textures/default_filters/anisotropic_filtering_level and Unity's QualitySettings.anisotropicFiltering are. 4 on
+  // every tier, #449's default; read once at boot so the caches only ever hold one level
+  'textures.anisotropy': { type: 'enum', values: [1, 2, 4, 8, 16], default: 4, reload: true,
+    was: 'ew-anisotropy', label: 'texture filtering',
+    hint: 'Keeps textures sharp when you see a surface at a slant, such as a long wall or a floor. This setting covers the textures of models, pictures, grass, shrubs, signs and VR panels, though grass, shrubs, signs and VR panels stop at 4×. A higher level costs a little more GPU work, and the default is 4×. A change applies when you reload the page. The terrain ground, the sky and particles keep their own level.' },
   'particles.density': { type: 'enum', values: ['low', 'med', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     shed: { floor: 'low' }, was: 'ew-particles', label: 'particles',
     hint: 'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.' },

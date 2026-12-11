@@ -526,7 +526,7 @@ export class AgentSenses {
       L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
-    const ents = [...this.a.entities.values()].filter((e) => !isSocketRec(e));
+    const ents = [...this.a.entities.values()].filter((e) => !isSocketRec(e) && !this.a.isPart(e.id));   // a part is told as part of its object
     L.push(ents.length ? `\nThings (${ents.length}):` : "\nNo placed things yet.");
     const fx = new Map<string, Effective>();
     for (const e of ents) fx.set(e.id, this.a.eff(e.id, nowMs));
@@ -535,7 +535,7 @@ export class AgentSenses {
     for (const e of ordered) {
       const f = fx.get(e.id)!;
       // an Empty (PROTOCOL §3.2) has no lib and is not a light: say so, not ""
-      const short = (e.model ? modelWord(e.model) : "(empty)").split("_").slice(0, 5).join(" ")
+      const drawn = this.a.drawnModelOf(e.id); const short = (drawn ? modelWord(drawn) : "(empty)").split("_").slice(0, 5).join(" ")
         + (typeof e?.label === "string" && e.label ? ` "${e.label}"` : "");
       const c = recordComponents(e);
       const aff: string[] = [];
@@ -571,7 +571,7 @@ export class AgentSenses {
       if (c.structure) { try { aff.push(describeStructure(c.structure)); } catch { } }
       const many = describeInstances(c[INSTANCES]);
       if (many) aff.push(`${many} (the copies are drawn only: not solid)`);
-      const spoken = ["model", "parent", "sockets", "socket", "reactions", "motion", "particles", "picture", "material", "captions", "sound", "lock", "structure", "label", "hidden", "disabled", "description", "openable", "story", "text", "look-at"];
+      const spoken = ["model", "parent", "object-root", "sockets", "socket", "reactions", "motion", "particles", "picture", "material", "captions", "sound", "lock", "structure", "label", "hidden", "disabled", "description", "openable", "story", "text", "look-at"];
       if (copy) spoken.push("copy-of");
       if (many) spoken.push(INSTANCES);
       if (lit) spoken.push("light");

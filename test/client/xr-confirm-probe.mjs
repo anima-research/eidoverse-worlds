@@ -13,21 +13,13 @@
 // xr/xrask.js, drop the text field's Escape (A6); in edit/writes.js, take the drag snapshot after the reply (L1x);
 // confirmcenter.js arm()'s `clicked` returns armed(e) (DH, DH2); drop `!e.repeat` from Escape in onKey (E3); in arm()'s
 // `spaced`, return on a repeat first (DS-DS4).
-import { launchBrowser, checker, noWebGL2 } from '../harness/probe-harness.mjs';
+import { launchBrowser, checker, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { askKit } from '../harness/xr-ask-kit.mjs';
 import { until, pause } from '../gate/wait.ts';
-const { check, na, done } = checker();
+const C = checker(), { check, done } = C;
 // ?xr=1 forces WebGL, software-rendered on a GPU-less host: every pixel costs, and no row reads one
 const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
-const noGL = await noWebGL2(page);
-if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-headset-entry-probe: every row is n/a, with the reason
-  na('xr-confirm (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
-  console.log(`OPTIONAL xr-confirm: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-  await browser.close(); done(` (${noGL})`);
-}
-// Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
-check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-if (noGL) { await browser.close(); done(); }
+await xrGLOrNa('xr-confirm', page, C, () => browser.close());   // windows-latest: n/a; elsewhere H0
 
 // each part's rows, checked in this order once every part has run
 const parts = {

@@ -6,6 +6,6 @@
 world.on("enter", (e) => {
   const met = (world.get("self", "example.org/greeter")?.met ?? 0) + 1;
   world.set("self", "example.org/greeter", { met });
-  world.say(`${world.knobs.greeting ?? "welcome"}, ${world.name(e.by) ?? e.by} — you are visitor #${met}`);
+  world.say(`${world.knobs.greeting ?? "welcome"}, ${world.name(e.by) ?? e.by} — you are arrival #${met}`);
   console.log("greeted", e.by, "total", met);
 });

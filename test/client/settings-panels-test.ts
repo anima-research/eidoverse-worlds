@@ -133,7 +133,7 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
 console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); the renderer persists and needs a reload');
 { const { settings } = await import('../../client/lib/settings.js');
   const stored = () => JSON.parse(localStorage.getItem('ew-settings') || '{}').set ?? {};
-  video.initVideoPanel();
+  settings.set('textures.anisotropy', 2); video.initVideoPanel();
   const body = await openSection('video');
   const sel = (label: string) => body.querySelector(`select[aria-label^="${label}"]`) as HTMLSelectElement;
   const row = (el: Element) => el.closest('.row') as HTMLElement;
@@ -203,6 +203,12 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   check('…and the row needs a reload', !!row(msaa).querySelector('button.reload'));
   { const t = (row(msaa).querySelector('button.reload') as HTMLElement).title;
     check('its reload title names ?msaa=, not the renderer\'s parameters (G2-050)', t.includes('?msaa=') && !t.includes('webgl'), t); }
+  // texture filtering (render/anisotropy.js reads it from the registry's textures.anisotropy row): the viewer's dial, on reload
+  const aniso = sel('texture filtering');
+  check('a "texture filtering" row offers auto, 1, 2, 4, 8, 16 (×) and shows the stored 2', !!aniso && [...aniso.options].map((o) => o.value).join(',') === 'auto,1,2,4,8,16' && aniso.value === '2' && aniso.selectedOptions[0]?.text === '2×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
+  aniso.value = '8'; fire(aniso, 'change');
+  { const t = (row(aniso).querySelector('button.reload') as HTMLElement)?.title ?? '';
+    check('choosing 8× stores 8, the hint says so (on reload), and the row offers a reload with its own title (no address override, no "undefined")', stored()['textures.anisotropy'] === 8 && ui.el.hint.innerHTML.includes('texture filtering: 8×') && ui.el.hint.innerHTML.includes('on reload') && !!t && !t.includes('undefined') && !t.includes('address'), { stored: stored()['textures.anisotropy'], hint: ui.el.hint.innerHTML, title: t }); }
 
   console.log('VIDEO — the four rows that left the sky panel (clouds, sky detail, grass, model detail) are Video rows');
   for (const label of ['sky detail', 'clouds', 'grass', 'model detail']) check(`${label} is a Video row`, !!sel(label));
@@ -259,6 +265,10 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   check('quad dispatch(shadows.lampCount) stores the number', settings.get('shadows.lampCount') === 2, settings.get('shadows.lampCount'));
   const lampList = quad.fields().find((x: any) => x.label === 'shadowed lamps');
   check('the quad lists shadowed lamps with the chosen count active', lampList?.rows.find((r: any) => r.active)?.id === '2', JSON.stringify(lampList));
+  const anisoList = (fs: any[]) => fs.find((x: any) => x.label === 'texture filtering');
+  check('the quad lists texture filtering, auto then 1–16, the stored 8 active', anisoList(f)?.rows.map((r: any) => r.id).join(',') === 'auto,1,2,4,8,16' && anisoList(f)?.rows.find((r: any) => r.active)?.id === '8', JSON.stringify(anisoList(f)));
+  quad.dispatch('textures.anisotropy', '2');
+  check('quad dispatch(textures.anisotropy, "2") stores 2 and the quad shows 2 active', stored()['textures.anisotropy'] === 2 && anisoList(quad.fields())?.rows.find((r: any) => r.active)?.id === '2', { stored: stored()['textures.anisotropy'], list: anisoList(quad.fields()) });
 }
 
 // ============================================================ profile: presence

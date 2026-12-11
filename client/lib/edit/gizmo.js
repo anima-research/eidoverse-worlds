@@ -1,7 +1,8 @@
 import { THREE, scene, camera, canvas } from '../core.js';
 import { bus } from '../base.js';
-import { entities, bagOf } from '../world.js';
-import { sendDrag } from '../net.js';
+import { entities, bagOf, childrenOf } from '../world.js';
+import { net, sendDrag } from '../net.js';
+import { OBJECT_ROOTS } from '../../../shared/protocol/features.js';
 import { registerSystem } from '../render/frameloop.js';
 import { sceneSelected } from '../scenegraph.js';
 import { getTool, getSpace, isBuilding, refreshOutline, setPointerVeto, setEscapeHook } from './build.js';
@@ -122,8 +123,12 @@ function endPivotDrag() {
     for (const [name, h] of hotspots(box)) { const d = Math.hypot(...h.map((v, i) => (v - p[i]) * [s.x, s.y, s.z][i])); if (d < 0.15 && (!best || d < best.d)) best = { name, h, d }; }
     if (best) { p = best.h.map((v) => Math.round(v * 1e4) / 1e4); snapped = best.name; } }
   const data = p.every((v) => v === 0) ? null : { pos: p };
-  Edits.sendOps([data ? OP.set(id, 'pivot', data) : OP.unset(id, 'pivot')], { what: `pivot of ${id}`, expect: false });
-  import('../ui/ui.js').then((m) => m.flashHint(snapped ? m.html`pivot → <b>${snapped}</b>` : data ? 'pivot moved — the thing stays where it is' : 'pivot back at the origin', 2200));
+  // its origin moves there (shared/protocol/objects.js originPlan); what the helper can't carry yet keeps the old pivot
+  const o = data && (net.requires ?? []).includes(OBJECT_ROOTS) ? OP.setOrigin(id, bagOf(id), childrenOf(id).map((k) => [k, bagOf(k)]), p) : null;   // a world without objects keeps a pivot
+  if (o?.request) Edits.sendOps([o.request], { what: `origin of ${id}`, expect: false });
+  else if (data || bagOf(id)?.pivot) Edits.sendOps([data ? OP.set(id, 'pivot', data) : OP.unset(id, 'pivot')], { what: `pivot of ${id}`, expect: false });
+  import('../ui/ui.js').then((m) => m.flashHint(o?.request ? (snapped ? m.html`origin → <b>${snapped}</b>` : 'You moved its origin. What it draws stays where it is, and it now turns, scales and swings about the new origin.')
+    : snapped ? m.html`pivot → <b>${snapped}</b>` : data ? `You moved its pivot, and the thing itself stays where it is.${o?.refused ? ` Its origin can't be moved, because ${o.refused}.` : ''}` : 'pivot back at the origin', 2600));
   bus.emit('pivot-set', { id, pos: p, snapped });
 }
 function endDrag() {
