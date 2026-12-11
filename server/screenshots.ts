@@ -111,7 +111,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
         ? dispatch(world, follow, view, engine, frame, target, Math.max(arrivalTimeoutMs, timeoutMs), at, deadline, signal)
         : { ok: false as const, err: doorOf(world) === "invite-only"
             ? `"${world.name}" is invite-only and no roaming renderer holding the renderers' credential is free, so no screenshot can be taken there now`
-            : "no renderer is available for this world right now: the operator's renderers may be busy or down", status: 503 });
+            : `no renderer is currently serving world "${world.name}"`, status: 503 });
     }
     return dispatch(world, follow, view, engine, frame, target, timeoutMs, at, deadline, signal);
   }
