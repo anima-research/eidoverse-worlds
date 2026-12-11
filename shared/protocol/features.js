@@ -8,7 +8,7 @@ export const PIECES = "eidoverse:pieces@1";
 /** The feature ids this reader implements (a world requiring any other id is unsupported here). */
 export const KNOWN_FEATURES = new Set([PIECES]);
 /** What a new world declares when its founding names no requires (R 12-10: "pieces on from the start in new worlds"); a
- *  founding that passes requires: [] declares none, and a fork passes its source's. The v1 translator declares these too. */
+ *  founding that passes requires: [] declares none, and a fork passes its source's. The translator declares these too. */
 export const NEW_WORLD_FEATURES = Object.freeze([PIECES]);
 /** verb → the feature id that owns it, registered by the feature's implementation; the authority refuses a use before the world declares it. */
 export const FEATURE_VERBS = new Map();
