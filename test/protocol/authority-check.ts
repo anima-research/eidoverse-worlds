@@ -517,7 +517,7 @@ if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5"
       ok(r?.code === "shape" && JSON.stringify(r?.didYouMean ?? []).includes("pos"), "CA4c …and an unknown key in at suggests the one it may have meant (position → pos)", r); }
     ok(code(call("bob", "create", { id: "at-both", model: "crate", at: [1, 1], place: { at: [2, 2] } })) === "shape", "CA5 at and place together is a shape refusal (one way of saying where)");
     ok(code(call("bob", "create", { from: "tbl", at: [1, 2, 3] })) === "shape", "CA6 with from, at is {pos, yaw|q}: an array is a shape refusal (never spread into the transform)");
-    // with from, an object at gets the same part-by-part refusal as a plain create (one checker, authority/at.js)
+    // with from, an object at gets the same part-by-part refusal as a plain create (one checker, blueprints.js checkAtObject)
     { const r = [{ yaw: 1, q: [0, 0, 0, 1] }, { position: [0, 0, 0] }, { pos: [1, 2] }].map((at) => call("bob", "create", { from: "tbl", at }).refused);
       ok(/yaw or q, not both/.test(r[0]?.reason ?? "") && /"position" isn't/.test(r[1]?.reason ?? "") && /pos is three numbers/.test(r[2]?.reason ?? ""), "CA6b …and an object at with from is refused part by part, as create's own (yaw with q is no longer overwritten)", r); }
     // #147: a bare yaw is radians, so one past ±2π (30, 90, 180: degrees typed as radians) is refused with the fix, at each door that takes one

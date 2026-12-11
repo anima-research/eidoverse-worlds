@@ -16,8 +16,7 @@ import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow, obje
 import { isSocketC } from "./sockets.js";
 import { madeBy, roleOf } from "./rights.js";
 import { inboxPush } from "./bodyconsent.js";
-import { buildCreateFrom } from "./blueprints.js";
-import { checkAtObject } from "./at.js";
+import { buildCreateFrom, checkAtObject } from "./blueprints.js";
 import { heldEvent } from "./scriptrun.js";
 import { clearOccupant, occupantOf, vacateAt, vacateWhy } from "./occupants.js";
 import { buildEpoch, refuseForeign } from "./physics.js";

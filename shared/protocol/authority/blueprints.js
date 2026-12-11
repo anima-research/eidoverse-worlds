@@ -4,7 +4,6 @@ import { COMPONENTS, mapRefs } from "../componentspec.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
-import { checkAtObject } from "./at.js";
 import { clone, createOps, delOp, setOp } from "./storage.js";
 import { descendants, worldT } from "./math.js";
 import { creatorOf } from "./rights.js";
@@ -135,6 +134,21 @@ function buildUpdate(ctx, a, w) {
   for (const o of ops) ctx.refs.add(o.id);
   return ops;
 }
+// create's at as {pos, yaw | q, scale}: one checker for a plain create (writes.js createAt) and a create from here, so
+// each refusal names the wrong part the same way at both (writes.js imports this layer, not the other way)
+const AT_KEYS = ["pos", "yaw", "q", "scale"];
+const atNums = (v, n) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+/** Refuses an object at whose parts are wrong (an unknown key, pos not [x, y, z], a yaw that isn't a number, yaw with q). */
+export function checkAtObject(at, fix) {
+  const keys = Object.keys(at);
+  if (!keys.length) refuse("shape", `create's at {} names nothing: give pos, yaw, q or scale`, fix);
+  const odd = keys.find((k) => !AT_KEYS.includes(k));
+  if (odd !== undefined) refuse("shape", `create's at: ${JSON.stringify(odd).slice(0, 40)} isn't one of pos, yaw, q, scale`, fix, { didYouMean: guess(odd, AT_KEYS) });
+  if (at.pos !== undefined && !atNums(at.pos, 3)) refuse("shape", `create's at: pos is three numbers [x, y, z]: got ${JSON.stringify(at.pos)?.slice(0, 60)}`, fix);
+  if (at.yaw !== undefined && !Number.isFinite(at.yaw)) refuse("shape", `create's at: yaw is a number (radians): got ${JSON.stringify(at.yaw)?.slice(0, 40)}`, fix);
+  if (at.yaw !== undefined && at.q !== undefined) refuse("shape", "create's at: yaw or q, not both", fix);
+}
+
 function buildCreateFrom(ctx, a) {
   if (a.at !== undefined && (!a.at || typeof a.at !== "object" || Array.isArray(a.at))) refuse("shape", `with from, at is {pos, yaw|q}: got ${JSON.stringify(a.at).slice(0, 80)}`, "create {from, at: {pos: [x, y, z], yaw}}");
   if (a.at !== undefined) checkAtObject(a.at, "create {from, at: {pos: [x, y, z], yaw}}");
