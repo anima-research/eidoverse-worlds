@@ -120,7 +120,7 @@ function outlineFor(id) {
   return h;
 }
 let outlineTurn = 0;
-/** Every selected thing's box, the first one's brighter. The first MM.MAX_GROUP are measured again every frame (riders and
+/** Every selected thing's box, the first one's brighter. The first MM.MAX_GROUP are measured again every frame (things they carry and
  *  moving parts included), and MM.MAX_GROUP of the rest in turn, so a big selection costs a bounded amount a frame. */
 function drawOutlines() {
   const s = Sel.selection(); const ids = buildMode && s.kind === 'things' ? s.ids : [];
