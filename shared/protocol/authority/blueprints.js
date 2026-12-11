@@ -1,4 +1,4 @@
-import { isEntityId, REDACTED } from "../fold.js";
+import { foldedValue, isEntityId, REDACTED } from "../fold.js";
 import { isObj } from "../is.js";
 import { COMPONENTS, mapRefs } from "../componentspec.js";
 import { r3 } from "../round.js";
@@ -84,7 +84,8 @@ function buildUpdate(ctx, a, w) {
   const fresh = partIds(ctx.st, a.copy, base.root, theirs.parts.map((p) => p.key).filter((k) => !have.has(k)));
   const idOf = (key) => (key === base.root ? a.copy : have.get(key) ?? fresh.get(key));
   const inIds = (c) => { const o = rebindAll(clone(c), (x) => idOf(x) ?? null); if (o.parent) o.parent = { ...o.parent, to: idOf(o.parent.to) }; return o; };
-  const B = Object.fromEntries(base.parts.map((p) => [p.key, inIds(p.components)])), T = Object.fromEntries(theirs.parts.map((p) => [p.key, inIds(p.components)]));
+  const folded = (key, c) => Object.fromEntries(Object.entries(inIds(c)).map(([k, v]) => [k, foldedValue(idOf(key), k, v)]));   // a record's parts as the copy's own folded values are read (an old member is basic)
+  const B = Object.fromEntries(base.parts.map((p) => [p.key, folded(p.key, p.components)])), T = Object.fromEntries(theirs.parts.map((p) => [p.key, folded(p.key, p.components)]));
   const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   const ops = [], made = [], conflicts = [], kept = [], orphaned = [];
   const unstamp = unstampShape;

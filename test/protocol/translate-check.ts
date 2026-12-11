@@ -1,6 +1,6 @@
 // test/protocol/translate-check.ts — the owner's translation rulings of 10-28 (MORNING-ASKS; SWEEP-3), one row each. Synthetic only.
 //   R22a-h  main's effective rights written out: owned (no '*' → builder, guests too; '*' gen; '*' visitor; '*' none), ownerless
-//           (once its upgrader claims it, everyone below builder is builder, a moderator stays one (R22g); with no owner, roles.js caps everyone at member)
+//           (once its upgrader claims it, everyone below builder is builder, a moderator stays one (R22g); with no owner, roles.js caps everyone at the basic role)
 //   W1a-c   #260 item 1: a person's own watch grant (closed or open old world) is refused by name, never dropped or widened
 //   W1d     @36: a person's own role none in an owned world is a ban (its end kept) in the moderator log: still kept out
 //   P17a-h  main's particle knobs → a derived effect document stored in the world; what has no reading carried and listed
@@ -15,7 +15,7 @@
 //   F51d, F53c-e  @43: a clamped speed factor said; lamps beside an own light; an unreadable model said; a clamped floor said
 //   DT8     @34 (decision table row 8): main's ambient motes' count, range and colour in a derived dust document
 //   DT9     @33 (decision table row 9): a seat with no pos sits at main's [0, 0.5, 0]
-//   OR1     @52: every old thing is an object (object-root), and its lifted sockets are not
+//   OR1     @53: every old thing is an object (object-root), and its lifted sockets are not
 //   V5      the translator is the current TRANSLATOR, and a report reviewed under the previous one is refused, naming the earlier translator
 //   V6      the report's output digest: what would be written changed since the dry run (same counts) → refused, re-run the dry run
 //   V7      a vehicle hull this host measures: the CLI's dry run → --approved applies (review delta-260 #1), walls set off by its box
@@ -60,25 +60,25 @@ row("R22b", () => { const { r, W } = tr([OWNER, ["olga", "grant", { id: "*", gen
   ok(r.stats.divergences === 0 && n.role === "builder" && n.can.generate && g.role === "builder" && !g.can.generate && r.stats.rights.notes.some((x) => /guests .*generate/.test(x)),
     "R22b '*' +gen: newcomers build and generate; guests build, and the report says generate can't reach them", { n: n.can, g: g.can, notes: r.stats.rights.notes }); });
 row("R22c", () => { const { W } = tr([OWNER, ["olga", "grant", { id: "*", role: "visitor" }]]); const n = eff(W, "newcomer"), g = eff(W, "guest", true);
-  ok(n.role === "member" && !n.can.build && g.role === "member", "R22c '*' visitor: newcomers and guests are members (no building), as main", { n, g }); });
+  ok(n.role === "basic" && !n.can.build && g.role === "basic", "R22c '*' visitor: newcomers and guests hold the basic role (no building), as main", { n, g }); });
 row("R22d", () => { const { W } = tr([OWNER, ["olga", "grant", { id: "*", role: "none" }]]);
   ok(W.access?.join === "listed" && W["role-defs"] === undefined, "R22d an owned world's '*' none still closes it (access listed)", { access: W.access }); });
 row("R22e", () => { const { r, W } = tr([["ann", "spawn", { id: "c", lib: "x.glb" }], ["world", "grant", { id: "*", role: "none" }]]);
   const a = eff(claimed(W), "ann"), g = eff(claimed(W), "guest", true);
   ok(r.stats.divergences === 0 && a.role === "builder" && a.rank === R.RANK.builder && g.role === "builder" && ["build", "editOthers", "generate"].every((k) => a.can[k] && g.can[k]) && !a.can.fly && !g.can.fly && W.access === undefined
-    && JSON.stringify(W["default-role"]) === JSON.stringify({ role: "builder", guests: "builder" }) && W["role-defs"]?.builder?.can?.generate === true && W["role-defs"]?.member === undefined
-    && r.stats.rights.owned === false && r.stats.rights.newcomers === "builder" && r.stats.rights.guests === "builder" && !r.stats.rights.notes.some((x) => /Rank stays member/.test(x)) && r.stats.rights.notes.some((x) => /ignored '\*' none/.test(x)) && !("imported:ownerless" in W),
+    && JSON.stringify(W["default-role"]) === JSON.stringify({ role: "builder", guests: "builder" }) && W["role-defs"]?.builder?.can?.generate === true && W["role-defs"]?.basic === undefined
+    && r.stats.rights.owned === false && r.stats.rights.newcomers === "builder" && r.stats.rights.guests === "builder" && r.stats.rights.notes.some((x) => /ignored '\*' none/.test(x)) && !("imported:ownerless" in W),
     "R22e an ownerless world, once its upgrader claims it: everyone else, guests too, is builder (rank and all: main let everyone build) and generates, never flies; its '*' none is unread, as main; no imported:ownerless", { a: [a.role, a.can], g: [g.role, g.can], dr: W["default-role"], rd: W["role-defs"], access: W.access, rights: r.stats.rights }); });
 row("R22g", () => { const { r, W } = tr([["world", "grant", { id: "vee", role: "visitor" }], ["world", "grant", { id: "mo", role: "moderator" }], ["world", "grant", { id: "*", role: "visitor", fly: true }]]);
   const v = eff(claimed(W), "vee"), m = eff(claimed(W), "mo"), n = eff(claimed(W), "newcomer"), m0 = eff(W, "mo");
-  ok(r.stats.divergences === 0 && v.role === "builder" && v.can.build && m.role === W["roles:mo"]?.role && !m.can.ban && m0.role === "member" && n.role === "builder" && !n.can.fly,
-    "R22g …a person main named below builder there is builder (main read no grant without an owner), '*' visitor too, once the upgrader owns it; a moderator's grant is written as main read it (no ban); unowned, member caps everyone", { v: v.role, m: [m.role, m.permissions], m0: m0.role, n: [n.role, n.can.fly], roles: Object.keys(W).filter((k) => k.startsWith("roles:")).map((k) => [k, W[k]]) }); });
+  ok(r.stats.divergences === 0 && v.role === "builder" && v.can.build && m.role === W["roles:mo"]?.role && !m.can.ban && m0.role === "basic" && n.role === "builder" && !n.can.fly,
+    "R22g …a person main named below builder there is builder (main read no grant without an owner), '*' visitor too, once the upgrader owns it; a moderator's grant is written as main read it (no ban); unowned, basic caps everyone", { v: v.role, m: [m.role, m.permissions], m0: m0.role, n: [n.role, n.can.fly], roles: Object.keys(W).filter((k) => k.startsWith("roles:")).map((k) => [k, W[k]]) }); });
 row("R22h", () => { const wc = (o: any) => ({ "default-role": { role: "builder", guests: "builder" }, ...o }), at = (o: any, id = "x", anon = false) => R.roleIdOf(wc(o), id, { anon });
   const W = TV1.translate(log([])).final.translated["@world"];
-  ok(at({ "roles:x": { role: "moderator" } }) === "member" && at({}, "g", true) === "member" && at({ "imported:ownerless": { role: "builder" } }, "y") === "member"
+  ok(at({ "roles:x": { role: "moderator" } }) === "basic" && at({}, "g", true) === "basic" && at({ "imported:ownerless": { role: "builder" } }, "y") === "basic"
     && at({ "roles:o": { role: "owner" }, "roles:x": { role: "moderator" } }) === "moderator" && at({ "roles:o": { role: "owner" } }, "n") === "builder"
-    && !("imported:ownerless" in W) && R.effectiveOf(claimed(W), "n").role === "builder" && R.effectiveOf(W, "n").role === "member",
-    "R22h roles.js: a world with no owner caps everyone at member, whatever it carries (an @30 imported:ownerless is inert); an owner lifts the cap; an empty old world's translation, claimed, makes newcomers builder"); });
+    && !("imported:ownerless" in W) && R.effectiveOf(claimed(W), "n").role === "builder" && R.effectiveOf(W, "n").role === "basic",
+    "R22h roles.js: a world with no owner caps everyone at basic, whatever it carries (an @30 imported:ownerless is inert); an owner lifts the cap; an empty old world's translation, claimed, makes newcomers builder"); });
 row("R22f", () => { const { r } = tr([]); const first = r.out.find((e) => e.kind === "change");
   ok(first?.actor === "system" && r.out[first.cause]?.verb === "translated" && JSON.stringify(first.body).includes("role-defs"),
     "R22f an empty old world's open rights are one change by the system, caused by the translated act", first); });
@@ -313,12 +313,12 @@ row("F53e", () => { const { r, W } = tr([OWNER, ["olga", "spawn", { id: "land", 
 row("V5", () => { const root = scratch("translate-v5"), W = path.join(root, "worlds"), d = path.join(W, "den"); fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, "log.jsonl"), log([OWNER]).map((e) => JSON.stringify(e)).join("\n") + "\n");
   const env = { ...process.env, WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), BACKUPS_DIR: path.join(root, "backups"), TRUST_NAMES: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
-  const rep = Bun.spawnSync(["bun", "-e", `import { reportV1World } from "./tools/import-v1/world.ts"; import { sha256 } from "./shared/protocol/hash.js"; const { report } = reportV1World(${JSON.stringify(d)}); console.log("H " + sha256(JSON.stringify({ ...report, translator: "eidoverse/translate-v1@51" })));`], { cwd: ENGINE, env });
+  const rep = Bun.spawnSync(["bun", "-e", `import { reportV1World } from "./tools/import-v1/world.ts"; import { sha256 } from "./shared/protocol/hash.js"; const { report } = reportV1World(${JSON.stringify(d)}); console.log("H " + sha256(JSON.stringify({ ...report, translator: "eidoverse/translate-v1@52" })));`], { cwd: ENGINE, env });
   const old = /H ([0-9a-f]{64})/.exec(rep.stdout.toString())?.[1];
   const up = Bun.spawnSync(["bun", "tools/world.ts", "translate", "--no-founder-key", "--operator-only-no-owner", "--approved", old ?? "x", "--", "den"], { cwd: ENGINE, env });
   const said = up.stdout.toString() + up.stderr.toString();
-  ok(TV1.translatorVersion(TV1.TRANSLATOR) === 52 && TV1.translatorVersion(TV1.TRANSLATOR_SIM) === 52 && old && up.exitCode !== 0 && /is not the one that was approved/.test(said) && /earlier translator than eidoverse\/translate-v1@52/.test(said) && fs.existsSync(path.join(d, "log.jsonl")) && !fs.existsSync(path.join(d, "world.jsonl")),
-    "V5 the translator is @52; a report reviewed under @51, the one before, is refused, saying an earlier translator's review never approves this one, and nothing moves", { v: TV1.TRANSLATOR, said: said.slice(-500) }); });
+  ok(TV1.translatorVersion(TV1.TRANSLATOR) === 53 && TV1.translatorVersion(TV1.TRANSLATOR_SIM) === 53 && old && up.exitCode !== 0 && /is not the one that was approved/.test(said) && /earlier translator than eidoverse\/translate-v1@53/.test(said) && fs.existsSync(path.join(d, "log.jsonl")) && !fs.existsSync(path.join(d, "world.jsonl")),
+    "V5 the translator is @53; a report reviewed under @52, the one before, is refused, saying an earlier translator's review never approves this one, and nothing moves", { v: TV1.TRANSLATOR, said: said.slice(-500) }); });
 
 row("V6", () => { const root = scratch("translate-v6"), W = path.join(root, "worlds"), d = path.join(W, "den"), opt = path.join(root, "opt"); fs.mkdirSync(d, { recursive: true }); fs.mkdirSync(path.join(opt, "store"), { recursive: true });
   fs.writeFileSync(path.join(d, "log.jsonl"), log([OWNER, ["olga", "spawn", { id: "boat", lib: "store/boat.glb" }]]).map((e) => JSON.stringify(e)).join("\n") + "\n");
@@ -373,7 +373,7 @@ row("OR1", () => { const { r } = tr([OWNER, ["olga", "spawn", { id: "bench", lib
   const E = Object.fromEntries(Object.entries<any>(fold(r.out).entities).map(([k, e]) => [k, e.c]));   // the log as written, the lifted sockets in it
   const kids = Object.entries<any>(E).filter(([, c]) => c.socket), host = E.bench;
   ok(!!host?.["object-root"] && kids.length === 2 && kids.every(([, c]) => c["object-root"] === undefined),
-    "OR1 @52: an old thing comes across as an object (its object-root), and its lifted sockets carry none (a socket is never a root)", { host: host?.["object-root"], kids: kids.map(([k, c]) => [k, c["object-root"]]) }); });
+    "OR1 @53: an old thing comes across as an object (its object-root), and its lifted sockets carry none (a socket is never a root)", { host: host?.["object-root"], kids: kids.map(([k, c]) => [k, c["object-root"]]) }); });
 row("S3-T2", () => { const { E } = tr([OWNER, ["olga", "spawn", { id: "s", lib: "x.glb" }], ["olga", "comp", { id: "s", type: "sockets", data: { a: { pos: [0, 0.5, 0], seatAnchor: "surface" }, b: { pos: [1, 0.5, 0], seatAnchor: "hips" } } }]]);
   const S = E.s.sockets ?? {}, kids = Object.values<any>(E).filter((c) => c.socket);
   const body = (n: string) => S[n]?.body ?? kids.find((k) => k.socket?.name === n)?.station;

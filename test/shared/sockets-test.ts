@@ -245,7 +245,7 @@ check('…and a station is materialized: the anchor is written down, an absent l
   check('LS3 …the planner\'s parent(…, {socket}) names the socket child instead', rp.verb === 'batch' && rp.args.requests[0].args.value?.to === perch && !('socket' in rp.args.requests[0].args.value) && L.sendAll(rp.args.requests).ok, rp);
   const hm0 = L.call('create', { id: 'pin', model: 'ball', components: { home: { pos: [0.05, 0.1, 0.02], parent: { to: 'rock', socket: 'perch' } } } });
   check('LS3 a home naming a socket is refused as legacy, its fix naming home {parent: {to: <the socket\'s id>}}', hm0.refused?.code === 'legacy' && /home \{parent: \{to: <the socket's id>\}\}/.test(hm0.refused.fix), hm0.refused);
-  const gh = L.call('set', { id: 'mug', component: 'grabbable', value: { who: 'member', release: 'return', home: { pos: [0.05, 0.1, 0.02], q: [0, 0, 0, 1], parent: { to: perch } } } });
+  const gh = L.call('set', { id: 'mug', component: 'grabbable', value: { who: 'basic', release: 'return', home: { pos: [0.05, 0.1, 0.02], q: [0, 0, 0, 1], parent: { to: perch } } } });
   check('LS3 a grabbable home is refused (home is its own component now: shape audit 10-16)', gh.refused?.code === 'schema', gh.refused);
   const hm = L.call('create', { id: 'pin', model: 'ball', components: { home: { pos: [0.05, 0.1, 0.02], parent: { to: perch } } } });
   check('LS3 home {parent: {to: <the socket child>}} is taken as sent', hm.ok && L.state().entities.pin?.c.home?.parent?.to === perch, [hm.refused, L.state().entities.pin?.c.home]);

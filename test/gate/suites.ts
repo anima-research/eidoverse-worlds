@@ -77,6 +77,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["fp-view", "client/fp-view-test.ts", 1], // the first-person eye and exclusion contract (#75)
   ["reachwire", "shared/reachwire-test.ts", 1], // the reach descriptor grammar and its event edges
   ["reach", "shared/reach-test.ts", 1], // two-bone IK geometry: no rig, no renderer, no server
+  ["ragdoll", "client/ragdoll-test.ts", 1], // the Verlet ragdoll on the committed skeletons: settles, keeps its bones, limits, pins, shoves
+  ["agent-reach", "mcpl/reach-test.ts", 1], // an agent's reach tool: refusals, the solve against a stand-in, attestation, reach and touch knocks
+  ["landmarks", "client/landmarks-test.ts", 1], // contact landmarks from real raycasts; the palm anchor lands a reach within 5 mm on the committed skeletons
+  ["reachlive", "client/reachlive-test.ts", 1], // the reach solver on real bone nodes of the committed skeletons and a VRM 0.x stand-in: hand on target, limits, no self-intersection
   ["text", "shared/text-test.ts", 1], // shared/text.js directionOf: a paragraph's direction is its first strong character's, R/AL exactly, L a letter (the neutrals, numbers and marks between are skipped: G2-082, #377); one with none keeps the direction before it
   ["posture-tiles", "client/posture-tiles-test.ts", 1], // the action bar's posture tiles drive controller.js sitHere/standUp/getPosture
   ["poseclip-parity", "mcpl/poseclip-parity-test.ts", 1], // headless pose-clip joints equal the browser mixer's on the committed fixture and on library bodies with the library's clips
@@ -128,7 +132,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["oneshot", "protocol/oneshot-check.ts", 1],   // Mica 11-05: a one-shot world.ts child (the server's owner lookup and upgrade) is framed; a post-answer stall is bounded forced cleanup, a handle, a partial frame or a descendant refused
   ["version-route", "client/version-route-test.ts", 1],   // its own suite, not client-tools' 15 s import-only run: a kill there left its nonces (#260 review)
   ["migrate-identities", "protocol/migrate-identities-check.ts", 1],   // migrate-identities.ts: one id per person everywhere (actors, role keys, say.to, capability, sponsor, the moderator log), a gate that reads the two logs side by side, refused twice
-  ["oldworlds", "server/oldworlds-test.ts", 1], // owner 10-15: an old-format world is found and named at boot (the exact translate command), and a visitor is told in plain words
+  ["oldworlds", "server/oldworlds-test.ts", 1], // owner 10-15: an old-format world is found and named at boot (the exact translate command), and a participant is told in plain words
   ["browser", "protocol/browser-check.ts", 1],   // the shared core imported by headless Chromium, byte-for-byte with bun
   ["descriptors", "shared/descriptor-defaults-test.ts", 1], // C5 (DEBT 10-12 #3a): every record and inspector default is the registry's, through the editor translation
   ["schema-layers", "shared/schema-layers-test.ts", 1], // one description per component field (componentspec.js): the inspector, the door's refusals and limitsOf all read it
@@ -171,7 +175,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["xr-ring-repaint", "client/xr-ring-repaint-test.mjs", 1], // the VR ring on a change of the mic glyph: only the live-glyph slots are redrawn, a wheel without one rebuilds nothing, a closed ring nothing; svgimage.js keeps a loaded glyph, and tells the console of one that fails to load; the VR mic icon does not draw a glyph that loads after a later paint (gold over a closed mic)
   ["xr-session-lifecycle", "client/xr-session-lifecycle-test.mjs", 1], // the XR session clock's lifecycle, executed (#197 Blocker 2); a frame waiting on an ended session is handed to the window clock, once
   ["xrpanels", "client/xrpanels-test.ts", 1], // the VR seam of the schema factory: panels as headset quads
-  ["xrpanels-contract", "client/xrpanels-contract-test.ts", 1], // registerXRPanel validates a mod's def and registers an id once; the laser picks only a shown quad
+  ["xrpanels-contract", "client/xrpanels-contract-test.ts", 1], // registerXRPanel validates a mod's def and registers an id once; the laser picks only a shown quad; a panel's texture takes its 4 under the viewer's anisotropy dial (XA)
   ["xrpass", "client/xrpass-test.mjs", 1], // stereo cameras get their own chain map (xrpass.js), once, even when three's rebuild re-enters
   ["xrpixelratio", "client/xrpixelratio-test.mjs", 1], // while presenting, setPixelRatio is deferred and applied at exit (xrpixelratio.js, #32)
   ["xrpointer", "client/xrpointer-test.mjs", 1], // the VR pointer's policy (xrpointer.js): visibility setting, the ray's low-pass, target stickiness
@@ -192,7 +196,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["finger-curl", "client/finger-curl-test.mjs", 1], // the analog finger-curl filter (xr-fingercurl.js sampleFingerCurl)
   ["backend-choice", "client/backend-choice-test.mjs", 1], // the renderer choice (backend_choice.js) as a pure matrix; ?xr=0 is not an XR boot
   ["unknown-comp", "client/unknown-comp-test.ts", 1], // an unknown component blocks nothing, from the door to the realizer to the inspector (revived D6)
-  ["reach-order", "client/reach-order-test.ts", 1], // reach chains solve in dependency order, cycles refuse and release cleanly (revived D6; needs the avatar corpus at assets/opt/eidoverse)
+  ["reach-order", "client/reach-order-test.ts", 1], // reach chains solve in dependency order, cycles refuse and release cleanly (revived D6; claude_suit from the library, else its skeleton fixture)
   ["editcommit", "client/editcommit-test.ts", 1], // inspect.js commitEdit against the real authority: a live call previews, the final one sends ONE request (revived by D2)
   ["hierarchy-commit", "client/hierarchy-commit-test.ts", 1], // a Hierarchy drag is ONE undo step, through commitEdit and the door, and Ctrl+Z takes it back (revived by D2)
   ["hierarchy", "shared/hierarchy-test.ts", 1], // the Hierarchy's tree over 657 door cases: parenting, ordering by name with numbers as numbers, what a drag may do
@@ -236,6 +240,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["blockers-mutants-c", "protocol/blockers-mutants.ts --group c", 1], // blockers-mutants' piece c
   ["blockers-mutants-d", "protocol/blockers-mutants.ts --group d", 1], // blockers-mutants' piece d
   ["blockers-mutants-e", "protocol/blockers-mutants.ts --group e", 1], // blockers-mutants' piece e
+  ["blockers-mutants-f", "protocol/blockers-mutants.ts --group f", 1], // blockers-mutants' piece f: the reach solver's mutants, on reach-order and reachlive
   ["scripts", "protocol/scripts-check.ts", 1],   // research 41: scripts in QuickJS on sponsor rights; use → script; a timer through a real server
   ["scripting", "protocol/scripting-check.ts", 1], // the script kit (scripting/): world.d.ts = the sandbox's API; each example through the local runner
   ["grab", "protocol/grab-check.ts", 1],         // grabbable (research grab 10-06): the gate, release modes, the hold record, use while held
@@ -261,6 +266,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["confirmcenter", "client/confirmcenter-test.ts", 1], // bot #213: an interrupting ask answers the open centre card with ITS cancel (false / null / its own)
   ["voiceconsent", "client/voiceconsent-test.mjs", 1], // speech-to-text consent: one withdrawn in another tab is withdrawn here (the recognizer told)
   ["rolespanels-access", "client/rolespanels-access-test.ts", 1], // 333-cm a1/a2: a two-write door is one {requests} batch; the newcomer warning reads default-role.can
+  ["people-menu", "client/people-menu-test.ts", 1], // #448 bot 3: the desktop person menu dims its rank line by id, never by wording
   ["groundpanel", "client/groundpanel-test.ts", 1], // 333-cm a6/a7: grow never sends a delete; a palette missing a grass dial says so instead of throwing
   ["editquad", "client/editquad-test.ts", 1], // 333-cm a9: the edit quad offers a padlock only where the viewer may lift it (r.lockable), and faces a range as the desktop does
   ["windows-guard", "client/windows-guard-test.ts", 1], // bot #578/#579: windows.js loads where storage throws; the painted min-width yields to a narrow viewport
@@ -271,7 +277,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["batch2", "protocol/batch2-check.ts", 1], // build mode v1 batch 2: story, text, picture, sound (+ where media may come from), look-at, Credits in History
   ["describe-particles", "protocol/describe-particles-check.ts", 1], // R 10-07: description (the accessibility reading) and particles as effect documents (Godot's CPUParticles3D ported)
   ["client-b2", "protocol/batch2-probe.ts", 1],  // batch 2 in headless Chromium: a stage per component, and an untrusted link never fetched without the viewer's opt-in
-  ["picture-note", "client/picture-note-test.ts", 1], // the picture block's status line: survives a repaint and a demote/promote, not a remove; an agreeing echo keeps it, a disagreeing one retires it
+  ["picture-note", "client/picture-note-test.ts", 1], // the picture block's status line: survives a repaint and a demote/promote, not a remove; an agreeing echo keeps it, a disagreeing one retires it; a picture takes the viewer's anisotropy
   ["access-panel", "protocol/access-panel-probe.ts", 1], // World Settings › Who may come in › Listed here in headless Chromium: listed rows, add by a name seen here or an exact identity, the authority's refusal in words
   ["lock-strength", "client/lock-strength-test.ts", 1], // review of PR #260 (edit/panels.js:479): the Hierarchy row's padlock word is the lock the thing holds now: a builder's re-lock after an owner's reads as a builder's, and a refused ask is asked again
   ["swim-lists", "client/swim-lists-test.ts", 1], // review of PR #260 (watervolumes.js:123): swimming reads every water body and dry pocket, not only the ones the fog keeps
@@ -286,7 +292,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["agenttools", "protocol/agenttools-check.ts", 1], // the agent's tools on a real server (tools audit 10-07): move walks the authority's body (walls), create {from}, a refused shove is an error, MCP annotations, look points at real tools
   ["look", "mcpl/look-test.ts", 1], // look says which way each person faces, from pose.yaw (#225)
   ["presence", "protocol/presence-check.ts", 1], // security pass 3 H2: no one shows under another account's name; puppet/bodydrag/typing reach the identity named; a whisper reaches nobody (removed)
-  ["modhole", "protocol/modhole-check.ts", 1],   // security pass 3: nothing a world sends runs as code in a visitor's browser; EW.mods.put/run need your hand
+  ["modhole", "protocol/modhole-check.ts", 1],   // security pass 3: nothing a world sends runs as code in a participant's browser; EW.mods.put/run need your hand
   ["xss-probe", "protocol/xss-probe.ts", 1],     // security pass 3 H1 in headless Chromium: a hostile display name is text everywhere; the page's CSP refuses inline script and lets the client run
   ["pretrans", "protocol/pretrans-check.ts", 1], // review 10-07 "protocol shape": the edges the Commons translation makes permanent (names, defaults, ids, refs, governance, models, privacy)
   ["soundclock", "protocol/soundclock-check.ts", 1], // a sound's shared playhead is on the server's clock (serverNow), never Date.now
@@ -299,10 +305,12 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["sky-bakelock", "client/sky-bakelock-test.mjs", 1], // the sky's one-bake-at-a-time lock (sky_bakelock.js): a queued prebuild waits, BAKE_AFTER runs inside the lock, no deadlock
   ["sky-env-upright", "client/sky-env-upright-test.mjs", 1], // scene.environment is the right way up: the env blit copies the bake upright for three's equirect lookup (v = 1 at the zenith), on both backends
   ["sky-swapchain", "client/sky-swapchain-test.mjs", 1], // the sky's tier swaps (sky_swapchain.js): a superseded swap records nothing shown, a return after one acts, a stand-down keeps the dome
-  ["sky-lifecycle", "client/sky-lifecycle-test.mjs", 1], // This test runs the sky's real cloud-quality logic for a headset, on a virtual clock. It checks that choices made in the headset wait until exit, that the cap takes a pending choice, and that a failed bake brings back the live clouds.
+  ["sky-lifecycle", "client/sky-lifecycle-test.mjs", 1], // This test runs the sky's real cloud-quality logic for a headset, on a virtual clock. It checks that choices made in the headset wait until exit, that the cap takes a pending choice, and that a failed bake brings back the live clouds. It also checks the kept bake graphs, the VR cap's prebuild, that the world loads before the sky, and the boot bake's interceptor.
+  ["sky-engine-contract", "client/sky-engine-contract-test.mjs", 1], // This test runs the asset library's real sky engine beside the fake the sky suites use, and checks that both bake the same way: the env target, the bake graph, the draw, the fallback, dispose, and makeSky's options.
   ["sky-degrade", "client/sky-degrade-test.mjs", 1], // 333-cm b2: a storage-texture build failure retries with the light cache off (degrade 1), even at quality high
-  ["sky-domes", "client/sky-domes-test.mjs", 1], // This test runs the real sky_baked.js and sky_interim.js. It checks that the live cloud domes are held and released correctly, and that the stand-in gradient sends its events once each.
+  ["sky-domes", "client/sky-domes-test.mjs", 1], // This test runs the real sky_baked.js and sky_interim.js. It checks that the live cloud domes are held and released correctly, that a cadence bake and a graph refresh draw every strip at one sky time and sun, and that the stand-in gradient sends its events once each.
   ["sky-bands", "client/sky-bands-test.mjs", 1], // This test checks how sky_bands.js cuts the sky into bands. The bands cover the sky in order, on texel rows, with no empty band and about equal cost.
+  ["sky-banded-bake", "client/sky-banded-bake-test.mjs", 1], // a banded sky bake (sky_baked.js bandedBakeRender) is byte-identical to one draw, on a bare page of real three (no world): budgeted, between XR frames, cancelled at teardown
   ["forecast", "client/forecast-test.ts", 1], // the deterministic weather forecast: late joiner, override, provenance
   ["physics-off", "client/physics-off-test.ts", 1], // the per-client object-physics switch: off, no flights folded or drawn, committed poses
   ["predict-pending", "client/predict-pending-test.ts", 1], // bot #574/#575: a predicted release is presentation only: whereIs never reads the guess; a guess no entry confirms in PENDING_MS is dropped without a sim update
@@ -452,6 +460,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["lod-policy", "client/lod-policy-test.ts", 1], // #156: the tier is chosen before the fetch (dial, distance against the radius, pressure), never asked without a published recipe
   ["lod-client", "client/lod-client-test.ts", 1], // #170: the dial, the residency sweep, the loader's wire, an owned sequencer's answer, the in-place swap and the collider agree
   ["clone-discard", "client/clone-discard-check.ts", 1], // a model object the client lets go of (a dropped loadGLB clone, a swap, the build ghost) takes its RenderObjects with it, the shared proto untouched: real loader, headless WebGL 2
+  ["texture-filter", "client/texture-filter-test.ts", 1], // texture filtering (anisotropy) is the viewer's dial: ew-anisotropy 1-16, default 4, a ceiling over a caller's own level and under the renderer's maximum, set before the upload on a model's textures, the image door (opt-in, KTX2 too) and vegetation's atlases
   ["realized-lifecycle", "client/realized-lifecycle-test.ts", 1], // the model realizer's lifecycle over a held loader: full life, remove mid-load, re-model over a held load, demote/promote, reset, sockets
   ["components-wire", "client/components-wire-test.ts", 1], // components from the door to the realizer: an Empty is an invisible group (a light-carrying one is a light), lamps, colliders, parents, an imported lamp
   ["axes", "shared/axes-test.ts", 1], // the axis letters are one table (shared/axes.js); motion takes negative letters, look-at's door and turn don't (as before)
@@ -515,6 +524,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["gpu-noise", "harness/gpu-noise-test.ts", 1], // test/harness/gpu-noise.ts: the two headless GPU noise texts dropped only when the page says its GPU is gone; every other text kept; a page that can't answer is live (#380)
   ["xr-headset-entry", "client/xr-headset-entry-test.mjs", 1], // Chrome on Windows: on desktop the classic XRWebGLLayer, by the UA test alone (a standalone headset keeps three's projection layer); "no headset" at 10 s of poseless frames (each counts its gap, at most 250 ms; none while the session is hidden), or by a 25 s backstop when no frame comes
   ["xr-headset-entry-probe", "client/xr-headset-entry-probe.mjs", 1], // …bound in a real browser, one session (IWER, the real visor and enterVR): a Windows UA gets the classic layer, and no pose ever is ended as no-headset after 10 s, its toast once the veil is gone; the whole matrix is test/labs/xr-headset-entry.lab.mjs. On Windows without WebGL 2 the W rows are n/a and H1 still runs; on any other OS a missing WebGL 2 context fails row H0
+  // retiring ungated.json, step 3: KTX2 suites on the stand-in encoder (test/fixtures/fake-ktx2.ts)
+  ["ktx2-resize", "server/ktx2-resize-test.ts", 1], // what optimize.ts asks a KTX2 encoder for, on the stand-in: sharp keeps the 1024² cap for `ktx create`, no sharp skips, data maps assign linear (both encoders' flags)
+  ["vrm-ktx2-mark", "server/vrm-ktx2-mark-test.ts", 1], // the avatar arm (transcodeVrmKtx2) converts an image and stamps KTX2_TF_MARK on it, on the stand-in encoder
+  ["lod-budget", "server/lod-budget-test.ts", 1], // the LOD's screen-space budget: geometry error, texel caps, the bounds gate, texture-only LODs whose capped maps reach the file
   // retiring ungated.json, step 2 (nissa's ruling 12-02): canaries that pull on a copy of the engine, never the checkout
   ["store-variants", "server/store-variants-test.ts", 1], // the store's KTX2 shadow: the refusal seams, upload → variant → served, and a pull under a running sequencer (on an engineCopy) can't poison the key
   ["object-lod", "server/object-lod-test.ts", 1], // object LODs: the recipe in the URL and filename, the library sweep, no encoder sparing geometry work, and a recipe pull under a running sequencer (on an engineCopy) can't pin
@@ -528,7 +541,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "sky-banded-bake"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];

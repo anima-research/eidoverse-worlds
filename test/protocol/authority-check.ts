@@ -94,7 +94,7 @@ if (runs("P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11
   const W = () => openWorld(root, name);
   call("olive", "create-world", { title: "locks" });
   call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
-  call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+  call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   call("olive", "set", { id: "@world", component: "roles:bea", value: { role: "builder" } });   // recut B2: the locker is a builder, so a builder's lock is what bob acts through
   call("olive", "create", { id: "tbl", model: "table", place: { at: [0, 3] } });
   ok(call("bob", "create", { id: "cup", model: "crate", place: { on: "tbl" } }).ok, "P0 a crate on the table");
@@ -119,7 +119,7 @@ if (runs("P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11
   ok(code(call("bob", "set", { id: "tbl", component: "motion", value: { type: "spin", axis: [0, 1, 0], amp: 0.2, period: 4 } })) === "locked", "P12 motion is locked");
   ok(code(call("bob", "set", { id: "tbl", component: "light", value: { range: 4 } })) === "locked" && code(call("bob", "set", { id: "tbl", component: "physics", value: { kind: "none" } })) === "locked"
     && code(call("bob", "set", { id: "tbl", component: "disabled", value: true })) === "locked" && code(call("bob", "set", { id: "tbl", component: "hidden", value: true })) === "locked", "P13 a light, physics, switching off and hiding are locked (the review's bypass)");
-  ok(call("bob", "set", { id: "tbl", component: "reactions", value: { knock: { kind: "set", component: "label", value: "knocked" } }, throughLock: true }).ok && call("vic", "use", { id: "tbl", action: "knock" }).ok, "P14 through the lock a builder sets reactions, and a visitor may still `use` it (use stays open, its label write too)");
+  ok(call("bob", "set", { id: "tbl", component: "reactions", value: { knock: { kind: "set", component: "label", value: "knocked" } }, throughLock: true }).ok && call("vic", "use", { id: "tbl", action: "knock" }).ok, "P14 through the lock a builder sets reactions, and a basic-role participant may still `use` it (use stays open, its label write too)");
   ok(call("olive", "set", { id: "tbl", component: "label", value: "the long table", throughLock: true }).ok, "P14b the owner edits through it with throughLock");
   { const r = call("bob", "create", { id: "cup2", model: "ball", place: { on: "tbl" } }); ok(r.ok, "P15 a NEW thing may be put on a locked table (a lock guards what is attached, not the surface)", r); }
   // components compose (Mica 11-04): a light may share a thing with a model, or go on a child of its own
@@ -137,12 +137,12 @@ if (runs("P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11
   ok(call("olive", "set", { id: "tbl", component: "transform", value: { pos: [0, 0, 3.1] }, throughLock: true }).ok, "P19 the owner acts through it the same way");
   ok(code(call("bob", "set", { id: "cup", component: "transform", value: { pos: [0, 0.75, 0] }, throughLock: "yes" })) === "shape", "P20 throughLock is a boolean");
   ok(call("bob", "set", { id: "cup2", component: "label", value: "x", throughLock: true }).ok, "P21 throughLock on an edit no lock guards is harmless");
-  { // a capability never acts through a lock: a visitor's use of a handler that would move it, flag or not
+  { // a capability never acts through a lock: a basic-role participant's use of a handler that would move it, flag or not
     call("bob", "set", { throughLock: true, id: "cup2", component: "reactions", value: { nudge: { kind: "set", component: "transform", value: { pos: [0.2, 0.75, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } });
     const v = call("vic", "use", { id: "cup2", action: "nudge", throughLock: true }), b = call("bob", "use", { id: "cup2", action: "nudge", throughLock: true });
-    ok(code(v) === "locked" && /not a handler/.test(v.refused.fix), "P22 a visitor can't move it through a handler with throughLock (they may not remove the lock)", v.refused);
+    ok(code(v) === "locked" && /not a handler/.test(v.refused.fix), "P22 a basic-role participant can't move it through a handler with throughLock (they may not remove the lock)", v.refused);
     ok(code(b) === "locked", "P23 …nor can a builder through a handler (throughLock covers your own edits, not a capability)", b.refused); }
-  ok(code(call("vic", "delete", { id: "tbl", component: "lock" })) === "rights" && code(call("vic", "set", { id: "cup2", component: "lock", value: true })) === "rights", "P24 a visitor may neither unlock nor lock");
+  ok(code(call("vic", "delete", { id: "tbl", component: "lock" })) === "rights" && code(call("vic", "set", { id: "cup2", component: "lock", value: true })) === "rights", "P24 a basic-role participant may neither unlock nor lock");
   ok(code(call("olive", "set", { id: "@world", component: "lock", value: true })) === "world", "P25 @world can't be locked (even by its owner)");
   ok(code(call("olive", "set", { id: "tbl", component: "lock", value: 1 })) === "shape", "P26 the authority writes a lock only as true (to unlock, delete it)");
   { call("bob", "set", { id: "cup2", component: "lock", value: true });
@@ -160,7 +160,7 @@ if (runs("P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11
     ok(u.ok && JSON.stringify(W().state().entities.box.c.transform.pos) === "[6,0,6]" && W().state().entities.box.c.lock === true, "P32 …and undo {throughLock: true} reverts it, leaving the lock on", u.refused ?? W().state().entities.box.c); }
   { // the gameplay lock lives inside its own component: door {open, locked}
     call("bob", "create", { id: "gate", model: "door", components: { openable: { open: false, locked: false }, reactions: { open: { kind: "toggle", unless: "locked" }, bolt: { kind: "set", component: "openable", field: "locked", value: true, who: "builder" } } }, place: { at: [-4, 0] } });
-    ok(call("vic", "use", { id: "gate", action: "open" }).ok && W().state().entities.gate.c.openable.open === true, "P33 a visitor opens the door: toggle's default is openable.open");
+    ok(call("vic", "use", { id: "gate", action: "open" }).ok && W().state().entities.gate.c.openable.open === true, "P33 a basic-role participant opens the door: toggle's default is openable.open");
     ok(call("bob", "use", { id: "gate", action: "bolt" }).ok && (({ open, locked }) => JSON.stringify({ open, locked }))(W().state().entities.gate.c.openable) === '{"open":true,"locked":true}', "P34 bolting sets openable.locked, inside its own component");
     const r = call("vic", "use", { id: "gate", action: "open" });
     ok(code(r) === "barred" && !("locked" in W().state().entities.gate.c) && !("open" in W().state().entities.gate.c), "P35 …then opening is barred by door.locked; no top-level `locked` or `open` exists", r.refused);
@@ -404,8 +404,8 @@ if (runs()) { const dir = root + "live/"; clock.t += 1000; let now = clock.t;
   };
   call("rowan", "create-world", { title: "live" }); same("founded");
   call("rowan", "create", { id: "table-1", model: "table", place: { at: [0, 4] } });
-  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
-  call("rowan", "set", { id: "@world", component: "roles:vic", value: { role: "member" } }); same("built");
+  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
+  call("rowan", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } }); same("built");
   call("rowan", "set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } });
   call("rowan", "move", { to: [0, 0, -0.5] }); call("rowan", "grab", { id: "ball" });
   { const th = call("rowan", "throw", { id: "ball", v: [0, 2, 3] }); ok(th.ok, "L throw accepted", th.refused ?? th); }
@@ -603,7 +603,7 @@ if (runs("EV1")) { let now = clock.t + 7000; const w = openLive(root + "erased/"
   ok(call("vic", "use", { id: "box", action: "evolve" }).ok, "EV1 (setup) vic's use of bob's evolve installs bob's tag handler");
   const useSeq = [...w.entries].reverse().find((e) => e?.kind === "request" && e.verb === "use" && e.actor === "vic")?.seq;
   now += 100; w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: useSeq }] } });
-  ok(call("ann", "set", { id: "@world", component: "roles:bob", value: { role: "member" } }).ok, "EV1 (setup) bob is made a member");
+  ok(call("ann", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } }).ok, "EV1 (setup) bob is given the basic role");
   const r = call("vic", "use", { id: "box", action: "tag" });
   ok(!r.ok && r.refused?.code === "rights" && /erased/.test(r.refused?.reason ?? "") && w.state().entities.box.c.label !== "tagged",
     "EV1 the purge erased whose rights installed tag: it acts for nobody (not as a newcomer, which here builds), and says why", r); }
@@ -1112,7 +1112,7 @@ if (runs("SK1a", "SK0", "SK1", "SK2a", "SK2", "SK3", "SK3b", "SK3c", "SK5", "SK6
   ok(pm.ok && Number.isFinite(pmc.components?.["motion:plank"]?.t0) && Number.isFinite(pmc.components?.motion?.t0), "SS9 the authority stamps t0 on a part's motion (motion:<part>) as on the whole thing's", pmc.components);
   ok(att?.anchor === "hips" && att.leaveBy === "jump" && att.pose?.by === "speed", "SS8 use {ride} answers attach with what the station does there", att); }
 const w0 = () => openWorld(root, "tier0");
-// T0 (component review, tier 0): values that would freeze or break every visitor, or wedge the world, are refused
+// T0 (component review, tier 0): values that would freeze or break every client, or wedge the world, are refused
 if (runs("T0a", "T0b", "T0c", "T0d", "T0e")) { clock.advance(100); const R = (verb, args) => request(openWorld(root, "tier0"), "ann", verb, args);
   R("create-world", { title: "tier0" }); R("create", { id: "hearth", model: "crate" });
   const S = (id, comp, value) => R("set", { id, component: comp, value }).refused?.code;
@@ -1162,7 +1162,7 @@ if (runs("T1a", "T1b", "T1d", "T1e")) { clock.advance(100); const R = (verb, arg
   ok(S("chair", "particles", { effect: "fire", params: { texture: "../../etc/x.png" } }).refused?.code === "shape", "T1e a texture outside the particle library is refused"); }
 // CP (Commons parity audit (old world → new), 10-06): use with no action, the whole log's history paged and filtered, the spoken trio
 if (runs("CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7", "CP8")) { const R = callAt("cp");
-  R("ann", "create-world", { title: "cp" }); R("ann", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });   // vic plays, can't build (R 10-21: newcomers build in a new world)
+  R("ann", "create-world", { title: "cp" }); R("ann", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });   // vic plays, can't build (R 10-21: newcomers build in a new world)
   R("ann", "create", { id: "rock", model: "crate" });
   const u0 = R("ann", "use", { id: "rock" });
   ok(u0.refused?.code === "no-action" && !/undefined/.test(JSON.stringify(u0)) && /nothing to use/.test(u0.refused.reason), "CP1 use with no action on a thing that offers nothing says so (not \"doesn't 'undefined'\")", u0);
@@ -1174,9 +1174,9 @@ if (runs("CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7", "CP8")) { const R = ca
   ok(u2.refused?.code === "no-action" && /open, knock/.test(u2.refused.fix) && !/undefined/.test(JSON.stringify(u2)), "CP3 …on a thing with several, it asks which, naming them", u2);
   R("ann", "create", { id: "hatch", model: "crate", components: { openable: { open: false, locked: false }, reactions: { open: { kind: "toggle", unless: "locked" }, bolt: { kind: "set", component: "openable", field: "locked", value: true, who: "owner" } } } });
   const u3 = R("vic", "use", { id: "hatch" });
-  ok(u3.ok && openWorld(root, "cp").state().entities.hatch.c.openable.open === true, "CP3 …\"one action\" is one the asker may do: a visitor's bare use opens the hatch (its owner-only bolt isn't a choice for them)", u3);
+  ok(u3.ok && openWorld(root, "cp").state().entities.hatch.c.openable.open === true, "CP3 …\"one action\" is one the asker may do: a basic-role participant's bare use opens the hatch (its owner-only bolt isn't a choice for them)", u3);
   for (let i = 0; i < 6; i++) R("ann", "set", { id: "rock", component: "label", value: `r${i}` });
-  R("ann", "say", { text: "hello" }); R("vic", "create", { id: "nope", model: "crate" });   // vic: a visitor's refused attempt, on the record
+  R("ann", "say", { text: "hello" }); R("vic", "create", { id: "nope", model: "crate" });   // vic: a basic-role participant's refused attempt, on the record
   const all = R("ann", "history", { limit: 200 }).entries;
   const h1 = R("ann", "history", { verbs: ["say"], limit: 5 });
   ok(h1.ok && h1.entries.length === 1 && h1.entries[0].kind === "say" && h1.entries[0].body?.text === "hello", "CP4 history {verbs} filters the whole log (it reached nobody: only limit was read)", h1);
@@ -1217,16 +1217,16 @@ if (runs("CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7", "CP8")) { const R = ca
 // the bag by shared/captions.js's rules; nobody forges the bag with a plain set ----
 if (runs("CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC8", "CC9", "CC10")) { const cw = callAt("captions");
   cw("ann", "create-world", { title: "captions" }); cw("ann", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
-  cw("ann", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });   // vic plays (R 10-21: a new world's newcomers build)
+  cw("ann", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });   // vic plays (R 10-21: a new world's newcomers build)
   cw("ann", "create", { id: "screen", model: "crate", place: { at: [0, 0] } });
   const sess = "2026-10-07T00:00:00.000Z-abc123";
   const line = (n, extra = {}) => ({ id: "screen", session: sess, n, t0: n, t1: n + 1, text: `line ${n}`, ...extra });
   const v1r = cw("vic", "caption", line(1));
-  ok(code(v1r) === "rights", "CC1 a member who isn't one of the screen's captioners can't caption it", v1r.refused);
+  ok(code(v1r) === "rights", "CC1 a basic-role participant who isn't one of the screen's captioners can't caption it", v1r.refused);
   ok(cw("bob", "set", { id: "screen", component: "captioners", value: { ids: ["vic"] } }).ok, "CC2 whoever may edit the screen names its captioners");
   const c1 = cw("vic", "caption", line(1, { title: "the talk" }));
   const bag = () => openWorld(root, "captions").state().entities.screen.c.captions;
-  ok(c1.ok && bag()?.line?.text === "line 1" && bag().title === "the talk" && bag().n === 1, "CC3 …and a listed captioner (a member) writes a line", [c1.refused, bag()]);
+  ok(c1.ok && bag()?.line?.text === "line 1" && bag().title === "the talk" && bag().n === 1, "CC3 …and a listed captioner (a basic-role participant) writes a line", [c1.refused, bag()]);
   const dup = cw("vic", "caption", line(1));
   ok(code(dup) === "caption" && bag().n === 1, "CC4 a resend of a line already written is refused (that refusal is the bot's receipt), nothing written twice", dup.refused);
   ok(cw("vic", "caption", line(2)).ok && bag().line?.text !== undefined && bag().n === 2 && !("window" in bag()), "CC5 the next n is the screen's line now (each line logged once: shape audit 10-16)");
@@ -1388,8 +1388,8 @@ if (runs("LK122", "LK122b")) { clock.advance(100); const W = () => openWorld(roo
 if (runs("LK122c")) { clock.advance(100); const W = () => openWorld(root, "lk122c");
   const R = (actor, verb, args) => { clock.advance(2000); return request(W(), actor, verb, args); };
   R("ann", "create-world", { title: "lk122c" });
-  R("ann", "set", { id: "@world", component: "role-defs", value: { member: { can: { build: true, editOthers: true } } } });
-  R("ann", "set", { id: "@world", component: "roles:mo", value: { role: "member" } }); R("ann", "set", { id: "@world", component: "roles:eve", value: { role: "builder" } });
+  R("ann", "set", { id: "@world", component: "role-defs", value: { basic: { can: { build: true, editOthers: true } } } });
+  R("ann", "set", { id: "@world", component: "roles:mo", value: { role: "basic" } }); R("ann", "set", { id: "@world", component: "roles:eve", value: { role: "builder" } });
   const mk = [R("eve", "create", { id: "evecrate", model: "crate" }), R("eve", "set", { id: "evecrate", component: "lock", value: true })];
   const m = R("mo", "set", { id: "evecrate", component: "transform", value: { pos: [1, 0, 0] } }), plain = plainRefusal("move it", m);
   ok(mk.every((r) => r.ok) && code(m) === "locked" && !/setter's rank\)|who may build/.test(m.refused?.fix ?? "") && /Builder and up/.test(plain) && /who may edit the thing/.test(plain),
@@ -1564,7 +1564,7 @@ if (runs("TC1", "TC2")) { const name = "trainconsent";
   const call = callAt(name);
   const c = () => openWorld(root, name).state().entities["@world"]?.c ?? {};
   call("olive", "create-world", { title: "consent" });
-  call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+  call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   const bare = call("olive", "set", { id: "@world", component: "training-consent", value: { allow: true } });
   const own = call("vic", "set", { id: "@world", component: "training-consent:vic", value: { allow: true } });
   const ownerKeyed = call("olive", "set", { id: "@world", component: "training-consent:olive", value: { allow: true } });
@@ -1626,7 +1626,7 @@ if (runs("RA1")) { const name = "altered"; const file = `${root}worlds/${name}.j
   const call = callAt(name);
   const opr = (actor, verb, args = {}) => { clock.advance(100); return operatorRepair(openWorld(root, name), actor, verb, args); };
   call("olive", "create-world", { title: "altered" }); call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "owner" } });
-  call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+  call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
   // strip the roles: value to a commit, with no purge: as a copy of the log changed by hand would hold it
   const lines = fs.readFileSync(file, "utf8").split("\n"); const k = lines.findLastIndex((l) => l.includes('"roles:bob"') && l.includes('"kind":"change"'));
   const e = JSON.parse(lines[k]); const { value, salt, ...rest } = e.body; e.body = { ...rest, commitment: "0".repeat(64) }; lines[k] = JSON.stringify(e); fs.writeFileSync(file, lines.join("\n"));
@@ -1660,13 +1660,13 @@ if (runs("OP1", "OP2", "OP3", "OP4", "OP5")) { const name = "oprepair";
   const opr = (actor, verb, args = {}) => { clock.advance(100); return operatorRepair(openWorld(root, name), actor, verb, args); };
   const wc = () => openWorld(root, name).state().entities["@world"]?.c ?? {};
   call("olive", "create-world", { title: "orphaned" });
-  call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+  call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
   call("olive", "ban", { who: "opal", reason: "a mistake" });
   call("olive", "set", { id: "@world", component: "access", value: { join: "listed" } });
-  // the operator as an ordinary asker: banned here, so refused; and as a visitor they could not grant ownership anyway
+  // the operator as an ordinary asker: banned here, so refused; and as a basic-role participant they could not grant ownership anyway
   const plain = call("opal", "set", { id: "@world", component: "roles:bob", value: { role: "owner" } });
   const plainUnban = call("opal", "unban", { who: "opal" });
-  ok(code(plain) === "banned" && code(plainUnban) === "banned" && wc()["roles:bob"]?.role === "member", "OP1 (control) the operator's ordinary requests are the world's to judge: banned here, refused", [plain.refused, plainUnban.refused]);
+  ok(code(plain) === "banned" && code(plainUnban) === "banned" && wc()["roles:bob"]?.role === "basic", "OP1 (control) the operator's ordinary requests are the world's to judge: banned here, refused", [plain.refused, plainUnban.refused]);
   const grant = opr("opal", "set", { id: "@world", component: "roles:bob", value: { role: "owner" } });
   const lift = opr("opal", "unban", { who: "opal" });
   const door = opr("opal", "set", { id: "@world", component: "access", value: { join: "anyone" } });
@@ -1760,7 +1760,7 @@ if (runs("TC1", "TC2", "TC3", "TC4", "TC5", "TC19", "TC20", "TC6", "TC7", "TC8",
   const near = (a, b) => Math.abs(a - b) < 1e-9;
   call("olive", "create-world", { title: "tc" });
   call("olive", "set", { id: "@world", component: "roles:bea", value: { role: "builder" } }); call("olive", "set", { id: "@world", component: "roles:cy", value: { role: "builder" } });
-  call("olive", "set", { id: "@world", component: "roles:mem", value: { role: "member" } });
+  call("olive", "set", { id: "@world", component: "roles:mem", value: { role: "basic" } });
   // level ground: nothing shapes the floor a world is founded on, nor a flat terrain; the refusal says how to get ground that can be
   const lv = [call("bea", "sculpt", { brush: "raise", path: [[0, 0]], radius: 2, strength: 1 }), call("bea", "set", { id: "@world", component: "terrain-feature:cove", value: { type: "hill", x: 5, z: 5, radius: 4, height: 2 } }),
     call("bea", "set", { id: "@world", component: "terrain-tile:128-128", value: { mm: new Array(1024).fill(0) } })];
@@ -1773,14 +1773,14 @@ if (runs("TC1", "TC2", "TC3", "TC4", "TC5", "TC19", "TC20", "TC6", "TC7", "TC8",
   const t2 = call("mem", "set", { id: "@world", component: "terrain", value: { kind: "noise", amplitude: 1 } });
   const sky = call("bea", "sky", { hours: 3 }), water = call("bea", "set", { id: "@world", component: "water", value: { level: -2 } });
   ok(t1.ok && code(t2) === "rights" && t2.refused.needs === "build" && code(sky) === "rights" && sky.refused.needs === "editWorld" && code(water) === "rights" && water.refused.needs === "editWorld",
-    "TC2 a builder writes the terrain; a member is refused (needs build); a builder's sky and water are still refused (needs editWorld)", { t1: t1.ok, t2: t2.refused, sky: sky.refused?.needs, water: water.refused?.needs });
+    "TC2 a builder writes the terrain; a basic-role participant is refused (needs build); a builder's sky and water are still refused (needs editWorld)", { t1: t1.ok, t2: t2.refused, sky: sky.refused?.needs, water: water.refused?.needs });
   // named features: one at a time, by name; another builder's is anyone's who may shape the ground (a piece of one shared ground)
   const f1 = call("bea", "set", { id: "@world", component: "terrain-feature:cove", value: { type: "hill", x: 5, z: 5, radius: 4, height: 2 } }); const h1 = H()(5, 5);
   const f2 = call("cy", "set", { id: "@world", component: "terrain-feature:pad", value: { type: "flatten", x: 5, z: 5, radius: 2, height: 0.5, order: 1 } }); const h2 = H()(5, 5);
   const f3 = call("cy", "set", { id: "@world", component: "terrain-feature:cove", value: { height: 3 }, merge: true }); const f4 = call("bea", "delete", { id: "@world", component: "terrain-feature:pad" }); const h3 = H()(5, 5);
   const fm = call("mem", "set", { id: "@world", component: "terrain-feature:mine", value: { type: "hill", x: 0, z: 0, radius: 2, height: 1 } });
   ok(f1.ok && h1 === 2 && f2.ok && h2 === 0.5 && f3.ok && f4.ok && h3 === 3 && code(fm) === "rights" && Object.keys(wc()).filter((k) => k.startsWith("terrain-feature:")).join() === "terrain-feature:cove" && !("features" in wc().terrain),
-    "TC3 a named feature is set, patched and deleted on its own, by any builder (the bag's list is never resent); it applies by order; a member's is refused", { h1, h2, h3, f3: f3.refused, f4: f4.refused, fm: fm.refused?.code });
+    "TC3 a named feature is set, patched and deleted on its own, by any builder (the bag's list is never resent); it applies by order; a basic-role participant's is refused", { h1, h2, h3, f3: f3.refused, f4: f4.refused, fm: fm.refused?.code });
   const bad = [["a ridge without its ends", { type: "ridge", x: 1, z: 1, radius: 4, height: 2 }, "schema"], ["an unknown type", { type: "dome", x: 1, z: 1, radius: 4, height: 2 }, "shape"], ["a hill with a ridge's ends", { type: "hill", x: 1, z: 1, x1: 0, z1: 0, radius: 4, height: 2 }, "shape"],
     ["an edge on a hill", { type: "hill", x: 1, z: 1, radius: 4, height: 2, edge: 1 }, "shape"], ["a radius the ground wouldn't read", { type: "hill", x: 1, z: 1, radius: 0.01, height: 2 }, "bounds"], ["a height past ±500", { type: "hill", x: 1, z: 1, radius: 4, height: 900 }, "bounds"], ["no radius", { type: "hill", x: 1, z: 1, height: 2 }, "schema"]]
     .map(([what, value, want]) => [what, code(call("bea", "set", { id: "@world", component: "terrain-feature:bad", value })), want]);
@@ -1791,12 +1791,12 @@ if (runs("TC1", "TC2", "TC3", "TC4", "TC5", "TC19", "TC20", "TC6", "TC7", "TC8",
     ok(rs.ok && code(over) === "full", "TC5 a world holds 64 named features; one more is refused full", { rs: rs.refused, over: over.refused?.code });
     // a stroke is priced before it is worked out, and its asker's rights come before either: a smooth reads the ground ten
     // times a sample, and on this ground every read weighs 64 features
-    full("olive", "set", { id: "@world", component: "roles:mem", value: { role: "member" } });
+    full("olive", "set", { id: "@world", component: "roles:mem", value: { role: "basic" } });
     const wide = { brush: "smooth", path: [[-300, 0], [300, 0], [300, 300]], radius: 64 };
     const t0 = performance.now(); const mem = full("mem", "sculpt", wide), own = full("olive", "sculpt", wide); const ms = performance.now() - t0;
     const small = full("olive", "sculpt", { brush: "smooth", path: [[0, 0]], radius: 2 }), raise = full("olive", "sculpt", { brush: "raise", path: [[-300, 0], [300, 0]], radius: 8, strength: 0.1, dry: true });
     ok(code(mem) === "rights" && mem.refused.needs === "build" && code(own) === "too-costly" && /smooth/.test(own.refused.reason) && ms < 1000 && (small.ok || code(small) === "nothing") && raise.ok,
-      "TC19 a stroke's rights and its price come before its work: a member's near-limit smooth is refused rights, an owner's too-costly, neither after working it out; a small smooth and a long raise (which reads no ground) go", { mem: mem.refused?.code, own: own.refused, ms: Math.round(ms), small: small.refused ?? small.ok, raise: raise.refused ?? raise.ok }); }
+      "TC19 a stroke's rights and its price come before its work: a basic-role participant's near-limit smooth is refused rights, an owner's too-costly, neither after working it out; a small smooth and a long raise (which reads no ground) go", { mem: mem.refused?.code, own: own.refused, ms: Math.round(ms), small: small.refused ?? small.ok, raise: raise.refused ?? raise.ok }); }
   // a purged tile is unknown, never level: undoing a raise made over a tile whose earlier value was purged is refused, and
   // the tile stays as the stroke left it
   { const dir = root + "tc-purge/"; let now = clock.t + 9000; const w = openLive(dir, "tc-purge", { kindOf: LABKIND, now: () => now });
@@ -1831,7 +1831,7 @@ if (runs("TC1", "TC2", "TC3", "TC4", "TC5", "TC19", "TC20", "TC6", "TC7", "TC8",
   { const r1 = call("bea", "sculpt", { brush: "raise", path: [[-30, 30]], radius: 3, strength: 1 }), r2 = call("cy", "sculpt", { brush: "flatten", path: [[-30, 30]], radius: 3, height: 0.25 }); const u4 = call("bea", "undo", { act: r1.act });
     ok(r1.ok && r2.ok && code(u4) === "conflict" && near(H()(-30, 30), 0.25), "TC10b …nor is a raise taken out from under someone else's later flatten, which read the ground it had raised (that would dent what they levelled): refused, their ground stands", { u4: u4.refused ?? u4.ok, h: H()(-30, 30) }); }
   // refusals a stroke meets
-  const rf = [["a member", call("mem", "sculpt", { brush: "raise", path: [[0, 0]], radius: 2, strength: 1 }), "rights"], ["an unknown brush", call("bea", "sculpt", { brush: "dig", path: [[0, 0]], radius: 2, strength: 1 }), "shape"],
+  const rf = [["a basic-role participant", call("mem", "sculpt", { brush: "raise", path: [[0, 0]], radius: 2, strength: 1 }), "rights"], ["an unknown brush", call("bea", "sculpt", { brush: "dig", path: [[0, 0]], radius: 2, strength: 1 }), "shape"],
     ["a raise with no strength", call("bea", "sculpt", { brush: "raise", path: [[0, 0]], radius: 2 }), "missing-arg"], ["a height on a raise", call("bea", "sculpt", { brush: "raise", path: [[0, 0]], radius: 2, strength: 1, height: 3 }), "doesnt-apply"],
     ["a radius past 64 m", call("bea", "sculpt", { brush: "raise", path: [[0, 0]], radius: 90, strength: 1 }), "bounds"], ["a path that is no path", call("bea", "sculpt", { brush: "raise", path: [[0, 0, 0]], radius: 2, strength: 1 }), "shape"],
     ["a stroke wider than one change may be", call("bea", "sculpt", { brush: "raise", path: [[-900, 0], [900, 0]], radius: 64, strength: 1 }), "too-big"], ["a stroke off the lattice", call("bea", "sculpt", { brush: "raise", path: [[5000, 5000]], radius: 2, strength: 1 }), "nothing"],

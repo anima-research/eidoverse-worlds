@@ -1,5 +1,5 @@
 import { offChain, solidOff } from "../simlayer.js";
-import { CTX } from "./ctx.js";
+import { CTX, clockMs } from "./ctx.js";
 import { refuse } from "./refuse.js";
 import { NO_CATALOGUE, boxOfM, geomE } from "./catalogue.js";
 import { boxToObb, inRect, overlap, ownAabb, ownObbs, ownSurfaces, qinv, qrot, rectMeets, satCost, satDepth, worldT } from "./math.js";
@@ -8,7 +8,6 @@ import { ROOTS, VOLATILE, isRoot } from "./storage.js";
 import { terrainParams, makeHeightField } from "../../terrainmath.js";
 import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrainshape.js";
 export const WORK_BUDGET = { units: 350000, ms: 150 };
-const clockMs = () => globalThis.performance?.now?.() ?? Date.now();
 export const WORK_METER = { units: 0 };
 const spend = (n, what = CTX.work.what ?? "this", fix = "ask about less at once: lint {id} checks one thing; place onto a smaller surface, or at a spot (at: [x, z])") => {
   if (Number.isFinite(n)) WORK_METER.units += n;

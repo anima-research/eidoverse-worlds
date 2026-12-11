@@ -40,8 +40,8 @@ asRole('builder');
 check('builder: permitted', build.mayEdit() === true);
 asRole('owner');
 check('owner: permitted', build.mayEdit() === true);
-asRole('member');
-check('member: refused', build.mayEdit() === false);
+asRole('basic');
+check('basic: refused', build.mayEdit() === false);
 asRole('spectator');
 check('spectator: refused', build.mayEdit() === false);
 asRole('moderator');
@@ -56,11 +56,11 @@ console.log('\nBUILD GATE — the gate is applied at the chokepoint, not the key
 
 // Every entry point funnels through setBuildMode: toggleBuildMode, the dock
 // action, KeyB, and the two quiet callers (holdGhost, armSocketPlacement).
-asRole('member');
+asRole('basic');
 build.setBuildMode(false);                       // settle
 const h0 = stub.hints.length;
 build.setBuildMode(true);
-check('a visitor cannot ENTER build mode', build.isBuilding() === false, `isBuilding=${build.isBuilding()}`);
+check('a basic-role participant cannot ENTER build mode', build.isBuilding() === false, `isBuilding=${build.isBuilding()}`);
 check('...and is told why, out loud', stub.hints.slice(h0).some((t: string) => /build rights/.test(t)), JSON.stringify(stub.hints.slice(h0)));
 
 // the quiet callers are gated too — "I picked a thing to place" is build intent
@@ -79,7 +79,7 @@ console.log('\nBUILD GATE — leaving is never gated');
 asRole('builder');
 build.setBuildMode(true);
 check('a builder enters', build.isBuilding() === true);
-asRole('member');                              // demoted while editing
+asRole('basic');                              // demoted while editing
 build.setBuildMode(false);
 check('demoted mid-session: LEAVING still works (never trapped)', build.isBuilding() === false);
 build.setBuildMode(true);

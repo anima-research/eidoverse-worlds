@@ -3,6 +3,7 @@ import { RENDER_SCALES, getRenderScale, setRenderScale,
   PARTICLE_TIERS, getParticleTier, setParticleTier,
   AVATAR_DETAILS, getAvatarDetail, setAvatarDetail, getFullDetail, setFullDetail } from '../render/governor.js';
 import { shadowsOn, setShadows, shadowRes, setShadowRes, SHADOW_RES, CASTER_CHOICES, getCasterCeiling, setCasterCeiling } from '../render/lightrig.js';
+import { ANISO_LEVELS, storedAnisotropy, setAnisotropy } from '../render/anisotropy.js';
 import { backendName, PREF_MSAA, PREF_BACKEND, PREF_HEADSET_SEEN, WEBGPU_XR, WEBGPU_POSSIBLE, headsetSeenRecently } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { FOLIAGE_MODES, getFoliageMode, setFoliageMode } from '../vegetation/foliage.js';
@@ -21,7 +22,7 @@ function selectRow(label, hint, options, value, onChange) {
   const sel = document.createElement('select');
   sel.setAttribute('aria-label', `${label} — local only, never shared with the world`);
   for (const [v, text] of options) sel.appendChild(new Option(text, v));
-  sel.value = value;
+  sel.value = String(value);
   sel.onchange = () => onChange(sel.value, row);
   const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = hint;
   const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(sel);
@@ -38,11 +39,12 @@ function checkRow(label, hint, checked, onChange) {
   row.append(nm, ctl);
   return row;
 }
-function needsReload(row, override) {
+const builtWith = (override) => `this setting applies when the renderer is built — reload now to apply it (a ${override} in the address overrides it)`;
+function needsReload(row, title) {
   if (row.querySelector('.reload')) return;
   const b = document.createElement('button');
   b.className = 'reload'; b.textContent = 'reload';
-  b.title = `this setting applies when the renderer is built — reload now to apply it (a ${override} in the address overrides it)`;
+  b.title = title;
   b.style.padding = '2px 7px';
   b.onclick = () => location.reload();
   const ctl = row.querySelector('.ctl');
@@ -62,6 +64,7 @@ function videoFields() {
     { t: 'check', k: 'shadows', label: 'shadows', value: shadowsOn() },
     ...(shadowsOn() ? [pick('shadowres', SHADOW_RES, shadowRes(), 'shadow resolution'), pick('casters', CASTER_CHOICES, getCasterCeiling(), 'shadow casters'),
       { t: 'check', k: 'myshadow', label: 'my body casts a real shadow', value: myShadowPref() }] : []),
+    pick('aniso', ANISO_LEVELS, storedAnisotropy(), 'texture filtering (on reload)'),
     pick('particles', PARTICLE_TIERS, getParticleTier(), 'particles'),
     pick('foliage', FOLIAGE_MODES, getFoliageMode(), 'textured transparency'),
     pick('detail', Object.keys(AVATAR_DETAILS), getAvatarDetail(), 'avatar detail'),
@@ -76,6 +79,7 @@ function videoDispatch(k, v) {
   else if (k === 'shadowres') setShadowRes(+v);
   else if (k === 'casters') setCasterCeiling(+v);
   else if (k === 'myshadow') setMyShadowPref(!!v);
+  else if (k === 'aniso') setAnisotropy(+v);
   else if (k === 'particles') setParticleTier(v);
   else if (k === 'foliage') setFoliageMode(v);
   else if (k === 'detail') setAvatarDetail(v);
@@ -110,7 +114,7 @@ export function initVideoPanel() {
       rpref,
       (val, row) => {
         if (val === 'auto') lsDel(PREF_BACKEND); else lsSet(PREF_BACKEND, val);
-        needsReload(row, '?webgl=1 or ?webgpu=1');
+        needsReload(row, builtWith('?webgl=1 or ?webgpu=1'));
         const w = row.querySelector('.rwarn'); if (w) w.remove();
         if (val === 'webgpu' && headsetSeen && !WEBGPU_XR) {
           const warn = document.createElement('div'); warn.className = 'note rwarn';
@@ -152,6 +156,15 @@ export function initVideoPanel() {
     body.appendChild(castRow);
     body.appendChild(meRow);
 
+    body.appendChild(selectRow('texture filtering',
+      'Keeps textures sharp when you see a surface at a slant, such as a long wall or a floor. This setting covers the textures of models, pictures, grass, shrubs, signs and VR panels, though grass, shrubs, signs and VR panels stop at 4×. A higher level costs a little more GPU work, and the default is 4×. A change applies when you reload the page. The terrain ground, the sky and particles keep their own level.',
+      ANISO_LEVELS.map((v) => [v, `${v}×`]), storedAnisotropy(),
+      (v, row) => {
+        setAnisotropy(+v);
+        needsReload(row, 'Reload the page so that textures take the new level.');
+        flashHint(`texture filtering: ${v}× (on reload)`);
+      }));
+
     body.appendChild(selectRow('particles',
       'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.',
       PARTICLE_TIERS.map((v) => [v, v]), getParticleTier(),
@@ -171,7 +184,7 @@ export function initVideoPanel() {
     body.appendChild(checkRow('antialiasing',
       '4× MSAA smooths edges; off measured about +10 fps on a 2× screen (core.js §22n). Set when the renderer is built, so it applies on reload'
         + (CONFIG.params.has('msaa') ? ' (this page’s ?msaa= overrides it until you drop it from the address).' : '.'),
-      msaaOn, (on, row) => { lsSet(PREF_MSAA, on ? '1' : '0'); needsReload(row, '?msaa='); }));
+      msaaOn, (on, row) => { lsSet(PREF_MSAA, on ? '1' : '0'); needsReload(row, builtWith('?msaa=')); }));
   }, { id: 'video', host: 'settings' });
   makeSection('🛡 safety', (body) => {
     if (body.dataset.init) return;

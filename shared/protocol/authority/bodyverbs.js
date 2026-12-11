@@ -14,7 +14,7 @@ import { delOp, lockedC, scratch, setOp } from "./storage.js";
 import { ancestors, descendants, localFrom, qYaw, worldT } from "./math.js";
 import { familyOf, groundOf, groundReady, hitsIx, near, supportBelow, supportUnder, objectAabb, objectSurfsIx } from "./spatial.js";
 import { objectIn } from "../objects.js";
-import { admits, lastSetterOf, lockStrength, may, roleOf } from "./rights.js";
+import { admits, lastSetterOf, lockStrength, may, roleOf, youHold } from "./rights.js";
 import { whoWords } from "../roles.js";
 import { BODY_VERBS, bodyGate, farFrom, forgetReaches, noteBlastRefusals } from "./bodyconsent.js";
 import { thingSaid } from "./blueprints.js";
@@ -104,7 +104,7 @@ const EMBODIED_VERBS = {
     const g = grabOf(e.c);
     if (!g) refuse("not-grabbable", `${a.id} isn't something you can pick up`, `a builder can make it so: set {id: '${a.id}', component: 'grabbable', value: {}} (anyone may; {who: 'builder'} for builders only)`);
     if (!g.enabled) refuse("not-grabbable", `${a.id} can't be picked up now (its grabbable.enabled is false)`, "a builder can turn it back on: set {id, component: 'grabbable', value: {…, enabled: true}}");
-    const need = g.who; const role = roleOf(st, actor); if (!admits(st, actor, need)) refuse("rights", `only ${whoWords(need)} may pick up ${a.id}`, `ask someone who can, or ask the owner to set ${g.source}.who: 'member'`);
+    const need = g.who; const role = roleOf(st, actor); if (!admits(st, actor, need)) refuse("rights", `only ${whoWords(need)} may pick up ${a.id}`, `ask someone who can, or ask the owner to set ${g.source}.who: 'basic'`);
     if (held && !g.steal && !R.isOwner(role)) refuse("held", `${said(held.by)} is holding ${a.id}, and it can't be taken from a hand (grabbable.steal is false)`, "wait till they let go (an owner may take it)");
     for (const k of [a.id, ...ancestors(st, a.id)]) if (lockedC(st.entities[k]?.c)) refuse("locked", `${k === a.id ? `${a.id} is locked` : `${a.id} is attached to ${k}, which is locked`}, so it can't be picked up`, unlockFix(w, st, k), { lock: k });
     occupiedRefuse(w, st, a.id, actor, "picked up");
@@ -180,7 +180,7 @@ const EMBODIED_VERBS = {
     const facts = () => ({ handled: h.handled });
     if (a.pos !== undefined) { if (!Array.isArray(a.pos) || a.pos.length !== 3 || a.pos.some((n) => !Number.isFinite(n))) refuse("shape", "put takes pos: [x, y, z] (or nothing: straight down)", "");
       const d0 = dist(gripPoint(me), a.pos); if (d0 > REACH) refuse("out-of-reach", `that's ${r3(d0)} m from you; you can reach ${REACH} m`, "move closer first"); }
-    { const role = roleOf(st, actor); if (g && !admits(st, actor, g.who)) refuse("rights", `only ${whoWords(g.who)} may move ${a.id} by hand; you are ${role}`, `ask the owner to set ${g.source}.who`); }
+    { const role = roleOf(st, actor); if (g && !admits(st, actor, g.who)) refuse("rights", `only ${whoWords(g.who)} may move ${a.id} by hand; ${youHold(st, actor)}`, `ask the owner to set ${g.source}.who`); }
     if (g?.release === "return" && g.home) {
       const ret = returnPlan(w, st, a.id, g);
       if (ret.plan) admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ret.plan.ops);
@@ -253,7 +253,7 @@ const EMBODIED_VERBS = {
     const spec = flyingWorld(st);
     const ph = e.c.physics;
     if (ph?.kind !== "dynamic") refuse("not-dynamic", `${a.id} isn't something you can punt`, `a builder can make it so: set {id: '${a.id}', component: 'physics', value: {kind: 'dynamic'}}`);
-    const need = ph.who ?? DEFAULT_WHO; if (!admits(st, actor, need)) refuse("rights", `only ${whoWords(need)} may punt ${a.id}`, "ask the owner to set physics.who: 'member'");
+    const need = ph.who ?? DEFAULT_WHO; if (!admits(st, actor, need)) refuse("rights", `only ${whoWords(need)} may punt ${a.id}`, "ask the owner to set physics.who: 'basic'");
     for (const k of [a.id, ...ancestors(st, a.id)]) if (lockedC(st.entities[k]?.c)) refuse("locked", `${k === a.id ? `${a.id} is locked` : `${a.id} is attached to ${k}, which is locked`}, so it can't be punted`, unlockFix(w, st, k), { lock: k });
     const held = w.presence.holds[a.id]; if (held) refuse("held", `${said(held.by)} is holding ${a.id}`, "grab it to take it (the latest grab wins), or wait till they let go");
     occupiedRefuse(w, st, a.id, actor, "punted");
@@ -280,7 +280,7 @@ const EMBODIED_VERBS = {
   force(w, actor, a) {
     if (!Array.isArray(a.at) || a.at.length !== 3 || a.at.some((n) => !Number.isFinite(n))) refuse("shape", "force needs at: [x, y, z]", `force {at: [x, y, z], radius?: ${BLAST.radius.min}–${BLAST.radius.max} m (${BLAST.radius.dflt}), power?: ${BLAST.power.min}–${BLAST.power.max} m/s (${BLAST.power.dflt})}`);
     const st = w.state();
-    if (!admits(st, actor, "builder")) refuse("rights", `only ${whoWords("builder")} may set off a blast; you are ${roleOf(st, actor)}`, "ask a builder to, or the owner for a builder's role");
+    if (!admits(st, actor, "builder")) refuse("rights", `only ${whoWords("builder")} may set off a blast; ${youHold(st, actor)}`, "ask a builder to, or the owner for a builder's role");
     const { radius, power } = blastArgs(a.radius, a.power);
     if (radius === null || power === null) refuse("shape", "radius and power are numbers", `radius ${BLAST.radius.min}–${BLAST.radius.max} m, power ${BLAST.power.min}–${BLAST.power.max} m/s`);
     const notes = [["radius", radius], ["power", power]].filter(([k, v]) => a[k] !== undefined && a[k] !== v).map(([k, v]) => ({ field: k, sent: a[k], kept: v, why: `held to ${BLAST[k].min}–${BLAST[k].max}` }));

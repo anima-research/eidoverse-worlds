@@ -2,6 +2,7 @@ import { emptyState as v1Empty, foldEntry } from "./fold.js";
 import { featureOfOp, NEW_WORLD_FEATURES } from "../../shared/protocol/features.js";
 import { emptyState as v4Empty, applyInPlace, opsOf, worldIdOf, DIALECT, VERSION } from "../../shared/protocol/fold.js";
 import { unNegZero } from "../../shared/protocol/round.js";
+import { canonRoles } from "../../shared/protocol/old-roles.js";
 import { encRaw as enc, encNameRaw as encName, dec, partSlot } from "../../shared/protocol/names.js";
 import { motionType } from "./shapes.js";
 import { qNorm, qRotate } from "../../shared/rot.js";
@@ -89,11 +90,11 @@ function newReactions(rx) {
   return out;
 }
 
-export const TRANSLATOR = "eidoverse/translate-v1@52";
+export const TRANSLATOR = "eidoverse/translate-v1@53";
 /** The version number in a translator name ("eidoverse/translate-v1@20" → 20), or NaN. Compare numbers, never a regex
  *  of version digits: `@(1[4-9])` quietly stopped matching at @20 and broke four suites (10-22). */
 export const translatorVersion = (name) => { const m = /@(\d+)$/.exec(String(name ?? "")); return m ? Number(m[1]) : NaN; };
-export const TRANSLATOR_SIM = "eidoverse/translate-v1@52";
+export const TRANSLATOR_SIM = "eidoverse/translate-v1@53";
 export const LAB_DOOR_KEY = "ed25519:rRoIPhqlc8rDxC1GZlfHOe1IBJYWQ8MDNg9QuZzMsic";
 const b64url = (bytes) => { let s = ""; for (const x of bytes) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 export function translatedGenesis(oldEntries, { key = LAB_DOOR_KEY, operator = key, nonce, provenance } = {}) {
@@ -113,7 +114,7 @@ export const DROPPED = {
   "recentChat / chatTotal": "the chat window: a reader of `say` entries does this in v4, not world state",
   "sky.by / sky.seq": "who set the sky (a display name) and at which seq, echoed into the value (and its forecast's): derived, and a person's name inside a value; the log says who set the sky (round-2 R8)",
   "placer": "who placed it: a view over the log in v4 (L2: no stored derived values); the old value survives in the old entry",
-  "roles.<person> spectator / none": "there is no rung below member (@17, R 10-21): the grant is carried as @world imported-roles:<id> as it was, and the person holds the world's newcomer role; v1's visitor is written member; in an owned world a `none` is also written @world imported-bans:<id>, so the door keeps them out (@36)",
+  "roles.<person> spectator / none": "there is no rung below the basic role (@17, R 10-21): the grant is carried as @world imported-roles:<id> as it was, and the person holds the world's newcomer role; v1's visitor and member are written basic (@52); in an owned world a `none` is also written @world imported-bans:<id>, so the door keeps them out (@36)",
   "roles['*']": "becomes @world `default-role` (the declared role for anyone not named); '*' is not an identity (§2.3); a `*` of none / spectator (upstream world access) becomes @world `access` {join: listed (, watch: anyone)}",
   "comp.guard": "merged into `lock` (PROTOCOL-v4 §5, R 19:58): a truthy guard becomes lock {rank: 'builder'} (@12; was true), which binds everyone (the placer too) and any builder may lift; the guard's authorship protection is dropped by design. stats.guards counts the things this happened to, so the world's owners can be told",
   "roles.<person>.caption": "a v1 caption deed (to caption one thing while it is the incarnation the deed was granted for) becomes the person's place in that thing's captioners {ids}; a deed on a timed grant, or for a thing replaced or gone, stays carried in imported:roles:<id> (captioners has no end)",
@@ -594,8 +595,8 @@ export function mainRights(st) {
   const roles = st?.roles ?? {}, owned = ownedIn(st);
   const DOOR_OF = { none: { join: "listed" }, spectator: { join: "listed", watch: "anyone" } };
   const world = {}, notes = [], star = roles["*"];
-  if (owned && DOOR_OF[star?.role]) { world.access = { ...DOOR_OF[star.role] }; const { role: _r, until: _u, ...rest } = toCan(star); if (Object.keys(rest).length) world["default-role"] = { role: "member", ...rest }; }
-  else if (owned) { const { until: _u, ...dr } = toCan(star && typeof star === "object" && !DOOR_OF[star.role] ? star : { role: "builder" }) ?? {}; const role = dr.role === "visitor" ? "member" : dr.role;
+  if (owned && DOOR_OF[star?.role]) { world.access = { ...DOOR_OF[star.role] }; const { role: _r, until: _u, ...rest } = toCan(star); if (Object.keys(rest).length) world["default-role"] = { role: "basic", ...rest }; }
+  else if (owned) { const { until: _u, ...dr } = toCan(star && typeof star === "object" && !DOOR_OF[star.role] ? star : { role: "builder" }) ?? {}; const role = dr.role === "visitor" || dr.role === "member" ? "basic" : dr.role;
     world["default-role"] = { ...dr, role, ...(role && role !== "owner" ? { guests: role } : {}) };
     if (dr.can && Object.keys(dr.can).length) notes.push(`main let guests (no account) ${Object.keys(dr.can).join(" and ")} here too; this protocol's default-role.can reaches people with an account only`); }
   else { world["default-role"] = { role: "builder", guests: "builder" }; world["role-defs"] = { builder: { can: { generate: true } } };
@@ -604,7 +605,7 @@ export function mainRights(st) {
     if (DOOR_OF[star?.role]) notes.push(`main ignored '*' ${star.role} while the world had no owner (everyone came in): no access is written`);
     else if (star) notes.push(`main ignored '*' while the world had no owner: it is not written`); }
   const dr = world["default-role"];
-  return { world, report: { owned, newcomers: dr?.role ?? "member", guests: world.access ? "listed only" : dr?.guests ?? "member", ...(world.access ? { access: world.access } : {}), notes } };
+  return { world, report: { owned, newcomers: dr?.role ?? "basic", guests: world.access ? "listed only" : dr?.guests ?? "basic", ...(world.access ? { access: world.access } : {}), notes } };
 }
 export function project(st, seen = null, who = null, ns = NAMESPACE, content = null, col = null) {
   const effects = col?.effects, adjust = (id, component, field, was, now, why) => col?.adjusted?.set(`${id}\0${component}\0${field}`, { id, component, field, was: brief(was), now: brief(now), why });
@@ -679,7 +680,7 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
         const { caption: _c, ...rest } = r; r = rest; }
       if (r?.role === "none" && !open) w[`imported-bans:${id}`] ??= { reason: "main's role none kept this person out", ...(Number.isSafeInteger(r.until) ? { until: r.until } : {}) };
       if (r && (r.role === "spectator" || r.role === "none")) w[`imported-roles:${id}`] = r;
-      else w[`roles:${id}`] = r && open && (r.role === undefined || r.role === "visitor" || r.role === "member") ? { ...r, role: "builder" } : r && r.role === "visitor" ? { ...r, role: "member" } : r; }
+      else w[`roles:${id}`] = r && open && (r.role === undefined || r.role === "visitor" || r.role === "member") ? { ...r, role: "builder" } : r && (r.role === "visitor" || r.role === "member") ? { ...r, role: "basic" } : r; }
   }
   const unby = (v) => (!v || typeof v !== "object" || Array.isArray(v) || !isAccountName(v.by) ? v
     : who ? { ...v, by: who(v.by, {}) } : (({ by: _b, ...rest }) => rest)(v));
@@ -700,7 +701,7 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
   out["@world"] = repairWorld(w).c;
   for (const c of Object.values(out)) for (const [k, v] of Object.entries(c)) { const x = withoutAccounts(v); if (x !== v) c[k] = x; }
   for (const [id, c] of Object.entries(out)) { splitUnknown(c, col?.unknown && ((k, fields) => col.unknown.push({ component: k, id: dec(id) ?? id, fields, as: `${id} ${keyed("imported", k)}` }))); namespaceUnknown(c, ns); }
-  for (const [id, c] of Object.entries(out)) { unscalePivot(id, c, adjust); toSpec(id, c, adjust); }
+  for (const [id, c] of Object.entries(out)) { unscalePivot(id, c, adjust); toSpec(id, c, adjust); for (const [k, v] of Object.entries(c)) c[k] = canonRoles(id, k, v); }
   for (const [id, c] of Object.entries(out)) if (id !== "@world") c["object-root"] = {};   // every old thing is an object of its own (objects.js)
   return clone(out);
 }

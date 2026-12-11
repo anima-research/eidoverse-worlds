@@ -201,8 +201,8 @@ const described = (W_, label) => Object.values(W_.w.log.live.state().entities).s
 // opens. Each row is refused with its code and words, and nothing is written under any identity; the control writes.
 const WAITED = [
   { id: "T4", what: "banned (the door)", code: "superseded", reason: /door/, while: (X, t) => ok(ownerDo(X, "ban", { who: t.c.actorId, reason: "test" })?.ok === true, "(T4 setup) the owner bans the asker while its request waits") },
-  { id: "T4b", what: "re-roled (a member made a builder: admitted under the old role, never silently promoted)", asker: "bea", verb: "create", code: "superseded", reason: /role/,
-    setup: (X, who) => ok(ownerDo(X, "set", { id: "@world", component: `roles:${who}`, value: { role: "member" } })?.ok === true, "(T4b setup) the asker starts a member"),
+  { id: "T4b", what: "re-roled (a basic-role participant made a builder: admitted under the old role, never silently promoted)", asker: "bea", verb: "create", code: "superseded", reason: /role/,
+    setup: (X, who) => ok(ownerDo(X, "set", { id: "@world", component: `roles:${who}`, value: { role: "basic" } })?.ok === true, "(T4b setup) the asker starts with the basic role"),
     while: (X, t) => ok(ownerDo(X, "set", { id: "@world", component: `roles:${t.c.actorId}`, value: { role: "builder" } })?.ok === true, "(T4b setup) the owner makes the asker a builder while its request waits") },
   { id: "T5", what: "the door closed (invite-only, the asker unlisted: the same decision as join)", code: "superseded", reason: /no-access/,
     while: (X) => ok(ownerDo(X, "set", { id: "@world", component: "access", value: { join: "listed" } })?.ok === true, "(T5 setup) the door becomes invite-only while the request waits") },

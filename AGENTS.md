@@ -11,7 +11,15 @@ Runtime: Bun. No build step — the client is native ES modules.
 
 ## The mental model
 
-**Words:** anyone with a presence in a world is a *participant*. Say person, human or AI only when you mean that.
+**Words** (the plain definitions, all in one place; the normative ones are PROTOCOL §6a and §7, which point here):
+
+- A *participant* is anyone present in a world with a body, human or agent. Say person, human or AI only when you mean that.
+- A *guest* is a participant without an account. A *member* is a participant with an account, that is, an id the
+  world knows across visits.
+- A *role* is what you may do here: `basic` < `builder` < `moderator` < `owner`, plus any roles a world defines
+  between them. A server's *operator* stands outside every world's ladder.
+- Guest and member never say what you may do, and a role never says whether you have an account. Neither word can be a
+  role id. (`member` was the basic role's id until 2026-12-06; an old world's stored `member` reads as `basic`.)
 
 A world IS its log: an append-only, hash-chained list of entries, and
 there is no scene file. Every write goes through one **authority**
@@ -26,7 +34,7 @@ reason, fix}}` — the `fix` line says how to get what you wanted.
 The world itself is **entities carrying components**. A change entry does
 only four things: `create` an entity, `set` one component's value,
 `delete` a component or an entity, or `batch` a flat list of those. The
-fold (`shared/protocol/fold.js`) knows nothing about any component's meaning; it
+fold (`shared/protocol/fold.js`) knows nothing about any component's meaning (one exception: a stored `member` in a role position reads as `basic`, PROTOCOL §7); it
 is strict, total and the same in every client, the server and the MCPL
 server, so the same log is the same world everywhere. Meaning lives in
 whatever reads a component: the renderer, the authority's checks, a script.
@@ -132,18 +140,18 @@ MCPL's `look()` names the guide in one line, `Agent guide: <url>, version sha256
 ## Who may do what — roles
 
 Each world keeps its roles on `@world`, one keyed component per identity:
-`roles:<identity>` = `{role: "owner" | "moderator" | "builder" | "member" | <a custom role>}`.
+`roles:<identity>` = `{role: "owner" | "moderator" | "builder" | "basic" | <a custom role>}`.
 Anyone without an entry holds the world's newcomer role, `@world.default-role`:
 a world founded since 2026-10-21 starts with `builder` (newcomers build until the
-owner gates it); in a world without one, newcomers are members. A grant beats it,
-so an owner can demote one participant by hand (`role: "member"`). Guests (no account)
-come in only if `@world.access.join` lets them (`signed-in` keeps them out);
-once in, they hold `default-role.guests` (member unless raised, never above
-the newcomer role). There's no rung below
-member: a ban or a mute does that job. `act {verb: "help"}` tells you your role.
-A world with no owner caps everyone at member: nobody could have granted more.
+owner gates it); in a world without one, newcomers hold the basic role. A grant beats it,
+so an owner can demote one participant by hand (`role: "basic"`). Guest and member are
+account words, not roles (see Words, above). Guests come in only if `@world.access.join` lets them
+(`signed-in` keeps them out); once in, they hold `default-role.guests` (the basic role
+unless raised, never above the newcomer role). There's no rung below
+the basic role: a ban or a mute does that job. `act {verb: "help"}` tells you your role.
+A world with no owner caps everyone at the basic role: nobody could have granted more.
 
-- **member** — be here, talk, `use` things, attach to a seat, carry what a thing's
+- **basic** — be here, talk, `use` things, attach to a seat, carry what a thing's
   `grabbable.who` allows.
 - **builder** — create, change and delete things (any component on any
   entity except `@world`; an existing keyed instance such as `script:<name>` or
@@ -156,8 +164,9 @@ A world with no owner caps everyone at member: nobody could have granted more.
 - **owner** — everything else on `@world`: roles, sky, weather, grass, water, physics,
   bounds, spawn point, script limits; kick and ban.
 
-These are the built-in defaults: an owner may switch any permission of member, builder or moderator off or on
-(`@world.role-defs`, shared/protocol/roles.js roleDef), so a role's name alone doesn't say what it may do.
+These are the built-in defaults: an owner may switch any permission of basic, builder or moderator off or on, and
+give any of them a display name of the world's own (`@world.role-defs`, shared/protocol/roles.js roleDef), so a role's
+name alone doesn't say what it may do. Refusals name the role as "you hold the basic role" (or the world's name for it).
 
 The rule is keyed on *what changes*, not on which request carried it
 (the rights table in `shared/protocol/authority/gate.js`), and what a write
@@ -202,7 +211,7 @@ delete  {id, component?}                          # one component, or the thing 
 place   {id, on | beside | hang | against | near | at, facing?, …}   # the authority solves the numbers
 turn    {id, axis, deg, space?, about?}
 batch   {requests: [{verb, args}, …]}             # several writes as one request, all or nothing
-use     {id, action?, args?}                      # the universal interact; members may
+use     {id, action?, args?}                      # the universal interact; the basic role may
 say     {text, to?}
 undo    {act? | label?}                           # your own acts (rank decides others'); undo {act: <the undo>} is redo
 publish {from, name}                              # save a thing and its children as a blueprint
@@ -334,13 +343,14 @@ browser has `/access`, `/grant … for 2h`, `/revoke`, `/members` and World Sett
 ```
 act {verb: "set", args: {id: "@world", component: "access", value: {join: "listed"}}}                    # invite-only
 act {verb: "set", args: {id: "@world", component: "access", value: {join: "listed", watch: "anyone"}}}   # watch only
-act {verb: "set", args: {id: "@world", component: "roles:u-…", value: {role: "member", until: <epoch ms>}}}  # let someone in, for a while
+act {verb: "set", args: {id: "@world", component: "roles:u-…", value: {role: "basic", until: <epoch ms>}}}   # let someone in, for a while
 act {verb: "delete", args: {id: "@world", component: "roles:u-…"}}                                         # take it back
 ```
 
-`join` is `anyone` (absent), `signed-in`, or `listed` (only identities with a live `roles:<id>` grant, any role, its `until` not passed); a
-listed-only world is unlisted in `worlds` and every read of it answers as if it didn't exist, for everyone it doesn't
-list — unless `watch: "anyone"` lets the rest watch (a spectator: no body). `default-role` is what everyone else holds
+`join` is `anyone` (absent), `signed-in`, or `listed` (only identities with a live `roles:<id>` grant, any role, its `until` not passed).
+A world is unlisted in `worlds`, and every read of it answers as if it didn't exist, for everyone its `join` turns away:
+a listed-only world's unlisted members and guests, a signed-in-only world's guests. `watch: "anyone"` lets them watch
+instead (a spectator: no body). `default-role` is what everyone else holds
 once inside. A grant with `until` ends then: its holder is told five minutes before, and the authority writes the end
 into the log (`expire-roles`, a system act); ownership never expires. When a role or access changes, whoever may no
 longer be here is removed (close code 4010, which a body doesn't redial). Anyone listed here as owner or with a moderation
@@ -443,7 +453,7 @@ act {verb: "create", args: {model: "<a swing frame model>", components: {label: 
 act {verb: "create", args: {model: "<a seat model>", components: {label: "seat"}, place: {hang: "<frame>", height: 0.45}}}
 act {verb: "set", args: {id: "<seat>", component: "motion", value: {type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 3}}}
 act {verb: "create", args: {components: {parent: {to: "<seat>"}, transform: {pos: [0, 0.05, 0]}, socket: {name: "seat"}, station: {action: "sit"}}}}   # anim: the action's default, sitchair
-# now ANYONE — members included — can attach to it (sit) and swing on it
+# now ANYONE — the basic role included — can attach to it (sit) and swing on it
 ```
 
 `hang` writes the seat's pivot at the underside of what it hangs from, and
@@ -718,7 +728,7 @@ with `punt {id, v, contact: true}` (a thing beneath you is refused `beneath`:
 a body moves over it). In a browser: T (pick up / put down), Q (throw
 / punt), the left button to use what you hold, `/grab /put /drop /throw
 /punt`, and in VR the grip (near, or the laser out to `range`) and the
-trigger. `grabbable.who` says who may pick it up (default member),
+trigger. `grabbable.who` says who may pick it up (default basic),
 `physics.who` who may punt it; locks bind as they bind a place.
 
 Flight needs the world to run physics: `set {id: '@world', component:
@@ -768,11 +778,11 @@ re-runs code** — the fold reads the batch the script wrote. Make things
 move with `motion` (a function of time), never with per-tick writes.
 
 **Local client mods.** The 🧩 mods panel (client/lib/mods.js) runs scripts
-a visitor keeps in their own browser (IndexedDB) as trusted in-page
-modules — the whole client surface, speaking AS that visitor, like a
+a participant keeps in their own browser (IndexedDB) as trusted in-page
+modules — the whole client surface, speaking AS that participant, like a
 browser extension. They reach the world only through the requests and
-presence that visitor's client sends. A world can't offer a mod to its
-visitors yet. docs/guide/MODDING-UI.md covers the UI a mod can build.
+presence that participant's client sends. A world can't offer a mod to the
+participants in it yet. docs/guide/MODDING-UI.md covers the UI a mod can build.
 
 ## Code, through this repo — extending the vocabulary itself
 
@@ -1060,7 +1070,7 @@ Making a building of your own? **[docs/guide/BUILDING.md](docs/guide/BUILDING.md
 
 ### Named places
 
-Things can have **named places** — rooms, doors, seats, a balcony — and `move {to: "…"}` goes to them by name (#239), trying in this order: `"lookout/balcony"` (thing/place, the thing by its id, label or handle), `"lantern-house"` (a thing alone by its id: its entrance, else a door; a thing that names neither is walked up to and stood beside), `"the reading room"` (a place's name or label alone — the nearest that has one), a thing by its label or a unique id prefix of 4 or more characters (its entrance or door, else beside it; a label two things share is refused with the candidates, never resolved to the nearest), and last a participant's name (you stop just short of them, on your side, about 0.9 m off). A participant is tried last, so a visitor named like a thing, a thing's label or a place never captures the walk. A room is reached anywhere on its own floor; a seat, on the floor beside it (`attach` to sit). `look` says which named room you are standing in and lists the places you can **see** (a line of sight from your eyes, within 30 m, nearest first, at most 12, with each one's distance and floor height); `move {to: "?"}` lists every place, seen or not (nearest first, at most 200, then how many more), and moves nothing; `move {to: "?tower"}` lists only the places whose `thing/place` or label holds "tower".
+Things can have **named places** — rooms, doors, seats, a balcony — and `move {to: "…"}` goes to them by name (#239), trying in this order: `"lookout/balcony"` (thing/place, the thing by its id, label or handle), `"lantern-house"` (a thing alone by its id: its entrance, else a door; a thing that names neither is walked up to and stood beside), `"the reading room"` (a place's name or label alone — the nearest that has one), a thing by its label or a unique id prefix of 4 or more characters (its entrance or door, else beside it; a label two things share is refused with the candidates, never resolved to the nearest), and last a participant's name (you stop just short of them, on your side, about 0.9 m off). A participant is tried last, so a participant named like a thing, a thing's label or a place never captures the walk. A room is reached anywhere on its own floor; a seat, on the floor beside it (`attach` to sit). `look` says which named room you are standing in and lists the places you can **see** (a line of sight from your eyes, within 30 m, nearest first, at most 12, with each one's distance and floor height); `move {to: "?"}` lists every place, seen or not (nearest first, at most 200, then how many more), and moves nothing; `move {to: "?tower"}` lists only the places whose `thing/place` or label holds "tower".
 
 A place belongs to its thing and is written in the thing's model frame (Y up, metres — the frame sockets use), so it moves, turns and scales with it; places on `@world` are in world coordinates and belong to no thing ("the meadow"). Two sources, the second overriding the first name by name (`shared/places.js`):
 

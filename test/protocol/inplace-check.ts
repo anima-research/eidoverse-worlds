@@ -216,7 +216,7 @@ const srv1 = runs("IP2", "IP27", "IP27c") ? await boot("boot1", WITH_OP) : null;
 await tool(["found", "current", "--owner", "Ann"]);
 if (runs("IP2")) { const v = [await rawJoin(srv1.port, "porch"), await rawJoin(srv1.port, "nowhere")], op = await rawJoin(srv1.port, "porch", "Opal", OP_SID);
   ok(v[0] === v[1] && /"code":"world-unavailable"/.test(v[0]) && /^close 4005 world-unavailable$/m.test(v[0]) && /old-format world "porch"/.test(fs.readFileSync(srv1.log, "utf8")),
-    "IP2 setup: before the translation, the running server flags \"porch\" at boot, and a visitor's join is byte-identical to a missing world's (world-unavailable, F23)", v);
+    "IP2 setup: before the translation, the running server flags \"porch\" at boot, and a participant's join is byte-identical to a missing world's (world-unavailable, F23)", v);
   ok(/older version of Eidoverse/.test(op) && /"code":"old-format"/.test(op) && /^close 4005 old-format world$/m.test(op), "IP2 F23 …while the operator is told it is an old-format world, in plain words with its structured reason", op); }
 // IP27 (wire half): a browser-like joiner that doesn't say replica (not a native session) is told to reload or update
 if (runs("IP27", "IP27c")) { const ws = new WebSocket(`ws://127.0.0.1:${srv1.port}/ws`); const msgs: any[] = []; ws.onmessage = (ev) => msgs.push(JSON.parse(String(ev.data)));
@@ -488,7 +488,7 @@ if (runs("IP2")) { const live = await joinAs(srv1.port, "porch");
   const bootLog = fs.readFileSync(srv2.log, "utf8");
   ok(!/old-format world "porch"/.test(bootLog) && /old-format world "waiting"/.test(bootLog), "IP2 at a fresh boot the translated world isn't flagged as old-format (the waiting one is)", bootLog.split("\n").filter((l) => /old-format|need translating/.test(l)));
   const j = await joinAs(srv2.port, "porch");
-  ok(j.snap && !j.err, "IP2 …and a visitor joining \"porch\" after the fresh boot is served it", j.types);
+  ok(j.snap && !j.err, "IP2 …and a participant joining \"porch\" after the fresh boot is served it", j.types);
   srv2.proc.kill(); await sleep(200); }
 
 // ================= IP4: re-running refuses, and changes nothing =================

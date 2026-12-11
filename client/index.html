@@ -2187,7 +2187,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 // byte-for-byte the one net would send; any mismatch closes it unadopted.
 // Inline rather than a file: a separate script would cost a blocking fetch
 // on exactly the RTT this exists to save. Eligibility is the common
-// returning-resident path only — first-run visitors get the door first,
+// returning-resident path only — first-run participants get the door first,
 // spectators/renderers take the normal path, ?earlysock=0 disables.
 (() => {
   try {
@@ -2349,7 +2349,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
       if (stored === '1' || stored === '0') return { lite: stored === '1', why: 'saved' };
       // 4. No rendering API at all. Not a heuristic — a fact.
       if (!gpuApi) return { lite: true, why: 'no-gpu' };
-      // 4b. A PHONE OR TABLET STARTS IN LITE: a phone visitor would rather start in chat than watch
+      // 4b. A PHONE OR TABLET STARTS IN LITE: someone on a phone would rather start in chat than watch
       //     the world crash, and the ∃ logo there ("Tap the ∃ to load the full 3D world") is one press,
       //     saved per device (3) so it isn't asked again; a saved "3D" that then dies is caught by (2),
       //     once. Desktops and headsets start full.
@@ -2613,7 +2613,7 @@ html.lite #lite-action-host #hud.emark svg { width: 30px; height: 30px; }   /* m
 
 #lite-banner .cn-btns button { min-height: 44px; font-size: 15px; }
 
-/* The key door. A first-time key-gated visitor has no other way in, and the full
+/* The key door. A first-time key-gated participant has no other way in, and the full
    client is not an option for the device this exists for. */
 #lite-door {
   position: fixed; inset: 0; z-index: 90;
