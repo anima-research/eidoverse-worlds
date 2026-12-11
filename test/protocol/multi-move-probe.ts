@@ -1298,14 +1298,17 @@ try {
     // (the crate's own mesh, wherever it hangs: the root, its model gone to a body part, draws a stand-in cube at its origin)
     const drawnAt = () => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const m = w.entities.get('mm-box')?.getObjectByName('Crate_LP');
       return m ? new c.THREE.Box3().setFromObject(m, true).getCenter(new c.THREE.Vector3()).toArray() : null; })`);
-    const undoTo = async (B: any) => { await undo(); await waitDisk(() => near(pose("mm-box"), B, 0.001)); await onRecord("mm-box"); await frames(3); };
+    // the crate's model loads on its own clock (models.js scheduleLoad) after a set-origin or its undo, and caughtUp fences
+    // only the replica: wait until it is drawn at all, never until it is where a row wants it, so a wrong place still fails
+    const drawnNow = () => tryUntil("the crate is drawn (its model loaded)", () => drawnAt(), { ms: 8000 });
+    const undoTo = async (B: any) => { await undo(); await waitDisk(() => near(pose("mm-box"), B, 0.001)); await onRecord("mm-box"); await frames(3); await drawnNow(); };
     const pivotDrag = async () => { await page(`(await import('/lib/edit/selection.js')).set(['mm-box']); (await import('/lib/edit/build.js')).setTool('pivot'); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box' && globalThis.__gizmo?.().mode === 'translate'`);
       await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(2); return on; };
     let O_ctrl: any = null;
-    { const B0 = pose("mm-box"), D0 = await drawnAt(), n0 = myActs().length;
+    { const B0 = pose("mm-box"), D0 = await drawnNow(), n0 = myActs().length;
       const on = await pivotDrag(); await gizmoUp(); await waitDisk(() => myActs().length === n0 + 1, 4000); await frames(3); await caughtUp(); O_ctrl = pose("mm-box");
-      let D1: any = null; await tryUntil("the box is drawn after its origin moved", async () => { D1 = await drawnAt(); return near(D1, D0, 0.005) || null; }, { ms: 4000 });
+      const D1 = await drawnNow();
       check("MM30 (setup) a control: an untouched pivot-tool drag of the box, with no question open, moves its origin (one write), and the box is drawn where it was",
         on && myActs().length === n0 + 1 && !near(O_ctrl, B0, 0.001) && near(D1, D0, 0.005), { on, acts: actsSince(n0), origin: O_ctrl, B0, drawn: D1, D0 });
       await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
@@ -1314,7 +1317,7 @@ try {
       const lk = atP && await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-tbl', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-tbl']?.c?.lock === true)`);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
-      const B0 = pose("mm-box"), T0 = pose("mm-tbl"), D0 = await drawnAt(), n0 = myActs().length;
+      const B0 = pose("mm-box"), T0 = pose("mm-tbl"), D0 = await drawnNow(), n0 = myActs().length;
       if (atP) await gesture(atP, [atP[0] + 30, atP[1] + 10]);
       const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
       const held = await localOf(["mm-box"]);
@@ -1326,9 +1329,9 @@ try {
       await frames(3); await caughtUp();
       // read while the pivot drag is still held: its release moves the origin from the log, so after it a box the cancel
       // failed to put back would be drawn right anyway
-      const Dh = await drawnAt(), tblL = (await localOf(["mm-tbl"]))?.[0];
+      const Dh = await drawnNow(), tblL = (await localOf(["mm-tbl"]))?.[0];
       await gizmoUp(); await waitDisk(() => myActs().length === n0 + 1, 4000); await frames(3); await caughtUp();
-      const D1 = await drawnAt();
+      const D1 = await drawnNow();
       check("MM30 a lock question cancelled during a pivot-tool drag of the box puts the box back as well as the table at once (the pivot drag holds nothing): the box is drawn where it was at the press, before the release and after it, the table where the log has it",
         near(Dh, D0, 0.005) && near(D1, D0, 0.005) && near(tblL, T0) && near(pose("mm-tbl"), T0), { held: Dh, released: D1, D0, tblL, T0, tblDisk: pose("mm-tbl") });
       const O1 = pose("mm-box");
