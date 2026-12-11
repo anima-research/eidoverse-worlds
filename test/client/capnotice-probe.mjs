@@ -185,7 +185,9 @@ try {
     stored = await tryUntil('the chip goes and the choice is stored', () => pg.evaluate(() => !document.getElementById('stchip-gpu-recovered')
       && JSON.parse(localStorage.getItem('ew-capnotice-dismissed') || '[]').includes('gpu-recovered')), { ms: 3000 });
   }
-  await lost('"don’t show again" removes the chip and remembers it (ew-capnotice-dismissed)', !!stored, stored === null ? 'no graphics-reset chip to click' : '', async () => stored === null && await gone());
+  // the reload's row needs this dismissal: no chip to dismiss (the page lost its device) takes that row too
+  const dismissedLost = stored === null && await gone();
+  await lost('"don’t show again" removes the chip and remembers it (ew-capnotice-dismissed)', !!stored, stored === null ? 'no graphics-reset chip to click' : '', async () => dismissedLost);
   await pg.evaluate(() => localStorage.setItem('probe-seed', '2'));
   await pg.reload({ waitUntil: 'domcontentloaded' });
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 120000 });
@@ -194,8 +196,10 @@ try {
   const reseeded = await tryUntil('capnotice read the second recovery', () => pg.evaluate(() => sessionStorage.getItem('probe-seeded') === '2' && sessionStorage.getItem('ew-gpu-recovered') === null), { ms: 15000 });
   await frames(pg);
   if (onWebGL) check('…across the reload the WebGL page shows no WebGL 2 chip', !(await chip(pg, 'webgl')));
-  // a loss before initCapNotice leaves the seeded reason untaken (takeGpuRecovered gives nothing once the loss fired)
-  await lost('…across a reload: a second recovery, seeded before it, shows no graphics chip', !!reseeded && !(await chip(pg, 'gpu-recovered')), JSON.stringify({ reseeded: reseeded ?? null, chip: await chip(pg, 'gpu-recovered') }), async () => !reseeded && await gone());
+  // it holds only after a real dismissal; n/a when there was none to make (dismissedLost), or a loss before initCapNotice left
+  // the seeded reason untaken (takeGpuRecovered gives nothing once the loss fired)
+  await lost('…across a reload: a second recovery, seeded before it, shows no graphics chip', !!stored && !!reseeded && !(await chip(pg, 'gpu-recovered')),
+    JSON.stringify({ stored: !!stored, reseeded: reseeded ?? null, chip: await chip(pg, 'gpu-recovered') }), async () => dismissedLost || (!reseeded && await gone()));
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;   // the headless GPU noise, dropped only once the device is gone
   check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
   await ctx.close();
