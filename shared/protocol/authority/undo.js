@@ -151,7 +151,7 @@ function buildUndo(ctx, a, w) {
   // every group is tried at once, so each thing is read where the whole undo puts it: a part beside its restored root, a
   // child object under its root's restored origin. A thing that would land on what someone placed since is set aside
   // with its family (what this undo also puts back above it), so no root comes back without its parts
-  const moves = (g) => g[0].op === "create" || (g.at(-1).op === "set" && ["transform", "parent"].includes(g.at(-1).comp));
+  const moves = (g) => { const o = g.at(-1); return g[0].op === "create" || (o.op === "set" && ["transform", "parent"].includes(o.comp)); };
   const trial = scratch(now, groups.flat()); const touched = new Set(groups.filter(moves).flatMap((g) => g.map((q) => q.id)));
   const famOf = (k) => { let at = k; for (let n = 0; n < 64; n++) { const up = trial.entities[at]?.c.parent?.to; if (typeof up !== "string" || !touched.has(up)) return at; at = up; } return at; };
   const aside = new Map();
