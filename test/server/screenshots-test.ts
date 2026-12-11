@@ -127,13 +127,14 @@ test("a world already served is never summoned to; a roamer busy elsewhere is no
   expect(roamer.messages.some((m) => m.type === "renderer-travel")).toBe(false);
   const other = await broker.request(b, "agentB", "first");      // its only roamer is mid-shot in a
   expect(other).toMatchObject({ ok: false, status: 503 });
-  expect(String((other as any).err)).toMatch(/no roaming renderer could come/);
+  // one thing the agent can act on, said once: none is available now (the door adds "try again in a while")
+  expect(String((other as any).err)).toBe("no renderer is available for this world right now: the operator's renderers may be busy or down");
   broker.receive(roamer.c, { id: roamer.messages.find((m) => m.type === "capture").id, dataUrl: png }); await busy;
 });
 test("no roamer: an explicit 503; an Unreal-only request is never summoned", async () => {
   const { broker, worldOf, join } = roamSetup();
   const w = worldOf("alone"); join(w, "agent");
-  expect(await broker.request(w, "agent")).toMatchObject({ ok: false, status: 503 });
+  expect(await broker.request(w, "agent")).toMatchObject({ ok: false, status: 503, err: "no renderer is available for this world right now: the operator's renderers may be busy or down" });
   const lobby = worldOf("lobby"); const roamer = join(lobby, "roam", { renderer: true, roam: true, spectator: true });
   expect(await broker.request(w, "agent", "first", "unreal")).toMatchObject({ ok: false, status: 503 });
   expect(roamer.messages.length).toBe(0);
