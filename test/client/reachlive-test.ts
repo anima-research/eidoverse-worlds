@@ -176,7 +176,7 @@ console.log("\nwith the body moving under it");
   }
   check(`the hand tracks while the torso turns and the body walks (${frames} frames, <0.1mm)`,
     worst < 1e-4, `worst ${(worst * 1000).toFixed(4)}mm`);
-  check("...and that actually exercised the moving case, on every rig (80 of its 120 frames unbound)", !ran.short(80).length, onEvery(ran.short(80)));
+  check("...and that actually exercised the moving case, on every rig (80 of its 120 frames unbound)", !ran.short(80).length, `${frames} frames${onEvery(ran.short(80))}`);
 }
 
 console.log("\nthe limits hold on live bones");
@@ -523,14 +523,14 @@ console.log("\ntouching with the palm, not the back of the hand");
   const mb = sumBefore / Math.max(1, tested), ma = sumAfter / Math.max(1, tested);
   console.log(`  ${tested} reaches: palm off-target ${mb.toFixed(0)}° -> ${ma.toFixed(0)}° mean, worst ${worstOff.toFixed(0)}° on ${worstRig}`);
   check(`the palm turns to face what it touches (mean ${mb.toFixed(0)}° -> ${ma.toFixed(0)}°)`, ma < mb / 2);
-  check('...and it ran on every rig (3 of its 6 turns)', !ran.short(3).length, onEvery(ran.short(3)));
+  check('...and it ran on every rig (3 of its 6 turns)', !ran.short(3).length, `${tested} reaches${onEvery(ran.short(3))}`);
 }
 
 console.log("\ncontinuity from frame to frame, through Avatar's own reach");
 {
   const at = (n: any) => n.getWorldPosition(new THREE.Vector3());
   let maxJump = 0, maxGap = 0, maxTwist = 0, flips = 0, maxWristStep = 0, maxWristAngle = 0;
-  const followed = perRig(), twisted = perRig();   // per rig: limb × reach runs whose hand followed the target; palm sweeps
+  const followed = perRig(), twisted = perRig(), turns: string[] = [];   // per rig: limb × reach runs whose hand followed the target; palm sweeps whose forearm turned past 90°
   for (const rig of good) {
     for (const limb of ['leftHand', 'rightHand']) for (const fraction of [0.6, 0.95, 0.995]) {
       const av = frameBody(rig), ch = av._measureChain(limb);
@@ -550,7 +550,7 @@ console.log("\ncontinuity from frame to frame, through Avatar's own reach");
     const front = (ch: any) => at(ch.nodes.upper).add(new THREE.Vector3(0, -0.1, (ch.L1 + ch.L2) * 0.6)).toArray();
     {
       const av = frameBody(rig), ch = av._measureChain('rightHand'), pos = front(ch);
-      let want = [0, 0, 1], last: any = null;
+      let want = [0, 0, 1], last: any = null, settled: any = null, turned = 0;   // how far the forearm turned from its settled pose
       av.setReach('rightHand', () => ({ pos, normal: want }));
       // the forearm the sweep turns about, measured once the reach has blended in (60 frames), not at rest
       for (let f = 0; f < 60; f++) frame(av, f);
@@ -562,9 +562,12 @@ console.log("\ncontinuity from frame to frame, through Avatar's own reach");
         av.nodes.chest.rotation.x = 0.02 * Math.sin(f / 9); av.root.updateMatrixWorld(true);
         av._applyReach(1 / 60, f * 1000 / 60); av.root.updateMatrixWorld(true);
         const q = ch.nodes.lower.quaternion.clone();
-        if (last && f > 60) { const d = q.angleTo(last) * 180 / Math.PI; maxTwist = Math.max(maxTwist, d); if (d > 20) flips++; twisted.took(rig); }
+        if (f === 60) settled = q;
+        if (last && f > 60) { const d = q.angleTo(last) * 180 / Math.PI; maxTwist = Math.max(maxTwist, d); if (d > 20) flips++; turned = Math.max(turned, q.angleTo(settled) * 180 / Math.PI); }
         last = q;
       }
+      if (turned > 90) twisted.took(rig);   // a forearm that never solved or never turned measures no flip
+      turns.push(`${rig.name} ${turned.toFixed(0)}°`);
     }
     {
       const av = frameBody(rig), ch = av._measureChain('rightHand'), pos = front(ch);
@@ -582,8 +585,8 @@ console.log("\ncontinuity from frame to frame, through Avatar's own reach");
   check(`lateral bend basis crossing does not snap the elbow (worst ${(maxJump * 1000).toFixed(2)}mm)`, maxJump < 0.005);
   check('continuity preserves the endpoint, and the hand followed the moving target on every rig (both hands, 3 reaches)',
     maxGap < 1e-4 && !followed.short(6).length, `${maxGap}${onEvery(followed.short(6))}`);
-  check(`palm twist turns through its antipode without a flip, on every rig (worst ${maxTwist.toFixed(1)}°/frame)`, maxTwist < 5 && flips === 0 && !twisted.short(200).length,
-    `${flips} flips${onEvery(twisted.short(200))}`);
+  check(`palm twist turns through its antipode without a flip, on every rig (worst ${maxTwist.toFixed(1)}°/frame)`, maxTwist < 5 && flips === 0 && !twisted.short().length,
+    `${flips} flips; forearm turned ${turns.join(", ")}`);
   check('wrist orientation changes stay bounded in time and range', maxWristStep < 3.01 && maxWristAngle < 50.01, `step ${maxWristStep.toFixed(2)}°, angle ${maxWristAngle.toFixed(1)}°`);
 }
 

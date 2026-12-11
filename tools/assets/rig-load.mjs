@@ -14,7 +14,8 @@ export { worldPositions };
 export const VRM_DIR = fileURLToPath(new URL('../../assets/opt/eidoverse/assets/vrms/', import.meta.url));
 
 /** The rigs the world's library serves straight (claude, the DEFAULT body, among them). A rig assets/opt also holds
- *  is listed here too, so [...rigs(), ...libraryRigs()] names it twice. suiteRigs() takes it; rigs() alone does not.
+ *  is listed here too, so [...rigs(), ...libraryRigs()] names it twice (rigNamed() in test/fixtures/reach-frame-fixture.ts
+ *  takes the first). suiteRigs() reads neither: it loads the committed skeleton fixtures.
  *  [] when the library is not on disk. */
 export function libraryRigs(dir = process.env.EIDOVERSE_DIR
   ? `${process.env.EIDOVERSE_DIR}/eidoverse/assets/vrms/`
