@@ -41,6 +41,20 @@ export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: 
 
 export { ownedWorld, proveOwned } from './owned-world.mjs';
 
+/** A lost device opens capnotice's urgent 'Graphics lost again' notice by itself (gpu-stop, capnotice.js ESSENTIAL), over
+ *  whatever lies under #stpop; windows-latest loses every full client's device. A probe that reads layout folds it as a
+ *  user would, a real click on its 'got it' (the chip stays). Resolves true if it was open and is now folded; any other
+ *  open popover is left alone. */
+export async function foldGpuStop(pg) {
+  const at = await pg.evaluate(() => { const p = document.getElementById('stpop');
+    if (!p || p.hidden || !document.getElementById('stchip-gpu-stop') || !/^Graphics lost again/.test(p.textContent)) return null;
+    const b = [...p.querySelectorAll('button')].find((x) => x.textContent === 'got it'); if (!b) return null;
+    const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  if (!at) return false;
+  await pg.mouse.click(at.x, at.y);
+  return tryUntil('the graphics-lost notice folds', () => pg.evaluate(() => document.getElementById('stpop')?.hidden === true), { ms: 3000 }).then((v) => !!v, () => false);
+}
+
 /** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt.
  *  `lost(name, ok, extra, gone)`: a row a lost graphics device takes away (windows-latest's headless WebGPU drops the
  *  device ~0.4 s after boot). It is red as any row, unless it failed AND `gone()` says so (lostVerdict, gpu-noise.ts):

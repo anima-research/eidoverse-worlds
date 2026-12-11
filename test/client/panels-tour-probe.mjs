@@ -8,7 +8,7 @@
 // ALONE" and "the lantern action section:settings:<x> opens the frame on the <x> tab"; debug-tabs-test holds Debug's.
 // Slimmed 12-06 from the 1280+390 tour (200 s): the ∃ menu's Panels ▸ rows are dock-test's and emenu-probe's; the desktop
 // size never overflowed. It found World ▸ ground's phone overflow (groundpanel.js heightmapRow, fixed 12-06).
-import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, foldGpuStop } from '../harness/probe-harness.mjs';
 import { until, tryUntil } from '../gate/wait.ts';
 import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 
@@ -61,6 +61,9 @@ const judge = (label, s) => {
   check(`${label}: no tab is covered by other HUD (its centre hits the tab)`, s.covered.length === 0, JSON.stringify(s.covered));
   check(`${label}: nothing in the pane is wider than the pane`, s.wide.length === 0 && s.hscroll <= 1, JSON.stringify({ wide: s.wide, hscroll: s.hscroll }));
 };
+// a lost device's urgent notice opens over the tabs by itself: folded, as a user would, before a tab is judged (probe-harness)
+let stopFolds = 0;
+const unveil = async (pg) => { if (await foldGpuStop(pg)) { stopFolds++; await frames(pg); } };
 const click = (pg, sel) => pg.click(sel, { timeout: 3000 }).catch(() => pg.evaluate((s) => document.querySelector(s).click(), sel));
 
 try {
@@ -83,7 +86,7 @@ try {
     for (const id of ids) {
       await click(pg, `#sec-${id}-tab`);
       await tryUntil(`${host} ▸ ${id} opens`, () => pg.evaluate((id) => document.getElementById(`sec-${id}`)?.classList.contains('open') && document.getElementById(`sec-${id}-tab`)?.classList.contains('on'), id), { ms: 5000 });
-      await frames(pg);
+      await frames(pg); await unveil(pg);
       judge(`${host} ▸ ${id}`, await tabState(pg, host, '.sec', '.sec-tabs .pf-tab'));
     }
   }
@@ -105,12 +108,13 @@ try {
   check(`debug: text tabs by job (${dtabs.join(' · ')})`, dtabs.join() === 'physics,body,perf', dtabs.join());
   for (const t of dtabs) {
     await click(pg, `.dbg-tabs .pf-tab[data-tab="${t}"]`);
-    await tryUntil(`debug ▸ ${t} is chosen`, () => pg.evaluate((t) => document.querySelector(`.dbg-tabs .pf-tab[data-tab="${t}"]`)?.classList.contains('on'), t), { ms: 5000 }); await frames(pg);
+    await tryUntil(`debug ▸ ${t} is chosen`, () => pg.evaluate((t) => document.querySelector(`.dbg-tabs .pf-tab[data-tab="${t}"]`)?.classList.contains('on'), t), { ms: 5000 }); await frames(pg); await unveil(pg);
     judge(`debug ▸ ${t}`, await tabState(pg, 'debug', '.dbg-pane', '.dbg-tabs .pf-tab'));
   }
   // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
   check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
+  if (stopFolds) gpuNote += ` · the graphics-lost notice folded ${stopFolds}× before a tab was judged`;
   await ctx.close();
 } finally {
   await close(); await world.close();
