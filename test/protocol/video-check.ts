@@ -537,6 +537,19 @@ const cases: Case[] = [
       FAKE.paths = { screen: { ready: true, bytesReceived: 300 } }; await VS.observeAll?.(); const after = st(); FAKE.paths = {};
       return { offered: ok?.type, foreignDeletes, big, after }; },
     good: (o) => o.offered === "video-answer" && o.foreignDeletes === 0 && o.big !== "live" && o.after === "live" },
+  { id: "B17", what: "a viewer who travels takes no sessions along: retireClient closes the old world's at once, so the first offer in the new world isn't refused at the 4-screen cap (Hesperus, #332 in-shape optional)", async run() {
+      install(REG()); FAKE.whepStatus = 201; FAKE.answer = null; FAKE.delays = []; FAKE.deleteDelay = 0; FAKE.log = [];
+      const w = fakeWorld({ source: "solstice" }, ["s2", "s3", "s4"]); const { c, sent } = viewer(w); const t = 31e9;
+      for (const [i, id] of ["screen", "s2", "s3", "s4"].entries()) await VS.offer?.(c, { id, sdp: "o" }, t + i * 3000);
+      const held = VS.sessionCount?.(c);
+      const w2 = fakeWorld({ source: "solstice" }, ["lobby"]); w.clients.delete(c); c.world = w2; w2.clients.add(c);   // the travel
+      const control = await VS.offer?.(c, { id: "lobby", sdp: "o" }, t + 20000);   // before retiring: the old four still count
+      await VS.retireClient?.(c);
+      const after = VS.sessionCount?.(c), deletes = FAKE.log.filter((x) => x.method === "DELETE").length;
+      const fresh = await VS.offer?.(c, { id: "lobby", sdp: "o" }, t + 30000);
+      const told = sent.filter((m) => m.type === "video-closed").length;
+      return { held, control: control?.code ?? control?.type, after, deletes, fresh: fresh?.type, told }; },
+    good: (o) => o.held === 4 && o.control !== "video-answer" && o.after === 0 && o.deletes === 4 && o.fresh === "video-answer" && o.told === 4 },
   { id: "B7", what: "what a world is told: each admitted source's state with its AGE (ms), never a timestamp, never an endpoint", run() {
       install(REG()); const now = 7e12; V.noteSourceState?.("solstice", { state: "live", at: now - 2500 });
       const f = VS.stateFrame?.(now); return { f, s: JSON.stringify(f) }; },
