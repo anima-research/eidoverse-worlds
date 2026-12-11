@@ -2,6 +2,7 @@ import { grabOf } from "../../grab.js";
 import { isIdentity, REDACTED } from "../fold.js";
 import { dec } from "../names.js";
 import * as SR from "../scriptrules.js";
+import { OBJECT_ROOTS, worldDeclares } from "../features.js";
 import { effectFor, effectBlobName, EFFECT_KIND, ESSENTIAL_NAMES } from "../../particle_effects.js";
 import { livePoses, digestOf, simSnapshotOf, lostPlace, ends, endsUnder } from "../simlayer.js";
 import { CTX, UP } from "./ctx.js";
@@ -78,7 +79,7 @@ function activate(w, id, name, ev) {
     (w.presence.scriptRuns ??= []).push({ ts: now, id, key, sponsor: sp.sponsor, ms: Math.round(ms) }); w.presenceDirty = true; }
   if (!res.ok) return fail(res.code, res.why, res.logs);
   const logs = res.logs.length ? { logs: res.logs } : {};
-  const ops = SR.elide(st, SR.stampMotions(st, res.ops, now));
+  const ops = SR.elide(st, SR.stampMotions(st, SR.stampRoots(res.ops, worldDeclares(w, OBJECT_ROOTS)), now));
   const uses = res.uses ?? [];
   if (!ops.length && !res.says.length && !res.bodies.length && !uses.length) { if (!dry) rt.fails = 0; return out("nothing", { why: res.ran ? "nothing changed: no entry" : `it has no handler for '${ev.on}'`, ...logs }); }
   const cap = { kind: "script", key, id, sponsor: sp.sponsor, ids: scopeIds(st, id, v.scope?.ids), comps: v.scope?.comps ?? [], create: !!v.scope?.create };

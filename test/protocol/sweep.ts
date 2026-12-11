@@ -275,6 +275,7 @@ function unproject(ents0: any) {
     for (const [k, v] of Object.entries<any>(comps)) {
       if (k === "transform") { e.pos = v.pos; e.q = v.q; e.scale = v.scale; }
       else if (k === "model") e.lib = v;
+      else if (k === "object-root") {}   // translate-v1@52 writes one on every old thing (each was its own object): v1 has no such field
       else if (k === "parent") e.parent = typeof v?.to === "string" ? (({ order, socket, ...p }) => ({ ...p, to: dec(v.to), ...(socket !== undefined ? { slot: socket } : {}) }))(v) : v; // order: today's sibling order, no v1 field; today's socket is v1's slot
       else if (k.startsWith(IMP) && comps[dec(k.slice(IMP.length))] !== undefined && dec(k.slice(IMP.length)) !== "parent") {}   // folded back below
       else if (k.startsWith(IMP)) e[dec(k.slice(IMP.length))] = v;

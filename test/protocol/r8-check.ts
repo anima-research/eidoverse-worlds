@@ -124,7 +124,7 @@ const cases: Case[] = [
       const { model, lock, ...comps } = src;
       let r; try { r = D.forkCopy(B.w(), "olive", { requests: [{ verb: "create", args: { id: "crow", model, components: comps } }], throughLock: true }); } catch (e) { r = { crashed: String(e) }; }
       const got = B.w().state().entities.crow?.c; hashed = false;
-      return { c: show(c), r: show(r), hadHash: "model-hash" in src, same: JSON.stringify(src) === JSON.stringify(got) }; },
+      return { c: show(c), r: show(r), hadHash: "model-hash" in src, same: F.jcs(src) === F.jcs(got) }; },   // as values (canonical JSON): a fork writes the model after the other components
     good: (o) => o.c === "ok" && o.r === "ok" && !o.hadHash && o.same },
   // ---------------- R ----------------
   { id: "R1", what: "vic's keyed look-at:eye aims at bob's door: bob's delete goes through, and vic's look-at is cleared (noted)", run(s) { cast(s);
