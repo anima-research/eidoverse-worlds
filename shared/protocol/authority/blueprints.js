@@ -4,6 +4,7 @@ import { COMPONENTS, mapRefs } from "../componentspec.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
+import { checkAtObject } from "./at.js";
 import { clone, createOps, delOp, setOp } from "./storage.js";
 import { descendants, worldT } from "./math.js";
 import { creatorOf } from "./rights.js";
@@ -136,6 +137,7 @@ function buildUpdate(ctx, a, w) {
 }
 function buildCreateFrom(ctx, a) {
   if (a.at !== undefined && (!a.at || typeof a.at !== "object" || Array.isArray(a.at))) refuse("shape", `with from, at is {pos, yaw|q}: got ${JSON.stringify(a.at).slice(0, 80)}`, "create {from, at: {pos: [x, y, z], yaw}}");
+  if (a.at !== undefined) checkAtObject(a.at, "create {from, at: {pos: [x, y, z], yaw}}");
   if (typeof a.from === "string" && !a.from.startsWith("sha256:")) return buildDuplicate(ctx, a);
   const w = ctx.w; let rec;
   try { rec = w.getBlob(a.from); } catch { refuse("not-found", `no blueprint ${a.from}`, "find {kind: 'blueprint'} lists this world's blueprints"); }
