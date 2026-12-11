@@ -720,7 +720,9 @@ async function handle(msg, at) {
       break;
 
     case 'typing':
-      if (msg.id !== net.myId) {
+      // 'off' takes a cue down at once (voicemouths.js's 🎙); anything else is a typing cue, held for 4 s
+      if (msg.id !== net.myId && msg.state === 'off') remotes.get(msg.id)?.avatar?.setTyping(null);
+      else if (msg.id !== net.myId) {
         noteTyping(msg.id);
         remotes.get(msg.id)?.avatar?.setTyping(msg.state);
       }

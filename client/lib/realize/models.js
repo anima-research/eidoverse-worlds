@@ -9,7 +9,7 @@ import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider 
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight } from '../render/lightrig.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { lightOf, colliderOf } from '../../../shared/components.js';
-import { entities, bagOf, childrenOf, avatarMounts, findPart, editHolds } from '../world.js';
+import { entities, bagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
 import { compKeys } from '../../../shared/protocol/view.js';
 import { encName } from '../../../shared/protocol/names.js';
 import { state, onWorldChange } from '../state.js';
@@ -738,7 +738,7 @@ function entDist(ent) {
 function canDemote(id, ent) {
   if (!ent || !modelOf(ent) || ent.parent) return false;
   const obj = entities.get(id);
-  if (!obj || isPlaceholder(obj) || editHolds.has(id)) return false;
+  if (!obj || isPlaceholder(obj) || isEditHeld(id)) return false;
   if (!libGeom.get(ent.model)?.bbox) return false;
   const kids = childrenOf(id);
   for (const k of kids) { const sk = state.st.entities[k]?.socket; if (!sk || typeof sk.part === 'string' || childrenOf(k).length) return false; }
@@ -901,10 +901,11 @@ export function initModelsRealizer() {
     editing = !!on;
     for (const id of tracked.keys()) syncMarker(id);
   });
-  bus.on('pose-revert', ({ id }) => {
+  bus.on('pose-revert', ({ id, only = null }) => {
     const ent = state.st.entities[id]; const obj = entities.get(id);
     if (!ent || !obj) return;
-    if (meshParts.has(id)) { meshParts.get(id).userData.key = null; syncParts(id); }
+    if (meshParts.has(id) && (!only || only.includes('mesh'))) { meshParts.get(id).userData.key = null; syncParts(id); }
+    if (only && only.every((k) => k === 'mesh')) return;
     if (obj.userData.mountedTo && ent.parent) {
       if (typeof ent?.socket?.part === 'string') { delete obj.userData.mountRel; execMount(id); bus.emit('entity', { id, kind: 'place' }); return; }
       obj.position.set(...(ent.parent.offset ?? [0, 0, 0]));

@@ -85,11 +85,11 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["posture-tiles", "client/posture-tiles-test.ts", 1], // the action bar's posture tiles drive controller.js sitHere/standUp/getPosture
   ["poseclip-parity", "mcpl/poseclip-parity-test.ts", 1], // headless pose-clip joints equal the browser mixer's on the committed fixture and on library bodies with the library's clips
   ["held-pose-parity", "client/held-pose-parity-test.ts", 1], // a held pose puts every joint where the renderer draws it, for body_state, the reach solver and the ragdoll's start
-  ["pose-handler", "server/pose-handler-test.ts", 1], // the pose fence is the real "pose" handler's: non-finite and oversized poses dropped; #274: a lying body's `floor` only if finite
+  ["pose-handler", "server/pose-handler-test.ts", 1], // the pose fence is the real "pose" handler's: non-finite and oversized poses dropped; the typing handler relays 'off'; #274: a lying body's `floor` only if finite
   ["plateanchor", "client/plateanchor-test.ts", 1], // where a nameplate hangs (plateanchor.js, as avatar.js calls it)
   ["flight", "client/flight-test.ts", 1], // flight T1–T8's physical portions and the determinism proof
   ["firstperson-plate", "client/firstperson-plate-test.ts", 1], // first person hides your own nameplate
-  ["typing-pill", "client/typing-pill-test.ts", 1], // a relayed typing frame puts the pill over that body for its window (net.js → nameplate.js)
+  ["typing-pill", "client/typing-pill-test.ts", 1], // a relayed typing frame puts the pill over that body for its window, and 'off' takes it down at once (net.js → nameplate.js)
   ["bodyscale", "client/bodyscale-test.ts", 1], // a body's chosen size and nameplate lift: the wire, receipt clamps, the server fence, the avatar's plate
   ["worn-name", "client/worn-name-test.mjs", 1], // an avatar-worn payload names the same body in both its shapes (wornNameOf)
   ["avatar-perf", "server/avatar-perf-test.ts", 1], // the avatar loupe rank: POST /thumb?perf= validates, re-ranks, merges meta.json; the roster withholds a stale version
@@ -199,6 +199,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["unknown-comp", "client/unknown-comp-test.ts", 1], // an unknown component blocks nothing, from the door to the realizer to the inspector (revived D6)
   ["reach-order", "client/reach-order-test.ts", 1], // reach chains solve in dependency order, cycles refuse and release cleanly (revived D6; claude_suit from the library, else its skeleton fixture)
   ["editcommit", "client/editcommit-test.ts", 1], // inspect.js commitEdit against the real authority: a live call previews, the final one sends ONE request (revived by D2)
+  ["multi-move", "client/multi-move-test.ts", 1], // the rest of the selection follows a gizmo or mesh drag: the topmost selected ancestor leads, riders ride, one batch on release
   ["hierarchy-commit", "client/hierarchy-commit-test.ts", 1], // a Hierarchy drag is ONE undo step, through commitEdit and the door, and Ctrl+Z takes it back (revived by D2)
   ["hierarchy", "shared/hierarchy-test.ts", 1], // the Hierarchy's tree over 657 door cases: parenting, ordering by name with numbers as numbers, what a drag may do
   ["verbclasses", "protocol/verbclasses-check.ts", 1], // one home for READ_ONLY/GHOST_OK/WIRE_READS/PERSON_ACTS (DEBT 10-12 #10); classes pinned as of 10-12
@@ -286,6 +287,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["counter", "protocol/counter-check.ts", 1],   // PR #208 review's twelve-line list, as a counter button: publish/attach (§4.1), a script on sponsor rights (§8), the algebra (§7a) — C1…C12; shared/blueprint-test.ts (the "blueprint" row) is the pure half it leans on
   ["blueprint", "shared/blueprint-test.ts", 1], // blueprints through the door (publish, create {from}, its undo) and the agent's tools
   ["build-client", "protocol/build-probe.ts", 1], // …and in a real browser: a building edit and its undo, turn/size before placing, the new-script card (one browser, guarded)
+  ["multi-move-browser-a", "protocol/multi-move-probe.ts --group a", 1], // the group drag of several selected things in a real browser, first half (its own bench)
+  ["multi-move-browser-b", "protocol/multi-move-probe.ts --group b", 1], // multi-move-browser's second half
   ["shiplist", "protocol/shiplist-check.ts", 1], // ship list group A (audit 10-07): openable, reactions checked at write, motion fields, help text, people's words
   ["comps-parity", "client/comps-parity-test.ts", 1], // the Hierarchy row and the Inspector read one record at the rename's own event (matrix #40/52: lost cover gated again)
   ["world-card", "client/world-card-probe.ts", 1], // 333-cm a5: Create ▸ Environment and an environment row open the world's card (c:<key>) and scroll to it
@@ -429,14 +432,16 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["voicesfu-devtrack", "client/voicesfu-devtrack-test.mjs", 1], // the mic device stops whenever voicesfu lets go of it: a reconnect, a swap to synth, a gate-unavailable refusal, a superseded acquisition (which touches nothing the live session owns)
   ["voicesfu-recovery", "client/voicesfu-recovery-test.mjs", 1], // when ICE fails, or stalls for 8 s, a fresh credential brings voice back. There are at most three tries, 2, 8 and 20 s apart. A live path resets the count.
   ["sfu-mic-gated", "client/sfu-mic-gated-test.mjs", 1], // the SFU transport publishes the gated stream, never the raw device: each sender path executed on the gated lane
-  ["mic-ptt", "client/mic-ptt-test.mjs", 1], // push-to-talk runs the real gate decision in both modes; the test moves the clock to pin the onset age, the hang time and the rate limit
+  ["mic-ptt", "client/mic-ptt-test.mjs", 1], // push-to-talk runs the real gate decision in both modes; the test moves the clock to pin the hang time, and micstate sends no 🎙
   ["micgate-onset", "client/micgate-onset-test.mjs", 1], // the onset gate on a held clock: one tick opens, the hang holds and ends (a wall-clock step does not move it), a restarted gate starts closed
   ["mic-gate-envelope", "client/mic-gate-envelope-test.mjs", 1], // the gate's gain on an AudioParam that keeps time: a release's tail, a re-press or a mute inside it, a press and release in one render quantum, push-to-talk turned off in the tail, a late statechange, a refused ramp
   ["mictoggle-glyph", "client/mictoggle-glyph-test.mjs", 3], // the HUD glyph is gold on micstate roomHears (the gate's side here): the line, the hang, PTT, a consented raw lane, a synth voice
   ["mic-meter-gate", "client/mic-meter-gate-test.mjs", 1], // the sensitivity bar is gold on the gate's decision (its threshold and hang, a synth voice), still moves while muted, and is empty with the mic off
   ["mic-room-hears", "client/mic-room-hears-test.mjs", 1], // gold means your voice is going out to the room (the server receives it), through the real transport: an unconnected, unnegotiated or failed leg is not gold; mute and a moderator's mute show (HUD, menus and the VR indicator, mic on or off); a synth voice is gold off the provider's own record and wears sound waves; a PTT release, mute and mic-off cut the gain, and the voice-activation fade stays gold until the gain has closed, across a suspend and resume; a suspended context, an unreadable level and a refused gain read truthfully; leaving VR, a throwing answer and a rebuilt panel leave no stale gold
+  ["voicemouths-cue", "client/voicemouths-cue-test.mjs", 1], // the 🎙 the room sees over your head is roomHears, from one writer told as it changes (a press in the same turn), re-sent while up and taken down with 'off': the line, PTT, mute, a moderator's mute, an uncarried lane, a hidden tab, a consented or revoked raw lane, a synth voice
   ["stt-ptt", "client/stt-ptt-test.mjs", 1], // captions under push-to-talk: nothing posts with the key up; a release still flushes what was heard while held
-  ["micstate", "client/micstate-test.mjs", 1], // every micstate export executed; releaseMicrophone keeps its lanes; the SFU hook is the one mic transport
+  ["stt-mute", "client/stt-mute-test.mjs", 1], // captions under your own mute: a result after mute does not post, the recognizer lets go of the mic, unmute resumes; a moderator's voice mute leaves captions to the chat mute; a result posts only if the room heard you within the 5 s before it; a replaced recognizer's late events, and captions asked for while self-muted, start nothing
+  ["micstate", "client/micstate-test.mjs", 1], // every micstate export executed; releaseMicrophone keeps its lanes; the SFU hook is the one mic transport; a change in roomHears is told on 'audio:room-hears' at once
   ["voice-wire", "shared/voice-wire-test.ts", 1], // voice state (mic, hear) on the pose wire, shared with everyone in the world per the owner's ruling; a late joiner sees it
   ["voice-wire-mutation", "server/voice-wire-mutation-test.ts", 1], // every seam of the voice-state wire contract is load-bearing: each broken in place turns its row red
   ["voicesource-real", "client/voicesource-real-test.mjs", 1], // voiceSource() on the shipped module (voicesource.js)
@@ -551,7 +556,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "xr-lifecycle", "xr-quad-softswap", "xr-eye-binding", "htmlmesh-pick", "heightmap-readiness-browser", "getup-browser", "foliage", "sky-banded-bake"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "multi-move-browser-a", "multi-move-browser-b", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "xr-lifecycle", "xr-quad-softswap", "xr-eye-binding", "htmlmesh-pick", "heightmap-readiness-browser", "getup-browser", "foliage", "sky-banded-bake"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];

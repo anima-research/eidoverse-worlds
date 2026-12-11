@@ -62,6 +62,12 @@ try { net._dispatch({ type: "typing", id: "bo", to: null, state: "mic" }); } fin
 const micUp = pill(bo, t2);
 const waves = drawn.filter(([k, a]) => k === "arc" && a[0] === 2 && a[1] === 0).map(([, a]) => a[2]), dots = drawn.filter(([k, a]) => k === "arc" && a[1] === 28 && a[2] === 5).length, icon = drawn.filter(([k, a]) => k === "stroke" && a[0] instanceof Path2D).length;
 check("a frame with state mic shows the mic pill", micUp && bo.plate._typingState === "mic" && icon > 0 && JSON.stringify(waves) === "[15,20]" && dots === 0, JSON.stringify({ state: bo.plate._typingState, icon, waves, dots }));
+// the speaker stops: 'off' takes the pill down on the next frame, not after the 4 s window, and shows no composing dots
+// (voicemouths.js sends it as the room stops hearing you)
+performance.now = () => t2 + 100;
+try { net._dispatch({ type: "typing", id: "bo", to: null, state: "off" }); } finally { performance.now = clock; }
+check("a frame with state off takes the pill down at once (no composing dots for the rest of the 4 s)",
+  !pill(bo, t2 + 101) && bo.plate._typingState === null, JSON.stringify({ state: bo.plate._typingState, until: bo.plate._typingUntil - t2 }));
 net._dispatch({ type: "typing", id: "me", to: null });
 check("your own relayed frame draws no pill over your body (the world echoes it)", !pill(mine, performance.now()) && mine.plate._typingUntil === 0, String(mine.plate._typingUntil));
 
