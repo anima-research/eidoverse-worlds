@@ -46,7 +46,8 @@
 //       them mirrored on Y (MM90); adding to the selection mid-drag cancels it, mesh and gizmo (MM91); every thing a gizmo drag
 //       moves is held from demotion (MM92); a mesh drag pressed on a thing that can't take it moves nothing and says so (MM93);
 //       a selection change before the travel drops the press (MM94); a selection of over 2×MAX_GROUP shows no unmeasured box
-//       (MM95); the shared-centre handles follow a thing becoming editable with the selection unchanged (MM96)
+//       (MM95); the shared-centre handles follow a thing becoming editable with the selection unchanged (MM96); a refused press
+//       whose selection changed before the travel drops without a hint (MM97)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -1118,6 +1119,14 @@ try {
         check("MM93 a mesh drag pressed on a selected thing that can't take it (the kid drawn off its cart) moves nothing, writes nothing, and says why",
           !!at && near(local[0], K0) && near(local[1], B0) && myActs().length === n0 && said.some((x) => /can't move this way/.test(x)), { at, local, K0, B0, acts: actsSince(n0), said });
         check("MM93 …and the selection stays as it was (the refused drag is not a click)", JSON.stringify(sel93) === JSON.stringify([NODE.get("mm-kid"), NODE.get("mm-box")]), { sel93 });
+        await page(`(await import('/lib/edit/selection.js')).set(['mm-kid', 'mm-box']); return true;`); await frames(2);
+        const n97 = myActs().length;
+        await watchBar();
+        if (at) await gesture(at, [at[0] + 40, at[1] + 10], undefined, { arms: false, preArm: () => page(`(await import('/lib/edit/selection.js')).extend(['mm-chair']); return true;`) });
+        await frames(3); await caughtUp();
+        const said97 = await barSaw();
+        check("MM97 the same press, with the selection changed before the travel, drops silently: no hint that it can't move, nothing written",
+          !!at && !said97.some((x) => /can't move this way/.test(x)) && myActs().length === n97, { said97, acts: actsSince(n97) });
         if (myActs().length > n0) { await undo(); await waitDisk(() => myActs().length > n0 + 1); }
         await page(`const w = await import('/lib/world.js'); globalThis.__kidWas.attach(w.entities.get('mm-kid')); delete globalThis.__kidWas; (await import('/lib/edit/selection.js')).clear(); return true;`);
         await onRecord("mm-kid"); await onRecord("mm-box"); await frames(3); await frame("mm-tbl", 1.5); }
@@ -1146,7 +1155,7 @@ try {
           const out = { n: ids.length, cap: M.MAX_GROUP, shown: hs.length, emptyShown: hs.filter((h) => h.box.isEmpty()).length, emptyThings };
           Sel.clear(); return out;`);
         check("MM95 a selection of more than twice MAX_GROUP things shows no box before it is measured (no empty box for a thing that has one)",
-          o95.n > 2 * o95.cap && o95.emptyShown <= o95.emptyThings, o95);
+          o95.n > 2 * o95.cap && o95.shown === o95.n && o95.emptyShown <= o95.emptyThings, o95);
         await page(`const m = await import('/lib/net.js'); for (const id of ${JSON.stringify(made95)}) await m.sendRequest('delete', { id }); return true;`);
         await frames(3); }
       {

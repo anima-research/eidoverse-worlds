@@ -553,9 +553,9 @@ addEventListener('mousemove', (e) => {
   if (dragging.mode === 'select') return;
   if (!dragging.armed
       && Math.hypot(e.clientX - dragging.startX, e.clientY - dragging.startY) > DRAG_SLOP) {
+    if (Sel.mark() !== dragging.mark) { dragging = null; return; }
     if (dragging.refused) { flashHint(MM.skippedHint(1, dragging.mode), 3500); dragging.mode = 'select'; dragging.traveled = true; return; }
     if (1 + dragging.follow.length > MM.MAX_GROUP) { flashHint(MM.tooManyHint(1 + dragging.follow.length), 6000); dragging = null; return; }
-    if (Sel.mark() !== dragging.mark) { dragging = null; return; }
     if (dragging.shiftPick) {
       if (dragging.many) pressedFirst(dragging.pressed, dragging.many);
       else select(dragging.pressed);
