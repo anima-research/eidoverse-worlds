@@ -303,6 +303,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["picture-look", "shared/picture-look-test.ts", 1], // the agent's look() line for a picture (agent-senses saysOf): named, replaced, removed
   ["replica-hierarchy", "shared/replica-hierarchy-test.ts", 1], // the replica's parent/child index agrees with a scan after every write, a carrier-to-carrier move among them (client-check B4b has none)
   ["audioctx", "client/audioctx-test.ts", 1], // one AudioContext per page
+  ["sound-listener", "client/sound-listener-test.ts", 1], // the listener follows the camera with no sound playing; the tick makes no context
   ["sound-editor", "client/sound-editor-test.ts", 1], // the sound editor block (its clock, t0, no guard); 32 world sounds at once, the radius field to 200 m
   ["video", "protocol/video-check.ts", 1],       // the video component: its meaning, the door, look, and the sequencer's broker against a fake appliance (#332 review 15); the real appliance and browsers are test/labs/video.lab.ts, run by hand
   ["skypanel", "client/skypanel-state-test.ts", 1], // the sky panel's state lines; R 10-28: every shared select commits what it shows (the world select saved nothing)

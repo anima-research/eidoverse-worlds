@@ -470,6 +470,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | picture-look | main | `test/shared/picture-look-test.ts` | bun | ? | 300 s |
 | replica-hierarchy | main | `test/shared/replica-hierarchy-test.ts` | bun | ? | 300 s |
 | audioctx | main | `test/client/audioctx-test.ts` | bun | 0.2 s | 180 s |
+| sound-listener | main | `test/client/sound-listener-test.ts` | bun | ? | 300 s |
 | sound-editor | main | `test/client/sound-editor-test.ts` | bun | ? | 300 s |
 | video | main | `test/protocol/video-check.ts` | bun | ? | 300 s |
 | skypanel | main | `test/client/skypanel-state-test.ts` | bun | ? | 300 s |
