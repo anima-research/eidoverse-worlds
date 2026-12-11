@@ -389,5 +389,21 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
   check("probe-harness: page() and browser.newContext() pages both start at gpulost.js's stop rule (a loss never reloads) and with the VR mic answered",
     !!got?.page && !!got?.ctx && [got.page, got.ctx].every((x: any) => x.reload === false && x.mic === 'later'), JSON.stringify(got));
 }
+{ // asking a page whether its GPU is gone changes nothing in it: on a page that never loaded core.js (a lite page, a boot
+  // that died) the question must not start a renderer (Neon #453 r3: an import('/lib/core.js') in the question did). Here
+  // core.js is a stub that marks the page booted if anything loads it
+  const { askGpuGone } = await import('../harness/gpu-noise.ts');
+  const { launchCdp } = await import('../harness/cdp-pw.mjs');
+  const srv = Bun.serve({ port: 0, fetch: (r) => new URL(r.url).pathname === '/lib/core.js'
+    ? new Response("globalThis._r = { booted: true }; document.body.prepend(document.createElement('canvas'));", { headers: { 'content-type': 'text/javascript' } })
+    : new Response('<link rel="icon" href="data:,"><body></body>', { headers: { 'content-type': 'text/html' } }) });
+  const b = await launchCdp(); let got: any = null;
+  try { const pg = await b.page(); await pg.goto(`http://127.0.0.1:${srv.port}/`);
+    const gone = await askGpuGone((x: string) => pg.evaluate(x));
+    got = { gone, ...(await pg.evaluate(() => ({ r: !!(globalThis as any)._r, canvases: document.querySelectorAll('canvas').length }))) }; }
+  catch (e) { got = { threw: String(e) }; } finally { await b.close(); srv.stop(true); }
+  check("gpu-noise: asking a page that never loaded core.js whether its GPU is gone loads nothing (no _r, no canvas) and says not gone",
+    got?.gone === false && got?.r === false && got?.canvases === 0, JSON.stringify(got));
+}
 console.log(`${tally.passed} passed, ${tally.failed} failed${tally.nas ? `, ${tally.nas} not applicable` : ''}`);
 process.exit(tally.failed ? 1 : 0);

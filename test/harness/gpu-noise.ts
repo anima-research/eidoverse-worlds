@@ -17,8 +17,10 @@
 //   check("no page errors …", real.length === 0, JSON.stringify({ gpuGone, dropped, real }));   …and `note` on the suite's last line
 
 export const GPU_NOISE = /Instance dropped in popErrorScope|\bsky finish\b/;
-/** the page's own verdict: true once gpulost.js or three has seen its context or device go */
-export const GPU_GONE_EXPR = "import('/lib/core.js').then((m) => !!(globalThis.__gpuLost?.fired || m.renderer?._isDeviceLost), () => !!globalThis.__gpuLost?.fired)";
+/** the page's own verdict: true once gpulost.js or three has seen its context or device go. Read off core.js's globals
+ *  (__gpuLost, _r: both set right after its one top-level await), never by importing core.js: on a page that has not
+ *  loaded it (a lite page, a boot that died) an import would start a renderer in the page being judged */
+export const GPU_GONE_EXPR = "!!(globalThis.__gpuLost?.fired || globalThis._r?._isDeviceLost)";
 
 export const NO_LIST = "no error list: the page's error seed never ran, so this row saw nothing";
 /** Pure: the errors that count, given whether the GPU is gone (not a list: NO_LIST, one error). */
