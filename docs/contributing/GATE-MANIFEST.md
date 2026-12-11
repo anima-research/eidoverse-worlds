@@ -474,6 +474,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | sound-listener | main | `test/client/sound-listener-test.ts` | bun | ? | 300 s |
 | sound-editor | main | `test/client/sound-editor-test.ts` | bun | ? | 300 s |
 | video | main | `test/protocol/video-check.ts` | bun | ? | 300 s |
+| video-join | main | `test/protocol/video-join-check.ts` | bun | ? | 300 s |
 | skypanel | main | `test/client/skypanel-state-test.ts` | bun | ? | 300 s |
 | sky-bakelock | main | `test/client/sky-bakelock-test.mjs` | bun | 0.3 s | 180 s |
 | sky-env-upright | main | `test/client/sky-env-upright-test.mjs` | bun | ? | 300 s |

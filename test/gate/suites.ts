@@ -307,6 +307,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["sound-listener", "client/sound-listener-test.ts", 1], // the listener follows the camera with no sound playing; the tick makes no context
   ["sound-editor", "client/sound-editor-test.ts", 1], // the sound editor block (its clock, t0, no guard); 32 world sounds at once, the radius field to 200 m
   ["video", "protocol/video-check.ts", 1],       // the video component: its meaning, the door, look, and the sequencer's broker against a fake appliance (#332 review 15); the real appliance and browsers are test/labs/video.lab.ts, run by hand
+  ["video-join", "protocol/video-join-check.ts", 1], // a real sequencer tells a join the video sources' state with its snapshot, and closes a traveler's old sessions at once
   ["skypanel", "client/skypanel-state-test.ts", 1], // the sky panel's state lines; R 10-28: every shared select commits what it shows (the world select saved nothing)
   ["sky-bakelock", "client/sky-bakelock-test.mjs", 1], // the sky's one-bake-at-a-time lock (sky_bakelock.js): a queued prebuild waits, BAKE_AFTER runs inside the lock, no deadlock
   ["sky-env-upright", "client/sky-env-upright-test.mjs", 1], // scene.environment is the right way up: the env blit copies the bake upright for three's equirect lookup (v = 1 at the zenith), on both backends
