@@ -409,10 +409,15 @@ const wAt = (id: string) => { const m = W.call("measure", { id }); return m.ok ?
 mk("host9", { transform: T([120, 0, -70]), mesh: box([1, 0.8, 1]) }); mk("cup9", { transform: T([110, 0, -70]), mesh: box([0.4, 0.4, 0.4]) });
 const h9 = W.call("batch", { requests: [{ verb: "set", args: { id: "cup9", component: "parent", value: { to: "host9" } } }, { verb: "set", args: { id: "cup9", component: "transform", value: T([0, 1, 0]) } }] });
 const v9 = vaseAt("vase9", [110, 0, -70]); const at9 = wAt("cup9"); const u9 = W.call("undo", { act: h9.act });
+mk("free9", { transform: T([130, 0, -70]), mesh: box([0.4, 0.4, 0.4]) });   // hung under a box the same act makes
+const b9 = W.call("batch", { requests: [{ verb: "create", args: { id: "$box", components: { transform: T([140, 0, -70]) } } }, { verb: "set", args: { id: "free9", component: "parent", value: { to: "$box" } } },
+  { verb: "set", args: { id: "free9", component: "transform", value: T([0, 1, 0]) } }] });
+const bv9 = vaseAt("vase9b", [130, 0, -70]); const atB = wAt("free9"); const ub9 = W.call("undo", { act: b9.act });
 const near3b = (a: any, b: any) => !!a && !!b && a.every((v: number, i: number) => Math.abs(v - b[i]) < 1e-3);
-check("UN9 undoing a hang of an unparented thing onto a table, with bob's vase where it stood: refused, and it is left hanging where it is (the parent isn't taken off without its transform)",
-  !!h9.ok && !!v9.ok && !u9.ok && u9.refused?.code === "conflict" && c("cup9")?.parent?.to === "host9" && near3b(wAt("cup9"), at9),
-  JSON.stringify({ u9: u9.refused?.code ?? "ok", cup9: [c("cup9")?.parent, wAt("cup9"), at9] }));
+check("UN9 undoing a hang of an unparented thing, with bob's vase where it stood: onto a table, refused and left hanging there (the parent isn't taken off without its transform); onto a box the same act made, the box goes and the thing stays where it stands",
+  !!h9.ok && !!v9.ok && !u9.ok && u9.refused?.code === "conflict" && c("cup9")?.parent?.to === "host9" && near3b(wAt("cup9"), at9)
+  && !!b9.ok && !!bv9.ok && ub9.ok && c("free9")?.parent === undefined && near3b(wAt("free9"), atB),
+  JSON.stringify({ u9: u9.refused?.code ?? "ok", cup9: [c("cup9")?.parent, wAt("cup9"), at9], ub9: ub9.refused?.code ?? "ok", free9: [c("free9")?.parent, wAt("free9"), atB] }));
 // renaming a child isn't moving it: an act that moved an object and renamed its child is undone, the root moved back and
 // the label bob changed since left as his
 mk("house10", { transform: T([160, 0, -70]), mesh: box([2, 0.1, 2]) }); mk("house10-chair", { transform: T([0.5, 0.5, 0]), mesh: box([0.5, 0.8, 0.5]), parent: { to: "house10" } });

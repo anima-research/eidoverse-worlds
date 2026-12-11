@@ -179,7 +179,7 @@ function buildUndo(ctx, a, w) {
   let blocked = null;
   const kidMoved = (o, t) => kidOf(o.id, t) && places(o.op, o.comp);   // a child created, deleted, moved or re-hung: not a child renamed
   for (const t of new Set(flat.filter((o) => o.op === "set" && o.comp === "transform").map((o) => o.id))) {
-    if (blocked || !flat.some((o) => kidMoved(o, t)) || !isObj(t)) continue;
+    if (blocked || madeHere.has(t) || !flat.some((o) => kidMoved(o, t)) || !isObj(t)) continue;   // a thing this act made had no earlier origin, so its transform is no origin change (UN9)
     const fam = new Set([t, ...flat.filter((o) => kidMoved(o, t)).map((o) => o.id)]);
     const s = skipped.find((x) => fam.has(x.id) && places(x.component === undefined ? "delete" : "set", x.component));   // only where something is: a skipped label goes back without it
     if (s) blocked = { thing: t, ...s, reason: `act ${target.seq} moved ${idOut(t)}'s origin, so it is undone whole or not at all. ${idOut(s.id)}${s.component ? `'s ${s.component}` : ""} can't be put back (${s.why}), so none of it is undone` }; }
