@@ -67,12 +67,15 @@ try {
     // each shot renders the canopy alone on a fixed-light stage, not the live world, whose sky and sun move (commit 1fe58db57)
     const stage = new THREE.Scene(), key = new THREE.DirectionalLight(0xffffff, 2);
     key.position.set(1, 2, 3); stage.add(new THREE.AmbientLight(0xffffff, 0.5), key, key.target);
-    let frames = 0; const tick = () => { frames++; if (ticking) requestAnimationFrame(tick); }; let ticking = true; requestAnimationFrame(tick);
+    // n whole world frames from now: the frame loop's own count goes up once all its systems, 'render' included, have run
+    const worldFrames = async (n) => { const f0 = globalThis.__perf.frameNo; while (globalThis.__perf.frameNo < f0 + n) await new Promise((f) => requestAnimationFrame(f)); };
     // a shot is read only from a render that drew every canopy mesh in view (a real GPU skips a draw whose program is still
     // linking: commit 21aa39125); 20 tries or 10 s, a frame apart. tries 0 = never complete, and `missing` names what never drew
     const be = renderer.backend, draw0 = be.draw; let drew = null;
     be.draw = function (ro, info) { if (drew) drew.add(ro.object); return draw0.call(this, ro, info); };
-    const shot = async () => { stage.add(root); try { return await shotOnStage(); } finally { scene.add(root); } };
+    // every shot waits for one whole world frame first: on macOS CI a shot taken straight after a world hold (EW.overdraw's,
+    // or the round-1 control's) read all zeros, three times (63980 bytes: runs 47742616486, 47768021477, 48684892403)
+    const shot = async () => { await worldFrames(1); stage.add(root); try { return await shotOnStage(); } finally { scene.add(root); } };
     const shotOnStage = async () => {
       // rt is bound only for the compile's synchronous start (it reads the target then): a page frame unbinds a stale one
       renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(stage, cam); renderer.setRenderTarget(null); await compiled;
@@ -100,16 +103,10 @@ try {
     const hits = rc.intersectObjects(leaves, true).map((h) => h.object.name || 'leaf');
     F.setFoliageMode('soft');
     const soft2 = pixels ? await shot() : null;
-    // the control: soft → 30 frames, the world drawing as usual → soft, no fast between (different = time alone moved the
-    // picture). Not with the world pass held: on macOS CI the shot after 191 held frames read all zeros (#452 round 3)
+    // the control: soft → 30 world frames → soft, no fast between (different = time alone moved the picture)
     const gap = 30;
     let softC = null, gapMs = 0;
-    if (pixels) {
-      const f3 = frames, g0 = performance.now();
-      while (frames - f3 < gap) await new Promise((f) => requestAnimationFrame(f));
-      gapMs = Math.round(performance.now() - g0); softC = await shot();
-    }
-    ticking = false;
+    if (pixels) { const g0 = performance.now(); await worldFrames(gap); gapMs = Math.round(performance.now() - g0); softC = await shot(); }
     delete be.draw;   // the backend's own draw (a prototype method) again
     // THE CLONE PATH (review 2, H1): a loaded prototype is prepared without foliage, every placement is a skeletonClone
     // registered on its own — one clone placed before 'fast', one after; both must get a core the mode reaches
@@ -153,7 +150,7 @@ try {
   }, pixels), new Promise((_, rej) => setTimeout(() => rej(new Error('page pinned 120 s')), 120000))]);
   pageMs = r.ms;
   const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n; };
-  console.log(`  registered ${JSON.stringify(r.reg)} | fast ${JSON.stringify(r.fastDbg)} | overdraw canopy soft ${JSON.stringify(r.odSoft)} fast ${JSON.stringify(r.odFast)} | hits ${r.hits.length} | shot tries soft/fast/soft ${[r.soft1, r.fast, r.soft2].map((x) => x ? `${x.tries} (${x.want} meshes)` : 'n/a').join(' / ')} | control gap ${r.gap} frames in ${r.gapMs} ms | page ${r.ms} ms`);
+  console.log(`  registered ${JSON.stringify(r.reg)} | fast ${JSON.stringify(r.fastDbg)} | overdraw canopy soft ${JSON.stringify(r.odSoft)} fast ${JSON.stringify(r.odFast)} | hits ${r.hits.length} | backend ${pre.webgpu ? 'webgpu' : 'webgl'} | shot tries soft/fast/soft/control ${[r.soft1, r.fast, r.soft2, r.softC].map((x) => x ? `${x.tries} (${x.want} meshes)` : 'n/a').join(' / ')} | control gap ${r.gap} frames in ${r.gapMs} ms | page ${r.ms} ms`);
   check('qualify: the 6 leaf planes register, the glass does not', r.reg.meshes === 6 && r.glassUntouched, JSON.stringify(r.reg));
   check('fast: every leaf shows its warmed core', r.fastDbg.showing === 6, JSON.stringify(r.fastDbg));
   const dev = JSON.stringify({ pre, gone: r.gone, platform: process.platform });
