@@ -28,7 +28,8 @@
 //             not proof of a forgery); the act is `skipped` only when no differing part is agreed on.
 // Replay of the WORLD never runs code (PROTOCOL §8); this re-run is an optional audit view.
 import { fold, opsOf, cascadeOf, jcs, redactedBodies } from "./fold.js";
-import { elide, seedOf, stampMotions } from "./scriptrules.js";
+import { elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
+import { KNOWN_FEATURES, OBJECT_ROOTS, declaredBefore, featureDecision } from "./features.js";
 import { canonRoles } from "./old-roles.js";
 
 const isKinded = (e) => e && typeof e === "object" && typeof e.kind === "string";
@@ -88,6 +89,7 @@ const WHO_WHY = "its result depends on who was near or what someone is called, w
  * @param {{run?: Function, depth?: number}} opts run = the sandbox's runScript (omit to skip re-runs)
  */
 export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
+  const FD = featureDecision(L, KNOWN_FEATURES);   // the log's feature declarations, read once
   const flags = [], skipped = []; let acts = 0, maxDepth = 0, reran = 0;
   L.forEach((a, seq) => {
     if (!isKinded(a) || a.kind !== "request" || !isScriptActor(a.actor) || a.verb !== "script") return; acts++;
@@ -113,7 +115,8 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
     if (!res.ok) { if (named) skipped.push({ seq, why: WHO_WHY }); else flags.push({ seq, check: "rerun", why: `the re-run failed: ${res.code}: ${res.why}` }); return; }
     if (jcs(readShape(res.reads)) !== jcs(readShape(b.reads))) { if (named && readShape(res.reads).names > 0) { skipped.push({ seq, why: WHO_WHY }); return; }
       flags.push({ seq, check: "reads", why: "the re-run asked different presence reads than the act records", want: readShape(res.reads), got: readShape(b.reads) }); return; }
-    const want = elide(st, stampMotions(st, res.ops, a.ts));
+    const roots = declaredBefore(FD, OBJECT_ROOTS, seq);   // as the authority stamped them (scriptrules stampRoots)
+    const want = elide(st, stampMotions(st, stampRoots(res.ops, roots), a.ts));
     const outs = []; for (let i = seq + 1; i < L.length; i++) if (isKinded(L[i]) && L[i].cause === seq) outs.push(L[i]);
     const state = outs.find((e) => e.kind === "change");
     const got = state ? quiet(state) : [];
@@ -123,7 +126,7 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
     if (sameW && sameS && sameU && sameB) { reran++; return; }
     if (whoReads(b.reads)) { skipped.push({ seq, why: WHO_WHY }); return; }
     if (anonWho) { const r2 = rerun({ ...event, by: ARRIVAL_STAND_IN_2 });
-      const parts = !r2.ok || jcs(readShape(r2.reads)) !== jcs(readShape(res.reads)) ? [] : [[!sameW, "writes", norm(elide(st, stampMotions(st, r2.ops, a.ts))) === norm(want)], [!sameS, "says", jcs(r2.says) === jcs(res.says)],
+      const parts = !r2.ok || jcs(readShape(r2.reads)) !== jcs(readShape(res.reads)) ? [] : [[!sameW, "writes", norm(elide(st, stampMotions(st, stampRoots(r2.ops, roots), a.ts))) === norm(want)], [!sameS, "says", jcs(r2.says) === jcs(res.says)],
         [!sameU, "world.use calls", jcs(r2.uses ?? []) === jcs(res.uses ?? [])], [!sameB, "body effects", bodiesOf(r2) === bodiesOf(res)]].filter(([differs, , agree]) => differs && agree).map(([, name]) => name);
       if (!parts.length) { skipped.push({ seq, why: "its result depends on who arrived or left, which the act doesn't record: it can't be re-run to the same result" }); return; }
       flags.push({ seq, check: "rerun-anon", why: `the re-run's ${parts.join(" and ")} differ from the log; it can't know who arrived or left (two stand-ins of different shapes agreed on ${parts.length > 1 ? "them" : "it"}), so this is a mismatch to look at, not proof of a forgery`, ...(parts.includes("writes") ? { want: want.length, got: got.length, at: state ? L.indexOf(state) : null } : {}) }); return; }

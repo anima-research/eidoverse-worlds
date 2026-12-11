@@ -47,12 +47,12 @@ const BACKSTOP_MS = 2000;
 // the file when it isn't the row's). Not listed:
 // the world-axis reject and the per-cell place-search charge are defences no case can catch; G3 checks they change no answer
 const MUTANTS: [string, string, string | [string, string, string?][], string, string[]][] = [
-  ["supportBelow asks the index", "shared/protocol/authority/spatial.js", "  for (const id of near(st, [x, -Infinity, z], [x, Infinity, z])) {\n    if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) {\n    if (ignore.has(id)) continue;\n    for (const s of surfacesOf(st, id))", ["S3"]],
-  ["supportUnder asks the index", "shared/protocol/authority/spatial.js", "  for (const id of near(st, [b.min[0], -Infinity, b.min[2]], [b.max[0], Infinity, b.max[2]])) { if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) { if (ignore.has(id)) continue;\n    for (const s of surfacesOf(st, id))", ["S3"]],
+  ["supportBelow asks the index", "shared/protocol/authority/spatial.js", "  for (const id of near(st, [x, -Infinity, z], [x, Infinity, z])) {\n    if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) {\n    if (ignore.has(id)) continue;\n    for (const s of ownSurfaces(st, id))", ["S3"]],
+  ["supportUnder asks the index", "shared/protocol/authority/spatial.js", "  for (const id of near(st, [b.min[0], -Infinity, b.min[2]], [b.max[0], Infinity, b.max[2]])) { if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) { if (ignore.has(id)) continue;\n    for (const s of ownSurfaces(st, id))", ["S3"]],
   ["warnings: each thing against what its box meets", "shared/protocol/authority/followups.js", "for (const o of near(st, g.q.min, g.q.max)) { if (fam.has(o)) continue; const go = ix.rec.get(o);", "for (const o of Object.keys(st.entities)) { if (fam.has(o) || !ix.rec.has(o)) continue; const go = ix.rec.get(o);", ["S3", "S5"]],
-  ["a step asks the index (the old per-sub-step scan of every thing back)", "shared/protocol/authority/physics.js", [["const swept = near(st, lo, hi);", "const swept = null;"], ["for (const id of cands ?? near(st, box.min, box.max)) {", "for (const id of Object.keys(st.entities)) {"], ["    if (hitsIx(st, box, id, 0.01)) return id; }", "    if (hits(box, st, id, 0.01)) return id; }"], ["import { aabb, descendants, localFrom, worldT } from \"./math.js\";", "import { aabb, descendants, hits, localFrom, worldT } from \"./math.js\";"]], "", ["S3", "S6"]],
-  ["delete asks the index (the old set-down scan back: every thing, every support)", "shared/protocol/authority/writes.js", [["for (const id of Object.keys(after.entities)) { if (!over.has(id)) continue; const b = aabb(after, id);", "for (const id of Object.keys(after.entities)) { const b = aabb(after, id);"], ["  for (const id of near(st, [x, -Infinity, z], [x, Infinity, z])) {\n    if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) {\n    if (ignore.has(id)) continue;\n    for (const s of surfacesOf(st, id))", "shared/protocol/authority/spatial.js"]], "", ["S3"]],
-  ["grab asks the index (the old scan for what rests on it back)", "shared/protocol/authority/bodyverbs.js", [["if (fam.has(k) || !over.has(k)) return false;", "if (fam.has(k)) return false;"], ["  for (const id of near(st, [b.min[0], -Infinity, b.min[2]], [b.max[0], Infinity, b.max[2]])) { if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) { if (ignore.has(id)) continue;\n    for (const s of surfacesOf(st, id))", "shared/protocol/authority/spatial.js"]], "", ["S3"]],
+  ["a step asks the index (the old per-sub-step scan of every thing back)", "shared/protocol/authority/physics.js", [["const swept = near(st, lo, hi);", "const swept = null;"], ["for (const id of cands ?? near(st, box.min, box.max)) {", "for (const id of Object.keys(st.entities)) {"], ["    if (hitsIx(st, box, id, 0.01)) return id; }", "    if (ownHits(box, st, id, 0.01)) return id; }"], ["import { descendants, localFrom, worldT } from \"./math.js\";", "import { descendants, localFrom, ownHits, worldT } from \"./math.js\";"]], "", ["S3", "S6"]],
+  ["delete asks the index (the old set-down scan back: every thing, every support)", "shared/protocol/authority/writes.js", [["for (const id of Object.keys(after.entities)) { if (!over.has(id)) continue; const b = objectAabb(after, id);", "for (const id of Object.keys(after.entities)) { const b = objectAabb(after, id);"], ["  for (const id of near(st, [x, -Infinity, z], [x, Infinity, z])) {\n    if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) {\n    if (ignore.has(id)) continue;\n    for (const s of ownSurfaces(st, id))", "shared/protocol/authority/spatial.js"]], "", ["S3"]],
+  ["grab asks the index (the old scan for what rests on it back)", "shared/protocol/authority/bodyverbs.js", [["if (fam.has(k) || !over.has(k)) return false;", "if (fam.has(k)) return false;"], ["  for (const id of near(st, [b.min[0], -Infinity, b.min[2]], [b.max[0], Infinity, b.max[2]])) { if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) { if (ignore.has(id)) continue;\n    for (const s of ownSurfaces(st, id))", "shared/protocol/authority/spatial.js"]], "", ["S3"]],
   ["place: nearest first, stopping when no ring can be nearer", "shared/protocol/authority/writes.js", "            if (lb > best.d) break; }", "            }", ["S1", "S3", "Q6"]],
   ["place: the one gate before solving", "shared/protocol/authority/writes.js", "if (!a.__made) admit(ctx.w, ctx.st, { actor: ctx.actor }, [setOp(a.id, \"transform\", COMPONENTS.transform.defaults)]);", "", ["Q1"]],
   ["previews and batches copy only what they touch (the deep copy per preview back)", "shared/protocol/authority/storage.js", [["const scratch = (st, ops) => { const s = applyCow(cowState(st), ops);", "const scratch = (st, ops) => { const s = applyInPlace(cloneState(st), ops);"], ["all.push(...ops); st = applyCow(work, ops); forget(st);", "all.push(...ops); st = scratch(st, ops);", "shared/protocol/authority/verbs.js"], ["import { VOLATILE, createOps, delOp, nonce16, setOp } from \"./storage.js\";", "import { VOLATILE, createOps, delOp, nonce16, setOp, scratch } from \"./storage.js\";", "shared/protocol/authority/verbs.js"]], "", ["S3"]],
@@ -67,7 +67,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a world's own work clock", "shared/protocol/authority.js", "until: clockMs() + (w.workClockMs ?? WORK_BUDGET.ms), k: 0 });", "until: clockMs() + WORK_BUDGET.ms, k: 0 });", ["Q2c"]],
   ["durable writes run off the work clock", "shared/protocol/authority/ctx.js", "finally { work.offClock = false; work.until += clockMs() - t0; }", "finally { work.offClock = false; }", ["Q2d"]],
   ["a write's warnings never refuse it", "shared/protocol/authority/followups.js", "if (strict || !(e instanceof Refusal) || e.code !== \"too-costly\") throw e;", "throw e;", ["Q3"]],
-  ["look walks the children map", "shared/protocol/authority/reads.js", "for (const k of kids.get(id) ?? []) tree(k, sock ? d : d + 1, n + 1); };", "for (const k of Object.keys(st.entities).filter((x) => st.entities[x].c.parent?.to === id)) tree(k, sock ? d : d + 1, n + 1); };", ["S4"]],
+  ["look walks the children map", "shared/protocol/authority/reads.js", "for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };", "for (const k of Object.keys(st.entities).filter((x) => st.entities[x].c.parent?.to === id)) tree(k, fold ? d : d + 1, n + 1); };", ["S4"]],
   ["capacity.entities", "shared/protocol/authority/capacity.js", "if (after > before && after > cap.entities) refuse(\"full\"", "if (false) refuse(\"full\"", ["C1", "C2"]],
   ["capacity.guestEntities, all guests together", "shared/protocol/authority/capacity.js", "if (made <= gone || g - gone + made <= cap.guestEntities) return;", "return;", ["C3", "C3b"]],
   ["a refused move is never logged", "shared/protocol/authority.js", [["    if (verb === \"move\") return;", "    if (verb === \"move\" && args?.teleport !== true && w.presence.bodies[actor]) return;"], ["const PRESENCE_VERBS = new Set([\"move\", \"drive\",", "const PRESENCE_VERBS = new Set([\"drive\","]], "", ["I1"]],
@@ -166,6 +166,8 @@ const AT_BASE = !fs.existsSync(path.join(TREE, "shared/protocol/authority.js"));
 // the base rung's name in the tree under test (basic since R 12-06; the base commit says visitor): G3 speaks each tree's own word
 const BASE_RUNG = AT_BASE ? "visitor" : "basic";
 const BASE_VERB: Record<string, string> = { "create-world": "new", lint: "check" };
+// its worlds are founded without the engine's default features (requires: []), as the base founds them, so G3 compares like with like
+const PLAIN = AT_BASE ? {} : { requires: [] };
 // …and its batch ops were {tool, args}
 const baseArgs = (verb: string, args: any) => (verb === "batch" && Array.isArray(args?.requests) ? { ...args, ops: args.requests.map((o: any) => (o && "verb" in o ? (({ verb: v, ...r }) => ({ tool: BASE_VERB[v] ?? v, ...r }))(o) : o)) } : args);
 function session(o: any = {}) {
@@ -193,7 +195,7 @@ const r1 = (x: number) => Math.round(x * 10) / 10;
 
 // owner olive, builder bob, vic (basic role); bounds wide enough for 2 000 things 2 m apart
 function cast(s: any) {
-  s.call("olive", "create-world", { title: s.name });
+  s.call("olive", "create-world", { title: s.name, ...PLAIN });
   s.call("olive", "set", { id: "@world", component: "bounds", value: { min: [-500, 0, -500], max: [500, 50, 500] } });
   for (const [who, role] of [["bob", "builder"], ["vic", "basic"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
@@ -427,7 +429,7 @@ const cases: Case[] = [
     good: (o) => o.def === 256 && !o.ceil && o.unset === null && o.old === "ok" && o.oldKept === 12000 && o.big === "ok" && o.kb === 100000 && o.low === "bounds" && o.frac !== "ok" && o.builder === "rights" && o.kept === 100000 && JSON.stringify(o.stored) === '["entities","shaderKB"]' && o.doc && o.min === 1 },
   { id: "C3b", what: "the guest refusal names the component and key the world reads (@world.capacity.guestEntities) and says it is all account-less people's entities together, so an owner can follow it (review 10-14 C6/M9)", run(s) {
       const sess = session({ kindOf: (id: string) => (id.startsWith("g") ? "anon" : "human") }); s = sess;
-      s.call("olive", "create-world", { title: "guests2" });
+      s.call("olive", "create-world", { title: "guests2", ...PLAIN });
       s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } });
       // nothing written: the guests meet the default (capacity.guestEntities), and the refusal names the key the world reads
       const made = []; for (let i = 0; i < CAPACITY.guestEntities; i++) made.push(code(s.call("g1", "create", { id: `g1-${i}`, model: "crate", components: { transform: T0([i % 50, 0, Math.floor(i / 50) * 2]) } }, 2000)));
@@ -436,7 +438,7 @@ const cases: Case[] = [
     good: (o) => o.def === 500 && JSON.stringify(o.made) === '["ok"]' && o.code === "full" && new RegExp(`have ${CAPACITY.guestEntities} entities standing here, and this world lets them have ${CAPACITY.guestEntities} \\(@world\\.capacity\\.guestEntities\\), all of them together`).test(o.text) && /value: \{guestEntities: <n>\}/.test(o.text) && !/capacity@/.test(o.text) },
   { id: "C3", what: "guests together have at most capacity.guestEntities entities standing, sockets included (a fresh guest identity per connection gets no fresh share); an account still builds; a guest's delete frees room", run(s) {
       const sess = session({ kindOf: (id: string) => (id.startsWith("g") ? "anon" : "human") }); s = sess;
-      s.call("olive", "create-world", { title: "guests" });
+      s.call("olive", "create-world", { title: "guests", ...PLAIN });
       s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } });
       s.call("olive", "set", { id: "@world", component: "capacity", value: { guestEntities: 5 } });
       const r = [];

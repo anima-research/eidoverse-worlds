@@ -7,6 +7,10 @@ import { refuse, said } from "./refuse.js";
 import { clone, createOps, delOp, setOp } from "./storage.js";
 import { descendants, worldT } from "./math.js";
 import { creatorOf } from "./rights.js";
+import { objectsOn } from "../features.js";
+import { unstampShape } from "../objects.js";
+/** A copy's top is an object (objects.js) where the world has objects; where it doesn't, a copy carries no roots. */
+const rooted = (w, c, top) => { if (!objectsOn(w)) delete c["object-root"]; else if (top && c.socket === undefined) c["object-root"] = {}; return c; };   // a socket is never a root
 const guess = (...a) => UP.guess(...a);
 const mint = (...a) => UP.mint(...a);
 const resolve = (...a) => UP.resolve(...a);
@@ -84,13 +88,13 @@ function buildUpdate(ctx, a, w) {
   const B = Object.fromEntries(base.parts.map((p) => [p.key, folded(p.key, p.components)])), T = Object.fromEntries(theirs.parts.map((p) => [p.key, folded(p.key, p.components)]));
   const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   const ops = [], made = [], conflicts = [], kept = [], orphaned = [];
-  const unstamp = (k, v) => (k === "physics" && v && typeof v === "object" && !Array.isArray(v) ? (({ shape, ...rest }) => rest)(v) : v);
+  const unstamp = unstampShape;
   const onlyStamp = (k, v) => k === "physics" && eq(Object.keys(unstamp(k, v) ?? {}), ["kind"]) && (v.kind === "static" || v.kind === "kinematic");
   const skipComp = new Set(["copy-of", "parent"]);
   const unmerged = new Set(["copy-of"]);
   for (const key of new Set([...Object.keys(B), ...Object.keys(T)])) {
     const id = idOf(key), mineE = ctx.st.entities[id];
-    if (!B[key]) { const c = clone(T[key]); c["copy-of"] = { from: a.to, key };
+    if (!B[key]) { const c = clone(T[key]); c["copy-of"] = { from: a.to, key }; rooted(w ?? ctx.w, c, key === base.root);
       made.push(...createOps(id, c)); continue; }
     if (!T[key]) { if (mineE && Object.keys(B[key]).every((k) => skipComp.has(k) || eq(unstamp(k, B[key][k]), unstamp(k, mineE.c[k]))) && Object.keys(mineE.c).every((k) => skipComp.has(k) || Object.hasOwn(B[key], k) || onlyStamp(k, mineE.c[k]))) ops.push(delOp(id)); else if (mineE) orphaned.push(id); continue; }
     if (!mineE) { kept.push({ id, why: "you deleted it in this copy" }); continue; }
@@ -148,6 +152,7 @@ function buildCreateFrom(ctx, a) {
     if (c.parent) c.parent = { ...c.parent, to: ids.get(c.parent.to) };
     rebindAll(c, (x, at) => { if (ids.has(x)) return ids.get(x); unbound.push({ from: `${idAt[i]}.${at}`, was: x }); return null; });
     c["copy-of"] = { from: a.from, key: p.key };
+    rooted(w, c, idAt[i] === id);
     ops.push(...createOps(idAt[i], c)); ctx.refs.add(idAt[i]); }
   if (unbound.length) ctx.notes.push({ unbound, why: "the record named things that aren't parts of it: those links aren't wired in the copy (set them again)" });
   return ops;
@@ -170,6 +175,7 @@ function buildDuplicate(ctx, a) {
     rebindAll(c, (x, at) => { if (ids.has(x)) return ids.get(x); keptLinks.push({ from: `${ids.get(sid)}.${at}`, to: x, why: `${x} wasn't copied` }); return x; });
     if (sid === src) { const t = { ...COMPONENTS.transform.defaults, ...(c.transform ?? {}) };
       c.transform = resolve(ctx, id, "transform", a.at ?? { pos: [t.pos[0] + 0.5, t.pos[1], t.pos[2]] }, t); }
+    rooted(ctx.w, c, sid === src);
     ops.push(...createOps(ids.get(sid), c)); ctx.refs.add(ids.get(sid)); }
   ctx.notes.push({ copied: src, as: id, parts: all.length, ...(locks ? { why: "a lock isn't copied: the copy is free to move" } : {}), ...(keptLinks.length ? { keptLinks } : {}) });
   return ops;

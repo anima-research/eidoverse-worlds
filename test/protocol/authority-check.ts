@@ -901,21 +901,28 @@ if (runs("UR6")) { const nw = callAt("noopundo"); nw("ann", "create-world", { ti
 // ---- HG: a hung thing swings from the underside of what's above it, and everyone reads the same hinge (Rowan) ----
 if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
   const { evalWholeMotion, qApply } = await import("../../shared/motioneval.js");
-  hw("ann", "create-world", { title: "hinge" });
+  hw("ann", "create-world", { title: "hinge" });   // a new world has object roots: the hang moves the origin
   hw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   const r = hw("ann", "create", { id: "seat", model: "swing-seat", place: { hang: "frame", height: 0.45 } });
   const W = () => openWorld(root, "hinge").state();
-  const piv = W().entities.seat?.c.pivot?.pos;
+  // since object roots (shared/protocol/objects.js originPlan), a hang moves the seat's origin to the hinge, and its model to a body part
   const st = W(); const sp = st.entities.seat.c.transform; const fp = st.entities.frame.c.transform;
-  const pivWorldY = piv ? fp.pos[1] + sp.pos[1] + piv[1] * sp.scale[1] : null;
-  ok(r.ok && piv && Math.abs(pivWorldY - 2.1) < 1e-3, "HG1 hanging writes the seat's pivot at the beam's UNDERSIDE (y 2.1), not the frame's top (2.2)", { piv, pivWorldY, notes: r.notes });
+  const body = Object.keys(st.entities).find((k) => st.entities[k].c.parent?.to === "seat" && st.entities[k].c["object-root"] === undefined);
+  const piv = [0, 0, 0], originWorldY = fp.pos[1] + sp.pos[1];
+  ok(r.ok && !st.entities.seat.c.pivot && !st.entities.seat.c.model && body && st.entities[body].c.model === "swing-seat" && Math.abs(originWorldY - 2.1) < 1e-3,
+    "HG1 hanging puts the seat's origin at the beam's UNDERSIDE (y 2.1), not the frame's top (2.2), its model a part below; no pivot", { originWorldY, body, notes: r.notes });
   hw("ann", "set", { id: "seat", component: "motion", value: { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 3, t0: 0 } });
   const ins = hw("ann", "inspect", { id: "seat" });
-  ok(JSON.stringify(ins.derived?.pivot) === JSON.stringify(piv), "HG2 inspect reports that same hinge as the pendulum's pivot", ins.derived);
-  const base = { pos: [0, 0.45, 0], yaw: 0, pivot: piv };
+  ok(JSON.stringify(ins.derived?.pivot) === JSON.stringify(piv), "HG2 inspect reports that same hinge (its origin) as the pendulum's pivot", ins.derived);
+  // the seat as stored: its origin (the hinge) in the world, and its part below it; mid-swing the hinge stays put and the
+  // part, 1.65 m below on the rope, has swung aside
+  const base = { pos: [0, 1, 2].map((i) => fp.pos[i] + sp.pos[i]), yaw: 0, pivot: piv };
+  const bl = st.entities[body].c.transform.pos;
   const mid = evalWholeMotion(base, { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 3, t0: 0 }, 1000);
   const fixed = mid.ok && mid.pos.map((v, i) => v + qApply(mid.quat, piv)[i]);
-  ok(fixed && fixed.every((v, i) => Math.abs(v - (base.pos[i] + piv[i])) < 1e-6) && Math.abs(mid.quat[3]) < 0.9999, "HG3 the renderer's (and look's) evaluator swings ABOUT it: mid-swing, the hinge point hasn't moved", { mid, fixed });
+  const seatNow = mid.ok && mid.pos.map((v, i) => v + qApply(mid.quat, bl)[i]), seatRest = base.pos.map((v, i) => v + bl[i]);
+  const swung = seatNow ? Math.hypot(...seatNow.map((v, i) => v - seatRest[i])) : 0;
+  ok(fixed && fixed.every((v, i) => Math.abs(v - (base.pos[i] + piv[i])) < 1e-6) && Math.abs(mid.quat[3]) < 0.9999 && swung > 0.1, "HG3 the renderer's (and look's) evaluator swings ABOUT it: mid-swing, the hinge point hasn't moved, and the seat below it has", { mid, fixed, swung });
   hw("ann", "create", { id: "seat2", model: "swing-seat", components: { transform: { pos: [5, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, pivot: { pos: [0, 9, 0] } } });
   hw("ann", "place", { id: "seat2", hang: "frame", height: 0.45, along: 0.5 });
   ok(JSON.stringify(W().entities.seat2?.c.pivot?.pos) === "[0,9,0]", "HG4 a pivot someone already set is left alone by a hang"); }
@@ -927,9 +934,17 @@ if (runs("SW1", "SW1b", "SW1c", "SW4")) { const sw = callAt("swingpush");
   sw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   sw("ann", "create", { id: "seat", model: "swing-seat", place: { hang: "frame", height: 0.45 } });
   // Mica 10-31 (matrix 8, decision row 19): main let a builder write the script-free push; the engine runs it (use.js), so it's open again
+  // the control: the same seat drawn where the hang's part draws it, with a pivot at the same hinge (main's shape), so a
+  // push swings both alike: the rope is as long from the hinge to the seat either way (use.js bobOf)
+  const s0 = openWorld(root, "swingpush").state(); const bodyId = Object.keys(s0.entities).find((k) => s0.entities[k].c.parent?.to === "seat" && s0.entities[k].c["object-root"] === undefined)!;
+  const sp = s0.entities.seat.c.transform.pos, fp = s0.entities.frame.c.transform.pos, bl = s0.entities[bodyId].c.transform.pos;
+  sw("ann", "create", { id: "seat-c", model: "swing-seat", components: { transform: { pos: [0, 1, 2].map((i) => fp[i] + sp[i] + bl[i] + (i === 0 ? 3 : 0)), q: [0, 0, 0, 1], scale: [1, 1, 1] }, pivot: { pos: bl.map((v: number) => -v) } } });
   const p0 = sw("ann", "set", { id: "seat", component: "reactions", value: { push: { kind: "impulse", strength: 0.5 } } });
+  sw("ann", "set", { id: "seat-c", component: "reactions", value: { push: { kind: "impulse", strength: 0.5 } } });
   const u0 = p0.ok ? sw("ann", "use", { id: "seat", action: "push" }) : null, mo = openWorld(root, "swingpush").state().entities.seat?.c?.motion;
-  ok(p0.ok === true && u0?.ok === true && mo?.type === "pendulum" && (mo.amp ?? 0) > 0, "SW1 a builder writes an impulse handler on a swing (main's script-free push), and using it swings the seat", { p0: p0.refused ?? p0.ok, u0: u0?.refused ?? u0?.ok, mo });
+  sw("ann", "use", { id: "seat-c", action: "push" }); const mc = openWorld(root, "swingpush").state().entities["seat-c"]?.c?.motion;
+  ok(p0.ok === true && u0?.ok === true && mo?.type === "pendulum" && (mo.amp ?? 0) > 0 && Math.abs(mo.amp - mc?.amp) < 2e-3 && mc.amp < mc.maxAmp,
+    "SW1 a builder writes an impulse handler on a swing (main's script-free push), and using it swings the seat as far as the same seat on a pivot at that hinge", { p0: p0.refused ?? p0.ok, u0: u0?.refused ?? u0?.ok, mo, mc });
   const p1 = sw("ann", "set", { id: "frame", component: "reactions", value: { push: { kind: "impulse", angular: "fast" } } });
   ok(p1.refused?.code === "shape", "SW1b an impulse handler's strength and angular are numbers", p1.refused);
   const RH = (await import("../../shared/protocol/componentspec.js")).COMPONENTS.reactions.help;

@@ -1,3 +1,4 @@
+import { objectIn } from "../objects.js";
 import { TRACK } from "../../mover.js";
 import { baseOf } from "../componentspec.js";
 import { offChain } from "../simlayer.js";
@@ -6,7 +7,7 @@ import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { lockedC } from "./storage.js";
-import { aabb, ancestors, descendants, worldT } from "./math.js";
+import { ancestors, descendants, ownAabb, worldT } from "./math.js";
 import { isSocketC } from "./sockets.js";
 import { roleWords } from "../roles.js";
 const lacks = (...a) => UP.lacks(...a);
@@ -35,7 +36,7 @@ function leftOccupied(w, st, actor, to) {
 function occupant(w, st, id, actor) {
   const fam = new Set([id, ...descendants(st, id)]);
   for (const who of Object.keys(w.presence.occupants ?? {})) { const s = occupantOf(w, st, who); if (who !== actor && s && fam.has(s.to)) return { who, how: "sits on" }; }
-  const boxes = [...fam].map((k) => aabb(st, k)).filter(Boolean);
+  const boxes = [...fam].map((k) => ownAabb(st, k)).filter(Boolean);   // each of the family, parts included
   for (const [who, b] of Object.entries(w.presence.bodies)) if (who !== actor && Array.isArray(b?.at) && boxes.some((x) => feetOn(x, b.at))) return { who, how: "is standing on" };
   return null;
 }
@@ -66,15 +67,21 @@ function occupiedRefuse(w, st, id, actor, what) {
 function occupyRights(w, st, s, who, role, norm, made) {
   const cap = who.cap; if (cap && cap.kind !== "reaction" && cap.kind !== "script") return;
   const holder = cap?.kind === "reaction" ? cap.author : cap?.kind === "script" ? cap.sponsor : who.actor;
+  // a socket belongs to its host, and a part to its object (objects.js): either one joining is an edit of that host
+  // (its rights), and its lock holds joining and leaving
   const hosts = new Map(); const joins = new Set();
+  const objOf = (x, id) => { if (!x.entities[id]) return null; const o = objectIn(x, id); return o === id ? null : o; };
   for (const op of norm) { const was = st.entities[op.id]?.c, now = s.entities[op.id]?.c;
-    const h0 = isSocketC(was) ? was.parent?.to : null, h1 = isSocketC(now) ? now.parent?.to : null;
-    for (const h of [h0, h1]) if (h && !hosts.has(h)) hosts.set(h, op);
-    if (h1 && h1 !== h0) joins.add(h1); }
-  for (const [h, op] of hosts) { if (made.has(h) || !st.entities[h]) continue;
-    const at = h + "'s sockets (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")"; const as = { op: "set", id: h, comp: "sockets" };
+    for (const part of [false, true]) { const h0 = part ? objOf(st, op.id) : isSocketC(was) ? was.parent?.to : null, h1 = part ? objOf(s, op.id) : isSocketC(now) ? now.parent?.to : null;
+      for (const h of [h0, h1]) if (h && !hosts.has(h)) hosts.set(h, { op, part });
+      if (h1 && h1 !== h0) joins.add(h1); } }
+  for (const [h, { op, part }] of hosts) { if (made.has(h) || !st.entities[h]) continue;
+    const at = part ? h + " (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")" : h + "'s sockets (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")";
+    const as = { op: "set", id: h, comp: part ? "parent" : "sockets" };
     const n = joins.has(h) ? lacks(w, st, holder, as, made, { viaCap: !!cap }) : null;
     const whose = cap ? " (" + said(holder) + "'s, whose rights this write carries)" : "; you hold " + roleWords(st.entities["@world"]?.c, role);
+    if (n && part) refuse("rights", "Making " + op.id + " a part of " + h + " counts as an edit of " + h + ", because a part belongs to its object. That needs " + needWords(n) + (cap ? whose : ", and you hold " + roleWords(st.entities["@world"]?.c, role)) + ".",
+      "Ask " + h + "'s builder or an owner. You can add parts to your own objects without asking.", { needs: n, host: h });
     if (n) refuse("rights", "a socket is part of its host, so " + op.id + " is an edit of " + at + ": that needs " + needWords(n) + whose, "ask " + h + "'s builder or an owner; a socket on a thing of your own needs nothing more", { needs: n, host: h });
     const k = lockedC(st.entities[h]?.c) ? h : ancestors(st, h).find((x) => lockedC(st.entities[x]?.c));
     if (k) lockCheck(w, st, who, role, k, { ...as, id: op.id }, at); }

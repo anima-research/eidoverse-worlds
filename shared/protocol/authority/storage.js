@@ -233,10 +233,17 @@ const setOp = (id, comp, value) => ({ op: "set", id, comp, value });
 const IMPORTED_ONLY = (comp) => typeof comp === "string" && /^imported(?:-(?:behavior|bans))?(?::|$)/.test(comp);
 const delOp = (id, comp) => (comp === undefined ? { op: "delete", id } : { op: "delete", id, comp });
 const createOps = (id, comps) => [{ op: "create", id }, ...Object.entries(comps).map(([k, v]) => setOp(id, k, v))];
-const scratch = (st, ops) => { const s = applyCow(cowState(st), ops); if (VOLATILE.has(st.entities)) VOLATILE.add(s.entities); return s; };
+// how many object roots (object-root) a state's entities hold, where known without a pass over them: the spatial index
+// files it for the states it indexes, and a scratch state carries its base's on by what its ops touched. A world with
+// none has no parts, so nothing walks for them
+const ROOTS = new WeakMap();
+const isRoot = (e) => (e?.c["object-root"] !== undefined ? 1 : 0);
+const carryRoots = (st, s, ops) => { const n = ROOTS.get(st.entities);
+  if (n !== undefined) ROOTS.set(s.entities, n + [...new Set(ops.map((o) => o.id))].reduce((k, id) => k + isRoot(s.entities[id]) - isRoot(st.entities[id]), 0)); };
+const scratch = (st, ops) => { const s = applyCow(cowState(st), ops); if (VOLATILE.has(st.entities)) VOLATILE.add(s.entities); carryRoots(st, s, ops); return s; };
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "thing";
 
 const FOLLOW_UP = Symbol("follow-up");
 const followUp = (o) => { o[FOLLOW_UP] = true; return o; };
 export { cascadeOf };
-export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, VOLATILE, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, versionOf, versionSeq };
+export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, ROOTS, VOLATILE, carryRoots, isRoot, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, versionOf, versionSeq };

@@ -196,6 +196,11 @@
   },
   "on": "thing"
  },
+ "object-root": {
+  "status": "trial",
+  "fields": {},
+  "on": "thing"
+ },
  "light": {
   "status": "trial",
   "fields": {

@@ -67,6 +67,8 @@ export function warningText(w, nameOf = null) {
     case "overlap": return `${id} overlaps ${readable(w.with)} by ${w.by} m`;
     case "sunk": return `${id} sinks ${w.depth} m into ${readable(w.into)}`;
     case "floating": return `${id} floats ${w.gap} m above ${readable(w.above)}`;
+    case "part-acts": return `${id} is a part of ${readable(w.object)}. A click, use or grab on it acts on ${readable(w.object)}, so its ${(w.comps ?? []).join(", ")} never run. Move them to ${readable(w.object)}`;
+    case "dynamic-parts": return `${id} is dynamic, and physics can't move a dynamic object with parts yet. Make each part an object by itself, or make ${id} kinematic`;
     case "out-of-bounds": return w.bounds ? `${id} is outside the world's bounds (x ${w.bounds.min[0]}…${w.bounds.max[0]}, y ${w.bounds.min[1]}…${w.bounds.max[1]}, z ${w.bounds.min[2]}…${w.bounds.max[2]} m)` : `${id} is outside the world's bounds`;
     default: return `${id}: ${w.kind ?? JSON.stringify(w)}`;
   }

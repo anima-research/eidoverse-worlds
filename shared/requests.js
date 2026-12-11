@@ -9,6 +9,7 @@ import { enc, encName } from "./protocol/names.js";
 import { isPlaceholder } from "./protocol/ids.js";
 import { qNorm, qFromYaw, qWithHeading } from "./rot.js";
 import { isFiniteVec3 } from "./protocol/is.js";
+import { originPlan } from "./protocol/objects.js";
 
 const E = (id) => (id === "@world" || isPlaceholder(id) ? id : enc(String(id ?? "")));
 const scale3 = (s) => (Number.isFinite(s) ? [s, s, s] : isFiniteVec3(s) ? [...s] : null);
@@ -25,13 +26,13 @@ export const use = (id, action = null, args = null) => ({ verb: "use", args: { i
 /** make a thing. components: {name: value}; the transform is whole (missing parts default). The authority mints its id
  *  (writers never choose ids): pass null, or a placeholder ('$lamp') when the same request (a batch) refers to it
  *  or the reply's ids map should say what it became. */
-export function create(id, { model = null, transform = {}, components = {}, from = null } = {}) {
+export function create(id, { model = null, transform = {}, components = {}, from = null, part = false } = {}) {
   const bad = (v) => v != null && (typeof v !== "object" || Array.isArray(v));
   const comps = {}; let t = transform == null || bad(transform) ? {} : transform, raw = bad(transform) ? transform : undefined;
   for (const [k, v] of Object.entries(components)) { if (encName(k) === "transform") { if (bad(v)) raw = v; else if (v != null) t = { ...t, ...v }; } else comps[encName(k)] = v; }
   const field = (v, ok, dflt) => (v === undefined ? dflt : ok(v) ?? v);
   const whole = raw !== undefined ? raw : { pos: field(t.pos, (p) => (isFiniteVec3(p) ? [...p] : undefined), [0, 0, 0]), q: field(t.q, qNorm, [0, 0, 0, 1]), scale: field(t.scale, scale3, [1, 1, 1]) };
-  return { verb: "create", args: { ...(id == null ? {} : { id: E(id) }), ...(model ? { model } : {}), ...(from ? { from } : {}),
+  return { verb: "create", args: { ...(id == null ? {} : { id: E(id) }), ...(model ? { model } : {}), ...(from ? { from } : {}), ...(part ? { part: true } : {}),
     components: { ...comps, transform: whole } } };
 }
 
@@ -73,6 +74,19 @@ export const unparent = (ent, id, worldPatch) => batch([unset(id, "parent"), set
  *  `station` when a person attaches there. One create; `id` null or a placeholder ('$seat'). */
 export const addSocket = (host, socket, { id = null, pos = null, q = null, station = null } = {}) =>
   create(id, { transform: { ...(pos ? { pos } : {}), ...(q ? { q } : {}), scale: [1, 1, 1] }, components: { parent: { to: E(host) }, socket, ...(station ? { station } : {}) } });
+/** "set origin here" (shared/protocol/objects.js originPlan) as one gesture: `rec` is the object's fold record, `kids` its
+ *  children as [[id, record]], `p` the new origin in its own frame. {request} or {refused: why}. */
+export function setOrigin(id, rec, kids, p) {
+  const plan = originPlan(rec, kids, p); if (plan.refused) return plan;
+  const ops = [];
+  if (plan.body) { const { model = null, ...comps } = plan.body; ops.push(create("$body", { model, transform: plan.bodyTransform, components: { ...comps, parent: { to: E(id) } }, part: true })); }
+  for (const k of plan.drop) ops.push(unset(id, k));
+  ops.push(set(id, "transform", plan.transform));
+  for (const [k, v] of plan.comps) ops.push(set(id, k, v));
+  for (const [kid, tr] of plan.kids) ops.push(set(kid, "transform", tr));
+  for (const [kid, k, v] of plan.kidComps) ops.push(set(kid, k, v));
+  return { request: batch(ops) };
+}
 /** one request for one gesture: a single op as itself, several as one batch (nested batches flattened). */
 export function batch(ops) {
   const flat = ops.filter(Boolean).flatMap((o) => (o.verb === "batch" ? o.args.requests : [o]));
