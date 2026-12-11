@@ -55,7 +55,7 @@ test("no target, invalid selector, no donor, busy, invalid result, backpressure"
   const { broker, world, donor } = setup({ queueMs: 0 });   // busy answers at once when nothing may wait (queueing: below)
   expect(await broker.request(world, "missing")).toMatchObject({ status: 404 });
   expect(await broker.request(world, "agent", "first", "bad")).toMatchObject({ status: 400 });
-  expect(await broker.request(world, "agent", "first", "browser")).toMatchObject({ status: 503 });
+  expect(await broker.request(world, "agent", "first", "browser")).toMatchObject({ status: 503, err: 'no browser renderer is currently serving world "test"' });
   const pending = broker.request(world, "agent");
   expect(await broker.request(world, "agent")).toMatchObject({ status: 429 });
   broker.receive(donor.c, { id: donor.messages[0].id, dataUrl: "invalid" }); expect(await pending).toMatchObject({ status: 502 });
