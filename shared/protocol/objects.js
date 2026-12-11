@@ -11,6 +11,9 @@ export const unstampShape = (k, v) => (k === "physics" && v && typeof v === "obj
 /** Whether components `c` mark the top of an object: an object-root, and no socket. A socket is never a root (even one
  *  given a socket after it was made a root: the root stands in the record and counts again once the socket is gone). */
 export const isRootC = (c) => c?.[ROOT] !== undefined && c?.socket === undefined;
+/** The components besides parent that decide what a thing and the things under it belong to (what rootOf reads). A
+ *  live change to one re-reads membership: the browser's colliders (models.js onComp) and an agent's ground (agent.ts). */
+export const MEMBERSHIP = [ROOT, "socket"];
 /** The object `id` belongs to: its nearest ancestor-or-self carrying object-root, else `id` itself. A socket is never
  *  a root and never a part: it answers for itself, so use {id: socket} takes that seat, and the climb stops at one (what
  *  hangs under a socket isn't a part of the object the socket hangs on). `rec(k)`: k's components ({parent?,

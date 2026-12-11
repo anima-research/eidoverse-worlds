@@ -23,7 +23,7 @@ import { stillArriving, footprintOf } from '../arrivalnear.js';
 import { recordComponents } from '../../../shared/protocol/view.js';
 import { R_BASE, residencyRadiusFor } from '../../../shared/lod-distance.js';
 import { worldPose, ancestors } from '../../../shared/hierarchy.js';
-import { objectInView } from '../../../shared/protocol/objects.js';
+import { MEMBERSHIP, objectInView } from '../../../shared/protocol/objects.js';
 
 const RETRY_AFTER_MS = 30_000;
 /** Is this entity's model still on its way here (arrivalnear.js stillArriving)?
@@ -561,7 +561,7 @@ function onComp(id, type) {
   if (type === 'mesh' || type === 'socket') { syncParts(id); syncCompLight(id); }
   if (type === 'collider') applyColliderPref(id);
   if (type === 'socket') execMount(id);
-  if (type === 'object-root' || type === 'socket') rootChanged(id);   // a socket is never a part, nor a root (objects.js): either one changes what it and its kids belong to
+  if (MEMBERSHIP.includes(type)) rootChanged(id);   // what it and its kids belong to (objects.js)
   bus.emit('comp', { id, type, data });
 }
 

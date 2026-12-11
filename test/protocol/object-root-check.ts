@@ -357,6 +357,19 @@ const u6 = W.call("undo", { act: o6.act });
 check("UN4 undoing an origin change reads a child object under its root's restored origin: a box bob set just clear of the gate's sign doesn't stop it",
   !!o6.ok && u6.ok && Math.abs(c("gate6")?.transform.pos[0] - 4) < 1e-6 && Math.abs(c("gate6-sign")?.transform.pos[0]) < 1e-6, JSON.stringify([o6.refused, u6.refused ?? u6.notes, c("gate6")?.transform.pos, c("gate6-sign")?.transform.pos]));
 
+// what goes back with a thing is never what it lands on: its own parts and root, and a child object carried along
+const undoAfterLabel = (move: () => any, labelled: string) => { const m = move(); W.call("set", { id: labelled, component: "label", value: "oak" }, "bob"); const u = W.call("undo", { act: m.act }); return { moved: !!m.ok, ok: !!u.ok, why: u.refused ?? null }; };
+doorAt("door-ma", 48); doorAt("door-mb", 52); doorAt("door-mc", 56);
+const mA = undoAfterLabel(() => W.call("set", { id: "door-ma", component: "transform", value: T([48, 0, -36]) }), "door-ma-leaf");   // the root moved, a part renamed
+const mB = undoAfterLabel(() => W.send(OPm.setOrigin("door-mb", c("door-mb"), kidsOf("door-mb"), [-0.5, 0, 0]).request), "door-mb");   // an origin change, the root renamed
+const mC = undoAfterLabel(() => W.call("set", { id: "door-mc-leaf", component: "transform", value: T([0.5, 0, 1]) }), "door-mc");   // a part moved alone, its root renamed
+mk("post", { transform: T([60, 0, -40]), mesh: { shape: "box", size: [0.2, 2, 0.2] } });
+mk("post-sign", { transform: T([0, 1.5, 0.05]), mesh: { shape: "box", size: [0.4, 0.2, 0.2] }, parent: { to: "post" } });   // its own object, bolted half into the post
+const mD = undoAfterLabel(() => W.call("set", { id: "post", component: "transform", value: T([60, 0, -36]) }), "post-sign");   // the post moved, the sign it carries renamed
+check("UN5 an undo never lands a thing on what goes back with it: a door moved with its leaf since renamed, an origin change with the door renamed, a leaf moved alone with its door renamed, and a post moved with the sign bolted into it renamed are each undone",
+  [mA, mB, mC, mD].every((r) => r.moved && r.ok) && Math.abs(c("door-ma")?.transform.pos[2] + 40) < 1e-6 && Math.abs(c("post")?.transform.pos[2] + 40) < 1e-6,
+  JSON.stringify([mA, mB, mC, mD]));
+
 console.log("\na world founded without object roots (features.js OBJECT_ROOTS) works as it always has");
 const W0 = scratchWorld("objroot-plain", { requires: [] });   // requires: [] founds without the engine's defaults
 const st0 = () => W0.state(), c0 = (id: string) => st0().entities[id]?.c;
@@ -423,6 +436,11 @@ check("SK3 a socket stops the climb both ways: a part hung under the rack's hook
   !!sockPeg.ok && objectIn(st(), "rack-tag") === "rack-tag" && !partsOf(recS, kidsS, "rack").includes("rack-tag") && objectIn(st(), "peg") === "peg" && objectIn(st(), "peg-tag") === "peg-tag" && partsOf(recS, kidsS, "peg").length === 0 && disagree.length === 0,
   JSON.stringify([sockPeg.refused, objectIn(st(), "rack-tag"), objectIn(st(), "peg-tag"), partsOf(recS, kidsS, "peg"), disagree.slice(0, 6)]));
 
+const { MEMBERSHIP } = await import("../../shared/protocol/objects.js");
+const readKeys = new Set<string>(); const spy = (c: any) => new Proxy(c, { get: (t, k) => { if (typeof k === "string") readKeys.add(k); return t[k]; } });
+rootOf((k: string) => spy(k === "a" ? { parent: { to: "b" } } : { parent: { to: "c" } }), "a");   // a climb that never stops reads every key that could stop it
+check("SK5 the components a live change re-reads membership on (objects.js MEMBERSHIP: the browser's colliders, an agent's ground) are exactly what rootOf reads besides parent",
+  JSON.stringify([...readKeys].filter((k) => k !== "parent").sort()) === JSON.stringify([...MEMBERSHIP].sort()), JSON.stringify([[...readKeys], MEMBERSHIP]));
 console.log("\na root added or taken away");
 mk("stool-a", { transform: T([20, 0, 20]), mesh: { shape: "box", size: [0.4, 0.5, 0.4] } });
 mk("stool-b", { transform: T([0.5, 0, 0]), mesh: { shape: "box", size: [0.4, 0.5, 0.4] }, parent: { to: "stool-a" } });

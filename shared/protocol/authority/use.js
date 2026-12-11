@@ -228,10 +228,21 @@ function worldHears(w, id, action, by, act, args, held, ran) {
     out.push(activate(w, "@world", name, { on: "use", id, action, ...(args !== undefined ? { args } : {}), ...(held ?? {}), by, seq: act, cause: act })); }
   return out;
 }
-function scriptUse(w, sid, sponsor, cause, u) {
-  if (typeof u.id === "string" && w.state().entities[u.id]) u = { ...u, id: objectIn(w.state(), u.id) };   // a part's use goes to its object, as a person's does (authority.js UP_TO_OBJECT)
+/** What a script's world.use of `id` reaches in `st`: a part's use goes to its object, as a person's does (authority.js
+ *  UP_TO_OBJECT). */
+const useReach = (st, id) => (typeof id === "string" && st.entities[id] ? objectIn(st, id) : id);
+/** Why a script's scope refuses its use `u` in `st`, or null: scope names what the use reaches, read where it acts. The
+ *  one rule, asked before anything is written (scriptrun, on the state the act's own ops leave) and again as each use
+ *  runs (scriptUse, after earlier uses in the same activation have acted) (scripts-check W1q, W1r). */
+function useScopeWhy(cap, st, u) {
+  const to = useReach(st, u.id); if (cap.ids.includes(to)) return null;
+  return `${cap.key} on ${cap.id} may use only ${cap.ids.join(", ") || "nothing"}, not ${to}${to !== u.id ? ` (${u.id} is a part of it)` : ""}`;
+}
+function scriptUse(w, sid, sponsor, cause, u, cap) {
+  const scope = useScopeWhy(cap, w.state(), u); u = { ...u, id: useReach(w.state(), u.id) };
   const actor = `script:${sid}`, req = { id: u.id, action: u.action, ...(u.args !== undefined ? { args: u.args } : {}) }, out = { id: u.id, action: u.action };
   try {
+    if (scope) refuse("scope", scope, "a script's scope.ids names each object its world.use reaches");
     const probe = buildUse({ st: w.state(), actor, asker: sponsor, w, notes: [], refs: new Set() }, req);
     if (probe.presence) refuse("no-action", `a script can't take a seat: ${u.id}'s '${u.action}' seats a body`, "a seat is a person's presence");
     if (probe.script) { const key = `script:${probe.script}`; const v = w.state().entities[u.id].c[key];
@@ -244,4 +255,4 @@ function scriptUse(w, sid, sponsor, cause, u) {
     worldHears(w, u.id, action, actor, r.act, u.args, null, null); return { ...out, status: "ran", act: r.act };
   } catch (e) { if (!(e instanceof Refusal)) throw e; return { ...out, status: "refused", code: e.code, why: e.reason }; }
 }
-export { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, scriptUse, toggleOf };
+export { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, scriptUse, toggleOf, useScopeWhy };

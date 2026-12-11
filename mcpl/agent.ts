@@ -59,7 +59,7 @@ import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
-import { drawnModel, rootOf } from "../shared/protocol/objects.js";
+import { drawnModel, MEMBERSHIP, rootOf } from "../shared/protocol/objects.js";
 import { handleOf, resolveThing } from "../shared/thingref.js";
 import { oldFormatWords } from "../shared/oldformat.js";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
@@ -918,7 +918,7 @@ export class WorldAgent {
           if (fx.ok) this.senses.noteEmitter(actor, id, was?.particles ?? null, now?.particles ?? null, fx.pos, ts);
           else this.noteEffGap(id, fx.why);
         }
-        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled" || comp === "object-root") { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
+        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled" || MEMBERSHIP.includes(comp ?? "")) { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
         break;
     }
   }

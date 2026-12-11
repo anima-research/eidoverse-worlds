@@ -2,7 +2,7 @@ import { fold, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } 
 import { materialize, refsOf } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { UP } from "./ctx.js";
-import { isRootC } from "../objects.js";
+import { isRootC, objectIn } from "../objects.js";
 import { refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
 import { satDepth, worldT } from "./math.js";
@@ -153,11 +153,13 @@ function buildUndo(ctx, a, w) {
   // with its family (what this undo also puts back above it), so no root comes back without its parts
   const moves = (g) => { const o = g.at(-1); return g[0].op === "create" || (o.op === "set" && ["transform", "parent"].includes(o.comp)); };
   const trial = scratch(now, groups.flat()); const touched = new Set(groups.filter(moves).flatMap((g) => g.map((q) => q.id)));
-  const famOf = (k) => { let at = k; for (let n = 0; n < 64; n++) { const up = trial.entities[at]?.c.parent?.to; if (typeof up !== "string" || !touched.has(up)) return at; at = up; } return at; };
+  // a thing's family: its object, and up through what this undo also moves above it. What is in it goes back with it,
+  // so it is never what it lands on (a part, its root, a child object carried along)
+  const famOf = (k) => { let at = objectIn(trial, k); for (let n = 0; n < 64; n++) { const up = trial.entities[at]?.c.parent?.to; if (typeof up !== "string" || !touched.has(up)) return at; at = up; } return at; };
   const aside = new Map();
   for (const g of groups) { const o = g.at(-1); if (!moves(g) || aside.has(famOf(o.id))) continue;
     const mine = objectObbs(trial, o.id);
-    const hit = [...othersSince].find((x) => x !== o.id && trial.entities[x] && objectObbs(trial, x).some((sb) => mine.some((ma) => satDepth(ma, sb) > 0.02)));
+    const hit = [...othersSince].find((x) => trial.entities[x] && famOf(x) !== famOf(o.id) && objectObbs(trial, x).some((sb) => mine.some((ma) => satDepth(ma, sb) > 0.02)));
     if (hit) aside.set(famOf(o.id), { id: o.id, hit, who: later.find((e) => opsQuiet(e).some((q) => q.id === hit))?.actor }); }
   for (let i = groups.length - 1; i >= 0; i--) { const o = groups[i].at(-1), a = aside.get(famOf(o.id)); if (!moves(groups[i]) || !a) continue;
     skipped.push({ id: o.id, component: o.comp, why: `putting ${a.id === o.id ? "it" : `${idOut(a.id)}, which it goes back with,`} back would land it on ${a.hit}, which ${said(a.who)} has placed since`, by: a.who }); groups.splice(i, 1); }

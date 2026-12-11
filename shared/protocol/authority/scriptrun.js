@@ -3,7 +3,6 @@ import { isIdentity, REDACTED } from "../fold.js";
 import { dec } from "../names.js";
 import * as SR from "../scriptrules.js";
 import { objectsOn } from "../features.js";
-import { objectIn } from "../objects.js";
 import { effectFor, effectBlobName, EFFECT_KIND, ESSENTIAL_NAMES } from "../../particle_effects.js";
 import { livePoses, digestOf, simSnapshotOf, lostPlace, ends, endsUnder } from "../simlayer.js";
 import { CTX, UP } from "./ctx.js";
@@ -13,7 +12,7 @@ import { worldT } from "./math.js";
 import { r3 } from "../round.js";
 import { isBanned, isScriptActor, lastSetterOf, may, muteOf, roleOf } from "./rights.js";
 import { bodyGate, farFrom } from "./bodyconsent.js";
-import { scriptUse } from "./use.js";
+import { scriptUse, useScopeWhy } from "./use.js";
 import { DRY, DUTY, allScripts, budgetOf, dutyLeft, dutyLog, limitWhose, logRt, overCpu, pausedBy, presentOf, rtKey, rtOf, sampleOf, scopeIds, scriptDepth, scriptsCfg, sponsorOf, uploadEffect } from "./scripts.js";
 const admit = (...a) => UP.admit(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
@@ -88,11 +87,10 @@ function activate(w, id, name, ev) {
   if (res.says.length && !v.scope?.say) return mark("scope", `${key} doesn't declare say: true`);
   if (res.says.length && muteOf(w, sp.sponsor, "chat")) return mark("muted", `its sponsor ${said(sp.sponsor)} is muted in this world's chat; nothing ran`);
   for (const b of res.bodies) if (!(v.scope?.bodies ?? []).includes(b.kind)) return mark("scope", `${key} doesn't declare bodies: ['${b.kind}']`);
-  for (const u of uses) { const to = st.entities[u.id] ? objectIn(st, u.id) : u.id;   // what the use reaches: a part's goes to its object (use.js scriptUse), so scope names the object
-    if (!cap.ids.includes(to)) return mark("scope", `${key} on ${id} may use only ${cap.ids.join(", ") || "nothing"}, not ${to}${to !== u.id ? ` (${u.id} is a part of it)` : ""}`); }
   { const why = overBudget(st, B, cfg, key, sp.sponsor, 1 + (ops.length ? 1 : 0) + res.says.length + uses.length); if (why) return mark("budget", why); }
   let plan = null;
   if (ops.length) try { plan = admit(w, st, { actor: `script:${id}`, cap }, ops); } catch (e) { if (!(e instanceof Refusal)) throw e; return mark(e.code, e.reason); }
+  for (const u of uses) { const why = useScopeWhy(cap, plan?.after ?? st, u); if (why) return mark("scope", why); }   // read where the use acts: after this act's own ops
   for (const b of res.bodies) { const far = farFrom(w, `script:${id}`, id === "@world" ? null : worldT(st, id)?.pos, b.to); if (far) return mark(far.code, `${far.reason}: ${id === "@world" ? "put the script on a placed thing" : "bring the thing and its target closer"}`); }
   if (dry) return { script: key, id, status: "would-run", would: plan?.ops ?? [], says: res.says, bodies: res.bodies, ...(uses.length ? { uses } : {}), sponsor: sp.sponsor, fuel: res.fuel, note: "dry: nothing was written; body effects still meet each body's consent when it runs", ...logs };
   const gates = [];
@@ -111,7 +109,7 @@ function activate(w, id, name, ev) {
     for (const t of res.says) (w.sayQ ??= []).push(w.append(sayE(t, act)));
   } finally { w.pinTs = null; }
   for (const g of gates) g.deliver();
-  rt.fails = 0; const used = uses.map((u) => scriptUse(w, id, sp.sponsor, act, u));
+  rt.fails = 0; const used = uses.map((u) => scriptUse(w, id, sp.sponsor, act, u, cap));
   return out("ran", { act, ...(state !== null ? { state } : {}), ops: ops.length, sponsor: sp.sponsor, ...(used.length ? { uses: used.map(({ script: _s, ...u }) => u) } : {}), ...logs });
 }
 function withAuthority(w, fn) {

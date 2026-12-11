@@ -131,7 +131,9 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a starved process isn't the script's failure", "sandbox.js", "export const STARVED = 0.3;", "export const STARVED = 0;", ["I8"]],
   ["end of file means the process died", "sandbox.js", "if ((n === 0 && c.opened) || c.proc.exitCode !== null", "if (c.proc.exitCode !== null", ["I6"]],
   ["the process's script duty", "authority/scriptrun.js", "if (dutyLeft(w.worldId) <= 0) return out(\"refused\", { code: \"busy\"", "if (false) return out(\"refused\", { code: \"busy\"", ["I2", "I4", "I7"]],
-  ["world.use stays inside scope.ids", "authority/scriptrun.js", "if (!cap.ids.includes(to)) return mark(", "if (false) return mark(", ["W2", "W1q"]],
+  ["world.use stays inside scope.ids", "authority/use.js", "const to = useReach(st, u.id); if (cap.ids.includes(to)) return null;", "const to = useReach(st, u.id); return null;", ["W2", "W1q", "W1r"]],
+  ["world.use's scope is read after the act's own ops", "authority/scriptrun.js", "useScopeWhy(cap, plan?.after ?? st, u)", "useScopeWhy(cap, st, u)", ["W1r"]],
+  ["world.use's scope is asked again as each use runs", "authority/use.js", "    if (scope) refuse(\"scope\", scope,", "    if (false) refuse(\"scope\", scope,", ["W1r"]],
   ["world.use meets the target's who as the sponsor", "authority/use.js", "if (h?.who && !admits(ctx.st, ctx.asker ?? ctx.actor, h.who))", "if (h?.who && !admits(ctx.st, ctx.actor, h.who))", ["W3"]],
   ["the script act records its world.use calls", "authority/scriptrun.js", ", ...(uses.length ? { uses } : {}) } };", " } };", ["W1"]],
   ["the auditor compares body effects", "scriptaudit.js", "if (!sameB) flags.push(", "if (false) flags.push(", ["C1b"]],
@@ -240,12 +242,12 @@ function session(o: any = {}) {
 }
 const ok = (r: any) => r?.ok === true, code = (r: any) => r?.refused?.code;
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `refused ${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 100)}`);
-const leverOnLeaf = (s: any, ids: string[]) => {   // W1p/W1q: a gate whose leaf is a part, and a lever whose script uses the leaf
+const leverOnLeaf = (s: any, ids: string[], body = `world.use("leaf", "open");`, comps: string[] = []) => {   // W1p/W1q: a gate whose leaf is a part, and a lever whose script uses the leaf
   s.call("bob", "create", { id: "gate", model: "door", components: { openable: { open: false } }, place: { at: [0, 0] } });
   s.call("bob", "set", { id: "gate", component: "reactions", value: { open: { kind: "toggle", component: "openable", field: "open" } } });
   s.call("bob", "create", { id: "leaf", part: true, model: "crate", components: { parent: { to: "gate" }, transform: { pos: [0.5, 0, 0] } } });
   s.call("bob", "create", { id: "lever", model: "crate", place: { at: [2, 0] } });
-  install(s, "bob", "lever", "pull", onUse(`world.use("leaf", "open");`), { scope: { ids, comps: [] }, on: ["use"] });
+  install(s, "bob", "lever", "pull", onUse(body), { scope: { ids, comps }, on: ["use"] });
   s.call("bob", "set", { id: "lever", component: "reactions", value: { pull: { kind: "script", script: "pull" } } });
 };
 const st = (s: any, r: any) => (r?.script ? `${r.script.status}${r.script.code ? ` ${r.script.code}` : ""}` : show(r));
@@ -990,6 +992,20 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const r = useSteady(s, "vic", { id: "lever", action: "pull" });
       return { r: st(s, r), open: comp(s, "gate", "openable")?.open }; },
     good: (o) => o.r === "refused scope" && o.open === false },
+  { id: "W1r", what: "scope is read where a use acts: a lever's script that moves the gate's leaf onto a vault outside its scope and then uses the leaf is refused scope whole (nothing written, the vault shut); and a use redirected onto the vault by an earlier use in the same run is refused scope as it runs, the vault still shut", run(s) { cast(s);
+      leverOnLeaf(s, ["self", "gate", "leaf"], `world.set("leaf", "parent", { to: "vault" });\nworld.use("leaf", "open");`, ["parent"]);
+      s.call("bob", "create", { id: "vault", model: "crate", components: { openable: { open: false } }, place: { at: [4, 0] } });
+      s.call("bob", "set", { id: "vault", component: "reactions", value: { open: { kind: "toggle", component: "openable", field: "open" } } });
+      const a = useSteady(s, "vic", { id: "lever", action: "pull" });
+      const sameAct = { r: st(s, a), vault: comp(s, "vault", "openable")?.open, leafOn: comp(s, "leaf", "parent")?.to };
+      s.call("bob", "create", { id: "mover", model: "crate", place: { at: [6, 0] } });   // its own script moves the leaf onto the vault
+      install(s, "bob", "mover", "go", onUse(`world.set("leaf", "parent", { to: "vault" });`), { scope: { ids: ["self", "leaf"], comps: ["parent"] }, on: ["use"] });
+      s.call("bob", "set", { id: "mover", component: "reactions", value: { go: { kind: "script", script: "go" } } });
+      install(s, "bob", "lever", "pull", onUse(`world.use("mover", "go");\nworld.use("leaf", "open");`), { scope: { ids: ["self", "mover", "gate", "leaf"], comps: [] }, on: ["use"] });
+      const b = useSteady(s, "vic", { id: "lever", action: "pull" });
+      return { sameAct, later: { r: st(s, b), uses: (b?.script?.uses ?? []).map((u: any) => `${u.id} ${u.status}${u.code ? ` ${u.code}` : ""}`), vault: comp(s, "vault", "openable")?.open, leafOn: comp(s, "leaf", "parent")?.to } }; },
+    good: (o) => o.sameAct.r === "refused scope" && o.sameAct.vault === false && o.sameAct.leafOn === "gate"
+      && o.later.r === "ran" && o.later.vault === false && o.later.leafOn === "vault" && o.later.uses[1] === "vault refused scope" },
   { id: "D4b", what: "a script whose read SHAPE turns on a name (an unrecorded identity) is skipped as depending on who was near, never flagged `reads`", run(s) { cast(s);
       s.call("bob", "create", { id: "dial", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "dial", "who", onUse(`const near = world.near(5); const n = near.length ? world.name(near[0]) : null;\nif (n) { world.count(); world.set("self", "t/seen", 1); }`), { scope: { ids: "self", comps: ["t/seen"] }, on: ["use"] });
