@@ -83,6 +83,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["held-pose-parity", "client/held-pose-parity-test.ts", 1], // a held pose puts every joint where the renderer draws it, for body_state, the reach solver and the ragdoll's start
   ["pose-handler", "server/pose-handler-test.ts", 1], // the pose fence is the real "pose" handler's: non-finite and oversized poses dropped; #274: a lying body's `floor` only if finite
   ["plateanchor", "client/plateanchor-test.ts", 1], // where a nameplate hangs (plateanchor.js, as avatar.js calls it)
+  ["frame-draw", "client/frame-draw-test.ts", 1], // a page that draws on demand (?renderer) skips the per-frame world draw; a snapshot draws once, then reads back (frame-draw.js, capture.js)
   ["flight", "client/flight-test.ts", 1], // flight T1–T8's physical portions and the determinism proof
   ["firstperson-plate", "client/firstperson-plate-test.ts", 1], // first person hides your own nameplate
   ["typing-pill", "client/typing-pill-test.ts", 1], // a relayed typing frame puts the pill over that body for its window (net.js → nameplate.js)
@@ -384,6 +385,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["animnames-retry", "client/animnames-retry-test.ts", 1], // a failed defs fetch is retried with back-off
   ["screenshots", "harness/bun-test.ts test/server/screenshots-test.ts", 1], // the screenshot broker: selection, cooldown, journeys, timeouts
   ["snapframe-render", "client/snapframe-render-test.ts", 1], // where the renderer leg puts the camera
+  ["snap-retry", "client/snap-retry-test.ts", 1], // a snap that settles draws a warm frame until one varied frame is sent; a flat frame is drawn again before it is sent
   ["snapframe", "server/snapframe-test.ts", 1], // /snap framing (dist, height, pitch) end to end through the door's agent on an owned sequencer
   ["anim-backpressure", "server/anim-backpressure-test.ts", 1], // an anim skips a socket holding a backlog; a stop never does
   ["anim-wire", "mcpl/anim-wire-test.ts", 1], // an anim's replace flag through the relay: legacy replaces, an explicit merge merges, a puppet's owner rebroadcasts it as sent

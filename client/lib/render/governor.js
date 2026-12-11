@@ -82,9 +82,9 @@ if (avatarDetail !== 'auto') setLodBias(AVATAR_DETAILS[avatarDetail]);
 const FD_KEY = 'ew-full-detail';
 let fullDetail = (() => { try { return localStorage.getItem(FD_KEY) === '1'; } catch { return false; } })();
 export const getFullDetail = () => fullDetail;
-export function setFullDetail(on) {
+export function setFullDetail(on, { persist = true } = {}) {
   fullDetail = !!on;
-  try { localStorage.setItem(FD_KEY, fullDetail ? '1' : '0'); } catch { /* private mode */ }
+  if (persist) try { localStorage.setItem(FD_KEY, fullDetail ? '1' : '0'); } catch { /* private mode */ }
   if (fullDetail) {
     for (let i = LEVERS.length - 1; i >= 0; i--) {
       for (let n = 0; n < 16 && LEVERS[i].restore(); n++) { }
