@@ -2,7 +2,7 @@
 // A synthetic canopy: six stacked leaf planes whose texture has solid leaflets, 50% rims and see-through gaps
 // (transparent + map + opacity 1 → qualifies), and a glass pane (transparent, no map, opacity 0.4 → must not).
 //   qualify   — the leaf meshes register, the glass does not
-//   control   — soft, the same number of frames, soft again (no fast): byte-identical, so time alone moves nothing
+//   control   — soft, 30 frames, soft again (no fast): byte-identical, so time alone moves nothing
 //   restore   — soft → fast → soft renders byte-identical to the first soft render (each shot on a fixed-light stage)
 //   look      — fast differs from soft on a small share of the canopy's pixels (solid interiors are the same colour)
 //   fill      — EW.overdraw: fast shades far fewer canopy fragments than soft
@@ -36,7 +36,7 @@ try {
     const { THREE, scene, renderer } = await import('./lib/core.js');
     const { prepareObject } = await import('./lib/render/materials.js');
     const F = await import('./lib/vegetation/foliage.js');
-    const { renderAside, setWorldHold } = await import('./lib/render/render.js');
+    const { renderAside } = await import('./lib/render/render.js');
     // leaf texture: vertical leaflets — solid (255), a 1-texel 50% rim, see-through gaps (0)
     const N = 64, px = new Uint8Array(N * N * 4);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -88,7 +88,7 @@ try {
       }
       return { tries, want: want.length, missing, ms: Math.round(performance.now() - t0), px: Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, H)) };
     };
-    const soft1 = pixels ? await shot() : null; const f1 = frames;
+    const soft1 = pixels ? await shot() : null;
     const odSoft = pixels ? await EW.overdraw({ mode: 'actual', w: W, camera: cam }) : null;
     F.setFoliageMode('fast');
     for (let i = 0; i < 600 && F.foliageDebug().showing < reg.meshes; i++) await new Promise((f) => requestAnimationFrame(f));
@@ -99,14 +99,14 @@ try {
     const rc = new THREE.Raycaster(new THREE.Vector3(0.1, 50, -190), new THREE.Vector3(0, 0, -1));
     const hits = rc.intersectObjects(leaves, true).map((h) => h.object.name || 'leaf');
     F.setFoliageMode('soft');
-    const gap = frames - f1;
     const soft2 = pixels ? await shot() : null;
-    // the control: soft → the same number of frames → soft, no fast between (different = the picture moved with time alone).
-    // The world pass is held for those frames: the stage doesn't see it, and on SwiftShader it is most of a frame's cost
+    // the control: soft → 30 frames, the world drawing as usual → soft, no fast between (different = time alone moved the
+    // picture). Not with the world pass held: on macOS CI the shot after 191 held frames read all zeros (#452 round 3)
+    const gap = 30;
     let softC = null, gapMs = 0;
     if (pixels) {
-      const f3 = frames, g0 = performance.now(); setWorldHold(true);
-      try { while (frames - f3 < gap) await new Promise((f) => requestAnimationFrame(f)); } finally { setWorldHold(false); }
+      const f3 = frames, g0 = performance.now();
+      while (frames - f3 < gap) await new Promise((f) => requestAnimationFrame(f));
       gapMs = Math.round(performance.now() - g0); softC = await shot();
     }
     ticking = false;
@@ -159,7 +159,7 @@ try {
   const dev = JSON.stringify({ pre, gone: r.gone, platform: process.platform });
   if (pixels) check('device: the GPU stayed up through the probe (a lost one draws nothing: every shot would be empty)', !r.gone, dev);
   else check('device: gone before the probe\'s own code, on win32 WebGPU (the runner\'s loss, the header says why; the pixel rows below are n/a)', pre.gone && pre.webgpu, dev);
-  const ROWS = ['control: soft → the same frames → soft, no fast between, is byte-identical (time alone moves nothing, so restore\'s verdict reads the round trip)', 'restore: soft → fast → soft is byte-identical', 'look: fast changes < 1% of the canopy\'s pixels (these planes sort back-to-front, so correct two-pass = blend; 0 measured)', 'fill: fast ≈ one solid layer per covered pixel plus rims (≤ 1.5; soft pays every layer)'];
+  const ROWS = ['control: two soft shots taken 30 frames apart, with no fast mode between them, match byte for byte. Time alone changes nothing, so restore\'s result shows the effect of the round trip', 'restore: soft → fast → soft is byte-identical', 'look: fast changes < 1% of the canopy\'s pixels (these planes sort back-to-front, so correct two-pass = blend; 0 measured)', 'fill: fast ≈ one solid layer per covered pixel plus rims (≤ 1.5; soft pays every layer)'];
   if (pixels) {
     // a shot counts only if the read is the whole target and shows the canopy: an empty or black read would make every
     // comparison below identical, so control, restore and look would pass on a stage that drew nothing
