@@ -20,7 +20,7 @@ export async function buildBench(tag: string) {
   // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); NODE holds the minted ids
   // once read back, so node-side checks and later page code use them
   const NODE = new Map<string, string>(); const NAMES = ["house-a", "house-b"];
-  const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench("build", {
+  const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench(tag, {
     prepare: (scratch) => {
       worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
       const r = Bun.spawnSync(["bun", "tools/world.ts", "found", WORLD, "--owner", ME, "--title", "build probe"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -47,7 +47,7 @@ export async function buildBench(tag: string) {
   await new Promise((r, j) => { bob.onopen = r; bob.onerror = j; });
   const bobReq = (verb: string, args: any) => new Promise<any>((res) => { const id = `b${++rn}`; replies.set(id, res); bob.send(JSON.stringify({ type: "request", id, verb, args })); setTimeout(() => res({ ok: false, refused: { code: "timeout" } }), 6000); });
   const caughtUp = async () => {
-    const r = await page(`return await (await import('/lib/net.js')).sendRequest('inspect', { id: 'mm-box' });`);
+    const r = await page(`return await (await import('/lib/net.js')).sendRequest('inspect', { id: '@world' });`);
     if (!r?.ok) throw new Error(`caughtUp: the fence's read was refused (${r?.refused?.code})`);
     const me = await evalJson(`import('/lib/net.js').then((m) => m.net.myId)`);
     const n = (fenceSent.get(me) ?? 0) + 1; fenceSent.set(me, n);

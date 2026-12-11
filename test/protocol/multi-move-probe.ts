@@ -38,8 +38,8 @@
 //       a selection change before the travel drops the press (MM94); a selection of over 2×MAX_GROUP shows no unmeasured box
 //       (MM95); the shared-centre handles follow a thing becoming editable with the selection unchanged (MM96); a refused press
 //       whose selection changed before the travel drops without a hint (MM97)
-// The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
-// @ts-nocheck
+// The writes go through the real edit code (build.js, gizmo.js, multi-move.js, edit/panels.js); gestures are driven at
+// their seams (a mousedown on the canvas, synthetic keydowns, the gizmo's own events), as client-check does.
 // @ts-nocheck
 import { tryUntil, until, pause } from "../gate/wait.ts";
 import { buildBench } from "./build-bench.ts";

@@ -10,13 +10,11 @@
 //   SC  the Inspector's "Add Script…" makes a script: upload, then ONE act (script:<name> + its use reaction); another
 //       person's use runs it (bob, a builder here); the Inspector lists it
 //   The group drag of several selected things is multi-move-probe.ts, on the same bench (build-bench.ts).
-//       whose selection changed before the travel drops without a hint (MM97)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
-// @ts-nocheck
+// driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
 import { sleep } from "../harness/harness.ts";
 import { emptyStructure, drawRoom } from "../../shared/structure-edit.js";
-import { until } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { READ_VERBS } from "../../shared/protocol/authority/reads.js";
 import { buildBench } from "./build-bench.ts";
