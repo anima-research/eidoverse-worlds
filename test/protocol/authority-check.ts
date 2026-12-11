@@ -507,11 +507,11 @@ if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5"
     const r2 = call("bob", "create", { id: "at-xz", model: "crate", at: [-6, -9] }); const t2 = w.state().entities["at-xz"]?.c.transform;
     ok(r2.ok && t2 && t2.pos[0] === -6 && t2.pos[2] === -9, "CA3 create {at: [x, z]} sets it on the ground there (place {at})", [r2.refused, t2]);
     const bad = [{ pos: [1, 2] }, { pos: [0, 0, 0], yaw: "north" }, { colour: 1 }, {}, "here", [1, 2, 3, 4], { pos: [0, 0, 0], yaw: 1, q: [0, 0, 0, 1] }];
-    const codes = bad.map((at, i) => code(call("bob", "create", { id: `at-bad-${i}`, model: "crate", at })));
+    const replies = bad.map((at, i) => call("bob", "create", { id: `at-bad-${i}`, model: "crate", at })), codes = replies.map(code);
     ok(codes.every((c) => c === "shape") && bad.every((_, i) => !w.state().entities[`at-bad-${i}`]), "CA4 a malformed at is a shape refusal, and nothing is made", codes);
     // each refusal names what is wrong with this at, not the general shape (C12 sweep: yaw "north" read only "at is a point")
     const why = [/pos is three numbers/, /yaw is a number/, /"colour" isn't/, /names nothing/, /a point or/, /a point or/, /yaw or q, not both/];
-    const reasons = bad.map((at, i) => call("bob", "create", { id: `at-why-${i}`, model: "crate", at }).refused?.reason ?? "ok");
+    const reasons = replies.map((r) => r.refused?.reason ?? "ok");
     ok(reasons.every((r, i) => why[i].test(r)), "CA4b …and each refusal says what is wrong with that at", reasons);
     { const r = call("bob", "create", { id: "at-typo", model: "crate", at: { position: [0, 0, 0] } }).refused;
       ok(r?.code === "shape" && JSON.stringify(r?.didYouMean ?? []).includes("pos"), "CA4c …and an unknown key in at suggests the one it may have meant (position → pos)", r); }
