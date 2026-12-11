@@ -9,21 +9,28 @@ export const registerHandler = () => {};   // the build-mode gestures (upload); 
 export const commitEdit = () => ({ ok: true, errors: [] });
 export const toast = () => {};
 export const flashHint = () => {};
-export const playWhenAllowed = () => {};
-export const volumeFor = () => 1;
+// the page's playback once allowed (audio/audiounlock.js): this browser allows it at once
+export const playWhenAllowed = (el) => { el.play?.(); };
+// the listener's volume preferences (voiceconsent.js volumeFor): a dial the test turns; sounds.js hears a change on
+// the bus's 'audio:volume', as it does from the audio panel
+export const prefs = { world: 1 };
+export const volumeFor = (cat) => prefs[cat] ?? 1;
 export const audioContextState = () => 'running';
 
-const node = () => ({ connect() { return this; }, disconnect() {}, gain: { value: 1 } });
+// each node records what it is connected to (`to`), and a disconnect empties that, so a test can walk the graph
+const node = (kind) => ({ kind, to: [], connect(n) { this.to.push(n); return n; }, disconnect() { this.to.length = 0; }, gain: { value: 1 } });
 const param = () => ({ value: 0 });
-export const audioContext = () => ({
-  createMediaElementSource: () => node(),
-  createGain: () => node(),
+// ONE context, as the page has one (audio/audioctx.js)
+const ctx = {
+  createMediaElementSource: (el) => ({ ...node('source'), el }),
+  createGain: () => node('gain'),
   // the world bus's limiter (sounds.js worldGain)
-  createDynamicsCompressor: () => ({ ...node(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }),
-  createPanner: () => ({ ...node(), positionX: { value: 0 }, positionY: { value: 0 }, positionZ: { value: 0 } }),
-  destination: node(),
+  createDynamicsCompressor: () => ({ ...node('limiter'), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }),
+  createPanner: () => ({ ...node('panner'), positionX: { value: 0 }, positionY: { value: 0 }, positionZ: { value: 0 } }),
+  destination: node('destination'),
   listener: { positionX: param(), positionY: param(), positionZ: param(), forwardX: param(), forwardY: param(), forwardZ: param(), upX: param(), upY: param(), upZ: param() },
-});
+};
+export const audioContext = () => ctx;
 
 /** The dial. The test sets `clock.server` to whatever the estimated server
  *  clock should read; Date.now() stays the machine's own, deliberately

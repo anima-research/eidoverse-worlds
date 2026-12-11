@@ -1,5 +1,8 @@
 // Every seam body-state-test (and effective-test's seated-size rows) relies on must be load-bearing: each mutation turns its named check red.
-// Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/body-state-mutation-test.ts (in-memory rewrites: test/harness/contact-mutation-preload.ts)
+// A lab, not a gate row (#438 review): every mutation detected, but about 140 s per OS, so it runs by hand when
+// mcpl/body-state.ts, the agent's pose wire or effective-test changes; its anchors stay checked by the gate's
+// mutant-anchors-check, so a moved line can't kill a mutation unseen.
+// Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/body-state-mutation.lab.ts (in-memory rewrites: test/harness/contact-mutation-preload.ts)
 import { join } from "node:path";
 const root = join(import.meta.dir, "..", "..");
 const BODY = "body-state-test.ts", EFF = "effective-test.ts";   // EFF: where the seated-occupant rows live
@@ -49,7 +52,7 @@ const cases = [
     test: EFF, witness: "the agent seats a 2× occupant" },
 ];
 async function run(test: string, m?: object) {
-  const p = Bun.spawn([process.execPath, ...(m ? ["--preload", join(import.meta.dir, "../harness/contact-mutation-preload.ts")] : []), join(import.meta.dir, test)],
+  const p = Bun.spawn([process.execPath, ...(m ? ["--preload", join(import.meta.dir, "../harness/contact-mutation-preload.ts")] : []), join(import.meta.dir, "../mcpl", test)],
     { cwd: root, env: { ...process.env, ...(m ? { CONTACT_MUTATION: JSON.stringify(m) } : {}) }, stdout: "pipe", stderr: "pipe" });
   const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
   return { code, out, err };

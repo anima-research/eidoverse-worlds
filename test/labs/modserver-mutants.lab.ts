@@ -1,8 +1,13 @@
-// test/protocol/modserver-mutants.ts — the server half of roles + moderation (research roles S4), proven by
+// test/labs/modserver-mutants.lab.ts — the server half of roles + moderation (research roles S4), proven by
 // mutation: each server-side gate is removed in a copy of the tree, identity-check runs there, and the cases the row
 // names (RS, GG, AG) must go red (others may go red too, and are printed: a mutant that breaks everything shows as one). A no-op
-// control must leave every case green; --group I/N runs every Nth mutant (and the control), for splitting a run (ungated for now: test/gate/ungated.json). Not covered here: releasing a gone person's SFU mute (server.ts sanctionSweep)
-// matters only while OTHER people's real voice legs keep the world's SFU state alive; these sockets hold no WebRTC leg.   usage: bun test/protocol/modserver-mutants.ts [--only <substring>]
+// control must leave every case green; --group I/N runs every Nth mutant (and the control), for splitting a run. Not covered here: releasing a gone person's SFU mute (server.ts sanctionSweep)
+// matters only while OTHER people's real voice legs keep the world's SFU state alive; these sockets hold no WebRTC leg.
+// A lab, not a gate row: 29 of 29 right on 12-06, but each mutant copies the tree and runs all of identity-check, about
+// 15 min at load ~40 (and identity-check's load flakes can turn even the control red under the 16-shard gate). Run it by
+// hand when server/ moderation, access or account-age code changes; its anchors stay checked by the gate's
+// mutant-anchors-check, so a moved line can't kill a mutant unseen.
+//   usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/modserver-mutants.lab.ts [--only <substring>] [--group I/N]
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";

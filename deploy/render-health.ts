@@ -27,7 +27,7 @@ export async function judge(evaluate: Evaluate): Promise<Health> {
 export const rendererPage = (url: string) => url.includes("renderer");
 
 /** Attach to a page in the Chrome whose devtools listen on `port`, and judge it. This is the
- *  watchdog's whole check. test/client/roaming-renderer-check.ts runs it over real devtools against a real
+ *  watchdog's whole check. test/labs/roaming-renderer.lab.ts runs it over real devtools against a real
  *  renderer page, so the probes and this plumbing are tested together. */
 export async function health(port: number, match: (url: string) => boolean = rendererPage): Promise<Health> {
   let list: any;

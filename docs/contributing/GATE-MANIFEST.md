@@ -282,6 +282,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | bodyscale | main | `test/client/bodyscale-test.ts` | bun | 0.7 s | 180 s |
 | worn-name | main | `test/client/worn-name-test.mjs` | bun | 0.1 s | 180 s |
 | avatar-perf | main | `test/server/avatar-perf-test.ts` | bun | 0.5 s | 180 s |
+| avatar-stamp | main | `test/client/avatar-stamp-test.ts` | bun | 0.3 s | 180 s |
 | armsolve | main | `test/client/armsolve-test.ts` | bun | 0.2 s | 180 s |
 | ammodoll | main | `test/client/ammodoll-test.ts` | bun | 8.4 s | 180 s |
 | bodysim | main | `test/client/bodysim-test.ts` | bun | 0.5 s | 180 s |
@@ -691,8 +692,9 @@ doesn't pay for its time (nissa, 2026-12-02).
 | object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
 | seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | EIDOVERSE_DIR | 16 s | 180 s |
 | name-snowball | main | `test/client/name-snowball-test.ts` | bun | 0.3 s | 180 s |
+| typing-mcpl | main | `test/server/typing-mcpl-test.ts` | bun | ? | 300 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
-| water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
+| water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 90 s | 450 s |
 | render-real | browser | `test/client/render-real-check.ts` | Chromium | 60 s | 300 s |
 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
@@ -723,4 +725,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
 | xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 20 s | 180 s |
+| heightmap-readiness-browser | browser | `test/client/heightmap-readiness-browser-test.ts` | Chromium | ? | 300 s |
+| getup-browser | browser | `test/client/getup-browser-probe.ts` | Chromium | ? | 300 s |
+| foliage | browser | `test/client/foliage-probe.mjs` | Chromium | ? | 300 s |
 <!-- END GENERATED -->
