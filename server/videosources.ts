@@ -195,6 +195,11 @@ export async function close(c: any, msg: any): Promise<void> {
 }
 
 /** Close every session whose binding no longer holds: its viewer left, or its screen's video changed or came down. */
+/** Close every session a client holds, at once: it traveled, and its old world's screens mustn't count against its next. */
+export async function retireClient(c: any): Promise<void> {
+  await Promise.all([...SESSIONS.values()].filter((s) => s.client === c).map((s) => closeSession(s, "the viewer left", "viewer-left")));
+}
+
 export async function sweep(): Promise<void> {
   for (const s of [...SESSIONS.values()]) {
     if (!s.world?.clients?.has?.(s.client) || s.client.world !== s.world) await closeSession(s, "the viewer left", "viewer-left");

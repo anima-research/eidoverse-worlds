@@ -33,7 +33,7 @@ import { route, avatarRoster } from "./routes.ts";
 import { joinBriefing } from "./briefing.ts";
 import { screenshots } from "./screenshots.ts";
 import { registerSystem, startTick } from "./tick.ts";
-import { startVideo } from "./videosources.ts";
+import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./videosources.ts";
 import { MESSAGES } from "./messages.ts";
 import { LIMITS, envNumber, WORLD_NAME_RE } from "./limits.ts";
 import { defsFingerprint } from "./defs.ts";
@@ -614,6 +614,7 @@ const server = Bun.serve({
           if (c.world) {
             screenshots.retire(c);
             c.world.clients.delete(c);
+            void retireVideo(c).catch(() => {});
             retireAuxLeg(c.world, c);
             if (!c.spectator) {
               c.world.broadcast({ type: "leave", id: c.id }); c.world.scripts.onPresence("leave", c.id, c.actorId);
@@ -649,6 +650,7 @@ const server = Bun.serve({
           if (msg.clock === true) ws.send(JSON.stringify({ type: "clock", t: authorityNow(w) }));
           ws.send(JSON.stringify(buildSnapshot(w, c)));
           if (w.log) ws.send(JSON.stringify({ type: "mod-state", muted: mutedIn(w.log.sanctions()) }));
+          ws.send(JSON.stringify(videoStateFrame()));   // the screens' sources now, not at the next 5 s poll
           sendGeomFollowup(w, c);
           if (!c.spectator) w.broadcast({ type: "arrive", id: c.id, avatar: c.avatar, ...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c), ...(c.actorId ? { actorId: c.actorId } : {}), ...(w.log && c.anonymous ? { guest: true } : {}) }, c);
           if (w.log) sanctionSweep(w);
