@@ -127,8 +127,6 @@ const DEFS = [
   { name: 'Sound', category: 'Audio', summary: 'positional audio, silent past its radius',
     params: paramsOf('Sound', { src: { t: 'asset', default: null }, t0: { default: null } }),
     fallback: { visual: 'silent', text: 'not heard: <why>' } },
-  // projector design revision 2 (10-21): a live stream on a quad of its own, from a source id the operator admitted (never
-  // a URL); its sound is sound's law. A screen is a thing with Video and Captions
   { name: 'Video', category: 'Media', summary: 'a live stream on a screen of its own, from a source this server admits',
     params: paramsOf('Video', { source: { default: null }, description: { default: null } }),
     fallback: { visual: 'a dark screen', text: 'not shown: <why>' } },

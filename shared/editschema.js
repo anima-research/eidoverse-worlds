@@ -942,8 +942,6 @@ function addOwnOps(ent, id, name, value) {
     return { ops: [OP.set(id, 'openable', { open: false, locked: false, angle: round(Math.PI / 2, 6), time: 1 }),
       ...(rx.open ? [] : [OP.set(id, 'reactions', { ...rx, open: { kind: 'toggle', unless: 'locked' } })])], errors: [] };
   }
-  // a Video is a source id (shared/video.js): added by value ({source} or the id itself), with no upload gesture. The
-  // authority still decides whether this server admits that source; normalizeVideo only checks its shape
   if (name === 'Video') {
     if (c.video != null) return { ops: [], errors: [`${id} already has a video`] };
     const bag = typeof value === 'string' ? { source: value.trim() } : isBag(value) ? value : null;
@@ -1279,7 +1277,7 @@ export function editOps(ent, id, edits, live = {}) {
         if (k === 'off') { bags.set('video', null); break; }
         const b = bag('video', () => ({})); if (!b) { errors.push('video: taken down in this same edit'); break; }
         if (writeField('Video', k, key, f, raw, b)) { /* written */ }
-        else if (['volume', 'radius', 'near', 'width'].includes(k)) { const was = { volume: 0.8, radius: 12, near: 1.5, width: 4 }[k];   // no row yet: the screen is being made
+        else if (['volume', 'radius', 'near', 'width'].includes(k)) { const was = { volume: 0.8, radius: 12, near: 1.5, width: 4 }[k];
           const n = num({ value: b[k] ?? was }, raw); if (n == null || outOfDoor('video', k, round(n), key)) break; b[k] = round(n); }
         else if (k === 'source' || k === 'description' || k === 'lit') { const v = String(raw ?? '').trim(); if (v) b[k] = v; else if (k === 'description') delete b.description; else b[k] = v; }
         else errors.push(`${key}: no such field`);

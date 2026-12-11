@@ -798,8 +798,6 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
 } });
 
 startTick(FRAME_MS);
-// video screens (shared/video.js): the operator's source registry (VIDEO_SOURCES), the appliance's source state, the brokered
-// WHEP sessions. Until a registry admits a source, every video write is refused at the door.
 startVideo(() => worlds.values());
 
 let shuttingDown = false;

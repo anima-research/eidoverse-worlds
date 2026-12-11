@@ -147,9 +147,6 @@ function mediaCheck(s, id, comp, v, at, obj, carry = false) {
   if ((comp === "picture" || comp === "sound") && obj && v.src !== undefined) { const t = mediaTier(v.src, comp === "picture" ? "image" : "audio");
     if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }
   if (comp === "material" && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
-  // a video's source is an id the operator admitted on THIS server (shared/video.js): the door refuses one it hasn't, so no
-  // world names a stream nobody here can serve. A fork's copy carries the value as written (carry): the copy keeps its
-  // bag, and a server that doesn't admit the id shows the screen's honest fallback instead of losing it
   if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
     if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}");
     if (!carry && !isAdmittedSource(v.source)) { const ids = admittedSources();
