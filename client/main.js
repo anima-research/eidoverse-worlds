@@ -434,7 +434,7 @@ registerSystem('held-pose', () => {
 // XR body before me-update: humanoid bone writes must precede vrm.update or they never reach the skeleton
 registerSystem('xrbody', () => ensureXRBodyHook());
 registerSystem('me-update', (dt, t, now) => {
-  updateVoiceMouths(now);
+  updateVoiceMouths();
   getMe()?.update(dt, now);
 });
 registerSystem('bodydrag', (dt, t, now) => updateBodyDrag(dt, now));

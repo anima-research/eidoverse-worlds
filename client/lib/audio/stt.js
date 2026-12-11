@@ -3,7 +3,7 @@ import { report, bus } from '../base.js';
 import { sttConsented, pttMode } from './voiceconsent.js';
 import { flashHint } from '../ui/ui.js';
 const logChat = (who, text) => import('../ui/chat.js').then((m) => m.logChat(who, text)).catch(() => {});
-import { micOn as meshMicOn, pttHeld, isMuted, roomHeardAt } from './micstate.js';
+import { micOn as meshMicOn, pttHeld, isMuted, roomHeardAt, roomHearsDespiteModerator } from './micstate.js';
 function micIsLive() {
   try {
     if (isMuted()) return false;
@@ -24,9 +24,12 @@ const keyAllows = () => !pttMode() || pttHeld() || draining;
 // (captions are says, which the moderator's chat mute governs).
 const HEARD_MS = 5000;
 let heardFrom = Infinity;
+// strictly after the session began: a look in the same millisecond as the reset is the old session's (micstate.js
+// _synthFrom has the same rule). The room hearing you right now always counts.
 const roomHeardLately = () => {
+  if (roomHearsDespiteModerator()) return true;
   const at = roomHeardAt({ despiteModerator: true });
-  return at >= heardFrom && performance.now() - at <= HEARD_MS;
+  return at > heardFrom && performance.now() - at <= HEARD_MS;
 };
 try { window.__sttOn = () => wanted; } catch { }
 

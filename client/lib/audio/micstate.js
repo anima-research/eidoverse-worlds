@@ -13,8 +13,8 @@ export const isMuted = () => _muted;
 export function toggleMute(on) {
   _muted = on === undefined ? !_muted : !!on;
   _synthFrom = performance.now();
+  applySynthTracks();   // before the gate's decision, whose watch reads the tracks
   gateAudio();
-  applySynthTracks();
   bus.emit('audio:mute', _muted);
   return _muted;
 }
@@ -153,21 +153,21 @@ const hears = (despiteModerator) => {
   }
 };
 export const roomHears = () => hears(false);
-/** roomHears() but for a moderator's voice mute: the voice reaches the server, which drops it. */
+/** roomHears() but for a moderator's voice mute: the voice reaches the server, which drops it. stt.js asks here and
+ *  roomHeardAt({ despiteModerator: true }). */
 export const roomHearsDespiteModerator = () => hears(true);
 
 // THE ONE WATCH ON roomHears(), at its source (as LiveKit's IsSpeakingChanged and hark's speaking/stopped_speaking
 // are): it looks after every decision the gate applies (each 20 ms tick on a device lane, and at once on a press, a
 // release, a mute, a consent change), after every change made here, and on a synth lane, which has no gate, on its own
 // 20 ms timer. A change is told on the bus as 'audio:room-hears' (true/false); when each answer was last true is kept,
-// so a reader asks when, with no hook of its own and no poll.
-let _hearing = false, _heardAt = -Infinity, _heardAtDespite = -Infinity, _wasDespite = false;
+// so a reader asks when, with no hook of its own and no poll. A time is only ever a look that saw it true: the look that
+// sees it stop may come long after (a stalled tab, a sleep), so it stamps nothing.
+let _hearing = false, _heardAt = -Infinity, _heardAtDespite = -Infinity;
 function watchRoom() {
   const now = performance.now(), d = hears(true), h = d && !_modMuted;
-  // the moment it stops counts too: the last tick it was true may be up to a tick before
-  if (h || _hearing) _heardAt = now;
-  if (d || _wasDespite) _heardAtDespite = now;
-  _wasDespite = d;
+  if (h) _heardAt = now;
+  if (d) _heardAtDespite = now;
   if (h !== _hearing) { _hearing = h; bus.emit('audio:room-hears', h); }
 }
 /** When the room last heard you (performance.now()): now, while it does; -Infinity if never. The read looks too, so
@@ -286,6 +286,7 @@ export function releaseMicrophone() {
   _raw = null;
   _released = true;
   stopOnsetWatch();
+  watchSynth(false);
   watchRoom();
   bus.emit('audio:mic', false);
 }

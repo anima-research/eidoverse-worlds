@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
-import { tryUntil } from "../gate/wait.ts";
+import { pause, tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 const lib = (f) => fileURLToPath(new URL(`../../client/lib/${f}`, import.meta.url));
@@ -197,6 +197,11 @@ const synth = mkStream("synth", true);
 check("R11 synthetic source bypasses the gate (lane === source)", m.gateFor(synth) === synth);
 m.releaseMicrophone();
 check("R12 synthetic release stops the generator (it IS the device)", synth._t.stopped);
+// the synth lane's room watch (micstate.js watchSynth) stops with it: each of its 20 ms looks reads the lane's tracks
+{ let looks = 0; const get = synth.getAudioTracks; synth.getAudioTracks = () => { looks++; return get(); };
+  await pause('five turns of a running 20 ms watch', 100);
+  synth.getAudioTracks = get;
+  check("R12b …and its 20 ms room watch stops: nothing looks at the released lane for 100 ms", looks === 0, `${looks} looks`); }
 r = ran(() => { m.releaseMicrophone(); m.releaseMicrophone(); });
 check("R13 repeated synthetic release does not throw", !r, r);
 const synth2 = mkStream("synth-2", true);
@@ -215,25 +220,38 @@ m.setModeratorMute(false);
 r = ran(() => { m.setLaneEnabled(false); });
 check("E16 setLaneEnabled(false) runs: the synth lane's track is off, and on again with (true)", !r && synth2._t.enabled === false && (m.setLaneEnabled(true), synth2._t.enabled === true), r);
 // Under a moderator's voice mute, the server drops the voice, so roomHears() is false. Captions are chat messages, and the
-// moderator's chat mute governs those, so stt.js asks roomHearsDespiteModerator(), which stays true.
-{ synth2.audibleAt = () => performance.now();   // the synth lane is sounding now
+// moderator's chat mute governs those, so stt.js asks with despiteModerator, which stays true.
+// The clock is held and moved by hand: no row here may depend on performance.now() advancing between two reads.
+{ const realPerf = performance.now; let clock = 1000; performance.now = () => clock;
+  synth2.audibleAt = () => clock + 1;   // the synth lane is sounding now (a frame newer than any boundary set now)
   const told = [], off = bus.on("audio:room-hears", (h) => told.push(h));
   const before = m.roomHears();
-  m.roomHeardAt(); told.length = 0;   // a read looks too: the watch has seen the lane sounding
-  const mutedAt = performance.now();
+  m.roomHeardAt(); told.length = 0;   // a read looks too: the watch has seen the lane sounding, at 1000
+  clock = 1010;
   m.setModeratorMute(true);
   const muted = [m.roomHears(), m.roomHearsDespiteModerator()], toldAtMute = told.slice();
-  const heard = [m.roomHeardAt(), m.roomHeardAt({ despiteModerator: true })], readAt = performance.now();
+  clock = 1020;
+  const heard = [m.roomHeardAt(), m.roomHeardAt({ despiteModerator: true })];
   m.setModeratorMute(false);
   const toldAtUnmute = told.slice();
-  off(); delete synth2.audibleAt;
   check("E16b a sounding synth lane under a moderator's voice mute: roomHears() is false, roomHearsDespiteModerator() is true",
     before === true && muted[0] === false && muted[1] === true, JSON.stringify({ before, muted }));
   // the one watch (micstate.js watchRoom): the change is told in the same turn, and when each answer was last true is kept
   check("E16c the mute and its lifting are each told on 'audio:room-hears' at once, with no timer turn between",
     JSON.stringify(toldAtMute) === "[false]" && JSON.stringify(toldAtUnmute) === "[false,true]", JSON.stringify({ toldAtMute, toldAtUnmute }));
-  check("E16d roomHeardAt(): the mute's moment for the room, now for despiteModerator (the voice still reaches the server)",
-    heard[0] >= mutedAt && heard[0] <= readAt && heard[1] >= heard[0] && heard[1] <= readAt, JSON.stringify({ mutedAt, heard, readAt })); }
+  check("E16d roomHeardAt(): the last look that saw the room hearing (1000), and now for despiteModerator (1020: the voice still reaches the server)",
+    heard[0] === 1000 && heard[1] === 1020, JSON.stringify(heard));
+  // your own mute on a synth lane: the unmute is told in its own turn (the tracks are back on before the watch looks)
+  told.length = 0;
+  m.toggleMute(true); clock = 1030; m.toggleMute(false);
+  check("E16e a synth lane muted and unmuted: both told at once, the unmute in its own turn", JSON.stringify(told) === "[false,true]", JSON.stringify(told));
+  // the voice stops, and the next look comes 6 s later (a stalled tab, a sleep): that look stamps nothing
+  synth2.audibleAt = () => -Infinity;
+  clock = 7030;
+  const stale = m.roomHeardAt({ despiteModerator: true });
+  check("E16f a look long after the voice stopped stamps nothing: when the room last heard you stays the last look that saw it (1030)",
+    stale === 1030, String(stale));
+  off(); delete synth2.audibleAt; performance.now = realPerf; }
 // a transport whose check throws: not heard, and told to the console once (laneCarried used to swallow it, so roomHears's
 // warning never saw it)
 { const warns = [], realWarn = console.warn;

@@ -49,7 +49,7 @@ const mg = await import(lib('audio/micgate.js'));
 const { updateVoiceMouths } = await import(lib('audio/voicemouths.js'));
 let carried = true;   // the transport carries the lane to the server (voicesfu.js registers the real one)
 ms.setLaneCarrier(() => carried);
-let frames = setInterval(() => updateVoiceMouths(performance.now()), 16);   // the frame loop (main.js)
+let frames = setInterval(() => updateVoiceMouths(), 16);   // the frame loop (main.js)
 const cue = () => wire === 'mic' && me.typing === 'mic';
 const noCue = () => wire !== 'mic' && me.typing !== 'mic';
 
@@ -125,7 +125,7 @@ room = 0.5; await tryUntil('the gate opens with no frames running', () => ms.roo
 t('hidden tab (no frames), loud gated input: the room hears it and sees 🎙', hears(true) && cue());
 room = 0.001; await tryUntil('the gate closes with no frames running', () => !ms.roomHears() && noCue());
 t('hidden tab, back to quiet: the 🎙 clears', hears(false) && noCue());
-frames = setInterval(() => updateVoiceMouths(performance.now()), 16);
+frames = setInterval(() => updateVoiceMouths(), 16);
 
 // ── 2. a consented raw lane under voice activation transmits under the line: the cue says so, as the glyph does ──
 noGraph = true; mg.allowUngated(true);

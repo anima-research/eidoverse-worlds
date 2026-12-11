@@ -61,7 +61,8 @@ vc.setMicFloor(0.16);   // the line at ≈ 0.25 RMS
 const track = { kind: 'audio', enabled: true, stop() {} };
 ms.gateFor({ getTracks: () => [track], getAudioTracks: () => [track] });
 ms.setMicLive(true);
-ms.setLaneCarrier(() => true);
+let carried = true;   // the transport carries the lane (voicesfu.js registers the real one)
+ms.setLaneCarrier(() => carried);
 room = 0.001; await until('the gate has learned a quiet room', () => ms.micGateInfo().noise < 0.002);
 const speak = () => { room = 0.5; return until('the room hears you', () => ms.roomHears()); };
 const hush = () => { room = 0.001; return until('the gate has closed (hang and fade)', () => !ms.roomHears()); };
@@ -121,6 +122,23 @@ rec.final('quick first');
 rec.final('quick second');
 t('two heard phrases finalized late, together: both post (a final does not use up what the room heard)',
   posted('quick first') && posted('quick second'));
+
+// the same millisecond on both sides of a session's start, on a held clock: the room stops hearing you and the session
+// restarts in one reading of the clock. What it heard belongs to the old session; hearing you now belongs to the new one.
+{ const held = performance.now(), clock = performance.now; performance.now = () => held;
+  await speak();
+  ms.roomHeardAt();                       // the watch sees the room hearing you at `held`
+  carried = false; ms.roomHeardAt();      // the transport drops the lane: not heard, in the same millisecond
+  rec.stop();                             // the session ends and restarts, still in that millisecond
+  rec.final('same millisecond, unheard');
+  const unheardPosted = posted('same millisecond, unheard');
+  carried = true; ms.roomHeardAt();       // heard again, still in that millisecond
+  rec.stop();
+  rec.final('same millisecond, heard now');
+  performance.now = clock;
+  t('a session starting in the same millisecond the room stopped hearing you: its unheard final is NOT posted', !unheardPosted);
+  t('...and a session starting in the millisecond the room hears you: its final posts', posted('same millisecond, heard now'));
+  await hush(); }
 
 // a session that ends without a final does not carry what the room heard into the next one
 await speak();
