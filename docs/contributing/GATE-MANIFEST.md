@@ -282,6 +282,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | bodyscale | main | `test/client/bodyscale-test.ts` | bun | 0.7 s | 180 s |
 | worn-name | main | `test/client/worn-name-test.mjs` | bun | 0.1 s | 180 s |
 | avatar-perf | main | `test/server/avatar-perf-test.ts` | bun | 0.5 s | 180 s |
+| avatar-stamp | main | `test/client/avatar-stamp-test.ts` | bun | 0.3 s | 180 s |
 | armsolve | main | `test/client/armsolve-test.ts` | bun | 0.2 s | 180 s |
 | ammodoll | main | `test/client/ammodoll-test.ts` | bun | 8.4 s | 180 s |
 | bodysim | main | `test/client/bodysim-test.ts` | bun | 0.5 s | 180 s |
@@ -386,6 +387,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | unknown-comp | main | `test/client/unknown-comp-test.ts` | bun | 1.1 s | 180 s |
 | reach-order | main | `test/client/reach-order-test.ts` | bun | 1.5 s | 180 s |
 | editcommit | main | `test/client/editcommit-test.ts` | bun | 0.8 s | 180 s |
+| multi-move | main | `test/client/multi-move-test.ts` | bun | ? | 300 s |
 | hierarchy-commit | main | `test/client/hierarchy-commit-test.ts` | bun | 0.6 s | 180 s |
 | hierarchy | main | `test/shared/hierarchy-test.ts` | bun | 17 s | 180 s |
 | verbclasses | main | `test/protocol/verbclasses-check.ts` | bun | 0 s | 180 s |
@@ -693,8 +695,9 @@ doesn't pay for its time (nissa, 2026-12-02).
 | presence-clock | main | `test/client/presence-clock-test.ts` | bun | 0.3 s | 180 s |
 | eidoindex-store | main | `test/server/eidoindex-store-test.ts` | bun | 0.3 s | 180 s |
 | render-census | main | `test/client/render-census-test.mjs` | bun | 0.3 s | 180 s |
+| typing-mcpl | main | `test/server/typing-mcpl-test.ts` | bun | ? | 300 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
-| water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
+| water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 90 s | 450 s |
 | render-real | browser | `test/client/render-real-check.ts` | Chromium | 60 s | 300 s |
 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
@@ -705,6 +708,8 @@ doesn't pay for its time (nissa, 2026-12-02).
 | lock-strength | browser | `test/client/lock-strength-test.ts` | Chromium | 10 s | 180 s |
 | swim-lists | browser | `test/client/swim-lists-test.ts` | Chromium | 10 s | 180 s |
 | build-client | browser | `test/protocol/build-probe.ts` | Chromium | 8.1 s | 180 s |
+| multi-move-browser-a | browser | `test/protocol/multi-move-probe.ts --group a` | Chromium | 95 s | 475 s |
+| multi-move-browser-b | browser | `test/protocol/multi-move-probe.ts --group b` | Chromium | 80 s | 400 s |
 | comps-parity | browser | `test/client/comps-parity-test.ts` | Chromium | ? | 300 s |
 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
@@ -723,4 +728,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
 | xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 20 s | 180 s |
+| heightmap-readiness-browser | browser | `test/client/heightmap-readiness-browser-test.ts` | Chromium | ? | 300 s |
+| getup-browser | browser | `test/client/getup-browser-probe.ts` | Chromium | ? | 300 s |
+| foliage | browser | `test/client/foliage-probe.mjs` | Chromium | ? | 300 s |
 <!-- END GENERATED -->
