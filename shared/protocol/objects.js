@@ -37,6 +37,14 @@ export function partsOf(rec, kids, id) {
     for (const k of kids(at) ?? []) if (k !== id && rec(k) && rootOf(rec, k) === id) { out.push(k); walk(k, n + 1); } };
   walk(id, 0); return out;
 }
+/** What `id` goes back with when an undo moves `moved`: the object of the highest thing it moves at or above `id`, else
+ *  `id`'s own object (undo.js sets aside by this key, so no root comes back without its parts and nothing comes back
+ *  under a parent that isn't). Idempotent, and shared by `id` and its highest moved ancestor (object-root-check UK1). */
+export function movedWith(rec, moved, id) {
+  let top = rootOf(rec, id), at = id;
+  for (let n = 0; n < 64; n++) { if (moved.has(at)) top = rootOf(rec, at); const up = rec(at)?.parent?.to; if (typeof up !== "string" || up === id) break; at = up; }
+  return top;
+}
 /** Build mode's click on `hit` with `selected` the current pick: the object first, then (clicked again) the part under
  *  the pointer, as Unity's scene view picks a selection base ("First click selects the base / Second click selects the
  *  topmost", SceneViewPicking.cs). Alt can't be the modifier here: Alt+drag orbits the edit camera. */

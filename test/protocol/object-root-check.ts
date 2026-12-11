@@ -370,6 +370,38 @@ check("UN5 an undo never lands a thing on what goes back with it: a door moved w
   [mA, mB, mC, mD].every((r) => r.moved && r.ok) && Math.abs(c("door-ma")?.transform.pos[2] + 40) < 1e-6 && Math.abs(c("post")?.transform.pos[2] + 40) < 1e-6,
   JSON.stringify([mA, mB, mC, mD]));
 
+// a hit is a different object the undo newly puts into this one; what is set aside together is what goes back together
+const box = (sz: number[]) => ({ shape: "box", size: sz });
+const undoneAfter = (m: any, labelled: string) => { W.call("set", { id: labelled, component: "label", value: "oak" }, "bob"); const u = W.call("undo", { act: m.act }); return m.ok && u.ok ? "ok" : `refused ${u.refused?.code ?? JSON.stringify(m.refused)}`; };
+const postAt = (p: string, x: number, under: "arm" | "bracket" | "hook") => { mk(p, { transform: T([x, 0, -60]), mesh: box([0.2, 2, 0.2]) });
+  if (under === "arm") mk(`${p}-arm`, { transform: T([0.3, 1.5, 0]), mesh: box([0.6, 0.1, 0.1]), parent: { to: p } }, true);
+  if (under === "bracket") mk(`${p}-bracket`, { transform: T([0, 1.5, 0]), parent: { to: p } });   // an object of its own, between
+  if (under === "hook") W.call("create", { id: `${p}-hook`, part: true, components: { parent: { to: p }, transform: T([0, 1.5, 0]), socket: { name: "hook" } } });
+  mk(`${p}-sign`, { transform: T([0, 0, 0.05]), mesh: box([0.4, 0.2, 0.2]), parent: { to: `${p}-${under}` } }); };   // its own object, sunk into what carries it
+postAt("pa", 70, "arm"); postAt("pb", 74, "arm"); postAt("pc", 78, "bracket"); postAt("pd", 82, "hook");
+const nA = undoneAfter(W.call("set", { id: "pa", component: "transform", value: T([70, 0, -56]) }), "pa-sign");
+const nB = undoneAfter(W.call("set", { id: "pb-arm", component: "transform", value: T([0.3, 1.0, 0]) }), "pb-sign");
+const nC = undoneAfter(W.call("set", { id: "pc", component: "transform", value: T([78, 0, -56]) }), "pc-sign");
+const nD = undoneAfter(W.call("set", { id: "pd", component: "transform", value: T([82, 0, -56]) }), "pd-sign");
+check("UN7 a sign carried below what an undo moves is never what it lands on, however it hangs: on the moved post's arm, on an arm moved alone, under an object between, under a socket",
+  [nA, nB, nC, nD].every((r) => r === "ok"), JSON.stringify({ nA, nB, nC, nD }));
+mk("house", { transform: T([90, 0, -60]), mesh: box([4, 0.1, 4]) }); mk("house-chair", { transform: T([1, 0.5, 0]), mesh: box([0.5, 0.8, 0.5]), parent: { to: "house" } });
+const hm = W.call("batch", { requests: [{ verb: "set", args: { id: "house", component: "transform", value: T([90, 0, -52]) } }, { verb: "set", args: { id: "house-chair", component: "transform", value: T([-1, 0.5, 0]) } }] });
+const hc = W.call("create", { id: "house-cup", components: { transform: T([1, 0.5, 0]), mesh: box([0.2, 0.2, 0.2]), parent: { to: "house" } } }, "bob");   // in the house, where the chair goes back
+const hu = W.call("undo", { act: hm.act });
+check("UN8 a house and the chair in it moved in one act, and bob's cup set in the house where the chair goes back: the chair would land on the cup, so neither comes back (as main)",
+  !!hm.ok && !!hc.ok && !hu.ok && hu.refused?.code === "conflict" && Math.abs(c("house")?.transform.pos[2] + 52) < 1e-6 && Math.abs(c("house-chair")?.transform.pos[0] + 1) < 1e-6,
+  JSON.stringify([hm.refused, hc.refused, hu.refused ?? hu.notes]));
+// an origin change creeps what it carries by under a millimetre: a child sunk about 2 cm into its root (either side of the
+// hit bar) still reads as already there, so the undo goes through
+// where (the creep rounds world positions to the millimetre) and how deep: three that a 2 cm "already" bar refused
+const grazes = ([[260, 200, 0, 0.0201], [278, 200, 0, 0.0205], [254, 206, 0.3, 0.0199]] as const).map(([x, z, turn, d], i) => { const p = `graze${i}`;
+  mk(p, { transform: { pos: [x, 0, z], q: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)], scale: [1, 1, 1] }, mesh: box([0.2, 2, 0.2]) });
+  mk(`${p}-c`, { transform: T([0.3 - d, 1, 0]), mesh: box([0.4, 0.2, 0.2]), parent: { to: p } });
+  return { p, d, turn, r: undoneAfter(W.send(OPm.setOrigin(p, c(p), kidsOf(p), [0.3337, 0, 0.0411]).request), `${p}-c`) }; });
+check("UN6 an origin change undone after bob renamed a child grazing its root: the child, sunk 2 cm either side of the bar, is already touching, not landed on, every time",
+  grazes.every((g) => g.r === "ok"), JSON.stringify(grazes.filter((g) => g.r !== "ok")));
+
 console.log("\na world founded without object roots (features.js OBJECT_ROOTS) works as it always has");
 const W0 = scratchWorld("objroot-plain", { requires: [] });   // requires: [] founds without the engine's defaults
 const st0 = () => W0.state(), c0 = (id: string) => st0().entities[id]?.c;
@@ -441,6 +473,23 @@ const readKeys = new Set<string>(); const spy = (c: any) => new Proxy(c, { get: 
 rootOf((k: string) => spy(k === "a" ? { parent: { to: "b" } } : { parent: { to: "c" } }), "a");   // a climb that never stops reads every key that could stop it
 check("SK5 the components a live change re-reads membership on (objects.js MEMBERSHIP: the browser's colliders, an agent's ground) are exactly what rootOf reads besides parent",
   JSON.stringify([...readKeys].filter((k) => k !== "parent").sort()) === JSON.stringify([...MEMBERSHIP].sort()), JSON.stringify([[...readKeys], MEMBERSHIP]));
+// what an undo sets aside together (objects.js movedWith), over every small tree: four things, each a root, a socket or
+// neither, under any earlier one or none, with any of them moved. The key is its own key, and a thing shares it with the
+// highest thing moved at or above it
+const { movedWith } = await import("../../shared/protocol/objects.js");
+const ukBad: any[] = []; let ukN = 0;
+const nodes = ["a", "b", "c", "d"];
+for (let pc = 0; pc < 24; pc++) { const par = [null, ...[1, 2, 3].map((i, j) => { const r = Math.floor(pc / [1, 2, 6][j]) % (i + 1); return r === i ? null : nodes[r]; })];
+  for (let fc = 0; fc < 81; fc++) { const rec0: any = {}; nodes.forEach((k, i) => { const f = Math.floor(fc / 3 ** i) % 3;
+      rec0[k] = { ...(par[i] ? { parent: { to: par[i] } } : {}), ...(f === 1 ? { "object-root": {} } : f === 2 ? { socket: { name: k } } : {}) }; });
+    const rec = (k: string) => rec0[k];
+    for (let mc = 0; mc < 16; mc++) { const moved = new Set(nodes.filter((_, i) => mc & (1 << i))); ukN++;
+      for (const k of nodes) { const f = movedWith(rec, moved, k); let top: string | null = null;
+        for (let at: string | undefined = k, n = 0; at && n < 8; at = rec0[at]?.parent?.to, n++) if (moved.has(at)) top = at;
+        if (movedWith(rec, moved, f) !== f || (top !== null && movedWith(rec, moved, top) !== f)) { ukBad.push({ par, rec0, moved: [...moved], k, f, top }); break; } }
+      if (ukBad.length > 2) break; } if (ukBad.length > 2) break; } if (ukBad.length > 2) break; }
+check("UK1 what an undo sets aside together, over every tree of four (roots, sockets, any of them moved): each key is its own key, and a thing shares it with the highest thing moved above it",
+  ukN === 24 * 81 * 16 && ukBad.length === 0, JSON.stringify([ukN, ukBad.slice(0, 2)]));
 console.log("\na root added or taken away");
 mk("stool-a", { transform: T([20, 0, 20]), mesh: { shape: "box", size: [0.4, 0.5, 0.4] } });
 mk("stool-b", { transform: T([0.5, 0, 0]), mesh: { shape: "box", size: [0.4, 0.5, 0.4] }, parent: { to: "stool-a" } });
