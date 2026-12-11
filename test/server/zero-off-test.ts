@@ -14,7 +14,11 @@ const R = resolve(import.meta.dir, "../..");
 // the probes import R from inside generated source, where a Windows path's backslashes would be read as escapes
 const RI = R.replaceAll("\\", "/");
 const root = mkdtempSync(join(tmpdir(), "zero-off-"));
-process.on("exit", () => rmSync(root, { recursive: true, force: true }));
+// the probe files live inside the checkout so a bare import (pngjs) resolves through its node_modules; from /tmp bun
+// auto-installed instead, which needs the registry (red in the gate's netns whenever its cached manifest went stale)
+mkdirSync(join(R, "test/.probes"), { recursive: true });
+const probes = mkdtempSync(join(R, "test/.probes/zero-off-"));
+process.on("exit", () => { rmSync(root, { recursive: true, force: true }); rmSync(probes, { recursive: true, force: true }); });
 
 // each probe is the body of an async function in a fresh process (env is read at import); it returns { ok, detail }
 const ROWS: [string, string][] = [
@@ -62,12 +66,13 @@ const ROWS: [string, string][] = [
 
 for (const [knob, body] of ROWS) {
   const dir = join(root, knob); mkdirSync(dir, { recursive: true });
-  const file = join(dir, "probe.ts");
+  const file = join(probes, `${knob}.ts`);
   writeFileSync(file, `const r = await (async () => { ${body} })();\nconsole.log("RESULT " + JSON.stringify(r));\nprocess.exit(0);\n`);
   const env: Record<string, string> = { ...process.env as Record<string, string>, SKIP_OPT_SWEEP: "1", KTX2_TOKTX: "", JOIN_TOKEN: "", SCR: dir,
     WORLDS_DIR: join(dir, "worlds"), OPT_DIR: join(dir, "opt"), EIDOVERSE_DIR: join(dir, "lib"), [knob]: "0" };
   // bounded: a probe whose socket never opens would otherwise hold the suite until the gate kills it (a row fails instead)
-  const p = Bun.spawnSync(["bun", file], { env, cwd: R, stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+  // --no-install: a package the checkout lacks fails every run, never only when the registry is unreachable
+  const p = Bun.spawnSync(["bun", "--no-install", file], { env, cwd: R, stdout: "pipe", stderr: "pipe", timeout: 60_000 });
   const out = p.stdout.toString(), err = p.stderr.toString();
   const line = out.split("\n").find((l) => l.startsWith("RESULT "));
   const r = line ? JSON.parse(line.slice(7)) : { ok: false, detail: (err || out).slice(-300) };

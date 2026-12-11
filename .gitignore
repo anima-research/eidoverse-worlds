@@ -1,6 +1,8 @@
 # dependencies
 node_modules/
 **/node_modules/
+# generated probes a test runs inside the checkout, so its imports resolve through node_modules (zero-off-test)
+/test/.probes/
 
 # secrets & live tokens — NEVER commit
 .sessions.json
