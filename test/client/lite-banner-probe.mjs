@@ -22,7 +22,7 @@ let fail = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.log(`  ${c 
 let noiseDropped = 0;
 const ERRS = new WeakMap();   // page → errors not yet judged, the ones judged real, what was dropped
 const watchErrs = (p) => { const e = { open: [], real: [], dropped: 0, gone: false }; ERRS.set(p, e); p.on('pageerror', (x) => e.open.push(x.message)); };
-const settle = async (p) => { const e = ERRS.get(p); const r = await beyondGpuNoise(e.open.splice(0), (x) => p.evaluate(x)); e.real.push(...r.real); e.dropped += r.dropped; e.gone ||= r.gpuGone; };
+const settle = async (p) => { const e = ERRS.get(p); if (!e.open.length) return; const r = await beyondGpuNoise(e.open.splice(0), (x) => p.evaluate(x)); e.real.push(...r.real); e.dropped += r.dropped; e.gone ||= r.gpuGone; };
 const realErrs = async (p) => { await settle(p); const e = ERRS.get(p); noiseDropped += e.dropped; return { real: e.real, d: JSON.stringify({ gpuGone: e.gone, dropped: e.dropped, real: e.real.slice(0, 3) }).slice(0, 300) }; };
 // Windows: windows-latest gives a page no WebGL 2, so the full client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser: b } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
@@ -209,7 +209,8 @@ try {
     await p.keyboard.press('Enter'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 3000 }); await frames(p);
     ok('confirm: Tab cycles OK ↔ Cancel inside the card; Enter on Cancel cancels', onNo && backOk && await p.evaluate(() => !document.getElementById('confirm-center') && globalThis.__ewLite === false));
     ok('…and again before the final Switch', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
-    ok('…Switch lands in the lite client and REMEMBERS it (ew-lite=1), address clean', await landedAfter(p, true, async () => { await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 }); await p.locator('#confirm-center .cc-ok').click(); }) && await p.evaluate(() => localStorage.getItem('ew-lite') === '1'));
+    await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 });   // armed first: landedAfter settles the full page's errors right before the click
+    ok('…Switch lands in the lite client and REMEMBERS it (ew-lite=1), address clean', await landedAfter(p, true, () => p.locator('#confirm-center .cc-ok').click()) && await p.evaluate(() => localStorage.getItem('ew-lite') === '1'));
     { const e = await realErrs(p); ok('no page errors on the desktop retry (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
   }
 } catch (e) { fail++; console.log('PROBE FAILED', e.message); } finally { await b.close(); await world.close(); }
