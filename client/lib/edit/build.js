@@ -500,11 +500,7 @@ canvas.addEventListener('mousedown', (e) => {
   const hit0 = root.userData.entityId;
   if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', clickPick(hit0, primaryThing(), objectOfId)); e.preventDefault(); return; }   // keys: selectExtend
   const s0 = Sel.selection();
-  // a press on a member of a multi-selection keeps the group: the thing itself if it is selected, else its object (objects.js
-  // rootOf), so a part of a selected object drags the group whichever member is first; else the object, then the part (clickPick)
-  const member = s0.kind === 'things' && s0.ids.length > 1 ? [hit0, objectOfId(hit0)].find((x) => s0.ids.includes(x)) : undefined;
-  const pressed = member ?? clickPick(hit0, primaryThing(), objectOfId);
-  const many0 = member !== undefined;
+  const { id: pressed, many: many0 } = MM.pressOf(hit0, s0.kind === 'things' ? s0.ids : [], primaryThing(), objectOfId);
   const id = many0 ? MM.leadOf(pressed, tool) : pressed;
   if (id !== hit0) root = entities.get(id) ?? root;
   const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== pressed;   // keys: selectExtend

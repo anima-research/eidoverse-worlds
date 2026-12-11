@@ -347,4 +347,34 @@ stub.records.set("b", { parent: { to: "car" } }); stub.records.set("car", { pare
 check("touches: a thing's own id or any carrier its record names, up the log's chain", MM.touches(["b"], "b") && MM.touches(["b"], "car") && MM.touches(["b"], "a") && !MM.touches(["b"], "c"));
 stub.records.set("b", {}); stub.records.delete("car");
 
+{ // #454 meets #352: a selection that holds an object and one of its own parts moves the object once, its part riding it
+  const { rootOf, ROOT } = await import("../../shared/protocol/objects.js");
+  const rec = (k: string) => stub.records.get(k);
+  const obj = thing("obj", [10, 0, 0]), part = thing("part", [0, 1, 0], obj), other = thing("other", [20, 0, 0]);
+  stub.records.set("obj", { [ROOT]: {} });
+  check("object root: the part's object is the root (objects.js rootOf), so the rows below are about an object and its part", rootOf(rec, "part") === "obj" && rootOf(rec, "obj") === "obj");
+  for (const sel of [["part", "obj", "other"], ["obj", "part", "other"]]) {
+    Sel.set(sel);
+    const lead = MM.leadOf("part", "move", ok), fol = MM.followersOf(lead, ok);
+    const pw0 = part.getWorldPosition(new THREE.Vector3()), ow0 = obj.getWorldPosition(new THREE.Vector3()), xw0 = other.getWorldPosition(new THREE.Vector3());
+    const m = MM.begin([lead, ...fol.ids]);
+    MM.pose(m, { move: new THREE.Vector3(1, 0, 2) });
+    const dp = part.getWorldPosition(new THREE.Vector3()).sub(pw0), dob = obj.getWorldPosition(new THREE.Vector3()).sub(ow0), dx = other.getWorldPosition(new THREE.Vector3()).sub(xw0);
+    check(`object root (${sel.join()}), the part grabbed: the object leads, the part rides it and moves by the delta ONCE, not twice; the other thing follows`,
+      lead === "obj" && fol.ids.join() === "other" && near(dp.toArray(), [1, 0, 2]) && near(dob.toArray(), [1, 0, 2]) && near(dx.toArray(), [1, 0, 2]) && near(part.position.toArray(), [0, 1, 0]),
+      JSON.stringify({ lead, fol, dp: dp.toArray(), dob: dob.toArray(), local: part.position.toArray() }));
+    obj.position.set(10, 0, 0); other.position.set(20, 0, 0); part.position.set(0, 1, 0); scene.updateMatrixWorld(true);
+  }
+  const objOf = (k: string) => rootOf(rec, k);
+  const p1 = MM.pressOf("part", ["obj", "other"], "obj", objOf), p2 = MM.pressOf("part", ["other", "obj"], "other", objOf);
+  check("pressOf: a press on a part of a selected object in a multi-selection keeps the group and takes the object, whichever member is first",
+    p1.id === "obj" && p1.many && p2.id === "obj" && p2.many, JSON.stringify({ p1, p2 }));
+  const p3 = MM.pressOf("part", ["part", "obj", "other"], "part", objOf);
+  check("…and a part selected in its own right is the pressed thing (leadOf then lifts the drag to its object)", p3.id === "part" && p3.many, JSON.stringify(p3));
+  const p4 = MM.pressOf("part", [], undefined, objOf), p5 = MM.pressOf("part", ["obj"], "obj", objOf), p6 = MM.pressOf("part", ["a", "b"], "a", objOf);
+  check("…and outside a group, #454's clickPick: the object first, then (its object picked) the part; a group the press misses is let go",
+    p4.id === "obj" && !p4.many && p5.id === "part" && !p5.many && p6.id === "obj" && !p6.many, JSON.stringify({ p4, p5, p6 }));
+  gone("part"); gone("obj"); gone("other");
+}
+
 done();

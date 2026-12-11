@@ -6,6 +6,7 @@ import * as Sel from './selection.js';
 import * as Edits from './writes.js';
 import { foldRecord } from './inspect.js';
 import { inspectSchema, fieldAt } from '../../../shared/editschema.js';
+import { clickPick } from '../../../shared/protocol/objects.js';
 
 const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : [0, 0, 0]; };
 
@@ -23,6 +24,14 @@ export function carriersOf(id) {
 /** Does `id` name one of `ids` or a thing one of them rides? */
 export const touches = (ids, id) => ids.some((x) => x === id || carriersOf(x).includes(id));
 
+/** What a build-mode press on `hit` picks, with `ids` selected and `first` the first of them. In a multi-selection the
+ *  press keeps the group (`many`) when it lands on a member: `hit` itself if it is selected, else its object (`objectOf`,
+ *  shared/protocol/objects.js rootOf) if that is, so a part of a selected object drags the group whichever member is
+ *  first. Otherwise the object, then the part (clickPick). */
+export function pressOf(hit, ids, first, objectOf) {
+  const member = ids.length > 1 ? [hit, objectOf(hit)].find((x) => ids.includes(x)) : undefined;
+  return member !== undefined ? { id: member, many: true } : { id: clickPick(hit, first, objectOf), many: false };
+}
 const GROUP_TOOLS = new Set(['move', 'rotate', 'scale']);
 /** What a drag under `tool` that grabs `id` moves: the topmost selected thing `id` rides that can take the gesture (`ok`,
  *  by default `takes`), or `id` itself. Only a move, a turn or a size leads a group. */
