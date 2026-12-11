@@ -253,7 +253,7 @@ const cases: Case[] = [
     good: (o) => o.a === "account" && o.h === "account" },
   // ---------------- O: occupy is the one word family (R 10-17 13:46) ----------------
   { id: "O1", what: "(R 13:46) a socket removed under vic: his inbox has `vacated {socket, by, why, at}` (no `unseated`, no `seat`), the reply's note says `vacated: true, socket`-free of seat words, and presence keeps `occupants` (no `seats`)", run(s) {
-      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
       s.call("olive", "create", { id: "chair", model: "chair", place: { at: [4, 0] } });   // its seat: a socket child with a station
       s.call("olive", "create", { id: "chair-a", components: { parent: { to: "chair" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "a" }, station: { action: "sit" } } });
       s.call("vic", "move", { to: [4, 0, -0.6] }); const sit = s.call("vic", "use", { id: "chair", action: "sit" });
@@ -264,7 +264,7 @@ const cases: Case[] = [
       return { sit: show(sit), occ, pres, mv: show(mv), notes: JSON.stringify(mv.notes ?? []), m, types: inbox.map((x: any) => x.type) }; },
     good: (o) => o.sit === "ok" && !!o.occ && o.pres.includes("occupants") && !o.pres.includes("seats") && o.mv === "ok" && !!o.m && o.m.socket === o.occ && typeof o.m.why === "string" && Array.isArray(o.m.at) && !("seat" in o.m) && !o.types.includes("unseated") && /"vacated":true/.test(o.notes) && /"socket":/.test(o.notes) && !/unseated|"seat":/.test(o.notes) },
   { id: "O1b", what: "…a dry run of that move says who it would stand up (vacates), and changes nothing: vic stays seated", run(s) {
-      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
       s.call("olive", "create", { id: "chair", model: "chair", place: { at: [4, 0] } });   // its seat: a socket child with a station
       s.call("olive", "create", { id: "chair-a", components: { parent: { to: "chair" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "a" }, station: { action: "sit" } } });
       s.call("vic", "move", { to: [4, 0, -0.6] }); const sit = s.call("vic", "use", { id: "chair", action: "sit" }); const occ = s.w().presence.occupants?.vic?.to ?? null;
@@ -332,7 +332,7 @@ const cases: Case[] = [
     good: (o) => o.sp && o.far && o.sent === 0 },
   // ---------------- M: move {client} is gone ----------------
   { id: "M1", what: "(research #14) move takes no `client`: arriving leaves no client kind on the authority's track, and `move {client}` is refused unknown-arg; VERBSPEC.move lists no client", run(s) {
-      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
       const a = s.call("vic", "move", { to: [0, 0, 0.5] }); const body = s.w().presence.bodies.vic ?? null;
       const c = s.call("olive", "move", { to: [1, 0, 0.5], client: "agent" });
       return { a: show(a), keys: body ? Object.keys(body) : null, c: show(c), spec: Object.keys(VS.VERBSPEC?.move?.args ?? {}) }; },
@@ -343,7 +343,7 @@ const cases: Case[] = [
     good: (o) => !o.tp && !o.ag && o.tpMoves >= 2 },
   // ---------------- V: the spoken trio is anyone's ----------------
   { id: "V1", what: "(R 10-17: TTS is anyone's) a say marked spoken by a participant who declared nothing keeps its spoken and utt (no kind gate, guard; t0 isn't sent here); the say doc names any participant, a person using TTS included", run(s) {
-      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
       const r = s.call("vic", "say", { text: "read aloud", spoken: true, utt: 3 }); const e = s.entries().findLast((x: any) => x.kind === "say");
       const doc = String(VS.VERBSPEC?.say?.args?.spoken?.doc ?? "");
       return { r: show(r), body: e?.body ?? null, doc }; },

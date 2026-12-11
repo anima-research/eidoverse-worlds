@@ -103,7 +103,7 @@ const KINDS = {
     c("create", { id: "k-2", components: { mesh: { shape: "box" }, motion: { type: "spin", axis: "y", degPerSec: 5 } }, place: { at: [-3, 3] } }); },
   "a rest pose the engine left unrounded (resolve's transform rounding)": (c) => {
     c("set", { id: "@world", component: "physics-engine", value: { engine: "eidosim" } });
-    c("create", { id: "p-1", components: { mesh: { shape: "box", size: [0.3, 0.3, 0.3] }, physics: { kind: "dynamic", who: "member" }, grabbable: {} } });
+    c("create", { id: "p-1", components: { mesh: { shape: "box", size: [0.3, 0.3, 0.3] }, physics: { kind: "dynamic", who: "basic" }, grabbable: {} } });
     c("move", { to: [0, 0, -0.5] }); c("grab", { id: "p-1" }); c("throw", { id: "p-1", v: [0.3, 1.7, 1.1] });
     for (let i = 0; i < 40; i++) { now += 200; c("wait", {}); } },
   "a script that answers changed:label (drainAll inside the copy)": (c) => {
@@ -280,7 +280,7 @@ async function untilCopying(to) { for (let i = 0; i < 100000; i++) { const n = c
   const total = (await forkWorld({ name: "fc12", live: w }, "fc12-probe", "rowan")).acts;
   const pending = forkWorld({ name: "fc12", live: w }, "fc12-fork", "rowan"); let settled = false; pending.then(() => { settled = true; });
   const seen = await untilCopying("fc12-fork");
-  const midway = !settled && seen >= 1 && seen < total; const down = call("set", { id: "@world", component: "roles:rowan", value: { role: "member" } });
+  const midway = !settled && seen >= 1 && seen < total; const down = call("set", { id: "@world", component: "roles:rowan", value: { role: "basic" } });
   const r = await pending;
   ok(!refused.length && midway && down.ok && !r.ok && /no longer allowed to fork/.test(r.err) && /no fork was created/i.test(r.err) && !leftover("fc12"),
     "FC12 a forker who stops being an owner of the source while the copy runs gets no fork; none is left behind", { refused, midway, seen, total, fork: r.ok ? "ok" : r.err }); }

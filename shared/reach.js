@@ -283,7 +283,7 @@ export function segSegDist(p1, q1, p2, q2) {
   return len(sub(add(p1, mul(d1, s)), add(p2, mul(d2, t))));
 }
 
-const CONTACT = 0.25;
+export const CONTACT = 0.25;
 
 
 const warpPt = (p, w) => (!w ? p : [

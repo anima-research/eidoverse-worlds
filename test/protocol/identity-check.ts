@@ -12,7 +12,7 @@
 //   H4  a guest is never given the world's default role unless the owner opts guests in (H4g: `guests`, never above the
 //       default); a door ban removes the person now; a guest's ban names the connection, so reconnecting as a fresh guest is refused
 //   H5  an owner can't demote the founder; default-role can't be owner; an owner can't be banned
-//   H2  rights are read by identity: a visitor can't set the world; a role granted to an id is that socket's, never a name's
+//   H2  rights are read by identity: a basic-role participant can't set the world; a role granted to an id is that socket's, never a name's
 //   RK  owner seniority by grant: (founder, senior, junior) × (demote, re-affirm, ban), the junior refused every time
 //   M2  joins at once each get their own id, and the directory file keeps every one
 //   ID  one account is the same identity in every world on the authority (per-world ids, review M6, withdrawn: R 10-06)
@@ -223,27 +223,27 @@ if (runs("H4", "H2", "H4g", "T1c", "H5", "H4p", "H4p2")) { // the founder (local
   ok(jo.snapshot?.yourRights?.role === "owner", "(H setup) Rowan owns meadow", jo.snapshot?.yourRights);
   ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "builder" } })).ok, "(H setup) meadow's default role: builder");
   const g = await sock(S3.port); const jg = await g.join("meadow", "drifter");
-  ok(jg.snapshot?.yourRights?.role === "member" && (await g.req("create", { id: "box1", model: "crate" })).refused?.code === "rights", "H4 a guest is never given the default role: a member, and refused a build", jg.snapshot?.yourRights);
+  ok(jg.snapshot?.yourRights?.role === "basic" && (await g.req("create", { id: "box1", model: "crate" })).refused?.code === "rights", "H4 a guest is never given the default role: the basic role, and refused a build", jg.snapshot?.yourRights);
   { const sky = await g.req("set", { id: "@world", component: "sky", value: { hours: 18 } });
-    ok(sky.refused?.code === "rights", "H2 a visitor can't set a world property (rights read by identity)", sky); }
+    ok(sky.refused?.code === "rights", "H2 a basic-role participant can't set a world property (rights read by identity)", sky); }
   const wren = await sock(S3.port); const jw = await wren.join("meadow", "Wren", { agentToken: "tok-wren" });
   ok(jw.snapshot?.yourRights?.role === "builder", "H4 …while a proven account does get it (builder)", jw.snapshot?.yourRights);
   // …unless the world's owner opts guests in (R 10-06: whether strangers without an account may build is the world's
   // choice; the Commons does). Explicit, default off, and never above the world's default role.
-  ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "member", guests: "builder" } })).refused?.code === "shape", "H4g guests can't be given more than everyone else (guests ≤ the default role)");
+  ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "basic", guests: "builder" } })).refused?.code === "shape", "H4g guests can't be given more than everyone else (guests ≤ the default role)");
   ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } })).ok, "(H4g setup) meadow lets guests build");
   { const g2 = await sock(S3.port); const jg2 = await g2.join("meadow", "drifter2");
     const made = await g2.req("create", { id: "guestbox", model: "crate_large_red.glb" });
     ok(jg2.snapshot?.yourRights?.role === "builder" && made.ok, "H4g …and a guest arriving now is a builder, and can build", [jg2.snapshot?.yourRights, made.refused]);
     g2.close(); }
-  ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "builder" } })).ok, "(H4g teardown) back to guests-as-visitors");
+  ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "builder" } })).ok, "(H4g teardown) back to guests at the basic role");
   { const rb = await own.req("set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
     ok(rb.refused?.code === "shape" && /identity/.test(rb.refused.reason ?? ""), "T1c roles:<key> must be someone the directory knows (roles:bob matched nobody, silently)", rb.refused);
     ok((await own.req("set", { id: "@world", component: `roles:${jw.snapshot.actor}`, value: { role: "builder" } })).ok, "T1c …a known person's identity is taken"); }
   // H5: default-role owner refused; a junior owner can't demote the founder; owners can't be banned
   ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "owner" } })).refused?.code === "shape", "H5 default-role can't be owner");
   ok((await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "owner" } })).ok, "(H5 setup) Rowan makes Wren an owner");
-  const demote = await wren.req("set", { id: "@world", component: `roles:${you(jo)}`, value: { role: "member" } });
+  const demote = await wren.req("set", { id: "@world", component: `roles:${you(jo)}`, value: { role: "basic" } });
   ok(demote.refused?.code === "rights" && /longer than you/.test(demote.refused.reason), "H5 the junior owner can't demote the founder", demote.refused);
   ok((await wren.req("ban", { who: you(jo) })).refused?.code === "rights", "H5 an owner can't be banned");
   ok((await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "builder" } })).ok, "H5 …but the senior owner can demote the junior one");
@@ -272,16 +272,16 @@ if (runs("H4", "H2", "H4g", "T1c", "H5", "H4p", "H4p2")) { // the founder (local
   // a live drag is presence gated on the AUTHORITY's role for the person's directory identity.
   // Proven accounts only here: this world now bans every guest from this address (H4 above)
   { const moss = await sock(S3.port); const jm = await moss.join("meadow", "Moss", { agentToken: "tok-moss" });
-    await own.req("set", { id: "@world", component: `roles:${you(jm)}`, value: { role: "member" } });
+    await own.req("set", { id: "@world", component: `roles:${you(jm)}`, value: { role: "basic" } });
     const k = own.msgs.length;
     moss.raw({ type: "drag", id: "x", pos: [1, 0, 1] }); await moss.req("help");   // Moss's drag is handled before this reply
     wren.raw({ type: "drag", id: "x", pos: [2, 0, 2] });
     await tryUntil("Wren's drag reaches Rowan", () => own.msgs.slice(k).some((m) => m.type === "drag" && m.pos?.[0] === 2), { ms: 3000, step: 20 });
     const drags = own.msgs.slice(k).filter((m) => m.type === "drag").map((m) => m.pos[0]);
-    ok(!!jm.snapshot && JSON.stringify(drags) === "[2]", "a visitor's live drag isn't relayed; a builder's is (the authority's role for their identity)", [drags, jm.errors]);
+    ok(!!jm.snapshot && JSON.stringify(drags) === "[2]", "a basic-role participant's live drag isn't relayed; a builder's is (the authority's role for their identity)", [drags, jm.errors]);
     moss.close(); }
   // muting someone for EVERYONE needs the mute permission, read from the authority's role (here only the owner holds it;
-  // RS2: a moderator does too). A listed member and an unlisted stranger (meadow's newcomer role, builder) both try; the
+  // RS2: a moderator does too). A listed participant with the basic role and an unlisted stranger (meadow's newcomer role, builder) both try; the
   // owner's own unmute is the control that the gate is reachable at all.
   { const fern = await sock(S3.port); const jf = await fern.join("meadow", "Fern", { agentToken: "tok-fern" });
     const vis = await sock(S3.port); const jv = await vis.join("meadow", "Moss", { agentToken: "tok-moss" });
@@ -296,9 +296,9 @@ if (runs("H4", "H2", "H4g", "T1c", "H5", "H4p", "H4p2")) { // the founder (local
     const owners = () => own.msgs.slice(k).filter((m) => m.type === "voice-moderated").map((m) => m.by);
     await tryUntil("the owner's voice-moderated", () => owners().length > 0, { ms: 5000 });   // the owner's reply, not a fixed pause
     const all = owners();
-    ok(jf.snapshot?.yourRights?.role === "builder" && jv.snapshot?.yourRights?.role === "member" && byOthers.length === 0 && all.length === 1
-      && /^muting someone needs mute; you are builder/.test(refusals[0] ?? "") && /^muting someone needs mute; you are member/.test(refusals[1] ?? ""),
-      "voice-moderate (mute for everyone) needs the mute permission (an owner has it): a stranger (a builder, meadow's newcomer role) and a member are refused for it, the owner isn't", [jf.snapshot?.yourRights?.role, jv.snapshot?.yourRights?.role, all, refusals]);
+    ok(jf.snapshot?.yourRights?.role === "builder" && jv.snapshot?.yourRights?.role === "basic" && byOthers.length === 0 && all.length === 1
+      && /^muting someone needs mute; you hold the builder role/.test(refusals[0] ?? "") && /^muting someone needs mute; you hold the basic role/.test(refusals[1] ?? ""),
+      "voice-moderate (mute for everyone) needs the mute permission (an owner has it): a stranger (a builder, meadow's newcomer role) and a basic-role participant are refused for it, the owner isn't", [jf.snapshot?.yourRights?.role, jv.snapshot?.yourRights?.role, all, refusals]);
     await own.req("set", { id: "@world", component: "default-role", value: { role: "builder" } });
     fern.close(); vis.close(); }
   const elsewhere = await sock(S3.port); const je = await elsewhere.join("garden", "someone-new");
@@ -372,7 +372,7 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
         await tryUntil("the mute has ended by the clock", () => typeof until === "number" && Date.now() > until + 20, { ms: 6000, step: 5 });
         const r0 = await sweeps(), stillHeld = (await diagMuted()).includes("Moss");
         const kr = m2.msgs.length;
-        await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "member" } });
+        await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "basic" } });
         const told = await tryUntil("Moss is re-sent his rights, unmuted", () => m2.msgs.slice(kr).find((m) => m.type === "your-rights" && !m.rights?.muted), { ms: 5000, step: 5 });
         const atSfu = await diagMuted();
         const r1 = await sweeps();
@@ -444,10 +444,10 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
     const fernGot = mo.msgs.some((m) => m.type === "whisper" || JSON.stringify(m).includes("why was I muted") || JSON.stringify(m).includes("psst"));
     ok(vyRef?.refused?.code === "removed" && /removed/.test(vyRef?.error ?? "") && rq.ok === false && rq.refused?.code === "removed" && !fernGot,
       "RS8 whisper is removed: the message is refused as `removed` in words, the request of that name likewise, and nothing reaches the person named", [vyRef, rq.refused, fernGot]);
-    // RS9 (review 10-07): a visitor can't read the ban list; a guest's ban holds against a fresh guest connection, a kick doesn't (R 10-28)
+    // RS9 (review 10-07): a basic-role participant can't read the ban list; a guest's ban holds against a fresh guest connection, a kick doesn't (R 10-28)
     const gv = await sock(S4.port); const jg = await gv.join("heath", "visitor-x");   // a guest (no account on this server)
     const kb = gv.msgs.length; gv.raw({ type: "world-bans" });
-    const visBans = (await tryUntil("the visitor's ban-list ask is answered", () => gv.msgs.slice(kb).find((m) => m.type === "error" || m.type === "mod"), { ms: 3000, step: 20 }))?.error ?? "";   // a refusal, not a mod result (review of #260, server I33)
+    const visBans = (await tryUntil("the guest's ban-list ask is answered", () => gv.msgs.slice(kb).find((m) => m.type === "error" || m.type === "mod"), { ms: 3000, step: 20 }))?.error ?? "";   // a refusal, not a mod result (review of #260, server I33)
     const kk = await own.req("kick", { who: you(jg) }); await tryUntil("the kicked guest is closed", () => gv.closed != null, { ms: 3000, step: 20 });
     const g2 = await sock(S4.port); const jg2 = await g2.join("heath", "visitor-y");
     const bb = await own.req("ban", { who: you(jg2), days: 1 }); await tryUntil("the banned guest is closed", () => g2.closed != null, { ms: 3000, step: 20 });
@@ -472,11 +472,11 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
       "RS10 speech is arrival-only: a stranger and a moderator who arrived after a say read none of it back (history, the authority's history, the join); an owner arriving later reads the master log", seen10);
     // RS10b (the house's view, #260 10-20): reading speech back is a permission a role holds (readChat), not a role named in
     // the protocol: Newt, granted readChat alone, reads the master log on a fresh arrival; still nothing for Newt before it
-    const gr = await w2.req("set", { id: "@world", component: `roles:${you(jn)}`, value: { role: "member", can: { readChat: true } } });
+    const gr = await w2.req("set", { id: "@world", component: `roles:${you(jn)}`, value: { role: "basic", can: { readChat: true } } });
     const nt2 = await sock(S4.port); const jn2 = await nt2.join("heath", "Newt", { agentToken: mint({ kind: "agent", name: "Newt", sub: "agent:newt@home.test" }) });
     const seen10b = { granted: gr.ok ?? gr, ws: await hist2(nt2), req: await histReq(nt2, { verbs: ["say"], limit: 200 }), total: jn2.snapshot?.chat?.chatTotal };
     ok(seen10b.granted === true && some(seen10b.ws) && some(seen10b.req) && seen10b.total > 0,
-      "RS10b reading speech back is a permission (readChat), not a role: a member granted it reads the master log on its next arrival", seen10b);
+      "RS10b reading speech back is a permission (readChat), not a role: a basic-role participant granted it reads the master log on its next arrival", seen10b);
     // RS10c (R 11-02): a server operator holding no role here reads speech from its arrival, like anyone
     const op = await sock(S4.port); const jop = await op.join("heath", "Opal", { agentToken: "tok-opal" });
     const seen10c = { joinErr: jop.errors, joined: !!jop.snapshot, ws: await hist2(op), req: await histReq(op, { verbs: ["say"], limit: 200 }), total: jop.snapshot?.chat?.chatTotal };
@@ -610,13 +610,13 @@ if (runs("H2")) { ok(tool(["found", "fen", "--owner", "agent:token:rowan"]).code
   ok((await role(F, A, "owner")).ok && (await role(F, B, "owner")).ok && A.id > B.id, "(RK setup) the founder makes A, then B, owners; A's id sorts after B's", [A.id, B.id]);
   const pairs = [["founder", F, "senior", A], ["founder", F, "junior", B], ["senior", A, "junior", B]];
   for (const [sn, S, jn, J] of pairs) {
-    for (const [op, run] of [["demote", () => role(J, S, "member")], ["re-affirm", () => role(J, S, "owner")], ["ban", () => J.s.req("ban", { who: S.id })]]) {
+    for (const [op, run] of [["demote", () => role(J, S, "basic")], ["re-affirm", () => role(J, S, "owner")], ["ban", () => J.s.req("ban", { who: S.id })]]) {
       const r = await run();
       ok(r.refused?.code === "rights" && (op === "ban" || /longer than you/.test(r.refused.reason ?? "")), `RK the ${jn} owner can't ${op} the ${sn} owner`, r.refused ?? r); } }
   ok((await role(A, B, "owner")).ok, "RK a senior owner may re-affirm a junior one");
   ok((await role(A, B, "builder")).ok && (await role(F, A, "builder")).ok, "RK …and demote them: the senior owner demotes the junior, the founder the senior");
   // H2: a role granted under the opaque id is what that socket's rights read; a guest typing the name gets none of it
-  ok((await F.s.req("set", { id: "@world", component: "default-role", value: { role: "member" } })).ok && (await m.s.req("create", { id: "rk-box0", model: "crate_large_red.glb" })).refused?.code === "rights", "(H2 setup) newcomers are members: Bracken can't build yet");
+  ok((await F.s.req("set", { id: "@world", component: "default-role", value: { role: "basic" } })).ok && (await m.s.req("create", { id: "rk-box0", model: "crate_large_red.glb" })).refused?.code === "rights", "(H2 setup) newcomers hold the basic role: Bracken can't build yet");
   ok((await role(F, m, "builder")).ok && (await m.s.req("create", { id: "rk-box", model: "crate_large_red.glb" })).ok, "H2 a role granted to an identity is what its socket's rights read (Bracken builds now)");
   { const g = await sock(S6.port); const jg = await g.join("fen", "Bracken");
     ok(!!jg.snapshot && you(jg) !== m.id && (await g.req("create", { id: "rk-box2", model: "crate_large_red.glb" })).refused?.code === "rights", "H2 …and a guest typing that name is someone else, with no build", [you(jg), m.id]); g.close(); }

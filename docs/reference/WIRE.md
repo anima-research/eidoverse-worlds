@@ -209,7 +209,7 @@ request would change, never on the request's name (PROTOCOL.md §7). In
 short: any component on an entity needs **builder**; anything on `@world`
 needs **owner** (or the `editWorld` permission for sky, grass, water and weather, `grantRoles` for a `roles:<id>` below your rank), except `blueprints:*` (publishing a blueprint, builder), the ground (`terrain`, `terrain-feature:*`, `terrain-tile:*`: builder) and `assets:*` (generate);
 `use`, `say`, sitting and carrying what a thing's `grabbable.who` allows are
-open to **visitors**. Roles live on `@world` as `roles:<identity>`.
+open to the **basic role**. Roles live on `@world` as `roles:<identity>`.
 `snapshot.yourRights` (and a fresh one whenever roles change) is the
 client's view of the same answer; the authority re-checks everything anyway.
 

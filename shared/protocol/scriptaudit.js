@@ -29,12 +29,13 @@
 // Replay of the WORLD never runs code (PROTOCOL §8); this re-run is an optional audit view.
 import { fold, opsOf, cascadeOf, jcs, redactedBodies } from "./fold.js";
 import { elide, seedOf, stampMotions } from "./scriptrules.js";
+import { canonRoles } from "./old-roles.js";
 
 const isKinded = (e) => e && typeof e === "object" && typeof e.kind === "string";
 const isScriptActor = (a) => typeof a === "string" && a.startsWith("script:");
 const quiet = (e) => { try { return opsOf(e); } catch { return []; } };
 // a purged cause act (§12: its body is the {commitment} stub, or a purge entry names it) says nothing about whose rights admitted
-// it: unknown (null), as the authority's entryBy reads it (READBACK) — never its actor, which would be the visitor's
+// it: unknown (null), as the authority's entryBy reads it (READBACK) — never its actor, which would be the participant's
 const stub = (b) => !!b && typeof b === "object" && Object.keys(b).length > 0 && Object.keys(b).every((k) => k === "commitment" || k === "salt");
 const PURGED_OF = new WeakMap();
 function by(L, seq) { const e = L[seq], c = L[e.cause];
@@ -70,7 +71,7 @@ export function sponsorAt(L, id, comp, upto) {
   return null;
 }
 export function depthOf(L, seq) { let n = 0, e = L[seq], g = 0; while (isKinded(e) && isScriptActor(e.actor) && g++ < 10000) { if (e.kind === "request" && e.verb === "script") n++; e = L[e.cause]; } return n; }
-const norm = (ops) => jcs(ops.map(({ op, id, comp, value }) => ({ op, id, ...(comp !== undefined ? { comp } : {}), ...(value !== undefined ? { value } : {}) })));
+const norm = (ops) => jcs(ops.map(({ op, id, comp, value }) => ({ op, id, ...(comp !== undefined ? { comp } : {}), ...(value !== undefined ? { value: op === "set" ? canonRoles(id, comp, value) : value } : {}) })));   // a set as the gate writes it (an old member is basic)
 
 const readShape = (r) => ({ near: (r?.near ?? []).map((x) => [x.r, Array.isArray(x.ids) ? x.ids.length : x.n]), count: r?.count ?? [], names: Array.isArray(r?.names) ? r.names.length : r?.names ?? 0 });
 // Two stand-ins of different SHAPES: a minted-shaped one (u- and 20 lowercase, as the directory mints) and

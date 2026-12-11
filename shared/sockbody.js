@@ -2,7 +2,7 @@ import { REACH_CHAINS } from './joints.js';
 import { HUMANOID_BONES } from './humanoid.js';
 import { checkAccepts, checkKeys, nearMiss } from './grab.js';
 import { isReservedAnimName } from './animdefs.js';
-import { BUILTIN_IDS, isWhoValue, whoWords } from './protocol/roles.js';
+import { BUILTIN_IDS, isWhoValue, whoWords, readWho } from './protocol/roles.js';
 import { COMPONENTS, materialize } from './protocol/componentspec.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
@@ -87,7 +87,7 @@ export function bodyOf(station) {
     input: { move: MOVES.includes(inp.move) ? inp.move : 'none', look: LOOKS.includes(inp.look) ? inp.look : 'free' },
     leaveBy: LEAVE_BY.includes(b.leaveBy) ? b.leaveBy : 'any',
     fromSeat: b.fromSeat === true,
-    who: isWho(b.who) ? b.who : null,
+    who: readWho(b.who, null),
   };
 }
 
@@ -253,7 +253,7 @@ function checkBody(b, at) {
   }
   if (b.leaveBy !== undefined && !LEAVE_BY.includes(b.leaveBy)) return bad('shape', `${at}.leaveBy is ${LEAVE_BY.join(', ')} (leave it out: moving, jumping or getting up all leave)`);
   if (b.fromSeat !== undefined && typeof b.fromSeat !== 'boolean') return bad('shape', `${at}.fromSeat is true or false`);
-  if (b.who !== undefined && !isWho(b.who)) return bad('shape', `${at}.who is a role (member, builder, owner or this world's own), {permission: '<name>'} or {roles: [...]}`);
+  if (b.who !== undefined && !isWho(b.who)) return bad('shape', `${at}.who is a role (basic, builder, owner or this world's own), {permission: '<name>'} or {roles: [...]}`);
   return null;
 }
 

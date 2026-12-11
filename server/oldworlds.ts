@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isWorldDir, isPreNamesDir, isSwapUnfinished, swapRecovery } from "./livehost.ts";
 import { notPlainIn, notPlainWords } from "./backups.ts";
+import { collidedBootLine } from "./collided.ts";
 
 export type OldWorldKind = "translatable" | "pre-names";
 export type OldWorld = {
@@ -17,7 +18,7 @@ export type OldWorld = {
   approve: string;
   /** pre-names only: refounding it empty under the suggested name, when its original log is gone */
   refound?: string;
-  /** what a visitor is told: plain words, no command line */
+  /** what a participant is told: plain words, no command line */
   visitor: string;
 };
 
@@ -96,8 +97,10 @@ export function interruptedSwapsIn(dir: string): string[] {
 }
 export const interruptedVisitorText = (name: string) => `"${name}" is in the middle of a one-time conversion that was interrupted, so it can't open yet. Whoever runs this server needs to finish it. Nothing is lost.`;
 
-export function bootNotice(dir: string): string {
-  const half = interruptedSwapsIn(dir).map((n) => `[boot] world "${n}" is NOT being served: ${swapRecovery(n, `WORLDS_DIR=${shellWord(dir)} ${TOOL}`)}`).join("\n");
+/** `collided`: the index's collided worlds (worldindex.ts collidedWorlds), so no log is read here. */
+export function bootNotice(dir: string, collided: { name: string; ids: string[] }[] = []): string {
+  const half = [...interruptedSwapsIn(dir).map((n) => `[boot] world "${n}" is NOT being served: ${swapRecovery(n, `WORLDS_DIR=${shellWord(dir)} ${TOOL}`)}`),
+    ...collided.map((c) => collidedBootLine(c.name, c.ids))].join("\n");
   const old = oldWorldsIn(dir);
   if (!old.length) return half;
   const blocks = old.map((o) => {

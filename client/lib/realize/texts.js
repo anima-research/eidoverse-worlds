@@ -1,4 +1,5 @@
-import { THREE, camera } from '../core.js';
+import { THREE, camera, renderer } from '../core.js';
+import { textureAnisotropy } from '../render/anisotropy.js';
 import { bus } from '../base.js';
 import { entities, bagOf } from '../world.js';
 import { layoutLines } from '../../../shared/text.js';
@@ -53,7 +54,7 @@ function build(id, v) {
   if (signs.get(id)?.key === key && signs.get(id).group.parent === root) return;
   drop(id);
   const p = paintSign(v);
-  const tex = new THREE.CanvasTexture(p.canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const tex = new THREE.CanvasTexture(p.canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = textureAnisotropy(renderer, 4);
   const M = v.lit === 'scene' ? THREE.MeshStandardMaterial : THREE.MeshBasicMaterial;
   const mat = new M({ map: tex, transparent: true, alphaTest: 0.02, ...(M === THREE.MeshStandardMaterial ? { roughness: 0.95, metalness: 0 } : {}) });
   const geo = new THREE.PlaneGeometry(p.w, p.h);

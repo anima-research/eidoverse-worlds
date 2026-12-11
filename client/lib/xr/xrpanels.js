@@ -1,4 +1,5 @@
 import { THREE, renderer } from '../core.js';
+import { textureAnisotropy } from '../render/anisotropy.js';
 import { quadMaterial } from './quadcolour.js';
 import { bus } from '../base.js';
 import { renderCanvas, hitRegion } from '../edit/fieldpanels.js';
@@ -26,7 +27,7 @@ export const xrPanelIds = () => registry.map((d) => d.id);
 export function makePanel(def, i, n) {
   const canvas = document.createElement('canvas');
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 4;
+  tex.anisotropy = textureAnisotropy(renderer, 4);   // 4 at most, under the viewer's dial
   tex.colorSpace = THREE.SRGBColorSpace;   // canvas pixels are sRGB; unmarked they'd be read as linear
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),

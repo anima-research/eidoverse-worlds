@@ -35,6 +35,7 @@ import { pointerVisible, dotVisible, looksAtWorld, interactable, smoothPose, sti
 import { dockPins } from '../ui/ui-dock.js';
 import { xrScales, toRigLocal } from '../../../shared/bodyscale.js';
 import { perf } from '../render/perf.js';
+import { textureAnisotropy } from '../render/anisotropy.js';
 import { renderCensusTake, renderCensusTick, renderCensusPeek, setXRCurtain, drawStats } from '../render/render.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
 import { xrPrefs, xrResScale } from './xr-prefs.js';
@@ -349,7 +350,7 @@ const INK = { brand: '#8fe8c8', fg: '#ebebe9', dim: 'rgba(235,235,233,.42)', pan
 let radial = null;
 function ringIconTexture(s, focused) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
-  const g = cv.getContext('2d'); const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 4;
+  const g = cv.getContext('2d'); const tex = new THREE.CanvasTexture(cv); tex.anisotropy = textureAnisotropy(renderer, 4);
   g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fillStyle = INK.panel; g.fill();
   g.lineWidth = focused ? 6 : 3; g.strokeStyle = focused ? INK.brand : INK.rule; g.stroke();
   const on = !!s.on?.();
@@ -367,7 +368,7 @@ function ringIconTexture(s, focused) {
 }
 function ringLabel() {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
-  const tx = new THREE.CanvasTexture(cv); tx.anisotropy = 4;
+  const tx = new THREE.CanvasTexture(cv); tx.anisotropy = textureAnisotropy(renderer, 4);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.0275), new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthTest: false }));
   mesh.renderOrder = 1000; mesh.visible = false;
   return { mesh, cv, tx };

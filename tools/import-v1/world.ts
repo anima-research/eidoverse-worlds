@@ -159,7 +159,7 @@ const watchOf = (old: Any[]) => { const st: Any = v1Empty(); for (const e of old
 const hostContent = (p: string) => { const h = contentAddressOf(p); return h ? `sha256:${h}` : null; };
 const bindAdvice = (world: string, id: string) => `${OPERATOR_BIND}${world} ${id} <their account>`;
 export function peopleOf(world: string, r: Any, describe: (id: string) => Any) {
-  const rank = (x: string) => ["owner", "moderator", "builder", "member"].indexOf(x) >>> 0;
+  const rank = (x: string) => ["owner", "moderator", "builder", "basic"].indexOf(x) >>> 0;
   const out = Object.entries<Any>(r.final?.translated?.["@world"] ?? {}).filter(([k]) => k.startsWith("roles:")).map(([k, v]) => {
     const id = k.slice(6), d = describe(id); const name = d?.name ?? id, role = String(v?.role ?? "?");
     return d?.account ? { name, role, id, account: d.account, from: d.from }

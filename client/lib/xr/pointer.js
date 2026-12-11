@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { attribute, color, uniform } from 'three/tsl';
+import { renderer } from '../core.js';
+import { textureAnisotropy } from '../render/anisotropy.js';
 
 export function makePointerLine({ segments = 24, tint = 0x8fb0d6, opacity = 0.85 } = {}) {
   const pos = new Float32Array((segments + 1) * 3), fade = new Float32Array(segments + 1);
@@ -33,7 +35,7 @@ function iconTexture(kind) {
   const name = DOT_KINDS[kind];
   if (!stroke(g, name, 76)) fillPath(g, name, 76, 'fill');
   g.restore();
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = textureAnisotropy(renderer, 4);
   _iconTex.set(kind, tex);
   return tex;
 }

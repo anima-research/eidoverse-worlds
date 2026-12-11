@@ -1,7 +1,7 @@
 // test/protocol/xss-probe.ts — security pass 3 (H1, and H2's client half: P) in a real browser (one headless Chromium against a scratch sequencer,
 // test/harness/harness.ts scratchBench; test:protocol runs it under the house guards, like the other browser suites).
 //
-// The reviewer's exploit: a guest joins named `<img src=x onerror=…>` and knocks over / grabs / poses a visitor on
+// The reviewer's exploit: a guest joins named `<img src=x onerror=…>` and knocks over / grabs / poses another participant on
 // DEFAULT settings (pushable defaults true); the status bar rendered the name as HTML and the onerror ran.
 //   A   end to end over a raw socket: the hostile name either never gets in (the door refuses it, in words) or, if a
 //       name with markup ever reaches the page, nothing it carries runs
