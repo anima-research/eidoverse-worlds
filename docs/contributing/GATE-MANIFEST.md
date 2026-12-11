@@ -471,6 +471,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | sky-degrade | main | `test/client/sky-degrade-test.mjs` | bun | ? | 300 s |
 | sky-domes | main | `test/client/sky-domes-test.mjs` | bun | 0.1 s | 180 s |
 | sky-bands | main | `test/client/sky-bands-test.mjs` | bun | 0 s | 180 s |
+| sky-ambient | main | `test/client/sky-ambient-test.mjs` | bun | ? | 300 s |
 | forecast | main | `test/client/forecast-test.ts` | bun | 0.2 s | 180 s |
 | physics-off | main | `test/client/physics-off-test.ts` | bun | ? | 300 s |
 | predict-pending | main | `test/client/predict-pending-test.ts` | bun | 0.5 s | 180 s |

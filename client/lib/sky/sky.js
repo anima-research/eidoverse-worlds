@@ -31,6 +31,9 @@ let skyMesh = null;
 // the skymesh-path fill light is born eagerly: a light appearing later recompiles every lit material
 const fillLight = new THREE.DirectionalLight(0xffffff, 0);
 scene.add(fillLight);
+// born at 0 for the same reason
+const worldAmbient = new THREE.AmbientLight(0xffffff, 0);
+scene.add(worldAmbient);
 let clock = null;
 let currentWorld = null;
 
@@ -955,7 +958,7 @@ function applyLive(a) {
     requestBake();
   }
 
-  // makeSky drives `sun` and `hemi` itself; here only what the world owns applies: exposure and the lamps' day response
+  // makeSky drives `sun` and `hemi` itself; here only what the world owns applies: exposure, its constant ambient and the lamps' day response
   applyTuning(a, Math.max(0, Math.sin(((nowHours() - 6) / 12) * Math.PI)), undefined, null, true);
 }
 
@@ -1020,6 +1023,9 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
   if (scene.fog) scene.fog.density = 0.018 * (a.fog ?? 1);
 
   renderer.toneMappingExposure = (skyOwnsLights ? 1 : (1.0 - 0.22 * warmth)) * (a.exposure ?? 1);
+
+  worldAmbient.color.setRGB(...(a.ambientLightColor ?? [1, 1, 1]), THREE.LinearSRGBColorSpace);
+  worldAmbient.intensity = a.ambientLightEnergy ?? 0;
 
   dayness = day;
   setDayness(day);

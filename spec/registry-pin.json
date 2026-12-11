@@ -1568,6 +1568,8 @@
    "azimuth": "number",
    "fog": "number",
    "exposure": "number",
+   "ambientLightColor": "vec3",
+   "ambientLightEnergy": "number",
    "ambient": "number",
    "sun": "number",
    "fill": "number",
@@ -1628,6 +1630,14 @@
    "exposure": {
     "min": 0
    },
+   "ambientLightColor": {
+    "min": 0,
+    "max": 1
+   },
+   "ambientLightEnergy": {
+    "min": 0,
+    "max": 16
+   },
    "ambient": {
     "min": 0
    },
@@ -1656,6 +1666,8 @@
    "transition": "the renderer's own ease (30 s in a forecast)",
    "forecast": "no forecast: the authored weather holds",
    "override": "no manual weather inside the current forecast segment",
+   "ambientLightColor": "white",
+   "ambientLightEnergy": "0: no light but the sky's and the lamps'",
    "gradient": "the renderer's own sky (its day, clouds and weather)",
    "system": "eidoverse: the detailed sky",
    "colors": "the sky's own colours",
@@ -1665,6 +1677,8 @@
    "law": "forecast@1: per (seed, segment), drawn in the order dwell, then state, then intensity; spec/conformance/laws.json pins its segments"
   },
   "docs": {
+   "ambientLightColor": "The colour of the world's constant ambient light, as a linear [r, g, b] with each part from 0 to 1. The name is Godot's ambient_light_color. Godot mixes this light with the sky's light, but here it is added to the sky's light.",
+   "ambientLightEnergy": "This sets how bright the world's constant ambient light looks, from 0 to 16. The hour does not change it, and it is not a physical unit such as candela or lux. sky.exposure scales the whole picture, so it scales this light too, and the basic sky also dims the whole picture a little at dusk and at night. The name is Godot's ambient_light_energy.",
    "sun": "how strong the sun is, a multiplier on the renderer's own sun (main's sun slider)",
    "fill": "how strong the bounce light opposite the sun is, a multiplier (main's fill slider)",
    "hours": "the hour of day at ts, 0 ≤ h ≤ 24",
