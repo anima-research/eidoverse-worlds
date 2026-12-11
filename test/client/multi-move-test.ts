@@ -321,6 +321,27 @@ for (const id of many) gone(id);
   stub.held.clear(); stub.drags.length = 0;
 }
 
+{
+  const at = new THREE.Vector3(0, 1, 0), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const rayTo = (from: THREE.Vector3, to: THREE.Vector3) => new THREE.Ray(from.clone(), to.clone().sub(from).normalize());
+  const eye = V(0, 6, -6);
+  check("planeGrab: a press whose ray points up from above the thing's plane takes no hold (nothing moves until a ray meets the plane)",
+    MM.planeGrab(new THREE.Ray(V(0, 5, 0), V(0, 1, 0)), at) === null);
+  const hold = MM.planeGrab(rayTo(eye, V(3, 1, 0)), at);
+  const m0 = hold && MM.planeMove(rayTo(eye, V(3, 1, 0)), hold, at), m1 = hold && MM.planeMove(rayTo(eye, V(8, 1, 2)), hold, at);
+  check("planeGrab: a ray meeting the plane within reach takes hold there, moving nothing; the next ray moves the thing by exactly the hit's move, level",
+    !!hold && !!m0 && m0.length() < 1e-9 && !!m1 && near(m1.toArray(), [5, 0, 2]), JSON.stringify({ m0, m1 }));
+  check("planeGrab: a ray meeting the plane beyond reach (40 m out) takes no hold", MM.planeGrab(rayTo(eye, V(40, 1, 0)), at) === null);
+  const far = hold && MM.planeMove(rayTo(eye, V(200, 1, 0)), hold, at);
+  check("planeMove: a drag run out toward the horizon (a hit 200 m out) carries the lot at most GROUP_REACH, level",
+    !!far && Math.abs(far.length() - MM.GROUP_REACH) < 1e-9 && far.y === 0, JSON.stringify(far));
+  const press = V(28, 1, 0);
+  check("planeGrab: a press on a large thing's far end (28 m from its origin) takes hold at the press: reach is measured from the press point",
+    !!MM.planeGrab(rayTo(V(28, 6, -6), V(28.5, 1, 0)), at, press), JSON.stringify(MM.planeGrab(rayTo(V(28, 6, -6), V(28.5, 1, 0)), at, press)));
+  check("planeGrab: a grazing press whose ray meets the plane 100 m beyond the press point takes no hold",
+    MM.planeGrab(rayTo(V(0, 1.5, 0), V(100, 1, 0)), at, V(0.2, 1.4, 0)) === null);
+}
+
 Sel.set(["a", "b"]);
 stub.records.set("b", { parent: { to: "car" } }); stub.records.set("car", { parent: { to: "a" } });
 check("touches: a thing's own id or any carrier its record names, up the log's chain", MM.touches(["b"], "b") && MM.touches(["b"], "car") && MM.touches(["b"], "a") && !MM.touches(["b"], "c"));

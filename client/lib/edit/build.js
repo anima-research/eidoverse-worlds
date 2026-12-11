@@ -359,10 +359,10 @@ function meshDelta() {
     return { move: new THREE.Vector3(0, Math.max(least, dy), 0) };
   }
   if (many) {
-    dragging.plane ??= planeGrab(dragging.startPos, GROUP_REACH);
     raycaster.setFromCamera(mouse, camera);
-    if (!dragging.plane || !raycaster.ray.intersectPlane(dragging.plane.at, _hit)) return null;
-    return { move: _hit.clone().add(dragging.plane.grab).sub(dragging.startPos).setY(0).clampLength(0, GROUP_REACH) };
+    dragging.plane ??= MM.planeGrab(raycaster.ray, dragging.startPos);
+    const move = MM.planeMove(raycaster.ray, dragging.plane, dragging.startPos);
+    return move && { move };
   }
   const aim = aimPoint(dragging.id); if (!aim) return null;
   const to = aim.point.clone().add(dragging.grab); if (aim.onto) to.y = aim.point.y;
@@ -531,19 +531,13 @@ canvas.addEventListener('mousedown', (e) => {
     startPos: at,
     depth: camera.position.distanceTo(at),
     grab: aim ? at.clone().sub(aim.point) : new THREE.Vector3(),
-    plane: fol.ids.length ? planeGrab(at, GROUP_REACH, hit.point) : null,
+    plane: fol.ids.length ? (raycaster.setFromCamera(mouse, camera), MM.planeGrab(raycaster.ray, at, hit.point)) : null,
     mode: tool,
   };
   e.preventDefault();
 });
 
 function pressedFirst(first, ids) { Sel.set([first, ...ids.filter((x) => x !== first)], 'things', Sel.active()); showInspector(first); }
-const GROUP_REACH = 20;
-function planeGrab(at, reach, from = at) {
-  raycaster.setFromCamera(mouse, camera);
-  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -at.y);
-  return raycaster.ray.intersectPlane(plane, _hit) && Math.hypot(_hit.x - from.x, _hit.z - from.z) <= reach ? { at: plane, grab: at.clone().sub(_hit).setY(0) } : null;
-}
 
 const DRAG_SLOP = 4;
 addEventListener('mousemove', (e) => {

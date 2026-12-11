@@ -115,6 +115,21 @@ const _ax = new THREE.Matrix4(), _ar = new THREE.Matrix4();
  *  the wrong frame. */
 export const reparented = (st) => (st?.items ?? []).some((it) => !it.gone && carriersOf(it.id).join() !== it.chain);
 
+/** How far a planar group drag carries its things, in metres, and how far from where it is pressed its plane may be met. */
+export const GROUP_REACH = 20;
+/** A planar group drag's hold on the level plane through `at` (the grabbed thing's origin): `ray` meets it within
+ *  GROUP_REACH of `from` (the press point, else the origin). Null when it doesn't: no hold yet, so nothing moves. */
+export function planeGrab(ray, at, from = at) {
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -at.y), hit = new THREE.Vector3();
+  return ray.intersectPlane(plane, hit) && Math.hypot(hit.x - from.x, hit.z - from.z) <= GROUP_REACH ? { at: plane, grab: at.clone().sub(hit).setY(0) } : null;
+}
+/** The level move of a held planar drag for `ray`: where it meets the hold's plane, plus the grab, from `at`, at most
+ *  GROUP_REACH. Null with no hold or no hit. */
+export function planeMove(ray, hold, at) {
+  const hit = new THREE.Vector3();
+  return hold && ray.intersectPlane(hold.at, hit) ? hit.add(hold.grab).sub(at).setY(0).clampLength(0, GROUP_REACH) : null;
+}
+
 /** Take the start of a drag of `ids` (the grabbed thing first): each one's own position, turn and size, and its pivot. A
  *  thing whose object is gone already stays in, marked gone: the release then writes nothing. `about`: the world point a
  *  world-axes turn goes about (turnAbout), or null for each thing's own pivot. */

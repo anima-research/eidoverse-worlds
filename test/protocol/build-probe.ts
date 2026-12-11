@@ -26,10 +26,8 @@
 //       nothing, and a mesh release whose lead went away puts its followers back (MM34); a pivot-tool drag holds nothing against an older lock question and writes the pivot it was given
 //       (MM30), and a press after a tool key mid-drag drags the new tool's seat (MM39); a gizmo drag held still keeps
 //       relaying (MM31); a selection change before the travel drops the press, as does a dropped follower and a changed
-//       Shift-press group, shrunk or grown (MM32, MM36, MM40, MM42), while an unchanged one drags (MM41); a planar group
-//       drag goes no further than 20 m (MM33); a press whose ray misses the plane takes hold once a ray meets it within that
-//       reach, moving nothing there (MM12), and not where a ray meets it beyond reach (MM35); a press on a large thing's end
-//       far from its origin takes hold at once (MM37), and a grazing press past a tall thing doesn't (MM38); a drag that
+//       Shift-press group, shrunk or grown (MM32, MM36, MM40, MM42), while an unchanged one drags (MM41) (the planar
+//       group drag's hold and 20 m reach are multi-move's planeGrab rows); a drag that
 //       left a selected thing out still says so beside its keys after a flash would have expired, mesh and gizmo (MM43, MM44);
 //       a redo mid-drag cancels it as an undo does, mesh and gizmo (MM45), and so does a transform reset (MM51); the mesh release poses its followers once more before it
 //       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47), and Esc on it
@@ -1143,9 +1141,9 @@ try {
         await page(`for (const n of ['mm-box', 'mm-tbl', 'mm-chair']) (await import('/lib/base.js')).bus.emit('pose-revert', { id: n }); (await import('/lib/edit/selection.js')).clear(); return true;`);
         await onRecord("mm-box"); await onRecord("mm-tbl"); await onRecord("mm-chair"); await frames(3); }
       {
-        const made95 = await page(`const m = await import('/lib/net.js'), M = await import('/lib/edit/multi-move.js'), out = [];
-          for (let i = 0; i < 2 * M.MAX_GROUP + 2; i++) { const r = await m.sendRequest('create', { id: '$new', components: { transform: { pos: [${sx} + (i % 6) * 0.6, 0, ${sz} - 9 - Math.floor(i / 6) * 0.6], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [0.3, 0.3, 0.3] } } }); if (r.ok) out.push(r.ids?.['$new'] ?? r.refs?.[0]?.id); }
-          return out;`);
+        const made95 = await page(`const m = await import('/lib/net.js'), M = await import('/lib/edit/multi-move.js');
+          const requests = Array.from({ length: 2 * M.MAX_GROUP + 2 }, (_, i) => ({ verb: 'create', args: { id: '$new', components: { transform: { pos: [${sx} + (i % 6) * 0.6, 0, ${sz} - 9 - Math.floor(i / 6) * 0.6], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [0.3, 0.3, 0.3] } } } }));
+          const r = await m.sendRequest('batch', { requests }); return r.ok ? (r.refs ?? []).map((x) => x.id) : [];`);
         await waitFor(`import('/lib/world.js').then((w) => ${JSON.stringify(made95)}.every((id) => w.entities.get(id)))`, 12000);
         const o95 = await page(`const w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE, Sel = await import('/lib/edit/selection.js'), M = await import('/lib/edit/multi-move.js'), { scene } = await import('/lib/core.js');
           (await import('/lib/edit/build.js')).setTool('move');
@@ -1156,7 +1154,7 @@ try {
           Sel.clear(); return out;`);
         check("MM95 a selection of more than twice MAX_GROUP things shows no box before it is measured (no empty box for a thing that has one)",
           o95.n > 2 * o95.cap && o95.shown === o95.n && o95.emptyShown <= o95.emptyThings, o95);
-        await page(`const m = await import('/lib/net.js'); for (const id of ${JSON.stringify(made95)}) await m.sendRequest('delete', { id }); return true;`);
+        await page(`await (await import('/lib/edit/writes.js')).del(${JSON.stringify(made95)}); return true;`);
         await frames(3); }
       {
         await page(`const b = await import('/lib/edit/build.js'); b.setSpace('rotate', 'world'); b.setOwnOrigins(false); b.setTool('rotate'); (await import('/lib/edit/selection.js')).clear(); return true;`);
@@ -1836,135 +1834,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    await page(`const { THREE } = await import('/lib/core.js'); const w = await import('/lib/world.js'); const C = await import('/lib/player/controller.js');
-      const b = new THREE.Box3().setFromObject(w.entities.get('mm-box')); C.setCamPitch(0.12); return C.frameOn(b.getCenter(new THREE.Vector3()), 3);`);
-    await frames(2); await settle();
-    { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
-      const atR = await evalJson(`__mmPress('mm-box', null)`);
-      const far = atR && await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, B = w.entities.get('mm-box').getWorldPosition(new T.Vector3());
-        const pl = new T.Plane(new T.Vector3(0, 1, 0), -B.y), rc = new T.Raycaster(), h = new T.Vector3();
-        for (let y = ${atR?.[1]}; y > 4; y--) { rc.setFromCamera(new T.Vector2(${atR?.[0]} / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), c.camera);
-          if (rc.ray.intersectPlane(pl, h) && Math.hypot(h.x - B.x, h.z - B.z) > 150) return [${atR?.[0]}, y]; }
-        return null; })`);
-      check("MM (setup) a press point on the box, and a point above it whose ray meets the box's plane over 150 m out", !!atR && !!far, { atR, far });
-      if (atR && far) {
-        const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n0 = myActs().length;
-        await gesture(atR, far);
-        await waitDisk(() => myActs().length === n0 + 1, 4000); await waitDisk(() => !near(pose("mm-box"), B0), 3000);
-        const B1 = pose("mm-box"), T1 = pose("mm-tbl"), d = B1 ? Math.hypot(B1[0] - B0[0], B1[2] - B0[2]) : null;
-        check("MM33 a planar group drag run out toward the horizon carries the lot at most 20 m (one act, both level, the same move), not hundreds of metres",
-          myActs().length === n0 + 1 && d != null && d > 5 && d <= 20.01 && Math.abs(B1[1] - B0[1]) < 0.01 && sameMove(B0, B1, T0, T1), { d, B0, B1, T0, T1, acts: actsSince(n0) });
-        if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
-        await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
-      }
-    }
-
-    NAMES.push("mm-pole", "mm-stool");
-    const poleOk = await place("mm-pole", [sx - 4, 0, sz - 4.5], [0.3, 3, 0.3]) && await place("mm-stool", [sx - 5.5, 0, sz - 4.5], [0.3, 0.3, 0.3]);
-    check("MM (setup) a tall pole and a stool", poleOk);
-    await page(`const { THREE } = await import('/lib/core.js'); const w = await import('/lib/world.js'); const C = await import('/lib/player/controller.js');
-      const b = new THREE.Box3().setFromObject(w.entities.get('mm-pole')); C.setCamPitch(-0.3); return C.frameOn(b.getCenter(new THREE.Vector3()), 2);`);
-    await frames(2); await settle();
-    const up = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, P = w.entities.get('mm-pole');
-      const O = P.getWorldPosition(new T.Vector3()), cy = c.camera.getWorldPosition(new T.Vector3()).y, pl = new T.Plane(new T.Vector3(0, 1, 0), -O.y);
-      const ray = (x, y) => { const rc = new T.Raycaster(); rc.setFromCamera(new T.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), c.camera); return rc.ray; };
-      const hit = (x, y) => { const h = new T.Vector3(); return ray(x, y).intersectPlane(pl, h) ? [h.x, h.z] : null; };
-      const dist = (x, y) => { const h = hit(x, y); return h ? Math.hypot(h[0] - O.x, h[1] - O.z) : Infinity; };
-      const b = new T.Box3().setFromObject(P), mid = new T.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2).project(c.camera);
-      const px = Math.round((mid.x + 1) / 2 * innerWidth); let py = 10;
-      while (py < innerHeight - 10 && !(__mmHit(px, py, 'mm-pole', null).onLead && ray(px, py).direction.y > 0.05)) py += 4;
-      const at = py < innerHeight - 10 ? [px, py] : null;
-      let f = py; while (f < innerHeight - 4 && !(dist(px, f) > 25 && dist(px, f) < 60)) f += 1;
-      let n = f; while (n < innerHeight - 4 && !(dist(px, n) <= 15)) n += 1;
-      const B = innerHeight - 4, m = Math.round((n + B) / 2), pt = (y, dx) => ({ px: [px + dx, y], hit: hit(px + dx, y), dist: dist(px + dx, y) });
-      return { at, F: f < innerHeight - 4 ? pt(f, 0) : null, N: pt(n, 10), M: pt(m, 20), B: B - n >= 40 ? pt(B, 30) : null, camAbove: cy > O.y + 0.05, cy, oy: O.y }; })`);
-    const pts = !!up?.at && !!up?.F && up.F.dist > 25 && up.F.dist < 60 && up.N?.dist <= 20 && !!up?.B && up?.camAbove;
-    check("MM (setup) a press point on the pole whose ray points up from above its origin, a point whose ray meets the plane 25–60 m out, and three within reach", pts, up);
-    const mv = async (p: number[]) => { await evalJson(`(dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${p[0]}, clientY: ${p[1]} })), true)`); await frames(3); };
-    const plus = (L: number[], a: number[], b: number[]) => [L[0] + b[0] - a[0], L[1], L[2] + b[1] - a[1]];
-    const poleDrag = async (route: any[]) => {
-      await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${up.at[0]}, clientY: ${up.at[1]} })), true))`);
-      await mv([up.at[0] + 6, up.at[1]]); const armed = await waitFor(`globalThis.__buildDrag?.()?.armed === true`);
-      const seen: any[] = []; for (const q of route) { await mv(q.px); seen.push((await localOf(["mm-pole"]))?.[0]); }
-      const last = route.at(-1).px; await evalJson(`(dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${last[0]}, clientY: ${last[1]} })), true)`);
-      return { armed, seen }; };
-    if (poleOk && pts) {
-      await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-pole', 'mm-stool']); return true;`);
-      const L0 = pose("mm-pole"), F0 = pose("mm-stool"); let n0 = myActs().length;
-      let r = await poleDrag([up.N, up.M, up.B]);
-      await waitDisk(() => myActs().length === n0 + 1, 4000); await waitDisk(() => JSON.stringify(pose("mm-stool")) !== JSON.stringify(F0), 3000);
-      let L1 = pose("mm-pole"), F1 = pose("mm-stool");
-      check("MM12 a group drag pressed with the ray above the lead's plane takes hold where a ray first meets it within reach, moving nothing there (the lead still at its start)",
-        r.armed && near(r.seen[0], L0, 0.1), { seen: r.seen, L0, N: up.N });
-      check("MM12 …then the lead moves by exactly the hit's move from the take-hold, and the release writes that: one act, both level, the same move",
-        near(r.seen[1], plus(L0, up.N.hit, up.M.hit), 0.1) && myActs().length === n0 + 1 && !!L1 && near(L1, plus(L0, up.N.hit, up.B.hit), 0.1) && Math.abs(F1[1] - F0[1]) < 0.01 && sameMove(F0, F1, L0, L1),
-        { seen: r.seen, wantM: plus(L0, up.N.hit, up.M.hit), L1, wantB: plus(L0, up.N.hit, up.B.hit), F0, F1, acts: actsSince(n0) });
-      if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => near(pose("mm-pole"), L0) && near(pose("mm-stool"), F0)); }
-      await onRecord("mm-pole"); await onRecord("mm-stool"); await frames(3);
-      n0 = myActs().length;
-      r = await poleDrag([up.F, up.N, up.B]);
-      await waitDisk(() => myActs().length === n0 + 1, 4000); await waitDisk(() => JSON.stringify(pose("mm-stool")) !== JSON.stringify(F0), 3000);
-      L1 = pose("mm-pole"); F1 = pose("mm-stool");
-      check("MM35 a ray that first meets the plane beyond reach (25–60 m) takes no hold there: the lead is still at its start after F, and after N, where it does take hold",
-        r.armed && near(r.seen[0], L0, 0.1) && near(r.seen[1], L0, 0.1), { seen: r.seen, L0, F: up.F, N: up.N });
-      check("MM35 …and the release writes the move from N's hit to B's: one act, both level, the same move",
-        myActs().length === n0 + 1 && !!L1 && near(L1, plus(L0, up.N.hit, up.B.hit), 0.1) && sameMove(F0, F1, L0, L1), { L1, want: plus(L0, up.N.hit, up.B.hit), acts: actsSince(n0) });
-      if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => near(pose("mm-pole"), L0) && near(pose("mm-stool"), F0)); }
-      await onRecord("mm-pole"); await onRecord("mm-stool"); await frames(3);
-    }
-
-    if (poleOk && pts) {
-      const tall = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, P = w.entities.get('mm-pole');
-        const O = P.getWorldPosition(new T.Vector3()), pl = new T.Plane(new T.Vector3(0, 1, 0), -O.y);
-        const ray = (x, y) => { const rc = new T.Raycaster(); rc.setFromCamera(new T.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), c.camera); return rc.ray; };
-        const dist = (x, y) => { const h = new T.Vector3(); return ray(x, y).intersectPlane(pl, h) ? Math.hypot(h.x - O.x, h.z - O.z) : Infinity; };
-        const px = ${up.at[0]}; for (let y = 10; y < innerHeight - 10; y += 1) { const d = dist(px, y); if (d > 40 && d < 400 && __mmHit(px, y, 'mm-pole', null).onLead) return { at: [px, y], dist: d, dist2: dist(px, y + 16) }; }
-        return null; })`);
-      check("MM (setup) a press point on the pole whose ray meets its plane 40–400 m out", !!tall, tall);
-      if (tall) {
-        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-pole', 'mm-stool']); return true;`);
-        const L0 = pose("mm-pole"), n0 = myActs().length;
-        await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${tall.at[0]}, clientY: ${tall.at[1]} })), true))`);
-        await mv([tall.at[0], tall.at[1] + 6]); const armed = await waitFor(`globalThis.__buildDrag?.()?.armed === true`);
-        await mv([tall.at[0], tall.at[1] + 16]); const seen = (await localOf(["mm-pole"]))?.[0];
-        await key("Escape"); await frames(2);
-        const cancelled = await evalJson(`globalThis.__buildDrag?.() === null`);
-        await evalJson(`(dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${tall.at[0]}, clientY: ${tall.at[1] + 16} })), true)`); await frames(3); await caughtUp();
-        const moved = seen ? Math.hypot(seen[0] - L0[0], seen[2] - L0[2]) : null, back = (await localOf(["mm-pole"]))?.[0];
-        check("MM38 a 16 px travel from a grazing press on the pole (its ray meeting the plane far beyond reach) moves the lead less than 1 m; Esc then ends it with nothing written",
-          armed && moved != null && moved < 1 && cancelled && myActs().length === n0 && near(back, L0), { tall, armed, seen, L0, moved, cancelled, back, acts: actsSince(n0) });
-        if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-pole"), L0)); }
-        await onRecord("mm-pole"); await onRecord("mm-stool"); await frames(3);
-      }
-    }
-
-    NAMES.push("mm-long");
-    const longOk = await place("mm-long", [sx - 4, 0, sz + 20], [20, 0.3, 0.3]);
-    await page(`const { THREE } = await import('/lib/core.js'); const w = await import('/lib/world.js'); const C = await import('/lib/player/controller.js');
-      const L = w.entities.get('mm-long'), O = L.getWorldPosition(new THREE.Vector3()), b = new THREE.Box3().setFromObject(L);
-      C.setCamPitch(0.7); return C.frameOn(new THREE.Vector3(Math.min(b.max.x - 1, O.x + 24), b.max.y, (b.min.z + b.max.z) / 2), 2);`);
-    await frames(2); await settle();
-    const far = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, L = w.entities.get('mm-long');
-      const O = L.getWorldPosition(new T.Vector3()), b = new T.Box3().setFromObject(L), pl = new T.Plane(new T.Vector3(0, 1, 0), -O.y), rc = new T.Raycaster(), h = new T.Vector3();
-      let best = null;
-      for (let y = 20; y < innerHeight - 20; y += 8) for (let x = 20; x < innerWidth - 20; x += 8) {
-        rc.setFromCamera(new T.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), c.camera);
-        if (!rc.intersectObject(L, true).length || !rc.ray.intersectPlane(pl, h)) continue;
-        const d = Math.hypot(h.x - O.x, h.z - O.z); if (d > 24 && d < 32 && (!best || d < best.dist) && __mmHit(x, y, 'mm-long', null).onLead) best = { at: [x, y], dist: d };
-      }
-      return best ? { ...best, len: b.max.x - b.min.x } : { diag: true, len: b.max.x - b.min.x, O: O.toArray(), cam: c.camera.getWorldPosition(new T.Vector3()).toArray() }; })`);
-    check("MM (setup) a long thing (about 50 m), and a press point on its far end whose ray meets its plane 24–32 m from its origin", longOk && !!far?.at && far.dist > 24, { longOk, far });
-    if (longOk && far?.at && far.dist > 24) {
-      await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-long', 'mm-stool']); return true;`);
-      const L0 = pose("mm-long"), F0 = pose("mm-stool"), n0 = myActs().length;
-      await gesture(far.at, [far.at[0] + 30, far.at[1] + 10]);
-      await waitDisk(() => myActs().length === n0 + 1, 4000); await waitDisk(() => JSON.stringify(pose("mm-stool")) !== JSON.stringify(F0), 3000);
-      const L1 = pose("mm-long"), F1 = pose("mm-stool");
-      check("MM37 a group drag pressed on a large thing's far end (over 20 m from its origin) takes hold at the press: one act, both level, the same move",
-        myActs().length === n0 + 1 && !!L1 && !!F1 && Math.abs(L1[1] - L0[1]) < 0.01 && Math.abs(F1[1] - F0[1]) < 0.01 && sameMove(F0, F1, L0, L1), { L0, L1, F0, F1, acts: actsSince(n0) });
-      if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => near(pose("mm-long"), L0)); }
-      await onRecord("mm-long"); await onRecord("mm-stool"); await frames(3);
-    }
   }
   check("errors: no page error", await evalJson(`__errs.length === 0`), await evalJson(`__errs`));
   bob.close();
