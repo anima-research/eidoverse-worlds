@@ -1,0 +1,150 @@
+{
+ "source": "sable_winged_v02.vrm (the eidoverse_wing_fold extras on its twelve wing nodes, copied verbatim)",
+ "note": "Deterministic fixture for shared/wingfold.js: a real rig's per-avatar fold. Regenerate from the VRM if the rig changes.",
+ "nodes": {
+  "L_Wing_Lower": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     0.012385,
+     0.0757,
+     -0.033519,
+     0.99649
+    ]
+   }
+  },
+  "L_Wing_Lower_1": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     0.984918,
+     0.100006,
+     -0.029687,
+     0.138035
+    ]
+   }
+  },
+  "L_Wing_Lower_2": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     -0.971545,
+     0.231646,
+     0.002756,
+     0.049324
+    ]
+   }
+  },
+  "L_Wing_Upper": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     0.060732,
+     0.108953,
+     0.578812,
+     0.805865
+    ]
+   }
+  },
+  "L_Wing_Upper_1": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     0.955156,
+     0.185771,
+     -0.020822,
+     0.229636
+    ]
+   }
+  },
+  "L_Wing_Upper_2": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     -0.000209,
+     -0.146167,
+     0.96777,
+     0.205076
+    ]
+   }
+  },
+  "R_Wing_Lower": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     0.012385,
+     -0.0757,
+     0.033519,
+     0.99649
+    ]
+   }
+  },
+  "R_Wing_Lower_1": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     0.984918,
+     -0.100006,
+     0.029687,
+     0.138035
+    ]
+   }
+  },
+  "R_Wing_Lower_2": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     -0.971545,
+     -0.231646,
+     -0.002756,
+     0.049324
+    ]
+   }
+  },
+  "R_Wing_Upper": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     0.060732,
+     -0.108953,
+     -0.578812,
+     0.805865
+    ]
+   }
+  },
+  "R_Wing_Upper_1": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     0.955156,
+     -0.185771,
+     0.020822,
+     0.229636
+    ]
+   }
+  },
+  "R_Wing_Upper_2": {
+   "eidoverse_wing_fold": {
+    "version": 1,
+    "space": "bone-local-delta",
+    "q": [
+     -0.000209,
+     0.146167,
+     -0.96777,
+     0.205076
+    ]
+   }
+  }
+ }
+}
