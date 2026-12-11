@@ -52,7 +52,8 @@ export function renderCensusTick() { renderCensus.frames++; if (renderCensus.per
 export const renderCensusPeek = () => renderCensus.foreign;
 /** a session starts from zero: no half-frame or foreign camera carried over from the last one */
 export function renderCensusReset() { renderCensus.perFrame = 0; renderCensus.maxPerFrame = 0; renderCensus.foreign = null; }
-export function renderCensusTake() { const o = { max: renderCensus.maxPerFrame, foreign: renderCensus.foreign }; renderCensus.maxPerFrame = 0; renderCensus.foreign = null; return o; }
+// folds the frame not yet ticked: at session end no updateXR follows, so its renders sit in perFrame
+export function renderCensusTake() { const o = { max: Math.max(renderCensus.maxPerFrame, renderCensus.perFrame), foreign: renderCensus.foreign }; renderCensusReset(); return o; }
 
 let curtain = null, curtainOn = false; const _yAxis = new THREE.Vector3(0, 1, 0);
 export function setXRCurtain(on) {
