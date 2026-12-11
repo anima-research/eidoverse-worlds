@@ -1,8 +1,5 @@
-// test/protocol/video-check.ts — the `video` component, rung one of the screen (projector design revision 2, approved by
-// Mica 2026-10-20 into the trial ladder): what it means (shared/video.js), the door (the source-id grammar, admission,
-// a fork's carry), what look says (the appliance's source state, never a viewer's playback), and the sequencer's half
-// (server/videosources.ts: the operator registry, the appliance poll, the WHEP sessions it brokers), against a FAKE
-// appliance that records every request, so what reaches the appliance and what reaches a viewer is checked exactly.
+// test/protocol/video-check.ts — the `video` component: its meaning (shared/video.js), the door, what look says, and the
+// sequencer's broker (server/videosources.ts) against a fake appliance that records every request.
 //   bun test/protocol/video-check.ts                 every case
 //   bun test/protocol/video-check.ts --only M2,B3    just those
 //   bun test/protocol/video-check.ts --tree <dir>    against another checkout's shared/ + server/ (a mutant, the base)
@@ -12,8 +9,7 @@
 //   M  the component: its meaning, the door, look
 //   B  the broker: registry, source state, sessions
 //   K  kept (green at base and now)
-// The real appliance (mediamtx + a synthetic OBS feed, two browsers) is test/labs/video.lab.ts: this file is what can be
-// checked without a browser, exactly.
+// The real appliance and browsers: test/labs/video.lab.ts, run by hand.
 // @ts-nocheck
 import "../harness/fixture-ids.ts";
 import fs from "node:fs";
@@ -28,7 +24,7 @@ import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const BASE = "e0a3991c3";   // main (11-25), the base this branch was merged up to, where video is still reserved (first f91058158, restacked from f3cc7ca6)
+const BASE = "1059d15ef";   // main at this branch's last merge, where video is still reserved
 
 // [name, file, find, replace, cases that must turn red]
 const MUTANTS: [string, string, string, string, string[]][] = [
@@ -269,7 +265,7 @@ const cases: Case[] = [
       && o.ok.v?.volume === 0.5 && o.loud.errors.length && !o.loud.v && /never a URL/.test(o.url.errors.join()) && o.off.verb === "delete"
       && o.add?.ops?.[0]?.args?.value?.source === "solstice" && /never a URL/.test(o.addUrl?.errors?.join() ?? "") },
 
-  // ---------------- R: who may place a screen (hesperus on #5: the operator admits sources; placing follows the ordinary rights) ----------------
+  // ---------------- R: who may place a screen (the operator admits sources; placing follows the ordinary rights) ----------------
   { id: "R1", what: "a builder places a video on their own thing and on someone else's; a member, who may not build, is refused rights with needs build", run(s) {
       admit(["solstice"]); cast(s); s.call("olive", "set", { id: "@world", component: "roles:ann", value: { role: "member" } });
       s.call("bob", "create", { id: "mine", model: "crate", place: { at: [0, 0] } }); s.call("olive", "create", { id: "hers", model: "crate", place: { at: [2, 0] } });
@@ -337,7 +333,7 @@ const cases: Case[] = [
   { id: "B3", what: "an offer reaches the appliance with the operator's read credential and the viewer's SDP; the answer comes back; nothing the viewer receives names the endpoint or the credential", async run() {
       install(REG()); FAKE.log = []; FAKE.whepStatus = 201; const w = fakeWorld({ source: "solstice" }); const { c, sent } = viewer(w);
       const r = await VS.offer?.(c, { id: "screen", sdp: "v=0 the-offer", req: "r1" }, 1e9); await tick();
-      // what the offer returns AND everything the broker sent the viewer meanwhile (#332 review 47)
+      // what the offer returns and everything the broker sent the viewer meanwhile
       const post = FAKE.log.find((x) => x.method === "POST"); const said = JSON.stringify([r, ...sent]);
       return { type: r?.type, sdp: r?.sdp, auth: post?.auth, body: post?.body, leak: [APP, String(fake.port), "s3cret", "whep", "Basic"].filter((x) => said.includes(x)) }; },
     good: (o) => o.type === "video-answer" && /answer-for:v=0 the-offer/.test(o.sdp ?? "") && o.auth === "Basic " + Buffer.from(SECRET).toString("base64") && o.body === "v=0 the-offer" && o.leak.length === 0 },

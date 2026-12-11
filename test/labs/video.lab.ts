@@ -1,5 +1,4 @@
-// video.lab — the owned end-to-end receipt for the `video` component (projector design revision 2, Mica's acceptance
-// list): a REAL projector appliance (mediamtx, rendered by deploy/projector/mkconfig.sh on free ports, with a nonce path
+// video.lab — the owned end-to-end receipt for the `video` component: a REAL projector appliance (mediamtx, rendered by deploy/projector/mkconfig.sh on free ports, with a nonce path
 // so a stray appliance can't answer), a synthetic OBS feed (ffmpeg's test pattern with its frame counter, Opus audio, over
 // RTSP as the publisher), a real sequencer with VIDEO_SOURCES, and TWO browser processes watching one screen.
 //
@@ -16,11 +15,11 @@
 //   F. the publisher stops: both screens stop saying `playing` (stalled, or reconnecting: never `playing` over a frozen
 //      frame) and look says offline;
 //   G. the publisher restarts: both screens come back to `playing` on their own (reconnect with backoff);
-//   J. five screens at once (#332 review 6, 7, 8): each browser's offers are paced to the sequencer's gap, so none is
+//   J. five screens at once: each browser's offers are paced to the sequencer's gap, so none is
 //      refused as too soon; four play and the fifth says blocked; one taken down, the blocked one plays in its place;
-//   K. the operator revokes the source and admits it again (review 9): the screens say why and offer nothing while it is
+//   K. the operator revokes the source and admits it again: the screens say why and offer nothing while it is
 //      gone, then come back to playing on their own once the sequencer's state frame says it is back;
-//   L. a spectating browser's screen says blocked, with the reason, and offers nothing more (review 1);
+//   L. a spectating browser's screen says blocked, with the reason, and offers nothing more;
 //   H. the screen comes down: every appliance WebRTC session this probe opened is closed, and the quads are gone;
 //   I. teardown: every process this probe spawned itself (the appliance, the publisher) is gone; the browsers and the
 //      sequencer are closed by their harness, whose own checks hold them.
@@ -36,7 +35,7 @@ import { randomBytes } from 'node:crypto';
 const { check, done } = checker();
 // the system Chrome, as the protocol gate's browser lane uses: Playwright's bundled headless shell renders in software, and
 // there creating any thing loses the page's WebGL context (reproduced at #260's head with no video), which reloads it
-// on macOS only: elsewhere the harness finds the platform's browser itself (#332 review 24)
+// on macOS only: elsewhere the harness finds the platform's browser itself
 if (process.platform === 'darwin') process.env.SFU_TEST_CHROME ??= process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const ROOT = new URL('../..', import.meta.url).pathname;
 const SCR = mkdtempSync(join(tmpdir(), 'videoprobe-'));
@@ -105,7 +104,7 @@ async function join_(br: any, name: string) {
   const cdp = await pg.context().newCDPSession();
   // what this page sends: its video offers, counted (K: a waiting screen offers nothing, by any path)
   cdp.on('Network.webSocketFrameSent', (p: any) => { const d = p?.response?.payloadData; if (typeof d === 'string' && d.includes('"type":"video-offer"')) offersSent.set(name, (offersSent.get(name) ?? 0) + 1); });
-  // every frame, not only those that mention video: a leak would be in any of them (#332 review 25)
+  // every frame, not only those that mention video: a leak would be in any of them
   cdp.on('Network.webSocketFrameReceived', (p: any) => { const d = p?.response?.payloadData; if (typeof d === 'string') wsIn.push(d); });
   pg.on('dialog', (d: any) => d.dismiss().catch(() => {}));
   await pg.goto(`${world.origin}/?world=vprobe&key=${world.key}&name=${name}`, { waitUntil: 'domcontentloaded' });
@@ -123,7 +122,7 @@ const pa = await join_(A, 'owner');
 const req = (pg: any, verb: string, args: any) => pg.evaluate(({ verb, args }) => import('/lib/net.js').then((n: any) => n.sendRequest(verb, args)), { verb, args });
 const st = (pg: any, id: string) => pg.evaluate((id) => import('/lib/realize/videos.js').then((v: any) => { const s = v._screens.get(id); return s ? { state: s.state, why: s.why ?? null, w: s.el?.videoWidth ?? 0, t: s.el?.currentTime ?? 0, frames: s.frames ?? 0, retries: (s.retries ?? []).map((r: any) => r.why), gain: s.audio?.gain?.gain?.value ?? null, quad: !!s.quad } : null; }), id);
 const until = async (pg: any, id: string, pred: (s: any) => boolean, ms = 30000) => { const t0 = Date.now(); let s; while (Date.now() - t0 < ms) { s = await st(pg, id); if (s && pred(s)) return s; await sleep(250); } return s; };
-// null when the API can't be read: an unreadable count is never zero sessions (#332 review 43)
+// null when the API can't be read: an unreadable count is never zero sessions
 const sessions = async () => { const r = await api('/v3/webrtcsessions/list'); return Array.isArray(r?.items) ? r.items.filter((x: any) => x.path === PATH_ && x.state !== 'closed').length : null; };
 
 try {
@@ -154,7 +153,7 @@ try {
   check('B. the appliance holds one WebRTC session per viewer', (await sessions()) === 2, String(await sessions()));
 
   // C. look
-  // look's video line once the appliance has been polled twice (a baseline, then bytes flowing), not after a fixed sleep (#332 review 42)
+  // look's video line once the appliance has been polled twice (a baseline, then bytes flowing), not after a fixed sleep
   const lookLine = async () => ((await req(pa, 'look', {}))?.things ?? []).find((t: any) => t.id === SCREEN)?.says?.find((l: string) => /video/.test(l)) ?? '';
   const lineUntil = async (re: RegExp, ms: number) => { const t0 = Date.now(); let l = ''; while (Date.now() - t0 < ms) { l = await lookLine(); if (re.test(l)) return l; await sleep(500); } return l; };
   const line = await lineUntil(/its source is live/, 30000);
@@ -174,7 +173,7 @@ try {
   const muted = await until(pa, SCREEN, (s) => s.gain === 0, 5000); const other = await st(pb, SCREEN);
   check('E. mute-for-me silences it for this viewer only', muted?.gain === 0 && (other?.gain ?? 0) > 0, JSON.stringify({ muted, other }));
   await pa.evaluate((id) => import('/lib/mediaprefs.js').then((m: any) => m.toggleMineMuted(id)), SCREEN);
-  // the law beyond near and mute (#332 review 5): the authored volume scales it, and past the radius it is silent
+  // the law beyond near and mute: the authored volume scales it, and past the radius it is silent
   const base_ = (await until(pa, SCREEN, (x) => (x.gain ?? 0) > 0, 5000))?.gain ?? 0;
   await req(pa, 'set', { id: SCREEN, component: 'video', value: { source: 'solstice', description: 'the probe stage', width: 3, radius: 15, volume: 0.4 } });
   const half = await until(pa, SCREEN, (x) => (x.gain ?? 0) > 0 && Math.abs(x.gain / base_ - 0.5) < 0.05, 5000);
@@ -197,7 +196,7 @@ try {
   const ga = await until(pa, SCREEN, (s) => s.state === 'playing', 90000), gb = await until(pb, SCREEN, (s) => s.state === 'playing', 90000);
   check('G. both screens come back to playing on their own', ga?.state === 'playing' && gb?.state === 'playing', JSON.stringify({ ga, gb }));
 
-  // J. five screens at once: paced, capped, and a freed slot taken (#332 review 6, 7, 8)
+  // J. five screens at once: paced, capped, and a freed slot taken
   const extra: string[] = [];
   for (let i = 0; i < 4; i++) {
     const m = await req(pa, 'create', { id: `$x${i}`, components: { transform: { pos: [i * 3 - 4, 1, -8], q: [0, 0, 0, 1], scale: [1, 1, 1] }, model: 'eidoverse/assets/models/crate_large_red.glb', label: `screen ${i}`, video: { source: 'solstice', width: 2 } } });
@@ -220,7 +219,7 @@ try {
   const freed = await until(pa, blockedId, (x) => x.state === 'playing', 30000);
   check('J. a freed slot goes to the blocked screen, which plays', freed?.state === 'playing', JSON.stringify({ blockedId, freed }));
 
-  // K. the source is revoked, then admitted again (review 9)
+  // K. the source is revoked, then admitted again
   const live = all5.filter((id) => id !== playingExtra);
   const before = await Promise.all(live.map((id) => st(pa, id)));
   writeFileSync(join(SCR, 'sources.json'), JSON.stringify({ sources: {} }, null, 2));
@@ -236,7 +235,7 @@ try {
   const kBuilds = await pa.evaluate((ids) => import('/lib/realize/videos.js').then((v: any) => v._builds.filter((b: any) => ids.includes(b.id)).slice(-12).map((b: any) => `${b.id.slice(0, 4)}:${b.why}@${b.at}`)), live);
   check('K. admitted again, they come back to playing on their own', back.every((x) => x?.state === 'playing'), JSON.stringify({ back: back.map((x, i) => `${live[i].slice(0, 4)} ${x?.state}: ${x?.why} r${x?.retries?.length}`), builds: kBuilds }));
 
-  // L. a spectator (review 1)
+  // L. a spectator
   const C = await launchBrowser(); let pcs: any;
   try {
     pcs = await C.page();
