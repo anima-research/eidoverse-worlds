@@ -266,6 +266,10 @@ doesn't pay for its time (nissa, 2026-12-02).
 | fp-view | main | `test/client/fp-view-test.ts` | bun | 0.2 s | 180 s |
 | reachwire | main | `test/shared/reachwire-test.ts` | bun | 0.2 s | 180 s |
 | reach | main | `test/shared/reach-test.ts` | bun | 0.2 s | 180 s |
+| ragdoll | main | `test/client/ragdoll-test.ts` | bun | 1.4 s | 180 s |
+| agent-reach | main | `test/mcpl/reach-test.ts` | bun | 0.2 s | 180 s |
+| landmarks | main | `test/client/landmarks-test.ts` | bun | 0.1 s | 180 s |
+| reachlive | main | `test/client/reachlive-test.ts` | bun | 2 s | 180 s |
 | text | main | `test/shared/text-test.ts` | bun | ? | 300 s |
 | posture-tiles | main | `test/client/posture-tiles-test.ts` | bun | 0.5 s | 180 s |
 | poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | EIDOVERSE_DIR | 0.2 s | 180 s |
@@ -414,6 +418,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | blockers-mutants-c | main | `test/protocol/blockers-mutants.ts --group c` | bun | 110 s | 550 s |
 | blockers-mutants-d | main | `test/protocol/blockers-mutants.ts --group d` | bun | 110 s | 550 s |
 | blockers-mutants-e | main | `test/protocol/blockers-mutants.ts --group e` | bun | 110 s | 550 s |
+| blockers-mutants-f | main | `test/protocol/blockers-mutants.ts --group f` | bun | 14 s | 180 s |
 | scripts | main | `test/protocol/scripts-check.ts` | bun | 48 s | 240 s |
 | scripting | main | `test/protocol/scripting-check.ts` | bun | 2 s | 180 s |
 | grab | main | `test/protocol/grab-check.ts` | bun | 3.8 s | 180 s |
@@ -468,6 +473,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | sky-env-upright | main | `test/client/sky-env-upright-test.mjs` | bun | ? | 300 s |
 | sky-swapchain | main | `test/client/sky-swapchain-test.mjs` | bun | 0.3 s | 180 s |
 | sky-lifecycle | main | `test/client/sky-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
+| sky-engine-contract | main | `test/client/sky-engine-contract-test.mjs` | EIDOVERSE_DIR | 0.3 s | 180 s |
 | sky-degrade | main | `test/client/sky-degrade-test.mjs` | bun | ? | 300 s |
 | sky-domes | main | `test/client/sky-domes-test.mjs` | bun | 0.1 s | 180 s |
 | sky-bands | main | `test/client/sky-bands-test.mjs` | bun | 0 s | 180 s |
@@ -612,6 +618,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | models-field | main | `test/client/models-field-test.ts` | bun | 1 s | 180 s |
 | lod-policy | main | `test/client/lod-policy-test.ts` | bun | 0.3 s | 180 s |
 | lod-client | main | `test/client/lod-client-test.ts` | bun | 20 s | 180 s |
+| texture-filter | main | `test/client/texture-filter-test.ts` | bun | ? | 300 s |
 | realized-lifecycle | main | `test/client/realized-lifecycle-test.ts` | bun | 0.7 s | 180 s |
 | components-wire | main | `test/client/components-wire-test.ts` | bun | 1.2 s | 180 s |
 | axes | main | `test/shared/axes-test.ts` | bun | ? | 300 s |
@@ -672,6 +679,9 @@ doesn't pay for its time (nissa, 2026-12-02).
 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
 | xr-headset-entry | main | `test/client/xr-headset-entry-test.mjs` | bun | ? | 300 s |
+| ktx2-resize | main | `test/server/ktx2-resize-test.ts` | bun | 0.5 s | 180 s |
+| vrm-ktx2-mark | main | `test/server/vrm-ktx2-mark-test.ts` | bun | 0.1 s | 180 s |
+| lod-budget | main | `test/server/lod-budget-test.ts` | bun | 1.7 s | 180 s |
 | store-variants | main | `test/server/store-variants-test.ts` | bun | 33 s | 180 s |
 | object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
 | seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | EIDOVERSE_DIR | 16 s | 180 s |
@@ -692,6 +702,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
 | xss-probe | browser | `test/protocol/xss-probe.ts` | Chromium | 15 s | 180 s |
+| sky-banded-bake | browser | `test/client/sky-banded-bake-test.mjs` | Chromium | 3 s | 180 s |
 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 48 s | 240 s |
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
