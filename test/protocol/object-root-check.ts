@@ -147,8 +147,9 @@ check("delete the door: the leaf goes with it", !st().entities.door && !st().ent
 console.log("\nevery reader of an object goes through one helper: its shape (spatial.js object*), its name (objects.js objectName), its frame (componentspec frame)");
 const fsm = await import("node:fs"); const pth = await import("node:path");
 const ROOT = pth.resolve(import.meta.dir, "../..");
+// paths are repo-relative with "/" on every host (the allowances below name them so): pth.join would write "\\" on Windows
 const filesIn = (dir: string, exts: RegExp): string[] => fsm.readdirSync(pth.join(ROOT, dir), { withFileTypes: true }).flatMap((d: any) =>
-  d.name === "node_modules" ? [] : d.isDirectory() ? filesIn(pth.join(dir, d.name), exts) : exts.test(d.name) ? [pth.join(dir, d.name)] : []);
+  d.name === "node_modules" ? [] : d.isDirectory() ? filesIn(pth.posix.join(dir, d.name), exts) : exts.test(d.name) ? [pth.posix.join(dir, d.name)] : []);
 /** Lines matching `re` in `files` that no allowance covers: [file, snippet ("" = the whole file), why]. */
 const unexplained = (files: string[], re: RegExp, ok: [string, string, string][], passes = (l: string) => false) => files.flatMap((f) =>
   fsm.readFileSync(pth.join(ROOT, f), "utf8").split("\n").map((l: string, i: number) => [f, i + 1, l] as const)
@@ -202,6 +203,10 @@ mk("table-m", { transform: T([-12, 0, 13]), mesh: { shape: "box", size: [1, 0.8,
 mk("mat-body", { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 0.3, 1] }, mesh: { shape: "box", size: [0.5, 0.05, 0.5] }, parent: { to: "mat" } }, true);
 const dm = W.call("delete", { id: "table-m" });
 check("DL1 an object whose bottom part is thinner than 2 cm, on what was deleted, is set down too: its own part never holds it up", dm.ok && Math.abs(c("mat")?.transform.pos[1]) < 1e-3, JSON.stringify([dm.refused, c("mat")?.transform.pos]));
+mk("table-t", { transform: T([-14, 0, 9]) }); mk("table-t-top", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [1, 0.8, 1] }, parent: { to: "table-t" } }, true);
+mk("cup-t", { transform: T([-14, 0.8, 9]), mesh: { shape: "box", size: [0.1, 0.1, 0.1] } });
+const dpt = W.call("delete", { id: "table-t-top" });
+check("DL2 a part deleted alone, its object staying: what stood on that part is set down, onto the ground", dpt.ok && !!c("table-t") && Math.abs(c("cup-t")?.transform.pos[1]) < 1e-3, JSON.stringify([dpt.refused, dpt.notes, c("cup-t")?.transform.pos]));
 W.call("drop", { id: "tray-p" });
 // put: a lantern whose origin is its handle, 0.4 m above its glass
 mk("lantern2", { transform: T([-3, 0.4, 10]), grabbable: {} });
@@ -332,6 +337,26 @@ check("UN2 undoing a batch that made a parent and moved things under it puts eac
   bu.ok && ub.ok && c("cup-u1")?.parent?.to === "table-u" && c("cup-u2")?.parent?.to === "table-u" && bu2.ok && ub2.ok && c("free-u")?.parent === undefined,
   JSON.stringify([ub.refused, ub2.refused, c("cup-u1")?.parent, c("free-u")?.parent]));
 
+// the whole undo is tried at once: a part is read beside its restored root, a child object under its root's restored origin
+const doorAt = (id: string, x: number) => { mk(id, { transform: T([x, 0, -40]), label: id }); mk(`${id}-leaf`, { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: id } }, true); };
+doorAt("door-ua", 40); doorAt("door-ub", 44);
+const dA = W.call("delete", { id: "door-ua" });
+W.call("create", { id: "box-ua", components: { transform: T([0.5, 0, 0]), mesh: { shape: "box", size: [0.4, 0.4, 0.4] } } }, "bob");   // where the leaf would be with no door to hang on
+const uA = W.call("undo", { act: dA.act });
+const dB = W.call("delete", { id: "door-ub" });
+W.call("create", { id: "box-ub", components: { transform: T([44.5, 0, -40]), mesh: { shape: "box", size: [0.4, 0.4, 0.4] } } }, "bob");   // where the leaf stood
+const uB = W.call("undo", { act: dB.act });
+check("UN3 undoing the delete of a door with a leaf reads the leaf beside its door: a box bob set 40 m off doesn't stop it, and a box where the leaf stood sets the door and its leaf aside together (no door comes back without its leaf)",
+  !!dA.ok && uA.ok && !!c("door-ua") && c("door-ua-leaf")?.parent?.to === "door-ua" && !!dB.ok && !c("door-ub") && !c("door-ub-leaf"),
+  JSON.stringify([uA.refused ?? uA.notes, uB.refused ?? uB.notes, !!c("door-ub"), !!c("door-ub-leaf")]));
+mk("gate6", { transform: T([4, 0, 25]), label: "gate6", mesh: { shape: "box", size: [1, 2, 0.1] }, openable: {} });
+mk("gate6-sign", { transform: T([0, 2.2, 0]), mesh: { shape: "box", size: [0.3, 0.2, 0.05] }, parent: { to: "gate6" } });   // an object of its own, riding the gate
+const o6 = W.send(OPm.setOrigin("gate6", c("gate6"), kidsOf("gate6"), [-0.5, 0, 0]).request);
+W.call("create", { id: "box-u6", components: { transform: T([3.5, 2.2, 25]), mesh: { shape: "box", size: [0.2, 0.2, 0.2] } } }, "bob");   // 25 cm clear of the sign, above the gate
+const u6 = W.call("undo", { act: o6.act });
+check("UN4 undoing an origin change reads a child object under its root's restored origin: a box bob set just clear of the gate's sign doesn't stop it",
+  !!o6.ok && u6.ok && Math.abs(c("gate6")?.transform.pos[0] - 4) < 1e-6 && Math.abs(c("gate6-sign")?.transform.pos[0]) < 1e-6, JSON.stringify([o6.refused, u6.refused ?? u6.notes, c("gate6")?.transform.pos, c("gate6-sign")?.transform.pos]));
+
 console.log("\na world founded without object roots (features.js OBJECT_ROOTS) works as it always has");
 const W0 = scratchWorld("objroot-plain", { requires: [] });   // requires: [] founds without the engine's defaults
 const st0 = () => W0.state(), c0 = (id: string) => st0().entities[id]?.c;
@@ -382,6 +407,21 @@ W.call("move", { to: [12, 0, -14.4], teleport: true });
 const satT = W.call("use", { id: "trunk-seat" });
 check("SK2 use on a trunk's seat with no action sits on that seat: it isn't sent to the trunk, which also opens and would ask which", satT.ok && satT.attach?.to === "trunk-seat", JSON.stringify(satT.refused ?? satT.attach));
 W.call("leave", {});
+// one rule for both directions (objects.js rootOf, partsOf read off it): what hangs under a socket is not a part of the
+// object the socket hangs on, and a thing given a socket after it was made a root stops being one
+mk("rack", { transform: T([18, 0, -15]), mesh: { shape: "box", size: [1, 1.5, 0.3] } });
+W.call("create", { id: "rack-hook", part: true, components: { parent: { to: "rack" }, transform: T([0, 1.2, 0.2]), socket: { name: "hook" } } });
+mk("rack-tag", { transform: T([0, -0.1, 0]), mesh: { shape: "box", size: [0.1, 0.1, 0.05] }, parent: { to: "rack-hook" } }, true);
+mk("peg", { transform: T([0.4, 1.2, 0.2]), mesh: { shape: "box", size: [0.05, 0.05, 0.1] }, parent: { to: "rack" } });   // made an object (its root)
+mk("peg-tag", { transform: T([0, -0.1, 0]), mesh: { shape: "box", size: [0.1, 0.1, 0.05] }, parent: { to: "peg" } }, true);
+const sockPeg = W.call("set", { id: "peg", component: "socket", value: { name: "peg" } });
+const { partsOf, rootOf } = await import("../../shared/protocol/objects.js");
+const recS = (k: string) => st().entities[k]?.c, kidsS = (k: string) => Object.keys(st().entities).filter((x) => st().entities[x].c.parent?.to === k);
+const ids = Object.keys(st().entities);
+const disagree = ids.flatMap((y) => { const ps = new Set(partsOf(recS, kidsS, y)); return ids.filter((x) => ps.has(x) !== (rootOf(recS, x) === y && x !== y)).map((x) => [x, y]); });
+check("SK3 a socket stops the climb both ways: a part hung under the rack's hook is its own object, not the rack's (and the rack's parts don't count it); a thing given a socket after it was made stops being a root, so its part is its own too; and x is a part of y exactly when y is x's object, for every pair",
+  !!sockPeg.ok && objectIn(st(), "rack-tag") === "rack-tag" && !partsOf(recS, kidsS, "rack").includes("rack-tag") && objectIn(st(), "peg") === "peg" && objectIn(st(), "peg-tag") === "peg-tag" && partsOf(recS, kidsS, "peg").length === 0 && disagree.length === 0,
+  JSON.stringify([sockPeg.refused, objectIn(st(), "rack-tag"), objectIn(st(), "peg-tag"), partsOf(recS, kidsS, "peg"), disagree.slice(0, 6)]));
 
 console.log("\na root added or taken away");
 mk("stool-a", { transform: T([20, 0, 20]), mesh: { shape: "box", size: [0.4, 0.5, 0.4] } });

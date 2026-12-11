@@ -3,6 +3,7 @@ import { isIdentity, REDACTED } from "../fold.js";
 import { dec } from "../names.js";
 import * as SR from "../scriptrules.js";
 import { objectsOn } from "../features.js";
+import { objectIn } from "../objects.js";
 import { effectFor, effectBlobName, EFFECT_KIND, ESSENTIAL_NAMES } from "../../particle_effects.js";
 import { livePoses, digestOf, simSnapshotOf, lostPlace, ends, endsUnder } from "../simlayer.js";
 import { CTX, UP } from "./ctx.js";
@@ -87,7 +88,8 @@ function activate(w, id, name, ev) {
   if (res.says.length && !v.scope?.say) return mark("scope", `${key} doesn't declare say: true`);
   if (res.says.length && muteOf(w, sp.sponsor, "chat")) return mark("muted", `its sponsor ${said(sp.sponsor)} is muted in this world's chat; nothing ran`);
   for (const b of res.bodies) if (!(v.scope?.bodies ?? []).includes(b.kind)) return mark("scope", `${key} doesn't declare bodies: ['${b.kind}']`);
-  for (const u of uses) if (!cap.ids.includes(u.id)) return mark("scope", `${key} on ${id} may use only ${cap.ids.join(", ") || "nothing"}, not ${u.id}`);
+  for (const u of uses) { const to = st.entities[u.id] ? objectIn(st, u.id) : u.id;   // what the use reaches: a part's goes to its object (use.js scriptUse), so scope names the object
+    if (!cap.ids.includes(to)) return mark("scope", `${key} on ${id} may use only ${cap.ids.join(", ") || "nothing"}, not ${to}${to !== u.id ? ` (${u.id} is a part of it)` : ""}`); }
   { const why = overBudget(st, B, cfg, key, sp.sponsor, 1 + (ops.length ? 1 : 0) + res.says.length + uses.length); if (why) return mark("budget", why); }
   let plan = null;
   if (ops.length) try { plan = admit(w, st, { actor: `script:${id}`, cap }, ops); } catch (e) { if (!(e instanceof Refusal)) throw e; return mark(e.code, e.reason); }

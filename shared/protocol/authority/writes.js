@@ -267,7 +267,7 @@ function buildDelete(ctx, a) {
   for (const id of Object.keys(after.entities)) { if (!over.has(id)) continue; const b = objectAabb(after, id); if (!b || after.entities[id].c.parent) continue;
     if (ctx.w?.presence.holds?.[id] || sf?.launched?.[id]) continue;
     const before = supportBelow(ctx.st, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], familyOf(ctx.st, id));   // its own parts never hold it up
-    if (!gone.has(before.id)) continue;
+    if (!gone.has(before.part)) continue;   // the very thing it stood on is going (a part deleted alone, its object staying, counts)
     const now = supportBelow(after, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], familyOf(after, id));
     const t = worldT(after, id); ops.push(followUp(setOp(id, "transform", { ...t, pos: [t.pos[0], r3(t.pos[1] - (b.min[1] - now.y)), t.pos[2]] }))); setDown.push({ id, onto: now.id }); ctx.refs.add(id); }
   if (setDown.length) ctx.notes.push({ setDown, why: "they were resting on what you deleted, so they were set down on what's below" });

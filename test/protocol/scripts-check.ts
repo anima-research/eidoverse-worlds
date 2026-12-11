@@ -131,7 +131,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a starved process isn't the script's failure", "sandbox.js", "export const STARVED = 0.3;", "export const STARVED = 0;", ["I8"]],
   ["end of file means the process died", "sandbox.js", "if ((n === 0 && c.opened) || c.proc.exitCode !== null", "if (c.proc.exitCode !== null", ["I6"]],
   ["the process's script duty", "authority/scriptrun.js", "if (dutyLeft(w.worldId) <= 0) return out(\"refused\", { code: \"busy\"", "if (false) return out(\"refused\", { code: \"busy\"", ["I2", "I4", "I7"]],
-  ["world.use stays inside scope.ids", "authority/scriptrun.js", "for (const u of uses) if (!cap.ids.includes(u.id)) return mark(", "for (const u of uses) if (false) return mark(", ["W2"]],
+  ["world.use stays inside scope.ids", "authority/scriptrun.js", "if (!cap.ids.includes(to)) return mark(", "if (false) return mark(", ["W2", "W1q"]],
   ["world.use meets the target's who as the sponsor", "authority/use.js", "if (h?.who && !admits(ctx.st, ctx.asker ?? ctx.actor, h.who))", "if (h?.who && !admits(ctx.st, ctx.actor, h.who))", ["W3"]],
   ["the script act records its world.use calls", "authority/scriptrun.js", ", ...(uses.length ? { uses } : {}) } };", " } };", ["W1"]],
   ["the auditor compares body effects", "scriptaudit.js", "if (!sameB) flags.push(", "if (false) flags.push(", ["C1b"]],
@@ -240,6 +240,14 @@ function session(o: any = {}) {
 }
 const ok = (r: any) => r?.ok === true, code = (r: any) => r?.refused?.code;
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `refused ${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 100)}`);
+const leverOnLeaf = (s: any, ids: string[]) => {   // W1p/W1q: a gate whose leaf is a part, and a lever whose script uses the leaf
+  s.call("bob", "create", { id: "gate", model: "door", components: { openable: { open: false } }, place: { at: [0, 0] } });
+  s.call("bob", "set", { id: "gate", component: "reactions", value: { open: { kind: "toggle", component: "openable", field: "open" } } });
+  s.call("bob", "create", { id: "leaf", part: true, model: "crate", components: { parent: { to: "gate" }, transform: { pos: [0.5, 0, 0] } } });
+  s.call("bob", "create", { id: "lever", model: "crate", place: { at: [2, 0] } });
+  install(s, "bob", "lever", "pull", onUse(`world.use("leaf", "open");`), { scope: { ids, comps: [] }, on: ["use"] });
+  s.call("bob", "set", { id: "lever", component: "reactions", value: { pull: { kind: "script", script: "pull" } } });
+};
 const st = (s: any, r: any) => (r?.script ? `${r.script.status}${r.script.code ? ` ${r.script.code}` : ""}` : show(r));
 const comp = (s: any, id: string, c: string) => s.w().state().entities[id]?.c[c];
 const kinds = (L: any[]) => L.reduce((m: any, e: any) => ((m[e.kind] = (m[e.kind] ?? 0) + 1), m), {});
@@ -972,16 +980,16 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { r: st(s, r), open: comp(s, "gate", "openable")?.open, uses: act?.body?.uses, use: use ? [use.cause === r.script?.act, use.body?.args?.id, use.body?.args?.action, use.body?.sponsor] : null, change: change?.actor ?? null,
         audit: `${A.reran}/${A.acts} ${A.flags.map((f: any) => f.check).join(",")}`, forged: AU.auditScripts(forged, s.w().getBlob, { run: SB.runScript }).flags.map((f: any) => f.check) }; },
     good: (o) => o.r === "ran" && o.open === true && JSON.stringify(o.uses) === '[{"id":"gate","action":"open"}]' && JSON.stringify(o.use) === '[true,"gate","open","bob"]' && o.change === "script:lever" && o.audit === "1/1 " && o.forged.includes("rerun-use") },
-  { id: "W1p", what: "world.use on a part of an object (shared/protocol/objects.js) goes to its object, as a person's use does: the lever's script names the gate's leaf, and the gate opens", run(s) { cast(s);
-      s.call("bob", "create", { id: "gate", model: "door", components: { openable: { open: false } }, place: { at: [0, 0] } });
-      s.call("bob", "set", { id: "gate", component: "reactions", value: { open: { kind: "toggle", component: "openable", field: "open" } } });
-      s.call("bob", "create", { id: "leaf", part: true, model: "crate", components: { parent: { to: "gate" }, transform: { pos: [0.5, 0, 0] } } });
-      s.call("bob", "create", { id: "lever", model: "crate", place: { at: [2, 0] } });
-      install(s, "bob", "lever", "pull", onUse(`world.use("leaf", "open");`), { scope: { ids: ["self", "leaf"], comps: [] }, on: ["use"] });
-      s.call("bob", "set", { id: "lever", component: "reactions", value: { pull: { kind: "script", script: "pull" } } });
+  { id: "W1p", what: "world.use on a part of an object (shared/protocol/objects.js) goes to its object, as a person's use does: the lever's script, scoped to the gate, names the gate's leaf, and the gate opens", run(s) { cast(s);
+      leverOnLeaf(s, ["self", "gate"]);
       const r = useSteady(s, "vic", { id: "lever", action: "pull" });
       return { r: st(s, r), open: comp(s, "gate", "openable")?.open }; },
     good: (o) => o.r === "ran" && o.open === true },
+  { id: "W1q", what: "a script scoped to a part can't reach its object through it: the lever's scope names the leaf, not the gate, so its world.use of the leaf is refused scope and the gate stays shut", run(s) { cast(s);
+      leverOnLeaf(s, ["self", "leaf"]);
+      const r = useSteady(s, "vic", { id: "lever", action: "pull" });
+      return { r: st(s, r), open: comp(s, "gate", "openable")?.open }; },
+    good: (o) => o.r === "refused scope" && o.open === false },
   { id: "D4b", what: "a script whose read SHAPE turns on a name (an unrecorded identity) is skipped as depending on who was near, never flagged `reads`", run(s) { cast(s);
       s.call("bob", "create", { id: "dial", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "dial", "who", onUse(`const near = world.near(5); const n = near.length ? world.name(near[0]) : null;\nif (n) { world.count(); world.set("self", "t/seen", 1); }`), { scope: { ids: "self", comps: ["t/seen"] }, on: ["use"] });

@@ -193,7 +193,8 @@ function groundNow(st) {
 const groundReady = (st) => groundOf(st).ready;
 const terrainAt = (st, x, z) => { const y = groundOf(st).height(x, z); return Number.isFinite(y) ? y : 0; };
 
-// what holds something up is an object: a part's surface is reported as its object's
+// what holds something up is an object: a part's surface is reported as its object's (id), and `part` names the very
+// thing whose surface it is (the part, or the object itself), for a reader that asks whether that one is going
 function supportBelow(st, x, z, y, ignore = new Set()) {
   let best = { y: terrainAt(st, x, z), id: "ground" };
   const ix = spatial(st);
@@ -202,7 +203,7 @@ function supportBelow(st, x, z, y, ignore = new Set()) {
     for (const s of ix.rec.get(id).surfs)
       if (inRect(s, x, z) && s.y <= y + 0.02 && s.y > best.y) best = { y: s.y, id };
   }
-  return best.id === "ground" ? best : { ...best, id: objectIn(st, best.id) };
+  return best.id === "ground" ? best : { ...best, id: objectIn(st, best.id), part: best.id };
 }
 
 function supportUnder(st, b, ignore) {

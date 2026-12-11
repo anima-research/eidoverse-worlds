@@ -8,26 +8,31 @@ import { r3, r6 } from "./round.js";
 export const ROOT = "object-root";
 /** A component as written by hand: physics without the shape the authority stamps on it. */
 export const unstampShape = (k, v) => (k === "physics" && v && typeof v === "object" && !Array.isArray(v) ? (({ shape, ...rest }) => rest)(v) : v);
+/** Whether components `c` mark the top of an object: an object-root, and no socket. A socket is never a root (even one
+ *  given a socket after it was made a root: the root stands in the record and counts again once the socket is gone). */
+export const isRootC = (c) => c?.[ROOT] !== undefined && c?.socket === undefined;
 /** The object `id` belongs to: its nearest ancestor-or-self carrying object-root, else `id` itself. A socket is never
- *  a root and never a part: it answers for itself, so use {id: socket} takes that seat. `rec(k)`: k's components
- *  ({parent?, "object-root"?, socket?}, parent.to in the same id space), undefined when k doesn't exist. */
+ *  a root and never a part: it answers for itself, so use {id: socket} takes that seat, and the climb stops at one (what
+ *  hangs under a socket isn't a part of the object the socket hangs on). `rec(k)`: k's components ({parent?,
+ *  "object-root"?, socket?}, parent.to in the same id space), undefined when k doesn't exist. */
 export function rootOf(rec, id) {
-  if (rec(id)?.socket !== undefined) return id;
   let at = id;
   for (let n = 0; n < 64; n++) {
     const c = rec(at); if (c === undefined || c === null) return id;
-    if (c[ROOT] !== undefined) return at;
+    if (c.socket !== undefined || c[ROOT] !== undefined) return isRootC(c) ? at : id;   // the climb stops at a root or a socket
     const up = c.parent?.to; if (typeof up !== "string" || up === id) return id;
     at = up;
   }
   return id;
 }
-/** An object's parts: its descendants down to (not into) the next root, depth first. None unless `id` is a root.
- *  `kids(k)`: k's children's ids. */
-export function partsOf(rec, kids, id, n = 0) {
-  if (n === 0 && rec(id)?.[ROOT] === undefined) return [];
-  if (n > 64) return [];
-  return (kids(id) ?? []).filter((k) => k !== id && rec(k) && rec(k)[ROOT] === undefined && rec(k).socket === undefined).flatMap((k) => [k, ...partsOf(rec, kids, k, n + 1)]);
+/** An object's parts: its descendants whose object (rootOf) is `id`, depth first; none unless `id` is a root. Read off
+ *  rootOf itself, so x is a part of y exactly when rootOf(x) === y and x !== y (object-root-check SK3). The walk
+ *  stops below a descendant that isn't a part: nothing under it can be one. `kids(k)`: k's children's ids. */
+export function partsOf(rec, kids, id) {
+  const out = [];
+  const walk = (at, n) => { if (n > 64) return;
+    for (const k of kids(at) ?? []) if (k !== id && rec(k) && rootOf(rec, k) === id) { out.push(k); walk(k, n + 1); } };
+  walk(id, 0); return out;
 }
 /** Build mode's click on `hit` with `selected` the current pick: the object first, then (clicked again) the part under
  *  the pointer, as Unity's scene view picks a selection base ("First click selects the base / Second click selects the

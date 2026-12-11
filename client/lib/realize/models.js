@@ -561,7 +561,7 @@ function onComp(id, type) {
   if (type === 'mesh' || type === 'socket') { syncParts(id); syncCompLight(id); }
   if (type === 'collider') applyColliderPref(id);
   if (type === 'socket') execMount(id);
-  if (type === 'object-root') rootChanged(id);
+  if (type === 'object-root' || type === 'socket') rootChanged(id);   // a socket is never a part, nor a root (objects.js): either one changes what it and its kids belong to
   bus.emit('comp', { id, type, data });
 }
 

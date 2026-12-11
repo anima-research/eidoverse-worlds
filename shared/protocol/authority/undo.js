@@ -2,7 +2,7 @@ import { fold, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } 
 import { materialize, refsOf } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { UP } from "./ctx.js";
-import { objectIn } from "../objects.js";
+import { isRootC } from "../objects.js";
 import { refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
 import { satDepth, worldT } from "./math.js";
@@ -148,21 +148,25 @@ function buildUndo(ctx, a, w) {
     ctx.refs.add(id);
   }
   const othersSince = new Set(later.flatMap((e) => opsQuiet(e).map((o) => o.id)));
-  const objOfNow = (k) => (now.entities[k] ? objectIn(now, k) : before(k) ? objectIn({ entities: { ...now.entities, [k]: before(k) } }, k) : k);
-  for (let i = groups.length - 1; i >= 0; i--) { const g = groups[i]; const o = g.at(-1);
-    if (!(g[0].op === "create" || (o.op === "set" && ["transform", "parent"].includes(o.comp)))) continue;
-    // an object's groups go back together (an origin change moves its root and its parts at once): try them as one
-    const mineObj = objOfNow(o.id); const together = groups.filter((x) => x.some((q) => objOfNow(q.id) === mineObj)).flat();
-    const trial = scratch(now, together.length ? together : g); const mine = objectObbs(trial, o.id);
+  // every group is tried at once, so each thing is read where the whole undo puts it: a part beside its restored root, a
+  // child object under its root's restored origin. A thing that would land on what someone placed since is set aside
+  // with its family (what this undo also puts back above it), so no root comes back without its parts
+  const moves = (g) => g[0].op === "create" || (g.at(-1).op === "set" && ["transform", "parent"].includes(g.at(-1).comp));
+  const trial = scratch(now, groups.flat()); const touched = new Set(groups.filter(moves).flatMap((g) => g.map((q) => q.id)));
+  const famOf = (k) => { let at = k; for (let n = 0; n < 64; n++) { const up = trial.entities[at]?.c.parent?.to; if (typeof up !== "string" || !touched.has(up)) return at; at = up; } return at; };
+  const aside = new Map();
+  for (const g of groups) { const o = g.at(-1); if (!moves(g) || aside.has(famOf(o.id))) continue;
+    const mine = objectObbs(trial, o.id);
     const hit = [...othersSince].find((x) => x !== o.id && trial.entities[x] && objectObbs(trial, x).some((sb) => mine.some((ma) => satDepth(ma, sb) > 0.02)));
-    if (hit) { const who = later.find((e) => opsQuiet(e).some((q) => q.id === hit))?.actor;
-      skipped.push({ id: o.id, component: o.comp, why: `putting it back would land it on ${hit}, which ${said(who)} has placed since`, by: who }); groups.splice(i, 1); } }
+    if (hit) aside.set(famOf(o.id), { id: o.id, hit, who: later.find((e) => opsQuiet(e).some((q) => q.id === hit))?.actor }); }
+  for (let i = groups.length - 1; i >= 0; i--) { const o = groups[i].at(-1), a = aside.get(famOf(o.id)); if (!moves(groups[i]) || !a) continue;
+    skipped.push({ id: o.id, component: o.comp, why: `putting ${a.id === o.id ? "it" : `${idOut(a.id)}, which it goes back with,`} back would land it on ${a.hit}, which ${said(a.who)} has placed since`, by: a.who }); groups.splice(i, 1); }
   // a kid whose own parent group was set aside above still hangs under a parent being deleted: that create's group lets go of it
   for (const g of groups) for (const k of g.letGo ?? []) if (!groups.some((x) => x.some((o) => o.id === k && o.comp === "parent"))) { g.unshift(setOp(k, "transform", worldT(now, k)), delOp(k, "parent")); ctx.refs.add(k); }
   // an origin change (objects.js originPlan) writes a thing's transform and its children's together: it is put back whole
   // or not at all, since half of it would move what it draws or carries
   const kidOf = (id, t) => id !== t && (now.entities[id]?.c.parent?.to === t || before(id)?.c.parent?.to === t);
-  const isObj = (t) => (now.entities[t]?.c["object-root"] ?? before(t)?.c?.["object-root"]) !== undefined;   // an object: its origin moves with its parts
+  const isObj = (t) => isRootC(now.entities[t]?.c ?? before(t)?.c);   // an object: its origin moves with its parts
   let blocked = null;
   for (const t of new Set(flat.filter((o) => o.op === "set" && o.comp === "transform").map((o) => o.id))) {
     if (blocked || !flat.some((o) => kidOf(o.id, t)) || !isObj(t)) continue;

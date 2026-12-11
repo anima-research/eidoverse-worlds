@@ -49,7 +49,7 @@ const M: any = await import('../../client/lib/realize/models.js');
 const ST: any = await import('../../client/lib/realize/structure.js');
 const S: any = await import('../../client/lib/state.js');
 const { scratchWorld } = await import('../harness/scratchworld.ts');
-const { until } = await import('../gate/wait.ts');
+const { until, tryUntil } = await import('../gate/wait.ts');
 
 const MESH = { shape: 'box', size: [2, 2, 2] };
 // a two-cell room with its north wall, no doorway (structure-collider-test's house, without its door)
@@ -240,6 +240,14 @@ await until('the leaf retired', () => { settled(); return !stub.entities.get('do
 check('a part switched off: its object (an empty now with no parts) has no collider where it stood', !has('door') && !moved(step(40.5, -40), 40.5, -40), JSON.stringify([has('door'), step(40.5, -40)]));
 live('delete', { id: 'door-leaf', component: 'disabled' });
 await until('the leaf back, a part again', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part === true && has('door'); });
+// a socket given to a mounted part, then taken away: a socket is never a part (objects.js), so the leaf stops being the
+// door's and the door stops colliding as it; with the socket gone it is a part again (models.js onComp → rootChanged)
+live('set', { id: 'door-leaf', component: 'socket', value: { name: 'leaf' } });
+const sockOn = !!await tryUntil('the leaf is no part, and the door no longer collides as it', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part !== true && !has('door'); }, { ms: 3000 });
+live('delete', { id: 'door-leaf', component: 'socket' });
+const sockOff = !!await tryUntil('the leaf a part again, and the door collides as it', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part === true && has('door'); }, { ms: 3000 });
+check('SK4 a socket given to a mounted part makes it no part, and its object no longer collides as it; the socket taken off, it is a part again and its object collides as it', sockOn && sockOff,
+  JSON.stringify([sockOn, sockOff, stub.entities.get('door-leaf')?.userData?.part, has('door')]));
 // an object with parts set down off what carried it collides on its own (models.js execDismount → fitThing)
 for (const [id, components, part] of [['plinth', { transform: T0([70, 0, -40]), mesh: { shape: 'box', size: [0.5, 0.5, 0.5] } }, false], ['lamp', { transform: T0([0, 0.5, 0]), parent: { to: 'plinth' } }, false],
   ['lamp-body', { transform: T0([0, 0, 0]), mesh: { shape: 'box', size: [0.3, 1, 0.3] }, parent: { to: 'lamp' } }, true]] as const)
