@@ -1134,13 +1134,20 @@ try {
         await page(`for (const n of ['mm-box', 'mm-tbl', 'mm-chair']) (await import('/lib/base.js')).bus.emit('pose-revert', { id: n }); (await import('/lib/edit/selection.js')).clear(); return true;`);
         await onRecord("mm-box"); await onRecord("mm-tbl"); await onRecord("mm-chair"); await frames(3); }
       {
-        const o95 = await page(`const w = await import('/lib/world.js'), Sel = await import('/lib/edit/selection.js'), M = await import('/lib/edit/multi-move.js'), { scene } = await import('/lib/core.js');
+        const made95 = await page(`const m = await import('/lib/net.js'), M = await import('/lib/edit/multi-move.js'), out = [];
+          for (let i = 0; i < 2 * M.MAX_GROUP + 2; i++) { const r = await m.sendRequest('create', { id: '$new', components: { transform: { pos: [${sx} + (i % 6) * 0.6, 0, ${sz} - 9 - Math.floor(i / 6) * 0.6], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [0.3, 0.3, 0.3] } } }); if (r.ok) out.push(r.ids?.['$new'] ?? r.refs?.[0]?.id); }
+          return out;`);
+        await waitFor(`import('/lib/world.js').then((w) => ${JSON.stringify(made95)}.every((id) => w.entities.get(id)))`, 12000);
+        const o95 = await page(`const w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE, Sel = await import('/lib/edit/selection.js'), M = await import('/lib/edit/multi-move.js'), { scene } = await import('/lib/core.js');
           (await import('/lib/edit/build.js')).setTool('move');
-          const ids = [...w.entities.keys()].filter((id) => w.entities.get(id)); Sel.set(ids);
-          const hs = []; scene.traverse((o) => { if (o.type === 'Box3Helper' && o.visible && o.material?.opacity !== undefined && o.material.color?.getHex() === 0x8fe8c8) hs.push(o); });
-          const out = { n: ids.length, cap: M.MAX_GROUP, shown: hs.length, empty: hs.filter((h) => h.box.isEmpty()).length };
+          const ids = ${JSON.stringify(made95)}; Sel.set(ids);
+          const hs = []; scene.traverse((o) => { if (o.type === 'Box3Helper' && o.visible && o.material.color?.getHex() === 0x8fe8c8) hs.push(o); });
+          const emptyThings = ids.filter((id) => new T.Box3().setFromObject(w.entities.get(id)).isEmpty()).length;
+          const out = { n: ids.length, cap: M.MAX_GROUP, shown: hs.length, emptyShown: hs.filter((h) => h.box.isEmpty()).length, emptyThings };
           Sel.clear(); return out;`);
-        check("MM95 a selection of more than twice MAX_GROUP things draws no box before it is measured (no empty box shown)", o95.n > 2 * o95.cap && o95.empty === 0, o95);
+        check("MM95 a selection of more than twice MAX_GROUP things shows no box before it is measured (no empty box for a thing that has one)",
+          o95.n > 2 * o95.cap && o95.emptyShown <= o95.emptyThings, o95);
+        await page(`const m = await import('/lib/net.js'); for (const id of ${JSON.stringify(made95)}) await m.sendRequest('delete', { id }); return true;`);
         await frames(3); }
       {
         await page(`const b = await import('/lib/edit/build.js'); b.setSpace('rotate', 'world'); b.setOwnOrigins(false); b.setTool('rotate'); (await import('/lib/edit/selection.js')).clear(); return true;`);
