@@ -151,6 +151,7 @@ for (const n of Object.keys(ANNOTATIONS)) if (!TOOL_ROWS.some((t) => t.name === 
 import { recordComponents } from "../shared/protocol/view.js";
 import { bodyStructure, noOwnCollider } from "./agent-result.ts";
 import { modelWord } from "../shared/eido.js";
+import { OBJECT_ROOTS } from "../shared/protocol/features.js";
 import { WINGS_FOLDED } from "../shared/wingpresence.js";
 import { PoseClips } from "./pose-clips.ts";
 import { BODY_MODES, isBodyMode } from "../shared/bodymode.js";
@@ -1100,7 +1101,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const schema = inspectSchema(rec, id, { world, box: rec.model ? await ag.modelBox(String(rec.model)) : null });
       if (a.json) return text(JSON.stringify(schema));
       const kids = childrenOf(world, id);
-      const head = `[${ag.handle(id)}] ${typeof rec.model === "string" ? modelWord(rec.model) : kindHint(rec)}${rec?.label ? ` "${rec.label}"` : ""} — id ${id} (minted, never renamed: its label is its name)`
+      const drawn = ag.drawnModelOf(id); const head = `[${ag.handle(id)}] ${drawn ? modelWord(drawn) : kindHint(rec)}${rec?.label ? ` "${rec.label}"` : ""} — id ${id} (minted, never renamed: its label is its name)`
         + `\nparent: ${rec.parent ? `${ag.socketName(rec.parent.to)} — its Transform below is LOCAL to ${rec.parent.to}` : "none (a root: its Transform is the world's)"}`
         + `\nchildren: ${kids.length ? kids.join(", ") : "none"}`
         + (() => { const h = String((rec as any)?.["copy-of"]?.from ?? "").replace(/^sha256:/, ""); if (!h) return ""; const b = ag.worldBlueprints()[h]; return `\nblueprint: a copy of \"${b?.name ?? "?"}\" (${h.slice(0, 12)})`; })();
@@ -1121,7 +1122,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const base = ag.componentsOf(wireId);
       const { ops, errors, asks } = id === WORLD_ID
         ? { ...worldEditOps(ag.worldFold(), (a.set ?? {}) as Record<string, unknown>, { now: Date.now() }), asks: undefined }
-        : editOps(rec, id, (a.set ?? {}) as Record<string, unknown>, { world: foldWorld(ag), box: rec.model ? await ag.modelBox(String(rec.model)) : null });
+        : editOps(rec, id, (a.set ?? {}) as Record<string, unknown>, { world: foldWorld(ag), objects: (ag.requires ?? []).includes(OBJECT_ROOTS), box: rec.model ? await ag.modelBox(String(rec.model)) : null });
       const L: string[] = [];
       for (const e of errors) L.push(`refused: ${e}`);
       for (const q of (asks ?? []) as any[]) if (q.kind === 'confirm' || q.options.length) L.push(q.kind === 'choice'

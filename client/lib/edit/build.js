@@ -6,7 +6,8 @@ import { bus, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { discardObject, discardNow } from '../render/discard.js';
-import { entities, metaOf, bagOf, onEditHold } from '../world.js';
+import { entities, metaOf, bagOf, onEditHold, objectOfId, objectNameOf } from '../world.js';
+import { clickPick } from '../../../shared/protocol/objects.js';
 import { reindexCollider } from '../colliders.js';
 import { heightAt } from '../terrain.js';
 import { net } from '../net.js';
@@ -150,8 +151,7 @@ export function setInspectorHtml(line) {
 function showInspector(id) {
   const meta = metaOf(id) ?? {};
   ensureInspector();
-  const own = Edits.compsOf(id)?.label;
-  const label = (typeof own === 'string' && own) || (meta.model != null ? modelName(meta.model) : id);
+  const label = String(objectNameOf(id));
   const locked = isLocked(id);
   inspector.innerHTML =
     `<span><b>${escapeHtml(label.slice(0, 34))}</b></span>` +
@@ -497,12 +497,16 @@ canvas.addEventListener('mousedown', (e) => {
   let root = hit.object;
   while (root && !root.userData.entityId) root = root.parent;
   if (!root) return;
-  const pressed = root.userData.entityId;
-  if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', pressed); e.preventDefault(); return; }   // keys: selectExtend
+  const hit0 = root.userData.entityId;
+  if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', clickPick(hit0, primaryThing(), objectOfId)); e.preventDefault(); return; }   // keys: selectExtend
   const s0 = Sel.selection();
-  const many0 = s0.kind === 'things' && s0.ids.length > 1 && s0.ids.includes(pressed);
+  // a press on a member of a multi-selection keeps the group: the thing itself if it is selected, else its object (objects.js
+  // rootOf), so a part of a selected object drags the group whichever member is first; else the object, then the part (clickPick)
+  const member = s0.kind === 'things' && s0.ids.length > 1 ? [hit0, objectOfId(hit0)].find((x) => s0.ids.includes(x)) : undefined;
+  const pressed = member ?? clickPick(hit0, primaryThing(), objectOfId);
+  const many0 = member !== undefined;
   const id = many0 ? MM.leadOf(pressed, tool) : pressed;
-  if (id !== pressed) root = entities.get(id);
+  if (id !== hit0) root = entities.get(id) ?? root;
   const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== pressed;   // keys: selectExtend
   const keepMany = !shiftPick && many0;
   if (keepMany) pressedFirst(pressed, s0.ids);

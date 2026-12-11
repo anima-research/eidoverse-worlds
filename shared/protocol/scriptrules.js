@@ -73,5 +73,14 @@ export function stampMotions(st, ops, now) {
   return out;
 }
 
+/** What a script makes is an object (shared/protocol/objects.js), as what a create makes: in a world with object roots
+ *  (`on`), each entity the script creates gets object-root {} right after its create, unless the script writes one itself
+ *  or makes a socket (never a root). */
+export function stampRoots(ops, on) {
+  if (!on) return ops;
+  const own = new Set(ops.filter((o) => o.op === "set" && (o.comp === "object-root" || o.comp === "socket")).map((o) => o.id));   // a socket is never a root
+  return ops.flatMap((o) => (o.op === "create" && !own.has(o.id) ? [o, { op: "set", id: o.id, comp: "object-root", value: {} }] : [o]));
+}
+
 export const PARAM_NAME = /^[a-z][a-zA-Z0-9_-]{0,31}$/;
 export const isParamName = (k) => typeof k === "string" && PARAM_NAME.test(k);

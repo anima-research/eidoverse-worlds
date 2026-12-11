@@ -299,7 +299,7 @@ def check_genesis(b):
 # ---- feature declarations and writer provenance (§F F-1, F-2; the twin of features.js, provenance.js) ----
 FEATURE_ID = re.compile(r"\A[a-z][a-z0-9-]{0,31}:[a-z][a-z0-9-]{0,47}@[1-9][0-9]{0,3}\Z")
 MAX_FEATURES = 64
-KNOWN_FEATURES = set()   # the feature ids this reader implements: none yet
+KNOWN_FEATURES = {"eidoverse:object-root@1"}   # the feature ids this reader implements (features.js KNOWN_FEATURES): object roots only change what a component means, never the fold
 
 
 def check_requires(lst, at="requires"):

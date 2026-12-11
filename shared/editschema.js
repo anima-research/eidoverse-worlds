@@ -999,6 +999,9 @@ export function fieldAt(schema, key) {
 /** Turn edits into the fewest door ops that commit them (one gesture = one batch = one act). Numbers may be
  *  relative expressions; a number is written as typed, or refused (nothing written) where the door's range refuses it:
  *  a row's min/max bound its slider, never the value. Disabled fields refuse. Pure: never sends, never mutates `ent`. */
+// a view record as the fold holds it, for shared/protocol/objects.js originPlan: its local transform and its components
+const foldish = (v, world) => { const L = localOf(v, world); const s = Array.isArray(v.scale3) ? v.scale3 : [v.scale ?? 1, v.scale ?? 1, v.scale ?? 1];
+  return { ...recordComponents(v), ...(v.model ? { model: v.model } : {}), transform: { pos: L.pos, q: L.q ?? qFromYaw(L.yaw), scale: s }, ...(v.parent ? { parent: v.parent } : {}) }; };
 export function editOps(ent, id, edits, live = {}) {
   ent = recordOf(ent, id); const socks = socketsOf(id, live);
   const schema = inspectSchema(ent, id, live);
@@ -1160,7 +1163,10 @@ export function editOps(ent, id, edits, live = {}) {
       case 'openable': {
         const next = comps.get('openable') ?? JSON.parse(JSON.stringify(c.openable ?? {}));
         if (k === 'hingeL' || k === 'hingeR') { const box = live.box; if (!Array.isArray(box)) { errors.push(`${key}: its box isn't known yet`); break; }
-          comps.set('pivot', { pos: [round(k === 'hingeL' ? box[0][0] : box[1][0], 4), round(box[0][1], 4), round((box[0][2] + box[1][2]) / 2, 4)] }); break; }
+          const at = [round(k === 'hingeL' ? box[0][0] : box[1][0], 4), round(box[0][1], 4), round((box[0][2] + box[1][2]) / 2, 4)];
+          const W = live.world ?? {}, o = live.objects ? OP.setOrigin(id, foldish(ent, W), Object.keys(W).filter((x) => W[x]?.parent?.to === id).map((x) => [x, foldish(W[x], W)]), at) : {};
+          if (o.request) ops.push(o.request); else comps.set('pivot', { pos: at });   // a world without objects, or what the origin can't carry yet, keeps a pivot
+          break; }
         if (k === 'by') { if (raw === 'slide') { delete next.angle; delete next.axis; next.slide = Array.isArray(next.slide) ? next.slide : [0.9, 0, 0]; } else if (raw === 'turn') { delete next.slide; next.angle = Number.isFinite(next.angle) ? next.angle : round(Math.PI / 2, 6); } else { errors.push(`${key}: turn or slide`); break; } }
         else if (k === 'axis') { const a = axisWrite(raw); if (a == null || (typeof a === 'string' && !POSITIVE_AXES[a])) { errors.push(`${key}: axis must be x, y, z or [x, y, z]`); break; } next.axis = a; }
         else if (k.startsWith('slide|')) { const n = num(f, raw); if (n == null) break; next.slide = [...(Array.isArray(next.slide) ? next.slide : [0, 0, 0])]; next.slide[+k.slice(6)] = round(n, 4); }
