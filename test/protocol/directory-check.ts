@@ -71,7 +71,7 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   const w: any = openLive(path.join(tmp, "worlds", "w"), "w", { now: () => (T += 100), custodyFile: path.join(tmp, "custody.json"), nameOf: d.nameOf, kindOf: (id: string) => d.entry(id)?.kind ?? null });
   const owner = d.resolve({ sub: "human:discord:111", name: "Annie" });
   ok(request(w, owner, "create-world", { title: "w" }).ok, "I1 the owner founds a world as their id");
-  ok(request(w, owner, "set", { id: "@world", component: "default-role", value: { role: "member" } }).ok, "I1b …strangers are visitors");
+  ok(request(w, owner, "set", { id: "@world", component: "default-role", value: { role: "basic" } }).ok, "I1b …strangers hold the basic role");
   const imp = d.resolve({ name: "Annie" });   // someone typing the owner's display name, no account
   const r = request(w, imp, "set", { id: "@world", component: "about", value: { name: "mine now", text: "" } });
   ok(!r.ok && r.refused?.code === "rights", "I2 typing the owner's name (no account) gets a fresh identity with no rights", r.refused);
@@ -121,7 +121,7 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   ok(JSON.stringify(swept) === JSON.stringify([lee]) && !w.state().entities["@world"].c[`roles:${lee}`], "K4c …and the grant has run out: the sweep that holds the key ends it", { swept });
   // K4f: …and a read there works when a thing is due to return home: the settlement a request runs first skips the
   // return it can't write, as the engine's settlement does
-  const steps: any[] = [request(w, me, "create", { id: "ball", model: "ball", components: { grabbable: { who: "member", returnAfter: 30 } }, place: { at: [0, 0] } })];
+  const steps: any[] = [request(w, me, "create", { id: "ball", model: "ball", components: { grabbable: { who: "basic", returnAfter: 30 } }, place: { at: [0, 0] } })];
   T += 1000; steps.push(request(w, me, "move", { to: [0, 0, 0.5] })); T += 1000; steps.push(request(w, me, "grab", { id: "ball" }));
   T += 1000; steps.push(request(w, me, "move", { to: [0, 0, 3] })); T += 1000; steps.push(request(w, me, "put", { id: "ball" }));
   T += 60000;
@@ -139,8 +139,8 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   const me = d.resolve({ sub: "human:discord:557", name: "Kit" });
   const steps: any[] = [request(w, me, "create-world", { title: "k5" }),
     request(w, me, "set", { id: "@world", component: "physics-engine", value: { engine: Object.keys(ENGINES).find((k) => k.startsWith("eidosim@")) } }),
-    request(w, me, "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } }),
-    request(w, me, "create", { id: "cup", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0.4, 0] } })];
+    request(w, me, "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } }),
+    request(w, me, "create", { id: "cup", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0.4, 0] } })];
   T += 1000; steps.push(request(w, me, "move", { to: [0, 0, -0.5] })); T += 1000; steps.push(request(w, me, "grab", { id: "cup" }));
   T += 1000; steps.push(request(w, me, "grab", { id: "ball" })); T += 1000; steps.push(request(w, me, "throw", { id: "ball", v: [0, 2, 3] }));
   T += 20000;
@@ -235,10 +235,10 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   const ann = P("ann"), dee = P("dee"), bob = P("bob"), cy = P("cy"), vic = P("vic");
   const q = (who: string, verb: string, a: any = {}) => request(w, who, verb, a) as any;
   q(ann, "create-world", { title: "u" });
-  for (const [id, role] of [[dee, "owner"], [bob, "builder"], [cy, "builder"], [vic, "member"]]) q(ann, "set", { id: "@world", component: `roles:${id}`, value: { role } });
+  for (const [id, role] of [[dee, "owner"], [bob, "builder"], [cy, "builder"], [vic, "basic"]]) q(ann, "set", { id: "@world", component: `roles:${id}`, value: { role } });
   const actOf = (r: any) => r.act ?? r.seq - 1;
   const b1 = q(bob, "create", { id: "bench", model: "crate", place: { at: [1, 1] } });
-  ok(q(vic, "undo", { act: actOf(b1) }).refused?.code === "rank", "U1 a visitor can't undo someone else's act");
+  ok(q(vic, "undo", { act: actOf(b1) }).refused?.code === "rank", "U1 a basic-role participant can't undo someone else's act");
   const r1 = q(cy, "undo", { act: actOf(b1) });
   ok(r1.ok && !w.state().entities.bench, "U2 a builder undoes another builder's act (peer review)", r1.refused);
   const a1 = q(ann, "create", { id: "arch", model: "crate", place: { at: [3, 3] } });
@@ -263,7 +263,7 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
 { let T = 1800000000000; const d = directoryAt(file); const { worldEditOps } = await import("../../shared/worldentity.js");
   const w: any = openLive(path.join(tmp, "worlds", "wx"), "wx", { now: () => (T += 1000), custodyFile: path.join(tmp, "wx-custody.json"), nameOf: d.nameOf, kindOf: (id: string) => d.entry(id)?.kind ?? null });
   const own = d.resolve({ sub: "human:discord:w1", name: "Wyn" }), vis = d.resolve({ sub: "human:discord:w2", name: "Val" });
-  request(w, own, "create-world", { title: "wx" }); request(w, own, "set", { id: "@world", component: `roles:${vis}`, value: { role: "member" } });
+  request(w, own, "create-world", { title: "wx" }); request(w, own, "set", { id: "@world", component: `roles:${vis}`, value: { role: "basic" } });
   const panel = { hours: 18, rate: 2, clouds: "cumulus", weather: "clear", azimuth: 1.2 };   // sun/fill/world/clock cut 10-16: not sent here
   const m: any = { verb: "sky", args: panel };   // what the sky panel sends (client/lib/edit/skypanel.js)
   const we: any = worldEditOps({ sky: null, terrain: null, grass: null }, { "weather.state": "rain" }, { now: T });
@@ -272,7 +272,7 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   ok(r.ok && sky.hours === 18 && sky.azimuth === 1.2 && Number.isInteger(sky.ts) && !("seq" in sky) && !("by" in sky), "W2 sky sets the sky, stamped with the authority's clock, with no echo of who (R8)", [r.refused, sky]);
   const r2: any = request(w, own, "weather", { weather: "rain" }); const sky2 = w.state().entities["@world"].c.sky;
   ok(r2.ok && sky2.weather === "rain" && sky2.clouds === "cumulus" && sky2.azimuth === 1.2, "W3 weather merges onto the standing sky", [r2.refused, sky2]);
-  ok(request(w, vis, "sky", panel).refused?.code === "rights", "W4 a visitor can't set the world's sky"); }
+  ok(request(w, vis, "sky", panel).refused?.code === "rights", "W4 a basic-role participant can't set the world's sky"); }
 
 // ---- RB: an owner's rollback, undo {actor, since} (round-2 R11) ----
 { let T = 1800000000000; const d = directoryAt(file);
@@ -322,18 +322,18 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   const at = Object.keys(w.state().entities["@world"].c).find((k) => k.startsWith("imported-bans:")); const who = at?.slice("imported-bans:".length);
   ok(!!who && isBanned(w, who) && w.mod.some((m: any) => m.verb === "ban" && m.who === who && m.reason === "spam"), "XB1 a v1 ban is a ban the authority enforces after translation (filed in the moderator log, reason kept)", [at, w.mod]); }
 
-// ---- V: a visitor undoes their own use, under the use's capability (round-2 R11) ----
+// ---- V: a basic-role participant undoes their own use, under the use's capability (round-2 R11) ----
 { let T = 1800000000000; const d = directoryAt(file);
   const w: any = openLive(path.join(tmp, "worlds", "vu"), "vu", { now: () => (T += 1000), custodyFile: path.join(tmp, "vu-custody.json"), nameOf: d.nameOf, kindOf: (id: string) => d.entry(id)?.kind ?? null });
   const own = d.resolve({ sub: "human:discord:vu1", name: "Oda" }), vis = d.resolve({ sub: "human:discord:vu2", name: "Vee" });
-  request(w, own, "create-world", { title: "vu" }); request(w, own, "set", { id: "@world", component: `roles:${vis}`, value: { role: "member" } });
+  request(w, own, "create-world", { title: "vu" }); request(w, own, "set", { id: "@world", component: `roles:${vis}`, value: { role: "basic" } });
   request(w, own, "create", { id: "gate", model: "door", components: { openable: { open: false }, reactions: { open: { kind: "toggle", component: "openable", field: "open" } } }, place: { at: [0, 4] } });
   const u: any = request(w, vis, "use", { id: "gate", action: "open" });
-  ok(u.ok && w.state().entities.gate.c.openable.open === true, "V1 a visitor opens the gate through its handler", u.refused);
+  ok(u.ok && w.state().entities.gate.c.openable.open === true, "V1 a basic-role participant opens the gate through its handler", u.refused);
   const back: any = request(w, vis, "undo", {});
   ok(back.ok && w.state().entities.gate.c.openable.open === false, "V2 …and can undo that, under the same handler (not builder rank)", back.refused);
   request(w, vis, "use", { id: "gate", action: "open" }); request(w, own, "delete", { id: "gate", component: "reactions" });
-  ok(request(w, vis, "undo", {}).refused?.code === "rights", "V3 with the handler gone, the capability is gone: the visitor's undo is refused (rights; asked again now, not at use time)"); }
+  ok(request(w, vis, "undo", {}).refused?.code === "rights", "V3 with the handler gone, the capability is gone: the basic-role participant's undo is refused (rights; asked again now, not at use time)"); }
 
 // ---- N: the shared key files' names (the 2026-10-07 names pass: the number left their names) ----
 // A worlds dir that holds only the old names is renamed once, the first time the path is asked for, so a local world keeps

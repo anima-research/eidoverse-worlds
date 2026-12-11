@@ -215,7 +215,7 @@ for (const where of [{ pos: [10, 0, 10] }, { why: "its parent isn't here" }] as 
   ok("pos" in where ? JSON.stringify(faced) === "[[10,10]]" && !out.isError : !faced.length && out.isError && out.content[0].text.includes(where.why),
     "pos" in where ? "face turns to a child's world point" : "face whose thing's point can't be worked out turns nowhere and says why", { faced, out: out.content[0].text }); }
 
-// act {verb: "use"}: the visitor's use is logged (ok), but when the script it sets off didn't run (refused, failed, …) the
+// act {verb: "use"}: the participant's use is logged (ok), but when the script it sets off didn't run (refused, failed, …) the
 // tool says so with isError, as for any refusal; a script that ran, ran and changed nothing, or would run (a dry use) is no error
 for (const [status, err] of [["ran", false], ["nothing", false], ["would-run", false], ["refused", true], ["failed", true], ["unavailable", true], ["paused", true]] as [string, boolean][]) {
   const ag: any = { thingRef: (v: string) => ({ id: v }), request: async () => ({ ok: true, act: 7, recorded: true, script: { script: "script:bell", id: "bell", status, ...(err ? { code: "scope", why: "no" } : {}) } }) };

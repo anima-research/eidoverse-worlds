@@ -2,7 +2,7 @@ import { envNumber } from "./limits.ts";
 
 /** GZIP_CACHE_MB: gzip copies kept in memory, in MB (default 256: the client's code plus some fifty 10 MB avatars, gzipped).
  *  GZIP_MAX_MB: a file larger than this is served as it is, uncompressed, by design (default 32). The gzip runs on the
- *  serving thread: a 40 MB body holds every visitor for most of a second, and a big avatar is mostly packed binary that
+ *  serving thread: a 40 MB body holds everyone for most of a second, and a big avatar is mostly packed binary that
  *  shrinks some 25% (test/server/gz-stall-test.ts). Either may be set as high as wanted; 0 is no limit (every copy kept, every such file gzipped). */
 export const gzConfig = {
   maxBytes: envNumber("GZIP_CACHE_MB", 256, (n) => n >= 0) * 1_000_000,

@@ -59,9 +59,9 @@ function buildUse(ctx, a) {
     const socket = a.args?.socket;
     if (socket != null) { const named = socks.find((x) => x.slot === socket);
       if (!named) refuse("no-action", `${a.id} has no '${action}' socket called '${socket}'`, `its ${action} sockets: ${socks.map((x) => x.slot).join(", ")}`, { didYouMean: guess(String(socket), socks.map((x) => x.slot)) });
-      if (!may(named)) refuse("rights", `only a ${named.body.who} may ${action} ${a.id} (${socket})`, "ask someone who can"); }
+      if (!may(named)) refuse("rights", `only ${whoWords(named.body.who)} may ${action} ${a.id} (${socket})`, "ask someone who can"); }
     const ok = socks.filter(may);
-    if (!ok.length) refuse("rights", `only a ${socks[0].body.who} may ${action} ${a.id}`, "ask someone who can");
+    if (!ok.length) refuse("rights", `only ${whoWords(socks[0].body.who)} may ${action} ${a.id}`, "ask someone who can");
     const taken = (x) => (ctx.w ? occupantOn(ctx.w, ctx.st, x.id, ctx.actor) : null);
     const pick = socket != null ? ok.find((x) => x.slot === socket) : ok.find((x) => !taken(x)) ?? ok[0];
     { const t = taken(pick); if (t) refuse("occupied", `${t.who ? said(t.who) : t.thing} ${t.who ? "sits" : "is"} in ${pick.host}'s ${pick.slot}${socket == null && ok.length > 1 ? `, and its other ${action} sockets are taken too` : ""}`, "one body per socket: wait till it's free, or pick another (args: {socket})", t.who ? { by: t.who } : { thing: t.thing }); }
@@ -162,7 +162,7 @@ function offersFor(st, id, actor) {
     const socks = h ? [] : bodySockets(st, id).filter((x) => x.body.action === act);
     const may = (who) => !who || admits(st, actor, who);
     const who = h ? h.who : socks.length && !socks.some((x) => may(x.body.who)) ? socks[0].body.who : undefined;
-    if (who && !may(who)) notForYou.push({ action: act, why: `needs ${who}` });
+    if (who && !may(who)) notForYou.push({ action: act, why: `only ${whoWords(who)}` });
     else if (h?.kind === "toggle" && barredBy(e, h)) notForYou.push({ action: act, why: `it is ${h.unless}` });
     else can.push(act); }
   return { canDo: can, ...(notForYou.length ? { notForYou } : {}) };

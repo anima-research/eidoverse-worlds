@@ -8,6 +8,8 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
 import { tryUntil } from '../gate/wait.ts';
 import { suite } from "../gate/suite.ts";
+import { fakeSkyEngine, fakeSkyApi } from '../stubs/sky-engine-fake.mjs';
+import { BAKE_INTERCEPT } from '../../client/lib/sky/sky_bakelock.js';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 const S = suite("sky-degrade");
 const check = (n, ok, d) => S.check(n, ok, d);
@@ -59,7 +61,7 @@ const SB = { held: null, parked: null, baked: null, attachRefuses: false, attach
 const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
 const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
 mock.module(lib('sky/sky_baked.js'), () => ({
-  BAKE_INTERCEPT: Symbol('bake-intercept'),
+  BAKE_INTERCEPT,   // the product's symbol (Symbol.for), as sky-lifecycle-test
   bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
   bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,
   holdLiveDomes(api) { if (SB.held || SB.parked) return false; const l = takeOut(api); if (!l.length) return false; SB.held = l; return true; },
@@ -77,23 +79,14 @@ mock.module(lib('sky/sky_baked.js'), () => ({
   whenBakeReady: async () => {}, bakedRefreshing: () => false,
 }));
 
-// ---- the Skye module: makeSky + makeSkySystem, two domes, a controllable bake -----------------------------------
-// BAKE.fail: the next N bakes throw. BAKE.gate: a promise every bake waits on (a slow bake, to act during it).
-const BAKE = { fail: 0, gate: null, runs: [], builds: 0 };
+// ---- the Skye module: makeSky + makeSkySystem: the sky suites' one fake engine (test/stubs/sky-engine-fake.mjs, held to
+// the library's real engine by sky-engine-contract-test) with two domes
+const BAKE = { builds: 0 };
 function fakeSystem() {
   const domes = [new THREE.Mesh(), new THREE.Mesh()];
   for (const d of domes) scene.add(d);          // AT BIRTH, like the real system (sky.js's wrapper holds them)
-  const sys = {
-    domes, uniforms: {}, setClouds() {}, dispose() { for (const d of domes) d.removeFromParent(); },
-    _envTarget: {}, _envFbNode: {}, _envBake: null,
-    async bakeEnv(o = {}) {
-      const run = { w: o.width ?? null, ok: null }; BAKE.runs.push(run);
-      if (BAKE.gate) await BAKE.gate;
-      if (BAKE.fail > 0) { BAKE.fail--; run.ok = false; throw new Error('fake bake failure'); }
-      run.ok = true;
-    },
-  };
-  return sys;
+  const sys = fakeSkyEngine(), engineDispose = sys.dispose;
+  return Object.assign(sys, { domes, uniforms: {}, dispose() { for (const d of domes) d.removeFromParent(); engineDispose(); } });
 }
 // LIB: what the asset library lists under eidoverse/assets/sky and what fails to prime (the weather sounds live there, not in the engine)
 const LIB = { sky: [], missing: [] };
@@ -105,8 +98,7 @@ mock.module(lib('assets.js'), () => ({
       BAKE.builds++; BAKE.audio = o.audio; KNOBS.push(globalThis.__ewEnv?.LCACHE ?? 'on');
       if (THROWS.length) throw new Error(THROWS.shift());
       const sys = await globalThis.makeSkySystem({ opts: {} });
-      return { _internals: { sky: sys }, bakeEnv: (o) => sys.bakeEnv(o), enableReflections() {}, update() {},
-        transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {} };
+      return { ...fakeSkyApi(sys, renderer), update() {}, transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {} };
     };
   },
 }));

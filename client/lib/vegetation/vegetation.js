@@ -92,12 +92,12 @@ export async function refreshFloraDefs() {
     return FLORA_SPECIES;
 }
 
-async function loadMap(name, { srgb = false } = {}) {
+// anisotropy: the most an atlas takes (4, as before the viewer's dial); a viewer who sets the dial lower gets that.
+async function loadMap(name, { srgb = false, anisotropy = 4 } = {}) {
     try {
         const bytes = await Deno.readFile(ASSET_DIR + name);
-        const t = await globalThis.loadImageTexture(bytes, srgb ? { srgb: true } : {});
+        const t = await globalThis.loadImageTexture(bytes, { srgb, anisotropy });
         t.wrapS = t.wrapT = T3.ClampToEdgeWrapping;
-        t.anisotropy = 4;
         return t;
     } catch { return null; }
 }
@@ -142,9 +142,9 @@ async function sampleBladePalette(name, cols, loops) {
     } catch { return null; }
 }
 
-async function loadSpeciesMaps(base) {
+async function loadSpeciesMaps(base, { albedoAnisotropy = 4 } = {}) {
     const [albedo, normal, rough, transl] = await Promise.all([
-        loadMap(`${base}_albedo.png`, { srgb: true }),
+        loadMap(`${base}_albedo.png`, { srgb: true, anisotropy: albedoAnisotropy }),
         loadMap(`${base}_normal.png`),
         loadMap(`${base}_roughness.png`),
         loadMap(`${base}_translucency.png`, { srgb: true }),
@@ -494,7 +494,7 @@ export async function createFlora(opts = {}) {
     const wantOpaque = !!o.opaqueBlades && spec.archetype === 'blades' && !!spec.maps;
     const palette = wantOpaque ? await sampleBladePalette(spec.maps + '_albedo.png', 8, 4) : null;
     if (wantOpaque && !palette) console.warn('[grass2] opaque-blade palette sample failed — atlas cards fallback');
-    const maps = (spec.maps && !palette) ? await loadSpeciesMaps(spec.maps) : null;
+    const maps = (spec.maps && !palette) ? await loadSpeciesMaps(spec.maps, { albedoAnisotropy: o.fastShade ? 1 : 4 }) : null;
     let bladeFit = null;
     if (spec.archetype === 'blades' && spec.maps) {
         try { bladeFit = JSON.parse(await Deno.readTextFile(ASSET_DIR + spec.maps + '_fit.json')); }
@@ -556,7 +556,6 @@ export async function createFlora(opts = {}) {
 
     const isBlades = spec.archetype === 'blades';
     const fast = !!o.fastShade;
-    if (fast && maps && maps.albedo) maps.albedo.anisotropy = 1;
     const hasTransl = !!(maps && maps.transl) && !fast;
     const MatClass = hasTransl ? T3.MeshSSSNodeMaterial : T3.MeshStandardNodeMaterial;
     const mat = new MatClass({

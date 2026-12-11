@@ -79,7 +79,7 @@ try {
     check('P5 the fallback draws: the thing\'s own red, unlit', r.px[0] > 245 && r.px[1] < 40 && r.px[2] < 40, r.px);
     const c = await tryUntil('the graphics chip', () => chip(pg).then((x) => (x?.label === 'graphics simplified' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
     const body = c ? await chipBody(pg) : null;
-    check('P6 the viewer is told: one amber chip, "graphics simplified", saying the limit and that WebGPU has none; the owner hears a smaller shader first, and a raise only with its cost', c?.level === 'attn' && /too big for this world's WebGL limit of 50 KB per shader/.test(body ?? '') && /WebGPU has no such limit/.test(body ?? '') && /A smaller shader fits\. You can raise the limit in World Settings › World › Capacity; it applies after a reload, and a larger shader can freeze WebGL visitors' browsers while it compiles\./.test(body ?? ''), { c, body });
+    check('P6 the viewer is told: one amber chip, "graphics simplified", saying the limit and that WebGPU has none; the owner hears a smaller shader first, and a raise only with its cost', c?.level === 'attn' && /too big for this world's WebGL limit of 50 KB per shader/.test(body ?? '') && /WebGPU has no such limit/.test(body ?? '') && /A smaller shader fits\. You can raise the limit in World Settings › World › Capacity; it applies after a reload, and a larger shader can freeze browsers that use WebGL while it compiles\./.test(body ?? ''), { c, body });
     const ev = (await tryUntil('a shader line in the flight recorder', () => recorder(pg).then((e) => (e.some((x) => /sbowner's WebGL client refused a shader over this world's budget\./.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
     check('P7 an agent is told: the world\'s flight recorder (world_debug) has a `shader` line with whose client, the size and the budget', ev.some((x) => x.kind === 'shader' && x.who && x.budget === 50 && x.fs > 50000), ev.slice(-2));
     const inst = await pg.evaluate(async () => {
@@ -174,7 +174,7 @@ try {
     const c = await tryUntil('the raised-limit chip', () => chip(pg).then((x) => (x?.label === 'shader limit raised' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
     const body = c ? await chipBody(pg) : null;
     check('RC1 the owner raises @world.capacity.shaderKB to 400 (no ceiling): the gate uses it for what is built next', set?.ok && raised === 'world', { set: set?.ok ?? set?.refused, raised });
-    check('RC2 a visitor is told quietly, on the same chip: "shader limit raised", 400 against the default 256', c?.level === 'attn' && /raised its shader limit to 400 KB \(the default is 256 KB\)\. On WebGL, a large shader can still pause this browser/.test(body ?? ''), { c, body });
+    check('RC2 a viewer is told quietly, on the same chip: "shader limit raised", 400 against the default 256', c?.level === 'attn' && /raised its shader limit to 400 KB \(the default is 256 KB\)\. On WebGL, a large shader can still pause this browser/.test(body ?? ''), { c, body });
     const lose = (withMark) => pg.evaluate(async (m) => {
       const sg = await import('/lib/render/syncgate.js');
       if (m) sg.markInflight(sessionStorage, 'probe:1'); else sessionStorage.removeItem(sg.INFLIGHT_KEY);

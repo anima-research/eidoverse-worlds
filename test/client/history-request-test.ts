@@ -107,7 +107,7 @@ console.log("the flight recorder (requestDebug, #291): the same two ways to get 
 console.log("an old server's snapshot (no world cut): not joined, not live (#470)");
 {
   net.ws = null;
-  await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "member" }, present: [], state: null, entries: [], throughSeq: 0 });
+  await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "basic" }, present: [], state: null, entries: [], throughSeq: 0 });
   check("the client is not joined after a cut-less snapshot", net.joined === false, `joined=${net.joined}`);
   check("…and says so: status 'rejected', not 'live'", net.status === "rejected", `status=${net.status}`);
 }

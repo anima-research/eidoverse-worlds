@@ -14,8 +14,8 @@
 // libvips" are different claims, and only the second is the fix. Case 4: a nested copy that fails to import never
 // falls back to the bare specifier.
 
-import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, dirname, relative, sep } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
 import { optimizeGlb } from "../../server/optimize.ts";
 import { suite } from "../gate/suite.ts";
@@ -244,5 +244,24 @@ if (typeof (OPT as any).pickSharp !== "function") {
     `load() was handed: ${bare.join(", ")}, from=${picked.from}`);
 }
 
+
+// Case 5, the same rule for every other process that runs optimize.ts: a test or tool that imports it and then imports
+// sharp by its bare specifier loads the second libvips itself (a static scan; this file's own fallback above is for a tree
+// from before getSharp, and is exempt).
+{
+  const ROOT = join(import.meta.dir, "../..");
+  const files: string[] = [];
+  const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) {
+    if (e.name === "node_modules" || e.name.startsWith(".")) continue;
+    const f = join(d, e.name);
+    if (e.isDirectory()) walk(f); else if (/\.(ts|mjs|js)$/.test(e.name)) files.push(f);
+  } };
+  for (const d of ["server", "test", "tools", "mcpl"]) walk(join(ROOT, d));
+  const bad = files.filter((f) => f !== import.meta.path).filter((f) => {
+    const t = readFileSync(f, "utf8");
+    return /["'][./]*(server\/)?optimize\.ts["']/.test(t) && /(from\s*|import\(\s*)["']sharp["']/.test(t);
+  }).map((f) => relative(ROOT, f).split(sep).join("/"));
+  check("no file that imports optimize.ts imports sharp by its bare specifier (getSharp() instead)", bad.length === 0, bad.join(", "));
+}
 
 done();

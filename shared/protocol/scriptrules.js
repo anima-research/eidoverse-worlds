@@ -5,10 +5,10 @@
 //   hygiene  refusals at install that teach: Trojan Source, code hidden past column 1000, a BOM.
 //   seedOf   the activation's seed = H(world ‖ act seq ‖ entity/script key): what Math.random runs from.
 //   elide    PROTOCOL §3d: dropping no-op writes in a SCRIPT batch is a stated rule, not free authority practice,
-//            because an audit re-run must drop exactly the same writes. In order, against the batch so far, by JCS.
+//            because an audit re-run must drop exactly the same writes. In order, against the batch so far, by JCS of the value as the fold stores it.
 //   PARAM_NAME a `params` key: a number a script writes (world.param) for something else to read (a seat pose
 //            blends by the signal `param.<name>`).
-import { cowState, applyCow, jcs } from "./fold.js";
+import { cowState, applyCow, foldedValue, jcs } from "./fold.js";
 import { sha256 } from "./hash.js";
 
 export const LANG = "js";
@@ -54,7 +54,7 @@ export const seedOf = (worldId, actSeq, key) => sha256(`${worldId}|${actSeq}|${k
 export function elide(st, ops) {
   const s = cowState(st); const out = [];
   for (const o of ops) { const e = s.entities[o.id];
-    if (o.op === "set" && "value" in o && e && o.comp in e.c && jcs(e.c[o.comp]) === jcs(o.value)) continue;
+    if (o.op === "set" && "value" in o && e && o.comp in e.c && jcs(e.c[o.comp]) === jcs(foldedValue(o.id, o.comp, o.value))) continue;   // as the fold will store it
     if (o.op === "delete" && (!e || (o.comp !== undefined && !(o.comp in e.c)))) continue;
     out.push(o); try { applyCow(s, [o]); } catch { } }
   return out;
