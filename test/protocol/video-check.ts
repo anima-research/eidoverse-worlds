@@ -324,6 +324,15 @@ const cases: Case[] = [
       const spec = CS?.COMPONENTS?.video?.ranges ?? {};
       return { max, spec: { near: spec.near?.max, radius: spec.radius?.max }, clamp: V?.normalizeVideo?.({ source: "solstice", radius: 150 })?.video?.radius }; },
     good: (o) => o.max.near === o.spec.near && o.max.radius === o.spec.radius && o.spec.radius === 100 && o.clamp === o.spec.radius },
+  { id: "M14", what: "Add Component › Video asks which admitted source, from the sequencer's state frame, and the pick adds it; with none admitted it says so (Hesperus, #332 in-shape 3)", run() {
+      const ent = { model: "crate", pos: [0, 0, 0] };
+      V.applyStateFrame?.({ states: [], admitted: ["solstice", "movie-night"] });
+      const ask = ES?.addOps?.(ent, "thing", "Video");
+      const pick = ES?.addOps?.(ent, "thing", "Video", "movie-night");
+      V.applyStateFrame?.({ states: [], admitted: [] });
+      const none = ES?.addOps?.(ent, "thing", "Video");
+      return { ask: { ops: ask?.ops?.length, options: ask?.choice?.options?.map((o) => o.v) }, pick: pick?.ops?.[0]?.value?.source ?? pick?.ops?.[0]?.data?.source ?? JSON.stringify(pick?.ops?.[0] ?? null).match(/movie-night/)?.[0], none: none?.errors?.[0] ?? null, noneChoice: !!none?.choice }; },
+    good: (o) => o.ask.ops === 0 && o.ask.options?.join() === "solstice,movie-night" && o.pick === "movie-night" && /VIDEO_SOURCES|admits no/.test(o.none ?? "") && !o.noneChoice },
   { id: "B1", what: "the registry: a credential inside a URL, a bad id, an api without a path, a non-http WHEP are dropped by id; a good entry is admitted", run() {
       const { sources, dropped } = VS.parseRegistry?.({ sources: { solstice: { whep: `${APP}/screen/whep`, api: APP, path: "screen" },
         "creds-in-url": { whep: "http://user:pw@host/screen/whep" }, "Bad.Id": { whep: `${APP}/x/whep` }, "no-path": { whep: `${APP}/x/whep`, api: APP }, "rtmp-src": { whep: "rtmp://host/screen" } } }) ?? {};
