@@ -7,12 +7,12 @@
 import { PNG } from "pngjs";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
-import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { beyondGpuNoise, GPU_GONE_EXPR } from "../harness/gpu-noise.ts";
 
 const WORLD = "water-cross";
 const bench = await scratchBench("water-cross", { worlds: [WORLD] });
 const { cdp, evalJson, BASE } = bench;
-const { check, tally } = mkCheck();
+const { check, na, tally } = mkCheck();
 const errors: string[] = [];
 bench.cws.addEventListener("message", (ev) => {
   const m = JSON.parse(String(ev.data));
@@ -54,6 +54,8 @@ try {
   await until("the world hydrated", () => js("return (await import('/lib/state.js')).state.hydrated;"), { ms: 15000 });
   await js(`(await import('/lib/world.js')).applyTerrainState({ seed: 7, size: 120, amplitude: 0, features: [{ type: 'hill', x: ${LAKE.x}, z: ${LAKE.z}, radius: 18, height: -8 }], water: { level: 0 } }); return true;`);
   await until("the lake's level is 0", () => js("return (await import('/lib/water.js')).waterLevel() === 0;"), { ms: 15000 });
+  // the device before the suite's own code (WP7/WP8's n/a needs it dead here AND before WP7, as clone-discard's preDead)
+  const gone0 = (await evalJson(GPU_GONE_EXPR).catch(() => false)) === true;
   // the camera pinned wherever a phase puts it (the client's own frame keeps running); each pipeline put down to its asker
   const setup = await js(`const core = await import('/lib/core.js'), { camera, renderer, THREE } = core, g = globalThis;
     g.__pin = null; const pin = () => { if (g.__pin) { camera.position.copy(g.__pin.P); camera.quaternion.copy(g.__pin.Q); } };
@@ -136,6 +138,84 @@ try {
     : "WP5 the sky's fog still reaches above the water (a dense red fog paints the view down red)", wp5 !== "fail", JSON.stringify({ verdict: wp5, ...wp5ev }));
   // a not-observable WP5 passes, so the gate would drop its row: an OPTIONAL line is what the gate's tally and receipt keep
   if (wp5 === "n/a") console.log(`OPTIONAL wp5-fog: colour observation N/A on ${JSON.stringify(wp5ev.adapter)} (water-cross ran and its other rows are required passes; only WP5 can't see colour here: fallback adapter, reference near-black): red ${JSON.stringify(redMean)}, ref ${JSON.stringify(refMean)}, settled ${!!shotSettled}`);
+  // WP7, last because it takes the page over (from fog-mask-check, 12-06): the GPU fog keeps zone.js fogSlots' combine
+  // law (zone-water-check holds it on the CPU), read through a white plane 20 m off at y 50, clear of the lake's fog.
+  // n/a only on win32 WebGPU with the device dead at setup and still before WP7 (the runner's loss: gpu-noise.ts)
+  const pre7 = { goneAtSetup: gone0, gone: (await evalJson(GPU_GONE_EXPR).catch(() => false)) === true, backend: setup.backend, platform: process.platform };
+  if (pre7.goneAtSetup && pre7.gone && pre7.platform === "win32" && pre7.backend === "webgpu") {
+    na("WP7 the GPU fog keeps the combine law", `no live device to draw on: ${JSON.stringify(pre7)}`);
+    na("WP8 the mask's bit test is right for every mask and bit", `no live device to draw on: ${JSON.stringify(pre7)}`);
+    console.log(`OPTIONAL wp7-fog-mask: WP7 and WP8 not observable on ${process.platform}: the headless WebGPU device was gone before WP7 (${JSON.stringify(pre7)}); it runs where a device stays up (Linux/macOS WebGL 2, a host with a GPU)`);
+  } else {
+  const fm = await js(`const T0 = performance.now(), errors = []; const oe = console.error; console.error = (...a) => { errors.push(a.map(String).join(' ').slice(0, 300)); oe(...a); };
+    globalThis.__pin = null;   // the phases' pinned camera lets go
+    const st = await import('/lib/state.js'), { THREE, scene, camera, renderer } = await import('/lib/core.js');
+    const w = await import('/lib/realize/watervolumes.js'); w.setWaterObjects(() => new Map());
+    for (const o of scene.children) o.visible = false;
+    const Y = 50, rec = (pos, comps) => ({ pos, q: [0,0,0,1], scale: 1, ...comps });
+    const view = (pockets) => ({ ...st.state.st, water: null, entities: { sea: rec([0,Y,0], { zone: { shape: 'box', size: [100,10,100] }, water: { attenuationColor: [Math.exp(-.1),Math.exp(-.1),Math.exp(-.1)], attenuationDistance: 1, scatterColor: [0,0,0] } }), ...pockets } });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(10,10), new THREE.MeshBasicNodeMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    mesh.position.set(0,Y,10); scene.add(mesh); camera.position.set(0,Y,-10); camera.lookAt(0,Y,10); camera.updateMatrixWorld();
+    const rt = new THREE.RenderTarget(32,32); rt.texture.colorSpace = THREE.LinearSRGBColorSpace; const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
+    const room = (prio, bodies) => rec([0,Y,0], { zone: { shape: 'box', size: [4,4,4], priority: prio }, 'water-exclusion': bodies ? { bodies } : {} });
+    const { renderAside } = await import('/lib/render/render.js'), px = [];
+    // a pixel is read only from a render that drew the plane (a real GPU skips a draw whose program is still linking:
+    // commit 21aa39125); 30 tries a frame apart, tries 0 = never drawn
+    const be = renderer.backend, ownDraw = Object.prototype.hasOwnProperty.call(be, 'draw'), draw0 = be.draw; let drew = null;
+    be.draw = function (ro, info) { if (drew && ro.object === mesh) drew.n++; return draw0.call(this, ro, info); };
+    const tries = [], airAt = [];
+    // the air fog under the water's is the sky's, rewritten each frame: held for the five configs as WP5 holds it, and the
+    // row requires that the hold held (one air fog at all five)
+    const HELD = ${HELD}, f = scene.fog, keep = { d: f.density };
+    for (const k of HELD) f.color[k] = function () { return this; };
+    Object.defineProperty(f, 'density', { configurable: true, get: () => keep.d, set() {} });
+    // [no pocket, priority 0 (= the body's), priority -1, naming another body, naming the body]. rt is bound only
+    // synchronously: a page frame unbinds a target left bound across compileAsync's await (render.js renderWorld)
+    try {
+    for (const pockets of [{}, { room: room(0) }, { room: room(-1) }, { room: room(5, ['elsewhere']) }, { room: room(5, ['sea']) }]) {
+      st.applyView(view(pockets)); w.updateWater();
+      renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); await compiled;
+      let n = 0;
+      for (let t = 1; t <= 30; t++) {
+        drew = { n: 0 }; renderAside(scene, camera, rt); const hit = drew.n > 0; drew = null;
+        if (hit) { n = t; break; }
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      tries.push(n); airAt.push(f.color.getHexString() + '/' + f.density); px.push(n ? [...(await renderer.readRenderTargetPixelsAsync(rt, 16, 16, 1, 1))] : [null]);
+    }
+    } finally { if (ownDraw) be.draw = draw0; else delete be.draw; for (const k of HELD) delete f.color[k]; delete f.density; f.density = keep.d; }
+    renderer.toneMapping = tm; console.error = oe;
+    const g = globalThis, gone = !!(g.__gpuLost?.fired || renderer._isDeviceLost);
+    return { ms: Math.round(performance.now() - T0), px: px.map((p) => p[0]), tries, airAt, gone, errors, debug: w.waterDebug(), backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu' };`);
+  { const [fog, at, below, other, named] = fm.px;
+    check("WP7 the GPU fog keeps the combine law (zone.js fogSlots' masks): a pocket at the body's priority clears its fog; one below it, or naming another body, doesn't; one naming the body does",
+      fm.errors.length === 0 && fm.debug.waters === 1 && !fm.gone && fm.tries.every((t: number) => t > 0) && new Set(fm.airAt).size === 1 && fog > 0 && at > fog && below === fog && other === fog && named === at,
+      JSON.stringify({ backend: fm.backend, ms: fm.ms, fog, cleared: at, below, otherBody: other, named, tries: fm.tries, airFog: fm.airAt, gone: fm.gone, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
+  // WP8 the fog's mask bit test (watervolumes.js clears, which WP7's fog and dryAt use) on this GPU, for every mask fogSlots
+  // can make (MAX_WATER + 1 bits) and every bit: WP7's one body reads bit 1 alone. One render, a pixel per case: x = mask × bits + bit
+  const b8 = await js(`const T0 = performance.now(), { THREE, TSL, renderer } = await import('/lib/core.js'), { renderAside } = await import('/lib/render/render.js');
+    const { clears } = await import('/lib/realize/watervolumes.js'), { MAX_WATER } = await import('/shared/water.js');
+    const { int, float, select, screenCoordinate, vec4 } = TSL, BITS = MAX_WATER + 1, MASKS = 1 << BITS, W = MASKS * BITS;
+    const k = int(screenCoordinate.x), hit = select(clears(float(k.div(int(BITS))), k.mod(int(BITS))), float(1), float(0));
+    const mat = new THREE.MeshBasicNodeMaterial(); mat.colorNode = vec4(hit, 0, 0, 1);
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), sc = new THREE.Scene(); sc.add(quad);
+    const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2); cam.position.z = 1; cam.updateMatrixWorld();
+    const rt = new THREE.RenderTarget(W, 1); rt.texture.colorSpace = THREE.LinearSRGBColorSpace; const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
+    const be = renderer.backend, ownDraw = Object.prototype.hasOwnProperty.call(be, 'draw'), draw0 = be.draw; let drew = null, tries = 0;
+    be.draw = function (ro, info) { if (drew && ro.object === quad) drew.n++; return draw0.call(this, ro, info); };
+    try {
+      renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(sc, cam); renderer.setRenderTarget(null); await compiled;
+      for (let t = 1; t <= 30; t++) { drew = { n: 0 }; renderAside(sc, cam, rt); const hitNow = drew.n > 0; drew = null; if (hitNow) { tries = t; break; } await new Promise((r) => requestAnimationFrame(r)); }
+    } finally { if (ownDraw) be.draw = draw0; else delete be.draw; renderer.toneMapping = tm; }
+    const px = tries ? [...(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, 1))] : [];
+    const wrong = [];
+    for (let k = 0; k < W; k++) { const b = k % BITS, m = Math.floor(k / BITS), red = px[k * 4];   // a pixel the read lacks is wrong
+      if (red === undefined || (red > 127) !== (((m >> b) & 1) === 1)) wrong.push({ mask: m, bit: b, red }); }
+    return { ms: Math.round(performance.now() - T0), cases: W, bytes: px.length, tries, wrong: wrong.length, first: wrong.slice(0, 4), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
+  check("WP8 the mask's bit test is right for every mask and bit (watervolumes.js clears): every fogSlots mask, every bit",
+    b8.tries > 0 && !b8.gone && b8.wrong === 0, JSON.stringify(b8));
+  }
+  // read last, so an exception thrown while WP7/WP8 held the page counts too
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errors, evalJson); gpuNote = note;   // GPU noise dropped only once the device is gone (gpu-noise.ts)
   check("WP6 no page errors", real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 4) }));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }

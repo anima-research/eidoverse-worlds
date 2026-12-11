@@ -16,7 +16,7 @@ import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow, obje
 import { isSocketC } from "./sockets.js";
 import { madeBy, roleOf } from "./rights.js";
 import { inboxPush } from "./bodyconsent.js";
-import { buildCreateFrom } from "./blueprints.js";
+import { buildCreateFrom, checkAtObject } from "./blueprints.js";
 import { heldEvent } from "./scriptrun.js";
 import { clearOccupant, occupantOf, vacateAt, vacateWhy } from "./occupants.js";
 import { buildEpoch, refuseForeign } from "./physics.js";
@@ -186,10 +186,8 @@ function createAt(a, comps) {
   const nums = (v, n) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
   if (nums(at, 2)) return [at[0], at[1]];
   if (nums(at, 3)) { comps.transform = { ...(comps.transform ?? {}), pos: [...at] }; return null; }
-  const keys = at && typeof at === "object" && !Array.isArray(at) ? Object.keys(at) : null;
-  if (!keys?.length || keys.some((k) => !["pos", "yaw", "q", "scale"].includes(k)) || (at.pos !== undefined && !nums(at.pos, 3))
-    || (at.yaw !== undefined && !Number.isFinite(at.yaw)) || (at.yaw !== undefined && at.q !== undefined))
-    refuse("shape", `create's at is a point or {pos, yaw}: got ${JSON.stringify(at).slice(0, 80)}`, AT_FIX);
+  if (!at || typeof at !== "object" || Array.isArray(at)) refuse("shape", `create's at is a point or {pos, yaw}: got ${JSON.stringify(at)?.slice(0, 80)}`, AT_FIX);
+  checkAtObject(at, AT_FIX);
   comps.transform = { ...(comps.transform ?? {}), ...at }; return null;
 }
 function buildCreate(ctx, a) {

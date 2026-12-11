@@ -1,6 +1,8 @@
-// Roaming renderers, end to end, in a real browser.
-//   SHOT=path.png bun test/client/roaming-renderer-check.ts          (owns a scratch server with both worlds founded)
-//   LOBBY=<w> WORLD=<w> JOIN_KEY=<k> AGENT_TOKEN=<t> bun test/client/roaming-renderer-check.ts http://host:port   (a running server:
+// Roaming renderers, end to end, in a real browser. A lab, an operator's check (docs/operator/REMOTE-SCREENSHOTS.md): it
+// needs a GPU, so a GPU-less host fails it at the first screenshot ("GPU lost: no frame to capture"); green on 12-06 on a
+// Windows GPU host. The broker and the watchdog's verdict are gated (screenshots, render-health).
+//   SHOT=path.png bun test/labs/roaming-renderer.lab.ts          (owns a scratch server with both worlds founded)
+//   LOBBY=<w> WORLD=<w> JOIN_KEY=<k> AGENT_TOKEN=<t> bun test/labs/roaming-renderer.lab.ts http://host:port   (a running server:
 //   both worlds founded by its operator, WORLD owned by the agent the token enrols, which must be `builder-agent` (the
 //   name /snap follows); joining never founds one. It leaves its four crates in WORLD: use a scratch world)
 // A roaming renderer page waits in a lobby world; an "agent" then joins another world alone and builds there (several
