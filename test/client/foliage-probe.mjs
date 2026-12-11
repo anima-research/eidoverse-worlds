@@ -68,7 +68,15 @@ try {
     const stage = new THREE.Scene(), key = new THREE.DirectionalLight(0xffffff, 2);
     key.position.set(1, 2, 3); stage.add(new THREE.AmbientLight(0xffffff, 0.5), key, key.target);
     // n whole world frames from now: the frame loop's own count goes up once all its systems, 'render' included, have run
-    const worldFrames = async (n) => { const f0 = globalThis.__perf.frameNo; while (globalThis.__perf.frameNo < f0 + n) await new Promise((f) => requestAnimationFrame(f)); };
+    // (?? 0, as xr.js does: a count that never moves then ends the wait red, after n + 120 animation frames, never at once)
+    const frameNo = () => globalThis.__perf?.frameNo ?? 0;
+    const worldFrames = async (n) => {
+      const f0 = frameNo();
+      for (let k = 0; frameNo() < f0 + n; k++) {
+        if (k > n + 120) throw new Error(`worldFrames(${n}): the frame loop's count (perf.frameNo) moved ${frameNo() - f0} in ${k} animation frames`);
+        await new Promise((f) => requestAnimationFrame(f));
+      }
+    };
     // a shot is read only from a render that drew every canopy mesh in view (a real GPU skips a draw whose program is still
     // linking: commit 21aa39125); 20 tries or 10 s, a frame apart. tries 0 = never complete, and `missing` names what never drew
     const be = renderer.backend, draw0 = be.draw; let drew = null;
