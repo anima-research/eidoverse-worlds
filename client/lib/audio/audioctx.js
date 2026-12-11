@@ -18,5 +18,8 @@ export function audioContext() {
 
 export function __resetForTest() { ctx = null; }
 
+/** The page's context if one has been made, else null: for code that must not create one. */
+export const existingAudioContext = () => ctx;
+
 /** Has one been made yet? (Probes: do not CREATE one just to look at it.) */
 export const audioContextState = () => ctx?.state ?? 'none';

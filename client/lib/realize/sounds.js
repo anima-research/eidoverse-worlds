@@ -36,7 +36,7 @@
 import { THREE, camera } from '../core.js';
 import { bus, CONFIG } from '../base.js';
 import { entities, bags, bagOf } from '../world.js';
-import { audioContext } from '../audio/audioctx.js';
+import { audioContext, existingAudioContext } from '../audio/audioctx.js';
 import { serverNow } from '../serverclock.js';
 import { playWhenAllowed } from '../audio/audiounlock.js';
 import { volumeFor } from '../audio/voiceconsent.js';
@@ -163,8 +163,8 @@ function applyFrom(id, data) {
 /** Every other frame (main.js): the distance gain (silent at radius), the VOICES loudest heard, panners follow their
  *  entities, the listener follows the camera. */
 export function tickSounds() {
-  if (!playing.size) return;
-  const ctx = audioContext();
+  const ctx = playing.size ? audioContext() : existingAudioContext();
+  if (!ctx) return;
   const L = ctx.listener;
   camera.getWorldPosition(_me); camera.getWorldDirection(_fwd); _up.set(0, 1, 0).applyQuaternion(camera.quaternion);
   if (L.positionX) {
@@ -172,6 +172,7 @@ export function tickSounds() {
     L.forwardX.value = _fwd.x; L.forwardY.value = _fwd.y; L.forwardZ.value = _fwd.z;
     L.upX.value = _up.x; L.upY.value = _up.y; L.upZ.value = _up.z;
   } else { L.setPosition(_me.x, _me.y, _me.z); L.setOrientation(_fwd.x, _fwd.y, _fwd.z, _up.x, _up.y, _up.z); }
+  if (!playing.size) return;
   const want = [];
   for (const h of playing.values()) {
     const root = entities.get(h.id);
