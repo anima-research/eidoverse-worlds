@@ -35,6 +35,12 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["nothing is admitted until the server says (fail closed)", "shared/video.js", "export const isAdmittedSource = (id) => typeof id === 'string' && ADMITTED.has(id);", "export const isAdmittedSource = (id) => typeof id === 'string' && (ADMITTED.size === 0 || ADMITTED.has(id));", ["M3"]],
   ["a source is an id, never a URL", "shared/video.js", "if (/^[a-z][a-z0-9+.-]*:/i.test(id) || id.includes('/') || id.includes('.')) return", "if (false) return", ["M1"]],
   ["the inspector's sliders stop at the spec's caps", "shared/video.js", "export const VIDEO_MAX_RADIUS = 100;", "export const VIDEO_MAX_RADIUS = 200;", ["M13"]],
+  ["spatial off tapers as sound's does", "shared/video.js", "v.spatial === false ? evenGainAt(d, radius) : gainAt", "v.spatial === false ? (d >= 0 && d < radius ? 1 : 0) : gainAt", ["M15"]],
+  ["the offer doesn't follow a redirect", "server/videosources.ts", "body: msg.sdp, redirect: \"error\", signal", "body: msg.sdp, signal", ["B15"]],
+  ["the state poll doesn't follow a redirect", "server/videosources.ts", "authorization: basic(s)! } : {}, redirect: \"error\", signal", "authorization: basic(s)! } : {}, signal", ["B15"]],
+  ["a session's DELETE doesn't follow a redirect", "server/videosources.ts", "headers: s.auth ? { authorization: s.auth } : {}, redirect: \"error\", signal", "headers: s.auth ? { authorization: s.auth } : {}, signal", ["B16"]],
+  ["an answer past SDP_MAX is refused", "server/videosources.ts", "  if (capped === null) {", "  if (false) {", ["B15"]],
+  ["a state reply past STATE_MAX is ignored", "server/videosources.ts", "const text = await readCapped(r, STATE_MAX); if (text === null) return;", "const text = await r.text();", ["B16"]],
   ["the id grammar", "shared/video.js", "export const VIDEO_SOURCE_ID = /^[a-z][a-z0-9-]{0,39}$/;", "export const VIDEO_SOURCE_ID = /^.+$/;", ["M1", "B1"]],
   ["a stale observation reads as unknown", "shared/video.js", "if (age > SOURCE_STATE_FRESH_MS) return { state: 'unknown', ageS };", "", ["M5"]],
   ["look judges freshness on the clock the observation was stamped on", "shared/says.js", "describeVideo(c.video, sourceStateOf(c.video.source), Date.now())", "describeVideo(c.video, sourceStateOf(c.video.source), Number.isFinite(now) ? now : Date.now())", ["M5"]],
@@ -151,7 +157,7 @@ const sayLines = (s: any, id: string) => (s.call("olive", "look", {}).things ?? 
 const admit = (ids: string[]) => V.admitVideoSources?.(ids);
 
 // ---- a fake appliance: WHEP (POST → 201 + Location; DELETE) and mediamtx's paths API, recording every request ----
-const FAKE = { redirect: false, log: [] as any[], paths: {} as Record<string, any>, whepStatus: 201, apiDown: false, delays: [] as number[], deleteDelay: 0, answer: null as null | { location?: string | null; body?: string }, deleteHold: null as null | Promise<void>, postHold: null as null | Promise<void> };
+const FAKE = { redirect: false, redirectDelete: false, log: [] as any[], paths: {} as Record<string, any>, whepStatus: 201, apiDown: false, delays: [] as number[], deleteDelay: 0, answer: null as null | { location?: string | null; body?: string }, deleteHold: null as null | Promise<void>, postHold: null as null | Promise<void> };
 const fake = Bun.serve({ port: 0, async fetch(req) {
   const u = new URL(req.url); const body = req.method === "POST" ? await req.text() : "";
   FAKE.log.push({ method: req.method, path: u.pathname, auth: req.headers.get("authorization"), body });
@@ -165,6 +171,7 @@ const fake = Bun.serve({ port: 0, async fetch(req) {
     const location = FAKE.answer && "location" in FAKE.answer ? FAKE.answer.location : `${u.pathname.replace(/whep$/, "")}whep/session-${FAKE.log.length}`;
     return new Response(FAKE.answer?.body ?? "v=0\r\nanswer-for:" + body.slice(0, 20), { status: 201, headers: location == null ? {} : { location } });
   }
+  if (req.method === "DELETE" && FAKE.redirectDelete) return new Response(null, { status: 307, headers: { location: `http://127.0.0.1:${foreignServer.port}${u.pathname}` } });
   if (req.method === "DELETE") { if (FAKE.deleteHold) await FAKE.deleteHold; if (FAKE.deleteDelay) await pause("a slow appliance DELETE", FAKE.deleteDelay); return new Response(null, { status: 200 }); }
   return new Response("?", { status: 400 });
 } });
@@ -518,6 +525,18 @@ const cases: Case[] = [
       const big = await VS.offer?.(c2, { id: "screen", sdp: "v=0 o" }, 23e9); await tick(); FAKE.answer = null;
       return { redirected: { type: redirected?.type, code: redirected?.code }, foreign, big: { type: big?.type, code: big?.code, why: big?.why, sdpLen: big?.sdp?.length ?? 0 }, closed: FAKE.log.filter((x) => x.method === "DELETE").length, held: VS.sessionCount?.(c2) }; },
     good: (o) => o.redirected.type === "video-error" && o.foreign.length === 0 && o.big.type === "video-error" && o.big.code === "refused" && /larger/.test(o.big.why ?? "") && o.big.sdpLen === 0 && o.closed === 1 && o.held === 0 },
+  { id: "B16", what: "a session's DELETE that redirects isn't followed, and a state reply past STATE_MAX is ignored (the source isn't called live from it)", async run() {
+      install(REG()); FAKE.whepStatus = 201; FAKE.answer = null; FAKE.delays = []; FAKE.deleteDelay = 0; FOREIGN.log = [];
+      const { c } = viewer(fakeWorld({ source: "solstice" }));
+      const ok = await VS.offer?.(c, { id: "screen", sdp: "v=0 o" }, 25e9);
+      FAKE.redirectDelete = true; await VS.close?.(c, { session: ok?.session }); await tick(); FAKE.redirectDelete = false;
+      const foreignDeletes = FOREIGN.log.filter((x) => x.method === "DELETE").length;
+      const st = () => V.sourceStateOf?.("solstice")?.state ?? null;
+      V.forgetSourceState?.("solstice"); FAKE.paths = { screen: { ready: true, bytesReceived: 100 } }; await VS.observeAll?.();
+      FAKE.paths = { screen: { ready: true, bytesReceived: 200, pad: "x".repeat((VS.STATE_MAX ?? 65536) + 1) } }; await VS.observeAll?.(); const big = st();
+      FAKE.paths = { screen: { ready: true, bytesReceived: 300 } }; await VS.observeAll?.(); const after = st(); FAKE.paths = {};
+      return { offered: ok?.type, foreignDeletes, big, after }; },
+    good: (o) => o.offered === "video-answer" && o.foreignDeletes === 0 && o.big !== "live" && o.after === "live" },
   { id: "B7", what: "what a world is told: each admitted source's state with its AGE (ms), never a timestamp, never an endpoint", run() {
       install(REG()); const now = 7e12; V.noteSourceState?.("solstice", { state: "live", at: now - 2500 });
       const f = VS.stateFrame?.(now); return { f, s: JSON.stringify(f) }; },
