@@ -3,7 +3,7 @@ import { avatarMounts } from './player/mounts.js';
 import { hydrate as shadowHydrate, reset as shadowReset, state as shadowState, applyView } from './state.js';
 import { hear } from '../../shared/chatwindow.js';
 import { refusalText } from '../../shared/protocol/refusal.js';
-import { helloOf, refusalWords } from '../../shared/protocol/hello.js';
+import { helloOf, refusalWords, NEWER_ENGINE } from '../../shared/protocol/hello.js';
 import { pending, P } from './render/scheduler.js';
 import { wingFoldPresence } from '../../shared/wingpresence.js';
 import { presenceWire, voiceWire, bodyWire, floorStillUnder } from '../../shared/presencewire.js';
@@ -720,7 +720,9 @@ async function handle(msg, at) {
       break;
 
     case 'typing':
-      if (msg.id !== net.myId) {
+      // 'off' takes a cue down at once (voicemouths.js's 🎙); anything else is a typing cue, held for 4 s
+      if (msg.id !== net.myId && msg.state === 'off') remotes.get(msg.id)?.avatar?.setTyping(null);
+      else if (msg.id !== net.myId) {
         noteTyping(msg.id);
         remotes.get(msg.id)?.avatar?.setTyping(msg.state);
       }
@@ -908,9 +910,10 @@ async function onSnapshot(msg) {
   if (!replica.adopt(msg)) {
     report('snapshot', new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this page reads another`));
     net.joined = false; net.status = 'rejected'; bus.emit('net', net); failSays();
-    toast(`this world's log is a version this page doesn't read (${msg.dialect} v${msg.v}): nothing will load — reload once the page is updated`, 'warn', 60000);
+    toast(`${NEWER_ENGINE}\n(it speaks ${msg.dialect} v${msg.v}, which this page doesn't read)`, 'warn', 60000);
     return;
   }
+  net.requires = Array.isArray(msg.requires) ? msg.requires : [];   // the features this world declares (shared/protocol/features.js)
   bus.emit('my-acts', msg.mine ?? []); bus.emit('snapshot-adopted'); bus.emit('holds', msg.holds ?? {});
   shadowHydrate(replica.view(msg.chat), typeof msg.throughSeq === 'number' ? msg.throughSeq : -1);
   rememberWorld();

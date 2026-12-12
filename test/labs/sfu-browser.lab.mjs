@@ -67,7 +67,7 @@ const mk = async (name) => {
   // 🔴 THERE IS A FRONT DOOR. main.js calls start() ONLY from openDoor's
   // onEnter (client/lib/ui/ui-door.js, button #d-go) — a probe that merely
   // LOADS the url sits at the panel forever while the HUD paints behind the
-  // overlay. Click through like a visitor.
+  // overlay. Click through like a participant.
   await pg.waitForSelector('#d-go', { timeout: 20000 }).catch(() => {});
   const nameField = await pg.$('#d-name');
   if (nameField) await nameField.fill(name).catch(() => {});

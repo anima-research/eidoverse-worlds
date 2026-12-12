@@ -111,7 +111,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
         ? dispatch(world, follow, view, engine, frame, target, Math.max(arrivalTimeoutMs, timeoutMs), at, deadline, signal)
         : { ok: false as const, err: doorOf(world) === "invite-only"
             ? `"${world.name}" is invite-only and no roaming renderer holding the renderers' credential is free, so no screenshot can be taken there now`
-            : `${noRenderer(world, "auto")}, and no roaming renderer could come`, status: 503 });
+            : noRenderer(world, engine), status: 503 });
     }
     return dispatch(world, follow, view, engine, frame, target, timeoutMs, at, deadline, signal);
   }

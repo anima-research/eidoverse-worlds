@@ -1,10 +1,10 @@
 import * as OP from '../../../shared/requests.js';
 import { worldHistoryRows, historyView, HISTORY_MODES, mergeHistory } from './historyrows.js';
 import { creditLine } from '../../../shared/libcredits.js';
-import { THREE, scene } from '../core.js';
+import { THREE } from '../core.js';
 import { bus, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
-import { entities, bagOf, avatarMounts } from '../world.js';
+import { entities, bagOf, avatarMounts, drawnModelOf, objectNameOf } from '../world.js';
 import { compEntries, compKeys } from '../../../shared/protocol/view.js';
 import { requestDebug, sendRequest, replica, net } from '../net.js';
 import { flashHint, html } from '../ui/ui.js';
@@ -136,7 +136,6 @@ const ONLY = {
 try { Object.assign(hopts, JSON.parse(localStorage.getItem('ew.hierarchy.view') ?? '{}')); } catch { }
 const saveHopts = () => { try { localStorage.setItem('ew.hierarchy.view', JSON.stringify(hopts)); } catch { } };
 
-const outlines = new Map();
 function fieldByKey(fields, action) { return (fields ?? []).find((f) => f.k === action); }
 function completeRefPick(targetId) {
   if (!armingRef || !targetId || String(targetId).startsWith(OCC_ROW)) return false;
@@ -169,17 +168,6 @@ function extendSelection(id) {
   if (!entities.get(id)) return;
   Sel.toggle(id);
 }
-function syncOutlines() {
-  const extra = new Set(selection().slice(1));
-  for (const [id, h] of outlines) if (!extra.has(id)) { scene.remove(h); h.dispose?.(); outlines.delete(id); }
-  for (const id of extra) {
-    const obj = entities.get(id); if (!obj) continue;
-    let h = outlines.get(id);
-    if (!h) { h = new THREE.BoxHelper(obj, 0x8fe8c8); h.material.transparent = true; h.material.opacity = 0.55; scene.add(h); outlines.set(id, h); }
-    else h.setFromObject(obj);
-  }
-}
-
 let behaviors = [];
 const unbindOps = (id) => { const s = String(id); const i = s.indexOf('/');
   return s.startsWith('imported-behavior:') ? [OP.unset('@world', s)] : i > 0 ? [OP.unset(s.slice(0, i), `script:${s.slice(i + 1)}`)] : []; };
@@ -225,7 +213,7 @@ function hierarchyFields() {
     for (const k of all) { const key = `${world[k]?.parent?.to ?? ''}\u0000${shownName(k).trim().toLowerCase()}`; groups.set(key, (groups.get(key) ?? 0) + 1); }
     return (id) => (groups.get(`${world[id]?.parent?.to ?? ''}\u0000${shownName(id).trim().toLowerCase()}`) > 1 ? `#${handleOf(id, all)}` : null); })();
   const only = ONLY[hopts.only]?.test ?? null;
-  const textHit = (id) => [id, world[id]?.label ?? '', world[id]?.model ?? '', world[id]?.model != null ? modelName(world[id].model) : '', kindHint(world[id]), ...Object.keys(recordComponents(world[id]))].join(' ').toLowerCase().includes(q);
+  const textHit = (id) => { const m = drawnModelOf(id); return [id, world[id]?.label ?? '', m ?? '', m != null ? modelName(m) : '', kindHint(world[id]), ...Object.keys(recordComponents(world[id]))].join(' ').toLowerCase().includes(q); };
   const matches = q || only ? (id) => (!q || textHit(id)) && (!only || only(id, world)) : null;
   const underOk = (id) => !only || only(id, world);
   const occupantsOf = (id) => (occupants.get(id) ?? []).map((r) => ({ id: `${OCC_ROW}${r}`, match: (q ? r.toLowerCase().includes(q) : !only) && underOk(id) }));
@@ -418,6 +406,7 @@ function resetTransform(what) {
 
 let painted = [];
 let gesture = null;
+function endPoseScrub() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
 
 function drivenBy(id, obj) {
   if (obj?.userData?.mountedTo) return null;
@@ -630,8 +619,8 @@ function inspectorFields() {
     if (id !== WORLD_ID) { const at = adds.findIndex((r) => r.vrOnly && r.t === 'group'); adds.splice(at < 0 ? adds.length : at, 0, { t: 'btn', k: 'newscript', label: 'Add Script…', icon: 'scrollText', cls: 'sp-add', deskOnly: true, unfold: true, bar: true, disabled: !mayScript(),
       hint: mayScript() ? 'write a script that runs when someone uses this, or on a timer' : 'making scripts needs the scripts switch (the owner gives it)' }); }
     pushCards(f, schema, id, { locked, afterTransform: adds, away });
-    const lc = lastChange(id);
-    if (lc) f.push({ t: 'btn', k: 'history', label: `last change: ${lc} — History ›`, hint: 'the most recent change to this thing, from the world log. History lists them all, newest first; each card\'s tooltip says who last set it' });
+    const lc = lastChange(id);   // unfold: on a thing whose only card is Transform, the folded Add Component group comes right before it
+    if (lc) f.push({ t: 'btn', k: 'history', unfold: true, label: `last change: ${lc} — History ›`, hint: 'the most recent change to this thing, from the world log. History lists them all, newest first; each card\'s tooltip says who last set it' });
   } else {
   f.push({ t: 'group', k: 'channels', label: `Channels${locked ? ' 🔒' : ''}${obj.userData.mountedTo ? ' (mounted)' : ''}`, open: isOpen(id, 'channels') });
   for (const c of channels(schema)) {
@@ -683,7 +672,8 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action === '__run' && id && payload && typeof payload === 'object') {
     const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
     const ids = id === WORLD_ID ? null : selection();
-    const r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); endGesture(); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
+    let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
+    if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'history') { bus.emit('edit-righttab', 'history'); return; }
   if (action === 'goto') {
     const g = `c:${payload}`; if (!isOpen(id, g)) toggleFold(id, g);
@@ -743,7 +733,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
       const vs = resolveDeltaEach(ids, action, payload, (each) => fieldAt(schemaFor(each), key), painted);
       const ops = [], errors = [];
       for (const each of ids) { const v = vs.get(each); if (isDelta && v == null) continue; const plan = planEdit(each, key, v); keepView(each, plan); errors.push(...plan.errors); ops.push(...plan.ops); }
-      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things`, revert: () => ids.forEach((x) => Edits.revertPose(x)) });
+      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things` });
       if (errors.length) flashHint(errors.join(' · '), 5000);
       repaintAll();
     }
@@ -753,6 +743,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (/^ch:pos\.(x|y|z|yaw|scale)$/.test(action)) {
     const k = action.slice(7);
     const driven = drivenBy(id, obj);
+    if (gesture?.id === id && !Edits.holds(gesture.gen, id)) gesture = null;
     const before = gesture?.before ?? restPose(id, obj);
     const shown = gesture?.cur ?? before;
     const next = { ...shown, pos: [...shown.pos] };
@@ -762,17 +753,18 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     else next.pos['xyz'.indexOf(k)] = round(val(before.pos['xyz'.indexOf(k)]));
     if (next.pos.some(Number.isNaN)) return;
     if (live) {
-      if (JSON.stringify(next) === JSON.stringify(before)) gesture = null; else { gesture ??= { before }; gesture.cur = next; }
+      if (!opts.end) { gesture ??= { id, before, gen: Edits.hold([id]) }; gesture.cur = next; }
       if (!driven) {
         obj.position.set(...next.pos); obj.rotation.y = next.yaw; obj.scale.setScalar(next.scale);
         reindexCollider(id); refreshOutline();
       }
+      if (opts.end) { endPoseScrub(); endGesture(); }
       return;
     }
-    gesture = null;
-    if (JSON.stringify(next) === JSON.stringify(before)) return;
+    if (JSON.stringify(next) === JSON.stringify(before)) { endPoseScrub(); return; }
     const patch = { pos: next.pos, ...(k === 'yaw' ? { yaw: next.yaw } : {}), ...(k === 'scale' ? { scale: next.scale } : {}) };
-    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}`, revert: () => Edits.revertPose(id) });
+    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}` });
+    endPoseScrub();
     repaintAll();
     return;
   }
@@ -783,6 +775,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     const v = isDelta ? resolveDelta(painted, action, payload) : payload;
     if (isDelta && v == null) return;
     const r = commitEdit(id, key, v, opts);
+    if (live && opts.end) endPoseScrub();
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000);
     const ask = r.asks?.find((q) => q.kind === 'confirm' || q.options?.length);
     if (ask) pendingAsk = { id, ask };
@@ -959,7 +952,7 @@ function buildDispatch(action, payload) {
     case 'bp': placeAhead(payload); break;
     case 'bpsave': { const ids = selection(); if (!ids.length) break;
       const one = ids.length === 1 ? foldRecord(ids[0]) : null;
-      const offer = ids.length === 1 ? String(one?.label ?? (one?.model != null ? modelName(one.model) : ids[0])) : `${ids.length} things`;
+      const offer = ids.length === 1 ? String(objectNameOf(ids[0])) : `${ids.length} things`;
       // in a headset askCenter asks on the ask quad, typed on the VR keyboard (xr/xrask.js askXR)
       askCenter({ title: 'Save as blueprint', body: 'A name for it in Blueprints › saved here, where you place copies of it.', value: offer, ok: 'Save' })
         .then((name) => { if (!name) return;
@@ -1128,7 +1121,7 @@ export function initEditPanels() {
   onWorldChange(({ type, id, what, comp }) => { if (type === 'reset' || type === 'hydrated') lockStrength.clear(); else if (type === 'change' && (what === 'gone' || comp === 'lock')) lockStrength.delete(id); });
   loadWorldDefs(); bus.on('defs-updated', loadWorldDefs);
   let lastPrimary = null;
-  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; gesture = null; pendingAsk = null; endGesture(); } syncOutlines(); });
+  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; endPoseScrub(); pendingAsk = null; endGesture(); } });
   bus.on('edit-extend', (id) => extendSelection(id));
   bus.on('edit-select-add', (ids) => { const list = (ids ?? []).filter((id) => entities.get(id)); if (list.length) Sel.extend(list); });
   bus.on('selection', ({ ids, kind }) => {
@@ -1142,9 +1135,8 @@ export function initEditPanels() {
     reparent(child, id);
     sceneSelect(child);
   });
-  bus.on('entity', () => { if (outlines.size) syncOutlines(); });
   bus.on('disabled-changed', () => repaintAll());
-  bus.on('build-mode', (on) => { if (!on) { armingRef = null; const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
+  bus.on('build-mode', (on) => { if (!on) { armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
   setEditHooks({ casting: lightCasting });
   setRemoveHook(() => removeMany(removable()));
   bus.on('edit-find', () => findSelected());
@@ -1199,7 +1191,7 @@ export function initEditPanels() {
 
 export const editPanelsDebug = () => ({
   hierarchy: hierarchyFields().length, hierFields: () => hierarchyFields(), consoleFields: () => consoleFields(), consoleEmpty: () => frames.get('console')?.frame.body.querySelector('.sp-empty')?.textContent ?? null, watch: (id) => watchScript(id), inspector: inspectorFields().length, inspFields: () => inspectorFields(),
-  inspDo: (a, v) => inspectorDispatch(a, v), hierDo: (a, v) => hierarchyDispatch(a, v),
+  inspDo: (a, v, o) => inspectorDispatch(a, v, undefined, o), hierDo: (a, v) => hierarchyDispatch(a, v),
   build: buildFields().length, buildFields: () => buildFields(), buildVR: buildVRFields().length, buildVRFields: () => buildVRFields(), buildVRDo: (a, v) => buildVRDispatch(a, v), worldSel: worldSel(), selected: sceneSelected(), arming,
   groups: sceneSelected() ? schemaFor(sceneSelected()).groups.map((g) => g.group) : [], behaviors: behaviors.length, rows: visibleRows, selection: selection(),
   watching, consoleLines: watchLog?.lines?.length ?? 0,

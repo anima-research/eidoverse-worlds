@@ -87,7 +87,7 @@ for (const [name, st, opts] of [
   ["riding a locked table", world({ table: { c: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, lock: true } }, crate: thing([0, 0, 0], { c: { parent: { to: "table" } } }) }), {}],
   ["held", world({ crate: thing([0, 0, 0]) }), { opts: { holds: { crate: { by: "u-x" } } } }],
   ["static", world({ crate: thing([0, 0, 0], { physics: { kind: "static" } }) }), {}],
-  ["physics.who builder, a visitor walking", world({ crate: thing([0, 0, 0], { physics: { who: "builder" } }) }), { opts: { rank: 0 } }],
+  ["physics.who builder, a basic-role participant walking", world({ crate: thing([0, 0, 0], { physics: { who: "builder" } }) }), { opts: { rank: 0 } }],
   ["in flight (skipped)", world({ crate: thing([0, 0, 0]) }), { opts: { skip: () => true } }],
 ] as any) { const { out } = walk(st, opts); check(`${name}: none`, out.length === 0, out); }
 

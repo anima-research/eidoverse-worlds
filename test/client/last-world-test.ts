@@ -391,7 +391,7 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
   check("…and it decides that once per join: later live entries do not ask again",
     busy.stored === null && busy.authedReads === 1, JSON.stringify(busy));
   const keyed = pageLoad("?key=door1", "garden", [{ set: ["ew-authed", "1"] }, "connect", { close: 4010 }, "timers"], "garden");
-  check("a door-key visitor on a browser once signed in: a refused remembered world is still forgotten (the key is its identity)",
+  check("a door-key participant on a browser once signed in: a refused remembered world is still forgotten (the key is its identity)",
     keyed.stored === null && keyed.tab === null && keyed.reloads === 1, JSON.stringify(keyed));
   const still = pageLoad("?world=atelier", null, ["authed", { set: ["ew-authed", "1"] }, "fresh", "spawn"]);
   check("(control) still signed in: the same page remembers atelier", still.stored === "atelier", JSON.stringify(still));

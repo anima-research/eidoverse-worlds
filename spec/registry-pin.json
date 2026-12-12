@@ -196,6 +196,11 @@
   },
   "on": "thing"
  },
+ "object-root": {
+  "status": "trial",
+  "fields": {},
+  "on": "thing"
+ },
  "light": {
   "status": "trial",
   "fields": {
@@ -881,7 +886,7 @@
      "kind": "dynamic"
     },
     "set": {
-     "who": "member"
+     "who": "basic"
     }
    }
   ],
@@ -967,7 +972,7 @@
   },
   "defaults": {
    "enabled": true,
-   "who": "member",
+   "who": "basic",
    "steal": true,
    "range": 1.5,
    "priority": 0,
@@ -1015,7 +1020,7 @@
   },
   "absentMeans": {
    "enabled": "true: it can be picked up",
-   "who": "member",
+   "who": "basic",
    "steal": "true",
    "range": "1.5 m",
    "priority": "0",
@@ -1039,7 +1044,7 @@
    "use": "what the use button fires while it is held: a reactions action, or {down, up}",
    "prompt": "the hover text (≤ 40)",
    "enabled": "off: nobody can pick it up for now (a loose ball can still be punted)",
-   "who": "who may pick it up: a role id (this rank or above): member (anyone), builder, owner or this world's own",
+   "who": "who may pick it up: a role id (this rank or above): basic (anyone), builder, owner or this world's own",
    "steal": "on: someone else can take it out of a hand; off: it stays with its holder (owners may still take it)",
    "range": "how far from the hand it can be picked up, metres; past arm's reach (1.5) it flies to the hand",
    "priority": "when several things are in reach the highest wins: the key, not the table it sits on",
@@ -1981,20 +1986,20 @@
    "until": "the grant has no end: it stands until someone with the right changes or removes it (every role written before 10-17)"
   },
   "docs": {
-   "role": "the role this person holds: a built-in (member, builder, moderator, owner) or one the world defines",
+   "role": "the role this person holds: a built-in (basic, builder, moderator, owner) or one the world defines",
    "can": "{<permission>: true|false}: exceptions on top of the role, for this person",
    "note": "a note on the grant (≤ 80)",
    "until": "when the grant ends, epoch ms; never on owner"
   },
   "vocab": {
    "rank": {
-    "member": 0,
+    "basic": 0,
     "builder": 100,
     "moderator": 200,
     "owner": 255
    },
    "builtin": [
-    "member",
+    "basic",
     "builder",
     "moderator",
     "owner"
@@ -2016,6 +2021,8 @@
    "customId": "^[a-z][a-z0-9-]{0,23}$",
    "reserved": [
     "banned",
+    "guest",
+    "member",
     "owner"
    ]
   },
@@ -2165,8 +2172,8 @@
    "yaw": "0: facing the world's +z"
   },
   "docs": {
-   "pos": "where visitors arrive, [x, y, z] world metres",
-   "radius": "a visitor's arrival must lie within this many metres of pos (the client chooses where inside)",
+   "pos": "where participants arrive, [x, y, z] world metres",
+   "radius": "an arrival must lie within this many metres of pos (the client chooses where inside)",
    "yaw": "which way an arrival faces, radians about +y (0: the world's +z)"
   },
   "units": {
@@ -2881,7 +2888,7 @@
    "entities": "the whole world's entities: every one but @world, sockets included (absent: this server's default; at most the server's ceiling)",
    "guestEntities": "all account-less people's entities together: what people without an account made that still stands here, sockets included (absent: this server's default)",
    "avatar": "one worn avatar's entity tree, at most: the largest one avatar may be, checked when it's worn and not counted in entities (absent: this server's default); not enforced yet: no avatar trees exist",
-   "shaderKB": "The most generated source one shader stage may have, in KB. On WebGL, a visitor's client draws anything with a longer shader using a plain material, so a shader over the limit can't freeze their browser. Absent, the engine's default applies. There is no ceiling, and WebGPU isn't checked."
+   "shaderKB": "The most generated source one shader stage may have, in KB. On WebGL, a client draws anything with a longer shader using a plain material, so a shader over the limit can't freeze their browser. Absent, the engine's default applies. There is no ceiling, and WebGPU isn't checked."
   },
   "units": {
    "entities": "entities",

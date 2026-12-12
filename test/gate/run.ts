@@ -44,14 +44,17 @@ import { DEFAULT_SECONDS, loadTimes, parseShard, partition, partitionHash, untim
 const NEEDS: Record<string, string> = { conformance: "python3 + cryptography", simckpt: "python3 + cryptography", freeze: "python3", pretrans: "python3", "migrate-identities": "python3" };
 for (const n of BROWSER) NEEDS[n] = "Chromium";
 // suites outside the browser lane that read the asset library, read-only: knockdown's ragdoll needs a real rig (with none
-// it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs
-const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale", "poseclip-parity", "held-pose-parity", "body-state-rigs", "modclose-support", "seat-lifecycle"]);
+// it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs; sky-engine-contract
+// runs its sky engine beside the sky suites' fake
+const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale", "poseclip-parity", "held-pose-parity", "body-state-rigs", "modclose-support", "seat-lifecycle", "sky-engine-contract"]);
 for (const n of READS_LIBRARY) NEEDS[n] = "EIDOVERSE_DIR";   // the manifest says so: preflight refuses these without the library
 // seconds each suite took on the reference host (WSL2, 16 threads, 7 GB; 2026-10-18, one suite at a time, inside this gate's
 // hermetic env; the browser lane from the house gate's run the same day). The timeout
 // is 5x that, at least 180 s: a slow host gets room, a hung suite is still killed.
 const EXPECT: Record<string, number> = {
   "water-preview": 3, "seatlab-measure": 1,
+  "reachlive": 2, "ragdoll": 1.4, "landmarks": 0.1, "agent-reach": 0.2, "blockers-mutants-f": 14,
+  "ktx2-resize": 0.5, "vrm-ktx2-mark": 0.1, "lod-budget": 1.7,   // gated by ungated step 3: one run alone on a 16-thread WSL2 host (12-03)
   "image-upload": 2, "audio-upload": 2, "xrpanels-contract": 0.5, "captionbot": 6, "captionbot-cli": 25, "body-state-rigs": 1, "held-pose-parity": 3, "modclose-support": 3,   // gated by the ungated prune: one run alone on a 16-thread WSL2 host (12-02)
   "auth": 4, "sfu": 22, "sfu-verb-gate": 14, "keepalive": 15, "chatbridge": 15, "one-libvips": 22, "typing-relay": 42, "ragdoll-floor": 33, "door-cap-gate-live": 13, "heightmap-readiness": 6, "snap-settle": 5,   // gated by the #333 trim: one run on the proposal's host
   "agent-mesh-collision": 92, "kernel": 0.5, "hygiene": 0.4, "paths": 0.3, "shard": 1, "trig": 0.2, "laws": 0.3, "engine": 0.6, "nov1": 0.7, "vocab": 3.5, "nonumber": 1.4, "hostile": 0.3, "attack": 1.5,
@@ -63,12 +66,12 @@ const EXPECT: Record<string, number> = {
   "role-grammar": 0.3, "rot": 0.1, "onepose": 0.3, "msgrate": 2.8, "upload-cap": 0.6, "dismount-height": 0.2, "helm-leave": 0.2, "build-gate": 0.3,
   "capsule-recovery": 10, "debug-tabs": 0.3, "governor-xr": 0.2, "unknown-comp": 1.1, "reach-order": 1.5,
   "editcommit": 0.8, "hierarchy-commit": 0.6, "verbclasses": 0.0, "authority-layers": 0.0, "authority": 9.0,
-  "ids": 1.4, "scars": 1.0, "r8": 0.9, "r9": 1.5, "r10": 1.7, "r11": 0.6, "names": 2.1, "parity": 5.4,
+  "object-root": 1.2, "ids": 1.4, "scars": 1.0, "r8": 0.9, "r9": 1.5, "r10": 1.7, "r11": 0.6, "names": 2.1, "parity": 5.4,
   "directory": 13, "keyhints": 0.0, "client": 60, "refusedjoin": 150, "upgrade": 70, "server": 40, "identity": 42,
   "fork-reset": 6.0, "fork-copy": 3.4, "reset-race": 0.4, "txn": 0.8, "txn-mutants": 11, "scripts": 48, "scripting": 2, "grab": 3.8, "shove": 2.0, "shove-walker": 0.1, "own-names": 0.1, "rand": 0.3,
   "agentshove": 165, "hands": 1.2, "reset": 1.7, "settle": 5.4, "disabled": 1.2, "histdiff": 0.3, "reachgate": 22,
   "consent": 0.0, "gates": 0.1, "consent-client": 0.2, "media-trust-tabs": 0.1, "confirmcenter": 0.5, "windows-guard": 0.5, "history-rows": 0.6, "scale": 125, "roles": 3.1, "access": 8.3, "batch2": 1.9,
-  "describe-particles": 1.1, "client-b2": 19, "water-cross": 60, "render-real": 60, "build": 1.5, "counter": 2.2, "build-client": 8.1, "shiplist": 1.7,
+  "describe-particles": 1.1, "client-b2": 19, "water-cross": 90, "render-real": 60, "build": 1.5, "counter": 2.2, "build-client": 8.1, "multi-move-browser-a": 95, "multi-move-browser-b": 80, "shiplist": 1.7,
   "shiplist-probe": 197, "agenttools": 20, "presence": 10, "modhole": 0.1, "xss-probe": 15, "pretrans": 2.8,
   "soundclock": 0.2, "eidomodel": 0.7, "party-probe": 48, "colour-picker": 8.1, "lock-strength": 10, "swim-lists": 10, "alias": 0.4, "navgrid": 64,
  "places": 130, "storey-walk": 1.5, "shape-attach": 0.7, "shape-physics": 0.7,
@@ -82,14 +85,14 @@ const EXPECT: Record<string, number> = {
   "anim-wire": 6,
   "lod-policy": 0.3, "lod-client": 20,
   "simmath": 1, "settled-pose": 0.5, "pose-provenance": 0.5,
-  "selfpose": 0.2, "ammodoll": 8.4, "armsolve": 0.2, "avatar-perf": 0.5, "body-shadow-gate": 0.3, "body-state-bundle": 0.2, "bodyscale": 0.7, "firstperson-plate": 0.5, "flight": 0.5, "plateanchor": 0.3, "platecard": 0.3, "typing-pill": 0.4, "pose-handler": 0.2, "poseclip-parity": 0.2, "posture-tiles": 0.5, "reach": 0.2, "reachwire": 0.2,
+  "selfpose": 0.2, "ammodoll": 8.4, "armsolve": 0.2, "avatar-perf": 0.5, "avatar-stamp": 0.3, "body-shadow-gate": 0.3, "body-state-bundle": 0.2, "bodyscale": 0.7, "firstperson-plate": 0.5, "flight": 0.5, "plateanchor": 0.3, "platecard": 0.3, "typing-pill": 0.4, "pose-handler": 0.2, "poseclip-parity": 0.2, "posture-tiles": 0.5, "reach": 0.2, "reachwire": 0.2,
   "glbperf-file": 0.3, "image-lie": 0.2, "ktx2-tf-purge": 0.3, "optimize-pump": 11.5, "store-variants": 33, "object-lod": 55, "seat-lifecycle": 16, "name-snowball": 0.3, "variant-status": 0.2, "attention": 0.7, "chat-log": 0.2, "chat-resync-wire": 0.2, "components-inspector": 0.8, "edittheme": 0.3, "seats-store": 0.9, "forecast": 0.2, "captions": 0.2,
   "body-state": 8, "body-runtime": 0.5, "glb2vrm": 1, "replica-freeze": 0.5, "transmission": 0.5,
   "actions": 0.2, "audioctx": 0.2, "author-wire": 0.2, "backend-choice": 0.2, "blank-part-uvs": 0.3, "blueprint": 1.2, "buoyancy": 0.2, "bus-events": 0.2, "component-needs": 0.6, "components-corpus": 0.2, "config-env": 0.2, "door-bone-list": 0.3, "door-media-whitelist": 0.2, "drag-q": 0.2, "dwell": 0.2, "fetchbytes": 0.5, "finger-curl": 0.2, "flora": 0.2, "fp-view": 0.2, "frames-resize": 0.2, "full-detail": 0.2, "headset-seen": 0.2, "heightmap-route": 1.2, "icons": 0.2, "idle-stall": 22.8, "lamp-skin": 0.3, "avatar-lamp": 0.3, "render-real-verdict": 0.2, "lamp-slot-policy": 0.5, "library-decode": 2.6, "lite-choice": 0.2, "locomotion-clip": 0.2, "look": 0.2, "mention-regex": 0.2, "mkconfig": 0.3, "motioneval": 0.2, "namereveal": 0.2, "native-login": 0.2, "particles-host": 0.2, "parts": 0.2, "put-settle": 0.2, "quadcolour": 1.1, "render-aside": 0.3, "render-health": 0.2, "renderer-join": 0.2, "request-body-cap": 1.2, "selection": 0.2, "server-clock-readers": 0.2, "splash-lifecycle": 0.5, "structure-collider": 0.2, "structure-edit": 0.2, "structure-field": 0.2, "structure-route": 0.3, "structure-threshold": 0.3, "support": 0.3, "supportclass": 0.2, "terrainshape": 0.2, "token-registry": 0.2, "track-teleport": 0.2,
-  "sfu-adapter": 0.5, "tts-fault": 0.5, "snapframe": 2, "sky-bakelock": 0.3, "sky-swapchain": 0.3, "gpulost": 0.3, "sfu-mic-intent-race": 0.3, "voicesfu-devtrack": 0.3, "sfu-mic-gated": 0.3, "ttsrow": 0.5, "mic-ptt": 7.2, "relay-decision": 0.2, "spoken-form": 0.2, "voice-wire": 2, "sky-lifecycle": 0.2, "sky-domes": 0.1, "sky-bands": 0.0,
+  "sfu-adapter": 0.5, "tts-fault": 0.5, "snapframe": 2, "sky-bakelock": 0.3, "sky-swapchain": 0.3, "gpulost": 0.3, "sfu-mic-intent-race": 0.3, "voicesfu-devtrack": 0.3, "sfu-mic-gated": 0.3, "ttsrow": 0.5, "mic-ptt": 7.2, "relay-decision": 0.2, "spoken-form": 0.2, "voice-wire": 2, "sky-lifecycle": 0.2, "sky-engine-contract": 0.3, "sky-domes": 0.1, "sky-bands": 0.0, "sky-banded-bake": 3,
   "seatcore": 0.3, "dock": 2.5, "dropdown": 0.3, "settings-panels": 0.5, "bodies-wear": 1, "clickuse": 0.3, "perfscope": 0.5, "served-routes": 2.5, "tick": 1, "framebudget": 1, "draw-batches": 0.3, "shaderlang": 0.3, "shader-emit": 0.6, "instances": 0.3, "bodysim": 0.5, "scheduler": 0.3, "server-clock": 1.5, "route-shape": 1.2, "clientlog": 3.5, "lantern": 1, "gputime": 2.6, "euler": 0.3, "layers": 0.2, "other-body-pose": 6, "presence-session": 1.5, "chat-scrollback": 10.5,
-  "xr-entry-effects": 0.2, "xr-session-lifecycle": 0.2, "xrpanels": 0.3, "xrpass": 0.3, "xrpixelratio": 0.2, "xrpointer": 0.2, "xrshadow": 0.2, "voice-wire-mutation": 10.5, "voicesource-real": 0.2, "vrmheight": 0.6, "waterkind": 0.5, "wiring": 0.2, "worldentity": 1.4, "edit-tabs": 0.1, "manifest": 0.2, "hierarchy": 17, "worn-name": 0.1, "voicebot": 3, "water-lifecycle": 1.8, "walk-support-lifecycle": 0.8, "worlds-route": 2.8,
-  "vrmic-exec": 0.5, "xr-nullfb": 0.3, "xr-headset-entry-probe": 20, "xr-confirm": 25, "voiceconsent": 0.3,
+  "xr-entry-effects": 0.2, "xr-session-lifecycle": 0.2, "xrpanels": 0.3, "xrpass": 0.3, "xrpixelratio": 0.2, "xrpointer": 0.2, "xrshadow": 0.2, "voice-wire-mutation": 10.5, "voicesource-real": 0.2, "vrmheight": 0.6, "waterkind": 0.5, "wiring": 0.2, "presence-clock": 0.3, "eidoindex-store": 0.3, "render-census": 0.3, "worldentity": 1.4, "edit-tabs": 0.1, "manifest": 0.2, "hierarchy": 17, "worn-name": 0.1, "voicebot": 3, "water-lifecycle": 1.8, "walk-support-lifecycle": 0.8, "worlds-route": 2.8,
+  "vrmic-exec": 0.5, "xr-nullfb": 0.3, "xr-headset-entry-probe": 20, "xr-confirm": 25, "xr-lifecycle": 28, "xr-quad-softswap": 22, "xr-eye-binding": 2, "htmlmesh-pick": 3, "voiceconsent": 0.3,
   "xr-session": 26, "xr-mirror": 60, "vrmic": 60, "xr-pointer": 60, "xr-quad-colour": 60, "htmlmesh-wrap": 2,   // ungated step 6 (XR): one run alone on a 16-thread WSL2 host, load 5-13, was 26/55/56/54/53/1.6 s (12-06); the four near a minute at 60, the per-probe budget
   "emenu-probe": 59, "capnotice-probe": 59, "boot-check": 30, "syncgate-probe": 19, "logo-probe": 31, "lite-banner-probe": 44, "snap-at-probe": 42, "library-badge-probe": 56, "panels-tour-probe": 46,   // ungated step 6 (HUD): the larger of suite-times.json's Linux time and one run alone here (12-10, load 10-25)
   "reexport-binding": 0.3, "schema-layers": 0.3, "picture-note": 0.3, "realized-lifecycle": 0.7, "components-wire": 1.2, "grass-quality": 0.3, "rebuild": 1,
@@ -99,7 +102,7 @@ const EXPECT: Record<string, number> = {
   "join-rfc005": 20,
   "denoise": 6,
   "micstate": 0.6,
-  "micgate-onset": 0.1, "mictoggle-glyph": 6.4, "mic-meter-gate": 1.6,
+  "micgate-onset": 0.1, "mictoggle-glyph": 6.4, "mic-meter-gate": 1.6, "voicemouths-cue": 16, "stt-mute": 3.1,
 };
 // PROTOCOL_TIMEOUT_SCALE=<factor> stretches (or, to test the kill, shrinks) every timeout; the manifest shows factor 1
 const TIMEOUT_SCALE = Number(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) > 0 ? Number(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) : 1;

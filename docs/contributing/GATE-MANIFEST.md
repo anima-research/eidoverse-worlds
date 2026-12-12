@@ -86,7 +86,7 @@ as its own process group, with this environment:
 |---|---|---|
 | `HOME` | `<suite dir>/home` (empty) | nothing in `~` is read: no playwright cache, no `~/eido`, no dotfiles |
 | `TMPDIR`, `PROTOCOL_SCRATCH` | `<suite dir>` | every `mkdtemp`, scratch world, sandbox FIFO and Chromium profile lands here |
-| `EIDOVERSE_DIR` | `<suite dir>/library` (empty) for core and main; **the browser lane requires it** | the asset library is a separate public repo, `SkyeShark/eidoverse-video`, pinned at `9acc1528b2febac11338107645ef500a95985ca5`. Set `EIDOVERSE_DIR` to a checkout of it; without one the gate fails before any suite runs, naming the clone command. Only browser suites, `knockdown` (its ragdoll needs a real rig), `body-runtime`, `scale` (I4 walks two of its GLBs), `poseclip-parity` (two of its bodies and its posture clips), `held-pose-parity` and `body-state-rigs` (its avatars), `modclose-support` (support boxes from its GLBs) and `seat-lifecycle` (two avatars and the sitting clip) see it, read-only (run.ts `READS_LIBRARY`), and those eight need it set too |
+| `EIDOVERSE_DIR` | `<suite dir>/library` (empty) for core and main; **the browser lane requires it** | the asset library is a separate public repo, `SkyeShark/eidoverse-video`, pinned at `9acc1528b2febac11338107645ef500a95985ca5`. Set `EIDOVERSE_DIR` to a checkout of it; without one the gate fails before any suite runs, naming the clone command. Only browser suites, `knockdown` (its ragdoll needs a real rig), `body-runtime`, `scale` (I4 walks two of its GLBs), `poseclip-parity` (two of its bodies and its posture clips), `held-pose-parity` and `body-state-rigs` (its avatars), `modclose-support` (support boxes from its GLBs), `seat-lifecycle` (two avatars and the sitting clip) and `sky-engine-contract` (it runs the real sky engine beside the sky suites' fake) see it, read-only (run.ts `READS_LIBRARY`), and those nine need it set too |
 | `OPT_DIR`, `WORLDS_DIR`, `PATCH_DIR` | `<suite dir>/{opt,worlds,patched}`; `opt` is seeded with the files git tracks under `test/fixtures/props/` (today `ball.glb`, served as `props/ball.glb`) | nothing writes into the checkout's `assets/opt`, `worlds/` or `patched/`; no host cache is visible, but the repo's own committed fixtures are |
 | `PATH` | the gate's bun directory, then the host's PATH | a nested `bun` is the declared bun |
 | `BUN_RUNTIME_TRANSPILER_CACHE_PATH` | `0` | a cached transpile once hid a stale module |
@@ -266,6 +266,10 @@ doesn't pay for its time (nissa, 2026-12-02).
 | fp-view | main | `test/client/fp-view-test.ts` | bun | 0.2 s | 180 s |
 | reachwire | main | `test/shared/reachwire-test.ts` | bun | 0.2 s | 180 s |
 | reach | main | `test/shared/reach-test.ts` | bun | 0.2 s | 180 s |
+| ragdoll | main | `test/client/ragdoll-test.ts` | bun | 1.4 s | 180 s |
+| agent-reach | main | `test/mcpl/reach-test.ts` | bun | 0.2 s | 180 s |
+| landmarks | main | `test/client/landmarks-test.ts` | bun | 0.1 s | 180 s |
+| reachlive | main | `test/client/reachlive-test.ts` | bun | 2 s | 180 s |
 | text | main | `test/shared/text-test.ts` | bun | ? | 300 s |
 | posture-tiles | main | `test/client/posture-tiles-test.ts` | bun | 0.5 s | 180 s |
 | poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | EIDOVERSE_DIR | 0.2 s | 180 s |
@@ -279,6 +283,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | bodyscale | main | `test/client/bodyscale-test.ts` | bun | 0.7 s | 180 s |
 | worn-name | main | `test/client/worn-name-test.mjs` | bun | 0.1 s | 180 s |
 | avatar-perf | main | `test/server/avatar-perf-test.ts` | bun | 0.5 s | 180 s |
+| avatar-stamp | main | `test/client/avatar-stamp-test.ts` | bun | 0.3 s | 180 s |
 | armsolve | main | `test/client/armsolve-test.ts` | bun | 0.2 s | 180 s |
 | ammodoll | main | `test/client/ammodoll-test.ts` | bun | 8.4 s | 180 s |
 | bodysim | main | `test/client/bodysim-test.ts` | bun | 0.5 s | 180 s |
@@ -383,10 +388,12 @@ doesn't pay for its time (nissa, 2026-12-02).
 | unknown-comp | main | `test/client/unknown-comp-test.ts` | bun | 1.1 s | 180 s |
 | reach-order | main | `test/client/reach-order-test.ts` | bun | 1.5 s | 180 s |
 | editcommit | main | `test/client/editcommit-test.ts` | bun | 0.8 s | 180 s |
+| multi-move | main | `test/client/multi-move-test.ts` | bun | ? | 300 s |
 | hierarchy-commit | main | `test/client/hierarchy-commit-test.ts` | bun | 0.6 s | 180 s |
 | hierarchy | main | `test/shared/hierarchy-test.ts` | bun | 17 s | 180 s |
 | verbclasses | main | `test/protocol/verbclasses-check.ts` | bun | 0 s | 180 s |
 | authority-layers | main | `test/protocol/authority-layers-check.ts` | bun | 0 s | 180 s |
+| object-root | main | `test/protocol/object-root-check.ts` | bun | 1.2 s | 180 s |
 | ids | main | `test/protocol/ids-check.ts` | bun | 1.4 s | 180 s |
 | r8 | main | `test/protocol/r8-check.ts` | bun | 0.9 s | 180 s |
 | r9 | main | `test/protocol/r9-check.ts` | bun | 1.5 s | 180 s |
@@ -415,6 +422,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | blockers-mutants-c | main | `test/protocol/blockers-mutants.ts --group c` | bun | 110 s | 550 s |
 | blockers-mutants-d | main | `test/protocol/blockers-mutants.ts --group d` | bun | 110 s | 550 s |
 | blockers-mutants-e | main | `test/protocol/blockers-mutants.ts --group e` | bun | 110 s | 550 s |
+| blockers-mutants-f | main | `test/protocol/blockers-mutants.ts --group f` | bun | 14 s | 180 s |
 | scripts | main | `test/protocol/scripts-check.ts` | bun | 48 s | 240 s |
 | scripting | main | `test/protocol/scripting-check.ts` | bun | 2 s | 180 s |
 | grab | main | `test/protocol/grab-check.ts` | bun | 3.8 s | 180 s |
@@ -440,6 +448,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | confirmcenter | main | `test/client/confirmcenter-test.ts` | bun | 0.5 s | 180 s |
 | voiceconsent | main | `test/client/voiceconsent-test.mjs` | bun | 0.3 s | 180 s |
 | rolespanels-access | main | `test/client/rolespanels-access-test.ts` | bun | ? | 300 s |
+| people-menu | main | `test/client/people-menu-test.ts` | bun | ? | 300 s |
 | groundpanel | main | `test/client/groundpanel-test.ts` | bun | ? | 300 s |
 | editquad | main | `test/client/editquad-test.ts` | bun | ? | 300 s |
 | windows-guard | main | `test/client/windows-guard-test.ts` | bun | 0.5 s | 180 s |
@@ -469,6 +478,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | sky-env-upright | main | `test/client/sky-env-upright-test.mjs` | bun | ? | 300 s |
 | sky-swapchain | main | `test/client/sky-swapchain-test.mjs` | bun | 0.3 s | 180 s |
 | sky-lifecycle | main | `test/client/sky-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
+| sky-engine-contract | main | `test/client/sky-engine-contract-test.mjs` | EIDOVERSE_DIR | 0.3 s | 180 s |
 | sky-degrade | main | `test/client/sky-degrade-test.mjs` | bun | ? | 300 s |
 | sky-domes | main | `test/client/sky-domes-test.mjs` | bun | 0.1 s | 180 s |
 | sky-bands | main | `test/client/sky-bands-test.mjs` | bun | 0 s | 180 s |
@@ -585,7 +595,9 @@ doesn't pay for its time (nissa, 2026-12-02).
 | mictoggle-glyph | main | `test/client/mictoggle-glyph-test.mjs` | bun | 6.4 s | 180 s |
 | mic-meter-gate | main | `test/client/mic-meter-gate-test.mjs` | bun | 1.6 s | 180 s |
 | mic-room-hears | main | `test/client/mic-room-hears-test.mjs` | bun | ? | 300 s |
+| voicemouths-cue | main | `test/client/voicemouths-cue-test.mjs` | bun | 16 s | 180 s |
 | stt-ptt | main | `test/client/stt-ptt-test.mjs` | bun | ? | 300 s |
+| stt-mute | main | `test/client/stt-mute-test.mjs` | bun | 3.1 s | 180 s |
 | micstate | main | `test/client/micstate-test.mjs` | bun | 0.6 s | 180 s |
 | voice-wire | main | `test/shared/voice-wire-test.ts` | bun | 2 s | 180 s |
 | voice-wire-mutation | main | `test/server/voice-wire-mutation-test.ts` | bun | 10.5 s | 180 s |
@@ -613,6 +625,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | models-field | main | `test/client/models-field-test.ts` | bun | 1 s | 180 s |
 | lod-policy | main | `test/client/lod-policy-test.ts` | bun | 0.3 s | 180 s |
 | lod-client | main | `test/client/lod-client-test.ts` | bun | 20 s | 180 s |
+| texture-filter | main | `test/client/texture-filter-test.ts` | bun | ? | 300 s |
 | realized-lifecycle | main | `test/client/realized-lifecycle-test.ts` | bun | 0.7 s | 180 s |
 | components-wire | main | `test/client/components-wire-test.ts` | bun | 1.2 s | 180 s |
 | axes | main | `test/shared/axes-test.ts` | bun | ? | 300 s |
@@ -673,12 +686,19 @@ doesn't pay for its time (nissa, 2026-12-02).
 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
 | xr-headset-entry | main | `test/client/xr-headset-entry-test.mjs` | bun | ? | 300 s |
+| ktx2-resize | main | `test/server/ktx2-resize-test.ts` | bun | 0.5 s | 180 s |
+| vrm-ktx2-mark | main | `test/server/vrm-ktx2-mark-test.ts` | bun | 0.1 s | 180 s |
+| lod-budget | main | `test/server/lod-budget-test.ts` | bun | 1.7 s | 180 s |
 | store-variants | main | `test/server/store-variants-test.ts` | bun | 33 s | 180 s |
 | object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
 | seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | EIDOVERSE_DIR | 16 s | 180 s |
 | name-snowball | main | `test/client/name-snowball-test.ts` | bun | 0.3 s | 180 s |
+| presence-clock | main | `test/client/presence-clock-test.ts` | bun | 0.3 s | 180 s |
+| eidoindex-store | main | `test/server/eidoindex-store-test.ts` | bun | 0.3 s | 180 s |
+| render-census | main | `test/client/render-census-test.mjs` | bun | 0.3 s | 180 s |
+| typing-mcpl | main | `test/server/typing-mcpl-test.ts` | bun | ? | 300 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
-| water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
+| water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 90 s | 450 s |
 | render-real | browser | `test/client/render-real-check.ts` | Chromium | 60 s | 300 s |
 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
@@ -689,14 +709,21 @@ doesn't pay for its time (nissa, 2026-12-02).
 | lock-strength | browser | `test/client/lock-strength-test.ts` | Chromium | 10 s | 180 s |
 | swim-lists | browser | `test/client/swim-lists-test.ts` | Chromium | 10 s | 180 s |
 | build-client | browser | `test/protocol/build-probe.ts` | Chromium | 8.1 s | 180 s |
+| multi-move-browser-a | browser | `test/protocol/multi-move-probe.ts --group a` | Chromium | 95 s | 475 s |
+| multi-move-browser-b | browser | `test/protocol/multi-move-probe.ts --group b` | Chromium | 80 s | 400 s |
 | comps-parity | browser | `test/client/comps-parity-test.ts` | Chromium | ? | 300 s |
 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
 | xss-probe | browser | `test/protocol/xss-probe.ts` | Chromium | 15 s | 180 s |
+| sky-banded-bake | browser | `test/client/sky-banded-bake-test.mjs` | Chromium | 3 s | 180 s |
 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 48 s | 240 s |
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
+| xr-lifecycle | browser | `test/client/xr-lifecycle-probe.mjs` | Chromium | 28 s | 180 s |
+| xr-quad-softswap | browser | `test/client/xr-quad-softswap-probe.mjs` | Chromium | 22 s | 180 s |
+| xr-eye-binding | browser | `test/client/xr-eye-binding-probe.mjs` | Chromium | 2 s | 180 s |
+| htmlmesh-pick | browser | `test/client/htmlmesh-pick-probe.mjs` | Chromium | 3 s | 180 s |
 | xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
 | xr-session | browser | `test/client/xr-session-probe.mjs` | Chromium | 26 s | 180 s |
 | xr-mirror | browser | `test/client/xr-mirror-probe.mjs` | Chromium | 60 s | 300 s |
@@ -717,4 +744,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
 | xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 20 s | 180 s |
+| heightmap-readiness-browser | browser | `test/client/heightmap-readiness-browser-test.ts` | Chromium | ? | 300 s |
+| getup-browser | browser | `test/client/getup-browser-probe.ts` | Chromium | ? | 300 s |
+| foliage | browser | `test/client/foliage-probe.mjs` | Chromium | ? | 300 s |
 <!-- END GENERATED -->

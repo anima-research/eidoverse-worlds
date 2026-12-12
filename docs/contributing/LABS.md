@@ -1,9 +1,9 @@
 # Labs: reproducing an owner's report in a copy of their world
 
-`test/labs/` holds what the gate does not run, and this page lists every file in it. There are four kinds:
+`test/labs/` holds what the gate does not run, and this page lists every file in it. There are five kinds:
 an owner's report reproduced in a copy of their world (this section and the method below), the full matrices of
-gated XR smoke passes, manual checks that need what a gate host lacks, and tools. The matrices and the manual checks
-print pass/fail rows like a gated suite; the reproductions and the tools are for the person running them.
+gated XR smoke passes, mutation suites too slow for the gate, manual checks that need what a gate host lacks, and
+tools. The matrices, the mutation suites and the manual checks print pass/fail rows like a gated suite; the reproductions and the tools are for the person running them.
 
 A *reproduction* is a one-file script that copies a real world, drives the client or the authority
 to the moment an owner described, and renders or measures it. They are how the gym reports of
@@ -56,7 +56,8 @@ every row n/a.
 
 Headless XR runs at a few frames a second, so a whole XR matrix costs minutes. The gate runs a smoke pass of each probe
 (nissa's per-probe budget, 12-02), and these labs run the rest. They come in three shapes. xr-pointer's and
-xr-quad-colour's run the gated file itself with `LAB_FULL=1`, smoke rows included, so they cannot drift from it.
+xr-quad-colour's run the gated file itself with `LAB_FULL=1`, and xr-lifecycle's and xr-quad-softswap's with `--full`,
+smoke rows included, so they cannot drift from it.
 xr-plate-card's and xr-headset-entry's are files of their own with the whole matrix, the gated rows' counterparts too:
 a change to one of those gated rows is made in the lab as well. xr-confirm's holds only what its gated probe leaves out.
 Run one by hand when its area changes:
@@ -73,14 +74,29 @@ Run one by hand when its area changes:
 - `test/labs/xr-quad-colour.lab.mjs` runs `test/client/xr-quad-colour-probe.mjs` with `LAB_FULL=1`: the output pass
   at exposure 0.7, the `?canvasquads` fallback, a head-locked plate, a bright scene behind the panels and the dial's
   thumb, reset to defaults, the low and high grades, Settings › VR's sliders.
+- `test/labs/xr-lifecycle.lab.mjs` runs `test/client/xr-lifecycle-probe.mjs` with `--full`: every row, re-entry
+  included.
+- `test/labs/xr-quad-softswap.lab.mjs` runs `test/client/xr-quad-softswap-probe.mjs` with `--full`: every row, the
+  ring's show-all rows included.
 
 ```sh
 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/xr-pointer.lab.mjs
 ```
 
+## Mutation suites
+
+Two suites prove their tests by mutation: each removes one seam in a copy of the tree (or in memory) and checks that
+the row it names goes red. Every mutant is detected, but they take minutes, so they run by hand when their area
+changes. Their anchors stay checked by the gate's `mutant-anchors-check`, so a moved line can't kill a mutant unseen.
+
+- `test/labs/modserver-mutants.lab.ts` is the server half of roles and moderation: each mutant runs all of
+  identity-check (about 15 min at load ~40). Run it when server/ moderation, access or account-age code changes.
+- `test/labs/body-state-mutation.lab.ts` covers the seams body-state-test and effective-test's seated-size rows rely
+  on (about 140 s per OS). Run it when mcpl/body-state.ts, the agent's pose wire or effective-test changes.
+
 ## Manual checks
 
-Three checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
+Four checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
 
 - `test/labs/sfu-browser.lab.mjs` sends two real Chromium bodies through the SFU. A pass on localhost proves nothing
   about WebRTC, as its header explains. Point it at a running `VOICE_TRANSPORT=sfu` server with `BASE=<url> KEY=<token>`.
@@ -90,6 +106,10 @@ Three checks need things that a gate host lacks, so they live in `test/labs/` an
   preview. It checks the underwater state, the dry pocket, the fog, and that a reset clears the level. Its harness is stale: it folds v1
   verbs through `st.foldLive`, which the client no longer has. Port its four `foldLive` calls and its `fold()` helper
   to `applyView` before running it.
+- `test/labs/roaming-renderer.lab.ts` sends a roaming renderer from a lobby world to an agent's world and screenshots
+  it once the world is realized, in a real browser. It needs a GPU, so a GPU-less host fails it at the first
+  screenshot (docs/operator/REMOTE-SCREENSHOTS.md). The broker and the watchdog's verdict are gated (screenshots,
+  render-health).
 
 ## Tools and repros
 

@@ -27,6 +27,8 @@
 //   FC12 a forker who stops being an owner of the source while the copy runs gets no fork, and none is left behind
 //   FC13 a person's refused fork-copy requests count toward their act rate like any other refused request: only the
 //       server's accepted copy and the changes it caused are left out of it
+//   FC15b a world founded without object roots forks into one without them (a copy declares its source's features, not
+//        a new world's defaults)
 //   FC14 a world of multi-byte text (CJK, 3 bytes a character in UTF-8) forks: the copy's acts are sized in bytes, so none
 //       passes the 1 MiB a log line holds
 // @ts-nocheck
@@ -53,12 +55,12 @@ const { ok, done } = suite("fork-copy-check", { quiet: true });
 const MODEL = "props/ball.glb";   // measured (a collider shape) and hashed by the engine's catalogue
 await warm([MODEL]);
 let now = 1800000000000;
-function world(name, scripted = false) {   // scripted: the host's script sandbox runs (forkWorld's copy opens with it too)
+function world(name, scripted = false, requires = undefined) {   // scripted: the host's script sandbox runs (forkWorld's copy opens with it too)
   const dir = path.join(W, name); fs.mkdirSync(dir, { recursive: true });
   const w = openLive(dir, name, { now: () => now, custodyFile: path.join(W, ".custody.json"), nameOf: () => null, kindOf: () => "human", ...(scripted ? {} : { scripts: null }), catalogue: ENGINE_CATALOGUE });
   const refused = [];
   const call = (verb, args = {}) => { now += 100; const r = request(w, "rowan", verb, args); if (!r.ok) refused.push(`${verb}: ${r.refused?.code} ${r.refused?.reason}`); return r; };
-  call("create-world", { title: name });
+  call("create-world", { title: name, ...(requires ? { requires } : {}) });
   return { w, call, refused };
 }
 const skip = (id, k) => id === "@world" && k === "roles:rowan";
@@ -103,7 +105,7 @@ const KINDS = {
     c("create", { id: "k-2", components: { mesh: { shape: "box" }, motion: { type: "spin", axis: "y", degPerSec: 5 } }, place: { at: [-3, 3] } }); },
   "a rest pose the engine left unrounded (resolve's transform rounding)": (c) => {
     c("set", { id: "@world", component: "physics-engine", value: { engine: "eidosim" } });
-    c("create", { id: "p-1", components: { mesh: { shape: "box", size: [0.3, 0.3, 0.3] }, physics: { kind: "dynamic", who: "member" }, grabbable: {} } });
+    c("create", { id: "p-1", components: { mesh: { shape: "box", size: [0.3, 0.3, 0.3] }, physics: { kind: "dynamic", who: "basic" }, grabbable: {} } });
     c("move", { to: [0, 0, -0.5] }); c("grab", { id: "p-1" }); c("throw", { id: "p-1", v: [0.3, 1.7, 1.1] });
     for (let i = 0; i < 40; i++) { now += 200; c("wait", {}); } },
   "a script that answers changed:label (drainAll inside the copy)": (c) => {
@@ -280,7 +282,7 @@ async function untilCopying(to) { for (let i = 0; i < 100000; i++) { const n = c
   const total = (await forkWorld({ name: "fc12", live: w }, "fc12-probe", "rowan")).acts;
   const pending = forkWorld({ name: "fc12", live: w }, "fc12-fork", "rowan"); let settled = false; pending.then(() => { settled = true; });
   const seen = await untilCopying("fc12-fork");
-  const midway = !settled && seen >= 1 && seen < total; const down = call("set", { id: "@world", component: "roles:rowan", value: { role: "member" } });
+  const midway = !settled && seen >= 1 && seen < total; const down = call("set", { id: "@world", component: "roles:rowan", value: { role: "basic" } });
   const r = await pending;
   ok(!refused.length && midway && down.ok && !r.ok && /no longer allowed to fork/.test(r.err) && /no fork was created/i.test(r.err) && !leftover("fc12"),
     "FC12 a forker who stops being an owner of the source while the copy runs gets no fork; none is left behind", { refused, midway, seen, total, fork: r.ok ? "ok" : r.err }); }
@@ -300,5 +302,12 @@ async function untilCopying(to) { for (let i = 0; i < 100000; i++) { const n = c
   const { r, copy } = await fork("fc14", w);
   ok(!refused.length && r.ok && !differences(w.state(), copy.state()).length, "FC14 a world of multi-byte text forks: no act of its copy passes the 1 MiB log line", { refused, fork: r.ok ? { acts: r.acts } : r.err }); }
 
+// ---- FC15 ----
+{ const { w, refused } = world("fc15b", false, []);
+  const { r, copy } = await fork("fc15b", w);
+  ok(!refused.length && r.ok && w.entries[0]?.body?.requires === undefined && copy?.entries[0]?.body?.requires === undefined,
+    "FC15b a world founded without object roots forks into one without them too: a copy declares what its source declared, not a new world's defaults", { refused, r, requires: copy?.entries[0]?.body?.requires }); }
+
 fs.rmSync(root, { recursive: true, force: true });
+
 done();

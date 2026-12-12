@@ -105,7 +105,7 @@ adv(24.9);
 fresh(); press(); adv(100); release(); adv(10);
 close();
 adv(46);
-check('push-to-talk turned off 10 ms into the tail: still shut 55 ms after the release (not an 830 ms fade)',
+check('push-to-talk turned off 10 ms into the tail: still shut 55 ms after the release (not a voice-activation fade)',
   g() === 0 && mg.gateSending() === false, `gain=${f(g())} sending=${mg.gateSending()}`);
 adv(20); close(); press(); adv(100);
 check('...and the gate opens again afterwards', g() > 0.999, f(g()));

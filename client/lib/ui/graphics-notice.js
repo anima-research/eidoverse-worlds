@@ -14,7 +14,7 @@ export function graphicsNotice({ budget: b, skyMsg = null, dismissed = new Set()
   if (raised) lines.push(`This world's owner raised its shader limit to ${b.worldKB} KB (the default is ${b.defaultKB} KB). On WebGL, a large shader can still pause this browser while it compiles.`
     + (b.source === 'safe' ? ` This visit uses ${b.defaultKB} KB instead, because the last graphics reset happened while a large shader was compiling.` : ''));
   if (plain && b.source === 'param') lines.push('This page sets its own shader limit with ?shaderkb, which overrides the world\'s.');
-  else if (plain && owner) lines.push('A smaller shader fits. You can raise the limit in World Settings › World › Capacity; it applies after a reload, and a larger shader can freeze WebGL visitors\' browsers while it compiles.');
+  else if (plain && owner) lines.push('A smaller shader fits. You can raise the limit in World Settings › World › Capacity; it applies after a reload, and a larger shader can freeze browsers that use WebGL while it compiles.');
   const label = plain ? 'graphics simplified' : sky ? 'sky simplified' : 'shader limit raised';
   return { label, title: label[0].toUpperCase() + label.slice(1), body: lines.filter(Boolean).join(' '),
     dismissAs: [...(sky ? ['sky'] : []), ...(plain || raised ? ['shader-limit'] : [])] };

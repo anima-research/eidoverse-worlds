@@ -255,7 +255,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "typing": ({ c, ws, now, expel }, msg) => {
     const voiceLeg = c.surface === "voice" && c.auxBound === true;
     if (!c.world || (c.spectator && !voiceLeg)) return;
-    const st = typeof msg.state === "string" && ["ear", "think", "tool", "mic"].includes(msg.state) ? msg.state : null;
+    const st = typeof msg.state === "string" && ["ear", "think", "tool", "mic", "off"].includes(msg.state) ? msg.state : null;
     const tt = presenceTarget(c.world, msg.toActor, typeof msg.to === "string" ? msg.to : "", false).tc;
     c.world.broadcast({ type: "typing", id: c.id, to: tt?.id ?? null, ...(tt?.actorId ? { toActor: tt.actorId } : {}), ...(st ? { state: st } : {}) }, c);
   },
@@ -264,7 +264,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (!c.world.log!.rightsOf(actorIdOf(c)).can.build) return;
     const q = qNorm(msg.q);
     // `end: true` is the last sample of a drag: receivers drop the claim it carried (docs/reference/WIRE.md: a live drag is a claim)
-    const scale = Array.isArray(msg.scale) && msg.scale.length === 3 && msg.scale.every((n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0 && n < 1000) ? msg.scale : null;
+    const scale = Array.isArray(msg.scale) && msg.scale.length === 3 && msg.scale.every((n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) >= 1e-4 && Math.abs(n) <= 1000) ? msg.scale : null;
     c.world.broadcast({ type: "drag", id: msg.id, pos: msg.pos, yaw: msg.yaw, ...(q ? { q } : {}), ...(scale ? { scale } : {}), ...(msg.end === true ? { end: true } : {}), by: c.id }, c);
   },
   "drive": ({ c, ws }, msg) => {
@@ -320,7 +320,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
         ? (budget < SHADER_KB
           ? `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over this world's WebGL budget of ${budget} KB per shader. That budget is below the engine's default of ${SHADER_KB} KB.`
           : `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over the WebGL budget of ${budget} KB per shader. It stays simple until a smaller sky ships with the engine, and nothing in this world needs to change.`)
-        : `${c.id}'s WebGL client refused a shader over this world's budget. "${what}"${id ? ` (${id})` : ""} is ${size} KB, and the budget is ${budget} KB per shader, so it's drawn more simply for ${c.id}. A smaller shader fits. The owner could raise @world.capacity.shaderKB instead, but a larger shader can freeze WebGL visitors' browsers while it compiles.` });
+        : `${c.id}'s WebGL client refused a shader over this world's budget. "${what}"${id ? ` (${id})` : ""} is ${size} KB, and the budget is ${budget} KB per shader, so it's drawn more simply for ${c.id}. A smaller shader fits. The owner could raise @world.capacity.shaderKB instead, but a larger shader can freeze browsers that use WebGL while it compiles.` });
   },
   "world-bans": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;

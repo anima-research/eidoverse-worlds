@@ -5,7 +5,7 @@ import { entities, metaOf, bagOf, avatarMounts } from './world.js';
 import { compEntries } from '../../shared/protocol/view.js';
 import { editorsFor, commitEdit } from './edit/inspect.js';
 import { requestDebug, replica } from './net.js';
-import { sendOps, del, revertPose } from './edit/writes.js';
+import { sendOps, del } from './edit/writes.js';
 import * as OP from '../../shared/requests.js';
 import { state } from './state.js';
 import { offIn } from './realize/models_field.js';
@@ -173,7 +173,7 @@ function paintScene(force = false) {
       else if (f === 'yaw') patch = { yaw: v * Math.PI / 180 };
       else if (f === 'scale') patch = { scale: v };
       else return;
-      sendOps([OP.setTransform(cur, id, patch)], { what: `move ${id}`, revert: () => revertPose(id) });
+      sendOps([OP.setTransform(cur, id, patch)], { what: `move ${id}` });
     });
   }
 

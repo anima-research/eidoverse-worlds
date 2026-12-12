@@ -2,7 +2,7 @@ import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
 import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
 import { getFrame, allFrames } from '../ui/windows.js';
-import { setTool, getTool, undo, deselectAll, setBuildMode, removeKeyTargets, SPACES, getSpace, setSpace, holdGhost, holdPicture } from './build.js';
+import { setTool, getTool, undo, redo, deselectAll, setBuildMode, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, holdGhost, holdPicture } from './build.js';
 import { THREE, scene } from '../core.js';
 import { svg as iconSvg } from '../ui/icons.js';
 import { withKeys, KEYHINTS } from './keyhints.js';
@@ -26,11 +26,11 @@ const save = () => { try { localStorage.setItem(LS, JSON.stringify(L)); } catch 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 const TOOLS = [
-  { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'select (Q) — click picks, a drag never moves' },
+  { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'select (Q) — click a thing to select all of it, and click it again to select the part under the pointer. Dragging never moves anything' },
   { id: 'move', icon: 'move', key: 'G', title: 'move (G) — drag moves; Shift+drag raises · G again or right-click: world / object axes' },
   { id: 'rotate', icon: 'rotateCw', key: 'E', title: 'rotate (E) — drag turns about up · E again or right-click: world / object axes' },
   { id: 'scale', icon: 'scale3d', key: 'R', title: 'scale (R) — drag sizes; the handles stretch one axis' },
-  { id: 'pivot', icon: 'locateFixed', key: 'P', title: 'pivot (P) — drag where it turns and scales from; it snaps to the model\'s centre, base, corners and faces. The thing never moves' },
+  { id: 'pivot', icon: 'locateFixed', key: 'P', title: 'origin (P) — a thing turns and scales about its origin. Drag the handle to put the origin somewhere else; the handle snaps to the model\'s centre, base, corners and faces. What it draws stays where it is' },
 ];
 
 const RTABS = [['inspector', 'Inspector'], ['attributes', 'Attributes'], ['history', 'History']];
@@ -87,6 +87,18 @@ function build() {
         row.onclick = () => { pop.remove(); setSpace(t.id, sp); setTool(t.id); };
         pop.append(row);
       }
+      if (t.id === 'rotate') {
+        const row = el('button', 'edit-menu-item');
+        row.style.borderTop = '1px solid rgba(255,255,255,0.15)';
+        const label = el('span', ''); label.innerHTML = `${iconSvg(getOwnOrigins() ? 'check' : 'square', 12)} individual origins`; row.append(label);
+        const objectAxes = getSpace('rotate') === 'object';
+        row.disabled = objectAxes; if (objectAxes) row.style.opacity = '0.5';
+        row.title = objectAxes
+          ? 'This option only works in world axes. In object axes, each thing already turns around its own pivot.'
+          : 'With several things selected, a turn in world axes turns each about its own pivot instead of turning them together about their shared centre.';
+        row.onclick = () => { pop.remove(); setOwnOrigins(!getOwnOrigins()); setTool(t.id); };
+        pop.append(row);
+      }
       const r = b.getBoundingClientRect();
       Object.assign(pop.style, { position: 'fixed', left: `${r.right + 4}px`, top: `${r.top}px`, zIndex: 40 });
       document.body.append(pop);
@@ -99,7 +111,7 @@ function build() {
   menus.append(
     menu('Edit', () => [
       { label: 'undo\tCtrl+Z', run: undo, title: KEYHINTS.undo.before },
-      { label: 'redo\tCtrl+Shift+Z', run: () => Edits.redo(), title: KEYHINTS.undo.before },
+      { label: 'redo\tCtrl+Shift+Z', run: redo, title: KEYHINTS.undo.before },
       { label: 'deselect\tEsc', run: deselectAll },
       { label: 'delete\tDel', run: removeKeyTargets },
       { label: 'make reset button (first selected resets the rest)', run: () => { const sel = selection(); if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn'); void Edits.makeResetButton(sel[0], sel.slice(1)); },

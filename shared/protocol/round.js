@@ -1,6 +1,7 @@
 // round — the roundings and the −0 scrub every side of the protocol applies, one binding. I-JSON has no −0; an engine
 // can make one, and a client's prediction must fold the bits the log will carry, so the scrub runs on both sides.
 export const r3 = (n) => Math.round(n * 1000) / 1000;
+export const r6 = (n) => Math.round(n * 1e6) / 1e6;
 export const r2 = (n) => Math.round(n * 100) / 100;
 export const r9 = (v) => +(+v).toFixed(9);
 export const noNeg0 = (n) => (n === 0 ? 0 : n);

@@ -85,7 +85,7 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   // two guards refuse a station's pose: its fields (sockbody's unknown key) and its dropped entry (checks.js); both go (G4-151)
   ["the station takes pose again", "shared/protocol/componentspec.js", [
     ["station:   { on: \"thing\", fields: { action: \"string\", anim: \"any\",", "station:   { on: \"thing\", fields: { action: \"string\", anim: \"any\", pose: \"any\","],
-    ["               dropped: { pose: \"the field is now named anim. The authority refuses a write of pose, so write anim instead. A stored pose keeps its name until the world's maintenance command renames it\" },\n", ""]], "", ["A5"]],
+    ["               dropped: { pose: \"the field is now named anim. The authority refuses a write of pose, so write anim instead. A stored pose is still read as anim, and an imported world is written with anim\" },\n", ""]], "", ["A5"]],
   ["the wire says wingsFolded", "shared/wingpresence.js", "return { poses: folded === true ? [WINGS_FOLDED] : [] };", "return { wingsFolded: folded === true };", ["A6"]],
   ["the old flag isn't read", "shared/wingpresence.js", "return typeof sample.wingsFolded === 'boolean' ? sample.wingsFolded : null;", "return null;", ["A6"]],
   ["the fence drops poses", "server/posecheck.ts", "if (\"poses\" in p) { const c = cleanPoses(p.poses); if (c) p.poses = c; else delete p.poses; }", "delete p.poses;", ["A6"]],
@@ -257,11 +257,11 @@ function session() {
 }
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `refused ${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 160)}`);
 const code = (r: any) => (r?.ok ? "ok" : r?.refused?.code ?? (r?.crashed ? "CRASH" : "?"));
-// owner olive, visitor vic; a world running eidosim; loose crates anyone may punt or pick up
+// owner olive, vic (basic role); a world running eidosim; loose crates anyone may punt or pick up
 function cast(s: any) {
-  s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+  s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   s.call("olive", "set", { id: "@world", component: "physics-engine", value: ENG });
-  for (const [id, x] of [["crate", 0], ["b", 3], ["c", 1.5]]) s.call("olive", "create", { id, model: "crate", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [x, 0] } });
+  for (const [id, x] of [["crate", 0], ["b", 3], ["c", 1.5]]) s.call("olive", "create", { id, model: "crate", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [x, 0] } });
 }
 const AGAINST = [0, 0, -0.62];   // vic against the crate's -z face (0.3 m half-width + a 0.32 m body)
 const lastAct = (s: any, verb: string, actor: string) => s.entries().findLast((e: any) => e.kind === "request" && e.verb === verb && e.actor === actor) ?? null;
@@ -415,6 +415,13 @@ const cases: Case[] = [
       // (#376 review 1) and the spec's own words for the old spelling (what checks.js quotes when it refuses one) say it is
       // refused, not taken and stored
       && o.words.every((w: string) => /refuse[sd]/.test(w) && !/taken and stored/.test(w)) },
+  { id: "A2b", what: "…and nothing in the product sends a reader to the world's maintenance command (deleted 11-04: a stored old spelling is read by its reader, an imported world is written new): no registry entry, and no source file in shared/, server/, client/lib/ or mcpl/ (the Inspector's descriptors among them)", async run() {
+      const { COMPONENTS } = await import(TREE + "shared/protocol/componentspec.js");
+      const walk = (d: string): string[] => fs.readdirSync(TREE + d, { withFileTypes: true }).flatMap((e) => e.name === "node_modules" || e.name.startsWith(".") ? []
+        : e.isDirectory() ? walk(`${d}/${e.name}`) : /\.(js|mjs|ts)$/.test(e.name) ? [`${d}/${e.name}`] : []);
+      const files = ["shared", "server", "client/lib", "mcpl"].flatMap(walk).filter((f) => /maintenance command/.test(fs.readFileSync(TREE + f, "utf8")));
+      return [...Object.entries(COMPONENTS).filter(([, d]) => /maintenance command/.test(JSON.stringify(d))).map(([n]) => n), ...files]; },
+    good: (o) => Array.isArray(o) && o.length === 0 },
   { id: "A3", what: "…anim is an OPEN name: one the body doesn't know is admitted and held as the body's default (by size), never refused; a built-in one (torch) is held as named", async run(s) {
       s.call("olive", "create-world", { title: s.name }); s.call("olive", "create", { id: "cup", model: "book", place: { at: [0, 0] } });
       const r = s.call("olive", "set", { id: "cup", component: "grabbable", value: { anim: "juggle-overhand" } });
@@ -523,7 +530,7 @@ const cases: Case[] = [
       const { call: c2, sent } = await animAgent2(ag); const d = await c2("anim", { bodyMode: "fly" }); ag.clip = "walk"; ag.joined = true; ag.tick(); ag.joined = false;
       const pk = sent.filter((m: any) => m.type === "pose").at(-1)?.pose ?? null;
       // the bench stands in for a joined body (its socket is a recorder, never connected): joined for the take-off too
-      ag.myRights = { role: "member", fly: false }; ag.joined = true; const t = (await ag.takeOff()).text; ag.joined = false;
+      ag.myRights = { role: "basic", fly: false }; ag.joined = true; const t = (await ag.takeOff()).text; ag.joined = false;
       const md = readText("spec/PROTOCOL.md");
       return { r, declared: pk?.bodyMode ?? null, clip: pk?.clip ?? null, t: t.slice(0, 120), flying: !!ag.flight, spec: /self-declared\s+description/.test(md) && /MUST\s+NOT\s+grant or relax/.test(md.slice(md.indexOf("pose.bodyMode"), md.indexOf("pose.bodyMode") + 1600)) }; },
     good: (o) => JSON.stringify(o.r) === '["fly","swim","fall","lie"]' && o.declared === "fly" && o.clip === "walk" && !o.flying && /cannot fly|not granted|no wings/.test(o.t) && o.spec },

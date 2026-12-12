@@ -352,7 +352,7 @@ console.log('— M. the join line: the captioners hint keeps the screen\'s exist
   (globalThis as any).WebSocket = class { onopen: any; onclose: any; onmessage: any; send() {} close() {} };   // no socket: the snapshot is handed in
   try {
     w.connect();
-    (w as any).ws.onmessage({ data: JSON.stringify({ type: 'snapshot', dialect: 'eidoverse-log', v: 4, actor: 'cap-1', seq: 0, state: { cinema: { born: 0, c: { captioners: { v: { ids: ['keeper'] } } } } }, yourRights: { role: 'member' } }) });
+    (w as any).ws.onmessage({ data: JSON.stringify({ type: 'snapshot', dialect: 'eidoverse-log', v: 4, actor: 'cap-1', seq: 0, state: { cinema: { born: 0, c: { captioners: { v: { ids: ['keeper'] } } } } }, yourRights: { role: 'basic' } }) });
   } finally { (globalThis as any).WebSocket = RealWS; }
   const joined = logs.find((l) => /^joined/.test(l)) ?? '';
   check('not a captioner yet: the hint lists the existing captioner AND me, so the set keeps the first', /value: \{ids: \["keeper", "cap-1"\]\}/.test(joined) && /NOT one of cinema's captioners/.test(joined) && /screen cinema present/.test(joined), joined);
@@ -371,7 +371,7 @@ console.log('— N. a hello refusal stops the redial, and a later connect() star
   const first = { joins, refusals: refusals.length };
   refuse = false; w.connect(); await tryUntil('A later connect() redials once its socket closes.', () => joins >= 3, { ms: 10000 });
   w.close(); fake.stop(true);
-  check('G3-091 a refused hello: one join, onRefused once with the words, no redial', first.joins === 1 && first.refusals === 1 && /update the client/.test(refusals[0] ?? ''), JSON.stringify(first));
+  check('G3-091 a refused hello: one join, onRefused once with the words, no redial', first.joins === 1 && first.refusals === 1 && /requires a newer version of the engine to run\. Update eidoverse-worlds\./.test(refusals[0] ?? ''), JSON.stringify(first));
   check('…and a later connect() is not taken for refused: its close redials', refusals.length === 1 && joins >= 3, JSON.stringify({ joins, refusals: refusals.length, logs: logs.slice(-3) }));
 }
 

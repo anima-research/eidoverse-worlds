@@ -182,6 +182,8 @@ export const parentIdOf = (id) => state.st.entities?.[id]?.parent?.to ?? null;
 export const ancestorsOf = (id) => { const out = []; const seen = new Set([id]); for (let p = parentIdOf(id); p && state.st.entities[p] && !seen.has(p); p = parentIdOf(p)) { out.push(p); seen.add(p); } return out; };
 export const avatarMounts = new Map();
 export const editHolds = new Set();
+export const onEditHold = () => {};
+export const isEditHeld = (id) => editHolds.has(id);
 export function findPart(root, name) {
   let hit = null;
   root?.traverse?.((o) => { if (!hit && o.name === name) hit = o; });

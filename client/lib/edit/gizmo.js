@@ -1,38 +1,48 @@
 import { THREE, scene, camera, canvas } from '../core.js';
 import { bus } from '../base.js';
-import { entities, bagOf } from '../world.js';
-import { sendDrag } from '../net.js';
+import { entities, bagOf, onEditHold, childrenOf } from '../world.js';
+import { net } from '../net.js';
+import { OBJECT_ROOTS } from '../../../shared/protocol/features.js';
 import { registerSystem } from '../render/frameloop.js';
 import { sceneSelected } from '../scenegraph.js';
-import { getTool, getSpace, isBuilding, refreshOutline, setPointerVeto, setEscapeHook } from './build.js';
+import { getTool, getSpace, getOwnOrigins, isBuilding, setPointerVeto, setEscapeHook, onDragCancel } from './build.js';
 import * as Edits from './writes.js';
-import { reindexCollider } from '../colliders.js';
 import { engage, release } from './keyhints.js';
+import { flashHint, html } from '../ui/ui.js';
 import { boxOf } from '../realize/models.js';
 import { foldRecord } from './inspect.js';
-import { editOps, inspectSchema, fieldAt, poseEdits } from '../../../shared/editschema.js';
+import { editOps, poseEdits } from '../../../shared/editschema.js';
 import * as OP from '../../../shared/requests.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { gripEditing } from './gripedit.js';
+import * as MM from './multi-move.js';
+import * as Sel from './selection.js';
 
 const R2D = 180 / Math.PI;
 let controls = null;
 let helper = null;
 let attachedId = null;
-let start = null;
+let held = false;
 let cancelled = false;
-let lastSent = 0;
+let g = null;
+let gen = 0;
+let dragTool = null;
+let selMark = 0;
+let seat = null;
 const proxy = new THREE.Object3D(); proxy.name = 'edit-gizmo-pivot';
-let viaProxy = false, offset = null;
-const _m = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pp = new THREE.Vector3(), _ps = new THREE.Vector3();
+let groupSeat = false;
+let pivotFrame = null;
+const poseOf = (o) => ({ p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() });
 const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : null; };
-function seatProxy(obj, piv) {
+function seatProxy() {
+  const obj = attachedId && entities.get(attachedId); if (!obj) return;
   obj.updateWorldMatrix(true, false);
-  obj.matrixWorld.decompose(_pp, _pq, _ps);
-  proxy.position.copy(new THREE.Vector3(...piv).applyMatrix4(obj.matrixWorld));
-  proxy.quaternion.copy(_pq); proxy.scale.set(1, 1, 1);
+  const about = groupSeat ? MM.turnAbout(seatIds(attachedId), 'world', false) : null;
+  proxy.position.copy(about ?? new THREE.Vector3(...(pivotOf(attachedId) ?? [0, 0, 0])).applyMatrix4(obj.matrixWorld));
+  seatFlipped = MM.axesTurn(obj, proxy.quaternion).flipped; proxy.scale.set(1, 1, 1);
   proxy.updateMatrixWorld(true);
 }
+const restoreProxy = () => { if (!seat) return; proxy.position.copy(seat.p); proxy.quaternion.copy(seat.q); proxy.scale.copy(seat.s); proxy.updateMatrixWorld(true); };
 
 function ensure() {
   if (controls) return controls;
@@ -41,8 +51,9 @@ function ensure() {
   helper = controls.getHelper();
   helper.name = 'edit-gizmo';
   scene.add(helper);
-  controls.addEventListener('dragging-changed', (e) => (e.value ? beginDrag() : endDrag()));
-  controls.addEventListener('objectChange', onChange);
+  scene.add(proxy);
+  controls.addEventListener('dragging-changed', (e) => (e.value ? beginDrag() : (endDrag(), sync())));
+  controls.addEventListener('objectChange', () => onChange(true));
   setPointerVeto(() => !!controls?.axis || !!controls?.dragging);
   addEventListener('keydown', (e) => { if (e.key === 'Control') {   // keys: gizmo
     controls.setTranslationSnap(0.1); controls.setRotationSnap(5 / R2D); controls.setScaleSnap(0.1); } });
@@ -52,25 +63,29 @@ function ensure() {
 }
 
 const MODE = { move: 'translate', rotate: 'rotate', scale: 'scale', pivot: 'translate' };
-function editable(id, mode) {
-  const rec = foldRecord(id); const obj = entities.get(id);
-  const rides = !!rec?.parent;
-  if (!rec || !obj || (rides && obj.parent !== entities.get(rec.parent.to ?? rec.parent))) return false;
-  const sc = inspectSchema(rec, id);
-  const key = mode === 'rotate' ? 'rot.qw' : mode === 'scale' ? 'pos.scale' : 'pos.x';
-  const f = fieldAt(sc, key);
-  return !!f && !f.disabled;
+const editable = MM.takes;
+const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
+let seatMemo = null, seatFlipped = false;
+function seatIds(id) {
+  const key = `${Sel.mark()} ${id}`;
+  if (seatMemo?.key !== key) seatMemo = { key, ids: [id, ...MM.followersOf(id, (x) => editable(x, 'rotate')).ids] };
+  return seatMemo.ids;
+}
+function groupTurn(id) {
+  if (getSpace('rotate') !== 'world' || getOwnOrigins()) return false;
+  const n = seatIds(id).length;
+  return n > 1 && n <= MM.MAX_GROUP;
 }
 
 function sync() {
-  if (start) return;
-  const id = sceneSelected();
+  if (held) { if (!cancelled && (!isBuilding() || Sel.mark() !== selMark || MM.reparented(g))) cancelDrag(); return; }
+  const id = target(getTool());
   const want = isBuilding() && !gripEditing() && id && MODE[getTool()] && editable(id, MODE[getTool()]) ? id : null;
-  if (!want) { if (attachedId) { controls?.detach(); attachedId = null; viaProxy = false; } return; }
+  if (!want) { if (attachedId) { controls?.detach(); attachedId = null; } return; }
   const c = ensure();
-  const obj = entities.get(want); const piv = pivotOf(want) ?? (getTool() === 'pivot' ? [0, 0, 0] : null);
-  if (piv && !controls?.dragging) { if (!proxy.parent) scene.add(proxy); seatProxy(obj, piv); }
-  if (attachedId !== want || viaProxy !== !!piv) { c.attach(piv ? proxy : obj); attachedId = want; viaProxy = !!piv; }
+  groupSeat = getTool() === 'rotate' && groupTurn(want);
+  attachedId = want; seatProxy();
+  if (c.object !== proxy) c.attach(proxy);
   const mode = MODE[getTool()];
   if (c.mode !== mode) c.setMode(mode);
   const sp = getSpace(getTool()) === 'object' ? 'local' : 'world';
@@ -80,30 +95,39 @@ function sync() {
 
 function beginDrag() {
   if (!attachedId) return;
-  engage('gizmo');
-  if (viaProxy) { const obj = entities.get(attachedId); obj.updateWorldMatrix(true, false); proxy.updateMatrixWorld(true); offset = proxy.matrixWorld.clone().invert().multiply(obj.matrixWorld); }
-  const rec = foldRecord(attachedId);
-  start = rec ? { rec: JSON.parse(JSON.stringify(rec)), comps: Edits.compsOf(attachedId) } : null;
-  cancelled = false;
-}
-function onChange() {
-  const obj = attachedId && entities.get(attachedId); if (!obj) return;
-  if (cancelled) { bus.emit('pose-revert', { id: attachedId }); return; }
-  if (getTool() === 'pivot') { refreshOutline(); return; }
-  if (viaProxy && offset) {
-    proxy.updateMatrixWorld(true);
-    _m.multiplyMatrices(proxy.matrixWorld, offset);
-    if (obj.parent) { obj.parent.updateWorldMatrix(true, false); _m.premultiply(obj.parent.matrixWorld.clone().invert()); }
-    _m.decompose(obj.position, obj.quaternion, obj.scale);
+  held = true; cancelled = false; gen = 0; g = null; pivotFrame = null;
+  dragTool = getTool(); selMark = Sel.mark();
+  seat = { ...poseOf(proxy), flipped: seatFlipped };
+  if (dragTool === 'pivot') {
+    const o = entities.get(attachedId); if (o) { o.updateWorldMatrix(true, false); pivotFrame = o.matrixWorld.clone(); }
+    engage('gizmo'); return;
   }
-  reindexCollider(attachedId); refreshOutline();
-  const now = performance.now();
-  if (now - lastSent >= 66) { lastSent = now; streamPose(attachedId, obj); }
+  let left = null;
+  if (foldRecord(attachedId)) {
+    const f = MM.followersOf(attachedId, (id) => editable(id, controls.mode));
+    if (1 + f.ids.length > MM.MAX_GROUP) { cancelled = true; flashHint(MM.tooManyHint(1 + f.ids.length), 6000); return; }
+    g = MM.begin([attachedId, ...f.ids], groupSeat && controls.mode === 'rotate' ? proxy.position : null);
+    if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); flashHint(left, 3500); }
+  }
+  engage('gizmo', left);
 }
-function streamPose(id, obj, end = false) {
-  const p = obj.position; const q = obj.quaternion;
-  // yaw for older peers (the heading), q for everyone who reads it
-  sendDrag(id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], { scale: obj.scale.toArray(), end });   // the scale tool's size too (G3-029)
+/** What the handles have done since the press, as one delta for every thing in the drag (multi-move.js pose). */
+function delta() {
+  if (controls.mode === 'translate') return { move: proxy.position.clone().sub(seat.p) };
+  if (controls.mode === 'scale') return { scale: proxy.scale.clone().divide(seat.s) };
+  return controls.space === 'local'
+    ? { turn: MM.localTurn(seat.q.clone().invert().multiply(proxy.quaternion), seat.flipped), local: true }
+    : { turn: proxy.quaternion.clone().multiply(seat.q.clone().invert()) };
+}
+const unmoved = () => proxy.position.equals(seat.p) && proxy.quaternion.equals(seat.q) && proxy.scale.equals(seat.s);
+function onChange(moved = false) {
+  if (!held) return;
+  if (cancelled) { restoreProxy(); return; }
+  if (dragTool === 'pivot') return;
+  if (!g || (!gen && !moved)) return;
+  // TransformControls says objectChange on every pointermove of a held handle, even when a snapped handle leaves the pose as it was
+  if (!gen) { if (unmoved()) return; gen = Edits.hold(MM.idsOf(g)); }
+  MM.pose(g, delta());
 }
 function hotspots(box) {
   const [lo, hi] = box; const mid = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2); const out = [['centre', mid]];
@@ -112,50 +136,61 @@ function hotspots(box) {
   return out;
 }
 function endPivotDrag() {
-  const id = attachedId; const obj = id && entities.get(id); start = null;
-  if (cancelled) { cancelled = false; return; }
+  const id = attachedId; const obj = id && entities.get(id);
   if (!obj) return;
   obj.updateWorldMatrix(true, false);
-  let p = proxy.position.clone().applyMatrix4(obj.matrixWorld.clone().invert()).toArray().map((v) => Math.round(v * 1e4) / 1e4);
+  const frame = pivotFrame ?? obj.matrixWorld; pivotFrame = null;
+  let p = proxy.position.clone().applyMatrix4(frame.clone().invert()).toArray().map((v) => Math.round(v * 1e4) / 1e4);
   const box = boxOf(id); let snapped = null;
   if (box) { const s = obj.getWorldScale(new THREE.Vector3()); let best = null;
     for (const [name, h] of hotspots(box)) { const d = Math.hypot(...h.map((v, i) => (v - p[i]) * [s.x, s.y, s.z][i])); if (d < 0.15 && (!best || d < best.d)) best = { name, h, d }; }
     if (best) { p = best.h.map((v) => Math.round(v * 1e4) / 1e4); snapped = best.name; } }
   const data = p.every((v) => v === 0) ? null : { pos: p };
-  Edits.sendOps([data ? OP.set(id, 'pivot', data) : OP.unset(id, 'pivot')], { what: `pivot of ${id}`, expect: false });
-  import('../ui/ui.js').then((m) => m.flashHint(snapped ? m.html`pivot → <b>${snapped}</b>` : data ? 'pivot moved — the thing stays where it is' : 'pivot back at the origin', 2200));
+  // its origin moves there (shared/protocol/objects.js originPlan); what the helper can't carry yet keeps the old pivot
+  const o = data && (net.requires ?? []).includes(OBJECT_ROOTS) ? OP.setOrigin(id, bagOf(id), childrenOf(id).map((k) => [k, bagOf(k)]), p) : null;   // a world without objects keeps a pivot
+  if (o?.request) Edits.sendOps([o.request], { what: `origin of ${id}`, expect: false });
+  else if (data || bagOf(id)?.pivot) Edits.sendOps([data ? OP.set(id, 'pivot', data) : OP.unset(id, 'pivot')], { what: `pivot of ${id}`, expect: false });
+  flashHint(o?.request ? (snapped ? html`origin → <b>${snapped}</b>` : 'You moved its origin. What it draws stays where it is, and it now turns, scales and swings about the new origin.')
+    : snapped ? html`pivot → <b>${snapped}</b>` : data ? `You moved its pivot, and the thing itself stays where it is.${o?.refused ? ` Its origin can't be moved, because ${o.refused}.` : ''}` : 'pivot back at the origin', 2600);
   bus.emit('pivot-set', { id, pos: p, snapped });
 }
 function endDrag() {
   release();
-  if (getTool() === 'pivot') { endPivotDrag(); return; }
-  if (cancelled) { cancelled = false; start = null; return; }
-  const id = attachedId; const obj = id && entities.get(id);
-  if (!obj || !start?.rec) { start = null; return; }
-  const rec = foldRecord(id) ?? start.rec;
+  const m = g, was = cancelled; g = null; held = false; cancelled = false;
+  if (was) { MM.finish(m, gen); return; }
+  if (dragTool === 'pivot') { endPivotDrag(); return; }
+  if (!m || !gen) return;
+  MM.pose(m, delta());
   const mode = { translate: 'move', rotate: 'rotate', scale: 'scale' }[controls.mode];
-  const o = obj.quaternion;
-  const pose = { pos: obj.position.toArray(), q: [o.x, o.y, o.z, o.w], scale: obj.scale.toArray() };
-  const set = viaProxy && mode !== 'move' ? { ...poseEdits(rec, id, 'move', pose), ...poseEdits(rec, id, mode, pose) } : poseEdits(rec, id, mode, pose);
-  const { ops, errors } = editOps(rec, id, set);
-  if (errors.length || !ops.length) { start = null; bus.emit('pose-revert', { id }); streamPose(id, obj, true); return; }
-  streamPose(id, obj, true);
-  const what = `${controls.mode === 'translate' ? 'move' : controls.mode === 'rotate' ? 'turn' : 'size'} ${id}`;
-  const base = start.comps ? { [id]: start.comps } : null; start = null;
-  bus.emit('gizmo-release', { id, ops });
-  Edits.sendOps(ops, { what, base, revert: () => Edits.revertPose(id) });
+  const out = MM.ops(m, (id, o) => { const rec = foldRecord(id); if (!rec) return null;
+    const pose = { pos: o.position.toArray(), q: o.quaternion.toArray(), scale: o.scale.toArray() };
+    return editOps(rec, id, mode === 'move' ? poseEdits(rec, id, 'move', pose) : { ...poseEdits(rec, id, 'move', pose), ...poseEdits(rec, id, mode, pose) }); });
+  if (out.errors.length || !out.ops.length) { MM.finish(m, gen, true); if (out.errors.length) flashHint(out.errors.join(' · '), 5000); return; }
+  const n = m.items.length;
+  const what = `${mode === 'move' ? 'move' : mode === 'rotate' ? 'rotate' : 'resize'} ${n > 1 ? `${n} things` : attachedId}`;
+  bus.emit('gizmo-release', { id: attachedId, ops: out.ops, ids: MM.idsOf(m) });
+  Edits.sendOps(out.ops, { what, base: Object.keys(out.base).length ? out.base : null });
+  MM.finish(m, gen);
 }
 
 function cancelDrag() {
-  if (!start || !attachedId) return false;
-  cancelled = true; Edits.revertPose(attachedId); refreshOutline();
-  import('../ui/ui.js').then((m) => m.flashHint('cancelled — nothing written'));
+  if (!held || cancelled || !attachedId) return false;
+  cancelled = true; Edits.putBack(gen, g ? MM.idsOf(g) : [attachedId]); restoreProxy();
+  release(); flashHint('cancelled — nothing written');
   return true;
 }
 
 export function initGizmo() {
   setEscapeHook(cancelDrag);
+  onDragCancel(cancelDrag);
   registerSystem('gizmo', sync, { every: 4 });
+  registerSystem('gizmo-held', () => { if (held) onChange(false); else if (attachedId && controls?.object === proxy) seatProxy(); });
+  onEditHold((id) => held && (g ? MM.idsOf(g).includes(id) : id === attachedId));
+  bus.on('pose-revert', ({ id, only } = {}) => {
+    if (!held || gen || cancelled || dragTool === 'pivot' || only?.every((k) => k === 'mesh')) return;
+    if (MM.touches(g ? MM.idsOf(g) : [attachedId], id)) cancelled = true; });
+  const forgetSeat = () => { seatMemo = null; };
+  bus.on('comp', forgetSeat); bus.on('entity', forgetSeat); bus.on('mount', forgetSeat);
   bus.on('tool', sync); bus.on('tool-space', sync); bus.on('selection', sync); bus.on('build-mode', sync); bus.on('comp', sync); bus.on('grip-edit', sync);
-  globalThis.__gizmo = () => ({ attached: attachedId, viaProxy, proxyPos: proxy.position.toArray(), mode: controls?.mode ?? null, showX: controls?.showX, showZ: controls?.showZ, controls });
+  globalThis.__gizmo = () => ({ attached: attachedId, groupSeat, proxyPos: proxy.position.toArray(), mode: controls?.mode ?? null, showX: controls?.showX, showZ: controls?.showZ, controls });
 }
