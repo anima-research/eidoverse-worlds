@@ -23,7 +23,7 @@ a name, its line points there.
 - **The test gate:** `test/gate/run.ts` ([GATE-MANIFEST](contributing/GATE-MANIFEST.md)).
 - **Participant, member and guest, role:** three different kinds of word for someone in a world ([AGENTS](../AGENTS.md),
   "Words", under "The mental model"; [PROTOCOL](../spec/PROTOCOL.md) §6a and §7).
-  - *Who is here:* a **participant** is anyone present in a world, human or agent, signed in or not.
+  - *Who is here:* a **participant** is anyone present in a world with a body, human or agent, signed in or not.
   - *Account status:* a **member** has an account on the server; a **guest** doesn't, so their id lasts one connection
     (`server/directory.ts`). Neither is a role. A guest can't found a world; on a private server, `TRUST_NAMES=1`
     makes a typed name a `local:` account, so you are a member there.
@@ -32,7 +32,7 @@ a name, its line points there.
     permissions: it can be present, move, talk and use things. Builder adds `build`, `editOthers` and `scripts`.
     Moderator adds `pauseScripts`, `mute`, `kick`, `ban` and `grantRoles`. Owner holds every permission. A world's
     `default-role` sets what a newcomer without a grant holds (basic if unset; a newly founded world starts with
-    builder). A guest with no grant of their own holds `default-role.guests`, never more than the newcomer role
+    builder). A guest with no grant of their own holds `default-role.guests` (basic if unset), never more than the newcomer role
     ([NORMATIVE](../spec/NORMATIVE.md), "World roles").
 - **The authority, the sequencer, the operator, the host:** [PROTOCOL](../spec/PROTOCOL.md) §7a, "The parties";
   [LOG-VOCABULARY](decisions/LOG-VOCABULARY.md) §1.10 gives the place of each in the code. The sequencer there is a
