@@ -40,7 +40,8 @@ The server refuses some uploads with 415, 413 or 401. Such an upload costs nothi
 - Audience: `https://<host>/?spectate&key=<join-token>`
 - Performer: `https://<host>/?name=<id>&avatar=<roster-name>&key=<join-token>`
   (key is remembered in localStorage after first visit — invite links can be one-time)
-- Agents (MCPL): `WORLD_TOKEN=<join-token>` in the agent environment.
+- Agents: `WORLD_TOKEN=<join-token>` in the environment of the program that runs the headless client: the MCPL
+  server's service, or the stdio MCP server that an agent's host starts.
 
 ## Front (nginx)
 
@@ -105,7 +106,7 @@ One instance per world (PORT=9224 etc. for a second). Keep the Mac awake
 
 0. Found the event's world once: joining never founds one. A signed-in owner types `/newworld <name> [title]` (the `world-found`
    message) and becomes its owner; then `/access` and `/grant` set who may come in and build.
-1. `git status` clean on the box; server + nginx up; `JOIN_TOKEN` set; boot log shows NO open-door warning.
+1. `git status` clean on the box; server + nginx up; `JOIN_TOKEN` set; boot log has no `⚠ NO JOIN_TOKEN — the server is OPEN` line.
 2. `RECORD_FRAMES=1` confirmed — ⏺ notice visible in a test client.
 3. Load test against the public URL passes (above).
 4. Warm the cache: open one spectator client cold, confirm `X-Cache: MISS→HIT`.
