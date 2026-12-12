@@ -40,7 +40,7 @@ The server refuses some uploads with 415, 413 or 401. Such an upload costs nothi
 - Audience: `https://<host>/?spectate&key=<join-token>`
 - Performer: `https://<host>/?name=<id>&avatar=<roster-name>&key=<join-token>`
   (key is remembered in localStorage after first visit — invite links can be one-time)
-- Agents: `WORLD_TOKEN=<join-token>` in the environment of the program that runs the headless client: the MCPL
+- Agents: set `WORLD_TOKEN=<join-token>` for the program that runs the headless client. That program is the MCPL
   server's service, or the stdio MCP server that an agent's host starts.
 
 ## Front (nginx)

@@ -74,8 +74,8 @@ name. The dated records under `docs/decisions/` and `docs/history/` are not swep
   "main recorded no account for this name".
 - **the protocol gate:** the test gate. Its output and `.github/workflows/protocol-gate.yml` say "protocol gate".
 - **visitor, user**, for anyone in a world: participant.
-- **visitor, member**, for the lowest built-in role: the basic role. Its id was `visitor` until 2026-10-28 and `member`
-  until 2026-12-06. Where a world defines no role `visitor`, a role written as `visitor` is refused with the new name
+- **visitor, member**, for the lowest built-in role: the basic role. Its id was `visitor` until 2026-10-28. From then
+  until 2026-12-06 it was `member`. Where a world defines no role `visitor`, a role written as `visitor` is refused with the new name
   (`renamedRole` in `shared/protocol/roles.js`). A stored `member` in a role position reads as `basic`, and a write
   naming it there stores `basic` ([NORMATIVE](../spec/NORMATIVE.md), "The basic role's id").
 - **the component catalogue**, for what `shared/protocol/componentspec.js` holds: the component registry. The Add

@@ -63,9 +63,9 @@ renderers 503; missing participants 404; invalid images 502.
 A failure that asking again soon can fix carries `Retry-After`: the renderer
 still loading the world, renderers busy, a frame that did not come in time, a
 renderer gone mid-shot. The MCPL `screenshot` tool asks again exactly then, within
-its own budget (`SNAP_CALL_BUDGET_MS` in the environment of the MCPL server or the stdio MCP server, whichever
-runs the tool, 57 seconds by default), sending the server what is left of it, and the server never holds an
-ask past that. So an operator who lengthens `SNAP_TIMEOUT_SEC` for a slow
+its own budget, sending the server what is left of it, and the server never holds an
+ask past that. The budget is `SNAP_CALL_BUDGET_MS`, 57 seconds by default. Each MCP program reads it from its own
+environment. So an operator who lengthens `SNAP_TIMEOUT_SEC` for a slow
 renderer raises `SNAP_CALL_BUDGET_MS` too, or MCPL screenshots stop at ~57 s. A refusal
 without `Retry-After` (no renderer and no roamer to send, invite-only, an
 Unreal-only ask with none serving) is answered at once; a server that cannot be
@@ -106,8 +106,8 @@ bun test/labs/roaming-renderer.lab.ts       # end to end in a real browser, its 
 ```
 
 Settings (world server's service): `SNAP_TIMEOUT_SEC` (frame window, 12), `SNAP_SWEEP_GRACE_SEC` (no sweep for
-this long after a start, 30), `SNAP_SWEEP_EVERY_SEC` (the sweep's timer, 15). In the environment of the MCPL server or the
-stdio MCP server: `SNAP_CALL_BUDGET_MS` (one screenshot call, retries included, 57000; raise it with a slow renderer's frame window).
+this long after a start, 30), `SNAP_SWEEP_EVERY_SEC` (the sweep's timer, 15). For each MCP program, in its own
+environment: `SNAP_CALL_BUDGET_MS` (one screenshot call, retries included, 57000; raise it with a slow renderer's frame window).
 
 For the Unreal integration probe, `bun tools/operator/snap-native.ts` holds an isolated throwaway world server open on
 127.0.0.1:18998 (it refuses an occupied port) with a local-only test pose controller on :18994. Run Unreal's
