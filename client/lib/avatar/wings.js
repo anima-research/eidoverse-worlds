@@ -85,11 +85,12 @@ export class Wings {
   }
 
   /** Find the wing bones once and remember their authored pose (every frame of _flap rebuilds from it, and the
-   *  ragdoll reads it as its equilibrium). Wings are springbones, so three-vrm may have posed them already: prefer
-   *  each spring joint's _initialLocalRotation, the live pose only for a bone no springbone claims. */
+   *  ragdoll reads it as its equilibrium): the rest the loader recorded before anything posed the rig
+   *  (vrm.userData.boneRest, assets.js), else the spring joint's _initialLocalRotation, else the live pose. */
   _findWings() {
     this._wings = null;
     if (!this.a.vrm?.scene) return;
+    const loaded = this.a.vrm.userData?.boneRest ?? {};
     const springRest = new Map();
     for (const j of this.a.vrm.springBoneManager?.joints ?? []) {
       if (j?.bone && j._initialLocalRotation) springRest.set(j.bone, j._initialLocalRotation);
@@ -100,7 +101,7 @@ export class Wings {
       if (!m) return;
       found.push({
         node: o,
-        rest: (springRest.get(o) ?? o.quaternion).clone(),
+        rest: (loaded[o.name] ? new THREE.Quaternion().fromArray(loaded[o.name].q) : (springRest.get(o) ?? o.quaternion)).clone(),
         side: m[1] === 'L' ? 1 : -1,
         lower: m[2] === 'Lower',
         depth: m[3] ? Number(m[3]) : 0,
