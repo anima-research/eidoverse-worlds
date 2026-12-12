@@ -1,6 +1,9 @@
 // Old names still accepted for a renamed route or setting, each with its removal date (hygiene-check fails once one passes).
+// by "server": the world server accepts the old name from an older caller. by "door": the MCPL server asks a world
+// server not yet updated by the old name.
 export const SHIMS = [
   { old: "/snap", new: "/screenshot", removeAfter: "2027-03-01" },
+  { old: "/snap", new: "/screenshot", removeAfter: "2027-03-01", by: "door" },
   { old: "SNAP_TIMEOUT_SEC", new: "SCREENSHOT_TIMEOUT_SEC", removeAfter: "2027-03-01" },
   { old: "SNAP_SWEEP_GRACE_SEC", new: "SCREENSHOT_SWEEP_GRACE_SEC", removeAfter: "2027-03-01" },
   { old: "SNAP_SWEEP_EVERY_SEC", new: "SCREENSHOT_SWEEP_EVERY_SEC", removeAfter: "2027-03-01" },
@@ -8,15 +11,15 @@ export const SHIMS = [
 ];
 
 const warned = new Set();
-const shimFor = (name) => {
-  const s = SHIMS.find((x) => x.new === name);
+const shimFor = (name, by = "server") => {
+  const s = SHIMS.find((x) => x.new === name && (x.by ?? "server") === by);
   if (!s) throw new Error(`no shim names ${name}`);
   return s;
 };
 /** Say once per process that an old name was used, naming the new one. */
 export function warnOld(s, warn = console.warn) {
-  if (warned.has(s.old)) return;
-  warned.add(s.old);
+  if (warned.has(s)) return;
+  warned.add(s);
   warn(`[shim] ${s.old} is the old name of ${s.new}; it still works until ${s.removeAfter}. Use ${s.new}.`);
 }
 
@@ -35,6 +38,25 @@ export function isRoute(pathname, path) {
   if (pathname !== s.old) return false;
   warnOld(s);
   return true;
+}
+
+/** The old name to ask a world server that has no route `path` yet (one that answers it with its plain "not found"),
+ *  said once; null when there is none. */
+export function oldRouteOf(path, warn = console.warn) {
+  const s = SHIMS.find((x) => x.new === path && x.by === "door");
+  if (!s) return null;
+  if (!warned.has(s)) { warned.add(s); warn(`[shim] this world server has no ${s.new} yet, so its old name ${s.old} was asked; that fallback goes after ${s.removeAfter}. Update the world server.`); }
+  return s.old;
+}
+
+/** A response to an old route name carries its date and its successor (RFC 8594 Sunset, RFC 5829 successor-version),
+ *  so a remote caller learns both, not only the server's log. Sunset is the end of the removeAfter day, UTC. */
+export function markOldRoute(pathname, res) {
+  const s = SHIMS.find((x) => (x.by ?? "server") === "server" && x.old.startsWith("/") && x.old === pathname);
+  if (!s || !res?.headers) return res;
+  res.headers.set("sunset", new Date(Date.parse(`${s.removeAfter}T00:00:00Z`) + 86_400_000).toUTCString());
+  res.headers.set("link", `<${s.new}>; rel="successor-version"`);
+  return res;
 }
 
 /** The shims whose removeAfter (YYYY-MM-DD) is before `today` (YYYY-MM-DD, UTC). */

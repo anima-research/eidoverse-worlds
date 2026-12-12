@@ -173,6 +173,10 @@ for (const pitch of [5, 6]) {
   if (old.status === 429) check(BUSY, false, await old.text());
   check(`the old /snap still answers as /screenshot does (pitch ${pitch})`, old.status === 200 && old.headers.get("content-type") === "image/png"
     && asked.length > beforeOld && same(asked.at(-1), { view: "first", frame: { pitch } }), `${old.status} ${JSON.stringify(asked.at(-1))}`);
+  // a remote caller is told too: RFC 8594 Sunset (the end of the SHIMS day) and its successor; /screenshot carries neither
+  check(`…and its answer carries the date and the new name (pitch ${pitch})`, old.headers.get("sunset") === "Tue, 02 Mar 2027 00:00:00 GMT"
+    && old.headers.get("link") === '</screenshot>; rel="successor-version"' && !h.headers.has("sunset") && !h.headers.has("link"),
+    `sunset=${old.headers.get("sunset")} link=${old.headers.get("link")} /screenshot sunset=${h.headers.get("sunset")}`);
 }
 check("…and the server says once, not per call, that /snap is the old name of /screenshot",
   !!(await tryUntil("the shim line", () => shimLines().length > 0, { ms: 3000, step: 50 })) && shimLines().length === 1, shimLines());

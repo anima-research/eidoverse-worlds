@@ -24,7 +24,7 @@ const { check, tally } = mkCheck();
 // The wording checks read ONE answer from the world server; the screenshot tool's retries have their own checks below.
 const ONCE = { budgetMs: 0 };
 const shotTries = new Map<string, number>();
-let lastShotBudget: string | null = null;   // the ?budget= the tool sent on its latest /screenshot
+let lastShotBudget: string | null = null, oldAsks = 0;   // the ?budget= the tool sent on its latest /screenshot
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=", "base64");
 const said = (r: any) => String(r?.content?.[0]?.text ?? "");
 
@@ -55,6 +55,9 @@ const world = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
   const u = new URL(req.url);
   if (u.pathname === "/avatars") return Response.json(roster);
   if (u.pathname === "/library-models") return Response.json([]);
+  // a world server from before the rename (shared/shims.js, by "door"): its /screenshot is a missing client file, "not found"
+  if (u.pathname === "/snap") { oldAsks++; return u.searchParams.get("follow") === "older" ? new Response(PNG_1PX, { headers: { "content-type": "image/png" } }) : new Response("not found", { status: 404 }); }
+  if (u.pathname === "/screenshot" && u.searchParams.get("follow") === "older") return new Response("not found", { status: 404 });
   if (u.pathname === "/screenshot") {
     // The broker's answers (server/screenshots.ts), in its order: the renderer asked for, then the
     // body followed. The body's name also picks how the world's renderers answer; any other name
@@ -182,6 +185,15 @@ try {
   const away = said(await screenshotTool({ ...agent, name: "gone" }, "first", undefined, "auto", {}, ONCE));
   check("...a body that isn't in the world says calling again works once what the server said has changed",
     away === `screenshot: no picture was taken; the world server answered 404 ("gone" is not present in "w"), so calling again works only once what it says has changed`, away);
+  check("...and a world server's own 404 is not asked again by the old route name", oldAsks === 0, `${oldAsks} asks of /snap`);
+  // a world server not yet updated has no /screenshot: the door asks its old /snap once, says so once, and the picture comes back
+  { const warns: string[] = [], warn = console.warn; console.warn = (m: string) => { warns.push(String(m)); };
+    try {
+      const older = await screenshotTool({ ...agent, name: "older" }, "first", undefined, "auto", {}, ONCE);
+      const again = await screenshotTool({ ...agent, name: "older" }, "first", undefined, "auto", {}, ONCE);
+      check("a world server from before the rename still gives a picture, by its old /snap, and the door says so once",
+        [older, again].every((o: any) => o?.content?.[0]?.type === "image") && oldAsks === 2 && warns.filter((w) => w.startsWith("[shim] this world server has no /screenshot yet")).length === 1, { oldAsks, warns, older: said(older) });
+    } finally { console.warn = warn; } }
   const busy = said(await screenshotTool({ ...agent, name: "busy" }, "first", undefined, "auto", {}, ONCE));
   check("...busy renderers say a few seconds",
     busy === "screenshot: no picture was taken; the world server answered 429 (renderers busy; retry in a few seconds), so try again in a few seconds", busy);

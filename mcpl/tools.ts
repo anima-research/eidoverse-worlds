@@ -29,7 +29,7 @@ const foldWorld = (ag: any): Record<string, any> => {
 import { type ActResult, type WorldAgent, WALK_ARGS_REASON } from "./agent.ts";
 import type { Destination } from "../shared/places.js";
 import { normalizeShotFrame } from "../shared/shotframe.js";
-import { envName } from "../shared/shims.js";
+import { envName, oldRouteOf } from "../shared/shims.js";
 import { shown } from "../shared/shown.js";
 import { partHint } from "./effective.ts";
 const keyRefused = (status: number) => status === 403
@@ -270,8 +270,11 @@ async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefine
       : at ? `${ignored.join(" and ")} ${ignored.length > 1 ? "don't" : "doesn't"} apply when at frames a thing; ignored`
       : posed ? "pitch applies only to view first; ignored"
       : `${ignored.join(" and ")} ${ignored.length > 1 ? "apply" : "applies"} only to views third and selfie; ignored`;
-    const r = await fetch(`${ag.httpBase}/screenshot?world=${encodeURIComponent(ag.world)}&follow=${encodeURIComponent(ag.name)}&view=${encodeURIComponent(view)}&renderer=${encodeURIComponent(renderer)}${extra}${at ? `&at=${encodeURIComponent(at)}` : ""}${budgetMs !== undefined ? `&budget=${Math.round(budgetMs)}` : ""}`,
+    const ask = (route: string) => fetch(`${ag.httpBase}${route}?world=${encodeURIComponent(ag.world)}&follow=${encodeURIComponent(ag.name)}&view=${encodeURIComponent(view)}&renderer=${encodeURIComponent(renderer)}${extra}${at ? `&at=${encodeURIComponent(at)}` : ""}${budgetMs !== undefined ? `&budget=${Math.round(budgetMs)}` : ""}`,
       { headers: ag.readHeaders, ...(noAnswerMs !== undefined ? { signal: AbortSignal.timeout(noAnswerMs) } : {}) });
+    let r = await ask("/screenshot");
+    // a world server from before the rename answers /screenshot with its plain "not found" (no such file): ask its old name once
+    if (r.status === 404 && (await r.clone().text()).trim() === "not found") { const old = oldRouteOf("/screenshot"); if (old) r = await ask(old); }
     if (r.status === 401 || r.status === 403) return { kind: "final", result: fail(`screenshot: no picture was taken; ${keyRefused(r.status)}`) };
     if (!r.ok) {
       const said = (await r.text()).slice(0, 200).replace(/\s+/g, " ").trim();

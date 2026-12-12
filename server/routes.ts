@@ -18,7 +18,7 @@ import { envNumber } from "./limits.ts";
 import { rankOf, TIER_NAMES } from "../shared/perfrank.js";
 import { wantsKtx2, KTX2_KEY } from "../shared/ktx2.js";
 import { normalizeShotFrame } from "../shared/shotframe.js";
-import { isRoute } from "../shared/shims.js";
+import { isRoute, markOldRoute } from "../shared/shims.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
 import { hnSessions, hnJti, sessionFromCookie, sessionIdOf, sessionOfRequest, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, HN_ISSUER_KEY, HN_ISS, HN_AUD, HN_LOGIN_URL, HN_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
 import { verifyToken } from "./aid1.ts";
@@ -995,7 +995,8 @@ export function route(req: Request, srv: Srv): Response | Promise<Response> {
   for (const r of ROUTES) {
     if (!r.match(url, req)) continue;
     const out = r.handler({ req, url, srv });
-    return out instanceof Promise ? out.then(isolate) : isolate(out);
+    const done = (res: Response) => markOldRoute(url.pathname, isolate(res));
+    return out instanceof Promise ? out.then(done) : done(out);
   }
   return isolate(new Response("not found", { status: 404 }));
 }
