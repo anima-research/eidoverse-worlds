@@ -23,22 +23,34 @@ performance.now = () => T;
 Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
 const realSetInterval = G.setInterval;
 G.setInterval = (fn: () => void, ms: number) => { if (ms === 5000) { tick = fn; return 0; } return realSetInterval(fn, ms); };
-const { presence } = await import('../../client/lib/ui/presence.js');
+const { presence, setPresence } = await import('../../client/lib/ui/presence.js');
 G.setInterval = realSetInterval;
 
 const S = suite('presence-clock');
 const show = (h: boolean) => { hidden = h; document.dispatchEvent(new Event('visibilitychange')); };
 
+S.check('starts present', presence() === 'present');
+S.check('the 5 s clock was registered', typeof tick === 'function');
+T = 179_000; tick!();
+S.check('no input for 179 s: still present', presence() === 'present');
 T = 181_000; tick!();
-S.check('(control) no input past AWAY_S (180 s): away', presence() === 'away');
+S.check('no input past AWAY_S (180 s): away', presence() === 'away');
 dispatchEvent(new Event('keydown'));   // the window listener; a non-bubbling event on document never reaches it
+S.check('a key press brings it back to present', presence() === 'present');
 
 show(true);
 S.check('tab hidden: away', presence() === 'away');
 T += 600_000;
+G.__pr = [];
 show(false);
 S.check('tab shown again after 10 min: present', presence() === 'present');
+S.check('...and the return is announced once (presence:me present)', JSON.stringify(G.__pr) === '[["presence:me","present"]]', JSON.stringify(G.__pr));
 T += 5_000; tick!();
-S.check('...and the next clock tick keeps it present (coming back counts as input)', presence() === 'present', presence());
+S.check('...and the next clock tick keeps it present (coming back counts as input)', presence() === 'present' && G.__pr.length === 1, JSON.stringify({ now: presence(), said: G.__pr }));
+
+setPresence('busy'); show(true); show(false);
+S.check('a chosen busy holds through hide and show', presence() === 'busy');
+setPresence('present');
+S.check('choosing present hands back to the clock', presence() === 'present');
 
 S.done();

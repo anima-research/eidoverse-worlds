@@ -3,6 +3,7 @@
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { scratchBench, scratchSequencer, startServer, mkCheck, ROOT } from '../harness/harness.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { spawnSync } from 'node:child_process';
@@ -75,6 +76,58 @@ try {
     check('proveOwned refuses a server that answers with a different nonce.', v.wrong.ours === false && /wrong nonce/.test(v.wrong.reason), JSON.stringify(v.wrong));
     check('proveOwned refuses a server whose answer has no nonce field, because that is an old listener.', v.stale.ours === false && /no nonce field/.test(v.stale.reason), JSON.stringify(v.stale));
     check('proveOwned refuses a child that has exited, even when some other server answers on its port.', v.dead.ours === false && v.dead.reason === 'our child exited (1)', JSON.stringify(v.dead));
+  }
+  { // probe-harness xrGLOrNa: a host with no WebGL 2 is n/a only on Windows (windows-latest's gap); anywhere else it FAILS row H0,
+    // so Linux and macOS can never pass an ?xr=1 probe with zero rows. A stand-in page answers the context question; done() ends the run
+    const { xrGLOrNa, liveArg } = await import('../harness/probe-harness.mjs');
+    const ENDED = Symbol('done');
+    const runOn = async (platform: string, gl: boolean | 'throws', { ask = 'xr', doneReturns = false } = {}) => {
+      const got = { checks: [] as [string, boolean][], nas: 0, done: 0, closes: 0, said: [] as string[], threw: null as string | null, asked: null as unknown };
+      const host = async () => ({ evaluate: async (_f: unknown, attrs: unknown) => { got.asked = attrs; if (gl === 'throws') throw new Error('evaluate threw'); return gl; }, close: async () => {} });
+      const c = { check: (n: string, ok: unknown) => { got.checks.push([n, !!ok]); }, na: () => { got.nas++; }, say: (l: string) => { got.said.push(l); },
+        done: () => { got.done++; if (!doneReturns) throw ENDED; } };
+      // a close that finishes a task later: counted only if xrGLOrNa awaits it before done() or a rethrow
+      const close = async () => { await new Promise((r) => setImmediate(r)); got.closes++; };
+      try { await xrGLOrNa('fake', host, c, close, { platform, ask }); } catch (e) { if (e !== ENDED) got.threw = (e as Error)?.message ?? String(e); }
+      return got;
+    };
+    const linux = await runOn('linux', false), darwin = await runOn('darwin', false), win = await runOn('win32', false), withGL = await runOn('linux', true), thrown = await runOn('linux', 'throws');
+    const failedH0 = (g: typeof linux) => g.nas === 0 && g.done === 1 && g.closes === 1 && g.checks.length === 1 && /^H0 /.test(g.checks[0][0]) && g.checks[0][1] === false;
+    check('xrGLOrNa: on Linux and macOS with no WebGL 2 context, row H0 FAILS (not n/a) and the probe ends', failedH0(linux) && failedH0(darwin), JSON.stringify({ linux, darwin }));
+    // run.ts reads the OPTIONAL line to list the probe as "optional, not run"
+    check('xrGLOrNa: on Windows with no WebGL 2 context, every row is n/a, nothing fails, and it says OPTIONAL', win.nas === 1 && win.checks.length === 0 && win.done === 1 && win.closes === 1 && win.said.length === 1 && /^OPTIONAL fake: n\/a: /.test(win.said[0]), JSON.stringify(win));
+    check('xrGLOrNa: a host with the context passes H0 and goes on to its rows, its browser still open', withGL.checks.length === 1 && withGL.checks[0][1] === true && !withGL.done && withGL.nas === 0 && withGL.closes === 0, JSON.stringify(withGL));
+    check('xrGLOrNa: a precondition that throws releases what the probe started, then rethrows', thrown.closes === 1 && thrown.threw === 'evaluate threw' && thrown.checks.length === 0 && !thrown.done, JSON.stringify(thrown));
+    // the probe's own done() never returns (process.exit), but the guard must not lean on that: a returning done ends it once
+    const winRet = await runOn('win32', false, { doneReturns: true }), linRet = await runOn('linux', false, { doneReturns: true });
+    check('xrGLOrNa: when done() returns, the guard stops there: one done, one close, and no row H0 after the Windows n/a', winRet.done === 1 && winRet.closes === 1 && winRet.checks.length === 0 && linRet.done === 1 && linRet.closes === 1 && linRet.checks.length === 1, JSON.stringify({ winRet, linRet }));
+    // an ?xr=1 boot asks with xrCompatible; a forced-WebGL page (xr-eye-binding) asks plainly, and its H0 row says which
+    const plain = await runOn('linux', false, { ask: 'plain' }), xrAsk = linux.asked as { xrCompatible?: boolean } | null;
+    check('xrGLOrNa: each kind of page asks for its own context (xrCompatible for an ?xr=1 boot), and row H0 says which kind it is', xrAsk?.xrCompatible === true && JSON.stringify(plain.asked) === '{}' && /an \?xr=1 boot/.test(linux.checks[0]?.[0] ?? '') && /a forced-WebGL page/.test(plain.checks[0]?.[0] ?? ''), JSON.stringify({ xr: linux.asked, plain: plain.asked, rows: [linux.checks[0]?.[0], plain.checks[0]?.[0]] }));
+    // a probe's [origin] is a URL: --only's value (a row id) is not one
+    check("liveArg: a probe's origin argument is the first http(s) URL on argv; the value after --only is never one", liveArg(['--only', 'H0']) === null && liveArg(['--full', '--only', 'H0', 'http://127.0.0.1:8080']) === 'http://127.0.0.1:8080' && liveArg([]) === null, JSON.stringify([liveArg(['--only', 'H0']), liveArg(['--full', '--only', 'H0', 'http://127.0.0.1:8080'])]));
+  }
+  { // cdp-pw: a probe that ends before its browser's close finishes (done()'s process.exit, a throw before its try/finally) leaks nothing
+    const early = join(scratch, 'early-exit.mjs');
+    writeFileSync(early, `import { launchCdp } from ${JSON.stringify(pathToFileURL(join(ROOT, 'test/harness/cdp-pw.mjs')).href)};
+const b = await launchCdp();
+console.log(JSON.stringify({ pid: b.pid, profile: b.profile }));
+if (process.argv[2] === 'mid-close') b.close();   // not awaited: the process exits inside close()'s wait
+process.exit(1);
+`);
+    const alive = (pid?: number) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
+    const runEarly = async (mode: string) => {
+      const r = spawnSync(process.execPath, [early, mode], { encoding: 'utf8', timeout: 90_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' } });
+      let got: { pid?: number; profile?: string } = {}; try { got = JSON.parse(r.stdout.trim().split('\n').pop() || '{}'); } catch { /* reported below */ }
+      // a SIGKILL is delivered, not done: wait for its effect, briefly
+      const gone = !!await tryUntil('the early-exit browser and its profile are gone', () => (!alive(got.pid) && !!got.profile && !existsSync(got.profile)) || null, { ms: 10_000 });
+      const detail = JSON.stringify({ ...got, status: r.status, alive: alive(got.pid), profileLeft: !!got.profile && existsSync(got.profile), err: r.stderr?.slice(0, 200) });
+      if (!gone) { if (got.pid) try { process.kill(got.pid, 'SIGKILL'); } catch { /* gone */ } if (got.profile) try { rmSync(got.profile, { recursive: true, force: true }); } catch { /* locked */ } }
+      return { ok: !!got.pid && gone, detail };
+    };
+    const never = await runEarly('never-closed'), mid = await runEarly('mid-close');
+    check('cdp-pw: a probe that exits without closing its browser leaves no Chrome and no profile behind', never.ok, never.detail);
+    check("cdp-pw: …nor one that exits while its browser's close() is still waiting", mid.ok, mid.detail);
   }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);
@@ -211,6 +264,12 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
     await row('cdp-pw: unroute stops a route, and the request reaches the server again', async () => {
       await pg.route('**/r.txt', (r: any) => r.fulfill({ body: 'routed' })); const a = await get();
       await pg.unroute('**/r.txt'); const z = await get(); return [a === 'routed' && z === 'server', { a, z }]; });
+    await row('cdp-pw: a route\'s request().headers() are the request\'s, names lower-cased as playwright (library-badge-probe reads the rebuild\'s Authorization)', async () => {
+      let h: any = null;
+      await pg.route('**/h.txt', (r: any) => { h = r.request().headers(); return r.fulfill({ body: 'ok' }); });
+      // bounded: a route whose handler throws never answers (library-badge-probe's 420 s)
+      await pg.evaluate(() => fetch('/h.txt', { method: 'POST', headers: { Authorization: 'Bearer sentinel', 'X-Probe': 'Two' }, signal: AbortSignal.timeout(5000) }).then((r) => r.text(), () => 'timed out'));
+      await pg.unroute('**/h.txt'); return [h?.authorization === 'Bearer sentinel' && h?.['x-probe'] === 'Two' && !('Authorization' in (h ?? {})), h]; });
     await row('cdp-pw: waitForFunction ends at its timeout when the page\'s promise never settles', async () => {
       const t0 = performance.now(); let threw = false;
       try { await pg.waitForFunction(() => new Promise(() => {}), null, { timeout: 1500 }); } catch { threw = true; }
@@ -365,6 +424,39 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
       const okv = Object.is(bare.negZero, -0) && Number.isNaN(bare.nan) && bare.inf === Infinity && bare.big === 2n ** 70n && Object.is(viaHandle.negZero, -0) && viaHandle.big === 5n;
       return [okv, { bare: Object.fromEntries(Object.entries(bare).map(([k, v]) => [k, Object.is(v, -0) ? '-0' : String(v)])), viaHandle: Object.fromEntries(Object.entries(viaHandle).map(([k, v]) => [k, Object.is(v, -0) ? '-0' : String(v)])) }]; });
   } finally { await b.close(); srv.stop(true); }
+}
+{ // launchBrowser's seeds reach every page a probe opens: page() and a context the probe shapes itself (viewport, UA,
+  // touch). Without them a loss reloads the page (gpulost.js) and starts the probe's state over (Neon #453 r1: four HUD
+  // probes' newContext pages had none). Judged by gpulost.js's own rule: the first real loss stops, never reloads.
+  const { launchBrowser } = await import('../harness/probe-harness.mjs');
+  const { gpuLostAction } = await import('../../client/lib/render/gpulost.js');
+  const srv = Bun.serve({ port: 0, fetch: () => new Response('<link rel="icon" href="data:,">', { headers: { 'content-type': 'text/html' } }) });
+  const { browser, page, close } = await launchBrowser();
+  const seeded = async (pg: any) => { await pg.goto(`http://127.0.0.1:${srv.port}/`);
+    const s = await pg.evaluate(() => ({ lost: sessionStorage.getItem('ew-gpu-lost'), mic: localStorage.getItem('ew-vr-mic-choice') }));
+    let recent: unknown = null; try { recent = JSON.parse(s.lost ?? 'null'); } catch { /* not a list: red below */ }
+    return { ...s, reload: Array.isArray(recent) ? gpuLostAction(Date.now(), recent).reload : 'no list' }; };
+  let got: any = null;
+  try { got = { page: await seeded(await page()), ctx: await seeded(await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()) }; }
+  catch (e) { got = { threw: String(e) }; } finally { await close(); srv.stop(true); }
+  check("probe-harness: page() and browser.newContext() pages both start at gpulost.js's stop rule (a loss never reloads) and with the VR mic answered",
+    !!got?.page && !!got?.ctx && [got.page, got.ctx].every((x: any) => x.reload === false && x.mic === 'later'), JSON.stringify(got));
+}
+{ // asking a page whether its GPU is gone changes nothing in it: on a page that never loaded core.js (a lite page, a boot
+  // that died) the question must not start a renderer (Neon #453 r3: an import('/lib/core.js') in the question did). Here
+  // core.js is a stub that marks the page booted if anything loads it
+  const { askGpuGone } = await import('../harness/gpu-noise.ts');
+  const { launchCdp } = await import('../harness/cdp-pw.mjs');
+  const srv = Bun.serve({ port: 0, fetch: (r) => new URL(r.url).pathname === '/lib/core.js'
+    ? new Response("globalThis._r = { booted: true }; document.body.prepend(document.createElement('canvas'));", { headers: { 'content-type': 'text/javascript' } })
+    : new Response('<link rel="icon" href="data:,"><body></body>', { headers: { 'content-type': 'text/html' } }) });
+  const b = await launchCdp(); let got: any = null;
+  try { const pg = await b.page(); await pg.goto(`http://127.0.0.1:${srv.port}/`);
+    const gone = await askGpuGone((x: string) => pg.evaluate(x));
+    got = { gone, ...(await pg.evaluate(() => ({ r: !!(globalThis as any)._r, canvases: document.querySelectorAll('canvas').length }))) }; }
+  catch (e) { got = { threw: String(e) }; } finally { await b.close(); srv.stop(true); }
+  check("gpu-noise: asking a page that never loaded core.js whether its GPU is gone loads nothing (no _r, no canvas) and says not gone",
+    got?.gone === false && got?.r === false && got?.canvases === 0, JSON.stringify(got));
 }
 console.log(`${tally.passed} passed, ${tally.failed} failed${tally.nas ? `, ${tally.nas} not applicable` : ''}`);
 process.exit(tally.failed ? 1 : 0);

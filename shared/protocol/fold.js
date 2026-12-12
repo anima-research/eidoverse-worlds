@@ -1,6 +1,7 @@
 import { sha256 } from "./hash.js";
 import { checkRequires, featureDecision, KNOWN_FEATURES } from "./features.js";
 import { checkProvenance } from "./provenance.js";
+import { canonRoles } from "./old-roles.js";
 
 export const DIALECT = "eidoverse-log";
 export const VERSION = 4;
@@ -328,6 +329,9 @@ function redactionsOf(ok, d) {
   return out;
 }
 const clone = (v) => (v === null || typeof v !== "object" || v === REDACTED ? v : JSON.parse(JSON.stringify(v)));
+/** A set's value as the fold stores it: a copy, with `member` read as `basic` in every role position (PROTOCOL §3, §7).
+ *  REDACTED is itself, never a copy: readers test it by identity. */
+export const foldedValue = (id, comp, v) => (v === REDACTED ? v : canonRoles(id, comp, clone(v)));
 function applyOp(st, seq, op, redactedBy, d) {
   const w = st.entities, { op: verb, id, comp } = op;
   if (redactedBy !== undefined && verb !== "set") d(seq, "redaction-target-not-a-value", id);
@@ -336,7 +340,7 @@ function applyOp(st, seq, op, redactedBy, d) {
   if (verb === "set") {
     if (redactedBy !== undefined) { ent.c[comp] = REDACTED; return; }
     if (!("value" in op)) { d(seq, "noop:set-no-value", `${id}.${comp}`); return; }
-    ent.c[comp] = clone(op.value); return;
+    ent.c[comp] = foldedValue(id, comp, op.value); return;
   }
   if (comp === undefined) { if (id === "@world") { d(seq, "noop:delete-@world"); return; } delete w[id]; return; }
   if (comp in ent.c) delete ent.c[comp]; else d(seq, "noop:delete-missing-comp", `${id}.${comp}`);
@@ -372,6 +376,13 @@ export function applyInPlace(s, ops, seq = Infinity, redacted = null, batch = fa
 export function redactionsIn(entries, { stubs = true } = {}) {
   const none = () => {}, settled = acceptedEntries(entries), named = redactionsOf(settled, none);
   return stubs ? unnamedStubs(settled, named, none) : named;
+}
+/** The same targets read off raw entries a reader already holds, with no envelope checks: a sparse array by seq is fine
+ *  (an unloaded world's door, server/worldindex.ts). Is op `i` of entry `e` at `seq` redacted, as the fold reads it (named
+ *  by a redaction, or stored as a commitment)? */
+export function redactedOpsIn(entries) {
+  const named = redactionsOf(entries.map((e) => (e?.kind === "redaction" && !(e.body && typeof e.body === "object") ? null : e)), () => {});
+  return (seq, e, i, op) => !!op?.stripped || named.has(`${seq}:${e?.op === "batch" ? i : "-"}`);
 }
 /** the seqs whose whole request, say or physics body a redaction names (§12), from redactionsIn's map */
 export function redactedBodies(entries, red = redactionsIn(entries, { stubs: false })) {

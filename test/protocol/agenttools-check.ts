@@ -192,7 +192,7 @@ ok((await ann.req("set", { id: "@world", component: `roles:${HEP}`, value: { rol
 const ID: Record<string, string> = {};
 const make = async (name: string, args: any) => { const r = await ann.req("create", { ...args, id: `$${name}`, components: { ...(args.components ?? {}), label: name } }); if (r?.ids?.[`$${name}`]) ID[name] = r.ids[`$${name}`]; return r; };
 ok((await make("wall", { model: "test/wall.glb", components: { transform: { pos: [0, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] } } })).ok, "(setup) Ann builds a wall across z = 3");
-ok((await make("mug", { model: "test/cup.glb", components: { transform: { pos: [6.4, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, grabbable: { who: "member" } } })).ok, "(setup) …and a mug anyone may carry, at x = 6.4");
+ok((await make("mug", { model: "test/cup.glb", components: { transform: { pos: [6.4, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, grabbable: { who: "basic" } } })).ok, "(setup) …and a mug anyone may carry, at x = 6.4");
 await tryUntil("the agent holds the wall and the mug", () => ag.entities.has(ID.wall) && ag.entities.has(ID.mug), { ms: 3000, step: 50 });
 ok(/^[a-z2-7]{26}$/.test(ID.mug ?? ""), "(setup) the authority minted the mug an opaque id", ID);
 const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } }, name, a);   // through the door a host uses (aliases included)
@@ -245,14 +245,14 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ag.pos.x = 10; ag.pos.z = -9;
   const stale = await call("move", { to: [10, -8] });
   ok(!stale.isError && /placed you here directly/.test(T(stale)) && Math.abs(ag.pos.z + 8) < 0.05, "AT1d after a move that wasn't a walk, the next walk re-arrives the authority's body there (a teleport, said) and walks on", T(stale));
-  // a member in a world with a spawn arrives at the spawn, as a person does
+  // a basic-role participant in a world with a spawn arrives at the spawn, as a person does
   ok((await ann.req("set", { id: "@world", component: "spawn", value: { pos: [-8, 0, -8], radius: 2 } })).ok, "(AT1e setup) Ann gives the yard a spawn at (-8, -8)");
   // the spawn binds those who can't build (bodyverbs: a builder may arrive anywhere), and a new world's newcomers build (R 10-21)
-  ok((await ann.req("set", { id: "@world", component: "default-role", value: { role: "member" } })).ok, "(AT1e setup) the yard's newcomers are members");
+  ok((await ann.req("set", { id: "@world", component: "default-role", value: { role: "basic" } })).ok, "(AT1e setup) the yard's newcomers hold the basic role");
   const vee = new WorldAgent({ url: `ws://127.0.0.1:${port}/ws`, name: "Vee", world: "yard", avatar: "" });
   await vee.connect(); await tryUntil("Vee's replica is active", () => vee.replica?.active, { ms: 3000, step: 50 });
   const vm = await HANDLERS.move(vee, { to: [-6, -8], run: true }, { agent: vee, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } }, "move");
-  ok(!vm.isError && /spawn/.test(T(vm)) && Math.abs(vee.pos.x + 6) < 0.05 && Math.abs(vee.pos.z + 8) < 0.05, "AT1e a member's first walk in a world with a spawn arrives there and walks on (not stuck behind 'spawn')", [T(vm), vee.pos]);
+  ok(!vm.isError && /spawn/.test(T(vm)) && Math.abs(vee.pos.x + 6) < 0.05 && Math.abs(vee.pos.z + 8) < 0.05, "AT1e a basic-role participant's first walk in a world with a spawn arrives there and walks on (not stuck behind 'spawn')", [T(vm), vee.pos]);
   vee.close(); }
 
 // ---- AT2: duplicate from the tool ----
@@ -367,7 +367,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const t0 = ag.serverNow(), timed = await call("act", { verb: "set", args: { id: "@world", component: `roles:${vic.actor}`, value: { role: "builder", for: "2h" } } });
   await tryUntil("the agent folds Vic's timed grant", () => Number.isSafeInteger(roleOf()?.until), { ms: 3000, step: 50 });
   ok(!timed.isError && roleOf()?.role === "builder" && Math.abs(roleOf().until - (t0 + 7_200_000)) < 60_000 && !("for" in roleOf()), "AT11 act set roles:<id> {role, for: \"2h\"} stores until = now + 2 h (epoch ms)", [T(timed).slice(0, 200), roleOf(), t0]);
-  const until0 = roleOf()?.until, badFor = await call("act", { verb: "set", args: { id: "@world", component: `roles:${vic.actor}`, value: { role: "member", for: "2 fortnights" } } });   // refused before sending: nothing to wait for
+  const until0 = roleOf()?.until, badFor = await call("act", { verb: "set", args: { id: "@world", component: `roles:${vic.actor}`, value: { role: "basic", for: "2 fortnights" } } });   // refused before sending: nothing to wait for
   ok(badFor.isError && /not sent/.test(T(badFor)) && /"30m", "2h", "1d" or "1w"/.test(T(badFor)) && roleOf()?.until === until0 && roleOf()?.role === "builder", "AT11 a malformed for is refused before anything is sent, with the durations it takes", [T(badFor), roleOf()]);
   vic.close(); }
 

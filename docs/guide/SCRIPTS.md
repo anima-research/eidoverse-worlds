@@ -16,10 +16,10 @@ set {id: "bell1", component: "script:bell", value: {
   on: ["use"]                                             which events reach it (timers come from `every`)
 }}
 set {id: "bell1", component: "reactions", value: {ring: {kind: "script", script: "bell"}}}
-use {id: "bell1", action: "ring"}                         → the visitor's act, then the script's act + batch
+use {id: "bell1", action: "ring"}                         → the participant's act, then the script's act + batch
 scripts {id: "bell1"}                                     → status: active / asleep / dormant (why) / paused / …
 scripts {id: "bell1", script: "bell", test: {on: "use"}}  → a dry run: what it WOULD write; nothing is logged
-use {id: "bell1", action: "ring", dry: true}              → the same, as the visitor would trigger it
+use {id: "bell1", action: "ring", dry: true}              → the same, as a participant would trigger it
 ```
 
 ```js
@@ -70,7 +70,7 @@ checked there) and `examples/` (greeter, bellkeeper with `world.use`, lighthouse
 
 ## World-level scripts
 
-A script on `@world` is world-level: with `on: ["use"]` it hears every logged use in the world (a visitor's, a
+A script on `@world` is world-level: with `on: ["use"]` it hears every logged use in the world (a participant's, a
 reaction's, a script's `world.use`), after the thing's own reaction, with `id` naming the thing. It never hears a dry
 or refused use, a seat (presence), or a `world.use` made by any `@world` script, its own or another's (they share one
 actor, `script:@world`). Installing on `@world` is the owner's (every `@world` key
@@ -124,7 +124,7 @@ always the right one to keep.)
 | `world.create(components)` | propose a new thing (needs `scope.create`); returns the id it was minted (opaque: a script never chooses an id, and an id never carries a word; API 2) |
 | `world.param(id, name, number)` | write `params.<name>` on a thing (merged into what's there; needs `params` in the scope's comps): a signal something else reads (a seat pose blends by `param.<name>`) |
 | `world.say(text)` | a say entry (needs `scope.say`) |
-| `world.use(id, action, args?)` | set off another thing's reaction (the id must be in `scope.ids`; ≤ 4): after the batch lands it meets that thing's own gate as a visitor's use would, with the sponsor's rights; its script hears `use` with `by: "script:<thing>"`. The act records the call, the use is its own act, and the cascade depth bounds a loop |
+| `world.use(id, action, args?)` | set off another thing's reaction (the id must be in `scope.ids`; ≤ 4): after the batch lands it meets that thing's own gate as a participant's use would, with the sponsor's rights; its script hears `use` with `by: "script:<thing>"`. The act records the call, the use is its own act, and the cascade depth bounds a loop |
 | `world.shove(who)`, `world.pose(who, spec)` | effects on a person (needs `scope.bodies`, then their consent) |
 | `console.log(...parts)` | its console (`scripts {id}` shows the last lines; never logged). |
 

@@ -26,7 +26,7 @@ for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp_view", "boot",
 const { _dispatch } = (await import("../../client/lib/net.js")) as any;
 const say = (seq: number) => ({ seq, ts: Date.now(), actor: "cairn", verb: "say", args: { text: `#${seq}` } });
 const snapshot = (throughSeq: number, entries: any[]) => ({ type: "snapshot", you: "tester",
-  yourRights: { role: "member" }, present: [], state: {}, dialect: DIALECT, v: VERSION, entries, throughSeq });
+  yourRights: { role: "basic" }, present: [], state: {}, dialect: DIALECT, v: VERSION, entries, throughSeq });
 
 console.log("a re-join's snapshot resyncs chat from the last delivered seq");
 await _dispatch(snapshot(100, [say(101), say(102)]));

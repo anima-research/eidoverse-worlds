@@ -1,6 +1,6 @@
 import { THREE, camera, canvas } from '../core.js';
 import { outOfMyView } from '../edit/myview.js';
-import { bagOf, entities, socketsOn } from '../world.js';
+import { bagOf, entities, socketsOn, objectOfId } from '../world.js';
 import { contextMenu, closeContextMenu } from '../edit/fieldpanels.js';
 import { flashHint } from '../ui/ui.js';
 import { xrActive } from '../xr/xrask.js';
@@ -38,7 +38,7 @@ export function offersOf(id, { spot = null } = {}) {
 }
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-/** The nearest thing under the pointer that offers something: its id, or null. */
+/** The nearest thing under the pointer that offers something: its id (a part's object), or null. */
 export function thingAt(clientX, clientY) {
   const lock = document.pointerLockElement === canvas, r = canvas.getBoundingClientRect();
   if (lock) ndc.set(0, 0); else ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
@@ -50,7 +50,7 @@ export function thingAt(clientX, clientY) {
   if (!targets.length) return null;
   let root = ray.intersectObjects(targets, true).find((h) => h.distance > NEAR && !outOfMyView(h.object))?.object;
   while (root && !root.userData.entityId) root = root.parent;
-  return root?.userData.entityId ?? null;
+  return root ? objectOfId(root.userData.entityId) : null;
 }
 
 const WALK_MAX = 14;

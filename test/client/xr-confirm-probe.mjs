@@ -11,23 +11,15 @@
 // Every wait is on the page's own state (wait.ts until): the question on the quad, a promise settled, a quad shown.
 // Mutations (must go red): in edit/confirmcenter.js confirmCenter, drop the `headset?.active()` branch (C, R); in
 // xr/xrask.js, drop the text field's Escape (A6); in edit/writes.js, take the drag snapshot after the reply (L1x);
-// confirmcenter.js arm()'s `clicked` returns armed(e) (DH, DH2); drop `!e.repeat` from Escape in onKey (E3); in arm()'s
+// confirmcenter.js arm()'s `clicked` returns armed(e) (DH); drop `!e.repeat` from Escape in onKey (E3); in arm()'s
 // `spaced`, return on a repeat first (DS-DS4).
-import { launchBrowser, checker, noWebGL2 } from '../harness/probe-harness.mjs';
+import { launchBrowser, checker, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { askKit } from '../harness/xr-ask-kit.mjs';
 import { until, pause } from '../gate/wait.ts';
-const { check, na, done } = checker();
+const C = checker(), { check, done } = C;
 // ?xr=1 forces WebGL, software-rendered on a GPU-less host: every pixel costs, and no row reads one
 const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
-const noGL = await noWebGL2(page);
-if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-headset-entry-probe: every row is n/a, with the reason
-  na('xr-confirm (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
-  console.log(`OPTIONAL xr-confirm: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-  await browser.close(); done(` (${noGL})`);
-}
-// Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
-check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-if (noGL) { await browser.close(); done(); }
+await xrGLOrNa('xr-confirm', page, C, () => browser.close());   // windows-latest: n/a; elsewhere H0
 
 // each part's rows, checked in this order once every part has run
 const parts = {
@@ -208,32 +200,30 @@ const parts = {
 
     // DH: the same on the desk, with a mouse: a press begun inside the card's ARM_MS and let go after it answers nothing.
     // The notice's Close and consent's Turn on don't share a spot on the desk (the consent card is taller), so the press is
-    // put on Turn on; the events are a real mouse's (pointerdown, mousedown … pointerup, mouseup, click), spun in one task
-    const deskHeld = async (tag, down, up) => {
+    // put on Turn on; the events are a real mouse's (pointerdown, mousedown … pointerup, mouseup, click)
+    {
       await fresh();
       await pg.evaluate(async () => globalThis.__px.track('dn', (await import('./lib/edit/confirmcenter.js')).confirmCenter({ title: 'From a moderator', body: 'warned you', ok: 'I understand', cancel: 'Close' })));
-      await S(`${tag}: the desk notice can be answered`, () => document.querySelector('#confirm-center')?.dataset.armed !== undefined);
+      await S('DH: the desk notice can be answered', () => document.querySelector('#confirm-center')?.dataset.armed !== undefined);
       await startConsent();
-      const h = await pg.evaluate(({ down, up }) => {
+      // Close answers the notice, and the consent card opens in its place. Turn on is pressed right away, in the same task
+      const h = await pg.evaluate(() => {
         const mouse = (b, phase) => { const r = b.getBoundingClientRect(), init = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true, composed: true, pointerType: 'mouse', isPrimary: true, pointerId: 1 };
           const seq = phase === 'down' ? [['pointerdown', PointerEvent], ['mousedown', MouseEvent]] : [['pointerup', PointerEvent], ['mouseup', MouseEvent], ['click', PointerEvent]];
           for (const [type, E] of seq) b.dispatchEvent(new E(type, { ...init, detail: 1 })); };
-        const close = document.querySelector('#confirm-center .cc-no'); mouse(close, 'down'); mouse(close, 'up');   // Close: the notice
-        const t0 = performance.now(), spin = (ms) => { while (performance.now() - t0 < ms) { /* */ } };
-        spin(down); const b = [...document.querySelectorAll('#confirm-center button')].find((x) => /turn on/i.test(x.textContent));
-        if (b) mouse(b, 'down'); const downMs = Math.round(performance.now() - t0);
-        spin(up); if (b) mouse(b, 'up');
-        return { under: b?.textContent ?? null, downMs, upMs: Math.round(performance.now() - t0) };
-      }, { down, up });
+        const close = document.querySelector('#confirm-center .cc-no'); mouse(close, 'down'); mouse(close, 'up');
+        const b = [...document.querySelectorAll('#confirm-center button')].find((x) => /turn on/i.test(x.textContent));
+        if (b) mouse(b, 'down');
+        globalThis.__dh = { mouse, b };
+        return { under: b?.textContent ?? null };
+      });
+      await S('DH: the consent card can be answered', () => /speech-to-text/i.test(document.querySelector('#confirm-center #cc-title')?.textContent ?? '') && document.querySelector('#confirm-center')?.dataset.armed !== undefined).catch(() => {});
+      h.letGo = await pg.evaluate(() => { const { mouse, b } = globalThis.__dh; if (!b?.isConnected || document.querySelector('#confirm-center')?.dataset.armed === undefined) return false; mouse(b, 'up'); return true; });
       Object.assign(h, { notice: await R('dn'), consent: await R('cr'), stored: await stored() });
-      console.log(`  · ${tag}`, JSON.stringify(h));
+      console.log('  · DH', JSON.stringify(h));
       await pg.evaluate(async () => { (await import('./lib/edit/confirmcenter.js')).closeCenter(); return true; });
-      return h;
-    };
-    for (const [tag, down, up] of [['DH', 300, 470], ['DH2', 120, 470]]) {
-      const h = await deskHeld(tag, down, up);
-      check(`${tag} a mouse press begun ${down} ms after the desk notice went and let go at ${up} never answers the consent card (sttConsent null)`,
-        h.notice === false && h.under === 'Turn on' && h.downMs < 450 && h.upMs >= 450 && h.consent === 'unsettled' && h.stored === null, JSON.stringify(h));
+      check('DH the mouse presses Turn on as the consent card opens and lets go once the card can be answered: that press never answers it (sttConsent null)',
+        h.notice === false && h.under === 'Turn on' && h.letGo && h.consent === 'unsettled' && h.stored === null, JSON.stringify(h));
     }
   },
   async headset(k, check) {

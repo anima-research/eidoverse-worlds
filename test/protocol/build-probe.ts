@@ -9,68 +9,20 @@
 //       GH6 the click that places it keeps a picture pick still uploading (it lands in hand after, as on main)
 //   SC  the Inspector's "Add Script…" makes a script: upload, then ONE act (script:<name> + its use reaction); another
 //       person's use runs it (bob, a builder here); the Inspector lists it
+//   The group drag of several selected things is multi-move-probe.ts, on the same bench (build-bench.ts).
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
-import fs from "node:fs";
-import path from "node:path";
-import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
-import { readLog, fold } from "../../shared/protocol/fold.js";
+import { sleep } from "../harness/harness.ts";
 import { emptyStructure, drawRoom } from "../../shared/structure-edit.js";
-
-const ENGINE = path.resolve(import.meta.dir, "../..");
-const ME = "editbot", WORLD = "buildp";
-process.env.TRUST_NAMES = "1";
-const CRATE = "eidoverse/assets/models/crate_large_blue.glb";
-let worldsDir = "";
-import { inPage } from "../harness/idalias.ts";
-import { pageWaiter } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { READ_VERBS } from "../../shared/protocol/authority/reads.js";
-// R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); NODE holds the minted ids
-// once read back, so node-side checks and later page code use them
-const NODE = new Map<string, string>(); const NAMES = ["house-a", "house-b"];
-const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench("build", {
-  prepare: (scratch) => {
-    worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
-    const r = Bun.spawnSync(["bun", "tools/world.ts", "found", WORLD, "--owner", ME, "--title", "build probe"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-    if (r.exitCode !== 0) throw new Error("founding failed: " + r.stderr.toString());
-  },
-});
-const evalJson = (expr: string) => evalRaw(inPage(expr, NAMES, NODE));
-const { check: check0, tally } = mkCheck();
-const check = (name: string, ok: any, detail?: any) => check0(name, !!ok, detail === undefined ? "" : typeof detail === "string" ? detail.slice(0, 600) : (JSON.stringify(detail) ?? "").slice(0, 600));
-const entries = () => readLog(fs.readFileSync(path.join(worldsDir, WORLD, "world.jsonl")));
-const MY = () => entries().find((e: any) => e?.kind === "request" && e.verb === "create-world")?.actor;
-const myActs = () => entries().map((e, seq) => ({ e, seq })).filter(({ e }) => e?.kind === "request" && e.actor === MY() && !e.body?.refused);
-const disk = () => fold(entries());
-const waitFor = pageWaiter(evalJson);
-const waitDisk = async (pred: () => boolean, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (pred()) return true; } catch { /* mid-write */ } await sleep(100); } return false; };
-const key = (code: string, mods: any = {}) => { const m = Object.entries(mods).map(([k, v]) => `${k}: ${v}`).join(", ");
-  return evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true, ${m} })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true, ${m} })), true`); };
-const page = (js: string) => evalJson(`(async () => { ${js} })()`);
+import { buildBench } from "./build-bench.ts";
+
+const { ENGINE, ME, WORLD, CRATE, NODE, NAMES, cdp, evalJson, cleanup, die, BASE, check, tally, entries, MY, myActs, disk, waitFor, cardArmed, waitDisk, key, page, bob, bobReq, bobDrags, caughtUp } = await buildBench("build");
 const SX = 760, SY = 470;   // the viewport point GH aims at (client-check's place point: the ground in view); ST's H is the view's centre and its wall presses are projected (aimPx)
 
 try {
-  const bob = new WebSocket(BASE.replace("http", "ws") + "/ws"); const replies = new Map(); let rn = 0; let BOB = "";
-  bob.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); if (m.type === "reply") replies.get(m.id)?.(m.reply); if (m.type === "snapshot" && m.actor) BOB = m.actor; };
-  await new Promise((r, j) => { bob.onopen = r; bob.onerror = j; });
-  const bobReq = (verb: string, args: any) => new Promise<any>((res) => { const id = `b${++rn}`; replies.set(id, res); bob.send(JSON.stringify({ type: "request", id, verb, args })); setTimeout(() => res({ ok: false, refused: { code: "timeout" } }), 6000); });
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
-    window.__refused = []; window.__hints = [];
-    import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('keyhint', (h) => __hints.push(h)); });` });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
-  let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
-  check("boot: the client comes up", secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
-  await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`);
-  bob.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: "bob", avatar: "", replica: true }));
-  check("(setup) bob is in: his snapshot named him", await waitDisk(() => !!BOB, 8000), BOB);   // not a bare sleep: a slow join under load granted an empty id (bot #391 35)
-  check("(setup) the owner makes bob a builder", (await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: '@world', component: 'roles:${BOB}', value: { role: 'builder' } })).ok;`)) === true);
-  await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`);
-  check("(setup) build mode opens", await waitFor(`document.body.classList.contains('build-mode')`));
-
   // ---- ST: buildings ----
   { // where the centre of the view meets the floor plane of a building (y = its slab's top), then two buildings: A first (the
     // world's first building), B near that point so the click lands on the edge between B's cells (1, 0) and (1, 1), at local (1.5, 1).
@@ -380,17 +332,17 @@ try {
     const used = await bobReq("use", { id: thing });
     check("SC5 another builder's use runs it (Bob's): the counter it keeps is on the record, and it spoke", used.ok && await waitDisk(() => disk().entities[thing]?.c["local/counter"]?.n === 1) && entries().some((e) => e.kind === "say" && /used me \(1\)/.test(e.body?.text ?? "")), [used.refused, disk().entities[thing]?.c["local/counter"]]);
     // a roleless person uses it too (G4-135): a fresh socket with no roles: entry, holding the default role, which is
-    // member for the while (a founded world's default is builder); the default goes back after
+    // basic for the while (a founded world's default is builder); the default goes back after
     const dr0 = disk().entities["@world"]?.c?.["default-role"];
     const setDefault = (v: any) => page(`const m = await import('/lib/net.js'); return (await m.sendRequest(${v == null ? `'delete', { id: '@world', component: 'default-role' }` : `'set', { id: '@world', component: 'default-role', value: ${JSON.stringify(v)} }`})).ok;`);
-    check("(setup) the default role is member for now", (await setDefault({ ...(dr0 ?? {}), role: "member" })) === true);
+    check("(setup) the default role is basic for now", (await setDefault({ ...(dr0 ?? {}), role: "basic" })) === true);
     const carol = new WebSocket(BASE.replace("http", "ws") + "/ws"); const cr = new Map(); let cn = 0; let CAROL = "", CROLE = "";
     carol.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); if (m.type === "reply") cr.get(m.id)?.(m.reply); if (m.type === "snapshot" && m.actor) { CAROL = m.actor; CROLE = m.yourRights?.role ?? ""; } };
     await new Promise((r, j) => { carol.onopen = r; carol.onerror = j; });
     carol.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: "carol", avatar: "", replica: true }));
     const carolIn = await waitDisk(() => !!CAROL, 6000);
     const cUsed = await new Promise<any>((res) => { const id = `c${++cn}`; cr.set(id, res); carol.send(JSON.stringify({ type: "request", id, verb: "use", args: { id: thing } })); setTimeout(() => res({ ok: false, refused: { code: "timeout" } }), 6000); });
-    check("SC5b a roleless member's use runs it too (Carol: no role given, the default member): the counter is 2, and it spoke", carolIn && CROLE === "member" && cUsed.ok && await waitDisk(() => disk().entities[thing]?.c["local/counter"]?.n === 2) && entries().some((e) => e.kind === "say" && /used me \(2\)/.test(e.body?.text ?? "")),
+    check("SC5b a roleless participant's use runs it too (Carol: no role given, the default basic): the counter is 2, and it spoke", carolIn && CROLE === "basic" && cUsed.ok && await waitDisk(() => disk().entities[thing]?.c["local/counter"]?.n === 2) && entries().some((e) => e.kind === "say" && /used me \(2\)/.test(e.body?.text ?? "")),
       [CAROL, CROLE, cUsed.refused, disk().entities[thing]?.c["local/counter"]]);
     carol.close();
     check("(setup) the default role is put back", (await setDefault(dr0 ?? null)) === true);

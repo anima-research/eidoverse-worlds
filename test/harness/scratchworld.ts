@@ -26,14 +26,14 @@ let n = 0;
 const roots = new Map();
 
 /** A fresh world in a scratch root (one root per tag), founded by `owner`. */
-export function scratchWorld(tag = "edit", { owner = "olive", title = "scratch", catalogue = ANY_MODEL } = {}) {
+export function scratchWorld(tag = "edit", { owner = "olive", title = "scratch", catalogue = ANY_MODEL, requires = undefined } = {}) {
   if (!roots.has(tag)) roots.set(tag, scratch(tag));
   const root = roots.get(tag); const name = `w${++n}`;
   // one world object for the scratch world's life (its state is kept incrementally); the authority's clock steps a second per
   // request so a long sweep stays inside the authority's rate budget (600 entries / 10 s per actor)
   let w = null;
   const call = (verb, args = {}, actor = owner) => { clock.advance(1000); w ??= open(root, name, catalogue); return request(w, actor, verb, args); };
-  const founded = call("create-world", { title });
+  const founded = call("create-world", { title, ...(requires ? { requires } : {}) });
   if (!founded.ok) throw new Error(`scratch world: new refused: ${JSON.stringify(founded.refused)}`);
   const W = {
     name, root, owner,

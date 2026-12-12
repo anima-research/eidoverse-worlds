@@ -28,7 +28,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a vertical route has no facing", "climb.js", "?? [0, 0, 1];", "?? [0, 0, 0];", ["K6"]],
   ["ends not honoured", "climb.js", "if (route.ends !== \"both\" && route.ends !== end) continue;", "", ["K7"]],
   ["spawn yaw unread", "spawn.js", "yaw: Number.isFinite(sp.yaw) ? sp.yaw : 0,", "yaw: 0,", ["K8"]],
-  ["visitors may arrive only at @world.spawn", "spawn.js", "return !all.length || all.some(", "return !all.length || all.slice(0, 1).some(", ["K8"]],
+  ["participants may arrive only at @world.spawn", "spawn.js", "return !all.length || all.some(", "return !all.length || all.slice(0, 1).some(", ["K8"]],
   ["riding bodies fall out too", "spawn.js", "return !riding && !!B", "return !!B", ["K9"]],
   ["the fall is the client's word", "protocol/authority/bodyverbs.js", "if (fell && B && !(me && me.at[1] < B.min[1] - KILL_MARGIN + TRACK.cap))", "if (false)", ["K13"]],
   ["a fall loses its reason on the record", "protocol/authority/bodyverbs.js", "...(fell ? { reason: FELL } : {})", "", ["K9"]],
@@ -76,7 +76,7 @@ function session() {
   const call = (verb: string, args: any = {}, actor = "olive") => { clock.advance(1000);
     try { return D.request(Wd(), actor, verb, args); } catch (e) { return { crashed: `${e?.constructor?.name}: ${e?.message}`.slice(0, 200) }; } };
   call("create-world", { title: name });
-  call("set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+  call("set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   return { call, st: () => Wd().state(), log: () => Wd().entries };
 }
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 160)} | fix: ${String(r?.refused?.fix).slice(0, 140)}`);
@@ -158,7 +158,7 @@ await C("K7", "boarding and stepping: within reach of an allowed end only (ends:
   let p = 0, steps = 0, done = false; while (!done && steps < 100) { const r = CL.stepClimb(both, p, 1, 0.1); p = r.progress; done = r.done; steps++; }
   return [top?.dir === -1 && top.progress === 3 && bottom?.dir === 1 && bottom.progress === 0 && far === null && topS === null && done && p === 3 && steps === Math.ceil(3 / (1.3 * 0.1)), { top, bottom, far, topS, steps, p }]; });
 
-await C("K8", "arrivals: @world.spawn's yaw read; with spawn-points, @world.spawn is the default, a team asks its own, none declared → the first by id facing its rotation; a visitor may arrive at any of them, nowhere else", () => {
+await C("K8", "arrivals: @world.spawn's yaw read; with spawn-points, @world.spawn is the default, a team asks its own, none declared → the first by id facing its rotation; a participant may arrive at any of them, nowhere else", () => {
   if (SP.__missing) return [false, SP.__missing];
   const s = session();
   s.call("set", { id: "@world", component: "spawn", value: { pos: [0, 0, 8], radius: 1, yaw: 1.25 } });
@@ -194,7 +194,7 @@ await C("K9h", "KillZ while holding (review of #260): a body that fell below @wo
   const s = session();
   s.call("set", { id: "@world", component: "bounds", value: { min: [-50, -10, -50], max: [50, 50, 50] } });
   s.call("set", { id: "@world", component: "spawn", value: { pos: [0, 0, 8] } });
-  s.call("create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 8.5] } });
+  s.call("create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 8.5] } });
   const at0 = s.st().entities.ball?.c.transform?.pos;
   s.call("move", { to: [0, 0, 8] }, "vic"); const grab = s.call("grab", { id: "ball" }, "vic");
   const kz = -10 - SP.KILL_MARGIN;
@@ -211,7 +211,7 @@ await C("K9p", "KillZ while holding, in a world running physics (review of #260)
   const eng = show(s.call("set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } }));
   s.call("set", { id: "@world", component: "bounds", value: { min: [-50, -10, -50], max: [50, 50, 50] } });
   s.call("set", { id: "@world", component: "spawn", value: { pos: [0, 0, 8] } });
-  s.call("create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 8.5] } });
+  s.call("create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 8.5] } });
   const at0 = s.st().entities.ball?.c.transform?.pos;
   s.call("move", { to: [0, 0, 8] }, "vic"); const grab = s.call("grab", { id: "ball" }, "vic");
   const kz = -10 - SP.KILL_MARGIN;
@@ -263,7 +263,7 @@ await C("K9d", "KillZ, a declared @world.spawn: under the floor but above the ki
     && outside.declared?.[0] === 60 && mid(outside),
     { kz, killed, under, above, outside }]; });
 
-await C("K9e", "KillZ, a declared spawn the box can't take (outside it): fallBackOf gives the box's centre at its floor, and the authority takes a fall back to it from under the kill line (a member, who faces the arrival check too)", () => {
+await C("K9e", "KillZ, a declared spawn the box can't take (outside it): fallBackOf gives the box's centre at its floor, and the authority takes a fall back to it from under the kill line (a basic-role participant, who faces the arrival check too)", () => {
   if (SP.__missing) return [false, SP.__missing];
   if (typeof SP.fallBackOf !== "function") return [false, "shared/spawn.js has no fallBackOf"];
   const s = session();

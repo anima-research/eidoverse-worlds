@@ -7,7 +7,7 @@ import { registerXRPanel } from '../xr/xrpanels.js';
 import { register as registerAction } from './actions.js';
 import { myState, setPosture, sitHere, standUp, getPosture } from '../player/controller.js';
 const POSTURES = ['sit', 'stand', 'lie'];
-// one path each: a second dismount call would read as the escape's repeat press and get you off a script-held seat
+// one path each: a second dismount in the same tick reads as the escape's repeat press (localbody.js dismountMe)
 function posture(k) {
   if (k === 'sit') sitHere();
   else if (k === 'stand') standUp();

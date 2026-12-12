@@ -15,6 +15,8 @@ export function* bags() { yield* comps; }
 export const metaOf = () => null;
 export const behaviors = new Map();
 export const editHolds = new Map();
+export const onEditHold = () => {};
+export const isEditHeld = (id) => editHolds.has(id);
 export function mountTransform() { return null; }
 export function setBodySeat() {}
 export function entityMeta() { return null; }

@@ -20,6 +20,7 @@ const ALLOW: [where: string, paths: string[] | null, why: string][] = [
   ["tools/import-v1/", null, "the v1 importer describes the v1 tree it reads; fold.js and frozen/ are hashed into v1FoldBuild (build.ts)"],
   ["docs/design/", null, "proposals: they name files still to be written and the tree they were written against"],
   ["docs/decisions/CUTOVER-ARTIFACTS.md", ["client/lib/voice.js", "tools/voice-lifecycle-test.ts"], "its removal list names the files the cutover deleted"],
+  ["docs/decisions/PATHFINDING-ACCEPTANCE.md", ["test/server/support-lifecycle-test.ts"], "a frozen record: it names the suite as it stood then (deleted in #444, retiring ungated.json step 4)"],
   ["test/protocol/nov1-check.ts", null, "its GONE list names deleted v1 files that must not come back"],
   ["test/gate/hygiene-check.ts", null, "its fixtures are made-up paths"],
   ["test/gate/mv-module-test.ts", null, "its fixtures are paths in the scratch git trees it builds"],

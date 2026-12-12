@@ -29,7 +29,7 @@ function localFrom(st, parentId, wt) {
   const d = qrot(qinv(pt.q), wt.pos.map((v, i) => v - pt.pos[i]));
   return { pos: d.map((v, i) => r3(v / pt.scale[i])), q: qr3(qmul(qinv(pt.q), wt.q)), scale: wt.scale.map((v, i) => r3(v / pt.scale[i])) };
 }
-function aabb(st, id) {
+function ownAabb(st, id) {
   const e = st.entities[id]; const m = geomE(e); if (!m) return null;
   const t = worldT(st, id); const [lo0, hi0] = boxOfM(m);
   const corners = [];
@@ -41,15 +41,15 @@ function aabb(st, id) {
   const max = [0, 1, 2].map((i) => Math.max(...corners.map((c) => c[i])));
   return { min, max };
 }
-function solids(st, id) {
+function ownSolids(st, id) {
   const e = st.entities[id]; const m = geomE(e); if (!m) return [];
-  if (!m.solids) { const b = aabb(st, id); return b ? [b] : []; }
+  if (!m.solids) { const b = ownAabb(st, id); return b ? [b] : []; }
   const t = worldT(st, id);
   return m.solids.map(([lo, hi]) => { const cs = [];
     for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) { const p = qrot(t.q, [x * t.scale[0], y * t.scale[1], z * t.scale[2]]); cs.push(p.map((v, i) => v + t.pos[i])); }
     return { min: [0, 1, 2].map((i) => Math.min(...cs.map((c) => c[i]))), max: [0, 1, 2].map((i) => Math.max(...cs.map((c) => c[i]))) }; });
 }
-function obbs(st, id) {
+function ownObbs(st, id) {
   const e = st.entities[id]; const m = geomE(e); if (!m) return [];
   const t = worldT(st, id); const boxes = m.solids ?? [boxOfM(m)];
   const ax = [qrot(t.q, [1, 0, 0]), qrot(t.q, [0, 1, 0]), qrot(t.q, [0, 0, 1])];
@@ -74,7 +74,7 @@ function satDepth(A, B) {
   return best;
 }
 const boxToObb = (b) => ({ c: [0, 1, 2].map((i) => (b.min[i] + b.max[i]) / 2), ax: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], h: [0, 1, 2].map((i) => (b.max[i] - b.min[i]) / 2) });
-const hits = (box, st, id, eps) => { const B = boxToObb(box); return obbs(st, id).some((o) => satDepth(B, o) > eps); };
+const ownHits = (box, st, id, eps) => { const B = boxToObb(box); return ownObbs(st, id).some((o) => satDepth(B, o) > eps); };
 const overlap = (a, b, eps = 0.01) => [0, 1, 2].every((i) => a.min[i] < b.max[i] - eps && b.min[i] < a.max[i] - eps);
 const descendants = (st, id) => Object.keys(st.entities).filter((k) => {
   let p = st.entities[k].c.parent?.to, n = 0; while (p && n++ < 32) { if (p === id) return true; p = st.entities[p]?.c.parent?.to; } return false;
@@ -82,8 +82,8 @@ const descendants = (st, id) => Object.keys(st.entities).filter((k) => {
 const ancestors = (st, id) => { const out = []; let p = st.entities[id]?.c.parent?.to, n = 0; while (p && n++ < 32) { out.push(p); p = st.entities[p]?.c.parent?.to; } return out; };
 
 const UPRIGHT = Math.cos(10 * Math.PI / 180);
-function surfacesOf(st, id) {
-  const e = st.entities[id]; const m = geomE(e); const b = aabb(st, id); if (!m || !b) return [];
+function ownSurfaces(st, id) {
+  const e = st.entities[id]; const m = geomE(e); const b = ownAabb(st, id); if (!m || !b) return [];
   const t = worldT(st, id);
   const at = (x, y, z) => { const p = qrot(t.q, [x * t.scale[0], y * t.scale[1], z * t.scale[2]]); return [p[0] + t.pos[0], p[1] + t.pos[1], p[2] + t.pos[2]]; };
   const rectOf = (cs, k) => { const ex = [cs[2][0] - cs[0][0], cs[2][2] - cs[0][2]], ez = [cs[1][0] - cs[0][0], cs[1][2] - cs[0][2]];
@@ -93,7 +93,7 @@ function surfacesOf(st, id) {
     return { c: [(cs[0][0] + cs[3][0]) / 2, (cs[0][2] + cs[3][2]) / 2], u, hx: Math.max(0, lx / 2 - k), hz: Math.max(0, hz - k) }; };
   if (qrot(t.q, [0, 1, 0])[1] * Math.sign(t.scale[1] || 1) < UPRIGHT) {
     if (m.round) return [];
-    const out = []; const boxes = obbs(st, id);
+    const out = []; const boxes = ownObbs(st, id);
     const buried = (p, self) => boxes.some((o, k) => k !== self && o.ax.every((ax, i) => Math.abs(dot([p[0] - o.c[0], p[1] - o.c[1], p[2] - o.c[2]], ax)) < o.h[i] - 1e-6));
     for (const [bi, o] of boxes.entries()) for (let j = 0; j < 3; j++) {
       const u = o.ax[j][1]; if (Math.abs(u) < UPRIGHT) continue;
@@ -132,4 +132,4 @@ function rectMeets(s, min, max) {
   for (const ax of [u, v, [1, 0], [0, 1]]) if (Math.abs(d2(bc, ax)) >= hx * Math.abs(d2(u, ax)) + hz * Math.abs(d2(v, ax)) + bh[0] * Math.abs(ax[0]) + bh[1] * Math.abs(ax[1])) return false;
   return true;
 }
-export { NONE, UPRIGHT, aabb, inRect, rectMeets, ancestors, boxToObb, crs, descendants, dot, hits, isI, localFrom, obbs, overlap, qYaw, qinv, qmul, qrot, satCost, satDepth, solids, surfacesOf, worldT, yawQ };
+export { NONE, UPRIGHT, ownAabb, inRect, rectMeets, ancestors, boxToObb, crs, descendants, dot, ownHits, isI, localFrom, ownObbs, overlap, qYaw, qinv, qmul, qrot, satCost, satDepth, ownSolids, ownSurfaces, worldT, yawQ };

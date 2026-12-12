@@ -75,7 +75,7 @@ for (const [i, r] of SAYS.entries()) {
   const held = say("held while down");
   check("While the connection is down, nothing is sent, and the queued message is still pending.", sent.length === 0 && (await settledNow(held)) === "pending", JSON.stringify(sent));
   online();
-  await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "member" }, present: [], state: {}, dialect: DIALECT, v: VERSION, entries: [], throughSeq: 0 });
+  await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "basic" }, present: [], state: {}, dialect: DIALECT, v: VERSION, entries: [], throughSeq: 0 });
   const m = sent.find((x) => x.type === "request" && x.verb === "say" && x.args.text === "held while down");
   check("When the page rejoins, the snapshot makes it send the queued message.", !!m, JSON.stringify(sent));
   await _dispatch({ type: "reply", id: m?.id, reply: { ok: true, seq: 7 } });

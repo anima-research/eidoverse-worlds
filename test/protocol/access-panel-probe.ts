@@ -9,7 +9,7 @@
 //   AP5  a refusal (an identity this server doesn't know) is shown in the panel in the authority's words; nothing written
 //   AP6  a non-owner sees the list read-only; pressing add anyway is refused by the authority, and the words are shown
 //   AP8  adding someone already listed with a timed grant, for "no end", removes the end
-//   AP9  the guests select shows member when no guests role is written; AP10  Places' Save keeps the spawn's other fields
+//   AP9  the guests select shows basic when no guests role is written; AP10  Places' Save keeps the spawn's other fields
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -91,8 +91,8 @@ try {
   check("AP3b …and her row is listed, with the time left", await waitFor(`/left/.test(${P}?.querySelector('.ap-row[data-who=${JSON.stringify(carol.id)}]')?.textContent ?? '')`, 6000), await panelText());
 
   // AP4 a role change from the row keeps the end; ✕ takes the grant away
-  await pick(`.ap-row[data-who="${carol.id}"] select.ap-role`, "member");
-  const moved = await waitDisk(() => wc()[`roles:${carol.id}`]?.role === "member");
+  await pick(`.ap-row[data-who="${carol.id}"] select.ap-role`, "basic");
+  const moved = await waitDisk(() => wc()[`roles:${carol.id}`]?.role === "basic");
   check("AP4 the row's role select changes her role and keeps the grant's end (merge)", moved && wc()[`roles:${carol.id}`]?.until === until, wc()[`roles:${carol.id}`]);
   // AP7 another write lands while the row is in use (focused: the panel doesn't repaint under a hand), then "ends ▸" is picked
   const rowSel = `.ap-row[data-who="${carol.id}"] select.ap-until`;
@@ -130,7 +130,7 @@ try {
   await folded(`c['default-role']?.role === 'builder' && !('guests' in c['default-role'])`);
   await mount();
   const guests = await evalJson(`(() => { const s = document.querySelector('#__acc select[data-k=guests]'); return s && { value: s.value, options: [...s.options].map((o) => o.value) }; })()`);
-  check("AP9 with newcomers made builders and no guests role written, the guests select shows member, what a guest is, not the first role it lists", guests?.value === "member" && guests.options.includes("builder"), guests);
+  check("AP9 with newcomers made builders and no guests role written, the guests select shows basic, what a guest is, not the first role it lists", guests?.value === "basic" && guests.options.includes("builder"), guests);
   await owned(dr0 ? `'set', { id: '@world', component: 'default-role', value: ${JSON.stringify(dr0)} }` : `'delete', { id: '@world', component: 'default-role' }`);
   await waitDisk(() => JSON.stringify(wc()["default-role"]) === JSON.stringify(dr0));
 

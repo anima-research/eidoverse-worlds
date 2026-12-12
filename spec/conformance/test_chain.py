@@ -109,7 +109,7 @@ check("4k a value stripped to its commitment with no redaction naming it is dete
 r = strip_unnamed(lambda t: chain.redact_line(t[6]))
 check("4l a say body stripped to its commitment with no redaction naming it is detected", r["status"] == "broken" and r["at"] == 6, r)
 def roles_stripped(t):
-    t.append({"world": t[1]["world"], "kind": "change", "ts": 2, "actor": "system", "cause": 1, "op": "set", "body": {"id": "@world", "comp": "roles:u-bbbbbbbbbbbbbbbbbbbb", "value": {"role": "member"}}})
+    t.append({"world": t[1]["world"], "kind": "change", "ts": 2, "actor": "system", "cause": 1, "op": "set", "body": {"id": "@world", "comp": "roles:u-bbbbbbbbbbbbbbbbbbbb", "value": {"role": "basic"}}})
     chain.redact_line(t[-1])
     t.append({"world": t[1]["world"], "kind": "redaction", "ts": 3, "actor": "system", "body": {"values": [{"seq": len(t) - 1}]}})
 r = strip_unnamed(roles_stripped)

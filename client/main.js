@@ -25,6 +25,7 @@ import './lib/realize/emitters.js';
 import './lib/realize/pictures.js';
 import './lib/realize/material.js';
 import { tickSounds } from './lib/realize/sounds.js';
+import { tickVideos } from './lib/realize/videos.js';
 import { tickMotion } from './lib/motion.js';
 import { tickLookAt } from './lib/realize/lookats.js';
 import { tickTexts } from './lib/realize/texts.js';
@@ -411,6 +412,7 @@ registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyEnvLight(); });
 registerSystem('materials', (dt, t, now) => updateMaterials(now));
 registerSystem('rig', (dt, t, now) => updateRig(now));
 registerSystem('sounds', () => tickSounds(), { every: 2 });
+registerSystem('videos', () => tickVideos(), { every: 2 });
 setWaterObjects(() => entities);
 setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
@@ -433,7 +435,7 @@ registerSystem('held-pose', () => {
 // XR body before me-update: humanoid bone writes must precede vrm.update or they never reach the skeleton
 registerSystem('xrbody', () => ensureXRBodyHook());
 registerSystem('me-update', (dt, t, now) => {
-  updateVoiceMouths(now);
+  updateVoiceMouths();
   getMe()?.update(dt, now);
 });
 registerSystem('bodydrag', (dt, t, now) => updateBodyDrag(dt, now));

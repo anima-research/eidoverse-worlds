@@ -20,9 +20,9 @@ const W = scratchWorld("help-words").seed({ cup: { model: "cup.glb", pos: [0, 0,
 { const help = COMPONENTS["role-defs"].help; const list = help.match(/Permissions: (.*)$/)?.[1] ?? "";
   check("HW2 role-defs help names exactly the permission list (PERMISSION_NAMES)", list.split(/,\s*/).join() === PERMISSION_NAMES.join(), { list, want: PERMISSION_NAMES }); }
 
-// HW3 undo's doc names roles by today's names, never a renamed one (visitor is member now)
-{ const doc = VERBSPEC.undo.doc; const old = Object.keys(RENAMED_ROLES).filter((k) => new RegExp(`\\b${k}'s\\b`).test(doc));
-  check("HW3 undo's doc names no renamed role, and names member", !old.length && /\bmember's\b/.test(doc), doc); }
+// HW3 undo's doc names roles by today's names, never a renamed one (visitor and member are basic now)
+{ const doc = VERBSPEC.undo.doc; const old = [...Object.keys(RENAMED_ROLES), "member"].filter((k) => new RegExp(`\\b${k}'s\\b`).test(doc));
+  check("HW3 undo's doc names no renamed role, and names the basic role", !old.length && /\bthe basic role\b/.test(doc), doc); }
 
 // HW4 the door component's refusal teaches openable with no review tag
 { const r = W.call("set", { id: "cup", component: "door", value: { open: false } }); const said = `${r.refused?.reason ?? ""}`;
@@ -72,5 +72,12 @@ const W = scratchWorld("help-words").seed({ cup: { model: "cup.glb", pos: [0, 0,
 // HW11 Settings ▸ body's gate tips say the world's own default comes first (shared/protocol/consent.js decide reads @world.body-default)
 { const tips = Object.values(GATE_WORDS).map((w) => w.tip);
   check("HW11 each gate tip says this world may set its own default", tips.length === 2 && tips.every((t) => /unless this world sets its own default/.test(t) && !/ by default\.$/.test(t)), tips); }
+
+// HW12 a timed grant's ending notice names a world's own role as the world wrote it (#448 bot 2: "DJ", never "dj"); a built-in in lowercase
+{ const { sweepAccess } = await import("../../server/access.ts"); const sent = [], now = 1_800_000_000_000, until = now + 60_000;
+  const wc = { "role-defs": { dj: { name: "DJ", rank: 150 } }, "roles:u-oooooooooooooooooooo": { role: "owner" }, "roles:u-dddddddddddddddddddd": { role: "dj", until }, "roles:u-bbbbbbbbbbbbbbbbbbbb": { role: "builder", until } };
+  const client = (actorId) => ({ actorId, ws: { send: (t) => sent.push(JSON.parse(t).text) } });
+  sweepAccess([{ name: "hw12", log: { live: { state: () => ({ entities: { "@world": { c: wc } } }) }, expireRoles: () => [] }, clients: [client("u-dddddddddddddddddddd"), client("u-bbbbbbbbbbbbbbbbbbbb")] }], () => {}, now);
+  check("HW12 a timed grant's ending notice names the DJ role as written, and the builder role in lowercase", sent.length === 2 && /^your DJ grant /.test(sent[0]) && /^your builder grant /.test(sent[1]), sent); }
 
 done();

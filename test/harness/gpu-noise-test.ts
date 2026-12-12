@@ -2,7 +2,7 @@
 // every other text is kept, a page that can't answer counts as live, and no list at all is red (#380 review). Pure.
 //
 //   bun test/harness/gpu-noise-test.ts
-import { realErrors, beyondGpuNoise, GPU_GONE_EXPR, NO_LIST } from "./gpu-noise.ts";
+import { realErrors, beyondGpuNoise, askGpuGone, lostVerdict, lostOptional, GPU_GONE_EXPR, NO_LIST } from "./gpu-noise.ts";
 import { suite } from "../gate/suite.ts";
 
 const { check, done } = suite("gpu-noise-test");
@@ -59,5 +59,18 @@ for (const [what, errs] of notLists) for (const gone of [true, false]) {
 }
 const none = await beyondGpuNoise(undefined, async () => true);
 check("G9 …and through beyondGpuNoise: one real error, nothing dropped, no note", none.real.length === 1 && none.dropped === 0 && none.note === "", none);
+
+check("G11 askGpuGone: only a plain true is gone", (await askGpuGone(async () => true)) && !(await askGpuGone(async () => "true")) && !(await askGpuGone(() => Promise.reject(new Error("gone")))));
+
+// lostVerdict: a row's three outcomes; a passing row never asks; a gone() that throws or answers non-true is red
+let askedGone = 0; const goneSays = (v: unknown) => async () => { askedGone++; return v as boolean; };
+const pass = await lostVerdict(true, goneSays(true)), passAsked = askedGone;
+check("G12 lost(): ok is a pass, and gone() is not asked", pass === "pass" && passAsked === 0, { pass, passAsked });
+check("G13 lost(): failed and the precondition+device say gone: n/a", (await lostVerdict(false, goneSays(true))) === "n/a");
+check("G14 lost(): failed on a live device (or a precondition that holds), or gone() can't answer: red",
+  (await lostVerdict(false, goneSays(false))) === "fail" && (await lostVerdict(null, goneSays("true"))) === "fail"
+  && (await lostVerdict(false, () => Promise.reject(new Error("no page")))) === "fail");
+const opt = lostOptional("/x/test/client/capnotice-probe.mjs", "…past the mic/ear glyphs", "the page lost its graphics device: {}");
+check("G15 lostOptional: one OPTIONAL line run.ts reads, id = probe + row, one token", /^OPTIONAL capnotice-probe-past-the-mic-ear-glyphs: not checked, because the page lost/.test(opt), opt);
 
 done();

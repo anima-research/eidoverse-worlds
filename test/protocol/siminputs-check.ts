@@ -27,9 +27,10 @@ const ok = (cond: any, what: string, detail?: any) => { if (cond) pass++; else {
 // ---- I: the guard ----
 // every module the sim imports, from its two entries (the engine adapter and the layer beside the fold)
 const ENTRIES = ["shared/sim.js", "shared/protocol/simlayer.js"];
+// old-roles.js and is.js joined 12-06 (#448: the fold reads member as basic); both are pure values, nothing outside the log
 const CLOSURE = [
   "shared/eidosim.js", "shared/mover.js", "shared/protocol/features.js", "shared/protocol/fold.js", "shared/protocol/hash.js",
-  "shared/protocol/provenance.js", "shared/protocol/round.js", "shared/protocol/shapes.js", "shared/protocol/simlayer.js", "shared/rot.js", "shared/scale3.js",
+  "shared/protocol/is.js", "shared/protocol/old-roles.js", "shared/protocol/provenance.js", "shared/protocol/round.js", "shared/protocol/shapes.js", "shared/protocol/simlayer.js", "shared/rot.js", "shared/scale3.js",
   "shared/sha256.js", "shared/sim.js", "shared/simmath.js", "shared/terrainmath.js", "shared/terrainshape.js",
 ];
 const OUTSIDE = /export function set\w*(?:Loader|Fetcher|Source)\b|\bfetch\s*\(|readFileSync|readFile\s*\(|XMLHttpRequest|localStorage|indexedDB|\bimport\s*\(/;
@@ -75,7 +76,7 @@ function world() {
   call("rowan", "create-world", { title: "gl" });
   call("rowan", "set", { id: "@world", component: "physics-engine", value: { engine: process.env.PHYS_ENGINE ?? "eidosim@1.0.0" } });
   const t = call("rowan", "set", { id: "@world", component: "terrain", value: TERRAIN });
-  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
   call("rowan", "move", { to: [0, -3, -0.5] });
   return { w, call, L, t, at: () => now };
 }
@@ -137,7 +138,7 @@ function run(late) {
   call("rowan", "set", { id: "@world", component: "physics-engine", value: { engine: process.env.PHYS_ENGINE ?? "eidosim@1.0.0" } });
   call("rowan", "set", { id: "@world", component: "terrain", value: { kind: "noise", seed: 1, size: 40, amplitude: 0 } });
   const sc = call("rowan", "sculpt", { brush: "raise", path: [[0, 2]], radius: 6, strength: 3 });   // a mound where the ball will land
-  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
   const stand = makeHeightField(terrainParams(groundArgs(w.state().entities["@world"].c)))(0, -0.5);   // the mound's flank, where rowan stands
   const mv = call("rowan", "move", { to: [0, stand, -0.5] }); const g = call("rowan", "grab", { id: "ball" });
   const name = w.sim()?.sim?.terrain?.shape?.sculpt, cut = JSON.parse(JSON.stringify({ ...clientSnapshotOf(w), you: "vic" }));

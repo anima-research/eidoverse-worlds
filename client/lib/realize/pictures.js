@@ -1,4 +1,5 @@
-import { THREE } from '../core.js';
+import { THREE, renderer } from '../core.js';
+import { ANISO_MAX, textureAnisotropy } from '../render/anisotropy.js';
 import { bus } from '../base.js';
 import { primeFiles } from '../assets.js';
 import { entities, bags, bagOf } from '../world.js';
@@ -52,11 +53,14 @@ const current = (id, r) => revision.get(id) === r;
 const pending = new Map();
 
 /** An image's texture, by the media rule (shared/mediasrc.js): a link decoded here, a library file through the asset
- *  cache. flipY: a PlaneGeometry's UVs are WebGL's (v up: true); a modelled node's are glTF's (false). */
+ *  cache. flipY: a PlaneGeometry's UVs are WebGL's (v up: true); a modelled node's are glTF's (false). Both take the
+ *  viewer's anisotropy (render/anisotropy.js) before their upload: a picture or a worn image is often seen at a slant. */
 export async function imageTexture(src, flipY) {
-  if (/^https:/i.test(src)) { const t = await linkTexture(src); t.flipY = flipY; t.needsUpdate = true; return t; }
+  if (/^https:/i.test(src)) {
+    const t = await linkTexture(src); t.flipY = flipY; t.anisotropy = textureAnisotropy(renderer, ANISO_MAX); t.needsUpdate = true; return t;
+  }
   await primeFiles([src]);
-  return globalThis.loadImageTexture(globalThis.Deno.readFileSync(src), { srgb: true, flipY });
+  return globalThis.loadImageTexture(globalThis.Deno.readFileSync(src), { srgb: true, flipY, anisotropy: ANISO_MAX });
 }
 
 function takeDown(id) {

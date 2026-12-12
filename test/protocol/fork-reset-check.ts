@@ -58,7 +58,7 @@ const bobId = jb.snapshot?.actor;
 // a world worth copying: a parent with a locked child, a light, sockets, @world settings and roles, and a chat line
 for (const r of [
   await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { role: "builder" } }),
-  await ann.req("set", { id: "@world", component: "default-role", value: { role: "member" } }),
+  await ann.req("set", { id: "@world", component: "default-role", value: { role: "basic" } }),
   await ann.req("create", { id: "table1", model: MODEL, components: { transform: { pos: [1, 0, 1], q: [0, 0, 0, 1], scale: [1, 1, 1] } } }),
   await ann.req("create", { id: "lamp1", components: { label: "lamp1", parent: { to: "table1" }, transform: { pos: [0, 0.75, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, light: { kind: "spot", angle: 0.5, intensity: 12 } } }),
   await ann.req("set", { id: "lamp1", component: "lock", value: true }),
@@ -94,7 +94,7 @@ ok(fk?.type === "world-forked" && fk.to === "copy", "FK3 the owner copies it", f
   const a = thingsOf(src), b = thingsOf(cp);
   ok(JSON.stringify(Object.keys(a).sort()) === JSON.stringify(Object.keys(b).sort()) && ["table1", "lamp1", "chair1", "chair1-seat"].map((n) => IDS.of(n)).every((id) => a[id] !== undefined && canon(a[id]) === canon(b[id])),
     "FK5 every thing is copied (the same ids), and these component for component: the parent, the locked child, the spot light, the chair's socket child", [Object.keys(b)]);
-  ok(b["@world"][`roles:${bobId}`]?.role === "builder" && b["@world"]["default-role"]?.role === "member", "FK5 roles and the default role travel", b["@world"]);
+  ok(b["@world"][`roles:${bobId}`]?.role === "builder" && b["@world"]["default-role"]?.role === "basic", "FK5 roles and the default role travel", b["@world"]);
   ok(Number.isFinite(b["@world"].sky?.ts) && canon(a["@world"].sky) === canon(b["@world"].sky), "FK5b a sky an act stamped travels as it stands, its stamped ts with it", [a["@world"].sky, b["@world"].sky]);
   ok(a["@world"].about?.text === "a world worth copying" && canon(a["@world"].about) === canon(b["@world"].about), "FK5c the world's about travels as it stands, its blurb with it", [a["@world"].about, b["@world"].about]);
   ok(!logOf("copy").some((e) => e.kind === "say"), "FK6 chat does not travel (the source's log stays the record)");
@@ -120,7 +120,7 @@ const oldId = (await import("../../shared/protocol/fold.js")).fold(logOf("src"))
 ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { role: "owner" } })).ok, "(RS setup) Bob becomes a second owner");
 { const watcher = await sock(S.port); const jw = await watcher.join("src", "Cat");
   const r0 = await watcher.raw({ type: "world-reset", name: "src" }, "world-reset");
-  ok(r0?.type === "error" && /needs its owner/.test(r0.error) && !fs.readdirSync(path.join(W, "src")).some((d) => d.startsWith("reset-")), "RS0 a visitor can't reset the world, and nothing moves", r0);
+  ok(r0?.type === "error" && /needs its owner/.test(r0.error) && !fs.readdirSync(path.join(W, "src")).some((d) => d.startsWith("reset-")), "RS0 a basic-role participant can't reset the world, and nothing moves", r0);
   const r1 = await ann.raw({ type: "world-reset", name: "wrong" }, "world-reset"); ok(r1?.type === "error" && /confirmation mismatch/.test(r1.error), "RS1 the reset must name the world", r1);
   const k = watcher.msgs.length;
   const r = await ann.raw({ type: "world-reset", name: "src" }, "world-reset", 8000);

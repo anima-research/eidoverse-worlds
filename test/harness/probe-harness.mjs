@@ -9,12 +9,13 @@
 import { launchCdp } from './cdp-pw.mjs';
 import { suite } from '../gate/suite.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
+import { GPU_LOST_WHY, lostVerdict, lostOptional } from './gpu-noise.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // vrMicChoice: the pre-VR mic step (client/lib/xr/vrmic.js) would stop every visor-clicking probe, so pages from the
-// returned page() start as a browser that answered "not now" (browser.newContext() pages don't); test/client/vrmic-probe.mjs
+// returned page() and browser.newContext() start as a browser that answered "not now"; test/client/vrmic-probe.mjs
 // passes null to drive it
 /** One Chromium (SFU_TEST_CHROME, else chrome.ts findChrome). `mic: true` adds the fake-media flags (and mic permission). */
 export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null } = {}) {
@@ -27,21 +28,52 @@ export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: 
   const vp = (process.env.BOOT_CHECK_VIEWPORT || '').match(/^(\d+)x(\d+)$/);
   const viewport = vp ? { width: +vp[1], height: +vp[2] } : asked;
   // touch is a precondition: the dock leaves the left edge only when body has class 'touch'. BOOT_CHECK_TOUCH=1 turns it on.
-  const page = () => b.page({ viewport, touch: process.env.BOOT_CHECK_TOUCH === '1', permissions: mic ? ['microphone'] : [],
-    initScripts: [
-      // a lost context stays lost: headless software GL loses the page's WebGL context minutes in; seeded at gpulost.js's own stop rule, it stays
-      [() => { try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now() - 1000, Date.now() - 500])); } catch { /* opaque origin */ } }],
-      ...(vrMicChoice ? [[(v) => { try { if (!localStorage.getItem('ew-vr-mic-choice')) localStorage.setItem('ew-vr-mic-choice', v); } catch { /* opaque origin */ } }, vrMicChoice]] : [])] });
-  return { browser: b, page, close: () => b.close() };
+  const seeds = [
+    // a lost context stays lost: headless software GL loses the page's WebGL context minutes in, and windows-latest's WebGPU
+    // device ~0.4 s after boot; seeded at gpulost.js's own stop rule, the page stays (a reload would start a probe's state over)
+    [() => { try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now() - 1000, Date.now() - 500])); } catch { /* opaque origin */ } }],
+    ...(vrMicChoice ? [[(v) => { try { if (!localStorage.getItem('ew-vr-mic-choice')) localStorage.setItem('ew-vr-mic-choice', v); } catch { /* opaque origin */ } }, vrMicChoice]] : [])];
+  const page = () => b.page({ viewport, touch: process.env.BOOT_CHECK_TOUCH === '1', permissions: mic ? ['microphone'] : [], initScripts: seeds });
+  // a context the probe shapes itself (viewport, UA, touch) carries the same seeds, ahead of its own init scripts
+  const newContext = async (o) => { const ctx = await b.newContext(o); for (const [fn, arg] of seeds) await ctx.addInitScript(fn, arg); return ctx; };
+  return { browser: { ...b, newContext }, page, close: () => b.close() };
 }
 
 export { ownedWorld, proveOwned } from './owned-world.mjs';
 
-/** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt. */
+/** A lost device opens capnotice's urgent 'Graphics lost again' notice by itself (gpu-stop, capnotice.js ESSENTIAL), over
+ *  whatever lies under #stpop; windows-latest loses every full client's device. A probe that reads layout folds it as a
+ *  user would, a real click on its 'got it' (the chip stays). Resolves true if it was open and is now folded; any other
+ *  open popover is left alone. */
+export async function foldGpuStop(pg) {
+  const at = await pg.evaluate(() => { const p = document.getElementById('stpop');
+    if (!p || p.hidden || !document.getElementById('stchip-gpu-stop') || !/^Graphics lost again/.test(p.textContent)) return null;
+    const b = [...p.querySelectorAll('button')].find((x) => x.textContent === 'got it'); if (!b) return null;
+    const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  if (!at) return false;
+  await pg.mouse.click(at.x, at.y);
+  return tryUntil('the graphics-lost notice folds', () => pg.evaluate(() => document.getElementById('stpop')?.hidden === true), { ms: 3000 }).then((v) => !!v, () => false);
+}
+
+/** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt.
+ *  `lost(name, ok, extra, gone)`: a row a lost graphics device takes away (windows-latest's headless WebGPU drops the
+ *  device ~0.4 s after boot). It is red as any row, unless it failed AND `gone()` says so (lostVerdict, gpu-noise.ts):
+ *  `gone` names the row's missing precondition and asks the page (`async () => gpu === null && await askGpuGone(…)`).
+ *  Then n/a, never a pass, with an OPTIONAL line run.ts lists, and done() names how many. No OS test. */
 export function checker() {
   const S = suite('probe');
-  return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), done: (note = '') => S.done(note) };
+  let lostRows = 0;
+  const lost = async (name, ok, extra, gone) => {
+    if ((await lostVerdict(ok, gone)) !== 'n/a') return S.check(name, ok, extra);
+    lostRows++; S.na(name, `${GPU_LOST_WHY}: ${String(extra ?? '').slice(0, 200)}`);
+    console.log(lostOptional(process.argv[1] ?? 'probe', name, `${GPU_LOST_WHY}: ${String(extra ?? '').slice(0, 200)}`));
+  };
+  return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), lost,
+    done: (note = '') => S.done(`${lostRows ? ` (${lostRows} not checked: ${GPU_LOST_WHY})` : ''}${note}`) };
 }
+
+/** A probe's `[origin]` argument: the first http(s) URL on argv, else null (any other bare word, such as --only's value, is not one). */
+export const liveArg = (argv = process.argv.slice(2)) => argv.find((a) => /^https?:\/\//.test(a)) ?? null;
 
 /** Resolves once the page is in the world: the client's own `net.joined` (set on the snapshot, client/lib/net.js
  *  onSnapshot). The mic badge is no proxy for it — `#micbtn` mounts hidden until pinned (mictoggle.js
@@ -127,13 +159,36 @@ async function pageState(pg, errs = []) {
   return `${typeof s === 'string' ? s : JSON.stringify(s)}; page errors while waiting: ${errs.length ? errs.slice(0, 5).join(' | ') : 'none'}`;
 }
 
-/** null, or why this host can't give a page the context an ?xr=1 boot forces (core.js asks for WebGL 2 with
- *  xrCompatible: true; backend_choice.js forces WebGL): asked the same way on a blank page. windows-latest's runner is
- *  thought to be such a host (xr-debug-live-probe and htmlmesh-pick-probe: "no WebGL context through launchBrowser"). */
-export async function noWebGL2(page) {
+/** The WebGL 2 context a page asks for. `xr`: an ?xr=1 boot's (core.js asks with xrCompatible: true; backend_choice.js forces
+ *  WebGL); `plain`: a page that forces WebGL without XR at creation (three's forceWebGL; renderer.init() asks before xr.enabled). */
+const GL_ASKS = {
+  xr: { attrs: { alpha: true, depth: true, stencil: false, xrCompatible: true }, page: 'an ?xr=1 boot', call: "getContext('webgl2', { xrCompatible: true })" },
+  plain: { attrs: {}, page: 'a forced-WebGL page', call: "getContext('webgl2')" },
+};
+
+/** null, or why this host can't give a page the WebGL 2 context `ask` names (GL_ASKS), asked the same way on a blank page.
+ *  windows-latest's runner is such a host for both (browser-probe 47419843006: every ?xr=1 probe's page reported a null
+ *  plain webgl2 too, with platformArgs' flags). */
+export async function noWebGL2(page, { ask = 'xr' } = {}) {
+  const a = GL_ASKS[ask]; if (!a) throw new Error(`noWebGL2: ask is ${JSON.stringify(ask)}, not one of ${Object.keys(GL_ASKS).join(', ')}`);
   const pg = await page();
-  try { return (await pg.evaluate(() => !!document.createElement('canvas').getContext('webgl2', { alpha: true, depth: true, stencil: false, xrCompatible: true }))) ? null : "a blank page's getContext('webgl2', { xrCompatible: true }) is null on this host"; }
+  try { return (await pg.evaluate((attrs) => !!document.createElement('canvas').getContext('webgl2', attrs), a.attrs)) ? null : `a blank page's ${a.call} is null on this host`; }
   finally { try { await pg.close(); } catch {} }
+}
+
+/** The one guard for a probe that needs WebGL 2 (`ask`: GL_ASKS). No context: on Windows every row is n/a (OPTIONAL) and the
+ *  probe ends; elsewhere row H0 fails and the probe ends, so Linux and macOS never pass empty. Returns only when the probe
+ *  may go on; `close` (awaited) releases what the probe started. Call it before starting anything else (a world server). */
+export async function xrGLOrNa(name, page, { check, na, done, say = console.log }, close = async () => {}, { ask = 'xr', platform = process.platform } = {}) {
+  let why; try { why = await noWebGL2(page, { ask }); } catch (e) { await close(); throw e; }   // a throwing precondition still releases what the probe started
+  const needs = GL_ASKS[ask].page;
+  if (why && platform === 'win32') {
+    na(`${name} (every row: ${needs})`, `${why}: ${needs} needs it, so nothing here can run`);
+    say(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
+    await close(); return done(` (${why})`);
+  }
+  check(`H0 precondition: this host gives a page the WebGL 2 context ${needs} asks for`, !why, why);
+  if (why) { await close(); return done(); }
 }
 
 /** Click the real visor and wait until three presents. The page must be an XR boot (`&xr=1`): on a host with WebGPU the
@@ -167,10 +222,8 @@ export async function skyBoot(pg, world, name, { sky = null, baked = false, quer
 const CLIENT = fileURLToPath(new URL('../../client/', import.meta.url));
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.wasm': 'application/wasm' };
 export const RAW3_IMPORTMAP = '<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.webgpu.js","three/webgpu":"./node_modules/three/build/three.webgpu.js","three/tsl":"./node_modules/three/build/three.tsl.js"}}</script>';
-// SwiftShader through ANGLE, except on Windows: a page there runs WebGPU (the runner has no forced WebGL 2 context), so it
-// launches as scratchBench (harness.ts) does for party-probe, platformArgs plus --enable-unsafe-webgpu, without which the
-// runner gives no adapter and three falls back to that missing WebGL.
-const RAW3_GL = process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+// SwiftShader through ANGLE, except on Windows: a page there runs on platformArgs' flags (WebGPU; the runner has no WebGL 2)
+const RAW3_GL = process.platform === 'win32' ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 // localhost is a secure context, so the page has navigator.gpu (WebGPU). Every request to it is answered by route below.
 const RAW3_ORIGIN = 'http://localhost';
 /** `html` at http://localhost/ (`args`: extra Chromium flags); `errors` collects page errors and console errors

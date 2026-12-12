@@ -39,9 +39,7 @@ if (typeof renderer.render === 'function') { const orig = renderer.render.bind(r
   renderer.render = (sc, cam) => {
     // a lost GPU (gpulost.js) draws nothing, by any pass: each render into a dead device throws and leaks a render context
     if (globalThis.__gpuLost?.fired) return;
-    // counted only while presenting: renderCensusTick (xr.js updateXR) runs only then, so desktop renders piled up
-    // between sessions and the first VR tick reported them all as one frame (max=12928 on every session's first line)
-    if (renderer.xr?.isPresenting) renderCensus.perFrame++;
+    if (renderer.xr?.isPresenting) renderCensus.perFrame++;   // renderCensusTick runs only in XR: desktop renders would pile up
     if (renderer.xr?.isPresenting && cam !== mainPassCam) {
       const rt = renderer.getRenderTarget();
       renderCensus.foreign = { cam: cam?.type, name: cam?.name || null, fov: cam?.fov ?? null, parent: !!cam?.parent, target: rt ? (rt.isXRRenderTarget ? 'xr' : 'rt') : 'canvas', xrEnabled: renderer.xr.enabled, t: +performance.now().toFixed(0) };
@@ -54,7 +52,8 @@ export function renderCensusTick() { renderCensus.frames++; if (renderCensus.per
 export const renderCensusPeek = () => renderCensus.foreign;
 /** a session starts from zero: no half-frame or foreign camera carried over from the last one */
 export function renderCensusReset() { renderCensus.perFrame = 0; renderCensus.maxPerFrame = 0; renderCensus.foreign = null; }
-export function renderCensusTake() { const o = { max: renderCensus.maxPerFrame, foreign: renderCensus.foreign }; renderCensus.maxPerFrame = 0; renderCensus.foreign = null; return o; }
+// folds the frame not yet ticked: at session end no updateXR follows, so its renders sit in perFrame
+export function renderCensusTake() { const o = { max: Math.max(renderCensus.maxPerFrame, renderCensus.perFrame), foreign: renderCensus.foreign }; renderCensusReset(); return o; }
 
 let curtain = null, curtainOn = false; const _yAxis = new THREE.Vector3(0, 1, 0);
 export function setXRCurtain(on) {

@@ -6,7 +6,8 @@ import { WorldScripts, type ScriptHost } from "./scripts.ts";
 import type { HnSession } from "./auth.ts";
 import { gateReach } from "./reachgate.ts";
 import { WORLD_NAME_RE } from "./limits.ts";
-import { accessTrace } from "./worldindex.ts";
+import { accessTrace, lookup } from "./worldindex.ts";
+import { collidedVisitorText } from "./collided.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
   throw new Error("settledPose not wired — server.ts wires it at boot");
@@ -120,6 +121,7 @@ export class World {
   constructor(name: string) {
     this.name = name;
     if (!isWorldSaved(name)) throw new Error(`world "${name}" holds no log here (a world saved by the old protocol is translated once, in place: bun tools/world.ts translate <its name>)`);
+    { const e = lookup(name); if (e.kind === "collided") throw new Error(collidedVisitorText(name, e.ids)); }   // §7: not served, nothing deleted
     this.log = this.openLog();
     this.openSeq = this.log.snapSeq + 1;
     this.scripts = new WorldScripts(this.log);

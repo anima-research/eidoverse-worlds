@@ -7,8 +7,10 @@ import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { delOp, isE, lockedC, setOp } from "./storage.js";
-import { aabb, ancestors, qrot, worldT } from "./math.js";
+import { ancestors, qrot, worldT } from "./math.js";
+import { partsIn, objectAabb, objectGeom } from "./spatial.js";
 import { implicitOpens, isSocketC, socketsOf, toggleOf } from "./sockets.js";
+import { objectIn } from "../objects.js";
 import { admits } from "./rights.js";
 import { whoWords } from "../roles.js";
 const ABSENT_MAX_AMP = 1.1;
@@ -26,10 +28,20 @@ const setOccupant = (...a) => UP.setOccupant(...a);
 const occupantOn = (...a) => UP.occupantOn(...a);
 const vec3s = (...a) => UP.vec3s(...a);
 
+// an object with parts whose origin is at or above the top of their box hangs from its origin (objects.js originPlan)
+const hungAtOrigin = (st, id) => { if (!partsIn(st, id).length) return false; const g = objectGeom(st, id); return !!g && g.box[1][1] <= 1e-3; };
 function pivotOf(st, id) {
   const pv = st.entities[id]?.c.pivot?.pos; if (Array.isArray(pv) && pv.length === 3) return pv.slice();
-  const t = worldT(st, id); const p = st.entities[id]?.c.parent?.to; const pb = p && aabb(st, p);
+  if (hungAtOrigin(st, id)) return [0, 0, 0];
+  const t = worldT(st, id); const p = st.entities[id]?.c.parent?.to; const pb = p && objectAabb(st, p);
   return pb && pb.max[1] > t.pos[1] ? [0, r3((pb.max[1] - t.pos[1]) / t.scale[1]), 0] : null;
+}
+/** Where a swing's weight hangs, in its own frame before scale: its origin, or for an object with parts the middle of the
+ *  underside of their box (where its origin stood before it moved to the hinge), so the rope is as long either way. */
+function bobOf(st, id) {
+  if (!partsIn(st, id).length) return [0, 0, 0];
+  const g = objectGeom(st, id); if (!g) return [0, 0, 0]; const [lo, hi] = g.box;
+  return [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2];
 }
 function reactionCap(ctx, id, comp, action) {
   const implicit = !ctx.st.entities[id]?.c.reactions?.[action] && action === "open" && implicitOpens(ctx.st.entities[id]);
@@ -59,9 +71,9 @@ function buildUse(ctx, a) {
     const socket = a.args?.socket;
     if (socket != null) { const named = socks.find((x) => x.slot === socket);
       if (!named) refuse("no-action", `${a.id} has no '${action}' socket called '${socket}'`, `its ${action} sockets: ${socks.map((x) => x.slot).join(", ")}`, { didYouMean: guess(String(socket), socks.map((x) => x.slot)) });
-      if (!may(named)) refuse("rights", `only a ${named.body.who} may ${action} ${a.id} (${socket})`, "ask someone who can"); }
+      if (!may(named)) refuse("rights", `only ${whoWords(named.body.who)} may ${action} ${a.id} (${socket})`, "ask someone who can"); }
     const ok = socks.filter(may);
-    if (!ok.length) refuse("rights", `only a ${socks[0].body.who} may ${action} ${a.id}`, "ask someone who can");
+    if (!ok.length) refuse("rights", `only ${whoWords(socks[0].body.who)} may ${action} ${a.id}`, "ask someone who can");
     const taken = (x) => (ctx.w ? occupantOn(ctx.w, ctx.st, x.id, ctx.actor) : null);
     const pick = socket != null ? ok.find((x) => x.slot === socket) : ok.find((x) => !taken(x)) ?? ok[0];
     { const t = taken(pick); if (t) refuse("occupied", `${t.who ? said(t.who) : t.thing} ${t.who ? "sits" : "is"} in ${pick.host}'s ${pick.slot}${socket == null && ok.length > 1 ? `, and its other ${action} sockets are taken too` : ""}`, "one body per socket: wait till it's free, or pick another (args: {socket})", t.who ? { by: t.who } : { thing: t.thing }); }
@@ -110,8 +122,8 @@ function buildUse(ctx, a) {
     const now = ctx.w.now(), w0 = (2 * Math.PI) / (mo.period ?? 3.5), damp = mo.damp ?? 0;
     const t = mo.t0 != null ? Math.max(0, (now - mo.t0) / 1000) : 0;
     const a0 = (mo.amp ?? 0) * Math.exp(-damp * t), ph = w0 * t + (mo.phase ?? 0);
-    const pv = pivotOf(ctx.st, a.id), sc = worldT(ctx.st, a.id).scale;
-    const L = Math.max(0.2, Math.hypot(pv[0] * sc[0], pv[1] * sc[1], pv[2] * sc[2]));
+    const pv = pivotOf(ctx.st, a.id), sc = worldT(ctx.st, a.id).scale, bob = bobOf(ctx.st, a.id);
+    const L = Math.max(0.2, Math.hypot(...[0, 1, 2].map((i) => (pv[i] - bob[i]) * sc[i])));
     const dw = a.args?.impulse == null && typeof h.angular === "number" ? h.angular : along / L;
     const th = a0 * Math.cos(ph), vel = -a0 * w0 * Math.sin(ph) + dw;
     const amp = Math.min(mo.maxAmp ?? ABSENT_MAX_AMP, Math.hypot(th, vel / w0)), phase = Math.atan2(-(vel / w0), th);
@@ -162,7 +174,7 @@ function offersFor(st, id, actor) {
     const socks = h ? [] : bodySockets(st, id).filter((x) => x.body.action === act);
     const may = (who) => !who || admits(st, actor, who);
     const who = h ? h.who : socks.length && !socks.some((x) => may(x.body.who)) ? socks[0].body.who : undefined;
-    if (who && !may(who)) notForYou.push({ action: act, why: `needs ${who}` });
+    if (who && !may(who)) notForYou.push({ action: act, why: `only ${whoWords(who)}` });
     else if (h?.kind === "toggle" && barredBy(e, h)) notForYou.push({ action: act, why: `it is ${h.unless}` });
     else can.push(act); }
   return { canDo: can, ...(notForYou.length ? { notForYou } : {}) };
@@ -216,9 +228,21 @@ function worldHears(w, id, action, by, act, args, held, ran) {
     out.push(activate(w, "@world", name, { on: "use", id, action, ...(args !== undefined ? { args } : {}), ...(held ?? {}), by, seq: act, cause: act })); }
   return out;
 }
-function scriptUse(w, sid, sponsor, cause, u) {
+/** What a script's world.use of `id` reaches in `st`: a part's use goes to its object, as a person's does (authority.js
+ *  UP_TO_OBJECT). */
+const useReach = (st, id) => (typeof id === "string" && st.entities[id] ? objectIn(st, id) : id);
+/** Why a script's scope refuses its use `u` in `st`, or null: scope names what the use reaches, read where it acts. The
+ *  one rule, asked before anything is written (scriptrun, on the state the act's own ops leave) and again as each use
+ *  runs (scriptUse, after earlier uses in the same activation have acted) (scripts-check W1q, W1r). */
+function useScopeWhy(cap, st, u) {
+  const to = useReach(st, u.id); if (cap.ids.includes(to)) return null;
+  return `${cap.key} on ${cap.id} may use only ${cap.ids.join(", ") || "nothing"}, not ${to}${to !== u.id ? ` (${u.id} is a part of it)` : ""}`;
+}
+function scriptUse(w, sid, sponsor, cause, u, cap) {
+  const scope = useScopeWhy(cap, w.state(), u); u = { ...u, id: useReach(w.state(), u.id) };
   const actor = `script:${sid}`, req = { id: u.id, action: u.action, ...(u.args !== undefined ? { args: u.args } : {}) }, out = { id: u.id, action: u.action };
   try {
+    if (scope) refuse("scope", scope, "a script's scope.ids names each object its world.use reaches");
     const probe = buildUse({ st: w.state(), actor, asker: sponsor, w, notes: [], refs: new Set() }, req);
     if (probe.presence) refuse("no-action", `a script can't take a seat: ${u.id}'s '${u.action}' seats a body`, "a seat is a person's presence");
     if (probe.script) { const key = `script:${probe.script}`; const v = w.state().entities[u.id].c[key];
@@ -231,4 +255,4 @@ function scriptUse(w, sid, sponsor, cause, u) {
     worldHears(w, u.id, action, actor, r.act, u.args, null, null); return { ...out, status: "ran", act: r.act };
   } catch (e) { if (!(e instanceof Refusal)) throw e; return { ...out, status: "refused", code: e.code, why: e.reason }; }
 }
-export { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, scriptUse, toggleOf };
+export { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, scriptUse, toggleOf, useScopeWhy };

@@ -299,7 +299,7 @@ def check_genesis(b):
 # ---- feature declarations and writer provenance (§F F-1, F-2; the twin of features.js, provenance.js) ----
 FEATURE_ID = re.compile(r"\A[a-z][a-z0-9-]{0,31}:[a-z][a-z0-9-]{0,47}@[1-9][0-9]{0,3}\Z")
 MAX_FEATURES = 64
-KNOWN_FEATURES = set()   # the feature ids this reader implements: none yet
+KNOWN_FEATURES = {"eidoverse:object-root@1"}   # the feature ids this reader implements (features.js KNOWN_FEATURES): object roots only change what a component means, never the fold
 
 
 def check_requires(lst, at="requires"):
@@ -376,6 +376,32 @@ def feature_decision(entries, known):
 
 # ---- the fold --------------------------------------------------------------
 REDACTED = object()   # absent(redacted): a defined value, distinct from "deleted"
+
+
+def canon_roles(eid, comp, v):
+    """PROTOCOL §7: `member` (the basic role's earlier id) folds as `basic` in every role position."""
+    if not isinstance(v, dict):
+        return v
+    one = lambda r: "basic" if r == "member" else r
+    def who(o):
+        if not isinstance(o, dict) or "who" not in o:
+            return o
+        w = o["who"]
+        if not (isinstance(w, dict) and isinstance(w.get("roles"), list) and "member" in w["roles"]):
+            return {**o, "who": one(w)}
+        rs = [one(r) for r in w["roles"]]
+        return {**o, "who": {**w, "roles": [r for i, r in enumerate(rs) if r != "basic" or rs.index("basic") == i]}}
+    if eid == "@world" and comp == "default-role":
+        return {k: (one(x) if k in ("role", "guests") else x) for k, x in v.items()}
+    if eid == "@world" and comp.startswith("roles:"):
+        return {k: (one(x) if k == "role" else x) for k, x in v.items()}
+    if eid == "@world" and comp == "role-defs":
+        return {one(k): d for k, d in v.items() if k != "member" or "basic" not in v}
+    if comp in ("physics", "grabbable", "station"):
+        return who(v)
+    if comp == "reactions":
+        return {k: who(h) for k, h in v.items()}
+    return v
 
 
 class Reader:
@@ -677,7 +703,7 @@ class Reader:
             if "value" not in op:
                 self.d(seq, "noop:set-no-value", "%s.%s" % (eid, comp))
                 return
-            w[eid][comp] = op["value"]
+            w[eid][comp] = canon_roles(eid, comp, op["value"])
             return
         # delete
         if comp is None:

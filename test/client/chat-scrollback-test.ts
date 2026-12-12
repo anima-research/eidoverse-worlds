@@ -103,8 +103,8 @@ const windowOf = (entries: any[]) => {
 const groupedOk = (rows: HTMLElement[]) => rows.every((c, i) =>
   !c.classList.contains("cont") || rows[i - 1]?.dataset.author === c.dataset.author);
 
-// Yesterday a visitor said two things, with one regular's line between them;
-// today the regulars talked a lot. The window keeps both visitor lines (now
+// Yesterday someone said two things, with one regular's line between them;
+// today the regulars talked a lot. The window keeps both of that participant's lines (now
 // adjacent, so the second is grouped under the first's name) and trims the
 // regular's line out from between them. 200 says, text = "#<seq>".
 const day: any[] = [];
@@ -124,7 +124,7 @@ console.log("scrollback over a fair-trimmed window");
   const seqs = win.map((m) => m.seq);
   let contiguousFrom = seqs[seqs.length - 1];
   while (seqs.includes(contiguousFrom - 1)) contiguousFrom--;
-  check("precondition: the fold's window has a hole (visitor kept, regulars trimmed)",
+  check("precondition: the fold's window has a hole (that participant kept, regulars trimmed)",
     seqs.includes(21) && seqs.includes(23) && !seqs.includes(22) && contiguousFrom > 24, seqs.join(","));
   setLog(day);
   for (const m of win) logChat(m.actor, m.text, "", { seq: m.seq, ts: m.ts });
@@ -230,7 +230,7 @@ console.log("lines the log trimmed off the top come back when paging");
   // 600 says arrive live (#601–#1200); the log keeps 400 rows, so #601–#800
   // are trimmed from the top. They are history now, not "already shown":
   // scrolling up must page them back in, in order, between #600 and #801.
-  // A visitor spoke once at #650; the fair window keeps that line, so a
+  // Someone spoke once at #650; the fair window keeps that line, so a
   // re-join's window replay offers #650 again after it was trimmed.
   const { logChat, logEl } = await freshChat();
   const t0 = Date.now() - 3_600_000;

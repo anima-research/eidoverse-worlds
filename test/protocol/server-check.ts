@@ -3,7 +3,7 @@
 //   S1  found a world (tools/world.ts), join it: the snapshot says {dialect, v}, the founder is its owner
 //   SB  a ban through the authority refuses the join too
 //   S2  writes are requests: create (a measured GLB), place ON it (the engine catalogue), every client sees it
-//   S3  refusals reach the asker: a locked edit, an old-style verb (writes nothing), a member's create, a spectator's write
+//   S3  refusals reach the asker: a locked edit, an old-style verb (writes nothing), a basic-role participant's create, a spectator's write
 //   S4  undo through the authority; the log on disk is strictly readable, and every client's own fold = the log
 //   SY  a bare yaw through the door (create at, a copy's at, set transform): a number turns the thing; null is a shape
 //       refusal that writes no change (#324)
@@ -141,7 +141,7 @@ const idSeen = (name: string) => ann.msgs.find((m: any) => m.type === "arrive" &
 await tryUntil("Ann sees Bob and Vic arrive", () => idSeen("Bob") && idSeen("Vic"), { ms: 2000 });
 const BOB = idSeen("Bob"), VIC = idSeen("Vic");
 ok(BOB && BOB === bob.snapshot?.actor && VIC === vic.snapshot?.actor, "S1 an arrival carries the person's identity, the same one they're told", [BOB, VIC]);
-for (const [who, id, role] of [["Bob", BOB, "builder"], ["Vic", VIC, "member"]]) ok((await ann.req("set", { id: "@world", component: `roles:${id}`, value: { role } })).ok, `S1 Ann makes ${who} a ${role}`);
+for (const [who, id, role] of [["Bob", BOB, "builder"], ["Vic", VIC, "basic"]]) ok((await ann.req("set", { id: "@world", component: `roles:${id}`, value: { role } })).ok, `S1 Ann makes ${who} a ${role}`);
 // SB: a ban (the moderator log, by id) refuses the JOIN too, not only later requests: a banned person can't walk in,
 // be seen and look around
 { const mal = await client(srv.port, "garden", "Mal", REPLICA);
@@ -151,8 +151,8 @@ for (const [who, id, role] of [["Bob", BOB, "builder"], ["Vic", VIC, "member"]])
   ok(!again.snapshot && again.of("error").some((m) => /banned/.test(m.error)), "SB2 a door-banned person can't join (no snapshot, told why)", again.msgs.map((m) => m.type));
   again.close(); }
 const spec = await client(srv.port, "garden", "Watcher", { spectate: true, ...REPLICA });
-await tryUntil("Bob and Vic are told their roles", () => bob.of("your-rights").at(-1)?.rights?.role === "builder" && vic.of("your-rights").at(-1)?.rights?.role === "member", { ms: 2000 });
-ok(bob.of("your-rights").at(-1)?.rights?.role === "builder" && vic.of("your-rights").at(-1)?.rights?.role === "member", "S1 roles set through the authority reach each client's rights", [bob.of("your-rights").at(-1), vic.of("your-rights").at(-1)]);
+await tryUntil("Bob and Vic are told their roles", () => bob.of("your-rights").at(-1)?.rights?.role === "builder" && vic.of("your-rights").at(-1)?.rights?.role === "basic", { ms: 2000 });
+ok(bob.of("your-rights").at(-1)?.rights?.role === "builder" && vic.of("your-rights").at(-1)?.rights?.role === "basic", "S1 roles set through the authority reach each client's rights", [bob.of("your-rights").at(-1), vic.of("your-rights").at(-1)]);
 
 const t1 = await ann.req("create", { id: "tbl", model: "test/table.glb", place: { at: [0, 3] } });
 ok(t1.ok, "S2 create a measured model", t1);
@@ -175,17 +175,17 @@ bob.send({ type: "verb", verb: "remove", args: { id: "cup" } }); await pause("an
 { const { editOps } = await import("../../shared/editschema.js");
   const r = editOps({ pos: [0, 0.75, 0], q: [0, 0, 0, 1], scale: 1, model: "test/cup.glb" }, "cup", { "flags.guard": true });
   ok(!r.ops.length && /merged into `lock`/.test(r.errors.join(" ")), "S3 the old guard flag is refused by name by the shared planner every surface plans with: guard merged into lock (§7 Locks)", r); }
-ok((await vic.req("create", { id: "vics", model: "test/cup.glb" })).refused?.code === "rights", "S3 a visitor's create is refused (rights)");
+ok((await vic.req("create", { id: "vics", model: "test/cup.glb" })).refused?.code === "rights", "S3 a basic-role participant's create is refused (rights)");
 ok((await spec.req("create", { id: "x" })).refused?.code === "spectator" && (await spec.req("look")).ok, "S3 a spectator may read, not write");
 ok((await bob.req("set", { id: "cup", component: "label", value: "Bob's cup" })).refused?.code === "locked", "S3 a label is lock-guarded too (a lock covers everything, 10-11)");
 ok((await bob.req("set", { id: "cup", component: "label", value: "Bob's cup", throughLock: true })).ok, "S3 …and Bob, who may lift it, labels through it");
 
 const u = await bob.req("undo", { throughLock: true });   // the label sits on a locked table: undoing it is an edit too
 ok(u.ok && u.after?.[IDS.of("cup")] && u.after[IDS.of("cup")].label === null, "S4 Bob undoes his own last act (the label goes)", u);
-// F2 (decided 10-05): revert goes along rank, never upward. A member (Vic) can't undo Bob's act; an owner may (here the
+// F2 (decided 10-05): revert goes along rank, never upward. A basic-role participant (Vic) can't undo Bob's act; an owner may (here the
 // table's lock still stops it, which is the lock doing its job, not rank)
 const u2v = await vic.req("undo", { act: c1.act });
-ok(u2v.ok === false && u2v.refused?.code === "rank", "S4 a visitor can't undo someone else's act (rank)", u2v);
+ok(u2v.ok === false && u2v.refused?.code === "rank", "S4 a basic-role participant can't undo someone else's act (rank)", u2v);
 const u2 = await ann.req("undo", { act: c1.act });
 ok(u2.refused?.code === "locked", "S4 …an owner may revert it (here only the lock decides)", u2);
 const ins = await vic.req("inspect", { id: "cup" });
@@ -232,13 +232,13 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
     const cn = await ya.req("create", { id: "yawnull", model: "test/cup.glb", at: { pos: [-5, 0, -5], yaw: null } }); await pause("a refused yaw has had its chance to land in the log (it must not)", 150);
     ok(yawRefusal(cn) && !IDS.map.has("yawnull"), "SY3 create {at: {yaw: null}} is refused as shape, the reason naming yaw (nothing minted)", cn);
     ok(onlyRefused(n0) && Object.keys(ents()).sort().join() === ids0, "SY3 …and the log gains no change entry: no thing exists that didn't before", WL().slice(n0)); }
-  // a copy's at reaches bareYaw itself (plain create's at has its own number check, authority/writes.js createAt): the door #324 changed
+  // a copy's at and a plain create's at share one shape check (authority/blueprints.js checkAtObject)
   const cp = await ya.req("create", { from: "yawbox", at: { pos: [-6, 0, -6], yaw: 0.3 } });
   const cpId = cp.notes?.find((n: any) => n.copied)?.as;
   ok(cp.ok && turned(ents()[cpId]?.c.transform?.q, 0.3), "SY4 create {from, at: {yaw: 0.3}} is accepted and the copy stands turned 0.3 rad", [cp.refused ?? cp.notes, ents()[cpId]?.c.transform]);
   { const n0 = WL().length, ids0 = Object.keys(ents()).sort().join();
     const cn = await ya.req("create", { from: "yawbox", at: { pos: [-7, 0, -7], yaw: null } }); await pause("a refused yaw has had its chance to land in the log (it must not)", 150);
-    ok(yawRefusal(cn) && /must be a number/.test(cn.refused?.reason ?? ""), "SY5 create {from, at: {yaw: null}} is refused as shape: yaw must be a number (never coerced to 0)", cn);
+    ok(yawRefusal(cn) && /yaw is a number/.test(cn.refused?.reason ?? ""), "SY5 create {from, at: {yaw: null}} is refused as shape: yaw is a number (never coerced to 0), as a plain create says it", cn);
     ok(onlyRefused(n0) && Object.keys(ents()).sort().join() === ids0, "SY5 …and the log gains no change entry: no copy exists", WL().slice(n0)); }
   { const n0 = WL().length, t0 = JSON.stringify(ents()[IDS.of("yawbox")]?.c.transform);
     const sn = await ya.req("set", { id: "yawbox", component: "transform", value: { yaw: null } }); await pause("a refused yaw has had its chance to land in the log (it must not)", 150);
@@ -313,7 +313,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   const lk = (await H5.look(ag, {}, {} as any, "look")).content[0].text;
   ok(/box: drive \(.*lets you go when the world does \(detach \{escape: true\} gets you up anyway\)/.test(lk) && /throne: sit \([^·]*owners only/.test(lk), "S5e look says what each seat does (box holds you; the throne is owners only)", lk.split("\n").filter((l) => /carriage|throne:|box:|rumble:/.test(l)));
   // grabbable (slice 5): look says what a hand may do with a thing, the authority's own reading (shared/grab.js describeGrab)
-  ok((await ann.req("create", { id: "lantern", model: "test/cup.glb", place: { at: [9, 7] }, components: { grabbable: { who: "member", use: { down: "light" }, release: "return", prompt: "Take the lantern" } } })).ok, "S5g (Ann makes a lantern anyone may carry)");
+  ok((await ann.req("create", { id: "lantern", model: "test/cup.glb", place: { at: [9, 7] }, components: { grabbable: { who: "basic", use: { down: "light" }, release: "return", prompt: "Take the lantern" } } })).ok, "S5g (Ann makes a lantern anyone may carry)");
   await tryUntil("the agent sees the lantern is grabbable", () => ag.entities.get(IDS.of("lantern"))?.grabbable, { ms: 2000, step: 50 });
   const lk2 = (await H5.look(ag, {}, {} as any, "look")).content[0].text;
   const lh = ag.handle(IDS.of("lantern"));   // look reads a thing by its handle (R 10-17)
@@ -379,7 +379,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
     const fenced = await tryUntil("Dev is sent Dana's later drag", () => db.msgs.slice(k0).some((m) => m.type === "drag" && m.id === "dr1-barrier"), { ms: 2000, step: 20 });
     const got = db.msgs.slice(k0).filter((m) => m.type === "drag" && m.id === IDS.of("drg"));
     ok(mk?.ok && !!fenced && got.length === 2 && got[0].by === "Dana" && !got[0].end && got[1].by === "Dana" && got[1].end === true, "DR1 a drag reaches the others with by (the dragger's name) and its last sample carries end", { mk: mk?.ok, got });
-    await ann.req("delete", { id: "@world", component: "default-role" });   // the later rows expect no default-role: a newcomer is a member (CM4's whois)
+    await ann.req("delete", { id: "@world", component: "default-role" });   // the later rows expect no default-role: a newcomer holds the basic role (CM4's whois)
     await bye(da, db); }
   // ---- RN: the rename cooldown is judged on the name a person will actually wear ----
   { const z1 = await client(srv.port, "garden", "zeph", { ...REPLICA, account: "acct-zp" }); const n1 = z1.snapshot?.you; await bye(z1);
@@ -422,7 +422,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   await tryUntil("Vic is told of the ban", () => vic.of("moderated").length > nb2, { ms: 3000, step: 50 });
   ok(vic.of("moderated").at(-1)?.text === "Oz banned Zed from this world", "CM4 …bystanders were told", vic.of("moderated").slice(nb2));
   const wi = HANDLERS.whois ? await HANDLERS.whois(oz, { name: "zed" }, {} as any, "whois") : { isError: true, content: [{ type: "text", text: "(no whois tool)" }] };
-  ok(!wi.isError && new RegExp(`${ZED}: member here, not here, BANNED`).test(T(wi)), "CM4 the agent's whois tool reads it back", T(wi));
+  ok(!wi.isError && new RegExp(`${ZED}: basic here, not here, BANNED`).test(T(wi)), "CM4 the agent's whois tool reads it back", T(wi));
   const kk = await HANDLERS.act(oz, { verb: "kick", args: { who: "Zed" } }, {} as any, "act");
   ok(kk.isError && /isn't here/.test(T(kk)), "CM4 kicking someone absent says they aren't here", T(kk));
   const ub = await HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act");
@@ -537,7 +537,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   await tryUntil("the old world's joiner is closed", () => oldv1.ws.readyState === 3, { ms: 2000, step: 50 });
   const OLD_SAY = `"oldtown" was saved by an older version of Eidoverse and needs a one-time conversion by whoever runs this server or the world's owner. Nothing is lost — the world's log is kept as it was.`;
   ok(!oldv1.snapshot && oldv1.of("error").some((m) => m.error === OLD_SAY) && oldv1.ws.readyState === 3, "S6 the server doesn't serve the old world itself: the operator is told, in plain words, that it needs a one-time conversion and nothing is lost (owner 10-15; a stranger is told world-unavailable: F23, access-check O7)", oldv1.msgs.map((m) => m.type === "error" ? m.error : m.type));
-  ok(oldv1.of("error").every((m) => !/\bbun\b|tools\/|world\.ts/.test(m.error)), "S6 …with no command line a visitor can't run", oldv1.of("error").map((m) => m.error)); oldv1.close();
+  ok(oldv1.of("error").every((m) => !/\bbun\b|tools\/|world\.ts/.test(m.error)), "S6 …with no command line a participant can't run", oldv1.of("error").map((m) => m.error)); oldv1.close();
   { const { WorldAgent } = await import("../../mcpl/agent.ts");   // an agent is told the same, as its join's error (not a join timeout)
     const ag: any = new WorldAgent({ url: `ws://127.0.0.1:${srv.port}/ws`, name: "Opal", world: "oldtown", avatar: "", agentToken: "tok-opal" });
     let why = ""; try { await ag.connect(); } catch (e) { why = String((e as Error).message); } try { ag.close(); } catch {}
@@ -581,9 +581,9 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
 { ok(tool(["found", "meadow", "--owner", "Ann"]).code === 0, "S8 found a second world");
   const a = await client(srv.port, "meadow", "Ann", { replica: true });
   ok(a.snapshot?.state?.["@world"] && Number.isInteger(a.snapshot.seq) && Array.isArray(a.snapshot.mine), "S8 a log-folding client's snapshot carries the fold, its head and my undoable acts", Object.keys(a.snapshot ?? {}));
-  await a.req("set", { id: "@world", component: "default-role", value: { role: "member" } });   // meadow's newcomers play (R 10-21: a new world's build)
+  await a.req("set", { id: "@world", component: "default-role", value: { role: "basic" } });   // meadow's newcomers play (R 10-21: a new world's build)
   const bv = await client(srv.port, "meadow", "Bob", { replica: true }); // Bob folds the log too: nobody reads the projection
-  ok(bv.snapshot?.yourRights?.role === "member", "S8 Bob arrives a member", bv.snapshot?.yourRights);
+  ok(bv.snapshot?.yourRights?.role === "basic", "S8 Bob arrives with the basic role", bv.snapshot?.yourRights);
   const r1 = await a.req("create", { id: "box", model: "test/table.glb", place: { at: [1, 1] } });
   ok((await a.req("set", { id: "@world", component: `roles:${bv.snapshot?.actor}`, value: { role: "builder" } })).ok, "S8 Ann makes Bob a builder");
   await tryUntil("Bob is told he is a builder", () => bv.of("your-rights").at(-1)?.rights?.role === "builder", { ms: 2000 });
@@ -610,7 +610,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
 { ok(tool(["found", "pitch", "--owner", "Ann"]).code === 0, "SP found a physics world");
   const a = await client(srv.port, "pitch", "Ann", REPLICA);
   ok((await a.req("set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } })).ok, "SP Ann turns physics on");
-  ok((await a.req("create", { id: "ball", model: "test/cup.glb", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 1] } })).ok, "SP a cup anyone may carry");
+  ok((await a.req("create", { id: "ball", model: "test/cup.glb", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 1] } })).ok, "SP a cup anyone may carry");
   const b = await client(srv.port, "pitch", "Bob", REPLICA); const B = b.snapshot?.actor;
   ok((await b.req("move", { to: [0, 0, 0.5] })).ok && (await b.req("grab", { id: "ball" })).ok, "SP Bob arrives and picks it up");
   await tryUntil("Ann is told Bob holds the ball", () => a.of("holds").at(-1)?.holds?.[IDS.of("ball")]?.by === B, { ms: 2000 });
@@ -757,8 +757,8 @@ srv.proc.kill();
   const srvA = await startServer(ENGINE, W4, OPT, "sk");
   const a = await client(srvA.port, "crash", "Ann", REPLICA);
   await a.req("set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } });
-  await a.req("create", { id: "ball", model: "test/cup.glb", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 1] } });
-  await a.req("create", { id: "torch", model: "test/cup.glb", components: { physics: { kind: "dynamic" }, grabbable: { who: "member", release: "return" } }, place: { at: [0.4, 1] } });
+  await a.req("create", { id: "ball", model: "test/cup.glb", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 1] } });
+  await a.req("create", { id: "torch", model: "test/cup.glb", components: { physics: { kind: "dynamic" }, grabbable: { who: "basic", release: "return" } }, place: { at: [0.4, 1] } });
   const b = await client(srvA.port, "crash", "Bob", REPLICA);
   await b.req("move", { to: [0, 0, 0.5] }); const g1 = await b.req("grab", { id: "ball" }); const g2 = await b.req("grab", { id: "torch" });
   ok(g1.ok && g2.ok, "SK Bob holds the ball and the torch", [g1.refused, g2.refused]);

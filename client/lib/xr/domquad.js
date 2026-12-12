@@ -3,6 +3,7 @@ import { tee, bus, CONFIG } from '../base.js';
 import { allFrames, getFrame, frameResizeInfo } from '../ui/windows.js';
 import { HTMLMesh } from '../../vendor/three-addons/htmlmesh.js';
 import { quadMaterial } from './quadcolour.js';
+import { textureAnisotropy } from '../render/anisotropy.js';
 
 const PX_PER_M = 900;
 const W = 0.58;
@@ -73,7 +74,12 @@ function build(q) {
 }
 
 /** The quad's material: undoes the renderer's ACES output pass and applies the VR panel grade (exported for the probe). */
-export const prepareQuadMaterial = (mesh) => quadMaterial(mesh, renderer);
+// Every HTMLMesh (a frame's quad, the tip, the VR nameplate card in avatar/platecard.js) comes through here before its first draw: its texture's level is set at our
+// call site, under the viewer's dial, in place of the vendored HTMLTexture's fixed 16.
+export const prepareQuadMaterial = (mesh) => {
+  if (mesh.material.map) mesh.material.map.anisotropy = textureAnisotropy(renderer, 16);
+  quadMaterial(mesh, renderer);
+};
 
 const xrPanelAlpha = () => {
   const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xr-panel-a'));

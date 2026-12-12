@@ -204,7 +204,7 @@ console.log("\n━━ reconnect roster seed: the snapshot prunes through the fun
   bus.on("participant-teardown", (id: string) => { torn.push(id); if (id === "ghost") disposedAtTeardown = stubs.disposeCount; });
   const disposedBefore = stubs.disposeCount;
   const genBefore = remotes.get("stays")?.gen;
-  await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "member" },
+  await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "basic" },
     present: [{ id: "stays", avatar: "vrms/stays.vrm" }], state: {}, dialect: DIALECT, v: VERSION, entries: [], throughSeq: 0 });
   await settle();
   check("the absent id is torn down THROUGH the funnel", torn.includes("ghost"),

@@ -513,6 +513,8 @@ console.log("DOCK — the waterfall: its top level (owner, 10-01)");
   toggleEMenu(true); top("about")!.click();
   await tick(); await tick(); await tick();
   check("About ▸ shows the build's version from /version", sub().hidden === false && /build abc1234/.test(sub().textContent!) && /code from/.test(sub().textContent!), sub().textContent!);
+  const credits = sub().querySelector('a[href="/credits.html"]') as HTMLAnchorElement | null;
+  check("…and links the credits page, opening in a new tab", !!credits && credits.target === "_blank" && /credits/i.test(credits.textContent ?? ""), sub().innerHTML.slice(0, 300));
   top("panels")!.click();
   check("…and Panels ▸ takes the flyout's place (one at a time)", sub().querySelector(".mrow[data-layout]") !== null && !/abc1234/.test(sub().textContent!));
 }
@@ -728,7 +730,7 @@ console.log("DOCK BOOT — a builder's unpinned wrench stays unpinned across a r
   gate.open = true; bus.emit("your-rights");
   check("…a real grant later in the session still pins it", saved().includes("edit") && btn().hidden === false, JSON.stringify(saved()));
 }
-console.log("DOCK BOOT — a visitor's first report is a level too");
+console.log("DOCK BOOT — a participant's first report is a level too");
 {
   localStorage.setItem("ew-dock-pins", JSON.stringify(["chat", "edit"]));   // pinned (a builder somewhere, once)
   const gate = { open: false };

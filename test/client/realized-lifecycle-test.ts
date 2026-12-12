@@ -302,6 +302,20 @@ console.log('\nrealized lifecycle — four registries, one id, every seam\n');
   noErrors('dismount');
 }
 
+// ---- 13. residency reads the camera's WORLD position (ported from camera-world-probe, 12-06). In XR the camera is a child of
+// the rig (xr.js rig.add(camera)), so camera.position is the head's offset inside the rig: read that way, everything near
+// spawn was ~1.6 m away in VR, loaded at full detail and never went to its LOD.
+// Mutation (must go red): make models.js camWorld return camera.position.
+{
+  const cam = stub.camera, home = cam.parent;
+  const rig = new stub.THREE.Group(); rig.position.set(200, 0, -300); stub.scene.add(rig);
+  rig.add(cam); cam.position.set(0, 1.6, 0); rig.updateMatrixWorld(true);
+  const origin = M.residencyDistance({ pos: [0, 0, 0] }), nearRig = M.residencyDistance({ pos: [203, 0, -300] });
+  check('a camera in a rig 360 m out: a thing at the origin is ~360 m away (not the head\'s rig-local 1.6 m)', origin > 300, `d = ${origin}`);
+  check('…and a thing beside the rig is close', nearRig < 5, `d = ${nearRig}`);
+  rig.remove(cam); if (home) home.add(cam); stub.scene.remove(rig); cam.position.set(0, 0, 0); cam.updateMatrixWorld(true);
+}
+
 console.log(`\n${failures ? `\x1b[31m${failures} failed\x1b[0m` : '\x1b[32mall passed\x1b[0m'}\n`);
 W.close?.();
 process.exit(failures ? 1 : 0);

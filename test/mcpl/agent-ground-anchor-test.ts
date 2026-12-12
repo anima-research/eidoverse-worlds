@@ -235,6 +235,49 @@ for (const [what, id, x, model, keeps] of [["(control) the same model", "badpos"
     had && await settled() && !!supportHolders()[`anchor/${id}`] === keeps && ag.ground.supportIds.has(id) === keeps, JSON.stringify(Object.keys(supportHolders())));
 }
 
+// #17: live changes to the record move an agent's floors with it
+const standsAt = (x: number) => Math.abs(deck(x).y - 2) < 1e-6;
+ag.entities.set("placed", { id: "placed", model: "crate.glb", pos: [700, 0, 0], yaw: 0, actor: "x" });
+await ag.ground.syncSupport("placed"); const placedHad = await registered("anchor/placed") && standsAt(700);
+ag.entities.set("placed", { ...ag.entities.get("placed"), pos: [720, 0, 0] });
+ag.onThingChange({ id: "placed", what: "pose" }, null, true, "x", Date.now());
+const placedThere = !!(await tryUntil("the placed crate holds a body at x 720", () => standsAt(720), { ms: 15000 }));
+check("a thing placed elsewhere holds a body up where it now stands, and no longer where it stood", placedHad && placedThere && await settled() && deck(700).onto === null,
+  JSON.stringify({ was: deck(700), now: deck(720) }));
+ag.entities.set("moving", { id: "moving", model: "crate.glb", pos: [740, 0, 0], yaw: 0, actor: "x" });
+await ag.ground.syncSupport("moving"); const movingHad = await registered("anchor/moving");
+ag.entities.get("moving").motion = { type: "oscillate", axis: [0, 0, 1], amp: 3, period: 4 };
+ag.onThingChange({ id: "moving", what: "comp", comp: "motion" }, null, true, "x", Date.now());
+check("a thing given a motion is no floor where it was placed (the browser's collider rides the motion)", movingHad && await settled() && !supportHolders()["anchor/moving"] && deck(740).onto === null,
+  JSON.stringify({ holders: Object.keys(supportHolders()), at: deck(740) }));
+delete ag.entities.get("moving").motion;
+ag.onThingChange({ id: "moving", what: "comp", comp: "motion" }, null, true, "x", Date.now());
+check("...and holds a body up again once its motion is taken off", await registered("anchor/moving") && standsAt(740), JSON.stringify(deck(740)));
+ag.entities.set("cargo", { id: "cargo", model: "crate.glb", pos: [760, 0, 0], yaw: 0, actor: "x" });
+await ag.ground.syncSupport("cargo"); const cargoHad = await registered("anchor/cargo");
+ag.mounts.set("cargo", { to: "cart" });
+ag.onThingChange({ id: "cargo", what: "parent" }, null, true, "x", Date.now());
+check("mounted cargo is no floor at its old place", cargoHad && await settled() && !supportHolders()["anchor/cargo"] && deck(760).onto === null,
+  JSON.stringify({ holders: Object.keys(supportHolders()), at: deck(760) }));
+ag.mounts.delete("cargo"); ag.entities.set("cargo", { ...ag.entities.get("cargo"), pos: [780, 0, 0] });
+ag.onThingChange({ id: "cargo", what: "parent" }, null, true, "x", Date.now());
+check("...and set down somewhere else, holds a body up there", await registered("anchor/cargo") && !!(await tryUntil("the cargo holds a body at x 780", () => standsAt(780), { ms: 15000 })) && deck(760).onto === null,
+  JSON.stringify({ was: deck(760), now: deck(780) }));
+// #17: a body let go of (a drag's end, or a dragger gone quiet) settles only once the floors still being read are in
+{
+  let began: unknown = null, asked = false, released = false, release: () => void = () => { released = true; };
+  const realReady = ag.ground.supportReady, realBody = ag.ensureBody;
+  ag.ensureBody = async () => ({ active: false, begin: (o: unknown) => { began = o; }, step: () => null, stop() {} });
+  ag.ground.supportReady = () => { asked = true; return released ? Promise.resolve() : new Promise<void>((r) => { release = r; }); };
+  let waited = false;
+  try {
+    const settling = ag.settleFromDrag(null);
+    waited = !!(await tryUntil("the settle asks for the floors in flight", () => asked, { ms: 5000 })) && began === null;
+    release(); await settling;
+  } finally { ag.ground.supportReady = realReady; ag.ensureBody = realBody; }
+  check("a body let go of starts to settle only once the floors still being read are in", waited && began !== null, JSON.stringify({ asked, waited, began: !!began }));
+}
+
 // (#347 bot 11 on 0c28db5e9) the summary fallback for a room-scale model with no deck registers nothing, and says so
 {
   const seams: string[] = []; const realSeam = ag.noteSupportSeam; ag.noteSupportSeam = (id: string, why: string) => { seams.push(`${id}: ${why}`); };

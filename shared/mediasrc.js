@@ -1,13 +1,13 @@
 // mediasrc — where a picture's or a sound's bytes may come from, and whose browser may fetch them.
 //
-// A link in the world is a fetch every visitor's browser makes, so the far server learns who visited. The tiers
+// A link in the world is a fetch every viewer's browser makes, so the far server learns who visited. The tiers
 // (VRChat's convention: creators.vrchat.com/worlds/udon/video-players/www-whitelist):
 //   store   this server's own files (store/…, eidoverse/assets/…): every viewer, always. Nothing leaves the server.
 //   host    an https link on a big host of the allowlist below: every viewer. The host learns who's watching, as it
 //           would if they'd opened the link themselves; these are hosts people already trust with that.
 //   link    any other https link: ONLY for a viewer who turned on "allow untrusted links" (Settings › 🛡 safety, off by
 //           default). Everyone else's browser never contacts it: not a preload, not a HEAD, nothing (clientMayFetch).
-//   bad     refused at the authority: not https, a user:password@, an IP address or a local name (a visitor's router),
+//   bad     refused at the authority: not https, a user:password@, an IP address or a local name (a viewer's router),
 //           a port of its own, over 2048 characters, or not a URL at all.
 //
 // The check is on the URL as written; redirects are the browser's, after a first contact the viewer already allowed.
@@ -47,7 +47,7 @@ export function mediaTier(src, kind) {
   if (u.port) return { tier: 'bad', why: `the link names a port (:${u.port})`, fix: 'a link on the usual https port' };
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   if (/^\[|^\d+(\.\d+){3}$|^\d+$|^0x/i.test(host) || !host.includes('.') || LOCAL.test(host) || /(^|[^0-9])\d{1,3}([.-]\d{1,3}){3}([^0-9]|$)/.test(host))
-    return { tier: 'bad', why: `${host} is an address or a local name, not a public host`, fix: 'a link to a public site by its name (a visitor\'s own network is never fetched by address or local name)' };
+    return { tier: 'bad', why: `${host} is an address or a local name, not a public host`, fix: 'a link to a public site by its name (a viewer\'s own network is never fetched by address or local name)' };
   const hosts = MEDIA_HOSTS[kind === 'image' ? 'image' : 'audio'];
   const page = PAGE_HOSTS.some((p) => hostMatch(host, `*.${p}`)) && !/\.(mp3|ogg|opus|wav|webm|m4a|mp4|aac|flac|m3u8|png|jpe?g|webp)$/i.test(u.pathname);
   return { tier: hosts.some((p) => hostMatch(host, p)) ? 'host' : 'link', host, ...(page ? { page: true } : {}) };

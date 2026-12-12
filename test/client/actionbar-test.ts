@@ -1,5 +1,5 @@
-// action bar (client/lib/ui/actionbar.js) — nine tiles, whole-tile snapping, postures that act on the body by one
-// controller path, and a fired tile that stays lit after net.js has already
+// action bar (client/lib/ui/actionbar.js) — nine tiles, whole-tile snapping, postures that act on the desktop
+// body AND announce themselves to the VR entry, and a fired tile that stays lit after net.js has already
 // cleared myState.anim. Drives the REAL module against test/stubs/actionbar-stub.mjs recorders; the RESTORE rows run
 // the bar against the REAL windows.js in a child sequence (`--restore`: one process can't both stub and load it).
 //

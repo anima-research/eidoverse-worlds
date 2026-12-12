@@ -202,11 +202,11 @@ try {
 
   const bad = await alice.req("obliterate", { everything: true });
   check("an unknown verb is refused, to the asker, by name", bad.ok === false && bad.reply?.refused?.code === "unknown-verb", JSON.stringify(bad.reply));
-  const dr = await alice.req("set", { id: "@world", component: "default-role", value: { role: "member" } });
-  check("the owner makes newcomers members", dr.ok === true, JSON.stringify(dr.reply));
+  const dr = await alice.req("set", { id: "@world", component: "default-role", value: { role: "basic" } });
+  check("the owner gives newcomers the basic role", dr.ok === true, JSON.stringify(dr.reply));
   const nR = quiet();
   const bobSees = await bob.req("create", { id: "bobs", components: { transform: { pos: [0, 0, 0] } } });
-  check("a visitor's create is refused (the door's roles: strangers read, builders build)", bobSees.ok === false && bobSees.reply?.refused?.code === "rights", JSON.stringify(bobSees.reply));
+  check("a create by someone with the basic role is refused (the door's roles: strangers read, builders build)", bobSees.ok === false && bobSees.reply?.refused?.code === "rights", JSON.stringify(bobSees.reply));
   await sleep(200);
   const refusedActs = logLines().slice(nR);
   local("a refused write changes no state: the log gained only the door's records of refused acts (and at least one)",
@@ -312,8 +312,8 @@ try {
     const b = await joined("g-mowed", gw);
     check("mowing grass (delete @world grass) clears it", m.ok && !w(b).grass, JSON.stringify([m.reply?.refused, w(b).grass]));
     check("mowing leaves the terrain standing", w(b).terrain?.v?.amplitude === 2.6);
-    const v = await (await joined("g-visitor", gw)).req("set", { id: "@world", component: "terrain", value: { amplitude: 9 } });
-    check("a visitor can't reshape the ground", v.ok === false && v.reply?.refused?.code === "rights", JSON.stringify(v.reply));
+    const v = await (await joined("g-newcomer", gw)).req("set", { id: "@world", component: "terrain", value: { amplitude: 9 } });
+    check("g-newcomer can't reshape the ground", v.ok === false && v.reply?.refused?.code === "rights", JSON.stringify(v.reply));
     owner.close(); a.close(); b.close();
   }
 
