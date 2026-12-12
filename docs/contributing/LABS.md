@@ -96,7 +96,7 @@ changes. Their anchors stay checked by the gate's `mutant-anchors-check`, so a m
 
 ## Manual checks
 
-Four checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
+Five checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
 
 - `test/labs/sfu-browser.lab.mjs` sends two real Chromium bodies through the SFU. A pass on localhost proves nothing
   about WebRTC, as its header explains. Point it at a running `VOICE_TRANSPORT=sfu` server with `BASE=<url> KEY=<token>`.
@@ -110,6 +110,9 @@ Four checks need things that a gate host lacks, so they live in `test/labs/` and
   it once the world is realized, in a real browser. It needs a GPU, so a GPU-less host fails it at the first
   screenshot (docs/operator/REMOTE-SCREENSHOTS.md). The broker and the watchdog's verdict are gated (screenshots,
   render-health).
+- `test/labs/video.lab.ts` plays a real stream end to end: a mediamtx appliance, an ffmpeg test feed, a sequencer
+  with `VIDEO_SOURCES` and two browsers on one screen. It needs `mediamtx` and `ffmpeg` on PATH (its header lists
+  what must hold). The broker and the screen's rules are gated (video, video-join).
 
 ## Tools and repros
 
