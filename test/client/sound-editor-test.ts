@@ -139,6 +139,14 @@ console.log('\n— the graph in the world —\n');
     const want = 0.6 * 8 / 12, at = [g.panner.positionX.value, g.panner.positionY.value, g.panner.positionZ.value];
     check('G8b the tick sets the graph\'s gain to the authored volume × the distance gain (0.6 × 8/12 = 0.4 at 12 m), and puts its panner where the thing is',
       Math.abs(g.gain.gain.value - want) < 1e-9 && at.join() === '8,4,8', JSON.stringify({ gain: g.gain.gain.value, want, panner: at }));
+    // spatial off: sound's even law (evenGainAt), full inside the taper and the same 5% fade to silence at radius 20
+    send({ ...tone, volume: 0.6, spatial: false });
+    sounds.tickSounds(); const even12 = sounds._playing.get(BOX)?.gain.gain.value;
+    stub.entities.set(BOX, { getWorldPosition: (v: any) => put(v, 19.5) });
+    sounds.tickSounds(); const even195 = sounds._playing.get(BOX)?.gain.gain.value;
+    check('G8c spatial off: the tick gives full volume inside the taper (0.6 at 12 m) and fades at its edge (0.6 × 0.25 at 19.5 m of 20), not the distance law',
+      Math.abs(even12 - 0.6) < 1e-9 && Math.abs(even195 - 0.15) < 1e-9, JSON.stringify({ even12, even195 }));
+    send({ ...tone, volume: 0.6 });
     V.distanceTo = dt; for (const [id, r] of kept) { if (r === undefined) stub.entities.delete(id); else stub.entities.set(id, r); }
   }
   stub.bus.emit('entity', { id: BOX, kind: 'remove' });
