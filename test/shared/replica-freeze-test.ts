@@ -41,7 +41,7 @@ console.log("\nfrozen by default (every suite runs with the guard):");
   check("a create folds into a frozen state and the new record is frozen too", (() => { const n = W.entries().length; W.call("create", { id: "lamp", components: { transform: { pos: [0, 2, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, light: { intensity: 4 } } }); r2.ingest(W.entries().slice(n), n); return Object.isFrozen(r2.st.entities.lamp?.c) && Object.isFrozen(r2.st.entities.lamp.c.light) && digest(r2.st) === digest(W.state()); })());
 }
 
-console.log("\noff by choice (a visitor's browser):");
+console.log("\noff by choice (a participant's browser):");
 {
   const r = makeReplica({ freeze: false }); r.adopt(cutAt());
   check("nothing is frozen", !Object.isFrozen(r.st.entities.crate.c) && !Object.isFrozen(r.st.entities.crate.c["example.org/rack"]));

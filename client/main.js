@@ -25,6 +25,7 @@ import './lib/realize/emitters.js';
 import './lib/realize/pictures.js';
 import './lib/realize/material.js';
 import { tickSounds } from './lib/realize/sounds.js';
+import { tickVideos } from './lib/realize/videos.js';
 import { tickMotion } from './lib/motion.js';
 import { tickLookAt } from './lib/realize/lookats.js';
 import { tickTexts } from './lib/realize/texts.js';
@@ -69,7 +70,6 @@ import { tickXRMirror } from './lib/xr/xrmirror.js';
 import { ensureXRBodyHook, bindXRBodySelf, xrAvatarYaw, xrLookPitch, xrWire, xrSimActive } from './lib/xr/xrbody.js';
 import { tickXRVignette } from './lib/xr/xrvignette.js';
 import { initVRPanel } from './lib/xr/vrpanel.js';
-import { trySitOn as xrTrySitOn, dismountMe as xrDismountMe } from './lib/player/localbody.js';
 import {
   toast, flashHint, buildHelp, toggleHelp,
   togglePeopleHere, panelFrame, settingsFrame, setLoadingItems,
@@ -412,6 +412,7 @@ registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyEnvLight(); });
 registerSystem('materials', (dt, t, now) => updateMaterials(now));
 registerSystem('rig', (dt, t, now) => updateRig(now));
 registerSystem('sounds', () => tickSounds(), { every: 2 });
+registerSystem('videos', () => tickVideos(), { every: 2 });
 setWaterObjects(() => entities);
 setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
@@ -434,7 +435,7 @@ registerSystem('held-pose', () => {
 // XR body before me-update: humanoid bone writes must precede vrm.update or they never reach the skeleton
 registerSystem('xrbody', () => ensureXRBodyHook());
 registerSystem('me-update', (dt, t, now) => {
-  updateVoiceMouths(now);
+  updateVoiceMouths();
   getMe()?.update(dt, now);
 });
 registerSystem('bodydrag', (dt, t, now) => updateBodyDrag(dt, now));
@@ -455,8 +456,6 @@ registerSystem('pixel-ratio', () => applyPendingPixelRatio());   // a resize cle
 registerSystem('instances', () => tickInstances());
 registerSystem('render', renderWorld);
 registerSystem('xrmirror', () => tickXRMirror());
-bus.on('xr:sit', () => { if (!xrTrySitOn(null)) setPosture('sit'); });
-bus.on('xr:stand', () => xrDismountMe('menu'));
 bus.on('xr:mic', async () => { const { xrMicPress } = await import('./lib/xr/vrmic.js'); await xrMicPress(); });
 bus.on('xr:select', (id) => sceneSelect(id));
 globalThis.__waterDebug = waterDebug;

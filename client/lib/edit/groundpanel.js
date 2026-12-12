@@ -199,7 +199,7 @@ export function paintGround(body) {
     };
     const lo = num('height (m) that black maps to'), hi = num('height (m) that white maps to');
     const range = document.createElement('div');
-    range.style.cssText = 'display:flex;gap:4px;align-items:center;font-size:11px;color:var(--dim)';
+    range.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:11px;color:var(--dim)';   // wraps at a phone's width (panels-tour-probe)
     range.append('black', lo, 'm  white', hi, 'm');
     const fillRange = () => fetch(`/heightmap?world=${encodeURIComponent(CONFIG.world)}&format=json`)
       .then((r) => (r.ok ? r.json() : null))

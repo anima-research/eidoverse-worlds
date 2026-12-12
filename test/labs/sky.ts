@@ -11,7 +11,7 @@ import { helloOf } from "../../shared/protocol/hello.js";
 //   EW_ID     who to join as                     (default claude)
 //   EW_AGENT_TOKEN  that identity's agent bearer, if it is a reserved agent name (mcpl/tokens.json)
 //   EW_TOKEN  the door key, if the sequencer has one (JOIN_TOKEN)
-// The door's answer is printed: a refusal says why (e.g. "changing @world.sky needs owner; you are visitor").
+// The door's answer is printed: a refusal says why (e.g. "changing @world.sky needs the editWorld permission; you hold the basic role").
 const [world, hours, clouds] = [Bun.argv[2] ?? "commons", Number(Bun.argv[3] ?? 16.8), Bun.argv[4] ?? "clear"];
 const tuners: Record<string, number> = {};
 for (const kv of Bun.argv.slice(5)) { const [k, v] = kv.split("="); tuners[k] = Number(v); }

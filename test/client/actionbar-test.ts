@@ -8,6 +8,7 @@
 // Each block names the product line that would silence it:
 //   posture('sit') no longer calling sitHere          → "sit tile runs the controller seat search" goes red
 //   lit tile following only myState.anim (old code)  → "fired tile stays lit after net.js clears" goes red
+//   posture('stand') also emitting xr:stand (old code) → "stand tile takes one path" goes red (double dismount = escape)
 import { fileURLToPath } from "node:url";
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
@@ -257,15 +258,15 @@ check('show() refits the saved size (still 9×1)', f.visible && f._state.w === 3
   ANIM_ORDER.push(...saved); bus.emit('animnames-updated');
   check('the hydrated list rebuilds nine tiles', tiles().length === 9); }
 
-console.log('ACTIONBAR — posture tiles act on the body AND announce to VR');
+console.log('ACTIONBAR — posture tiles act on the body, by one path');
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=sit]').onclick!(new Event('click'));
 check('sit tile runs the controller seat search: sitHere()', postureCalls.length === 1 && postureCalls[0] === 'sitHere', JSON.stringify(postureCalls));
-check('sit tile emits xr:sit', busLog.includes('xr:sit'), JSON.stringify(busLog));
+check('sit tile takes one path: no xr:sit on top of sitHere()', !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify(busLog));
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=stand]').onclick!(new Event('click'));
 check('stand tile leaves seat and posture: standUp()', postureCalls.length === 1 && postureCalls[0] === 'standUp', JSON.stringify(postureCalls));
-check('stand tile emits xr:stand', busLog.includes('xr:stand'), JSON.stringify(busLog));
+check('stand tile takes one path: no xr:stand on top of standUp() (a second dismount reads as the escape repeat)', !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify(busLog));
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=lie]').onclick!(new Event('click'));
 check('lie tile: setPosture("lie"), no xr event', postureCalls[0] === 'lie' && !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify({ postureCalls, busLog }));

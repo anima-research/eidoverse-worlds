@@ -1,6 +1,6 @@
 import { CONFIG, bus, report } from '../../base.js';
 import { SHOVE_REACH } from '../../../../shared/protocol/physconst.js';
-import { CUSTOM_ID, isOwner, effectiveOf } from '../../../../shared/protocol/roles.js';
+import { CUSTOM_ID, isOwner, effectiveOf, roleWords, roleName } from '../../../../shared/protocol/roles.js';
 import { DOORS, doorOf, doorWrites, durationMs, leftWords, notADoor } from '../../../../shared/protocol/access.js';
 import { actorName as actorLabel } from '../../../../shared/protocol/names.js';
 const worldComponents = () => replica.st?.entities?.['@world']?.c ?? {};
@@ -82,7 +82,7 @@ register('role', (arg) => {
   if (!who || who === CONFIG.name) {
     const r = net.myRights;
     if (!r) return logChat('*', 'not in a world yet');
-    if (!worldHasOwner()) return logChat('*', `you: ${r.role}${extras((k) => !!r.permissions?.includes(k))} — this world has no owner, so everyone is capped at member`);
+    if (!worldHasOwner()) return logChat('*', `you: ${r.role}${extras((k) => !!r.permissions?.includes(k))} — this world has no owner, so everyone is capped at the basic role`);
     return logChat('*', `you: ${r.role}${extras((k) => !!r.permissions?.includes(k))}${!r.permissions?.includes('build') ? ' — you can look, talk and use things; an owner can make you a builder' : ''}`);
   }
   lookupPerson(who).then((ppl) => {
@@ -105,11 +105,11 @@ register('grant', (arg) => {
   const flag = (k) => { const f = parts.find((p) => p === `+${k}` || p === `-${k}`); return f === undefined ? undefined : f[0] === '+'; };
   const gen = flag('gen'), fly = flag('fly');
   if (!id || (!role && gen === undefined && fly === undefined && !dur && !forever)) {
-    return logChat('*', 'usage: /grant <name> <role> [+gen] [+fly] [for 2h|forever] — roles: member, builder, moderator, owner, or one this world defines; /grant * <role> for everyone who signed in');
+    return logChat('*', 'usage: /grant <name> <role> [+gen] [+fly] [for 2h|forever] — roles: basic, builder, moderator, owner, or one this world defines; /grant * <role> for everyone who signed in');
   }
   const can = gen !== undefined || fly !== undefined ? { ...(gen !== undefined ? { generate: gen } : {}), ...(fly !== undefined ? { fly } : {}) } : null;
   if (id === '*') {
-    if (isOwner({ role })) return logChat('*', 'everyone can\'t be an owner — /grant * builder or /grant * member');
+    if (isOwner({ role })) return logChat('*', 'everyone can\'t be an owner — /grant * builder or /grant * basic');
     if (dur || forever) return logChat('*', 'the world\'s default role never expires — /access invite-only|watch closes a world instead');
     const dr = worldComponents()['default-role'];
     const value = { ...(role ? { role } : {}), ...(can ? { can: { ...(dr?.can && typeof dr.can === 'object' ? dr.can : {}), ...can } } : {}) };
@@ -151,7 +151,7 @@ function showMembers() {
   const wc = worldComponents(), now = serverNow();
   const door = doorOf(wc);
   const rows = Object.entries(wc).filter(([k, v]) => k.startsWith('roles:') && v && typeof v === 'object')
-    .map(([k, v]) => `${actorLabel(k.slice(6))} — ${v.role}${Number.isSafeInteger(v.until) ? ` (${leftWords(v.until, now)})` : ''}`);
+    .map(([k, v]) => `${actorLabel(k.slice(6))} — ${roleName(wc, v.role)}${Number.isSafeInteger(v.until) ? ` (${leftWords(v.until, now)})` : ''}`);
   logChat('*', `who can come into "${CONFIG.world}": ${door === 'signed-in' ? 'anyone signed in' : DOORS[door]}${rows.length ? `\n${rows.join('\n')}` : '\nnobody is listed by name'}`);
 }
 
@@ -471,7 +471,7 @@ export function initCommands() {
     if (key === saidRights) return; saidRights = key;
     if (!r.open && !isOwner(r)) {
       const extra = Array.isArray(r.permissions) ? '' : r.gen ? ' +gen' : '';
-      logChat('*', `this world has an owner — you are ${/^[aeiou]/i.test(r.roleName ?? r.role) ? 'an' : 'a'} ${(r.roleName ?? r.role).toLowerCase()}${extra} here`);
+      logChat('*', `this world has an owner — you hold ${roleWords(null, r.role, r.roleName ?? r.role)}${extra} here`);
     }
   });
 

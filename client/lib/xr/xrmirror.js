@@ -97,7 +97,8 @@ bus.on('xr:state', (on) => { if (on) { mirrorKilled = false; failed = false; slo
 export function tickXRMirror() {
   if (!isPresenting() || xrPrefs.mirror === 'off' || mirrorKilled || failed) return;
   if (xrCurtainOn()) return;
-  { const now = performance.now(); if (lastTick && now - lastTick > 30) { if (++slowFrames >= 30 && !(stats.wouldKill = stats.holdKill)) { mirrorKilled = true; stats.killed = true; tee(`[xr] mirror: OFF for this session — 30 frames over 30 ms (mode ${xrPrefs.mirror})`); showMirrorBanner('VR was dropping frames while mirroring to this screen (30 in a row over 30 ms), so the mirror switched itself off to keep VR smooth.'); return; } } else slowFrames = 0; lastTick = now; }
+  // stats.holdKill (a probe's): the count stays at 0 while held, so a release starts it from zero
+  { const now = performance.now(); if (lastTick && now - lastTick > 30 && !stats.holdKill) { if (++slowFrames >= 30) { mirrorKilled = true; stats.killed = true; tee(`[xr] mirror: OFF for this session — 30 frames over 30 ms (mode ${xrPrefs.mirror})`); showMirrorBanner('VR was dropping frames while mirroring to this screen (30 in a row over 30 ms), so the mirror switched itself off to keep VR smooth.'); return; } } else slowFrames = 0; lastTick = now; }
   // every frame: a skipped one presents a cleared buffer (a flicker)
   const cw = renderer.domElement.width || 1, ch = renderer.domElement.height || 1;
   if (cw / ch !== lastAspect) { lastAspect = cw / ch; deskCam.aspect = lastAspect; deskCam.updateProjectionMatrix(); }

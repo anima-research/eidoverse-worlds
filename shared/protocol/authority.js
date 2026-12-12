@@ -9,7 +9,8 @@ import { validate, verbHelp, ownArg, VERBSPEC, RESERVED_VERBS, REMOVED_VERBS } f
 import { dec, partSlot } from "./names.js";
 import { READ_ONLY } from "./verbclasses.js";
 import { isRefusalCode } from "./refusalcodes.js";
-import { FEATURE_VERBS, KNOWN_FEATURES, featureDecision, declaredBefore } from "./features.js";
+import { FEATURE_VERBS, KNOWN_FEATURES, featureDecision, declaredBefore, undeclared } from "./features.js";
+import { NEWER_ENGINE } from "./hello.js";
 import { foldSkyEntry } from "../forecast.js";
 import { normalizeCaptionArgs, captionRefusal, foldCaption } from "../captions.js";
 import * as C from "./consent.js";
@@ -37,7 +38,7 @@ export { NO_CATALOGUE, withCatalogue, MESH_SIZE, meshSize, meshGeom, meshShape }
 import { readback } from "./authority/storage.js";
 import { CHANGE, FOLLOW_UP, IMPORTED_ONLY, VOLATILE, clone, createOps, delOp, followUp, cascadeOf, isE, lockedC, nonce16, opsQuiet, qr3, scratch, setOp, versionOf, versionSeq } from "./authority/storage.js";
 export { posAt, worldOf, seal, readback } from "./authority/storage.js";
-import { NONE, aabb, ancestors, descendants, hits, localFrom, obbs, qYaw, qinv, qmul, qrot, satCost, satDepth, surfacesOf, worldT, yawQ } from "./authority/math.js";
+import { NONE, ancestors, descendants, localFrom, qYaw, qinv, qmul, qrot, satCost, satDepth, worldT, yawQ } from "./authority/math.js";
 import { SPATIAL, WORK_BUDGET, clockMs, familyOf, groundOf, groundReady, hitsIx, kidsMap, near, spatial, spend, supportBelow, supportUnder } from "./authority/spatial.js";
 export { WORK_BUDGET, indexAudit } from "./authority/spatial.js";
 import { RANK, RESERVED, backward, banOf, creatorOf, effective, entryBy, inForce, inForceOf, isBanned, isScriptActor, lastSetterOf, madeBy, may, modHolder, muteOf, ownersOf, rankOf, roleOf, sanctionsNow, wcOf, whoRank } from "./authority/rights.js";
@@ -70,6 +71,7 @@ import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouchi
 export { TOUCH_HORIZON } from "./authority/followups.js";
 import { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needThing, notAThing, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
+import { objectIn } from "./objects.js";
 
 
 function wire(args) {
@@ -80,9 +82,10 @@ function wire(args) {
   return out;
 }
 
+const workOf = (w) => ({ left: WORK_BUDGET.units, until: clockMs() + (w.workClockMs ?? WORK_BUDGET.ms), k: 0 });
 function enter(w, actor) {
   const outer = { ...CTX }, wq = { changedQ: w.changedQ, sayQ: w.sayQ, heldQ: w.heldQ, now: w.now, pinTs: w.pinTs };
-  CTX.cat = w.catalogue ?? NO_CATALOGUE; CTX.through = false; CTX.nameOf = w.nameOf ?? null; CTX.mintW = w; CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 };
+  CTX.cat = w.catalogue ?? NO_CATALOGUE; CTX.through = false; CTX.nameOf = w.nameOf ?? null; CTX.mintW = w; CTX.work = workOf(w);
   CTX.isAnon = (id) => w.kindOf?.(id) === "anon"; CTX.knownId = (id) => (actor != null && id === actor) || !w.kindOf || w.kindOf(id) != null;
   return () => { Object.assign(CTX, outer); w.changedQ = wq.changedQ; w.sayQ = wq.sayQ; w.heldQ = wq.heldQ; w.now = wq.now; w.pinTs = wq.pinTs; };
 }
@@ -100,16 +103,16 @@ export function request(w, actor, verb, args = {}) {
     // write lines its own verifier calls forged (a moved dir, a lost or swapped custody file): it refuses instead.
     if (h && w.exists && w.custody()?.sign && w.custody().sequencer() !== w.entries[0]?.body?.sequencer && !READ_ONLY.has(verb))
       refuse("custody", "this server doesn't hold the key that signs this world's log, so it can't write to it", "only this server's operator can fix this, by restoring the world's signing key or handing the world over to this server; asking again won't change it, and reads still work");
-    if (h && w.exists && w.state().status !== "ok") refuse("unreadable", `this world's log can't be read here ('${w.state().status}': ${w.state().status === "unknown-version" ? "it's written in a protocol version this server doesn't read" : w.state().status === "unsupported-feature" ? "it requires a feature this server doesn't implement" : "its first entry isn't a genesis this server can read"}), and the authority won't act on a log it can't read`, "only this server's operator can fix this, by repairing the log or serving it with a server that reads its version; asking again won't change it until then");
+    if (h && w.exists && w.state().status !== "ok") refuse("unreadable", `${["unknown-version", "unsupported-feature"].includes(w.state().status) ? `${NEWER_ENGINE}\n` : ""}this world's log can't be read here ('${w.state().status}': ${w.state().status === "unknown-version" ? "it's written in a protocol version this server doesn't read" : w.state().status === "unsupported-feature" ? "it requires a feature this server doesn't implement" : "its first entry isn't a genesis this server can read"}), and the authority won't act on a log it can't read`, "only this server's operator can fix this, by repairing the log or serving it with a server that reads its version; asking again won't change it until then");
     if (!h && Object.hasOwn(REMOVED_VERBS, verb)) refuse("removed", `'${verb}' was removed: ${REMOVED_VERBS[verb].why}`, REMOVED_VERBS[verb].fix);
     if (!h && Object.hasOwn(RESERVED_VERBS, verb)) refuse("reserved", `'${verb}' is a reserved request: ${RESERVED_VERBS[verb].why}`, "help lists every verb");
     if (!h) refuse("unknown-verb", `there is no '${verb}'`, "help lists every verb", { didYouMean: guess(verb, Object.keys(VERBS)) });
     if (w.exists && FEATURE_VERBS.has(verb) && !declaredBefore(featureDecision(w.entries, KNOWN_FEATURES), FEATURE_VERBS.get(verb), w.entries.length))
-      refuse("unsupported-feature", `'${verb}' belongs to the feature ${FEATURE_VERBS.get(verb)}, which this world hasn't declared`, "a world declares a feature in its genesis requires, or later by a governance requiresAdd; never after its first use");
+      { const u = undeclared([FEATURE_VERBS.get(verb)]); refuse("unsupported-feature", u.reason, u.fix, { features: [FEATURE_VERBS.get(verb)], verb }); }
     if (w.exists && verb !== "help" && verb !== "leave" && CTX.operator !== actor && isBanned(w, actor)) refuse("banned", `${said(actor)} is banned from this world`, "the moderator log says so; ask a moderator");
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
     const own = !CTX.forking;
-    if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
+    if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = workOf(w); }
     args = wire(args);
     const minted = h && w.exists && own ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
     const { throughLock, expect, ...plain } = args;
@@ -118,6 +121,7 @@ export function request(w, actor, verb, args = {}) {
     const bad = validate(verb, plain); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); }
     if (expect !== undefined) expectCheck(w, expect);
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
+    if (UP_TO_OBJECT.has(verb) && w.exists && typeof args.id === "string") { const t = objectIn(w.state(), args.id); if (t !== args.id) args = { ...args, id: t }; }   // R1: the object a part belongs to (objects.js)
     const r = h(w, actor, args);
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
     if (own) drainAll(w);
@@ -131,6 +135,8 @@ export function request(w, actor, verb, args = {}) {
     throw e;
   } finally { exit(); }
 }
+/** Verbs that act on the object whose part was named (a hit leaf uses, grabs, punts or drives its door). */
+const UP_TO_OBJECT = new Set(["use", "grab", "punt", "drive"]);
 const UNSEEN_CODES = new Set();
 const noteCode = (c) => { if (!isRefusalCode(c)) UNSEEN_CODES.add(String(c)); };
 export function unregisteredCodes() { return [...UNSEEN_CODES]; }

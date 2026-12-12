@@ -8,6 +8,7 @@ export const toast = () => {};
 export const flashHint = () => {};
 export const audioContext = () => { throw new Error('this stub builds no graph'); };
 export const audioContextState = () => 'none';
+export const existingAudioContext = () => null;
 export const playWhenAllowed = () => {};
 export const volumeFor = () => 1;
 // client/lib/serverclock.js's estimated server clock: soundclock-check renders the editor block only, so it is never read

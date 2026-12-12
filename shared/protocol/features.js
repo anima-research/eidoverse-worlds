@@ -2,10 +2,27 @@
 export const FEATURE_ID = /^[a-z][a-z0-9-]{0,31}:[a-z][a-z0-9-]{0,47}@[1-9][0-9]{0,3}$/;
 export const MAX_FEATURES = 64;
 export const MAX_FEATURE_ID_LEN = 88;
-/** The feature ids this reader implements: none yet (a world requiring any id is unsupported here). */
-export const KNOWN_FEATURES = new Set([]);
+/** Objects: the `object-root` component marks the top of an object, a root and its parts (shared/protocol/objects.js). A
+ *  world declares it before its first root; a world without it has no roots, and an engine without it still reads it. */
+export const OBJECT_ROOTS = "eidoverse:object-root@1";
+/** The feature ids this reader implements (a world requiring any other id is unsupported here). */
+export const KNOWN_FEATURES = new Set([OBJECT_ROOTS]);
+/** What a new world declares when its founding names no requires (R 12-10: a new world has objects from the start); a
+ *  founding that passes requires: [] declares none, and a fork passes its source's. The translator declares these too. */
+export const NEW_WORLD_FEATURES = Object.freeze([OBJECT_ROOTS]);
 /** verb → the feature id that owns it, registered by the feature's implementation; the authority refuses a use before the world declares it. */
 export const FEATURE_VERBS = new Map();
+/** component → the feature id that owns it: a write of that component is a use of the feature, refused before the world
+ *  declares it (gate.js admit). */
+export const FEATURE_COMPONENTS = new Map([["object-root", OBJECT_ROOTS]]);
+/** A use of features a world didn't declare, in words: {reason, fix} (the ids ride along for an operator). */
+export function undeclared(ids) {
+  const one = ids.length === 1 && ids[0] === OBJECT_ROOTS;
+  return { reason: one ? "This world was made before objects had roots, so nothing in it can be marked as the root of an object." : `This world was made without ${ids.join(" and ")}, so nothing in it can use ${ids.length > 1 ? "them" : "it"}.`,
+    fix: `A world chooses its features when it is founded. This world was founded without ${one ? "object roots" : ids.length > 1 ? "these" : "this one"}, so it works as it is without ${one || ids.length > 1 ? "them" : "it"}.` };
+}
+/** The feature a set op uses through FEATURE_COMPONENTS, or null. */
+export const featureOfOp = (op) => (op?.op === "set" ? FEATURE_COMPONENTS.get(op.comp) ?? null : null);
 
 const sortedUnique = (xs) => xs.every((x, i) => i === 0 || xs[i - 1] < x);
 /** Why `list` is not a feature list ({code, detail}), or null. Absent (undefined) is the empty list. */
@@ -53,3 +70,16 @@ export function featureDecision(entries, known) {
 
 /** May an entry at `seq` use feature `id`? Only once declared at an earlier (or the same governance) seq. */
 export const declaredBefore = (decision, id, seq) => decision.declaredAt[id] !== undefined && decision.declaredAt[id] <= seq;
+
+/** Does world `w` (its log, w.entries) declare feature `id` now? Kept per world and extended by the entries appended since
+ *  it was last asked, so a request pays for its own entries, not the log's (featureDecision walks them all). */
+const DECLARES = new WeakMap();
+/** Does world `w` have objects (object-root), so what is made gets a root? */
+export const objectsOn = (w) => worldDeclares(w, OBJECT_ROOTS);
+export function worldDeclares(w, id) {
+  const E = w?.entries; if (!E?.length) return false;
+  let m = DECLARES.get(w);
+  if (!m || m.E !== E || m.n > E.length) { m = { E, n: E.length, d: featureDecision(E, KNOWN_FEATURES) }; DECLARES.set(w, m); }
+  else if (m.n < E.length) { if (E.slice(m.n).some((e) => e?.kind === "governance")) m.d = featureDecision(E, KNOWN_FEATURES); m.n = E.length; }
+  return !m.d.unsupported && !m.d.malformed && declaredBefore(m.d, id, E.length);
+}

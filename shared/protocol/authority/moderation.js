@@ -1,9 +1,10 @@
 import { isIdentity } from "../fold.js";
 import * as R from "../roles.js";
+import { canonRoles } from "../old-roles.js";
 import { CTX } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { isE, opsQuiet } from "./storage.js";
-import { banOf, effective, entryBy, inForceOf, may, modHolder, rankOf, roleOf, sanctionsNow, wcOf } from "./rights.js";
+import { banOf, effective, entryBy, inForceOf, may, modHolder, rankOf, roleOf, sanctionsNow, wcOf, youHold } from "./rights.js";
 
 const reasonOf = (a) => (typeof a.reason === "string" && a.reason.trim() ? { reason: a.reason.slice(0, R.REASON_MAX) } : {});
 function minutesUntil(w, actor, minutes, { cap, what, required = false }) {
@@ -16,24 +17,24 @@ function personAct(w, actor, a, verb, powers, { noOwner } = {}) {
   const st = w.state();
   if (!isIdentity(a.who)) refuse("shape", `${verb} {who}: an identity (u-…); whois {name} finds it`, "", {});
   const me = effective(st, actor);
-  if (!powers.some((k) => me.can[k])) refuse("rights", `${verb === "ban" ? "banning" : verb === "kick" ? "kicking" : verb === "warn" ? "warning someone" : "muting someone"} needs ${powers.length > 1 ? `one of ${powers.join(", ")}` : powers[0]}; you are ${me.role}`, "ask a moderator or an owner", { needs: powers.join("|") });
+  if (!powers.some((k) => me.can[k])) refuse("rights", `${verb === "ban" ? "banning" : verb === "kick" ? "kicking" : verb === "warn" ? "warning someone" : "muting someone"} needs ${powers.length > 1 ? `one of ${powers.join(", ")}` : powers[0]}; you hold ${R.roleWords(wcOf(st), me.role)}`, "ask a moderator or an owner", { needs: powers.join("|") });
   if (a.who === actor) refuse("rank", `you can't ${verb} yourself`, "");
   const them = roleOf(st, a.who, CTX.isAnon(a.who));
   if (noOwner && them === "owner") refuse("rights", `${said(a.who)} is an owner here; an owner can't be ${noOwner}`, "if they were made owner after you, demote them first (set roles:<them>); a more senior owner must act otherwise");
   const tr = rankOf(st, a.who, CTX.isAnon(a.who));
-  if (tr >= me.rank) refuse("rank", `${said(a.who)} is ${R.roleDef(wcOf(st), them)?.name ?? them}; you (${me.name}) can't act on equal or higher ranks`, "ask someone ranked above them", { needs: "rank" });
+  if (tr >= me.rank) refuse("rank", `${said(a.who)} holds ${R.roleWords(wcOf(st), them)} and you hold ${R.roleWords(wcOf(st), me.role)}; you can't act on equal or higher ranks`, "ask someone ranked above them", { needs: "rank" });
   if (a.reason !== undefined && (typeof a.reason !== "string" || a.reason.length > R.REASON_MAX)) refuse("shape", `reason is text, up to ${R.REASON_MAX} characters`, "");
   return { target: { role: them, rank: tr } };
 }
 function personLift(w, actor, a, verb, recs, { strict, power = verb }) {
   const st = w.state(); if (!isIdentity(a.who)) refuse("shape", `un${verb} {who}`, "");
-  if (!may(st, actor, power) && roleOf(st, actor) !== "owner") refuse("rights", `lifting a ${verb} needs ${power}; you are ${roleOf(st, actor)}`, "ask a moderator or an owner", { needs: power });
+  if (!may(st, actor, power) && roleOf(st, actor) !== "owner") refuse("rights", `lifting a ${verb} needs ${power}; ${youHold(st, actor)}`, "ask a moderator or an owner", { needs: power });
   if (a.who === actor) refuse("rank", `you can't lift a ${verb} on yourself`, "ask someone ranked above whoever made it");
   const inForce = Array.isArray(recs) ? recs : recs ? [recs] : [];
   for (const rec of inForce) {
   if (roleOf(st, actor) === "owner" || rec.actor === actor) continue;
   const mine = rankOf(st, actor), theirs = rankOf(st, rec.actor);
-  if (strict ? mine <= theirs : mine < theirs) refuse("rank", `${said(rec.actor)} (${roleOf(st, rec.actor)}) made this ${verb}; only they, an owner${strict ? ", or someone who outranks them" : ", or someone at their rank or above"} may lift it`, `ask ${said(rec.actor)} or an owner`, { by: rec.actor });
+  if (strict ? mine <= theirs : mine < theirs) refuse("rank", `${said(rec.actor)} (${R.roleWords(wcOf(st), roleOf(st, rec.actor))}) made this ${verb}; only they, an owner${strict ? ", or someone who outranks them" : ", or someone at their rank or above"} may lift it`, `ask ${said(rec.actor)} or an owner`, { by: rec.actor });
   }
   return inForce.length > 0;
 }
@@ -64,7 +65,8 @@ const MOD_VERBS = {
     const rows = w.mod.map((m, i) => ({ ...m, at: i, src: "mod" }));
     const atWorld = w.touching ? w.touching("@world") : null;
     for (let k = 0, n = atWorld ? atWorld.length : w.entries.length; k < n; k++) { const i = atWorld ? atWorld[k] : k; const e = w.entries[i]; if (!isE(e) || e.kind !== "change") continue;
-      for (const o of opsQuiet(e)) if (o.id === "@world" && String(o.comp ?? "").startsWith("roles:")) rows.push({ ts: e.ts, actor: entryBy(w, e).by, verb: "role", who: o.comp.slice(6), role: o.op === "delete" ? null : o.value?.role ?? null, ...(o.value?.can ? { can: o.value.can } : {}), seq: i, src: "log" }); }
+      for (const o of opsQuiet(e)) if (o.id === "@world" && String(o.comp ?? "").startsWith("roles:")) { const v = canonRoles(o.id, o.comp, o.value);   // as the fold reads it (an old member is basic)
+        rows.push({ ts: e.ts, actor: entryBy(w, e).by, verb: "role", who: o.comp.slice(6), role: o.op === "delete" ? null : v?.role ?? null, ...(v?.can ? { can: v.can } : {}), seq: i, src: "log" }); } }
     const all = rows.filter((r) => (a.who === undefined || r.who === a.who) && r.ts < before).sort((x, y) => y.ts - x.ts || (y.at ?? y.seq) - (x.at ?? x.seq));
     let page = all.slice(0, lim);
     if (all.length > lim && all[lim].ts === all[lim - 1].ts) { const t = all[lim - 1].ts, k = page.findIndex((r) => r.ts === t); page = k > 0 ? page.slice(0, k) : all.filter((r) => r.ts === t); }

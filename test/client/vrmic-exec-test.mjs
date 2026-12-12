@@ -177,11 +177,13 @@ console.log('\n— 2b. the browser answers after the bound, with the card still 
 
 console.log('\n— 3. leaving VR while the in-VR try is still out —');
 {
-  reset(); gum.held.length = 0;
+  reset(); gum.held.length = 0; globalThis.__vrmic = undefined;
   bus.emit('xr:state', true);
   void V.xrMicPress();
   await advance(1000);
   check('the try is out (one acquisition, hanging)', mic.toggles === 1, `${mic.toggles}`);
+  await advance(V.TRY_MS - 1001);   // the race's own bound, held on this clock (bot #453 3): 1 ms short of it nothing has given up
+  check(`…and still out 1 ms before TRY_MS (${V.TRY_MS} ms): the intent stands, no verdict yet`, sfu.wanted === true && !globalThis.__vrmic?.lastTry, JSON.stringify({ wanted: sfu.wanted, lastTry: globalThis.__vrmic?.lastTry }));
   bus.emit('xr:state', false);   // she takes the headset off before TRY_MS
   await advance(V.TRY_MS + 3000);
   const card = document.querySelector('#vrmic');
@@ -260,7 +262,8 @@ console.log('\n— 6. the policy table, executed —');
     const ok = d.step === 'straight' ? (await res) === 'straight' && proceeds === 1 && scrims() === 0
       : (await res) === 'asked' && proceeds === 0 && scrims() === 1;
     // the settings hint is said once a page: never on a row that isn't denied
-    const hinted = toasts.slice(toasted).some((t) => /blocked/.test(t) && /settings/.test(t)); if (hinted) deniedHints++;
+    // …naming the fix: this site's settings (bot #453 12)
+    const hinted = toasts.slice(toasted).some((t) => /blocked/.test(t) && /this site's settings/.test(t)); if (hinted) deniedHints++;
     if (!ok || (hinted && d.hint !== 'denied')) bad.push(`${state}/${r}/${p}: want ${JSON.stringify(d)}, got ${JSON.stringify({ proceeds, scrims: scrims(), hinted })}`);
     if (scrims()) closeCard();
   }

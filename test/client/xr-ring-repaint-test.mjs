@@ -1,6 +1,6 @@
 // The VR ring redraws only what the mic's glyph can change. xrringpaint.js (the ring's repaint and its 'mic:indicator'
 // subscription, as xr.js uses them) on the real bus, with slots that count each texture drawn and disposed.
-// xr.js's call into it is wiring-check.ts's row; the ring in a headset is xr-ring-probe.mjs's (a browser probe, not gated).
+// xr.js's call into it is wiring-check.ts's row; the ring in a headset is xr-session-probe.mjs's rows G (gated).
 // Then svgimage.js, which both the ring's slots and the VR mic icon draw through, and xrmicicon.js itself on a stubbed
 // camera and canvas: a glyph that loads after a later paint has taken the disc is not drawn over it.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-ring-repaint-test.mjs

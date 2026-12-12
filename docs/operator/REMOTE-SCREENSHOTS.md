@@ -102,7 +102,7 @@ bun test/harness/bun-test.ts test/server/screenshots-test.ts   # the broker: que
 bun test/server/shotframe-test.ts                 # the real route and sockets, a throwaway sequencer; each outcome's status and log line, SCREENSHOT_TIMEOUT_SEC
 bun test/client/shot-settle-test.ts               # the renderer waits for the world as long as `wait` says
 bun test/shared/door-wording-test.ts              # the MCPL screenshot tool: its words and its retries
-bun test/client/roaming-renderer-check.ts       # end to end in a real browser, its own scratch server
+bun test/labs/roaming-renderer.lab.ts       # end to end in a real browser, its own scratch server
 ```
 
 Settings (world server's service): `SCREENSHOT_TIMEOUT_SEC` (frame window, 12), `SCREENSHOT_SWEEP_GRACE_SEC` (no sweep for
@@ -185,7 +185,7 @@ A renderer is normally pinned to one world, so an agent building alone in its ow
   a fixed 20 s while the server would wait 40, which failed first screenshots of worlds that took a little longer.)
 - Refusals stay explicit: no roamer free → 503 naming the world; a renderer still loading → its own words.
 
-`bun test/client/roaming-renderer-check.ts` (its own server; or `LOBBY=… WORLD=… JOIN_KEY=… AGENT_TOKEN=… bun test/client/roaming-renderer-check.ts http://host:port`: two worlds the operator founded, the door key, and a token enrolled as `builder-agent`, the name it joins and follows — only an enrolled agent's arrival pre-warms;
+`bun test/labs/roaming-renderer.lab.ts` (its own server; or `LOBBY=… WORLD=… JOIN_KEY=… AGENT_TOKEN=… bun test/labs/roaming-renderer.lab.ts http://host:port`: two worlds the operator founded, the door key, and a token enrolled as `builder-agent`, the name it joins and follows — only an enrolled agent's arrival pre-warms;
 it creates four crates in `WORLD` and leaves them, so use a scratch world) exercises it end to end (pre-warm, a screenshot asked 4 s after the
 pre-warm lands, while the world may still be loading, the renderer's realized model count read just after the capture, the watchdog's check, and a roamer restarted into
 its lobby being swept back before the next screenshot). `GRACE_MS=0` asks as soon as the pre-warm lands (the crates

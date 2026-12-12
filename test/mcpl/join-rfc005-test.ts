@@ -612,17 +612,17 @@ async function shut(h: { ws: WebSocket }) {
     const whois = async () => txt(await owner.request("tools/call", { name: "whois", arguments: { name: "free" } }));
     const whoText = (await tryUntil("keep's whois knows free (it said hello there)", async () => { const t = await whois(); return /u-[a-z2-7]{20}/.test(t) && t; })) ?? await whois();
     const freeId = (whoText.match(/u-[a-z2-7]{20}/) ?? [])[0];
-    const granted = await owner.request("tools/call", { name: "act", arguments: { verb: "set", args: { id: "@world", component: `roles:${freeId}`, value: { role: "member" } } } });
+    const granted = await owner.request("tools/call", { name: "act", arguments: { verb: "set", args: { id: "@world", component: `roles:${freeId}`, value: { role: "basic" } } } });
     check("the owner lets it in from inside the world (roles:<its identity>, found by whois)", !!freeId && !granted.result?.isError, `${whoText.slice(0, 200)} / ${txt(granted).slice(0, 300)}`);
     const inNow = txt(await free.request("tools/call", { name: "travel", arguments: { world: "keep" } }));
     check("…and now it travels in", /Arrived in "keep"/.test(inNow), inNow);
-    // a member reads the closed world's geometry AS ITSELF (Greptile #258: measure
+    // someone listed reads the closed world's geometry AS ITSELF (Greptile #258: measure
     // fetched /geom anonymously, and a closed world answers that as nonexistent)
     const made = txt(await owner.request("tools/call", { name: "create", arguments: { model: "eidoverse/assets/models/crate_large_red.glb", at: [2, 2], components: { label: "accbox" } } }));
     const measure = async () => txt(await free.request("tools/call", { name: "measure", arguments: { id: "accbox" } }));
     const measured = (t: string) => !/no such world/.test(t) && /accbox|geometry|bbox|crate/.test(t);
     const meas = (await tryUntil("free can measure accbox", async () => { const t = await measure(); return measured(t) && t; })) || await measure();
-    check("measure works for a member of a closed world", measured(meas), `${made.slice(0, 120)} / ${meas.slice(0, 300)}`);
+    check("measure works for someone listed in a closed world", measured(meas), `${made.slice(0, 120)} / ${meas.slice(0, 300)}`);
     const reopened = await owner.request("tools/call", { name: "act", arguments: { verb: "delete", args: { id: "@world", component: "access" } } });
     check("the owner opens it again", !reopened.result?.isError, txt(reopened));
     free.ws.close(); owner.ws.close();

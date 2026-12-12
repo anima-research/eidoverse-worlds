@@ -14,7 +14,7 @@
 //   dual warm at load    → green (xrwarm.js path: a content warm on the desktop, then enter)
 //
 // Run: bun test/client/xr-eye-binding-probe.mjs   (~30 s; run it under a memory guard)
-import { raw3Page, RAW3_IMPORTMAP } from '../harness/probe-harness.mjs';
+import { raw3Page, RAW3_IMPORTMAP, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { suite } from '../gate/suite.ts';
 
 const PAGE = `<!doctype html><html><body>${RAW3_IMPORTMAP}
@@ -66,6 +66,9 @@ window.__probe = run(new URLSearchParams(location.search).get('mode')).catch((e)
 </script></body></html>`;
 
 const R = await raw3Page(PAGE);
+const S = suite("xr-eye-binding");
+// the eyes are a WebGL backend's (forceWebGL: a headset session is WebGL), asked for plainly, as renderer.init() does here
+await xrGLOrNa('xr-eye-binding', () => R.browser.page({}), { check: (n, ok, d) => S.check(n, ok, d), na: S.na, done: S.done }, R.close, { ask: 'plain' });
 let code = 1;
 try {
   const { errors } = R;
@@ -76,7 +79,6 @@ try {
     res.push(r);
   }
   if (errors.length) console.log('page errors:', errors.slice(0, 4));
-  const S = suite("xr-eye-binding");
   const check = (n, ok, note) => S.check(n, ok, note);
   if (res.error) check('probe ran', false, res.error);
   else {
@@ -90,6 +92,7 @@ try {
     check('withXREyes: …and the warm still warmed (entry builds no SCENE pipelines; only the output quad)', sceneBuilt(by['withXREyes warm']).length === 0 && sceneBuilt(by['no warm']).length > 0, JSON.stringify([by['withXREyes warm'].enterBuilt, by['no warm'].enterBuilt]));
     check('withXREyes: three\'s XR camera is handed back with ZERO eyes (as before a session)', by['withXREyes warm'].warmedEyes === 0, JSON.stringify(by['withXREyes warm']));
     check('dual warm at load (xrwarm.js): the eyes see what they face (green)', green(by['dual warm at load']), JSON.stringify(by['dual warm at load']));
+    check('no page errors (uncaught exceptions or console.error, every mode)', errors.length === 0, errors.slice(0, 3).join(' | '));
   }
   console.log(`\n${S.pass} passed, ${S.fail} failed`);
   code = S.fail ? 1 : 0;

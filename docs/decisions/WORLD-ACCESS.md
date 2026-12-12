@@ -10,7 +10,9 @@
 > without loading it: `@world`'s access, default-role, role-defs and roles:* from `world.jsonl`, and the moderator log
 > `world.mod.jsonl` (ban / kick / unban), cached until either file changes, so a ban (a kick removes now and is never in force) refuses every HTTP read
 > (`/worlds`, `/geom`, `/heightmap`, `/access`) of an unloaded world exactly as of a loaded one. What follows is upstream's
-> design as written.
+> design as written. Since 2026-12-06 the ladder is basic, builder, moderator, owner (PROTOCOL §7). Guest and member
+> say whether someone has an account; they are never rungs (AGENTS.md, Words). The `visitor`, `none` and `spectator`
+> rungs below, and the `grant` commands, are upstream's.
 
 Status: implemented on branch `feat/world-access`: world access, the owner
 panel (World › 🔒 access) and agent travel rules. What is left is operator

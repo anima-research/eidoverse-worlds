@@ -212,8 +212,8 @@ try {
     try {
       await squatter.connect();
       await squatter.walkTo(-15, -15, true);
-      await tryUntil("a visitor named Tower is here", () => [...a.people.keys()].some((k: string) => k.toLowerCase() === "tower"), { ms: 2000, step: 50 });
-      check("(a visitor named \"Tower\" is here)", [...a.people.keys()].some((k: string) => k.toLowerCase() === "tower"), [...a.people.keys()].join(","));
+      await tryUntil("a participant named Tower is here", () => [...a.people.keys()].some((k: string) => k.toLowerCase() === "tower"), { ms: 2000, step: 50 });
+      check("(a participant named \"Tower\" is here)", [...a.people.keys()].some((k: string) => k.toLowerCase() === "tower"), [...a.people.keys()].join(","));
       r = await tool("move", walkWords({ to: "tower", run: true }));
       check("move {to: \"tower\"} goes to the tower's entrance, not to the person called Tower", /arrived at tower\/entrance/.test(r), `${r} ${at()}`);
     } finally { try { squatter.close(); } catch { /* gone */ } }
@@ -226,8 +226,8 @@ try {
     try {
       await squatter.connect();
       await squatter.walkTo(-15, -15, true);
-      await tryUntil("a visitor named Belfry is here", () => [...a.people.keys()].some((k: string) => k.toLowerCase() === "belfry"), { ms: 2000, step: 50 });
-      check("(tower2 is labelled \"Belfry\", and a visitor named \"Belfry\" is here)", a.entities.get(sceneId(a, "tower2"))?.label === "Belfry" && [...a.people.keys()].some((k: string) => k.toLowerCase() === "belfry"), [...a.people.keys()].join(","));
+      await tryUntil("a participant named Belfry is here", () => [...a.people.keys()].some((k: string) => k.toLowerCase() === "belfry"), { ms: 2000, step: 50 });
+      check("(tower2 is labelled \"Belfry\", and a participant named \"Belfry\" is here)", a.entities.get(sceneId(a, "tower2"))?.label === "Belfry" && [...a.people.keys()].some((k: string) => k.toLowerCase() === "belfry"), [...a.people.keys()].join(","));
       r = await tool("move", { to: "belfry", run: true });
       check("move {to: \"belfry\"} goes to the thing labelled Belfry (its entrance), not to the person called Belfry", /arrived at Belfry\/entrance/.test(r), `${r} ${at()}`);   // a thing is read by its label (R 10-17)
     } finally { try { squatter.close(); } catch { /* gone */ } }

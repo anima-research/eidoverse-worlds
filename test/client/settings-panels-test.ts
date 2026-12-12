@@ -132,7 +132,7 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
 
 // ============================================================ video rows
 console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload');
-{ video.initVideoPanel();
+{ localStorage.setItem('ew-anisotropy', '2'); video.initVideoPanel();
   const body = await openSection('video');
   const sel = (label: string) => body.querySelector(`select[aria-label^="${label}"]`) as HTMLSelectElement;
   const row = (el: Element) => el.closest('.row') as HTMLElement;
@@ -180,6 +180,12 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   check('…and the row needs a reload', !!row(msaa).querySelector('button.reload'));
   { const t = (row(msaa).querySelector('button.reload') as HTMLElement).title;
     check('its reload title names ?msaa=, not the renderer\'s parameters (G2-050)', t.includes('?msaa=') && !t.includes('webgl'), t); }
+  // texture filtering (render/anisotropy.js, real here: it reads and writes the pref itself): the viewer's dial, on reload
+  const aniso = sel('texture filtering');
+  check('a "texture filtering" row offers 1, 2, 4, 8, 16 (×) and shows the stored 2', !!aniso && [...aniso.options].map((o) => o.value).join(',') === '1,2,4,8,16' && aniso.value === '2' && aniso.selectedOptions[0]?.text === '2×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
+  aniso.value = '8'; fire(aniso, 'change');
+  { const t = (row(aniso).querySelector('button.reload') as HTMLElement)?.title ?? '';
+    check('choosing 8× writes ew-anisotropy=8, the hint says so (on reload), and the row offers a reload with its own title (no address override, no "undefined")', localStorage.getItem('ew-anisotropy') === '8' && ui.el.hint.innerHTML.includes('texture filtering: 8×') && ui.el.hint.innerHTML.includes('on reload') && !!t && !t.includes('undefined') && !t.includes('address'), { stored: localStorage.getItem('ew-anisotropy'), hint: ui.el.hint.innerHTML, title: t }); }
 
   console.log('VIDEO — the same dials as a VR quad');
   const quad = xrPanels.get('settings');
@@ -194,6 +200,10 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   const scaleList = f.find((x: any) => x.label === 'render scale');
   check('the quad\'s scale list marks the current value active', scaleList?.rows.find((r: any) => r.active)?.id === '0.85', JSON.stringify(scaleList?.rows.map((r: any) => [r.id, r.active])));
   check('the quad\'s msaa check reads the pref', f.find((x: any) => x.k === 'msaa')?.value === false);
+  const anisoList = (fs: any[]) => fs.find((x: any) => x.label === 'texture filtering (on reload)');
+  check('the quad lists texture filtering (on reload), 1–16, the stored 8 active', anisoList(f)?.rows.map((r: any) => r.id).join(',') === '1,2,4,8,16' && anisoList(f)?.rows.find((r: any) => r.active)?.id === '8', JSON.stringify(anisoList(f)));
+  quad.dispatch('aniso', '2');
+  check('quad dispatch(aniso, "2") writes ew-anisotropy=2 and the quad shows 2 active', localStorage.getItem('ew-anisotropy') === '2' && anisoList(quad.fields())?.rows.find((r: any) => r.active)?.id === '2', { stored: localStorage.getItem('ew-anisotropy'), list: anisoList(quad.fields()) });
   quad.dispatch('fulldetail', true);
   check('quad dispatch(fulldetail) reaches setFullDetail', since(c2, 'setFullDetail')[0]?.[1] === true);
   check('…and the quad\'s full-detail check reads it back', quad.fields().find((x: any) => x.k === 'fulldetail')?.value === true);

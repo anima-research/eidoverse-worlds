@@ -9,6 +9,8 @@ export const avatarMounts = new Map();
 // says Map, which build-gate-test never exercises); a local export shadows
 // the star re-export
 export const editHolds = new Set();
+export const onEditHold = () => {};
+export const isEditHeld = (id) => editHolds.has(id);
 // scenegraph.js: inspect.js — no evaluator registered any editor here
 export const editorsFor = () => [];
 // pictures.js: inspect.js — its editor block registers at import; leg E
@@ -17,6 +19,8 @@ export const editors = [];
 export const registerEditor = (fn) => { editors.push(fn); };
 export const registerHandler = () => {};   // the build-mode gestures (upload); these suites test the html block
 export const commitEdit = () => ({ ok: true, errors: [] });
+// pictures.js: core.js — a picture's texture is clamped to the renderer's maximum anisotropy
+export const renderer = { getMaxAnisotropy: () => 16 };
 // pictures.js: assets.js / ui.js — hang() primes the image; upload failures toast
 export const primeFiles = async () => {};
 export const toast = () => {};
