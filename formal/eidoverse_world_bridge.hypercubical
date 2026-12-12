@@ -1,0 +1,39 @@
+-- formal/eidoverse_world_bridge.hypercubical
+-- Zero-postulate formal bridge connecting Eidoverse Worlds deterministic event-sourced
+-- replay, sovereign peer curation, spatial sector addressing, and rollback invariants
+-- to Hyperactivity's verified distnet and open-universe kernels.
+--
+-- Check:
+--   cd /Users/hyperfounderm5touch/hyperactivity && \
+--     ./hyperactive check /Users/hyperfounderm5touch/anima-research/eidoverse-worlds/formal/eidoverse_world_bridge.hypercubical
+
+import "/Users/hyperfounderm5touch/hyperactivity/lib/distnet.hypercubical"
+import "/Users/hyperfounderm5touch/hyperactivity/lib/open-universe.hypercubical"
+
+-- 1. Confluent disjoint cuts: independent world-shard / peer reductions commute strictly
+--    without global locks or message-ordering ambiguity.
+eidoverse-disjoint-cuts-commute : {K V : Type} → (s : TwoPeerNet K V) →
+  step-local-a (step-local-b s) ≡ step-local-b (step-local-a s)
+eidoverse-disjoint-cuts-commute s = disjoint-cuts-commute s
+
+-- 2. Standpoint non-interference: private uncurated state (consent tables, hidden host
+--    context, unexposed peer objects) cannot influence deterministic peer evaluation.
+eidoverse-standpoint-noninterference : {K V A : Type} → (loc priv1 priv2 : CAStore K V) →
+  (allow : K → Bool) → (chk : K → V → Bool) →
+  ((k : K) → allow k ≡ true → priv1 k ≡ priv2 k) →
+  (p : Step (StoreSig K V) A) →
+  eval-peer loc (curate-store allow priv1) chk p ≡ eval-peer loc (curate-store allow priv2) chk p
+eidoverse-standpoint-noninterference loc priv1 priv2 allow chk agree p =
+  standpoint-noninterference loc priv1 priv2 allow chk agree p
+
+-- 3. Spatial sector Morton Z-order addressing roundtrip (x-coordinate recovery).
+eidoverse-morton-roundtrip-x : ou-morton-x (ou-morton2d #4219 #1337) ≡ #4219
+eidoverse-morton-roundtrip-x = ou-morton-roundtrip-x
+
+-- 4. Exact zero-drift rollback across 8 deterministic world ticks.
+eidoverse-rollback-exact :
+  let q0  = ou-morton2d #4219 #1337
+      p0  = ou-sample-hit-t
+      fwd = zb-jit-world-ticks (toNat #8) q0 p0
+  in zb-world-unticks (toNat #8) (%wshr fwd #32) (%wand fwd #4294967295) ≡ zb-jit-world-ticks zero q0 p0
+eidoverse-rollback-exact = ou-f2-rollback-exact

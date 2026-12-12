@@ -47,10 +47,11 @@ export function evenGainAt(d, radius = SOUND_DEFAULTS.radius) {
 }
 
 export function gainAt(d, near = SOUND_DEFAULTS.near, radius = SOUND_DEFAULTS.radius) {
-  if (!(d >= 0)) return 0;
+  if (!(d >= 0) || !(radius > 0)) return 0;
   if (d >= radius) return 0;
-  const inv = near / Math.max(d, near);
-  const t0 = TAPER_START * radius;
+  if (d <= near) return 1;
+  const inv = near / d;
+  const t0 = Math.max(TAPER_START * radius, near);
   if (d <= t0) return inv;
   const t = (d - t0) / (radius - t0);
   return inv * (1 - t) * (1 - t);

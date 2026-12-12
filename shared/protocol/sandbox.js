@@ -19,7 +19,6 @@ const PRELUDE = String.raw`"use strict";
   const RealDate = Date, P = RealDate.prototype;
   // every activation's time zone is UTC: the host's zone would leak into local-time methods and parsing, and a re-run on
   // another machine would disagree. Local-time methods ARE the UTC ones; a date-time string with no zone is read as UTC.
-  const hostOffset = P.getTimezoneOffset;
   for (const k of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) { P["get" + k] = P["getUTC" + k]; if (k !== "Day") P["set" + k] = P["setUTC" + k]; }
   // Annex B's two-digit-year pair are local-time methods too
   if (P.getYear) P.getYear = function getYear() { return this.getUTCFullYear() - 1900; };
@@ -30,9 +29,18 @@ const PRELUDE = String.raw`"use strict";
   P.toString = P.toLocaleString = function toString() { return iso(this); };
   P.toDateString = P.toLocaleDateString = function toDateString() { const s = iso(this); return s === "Invalid Date" ? s : s.slice(0, 10); };
   P.toTimeString = P.toLocaleTimeString = function toTimeString() { const s = iso(this); return s === "Invalid Date" ? s : s.slice(11, 19) + " GMT+0000"; };
-  const parse = (str) => { const s = String(str); const t = RealDate.parse(s); if (Number.isNaN(t)) return t;
-    // ES: a date-time without an offset is LOCAL time (host-dependent); here it is UTC, like a date-only string
-    return /[T ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(s.trim()) ? t - hostOffset.call(new RealDate(t)) * 60000 : t; };
+  const parse = (str) => {
+    const s = String(str).trim();
+    // ES: a date-time without an offset is LOCAL time (host-dependent and DST-sensitive); append explicit UTC before
+    // RealDate.parse so the host timezone and DST transitions are never consulted.
+    const m = /^((?:[+-]\d{6}|\d{4})-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/.exec(s);
+    if (m) return RealDate.parse(m[1] + "T" + m[2] + "Z");
+    if (!/^(?:[+-]\d{6}|\d{4})(?:-\d{2}(?:-\d{2})?)?$/.test(s) && !/(?:Z|GMT|UTC|[+-]\d{2}:?\d{2})$/i.test(s)) {
+      const gmt = RealDate.parse(s + " GMT");
+      if (!Number.isNaN(gmt)) return gmt;
+    }
+    return RealDate.parse(s);
+  };
   function FrozenDate(...a) {
     if (!new.target) return iso(new RealDate(NOW));
     if (!a.length) return new RealDate(NOW);

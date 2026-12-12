@@ -42,15 +42,25 @@ function bodiesAt(c: Client, pt: number[]): Hit[] {
   return out;
 }
 /** The world's range (@world.body-default.range), asked before consent so an answer out of range reads the same whatever
- *  `tc`'s gates. `from` is the asker's position (the caller says which pose); m between the two bodies' roots. `held`: a drag
- *  under way, measured against the break distance instead (physconst.js BODY_BREAK). Null = in range. */
+ *  `tc`'s gates. `from` is the asker's position (the caller says which pose); m between the two bodies' roots. When the
+ *  authority holds verified body positions for both participants, the larger of the authority distance and the relay-pose
+ *  distance governs so an asker cannot spoof a closer self-reported pose to bypass range. `held`: a drag under way,
+ *  measured against the break distance instead (physconst.js BODY_BREAK). Null = in range. */
 export function rangeRefusal(c: Client, from: unknown, tc: Client, held = false): string | null {
-  const bd = c.world?.log?.live?.state?.()?.entities?.["@world"]?.c?.["body-default"];
+  const live = c.world?.log?.live;
+  const bd = live?.state?.()?.entities?.["@world"]?.c?.["body-default"];
   const r = held ? bodyBreakOf(bd) : bodyRangeOf(bd);
   if (r == null) return null;
   const b = tc.lastPose?.p;
-  if (!Array.isArray(from) || !Array.isArray(b)) return `can't tell where you and ${tc.id} are yet — try again in a moment`;
-  const m = Math.hypot(from[0] - b[0], from[1] - b[1], from[2] - b[2]);
+  if (!fin3(from) || !fin3(b)) return `can't tell where you and ${tc.id} are yet — try again in a moment`;
+  let m = Math.hypot(from[0] - b[0], from[1] - b[1], from[2] - b[2]);
+  const bodies = live?.presence?.bodies;
+  const authA = c.actorId ? bodies?.[c.actorId]?.at : null;
+  const authB = tc.actorId ? bodies?.[tc.actorId]?.at : null;
+  if (fin3(authA) && fin3(authB)) {
+    const authM = Math.hypot(authA[0] - authB[0], authA[1] - authB[1], authA[2] - authB[2]);
+    if (authM > m) m = authM;
+  }
   return m <= r ? null : `${tc.id} is ${m.toFixed(1)} m away (this world's range is ${r} m) — get closer`;
 }
 const legNamed = (c: Client, name: string) => [...(c.world?.clients ?? [])].find((o) => o.id === name && bodyLeg(o)) ?? null;
@@ -93,7 +103,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     if (!hits) { delete bag[limb]; continue; }
     let admitted = true;
     for (const h of hits) {
-      if (rangeRefusal(c, pose.p, h.tc)) { delete bag[limb]; admitted = false; break; }
+      if (rangeRefusal(c, pose.p, h.tc) || (fin3(c.lastPose?.p) && rangeRefusal(c, c.lastPose.p, h.tc))) { delete bag[limb]; admitted = false; break; }
       const v = log && c.actorId && h.tc.actorId ? log.reachAdmits(c.actorId, h.tc.actorId, h.cls, { point: h.point, limb, quiet }) : { ok: false };
       if (!v.ok) { delete bag[limb]; admitted = false; break; }
     }
