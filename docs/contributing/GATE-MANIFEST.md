@@ -645,8 +645,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | event-wire | main | `test/mcpl/event-wire-test.ts` | bun | 0.1 s | 180 s |
 | join-rfc005 | main | `test/mcpl/join-rfc005-test.ts` | bun | 20 s | 180 s |
 | denoise | main | `test/mcpl/denoise-test.ts` | bun | 6 s | 180 s |
-| unstuck | main | `test/shared/unstuck-test.ts` | bun | ? | 300 s |
-| unstuck-colliders | main | `test/client/unstuck-colliders-test.ts` | bun | ? | 300 s |
+| unstuck | main | `test/client/unstuck-test.ts` | bun | ? | 300 s |
 | unstuck-tools | main | `test/mcpl/unstuck-tools-test.ts` | bun | ? | 300 s |
 | killz-slumped | main | `test/server/killz-slumped-test.ts` | bun | 32 s | 180 s |
 | getup-floor | main | `test/client/getup-floor-test.ts` | bun | 3 s | 180 s |

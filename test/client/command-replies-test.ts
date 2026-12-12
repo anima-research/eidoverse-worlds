@@ -13,6 +13,7 @@ const noop = () => {};
 const messages: string[] = [];
 let debugAnswer: () => Promise<any> = async () => ({ events: [] });
 const sentReqs: any[] = [];
+const exits: { unstuck: any; respawn: any } = { unstuck: { spot: null, ok: false }, respawn: { ok: false, refused: null } };   // what controller.js unstickMe / respawnAsked answer
 const modules: any = {
   'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop }, report: noop },
   'render/capture.js': { captureFrame: noop },
@@ -21,7 +22,7 @@ const modules: any = {
     sendRequest: async () => ({ ok: true }), sendMod: noop, sendPuppet: noop, sendWorldFork: noop, sendWorldFound: noop, sendWorldReset: noop,
     requestDebug: () => debugAnswer(), sendAnim: noop, sendDrag: noop },
   'player/remotes.js': { remotes: new Map() },
-  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, flightReport: () => '', flying: () => false, unstickMe: async () => ({ spot: null, ok: false }), respawnAsked: async () => ({ ok: false, refused: null }) },
+  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, flightReport: () => '', flying: () => false, unstickMe: async () => exits.unstuck, respawnAsked: async () => exits.respawn },
   'thingphysics.js': { punt: noop, grab: noop, put: noop, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
   'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scenegraph.js': { sceneAttach: noop, sceneDetach: noop },
   'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, isDowned: () => false, getUp: noop, occupiedBody: () => null }, 'player/mybody.js': { getMe: () => null },
@@ -63,5 +64,24 @@ check("/rename's hint says ?door re-opens the front door, a Discord-verified nam
 const nameHelp = COMMANDS.find((c: any) => c.name === 'name')?.help ?? '';
 check("/name's help says the name is chosen at the front door by ?door (not 'the authority'), a Discord-verified one being Discord's",
   /front door/.test(nameHelp) && /\?door/.test(nameHelp) && !/authority/.test(nameHelp) && /Discord/.test(nameHelp), nameHelp);
+
+
+// /unstuck and /respawn: which answer of controller.js unstickMe / respawnAsked the reply tells apart. Not stuck and nothing
+// free both point to /respawn (walled in is a /respawn case, R 12-08); a refusal gives the world's reason; a timeout
+// that may still land never says refused; one that didn't land says so.
+{
+  const REF = { code: 'holding', reason: 'you are holding cup', fix: 'put it down first' };
+  for (const [cmd, answer, want, not] of [
+    ['unstuck', { spot: { x: 0, y: 0, z: 0, how: 'free' }, ok: true }, /not stuck.*\/respawn/, null],
+    ['unstuck', { spot: null, ok: false }, /\/respawn/, null],
+    ['unstuck', { spot: { x: 0, y: 0, z: 0, how: 'on-top' }, ok: false, refused: REF }, /refused: you are holding cup \(put it down first\)/, null],
+    ['respawn', { ok: false, refused: { code: 'timeout', reason: 'r', mayHaveLanded: true } }, /may still land/, /refused/],
+    ['respawn', { ok: false, refused: { code: 'timeout', reason: 'r', didntLand: true, at: [1, 0, 2] } }, /1\.0, 0\.0, 2\.0.*didn't land/, /may still land/],
+  ] as [string, any, RegExp, RegExp | null][]) {
+    exits.unstuck = cmd === 'unstuck' ? answer : exits.unstuck; exits.respawn = cmd === 'respawn' ? answer : exits.respawn;
+    const said = await run(cmd);
+    check(`/${cmd} answered ${JSON.stringify(answer).slice(0, 70)} says ${want}`, said.length === 1 && want.test(said[0]) && !(not && not.test(said[0])), JSON.stringify(said));
+  }
+}
 
 done();

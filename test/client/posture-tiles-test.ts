@@ -116,4 +116,27 @@ setMountedHook(() => false);
 sitHere();
 check('...and answering not-mounted restores the ground sit', getPosture() === 'sit');
 
+console.log('\n/unstuck and /respawn ask the world first (P10)');
+reset();
+const { unstickMe, respawnAsked, setRespawnHooks } = ctl;
+const asked: any[] = [];
+const fold = { entities: { '@world': { c: {} } } };
+world.inside = (x: number, _y: number, z: number) => Math.hypot(x - 3, z - 3) < 0.3;   // the feet are in something at (3, 0, 3) only
+const REFUSED = { ok: false, refused: { code: 'holding', reason: 'you are holding cup' } };
+for (const [what, go, answer, moved] of [
+  ['a refused /respawn', () => respawnAsked(fold), REFUSED, false],
+  ['a /respawn that may still land', () => respawnAsked(fold), { ok: false, refused: { code: 'timeout', mayHaveLanded: true } }, false],
+  ['an unanswered /respawn', () => respawnAsked(fold), null, false],
+  ['a refused /unstuck', () => unstickMe(), REFUSED, false],
+  ['(control) an agreed /respawn', () => respawnAsked(fold), { ok: true }, true],
+  ['(control) an agreed /unstuck', () => unstickMe(), { ok: true }, true],
+] as [string, () => Promise<any>, any, boolean][]) {
+  myState.pos.set(3, 0, 3); asked.length = 0;
+  setRespawnHooks({ ask: async (to: number[], o: any) => { asked.push([to, o]); return answer; } });
+  const r = await go();
+  const stayed = myState.pos.x === 3 && myState.pos.z === 3;
+  check(`${what}: asked once, and the body ${moved ? 'moves only after the yes' : 'stays where it was'}`, asked.length === 1 && stayed === !moved && !!r.ok === moved, JSON.stringify({ asked, r, pos: myState.pos }));
+}
+world.inside = null;
+
 S.done();
