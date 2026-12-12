@@ -148,7 +148,7 @@ parallel build); this is not a performance benchmark. Final rebuilt binaries wer
 byte-compared with the build output. The five-view visual pass used identical
 exposure settings applied at runtime before that final rebuild; a fresh-launch
 recheck was interrupted when the editor was closed again externally. It is left
-closed, and the scratch sequencer is stopped. Saved QA images:
+closed, and the scratch world server is stopped. Saved QA images:
 `/Users/olena/unrealtest/eidoverse/capture-qa.cj0VmE/`.
 
 ## Roaming renderers: screenshots in any world
