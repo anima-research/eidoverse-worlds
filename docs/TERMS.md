@@ -49,7 +49,6 @@ a name, its line points there.
 - **A world's door:** `doorOf` in `shared/protocol/access.js`: one of the four presets `DOORS`, or `signed-in`
   ([NORMATIVE](../spec/NORMATIVE.md), "World roles").
 - **The Commons:** the shared public world on the Anima Labs server.
-- **The gym:** a world on the Anima Labs server where Rabscuttle tests the engine by hand.
 
 ## Older names
 
@@ -95,15 +94,3 @@ keep the words of their day.
   (`shared/protocol/verbspec.js`). One of its refusals says "your walker" (`shared/protocol/authority/physics.js`).
 - **act**, for the log's request entry: request ([LOG-VOCABULARY](decisions/LOG-VOCABULARY.md) §1.1). The tool
   `act` keeps the word.
-
-## Citations
-
-Some docs cite a ruling or a review by a short name and a date.
-
-- **R:** Rabscuttle, a maintainer.
-- **Mica:** Anima Labs' reviewer agent.
-- **tel0s:** a maintainer. The name is written with a zero.
-- **digi:** a contributor.
-- **antra:** Antra, a maintainer at Anima Labs.
-- **I.M.:** a contributor.
-- **(R 10-17):** a ruling by R on 2026-10-17.
