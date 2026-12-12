@@ -44,8 +44,8 @@
 //                 and test/.
 //   ungated       a test-named file (-test, -check, -probe, .test, -bench, -mutants) at any depth of tools/, bench/, mcpl/ or test/
 //                 (not node_modules, a dot folder, or test/'s harness/stubs/fixtures/labs), that no SUITES row runs or imports: every
-//                 test is in the gate or gone (R 10-29). The ones still out
-//                 are listed in test/gate/ungated.json with one line why; that list is meant to shrink (review's to hold: nothing here diffs it against the base).
+//                 test is in the gate, in test/labs/ (a manual check, docs/contributing/LABS.md), or gone (R 10-29; nissa 12-02:
+//                 "no permanent middle drawer"). There is no list of exceptions.
 //   redaction-parse  a redaction's targets read by hand (`.body.values`) outside fold.js: four parsers drifted apart when
 //                 {seq, op} became {seq, index}, and undo wrote a redacted value back (review 11-05 B1). Use fold.js
 //                 redactionsIn / redactedBodies.
@@ -168,9 +168,8 @@ export function measure(): Record<string, Record<string, number>> {
 
 const BASE = path.join(ENGINE, "test/gate/hygiene-baseline.json");
 
-/** Test-named files no SUITES row reaches (ungated.json lists the ones still out, each with its reason). */
+/** Test-named files no SUITES row reaches: each one is a red (gate it, move it to test/labs/, or delete it). */
 export const TEST_NAME = /(?:-test|-check|-probe|\.test|-bench|-mutants)\.(?:ts|mjs|js)$/;
-const UNGATED = path.join(ENGINE, "test/gate/ungated.json");
 const US_LIST = path.join(ENGINE, "test/gate/underscore-names.json");
 /** A tracked source file whose name has an underscore (vendored code and node_modules aside; Python keeps its own convention). */
 export const underscoreName = (f: string): boolean => /\.(?:js|mjs|ts)$/.test(f) && !/(?:^|\/)(?:vendor|node_modules)\//.test(f) && path.posix.basename(f).includes("_");
@@ -202,6 +201,19 @@ export function testFilesUnder(root: string): string[] {
     } };
   for (const d of ["tools", "bench", "mcpl", "test"]) scan(d);
   return out.sort();
+}
+/** process.env without GIT_*: a git run from a hook (pre-commit sets GIT_DIR and GIT_INDEX_FILE) would otherwise act on the
+ *  hook's repository whatever its cwd, so a scratch repo's `git add` staged its files in the real index. */
+export const gitAt = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).filter(([k, v]) => !k.startsWith("GIT_") && v !== undefined)) as Record<string, string>;
+/** The files under `root`'s test/labs/ that `md` (LABS.md's text) does not name. Tracked files only (git ls-files), so a
+ *  lab's __pycache__, screenshots or an editor's dotfile is not an unlisted lab, and nothing is stat'ed (a dangling link
+ *  is listed like any file; bot #453 1, 16). A name counts whole and as written: `sky.ts` does not list `sky.t`, and
+ *  `a+b.py` is matched as itself (#453 17). */
+export function unlistedLabs(md: string, root = ENGINE): string[] {
+  const r = Bun.spawnSync(["git", "ls-files", "-z", "--", "test/labs"], { cwd: root, env: gitAt() });
+  if (r.exitCode !== 0) throw new Error(`git ls-files test/labs failed in ${root}: ${r.stderr.toString().trim()}`);
+  const esc = (f: string) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return r.stdout.toString().split("\0").filter(Boolean).filter((f) => !new RegExp(`(?<![\\w./+-])${esc(f)}(?![\\w+-]|[./]\\w)`).test(md)).sort();
 }
 /** `--write`: lowers the baseline at `at` to `now`, or refuses (and writes nothing) as writeRefusal says. */
 export function writeBaseline(now: Record<string, Record<string, number>>, at: string): string | null {
@@ -267,6 +279,20 @@ if (import.meta.main) {
   { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-677-")); fs.mkdirSync(path.join(tmp, ".github")); for (const f of ["a.json", "b.yml", "c.png", ".github/d.yml"]) fs.writeFileSync(path.join(tmp, f), '{"who": "WORLD_ADMIN"}\n');
     const hits = roleWordHits(tmp); fs.rmSync(tmp, { recursive: true, force: true });   // hits come in the filesystem's order (ext4 isn't sorted)
     check(`H${i++} role-words: a .json, a .yml and a .github/ file saying WORLD_ADMIN are found by the tree scan (a binary kind is not)`, JSON.stringify([...hits].sort()) === '[".github/d.yml:1","a.json:1","b.yml:1"]', hits); }
+  // every lab is on LABS.md's list (a lab is a manual check someone has to know to run; CONTRIBUTING.md promises the listing)
+  // the list's reader, in a scratch repo: a tracked unlisted lab is found, at any depth; whole names (`sky.t` is not listed
+  // by `sky.ts`); a name with a `+` is matched as written; a tracked dangling link is read like any file (listed here,
+  // so not named), and nothing untracked (a __pycache__, an editor's dotfile) is a lab (#453 1, 16, 17)
+  { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-labs-")); const g = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: tmp, env: gitAt() });
+    g("init", "-q"); fs.mkdirSync(path.join(tmp, "test/labs/deep/__pycache__"), { recursive: true });
+    for (const f of ["a+b.py", "sky.t", "listed.ts", "deep/sub.lab.mjs", "deep/__pycache__/x.pyc", ".x.swp"]) fs.writeFileSync(path.join(tmp, "test/labs", f), "");
+    const link = (() => { try { fs.symlinkSync("gone.ts", path.join(tmp, "test/labs/dangling.ts")); return ["test/labs/dangling.ts"]; } catch { return []; } })();   // a tracked dangling link, where the host makes links
+    g("add", "test/labs/a+b.py", "test/labs/sky.t", "test/labs/listed.ts", "test/labs/deep/sub.lab.mjs", ...link);
+    let got: string[] | string; try { got = unlistedLabs("`test/labs/a+b.py`, `test/labs/dangling.ts` and `test/labs/listed.ts`. Also test/labs/sky.ts.", tmp); } catch (e) { got = String(e); }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    check(`H${i++} labs: the list's reader names a tracked unlisted lab at any depth and by its whole name, and nothing untracked`, JSON.stringify(got) === '["test/labs/deep/sub.lab.mjs","test/labs/sky.t"]', got); }
+  { const unlisted = unlistedLabs(fs.readFileSync(path.join(ENGINE, "docs/contributing/LABS.md"), "utf8"));
+    check(`H${i++} labs: every file in test/labs/ (any depth) is named in docs/contributing/LABS.md`, unlisted.length === 0, unlisted.join("\n      ")); }
   const wordHits = roleWordHits();
   check(`H${i++} role-words: no file outside the legacy reader, its test and the migration notes says WORLD_ADMIN, world admin or world operator`, wordHits.length === 0, wordHits.join("\n      "));
   // mcpl state (10-29): a test that spawns the mcpl server names MCPL_STATE, or it writes the repository's state file
@@ -274,13 +300,9 @@ if (import.meta.main) {
   const mcplHits = mcplStatelessHits();
   check(`H${i++} mcpl-state: no test spawns the mcpl server without MCPL_STATE`, mcplHits.length === 0, mcplHits.join("\n      "));
 
-  // every test is in the gate or gone (R 10-29): a test-named file no suite reaches is listed in ungated.json with its reason
-  const listed: Record<string, string> = fs.existsSync(UNGATED) ? JSON.parse(fs.readFileSync(UNGATED, "utf8")) : {};
+  // every test is in the gate, in test/labs/, or gone (R 10-29; nissa 12-02: no middle drawer): no list of exceptions
   const out = ungatedTests();
-  const unlisted = out.filter((f) => !listed[f]?.trim());
-  check(`H${i++} ungated: every test-named file runs in the gate, or ungated.json says in one line why not`, unlisted.length === 0, unlisted.join("\n      "));
-  const stale = Object.keys(listed).filter((f) => !out.includes(f));
-  check(`H${i++} ungated: ungated.json names only files that exist and are still out of the gate (a gated or deleted one comes off)`, stale.length === 0, stale.join("\n      "));
+  check(`H${i++} ungated: every test-named file runs in the gate (a manual check lives in test/labs/; anything else is deleted)`, out.length === 0, out.join("\n      "));
   // the scan reaches every depth of tools/, bench/ and mcpl/, not only test/ (G4-101): a planted test in a subfolder is found
   { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-101-"));
     for (const f of ["tools/assets/a-test.ts", "tools/water/b-check.ts", "mcpl/vectors/deep/c-probe.ts", "bench/seatlab/d-bench.ts", "test/x/e-test.ts", "mcpl/node_modules/p/f-test.ts", "test/harness/g-test.ts", "tools/h.ts",

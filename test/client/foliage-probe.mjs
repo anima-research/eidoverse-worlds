@@ -29,7 +29,8 @@ try {
   await pg.waitForFunction(() => globalThis.__ewEngineUp && globalThis.EW?.overdraw, null, { timeout: 60000 });
   await drawn(pg, 120);   // the boot's first frames
   // win32 WebGPU device dead before the probe: pixel rows n/a (CI 47742616486); dead anywhere else, or mid-probe, is red
-  const pre = await pg.evaluate(`${GPU_GONE_EXPR}.then(async (gone) => ({ gone, webgpu: !(await import('/lib/core.js')).renderer?.backend?.isWebGLBackend }))`);
+  // GPU_GONE_EXPR is a plain boolean read off core.js's globals (#453): the engine is up here, so it can be read after the import
+  const pre = await pg.evaluate(`import('/lib/core.js').then((m) => ({ gone: ${GPU_GONE_EXPR}, webgpu: !m.renderer?.backend?.isWebGLBackend }))`);
   const pixels = !(pre.gone && pre.webgpu && process.platform === 'win32');
   const r = await Promise.race([pg.evaluate(async (pixels) => {
     const T0 = performance.now();
