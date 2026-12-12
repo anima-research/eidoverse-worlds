@@ -56,6 +56,9 @@ export function treeData() {
 }
 
 let editingComp = null;
+// the 📜 badges the tree last painted; a skipped paint (an input had focus) leaves it old, so the next poll paints the change
+let paintedBadges = null;
+const badgeKey = () => behaviorRows.map((b) => `${b.attach} ${b.id}`).join('\n');
 
 function paintScene(force = false) {
   if (!sceneBody) return;
@@ -65,6 +68,7 @@ function paintScene(force = false) {
     const ae = document.activeElement;
     if (sceneBody.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae?.tagName ?? '')) return;
   }
+  paintedBadges = badgeKey();   // what this paint shows: the scripts poll repaints when the roster no longer matches it (#327)
   const { roots, kids, occupants } = treeData();
   const rows = [];
   const row = (id, depth) => {
@@ -333,11 +337,9 @@ export function initSceneGraph() {
     clearInterval(pollTimer);
     pollTimer = setInterval(async () => {
       if (!scriptsApi?.isOpen) { clearInterval(pollTimer); pollTimer = null; return; }
-      const badges = () => behaviorRows.map((b) => `${b.attach} ${b.id}`).join('\n');
-      const before = badges();
       await refreshRoster();
       await paintScripts();
-      if (badges() !== before && sceneApi?.isOpen) paintScene();   // the tree's 📜 badges come from this roster too (#327)
+      if (sceneApi?.isOpen && badgeKey() !== paintedBadges) paintScene();   // the tree's 📜 badges come from this roster too (#327)
     }, 2500);
   }, { id: 'scripts' });
 

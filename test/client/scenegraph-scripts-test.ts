@@ -148,5 +148,14 @@ check("a scripts poll that finds a new script repaints the tree's badge", /📜l
 const rowBefore = tree.querySelector('.sg-row');
 await poll!();
 check('a scripts poll that finds no change leaves the tree as it was', !!rowBefore && tree.querySelector('.sg-row') === rowBefore);
+// a change that lands while a tree input has focus isn't painted then (paintScene skips); the next poll after focus leaves paints it
+document.body.appendChild(tree);
+const field = tree.appendChild(document.createElement('input')); field.focus();
+debugAnswer = async () => ({ events: [] });
+await poll!();
+check('(control) a poll while a tree input has focus leaves the old badge', /📜lamp\/blink/.test(tree.textContent ?? '') && document.activeElement === field, tree.textContent ?? '');
+field.blur();
+await poll!();
+check('the next poll after focus leaves paints the change it skipped', !/📜/.test(tree.textContent ?? ''), tree.textContent ?? '');
 
 done();
