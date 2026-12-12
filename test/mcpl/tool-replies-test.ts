@@ -403,11 +403,13 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   ok(force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),
     "act's force text names the body range, the physics gate, punt's gates and that the cap is counted before them (bot #392 4)", force); }
 
-
-// every tool that takes a thing says how it reads the name (thingRef; R 10-17): id, label or unique prefix, a shared label refused
-{ const { TOOLS } = await import("../../mcpl/tools.ts");
-  const takers = new Set(["screenshot", "move", "name_place", "face", "attach", "create", "place", "act", "measure", "inspect", "edit", ...TOOLS.filter((t) => t.inputSchema?.properties?.id).map((t) => t.name)]);
-  const mute = [...takers].filter((n) => !(TOOLS.find((t) => t.name === n)?.description ?? "").includes("id, label, or a unique id prefix (4+); a shared label is refused with candidates"));
-  ok([...takers].every((n) => TOOLS.some((t) => t.name === n)) && !mute.length, "every tool that takes a thing says: id, label, or a unique id prefix (4+); a shared label is refused with candidates", { mute }); }
+// every tool that takes a thing says how it reads the name (thingRef; R 10-17). A tool takes a thing when its schema has a
+// string argument namedThings reads (THING_KEYS) or `at`, unless that argument's description says it is a participant;
+// act's things are inside its `args` object, which the schema can't show
+{ const { TOOLS, THING_NAMES, THING_KEYS } = await import("../../mcpl/tools.ts");
+  const str = (p: any) => p?.type === "string" || (p?.anyOf ?? []).some((x: any) => x?.type === "string");
+  const takes = (t: any) => t.name === "act" || Object.entries<any>(t.inputSchema?.properties ?? {}).some(([k, p]) => [...THING_KEYS, "at"].includes(k) && str(p) && !/^a participant/.test(p.description ?? ""));
+  const takers = TOOLS.filter(takes).map((t) => t.name), mute = TOOLS.filter((t) => takes(t) && !t.description.includes(THING_NAMES)).map((t) => t.name);
+  ok(takers.length >= 11 && !mute.length, "every tool that takes a thing says how a thing is named (THING_NAMES)", { takers, mute }); }
 
 console.log(`tool-replies-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);
