@@ -210,7 +210,7 @@ structure router's floor route. That route crosses every floored cell at the flo
 - Replacing a walk with a refused route cancels the old walk too.
 - A call refused for its arguments leaves the walk under way going.
 
-### Structures the server can't check
+### Structures the headless client can't check
 
 - A structure the headless client can't check (its geometry isn't finite, or its place can't be composed) has no walls
   to check against.
