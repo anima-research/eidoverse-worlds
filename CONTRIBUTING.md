@@ -7,8 +7,8 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 
 - Run a scratch server, never one someone lives on: AGENTS.md "Dev loop".
 - The test gate is `bun run test` (`bun test/gate/run.ts`); name suites after `run.ts` to run only those. What it needs
-  and how it reports: [docs/contributing/GATE-MANIFEST.md](docs/contributing/GATE-MANIFEST.md). A change that keeps
-  a promise ships with a row that fails if the change breaks it; a fault found and fixed in review is shown red then
+  and how it reports: [docs/contributing/GATE-MANIFEST.md](docs/contributing/GATE-MANIFEST.md). A change that adds
+  or fixes a promise ships with a row that fails without it, so it also fails if a later edit breaks the promise; a fault found and fixed in review is shown red then
   green, and keeps its row only if it guards a promise ([Tests](#tests-what-to-add-and-what-to-cut)). A new suite goes in `test/gate/suites.ts`. Then run `bun test/gate/run.ts --write-manifest` to regenerate GATE-MANIFEST's table, because `--check-manifest` refuses drift.
 - Run suites with `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0` (`bun run test` sets it): a cached transpile once hid a
   stale module.
@@ -33,8 +33,8 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 
 ## Tests: what to add and what to cut
 
-A check (one assert) is nearly free. A scenario costs seconds. A suite costs a process, a manifest row and a shard
-slot. Price a test in gate seconds and suites, not lines.
+A row is one `check(...)` in a suite, and it is nearly free. A scenario costs seconds. A suite (one file, one entry in
+GATE-MANIFEST) costs a process and a shard slot. Price a test in gate seconds and suites, not lines.
 
 Adding:
 1. **A row guards a promise.** A promise is what spec/ or AGENTS.md tells others; what a stored world means; an
@@ -48,7 +48,7 @@ Adding:
    what only a browser can show (real input, focus, layout, GPU). Logic lives in the pure suite; the probe holds a few
    wiring rows.
 5. **The third row of one shape becomes a table:** one check over a list of cases. Rows multiplying across two or more
-   axes are generated, or they are a design signal: ask for a shape review.
+   axes are generated, or they are a design signal: stop and re-ask the shape ([What we look for](#what-we-look-for-when-deciding-to-merge)).
 6. **A new suite file earns it twice.** Grow the area's suite first. A new file is fine when the area has none or needs
    different machinery. It takes 30–60 s at most, and splitting a slow suite doesn't meet that.
 7. **Generate, don't check.** No new rows comparing lists of suites, labs or manifests. The one exception is a guard
@@ -59,18 +59,20 @@ Adding:
 Cutting:
 9. **A row lives as long as its promise.** Cut it when its subject is gone, a stronger row or table covers it, it cannot
    go red, or it flakes and has never caught a bug. Age alone is no reason. A cut says what still catches the fault, or
-   why the fault no longer matters. A costly row that is rarely red moves to `test/labs/`.
+   why the fault no longer matters. A costly row that is rarely red can move out of the gate into a standalone
+   script in `test/labs/` ([LABS](docs/contributing/LABS.md)).
 
 The description:
-10. **State the test budget:** suites added and removed, gate seconds added (`test/gate/suite-times.json`), and test
+10. **State the test budget:** suites added and removed, gate seconds added (time the new or changed suites
+    with `bun test/gate/run.ts <suite>`; `test/gate/suite-times.json` holds the current per-suite times), and test
     lines against product lines, generated files left out. Add one sentence of why if seconds grew by more than ~30, or
     test lines by more than ~1.5× product lines on a change over ~100 product lines.
 
 Reviewers:
 11. **List rows to cut before rows to add,** in the suites the PR touches. "Nothing to cut" is an answer, after looking.
-12. **Asking for a row is SHOULD-FIX only with the promise, the wrong edit and the level named.** A surviving mutant
+12. **Asking for a row is a requested change, not a nit, only with the promise, the wrong edit and the level named.** A surviving mutant
     alone is a nit. For an in-flight fault, ask for the fix and its red-then-green proof. When a second round finds the
-    same class, stop adding rows and ask for a shape review instead.
+    same class, stop adding rows and re-ask the shape instead.
 
 Why these and not a hard cap: line-count targets for PR size were ruled out, and a cap invites gaming (a probe meets a
 time limit by splitting in two). These rules act where the decision is made: a row names its promise, and a review

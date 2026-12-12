@@ -14,7 +14,7 @@ is the checklist that follows from them. R and Hesperus, 2026-10-10.
 7. `client/lib/realize/<name>s.js`: the browser host (e.g. `client/lib/realize/pictures.js`)
 8. `client/main.js`: a side-effect `import './lib/realize/<name>s.js'`, or the host never loads
 9. `mcpl/agent-senses.ts`: if agents should read it, describe it in `look`, then add it to `spoken` (which keeps it out of the raw `components:` list)
-10. `spec/PROTOCOL.md` §4 (only if a reader should meet it first), and tests: `test/shared/editschema-test.ts` plus a browser probe
+10. `spec/PROTOCOL.md` §4 (only if a reader should meet it first), and tests: `test/shared/editschema-test.ts` plus browser rows for what only a browser shows (grow an existing probe first)
 
 The rungs below say why each one is needed.
 
@@ -125,7 +125,7 @@ A draft needs:
 - **its offer**: Add Component lists it under a **"drafts"** heading, amber chip, with the hint "unproven: this client
   reads it; the engine doesn't" — ONLY on a client that registered a reader for it (a server, or an agent's `inspect`,
   has none and never offers it);
-- **tests**: the card's edits (`test/shared/editschema-test.ts`) and the reader in a browser (a probe in `test/client/`, `<name>-probe.mjs`);
+- **tests**: the card's edits (`test/shared/editschema-test.ts`) and the reader in a browser (rows in the area's probe in `test/client/`; a new `<name>-probe.mjs` only if none fits);
 - **a page**: what each field means, its units, and **what its absence means**, written now (see rung 3).
 
 A draft can't change a rule: the authority doesn't read it. Anything that needs the authority (a check, an effect on
