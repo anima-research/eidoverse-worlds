@@ -3,10 +3,10 @@
 // an owned scratch sequencer + door, and watches the world socket for what truly
 // lands in the log: a tool dispatch that rebuilt {text} bare would strip the valid
 // trio at exactly this door, and only a call through the door can see that.
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, ownChild, saysIn, startServer } from "../harness/harness.ts";
+import { foundWorlds, freePort, ownChild, PORT_TAKEN, saysIn, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, WAIT_SCALE } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -26,7 +26,7 @@ const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, 
 // which knows its own child by nonce and moves to a fresh port when one is taken. startServer starts only
 // server/server.ts, so the door keeps its own loop: it is ready when /healthz echoes this try's nonce, a door that exits
 // saying its port is taken is started again on a fresh one, and any other early exit fails at once.
-// Each child's output goes to a log in `logs`; a fatal prints the tails.
+// Each child's output goes to a log in `logs`; a fatal prints the tails, and the logs stay. A clean run removes them.
 const logs = mkdtempSync(join(tmpdir(), "eido-spokensay-logs-"));
 let world: Awaited<ReturnType<typeof startServer>>["proc"] | undefined, mcpl: ReturnType<typeof Bun.spawn> | undefined, worldLog = "", mcplLog = "";
 let WPORT = 0, MPORT = 0;
@@ -41,14 +41,14 @@ async function boot() {
       env: { ...process.env, MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`, MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json", MCPL_INSTANCE_NONCE: nonce },
       stdout: Bun.file(mcplLog), stderr: Bun.file(mcplLog + ".err"),
     }));
-    const d = await until("the owned door answers /healthz with our nonce", async () => world!.exitCode != null ? "world exited"
+    const d = await until("the owned door answers /healthz with our nonce", async () => world!.exitCode != null || world!.signalCode != null ? "world exited"
       : door.exitCode != null || door.signalCode != null ? "exited"
       : (await (await fetch(`http://127.0.0.1:${MPORT}/healthz`, { signal: AbortSignal.timeout(2000) })).text()).includes(nonce) ? "owned" : undefined, { ms: 20_000 });
     if (d === "owned") return;
     if (d === "world exited") throw new Error(`the world on :${WPORT} exited while the door came up:\n${tailOf(worldLog + ".err")}`);
     await door.exited; const err = tailOf(mcplLog + ".err");
-    // the door says "Is port N in use?" (EADDRINUSE) on a taken port; any other exit is a real failure
-    if (!/Is port \d+ in use|EADDRINUSE/.test(err)) throw new Error(`the door on :${MPORT} exited (${door.exitCode ?? door.signalCode}) before it answered, not for a lost port:\n${err}`);
+    // a taken port is the one exit that starts the door again; any other is a real failure
+    if (!PORT_TAKEN.test(err)) throw new Error(`the door on :${MPORT} exited (${door.exitCode ?? door.signalCode}) before it answered, not for a lost port:\n${err}`);
     if (attempt === 3) throw new Error(`the door lost its port 3 times; the last one said:\n${err}`);
     console.log(`(the door on :${MPORT} lost its port to a neighbour; starting it again on a fresh port)`);
   }
@@ -230,5 +230,6 @@ try {
   }
 } finally {
   world?.kill(); mcpl?.kill();
+  if (!S.fail && !process.env.PROTOCOL_KEEP) rmSync(logs, { recursive: true, force: true });
 }
 S.done();

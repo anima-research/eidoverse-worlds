@@ -30,6 +30,8 @@ export const BROWSER_UNSAFE_PORTS = new Set([1, 7, 9, 11, 13, 15, 17, 19, 20, 21
 export const LIVE_PORTS = new Set([8968, 8970]);   // the live sequencers (client-check.ts header): never a scratch port
 /** A port nothing listens on: the kernel's pick for port 0 on every interface, released for the caller to bind (a fetch probe called a slow listener free: version-route, #318). */
 export function kernelPort(): number { const s = Bun.listen({ hostname: "0.0.0.0", port: 0, socket: { data() {} } }); const p = s.port; s.stop(true); return p; }
+/** What a server child prints when another process already holds its port (Bun's "Is port N in use?", Node's EADDRINUSE). */
+export const PORT_TAKEN = /EADDRINUSE|address already in use|port \d+ in use/i;
 export function freePort(from: number, tries = 40, start = from + Math.floor(Math.random() * 2000)): number {
   for (let p = start; p < start + tries; p++) {
     if (BROWSER_UNSAFE_PORTS.has(p) || LIVE_PORTS.has(p)) continue;
@@ -51,7 +53,7 @@ export async function startServer(env: Record<string, string | undefined>, logDi
     let taken = false;
     const up = await tryUntil(`the server on ${port} answers ${opts.probe ?? "/version"}`, async () => {
       if (proc.exitCode != null) { let err = ""; try { err = readFileSync(log + ".err", "utf8"); } catch { /* none */ }
-        if (/EADDRINUSE|address already in use|port \d+ in use/i.test(err)) taken = true; return true; }
+        if (PORT_TAKEN.test(err)) taken = true; return true; }
       const health = await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(800) })).text();
       let h: { nonce?: string } | null = null; try { h = JSON.parse(health); } catch {}
       if (h?.nonce !== nonce) return (taken = true);
@@ -244,7 +246,7 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
       if (seq.exitCode !== null) {
         await sleep(50);
         let err = ""; try { err = readFileSync(join(SCRATCH, "sequencer.stderr.log"), "utf8"); } catch { /* none */ }
-        if (/EADDRINUSE|address already in use|port \d+ in use/i.test(err)) { taken = `our child could not bind :${PORT}`; break; }
+        if (PORT_TAKEN.test(err)) { taken = `our child could not bind :${PORT}`; break; }
         await die(2, `sequencer exited ${seq.exitCode} before readiness`);
       }
       try {
