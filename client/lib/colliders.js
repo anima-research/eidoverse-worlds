@@ -499,12 +499,9 @@ const AXES6 = [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -
  *  inside: its feet are in something solid. A box: they are within it. An exact mesh: the ray straight down meets a
  *  triangle's back first (its normal along the ray: three-mesh-bvh's DoubleSide raycast answers either side at the
  *  same distance, so the distance alone can't tell), and so does the ray straight up, or at least four of six rays
- *  along the axes do. The vote keeps a piece sunk in from above or beside (a beam in a slab, a roof resting into a
- *  wall's top) from hiding the inside. Requiring the rays down and up is this code's own choice, not a physics
- *  engine's (they treat every trimesh as hollow): a mesh with no face under you or over you (a floorless shed, a
- *  roofless room) isn't counted as solid around you. It is a heuristic, not a point-in-mesh test. buildExact keeps a
- *  mirrored mesh's winding outward. A support grid has no inside (feet under a cell's top already stand below their
- *  ground). room: nothing over the feet within `tall`; a grid counts by the cell they stand in, never by its box. */
+ *  along the axes do; with no face under the feet or none over them, a mesh is never solid around them. A heuristic,
+ *  not a point-in-mesh test. A support grid has no inside. room: nothing over the feet within `tall`; a grid counts by
+ *  the cell they stand in, never by its box. */
 export function bodyRoom(x, y, z, tall) {
   let inside = false, room = true;
   const feet = y + 0.05, head = tall - 0.05;
