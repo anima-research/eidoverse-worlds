@@ -652,5 +652,5 @@ export const rangeWords = (r, fmt) => [r.gt !== undefined ? `> ${fmt ? fmt(r.gt)
  *  motion) stays on the thing. What stays and is placed in its own frame says so in its def: `frame` maps a field path
  *  ("*" is each key or item; "" the whole component) to "point" or "points", which move with the origin, or to why the
  *  origin can't move while it's there; `hostFrame` does the same for a child's field placed in its parent's frame. */
-export const BODY_COMPONENTS = Object.freeze(["model", "mesh", "material", "light", "sound", "text", "particles", "picture", "physics"]);
+export const BODY_COMPONENTS = Object.freeze(["model", "mesh", "material", "light", "sound", "text", "particles", "picture", "video", "physics"]);
 export const PENDULUM = { type: "pendulum", axis: [1, 0, 0], amp: 0, period: 2.4, damp: 0.08, maxAmp: 0.9, phase: 0 };

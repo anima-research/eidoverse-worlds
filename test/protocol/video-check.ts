@@ -41,6 +41,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a session's DELETE doesn't follow a redirect", "server/videosources.ts", "headers: s.auth ? { authorization: s.auth } : {}, redirect: \"error\", signal", "headers: s.auth ? { authorization: s.auth } : {}, signal", ["B16"]],
   ["an answer past SDP_MAX is refused", "server/videosources.ts", "  if (capped === null) {", "  if (false) {", ["B15"]],
   ["a state reply past STATE_MAX is ignored", "server/videosources.ts", "const text = await readCapped(r, STATE_MAX); if (text === null) return;", "const text = await r.text();", ["B16"]],
+  ["set origin carries the screen to the body part", "shared/protocol/componentspec.js", "\"picture\", \"video\", \"physics\"]", "\"picture\", \"physics\"]", ["M16"]],
   ["the id grammar", "shared/video.js", "export const VIDEO_SOURCE_ID = /^[a-z][a-z0-9-]{0,39}$/;", "export const VIDEO_SOURCE_ID = /^.+$/;", ["M1", "B1"]],
   ["a stale observation reads as unknown", "shared/video.js", "if (age > SOURCE_STATE_FRESH_MS) return { state: 'unknown', ageS };", "", ["M5"]],
   ["look judges freshness on the clock the observation was stamped on", "shared/says.js", "describeVideo(c.video, sourceStateOf(c.video.source), Date.now())", "describeVideo(c.video, sourceStateOf(c.video.source), Number.isFinite(now) ? now : Date.now())", ["M5"]],
