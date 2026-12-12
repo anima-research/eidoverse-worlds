@@ -194,6 +194,26 @@ const logWalk = (dir: string) => {
   }
 };
 for (const d of [...RUNTIME, ...DEPLOYED, "tools/import-v1"]) logWalk(path.join(ROOT, d));
+
+// A doc uses the names of docs/TERMS.md (CONTRIBUTING.md). These older names are never right today; the dated records keep theirs.
+const RETIRED_NAMES = /\bshow box\b|\bshow VPS\b|\b[Tt]he VPS\b|\bpublic show\b|\bproduction eidoverse\b|\bheadless agents?\b|\bmcpl agent\b|\bdoor tokens?\b|\bone walker\b|\bwalker's law\b|\bshow bots\b/;
+const NAMES_SKIP = /^(docs\/TERMS\.md|docs\/history\/|docs\/decisions\/|spec\/history\/)/;
+const NAMES_OK: [string, RegExp, string][] = [
+  ["docs/operator/NATIVE-LOGIN.md", /retained on the VPS at/, "the 2026-09-10 deployment record, kept in the words of its day"],
+];
+const namesScan = (rel: string, text: string, out: string[] = offences) => { const lines = text.split("\n"); lines.forEach((line, i) => {
+  if (NAMES_OK.some(([f, re]) => rel === f && re.test(line))) return;
+  const next = i + 1 < lines.length ? lines[i + 1] : null;
+  const at = RETIRED_NAMES.test(unquoted(line)) ? i + 1
+    : next !== null && !RETIRED_NAMES.test(unquoted(next)) && RETIRED_NAMES.test(unquoted(`${line} ${next}`)) ? i + 2 : 0;
+  if (at) out.push(`${rel}:${at}  an older name (docs/TERMS.md "Older names" gives today's): ${line.trim().slice(0, 100)}`); }); };
+{ const got: string[] = []; namesScan("x.md", "deployed to the show\nbox today\nand to the VPS; `the VPS` and \"door token\" quoted are mentions", got);
+  if (got.length !== 2) offences.push(`namesScan self-test: a wrapped name and an unwrapped one are ${got.length} offences, want 2`); }
+const namesWalk = (dir: string) => {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (SKIP_DIR.has(e.name) || e.name === ".siblings") continue;
+    const p = path.join(dir, e.name), rel = path.relative(ROOT, p).split(path.sep).join("/");
+    if (e.isDirectory()) namesWalk(p); else if (e.name.endsWith(".md") && !NAMES_SKIP.test(rel)) namesScan(rel, fs.readFileSync(p, "utf8")); } };
+namesWalk(ROOT);
 for (const o of offences) console.log("  " + o);
 console.log(`[vocab-check] ${offences.length ? `${offences.length} old-spelling read(s)` : "one vocabulary: every runtime reader speaks the record in the protocol's names"}`);
 process.exit(offences.length ? 1 : 0);
