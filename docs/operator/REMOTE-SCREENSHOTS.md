@@ -109,12 +109,13 @@ Settings (world server's service): `SCREENSHOT_TIMEOUT_SEC` (frame window, 12), 
 this long after a start, 30), `SCREENSHOT_SWEEP_EVERY_SEC` (the sweep's timer, 15). On the MCPL door's own service:
 `SCREENSHOT_CALL_BUDGET_MS` (one screenshot call, retries included, 57000; raise it with a slow renderer's frame window).
 Until 2027-03-01 the old names (`SNAP_*` for these four, `GET /snap` for the route) still work and log once which new name to use (shared/shims.js).
-An answer to `GET /snap` also carries a `Sunset` header with that date and `Link: </screenshot>; rel="successor-version"`.
-An MCPL server newer than its world server asks `/snap` when `/screenshot` is not found there, also until 2027-03-01.
+An answer to `GET /snap` also has a `Sunset` header with that date, and a `Link` header that names `/screenshot`.
+If the MCPL server is newer than its world server, it asks for `/snap` when the world server has no `/screenshot`.
+This also stops after 2027-03-01.
 
-Deploy order: nginx-show.conf is not installed by a code deploy, so copy its `location = /screenshot` block into the
-server's nginx config by hand and reload nginx. Until then, `/screenshot` falls under `location /` and its 60 s default
-read timeout, not the block's 300 s, and a slow frame is cut off.
+Deploy order: a code deploy does not install nginx-show.conf. Copy its `location = /screenshot` block into the
+server's nginx config by hand, and reload nginx. Before you do, nginx gives `/screenshot` only 60 s to answer, and a
+slow frame is cut off. The block gives it 300 s.
 
 For the Unreal integration probe, `bun tools/operator/screenshot-native.ts` holds an isolated throwaway sequencer open on
 127.0.0.1:18998 (it refuses an occupied port) with a local-only test pose controller on :18994. Run Unreal's

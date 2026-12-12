@@ -45,7 +45,7 @@ export function isRoute(pathname, path) {
 export function oldRouteOf(path, warn = console.warn) {
   const s = SHIMS.find((x) => x.new === path && x.by === "door");
   if (!s) return null;
-  if (!warned.has(s)) { warned.add(s); warn(`[shim] this world server has no ${s.new} yet, so its old name ${s.old} was asked; that fallback goes after ${s.removeAfter}. Update the world server.`); }
+  if (!warned.has(s)) { warned.add(s); warn(`[shim] this world server has no ${s.new} yet, so the MCPL server asked for ${s.old} instead. This fallback goes away after ${s.removeAfter}, so please update the world server.`); }
   return s.old;
 }
 
