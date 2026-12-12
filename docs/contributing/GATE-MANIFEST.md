@@ -1,6 +1,6 @@
-# The protocol gate
+# The test gate
 
-`test/gate/run.ts` is the protocol gate. It runs every protocol suite in its own process, in three lanes, and it
+`test/gate/run.ts` is the test gate (its output and its CI workflow say `protocol gate`). It runs every protocol suite in its own process, in three lanes, and it
 passes only when every suite passed and none was skipped. This file describes what the gate needs and how it reports.
 The suite table at the bottom is generated from `run.ts` (`--manifest`), and the gate refuses to start when the two
 disagree, so the table can't drift. It has one row per suite and no row numbers or totals, so a PR that adds a suite
@@ -110,7 +110,7 @@ Every fixture the gate needs is in the repo:
 - `test/fixtures/claude_suit-rig.json`: the skeleton reach-order uses. `test/fixtures/rig-fixture.mjs` writes it from the VRM
   and records the VRM's sha256.
 - `test/fixtures/dims-1024x512.jpg`: the JPEG header for the decompression-bomb row (batch2 P6).
-- `test/fixtures/v1-commons-shape.jsonl`: the Commons' governance lines, for roles T2.
+- `test/fixtures/v1-commons-shape.jsonl`: the governance lines of the Commons (the shared public world on the Anima Labs server), for roles T2.
 
 ## How results are reported
 

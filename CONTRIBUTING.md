@@ -54,9 +54,9 @@ A file's directory says who runs it.
 | `defs/` | the server, as content an operator edits (data, not code) |
 | `test/` | the test gate: `gate/` (the runner), `protocol/`, `client/`, `server/`, `shared/`, `mcpl/`, `services/`, `water/` (tests by subject), `harness/`, `stubs/`, `fixtures/` (what suites use), `labs/` (run by hand) |
 | `tools/` | someone or the server, by hand: CLIs (`world.ts`, the translator), `assets/` (converters), `operator/` (a server's operator), `import-v1/` (the v1 importer), `vectors/` (conformance vector generators), `water/` (water data and previews), `mv-module.ts` (moves a file and fixes its importers) |
-| `services/` | a server, always on: the show bots (`captionbot/`, `voicebot/`, `chatbridge/`), each with its own `package.json` |
+| `services/` | a server, always on: the service bots (`captionbot/`, `voicebot/`, `chatbridge/`), each with its own `package.json` |
 | `bench/` | someone measuring: benches and one-off measurements, never the test gate |
-| `deploy/` | the VPS: install and ops scripts |
+| `deploy/` | the Anima Labs server (eidoverse.animalabs.ai): install and ops scripts |
 | `spec/` | an implementer somewhere else: the CC0 contract, and only what they need |
 | `docs/` | a reader |
 
@@ -104,6 +104,7 @@ Questions to ask in review, never thresholds:
 
 ## Style
 
+- A doc uses the names of [docs/TERMS.md](docs/TERMS.md).
 - A new source file (.ts, .js, .mjs) is named in lowercase words joined by hyphens (`relay-decision.ts`), not run together or with underscores.
   The underscore names already in the tree are listed in `test/gate/underscore-names.json` (hygiene refuses a new
   one); reviewers hold that list to only shrinking.

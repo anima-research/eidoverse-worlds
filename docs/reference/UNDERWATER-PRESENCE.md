@@ -1,6 +1,6 @@
 # Underwater renderer adapter — optional presence fields
 
-No new verb or log dialect. The sequencer already relays three-dimensional,
+No new verb or log dialect. The world server already relays three-dimensional,
 Y-up, metre-valued positions, including negative Y. Swimming and vehicle physics
 remain with the body's client. Buildings and terrain need not be realized by
 every renderer: the Unreal prototype currently realizes presence and live chat
@@ -25,7 +25,7 @@ Example client-to-server message:
 - Older clients keep using `p/yaw/clip`; they do not automatically gain a
   swimming controller, submarine model or full-body orientation rendering.
   `walk`/`idle` clips are a compatibility fallback, not a claim of foot contact.
-- The headless agent's walk takes the shared mover's water: it wades, swims at
+- The headless client's walk takes the shared mover's water: it wades, swims at
   the surface and treads water at the chest when idle (mcpl/agent.ts). It does
   not dive, so it must not be advertised as underwater navigation. A remote
   client can already send the extended poses.
