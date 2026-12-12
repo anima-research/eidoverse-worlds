@@ -38,6 +38,9 @@ registerHandler('light', (id, _obj, k, value, opts) => {
   return Number.isFinite(n) && previewLight(id, { [k]: n });
 });
 export function registerEditor(fn) { htmlEditors.push(fn); }
+const liveExtras = [];
+/** Adds a host's own live view of a thing to the inspector (realize/videos.js: this viewer's playback state). */
+export function registerLive(fn) { liveExtras.push(fn); }
 export function setEditHooks(h) { hooks = { ...hooks, ...h }; }
 
 /** The view record of a placed thing (shared/protocol/view.js viewOf): what the gizmo and the euler hint read. */
@@ -64,6 +67,7 @@ export function liveFor(id) {
     mutedForMe: isMineMuted(id), untrusted: allowUntrusted(),
     effects: effectLookup,
     trusted: trustedHere(), mayTrust: mayTrust(),
+    ...Object.assign({}, ...liveExtras.map((f) => { try { return f(id) ?? {}; } catch { return {}; } })),
   };
 }
 const trustedHere = () => trustedOf(replica.st?.entities?.['@world']?.c);

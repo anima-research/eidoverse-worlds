@@ -36,13 +36,13 @@
 import { THREE, camera } from '../core.js';
 import { bus, CONFIG } from '../base.js';
 import { entities, bags, bagOf } from '../world.js';
-import { audioContext } from '../audio/audioctx.js';
+import { audioContext, existingAudioContext } from '../audio/audioctx.js';
 import { serverNow } from '../serverclock.js';
 import { playWhenAllowed } from '../audio/audiounlock.js';
 import { volumeFor } from '../audio/voiceconsent.js';
 import { registerEditor, registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
-import { normalizeSound, gainAt, TAPER_START, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_STORE, SOUND_MAX_RADIUS } from '../../../shared/sound.js';
+import { normalizeSound, gainAt, evenGainAt, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_STORE, SOUND_MAX_RADIUS } from '../../../shared/sound.js';
 import { mediaTier, clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
 import { allowUntrusted, isMineMuted, toggleMineMuted, RIGHTS_WARNING } from '../mediaprefs.js';
 import { escapeHtml as esc } from '../ui/markup.js';
@@ -66,6 +66,8 @@ function worldGain() {
   return worldBus;
 }
 bus.on('audio:volume', ({ cat, value }) => { if (cat === 'world' && worldBus) worldBus.gain.value = value; });
+/** The world bus every placed sound ends in; video screens join it (realize/videos.js). */
+export const worldBusNode = () => worldGain();
 export const _worldBus = () => worldBus;
 export const _limiter = () => limiter;
 export const effectiveGain = (id) => { const h = playing.get(id); if (!h) return null; return (h.plain ? h.el.volume : h.gain.gain.value * (worldBus?.gain.value ?? volumeFor('world'))); };
@@ -161,8 +163,8 @@ function applyFrom(id, data) {
 /** Every other frame (main.js): the distance gain (silent at radius), the VOICES loudest heard, panners follow their
  *  entities, the listener follows the camera. */
 export function tickSounds() {
-  if (!playing.size) return;
-  const ctx = audioContext();
+  const ctx = playing.size ? audioContext() : existingAudioContext();
+  if (!ctx) return;
   const L = ctx.listener;
   camera.getWorldPosition(_me); camera.getWorldDirection(_fwd); _up.set(0, 1, 0).applyQuaternion(camera.quaternion);
   if (L.positionX) {
@@ -170,13 +172,14 @@ export function tickSounds() {
     L.forwardX.value = _fwd.x; L.forwardY.value = _fwd.y; L.forwardZ.value = _fwd.z;
     L.upX.value = _up.x; L.upY.value = _up.y; L.upZ.value = _up.z;
   } else { L.setPosition(_me.x, _me.y, _me.z); L.setOrientation(_fwd.x, _fwd.y, _fwd.z, _up.x, _up.y, _up.z); }
+  if (!playing.size) return;
   const want = [];
   for (const h of playing.values()) {
     const root = entities.get(h.id);
     if (!root || isMineMuted(h.id) || !h.sound.playing || h.done) { h.want = 0; continue; }
     root.getWorldPosition(_pos);
     const d = _pos.distanceTo(_me), R = h.sound.radius;
-    const dist = h.sound.spatial === false ? (d >= R ? 0 : d <= TAPER_START * R ? 1 : (1 - (d - TAPER_START * R) / ((1 - TAPER_START) * R)) ** 2) : gainAt(d, h.sound.near, R);
+    const dist = h.sound.spatial === false ? evenGainAt(d, R) : gainAt(d, h.sound.near, R);
     h.want = h.sound.volume * dist;
     if (h.panner) { const p = h.panner; if (p.positionX) { p.positionX.value = _pos.x; p.positionY.value = _pos.y; p.positionZ.value = _pos.z; } else p.setPosition(_pos.x, _pos.y, _pos.z); }
     if (h.want > 0) want.push(h);

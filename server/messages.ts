@@ -12,6 +12,7 @@ import { decide as consentDecide, refusalWords } from "../shared/protocol/consen
 import { worlds, type World, type Client, authorityNow } from "./world.ts";
 import { stateSampleError } from "../shared/presencewire.js";
 import { screenshots } from "./screenshots.ts";
+import * as video from "./videosources.ts";
 import { REMOVED_VERBS } from "../shared/protocol/verbspec.js";
 import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, bansLiftedBy, serverBansText, takePending, notPersisted } from "./moderation.ts";
 import { isOwner } from "../shared/protocol/roles.js";
@@ -301,6 +302,11 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     c.lastPose = pose;
     c.world.dirty.set(c.id, pose);
   },
+  "video-offer": ({ c, ws }, msg) => {
+    const req = typeof msg?.req === "string" ? msg.req.slice(0, 64) : null, id = typeof msg?.id === "string" ? msg.id.slice(0, 128) : null;
+    void video.offer(c, msg).then((r) => { try { ws.send(JSON.stringify(r)); } catch { /* gone */ } }, () => { try { ws.send(JSON.stringify({ type: "video-error", req, id, why: "the offer failed", code: "unreachable" })); } catch { /* gone */ } });
+  },
+  "video-close": ({ c }, msg) => { void video.close(c, msg).catch(() => {}); },
   "capture-capabilities": ({ c }, msg) => { if (c.world) screenshots.configure(c, msg.capture); },
   "capture-result": ({ c }, msg) => { screenshots.receive(c, msg); },
   "shader-refused": ({ c }, msg) => {

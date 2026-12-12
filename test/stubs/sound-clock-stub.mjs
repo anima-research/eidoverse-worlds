@@ -31,6 +31,7 @@ const ctx = {
   listener: { positionX: param(), positionY: param(), positionZ: param(), forwardX: param(), forwardY: param(), forwardZ: param(), upX: param(), upY: param(), upZ: param() },
 };
 export const audioContext = () => ctx;
+export const existingAudioContext = () => ctx;   // its state reads running: one exists
 
 /** The dial. The test sets `clock.server` to whatever the estimated server
  *  clock should read; Date.now() stays the machine's own, deliberately

@@ -698,6 +698,7 @@ async function handle(msg, at) {
     case 'sfu-offer': bus.emit('sfu-offer', msg); break;
     case 'sfu-ice':   bus.emit('sfu-ice', msg);   break;
     case 'sfu-route': bus.emit('sfu-route', msg); break;
+    case 'video-answer': case 'video-error': case 'video-closed': case 'video-state': bus.emit(msg.type, msg); break;
     case 'relay-cred':
       window.__voiceRelayAbsent = false;
       bus.emit('relay-cred', msg);

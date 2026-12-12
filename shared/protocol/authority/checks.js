@@ -8,6 +8,7 @@ import * as R from "../roles.js";
 import { canonRoles } from "../old-roles.js";
 import { graphemes, cleanText } from "../../text.js";
 import { mediaTier } from "../../mediasrc.js";
+import { sourceIdProblem, isAdmittedSource, admittedSources } from "../../video.js";
 import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS } from "../../particle_effects.js";
 import { LAYER_DEFAULT, scans, worldPose } from "../simlayer.js";
 import { trustRefusal } from "../../drafts.js";
@@ -112,7 +113,7 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
       if (h.kind === "impulse") for (const f of ["strength", "angular"]) if (h[f] !== undefined && !(typeof h[f] === "number" && Number.isFinite(h[f]))) refuse("shape", `reactions.${act}.${f} is a number`, "e.g. {push: {kind: 'impulse', strength: 0.5}}");
       if (h.kind === "script" && !(typeof h.script === "string" && isComponent(`script:${h.script}`))) refuse("shape", `reactions.${act} (script) names the script: {kind: 'script', script: '<name>'} for the script:<name> on this thing`, "e.g. {ring: {kind: 'script', script: 'bell'}}");
       handlerCheck(at, act, h); effectCheck(s, id, act, h); } }
-  mediaCheck(s, id, comp, v, at, obj);
+  mediaCheck(s, id, comp, v, at, obj, carry);
   if (comp === "terrain" && obj && v.kind === "flat") { const extra = Object.keys(v).filter((k) => k !== "kind" && k !== "height" && v[k] != null);
     if (extra.length) refuse("shape", `${at} is flat: {kind: 'flat', height} takes no ${extra.join(", ")}`, "terrain {kind: 'flat', height: <m>}; shaped ground is kind noise (features, heightmap)"); }
   if (comp === "terrain" && obj && !carry && Object.hasOwn(COMPONENTS.terrain.reservedKinds, v.kind)) refuse("reserved", `${at}.kind '${v.kind}' is reserved: ${COMPONENTS.terrain.reservedKinds[v.kind]}`, "terrain {kind: 'noise', seed, size, amplitude, …}; an image as the base is heightmap {grid, min, max}", { status: "reserved" });
@@ -142,11 +143,15 @@ const LOOK_WORDS = ["@viewer", "@nearest"];
 const ROTATING = new Set(["pendulum", "spin"]);
 const isLookAt = (k) => k === "look-at" || k.startsWith("look-at:");
 const nodeOf = (k, v) => (k.includes(":") ? k.slice(k.indexOf(":") + 1) : k === "motion" && typeof v?.part === "string" ? v.part : null);
-function mediaCheck(s, id, comp, v, at, obj) {
+function mediaCheck(s, id, comp, v, at, obj, carry = false) {
   if ((comp === "picture" || comp === "sound") && obj && v.src !== undefined) { const t = mediaTier(v.src, comp === "picture" ? "image" : "audio");
     if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }
   if (comp === "material" && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
-  if (comp === "sound" && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");
+  if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
+    if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}");
+    if (!carry && !isAdmittedSource(v.source)) { const ids = admittedSources();
+      refuse("not-found", `${at}.source '${v.source}' isn't a stream this server's operator admitted`, ids.length ? `admitted here: ${ids.join(", ")}` : "this server admits no video sources yet: its operator lists them in the source registry", { didYouMean: guess(v.source, ids) }); } }
+  if ((comp === "sound" || comp === "video") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");
   if (comp === "story" && obj && Array.isArray(v.marks)) { const seen = new Set();
     for (const m of v.marks) { if (typeof m !== "string") refuse("shape", `${at}.marks holds thing ids (strings)`, "");
       if (m === id) refuse("loop", `${id}'s story can't mark ${id} itself`, "marks names other things: what this one commemorates");
@@ -311,6 +316,8 @@ function schemaCheck(at, comp, v, { carry = false } = {}) {
   // a field's grammar narrows its pinned type (physics.shape is `any` in every value ever stored): spec/PHYSICS.md §3.1
   for (const [k, g] of Object.entries(def.grammar ?? {})) if (v[k] !== undefined && g === "sha256" && !(typeof v[k] === "string" && /^sha256:[0-9a-f]{64}$/.test(v[k])))
     refuse("shape", `${at}.${k} must be a content hash sha256:<64 hex>, got ${JSON.stringify(v[k]).slice(0, 40)}`, def.help);
+  for (const [k, g] of Object.entries(def.grammar ?? {})) if (v[k] !== undefined && g === "source-id") { const why = sourceIdProblem(v[k]);
+    if (why) refuse("shape", `${at}.${k}: ${why}`, def.help); }
   for (const [k, g] of Object.entries(def.grammar ?? {})) if (v[k] !== undefined && g === "shape") { const why = shapeError(v[k]);
     if (why) refuse("shape", `${at}.${k}: ${why}`, "PHYSICS §3.1: a box [[min], [max]] or {type: sphere|capsule|cylinder|box|convex|mesh|compound, …}; the authority stamps it from the model"); }
   for (const [k, r] of Object.entries(def.ranges ?? {})) { const x = v[k]; if (x === undefined) continue;

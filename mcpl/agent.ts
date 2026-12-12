@@ -2,6 +2,7 @@ import { bodyOf } from "../shared/components.js";
 import { CLASSES } from "../shared/protocol/consent.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
 import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt } from "../shared/sockbody.js";
+import { applyStateFrame } from "../shared/video.js";
 import { r3 } from "../shared/protocol/round.js";
 import { BodyStateReader, type BodyObservation } from "./body-state.ts";
 import { mentionRegexFor } from "./mention.ts";
@@ -698,6 +699,9 @@ export class WorldAgent {
             break;
           case "pose":
             this.senses.notePose(msg.id, msg.pose);
+            break;
+          case "video-state":
+            applyStateFrame(msg as { states?: unknown[] });
             break;
           case "clock":
             this.noteServerTime((msg as { t?: unknown }).t);
