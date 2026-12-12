@@ -9,12 +9,13 @@
 import { launchCdp } from './cdp-pw.mjs';
 import { suite } from '../gate/suite.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
+import { GPU_LOST_WHY, lostVerdict, lostOptional } from './gpu-noise.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // vrMicChoice: the pre-VR mic step (client/lib/xr/vrmic.js) would stop every visor-clicking probe, so pages from the
-// returned page() start as a browser that answered "not now" (browser.newContext() pages don't); test/client/vrmic-probe.mjs
+// returned page() and browser.newContext() start as a browser that answered "not now"; test/client/vrmic-probe.mjs
 // passes null to drive it
 /** One Chromium (SFU_TEST_CHROME, else chrome.ts findChrome). `mic: true` adds the fake-media flags (and mic permission). */
 export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null } = {}) {
@@ -27,20 +28,48 @@ export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: 
   const vp = (process.env.BOOT_CHECK_VIEWPORT || '').match(/^(\d+)x(\d+)$/);
   const viewport = vp ? { width: +vp[1], height: +vp[2] } : asked;
   // touch is a precondition: the dock leaves the left edge only when body has class 'touch'. BOOT_CHECK_TOUCH=1 turns it on.
-  const page = () => b.page({ viewport, touch: process.env.BOOT_CHECK_TOUCH === '1', permissions: mic ? ['microphone'] : [],
-    initScripts: [
-      // a lost context stays lost: headless software GL loses the page's WebGL context minutes in; seeded at gpulost.js's own stop rule, it stays
-      [() => { try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now() - 1000, Date.now() - 500])); } catch { /* opaque origin */ } }],
-      ...(vrMicChoice ? [[(v) => { try { if (!localStorage.getItem('ew-vr-mic-choice')) localStorage.setItem('ew-vr-mic-choice', v); } catch { /* opaque origin */ } }, vrMicChoice]] : [])] });
-  return { browser: b, page, close: () => b.close() };
+  const seeds = [
+    // a lost context stays lost: headless software GL loses the page's WebGL context minutes in, and windows-latest's WebGPU
+    // device ~0.4 s after boot; seeded at gpulost.js's own stop rule, the page stays (a reload would start a probe's state over)
+    [() => { try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now() - 1000, Date.now() - 500])); } catch { /* opaque origin */ } }],
+    ...(vrMicChoice ? [[(v) => { try { if (!localStorage.getItem('ew-vr-mic-choice')) localStorage.setItem('ew-vr-mic-choice', v); } catch { /* opaque origin */ } }, vrMicChoice]] : [])];
+  const page = () => b.page({ viewport, touch: process.env.BOOT_CHECK_TOUCH === '1', permissions: mic ? ['microphone'] : [], initScripts: seeds });
+  // a context the probe shapes itself (viewport, UA, touch) carries the same seeds, ahead of its own init scripts
+  const newContext = async (o) => { const ctx = await b.newContext(o); for (const [fn, arg] of seeds) await ctx.addInitScript(fn, arg); return ctx; };
+  return { browser: { ...b, newContext }, page, close: () => b.close() };
 }
 
 export { ownedWorld, proveOwned } from './owned-world.mjs';
 
-/** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt. */
+/** A lost device opens capnotice's urgent 'Graphics lost again' notice by itself (gpu-stop, capnotice.js ESSENTIAL), over
+ *  whatever lies under #stpop; windows-latest loses every full client's device. A probe that reads layout folds it as a
+ *  user would, a real click on its 'got it' (the chip stays). Resolves true if it was open and is now folded; any other
+ *  open popover is left alone. */
+export async function foldGpuStop(pg) {
+  const at = await pg.evaluate(() => { const p = document.getElementById('stpop');
+    if (!p || p.hidden || !document.getElementById('stchip-gpu-stop') || !/^Graphics lost again/.test(p.textContent)) return null;
+    const b = [...p.querySelectorAll('button')].find((x) => x.textContent === 'got it'); if (!b) return null;
+    const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  if (!at) return false;
+  await pg.mouse.click(at.x, at.y);
+  return tryUntil('the graphics-lost notice folds', () => pg.evaluate(() => document.getElementById('stpop')?.hidden === true), { ms: 3000 }).then((v) => !!v, () => false);
+}
+
+/** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt.
+ *  `lost(name, ok, extra, gone)`: a row a lost graphics device takes away (windows-latest's headless WebGPU drops the
+ *  device ~0.4 s after boot). It is red as any row, unless it failed AND `gone()` says so (lostVerdict, gpu-noise.ts):
+ *  `gone` names the row's missing precondition and asks the page (`async () => gpu === null && await askGpuGone(…)`).
+ *  Then n/a, never a pass, with an OPTIONAL line run.ts lists, and done() names how many. No OS test. */
 export function checker() {
   const S = suite('probe');
-  return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), done: (note = '') => S.done(note) };
+  let lostRows = 0;
+  const lost = async (name, ok, extra, gone) => {
+    if ((await lostVerdict(ok, gone)) !== 'n/a') return S.check(name, ok, extra);
+    lostRows++; S.na(name, `${GPU_LOST_WHY}: ${String(extra ?? '').slice(0, 200)}`);
+    console.log(lostOptional(process.argv[1] ?? 'probe', name, `${GPU_LOST_WHY}: ${String(extra ?? '').slice(0, 200)}`));
+  };
+  return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), lost,
+    done: (note = '') => S.done(`${lostRows ? ` (${lostRows} not checked: ${GPU_LOST_WHY})` : ''}${note}`) };
 }
 
 /** A probe's `[origin]` argument: the first http(s) URL on argv, else null (any other bare word, such as --only's value, is not one). */

@@ -15,25 +15,29 @@
 //   THE FAVICON: <link rel="icon"> at 32×32 and 16×16 carrying the 32/16 masters; /favicon.ico is the 32.
 // --shots writes 20-splash-p0/21-splash-p50/22-splash-p100 and 23-hud-mark-and-favicon.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
+import { tryUntil, pause } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { mkdirSync } from 'node:fs';
 
 const { check, done } = checker();
+let gpuNote = '';
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 const D = 88 - 8 + 0.5;   // boot.js PEG_D: the arc TIP (x 88) clears the sphere's leftmost x (8)
 const ease = (p) => { const k = 0.35; return (1 - k) * p + k * (1 - Math.pow(1 - p, 3)); };
 const HUD24 = [
   'M4.675 3 L19 3 L19 9 L16 9 L16 6 L1.780 6 A11 11 0 0 1 4.675 3 Z',
   'M1.780 18 L16 18 L16 15 L19 15 L19 21 L4.675 21 A11 11 0 0 1 1.780 18 Z',
-  'M6.919 11 L21.954 11 A11 11 0 0 1 21.954 13 L6.919 13 A4.202 4.202 0 0 1 6.919 11 Z',
+  // the peg scaled from the big master, as thick as the arms (owner's notes, 2c728b40e, 10-01): no longer the whole-pixel 2-unit peg
+  'M7.080 10.488 L21.896 10.488 A11 11 0 0 1 21.896 13.512 L7.080 13.512 A4.202 4.202 0 0 1 7.080 10.488 Z',
 ];
 const PEG32 = 'M9.335 14 L28.861 14 A14.5 14.5 0 0 1 28.861 18 L9.335 18 A5.539 5.539 0 0 1 9.335 14 Z';
 const FRAME16 = 'M3.894 2 L13 2 L13 14 L3.894 14 A7 7 0 0 1 1.755 12 L11 12 L11 4 L1.755 4 A7 7 0 0 1 3.894 2 Z';
 
-const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
-const { browser, close } = await launchBrowser();
+// worlds: the page joins `logo`, and joining never founds a world (an unfounded one stays on the splash: refusedjoin)
+const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' }, worlds: ['logo'] });
+// Windows: windows-latest gives a page no WebGL 2, so the real boot needs WebGPU (#447 moves this into launchBrowser)
+const { browser, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 
 // the peg's state as the browser resolves it: the translation x of its computed transform (null = none),
 // whether its group is clipped, and the frame's own transforms (must stay none)
@@ -46,6 +50,8 @@ const pegState = (pg) => pg.evaluate(() => {
   return { tx, clip: peg.parentNode.getAttribute('clip-path'), frames, bar: document.querySelector('#splash .sp-bar-fill')?.style.width };
 });
 const near = (a, b, eps = 0.05) => a !== null && Math.abs(a - b) < eps;
+// the peg's state once `ok` holds of it (paint() runs on boot.js's own frame), else the last state read: the row judges it
+const pegWhen = async (pg, what, ok) => { let last = null; await tryUntil(what, async () => ok(last = await pegState(pg))); return last; };
 
 try {
   // ------------------------------------------------------------ the splash, driven
@@ -58,31 +64,25 @@ try {
     const errs = []; pg.on('pageerror', (e) => errs.push(e.message));
     await pg.goto(`${world.origin}/?world=logo&name=logo&key=${world.key}&lite=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await pg.evaluate(() => { globalThis.__ewEngineUp = true; });   // the watchdog is not the subject
-    await sleep(300);
-    const s0 = await pegState(pg);
+    const s0 = await pegState(pg);   // the static markup: nothing has moved it
     check('splash p=0, before boot.js (the static markup, read after domcontentloaded): the peg is off to the left by the full travel D, clipped to the sphere',
       s0 && near(s0.tx, -D) && s0.clip === 'url(#sp-sphere)', JSON.stringify(s0));
     check('splash: the frame never moves', s0 && s0.frames.length === 2 && s0.frames.every((t) => t === 'none'), JSON.stringify(s0));
     await pg.evaluate(async () => { const b = await import('/lib/boot.js'); globalThis.__boot = b; b.initBoot({ world: 'a world', name: 'you' }); });
     // initBoot marks the engine phase (weight 14 of 100); paint() follows it
-    await sleep(500);
-    const sEng = await pegState(pg);
+    const sEng = await pegWhen(pg, 'paint() places the peg for the engine phase', (s) => s && near(s.tx, -D * (1 - ease(0.14))));
     check('splash: initBoot\'s engine phase (p=0.14) moves the peg by paint(), to −D·(1−ease(.14))',
       sEng && near(sEng.tx, -D * (1 - ease(0.14))) && sEng.clip === 'url(#sp-sphere)', JSON.stringify(sEng));
     // p0 shot: the peg at the start of its travel, with the splash's live furniture (rays, tips) running
-    await pg.evaluate(() => globalThis.__boot.paintPeg(0));
-    await sleep(500);
-    if (shotDir) await pg.screenshot({ path: `${shotDir}/20-splash-p0.png` });
+    if (shotDir) { await pg.evaluate(() => globalThis.__boot.paintPeg(0)); await pause('the shot: the splash furniture runs a moment', 500); await pg.screenshot({ path: `${shotDir}/20-splash-p0.png` }); }
     // p = .5 through the real phases: engine 14 + connect 6 + world .75×40 = 50
     await pg.evaluate(() => { const b = globalThis.__boot; b.markPhase('connect', 1); b.markPhase('world', 0.75); });
-    await sleep(500);
-    const s5 = await pegState(pg);
+    const s5 = await pegWhen(pg, 'the peg at p=0.5', (s) => s && near(s.tx, -D * (1 - ease(0.5))) && s.bar === '50%');
     check('splash p=0.5 (phases engine+connect+¾ world): the peg at −D·(1−ease(.5)), still clipped',
       s5 && near(s5.tx, -D * (1 - ease(0.5))) && s5.clip === 'url(#sp-sphere)' && s5.bar === '50%', JSON.stringify(s5));
     if (shotDir) await pg.screenshot({ path: `${shotDir}/21-splash-p50.png` });
     await pg.evaluate(() => { const b = globalThis.__boot; b.markPhase('world', 1); b.markPhase('body', 1); });
-    await sleep(700);
-    const s1 = await pegState(pg);
+    const s1 = await pegWhen(pg, 'the still mark at p=1', (s) => s && s.tx === null && s.clip === null);
     check('splash p=1: the peg has NO transform and NO clip — the still mark', s1 && s1.tx === null && s1.clip === null, JSON.stringify(s1));
     if (shotDir) await pg.screenshot({ path: `${shotDir}/22-splash-p100.png` });
     check('splash drive: no page errors', errs.length === 0, errs.join(' | '));
@@ -124,7 +124,7 @@ try {
         }
         document.body.appendChild(d);
       }, icons);
-      await sleep(400);
+      await pause('the shot: the favicon images decode', 400);
       await pg.screenshot({ path: `${shotDir}/23-hud-mark-and-favicon.png`, clip: { x: 0, y: 0, width: 760, height: 90 } });
     }
     await ctx.close();
@@ -146,8 +146,7 @@ try {
     const errs = []; pg.on('pageerror', (e) => errs.push(e.message));
     await pg.goto(`${world.origin}/?world=logo&name=logoboot&key=${world.key}&lite=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 120000 });
-    await sleep(1000);
-    const seen = await pg.evaluate(() => globalThis.__pegSeen);
+    const seen = await pg.evaluate(() => globalThis.__pegSeen);   // the observer recorded every paint synchronously
     const xs = seen.map((t) => { const m = /translateX\((-?[\d.]+)px\)/.exec(t); return m ? +m[1] : (t === '' ? 0 : NaN); });
     check('real boot: paint() moves the peg as progress arrives (a position strictly between the ends is painted)',
       xs.some((x) => x > -D + 0.5 && x < -0.5), JSON.stringify(seen));
@@ -155,10 +154,12 @@ try {
       xs.every((x, i) => i === 0 || x >= xs[i - 1] - 1e-6), JSON.stringify(xs));
     const end = await pegState(pg);
     check('real boot: after finishBoot the mark is the still mark (no transform, no clip)', end && end.tx === null && end.clip === null, JSON.stringify(end));
-    check('real boot: no page errors', errs.length === 0, errs.join(' | '));
+    // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
+    const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
+    check('real boot: no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
     await ctx.close();
   }
 } finally {
   await close(); await world.close();
 }
-done();
+done(gpuNote);

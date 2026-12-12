@@ -3,7 +3,7 @@
 // (`Invalid value used as weak map key`), leaving the renderer with xr.enabled off. A real runtime never
 // returns null, so the wrapper installs at sessionstart only when the base layer's framebuffer really is null,
 // and answers with the default framebuffer's draw-buffer state ([BACK]). Tests: test/client/xr-nullfb-test.mjs,
-// xr-render-errors-probe.mjs. Revisit at every three bump: if drawBuffers stops keying on the framebuffer, delete this.
+// xr-session-probe.mjs (rows R). Revisit at every three bump: if drawBuffers stops keying on the framebuffer, delete this.
 export function tolerateNullXRFramebuffer(renderer) {
   const state = renderer?.backend?.isWebGLBackend ? renderer.backend.state : null;
   const xr = renderer?.xr;

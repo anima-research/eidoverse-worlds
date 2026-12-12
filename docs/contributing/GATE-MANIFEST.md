@@ -276,6 +276,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | held-pose-parity | main | `test/client/held-pose-parity-test.ts` | EIDOVERSE_DIR | 3 s | 180 s |
 | pose-handler | main | `test/server/pose-handler-test.ts` | bun | 0.2 s | 180 s |
 | plateanchor | main | `test/client/plateanchor-test.ts` | bun | 0.3 s | 180 s |
+| platecard | main | `test/client/platecard-test.ts` | bun | 0.3 s | 180 s |
 | flight | main | `test/client/flight-test.ts` | bun | 0.5 s | 180 s |
 | firstperson-plate | main | `test/client/firstperson-plate-test.ts` | bun | 0.5 s | 180 s |
 | typing-pill | main | `test/client/typing-pill-test.ts` | bun | 0.4 s | 180 s |
@@ -727,6 +728,21 @@ doesn't pay for its time (nissa, 2026-12-02).
 | xr-eye-binding | browser | `test/client/xr-eye-binding-probe.mjs` | Chromium | 2 s | 180 s |
 | htmlmesh-pick | browser | `test/client/htmlmesh-pick-probe.mjs` | Chromium | 3 s | 180 s |
 | xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
+| xr-session | browser | `test/client/xr-session-probe.mjs` | Chromium | 26 s | 180 s |
+| xr-mirror | browser | `test/client/xr-mirror-probe.mjs` | Chromium | 60 s | 300 s |
+| vrmic | browser | `test/client/vrmic-probe.mjs` | Chromium | 60 s | 300 s |
+| xr-pointer | browser | `test/client/xr-pointer-probe.mjs` | Chromium | 60 s | 300 s |
+| xr-quad-colour | browser | `test/client/xr-quad-colour-probe.mjs` | Chromium | 60 s | 300 s |
+| htmlmesh-wrap | browser | `test/client/htmlmesh-wrap-probe.mjs` | Chromium | 2 s | 180 s |
+| emenu-probe | browser | `test/client/emenu-probe.mjs` | Chromium | 59 s | 295 s |
+| capnotice-probe | browser | `test/client/capnotice-probe.mjs` | Chromium | 59 s | 295 s |
+| boot-check | browser | `test/client/boot-check.mjs` | Chromium | 30 s | 180 s |
+| syncgate-probe | browser | `test/client/syncgate-probe.mjs` | Chromium | 19 s | 180 s |
+| logo-probe | browser | `test/client/logo-probe.mjs` | Chromium | 31 s | 180 s |
+| lite-banner-probe | browser | `test/client/lite-banner-probe.mjs` | Chromium | 44 s | 220 s |
+| snap-at-probe | browser | `test/client/snap-at-probe.mjs` | Chromium | 42 s | 210 s |
+| library-badge-probe | browser | `test/client/library-badge-probe.mjs` | Chromium | 56 s | 280 s |
+| panels-tour-probe | browser | `test/client/panels-tour-probe.mjs` | Chromium | 46 s | 230 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |

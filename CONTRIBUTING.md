@@ -16,9 +16,9 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 - Suites run in lanes (`test/gate/suites.ts`): `CORE` runs first and stops the test gate on a failure, `BROWSER` lists every
   suite that launches a Chromium, and everything else is main. A browser suite missing from `BROWSER` fails preflight.
 - Every test-named file in `test/` (outside `harness/`, `stubs/`, `fixtures/`, `labs/`) or directly in `tools/`,
-  `tools/water/`, `bench/` or `mcpl/` is in the test gate or in `test/gate/ungated.json` with one line why it isn't yet
-  (hygiene's `ungated` rows). Reviewers hold that list to only shrinking (hygiene checks each row, not the count): gate or delete a
-  file to take it off; don't add one to dodge a red.
+  `tools/water/`, `bench/` or `mcpl/` runs in the test gate (hygiene's `ungated` row). There is no list of exceptions: a
+  test that can't be gated is deleted, or, if it is genuinely useful by hand (a GPU check, an operator tool), moved to
+  `test/labs/` and listed in `docs/contributing/LABS.md`.
 - Names: `-test` is a deterministic unit contract; `-check` is a conformance or invariant check (it may boot a server);
   `-probe` drives a real browser or environment and reports evidence; `-mutants` breaks code in a scratch tree and
   expects named rows to go red; `-bench` is an older name for a browser run (`scratchBench`). Older files don't all follow

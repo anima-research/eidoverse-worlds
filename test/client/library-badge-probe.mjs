@@ -3,9 +3,13 @@
 // chip's hover (title) lists every pass with its reason (a card with no chip, e.g. all passes pending, has no such list). Searches broadly so the page renders the server's real catalog, then
 // checks every card against the JSON the route returned for the same query.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
+import { tryUntil, pause } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 const { check, done } = checker();
 const world = await ownedWorld({});
-const { browser, page } = await launchBrowser();
+// Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
+let gpuNote = '';
+const { browser, page } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 try {
   const pg = await page();
   const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
@@ -22,9 +26,11 @@ try {
     { path: 'eidoverse/assets/models/syn-overlay-only.glb', name: 'zz synthetic overlay only', preview: null, rebuildable: false, opt: { ktx2: { state: 'refused', reason: 'encoder failed' }, lod: { state: 'pending', reason: null } } },
     { path: 'store/syn-refused.glb', name: 'zz synthetic refused', preview: null, opt: { min: { state: 'built', reason: null }, ktx2: { state: 'refused', reason: 'encoder failed' }, lod: { state: 'refused', reason: 'not smaller (9 -> 9)' } } },
   ];
+  // the real answer is fetched from here, with the page's own headers (cdp-pw's route has no playwright route.fetch():
+  // a handler that called it threw, the request was never answered, and the page's search hung until the 420 s timeout)
   await pg.route('**/library-models?**', async (route) => {
-    const res = await route.fetch(); const j = await res.json();
-    await route.fulfill({ response: res, body: JSON.stringify([...j, ...SYN]), headers: { ...res.headers(), 'content-type': 'application/json' } });
+    const res = await fetch(route.request().url(), { headers: route.request().headers() }); const j = await res.json();
+    await route.fulfill({ status: res.status, body: JSON.stringify([...j, ...SYN]), contentType: 'application/json' });
   });
   // the ↻ chip's POST is intercepted — the probe must never rebuild anything real — and recorded
   const rebuilds = [];
@@ -34,54 +40,61 @@ try {
   });
   await pg.goto(`${world.origin}/?world=staging&name=badgeprobe&key=${world.key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => globalThis.__ewEngineUp && document.querySelector('#sec-build-tab'), null, { timeout: 60000 });
-  const r = await pg.evaluate(async () => {
-    // the panel's OPENING cards (the starters, before any search) carry status too
-    document.querySelector('#sec-build-tab').click();
-    for (let i = 0; i < 60 && !document.querySelector('#sec-build .grid .card .opt-rank'); i++) await new Promise((res) => setTimeout(res, 100));
-    const opening = [...document.querySelectorAll('#sec-build .grid .card')].map((c) => ({ name: c.querySelector('span')?.textContent, rank: c.querySelector('.opt-rank')?.dataset.rank ?? null }));
-    document.querySelector('#sec-build-tab').click();
-    globalThis.__opening = opening;
-    const Q = 'glb';   // every filename-scored entry matches; store entries match on their manifest names or not at all
-    document.querySelector('#sec-build-tab').click();
-    for (let i = 0; i < 40 && !document.querySelector('#sec-build input[type=search]'); i++) await new Promise((res) => setTimeout(res, 100));
-    const input = document.querySelector('#sec-build input[type=search]');
-    // the empty box: the curated starters, carrying the catalog's rank like any search result (Greptile #207)
+  // the page's own state, waited on from here (no fixed sleeps): `what` names it in a timeout
+  const pw = (what, fn, arg, ms = 6000) => tryUntil(what, () => pg.evaluate(fn, arg), { ms });
+  // the panel's OPENING cards (the starters, before any search) carry status too
+  await pg.evaluate(() => document.querySelector('#sec-build-tab').click());
+  await pw('the opening cards carry a rank pill', () => !!document.querySelector('#sec-build .grid .card .opt-rank'));
+  await pg.evaluate(() => {
+    globalThis.__opening = [...document.querySelectorAll('#sec-build .grid .card')].map((c) => ({ name: c.querySelector('span')?.textContent, rank: c.querySelector('.opt-rank')?.dataset.rank ?? null }));
+    document.querySelector('#sec-build-tab').click(); document.querySelector('#sec-build-tab').click();
+  });
+  await pw('the build search box', () => !!document.querySelector('#sec-build input[type=search]'));
+  // the empty box: the curated starters, carrying the catalog's rank like any search result (Greptile #207)
+  const want0 = await pg.evaluate(async () => {
     const { starterModels } = await import('./lib/edit/catalog.js');
     const stems = starterModels().map((m) => m.path.split('/').pop().replace(/\.glb$/, '').toLowerCase());
     const sj = await (await fetch(`/library-models?q=${encodeURIComponent(stems.join(' '))}`)).json();
-    const want = new Map(starterModels().map((m) => [m.name, sj.find((h) => h.path === m.path)?.perf?.rank ?? null]));
-    const starterRanks = () => [...document.querySelectorAll('#sec-build .grid .card')].map((c) => [c.querySelector('span')?.textContent, c.querySelector('.opt-rank')?.dataset.rank ?? null]);
-    for (let i = 0; i < 40 && starterRanks().filter(([, rk]) => rk != null).length < [...want.values()].filter((v) => v != null).length; i++) await new Promise((res) => setTimeout(res, 100));
-    const starters = { got: starterRanks(), want: [...want] };
+    return starterModels().map((m) => [m.name, sj.find((h) => h.path === m.path)?.perf?.rank ?? null]);
+  });
+  const starterRanks = () => pg.evaluate(() => [...document.querySelectorAll('#sec-build .grid .card')].map((c) => [c.querySelector('span')?.textContent, c.querySelector('.opt-rank')?.dataset.rank ?? null]));
+  const rated0 = want0.filter(([, v]) => v != null).length;
+  await tryUntil('every rated starter shows its rank', async () => (await starterRanks()).filter(([, rk]) => rk != null).length >= rated0, { ms: 6000 });
+  const starters = { got: await starterRanks(), want: want0 };
+  const Q = 'glb';   // every filename-scored entry matches; store entries match on their manifest names or not at all
+  const json = await pg.evaluate(async (Q) => { const input = document.querySelector('#sec-build input[type=search]');
     input.value = Q; input.dispatchEvent(new Event('input'));
-    const json = await (await fetch(`/library-models?q=${Q}`)).json();
-    for (let i = 0; i < 60 && document.querySelectorAll('#sec-build .grid .card').length < json.length; i++) await new Promise((res) => setTimeout(res, 100));
-    const cards = [...document.querySelectorAll('#sec-build .grid .card')].map((c) => ({ name: c.querySelector('span')?.textContent, cardTitle: c.title,
+    return (await fetch(`/library-models?q=${Q}`)).json(); }, Q);
+  await pw('the search paints a card for every entry', (n) => document.querySelectorAll('#sec-build .grid .card').length >= n, json.length);
+  const cards = await pg.evaluate(() => [...document.querySelectorAll('#sec-build .grid .card')].map((c) => ({ name: c.querySelector('span')?.textContent, cardTitle: c.title,
       // tooltips live on the pill (perf + status) and the chips (status) — the hover text is theirs, not the card's
       title: [c.querySelector('.opt-rank')?.title, ...[...c.querySelectorAll('.opt-chip')].map((x) => x.title)].filter(Boolean).join('\n'), chip: [...c.querySelectorAll('.opt-chip')].map((x) => x.textContent).join('') || null,
       rank: c.querySelector('.opt-rank')?.dataset.rank ?? null,
       // measured against the PICTURE: the row sits on the image's bottom-right, clear of its top label strip and the name
       box: (() => { const im = c.querySelector('.pv img, .pv > div')?.getBoundingClientRect(), row = c.querySelector('.opt-row')?.getBoundingClientRect();
         return row && im ? { bottom: +(im.bottom - row.bottom).toFixed(1), right: +(im.right - row.right).toFixed(1), topHalf: row.top < im.top + im.height / 2, below: row.bottom > im.bottom } : null; })(),
-      gaps: (() => { const els = [...c.querySelectorAll('.opt-row > *')].map((e) => e.getBoundingClientRect()); return els.slice(1).map((e, i) => +(e.left - els[i].right).toFixed(1)); })() }));
-    // ↻ on the stale synthetic card: its own click must never reach the card (the card's click holds a placement ghost)
+      gaps: (() => { const els = [...c.querySelectorAll('.opt-row > *')].map((e) => e.getBoundingClientRect()); return els.slice(1).map((e, i) => +(e.left - els[i].right).toFixed(1)); })() })));
+  // ↻ on the stale synthetic card: its own click must never reach the card (the card's click holds a placement ghost)
+  await pg.evaluate(() => {
     const stale = [...document.querySelectorAll('#sec-build .grid .card')].find((c) => c.querySelector('span')?.textContent === 'zz synthetic stale');
+    globalThis.__reb = { cardClicked: 0, toasts: [], chip: stale?.querySelector('.opt-rebuild') ?? null };
+    if (stale) stale.onclick = () => { globalThis.__reb.cardClicked++; };
+    globalThis.__reb.mo = new MutationObserver(() => { for (const t of document.querySelectorAll('.toast, #toast, [class*=toast]')) globalThis.__reb.toasts.push(t.textContent); });
+    globalThis.__reb.mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+    globalThis.__reb.chip?.click();
+  });
+  // the chip says … while it asks, then ↻ again; the toast that says what is rebuilding is the thing waited for
+  await pw('↻ comes back and a toast says what is rebuilding', () => globalThis.__reb.chip?.textContent === '↻' && globalThis.__reb.toasts.some((t) => /rebuild/.test(t)), undefined, 5000);
+  const reb = await pg.evaluate(async () => {
+    const { chip, toasts, cardClicked } = globalThis.__reb; globalThis.__reb.mo.disconnect();
     const plain = [...document.querySelectorAll('#sec-build .grid .card')].find((c) => !c.querySelector('.opt-chip') && c.querySelector('.opt-rebuild'));
-    let cardClicked = 0; if (stale) stale.onclick = () => { cardClicked++; };
-    const chip = stale?.querySelector('.opt-rebuild');
-    const toasts = [];
-    const mo = new MutationObserver(() => { for (const t of document.querySelectorAll('.toast, #toast, [class*=toast]')) toasts.push(t.textContent); });
-    mo.observe(document.body, { childList: true, subtree: true, characterData: true });
-    chip?.click();
-    for (let i = 0; i < 30 && chip?.textContent !== '↻'; i++) await new Promise((res) => setTimeout(res, 100));
-    await new Promise((res) => setTimeout(res, 300)); mo.disconnect();
     const { CONFIG } = await import('./lib/base.js');
-    const reb = { present: !!chip, cardClicked, staleOpacity: chip?.style.opacity, plainOpacity: plain?.querySelector('.opt-rebuild')?.style.opacity,
+    return { present: !!chip, cardClicked, staleOpacity: chip?.style.opacity, plainOpacity: plain?.querySelector('.opt-rebuild')?.style.opacity,
       everyCard: [...document.querySelectorAll('#sec-build .grid .card')].every((c) => !!c.querySelector('.opt-rebuild') !== (c.querySelector('span')?.textContent === 'zz synthetic overlay only')),
       overlayHasNone: (() => { const c = [...document.querySelectorAll('#sec-build .grid .card')].find((c) => c.querySelector('span')?.textContent === 'zz synthetic overlay only'); return !!c && !c.querySelector('.opt-rebuild'); })(),
       token: CONFIG.token ?? '', tip: chip?.title ?? null, toast: toasts.find((t) => /rebuild/.test(t)) ?? null, after: chip?.textContent };
-    return { json, cards, reb, starters, opening: globalThis.__opening };
   });
+  const r = { json, cards, reb, starters, opening: await pg.evaluate(() => globalThis.__opening) };
   // by INDEX, not name: display names truncate at 48 chars and two library files share one (paint keeps order)
   let mism = [];
   const counts = { warn: 0, lod: 0, none: 0 };
@@ -115,12 +128,14 @@ try {
   // ONE tooltip at a time: card → its ↻ chip with the real mouse. While the chip's house tip shows, the card must hold no
   // native title (else Chrome paints it beside ours — owner, 09-24 22:29); after leaving, both titles are back.
   const cardSel = '#sec-build .grid .card:nth-child(1)';
-  await pg.hover(cardSel, { position: { x: 20, y: 20 } }); await pg.waitForTimeout(600);
-  await pg.hover(`${cardSel} .opt-rebuild`); await pg.waitForTimeout(700);
-  const onChip = await pg.evaluate((sel) => ({ cardTitle: document.querySelector(sel).getAttribute('title'),
-    tip: document.querySelector('#tipchip.show')?.textContent ?? null }), cardSel);
-  await pg.mouse.move(5, 5); await pg.waitForTimeout(300);
-  const after = await pg.evaluate((sel) => ({ cardTitle: document.querySelector(sel).getAttribute('title'), chipTitle: document.querySelector(`${sel} .opt-rebuild`).getAttribute('title') }), cardSel);
+  await pg.hover(cardSel, { position: { x: 20, y: 20 } });
+  await pg.hover(`${cardSel} .opt-rebuild`);
+  // read the moment the chip's house tip is up (its dwell, then the paint)
+  const chipTip = (sel) => pg.evaluate((sel) => ({ cardTitle: document.querySelector(sel).getAttribute('title'), tip: document.querySelector('#tipchip.show')?.textContent ?? null }), sel);
+  const onChip = (await tryUntil('the ↻ chip\'s tip shows', async () => { const o = await chipTip(cardSel); return o.tip ? o : null; }, { ms: 5000 })) ?? await chipTip(cardSel);
+  await pg.mouse.move(5, 5);
+  const titles = (sel) => pg.evaluate((sel) => ({ cardTitle: document.querySelector(sel).getAttribute('title'), chipTitle: document.querySelector(`${sel} .opt-rebuild`).getAttribute('title') }), sel);
+  const after = (await tryUntil('both titles come back', async () => { const o = await titles(cardSel); return o.cardTitle ? o : null; }, { ms: 3000 })) ?? await titles(cardSel);
   console.log('   tooltip handoff:', JSON.stringify({ onChip, after }));
   check('hovering the ↻ chip shows ONLY its tip (the card holds no native title meanwhile)', onChip.cardTitle === null && /^rebuild GPU textures/.test(onChip.tip ?? ''), onChip);
   check('…and both titles come back on leave', !!after.cardTitle && /^rebuild/.test(after.chipTitle ?? ''), after);
@@ -131,11 +146,13 @@ try {
     const card = await pg.evaluateHandle((s) => [...document.querySelectorAll('#sec-build .grid .card')].find((c) => c.querySelector(s)), sel);
     const el = await card.asElement()?.$(sel);
     if (!el) { chipClicks[sel] = 'absent'; continue; }
-    await el.click(); await pg.waitForTimeout(400);
+    await el.click(); await pause('a placement the click started would be up by now (the control below: the card body starts one)', 400);
     chipClicks[sel] = await pg.evaluate(async () => { const b = await import('./lib/edit/build.js'); const g = b.hasGhost(); b.cancelGhost(); return g; });
   }
   const focusAfterClick = await pg.evaluate(() => document.activeElement?.className ?? '');
-  const bodyClick = await pg.evaluate(async () => { const c = document.querySelector('#sec-build .grid .card'); c.querySelector('span').click(); await new Promise((r) => setTimeout(r, 1500)); const b = await import('./lib/edit/build.js'); const g = b.hasGhost(); b.cancelGhost(); return g; });
+  await pg.evaluate(() => document.querySelector('#sec-build .grid .card span').click());
+  const bodyClick = !!(await pw('a click on the card body starts a placement', async () => (await import('./lib/edit/build.js')).hasGhost(), undefined, 15000));
+  await pg.evaluate(async () => (await import('./lib/edit/build.js')).cancelGhost());
   console.log('   chip clicks → ghost?', JSON.stringify(chipClicks), '| card body → ghost?', bodyClick);
   check('a real click on the pill, a LOD/⚠ chip, or ↻ never starts a placement', Object.values(chipClicks).every((v) => v === false), chipClicks);
   check('…while a click on the card itself still does (the control)', bodyClick === true, bodyClick);
@@ -146,11 +163,16 @@ try {
     const chipSel = '.opt-rebuild';
     const card = await pg.evaluateHandle((s) => [...document.querySelectorAll('#sec-build .grid .card')].find((c) => c.querySelector(s)), chipSel);
     // the card-body control above held a ghost, which collapses the panels: open the Build panel again
-    await pg.evaluate(async () => { if (!document.querySelector('#sec-build .grid .card .opt-rebuild')?.offsetParent) document.querySelector('#sec-build-tab').click();
-      for (let i = 0; i < 40 && !document.querySelector('#sec-build .grid .card .opt-rebuild')?.offsetParent; i++) await new Promise((r) => setTimeout(r, 100)); });
+    await pg.evaluate(() => { if (!document.querySelector('#sec-build .grid .card .opt-rebuild')?.offsetParent) document.querySelector('#sec-build-tab').click(); });
+    await pw('the Build panel is open again', () => !!document.querySelector('#sec-build .grid .card .opt-rebuild')?.offsetParent);
+    await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));   // laid out before the hit test
     const el = await card.asElement()?.$(chipSel);
     if (el) {
       // the HIT area, measured the way a pointer finds it: the extent around the drawn chip that still lands on the chip
+      // in the middle of the panel's scroller first: a chip at the scroller's edge is clipped by it, and the measure then
+      // read the drawn 18×12 chip alone (12-06, a red that came and went with where the grid was scrolled)
+      await el.evaluate((c) => c.scrollIntoView({ block: 'center', inline: 'center' }));
+      await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       kb.size = await el.evaluate((c) => {
         const r = c.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
         const onChip = (x, y) => c.contains(document.elementFromPoint(x, y));
@@ -160,13 +182,16 @@ try {
         while (t < 30 && onChip(cx, r.top - t - 1)) t++;
         while (b < 30 && onChip(cx, r.bottom + b)) b++;
         const left = document.elementFromPoint(r.left - l - 1, cy);
-        return [Math.round(r.width + l + rt), Math.round(r.height + t + b), left?.className ?? ''];
+        const ctr = document.elementFromPoint(cx, cy);   // named in a red: what owns the chip's own centre
+        return [Math.round(r.width + l + rt), Math.round(r.height + t + b), left?.className ?? '', c.contains(ctr) ? 'centre on the chip' : `centre on ${ctr?.tagName}.${ctr?.className}#${ctr?.id}`];
       });
       for (const key of ['Enter', ' ']) {
         const n0 = rebuilds.length;
         await el.focus();
         kb[`focused:${key}`] = await pg.evaluate(() => document.activeElement?.classList.contains('opt-rebuild'));
-        await pg.keyboard.press(key === ' ' ? 'Space' : key); await pg.waitForTimeout(1200);
+        await pg.keyboard.press(key === ' ' ? 'Space' : key);
+        await tryUntil(`${key === ' ' ? 'Space' : key} sends a rebuild`, () => rebuilds.length > n0, { ms: 5000 });
+        await pause('a second rebuild or a placement from the same key would be on its way by now', 300);
         kb[`posts:${key}`] = rebuilds.length - n0;
         kb[`ghost:${key}`] = await pg.evaluate(async () => { const b = await import('./lib/edit/build.js'); const g = b.hasGhost(); b.cancelGhost(); return g; });
       }
@@ -187,7 +212,9 @@ try {
   console.log('   opening cards:', JSON.stringify(r.opening));
   check('the OPENING (starter) cards carry the rank pill too', r.opening.length >= 6 && r.opening.every((c) => c.rank != null), r.opening);
   check('card tooltip = just the model name; the numbers are on the pill', r.cards.every((c) => c.cardTitle && !/perf|tris|GPU textures/.test(c.cardTitle)), r.cards.slice(0, 2).map((c) => c.cardTitle));
-  check('no page errors', errs.length === 0, errs.slice(0, 2).join(' | ') || 'none');
+  // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
+  check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 2) }));
 } catch (e) { check('probe ran', false, String(e).slice(0, 300)); }
 finally { await browser.close(); await world.close(); }
-done();
+done(gpuNote);

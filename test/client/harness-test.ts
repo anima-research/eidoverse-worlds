@@ -264,6 +264,12 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
     await row('cdp-pw: unroute stops a route, and the request reaches the server again', async () => {
       await pg.route('**/r.txt', (r: any) => r.fulfill({ body: 'routed' })); const a = await get();
       await pg.unroute('**/r.txt'); const z = await get(); return [a === 'routed' && z === 'server', { a, z }]; });
+    await row('cdp-pw: a route\'s request().headers() are the request\'s, names lower-cased as playwright (library-badge-probe reads the rebuild\'s Authorization)', async () => {
+      let h: any = null;
+      await pg.route('**/h.txt', (r: any) => { h = r.request().headers(); return r.fulfill({ body: 'ok' }); });
+      // bounded: a route whose handler throws never answers (library-badge-probe's 420 s)
+      await pg.evaluate(() => fetch('/h.txt', { method: 'POST', headers: { Authorization: 'Bearer sentinel', 'X-Probe': 'Two' }, signal: AbortSignal.timeout(5000) }).then((r) => r.text(), () => 'timed out'));
+      await pg.unroute('**/h.txt'); return [h?.authorization === 'Bearer sentinel' && h?.['x-probe'] === 'Two' && !('Authorization' in (h ?? {})), h]; });
     await row('cdp-pw: waitForFunction ends at its timeout when the page\'s promise never settles', async () => {
       const t0 = performance.now(); let threw = false;
       try { await pg.waitForFunction(() => new Promise(() => {}), null, { timeout: 1500 }); } catch { threw = true; }
@@ -418,6 +424,39 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
       const okv = Object.is(bare.negZero, -0) && Number.isNaN(bare.nan) && bare.inf === Infinity && bare.big === 2n ** 70n && Object.is(viaHandle.negZero, -0) && viaHandle.big === 5n;
       return [okv, { bare: Object.fromEntries(Object.entries(bare).map(([k, v]) => [k, Object.is(v, -0) ? '-0' : String(v)])), viaHandle: Object.fromEntries(Object.entries(viaHandle).map(([k, v]) => [k, Object.is(v, -0) ? '-0' : String(v)])) }]; });
   } finally { await b.close(); srv.stop(true); }
+}
+{ // launchBrowser's seeds reach every page a probe opens: page() and a context the probe shapes itself (viewport, UA,
+  // touch). Without them a loss reloads the page (gpulost.js) and starts the probe's state over (Neon #453 r1: four HUD
+  // probes' newContext pages had none). Judged by gpulost.js's own rule: the first real loss stops, never reloads.
+  const { launchBrowser } = await import('../harness/probe-harness.mjs');
+  const { gpuLostAction } = await import('../../client/lib/render/gpulost.js');
+  const srv = Bun.serve({ port: 0, fetch: () => new Response('<link rel="icon" href="data:,">', { headers: { 'content-type': 'text/html' } }) });
+  const { browser, page, close } = await launchBrowser();
+  const seeded = async (pg: any) => { await pg.goto(`http://127.0.0.1:${srv.port}/`);
+    const s = await pg.evaluate(() => ({ lost: sessionStorage.getItem('ew-gpu-lost'), mic: localStorage.getItem('ew-vr-mic-choice') }));
+    let recent: unknown = null; try { recent = JSON.parse(s.lost ?? 'null'); } catch { /* not a list: red below */ }
+    return { ...s, reload: Array.isArray(recent) ? gpuLostAction(Date.now(), recent).reload : 'no list' }; };
+  let got: any = null;
+  try { got = { page: await seeded(await page()), ctx: await seeded(await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()) }; }
+  catch (e) { got = { threw: String(e) }; } finally { await close(); srv.stop(true); }
+  check("probe-harness: page() and browser.newContext() pages both start at gpulost.js's stop rule (a loss never reloads) and with the VR mic answered",
+    !!got?.page && !!got?.ctx && [got.page, got.ctx].every((x: any) => x.reload === false && x.mic === 'later'), JSON.stringify(got));
+}
+{ // asking a page whether its GPU is gone changes nothing in it: on a page that never loaded core.js (a lite page, a boot
+  // that died) the question must not start a renderer (Neon #453 r3: an import('/lib/core.js') in the question did). Here
+  // core.js is a stub that marks the page booted if anything loads it
+  const { askGpuGone } = await import('../harness/gpu-noise.ts');
+  const { launchCdp } = await import('../harness/cdp-pw.mjs');
+  const srv = Bun.serve({ port: 0, fetch: (r) => new URL(r.url).pathname === '/lib/core.js'
+    ? new Response("globalThis._r = { booted: true }; document.body.prepend(document.createElement('canvas'));", { headers: { 'content-type': 'text/javascript' } })
+    : new Response('<link rel="icon" href="data:,"><body></body>', { headers: { 'content-type': 'text/html' } }) });
+  const b = await launchCdp(); let got: any = null;
+  try { const pg = await b.page(); await pg.goto(`http://127.0.0.1:${srv.port}/`);
+    const gone = await askGpuGone((x: string) => pg.evaluate(x));
+    got = { gone, ...(await pg.evaluate(() => ({ r: !!(globalThis as any)._r, canvases: document.querySelectorAll('canvas').length }))) }; }
+  catch (e) { got = { threw: String(e) }; } finally { await b.close(); srv.stop(true); }
+  check("gpu-noise: asking a page that never loaded core.js whether its GPU is gone loads nothing (no _r, no canvas) and says not gone",
+    got?.gone === false && got?.r === false && got?.canvases === 0, JSON.stringify(got));
 }
 console.log(`${tally.passed} passed, ${tally.failed} failed${tally.nas ? `, ${tally.nas} not applicable` : ''}`);
 process.exit(tally.failed ? 1 : 0);

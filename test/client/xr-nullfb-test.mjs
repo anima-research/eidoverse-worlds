@@ -1,6 +1,6 @@
 // xr-nullfb-test — client/lib/xr/xr_nullfb.js against a fake renderer: the wrapper installs ONLY for a session whose
 // base layer's framebuffer is null (an emulator), never on hardware (an opaque WebGLFramebuffer) or without a base
-// layer (projection layers), and once however many sessions follow. test/client/xr-render-errors-probe.mjs covers the null
+// layer (projection layers), and once however many sessions follow. test/client/xr-session-probe.mjs (rows R) covers the null
 // branch in a real browser; nothing there can show the hardware branch, which this does.
 //
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-nullfb-test.mjs
