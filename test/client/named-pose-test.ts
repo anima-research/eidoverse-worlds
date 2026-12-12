@@ -222,7 +222,7 @@ async function wirePart() {
       const owner: any = await agent(`headless-${r.name}`);
       owner.bodyBoneNames = ["Hip", "Spine02", "Head", ...WING_BONES];
       owner.loadBodyBones = async () => owner.bodyBoneNames;
-      owner.myRights = { role: "member", fly: false };
+      owner.myRights = { role: "basic", fly: false };
       await r.headless.strike(owner);
       owner.tick();
       await settle(() => sampleOf(peer, owner.name)?.poses?.includes(r.name), `${r.name} headless strike`);
@@ -254,7 +254,7 @@ async function wirePart() {
 }
 
 /** client/main.js's onRestore body (client/lib/player/restore.js restoreMyBody), run against stubs; calls setFolded. */
-// main.js's own call into restoreMyBody is the source row after the restore rows (getup-browser-probe also drives it, but is ungated).
+// main.js's own call into restoreMyBody is the source row after the restore rows (getup-browser-probe also drives it, in a real browser).
 function mainOnRestore() {
   const { restoreMyBody } = require("../../client/lib/player/restore.js");
   return (sample: any, setFolded: (v: boolean) => void) => {
@@ -319,7 +319,8 @@ async function browserOwnerPart() {
   const body = (bones: string[]) => { const scene = new THREE.Group(); for (const n of bones) { const b: any = new THREE.Bone(); b.name = n; scene.add(b); }
     const av: any = { wingsFolded: false, vrm: { scene }, dispose() {}, setUserScale() {}, setPlateY() {} }; bodies.push(av); return av; };
   mock.module(base + "avatar/avatar.js", () => ({ makeAvatar: async () => body(WING_BONES) }));
-  mock.module(base + "avatar/avatar-thumbnail.js", () => ({ contributeThumbnail() {} }));
+  const stamped: any[] = [];   // contributeThumbnail's calls: the avatar rank's stamp at a switch (the call site; avatar-stamp-test holds the stamp)
+  mock.module(base + "avatar/avatar-thumbnail.js", () => ({ contributeThumbnail: (...a: any[]) => { stamped.push(a); } }));
   mock.module(base + "render/materials.js", () => ({ applyOwnBodyShadow: async () => {} }));
   let onSwitch: any = null;   // catalog.js's switch seam, as it is: one handler, mybody.js's
   const catalog = { setMyAvatarPath() {}, wireAvatarSwitch(fn: any) { onSwitch = fn; }, switchAvatar: (p: string, n: string) => onSwitch?.(p, n) };
@@ -330,7 +331,7 @@ async function browserOwnerPart() {
   const mybody: any = await import("../../client/lib/player/mybody.js");
   let owner: any = body(WING_BONES);
   controller.setMeHook(() => owner);
-  controller.setRightsHook(() => ({ role: "member", can: [] }));
+  controller.setRightsHook(() => ({ role: "basic", can: [] }));
   controller.armFlight(WING_BONES, "owner");
   const sent: string[] = [];
   netmod.net.joined = true;
@@ -360,6 +361,9 @@ async function browserOwnerPart() {
     await catalog.switchAvatar("fixtures/other.vrm", "other");
     const swapped = mybody.getMe(); owner = swapped;
     check(`${r.name}: a body swapped in through the switch holds it`, swapped !== first && r.rendered(swapped));
+    if (r === REGISTERED[0]) { const [name, vrm, token, o] = stamped.at(-1) ?? [];
+      check("a body switched to is stamped for the avatar rank (mybody.js contributeThumbnail): its name, its vrm, the page's key, the path it came from",
+        name === "other" && vrm === swapped.vrm && token === BENCH_CONFIG.token && o?.path === "fixtures/other.vrm", { name, vrm: vrm === swapped.vrm, token, o }); }
     bus.emit("avatar-updated", { path: "fixtures/other.vrm", name: "other", fresh: "fixtures/other.vrm?v=2" });
     for (let i = 0; i < 100 && mybody.getMe() === swapped; i++) await Promise.resolve();   // the reload's makeAvatar settles
     const refreshed = mybody.getMe(); owner = refreshed;
@@ -389,7 +393,7 @@ async function browserOwnerPart() {
   pressG();
   check("G on a winged body folds again", controller.folded() === true && /wings folded/.test(hints.at(-1) ?? ""), hints.at(-1));
   pressG();   // open the winged body's wings again, so F may take off
-  controller.setRightsHook(() => ({ role: "member", fly: true }));   // as main.js wires it, before the body is armed
+  controller.setRightsHook(() => ({ role: "basic", fly: true }));   // as main.js wires it, before the body is armed
   controller.armFlight(WING_BONES, "owner");
   bus.emit("key", { code: "KeyF", repeat: false });
   const up = controller.flying();

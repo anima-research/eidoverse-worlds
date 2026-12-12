@@ -16,9 +16,9 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 - Suites run in lanes (`test/gate/suites.ts`): `CORE` runs first and stops the test gate on a failure, `BROWSER` lists every
   suite that launches a Chromium, and everything else is main. A browser suite missing from `BROWSER` fails preflight.
 - Every test-named file in `test/` (outside `harness/`, `stubs/`, `fixtures/`, `labs/`) or directly in `tools/`,
-  `tools/water/`, `bench/` or `mcpl/` is in the test gate or in `test/gate/ungated.json` with one line why it isn't yet
-  (hygiene's `ungated` rows). Reviewers hold that list to only shrinking (hygiene checks each row, not the count): gate or delete a
-  file to take it off; don't add one to dodge a red.
+  `tools/water/`, `bench/` or `mcpl/` runs in the test gate (hygiene's `ungated` row). There is no list of exceptions: a
+  test that can't be gated is deleted, or, if it is genuinely useful by hand (a GPU check, an operator tool), moved to
+  `test/labs/` and listed in `docs/contributing/LABS.md`.
 - Names: `-test` is a deterministic unit contract; `-check` is a conformance or invariant check (it may boot a server);
   `-probe` drives a real browser or environment and reports evidence; `-mutants` breaks code in a scratch tree and
   expects named rows to go red; `-bench` is an older name for a browser run (`scratchBench`). Older files don't all follow
@@ -29,6 +29,20 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
   `test/protocol/*-probe.ts` are client probes that predate this rule.
 - New vocabulary (a component, an MCPL tool) climbs a ladder: [COMPONENT-LADDER](docs/contributing/COMPONENT-LADDER.md),
   [TOOL-LADDER](docs/contributing/TOOL-LADDER.md).
+
+## What we look for when deciding to merge
+
+These are heuristics, not rules. Each one has a reason, and the reason wins when they disagree.
+
+- **The simplest shape for the problem, not for the current code.** Design for the engine we want to maintain for 5–10 years. If the right shape needs a new component, format or file, build it. Never pick a shape because the code already happens to have one. We're in alpha: a change that's bigger now and simpler forever is the better trade.
+- **Prefer a standard over a bespoke format when the standard fits that shape.** glTF animations, existing protocol words (a named pose is already defined in POSE-WIRE), a switch already in the tree. The test is "does this fit the right shape?", not "does this already exist?"
+- **Compare with mature platforms first.** Any 3D editor, VR or co-building social platform: Godot, Unity, Unreal, Blender, Figma, Roblox (Studio and Team Create), Resonite, VRChat. Name the precedent you followed or the scar you're avoiding. Doing something different is fine; doing it without knowing why they didn't is not.
+- **Fix it where it's caused, and wait on state you can name.** A retry, a sleep or a check of how the output looks treats a symptom. If you must add one, say which known state you couldn't wait on. One-shot work (a capture, a bake, a thumbnail) is complete by construction.
+- **Fix the class, not the instance.** If the bug exists in three places, fix all three through one helper, and add a check that would catch a fourth.
+- **When review rounds keep adding code, stop and re-ask the shape.** This applies to reviewers too: a second flag, retry or special case is usually a sign the shape is wrong.
+- **Would we want to maintain this?** Every file, flag and schema is something we read forever.
+- **Comments: the five kinds only** (see [Style](#style)). The story goes in the commit message.
+- **Tests: every row goes red without the fix.** Watch it fail first. No rows nobody would miss.
 
 ## Where a file goes
 

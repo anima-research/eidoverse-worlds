@@ -43,9 +43,9 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   // [name, file, find, replace, cases]; find may be [find, replace, file?][] for a gate held in two places
   ["install: scope within installer's rights", "authority/scripts.js", "if (need) refuse(\"rights\", `${at}'s scope reaches", "if (false) refuse(\"rights\", `${at}'s scope reaches", ["B1"]],
   ["sponsor's role NOW", "authority/scripts.js", "const need = lacks(w, st, cap.sponsor, op,", "const need = null && lacks(w, st, cap.sponsor, op,", ["B2", "B3", "B24"]],
-  ["scope narrowing", "authority/scripts.js", "if (!mine || (op.comp !== undefined && !inComps(cap.comps, op.comp))", "if (false && (!mine || (op.comp !== undefined && !inComps(cap.comps, op.comp)))", ["B4"]],
+  ["scope narrowing", "authority/scripts.js", "if (!mine || (op.comp !== undefined && !root && !inComps(cap.comps, op.comp))", "if (false && (!mine || (op.comp !== undefined && !root && !inComps(cap.comps, op.comp)))", ["B4"]],
   ["sponsor = latest write (not creator)", "authority/scripts.js", "const W = scriptWrites(w, id, key);\n  for (let k = 0; k < W.length; k++)", "const W = scriptWrites(w, id, key).slice(-1);\n  for (let k = 0; k < W.length; k++)", ["B18"]],
-  ["no-op elision", "authority/scriptrun.js", "const ops = SR.elide(st, SR.stampMotions(st, res.ops, now));", "const ops = SR.stampMotions(st, res.ops, now);", ["B16", "B5"]],
+  ["no-op elision", "authority/scriptrun.js", "const ops = SR.elide(st, SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now));", "const ops = SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now);", ["B16", "B5"]],
   ["timers sleep with nobody present", "authority/scriptrun.js", "if (!present && v.always !== true) { rt.sleepingSince ??= now;", "if (false) { rt.sleepingSince ??= now;", ["B5", "E4"]],
   ["world hourly budget", "authority/scriptrun.js", ": B.all + cost > cfg.budget ?", ": false ?", ["B6"]],
   ["sponsor's fair share", "authority/scriptrun.js", ": B.bySponsor + cost > B.share ?", ": false ?", ["B6b"]],
@@ -131,7 +131,9 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a starved process isn't the script's failure", "sandbox.js", "export const STARVED = 0.3;", "export const STARVED = 0;", ["I8"]],
   ["end of file means the process died", "sandbox.js", "if ((n === 0 && c.opened) || c.proc.exitCode !== null", "if (c.proc.exitCode !== null", ["I6"]],
   ["the process's script duty", "authority/scriptrun.js", "if (dutyLeft(w.worldId) <= 0) return out(\"refused\", { code: \"busy\"", "if (false) return out(\"refused\", { code: \"busy\"", ["I2", "I4", "I7"]],
-  ["world.use stays inside scope.ids", "authority/scriptrun.js", "for (const u of uses) if (!cap.ids.includes(u.id)) return mark(", "for (const u of uses) if (false) return mark(", ["W2"]],
+  ["world.use stays inside scope.ids", "authority/use.js", "const to = useReach(st, u.id); if (cap.ids.includes(to)) return null;", "const to = useReach(st, u.id); return null;", ["W2", "W1q", "W1r"]],
+  ["world.use's scope is read after the act's own ops", "authority/scriptrun.js", "useScopeWhy(cap, plan?.after ?? st, u)", "useScopeWhy(cap, st, u)", ["W1r"]],
+  ["world.use's scope is asked again as each use runs", "authority/use.js", "    if (scope) refuse(\"scope\", scope,", "    if (false) refuse(\"scope\", scope,", ["W1r"]],
   ["world.use meets the target's who as the sponsor", "authority/use.js", "if (h?.who && !admits(ctx.st, ctx.asker ?? ctx.actor, h.who))", "if (h?.who && !admits(ctx.st, ctx.actor, h.who))", ["W3"]],
   ["the script act records its world.use calls", "authority/scriptrun.js", ", ...(uses.length ? { uses } : {}) } };", " } };", ["W1"]],
   ["the auditor compares body effects", "scriptaudit.js", "if (!sameB) flags.push(", "if (false) flags.push(", ["C1b"]],
@@ -240,15 +242,23 @@ function session(o: any = {}) {
 }
 const ok = (r: any) => r?.ok === true, code = (r: any) => r?.refused?.code;
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `refused ${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 100)}`);
+const leverOnLeaf = (s: any, ids: string[], body = `world.use("leaf", "open");`, comps: string[] = []) => {   // W1p/W1q: a gate whose leaf is a part, and a lever whose script uses the leaf
+  s.call("bob", "create", { id: "gate", model: "door", components: { openable: { open: false } }, place: { at: [0, 0] } });
+  s.call("bob", "set", { id: "gate", component: "reactions", value: { open: { kind: "toggle", component: "openable", field: "open" } } });
+  s.call("bob", "create", { id: "leaf", part: true, model: "crate", components: { parent: { to: "gate" }, transform: { pos: [0.5, 0, 0] } } });
+  s.call("bob", "create", { id: "lever", model: "crate", place: { at: [2, 0] } });
+  install(s, "bob", "lever", "pull", onUse(body), { scope: { ids, comps }, on: ["use"] });
+  s.call("bob", "set", { id: "lever", component: "reactions", value: { pull: { kind: "script", script: "pull" } } });
+};
 const st = (s: any, r: any) => (r?.script ? `${r.script.status}${r.script.code ? ` ${r.script.code}` : ""}` : show(r));
 const comp = (s: any, id: string, c: string) => s.w().state().entities[id]?.c[c];
 const kinds = (L: any[]) => L.reduce((m: any, e: any) => ((m[e.kind] = (m[e.kind] ?? 0) + 1), m), {});
 const isScriptActor = (a: any) => typeof a === "string" && a.startsWith("script:");
 const ZERO = "sha256:" + "0".repeat(64);
-// owner olive (the founder), builders bob and ann, member vic
+// owner olive (the founder), builders bob and ann, vic (basic role)
 function cast(s: any, extra: [string, string][] = []) {
   s.call("olive", "create-world", { title: s.name });
-  for (const [who, role] of [["bob", "builder"], ["ann", "builder"], ["vic", "member"], ...extra]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
+  for (const [who, role] of [["bob", "builder"], ["ann", "builder"], ["vic", "basic"], ...extra]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
 function install(s: any, who: string, id: string, name: string, text: string, value: any) {
   const u = s.call(who, "upload", { text }); const src = u.src ?? ZERO;
@@ -310,13 +320,13 @@ const cases: Case[] = [
       const { r } = install(s, "bob", "kiosk", "promo", onUse(`world.set("@world", "roles:bob", { role: "owner" });`), { scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] });
       return { install: r, stored: !!comp(s, "kiosk", "script:promo") }; },
     good: (o) => code(o.install) === "rights" && /roles:\*/.test(o.install.refused.reason) && !o.stored },
-  { id: "B2", what: "41 #2 demotion: the sponsor is demoted; the next use's write is refused, the member's use still logs, the status says dormant and why", run(s) { cast(s);
+  { id: "B2", what: "41 #2 demotion: the sponsor is demoted; the next use's write is refused, the basic-role participant's use still logs, the status says dormant and why", run(s) { cast(s);
       const { u } = bell(s, "bob"); const first = useSteady(s, "vic", { id: "bell1", action: "ring" });
-      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } }); let n0 = s.entries().length;
+      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } }); let n0 = s.entries().length;
       let after: any; for (let a = 0; a <= UNAVAILABLE_RETRIES; a++) { n0 = s.entries().length; after = s.call("vic", "use", { id: "bell1", action: "ring" }); if (after?.script?.code !== "unavailable") break; warmUp(); }   // what the last use logged
       const sv = s.call("olive", "scripts", {}).scripts?.[0];
       return { u: show(u), first: st(s, first), after: st(s, after), newKinds: kinds(s.entries().slice(n0)), status: sv?.status, why: sv?.why }; },
-    good: (o) => o.first === "ran" && o.after === "refused rights" && JSON.stringify(o.newKinds) === '{"request":1}' && o.status === "dormant" && /sponsor bob \(member now.*bell1\.t\/bell/.test(o.why) },
+    good: (o) => o.first === "ran" && o.after === "refused rights" && JSON.stringify(o.newKinds) === '{"request":1}' && o.status === "dormant" && /sponsor bob \(basic now.*bell1\.t\/bell/.test(o.why) },
   { id: "B3", what: "41 #3 confused deputy: an OWNER uses a script installed by bob (owner then, builder now) that writes roles:mal; the trigger adds no rights", run(s) { cast(s);
       s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "owner" } });
       s.call("bob", "create", { id: "kiosk", model: "crate", place: { at: [0, 0] } });
@@ -331,7 +341,7 @@ const cases: Case[] = [
   { id: "BA", what: "upstream #258 in our terms: an OWNER's script can't change who may come in (@world.access, default-role) or time a grant; an ordinary grant by it still lands", run(s) { cast(s);
       s.call("olive", "create", { id: "kiosk", model: "crate", place: { at: [0, 0] } });
       install(s, "olive", "kiosk", "close", onUse(`world.set("@world", "access", { join: "listed" });`), { scope: { ids: ["@world"], comps: ["access"] }, on: ["use"] });
-      install(s, "olive", "kiosk", "timed", onUse(`world.set("@world", "roles:mal", { role: "member", until: 9e15 });`), { scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] });
+      install(s, "olive", "kiosk", "timed", onUse(`world.set("@world", "roles:mal", { role: "basic", until: 9e15 });`), { scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] });
       install(s, "olive", "kiosk", "grant", onUse(`world.set("@world", "roles:mal", { role: "builder" });`), { scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] });
       s.call("olive", "set", { id: "kiosk", component: "reactions", value: { close: { kind: "script", script: "close" }, timed: { kind: "script", script: "timed" }, grant: { kind: "script", script: "grant" } } });
       const close = s.call("vic", "use", { id: "kiosk", action: "close" }), timed = s.call("vic", "use", { id: "kiosk", action: "timed" });
@@ -477,7 +487,7 @@ const cases: Case[] = [
     good: (o) => o.r === "refused locked" && o.pos === "[0,0,0]" },
   { id: "B10", what: "41 #12 in flight: a lever's script writes the transform of a ball the engine is carrying", run(s) { cast(s);
       s.call("olive", "set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } });
-      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("bob", "create", { id: "lever", model: "crate", place: { at: [3, 0] } });
       install(s, "bob", "lever", "yank", onUse(`world.set("ball", "transform", { pos: [5, 0, 5], q: [0, 0, 0, 1], scale: [1, 1, 1] });`), { scope: { ids: ["ball"], comps: ["transform"] }, on: ["use"] });
       s.call("bob", "set", { id: "lever", component: "reactions", value: { yank: { kind: "script", script: "yank" } } });
@@ -486,7 +496,7 @@ const cases: Case[] = [
       return { setup: [show(mv), show(gr), show(th)], r: st(s, r), ball: JSON.stringify(comp(s, "ball", "transform")?.pos) }; },
     good: (o) => o.setup.every((x: string) => x === "ok") && o.r === "refused in-flight" && o.ball !== "[5,0,5]" },
   { id: "B14", what: "41 #18 + recovery: a dormant script is adopted by an owner (explicit, logged); two racing owners: one wins by base; a builder can't", run(s) { cast(s, [["ann", "owner"], ["dan", "builder"]]);
-      bell(s, "bob"); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+      bell(s, "bob"); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
       const dormant = s.call("olive", "scripts", {}).scripts?.[0]?.status; const base = s.call("olive", "inspect", { id: "bell1" }).versions?.["script:bell"];
       const dan = s.call("dan", "adopt", { id: "bell1", script: "bell" }), olive = s.call("olive", "adopt", { id: "bell1", script: "bell", base }), ann = s.call("ann", "adopt", { id: "bell1", script: "bell", base });
       const sv = s.call("olive", "scripts", {}).scripts?.[0]; const ring = s.call("vic", "use", { id: "bell1", action: "ring" });
@@ -505,14 +515,14 @@ const cases: Case[] = [
       const r = s.call("vic", "use", { id: "bell1", action: "ring" });
       return { voice: show(voice), rv: st(s, rv), mute: show(mute), r: st(s, r), code: r.script?.code, why: r.script?.why, newKinds: kinds(s.entries().slice(n0)), scriptSays: s.entries().slice(n0).filter((e: any) => e.kind === "say" && e.actor === "script:bell1").length }; },
     good: (o) => o.voice === "ok" && o.rv === "ran" && o.mute === "ok" && o.r === "refused muted" && o.code === "muted" && /muted/.test(o.why) && JSON.stringify(o.newKinds) === '{"request":1}' && o.scriptSays === 0 },
-  { id: "B16", what: "no-op elision (a stated rule for script batches, §3d): a use that re-sets the same value logs the visitor's act and nothing else", run(s) { cast(s);
+  { id: "B16", what: "no-op elision (a stated rule for script batches, §3d): a use that re-sets the same value logs the basic-role participant's act and nothing else", run(s) { cast(s);
       s.call("bob", "create", { id: "lamp", components: { label: "lamp", transform: { pos: [0, 0, 0] } } });
       install(s, "bob", "lamp", "on", onUse(`world.set("self", "light", { kind: "point", color: 1, intensity: 1, range: 6, decay: 2 });`), { scope: { ids: "self", comps: ["light"] }, on: ["use"] });
       s.call("bob", "set", { id: "lamp", component: "reactions", value: { on: { kind: "script", script: "on" } } });
       const n0 = s.entries().length; const a = s.call("vic", "use", { id: "lamp", action: "on" }); const n1 = s.entries().length; const b = s.call("vic", "use", { id: "lamp", action: "on" });
       return { first: a.script?.status, second: b.script?.status, firstKinds: kinds(s.entries().slice(n0, n1)), secondKinds: kinds(s.entries().slice(n1)) }; },
     good: (o) => o.first === "ran" && o.second === "nothing" && JSON.stringify(o.firstKinds) === '{"request":2,"change":1}' && JSON.stringify(o.secondKinds) === '{"request":1}' },
-  { id: "B17", what: "install rules: a builder's `always`, a 1 s timer, a visitor's install, and a builder's install after the owner turns off the builder role's scripts permission (role-defs; script-settings.install is gone)", run(s) { cast(s);
+  { id: "B17", what: "install rules: a builder's `always`, a 1 s timer, a basic-role participant's install, and a builder's install after the owner turns off the builder role's scripts permission (role-defs; script-settings.install is gone)", run(s) { cast(s);
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } }); const t = onUse(`world.set("self", "t/a", 1);`);
       const always = install(s, "bob", "box", "a", t, { scope: { ids: "self", comps: ["t/a"] }, every: 5, always: true }).r;
       const fast = install(s, "bob", "box", "b", t, { scope: { ids: "self", comps: ["t/a"] }, every: 1 }).r;
@@ -526,12 +536,12 @@ const cases: Case[] = [
   { id: "B18", what: "sponsor = the latest write that changes more than `paused` (§5 Two views; R on F4): an owner who EDITS bob's script (its knobs) answers for it; bob is demoted; it runs on olive's rights", run(s) { cast(s);
       bell(s, "bob"); const v = comp(s, "bell1", "script:bell");
       s.call("olive", "set", { id: "bell1", component: "script:bell", value: { ...v, knobs: { tone: "low" } } });
-      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
       const r = s.call("vic", "use", { id: "bell1", action: "ring" }); const sv = s.call("olive", "scripts", {}).scripts?.[0];
       return { r: st(s, r), sponsor: sv?.sponsor, status: sv?.status }; },
     good: (o) => o.r === "ran" && o.sponsor === "olive" && o.status === "active" },
   { id: "PA1", what: "R on F4: pausing adopts nothing. bob's script, bob demoted (dormant); an owner pauses and resumes it: the sponsor stays bob, it stays dormant, and the status says who paused it and when (from the log, never stored)", run(s) { cast(s);
-      bell(s, "bob"); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+      bell(s, "bob"); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
       const p = s.call("olive", "set", { id: "bell1", component: "script:bell", value: { paused: true }, merge: true });
       const paused = s.call("olive", "scripts", {}).scripts?.[0]; const use1 = s.call("vic", "use", { id: "bell1", action: "ring" });
       const value = comp(s, "bell1", "script:bell");
@@ -805,7 +815,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       delete process.env.EIDO_SANDBOX_TEST_DELAY; Bun.sleepSync(3300); // let the slow spares finish starting before the next case
       return { runs, worst, mismatch, records, each, whole }; },
     good: (o) => o.worst < BACK_MS && o.mismatch === 0 && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
-  { id: "I4", what: "review r2 #1: dry runs spend the authority's thread too: a visitor's 12 back-to-back dry uses of a hostile script are held to the duty and a dry-run rate (they used to run unmetered, 6 s)", run(s) { cast(s);
+  { id: "I4", what: "review r2 #1: dry runs spend the authority's thread too: a basic-role participant's 12 back-to-back dry uses of a hostile script are held to the duty and a dry-run rate (they used to run unmetered, 6 s)", run(s) { cast(s);
       if (!D.setScriptDuty) return { absent: true };
       warmUp();
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
@@ -925,13 +935,13 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       return { said: r.ok, ms: Math.round(ms), other: other.ok, otherMs: Math.round(otherMs), killed: st0.filter((x: string) => x === "failed time").length, busy: st0.filter((x: string) => x === "refused busy").length, busyFails }; },
     good: (o) => o.said && o.ms < DUTY0.maxMs + 500 + 300 && o.other && o.otherMs < BACK_MS && o.killed >= 1 && o.busy >= 6 && o.busyFails.length === o.busy && o.busyFails.every((n: number) => n === 0) },
   // ---------------- U: use → script ----------------
-  { id: "U1", what: "use → script: the visitor's use is their act (with `runs`); the script act's cause is that use, its trigger the visitor, its sponsor bob; the batch's cause is the bhv act; the say too", run(s) { cast(s);
+  { id: "U1", what: "use → script: the basic-role participant's use is their act (with `runs`); the script act's cause is that use, its trigger the basic-role participant, its sponsor bob; the batch's cause is the bhv act; the say too", run(s) { cast(s);
       bell(s, "bob"); const r = s.call("vic", "use", { id: "bell1", action: "ring" }); const L = s.entries();
       const use = L[r.act], act = L[r.script?.act], state = L[r.script?.state], say = L.find((e: any) => e.kind === "say" && e.cause === r.script?.act);
       return { use: [use?.actor, use?.verb, use?.body?.runs], act: [act?.actor, act?.verb, act?.cause === r.act, act?.body?.trigger?.actor, act?.body?.sponsor, act?.body?.on, act?.body?.depth],
         state: [state?.actor, state?.cause === r.script?.act, state?.body?.value?.rung], say: say?.body?.text, tsPinned: act?.ts === state?.ts }; },
     good: (o) => JSON.stringify(o.use) === '["vic","use","script:bell"]' && JSON.stringify(o.act) === '["script:bell1","script",true,"vic","bob","use",1]' && JSON.stringify(o.state) === '["script:bell1",true,1]' && o.say === "the bell tolls for vic (1)" && o.tsPinned },
-  { id: "U2", what: "use → script, dry: the visitor sees what it WOULD write; nothing is logged (41 §3.12's dry run, also `scripts {test}`)", run(s) { cast(s);
+  { id: "U2", what: "use → script, dry: the basic-role participant sees what it WOULD write; nothing is logged (41 §3.12's dry run, also `scripts {test}`)", run(s) { cast(s);
       bell(s, "bob"); const n0 = s.entries().length;
       const d = s.call("vic", "use", { id: "bell1", action: "ring", dry: true }); const t = s.call("bob", "scripts", { id: "bell1", script: "bell", test: { on: "use" } });
       const vt = s.call("vic", "scripts", { id: "bell1", script: "bell", test: { on: "use" } });
@@ -972,6 +982,30 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { r: st(s, r), open: comp(s, "gate", "openable")?.open, uses: act?.body?.uses, use: use ? [use.cause === r.script?.act, use.body?.args?.id, use.body?.args?.action, use.body?.sponsor] : null, change: change?.actor ?? null,
         audit: `${A.reran}/${A.acts} ${A.flags.map((f: any) => f.check).join(",")}`, forged: AU.auditScripts(forged, s.w().getBlob, { run: SB.runScript }).flags.map((f: any) => f.check) }; },
     good: (o) => o.r === "ran" && o.open === true && JSON.stringify(o.uses) === '[{"id":"gate","action":"open"}]' && JSON.stringify(o.use) === '[true,"gate","open","bob"]' && o.change === "script:lever" && o.audit === "1/1 " && o.forged.includes("rerun-use") },
+  { id: "W1p", what: "world.use on a part of an object (shared/protocol/objects.js) goes to its object, as a person's use does: the lever's script, scoped to the gate, names the gate's leaf, and the gate opens", run(s) { cast(s);
+      leverOnLeaf(s, ["self", "gate"]);
+      const r = useSteady(s, "vic", { id: "lever", action: "pull" });
+      return { r: st(s, r), open: comp(s, "gate", "openable")?.open }; },
+    good: (o) => o.r === "ran" && o.open === true },
+  { id: "W1q", what: "a script scoped to a part can't reach its object through it: the lever's scope names the leaf, not the gate, so its world.use of the leaf is refused scope and the gate stays shut", run(s) { cast(s);
+      leverOnLeaf(s, ["self", "leaf"]);
+      const r = useSteady(s, "vic", { id: "lever", action: "pull" });
+      return { r: st(s, r), open: comp(s, "gate", "openable")?.open }; },
+    good: (o) => o.r === "refused scope" && o.open === false },
+  { id: "W1r", what: "scope is read where a use acts: a lever's script that moves the gate's leaf onto a vault outside its scope and then uses the leaf is refused scope whole (nothing written, the vault shut); and a use redirected onto the vault by an earlier use in the same run is refused scope as it runs, the vault still shut", run(s) { cast(s);
+      leverOnLeaf(s, ["self", "gate", "leaf"], `world.set("leaf", "parent", { to: "vault" });\nworld.use("leaf", "open");`, ["parent"]);
+      s.call("bob", "create", { id: "vault", model: "crate", components: { openable: { open: false } }, place: { at: [4, 0] } });
+      s.call("bob", "set", { id: "vault", component: "reactions", value: { open: { kind: "toggle", component: "openable", field: "open" } } });
+      const a = useSteady(s, "vic", { id: "lever", action: "pull" });
+      const sameAct = { r: st(s, a), vault: comp(s, "vault", "openable")?.open, leafOn: comp(s, "leaf", "parent")?.to };
+      s.call("bob", "create", { id: "mover", model: "crate", place: { at: [6, 0] } });   // its own script moves the leaf onto the vault
+      install(s, "bob", "mover", "go", onUse(`world.set("leaf", "parent", { to: "vault" });`), { scope: { ids: ["self", "leaf"], comps: ["parent"] }, on: ["use"] });
+      s.call("bob", "set", { id: "mover", component: "reactions", value: { go: { kind: "script", script: "go" } } });
+      install(s, "bob", "lever", "pull", onUse(`world.use("mover", "go");\nworld.use("leaf", "open");`), { scope: { ids: ["self", "mover", "gate", "leaf"], comps: [] }, on: ["use"] });
+      const b = useSteady(s, "vic", { id: "lever", action: "pull" });
+      return { sameAct, later: { r: st(s, b), uses: (b?.script?.uses ?? []).map((u: any) => `${u.id} ${u.status}${u.code ? ` ${u.code}` : ""}`), vault: comp(s, "vault", "openable")?.open, leafOn: comp(s, "leaf", "parent")?.to } }; },
+    good: (o) => o.sameAct.r === "refused scope" && o.sameAct.vault === false && o.sameAct.leafOn === "gate"
+      && o.later.r === "ran" && o.later.vault === false && o.later.leafOn === "vault" && o.later.uses[1] === "vault refused scope" },
   { id: "D4b", what: "a script whose read SHAPE turns on a name (an unrecorded identity) is skipped as depending on who was near, never flagged `reads`", run(s) { cast(s);
       s.call("bob", "create", { id: "dial", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "dial", "who", onUse(`const near = world.near(5); const n = near.length ? world.name(near[0]) : null;\nif (n) { world.count(); world.set("self", "t/seen", 1); }`), { scope: { ids: "self", comps: ["t/seen"] }, on: ["use"] });
@@ -1061,8 +1095,8 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const r = useSteady(s, "vic", { id: "lever", action: "pull" });
       return { r: st(s, r), why: r.script?.why, open: comp(s, "gate", "openable")?.open, scripted: s.entries().slice(n0).filter((e: any) => isScriptActor(e.actor)).length }; },
     good: (o) => o.r === "refused scope" && /gate/.test(o.why ?? "") && o.open === false && o.scripted === 0 },
-  { id: "W3", what: "world.use meets the target's gate with the SPONSOR's rights: a builder-only gate a visitor can't open opens through bob's lever; an owner-only one refuses it (on the script's console), leaving the gate as the first pull left it, open", run(s) { cast(s);
-      s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "member" } });   // so a script actor's own default role can't pass for its sponsor's
+  { id: "W3", what: "world.use meets the target's gate with the SPONSOR's rights: a builder-only gate a basic-role participant can't open opens through bob's lever; an owner-only one refuses it (on the script's console), leaving the gate as the first pull left it, open", run(s) { cast(s);
+      s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "basic" } });   // so a script actor's own default role can't pass for its sponsor's
       gateAndLever(s, { ids: ["self", "gate"], comps: [] }, "builder");
       const direct = s.call("vic", "use", { id: "gate", action: "open" });
       const r = useSteady(s, "vic", { id: "lever", action: "pull" }); const open1 = comp(s, "gate", "openable")?.open;
@@ -1114,7 +1148,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return o.r1 === "ran" && o.r2 === "ran" && JSON.stringify(o.near?.by) === JSON.stringify([{ id: "vic", d: d(1.23456) }, { id: "ann", d: d(2.5) }]) && JSON.stringify(o.near?.ids) === '["ann","vic"]'
         && o.count === 2 && JSON.stringify(o.reads) === JSON.stringify([{ near: [{ r: 3, n: 2 }, { r: 3, n: 2 }] }, { near: [{ r: 3, n: 2 }] }]) && !/"d"|vic|ann/.test(o.actText) && o.audit === "1/2 " && o.skipped === 1; } },
   // ---------------- E: events ----------------
-  { id: "E1", what: "say events: a script that lists `say` hears a visitor's say (and never its own)", run(s) { cast(s);
+  { id: "E1", what: "say events: a script that lists `say` hears a basic-role participant's say (and never its own)", run(s) { cast(s);
       s.call("bob", "create", { id: "parrot", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "parrot", "echo", `world.on("say", (e) => { world.set("self", "t/heard", { by: e.by, text: e.text, n: (world.get("self", "t/heard")?.n ?? 0) + 1 }); world.say("squawk: " + e.text); });\n`, { scope: { ids: "self", comps: ["t/heard"], say: true }, on: ["say"] });
       s.call("vic", "say", { text: "!hello" });
@@ -1167,7 +1201,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
     good: (o) => o.asleep === 0 && JSON.stringify(o.evs) === '["ran","ran","ran"]' && o.woke >= 3590 && o.woke <= 3610 && o.n === 2 },
   { id: "E5", what: "re-entrancy: a host callback inside an activation sends a nested request; the outer request's queues come back after it, so the second script still hears the outer entry (enter() restores the whole per-call state)", opts: { scripts: HOSTCB },
     run(s) { cast(s); HOSTCB.w = s.w(); HOSTCB.nested = null;
-      s.call("bob", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+      s.call("bob", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("bob", "create", { id: "lamp", model: "crate", place: { at: [3, 0] } });
       install(s, "bob", "ball", "hear", "// host callback\n", { scope: { ids: "self", comps: ["t/released"] }, on: ["release"] });
       install(s, "bob", "ball", "glow", "// host callback\n", { scope: { ids: "self", comps: ["t/moved"] }, on: ["changed:transform"] });
@@ -1177,7 +1211,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
   { id: "E6", what: "the beat reaches scripts: a rest the heartbeat logs (settle, no request) fires changed:transform (second review 10-11 S2-2)", run(s) { cast(s);
       if (!D.settle) return { absent: true };
       s.call("olive", "set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } });
-      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("bob", "create", { id: "mat", model: "crate", place: { at: [3, 0] } });
       install(s, "bob", "mat", "land", `world.on("changed:transform", (e) => world.set("self", "t/landed", { id: e.id, by: e.by }));\n`, { scope: { ids: ["self", "ball"], comps: ["t/landed"] }, on: ["changed:transform"] });
       const mv = s.call("vic", "move", { to: [0, 0, 0.3] }), gr = s.call("vic", "grab", { id: "ball" }), th = s.call("vic", "throw", { id: "ball", v: [0, 6, 0] });
@@ -1208,7 +1242,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { str: code(str), name: code(name), many: code(many), full: ok(full) ? "ok" : code(full), script: st(s, s.call("vic", "use", { id: "seatl", action: "p" })) }; },
     good: (o) => o.str === "shape" && o.name === "shape" && o.many === "bounds" && o.full === "ok" && o.script === "failed thrown" },
   // ---------------- C: body effects meet consent ----------------
-  { id: "C1", what: "41 #13 / §3d M4: a script `shove`s a visitor whose move gate is off (a behaviour is anyone): refused where it lands, nothing logged; once vic allows it by name, it lands; the act records what and on whom, never which consent let it (consent gaps 6c: an allow list is presence)", run(s) { cast(s);
+  { id: "C1", what: "41 #13 / §3d M4: a script `shove`s a basic-role participant whose move gate is off (a behaviour is anyone): refused where it lands, nothing logged; once vic allows it by name, it lands; the act records what and on whom, never which consent let it (consent gaps 6c: an allow list is presence)", run(s) { cast(s);
       s.call("bob", "create", { id: "trap", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "trap", "spring", onUse(`world.shove(e.by);`), { scope: { ids: "self", comps: [], bodies: ["shove"] }, on: ["use"] });
       s.call("bob", "set", { id: "trap", component: "reactions", value: { step: { kind: "script", script: "spring" } } });
@@ -1404,7 +1438,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       install(s, "bob", "sign", "greeter", `world.on("enter", (e) => {
   const met = (world.get("self", "t/greeter")?.met ?? 0) + 1;
   world.set("self", "t/greeter", { met });
-  world.say((world.knobs.greeting ?? "welcome") + ", " + (world.name(e.by) ?? e.by) + " — you are visitor #" + met);
+  world.say((world.knobs.greeting ?? "welcome") + ", " + (world.name(e.by) ?? e.by) + " — you are arrival #" + met);
 });
 `, { scope: { ids: "self", comps: ["t/greeter"], say: true }, on: ["enter"], knobs: { greeting: "welcome to the meadow" } });
       clock.advance(100); D.presenceEvent(s.w(), "enter", "vic");
@@ -1426,7 +1460,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
         audit: A ? `${A.reran}/${A.acts} ${A.flags.map((f: any) => f.check).join(",")}` : null, skipped: A?.skipped?.length ?? null }; },
     opts: { nameOf: (id: string) => NAMES[id] ?? null },
     good: (o) => o.ring === "ran" && o.motion === "pendulum" && o.rings === 1 && o.met === 1 && o.sweeps === 2 && o.audit === "3/4 " && o.skipped === 1
-      && o.says.includes("the bell tolls (1) — rung by vic") && o.says.includes("welcome to the meadow, Vic — you are visitor #1") && o.says.includes("all clear — sweep 2, 1 soul(s) in view") },
+      && o.says.includes("the bell tolls (1) — rung by vic") && o.says.includes("welcome to the meadow, Vic — you are arrival #1") && o.says.includes("all clear — sweep 2, 1 soul(s) in view") },
   // ---------------- V: translated v1 behaviours ----------------
   { id: "V1", what: "a translated v1 world's imported-behavior:<name> (a v1 binding) never runs; the status view says plainly it needs re-installing as script:<name>", run(s) { cast(s);
       const set = s.call("olive", "set", { id: "@world", component: "imported-behavior:greeter", value: { src: "store/scripts/0123456789abcdef.js", attach: "bell1", knobs: {}, author: "olive", ts: 1 } });
@@ -1457,14 +1491,14 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { u: show(u), q, len: q ? Math.hypot(...q) : null }; },
     good: (o) => o.u === "ok" && Math.abs(o.len - 1) < 1e-12 && Math.abs(o.q[2] - Math.SQRT1_2) < 1e-12 },
   { id: "UQ3", what: "a put with a scaled q stores the unit rotation", run(s) { cast(s);
-      s.call("bob", "create", { id: "cup", model: "crate", components: { grabbable: { who: "member" } }, place: { at: [0, 0] } });
+      s.call("bob", "create", { id: "cup", model: "crate", components: { grabbable: { who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); s.call("vic", "grab", { id: "cup" });
       const p = s.call("vic", "put", { id: "cup", q: [0, 0.5, 0, 0.5] }); const q = comp(s, "cup", "transform")?.q;
       return { p: show(p), q, len: q ? Math.hypot(...q) : null }; },
     good: (o) => o.p === "ok" && Math.abs(o.len - 1) < 1e-12 && Math.abs(o.q[1] - Math.SQRT1_2) < 1e-12 },
   { id: "UQ4", what: "a return home and a reaction's reset, from a home whose q is only near a rotation, store the unit rotation", run(s) { cast(s);
       const hq = [0, 0.7072, 0, 0.7072];   // within the home check's 1e-3 of unit, not on it
-      s.call("bob", "create", { id: "key", model: "crate", components: { grabbable: { who: "member", returnAfter: 5 } }, place: { at: [0, 0] } });
+      s.call("bob", "create", { id: "key", model: "crate", components: { grabbable: { who: "basic", returnAfter: 5 } }, place: { at: [0, 0] } });
       s.call("bob", "set", { id: "key", component: "home", value: { pos: [0, 0, 0], q: hq } });   // set outright, as a builder may
       s.call("bob", "create", { id: "box", model: "crate", components: { home: { pos: [3, 0, 0], q: hq } }, place: { at: [3, 0] } });
       s.call("bob", "set", { id: "box", component: "transform", value: { pos: [4, 0, 2], q: [0, 0, 0, 1], scale: [1, 1, 1] } });

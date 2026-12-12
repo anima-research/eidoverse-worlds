@@ -8,7 +8,8 @@
 //         for a trusted host's link (so it would have seen one), and for the untrusted link once the viewer opts in
 //         (Settings › 🛡 safety): that's the gate's own mutant, run live.
 //   MAT   a material's link worn while the viewer allowed untrusted links comes off when they turn it off (material.js)
-//   PIC   a picture with no part is a quad of its own: its aspect is the image's (a 2:1 moon), width as written
+//   PIC   a picture with no part is a quad of its own: its aspect is the image's (a 2:1 moon), width as written; one in a
+//         model's create hangs on it through the spawn's bag replay
 //   SND   a store sound: the limiter is in the graph; silent past its radius (gain exactly 0), heard inside; of 35 sounds in
 //         reach, 32 are heard (the voice cap)
 //   TXT   a sign: drawn (flat = two planes, readable from behind; yaw = one plane that turns to face you)
@@ -28,7 +29,7 @@ let worldsDir = "";
 import { pagedEval } from "../harness/idalias.ts";
 import { pageWaiter, tryUntil } from "../gate/wait.ts";
 // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); quoted names in page code are ids
-const NAMES = ["linkpic", "linkradio", "hostradio", "moon", "radio", "sign", "post", "statue", "kiosk", "telly", ...Array.from({ length: 10 }, (_, i) => `loop${i}`)];
+const NAMES = ["linkpic", "linkradio", "hostradio", "moon", "easel", "radio", "sign", "post", "statue", "kiosk", "telly", ...Array.from({ length: 10 }, (_, i) => `loop${i}`)];
 const { cdp, cws, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench("batch2", {
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
@@ -134,6 +135,15 @@ try {
   check("PIC1 a picture with no part is a quad 2 m wide, as tall as the image's aspect (a 2:1 moon: 1 m)", await waitFor(`import('/lib/realize/pictures.js').then((p) => { const h = p._hung.get('moon'); if (!h?.quad || !h.aspect) return false;
       const g = h.quad.children[0].geometry.parameters; return Math.abs(g.width - 2) < 1e-6 && Math.abs(g.height - 1) < 0.01 && h.quad.children.length === 2; })`, 12000),
     await page(`const p = await import('/lib/realize/pictures.js'); const h = p._hung.get('moon'); return h ? { aspect: h.aspect, kids: h.quad?.children.length, g: h.quad?.children[0]?.geometry.parameters } : null;`));
+  // a picture in a model's create (ported from picture-probe, 12-06): a create's comps reach the realizers only through
+  // the spawn's bag replay (models.js emitCompBag), as a late joiner's do; the held-load and pending paths are picture-note's
+  await empty("easel", [1.5, 0, -3], { model: "eidoverse/assets/models/corner_mug.glb", picture: { src: "eidoverse/assets/sky/moon_color_1k.jpg", width: 1, description: "the moon, on a mug" } });
+  const picOf = (id: string) => `const { entities } = await import('/lib/world.js'), p = await import('/lib/realize/pictures.js'); const root = entities.get('${id}'), h = p._hung.get('${id}');
+    let mat = null, quads = 0; h?.quad?.traverse((o) => { if (o.isMesh && !mat) mat = o.material; }); root?.traverse((o) => { if (o.userData?.pictureQuad) quads++; });
+    return { model: !!root?.userData?.lib, quads, mapW: mat?.map?.image?.width ?? 0 };`;
+  const easel = await tryUntil("the easel's picture hangs on its model, its image decoded", async () => { const s = await page(picOf("easel")); return s?.model && s.mapW > 0 ? s : null; }, { ms: 20000 }) ?? await page(picOf("easel"));
+  check("PIC2 a picture in a model's create hangs once the model spawns, one quad carrying the image, through the spawn's bag replay (emitCompBag)",
+    easel?.model && easel.quads === 1 && easel.mapW > 0, easel);
 
   // ---- SND: the limiter, silent at radius, 32 voices (R 10-28, 55435d86d) ----
   await empty("radio", [0, 0, 40], { sound: { src: "eidoverse/assets/audio/crow_caw_single.wav", radius: 12 } });

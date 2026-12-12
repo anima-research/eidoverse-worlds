@@ -68,6 +68,27 @@ check('a call that finds it suspended again resumes it', resumed === 2 && a.stat
 check('audioContextState() reports the shared instance', mod.audioContextState() === a.state,
       `${mod.audioContextState()} vs ${a.state}`);
 
+// ── a gesture resumes a context the browser kept suspended ────────────────────
+// Chrome keeps a context made before any user gesture suspended, and resume() outside a gesture does nothing; a page
+// whose only audio is a video screen has no other code that resumes it on a gesture (#332, in-shape 2).
+{
+  mod.__resetForTest();
+  let allow = false;
+  class Gated extends FakeAudioContext { resume() { if (allow) this.state = 'running'; return Promise.resolve(); } }
+  (globalThis as any).AudioContext = Gated; (globalThis as any).webkitAudioContext = Gated;
+  const doc = new EventTarget(); (globalThis as any).document = doc;
+  const g = audioCtx();
+  check('(self-check) a context made before any gesture stays suspended under the fake', g.state === 'suspended', g.state);
+  allow = true;   // the user acts: the browser lets resume() work inside the gesture
+  doc.dispatchEvent(new Event('pointerdown'));
+  check('the next pointerdown resumes it', g.state === 'running', g.state);
+  for (const type of ['keydown', 'touchend']) {
+    g.state = 'suspended'; doc.dispatchEvent(new Event(type));
+    check(`a ${type} resumes it too`, g.state === 'running', g.state);
+  }
+  (globalThis as any).AudioContext = FakeAudioContext; (globalThis as any).webkitAudioContext = FakeAudioContext;
+}
+
 // ── the regression guard ──────────────────────────────────────────────────────
 // The failure mode is not "audioctx.js breaks" — it is "somebody adds a direct
 // construction somewhere else and this module stops being the only door."

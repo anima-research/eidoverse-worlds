@@ -1,6 +1,6 @@
 // browservoice — BRING YOUR OWN VOICE: a synthesized voice for anyone in a browser, with the server serving nothing.
 // You point at a synthesizer you choose (local or remote: each utterance's text goes to it); nobody else pays for it (bundling an
-// in-browser TTS would charge every visitor ~82 MB for a voice they didn't choose).
+// in-browser TTS would charge everyone ~82 MB for a voice they didn't choose).
 //
 //   ws://  / http://   a synthesizer you are already running — the same protocol a headless harness speaks.
 //                      Piper, Coqui, a cloud TTS, a two-line Flask app.

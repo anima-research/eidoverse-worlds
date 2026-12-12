@@ -121,7 +121,7 @@ const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `re
 const comp = (s: any, id: string, c: string) => s.w().state().entities[id]?.c[c];
 function cast(s: any) {
   s.call("olive", "create-world", { title: s.name });
-  for (const [who, role] of [["bob", "builder"], ["vic", "member"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
+  for (const [who, role] of [["bob", "builder"], ["vic", "basic"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
 const thing = (s: any, id: string, components: any = {}) => s.call("olive", "create", { id, components: { transform: { pos: [0, 0, 0] }, ...components } });
 const lookOf = (s: any, id: string, who = "olive") => (s.call(who, "look", {}).things ?? []).find((t: any) => t.id === id) ?? null;
@@ -197,7 +197,7 @@ const cases: Case[] = [
         total: up(doc({ emitters: [{ ...e0, spawn: { amount: 4000 } }, { ...e0, spawn: { amount: 4000 } }, { ...e0, spawn: { amount: 1 } }] })), life: up(doc({ emitters: [{ ...e0, spawn: { amount: 4, lifetime: 31 } }] })),
         tex: up(doc({ emitters: [{ ...e0, render: { texture: "../../etc/passwd.png" } }] })), mod: up(doc({ emitters: [{ ...e0, turbulence: {} }] })), kind: up({ kind: "nope", v: 1, emitters: [] }) }; },
     good: (o) => o.good === "ok" && Object.entries(o).every(([k, c]) => k === "good" || c === "shape") },
-  { id: "X7", what: "an address nothing here stores is not-found; a visitor can't upload a document but may read one", run(s) { cast(s); thing(s, "lantern");
+  { id: "X7", what: "an address nothing here stores is not-found; a basic-role participant can't upload a document but may read one", run(s) { cast(s); thing(s, "lantern");
       return { nf: code(s.call("olive", "set", { id: "lantern", component: "particles", value: { effect: `sha256:${"0".repeat(64)}` } })), vis: code(s.call("vic", "upload", { effect: doc() })), read: show(s.call("vic", "effect", { name: "fire" })) }; },
     good: (o) => o.nf === "not-found" && o.vis === "rights" && o.read === "ok" },
   { id: "X8", what: "a held thing's fx is reserved (shape audit 10-16): refused in the older bag's shape and in today's alike", run(s) { cast(s); thing(s, "hose");

@@ -36,6 +36,16 @@ const num = (v, lo, hi, dflt) => {
 // itself; its panner keeps only the direction.
 export const TAPER_START = 0.95;
 /** The distance gain at d metres from a sound: 1 inside near, inverse beyond, 0 at radius and past it. */
+/** A non-spatial (spatial off) sound's or video's gain at d metres: full inside the taper, then the same quadratic fade
+ *  to silence at the radius that gainAt ends on. */
+export function evenGainAt(d, radius = SOUND_DEFAULTS.radius) {
+  if (!(d >= 0) || d >= radius) return 0;
+  const t0 = TAPER_START * radius;
+  if (d <= t0) return 1;
+  const t = (d - t0) / (radius - t0);
+  return (1 - t) * (1 - t);
+}
+
 export function gainAt(d, near = SOUND_DEFAULTS.near, radius = SOUND_DEFAULTS.radius) {
   if (!(d >= 0)) return 0;
   if (d >= radius) return 0;

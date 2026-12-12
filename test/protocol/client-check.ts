@@ -18,7 +18,7 @@
 //   D   duplicate (Alt+D) is create {from: <thing>}: one act
 //   M   deleting two selected things is ONE batch act
 //   S   Save as blueprint is the authority's publish; its tile places a copy (create {from: <hash>})
-//   …and the later sections (H lock icons, K my own lock, V visitor, F mesh drag, I Inspector … CP chat parity, CW World
+//   …and the later sections (H lock icons, K my own lock, V basic, F mesh drag, I Inspector … CP chat parity, CW World
 //   Settings, EK Esc/Tab/F11), each headed where it starts
 // The writes go through the real edit code (build.js, gizmo.js, inspect.js, edit/panels.js); a few gestures are driven
 // at their seams (TransformControls' own events, the panel's buttons, synthetic keydowns).
@@ -156,7 +156,7 @@ try {
   check("G (setup) the page has the crate where the record does before the drag", settled, { pageX: await pageX(), recordX: start.pos[0] });
   n0 = myActs().length;
   const drag = (dx: number, end = true) => evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-    return import('/lib/world.js').then((m) => { const o = m.entities.get('${crate}'); o.position.x += ${dx}; c.dispatchEvent({ type: 'objectChange' }); ${end ? "c.dispatchEvent({ type: 'dragging-changed', value: false });" : ""} return true; }); })()`);
+    return import('/lib/world.js').then((m) => { c.object.position.x += ${dx}; c.dispatchEvent({ type: 'objectChange' }); ${end ? "c.dispatchEvent({ type: 'dragging-changed', value: false });" : ""} return true; }); })()`);
   await drag(1);
   check("G1 release = ONE act", await waitDisk(() => myActs().length === n0 + 1), myActs().slice(n0).map((a) => a.e.verb));
   const g = myActs().at(-1);
@@ -201,7 +201,7 @@ try {
   // ---- Q: a Ctrl+Z pressed in the same tick as the release undoes THAT release (it waits for the authority's reply) ----
   { n0 = myActs().length; const before = JSON.stringify(disk().entities[crate].c.transform);
     await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-      return import('/lib/world.js').then((m) => { m.entities.get('${crate}').position.z += 1; c.dispatchEvent({ type: 'objectChange' }); c.dispatchEvent({ type: 'dragging-changed', value: false });
+      return import('/lib/world.js').then((m) => { c.object.position.z += 1; c.dispatchEvent({ type: 'objectChange' }); c.dispatchEvent({ type: 'dragging-changed', value: false });
         dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'KeyZ', ctrlKey: true, bubbles: true })); return true; }); })()`);
     const ok2 = await waitDisk(() => myActs().length === n0 + 2);
     const [rel, und] = myActs().slice(n0);
@@ -381,17 +381,17 @@ try {
   await key("KeyZ", { ctrlKey: true });
   check("K12 Ctrl+Z brings it back, still locked", await waitDisk(() => !!disk().entities[crate] && disk().entities[crate].c.lock === true) && await waitFor(`import('/lib/world.js').then((m) => m.entities.has('${crate}'))`, 12000));
 
-  // ---- V: a visitor (who can't lift locks) gets the refusal, no buttons ----
+  // ---- V: a basic-role participant (who can't lift locks) gets the refusal, no buttons ----
   { const r0 = await evalJson(`__refused.length`);
-    await evalJson(`(async () => { const n = await import('/lib/net.js'); globalThis.__wasRights = n.net.myRights; n.net.myRights = { ...n.net.myRights, role: 'member', rank: 0, permissions: [] };
+    await evalJson(`(async () => { const n = await import('/lib/net.js'); globalThis.__wasRights = n.net.myRights; n.net.myRights = { ...n.net.myRights, role: 'basic', rank: 0, permissions: [] };
       const t = (await import('/lib/edit/writes.js')).compsOf('${crate}').transform;
       globalThis.__vis = (await import('/lib/edit/writes.js')).send({ verb: 'set', args: { id: '${crate}', component: 'transform', value: { ...t, pos: [t.pos[0] + 2, t.pos[1], t.pos[2]] } } }, { what: 'move ${crate}' });
       return true; })()`);
     const refusedV = await waitFor(`__refused.length > ${r0} && __refused.at(-1).refused.code === 'locked'`);
     const dialogV = await evalJson(`!!document.querySelector('#confirm-center')`);
-    check("V1 a visitor's move of a locked thing: the refusal, in a person's words (the agents' beside them), and no dialog", refusedV && !dialogV && /^Couldn't move/.test(await evalJson(`__refused.at(-1).text`)) && (await evalJson(`__refused.at(-1).agentText`))?.startsWith(`move ${crate} refused by the authority (locked)`), { dialogV, last: await evalJson(`__refused.at(-1)`) });
+    check("V1 a basic-role participant's move of a locked thing: the refusal, in a person's words (the agents' beside them), and no dialog", refusedV && !dialogV && /^Couldn't move/.test(await evalJson(`__refused.at(-1).text`)) && (await evalJson(`__refused.at(-1).agentText`))?.startsWith(`move ${crate} refused by the authority (locked)`), { dialogV, last: await evalJson(`__refused.at(-1)`) });
     if (dialogV) await dlgClick("Cancel");
-    await page(`const n = await import('/lib/net.js'); n.net.myRights = { ...globalThis.__wasRights, role: 'member', rank: 0, permissions: [] }; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); return true;`);
+    await page(`const n = await import('/lib/net.js'); n.net.myRights = { ...globalThis.__wasRights, role: 'basic', rank: 0, permissions: [] }; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); return true;`);
     check("V2 …and its Hierarchy lock icons can't be clicked", await waitFor(`${lockBtn(crate)}?.disabled === true`), await evalJson(`${lockBtn(crate)}?.outerHTML ?? null`));
     await page(`const n = await import('/lib/net.js'); n.net.myRights = globalThis.__wasRights; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); return true;`);
     check("V3 an owner's are clickable again", await waitFor(`${lockBtn(crate)}?.disabled === false`)); }
@@ -581,7 +581,7 @@ try {
   check("(setup) a crate 'pv' with its pivot 1 m along its own x", (await bobReq("create", { id: "pv", model: CRATE, components: { transform: { pos: [10, 0, 10], q: [0, 0, 0, 1], scale: [1, 1, 1] }, pivot: { pos: [1, 0, 0] } } })).ok);
   await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('pv') && !!m.bagOf('pv')?.pivot)`, 12000);
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('pv'); (await import('/lib/edit/build.js')).setTool('rotate'); return true;`);
-  check("PV1 the rotate handles sit at the pivot (11, 0, 10), not the origin", await waitFor(`(() => { const g = __gizmo(); return g.attached === 'pv' && g.viaProxy && Math.abs(g.proxyPos[0] - 11) < 1e-6 && Math.abs(g.proxyPos[2] - 10) < 1e-6; })()`), await evalJson(`__gizmo().proxyPos`));
+  check("PV1 the rotate handles sit at the pivot (11, 0, 10), not the origin", await waitFor(`(() => { const g = __gizmo(); return g.attached === 'pv' && Math.abs(g.proxyPos[0] - 11) < 1e-6 && Math.abs(g.proxyPos[2] - 10) < 1e-6; })()`), await evalJson(`__gizmo().proxyPos`));
   const nPv = myActs().length;
   await evalJson(`(() => { const c = __gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
     c.object.quaternion.setFromAxisAngle({ x: 0, y: 1, z: 0, isVector3: true, clone() { return this; } }, Math.PI / 2); c.object.updateMatrixWorld(true);
@@ -599,7 +599,7 @@ try {
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('pt'); (await import('/lib/edit/build.js')).setTool('select'); return true;`);
   await key("KeyP"); await sleep(400);
   check("PT0 in build mode P is the pivot tool's alone: photo mode stays off (main's P has a guard there, as H and R do)", (await evalJson(`import('/lib/player/controller.js').then((c) => c.photoMode)`)) === false);
-  check("PT1 P arms the pivot tool: the handles sit at its origin (no pivot yet)", await waitFor(`import('/lib/edit/build.js').then((B) => { const g = __gizmo(); return B.getTool() === 'pivot' && g.attached === 'pt' && g.viaProxy && Math.abs(g.proxyPos[0] - 14) < 1e-6 && Math.abs(g.proxyPos[2] - 10) < 1e-6; })`), await evalJson(`({ g: __gizmo().proxyPos, a: __gizmo().attached })`));
+  check("PT1 P arms the pivot tool: the handles sit at its origin (no pivot yet)", await waitFor(`import('/lib/edit/build.js').then((B) => { const g = __gizmo(); return B.getTool() === 'pivot' && g.attached === 'pt' && Math.abs(g.proxyPos[0] - 14) < 1e-6 && Math.abs(g.proxyPos[2] - 10) < 1e-6; })`), await evalJson(`({ g: __gizmo().proxyPos, a: __gizmo().attached })`));
   const ptBefore = JSON.stringify(disk().entities[IDS.of("pt")].c.transform);
   const nPt = myActs().length;
   const centre = await page(`const W = await import('/lib/world.js'); const M = await import('/lib/realize/models.js'); const S = await import('/lib/state.js');
@@ -607,8 +607,13 @@ try {
     const o = W.entities.get('pt'); o.updateWorldMatrix(true, false); const c = __gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
     c.object.position.set(mid[0] + 0.05, mid[1] + 0.03, mid[2]).applyMatrix4(o.matrixWorld); c.object.updateMatrixWorld(true);
     c.dispatchEvent({ type: 'objectChange' }); c.dispatchEvent({ type: 'dragging-changed', value: false }); return JSON.stringify(mid.map((v) => Math.round(v * 1e4) / 1e4));`);
-  check("PT2 releasing near the middle snaps the pivot to the model's centre: ONE pivot write", await waitDisk(() => myActs().length === nPt + 1 && JSON.stringify(disk().entities[IDS.of("pt")]?.c.pivot?.pos) === centre), { centre, pivot: disk().entities[IDS.of("pt")]?.c.pivot, acts: myActs().slice(nPt).map((a) => a.e.body?.args) });
-  check("PT3 …and the crate itself did not move", JSON.stringify(disk().entities[IDS.of("pt")].c.transform) === ptBefore, [ptBefore, disk().entities[IDS.of("pt")].c.transform]);
+  // since the object root (shared/protocol/objects.js originPlan): the P tool moves the crate's origin; its model becomes a part
+  const ptNow = () => disk().entities[IDS.of("pt")]?.c, ptBody = () => Object.entries(disk().entities).find(([, e]: any) => e.c.parent?.to === IDS.of("pt") && e.c["object-root"] === undefined) as any;
+  const wantAt = JSON.parse(ptBefore).pos.map((v: number, i: number) => Math.round((v + JSON.parse(centre)[i]) * 1e4) / 1e4);
+  check("PT2 releasing near the middle snaps the origin to the model's centre (to the millimetre the log keeps): ONE act, the model now a part", await waitDisk(() => myActs().length === nPt + 1 && ptNow()?.transform?.pos.every((v: number, i: number) => Math.abs(v - wantAt[i]) < 0.0006) && !ptNow()?.model && !!ptBody()?.[1].c.model),
+    { centre, wantAt, t: ptNow()?.transform, body: ptBody()?.[1].c, acts: myActs().slice(nPt).map((a) => a.e.body?.args) });
+  const drawnAt = () => { const b = ptBody()?.[1].c.transform.pos, o = ptNow()?.transform.pos; return b && o ? o.map((v: number, i: number) => Math.round((v + b[i]) * 1e4) / 1e4) : null; };
+  check("PT3 …and the crate itself did not move: its model stands where it stood", JSON.stringify(drawnAt()) === JSON.stringify(JSON.parse(ptBefore).pos.map((v: number) => Math.round(v * 1e4) / 1e4)), [ptBefore, drawnAt()]);
   await page(`(await import('/lib/edit/build.js')).setTool('select'); return true;`);
 
   // ---- MS: the multi-selection Inspector and the Hierarchy's Ctrl / Shift clicks (R, gym 10-17 20:39-20:44) ----
@@ -1001,10 +1006,10 @@ try {
       const listed = await evalJson(`import('/lib/ui/commands/registry.js').then((m) => m.COMMANDS.filter((c) => c.listed !== false).map((c) => c.name + ' ' + c.help).join('\\n'))`);
       check("CP11 the command bar lists /boom (R 10-28: force restored); +gen/+fly are per-person can.generate/.fly (handlers.js /grant)", /^boom /m.test(listed) && /\+gen/.test(listed), listed); }
     // CP9 /grant * builder keeps the world's guest opt-in (a whole-value set wiped it)
-    { await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: '@world', component: 'default-role', value: { role: 'member', guests: 'member' } })).ok;`);   // R 10-21: a new world starts at builder, so /grant * builder must change something
+    { await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: '@world', component: 'default-role', value: { role: 'basic', guests: 'basic' } })).ok;`);   // R 10-21: a new world starts at builder, so /grant * builder must change something
       await sleep(1200);   // CP7's flood is the say budget; this is an act
       await type("/grant * builder");
-      check("CP9 /grant * builder sets the default role and keeps guests: 'member'", await waitDisk(() => { const d = disk().entities["@world"]?.c["default-role"]; return d?.role === "builder" && d?.guests === "member" && myActs().at(-1)?.e.body?.args?.merge === true; }), disk().entities["@world"]?.c["default-role"]); }
+      check("CP9 /grant * builder sets the default role and keeps guests: 'basic'", await waitDisk(() => { const d = disk().entities["@world"]?.c["default-role"]; return d?.role === "builder" && d?.guests === "basic" && myActs().at(-1)?.e.body?.args?.merge === true; }), disk().entities["@world"]?.c["default-role"]); }
     // CA1 World Settings › Access: the account-age field writes access.minAccountDays, and emptying it removes the key (R 10-07)
     { await page(`const m = await import('/lib/ui/rolespanels.js'); const b = document.createElement('div'); b.id = '__acc'; document.body.append(b); m._test.paintAccess(b); return true;`);
       const field = `document.querySelector('#__acc [data-k=minAccountDays]')`;
@@ -1055,15 +1060,15 @@ try {
       const paint = () => page(`const m = await import('/lib/ui/rolespanels.js'); document.getElementById('__w')?.remove(); const b = document.createElement('div'); b.id = '__w'; document.body.append(b); m._test.paintWorld(b); return true;`);
       // the world has written no capacity: what the panel shows is this server's defaults (schema's, asked once)
       const fresh = !disk().entities["@world"]?.c.capacity;
-      // CW1 a visitor sees no dials; the owner sees them with the world's values
-      await page(`const n = await import('/lib/net.js'); globalThis.__wasRights = n.net.myRights; n.net.myRights = { ...n.net.myRights, role: 'member', permissions: [] }; return true;`);
+      // CW1 a basic-role participant sees no dials; the owner sees them with the world's values
+      await page(`const n = await import('/lib/net.js'); globalThis.__wasRights = n.net.myRights; n.net.myRights = { ...n.net.myRights, role: 'basic', permissions: [] }; return true;`);
       await paint(); await waitFor(`${W}?.textContent.includes('Entities in this world 10,000')`, 4000);
       const vis = await evalJson(`({ inputs: ${W}.querySelectorAll('input').length, ro: !!${W}.querySelector('.rp-ro'), entities: ${W}.textContent.includes('Entities in this world 10,000'), guests: ${W}.textContent.includes("Guests' entities, together 500"), avatar: ${W}.textContent.includes('Largest avatar (entities) 2,000') })`);
       await page(`const n = await import('/lib/net.js'); n.net.myRights = globalThis.__wasRights; return true;`);
       const n0 = myActs().length, r0 = myRefused();
       await paint(); await sleep(1500); await waitFor(`${W}.querySelector('[data-cap=entities]')?.max === '50000'`, 4000);
       const own = await evalJson(`(() => { const t = ${W}.querySelector('[data-cap=entities]'); const a = ${W}.querySelector('[data-cap=avatar]'); const sk = ${W}.querySelector('[data-cap=shaderKB]'); return { keys: [...${W}.querySelectorAll('input[data-cap]')].map((x) => x.dataset.cap), inputs: ${W}.querySelectorAll('input[data-cap]').length, min: t?.min, max: t?.max, value: t?.value, placeholder: t?.placeholder, avatar: a && { min: a.min, max: a.max, value: a.value, placeholder: a.placeholder }, shaderKB: sk && { min: sk.min, max: sk.max }, phys: ${W}.querySelector('[data-phys]')?.checked, tc: !!${W}.querySelector('[data-tc]') }; })()`);
-      check("CW1 World › a visitor sees the numbers (this server's defaults, guests' and avatar's too) and no dials; the owner sees four capacity fields (entities, guestEntities, avatar, shaderKB) with the registry's floor and this server's ceiling (avatar 1–5000; shaderKB has none)", fresh && vis.inputs === 0 && vis.ro && vis.entities && vis.guests && vis.avatar && own.inputs === 4 && JSON.stringify(own.keys) === '["entities","guestEntities","avatar","shaderKB"]' && own.min === "1" && own.max === "50000" && own.avatar?.min === "1" && own.avatar?.max === "5000" && own.shaderKB?.min === "1" && own.shaderKB?.max === "" && own.phys === false && own.tc === false, { fresh, vis, own });
+      check("CW1 World › a basic-role participant sees the numbers (this server's defaults, guests' and avatar's too) and no dials; the owner sees four capacity fields (entities, guestEntities, avatar, shaderKB) with the registry's floor and this server's ceiling (avatar 1–5000; shaderKB has none)", fresh && vis.inputs === 0 && vis.ro && vis.entities && vis.guests && vis.avatar && own.inputs === 4 && JSON.stringify(own.keys) === '["entities","guestEntities","avatar","shaderKB"]' && own.min === "1" && own.max === "50000" && own.avatar?.min === "1" && own.avatar?.max === "5000" && own.shaderKB?.min === "1" && own.shaderKB?.max === "" && own.phys === false && own.tc === false, { fresh, vis, own });
       // CW2 FRESH OPEN WRITES NOTHING: the defaults are shown grey (placeholders), never written
       check("CW2 World › opening it as owner on a world with no capacity sends no set (schema is a read), and shows this server's defaults (10000, avatar 2000) as placeholders", myActs().length === n0 && myRefused() === r0 && own.value === "" && own.placeholder === "10000" && own.avatar?.value === "" && own.avatar?.placeholder === "2000" && !disk().entities["@world"]?.c.capacity, { acts: myActs().slice(n0).map((a) => a.e.body?.args?.component), own, cap: disk().entities["@world"]?.c.capacity ?? null });
       // CW3 an in-range edit: ONE set, component capacity, merge, ONLY the field that changed (a policy number's absence is the server's default)
@@ -1109,8 +1114,8 @@ try {
       await waitDisk(() => disk().entities["@world"]?.c[`roles:${BOB}`]?.can?.pauseScripts === true);
       await page(`const m = await import('/lib/ui/rolespanels.js'); document.getElementById('__rk')?.remove(); const b = document.createElement('div'); b.id = '__rk'; document.body.append(b); m._test.paintRoles(b); return true;`);
       await sleep(800);
-      const picked = await evalJson(`(() => { const s = [...document.querySelectorAll('#__rk select.rp-change')].find((x) => x.dataset.who === '${BOB}'); if (!s) return 'no-select'; s.value = 'member'; s.onchange(); return true; })()`);
-      const moved = await waitDisk(() => disk().entities["@world"]?.c[`roles:${BOB}`]?.role === "member");
+      const picked = await evalJson(`(() => { const s = [...document.querySelectorAll('#__rk select.rp-change')].find((x) => x.dataset.who === '${BOB}'); if (!s) return 'no-select'; s.value = 'basic'; s.onchange(); return true; })()`);
+      const moved = await waitDisk(() => disk().entities["@world"]?.c[`roles:${BOB}`]?.role === "basic");
       const after = disk().entities["@world"]?.c[`roles:${BOB}`];
       check("RK1 Roles › picking a role from the panel keeps the person's `can` exceptions (merge when the entry exists)", grant && picked === true && moved && after?.can?.pauseScripts === true, { picked, after });
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: '@world', component: 'roles:${BOB}', value: { role: 'builder' } })).ok;`);   // restore for the rows below

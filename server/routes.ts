@@ -4,7 +4,7 @@ import { sfuDiag } from "./sfuadapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
 import { hexOfLibRel } from "../shared/eido.js";
 import { isReservedAnimName } from "../shared/animdefs.js";
-import { eidoFile, eidoRel } from "./eidoindex.ts";
+import { eidoFile, eidoRel, originalRung } from "./eidoindex.ts";
 import { randomBytes } from "node:crypto";
 import { agentGuideResponse } from "./briefing.ts";
 import { creditsFor } from "../shared/libcredits.js";
@@ -59,6 +59,7 @@ import { seatStore, announceProfileUpdate, MAX_PROPOSAL_BYTES } from "./seats.ts
 import { agentTokens, aid1JoinIdentity } from "./auth.ts";
 import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor, youAt, bearerOf, toldOf, httpProven } from "./access.ts";
 import { interruptedVisitorText } from "./oldworlds.ts";
+import { collidedVisitorText } from "./collided.ts";
 import { setupPage, setupClaim } from "./setup.ts";
 import { setupOpen } from "./operators.ts";
 import { ClientLogRate, ClientLogStore, LIMITS as CLIENTLOG_LIMITS, scrub, holdsPrivateKey, boundLines } from "./clientlog.ts";
@@ -95,7 +96,7 @@ export function avatarPerfParam(raw: string | null, v: string | null): AvatarPer
 }
 const PERFLOG_BYTES = envNumber("PERFLOG_MB", 5) * 1_000_000;
 /** New model parses GET /geom?lib= may start (GEOM_PER_ADDRESS a minute for one address, default 60; GEOM_PER_MINUTE in
- *  all, default 600; 0 turns either off): parsed models are cached (geometry.ts, the last 256), so a visitor to a world
+ *  all, default 600; 0 turns either off): parsed models are cached (geometry.ts, the last 256), so someone visiting a world
  *  of fewer models reaches neither. */
 export const geomGate = windowLimiter(envNumber("GEOM_PER_ADDRESS", 60, (n) => Number.isInteger(n) && n >= 0), envNumber("GEOM_PER_MINUTE", 600, (n) => Number.isInteger(n) && n >= 0));
 /** Distinct avatar names POST /thumb keeps a portrait or measurements for (THUMBS_MAX, default 5000: far more bodies than a
@@ -268,7 +269,7 @@ function servedGlbPath(rel: string): { path: string; as: "patched copy" | "KTX2 
   }
   const o = join(OPT_DIR, rel);
   if (existsSync(o)) return { path: o, as: "optimized copy" };
-  return { path: rel.startsWith("store/") ? join(OPT_DIR, rel) : join(LIBRARY_DIR, rel), as: "original" };
+  return { path: join(originalRung(rel) ?? LIBRARY_DIR, rel), as: "original" };
 }
 const perfPair = (rel: string, original: string) => {
   const s = servedGlbPath(rel);
@@ -599,6 +600,7 @@ const ROUTES: Route[] = [
       const told = await toldOf(name, caller, httpProven(req));
       if (told.kind === "unavailable") return j(unavailable(name), 404);
       if (told.kind === "interrupted") return j({ world: name, exists: true, you: "none", state: "interrupted", why: interruptedVisitorText(name) });
+      if (told.kind === "collided") return j({ world: name, exists: true, you: "none", state: "collided", why: collidedVisitorText(name, told.ids) });
       if (told.kind === "old") return j({ world: name, exists: true, you: "none", state: "old-format", why: told.old.visitor });
       const door = told.door;
       const y = youAt(door, caller);
@@ -851,8 +853,7 @@ const ROUTES: Route[] = [
       if (url.searchParams.get("native") === "1" && /\.(glb|vrm)$/i.test(rel)) {
         const patched = normalize(join(PATCH_DIR, rel));
         if (patched.startsWith(PATCH_DIR + sep) && existsSync(patched)) return serveFrom(PATCH_DIR, rel, true, req, versioned);
-        if (rel.startsWith("store/")) return serveFrom(OPT_DIR, rel, true, req, true);
-        return serveFrom(LIBRARY_DIR, rel, true, req, versioned);
+        return serveFrom(originalRung(rel) ?? LIBRARY_DIR, rel, true, req, versioned);   // after a deliberate patch, the original
       }
       {
         const p = normalize(join(PATCH_DIR, rel));

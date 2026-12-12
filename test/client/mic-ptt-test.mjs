@@ -62,8 +62,8 @@ const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FA
 // never happened shows here even when the intent says it should have
 const gate = (v) => mg.gateOpenness() === v && mg.gateGainNow() === v;
 
-// the onset gate times its onset age, hang and rate limit on performance.now (micgate.js makeOnsetGate), so both
-// clocks move together, each starting 60 s behind its real reading
+// The onset gate times its hang and its noise-floor blocks on performance.now (micgate.js makeOnsetGate). Both clocks
+// move together, and each starts 60 s behind its real reading.
 const realNow = Date.now, base = realNow() - 60_000;
 const realPerf = performance.now.bind(performance), perfBase = realPerf() - 60_000;
 let skew = 0;
@@ -78,20 +78,15 @@ try {
   ms.setPttHeld(false);
 
   // ── PTT: the key IS the gate ───────────────────────────────────────────────
-  // The announce assertions ride the FIRST press: the 🎙 shares its 1500ms
-  // rate-limit with the onset watcher through _lastOnset, so any earlier press
-  // in this file would eat the window and make "did it announce" untestable.
+  // micstate never sends the 🎙 (voicemouths.js is its one writer: voicemouths-cue), so `typed` stays 0 throughout.
   vc.setPttMode(true);
   t('PTT armed: gate starts closed', gate(0));
   typed = 0;
   ms.setPttHeld(true);
   t('PTT: press opens', gate(1));
-  t('press announces the 🎙 gesture', typed === 1);
+  t('a press sends no 🎙 from micstate', typed === 0);
   ms.setPttHeld(false);
   t('PTT: release closes', gate(0));
-  ms.setPttHeld(true);   // re-press inside the 1500ms window
-  t('rapid re-press does not spam the announce', typed === 1);
-  ms.setPttHeld(false);
 
   // ── mute outranks the key, exactly as it outranks speech ───────────────────
   ms.toggleMute(true);
@@ -127,10 +122,9 @@ try {
   // ── the level side keeps running under PTT but must drive NOTHING ──────────
   // The onset machine (micgate.js makeOnsetGate) is ONE machine for both
   // regimes: the meter and noise floor learn either way, and the level's own
-  // verdict — open the gate, fire the 🎙 — is what a held key replaces. Speech
-  // next to an un-pressed key is exactly what the person who chose PTT does
-  // not want the room to get; if the level's 🎙 fired, the pill over their
-  // head would claim the room heard something it did not.
+  // verdict (open the gate) is what a held key replaces. Speech next to an
+  // un-pressed key is exactly what the person who chose PTT does not want the
+  // room to get.
   //
   const ticks = (n, what) => { const from = reads; return until(`waiting for ${n} onset ticks: ${what}`, () => reads >= from + n); };
   const speak = async () => {
@@ -153,7 +147,7 @@ try {
   { const i = ms.micGateInfo();
     t('Setup: under push-to-talk, the machine has judged the speech. Its noise floor now equals the level it hears, and that level is over the threshold.', i.noise === i.level && i.level >= i.on); }
   t('PTT: speech without the key does not open the gate', gate(0));
-  t('PTT: speech without the key does not fire the 🎙', typed === 0);
+  t('PTT: speech without the key sends no 🎙', typed === 0);
   t('PTT: info().speaking agrees with the audio (closed)', ms.micGateInfo().speaking === false);
   await hush();
   // The same room, the same machine, the level regime: proves the level side
@@ -163,32 +157,19 @@ try {
   typed = 0;
   await speak();
   t('VA: the same speech opens the gate', gate(1));
-  skew += 59;
-  await ticks(2, 'The gate has now been open for 59 ms.');
-  t('At 59 ms after the gate opens, the 🎙 has not been sent yet.', gate(1) && typed === 0);
-  skew += 1;
-  await ticks(2, 'The gate has now been open for 60 ms.');
-  t('In voice activation, the 🎙 is sent once the gate has been open for 60 ms.', typed === 1);
-  const firedAt = Date.now();
   t('VA: info().speaking agrees with the audio (open)', ms.micGateInfo().speaking === true);
   room = 0.01;
   await ticks(2, 'A level under the threshold arrives.');
-  skew += 700;
-  await ticks(2, 'The clock is now 700 ms past the last loud tick.');
-  t('In voice activation, a level under the threshold keeps the gate open for the whole 700 ms hang.', gate(1));
+  skew += 300;
+  await ticks(2, 'The clock is now 300 ms past the last loud tick.');
+  t('In voice activation, a level under the threshold keeps the gate open for the whole 300 ms hang.', gate(1));
   skew += 1;
-  await ticks(2, 'The clock is now 701 ms past the last loud tick.');
+  await ticks(2, 'The clock is now 301 ms past the last loud tick.');
   t('In voice activation, the gate closes 1 ms after the hang ends.', gate(0));
   await hush();
-  typed = 0;
   room = 0.5;
-  await ticks(2, 'The gate opens again while the rate limit is still running.');
-  skew += firedAt + 1500 - Date.now();
-  await ticks(2, 'The clock is now exactly 1.5 s after the last 🎙.');
-  t('At exactly 1.5 s after the last 🎙, the open gate still sends no new 🎙.', gate(1) && typed === 0);
-  skew += 1;
-  await ticks(2, 'The clock is now 1 ms past the rate limit.');
-  t('In voice activation, the 🎙 is sent 1 ms after the rate limit ends.', typed === 1);
+  await ticks(2, 'The gate opens a second time.');
+  t('In voice activation, the gate opens a second time, and micstate has not sent a 🎙 for either opening.', gate(1) && typed === 0);
   await hush();
   t('In voice activation, silence closes the gate at once, because micgate reads a level of 0 as muted.', gate(0));
 } finally { Date.now = realNow; performance.now = realPerf; }

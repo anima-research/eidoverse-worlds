@@ -70,6 +70,13 @@ const hullOf = (mesh: any) => overlays(mesh).hulls.find((v) => v.parent === mesh
 const hex = (m: any) => '#' + m.color.getHexString();
 const shownOverlayMeshes = () => { let n = 0; const visit = (o: any) => { if (!o.visible) return; if (o.isMesh && o.userData?.perfscopeIgnore) n++; for (const c of o.children) visit(c); }; visit(scene); return n; };
 
+// statsOf: one tree's numbers, as the avatar stamp sends them (avatar-thumbnail.js; avatar-stamp-test S2 holds the wiring)
+{ const shared = new THREE.MeshStandardMaterial({ map: flatTex }), glassy = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.5 });
+  const body = new THREE.Group(); body.add(new THREE.Mesh(box(), shared), new THREE.Mesh(box(), shared), new THREE.Mesh(box(), glassy));
+  const s = ps.statsOf(body, 'body');
+  check('statsOf: 3 boxes, 2 materials (one see-through), one 4 MB texture → 36 tris, 18 draws (a box is 6 groups), 2 mats, 1 alpha, 0 bones, 4 MB',
+    s.tris === 36 && s.draws === 18 && s.mats === 2 && s.alpha === 1 && s.bones === 0 && s.texMB === 4, JSON.stringify(s)); }
+
 // ============================================================ off → tris
 console.log('PERFSCOPE — modes: off, tris');
 { check('starts off, no overlays', ps.activeMode() === 'off' && overlays().veils.length === 0 && overlays().hulls.length === 0);

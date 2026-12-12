@@ -1,0 +1,3 @@
+# bun reads this file only from the working directory it starts in: a bun started elsewhere still auto-installs unless run with --no-install
+[install]
+auto = "disable"

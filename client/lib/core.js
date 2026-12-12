@@ -8,7 +8,7 @@ import { guardPixelRatioInXR } from './xr/xrpixelratio.js';
 import { separateXRPass } from './xr/xrpass.js';
 import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
-import { installSyncGate } from './render/syncgate.js';
+import { installSyncGate, syncGateParams } from './render/syncgate.js';
 
 export { THREE, TSL };
 
@@ -130,7 +130,7 @@ if (globalThis.__xrCtx) { const a = _xrGl?.getContextAttributes(); Object.assign
 globalThis.__xrPassSplit = separateXRPass(renderer);
 // An emulator's null eye framebuffer is the default framebuffer, not a WeakMap key (xr_nullfb.js). Installs only for a session whose layer has one — never on hardware.
 globalThis.__xrNullFb = tolerateNullXRFramebuffer(renderer);
-globalThis.__syncGate = installSyncGate(renderer, { tee: (l, now) => (now ? teeNow(l) : tee(l)), gate: CONFIG.params.get('syncgate') !== '0', budgetParam: CONFIG.params.get('shaderkb') });
+globalThis.__syncGate = installSyncGate(renderer, { tee: (l, now) => (now ? teeNow(l) : tee(l)), ...syncGateParams(CONFIG.params) });
 globalThis.__gpuLost = installGpuLostRecovery({ canvas, renderer, tee, onStop: (why, rule) => bus.emit('gpu-lost-stop', { why, rule }),
   onLost: () => { if (globalThis.__syncGate?.noteContextLost?.()) tee('[gpu] a shader over the default budget was compiling: the next boot uses the default shader budget'); } });
 globalThis.__ewEngineUp = true;

@@ -79,7 +79,7 @@ function session() {
   const call = (verb: string, args: any = {}, actor = "olive", ms = 1000) => { clock.advance(ms);
     try { return D.request(Wd(), actor, verb, args); } catch (e) { return { crashed: `${e?.constructor?.name}: ${e?.message}`.slice(0, 200) }; } };
   call("create-world", { title: name });
-  call("set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+  call("set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   return { call, st: () => Wd().state(), w: Wd };
 }
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 160)}`);

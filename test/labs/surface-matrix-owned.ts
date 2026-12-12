@@ -2,21 +2,25 @@
 // surface-test.py inspects. The python matrix assumed an externally prepared
 // server at SURF_URL, so its checked-in results could not prove WHICH server
 // they described. This wrapper is the ownership layer: a pid-derived port, scratch
-// worlds dir, per-run join token, child diagnostics preserved. Ownership is only
-// "a join with our token is taken": an open server (no JOIN_TOKEN) with an
-// `ownprobe` world on the port would pass it (no /version startedAt check yet).
+// worlds dir, per-run join token, child diagnostics preserved. Ownership is the
+// house's proof (test/harness/owned-world.mjs proveOwned): /version echoes the
+// nonce this run gave its child, so a foreign server on the port, open or not, is
+// refused before the matrix runs (bot #453 18: a join with our token used to pass
+// an open server that happened to have an `ownprobe` world).
 //
 //   bun test/labs/surface-matrix-owned.ts
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { foundWorlds, scratchState } from "../harness/harness.ts";
-import { helloOf } from "../../shared/protocol/hello.js";
+import { proveOwned } from "../harness/owned-world.mjs";
 
 const PORT = 8420 + (process.pid % 150);
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-surfmatrix-"));
-foundWorlds(worldsDir, ["ownprobe", "surftest", "elsewhere"]);   // joining never founds a world
+foundWorlds(worldsDir, ["surftest", "elsewhere"]);   // joining never founds a world
 const TOK = `surf-${Math.random().toString(36).slice(2, 10)}`;   // per-run fixture
+const NONCE = randomUUID();   // what /version must echo for the server to be ours
 
 // Own the AGENT-token fixture too (Antra B1): surface-test.py needs the agent
 // bearers that reserve hesp/hesp2/hesp3/watcher2-owner, but this wrapper only
@@ -34,7 +38,7 @@ writeFileSync(agentTokensPath, JSON.stringify({
 
 const server = Bun.spawn(["bun", "server/server.ts"], {
   env: { ...process.env, ...scratchState(), PORT: String(PORT), WORLDS_DIR: worldsDir, JOIN_TOKEN: TOK, AGENT_TOKENS_PATH: agentTokensPath,
-    SKIP_OPT_SWEEP: "1" },
+    SKIP_OPT_SWEEP: "1", EIDO_BOOT_NONCE: NONCE },
   stdout: "pipe", stderr: "pipe",
 });
 const drain = async (label: string, stream: unknown) => {
@@ -44,26 +48,9 @@ const drain = async (label: string, stream: unknown) => {
 
 let code = 1;
 try {
-  // readiness + ownership in ONE probe: the per-run random JOIN_TOKEN is the
-  // ownership credential — only the child we just spawned knows it, so a
-  // pre-existing foreign listener on this port refuses our join and the
-  // harness fails loudly instead of borrowing that server's answers.
-  // (/version startedAt would be cleaner; it arrives with #51.)
-  let owned = false;
-  for (let i = 0; i < 40 && !owned; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    owned = await new Promise<boolean>((res) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
-      const t = setTimeout(() => { ws.close(); res(false); }, 1500);
-      ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), token: TOK, world: "ownprobe", id: "harness-probe", spectate: true, replica: true }));
-      ws.onmessage = (ev) => { const m = JSON.parse(String(ev.data));
-        clearTimeout(t);
-        if (m.type === "snapshot") { ws.close(); res(true); }
-        else { ws.close(); throw new Error(`port ${PORT} is served by a server that refused OUR token — foreign process, refusing to test it (${JSON.stringify(m).slice(0, 80)})`); } };
-      ws.onerror = () => { clearTimeout(t); res(false); };
-    });
-  }
-  if (!owned) throw new Error("owned server never became ready");
+  // readiness + ownership in one: /version answers with OUR nonce, or the matrix never runs
+  const { ours, reason } = await proveOwned(`http://127.0.0.1:${PORT}`, NONCE, { attempts: 40, alive: () => (server.exitCode === null ? true : `exited ${server.exitCode}`) });
+  if (!ours) throw new Error(`port ${PORT} is not our server (${reason}): refusing to run the matrix against it`);
   console.log(`owned server up on :${PORT} (worlds: ${worldsDir}, per-run token)`);
 
   const py = Bun.spawn(["python3", "test/labs/surface-test.py"], {
@@ -73,6 +60,7 @@ try {
   code = await py.exited;
 } catch (e) {
   console.log(`\x1b[31mFATAL\x1b[0m ${(e as Error).message}`);
+  server.kill();   // before the drains: they read to the stream's end, which a live child never reaches (the run hung here)
   await drain("out", server.stdout); await drain("err", server.stderr);
 } finally {
   server.kill();

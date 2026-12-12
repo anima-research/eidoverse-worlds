@@ -20,7 +20,7 @@ const modules: any = {
   'world.js': { entities: new Map(), metaOf: () => null, bagOf: () => null, avatarMounts: new Map() },
   'edit/inspect.js': { editorsFor: () => [], commitEdit: () => ({}) },
   'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false } },
-  'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), del: noop, revertPose: noop },
+  'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), del: noop },
   'state.js': { state: {} },
   'realize/models_field.js': { offIn: () => null },
   'ui/ui.js': { makeSection: (title: string, onOpen: any) => { sections.set(title, onOpen); return { isOpen: true, remove: noop }; }, flashHint: noop, html: String },

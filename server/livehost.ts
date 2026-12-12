@@ -16,6 +16,7 @@ import { logIndex, captureViews, seedViews, viewsCarried, viewsAfterPurge, simFr
 import { openTail } from "./lazylog.ts";
 import { cloneState } from "../shared/protocol/fold.js";
 import { seedPurgedSeqs } from "../shared/protocol/authority/storage.js";
+import { offClock } from "../shared/protocol/authority/ctx.js";
 
 type Any = any;
 
@@ -30,7 +31,8 @@ export function applyShared(st: Any, ops: Any[], seq: number) {
   return applyInPlace({ ...st, entities, diagnostics: st.diagnostics }, ops, seq);
 }
 
-export type LiveOpts = { /** the act rate (server/config.ts RATE_POLICY); default: gate.js RATE_DEFAULT */ rate?: { n: number; says: number; ms: number; bytes: number; anonBytes: number }; now?: () => number; /** the speed track's elapsed-time clock (ms); default: performance.now, or `now` when given */ pace?: () => number; catalogue?: Any; simModels?: Any; onAppend?: (seq: number, e: Any) => void;
+export type LiveOpts = { /** the act rate (server/config.ts RATE_POLICY); default: gate.js RATE_DEFAULT */ rate?: { n: number; says: number; ms: number; bytes: number; anonBytes: number }; now?: () => number; /** the speed track's elapsed-time clock (ms); default: performance.now, or `now` when given */ pace?: () => number;
+  /** one request's work clock in ms (server/worldlog.ts: WORK_BUDGET.ms × EIDO_METER_SCALE); default WORK_BUDGET.ms */ workClockMs?: number; catalogue?: Any; simModels?: Any; onAppend?: (seq: number, e: Any) => void;
   /** the authority's governance keys file (§2.4); default <worlds dir>/.custody.json, shared by every world in it */ custodyFile?: string;
   /** id → display name (the authority directory, server/directory.ts); default: that worlds dir's directory */ nameOf?: (id: string) => string | null;
   /** id → account|anon|imported (the directory; the authority reads only "anon"); default: that worlds dir's directory */ kindOf?: (id: string) => string | null;
@@ -93,7 +95,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   const cv = custodyVerdict(custodyFile, entries, from0);
   if (!cv.ok) console.warn(`[world:${name}] read-only: ${cv.why} (expected ${cv.expected}, held ${cv.held ?? "none"}); no key is minted`);
   const w: Any = worldOf({
-    name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate,
+    name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs,
     scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor,
     writeLine: (line: string) => appendDurable(logPath, line),
     presence: { bodies: {}, holds: {}, ...loadConsent(dir) }, savePresence: saveConsent(dir),
@@ -172,7 +174,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
     if (x.kind === "redaction") atCk = null;
     else if (x.kind === "physics" && x.verb === "checkpoint") atCk = { seq, st };
     if (cache) { if (x.kind === "redaction") { dropCache(dir); cachedAt = -1; }
-      if (seq - cachedAt >= cache.every || seq === atCk?.seq) saveCache(); }
+      if (seq - cachedAt >= cache.every || seq === atCk?.seq) offClock(saveCache); }
     opts.onAppend?.(seq, x);
     return seq;
   };

@@ -165,7 +165,7 @@ try {
 // Frame-gap watchdog (bottom of the file): Safari has no longtask observer, so frame gaps >150ms are the portable
 // truth about felt freezes, with the same attribution. Its rAF ticks double as an fps estimator.
 // ---- perf beacon ------------------------------------------------------------
-// Safari's console can't be read over WebDriver and most visitors never open one, so the profile phones home: one
+// Safari's console can't be read over WebDriver and most participants never open one, so the profile phones home: one
 // POST at 40s (the load window) and one at 120s (the compile tail) to the sequencer's /perflog, with a recent fps
 // median (a constant 25fps has no >150ms gaps).
 const fpsWindow = [];

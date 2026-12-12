@@ -3,7 +3,7 @@ import { isObj } from "./is.js";
 /** The four doors an owner picks between (upstream's World › access buttons), in this protocol's components. */
 export const DOORS = Object.freeze({
   open:          "anyone may come in, and build (newcomers are builders)",
-  public:        "anyone may come in and play; building is for builders and above (newcomers are members)",
+  public:        "anyone may come in and play; building is for builders and above (newcomers hold the basic role)",
   watch:         "anyone may watch; only people listed here may come in",
   "invite-only": "only people listed here may come in or watch; the world is invisible to everyone else",
 });
@@ -56,14 +56,14 @@ export function doorWrites(door, wc = {}) {
   if (door === "invite-only") return [{ component: "access", value: { ...keep, join: "listed" } }];
   if (door === "watch") return [{ component: "access", value: { ...keep, join: "listed", watch: "anyone" } }];
   return [{ component: "access", value: { ...keep, join: "anyone" } },
-    { component: "default-role", value: { ...dr, role: door === "open" ? "builder" : "member" } }];
+    { component: "default-role", value: { ...dr, role: door === "open" ? "builder" : R.BASE } }];
 }
 
 /** A door in words, its role names read from the world's registry (roles.js roleDef: an owner may rename a role). */
 export function doorWords(door, wc = {}) {
   const newcomer = (d) => doorWrites(d, wc)?.find((x) => x.component === "default-role")?.value.role;
   const nm = (id) => R.roleDef(wc, id)?.name ?? id;
-  if (door === "open") return `anyone may come in: newcomers with an account get the ${nm(newcomer("open"))} role; guests start as ${nm("member")} unless the world sets default-role.guests`;
+  if (door === "open") return `anyone may come in: newcomers with an account get the ${nm(newcomer("open"))} role; guests start with the ${nm(R.BASE)} role unless the world sets default-role.guests`;
   if (door === "public") return `anyone may come in and play: newcomers get the ${nm(newcomer("public"))} role; building is for ${nm(newcomer("open"))} and up`;
   return DOORS[door] ?? null;
 }

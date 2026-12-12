@@ -18,7 +18,8 @@ import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
 import { isWorldSaved } from "./worldlog.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
-import { warmIndex } from "./worldindex.ts";
+import { collidedVisitorText } from "./collided.ts";
+import { warmIndex, collidedWorlds, lookup } from "./worldindex.ts";
 import { oldFormatRefused, provenWho } from "./upgrade.ts";
 import { detach } from "./detach.ts";
 import { releaseSocket } from "./sockcount.ts";
@@ -32,6 +33,7 @@ import { route, avatarRoster } from "./routes.ts";
 import { joinBriefing } from "./briefing.ts";
 import { screenshots } from "./screenshots.ts";
 import { registerSystem, startTick } from "./tick.ts";
+import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./videosources.ts";
 import { MESSAGES } from "./messages.ts";
 import { LIMITS, envNumber, WORLD_NAME_RE } from "./limits.ts";
 import { defsFingerprint } from "./defs.ts";
@@ -173,12 +175,12 @@ try {
   for (const name of readdirSync(WORLDS_DIR)) {
     try {
       if (!WORLD_NAME_RE.test(name) || !isWorldSaved(name)) continue;
-      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:')) { getWorld(name); woken++; }
+      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:') && lookup(name).kind !== "collided") { getWorld(name); woken++; }   // the boot notice names it (§7)
     } catch (err) { console.error(`[boot] world ${name} peek failed`, err); }
   }
-  if (woken) console.log(`[boot] ${woken} scripted world(s) woken — their scripts run without visitors`);
+  if (woken) console.log(`[boot] ${woken} scripted world(s) woken — their scripts run with no one in the world`);
 } catch (err) { console.error("[boot] world sweep failed", err); }
-try { const notice = bootNotice(WORLDS_DIR); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
+try { const notice = bootNotice(WORLDS_DIR, collidedWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
 try { await warmIndex((n) => worlds.has(n)); } catch (err) { console.error("[boot] access index failed", err); }
 { const bad = backupsDirProblem(WORLDS_DIR); if (bad) console.log(`[boot] ${bad}. Upgrades of old-format worlds refuse until it is moved.`); }
 
@@ -302,6 +304,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     { const dir = directoryFor(WORLDS_DIR);
       const answer = (t: Told) => {
         if (t.kind === "interrupted") { ws.send(JSON.stringify({ type: "error", error: interruptedVisitorText(wname) })); c.ws.close?.(4005, "interrupted conversion"); }
+        else if (t.kind === "collided") { ws.send(JSON.stringify({ type: "error", error: collidedVisitorText(wname, t.ids) })); c.ws.close?.(4005, "collided world"); }
         else if (t.kind === "old") { ws.send(JSON.stringify({ type: "error", error: t.old.visitor, refused: oldFormatRefused(t.old.kind, t.old.visitor, t.operator, t.owner) })); c.ws.close?.(4005, "old-format world"); }
         else if (t.kind === "unavailable") unavailableHere();
         return null; };
@@ -426,7 +429,7 @@ function rightsFor(w: World, c: Client) {
   const op = isOperator(c.account);
   const wc = (w.log.live.state().entities?.["@world"]?.c ?? {}) as Record<string, any>;
   const open = !Object.entries(wc).some(([k, v]) => k.startsWith("roles:") && isOwner(v));
-  if (!c.actorId) return { role: "member", roleName: "Member", rank: 0, permissions: [] as string[], gen: op, fly: op, open };
+  if (!c.actorId) return { role: "basic", roleName: "Basic", rank: 0, permissions: [] as string[], gen: op, fly: op, open };
   const e = w.log.rightsOf(c.actorId); const m = w.log.mutedHere(c.actorId);
   return { role: e.role, roleName: e.name, rank: e.rank, permissions: e.permissions, ...(c.anonymous ? { guest: true } : {}), gen: op || e.permissions.includes("generate"), fly: op || e.permissions.includes("fly"), open,
     ...(m ? { muted: { channels: m.channels, until: m.until } } : {}) };
@@ -611,6 +614,7 @@ const server = Bun.serve({
           if (c.world) {
             screenshots.retire(c);
             c.world.clients.delete(c);
+            void retireVideo(c).catch(() => {});
             retireAuxLeg(c.world, c);
             if (!c.spectator) {
               c.world.broadcast({ type: "leave", id: c.id }); c.world.scripts.onPresence("leave", c.id, c.actorId);
@@ -646,6 +650,7 @@ const server = Bun.serve({
           if (msg.clock === true) ws.send(JSON.stringify({ type: "clock", t: authorityNow(w) }));
           ws.send(JSON.stringify(buildSnapshot(w, c)));
           if (w.log) ws.send(JSON.stringify({ type: "mod-state", muted: mutedIn(w.log.sanctions()) }));
+          ws.send(JSON.stringify(videoStateFrame()));   // the screens' sources now, not at the next 5 s poll
           sendGeomFollowup(w, c);
           if (!c.spectator) w.broadcast({ type: "arrive", id: c.id, avatar: c.avatar, ...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c), ...(c.actorId ? { actorId: c.actorId } : {}), ...(w.log && c.anonymous ? { guest: true } : {}) }, c);
           if (w.log) sanctionSweep(w);
@@ -795,6 +800,7 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
 } });
 
 startTick(FRAME_MS);
+startVideo(() => worlds.values());
 
 let shuttingDown = false;
 // Windows has no SIGTERM: Ctrl+C, Ctrl+Break (SIGBREAK) and closing the console (SIGHUP) run this; taskkill /F can't be caught

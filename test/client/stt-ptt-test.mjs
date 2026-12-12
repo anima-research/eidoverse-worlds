@@ -40,6 +40,11 @@ const ms = await import('../../client/lib/audio/micstate.js');
 await import('../../client/lib/audio/stt.js');
 const { bus } = await import('../../client/lib/base.js');
 
+// the voice: a synthetic lane the transport carries, audible throughout, so the room hears every line (stt-mute-test.mjs
+// runs captions the room did not hear)
+ms.gateFor({ synthetic: true, getTracks: () => [{ enabled: true, readyState: 'live' }], audibleAt: () => Infinity });
+ms.setLaneCarrier(() => true);
+
 let ok = 0, bad = 0;
 const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${n}`); };
 const posted = (s) => said.some((x) => x.includes(s));

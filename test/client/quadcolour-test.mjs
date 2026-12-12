@@ -1,5 +1,5 @@
 // The VR panel grade as pure numbers (client/lib/xr/quadgrade.js): gradeSRGB is the JS twin of the shader grade in
-// quadcolour.js, and test/client/xr-quad-colour-probe.mjs holds the GPU to it at the default and both extremes. This file
+// quadcolour.js, and test/client/xr-quad-colour-probe.mjs holds the GPU to it at the default (gated) and both extremes (test/labs/xr-quad-colour.lab.mjs). This file
 // holds the twin to what the grade must mean. Also the persisted choice: garbage and out-of-range come back sane.
 // Then the inverse ACES: acesFilmicInverseJS reads the SAME constant arrays the shader does, and is round-tripped
 // through three's OWN forward (its constants read out of the three the client serves), so a typo'd constant, a

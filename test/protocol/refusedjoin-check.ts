@@ -5,7 +5,7 @@
 // One headless Chromium against a scratch sequencer (test/harness/harness.ts scratchBench) whose worlds dir holds:
 //   old-x   a first-protocol log.jsonl (an old-format world: the server answers the operator with the "translate" visitor
 //           sentence, a guest with world-unavailable, as nope: F23, Mica 11-05)
-//   (nope)  nothing at all: world-unavailable, the same bytes a world this visitor may not discover gets (§F F-3)
+//   (nope)  nothing at all: world-unavailable, the same bytes a world this participant may not discover gets (§F F-3)
 // The server always requires the hello, so every join below proves its client sends one:
 //   W0 the page's early socket joins (one join, adopted); W0b ?earlysock=0's fresh connect (net.js) joins
 // For each world, by both boot paths (the early socket, and ?earlysock=0's fresh connect), old-x as the operator:

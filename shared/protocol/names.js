@@ -32,8 +32,8 @@ export function encNameRaw(s) {
  *  comes from a model file and is DATA (any characters: tripo_part_3, "Seat Plank", 座席); the key needs a §2.3 tag
  *  ([a-z0-9-]{1,64}). A name that already is one, and isn't an escape, is its own tag ("seat", "arm-2"); any other is
  *  lowercased, its runs of other characters become one dash, cut to 48, and given 8 hex of its sha256 so two names that
- *  sanitize alike ("Tripo_Part", "tripo-part") still differ: tripo_part_3 → tripo-part-3-<8 hex>. Pure: every server, the
- *  maintenance command's repair, the translator and the editors write the same key for the same node. Readers never parse it: they read
+ *  sanitize alike ("Tripo_Part", "tripo-part") still differ: tripo_part_3 → tripo-part-3-<8 hex>. Pure: every server,
+ *  the translator and the editors write the same key for the same node. Readers never parse it: they read
  *  the value's `node`.
  *  @param {unknown} node @returns {string} */
 export function partSlot(node) {

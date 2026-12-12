@@ -1,6 +1,6 @@
 // Owned server -> real WorldAgent -> shared MCP tool, plus independent FK, read/replace races, and one field table
 // (bones, yaw, clip, scale, named pose) from both senders; then body size's own rule, and models a reader can't use.
-// Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/body-state-test.ts   mutations: bun test/mcpl/body-state-mutation-test.ts
+// Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/body-state-test.ts   mutations: bun test/labs/body-state-mutation.lab.ts
 process.env.AGENT_BODY_ENGINE = "verlet";
 process.env.WORLD_TOKEN = "";
 const { WorldAgent } = await import("../../mcpl/agent.ts");
