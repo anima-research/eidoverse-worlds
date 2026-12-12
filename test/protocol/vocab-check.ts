@@ -138,14 +138,19 @@ const SPLIT = /(?<!["'`])\b(?:people|humans)\s+and\s+AIs\b|\bAIs\s+and\s+(?:peop
 // Markdown wraps a sentence across lines, so a .md file is also read two lines at a time (reported at the second line)
 // a quotation of the retired wording (in "…", “…” or `…`) is a mention, not a use: the quoted spans are blanked first
 const unquoted = (t: string) => t.replace(/"[^"\n]*"|“[^”\n]*”|`[^`\n]*`/g, '""');
-const personScan = (rel: string, text: string, out: string[] = offences) => { const lines = text.split("\n"); lines.forEach((line, i) => {
-  const next = rel.endsWith(".md") && i + 1 < lines.length ? lines[i + 1] : null;
-  const u = unquoted(line), un = next === null ? null : unquoted(next);
-  const hit = (re: RegExp): [number, string] | null => re.test(u) ? [i + 1, line] : un !== null && !re.test(un) && re.test(unquoted(`${line} ${next}`)) ? [i + 2, `${line.trim()} ${next!.trim()}`] : null;
-  if (PERSON_OK.some(([f, re]) => rel === f && re.test(line))) return;
-  const p = hit(PERSON), q = hit(SPLIT);
-  if (p) out.push(`${rel}:${p[0]}: "person" set against "agent" means human: write human (AGENTS.md rule 6) — ${p[1].trim().slice(0, 100)}`);
-  if (q) out.push(`${rel}:${q[0]}: "humans and AIs" splits kinds: say participants, or "humans, AIs, and whatever else comes" (AGENTS.md rule 6) — ${q[1].trim().slice(0, 100)}`); }); };
+// the one line-pair scanner for the wording rows: [line number, text] for each unquoted hit of `re` on a line not in `ok`
+const wordingHits = (rel: string, text: string, re: RegExp, ok: [string, RegExp, string][]): [number, string][] => {
+  const lines = text.split("\n"), hits: [number, string][] = [];
+  lines.forEach((line, i) => {
+    if (ok.some(([f, r]) => rel === f && r.test(line))) return;
+    const next = rel.endsWith(".md") && i + 1 < lines.length ? lines[i + 1] : null;
+    if (re.test(unquoted(line))) hits.push([i + 1, line.trim()]);
+    else if (next !== null && !re.test(unquoted(next)) && re.test(unquoted(`${line.trim()} ${next.trim()}`))) hits.push([i + 2, `${line.trim()} ${next.trim()}`]);
+  });
+  return hits; };
+const personScan = (rel: string, text: string, out: string[] = offences) => {
+  for (const [n, t] of wordingHits(rel, text, PERSON, PERSON_OK)) out.push(`${rel}:${n}: "person" set against "agent" means human: write human (AGENTS.md rule 6) — ${t.slice(0, 100)}`);
+  for (const [n, t] of wordingHits(rel, text, SPLIT, PERSON_OK)) out.push(`${rel}:${n}: "humans and AIs" splits kinds: say participants, or "humans, AIs, and whatever else comes" (AGENTS.md rule 6) — ${t.slice(0, 100)}`); };
 { const got: string[] = []; personScan("x.md", "for people and\nAIs alike\nand a person or\nagent", got); if (got.length !== 2) offences.push(`personScan self-test: a sentence wrapped across two Markdown lines is ${got.length} offences, want 2`); }
 { const got: string[] = []; personScan("x.md", 'The old README said "for people and AIs". It said `a person or agent` too.', got); if (got.length) offences.push(`personScan self-test: a quotation of the retired wording, mid-quote, is an offence: ${got.join(" | ")}`); }
 const personWalk = (dir: string) => {
@@ -196,19 +201,17 @@ const logWalk = (dir: string) => {
 for (const d of [...RUNTIME, ...DEPLOYED, "tools/import-v1"]) logWalk(path.join(ROOT, d));
 
 // A doc uses the names of docs/TERMS.md (CONTRIBUTING.md). These older names are never right today; the dated records keep theirs.
-const RETIRED_NAMES = /\bshow box\b|\bshow VPS\b|\b[Tt]he VPS\b|\bpublic show\b|\bproduction eidoverse\b|\bheadless agents?\b|\bmcpl agent\b|\bdoor tokens?\b|\bone walker\b|\bwalker's law\b|\bshow bots\b/;
+const RETIRED_NAMES = /\bshow\s+box\b|\bshow\s+VPS\b|\bthe\s+VPS\b|\bpublic\s+show\b|\bproduction\s+eidoverse\b|\bheadless\s+agents?\b|\bmcpl\s+agents?\b|\bdoor\s+tokens?\b|\bone\s+walker\b|\bwalker's\s+law\b|\bshow\s+bots?\b/i;
 const NAMES_SKIP = /^(docs\/TERMS\.md|docs\/history\/|docs\/decisions\/|spec\/history\/)/;
 const NAMES_OK: [string, RegExp, string][] = [
   ["docs/operator/NATIVE-LOGIN.md", /retained on the VPS at/, "the 2026-09-10 deployment record, kept in the words of its day"],
 ];
-const namesScan = (rel: string, text: string, out: string[] = offences) => { const lines = text.split("\n"); lines.forEach((line, i) => {
-  if (NAMES_OK.some(([f, re]) => rel === f && re.test(line))) return;
-  const next = i + 1 < lines.length ? lines[i + 1] : null;
-  const at = RETIRED_NAMES.test(unquoted(line)) ? i + 1
-    : next !== null && !RETIRED_NAMES.test(unquoted(next)) && RETIRED_NAMES.test(unquoted(`${line} ${next}`)) ? i + 2 : 0;
-  if (at) out.push(`${rel}:${at}  an older name (docs/TERMS.md "Older names" gives today's): ${line.trim().slice(0, 100)}`); }); };
-{ const got: string[] = []; namesScan("x.md", "deployed to the show\nbox today\nand to the VPS; `the VPS` and \"door token\" quoted are mentions", got);
-  if (got.length !== 2) offences.push(`namesScan self-test: a wrapped name and an unwrapped one are ${got.length} offences, want 2`); }
+const namesScan = (rel: string, text: string, out: string[] = offences) => {
+  for (const [n, t] of wordingHits(rel, text, RETIRED_NAMES, NAMES_OK)) out.push(`${rel}:${n}  an older name (docs/TERMS.md "Older names" gives today's): ${t.slice(0, 100)}`); };
+{ const got: string[] = []; namesScan("x.md", "deployed to the show\nbox today\n- Restart the show\n  box before the event\nthe MCPL agents connect", got);
+  if (got.length !== 3) offences.push(`namesScan self-test: a wrapped name, an indented wrapped one and a capitalised plural are ${got.length} offences, want 3`); }
+{ const got: string[] = []; namesScan("x.md", 'The old docs said `the VPS`, "door token" and “show box”.', got);
+  if (got.length) offences.push(`namesScan self-test: a quoted older name is a mention, not an offence: ${got.join(" | ")}`); }
 const namesWalk = (dir: string) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (SKIP_DIR.has(e.name) || e.name === ".siblings") continue;
     const p = path.join(dir, e.name), rel = path.relative(ROOT, p).split(path.sep).join("/");
