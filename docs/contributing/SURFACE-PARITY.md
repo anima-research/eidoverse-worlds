@@ -12,11 +12,13 @@ BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun tools/surface-parity.ts --commons <dir> 
 
 Each world is a directory holding a current-format `world.jsonl`. Both `--commons` and `--gym` are required unless
 `--only <world>` picks one; `--world <name>=<dir>` (repeatable) adds others. There are no default world paths.
+The Commons is the shared public world on the Anima Labs server, and the gym is a world there where Rabscuttle tests
+the engine by hand.
 
-**Both trees must read the current world format.** `main`'s server reads only the first protocol's `log.jsonl`, so until
-this protocol is on `main`, `--old-ref main` (the default) cannot open a current world and the run stops at "world
-opens: ‹world› on old". The comparisons that work today are between two commits of this branch: name one with
-`--old-ref` (the 10-14 gym run used `pre-repoint-20261014`, 3b84e149).
+**Both trees must read the current world format.** `main` has read it since pull request #260 merged on 2026-11-07,
+so `--old-ref main` (the default) works. A ref from before that reads only the first protocol's `log.jsonl`, and the
+run stops at "world opens: ‹world› on old". The 10-14 gym run, before the merge, compared two commits of the branch
+with `--old-ref pre-repoint-20261014` (3b84e149).
 
 **Both trees must also have the post-reorg layout** (`client/lib/sky/sky.js`, `tools/world.ts`): a ref from before
 the move, 3b84e149 among them, stops at "old tree".
@@ -36,8 +38,8 @@ checked:
 | old tree / new tree | both are checkouts; the old one is made as a detached worktree of `--old-ref` if missing; their HEADs are different commits (only HEADs are compared: an uncommitted change on the new tree's commit is refused, commit it first; an old tree's uncommitted changes are used as they stand); each has `node_modules` and `client/node_modules` (linked from a sibling checkout only when the manifests are byte-identical) | the server warns "browsers will hang at the splash" without `client/node_modules` |
 | clock pin | the old tree's commit time is readable (the default pin) | `git log -1 --format=%ct` in the old tree |
 | world copy: ‹world› | a directory was given, and it holds `world.jsonl` whose line 0 is a `{dialect:"eidoverse-log", v}` genesis with the current protocol's `v` | `server/livehost.ts` `isWorldDir`; `server/server.ts` refuses anything else at the door, naming `server/oldworlds.ts` |
-| memory | `MemAvailable` ≥ 1200 MB (`SURFACE_MEM_FLOOR_MB`); where `/proc/meminfo` can't be read (not Linux) the step says "skipped" and proves nothing | two sequencers + a SwiftShader Chromium; an OOM can take a small VM down with it |
-| old server / new server | each tree's `server/server.ts` answers `/health` with the nonce *we* started it with | `server/routes.ts` `/health` (`BENCH_NONCE`) — a stranger's sequencer on the port is refused |
+| memory | `MemAvailable` ≥ 1200 MB (`SURFACE_MEM_FLOOR_MB`); where `/proc/meminfo` can't be read (not Linux) the step says "skipped" and proves nothing | two world servers + a SwiftShader Chromium; an OOM can take a small VM down with it |
+| old server / new server | each tree's `server/server.ts` answers `/health` with the nonce *we* started it with | `server/routes.ts` `/health` (`BENCH_NONCE`) — a stranger's world server on the port is refused |
 | world opens: ‹world› on ‹tree› | a spectator join gets a snapshot (not an error), its cut folds to > 0 entities, and `present[]` is empty | `server/server.ts` `buildSnapshot`; `shared/protocol/replica.js` `clientSnapshotOf` |
 | browser page target | the Chromium we spawned exposes *our* page on *our* debug port | as `test/harness/harness.ts` does |
 | client ready: ‹world› on ‹tree› | joined → loads idle → builds settled → sky not busy → **≥ 12 frames drawn after that** | `net.js replicaActive`, `assets.js loadingItems`, `world.js anyBuildsPending`, `sky.js skyBusy`, a `renderer.render` call counter the probe installs (`render.js renderCensus` ticks only in XR) |
@@ -122,7 +124,7 @@ The script is Bun + CDP only — no Playwright, no Linux paths it cannot do with
    seconds rather than the minute SwiftShader takes; expect ~6 boots (old, new, old-control × 2 worlds).
 3. Add `--headed` to watch it. Add `--keep-ui` to include the panels. Frames land under `notes\surface-parity\<time>\`.
 
-On Windows the script spawns `process.execPath`, not `bun` (the PATH shim orphaned sequencers before), and kills by PID.
+On Windows the script spawns `process.execPath`, not `bun` (the PATH shim orphaned world servers before), and kills by PID.
 
 ## Known limits
 

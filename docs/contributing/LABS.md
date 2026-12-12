@@ -8,7 +8,7 @@ tools. The matrices, the mutation suites and the manual checks print pass/fail r
 A *reproduction* is a one-file script that copies a real world, drives the client or the authority
 to the moment an owner described, and renders or measures it. They are how the gym reports of
 2026-10-10/11 were answered (hierarchy rows that could not be reached, a name that refused every act,
-a held crate drawn in the wrong place, a stack that settled late). They are not tests: one is keyed
+a held crate drawn in the wrong place, a stack that settled late). The gym is a world on the Anima Labs server where Rabscuttle tests the engine by hand. Reproductions are not tests: one is keyed
 to one world's entities and one day's question, and it rots when the world changes. The method is
 what lasts; most of the files were cut on 2026-10-15 (`git show --stat e414ab3d` lists them);
 `test/labs/palm-frame.lab.ts` and `test/labs/wsettings.lab.ts` stay as examples.
@@ -23,13 +23,13 @@ what lasts; most of the files were cut on 2026-10-15 (`git show --stat e414ab3d`
    many ms between the act and the settle), AND render a frame to a file and open it. A number without the
    picture has been wrong here more than once.
 4. **Turn the finding into a gate row.** Once the mechanism is named, the test belongs in a suite under
-   `test/gate/run.ts` (`client` for the client, `authority` for the door, `scale` for budgets: `test/protocol/<name>-check.ts`),
+   `test/gate/run.ts` (`client` for the client, `authority` for the authority, `scale` for budgets: `test/protocol/<name>-check.ts`),
    red before the fix and green after. The lab is then done and can go.
 
 ## A runnable example
 `tools/surface-parity.ts` (see `SURFACE-PARITY.md`) is the lab-shaped tool that became a harness: it copies
 a world, opens it in two client trees, and diffs the pixels. Start a new lab from its world-copy and
-headless-client scaffolding rather than from scratch.
+headless-browser scaffolding rather than from scratch.
 
 ## The shader budget lab
 
@@ -110,7 +110,7 @@ Five checks need things that a gate host lacks, so they live in `test/labs/` and
   it once the world is realized, in a real browser. It needs a GPU, so a GPU-less host fails it at the first
   screenshot (docs/operator/REMOTE-SCREENSHOTS.md). The broker and the watchdog's verdict are gated (screenshots,
   render-health).
-- `test/labs/video.lab.ts` plays a real stream end to end: a mediamtx appliance, an ffmpeg test feed, a sequencer
+- `test/labs/video.lab.ts` plays a real stream end to end: a mediamtx appliance, an ffmpeg test feed, a world server
   with `VIDEO_SOURCES` and two browsers on one screen. It needs `mediamtx` and `ffmpeg` on PATH (its header lists
   what must hold). The broker and the screen's rules are gated (video, video-join).
 
@@ -124,7 +124,7 @@ matrix, particles-shots), for the person running them; none of them is the gate'
   the material factory or the toolkit's sweeps change.
 - `test/labs/mini-sfu-repro.mjs` is a minimal werift ↔ Chromium negotiation repro, no world code
   (`docs/research/sfu-client-negotiation.md`): `bun test/labs/mini-sfu-repro.mjs`.
-- `test/labs/surface-matrix-owned.ts` runs `test/labs/surface-test.py`, the server's surface matrix over a door, against
+- `test/labs/surface-matrix-owned.ts` runs `test/labs/surface-test.py`, the server's surface matrix over a WebSocket, against
   a server it starts and owns (scratch worlds, its own token): `bun test/labs/surface-matrix-owned.ts`. Never point
   surface-test.py at a lived-in port.
 - `test/labs/particles-shots.ts` photographs every Essentials particle effect against a night sky, so a particle change
@@ -133,9 +133,9 @@ matrix, particles-shots), for the person running them; none of them is the gate'
 - `test/labs/rag-tune.mjs` sweeps the verlet ragdoll's tuning over the rigs in `assets/opt`
   (`bun test/labs/rag-tune.mjs [current|rigs]`); `test/labs/rag-pose-audit.mjs` reports the pose a settled verlet body
   takes, in anatomical angles (`bun test/labs/rag-pose-audit.mjs [--peak]`).
-- `test/labs/structure-demo.ts` authors a demo griddled house into a world over a real door:
+- `test/labs/structure-demo.ts` authors a demo griddled house into a world over a real WebSocket connection:
   `WORLD_URL=ws://localhost:<port>/ws JOIN_TOKEN=<key> bun test/labs/structure-demo.ts [world]`.
-- `test/labs/sky.ts` is an operator tool: it sets a world's time of day and clouds through a door `sky` request, as its
+- `test/labs/sky.ts` is an operator tool: it sets a world's time of day and clouds through a `sky` request to the world server, as its
   owner (`bun test/labs/sky.ts <world> <hours> [clouds]`). It WRITES to the world it points at; its default socket is
   :8940, so set `EW_URL` to a copy unless you mean to change that world.
 

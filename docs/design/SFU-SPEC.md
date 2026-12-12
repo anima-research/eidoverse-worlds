@@ -120,7 +120,7 @@ probe() -> { state, incarnation, legs }       // /relay-diag keeps working
 Note what DISAPPEARS versus LiveKit: **no JWT minting, no webhook admission, no
 credential replay window.** The websocket is already authenticated and the leg is created
 by the server itself — so the entire A1 credential + webhook-admission surface collapses
-into "the sequencer made this PC for this (id, gen)". That also kills the unresolved
+into "the world server made this PC for this (id, gen)". That also kills the unresolved
 **4675ms stale-gen kick** (webhook-delivery-bound); revocation becomes a local `pc.close()`.
 
 ## Known gotchas (pre-registered, before writing)
@@ -215,8 +215,8 @@ Measured facts, independently reproduced here:
   and pacing paths, or something in werift's event-emitter library specifically.
   **Do not repeat "Bun's Buffer overhead" — it is falsified.**
 
-**Deployment consequence:** if voice runs in the sequencer process and the
-sequencer runs on Bun, we pay ~2× for the media path. Options, unexplored:
+**Deployment consequence:** if voice runs in the world server process and the
+world server runs on Bun, we pay ~2× for the media path. Options, unexplored:
 run the SFU in a Node sidecar (loses the one-process win), wait for Bun, or
 accept it. **This deserves its own decision and is NOT settled here.**
 
@@ -417,12 +417,12 @@ receiver and feeding it back (`BasisVoiceBuffer` ~5s half-life →
 retune live via `RTCRtpSender.setParameters()`.
 
 **What is missing is the path between them**, and it is SFU-shaped:
-1. listener reports a smoothed loss figure to the sequencer (a small periodic
+1. listener reports a smoothed loss figure to the world server (a small periodic
    message, or ride the existing consent/diag channel);
 2. the SFU aggregates per SPEAKER — the interesting statistic is the **worst**
    listener of that speaker, not the mean, since FEC has to protect the weakest
    link;
-3. the sequencer nudges that speaker's client, which calls `setParameters()`.
+3. the world server nudges that speaker's client, which calls `setParameters()`.
 
 **Why it is not free.** FEC costs ~15% bitrate at 10% assumed loss (Basis's
 setting), so tuning it up for everyone because one listener is on bad LTE
@@ -477,7 +477,7 @@ sfu-adapter-test row 7, so no expired credential is ever sent through it).
   smaller and more answerable question. **Say this explicitly in the report —
   a hypothesis that removes two kill-questions is a finding, not a dodge.**
 - **Amendment 2 (`relayEpoch` must survive the failure it names)** gets EASIER,
-  not harder: in-process means the SFU dies with the sequencer, so there is no
+  not harder: in-process means the SFU dies with the world server, so there is no
   separate adapter whose restart can silently reuse an epoch. Still needs a
   durable or opaque incarnation — do not claim monotonic.
 - **Amendment 3 (three independent states)** is DONE and tested: listener receive

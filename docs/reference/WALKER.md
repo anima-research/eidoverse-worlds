@@ -33,11 +33,11 @@ keeps what a builder needs.
 
 ### Caching and each walk's context
 
-- The MCPL server caches received structure revisions and their derived local topology/wall spans by object
+- The headless client caches received structure revisions and their derived local topology/wall spans by object
   identity.
 - Authored edits replace the component data.
 - Cached plans are immutable snapshots.
-- The MCPL server keeps one plan per structure, keyed by its id and its content. So a structure's plan is computed
+- The headless client keeps one plan per structure, keyed by its id and its content. So a structure's plan is computed
   once per received revision (the view's copy of it is new every view).
 - Each walk creates a fresh context with its current support basis, the terrain, and each structure's transform
   where it is now (carried by a mount or moved by motion, not its rest pose).
@@ -52,7 +52,7 @@ keeps what a builder needs.
 
 ### Terrain mode
 
-- The MCPL server supplies terrain mode for griddled structures.
+- The headless client supplies terrain mode for griddled structures.
 - The feet follow the live terrain each tick of the walk, as the planner read it at each wall crossing.
 - Thus a basement does not redefine ground.
 - Thus an overhead tile does not confine a ground walker.
@@ -93,7 +93,7 @@ keeps what a builder needs.
 The feet stand on a level when all of these hold:
 
 - The level rests above its building's base.
-- Its floor is more than a body's step above the terrain under the feet. The step is `NAV_STEP`, the one walker's
+- Its floor is more than a body's step above the terrain under the feet. The step is `NAV_STEP`, the mover's
   step, 0.8 m.
 - The feet are no more than a route step (0.5 m) below the floor.
 - The feet are less than a storey's height above the floor (the grid's `wallH`, 2.8 m by default).
@@ -190,7 +190,7 @@ structure router's floor route. That route crosses every floored cell at the flo
 
 ## The walker and the authority (#218)
 
-- The walk rides the one walker (`shared/mover.js` `walkToward`, the stride the client and the authority take).
+- The walk rides the mover (`shared/mover.js` `walkToward`, the stride the client and the authority take).
 - Routing only chooses its legs.
 - The walker's floor is the walk's admitted support.
 - The authority still walks the body too (E1): a planned route is asked for stretch by stretch.
@@ -210,12 +210,12 @@ structure router's floor route. That route crosses every floored cell at the flo
 - Replacing a walk with a refused route cancels the old walk too.
 - A call refused for its arguments leaves the walk under way going.
 
-### Structures the server can't check
+### Structures the headless client can't check
 
-- A structure the MCPL server can't check (its geometry isn't finite, or its place can't be composed) has no walls
+- A structure the headless client can't check (its geometry isn't finite, or its place can't be composed) has no walls
   to check against.
 - Every walk skips it.
-- The MCPL server's log names it once per component revision.
+- The headless client logs it once per component revision.
 
 ### A walk asked in the air
 

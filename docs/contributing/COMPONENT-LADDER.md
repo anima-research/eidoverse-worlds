@@ -14,7 +14,7 @@ is the checklist that follows from them. R and Hesperus, 2026-10-10.
 7. `client/lib/realize/<name>s.js`: the browser host (e.g. `client/lib/realize/pictures.js`)
 8. `client/main.js`: a side-effect `import './lib/realize/<name>s.js'`, or the host never loads
 9. `mcpl/agent-senses.ts`: if agents should read it, describe it in `look`, then add it to `spoken` (which keeps it out of the raw `components:` list)
-10. `spec/PROTOCOL.md` §4 (only if a reader should meet it first), and tests: `test/shared/editschema-test.ts` plus a browser probe
+10. `spec/PROTOCOL.md` §4 (only if a reader should meet it first), and tests: `test/shared/editschema-test.ts` plus browser rows for what only a browser shows (grow an existing probe first)
 
 The rungs below say why each one is needed.
 
@@ -81,8 +81,8 @@ definition in `shared/protocol/componentspec.js`; `schema` returns it, and the I
 - **a component split out of another**: `water` (trial, 10-16) left `terrain`, as every engine keeps water apart from
   ground. `@world`'s `water {level (m, required), color?, opacity?, kind?: still|river|ocean, flow? [x, z] m/s}`; no
   `water` is a dry world, and absent fields read as `0x1d5a6e`, 0.82, a kind decided from the ground
-  (shared/waterkind.js) and no current. Its readers moved with it: the authority's ground (spatial.js), the client
-  (drawing, ground panel), the agent, and the mover's water law (shared/mover.js), through shared/terrainshape.js's
+  (shared/waterkind.js) and no current. Its readers moved with it: the authority's ground (spatial.js), the browser client
+  (drawing, ground panel), the headless client, and the mover's water law (shared/mover.js), through shared/terrainshape.js's
   `worldWater`.
 - **stable**: promised. Its meaning never changes; it only grows by additions, and a changed meaning is a new versioned
   name (rung 4). None is stable at v1.
@@ -125,7 +125,7 @@ A draft needs:
 - **its offer**: Add Component lists it under a **"drafts"** heading, amber chip, with the hint "unproven: this client
   reads it; the engine doesn't" — ONLY on a client that registered a reader for it (a server, or an agent's `inspect`,
   has none and never offers it);
-- **tests**: the card's edits (`test/shared/editschema-test.ts`) and the reader in a browser (a probe in `test/client/`, `<name>-probe.mjs`);
+- **tests**: the card's edits (`test/shared/editschema-test.ts`) and the reader in a browser (rows in the area's probe in `test/client/`; a new `<name>-probe.mjs` only if none fits);
 - **a page**: what each field means, its units, and **what its absence means**, written now (see rung 3).
 
 A draft can't change a rule: the authority doesn't read it. Anything that needs the authority (a check, an effect on
@@ -150,7 +150,7 @@ What clients make of it:
 What it does NOT do: the authority still doesn't read a trusted draft. Trust ≠ engine understanding; it still can't
 feed a rule, and anything that needs the authority still waits for promotion.
 
-Proving it is the same as before: it's used for real, in the gym, in R's worlds, by an agent through `set`. It changes
+Proving it is the same as before: it's used for real, in the gym (a world on the Anima Labs server where Rabscuttle tests the engine by hand), in R's worlds, by an agent through `set`. It changes
 as it's learned; a draft's shape can change freely, since nothing outside its readers depends on it. Proven means R
 has used it and is happy with the fields, and nothing about its meaning is still being argued. Trust in a world is a
 signal on the way there, not the promotion.
