@@ -76,7 +76,7 @@ tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the s
 
 `deploy/deploy-vps.sh` resets the checkout hard to `refs/tags/deploy`, not to main (tracked local edits are lost;
 gitignored runtime files stay). Whoever merges moves that tag to a main with no known temporary regression, so a merge
-alone never reaches the VPS:
+alone never reaches the Anima Labs server:
 
     git tag -f deploy <sha> && git push --force origin refs/tags/deploy
 
@@ -88,7 +88,7 @@ put back the script that deploys main, and the deploy after would ship main).
 
 The first time, the tag and the box both start from scratch. Point `refs/tags/deploy` at the merge of #423 (which made
 `deploy-vps.sh` deploy the tag) or a later main, never before it. The box still has the old script, which resets to `origin/main`, so on
-the VPS take the script from main for the first run; it checks the tag itself:
+the Anima Labs server take the script from main for the first run; it checks the tag itself:
 
     git fetch origin main
     git checkout FETCH_HEAD -- deploy/deploy-vps.sh
