@@ -19,7 +19,7 @@
 //   AT9  an old name runs nothing and is refused as an unknown tool (walk_to, spawn, snapshot); world_verb and main's old verbs
 //        are refused as removed, naming the call that does it now (R 10-27)
 //   AT10 catch_up says speech is arrival-only (decision table row 11)
-//   AT12 /worlds lists agents apart again (decision table row 21); the worlds tool counts participants, assuming no kind (§6a)
+//   AT12 /worlds lists agents apart again (decision table row 21); the tool's count is door-unit's row
 //   AT11 a timed grant takes main's for: "2h" again through act set (decision table row 14)
 //   AT13 yaw says its unit wherever an agent writes or reads it (#147): create's at in radians, measure in degrees (radians beside), edit's pos.yaw in degrees,
 //        every angle in a tool schema, verb arg or component doc labelled, and PROTOCOL §9's rule covering verbs, notes and presence
@@ -281,10 +281,9 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ok(chosen.isError && /mint/.test(T(chosen)) && /\$my-mug/.test(T(chosen)), "AT2e an id the agent chooses is refused, and the words name the placeholder", T(chosen)); }
 
 // ---- AT3: a refused shove is an error ----
-// AT12 (decision table row 21): /worlds lists main's agents again (declared, §6a); the worlds tool counts participants, never humans
+// AT12 (decision table row 21): /worlds lists main's agents again (declared, §6a); the tool's count is door-unit's row
 { const yard = (await (await fetch(`http://127.0.0.1:${port}/worlds`, { headers: ag.readHeaders })).json()).worlds?.find((w) => w.name === "yard");
-  const line = T(await call("worlds")).split("\n").find((l) => l.startsWith("- yard")) ?? "";
-  ok(JSON.stringify(yard?.agents) === JSON.stringify([ag.name]) && yard.people?.length === 2 && /: 2 participants: /.test(line) && !/human/.test(line), "AT12 /worlds' agents lists the declared agent; people is everyone; the worlds tool says 2 participants, none assumed human", [yard, line]); }
+  ok(JSON.stringify(yard?.agents) === JSON.stringify([ag.name]) && yard.people?.length === 2, "AT12 /worlds' agents lists the declared agent; people is everyone", yard); }
 { const vic = await sock("Vic"); const vx = ag.pos.x + 1, vz = ag.pos.z;
   vic.at(vx, vz); const seesVic = await tryUntil("the agent sees Vic beside it", () => [...ag.people.values()].some((p) => p.pose?.p && Math.hypot(p.pose.p[0] - vx, p.pose.p[2] - vz) < 0.01), { ms: 3000, step: 20 });
   ok(!!seesVic, "(AT3 setup) the agent folds Vic's pose beside it");   // beside the agent (act shove is forwarded at any distance unless the world sets one: physconst.js BODY_RANGE)
