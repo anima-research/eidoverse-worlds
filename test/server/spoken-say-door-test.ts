@@ -3,15 +3,15 @@
 // an owned scratch sequencer + door, and watches the world socket for what truly
 // lands in the log: a tool dispatch that rebuilt {text} bare would strip the valid
 // trio at exactly this door, and only a call through the door can see that.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, saysIn, scratchState } from "../harness/harness.ts";
+import { foundWorlds, freePort, ownChild, saysIn, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
-import { pause, until, WAIT_SCALE } from "../gate/wait.ts";
+import { until, WAIT_SCALE } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
-const NONCE0 = `spokensay-${process.pid}-${Date.now()}`;   // the world's /version and the door's /healthz echo it: the responder is our child
+const NONCE = `spokensay-${process.pid}-${Date.now()}`;   // the door's /healthz echoes it: the responder is our child
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-spokensay-"));
 foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
 // a scratch enrolment both doors honour ("dev-token" is in the tracked example, which the registry refuses anywhere)
@@ -20,60 +20,39 @@ await Bun.write(tokensPath, JSON.stringify({ "spokensay-labtok": { id: "claude",
 const S = suite("spoken-say-door");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
 
-// Child diagnostics preserved: piped, tails printed on any fatal.
 // freePort's port is free when it looks, not when the child binds: under a loaded gate a neighbour's server can win it
 // first. Then our child exits (EADDRINUSE) and the neighbour answers in its place: this suite once read another
-// world's says ("2 says", "not in a world"). So readiness is identity (each child echoes NONCE, new for each try), and a
-// child that exits before it is owned saying its port is taken lost it: both are respawned on fresh ports, as the bench
-// harness does. Any other early exit fails at once, with the child's stderr.
-let WPORT = 0, MPORT = 0, NONCE = NONCE0, tries = 0;
-let world!: ReturnType<typeof Bun.spawn>, mcpl!: ReturnType<typeof Bun.spawn>;
-const gone = (p: ReturnType<typeof Bun.spawn>) => p.exitCode != null || p.signalCode != null;   // a signal leaves exitCode null
-const spawnBoth = () => {
-  WPORT = freePort(8800); MPORT = freePort(11800); NONCE = `${NONCE0}-${++tries}`;
-  world = Bun.spawn(["bun", "server/server.ts"], {
-    env: { ...process.env, ...scratchState(), PORT: String(WPORT), WORLDS_DIR: worldsDir, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath, WORLD_INSTANCE_NONCE: NONCE },
-    stdout: "pipe", stderr: "pipe",
-  });
-  mcpl = Bun.spawn(["bun", "mcpl/net-server.ts"], {
-    env: { ...process.env, MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`, MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json", MCPL_INSTANCE_NONCE: NONCE },
-    stdout: "pipe", stderr: "pipe",
-  });
-};
-/** "owned" once `url`'s body carries NONCE, "exited" if the child died first, else not yet. */
-const ownedOrGone = async (p: ReturnType<typeof Bun.spawn>, url: string) =>
-  gone(p) ? "exited" : (await (await fetch(url, { signal: AbortSignal.timeout(2000) })).text()).includes(NONCE) ? "owned" : undefined;
-/** Kill both, give a stalled shutdown 5 s before SIGKILL, and return once both have exited: a retry reuses worldsDir and
- *  MCPL_STATE, so an old child must not still hold them. */
-const stopBoth = async () => {
-  world.kill(); mcpl.kill();
-  await Promise.race([Promise.all([world.exited, mcpl.exited]), pause("a stalled shutdown's grace before SIGKILL", 5000)]);
-  for (const p of [world, mcpl]) if (!gone(p)) p.kill(9);
-  await Promise.all([world.exited, mcpl.exited]);
-};
+// world's says ("2 says", "not in a world"). So readiness is identity. The world comes from the harness's startServer,
+// which knows its own child by nonce and moves to a fresh port when one is taken. startServer starts only
+// server/server.ts, so the door keeps its own loop: it is ready when /healthz echoes this try's nonce, a door that exits
+// saying its port is taken is started again on a fresh one, and any other early exit fails at once.
+// Each child's output goes to a log in `logs`; a fatal prints the tails.
+const logs = mkdtempSync(join(tmpdir(), "eido-spokensay-logs-"));
+let world: Awaited<ReturnType<typeof startServer>>["proc"] | undefined, mcpl: ReturnType<typeof Bun.spawn> | undefined, worldLog = "", mcplLog = "";
+let WPORT = 0, MPORT = 0;
+const tailOf = (f: string) => { try { return readFileSync(f, "utf8").split("\n").slice(-15).join("\n"); } catch { return ""; } };
 async function boot() {
+  const w = await startServer({ ...process.env, WORLDS_DIR: worldsDir, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath }, logs, { from: 8800, tag: "world", ms: 20_000 });
+  world = w.proc; WPORT = w.port; worldLog = w.log;
+  if (w.dead) throw new Error(`the world on :${WPORT} never answered:\n${tailOf(worldLog + ".err")}`);
   for (let attempt = 1; ; attempt++) {
-    spawnBoth();
-    const w = await until("the owned world answers /version with our nonce", () => ownedOrGone(world, `http://127.0.0.1:${WPORT}/version`), { ms: 20_000 });
-    // while the door comes up, a world that dies after it was owned fails this at once too
-    const d = w === "owned" ? await until("the owned door answers /healthz with our nonce", async () => gone(world) ? "world exited" : ownedOrGone(mcpl, `http://127.0.0.1:${MPORT}/healthz`), { ms: 20_000 }) : "exited";
-    if (w === "owned" && d === "owned") return;
-    const dead = w !== "owned" || d === "world exited" ? world : mcpl, who = dead === world ? `world :${WPORT}` : `door :${MPORT}`;
-    const err = await new Response(dead.stderr as ReadableStream).text().catch(() => "");   // it has exited: this is all of it
-    await stopBoth();
-    // both children say "Failed to start server. Is port N in use?" on a taken port (EADDRINUSE); any other exit is a real failure
-    const tail = err.split("\n").slice(-15).join("\n");   // read here, so the catch's drain has none of it left: say it now
-    if (!/Is port \d+ in use|EADDRINUSE/.test(err)) throw new Error(`the ${who} child exited (${dead.exitCode ?? dead.signalCode}) before it answered, not for a lost port:\n${tail}`);
-    if (attempt === 3) throw new Error(`the ${who} child lost its port 3 times; the last one said:\n${tail}`);
-    console.log(`(the ${who} child lost its port to a neighbour; respawning both on fresh ports)`);
+    MPORT = freePort(11800); const nonce = `${NONCE}-${attempt}`; mcplLog = join(logs, `door-${attempt}.log`);
+    const door = mcpl = ownChild(Bun.spawn(["bun", "mcpl/net-server.ts"], {
+      env: { ...process.env, MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`, MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json", MCPL_INSTANCE_NONCE: nonce },
+      stdout: Bun.file(mcplLog), stderr: Bun.file(mcplLog + ".err"),
+    }));
+    const d = await until("the owned door answers /healthz with our nonce", async () => world!.exitCode != null ? "world exited"
+      : door.exitCode != null || door.signalCode != null ? "exited"
+      : (await (await fetch(`http://127.0.0.1:${MPORT}/healthz`, { signal: AbortSignal.timeout(2000) })).text()).includes(nonce) ? "owned" : undefined, { ms: 20_000 });
+    if (d === "owned") return;
+    if (d === "world exited") throw new Error(`the world on :${WPORT} exited while the door came up:\n${tailOf(worldLog + ".err")}`);
+    await door.exited; const err = tailOf(mcplLog + ".err");
+    // the door says "Is port N in use?" (EADDRINUSE) on a taken port; any other exit is a real failure
+    if (!/Is port \d+ in use|EADDRINUSE/.test(err)) throw new Error(`the door on :${MPORT} exited (${door.exitCode ?? door.signalCode}) before it answered, not for a lost port:\n${err}`);
+    if (attempt === 3) throw new Error(`the door lost its port 3 times; the last one said:\n${err}`);
+    console.log(`(the door on :${MPORT} lost its port to a neighbour; starting it again on a fresh port)`);
   }
 }
-const drain = async (p: ReturnType<typeof Bun.spawn>, name: string) => {
-  for (const [label, stream] of [["out", p.stdout], ["err", p.stderr]] as const) {
-    let text = ""; try { text = await new Response(stream as ReadableStream).text(); } catch { /* boot already read it (and said it) */ }
-    if (text.trim()) console.log(`--- ${name} ${label} (tail) ---\n${text.split("\n").slice(-15).join("\n")}`);
-  }
-};
 
 try {
   await boot();
@@ -246,10 +225,9 @@ try {
 } catch (e) {
   S.ok(false, "the run reaches its end without throwing", (e as Error).message);   // S.fail is a getter: `S.fail++` threw here and hid e
   console.log(`\x1b[31mFATAL\x1b[0m ${(e as Error).message}\n${(e as Error).stack}`);
-  // ended first (bounded: a child that ignores SIGTERM gets SIGKILL), or drain would wait on its open pipes forever
-  if (world && mcpl) await stopBoth().catch(() => {}); else world?.kill(9);
-  if (world) await drain(world, "world");
-  if (mcpl) await drain(mcpl, "mcpl");   // undefined when spawning the door itself threw
+  for (const [name, f] of [["world", worldLog], ["door", mcplLog]]) for (const ext of ["", ".err"]) {
+    const t = f && tailOf(f + ext); if (t.trim()) console.log(`--- ${name} ${ext ? "err" : "out"} (tail) ---\n${t}`);
+  }
 } finally {
   world?.kill(); mcpl?.kill();
 }
