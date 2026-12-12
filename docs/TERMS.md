@@ -21,8 +21,10 @@ a name, its line points there.
 - **The browser client:** `client/` ([README](../README.md), "Where things live").
 - **The join token:** `JOIN_TOKEN` (`server/config.ts`; [RUNNING-A-SERVER](operator/RUNNING-A-SERVER.md)).
 - **The test gate:** `test/gate/run.ts` ([GATE-MANIFEST](contributing/GATE-MANIFEST.md)).
-- **Participant:** [AGENTS](../AGENTS.md), "Words", under "The mental model"; [PROTOCOL](../spec/PROTOCOL.md) §6a.
-- **Member:** `member` in `shared/protocol/roles.js` ([NORMATIVE](../spec/NORMATIVE.md), "World roles").
+- **Participant, guest, member, role:** [AGENTS](../AGENTS.md), "Words", under "The mental model";
+  [PROTOCOL](../spec/PROTOCOL.md) §6a and §7. Guest and member say whether someone has an account. Neither is a role.
+- **The basic role:** `basic` in `shared/protocol/roles.js`, the lowest built-in role
+  ([NORMATIVE](../spec/NORMATIVE.md), "World roles").
 - **The authority, the sequencer, the operator, the host:** [PROTOCOL](../spec/PROTOCOL.md) §7a, "The parties";
   [LOG-VOCABULARY](decisions/LOG-VOCABULARY.md) §1.10 gives the place of each in the code. The sequencer there is a
   role, and not the process.
@@ -71,10 +73,11 @@ name. The dated records under `docs/decisions/` and `docs/history/` are not swep
   first-protocol server. The messages of the upgrade still say "main", as in
   "main recorded no account for this name".
 - **the protocol gate:** the test gate. Its output and `.github/workflows/protocol-gate.yml` say "protocol gate".
-- **visitor, user**, for anyone in a world: participant. The spawn components' help says "visitors"
-  (`shared/protocol/componentspec.js`). "visitor" was also the base role's name. Where a world defines no role
-  `visitor`, a role written as `visitor` is refused. A grant of it, or a `default-role` of it, is refused with the new
-  name, `member` (`shared/protocol/authority/checks.js`).
+- **visitor, user**, for anyone in a world: participant.
+- **visitor, member**, for the lowest built-in role: the basic role. Its id was `visitor` until 2026-10-28 and `member`
+  until 2026-12-06. Where a world defines no role `visitor`, a role written as `visitor` is refused with the new name
+  (`renamedRole` in `shared/protocol/roles.js`). A stored `member` in a role position reads as `basic`, and a write
+  naming it there stores `basic` ([NORMATIVE](../spec/NORMATIVE.md), "The basic role's id").
 - **the component catalogue**, for what `shared/protocol/componentspec.js` holds: the component registry. The Add
   Component catalogue (`shared/components.js`; [COMPONENT-LADDER](contributing/COMPONENT-LADDER.md)) keeps its name.
 - **the one walker, walker's law:** the mover. The help for `move` calls it "your own walker"
