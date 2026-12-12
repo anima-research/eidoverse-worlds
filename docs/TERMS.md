@@ -44,12 +44,14 @@ a name, its line points there.
 
 ## Older names
 
-Each line gives an older name and today's name. It also says where the code or the running server still uses the older
-name. The dated records under `docs/decisions/` and `docs/history/` are not swept, and they keep the words of their day.
+Each line gives an older name and today's name. It also says where a person or an operator still sees the older name:
+a boot line, a message, a tool's description, a file name, a setting or the spec. Code comments are left out, because
+the comment audits change them. The dated records under `docs/decisions/` and `docs/history/` are not swept, and they
+keep the words of their day.
 
 - **sequencer**, for the process: the world server. The server's boot line says "eidoverse-worlds sequencer on …"
   (`server/server.ts`). The word "sequencer" is also in its service unit (`deploy/eidoverse.service.template`), in the
-  description in `package.json`, in the description of the `measure` tool and in comments in `deploy/`.
+  description in `package.json` and in the description of the `measure` tool.
 - **the show, the show box, the show VPS, the public show, production eidoverse, the VPS:** the Anima Labs server.
   `deploy/deploy-vps.sh`, `deploy/nginx-show.conf` and `SHOW_URL` keep "show".
 - **the show**, for the live event: the event. The live-event runbook was named SHOW-RUNBOOK.
@@ -57,27 +59,27 @@ name. The dated records under `docs/decisions/` and `docs/history/` are not swep
 - **the agent door, the MCPL door, the WS door:** the MCPL server. Its greeting and its service unit say "agent door"
   (`mcpl/net-server.ts`, `deploy/eidoverse-mcpl.service.template`). A doc that keeps one of these names may mean
   both programs ([SEATS](reference/SEATS.md)) or a planned way in ([ROADMAP](design/ROADMAP.md)).
-- **this door**, in the code's messages and comments: the program that the caller is connected to. **the agent doors**,
-  in the code's comments: both programs. In [PROTOCOL](../spec/PROTOCOL.md) §9, "its agent doors" are the agent's tools
-  that mirror the Inspector.
+- **this door**, in the code's messages: the program that the caller is connected to. In
+  [PROTOCOL](../spec/PROTOCOL.md) §9, "its agent doors" are the agent's tools that mirror the Inspector.
 - **the plain MCP door:** the stdio MCP server.
 - **the door**, for a way in or for the running server: the program's name, "a way in" or "the server". For the
   authority's check: the authority. A world's door keeps the word.
 - **the mcpl agent, the agent process, the agent runtime, the headless agent, the body** (for that runtime): the
-  headless client. `mcpl/agent.ts` calls it "the MCPL's body".
+  headless client.
 - **the agent**, where a sentence means that runtime: the headless client. PROTOCOL and PHYSICS still say "the agent"
   for it.
 - **the door key, the door token, `<door-key>`:** the join token. The browser's join screen and the upload's refusal
-  say "door key", and some comments and tests say "door token".
+  say "door key".
 - **main, main-era**, for the code before pull request #260: the first protocol's code. Its server is the
   first-protocol server. The messages of the upgrade still say "main", as in
   "main recorded no account for this name".
 - **the protocol gate:** the test gate. Its output and `.github/workflows/protocol-gate.yml` say "protocol gate".
 - **visitor, user**, for anyone in a world: participant.
 - **visitor, member**, for the lowest built-in role: the basic role. Its id was `visitor` until 2026-10-28. From then
-  until 2026-12-06 it was `member`. Where a world defines no role `visitor`, a role written as `visitor` is refused with the new name
-  (`renamedRole` in `shared/protocol/roles.js`). A stored `member` in a role position reads as `basic`, and a write
-  naming it there stores `basic` ([NORMATIVE](../spec/NORMATIVE.md), "The basic role's id").
+  until 2026-12-06 it was `member`. Where a world defines no role `visitor`, a role written as `visitor` is refused,
+  and the refusal gives the new name (`renamedRole` in `shared/protocol/roles.js`). A stored `member` in a role
+  position reads as `basic`, and a write naming it there stores `basic` ([NORMATIVE](../spec/NORMATIVE.md), "The basic
+  role's id").
 - **the component catalogue**, for what `shared/protocol/componentspec.js` holds: the component registry. The Add
   Component catalogue (`shared/components.js`; [COMPONENT-LADDER](contributing/COMPONENT-LADDER.md)) keeps its name.
 - **the one walker, walker's law:** the mover. The help for `move` calls it "your own walker"
