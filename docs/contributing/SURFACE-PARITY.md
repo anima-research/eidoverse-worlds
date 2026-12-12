@@ -15,10 +15,10 @@ Each world is a directory holding a current-format `world.jsonl`. Both `--common
 The Commons is the shared public world on the Anima Labs server, and the gym is a world there where Rabscuttle tests
 the engine by hand.
 
-**Both trees must read the current world format.** `main`'s server reads only the first protocol's `log.jsonl`, so until
-this protocol is on `main`, `--old-ref main` (the default) cannot open a current world and the run stops at "world
-opens: ‹world› on old". The comparisons that work today are between two commits of this branch: name one with
-`--old-ref` (the 10-14 gym run used `pre-repoint-20261014`, 3b84e149).
+**Both trees must read the current world format.** `main` has read it since pull request #260 merged on 2026-11-07,
+so `--old-ref main` (the default) works. A ref from before that reads only the first protocol's `log.jsonl`, and the
+run stops at "world opens: ‹world› on old". The 10-14 gym run, before the merge, compared two commits of the branch
+with `--old-ref pre-repoint-20261014` (3b84e149).
 
 **Both trees must also have the post-reorg layout** (`client/lib/sky/sky.js`, `tools/world.ts`): a ref from before
 the move, 3b84e149 among them, stops at "old tree".
