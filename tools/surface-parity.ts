@@ -1,45 +1,3 @@
-// tools/surface-parity.ts — does the SURFACE look the same? A visual-regression check between two trees of this
-// repo: the same worlds, served by each tree, photographed from the same fixed cameras in a headless Chromium, and
-// pixel-diffed old against new. By default the old tree is `main` and the new tree is this checkout, so it answers
-// "does my branch change what anyone sees?"
-//
-//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun tools/surface-parity.ts [--check] --commons <dir> --gym <dir> [flags]
-//
-//   --check              assert every prerequisite up to the browser launch (binary found, not run) and stop before the first frame (what to run first on a new box)
-//   --old-ref <ref>      the git ref the OLD tree is checked out from (default main; env SURFACE_OLD_REF)
-//   --old <tree>         the OLD checkout to serve (default: a detached worktree of --old-ref, made if missing at
-//                        $SURFACE_OLD_TREE or <tmpdir>/eido-surface-old-<commit>)
-//   --new <tree>         the NEW checkout (default: this file's repo)
-//   --commons <dir>      the Commons world to render: a directory holding world.jsonl (required unless --only excludes it)
-//   --gym <dir>          the gym world to render (required unless --only excludes it)
-//   --world <name>=<dir> another world to render beside them; repeatable (name: letters, digits, _)
-//   --out <dir>          where frames and diffs go (default notes/surface-parity/<timestamp>/ in the new tree; never /tmp)
-//   --threshold <pct>    changed-pixel percentage that fails a camera (default 0.5)
-//   --tolerance <0-255>  per-channel difference under which a pixel counts as unchanged (default 16: SwiftShader dither)
-//   --camera <w>:<name>=<x>,<y>,<z>/<lx>,<ly>,<lz>   add a camera to world <w>; repeatable
-//   --keep-ui            leave the DOM chrome (panels, chat, HUD) in frame — by default only the canvas is compared
-//   --pin-clock <ms>     the epoch ms the page's Date.now() is pinned to (default: the old tree's commit time)
-//   --no-pin-clock       let the page's Date.now() run real; by default it is pinned (see "probe hooks")
-//   --no-control         skip the second boot of the old tree that measures the noise floor
-//   --timeout <s>        how long a client may take to settle and draw (default 150; SwiftShader is slow)
-//   --only <world>       just one world
-//   --headed             a window you can watch
-//
-// Prepare, don't pretend: every prerequisite is asserted by name before a frame is taken, and a run that cannot take
-// frames exits 2 saying which step failed. Exit 1 is a pixel verdict; exit 3 is "looked, but the noise floor is too high".
-//
-// What is compared: the browser joins as a spectator (`?spectate`, no local body) in a scratch copy of each world that
-// nobody else is in, so there are no bodies, tags or bubbles in frame; the harness asserts that from the server's own
-// snapshot (people[] empty). The DOM chrome over the canvas is hidden too (panels carry names and clocks); --keep-ui puts it back.
-//
-// Probe hooks (not features): the camera is placed by Runtime.evaluate on client/lib/core.js's exported `camera` (a
-// spectator's camera only moves when it follows someone, so it stays put, which is read back after a few frames), and
-// Date.now() is pinned inside the page to the old tree's commit time. Only Date.now(): sky.js takes the sun and the
-// weather from serverNow() (serverclock.js: performance.timeOrigin plus the server's offset), which the pin doesn't
-// reach, so a time-dependent sky can differ between the trees (SURFACE-PARITY.md). --no-pin-clock turns the pin off.
-// Browser hygiene: teardown in finally and on signals; waits are on conditions, not clocks; evaluate is raced against a
-// clock; frames are proved by a render counter; the sky and GPU-loss guards from test/harness/harness.ts are applied to
-// every page. Run one headless browser at a time: the script checks memory but takes no lock.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, cpSync, copyFileSync, mkdtempSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, basename, dirname } from "node:path";
@@ -49,7 +7,6 @@ import { chromeArgs, chromeCandidates, isBrowser } from "../test/gate/chrome.ts"
 import { helloOf } from "../shared/protocol/hello.js";
 import { linkInto } from "../test/gate/common.ts";
 
-// ---- flags -----------------------------------------------------------------------------------------------------------
 const argv = process.argv.slice(2);
 const has = (k: string) => argv.includes(`--${k}`);
 const opt = (k: string, d?: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : d; };
@@ -57,17 +14,14 @@ const all = (k: string) => argv.flatMap((a, i) => (a === `--${k}` && argv[i + 1]
 
 const NEW = resolve(opt("new", resolve(import.meta.dir, "./..")));
 const OLD_REF = opt("old-ref", process.env.SURFACE_OLD_REF ?? "main")!;
-const OLD_GIVEN = opt("old", process.env.SURFACE_OLD_TREE);   // undefined: a worktree of OLD_REF in the temp dir (named once the ref resolves)
+const OLD_GIVEN = opt("old", process.env.SURFACE_OLD_TREE);
 const CHECK = has("check"), HEADED = has("headed"), KEEP_UI = has("keep-ui"), PIN = !has("no-pin-clock"), CONTROL = !has("no-control");
 const THRESHOLD = Number(opt("threshold", "0.5")), TOLERANCE = Number(opt("tolerance", "16")), READY_S = Number(opt("timeout", "150"));
-// a NaN compares false, so a typo would PASS every frame (bot #333 128)
 for (const [k, v] of [["threshold", THRESHOLD], ["tolerance", TOLERANCE], ["timeout", READY_S]] as const)
   if (!Number.isFinite(v) || v < 0) { console.error(`--${k} ${opt(k)}: want a number ≥ 0`); process.exit(2); }
-const ONLY = opt("only");   // one world for a quicker run
+const ONLY = opt("only");
 const STAMP = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const OUT = resolve(opt("out", join(NEW, "notes", "surface-parity", STAMP)));
-// The worlds: commons and gym always (each required unless --only picks another), plus any --world name=<dir>. No default
-// paths: a world copy is the contributor's to name. A world with no directory is named by the "world copy" step (exit 2).
 const WORLDS: Record<string, string | undefined> = { commons: opt("commons"), gym: opt("gym") };
 for (const spec of all("world")) {
   const m = spec.match(/^(\w+)=(.+)$/);
@@ -77,9 +31,6 @@ for (const spec of all("world")) {
 for (const w of Object.keys(WORLDS)) if (WORLDS[w] !== undefined) WORLDS[w] = resolve(WORLDS[w]!);
 const SELECTED = ONLY ? [ONLY] : Object.keys(WORLDS);
 type Cam = { name: string; pos: [number, number, number]; look: [number, number, number] };
-// Two fixed cameras per world: a wide one from above the origin and a standing eye on the ground. Both gym and Commons
-// are built around the origin (the stage floor), so these frame the bulk of each; a --world gets the same pair. Add more
-// with --camera.
 const DEFAULT_CAMS = (): Cam[] => [{ name: "wide", pos: [0, 7, 14], look: [0, 1, 0] }, { name: "eye", pos: [6, 1.6, 6], look: [0, 1.2, -2] }];
 const CAMERAS: Record<string, Cam[]> = Object.fromEntries(Object.keys(WORLDS).map((w) => [w, DEFAULT_CAMS()]));
 for (const spec of all("camera")) {
@@ -89,7 +40,6 @@ for (const spec of all("camera")) {
 }
 const VIEW = { width: 1280, height: 800 };
 
-// ---- the stage line: every gate prints on green and red --------------------------------------------------------------
 const stages: string[] = [];
 const ok = (name: string, detail = "") => { stages.push(`${name}:ok`); console.log(`  \x1b[32m✓\x1b[0m ${name}${detail ? dim("  " + detail) : ""}`); };
 const procs: Bun.Subprocess[] = [];
@@ -97,11 +47,10 @@ let scratch = "";
 let cleaned = false;
 async function cleanup() {
   if (cleaned) return; cleaned = true;
-  for (const p of procs) { try { p.kill(); } catch { /* gone */ } }
+  for (const p of procs) { try { p.kill(); } catch { } }
   await Promise.race([Promise.all(procs.map((p) => p.exited)), sleep(2500)]);
-  if (scratch && !process.env.PROTOCOL_KEEP) { try { rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ } }
+  if (scratch && !process.env.PROTOCOL_KEEP) { try { rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }); } catch { } }
 }
-/** A named missing prerequisite. Exit 2, never a green. */
 async function missing(step: string, ...lines: string[]): Promise<never> {
   stages.push(`${step}:MISSING`);
   console.error(`\n  \x1b[31m✗ PREREQUISITE MISSING — ${bold(step)}\x1b[0m`);
@@ -112,7 +61,7 @@ async function missing(step: string, ...lines: string[]): Promise<never> {
   await cleanup();
   process.exit(2);
 }
-process.on("exit", () => { for (const p of procs) { try { p.kill(); } catch { /* gone */ } } });
+process.on("exit", () => { for (const p of procs) { try { p.kill(); } catch { } } });
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { void cleanup().then(() => process.exit(130)); });
 process.once("uncaughtException", (e) => { console.error(e?.stack ?? String(e)); void cleanup().then(() => process.exit(2)); });
 process.once("unhandledRejection", (e) => { console.error(e instanceof Error ? e.stack : String(e)); void cleanup().then(() => process.exit(2)); });
@@ -120,23 +69,17 @@ process.once("unhandledRejection", (e) => { console.error(e instanceof Error ? e
 console.log(`\n${bold("surface parity")} — ${OLD_GIVEN ? OLD_GIVEN : OLD_REF} vs HEAD, ${SELECTED.join(" + ")}, fixed cameras, pixel diff${CHECK ? dim("  (--check: prerequisites only)") : ""}`);
 console.log(dim(`  new  ${NEW}\n  old  ${OLD_GIVEN ? resolve(OLD_GIVEN) : `a worktree of ${OLD_REF}`}\n  out  ${OUT}`));
 
-// ---- 1. the browser binary -----------------------------------------------------------------------------------------
-// a path that exists and is not a browser (a shell stub) is exactly how a green would lie: chrome.ts refuses those
 const CANDIDATES = [process.env.CHROME, process.env.SFU_TEST_CHROME, ...chromeCandidates()].filter((p): p is string => !!p);
 const CHROME = CANDIDATES.find(isBrowser);
 if (!CHROME) await missing("browser binary", `none of these is a real Chromium: ${CANDIDATES.map((p) => `${p}${existsSync(p) ? " (exists, but is a shell stub)" : " (absent)"}`).join("\n      ")}`,
   `set CHROME=/path/to/chrome (Windows: msedge.exe)`);
 ok("browser binary", CHROME);
 
-// ---- 2. the two trees ----------------------------------------------------------------------------------------------
-/** A word a POSIX shell reads back as itself (a pasted hint's path with a space in it). */
 const shq = (s: string) => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 const treeOk = (t: string) => ["server/server.ts", "client/lib/core.js", "client/lib/sky/sky.js", "tools/world.ts"].every((f) => existsSync(join(t, f)));
 if (!treeOk(NEW)) await missing("new tree", `${NEW} is not a checkout of this repo (server/server.ts, client/lib/core.js …)`);
 const headOf = (t: string) => Bun.spawnSync(["git", "-C", t, "rev-parse", "--short", "HEAD"]).stdout.toString().trim();
 const describe = (t: string) => Bun.spawnSync(["git", "-C", t, "log", "-1", "--format=%h %s"]).stdout.toString().trim().slice(0, 100);
-// --old names a checkout outright; otherwise the old tree is a detached worktree of --old-ref, at a path named by the
-// ref's commit (so a worktree left by a run against another commit is never mistaken for this one).
 let OLD = OLD_GIVEN ? resolve(OLD_GIVEN) : "";
 if (!OLD || !treeOk(OLD)) {
   const refOk = Bun.spawnSync(["git", "-C", NEW, "rev-parse", "--verify", `${OLD_REF}^{commit}`]);
@@ -150,8 +93,6 @@ if (!OLD || !treeOk(OLD)) {
     if (add.exitCode !== 0 || !treeOk(OLD)) await missing("old tree", `git worktree add --detach ${OLD} ${OLD_REF} failed:`, add.stderr.toString().trim().slice(0, 400));
   }
 }
-// the server needs the repo's node_modules and the browser needs client/node_modules; a worktree has neither. A link
-// from another checkout is honest only while that checkout's manifest is byte-identical: asserted, not assumed.
 const depsSources = [NEW, ...Bun.spawnSync(["git", "-C", NEW, "worktree", "list", "--porcelain"]).stdout.toString().split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9))];
 function linkDeps(tree: string, sub: string) {
   const want = join(tree, sub, "node_modules"); if (existsSync(want)) return;
@@ -165,13 +106,9 @@ const OLD_HEAD = headOf(OLD), NEW_HEAD = headOf(NEW);
 if (OLD_HEAD === NEW_HEAD) await missing("old tree", `old and new are the same commit (${OLD_HEAD}) — a diff of a tree against itself proves nothing`);
 ok("old tree", `${describe(OLD)}`);
 ok("new tree", `${describe(NEW)}`);
-// the clock pin defaults to the old tree's commit time: a fixed instant both trees are lit at (see "probe hooks")
 const PIN_MS = Number(opt("pin-clock", String(Number(Bun.spawnSync(["git", "-C", OLD, "log", "-1", "--format=%ct", "HEAD"]).stdout.toString().trim()) * 1000)));
 if (PIN && !(PIN_MS > 0)) await missing("clock pin", `could not read the old tree's commit time for the clock pin (git log -1 --format=%ct in ${OLD})`, `pass --pin-clock <epoch ms> or --no-pin-clock`);
 
-// ---- 3. the world copies -------------------------------------------------------------------------------------------
-// A world this server serves is a directory holding world.jsonl whose line 0 is a genesis {dialect:"eidoverse-log", v}
-// with the current v (server/livehost.ts). Anything else is refused at the door on both trees, so it is named here first.
 const genesisOf = (file: string) => { try { return JSON.parse(readFileSync(file, "utf8").split("\n", 1)[0]); } catch { return null; } };
 const entriesOf = (file: string) => { try { return readFileSync(file, "utf8").split("\n").filter(Boolean).length; } catch { return 0; } };
 for (const w of SELECTED) {
@@ -191,22 +128,17 @@ for (const w of SELECTED) {
   ok(`world copy: ${w}`, `${dir} (${entriesOf(log)} entries, genesis ${g.body.nonce})`);
 }
 
-// ---- 4. memory ------------------------------------------------------------------------------------------------------
-// Two sequencers and one headless Chromium under SwiftShader can OOM a small VM: refuse below a floor.
 const availMB = (() => { try { const m = readFileSync("/proc/meminfo", "utf8").match(/MemAvailable:\s+(\d+)/); return m ? Math.round(+m[1] / 1024) : null; } catch { return null; } })();
 const MEM_FLOOR = Number(process.env.SURFACE_MEM_FLOOR_MB ?? 1200);
 if (availMB !== null && availMB < MEM_FLOOR) await missing("memory", `MemAvailable is ${availMB} MB; the floor is ${MEM_FLOOR} MB (SURFACE_MEM_FLOOR_MB)`, `close another headless Chrome first (ss -ltnp | grep chrome), or wait for the other probe to finish`);
 ok("memory", availMB === null ? "not readable here (not Linux) — skipped" : `${availMB} MB available`);
 
-// ---- 5+6. one sequencer per tree, each serving copies of both worlds -------------------------------------------------
-scratch = mkdtempSync(join(tmpdir(), "ew-surface-"));   // OUT is made at the first frame, so a failed self-check leaves no empty folder
+scratch = mkdtempSync(join(tmpdir(), "ew-surface-"));
 const EIDOVERSE_DIR = process.env.EIDOVERSE_DIR ?? resolve(NEW, "..", "eidoverse-video");
 if (!existsSync(join(EIDOVERSE_DIR, "eidoverse", "assets"))) await missing("asset library", `${EIDOVERSE_DIR}/eidoverse/assets is not there — set EIDOVERSE_DIR`);
 type Server = { tree: string; label: string; port: number; base: string; nonce: string; log: string; worldsDir: string };
 async function spawnServer(tree: string, label: string): Promise<Server> {
   const worldsDir = join(scratch, label, "worlds"); mkdirSync(worldsDir, { recursive: true });
-  // the world copies — and the custody/directory files beside the source (the sequencer's keys, the identity directory),
-  // a copy with no custody is served read-only-ish, which is all a spectator needs
   for (const w of SELECTED) { const dir = WORLDS[w]!;
     cpSync(dir, join(worldsDir, w), { recursive: true });
     for (const f of [".custody.json", ".directory.json"]) { const src = join(dir, "..", f); if (existsSync(src) && !existsSync(join(worldsDir, f))) copyFileSync(src, join(worldsDir, f)); }
@@ -216,7 +148,6 @@ async function spawnServer(tree: string, label: string): Promise<Server> {
     cwd: tree,
     env: { ...process.env, PORT: String(port), JOIN_TOKEN: "", TRUST_NAMES: "1", WORLDS_DIR: worldsDir, RELAY_STATE_DIR: join(scratch, label),
       EIDOVERSE_DIR, BENCH_NONCE: nonce, SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
-      // one content store for both trees: blobs are by hash, and an older tree's checkout may have no store/ of its own
       OPT_DIR: process.env.SURFACE_OPT_DIR ?? join(NEW, "assets", "opt") },
     stdout: Bun.file(log), stderr: Bun.file(log),
   });
@@ -224,7 +155,7 @@ async function spawnServer(tree: string, label: string): Promise<Server> {
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
     if (p.exitCode !== null) await missing(`${label} server`, `${tree}'s server exited ${p.exitCode} before answering on :${port}`, `log tail:`, ...tail(log));
-    try { const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(1000) }); if (r.ok) { const j = await r.json() as any; if (j.nonce !== nonce) await missing(`${label} server`, `:${port} answered with another process's nonce — a stranger's sequencer lives there`); return { tree, label, port, base, nonce, log, worldsDir }; } } catch { /* not yet */ }
+    try { const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(1000) }); if (r.ok) { const j = await r.json() as any; if (j.nonce !== nonce) await missing(`${label} server`, `:${port} answered with another process's nonce — a stranger's sequencer lives there`); return { tree, label, port, base, nonce, log, worldsDir }; } } catch { }
     await sleep(250);
   }
   return missing(`${label} server`, `${tree}'s server never answered /health on :${port} in 25 s`, `log tail:`, ...tail(log));
@@ -233,18 +164,15 @@ const tail = (f: string, n = 12) => { try { return readFileSync(f, "utf8").trim(
 const oldS = await spawnServer(OLD, "old"); ok("old server", `:${oldS.port} (${OLD_HEAD})`);
 const newS = await spawnServer(NEW, "new"); ok("new server", `:${newS.port} (${NEW_HEAD})`);
 
-// ---- 7. both world copies open on both trees — as the spectator the browser will be ---------------------------------
-// A join that gets a snapshot is the server saying "this is a world I serve"; its people[] must be EMPTY for a parity
-// frame (bodies, tags and bubbles are presence-only). The entity count is the non-vacuity receipt.
 async function spectate(s: Server, world: string): Promise<{ entities: number; people: number }> {
   return new Promise((res, rej) => {
     const ws = new WebSocket(`ws://127.0.0.1:${s.port}/ws`);
     const t = setTimeout(() => { ws.close(); rej(new Error("no snapshot in 15 s")); }, 15_000);
-    ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world, id: "parity-eye", name: "parity-eye", avatar: "", spectate: true, replica: true }));   // replica: a client that folds the log (server.ts refuses one that does not)
+    ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world, id: "parity-eye", name: "parity-eye", avatar: "", spectate: true, replica: true }));
     ws.onmessage = (ev) => {
       const m = JSON.parse(String(ev.data));
       if (m.type === "error") { clearTimeout(t); ws.close(); rej(new Error(String(m.error))); }
-      if (m.type === "snapshot") { clearTimeout(t); const ents = m.state ?? {}; /* clientSnapshotOf (shared/protocol/replica.js): state = wireState = {id: {born, c}}, the entity map itself */ const people = (m.present ?? m.people ?? []).length; ws.close(); res({ entities: Object.keys(ents).length, people }); }
+      if (m.type === "snapshot") { clearTimeout(t); const ents = m.state ?? {}; const people = (m.present ?? m.people ?? []).length; ws.close(); res({ entities: Object.keys(ents).length, people }); }
     };
     ws.onerror = () => { clearTimeout(t); rej(new Error("socket error")); };
   });
@@ -259,7 +187,6 @@ for (const s of [oldS, newS]) for (const w of SELECTED) {
 
 if (CHECK) { console.log(`\n  ${bold("--check: every prerequisite up to the browser launch is met.")} Run without --check to take frames.\n  stage line: ${stages.join(" · ")}`); await cleanup(); process.exit(0); }
 
-// ---- 8. the browser ---------------------------------------------------------------------------------------------------
 const DEBUG_PORT = freePort(9960);
 const PROFILE = join(scratch, "profile");
 const firstURL = `${newS.base}/health?bench=${newS.nonce}`;
@@ -269,7 +196,7 @@ procs.push(browser);
 let target: any = null;
 for (let i = 0; i < 120 && !target; i++) {
   if (browser.exitCode !== null) await missing("browser page target", `${CHROME} exited ${browser.exitCode} before exposing a debugger`, ...tail(join(scratch, "browser.stderr.log")));
-  try { const list = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`, { signal: AbortSignal.timeout(1000) })).json() as any[]; target = list.find((t) => t.type === "page" && t.url === firstURL); } catch { /* not yet */ }
+  try { const list = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`, { signal: AbortSignal.timeout(1000) })).json() as any[]; target = list.find((t) => t.type === "page" && t.url === firstURL); } catch { }
   if (!target) await sleep(150);
 }
 if (!target) await missing("browser page target", `no page target for ${firstURL} on :${DEBUG_PORT} in 18 s`, ...tail(join(scratch, "browser.stderr.log")));
@@ -280,23 +207,18 @@ const pageErrors: string[] = [];
 cws.addEventListener("message", (ev) => { const m = JSON.parse(String(ev.data)); if (m.method === "Runtime.exceptionThrown") pageErrors.push(String(m.params?.exceptionDetails?.exception?.description ?? m.params?.exceptionDetails?.text ?? "").slice(0, 200)); });
 await Promise.all([cdp.send("Runtime.enable"), cdp.send("Page.enable"), cdp.send("Log.enable")]);
 await cdp.send("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: false });
-// the sky guard and the GPU-loss guard every bench applies (test/harness/harness.ts)
 await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {}" });
 await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now()])); } catch {}" });
-// the clock pin (probe hook): Date.now() only; sky.js reads serverNow(), which this doesn't reach (SURFACE-PARITY.md)
 if (PIN) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const p0 = performance.now(); Date.now = () => ${PIN_MS} + (performance.now() - p0); })();` });
 const version = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`).then((r) => r.json()).catch(() => ({})) as any;
 ok("browser page target", `${version.Browser ?? "browser"} on :${DEBUG_PORT}${PIN ? `, Date.now pinned to ${new Date(PIN_MS).toISOString()}` : ""}`);
 const evalJson = async (expr: string) => { const r = await cdp.send<any>("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r?.result?.value; };
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
 
-// ---- 9. boot a world on a tree, prove it drew frames --------------------------------------------------------------------
 async function boot(s: Server, world: string): Promise<string> {
   const url = `${s.base}/?name=parity-eye&world=${world}&webgl=1&spectate`;
   pageErrors.length = 0;
   await cdp.send("Page.navigate", { url });
-  // the readiness ladder, each link a condition the client exports on both trees: joined (net.js replicaActive) →
-  // loads idle (assets.js loadingItems) → builds settled (world.js anyBuildsPending) → sky not busy → frames ADVANCING
   const stage = () => page(`
     const n = await import('/lib/net.js'); if (!n.replicaActive()) return 'joined:false';
     const a = await import('/lib/assets.js'); const L = a.loadingItems(); if (L.length) return 'loading:' + L.length + ' ' + JSON.stringify(L.map((x) => x.label + (x.total ? ' ' + x.done + '/' + x.total : '')).slice(0, 8));
@@ -307,13 +229,10 @@ async function boot(s: Server, world: string): Promise<string> {
   /* a timer-driven counter beside the rAF one: if timers advance while frames stand still, rAF is paused (a hidden/occluded
      headless page), not the page; if both stand still the main thread is pinned */
   await page(`if (globalThis.__spTicks === undefined) { globalThis.__spTicks = 0; setInterval(() => { globalThis.__spTicks++; }, 100); } return true;`);
-  // the frame counter (probe hook): renderCensus only ticks in XR and frameloop keeps frameNo private, so the probe
-  // counts renderer.render calls itself. A lost GPU draws nothing and the count stands still, which is the honest reading.
   await page(`globalThis.__spFrames = async () => { const { renderer } = await import('/lib/core.js');
     if (renderer.__spCount === undefined) { renderer.__spCount = 0; const o = renderer.render.bind(renderer); renderer.render = function (...a) { renderer.__spCount++; return o(...a); }; }
     return renderer.__spCount; }; return true;`);
   const t0 = Date.now(); let last = "", frames0 = -1, framesAt = 0, stillSince = 0;
-  // every poll goes to <out>/<world>-<tree>.ready.log (elapsed s, stage): a hang leaves a trail, not a last line
   const readyLog = join(OUT, `${world}-${s.label}.ready.log`); const seen: string[] = [];
   while (Date.now() - t0 < READY_S * 1000) {
     const tp = Date.now();
@@ -321,23 +240,19 @@ async function boot(s: Server, world: string): Promise<string> {
     appendFileSync(readyLog, `${((tp - t0) / 1000).toFixed(1)}s +${((Date.now() - tp) / 1000).toFixed(1)}s ${last}\n`);
     if (seen[seen.length - 1] !== last.replace(/\d+/g, "#")) seen.push(last.replace(/\d+/g, "#"));
     const m = last.match(/^frames:(\d+)\b/);
-    if (m) { const f = +m[1]; if (frames0 < 0) frames0 = f; else if (f - frames0 >= 12) return last;   /* a dozen frames AFTER settle: drawn, not promised */
+    if (m) { const f = +m[1]; if (frames0 < 0) frames0 = f; else if (f - frames0 >= 12) return last;
       if (f !== framesAt) { framesAt = f; stillSince = Date.now(); } }
     await sleep(400);
   }
-  /* name the stall: every upstream condition held and the renderer.render count stood still — an on-demand render loop with
-     nothing dirty, or a lost GPU (render.js) — so the reader is not left guessing which link of the ladder failed */
   const stalled = last.startsWith("frames:") && stillSince ? ` — the frame count stood at ${framesAt} for ${((Date.now() - stillSince) / 1000).toFixed(0)} s after loads/builds/sky settled: nothing redrew (on-demand loop with nothing dirty, or GPU lost)` : "";
   return missing(`client ready: ${world} on ${s.label}`, `the client did not reach a settled, frame-drawing state in ${READY_S} s (--timeout); last stage: ${last}${stalled}; stages seen: ${seen.slice(-6).join(" → ")}; trail: ${readyLog}`,
     pageErrors.length ? `page exceptions:` : `no page exceptions`, ...pageErrors.slice(0, 6), `sequencer log tail:`, ...tail(s.log, 8));
 }
 
-// ---- 10. place the camera, prove it stayed, capture ---------------------------------------------------------------------
 async function frame(s: Server, world: string, cam: Cam, file: string) {
   if (!KEEP_UI) await page(`if (!document.getElementById('surface-parity-hide')) { const st = document.createElement('style'); st.id = 'surface-parity-hide'; st.textContent = 'body > *:not(canvas) { display: none !important; }'; document.head.append(st); } return true;`);
   const aim = `const { camera } = await import('/lib/core.js'); camera.position.set(${cam.pos.join(",")}); camera.lookAt(${cam.look.join(",")}); camera.updateMatrixWorld(true); return true;`;
   await page(aim);
-  // a few drawn frames with the camera in place, then read it back: the controller (updateSpectator) must not have moved it
   const f0 = await page(`return await globalThis.__spFrames();`);
   let drawn = 0;
   for (let i = 0; i < 100; i++) { await sleep(100); drawn = (await page(`return await globalThis.__spFrames();`)) - f0; if (drawn >= 6) break; }
@@ -348,14 +263,12 @@ async function frame(s: Server, world: string, cam: Cam, file: string) {
   const r = await cdp.send<any>("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, ...VIEW, scale: 1 } });
   const buf = Buffer.from(r.data, "base64");
   const png = PNG.sync.read(buf);
-  // a blank frame is a failed capture, not a surface: the floor and the sky alone give hundreds of distinct colours
   const seen = new Set<number>(); for (let i = 0; i < png.data.length && seen.size < 64; i += 4 * 97) seen.add((png.data[i] << 16) | (png.data[i + 1] << 8) | png.data[i + 2]);
   if (seen.size < 8) await missing(`frame drawn: ${world}/${cam.name} on ${s.label}`, `the capture is ${seen.size} flat colour(s) — the canvas drew nothing (GPU lost? a splash still up?)`, ...pageErrors.slice(0, 4));
   writeFileSync(file, buf);
   return png;
 }
 
-// ---- 11. the diff -----------------------------------------------------------------------------------------------------
 type Diff = { changed: number; total: number; pct: number; maxAbs: number };
 function diffPNG(a: PNG, b: PNG, out: string): Diff {
   if (a.width !== b.width || a.height !== b.height) throw new Error(`frame sizes differ: ${a.width}x${a.height} vs ${b.width}x${b.height}`);
@@ -363,7 +276,7 @@ function diffPNG(a: PNG, b: PNG, out: string): Diff {
   for (let i = 0; i < a.data.length; i += 4) {
     const m = Math.max(Math.abs(a.data[i] - b.data[i]), Math.abs(a.data[i + 1] - b.data[i + 1]), Math.abs(a.data[i + 2] - b.data[i + 2]));
     if (m > maxAbs) maxAbs = m;
-    const g = Math.round(0.3 * a.data[i] + 0.59 * a.data[i + 1] + 0.11 * a.data[i + 2]) * 0.35;   // the old frame, dimmed, as the map
+    const g = Math.round(0.3 * a.data[i] + 0.59 * a.data[i + 1] + 0.11 * a.data[i + 2]) * 0.35;
     if (m > TOLERANCE) { changed++; d.data[i] = 255; d.data[i + 1] = 40; d.data[i + 2] = 40; } else { d.data[i] = d.data[i + 1] = d.data[i + 2] = g; }
     d.data[i + 3] = 255;
   }
@@ -372,7 +285,6 @@ function diffPNG(a: PNG, b: PNG, out: string): Diff {
   return { changed, total, pct: (100 * changed) / total, maxAbs };
 }
 
-// ---- 12. the run: per world — old frames, new frames, old again (the noise floor) ------------------------------------------
 type Row = { world: string; cam: string; diff: Diff; noise: Diff | null; verdict: "PASS" | "FAIL" | "NOISY" };
 const rows: Row[] = [];
 try {
@@ -387,8 +299,6 @@ try {
     st = await boot(newS, world); ok(`client ready: ${world} on new`, st);
     for (const c of cams) newPNG.set(c.name, await frame(newS, world, c, join(dir, `${c.name}.new.png`)));
     ok(`frames: ${world} on new`, `${cams.length} camera(s)`);
-    // the control: the old tree booted twice differs by whatever is nondeterministic (asset order, dither, animation);
-    // that number is the floor under which an old-vs-new difference means nothing
     let noise: Diff | null = null;
     if (CONTROL && cams.length) {
       st = await boot(oldS, world); ok(`client ready: ${world} on old (control)`, st);
@@ -405,11 +315,10 @@ try {
     }
   }
 } finally {
-  try { cws.close(); } catch { /* done */ }
+  try { cws.close(); } catch { }
   await cleanup();
 }
 
-// ---- 13. the verdict ----------------------------------------------------------------------------------------------------
 const fails = rows.filter((r) => r.verdict === "FAIL"), noisy = rows.filter((r) => r.verdict === "NOISY");
 const summary = rows.map((r) => `${r.verdict}  ${r.world} ${r.cam}: ${r.diff.changed} / ${r.diff.total} = ${r.diff.pct.toFixed(3)}%${r.noise ? `  (noise ${r.noise.pct.toFixed(3)}%)` : ""}`).join("\n");
 writeFileSync(join(OUT, "RESULT.txt"), `surface parity ${STAMP}\nold ${describe(OLD)}\nnew ${describe(NEW)}\nthreshold ${THRESHOLD}% tolerance ${TOLERANCE} clock ${PIN ? `pinned ${PIN_MS}` : "real"} ui ${KEEP_UI ? "kept" : "hidden"}\n\n${summary}\n\nstages: ${stages.join(" · ")}\n`);

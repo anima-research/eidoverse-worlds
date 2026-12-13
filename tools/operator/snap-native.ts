@@ -1,8 +1,3 @@
-// tools/operator/snap-native.ts — an isolated throwaway sequencer for the Unreal remote-capture probe
-// (docs/operator/REMOTE-SCREENSHOTS.md "Validation"): a scratch server on 127.0.0.1:18998, a target agent in world
-// screenshot-test, and a local-only pose controller on 127.0.0.1:18994 (POST /pose {p, q}; GET answers where to connect).
-// Holds until SIGINT/SIGTERM. No production identity, world or state is used.
-//   bun tools/operator/snap-native.ts
 import { foundWorlds } from "../../test/harness/harness.ts";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +22,7 @@ try {
   let ready = false;
   for (let i = 0; i < 100 && !ready; i++) {
     if (child.exitCode !== null) throw Error("Scratch server exited: " + await new Response(child.stderr).text());
-    try { ready = (await fetch(origin + "/version")).ok; } catch { /* not up yet */ }
+    try { ready = (await fetch(origin + "/version")).ok; } catch { }
     if (!ready) await Bun.sleep(50);
   }
   if (!ready) throw Error("the scratch server never answered /version");

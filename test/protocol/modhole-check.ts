@@ -1,4 +1,4 @@
-// test/protocol/modhole-check.ts — nothing a world sends runs as code in a visitor's browser. A world doesn't offer
+// test/protocol/modhole-check.ts — nothing a world sends runs as code in a participant's browser. A world doesn't offer
 // client mods (client/lib/mods.js header): were one offered, a single "run once" could make itself a permanent autorun
 // local mod. This check keeps it that way.
 //

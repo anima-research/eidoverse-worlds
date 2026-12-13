@@ -1,11 +1,3 @@
-// A tool, not a gate test: a GPU overdraw measurement in Chromium.
-// bun bench/overdraw-measure.mjs — EW.overdraw() counts what it claims to count.
-//   calib  — two opaque planes filling the view at 2 m and 3 m: 'actual' = exactly 1 fragment per pixel (the far plane
-//            fails depth), 'raw' = exactly 2. A tool that dropped the materials' depth state reads 2 in 'actual'.
-//   grass  — the real Commons meadow in the live scene: in 'raw' mode the grass's covered-pixel count equals what a
-//            normal render of that grass covers. A clone that lost positionNode piles every tuft at its local origin.
-//   live   — a heat PNG + the by-category table for the staging view (written to the dir given in OUT).
-// Usage: OUT=<dir> bun bench/overdraw-measure.mjs   (run under a memory guard: headless Chromium renders on the CPU)
 import { launchBrowser, ownedWorld, checker } from '../test/harness/probe-harness.mjs';
 import { writeFileSync } from 'node:fs';
 
@@ -25,8 +17,6 @@ try {
     const { THREE, scene, camera, renderer } = await import('./lib/core.js');
     const { renderAside } = await import('./lib/render/render.js');
     const W = 240;
-    // ---- calib: two view-filling planes in front of the camera
-    // a FIXED probe camera: the visitor keeps walking in while captures compile
     const pc = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 500);
     pc.position.set(0, 1.6, 0); pc.lookAt(0, 1.2, 20); pc.updateMatrixWorld(true);
     const eye = pc.getWorldPosition(new THREE.Vector3()), fwd = pc.getWorldDirection(new THREE.Vector3());
@@ -39,20 +29,17 @@ try {
     const calA = await EW.overdraw({ mode: 'actual', w: W, camera: pc });
     const calR = await EW.overdraw({ mode: 'raw', w: W, camera: pc });
     scene.remove(cal);
-    // ---- grass: the Commons meadow around the camera, in the live scene
     const F = await import('./lib/vegetation/flora.js');
     const field = await F.buildFloraField({ species: 'galleta_dry', width: 80, depth: 70, density: 0.5, center: [eye.x, eye.z] }, { scene, heightFn: () => 0 });
     await F.warmField(field, renderer, pc, scene);
-    // pin the meadow: no pusher (the visitor walks through it), no tile re-budget from the moving core camera
     const autos = globalThis._autoParticleSystems || [];
     for (const hk of field.autoHooks) { const i = autos.indexOf(hk); if (i >= 0) autos.splice(i, 1); }
     for (const f of field._strokes) { f.setPushers?.([]); f._applyTiles?.(); }
     const grR = await EW.overdraw({ mode: 'raw', w: W, camera: pc });
     const livePending = EW.overdraw({ mode: 'actual', w: 480, heat: true, camera: pc });
-    const second = await EW.overdraw({ mode: 'raw', w: 64, camera: pc });   // started while the first still runs
+    const second = await EW.overdraw({ mode: 'raw', w: 64, camera: pc });
     const live = await livePending;
     const liveRaw = await EW.overdraw({ mode: 'raw', w: 480, camera: pc });
-    // normal-render coverage of the same grass: the group alone, alpha > 0
     const g = field.mesh, parent = g.parent, solo = new THREE.Scene();
     solo.add(g);
     const h = grR.size.split('x').map(Number)[1];

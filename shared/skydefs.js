@@ -1,7 +1,3 @@
-// skydefs — the sky-preset sidecars (defs/sky/_presets.json, _clocks.json). Presets are authoring conveniences: the
-// build panel applies them to its sliders, and the commit writes concrete sky-verb args. The fold never sees a preset
-// name (shared/forecast.js foldSkyEntry), so a mutable defs file can't rewrite logged meaning.
-
 import { DEF_NAME_RE } from './floradefs.js';
 import { isNum, isStr } from './protocol/is.js';
 

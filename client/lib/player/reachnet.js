@@ -1,13 +1,3 @@
-// reachnet — reach descriptors ⇄ the live scene; both browser ends of shared/reachwire.js.
-//   sending — my reach is a descriptor bag (myReachBag rides every presence packet); my arm runs the same
-//   resolution path everyone else will, and my solver's verdict keeps the `reached` attestation honest.
-//   receiving — a remote body's descriptors are diffed per sample (applyRemoteReach) and each new aim resolved
-//   against MY copy of the scene into a live target function for avatar.setReach.
-// A reach aimed at my body surfaces on the bus (the same edges an agent hears through its door):
-//   'reach' { who, limb, point?, entry }   they aim at me
-//   'touch' { who, limb, point?, entry }   their solve arrived
-//   'release' { who, limb }                they let go
-
 import { bus } from '../base.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import {
@@ -16,13 +6,12 @@ import {
 } from '../../../shared/reachwire.js';
 
 let hooks = {
-  me: () => null,          // my avatar
-  myId: () => null,        // my participant id
-  avatarOf: () => null,    // id -> avatar (me included)
+  me: () => null,
+  myId: () => null,
+  avatarOf: () => null,
 };
 export function initReachNet(h) { hooks = { ...hooks, ...h }; }
 
-/** Where a named contact point on an avatar is now: { pos, normal } in world space, or null. */
 function contactFrameOf(avatar, point, standoff = 0.02) {
   if (!avatar) return null;
   avatar.__marks ??= deriveLandmarks(avatar);
@@ -31,8 +20,6 @@ function contactFrameOf(avatar, point, standoff = 0.02) {
   return hit ? { pos: hit.pos.toArray(), normal: hit.normal.toArray() } : null;
 }
 
-/** A normalized entry → the live target function avatar.setReach re-evaluates every frame. `ownerId` is the
- *  reacher (for 'self' space). Bodies resolve lazily, so a reach at someone still loading tracks once they exist. */
 function resolveEntryFn(ownerId, entry) {
   const t = entry.t;
   if (t.who !== undefined) {
@@ -55,14 +42,11 @@ function resolveEntryFn(ownerId, entry) {
   };
 }
 
-// ---------------------------------------------------------------- receiving
-
-/** Apply the newest presence sample's reach bag to a remote body (remotes.js, with the other presence extras). */
 export function applyRemoteReach(r, sample) {
   if (r.avatar) r.avatar._reachOwner = r.id;
   const bag = normalizeReachBag(sample?.reach);
   const prev = r.lastReach ?? null;
-  if (bag === prev) return;                       // both absent, the common case
+  if (bag === prev) return;
   for (const limb of REACH_LIMBS) {
     const d = bag?.[limb] ?? null, p = prev?.[limb] ?? null;
     if (d && (!p || !sameReach(p, d))) {
@@ -70,7 +54,6 @@ export function applyRemoteReach(r, sample) {
     } else if (!d && p) {
       r.avatar?.clearReach(limb);
     } else if (d && r.avatar && !r.avatar._limp && !r.avatar._reach?.has(limb)) {
-      // going limp clears the avatar's reach map but not the descriptor (the reacher's to clear): re-assert once up
       r.avatar.setReach(limb, resolveEntryFn(r.id, d), { relation: d.t, palm: d.palm });
     }
   }
@@ -92,15 +75,8 @@ export function noteReachEvents(r, pose) {
   r.lastReachEvt = bag;
 }
 
-/** A body left or was replaced: its arms let go and its edge state resets. */
-export function dropRemoteReach(r) {
-  if (r.lastReach) for (const limb of Object.keys(r.lastReach)) r.avatar?.clearReach(limb);
-  r.lastReach = undefined;
-}
 
-// ---------------------------------------------------------------- sending
-
-let myBag = null;          // { limb: entry } | null — what rides the wire
+let myBag = null;
 
 /**
  * Reach with my own body. `spec` shapes (generous: this is the EW console surface):

@@ -1,16 +1,3 @@
-// shove — walking into a loose thing pushes it. The walker's side only: a body finds the loose things its walking
-// capsule is against and says which to punt, and how hard. The punt itself is the authority's (punt {id, v, contact: true}:
-// shoveGate in protocol/authority/manipulate.js, limits SHOVE in protocol/physconst.js); nothing here writes anything.
-//
-// Contact: the thing's oriented box within the body's radius + `slack` of the feet, neither under the feet nor over the
-// head. Push: the body's WALKING INTENT (not its motion, which the collider already stopped), the part along the contact
-// normal, only when heading into it (within 60°). Strength: an elastic collision with a BODY_MASS body,
-// 2·BODY_MASS/(BODY_MASS + m) · u under SHOVE.maxV; the walker keeps max(0, (BODY_MASS − m)/(BODY_MASS + m)) · u (keptOf). Never a shove
-// that would move a body (seated, standing on it, or in its slide).
-//
-// One punt per contact: again only after the thing has moved (`moved`) and `againMs` has passed. At most `perSec` a
-// second and `per10s` in ten across everything (a thirtieth of the authority's act rate, RATE_DEFAULT.n in
-// protocol/authority/gate.js). A standing refusal quiets a thing for `quietMs`; a passing one for `againMs`.
 import { SHOVE, BODY_MASS } from "./protocol/physconst.js";
 import { worldPose, offChain } from "./protocol/simlayer.js";
 import { isBoxShape, shapeVolume } from "./protocol/shapes.js";
@@ -87,7 +74,7 @@ export function massOf(st, id) {
   const e = st?.entities?.[id]; const ph = e?.c.physics; if (!ph) return null;
   if (Number.isFinite(ph.mass) && ph.mass > 0) return ph.mass;
   const v = shapeVolume(ph.shape); if (!Number.isFinite(v)) return null;
-  const sname = typeof ph.surface === "string" ? ph.surface : ph.material;   // physics.surface (reserved; formerly `material`): carried values only
+  const sname = typeof ph.surface === "string" ? ph.surface : ph.material;
   const mat = typeof sname === "string" ? st.entities["@world"]?.c?.[sname.startsWith("surface:") ? sname : `surface:${sname}`] : null;
   const rho = Number.isFinite(ph.density) && ph.density > 0 ? ph.density : Number.isFinite(mat?.density) && mat.density > 0 ? mat.density : 1000;
   const sc = worldPose(st, id)?.scale ?? [1, 1, 1];
@@ -124,9 +111,9 @@ export const feetOn = (box, p) => p[0] > box.min[0] - 0.1 && p[0] < box.max[0] +
 /** Would this box, sliding along v (horizontal) until friction stops it, run into a body standing at p (radius r)? */
 export function sweptCovers(box, v, p, r = 0.32) {
   const vh = Math.hypot(v[0], v[2]); if (vh < 1e-6) return false;
-  if (p[1] >= box.max[1] - 0.15 || p[1] + 1.9 <= box.min[1]) return false;   // on it (feetOn's business) or under it
+  if (p[1] >= box.max[1] - 0.15 || p[1] + 1.9 <= box.min[1]) return false;
   const L = vh * vh / (2 * SHOVE.mu * G) + r, dx = v[0] / vh, dz = v[2] / vh;
-  const n = Math.ceil(L / 0.1);   // the slide plus a body's width of margin (eidosim slides a lifted thing a little further)
+  const n = Math.ceil(L / 0.1);
   for (let i = 0; i <= n; i++) { const k = L * i / n;
     if (p[0] > box.min[0] + dx * k - r && p[0] < box.max[0] + dx * k + r && p[2] > box.min[2] + dz * k - r && p[2] < box.max[2] + dz * k + r) return true; }
   return false;
@@ -139,7 +126,6 @@ export function occupied(st, id, v, { mounted = null, bodies = [] } = {}) {
   if (!bodies.length) return null;
   const boxes = [...fam].map((k) => footprint(st, k)).filter(Boolean);
   for (const p of bodies) if (boxes.some((b) => feetOn(b, p))) return { why: "standing" };
-  // the whole family slides, so a child's overhang is in the way too
   if (v) for (const p of bodies) if (boxes.some((b) => sweptCovers(b, v, p))) return { why: "in-the-way" };
   return null;
 }
@@ -157,19 +143,18 @@ export function smoother(tau = SHOVE_FEEL.vrTau) {
  *  now: [{id, v, kept}] (kept: the speed the walker keeps after giving it). refused(id) after a refusal quiets that thing. */
 export function createShover(opts = {}) {
   const F = { ...SHOVE_FEEL, ...opts };
-  const touched = new Map();   // id -> {at: [x, z] its footprint's centre when shoved, t}
-  const quiet = new Map();     // id -> until
+  const touched = new Map();
+  const quiet = new Map();
   let sent = [];
   return {
     feel: F,
     step({ st, ids = null, feet, vel, r, tall = 1.9, now, rank = null, holds = {}, mounted = null, bodies = [], skip = () => false }) {
       const out = []; if (!st?.entities || !feet || !vel) return out;
-      if (Math.hypot(vel[0], vel[1]) < F.minSpeed) { touched.clear(); return out; }   // standing still: nothing, and every contact is new next time
+      if (Math.hypot(vel[0], vel[1]) < F.minSpeed) { touched.clear(); return out; }
       sent = sent.filter((t) => now - t < 10000);
       for (const id of ids ?? Object.keys(st.entities)) {
         const e = st.entities[id]; const ph = e?.c.physics;
         if (ph?.kind !== "dynamic" || !isBoxShape(ph.shape) || skip(id)) continue;
-        // broad phase: an origin farther than the thing's own size plus the body's reach is no contact
         const t = e.c.parent ? worldPose(st, id) : e.c.transform; if (Array.isArray(t?.pos)) { const sc = t.scale ?? [1, 1, 1];
           let ext = 0; for (let i = 0; i < 3; i++) ext = Math.max(ext, Math.max(Math.abs(ph.shape[0][i]), Math.abs(ph.shape[1][i])) * Math.abs(sc[i] ?? 1));
           if (Math.hypot(t.pos[0] - feet[0], t.pos[2] - feet[2]) > ext * 1.75 + r + F.slack) { touched.delete(id); continue; } }

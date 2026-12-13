@@ -1,7 +1,7 @@
 // version-route-test: /version, actually fetched, from spawns of the real server (harness.scratchSequencer: a scratch
 // WORLDS_DIR, and the child proven ours by its nonce before any assertion counts):
 //   A. env-driven: BUILD_SHA/BUILD_TIME/BUILD_DIRTY → exact body echo
-//   B. git-driven: no env, repo present → sha/commitTime from git, dirty bool
+//   B. git-driven: no env, a scratch repo (GIT_DIR) → sha/commitTime from git, dirty true and false
 //   C. neither: no env, git unreachable → honest "unknown"s, never fake-clean
 // Plus startedAt stable across requests (fresh process ≠ fresh code), and the GET-route contract over /worlds, /version
 // and /geom: JSON, no-store where the route promises it, and asking never founds a world.
@@ -14,12 +14,12 @@ import { pause } from "../gate/wait.ts";
 import { mkCheck, scratchSequencer, ROOT as REPO } from "../harness/harness.ts";
 
 const { check, tally } = mkCheck();
-// the env-less rows mean no BUILD_* at all, whatever the caller's shell carries
+// the env-less rows mean no BUILD_* at all, and git answers from the directory each row names, whatever the caller's
+// shell or a git hook exports (GIT_DIR, GIT_INDEX_FILE, …)
 for (const k of ["BUILD_SHA", "BUILD_TIME", "BUILD_DIRTY"]) delete process.env[k];
+for (const k of Object.keys(process.env)) if (k.startsWith("GIT_")) delete process.env[k];
 const serve = (name: string, env: Record<string, string> = {}, worlds: string[] = []) =>
   scratchSequencer(`vr-${name}`, { serverEnv: { SKIP_OPT_SWEEP: "1", ...env }, worlds });
-// a run killed outright (Windows) skips the exit handler: sweep what an earlier run planted
-for (const f of readdirSync(join(REPO, "client"))) if (/^vr-nonce-[0-9a-f]{8}\.txt$/.test(f)) rmSync(join(REPO, "client", f), { force: true });
 const version = async (s: { BASE: string }) => (await fetch(`${s.BASE}/version`)).json();
 
 console.log("\n— the GET-route contract —");
@@ -67,17 +67,25 @@ console.log("\n— A2. env-driven dirty=true (a modified deploy must say so) —
 
 console.log("\n— B. git-driven identity (dev checkout case) —");
 {
-  // an UNTRACKED file planted in the checkout for the server's lifetime: the tree is dirty while it runs
-  const plant = join(REPO, "client", `vr-nonce-${crypto.randomUUID().slice(0, 8)}.txt`);
-  writeFileSync(plant, "untracked"); process.on("exit", () => rmSync(plant, { force: true }));
-  const s = await serve("b");
-  const body = await version(s);
-  check("sha resolved from git (not unknown)", body.sha !== "unknown" && body.sha.length >= 7, body.sha);
-  check("commitTime resolved from git", body.commitTime !== "unknown" && !Number.isNaN(Date.parse(body.commitTime)));
-  // the planted nonce file is UNTRACKED, so the checkout is dirty while the server runs: a hardcoded `dirty: false` fails here
-  check("git-derived dirty is TRUE while the tree holds the nonce (real detection, not a hardcode)",
-    body.dirty === true, String(body.dirty));
-  await s.cleanup(); rmSync(plant, { force: true });
+  const planted = () => readdirSync(join(REPO, "client")).filter((f) => f.startsWith("vr-")).sort().join(",");
+  const plantedBefore = planted();
+  const repo = mkdtempSync(join(tmpdir(), "vr-git-"));
+  const noUserConfig = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+  const git = (...args: string[]) => new TextDecoder().decode(Bun.spawnSync(["git", "-c", "user.name=vr", "-c", "user.email=vr@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd: repo, env: { ...process.env, ...noUserConfig } }).stdout).trim();
+  git("init", "-q"); writeFileSync(join(repo, "tracked.txt"), "tracked\n"); git("add", "tracked.txt"); git("commit", "-q", "-m", "one");
+  const head = git("rev-parse", "HEAD"), headTime = git("show", "-s", "--format=%cI", "HEAD");
+  const gitEnv = { GIT_DIR: join(repo, ".git"), GIT_WORK_TREE: repo, ...noUserConfig };
+  const clean = await serve("b-clean", gitEnv);
+  const cleanBody = await version(clean); await clean.cleanup();
+  check("The sha is the HEAD of the scratch repo, read from git.", head.length === 40 && head.startsWith(cleanBody.sha) && cleanBody.sha.length >= 7, `${cleanBody.sha} vs ${head}`);
+  check("The commit time is the time of the HEAD commit, read from git.", cleanBody.commitTime === headTime, `${cleanBody.commitTime} vs ${headTime}`);
+  check("With a clean tree, the server reports dirty as false.", cleanBody.dirty === false, String(cleanBody.dirty));
+  writeFileSync(join(repo, "untracked.txt"), "untracked");
+  const dirty = await serve("b-dirty", gitEnv);
+  const body = await version(dirty);
+  check("With an untracked file in the tree, the server really detects it and reports dirty as true.", body.dirty === true, String(body.dirty));
+  check("The test leaves no vr-* file behind in the client folder of the checkout.", planted() === plantedBefore, `${plantedBefore} → ${planted()}`);
+  await dirty.cleanup(); rmSync(repo, { recursive: true, force: true });
 }
 
 console.log("\n— B2. mixed provenance refused: sha/time are ONE pair (r3, review vectors) —");

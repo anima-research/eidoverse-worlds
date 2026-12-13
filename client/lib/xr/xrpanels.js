@@ -1,20 +1,16 @@
-// xrpanels — frames as surfaces in the headset. The default path mirrors the real DOM frames onto quads (domquad.js);
-// every call here forwards to it. The fallback (?canvasquads=1) is this file's own: a frame that declares its body as
-// FIELDS (edit/fieldpanels.js) rides a canvas-textured quad, the laser is the cursor, and a UV hit resolves to a
-// region that fires the same dispatcher the desktop frame calls. Modules opt in with registerXRPanel.
-
 import { THREE, renderer } from '../core.js';
+import { textureAnisotropy } from '../render/anisotropy.js';
 import { quadMaterial } from './quadcolour.js';
 import { bus } from '../base.js';
 import { renderCanvas, hitRegion } from '../edit/fieldpanels.js';
-import { domQuadsEnabled, domQuadsEnter, domQuadsExit, domQuadsPick, domQuadsPress, domQuadsDrag, domQuadsRelease, domQuadsSetShown, domQuadsShown, domQuadShow, domQuadOpen, domQuadsGrab, domQuadRelease, domQuadsAt, domQuadsHideToggle, domQuadsHidden } from './domquad.js';   // the REAL frames on quads (default); ?canvasquads=1 keeps these canvases
+import { domQuadsEnabled, domQuadsEnter, domQuadsExit, domQuadsPick, domQuadsPress, domQuadsDrag, domQuadsRelease, domQuadsSetShown, domQuadsShown, domQuadShow, domQuadOpen, domQuadsGrab, domQuadRelease, domQuadsAt, domQuadsHideToggle, domQuadsHidden } from './domquad.js';
 
-const PX_PER_M = 900;              // canvas pixels per world metre of quad
-const W = 0.58;                    // quad width, metres — an arm's-length read
+const PX_PER_M = 900;
+const W = 0.58;
 
-const registry = [];               // [{id, title, fields, dispatch}]
-let panels = null;                 // live: [{mesh, canvas, tex, regions, def}]
-let shown = false;   // off by default in VR — the ring's 'panels' slot shows them
+const registry = [];
+let panels = null;
+let shown = false;
 const _rc = new THREE.Raycaster();
 const _m = new THREE.Matrix4();
 
@@ -28,27 +24,24 @@ export function registerXRPanel(def) {
 }
 export const xrPanelIds = () => registry.map((d) => d.id);
 
-/** exported for test/client/xr-quad-colour-probe.mjs (the fallback quad's material, measured) */
 export function makePanel(def, i, n) {
   const canvas = document.createElement('canvas');
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 4;
+  tex.anisotropy = textureAnisotropy(renderer, 4);   // 4 at most, under the viewer's dial
   tex.colorSpace = THREE.SRGBColorSpace;   // canvas pixels are sRGB; unmarked they'd be read as linear
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ map: tex, transparent: false }));
-  quadMaterial(mesh, renderer);   // the authored colour survives the output pass, as on the DOM quads (quadcolour.js)
-  // fan the quads across an arc in front of the body, desk height
+  quadMaterial(mesh, renderer);
   const a = (i - (n - 1) / 2) * 0.55;
   mesh.position.set(Math.sin(a) * 0.85, 1.15, -Math.cos(a) * 0.85);
   mesh.rotation.y = -a;
   mesh.userData.noCamCollide = true;
-  return { mesh, canvas, tex, regions: [], def, stale: true };   // painted when first shown
+  return { mesh, canvas, tex, regions: [], def, stale: true };
 }
 
 function repaint(p) {
   p.regions = renderCanvas(p.canvas, p.def.fields(), { width: Math.round(W * PX_PER_M), title: p.def.title ?? p.def.id, theme: p.def.theme ?? null });
-  // quad keeps the canvas's aspect so buttons are where they look like they are
   p.mesh.scale.set(W, W * (p.canvas.height / p.canvas.width), 1);
   p.tex.needsUpdate = true;
 }
@@ -56,30 +49,27 @@ function repaint(p) {
 let repaintQueued = false;
 function repaintAll() {
   if (!panels || repaintQueued) return;
-  repaintQueued = true;            // events arrive in bursts; one paint per frame
+  repaintQueued = true;
   requestAnimationFrame(() => {
     repaintQueued = false;
-    if (panels) panels.forEach((p) => { if (p.mesh.visible) repaint(p); else p.stale = true; });   // a hidden quad paints when shown
+    if (panels) panels.forEach((p) => { if (p.mesh.visible) repaint(p); else p.stale = true; });
   });
 }
 const showPanel = (p, on) => { if (on && p.stale) { p.stale = false; repaint(p); } p.mesh.visible = on; };
 
-// The quads are built once and kept across sessions (re-added to the rig and repainted on show); a changed registry
-// rebuilds them. Listeners unsubscribe through what bus.on() returns.
-let kept = null;                   // panels while not presenting
+let kept = null;
 let unsubs = [];
 const PANEL_EVENTS = [['entity', repaintAll], ['comp', repaintAll], ['presence', repaintAll], ['xr:panels', () => togglePanels()], ['xr:repaint', repaintAll]];
 const disposePanel = (p) => { p.mesh.removeFromParent(); p.tex.dispose(); p.mesh.geometry.dispose(); p.mesh.material.dispose(); };
 
 export function xrPanelsEnter(rig) {
-  // the domquad path only needs the xr:panels toggle (its quads repaint themselves)
   unsubs.forEach((u) => u());
   unsubs = (domQuadsEnabled() ? PANEL_EVENTS.filter(([ev]) => ev === 'xr:panels') : PANEL_EVENTS).map(([ev, fn]) => bus.on(ev, fn));
   if (domQuadsEnabled()) return domQuadsEnter(rig);
   const same = kept && kept.length === registry.length && kept.every((p, i) => p.def === registry[i]);
   if (!same) { kept?.forEach(disposePanel); kept = registry.map((def, i) => makePanel(def, i, registry.length)); }
   panels = kept;
-  for (const p of panels) { rig.add(p.mesh); p.stale = true; showPanel(p, shown); }   // shown starts false
+  for (const p of panels) { rig.add(p.mesh); p.stale = true; showPanel(p, shown); }
 }
 
 export function xrPanelsExit(rig) {
@@ -91,7 +81,6 @@ export function xrPanelsExit(rig) {
 }
 
 function togglePanels() {
-  // derived from what is actually visible, not a flag of our own
   if (domQuadsEnabled()) { shown = !domQuadsShown(); return domQuadsSetShown(shown); }
   shown = !(panels ?? []).some((p) => p.mesh.visible);
   for (const p of panels ?? []) showPanel(p, shown);
@@ -107,7 +96,6 @@ export function showXRPanel(id, on = null) {
   return p.mesh.visible;
 }
 export const xrPanelHas = (id) => registry.some((d) => d.id === id);
-/** The quick hide: every open panel away, then exactly those back (domquad.js). Canvas quads do the same with their own. */
 let canvasStash = null;
 export function xrPanelsHideToggle() {
   if (domQuadsEnabled()) return domQuadsHideToggle();
@@ -117,7 +105,7 @@ export function xrPanelsHideToggle() {
 }
 export const xrPanelsHidden = () => (domQuadsEnabled() ? domQuadsHidden() : !!canvasStash);
 export const xrPanelsShown = () => (domQuadsEnabled() ? domQuadsShown() : (panels ?? []).some((p) => p.mesh.visible));
-export const xrPanelOpen = (id) => (domQuadsEnabled() ? domQuadOpen(id) : !!panels?.find((q) => q.def.id === id)?.mesh.visible);   // the ring's lit state
+export const xrPanelOpen = (id) => (domQuadsEnabled() ? domQuadOpen(id) : !!panels?.find((q) => q.def.id === id)?.mesh.visible);
 
 /** Laser test against the panels: hit distance (for laser length) or null. When `click`, resolves the region and
  *  fires the panel's dispatcher. */
@@ -154,7 +142,6 @@ export function xrPanelsAt(handRay) {
   const r = hit.uv ? hitRegion(p.regions, p.canvas, hit.uv.x, 1 - hit.uv.y) : null;
   const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(hit.object.getWorldQuaternion(new THREE.Quaternion()));
   if (normal.dot(_rc.ray.direction) > 0) normal.negate();
-  // a region object is rebuilt on every repaint: its KEY (panel, action, payload) is what stays the same frame to frame
   return { dist: hit.distance, point: hit.point, normal, mesh: hit.object, id: p.def.id, control: r ? `${p.def.id}:${r.action}:${JSON.stringify(r.payload ?? null)}` : null };
 }
 
@@ -177,11 +164,10 @@ export function xrPanelsGrab(handRay) {
   const p = panels.find((q) => q.mesh === at.mesh);
   return p ? { id: p.def.id, mesh: p.mesh } : null;
 }
-export const xrPanelRelease = (q, rig) => domQuadRelease(q, rig);   // uprighting is the same for either kind
+export const xrPanelRelease = (q, rig) => domQuadRelease(q, rig);
 
-/** harness window */
 export const xrPanelsDebug = () => ({
-  dispatch: (id, k, v) => registry.find((d) => d.id === id)?.dispatch(k, v),   // harness only
+  dispatch: (id, k, v) => registry.find((d) => d.id === id)?.dispatch(k, v),
   fields: Object.fromEntries(registry.map((d) => [d.id, d.fields().map((f) => f.k ?? f.t)])),
   registered: xrPanelIds(), live: panels?.length ?? 0, kept: kept?.length ?? 0, shown,
   regions: panels?.map((p) => ({ id: p.def.id, n: p.regions.length, w: p.canvas.width, h: p.canvas.height })) ?? [],

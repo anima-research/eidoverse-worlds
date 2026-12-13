@@ -74,15 +74,16 @@ check('multi-word: "list every" → cmd:who via every word starting a word', A.s
 
 console.log('when / merge / run');
 let gate = false, ran = 0;
-A.register({ id: 'panel:edit', title: 'build mode', group: 'panels', when: () => gate, run: () => ran++ });
+A.register({ id: 'panel:edit', title: 'build mode', group: 'panels', keywords: ['forge'], when: () => gate, run: () => ran++ });
 check('when() false hides it from list', !ids('build').includes('panel:edit'));
 check('when() false: run() refuses', A.run('panel:edit') === false && ran === 0);
 gate = true;
 check('when() true lists it', ids('build')[0] === 'panel:edit');
-A.register({ id: 'panel:edit', key: 'B', keywords: ['build'] });
+A.register({ id: 'panel:edit', key: 'B', keywords: ['construct'] });
 const merged = A.get('panel:edit');
 check('re-register MERGES: key added, title + run kept', merged.key === 'B' && merged.title === 'build mode' && A.run('panel:edit') && ran === 1);
-check('merged keywords are searchable ("build")', ids('build')[0] === 'panel:edit');
+check('merged keywords add to the old ones: "construct" and "forge", words its title lacks, both find it',
+  ids('construct')[0] === 'panel:edit' && ids('forge')[0] === 'panel:edit', `${ids('construct')} / ${ids('forge')}`);
 const off = A.register({ id: 'tmp', title: 'temporary', run: noop });
 off();
 check('the returned unregister removes it', A.get('tmp') === null);

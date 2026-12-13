@@ -52,4 +52,20 @@ const { bus } = await import('../../client/lib/base.js');
 bus.emit('cut-adopted'); T = 20_000; await tp.physicsApi.track({ noTeleport: true });
 check('a noTeleport track that has to arrive sends its move, refused, and does NOT teleport', tp.physicsApi.body().lastMove?.arrive === true && teleports() === 2, `${teleports()} teleports; ${JSON.stringify(tp.physicsApi.body().lastMove)}`);
 
+// …nor does the re-arrive a punt's not-here refusal triggers inside sendRequest, when the punt is a shove's (#611)
+S.setReply((verb: string, a: any) => (verb === 'punt' ? { ok: false, refused: { code: 'not-here' } }
+  : verb !== 'move' || a.teleport ? { ok: true } : { ok: false, refused: { code: 'too-fast' } }));
+T = 40_000; const nP = S.sent.length;
+await tp.physicsApi.request('punt', { id: 'ball', v: [1, 0, 0], contact: true }, { noTeleport: true });
+check('a shove\'s punt refused not-here re-arrives without teleporting', teleports() === 2 && S.sent.slice(nP).some(([v, a]: any) => v === 'move' && !a.teleport),
+  `${teleports()} teleports; ${JSON.stringify(S.sent.slice(nP))}`);
+
+// shove() is the caller that sends a punt with noTeleport; it runs off the walking frame, so its call site is anchored in
+// source (driving it needs a world of dynamic things and a walk). Whole-line comments are dropped first, so a call
+// commented out beside a live one without the flag can't keep the row green; both of shove's arrivals are anchored
+{ const src = (await import('node:fs')).readFileSync(new URL('../../client/lib/thingphysics.js', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('async function shove('), src.indexOf('\n}\n', src.indexOf('async function shove('))).replace(/^\s*\/\/.*$/gm, '');
+  check('shove sends its punt with noTeleport, so the not-here re-arrive cannot teleport', /sendRequest\(\s*'punt'\s*,\s*\{[^}]*\}\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*,?\s*\)/.test(body), body.slice(0, 200));
+  check('…and its first track, before the punt, is noTeleport too (bot #391 37)', /\btrack\(\s*true\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*\)/.test(body), body.slice(0, 200)); }
+
 SU.done();

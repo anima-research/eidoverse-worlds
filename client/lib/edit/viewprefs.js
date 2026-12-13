@@ -7,7 +7,7 @@ const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return nu
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 const orderKey = () => `ew-rotorder-${CONFIG.world ?? ''}`;
 let orders = {};
-try { const o = JSON.parse(lsGet(orderKey()) ?? '{}'); if (o && typeof o === 'object' && !Array.isArray(o)) orders = o; } catch { /* none */ }
+try { const o = JSON.parse(lsGet(orderKey()) ?? '{}'); if (o && typeof o === 'object' && !Array.isArray(o)) orders = o; } catch { }
 
 /** This viewer's rotate order for a thing (XYZ when none was chosen). */
 export const rotOrderFor = (id) => (ROT_MODES.includes(orders[id]) ? orders[id] : 'XYZ');

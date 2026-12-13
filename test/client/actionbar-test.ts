@@ -8,6 +8,7 @@
 // Each block names the product line that would silence it:
 //   posture('sit') no longer calling sitHere          → "sit tile runs the controller seat search" goes red
 //   lit tile following only myState.anim (old code)  → "fired tile stays lit after net.js clears" goes red
+//   posture('stand') also emitting xr:stand (old code) → "stand tile takes one path" goes red (double dismount = escape)
 import { fileURLToPath } from "node:url";
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
@@ -216,9 +217,12 @@ console.log('ACTIONBAR — B2: a clamp that cannot help stands down (antra-tess 
   for (const el of made) if (!el.isConnected) document.body.append(el);
 
   // a hand-placed bar is never measured against chrome at all
+  document.body.innerHTML = '';
+  const binding = mk('#dock', 0, 1141, 10, 304);
   f._state.w = 352; f._state.h = ROW_H; (f as any)._placed = true; f.show();
   check('a hand-placed bar is exempt from the clamp with the obstacle present',
-    f._state.w === 352 && f._state.h === ROW_H, `w=${f._state.w} h=${f._state.h}`);
+    f._state.w === 352 && f._state.h === ROW_H, `w=${f._state.w} h=${f._state.h} — the rail clamps an unplaced bar to <= 123`);
+  binding.remove();
 
   for (const el of made) el.remove();
   (window as any).innerWidth = vw0;
@@ -254,15 +258,15 @@ check('show() refits the saved size (still 9×1)', f.visible && f._state.w === 3
   ANIM_ORDER.push(...saved); bus.emit('animnames-updated');
   check('the hydrated list rebuilds nine tiles', tiles().length === 9); }
 
-console.log('ACTIONBAR — posture tiles act on the body AND announce to VR');
+console.log('ACTIONBAR — posture tiles act on the body, by one path');
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=sit]').onclick!(new Event('click'));
 check('sit tile runs the controller seat search: sitHere()', postureCalls.length === 1 && postureCalls[0] === 'sitHere', JSON.stringify(postureCalls));
-check('sit tile emits xr:sit', busLog.includes('xr:sit'), JSON.stringify(busLog));
+check('sit tile takes one path: no xr:sit on top of sitHere()', !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify(busLog));
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=stand]').onclick!(new Event('click'));
 check('stand tile leaves seat and posture: standUp()', postureCalls.length === 1 && postureCalls[0] === 'standUp', JSON.stringify(postureCalls));
-check('stand tile emits xr:stand', busLog.includes('xr:stand'), JSON.stringify(busLog));
+check('stand tile takes one path: no xr:stand on top of standUp() (a second dismount reads as the escape repeat)', !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify(busLog));
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=lie]').onclick!(new Event('click'));
 check('lie tile: setPosture("lie"), no xr event', postureCalls[0] === 'lie' && !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify({ postureCalls, busLog }));
@@ -306,6 +310,7 @@ console.log('ACTIONBAR — a defs push rebuilds the lantern\'s gesture actions, 
   bus.emit('animnames-updated');
   check('a moved gesture takes its new number key (clap → 1)', A.get('bar:clap')?.key === '1', `key=${A.get('bar:clap')?.key}`);
   check('a gesture moved past nine loses its key (wave, 1st → 10th)', !!A.get('bar:wave') && A.get('bar:wave').key === undefined, `key=${A.get('bar:wave')?.key}`);
+  check('…and its tile\'s label names no key (G2-042)', tile('[data-anim=wave]')?.title === 'wave' && tile('[data-anim=spin]')?.title === 'spin — key 9', `title=${tile('[data-anim=wave]')?.title}`);
   ANIM_ORDER.splice(0, ANIM_ORDER.length, 'wave', 'cheer');
   bus.emit('animnames-updated');
   check('a removed gesture leaves the lantern (clap gone)', A.get('bar:clap') === null);

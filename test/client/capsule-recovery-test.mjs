@@ -20,7 +20,7 @@
 //     It is belt-and-braces against a supersede between timer fire and the first await.
 //
 // The retry timers run on a virtual clock (remotes.js __setRetryBackoffForTest's timer): `advance(ms)` fires each timer
-// due by then, in order, to its end. The shipped backoff (400/1600/5000 ms) is kept, and no row waits on the wall clock.
+// due by then, in order, to its end. The shipped backoff is kept, and no row waits on the wall clock.
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +49,8 @@ plugin({
 
 const R = await import('../../client/lib/player/remotes.js');
 const timers = []; let vnow = 0;
-R.__setRetryBackoffForTest([400, 1600, 5000], (fn, ms) => { timers.push({ at: vnow + ms, fn }); });
+const asked = [];
+R.__setRetryBackoffForTest(null, (fn, ms) => { asked.push(ms); timers.push({ at: vnow + ms, fn }); });
 /** The virtual clock moves `ms`: each retry timer due by then runs, in order (awaited to its end unless `wait: false`). */
 async function advance(ms, { wait = true } = {}) {
   const end = vnow + ms, ran = [];
@@ -122,11 +123,13 @@ probe.reset();
 const cap = await R.ensureRemote('cap', PATH);
 check('the capped peer falls back', !!cap.avatar?.isCapsule);
 const capStart = probe.attempts;
+asked.length = 0;
 for (let i = 0; i < 10; i++) { await R.ensureRemote('cap', PATH); await advance(5000); }
 const capSpent = probe.attempts - capStart;
 check('a dead asset stops at exactly RETRY_MAX fetches, however often it is announced',
   capSpent === 3, `${capSpent} fetches across 10 announces (cap is 3)`);
 check('the counter rests at the cap', cap.retries === 3, `retries=${cap.retries}`);
+check('the three retries wait the shipped backoff, 400, 1600 then 5000 ms', asked.join() === '400,1600,5000', asked.join());
 check('the capped peer keeps the capsule and still knows what it owes',
   !!cap.avatar?.isCapsule && cap.capsuleFor === PATH);
 

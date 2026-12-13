@@ -8,7 +8,7 @@
 // testimony like `say`; `end` clears current perception, not history.
 // The bot needs to be one of its screen's captioners — whoever may edit the
 // screen sets `captioners {ids: [<the bot's identity>]}` on it (the bot logs
-// its identity when it joins) — and nothing more: it joins as a visitor.
+// its identity when it joins) — and nothing more: it joins with whatever role the world gives it.
 //
 // Env:
 //   STREAM_URL     rtsp://127.0.0.1:8554/screen   (deploy/projector; or FILE=path.wav, 16 kHz mono PCM16, to rehearse,
@@ -56,12 +56,18 @@ const provider = env('STT', 'scribe') === 'assemblyai'
   : new ScribeSttProvider(env('ELEVEN_KEY'));
 if (!env('ELEVEN_KEY') && !env('ASSEMBLYAI_KEY')) log('⚠ no STT key — sessions will fail');
 
-const spool = env('SPOOL', './captionbot.spool.jsonl');
+const spool = env('SPOOL', './captionbot.spool.jsonl'), maxPending = Number(env('MAX_PENDING', '600'));
+const refused = () => {
+  if (spool) { log(`continuing to spool captions to ${spool} (in-memory queue capped at ${maxPending}); restart with a compatible build to deliver`); return; }
+  const n = world!.pendingCount;
+  log(`no spool configured; exiting with ${n} unsent caption${n === 1 ? '' : 's'} dropped`);
+  process.exit(78);   // 78: EX_CONFIG
+};
 const world = DRY_RUN ? null : new WorldClient({
   url: env('WORLD_URL', 'ws://127.0.0.1:8940/ws'), token: env('WORLD_TOKEN'), agentToken: env('AGENT_TOKEN') || undefined, world: env('WORLD_NAME', 'commons'),
   actor: env('ACTOR', 'captioner'), screenId: SCREEN_ID, title: env('TITLE') || undefined,
   spool: spool || undefined, spoolBestEffort: env('SPOOL_BEST_EFFORT') === '1',
-  maxPending: Number(env('MAX_PENDING', '600')), log,
+  maxPending, log, onRefused: refused,
 });
 world?.connect();
 if (world) log(`session ${world.session}; spool ${spool ? `${spool} (${env('SPOOL_BEST_EFFORT') === '1' ? 'best effort' : 'fail-closed'})` : '(none)'}`);

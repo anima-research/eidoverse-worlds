@@ -1,5 +1,3 @@
-// server/provenance.ts — the writer's side of §F F-2 (docs/decisions/LOG-VOCABULARY.md): the exact source tree a writer runs, as
-// shared/protocol/provenance.js's object records it. Node only; the server, the migration tool and their checks call it.
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -34,8 +32,6 @@ export function provenanceAt(root, name, version) {
   const registrySha256 = sha256Bytes(fs.readFileSync(path.join(root, "spec/registry-pin.json")));
   return provenanceOf({ registrySha256, name, version, ...sourceRevisionOf(root), sourceTreeSha256: sourceTreeSha256(root) });
 }
-/** This server's provenance, read once from the tree it runs: every genesis it founds records it. Null (said once) when the tree
- *  is no git checkout: genesis then carries none, never a guess. */
 let SERVER;
 export function serverProvenance() {
   if (SERVER === undefined) try { SERVER = provenanceAt(path.resolve(import.meta.dir, ".."), "eidoverse-server", `${VERSION}.0.0`); }

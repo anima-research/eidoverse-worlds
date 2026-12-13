@@ -1,21 +1,9 @@
-// frameloop — the loop as an explicit system list (TEL0S_NOTES §6, §14.2 6b).
-//
-// Systems REGISTER, in order, and the loop runs the list: each tick is timed into a rolling average (EW.frame() prints
-// the bill), carries an enable flag and a frame stride the governor may set (every=2 runs at half rate), and is fenced
-// (one throwing system reports instead of killing requestAnimationFrame).
-//
-// Registration ORDER is execution order, and it carries real constraints (§14.1): motion before remotes (mounted bodies
-// derive from parents' motion), sky → materials → rig (sun position), voice-mouths before the avatar update, bodydrag
-// before remotes, gaze after remotes, send-pose after every myState writer, render after every scene writer (only the
-// XR desktop mirror, which draws after it, and the 1 Hz pulse follow). main.js registers the list;
-// this module knows nothing about any system. startFrame() is explicit: the loop starts only after identity resolves.
-
 import { report, bus } from '../base.js';
 import { renderer, XR_BOOT } from '../core.js';
 import { BC } from '../debug/breadcrumbs.js';
 import { perf } from './perf.js';
 import { tick as budgetTick } from './framebudget.js';
-globalThis.__perf = perf;   // harness: xr-lifecycle-probe reads frameNo to prove the desktop loop ticks after a session ends
+globalThis.__perf = perf;
 
 const systems = [];
 let frameNo = 0;
@@ -54,7 +42,7 @@ function frame(now) {
   // The first tick after an XR session ends can arrive with a non-finite `now`; a NaN dt would poison the follow
   // camera forever. A frame with no clock is a resume.
   if (!Number.isFinite(now)) now = performance.now();
-  budgetTick(now);   // background work's frame opens here — this loop is the one that keeps ticking in XR
+  budgetTick(now);
   let dtMs = now - last;
   if (!Number.isFinite(dtMs)) dtMs = 0;
   // A RESUME is not a frame: after a blurred XR session (dashboard, headset off) the first tick can carry a huge
@@ -62,7 +50,6 @@ function frame(now) {
   if (dtMs < 0 || dtMs > 2000) dtMs = 0;
   const dt = Math.min(0.1, dtMs / 1000);
   last = now;
-  // A hidden tab's resume gap is a suspension, not a 5000 ms jank spike. Real frames feed the ms EWMA and window worst.
   if (dtMs < 2000) {
     perf.ms += (dtMs - perf.ms) * 0.1;
     if (dtMs > windowWorst) windowWorst = dtMs;
@@ -79,10 +66,10 @@ function frame(now) {
     BC(s.name);
     const t0 = performance.now();
     try { s.tick(dt, t, now); } catch (e) { report(`frame ${s.name}`, e); }
-    s.ms += (performance.now() - t0 - s.ms) * 0.05;   // rolling average
+    s.ms += (performance.now() - t0 - s.ms) * 0.05;
   }
   frameNo++;
-  perf.frameNo = frameNo;   // lifetime tick count — the after-exit probe reads it
+  perf.frameNo = frameNo;
 
   frames++;
   if (now - fpsAt > 1000) {

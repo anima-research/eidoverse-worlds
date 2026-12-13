@@ -10,28 +10,22 @@ import { renderer, scene, sun, camera, THREE, TSL } from '../core.js';
 import { beginWork, nextFrame } from './loadwork.js';
 import { turn, spent, reportPending } from './framebudget.js';
 
-// ---- the queue --------------------------------------------------------------
-
 const queue = [];
 let running = false;
 const stats = { queued: 0, done: 0, failed: 0, lastLabel: null };
 
-// Priority classes (under plain FIFO, ambient compiles queued ahead of the terrain compile the curtain waits on).
-// Stable FIFO within a class.
-export const P_GATE = 0;     // arrival waits on this (terrain)
-export const P_MODEL = 1;    // a thing someone is about to see (default)
-export const P_AMBIENT = 2;  // sky domes, shadow-depth variants
+export const P_GATE = 0;
+export const P_MODEL = 1;
+export const P_AMBIENT = 2;
 
 /** Enqueue an async warm. Runs fn() alone — highest class first, arrival order
  *  within a class — one nextFrame yield between items. Resolves when the item has
  *  RUN; never rejects (errors are swallowed and counted). */
 export function warm(label, fn, { p = P_MODEL } = {}) {
   return new Promise((resolve) => {
-    // the record starts at enqueue so queue time is its own phase, not work time
     const work = beginWork(label);
     work.phase('queued');
     const item = { label, fn, work, resolve, p };
-    // stable insert: after the last item of an equal-or-higher class
     let at = queue.length;
     while (at > 0 && queue[at - 1].p > p) at--;
     queue.splice(at, 0, item);
@@ -45,32 +39,30 @@ async function pump() {
   if (running) return;
   running = true;
   while (queue.length) {
-    const grant = await turn('warm');   // the frame's shared budget (framebudget), not a private pace
+    const grant = await turn('warm');
     const item = queue.shift();
     if (!item) continue;
     stats.lastLabel = item.label;
     item.work.phase('warm');
     try {
-      // charged: the warm's synchronous head only; codegen and the link run off this frame. The budget gates when an item starts.
       const t0 = performance.now();
       const p = item.fn();
       spent('warm', performance.now() - t0, t0, grant);
       await p;
       stats.done++;
     } catch (e) {
-      stats.failed++;               // swallowed, but never silently: counted
+      stats.failed++;
     } finally {
       item.work.end();
       item.resolve();
     }
     reportPending('warm', queue.length + 1);
-    await nextFrame();              // a real frame between items
+    await nextFrame();
   }
   running = false;
   reportPending('warm', 0);
 }
 
-// `pending` counts queued items only; the item being warmed is off the queue, so the governor reads `running` too
 export const warmStats = () => ({ ...stats, pending: queue.length, running });
 
 // ---- shadow-depth pre-warm --------------------------------------------------
@@ -84,16 +76,14 @@ const SHADOW_SIDE = {
   [THREE.DoubleSide]: THREE.DoubleSide,
 };
 
-let warmMat = null;       // our shadow-pass material — value-identical to three's
-let baseColorNode = null; // vec4(0,0,0,1), inlined by value in WGSL
-let scratchRT = null;     // format-matched fallback target (never drawn into)
-let depthWarmBroken = new URLSearchParams(globalThis.location?.search ?? '').has('nodepthwarm');   // ?nodepthwarm=1: casters compile in-frame, the pre-warm bypassed, to tell a wrong warmed pipeline from a driver compare issue
+let warmMat = null;
+let baseColorNode = null;
+let scratchRT = null;
+let depthWarmBroken = new URLSearchParams(globalThis.location?.search ?? '').has('nodepthwarm');
 
 function ensureDepthWarm() {
   if (warmMat) return true;
   if (depthWarmBroken) return false;
-  // the one internal this leans on — if the vendored build ever moves it,
-  // degrade to today's behavior (flip immediately, compile in-frame) loudly
   if (typeof renderer._getShadowNodes !== 'function') {
     depthWarmBroken = true;
     console.warn('[warm] three internals moved (_getShadowNodes) — depth pre-warm disabled, casters compile in-frame as before');
@@ -101,9 +91,9 @@ function ensureDepthWarm() {
   }
   baseColorNode = TSL.vec4(0, 0, 0, 1);
   warmMat = new THREE.NodeMaterial();
-  warmMat.name = 'ShadowMaterial';       // matches getShadowMaterial (label only)
+  warmMat.name = 'ShadowMaterial';
   warmMat.colorNode = baseColorNode;
-  warmMat.isShadowPassMaterial = true;   // scene-independent codegen + real-pass parity
+  warmMat.isShadowPassMaterial = true;
   warmMat.blending = THREE.NoBlending;
   warmMat.fog = false;
   return true;
@@ -124,10 +114,8 @@ function warmTarget() {
   return scratchRT;
 }
 
-/** Configure warmMat to the exact state renderObject() leaves the real per-light shadow material in for this caster
- *  material, so the compile path's save/mutate/restore is identity. */
 function configureFor(m) {
-  const sn = renderer._getShadowNodes(m); // cached per material on the renderer: the same instances the real pass uses
+  const sn = renderer._getShadowNodes(m);
   warmMat.alphaTest = m.alphaTest;
   warmMat.alphaMap = m.alphaMap;
   warmMat.transparent = m.transparent || m.transmission > 0
@@ -142,7 +130,6 @@ function configureFor(m) {
   warmMat.needsUpdate = true;
 }
 
-// One compile round: this mesh, this material's depth config (a multi-material mesh dedupes to one pipeline key per round).
 async function compileDepthRound(mesh, material) {
   configureFor(material);
   const saveVisible = mesh.visible;
@@ -155,10 +142,8 @@ async function compileDepthRound(mesh, material) {
   renderer.setRenderTarget(warmTarget());
   let compiled;
   try {
-    // the live scene as targetScene, so the builder's env/fog inputs match the real pass
     compiled = renderer.compileAsync(mesh, sun.shadow.camera, scene);
   } finally {
-    // same synchronous block: no frame can observe the mutation
     renderer.setRenderTarget(prevTarget);
     scene.overrideMaterial = prevOverride;
     mesh.visible = saveVisible;
@@ -174,6 +159,7 @@ export function warmLit(label, getMeshes) {
   if (typeof renderer?.compileAsync !== 'function') return Promise.resolve();
   return warm(label, async () => {
     for (const mesh of getMeshes() ?? []) {
+      if (!(getMeshes() ?? []).includes(mesh)) return;
       if (!mesh?.isMesh) continue;
       const rs = mesh.receiveShadow, fc = mesh.frustumCulled, vis = mesh.visible;
       let compiled;
@@ -190,7 +176,9 @@ export function warmLit(label, getMeshes) {
 }
 
 /** Warm every shadow-depth pipeline a caster will need. `getMeshes` is re-read when the item runs, so a caster
- *  released while queued warms nothing. Resolves when done (or at once when the warm is unsupported). */
+ *  released while queued warms nothing, and before each round, so one released mid-warm (a retire, swap or demote that
+ *  discarded its object: render/discard.js) compiles nothing more: a compile after the discard would make RenderObjects
+ *  nothing frees. Resolves when done (or at once when the warm is unsupported). */
 export function warmDepth(label, getMeshes) {
   if (!ensureDepthWarm()) return Promise.resolve();
   return warm(label, async () => {
@@ -200,9 +188,10 @@ export function warmDepth(label, getMeshes) {
         ? [...new Set(mesh.material)]
         : mesh.material ? [mesh.material] : [];
       for (const m of mats) {
+        if (!(getMeshes() ?? []).includes(mesh)) return;
         await compileDepthRound(mesh, m);
-        await nextFrame();     // breathe between rounds too — real frames
+        await nextFrame();
       }
     }
-  }, { p: P_AMBIENT });        // background warmth: never ahead of arrivals
+  }, { p: P_AMBIENT });
 }

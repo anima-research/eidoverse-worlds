@@ -1,18 +1,17 @@
-// server/clientlog.ts — the /clientlog tee's budget: rate, size, scrub, disk. The numbers follow rageshake's, Sentry's and Mastodon's.
 import { existsSync, mkdirSync, readdirSync, statSync, appendFileSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { newBucket, admitMessage, type MsgBucket } from "./msgrate.ts";
 import { envNumber } from "./limits.ts";
 
-const num = (k: string, d: number) => envNumber(k, d, (n) => Number.isInteger(n) && n >= 0);   // an operator's rail (README), a count: 0 = none
+const num = (k: string, d: number) => envNumber(k, d, (n) => Number.isInteger(n) && n >= 0);
 export const LIMITS = {
-  ipPer10Min: num("CLIENTLOG_IP_PER_10MIN", 30),        // posts per address (IPv6 by /64) per 10 min, the burst the same
-  senderPer10Min: num("CLIENTLOG_SENDER_PER_10MIN", 30), senderBurst: 10,   // posts per signed-in account (else per address) per 10 min, 10 in a row: several tabs and an agent fit
-  bodyBytes: 256 * 1024,                 // a request above this is 413, by Content-Length and again while reading
-  lineChars: 2000, lines: 2000,          // inside a request: cut, never refused
-  senderBytes: 2 * 1024 * 1024,          // a sender's file keeps its newest 2 MB
-  totalBytes: 200 * 1024 * 1024,         // the store keeps its newest 200 MB, oldest files first
-  keepMs: num("CLIENTLOG_KEEP_DAYS", 14) * 86_400_000,   // and nothing older than 14 days, per file by its last write; retired hourly (routes.ts)
+  ipPer10Min: num("CLIENTLOG_IP_PER_10MIN", 30),
+  senderPer10Min: num("CLIENTLOG_SENDER_PER_10MIN", 30), senderBurst: 10,
+  bodyBytes: 256 * 1024,
+  lineChars: 2000, lines: 2000,
+  senderBytes: 2 * 1024 * 1024,
+  totalBytes: 200 * 1024 * 1024,
+  keepMs: num("CLIENTLOG_KEEP_DAYS", 14) * 86_400_000,
 };
 const WINDOW_MS = 600_000;
 
@@ -21,7 +20,7 @@ export function ipBucketKey(addr: string): string {
   const a = addr.replace(/%.*$/, "").toLowerCase();
   if (!a.includes(":")) return a;
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a); if (mapped) return mapped[1]!;
-  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(a);   // the same address in hex groups (::ffff:102:304)
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(a);
   if (hex) { const n = (parseInt(hex[1]!, 16) << 16 | parseInt(hex[2]!, 16)) >>> 0; return [n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255].join("."); }
   const [head = "", tail = ""] = a.split("::"), h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
   const groups = [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
@@ -50,10 +49,10 @@ export class ClientLogRate {
 const KEYS = String.raw`(?:password|passwd|secret|token|bearer|auth|authorization|cookie|set-cookie|api[_-]?key|credentials?|private[_-]?key)`;
 const RULES: [RegExp, string][] = [
   [/((?<![a-z0-9])(?:set-)?cookie(?![a-z0-9])"?\s*[:=]\s*"?)(?!\[Filtered\])[^"\n}]+/gi, "$1[Filtered]"],   // a cookie header whole: its value is `a=1; ew_sess=…`, so no stop at `;`
-  [new RegExp(String.raw`((?<![a-z0-9])${KEYS}(?![a-z0-9])[\w-]*"?\s*[:=]\s*"?)(?!\[Filtered\])((?:bearer\s+)?[^"\s,;&}\]]+)`, "gi"), "$1[Filtered]"],   // key: value, key=value, "key":"value", Header: value
+  [new RegExp(String.raw`((?<![a-z0-9])${KEYS}(?![a-z0-9])[\w-]*"?\s*[:=]\s*"?)(?!\[Filtered\])((?:bearer\s+)?[^"\s,;&}\]]+)`, "gi"), "$1[Filtered]"],
   [/\bbearer\s+(?!\[Filtered\])[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [Filtered]"],
-  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, "[Filtered]"],                      // a JWT
-  [/(\/\/)[^\s/@"']+:[^\s/@"']+@/g, "$1[Filtered]@"],                                                 // user:pass@host in a URL
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, "[Filtered]"],
+  [/(\/\/)[^\s/@"']+:[^\s/@"']+@/g, "$1[Filtered]@"],
   [/([?&](?:key|sig|signature|access_token|id_token|refresh_token|apikey|api_key)=)(?!\[Filtered\])[^&\s"'#]+/gi, "$1[Filtered]"],
 ];
 /** Secrets a client's console may carry, replaced by `[Filtered]` (Sentry's default key list, plus cookies, URL auth,
@@ -63,7 +62,6 @@ export function scrub(text: string): { text: string; scrubbed: number } {
   for (const [re, to] of RULES) text = text.replace(re, (...m) => { scrubbed++; return to.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? ""); });
   return { text, scrubbed };
 }
-/** A private-key block has no business in a console log: the whole request is refused, nothing stored. */
 export const holdsPrivateKey = (text: string) => /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text);
 
 /** A request's lines within LIMITS: a long line keeps its head, too many lines keep the head and the tail, each cut marked. */
@@ -85,7 +83,6 @@ export class ClientLogStore {
   constructor(readonly dir: string, readonly caps = { senderBytes: LIMITS.senderBytes, totalBytes: LIMITS.totalBytes, keepMs: LIMITS.keepMs }) {
     mkdirSync(dir, { recursive: true }); this.scan();
   }
-  /** What is on disk, by name and stat. */
   scan() {
     this.files.clear(); this.total = 0;
     for (const w of readdirSync(this.dir, { withFileTypes: true })) {
@@ -106,7 +103,7 @@ export class ClientLogStore {
     let bytes = Buffer.byteLength(chunk);
     if (bytes > this.caps.senderBytes) { chunk = tailAtLine(chunk, this.caps.senderBytes); bytes = Buffer.byteLength(chunk); }
     const cur = this.files.get(path);
-    if (cur && cur.size + bytes > this.caps.senderBytes) {   // roll: keep the newest half, so the next appends don't each rewrite
+    if (cur && cur.size + bytes > this.caps.senderBytes) {
       const kept = tailAtLine(readFileSync(path, "utf8"), Math.floor(this.caps.senderBytes / 2) - bytes);
       writeFileSync(path, kept); this.total -= cur.size - Buffer.byteLength(kept); cur.size = Buffer.byteLength(kept);
     }
@@ -132,7 +129,6 @@ export class ClientLogStore {
     this.files.delete(p); this.total -= e.size;
   }
 }
-/** The last `max` bytes of `text`, from a line start. */
 function tailAtLine(text: string, max: number): string {
   if (max <= 0) return "";
   const buf = Buffer.from(text); if (buf.byteLength <= max) return text;

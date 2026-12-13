@@ -1,6 +1,6 @@
 // test/protocol/parity-check.ts — one kind of participant (research agent/human parity, Part B; R 10-17 12:42: no
 // different identities by kind; a status is declared, never inferred). Every row is held by a mutation below,
-// except D7 and O1b (no mutant) and the P rows (they pin main's words).
+// except O1b (no mutant) and the P rows (they pin main's words).
 //   bun test/protocol/parity-check.ts                 every row
 //   bun test/protocol/parity-check.ts --only D1,M1    just those
 //   bun test/protocol/parity-check.ts --tree <dir>    against another checkout in this layout (a mutant); one from before the
@@ -28,6 +28,7 @@ import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 import { helloOf } from "../../shared/protocol/hello.js";
+import { scratchState } from "../harness/harness.ts";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
@@ -37,6 +38,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the credential declares for you", "server/server.ts", "c.tokenVerified = true; }", "c.tokenVerified = true; c.declares = \"agent\"; }", ["D1", "D2"]],
   ["the enrolment declares a person", "server/server.ts", "c.tokenVerified = true; }", "c.tokenVerified = true; c.declares = c.declares ?? \"person\"; }", ["D1", "D2"]],
   ["any value is a declaration", "server/server.ts", "return typeof v === \"string\" && /^[a-z][a-z0-9-]{0,31}$/.test(v) ? v : null;", "return v == null ? null : String(v);", ["D3"]],
+  ["a say carries its sender's declaration into the log", "server/requestwire.ts", "const r = await w.log.request(cap.actorId, verb, args, () => { if", "const r = await w.log.request(cap.actorId, verb, verb === \"say\" && c.declares ? { ...args, text: `${args.text} ${JSON.stringify({ declares: c.declares })}` } : args, () => { if", ["D7"]],
+  ["a say carries its sender's agent flag into the log", "server/requestwire.ts", "const r = await w.log.request(cap.actorId, verb, args, () => { if", "const r = await w.log.request(cap.actorId, verb, verb === \"say\" && c.declares ? { ...args, text: `${args.text} ${JSON.stringify({ agent: true })}` } : args, () => { if", ["D7"]],
   ["the old agent key declares", "server/server.ts", "c.declares = declarationOf(msg.declares) ?? undefined;", "c.declares = declarationOf(msg.declares) ?? (msg.agent ? \"agent\" : undefined);", ["D5"]],
   ["arrive drops the declaration", "server/server.ts", "...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c),", "session: presenceSession(c),", ["D3", "D4"]],
   ["present drops the declaration", "server/server.ts", "pose: settledPose(o.lastPose), ...(o.declares ? { declares: o.declares } : {}),", "pose: settledPose(o.lastPose),", ["D3", "D4"]],
@@ -117,7 +120,7 @@ const mint = (over = {}) => { const now = Math.floor(Date.now() / 1000);
 const W = path.join(root, "w"); fs.mkdirSync(W, { recursive: true });
 const TOK = path.join(root, "tokens.json");
 fs.writeFileSync(TOK, JSON.stringify({ "tok-rowan": { id: "Rowan" } }));
-const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
+const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(path.join(root, "opt")), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
   BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", AGENT_TOKENS_PATH: TOK, SESSIONS_PATH: path.join(root, "sessions.json"), HN_ISSUER_KEY: ISSUER, HN_ISS: "id.test", TRUST_NAMES: "1", ...extra });
 let srv: any = null;
 async function server() {
@@ -212,9 +215,12 @@ const cases: Case[] = [
   { id: "D6", what: "(identity, kept) a reserved enrolment name without its proof is still refused", async run() {
       const { port } = await server(); const s = await sock(port); const j = await s.join("Rowan", { declares: "agent" }); s.close(); return { snap: !!j.snapshot, errors: j.errors }; },
     good: (o) => !o.snap && /reserved/.test(o.errors.join(" ")) },
-  { id: "D7", what: "(§6a rule 3) the world's log holds no declaration: after every join above, world.jsonl names neither `declares` nor an `agent` flag", async run() {
-      await server(); const t = fs.readFileSync(path.join(W, "glade", "world.jsonl"), "utf8"); return { declares: /"declares"/.test(t), agent: /"agent":\s*(true|false)/.test(t), lines: t.split("\n").length }; },
-    good: (o) => !o.declares && !o.agent && o.lines > 1 },   // reads the joins D1-D6 made: under --only D7 nobody has joined
+  { id: "D7", what: "(§6a rule 3) the world's log holds no declaration: someone who joined declaring \"agent\" (and sending the old `agent` key) says something, and world.jsonl holds what they said but neither `declares` nor an `agent` flag", async run() {
+      const { port } = await server(); const s = await sock(port); const j = await s.join("Dee", { declares: "agent", agent: true });
+      const said = await s.req("say", { text: "d7-said-this" }); s.close();
+      const t = fs.readFileSync(path.join(W, "glade", "world.jsonl"), "utf8");
+      return { joined: !!j.snapshot, said: said?.ok === true ? "ok" : said, logged: t.includes("d7-said-this"), declares: /declares/.test(t), agent: /"agent\\*":\s*(true|false)/.test(t) }; },
+    good: (o) => o.joined && o.said === "ok" && o.logged && !o.declares && !o.agent },
   { id: "D8", what: "the agent harness declares (\"agent\" by default, nothing when told \"\"), sends no `agent` key, and keeps others' `declares` as sent (review r11 L2: never compared to a word)", async run() {
       const A = await import(TREE + "mcpl/agent.ts"); const a = new A.WorldAgent({ name: "x", world: "glade", declares: undefined }); const b = new A.WorldAgent({ name: "y", world: "glade", declares: "" });
       const ja = a.joinMsg(), jb = b.joinMsg(); const src = fs.readdirSync(TREE + "mcpl").filter((f) => /^agent(-[a-z]+)?\.ts$/.test(f)).map((f) => readText("mcpl/" + f)).join("\n");   // the agent and its pieces
@@ -247,7 +253,7 @@ const cases: Case[] = [
     good: (o) => o.a === "account" && o.h === "account" },
   // ---------------- O: occupy is the one word family (R 10-17 13:46) ----------------
   { id: "O1", what: "(R 13:46) a socket removed under vic: his inbox has `vacated {socket, by, why, at}` (no `unseated`, no `seat`), the reply's note says `vacated: true, socket`-free of seat words, and presence keeps `occupants` (no `seats`)", run(s) {
-      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
       s.call("olive", "create", { id: "chair", model: "chair", place: { at: [4, 0] } });   // its seat: a socket child with a station
       s.call("olive", "create", { id: "chair-a", components: { parent: { to: "chair" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "a" }, station: { action: "sit" } } });
       s.call("vic", "move", { to: [4, 0, -0.6] }); const sit = s.call("vic", "use", { id: "chair", action: "sit" });
@@ -258,7 +264,7 @@ const cases: Case[] = [
       return { sit: show(sit), occ, pres, mv: show(mv), notes: JSON.stringify(mv.notes ?? []), m, types: inbox.map((x: any) => x.type) }; },
     good: (o) => o.sit === "ok" && !!o.occ && o.pres.includes("occupants") && !o.pres.includes("seats") && o.mv === "ok" && !!o.m && o.m.socket === o.occ && typeof o.m.why === "string" && Array.isArray(o.m.at) && !("seat" in o.m) && !o.types.includes("unseated") && /"vacated":true/.test(o.notes) && /"socket":/.test(o.notes) && !/unseated|"seat":/.test(o.notes) },
   { id: "O1b", what: "…a dry run of that move says who it would stand up (vacates), and changes nothing: vic stays seated", run(s) {
-      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
       s.call("olive", "create", { id: "chair", model: "chair", place: { at: [4, 0] } });   // its seat: a socket child with a station
       s.call("olive", "create", { id: "chair-a", components: { parent: { to: "chair" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "a" }, station: { action: "sit" } } });
       s.call("vic", "move", { to: [4, 0, -0.6] }); const sit = s.call("vic", "use", { id: "chair", action: "sit" }); const occ = s.w().presence.occupants?.vic?.to ?? null;
@@ -326,7 +332,7 @@ const cases: Case[] = [
     good: (o) => o.sp && o.far && o.sent === 0 },
   // ---------------- M: move {client} is gone ----------------
   { id: "M1", what: "(research #14) move takes no `client`: arriving leaves no client kind on the authority's track, and `move {client}` is refused unknown-arg; VERBSPEC.move lists no client", run(s) {
-      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
       const a = s.call("vic", "move", { to: [0, 0, 0.5] }); const body = s.w().presence.bodies.vic ?? null;
       const c = s.call("olive", "move", { to: [1, 0, 0.5], client: "agent" });
       return { a: show(a), keys: body ? Object.keys(body) : null, c: show(c), spec: Object.keys(VS.VERBSPEC?.move?.args ?? {}) }; },
@@ -337,7 +343,7 @@ const cases: Case[] = [
     good: (o) => !o.tp && !o.ag && o.tpMoves >= 2 },
   // ---------------- V: the spoken trio is anyone's ----------------
   { id: "V1", what: "(R 10-17: TTS is anyone's) a say marked spoken by a participant who declared nothing keeps its spoken and utt (no kind gate, guard; t0 isn't sent here); the say doc names any participant, a person using TTS included", run(s) {
-      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });
+      s.call("olive", "create-world", { title: s.name }); s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
       const r = s.call("vic", "say", { text: "read aloud", spoken: true, utt: 3 }); const e = s.entries().findLast((x: any) => x.kind === "say");
       const doc = String(VS.VERBSPEC?.say?.args?.spoken?.doc ?? "");
       return { r: show(r), body: e?.body ?? null, doc }; },

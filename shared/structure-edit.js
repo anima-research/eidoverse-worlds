@@ -1,10 +1,3 @@
-// structure-edit — the griddled-building editor's pure half.
-//
-// Every operation is DATA IN, DATA OUT: a `structure` component goes in, a new one comes out, nothing is mutated.
-// A building is one component replaced wholesale, so undo is keeping the previous value, a preview is running the
-// edit and drawing it, and all of it tests without a browser. Wholesale replace also means LAST WRITE WINS: two
-// people editing one building silently lose edits to each other.
-
 import { cellKey, edgeKey, APERTURES, GRID_DEFAULTS } from './structure.js';
 
 /** A structure's own defaults, so an empty building is still a legal one. */
@@ -16,11 +9,8 @@ export const emptyStructure = (over = {}) => ({
 const clone = (d) => JSON.parse(JSON.stringify(d ?? emptyStructure()));
 const lvOf = (d, i) => (d.levels[i] ??= { y: 0, tiles: [], walls: [], apertures: [] });
 
-/** Edge identity, for comparing entries that may carry extra fields. */
 const sameEdge = (w, axis, x, z) => w[0] === axis && w[1] === x && w[2] === z;
 const sameCell = (t, x, z) => t[0] === x && t[1] === z;
-
-// ---- picking ----------------------------------------------------------------
 
 /** Every edge of the cell under a grid-local point, nearest first (metres along the surface). The whole list, so each
  *  tool filters to the kinds it accepts. */
@@ -59,13 +49,9 @@ export const pickCell = (g, lx, lz) => {
   return { x: Math.floor(lx / t), z: Math.floor(lz / t) };
 };
 
-// ---- edits ------------------------------------------------------------------
-
 export function addWall(data, { axis, x, z }, level = 0, mat = 'wall') {
   const d = clone(data), lv = lvOf(d, level);
   if (lv.walls.some((w) => sameEdge(w, axis, x, z))) return d;
-  // a diagonal and an orthogonal wall can coexist in a cell, but TWO diagonals
-  // cannot — the second would cut a cell already cut
   if (axis >= 2) lv.walls = lv.walls.filter((w) => !(w[0] >= 2 && w[1] === x && w[2] === z));
   lv.walls.push(mat === 'wall' ? [axis, x, z] : [axis, x, z, mat]);
   return d;
@@ -74,7 +60,6 @@ export function addWall(data, { axis, x, z }, level = 0, mat = 'wall') {
 export function removeWall(data, { axis, x, z }, level = 0) {
   const d = clone(data), lv = lvOf(d, level);
   lv.walls = lv.walls.filter((w) => !sameEdge(w, axis, x, z));
-  // an aperture with no wall to sit in is not a doorway, it is nothing
   lv.apertures = lv.apertures.filter((a) => !sameEdge(a, axis, x, z));
   return d;
 }
@@ -82,7 +67,7 @@ export function removeWall(data, { axis, x, z }, level = 0) {
 /** Put an aperture in a wall, or clear it with kind = null. */
 export function setAperture(data, { axis, x, z }, kind, level = 0) {
   const d = clone(data), lv = lvOf(d, level);
-  if (!lv.walls.some((w) => sameEdge(w, axis, x, z))) return d;   // nothing to hole
+  if (!lv.walls.some((w) => sameEdge(w, axis, x, z))) return d;
   lv.apertures = lv.apertures.filter((a) => !sameEdge(a, axis, x, z));
   if (kind && APERTURES[kind]) lv.apertures.push([axis, x, z, kind]);
   return d;
@@ -132,7 +117,6 @@ export function eraseRoom(data, a, b, level = 0) {
   const lv = lvOf(d, level);
   const floored = new Set(lv.tiles.map((t) => cellKey(t[0], t[1])));
   const inR = (cx, cz) => cx >= x0 && cx <= x1 && cz >= z0 && cz <= z1;
-  // a wall the rectangle doesn't touch is untouched; one it touches survives if either side still has a floor
   lv.walls = lv.walls.filter((w) => {
     const [axis, x, z] = w;
     if (axis >= 2) return !inR(x, z) || floored.has(cellKey(x, z));
@@ -146,7 +130,6 @@ export function eraseRoom(data, a, b, level = 0) {
   return d;
 }
 
-/** Name the room a cell belongs to. */
 export function labelCell(data, { x, z }, label) {
   const d = clone(data);
   d.labels = { ...d.labels };

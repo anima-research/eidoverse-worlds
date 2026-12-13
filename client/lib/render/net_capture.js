@@ -1,8 +1,3 @@
-// The world can ask a client for a rendered view of someone ('capture'). That is the
-// one thing in the wire protocol which genuinely needs a renderer, so it lives here
-// rather than in net.js — lifting it out is what lets net.js carry the protocol for a
-// client that has no scene at all (lite.js). net.js keeps the socket: this returns a
-// result and never sends, so there is no import cycle and one file still owns the wire.
 import { THREE, camera } from '../core.js';
 import { remotes } from '../player/remotes.js';
 import { composeFirstPerson } from '../avatar/fp_view.js';
@@ -13,26 +8,13 @@ import { normalizeSnapFrame } from '../../../shared/snapframe.js';
 const _snapHead = new THREE.Vector3();
 const _snapBox = new THREE.Box3();
 
-// NO HALF BUILDS. A renderer that has just arrived streams the world in over seconds, and a frame taken early
-// shows half a build. So before a capture the renderer moves its camera to the followed body (residency loads what
-// is near the camera) and waits until the world is REALIZED there — body in the scene, builds done, no model loading
-// or standing in — steady for a second. Not ready in time → an explicit error with the counts.
-// Not a guarantee of every model: one still queued (residencyDebug's `waiting`, no load in flight yet) isn't counted,
-// so it doesn't hold a capture, and the image can come back without it.
-//
-// "In time" is the server's to say: each snap carries `wait`, how long the asker will still wait less a margin
-// (server/screenshots.ts dispatch). SETTLE_MS is only for a server that sends no `wait`.
 const SETTLE_MS = 20_000, MAX_SETTLE_MS = 240_000, STEADY_CHECKS = 4, CHECK_MS = 250;
 /** How long this snap may spend settling: the server's `wait`, bounded; the old fixed window without one. */
 export const settleBudget = (msg) => (typeof msg?.wait === 'number' && Number.isFinite(msg.wait) && msg.wait >= 0)
   ? Math.min(msg.wait, MAX_SETTLE_MS) : SETTLE_MS;
-// The probe is INJECTED (main.js wires the real one: the body, the world's builds, the model realizer), so this module
-// keeps its browser boundary narrow — a client or test without it treats the world as ready, exactly as before.
 let readiness = async () => ({ ready: true });
-/** settle's clock and pause; a test swaps in a virtual one (test/client/snap-settle-test.ts). */
 export const settleClock = { now: () => performance.now(), pause: (ms) => new Promise((res) => setTimeout(res, ms)) };
 export function setSnapReadiness(fn) { readiness = fn; }
-/** Aim the camera at p; true when that moved it more than a metre (residency, which reads the camera, has new ground). */
 function aimAt(p) {
   if (!p || !camera?.position) return false;
   const c = camera.position, moved = Math.hypot(c.x - p.x, c.y - (p.y + 2), c.z - (p.z + 3)) > 1;
@@ -40,17 +22,15 @@ function aimAt(p) {
   return moved;
 }
 async function settle(follow, budget = SETTLE_MS) {
-  // aim FIRST: a readiness taken before the camera reaches the body judged the old view
   const near = remotes.get(follow)?.avatar?.root?.position;
   const moved = aimAt(near);
   let last = await readiness(follow);
-  if (last.ready && !moved) return;           // a settled renderer already looking there: no wait at all
+  if (last.ready && !moved) return;
   const t0 = settleClock.now();
   let steady = 0;
   while (settleClock.now() - t0 < budget) {
     last = await readiness(follow);
     if (last.ready) { if (++steady >= STEADY_CHECKS) return; } else steady = 0;
-    // the body may have arrived only now: keep the camera (and so residency) on it
     if (!near) aimAt(remotes.get(follow)?.avatar?.root?.position);
     await settleClock.pause(CHECK_MS);
   }
@@ -61,31 +41,16 @@ async function settle(follow, budget = SETTLE_MS) {
 
 /** @returns {Promise<{dataUrl: string} | {error: string}>} */
 export async function capture(msg) {
-  // Three framings:
-  //   first  — the target's own eyes: the eye anchors on their LIVE head bone
-  //            (mesh bounds when the rig has none) and their own body is
-  //            hidden for the frame, as local first-person hides `me`.
-  //            The root carries the socket transform while mounted, so the eye rides the seat.
-  //   third  — chase cam over the shoulder: their body AND what it faces.
-  //   selfie — from in front, facing them: the avatar itself is the subject.
   try {
-    // A renderer that has just arrived (a roaming one, sent here for this shot) may not have the body or the world
-    // built yet: wait for both, bounded, instead of failing a frame too early.
     await settle(msg.follow, settleBudget(msg));
     const r = remotes.get(msg.follow);
     if (!r?.avatar) throw new Error(`${msg.follow} not in local scene (still loading?)`);
     const root = r.avatar.root;
     const fwd = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y));
-    // Optional framing (shared/snapframe.js), nested as msg.frame, so no field
-    // of the message itself is read as the camera's. Absent fields keep the
-    // fixed defaults below, so a request without them frames exactly as before.
     const frame = normalizeSnapFrame(msg.frame);
     let dataUrl;
     if (msg.at) {
-      // a placed thing, seen from the asker's side, fitted to its bounds: an agent checks what it built
-      // without walking over
       const obj = entities.get(msg.at);
-      // a picture of the grey stand-in would be a confident lie about what was built: say it is loading instead
       if (obj === null || obj?.userData?.placeholder) throw new Error(`"${msg.at}" is still loading — try again in a moment`);
       if (!obj) throw new Error(`"${msg.at}" is not a placed thing in this scene`);
       _snapBox.setFromObject(obj);
@@ -99,9 +64,6 @@ export async function capture(msg) {
       const eye = center.clone().addScaledVector(from, dist).add(new THREE.Vector3(0, radius * 0.25, 0));
       dataUrl = captureFrom(eye, center);
     } else if (msg.view === 'third') {
-      // The aim's look-ahead scales with the camera's distance: 4 m ahead at
-      // the default 3.4 m, proportionally less closer in, so a near camera
-      // still tilts down far enough to keep the body in frame from below 1 m up.
       const dist = frame.dist ?? 3.4;
       const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 2.1, 0)).addScaledVector(fwd, -dist);
       dataUrl = captureFrom(eye,
@@ -112,6 +74,7 @@ export async function capture(msg) {
     } else {
       const head = r.avatar.headWorldPosition(_snapHead);
       const box = head ? null : r.avatar.visualBounds(_snapBox);
+      const was = root.visible;   // a body already hidden stays hidden after the shot
       dataUrl = composeFirstPerson({
         camera,
         yaw: root.rotation.y,
@@ -119,7 +82,7 @@ export async function capture(msg) {
         head: head ? [head.x, head.y, head.z] : null,
         bounds: box ? { min: box.min.toArray(), max: box.max.toArray() } : null,
         name: msg.follow,
-        setOwnVisible: (v) => { root.visible = v; },
+        setOwnVisible: (v) => { root.visible = v && was; },
         render: captureFrame,
       });
     }

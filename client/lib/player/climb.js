@@ -1,6 +1,3 @@
-// client/lib/player/climb.js — my body on a climb route (componentspec climb; shared/climb.js). The state is {host, progress,
-// dir}: presence sends {host, progress}, and every frame resolves it through the host's live object, so a moving
-// carrier carries its climber.
 import { THREE } from '../core.js';
 import { bus } from '../base.js';
 import { state } from '../state.js';
@@ -16,7 +13,6 @@ bus.on('world-reset', cancelClimb);
 bus.on('net', (n) => { if (!n.joined) cancelClimb(); });
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
-/** A host's live pose {pos, q, scale} (its drawn object), or null when it isn't drawn. */
 function hostPose(id) {
   const obj = objects().get(id); if (!obj) return null;
   obj.updateWorldMatrix(true, false); obj.matrixWorld.decompose(_p, _q, _s);
@@ -24,7 +20,6 @@ function hostPose(id) {
 }
 const routeHere = (id) => { const e = state.st.entities[id]; return e?.disabled === true ? null : routeOf(e?.climb); };
 
-// the hosts with a route, read again only when the view is a new one (state.js: every change is a new view)
 let routesOf = null, routes = [];
 const climbHosts = () => {
   if (routesOf !== state.st.entities) { routesOf = state.st.entities; routes = Object.keys(routesOf).map((id) => [id, routeHere(id)]).filter(([, r]) => r); }

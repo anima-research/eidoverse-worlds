@@ -1,7 +1,3 @@
-// presencewire — the small fields on the pose packet beyond the pose itself: presence (present / away / busy), voice
-// state, body size, sample time, and the reserved state-sync sample (refused for now: below). The rest is relayed as sent (server/posecheck.ts
-// normalises the voice and body fields) and remembered for late joiners with the settled pose, except the voice state
-// and the sample's t/seq (server.ts settledPose drops mic/hear/t/seq). Shared by client and server.
 export const PRESENCE_STATES = ['present', 'away', 'busy'];
 
 export function presenceWire(state) {
@@ -14,8 +10,6 @@ export function applyPresenceWire(target, sample) {
   return true;
 }
 
-// Voice state: `mic` (this body's microphone is live), `hear` (it is receiving voices and not hushed). Optional
-// booleans: absent means UNKNOWN, never "can't hear you".
 export function voiceWire(v) {
   const o = {};
   if (typeof v?.mic === 'boolean') o.mic = v.mic;
@@ -31,8 +25,6 @@ export function applyVoiceWire(target, sample) {
   return did;
 }
 
-// Body size and nameplate lift: `scale` (the wearer's size multiplier), `plateY` (metres the nameplate hangs above the
-// crown). Sent only when not the default, so ABSENCE MEANS DEFAULT (1 and 0); every receiver clamps.
 export const BODY_SCALE_MIN = 0.5, BODY_SCALE_MAX = 2;
 export const PLATE_Y_MIN = -0.3, PLATE_Y_MAX = 0.8;
 const clampTo = (v, lo, hi, dflt) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt);
@@ -41,8 +33,8 @@ export const clampPlateY = (v) => clampTo(v, PLATE_Y_MIN, PLATE_Y_MAX, 0);
 
 export function bodyWire(b) {
   const o = {};
-  const s = Math.round(clampBodyScale(b?.scale) * 100) / 100;      // 1% steps: what the slider offers
-  const y = Math.round(clampPlateY(b?.plateY) * 100) / 100;        // 1 cm
+  const s = Math.round(clampBodyScale(b?.scale) * 100) / 100;
+  const y = Math.round(clampPlateY(b?.plateY) * 100) / 100;
   if (s !== 1) o.scale = s;
   if (y !== 0) o.plateY = y;
   return o;
@@ -85,7 +77,7 @@ export function stateSampleError(x) {
   for (const k of Object.keys(x)) if (!STATE_SAMPLE_KEYS.includes(k)) return `a state sample has no '${k}' (it is {${STATE_SAMPLE_KEYS.join(', ')}})`;
   for (const k of STATE_SAMPLE_KEYS) if (x[k] === undefined) return `a state sample needs ${k} (every sample is absolute and self-contained)`;
   if (typeof x.id !== 'string' || !x.id || x.id.length > 64) return 'id is the thing\'s id';
-  if (typeof x.by !== 'string' || !/^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/.test(x.by)) return 'by is the identity simulating it (u- + 20 or 24 letters)';
+  if (typeof x.by !== 'string' || !/^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/.test(x.by)) return 'by is the identity simulating it (u- + 20 or 24 characters)';
   if (!counter(x.aseq) || !counter(x.oseq)) return 'aseq and oseq are whole numbers ≥ 0 (32-bit, wrapping)';
   if (!finN(x.t)) return 't is the capture time on the authority\'s clock (ms)';
   if (!vecN(x.p, 3) || !vecN(x.v, 3) || !vecN(x.w, 3)) return 'p, v and w are [x, y, z]: m, m/s and rad/s in the world frame';
@@ -94,25 +86,12 @@ export function stateSampleError(x) {
   return null;
 }
 
-// A body lying limp has its root a hips-height BELOW the floor it lies on: while it lies in a heap the root follows
-// the hips that much lower (client/lib/ragdoll/bodyengine.js _followRoot). Where such a body stands up again, rejoining or
-// remembered by the server (server/server.ts settledPose): on the floor it measured under its hips (presence
-// `floor`, client/lib/getup.js), or, with none, at its root raised by how far a root can lie below its floor for a
-// body of its size (presence `scale`) — at or just above that floor, to settle down onto. Rigs lie from about
-// 0.55 m to 1.1 m below at scale 1, so the reach takes the deepest. The reach has one limit: unless the body is pinned or
-// floating, the root never rises above where its tumble began (_followRoot keeps the lower of the two), so a body knocked UP onto a higher floor
-// lies further below it, and without a measured floor it wakes below that floor. The measured floor reads the hips
-// and has no such limit.
 export const ROOT_BELOW_FLOOR = 1.1;
 export function standingYFromLyingRoot(rootY, { floor, scale } = {}) {
   if (typeof floor === 'number' && Number.isFinite(floor)) return floor;
   return rootY + ROOT_BELOW_FLOOR * (typeof scale === 'number' && Number.isFinite(scale) && scale > 0 ? scale : 1);
 }
 
-// A settled body doesn't move: once its doll is done nothing steps its root (client/lib/player/localbody.js stepRagdoll). A
-// drag, a shove that starts it tumbling again or an unpin does move it, and the floor measured before is then the
-// one under where it was, not where it is. So the floor is the body's only while its root is where it measured it:
-// a move of more than a millimetre drops the floor, while the same numbers copied back keep it.
 const FLOOR_MOVE = 0.001;
 
 /** The floor a settled body measured (client/lib/player/localbody.js stepRagdoll: `{ y, root }`) while its root is still

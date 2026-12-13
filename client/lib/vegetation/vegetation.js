@@ -29,17 +29,6 @@ const {
 
 const ASSET_DIR = 'eidoverse/assets/grass/';
 
-// grass colours — the seasonal palette, one word each. Multipliers over the
-// green blade atlas, hand-balanced so luminance stays in range.
-//   spring/summer: lime, emerald, blue (switchgrass/blue-grama powder),
-//                  blue-green, gray-green (dry-climate)
-//   fall/winter:   burgundy, rust, copper, orange (little bluestem),
-//                  straw, brown
-// `color:` accepts a name below or a custom [r,g,b] multiplier.
-// Values are LUMINANCE-PRESERVING vs the atlas mean: a hue swap, not a darkening.
-// §24 defs: the palette table lives in defs/flora/_colors.json, hydrated with the
-// species (see hydrateFloraDefs), same object-identity rule as FLORA_SPECIES.
-// FLORA_PRESETS (defs/flora/_presets.json) rides the same registry.
 export const GRASS_COLORS = {};
 export const FLORA_PRESETS = {};
 
@@ -47,25 +36,10 @@ import { buildShrubGeometry } from './vegetation_shrub_gen.js';
 import { buildCornGeometry } from './vegetation_corn_gen.js';
 import { buildSunflowerGeometry } from './vegetation_sunflower_gen.js';
 
-// ── species registry ─────────────────────────────────────────────────────────
-// card:    { w, h, curve, cup, segH } — one curved strip, full sheet per card
-// tuft:    N cards crossed around a shared root (grass archetype)
-// shrub:   N cards fanned outward on a shell around the cluster centre
-// rosette: crossed vertical fans + a low horizontal card (radial sheet)
 export const FLORA_SPECIES = {};
 
-// §24 defs: species are DATA — defs/flora/<name>.json, validated by
-// shared/floradefs.js, served at GET /defs. FLORA_SPECIES starts empty and
-// hydrates ONCE before the first build (createFlora and flora.js's
-// loadFloraModule await it). The object identity is load-bearing: hydration
-// MUTATES this export, never replaces it (the loader shim publishes the
-// reference on globalThis).
 let defsLoading = null;
 
-/** Fold a def registry into GRASS_COLORS + FLORA_SPECIES (ensureFloraDefs and refreshFloraDefs call it with GET /defs).
- *  Accepts the whole /defs registry ({flora, floraColors}) or a bare
- *  species map. Colors land FIRST — `leafRecolor` may name a palette
- *  entry, resolved here so the defs stay declarative. */
 function hydrateFloraDefs(reg) {
     const flora = reg?.flora ?? reg;
     for (const [name, c] of Object.entries(reg?.floraColors ?? {})) GRASS_COLORS[name] = c;
@@ -118,34 +92,23 @@ export async function refreshFloraDefs() {
     return FLORA_SPECIES;
 }
 
-// ── map loading ──────────────────────────────────────────────────────────────
-async function loadMap(name, { srgb = false } = {}) {
+// anisotropy: the most an atlas takes (4, as before the viewer's dial); a viewer who sets the dial lower gets that.
+async function loadMap(name, { srgb = false, anisotropy = 4 } = {}) {
     try {
         const bytes = await Deno.readFile(ASSET_DIR + name);
-        const t = await globalThis.loadImageTexture(bytes, srgb ? { srgb: true } : {});
+        const t = await globalThis.loadImageTexture(bytes, { srgb, anisotropy });
         t.wrapS = t.wrapT = T3.ClampToEdgeWrapping;
-        t.anisotropy = 4;
         return t;
     } catch { return null; }
 }
 
-// ── opaque-blade palette (eidoverse-worlds §22m) ─────────────────────────────
-// Real tapered blade geometry, ZERO alpha test, the atlas art still the source
-// of truth. The atlas columns are sampled at build time into per-column
-// root→tip color ladders (alpha-weighted, sRGB → linear); bunchGeometry bakes
-// them into vertex colors and the fitted envelope (_fit.json) keeps each
-// column's silhouette. No fetch and no discard at draw time, so the opaque
-// pass depth-rejects occluded meadow fragments (alpha-test overdraw gone).
 async function sampleBladePalette(name, cols, loops) {
     try {
         let bytes = await Deno.readFile(ASSET_DIR + name);
         if (!(bytes[0] === 0x89 && bytes[1] === 0x50) && typeof fetch === 'function') {
-            // a KTX2-negotiating host (§20d) primes GPU-native bytes under the PNG
-            // name; the palette needs the raw PNG, so ask the wire directly. On a
-            // real-file host the primed bytes ARE the PNG and this never runs.
             bytes = new Uint8Array(await (await fetch('/library/' + ASSET_DIR + name)).arrayBuffer());
         }
-        if (!(bytes[0] === 0x89 && bytes[1] === 0x50)) return null;   // PNG bytes only
+        if (!(bytes[0] === 0x89 && bytes[1] === 0x50)) return null;
         const bmp = await createImageBitmap(new Blob([bytes]));
         const cv = new OffscreenCanvas(bmp.width, bmp.height);
         const cx = cv.getContext('2d', { willReadFrequently: true });
@@ -170,22 +133,18 @@ async function sampleBladePalette(name, cols, loops) {
                         r += lin(data[i]) * a; g += lin(data[i + 1]) * a; b += lin(data[i + 2]) * a; w += a;
                     }
                 }
-                // an empty band (past the art's tip) inherits the rung below.
-                // The small linear gains are CALIBRATED against the card render's
-                // meadow-band means: flat vertex color loses the atlas's dark
-                // micro-structure, and this puts the aggregate back.
                 ladder.push(w ? [(r / w) * 0.91, (g / w) * 0.86, (b / w) * 1.28]
                     : (ladder[lp - 1] ?? [0.05, 0.12, 0.03]));
             }
             pal.push(ladder);
         }
         return pal;
-    } catch { return null; }   // no palette → caller keeps the atlas-card path
+    } catch { return null; }
 }
 
-async function loadSpeciesMaps(base) {
+async function loadSpeciesMaps(base, { albedoAnisotropy = 4 } = {}) {
     const [albedo, normal, rough, transl] = await Promise.all([
-        loadMap(`${base}_albedo.png`, { srgb: true }),
+        loadMap(`${base}_albedo.png`, { srgb: true, anisotropy: albedoAnisotropy }),
         loadMap(`${base}_normal.png`),
         loadMap(`${base}_roughness.png`),
         loadMap(`${base}_translucency.png`, { srgb: true }),
@@ -194,7 +153,6 @@ async function loadSpeciesMaps(base) {
     return { albedo, normal, rough, transl };
 }
 
-// bark map set for shrub wood — the tube UVs wrap, so these tile
 async function loadStemMaps(base) {
     const [albedo, rough] = await Promise.all([
         loadMap(`${base}_albedo.png`, { srgb: true }),
@@ -204,19 +162,17 @@ async function loadStemMaps(base) {
     return albedo ? { albedo, rough } : null;
 }
 
-// ── card geometry — a curved, cupped strip; aH = 0 root → 1 tip ─────────────
 function cardGeometry({ w, h, curve = 0.2, cup = 0.08, segH = 3, segW = 2 }) {
     const g = new T3.PlaneGeometry(w, h, segW, segH);
-    g.translate(0, h / 2, 0);                       // root at y=0
+    g.translate(0, h / 2, 0);
     const pos = g.attributes.position, uv = g.attributes.uv;
     const aH = new Float32Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
-        const t = pos.getY(i) / h;                  // 0 root → 1 tip
-        const s = pos.getX(i) / (w / 2);            // -1 … 1 across
-        // quadratic-bezier lean (p1 = curve at mid-height), like a blade
+        const t = pos.getY(i) / h;
+        const s = pos.getX(i) / (w / 2);
         pos.setZ(i, pos.getZ(i) + 2 * (1 - t) * t * curve * h + cup * s * s * w);
         aH[i] = t;
-        uv.setY(i, t);                              // v runs root→tip
+        uv.setY(i, t);
     }
     g.setAttribute('aH', new T3.BufferAttribute(aH, 1));
     g.computeVertexNormals();
@@ -232,7 +188,6 @@ function mergeInto(acc, geo, mat4) {
 function mergeAll(list) {
     const { mergeGeometries } = T3.BufferGeometryUtils || globalThis.BufferGeometryUtils || {};
     if (mergeGeometries) return mergeGeometries(list, false);
-    // tiny fallback merge (position/normal/uv/aH, indexed)
     let vtx = 0, idx = 0;
     for (const g of list) { vtx += g.attributes.position.count; idx += g.index.count; }
     const pos = new Float32Array(vtx * 3), nor = new Float32Array(vtx * 3),
@@ -259,9 +214,6 @@ function mergeAll(list) {
 
 const _m4 = new T3.Matrix4(), _q = new T3.Quaternion(), _v = new T3.Vector3(), _e = new T3.Euler();
 
-// grass cards light like a ground carpet when their normals lean world-up —
-// per-card normals leave half the yaw-rotated instances facing away from the
-// sun and the field goes near-black in the mid-distance
 function blendNormalsUp(g, k = 0.65) {
     const nor = g.attributes.normal;
     for (let i = 0; i < nor.count; i++) {
@@ -272,7 +224,6 @@ function blendNormalsUp(g, k = 0.65) {
     return g;
 }
 
-// tuft: N cards sharing a root, yaw-fanned with slight tilt scatter
 function tuftGeometry(spec, rng) {
     const parts = [];
     const card = cardGeometry(spec.card);
@@ -283,24 +234,16 @@ function tuftGeometry(spec, rng) {
         _m4.makeRotationFromEuler(_e);
         mergeInto(parts, card, _m4);
     }
-    return blendNormalsUp(mergeAll(parts), 1.0);   // grass cards: normals straight up — light like the ground plane
+    return blendNormalsUp(mergeAll(parts), 1.0);
 }
 
-// (Shrub bodies grow in vegetation_shrub_gen.js: the SeedThree dichotomous
-// skeleton + spray-card cluster grammar.)
-
-// blade cards, the Halo hybrid: each blade is a segmented plane whose
-// silhouette lives in the ALPHA of an individual-blade atlas column, and the
-// card's loop widths/centres are FITTED to the measured envelope of that
-// column's art (close, not exact: no tip modeling), so most of the empty-alpha
-// margin, and its overdraw, disappears.
 function bunchGeometry(spec, rng, fit, palette) {
     const { perBunch, bunchR, h, w, lean } = spec.blades;
     const COLS = 8;
-    const cardW = w * 2;                  // full card width the atlas column maps to
+    const cardW = w * 2;
     const pos = [], aH = [], uv = [], idx = [], col = [];
     let vb = 0;
-    const LOOPS = 4;                      // horizontal segments carry the bend (4: smoother arcs AND tighter UV tracking of curved atlas blades — instanced, so the cost is per-blade-geometry only)
+    const LOOPS = 4;
     for (let b = 0; b < perBunch; b++) {
         const ang = rng() * Math.PI * 2, rad = Math.sqrt(rng()) * bunchR;
         const bx = Math.cos(ang) * rad, bz = Math.sin(ang) * rad;
@@ -310,26 +253,19 @@ function bunchGeometry(spec, rng, fit, palette) {
         const cr = Math.cos(roll), sr = Math.sin(roll);
         const c = Math.floor(rng() * COLS);
         const bands = fit ? fit[c] : null;
-        // §22m opaque mode: this blade's color ladder + per-blade jitter —
-        // independent per channel, so tufts drift slightly in hue the way
-        // the atlas's own blades do, not just in brightness
         const lad = palette ? palette[c] : null;
         const jr = 0.9 + rng() * 0.2, jg = 0.9 + rng() * 0.2, jb = 0.9 + rng() * 0.2;
         const s0 = vb;
         for (let lp = 0; lp <= LOOPS; lp++) {
             const t = lp / LOOPS;
             const [fcx, fhw] = bands ? bands[lp] : [0, 0.5];
-            const bend = leanAmt * t * t;                 // pose lean (quadratic)
-            const artC = fcx * bw;                        // follow the art's curve
+            const bend = leanAmt * t * t;
+            const artC = fcx * bw;
             const px = bx + cr * (bend + artC), pz = bz + sr * (bend + artC);
             const py = t * bh;
-            // opaque mode: the strip IS the silhouette — the fitted envelope
-            // already tapers to a near-point tip (the art's), so the only
-            // guard is a tiny floor at the top loop against a zero-area sliver
             const hwW = (palette ? Math.max(fhw, lp === LOOPS ? 0.012 : fhw) : fhw) * bw;
             pos.push(px - sr * hwW, py, pz + cr * hwW);
             pos.push(px + sr * hwW, py, pz - cr * hwW);
-            // UVs sample exactly the strip of art the fitted card covers
             uv.push((c + 0.5 + fcx - fhw) / COLS, t, (c + 0.5 + fcx + fhw) / COLS, t);
             aH.push(t, t);
             if (lad) {
@@ -350,47 +286,32 @@ function bunchGeometry(spec, rng, fit, palette) {
     if (col.length) g.setAttribute('color', new T3.Float32BufferAttribute(col, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    // (§22m: partial normals turn the meadow charcoal, since side-facing normals
-    // see neither sun nor sky; the specular veil is handled at the material.)
-    return blendNormalsUp(g, 1.0);   // blades: normals straight up — light like the ground plane
+    return blendNormalsUp(g, 1.0);
 }
 
-// Mojave yucca (Yucca schidigera): a DENSE golden-spiral crown of straight stiff
-// bayonets, near-vertical at the centre grading to sub-horizontal at the rim,
-// each base on its own point of a small dome (no shared convergence point),
-// over a thatch-skinned trunk whose upper half wears a skirt of downswept dried
-// leaves. Density is what hides the bases.
 function yuccaGeometry(spec, rng) {
     const { r, spikes } = spec.rosette;
     const pos = [], uv = [], aH = [], idx = [];
     let vb = 0;
     const S = new T3.Vector3(), A = new T3.Vector3(), UPL = new T3.Vector3(), RAD = new T3.Vector3();
     const YUP = new T3.Vector3(0, 1, 0);
-    const GA = 2.399963;   // golden angle
-    // atlas thirds: live fronds | dry fronds | trunk thatch — each spike maps its
-    // column window; the art's alpha carves the silhouettes
+    const GA = 2.399963;
     const LIVE = [0.012, 0.32], DRY = [0.345, 0.655], BARK = [0.67, 0.996];
     const liveCol = () => LIVE;
     const dryCol = () => DRY;
-    // a real column, not a ground collar; heroes scale this up per instance
     const trunkH = 0.22 + rng() * 0.28;
     const trunkR = 0.06 + rng() * 0.02;
-    // decades of lean baked into the column: a smooth arc — some plants nearly
-    // straight, some properly bendy — and the crown rides the arc's END
-    // tangent, so the whole head tips off-vertical like the old veterans
     const bendA = rng() * Math.PI * 2;
     const bendAmt = (0.1 + rng() * 0.55) * trunkH;
     const bcx = Math.cos(bendA) * bendAmt, bcz = Math.sin(bendA) * bendAmt;
     const trunkPoint = (t) => [bcx * t * t, t * trunkH, bcz * t * t];
-    const qAt = (t) => {                    // frame of the arc at height fraction t
+    const qAt = (t) => {
         A.set(2 * bcx * t, trunkH, 2 * bcz * t).normalize();
         return new T3.Quaternion().setFromUnitVectors(YUP, A);
     };
 
-    // one straight V-folded bayonet from an explicit base point; qRot tips its
-    // whole frame (axis, side, fold) with the column so leaves follow the lean
     function spike(yaw, pitch, len, u0, u1, bx, by, bz, droopK, qRot) {
-        const w0 = len * 0.145 * (0.9 + rng() * 0.3);    // fuller blades, mild jitter
+        const w0 = len * 0.145 * (0.9 + rng() * 0.3);
         A.set(Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch));
         S.set(-Math.sin(yaw), 0, Math.cos(yaw));
         UPL.set(0, 1, 0);
@@ -399,7 +320,7 @@ function yuccaGeometry(spec, rng) {
         for (let sg = 0; sg <= segs; sg++) {
             const t = sg / segs;
             const wHere = w0 * (1 - t * 0.94);
-            const droop = droopK * len * t * t;   // gravity sag stays world-down
+            const droop = droopK * len * t * t;
             const cxp = bx + A.x * len * t, cyp = by + A.y * len * t + droop, czp = bz + A.z * len * t;
             const foldUp = wHere * 0.55;
             pos.push(cxp - S.x * wHere, cyp - S.y * wHere, czp - S.z * wHere); uv.push(u0, t); aH.push(t * 0.3);
@@ -413,7 +334,6 @@ function yuccaGeometry(spec, rng) {
         }
     }
 
-    // trunk: rings along the arc, base sunk below grade, real thatch skin
     {
         const n = 10, rings = 4, s0 = vb;
         for (let g = 0; g <= rings; g++) {
@@ -440,8 +360,6 @@ function yuccaGeometry(spec, rng) {
         for (let i = 0; i < n; i++) idx.push(lastRing + i, cTop, lastRing + i + 1);
     }
 
-    // dried skirt: dense, in a tight band just under the crown, downswept and
-    // hugging the column — bases and directions follow the arc's local frame
     const nSkirt = Math.round(spikes * 0.8);
     for (let i = 0; i < nSkirt; i++) {
         const tS = i / nSkirt;
@@ -450,23 +368,20 @@ function yuccaGeometry(spec, rng) {
         const [cx, cy, cz] = trunkPoint(hFrac);
         const qR = qAt(hFrac);
         const pitch = -(0.35 + rng() * 0.8);
-        const len = r * (0.3 + 0.2 * tS + rng() * 0.14);          // oldest (lowest) slightly shorter
-        const col = tS < 0.35 ? BARK : dryCol();                  // oldest thatch weathers to trunk colour
+        const len = r * (0.3 + 0.2 * tS + rng() * 0.14);
+        const col = tS < 0.35 ? BARK : dryCol();
         RAD.set(Math.cos(yaw) * trunkR * 0.9, 0, Math.sin(yaw) * trunkR * 0.9).applyQuaternion(qR);
         spike(yaw, pitch, len, col[0], col[1], cx + RAD.x, cy + RAD.y, cz + RAD.z, -0.28, qR);
     }
 
-    // live crown: golden-spiral spherical burst riding the arc's end tangent.
-    // t=0 centre → near-vertical bayonets, t=1 rim plunging into the skirt;
-    // each base on its own dome point. Mid-dome leaves run longest.
     const qTop = qAt(1);
     const [tpx, tpy, tpz] = trunkPoint(1);
     for (let i = 0; i < spikes; i++) {
         const t = (i + 0.5) / spikes;
         const yaw = i * GA + rng() * 0.25;
-        const pitch = 1.45 - t * 2.1 + rng() * 0.12;              // ~83° → ~-37°
+        const pitch = 1.45 - t * 2.1 + rng() * 0.12;
         const baseR = trunkR * (0.15 + 0.8 * Math.sqrt(t));
-        const hDome = 0.02 + 0.055 * (1 - t * t);                 // dome: centre sits higher
+        const hDome = 0.02 + 0.055 * (1 - t * t);
         const len = r * (0.6 + 0.42 * Math.sin(Math.min(Math.PI, (0.25 + t * 0.75) * Math.PI)) + rng() * 0.12);
         RAD.set(Math.cos(yaw) * baseR, hDome, Math.sin(yaw) * baseR).applyQuaternion(qTop);
         const lc = liveCol();
@@ -482,7 +397,6 @@ function yuccaGeometry(spec, rng) {
     return blendNormalsUp(g, 0.35);
 }
 
-// rosette: crossed vertical fans + optional low horizontal card
 function rosetteGeometry(spec, rng) {
     const { r, cards, topCard } = spec.rosette;
     const parts = [];
@@ -501,14 +415,9 @@ function rosetteGeometry(spec, rng) {
     return blendNormalsUp(mergeAll(parts), 0.5);
 }
 
-// ── cross-field occupancy — content-aware overlap ───────────────────────────
 import { resetFloraOccupancy, valueNoise2D, placeInstances, placeRows, placeExplicit } from '../../../shared/flora-placement.js';
 export { resetFloraOccupancy } from '../../../shared/flora-placement.js';
 
-// `surface` support: any mesh(es) become a height field by raycasting straight
-// down — height from the hit point, slope from the hit normal. This is what
-// frees the brush from the terrain system: rocks, rooftops, sculpted ground,
-// any geometry at all. Returns null where the ray misses (no placement).
 function surfaceSampler(surface) {
     const meshes = Array.isArray(surface) ? surface : [surface];
     for (const m of meshes) m.updateWorldMatrix(true, false);
@@ -528,7 +437,6 @@ function surfaceSampler(surface) {
 }
 
 
-// ── the shared gust-envelope noise texture (proven on-stack pattern) ────────
 let _gustTex = null;
 function gustTex() {
     if (_gustTex) return _gustTex;
@@ -548,9 +456,8 @@ function gustTex() {
     return _gustTex;
 }
 
-// ── main ─────────────────────────────────────────────────────────────────────
 export async function createFlora(opts = {}) {
-    await ensureFloraDefs();   // §24 defs: species are data — see the registry block
+    await ensureFloraDefs();
     let spec = FLORA_SPECIES[opts.species === 'meadow_blades' ? 'grass' : opts.species];
     if (!spec) throw new Error(`[grass2] unknown species '${opts.species}' — have: ${Object.keys(FLORA_SPECIES).join(', ')}`);
     const o = {
@@ -558,30 +465,12 @@ export async function createFlora(opts = {}) {
         maxSlope: 0.9, sunDir: [-0.5, 0.8, 0.3], windDir: [1, 0.3],
         ...opts,
     };
-    // `size` = stand diameter (stands are circular by default); width/depth
-    // remain available for elliptical stands
     if (opts.size) {
         if (!opts.width) o.width = opts.size;
         if (!opts.depth) o.depth = opts.size;
     }
-    // `surface` = mesh or mesh array to grow on (raycast placement) — frees
-    // the brush from terrain: any geometry works. heightFn still wins if both
-    // are given; explicit `placements` keep their own y handling below.
     if (opts.surface && !opts.heightFn) o._surfaceAt = surfaceSampler(opts.surface);
-    // `align` = how much plants tilt with the surface normal (0 world-up …
-    // 1 full normal). Grass hugs its ground; woody plants grow toward the sky.
     o._align = opts.align ?? (spec.blades ? 0.75 : 0.15);
-    // `height` = grass height in metres for blade fields (lawn 0.1, meadow
-    // 0.35-0.5, tallgrass 0.8+). Overrides the species' authored blade length
-    // AND scales the wind response with it — short turf is stiff (a lawn
-    // barely stirs), long blades are compliant levers (tallgrass sways hard,
-    // flutters more). windK ~ (h/authored)^1.4, clamped 0.25..2.2; the h²
-    // height factor in the shader then compounds it naturally per vertex.
-    // Silently irrelevant to shrub/yucca fields (their size is the plant's).
-    // `color` = seasonal grass colour: a GRASS_COLORS name ('emerald',
-    // 'copper', 'straw'...) or a custom [r,g,b] multiplier over the atlas.
-    // BLADE GRASSES ONLY — shrub/yucca foliage always renders its authored
-    // sheet colours (no API path tints them; asset changes are art changes)
     if (opts.color) {
         if (!spec.blades) throw new Error(`[grass2] 'color' applies to blade grasses only — '${opts.species}' keeps its authored sheet colours`);
         const entry = Array.isArray(opts.color) ? opts.color : GRASS_COLORS[opts.color];
@@ -602,28 +491,22 @@ export async function createFlora(opts = {}) {
             },
         };
     }
-    // §22m: opaque blades sample the atlas into a palette INSTEAD of loading
-    // GPU textures — with maps null, every existing no-maps branch below
-    // (alphaTest 0, attribute('color'), no opacity/relief/rough nodes, the
-    // cheap backlit term) IS the opaque material. A failed sample falls back
-    // to the atlas-card path untouched. COLS/LOOPS match bunchGeometry's.
     const wantOpaque = !!o.opaqueBlades && spec.archetype === 'blades' && !!spec.maps;
     const palette = wantOpaque ? await sampleBladePalette(spec.maps + '_albedo.png', 8, 4) : null;
     if (wantOpaque && !palette) console.warn('[grass2] opaque-blade palette sample failed — atlas cards fallback');
-    const maps = (spec.maps && !palette) ? await loadSpeciesMaps(spec.maps) : null;
+    const maps = (spec.maps && !palette) ? await loadSpeciesMaps(spec.maps, { albedoAnisotropy: o.fastShade ? 1 : 4 }) : null;
     let bladeFit = null;
     if (spec.archetype === 'blades' && spec.maps) {
         try { bladeFit = JSON.parse(await Deno.readTextFile(ASSET_DIR + spec.maps + '_fit.json')); }
-        catch { /* no fit data — unfitted rectangles still render */ }
+        catch { }
     }
 
-    // base geometry: one tuft / cluster / rosette (seeded, so fields differ by seed)
     const gRng = (() => { let s = (o.seed + 13) * 48271 % 2147483647;
         return () => { s = (s * 48271) % 2147483647; return s / 2147483647; }; })();
     let shrubAnchor = null;
     if (spec.archetype === 'shrub') {
         try { shrubAnchor = JSON.parse(await Deno.readTextFile(ASSET_DIR + 'shrub_anchors.json'))[spec.maps] ?? null; }
-        catch { /* unmeasured sheets still place by card base */ }
+        catch { }
     }
     let shrubGeos = null;
     if (spec.archetype === 'shrub') {
@@ -638,15 +521,11 @@ export async function createFlora(opts = {}) {
         console.log(`[grass2] corn plant: ${cornBuild.stats.verts} verts, ${cornBuild.stats.tris} tris`);
     }
     if (spec.archetype === 'sunflower') {
-        // fitted card envelopes measured from the delivered art (overdraw
-        // pull-in); the gen has a stand-in fallback if the json is absent
         let sunFit = null;
         try { sunFit = JSON.parse(await Deno.readTextFile(ASSET_DIR + 'sunflower_fit.json')); }
-        catch { /* fallback envelopes in the gen */ }
+        catch { }
         cornBuild = buildSunflowerGeometry('sunflower', `sunflower:${o.seed}:${o.variant ?? 0}`,
             { fit: sunFit, ...spec.sunflower, ...(opts.sunflower ?? {}) });
-        // the gen owns its normals (bent head volume + up-blended blades) —
-        // a generic re-blend here would undo that treatment
         console.log(`[grass2] sunflower plant: ${cornBuild.stats.verts} verts, ${cornBuild.stats.tris} tris`);
     }
     const baseGeo = shrubGeos ? shrubGeos.leaf
@@ -675,27 +554,14 @@ export async function createFlora(opts = {}) {
     geo.setAttribute('aScaleVar', new T3.InstancedBufferAttribute(scaleVar, 4));
     geo.setAttribute('aPhase', new T3.InstancedBufferAttribute(phase, 3));
 
-    // ── material ────────────────────────────────────────────────────────────
     const isBlades = spec.archetype === 'blades';
-    // opts.fastShade (§22l): the blades fragment diet. A 4cm blade at meadow
-    // density cannot show normal-map relief, per-pixel roughness or per-light
-    // SSS, so fastShade collapses the four fetches (albedo/normal/rough/transl)
-    // plus the SSS lobe to ONE albedo sample on MeshStandardNodeMaterial.
-    // Off (the default), everything below is byte-identical to upstream.
     const fast = !!o.fastShade;
-    // fastShade also drops albedo anisotropy 4 → 1 (grazing-angle taps land
-    // where blades are subpixel). Sampler state on the shared texture: fine,
-    // the atlas is species-specific and the kill-switch boots a fresh page.
-    if (fast && maps && maps.albedo) maps.albedo.anisotropy = 1;
     const hasTransl = !!(maps && maps.transl) && !fast;
     const MatClass = hasTransl ? T3.MeshSSSNodeMaterial : T3.MeshStandardNodeMaterial;
     const mat = new MatClass({
         side: T3.DoubleSide, metalness: 0, roughness: spec.rough,
         alphaTest: maps ? 0.35 : 0, transparent: false,
     });
-    // §22m: palette blades also mute the specular veil directly — high
-    // roughness plus reduced intensity; what remains reads as blade glints
-    // via the varied normals baked in bunchGeometry
     if (palette) { mat.roughness = Math.min(1, (spec.rough ?? 0.7) * 1.35); mat.specularIntensity = 0.35; }
     // (vertex colour is read in colorNode below — setting material.vertexColors
     // too would apply it twice and square the colour toward black)
@@ -712,36 +578,15 @@ export async function createFlora(opts = {}) {
     const aPR = attribute('aPosRot'), aSV = attribute('aScaleVar'),
         aPh = attribute('aPhase'), aHgt = attribute('aH');
 
-    // full instance transform in the vertex stage (the CK42BB layout):
-    // scale → tilt(X) → yaw(Y) → translate → wind → push
     mat.positionNode = Fn(() => {
-        // density LOD (opts.lodGrow, §22e/f): a host that thins distant
-        // INSTANCES asks the survivors to cover for them: grow scales tufts up
-        // to `cap` with camera distance (area ∝ scale²). With `exp` set, each
-        // instance keeps itself iff its draw-order rank (written by the host
-        // into the flutter-phase lane post-shuffle) is under
-        // keep(d) = ((far−d)/(far−near))^exp: density ramps CONTINUOUSLY, with
-        // no tile seams. Killed instances collapse to zero scale. Without the
-        // opt, grow ≡ 1.
         const lg = o.lodGrow;
         let grow = float(1);
-        let growW = null;       // §22q: width-only extra grow (never height —
-                                // a taller meadow near the camera would READ;
-                                // wider blades at constant coverage do not)
-        let aliveCond = null;   // bool node when the dither is active — gates
-                                // the expensive dynamics below (§22h: a
-                                // zero-scaled instance skips no raster work
-                                // but WAS paying the full vertex program)
+        let growW = null;
+        let aliveCond = null;
         if (lg) {
             const dCam = aPR.xz.sub(cameraPosition.xz).length();
             const t01 = smoothstep(float(lg.near ?? 15), float(lg.far ?? 90), dCam);
             grow = mix(float(1), float(lg.cap ?? 1.7), t01);
-            // §22q: shaped resident density. baseKeep < 1 thins instances at
-            // EVERY distance through the same rank dither, and the survivors
-            // widen by 1/√baseKeep so screen coverage stays constant. A guard
-            // ring (guardNear..guardFar) ramps it in, so the blades at the
-            // camera's feet stay at full density; keep and width comp ride ONE
-            // ramp. Requires the dither (lg.exp).
             const bk = lg.exp != null && lg.baseKeep < 1 ? lg.baseKeep : null;
             let baseT = null;
             if (bk != null) {
@@ -753,13 +598,10 @@ export async function createFlora(opts = {}) {
                     float(lg.far ?? 90).sub(dCam)
                         .div(float((lg.far ?? 90) - (lg.near ?? 15)))), float(lg.exp));
                 if (baseT != null) keep = keep.mul(mix(float(1), float(bk), baseT));
-                const rank = fract(aPh.x.mul(0.15915494309189535));   // 1/2π: phase → [0,1) rank
+                const rank = fract(aPh.x.mul(0.15915494309189535));
                 aliveCond = rank.lessThanEqual(keep);
                 grow = grow.mul(step(rank, keep));
                 if (lg.vertsPerBlade) {
-                    // §22h: BLADE-level dither: each blade (a contiguous run of
-                    // vertsPerBlade vertices) fades by the same distance law,
-                    // hashed per instance so different tufts lose different blades.
                     const bladeId = float(vertexIndex).div(float(lg.vertsPerBlade)).floor();
                     const bKeep = mix(float(1), float(lg.bladeKeepFar ?? 0.4), t01);
                     const bRank = fract(bladeId.mul(0.6180339887).add(rank.mul(7.13)));
@@ -768,16 +610,11 @@ export async function createFlora(opts = {}) {
                 }
             }
         }
-        // §22q: the width comp multiplies x/z only; a dither-killed instance
-        // still collapses to zero on every axis (grow carries the step)
         let p = growW == null
             ? positionLocal.mul(vec3(aSV.x, aSV.y, aSV.x).mul(grow)).toVar()
             : positionLocal.mul(vec3(aSV.x.mul(growW), aSV.y, aSV.x.mul(growW)).mul(grow)).toVar();
         const cR = cos(aPR.w), sR = sin(aPR.w);
         p = vec3(p.x.mul(cR).sub(p.z.mul(sR)), p.y, p.x.mul(sR).add(p.z.mul(cR))).toVar();
-        // world tilt (aPhase.yz): random lean + the stroke's surface-normal
-        // share, applied post-yaw about world X then Z — plants follow the
-        // geometry they grow from
         const cX = cos(aPh.y), sX = sin(aPh.y);
         p = vec3(p.x, p.y.mul(cX).sub(p.z.mul(sX)), p.y.mul(sX).add(p.z.mul(cX))).toVar();
         const cZ = cos(aPh.z), sZ = sin(aPh.z);
@@ -785,64 +622,40 @@ export async function createFlora(opts = {}) {
         const world = p.add(aPR.xyz).toVar();
 
         const hF = aHgt, h2 = hF.mul(hF);
-        // §22h: the dynamics (three wind layers + gust fetch + the pusher loop)
-        // are the vertex program's expensive tail: with the dither active they
-        // run inside If(alive), so a dither-killed vertex never pays them.
         const disp = vec2(0, 0).toVar();
         const buildDynamics = () => {
-        // layer 1 — global sway
         const gPhase = dot(world.xz, uWindDir).mul(0.5).add(uT.mul(1.2));
         const gSway = uWindDir.mul(sin(gPhase)).mul(uBase).toVar();
-        // layer 2 — gust fronts rolled by a noise envelope
         const gustPhase = dot(world.xz, uWindDir).mul(uGustFreq).add(uT.mul(2.5));
         const env = smoothstep(0.3, 0.7,
             texNode(gustTex(), world.xz.mul(0.02).add(vec2(uT.mul(0.3 / 8))) ).r);
         const gustSway = uWindDir.mul(sin(gustPhase)).mul(uGust).mul(env).toVar();
-        // layer 3 — per-instance flutter
         const tPhase = uT.mul(3.0).add(aPh.x);
         const turb = vec2(sin(tPhase), cos(tPhase.mul(0.7))).mul(0.1 * spec.wind.flutter).toVar();
 
         const windXZ = gSway.add(gustSway).add(turb).mul(h2).toVar();
 
-        // pushers — quadratic falloff ×h² (CK42BB layout), evaluated PER
-        // INSTANCE from the plant's root so the whole plant leans coherently
-        // (per-vertex directions pinwheel clusters), with a species stiffness
-        // and a SOFT lean ceiling
         const pushK = spec.pushScale ?? 1.0;
         const push = vec2(0, 0).toVar();
         for (let i = 0; i < 4; i++) {
             const P = pushArr.element(i);
-            const delta = aPR.xz.sub(P.xz);                 // root → pusher, stable per plant
+            const delta = aPR.xz.sub(P.xz);
             const dTrue = delta.length();
-            // direction floor: delta/0.3 fades the response smoothly to zero
-            // at the pusher centre instead of whipping 180° as the character
-            // steps over a root — the field stays continuous through the
-            // origin, so plants ease around a passing body
             const d = tmax(dTrue, 0.3);
-            const live = step(0.001, P.w);                  // 0 when this pusher slot is off
-            // strength falls off from the CLOSER of root and vertex, so a long
-            // leaf reaches a walker whose radius never sees its root; direction
-            // stays root-based.
+            const live = step(0.001, P.w);
             const vDist = world.xz.sub(P.xz).length();
             const s = float(1).sub(smoothstep(0.0, tmax(P.w, 0.001), tmin(dTrue, vDist))).toVar();
             push.addAssign(delta.div(d).mul(s.mul(s)).mul(1.35 * pushK).mul(live));
         }
-        // soft saturation: tanh approaches the 0.6 lean ceiling asymptotically,
-        // so a close plant never snaps between capped and easing states
         const pLen = tmax(push.length(), 1e-4);
         const pushCapped = push.mul(float(0.6).mul(tanh(pLen.div(0.6))).div(pLen));
-        // push yields the WHOLE plant (roots 30%, tips 100%), so low branches
-        // never stay pinned through a character's legs
         const pushH = hF.mul(0.7).add(0.3);
         disp.assign(windXZ.add(pushCapped.mul(pushH)));
-        };   // end buildDynamics (§22h)
+        };
         if (aliveCond) If(aliveCond, buildDynamics); else buildDynamics();
         return world.add(vec3(disp.x, float(0), disp.y));
     })();
 
-    // per-instance yaw-rotated normals — the geometry turns in positionNode,
-    // so the authored (bent) normals must turn with it or every plant is lit
-    // as if the sun sat somewhere else (and the SSS lobe points wrong)
     const rotNormal = Fn(() => {
         const cR = cos(aPR.w), sR = sin(aPR.w);
         return transformNormalToView(vec3(
@@ -850,20 +663,13 @@ export async function createFlora(opts = {}) {
             normalLocal.y,
             normalLocal.x.mul(sR).add(normalLocal.z.mul(cR))));
     })();
-    // base = instance-rotated vertex normal (up for grass, bent for shrub
-    // sprays — a LIGHT-GATHER direction); detail = the tangent map's deviation
-    // from the interpolated surface normal, decoded in the true geometric
-    // frame. base + delta keeps the volume shading AND the surface relief.
     if (maps && maps.normal && !fast) {
         const relief = T3.normalMap(texNode(maps.normal)).sub(T3.normalView);
         mat.normalNode = normalize(rotNormal.add(relief.mul(0.85)));
     } else {
-        // fastShade: the blended-up gather normal alone — relief on a blade
-        // this thin was never visible, only paid for
         mat.normalNode = rotNormal;
     }
 
-    // colour: sheet albedo (or baked blade vertex colour) × per-instance shade
     const shade = float(1.0).add(aSV.w.sub(0.5).mul(0.15));
     // fastShade shares ONE albedo sample between color and opacity — the
     // two independent texNode() calls below may or may not CSE in codegen;
@@ -872,12 +678,7 @@ export async function createFlora(opts = {}) {
     let albRGB = albSample ? albSample.rgb
         : maps ? texNode(maps.albedo).rgb : attribute('color');
     if (spec.leafTint) albRGB = albRGB.mul(vec3(...spec.leafTint));
-    // recolor mode: hue from the target, detail from the atlas luminance —
-    // the atlas's own hue is fully discarded (multiply can't unmake green)
     if (spec.leafRecolor) albRGB = luminance(albRGB).mul(vec3(...spec.leafRecolor));
-    // regionTint: the stemTint idea scoped to one UV window of a trim sheet —
-    // lets one part of a single-material plant shift hue (corn's plume region
-    // toward tan) with no extra vertex buffer spent on a part id
     if (spec.regionTint) {
         const rt = spec.regionTint;
         const u = uvNode();
@@ -889,34 +690,24 @@ export async function createFlora(opts = {}) {
     if (maps) {
         mat.opacityNode = albSample ? albSample.a : texNode(maps.albedo).a;
         if (maps.rough && !fast) mat.roughnessNode = texNode(maps.rough).r.mul(spec.rough);
-        // fastShade: constant material.roughness (spec.rough) already set above
     }
 
-    // backlit translucency: light coming from behind glows through the sheet
     const sssAmt = (o.sss ?? 1) * spec.sss;
     if (hasTransl) {
-        // real per-light translucency (Barre-Brisebois via MeshSSSNodeMaterial)
-        // — SeedThree's tuned foliage values, verbatim
         mat.thicknessColorNode = texNode(maps.transl).r.mul(float(sssAmt * 2.2));
         mat.thicknessDistortionNode = float(0.3);
         mat.thicknessAmbientNode = float(0.0);
         mat.thicknessAttenuationNode = float(1.0);
         mat.thicknessPowerNode = float(6.0);
         mat.thicknessScaleNode = float(3.0);
-        mat.emissiveNode = albRGB.mul(0.08);     // faint fill so backfaces never go dead
+        mat.emissiveNode = albRGB.mul(0.08);
     } else {
-        // no translucency map — keep the cheap backlit approximation
         const V = normalize(cameraPosition.sub(positionWorld));
         const backlit = pow(saturate(dot(V.negate(), uSunDir)), 3.0);
         const sssTerm = albRGB.mul(0.5).mul(backlit).mul(sssAmt).mul(aHgt.mul(0.5).add(0.5));
-        // §22m: palette-baked blades take the atlas path's 0.08 fill, not the
-        // no-asset 0.2 (which washes the sampled greens milky)
         mat.emissiveNode = albRGB.mul(palette ? 0.08 : isBlades ? 0.2 : 0.1).add(sssTerm);
     }
 
-    // shrub wood: second instanced mesh, same placement, real bark maps riding
-    // the tube network's wrapped UVs (flat colour on visible branches is a
-    // defect; stemColor is only the no-asset fallback)
     let stemMesh = null, stemMapsRef = null;
     if (shrubGeos && shrubGeos.stem) {
         {
@@ -935,8 +726,8 @@ export async function createFlora(opts = {}) {
                 smat.colorNode = texNode(stemMaps.albedo).rgb.mul(vec3(...tint)).mul(shade);
                 if (stemMaps.rough) smat.roughnessNode = texNode(stemMaps.rough).r.mul(0.95);
             }
-            smat.positionNode = mat.positionNode;           // same instance transform + wind
-            smat.normalNode = mat.normalNode;               // same rotated lighting
+            smat.positionNode = mat.positionNode;
+            smat.normalNode = mat.normalNode;
             stemMesh = new T3.InstancedMesh(stemGeo, smat, count);
             for (let i = 0; i < count; i++) stemMesh.setMatrixAt(i, _m4.identity());
             stemMesh.instanceMatrix.needsUpdate = true;
@@ -944,7 +735,7 @@ export async function createFlora(opts = {}) {
             stemMesh.userData.noSupportCheck = stemMesh.userData.noClippingCheck = true;
             stemMesh.userData.noCamCollide = stemMesh.userData.noMotionCheck = true;
             stemMesh.userData.noWalkable = true;
-            stemMesh.castShadow = true;             // solid wood casts honestly
+            stemMesh.castShadow = true;
         }
     }
 
@@ -954,7 +745,7 @@ export async function createFlora(opts = {}) {
     mesh.frustumCulled = false;
     mesh.userData.noSupportCheck = mesh.userData.noClippingCheck = true;
     mesh.userData.noCamCollide = true; mesh.userData.noMotionCheck = true;
-    mesh.userData.noWalkable = true;   // never a collider, even if passed to a controller
+    mesh.userData.noWalkable = true;
     mesh.receiveShadow = true;
     mesh.castShadow = false;                 // alpha cards stamp rectangles in the shadow pass
 
@@ -978,15 +769,13 @@ export async function createFlora(opts = {}) {
         }
     };
 
-    if (stemMesh) mesh.add(stemMesh);                    // rides along into the scene
+    if (stemMesh) mesh.add(stemMesh);
     console.log(`[grass2] ${opts.species}: ${count} instances × ${geo.attributes.position.count} verts (${spec.archetype}${stemMesh ? '+stems' : ''})`);
     return { mesh, stemMesh, material: mat, update, setPushers, dispose,
         uniforms: { time: uT, windDir: uWindDir, base: uBase, gust: uGust, sunDir: uSunDir },
         count };
 }
 
-// helper-injection registration (HELPER_MODULES imports this file as an ES
-// module; scenes call the globals like every other eidoverse helper)
 globalThis.createFlora = createFlora;
 globalThis.FLORA_SPECIES = FLORA_SPECIES;
 globalThis.GRASS_COLORS = GRASS_COLORS;

@@ -1,5 +1,5 @@
-// test/protocol/scars-check.ts — the engine-scars and consent-gaps fix pass (REVIEW-engine-scars-2026-10-17,
-// REVIEW-consent-permissions-gaps-2026-10-17; R 10-17 02:45 "I like all of these rulings"). Every row was red first.
+// test/protocol/scars-check.ts — the engine-scars and consent-gaps fix pass (two reviews of
+// 2026-10-17; R 10-17 02:45 "I like all of these rulings"). Every row was red first.
 //   bun test/protocol/scars-check.ts                 every row
 //   bun test/protocol/scars-check.ts --only L1,O2    just those
 //   bun test/protocol/scars-check.ts --tree <dir>    against another checkout's shared/, server/, spec/ and docs/ (a mutant)
@@ -47,11 +47,12 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["restamp reads a purged cause act", "protocol/authority/physics.js", "const b = readback(w, e.cause); if (b === null) return \"named\";", "const b = readback(w, e.cause); if (b === null) return \"stamped\";", ["Q1"]],
   ["entryBy reads a purged cause act", "protocol/authority/rights.js", "if (b === null) return { seq: e.seq, by, rights: null };", "if (b === null) return { seq: e.seq, by, rights: by };", ["Q2"]],
   ["readback ignores the purge index", "protocol/authority/storage.js", "if (purgedSeqs(w).has(seq)) return null;", "", ["Q3"]],
+  ["undo's act index reads a purged body", "protocol/authority/undo.js", "const b = x.purged.has(i) ? null : e.body;", "const b = e.body;", ["Q3"]],
   ["an unregistered refusal code", "protocol/authority/scriptrun.js", "refuse(\"stale\", `${a.id}.${key}", "refuse(\"stale-x\", `${a.id}.${key}", ["G1"]],
-  ["an unregistered single-quoted code on a path the suite never runs", "protocol/authority/gate.js", "// ---------- L7: the one gate ----------", "// ---------- L7: the one gate ----------\nif (globalThis.__never) refuse('zz-unregistered', 'x');", ["G1"]],
+  ["an unregistered single-quoted code on a path the suite never runs", "protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "if (globalThis.__never) refuse('zz-unregistered', 'x');\nexport function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", ["G1"]],
   ["a verb without a row", "protocol/verbspec.js", "  inbox: {", "  inbox_gone: {", ["V1"]],
   ["a reserved request is just unknown", "protocol/authority.js", "if (!h && Object.hasOwn(RESERVED_VERBS, verb)) refuse(\"reserved\"", "if (false) refuse(\"reserved\"", ["X4"]],
-  ["CONTROL (no-op: must stay green)", "protocol/authority/gate.js", "// ---------- L7: the one gate ----------", "// ---------- L7:  the one gate ----------", []],
+  ["CONTROL (no-op: must stay green)", "protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const args = ["bun", path.join(ENGINE, "test/protocol/scars-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
@@ -108,10 +109,10 @@ function session() {
 const code = (r: any) => r?.refused?.code;
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `refused ${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 140)}`);
 const lastAct = (s: any) => s.entries().findLast((e: any) => e.kind === "request");
-// owner olive, builder bob, visitor vic
+// owner olive, builder bob, vic (basic role)
 function cast(s: any) {
   s.call("olive", "create-world", { title: s.name });
-  for (const [who, role] of [["bob", "builder"], ["vic", "member"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
+  for (const [who, role] of [["bob", "builder"], ["vic", "basic"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
 // a seat is a socket child with a station: the host is created, then each seat [name, pos] as its child
 function seated(s: any, actor: string, args: any, seats: [string, number[]][] = [["seat", [0, 0.45, 0]]]) { const r = s.call(actor, "create", args); if (!r.ok) return r;
@@ -121,7 +122,7 @@ const read = (p: string) => fs.readFileSync(path.join(TREE, p), "utf8");
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
 const cases: Case[] = [
   // ---------------- L: a refused request in the log ----------------
-  { id: "L1", what: "a refused set is logged as verb + argument names + code: the value a visitor typed is nowhere in the log", run(s) { cast(s);
+  { id: "L1", what: "a refused set is logged as verb + argument names + code: the value a participant typed is nowhere in the log", run(s) { cast(s);
       s.call("olive", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
       const r = s.call("vic", "set", { id: "lamp", component: "label", value: "my phone is 555-0100" });
       const a = lastAct(s);
@@ -139,7 +140,7 @@ const cases: Case[] = [
       const big = s.call("vic", "set", { id: "lamp", component: "label", value: "x".repeat(5000) }); const ring2 = D.refusalRing ? D.refusalRing(s.w()) : [];
       return { last: ring.at(-1), bigLen: JSON.stringify(ring2.at(-1) ?? {}).length, reopened: D.refusalRing ? D.refusalRing(s.reopen()).length : -1, big: code(big) }; },
     good: (o) => o.last?.verb === "set" && o.last?.actor === "vic" && o.last?.code === "rights" && /hello there/.test(o.last?.args ?? "") && o.bigLen < 2600 && o.reopened === 0 },
-  { id: "L4", what: "…an invented verb is recorded as `unknown-verb` with no arguments at all: its name is the visitor's text, so it goes to the ring only (scars r8 M3)", run(s) { cast(s);
+  { id: "L4", what: "…an invented verb is recorded as `unknown-verb` with no arguments at all: its name is the participant's text, so it goes to the ring only (scars r8 M3)", run(s) { cast(s);
       const r = s.call("vic", "call-me-on-5550100", { secret: "555-0100" }); const a = lastAct(s);
       const ring = D.refusalRing ? D.refusalRing(s.w()) : [];
       return { r: code(r), verb: a?.verb, body: a?.body, log: JSON.stringify(s.entries()).includes("5550100") || JSON.stringify(s.entries()).includes("555-0100"), ring: ring.at(-1)?.verb }; },
@@ -182,7 +183,7 @@ const cases: Case[] = [
       return { me, him }; },
     good: (o) => o.me?.shield?.touch === true && o.me.shield.move === null && !!o.him && !("shield" in o.him) && !/"move"|"touch"|false/.test(JSON.stringify(o.him)) },
   { id: "K2", what: "look: who touches whom is the toucher's and the touched's own: a third person sees none of it", run(s) { cast(s);
-      s.call("olive", "set", { id: "@world", component: "roles:ann", value: { role: "member" } });
+      s.call("olive", "set", { id: "@world", component: "roles:ann", value: { role: "basic" } });
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [0.5, 0, 0] }); s.call("ann", "move", { to: [3, 0, 0] });
       s.call("bob", "consent", { allow: "vic" }); const t = s.call("vic", "reach", { who: "bob", point: "shoulder_l" });
       const seen = (who: string) => s.call(who, "look", {}).bodies?.find((b: any) => b.id === "bob")?.touchedBy ?? [];
@@ -221,7 +222,7 @@ const cases: Case[] = [
       const own = s.call("bob", "place", { id: "chair", at: [5, 0] }); const s2 = !!s.w().presence.occupants?.bob;
       return { lab: show(lab), own: show(own), s1, s2 }; },
     good: (o) => o.lab === "ok" && o.own === "ok" && o.s1 && o.s2 },
-  { id: "O5", what: "bob stands on a deck: the owner's set transform of the deck lands (a standing body never blocks an edit: a visitor can't freeze a stage)", run(s) { cast(s);
+  { id: "O5", what: "bob stands on a deck: the owner's set transform of the deck lands (a standing body never blocks an edit: a basic-role participant can't freeze a stage)", run(s) { cast(s);
       s.call("olive", "create", { id: "deck", model: "crate", components: { transform: { pos: [8, 0, 0], scale: [3, 0.5, 3] } } });
       s.call("olive", "create", { id: "box", model: "crate", place: { at: [-6, 0] } });
       s.call("bob", "move", { to: [8, 0.3, 0], teleport: true });
@@ -266,7 +267,7 @@ const cases: Case[] = [
       const spec = s.w().state().entities["@world"].c["physics-engine"];
       return { set: show(set), restamp1, restamp2, engine: spec.engine }; },
     good: (o) => o.set === "ok" && o.restamp1 === 0 && o.restamp2 === 0 && o.engine === "eidosim@0.9.0" },
-  { id: "Q2", what: "a thing a use handler wrote is its author's (creatorOf.rights); with the use act's body purged the rights are unknown (null), never the visitor who pulled the lever", run(s) { cast(s);
+  { id: "Q2", what: "a thing a use handler wrote is its author's (creatorOf.rights); with the use act's body purged the rights are unknown (null), never the participant who pulled the lever", run(s) { cast(s);
       s.call("bob", "create", { id: "lamp", model: "crate", components: { reactions: { on: { kind: "set", component: "t/lit", value: { on: true } } } }, place: { at: [0, 0] } });
       const u = s.call("vic", "use", { id: "lamp", action: "on" });
       const before = D.creatorOf(s.w(), "lamp", "t/lit")?.rights;
@@ -277,16 +278,17 @@ const cases: Case[] = [
       const idx = D.creatorOf(s.w(), "lamp", "t/lit");
       return { u: show(u), before, stub: stub ? stub.rights : "none", idx: idx ? idx.rights : "none" }; },
     good: (o) => o.u === "ok" && o.before === "bob" && o.stub === null && o.idx === null },
-  { id: "Q3", what: "undo after an undo's body is purged: no crash, and the chain reads the purged undo as unknown, the same way the index does", run(s) { cast(s);
-      s.call("bob", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
-      s.call("bob", "set", { id: "lamp", component: "label", value: "one" });
-      const u1 = s.call("bob", "undo", {}); const uSeq = s.entries().findLastIndex((e: any) => e.kind === "request" && e.verb === "undo");
-      const w = s.w(); clock.advance(100); w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: uSeq }] } });
-      const mem = s.call("bob", "undo", {}); const after1 = s.w().state().entities.lamp?.c.label ?? null;
-      const w2 = s.reopen(); w2.entries[uSeq].body = { commitment: "0".repeat(64) };
-      const stub = s.call("bob", "undo", {});
-      return { u1: show(u1), mem: show(mem), stub: show(stub), after1, readback: D.readback ? [D.readback(s.w(), uSeq), D.readback(w, uSeq)] : "absent" }; },
-    good: (o) => o.u1 === "ok" && !/CRASH/.test(o.mem) && !/CRASH/.test(o.stub) && Array.isArray(o.readback) && o.readback[0] === null && o.readback[1] === null },
+  { id: "Q3", what: "undo after an undo's body is purged: no crash, and the chain reads the purged undo as unknown, the same way the index does: a world whose undo is purged by the redaction index and one whose undo body is a stub on reload answer the next undo alike and leave the lamp alike", run() {
+      const one = (stubbed: boolean) => { const s = session(); cast(s);
+        const mk = s.call("bob", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
+        const set = s.call("bob", "set", { id: "lamp", component: "label", value: "one" });
+        const u1 = s.call("bob", "undo", {}); const uSeq = s.entries().findLastIndex((e: any) => e.kind === "request" && e.verb === "undo");
+        const w = s.w(); clock.advance(100);
+        if (stubbed) s.reopen().entries[uSeq].body = { commitment: "0".repeat(64) }; else w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: uSeq }] } });
+        const u2 = s.call("bob", "undo", {});
+        return { mk: show(mk), set: show(set), u1: show(u1), u2: show(u2), label: s.w().state().entities.lamp?.c.label ?? null, readback: D.readback ? D.readback(s.w(), uSeq) : "absent" }; };
+      return { mem: one(false), stub: one(true) }; },
+    good: (o) => [o.mem, o.stub].every((x) => x.mk === "ok" && x.set === "ok" && x.u1 === "ok" && !/CRASH/.test(x.u2) && x.readback === null) && o.mem.u2 === o.stub.u2 && o.mem.label === o.stub.label },
   // ---------------- G: refusal codes ----------------
   { id: "G1", what: "every code the authority refuses with is registered (REFUSAL_CODES: code, meaning, when), every registered code not marked reserved is used, and no request in this suite met an unregistered one", run: () => ({}), good: () => false },
   // ---------------- V: verbs ----------------

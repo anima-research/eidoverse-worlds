@@ -10,10 +10,10 @@
 // spawned (a per-run nonce, plus OS port ownership on Linux), and the door's state goes to a temp file, never the
 // repository's mcpl/state.json. A green row then means the code under test did it.
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, writeFileSync, existsSync, rmSync, statSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, existsSync, rmSync, statSync, readFileSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort } from "../harness/harness.ts";
+import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -43,6 +43,7 @@ writeFileSync(tokensPath, JSON.stringify({
   "nofound-token": { id: "nofound", name: "NoFound", world: "commons", worlds: ["*"], create: false },
   "roamer2-token": { id: "roamer2", name: "Roamer2", world: "commons", worlds: ["annex"] },
   "free-token":    { id: "free",    name: "Free",    world: "commons" },
+  "crowd-token":   { id: "crowd",   name: "Crowd",   world: "commons" },
 }));
 const S = suite("join-rfc005");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
@@ -65,7 +66,7 @@ const reap = () => { for (const c of spawned) { try { c.kill(); } catch { /* gon
 process.on("exit", reap);
 process.on("uncaughtException", (e) => { reap(); console.error(e); process.exit(1); });
 const world = spawnChild([process.execPath, "server/server.ts"], {
-  PORT: String(WPORT), WORLDS_DIR: worldsDir, WORLD_INSTANCE_NONCE: NONCE, SKIP_OPT_SWEEP: "1",
+  ...scratchState(), PORT: String(WPORT), WORLDS_DIR: worldsDir, WORLD_INSTANCE_NONCE: NONCE, SKIP_OPT_SWEEP: "1",
   // the sequencer reads the SAME credential file as the door (as in production, where both read mcpl/tokens.json): the
   // world honours the same enrolments, and the door asks it /access as the agent, so it must know the agent's bearer
   AGENT_TOKENS_PATH: tokensPath, HN_SESSIONS_FILE: join(worldsDir, "sessions.json"),
@@ -73,6 +74,11 @@ const world = spawnChild([process.execPath, "server/server.ts"], {
 // Seed a stale tmp, as a previous incarnation killed between write and rename leaves: the door must sweep it at boot,
 // so the "no temp file" rows exercise the cleanup on every run.
 writeFileSync(`${statePath}.tmp`, "");
+const seqsWritten: Record<string, number>[] = [];
+const stateWatch = watch(worldsDir, (_, file) => {
+  if (file !== "state.json") return;
+  try { seqsWritten.push(JSON.parse(readFileSync(statePath, "utf8")).__seq ?? {}); } catch { /* replaced again as it was read */ }
+});
 const doorEnv = {
   MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
   MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
@@ -536,7 +542,7 @@ async function shut(h: { ws: WebSocket }) {
 
   const badName = await bound2.request("tools/call", { name: "travel", arguments: { world: "../etc/passwd" } });
   check("travel rejects a malformed world name, with the rule, and the body stays",
-    badName.result?.isError === true && txt(badName) === `travel refused, so you're still in "commons": "../etc/passwd" isn't a valid world name; a name is 1 to 64 lowercase letters, digits, _ or -`, JSON.stringify(badName.result));
+    badName.result?.isError === true && txt(badName) === `travel refused, so you're still in "commons": "../etc/passwd" isn't a valid world name; a name is 1 to 64 letters, digits, _ or -`, JSON.stringify(badName.result));
   bound2.ws.close();
 
   // ── 4i. PLAIN-MCP travel ──────────────────────────────────────────────────
@@ -585,6 +591,15 @@ async function shut(h: { ws: WebSocket }) {
     const owner = await connectHost("roamer-token");       // keep was founded for the roamer agent, so it owns it
     const ot = txt(await owner.request("tools/call", { name: "travel", arguments: { world: "keep" } }));
     check("the owner goes to its world", /Arrived in "keep"|Already in/.test(ot), ot);
+    // G2-057: a world full past the detach is travel's fatal path: it says the world's words and that the connection is
+    // closed, not the body's own "trying again by itself while this body is kept open"
+    const capped = await owner.request("tools/call", { name: "act", arguments: { verb: "set", args: { id: "@world", component: "access", value: { max: 1 } } } });
+    check("(the owner caps keep at one body, its own)", !capped.result?.isError, txt(capped));
+    const crowd = await connectHost("crowd-token");
+    const fullText = txt(await crowd.request("tools/call", { name: "travel", arguments: { world: "keep" } }));
+    check("travel into a world full past the detach says it is full and the connection CLOSED, not that the body keeps trying (G2-057)",
+      /past the point of no return: .*is full/.test(fullText) && /CLOSED/.test(fullText) && !/trying again by itself/.test(fullText), fullText);
+    crowd.ws.close();
     const closed = await owner.request("tools/call", { name: "act", arguments: { verb: "set", args: { id: "@world", component: "access", value: { join: "listed" } } } });
     check("the owner agent closes it (set @world.access {join: listed})", !closed.result?.isError, txt(closed));
     const refused = await free.request("tools/call", { name: "travel", arguments: { world: "keep" } });
@@ -597,17 +612,17 @@ async function shut(h: { ws: WebSocket }) {
     const whois = async () => txt(await owner.request("tools/call", { name: "whois", arguments: { name: "free" } }));
     const whoText = (await tryUntil("keep's whois knows free (it said hello there)", async () => { const t = await whois(); return /u-[a-z2-7]{20}/.test(t) && t; })) ?? await whois();
     const freeId = (whoText.match(/u-[a-z2-7]{20}/) ?? [])[0];
-    const granted = await owner.request("tools/call", { name: "act", arguments: { verb: "set", args: { id: "@world", component: `roles:${freeId}`, value: { role: "member" } } } });
+    const granted = await owner.request("tools/call", { name: "act", arguments: { verb: "set", args: { id: "@world", component: `roles:${freeId}`, value: { role: "basic" } } } });
     check("the owner lets it in from inside the world (roles:<its identity>, found by whois)", !!freeId && !granted.result?.isError, `${whoText.slice(0, 200)} / ${txt(granted).slice(0, 300)}`);
     const inNow = txt(await free.request("tools/call", { name: "travel", arguments: { world: "keep" } }));
     check("…and now it travels in", /Arrived in "keep"/.test(inNow), inNow);
-    // a member reads the closed world's geometry AS ITSELF (Greptile #258: measure
+    // someone listed reads the closed world's geometry AS ITSELF (Greptile #258: measure
     // fetched /geom anonymously, and a closed world answers that as nonexistent)
     const made = txt(await owner.request("tools/call", { name: "create", arguments: { model: "eidoverse/assets/models/crate_large_red.glb", at: [2, 2], components: { label: "accbox" } } }));
     const measure = async () => txt(await free.request("tools/call", { name: "measure", arguments: { id: "accbox" } }));
     const measured = (t: string) => !/no such world/.test(t) && /accbox|geometry|bbox|crate/.test(t);
     const meas = (await tryUntil("free can measure accbox", async () => { const t = await measure(); return measured(t) && t; })) || await measure();
-    check("measure works for a member of a closed world", measured(meas), `${made.slice(0, 120)} / ${meas.slice(0, 300)}`);
+    check("measure works for someone listed in a closed world", measured(meas), `${made.slice(0, 120)} / ${meas.slice(0, 300)}`);
     const reopened = await owner.request("tools/call", { name: "act", arguments: { verb: "delete", args: { id: "@world", component: "access" } } });
     check("the owner opens it again", !reopened.result?.isError, txt(reopened));
     free.ws.close(); owner.ws.close();
@@ -736,14 +751,25 @@ async function shut(h: { ws: WebSocket }) {
   {
     const shutter = await connectHost("roamer-token");
     await shutter.request("channels/close", { channelId: "world:commons" });
+    const delivered = (text: string) => shutter.inbound.some((m) => m.method === "channels/incoming" && m.params?.messages?.some((x: any) => JSON.stringify(x.content).includes(text)));
+    const neighbour = await connectHost("free-token");
+    const chatter = await neighbour.request("tools/call", { name: "say", arguments: { text: "chatter-in-commons" } });
+    check("(setup) the neighbour's chatter is said", !chatter.result?.isError, txt(chatter));
+    await neighbour.request("tools/call", { name: "say", arguments: { text: "@Roamer knock-in-commons" } });
+    await tryUntil("the knock reaches the shutter", () => delivered("knock-in-commons"), { ms: 5000, step: 25 });
+    check("with its door closed, the shutter gets a knock in commons but not the chatter said before it",
+      delivered("knock-in-commons") && !delivered("chatter-in-commons"), JSON.stringify(shutter.inbound.map((m) => m.method)));
+    await shut(neighbour);
     const moved2 = await shutter.request("tools/call", { name: "travel", arguments: { world: "annex" } });
     check("travel after closing the door still arrives", !moved2.result?.isError, txt(moved2));
-    // The door being open again is observable: a plain re-open of the CURRENT
-    // channel succeeds and reports the channel the host was promised.
-    const reopened = await shutter.request("channels/open", { type: "world", address: { world: "annex" } });
-    check("…and the new world's door is OPEN, as its descriptor promised the host",
-      reopened.result?.channel?.id === "world:annex" && reopened.result?.channel?.initiallyOpen === true,
-      JSON.stringify(reopened.result?.channel));
+    const speaker = await connectHost("roamer2-token", "&world=annex");
+    const annexChatter = await speaker.request("tools/call", { name: "say", arguments: { text: "chatter-in-annex" } });
+    check("(setup) chatter is said in annex", !annexChatter.result?.isError, txt(annexChatter));
+    const heard = await tryUntil("the shutter hears chatter in annex", () => shutter.inbound.some((m) => m.method === "channels/incoming"
+      && m.params?.messages?.some((x: any) => x.channelId === "world:annex" && JSON.stringify(x.content).includes("chatter-in-annex"))), { ms: 5000, step: 25 });
+    check("…and the new world's door is OPEN, as its descriptor promised the host: chatter there is delivered unasked",
+      !!heard, JSON.stringify(shutter.inbound.map((m) => m.method)));
+    await shut(speaker);
     // The world it left is no longer this connection's channel, and the
     // refusals say which one is.
     const stalePublish = await shutter.request("channels/publish", { channelId: "world:commons", content: [{ type: "text", text: "hello" }] });
@@ -826,8 +852,10 @@ async function shut(h: { ws: WebSocket }) {
   // No -1 watermark reaches disk. WorldAgent.lastSeq is -1 until the first snapshot lands, and joinWorld assigns
   // this.agent before awaiting connect(): a 60 s tick or the disconnect path landing in that window must not persist
   // it, since a stored -1 replays a world's whole history as mentions on the next connect. The suite has travelled
-  // many times by now, so any such write would be on disk here.
+  // many times by now, and the state file was read each time the door replaced it; a version replaced again before
+  // the read is missed.
   {
+    stateWatch.close();
     // The watermarks are persisted under `__seq` (persistState, mcpl/net-server.ts). The non-emptiness row guards the
     // read: the suite has travelled, so an empty map means the check is reading the wrong key.
     const persisted = JSON.parse(readFileSync(statePath, "utf8")) as
@@ -836,10 +864,10 @@ async function shut(h: { ws: WebSocket }) {
     check("watermarks were actually persisted (the check is reading the live key)",
       Object.keys(seqs).length > 0,
       `state file keys: ${JSON.stringify(Object.keys(persisted))}`);
-    const negatives = Object.entries(seqs).filter(([, v]) => typeof v === "number" && v < 0);
-    check("no unsynced (-1) watermark was persisted for any world",
-      negatives.length === 0,
-      `negatives: ${JSON.stringify(negatives)} | all: ${JSON.stringify(seqs)}`);
+    const negatives = [seqs, ...seqsWritten].flatMap((s) => Object.entries(s).filter(([, v]) => typeof v === "number" && v < 0));
+    check("no unsynced (-1) watermark was persisted for any world, in any read of the state file as the door replaced it",
+      seqsWritten.length > 1 && negatives.length === 0,
+      `${seqsWritten.length} versions read; negatives: ${JSON.stringify(negatives.slice(0, 5))} | last: ${JSON.stringify(seqs)}`);
   }
 
   try { rmSync(worldsDir, { recursive: true, force: true }); } catch { /* best effort */ }

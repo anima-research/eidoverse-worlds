@@ -12,6 +12,7 @@ const { check, done } = suite('command-replies');
 const noop = () => {};
 const messages: string[] = [];
 let debugAnswer: () => Promise<any> = async () => ({ events: [] });
+const sentReqs: any[] = [];
 const modules: any = {
   'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop }, report: noop },
   'render/capture.js': { captureFrame: noop },
@@ -24,7 +25,7 @@ const modules: any = {
   'thingphysics.js': { punt: noop, grab: noop, put: noop, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
   'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scenegraph.js': { sceneAttach: noop, sceneDetach: noop },
   'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop }, 'player/mybody.js': { getMe: () => null },
-  'edit/writes.js': { send: async () => ({ ok: true }) }, 'ui/stylepanel.js': { panelAlpha: () => 1, setPanelAlpha: noop },
+  'edit/writes.js': { send: async (req: any) => { sentReqs.push(req); return { ok: true }; } }, 'ui/stylepanel.js': { panelAlpha: () => 1, setPanelAlpha: noop },
 };
 const at = (name: string) => fileURLToPath(new URL('../../client/lib/' + name, import.meta.url));
 const stale = Object.keys(modules).filter((name) => !existsSync(at(name)));   // a mock on a path that moved mocks nothing
@@ -34,6 +35,14 @@ await import('../../client/lib/ui/commands/handlers.js');
 const { dispatch, COMMANDS } = await import('../../client/lib/ui/commands/registry.js');
 
 const run = async (cmd: string, arg = '') => { messages.length = 0; dispatch(cmd, arg); await until(`/${cmd} says something`, () => messages.length > 0 || null, { ms: 2000 }).catch(() => null); return [...messages]; };
+
+// /boom sends each number it was given, 0 included; the authority holds a power below 0.2 to 0.2, which moves nothing
+const boomArgs = async (arg: string) => { sentReqs.length = 0; dispatch('boom', arg); await until('/boom sends', () => sentReqs.length > 0 || null, { ms: 2000 }).catch(() => null);
+  const a = sentReqs[0]?.args ?? {}; return { power: a.power, radius: a.radius }; };
+const boom0 = await boomArgs('0'), boomBare = await boomArgs(''), boom50 = await boomArgs('5 0');
+check('/boom 0 sends power 0, not the default', boom0.power === 0 && boom0.radius === undefined, JSON.stringify(boom0));
+check('/boom alone sends neither number (the authority uses its defaults)', boomBare.power === undefined && boomBare.radius === undefined, JSON.stringify(boomBare));
+check('/boom 5 0 sends radius 0 too', boom50.power === 5 && boom50.radius === 0, JSON.stringify(boom50));
 
 // #291: requestDebug rejects when no answer came (net.js, history-request-test); /debug says so
 debugAnswer = async () => { throw new Error('debug: no answer within 8 s'); };

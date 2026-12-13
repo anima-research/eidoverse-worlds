@@ -4,7 +4,7 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/native-login-test.ts
 import { generateKeyPairSync, createPublicKey, sign, randomBytes } from "node:crypto";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNativeLogin } from "../../server/native-login.ts";
@@ -66,6 +66,12 @@ console.log("NATIVE LOGIN — the handler");
   await status("approve from a pre-10-17 native session", post("/native/approve", { user_code: limited.user_code }, approveHeaders), 403);
   await status("an oversize start", post("/native/start", { oversize: "x".repeat(2048) }), 413);
   await status("a start from origin null", post("/native/start", {}, { origin: "null" }), 403);
+  // Sec-Fetch-Site decides when sent, as for the socket guard (auth.ts crossSiteUpgrade)
+  browser = { sub: "human:test", name: "Test", scopes: ["worlds:join"], exp: time + 3600_000 }; const fm = await start();
+  await status("approve, Sec-Fetch-Site cross-site with this server's Origin", post("/native/approve", { user_code: fm.user_code }, { ...approveHeaders, "sec-fetch-site": "cross-site" }), 403);
+  await status("approve, Sec-Fetch-Site same-site (a sibling subdomain)", post("/native/approve", { user_code: fm.user_code }, { ...approveHeaders, "sec-fetch-site": "same-site" }), 403);
+  await status("a start with Sec-Fetch-Site none", post("/native/start", {}, { "sec-fetch-site": "none" }), 403);
+  await status("approve, Sec-Fetch-Site same-origin with a proxy's https Origin", post("/native/approve", { user_code: fm.user_code }, { origin: "https://proxied.test", cookie: "browser", "sec-fetch-site": "same-origin" }), 200);
   await status("GET /native/approve", handler(new Request(origin + "/native/approve")), 405);
   const page = await handler(new Request(origin + "/native")); const html = await page.text();
   check("the /native page refuses framing", /frame-ancestors 'none'/.test(page.headers.get("content-security-policy") ?? ""));
@@ -74,6 +80,55 @@ console.log("NATIVE LOGIN — the handler");
   for (let i = 0; i < 30; i++) if ((await post("/native/start")).status === 200) starts++;
   check("30 starts in a minute are served", starts === 30, starts);
   await status("the 31st start", post("/native/start"), 429);
+}
+// An origin that can't be read (auth.ts ownOrigin throws on an HN_NATIVE_ORIGIN or a Host that isn't a URL, as the socket guard
+// catches): a native client still starts and polls, and a browser passes only on Sec-Fetch-Site same-origin (house review #364)
+{
+  const browser: HnSession = { sub: "human:test", name: "Test", scopes: ["worlds:join"], exp: Date.now() + 3600_000 };
+  const handler = createNativeLogin({ origin: () => new URL("not a url").origin, login: "/login", enabled: true,
+    session: (c) => c === "browser" ? browser : null, issue: () => "c".repeat(64) });
+  const post = async (path: string, body: object, headers: Record<string, string> = {}) => {
+    try { return (await handler(new Request("http://unreadable.test" + path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }))).status; }
+    catch (e) { return `threw ${(e as Error).name}`; }
+  };
+  const res = await handler(new Request("http://unreadable.test/native/start", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).catch((e) => e);
+  const q = res instanceof Response ? await res.json() : {};
+  check("an unreadable origin: a native client's start is served (200), not an uncaught error", res instanceof Response && res.status === 200, res instanceof Response ? res.status : String(res));
+  check("...an Origin with no Sec-Fetch-Site is refused: there is no own origin to equal (403)", await post("/native/approve", { user_code: q.user_code }, { origin: "http://unreadable.test", cookie: "browser" }) === 403);
+  check("...and so is Origin null (an unreadable own origin is not the same as an unparseable sent one) (403)", await post("/native/approve", { user_code: q.user_code }, { origin: "null", cookie: "browser" }) === 403);
+  const same = await post("/native/approve", { user_code: q.user_code }, { "sec-fetch-site": "same-origin", cookie: "browser" });
+  check("...a browser on this server's page approves on Sec-Fetch-Site same-origin (200)", same === 200, same);
+  const poll = await post("/native/poll", { device_code: q.device_code });
+  check("...and the native client's poll is served (200)", poll === 200, poll);
+}
+// The Secure guess for a proxy that sends only the client's address applies with no origin stated (main's https default), never
+// over an operator's http HN_NATIVE_ORIGIN (cold read of the bot fix: a plain-http LAN front with HAProxy's option forwardfor)
+{
+  const browser: HnSession = { sub: "human:test", name: "Test", scopes: ["worlds:join"], exp: Date.now() + 3600_000 };
+  const was = process.env.HN_NATIVE_ORIGIN;
+  // origin: as routes pass it (auth.ts ownOrigin's shape: the setting's URL origin, else the request's), or a fixed string
+  const grant = async (conf: string, headers: Record<string, string>, origin: string | ((r: Request) => string) = () => conf ? new URL(conf).origin : "http://127.0.0.1:8940", approve: Record<string, string> = { "sec-fetch-site": "same-origin" }) => {
+    process.env.HN_NATIVE_ORIGIN = conf;
+    const handler = createNativeLogin({ origin, login: "/login", enabled: true,
+      session: (c) => c === "browser" ? browser : null, issue: () => "d".repeat(64) });
+    const post = (path: string, body: object, h: Record<string, string> = {}) =>
+      handler(new Request("http://127.0.0.1:8940" + path, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify(body) }));
+    const q = await (await post("/native/start", {})).json();
+    const ok = (await post("/native/approve", { user_code: q.user_code }, { ...approve, cookie: "browser" })).status;
+    return ok === 200 ? (await post("/native/poll", { device_code: q.device_code }, headers)).headers.get("set-cookie") ?? "" : `approve ${ok}`;
+  };
+  try {
+    const fixture = await grant("", { "x-real-ip": "203.0.113.7" }, "http://127.0.0.1:18996");
+    check("a fixed http origin (the Unreal fixture's) is stated too: an address header doesn't make its cookie Secure", fixture.startsWith("ew_sess=") && !/Secure/.test(fixture), fixture);
+    const ext = await grant("localhost:8940", {}, undefined, { origin: "chrome-extension://abcdefghijklmnop" });
+    check("HN_NATIVE_ORIGIN=localhost:8940 (no scheme: its URL origin is \"null\") is no origin: a chrome-extension:// Origin, also \"null\", can't approve", ext === "approve 403", ext);
+    const typo = await grant("localhost:8940", { "x-real-ip": "203.0.113.7" });
+    check("...and a setting that can't be read is no statement: behind an address-only proxy the native cookie stays Secure", typo.startsWith("ew_sess=") && /; Secure/.test(typo), typo);
+    const xff = await grant("", { "x-forwarded-for": "203.0.113.7" });
+    check("origin unset, a proxy that sends X-Forwarded-For alone: the native cookie is Secure", xff.startsWith("ew_sess=") && /; Secure/.test(xff), xff);
+    const lan = await grant("http://lan.test:8940", { "x-real-ip": "203.0.113.7" });
+    check("HN_NATIVE_ORIGIN=http://… behind a plain-http front that sends X-Real-IP: no Secure, the operator is believed over the guess", lan.startsWith("ew_sess=") && !/Secure/.test(lan), lan);
+  } finally { if (was === undefined) delete process.env.HN_NATIVE_ORIGIN; else process.env.HN_NATIVE_ORIGIN = was; }
 }
 
 // ============================================================ the same flow on a real server (scratch dirs, a free port)
@@ -93,7 +148,7 @@ console.log("NATIVE LOGIN — over a real server's HTTP + WS");
     HOST: "127.0.0.1", PORT: String(port), JOIN_TOKEN: "native-test-door", WORLDS_DIR: join(scratch, "worlds"),
     OPT_DIR: join(scratch, "opt"), RELAY_STATE_DIR: join(scratch, "opt"), SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0",
     HN_SESSIONS_FILE: join(scratch, "sessions.json"), AGENT_TOKENS_PATH: join(scratch, "tokens.json"),
-    HN_ISSUER_KEY: issuer, HN_ISS: "id.test", HN_AUD: "eidoverse", HN_NATIVE_ORIGIN: origin, HN_REQUIRE_LOGIN: "0",   // a local server sets its exact origin (docs/operator/NATIVE-LOGIN.md)
+    HN_ISSUER_KEY: issuer, HN_ISS: "id.test", HN_AUD: "eidoverse", HN_NATIVE_ORIGIN: "", HN_REQUIRE_LOGIN: "0",   // unset, as a self-hoster runs it: the pairing page is this server's own origin, never the public show's
   }, stdout: "ignore", stderr: "pipe" });
   const sockets: WebSocket[] = [];
   const post = (path: string, body: object, headers: Record<string, string> = {}) =>
@@ -123,11 +178,37 @@ console.log("NATIVE LOGIN — over a real server's HTTP + WS");
     const p = await (await post("/native/start", {})).json();
     check("W3a a poll before approval is pending (202)", (await post("/native/poll", { device_code: p.device_code })).status === 202);
     const foreign = await post("/native/approve", { user_code: p.user_code }, { cookie: browser, origin: "https://evil.test" });
-    check("W3b approval from a foreign Origin is refused on the real route ", foreign.status === 403, foreign.status);
+    check("W3b approval from a foreign Origin is refused on the real route (HN_NATIVE_ORIGIN unset)", foreign.status === 403, foreign.status);
+    const show = await post("/native/approve", { user_code: p.user_code }, { cookie: browser, origin: "https://eidoverse.animalabs.ai" });
+    check("W3c ...and so is one from the public show's origin: a self-hosted server's pairing is its own, not someone else's site's", show.status === 403, show.status);
+    const crossSite = await post("/native/approve", { user_code: p.user_code }, { cookie: browser, origin, "sec-fetch-site": "cross-site" });
+    check("W3d Sec-Fetch-Site decides when sent: cross-site is refused even with this server's Origin", crossSite.status === 403, crossSite.status);
+    const startCross = await post("/native/start", {}, { "sec-fetch-site": "same-site", origin: "https://sib.127.0.0.1.test" });
+    check("W3e a browser start from a sibling site is refused (403)", startCross.status === 403, startCross.status);
+    const proxied = await (await post("/native/start", {})).json();
+    const viaProxy = await post("/native/approve", { user_code: proxied.user_code }, { cookie: browser, origin: "https://public.example", "sec-fetch-site": "same-origin" });
+    check("W3f behind a TLS proxy (the browser's Origin is the public https one, the request http): Sec-Fetch-Site same-origin approves (200)", viaProxy.status === 200, viaProxy.status);
+    await pause("the poll interval", 2100);
+    const proxGrant = await post("/native/poll", { device_code: proxied.device_code }, { "x-forwarded-proto": "https" });
+    check("W3g ...and behind it the native cookie is Secure (x-forwarded-proto https, as routes.ts's /auth cookie reads it)", proxGrant.status === 200 && /; Secure/.test(proxGrant.headers.get("set-cookie") ?? ""), proxGrant.headers.get("set-cookie"));
+    // ...so the repository's own TLS front must say so (bot review #364 1): every block that reaches /native or /auth sets it, overwriting a client's
+    const conf = readFileSync(join(ROOT, "deploy/nginx-show.conf"), "utf8"), root = /location \/ \{[^}]*\}/.exec(conf)?.[0] ?? "";
+    check("W3h deploy/nginx-show.conf's `location /` sets X-Forwarded-Proto $scheme (the native and /auth cookies are Secure on the show)", /proxy_set_header X-Forwarded-Proto \$scheme;/.test(root), root);
+    // ...but deploy-vps.sh never installs nginx, so a box set up before W3h's line still sends X-Real-IP alone (bot review #364 c24de41b3 1)
+    const grantVia = async (headers: Record<string, string>) => {
+      const q = await (await post("/native/start", {})).json();
+      await post("/native/approve", { user_code: q.user_code }, { cookie: browser, origin: "https://public.example", "sec-fetch-site": "same-origin" });
+      return (await post("/native/poll", { device_code: q.device_code }, headers)).headers.get("set-cookie") ?? "";
+    };
+    const oldFront = await grantVia({ "x-real-ip": "203.0.113.7" });
+    check("W3i an nginx-show.conf from before X-Forwarded-Proto (X-Real-IP only, HN_NATIVE_ORIGIN unset): the native cookie is still Secure", /; Secure/.test(oldFront), oldFront);
+    const saysHttp = await grantVia({ "x-real-ip": "203.0.113.7", "x-forwarded-proto": "http" });
+    check("W3j ...while a proxy that says http is believed: X-Forwarded-Proto decides when sent", saysHttp.startsWith("ew_sess=") && !/Secure/.test(saysHttp), saysHttp);
     const approved = await post("/native/approve", { user_code: p.user_code }, { cookie: browser, origin });
     check("W3 approval through auth.ts's real session store: 200, and it sets no cookie on the browser", approved.status === 200 && approved.headers.get("set-cookie") === null, approved.status);
     await pause("the poll interval: a poll inside 2 s of the last is a 429", 2100);
     const grant = await post("/native/poll", { device_code: p.device_code }); const native = cookie(grant);
+    check("W4c a plain-http server's native cookie isn't Secure (a cookie jar would drop it over http)", !/Secure/.test(grant.headers.get("set-cookie") ?? ""), grant.headers.get("set-cookie"));
     check("W4 the grant is a session independent of the browser's", grant.status === 200 && !!native && native !== browser, grant.status);
     const replay = await post("/native/poll", { device_code: p.device_code });
     check("W4a a replayed poll is refused (410), the grant is single-use", replay.status === 410, replay.status);

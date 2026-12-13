@@ -49,7 +49,7 @@ const M: any = await import('../../client/lib/realize/models.js');
 const ST: any = await import('../../client/lib/realize/structure.js');
 const S: any = await import('../../client/lib/state.js');
 const { scratchWorld } = await import('../harness/scratchworld.ts');
-const { until } = await import('../gate/wait.ts');
+const { until, tryUntil } = await import('../gate/wait.ts');
 
 const MESH = { shape: 'box', size: [2, 2, 2] };
 // a two-cell room with its north wall, no doorway (structure-collider-test's house, without its door)
@@ -95,6 +95,9 @@ for (const id of ['meshoff', 'meshhulls', 'meshon', 'hiddenload', 'cart']) await
 check('collider {enabled: false}: no collider once it loads', !has('meshoff'));
 check('collider {blocks: ["hulls"]}: no collider once it loads (bodies aren\'t blocked)', !has('meshhulls'));
 check('control: a mesh with no collider component has one', has('meshon'));
+// the factory marks the receiver it is handed so the toolkit's sweeps skip it (shadow-fade SW1): the part must BE that receiver
+{ const calls = stub.preparedMaterials.filter(([, r]: any[]) => r?.userData?.meshPart === true);
+  check('a mesh part enters the material factory as its own material\'s receiver', calls.length >= 3 && calls.every(([m, r]: any[]) => r.material === m && m.name === 'surface'), `${calls.length} of ${stub.preparedMaterials.length} calls`); }
 await promoted('modeloff'); await promoted('modelon');
 check('control: a model with collider {enabled: false} has none once promoted (runPromoteTail\'s check)', !has('modeloff'));
 check('control: a model with no collider component has one once promoted', has('modelon'));
@@ -195,5 +198,69 @@ check('switched off, itself or the thing it hangs under: no boxes and not realiz
 live('delete', { id: 'housedis', component: 'disabled' }); live('delete', { id: 'porch', component: 'disabled' });
 check('…switched back on, both are built again', boxes('housedis').length === 3 && boxes('shed').length === 3, JSON.stringify([C.structureBoxIds('housedis'), C.structureBoxIds('shed')]));
 
+console.log('\nan object with parts (shared/protocol/objects.js): it collides as itself and its parts');
+// a door: an empty object root at its hinge (40, 0, -40) with its 1 x 2 x 0.1 leaf a part 0.5 m along its +X
+const T0 = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
+for (const [id, components, part] of [['door', { transform: T0([40, 0, -40]), openable: { time: 0 } }, false], ['door-leaf', { transform: T0([0.5, 0, 0]), mesh: { shape: 'box', size: [1, 2, 0.1] }, parent: { to: 'door' } }, true]] as const)
+  if (!W.call('create', { id, components, ...(part ? { part: true } : {}) }).ok) throw new Error(`create ${id}`);
+S.applyView(structuredClone(W.view()));
+await until('the door and its leaf realized and mounted', () => { settled(); return stub.entities.get('door') && stub.entities.get('door-leaf')?.userData?.mountedTo === 'door'; });
+const intoLeaf = step(40.5, -40);
+check('a walker stepping into the shut leaf is pushed out', moved(intoLeaf, 40.5, -40), JSON.stringify(intoLeaf));
+const O: any = await import('../../client/lib/realize/openable.js');
+live('use', { id: 'door', action: 'open' });
+O.tickOpenables();
+const intoSwung = step(40, -40.5), intoOld = step(40.5, -40);
+check('opened (a quarter turn about its hinge): a walker where the leaf swung to is pushed out', moved(intoSwung, 40, -40.5), JSON.stringify(intoSwung));
+check('…and where the shut leaf stood is clear', !moved(intoOld, 40.5, -40), JSON.stringify(intoOld));
+// the same empty carrying the same box as an object of its own has no collider, as before: another object riding it isn't its shape
+for (const [id, components, part] of [['rack', { transform: T0([50, 0, -40]) }, false], ['rack-box', { transform: T0([0.5, 0, 0]), mesh: { shape: 'box', size: [1, 2, 0.1] }, parent: { to: 'rack' } }, false],
+  ['gate', { transform: T0([60, 0, -40]) }, false], ['gate-leaf', { transform: T0([0.5, 0, 0]), model: 'eidoverse/assets/models/crate.glb', parent: { to: 'gate' } }, true]] as const)
+  if (!W.call('create', { id, components, ...(part ? { part: true } : {}) }).ok) throw new Error(`create ${id}`);
+S.applyView(structuredClone(W.view()));
+await until('the rack and the gate realized, their children mounted', () => { settled(); return stub.entities.get('rack-box')?.userData?.mountedTo === 'rack' && stub.entities.get('gate-leaf')?.userData?.mountedTo === 'gate'; });
+check('control: an empty carrying an object of its own has no collider, nor does the object it carries', !has('rack') && !has('rack-box'));
+await until('the gate\'s leaf model promoted', () => { settled(); return stub.entities.get('gate-leaf')?.userData?.lib && M.promoteTailPending() === 0; });
+check('a part whose model loads after it mounted: its object collides once the model is in', has('gate') && moved(step(60.5, -40), 60.5, -40), JSON.stringify([has('gate'), step(60.5, -40)]));
+live('set', { id: 'door-leaf', component: 'object-root', value: {} });
+await until('the leaf is no longer a part', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part !== true; });
+check('a root put on a part makes it an object of its own riding the door: the door (an empty now with no parts) has no collider, and the leaf rides it as the rack\'s box does', !has('door') && !has('door-leaf') && stub.entities.get('door-leaf')?.userData?.mountedTo === 'door',
+  JSON.stringify([has('door'), has('door-leaf')]));
+live('delete', { id: 'door-leaf', component: 'object-root' });
+await until('the leaf is a part again, and the door collides as it', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part === true && has('door'); });
+// a part rescaled inside its object: the object's collider grows with it (models.js refreshModel → refitThingOf)
+live('set', { id: 'door-leaf', component: 'transform', value: { pos: [0.5, 0, 0], q: [0, 0, 0, 1], scale: [3, 1, 1] } });
+await until('the leaf rescaled', () => { settled(); return Math.abs((stub.entities.get('door-leaf')?.scale?.x ?? 1) - 3) < 1e-6; });
+const wide = step(40, -41.4);
+check('a part rescaled three times as wide: its object (the open door) collides where the wider part now reaches', moved(wide, 40, -41.4), JSON.stringify(wide));
+live('set', { id: 'door-leaf', component: 'transform', value: { pos: [0.5, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+// a part switched off: its object no longer collides where it stood (models.js retire → refitThingOf)
+live('set', { id: 'door-leaf', component: 'disabled', value: true });
+await until('the leaf retired', () => { settled(); return !stub.entities.get('door-leaf'); });
+check('a part switched off: its object (an empty now with no parts) has no collider where it stood', !has('door') && !moved(step(40.5, -40), 40.5, -40), JSON.stringify([has('door'), step(40.5, -40)]));
+live('delete', { id: 'door-leaf', component: 'disabled' });
+await until('the leaf back, a part again', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part === true && has('door'); });
+// a socket given to a mounted part, then taken away: a socket is never a part (objects.js), so the leaf stops being the
+// door's and the door stops colliding as it; with the socket gone it is a part again (models.js onComp → rootChanged)
+live('set', { id: 'door-leaf', component: 'socket', value: { name: 'leaf' } });
+const sockOn = !!await tryUntil('the leaf is no part, and the door no longer collides as it', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part !== true && !has('door'); }, { ms: 3000 });
+live('delete', { id: 'door-leaf', component: 'socket' });
+const sockOff = !!await tryUntil('the leaf a part again, and the door collides as it', () => { settled(); return stub.entities.get('door-leaf')?.userData?.part === true && has('door'); }, { ms: 3000 });
+check('SK4 a socket given to a mounted part makes it no part, and its object no longer collides as it; the socket taken off, it is a part again and its object collides as it', sockOn && sockOff,
+  JSON.stringify([sockOn, sockOff, stub.entities.get('door-leaf')?.userData?.part, has('door')]));
+// an object with parts set down off what carried it collides on its own (models.js execDismount → fitThing)
+for (const [id, components, part] of [['plinth', { transform: T0([70, 0, -40]), mesh: { shape: 'box', size: [0.5, 0.5, 0.5] } }, false], ['lamp', { transform: T0([0, 0.5, 0]), parent: { to: 'plinth' } }, false],
+  ['lamp-body', { transform: T0([0, 0, 0]), mesh: { shape: 'box', size: [0.3, 1, 0.3] }, parent: { to: 'lamp' } }, true]] as const)
+  if (!W.call('create', { id, components, ...(part ? { part: true } : {}) }).ok) throw new Error(`create ${id}`);
+S.applyView(structuredClone(W.view()));
+await until('the lamp and its body mounted', () => { settled(); return stub.entities.get('lamp-body')?.userData?.part === true && stub.entities.get('lamp')?.userData?.mountedTo === 'plinth'; });
+live('delete', { id: 'lamp', component: 'parent' });
+await until('the lamp stepped off the plinth', () => { settled(); return !stub.entities.get('lamp')?.userData?.mountedTo; });
+live('set', { id: 'lamp', component: 'transform', value: T0([72, 0, -40]) });
+await until('the lamp set down at 72', () => { settled(); return Math.abs((stub.entities.get('lamp')?.position?.x ?? 0) - 72) < 1e-6; });
+check('an empty object with a part, set down off what carried it, collides as its part', has('lamp') && moved(step(72, -40), 72, -40), JSON.stringify([has('lamp'), step(72, -40)]));
+live('delete', { id: 'door-leaf', component: 'parent' });
+await until('the leaf stepped off', () => !stub.entities.get('door-leaf')?.userData?.mountedTo);
+check('a part leaving its object: the empty it left has no collider, and the leaf collides on its own', !has('door') && has('door-leaf'), JSON.stringify([has('door'), has('door-leaf')]));
 rmSync(SCRATCH, { recursive: true, force: true });
 done();

@@ -1,10 +1,3 @@
-// grass_quality — the resident's local meadow budget, DOM-free (unit-tested
-// in test/client/grass-quality-test.ts).
-//
-// Two dials own the meadow's draw cost: the CAP is the resident's chosen ceiling (full/medium/low/off, persisted per
-// browser); the SHED is the frame governor's session-only dial. The field draws min(cap, shed). Neither is ever a
-// verb: the field itself is world state; how many blades THIS machine fills pixels with is not.
-
 export const GRASS_QUALITY = ['full', 'medium', 'low', 'off'];
 export const QUALITY_DENSITY = { full: 1, medium: 0.6, low: 0.35, off: 0 };
 
@@ -23,7 +16,6 @@ export function makeGrassQuality(store) {
     get shed() { return shed; },
     /** the resident's cap as a density factor */
     get cap() { return QUALITY_DENSITY[quality]; },
-    /** what the field should actually draw */
     effective() { return Math.min(QUALITY_DENSITY[quality], shed); },
     /** choose a level; unknown names are refused, the current level stands */
     setQuality(q) {

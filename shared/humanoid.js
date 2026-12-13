@@ -1,8 +1,3 @@
-// humanoid — the VRM humanoid bone vocabulary, and what counts as a well-formed pose over it.
-//
-// One vocabulary, one validator: where a pose is validated (mcpl's pose tool), a typo'd bone name or a malformed
-// quaternion is reported, never taken silently. The browser console's EW.pose does not validate. The bone list is VRM 1.0's (three-vrm normalizes VRM0 rigs onto these names).
-
 /** Bones every humanoid rig has. */
 export const REQUIRED_BONES = [
   'hips', 'spine', 'chest', 'neck', 'head',
@@ -41,8 +36,6 @@ export const FINGER_BONES = (() => {
 export const HUMANOID_BONES = [...REQUIRED_BONES, ...OPTIONAL_BONES, ...FINGER_BONES];
 const HUMANOID_SET = new Set(HUMANOID_BONES);
 
-/** Genuine synonyms from other rig conventions (Mixamo, Rigify, VRChat), kept short on purpose: anything not here gets
- *  a suggestion instead of a silent remap. */
 const ALIASES = {
   leftarm: 'leftUpperArm', rightarm: 'rightUpperArm',
   leftforearm: 'leftLowerArm', rightforearm: 'rightLowerArm',
@@ -55,7 +48,6 @@ const ALIASES = {
   pelvis: 'hips', root: 'hips', torso: 'chest', spine1: 'chest', spine2: 'upperChest',
 };
 
-/** Folded key → bone: the aliases, then every bone by its lowercase name (a bone wins a clash). A Map, so no inherited name is a key. */
 const BY_KEY = new Map(Object.entries(ALIASES));
 for (const b of HUMANOID_BONES) BY_KEY.set(b.toLowerCase(), b);
 
@@ -67,7 +59,6 @@ export function canonicalBone(name) {
   return BY_KEY.get(key) ?? null;
 }
 
-/** Levenshtein, bounded (99 when the lengths differ by more than 4). */
 function distance(a, b) {
   const m = a.length, n = b.length;
   if (Math.abs(m - n) > 4) return 99;
@@ -108,7 +99,6 @@ export function normalizeQuat(v) {
   if (!n.every(Number.isFinite)) return { why: 'has a non-finite component' };
   const len = Math.hypot(n[0], n[1], n[2], n[3]);
   if (len < EPS) return { why: 'zero length — a quaternion needs a direction' };
-  // always normalize; only report it when the input was off unit by more than hand-written rounding
   const off = Math.abs(len - 1);
   return { q: off <= 1e-9 ? n : n.map((c) => c / len), renormalized: off > 1e-2 };
 }
@@ -193,7 +183,6 @@ export function normalizePoseValue(v) {
   return { value: 't' in out || 's' in out ? out : out.q, renormalized };
 }
 
-/** The closest name in a list, for a "did you mean" over a rig's own bones. */
 function nearest(name, names) {
   const key = String(name).toLowerCase();
   let best = null, bestD = 4;
@@ -260,9 +249,9 @@ export function validatePose(bones, opts = {}) {
           ...((near ?? suggest) ? { suggest: near ?? suggest } : {}) });
         continue;
       }
-      name = raw; isCustom = true; isUnchecked = true;   // no rig to check against
+      name = raw; isCustom = true; isUnchecked = true;
     }
-    if (v === null) {                  // release this bone (a merge — shared/humanoid.js mergePose)
+    if (v === null) {
       if (Object.hasOwn(out.pose, name)) { out.rejected.push({ name: raw, why: `also names ${name}, already set here — one bone, one value` }); continue; }
       if (name !== raw) out.renamed.push({ from: raw, to: name });
       setOwn(out.pose, name, null); out.released.push(name);
@@ -271,7 +260,6 @@ export function validatePose(bones, opts = {}) {
     const pv = normalizePoseValue(v);
     if (pv.why) { out.rejected.push({ name: raw, why: pv.why }); continue; }
     if (!isCustom && known && !known.has(name)) { out.absent.push(name); continue; }
-    // two written names can fold to one bone ("leftElbow", "LeftLowerArm"): keep the first, name the clash
     if (Object.hasOwn(out.pose, name)) {
       out.rejected.push({ name: raw, why: `also names ${name}, already set here — one bone, one value` });
       continue;
@@ -289,7 +277,6 @@ export function validatePose(bones, opts = {}) {
 /** One line an agent can read back and act on; empty when the pose was taken exactly as written. */
 export function poseReport(v) {
   const bits = [];
-  // accepts validatePose's or validateTracks' result (the latter has no `renormalized`)
   const renamed = v?.renamed ?? [], renormalized = v?.renormalized ?? [];
   const absent = v?.absent ?? [], rejected = v?.rejected ?? [];
   if (renamed.length) bits.push(`read ${renamed.map((r) => `${r.from}→${r.to}`).join(', ')}`);

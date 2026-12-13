@@ -5,21 +5,11 @@
 // Only the BROWSER SURFACE is stubbed — navigator.mediaDevices and the minimum
 // WebAudio the synth path touches. The decision logic under test is the real
 // one, so reverting the micWanted fix in voicesource.js makes this go red.
-// voicesource.js takes `report` from base.js (once from core.js, which builds a canvas at module scope; the core.js
-// mock below is left from then) — a real import still wants a real DOM. happy-dom is already the repo's pattern for
-// this (test/client/tts-fault-test.ts, test/client/chat-log-test.ts).
+// voicesource.js takes `report` from base.js — a real import still wants a real DOM. happy-dom is already the repo's
+// pattern for this (test/client/tts-fault-test.ts, test/client/chat-log-test.ts).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { mock } from "bun:test";
 import { suite } from "../gate/suite.ts";
 GlobalRegistrator.register({ url: "http://localhost/?world=test&name=probe" });
-
-// Left from when voicesource.js took `report` from core.js (which constructs a
-// THREE.WebGPURenderer at module scope): it imports base.js now. Only a module
-// is mocked, never the logic: the decision code below is the shipped code.
-mock.module('../../client/lib/core.js', () => ({
-  report: (...a) => console.error('[report]', ...a),
-  bus: { on() {}, emit() {} },
-}));
 
 let gumCalls = 0, gumBehaviour = 'ok';
 Object.defineProperty(globalThis.navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => {

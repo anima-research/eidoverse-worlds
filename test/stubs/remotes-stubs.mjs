@@ -50,7 +50,8 @@ export const socketsOn = () => [];
 export const parentIdOf = () => null;
 
 // chat / ui / boot / fp_view
-export const logChat = () => {};
+export const chatLines = [];   // what net.js handed the chat: [who, text, kind, opts]
+export const logChat = (...a) => { chatLines.push(a); };
 export const noteTyping = () => {};
 export const noteHistoryContext = () => {};
 export const resyncCalls = [];   // chat-resync-wire-test reads what net.js asked for

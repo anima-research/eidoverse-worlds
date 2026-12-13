@@ -8,7 +8,7 @@ plugin({ name: 'landmark-core', setup(b) { stubResolve(b, /^(\.\.?\/)+core\.js$/
 const { THREE } = await import('../stubs/core-stub.mjs');
 const { deriveLandmarks, derivePalmAnchor, landmarkWorld } = await import('../../client/lib/avatar/landmarks.js');
 const { measureChain, solveChain } = await import('../../client/lib/avatar/reachbone.js');
-const { rigs, libraryRigs, makeAvatar } = await import('../../tools/assets/rig-load.mjs');
+const { suiteRigs, makeAvatar } = await import('../../tools/assets/rig-load.mjs');
 
 const P = Object.fromEntries(Object.entries({ hips: [0, 1, 0], spine: [0, 1.2, 0],
   chest: [0, 1.4, 0], head: [0, 1.7, 0], leftUpperArm: [.2, 1.4, 0],
@@ -110,8 +110,7 @@ function avatar() {
   assert.ok(!pointsUpTo('familiar').includes('eye_l'), 'eyes retain intimate tier');
 }
 let tested = 0, worst = 0;
-const good = [...rigs(), ...libraryRigs()].filter((r: any) => !r.err);
-assert.ok(good.length >= 18, 'include the library rigs');
+const good = suiteRigs(), reached = new Set<string>();   // rig/side pairs with an unbounded palm-down reach
 for (const rig of good) for (const side of ['left', 'right']) for (const normal of [[0, -1, 0], [0, 0, -1]]) {
   const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
   const chain: any = measureChain(av, side + 'Hand');
@@ -133,8 +132,9 @@ for (const rig of good) for (const side of ['left', 'right']) for (const normal 
   const gap = actual.distanceTo(target);
   assert.ok(Math.abs(gap - out.res.gap) < 1e-6, `${rig.name}/${side}: reported gap follows actual palm`);
   assert.ok(gap <= Math.hypot(...chain.palmOffset) * 1.3 + 1e-6, 'difficult orientations never worsen the initial palm gap');
-  if (normal[1] === -1 && !out.res.bound.length) { worst = Math.max(worst, gap); tested++; }
+  if (normal[1] === -1 && !out.res.bound.length) { worst = Math.max(worst, gap); tested++; reached.add(`${rig.name}/${side}`); }
 }
-assert.ok(tested > 15);
+const missed = good.flatMap((r: any) => ['left', 'right'].map((side) => `${r.name}/${side}`)).filter((k: string) => !reached.has(k));
+assert.ok(!missed.length, `every rig reaches palm-down, unbounded, with both hands; not ${missed.join(', ')}`);
 assert.ok(worst < .005, `palm should land within 5mm, worst ${worst}`);
 console.log(`Landmark regressions passed; ${tested} unbounded palm reaches across ${good.length} rigs, worst ${(worst * 1000).toFixed(2)}mm.`);

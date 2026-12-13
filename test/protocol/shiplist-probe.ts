@@ -1,6 +1,6 @@
 // test/protocol/shiplist-probe.ts — the ship list's group A in a real browser (one headless Chromium against a scratch
 // sequencer, test/harness/harness.ts scratchBench; test:protocol runs it under the house guards, like client-check):
-//   D   a desktop visitor's door: the hint bar offers "E open “Gate”" within reach; E opens it through the authority (one
+//   D   a desktop viewer's door: the hint bar offers "E open “Gate”" within reach; E opens it through the authority (one
 //       use act); the page draws it swinging (it turns about its hinge over its time, then rests open); E again
 //       offers "close" and closes it
 //   F   a refusal reads in a person's words (no code, no tool syntax, the thing by its label), the authority's whole answer
@@ -8,7 +8,7 @@
 //   W   a write the authority warns about (it floats) shows the warning to the person, by label
 //   V   in a headset (renderer.xr presenting, emulated), a moderator's warning rides the XR quad, not the DOM card
 //   E   the editor: the Inspector's Openable card (its rows; a hinge button writes the pivot), and Add Component finds
-//       Openable by 'door' and adding it writes its state and open action (a visitor opening one is D's)
+//       Openable by 'door' and adding it writes its state and open action (someone opening one is D's)
 //   …and some thirty more stages, most from R's gym reports (WB, VP, VA, CU, FL, HP, HT, …, NP): each stage's own comment
 //   says what it holds. STAGES=HT,HP runs a subset.
 // @ts-nocheck
@@ -23,7 +23,7 @@ process.env.TRUST_NAMES = "1";
 const CRATE = "eidoverse/assets/models/crate_large_blue.glb";
 let worldsDir = "";
 import { pagedEval } from "../harness/idalias.ts";
-import { pageWaiter, tryUntil } from "../gate/wait.ts";
+import { pageWaiter, tryUntil, pause } from "../gate/wait.ts";
 // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); every page answer brings the
 // minted ids back (NODE), and N(name) reads a scene name as its id for the node-side checks
 const NAMES = ["mta", "mtb", "prbox0", "prbox1", "prbox2", "acbox", "anchor", "atbox", "box1", "clbox", "cloud", "ctbox", "cuball", "gate", "getool", "hdsign", "hpball", "htcrate", "hysign", "nhball", "nlbox", "pobase", "potop", "rbbtn", "rbtgt", "slcrate", "slfloor", "sthigh", "stlow", "syb", "syorb", "wbcrate", "wgcrate", "sba", "sbb", "crate-2", "crate-3"];
@@ -48,17 +48,57 @@ const waitFor = pageWaiter(evalJson);
 // a model's entity slot is null until its GLB lands; on a software renderer that can take far longer than 8 s. Wait long,
 // then fail BY NAME (a stage that reads on past a timed-out wait dies later as "Cannot read properties of null").
 const needModel = async (expr: string, what: string) => { if (!(await waitFor(expr, 45000))) throw new Error(`setup: ${what} never loaded in 45 s (its GLB never landed: a slow renderer?)`); };
-const waitDisk = async (pred: () => boolean, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (pred()) return true; await sleep(100); } return false; };
+const waitDisk = async (pred: () => boolean, ms = 8000) => (await tryUntil("the disk", pred, { ms, step: 100 })) !== undefined;
+// A row can read a value before it is ready, in two ways. Each way has one helper below. Both were seen on macOS CI
+// on 11-30, in rows D6, FC1b and CB8.
+// - Frames. Some things move only when the page draws a frame: a gate's swing, a pose easing in, the camera gliding, a
+//   thing carried or set down, a panel's repaint. A loaded runner can go seconds without drawing (CI logged gaps of
+//   2.6 s and 11 s). So a wait before reading one of these counts drawn time, not wall time. Each frame adds what
+//   frameloop.js adds to its own clock: the time since the last frame, at most 100 ms, and nothing after a gap of over
+//   2 s. drawnFor(ms) waits until the page has drawn for ms, and never less than ms of wall time, so it is never shorter
+//   than the sleep it replaced. untilDrawn(what, probe, ms) polls probe until it holds, or until the page has drawn for
+//   ms. If the page stops drawing, drawnFor gives up after ms plus 20 s of wall time, and untilDrawn after ms plus 30 s.
+// - A stale page. waitDisk reads world.jsonl, and the page's replica gets each entry a little later. A page act sent
+//   in between carries an old expect, so the authority refuses it with `changed`, as it should.
+//   caughtUp() waits until the replica has every entry that is on disk now. Call it after a disk wait, before a page act.
+const drawnFor = async (ms: number) => { if (!(await evalJson(`__drawnFor(${ms})`))) console.log(`  [shiplist-probe] The page drew almost no frames for ${ms / 1000 + 20} s. Until it draws normally again, the waits count wall time instead of drawn time.`); };
+const untilDrawn = async (what: string, probe: () => any, ms: number) => {
+  const [d0, t0] = await evalJson(`[__drawnMs, performance.now()]`); let v: any;
+  await tryUntil(what, async () => (v = await probe()) || evalJson(`__drawnMs - ${d0} >= ${ms} && performance.now() - ${t0} >= ${ms}`), { ms: ms + 30000, step: 200 });
+  return v || undefined;
+};
+const caughtUp = async (before: string) => {
+  const last = entries().length - 1;
+  if (!(await waitFor(`import('/lib/net.js').then((m) => m.replica.seq >= ${last})`, 8000))) console.log(`  [shiplist-probe] ${before} waited 8 s for the page to catch up with the disk, and it still hadn't.`);
+};
+// A thing put down, thrown or punted lands over frames. It is at rest once the authority's sim no longer moves it, the page
+// shows it resting (or no longer simulates it), the page has finished drawing it down, I don't hold it, and no act on it is
+// waiting for its answer.
+const atRest = async (id: string, what: string) => {
+  if (!(await waitFor(`Promise.all([import('/lib/net.js'), import('/lib/thingphysics.js')]).then(([n, t]) => { const shown = t.physicsApi.shown()?.bodies?.['${id}']; return !n.replica.sim?.sim?.bodies?.['${id}'] && (!shown || shown.resting) && !t.physicsApi.settling().includes('${id}') && !t.physicsApi.mine().includes('${id}') && !('${id}' in t.physicsApi.pending()); })`, 15000)))
+    throw new Error(`${what} was not at rest after 15 seconds.`);
+};
+const holding = (id: string) => waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine().includes('${id}'))`, 4000);
 const key = (code: string) => evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true })), true`);
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
 const hint = `(document.getElementById('hintbar')?.textContent ?? '')`;
 
 try {
+  // The drawn clock, for drawnFor (above). If one wait gives up because the page has stopped drawing, later waits count
+  // wall time until the page has drawn normally for 200 ms again. Otherwise each would take 20 s longer. One page
+  // evaluate may hold several waits, and CDP gives an evaluate only 60 s.
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__drawnMs = 0; window.__undrawn = false;
+    { let last = performance.now(), steady = 0; const f = (t) => { const d = t - last; last = t; window.__drawnMs += d < 0 || d > 2000 ? 0 : Math.min(100, d); steady = d >= 0 && d <= 100 ? steady + d : 0; if (steady >= 200) window.__undrawn = false; requestAnimationFrame(f); }; requestAnimationFrame(f); }
+    window.__drawnFor = (ms) => new Promise((res) => { const d0 = window.__drawnMs, t0 = performance.now(); const tick = () => { const wall = performance.now() - t0;
+      if (wall >= ms && (window.__drawnMs - d0 >= ms || window.__undrawn)) return res(true);
+      if (wall >= ms + 20000) { window.__undrawn = true; return res(false); }
+      setTimeout(tick, 16); }; tick(); });` });
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
     window.__refused = []; window.__warned = []; window.__phys = [];
     import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('edit-warned', (e) => __warned.push(e)); m.bus.on('thingphysics-refused', (e) => __phys.push({ verb: e.verb, code: e.refused?.code })); });` });
   await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
-  let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
+  const sections = async () => (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0;
+  const secs = (await tryUntil("the client's sections", async () => { const n = await sections(); return n >= 4 ? n : null; }, { ms: 80000, step: 500 })) ?? await sections();
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
   if (secs < 4) await die(1, "the page never booted");
   await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
@@ -68,7 +108,7 @@ try {
 // later stages read what earlier ones made (D's gate, F's box1, CU's cuball for FL); a STAGES= subset must list them itself
   const ONLY = process.env.STAGES ? new Set(process.env.STAGES.split(",")) : null;   // STAGES=HT,HP runs just those (a quick look; the suite runs all)
   const stage = async (id: string, fn: () => Promise<void>) => { if (ONLY && !ONLY.has(id)) return; try { await fn(); } catch (e) { check(`${id} (the stage threw)`, false, String(e?.message ?? e)); } };
-  // ---- D: the authority, as a desktop visitor meets it ----
+  // ---- D: the authority, as a desktop viewer meets it ----
   const me = await evalJson(`import('/lib/player/controller.js').then((m) => m.myState.pos.toArray())`);
   const at = [me[0] + 1.2, me[2]];
   await stage("D", async () => {
@@ -101,7 +141,9 @@ try {
     rest = samp.find(([, f, to]) => to === 1 && f === 1);
     drawnMid = moving.filter(([, , , a]) => a > 0.08 && a < Math.PI / 2 - 0.08).length;
     framesInSwing = first ? samp.filter(([t]) => t >= first[0] && t <= first[0] + 1200).length : null;
-    why = !first ? "the tween never started" : framesInSwing! < 3 ? `starved: only ${framesInSwing} frame(s) drawn in the 1.2 s after E — the swing could not be seen` : drawnMid < 3 ? "frames were drawn but the gate wasn't drawn part-way" : "";
+    const q = rest && first ? (rest[0] - first[0]) / 4 : 0, midFrames = rest && first ? samp.filter(([t]) => t > first[0] + q && t < rest[0] - q).length : 0;
+    why = !first ? "the tween never started" : framesInSwing! < 3 ? `starved: only ${framesInSwing} frame(s) drawn in the 1.2 s after E — the swing could not be seen`
+      : rest && rest[0] - first[0] >= 600 && midFrames < 5 ? `starved: the swing took ${rest[0] - first[0]} ms but only ${midFrames} frame(s) were drawn in its middle half` : drawnMid < 3 ? "frames were drawn but the gate wasn't drawn part-way" : "";
     if (!why.startsWith("starved") || tries >= 3) break;
     console.log(`  [shiplist-probe] D3 try ${tries} inconclusive (${why}); closing the gate and swinging it again`);
     await key("KeyE");
@@ -114,7 +156,9 @@ try {
   check("D4 open, the hint says close", await waitFor(`/E\\s*close\\s*“Gate”/.test(${hint})`, 4000), await evalJson(hint));
   await key("KeyE");
   check("D5 E closes it", await waitDisk(() => disk().entities[N("gate")]?.c.openable?.open === false));
-  await sleep(1600);
+  // The gate's close is drawn frame by frame. Wait until a frame has drawn the gate fully shut (openableState, as D3
+  // uses), then read its rotation.
+  await untilDrawn("a frame draws the gate shut", () => evalJson(`import('/lib/realize/openable.js').then((o) => { const s = o.openableState('gate'); return s?.to === 0 && !s.drawn; })`), 3000);
   const q2 = await evalJson(`import('/lib/world.js').then((m) => m.entities.get('gate').quaternion.toArray())`);
   check("D6 …and it's drawn shut again where it stood", Math.abs(Math.abs(q0[0] * q2[0] + q0[1] * q2[1] + q0[2] * q2[2] + q0[3] * q2[3]) - 1) < 1e-4, { q0, q2 });
 
@@ -132,7 +176,7 @@ try {
   check("WB0 the edge is drawn: a fence at exactly this world's bounds", Array.isArray(fence) && fence[0]?.[0] === edge && fence[1]?.[0] === 60, fenceAll);
   const r = await page(`const c = await import('/lib/player/controller.js'), n = await import('/lib/net.js'), t = await import('/lib/thingphysics.js');
     let why = await c.walkTo(${me0[0] - 12}, ${me0[1]}, { ms: 6000 }); if (c.myState.pos.x > ${edge} + 0.6) why = await c.walkTo(${me0[0] - 12}, ${me0[1]}, { ms: 6000 }); /* a slow runner's stall reads as stuck short of the edge (macOS 40956937323): keep walking, as a person keeps the key held */ await new Promise((z) => setTimeout(z, 800));
-    const mk = await n.sendRequest('create', { id: 'wbcrate', model: '${CRATE}', components: { label: 'Edge crate', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'member' }, transform: { pos: [c.myState.pos.x + 0.6, 0, c.myState.pos.z], scale: 0.25 } } });
+    const mk = await n.sendRequest('create', { id: 'wbcrate', model: '${CRATE}', components: { label: 'Edge crate', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'basic' }, transform: { pos: [c.myState.pos.x + 0.6, 0, c.myState.pos.z], scale: 0.25 } } });
     await new Promise((z) => setTimeout(z, 1500)); const g = await t.physicsApi.grab('wbcrate'); await new Promise((z) => setTimeout(z, 800));
     const p = await t.physicsApi.put('wbcrate');
     return { why, x: +c.myState.pos.x.toFixed(3), made: !!mk?.ok, grab: g?.ok ?? g?.refused?.code ?? null, put: p?.ok ? true : (p?.refused?.reason ?? p?.why ?? JSON.stringify(p)?.slice(0, 200) ?? null) };`);
@@ -174,6 +218,7 @@ try {
   check("V1 in a headset, a moderator's warning rides the XR quad (title and reason), with its button", await waitFor(`import('/lib/xr/xrask.js').then((m) => { const s = m.xrAskState(); return !!s && /^From a moderator of world ‹.+›, not from Eidoverse$/.test(s.title) && /Mod Rowan warned you: please keep the music down/.test(s.body) && s.choices.includes('ok'); })`, 4000),
     await evalJson(`import('/lib/xr/xrask.js').then((m) => m.xrAskState())`));
   check("V2 …and not the DOM card nobody could see", !(await evalJson(`!!document.querySelector('#confirm-center') && getComputedStyle(document.querySelector('#confirm-center')).display !== 'none' && /warned you/.test(document.querySelector('#confirm-center').textContent)`)));
+  await waitFor(`import('/lib/xr/xrask.js').then((m) => m.xrAskState()?.live === true)`, 4000);   // a press counts once the question can be answered (xrask.js, ARM_MS)
   await page(`const m = await import('/lib/xr/xrask.js'); m.xrAnswer('ok'); const c = await import('/lib/core.js'); delete c.renderer.xr.isPresenting; return true;`);
   check("V3 OK answers it", await evalJson(`import('/lib/xr/xrask.js').then((m) => m.xrAskState() === null)`));
   });
@@ -223,7 +268,10 @@ try {
   check("E1 the Inspector shows an Openable card with its rows (open, door locked, opens by, turns, hinge axis, takes)", await waitFor(`(() => { const c = ${card}; if (!c) return false; const L = [...c.querySelectorAll('.sp-label')].map((l) => l.textContent); return ['open', 'door locked', 'opens by', 'turns', 'hinge axis', 'takes'].every((x) => L.includes(x)); })()`, 6000),
     { rows: await evalJson(`[...(${card}?.querySelectorAll('.sp-label') ?? [])].map((l) => l.textContent)`), groups: await evalJson(`[...(${insp}?.querySelectorAll('.sp-group') ?? [])].map((g) => g.textContent.slice(0, 60))`), sel: await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`) });
   const clicked = await evalJson(cardBtn("/hinge on its right edge/"));
-  check("E2 'hinge on its right edge' puts its pivot on the +x edge of its box (one act)", clicked && await waitDisk(() => (disk().entities[N("gate")]?.c.pivot?.pos?.[0] ?? -1) > 0.2), { clicked, pivot: disk().entities[N("gate")]?.c.pivot });
+  // since the object root (shared/protocol/objects.js originPlan): the gate's origin moves to that edge, its model a part
+  const gateBody = () => Object.values(disk().entities).find((e: any) => e.c.parent?.to === N("gate") && e.c["object-root"] === undefined) as any;
+  check("E2 'hinge on its right edge' moves its origin to the +x edge of its box (one act): its model is a part on its -x side", clicked && await waitDisk(() => !disk().entities[N("gate")]?.c.pivot && (gateBody()?.c.transform?.pos?.[0] ?? 1) < -0.2),
+    { clicked, gate: disk().entities[N("gate")]?.c.transform, body: gateBody()?.c.transform });
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('box1'); return true;`);
   await waitFor(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === 'box1')`);
   await waitFor(`![...${insp}.querySelectorAll('.sp-group')].some((g) => /Openable/.test(g.textContent))`); // the Inspector has left the gate (box1 has no Openable yet)
@@ -272,26 +320,26 @@ try {
   // VA2 left me standing inside a crate with my body refused: step well clear and let it arrive
   await page(`const c = await import('/lib/player/controller.js'); c.myState.pos.x += 6; c.myState.pos.z += 6; const b = await import('/lib/base.js'); b.bus.emit('cut-adopted'); return true;`);
   check("(setup) my body arrives clear of the crate", await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body().arrived)`, 8000), await evalJson(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body())`));
-  await sleep(800);
+  await drawnFor(800);   // the camera glides after my body on frames
   // 1 m ahead of me along the camera's heading, so it is in reach AND in view
   const here = await page(`const c = await import('/lib/player/controller.js'), k = await import('/lib/core.js'); const d = k.camera.getWorldDirection(new k.THREE.Vector3()); const h = Math.hypot(d.x, d.z) || 1; return [c.myState.pos.x + d.x / h, c.myState.pos.z + d.z / h];`);
-  const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'cuball', model: '${CRATE}', components: { label: 'Clicker', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'member' }, transform: { pos: [${here[0]}, 0, ${here[1]}], scale: 0.3 } } });`);
+  const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'cuball', model: '${CRATE}', components: { label: 'Clicker', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'basic' }, transform: { pos: [${here[0]}, 0, ${here[1]}], scale: 0.3 } } });`);
   check("(setup) a small crate I may pick up, within reach", made?.ok, made);
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('cuball'))`, 'cuball');
-  await sleep(600);
+  await drawnFor(600);
   // where it is on screen, and a real press there (down and up on the canvas, no travel)
-  const click = (button: number, dx = 0) => page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'), T = c.THREE;
+  const click = (button: number, dx = 0, press = true) => page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'), T = c.THREE;
     const o = w.entities.get('cuball'); o.updateWorldMatrix(true, true); const b = new T.Box3().setFromObject(o), p = b.getCenter(new T.Vector3()).project(c.camera);
     const r = c.canvas.getBoundingClientRect(); let x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
     // the bench has other usable things about (a gate): take a pixel near its centre where IT is what the pointer is on
     const cu = await import('/lib/player/clickuse.js'); let found = cu.thingAt(x, y) === 'cuball';
     for (let k = 1; k <= 12 && !found; k++) for (const [ax, ay] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { const xx = x + ax * k * 6, yy = y + ay * k * 6; if (cu.thingAt(xx, yy) === 'cuball') { x = xx; y = yy; found = true; break; } }
     const ev = (t, xx) => new MouseEvent(t, { bubbles: true, cancelable: true, button: ${button}, buttons: 0, clientX: xx, clientY: y });
-    c.canvas.dispatchEvent(ev('mousedown', x)); c.canvas.dispatchEvent(ev('mouseup', x + ${dx}));
+    if (${press}) { c.canvas.dispatchEvent(ev('mousedown', x)); c.canvas.dispatchEvent(ev('mouseup', x + ${dx})); }
     return { x, y, onScreen: found };`);
   const holds = () => evalJson(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine())`);
   const at0 = await click(0, 60);
-  await sleep(700);
+  await pause("A drag must not pick the crate up. This pause lasts as long as a pickup takes to show.", 700);
   check("CU1 a press that travels 60 px is a drag (the camera's), not a click: nothing is picked up", at0?.onScreen && !(await holds())?.includes(N("cuball")), { at0, holds: await holds() });
   await click(2);
   const menu = await waitFor(`!!document.querySelector('.sp-ctx')`, 2000), items = await evalJson(`[...document.querySelectorAll('.sp-ctx-item')].map((b) => b.textContent)`);
@@ -299,12 +347,10 @@ try {
   await evalJson(`(document.querySelector('.sp-ctx-item')?.click(), true)`);
   check("CU3 …and choosing 'pick up' there picks it up", await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine().includes('cuball'))`, 4000), { holds: await holds(), said: await evalJson(`__phys.slice(-2)`) });
   await page(`const m = await import('/lib/thingphysics.js'); await m.physicsApi.put('cuball'); return true;`);
-  await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000);
-  await sleep(1200);
+  await atRest("cuball", "CU3's crate");
   await click(0);
   check("CU4 left-click on it is its primary use: I hold it", await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine().includes('cuball'))`, 4000), await holds());
   // letting go (R, holding the wrecking ball: "left-click doesn't drop it and there's no help option to assist me")
-  await sleep(800);
   const hint = await waitFor(`/holding/.test(document.getElementById('hintbar').textContent) && /set it down/.test(document.getElementById('hintbar').textContent)`, 3000);
   check("CU5 while I hold it the hint bar says so, and how to let go", hint, await evalJson(`document.getElementById('hintbar').textContent`));
   // a click on a bare spot of floor within reach (in third person my own body hides what I hold): it is set down there
@@ -313,19 +359,21 @@ try {
     if (!at) return null;
     const ev = (t) => new MouseEvent(t, { bubbles: true, cancelable: true, button: 0, clientX: at[0], clientY: at[1] });
     c.canvas.dispatchEvent(ev('mousedown')); c.canvas.dispatchEvent(ev('mouseup')); return { at, spot };`);
-  const put6 = bare && await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000); await sleep(1200);
+  const put6 = bare && await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000);
+  if (put6) await atRest("cuball", "CU6's crate");
   const at6 = await page(`const w = await import('/lib/world.js'); const o = w.entities.get('cuball'); o.updateWorldMatrix(true, false); return o.getWorldPosition(new (await import('/lib/core.js')).THREE.Vector3()).toArray();`);
   check("CU6 holding it, a left-click on a bare spot within reach sets it down at that spot", put6 && Math.hypot(at6[0] - bare.spot[0], at6[2] - bare.spot[2]) < 0.3, { bare, at6, holds: await holds() });
-  await sleep(1500);
   await click(0);
-  await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine().includes('cuball'))`, 4000); await sleep(800);
-  await click(0);
-  check("CU7 …and so does a left-click on the thing itself", await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000), await holds());
+  const again = await holding("cuball") && await waitFor(`/holding/.test(document.getElementById('hintbar').textContent)`, 3000);
+  check("CU7a A left-click on the crate picks it up again, and the hint bar says I hold it.", again, { holds: await holds(), hint: await evalJson(`document.getElementById('hintbar').textContent`) });
+  const seen7 = await untilDrawn("A pixel of the held crate is under the pointer.", () => click(0, 0, false).then((r) => r?.onScreen), 3000);
+  const at7 = await click(0);
+  check("CU7 …and so does a left-click on the thing itself", again && !!seen7 && at7?.onScreen && await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000), { seen7: !!seen7, at7, holds: await holds() });
   });
   // ---- FL: flights are drawn on the page's OWN frames (R, 10-10: "object location updates every few seconds", a domino
   // "stuck in this tilted position"). Every other check hands the applier a wall clock; this one doesn't, on purpose. ----
   await stage("FL", async () => {
-  await page(`const t = await import('/lib/thingphysics.js'); if (t.physicsApi.mine().length) await t.physicsApi.put(); return true;`); await sleep(1200);
+  await page(`const t = await import('/lib/thingphysics.js'); if (t.physicsApi.mine().length) await t.physicsApi.put(); return true;`); await atRest("cuball", "FL's crate");
   // look every 50 ms for a second, in the page (a round trip per look is slower than the flight)
   const seen = await page(`const t = await import('/lib/thingphysics.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE; const o = w.entities.get('cuball'), v = new T.Vector3(), out = [];
     const r = await t.physicsApi.punt('cuball 6');
@@ -333,7 +381,7 @@ try {
     return { ok: !!r?.ok, code: r?.refused?.code ?? null, out };`);
   const ticks = (seen?.out?.at(-1)?.tick ?? 0) - (seen?.out?.[0]?.tick ?? 0), places = new Set(seen?.out?.map((x: any) => x.p)).size;
   check("FL1 a punted thing moves on the page's own frames: over 20 looks 50 ms apart the displayed sim's clock runs (about 30 ticks a second) and it is seen in at least six places", seen?.ok && ticks >= 20 && places >= 6, { ok: seen?.ok, code: seen?.code, ticks, places, path: seen?.out?.map((x: any) => x.p).filter((p: string, i: number, a: string[]) => p !== a[i - 1]).slice(0, 8) });
-  await sleep(2500);
+  await atRest("cuball", "FL's punted crate");
   });
   // ---- HP: holding and putting down something big whose origin is its centre (R's gym, 10-10: the wrecking ball
   // was held around her body, sat half in the floor when put down, and putting it down shoved her and the camera) ----
@@ -341,11 +389,11 @@ try {
   const here = await page(`const c = await import('/lib/player/controller.js'); return [c.myState.pos.x, c.myState.pos.z, c.myState.yaw];`);
   const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'hpball', model: 'props/ball.glb', components: { label: 'Big ball', grabbable: {}, physics: { kind: 'dynamic' }, collider: { shape: 'sphere' }, transform: { pos: [${here[0]} + Math.sin(${here[2]}) * 1.0, 0.35, ${here[1]} + Math.cos(${here[2]}) * 1.0] } } });`);
   check("(setup) a 0.7 m ball in front of me (its origin is its centre)", made?.ok, made);
-  await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('hpball'))`, 'hpball'); await sleep(1200);   // loaded, not just reserved (a model's slot is null until its GLB lands)
+  await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('hpball'))`, 'hpball');
   const r = await page(`const t = await import('/lib/thingphysics.js'), c = await import('/lib/player/controller.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE; const o = w.entities.get('hpball'), v = new T.Vector3();
     const where = () => { o.updateWorldMatrix(true, false); o.getWorldPosition(v); const me = c.myState.pos; return { flat: +Math.hypot(v.x - me.x, v.z - me.z).toFixed(3), y: +v.y.toFixed(3), me: [+me.x.toFixed(3), +me.z.toFixed(3)] }; };
-    const g = await t.physicsApi.grab('hpball'); await new Promise((z) => setTimeout(z, 1500)); const held = where();
-    const p = await t.physicsApi.put('hpball'); await new Promise((z) => setTimeout(z, 1500)); const down = where();
+    const g = await t.physicsApi.grab('hpball'); await __drawnFor(1500); const held = where();   // carried and set down on frames
+    const p = await t.physicsApi.put('hpball'); await __drawnFor(1500); const down = where();
     return { grab: !!g?.ok, put: !!p?.ok, code: p?.refused?.code ?? null, held, down, shoved: +Math.hypot(down.me[0] - held.me[0], down.me[1] - held.me[1]).toFixed(3) };`);
   check("HP1 held in both arms it sits against my body, not around it (its near side at least 5 cm out from my centre line)", r?.grab && r.held.flat - 0.35 >= 0.05, r);
   check("HP2 put down, it rests ON the floor (its centre one radius up), in front of me and clear of my body", r?.put && Math.abs(r.down.y - 0.35) < 0.03 && r.down.flat >= 0.35 + 0.32, r);
@@ -354,14 +402,14 @@ try {
   // ---- HT: a held thing turns with me (R, 10-10 evening: "they don't rotate with the avatar, they're always oriented the same direction") ----
   await stage("HT", async () => {
   const here = await page(`const c = await import('/lib/player/controller.js'), k = await import('/lib/core.js'); const d = k.camera.getWorldDirection(new k.THREE.Vector3()); const h = Math.hypot(d.x, d.z) || 1; return [c.myState.pos.x + d.x / h * 0.7, c.myState.pos.z + d.z / h * 0.7];`);
-  const htMade = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'htcrate', model: '${CRATE}', components: { label: 'Turn crate', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'member' }, transform: { pos: [${here[0]}, 0, ${here[1]}], scale: 0.25 } } });`);
+  const htMade = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'htcrate', model: '${CRATE}', components: { label: 'Turn crate', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'basic' }, transform: { pos: [${here[0]}, 0, ${here[1]}], scale: 0.25 } } });`);
   check("(setup) a crate 0.7 m in front of me", htMade?.ok, htMade);
-  await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('htcrate'))`, 'htcrate'); await sleep(1200);
+  await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('htcrate'))`, 'htcrate');
   const r = await page(`const t = await import('/lib/thingphysics.js'), c = await import('/lib/player/controller.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE;
     const yawOf = (o) => { o.updateWorldMatrix(true, false); const f = new T.Vector3(0, 0, 1).applyQuaternion(o.getWorldQuaternion(new T.Quaternion())); return Math.atan2(f.x, f.z); };
     const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)); const o = w.entities.get('htcrate'), me = t.myAvatar?.()?.root ?? null; if (!o) return { noCrate: true, has: w.entities.has('htcrate') };
-    const g = await t.physicsApi.grab('htcrate'); await new Promise((z) => setTimeout(z, 1200));
-    const c0 = yawOf(o), b0 = me ? yawOf(me) : null; c.myState.yaw += Math.PI / 2; await new Promise((z) => setTimeout(z, 1200));
+    const g = await t.physicsApi.grab('htcrate'); await __drawnFor(1200);   // body and crate turn on frames
+    const c0 = yawOf(o), b0 = me ? yawOf(me) : null; c.myState.yaw += Math.PI / 2; await __drawnFor(1200);
     const c1 = yawOf(o), b1 = me ? yawOf(me) : null; await t.physicsApi.put('htcrate');
     return { grab: !!g?.ok, why: g?.refused ?? g?.why ?? null, body: b0 == null ? null : +wrap(b1 - b0).toFixed(3), crate: +wrap(c1 - c0).toFixed(3) };`);
   check("HT1 holding a crate, I turn a quarter: it turns the same quarter with me (within 0.1 rad)", r?.grab && r.body != null && Math.abs(r.body) > 1.2 && Math.abs(wrap(r.crate - r.body)) < 0.1, r);
@@ -371,20 +419,24 @@ try {
   await stage("HD", async () => {
   const me = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
   await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'hdsign', components: { label: 'Hide sign', transform: { pos: [${me[0]} + 2, 1.2, ${me[1]} + 2] }, text: { text: 'HIDE ME', size: 0.2, width: 2 } } });`);
-  await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('hdsign'))`, 'hdsign'); await sleep(800);
-  const r = await page(`const b = await import('/lib/edit/build.js'), sg = await import('/lib/scenegraph.js'), base = await import('/lib/base.js'), w = await import('/lib/world.js');
-    b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hdsign'); await new Promise((z) => setTimeout(z, 700));
-    base.bus.emit('edit-righttab', 'attributes'); await new Promise((z) => setTimeout(z, 600));
+  await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('hdsign'))`, 'hdsign');
+  const r = await page(`const end = performance.now() + 45000, b = await import('/lib/edit/build.js'), sg = await import('/lib/scenegraph.js'), base = await import('/lib/base.js'), w = await import('/lib/world.js');
+    b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hdsign'); await __drawnFor(700);   // the panels repaint on frames
+    base.bus.emit('edit-righttab', 'attributes'); await __drawnFor(600);
     const box = () => { const at = document.querySelector('[data-frame="attributes"]'); const row = [...at.querySelectorAll('.sp-row')].find((r) => /hidden for all/.test(r.textContent)); return row?.querySelector('input[type=checkbox]'); };
-    const sample = async (ms) => { const out = []; for (let t = 0; t <= ms; t += 100) { const o = w.entities.get('hdsign'); out.push([t, !!box()?.checked, !!o?.visible, w.bagOf('hdsign')?.hidden === true]); await new Promise((z) => setTimeout(z, 100)); } return out; };
+    const rec = () => w.bagOf('hdsign')?.hidden === true, tick = () => new Promise((z) => { requestAnimationFrame(() => z()); setTimeout(z, 100); });
+    const watch = async (want) => { const out = []; const t0 = performance.now(); let at = -1; box()?.click();
+      while (performance.now() < end && !(at >= 0 && out.length - at > 5)) { const o = w.entities.get('hdsign'); out.push([Math.round(performance.now() - t0), !!box()?.checked, !!o?.visible, rec()]); if (at < 0 && rec() === want) at = out.length - 1; await tick(); }
+      const after = at < 0 ? [] : out.slice(at);
+      return { box0: out[0]?.[1] ?? null, answeredMs: at < 0 ? null : out[at][0], n: out.length, bad: after.find((x) => x[2] === want || x[3] !== want) ?? null, boxEnd: out.at(-1)?.[1] ?? null, last: out.at(-1), refused: (globalThis.__refused ?? []).slice(-1).map((x) => x.text) }; };
     // HD2: in a busy world every frame repaints (each physics rest is a 'comp'); repaint before the authority has answered
     const early = []; box()?.click(); for (let i = 0; i < 6; i++) { base.bus.emit('comp', { id: 'some-other-thing', type: 'transform' }); await new Promise((z) => requestAnimationFrame(z)); early.push(!!box()?.checked); }
-    await sample(1500); box()?.click(); await sample(1500);
-    box()?.click(); const on = await sample(2500); box()?.click(); const off = await sample(2500);
+    while (!(rec() && box()?.checked) && performance.now() < end) await tick();
+    const back = rec() && box()?.checked ? await watch(false) : null, on = back?.answeredMs != null ? await watch(true) : null, off = on?.answeredMs != null ? await watch(false) : null;
     base.bus.emit('edit-righttab', 'inspector'); b.setBuildMode(false);
-    const first = (xs, f) => (xs.find(f) ?? [null])[0];
-    return { early, onChecked: first(on, (x) => x[1]), onHiddenRec: first(on, (x) => x[3]), onInvisible: first(on, (x) => !x[2]), offUnchecked: first(off, (x) => !x[1]), offRec: first(off, (x) => !x[3]), offVisible: first(off, (x) => x[2]), tail: [on.at(-1), off.at(-1)] };`);
-  check("HD1 ticking 'hidden for all' hides the sign and the box shows it within half a second; unticking brings both back as fast", r && r.onInvisible != null && r.onInvisible <= 500 && r.onChecked != null && r.onChecked <= 500 && r.offVisible != null && r.offVisible <= 500 && r.offUnchecked != null && r.offUnchecked <= 500, r);
+    return { early, back, on, off };`);
+  const held = (d, want) => d && d.box0 === want && d.answeredMs != null && d.bad === null && d.boxEnd === want;
+  check("HD1 ticking 'hidden for all' ticks the box at once; the sign is hidden in the same moment the record says hidden, and stays so; the box then agrees; unticking brings all three back the same way", held(r?.back, false) && held(r?.on, true) && held(r?.off, false), r);
   check("HD2 …and in a busy world (a repaint every frame before the authority answers) the box keeps showing what I clicked", r?.early?.length === 6 && r.early.every(Boolean), r?.early);
   await page(`const m = await import('/lib/net.js'); return await m.sendRequest('delete', { id: 'hdsign' });`).catch(() => null);
   });
@@ -395,7 +447,7 @@ try {
     const f = [d.x / h, d.z / h], r = [-d.z / h, d.x / h], p = co.myState.pos; return { a: [p.x + f[0] * 4 - r[0] * 0.8, p.z + f[1] * 4 - r[1] * 0.8], b: [p.x + f[0] * 4 + r[0] * 0.8, p.z + f[1] * 4 + r[1] * 0.8] };`);
   for (const [id, xz] of [["sba", at.a], ["sbb", at.b]]) await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: '${id}', model: '${CRATE}', components: { label: '${id}', transform: { pos: [${xz[0]}, 0, ${xz[1]}], scale: 0.25 } } });`);
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('sba') && !!m.entities.get('sbb'))`, 'sba and sbb'); await sleep(1000);
-  await page(`(await import('/lib/edit/build.js')).setBuildMode(true); return true;`); await sleep(1500);
+  await page(`(await import('/lib/edit/build.js')).setBuildMode(true); return true;`); await drawnFor(1500);   // the edit camera eases in on frames
   const scr = (id) => page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'), T = c.THREE; const o = w.entities.get('${id}'); o.updateWorldMatrix(true, true);
     const p = new T.Box3().setFromObject(o).getCenter(new T.Vector3()).project(c.camera); const r = c.canvas.getBoundingClientRect(); return [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height];`);
   const A = await scr("sba"), B = await scr("sbb");
@@ -420,13 +472,13 @@ try {
   });
   // ---- SL: selection layers (R, 10-11: "selection layers so people don't select the ground plane all the time") ----
   await stage("SL", async () => {
-  await page(`(await import('/lib/edit/build.js')).setBuildMode(true); return true;`); await sleep(4000);   // the edit camera first (it eases in): placed and projected from it
+  await page(`(await import('/lib/edit/build.js')).setBuildMode(true); return true;`); await drawnFor(4000);   // the edit camera first (it eases in, on frames): placed and projected from it
   const at = await page(`const c = await import('/lib/core.js'), co = await import('/lib/player/controller.js'); const d = c.camera.getWorldDirection(new c.THREE.Vector3()); const h = Math.hypot(d.x, d.z) || 1;
     const f = [d.x / h, d.z / h], r = [-d.z / h, d.x / h], p = co.myState.pos; return { me: [p.x, p.z], crate: [p.x + f[0] * 4, p.z + f[1] * 4], floorPt: [p.x + f[0] * 4 + r[0] * 2, p.z + f[1] * 4 + r[1] * 2] };`);
   await page(`const m = await import('/lib/net.js'); await m.sendRequest('create', { id: 'slfloor', model: '${CRATE}', components: { label: 'Floor slab', 'hesperus/layer': 'environment', transform: { pos: [${at.floorPt[0]}, -0.09, ${at.floorPt[1]}], scale: [1.2, 0.05, 1.2] } } });   // a 35 m slab lost the bench's GPU context; size defaults are layers-test's
     return await m.sendRequest('create', { id: 'slcrate', model: '${CRATE}', components: { label: 'Layer crate', transform: { pos: [${at.crate[0]}, 0, ${at.crate[1]}], scale: 0.25 } } });`);
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('slfloor') && !!m.entities.get('slcrate'))`, 'slfloor and slcrate'); await sleep(1000);
-  await page(`(await import('/lib/edit/build.js')).setBuildMode(true); return true;`); await sleep(1500);   // as SB: placed from the play camera, then build mode
+  await page(`(await import('/lib/edit/build.js')).setBuildMode(true); return true;`); await drawnFor(1500);   // as SB: placed from the play camera, then build mode
   // find, on screen, a pixel whose NEAREST thing is the crate and one whose nearest is the floor (whatever the camera does)
   const find = (id) => page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'), T = c.THREE; const rc = new T.Raycaster(), r = c.canvas.getBoundingClientRect();
     const objs = [...w.entities.values()].filter(Boolean); const want = w.entities.get('${id}');
@@ -510,7 +562,7 @@ try {
     return { title: line?.querySelector('input')?.value ?? null, sameLine: !!line && !!lb && !!eb && Math.abs(line.getBoundingClientRect().top - lb.getBoundingClientRect().top) < 8 && Math.abs(eb.getBoundingClientRect().top - lb.getBoundingClientRect().top) < 4, svg: lb?.querySelector('svg')?.innerHTML ?? null }; })()`);
   await evalJson(`(${lockBtn}?.click(), true)`);
   const locked = await waitFor(`import('/lib/world.js').then((m) => !!m.bagOf('nlbox')?.lock)`);
-  await sleep(400); const svg1 = await evalJson(`${lockBtn}?.querySelector('svg')?.innerHTML ?? null`);
+  await drawnFor(400); const svg1 = await evalJson(`${lockBtn}?.querySelector('svg')?.innerHTML ?? null`);
   await evalJson(`(${lockBtn}?.click(), true)`); await waitFor(`import('/lib/world.js').then((m) => !m.bagOf('nlbox')?.lock)`);
   await page(`(await import('/lib/edit/build.js')).setBuildMode(false); const n = await import('/lib/net.js'); await n.sendRequest('delete', { id: 'nlbox' }); return true;`).catch(() => null);
   check("NL1 the Inspector's first line is the name as a title, with the eye and the padlock on it; the padlock locks it, and its icon changes", before.title === "Name box" && before.sameLine && locked && !!svg1 && svg1 !== before.svg, { before: { ...before, svg: !!before.svg }, locked, iconChanged: !!svg1 && svg1 !== before.svg });
@@ -521,8 +573,8 @@ try {
   await page(`const m = await import('/lib/net.js'); await m.sendRequest('create', { id: 'hysign', components: { label: 'History sign', transform: { pos: [${me[0]} + 2, 1.2, ${me[1]} + 2] }, text: { text: 'HI', size: 0.2, width: 5.076 } } });
     await new Promise((z) => setTimeout(z, 1600)); return await m.sendRequest('set', { id: 'hysign', component: 'text', value: { text: 'HI', size: 0.2, width: 3.912 } });`);
   await sleep(800);
-  const r = await page(`const b = await import('/lib/edit/build.js'), sg = await import('/lib/scenegraph.js'), base = await import('/lib/base.js'); b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hysign'); await new Promise((z) => setTimeout(z, 600));
-    base.bus.emit('edit-righttab', 'history'); let lines = []; for (let i = 0; i < 20 && !lines.some((l) => /width/.test(l)); i++) { await new Promise((z) => setTimeout(z, 250)); lines = [...document.querySelectorAll('[data-frame="history"] .sp-info')].map((e) => e.textContent); }
+  const r = await page(`const b = await import('/lib/edit/build.js'), sg = await import('/lib/scenegraph.js'), base = await import('/lib/base.js'); b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hysign'); await __drawnFor(600);   // the panels repaint on frames
+    base.bus.emit('edit-righttab', 'history'); let lines = []; for (let i = 0; i < 20 && !lines.some((l) => /width/.test(l)); i++) { await __drawnFor(250); lines = [...document.querySelectorAll('[data-frame="history"] .sp-info')].map((e) => e.textContent); }
     base.bus.emit('edit-righttab', 'inspector'); b.setBuildMode(false); const n = await import('/lib/net.js'); await n.sendRequest('delete', { id: 'hysign' }); return lines.slice(0, 4);`);
   check("HY1 History says what an edit changed: 'text: width 5.076 → 3.912'", r?.some((l: string) => /text: width 5\.076 → 3\.912/.test(l)), r);
   });
@@ -537,7 +589,7 @@ try {
   check("WG1 a grab that is refused says why in the status bar, in the attention colour, and again the very next time (no 5 s hush), with no chat line", b1.attn && !b1.gone && /Anchor/.test(b1.text) && b2.attn && /Anchor/.test(b2.text) && (await evalJson(`document.querySelectorAll('.chat-log .line').length`)) === lines0, { b1, b2 });
   // something to pick up 5 m ahead of me, where the camera looks; a real click on it
   const far = await page(`const c = await import('/lib/player/controller.js'), k = await import('/lib/core.js'); const d = k.camera.getWorldDirection(new k.THREE.Vector3()); const h = Math.hypot(d.x, d.z) || 1; return { at: [c.myState.pos.x + d.x / h * 5, c.myState.pos.z + d.z / h * 5], me: [c.myState.pos.x, c.myState.pos.z] };`);
-  const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'wgcrate', model: '${CRATE}', components: { label: 'Far crate', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'member' }, transform: { pos: [${far.at[0]}, 0, ${far.at[1]}], scale: 0.3 } } });`);
+  const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'wgcrate', model: '${CRATE}', components: { label: 'Far crate', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'basic' }, transform: { pos: [${far.at[0]}, 0, ${far.at[1]}], scale: 0.3 } } });`);
   check("(setup) a small crate 5 m ahead, out of reach", made?.ok, made);
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('wgcrate'))`, 'wgcrate'); await sleep(800);
   const cl = await page(`const c = await import('/lib/core.js'), cu = await import('/lib/player/clickuse.js'), w = await import('/lib/world.js'), T = c.THREE; const o = w.entities.get('wgcrate'); o.updateWorldMatrix(true, true);
@@ -580,7 +632,9 @@ try {
   check("(setup) a crate to be dragged by someone else", made?.ok, made);
   await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('clbox') && !!m.bagOf('clbox'))`, 15000); await sleep(400);
   await key("KeyE"); await sleep(600);   // build mode: the Hierarchy is up
-  const seen = await page(`const b = await import('/lib/base.js'); b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed' }); await new Promise((r) => setTimeout(r, 350));
+  // Zed keeps sending drag samples while we wait for the Hierarchy to repaint. If the samples stopped, his claim would
+  // lapse after 1.5 s.
+  const seen = await page(`const b = await import('/lib/base.js'); const zed = () => b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed' }); zed(); const flow = setInterval(zed, 200); await __drawnFor(350); clearInterval(flow);
     const bd = await import('/lib/edit/build.js'); const rows = [...document.querySelectorAll('[data-frame="hierarchy"] .schema-scroll *')].map((e) => e.textContent).filter((t) => /editing: Zed/.test(t)).length;
     return { claims: bd.claimsNow(), rows };`);
   check("CL1 while Zed's drag samples flow, clbox is claimed by Zed and the Hierarchy row says so", seen?.claims?.[N('clbox')] === 'Zed' && seen.rows > 0, seen);
@@ -604,12 +658,13 @@ try {
   // your cursor", and "my character would try to drop it where the cursor is, not right at their feet") ----
   await stage("AC", async () => {
   await page(`const c = await import('/lib/player/controller.js'), b = await import('/lib/base.js'); c.myState.pos.x -= 12; c.myState.pos.z += 14; b.bus.emit('cut-adopted'); return true;`);
-  await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body().arrived)`, 8000); await sleep(1500);
+  await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body().arrived)`, 8000); await drawnFor(1500);   // the camera glides after my body on frames
   const me = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z, c.myState.yaw])`);
-  const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'acbox', model: '${CRATE}', components: { label: 'Aimed', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'member' }, transform: { pos: [${me[0]} + 0.9, 0, ${me[1]}], scale: 0.3 } } });`);
+  const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'acbox', model: '${CRATE}', components: { label: 'Aimed', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'basic' }, transform: { pos: [${me[0]} + 0.9, 0, ${me[1]}], scale: 0.3 } } });`);
   check("(setup) a small crate beside me", made?.ok, made);
-  await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('acbox'))`, 'acbox'); await sleep(800);
-  await page(`const t = await import('/lib/thingphysics.js'); await t.physicsApi.grab('acbox'); return true;`); await sleep(1000);
+  await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('acbox'))`, 'acbox');
+  await page(`const t = await import('/lib/thingphysics.js'); await t.physicsApi.grab('acbox'); return true;`);
+  check("(setup) I hold the crate.", await holding("acbox"));
   // the pixel where a ground point shows: project it, then a real click there
   const clickGround = (wx: number, wz: number) => page(`const c = await import('/lib/core.js'), T = c.THREE; const p = new T.Vector3(${wx}, 0, ${wz}).project(c.camera), r = c.canvas.getBoundingClientRect(), x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
     const cu = await import('/lib/player/clickuse.js'); const aim = cu.clickUseApi.aimPoint(x, y), over = cu.thingAt(x, y);
@@ -618,11 +673,14 @@ try {
   const dir = await page(`const k = await import('/lib/core.js'); const d = k.camera.getWorldDirection(new k.THREE.Vector3()); const h = Math.hypot(d.x, d.z) || 1; return [d.x / h, d.z / h];`);
   const spot = [me[0] + dir[0] * 3.5 + dir[1] * 1.2, me[1] + dir[1] * 3.5 - dir[0] * 1.2];   // 3.7 m off, ahead and to one side: out of reach
   const cg = await clickGround(spot[0], spot[1]);
-  const down = await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('acbox'))`, 9000); await sleep(1500);
+  // the walk there and the setting down happen on frames
+  const down = await untilDrawn("I walk over and set it down", () => evalJson(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('acbox'))`), 9000);
+  if (down) await atRest("acbox", "AC1's crate");
   const at = await where();
   check("AC1 holding it, a click on a spot 3.7 m away walks me over and sets it down THERE (within 0.4 m), not at my feet", cg?.on && !cg.over && down && Math.hypot(at[0] - spot[0], at[2] - spot[1]) < 0.4, { cg, spot, at });
   // Q throws at the spot under the cursor
-  await page(`const t = await import('/lib/thingphysics.js'); await t.physicsApi.grab('acbox'); return true;`); await sleep(1000);
+  await page(`const t = await import('/lib/thingphysics.js'); await t.physicsApi.grab('acbox'); return true;`);
+  check("(setup) I hold the crate again.", await holding("acbox"));
   const me2 = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
   const tgt = [me2[0] + dir[0] * 5 - dir[1] * 2, me2[1] + dir[1] * 5 + dir[0] * 2];
   const mv = await page(`const c = await import('/lib/core.js'), T = c.THREE; const p = new T.Vector3(${tgt[0]}, 0, ${tgt[1]}).project(c.camera), r = c.canvas.getBoundingClientRect(), x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
@@ -632,7 +690,7 @@ try {
   const land = await page(`const w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE; const o = w.entities.get('acbox'), v = new T.Vector3(); let up = false, hit = null;
     for (let i = 0; i < 80 && !hit; i++) { o.updateWorldMatrix(true, false); o.getWorldPosition(v); const lo = new T.Box3().setFromObject(o).min.y; if (v.y > 0.5) up = true; else if (up && (lo < 0.06 || v.y < 0.12)) hit = [v.x, lo, v.z]; await new Promise((z) => setTimeout(z, 33)); } return { up, hit };`);
   check("AC2 Q throws it at the spot under the cursor: it rises, and first comes down within 0.9 m of that spot (5.4 m away, off to one side)", mv && land?.up && land.hit && Math.hypot(land.hit[0] - tgt[0], land.hit[2] - tgt[1]) < 0.9, { aim: mv, tgt, land });
-  await sleep(2500);
+  await atRest("acbox", "AC2's thrown crate");
   // the menu: the name bare, in its own span
   await page(`const c = await import('/lib/core.js'), cu = await import('/lib/player/clickuse.js'), w = await import('/lib/world.js'), T = c.THREE; const o = w.entities.get('acbox'); o.updateWorldMatrix(true, true);
     const p = new T.Box3().setFromObject(o).getCenter(new T.Vector3()).project(c.camera), r = c.canvas.getBoundingClientRect(); let x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
@@ -641,7 +699,7 @@ try {
   await evalJson(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`);
   check("AC3 the menu names the thing bare (no quotes), in its own accent span", mi?.name === "Aimed" && !/[“”"]/.test(mi.text), mi);
   });
-  // ---- PR: my own throw, predicted (DESIGN-physics-responsiveness §3; R 10-10: "balls teleport right out of my hands").
+  // ---- PR: my own throw, predicted (R 10-10: "balls teleport right out of my hands").
   // The lab knob physicsApi.lag(300) delays the request, as a slow round trip would; the control arm turns prediction off
   // and shows the old shape (the thing waits in the hand for the whole lag), the real arm shows it leave at once. ----
   await stage("PR", async () => {
@@ -650,7 +708,7 @@ try {
   await page(`const m = await import('/lib/net.js'); const st = m.replica.st; if (!st?.entities?.['@world']?.c?.['physics-engine']) await m.sendRequest('set', { id: '@world', component: 'physics-engine', value: { engine: 'eidosim@1.0.0' } }); return true;`); await sleep(600);
   const pm = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
   // one crate per arm (a thrown one lands out of reach); a gentle throw straight ahead at 2 m/s
-  const mk = async (id: string) => { const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: '${id}', model: '${CRATE}', components: { label: 'Predicted', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'member' }, transform: { pos: [${pm[0] + 0.7}, 0, ${pm[1] + 0.3}], scale: 0.3 } } });`);
+  const mk = async (id: string) => { const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: '${id}', model: '${CRATE}', components: { label: 'Predicted', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'basic' }, transform: { pos: [${pm[0] + 0.7}, 0, ${pm[1] + 0.3}], scale: 0.3 } } });`);
     check(`(setup) a crate for the throw (${id})`, made?.ok, made); await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('${id}'))`, '${id}'); await sleep(800); };
   // one throw, sampled every frame for 1.2 s: when the drawn crate first leaves the hand (> 5 cm), and the largest one-frame move
   const arm = async (predictOn: boolean, id: string) => { await mk(id); return page(`const t = await import('/lib/thingphysics.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE;
@@ -673,19 +731,19 @@ try {
   // PR4: the page's clock STEPS (a wall clock that jumps against the page's monotonic one: an estimate left on the old
   // offset folds the launch at the authority's tick and draws it ~50 ticks early, i.e. not at all). The step is made on
   // purpose: performance.timeOrigin (read only by serverclock.js) moves back 1.6 s, so the page's "now" is 1.6 s behind
-  // the authority's, as after a real jump. No prediction, no lag: the throw must still leave the hand within half a second
+  // the authority's, as after a real jump. No prediction, no lag: once the answer is in, the throw must still leave the hand at once
   // (the launch's own stamp floors the clock and the client re-measures at once)
   const stepped = await (async () => { await mk('prbox2'); return page(`const t = await import('/lib/thingphysics.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE;
     const r = await t.physicsApi.grab('prbox2'); if (!r?.ok) return { grab: r }; await new Promise((res) => setTimeout(res, 900));
     const o0 = performance.timeOrigin; Object.defineProperty(performance, 'timeOrigin', { value: o0 - 1600, configurable: true });
     t.physicsApi.predict(false);
     const o = w.entities.get('prbox2'), v = new T.Vector3(); const at = () => { o.updateWorldMatrix(true, false); return o.getWorldPosition(v).toArray(); };
-    const p0 = at(), t0 = performance.now(); let left = null;
-    const done = t.physicsApi.throw(2);
-    await new Promise((res) => { const f = () => { const p = at(), now = performance.now() - t0; if (left === null && Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]) > 0.05) left = now; if (now < 1500) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+    const p0 = at(), t0 = performance.now(), next = () => new Promise((z) => { requestAnimationFrame(() => z()); setTimeout(z, 100); }); let left = null, leftAt = null, n = 0, replyAt = null, replyN = null;
+    const done = t.physicsApi.throw(2); done.then(() => { replyAt = Math.round(performance.now() - t0); replyN = n; });
+    while (performance.now() - t0 < 30000 && !(replyN !== null && (left !== null || n - replyN > 10))) { await next(); n++; const p = at(); if (left === null && Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]) > 0.05) { left = Math.round(performance.now() - t0); leftAt = n; } }
     const reply = await done; t.physicsApi.predict(true); await new Promise((res) => setTimeout(res, 2000));
-    return { ok: !!reply?.ok, left, clock: (await import('/lib/serverclock.js')).clockDebug() };`); })();
-  check("PR4 after the page's clock steps 1.6 s (as this box's does), a throw with no prediction still leaves the hand within 500 ms", stepped?.ok && stepped.left !== null && stepped.left < 500, stepped);
+    return { ok: !!reply?.ok, replyAt, left, ticksAfterReply: left === null ? null : leftAt - replyN, clock: (await import('/lib/serverclock.js')).clockDebug() };`); })();
+  check("PR4 after the page's clock steps 1.6 s (as this box's does), a throw with no prediction leaves the hand within 10 of the page's frames once the authority's answer is in", stepped?.ok && stepped.ticksAfterReply !== null && stepped.ticksAfterReply <= 10, stepped);
   // back where this stage found me: later stages move relative to here
   await page(`const c = await import('/lib/player/controller.js'), b = await import('/lib/base.js'); c.myState.pos.x -= 9; c.myState.pos.z += 9; b.bus.emit('cut-adopted'); return true;`);
   await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body().arrived)`, 8000); await sleep(800);
@@ -710,21 +768,26 @@ try {
   const me = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
   await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'getool', model: '${CRATE}', components: { label: 'Grip tool', grabbable: {}, transform: { pos: [${me[0]} + 0.9, 0, ${me[1]}], scale: 0.25 } } });`);
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('getool'))`, 'getool'); await sleep(700);
-  const opened = await page(`(await import('/lib/edit/build.js')).setBuildMode(true); await new Promise((z) => setTimeout(z, 400)); (await import('/lib/edit/gripedit.js')).openGripEditor('getool');
-    const p = globalThis.__gripeditTest(); const add = [...p.panel.querySelectorAll('button')].find((b) => b.textContent === '+ grip'); add.click(); await new Promise((z) => setTimeout(z, 1500));
-    const w = await import('/lib/world.js'); return { grips: Object.keys(w.bagOf('getool')?.grabbable?.grips ?? {}), start: w.bagOf('getool')?.grabbable?.grips?.grip1?.pos ?? null, ed: globalThis.__gripedit(), gizmo: globalThis.__gizmo?.().attached ?? null };`);
+  await page(`(await import('/lib/edit/build.js')).setBuildMode(true); await new Promise((z) => setTimeout(z, 400)); (await import('/lib/edit/gripedit.js')).openGripEditor('getool');
+    const p = globalThis.__gripeditTest(); [...p.panel.querySelectorAll('button')].find((b) => b.textContent === '+ grip').click(); return true;`);
+  // each grip write is waited for, never slept on: Windows CI took >1.5 s for one (GE1–GE3 alike)
+  const grip = (expr: string) => waitFor(`import('/lib/world.js').then((w) => { const g = w.bagOf('getool')?.grabbable?.grips; return !!(${expr}); })`);
+  await grip(`g?.grip1 && globalThis.__gripedit()?.ghost`);
+  const opened = await page(`const w = await import('/lib/world.js'); return { grips: Object.keys(w.bagOf('getool')?.grabbable?.grips ?? {}), start: w.bagOf('getool')?.grabbable?.grips?.grip1?.pos ?? null, ed: globalThis.__gripedit(), gizmo: globalThis.__gizmo?.().attached ?? null };`);
   check("GE1 the grabbable card's grip editor adds a grip and shows a ghost hand on it (and the main gizmo steps aside)", opened.grips.includes("grip1") && opened.ed?.name === "grip1" && opened.ed?.ghost && !opened.gizmo, opened);
-  const dragged = await page(`const t = globalThis.__gripeditTest(); t.proxy.position.y += 0.1; t.proxy.rotateZ(Math.PI / 2); t.controls.dispatchEvent({ type: 'dragging-changed', value: false }); await new Promise((z) => setTimeout(z, 1500));
-    const g = (await import('/lib/world.js')).bagOf('getool').grabbable.grips.grip1; return g;`);
+  await page(`const t = globalThis.__gripeditTest(); t.proxy.position.y += 0.1; t.proxy.rotateZ(Math.PI / 2); t.controls.dispatchEvent({ type: 'dragging-changed', value: false }); return true;`);
+  await grip(`g?.grip1?.pos && Math.abs(g.grip1.pos[1] - (${JSON.stringify(opened.start?.[1] ?? null)})) > 1e-6`);
+  const dragged = await page(`return (await import('/lib/world.js')).bagOf('getool').grabbable.grips.grip1;`);
   check("GE2 a drag of the ghost writes the grip in the thing's frame (0.1 m up at scale 0.25 is 0.4; a quarter turn about the palm's Z)", Math.abs(dragged.pos[1] - opened.start[1] - 0.4) < 0.01 && Math.abs(dragged.pos[0] - opened.start[0]) < 0.01 && Math.abs(Math.abs(dragged.q[2]) - Math.SQRT1_2) < 0.01, { start: opened.start, dragged });
-  const mirrored = await page(`const p = globalThis.__gripeditTest().panel; [...p.querySelectorAll('button')].find((b) => b.textContent === 'mirror').click(); await new Promise((z) => setTimeout(z, 1500));
-    const gs = (await import('/lib/world.js')).bagOf('getool').grabbable.grips; return gs;`);
+  await page(`const p = globalThis.__gripeditTest().panel; [...p.querySelectorAll('button')].find((b) => b.textContent === 'mirror').click(); return true;`);
+  await grip(`g?.['grip1-left']`);
+  const mirrored = await page(`return (await import('/lib/world.js')).bagOf('getool').grabbable.grips;`);
   const L = mirrored["grip1-left"], Rg = mirrored.grip1;
   check("GE3 mirror writes the left hand's grip: x negated, y kept (the palm's turn isn't checked here)", !!L && L.hand === "left" && Math.abs(L.pos[0] + Rg.pos[0]) < 1e-3 && Math.abs(L.pos[1] - Rg.pos[1]) < 1e-3, { L, R: Rg });
   const tried = await page(`const c = await import('/lib/player/controller.js'), w = await import('/lib/world.js'), { THREE: T } = await import('/lib/core.js'), tp = await import('/lib/thingphysics.js'), n = await import('/lib/net.js');
     const ge = await import('/lib/edit/gripedit.js'); const tc = globalThis.__gripeditTest(); [...tc.panel.querySelectorAll('.gripedit-row')].find((r) => r.textContent.startsWith('grip1') && !r.textContent.includes('left')).click();
     await new Promise((z) => setTimeout(z, 300)); const r = await [...tc.panel.querySelectorAll('button')].find((b) => b.textContent === 'try it').onclick();
-    await new Promise((z) => setTimeout(z, 2500)); const o = w.entities.get('getool'); o.updateWorldMatrix(true, false); const g = w.bagOf('getool').grabbable.grips.grip1;
+    await __drawnFor(2500); const o = w.entities.get('getool'); o.updateWorldMatrix(true, false); const g = w.bagOf('getool').grabbable.grips.grip1;   // the held tool follows the hand on frames
     const gp = new T.Vector3(...g.pos).applyMatrix4(o.matrixWorld); const P = { p: new T.Vector3(), q: new T.Quaternion() }; const palm = tp.palmOf(n.net.you, 'right', P);
     return { ok: r?.ok ?? null, why: r?.refused?.reason ?? null, gap: palm ? +gp.distanceTo(P.p).toFixed(4) : null };`);
   check("GE4 try it: it is picked up by that grip, and the palm sits on the grip point (within 1 cm)", tried.ok && tried.gap !== null && tried.gap < 0.01, tried);
@@ -747,9 +810,9 @@ try {
     return await m.sendRequest('create', { id: 'potop', model: '${CRATE}', components: { label: 'Small', grabbable: {}, transform: { pos: [${me[0]} - 0.8, 0, ${me[1]}], scale: 0.15 } } });`);
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('pobase') && !!m.entities.get('potop'))`, 'pobase and potop'); await sleep(700);
   const r = await page(`const t = await import('/lib/thingphysics.js'), cu = await import('/lib/player/clickuse.js'), w = await import('/lib/world.js'), { THREE: T } = await import('/lib/core.js');
-    const g = await t.physicsApi.grab('potop'); await new Promise((z) => setTimeout(z, 800));
+    const g = await t.physicsApi.grab('potop'); await __drawnFor(800);   // carried and set down on frames
     const b = new T.Box3().setFromObject(w.entities.get('pobase')); const side = [b.max.x, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2];   // a click on its side
-    const o = cu.offersOf('pobase', { spot: side }); const put = o.find((x) => x.k === 'puton'); const res = await put?.run(); await new Promise((z) => setTimeout(z, 1500));
+    const o = cu.offersOf('pobase', { spot: side }); const put = o.find((x) => x.k === 'puton'); const res = await put?.run(); await __drawnFor(1500);
     const tb = new T.Box3().setFromObject(w.entities.get('potop'));
     return { grab: g?.ok ?? null, label: put?.label ?? null, ok: res?.ok ?? res?.refused?.code ?? null, topBottom: +tb.min.y.toFixed(3), baseTop: +b.max.y.toFixed(3), held: t.physicsApi.mine() };`);
   check("PO1 holding one thing, the menu on another offers 'put Small on Base'; a click on its side sets it down ON it", r.grab && /^put Small on Base$/.test(r.label ?? "") && r.ok === true && Math.abs(r.topBottom - r.baseTop) < 0.03 && !r.held.length, r);
@@ -777,11 +840,11 @@ try {
   await page(`const m = await import('/lib/net.js'); await m.sendRequest('create', { id: 'atbox', model: '${CRATE}', components: { label: 'Attr box', transform: { pos: [${me[0]} + 3, 0, ${me[1]} + 3], scale: 0.3 } } });
     return await m.sendRequest('set', { id: 'atbox', component: 'motion', value: { type: 'spin', axis: [0, 1, 0], degPerSec: 30 } });`);
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('atbox'))`, 'atbox'); await sleep(600);
-  const r = await page(`(await import('/lib/edit/build.js')).setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); (await import('/lib/scenegraph.js')).sceneSelect('atbox'); await new Promise((z) => setTimeout(z, 900));
+  const r = await page(`(await import('/lib/edit/build.js')).setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); (await import('/lib/scenegraph.js')).sceneSelect('atbox'); await __drawnFor(900);   // the panels repaint on frames
     const insp = document.querySelector('[data-frame="inspector"]'); const labels = [...insp.querySelectorAll('.sp-label')].map((l) => l.textContent.trim());
     const eye = [...insp.querySelectorAll('.sp-bar button')].find((b) => /YOUR view/.test(b.title)); const hasEyeIcon = !!eye?.querySelector('svg');
     const spinX = [...insp.querySelectorAll('.sp-row.sp-f-group')].find((g) => /^▾?[ ]*Spin/.test(g.textContent.trim()))?.querySelector('.sp-gact');
-    (await import('/lib/base.js')).bus.emit('edit-righttab', 'attributes'); await new Promise((z) => setTimeout(z, 600));
+    (await import('/lib/base.js')).bus.emit('edit-righttab', 'attributes'); await __drawnFor(600);
     const at = document.querySelector('[data-frame="attributes"]'); const al = [...at.querySelectorAll('.sp-label')].map((l) => l.textContent.trim());
     const ag = [...at.querySelectorAll('.sp-group')].map((g) => g.textContent.slice(2).trim()); const ig = [...insp.querySelectorAll('.sp-group')].map((g) => g.textContent.slice(2).trim());
     (await import('/lib/base.js')).bus.emit('edit-righttab', 'inspector'); await new Promise((z) => setTimeout(z, 300));   // back to the Inspector whatever happens (VM2b measures it)
@@ -843,9 +906,11 @@ try {
       + 'if (fract(uv.x * 7.0) > 0.92) discard;');
     const bad = progs.map((code, i) => [i, L.shaderProblem(code)]).filter(([, e]) => e);
     const ids = [];
-    for (let i = 0; i < progs.length; i++) ids.push((await n.sendRequest('create', { components: { mesh: { shape: i % 2 ? 'sphere' : 'box', size: [0.6, 0.6, 0.6] },
-      transform: { pos: [${me[0]} - 5 + (i % 8) * 1.2, 1.5 + Math.floor(i / 8), ${me[1]} - 6] }, 'antra/shader': { code: progs[i] } } })).refs?.[0]?.id ?? null);
-    window.__shIds = ids; return { calls: calls.length, shaders: progs.length, bad, made: ids.filter(Boolean).length };`);
+    const refused = [];   // a create that made nothing says why (a refusal's code and reason), so a red names its cause
+    for (let i = 0; i < progs.length; i++) { const r = await n.sendRequest('create', { components: { mesh: { shape: i % 2 ? 'sphere' : 'box', size: [0.6, 0.6, 0.6] },
+      transform: { pos: [${me[0]} - 5 + (i % 8) * 1.2, 1.5 + Math.floor(i / 8), ${me[1]} - 6] }, 'antra/shader': { code: progs[i] } } });
+      ids.push(r?.refs?.[0]?.id ?? null); if (!r?.refs?.[0]?.id) refused.push([i, r?.refused?.code ?? r?.error ?? null, String(r?.refused?.reason ?? '').slice(0, 120)]); }
+    window.__shIds = ids; return { calls: calls.length, shaders: progs.length, bad, made: ids.filter(Boolean).length, refused: refused.slice(0, 4) };`);
   const dressed = `import('/lib/world.js').then((w) => window.__shIds.every((id) => { let m = null; w.entities.get(id)?.traverse((o) => { if (o.isMesh && !m) m = o.material; }); return !!m?.__uniforms; }))`;
   const allDressed = await waitFor(dressed, 45000);
   // a shader is only built when its mesh is DRAWN: count each sweep mesh's own draws (the renderer calls onAfterRender
@@ -1005,10 +1070,12 @@ try {
   // the earlier stages punted the crate away, walked me off and left things at my feet: step to clear ground and put
   // the crate in the camera's view (ahead of my body along the way the camera looks, once the camera has followed)
   await page(`const c = await import('/lib/player/controller.js'), b = await import('/lib/base.js'); c.myState.pos.x += 20; c.myState.pos.z += 20; b.bus.emit('cut-adopted'); return true;`);
-  await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body().arrived)`, 8000); await sleep(1500);
+  await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body().arrived)`, 8000); await drawnFor(1500);   // the camera glides after my body on frames
   const put = await page(`const c = await import('/lib/player/controller.js'), k = await import('/lib/core.js'), n = await import('/lib/net.js'); const d = k.camera.getWorldDirection(new k.THREE.Vector3()); const h = Math.hypot(d.x, d.z) || 1;
-    const r = await n.sendRequest('set', { id: 'cuball', component: 'transform', value: { pos: [c.myState.pos.x + d.x / h * 1.5, 0, c.myState.pos.z + d.z / h * 1.5], scale: [0.3, 0.3, 0.3] } }); return { ok: !!r?.ok, code: r?.refused?.code ?? null, dir: [d.x, d.y, d.z] };`); await sleep(2500);
-  check("(setup) the crate is back in view, on clear ground", put?.ok, put);
+    const to = [c.myState.pos.x + d.x / h * 1.5, c.myState.pos.z + d.z / h * 1.5];
+    const r = await n.sendRequest('set', { id: 'cuball', component: 'transform', value: { pos: [to[0], 0, to[1]], scale: [0.3, 0.3, 0.3] } }); return { ok: !!r?.ok, code: r?.refused?.code ?? null, dir: [d.x, d.y, d.z], to };`);
+  const shown = put?.ok && await waitFor(`import('/lib/world.js').then((w) => { const o = w.entities.get('cuball'); o.updateWorldMatrix(true, false); const p = o.getWorldPosition(o.position.clone()); return Math.hypot(p.x - (${put?.to?.[0] ?? 0}), p.z - (${put?.to?.[1] ?? 0})) < 0.05; })`, 8000);
+  check("(setup) the crate is back in view, on clear ground", put?.ok && shown, { put, shown });
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`);
   const cam = () => evalJson(`import('/lib/player/controller.js').then((c) => ({ yaw: c.camYaw, pitch: c.camPitch, dist: c.camDist, pan: c.editPan.toArray() }))`);
   // a drag: press at (x, y), three moves, release. where: 'cuball' = a pixel on that thing, 'bare' = a pixel no thing is under
@@ -1038,13 +1105,13 @@ try {
   await drag("bare", 0, false, 0, 0);
   check("EC5 …and a left CLICK on bare space (no travel) deselects, as before", (await sel()) === null, await sel());
   // F in Body mode on a thing: the eye stays OUTSIDE it (it was pulled into its middle by the wall rule)
-  await evalJson(`import('/lib/edit/build.js').then((m) => (m.select('anchor'), true))`); await evalJson(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true })), true)`); await sleep(1500);
+  await evalJson(`import('/lib/edit/build.js').then((m) => (m.select('anchor'), true))`); await evalJson(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true })), true)`); await drawnFor(1500);   // the camera glides there on frames
   const fb = await page(`const k = await import('/lib/core.js'), w = await import('/lib/world.js'), T = k.THREE; const o = w.entities.get('anchor'); const b = new T.Box3().setFromObject(o); return { inside: b.containsPoint(k.camera.position), dist: +k.camera.position.distanceTo(b.getCenter(new T.Vector3())).toFixed(2), half: +(b.getSize(new T.Vector3()).length() / 2).toFixed(2) };`);
   check("EC6b F on a thing in Body mode frames it from outside: the camera is not inside it, and stands back at least its half-size", fb && !fb.inside && fb.dist > fb.half, fb);
   // F frames something far off; then walking brings the camera home
   await page(`const c = await import('/lib/player/controller.js'), k = await import('/lib/core.js'); c.frameOn(new k.THREE.Vector3(c.myState.pos.x + 30, 2, c.myState.pos.z + 30), 4); return true;`);
   const far = await cam();
-  await evalJson(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true })), true)`); await sleep(900);
+  await evalJson(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true })), true)`); await drawnFor(900);   // the pan eases home per frame while W is held
   await evalJson(`(window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true })), true)`);
   const home = await cam();
   check("EC7 after F frames a far thing, walking (W) brings the camera back to my body", Math.hypot(...far.pan) > 30 && Math.hypot(...home.pan) < 0.05, { far: far.pan, home: home.pan });
@@ -1065,7 +1132,7 @@ try {
   const r0 = await row();
   check("HQ2 a row is the name alone; its id and kind are on hover", r0?.label === "Clicker" && r0.sub === null && r0.title.includes(`id ${N("cuball")}`), r0);
   const pick = async (k: string) => { await evalJson(`(${H}.querySelector('.sp-pop-btn').click(), true)`); await waitFor(`!!document.querySelector('.sp-pop-item')`, 2000);
-    await evalJson(`([...document.querySelectorAll('.sp-pop-item')].find((b) => b.textContent.includes('${k}'))?.click(), true)`); await sleep(400); };
+    await evalJson(`([...document.querySelectorAll('.sp-pop-item')].find((b) => b.textContent.includes('${k}'))?.click(), true)`); await drawnFor(400); };   // the Hierarchy repaints on a frame
   await pick("show ids");
   const r1 = await row();
   const face = await evalJson(`(() => { const b = ${H}.querySelector('.sp-pop-btn'), r = b.closest('.sp-row'); b.click(); const pop = document.querySelector('.sp-pop'); const o = { btn: b.textContent, rowText: r.textContent, items: [...document.querySelectorAll('.sp-pop-item')].map((x) => x.textContent.trim()), search: (() => { const i = pop?.querySelector('.sp-pop-search'); return i ? i.getBoundingClientRect().height : 0; })() }; document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return o; })()`);
@@ -1078,7 +1145,7 @@ try {
   // R 10-11 00:03: with components listed, things start FOLDED; opening one shows its components
   const compRows = () => evalJson(`[...${H}.querySelectorAll('.sp-tree-row')].filter((x) => (x.dataset.id ?? '').startsWith('comp:' + 'cuball' + ':')).map((x) => x.querySelector('.sp-item-label').textContent)`);
   const shut = await compRows();
-  await evalJson(`(${H}.querySelector('.sp-tree-row[data-id="cuball"] .sp-disc')?.click(), true)`); await sleep(400);
+  await evalJson(`(${H}.querySelector('.sp-tree-row[data-id="cuball"] .sp-disc')?.click(), true)`); await drawnFor(400);
   const cs = await compRows();
   check("HQ4a …and with them listed, things start folded (no component rows until I open one)", Array.isArray(shut) && shut.length === 0, shut);
   check("HQ4 Options ▸ list components: opened, its components are rows under it (grabbable, physics)", cs?.includes("grabbable") && cs?.includes("physics") && !cs?.includes("label"), cs);
@@ -1121,22 +1188,22 @@ try {
     else if ('${kind}' === 'menu') l.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
     else { l.dispatchEvent(ev('pointerdown', 0, { ${o} })); l.dispatchEvent(ev('pointerup', 0, { ${o} })); }
     return true;`);
-  await onLabel("translate x", "drag"); await sleep(600);
+  await onLabel("translate x", "drag"); await drawnFor(600);   // the Inspector repaints on a frame (panels.js repaintAll)
   const r1 = await rows();
   check("CB3 a drag on the name 'translate x' scrubs its value", +v("translate x", r1)?.v > 7.6 && Math.abs(disk().entities[N("cuball")].c.transform.pos[0] - +v("translate x", r1).v) < 0.01, { face: v("translate x", r1)?.v, disk: disk().entities[N("cuball")].c.transform.pos });
-  await onLabel("translate x", "click"); await onLabel("translate z", "click", "ctrlKey: true"); await sleep(200);
+  await onLabel("translate x", "click"); await onLabel("translate z", "click", "ctrlKey: true"); await drawnFor(200);
   const r2 = await rows();
   check("CB4 a click on a name selects the channel; Ctrl-click adds another", v("translate x", r2)?.sel && v("translate z", r2)?.sel && !v("translate y", r2)?.sel, r2?.filter((r: any) => r.sel).map((r: any) => r.label));
   // R 10-10 23:36: "enable click-drag and shift-selecting multiple channels" (Maya's channel box)
-  await onLabel("rotate x", "click"); await onLabel("scale y", "click", "shiftKey: true"); await sleep(200);
+  await onLabel("rotate x", "click"); await onLabel("scale y", "click", "shiftKey: true"); await drawnFor(200);
   const r2b = await rows(); const selOf = (rs: any) => rs?.filter((r: any) => r.sel).map((r: any) => r.label);
   check("CB4b Shift-click selects the run from the last channel clicked (rotate x … scale y)", JSON.stringify(selOf(r2b)) === JSON.stringify(["rotate x", "rotate y", "rotate z", "scale x", "scale y"]), selOf(r2b));
   await page(`const L = [...${I}.querySelectorAll('.sp-row.sp-f-num .sp-label')]; const a = L.find((x) => x.textContent.startsWith('translate y')), b = L.find((x) => x.textContent.startsWith('rotate y'));
     const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(), x = ra.left + 8; const ev = (t, y) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 9, button: 0, clientX: x, clientY: y });
-    a.dispatchEvent(ev('pointerdown', ra.top + ra.height / 2)); for (const k of [0.25, 0.5, 0.75, 1]) dispatchEvent(ev('pointermove', ra.top + ra.height / 2 + (rb.top - ra.top) * k)); dispatchEvent(ev('pointerup', rb.top + rb.height / 2)); a.dispatchEvent(ev('pointerup', rb.top + rb.height / 2)); return true;`); await sleep(300);
+    a.dispatchEvent(ev('pointerdown', ra.top + ra.height / 2)); for (const k of [0.25, 0.5, 0.75, 1]) dispatchEvent(ev('pointermove', ra.top + ra.height / 2 + (rb.top - ra.top) * k)); dispatchEvent(ev('pointerup', rb.top + rb.height / 2)); a.dispatchEvent(ev('pointerup', rb.top + rb.height / 2)); return true;`); await drawnFor(300);
   const r2c = await rows();
   check("CB4c dragging DOWN the names selects the run (translate y … rotate y), and scrubs nothing", JSON.stringify(selOf(r2c)) === JSON.stringify(["translate y", "translate z", "rotate x", "rotate y"]) && v("translate y", r2c)?.v === v("translate y", r2b)?.v, { sel: selOf(r2c), ty: [v("translate y", r2b)?.v, v("translate y", r2c)?.v] });
-  await onLabel("translate x", "click"); await onLabel("translate z", "click", "ctrlKey: true"); await sleep(200);   // back to CB4's two for CB5
+  await onLabel("translate x", "click"); await onLabel("translate z", "click", "ctrlKey: true"); await drawnFor(200);   // back to CB4's two for CB5
   await onLabel("translate z", "menu");
   const items = await evalJson(`[...document.querySelectorAll('.sp-ctx-item')].map((b) => b.textContent)`);
   await evalJson(`([...document.querySelectorAll('.sp-ctx-item')].find((b) => /reset the 2 selected/.test(b.textContent))?.click(), true)`);
@@ -1144,20 +1211,19 @@ try {
     && await waitDisk(() => { const p = disk().entities[N("cuball")].c.transform.pos; return p[0] === 0 && p[2] === 0 && p[1] === 0.25; }), { items, pos: disk().entities[N("cuball")].c.transform.pos });
   // the reset keys follow the tools' letters (G move, E rotate, R scale): Alt+G / Alt+E / Alt+R, and Ctrl+G for all
   await page(`const n = await import('/lib/net.js'); await n.sendRequest('set', { id: 'cuball', component: 'transform', value: { pos: [3, 0.25, 4], q: [0, 0.3826834, 0, 0.9238795], scale: [0.5, 0.5, 0.5] } }); (await import('/lib/scenegraph.js')).sceneSelect('cuball'); return true;`);
-  await sleep(600);
+  await caughtUp("CB6's Alt+G");   // each reset key below builds its expect from the page's replica, so the page must have caught up first (CB8, macOS, 11-30)
   const key = (code: string, mods: string) => evalJson(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code.slice(3).toLowerCase()}', bubbles: true, cancelable: true, ${mods} })), true)`);
   const tr = () => disk().entities[N("cuball")].c.transform;
   const chans = await evalJson(`Promise.all([import('/lib/edit/inspect.js'), import('/shared/editschema.js')]).then(([i, e]) => e.channels(i.schemaFor('cuball')).map((c) => c.key))`);
   const n0 = entries().length;
   await key("KeyG", "altKey: true");
   check("CB6 Alt+G resets translate alone (rotate and scale stay), in ONE act", await waitDisk(() => tr().pos.every((v: number) => v === 0)) && tr().scale?.[0] === 0.5 && Math.abs((tr().q?.[1] ?? 0) - 0.3826834) < 1e-6 && entries().length - n0 <= 2, { tr: tr(), chans, acts: entries().length - n0 });
-  await key("KeyE", "altKey: true");
+  await caughtUp("CB7's Alt+E"); await key("KeyE", "altKey: true");
   check("CB7 Alt+E resets rotate", await waitDisk(() => { const q = tr().q; return !q || (Math.abs(q[1]) < 1e-9 && Math.abs(Math.abs(q[3]) - 1) < 1e-9) ; }) && tr().scale?.[0] === 0.5, tr());
-  await key("KeyR", "altKey: true");
+  await caughtUp("CB8's Alt+R"); await key("KeyR", "altKey: true");
   check("CB8 Alt+R resets scale", await waitDisk(() => { const s = tr().scale; return s === undefined || s === 1 || (Array.isArray(s) && s.every((v: number) => v === 1)); }), tr());
   await page(`const n = await import('/lib/net.js'); await n.sendRequest('set', { id: 'cuball', component: 'transform', value: { pos: [3, 0.25, 4], q: [0, 0.3826834, 0, 0.9238795], scale: [0.5, 0.5, 0.5] } }); return true;`);
-  await sleep(600);
-  await key("KeyG", "ctrlKey: true");
+  await caughtUp("CB9's Ctrl+G"); await key("KeyG", "ctrlKey: true");
   check("CB9 Ctrl+G resets all three at once", await waitDisk(() => { const t = tr(), s = t.scale, q = t.q; return t.pos.every((v: number) => v === 0) && (!q || Math.abs(q[1]) < 1e-9) && (s === undefined || s === 1 || (Array.isArray(s) && s.every((v: number) => v === 1))); }), tr());
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(false), true))`);
   });
@@ -1203,14 +1269,14 @@ try {
     const rel = (b) => { const p = at(b).sub(hips); return { fwd: +p.dot(f).toFixed(2), up: +p.y.toFixed(2), side: +p.dot(new T.Vector3(f.z, 0, -f.x)).toFixed(2) }; };
     const palm = (b, sgn) => { const n = h.getNormalizedBoneNode(b); n.updateWorldMatrix(true, false); const d = new T.Vector3(0, -1, 0).transformDirection(n.matrixWorld); return +d.dot(f).toFixed(2); };
     return { leftHand: rel('leftHand'), rightHand: rel('rightHand'), leftShoulder: rel('leftUpperArm'), head: rel('head'), palmOut: [palm('leftHand'), palm('rightHand')] };`);
-  const posed = (limbs: any) => !!(limbs && limbs.leftHand.fwd > 0.35 && limbs.rightHand.fwd > 0.35 && limbs.palmOut[0] > 0.6 && limbs.palmOut[1] > 0.6 && limbs.leftHand.up > 0.05 && limbs.leftHand.up < limbs.leftShoulder.up && limbs.rightHand.up < limbs.leftShoulder.up && limbs.leftHand.side * limbs.rightHand.side < 0);
-  // the pose eases in over frames: wait for it (a slow runner draws few frames a second), then read it
-  const limbs = (await tryUntil("my body has eased into the working pose", async () => { const l = await measure(); return posed(l) ? l : null; }, { ms: 8000, step: 200 })) ?? await measure();
-  check("FC1b the working pose (a mage casting): both hands well out in front, below the shoulders, on opposite sides (which is which isn't checked), palms facing out", posed(limbs), limbs);
+  const posed = (limbs: any) => !!(limbs && limbs.leftHand.fwd > 0.35 && limbs.rightHand.fwd > 0.35 && limbs.palmOut[0] > 0.6 && limbs.palmOut[1] > 0.6 && limbs.leftHand.up > 0.05 && limbs.leftHand.up < limbs.leftShoulder.up && limbs.rightHand.up < limbs.leftShoulder.up && limbs.leftHand.side > 0 && limbs.rightHand.side < 0);
+  // The pose eases in only on drawn frames. Wait up to 8 s of drawn time for it, then read it. (A loaded runner once drew nothing for 11 s.)
+  const limbs = (await untilDrawn("my body has eased into the working pose", async () => { const l = await measure(); return posed(l) ? l : null; }, 8000)) ?? await measure();
+  check("FC1b In the working pose, like a mage casting, both hands are well out in front and below the shoulders. Each hand is on its own side, and both palms face out.", posed(limbs), limbs);
   check("FC1 the Free switch: the camera is its own, the switch shows it, and my body holds a pose", s0.sw.join() === "body" && s1.free && s1.sw.join() === "free" && s1.pose && !s0.pose, { s0, s1 });
   // hold W until the camera's centre has flown > 1 m (it moves per frame: a fixed hold measured the frame rate, not the flight)
   await evalJson(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true })), true)`);
-  await tryUntil("the camera's centre flies under W", async () => { const s = await st(); const a = s.focus, b = s1.focus; return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 1; }, { ms: 8000, step: 100 });
+  await untilDrawn("the camera's centre flies under W", async () => { const s = await st(); const a = s.focus, b = s1.focus; return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 1; }, 8000);
   await evalJson(`(window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true })), true)`); const s2 = await st();
   const d = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   check("FC2 W flies the camera's centre; my body stays where it stood", d(s2.focus, s1.focus) > 1 && d(s2.body, s1.body) < 1e-6 && s2.pose, { moved: d(s2.focus, s1.focus), body: d(s2.body, s1.body) });
@@ -1229,7 +1295,7 @@ try {
   // anywhere that would get a right-click menu, hidden on desktop") ----
   await stage("RB", async () => {
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`);
-  await page(`(await import('/lib/scenegraph.js')).sceneSelect('cuball'); return true;`); await sleep(500);
+  await page(`(await import('/lib/scenegraph.js')).sceneSelect('cuball'); return true;`); await drawnFor(500);   // the panels repaint on frames
   const r = await evalJson(`(() => { const I = document.querySelector('[data-frame="inspector"]'), H = document.querySelector('[data-frame="hierarchy"]');
     const row = [...I.querySelectorAll('.sp-row.sp-f-num')].find((x) => /^scale x/.test(x.querySelector('.sp-label')?.textContent ?? '')), b = row?.querySelector('.sp-ctxbtn');
     const hb = [...H.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === 'cuball')?.querySelector('.sp-ctxbtn');

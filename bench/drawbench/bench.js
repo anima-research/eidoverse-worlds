@@ -31,7 +31,6 @@ ground.receiveShadow = true;
 scene.add(ground);
 const geo = new T.BoxGeometry(0.7, 0.7, 0.7);
 const material = new T.MeshStandardNodeMaterial({ color: 0x63a5c2, roughness: 0.65 });
-// World-space weather-style nodes must retain their coordinates and normals.
 material.colorNode = mix(vec3(0.08, 0.3, 0.45), vec3(0.35, 0.7, 0.4), sin(positionWorld.x.mul(0.45)).mul(0.5).add(0.5));
 material.roughnessNode = mix(float(0.12), float(0.8), normalWorld.y.mul(0.5).add(0.5));
 const root = new T.Group();
@@ -67,7 +66,6 @@ window.setCase = (name) => {
   if (name === 'layers') { for (let i=0;i<50;i++) items[i].layers.set(2); }
   if (name === 'frustum') { root.position.x = 12; }
   if (name === 'shadow-only') {
-    // Casters behind the eye still project shadows into the visible scene.
     for (let i=0;i<36;i++) items[i].position.set(6+(i%6), 5, 19+Math.floor(i/6));
   }
   if (name === 'transparent') {
@@ -98,7 +96,6 @@ window.setCase = (name) => {
 };
 window.capture = async (enabled) => {
   batches.enabled = enabled;
-  // Two frames settle renderer caches and uniform uploads before the receipt.
   for (let i=0;i<2;i++) {
     renderer.info.reset();
     batches.render(renderer, scene, camera);

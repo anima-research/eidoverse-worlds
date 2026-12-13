@@ -8,23 +8,21 @@
 // The sea: two swells along `toShore`, deep-water dispersion ω = √(g·k), a second harmonic for peaked crests, height
 // growing with depth (0.2 m at the shore → 0.6 m offshore). Rivers and still water carry centimetre ripples.
 
-export const WAVE_PERIOD = 600;   // seconds
+export const WAVE_PERIOD = 600;
 const TAU = 2 * Math.PI;
 /** a frequency rounded to a whole number of cycles per WAVE_PERIOD */
 export const cyc = (w) => (TAU * Math.max(1, Math.round((w * WAVE_PERIOD) / TAU))) / WAVE_PERIOD;
 
 export const OCEAN = {
-  k1: 0.2, w1: cyc(Math.sqrt(9.8 * 0.2)),     // the long swell: 31 m, ~7 m/s
-  k2: 0.33, w2: cyc(Math.sqrt(9.8 * 0.33)),   // the shorter: 19 m, ~5.5 m/s
-  share2: 0.45,                               // its height, as a share of the long swell's
-  crestK: 0.045, crestBend: 1.4,              // crests wavy along the shore
-  across2: 0.12,                              // the short swell runs a little off the long one
-  harmonic: 0.18,                             // peaked crests
-  ampShore: 0.2, ampDeep: 0.6, ampFrom: -1.0, ampTo: 5.0,   // metres, by depth
+  k1: 0.2, w1: cyc(Math.sqrt(9.8 * 0.2)),
+  k2: 0.33, w2: cyc(Math.sqrt(9.8 * 0.33)),
+  share2: 0.45,
+  crestK: 0.045, crestBend: 1.4,
+  across2: 0.12,
+  harmonic: 0.18,
+  ampShore: 0.2, ampDeep: 0.6, ampFrom: -1.0, ampTo: 5.0,
 };
 export const RIVER = { amp: 0.025, k: 1.4 };
-// A river's chop runs at speed·k, with two more shader trains at 0.6 and 0.4 of that; speeds snap to this step so all
-// three are whole cycles per WAVE_PERIOD (0.037 m/s, finer than anyone can see).
 export const RIVER_SPEED_STEP = (5 * TAU) / (WAVE_PERIOD * RIVER.k);
 /** A river speed (m/s) rounded so its ripples wrap with the clock. */
 export const riverSpeed = (v) => RIVER_SPEED_STEP * Math.max(1, Math.round(v / RIVER_SPEED_STEP));

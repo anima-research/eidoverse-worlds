@@ -22,12 +22,11 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { suite } from '../gate/suite.ts';
+import { tryUntil } from '../gate/wait.ts';
 
-let pass = 0, fail = 0;
-const check = (name: string, ok: unknown, detail = '') => {
-  if (ok) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${name}`); }
-  else { fail++; console.log(`  \x1b[31m✗\x1b[0m ${name}${detail ? ` — ${detail}` : ''}`); }
-};
+const S = suite('captionbot-cli');
+const check = (name: string, ok: unknown, detail = '') => S.check(name, ok, detail || undefined);
 
 const CLI = fileURLToPath(new URL('../../services/captionbot/index.ts', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'captionbot-cli-'));
@@ -43,7 +42,8 @@ const envFor = (extra: Record<string, string>) => ({
   ...extra,
 });
 function run(extra: Record<string, string>) {
-  const r = Bun.spawnSync(['bun', CLI], { env: envFor(extra), stdout: 'pipe', stderr: 'pipe' });
+  const r = Bun.spawnSync([process.execPath, CLI],   // this bun, not PATH's (G2-089)
+    { env: envFor(extra), stdout: 'pipe', stderr: 'pipe' });
   return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
 }
 
@@ -97,18 +97,28 @@ console.log('\n— E. the spool goes after the lines are on it, before the end �
   // lines' rows are on disk, a directory takes the spool's place, so the
   // end's append is the first write to fail. A process stalled past those
   // 2 s misses the window (the end's row lands first), which says nothing
-  // about the CLI, so that attempt is run again, up to three times.
+  // about the CLI, so that attempt is run again, up to three times. The
+  // directory is made beside the spool and renamed onto its path: if the
+  // end's row recreated the file after the spool was moved, that rename
+  // fails, and it is a missed window too, not an aborted suite (#381 bot
+  // review 14). The 2 s itself is the CLI's own fixed wait: holding it
+  // would need a seam in the CLI (review 13), which this test does not add.
   let rows = 0, caught = false, code: number | null = null, out = '';
   for (let attempt = 1; attempt <= 3 && !caught; attempt++) {
     rmSync(spool, { recursive: true, force: true }); rmSync(`${spool}.lines`, { force: true });
-    const proc = Bun.spawn(['bun', CLI], { env: envFor({ SPOOL: spool }), stdout: 'pipe', stderr: 'pipe' });
-    rows = 0;
-    for (let i = 0; i < 3000 && rows < 2; i++) { await Bun.sleep(10); rows = rowsIn(spool); }
-    if (rows === 2) { renameSync(spool, `${spool}.lines`); mkdirSync(spool); }
-    else proc.kill();
+    const proc = Bun.spawn([process.execPath, CLI], { env: envFor({ SPOOL: spool }), stdout: 'pipe', stderr: 'pipe' });
+    // polled every 10 ms: the window is the CLI's 2 s
+    rows = (await tryUntil('The spool holds the rows for both caption lines.', () => rowsIn(spool) >= 2 && rowsIn(spool), { ms: 30_000, step: 10 })) ?? rowsIn(spool);
+    let swapped = false;
+    if (rows === 2) {
+      mkdirSync(`${spool}.dir`, { recursive: true });
+      renameSync(spool, `${spool}.lines`);
+      try { renameSync(`${spool}.dir`, spool); swapped = true; } catch { /* the end's row made a new file first: missed */ }
+    } else proc.kill();
     code = await proc.exited;
     out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
-    caught = rows === 2 && rowsIn(`${spool}.lines`) === 2;
+    caught = swapped && rowsIn(`${spool}.lines`) === 2;
+    rmSync(`${spool}.dir`, { recursive: true, force: true });
   }
   check('the spool held both lines, and only them, before it went', caught, `rows=${rows}`);
   check('the end\'s failed write is said', /session's end queues anyway/.test(out), out.slice(-400));
@@ -131,6 +141,24 @@ console.log('\n— G. lines dropped for overflow: the summary counts them, and t
   check('the run exits non-zero', r.code === 1, `exit=${r.code}`);
 }
 
+console.log('\n— H. a server that refuses the hello: said, never redialed; with no spool the bot exits 78, with one the run goes on into it —\n');
+{
+  const refuser = () => { const f = { joins: 0, srv: Bun.serve({ port: 0, fetch: (req, s) => (s.upgrade(req) ? undefined : new Response('ws only', { status: 400 })),
+    websocket: { message(ws, m) { if (JSON.parse(String(m))?.type !== 'join') return; f.joins++;
+      ws.send(JSON.stringify({ type: 'refused', code: 'update-required', need: { dialect: 'eidoverse', v: 999 } })); ws.close(4005, 'update-required'); } } }) }; return f; };
+  const runAgainst = async (spool: string) => {
+    const f = refuser();
+    const p = Bun.spawn([process.execPath, CLI], { env: envFor({ SPOOL: spool, WORLD_URL: `ws://127.0.0.1:${f.srv.port}/ws` }), stdout: 'pipe', stderr: 'pipe' });
+    const code = await Promise.race([p.exited, new Promise((r) => setTimeout(() => r('still running'), 10000))]);
+    try { p.kill(); } catch {} f.srv.stop(true);
+    return { code, joins: f.joins, out: await new Response(p.stdout).text() };
+  };
+  const bare = await runAgainst('');
+  check('G3-091 with no spool, a hello refusal stops the bot: one join, the words, how many captions are lost, exit 78 (EX_CONFIG)', bare.code === 78 && bare.joins === 1 && /requires a newer version of the engine to run\. Update eidoverse-worlds\./.test(bare.out) && /stopping reconnects/.test(bare.out) && /no spool configured; exiting with \d+ unsent captions? dropped/.test(bare.out), `exit=${bare.code}, ${bare.joins} joins: ${bare.out.slice(-300)}`);
+  const spooled = join(dir, 'spool-refused.jsonl'), kept = await runAgainst(spooled);
+  const queued = existsSync(spooled) ? readFileSync(spooled, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.state === 'queued').length : 0;
+  check('G3-091 …with a spool, it never redials and the run goes on: one join, the overflow bound said, both lines kept in the spool, the run ends', kept.code === 0 && kept.joins === 1 && /stopping reconnects/.test(kept.out) && /in-memory queue capped at 600/.test(kept.out) && queued >= 2 && /2 lines.*unconfirmed \(in the spool\)/.test(kept.out), `exit=${kept.code}, ${kept.joins} joins, ${queued} queued: ${kept.out.slice(-300)}`);
+}
+
 rmSync(dir, { recursive: true, force: true });
-console.log(`\n${pass} ok, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+S.done();

@@ -1,6 +1,3 @@
-// server/custodycheck.ts — custody at startup and in backups (docs/decisions/LOG-VOCABULARY.md §F F-5): the live sequencer key is
-// checked against genesis (or the latest governance handoff) without minting, and a mismatch serves the world read-only. A
-// backup manifest records key fingerprints and the custody file's hash. No restore path reads the manifest yet.
 import fs from "node:fs";
 import { sha256, sha256Bytes } from "../shared/protocol/hash.js";
 

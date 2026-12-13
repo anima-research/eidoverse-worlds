@@ -1,7 +1,3 @@
-// arrivalnear — the arrival hold's rules (arrivalhold.js), kept free of the
-// page so test/client/arrival-hold-test.ts can run them: which placed models are
-// still on their way, and which of those are near a body.
-
 import { solidOff } from '../../shared/protocol/simlayer.js';
 import { qNorm, qFromYaw, qRotate } from '../../shared/rot.js';
 import { scale3 } from '../../shared/scale3.js';
@@ -26,7 +22,7 @@ export function stillArriving(t, obj, { tailPending = false, resident = false, b
   if (!t || t.kind !== 'model') return false;
   if (tailPending) return true;
   const standIn = obj === null || Boolean(obj?.userData?.placeholder);
-  if (t.loading) return standIn;   // over a realized model, a load is a re-tier: its collider stands meanwhile
+  if (t.loading) return standIn;
   return standIn && resident && !backingOff;
 }
 
@@ -50,8 +46,7 @@ export function footprintOf(pose, geom) {
   const q = qNorm(pose.q) ?? qFromYaw(Number.isFinite(yw) ? yw : 0);
   const s = scale3(pose.scale).map((v) => (num(v) > 0 ? num(v) : 1));
   const size = [0, 1, 2].map((i) => num(b.size[i]) || 0);
-  const c = Array.isArray(b.center) ? [0, 1, 2].map((i) => num(b.center[i]) || 0) : [0, size[1] / 2, 0];   // realize/models.js libBox's default
-  // the box's centre and corners scaled, then turned, as three.js renders it (scale, then rotation)
+  const c = Array.isArray(b.center) ? [0, 1, 2].map((i) => num(b.center[i]) || 0) : [0, size[1] / 2, 0];
   const at = (v) => qRotate(q, [v[0] * s[0], v[1] * s[1], v[2] * s[2]]);
   const o = at(c);
   let r = 0;
@@ -69,7 +64,6 @@ export function footprintOf(pose, geom) {
 export function arrivingNear(x, z, entities, arriving, footprint, first = false) {
   const ids = [];
   for (const [id, e] of Object.entries(entities ?? {})) {
-    // a model's path is `model` (a light has none); collision off is collider.enabled / blocks (simlayer.js solidOff)
     if (!e || !e.model || solidOff(e, 'bodies') || !Array.isArray(e.pos) || !arriving(id)) continue;
     const f = footprint(id, e);
     if (Math.hypot(f.x - x, f.z - z) > NEAR + f.r) continue;

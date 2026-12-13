@@ -1,39 +1,3 @@
-// tools/import-v1/snapshot-oracle.ts — the old-world translator checked against the OLD ENGINE, without rendering.
-//
-// The translator's own checks (translate-v1's per-entry projection equality, the sweep's inverse) prove it agrees with
-// ITSELF: its copy of the old fold (./fold.js), its projection, its v4 fold. This proves it agrees with the old server.
-// A first-protocol world directory usually holds, beside its log.jsonl, a snapshot.json (one without is SKIPPED) = the old server's own folded state
-// ({v: 1, seq, bytes, ts, state: {entities, terrain, grass, sky, assets, roles, bans, …}}). When snapshot.seq is the log's
-// last seq AND snapshot.bytes is log.jsonl's size, the snapshot is the old engine's answer to "what does this whole log
-// mean". A snapshot that isn't complete is SKIPPED (with its reason), never compared; so is a physics-era (epoch) log, said.
-//
-// Per world:
-//   1. translate log.jsonl with the real path (warmHulls, then translateV1World, as `world.ts translate --no-founder-key`) into a scratch
-//      worlds dir (its own custody, directory and model index; the source directory is only read);
-//   A. the translated world.jsonl, read by the strict reader and folded by the real fold (shared/protocol/fold.js), against
-//      the snapshot put through the translator's own mapping table (translate-v1 `project`: lib→model, comp→flat
-//      components, yaw→q, light fields, door→openable, guard→lock, motion rpm, sockets' v4 spelling, imported:<k>, the
-//      namespace), with the translated world's identities (read back from its directory: a name → the id it was given)
-//      and model hashes (computed here from the same host files) beside the paths;
-//   B. the SERVER's view: the same world opened as the server opens it (server/livehost.ts openLive with the engine's
-//      catalogue), whose log ends with the translation's own socket lifts (a stored `sockets` map becomes socket child
-//      entities, a mounted thing's parent names the child, its pose is re-expressed in the child's frame), against side
-//      A's old projection put through the SAME lift (./shapes.js liftProjection), plus an independent check that
-//      every old seat is a child entity with that name at that pose.
-//   Ids: the translator keeps every entity id (enc() escapes only what the §2.3 grammar refuses, and an id that starts
-//   with its own escape prefixes x-- or h--), so ids are matched
-//   through enc(); people's names (roles, bans, authors) are matched through the translated world's directory.
-//   Numbers compare with a 1e-9 tolerance; everything else exactly. What the comparison leaves out: the translator's own
-//   DROPPED table (printed by name with its reason), and what both sides lose alike, since project() applies the
-//   translator's cuts to the snapshot too (a sound description past 200 characters, sky.by / sky.seq), so such a loss
-//   never shows as a difference.
-//
-// usage: bun tools/import-v1/snapshot-oracle.ts [<world dir> …]
-//   a world dir translated in place is read through its kept originals (log.original.jsonl, snapshot.original.json)
-//   no args: ORACLE_WORLDS=<dir>[:<dir>…] (`;` on Windows) (a world dir, or a dir of worlds), else PROTOCOL_WORLDS; always the repo's test/fixtures/v1-worlds (folded.json as each snapshot)
-//   (walked like the sweep), each distinct complete snapshot once. Exit 0 only when every compared world has 0 differences.
-//   OPT_DIR=<serving checkout>/assets/opt so store models get the model-hash they get on this host (read only).
-//   ORACLE_SCRATCH=<dir> where the scratch worlds go (default $PROTOCOL_SCRATCH or the OS temp dir); ORACLE_KEEP=1 keeps it.
 // @ts-nocheck
 import fs from "node:fs";
 import os from "node:os";
@@ -42,15 +6,10 @@ import crypto from "node:crypto";
 import { pathList, linkInto } from "../../test/gate/common.ts";
 
 const ENGINE = path.resolve(import.meta.dir, "../..");
-// the server modules read WORLDS_DIR and OPT_DIR at import: a scratch for both before any of them loads. OPT_DIR holds
-// the model index the translator writes (eido-index.json); the store's blobs are read through a link to the real store
-// (read only), so a store model gets the same model-hash it gets on this host
 const SCRATCH = fs.mkdtempSync(path.join(process.env.ORACLE_SCRATCH ?? process.env.PROTOCOL_SCRATCH ?? os.tmpdir(), "oracle-"));
 if (!process.env.ORACLE_KEEP) process.on("exit", () => fs.rmSync(SCRATCH, { recursive: true, force: true }));
 const realOpt = path.resolve(process.env.OPT_DIR ?? path.join(ENGINE, "assets", "opt"));
 const opt = path.join(SCRATCH, "opt"); fs.mkdirSync(opt, { recursive: true });
-// (this host's uploads live in the serving checkout's OPT_DIR: point OPT_DIR there; with no store here, a store model is
-// compared as its path on both sides, and the header says so)
 const realStore = path.join(realOpt, "store");
 const STORE = fs.existsSync(realStore) ? realStore : null;
 if (STORE) linkInto(STORE, path.join(opt, "store"));   // a directory: linkInto makes a junction, which needs no privilege on Windows
@@ -58,10 +17,10 @@ process.env.OPT_DIR = opt;
 process.env.WORLDS_DIR = path.join(SCRATCH, "worlds");
 
 const { project, DROPPED, namespaceOf, hasEpoch, canon } = await import("./translate-v1.js");
-const { encRaw: enc } = await import("../../shared/protocol/names.js");   // the translator's encoder (old names are never ids)
+const { encRaw: enc } = await import("../../shared/protocol/names.js");
 const { readLog, fold } = await import("../../shared/protocol/fold.js");
 const { translateV1World, warmHulls, hullBox, presetTranslatorProvenance } = await import("./world.ts");
-if (process.env.ORACLE_PROVENANCE) presetTranslatorProvenance(JSON.parse(process.env.ORACLE_PROVENANCE));   // world.ts translate's own, same tree
+if (process.env.ORACLE_PROVENANCE) presetTranslatorProvenance(JSON.parse(process.env.ORACLE_PROVENANCE));
 const { lampsOf } = await import("./lamps.ts");
 const { contentAddressOf } = await import("../../server/eidoindex.ts");
 const { openLive } = await import("../../server/livehost.ts");
@@ -71,7 +30,7 @@ const opsQuiet = (e: any) => { try { return _opsOf(e); } catch { return []; } };
 const { isSocketC } = await import("../../shared/protocol/authority/sockets.js");
 const { liftProjection } = await import("./shapes.js");
 const { socketQ } = await import("../../shared/components.js");
-const FA = await import("../../shared/flora_args.js");   // the grass reader's own mapping, for C
+const FA = await import("../../shared/flora_args.js");
 const { directoryFileIn } = await import("../../server/keyfiles.ts");
 const { HN_ISS } = await import("../../server/auth.ts");
 
@@ -80,13 +39,11 @@ const SHOW = Number(process.env.ORACLE_SHOW ?? 8);
 const jclone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const fmt = (v) => { const s = JSON.stringify(v); return s === undefined ? "(absent)" : s.length > 160 ? s.slice(0, 157) + "…" : s; };
 
-// ---------- which worlds ----------
 function lastSeqOf(file) {
-  // the log's last parseable line, read from the end (a 79k-entry log is 11 MB; nothing needs all of it)
   const fd = fs.openSync(file, "r"); const size = fs.fstatSync(fd).size; let tail = ""; let at = size; const CH = 1 << 16;
   try { while (at > 0) { const n = Math.min(CH, at); at -= n; const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, at); tail = b.toString("utf8") + tail;
       const lines = tail.split("\n").filter((l) => l.trim());
-      for (let i = lines.length - 1; i >= (at > 0 ? 1 : 0); i--) { try { const e = JSON.parse(lines[i]); return { seq: e?.seq, size }; } catch { /* a torn line */ } } } }
+      for (let i = lines.length - 1; i >= (at > 0 ? 1 : 0); i--) { try { const e = JSON.parse(lines[i]); return { seq: e?.seq, size }; } catch { } } } }
   finally { fs.closeSync(fd); }
   return { seq: undefined, size };
 }
@@ -102,8 +59,6 @@ export function completeSnapshot(dir) {
   if (snap.bytes !== size) return { ok: false, why: `snapshot.bytes ${snap.bytes} ≠ log.jsonl's ${size} bytes` };
   return { ok: true, snap };
 }
-/** The conformance fixtures as old worlds in the scratch: log.jsonl, and snapshot.json whose state is folded.json (the
- *  reference implementation's fold of the whole log: its last seq, the log's byte size), so completeSnapshot takes it. */
 function fixtureWorlds() {
   const src = path.join(ENGINE, "test/fixtures/v1-worlds"), out = [];
   for (const n of fs.readdirSync(src).sort()) {
@@ -120,15 +75,13 @@ function fixtureWorlds() {
 function findWorlds(roots) {
   const dirs = [];
   const walk = (d, depth) => { if (depth > 5) return; let ents = []; try { ents = fs.readdirSync(d); } catch { return; }
-    if (ents.includes("log.jsonl") || ents.includes("log.original.jsonl")) { dirs.push(d); return; }   // a world translated in place too (bot review 366)
+    if (ents.includes("log.jsonl") || ents.includes("log.original.jsonl")) { dirs.push(d); return; }
     for (const n of ents) { if (n === "node_modules" || n === ".git" || n.startsWith("oracle-")) continue; const p = path.join(d, n);
-      try { if (fs.statSync(p).isDirectory()) walk(p, depth + 1); } catch { /* gone */ } } };
+      try { if (fs.statSync(p).isDirectory()) walk(p, depth + 1); } catch { } } };
   for (const r of roots) walk(path.resolve(r), 0);
   return dirs;
 }
 
-// ---------- the comparison ----------
-/** Deep difference of two JSON values: [{path, old, new}] (numbers within TOL are equal). */
 function deepDiff(a, b, at = "", out = []) {
   if (typeof a === "number" && typeof b === "number") { if (!(a === b || Math.abs(a - b) <= TOL)) out.push({ path: at, old: a, new: b }); return out; }
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -143,17 +96,15 @@ function deepDiff(a, b, at = "", out = []) {
   if (canon(a) !== canon(b)) out.push({ path: at, old: a, new: b });
   return out;
 }
-/** Two {id: {component: value}} maps: entity sets and every component. */
 function compareWorlds(oldP, newP) {
   const oldIds = Object.keys(oldP), newIds = new Set(Object.keys(newP));
   const missing = oldIds.filter((k) => !newIds.has(k)), extra = [...newIds].filter((k) => !(k in oldP));
   const diffs = [];
   for (const id of oldIds) if (newIds.has(id)) for (const d of deepDiff(oldP[id], newP[id])) diffs.push({ id, field: d.path.slice(1), old: d.old, new: d.new });
-  const ents = (ids) => [...ids].filter((k) => k !== "@world").length;   // entities, not counting @world (which is compared too, as one more record)
+  const ents = (ids) => [...ids].filter((k) => k !== "@world").length;
   return { old: ents(oldIds), new: ents(newIds), matched: ents(oldIds.filter((k) => newIds.has(k))), missing, extra, diffs };
 }
 
-// a v4 state's components, as plain JSON (the fold's records are null-prototype objects; a purged value is a marker)
 const v4comps = (st) => Object.fromEntries(Object.entries(st.entities).map(([id, e]) => [id, jclone(e.c)]));
 
 /** The translated world's people, read back from its directory: (name, {sub}) → the id it was given there. */
@@ -164,14 +115,12 @@ export function whoFrom(worldsDir) {
   for (const [id, e] of Object.entries(ids)) { for (const s of e.subs ?? []) bySub.set(s, id); const a = byName.get(e.name) ?? []; a.push(id); byName.set(e.name, a); }
   const unresolved = [];
   const who = (name, { sub, lowered = false } = {}) => {
-    const acct = sub ?? (/^(human|agent|aid1):/.test(name) ? name : undefined);   // a name that is an account (local: is one only as a sub)
+    const acct = sub ?? (/^(human|agent|aid1):/.test(name) ? name : undefined);
     if (acct && bySub.has(acct)) return bySub.get(acct);
-    if (acct && bySub.has(`aid1:${HN_ISS}:${acct}`)) return bySub.get(`aid1:${HN_ISS}:${acct}`);   // a v1 agent's home-node sub, as the importer files it
-    // a lowered ban key that is an account: the one account filed that lowercases to it, as the importer restores its case
+    if (acct && bySub.has(`aid1:${HN_ISS}:${acct}`)) return bySub.get(`aid1:${HN_ISS}:${acct}`);
     if (acct && lowered && sub === undefined) {
       const c = new Set([...bySub].filter(([s]) => s.toLowerCase() === acct || s.toLowerCase() === `aid1:${HN_ISS}:${acct}`.toLowerCase()).map(([, id]) => id));
       if (c.size === 1) return [...c][0]; }
-    // exact, as v1 kept names; a lowered ban key is the one name that lowercases to it, as the importer reads it
     const a = byName.get(name) ?? (lowered ? [...byName].filter(([n]) => n.toLowerCase() === name).flatMap(([, ids]) => ids) : []);
     if (a.length === 1) return a[0];
     unresolved.push({ name, sub, candidates: a.length }); return `?unresolved:${name}`; };
@@ -179,18 +128,12 @@ export function whoFrom(worldsDir) {
 }
 
 
-/** C, independent of the translator's projection (so a bug in `project` itself, which side A shares, still shows): the
- *  fields the old engine's snapshot states plainly, read straight off it — every thing's id, its model (its lib as written)
- *  and model-hash (the sha256 of that lib's bytes on this host, else none), its pose (pos; q, else a yaw turn; scale, uniform) when it rides
- *  nothing, and what it rides (parent.to, and the slot as parent.socket); the world's terrain and grass as they are (with
- *  any key v4's component doesn't define read from imported:<k> beside it, the translator's documented carry). */
 function coreCheck(snapState, newA, content) {
   const diffs = []; const push = (id, field, o, n) => diffs.push({ id, field, old: o, new: n });
   const yq = (y) => [0, Math.sin(y / 2), 0, Math.cos(y / 2)];
   for (const [id0, e] of Object.entries(snapState.entities ?? {})) {
     const id = enc(id0), c = newA[id];
     if (!c) { push(id, "(the entity)", "present", undefined); continue; }
-    // R 10-17: the model is v1's path as written; its bytes' hash beside it where this host has them
     if (e.lib !== undefined) { if (c.model !== e.lib) push(id, "model", e.lib, c.model);
       const h = typeof e.lib === "string" ? content(e.lib) ?? undefined : undefined; if (c["model-hash"] !== h) push(id, "model-hash", h, c["model-hash"]); }
     else if (c.model !== undefined) push(id, "model", undefined, c.model);
@@ -202,23 +145,15 @@ function coreCheck(snapState, newA, content) {
       if ((e.parent.slot ?? undefined) !== (c.parent?.socket ?? undefined)) push(id, "parent.socket (v1 slot)", e.parent.slot, c.parent?.socket);
     }
   }
-  // a key the v4 component doesn't define rides beside it in imported:<k> (translate-v1 splitUnknown, R10: carried, never
-  // dropped): the world's ground is the two together (under-the-eves' terrain `amp`, a key no terrain reader ever read)
   const W = newA["@world"] ?? {};
   for (const k of ["terrain", "grass", "water"]) { const n = W[k] == null && W[`imported:${k}`] == null ? null : { ...(W[k] ?? {}), ...(W[`imported:${k}`] ?? {}) };
     for (const d of deepDiff(declaredGround(snapState)[k] ?? null, n)) push("@world", `${k}${d.path}`, d.old, d.new); }
   return diffs;
 }
 
-// declared (translate-v1@12, the shape audit's render-media-env family), written here independently of ./shapes.js:
-// a terrain's layer colours are ints, the sim's defaults (shared/terrainmath.js) are written where absent, and its water is
-// the world's water component (its colour an int); grass is read in the flora spelling (the grass READER's own mapping:
-// flora_args), a preset kept by its name (R 10-17)
 function declaredGround(snap) {
   const isO = (v) => !!v && typeof v === "object" && !Array.isArray(v); const hx = (x) => (typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x) ? parseInt(x.slice(1), 16) : x);
   const out = { terrain: snap.terrain ?? null, grass: snap.grass ?? null, water: null };
-  // main's environment {floor} (#248) is the world's ground: with no terrain of its own the world stands on a flat one at
-  // that height (DESIGN: one ground); the first host by id, clamped as a height is (±1e4 m)
   if (out.terrain == null) { const ids = Object.keys(snap.entities ?? {}).sort();
     const f = ids.map((id) => snap.entities[id]?.comp?.environment?.floor).find((v) => Number.isFinite(v));
     if (f !== undefined) out.terrain = { kind: "flat", height: Math.min(1e4, Math.max(-1e4, f)) }; }
@@ -233,9 +168,6 @@ function declaredGround(snap) {
   return out;
 }
 
-/** A world translated in place (world.ts translate <world>) keeps its old files beside the new world as log.original.jsonl
- *  and snapshot.original.json: read them through a scratch directory of the same name whose log.jsonl / snapshot.json /
- *  poses.json are links to them (read only), so the oracle can be re-run on the original after the swap. Else `dir`. */
 function originalsOf(dir) {
   if (fs.existsSync(path.join(dir, "log.jsonl")) || !fs.existsSync(path.join(dir, "log.original.jsonl"))) return dir;
   const d = path.join(SCRATCH, "originals-" + crypto.randomBytes(3).toString("hex"), path.basename(dir)); fs.mkdirSync(d, { recursive: true });
@@ -255,24 +187,19 @@ export async function oracleWorld(given) {
   let unparsed = 0;
   const old = fs.readFileSync(path.join(dir, "log.jsonl"), "utf8").split("\n").filter((l) => l.trim()).flatMap((l) => { try { return [JSON.parse(l)]; } catch { unparsed++; return []; } });
   if (hasEpoch(old)) return { name, dir, skipped: "a physics-era log (dialect 3): v4 holds her sim's rests, which the old snapshot (the instant fold) never had; this oracle has no independent reading of them" };
-  // 1. the real translation, into its own scratch worlds dir
   const worldsDir = path.join(SCRATCH, name.replace(/[^A-Za-z0-9_-]/g, "_") + "-" + crypto.randomBytes(3).toString("hex"), "worlds");
   fs.mkdirSync(worldsDir, { recursive: true });
   const dest = path.join(worldsDir, name);
-  await warmHulls(dir);   // as world.ts translate does: the hull boxes and lamps both sides read (bot review 365)
+  await warmHulls(dir);
   const r = translateV1World(dir, dest);
   const tTranslate = performance.now();
-  // A. the strict reader and the real fold over what was written
   const text = fs.readFileSync(path.join(dest, "world.jsonl"));
-  // the translation lifts v1's socket maps at its tail (translate-v1@46). A compares the PROJECTION, so it folds the log up to
-  // the first lift; B compares the served state (lifted) with the snapshot put through the same lift
   const all = readLog(text); const liftAt = all.findIndex((e: any) => e?.kind === "request" && e.verb === "lift-sockets" && e.actor === "system");
   const preLift = liftAt >= 0 ? all.slice(0, liftAt) : all;
   const st = fold(preLift);
   if (st.status !== "ok") return { name, dir, error: `the translated world folds to ${st.status}` };
   const newA = v4comps(st);
   const everPre = new Set(Object.keys(st.entities)); for (const e of preLift) if ((e as any)?.kind === "change") for (const o of opsQuiet(e)) if (o.op === "create") everPre.add(o.id);
-  // the snapshot through the translator's own mapping, with the translated world's people and model addresses
   const { who, unresolved, people } = whoFrom(worldsDir);
   const content = (p) => { const h = contentAddressOf(p); return h ? `sha256:${h}` : null; };
   const snapState = jclone(c.snap.state);
@@ -280,13 +207,11 @@ export async function oracleWorld(given) {
   const A = compareWorlds(oldA, newA);
   const C = coreCheck(snapState, newA, content);
   const tA = performance.now();
-  // B. the server's view: opened as the server opens it
   const live = openLive(dest, name, { catalogue: ENGINE_CATALOGUE, scripts: null });
-  const ever = everPre;   // what the lift saw: the ids before it (its children's ids are minted against these)
+  const ever = everPre;
   const newB = v4comps(live.state());
   const { lifted: oldB, hosts } = liftProjection(oldA, ever);
   const B = compareWorlds(oldB, newB);
-  // B', independent of the lift's code: every seat the OLD snapshot has is a socket child of its host, by name, at its pose
   const seatDiffs = [];
   let seats = 0;
   for (const [id, e] of Object.entries(snapState.entities ?? {})) {
@@ -296,14 +221,13 @@ export async function oracleWorld(given) {
     for (const [slot, s] of Object.entries(S)) { if (!s || typeof s !== "object") continue; seats++;
       const kids = Object.entries(newB).filter(([, k]) => k.parent?.to === host && isSocketC(k) && k.socket.name === slot);
       if (kids.length !== 1) { seatDiffs.push({ id: host, field: `seat '${slot}'`, old: s, new: `${kids.length} socket children named so` }); continue; }
-      const t = kids[0][1].transform; const y = Number(s.yaw ?? 0); const want = { pos: Array.isArray(s.pos) ? s.pos : [0, 0, 0], q: socketQ({ ...s, yaw: undefined, ...(Number.isFinite(y) && y !== 0 ? { q: [0, Math.sin(y / 2), 0, Math.cos(y / 2)] } : {}) }) };   // v1 turned a seat by its yaw as JS coerces it
+      const t = kids[0][1].transform; const y = Number(s.yaw ?? 0); const want = { pos: Array.isArray(s.pos) ? s.pos : [0, 0, 0], q: socketQ({ ...s, yaw: undefined, ...(Number.isFinite(y) && y !== 0 ? { q: [0, Math.sin(y / 2), 0, Math.cos(y / 2)] } : {}) }) };
       for (const d of deepDiff(want, { pos: t?.pos, q: t?.q })) seatDiffs.push({ id: kids[0][0], field: `seat '${slot}' transform${d.path}`, old: d.old, new: d.new }); } }
   const tB = performance.now();
   return { name, dir, entries: old.length, unparsed, out: r.entries, people, unresolved, lift: { hosts: hosts.length, seats, seatDiffs },
     A, B, C, ms: { translate: tTranslate - t0, compareA: tA - tTranslate, serverB: tB - tA, total: tB - t0 } };
 }
 
-// ---------- the report ----------
 const unexplained = (w) => (w.skipped ? 0 : w.error ? 1 : w.A.missing.length + w.A.extra.length + w.A.diffs.length + w.B.missing.length + w.B.extra.length + w.B.diffs.length
   + w.lift.seatDiffs.length + w.C.length + w.unresolved.length);
 function printWorld(w) {
@@ -327,9 +251,6 @@ function printWorld(w) {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  // no args: the repo's own old worlds first (test/fixtures/v1-worlds/0*: each log with the reference implementation's fold of it,
-  // folded.json, as its snapshot), then any host worlds ORACLE_WORLDS / PROTOCOL_WORLDS name. It never walks outside the
-  // checkout unasked; not comparing a host's own worlds is an OPTIONAL line the gate counts.
   const roots = process.env.ORACLE_WORLDS ?? process.env.PROTOCOL_WORLDS;
   const dirs = args.length ? args.map((a) => path.resolve(a)) : [...fixtureWorlds(), ...(roots ? findWorlds(pathList(roots)) : [])];
   if (!args.length && !roots) console.log("OPTIONAL oracle-host-worlds: compared the repo's reference fixtures only (set ORACLE_WORLDS or PROTOCOL_WORLDS=<dir>[:<dir>…] (`;` on Windows) to add a host's old worlds: log.jsonl + snapshot.json)");
@@ -340,8 +261,6 @@ if (import.meta.main) {
   console.log(`   (comp.guard, comp.door, motion.rpm and a mounted thing's own pose are not left out: they ARE compared, through the mapping above)`);
   const seen = new Map(); const results = [];
   for (const d of dirs) {
-    // the same world under several names (a copy, a worktree's) is compared once: keyed on the log's last seq and size and
-    // the snapshot's hash, not the log's bytes, so two logs that match on those are taken as one
     const c = completeSnapshot(d);
     if (c.ok && !args.length) { const k = `${c.snap.seq}:${c.snap.bytes}:${crypto.createHash("sha256").update(fs.readFileSync(path.join(d, "snapshot.json"))).digest("hex")}`;
       if (seen.has(k)) { results.push({ name: path.basename(d), dir: d, skipped: `the same snapshot, log length and last seq as ${seen.get(k)}` }); continue; } seen.set(k, d); }
@@ -357,7 +276,6 @@ if (import.meta.main) {
   for (const w of bad) { const d = w.error ? null : [...w.A.diffs, ...w.B.diffs, ...w.C, ...w.lift.seatDiffs][0];
     console.log(`  FAIL ${w.name}: ${w.error ? w.error.split("\n")[0] : d ? `${d.id} ${d.field}: old ${fmt(d.old)} new ${fmt(d.new)}` : `missing ${fmt(w.A.missing.concat(w.B.missing).slice(0, 3))} extra ${fmt(w.A.extra.concat(w.B.extra).slice(0, 3))} unresolved ${fmt(w.unresolved.slice(0, 2))}`}`); }
   console.log(`oracle: ${compared.length - bad.length}/${compared.length} compared world(s) agree with the old engine${bad.length ? `; DIFFER: ${bad.map((w) => w.name).join(", ")}` : ""}`);
-  // one machine-readable line for a caller (tools/world.ts translate <world>, which runs this before an in-place swap)
   if (process.env.ORACLE_SUMMARY) console.log(`oracle-summary ${JSON.stringify(results.map((w) => ({ dir: w.dir, ...(w.skipped ? { skipped: w.skipped } : w.error ? { error: w.error.split("\n")[0] } : { agree: !unexplained(w), unexplained: unexplained(w), entities: [w.A.old, w.A.new], seats: w.lift.seats }) })))}`);
   process.exit(bad.length || !compared.length ? 1 : 0);
 }

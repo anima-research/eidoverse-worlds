@@ -1,13 +1,6 @@
-// latestread — paced re-reads of the authority: at most one in flight per key, never more often than `gapMs`, and a
-// read asked meanwhile replaces the one waiting (only the newest runs; it carries the newest state).
-// Why: the Inspector and History re-read on every change, and fast editing tripped the server's rate limit.
-//
-//   const paced = latestRead(250);
-//   paced(id, () => sendRequest('inspect', { id }).then(...));   // `run` must return a promise
-
 /** @param {number} gapMs  least time between two reads' starts, per key */
 export function latestRead(gapMs = 250, now = () => performance.now(), later = (f, ms) => setTimeout(f, ms)) {
-  const keys = new Map();   // key -> { busy, next, last, timer }
+  const keys = new Map();
   const start = (s, run) => {
     s.busy = true; s.last = now();
     let p; try { p = Promise.resolve(run()); } catch (e) { p = Promise.reject(e); }

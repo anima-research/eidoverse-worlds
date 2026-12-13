@@ -1,6 +1,3 @@
-// edge — the world's bounds, drawn. @world.bounds is the box the authority refuses moves past (controller
-// keepInBounds stops the body there); this draws it as a faint fence: a line ring at the floor and at FENCE_H, corner
-// posts, and a translucent wall. Presentation only; nothing reads it back. No bounds: nothing drawn.
 import { THREE, scene } from './core.js';
 import { replica } from './net.js';
 import { bus } from './base.js';
@@ -21,7 +18,6 @@ function build(B) {
   const pts = [...ring(y0), ...ring(y1), ...posts].flat();
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: COLOR, transparent: true, opacity: 0.55 })));
-  // the wall: four quads, drawn from both sides, never writing depth (things beyond it still show through)
   const w = new THREE.MeshBasicMaterial({ color: COLOR, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false });
   const quad = (a, b) => { const q = new THREE.BufferGeometry();
     q.setAttribute('position', new THREE.Float32BufferAttribute([a[0], y0, a[1], b[0], y0, b[1], b[0], y1, b[1], a[0], y0, a[1], b[0], y1, b[1], a[0], y1, a[1]], 3)); return new THREE.Mesh(q, w); };
@@ -40,14 +36,9 @@ function refresh() {
   if (B && wanted) { group = build(B); scene.add(group); shown = [B.min.slice(), B.max.slice()]; }
   key = k;
 }
-// off unless asked: the rules already keep things in (placement past the edge is refused, what rests or flies out goes
-// home), so the fence is for sizing a world, not for living in it
 let wanted = (() => { try { return localStorage.getItem('ew-world-edge') === '1'; } catch { return false; } })();
 export const worldEdgeWanted = () => wanted;
 export function setWorldEdgeShown(on) { wanted = !!on; try { localStorage.setItem('ew-world-edge', on ? '1' : '0'); } catch { /* private mode */ } key = ''; refresh(); }
 
-// bounds is a plain @world component: the view's 'world' events cover sky/terrain/grass only, so listen to every folded
-// batch too (refresh is a key compare; it rebuilds only when the box changed)
-export function initWorldEdge() { refresh(); onWorldChange(refresh); bus.on('log-applied', refresh); bus.on('cut-adopted', refresh); pushHostHook(refresh); }   // and once a frame: six numbers compared, never missed
-/** Probe surface: the drawn fence's box, or null. */
-export const worldEdgeShown = () => ({ box: shown, bounds: boundsNow(), key });   // an object always: a probe's eval of a bare null reads as nothing
+export function initWorldEdge() { refresh(); onWorldChange(refresh); bus.on('log-applied', refresh); bus.on('cut-adopted', refresh); pushHostHook(refresh); }
+export const worldEdgeShown = () => ({ box: shown, bounds: boundsNow(), key });

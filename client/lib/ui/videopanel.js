@@ -1,10 +1,9 @@
-// videopanel — the graphics dials in Settings. Every row is local: a preference about this machine, never shared
-// with the world. Renderer backend and antialiasing apply on reload (construction-time choices in core.js) and say so.
 import { makeSection, flashHint } from './ui.js';
 import { RENDER_SCALES, getRenderScale, setRenderScale,
   PARTICLE_TIERS, getParticleTier, setParticleTier,
   AVATAR_DETAILS, getAvatarDetail, setAvatarDetail, getFullDetail, setFullDetail } from '../render/governor.js';
 import { shadowsOn, setShadows, shadowRes, setShadowRes, SHADOW_RES, CASTER_CHOICES, getCasterCeiling, setCasterCeiling } from '../render/lightrig.js';
+import { ANISO_LEVELS, storedAnisotropy, setAnisotropy } from '../render/anisotropy.js';
 import { backendName, PREF_MSAA, PREF_BACKEND, PREF_HEADSET_SEEN, WEBGPU_XR, WEBGPU_POSSIBLE, headsetSeenRecently } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { FOLIAGE_MODES, getFoliageMode, setFoliageMode } from '../vegetation/foliage.js';
@@ -17,15 +16,13 @@ import { myShadowPref, setMyShadowPref } from '../render/materials.js';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 const lsDel = (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } };
-// same markup contract as the audio section (label right-aligned in the left column, control left-aligned beside it —
-// index.html owns .row.wide / .nm / .ctl)
 function selectRow(label, hint, options, value, onChange) {
   const row = document.createElement('div');
   row.className = 'row wide';
   const sel = document.createElement('select');
   sel.setAttribute('aria-label', `${label} — local only, never shared with the world`);
   for (const [v, text] of options) sel.appendChild(new Option(text, v));
-  sel.value = value;
+  sel.value = String(value);
   sel.onchange = () => onChange(sel.value, row);
   const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = hint;
   const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(sel);
@@ -42,23 +39,20 @@ function checkRow(label, hint, checked, onChange) {
   row.append(nm, ctl);
   return row;
 }
-// a control that only applies next load grows a house button to do it now
-function needsReload(row) {
+const builtWith = (override) => `this setting applies when the renderer is built — reload now to apply it (a ${override} in the address overrides it)`;
+function needsReload(row, title) {
   if (row.querySelector('.reload')) return;
   const b = document.createElement('button');
   b.className = 'reload'; b.textContent = 'reload';
-  b.title = 'this setting applies when the renderer is built — reload now to apply it';
+  b.title = title;
   b.style.padding = '2px 7px';
   b.onclick = () => location.reload();
   const ctl = row.querySelector('.ctl');
-  ctl.style.flexWrap = 'wrap';   // the frame is narrow; the button drops under a wide select rather than off the edge
+  ctl.style.flexWrap = 'wrap';
   ctl.appendChild(b);
 }
 const pct = (v) => v === 'auto' ? 'auto (adaptive)' : `${Math.round(v * 100)}%`;
 
-// The same dials as a VR quad (rail id 'settings'), through the same getters and setters the desk's rows call; all but
-// the renderer choice, which applies on reload and stays on the desk.
-// Discrete choices are list rows with a 'use' action: 'auto' appears in four of the lists, so a bare row click is ambiguous.
 function videoFields() {
   const pick = (k, values, cur, label) => ({ t: 'list', label,
     rows: values.map((v) => ({ id: String(v), label: String(v), active: String(v) === String(cur),
@@ -70,11 +64,11 @@ function videoFields() {
     { t: 'check', k: 'shadows', label: 'shadows', value: shadowsOn() },
     ...(shadowsOn() ? [pick('shadowres', SHADOW_RES, shadowRes(), 'shadow resolution'), pick('casters', CASTER_CHOICES, getCasterCeiling(), 'shadow casters'),
       { t: 'check', k: 'myshadow', label: 'my body casts a real shadow', value: myShadowPref() }] : []),
+    pick('aniso', ANISO_LEVELS, storedAnisotropy(), 'texture filtering (on reload)'),
     pick('particles', PARTICLE_TIERS, getParticleTier(), 'particles'),
     pick('foliage', FOLIAGE_MODES, getFoliageMode(), 'textured transparency'),
     pick('detail', Object.keys(AVATAR_DETAILS), getAvatarDetail(), 'avatar detail'),
     { t: 'check', k: 'msaa', label: 'antialiasing (on reload)', value: msaaOn },
-    // the safety row rides the same VR quad (the desk has its own 🛡 safety section, below)
     { t: 'check', k: 'untrusted', label: UNTRUSTED_WORDS.label.toLowerCase(), value: allowUntrusted(), hint: UNTRUSTED_WORDS.hint },
   ];
 }
@@ -85,6 +79,7 @@ function videoDispatch(k, v) {
   else if (k === 'shadowres') setShadowRes(+v);
   else if (k === 'casters') setCasterCeiling(+v);
   else if (k === 'myshadow') setMyShadowPref(!!v);
+  else if (k === 'aniso') setAnisotropy(+v);
   else if (k === 'particles') setParticleTier(v);
   else if (k === 'foliage') setFoliageMode(v);
   else if (k === 'detail') setAvatarDetail(v);
@@ -100,8 +95,6 @@ export function initVideoPanel() {
     if (body.dataset.init) return;
     body.dataset.init = '1';
 
-    // renderer: one control. auto matches the backend to what VR will use so entry never reloads; force WebGPU /
-    // force WebGL override. Force-WebGPU is warned when a headset was used here without WebGPU-XR, disabled without WebGPU.
     const backend = backendName();
     const forced = CONFIG.params.has('webgl') || CONFIG.params.has('webgpu');
     const rpref = lsGet(PREF_BACKEND) || 'auto';
@@ -121,7 +114,7 @@ export function initVideoPanel() {
       rpref,
       (val, row) => {
         if (val === 'auto') lsDel(PREF_BACKEND); else lsSet(PREF_BACKEND, val);
-        needsReload(row);
+        needsReload(row, builtWith('?webgl=1 or ?webgpu=1'));
         const w = row.querySelector('.rwarn'); if (w) w.remove();
         if (val === 'webgpu' && headsetSeen && !WEBGPU_XR) {
           const warn = document.createElement('div'); warn.className = 'note rwarn';
@@ -130,7 +123,6 @@ export function initVideoPanel() {
           row.appendChild(warn);
         }
       });
-    // gray out force-WebGPU when the machine has no WebGPU at all
     if (!WEBGPU_POSSIBLE) { const o = rrow.querySelector('select option[value=webgpu]'); if (o) { o.disabled = true; o.text = 'force WebGPU (unavailable)'; } }
     body.appendChild(rrow);
 
@@ -164,6 +156,15 @@ export function initVideoPanel() {
     body.appendChild(castRow);
     body.appendChild(meRow);
 
+    body.appendChild(selectRow('texture filtering',
+      'Keeps textures sharp when you see a surface at a slant, such as a long wall or a floor. This setting covers the textures of models, pictures, grass, shrubs, signs and VR panels, though grass, shrubs, signs and VR panels stop at 4×. A higher level costs a little more GPU work, and the default is 4×. A change applies when you reload the page. The terrain ground, the sky and particles keep their own level.',
+      ANISO_LEVELS.map((v) => [v, `${v}×`]), storedAnisotropy(),
+      (v, row) => {
+        setAnisotropy(+v);
+        needsReload(row, 'Reload the page so that textures take the new level.');
+        flashHint(`texture filtering: ${v}× (on reload)`);
+      }));
+
     body.appendChild(selectRow('particles',
       'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.',
       PARTICLE_TIERS.map((v) => [v, v]), getParticleTier(),
@@ -181,18 +182,16 @@ export function initVideoPanel() {
 
     const msaaOn = (CONFIG.params.get('msaa') ?? lsGet(PREF_MSAA)) !== '0';
     body.appendChild(checkRow('antialiasing',
-      '4× MSAA smooths edges; off measured about +10 fps on a 2× screen (core.js §22n). Set when the renderer is built, so it applies on reload.',
-      msaaOn, (on, row) => { lsSet(PREF_MSAA, on ? '1' : '0'); needsReload(row); }));
+      '4× MSAA smooths edges; off measured about +10 fps on a 2× screen (core.js §22n). Set when the renderer is built, so it applies on reload'
+        + (CONFIG.params.has('msaa') ? ' (this page’s ?msaa= overrides it until you drop it from the address).' : '.'),
+      msaaOn, (on, row) => { lsSet(PREF_MSAA, on ? '1' : '0'); needsReload(row, builtWith('?msaa=')); }));
   }, { id: 'video', host: 'settings' });
-  // 🛡 safety: what this browser may fetch from other websites. One row, off by default: VRChat's
-  // "Allow Untrusted URLs" (Comfort & Safety). Its own section so it can't be mistaken for a graphics dial.
   makeSection('🛡 safety', (body) => {
     if (body.dataset.init) return;
     body.dataset.init = '1';
     body.appendChild(checkRow(UNTRUSTED_WORDS.label, UNTRUSTED_WORDS.hint, allowUntrusted(), (on) => {
-      setAllowUntrusted(on); flashHint(on ? 'links from any site play for you now' : 'only this server\'s files and trusted hosts play for you');   // no emoji outside Chat and the action bar
+      setAllowUntrusted(on); flashHint(on ? 'links from any site play for you now' : 'only this server\'s files and trusted hosts play for you');
     }));
-    // the explanation runs the panel's full width, not squeezed into the label column
     const p = document.createElement('div'); p.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:2px 8px 6px;font-size:11px;color:var(--dim);line-height:1.4';
     p.textContent = UNTRUSTED_WORDS.hint; body.appendChild(p);
   }, { id: 'safety', host: 'settings' });

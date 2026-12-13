@@ -1,46 +1,23 @@
-// framebudget — one per-frame budget for background work, shared by every producer.
-//
-// warmqueue (pipeline warms), loadwork (parse/compile slices) and the baked sky (band renders) share it, so together
-// they spend one frame's budget (a later grant needs only some budget left; its predicted cost is held, not required to fit). The shape Unity (asyncUploadTimeSlice) and React's scheduler use:
-//
-//   - ONE budget per frame: a governor-set share of the measured frame period, never more than the old 6 ms slice
-//     (MAX_MS); a fixed SPLASH_MS while the splash covers the screen.
-//   - Measure, then predict: producers call spent(lane, ms, since, grant) with what the work took on the main thread;
-//     each grant holds the lane's EWMA of that until its own measurement replaces it. The first grant of a frame may
-//     overrun, even under debt (progress is guaranteed); the overrun is carried as debt into the next frame (capped
-//     at one budget), so it delays the OTHER producers.
-//   - Nothing starves on time: turn() grants a waiter that has been denied AGE_FRAMES frames in a row (per waiter, so
-//     one busy work record cannot hold the others back). Aging lifts the ms budget only: a GPU waiter still needs the
-//     frame's one gpu unit free, so another GPU asker taking it first every frame can hold it back.
-//   - GPU work counts in UNITS, not ms (GPU timers answer frames late): at most one gpu unit per frame.
-//
-// The frame is the render loop's: frameloop.js calls tick() first thing, and a yield (nextFrame) is window rAF — which
-// xr_frame_clock.js routes to the session's clock during a real XR session — raced with a WATCHDOG_MS timeout, so no
-// waiter can outlive a stopped clock. Books roll once per frame, deduped on the frame timestamp.
-//
-// busy() is the loading signal the governor's grace reads: producers report how much LOADING work they hold
-// (reportPending). Steady-state work (the sky's cadence re-bakes) spends from the budget but is not loading.
-
 import { bus } from '../base.js';
 
-const SPLASH_MS = 14;        // under the splash: big bites (loadwork's pre-boot number)
-const MAX_MS = 6;            // once booted, never more than the old per-record slice, however long the frame
-const AGE_FRAMES = 8;        // a waiter denied this many frames in a row is granted anyway
-const WATCHDOG_MS = 250;     // no waiter waits longer than this for a frame
+const SPLASH_MS = 14;
+const MAX_MS = 6;
+const AGE_FRAMES = 8;
+const WATCHDOG_MS = 250;
 
-let share = 0.36;            // ≈ 6 ms at 60 Hz
+let share = 0.36;
 let booted = false;
-let periodMs = 1000 / 60;    // EWMA of the render loop's frame period
+let periodMs = 1000 / 60;
 let frameStart = 0;
-let spentThis = 0;           // ms charged in the current frame
-let debt = 0;                // overrun carried from the previous frame
-let gpuUnits = 0;            // gpu units granted in the current frame
-let grantsThis = 0;          // grants in the current frame (the free first grant goes to ONE caller)
+let spentThis = 0;
+let debt = 0;
+let gpuUnits = 0;
+let grantsThis = 0;
 let frameNo = 0;
-let lastTickTs = -1;         // the loop's own previous timestamp (period)
-let lastRollTs = -1;         // the last frame the books were rolled for (dedupe)
-let lastTickWall = 0;        // performance.now() at the loop's last tick (is the loop alive?)
-const lanes = new Map();     // lane → { spent, grants, denied, pending, ewma } — stats and busy()
+let lastTickTs = -1;
+let lastRollTs = -1;
+let lastTickWall = 0;
+const lanes = new Map();
 
 bus.on('booted', () => { booted = true; });
 
@@ -54,8 +31,6 @@ const laneOf = (name) => {
 export const budgetMs = () => (booted ? Math.min(MAX_MS, share * periodMs) : SPLASH_MS);
 const remaining = () => budgetMs() - debt - spentThis;
 
-// Close the current frame's books and open the next. Deduped on the frame timestamp: the loop and every rAF waiter
-// in one frame see the same one.
 function roll(ts) {
   if (ts === lastRollTs) return;
   lastRollTs = ts;
@@ -99,14 +74,12 @@ export function nextFrame() {
 export function ask(lane, { gpu = false, waited = 0 } = {}) {
   const l = laneOf(lane);
   const starved = waited >= AGE_FRAMES;
-  // the free first grant is counted by GRANTS, not spend (a grant charges only once its work reports; see the hold)
   const room = starved || grantsThis === 0 || remaining() > 0;
   const ok = gpu ? gpuUnits === 0 && room : room;
   if (!ok) { l.denied++; return false; }
   l.grants++;
   grantsThis++;
   if (gpu) gpuUnits++;
-  // hold the lane's typical cost until THIS grant's work reports, or every ask in between would see an empty frame
   spentThis += l.ewma;
   return { held: l.ewma, frame: frameNo };
 }
@@ -143,7 +116,6 @@ export function busy() {
 /** The governor's knob: the share of the frame period background work may use once booted. */
 export function setShare(s) { share = Math.min(0.8, Math.max(0.05, +s || 0)); }
 
-/** Debug shape (EW.budget). */
 export const budgetStats = () => ({
   frameNo, periodMs: +periodMs.toFixed(2), share, budgetMs: +budgetMs().toFixed(2), debt: +debt.toFixed(2),
   spentThis: +spentThis.toFixed(2), booted,
@@ -151,7 +123,6 @@ export const budgetStats = () => ({
     spent: Math.round(l.spent), grants: l.grants, denied: l.denied, pending: l.pending, ewma: +l.ewma.toFixed(2) }])),
 });
 
-/** Tests only: reset module state. */
 export function __resetForTest() {
   share = 0.36; booted = false; periodMs = 1000 / 60; frameStart = 0; spentThis = 0; debt = 0;
   gpuUnits = 0; grantsThis = 0; frameNo = 0; lanes.clear(); lastTickTs = -1; lastRollTs = -1; lastTickWall = 0;

@@ -1,23 +1,10 @@
-// shared/protocol/sculpt.js — one brush stroke on the ground's sculpted layer (shared/terrainshape.js SCULPT).
-//
-// A stroke is worked out ONCE, by the authority, against the tiles and the ground AT HEAD. What it writes is whole
-// tiles of whole millimetres, so every reader (a browser's mesh, an agent's feet, the sim) reads the same numbers and
-// none of them ever runs a brush. This file is pure: a stroke in, new tile values out; the authority admits them like
-// any write.
-//
-//   raise, lower   add or take `strength` metres along the path, fading to nothing at `radius`. An integer add per
-//                  sample, so two such strokes land the same in either order and one can be undone under the other.
-//   flatten        bring the ground toward one height (`height`, or the ground's own at the path's first point)
-//   smooth         bring each sample toward the mean of the ground round it (a window that grows with the radius)
-//   strength for flatten and smooth is how far to go, 0–1 (absent: all the way).
 import { SCULPT, tileKey } from "../terrainshape.js";
 
 export const BRUSHES = ["raise", "lower", "flatten", "smooth"];
 export const ADDITIVE = new Set(["raise", "lower"]);
-export const MAX_RADIUS = 64;      // metres
-export const MAX_POINTS = 256;     // in a path
-export const MAX_STRENGTH = 100;   // metres, a raise or a lower
-// samples one stroke may weigh: a stroke is priced by the ground it covers before any of it is worked out
+export const MAX_RADIUS = 64;
+export const MAX_POINTS = 256;
+export const MAX_STRENGTH = 100;
 const VISITS = 1_000_000;
 /** How many times a stroke reads the ground: nothing for a raise or a lower (they add to the layer), once a sample for a
  *  flatten, ten for a smooth. `visits`: the samples its path covers (strokeVisits). The authority prices a stroke by this
@@ -25,7 +12,6 @@ const VISITS = 1_000_000;
 export const strokeReads = (brush, visits) => (ADDITIVE.has(brush) ? 0 : brush === "smooth" ? 10 * visits : visits);
 
 const { spacing: SP, tile: T, span: SPAN, origin: O, limit: LIM } = SCULPT, N = T * SPAN;
-// round-topped, as a hill feature is: 1 on the path, 0 at the radius, flat at both
 const bell = (d2, r) => { const t2 = d2 / (r * r); if (t2 >= 1) return 0; const k = 1 - t2; return k * k; };
 
 const segsOf = (path) => (path.length === 1 ? [[path[0], path[0]]] : path.slice(1).map((p, i) => [path[i], p]));
@@ -36,8 +22,6 @@ export function strokeVisits(path, radius) {
   for (const [a, b] of segsOf(path)) { const [x0, x1] = span(a[0], b[0]), [z0, z1] = span(a[1], b[1]); if (x1 >= x0 && z1 >= z0) visits += (x1 - x0 + 1) * (z1 - z0 + 1); }
   return visits;
 }
-/** Every sample within `radius` of the path, with its weight: Map(sample number -> 0..1], or null when the stroke
- *  covers more ground than one stroke may. A sample's weight is by its distance to the nearest part of the path. */
 function footprint(path, radius) {
   const segs = segsOf(path), span = spanOf(radius);
   if (strokeVisits(path, radius) > VISITS) return null;
@@ -65,7 +49,7 @@ export function applyStroke(tiles, { brush, path, radius, strength, height }, he
   const cur = (gx, gz) => { const v = tiles.get(tileKey(Math.floor(gx / T), Math.floor(gz / T))); return v ? v[(gz % T) * T + (gx % T)] : 0; };
   const s = ADDITIVE.has(brush) ? strength : strength ?? 1;
   const target = brush === "flatten" ? height ?? heightAt(path[0][0], path[0][1]) : 0;
-  const step = Math.max(1, Math.round(radius / (4 * SP))) * SP;   // smooth's window: a quarter of the radius each way
+  const step = Math.max(1, Math.round(radius / (4 * SP))) * SP;
   const next = new Map(); let clamped = false;
   for (const [k, w] of fp) {
     const gx = k % N, gz = Math.floor(k / N), c = cur(gx, gz); let v;

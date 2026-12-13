@@ -1,7 +1,3 @@
-// server/durable.ts — the disk practice a sequencer owes its readers:
-//  - a line is fsynced before anyone is told about it (else a crash after a broadcast re-issues a seq under another head);
-//  - a torn last line (a crash mid-write) is cut off at open;
-//  - a blob is written to a temp file and renamed, and one whose bytes don't match its name is rewritten.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -12,7 +8,7 @@ export function fileIncludes(p: string, needle: string): boolean {
   const n = Buffer.from(needle), b = Buffer.allocUnsafe((1 << 20) + n.length), fd = fs.openSync(p, "r");
   try { for (let pos = 0, keep = 0; ;) { const got = fs.readSync(fd, b, keep, b.length - keep, pos); if (got <= 0) return false;
     pos += got; const end = keep + got; if (b.subarray(0, end).includes(n)) return true;
-    keep = Math.min(n.length - 1, end); b.copy(b, 0, end - keep, end); } }   // a needle across the chunk edge is found next read
+    keep = Math.min(n.length - 1, end); b.copy(b, 0, end - keep, end); } }
   finally { fs.closeSync(fd); }
 }
 
@@ -47,7 +43,7 @@ export function appendDurable(logPath: string, line: string) {
   const fresh = !fs.existsSync(logPath);
   const fd = fs.openSync(logPath, "a");
   try { writeAll(fd, Buffer.from(line + "\n", "utf8")); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  if (fresh) syncDir(path.dirname(logPath));   // a file's first line is durable only once its name is
+  if (fresh) syncDir(path.dirname(logPath));
 }
 /** fsync a directory, so a file just created or renamed into it survives a crash (POSIX: the entry lives in the directory,
  *  not the file). Windows can't open a directory for this, and NTFS journals names itself: skipped there. */
@@ -90,27 +86,21 @@ export function mkdirDurable(dir: string) {
 export function replaceDurable(file: string, data: string | Uint8Array, mode = 0o644) {
   mkdirDurable(path.dirname(file));
   const tmp = `${file}.${process.pid}.tmp`;
-  try { fs.unlinkSync(tmp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }   // a stale temp, never recursively
+  try { fs.unlinkSync(tmp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
   const fd = fs.openSync(tmp, "wx", mode);   // umask applies at create ("wx"); fchmod would override it (txn-check T8j)
   try { writeAll(fd, typeof data === "string" ? Buffer.from(data, "utf8") : data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   fs.renameSync(tmp, file);
-  syncDir(path.dirname(file));   // the new name, in its directory
+  syncDir(path.dirname(file));
 }
-// ---- the one cross-process file lock: pid + nonce written to a file of its own and synced, then linked to the
-// lock name, so the lock never exists without its holder; a dead holder (its pid exited) is removed, never one merely old ----
-/** Who holds a lock file: the pid and the nonce its taker wrote (`<pid> <nonce>`), or null when it can't be read. */
 function holderOf(f: string): { pid: number; nonce: string } | null {
   let s: string; try { s = fs.readFileSync(f, "utf8"); } catch { return null; }
   const [p, nonce] = s.split(" "); const pid = Number(p);
   return Number.isInteger(pid) && pid > 0 && /^[0-9a-f]{16}$/.test(nonce ?? "") ? { pid, nonce } : null;
 }
-/** Whether the holder `pid` named in a lock is gone: exited, or this very process (a lock is held only inside one synchronous
- *  call on the main thread, so one naming our pid was left by an earlier process that had it). */
 function gone(pid: number): boolean {
   if (pid === process.pid) return true;
   try { process.kill(pid, 0); return false; } catch (e) { return (e as NodeJS.ErrnoException).code === "ESRCH"; }
 }
-/** Takes the lock file `name` for this process, or returns null when another holds it. Returns the nonce. */
 function take(name: string): string | null {
   const nonce = crypto.randomBytes(8).toString("hex"), tmp = `${name}.${nonce}.tmp`;
   const fd = fs.openSync(tmp, "wx", 0o600);
@@ -119,8 +109,6 @@ function take(name: string): string | null {
   catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") return null; throw e; }
   finally { fs.rmSync(tmp, { force: true }); }
 }
-/** Removes the lock file `f` if its holder is gone, as one step: two waiters can see the same dead holder, so the remover
- *  first links `<lock>.<nonce>` as its right, and removes `f` only if `f` still holds that nonce. Whether it removed `f`. */
 function clearIfGone(lock: string, f: string): boolean {
   const h = holderOf(f); if (!h || !gone(h.pid)) return false;
   const right = `${lock}.${h.nonce}`;
@@ -138,6 +126,13 @@ export function withFileLock<T>(lock: string, waitMs: number, f: () => T): T {
     Atomics.wait(wait, 0, 0, 10);
   }
   try { return f(); } finally { fs.rmSync(lock, { force: true }); }
+}
+
+/** Write `data` to `file` through replaceDurable, only if nothing is there yet; whether it wrote. */
+export function storeNew(file: string, data: string | Uint8Array): boolean {
+  if (fs.existsSync(file)) return false;
+  replaceDurable(file, data);
+  return true;
 }
 
 /** Store blob text `s` under its hash `h` at `file`: atomically, and replacing a copy that doesn't verify. */

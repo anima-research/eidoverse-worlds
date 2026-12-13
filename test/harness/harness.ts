@@ -1,11 +1,11 @@
 // Shared scratch sequencer/browser ownership and failure evidence for benches.
 import { existsSync, mkdtempSync, rmSync, appendFileSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir, loadavg, cpus } from "node:os";
-import { join, resolve } from "node:path";
-import { chromeArgs, findChrome, cdpOn, type Cdp } from "../gate/chrome.ts";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { chromeArgs, findChrome, cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
 import { idAliases } from "./idalias.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { tryUntil, until, WAIT_SCALE } from "../gate/wait.ts";
 export { cdpOn, type Cdp };
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
@@ -38,14 +38,60 @@ export function freePort(from: number, tries = 40, start = from + Math.floor(Mat
   }
   throw new Error(`no free port in ${start}..${start + tries}`);
 }
-/** A scratch `bun server/server.ts` on a free port: env is the whole environment (PORT is added), logs go to
- *  <logDir>/srv-<port>.log(.err). Resolves once `probe` answers 200, or with `dead` if it exits or never does. */
-export async function startServer(env: Record<string, string | undefined>, logDir: string, opts: { from?: number; probe?: string; ms?: number } = {}) {
-  const port = freePort(opts.from ?? 9300), log = join(logDir, `srv-${port}.log`);
-  const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ROOT, env: { ...env, PORT: String(port) }, stdout: Bun.file(log), stderr: Bun.file(log + ".err") });
-  const up = await tryUntil(`the server on ${port} answers ${opts.probe ?? "/version"}`, async () => proc.exitCode != null
-    || (await fetch(`http://127.0.0.1:${port}${opts.probe ?? "/version"}`, { signal: AbortSignal.timeout(800) })).ok, { ms: opts.ms ?? 76_000, step: 150 });
-  return { port, proc, log, dead: !up || proc.exitCode != null };
+/** Starts a scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free port. The env given is the
+ *  whole environment; PORT and scratchState's OPT_DIR and RELAY_STATE_DIR are added to it. Logs go to <logDir>/<tag or srv-<port>>.log(.err), a retry's to <tag>-<attempt>.log. The promise resolves when
+ *  this child answers `probe` with 200. It resolves with `dead` when the child exits or never answers. Another process may
+ *  take the port before the child binds it. Then the child is stopped and a fresh port is tried, at most twice; after that it throws. */
+export async function startServer(env: Record<string, string | undefined>, logDir: string,
+  opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const port = freePort(opts.from ?? 9300), log = join(logDir, `${opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `srv-${port}`}.log`), nonce = crypto.randomUUID();
+    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), "server/server.ts"], { cwd: opts.cwd ?? ROOT, env: { ...env, ...scratchState(env.OPT_DIR, env.RELAY_STATE_DIR), PORT: String(port), BENCH_NONCE: nonce },
+      stdout: Bun.file(log), stderr: Bun.file(log + ".err") }));
+    let taken = false;
+    const up = await tryUntil(`the server on ${port} answers ${opts.probe ?? "/version"}`, async () => {
+      if (proc.exitCode != null) { let err = ""; try { err = readFileSync(log + ".err", "utf8"); } catch { /* none */ }
+        if (/EADDRINUSE|address already in use|port \d+ in use/i.test(err)) taken = true; return true; }
+      const health = await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(800) })).text();
+      let h: { nonce?: string } | null = null; try { h = JSON.parse(health); } catch {}
+      if (h?.nonce !== nonce) return (taken = true);
+      return (await fetch(`http://127.0.0.1:${port}${opts.probe ?? "/version"}`, { signal: AbortSignal.timeout(800) })).ok; }, { ms: opts.ms ?? 76_000, step: 150 });
+    if (taken) { proc.kill(); await proc.exited; if (attempt < 3) continue; throw new Error(`another server held each of 3 ports in turn, the last ${port}`); }
+    return { port, proc, log, dead: !up || proc.exitCode != null };
+  }
+}
+
+/** Where a test's server children keep their writable state, as env: OPT_DIR (the asset store, its variants and markers,
+ *  thumbs, the relay incarnation) and RELAY_STATE_DIR, which always follows it. Never the checkout's assets/opt (the
+ *  server's default), and never a directory merely inherited from the shell, which may be a live server's:
+ *  - `opt`, when the caller names a store of its own (one that isn't just the inherited OPT_DIR passed back), is used;
+ *  - an inherited OPT_DIR is kept only inside this run's gate scratch (PROTOCOL_SCRATCH): the gate gives each suite its own,
+ *    seeded with the prop fixtures;
+ *  - otherwise one store per test process, shared by every child it starts (a restarted server finds its store). It is
+ *    made under PROTOCOL_SCRATCH when there is one (the gate removes that after ending the suite's processes), else in the
+ *    temp dir, removed at exit once the children registered with ownChild are killed.
+ *  RELAY_STATE_DIR follows OPT_DIR unless the caller names its own (`relay`, again not just the inherited one handed back).
+ *  Spread it where a child's env names its OPT_DIR, in place of OPT_DIR itself. */
+let stateDir: string | undefined;
+const children = new Set<{ kill(signal?: number | NodeJS.Signals): unknown }>();
+/** Register a child that may write the shared store, so the store's exit cleanup ends it first. Returns the child. */
+export function ownChild<T extends { kill(signal?: number | NodeJS.Signals): unknown }>(child: T): T { children.add(child); return child; }
+const inGateScratch = (dir: string) => {
+  const gate = process.env.PROTOCOL_SCRATCH; if (!gate) return false;
+  const rel = relative(resolve(gate), resolve(dir));
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+};
+export function scratchState(opt?: string, relay?: string): { OPT_DIR: string; RELAY_STATE_DIR: string } {
+  const inherited = process.env.OPT_DIR;
+  let OPT_DIR = opt && opt !== inherited ? opt : inherited && inGateScratch(inherited) ? inherited : stateDir;
+  if (!OPT_DIR) {
+    const d = OPT_DIR = stateDir = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "eido-opt-"));
+    if (!process.env.PROTOCOL_SCRATCH) process.on("exit", () => {
+      for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ }
+      if (!process.env.PROTOCOL_KEEP) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
+    });
+  }
+  return { OPT_DIR, RELAY_STATE_DIR: relay && relay !== process.env.RELAY_STATE_DIR ? relay : OPT_DIR };
 }
 
 /** Found worlds in a scratch WORLDS_DIR before a server serves it. The server never founds a world on join (RFC-005
@@ -55,7 +101,7 @@ export async function startServer(env: Record<string, string | undefined>, logDi
 export function foundWorlds(worldsDir: string, names: string[], owner = "owner") {
   for (const name of names) {
     const r = Bun.spawnSync([process.execPath, join(ROOT, "tools/world.ts"), "found", name, "--owner", owner], {
-      cwd: ROOT, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+      cwd: ROOT, env: { ...process.env, ...scratchState(), WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });   // tools/world.ts loads config.ts, which makes OPT_DIR
     if (r.exitCode !== 0) throw new Error(`founding "${name}" in ${worldsDir} failed: ${r.stdout.toString()}${r.stderr.toString()}`);
   }
 }
@@ -101,7 +147,7 @@ function foreignHeadless(): number {
   } catch { return -1; }
 }
 export function mkCheck() {
-  const t = { passed: 0, failed: 0, load0: loadavg()[0], foreign0: foreignHeadless(), note: () => "" };
+  const t = { passed: 0, failed: 0, nas: 0, load0: loadavg()[0], foreign0: foreignHeadless(), note: () => "" };
   const check = (name: string, ok: boolean, detail = "") => {
     console.log(`  ${ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${name}${detail ? dim(`  ${detail}`) : ""}`);
     if (ok) t.passed++; else { t.failed++; failedChecks++; }
@@ -109,7 +155,9 @@ export function mkCheck() {
   // "· load 1.2→9.4 (16 cores) · 2 foreign headless chromes" — the box's state at start→end, so a red can be read as load without a re-run
   t.note = () => { const l1 = loadavg()[0], f1 = foreignHeadless(), cores = cpus().length, hot = Math.max(t.load0, l1) > cores || Math.max(t.foreign0, f1) > 0;
     return ` · load ${t.load0.toFixed(1)}→${l1.toFixed(1)} (${cores} cores) · ${Math.max(t.foreign0, f1)} foreign headless chrome${Math.max(t.foreign0, f1) === 1 ? "" : "s"}${hot ? " · UNDER LOAD: a red here may be timing" : ""}`; };
-  return { check, tally: t };
+  // a check that can't apply on this host: printed and counted as not applicable, never as a pass (as suite.ts's na)
+  const na = (name: string, why: string) => { t.nas++; console.log(`  n/a ${name}${dim(`  ${why}`)}`); };
+  return { check, na, tally: t };
 }
 
 type ScratchOptions = {
@@ -182,12 +230,12 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
       for (const f of ["sequencer.log", "sequencer.stderr.log"]) { try { renameSync(join(SCRATCH, f), join(SCRATCH, `attempt${attempt - 1}.${f}`)); } catch { /* never written */ } }
       PORT = freePort(opts.portFrom ?? 8950); BASE = `http://127.0.0.1:${PORT}`;
     }
-    seq = track(Bun.spawn([process.execPath, ...(opts.preload ? ["--preload", opts.preload] : []), join(ROOT, "server", "server.ts")], {
+    seq = track(ownChild(Bun.spawn([process.execPath, ...(opts.preload ? ["--preload", opts.preload] : []), join(ROOT, "server", "server.ts")], {
       cwd: ROOT,
-      env: { ...process.env, JOIN_TOKEN: "", EIDOVERSE_DIR, ...opts.serverEnv,
+      env: { ...process.env, JOIN_TOKEN: "", EIDOVERSE_DIR, ...scratchState(), ...opts.serverEnv,   // never the checkout's assets/opt, nor an inherited live one (scratchState)
         PORT: String(PORT), WORLDS_DIR: join(SCRATCH, "worlds"), RELAY_STATE_DIR: SCRATCH, BENCH_NONCE: NONCE },
       stdout: opts.onLine ? "pipe" : Bun.file(join(SCRATCH, "sequencer.log")), stderr: Bun.file(join(SCRATCH, "sequencer.stderr.log")),
-    }));
+    })));
     if (opts.onLine) { const out = seq.stdout as ReadableStream<Uint8Array>; void (async () => { const d = new TextDecoder(); let buf = "";
       for await (const c of out) { const t = d.decode(c); buf += t; try { appendFileSync(join(SCRATCH, "sequencer.log"), t); } catch { /* evidence only */ }
         let nl; while ((nl = buf.indexOf("\n")) >= 0) { opts.onLine!(buf.slice(0, nl)); buf = buf.slice(nl + 1); } } })(); }
@@ -273,8 +321,23 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
   // the renderer stops (no leak), the page stays, and DOM/state probes run as before. Recovery itself is
   // gpulost-test.mjs (pure), which doesn't load this.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now()])); } catch {}" });
+  // The owned page's first load may still be in flight when its target appears (in three instrumented runs its request
+  // reached the server 2–33 ms before a probe's first evaluate). An evaluate before the commit runs in the initial blank document, which the commit then
+  // replaces: a timer set there never fires, and an evaluate during it finds no context ("Cannot find default execution
+  // context"). harness-test's sentinel rows lost theirs this way under load. The page is handed over once it has loaded.
+  // Each poll gets 2 s, scaled like the wait (a hung evaluate fails that poll, not 60 s of CDP_CALL_MS), so the wait ends
+  // within one poll of its 20 s; past it the last poll's error is said (a closed connection is named as one, not as a page
+  // that never loaded).
+  const POLL_MS = Math.round(2000 * WAIT_SCALE);
+  let seen = "nothing yet";   // what the last poll saw, so a wait that runs out says it
+  const pagePoll = () => new Promise<boolean>((res, no) => { const t = setTimeout(() => no(new Error(`Runtime.evaluate: no answer in ${POLL_MS} ms`)), POLL_MS);
+    cdp.send<any>("Runtime.evaluate", { expression: `[location.href, document.readyState]`, returnByValue: true, timeout: POLL_MS })
+      .then((r) => { const v = r?.result?.value; seen = r?.exceptionDetails ? `an exception: ${r.exceptionDetails.text}` : `href ${v?.[0]}, readyState ${v?.[1]}`;
+        res(Array.isArray(v) && v[0] === pageURL && v[1] === "complete"); }, no).finally(() => clearTimeout(t)); });
+  try { await until("the owned page has loaded", pagePoll, { ms: 20_000 }); }
+  catch (e) { await die(2, `the owned page (${pageURL}) never finished loading: ${(e as Error).message}; the last poll saw ${seen}`); }
   const evalJson = async (expr: string) => {
-    const r = await cdp.send<any>("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
+    const r = await evaluateHeld(cdp.send, { expression: expr });
     if (r.exceptionDetails) {
       record("browser.events.jsonl", { method: "Runtime.evaluate.exception", params: r.exceptionDetails });
       throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

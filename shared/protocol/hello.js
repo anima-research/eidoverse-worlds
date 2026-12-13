@@ -1,5 +1,3 @@
-// shared/protocol/hello.js — the join's global hello and its two refusals (docs/decisions/LOG-VOCABULARY.md §F F-3). Pure: the server
-// validates the hello before any world lookup, and compares features only after access is granted; neither refusal names a world.
 import { DIALECT, VERSION } from "./fold.js";
 import { checkRequires, KNOWN_FEATURES } from "./features.js";
 
@@ -29,10 +27,13 @@ export const helloOf = () => ({ ...NEED, features: [...KNOWN_FEATURES].sort() })
 /** The authoritative version line a snapshot repeats. */
 export const versionLine = (requires) => ({ dialect: NEED.dialect, v: NEED.v, requires: [...(requires ?? [])] });
 
+/** What a person reads first when a world needs more than this engine has: a newer protocol version, or a feature it lacks
+ *  (R 2026-12-09). The detail an operator needs follows on its own line. */
+export const NEWER_ENGINE = "This world requires a newer version of the engine to run. Update eidoverse-worlds.";
 /** A hello refusal ({type: "refused", code, need}) in words a person or an agent reads; it names no world. */
 export function refusalWords(msg) {
   const n = msg?.need;
-  if (msg?.code === "update-required") return `this server speaks ${n?.dialect ?? "another dialect"} v${n?.v ?? "?"}, which this client doesn't: update the client`;
-  if (msg?.code === "unsupported-feature") return `this world needs features this client doesn't have (${(Array.isArray(n) ? n : []).join(", ") || "unnamed"}): update the client`;
+  if (msg?.code === "update-required") return `${NEWER_ENGINE}\n(the server speaks ${n?.dialect ?? "another dialect"} v${n?.v ?? "?"}, which this client doesn't)`;
+  if (msg?.code === "unsupported-feature") return `${NEWER_ENGINE}\n(this world needs features this client doesn't have: ${(Array.isArray(n) ? n : []).join(", ") || "unnamed"})`;
   return `the server refused the join (${msg?.code ?? "no reason given"})`;
 }

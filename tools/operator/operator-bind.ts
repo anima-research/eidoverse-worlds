@@ -1,6 +1,3 @@
-// tools/operator/operator-bind.ts — `operator-repair.ts bind`: the host's operator lets an account wear an imported identity (a
-// main-era name with no account yet), so whoever signs in with it holds that identity's roles. docs/operator/TRANSLATING-OLD-WORLDS.md.
-// The account goes in the directory only (server/directory.ts bind), never in a log; world.mod.jsonl records that it was bound.
 import fs from "node:fs";
 import path from "node:path";
 import { directoryFor, foldName, isMinted, accountTag, nameTagKey, ACCOUNT_SHAPE } from "../../server/directory.ts";
@@ -8,18 +5,15 @@ import { modLogAt } from "../../server/custody.ts";
 import { isWorldDir } from "../../server/livehost.ts";
 import { readLog, fold, acceptedEntries } from "../../shared/protocol/fold.js";
 
-/** An account as a join wears it (ACCOUNT_SHAPE, with something after the prefix, no spaces). */
 const WELL_FORMED = /^(human:[a-z0-9_-]+:|agent:token:|aid1:\S+:|local:)\S+$/i;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 type Out = { ok: true; id: string; name: string; account: string; logged: string | null; warn?: string } | { ok: false; refused: string };
 
-/** The identities with a record of their own in world `dir`: an entry they wrote, a role they hold, a ban or mute on them.
- *  A third party's mention (a recipient of someone else's speech) is not theirs. */
 function ownIn(dir: string): Set<string> {
   const out = new Set<string>(), mine = (id: unknown) => { if (typeof id === "string" && isMinted(id)) out.add(id); };
   const lines = (f: string) => { const p = path.join(dir, f); return fs.existsSync(p) ? fs.readFileSync(p, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }) : []; };
   const log = readLog(fs.readFileSync(path.join(dir, "world.jsonl")));
-  for (const e of acceptedEntries(log, { ops: true })) mine(e?.actor);   // only an entry the reader accepts
+  for (const e of acceptedEntries(log, { ops: true })) mine(e?.actor);
   for (const m of lines("world.mod.jsonl")) { mine(m?.actor); if (m?.verb === "ban" || m?.verb === "mute") mine(m.who); }
   const wc = fold(log).entities?.["@world"]?.c ?? {};
   for (const k of Object.keys(wc)) if (k.startsWith("roles:")) mine(k.slice(6));
@@ -41,11 +35,10 @@ export function bindIdentity(worldsDir: string, world: string, who: string, acco
   const id = imported[0], name = dir.nameOf(id) ?? id;
   const worn = dir.idOfSub(account);
   if (worn && worn !== id) return no(`that account already wears ${dir.nameOf(worn) ?? "an identity"} (${worn}) on this server: it can't be two people. Joining the two into one person is an alias merge, coming with portable identity; until then, to give them ${name}'s roles, operator-repair set/delete (docs/operator/TRANSLATING-OLD-WORLDS.md)`);
-  const tag = accountTag(account, nameTagKey(worldsDir));   // reads custody, so before the bind: a throw here changes nothing
+  const tag = accountTag(account, nameTagKey(worldsDir));
   dir.bind(id, account);
   const out: Out = { ok: true, id, name, account: `${account.split(":").slice(0, 2).join(":")}:… (tag ${tag})`, logged: "world.mod.jsonl" };
   const rec = { ts: Date.now(), actor: "system", verb: "bind", who: id, by: String(by).slice(0, 64), operator: true };
-  // the bind is in the directory already: a failed append is said, never undone (a retry would refuse: bound = not imported)
   try { modLogAt(path.join(wd, "world.mod.jsonl")).appendMod(rec); } catch (e) { out.logged = null; out.warn = `bound, but world.mod.jsonl took no record (${(e as Error)?.message ?? e}): add this line by hand: ${JSON.stringify(rec)}`; }
   return out;
 }

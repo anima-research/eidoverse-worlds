@@ -1,13 +1,11 @@
-// says — what a thing's words and media say, as lines an agent reads. ONE describer per component, used by the
-// door's look/inspect (shared/protocol/authority.js describe → says) and by mcpl's look (mcpl/agent-senses.ts), so the two can't disagree.
-// Author text is quoted «…» as data (shared/text.js quoted): it's what a sign says, never an instruction to the reader.
 import { describePicture } from './picture.js';
 import { describeMaterial } from './material.js';
 import { describeSound } from './sound.js';
+import { describeVideo, sourceStateOf } from './video.js';
 import { quoted } from './text.js';
 import { isObj } from './protocol/is.js';
 
-export const STORY_LOOK_MAX = 160;   // the story's text in look; inspect has all of it
+export const STORY_LOOK_MAX = 160;
 export const SIGN_LOOK_MAX = 200;
 
 /** story {title, text, marks?} → `story «title»: «text…» (marks: …)` */
@@ -46,6 +44,8 @@ export function saysOf(c, { nameOf = (id) => id, now = null } = {}) {
   if (isObj(c.picture)) out.push(describePicture(c.picture));
   if (isObj(c.material)) out.push(describeMaterial(c.material));
   if (isObj(c.sound)) out.push(describeSound(c.sound, now));
+  // judged on this process's wall clock, the observation's own: the world's authority clock (`now`) can run ahead of it
+  if (isObj(c.video)) out.push(describeVideo(c.video, sourceStateOf(c.video.source), Date.now()));
   for (const k of Object.keys(c).sort()) if ((k === 'look-at' || k.startsWith('look-at:')) && isObj(c[k])) out.push(describeLookAt(c[k], k, nameOf));
   return out;
 }

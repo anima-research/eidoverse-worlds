@@ -1,6 +1,3 @@
-// server/backups.ts — a world directory's verified copy, made before an in-place upgrade (docs/operator/TRANSLATING-OLD-WORLDS.md, "Backups").
-// One path for the CLI (tools/world.ts translate) and the server's operator upgrade (which runs that CLI).
-// A backup is written once and never again: nothing here, and nothing that calls it, writes to one afterwards.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -36,11 +33,10 @@ export function notPlainIn(d: string, at = ""): string | null {
 }
 /** What a world holding `rel` is told: why the upgrade refuses, and the way past it. */
 export const notPlainWords = (rel: string) => `${rel} is a link (or not a plain file or directory): the backup copies plain files byte for byte and follows no link, so the upgrade refuses until it is replaced by the file it points to, or moved out of the world's folder`;
-/** Every file under `d` as relative paths with "/" (a symlink or anything that isn't a file or directory is refused). */
 function filesUnder(d: string, at = ""): string[] {
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(d, at)).sort()) { const rel = at ? `${at}/${f}` : f; const st = fs.lstatSync(path.join(d, rel));
-    if (st.isDirectory()) out.push(...filesUnder(d, rel)); else if (st.isFile()) out.push(rel); else throw new Error(notPlainWords(`${path.basename(d)}/${rel}`)); }   // world-relative with "/", as the boot notice says it
+    if (st.isDirectory()) out.push(...filesUnder(d, rel)); else if (st.isFile()) out.push(rel); else throw new Error(notPlainWords(`${path.basename(d)}/${rel}`)); }
   return out;
 }
 
@@ -63,11 +59,9 @@ export function backupWorld(worldsDir: string, name: string, { backupsDir = BACK
       fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(a, b);
       const st = fs.statSync(a); fs.utimesSync(b, st.atime, st.mtime); sums[rel] = hashFile(a); bytes += st.size; }
     fs.writeFileSync(path.join(dir, SUMS), files.map((rel) => `${sums[rel]}  ${rel}\n`).join(""));
-    // the custody manifest (server/custodycheck.ts), read back and checked against the custody file itself, not the builder
     const manifest = backupManifestOf(custodyFile); fs.writeFileSync(path.join(dir, MANIFEST), JSON.stringify(manifest, null, 1) + "\n");
-    if (fs.existsSync(custodyFile)) { const bad = checkBackupManifest(JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), "utf8")), custodyFile); if (bad) throw new Error(bad); }   // a worlds dir with no keys yet (old-format worlds) records none
+    if (fs.existsSync(custodyFile)) { const bad = checkBackupManifest(JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), "utf8")), custodyFile); if (bad) throw new Error(bad); }
     afterCopy?.(dir);
-    // verify: the list as written, every copy against it, and the original still the bytes that were copied
     const listed = fs.readFileSync(path.join(dir, SUMS), "utf8").split("\n").filter(Boolean).map((l) => /^([0-9a-f]{64}) {2}(.+)$/.exec(l));
     if (listed.length !== files.length || listed.some((m, i) => !m || m[2] !== files[i] || m[1] !== sums[files[i]])) throw new Error(`the backup's ${SUMS} doesn't read back as written`);
     const copied = filesUnder(dir).filter((f) => f !== SUMS && f !== MANIFEST);

@@ -29,11 +29,9 @@ export function inlineScriptHashes(html: string): string[] {
 }
 
 function extraConnect(): string[] {
-  // an operator's own services, space-separated origins; only well-formed ones, so a stray ';' never opens a new directive
   return String(process.env.CSP_CONNECT_EXTRA ?? "").split(/\s+/).filter((o) => /^(https?|wss?):\/\/[a-z0-9.-]+(:\d+)?$/i.test(o));
 }
 
-/** Pages that talk to a service of their own: the captions page's default Portal socket (client/captions.html). */
 const PAGE_CONNECT: Record<string, string[]> = { "captions.html": ["wss://portal.animalabs.ai"] };
 /** The policy for an HTML page whose text is `html` (no hashes when it has no inline script). */
 export function cspFor(html = "", connect: string[] = []): string {

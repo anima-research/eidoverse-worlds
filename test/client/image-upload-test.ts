@@ -22,7 +22,8 @@
 // minute, is test/server/upload-rate-test.ts's: the twelve uploads here stay under it).
 import { allowedPictureSrc } from "../../shared/picture.js";
 
-import { ownedWorld } from "../harness/probe-harness.mjs";
+import { ownedWorld } from "../harness/owned-world.mjs";
+import { suite } from "../gate/suite.ts";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,11 +35,8 @@ const world = process.env.WORLD_URL
 const TOKEN = world.key;
 const HTTP = world.origin;
 
-let passed = 0, failed = 0;
-function check(name: string, ok: boolean, detail = "") {
-  if (ok) { passed++; console.log(`  ✓ ${name}`); }
-  else { failed++; console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ""}`); }
-}
+const S = suite("image-upload");
+const check = (name: string, ok: boolean, detail = "") => S.check(name, ok, detail || undefined);
 
 // A real 1×1 PNG (the smallest well-formed one), a JPEG whose header gives its
 // size (1024×512, test/fixtures), and a WebP RIFF header with a VP8
@@ -140,5 +138,4 @@ r = await post(WEBP0, { as: "image", name: "blank.webp" });
 check("a WebP whose header says 0×0 is an unknown size: refused 415, not landed", r.status === 415 && /pixel size/.test(r.text), `${r.status} ${r.text.slice(0, 120)}`);
 
 await world.close();
-console.log(`\n${passed} passed, ${failed} failed\n`);
-process.exit(failed ? 1 : 0);
+S.done();

@@ -1,20 +1,4 @@
 import { helloOf } from "../shared/protocol/hello.js";
-// Show-scale load harness: N synthetic performers + M spectators against a
-// running sequencer. Measures what the audience will actually feel:
-//   - join latency (ws open → snapshot), simultaneous-arrival burst
-//   - stage-frame delivery rate, latency, and seq gaps per spectator
-//   - chat-burst delivery completeness
-//   - reconnect churn survival
-//
-//   bun bench/loadtest.ts                        # defaults: 24+176, 20s
-//   PERFORMERS=24 SPECTATORS=176 DURATION_S=60 URL=ws://host:8940/ws TOKEN=… bun bench/loadtest.ts
-//
-// Exit 0 = all gates pass. Gates are printed at the end.
-//
-// The world must exist (a world is founded by its operator: bun tools/world.ts found loadtest --owner <you>;
-// joining never founds one). Every connection joins with replica (the world speaks the protocol): chat is read from
-// the log stream's `say` entries, and a say is a door request. Speech is arrival-only, so a spectator that joined after
-// the burst (the churn's) isn't counted against it.
 
 const URL = process.env.URL ?? "ws://127.0.0.1:8940/ws";
 const TOKEN = process.env.TOKEN ?? "";
@@ -23,9 +7,6 @@ const N_PERF = Number(process.env.PERFORMERS ?? 24);
 const N_SPEC = Number(process.env.SPECTATORS ?? 176);
 const DURATION = Number(process.env.DURATION_S ?? 20) * 1000;
 const POSE_HZ = 15;
-// AVATARS: comma-separated library paths; performers cycle through them. With
-// real roster paths this doubles as a visual dress rehearsal (open a ?spectate
-// client while it runs and watch a full stage of real bodies).
 const AVATARS = (process.env.AVATARS ?? "x.vrm").split(",").map((s) => s.trim());
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -67,7 +48,6 @@ function connect(id: string, spectate: boolean, n = 0): Promise<Spec> {
 
 console.log(`loadtest → ${URL} world=${WORLD}: ${N_PERF} performers + ${N_SPEC} spectators, ${DURATION / 1000}s`);
 
-// ---- simultaneous arrival burst (the pre-show doors moment) -----------------
 const t0 = performance.now();
 const all = await Promise.allSettled([
   ...Array.from({ length: N_PERF }, (_, i) => connect(`perf-${i}`, false, i)),
@@ -80,7 +60,6 @@ const specs = ok.slice(perfs.length);
 const joinTimes = ok.map((s) => s.joinMs);
 console.log(`joined ${ok.length}/${all.length} in ${Math.round(performance.now() - t0)}ms — join p50 ${Math.round(pct(joinTimes, 50))}ms p95 ${Math.round(pct(joinTimes, 95))}ms max ${Math.round(Math.max(...joinTimes))}ms`);
 
-// ---- performers move + speak ------------------------------------------------
 let running = true;
 const posesSent = { n: 0 };
 const tickers = perfs.map((s, i) => setInterval(() => {
@@ -90,15 +69,13 @@ const tickers = perfs.map((s, i) => setInterval(() => {
   posesSent.n++;
 }, 1000 / POSE_HZ));
 
-// chat burst mid-run: 24 messages in one second, all must arrive everywhere
-let burstAt = Infinity;   // when the burst was said: a spectator that joined after it was never sent it
+let burstAt = Infinity;
 const burstTexts = Array.from({ length: N_PERF }, (_, i) => `burst-${i}-${Math.floor(t0)}`);
 setTimeout(() => {
   burstAt = performance.now();
   perfs.forEach((s, i) => { if (s.ws.readyState === 1 && burstTexts[i]) s.ws.send(JSON.stringify({ type: "request", id: `burst-${i}`, verb: "say", args: { text: burstTexts[i] } })); });
 }, DURATION / 2);
 
-// reconnect churn: 10 spectators drop and rejoin mid-run (the dropped ones were present at the burst: kept for the gates)
 const retired: Spec[] = [];
 setTimeout(async () => {
   for (let i = 0; i < Math.min(10, specs.length); i++) {
@@ -106,7 +83,7 @@ setTimeout(async () => {
     specs[idx].ws.close();
     try {
       const re = await connect(`spec-re-${i}`, true);
-      retired.push(specs[idx]); specs[idx] = re; // replaces: fresh join must succeed under load
+      retired.push(specs[idx]); specs[idx] = re;
     } catch { specs[idx].joinMs = -2; }
   }
 }, DURATION * 0.6);
@@ -116,14 +93,12 @@ running = false;
 tickers.forEach(clearInterval);
 await sleep(500);
 
-// ---- gates ------------------------------------------------------------------
 const fail: string[] = [];
-// rate over each spectator's own connected window (churn replacements joined late)
 const endAt = performance.now();
 const fpsPer = specs.map((s) => s.frames / Math.max(0.001, (endAt - s.snapAt - 500) / 1000));
 const latAll = specs.flatMap((s) => s.lat);
 const gapsTotal = specs.reduce((a, s) => a + s.gaps, 0);
-const heard = [...specs, ...retired].filter((s) => s.snapAt > 0 && s.snapAt < burstAt);   // present when the burst was said
+const heard = [...specs, ...retired].filter((s) => s.snapAt > 0 && s.snapAt < burstAt);
 const burstMisses = heard.filter((s) => burstTexts.filter((t) => t && !s.says.has(t)).length > 0).length;
 const reconnFails = specs.filter((s) => s.joinMs === -2).length;
 

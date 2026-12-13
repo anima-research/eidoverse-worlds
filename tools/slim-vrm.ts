@@ -28,8 +28,6 @@ while (off < src.length) {
 }
 if (!bin) throw new Error("no BIN chunk");
 
-// resize each image via sharp and re-encode it as JPEG, which drops alpha (a texture's alpha cutouts are lost); an image
-// whose JPEG isn't smaller keeps its original bytes and format
 const sharp = (await import("sharp")).default;
 const replaced = new Map<number, Uint8Array>();
 for (const [i, img] of (json.images ?? []).entries()) {
@@ -37,7 +35,6 @@ for (const [i, img] of (json.images ?? []).entries()) {
   const bytes = bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength);
   const meta = await sharp(bytes).metadata();
   const w = meta.width ?? 0, h = meta.height ?? 0;
-  // skip only when within MAX AND already JPEG (a 2048² PNG can still be 5-10 MB)
   if (Math.max(w, h) <= MAX && meta.format === "jpeg") {
     console.log(`  image ${i}: ${w}×${h} jpeg already ≤ ${MAX}, kept`);
     continue;
@@ -58,7 +55,6 @@ if (replaced.size === 0) {
   process.exit(0);
 }
 
-// repack: every bufferView copied (or substituted) into a fresh BIN, 4-aligned
 const parts: Uint8Array[] = [];
 let cursor = 0;
 for (const [i, bv] of (json.bufferViews as any[]).entries()) {

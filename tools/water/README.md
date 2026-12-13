@@ -3,7 +3,7 @@
 The Three.js client consumes ordinary component data. There are no world-name
 checks, scene coordinates, model paths, or submarine classes in the renderer.
 The reference scene is authored separately: `tools/water/data/manifest.json` holds
-upstream's records for it (main's `asset`/`spawn`/`comp`), and `requests.js` turns
+upstream's records for it (the first protocol's `asset`/`spawn`/`comp`), and `requests.js` turns
 them into this protocol's `create`/`set` requests through the old-world translator's
 own mapping (`tools/import-v1/translate-v1.js`, `VOLUMES`).
 
@@ -161,17 +161,17 @@ presence; importing these entities does not add native fold/vehicle replication.
 
 Run from the repo root with Bun. In the gate: `zone-water-check`, `water-vectors`,
 `water-import` (this manifest through `import.ts --dry`, a real authority, and `mediumOf`
-against main's `mediumAt`). `fog-mask-check.ts` runs the fog in headless Chromium on
-WebGL. `gpu-test.ts` requires Chrome with WebGPU and a preview (`WATER_PREVIEW_URL`); the rest run headless:
+against the first protocol's `mediumAt`). water-cross's WP7 (`test/water/crossing-pipelines-check.ts`) runs the fog's combine
+law in headless Chromium. The lab `test/labs/water-gpu.lab.ts`, run by hand, requires Chrome with WebGPU and a preview (`WATER_PREVIEW_URL`); the rest run headless:
 
 ```sh
 bun test/protocol/zone-water-check.ts
 bun test/water/import-golden-check.ts
-bun test/water/fog-mask-check.ts
+bun test/water/crossing-pipelines-check.ts   # water-cross: pipelines, the sky's fog, WP7 the fog's masks
 bun test/client/models-field-test.ts
-bun test/server/underwater-presence-test.ts
-UNDERWATER_TEST_PORT=19348 bun test/server/underwater-wire-test.ts
-bun test/water/gpu-test.ts
+bun test/server/pose-handler-test.ts     # the pose fence: orientation q and locomotion
+bun test/protocol/presence-check.ts      # UW: a 3D pose on the wire, late join, spectators, nothing logged
+bun test/labs/water-gpu.lab.ts
 ```
 
 Set `WATER_PREVIEW_URL` to an isolated preview when changing the port or world. GPU checks read back rendered pixels for

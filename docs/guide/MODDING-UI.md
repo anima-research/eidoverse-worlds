@@ -10,9 +10,15 @@ and restyle. Ours is the humble web cousin of both.)
 Most colors in the client resolve through the `:root` token block at the top
 of `client/index.html` (roles documented inline there: brand = identity &
 liveness, attn = needs-your-attention, ink ladder = content, surfaces,
-interaction whites). Not all: some editor chrome (e.g. `.edit-tool.on`,
-`.edit-vbtn.on`) still hard-codes its colors. JS-drawn chrome (mic/ear glyphs,
-nameplates) reads the same tokens at draw time.
+interaction whites). Build mode's chrome has its own `--e-*` block, scoped to
+`body.edit-workspace` and to each `.frame.edit` panel, so restyle build mode
+in that block rather than on `:root`. A value set on `body` alone misses the
+edit panels, because each panel declares every `--e-*` again. The values live
+in two places: as literals in that block, for the desktop, and in
+`client/lib/edit/theme.js`, for the VR painter. A lasting change goes in both,
+and `test/client/edittheme-test.ts` fails if they differ. The mic and ear
+glyphs and the nameplates are drawn by JS, and they read the same tokens at
+draw time.
 
 Live-override from anywhere:
 
@@ -49,7 +55,7 @@ Rules of the road:
 
 ## 3. What a local mod is trusted with
 
-A mod lives in the visitor's own browser (IndexedDB, the 🧩 mods panel,
+A mod lives in the participant's own browser (IndexedDB, the 🧩 mods panel,
 `client/lib/mods.js`) and runs as an in-page ES module with the whole client
 surface: the scene, the wire, your body. It speaks AS you — loading one is a
 mod-install decision, like a browser extension. What it can do needs no new
@@ -62,7 +68,7 @@ onTick, onDispose}`, and that object (with `EW` and the class contract in §4) i
 (a `registerPanel` panel stays until reload), and an imported module can't be
 unloaded until the page reloads. Untrusted code should instead join as **its
 own participant** (its own identity and rights), not run as a hand in your
-glove. A world can't offer mods to its visitors yet.
+glove. A world can't offer mods to the participants in it yet.
 
 ## 4. The class contract — read and restyle the built-in chrome
 

@@ -1,11 +1,3 @@
-// thingref — how a reader names a thing without its id. An id is opaque (26 base32: shared/protocol/ids.js); a label
-// is what it's called, changeable and shareable (ambiguity is surfaced, never forbidden). Pure: mcpl's tools and the
-// editor's Hierarchy read the same rules.
-//   handleOf      the shortest id prefix (≥ 4 chars) no other id here starts with, like git's abbreviated hash; an id
-//                 of ≤ 12 chars (an older readable id: "tower") is its own handle.
-//   resolveThing  typed text → one thing: exact id, else label (case/outer spaces ignored), else a unique id prefix of
-//                 4+ chars. Several matches are returned as `ambiguous`, never picked from.
-// Scripts reference by id, never by label (docs/guide/SCRIPTS.md).
 export const HANDLE_MIN = 4;
 export const WHOLE_UP_TO = 12;
 

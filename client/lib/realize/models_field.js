@@ -1,7 +1,3 @@
-// models_field — the models realizer's pure half (docs/history/TEL0S_NOTES.md §11.4): diff the folded entities against
-// what is realized and decide what to create, retire or rebuild. No THREE, no DOM; models.js executes the plan,
-// test/client/models-field-test.ts tests this half (same split as ../vegetation/flora_field.js / emitter_field.js).
-
 import { P } from '../render/scheduler.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { solidOff } from '../../../shared/protocol/simlayer.js';
@@ -12,12 +8,8 @@ export { isMeshBag };
  *  Mesh, light and socket are realized on that frame, each on its own (models.js syncParts, syncCompLight). */
 export const modelOf = (ent) => (typeof ent?.model === 'string' ? ent.model : null);
 
-/** What the realizer needs to know about a realized id to detect identity drift: the model it wears (none for a frame).
- *  @typedef {{ model?: string|null }} RealizedView */
+/** @typedef {{ model?: string|null }} RealizedView */
 
-/** The registered `mesh` component (shared/protocol/componentspec.js), read as a client reads it: a malformed value is
- *  absent (the thing is an Empty), never a throw. A field outside its range is clamped to it; a capsule is at least its
- *  diameter tall (the authority's meshSize says the same). */
 export const MESH_SHAPES = COMPONENTS.mesh.enums.shape;
 const { min: SMIN, max: SMAX } = COMPONENTS.mesh.ranges.size;
 export function readMesh(m) {
@@ -73,7 +65,6 @@ export function bandForDistance(d) {
 /** Entity mounts whose folded parent involves `touchedId` (as child or carrier): the set to re-check after a spawn
  *  realizes. A mount that cannot execute yet stays in the fold until both ends are live. */
 export function mountsTouching(stEntities, touchedId, childrenOf = null) {
-  // `childrenOf(id)` (the fold's own index, world.js) answers the carrier direction in O(children) instead of O(world)
   if (childrenOf) {
     const out = stEntities[touchedId]?.parent ? [touchedId] : [];
     for (const cid of childrenOf(touchedId)) out.push(cid);
@@ -96,6 +87,5 @@ export function mountsTouching(stEntities, touchedId, childrenOf = null) {
  *  @param {any} ent   the folded entity record
  *  @param {boolean} mounted  whether the scene object rides a carrier */
 export function collisionOwnedElsewhere(ent, mounted = false) {
-  // collision off for bodies has no box either: collider {enabled: false} or blocks without bodies (simlayer.js solidOff, the authority's reading)
   return !!mounted || !!ent?.structure || solidOff(ent, 'bodies');
 }

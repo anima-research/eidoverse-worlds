@@ -1,50 +1,13 @@
-// grab — what a hand may do with a thing: the `grabbable` component, as data.
-//
-// One component for every way a person picks a thing up. The cross-platform pattern it follows: grabbing is its OWN component, apart from dynamics (Meta's
-// physics-less hand grab, Resonite Grabbable, Horizon's Interaction vs Motion); a grip is a named point in the thing's
-// frame (VRChat ExactGrip, Unity Attach Transform, Godot GrabPoint); no grip means it's held where it was grabbed
-// (Unreal Free); use-while-held is its own button with a down and an up (VRChat OnPickupUseDown/Up, Unity Activated);
-// theft, who may and reach are per-thing (VRChat Disallow Theft, Horizon Who Can Grab, VRChat Proximity); a release
-// can snap into a socket that accepts it (Resonite Snapper, XRI Socket, Godot SnapZone) or go home.
-//
-//   grabbable: {
-//     enabled     true          can it be picked up now (false: a dynamic ball you can only kick)
-//     who         'member'      member | builder | owner: who may pick it up
-//     steal       true          may someone take it from a holder's hand (owners always may)
-//     range       1.5           m from the hand; past 1.5 it flies to the hand (0.1..10)
-//     priority    0             -10..10: wins over lower when several things are in reach (the key, not the table)
-//     hold        'auto'        auto (press-to-hold in VR, sticky on desktop and phone) | press | toggle
-//     anim        (by size)     how a body without tracked hands holds it: a pose or clip by NAME. Built in: hand | carry |
-//                               torch | pistol | shoulder (HOLD_POSES); an unknown name falls back to the hold by size.
-//     grips       {}            {<name>: {pos, q?, hand?, role?, grasp?, part?}}: where the PALM goes, in the
-//                               thing's own frame (+Z out of the palm, +Y along the fingers' base)
-//     twoHanded   false         a second hand on a secondary grip steers it (false: a second hand takes it over)
-//     carries     false         a tray: what rests on it comes along when it is picked up (false: it falls off)
-//     throw       1             0..3: scales the release velocity (0: it can only be dropped)
-//     release     'drop'        drop | stay (hangs where you let go) | return (goes home)
-//     returnAfter 0             s, 0..3600: goes home after this long unheld (0: never)
-//     (home)                    where it goes home to is the thing's own `home` component (the authority stamps one
-//                               when a returning grabbable is written without it)
-//     fits        []            keywords: it snaps into a socket whose `accepts` shares one, released within its radius
-//     use         null          a reactions action, or {down, up}: what the use button fires while held
-//     prompt      null          hover text (≤ 40); absent: "Pick up <label>"
-//     (fx)                      reserved: refused for now
-//   }
-//
-// Pure: no DOM, no three, no clock. The authority validates with checkGrabbable; the browser, the door and the agent process read with grabOf.
-
 import { REACH } from './protocol/physconst.js';
 import { materialize, COMPONENTS } from './protocol/componentspec.js';
-import { BUILTIN_IDS, isWhoValue, isBase, whoWords } from './protocol/roles.js';
+import { BUILTIN_IDS, isWhoValue, isBase, whoWords, readWho } from './protocol/roles.js';
 import { isReservedAnimName } from './animdefs.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
 
 export const WHO = BUILTIN_IDS;
-// a `who` may also name a world's custom role: the shape is roles.js's, existence the authority's (whoRank)
-const isWho = isWhoValue;   // a role id, {permission} or {roles}
-// fields and enums come from the registry (protocol/componentspec.js grabbable); this file reads and checks them
-export const HOLDS = COMPONENTS.grabbable.enums.hold;      // auto, press, toggle
+const isWho = isWhoValue;
+export const HOLDS = COMPONENTS.grabbable.enums.hold;
 /** The hold poses every body knows by name (an anim may name any pose or clip; these are the built-in ones). */
 export const HOLD_POSES = ['hand', 'carry', 'torch', 'pistol', 'shoulder'];
 /** An anim names a pose or clip (same grammar as sockbody.js CLIP_RE). */
@@ -53,14 +16,11 @@ export const HANDS = ['left', 'right', 'either'];
 export const ROLES = ['primary', 'secondary'];
 /** A grip's grasp (the XR-hands / robotics word): how the hand closes on it. */
 export const GRASPS = ['fist', 'pinch', 'point', 'flat', 'open', 'trigger'];
-export const RELEASES = COMPONENTS.grabbable.enums.release; // drop, stay, return
+export const RELEASES = COMPONENTS.grabbable.enums.release;
 export const KEYS = Object.keys(COMPONENTS.grabbable.fields);
-export const RESERVED_KEYS = COMPONENTS.grabbable.reservedFields;   // fx
+export const RESERVED_KEYS = COMPONENTS.grabbable.reservedFields;
 export const GRIP_KEYS = ['pos', 'q', 'hand', 'role', 'grasp', 'part'];
-// Who may carry or punt a thing that doesn't say (grabbable.who, physics.who absent): one value, read by the hand here and
-// by the authority's punt. Changing it means also changing the tests that pin it: grab-check M2, G6, I1 and phys-check F.
-export const DEFAULT_WHO = materialize('grabbable', {}).value.who;   // 'member': visitors may grab and throw; a world narrows it per thing
-// the registry's written defaults (what the authority writes into a bare {grabbable: {}}) plus what a reader fills in for the rest
+export const DEFAULT_WHO = materialize('grabbable', {}).value.who;
 export const DEFAULTS = Object.freeze({ ...materialize('grabbable', {}).value, anim: null, grips: Object.freeze({}), home: null, fits: Object.freeze([]), use: null, prompt: null, fx: null });
 /** The authority's hand reach (physconst.js REACH): a range past it is granted as a pull (the thing flies to the hand). */
 export const HAND_REACH = REACH;
@@ -78,13 +38,10 @@ const MAX_GRIPS = 8, MAX_FITS = 8, LIM = 1e4;
 const nums = (a, n, lim = LIM) => Array.isArray(a) && a.length === n && a.every((x) => isNum(x) && Math.abs(x) <= lim);
 const unitQ = (q) => nums(q, 4, 1.0001) && Math.abs(Math.hypot(...q) - 1) < 1e-3;
 
-// ---------------------------------------------------------------- reading
-
-/** A grip, read generously with its defaults. */
 export function gripOf(g) {
   if (!isObj(g) || !nums(g.pos, 3)) return null;
   return { pos: g.pos, q: unitQ(g.q) ? g.q : [0, 0, 0, 1], hand: HANDS.includes(g.hand) ? g.hand : 'either', role: ROLES.includes(g.role) ? g.role : 'primary',
-    grasp: GRASPS.includes(g.grasp) ? g.grasp : 'fist', hold: {},   // per-grip bone overrides: reserved, always empty
+    grasp: GRASPS.includes(g.grasp) ? g.grasp : 'fist', hold: {},
     part: typeof g.part === 'string' && g.part ? g.part : null };
 }
 
@@ -98,8 +55,8 @@ export function gripOf(g) {
 export function grabOf(c) {
   if (!isObj(c)) return null;
   const v = c.grabbable;
-  if (isObj(v)) return isRedacted(v) ? null : fill(v, 'grabbable', c.home);   // a purged value is absent, not a grabbable
-  if (v === undefined && isObj(c.physics) && c.physics.kind === 'dynamic') return fill({ who: isWho(c.physics.who) ? c.physics.who : DEFAULT_WHO }, 'physics', c.home);
+  if (isObj(v)) return isRedacted(v) ? null : fill(v, 'grabbable', c.home);
+  if (v === undefined && isObj(c.physics) && c.physics.kind === 'dynamic') return fill({ who: readWho(c.physics.who, DEFAULT_WHO) }, 'physics', c.home);
   return null;
 }
 /** A `home` component, read with its defaults ({pos, q, parent?, scale?}), or null. The one home. */
@@ -109,12 +66,11 @@ export function homeOf(h) {
 function fill(v, source, home) {
   const g = { source };
   g.enabled = v.enabled !== false;
-  g.who = isWho(v.who) ? v.who : DEFAULTS.who;
+  g.who = readWho(v.who, DEFAULTS.who);
   g.steal = v.steal !== false;
   g.range = isNum(v.range) ? Math.min(10, Math.max(0.1, v.range)) : DEFAULTS.range;
   g.priority = Number.isInteger(v.priority) ? Math.max(-10, Math.min(10, v.priority)) : 0;
   g.hold = HOLDS.includes(v.hold) ? v.hold : 'auto';
-  // `pose` is the older spelling of `anim`, still found in stored values
   const anim = v.anim !== undefined ? v.anim : v.pose === 'two-hand' ? undefined : v.pose;
   g.anim = typeof anim === 'string' && ANIM_RE.test(anim) ? anim : null;
   g.grips = isObj(v.grips) ? Object.fromEntries(Object.entries(v.grips).map(([k, x]) => [k, gripOf(x)]).filter(([k, x]) => x && NAME_RE.test(k))) : {};
@@ -123,11 +79,11 @@ function fill(v, source, home) {
   g.throw = isNum(v.throw) ? Math.min(3, Math.max(0, v.throw)) : 1;
   g.release = RELEASES.includes(v.release) ? v.release : 'drop';
   g.returnAfter = isNum(v.returnAfter) ? Math.min(3600, Math.max(0, v.returnAfter)) : 0;
-  g.home = homeOf(home);   // the thing's home component (grabbable.home is gone)
+  g.home = homeOf(home);
   g.fits = Array.isArray(v.fits) ? v.fits.filter((x) => typeof x === 'string' && WORD_RE.test(x)).map((x) => x.toLowerCase()) : [];
   g.use = useOf(v.use);
   g.prompt = typeof v.prompt === 'string' && v.prompt ? v.prompt.slice(0, 40) : null;
-  g.fx = null;   // reserved
+  g.fx = null;
   return g;
 }
 /** `use` as {down, up} (either may be null): a bare action name is its down. */
@@ -143,7 +99,7 @@ export const wantsHome = (v) => isObj(v) && (v.release === 'return' || (isNum(v.
  *  HAND_SIZE, both arms at or above it; a two-handed thing in both hands). size = [x, y, z] metres, or null. */
 export function holdPoseOf(g, size) {
   if (g?.anim && ARMS[g.anim] && g.anim !== BOTH_HANDS) return g.anim;
-  if (g?.source === 'physics') return 'hand';   // migration: a dynamic thing with no grabbable is held as before, by its centre in one hand
+  if (g?.source === 'physics') return 'hand';
   if (g?.twoHanded) return BOTH_HANDS;
   return Array.isArray(size) && Math.max(...size) >= HAND_SIZE ? 'carry' : 'hand';
 }
@@ -200,10 +156,6 @@ export function fingerPose(preset, side, hold = {}) {
   return out;
 }
 
-// ---------------------------------------------------------------- the body's hold pose (no tracked hands)
-// Where each arm points for a preset, in the body's frame (+Z forward, +Y up, right side -X): [upper arm, forearm], written
-// for a RIGHT arm and mirrored for a left; `other` is the second arm of a two-armed preset. armQ turns them into
-// normalized-bone rotations (shortest arc from the T-pose rest arm, -X right / +X left). both-hands is internal: twoHanded selects it.
 const BOTH_HANDS = 'both-hands';
 const ARMS = {
   hand:       { hold: [[-0.12, -0.95, 0.28], [-0.05, -0.3, 0.95]] },
@@ -239,8 +191,6 @@ export function armPose(preset, hand = 'right') {
 }
 /** Does this preset take both arms (the thing sits between the hands)? */
 export const bothArms = (preset) => !!ARMS[preset]?.other;
-
-// ---------------------------------------------------------------- the authority's check
 
 /** The whole `grabbable` component, checked (closed keys, ranges, enums, grips). Null when good, else
  *  {code: 'shape'|'schema'|'bounds'|'reserved', reason, fix, didYouMean?}, which the authority refuses with verbatim. */
@@ -296,7 +246,6 @@ export function checkKeys(at, v, allowed, what) {
   return null;
 }
 const bad = (code, reason, fix = '', didYouMean = null) => ({ code, reason, fix, ...(didYouMean?.length ? { didYouMean } : {}) });
-// a near miss: a prefix either way, or an edit distance of at most a third of the word
 export function nearMiss(k, allowed) {
   const x = String(k).toLowerCase();
   const lev = (a, b) => { const d = Array.from({ length: b.length + 1 }, (_, j) => j);

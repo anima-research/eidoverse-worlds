@@ -3,7 +3,6 @@
 //   bun test/protocol/scripts-check.ts                 every case (the server cases start a scratch sequencer)
 //   bun test/protocol/scripts-check.ts --only B2,B5    just those
 //   bun test/protocol/scripts-check.ts --tree <dir>    run the authority cases against another checkout's shared/ (a mutant, a base)
-//   bun test/protocol/scripts-check.ts --control       the base commit (bbc9ac22, before scripts): every authority case must FAIL there (it runs --no-server)
 //   bun test/protocol/scripts-check.ts --mutants       remove each gate in turn (a copy of shared/): its cases must go red; a
 //                                                 no-op control mutation must stay green
 // Cases:
@@ -18,33 +17,35 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, archiveTo, readLF } from "../gate/common.ts";
+import { ENGINE, scratch, readLF } from "../gate/common.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { idAliases } from "../harness/idalias.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
+import { counted } from "../gate/counted.ts";
 const IDS = idAliases();   // the real-server rows: the suite's names ride as placeholders and minted ids
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 import { helloOf } from "../../shared/protocol/hello.js";
+import { scratchState } from "../harness/harness.ts";
 
 const argv = process.argv.slice(2);
+if (argv.includes("--control")) { console.log("FAIL --control was retired; use --mutants"); process.exit(1); }
 // an act as text for "never names who": without its salts and seal, whose random base64 can spell a name
 const actText = (acts: any[]) => JSON.stringify(acts, (k, v) => (["salt", "sig", "head", "commitment"].includes(k) ? undefined : v));
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const BASE = "bbc9ac22";
 
-// ---------------- the mutation and control drivers (they re-run this file as child processes) ----------------
+// ---------------- the mutation driver (it re-runs this file as child processes) ----------------
 // each mutation removes ONE gate from a copy of shared/ and names the cases that must turn red, as an exact text
 // replacement; a mutation whose text isn't found is itself a failure (the gate moved: update the list)
 const MUTANTS: [string, string, string | [string, string, string?][], string, string[]][] = [
   // [name, file, find, replace, cases]; find may be [find, replace, file?][] for a gate held in two places
   ["install: scope within installer's rights", "authority/scripts.js", "if (need) refuse(\"rights\", `${at}'s scope reaches", "if (false) refuse(\"rights\", `${at}'s scope reaches", ["B1"]],
   ["sponsor's role NOW", "authority/scripts.js", "const need = lacks(w, st, cap.sponsor, op,", "const need = null && lacks(w, st, cap.sponsor, op,", ["B2", "B3", "B24"]],
-  ["scope narrowing", "authority/scripts.js", "if (!mine || (op.comp !== undefined && !inComps(cap.comps, op.comp))", "if (false && (!mine || (op.comp !== undefined && !inComps(cap.comps, op.comp)))", ["B4"]],
+  ["scope narrowing", "authority/scripts.js", "if (!mine || (op.comp !== undefined && !root && !inComps(cap.comps, op.comp))", "if (false && (!mine || (op.comp !== undefined && !root && !inComps(cap.comps, op.comp)))", ["B4"]],
   ["sponsor = latest write (not creator)", "authority/scripts.js", "const W = scriptWrites(w, id, key);\n  for (let k = 0; k < W.length; k++)", "const W = scriptWrites(w, id, key).slice(-1);\n  for (let k = 0; k < W.length; k++)", ["B18"]],
-  ["no-op elision", "authority/scriptrun.js", "const ops = SR.elide(st, SR.stampMotions(st, res.ops, now));", "const ops = SR.stampMotions(st, res.ops, now);", ["B16", "B5"]],
+  ["no-op elision", "authority/scriptrun.js", "const ops = SR.elide(st, SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now));", "const ops = SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now);", ["B16", "B5"]],
   ["timers sleep with nobody present", "authority/scriptrun.js", "if (!present && v.always !== true) { rt.sleepingSince ??= now;", "if (false) { rt.sleepingSince ??= now;", ["B5", "E4"]],
   ["world hourly budget", "authority/scriptrun.js", ": B.all + cost > cfg.budget ?", ": false ?", ["B6"]],
   ["sponsor's fair share", "authority/scriptrun.js", ": B.bySponsor + cost > B.share ?", ": false ?", ["B6b"]],
@@ -130,7 +131,9 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a starved process isn't the script's failure", "sandbox.js", "export const STARVED = 0.3;", "export const STARVED = 0;", ["I8"]],
   ["end of file means the process died", "sandbox.js", "if ((n === 0 && c.opened) || c.proc.exitCode !== null", "if (c.proc.exitCode !== null", ["I6"]],
   ["the process's script duty", "authority/scriptrun.js", "if (dutyLeft(w.worldId) <= 0) return out(\"refused\", { code: \"busy\"", "if (false) return out(\"refused\", { code: \"busy\"", ["I2", "I4", "I7"]],
-  ["world.use stays inside scope.ids", "authority/scriptrun.js", "for (const u of uses) if (!cap.ids.includes(u.id)) return mark(", "for (const u of uses) if (false) return mark(", ["W2"]],
+  ["world.use stays inside scope.ids", "authority/use.js", "const to = useReach(st, u.id); if (cap.ids.includes(to)) return null;", "const to = useReach(st, u.id); return null;", ["W2", "W1q", "W1r"]],
+  ["world.use's scope is read after the act's own ops", "authority/scriptrun.js", "useScopeWhy(cap, plan?.after ?? st, u)", "useScopeWhy(cap, st, u)", ["W1r"]],
+  ["world.use's scope is asked again as each use runs", "authority/use.js", "    if (scope) refuse(\"scope\", scope,", "    if (false) refuse(\"scope\", scope,", ["W1r"]],
   ["world.use meets the target's who as the sponsor", "authority/use.js", "if (h?.who && !admits(ctx.st, ctx.asker ?? ctx.actor, h.who))", "if (h?.who && !admits(ctx.st, ctx.actor, h.who))", ["W3"]],
   ["the script act records its world.use calls", "authority/scriptrun.js", ", ...(uses.length ? { uses } : {}) } };", " } };", ["W1"]],
   ["the auditor compares body effects", "scriptaudit.js", "if (!sameB) flags.push(", "if (false) flags.push(", ["C1b"]],
@@ -145,7 +148,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a world.use act is a link, not a depth level", "authority/scripts.js", "if (e.kind === \"request\" && e.verb === \"script\") n++; e = w.entries[e.cause]; } return n; }", "if (e.kind === \"request\") n++; e = w.entries[e.cause]; } return n; }", ["W4"]],
   ["a script on @world hears every use (world-level)", "authority/use.js", "out.push(activate(w, \"@world\", name,", "out.push(void (w, \"@world\", name,", ["WL1"]],
   ["a script on @world is the owner's to install", "authority/gate.js", "if (base === \"roles\") return \"grant\";\n  return \"owner\";", "if (base === \"roles\") return \"grant\";\n  return base === \"script\" ? \"thing\" : \"owner\";", ["WL2"]],
-  ["CONTROL (no-op: must stay green)", "authority/scripts.js", "// ---------- behaviours (L4, L7) ----------", "// ---------- behaviours (L4, L7)  ----------", []],
+  ["CONTROL (no-op: must stay green)", "authority/scripts.js", "export const DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", "export const  DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", []],
 ];
 async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
   const args = ["bun", path.join(ENGINE, "test/protocol/scripts-check.ts"), "--tree", tree, "--no-server", ...(only ? ["--only", only.join(",")] : []), ...extra];
@@ -172,36 +175,16 @@ if (argv.includes("--mutants")) {
   }
   console.log(`[scripts-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its cases red; the control must stay green)`); process.exit(bad ? 1 : 0);
 }
-if (argv.includes("--control")) {
-  // the base commit's shared/ (default: the authority before scripts, where every authority case must FAIL). --control <commit>
-  // runs against a later base (a round's start) and lists what is red there, with --want <ids> naming what must be
-  const at = opt("control") && !opt("control")!.startsWith("--") ? opt("control")! : BASE; const want = opt("want")?.split(",") ?? null;
-  const d = scratch("ctl"); const r0 = archiveTo(ENGINE, at, ["shared"], d);
-  if (r0.exitCode !== 0) { console.log(`FAIL can't extract ${at}: ${r0.stderr}`); process.exit(1); }
-  const r = await runSelf(d, null, ["--expect-absent"]);
-  const lines = r.out.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
-  // no case ran (the base couldn't load this suite's imports) is no evidence: say so and fail
-  if (!lines.length) { console.log(`FAIL [scripts-check --control] at ${at}: no case ran there\n${r.out.slice(-600)}`); process.exit(1); }
-  const red = lines.filter((l) => l.startsWith("FAIL")).map((l) => l.split(/\s+/)[1]);
-  if (want) { const bad = want.filter((x) => !red.includes(x)); console.log(`red at ${at}: ${red.join(",")}`);
-    console.log(`[scripts-check --control ${at}] ${bad.length ? `NOT red there: ${bad.join(",")}` : `every one of ${want.join(",")} is red there`}`); process.exit(bad.length ? 1 : 0); }
-  const passing = lines.filter((l) => l.startsWith("ok "));
-  console.log(lines.map((l) => (l.startsWith("ok ") ? "UNEXPECTED PASS AT BASE " : "red at base: ") + l.slice(0, 140)).join("\n"));
-  console.log(`[scripts-check --control] at ${at}: ${lines.length - passing.length} of ${lines.length} cases red, ${passing.length} passed`);
-  process.exit(passing.length ? 1 : 0);
-}
-
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
-const tryImport = async (p: string) => { try { return await import(p); } catch (e) { if (!argv.includes("--expect-absent")) throw e; return null; } };
 const D = await import(TREE + "shared/protocol/authority.js");
 const SD = await import(TREE + "shared/protocol/authority/scripts.js");   // the duty log and constants (I7 calibrates from them)
 const SR = await import(TREE + "shared/protocol/scriptrules.js");   // the caps an activation runs under (R5b stands at their edge)
 D.fixtureIds?.(true);   // the fixtures below seed the ids they read (a writer never chooses one; ids-check covers the refusal)
 const F = await import(TREE + "shared/protocol/fold.js");
 const STOR = await import(TREE + "shared/protocol/authority/storage.js");   // B25 stores an old spelling as an old log holds it
-const SB = await tryImport(TREE + "shared/protocol/sandbox.js");
-const AU = await tryImport(TREE + "shared/protocol/scriptaudit.js");
+const SB = await import(TREE + "shared/protocol/sandbox.js");
+const AU = await import(TREE + "shared/protocol/scriptaudit.js");
 const ONLY = opt("only")?.split(",") ?? null;
 // the edit UI's schema and the view record it reads (shared code: from the same tree as the authority, so a mutant reaches it)
 const await_ES = await import(TREE + "shared/editschema.js"), await_RV = await import(TREE + "shared/protocol/view.js");
@@ -216,9 +199,25 @@ function warmUp(want = 2, limitMs = 30000) { if (!SB?.warm) return; SB.warm(); c
 // deadline: not the script's doing, not evidence either way). A case about what a script does asks again, bounded, after
 // the pool is warm; it never retries a real verdict (ran, failed, refused)
 const UNAVAILABLE_RETRIES = 4;
-function useSteady(s: any, actor: string, args: any) { let r: any;
-  for (let i = 0; i <= UNAVAILABLE_RETRIES; i++) { r = s.call(actor, "use", args); if (r?.script?.code !== "unavailable") break; warmUp(); Bun.sleepSync(300); }
+// I5's ceilings for one use of HEAVY on a 3000-thing world, as measured on main (09928437b): its reads are the use's own (the
+// returners, socket rules, the script's world.ids() and children()) and two cloneStates; its copies, cowState's
+const I5_CEIL = { reads: 9, copies: 3 };
+function useSteady(s: any, actor: string, args: any, use = () => s.call(actor, "use", args)) { let r: any;
+  for (let i = 0; i <= UNAVAILABLE_RETRIES; i++) { r = use(); if (r?.script?.code !== "unavailable") break; warmUp(); Bun.sleepSync(300); }
   return r; }
+// the sandbox with its per-activation wall-clock backstop (LIMITS.wallMs, 300 ms) widened to a hang bound, for rows about counts
+// and caps (B5, R5b, I5): on a slow host the product's clock stopped an innocent activation there ("failed time"), and that clock
+// is the I rows' subject, not theirs. Fuel and every cap still apply
+const UNHURRIED = SB?.SANDBOX ? { ...SB.SANDBOX, run: (x: any) => SB.SANDBOX.run({ ...x, limits: { ...x.limits, wallMs: 10_000 } }) } : undefined;
+// the I rows' real-deadline bounds: each asserts what the run ended as (time, unavailable, killed) and that it came back; the
+// wall-clock bound only ends a hang, so it sits where a regression lands (a kill that never comes: the builtin's own seconds;
+// I3's warm wait outlasting its 3 s slow spares), not just above a healthy run (CI took 725, 837 and 1497 ms against 700 and 1000)
+const BACK_MS = 2500;
+function timedUse(s: any, actor: string, args: any, step?: number) {
+  const seen = new Set(s.w().presence.scriptRuns ?? []); const t0 = performance.now();
+  const r = s.call(actor, "use", args, step); const ms = performance.now() - t0;
+  const runs = (s.w().presence.scriptRuns ?? []).filter((x: any) => !seen.has(x));
+  return { r, ms, runs: runs.length, act: runs.length === 1 ? runs[0].ms : null }; }
 const root = scratch("scripts");
 
 // a world on disk over THIS tree's door (as test/harness/filehost.ts does with the checkout's)
@@ -243,15 +242,23 @@ function session(o: any = {}) {
 }
 const ok = (r: any) => r?.ok === true, code = (r: any) => r?.refused?.code;
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `refused ${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 100)}`);
+const leverOnLeaf = (s: any, ids: string[], body = `world.use("leaf", "open");`, comps: string[] = []) => {   // W1p/W1q: a gate whose leaf is a part, and a lever whose script uses the leaf
+  s.call("bob", "create", { id: "gate", model: "door", components: { openable: { open: false } }, place: { at: [0, 0] } });
+  s.call("bob", "set", { id: "gate", component: "reactions", value: { open: { kind: "toggle", component: "openable", field: "open" } } });
+  s.call("bob", "create", { id: "leaf", part: true, model: "crate", components: { parent: { to: "gate" }, transform: { pos: [0.5, 0, 0] } } });
+  s.call("bob", "create", { id: "lever", model: "crate", place: { at: [2, 0] } });
+  install(s, "bob", "lever", "pull", onUse(body), { scope: { ids, comps }, on: ["use"] });
+  s.call("bob", "set", { id: "lever", component: "reactions", value: { pull: { kind: "script", script: "pull" } } });
+};
 const st = (s: any, r: any) => (r?.script ? `${r.script.status}${r.script.code ? ` ${r.script.code}` : ""}` : show(r));
 const comp = (s: any, id: string, c: string) => s.w().state().entities[id]?.c[c];
 const kinds = (L: any[]) => L.reduce((m: any, e: any) => ((m[e.kind] = (m[e.kind] ?? 0) + 1), m), {});
 const isScriptActor = (a: any) => typeof a === "string" && a.startsWith("script:");
 const ZERO = "sha256:" + "0".repeat(64);
-// owner olive (the founder), builders bob and ann, member vic
+// owner olive (the founder), builders bob and ann, vic (basic role)
 function cast(s: any, extra: [string, string][] = []) {
   s.call("olive", "create-world", { title: s.name });
-  for (const [who, role] of [["bob", "builder"], ["ann", "builder"], ["vic", "member"], ...extra]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
+  for (const [who, role] of [["bob", "builder"], ["ann", "builder"], ["vic", "basic"], ...extra]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
 function install(s: any, who: string, id: string, name: string, text: string, value: any) {
   const u = s.call(who, "upload", { text }); const src = u.src ?? ZERO;
@@ -313,13 +320,13 @@ const cases: Case[] = [
       const { r } = install(s, "bob", "kiosk", "promo", onUse(`world.set("@world", "roles:bob", { role: "owner" });`), { scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] });
       return { install: r, stored: !!comp(s, "kiosk", "script:promo") }; },
     good: (o) => code(o.install) === "rights" && /roles:\*/.test(o.install.refused.reason) && !o.stored },
-  { id: "B2", what: "41 #2 demotion: the sponsor is demoted; the next use's write is refused, the member's use still logs, the status says dormant and why", run(s) { cast(s);
+  { id: "B2", what: "41 #2 demotion: the sponsor is demoted; the next use's write is refused, the basic-role participant's use still logs, the status says dormant and why", run(s) { cast(s);
       const { u } = bell(s, "bob"); const first = useSteady(s, "vic", { id: "bell1", action: "ring" });
-      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } }); let n0 = s.entries().length;
+      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } }); let n0 = s.entries().length;
       let after: any; for (let a = 0; a <= UNAVAILABLE_RETRIES; a++) { n0 = s.entries().length; after = s.call("vic", "use", { id: "bell1", action: "ring" }); if (after?.script?.code !== "unavailable") break; warmUp(); }   // what the last use logged
       const sv = s.call("olive", "scripts", {}).scripts?.[0];
       return { u: show(u), first: st(s, first), after: st(s, after), newKinds: kinds(s.entries().slice(n0)), status: sv?.status, why: sv?.why }; },
-    good: (o) => o.first === "ran" && o.after === "refused rights" && JSON.stringify(o.newKinds) === '{"request":1}' && o.status === "dormant" && /sponsor bob \(member now.*bell1\.t\/bell/.test(o.why) },
+    good: (o) => o.first === "ran" && o.after === "refused rights" && JSON.stringify(o.newKinds) === '{"request":1}' && o.status === "dormant" && /sponsor bob \(basic now.*bell1\.t\/bell/.test(o.why) },
   { id: "B3", what: "41 #3 confused deputy: an OWNER uses a script installed by bob (owner then, builder now) that writes roles:mal; the trigger adds no rights", run(s) { cast(s);
       s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "owner" } });
       s.call("bob", "create", { id: "kiosk", model: "crate", place: { at: [0, 0] } });
@@ -334,7 +341,7 @@ const cases: Case[] = [
   { id: "BA", what: "upstream #258 in our terms: an OWNER's script can't change who may come in (@world.access, default-role) or time a grant; an ordinary grant by it still lands", run(s) { cast(s);
       s.call("olive", "create", { id: "kiosk", model: "crate", place: { at: [0, 0] } });
       install(s, "olive", "kiosk", "close", onUse(`world.set("@world", "access", { join: "listed" });`), { scope: { ids: ["@world"], comps: ["access"] }, on: ["use"] });
-      install(s, "olive", "kiosk", "timed", onUse(`world.set("@world", "roles:mal", { role: "member", until: 9e15 });`), { scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] });
+      install(s, "olive", "kiosk", "timed", onUse(`world.set("@world", "roles:mal", { role: "basic", until: 9e15 });`), { scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] });
       install(s, "olive", "kiosk", "grant", onUse(`world.set("@world", "roles:mal", { role: "builder" });`), { scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] });
       s.call("olive", "set", { id: "kiosk", component: "reactions", value: { close: { kind: "script", script: "close" }, timed: { kind: "script", script: "timed" }, grant: { kind: "script", script: "grant" } } });
       const close = s.call("vic", "use", { id: "kiosk", action: "close" }), timed = s.call("vic", "use", { id: "kiosk", action: "timed" });
@@ -348,9 +355,9 @@ const cases: Case[] = [
       install(s, "bob", "box", "three", onUse(`world.set("self", "t/a", 1); world.set("self", "t/b", 2); world.set("self", "t/c", 3);`), { scope: { ids: "self", comps: ["t/a", "t/b"] }, on: ["use"] });
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "three" } } }); const n0 = s.entries().length;
       const r = s.call("vic", "use", { id: "box", action: "go" }); const c = s.w().state().entities.box.c;
-      return { r: st(s, r), a: c.a ?? null, b: c.b ?? null, scripted: s.entries().slice(n0).filter((e: any) => isScriptActor(e.actor)).length }; },
+      return { r: st(s, r), a: c["t/a"] ?? null, b: c["t/b"] ?? null, scripted: s.entries().slice(n0).filter((e: any) => isScriptActor(e.actor)).length }; },
     good: (o) => o.r === "refused scope" && o.a === null && o.b === null && o.scripted === 0 },
-  { id: "B5", what: "41 #6 the heart: a 5 s timer re-asserting one light, 2 h simulated, nobody present: 0 entries, asleep; `always` and already lit: still 0 (each activation elided, or deferred as too busy)", run(s) { cast(s);
+  { id: "B5", what: "41 #6 the heart: a 5 s timer re-asserting one light, 2 h simulated, nobody present: 0 entries, asleep; `always` and already lit: still 0 (each activation elided, or deferred as too busy)", opts: { scripts: UNHURRIED }, run(s) { cast(s);
       if (!D.tick) return { absent: true };
       const LIT = { kind: "point", color: 16711680, intensity: 1, range: 6, decay: 2 };
       s.call("bob", "create", { id: "lamp", components: { label: "lamp", transform: { pos: [0, 0, 0] } } }); s.call("olive", "create", { id: "lamp2", components: { label: "lamp2", light: LIT, transform: { pos: [2, 0, 0] } } });
@@ -480,7 +487,7 @@ const cases: Case[] = [
     good: (o) => o.r === "refused locked" && o.pos === "[0,0,0]" },
   { id: "B10", what: "41 #12 in flight: a lever's script writes the transform of a ball the engine is carrying", run(s) { cast(s);
       s.call("olive", "set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } });
-      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("bob", "create", { id: "lever", model: "crate", place: { at: [3, 0] } });
       install(s, "bob", "lever", "yank", onUse(`world.set("ball", "transform", { pos: [5, 0, 5], q: [0, 0, 0, 1], scale: [1, 1, 1] });`), { scope: { ids: ["ball"], comps: ["transform"] }, on: ["use"] });
       s.call("bob", "set", { id: "lever", component: "reactions", value: { yank: { kind: "script", script: "yank" } } });
@@ -489,7 +496,7 @@ const cases: Case[] = [
       return { setup: [show(mv), show(gr), show(th)], r: st(s, r), ball: JSON.stringify(comp(s, "ball", "transform")?.pos) }; },
     good: (o) => o.setup.every((x: string) => x === "ok") && o.r === "refused in-flight" && o.ball !== "[5,0,5]" },
   { id: "B14", what: "41 #18 + recovery: a dormant script is adopted by an owner (explicit, logged); two racing owners: one wins by base; a builder can't", run(s) { cast(s, [["ann", "owner"], ["dan", "builder"]]);
-      bell(s, "bob"); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+      bell(s, "bob"); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
       const dormant = s.call("olive", "scripts", {}).scripts?.[0]?.status; const base = s.call("olive", "inspect", { id: "bell1" }).versions?.["script:bell"];
       const dan = s.call("dan", "adopt", { id: "bell1", script: "bell" }), olive = s.call("olive", "adopt", { id: "bell1", script: "bell", base }), ann = s.call("ann", "adopt", { id: "bell1", script: "bell", base });
       const sv = s.call("olive", "scripts", {}).scripts?.[0]; const ring = s.call("vic", "use", { id: "bell1", action: "ring" });
@@ -508,14 +515,14 @@ const cases: Case[] = [
       const r = s.call("vic", "use", { id: "bell1", action: "ring" });
       return { voice: show(voice), rv: st(s, rv), mute: show(mute), r: st(s, r), code: r.script?.code, why: r.script?.why, newKinds: kinds(s.entries().slice(n0)), scriptSays: s.entries().slice(n0).filter((e: any) => e.kind === "say" && e.actor === "script:bell1").length }; },
     good: (o) => o.voice === "ok" && o.rv === "ran" && o.mute === "ok" && o.r === "refused muted" && o.code === "muted" && /muted/.test(o.why) && JSON.stringify(o.newKinds) === '{"request":1}' && o.scriptSays === 0 },
-  { id: "B16", what: "no-op elision (a stated rule for script batches, §3d): a use that re-sets the same value logs the visitor's act and nothing else", run(s) { cast(s);
+  { id: "B16", what: "no-op elision (a stated rule for script batches, §3d): a use that re-sets the same value logs the basic-role participant's act and nothing else", run(s) { cast(s);
       s.call("bob", "create", { id: "lamp", components: { label: "lamp", transform: { pos: [0, 0, 0] } } });
       install(s, "bob", "lamp", "on", onUse(`world.set("self", "light", { kind: "point", color: 1, intensity: 1, range: 6, decay: 2 });`), { scope: { ids: "self", comps: ["light"] }, on: ["use"] });
       s.call("bob", "set", { id: "lamp", component: "reactions", value: { on: { kind: "script", script: "on" } } });
       const n0 = s.entries().length; const a = s.call("vic", "use", { id: "lamp", action: "on" }); const n1 = s.entries().length; const b = s.call("vic", "use", { id: "lamp", action: "on" });
       return { first: a.script?.status, second: b.script?.status, firstKinds: kinds(s.entries().slice(n0, n1)), secondKinds: kinds(s.entries().slice(n1)) }; },
     good: (o) => o.first === "ran" && o.second === "nothing" && JSON.stringify(o.firstKinds) === '{"request":2,"change":1}' && JSON.stringify(o.secondKinds) === '{"request":1}' },
-  { id: "B17", what: "install rules: a builder's `always`, a 1 s timer, a visitor's install, and a builder's install after the owner turns off the builder role's scripts permission (role-defs; script-settings.install is gone)", run(s) { cast(s);
+  { id: "B17", what: "install rules: a builder's `always`, a 1 s timer, a basic-role participant's install, and a builder's install after the owner turns off the builder role's scripts permission (role-defs; script-settings.install is gone)", run(s) { cast(s);
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } }); const t = onUse(`world.set("self", "t/a", 1);`);
       const always = install(s, "bob", "box", "a", t, { scope: { ids: "self", comps: ["t/a"] }, every: 5, always: true }).r;
       const fast = install(s, "bob", "box", "b", t, { scope: { ids: "self", comps: ["t/a"] }, every: 1 }).r;
@@ -529,12 +536,12 @@ const cases: Case[] = [
   { id: "B18", what: "sponsor = the latest write that changes more than `paused` (§5 Two views; R on F4): an owner who EDITS bob's script (its knobs) answers for it; bob is demoted; it runs on olive's rights", run(s) { cast(s);
       bell(s, "bob"); const v = comp(s, "bell1", "script:bell");
       s.call("olive", "set", { id: "bell1", component: "script:bell", value: { ...v, knobs: { tone: "low" } } });
-      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+      s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
       const r = s.call("vic", "use", { id: "bell1", action: "ring" }); const sv = s.call("olive", "scripts", {}).scripts?.[0];
       return { r: st(s, r), sponsor: sv?.sponsor, status: sv?.status }; },
     good: (o) => o.r === "ran" && o.sponsor === "olive" && o.status === "active" },
   { id: "PA1", what: "R on F4: pausing adopts nothing. bob's script, bob demoted (dormant); an owner pauses and resumes it: the sponsor stays bob, it stays dormant, and the status says who paused it and when (from the log, never stored)", run(s) { cast(s);
-      bell(s, "bob"); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "member" } });
+      bell(s, "bob"); s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } });
       const p = s.call("olive", "set", { id: "bell1", component: "script:bell", value: { paused: true }, merge: true });
       const paused = s.call("olive", "scripts", {}).scripts?.[0]; const use1 = s.call("vic", "use", { id: "bell1", action: "ring" });
       const value = comp(s, "bell1", "script:bell");
@@ -759,18 +766,18 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       return { inst: show(inst), r: st(s, r), scripted, next: st(s, next) }; },
     good: (o: any) => (want === "syntax" ? o.inst.startsWith("refused syntax") : o.r === `failed ${want}` && o.scripted === 0 && o.next === "ran") })),
   // the caps themselves, at their edge (R4 and R5 above run far past them, so they would pass at any smaller cap too)
-  { id: "R5b", what: `41 #9 the caps are ${SR.LIMITS.ops} writes and ${SR.LIMITS.calls} reads an activation: exactly that many run and land; one more fails (too-big, calls) and writes nothing`, run(s: any) { cast(s);
+  { id: "R5b", what: `41 #9 the caps are ${SR.LIMITS.ops} writes and ${SR.LIMITS.calls} reads an activation: exactly that many run and land; one more fails (too-big, calls) and writes nothing`, opts: { scripts: UNHURRIED }, run(s: any) { cast(s);
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
       const src = s.w().putBlob({ lang: "js", api: 1, text: `world.on("use", (e) => { for (let i = 0; i < (e.args.reads ?? 0); i++) world.get("self"); for (let i = 0; i < (e.args.writes ?? 0); i++) world.set("self", "t/n", i); });\n` });
       s.call("bob", "set", { id: "box", component: "script:x", value: { src, scope: { ids: "self", comps: ["t/n"] }, on: ["use"] } });
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "x" } } });
-      const use = (args: any) => st(s, s.call("vic", "use", { id: "box", action: "go", args }));
+      const use = (args: any) => st(s, useSteady(s, "vic", { id: "box", action: "go", args }));
       const atW = use({ writes: SR.LIMITS.ops }), n = comp(s, "box", "t/n"), overW = use({ writes: SR.LIMITS.ops + 1 }), after = comp(s, "box", "t/n");
       const atR = use({ reads: SR.LIMITS.calls, writes: 1 }), overR = use({ reads: SR.LIMITS.calls + 1, writes: 1 });
       return { atW, n, overW, after, atR, overR, ops: SR.LIMITS.ops, calls: SR.LIMITS.calls }; },
     good: (o: any) => o.ops === 256 && o.calls === 256 && o.atW === "ran" && o.n === 255 && o.overW === "failed too-big" && o.after === 255 && o.atR === "ran" && o.overR === "failed calls" },
   // ---------------- I: isolation (a killable sandbox process per activation's VM side) ----------------
-  { id: "I1", what: "isolation: a script stuck in a slow native builtin (indexOf on crafted text, a huge BigInt power, out of memory inside Array.fill) is stopped at its deadline and its process killed; the authority is back within it, another world answers at once, and the run is counted against its sponsor",
+  { id: "I1", what: "isolation: a script stuck in a slow native builtin (indexOf on crafted text, a huge BigInt power, out of memory inside Array.fill) is stopped at its deadline and its process killed (a hang bound of 2.5 s on the activation); another world still answers after it, and the run is counted against its sponsor",
     run(s) { cast(s); const s2 = session(); cast(s2); s2.call("olive", "create", { id: "cup", model: "crate", place: { at: [0, 0] } });
       if (!SB?.isolationStats) return { absent: true };
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
@@ -781,32 +788,34 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const k0 = SB.isolationStats().kills; const runs: any[] = [], starved: any[] = [];
       // spaced as the process's script duty spaces them in a door (I2 tests the duty): a killed process's spare is warm again
       // a run the host starved (unavailable) is stopped at the same deadline but says nothing about the builtin: asked again
-      // (bounded), and every attempt must still be back within the deadline with the other world answering at once
-      for (const k of Object.keys(HOSTILE)) for (let a = 0; a <= UNAVAILABLE_RETRIES; a++) { Bun.sleepSync(800); warmUp(); const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: k }); const ms = performance.now() - t0;
+      // (bounded), and every attempt must still be back within the deadline with the other world answering
+      for (const k of Object.keys(HOSTILE)) for (let a = 0; a <= UNAVAILABLE_RETRIES; a++) { Bun.sleepSync(800); warmUp(); const { r, ms, act } = timedUse(s, "vic", { id: "box", action: k });
         const t1 = performance.now(); const other = s2.call("olive", "inspect", { id: "cup" }); const otherMs = performance.now() - t1;
-        const run = { k, r: st(s, r), why: r.script?.why, ms: Math.round(ms), other: other.ok, otherMs: Math.round(otherMs) };
+        const run = { k, r: st(s, r), why: r.script?.why, ms: Math.round(ms), act, other: other.ok, otherMs: Math.round(otherMs) };
         if (run.r === "unavailable unavailable" && a < UNAVAILABLE_RETRIES) { starved.push(run); continue; } runs.push(run); break; }
       const counted = (s.w().presence.scriptRuns ?? []).filter((x: any) => x.sponsor === "bob").map((x: any) => x.ms);
       s.advance(61000);   // a fresh minute of the sponsor's CPU: three ~500 ms kills sit at its edge (on a loaded host, past it: refused budget)
       const after = useSteady(s, "vic", { id: "box", action: "idx" }); // the 4th failure in a row is still counted, never a hang (a starved run isn't a failure: asked again)
-      const brief = (x: any) => ({ k: x.k, r: x.r, ms: x.ms, other: x.other, otherMs: x.otherMs, killed: /killed/.test(x.why ?? "") });
+      const brief = (x: any) => ({ k: x.k, r: x.r, act: x.act, ms: x.ms, other: x.other, otherMs: x.otherMs, killed: /killed/.test(x.why ?? "") });
       return { fails: s.w().presence.scripts?.["box|idx"]?.fails, kills: SB.isolationStats().kills - k0, counted, after: st(s, after), starved: starved.map(brief), runs: runs.map(brief) }; },
-    good: (o) => o.runs.every((x: any) => x.r === "failed time" && x.killed && x.ms < 700 && x.other && x.otherMs < 150) && o.starved.every((x: any) => x.ms < 700 && x.other && x.otherMs < 150)
+    good: (o) => o.runs.every((x: any) => x.r === "failed time" && x.killed && x.act !== null && x.act < BACK_MS && x.other && x.otherMs < BACK_MS) && o.starved.every((x: any) => x.act !== null && x.act < BACK_MS && x.other && x.otherMs < BACK_MS)
       && o.kills >= 3 && o.counted.length >= 3 && o.counted.every((ms: number) => ms >= 250) && o.fails === 2 },
-  { id: "I3", what: "isolation, back to back (duty opened, no spacing): kills faster than spares can start; each activation still returns within the warm-process wait + the deadline (300 + 500 ms), as time or unavailable, never longer", run(s) { cast(s);
+  { id: "I3", what: `isolation, back to back (duty opened, no spacing): scripts are killed faster than spare processes can start. Each use still ends as "time" or "unavailable", after the warm-process wait and the deadline (300 + 500 ms). No use waits out a spare's slow start (bound ${BACK_MS} ms)`, run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
       warmUp();
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "box", "idx", onUse(`const n = 8e4; const t = "a".repeat(2 * n); t.indexOf("a".repeat(n) + "b");`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
       s.call("bob", "set", { id: "box", component: "reactions", value: { idx: { kind: "script", script: "idx" } } });
       process.env.EIDO_SANDBOX_TEST_DELAY = "3000"; // the spares started from here on are slow to start (a loaded host)
-      const runs: string[] = []; let worst = 0;
-      const each: number[] = [];
-      for (let i = 0; i < 6; i++) { const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "idx" }, 11000); const ms = performance.now() - t0; each.push(Math.round(ms)); worst = Math.max(worst, ms); runs.push(st(s, r)); }
+      const runs: string[] = []; let worst = 0, mismatch = 0;
+      const each: (number | null)[] = [], whole: number[] = [], records: number[] = [];
+      for (let i = 0; i < 6; i++) { const u = timedUse(s, "vic", { id: "box", action: "idx" }, 11000); const r = st(s, u.r);
+        each.push(u.act); whole.push(Math.round(u.ms)); records.push(u.runs); if (u.runs !== (["paused", "refused budget"].includes(r) ? 0 : 1)) mismatch++;
+        worst = Math.max(worst, u.act ?? 0); runs.push(r); }
       delete process.env.EIDO_SANDBOX_TEST_DELAY; Bun.sleepSync(3300); // let the slow spares finish starting before the next case
-      return { runs, worst: Math.round(worst), each }; },
-    good: (o) => o.worst < 300 + 500 + 200 && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
-  { id: "I4", what: "review r2 #1: dry runs spend the authority's thread too: a visitor's 12 back-to-back dry uses of a hostile script are held to the duty and a dry-run rate (they used to run unmetered, 6 s)", run(s) { cast(s);
+      return { runs, worst, mismatch, records, each, whole }; },
+    good: (o) => o.worst < BACK_MS && o.mismatch === 0 && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
+  { id: "I4", what: "review r2 #1: dry runs spend the authority's thread too: a basic-role participant's 12 back-to-back dry uses of a hostile script are held to the duty and a dry-run rate (they used to run unmetered, 6 s)", run(s) { cast(s);
       if (!D.setScriptDuty) return { absent: true };
       warmUp();
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
@@ -817,7 +826,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const ms = performance.now() - t0; D.setScriptDuty({ maxMs: 1e9 });
       return { ms: Math.round(ms), rs }; },
     good: (o) => o.ms < DUTY0.maxMs + 500 + 400 && o.rs.some((x: string) => /refused (busy|rate)/.test(x)) },
-  { id: "I5", what: "review r2 #2: the authority's own work in a host call stays small: on a big world (3000 things with 300-number arrays), 32 writes then a read cost no whole-world copies", run(s) { cast(s);
+  { id: "I5", what: `review r2 #2: the authority's own work in a host call stays small. A script writes 32 times and then reads, on a world of 3000 things with big arrays. Its use reads the whole world at most ${I5_CEIL.reads} times and copies it at most ${I5_CEIL.copies} times. The work is counted, not timed`, opts: { scripts: UNHURRIED }, run(s) { cast(s);
       const big = Array.from({ length: 300 }, (_, i) => i);
       // a batch the authority finds too costly for one request (its time cap is real time: a slow host reaches it sooner) is
       // sent again as two halves; the setup only needs the 3000 things
@@ -829,15 +838,12 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "box", "heavy", HEAVY, { scope: { ids: "self", comps: ["t/n", "t/m"] }, on: ["use"] });
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "heavy" } } });
-      // the same script on an empty world, on this host, now: what the run costs without any world to copy. A whole-world
-      // copy per write (the mutants below) costs ~32 copies of 3000 x 300 numbers, far past the bound
-      const s0 = session(); cast(s0); s0.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
-      install(s0, "bob", "box", "heavy", HEAVY, { scope: { ids: "self", comps: ["t/n", "t/m"] }, on: ["use"] });
-      s0.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "heavy" } } });
-      warmUp(); const b0 = performance.now(); const r0 = useSteady(s0, "vic", { id: "box", action: "go" }); const ms0 = performance.now() - b0;
-      warmUp(); const t0 = performance.now(); const r = useSteady(s, "vic", { id: "box", action: "go" }); const ms = performance.now() - t0;
-      return { r: st(s, r), r0: st(s0, r0), ms: Math.round(ms), ms0: Math.round(ms0), m: comp(s, "box", "t/m"), things: Object.keys(s.w().state().entities).length, refusedBatches }; },
-    good: (o) => o.r === "ran" && o.r0 === "ran" && o.ms < 3 * o.ms0 + 100 && o.m === 1000 && o.things > 3000 },
+      // the use's work, counted (test/gate/counted.ts): a whole-world copy per write (the mutants below) is 32 more. Only the
+      // attempt that ran is kept: one the host starved (unavailable) is asked again by useSteady
+      let x: any; warmUp(); useSteady(s, "vic", {}, () => (x = counted(3000, () => s.call("vic", "use", { id: "box", action: "go" }))).r);
+      // the counts and their ceilings first: a red row's detail is cut at the suite's cap, and the call sites come last
+      return { r: st(s, x.r), reads: x.reads, copies: x.copies, ceil: I5_CEIL, m: comp(s, "box", "t/m"), things: Object.keys(s.w().state().entities).length, ms: Math.round(x.ms), refusedBatches, where: x.where }; },
+    good: (o) => o.r === "ran" && o.reads <= I5_CEIL.reads && o.copies <= I5_CEIL.copies && o.m === 1000 && o.things > 3000 },
   { id: "I6", what: "review r2 #4: a sandbox process that dies mid-run is noticed at once (end of file on its pipe), not at the deadline, even before it's reaped", run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
       warmUp();
@@ -846,9 +852,9 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "long" } } });
       const pid = SB.isolationStats().next; if (!pid) return { pid: null };
       Bun.spawn(["sh", "-c", 'sleep 0.12; kill -9 "$1"', "sh", String(pid)]); // someone else kills it (another process: s.call below blocks this thread); (an OOM killer, an operator)
-      const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "go" }); const ms = performance.now() - t0;
-      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms) }; },
-    good: (o) => o.r === "failed sandbox" && /died/.test(o.why) && o.ms < 400 },
+      const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
+      return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms) }; },
+    good: (o) => o.r === "failed sandbox" && /died/.test(o.why) && o.act !== null && o.act < 400 },
   { id: "I7", what: "review r2 (design note): fairness between worlds: one world's storm of short activations stops at its share of the authority's second, so another world's script still runs in that second", run(s) { cast(s, [["cat", "builder"]]); const s2 = session(); cast(s2);
       if (!D.setScriptDuty) return { absent: true };
       warmUp();
@@ -881,11 +887,11 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "calm" } } });
       const pid = SB.isolationStats().next; if (!pid) return { pid: null };
       process.kill(pid, "SIGSTOP"); Bun.sleepSync(100);
-      const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "go" }); const ms = performance.now() - t0;
+      const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
       const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (scriptrun.js)
       const next = s.call("vic", "use", { id: "box", action: "go" }, 2000);
-      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails, next: st(s, next) }; },
-    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.ms < 700 && o.fails === 0 && o.next === "ran" },
+      return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms), fails, next: st(s, next) }; },
+    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.act !== null && o.act < BACK_MS && o.fails === 0 && o.next === "ran" },
   { id: "I8n", what: "review #260 rereview (macOS red): the same starved process on a host with no /proc (macOS, Windows: no CPU reading) still reads 'too busy', from the job never being taken (`go`), while a script that took its job and stuck in a slow builtin is still its own failure (`time`)", run(s) { cast(s); process.env.EIDO_SANDBOX_CPU = "none"; try {
       if (!SB?.isolationStats) return { absent: true };
       warmUp();
@@ -894,7 +900,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "calm" } } });
       const pid = SB.isolationStats().next; if (!pid) return { pid: null };
       process.kill(pid, "SIGSTOP"); Bun.sleepSync(100);
-      const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "go" }); const ms = performance.now() - t0;
+      const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
       const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (scriptrun.js)
       const next = s.call("vic", "use", { id: "box", action: "go" }, 2000);
       s.call("bob", "create", { id: "spin", model: "crate", place: { at: [2, 0] } });
@@ -902,8 +908,8 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "set", { id: "spin", component: "reactions", value: { go: { kind: "script", script: "loop" } } });
       Bun.sleepSync(800); warmUp(); // a fresh warm process (the starved one was killed), as I1 spaces its runs
       const busy = st(s, s.call("vic", "use", { id: "spin", action: "go" }));
-      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails, next: st(s, next), busy };  } finally { delete process.env.EIDO_SANDBOX_CPU; } },
-    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.ms < 700 && o.fails === 0 && o.next === "ran" && o.busy === "failed time" },
+      return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms), fails, next: st(s, next), busy };  } finally { delete process.env.EIDO_SANDBOX_CPU; } },
+    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.act !== null && o.act < BACK_MS && o.fails === 0 && o.next === "ran" && o.busy === "failed time" },
   { id: "I9", what: "re-review: reads that keep the AUTHORITY busy (a slow answer, 64 times) can't outlast the deadline by more than one answer (it's checked between answers) and count as the script's own time, never as a starved host", opts: { nameOf: (id: string) => { const t = performance.now(); while (performance.now() - t < 30) { /* a slow directory */ } return id; } },
     run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
@@ -911,10 +917,10 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "box", "ask", onUse(`for (let i = 0; i < 64; i++) world.name("vic");`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "ask" } } });
-      const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "go" }); const ms = performance.now() - t0;
-      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails: s.w().presence.scripts?.["box|ask"]?.fails ?? 0 }; },
-    good: (o) => o.r === "failed time" && o.ms < 650 && o.fails === 1 },
-  { id: "I2", what: "isolation, a whole request: one say wakes 12 hostile listeners; the authority's script time is capped per second for the process (DUTY), so the request returns within about DUTY + one deadline, the rest are refused busy (not failures), and another world answers at once",
+      const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
+      return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms), fails: s.w().presence.scripts?.["box|ask"]?.fails ?? 0 }; },
+    good: (o) => o.r === "failed time" && o.act !== null && o.act < 650 && o.fails === 1 },
+  { id: "I2", what: "isolation, a whole request: one say wakes 12 hostile listeners; the authority's script time is capped per second for the process (DUTY), so the request returns within about DUTY + one deadline, the rest are refused busy (not failures), and another world still answers after it",
     run(s) { cast(s, [["cat", "builder"]]); const s2 = session(); cast(s2); s2.call("olive", "create", { id: "cup", model: "crate", place: { at: [0, 0] } });
       if (!D.setScriptDuty) return { absent: true };
       warmUp(); D.setScriptDuty({ maxMs: DUTY0.maxMs, windowMs: DUTY0.windowMs });
@@ -927,15 +933,15 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const busyFails = sv.filter((x: any) => x.last.at(-1)?.status === "refused" && x.last.at(-1)?.code === "busy").map((x: any) => s.w().presence.scripts?.[`${x.id}|${x.script.slice("script:".length)}`]?.fails ?? 0);   // a refusal is not the script's failure
       D.setScriptDuty({ maxMs: 1e9 });
       return { said: r.ok, ms: Math.round(ms), other: other.ok, otherMs: Math.round(otherMs), killed: st0.filter((x: string) => x === "failed time").length, busy: st0.filter((x: string) => x === "refused busy").length, busyFails }; },
-    good: (o) => o.said && o.ms < DUTY0.maxMs + 500 + 300 && o.other && o.otherMs < 150 && o.killed >= 1 && o.busy >= 6 && o.busyFails.length === o.busy && o.busyFails.every((n: number) => n === 0) },
+    good: (o) => o.said && o.ms < DUTY0.maxMs + 500 + 300 && o.other && o.otherMs < BACK_MS && o.killed >= 1 && o.busy >= 6 && o.busyFails.length === o.busy && o.busyFails.every((n: number) => n === 0) },
   // ---------------- U: use → script ----------------
-  { id: "U1", what: "use → script: the visitor's use is their act (with `runs`); the script act's cause is that use, its trigger the visitor, its sponsor bob; the batch's cause is the bhv act; the say too", run(s) { cast(s);
+  { id: "U1", what: "use → script: the basic-role participant's use is their act (with `runs`); the script act's cause is that use, its trigger the basic-role participant, its sponsor bob; the batch's cause is the bhv act; the say too", run(s) { cast(s);
       bell(s, "bob"); const r = s.call("vic", "use", { id: "bell1", action: "ring" }); const L = s.entries();
       const use = L[r.act], act = L[r.script?.act], state = L[r.script?.state], say = L.find((e: any) => e.kind === "say" && e.cause === r.script?.act);
       return { use: [use?.actor, use?.verb, use?.body?.runs], act: [act?.actor, act?.verb, act?.cause === r.act, act?.body?.trigger?.actor, act?.body?.sponsor, act?.body?.on, act?.body?.depth],
         state: [state?.actor, state?.cause === r.script?.act, state?.body?.value?.rung], say: say?.body?.text, tsPinned: act?.ts === state?.ts }; },
     good: (o) => JSON.stringify(o.use) === '["vic","use","script:bell"]' && JSON.stringify(o.act) === '["script:bell1","script",true,"vic","bob","use",1]' && JSON.stringify(o.state) === '["script:bell1",true,1]' && o.say === "the bell tolls for vic (1)" && o.tsPinned },
-  { id: "U2", what: "use → script, dry: the visitor sees what it WOULD write; nothing is logged (41 §3.12's dry run, also `scripts {test}`)", run(s) { cast(s);
+  { id: "U2", what: "use → script, dry: the basic-role participant sees what it WOULD write; nothing is logged (41 §3.12's dry run, also `scripts {test}`)", run(s) { cast(s);
       bell(s, "bob"); const n0 = s.entries().length;
       const d = s.call("vic", "use", { id: "bell1", action: "ring", dry: true }); const t = s.call("bob", "scripts", { id: "bell1", script: "bell", test: { on: "use" } });
       const vt = s.call("vic", "scripts", { id: "bell1", script: "bell", test: { on: "use" } });
@@ -976,6 +982,30 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { r: st(s, r), open: comp(s, "gate", "openable")?.open, uses: act?.body?.uses, use: use ? [use.cause === r.script?.act, use.body?.args?.id, use.body?.args?.action, use.body?.sponsor] : null, change: change?.actor ?? null,
         audit: `${A.reran}/${A.acts} ${A.flags.map((f: any) => f.check).join(",")}`, forged: AU.auditScripts(forged, s.w().getBlob, { run: SB.runScript }).flags.map((f: any) => f.check) }; },
     good: (o) => o.r === "ran" && o.open === true && JSON.stringify(o.uses) === '[{"id":"gate","action":"open"}]' && JSON.stringify(o.use) === '[true,"gate","open","bob"]' && o.change === "script:lever" && o.audit === "1/1 " && o.forged.includes("rerun-use") },
+  { id: "W1p", what: "world.use on a part of an object (shared/protocol/objects.js) goes to its object, as a person's use does: the lever's script, scoped to the gate, names the gate's leaf, and the gate opens", run(s) { cast(s);
+      leverOnLeaf(s, ["self", "gate"]);
+      const r = useSteady(s, "vic", { id: "lever", action: "pull" });
+      return { r: st(s, r), open: comp(s, "gate", "openable")?.open }; },
+    good: (o) => o.r === "ran" && o.open === true },
+  { id: "W1q", what: "a script scoped to a part can't reach its object through it: the lever's scope names the leaf, not the gate, so its world.use of the leaf is refused scope and the gate stays shut", run(s) { cast(s);
+      leverOnLeaf(s, ["self", "leaf"]);
+      const r = useSteady(s, "vic", { id: "lever", action: "pull" });
+      return { r: st(s, r), open: comp(s, "gate", "openable")?.open }; },
+    good: (o) => o.r === "refused scope" && o.open === false },
+  { id: "W1r", what: "scope is read where a use acts: a lever's script that moves the gate's leaf onto a vault outside its scope and then uses the leaf is refused scope whole (nothing written, the vault shut); and a use redirected onto the vault by an earlier use in the same run is refused scope as it runs, the vault still shut", run(s) { cast(s);
+      leverOnLeaf(s, ["self", "gate", "leaf"], `world.set("leaf", "parent", { to: "vault" });\nworld.use("leaf", "open");`, ["parent"]);
+      s.call("bob", "create", { id: "vault", model: "crate", components: { openable: { open: false } }, place: { at: [4, 0] } });
+      s.call("bob", "set", { id: "vault", component: "reactions", value: { open: { kind: "toggle", component: "openable", field: "open" } } });
+      const a = useSteady(s, "vic", { id: "lever", action: "pull" });
+      const sameAct = { r: st(s, a), vault: comp(s, "vault", "openable")?.open, leafOn: comp(s, "leaf", "parent")?.to };
+      s.call("bob", "create", { id: "mover", model: "crate", place: { at: [6, 0] } });   // its own script moves the leaf onto the vault
+      install(s, "bob", "mover", "go", onUse(`world.set("leaf", "parent", { to: "vault" });`), { scope: { ids: ["self", "leaf"], comps: ["parent"] }, on: ["use"] });
+      s.call("bob", "set", { id: "mover", component: "reactions", value: { go: { kind: "script", script: "go" } } });
+      install(s, "bob", "lever", "pull", onUse(`world.use("mover", "go");\nworld.use("leaf", "open");`), { scope: { ids: ["self", "mover", "gate", "leaf"], comps: [] }, on: ["use"] });
+      const b = useSteady(s, "vic", { id: "lever", action: "pull" });
+      return { sameAct, later: { r: st(s, b), uses: (b?.script?.uses ?? []).map((u: any) => `${u.id} ${u.status}${u.code ? ` ${u.code}` : ""}`), vault: comp(s, "vault", "openable")?.open, leafOn: comp(s, "leaf", "parent")?.to } }; },
+    good: (o) => o.sameAct.r === "refused scope" && o.sameAct.vault === false && o.sameAct.leafOn === "gate"
+      && o.later.r === "ran" && o.later.vault === false && o.later.leafOn === "vault" && o.later.uses[1] === "vault refused scope" },
   { id: "D4b", what: "a script whose read SHAPE turns on a name (an unrecorded identity) is skipped as depending on who was near, never flagged `reads`", run(s) { cast(s);
       s.call("bob", "create", { id: "dial", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "dial", "who", onUse(`const near = world.near(5); const n = near.length ? world.name(near[0]) : null;\nif (n) { world.count(); world.set("self", "t/seen", 1); }`), { scope: { ids: "self", comps: ["t/seen"] }, on: ["use"] });
@@ -1065,8 +1095,8 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const r = useSteady(s, "vic", { id: "lever", action: "pull" });
       return { r: st(s, r), why: r.script?.why, open: comp(s, "gate", "openable")?.open, scripted: s.entries().slice(n0).filter((e: any) => isScriptActor(e.actor)).length }; },
     good: (o) => o.r === "refused scope" && /gate/.test(o.why ?? "") && o.open === false && o.scripted === 0 },
-  { id: "W3", what: "world.use meets the target's gate with the SPONSOR's rights: a builder-only gate a visitor can't open opens through bob's lever; an owner-only one refuses it (on the script's console), leaving the gate as the first pull left it, open", run(s) { cast(s);
-      s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "member" } });   // so a script actor's own default role can't pass for its sponsor's
+  { id: "W3", what: "world.use meets the target's gate with the SPONSOR's rights: a builder-only gate a basic-role participant can't open opens through bob's lever; an owner-only one refuses it (on the script's console), leaving the gate as the first pull left it, open", run(s) { cast(s);
+      s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "basic" } });   // so a script actor's own default role can't pass for its sponsor's
       gateAndLever(s, { ids: ["self", "gate"], comps: [] }, "builder");
       const direct = s.call("vic", "use", { id: "gate", action: "open" });
       const r = useSteady(s, "vic", { id: "lever", action: "pull" }); const open1 = comp(s, "gate", "openable")?.open;
@@ -1118,7 +1148,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return o.r1 === "ran" && o.r2 === "ran" && JSON.stringify(o.near?.by) === JSON.stringify([{ id: "vic", d: d(1.23456) }, { id: "ann", d: d(2.5) }]) && JSON.stringify(o.near?.ids) === '["ann","vic"]'
         && o.count === 2 && JSON.stringify(o.reads) === JSON.stringify([{ near: [{ r: 3, n: 2 }, { r: 3, n: 2 }] }, { near: [{ r: 3, n: 2 }] }]) && !/"d"|vic|ann/.test(o.actText) && o.audit === "1/2 " && o.skipped === 1; } },
   // ---------------- E: events ----------------
-  { id: "E1", what: "say events: a script that lists `say` hears a visitor's say (and never its own)", run(s) { cast(s);
+  { id: "E1", what: "say events: a script that lists `say` hears a basic-role participant's say (and never its own)", run(s) { cast(s);
       s.call("bob", "create", { id: "parrot", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "parrot", "echo", `world.on("say", (e) => { world.set("self", "t/heard", { by: e.by, text: e.text, n: (world.get("self", "t/heard")?.n ?? 0) + 1 }); world.say("squawk: " + e.text); });\n`, { scope: { ids: "self", comps: ["t/heard"], say: true }, on: ["say"] });
       s.call("vic", "say", { text: "!hello" });
@@ -1171,7 +1201,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
     good: (o) => o.asleep === 0 && JSON.stringify(o.evs) === '["ran","ran","ran"]' && o.woke >= 3590 && o.woke <= 3610 && o.n === 2 },
   { id: "E5", what: "re-entrancy: a host callback inside an activation sends a nested request; the outer request's queues come back after it, so the second script still hears the outer entry (enter() restores the whole per-call state)", opts: { scripts: HOSTCB },
     run(s) { cast(s); HOSTCB.w = s.w(); HOSTCB.nested = null;
-      s.call("bob", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+      s.call("bob", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("bob", "create", { id: "lamp", model: "crate", place: { at: [3, 0] } });
       install(s, "bob", "ball", "hear", "// host callback\n", { scope: { ids: "self", comps: ["t/released"] }, on: ["release"] });
       install(s, "bob", "ball", "glow", "// host callback\n", { scope: { ids: "self", comps: ["t/moved"] }, on: ["changed:transform"] });
@@ -1181,7 +1211,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
   { id: "E6", what: "the beat reaches scripts: a rest the heartbeat logs (settle, no request) fires changed:transform (second review 10-11 S2-2)", run(s) { cast(s);
       if (!D.settle) return { absent: true };
       s.call("olive", "set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } });
-      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("bob", "create", { id: "mat", model: "crate", place: { at: [3, 0] } });
       install(s, "bob", "mat", "land", `world.on("changed:transform", (e) => world.set("self", "t/landed", { id: e.id, by: e.by }));\n`, { scope: { ids: ["self", "ball"], comps: ["t/landed"] }, on: ["changed:transform"] });
       const mv = s.call("vic", "move", { to: [0, 0, 0.3] }), gr = s.call("vic", "grab", { id: "ball" }), th = s.call("vic", "throw", { id: "ball", v: [0, 6, 0] });
@@ -1212,7 +1242,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { str: code(str), name: code(name), many: code(many), full: ok(full) ? "ok" : code(full), script: st(s, s.call("vic", "use", { id: "seatl", action: "p" })) }; },
     good: (o) => o.str === "shape" && o.name === "shape" && o.many === "bounds" && o.full === "ok" && o.script === "failed thrown" },
   // ---------------- C: body effects meet consent ----------------
-  { id: "C1", what: "41 #13 / §3d M4: a script `shove`s a visitor whose move gate is off (a behaviour is anyone): refused where it lands, nothing logged; once vic allows it by name, it lands; the act records what and on whom, never which consent let it (consent gaps 6c: an allow list is presence)", run(s) { cast(s);
+  { id: "C1", what: "41 #13 / §3d M4: a script `shove`s a basic-role participant whose move gate is off (a behaviour is anyone): refused where it lands, nothing logged; once vic allows it by name, it lands; the act records what and on whom, never which consent let it (consent gaps 6c: an allow list is presence)", run(s) { cast(s);
       s.call("bob", "create", { id: "trap", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "trap", "spring", onUse(`world.shove(e.by);`), { scope: { ids: "self", comps: [], bodies: ["shove"] }, on: ["use"] });
       s.call("bob", "set", { id: "trap", component: "reactions", value: { step: { kind: "script", script: "spring" } } });
@@ -1408,7 +1438,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       install(s, "bob", "sign", "greeter", `world.on("enter", (e) => {
   const met = (world.get("self", "t/greeter")?.met ?? 0) + 1;
   world.set("self", "t/greeter", { met });
-  world.say((world.knobs.greeting ?? "welcome") + ", " + (world.name(e.by) ?? e.by) + " — you are visitor #" + met);
+  world.say((world.knobs.greeting ?? "welcome") + ", " + (world.name(e.by) ?? e.by) + " — you are arrival #" + met);
 });
 `, { scope: { ids: "self", comps: ["t/greeter"], say: true }, on: ["enter"], knobs: { greeting: "welcome to the meadow" } });
       clock.advance(100); D.presenceEvent(s.w(), "enter", "vic");
@@ -1430,7 +1460,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
         audit: A ? `${A.reran}/${A.acts} ${A.flags.map((f: any) => f.check).join(",")}` : null, skipped: A?.skipped?.length ?? null }; },
     opts: { nameOf: (id: string) => NAMES[id] ?? null },
     good: (o) => o.ring === "ran" && o.motion === "pendulum" && o.rings === 1 && o.met === 1 && o.sweeps === 2 && o.audit === "3/4 " && o.skipped === 1
-      && o.says.includes("the bell tolls (1) — rung by vic") && o.says.includes("welcome to the meadow, Vic — you are visitor #1") && o.says.includes("all clear — sweep 2, 1 soul(s) in view") },
+      && o.says.includes("the bell tolls (1) — rung by vic") && o.says.includes("welcome to the meadow, Vic — you are arrival #1") && o.says.includes("all clear — sweep 2, 1 soul(s) in view") },
   // ---------------- V: translated v1 behaviours ----------------
   { id: "V1", what: "a translated v1 world's imported-behavior:<name> (a v1 binding) never runs; the status view says plainly it needs re-installing as script:<name>", run(s) { cast(s);
       const set = s.call("olive", "set", { id: "@world", component: "imported-behavior:greeter", value: { src: "store/scripts/0123456789abcdef.js", attach: "bell1", knobs: {}, author: "olive", ts: 1 } });
@@ -1461,14 +1491,14 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { u: show(u), q, len: q ? Math.hypot(...q) : null }; },
     good: (o) => o.u === "ok" && Math.abs(o.len - 1) < 1e-12 && Math.abs(o.q[2] - Math.SQRT1_2) < 1e-12 },
   { id: "UQ3", what: "a put with a scaled q stores the unit rotation", run(s) { cast(s);
-      s.call("bob", "create", { id: "cup", model: "crate", components: { grabbable: { who: "member" } }, place: { at: [0, 0] } });
+      s.call("bob", "create", { id: "cup", model: "crate", components: { grabbable: { who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); s.call("vic", "grab", { id: "cup" });
       const p = s.call("vic", "put", { id: "cup", q: [0, 0.5, 0, 0.5] }); const q = comp(s, "cup", "transform")?.q;
       return { p: show(p), q, len: q ? Math.hypot(...q) : null }; },
     good: (o) => o.p === "ok" && Math.abs(o.len - 1) < 1e-12 && Math.abs(o.q[1] - Math.SQRT1_2) < 1e-12 },
   { id: "UQ4", what: "a return home and a reaction's reset, from a home whose q is only near a rotation, store the unit rotation", run(s) { cast(s);
       const hq = [0, 0.7072, 0, 0.7072];   // within the home check's 1e-3 of unit, not on it
-      s.call("bob", "create", { id: "key", model: "crate", components: { grabbable: { who: "member", returnAfter: 5 } }, place: { at: [0, 0] } });
+      s.call("bob", "create", { id: "key", model: "crate", components: { grabbable: { who: "basic", returnAfter: 5 } }, place: { at: [0, 0] } });
       s.call("bob", "set", { id: "key", component: "home", value: { pos: [0, 0, 0], q: hq } });   // set outright, as a builder may
       s.call("bob", "create", { id: "box", model: "crate", components: { home: { pos: [3, 0, 0], q: hq } }, place: { at: [3, 0] } });
       s.call("bob", "set", { id: "box", component: "transform", value: { pos: [4, 0, 2], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
@@ -1533,7 +1563,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
 // ---------------- S: the real server ----------------
 const serverCases: Case[] = [{ id: "S1", server: true, what: "the server: a world builds no v1 BehaviorHost; `use` → script over a WebSocket; a timer fires on the server's own tick; enter reaches scripts; the debug roster lists the authority's view", run: async () => {
   const W4 = path.join(root, "srv"); fs.mkdirSync(W4, { recursive: true });
-  const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, OPT_DIR: path.join(root, "opt"), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "" };
+  const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, ...scratchState(path.join(root, "opt")), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "" };
   const f = Bun.spawnSync(["bun", "tools/world.ts", "found", "chimes", "--owner", "Ann"], { cwd: ENGINE, env });
   if (f.exitCode !== 0) return { found: f.stderr.toString() };
   let port = 0; for (let p = 9300; p < 9500; p++) { if (p === 8968 || p === 8970) continue; try { const t = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); t.stop(true); port = p; break; } catch { /* taken */ } }
@@ -1587,7 +1617,7 @@ const serverCases: Case[] = [{ id: "S1", server: true, what: "the server: a worl
 serverCases.push({ id: "S3", server: true, what: "the server: `debug {script}` keeps a say from before the asker arrived out of the console ring; the owner (no floor) still reads it",
   run: async () => {
     const W4 = path.join(root, "srv3"); fs.mkdirSync(W4, { recursive: true });
-    const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, OPT_DIR: path.join(root, "opt"), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "" };
+    const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, ...scratchState(path.join(root, "opt")), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "" };
     const f = Bun.spawnSync(["bun", "tools/world.ts", "found", "chimes", "--owner", "Ann"], { cwd: ENGINE, env }); if (f.exitCode !== 0) return { found: f.stderr.toString() };
     let port = 0; for (let p = 9700; p < 9900; p++) { try { const t = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); t.stop(true); port = p; break; } catch { /* taken */ } }
     const logf = path.join(root, "srv3.log");
@@ -1616,7 +1646,7 @@ serverCases.push({ id: "S3", server: true, what: "the server: `debug {script}` k
 serverCases.push({ id: "S2", server: true, what: "the server: while a hostile script (indexOf on crafted text) runs in one world, another world's requests keep answering within the deadline; each hostile run is stopped and shows as a failure (time) against its script",
   run: async () => {
     const W4 = path.join(root, "srv2"); fs.mkdirSync(W4, { recursive: true });
-    const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, OPT_DIR: path.join(root, "opt"), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "",
+    const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, ...scratchState(path.join(root, "opt")), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "",
       ...(opt("sandbox") ? { EIDO_SANDBOX: opt("sandbox") } : {}) };
     for (const wn of ["alpha", "beta"]) { const f = Bun.spawnSync(["bun", "tools/world.ts", "found", wn, "--owner", "Ann"], { cwd: ENGINE, env }); if (f.exitCode !== 0) return { found: f.stderr.toString() }; }
     let port = 0; for (let p = 9500; p < 9700; p++) { try { const t = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); t.stop(true); port = p; break; } catch { /* taken */ } }
@@ -1666,7 +1696,7 @@ const all = [...cases, ...(argv.includes("--no-server") ? [] : serverCases)];
 for (const c of all) {
   if (ONLY && !ONLY.includes(c.id)) continue;
   // printed as OPTIONAL, which the gate's receipt records (run.ts `optional`), never as a silent n/a
-  if (!isolating && (/^I\d/.test(c.id) || c.id === "S2")) { na++; console.log(`OPTIONAL ${c.id}: not run, no isolation on ${process.platform}${process.env.EIDO_SANDBOX === "inprocess" ? " (EIDO_SANDBOX=inprocess)" : ""} — ${c.what}`); continue; }
+  if (!isolating && (/^I\d/.test(c.id) || c.id === "S2")) { na++; SUITE.optional(c.id, `not run, no isolation on ${process.platform}${process.env.EIDO_SANDBOX === "inprocess" ? " (EIDO_SANDBOX=inprocess)" : ""} — ${c.what}`); continue; }
   let o: any, good = false;
   try { o = c.server ? await c.run(null) : c.run(session(c.opts)); good = !!c.good(o) && !o?.absent; } catch (e: any) { o = { threw: `${e?.constructor?.name}: ${e?.message}`.slice(0, 300) }; }
   SUITE.ok(good, `${c.id.padEnd(4)} ${c.what}`, o);

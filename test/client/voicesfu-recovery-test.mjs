@@ -1,0 +1,191 @@
+// voicesfu + voicesfubridge, executed: when the voice media path dies the bridge asks for a fresh credential and
+// reconnects, at most three times (2 s, 8 s, 20 s apart), and a live media path resets the count. voicesfu.js reports the
+// path's state from ICE (failed, or stalled in checking for 8 s, is dead; connected is live); voicesfubridge.js acts on it.
+//
+// Stubbed: the browser boundary (RTCPeerConnection, a WebAudio context), net.js (the credential ask, voice consent, the
+// relay's send), and the chat, audio-unlock, remotes and controller modules as no-ops. voicesfu.js, voicesfubridge.js,
+// micstate.js, micgate.js, voiceconsent.js and voicesource.js are the shipped modules. The timers of 2 s and longer that
+// voicesfu.js and voicesfubridge.js set (the recovery waits, the 8 s stall) are held by the test and fired by hand, so a row
+// reads the schedule without waiting it out.
+//
+// Run: bun test/client/voicesfu-recovery-test.mjs
+import { fileURLToPath } from "node:url";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { mock } from "bun:test";
+import { until, tryUntil } from "../gate/wait.ts";
+GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
+const M = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
+
+const net = { joined: true, myRights: null };
+let credAsks = 0;
+const consents = [], relayed = [];
+mock.module(M('net.js'), () => ({
+  net, sendRelayCredRequest: () => { credAsks++; }, sendVoiceConsent: (on) => { consents.push(on); }, sendJoined: (m) => { relayed.push(m.type); },
+  sendTyping: () => {}, requestHistory: () => {},
+}));
+mock.module(M('ui/chat.js'), () => ({ logChat: () => {} }));
+mock.module(M('audio/audiounlock.js'), () => ({ playWhenAllowed: () => {} }));
+mock.module(M('player/remotes.js'), () => ({ remotes: new Map() }));
+mock.module(M('player/controller.js'), () => ({ myState: { pos: { x: 0, y: 0, z: 0 } } }));
+const node = () => ({ connect() {}, disconnect() {} });
+mock.module(M('audio/audioctx.js'), () => ({
+  audioContext: () => ({
+    currentTime: 0, sampleRate: 48000, state: 'running', destination: node(),
+    createAnalyser: () => ({ ...node(), fftSize: 0, getFloatTimeDomainData() {} }),
+    createMediaStreamSource: () => node(),
+    createGain: () => ({ ...node(), gain: { value: 0, setTargetAtTime(v) { this.value = v; } } }),
+    createDelay: () => ({ ...node(), delayTime: { value: 0, setTargetAtTime() {} } }),
+    createMediaStreamDestination: () => ({ ...node(), stream: stream('gated') }),
+  }),
+}));
+function stream(label) { const track = { kind: 'audio', label, enabled: true, readyState: 'live', stop() { this.readyState = 'ended'; } }; return { getTracks: () => [track], getAudioTracks: () => [track] }; }
+Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => stream('device') } });
+const pcs = [];
+globalThis.RTCPeerConnection = class {
+  constructor(config) { this.config = config; this.connectionState = 'new'; this.iceConnectionState = 'new'; this.closed = false; pcs.push(this); }
+  ice(state) { this.iceConnectionState = state; this.oniceconnectionstatechange?.(); }
+  getTransceivers() { return []; }
+  addTrack(track) { (this.added ??= []).push(track); }
+  close() { this.closed = true; }
+};
+
+const realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout;
+const held = [];
+globalThis.setTimeout = (fn, ms = 0, ...args) => {
+  if (ms < 2000 || !/voicesfu(bridge)?\.js/.test(new Error().stack ?? '')) return realSetTimeout(fn, ms, ...args);
+  const h = { fn, ms, fired: false, cleared: false };
+  held.push(h);
+  return h;
+};
+globalThis.clearTimeout = (h) => { if (held.includes(h)) h.cleared = true; else realClearTimeout(h); };
+const waiting = () => held.filter((h) => !h.fired && !h.cleared);
+const fire = (h) => { h.fired = true; h.fn(); };
+
+const said = [];
+for (const level of ['warn', 'error']) {
+  const real = console[level];
+  console[level] = (...a) => { if (/^\[sfu\]/.test(String(a[0]))) said.push(String(a[0])); else if (!/^\[voice\]/.test(String(a[0]))) real(...a); };
+}
+
+const { bus } = await import('../../client/lib/base.js');
+const { initVoiceSfu } = await import('../../client/lib/audio/voicesfubridge.js');
+const { sfuMic } = await import('../../client/lib/audio/voicesfu.js');
+const { receivingVoice, setReceiveVoice } = await import('../../client/lib/audio/voiceconsent.js');
+
+let ok = 0, bad = 0;
+const t = (n, cond, detail = '') => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${n}${cond || !detail ? '' : ` — ${detail}`}`); };
+const show = () => JSON.stringify({ credAsks, waiting: waiting().map((h) => h.ms), pcs: pcs.length, said: said.slice(-2) });
+/** The server's answer to a credential ask: the bridge connects with it. */
+async function credential(urls) {
+  const n = pcs.length;
+  bus.emit('relay-cred', { iceServers: [{ urls }] });
+  await until('the bridge uses the new credential to connect again', () => pcs.length === n + 1);
+  return pcs.at(-1);
+}
+const servers = (pc) => pc.config.iceServers.map((s) => s.urls).join();
+
+initVoiceSfu('p');
+t('Setup: after it joins a world, the page asks for one credential.', credAsks === 1, show());
+let pc = await credential('stun:first');
+t('Setup: the connection uses the ICE servers from the credential.', servers(pc) === 'stun:first', servers(pc));
+pc.ice('connected');
+setReceiveVoice(true);
+await sfuMic(true);
+t('Setup: the microphone is published on the first connection.', pc.added?.[0]?.label === 'gated', JSON.stringify(pc.added?.map((x) => x.label)));
+
+// ── ICE fails: one recovery, after 2 s, with a fresh credential ─────────────────────────────────────────────────────────
+pc.ice('failed');
+t('When ICE fails, a recovery waits 2 s, and no credential is asked for yet.', waiting().map((h) => h.ms).join() === '2000' && credAsks === 1, show());
+bus.emit('sfu-media-dead', { reason: 'ice-failed' });
+t('A second dead report does not start a second recovery.', waiting().length === 1, show());
+const consents0 = consents.length;
+fire(waiting()[0]);
+t('The recovery asks for a fresh credential and sends the voice consent again.', credAsks === 2 && consents.length === consents0 + 1, show());
+t('After recovery, the page tells the server again that it wants to receive voice.', receivingVoice() === true && consents.at(-1) === true, JSON.stringify(consents.slice(consents0)));
+const old = pc;
+pc = await credential('turn:second');
+t('The fresh credential builds a new connection with its own ICE servers, and the dead connection is closed.', pc !== old && servers(pc) === 'turn:second' && old.closed, servers(pc));
+const republished = await tryUntil('the new connection receives the microphone track', () => pc.added?.length > 0);
+t('After recovery, the new connection receives the microphone track again.', !!republished && pc.added[0].label === 'gated' && pc.added[0].readyState === 'live', JSON.stringify(pc.added?.map((x) => x.label)));
+
+// ── no live path between: 8 s, then 20 s, then it stops ─────────────────────────────────────────────────────────────────
+pc.ice('failed');
+t('After a second failure in a row, the recovery waits 8 s.', waiting().map((h) => h.ms).join() === '8000', show());
+setReceiveVoice(false);
+const consentsOff = consents.length;
+fire(waiting()[0]);
+t('With voice turned off, the recovery sends false as the consent.', receivingVoice() === false && consents.length === consentsOff + 1 && consents.at(-1) === false, JSON.stringify(consents.slice(consentsOff)));
+setReceiveVoice(true);
+pc = await credential('turn:third');
+pc.ice('failed');
+t('After a third failure in a row, the recovery waits 20 s.', waiting().map((h) => h.ms).join() === '20000', show());
+await sfuMic(false);
+const relayed0 = relayed.length;
+fire(waiting()[0]); pc = await credential('turn:fourth');
+await tryUntil('the bridge asks the server to negotiate', () => relayed.length > relayed0);
+t('With the microphone off, the recovery still asks the server to negotiate the new connection, and publishes no track.', relayed.slice(relayed0).includes('sfu-want-negotiate') && !pc.added, JSON.stringify({ relayed: relayed.slice(relayed0), added: pc.added?.length ?? 0 }));
+t('Each of the three recoveries asked for a fresh credential.', credAsks === 4, show());
+pc.ice('failed');
+t('A fourth failure schedules nothing and asks for nothing, and the console says that recovery gave up.', waiting().length === 0 && credAsks === 4 && /giving up after 3 recovery attempts/.test(said.at(-1)), show());
+
+// ── a live path resets the count ────────────────────────────────────────────────────────────────────────────────────────
+pc.ice('connected');
+pc.ice('failed');
+t('Once the media path has been live, the count starts over, and the next recovery waits 2 s.', waiting().map((h) => h.ms).join() === '2000' && /attempt 1\/3/.test(said.at(-1)), show());
+const cancelled = waiting()[0];
+pc.ice('connected');
+t('When the path comes back live, the waiting recovery is cancelled.', cancelled.cleared && waiting().length === 0, show());
+
+// ── a page that has left the world does not recover ────────────────────────────────────────────────────────────────────
+net.joined = false;
+pc.ice('failed');
+t('If the page has not joined a world yet, an ICE failure does not start a recovery.', waiting().length === 0 && credAsks === 4, show());
+net.joined = true;
+pc.ice('connected');
+pc.ice('failed');
+net.joined = false;
+fire(waiting()[0]);
+t('If the page leaves before the recovery runs, the recovery asks for no credential.', credAsks === 4, show());
+net.joined = true;
+
+// ── ICE stalled in checking for 8 s is dead too ─────────────────────────────────────────────────────────────────────────
+pc.ice('connected');
+pc.ice('checking');
+const stall = waiting().find((h) => h.ms === 8000);
+t('While ICE is checking, voicesfu holds an 8 s stall timer.', !!stall && waiting().length === 1, show());
+fire(stall);
+t('If ICE is still checking after 8 s, the path counts as dead, and a recovery waits 2 s.', waiting().map((h) => h.ms).join() === '2000' && /ice-stalled/.test(said.at(-1)), show());
+fire(waiting()[0]); pc = await credential('turn:after-stall');
+t('That recovery then asks for a fresh credential.', credAsks === 5, show());
+pc.ice('checking');
+const stall2 = waiting().find((h) => h.ms === 8000);
+pc.ice('connected');
+t('If checking connects in time, the stall timer is cancelled.', !!stall2 && stall2.cleared && waiting().length === 0, show());
+
+// ── a replaced connection's stall timer, and the other ends of the ICE watch ──────────────────────────────────────────
+pc.ice('checking');
+const stale = waiting().find((h) => h.ms === 8000);
+pc = await credential('turn:replacement');
+const said0 = said.length;
+fire(stale);
+t('After a reconnect, the stall timer of the replaced connection runs and reports nothing dead.', !!stale && waiting().length === 0 && said.length === said0, show());
+pc.ice('failed');
+fire(waiting()[0]); pc = await credential('turn:completed');
+pc.ice('completed');
+pc.ice('failed');
+t('The completed state also counts as a live path, so the count starts over at 2 s.', waiting().map((h) => h.ms).join() === '2000', show());
+fire(waiting()[0]); pc = await credential('turn:new'); pc.ice('connected');
+pc.ice('checking');
+const backToNew = waiting().find((h) => h.ms === 8000);
+pc.iceConnectionState = 'new';
+fire(backToNew);
+t('A connection that is back in the new state after 8 s also counts as stalled.', waiting().map((h) => h.ms).join() === '2000' && /ice-stalled/.test(said.at(-1)), show());
+pc.ice('connected');
+pc.ice('checking');
+const beforeFail = waiting().find((h) => h.ms === 8000);
+pc.ice('failed');
+t('A failure during checking cancels the stall timer, so there is one dead report and one recovery.', !!beforeFail && beforeFail.cleared && waiting().map((h) => h.ms).join() === '2000', show());
+pc.ice('connected');
+
+console.log(`\n${ok} ok, ${bad} failed`);
+process.exit(bad ? 1 : 0);

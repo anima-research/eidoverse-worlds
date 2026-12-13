@@ -217,6 +217,8 @@ A `change` entry's `op` and `body` are one of:
   or component name, a nested batch) makes the **whole entry** malformed. A
   semantic no-op (a missing entity, an absent component) skips only that
   op, with a diagnostic.
+- A `set` stores its value as written, with one exception: `member` in a
+  role position folds as `basic` (§7; `conformance/reader.py` `canon_roles`).
 - The fold reads only the entry: never a blob's bytes, never anything
   outside the log. Blobs appear only as values (a model's path, a script
   source's hash). A blueprint copy is expanded by the authority into an explicit
@@ -270,7 +272,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   is a component's meaning, and an authority answers `schema {component?}` with the same. Among them: `transform
   {pos, q, scale}`, `model` (a library path, stored as written; `model-hash`
   `sha256:<64 hex>` beside it when the server knows the bytes), `label`, `description`, `parent {to}`,
-  `pivot {pos}`, `light`, `mesh`, `motion` (a whole thing's; `motion:<slot> {node, …}` moves one node of its model: `node` is the node's name as the model file spells it, any characters, DATA and never part of a key; `<slot>` is a short local tag, and readers find the part by `node`), `socket {name, part?, accepts?, radius?}` (an attach point: a
+  `object-root {}` (see Objects below), `pivot {pos}`, `light`, `mesh`, `motion` (a whole thing's; `motion:<slot> {node, …}` moves one node of its model: `node` is the node's name as the model file spells it, any characters, DATA and never part of a key; `<slot>` is a short local tag, and readers find the part by `node`), `socket {name, part?, accepts?, radius?}` (an attach point: a
   child entity of the thing it is on, carrying `parent {to: <host>}`), `station {action, anim, anchor,
   exit?, leaveBy?, who?}` (what a person's body does at that socket, on the same entity; `anim`, like
   `grabbable.anim`, is an open name of a pose (one frame, only the bones it names) or a clip (more than one key):
@@ -286,6 +288,14 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `@world`: `about`, `bounds`, `spawn`, `roles:<identity>`, `default-role`,
   `sky`, `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
   `script-settings`, `blueprints:<hash>`, `assets:<key>`, `capacity`, `schemas:<name>` (reserved).
+- **Objects.** An object is a root and its parts. The root is the entity with the `object-root {}` component. The
+  entities under the root are its parts. If a part has its own `object-root`, it is the root of another object. An entity
+  belongs to the nearest root at or above it. If there is no root above it, the entity is an object by itself, so in a
+  world with no roots each entity is one object. `use`, `grab`, `punt` and `drive` act on the whole object, even when the
+  request names a part. An object's size, surfaces and collider include all of its parts. The component belongs to the
+  feature `eidoverse:object-root@1`. A world declares that feature in its genesis `requires` before it has any root. On
+  this server, `create` makes each new thing a root, unless the request asks for a part with `part: true`. A duplicate and
+  a blueprint's copy get a root at their top too. This is how Resonite's ObjectRoot and Unity's prefab root work.
 - **A mesh is a parametric body.** `mesh {shape, size}` draws a parametric
   body (box, sphere, cylinder, plane, capsule); on a thing with no model the
   authority reads its size as it reads a measured model's, so the thing can be
@@ -373,7 +383,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `spawn-point {title?, team?, group?}` on a thing is another arrival place
   (OMI_spawn_point), facing its rotation. The arrival taken: `@world.spawn` when
   declared, else the first spawn-point by id among those of the team or group
-  asked for; a visitor may arrive at any of them. A body below the kill line,
+  asked for; a participant may arrive at any of them. A body below the kill line,
   `KILL_MARGIN` (50 m) under `@world.bounds.min.y`, has fallen out (Unreal's
   KillZ; the floor itself is the terrain's, so water and ground may lie under
   `@world.bounds.min.y`): its own client sends it back with `move {teleport:
@@ -429,18 +439,18 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   during the alpha, by design: the kernel is the part that is hardest to
   change, not a part that cannot. Like trial they may still change during the
   alpha, but never by an acknowledgement alone. Their shapes are pinned in `spec/kernel-pin.json`
-  (shared/protocol/kernelspec.js), and the gate's core lane
+  (shared/protocol/kernelspec.js), and the test gate's core lane
   (test/protocol/kernel-check.ts) is red the moment the code's kernel differs
   from the pin. A re-pin is refused unless the **same change** carries (a) a
   translator change (translate-v1's name moved, or a new translate step), (b) a
   `REGISTRY-CHANGELOG.md` line prefixed `kernel:`, and (c) vectors under
   `spec/kernel-vectors/` that the old reader (snapshotted from git at re-pin
   time) refuses and the new reader folds clean; the pin records the three and
-  the gate verifies them at every run, so none can be dropped afterwards. The
+  the test gate verifies them at every run, so none can be dropped afterwards. The
   kernel the first deploy ships was pinned once, by the first-deploy ceremony
   (`--pin --first-deploy`): no older reader was deployed, so its vectors are
   synthetic fixtures (`spec/kernel-vectors/first-deploy/`, each a hand-written
-  log and the verdict this reader gives it), and the gate is red if the pin or
+  log and the verdict this reader gives it), and the test gate is red if the pin or
   its fixtures are missing or altered. One exception, named: a **scope extension** — a registered name entering the
   kernel with exactly the shape `spec/registry-pin.json` already pinned for it
   — changes what no stored
@@ -450,12 +460,12 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
 - **A load never writes to a stored value.** A world founded today is written in today's spelling from its first
   entry, so nothing repairs it. One write does happen when a server OPENS a world, and it is not a shape rewrite:
   holds left from before a restart are set down (`return-held`, the system's request; `settleOrphans`), the same
-  request a leave writes. A v1 world comes forward through the translator (`translate-v1@51`, §14), which writes today's spelling
+  request a leave writes. A v1 world comes forward through the translator (`translate-v1@53`, §14), which writes today's spelling
   (the shape audit's rules, `tools/import-v1/shapes.js`) and lifts v1's `sockets` maps into socket
-  children with its own `lift-sockets {id, made, moved}` requests. The door takes a write in a spelling renamed
+  children with its own `lift-sockets {id, made, moved}` requests. The door refuses a write in a spelling renamed
   before release (`grabbable.pose`/`station.pose` → `anim`, a grip's `fingers` → `grasp`, a motion's old type
-  word → `oscillate`, a picture's or sound's `alt`/`look` → `description`: shared/protocol/names.js `renameFields`) and stores
-  it in the new.
+  word → `oscillate`, a picture's or sound's `alt`/`look` → `description`): it takes one spelling, and the
+  translator's `renameFields` (tools/import-v1/shapes.js) writes the new one.
 - **Every defaulted parameter is written down.** The authority writes a
   component's defaults into the stored value when it is created or set, so a
   reader never supplies a default the log doesn't hold, and a later change to
@@ -563,7 +573,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   colour, render) and whose `params` are the knobs an instance may set. A
   document is bounded (how many particles, how long, how fast) and checked
   when it is stored and when it is named, because it runs on every
-  visitor's machine. Its angles are radians (§9.2); its `gravity` is a
+  participant's machine. Its angles are radians (§9.2); its `gravity` is a
   world-frame vector (down stays down on a tipped thing) and every other
   vector is in the emitter's own frame. A reader skips an optional field or
   module it doesn't know and draws what it understands; the authority's
@@ -836,7 +846,8 @@ Speech in a world is public and **arrival-only**:
 The protocol knows **participants**, and only participants, all treated
 alike (rule 1 below). A participant is an identity (§3.1) with a body
 (§5), whatever is behind it: someone at a browser, someone in a headset, a
-program, or a program someone is steering.
+program, or a program someone is steering. (The plain words for participant,
+guest, member and role, together: `AGENTS.md`, Words.)
 
 1. **One gate for everyone.** The authority MUST NOT read what is behind a
    participant (a browser, a headset, a program). Rights, roles, locks, rates, refusal
@@ -911,14 +922,14 @@ caused by it; a refused write is appended as a `request` entry whose body is `{a
 `unknownArgs: n` when the request carried names the verb doesn't take, and
 `unrecorded: n` when refusals past the actor's budget went unwritten), and
 nothing else is written. A refused request never holds a value or a name the
-verb doesn't know: a visitor can't write text into a permanent, forkable
+verb doesn't know: a participant can't write text into a permanent, forkable
 record by being refused. The reference authority keeps the values in an
 in-memory ring for diagnosis, never persisted. Refusals that would only
 flood the log, such as rate limits, are answered without an entry. A
 refusal of what a body does or says about itself (`move`, `body`, `reach`,
 `consent`, `inbox`, `wait`, `leave`) is presence and is never logged. A verb
 the authority doesn't have is recorded as `unknown-verb`, because its name is
-the visitor's own text; one the protocol had and removed (`whisper`) is refused
+the participant's own text; one the protocol had and removed (`whisper`) is refused
 and recorded by name as `removed`. **Every
 code is registered** in `spec/refusal-codes.json` (code, meaning, when, and
 the words renamed before release; the reference keeps it in
@@ -977,16 +988,51 @@ that write puts it (it has no pose before it).
 
 **Roles** are components on `@world`: `roles:<identity>` = `{role}`, and
 `default-role`, the **newcomer role**, for everyone without one. Absent, it is
-`member`; a world founded since 2026-10-21 starts with `builder` (written at
+`basic`; a world founded since 2026-10-21 starts with `builder` (written at
 founding, as starter config), so no world founded before opens up by surprise.
-A grant beats it: an owner holds one person back with a grant of `member`.
-The reference authority's ladder is `member` < `builder` < `moderator` <
-`owner`, with a world's custom roles at free ranks between; there is no rung
-below `member` (a ban or a mute does that job). A rung is named for what it
-lets you do. A **guest** (a person with no account) is not a rung: guest says
-whether the world knows you across visits, a role says what you may do here. A
-guest holds a role like anyone else; it lasts as long as their connection,
-since there is no identity to keep it on. Changing any
+A grant beats it: an owner holds one participant back with a grant of `basic`.
+The reference authority's ladder is `basic` < `builder` < `moderator` <
+`owner`. A world's custom roles sit at free ranks between them. There is no rung
+below the basic role; a ban or a mute does that job. Each rung is named for what
+it lets you do. A world MAY give any role except owner a display name of its own
+(`role-defs.<id>.name`); the stored id never changes.
+
+A **guest** is a participant with no account, and a **member** is one with an
+account (the plain definitions of participant, guest, member and role are in
+`AGENTS.md`, Words). These are not rungs. `guest` and `member` are reserved:
+neither can be a role id. A guest holds a role like anyone else, and it lasts as long as
+their connection, since there is no identity to keep it on.
+
+`member` is the basic role's earlier id. The fold reads it as `basic` (§3):
+a `set` of `@world.roles:<id>` (`role`), `@world.default-role` (`role`,
+`guests`) or `@world.role-defs` (a key), or of a `who` (on `physics`,
+`grabbable`, `station`, or a `reactions` handler; a bare id or in `roles`, kept
+once) stores `basic` where the value said `member`. A `role-defs` holding both
+keeps `basic`'s entry and drops `member`'s. So nothing reading folded state sees
+`member` in a role position, and the authority writes `basic` too: a `merge`
+patch is read so before it merges, and a `role-defs` write naming both is refused. A stored `guest` is no role,
+even in an old `role-defs`, and a `who` naming it admits owners only.
+
+A log is **collided** when any `set` of `@world.role-defs` in it gives `basic`,
+`guest` or `member` a custom shape (an integer `rank` 1–254). This holds even if
+that role was later deleted. Each of these ids was once free for a world's own
+role. Before 12-06, `basic` was free and `guest` was not yet reserved. Before
+10-28, `member` was free; from then until 12-06 it was the lowest built-in role. Its stored role words now read
+with another meaning, and nothing in the log marks when that meaning changed
+(the case §10's versioning rule names). A collided log is detected per op, on
+the raw entries, so the fold and its digests don't change. A redacted
+`role-defs` value can't be checked, so it counts as collided too. A server
+doesn't serve a collided log: it says so at boot, anyone the world's door would
+show it to is told why in plain words when they try to join, and nothing is
+deleted. Repair, if wanted, is offline: a rewrite into a new log.
+
+A new built-in role takes an id no world is likely to have defined already. The
+built-ins are `basic`, `builder`, `moderator` and `owner`. A world may rename
+basic, builder and moderator and edit their powers, never their ranks; owner
+holds every power. If a new built-in ever clashes with a world's own role
+anyway, that world is collided under the same rule.
+
+Changing any
 component of an entity needs builder; changing `@world` needs owner, except
 `blueprints:*` (publishing a blueprint: build), the ground (`terrain`,
 `terrain-feature:*`, `terrain-tile:*`: build, since shaping the ground is
@@ -995,7 +1041,7 @@ world's look (`about`, `sky`, `water`, `grass`, `bounds`, `spawn`:
 editWorld), and `roles:*` (the grant rule). Removing the last owner is
 refused while `@world.keep-owner` is absent or true (starter config, on); an
 owner who sets it false may leave the world ownerless on purpose. A world with
-no owner gives nobody more than member (nobody could have granted more); its host operator can mend it. A translation always ends with an owner (§14: the upgrader's claim). A role
+no owner gives nobody more than the basic role (nobody could have granted more); its host operator can mend it. A translation always ends with an owner (§14: the upgrader's claim). A role
 MAY carry `until` (epoch ms, the authority's clock): the grant ends then. The
 authority writes the end itself, as the system's request `expire-roles {ids}` and
 its change deleting each `roles:<id>` whose `until` has passed, within a second
@@ -1011,21 +1057,25 @@ Every role it names must be one the world defines.
 
 **Who may come in** is the world's own `access` on `@world` (an owner's,
 never a script's): `join` is `anyone` (absent), `signed-in`, or `listed` (only
-people the world has granted a role, unexpired); whoever `join` turns away
-may still watch, with no body, when `watch: "anyone"`, and otherwise a
-listed-only world is invisible to them (not in a listing, every read of it
-answering as for no world). `minAccountDays` and `max` refine it. Bans (the
-moderator log) come first (a kick bars nothing: they may come straight back); owners and holders of a
-moderation power always get in. One function decides for every door (a join,
+participants the world has granted a role, unexpired); whoever `join` turns away
+may still watch, with no body, when `watch: "anyone"`. Otherwise the world
+is invisible to them: it is in no listing, and every read of it answers as
+for no world. So a listed-only world is invisible to every member and guest
+it doesn't list, and a signed-in-only world is invisible to guests. `minAccountDays` and `max` refine it. Bans come
+first, and the moderator log holds them. A kick does not bar anyone, because a kicked participant may come straight back.
+A participant is listed when the world holds a role row for them. An expired row does not count. A moderation power
+that reaches a participant only through `default-role` opens nothing. Listed owners and listed holders of a moderation power
+pass the join rule, the account age rule and the capacity limit. None of them gets past a ban. A server operator gets
+past every door. One function decides for every door (a join,
 a listing, an HTTP read, the re-check after any change to `access`,
 `default-role` or a role): a reference authority removes whoever may no
 longer be in the world, with close code 4010, and a client doesn't redial it.
 Joining never founds a world, and a guest can't found one (it would have no
 one to own it). A client offers four doors, presets that write `access` and the
-newcomer role: open (newcomers build), public (newcomers are members),
-invite-only, and watch. (The first protocol's sequencer wrote the same doors as
+newcomer role: open (newcomers build), public (newcomers hold the basic role),
+invite-only, and watch. (The first-protocol server wrote the same doors as
 rungs below visitor, `none` and `spectator`, and `*` for everyone not named;
-§14 translates them to `access`, its `visitor` to `member`, and a person's
+§14 translates them to `access`, its `visitor` to `basic`, and a person's
 `spectator` or `none` grant to `imported-roles:<id>`, carried as it was.) **Two
 owner lists, never confused:** governance keys in genesis (§13) are reserved for
 governance (who may move the writer role, once it exists); roles decide rights inside the world.
@@ -1044,7 +1094,7 @@ checked: anyone at that rank or above who may delete the `lock` component may
 lift it, re-set it, or send a request with `throughLock: true` (the log
 records only the edit); anyone lower is refused. A setter who is demoted takes
 their locks' strength down with them; a lock whose setter is unknown is
-builder strength. In a world with no owner every lock is member strength
+builder strength. In a world with no owner every lock is basic strength
 (nobody is above builder there, §7 "Roles"), so no lock outlasts the reach of anyone who may build. It is a soft barrier, not ownership: clients ask before
 acting through one. A lock has no level of its own; a stored `{rank}` (an
 older log) reads as locked and its rank is ignored.
@@ -1108,7 +1158,7 @@ edit scripts: they act with your rights), `pauseScripts` (pause scripts whose
 sponsor ranks below you), `mute`, `kick`, `ban` (keep someone out, for days or until
 lifted), `grantRoles` (give or take roles below yours, with only permissions
 you hold), `readChat` (read back what was said before you arrived, §5). Captions are granted per screen (`captioners`), not by role. An owner holds all
-of them. A guest (no account) starts as `member`, even where newcomers build; a world may raise all guests to at most its newcomer role (`default-role.guests`), and an owner may give one guest any role.
+of them. A guest (no account) starts with the basic role, even where newcomers build; a world may raise all guests to at most its newcomer role (`default-role.guests`), and an owner may give one guest any role.
 
 **2. The thing: who made it.** For a change to an entity the authority asks,
 in order (`lacks()`; below a body root the body rule B2 comes first, below): an owner may; else the verb's own need (`owner`,
@@ -1168,7 +1218,7 @@ A script is a `script:<name>` component: `{src, scope, on, every?,
 always?, knobs?, paused?}`, where `src` names a source blob. It acts with
 its **sponsor's** rights — whoever's rights admitted the latest write to
 that key (a write that only pauses it adopts nothing; an owner's edit makes the owner its sponsor) — re-checked at every activation and never wider than the `scope`
-it declares. The visitor whose `use` triggers it adds no rights. A demoted
+it declares. The participant whose `use` triggers it adds no rights. A demoted
 sponsor's scripts go dormant; a banned sponsor's are suspended.
 
 Each activation that changes something is one `request` entry (actor `script:<entity>`,
@@ -1275,7 +1325,11 @@ away from it.
   which may change. Ceilings are the server's policy, not the registry's
   ranges. A setting the owner writes is stored as written, even when it
   equals today's default, and settings are never written whole (a panel
-  writes only the field that changed).
+  writes only the field that changed). A policy number may be a client's to
+  enforce: `capacity.shaderKB` is read by each WebGL client, which draws a
+  thing whose generated shader stage is longer more simply instead of
+  compiling it; it has no ceiling, since it guards viewers' browsers, not
+  the server.
 - **No person data in values**: no account subjects, display names or
   contact details. Identity to person lives in the directory (§3.1).
 - **Every id field is a typed reference** (§4 "References are typed"): its
@@ -1313,7 +1367,7 @@ the thing's (or part's) own frame before scale; `motion.center` and
   authority's practice: it changes no old log, and it grants nothing — its writes pass
   `admit` like everyone's.
 - **The four operations, the envelope, the kinds and the fold are fixed.**
-  They are the kernel (`trial-kernel`, §4): the gate refuses a change to them
+  They are the kernel (`trial-kernel`, §4): the test gate refuses a change to them
   that doesn't carry its translator, changelog line and vectors.
   A reader that doesn't know a world's `v` refuses the world rather than folding it to a different digest.
   **Versioning rule** (Mica, 11-04): `dialect` names the protocol family, `v` is the hard semantic or wire break, and `requires` is the monotonic, additive, opt-in feature gate. New op, kind or component semantics declared before their first use → `requires`; a changed meaning of existing historical bytes, of the envelope or genesis skeleton, or anything impossible to predeclare → bump `v`. There is no `minor`.
@@ -1387,6 +1441,8 @@ them, and the suite holds them to it), not part of conformance.
   `commitment` that no redaction names folds as *absent(redacted)*, like a redacted one,
   and is diagnosed `commitment-unredacted` naming its line. Nothing else follows:
   writes go on, and restoring the line is the operator's to do.
+- Redacting a `@world.role-defs` value makes the world collided for good (§7):
+  it can no longer be checked for a custom `basic`, `guest` or `member`.
 
 ## 13. Genesis and governance
 
@@ -1403,6 +1459,8 @@ them, and the suite holds them to it), not part of conformance.
   `requires` is the sorted, unique list of feature ids (`namespace:name@major`, at most 64) a reader must implement to read
   the world; later ones are added only by a governance entry's `requiresAdd` (a monotonic union, never removed). A feature
   this reader doesn't implement, declared anywhere, means "unsupported feature" and no world (never a partial fold).
+  This reader implements one feature id, `eidoverse:object-root@1` (§3, Objects). This server's new worlds declare it, unless
+  their founding passes `requires: []`. So does a world that the translator makes. A fork declares what its source declared.
   `provenance {registry, writer}` names the writer and its exact source tree (`docs/decisions/LOG-VOCABULARY.md` §F F-2):
   the server's (`eidoverse-server`) at founding, the import tool's (`eidoverse-translate-v1`) at translation; it is the
   one carrier, and a translation's `translated` request and rollback manifest repeat it.
@@ -1460,29 +1518,29 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
   `imported:<name>`; a person's grant this protocol has no rung for (v1's `spectator` or `none`) rides as
   `imported-roles:<id>`. Nothing of a world is dropped quietly: what a translation drops or renames by design is listed
   by the translator, and the old log is kept beside the new one, never written.
-- **Main's water volume and air boxes are carried** as zone things (§4's water body): a `water {center, size, …}` fills
+- **The first protocol's water volume and air boxes are carried** as zone things (§4's water body): a `water {center, size, …}` fills
   a box `zone` on its own thing (no model or light, centred on it) or on a child at its centre, absorption σ as
   `attenuationColor` e^−σ over `attenuationDistance` 1 m, scatter as `scatterColor`, other fields in `imported:water`;
   each `air` box is a child `zone {box, size, priority: 1}` + `water-exclusion {}`, its centre and `q` its transform.
   The report lists each under `mapped` with the things it became.
-- **Main's climb routes, collision toggle and environment are carried**: each `traversal` route is a child thing with
-  `climb {points: path, reach: radius, speed}` and `label: name` (main's clamps); `collision {enabled: false}` is
+- **The first protocol's climb routes, collision toggle and environment are carried**: each `traversal` route is a child thing with
+  `climb {points: path, reach: radius, speed}` and `label: name` (the first protocol's clamps); `collision {enabled: false}` is
   `collider {enabled: false}`; `environment`'s `spawn` is `@world.spawn` (a later one a `spawn-point` thing), `bounds`
   `@world.bounds`, `floor` `@world.terrain {kind: 'flat', height: floor}` (a world with a terrain keeps it, and the floor
   is listed under `unmapped` as the conflict), `sky` `@world.sky.gradient` (sRGB to linear) and
-  a directional `light` thing (main's sun, defaults included), `particles` a `particles` child naming a
-  derived dust document with main's count, range and colour (within the effect limits). What has
+  a directional `light` thing (the first protocol's sun, defaults included), `particles` a `particles` child naming a
+  derived dust document with the first protocol's count, range and colour (within the effect limits). What has
   no home (the sky's `ambient`, a value an effect clamps, an unknown key) rides `imported:<component>` on its thing and
   is listed under the report's `unmapped`.
-- **Main's vehicle is carried**: `vehicle {helm, exit, speed, turnRate, minY?, maxY?, probes}` is `drive {maxSpeed: speed,
-  turnRate, climbRate: speed}` on its thing (main's clamps) and a helm child, a socket at `helm` with `station {action:
+- **The first protocol's vehicle is carried**: `vehicle {helm, exit, speed, turnRate, minY?, maxY?, probes}` is `drive {maxSpeed: speed,
+  turnRate, climbRate: speed}` on its thing (the first protocol's clamps) and a helm child, a socket at `helm` with `station {action:
   'drive', input: {move: 'drive'}, exit}`; `minY` and `maxY` are two hidden walls only that vehicle meets (`collider {blocks:
-  ['hulls'], layer: [its own band layer]}`, its thing `collider {mask: [1, that layer]}`: another hull passes) set off by the hull's measured box, so its origin keeps main's band (unmeasured: at `minY`/`maxY`, the
+  ['hulls'], layer: [its own band layer]}`, its thing `collider {mask: [1, that layer]}`: another hull passes) set off by the hull's measured box, so its origin keeps the first protocol's band (unmeasured: at `minY`/`maxY`, the
   whole hull in it); `probes` ride `imported:vehicle`, listed under `unmapped` (collision is the hull's own collider). A
   water volume's `speed` is a `physics-volume {kind: 'speed', factor: speed / 2.4, modes: ['swim']}` on its zone (2.4 m/s: the volume
-  stroke here, shared/water.js; walking and wading there are not slowed, as in main); within 5% of 2.4 none is written, unless another
+  stroke here, shared/water.js; walking and wading there are not slowed, as in the first protocol); within 5% of 2.4 none is written, unless another
   water volume in the world has a speed volume: then factor 1 is written, so the volumes overlap as the waters do. Driving is not
-  bit-identical to main's (a collider sweep, not ray probes). The translator's DEFERRED table is empty.
+  bit-identical to the first protocol's (a collider sweep, not ray probes). The translator's DEFERRED table is empty.
 - **A world that uses a deferred feature is refused**, naming each use (component, entity, actor, seq): a water volume
   or air box on `@world`, which has no frame to hold one (`water` on `@world` without one is the world's water level and
   is carried). No approval overrides the refusal. Carried

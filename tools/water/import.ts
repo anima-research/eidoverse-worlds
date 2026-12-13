@@ -1,8 +1,3 @@
-// bun tools/water/import.ts MANIFEST --dry                         print the requests, nothing sent (no server needed)
-// bun tools/water/import.ts MANIFEST SERVER WORLD [--apply]        preflight (read-only), or upload the files and send them
-// A manifest carries its `requests` (prepare.ts writes them) or v1 `verbs` (tools/water/data/manifest.json), which
-// requests.js maps. Features this protocol doesn't carry are listed and never sent; --apply refuses while any remain.
-// Credentials come only from EIDO_TOKEN.
 // @ts-nocheck
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -34,7 +29,6 @@ if (!apply) process.exit(0);
 if (req.deferred.length) throw Error(`not sent: ${req.deferred.length} use(s) of features this protocol doesn't carry yet (${[...new Set(req.deferred.map((u) => u.feature))].join(', ')}); see --dry`);
 if (absent.length) throw Error(`not sent: ${absent.length} file(s) missing beside the manifest`);
 const token = process.env.EIDO_TOKEN ?? '';
-// the files first: each manifest path becomes the library path the server stored it under
 const pathOf = new Map();
 for (const f of files) {
   const u = new URL('/upload', base); u.searchParams.set('token', token); u.searchParams.set('name', f.file);
@@ -52,7 +46,6 @@ try {
     const timer = setTimeout(() => rej(Error('no reply in 30 s; look at the world before retrying')), 30000);
     ws.onmessage = (e) => { const m = JSON.parse(String(e.data));
       if (m.type === 'error') { clearTimeout(timer); rej(Error(m.error ?? 'refused')); }
-      // the effect documents the batch names go first (upload {effect}), then the batch
       if (m.type === 'snapshot') { req.uploads.forEach((u, i) => ws.send(JSON.stringify({ type: 'request', id: `water-effect-${i}`, ...u }))); ws.send(JSON.stringify({ type: 'request', id: 'water-import', ...batch })); }
       if (m.type === 'reply' && /^water-effect-/.test(m.id) && !m.ok) { clearTimeout(timer); rej(Error(`effect upload refused: ${JSON.stringify(m.reply?.refused ?? m)}`)); }
       if (m.type === 'reply' && m.id === 'water-import') { clearTimeout(timer); res(m); } };

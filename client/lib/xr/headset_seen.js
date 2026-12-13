@@ -1,11 +1,4 @@
-// What "a headset was seen here" actually means, as pure functions. core.js owns the storage read;
-// this owns the meaning. test/client/headset-seen-test.mjs drives it directly. No imports on purpose.
-//
-// The stored value is HISTORY, not presence: nothing clears it when a headset is unplugged, and
-// `isSessionSupported` stays optimistic after one is switched off. It lets the next boot pick WebGL up
-// front so the visor ENTERS instead of RELOADING, and it carries WHEN and expires, so a machine stops
-// choosing a backend for a headset it may no longer have.
-export const HEADSET_SEEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;   // 30 days
+export const HEADSET_SEEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** When a VR session was last granted here (a switched-off headset can still be granted one), or null if never.
  *  The legacy marker '1' reads as 0 — "seen, TIME UNKNOWN". It is not a timestamp and must not be

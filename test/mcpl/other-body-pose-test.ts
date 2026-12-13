@@ -82,6 +82,47 @@ check("replace sends the whole pose, and a replace with nothing left is a releas
   check("...and a replacing animation ends the caller's pose first", played.length === 2 && played[1].replace === true && state.pose === null && !sent.length);
 }
 
+// A pose the browser holds is checked as the agent's pose tool checks it, and what it couldn't read is said.
+{
+  const state: any = { pose: null }, warned: string[] = [];
+  const EW = poseCommands({ state, sendPuppet: () => {}, play: () => {} });
+  const warn = console.warn;
+  console.warn = (...a: unknown[]) => { warned.push(a.join(" ")); };
+  try {
+    EW.pose({ spien: [0, 0, 0, 1] });
+    check("EW.pose warns about a bone it can't read", warned.length === 1 && /spien/.test(warned[0]) && /spine/.test(warned[0]), JSON.stringify(warned));
+    // the console has no rig, so the check is of humanoid names only: the pose is held as written, and the warning says so
+    check("...says it held the pose as written and checked humanoid names only, not that it dropped anything",
+      /^EW\.pose: your pose is held exactly as you wrote it\b/.test(warned[0] ?? "") && /humanoid/.test(warned[0] ?? ""), JSON.stringify(warned));
+    EW.pose({ Tail: [0, 0, 0.38, 0.92], Ear_L: [0, 0, 0, 1] }, { replace: true });
+    check("...and a short custom bone near a humanoid name (Tail, Ear_L) is still held, for a rig that has it", eq(Object.keys(state.pose ?? {}).sort(), ["Ear_L", "Tail"]), JSON.stringify(state.pose));
+    warned.length = 0;
+    EW.pose({ head: [0, 0, 0, 1] }, { replace: true });
+    check("...and says nothing about a clean one", !warned.length, JSON.stringify(warned));
+    for (let i = 0; i < 60; i++) EW.pose({ L_Wing_Upper: [0, 0, 0.38, 0.92] });   // a script posing wings every frame
+    check("...nor about a custom bone no humanoid name is near (L_Wing_Upper)", !warned.length && "L_Wing_Upper" in state.pose, JSON.stringify(warned));
+    for (let i = 0; i < 60; i++) EW.pose({ leftUperArm: [0, 0, 0.38, 0.92] });   // a script posing every frame, one typo
+    check("...and says each distinct thing once, not once per call", warned.length === 1 && /leftUperArm/.test(warned[0]) && /leftUpperArm/.test(warned[0]), `${warned.length} warnings`);
+    warned.length = 0;
+    EW.pose({ leftElbow: [0, 0, 0, 1] });
+    check("...and an alias is held as written, with the VRM name it means", warned.length === 1 && /leftElbow \(did you mean leftLowerArm\?/.test(warned[0]) && "leftElbow" in state.pose, JSON.stringify(warned));
+    // (bot #391 20) undefined is a release, as mergePose reads it: no "must be a quaternion" warning for it
+    warned.length = 0;
+    EW.pose({ head: [0, 0, 0, 1] }); EW.pose({ head: undefined });
+    check("...and a bone set to undefined is a release, said as nothing wrong", !warned.length && !(state.pose && "head" in state.pose), JSON.stringify({ warned, pose: state.pose }));
+    // (bot #391 21) the console holds each written name on its own (the avatar never folds an alias onto its VRM bone), so
+    // an alias beside its VRM name is the alias's own note, not "one bone, one value"
+    warned.length = 0;
+    poseCommands({ state: { pose: null }, sendPuppet: () => {}, play: () => {} }).pose({ leftLowerArm: [0, 0, 0, 1], leftElbow: [0, 0, 0, 1] });   // a fresh console: the alias's note above was said once already
+    check("...and an alias beside its VRM name is told as an alias, not as a clash", warned.length === 1 && /leftElbow \(did you mean leftLowerArm\?/.test(warned[0]) && !/one bone, one value/.test(warned[0]), JSON.stringify(warned));
+    // (bot 3 of cad74b399's review) a pose for someone else is checked the same way before it is sent
+    warned.length = 0; const toBob: unknown[] = [];
+    poseCommands({ state: { pose: null }, sendPuppet: (t: string, r: unknown) => { toBob.push([t, r]); }, play: () => {} }).pose({ spien: [0, 0, 0, 1] }, "Bob");
+    check("...and a pose sent to someone else warns about the same typo, and says it reaches them only if they are here",
+      toBob.length === 1 && warned.length === 1 && /^EW\.pose: your pose for Bob is sent exactly as you wrote it\. It reaches Bob only if they are here\./.test(warned[0]) && /spien/.test(warned[0]) && /spine/.test(warned[0]) && /Bob's own avatar/.test(warned[0]), JSON.stringify({ warned, sent: toBob.length }));
+  } finally { console.warn = warn; }
+}
+
 // Replace with no bones named makes the whole pose nothing, a release, as
 // replace with nothing left does; and replace may ride in an animation.
 {

@@ -1,5 +1,3 @@
-// server/lazylog.ts — a log whose prefix stays on disk: genesis and the tail are read at the cache's offsets, and a prefix line
-// is read on first access (a holey array whose prototype answers a hole), so readers see the same entries as an eager load.
 import fs from "node:fs";
 import { readLog, isE } from "../shared/protocol/fold.js";
 import { posAt } from "../shared/protocol/authority.js";
@@ -7,7 +5,7 @@ import type { At } from "./statecache.ts";
 
 type Any = any;
 const CHUNK = 8 << 20;
-const BULK = 4096;   // single prefix lines read before the rest load at once: a reader walking the prefix
+const BULK = 4096;
 
 function readAt(fd: number, pos: number, len: number) {
   const b = Buffer.allocUnsafe(len); let off = 0;
@@ -38,17 +36,16 @@ export function openTail(logPath: string, coversIndex: number, coversHead: strin
   } finally { fs.closeSync(fd); }
 }
 
-/** Lines 1..hi-1 of E (on disk before byte `end`) load on first read; after BULK single reads, all at once. */
 function lazyPrefix(E: Any[], logPath: string, hi: number, end: number, ident: { dev: number; ino: number }) {
   let offs: Float64Array | null = null, left = Math.max(0, hi - 1), fd: number | null = null, reads = 0;
   const open = () => {
     if (fd !== null) return fd;
     const f = fs.openSync(logPath, "r"); const s = fs.fstatSync(f);
     if (s.dev !== ident.dev || s.ino !== ident.ino || s.size < end) { fs.closeSync(f); throw new Error(`${logPath} is no longer the log this world booted from (replaced or cut): its covered lines can't be read`); }
-    fd = f; queueMicrotask(() => { try { fs.closeSync(f); } catch { /* closed */ } fd = null; });   // one open per synchronous run
+    fd = f; queueMicrotask(() => { try { fs.closeSync(f); } catch { } fd = null; });
     return f;
   };
-  const lineStarts = () => {   // offs[i] = line i's first byte, offs[hi] = end
+  const lineStarts = () => {
     if (offs) return offs;
     const f = open(), o = new Float64Array(hi + 1); let i = 1;
     for (let pos = 0; pos < end; pos += CHUNK) { const b = readAt(f, pos, Math.min(CHUNK, end - pos));

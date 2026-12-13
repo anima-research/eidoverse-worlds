@@ -37,14 +37,13 @@
 // The modifications in this file are part of eidoverse-worlds and are licensed under the AGPL-3.0 with it.
 
 import { qRotate } from './rot.js';
-import { mulberry32 } from './rand.js';   // a particle's own stream (Godot: RandomNumberGenerator, PCG32)
+import { mulberry32 } from './rand.js';
 
 const TAU = Math.PI * 2;
-const DEG = Math.PI / 180;   // unused by the sim (documents are radians); kept for tools that mutate it
+const DEG = Math.PI / 180;
 const CMP_EPSILON = 0.00001;
-export const MIN_SIZE = 0.005;   // the builder's floor on a quad's side (m): a shrinking spark never inverts
+export const MIN_SIZE = 0.005;
 
-// Godot's idhash and rand_from_seed, as they are (cpu_particles_3d.cpp)
 export function idhash(x) {
   x = Math.imul(((x >>> 16) ^ x) >>> 0, 0x45d9f3b) >>> 0;
   x = Math.imul(((x >>> 16) ^ x) >>> 0, 0x45d9f3b) >>> 0;
@@ -86,9 +85,9 @@ export { qRotate };
  * scale s. The emitter's frame scales with its thing, so the gravity that lands in the world is the document's × the
  * thing's mean scale (∛|sx·sy·sz|): v = S⁻¹ · R⁻¹ · (k·g). At identity it is g as written.
  */
-const _QI = [0, 0, 0, 1], _R = [0, 0, 0];   // scratch: the renderer calls this every frame per emitter
+const _QI = [0, 0, 0, 1], _R = [0, 0, 0];
 export function localGravity(g, q = [0, 0, 0, 1], s = [1, 1, 1], out = [0, 0, 0]) {
-  const qi = _QI; qi[0] = -q[0]; qi[1] = -q[1]; qi[2] = -q[2]; qi[3] = q[3];   // a unit quaternion's inverse is its conjugate
+  const qi = _QI; qi[0] = -q[0]; qi[1] = -q[1]; qi[2] = -q[2]; qi[3] = q[3];
   const k = Math.cbrt(Math.abs(s[0] * s[1] * s[2])) || 1;
   const r = qRotate(qi, g, _R);
   out[0] = (r[0] * k) / (s[0] || 1); out[1] = (r[1] * k) / (s[1] || 1); out[2] = (r[2] * k) / (s[2] || 1);
@@ -96,18 +95,15 @@ export function localGravity(g, q = [0, 0, 0, 1], s = [1, 1, 1], out = [0, 0, 0]
 }
 const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return l > 0 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 0]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-// Godot's hue rotation (cpu_particles_3d.cpp): xform_inv of a basis built from three fixed matrices
 const M1 = [[0.299, 0.587, 0.114], [0.299, 0.587, 0.114], [0.299, 0.587, 0.114]];
 const M2 = [[0.701, -0.587, -0.114], [-0.299, 0.413, -0.114], [-0.300, -0.588, 0.886]];
 const M3 = [[0.168, 0.330, -0.497], [-0.328, 0.035, 0.292], [1.250, -1.050, -0.203]];
 function hueRotate(rgb, ang) {
   if (!ang) return rgb;
   const c = Math.cos(ang), s = Math.sin(ang); const m = [0, 1, 2].map((j) => [0, 1, 2].map((k) => M1[j][k] + M2[j][k] * c + M3[j][k] * s));
-  // Basis::xform_inv(v) = transpose(m) · v
   return [m[0][0] * rgb[0] + m[1][0] * rgb[1] + m[2][0] * rgb[2], m[0][1] * rgb[0] + m[1][1] * rgb[1] + m[2][1] * rgb[2], m[0][2] * rgb[0] + m[1][2] * rgb[1] + m[2][2] * rgb[2]];
 }
 
-/** A ramp decoded once: {t, r, g, b, a} as Float64Arrays (sampling allocates nothing). */
 function decodeRamp(g) {
   if (!g || !g.length) return null;
   const n = g.length, R = { n, t: new Float64Array(n), r: new Float64Array(n), g: new Float64Array(n), b: new Float64Array(n), a: new Float64Array(n) };
@@ -145,8 +141,8 @@ export function makeSim(em, { seed = 0 } = {}) {
   const d0 = V.direction ?? [0, 1, 0]; const dl0 = Math.hypot(d0[0], d0[1], d0[2]); const dirN = dl0 > 0 ? [d0[0] / dl0, d0[1] / dl0, d0[2] / dl0] : [0, 0, 1];
   let bin = cross([0, 1, 0], dirN); if (bin[0] * bin[0] + bin[1] * bin[1] + bin[2] * bin[2] < 1e-8) bin = [0, 0, 1];
   bin = norm3(bin); const nrm = cross(bin, dirN);
-  const gN = norm3(F.gravity);   // tangential's axis: the document's gravity as written
-  let gx = F.gravity[0], gy = F.gravity[1], gz = F.gravity[2];   // gravity in the emitter's frame, as written until setGravity
+  const gN = norm3(F.gravity);
+  let gx = F.gravity[0], gy = F.gravity[1], gz = F.gravity[2];
   const hueOn = C.hue[0] !== 0 || C.hue[1] !== 0;
   const base = (seed >>> 0);
   let alt = 0;
@@ -160,7 +156,6 @@ export function makeSim(em, { seed = 0 } = {}) {
     if (startCol) { rampAt(initRamp, rng(), rgba); startCol.set(rgba, i * 4); }
     if (V.mode === 'box') { vx[i] = lerp(V.min[0], V.max[0], rng()); vy[i] = lerp(V.min[1], V.max[1], rng()); vz[i] = lerp(V.min[2], V.max[2], rng()); }
     else {
-      // initiate velocity spread in 3D
       const a1 = (rng() * 2 - 1) * V.spread, a2 = (rng() * 2 - 1) * (1 - V.flatness) * V.spread;
       const sx = Math.sin(a1) * Math.cos(a2), sy = Math.sin(a2), sz = Math.cos(a1) * Math.cos(a2);
       const sp = lerp(V.speed[0], V.speed[1], rng());
@@ -185,7 +180,7 @@ export function makeSim(em, { seed = 0 } = {}) {
       const ax = (SH.axis[0] || SH.axis[1] || SH.axis[2]) ? norm3(SH.axis) : [0, 0, 1];
       let ortho = (Math.abs(ax[0]) === 1 && ax[1] === 0 && ax[2] === 0) ? cross([0, 1, 0], ax) : cross([1, 0, 0], ax);
       ortho = norm3(ortho);
-      const c = Math.cos(ang), sn = Math.sin(ang), kd = ax[0] * ortho[0] + ax[1] * ortho[1] + ax[2] * ortho[2], kx = cross(ax, ortho);   // Rodrigues: ortho about ax by ang
+      const c = Math.cos(ang), sn = Math.sin(ang), kd = ax[0] * ortho[0] + ax[1] * ortho[1] + ax[2] * ortho[2], kx = cross(ax, ortho);
       ortho = norm3([0, 1, 2].map((k) => ortho[k] * c + kx[k] * sn + ax[k] * kd * (1 - c)));
       ox[i] = ortho[0] * rr + (y * H - H / 2) * ax[0]; oy[i] = ortho[1] * rr + (y * H - H / 2) * ax[1]; oz[i] = ortho[2] * rr + (y * H - H / 2) * ax[2];
     } else { ox[i] = 0; oy[i] = 0; oz[i] = 0; }
@@ -210,7 +205,7 @@ export function makeSim(em, { seed = 0 } = {}) {
       restartPhase *= 1 - S.explosiveness;
       const restartTime = restartPhase * lifetime;
       let restart = false;
-      if (sim.time > prev) { if (restartTime >= prev && restartTime < sim.time) { restart = true; localDelta = sim.time - restartTime; } }   // fractional_delta (Godot's default)
+      if (sim.time > prev) { if (restartTime >= prev && restartTime < sim.time) { restart = true; localDelta = sim.time - restartTime; } }
       else if (localDelta > 0) {
         if (restartTime >= prev) { restart = true; localDelta = lifetime - restartTime + sim.time; }
         else if (restartTime < sim.time) { restart = true; localDelta = sim.time - restartTime; }
@@ -226,13 +221,10 @@ export function makeSim(em, { seed = 0 } = {}) {
         alt = pseed[i];
         ptime[i] += localDelta; c1[i] = ptime[i] / lifetime; tv = ptime[i] / plife[i];
         let fx = gx, fy = gy, fz = gz;
-        // linear acceleration along the velocity
         const vl = Math.hypot(vx[i], vy[i], vz[i]);
         { const a = lerp(F.linear[0], F.linear[1], rs()); if (vl > 0) { fx += (vx[i] / vl) * a; fy += (vy[i] / vl) * a; fz += (vz[i] / vl) * a; } }
-        // radial acceleration, from the emitter's own origin (local coordinates)
         const dl = Math.hypot(ox[i], oy[i], oz[i]);
         { const a = lerp(F.radial[0], F.radial[1], rs()); if (dl > 0) { fx += (ox[i] / dl) * a; fy += (oy[i] / dl) * a; fz += (oz[i] / dl) * a; } }
-        // tangential acceleration: about gravity's axis (diff.normalized() × gravity.normalized())
         { const a = lerp(F.tangential[0], F.tangential[1], rs());
           if (dl > 0) { const nx = ox[i] / dl, ny = oy[i] / dl, nz = oz[i] / dl;
             const cx = ny * gN[2] - nz * gN[1], cy = nz * gN[0] - nx * gN[2], cz = nx * gN[1] - ny * gN[0]; const cl = Math.hypot(cx, cy, cz);
@@ -246,7 +238,6 @@ export function makeSim(em, { seed = 0 } = {}) {
         c0[i] = ang;
         c2[i] = lerp(FB.offset[0], FB.offset[1], animRand[i]) + tv * lerp(FB.speed[0], FB.speed[1], rs());
       }
-      // colour (ramp × base, hue rotated, × start colour), and the size
       rampAt(ramp, tv, rgba);
       let r = rgba[0] * C.rgb[0], g = rgba[1] * C.rgb[1], b = rgba[2] * C.rgb[2], a = rgba[3] * C.alpha;
       if (hueOn) { const h = hueRotate([r, g, b], TAU * lerp(C.hue[0], C.hue[1], hueRand[i])); r = h[0]; g = h[1]; b = h[2]; }
@@ -260,7 +251,6 @@ export function makeSim(em, { seed = 0 } = {}) {
     if (sim.time !== 0 && sim.active && !shouldBeActive) { sim.active = false; sim.finished = true; }
   }
 
-  // the output pass: positional modules (ours) over the integrated position, flicker, the floor on size
   function output() {
     const T = sim.clock, D = em.drift, W = em.swirl, K = em.converge, FL = em.flicker;
     for (let i = 0; i < n; i++) {
@@ -284,7 +274,7 @@ export function makeSim(em, { seed = 0 } = {}) {
   /** Advance by dt seconds of the viewer's clock (clamped: a backgrounded tab resumes, it doesn't replay). */
   sim.step = (dt) => {
     dt = Math.max(0, Math.min(0.1, +dt || 0));
-    if (!sim.started) {   // Godot's first update: preprocess in 1/30 s steps
+    if (!sim.started) {
       sim.started = true; sim.active = sim.emitting;
       let todo = S.preprocess; while (todo > 0) { process(Math.min(1 / 30, todo)); todo -= 1 / 30; }
     }

@@ -1,23 +1,6 @@
-// navgrid — routes for a walking body through placed models, found by asking
-// the same collision code that will carry the walk out.
-//
-// The feet (agent.ts stepFeet, client/lib/player/controller.js) move by colliders.resolveColliders, so the planner asks
-// that same code, column by column on a fine lattice, and has no walkability opinion of its own:
-//   - standing heights in a column: each up-facing surface (surfaceUnder, repeated downward) where
-//     resolveColliders neither pushes the capsule nor answers a different floor. Storeys = several heights.
-//   - a move to a neighbour column: only to a standing height within STEP (a stair tread, not a balcony).
-// A* over (column, height), then string-pulled by stepping resolveColliders along each shortcut as the feet would.
-//
-// Pure: the world arrives through NavProbe (physics.ts navProbe). A grid caches columns until a collider changes,
-// so callers keep one per physics.ts collidersGeneration.
-
 import { MOVER } from "./mover.js";
 
-/** Lattice spacing. Under the planner's body radius (physics.ts PLAN_R, about 0.33), so a wall cannot fall
- *  between two neighbouring standing columns: both would be within reach of it. */
 export const NAV_CELL = 0.2;
-/** The lattice sits this far off the round-metre grid: a point exactly ON an authored wall face (round
- *  coordinates) can't be pushed (no direction) and would read as standing room inside the wall. */
 export const NAV_OFF = 0.0131;
 const at = (i) => i * NAV_CELL + NAV_OFF;
 const cell = (x) => Math.round((x - NAV_OFF) / NAV_CELL);
@@ -38,21 +21,18 @@ export const NAV_MAX_EXPANSIONS = 40_000;
  * @property {(x: number, y: number, z: number) => { ground: number, push: number }} stand a standing body's answer at (x, y, z): the ground it finds, and how far it is pushed sideways
  */
 /** @typedef {{ x: number, y: number, z: number }} NavPoint */
-/** Where a route ends: see route().
- *  @typedef {{ x: number, z: number, y?: number, reach?: number, above?: number, below?: number, inside?: (x: number, z: number) => boolean }} NavTarget */
+/** @typedef {{ x: number, z: number, y?: number, reach?: number, above?: number, below?: number, inside?: (x: number, z: number) => boolean }} NavTarget */
 /** @typedef {{ points: NavPoint[], snapped: boolean } | { refusal: string }} NavResult */
 
 /** Longest horizontal move between two collision checks, for the feet (agent.ts) and the planner. Browser scale
  *  (2.6cm/frame walking at 60fps): a coarser step would get past a hip-band edge where a person is held. */
 export const NAV_SUBSTEP = 0.03;
 const SUBSTEP = NAV_SUBSTEP;
-/** Planner step over level ground (see walkable). */
 const COARSE = 0.1;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 /** Probes one plan may make (every probe, not just expansions) before it is refused, so no plan holds the event loop. */
 export const NAV_MAX_PROBES = 200_000;
-/** Columns a grid remembers before starting over (it is only a cache). */
 const NAV_MAX_COLUMNS = 300_000;
 const OVER_BUDGET = new Error("navgrid: over budget");
 /** Probes made by every grid in this process, so a test counts a plan's work rather than timing it (navgrid-test). */
@@ -77,9 +57,8 @@ export function makeNavGrid(raw) {
     let maxY = Infinity;
     for (let n = 0; n < 16; n++) {
       const y = probe.surfaceUnder(x, z, maxY);
-      if (!Number.isFinite(y) || y > maxY) break;          // only the terrain is left, and it is above the search
+      if (!Number.isFinite(y) || y > maxY) break;
       const s = probe.stand(x, y, z);
-      // a surface the probe overrules (a slab's underside answers its top) is found again: dedupe
       if (s.push < NAV_NUDGE && s.ground >= y - 0.01 && !out.some((v) => Math.abs(v - s.ground) < 0.05)) out.push(s.ground);
       maxY = y - 0.02;
     }
@@ -104,7 +83,6 @@ export function makeNavGrid(raw) {
 
   const steps = new Map();
   const level = new Map();
-  /** A level move still needs floor at the midpoint (two slabs with a gap between are not a path). */
   function levelOK(i0, j0, i1, j1, y) {
     const k = `${i0},${j0}>${i1},${j1},${Math.round(y * 100)}`;
     let ok = level.get(k);
@@ -132,15 +110,12 @@ export function makeNavGrid(raw) {
       const y = match(i, j, y0);
       if (y === null) continue;
       if (di && dj && (match(i0 + di, j0, y0) === null || match(i0, j0 + dj, y0) === null)) continue;
-      // level: nothing can push between two standing columns, but the floor can end (levelOK); a height change can
-      // push (a floor edge in the hip band), so it is stepped as the feet will
       if (Math.abs(y - y0) > 0.01 ? !stepOK(i0, j0, y0, i, j, y) : !levelOK(i0, j0, i, j, y)) continue;
       out.push({ i, j, y });
     }
     return out;
   }
 
-  /** The cheap half of clear(): lattice columns along the line, no physics stepped. */
   function roughlyClear(a, b) {
     const d = Math.hypot(b.x - a.x, b.z - a.z);
     const n = Math.max(1, Math.ceil(d / (NAV_CELL / 2)));
@@ -155,7 +130,6 @@ export function makeNavGrid(raw) {
   }
 
   function walkable(a, b) {
-    // coarse steps on level ground (a push zone is a capsule radius wide); the feet's fine SUBSTEP where height changes
     const d = Math.hypot(b.x - a.x, b.z - a.z);
     const n = Math.max(1, Math.ceil(d / COARSE));
     let y = a.y, px = a.x, pz = a.z;
@@ -177,8 +151,6 @@ export function makeNavGrid(raw) {
   }
 
 
-  /** Standing nodes near (x, z) within `reach`, at heights chosen by `pick`, best first. A floor within a step of
-   *  `ref` beats any nearer one that isn't (the top of a wall is never what was meant). */
   function standingNear(x, z, pick, ref, reach = 0.6) {
     const ci = cell(x), cj = cell(z), R = Math.ceil(reach / NAV_CELL);
     const found = [];
@@ -192,8 +164,6 @@ export function makeNavGrid(raw) {
     return found.sort((a, b) => a.score - b.score);
   }
 
-  /** Every place to stand within reach of (x, z): each standing height of
-   *  each column, with its distance from the point. */
   function spotsNear(x, z, reach = 0.6, inside) {
     const ci = cell(x), cj = cell(z), R = Math.ceil(reach / NAV_CELL);
     const out = [];
@@ -227,12 +197,9 @@ export function makeNavGrid(raw) {
     const start = standingNear(from.x, from.z, (ls) => nearestOf(ls, from.y, NAV_STEP), from.y)[0];
     if (!start) return { refusal: `nowhere to stand within 0.6m of where the body is (${from.x.toFixed(2)}, ${from.y.toFixed(2)}, ${from.z.toFixed(2)})` };
     const want = to.y != null && Number.isFinite(to.y) ? to.y : null;
-    // the destination itself when its own lattice cell stands (arriving there
-    // IS arriving at the point asked for), else the spot
     const exactAt = new Map();
     const exactOf = (g) => {
       if (Math.abs(to.x - at(g.i)) > NAV_CELL / 2 || Math.abs(to.z - at(g.j)) > NAV_CELL / 2) return false;
-      // its cell standing doesn't prove the point does (a point just inside a box)
       let ok = exactAt.get(g.y);
       if (ok === undefined) {
         const st = probe.stand(to.x, g.y, to.z);
@@ -244,8 +211,6 @@ export function makeNavGrid(raw) {
     };
     const spots = spotsNear(to.x, to.z, to.reach ?? 0.6, to.inside);
     const sameStorey = spots.some((g) => Math.abs(g.y - from.y) <= NAV_STEP);
-    // the floor y picks: over ALL spots near the point (not per column), the height CLOSEST to y, at most a step
-    // above it. Closest, not highest: a footstool beside a named spot is not that spot.
     let floorY = -Infinity;
     if (want != null) for (const g of spots) {
       if (g.y > want + (to.above ?? NAV_STEP) || (to.below != null && g.y < want - to.below)) continue;
@@ -269,7 +234,6 @@ export function makeNavGrid(raw) {
     const outOf = (g) => exactOf(g) ? { x: to.x, y: g.y, z: to.z } : { x: at(g.i), y: g.y, z: at(g.j) };
     if (clear(startP, outOf(goal))) return { points: [outOf(goal)], snapped: !exactOf(goal) };
 
-    // A* over (column, height). Bounded to the walk's own box plus NAV_PAD.
     const lo = { i: Math.floor((Math.min(from.x, to.x) - NAV_PAD) / NAV_CELL), j: Math.floor((Math.min(from.z, to.z) - NAV_PAD) / NAV_CELL) };
     const hi = { i: Math.ceil((Math.max(from.x, to.x) + NAV_PAD) / NAV_CELL), j: Math.ceil((Math.max(from.z, to.z) + NAV_PAD) / NAV_CELL) };
     /** @typedef {{ i: number, j: number, y: number, g: number, f: number, parent: Node | null, done?: Spot }} Node */
@@ -305,7 +269,7 @@ export function makeNavGrid(raw) {
     let reached = null, expansions = 0;
     while (heap.length) {
       const n = pop();
-      if (n.done) { reached = n; break; }            // a goal, its distance from the point asked for paid
+      if (n.done) { reached = n; break; }
       const k = key(n.i, n.j, n.y);
       if (closed.has(k)) continue;
       closed.add(k);
@@ -329,14 +293,11 @@ export function makeNavGrid(raw) {
         `within ${w.toFixed(0)}×${d.toFixed(0)}m around the walk — it may be sealed off, or reached only by a climb or drop of more than ${NAV_STEP}m` };
     }
     const path = [];
-    // from the goal itself (the finished node stands on it), so the last
-    // turn the search made survives when the goal is replaced below
     for (let n = reached; n; n = n.parent) path.push({ x: at(n.i), y: n.y, z: at(n.j) });
     path.reverse();
-    if (path.length < 2) path.push(path[0]);       // start and goal share a cell
+    if (path.length < 2) path.push(path[0]);
     path[0] = startP;
     path[path.length - 1] = outOf(reached.done);
-    // string-pull: keep only the corners the straight walk cannot cut
     const out = [];
     let anchor = 0;
     while (anchor < path.length - 1) {
@@ -351,8 +312,6 @@ export function makeNavGrid(raw) {
   return { route, layers, clear, moves, match, stepOK, at, cell };
 }
 /** @typedef {{ i: number, j: number, y: number, d: number, score: number, lowest?: boolean }} Spot */
-/** What arriving on a floor other than the one the walk means costs, in
- *  metres of walking: the right floor wins unless it is out of reach. */
 const OTHER_FLOOR_COST = 10;
 
 function nearestOf(ls, y, within) {

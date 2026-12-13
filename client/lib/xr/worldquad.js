@@ -1,6 +1,3 @@
-// worldquad — the desk's world frame as a VR quad: spawns starters through the same verb edit/build.js sends and
-// previews sky presets through the same previewSky the desk's buttons call. Committing a sky stays on the desk
-// (edit/skypanel.js gather() owns the clock rules); the quad only previews.
 import * as OP from '../../../shared/requests.js';
 import { sendOps } from '../edit/writes.js';
 import { bus } from '../base.js';
@@ -10,7 +7,7 @@ import { defsRegistry } from '../defs.js';
 import { previewSky, skyArgs } from '../sky/sky.js';
 import { registerXRPanel } from './xrpanels.js';
 
-let presets = {};   // name → sky args; fields() is synchronous, so cache the def
+let presets = {};
 async function loadPresets() {
   try { presets = (await defsRegistry()).skyPresets ?? {}; } catch { presets = {}; }
   bus.emit('xr:repaint');
@@ -29,7 +26,6 @@ function fields() {
 export function spawnAhead(lib) {
   const yaw = myState.yaw ?? 0;
   const p = [myState.pos.x + Math.sin(yaw) * 1.5, myState.pos.y, myState.pos.z + Math.cos(yaw) * 1.5];
-  // the authority mints its id (writers never choose ids); resolves with the id it became
   return sendOps([OP.create('$thing', { model: lib, transform: { pos: [+p[0].toFixed(2), +p[1].toFixed(2), +p[2].toFixed(2)], q: [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)] } })], { what: 'place it ahead', expect: false }).then((r) => r?.ids?.$thing ?? null);
 }
 function dispatch(k, id) {

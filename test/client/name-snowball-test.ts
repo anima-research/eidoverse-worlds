@@ -15,12 +15,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LIMITS } from "../../server/limits.ts";
+import { suite } from "../gate/suite.ts";
 
-let pass = 0, fail = 0;
-function check(name: string, cond: boolean, detail = "") {
-  if (cond) { pass++; console.log(`  ok  ${name}`); }
-  else { fail++; console.log(`FAIL  ${name}${detail ? ` — ${detail}` : ""}`); }
-}
+const { check, done } = suite("name-snowball");
 const ROOT = join(import.meta.dir, "..", "..");
 
 // ---- the join ack -------------------------------------------------------------------
@@ -79,7 +76,8 @@ function pageLoad(search: string, stored: string, steps: Step[]) {
       if (s === "join") net.sendJoin();
       else await net._dispatch({ type: "snapshot", you: s.ack, yourSub: s.sub, present: [], entries: [], state: {} });
     }
-    console.log(JSON.stringify({ name: CONFIG.name, stored: mem.get("ew-name"), joins }));`;
+    console.log(JSON.stringify({ name: CONFIG.name, stored: mem.get("ew-name"), joins }));
+    process.exit(0);   // net.js keeps timers alive: without this every load waited out the spawn's timeout (20 s each)`;
   const r = Bun.spawnSync([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe", timeout: 20_000 });
   try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!) as { name: string; stored: string; joins: string[] }; }
   catch { return { name: `ERROR ${r.stderr.toString().slice(0, 300)}`, stored: "", joins: [] as string[] }; }
@@ -132,5 +130,4 @@ function pageLoad(search: string, stored: string, steps: Step[]) {
   check("verified spectator ack is adopted whole by onSnapshot", ver.name === "retina-helen" && ver.stored === "retina-helen", JSON.stringify(ver));
 }
 
-console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+done();

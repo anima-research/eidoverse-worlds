@@ -12,11 +12,10 @@ function worker() {
   _worker.onmessage = (e) => {
     const { id, ok, ids, error } = e.data || {};
     const p = _pending.get(id);
-    if (!p) return;                      // a reply to a call that already gave up
+    if (!p) return;
     _pending.delete(id);
     ok ? p.resolve(ids) : p.reject(new Error(error || 'phonemizer failed'));
   };
-  // a dead worker rejects every in-flight call rather than leaving promises unsettled
   _worker.onerror = (e) => {
     const err = new Error(`phonemizer worker died: ${e.message || 'unknown'}`);
     for (const p of _pending.values()) p.reject(err);
@@ -59,7 +58,6 @@ export async function phonemize(text, voice, wasmPaths) {
   return ids;
 }
 
-/** Build the module ahead of the first utterance, inside the load the user is already watching. */
 export async function warmPhonemizer(wasmPaths, onProgress = () => {}) {
   if (_ready) return true;
   const t0 = performance.now();

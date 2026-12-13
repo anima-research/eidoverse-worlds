@@ -1,5 +1,3 @@
-// wings — a winged rig's flap, fold and hand-back from the ragdoll; one per Avatar (avatar.js), run from its update().
-
 import { THREE } from '../core.js';
 import { BREATH } from '../../../shared/breath.js';
 
@@ -8,27 +6,26 @@ import { BREATH } from '../../../shared/breath.js';
 // the body goes limp. The axis is the body's forward (bone roll out of Blender is arbitrary); the sides differ by
 // sign. The dials, idle and power, are read by _flap; `wingEffort` in [0,1] crossfades them term by term.
 export const WING_IDLE = {
-  deg: 10,       // half-amplitude at the shoulder (an idle, not flight)
-  hz: 1 / BREATH, // one beat per BREATH (shared/breath.js)
-  bias: 0,       // degrees of permanent lift over the rig's rest pose, both sides
-  tip: 0.9,      // the outer segment's share of the amplitude (less than the root gives the wing a curve)
-  lag: 0.25,     // cycles the outer segment trails the inner by: membrane rather than board
-  sync: true,    // upper and lower pairs share one phase (false beats them against each other: an insect)
-  recover: 0.5,  // seconds to slerp back into the flap after a ragdoll
-  sweep: 18,     // degrees fore/aft at the shoulder, about the body's up: opens the tip's arc into an ellipse
-  sweepPhase: 0.25, // cycles the sweep leads the flap by (a quarter turn makes the ellipse; 0 is a tilted hinge)
+  deg: 10,
+  hz: 1 / BREATH,
+  bias: 0,
+  tip: 0.9,
+  lag: 0.25,
+  sync: true,
+  recover: 0.5,
+  sweep: 18,
+  sweepPhase: 0.25,
 };
 
-// the power stroke, while the wings hold a body up: controller.js sets wingEffort from the flight state
 export const WING_POWER = {
-  deg: 8,        // small and fast: a blur of short strokes
-  hz: 2.1,       // past ~3Hz the whole chain blurs into one shape
-  bias: -8,      // the stroke sits low: a power flap drives down from above
-  tip: 0.78,     // under load a wing straightens along its span instead of curling
-  lag: 0.09,     // a loaded wing drives as more of one surface
+  deg: 8,
+  hz: 2.1,
+  bias: -8,
+  tip: 0.78,
+  lag: 0.09,
   sync: true,
   recover: 0.55,
-  sweep: 17,     // about the idle's (18), at a faster beat: the ellipse is what reads as moving air
+  sweep: 17,
   sweepPhase: 0.25,
 };
 
@@ -49,7 +46,6 @@ const WING_FOLDED = {
   R_Wing_Upper_1: [+0.00000, -0.00000, +0.17326, +0.98488],
 };
 
-/** Blend two wing dial sets: numbers interpolate (`recover` included); non-numbers (`sync`) take the idle's value. */
 const _wmix = {};
 function mixWings(a, b, t) {
   for (const k of Object.keys(a)) {
@@ -58,7 +54,7 @@ function mixWings(a, b, t) {
   }
   return _wmix;
 }
-const _wq = new THREE.Quaternion();        // wing scratch
+const _wq = new THREE.Quaternion();
 const _wpq = new THREE.Quaternion();
 const _wacc = new THREE.Quaternion();
 const _wfold = new THREE.Quaternion();
@@ -111,53 +107,45 @@ export class Wings {
       });
     });
     if (!found.length) return;
-    found.sort((a, b) => a.depth - b.depth);   // roots before tips: a tip composes on its root's new orientation
+    found.sort((a, b) => a.depth - b.depth);
     this._wings = found;
     this.a.__wingRest = new Map(found.map((w) => [w.node, w.rest]));
   }
 
-  /** One frame of the flap. Every wing is rebuilt from its captured rest, so this cannot integrate. The rotation is
-   *  about a world axis (the body's forward) carried into the bone's parent frame: local = P⁻¹ · R · P · rest. */
   _flap(dt) {
-    // effort (controller.js) eased here, asymmetric: on fast, off slowly (the climb trails into the glide)
     const want = THREE.MathUtils.clamp(this.a.wingEffort ?? 0, 0, 1);
     const have = this._wingEffort ?? 0;
     const tau = want > have ? 0.18 : 0.55;
     this._wingEffort = have + (want - have) * (1 - Math.exp(-dt / tau));
     const e = this._wingEffort;
 
-    // folding, eased over about half a second
     const fWant = this.a.wingsFolded ? 1 : 0;
     const fHave = this._wingFold ?? 0;
     this._wingFold = fHave + (fWant - fHave) * (1 - Math.exp(-dt / 0.45));
     const fold = this._wingFold;
-    // the flap runs underneath and the fold blends over the top, so a body that folds mid-idle settles
     const folding = fold > 0.001;
     const W = e < 0.001 ? WING_IDLE : mixWings(WING_IDLE, WING_POWER, e);
     this._wingBlend = Math.min(1, (this._wingBlend ?? 1) + dt / Math.max(0.01, W.recover));
     this._wingT = (this._wingT ?? 0) + dt * Math.max(0, W.hz);
-    this._wingT -= Math.floor(this._wingT);      // stays in [0,1) forever
+    this._wingT -= Math.floor(this._wingT);
     // the body's forward, from the normalized rig (those bones rest facing +Z; raw bones carry arbitrary roll)
     const h = this.a.vrm.humanoid;
     const ref = this._wingRef ?? (this._wingRef =
       h?.getNormalizedBoneNode?.('upperChest') ?? h?.getNormalizedBoneNode?.('chest')
       ?? h?.getNormalizedBoneNode?.('spine') ?? this.a.root);
     ref.getWorldQuaternion(_wq);
-    _wax.set(0, 0, 1).applyQuaternion(_wq).normalize();   // forward: the flap
-    _wup.set(0, 1, 0).applyQuaternion(_wq).normalize();   // up: the sweep
+    _wax.set(0, 0, 1).applyQuaternion(_wq).normalize();
+    _wup.set(0, 1, 0).applyQuaternion(_wq).normalize();
     for (const w of this._wings) {
       const ph = this._wingT - W.lag * w.depth - (W.sync || !w.lower ? 0 : 0.5);
-      // each segment out carries `tip` of the one before it, as its own rotation on top of the root's
       const amp = W.deg * Math.pow(W.tip, w.depth);
       const ang = (amp * Math.sin(ph * Math.PI * 2) + W.bias) * DEG * w.side;
       _wr.setFromAxisAngle(_wax, ang);
-      // the fore/aft sweep about up, mirrored the other way (both wings sweep forward together)
       const sw = W.sweep * Math.pow(W.tip, w.depth)
         * Math.sin((ph + W.sweepPhase) * Math.PI * 2) * DEG * -w.side;
       if (sw) _wr.premultiply(_wsw.setFromAxisAngle(_wup, sw));
       w.node.parent.getWorldQuaternion(_wpq);
       _wacc.copy(_wpq).invert().multiply(_wr).multiply(_wpq).multiply(w.rest);
-      // ...then toward the fold; WING_FOLDED is local to rest, so the target is rest * folded
       if (folding) {
         const q = WING_FOLDED[w.node.name];
         if (q) {
@@ -167,7 +155,7 @@ export class Wings {
         }
       }
       if (this._wingBlend < 1 && w.from) {
-        w.node.quaternion.copy(w.from).slerp(_wacc, this._wingBlend);   // standing up: out of the ragdoll's pose, not a teleport
+        w.node.quaternion.copy(w.from).slerp(_wacc, this._wingBlend);
       } else {
         w.node.quaternion.copy(_wacc);
       }

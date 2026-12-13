@@ -314,7 +314,7 @@ const HOUSE = {
   check("ground floor kitchen has its door", /a door on its east to hall/.test(ground), ground);
   const upstairs = describeHere(plan, 0.5, 0.5, upY)!;
   check("upstairs kitchen is sealed — it must NOT report the ground floor's door",
-    /No doors — this room is sealed/.test(upstairs) && !/door on its east/.test(upstairs), upstairs);
+    /This room has no doors out, and it is sealed/.test(upstairs) && !/door on its east/.test(upstairs), upstairs);
 
   // The other direction: open-plan ground, upstairs divided with the door at
   // the SOUTH end. Upstairs must say it has a door, not that it is sealed …
@@ -359,7 +359,7 @@ const HOUSE = {
       walls: [[0, 0, 0], [0, 0, 1], [1, 0, 0], [1, 1, 0]],
     }],
   });
-  check("a sealed room says it is sealed", /No doors — this room is sealed/.test(describeHere(sealed, 0.5, 0.5)!));
+  check("a sealed room says it is sealed", /This room has no doors out, and it is sealed/.test(describeHere(sealed, 0.5, 0.5)!));
 
   const label = describeStructure(HOUSE);
   check("describeStructure counts what a mesh cannot",
@@ -765,6 +765,62 @@ const HOUSE = {
   check("...but it still divides the rooms",
     planStructure({ levels: [{ tiles: [[0, 0], [1, 0]],
       walls: [[2, 0, 0]], apertures: [[2, 0, 0, "door"]] }] }).levels[0].rooms.length === 2);
+  // perception across a cut cell (G3-104): openingsOf matches a room's NODES (a half is "x,z:A"), as derivePortals does
+  // (walled all round, so the half the door doesn't touch really is sealed)
+  { const nook = planStructure({ labels: { "0,0:A": "nook", "0,0:B": "closet", "1,0": "hall" },
+      levels: [{ tiles: [[0, 0], [1, 0]], walls: [[2, 0, 0], [1, 1, 0], [0, 0, 0], [0, 1, 0], [0, 0, 1], [0, 1, 1], [1, 0, 0], [1, 2, 0]],
+        apertures: [[1, 1, 0, "door"]] }] });
+    const inNook = describeHere(nook, 0.8, 0.2)!, inHall = describeHere(nook, 1.5, 0.5)!;
+    check("a door between a half-cell and a whole one shows from the half's side too", /a door on its east to hall/.test(inNook), inNook);
+    check("...and from the whole cell's, as before", /a door on its west to nook/.test(inHall), inHall);
+    check("...and the half the door doesn't touch is sealed", /sealed/.test(describeHere(nook, 0.2, 0.8)!), describeHere(nook, 0.2, 0.8)); }
+  for (const [axis, west, east] of [[2, "northeast", "southwest"], [3, "southeast", "northwest"]] as const) {
+    const P = planStructure({ labels: { "-1,0": "study", "1,0": "hall" },
+      levels: [{ tiles: [[-1, 0], [0, 0], [1, 0]], walls: [[axis, 0, 0]], apertures: [[axis, 0, 0, "door"]] }] });
+    const inStudy = describeHere(P, -0.5, 0.5)!, inHall = describeHere(P, 1.5, 0.5)!;
+    check(`a doored ${axis === 2 ? "↘" : "↗"} diagonal shows from the west room, on its ${west}, to the room beyond it`, new RegExp(`a door on its ${west} to hall`).test(inStudy) && !/to study/.test(inStudy), inStudy);
+    check(`...and from the east room, on its ${east}`, new RegExp(`a door on its ${east} to study`).test(inHall) && !/to hall/.test(inHall), inHall); }
+  // a lone floored half: its doored diagonal is a door to outside (derivePortals' null side), named by where the diagonal
+  // lies from that half
+  for (const [axis, half, side] of [[2, "A", "southwest"], [2, "B", "northeast"], [3, "A", "southeast"], [3, "B", "northwest"]] as const) {
+    const P = planStructure({ labels: { [`0,0:${half}`]: "bay" }, levels: [{ tiles: [[0, 0, "floor", half]], walls: [[axis, 0, 0]], apertures: [[axis, 0, 0, "door"]] }] });
+    const pt = P.levels[0].portals[0], here = describeHere(P, half === "A" ? (axis === 2 ? 0.8 : 0.2) : (axis === 2 ? 0.2 : 0.8), half === "A" ? 0.2 : 0.8)!;
+    check(`a lone ${axis === 2 ? "↘" : "↗"} half ${half}'s doored diagonal is a door on its ${side} to outside`,
+      P.levels[0].rooms.length === 1 && pt?.between.includes(null) && new RegExp(`a door on its ${side} to outside`).test(here) && !/to bay/.test(here), [pt?.between, here]); }
+  // a room is sealed only when every side of it is walled. An unwalled edge is said as just that, "no wall on part of its
+  // <side>", never a way out or "to the outside": openSidesOf reads no height and nothing beyond the edge (#377 house review)
+  { const at = (data: any, x: number, z: number, y = 0) => describeHere(planStructure(data), x, z, y)!;
+    const bare = at({ levels: [{ tiles: [[0, 0], [1, 0]] }] }, 0.5, 0.5);
+    check("a room with no walls at all has no wall on part of every side, and is never sealed", /This room has no doors out, and it has no wall on part of its north, east, south and west\.$/.test(bare) && !/sealed|Ways out|outside/.test(bare), bare);
+    const noEast = at({ levels: [{ tiles: [[0, 0]], walls: [[0, 0, 0], [0, 0, 1], [1, 0, 0]] }] }, 0.5, 0.5);
+    check("...a room missing only its east wall has no wall on part of its east and nowhere else", /This room has no doors out, and it has no wall on part of its east\.$/.test(noEast), noEast);
+    const half = at({ levels: [{ tiles: [[0, 0, "floor", "A"]], walls: [[2, 0, 0]] }] }, 0.8, 0.2);
+    check("...a lone half has no wall on the two sides it touches, and its solid diagonal is no open side", /no wall on part of its north and east\.$/.test(half), half);
+    // a tiled neighbour is not enough: the half of it this side meets is unfloored (↗, floored on B only), so it is outside
+    const ledge = at({ levels: [{ tiles: [[0, 0], [1, 0, "floor", "B"]], walls: [[0, 0, 0], [0, 0, 1], [1, 0, 0], [3, 1, 0]] }] }, 0.5, 0.5);
+    check("...a side facing a tiled cell's unfloored half has no wall on part of it", /no wall on part of its east\.$/.test(ledge), ledge);
+    // bot finding 2 on 2a3dd891f: upstairs, an unwalled edge may be a drop the walk refuses, so it is never offered as a way out
+    const upper = at({ levels: [{ y: 0, tiles: [[5, 5]] }, { y: 3, tiles: [[0, 0]], walls: [[0, 0, 0], [0, 0, 1], [1, 0, 0]] }] }, 0.5, 0.5, 3.1);
+    check("...upstairs, a room missing its east wall isn't told a way out over the drop", /This room has no doors out, and it has no wall on part of its east\.$/.test(upper) && !/Ways out|outside/.test(upper), upper);
+    // the house's case: one exposed edge beside a door on the same side gives the door, and the edge for what it is
+    const both = at({ levels: [{ tiles: [[0, 0], [0, 1]], walls: [[0, 0, 0], [0, 0, 2], [1, 0, 0], [1, 0, 1], [1, 1, 0]], apertures: [[1, 1, 0, "door"]] }] }, 0.5, 0.5);
+    check("...a door and an unwalled edge on one side: the door is the way out, the edge is only an edge", /Ways out: a door on its east to outside\. This room has no wall on part of its east\.$/.test(both), both); }
+  // a freestanding doored diagonal inside one room joins the room to itself: it is no way out of it, and the room's
+  // real way out (an exterior door, listed AFTER the diagonal, so a skip that ends the walk early drops it) is kept
+  const ring3 = [0, 1, 2].flatMap((i) => [[0, i, 0], [0, i, 3], [1, 0, i], [1, 3, i]]);
+  for (const axis of [2, 3]) {
+    const tiles = [0, 1, 2].flatMap((x) => [0, 1, 2].map((z) => [x, z]));
+    const P = planStructure({ labels: { "0,0": "hall" },
+      levels: [{ tiles, walls: [[axis, 1, 1], ...ring3], apertures: [[axis, 1, 1, "door"], [0, 1, 0, "door"]] }] });
+    const L = P.levels[0], id = L.rooms[0]?.id, here = describeHere(P, 0.5, 0.5)!;
+    check(`a freestanding doored ${axis === 2 ? "↘" : "↗"} diagonal in one room: its portal joins the room to itself`,
+      L.rooms.length === 1 && L.portals.length === 2 && L.portals[0].axis === axis && L.portals[0].between.every((r: any) => r === id), L.portals);
+    check(`...and is not a way out of it, while the room's exterior door still is`, here.endsWith("Ways out: a door on its north to outside.") && !/to hall/.test(here), here);
+    // bot finding 4 on 2a3dd891f: with the freestanding door its only door, the room is sealed, and the line doesn't deny the door
+    const shut = describeHere(planStructure({ labels: { "0,0": "hall" }, levels: [{ tiles, walls: [[axis, 1, 1], ...ring3], apertures: [[axis, 1, 1, "door"]] }] }), 0.5, 0.5)!;
+    check(`...walled all round with only that door, it is sealed: no door OUT, not "no doors"`, shut.endsWith("This room has no doors out, and it is sealed.") && !/to hall/.test(shut), shut);
+    const open = describeHere(planStructure({ labels: { "0,0": "hall" }, levels: [{ tiles, walls: [[axis, 1, 1]], apertures: [[axis, 1, 1, "door"]] }] }), 0.5, 0.5)!;
+    check(`...unwalled, the same room has no wall on part of every side, never sealed`, /no wall on part of its north, east, south and west/.test(open) && !/sealed|to hall/.test(open), open); }
   // an opening at or above wallH leaves no lintel, as an axis wall's (wallBoxes): never an inverted box
   for (const [wallH, kind] of [[2.0, "door"], [2.4, "arch"], [2.2, "door"]] as const) {
     const bx = planStructure({ wallH, levels: [{ tiles: [[0, 0]], walls: [[2, 0, 0]], apertures: [[2, 0, 0, kind]] }] }).boxes.filter((b: any) => b.kind === "wall");

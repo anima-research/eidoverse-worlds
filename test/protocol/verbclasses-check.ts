@@ -15,7 +15,7 @@ const sub = (a: Set<string>, b: Set<string>) => [...a].every((v) => b.has(v));
 
 // the pinned classes (a change here is a decision, with R)
 const READ_ONLY_PIN = new Set(["help", "look", "inspect", "measure", "find", "lint", "history", "schema", "scripts", "modlog", "bans", "effect"]);
-// LOOK_ONLY (what a role-less `none` might still do) left with none (R 10-21): no rung sits below member
+// LOOK_ONLY (what a role-less `none` might still do) left with none (R 10-21): no rung sits below the basic role
 const WIRE_READS_PIN = new Set(["look", "inspect", "measure", "find", "lint", "history", "schema", "help", "wait", "whois", "modlog", "bans", "scripts", "effect"]);
 const PERSON_ACTS_PIN = new Set(["warn", "mute", "unmute", "kick", "ban", "unban"]);
 
@@ -26,7 +26,7 @@ if (V) {
   for (const [k, pin] of [["READ_ONLY", READ_ONLY_PIN], ["WIRE_READS", WIRE_READS_PIN], ["PERSON_ACTS", PERSON_ACTS_PIN]] as const)
     ok(V[k] instanceof Set && same(V[k], pin), `${k} is the pinned class: ${V[k] instanceof Set ? show(V[k]) : typeof V[k]} vs ${show(pin)}`);
   if (V.WIRE_READS instanceof Set && V.READ_ONLY instanceof Set) {
-    ok(sub(V.WIRE_READS, new Set([...V.READ_ONLY, "wait", "whois", "inbox"])), `WIRE_READS ⊆ READ_ONLY ∪ {wait, whois, inbox}: extra ${show(diff(V.WIRE_READS, new Set([...V.READ_ONLY, "wait", "whois", "inbox"])))}`);
+    ok(sub(V.WIRE_READS, new Set([...V.READ_ONLY, "wait", "whois"])), `WIRE_READS ⊆ READ_ONLY ∪ {wait, whois}: extra ${show(diff(V.WIRE_READS, new Set([...V.READ_ONLY, "wait", "whois"])))}`);
     ok(diff(V.READ_ONLY, V.WIRE_READS).size === 0 && !("SPECTATOR_GATED" in V), `a spectator reads every read: READ_ONLY − WIRE_READS is empty and no gated class remains (today: ${show(diff(V.READ_ONLY, V.WIRE_READS))})`);
     ok(!("LOOK_ONLY" in V), "LOOK_ONLY is gone (it only served the none role)");
   }

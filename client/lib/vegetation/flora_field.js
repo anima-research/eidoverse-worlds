@@ -1,30 +1,15 @@
-// flora_field — field lifecycle assembly, DOM-free (unit-tested in
-// test/client/flora-test.ts). A "field" is the setGrass-shaped object the
-// grass verb owns: possibly several engine strokes composed under one group.
-
 import { ownHook, releaseHook } from '../render/autohooks.js';
 import { densityCount } from './grass_quality.js';
 
-// ---- applied truth ----------------------------------------------------------
-// The density dial can silently no-op (a stroke missing its instanced attributes gets no setDensity, and the composed
-// dial optional-chains it). These reports read the LIVE draw count, never the arithmetic, so a surface can say when
-// the cap did not take.
-
-/** One stroke's draw truth for a requested density factor. */
 export function strokeApplied(f, eff, i = 0) {
   const stroke = f.strokeLabel ?? `stroke ${i}`;
   const total = f.count ?? 0;
-  // a stroke that planted nothing draws nothing — any factor is vacuously on
   if (!total) return { stroke, total: 0, drawn: 0, expected: 0, dial: false, ok: true, why: 'empty' };
   const drawn = f.mesh?.count ?? total;
   const stemDrawn = f.stemMesh?.count;
   const expected = densityCount(total, eff);
   const dial = typeof f.setDensity === 'function';
   if (f.tiled) {
-    // a tiled stroke legitimately draws FEWER than the cap: distance
-    // falloff and frustum-culled tiles are deliberate under-draw, not a
-    // dial that failed to take. The cap still binds from above (small
-    // slack: per-tile rounding and the max(1,…) floor).
     const slack = f.tiles?.length ?? 0;
     const ok = dial && drawn <= expected + slack;
     return { stroke, total, drawn, expected, dial, ok, falloff: true,
@@ -37,11 +22,6 @@ export function strokeApplied(f, eff, i = 0) {
   };
 }
 
-/** The whole field's draw truth. `off` (eff ≤ 0) is enforced by group
- *  visibility — terrain hides the group — so it applies even where count
- *  dialing is unsupported; any positive factor needs every live stroke's
- *  actual count to match what densityCount requested (a tiled stroke: at
- *  most that, since its falloff under-draws on purpose). */
 function fieldApplied({ fields, groupVisible }, eff) {
   if (eff <= 0) {
     const ok = groupVisible === false;
@@ -75,7 +55,6 @@ export function composeField({ group, fields, mask }) {
     setDensity: (k) => { for (const f of fields) f.setDensity?.(k); },
         /** live draw truth for a requested factor; group.visible is read at call time so `off` reports the scene */
     applied: (eff) => fieldApplied({ fields, groupVisible: group.visible }, eff),
-    // marked as the meadow's, so no subsystem that diffs the global hook array adopts them (see autohooks.js)
     autoHooks: fields.map((f) => ownHook(f.update)).filter(Boolean),
     dispose: () => {
       for (const f of fields) f.dispose?.();

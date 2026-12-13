@@ -1,15 +1,4 @@
-// shared/protocol/refusalcodes.js — every code the authority refuses with, registered.
-// Pure data, no imports. A code is written into signed log entries (a refused write's act carries `refused: {code}`), so a
-// code is one-way: clients branch on it, old logs hold it forever. Like HTTP's status codes or gRPC's closed `Code` enum:
-// a fixed, registered set, with free-text `reason` and `fix` beside it. A new code is a new row here, with what it means
-// and when it is given; test/protocol/scars-check.ts G1 fails if the authority can refuse with a code that has no row, if
-// a row names a code nothing gives (unless it is `reserved`), and if a request in that suite met an unregistered code.
-//
-// Each row: { meaning, when, reserved? }. `meaning` is what the asker should understand; `when` is what triggers it.
-// Kept apart on purpose: `gone` (a
-// thing you were holding was deleted), `not-here` (a body isn't in the world), `not-a-thing` (a socket isn't a thing).
 export const REFUSAL_CODES = Object.freeze({
-  // ---- who is asking (identity, membership, sanctions) ----
   "identity":       { meaning: "the actor isn't an identity the authority can stamp", when: "an actor outside the §3.1 grammar, or one of the authority's own (system, sim, world)" },
   "no-world":       { meaning: "there is no such world", when: "any verb but create-world/help on a world that hasn't been founded" },
   "custody":        { meaning: "this server can't sign for the world", when: "a write to a world whose genesis names another sequencer key" },
@@ -25,7 +14,6 @@ export const REFUSAL_CODES = Object.freeze({
   "rate":           { meaning: "too much, too fast", when: "an actor's entry, say, byte, dry-run or upload budget for the window is spent" },
   "cool-down":      { meaning: "wait before trying this again", when: "repeated refusals of one class of body act (world-wide, moderator log)" },
   "pending":        { meaning: "one ask at a time", when: "reserved: a body ask while another to the same person was waiting (the ask was removed 10-28; never logged, kept so the word isn't reused)", reserved: true },
-  // ---- rights, ranks and consent ----
   "rights":         { meaning: "the actor's role doesn't allow this", when: "a missing permission (build, editOthers, scripts…), someone else's key, a world setting below owner, a rollback below owner" },
   "rank":           { meaning: "the other side ranks at or above you", when: "a lock above your rank, undoing someone ranked above you, a sanction on an equal or higher rank, an authority act" },
   "consent":        { meaning: "that person isn't taking this right now", when: "a body act (touch, pose, shove, displace…) their table refuses: the same words whatever the cause (an edit that moves a seat vacates its occupants, never refused for them: §5)" },
@@ -37,7 +25,6 @@ export const REFUSAL_CODES = Object.freeze({
   "barred":         { meaning: "this action is closed until another happens first", when: "a reaction handler whose `unless` holds" },
   "locked":         { meaning: "a lock covers it", when: "a write to a locked thing (or under one) without throughLock" },
   "occupied":       { meaning: "someone is on it", when: "a hand verb (grab, put, punt, throw, drop) on a thing someone sits or stands on, or a seat that's taken" },
-  // ---- the request's shape ----
   "shape":          { meaning: "the request or value isn't the right shape", when: "a wrong type, a missing part, a bad name, a bad placeholder, anything the shape rules refuse" },
   "unknown-arg":    { meaning: "the verb has no such argument", when: "an argument VERBSPEC doesn't list for the verb" },
   "missing-arg":    { meaning: "the verb needs that argument", when: "a required VERBSPEC argument left out" },
@@ -64,7 +51,6 @@ export const REFUSAL_CODES = Object.freeze({
   "long-line":      { meaning: "code past column 1000", when: "a script source with a line reviewers can't see" },
   "confirm":        { meaning: "that's big: say confirm: true", when: "a rollback of more than 20 acts without confirm" },
   "no-detail":      { meaning: "no detailed help for that verb yet", when: "help {verb} for a verb without a VERBSPEC row" },
-  // ---- the world as it is ----
   "not-found":      { meaning: "no such thing (or component, socket, ask…)", when: "an id, component, socket, ask or blueprint part that isn't there" },
   "gone":           { meaning: "what you held was deleted", when: "a hand verb on a held thing that no longer exists" },
   "not-here":       { meaning: "that body isn't in the world", when: "a body act on someone absent, or your own before you arrive" },
@@ -98,7 +84,6 @@ export const REFUSAL_CODES = Object.freeze({
   "loop":           { meaning: "that would make a parent loop", when: "a parent chain that comes back to itself" },
   "deep":           { meaning: "the parent chain is 32 deep already", when: "a parent past the depth cap" },
   "in-the-way":     { meaning: "someone is where it would go", when: "a shove or push that would slide a thing into a body" },
-  // ---- bodies, hands and physics ----
   "solid":          { meaning: "a body doesn't fit there", when: "an arrival or step into something solid" },
   "spawn":          { meaning: "arrivals are limited to the world's arrival places", when: "an arrival, teleport or below-bounds respawn outside every arrival place's radius (@world.spawn and the spawn-point things)" },
   "out-of-bounds":  { meaning: "outside this world", when: "a move or position past @world.bounds" },
@@ -120,7 +105,6 @@ export const REFUSAL_CODES = Object.freeze({
   "unknown-engine": { meaning: "this server doesn't carry that engine", when: "setting physics-engine to an engine not in ENGINES" },
   "foreign-engine": { meaning: "the world runs an engine version this server doesn't carry", when: "what only that engine computes: a launch, or a grab or delete that would set a resting thing falling" },
   "no-shape":       { meaning: "nothing to collide with", when: "a launch of a thing with no model or mesh" },
-  // ---- places, things to use, things to say ----
   "no-surface":     { meaning: "it has no surface to put things on", when: "place {on} a thing with no measured surfaces" },
   "no-room":        { meaning: "it doesn't fit there", when: "place {on} a surface with no free room for it" },
   "unsupported":    { meaning: "nothing to stand on there", when: "place {beside} where there's no support on that side" },
@@ -136,11 +120,7 @@ export const REFUSAL_CODES = Object.freeze({
   "name-taken":     { meaning: "that socket name is taken", when: "two sockets of one host with one name" },
   "outside-link":   { meaning: "a link points outside what you publish", when: "publish of a set whose refs name things outside it" },
 });
-/** The shared modules (besides authority.js and authority/*.js) whose refusal codes reach the authority's reply verbatim. */
 export const REFUSAL_SOURCES = Object.freeze(["shared/protocol/verbspec.js", "shared/protocol/roles.js", "shared/protocol/consent.js", "shared/protocol/scriptrules.js", "shared/sockbody.js", "shared/grab.js"]);
-/** The refuse(<expression>) sites in authority.js, by the expression they pass: each forwards a code one of the sources
- *  above (or the authority's own refusals) produced, so the static scan covers what they can carry. A new one is reviewed. */
 export const DYNAMIC_REFUSALS = Object.freeze(["code", "bad.code", "e.code", "dirty.code", "r.code", "g.code"]);
-/** `code:` literals in the scanned files that aren't refusal codes (none today; a status code that isn't a refusal goes here). */
 export const NOT_REFUSALS = Object.freeze([]);
 export const isRefusalCode = (c) => typeof c === "string" && Object.hasOwn(REFUSAL_CODES, c);

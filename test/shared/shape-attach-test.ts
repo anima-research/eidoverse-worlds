@@ -44,7 +44,8 @@ tryRow('ST', () => {
     check('ST5 …while input is a field now (step 3b, the drive helm): input {move: \'drive\'} is read, not reserved (here the helm rule answers: the host has no drive)', r.refused?.code === 'shape' && /helm/.test(r.refused.reason) && /drive/.test(r.refused.reason), [r.refused, C('in1')]); }
   check('ST5 …and the bone overrides (hold) are cut: an unknown key', code(mk('hb1', { name: 'hb' }, { station: { hold: { spine: [0, 0, 0, 1] } } })) === 'schema');
   W.call('create', { id: 'crate2', model: 'crate' });
-  check('ST6 a station hangs only on a socket entity', code(W.call('set', { id: 'crate2', component: 'station', value: { action: 'sit' } })) !== 'ok');
+  { const loose = W.call('set', { id: 'crate2', component: 'station', value: { action: 'sit' } });
+    check('ST6 a station hangs only on a socket entity', code(loose) === 'shape' && /has a station but no socket/.test(loose.refused?.reason ?? ''), loose.refused); }
   check('ST7 station.who names a role here', code(mk('wh1', { name: 'wh' }, { station: { who: 'wizard' } })) === 'shape' && mk('wh2', { name: 'wh2' }, { station: { who: 'builder' } }).ok);
 
 
@@ -136,7 +137,7 @@ tryRow('MS', () => {
   check('LK1 lock true is taken and stored as true (recut B2: its strength is its setter\'s rank, read at check time)', k.ok && W.state().entities.box.c.lock === true, [k.refused, W.state().entities.box.c.lock]);
   check('LK2 lock is on things only', COMPONENTS.lock.on === 'thing');
   check('FA1 hidden, disabled, clickthrough, openable say false reads as absent', ['hidden', 'disabled', 'clickthrough'].every((n) => /false reads (the same )?as absent/i.test(COMPONENTS[n].help)) && /false reads (the same )?as absent/i.test(COMPONENTS.openable.docs.open + COMPONENTS.openable.docs.locked));
-  const RES = ['anim-clip', 'anim-states', 'camera', 'video', 'spring-joint', 'link', 'tags'];
+  const RES = ['anim-clip', 'anim-states', 'camera', 'spring-joint', 'link', 'tags'];   // video was promoted to trial (10-21)
   // R 10-27: material left the held names (trial: {node, texture, description?, lit?}; shape-render-test MA rows)
   check('RN1 the held names are registered reserved', RES.every((n) => statusOf(n) === 'reserved'), RES.map((n) => [n, statusOf(n)]));
   check('RN2 …and a write of one is refused as reserved', RES.every((n) => code(W.call('set', { id: 'box', component: n, value: {} })) === 'reserved'));

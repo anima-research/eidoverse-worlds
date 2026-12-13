@@ -4,11 +4,12 @@
 // gate's own code: every suite run.ts runs, with the local files it imports (not a runner's file argument, as bun-test.ts
 // x-test.ts: that file gets only the all-files rules), plus server/, shared/ and mcpl/. Counts are
 // per file and per rule, against test/gate/hygiene-baseline.json, which may only go DOWN: a file over its count fails,
-// a file under it fails too until the baseline is lowered (`--write`, which refuses to raise anything while the
-// baseline holds a count; an emptied `{}` one doesn't stop it). A file not in the baseline is allowed 0. So existing debt is visible and shrinking, and new debt can't land.
+// a file under it fails too until the baseline is lowered (`--write`, which refuses to raise anything, from an
+// emptied `{}` baseline too, and refuses a missing one). A file not in the baseline is allowed 0. So existing debt is visible and shrinking, and new debt can't land.
 //
-//   bare-wait     a fixed sleep (setTimeout-in-a-Promise, Bun.sleep, sleep()/delay(), waitForTimeout) in a suite. Wait on
-//                 the condition with wait.ts `until`; a wait where elapsed time IS the test uses `pause(why, ms)`.
+//   bare-wait     a fixed sleep (setTimeout-in-a-Promise, Bun.sleep, sleep()/delay(), waitForTimeout, and drawnFor() or
+//                 the page's __drawnFor(), a fixed time on a page's drawn clock) in a suite. Wait on the condition with
+//                 wait.ts `until`; a wait where elapsed time IS the test uses `pause(why, ms)`.
 //   own-until     a suite defining its own until/waitFor/poll loop instead of importing wait.ts (30 copies, none scaled).
 //   url-path      `new URL(…, import.meta.url).pathname` used as a file path: "/D:/…" on Windows. Use fileURLToPath.
 //   shell-interp  a value pasted into an `sh -c` script: a Windows path's backslashes are escapes. Pass it as an argument
@@ -35,10 +36,16 @@
 //   posix-mode    a file's mode asserted equal to an octal literal (`=== 0o600`) on a line that doesn't say what Windows does:
 //                 NTFS has no POSIX modes (stat says 666), so the row fails there or passes vacuously. Use suite.ts `mode()`,
 //                 which reports the row not applicable on Windows (CI 42190828916: native-login W10, mkconfig).
-//   ungated       a test-named file (-test, -check, -probe, .test, -bench, -mutants) directly in tools/, tools/water/, bench/ or mcpl/ (not their
-//                 subfolders), or anywhere in test/ but harness/stubs/fixtures/labs, that no SUITES row runs or imports: every
-//                 test is in the gate or gone (R 10-29). The ones still out
-//                 are listed in test/gate/ungated.json with one line why; that list is meant to shrink (review's to hold: nothing here diffs it against the base).
+//   console-less  a child spawned `detached: true` on Windows too: there it has no console, so every console program it starts
+//                 opens a window of its own, left open when it fails (~50 bun windows a run on one Windows laptop, 11-28;
+//                 run-client spawned each test so). windowsHide on the detached child doesn't help: it has no console to hide.
+//                 Detach on POSIX only (`detached: process.platform !== "win32"`, as run.ts); a leaf that must outlive its
+//                 parent there says so on the line (win32, win or WIN). Checked over the gate's code and all of tools/, bench/
+//                 and test/.
+//   ungated       a test-named file (-test, -check, -probe, .test, -bench, -mutants) at any depth of tools/, bench/, mcpl/ or test/
+//                 (not node_modules, a dot folder, or test/'s harness/stubs/fixtures/labs), that no SUITES row runs or imports: every
+//                 test is in the gate, in test/labs/ (a manual check, docs/contributing/LABS.md), or gone (R 10-29; nissa 12-02:
+//                 "no permanent middle drawer"). There is no list of exceptions.
 //   redaction-parse  a redaction's targets read by hand (`.body.values`) outside fold.js: four parsers drifted apart when
 //                 {seq, op} became {seq, index}, and undo wrote a redacted value back (review 11-05 B1). Use fold.js
 //                 redactionsIn / redactedBodies.
@@ -52,12 +59,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { ENGINE } from "./common.ts";
+import { ENGINE, linkInto } from "./common.ts";
 import { SUITES, localImports, suitePath } from "./suites.ts";
 import { suite } from "./suite.ts";
 
 export const RULES: Record<string, RegExp> = {
-  "bare-wait": /new Promise\(\s*\(?\s*(?:r|res|resolve|ok|done)\s*\)?\s*=>\s*setTimeout\(\s*(?:r|res|resolve|ok|done)\b|\bBun\.sleep(?:Sync)?\(|\bawait\s+(?:sleep|delay|nap|snooze)\(|\.waitForTimeout\(/g,
+  "bare-wait": /new Promise\(\s*\(?\s*(?:r|res|resolve|ok|done|z)\s*\)?\s*=>\s*setTimeout\(\s*(?:r|res|resolve|ok|done|z)\b|\bBun\.sleep(?:Sync)?\(|\bawait\s+(?:sleep|delay|nap|snooze|drawnFor|__drawnFor)\(|\.waitForTimeout\(/g,
   "own-until": /(?:\bfunction\s+|\b(?:const|let)\s+)(?:until|waitFor|waitUntil|eventually|pollUntil)\b\s*(?:<[^>]*>)?\s*(?:\(|=\s*(?:async\b|\())/g,
   "url-path": /import\.meta\.url\s*\)\s*\.pathname/g,
   "shell-interp": /\[\s*["']sh["']\s*,\s*["']-c["']\s*,\s*`[^`]*\$\{/g,
@@ -75,11 +82,12 @@ export const RULES: Record<string, RegExp> = {
   // Bun's spawn) nor connects over CDP. Gate suites drive Chrome with chrome.ts cdpPage / harness scratchBench. Benches run
   // under node may use it.
   "playwright": /\bfrom\s+["']playwright(?:-core)?["']|\b(?:require|import)\(\s*["']playwright(?:-core)?["']/g,
+  "console-less": /^(?![^\n]*(?:win32|\bwin\b|\bWIN\b))[^\n]*\bdetached["']?\s*:\s*true\b[^\n]*/gm,
 };
 const SELF = "test/gate/hygiene-check.ts";   // its fixtures are the bad shapes on purpose
-const EXEMPT: Record<string, string[]> = { "chrome-flags": ["test/gate/chrome.ts"], "raw-symlink": ["test/gate/common.ts"], "bare-wait": ["test/gate/wait.ts"], "own-until": ["test/gate/wait.ts"], "lab-clock": ["test/gate/clock.ts"], "own-ok": ["test/gate/suite.ts"], "agent-url": ["test/harness/dummy.ts"], "redaction-parse": ["shared/protocol/fold.js"] };   // dummy is the show host's service: WORLD_URL is how it is told where to connect
+const EXEMPT: Record<string, string[]> = { "chrome-flags": ["test/gate/chrome.ts"], "raw-symlink": ["test/gate/common.ts"], "bare-wait": ["test/gate/wait.ts"], "own-until": ["test/gate/wait.ts", "test/gate/vtimers.ts"], "lab-clock": ["test/gate/clock.ts"], "own-ok": ["test/gate/suite.ts"], "agent-url": ["test/harness/dummy.ts"], "redaction-parse": ["shared/protocol/fold.js"] };   // dummy is the show host's service: WORLD_URL is how it is told where to connect
 const SUITE_ONLY = new Set(["bare-wait", "own-until", "playwright", "own-ok", "posix-mode"]);   // the waiting rules are about tests; server code may wait on purpose
-const ALL_TOOLS = new Set(["chrome-flags", "agent-url", "slash-path"]);   // slash-path: a --preload file is no import, so the gate set misses it
+const ALL_TOOLS = new Set(["chrome-flags", "agent-url", "slash-path", "console-less"]);   // slash-path: a --preload file is no import, so the gate set misses it
 const TOOLS_ONLY = new Set(["agent-url"]);   // mcpl/ has its own owner and its server builds its agent from the env on purpose
 
 export function scan(text: string): Record<string, number> {
@@ -91,7 +99,7 @@ export function scan(text: string): Record<string, number> {
 const ROLE_WORDS = /WORLD_ADMIN|\bworld[- ]admins?\b|\bworld operators?\b/gi;
 export const roleWords = (text: string) => [...text.matchAll(ROLE_WORDS)].length;
 // where the legacy name stays (R 10-27): its reader, its compatibility test, the migration notes; and dated records kept verbatim
-const ROLE_WORDS_OK = new Set([SELF, "server/operators.ts", "test/protocol/identity-check.ts", "docs/operator/TRANSLATING-OLD-WORLDS.md", "docs/operator/SHOW-RUNBOOK.md", "docs/history/INCIDENTS.md", "docs/history/TEL0S_NOTES.md"]);
+const ROLE_WORDS_OK = new Set([SELF, "server/operators.ts", "test/protocol/identity-check.ts", "docs/operator/TRANSLATING-OLD-WORLDS.md", "docs/operator/LIVE-EVENT-RUNBOOK.md", "docs/history/INCIDENTS.md", "docs/history/TEL0S_NOTES.md"]);
 /** "file:line" for each role-word hit in the repo's text outside ROLE_WORDS_OK (frozen/ is history, never edited). */
 export function roleWordHits(root = ENGINE): string[] {
   const out: string[] = [];
@@ -160,9 +168,8 @@ export function measure(): Record<string, Record<string, number>> {
 
 const BASE = path.join(ENGINE, "test/gate/hygiene-baseline.json");
 
-/** Test-named files no SUITES row reaches (ungated.json lists the ones still out, each with its reason). */
+/** Test-named files no SUITES row reaches: each one is a red (gate it, move it to test/labs/, or delete it). */
 export const TEST_NAME = /(?:-test|-check|-probe|\.test|-bench|-mutants)\.(?:ts|mjs|js)$/;
-const UNGATED = path.join(ENGINE, "test/gate/ungated.json");
 const US_LIST = path.join(ENGINE, "test/gate/underscore-names.json");
 /** A tracked source file whose name has an underscore (vendored code and node_modules aside; Python keeps its own convention). */
 export const underscoreName = (f: string): boolean => /\.(?:js|mjs|ts)$/.test(f) && !/(?:^|\/)(?:vendor|node_modules)\//.test(f) && path.posix.basename(f).includes("_");
@@ -170,19 +177,55 @@ export function underscoreNames(): string[] {
   const r = Bun.spawnSync(["git", "ls-files", "-z", "--", "client", "server", "shared", "mcpl", "tools", "test", "services", "bench", "deploy", "scripting"], { cwd: ENGINE });
   return r.stdout.toString().split("\0").filter((f) => f && underscoreName(f)).sort();
 }
-export function ungatedTests(): string[] {
+/** The test-named files under `root` (the checkout; a scratch tree in H-rows) that no row of `suites` reaches. */
+export function ungatedTests(root = ENGINE, suites: [string, string, number][] = SUITES): string[] {
   const gated = new Set<string>();
-  for (const [, file] of SUITES) {
-    for (const f of localImports(suitePath(file))) gated.add(rel(f));
-    for (const a of file.split(" ").slice(1)) if (/\.(?:ts|mjs|js)$/.test(a)) for (const f of localImports(path.join(ENGINE, a))) gated.add(rel(f));   // a runner's file argument (bun-test.ts tools/x-test.ts)
+  for (const [, file] of suites) {
+    for (const f of localImports(path.resolve(root, "test", file.split(" ")[0]))) gated.add(relTo(root, f));
+    for (const a of file.split(" ").slice(1)) if (/\.(?:ts|mjs|js)$/.test(a)) for (const f of localImports(path.join(root, a))) gated.add(relTo(root, f));   // a runner's file argument (bun-test.ts tools/x-test.ts)
   }
-  const out: string[] = [];
-  const NOT_TESTS = new Set(["harness", "stubs", "fixtures", "labs", "node_modules"]);
-  const scan = (d: string): void => { for (const e of fs.readdirSync(path.join(ENGINE, d), { withFileTypes: true }))
-    if (e.isDirectory()) { if (d.startsWith("test") && !NOT_TESTS.has(e.name)) scan(`${d}/${e.name}`); }
-    else if (e.isFile() && TEST_NAME.test(e.name) && !gated.has(`${d}/${e.name}`)) out.push(`${d}/${e.name}`); };
-  for (const d of ["tools", "tools/water", "bench", "mcpl", "test"]) scan(d);
+  return testFilesUnder(root).filter((f) => !gated.has(f));
+}
+/** Every test-named file under `root`'s tools/, bench/, mcpl/ and test/, at any depth: not in node_modules, nor in a dot
+ *  folder (as walk: tools/protocol/.siblings holds other repos' checkouts; Rookery #375), nor in test/'s helper folders (harness, stubs, fixtures, labs: a test/ convention, so a tools/fixtures/x-test.ts is still found; review
+ *  #375 16). A symlink counts as what it points at: a linked test is a test, a linked folder is scanned, once (#375 17). */
+export function testFilesUnder(root: string): string[] {
+  const out: string[] = [], seen = new Set<string>();
+  const HELPERS = new Set(["harness", "stubs", "fixtures", "labs"]);
+  const scan = (d: string): void => { const at = path.join(root, d); if (!fs.existsSync(at)) return;
+    const real = fs.realpathSync(at); if (seen.has(real)) return; seen.add(real);   // a link back up the tree is scanned once
+    for (const e of fs.readdirSync(at, { withFileTypes: true })) {
+      const st = e.isSymbolicLink() ? (() => { try { return fs.statSync(path.join(at, e.name)); } catch { return null; } })() : e;   // a dangling link is nothing
+      if (st?.isDirectory()) { if (e.name !== "node_modules" && !e.name.startsWith(".") && !(d.split("/")[0] === "test" && HELPERS.has(e.name))) scan(`${d}/${e.name}`); }
+      else if (st?.isFile() && TEST_NAME.test(e.name)) out.push(`${d}/${e.name}`);
+    } };
+  for (const d of ["tools", "bench", "mcpl", "test"]) scan(d);
   return out.sort();
+}
+/** process.env without GIT_*: a git run from a hook (pre-commit sets GIT_DIR and GIT_INDEX_FILE) would otherwise act on the
+ *  hook's repository whatever its cwd, so a scratch repo's `git add` staged its files in the real index. */
+export const gitAt = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).filter(([k, v]) => !k.startsWith("GIT_") && v !== undefined)) as Record<string, string>;
+/** The files under `root`'s test/labs/ that `md` (LABS.md's text) does not name. Tracked files only (git ls-files), so a
+ *  lab's __pycache__, screenshots or an editor's dotfile is not an unlisted lab, and nothing is stat'ed (a dangling link
+ *  is listed like any file; bot #453 1, 16). A name counts whole and as written: `sky.ts` does not list `sky.t`, and
+ *  `a+b.py` is matched as itself (#453 17). */
+export function unlistedLabs(md: string, root = ENGINE): string[] {
+  const r = Bun.spawnSync(["git", "ls-files", "-z", "--", "test/labs"], { cwd: root, env: gitAt() });
+  if (r.exitCode !== 0) throw new Error(`git ls-files test/labs failed in ${root}: ${r.stderr.toString().trim()}`);
+  const esc = (f: string) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return r.stdout.toString().split("\0").filter(Boolean).filter((f) => !new RegExp(`(?<![\\w./+-])${esc(f)}(?![\\w+-]|[./]\\w)`).test(md)).sort();
+}
+/** `--write`: lowers the baseline at `at` to `now`, or refuses (and writes nothing) as writeRefusal says. */
+export function writeBaseline(now: Record<string, Record<string, number>>, at: string): string | null {
+  const base = fs.existsSync(at) ? JSON.parse(fs.readFileSync(at, "utf8")) : null;
+  const no = writeRefusal(now, base); if (no) return no;
+  fs.writeFileSync(at, JSON.stringify(now, null, 1) + "\n"); return null;
+}
+/** Why `--write` must not write `now` over `base` (null: a missing file), or null when it may. */
+export function writeRefusal(now: Record<string, Record<string, number>>, base: Record<string, Record<string, number>> | null): string | null {
+  if (!base) return `${rel(BASE)} is missing: --write only lowers a baseline (restore it from git)`;
+  const { over } = compare(now, base);
+  return over.length ? `--write would raise the baseline:\n  ${over.join("\n  ")}` : null;
 }
 export function compare(now: Record<string, Record<string, number>>, base: Record<string, Record<string, number>>) {
   const over: string[] = [], under: string[] = [];
@@ -198,7 +241,9 @@ if (import.meta.main) {
 
   // H1…: each rule catches the shape it names, and leaves the right way alone
   const bad: Record<string, string> = {
-    "bare-wait": "await new Promise((r) => setTimeout(r, 500)); await Bun.sleep(20); await sleep(100); await page.waitForTimeout(50);",
+    // Browser probes often write a sleep as (z) => setTimeout(z, …). The rule missed those (39 in shiplist-probe on main, 11-30).
+    // drawnFor and __drawnFor wait a fixed time on the page's drawn clock, so they count as fixed waits too.
+    "bare-wait": "await new Promise((r) => setTimeout(r, 500)); await new Promise((z) => setTimeout(z, 50)); await Bun.sleep(20); await sleep(100); await page.waitForTimeout(50); await drawnFor(500); await __drawnFor(500);",
     "own-until": "async function until(fn) {}  const waitFor = async (e) => {};",
     "url-path": 'const d = new URL("../fixtures/", import.meta.url).pathname;',
     "shell-interp": 'Bun.spawnSync(["sh", "-c", `git archive ${c} | tar -x -C ${d}`]);',
@@ -215,9 +260,11 @@ if (import.meta.main) {
     // split, like chrome-flags: the whole import in this file would make suites.ts read hygiene as a browser suite
     "playwright": 'import { chromium } from "play' + 'wright"; const { chromium: c2 } = await import("playwright-core");',
     "posix-mode": 'check("W10 private", (statSync(f).mode & 0o777) === 0o600);\nok(st.mode == 0o644, "D9");',
+    // the second is the tempting non-fix: windowsHide on a child with no console hides nothing
+    "console-less": 'spawn(bun, [f], { detached: true, stdio: "ignore" });\nspawn(bun, [f], { detached: true, windowsHide: true });\nBun.spawn([bun, f], {\n  "detached": true,\n});',
   };
-  const want: Record<string, number> = { "bare-wait": 4, "own-until": 2, "url-path": 1, "shell-interp": 1, "raw-symlink": 1, "colon-list": 1, "version-regex": 1, "slash-path": 3, "chrome-flags": 2, "lab-clock": 3, "redaction-parse": 2, "playwright": 2, "agent-url": 3, "own-ok": 2, "posix-mode": 2 };
-  const good = 'const ALLOWED = ["mcpl/agent.ts"]; ALLOWED.includes(slashed(f));\nb.onLoad({ filter: new RegExp(pathEnd(m.file)) }, f);\n(/\\/client\\/lib\\/x\\.js$/.test(a.importer.replace(/\\\\/g, "/")));\nS.mode("W10 private", f, 0o600);\nok(WIN ? isFile : st.mode === 0o600);\nok(process.platform === "win32" || m === 0o600);\nawait until("the crate rests", () => crate.rest); await pause("the 2 s refractory window", 2000); const d = fileURLToPath(new URL("../f/", import.meta.url)); Bun.spawnSync(["sh", "-c", \'git archive "$1"\', "sh", c]); linkInto(t, at); if (/[\\\\/]tools[\\\\/]/.test(p)) walk(p); const poll = (p) => post("/native/poll", p); const r = pathList(process.env.PROTOCOL_WORLDS); ok(translatorVersion(TRANSLATOR) >= 14); Bun.spawn([CHROME, ...chromeArgs({ port, profile }), url]); const n = rows.filter((r) => /chrom(e|ium).*--headless/.test(r)); // a --headless Chrome clock.advance(100); pin(LAB_EPOCH); const t = pinned(); if (process.env.PROTOCOL_NOW === "1") unpinned(f); const { ok, done } = suite("x"); let pass = rows.length; new WorldAgent({ name: "a", url: noWorldUrl() }); new WorldAgent({ url, name }); new WorldAgent(opts); const red = redactionsIn(E); const body = redactedBodies(E, red); const values = Object.values(body);';
+  const want: Record<string, number> = { "bare-wait": 7, "own-until": 2, "url-path": 1, "shell-interp": 1, "raw-symlink": 1, "colon-list": 1, "version-regex": 1, "slash-path": 3, "chrome-flags": 2, "lab-clock": 3, "redaction-parse": 2, "playwright": 2, "agent-url": 3, "own-ok": 2, "posix-mode": 2, "console-less": 3 };
+  const good = 'await untilDrawn("the pose", posed, 8000);\nconst ALLOWED = ["mcpl/agent.ts"]; ALLOWED.includes(slashed(f));\nb.onLoad({ filter: new RegExp(pathEnd(m.file)) }, f);\n(/\\/client\\/lib\\/x\\.js$/.test(a.importer.replace(/\\\\/g, "/")));\nS.mode("W10 private", f, 0o600);\nok(WIN ? isFile : st.mode === 0o600);\nok(process.platform === "win32" || m === 0o600);\nawait until("the crate rests", () => crate.rest); await pause("the 2 s refractory window", 2000); const d = fileURLToPath(new URL("../f/", import.meta.url)); Bun.spawnSync(["sh", "-c", \'git archive "$1"\', "sh", c]); linkInto(t, at); if (/[\\\\/]tools[\\\\/]/.test(p)) walk(p); const poll = (p) => post("/native/poll", p); const r = pathList(process.env.PROTOCOL_WORLDS); ok(translatorVersion(TRANSLATOR) >= 14); Bun.spawn([CHROME, ...chromeArgs({ port, profile }), url]); const n = rows.filter((r) => /chrom(e|ium).*--headless/.test(r)); // a --headless Chrome clock.advance(100); pin(LAB_EPOCH); const t = pinned(); if (process.env.PROTOCOL_NOW === "1") unpinned(f); const { ok, done } = suite("x"); let pass = rows.length; new WorldAgent({ name: "a", url: noWorldUrl() }); new WorldAgent({ url, name }); new WorldAgent(opts); const red = redactionsIn(E); const body = redactedBodies(E, red); const values = Object.values(body);\nspawn(bun, [f], { detached: process.platform !== "win32", windowsHide: true }); spawn(bun, [f], { detached: !win });\nspawn(bun, [leaf], { detached: true });   // win32 too: a leaf, it starts nothing\nif (!WIN) spawn(bun, [f], { detached: true });';
   let i = 1;
   for (const k of Object.keys(RULES)) check(`H${i++} ${k}: caught in its known-bad form (${want[k]}), and not in the right way`, (scan(bad[k])[k] ?? 0) === want[k] && !(scan(good)[k] ?? 0), { bad: scan(bad[k]), good: scan(good) });
   // own-until has one false friend in the tree ('const poll = (p: any) => post(...)', native-login-test): a request, not a
@@ -232,6 +279,20 @@ if (import.meta.main) {
   { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-677-")); fs.mkdirSync(path.join(tmp, ".github")); for (const f of ["a.json", "b.yml", "c.png", ".github/d.yml"]) fs.writeFileSync(path.join(tmp, f), '{"who": "WORLD_ADMIN"}\n');
     const hits = roleWordHits(tmp); fs.rmSync(tmp, { recursive: true, force: true });   // hits come in the filesystem's order (ext4 isn't sorted)
     check(`H${i++} role-words: a .json, a .yml and a .github/ file saying WORLD_ADMIN are found by the tree scan (a binary kind is not)`, JSON.stringify([...hits].sort()) === '[".github/d.yml:1","a.json:1","b.yml:1"]', hits); }
+  // every lab is on LABS.md's list (a lab is a manual check someone has to know to run; CONTRIBUTING.md promises the listing)
+  // the list's reader, in a scratch repo: a tracked unlisted lab is found, at any depth; whole names (`sky.t` is not listed
+  // by `sky.ts`); a name with a `+` is matched as written; a tracked dangling link is read like any file (listed here,
+  // so not named), and nothing untracked (a __pycache__, an editor's dotfile) is a lab (#453 1, 16, 17)
+  { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-labs-")); const g = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: tmp, env: gitAt() });
+    g("init", "-q"); fs.mkdirSync(path.join(tmp, "test/labs/deep/__pycache__"), { recursive: true });
+    for (const f of ["a+b.py", "sky.t", "listed.ts", "deep/sub.lab.mjs", "deep/__pycache__/x.pyc", ".x.swp"]) fs.writeFileSync(path.join(tmp, "test/labs", f), "");
+    const link = (() => { try { fs.symlinkSync("gone.ts", path.join(tmp, "test/labs/dangling.ts")); return ["test/labs/dangling.ts"]; } catch { return []; } })();   // a tracked dangling link, where the host makes links
+    g("add", "test/labs/a+b.py", "test/labs/sky.t", "test/labs/listed.ts", "test/labs/deep/sub.lab.mjs", ...link);
+    let got: string[] | string; try { got = unlistedLabs("`test/labs/a+b.py`, `test/labs/dangling.ts` and `test/labs/listed.ts`. Also test/labs/sky.ts.", tmp); } catch (e) { got = String(e); }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    check(`H${i++} labs: the list's reader names a tracked unlisted lab at any depth and by its whole name, and nothing untracked`, JSON.stringify(got) === '["test/labs/deep/sub.lab.mjs","test/labs/sky.t"]', got); }
+  { const unlisted = unlistedLabs(fs.readFileSync(path.join(ENGINE, "docs/contributing/LABS.md"), "utf8"));
+    check(`H${i++} labs: every file in test/labs/ (any depth) is named in docs/contributing/LABS.md`, unlisted.length === 0, unlisted.join("\n      ")); }
   const wordHits = roleWordHits();
   check(`H${i++} role-words: no file outside the legacy reader, its test and the migration notes says WORLD_ADMIN, world admin or world operator`, wordHits.length === 0, wordHits.join("\n      "));
   // mcpl state (10-29): a test that spawns the mcpl server names MCPL_STATE, or it writes the repository's state file
@@ -239,13 +300,20 @@ if (import.meta.main) {
   const mcplHits = mcplStatelessHits();
   check(`H${i++} mcpl-state: no test spawns the mcpl server without MCPL_STATE`, mcplHits.length === 0, mcplHits.join("\n      "));
 
-  // every test is in the gate or gone (R 10-29): a test-named file no suite reaches is listed in ungated.json with its reason
-  const listed: Record<string, string> = fs.existsSync(UNGATED) ? JSON.parse(fs.readFileSync(UNGATED, "utf8")) : {};
+  // every test is in the gate, in test/labs/, or gone (R 10-29; nissa 12-02: no middle drawer): no list of exceptions
   const out = ungatedTests();
-  const unlisted = out.filter((f) => !listed[f]?.trim());
-  check(`H${i++} ungated: every test-named file runs in the gate, or ungated.json says in one line why not`, unlisted.length === 0, unlisted.join("\n      "));
-  const stale = Object.keys(listed).filter((f) => !out.includes(f));
-  check(`H${i++} ungated: ungated.json names only files that exist and are still out of the gate (a gated or deleted one comes off)`, stale.length === 0, stale.join("\n      "));
+  check(`H${i++} ungated: every test-named file runs in the gate (a manual check lives in test/labs/; anything else is deleted)`, out.length === 0, out.join("\n      "));
+  // the scan reaches every depth of tools/, bench/ and mcpl/, not only test/ (G4-101): a planted test in a subfolder is found
+  { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-101-"));
+    for (const f of ["tools/assets/a-test.ts", "tools/water/b-check.ts", "mcpl/vectors/deep/c-probe.ts", "bench/seatlab/d-bench.ts", "test/x/e-test.ts", "mcpl/node_modules/p/f-test.ts", "test/harness/g-test.ts", "tools/h.ts",
+      "tools/assets/fixtures/i-test.ts", "mcpl/labs/j-check.ts", "elsewhere/k-test.ts", "elsewhere/sub/l-test.ts", "tools/protocol/.siblings/mcpl-core-ts/n-test.ts"]) { fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true }); fs.writeFileSync(path.join(tmp, f), ""); }
+    // links (review #375 17): a linked test file, a linked folder of tests, and a link back up the tree (scanned once, no loop)
+    linkInto(path.join(tmp, "elsewhere/k-test.ts"), path.join(tmp, "tools/assets/m-test.ts")); linkInto(path.join(tmp, "elsewhere/sub"), path.join(tmp, "bench/linked")); linkInto(path.join(tmp, "tools"), path.join(tmp, "tools/assets/up"));
+    const got = testFilesUnder(tmp), viaUngated = ungatedTests(tmp, []); fs.rmSync(tmp, { recursive: true, force: true });
+    const want = ["bench/linked/l-test.ts", "bench/seatlab/d-bench.ts", "mcpl/labs/j-check.ts", "mcpl/vectors/deep/c-probe.ts", "test/x/e-test.ts", "tools/assets/a-test.ts", "tools/assets/fixtures/i-test.ts", "tools/assets/m-test.ts", "tools/water/b-check.ts"];
+    check(`H${i++} ungated: the scan finds a test-named file at any depth of tools/, bench/, mcpl/ and test/, once each, through links too (not node_modules, nor a dot folder such as a sibling checkout in tools/protocol/.siblings, nor test/'s helper folders: a tools/fixtures test is found)`, JSON.stringify(got) === JSON.stringify(want), got);
+    // …and the gate's ungated list is that scan (less what the rows reach): the row above can't stay green over a shallower list (review #375 26)
+    check(`H${i++} ungated: ungatedTests reads that scan (a scratch tree with no rows: every planted test is ungated)`, JSON.stringify(viaUngated) === JSON.stringify(want), viaUngated); }
   console.log(`[hygiene] tests still out of the gate: ${out.length}`);
 
   // underscore-names: new files are lowercase-hyphen (CONTRIBUTING); underscore-names.json is today's exceptions, and it only shrinks
@@ -269,13 +337,25 @@ if (import.meta.main) {
   const bodyHits = wholeBodyHits();
   check(`H${i++} whole-body: server/ reads no request body whole (${bodyHits.length ? "found" : "none"})`, bodyHits.length === 0 && fs.existsSync(path.join(ENGINE, "server/request-body.ts")), bodyHits.join("\n      "));
 
+  // --write only lowers (G2-086): an emptied or missing baseline is no licence to write today's debt in as the new floor
+  { const R = writeRefusal, debt = { "a.ts": { "bare-wait": 2 } };
+    const got = { emptied: R(debt, {}), missing: R(debt, null), lower: R({ "a.ts": { "bare-wait": 1 } }, debt), raise: R(debt, { "a.ts": { "bare-wait": 1 } }), clean: R({}, null) };
+    check(`H${i++} --write refuses to raise the baseline, also from an emptied {} one or a missing file; a lowering writes`, !!got.emptied && !!got.missing && got.lower === null && !!got.raise && !!got.clean, got);
+    // …and --write's own path keeps to it (review #375 26): on a scratch baseline, missing and emptied are refused and left as
+    // they were, a lowering is written
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-086-")), at = path.join(tmp, "base.json"), W = writeBaseline;
+    const missing = W(debt, at), missingStays = !fs.existsSync(at);
+    fs.writeFileSync(at, "{}\n"); const emptied = W(debt, at), emptiedStays = fs.readFileSync(at, "utf8") === "{}\n";
+    fs.writeFileSync(at, JSON.stringify(debt)); const lower = W({ "a.ts": { "bare-wait": 1 } }, at), lowered = JSON.parse(fs.readFileSync(at, "utf8"))["a.ts"]?.["bare-wait"];
+    fs.rmSync(tmp, { recursive: true, force: true });
+    const w = { missing: !!missing, missingStays, emptied: !!emptied, emptiedStays, lower, lowered };
+    check(`H${i++} --write: a missing or emptied baseline file is refused and left alone; a lowering is written`, w.missing && w.missingStays && w.emptied && w.emptiedStays && w.lower === null && w.lowered === 1, w); }
   // then the gate's code against the baseline (may only go down: --write refuses a raise; a hand-edited raise is review's to catch)
   const now = measure();
-  const base = fs.existsSync(BASE) ? JSON.parse(fs.readFileSync(BASE, "utf8")) : {};
   if (process.argv.includes("--write")) {
-    const { over } = compare(now, base);
-    if (Object.keys(base).length && over.length) { console.log(`refused: --write would raise the baseline:\n  ${over.join("\n  ")}`); process.exit(1); }
-    fs.writeFileSync(BASE, JSON.stringify(now, null, 1) + "\n"); console.log(`wrote ${rel(BASE)}`);
+    const no = writeBaseline(now, BASE);
+    if (no) { console.log(`refused: ${no}`); process.exit(1); }
+    console.log(`wrote ${rel(BASE)}`);
   }
   const { over, under } = compare(now, JSON.parse(fs.existsSync(BASE) ? fs.readFileSync(BASE, "utf8") : "{}"));
   check(`H${i++} no file is over its baseline (new debt of a known class can't land)`, over.length === 0, over.join("\n      "));

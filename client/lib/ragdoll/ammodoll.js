@@ -1,22 +1,3 @@
-// ammodoll — the Bullet (ammo.js) body engine, ported from socketteer/ragdoll-physics. Same interface as the verlet
-// Ragdoll: the engine contract is BodyEngineBase (bodyengine.js); measurement and the snapshot format are
-// rigmeasure.js's.
-//
-// The source's joint tables, finger springs, tendons and grab tuning were derived in Blender, whose rigid-body
-// engine is Bullet, so the numbers transfer, re-tuned where ammodoll-tuning.js says (its knee flexes 123°, the source's 145°). The rig does not: it is measured from the live VRM skeleton
-// at construction (box sizes from bone lengths or mesh extents, masses from Dempster fractions), and every joint
-// frame is built on an anatomical basis (Y along the bone = twist, X the flexion axis from the rig's own
-// forward/up; never VRM node axes, which sit near-identity at rest).
-//
-// Structure: a three-body trunk (pelvis, spine, chest); rest-aligned bodies (identity at rest, so limits mean
-// "from rest", with joint origins mapped through the live transforms); every joint widened to contain the pose it
-// was born in (a seeded handover only BUILD_WIDEN past the table), or the solver annihilates the difference on frame one. Fingers are spring bodies (proximal and
-// intermediate only) with weak tendon springs between neighbours; the grab is a point constraint with a hard
-// impulse clamp. This ammo build binds no rotational motors, so limpness is damping and limit ERP.
-//
-// Every Ammo object this instance creates is tracked and destroyed in dispose(); per-frame math reuses module-level
-// temporaries. Tuning measurements: docs/research/ammodoll-tuning.md.
-
 import { THREE } from '../core.js';
 import { heightAt, waterField } from '../terrain.js';
 import { surfaceOffset } from '../../../shared/waves.js';
@@ -42,23 +23,19 @@ function boxesInertia(boxes, mass) {
   let vol = 0;
   for (const b of boxes) vol += 8 * b.he.x * b.he.y * b.he.z;
   if (!(vol > 0)) return { x: 0, y: 0, z: 0 };
-  // accumulate the full 3x3, symmetric
   let xx = 0, yy = 0, zz = 0;
   const m3 = new THREE.Matrix3();
   for (const b of boxes) {
     const m = mass * (8 * b.he.x * b.he.y * b.he.z) / vol;
     const x = 2 * b.he.x, y = 2 * b.he.y, z = 2 * b.he.z;
-    // principal moments in the BOX's own frame
     const ix = m / 12 * (y * y + z * z);
     const iy = m / 12 * (x * x + z * z);
     const iz = m / 12 * (x * x + y * y);
-    // rotate: I' = R diag(i) R^T  (only the diagonal of I' is kept, below)
     m3.setFromMatrix4(_m4.makeRotationFromQuaternion(b.q));
     const e = m3.elements;   // column-major: e[0..2] = col0
     xx += ix * e[0] * e[0] + iy * e[3] * e[3] + iz * e[6] * e[6];
     yy += ix * e[1] * e[1] + iy * e[4] * e[4] + iz * e[7] * e[7];
     zz += ix * e[2] * e[2] + iy * e[5] * e[5] + iz * e[8] * e[8];
-    // parallel axis, to the body origin
     const t = b.t;
     xx += m * (t.y * t.y + t.z * t.z);
     yy += m * (t.x * t.x + t.z * t.z);
@@ -91,7 +68,6 @@ function frameQuat(dir, out = new THREE.Quaternion()) {
   return out.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
 }
 
-/** Shortest arc with the antiparallel case answered deterministically. */
 const _sa1 = new THREE.Vector3(); const _sa2 = new THREE.Vector3(); const _sa3 = new THREE.Vector3();
 function shortestArc(from, to, out = new THREE.Quaternion()) {
   const f = _sa1.copy(from).normalize();
@@ -108,23 +84,27 @@ function shortestArc(from, to, out = new THREE.Quaternion()) {
   return out.normalize();
 }
 
-const _wv = [0, 0, 0], _wf = [0, 0, 0], _wc = [0, 0, 0];   // water scratch (_water)
+const _wv = [0, 0, 0], _wf = [0, 0, 0], _wc = [0, 0, 0];
 
 export class AmmoRagdoll extends BodyEngineBase {
   constructor(avatar, lean = null, rest = null, seedVel = null) {
-    super(avatar);                  // lifecycle fields — see bodyengine.js
+    super(avatar);
     if (!AMMO) throw new Error('ammodoll: wasm not ready — ensureAmmo() first');
-    this.pins = new Map();          // joint -> THREE.Vector3 (world) — bodydrag reads this
-    this._pinCons = new Map();      // joint -> { con, body }
+    try { this._build(avatar, lean, rest, seedVel); } catch (e) { this.dispose(); throw e; }
+  }
+
+  /** The constructor's body: the world, the bodies, the joints, the dressing, the drive table. */
+  _build(avatar, lean, rest, seedVel) {
+    this.pins = new Map();
+    this._pinCons = new Map();
     this.maxW = Infinity;
-    this._refs = [];                // every wasm object we own, freed in dispose()
+    this._refs = [];
     const keep = (o) => { this._refs.push(o); return o; };
 
     const h = avatar.vrm.humanoid;
     avatar.root.updateMatrixWorld(true);
     const node = (j) => h?.getNormalizedBoneNode?.(j) ?? null;
 
-    // ---- live capture + neutral rest -------------------------------------
     const wanted = new Set(CORE_SEGMENTS.flat());
     for (const e of EXTRA_SEGMENTS) { wanted.add(e.a); wanted.add(e.b); }
     for (const side of ['left', 'right']) {
@@ -162,8 +142,6 @@ export class AmmoRagdoll extends BodyEngineBase {
     for (const [j, v] of Object.entries(restSrc)) {
       restP[j] = v.clone ? v.clone() : new THREE.Vector3(v.x, v.y, v.z);
     }
-    // rest covers only what the caller sampled (usually the core joints); hands, feet and fingers fill from the
-    // avatar's neutral pose, or from the live skeleton
     const restExtra = avatar.restBonePositions?.([...wanted]) ?? null;
     for (const j of wanted) {
       if (restP[j]) continue;
@@ -178,8 +156,7 @@ export class AmmoRagdoll extends BodyEngineBase {
     }
     this.restP = restP;
 
-    // ---- rig frame + scale --------------------------------------------------
-    this.rig = rigFrameOf(restP);   // rigmeasure.js
+    this.rig = rigFrameOf(restP);
     const rigUp = this.rig.up, rigLat = this.rig.lateral, rigFwd = this.rig.forward;
     // VRM binds a T-pose with the palms down and rest here is the bind pose, so the palm normal is the rig's down
     const palmN = rigUp.clone().negate();
@@ -189,12 +166,11 @@ export class AmmoRagdoll extends BodyEngineBase {
       const d = v.dot(rigUp);
       hiUp = Math.max(hiUp, d); loUp = Math.min(loUp, d);
     }
-    const H = Math.min(2.5, Math.max(0.4, (hiUp - loUp) * 1.12));   // + skull/sole
+    const H = Math.min(2.5, Math.max(0.4, (hiUp - loUp) * 1.12));
     this.height = H;
     const massScale = BODY_KG * (H / REAL_H) ** 3;
     const span = restP.leftUpperArm && restP.rightUpperArm
       ? restP.leftUpperArm.distanceTo(restP.rightUpperArm) : H * 0.3;
-    // trunk half-width: the wider of the shoulder span and the source's proxy proportion (an undersized trunk is floppy)
     const torsoR = Math.max(0.05, span * 0.22, H * 0.055);
 
     // ---- extrapolate missing tips so hands/feet can be bodies: a VRM without finger or toe bones still has a hand
@@ -216,7 +192,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       }
     }
 
-    // ---- the physics world -------------------------------------------------
     const cfg = keep(new AMMO.btDefaultCollisionConfiguration());
     const dispatcher = keep(new AMMO.btCollisionDispatcher(cfg));
     const broadphase = keep(new AMMO.btDbvtBroadphase());
@@ -225,13 +200,13 @@ export class AmmoRagdoll extends BodyEngineBase {
     _bv1.setValue(0, -9.81, 0);
     this.world.setGravity(_bv1);
     const info = this.world.getSolverInfo();
-    info.set_m_numIterations(30);                       // source: 30, not stock 4
+    info.set_m_numIterations(30);
     info.set_m_splitImpulse(true);
     info.set_m_splitImpulsePenetrationThreshold(-0.02);
 
     this._statics = [];
     const addStatic = (halfX, halfY, halfZ, pos, quat, friction) =>
-      addStaticShape(keep(new AMMO.btBoxShape(new AMMO.btVector3(halfX, halfY, halfZ))), pos, quat, friction);
+      addStaticShape(keep(new AMMO.btBoxShape(keep(new AMMO.btVector3(halfX, halfY, halfZ)))), pos, quat, friction);
     const addStaticShape = (shape, pos, quat, friction) => {
       _bt1.setIdentity();
       _bv1.setValue(pos.x, pos.y, pos.z); _bt1.setOrigin(_bv1);
@@ -249,9 +224,6 @@ export class AmmoRagdoll extends BodyEngineBase {
     };
     const hips = live.hips ?? avatar.root.position;
     this.groundY = heightAt(hips.x, hips.z);
-    // Terrain-following ground: box tiles at the field's own heights on a grid around the fall (a flat world keeps
-    // the one-cuboid fast path), plus a wide apron at the lowest sampled height for a long tumble. TILE bounds the
-    // stair-step error: 0.75m keeps a 40% grade within 15cm.
     {
       const GROUND_R = 12, TILE = 0.75;
       const tiles = [];
@@ -274,7 +246,6 @@ export class AmmoRagdoll extends BodyEngineBase {
         }
       }
     }
-    // the boxes near the fall (nearColliders), placed as colliders.js places them
     for (const [, c] of nearColliders(hips.x, hips.z, 8)) {
       const obj = c.obj;
       if (!obj || c.interior || !c.box) continue;
@@ -290,9 +261,6 @@ export class AmmoRagdoll extends BodyEngineBase {
         centre, obj.quaternion ?? null, 0.8,
       );
     }
-    // Interiors: their real triangles (a box would seal the room solid), one static mesh per thing, bounded by
-    // INTERIOR_MAX_TRIS across them all. Too many within reach: only those within INTERIOR_NEAR; still too many: a
-    // floor slab under the body (no walls, but never no floor).
     let budget = INTERIOR_MAX_TRIS;
     this.interiorFallback = null;
     for (const [id, c] of nearColliders(hips.x, hips.z, 8)) {
@@ -320,7 +288,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       addStaticShape(keep(new AMMO.btBvhTriangleMeshShape(mesh, true, true)), { x: 0, y: 0, z: 0 }, null, 0.8);
     }
 
-    // ---- torso: three trunk bodies (below); one rigid body only if none builds
     const upperOf = (m) => m.chest ?? m.neck ?? m.spine ?? m.head;
     const restUpper = upperOf(restP), liveUpper = upperOf(live);
     if (!restUpper || !liveUpper || !restP.hips || !live.hips) {
@@ -332,7 +299,6 @@ export class AmmoRagdoll extends BodyEngineBase {
     const restTorsoMid = restP.hips.clone().add(topOf(restP)).multiplyScalar(0.5);
     const liveTorsoMid = live.hips.clone().add(topOf(live)).multiplyScalar(0.5);
 
-    // ---- rest-aligned orientation down the chain ---------------------------
     const SEGKEYS = CORE_SEGMENTS.map((s) => s.join('|'));
     const parentSegOf = new Map();
     for (const J of CORE_JOINTS) {
@@ -356,20 +322,18 @@ export class AmmoRagdoll extends BodyEngineBase {
       return q;
     };
 
-    // ---- bodies: each a compound of boxes. Box half-width is rigdef.py's skeleton-only fallback (0.16 × bone
-    // length); the trunk's comes from the shoulder span (torsoR), not its bones.
-    this.segs = new Map();          // segKey -> seg
-    this._bodies = [];              // every dynamic body, build order
-    this._cores = [];               // non-finger bodies (settle metrics)
-    this._waterR = new Map();       // core body -> its extent either side of its centre (floating)
+    this.segs = new Map();
+    this._bodies = [];
+    this._cores = [];
+    this._waterR = new Map();
     this._massOf = new Map();       // body -> mass (Bullet only hands back 1/m)
-    const bodyIndex = new Map();    // body -> filter bit index (core only)
+    const bodyIndex = new Map();
 
-    this._vol = [];                 // debug: the boxes, body-local, per body
+    this._vol = [];
     const mkBody = (mass, originLive, orient, boxes, isFinger) => {
       const compound = keep(new AMMO.btCompoundShape());
       for (const bx of boxes) {
-        const shape = keep(new AMMO.btBoxShape(new AMMO.btVector3(bx.he.x, bx.he.y, bx.he.z)));
+        const shape = keep(new AMMO.btBoxShape(keep(new AMMO.btVector3(bx.he.x, bx.he.y, bx.he.z))));
         _bt1.setIdentity();
         _bv1.setValue(bx.t.x, bx.t.y, bx.t.z); _bt1.setOrigin(_bv1);
         _bq1.setValue(bx.q.x, bx.q.y, bx.q.z, bx.q.w); _bt1.setRotation(_bq1);
@@ -385,29 +349,25 @@ export class AmmoRagdoll extends BodyEngineBase {
       const rb = keep(new AMMO.btRigidBody(ci));
       rb.setDamping(isFinger ? LIN_DAMP_FINGER : LIN_DAMP, isFinger ? ANG_DAMP_FINGER : ANG_DAMP);
       rb.setFriction(FRICTION);
-      rb.setRollingFriction(0.05);   // a light foot box landing on a corner would wobble forever; statics carry it too
+      rb.setRollingFriction(0.05);
       rb.setRestitution(RESTITUTION);
-      // sleep once converged (per island, so the doll settles together); every pin, impulse or seed wakes it
       rb.setSleepingThresholds(0.02, 0.05);
       rb.setActivationState(ACTIVE_TAG);
       this._bodies.push(rb);
       this._massOf.set(rb, mass);
       if (!isFinger) {
         this._cores.push(rb);
-        // the part's reach either side of its centre, for how much of it is under water (_water)
         let r = 0.04;
         for (const bx of boxes) r = Math.max(r, Math.hypot(bx.t.x, bx.t.y, bx.t.z) + Math.hypot(bx.he.x, bx.he.y, bx.he.z) * 0.6);
         this._waterR.set(rb, r);
       }
-      this._vol.push({   // the debug overlay's volumes()
+      this._vol.push({
         body: rb,
         boxes: boxes.map((bx) => ({ he: bx.he.clone(), t: bx.t.clone(), q: bx.q.clone() })),
       });
       return rb;
     };
 
-    // a box spanning ra→rb in rest coordinates, local to a body whose rest origin is `origin`. minLen: a limb's
-    // 0.04 floor; hair passes its own (over-long bars make a lock a stick).
     const boxFor = (origin, ra, rb2, halfW, halfD = halfW, minLen = 0.04) => {
       const dir = rb2.clone().sub(ra);
       const len = Math.max(dir.length(), minLen);
@@ -416,9 +376,7 @@ export class AmmoRagdoll extends BodyEngineBase {
     };
     const limbW = (ra, rb2) => Math.max(0.02, ra.distanceTo(rb2) * 0.16);
 
-    // the trunk is three bodies (pelvis, spine, chest) jointed by the source's spine and chest limits, so the doll
-    // folds at the waist and the arms load a chest, not a half-mass slab
-    const segMeta = new Map();      // segKey -> { body, restOrigin }
+    const segMeta = new Map();
     const TRUNK = [
       ['hips|spine', 'pelvis'], ['spine|chest', 'spineSeg'], ['chest|neck', 'chestSeg'],
     ];
@@ -443,7 +401,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       if (nextBit <= BODY_BITS) bodyIndex.set(body, nextBit++);
       trunkBuilt++;
     }
-    // Degenerate trunk (a rig with no spine/chest bones): one body, as before.
     if (!trunkBuilt) {
       const body = mkBody(MASS_FRAC.torso * massScale, liveTorsoMid, torsoQ,
         [boxFor(restTorsoMid, restP.hips, restUpper, torsoR, torsoR * TRUNK_DEPTH)], false);
@@ -457,10 +414,8 @@ export class AmmoRagdoll extends BodyEngineBase {
       });
       if (nextBit <= BODY_BITS) bodyIndex.set(body, nextBit++);
     }
-    // the trunk body other code asks for by name: what the arms and head hang off
     this.torsoBody = (segMeta.get('chest|neck') ?? segMeta.get('hips|spine'))?.body ?? null;
 
-    // limb + head + hand/foot bodies
     const partOf = (key) => {
       if (key === 'neck|head') return 'head';
       if (/UpperArm\|/.test(key)) return 'upperArm';
@@ -486,7 +441,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       const restMid = ra.clone().add(rb2).multiplyScalar(0.5);
       const liveMid = live[a].clone().add(live[b2]).multiplyScalar(0.5);
       const qB = quatOf(key);
-      // the head is a skull, not a stick: widen toward the trunk's scale
       const w = part === 'head' ? Math.max(limbW(ra, rb2), torsoR * 0.55)
         : part === 'foot' ? Math.max(limbW(ra, rb2), 0.03)
           : limbW(ra, rb2);
@@ -522,7 +476,7 @@ export class AmmoRagdoll extends BodyEngineBase {
       const segList = [...this.segs.values()];
       const adjacent = (x, y) => x.body === y.body
         || x.a === y.a || x.a === y.b || x.b === y.a || x.b === y.b;
-      const excluded = new Map();   // body -> Set(body)
+      const excluded = new Map();
       const exclude = (x, y) => {
         if (!excluded.has(x)) excluded.set(x, new Set());
         if (!excluded.has(y)) excluded.set(y, new Set());
@@ -533,19 +487,16 @@ export class AmmoRagdoll extends BodyEngineBase {
           const A2 = segList[i], B2 = segList[j2];
           if (A2.body === B2.body) continue;
           if (adjacent(A2, B2)) { exclude(A2.body, B2.body); continue; }
-          // deep at rest pumps contact energy every frame; grazing is fine
           if (segDistance(A2.restA, A2.restB, B2.restA, B2.restB) < (A2.r + B2.r) * 1.05) {
             exclude(A2.body, B2.body);
           }
         }
       }
-      // a hand rides its forearm's bit, a foot its calf's: sixteen core bodies don't fit twelve bits (see G_FINGER)
       for (const seg of this.segs.values()) {
         if (!/^(left|right)(Hand|Foot)\|/.test(seg.key ?? '')) continue;
         const parent = [...this.segs.values()].find((s) => s !== seg && s.b === seg.a);
         if (parent && bodyIndex.has(parent.body)) bodyIndex.set(seg.body, bodyIndex.get(parent.body));
       }
-      // a shared bit excludes if any of its bodies does, or the thigh's mask re-adds the calf's bit via the foot
       const bitBodies = new Map();
       for (const [body, bit] of bodyIndex) {
         if (!bitBodies.has(bit)) bitBodies.set(bit, []);
@@ -567,17 +518,14 @@ export class AmmoRagdoll extends BodyEngineBase {
         }
         this.world.addRigidBody(body, group, mask);
       }
-      // any core body past the bit budget joins ground-only (none today)
       for (const body of this._cores) {
         if (!bodyIndex.has(body)) this.world.addRigidBody(body, G_FINGER, G_STATIC);
       }
     }
 
-    // ---- joint frames: Y = rest bone direction (twist), X = swing from the rig's own reference, Z = X×Y. Origin
-    // through the live transforms (zero position error at build), basis from rest (limits mean "from rest").
     this._constraints = [];
     this._springs = [];
-    this.jointMeta = [];            // { name, spec, axisX/Y/Z world-at-rest, lo, hi }
+    this.jointMeta = [];
     this.skipped = [];
 
     const towardPinky = (side) => {
@@ -606,17 +554,15 @@ export class AmmoRagdoll extends BodyEngineBase {
     const addJoint = ({ name, parentBody, childBody, parentRestOrigin, childRestOrigin,
       restAt, liveAt, boneDir, spec, side, spring }) => {
       const S = JOINT_SPECS[spec];
-      // X: primary swing axis
       let x = new THREE.Vector3().crossVectors(boneDir, refVec(S.ref, side));
       if (x.lengthSq() < 1e-6) x.crossVectors(boneDir, rigLat);
       if (x.lengthSq() < 1e-6) x.copy(rigLat);
       x.normalize();
       const y = boneDir.clone().normalize();
       const z = new THREE.Vector3().crossVectors(x, y).normalize();
-      x.crossVectors(y, z).normalize();               // re-orthogonalise
+      x.crossVectors(y, z).normalize();
       const basis = new THREE.Quaternion().setFromRotationMatrix(_m4.makeBasis(x, y, z));
 
-      // signed X range: which way does +X rotation move the child's tip?
       let xlo, xhi;
       if (S.flex != null) {
         const move = new THREE.Vector3().crossVectors(x, boneDir);
@@ -637,13 +583,9 @@ export class AmmoRagdoll extends BodyEngineBase {
       const relF = basis.clone().invert().multiply(rel).multiply(basis);
       const eul = new THREE.Euler().setFromQuaternion(relF, 'XYZ');
       const born = [eul.x, eul.y, eul.z];
-      // A seeded body is a handover, and every drag release builds a new doll, so widening to its pose would
-      // ratchet the limits outward: on a handover the widening stops at BUILD_WIDEN past the table.
       const cap = seedVel ? BUILD_WIDEN : Infinity;
       const anatLo = lo.slice(), anatHi = hi.slice();
       for (let i = 0; i < 3; i++) {
-        // a locked axis (lo === hi) stays locked, but moves to the born angle (a lock the rig is born off would be
-        // annihilated on frame one); on a handover no further than BUILD_WIDEN from the table's zero
         if (anatHi[i] - anatLo[i] === 0) {
           lo[i] = hi[i] = Math.max(anatLo[i] - cap, Math.min(anatHi[i] + cap, born[i]));
           continue;
@@ -657,8 +599,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       // parent frame by the midpoint makes every range symmetric and pushes the wrap point to 180°.
       let mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
       let midQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(mid[0], mid[1], mid[2], 'XYZ'));
-      // Euler angles are not additive across axes, so re-measure the born pose in the centred frame and widen
-      // again until the range is a fixed point of its own centering (1–2 rounds)
       for (let round = 0; round < 4; round++) {
         const eulC = new THREE.Euler().setFromQuaternion(midQ.clone().invert().multiply(relF), 'XYZ');
         const bornC = [eulC.x + mid[0], eulC.y + mid[1], eulC.z + mid[2]];
@@ -679,7 +619,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       }
       const basisA = basis.clone().multiply(midQ);
 
-      // frames: basis from rest anatomy (the parent's carries the centering), origin from the live anchor
       const mkFrame = (body, frameBasis) => {
         const tr = keep(new AMMO.btTransform());
         tr.setIdentity();
@@ -703,11 +642,11 @@ export class AmmoRagdoll extends BodyEngineBase {
           con.setStiffness(ax, FINGER_STIFFNESS);
           con.setDamping(ax, FINGER_DAMPING);
         }
-        con.setEquilibriumPoint();   // built in the relaxed pose, so the current state is the rest curl
+        con.setEquilibriumPoint();
         this._springs.push(con);
       }
       for (let ax = 3; ax < 6; ax++) con.setParam(BT_CONSTRAINT_STOP_ERP, ERP_LIMIT, ax);
-      this.world.addConstraint(con, true);     // linked pair ignores each other
+      this.world.addConstraint(con, true);
       this._constraints.push(con);
       this.jointMeta.push({
         name, spec, axisX: x.clone(), axisY: y.clone(), axisZ: z.clone(),
@@ -718,7 +657,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       return con;
     };
 
-    // Named trunk anchors: the legs hang off the PELVIS, the arms and head off the CHEST.
     const metaOf = (ref) => {
       if (ref === 'hips') return segMeta.get('hips|spine');
       if (ref === 'chest') return segMeta.get('chest|neck') ?? segMeta.get('hips|spine');
@@ -727,7 +665,6 @@ export class AmmoRagdoll extends BodyEngineBase {
     for (const J of CORE_JOINTS) {
       const pm = metaOf(J.parent), cm = metaOf(J.child);
       if (!pm || !cm || pm.body === cm.body) {
-        // a skipped joint is a detached body part: say so
         if (cm && pm !== cm && this.segs.get(J.child)) {
           this.skipped.push(J.at);
           console.warn(`[ammodoll] no joint at ${J.at} — ${J.child} is unattached`);
@@ -746,11 +683,9 @@ export class AmmoRagdoll extends BodyEngineBase {
       });
     }
 
-    // ---- fingers: spring phalanges (proximal and intermediate only, as rigdef.py) + tendons. The thumb gets one
-    // body, Proximal→Distal, its metacarpal fused into the palm.
     this._fingerSegs = [];
-    const fingerBodies = new Map();  // `${side}|${digit}|${lvl}` -> body
-    const fingerQuat = new Map();    // same key -> rest→live orientation
+    const fingerBodies = new Map();
+    const fingerQuat = new Map();
     const addFingerBody = (side, digit, lvl, aName, bName, spec, parentRef) => {
       if (!live[aName] || !live[bName] || !restP[aName] || !restP[bName]) return;
       const handMeta = segMeta.get(`${side}Hand|${side}MiddleProximal`);
@@ -759,7 +694,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       if (ra.distanceTo(rb2) < 0.005) return;
       const restMid = ra.clone().add(rb2).multiplyScalar(0.5);
       const liveMid = live[aName].clone().add(live[bName]).multiplyScalar(0.5);
-      // rest-aligned down the chain: each phalanx composes from its own parent, never two independent shortest arcs
       const qParent = (lvl === 2 ? fingerQuat.get(`${side}|${digit}|1`) : null)
         ?? quatOf(`${side}Hand|${side}MiddleProximal`);
       const liveLocal = live[bName].clone().sub(live[aName]).applyQuaternion(qParent.clone().invert());
@@ -769,7 +703,7 @@ export class AmmoRagdoll extends BodyEngineBase {
       const mass = FINGER_MASS_FRAC * massScale * (digit === 'Thumb' ? 1.4 : 1);
       const w = Math.max(0.006, ra.distanceTo(rb2) * 0.22);
       const body = mkBody(mass, liveMid, qB, [boxFor(restMid, ra, rb2, w)], true);
-      this.world.addRigidBody(body, G_FINGER, G_STATIC);   // fingers hit the ground only
+      this.world.addRigidBody(body, G_FINGER, G_STATIC);
       const seg = {
         key: `${aName}|${bName}`, a: aName, b: bName, body, torso: false, finger: true,
         restA: ra.clone(), restB: rb2.clone(),
@@ -823,17 +757,13 @@ export class AmmoRagdoll extends BodyEngineBase {
       }
     }
 
-    // ---- Bullet hair and wings (ammodoll-dressing.js): local dressing, excluded from settle, snapshot and the pose wire
     const kit = { H, keep, localOf, mkBody, boxFor };
     buildHair(this, avatar, kit);
     buildWings(this, avatar, kit);
 
-    // hair and wings are one kind of thing to the step loop (`?? []`: a hairless rig never assigns _hairAnchors)
     this._dressAnchors = [...(this._hairAnchors ?? []), ...this._wingAnchors];
     this._dressSegs = [...(this._hairSegs ?? []), ...this._wingSegs];
 
-    // ---- the drive table: both references from the live skeleton (refDir must be the direction the bone points
-    // in the pose refQuat describes, or every driven bone renders at twice its offset)
     this.drive = [];
     for (const seg of this.segs.values()) {
       const bn = node(seg.a);
@@ -845,7 +775,6 @@ export class AmmoRagdoll extends BodyEngineBase {
         bone: seg.a, child: seg.b, node: bn, parent: bn.parent,
         restDir: refDir.normalize(),
         restQuat: bn.getWorldQuaternion(new THREE.Quaternion()),
-        // the body and the orientation it was born holding make roll recoverable (see step)
         body: seg.body,
         q0inv: quatOf2(seg.body, new THREE.Quaternion()).invert(),
       });
@@ -857,7 +786,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       this.totalMass += MASS_FRAC[part] * massScale * n;
     }
 
-    // ---- inherited velocities: recover the SPIN, not just the drift --------
     {
       const samples = new Map();
       for (const s of this.segs.values()) {
@@ -887,7 +815,7 @@ export class AmmoRagdoll extends BodyEngineBase {
             const dv = best[1].v.clone().sub(best[0].v);
             w = new THREE.Vector3().crossVectors(d, dv).divideScalar(bestD);
             const m = w.length();
-            if (m > ANG_CEIL) w.multiplyScalar(ANG_CEIL / m);      // hostile input
+            if (m > ANG_CEIL) w.multiplyScalar(ANG_CEIL / m);
           }
         }
         const s0 = list[0];
@@ -907,16 +835,12 @@ export class AmmoRagdoll extends BodyEngineBase {
 
     if (lean) this._topple(lean);
     this._syncP();
-    // how far the render root sits below the hips: measured against the sim's hips for a body at rest, but a seeded
-    // or already-fallen body is not at rest, so the measurement is kept only when it agrees with the rig constant
     const restHipsY = this.restP?.hips?.y;
     const measured = (this.p.hips?.y ?? live.hips?.y ?? 0) - avatar.root.position.y;
     const constant = restHipsY != null ? restHipsY - avatar.root.position.y : measured;
     this.hipsOffset = Math.abs(measured - constant) > 0.05 ? constant : measured;
-    this._measureHipsLocal(this.restP?.hips ?? null);   // sideways too (bodyengine.js)
+    this._measureHipsLocal(this.restP?.hips ?? null);
   }
-
-  // ---------------------------------------------------------------- instruments (test/client/ammodoll-test.ts)
 
   /** The collision volumes as the solver holds them, in world space: `[{ p, q, he }]`, one entry per box. The debug
    *  overlay's counterpart to the verlet's `caps`/`radius`. */
@@ -1016,8 +940,6 @@ export class AmmoRagdoll extends BodyEngineBase {
     return { torso, total, frac: total > 0 ? torso / total : 0 };
   }
 
-  // ---------------------------------------------------------------- dynamics
-
   _topple(lean) {
     let lo = Infinity, hi = -Infinity;
     for (const body of this._cores) {
@@ -1037,8 +959,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       body.activate();
     }
   }
-
-  // impulse() lives on BodyEngineBase
 
   /** `firm` distinguishes a nail from a hand (the source's two settings): a drag calls setPin on every mousemove,
    *  and a nail hauls a limb through its joint stops. */
@@ -1060,13 +980,12 @@ export class AmmoRagdoll extends BodyEngineBase {
         this._pinCons.delete(joint);
         this.pins.delete(joint);
       }
-      if (this._pinCons.size === 0) this.rootStartY = this._rootBaseY;   // the lift ceiling is a lease, not a ratchet
+      if (this._pinCons.size === 0) this.rootStartY = this._rootBaseY;
       return;
     }
     let pin = this._pinCons.get(joint);
     if (!pin) {
-      // a point constraint with a hard impulse clamp: a distant target pulls at bounded force, never teleports
-      const anchor = (seg.a === joint ? seg.localA : seg.localB);   // rest-local = body-local (rest-aligned bodies)
+      const anchor = (seg.a === joint ? seg.localA : seg.localB);
       _bv1.setValue(anchor.x, anchor.y, anchor.z);
       const con = new AMMO.btPoint2PointConstraint(seg.body, _bv1);
       con.get_m_setting().set_m_impulseClamp(this.totalMass * (firm ? PIN_CLAMP_X : GRAB_CLAMP_X));
@@ -1086,12 +1005,12 @@ export class AmmoRagdoll extends BodyEngineBase {
   /** Drag-release handover in the house packed format (rigmeasure.js snapshotPacker; the far side may be the
    *  verlet): joint names, positions and endpoint velocities (v + ω × r). */
   snapshot() {
-    if (this._freed) return null;   // an empty pack would still be truthy on `seedVel?.j`
+    if (this._freed) return null;
     this._syncP();
     const pack = snapshotPacker();
     const seen = new Set();
     for (const s of this.segs.values()) {
-      if (s.finger) continue;          // the wire carries the core skeleton
+      if (s.finger) continue;
       const t = s.body.getCenterOfMassTransform().getOrigin();
       const lv = s.body.getLinearVelocity(), av = s.body.getAngularVelocity();
       for (const name of [s.a, s.b]) {
@@ -1106,9 +1025,7 @@ export class AmmoRagdoll extends BodyEngineBase {
     return pack.pack();
   }
 
-  /** Apply the water's force to every core part in it (see step). True when any part is wet. */
   _water() {
-    // a body's own water when it was given one (a headless process can host agents in several worlds); else the page's
     const wf = this.waterSource ? this.waterSource() : waterField();
     if (!wf) return false;
     const t = wf.time();
@@ -1124,7 +1041,7 @@ export class AmmoRagdoll extends BodyEngineBase {
       const m = this._massOf.get(body) ?? 1;
       const cur = waterCurrent(w);
       _wc[0] = cur[0]; _wc[1] = cur[1];
-      _wc[2] = swellRise((tt) => surfaceOffset(w, x, z, tt), t, surface - y);   // the swell carries what floats in it
+      _wc[2] = swellRise((tt) => surfaceOffset(w, x, z, tt), t, surface - y);
       const sub = partWaterForce(m, y, r, _wv, surface, _wc, _wf);
       if (sub <= 0) continue;
       wet = true;
@@ -1150,7 +1067,7 @@ export class AmmoRagdoll extends BodyEngineBase {
 
   step(dt) {
     if (this.done) return null;
-    dt = Math.min(0.05, Math.max(0, dt || 0));   // 8 substeps at 1/120 cover 0.067s; the rest would be one residual step
+    dt = Math.min(0.05, Math.max(0, dt || 0));
     // kinematic anchors move before the step: Bullet derives their velocity as (new - old)/dt
     for (const ha of this._dressAnchors ?? []) {
       const t0 = ha.head.getCenterOfMassTransform();
@@ -1170,7 +1087,6 @@ export class AmmoRagdoll extends BodyEngineBase {
     this.floating = dt > 0 && this._water();
     if (dt > 0) this.world.stepSimulation(dt, MAX_SUBSTEPS, FIXED_DT);
 
-    // angular ceiling: nothing anatomical rotates at 20 rad/s
     for (const body of this._cores) {
       const w = body.getAngularVelocity();
       const m = Math.hypot(w.x(), w.y(), w.z());
@@ -1181,7 +1097,6 @@ export class AmmoRagdoll extends BodyEngineBase {
       }
     }
 
-    // settle is linear and angular, over the core bodies (fingers twitch at amplitudes the wire never sees)
     let maxSpeed = 0, maxSpin = 0;
     for (const body of this._cores) {
       const v = body.getLinearVelocity(), w = body.getAngularVelocity();
@@ -1191,23 +1106,17 @@ export class AmmoRagdoll extends BodyEngineBase {
     this.maxV = maxSpeed;
     this.maxW = maxSpin;
 
-    // the clock law is the base's. A floating body never settles: freezing it mid-bob would leave it hanging over a
-    // trough.
     this._settleTick(dt, !this.floating && this.maxV < SETTLE_V && this.maxW < SETTLE_W);
     if (this.floating) this.elapsed = 0;
 
     this._syncP();
 
-    this._followRoot();   // the body lies where it fell — see bodyengine.js
+    this._followRoot();
 
-    // bones, parents first (drive is in construction order). The node's position is never written: solver error
-    // must stretch a joint, not the mesh.
     const pose = {};
     for (const d of this.drive) {
       const bp = this.p[d.bone], cp = this.p[d.child];
       if (!bp || !cp) continue;
-      // the body's rotation, not a swing from the bone's direction (which would discard roll: a knee facing
-      // anywhere, no forearm pronation); bodies are rest-aligned, so the body's rotation since build is the bone's
       quatOf2(d.body, _q).multiply(d.q0inv).multiply(d.restQuat);
       d.parent.getWorldQuaternion(_qp).invert();
       _qp.multiply(_q);
@@ -1217,7 +1126,6 @@ export class AmmoRagdoll extends BodyEngineBase {
     this.pose = pose;
     this.avatar.setPose(pose);
 
-    // hair and wings ride raw nodes: the body's rest→live rotation on the born orientation, into parent-local
     for (const hs of this._dressSegs ?? []) {
       quatOf2(hs.body, _q).multiply(hs.restWorldQ);
       hs.parent.getWorldQuaternion(_qp).invert();
@@ -1240,26 +1148,28 @@ export class AmmoRagdoll extends BodyEngineBase {
     if (this._freed) return;
     this._freed = true;
     this.done = true;
-    // hand the hair back adopting the pose it is in (dishevelled, deliberately): three-vrm resumes from the fallen
-    // shape, and the authored shape returns when she gets up (avatar.js _combHair)
-    this.avatar?._releaseHair?.({ adopt: true });
-    try {
-      for (const c of this._constraints) this.world.removeConstraint(c);
-      for (const [, pin] of this._pinCons) this.world.removeConstraint(pin.con);
-      for (const b of this._bodies) this.world.removeRigidBody(b);
-      for (const b of this._statics) this.world.removeRigidBody(b);
-    } catch { /* half-built world */ }
-    for (let i = this._refs.length - 1; i >= 0; i--) {
-      try { AMMO.destroy(this._refs[i]); } catch { /* already gone */ }
+    try { this.avatar?._releaseHair?.({ adopt: true }); } catch (e) { console.warn('[ammodoll] hair hand-back failed', e); }
+    if (this.world) {
+      try {
+        for (const c of this._constraints ?? []) this.world.removeConstraint(c);
+        for (const [, pin] of this._pinCons ?? []) this.world.removeConstraint(pin.con);
+        for (const b of this._bodies ?? []) this.world.removeRigidBody(b);
+        for (const b of this._statics ?? []) this.world.removeRigidBody(b);
+      } catch { }
     }
-    this._refs.length = 0;
-    this._constraints.length = 0;
-    this._bodies.length = 0;
-    this._cores.length = 0;
-    this._statics.length = 0;
-    this.segs.clear();
-    this._pinCons.clear();
-    this.pins.clear();
+    const refs = this._refs ?? [];
+    for (let i = refs.length - 1; i >= 0; i--) {
+      try { AMMO.destroy(refs[i]); } catch { /* already gone */ }
+    }
+    // `?.`: a constructor that threw partway disposes a doll that never made some of these
+    refs.length = 0;
+    if (this._constraints) this._constraints.length = 0;
+    if (this._bodies) this._bodies.length = 0;
+    if (this._cores) this._cores.length = 0;
+    if (this._statics) this._statics.length = 0;
+    this.segs?.clear();
+    this._pinCons?.clear();
+    this.pins?.clear();
     this.world = null;
   }
 }

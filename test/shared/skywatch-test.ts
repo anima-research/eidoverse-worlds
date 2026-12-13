@@ -74,12 +74,14 @@ for (const src of SOURCES) {
   }
 }
 
-// ---------------------------------------------------------------- D: static skies stay silent
+// ---------------------------------------------------------------- static skies stay silent
 
 {
   const { ag, events } = await rig({ hours: 12, rate: 0, weather: "rain" });
   for (let i = 0; i < 10; i++) ag.checkSky(T0 + i * 10 * MIN);
-  check("authored-only static sky never speaks", events.length === 0);
+  check("authored-only static sky never speaks: the watcher holds it (rain, fixed clock) and stays silent",
+    ag.senses.skyState?.weather === "rain" && ag.senses.skyState?.rate === 0 && ag.senses.lastSkyKey === "authored:-:rain" && events.length === 0,
+    JSON.stringify({ sky: ag.senses.skyState, key: ag.senses.lastSkyKey, events: events.map((e: any) => e.text) }));
 
   const agNone = new WorldAgent({ url: noWorldUrl(), name: "skywatch-none" }) as any;
   let boomed = false;
@@ -100,7 +102,7 @@ for (const src of SOURCES) {
   check("late join initializes the watch silently", events.length === 0);
 }
 
-// ---------------------------------------------------------------- E: two agents, one boundary id
+// ---------------------------------------------------------------- two agents, one boundary id
 
 {
   const args = { hours: 12, rate: 0, forecast: policyArgs };
@@ -119,7 +121,7 @@ for (const src of SOURCES) {
   check("their narrated states agree", a.events[0]?.text === b.events[0]?.text, `${a.events[0]?.text} vs ${b.events[0]?.text}`);
 }
 
-// ---------------------------------------------------------------- F: look()'s World.sky stays a structured object
+// ---------------------------------------------------------------- look()'s World.sky stays a structured object
 // folded fields preserved; currentHour/currentWeather/source/description ADDED alongside, never instead
 
 {
@@ -147,7 +149,7 @@ for (const src of SOURCES) {
     JSON.stringify(ps));
 }
 
-// ---------------------------------------------------------------- F: clock contract in look() (#65)
+// ---------------------------------------------------------------- clock contract in look() (#65)
 // look() serializes the normalized bag plus the canonical effectiveClock (hours/rate stay beside it as the rated fallback), and
 // ambient day-phase perception works with no top-level rate
 
@@ -182,6 +184,26 @@ for (const src of SOURCES) {
     back.rate === 24 && back.hours === 6.8 && back.dormantRated === undefined
       && back.effectiveClock?.mode === "rated" && Number.isInteger(back.effectiveClock?.seq) && back.effectiveClock.seq !== sky.effectiveClock?.seq,
     JSON.stringify({ rate: back.rate, dormant: back.dormantRated, ck: back.effectiveClock }));
+}
+
+// ---------------------------------------------------------------- the clock's author is whoever last changed the clock (G3-003,
+// R 11-23): a weather write rebases a rated clock's hours/ts so the day doesn't snap, and that is not a clock change
+{
+  const { ag, door } = await rig({ hours: 6, rate: 24, clouds: "cumulus" });
+  ag.look();
+  const set = ag.worldInfo.sky.effectiveClock;
+  const rain = await door.act("weather", { weather: "rain" }, { at: T0 + HOUR, live: false });
+  ag.look();
+  const wet = ag.worldInfo.sky;
+  check("look(): (setup) the weather write landed and is the sky's newest entry",
+    rain.ok && wet.weather === "rain" && Number.isInteger(set?.seq) && ag.senses.skyStamp?.seq > set.seq, JSON.stringify({ rain: rain.refused, weather: wet.weather, set, stamp: ag.senses.skyStamp }));
+  check("look(): a weather write leaves effectiveClock's seq/by with the clock's last change, not the weather's",
+    wet.effectiveClock?.mode === "rated" && wet.effectiveClock?.seq === set.seq && wet.effectiveClock?.by === set.by, JSON.stringify({ set, now: wet.effectiveClock }));
+  await door.act("sky", { hours: 9 }, { at: T0 + 2 * HOUR, live: false });
+  ag.look();
+  const reset = ag.worldInfo.sky.effectiveClock;
+  check("look(): a clock change after it moves effectiveClock's seq to that change",
+    Number.isInteger(reset?.seq) && reset.seq === ag.senses.skyStamp?.seq && reset.seq > set.seq, JSON.stringify({ set, reset, stamp: ag.senses.skyStamp }));
 }
 
 S.done();

@@ -1,7 +1,3 @@
-// server/peer.ts — the client's address, trusting the proxy header only from a trusted proxy. Behind nginx every socket is
-// 127.0.0.1 and the real address rides X-Real-IP (deploy/nginx-show.conf); honoured from any peer, a direct guest could forge
-// one and void every address-keyed limiter. Trusted = loopback, plus TRUSTED_PROXIES=<comma-separated addresses>.
-// Everything that asks "who is this connection" goes through addressOf; nothing reads the header raw.
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 export const TRUSTED_PROXIES: ReadonlySet<string> = new Set([...LOOPBACK, ...String(process.env.TRUSTED_PROXIES ?? "").split(",").map((s) => s.trim()).filter(Boolean)]);
 export const isTrustedProxy = (peer: string | null | undefined, trusted: ReadonlySet<string> = TRUSTED_PROXIES) => !!peer && trusted.has(peer);
@@ -22,5 +18,4 @@ export function clientAddress(req: { headers: { get(h: string): string | null } 
   }
   return peer || "?";
 }
-/** …with Bun's server (requestIP). */
 export const addressOf = (req: Request, srv: { requestIP?(req: Request): { address: string } | null } | null | undefined) => clientAddress(req, srv?.requestIP?.(req)?.address ?? null);

@@ -97,6 +97,9 @@ const STATES = ['granted', 'denied', 'prompt', 'unknown'];
   check('pre-VR: a remembered "allow" (prompt dismissed since) is not re-asked', preVrStep({ state: 'prompt', remembered: 'allow' }).step === 'straight');
   check('pre-VR: a VR promise outranks an earlier not-now', preVrStep({ state: 'prompt', remembered: 'later', pending: true }).step === 'ask');
   check('pre-VR: a garbage remembered value counts as never asked', preVrStep({ state: 'prompt', remembered: 'yes' }).step === 'ask');
+  check('pre-VR: a mic already live on the desktop goes straight in, even with the permission unread or a promise owed (G3-052)',
+    ['prompt', 'unknown'].every((s) => [false, true].every((p) => eq(preVrStep({ state: s, remembered: null, pending: p, micOn: true }), { step: 'straight', hint: null }))));
+  check('pre-VR: denied still gets the settings hint with a live mic (the browser\'s denied outranks micOn)', eq(preVrStep({ state: 'denied', micOn: true }), { step: 'straight', hint: 'denied' }));
   check('in VR: turning the mic OFF is never gated', inVrMicPlan({ turningOn: false, presenting: true, state: 'prompt' }) === 'proceed');
   check('in VR: outside a session nothing is gated', inVrMicPlan({ turningOn: true, presenting: false, state: 'prompt' }) === 'proceed');
   check('in VR: granted in VR just toggles', inVrMicPlan({ turningOn: true, presenting: true, state: 'granted' }) === 'proceed');
@@ -174,11 +177,13 @@ console.log('\n— 2b. the browser answers after the bound, with the card still 
 
 console.log('\n— 3. leaving VR while the in-VR try is still out —');
 {
-  reset(); gum.held.length = 0;
+  reset(); gum.held.length = 0; globalThis.__vrmic = undefined;
   bus.emit('xr:state', true);
   void V.xrMicPress();
   await advance(1000);
   check('the try is out (one acquisition, hanging)', mic.toggles === 1, `${mic.toggles}`);
+  await advance(V.TRY_MS - 1001);   // the race's own bound, held on this clock (bot #453 3): 1 ms short of it nothing has given up
+  check(`…and still out 1 ms before TRY_MS (${V.TRY_MS} ms): the intent stands, no verdict yet`, sfu.wanted === true && !globalThis.__vrmic?.lastTry, JSON.stringify({ wanted: sfu.wanted, lastTry: globalThis.__vrmic?.lastTry }));
   bus.emit('xr:state', false);   // she takes the headset off before TRY_MS
   await advance(V.TRY_MS + 3000);
   const card = document.querySelector('#vrmic');
@@ -224,6 +229,24 @@ console.log('\n— 5. a browser with no permissions.query —');
   await advance(5000);
   if (scrims()) closeCard();
 }
+console.log('\n— 5b. the desktop mic is already live —');
+{
+  reset(); perm.state = 'not-a-state'; mic.on = true;   // no usable Permissions answer, but the mic is on: nothing to ask
+  let proceeds = 0;
+  const res = V.vrMicPreflight(() => proceeds++); await advance(500);
+  check('a live desktop mic shows no permission card: the visor press goes straight in', (await res) === 'straight' && proceeds === 1 && scrims() === 0,
+    JSON.stringify({ proceeds, scrims: scrims() }));
+  mic.on = false; if (scrims()) closeCard();
+}
+{ // (bot #391 28) …and a promise VR owed ("you'll be asked when you leave VR") is kept by the live mic: no card after exit
+  reset(); perm.state = 'not-a-state'; mic.on = true; localStorage.setItem(MIC_PENDING_KEY, '1');
+  const res = V.vrMicPreflight(() => {}); await advance(500);
+  const went = await res;
+  await V.__askAfterExit(); await advance(10);
+  check('a live desktop mic settles an owed ask: leaving VR shows no "Voice needs permission" card', went === 'straight' && scrims() === 0 && localStorage.getItem(MIC_PENDING_KEY) === null,
+    JSON.stringify({ went, scrims: scrims(), pending: localStorage.getItem(MIC_PENDING_KEY) }));
+  mic.on = false; if (scrims()) closeCard();
+}
 // ── 6. vrmic.js does what the policy decides: every pre-VR row, the in-VR turn-on per state and every after-exit row, executed through its effects ──
 const asState = (s) => s === 'unknown' ? 'not-a-state' : s;   // micPermissionState maps any other answer to 'unknown'
 console.log('\n— 6. the policy table, executed —');
@@ -239,7 +262,8 @@ console.log('\n— 6. the policy table, executed —');
     const ok = d.step === 'straight' ? (await res) === 'straight' && proceeds === 1 && scrims() === 0
       : (await res) === 'asked' && proceeds === 0 && scrims() === 1;
     // the settings hint is said once a page: never on a row that isn't denied
-    const hinted = toasts.slice(toasted).some((t) => /blocked/.test(t) && /settings/.test(t)); if (hinted) deniedHints++;
+    // …naming the fix: this site's settings (bot #453 12)
+    const hinted = toasts.slice(toasted).some((t) => /blocked/.test(t) && /this site's settings/.test(t)); if (hinted) deniedHints++;
     if (!ok || (hinted && d.hint !== 'denied')) bad.push(`${state}/${r}/${p}: want ${JSON.stringify(d)}, got ${JSON.stringify({ proceeds, scrims: scrims(), hinted })}`);
     if (scrims()) closeCard();
   }

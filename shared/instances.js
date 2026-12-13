@@ -1,23 +1,9 @@
-// instances — what the DRAFT component `antra/instances` says (docs/guide/INSTANCES.md): one thing drawn many times.
-// Pure (no THREE, no DOM): the reader (client/lib/realize/instances-draft.js), the Inspector and the tests all get a
-// thing's copies from readInstances, so every viewer derives the same copies from the same value.
-//
-//   antra/instances = {
-//     at?: [[x, y, z], [x, y, z, yaw], [x, y, z, yaw, scale], [x, y, z, qx, qy, qz, qw], [x, y, z, qx, qy, qz, qw, scale], …],
-//     scatter?: {count, shape?, radius?, inner?, size?, to?, seed?, scale?, yaw?, tilt?, jitter?},
-//     ground?: true,          // each copy stands on the world's ground under it
-//     original?: false,       // false: only the copies are drawn, not the thing itself
-//   }
-// Places are in the thing's own frame (metres before its scale), so the copies move, turn and scale with it. A scatter
-// is a function of its seed: nothing is stored per copy, and a hundred thousand copies cost one small value.
-
 import { mulberry32 } from './rand.js';
 
 export const INSTANCES = 'antra/instances';
 /** Copies one thing may draw. A value asking for more draws this many. */
 export const INSTANCE_MAX = 100000;
 export const SCATTER_SHAPES = Object.freeze(['disc', 'ring', 'box', 'grid', 'line', 'sphere']);
-/** What each shape reads, and what an absent field means. */
 export const SCATTER_DEFAULTS = Object.freeze({ shape: 'disc', radius: 5, inner: 0, size: [10, 0, 10], to: [10, 0, 0], scale: 1, tilt: 0, jitter: 0 });
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -27,10 +13,8 @@ const vec = (v, d) => (Array.isArray(v) && v.length === 3 && v.every(fin) ? v.ma
 export function seedOf(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 
 const yawQuat = (yaw) => [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
-// a ⊗ b (apply b, then a)
 const qmul = ([ax, ay, az, aw], [bx, by, bz, bw]) => [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
 
-// a place past this is no place (and past a 32-bit float's reach it would be drawn nowhere at all)
 const FAR = 1e6;
 function row(r) {
   if (!Array.isArray(r) || !r.every(fin) || r.length < 3 || r.length > 8 || r.length === 6) return null;
@@ -50,12 +34,10 @@ function scatter(s, id, room, out) {
   const jitter = num(s.jitter, SCATTER_DEFAULTS.jitter, 0, 1), tilt = num(s.tilt, SCATTER_DEFAULTS.tilt, 0, Math.PI);
   const sc = Array.isArray(s.scale) && s.scale.length === 2 && s.scale.every(fin) ? s.scale : [num(s.scale, 1), num(s.scale, 1)];
   const [smin, smax] = [Math.min(sc[0], sc[1]), Math.max(sc[0], sc[1])].map((v) => num(v, 1, 1e-4, 1e4));
-  // which way each copy faces: every way (random), away from the middle (out), toward it (in), or one heading (radians)
   const facing = fin(s.yaw) || ['random', 'out', 'in'].includes(s.yaw) ? s.yaw : shape === 'ring' ? 'out' : shape === 'grid' || shape === 'line' ? 0 : 'random';
   const rnd = mulberry32(fin(s.seed) ? s.seed >>> 0 : seedOf(id));
   const nx = shape === 'grid' ? Math.max(1, Math.min(count, size[2] > 0 ? Math.round(Math.sqrt(count * size[0] / size[2])) || 1 : count)) : 1, nz = Math.ceil(count / nx);
   for (let i = 0; i < count; i++) {
-    // seven draws a copy, whatever the options: changing one option never reshuffles the rest
     const u1 = rnd(), u2 = rnd(), u3 = rnd(), uy = rnd(), ut = rnd(), ua = rnd(), us = rnd();
     let x = 0, y = 0, z = 0;
     if (shape === 'disc') { const r = Math.sqrt(inner * inner + u1 * (radius * radius - inner * inner)), a = 2 * Math.PI * u2; x = r * Math.cos(a); z = r * Math.sin(a); }
@@ -64,7 +46,7 @@ function scatter(s, id, room, out) {
     else if (shape === 'grid') { const cx = size[0] / nx, cz = size[2] / nz, ix = i % nx, iz = Math.floor(i / nx);
       x = -size[0] / 2 + (ix + 0.5 + jitter * (u1 - 0.5)) * cx; z = -size[2] / 2 + (iz + 0.5 + jitter * (u3 - 0.5)) * cz; }
     else if (shape === 'line') { const t = count === 1 ? 0.5 : (i + jitter * (u1 - 0.5)) / (count - 1); x = to[0] * t; y = to[1] * t; z = to[2] * t; }
-    else { const cy = 2 * u1 - 1, a = 2 * Math.PI * u2, r = radius * Math.sqrt(1 - cy * cy); x = r * Math.cos(a); y = radius * cy; z = r * Math.sin(a); }   // sphere: on its surface
+    else { const cy = 2 * u1 - 1, a = 2 * Math.PI * u2, r = radius * Math.sqrt(1 - cy * cy); x = r * Math.cos(a); y = radius * cy; z = r * Math.sin(a); }
     const yaw = facing === 'random' ? 2 * Math.PI * uy : facing === 'out' ? Math.atan2(x, z) : facing === 'in' ? Math.atan2(-x, -z) : facing;
     let q = yawQuat(yaw);
     if (tilt > 0) { const lean = tilt * ut, a = 2 * Math.PI * ua, h = Math.sin(lean / 2); q = qmul([h * Math.cos(a), 0, h * Math.sin(a), Math.cos(lean / 2)], q); }

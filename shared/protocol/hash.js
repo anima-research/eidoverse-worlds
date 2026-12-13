@@ -5,7 +5,7 @@
 // measured ~18× slower): the browser uses the pure-JS sha256hex from ../sha256.js, the server Bun's native hasher.
 // test/protocol/sweep.ts proves both agree.
 // No node: import here — the browser imports this file as-is.
-import { sha256hex, sha256hexBytes } from '../sha256.js';   // the leaf (components.js re-exports it): no cycle back through particle_effects
+import { sha256hex, sha256hexBytes } from '../sha256.js';
 
 const BunHasher = typeof globalThis.Bun !== 'undefined' ? globalThis.Bun.CryptoHasher : null;
 
@@ -19,7 +19,6 @@ export const sha256Bytes = BunHasher
   ? (b) => new BunHasher('sha256').update(b).digest('hex')
   : sha256hexBytes;
 
-/** The portable implementation, exported so a test can compare it with the native one. */
 export const sha256Portable = sha256hex;
 export const sha256BytesPortable = sha256hexBytes;
 

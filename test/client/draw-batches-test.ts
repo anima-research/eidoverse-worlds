@@ -89,6 +89,11 @@ const original = m.onBeforeRender;
 m.onBeforeRender = () => {};
 assert(!canInstanceMesh(m));
 m.onBeforeRender = original;
+// (#378 r3) the keeper's one-shot draw probe (assets.js keepWhenDropped) is no callback of the mesh's own: it stays eligible
+const probe = () => {}; probe.keeperProbe = true;
+m.onBeforeRender = probe;
+assert(canInstanceMesh(m), 'a keeper probe keeps the mesh batchable');
+m.onBeforeRender = original;
 m.userData.noDrawBatch = true;
 assert(!canInstanceMesh(m));
 delete m.userData.noDrawBatch;

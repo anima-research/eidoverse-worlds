@@ -1,14 +1,17 @@
 // test/protocol/blockers-mutants.ts — the RED side of every blocker's row, run (review of PR #260, 2026-10-18: "red mutations").
 // For each of the reviewer's blockers (B1–B10 but B3, whose per-world fence main's #255 removed: 7d3050686), the architecture note's items that have code (M1–M8), review r14's three
-// (M1–M3) and the security review's four (H1, H2, M6, L11), ONE mutation of the fix's code — a text find/replace applied to a scratch copy of the tree, the mechanism
+// (M1–M3), the security review's four (H1, H2, M6, L11) and the reach solver's six (R1–R6), ONE mutation of the fix's code — a text find/replace applied to a scratch copy of the tree, the mechanism
 // txn-check --mutants and r10/r11-check MUTANTS use — and the ONE suite whose named row(s) it must turn red. Plus a no-op control
 // that must stay green. Each find text must occur exactly once at HEAD (a fix that moved is a FAIL here, not a silent skip).
 // This suite's output is the PR's red/green table: `id → mutant → row turned red`.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/blockers-mutants.ts            every mutant (the gate runs it in pieces: --group)
 //   … --only B4,M5                                                                        a subset (an id with no row is refused)
 //   … --group a                                                                           one of the gate's pieces (GROUPS); --list prints the ids it would run
-// Bounded: each mutant runs only the one suite it names; the scratch tree links node_modules and copies server/, shared/,
-// client/lib, mcpl/, tools/, test/, spec/, docs/, defs/ (the suites read spec and docs as text). No browser.
+// Bounded: each mutant runs only the one suite it names, and there only its named rows (--only: the suite skips the blocks
+// that hold none of them, but keep the setup those rows need); CLEAN first runs the same rows on an unmutated copy (once per
+// suite and row set), so a red row is the mutant's, never a missing setup's. The NO_ONLY suites take no --only: each runs
+// whole. Of those, reset-race and dismount-height take no CLEAN; reach-order and reachlive (BY_LABEL) take one, of the whole suite. The scratch tree links node_modules and copies server/, shared/, client/lib, mcpl/, tools/, test/, spec/, docs/,
+// defs/ (the suites read spec and docs as text). No browser.
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -21,7 +24,11 @@ const SUITE_FILE: Record<string, string> = {
   r10: "test/protocol/r10-check.ts", "dismount-height": "test/client/dismount-height-test.ts", inplace: "test/protocol/inplace-check.ts",
   settle: "test/protocol/settle-check.ts", txn: "test/protocol/txn-check.ts", identity: "test/protocol/identity-check.ts",
   kernel: "test/protocol/kernel-check.ts", "gov-reserved": "test/protocol/gov-reserved-check.ts",
+  "reach-order": "test/client/reach-order-test.ts", reachlive: "test/client/reachlive-test.ts",
 };
+const NO_ONLY = new Set(["reset-race", "dismount-height", "reach-order", "reachlive"]);   // their own counters, no --only: each whole suite runs (about a second)
+const BY_LABEL = new Set(["reach-order", "reachlive"]);   // they print no row ids: a row is named by its label, and CLEAN runs the whole suite
+const onlyOf = (suite: string, rows: string[]) => (rows.length && !NO_ONLY.has(suite) ? ["--only", rows.join(",")] : []);
 
 const M: Mutant[] = [
   // ---- B1–B10: the reviewer's blockers, in review order ----
@@ -44,7 +51,7 @@ const M: Mutant[] = [
     find: "{ name, deferIdentities: true, approval, claim: CLAIM });", repl: "{ name, deferIdentities: false, approval, claim: CLAIM });", suite: "inplace", rows: ["IP17"], expect: 20 },
   { id: "B10", what: "deleting a support skips what is parented elsewhere but rested on it too", file: "shared/protocol/authority/writes.js",
     find: "      if (tops.some((s) => hitsIx(ctx.st, { min: [s.min[0], s.y - 0.01, s.min[1]], max: [s.max[0], s.y + 0.03, s.max[1]] }, k, 0))) wake.push(k); }", repl: "      if (false) wake.push(k); }", suite: "settle", rows: ["SE18"], expect: 6 },
-  // ---- M1–M8: the architecture note's items (M9 has no mutant here; M10, the gate itself, has no code to mutate: --check-manifest is its row) ----
+  // ---- M1–M8: the architecture note's items (M9, read-time repair, lost its code with shape repair in 897601678; M10, the gate itself, has no code to mutate: --check-manifest is its row) ----
   { id: "M1", what: "a throw from a durable write reported rolled-back (no ambiguous outcome)", file: "shared/protocol/authority/storage.js",
     find: '  if (newLog || newMod) return { outcome: "ambiguous"', repl: '  if (false) return { outcome: "ambiguous"', suite: "txn", rows: ["T2"], expect: 1 },
   { id: "M2", what: "a connection that became someone else while its request waited is not refused (the capability's identity not rechecked at the commit seam)", file: "server/request-capability.ts",
@@ -74,7 +81,7 @@ const M: Mutant[] = [
     find: '    if (g >= 0) throw new Error(`"${name}" can\'t be served: its log holds a governance entry', repl: '    if (false) throw new Error(`"${name}" can\'t be served: its log holds a governance entry', suite: "gov-reserved", rows: ["G2"], expect: 1 },
   // ---- review r14 (10-18) ----
   { id: "r14-M1", what: "voice-moderate writes through w.log.request directly (no capability, no queue, no meters)", file: "server/server.ts",
-    find: '          void requestAs(c, ws, w, muted ? "mute" : "unmute",', repl: '          void w.log.request(actorIdOf(c), muted ? "mute" : "unmute",', suite: "txn", rows: ["T11"], expect: 1 },
+    find: '          detach(requestAs(c, ws, w, muted ? "mute" : "unmute",', repl: '          detach(w.log.request(actorIdOf(c), muted ? "mute" : "unmute",', suite: "txn", rows: ["T11"], expect: 1 },
   { id: "r14-M2", what: "the transaction outcome ignores the moderator log's wedge (a ban whose mod-log write threw is rolled-back)", file: "shared/protocol/authority/storage.js",
     find: 'export const wedgedOf = (w) => ({ log: !!w.wedged?.log, mod: !!w.wedged?.["moderator log"] });', repl: "export const wedgedOf = (w) => ({ log: !!w.wedged?.log, mod: false });", suite: "authority", rows: ["ST4"], expect: 9 },
   { id: "r14-M3", what: "rollback ignores files the server made since the translation (world.mod.jsonl is neither refused nor removed)", file: "tools/world.ts",
@@ -88,18 +95,38 @@ const M: Mutant[] = [
     find: "  return !(now != null && Number.isSafeInteger(r.until) && r.until <= now);", repl: "  return true;", suite: "access", rows: ["A14"], expect: 12 },
   { id: "sec-L11", what: "a reserved agent name matched exact-lowercase only (\"Wre n\" gets through)", file: "server/server.ts",
     find: "      const reservedAs = [...at.names].find((n) => foldName(n) === foldName(c.id)) ?? null;", repl: "      const reservedAs = [...at.names].find((n) => n === c.id.toLowerCase()) ?? null;", suite: "identity", rows: ["C2f"], expect: 42 },
+  // ---- the reach solver (R1–R6): the reach order and the frame-to-frame continuity of a live reach ----
+  { id: "R1", what: "reaches solve in insertion order, not dependency order", file: "client/lib/avatar/avatar.js",
+    find: "for (const { limb: key, reach: r } of plan.order)", repl: "for (const { limb: key, reach: r } of [...this._reach].map(([limb, reach]) => ({ limb, reach })))", suite: "reach-order", rows: ["follower-first: target is the producer"], expect: 1 },
+  { id: "R2", what: "a released cyclic reach never retires", file: "client/lib/avatar/avatar.js",
+    find: "if (r.wantWeight === 0 && r.weight < 0.02) {", repl: "if (r.wantWeight === 0 && r.weight < 0.02 && !r.bound.includes('cyclic-reach')) {", suite: "reach-order", rows: ["cycle: release removes private entry and unblocks survivor"], expect: 1 },
+  { id: "R3", what: "a retarget forgets the bones the previous reach wrote", file: "client/lib/avatar/avatar.js",
+    find: "_nu: prev?._nu, _nl: prev?._nl, _nh: prev?._nh,", repl: "", suite: "reach-order", rows: ["cyclic retarget restores the paused clip base"], expect: 1 },
+  { id: "R4", what: "the elbow loses its physical incumbent", file: "shared/reach.js",
+    find: "if (Number.isFinite(o.lastGap) &&", repl: "if (false &&", suite: "reachlive", rows: ["lateral bend basis crossing does not snap the elbow"], expect: 1 },
+  { id: "R5", what: "the palm twist loses its continuity", file: "shared/reach.js",
+    find: "if (Number.isFinite(o.lastTwist)) {", repl: "if (false) {", suite: "reachlive", rows: ["palm twist turns through its antipode without a flip"], expect: 1 },
+  { id: "R6", what: "the wrist loses its rate bound", file: "shared/reach.js",
+    find: "if (o.lastWrist && Number.isFinite(o.dt)) handLocal", repl: "if (false) handLocal", suite: "reachlive", rows: ["wrist orientation changes stay bounded"], expect: 1 },
   // ---- the control: a comment changed, nothing else; its suite must stay green ----
   { id: "CONTROL", what: "no-op (a comment): must stay green", file: "shared/protocol/authority/storage.js",
     find: "// Persist before publishing: a line reaches memory", repl: "// Persist before publishing:  a line reaches memory", suite: "reset-race", rows: [], expect: 1 },
 ];
 
-// the gate's pieces (blockers-mutants-a…d in suites.ts), balanced by measured time; each runs the CONTROL too, and every
+// the gate's pieces (blockers-mutants-a…f in suites.ts), split by the measured time of an inplace run (below; e itself
+// first ran in a local gate on 11-29, 224 s, and has no CI time yet); each runs the CONTROL too, and every
 // mutant is in exactly one piece (checked below, in every piece, so a mutant added to M and to no group fails them all)
+// Each inplace mutant was a whole inplace-check run, ~165 world.ts processes one after another (in the gate's timed-out
+// runs of a, 98–146 s each), so no piece holds more than three inplace mutants (c and d hold many quick ones): a held
+// five and timed out at 550 s under load (local gates took 430–545 s for it). Under --only (above) a piece takes seconds;
+// the split stays until CI has measured that
 const GROUPS: Record<string, string[]> = {
-  a: ["B8", "B9", "M6a", "M6b", "M6c"],                                                      // inplace
-  b: ["M6d", "M6e", "M6f", "M7"],                                                            // inplace
+  a: ["B8", "B9", "M6a"],                                                                     // inplace
+  b: ["M6b", "M6d", "M6e"],                                                                   // inplace
   c: ["r14-M3", "M4", "sec-L11", "B4", "M1", "M2", "r14-M1", "B6", "B7", "B10", "M5", "M8"], // inplace, identity, the quick suites
+  e: ["M6f", "M6c", "M7"],                                                                    // inplace
   d: ["B1", "B2", "B5", "M3", "r14-M2", "sec-H1", "sec-H2", "sec-M6"],                       // authority, access
+  f: ["R1", "R2", "R3", "R4", "R5", "R6"],                                                    // reach-order, reachlive
 };
 const argv = process.argv.slice(2);
 const onlyI = argv.indexOf("--only"); const only = onlyI >= 0 ? new Set(argv[onlyI + 1].split(",")) : null;
@@ -133,25 +160,43 @@ function copyTree(tag: string) {
   linkInto(path.join(ENGINE, "node_modules"), path.join(d, "node_modules"));
   return d;
 }
-// the red rows of a run: `FAIL <id> …` (most suites), `FAIL <id>` from settle's console.log("FAIL", name), `✗ <id> …` (the tools/ tests)
-const redRows = (out: string) => [...new Set([...out.replace(/\x1b\[[0-9;]*m/g, "").matchAll(/^\s*(?:FAIL|✗)\s+(\S+)/gm)].map((m) => m[1].replace(/[:,]$/, "")))];   // colours stripped (the tools/ tests paint ✗)
+// the red rows of a run, colours stripped first: their ids (`FAIL <id> …` from suite.ts and reset-race-check, `✗ <id> …` from
+// dismount-height-test, which paints it), or for a BY_LABEL suite their labels (the line without its mark and without the
+// detail after " — ", where suite.ts and reachlive print it)
+const redOf = (suite: string, out: string) => {
+  const lines = out.replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((l) => /^\s*(?:FAIL|✗)\s/.test(l)).map((l) => l.replace(/^\s*(?:FAIL|✗)\s+/, ""));
+  return [...new Set(lines.map((l) => BY_LABEL.has(suite) ? l.split(" — ")[0].trim() : l.split(/\s/)[0].replace(/[:,]$/, "")))];
+};
 
 let bad = 0; const table: string[] = [];
 console.log(`[blockers-mutants]${group ? ` group ${group}:` : ""} ${todo.length} mutant(s): each applied to a scratch copy of the tree, then its one suite run`);
+const clean = new Map<string, boolean>();   // CLEAN by suite + rows: run once per row set, in the first copy that needs it
 for (const m of todo) {
   const t0 = performance.now();
   const src = readLF(path.join(ENGINE, m.file));   // read only: the count is taken here, the write goes to the copy below
   if (src.split(m.find).length !== 2) { bad++; console.log(`FAIL ${m.id} '${m.what}': its find text occurs ${src.split(m.find).length - 1}× in ${m.file} (must be exactly once: the fix moved?)`); table.push(`| ${m.id} | ${m.file} | (find text not found once) | ${m.suite} | FAIL |`); continue; }
   const d = copyTree(`bm-${m.id.toLowerCase()}`);
-  const f = path.join(d, m.file); fs.writeFileSync(f, readLF(f).replace(m.find, m.repl)); fs.mkdirSync(path.join(d, ".scratch"), { recursive: true });
-  const r = Bun.spawnSync(["bun", path.join(d, SUITE_FILE[m.suite])], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", PROTOCOL_SCRATCH: path.join(d, ".scratch") }, timeout: Math.max(180, m.expect * 6) * 1000 });
-  const out = r.stdout.toString() + r.stderr.toString(); const red = redRows(out);
-  const good = m.rows.length ? r.exitCode !== 0 && m.rows.every((x) => red.includes(x)) : r.exitCode === 0 && !red.length;
+  const run = (scr: string) => { fs.mkdirSync(path.join(d, scr), { recursive: true });
+    return Bun.spawnSync(["bun", path.join(d, SUITE_FILE[m.suite]), ...onlyOf(m.suite, m.rows)], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", PROTOCOL_SCRATCH: path.join(d, scr) }, timeout: Math.max(180, m.expect * 6) * 1000 }); };
+  // CLEAN: as this mutant runs (its rows alone), before the mutation, the rows pass: a red row below is the mutant's, never a
+  // skipped block's setup. A mutant whose CLEAN failed is WRONG, whatever its own run shows
+  const key = BY_LABEL.has(m.suite) ? m.suite : `${m.suite} ${m.rows.join(",")}`;
+  if ((onlyOf(m.suite, m.rows).length || BY_LABEL.has(m.suite)) && !clean.has(key)) {
+    const c = run(".scratch-clean"), cout = c.stdout.toString() + c.stderr.toString(), cred = redOf(m.suite, cout), green = c.exitCode === 0 && !cred.length;
+    clean.set(key, green);
+    console.log(`${green ? "ok  " : "FAIL"} CLEAN ${m.suite}${BY_LABEL.has(m.suite) ? " (whole suite)" : ` --only ${m.rows.join(",")}`}: exit ${c.exitCode}, red ${cred.join("; ") || "(none)"} (want green: the rows' setup is all there)`);
+    if (!green) console.log(cout.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n")); }
+  const f = path.join(d, m.file); fs.writeFileSync(f, readLF(f).replace(m.find, m.repl));
+  const r = run(".scratch");
+  const out = r.stdout.toString() + r.stderr.toString(); const red = redOf(m.suite, out);
+  const cleanOk = clean.get(key) !== false;
+  const hit = (x: string) => (BY_LABEL.has(m.suite) ? red.some((l) => l.includes(x)) : red.includes(x));   // a BY_LABEL row: some red label carries it
+  const good = cleanOk && (m.rows.length ? r.exitCode !== 0 && m.rows.every(hit) : r.exitCode === 0 && !red.length);
   if (!good) bad++;
   const s = ((performance.now() - t0) / 1000).toFixed(1);
-  console.log(`${good ? "ok  " : "FAIL"} ${m.id} '${m.what}' → ${m.suite}: exit ${r.exitCode}, red ${red.join(",") || "(none)"} (want ${m.rows.join(",") || "green"}) ${s}s`);
+  console.log(`${good ? "ok  " : "FAIL"} ${m.id} '${m.what}' → ${m.suite}: exit ${r.exitCode}, red ${red.join("; ") || "(none)"} (want ${m.rows.join("; ") || "green"})${cleanOk ? "" : ", but its CLEAN was red"} ${s}s`);
   if (!good) console.log(out.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n"));   // the suite's tail, so a wrong mutant says why
-  table.push(`| ${m.id} | ${m.file} — ${m.what} | ${m.suite} | ${m.rows.join(", ") || "(control)"} | ${good ? (m.rows.length ? `red: ${red.filter((x) => m.rows.includes(x)).join(", ")}` : "green") : `WRONG (exit ${r.exitCode}, red ${red.join(",") || "none"})`} |`);
+  table.push(`| ${m.id} | ${m.file} — ${m.what} | ${m.suite} | ${m.rows.join(", ") || "(control)"} | ${good ? (m.rows.length ? `red: ${m.rows.filter(hit).join(", ")}` : "green") : `WRONG (${cleanOk ? "" : "CLEAN red; "}exit ${r.exitCode}, red ${red.join("; ") || "none"})`} |`);
   fs.rmSync(d, { recursive: true, force: true });
 }
 if (!only) {   // --only refuses an id with no row (B3 ran nothing and exited 0)

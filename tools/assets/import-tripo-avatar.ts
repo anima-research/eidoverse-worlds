@@ -1,13 +1,13 @@
 // import-tripo-avatar — a Blender export of a Tripo-rigged character becomes a wearable VRM, in one command.
-//   bun tools/assets/import-tripo-avatar.ts <in.glb> --name mythos_paint3 [--donor path.glb] [--max-verts 200000] [--height 1.7] [--out dir]
+//   bun tools/assets/import-tripo-avatar.ts <in.glb> --name mythos_paint3 [--donor path.glb] [--max-verts 200000] [--height 1.7] [--out dir] [--no-hair-springs] [--no-wing-springs]
 // Stages, each detect-and-repair (a clean export passes through untouched):
 //   1. STRIP: the BODY_PROXY collision hull some exports carry.
 //   2. MATERIALS: tripo_* materials that lost their textures get a known-good donor's set (same mesh, UVs hold);
-//      PORCELAIN/RAVEN/GOLD get factor materials; one with its own colour factor or extensions keeps it (a texture
-//      alone doesn't count: PORCELAIN drops it).
+//      PORCELAIN/RAVEN get factor materials, GOLD only double-sided; one with its own colour factor or extensions keeps
+//      it (a texture alone doesn't count: PORCELAIN drops it).
 //   3. DIET: weld + meshopt-simplify toward --max-verts; skipped when under budget.
 //   4. VRMIFY: a VRMC_vrm 1.0 humanoid map (Tripo→VRM; twist bones and finger metacarpals stay unmapped), hair and
-//      wing chains as VRMC_springBone (wing springs are written only when hair springs are).
+//      wing chains as VRMC_springBone (each on its own: --no-hair-springs, --no-wing-springs).
 //   5. SCALE: a uniform bake to --height into translations, positions and inverse-bind rows (no scale nodes).
 //   6. VERIFY: a fall under both the ammo and verlet engines with the fleet suite's fixtures.
 // Output: <out>/<name>.vrm + a report. Install is a copy into the opt store's vrms/; this tool never touches a box.
@@ -32,7 +32,7 @@ const opt = (k: string, d: string | null = null) => {
   return i >= 0 ? args[i + 1] : d;
 };
 if (!input || !opt('name')) {
-  console.error('usage: bun tools/assets/import-tripo-avatar.ts <in.glb> --name <avatar_name> [--donor glb] [--max-verts N] [--height M] [--out dir]');
+  console.error('usage: bun tools/assets/import-tripo-avatar.ts <in.glb> --name <avatar_name> [--donor glb] [--max-verts N] [--height M] [--out dir] [--no-hair-springs] [--no-wing-springs]');
   process.exit(2);
 }
 const NAME = opt('name')!;
@@ -218,8 +218,9 @@ say(`vrmified: ${Object.keys(humanBones).length} humanoid bones`);
       chains.set(m[1], c);
     }
   }
-  if (chains.size && !args.includes('--no-hair-springs')) {
-    const springs: unknown[] = [];
+  const springs: unknown[] = [];
+  const hairOn = chains.size > 0 && !args.includes('--no-hair-springs');
+  if (hairOn) {
     for (const [cname, joints] of chains) {
       joints.sort((a, b) => a.idx - b.idx);
       if (joints.length < 2) continue;
@@ -244,50 +245,55 @@ say(`vrmified: ${Object.keys(humanBones).length} humanoid bones`);
         colliderGroups: [0],
       });
     }
-    // Wings get springbones too: the flap is driven only on the owning client, so a fallen body's wings froze mid-stroke
-    // for every observer; three-vrm is the fallback hair always had. Stiffer than hair (a limb, not a filament), same
-    // hips center. Suppressed wholesale while a local sim owns the body (avatar.js).
-    const wingChains = new Map<string, { idx: number; node: number }[]>();
-    for (const [name, ni] of idx.entries()) {
-      const m = /^([LR]_Wing_(?:Upper|Lower))(?:_(\d+))?$/.exec(String(name));
-      if (!m) continue;
-      const c = wingChains.get(m[1]) ?? [];
-      c.push({ idx: m[2] ? Number(m[2]) : 0, node: ni as number });
-      wingChains.set(m[1], c);
+  }
+  // Wings get springbones too: the flap is driven only on the owning client, so a fallen body's wings froze mid-stroke
+  // for every observer; three-vrm is the fallback hair always had. Stiffer than hair (a limb, not a filament), same
+  // hips center. Suppressed wholesale while a local sim owns the body (avatar.js).
+  const wingChains = new Map<string, { idx: number; node: number }[]>();
+  for (const [name, ni] of idx.entries()) {
+    const m = /^([LR]_Wing_(?:Upper|Lower))(?:_(\d+))?$/.exec(String(name));
+    if (!m) continue;
+    const c = wingChains.get(m[1]) ?? [];
+    c.push({ idx: m[2] ? Number(m[2]) : 0, node: ni as number });
+    wingChains.set(m[1], c);
+  }
+  let wingSprings = 0;
+  if (!args.includes('--no-wing-springs')) {
+    for (const [cname, joints] of wingChains) {
+      joints.sort((a, b) => a.idx - b.idx);
+      if (joints.length < 2) continue;
+      springs.push({
+        name: `wing_${cname}`,
+        center: need('Hip'),
+        joints: joints.map((j, i) => {
+          const t = i / Math.max(1, joints.length - 1);
+          return {
+            node: j.node,
+            hitRadius: 0.02,
+            stiffness: 1.6 - 0.9 * t,     // shoulder holds, tip trails
+            gravityPower: 0.05 + 0.15 * t, // a limp wing hangs
+            gravityDir: [0, -1, 0],
+            dragForce: 0.75 - 0.25 * t,
+          };
+        }),
+      });
+      wingSprings++;
     }
-    let wingSprings = 0;
-    if (!args.includes('--no-wing-springs')) {
-      for (const [cname, joints] of wingChains) {
-        joints.sort((a, b) => a.idx - b.idx);
-        if (joints.length < 2) continue;
-        springs.push({
-          name: `wing_${cname}`,
-          center: need('Hip'),
-          joints: joints.map((j, i) => {
-            const t = i / Math.max(1, joints.length - 1);
-            return {
-              node: j.node,
-              hitRadius: 0.02,
-              stiffness: 1.6 - 0.9 * t,     // shoulder holds, tip trails
-              gravityPower: 0.05 + 0.15 * t, // a limp wing hangs
-              gravityDir: [0, -1, 0],
-              dragForce: 0.75 - 0.25 * t,
-            };
-          }),
-        });
-        wingSprings++;
-      }
-    }
+  }
+  const hairSprings = springs.length - wingSprings;
+  if (springs.length > 0) {
     g.extensionsUsed = [...new Set([...(g.extensionsUsed ?? []), 'VRMC_springBone'])];
     g.extensions.VRMC_springBone = {
       specVersion: '1.0',
-      // placeholder radius: stage 5b re-fits it after the scale bake
-      colliders: [{ node: need('Head'), shape: { sphere: { offset: [0, 0.05, 0.01], radius: 0.095 } } }],
-      colliderGroups: [{ name: 'head', colliders: [0] }],
+      ...(hairSprings > 0 && {
+        // placeholder radius: stage 5b re-fits it after the scale bake
+        colliders: [{ node: need('Head'), shape: { sphere: { offset: [0, 0.05, 0.01], radius: 0.095 } } }],
+        colliderGroups: [{ name: 'head', colliders: [0] }],
+      }),
       springs,
     };
-    say(`springbones: ${springs.length - wingSprings} hair chains`
-      + `${wingSprings ? ` + ${wingSprings} wing chains` : ''} declared (+head collider)`);
+    say(`springbones: ${hairSprings} hair chains`
+      + `${wingSprings ? ` + ${wingSprings} wing chains` : ''} declared${hairSprings ? ' (+head collider)' : ''}`);
   }
 }
 
@@ -426,7 +432,7 @@ for (const sk of g.skins ?? []) {
     const hp = wp(hi), off = qrot(wq(hi), sph.offset ?? [0, 0, 0]);
     const c = [hp[0] + off[0], hp[1] + off[1], hp[2] + off[2]];
     let minD = Infinity, hit = 0.012;
-    for (const s of sb.springs) {
+    for (const s of sb.springs.filter((s: any) => s.colliderGroups)) {
       for (let i = 1; i < s.joints.length; i++) {   // joint i is joint i-1's tail
         const t = wp(s.joints[i].node);
         minD = Math.min(minD, Math.hypot(t[0] - c[0], t[1] - c[1], t[2] - c[2]));

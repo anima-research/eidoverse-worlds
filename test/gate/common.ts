@@ -7,7 +7,7 @@
 // here the control arm runs only when PROTOCOL_LAB points at a lab checkout; without it the suites check today's code
 // alone and say the control was skipped. Today's side is the gate either way.
 //
-// Locks (slice 3a, PROTOCOL §5): the engine's door calls the edit lock `lock` and refuses with code `locked`; the
+// Locks (PROTOCOL §4 `lock`, its rules under §7 Locks): the engine's door calls the edit lock `lock` and refuses with code `locked`; the
 // lab's doors called it `pinned` and refused with `pinned`. The control arm stays meaningful WITHOUT a name map,
 // because both lab doors the control extracts (4f62913 and c9b4a67) already read `lock` as their legacy alias of
 // `pinned` (`pinnedC = c?.pinned === true || c?.lock === true`). So every suite sends the same `lock` request to both
@@ -62,6 +62,24 @@ export function copyTree(src: string, dst: string) {
   fs.cpSync(src, dst, { recursive: true, filter: (p) => !p.split(/[\\/]/).includes("node_modules") });
   const nm = path.join(src, "node_modules");
   if (fs.existsSync(nm) && !fs.existsSync(path.join(dst, "node_modules"))) fs.symlinkSync(nm, path.join(dst, "node_modules"), "junction");
+}
+
+/** A copy of the engine at `dir`, for a canary to edit under a running process, so that the checkout is never written.
+ *  The `copied` top-level dirs are real copies. A module's import.meta.dir resolves inside them, so server/config.ts's
+ *  ROOT is the copy. Every other top-level dir is linked back (linkInto), and the root's files are copied. `dir` must not
+ *  exist yet: a checkout can hold a dir that scratch() also makes (worlds/, once a server has run there). A server
+ *  run from the copy must be handed WORLDS_DIR and OPT_DIR, or it writes to the checkout's worlds/ and assets/ through
+ *  the links. */
+export function engineCopy(dir: string, copied: string[]) {
+  fs.mkdirSync(dir);
+  for (const e of fs.readdirSync(ENGINE)) {
+    if (e.startsWith(".")) continue;
+    const from = path.join(ENGINE, e), to = path.join(dir, e);
+    if (copied.includes(e)) fs.cpSync(from, to, { recursive: true, filter: (p) => !p.split(/[\\/]/).includes("node_modules") });
+    else if (fs.statSync(from).isDirectory()) linkInto(fs.realpathSync(from), to);
+    else fs.copyFileSync(from, to);
+  }
+  return dir;
 }
 
 /** A symlink to a FILE (a junction is a directory link on Windows; a file symlink there needs Developer Mode). */

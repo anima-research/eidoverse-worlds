@@ -1,18 +1,3 @@
-// bodyscale — "this body": the wearer's chosen SIZE and NAMEPLATE LIFT for the body they have on (Profile › Avatar).
-// Pure: no THREE, no DOM — test/client/bodyscale-test.ts drives these very functions.
-//
-// SIZE, Basis/VRChat semantics: one multiplier `u` grows the body, its eye height, its stride (move speed) and its
-// collider together. On an Avatar it lives on vrm.scene (never the root: the root also carries the nameplate,
-// the typing pill and the bubble, which stay screen-sized — platesize.js owns their size), multiplied with the VR
-// puppet fit: vrm.scene.scale = u · puppet.
-//
-// IN VR (xr.js DeviceScale): the puppet wears 1/k, k = avatar eye / your eye, so the body's eyes land at your real eye
-// height with tracking 1:1. A chosen size u must not be undone by that fit, so the TRACKING SPACE (camera + controllers)
-// scales by u too: eyes stay at the HMD, hands on the controllers, and the world looks 1/u as big. Everything the rig
-// measures in its own frame (head-height samples, recentre offsets) is in rig-local units, i.e. divided by u.
-//
-// NAMEPLATE LIFT: metres above the measured crown (plateanchor.js), at the body's AUTHORED size — applied × the live
-// model→world scale, so it grows with the body and follows sitting/lying exactly as auto does. 0 = auto.
 import { clampBodyScale, clampPlateY, BODY_SCALE_MIN, BODY_SCALE_MAX, PLATE_Y_MIN, PLATE_Y_MAX } from './presencewire.js';
 import { capsule, canMantle } from './mover.js';
 export { clampBodyScale, clampPlateY, BODY_SCALE_MIN, BODY_SCALE_MAX, PLATE_Y_MIN, PLATE_Y_MAX };
@@ -27,7 +12,6 @@ export function xrScales(u, k) {
 /** A head height measured in the WORLD while presenting, back into the playspace (rig-local) units k is defined in. */
 export const toRigLocal = (worldY, rigScale) => worldY / (rigScale > 0 ? rigScale : 1);
 
-/** The desktop follow camera's standing eye (controller.js: 1.45 m over the root for a 1.0 body). */
 const DESK_EYE = 1.45;
 export const deskEyeY = (u) => DESK_EYE * clampBodyScale(u);
 
@@ -55,7 +39,6 @@ export function clipRate(speed, natural, u) {
 /** Where the plate hangs above the crown, WORLD metres: the authored lift × the live model→world scale. */
 export const plateLift = (plateY, s) => clampPlateY(plateY) * (typeof s === 'number' && s > 0 ? s : 1);
 
-// ---- per body, per browser (like ew-xr-scale: keyed by the worn body's NAME) ----
 const PREFS_LS = 'ew-body-prefs';
 function readAll(storage) {
   try { const v = JSON.parse(storage?.getItem(PREFS_LS) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }

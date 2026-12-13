@@ -1,5 +1,3 @@
-// Renderer-free VRMA parsing and retargeting, shared by the browser loader
-// and headless body perception. No core/scene/fixture module is imported.
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 

@@ -1,6 +1,3 @@
-// tabs — which page of the edit workspace's left column a viewer sees: B opens on Build the first time, then the
-// last tab used. Pure (no DOM); layout.js stores the layout per viewer and asks here.
-
 /** The left column's top pane, one page at a time: [id, title]. */
 export const TABS = [['build', 'Build'], ['hierarchy', 'Hierarchy']];
 /** Bumped when the tab set changes meaning: a layout saved under an older TAB_V opens on Build once. */

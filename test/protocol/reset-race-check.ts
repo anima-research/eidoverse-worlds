@@ -75,15 +75,15 @@ if (process.platform !== "win32") { foundWorld(path.join(process.env.WORLDS_DIR,
     "RR6b the fresh log opened but the scripts didn't start (the injected failure ran once): the reset stands, everyone present is told, and the fresh world takes requests", { threw, err, sent: sent.map((m) => m.type), fresh }); }
 
 // ---- SR: a connection superseded (or closed) while its request awaits never writes (review of PR #260: the old tab's
-// request still committed). The await is held by a gate in front of the whole real WorldLog.request (warm, the recheck,
-// requestSync), so the recheck's place after warm() isn't pinned here; the wire handler is the real REQUEST_MESSAGES.request.
+// request still committed). The await is held INSIDE the real WorldLog.request, at its first await (this.standing, before
+// warm), so only a recheck after the awaits catches the change; the wire handler is the real REQUEST_MESSAGES.request.
 { const { REQUEST_MESSAGES } = await import("../../server/requestwire.ts");
   const { owner } = foundWorld(path.join(process.env.WORLDS_DIR, "tabs"), "tabs", "olive");
   const tw = new World("tabs");
   const real = WorldLog.prototype.request;
   let release = () => {}; let gate = Promise.resolve();
   let entered = 0;
-  tw.log.request = function (...a) { entered++; return gate.then(() => real.apply(this, a)); };
+  tw.log.request = function (...a) { entered++; this.standing = gate; return real.apply(this, a); };
   const tab = (gen) => { const replies = []; const c = { id: "olive", world: tw, actorId: owner, gen, legGen: 0, ws: { send: (d) => { const m = JSON.parse(d); if (m.type === "reply") replies.push(m); } } };
     tw.clients.add(c); return { c, replies }; };
   const send = (t, rid, label) => REQUEST_MESSAGES.request({ c: t.c, ws: t.c.ws, now: Date.now(), expel: () => {} }, { id: rid, verb: "create", args: { components: { description: label } } });
@@ -111,11 +111,11 @@ if (process.platform !== "win32") { foundWorld(path.join(process.env.WORLDS_DIR,
   hold(); const asker = tab(5); const bob = (await import("../../server/directory.ts")).directoryFor(process.env.WORLDS_DIR).resolve({ sub: "local:bob", name: "bob" }); const order = []; const sendRaw = asker.c.ws.send;
   asker.c.ws.send = (d) => { const m = JSON.parse(d); if (m.type === "reply") order.push(`${m.verb}:${m.verb === "whois" ? m.reply?.people?.[0]?.role : m.ok}${m.ok ? "" : ":" + JSON.stringify(m.reply?.refused).slice(0, 200)}`); return sendRaw(d); };
   e0 = entered; REQUEST_MESSAGES.request({ c: asker.c, ws: asker.c.ws, now: Date.now(), expel: () => {} }, { id: "d1", verb: "set", args: { id: "@world", component: `roles:${bob}`, value: { role: "builder" } } });
-  await tryUntil("the grant is inside the await", () => entered > e0, { ms: 2000, step: 10 });
+  const inside = !!(await tryUntil("the grant is inside the await", () => entered > e0, { ms: 2000, step: 10 }));   // else whois never queued behind it
   REQUEST_MESSAGES.request({ c: asker.c, ws: asker.c.ws, now: Date.now(), expel: () => {} }, { id: "d2", verb: "whois", args: { id: bob } });
   const early = [...order];
   release(); await tryUntil("both are answered", () => order.length >= 2, { ms: 2000, step: 10 });
-  ok(early.length === 0 && order[0] === "set:true" && order[1] === "whois:builder", "SR4 whois runs in the connection's queue: asked while its own role grant awaits, it answers after it, with the new role", { early, order }); }
+  ok(inside && early.length === 0 && order[0] === "set:true" && order[1] === "whois:builder", "SR4 whois runs in the connection's queue: asked while its own role grant awaits, it answers after it, with the new role", { inside, early, order }); }
 // ---- PR (house 6340433633; bot review of #260, #10): a reset that fails at the last step. The old log is linked into the archive and
 // the fresh one renamed OVER it, so a failure (or a crash) there leaves the old world in place and live. A world whose log an older
 // server's failed reset already moved aside (no world.jsonl) takes no writes, and resetting again finishes the erase.
@@ -166,25 +166,27 @@ const comps = (hw) => hw.log.live.state().entities["@world"]?.c ?? {};
 // RS9: a world at the default door (no access component) keeps its grants and default-role (custom role-defs aren't driven here)
 { const { owner } = foundWorld(path.join(process.env.WORLDS_DIR, "nodoor"), "nodoor", "olive"); const hw = new World("nodoor"); const bob = idOf("bob");
   const a = hw.log.requestSync(owner, "set", { id: "@world", component: `roles:${bob}`, value: { role: "builder" } });
-  const b = hw.log.requestSync(owner, "set", { id: "@world", component: "default-role", value: { role: "member" } });
+  const b = hw.log.requestSync(owner, "set", { id: "@world", component: "default-role", value: { role: "basic" } });
   const had = comps(hw).access; hw.resetWorld(); const c = comps(hw);
-  ok(a?.ok && b?.ok && had == null && c[`roles:${bob}`]?.role === "builder" && c["default-role"]?.role === "member",
+  ok(a?.ok && b?.ok && had == null && c[`roles:${bob}`]?.role === "builder" && c["default-role"]?.role === "basic",
     "RS9 a reset of a world with no access component keeps its grants and default-role", { a: a?.ok ?? a?.refused, b: b?.ok ?? b?.refused, had, kept: Object.keys(c) }); }
 // RS13: the senior owner founds the fresh world: B (senior once A stepped down and B made A owner again) stays senior after the reset
 { const { owner: A } = foundWorld(path.join(process.env.WORLDS_DIR, "senior"), "senior", "olive"); const hw = new World("senior"); const B = idOf("bea");
   const r1 = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${B}`, value: { role: "owner" } });
-  const r2 = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${A}`, value: { role: "member" } });
+  const r2 = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${A}`, value: { role: "basic" } });
   const r3 = hw.log.requestSync(B, "set", { id: "@world", component: `roles:${A}`, value: { role: "owner" } });
   const was = hw.log.seniorOwner(); hw.resetWorld();
-  const now = hw.log.seniorOwner(), demote = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${B}`, value: { role: "member" } });
+  const now = hw.log.seniorOwner(), demote = hw.log.requestSync(A, "set", { id: "@world", component: `roles:${B}`, value: { role: "basic" } });
   ok(r1?.ok && r2?.ok && r3?.ok && was === B && now === B && !demote?.ok,
     "RS13 the senior owner stays senior through a reset (the junior can't demote them after)", { r: [r1?.ok, r2?.ok, r3?.ok], was, now, B, demote: demote?.ok ?? demote?.refused?.code }); }
 // DW1 (bot review of #260, #2): remembered poses are replaced durably (the file synced before its rename)
 { foundWorld(path.join(process.env.WORLDS_DIR, "poses"), "poses", "olive"); const hw = new World("poses"); const pp = path.join(process.env.WORLDS_DIR, "poses", "poses.json");
-  const o = { open: fs.openSync, sync: fs.fsyncSync }; const fds = new Map(); let synced = 0;
+  const o = { open: fs.openSync, sync: fs.fsyncSync, rename: fs.renameSync }; const fds = new Map(); const order = [];
   fs.openSync = function (p, ...a) { const fd = o.open.call(fs, p, ...a); fds.set(fd, String(p)); return fd; };
-  fs.fsyncSync = function (fd) { if ((fds.get(fd) ?? "").startsWith(pp)) synced++; return o.sync.call(fs, fd); };
-  try { hw.log.rememberPose("u-p", { at: [1, 2, 3] }, (p) => p); } finally { Object.assign(fs, { openSync: o.open, fsyncSync: o.sync }); }
-  ok(synced >= 1 && JSON.parse(fs.readFileSync(pp, "utf8"))["u-p"]?.at?.[2] === 3, "DW1 remembered poses: the new file is synced before it replaces the old", { synced }); }
+  fs.fsyncSync = function (fd) { const f = fds.get(fd) ?? ""; if (f.startsWith(pp)) order.push(`sync ${f}`); return o.sync.call(fs, fd); };
+  fs.renameSync = function (a, b) { if (String(b) === pp) order.push(`rename ${a}`); return o.rename.call(fs, a, b); };
+  try { hw.log.rememberPose("u-p", { at: [1, 2, 3] }, (p) => p); } finally { Object.assign(fs, { openSync: o.open, fsyncSync: o.sync, renameSync: o.rename }); }
+  const ren = order.findIndex((e) => e.startsWith("rename ")), tmp = ren >= 0 ? order[ren].slice(7) : null;   // the file renamed onto poses.json
+  ok(ren > 0 && order.slice(0, ren).includes(`sync ${tmp}`) && JSON.parse(fs.readFileSync(pp, "utf8"))["u-p"]?.at?.[2] === 3, "DW1 remembered poses: the new file is synced before it replaces the old", { order }); }
 fs.rmSync(root, { recursive: true, force: true });
 console.log(`[reset-race-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

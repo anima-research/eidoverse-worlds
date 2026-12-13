@@ -1,6 +1,3 @@
-// shared/rand.js — the shared seeded stream, mulberry32 (#299): integer ops only, so every engine draws the same numbers.
-// terrainmath.js and forecast.js keep their own copy of the same generator on purpose (the sim's pinned import closure; forecast imports nothing).
-
 /** mulberry32: a function returning floats in [0, 1), seeded by a 32-bit integer. */
 export function mulberry32(seed) {
   let a = seed >>> 0;

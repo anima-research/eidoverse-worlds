@@ -1,39 +1,3 @@
-// captions — what the `caption` verb MEANS, and the bag it folds into. Shared
-// verbatim between the sequencer (validator + fold), the caption bot that
-// writes it (services/captionbot), the mcpl agent that reads it (text-tier
-// perception), and any client overlay, so no two of them can describe a
-// different screen.
-//
-//   caption {id, session, n, t0, t1, text, speaker?, title?}   # one line, once
-//   caption {id, session, end: true}                            # the screen goes quiet
-//
-// folds into the entity's `captions` component, written by the caption request only (a hand `set` of it is refused
-// to all but the owner: shared/protocol/authority/gate.js "caption-only"):
-//
-//   captions = {session, n, gen, title?, line: {t0, t1, text, speaker?}}
-//
-// Each write holds ITS line, once (as WebVTT and TTML store a cue once). A reader that wants earlier lines reads the
-// earlier captions changes (the log is the transcript); an older stored value's `window` still reads.
-//
-// Who may caption a screen: the ids in its `captioners` component, and anyone who may edit the screen.
-// Captions are durable world testimony like `say`; `end` clears current perception, not history.
-//
-// WHO IS THE CAPTIONER: the LIVE LEG. The sequencer stamps every caption entry with the writer's join generation
-// (server/world.ts legGen: monotonic across restarts; a same-identity join is a takeover); a client cannot supply it.
-// The bag remembers the generation that wrote it: a lower one is refused as a superseded leg, a higher one takes over.
-// Supersession is thus the authority's fact, never a clock the bot claims. The owner's recovery is setting `captions` by
-// hand (an `end` meets the same generation check, so it works only from a leg as new as the bag's), or rejoining.
-//
-// SESSION is the bot's media-clock label, minted at attach (ISO time plus a nonce): it says which attach a `00:30`
-// belongs to. Within a session `n` is the bot's monotonic counter; the bag folds the high-water mark and refuses a
-// caption at or below it BEFORE it becomes history, so a resend after a lost receipt is safe while the bag stands (an `end`
-// clears it, and a resend after that is accepted again). A different session from the live leg's starts fresh.
-//
-// TIMES: t0/t1 are MEDIA TIME in seconds (today: since the bot attached to the stream).
-//
-// BOUNDS are in CHARACTERS (String.length), not bytes: the bag is folded state, not a verb payload, and the authority's
-// 64 KiB value cap (shared/protocol/authority/gate.js) holds 20 full lines in any script.
-
 import { shown } from './shown.js';
 
 export const CAPTIONS_MAX_LINES = 20;
@@ -43,15 +7,12 @@ export const CAPTIONS_SPEAKER_MAX = 48;
 export const CAPTION_SESSION_MAX = 64;
 /** Sessions are `<ISO attach time>-<nonce>`: ordered by when the bot attached. */
 export const SESSION_RX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z-[A-Za-z0-9]{2,16}$/;
-const KNOWN_KEYS = new Set(['session', 'n', 'gen', 'title', 'line', 'mediaTime', 'window']);   // mediaTime and window: an older value's
+const KNOWN_KEYS = new Set(['session', 'n', 'gen', 'title', 'line', 'mediaTime', 'window']);
 
 function cleanText(s, max) {
   return String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-/** A line's parts and what keeps them from being a line: the one statement
- *  of the rule, for normalizeCaption and for the refusal that names what
- *  failed. */
 function readLine(c) {
   const t0 = Number(c.t0), t1 = Number(c.t1), text = cleanText(c.text, CAPTION_TEXT_MAX);
   return { t0, t1, text, badTimes: !Number.isFinite(t0) || !Number.isFinite(t1) || t0 < 0 || t1 < t0, badText: !text };
@@ -75,7 +36,7 @@ export function normalizeCaption(c) {
 
 /** The `caption` verb's args, shape-checked: `ok:false` carries WHY (the
  *  refusal the authority sends), `ok:true` the normalized args that become
- *  history. Pure — the sequencer's validator and the bot's own pre-check
+ *  history. Pure — the authority's validator and the bot's own pre-check
  *  are the same function. */
 export function normalizeCaptionArgs(a) {
   if (!a || typeof a !== 'object' || Array.isArray(a)) return { ok: false, why: 'caption wants {id, session, n, t0, t1, text, speaker?, title?} or {id, session, end: true}' };
@@ -107,7 +68,7 @@ export function normalizeCaptionArgs(a) {
  *  args, or null. Lives HERE, before append, so a refusal never becomes
  *  history: a superseded leg (a lower generation than the one that wrote
  *  the bag), a duplicate or old `n` in the bag's session, or an `end` for a
- *  session that is not the current one. `gen` is the sequencer's stamp
+ *  session that is not the current one. `gen` is the server's stamp
  *  (server/requestwire.ts); entries that predate it read as generation 0. */
 export function captionRefusal(bag, args) {
   const cur = bag && typeof bag === 'object' ? bag : null;
@@ -121,7 +82,7 @@ export function captionRefusal(bag, args) {
   if (args.session === cur.session && args.n <= (Number(cur.n) || 0)) {
     return `caption n=${args.n} is not after the folded high-water n=${cur.n} for session ${cur.session} — duplicate or out of order; this session's next line needs n=${(Number(cur.n) || 0) + 1} or higher`;
   }
-  return null;   // the same session continues; a different one starts fresh
+  return null;
 }
 
 /** Fold normalized args into the bag (pure; returns the new bag, or null when
@@ -141,7 +102,6 @@ export function normalizeCaptions(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { ok: false, why: 'captions must be an object {session, n, gen, title?, line: {t0, t1, text, speaker?}}' };
   }
-  // today's value holds its current line; an older one its window of lines
   const lines0 = data.line !== undefined ? [data.line] : data.window;
   if (!Array.isArray(lines0)) return { ok: false, why: 'line must be {t0, t1, text, speaker?} (an older value: window, an array of them)' };
   const notes = [];
@@ -195,10 +155,11 @@ export function describeCaptions(data) {
   return `a screen, ${showing}, ${clock(captions.mediaTime ?? last.t1)}, last line: ${line}`;
 }
 
-/** The `captions` detail level: the lines, oldest first, one each, at most
+/** The lines of a captions value, oldest first, one each, at most
  *  `lines` of them. A value holds its current line (an older one its window);
  *  `earlier` is the screen's earlier captions values, oldest first (the log's
- *  captions changes), for a reader that wants the lines before it. */
+ *  captions changes), for a reader that wants the lines before it. No agent tool asks for it yet (captions-test
+ *  runs it). */
 export function captionsDetail(data, lines = CAPTIONS_MAX_LINES, earlier = []) {
   const n = normalizeCaptions(data);
   if (!n.ok) return [];

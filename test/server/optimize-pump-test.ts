@@ -18,9 +18,13 @@ if (process.env.OPT_RECEIPTS) appendFileSync(process.env.OPT_RECEIPTS, dest + "\
 const err = (s: string) => writeSync(2, s + "\\n");
 if (v === "sig") process.kill(process.pid, "SIGKILL");   // a signal death; SIGSEGV made bun dump core (~13 s a run). Linux-only row
 if (v === "hang") { setInterval(() => {}, 1 << 30); await new Promise(() => {}); }   // never answers
+if (v === "late") {   // answers only once its pipe closes (the child timeout's stop), then finishes inside the grace: exit 0
+  for await (const _ of Bun.stdin.stream()) { /* only EOF is read */ }
+  mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, "tiny"); process.exit(0);
+}
 if (v === "orphan" && !existsSync(src + ".orphan")) {   // first run: a grandchild keeps our stderr open past our exit
   const { spawn } = await import("node:child_process");
-  const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }); g.unref();
+  const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }); g.unref();   // win32 too, to outlive us: a leaf, so no window
   writeFileSync(src + ".orphan", String(g.pid)); mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, "tiny"); process.exit(0);
 } else if (v === "orphan") v = "0";
 if (v === "0") { mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, "tiny"); process.exit(0); }
@@ -89,11 +93,19 @@ if (process.platform === "linux") {
 //     killed at OPT_CHILD_TIMEOUT_MS and deferred; one whose grandchild keeps its stderr open is read up to a grace past
 //     its exit; one that cannot start marks nothing. Each settles, and the item queued behind it runs.
 const settles = async () => { let t: any; const r = await Promise.race([optIdle().then(() => true), new Promise<boolean>((res) => { t = setTimeout(() => res(false), 30_000); })]); clearTimeout(t); return r; };
-{ process.env.OPT_CHILD_TIMEOUT_MS = "1500";
+{ process.env.OPT_CHILD_TIMEOUT_MS = "1500"; process.env.OPT_STOP_GRACE_MS = "200";   // the fake ignores its pipe: SIGKILL ends it
   const s9 = src("s9.glb", 1000, "hang"), s10 = src("s10.glb", 1000, "0"); queueOptimize(s9); queueOptimize(s10);
   ok(await settles(), "a child that never answers: optIdle still resolves");
   ok(existsSync(storeDest(s9) + ".deferred") && /no answer/.test(readFileSync(storeDest(s9) + ".deferred", "utf8")) && !existsSync(storeDest(s9) + ".failed"), "…it is killed and deferred (no verdict)");
   ok(existsSync(storeDest(s10)), "…and the item behind it ran");
+  delete process.env.OPT_CHILD_TIMEOUT_MS; delete process.env.OPT_STOP_GRACE_MS; }
+// a pass that finishes in the grace after its stop is a success: its bookkeeping runs (a stale .deferred is retired), and
+// it isn't deferred as a pass that never answered
+{ process.env.OPT_CHILD_TIMEOUT_MS = "500";
+  const s15 = src("s15.glb", 1000, "late"); mkdirSync(STORE_MIN, { recursive: true }); writeFileSync(storeDest(s15) + ".deferred", "stale");
+  queueOptimize(s15);
+  ok(await settles(), "a pass that finishes inside its stop grace: optIdle still resolves");
+  ok(existsSync(storeDest(s15)) && !existsSync(storeDest(s15) + ".deferred"), `…it is recorded as a success: the variant stays and the stale .deferred is retired (${existsSync(storeDest(s15) + ".deferred") ? readFileSync(storeDest(s15) + ".deferred", "utf8") : "no .deferred"})`);
   delete process.env.OPT_CHILD_TIMEOUT_MS; }
 { const s11 = src("s11.glb", 1000, "orphan"), s12 = src("s12.glb", 1000, "0"); queueOptimize(s11); queueOptimize(s12);
   const t0 = Date.now(), settled = await settles();

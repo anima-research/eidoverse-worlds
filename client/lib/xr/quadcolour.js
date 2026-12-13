@@ -26,7 +26,6 @@ export { GRADE_DEFAULT, GRADE_RANGE };
 export const currentGrade = () => ({ saturation: uSat.value, contrast: uCon.value });
 setGrade(loadGrade(), false);
 
-// one channel of RRTAndODTFit⁻¹: y = (v² + Av − B)/(Cv² + Dv + E) solved for v ≥ 0
 const rrtInv = (y) => {
   const yc = clamp(y, 0, 1);
   const a = yc.mul(C).oneMinus(), b = yc.mul(D).negate().add(A), c = yc.mul(E).add(B);
@@ -36,8 +35,6 @@ const rrtInv = (y) => {
 export const acesFilmicInverse = Fn(([lin]) => {
   const y = mat3(...ACES_OUT_INV).mul(clamp(lin, 0, 1));
   const v = vec3(rrtInv(y.x), rrtInv(y.y), rrtInv(y.z));
-  // not clamped at 0: saturated hues need a negative linear input for ACES's input matrix to land them; the output
-  // pass reads a HalfFloat target, which carries it
   return mat3(...ACES_IN_INV).mul(v).mul(0.6).div(toneMappingExposure);
 });
 
@@ -47,7 +44,7 @@ export function quadMaterial(mesh, renderer) {
   const old = mesh.material, map = old.map;
   const m = new THREE.MeshBasicNodeMaterial({ map, transparent: old.transparent, alphaTest: old.alphaTest, side: old.side,
     depthTest: old.depthTest, depthWrite: old.depthWrite, fog: false });
-  const t = texture(map);   // decoded to linear by the texture's own colorSpace (sRGB)
+  const t = texture(map);
   const s = sRGBTransferOETF(t.rgb);
   const y = dot(s, vec3(...LUMA));
   const graded = clamp(mix(vec3(y), s, uSat).sub(0.5).mul(uCon).add(0.5), 0, 1);

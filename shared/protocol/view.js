@@ -1,19 +1,3 @@
-// shared/protocol/view.js — the fold as the records the renderer, the panels and the agent's tools read.
-// PROTOCOL.md §0: "the scene a client draws … is a view: derived, disposable, rebuildable from the log." This is that
-// view. A VIEW, not a protocol: no verbs, no second fold, nothing a reader can't rebuild from the fold itself. Pure;
-// browser, server and agent run the same code.
-//   viewOf(id, c)      one entity: its components, flat, in the protocol's own names — model, label, light, … — with
-//                      transform and parent said as the conveniences every reader wants: pos / q / yaw (q's heading) /
-//                      scale (one number) / scale3 (non-uniform, when it is) / parent {to, offset, q} (the local
-//                      transform said as an offset). DERIVED names the derived set; recordComponents(rec) is the rest.
-//   tf(c) / parentOf(c) / compOf(c)  the accessors every reader of a fold record shares: its transform, its parent, its bag
-//   viewState(folded) the whole world: {entities, sky, terrain, grass, assets, roles, bans, …}
-//   - ids, roles and parent targets come back through names.dec (an imported world's x-- escapes undone);
-//   - imported:<field> (a field an imported world's translation carried) → that field;
-//   - @world: roles:<id> → roles, default-role → roles['*'], imported-bans:<id> → bans, assets:<k> → assets,
-//     sky/terrain/grass/water → themselves, terrain-feature:<name> → terrainFeatures, terrain-tile:<i>-<j> → terrainTiles
-//     (its samples), imported:<k> → st[k] where nothing else fills it. Nothing else on @world is shown.
-// The old protocol's record names (model as `lib`, components in a `comp` bag) stay out: test/protocol/vocab-check.ts.
 import { dec } from "./names.js";
 import { qNorm, qHeading } from "../rot.js";
 
@@ -71,7 +55,6 @@ export const isFoldRecord = (x) => !!x && typeof x === "object" && !Array.isArra
  *  through too, so the fallback can't simply be deleted once the fixtures are flat. */
 export const recordOf = (x, id = "") => (isFoldRecord(x) ? viewOf(id, x) : x);
 
-/** One entity's components as the record readers use. */
 export function viewOf(id, c) {
   const rec = {};
   const t = tf(c);
@@ -83,9 +66,6 @@ export function viewOf(id, c) {
     if (k === "transform" || k === "parent" || k.startsWith(IMP)) continue;
     rec[idOut(k)] = clone(v);
   }
-  // what an imported world's translation carried (imported:<name>) shows under its name only where nothing else does: the
-  // active component (translation splits a component's unknown fields off into imported:<it>), the derived pose fields and
-  // the parent stay as they are
   for (const [k, v] of Object.entries(c)) if (k.startsWith(IMP)) { const n = idOut(k.slice(IMP.length)); if (!(n in rec) && fillsFromImported(n)) rec[n] = clone(v); }
   return rec;
 }
@@ -99,9 +79,7 @@ export function viewState(folded, { recentChat = [], chatTotal = 0 } = {}) {
     if (id === "@world") {
       for (const [k, v] of Object.entries(c)) {
         if (HIDDEN_WORLD.has(k) || k.startsWith("imported-behavior:")) continue;
-        if (k === "sky" || k === "terrain" || k === "grass" || k === "water") st[k] = clone(v);   // water: its own component
-        // the ground's other pieces (shared/terrainshape.js withShaping reads them beside the terrain). A tile's samples are
-        // handed over as they are, not copied: a tile is replaced whole, never changed in place, and a ground carries megabytes
+        if (k === "sky" || k === "terrain" || k === "grass" || k === "water") st[k] = clone(v);
         else if (k.startsWith("terrain-feature:")) st.terrainFeatures[k.slice(16)] = clone(v);
         else if (k.startsWith("terrain-tile:")) { if (Array.isArray(v?.mm)) st.terrainTiles[k.slice(13)] = v.mm; }
         else if (k === "default-role") st.roles["*"] = clone(v);
@@ -109,8 +87,6 @@ export function viewState(folded, { recentChat = [], chatTotal = 0 } = {}) {
         else if (k.startsWith(IMP_BANS)) st.bans[idOut(k.slice(IMP_BANS.length))] = clone(v);
         else if (k.startsWith("assets:")) st.assets.push(v && typeof v === "object" && Object.keys(v).length ? clone(v) : idOut(k.slice("assets:".length)));
       }
-      // what translation carried (imported:<name>) fills only a slot nothing else holds, as on a thing (viewOf): never
-      // the world's active sky, terrain, grass or water, nor the view's own fields (entities, roles, bans, assets, chat)
       for (const [k, v] of Object.entries(c)) if (k.startsWith(IMP)) { const n = idOut(k.slice(IMP.length)); if (st[n] == null) st[n] = clone(v); }
       continue;
     }

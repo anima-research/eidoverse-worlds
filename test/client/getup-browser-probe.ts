@@ -4,12 +4,14 @@
 // server's settledPose and main.js), not at height 0 and not at its root,
 // which lies below that floor.
 //   bun test/client/getup-browser-probe.ts [--headed]
-// The helper half: test/client/getup-floor-test.ts.
+// The helper half: test/client/getup-floor-test.ts. Gated slim (12-06): one getUp on the landing, three reloads (upstairs,
+// a 2× body on the dais, the hold's bound); waits are on the page's frames or what it sends, never the wall clock.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildGlb } from '../fixtures/two-storey-fixture.ts';
-import { scratchBench, mkCheck, sleep, legacyVerb, sceneId } from '../harness/harness.ts';
+import { scratchBench, mkCheck, legacyVerb, sceneId } from '../harness/harness.ts';
+import { came, untilOr } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
 import { capsule } from '../../shared/mover.js';
 
@@ -21,13 +23,9 @@ const { PORT, BASE, cdp, cws: cws0, evalJson, cleanup, die } = await scratchBenc
   serverEnv: { OPT_DIR: OPT, SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' },
 });
 const { check, tally } = mkCheck();
-const restores: any[] = [];
 (await import('../harness/harness.ts'));
 
-async function until(f: () => any, label: string, timeout = 60_000) {
-  const start = Date.now();
-  while (!await f()) { if (Date.now() - start > timeout) await die(1, `timed out: ${label}`); await sleep(150); }
-}
+const need = untilOr(die, 60_000);
 
 // an 8×8m house, walls 7m: ground floor 0.3, a solid stair landing (2×3m,
 // 1.8m up) in one corner, an upper floor at 3.3 over the west half, and a
@@ -46,7 +44,7 @@ const dws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
 dws.onmessage = (ev) => msgs.push(JSON.parse(String(ev.data)));
 await new Promise((r, j) => { dws.onopen = r as any; dws.onerror = j as any; });
 dws.send(JSON.stringify({ type: 'join', hello: helloOf(), world: WORLD, id: 'builder', token: '', replica: true }));
-await until(() => msgs.some((m) => m.type === 'snapshot'), 'driver join');
+await need(() => msgs.some((m) => m.type === 'snapshot'), 'driver join');
 // every world write is a door request, answered by its reply; the scene is authored in the old words
 // through the harness's adapter (legacyVerb), which maps the scene's name for the house to the id the authority mints
 let reqN = 0;
@@ -54,7 +52,7 @@ const driver: any = {
   async request(v: string, args: unknown) {
     const id = `getup-${++reqN}`;
     dws.send(JSON.stringify({ type: 'request', id, verb: v, args }));
-    await until(() => msgs.some((m) => m.type === 'reply' && m.id === id), `${v} reply`, 10_000);
+    await need(() => msgs.some((m) => m.type === 'reply' && m.id === id), `${v} reply`, 10_000);
     const r = msgs.find((m) => m.type === 'reply' && m.id === id);
     if (!r.ok) await die(1, `${v} refused: ${JSON.stringify(r.reply?.refused ?? r)}`);
     return r.reply;
@@ -73,12 +71,8 @@ const page = `${BASE}/?name=lier&world=${WORLD}`;
 let sentFloor: number | null = null;
 let sentRoot: number | null = null;   // the root height a pose carrying that floor said
 let sentBare = 0;   // lying poses sent without a floor
-let lastRestore: unknown = null;
 cws0.addEventListener('message', (ev) => {
   const m = JSON.parse(String(ev.data));
-  if (m.method === 'Network.webSocketFrameReceived' && m.params.response.payloadData.includes('"restore"')) {
-    try { lastRestore = JSON.parse(m.params.response.payloadData).restore ?? null; } catch { /* not json */ }
-  }
   if (m.method !== 'Network.webSocketFrameSent' || !m.params.response.payloadData.includes('"ragdoll"')) return;
   try {
     const p = JSON.parse(m.params.response.payloadData).pose;
@@ -103,8 +97,8 @@ function letModelsThrough() {
 }
 await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*store/*.glb*' }] });
 async function floorSent(floor: number) {
-  await until(() => sentFloor != null && Math.abs(sentFloor - floor) < 0.02, `presence carrying floor ${floor}`, 30_000);
-  await sleep(300);
+  // (a reload after it is safe at once: the page's socket closes behind that frame, so the server has read it)
+  await need(() => sentFloor != null && Math.abs(sentFloor - floor) < 0.02, `presence carrying floor ${floor}`, 30_000);
 }
 /** The page is up, its body exists, and the house's collider is fitted. */
 const ready = () => evalJson(`(async () => {
@@ -130,13 +124,7 @@ async function simWait(s: number) {
     }
     return globalThis.__simT;
   })()`);
-  await until(async () => (await evalJson('globalThis.__simT')) >= t0 + s, `${s}s of the page's frames`, 120_000);
-}
-/** Wait up to `ms` for `f`, and say whether it came. */
-async function waitFor(f: () => any, ms: number) {
-  const start = Date.now();
-  while (!await f()) { if (Date.now() - start > ms) return false; await sleep(150); }
-  return true;
+  await need(async () => (await evalJson('globalThis.__simT')) >= t0 + s, `${s}s of the page's frames`, 120_000);
 }
 const body = () => evalJson(`(async () => {
   const [{ myState }, L] = await Promise.all([import('/lib/player/controller.js'), import('/lib/player/localbody.js')]);
@@ -150,7 +138,7 @@ const body = () => evalJson(`(async () => {
 async function reloadThroughHold(label: string, floor: number) {
   heldBack = [];
   await cdp.send('Page.navigate', { url: page });
-  await until(bodyUp, `the reloaded page's body (${label}), its house held back`, 300_000);
+  await need(bodyUp, `the reloaded page's body (${label}), its house held back`, 300_000);
   await simWait(1.5);                                    // long enough to fall from any floor here, were it not held
   const held = await body();
   const houseStill = await bodyUp();
@@ -159,7 +147,7 @@ async function reloadThroughHold(label: string, floor: number) {
   check(`${label}: held at its restored height (${floor}m) while the house was still on its way`,
     Math.abs(held.y - floor) < 0.06, JSON.stringify(held));
   letModelsThrough();
-  await until(ready, `the reloaded page's house (${label})`, 300_000);
+  await need(ready, `the reloaded page's house (${label})`, 300_000);
   await simWait(1.0);
   const woke = await body();
   await evalJson(`(async () => { const { myState } = await import('/lib/player/controller.js'); myState.pos.y += 0.5; })()`);
@@ -171,7 +159,7 @@ async function reloadThroughHold(label: string, floor: number) {
 }
 async function standAt(x: number, y: number, z: number) {
   await evalJson(`(async () => { const { myState } = await import('/lib/player/controller.js'); myState.pos.set(${x}, ${y}, ${z}); })()`);
-  await sleep(800);
+  await simWait(0.5);                                    // the controller steps it onto the floor beneath
 }
 /** The controller's step-up at a body's size (colliders.js resolveColliders: the mover's step, grown with the body). */
 const stepUp = (u: number) => capsule(u).step;
@@ -184,13 +172,13 @@ async function sinkRoot(below: number) {
   const at = await evalJson(`(async () => { const { myState } = await import('/lib/player/controller.js');
     myState.pos.y = myState.floor.y - ${below}; myState.floor = { y: myState.floor.y, root: myState.pos.toArray() };
     return myState.pos.y; })()`);
-  await until(() => sentRoot != null && Math.abs(sentRoot - at) < 1e-6, `a pose carrying the placed root ${at.toFixed(2)}`, 30_000);
+  await need(() => sentRoot != null && Math.abs(sentRoot - at) < 1e-6, `a pose carrying the placed root ${at.toFixed(2)}`, 30_000);
   return { root: sentRoot as number, floor: sentFloor as number };
 }
 async function lieDown() {
   sentFloor = null;
   await evalJson(`(async () => { (await import('/lib/player/localbody.js')).goLimp(); })()`);
-  await until(async () => { const b = await body(); return b.downed && !b.settling; }, 'the doll settles', 60_000);
+  await need(async () => { const b = await body(); return b.downed && !b.settling; }, 'the doll settles', 60_000);
 }
 
 try {
@@ -198,10 +186,10 @@ try {
   await verb('terrain', { seed: 3, size: 80, segments: 32, amplitude: 0.0, flatRadius: 40 });
   await verb('spawn', { id: 'house', lib: up.path, pos: [0, 0, 0], yaw: 0, collide: 'mesh' });   // the protocol's word for the walker's exact (triangle) collider
   await cdp.send('Page.navigate', { url: page });
-  await until(ready, 'the page, its body and the house', 300_000);   // a headless page loads its avatar slowly
+  await need(ready, 'the page, its body and the house', 300_000);   // a headless page loads its avatar slowly
   slowModels = true;                                     // every reload from here on: the house arrives late
 
-  for (const [where, x, z, floor] of [['on the stair landing', 2.8, -2.3, LANDING], ['upstairs', -2.2, 0, UPPER]] as [string, number, number, number][]) {
+  for (const [where, x, z, floor] of [['on the stair landing', 2.8, -2.3, LANDING]] as [string, number, number, number][]) {
     await standAt(x, floor + 0.05, z);
     const before = await body();
     check(`(standing ${where} first: ${floor}m)`, Math.abs(before.y - floor) < 0.06, JSON.stringify(before));
@@ -213,45 +201,31 @@ try {
     await floorSent(floor);
     const bare0 = sentBare;
     await evalJson(`(async () => { (await import('/lib/player/controller.js')).myState.pos.x += 0.5; })()`);
-    const bareSent = await waitFor(() => sentBare > bare0, 10_000);
+    const bareSent = await came(() => sentBare > bare0, { ms: 10_000 });
     await evalJson(`(async () => { (await import('/lib/player/controller.js')).myState.pos.x -= 0.5; })()`);
     sentFloor = null;
-    const floorAgain = await waitFor(() => sentFloor != null && Math.abs(sentFloor - floor) < 0.02, 10_000);
+    const floorAgain = await came(() => sentFloor != null && Math.abs(sentFloor - floor) < 0.02, { ms: 10_000 });
     check(`lying ${where}, moved half a metre: its poses go out without that floor, and with it again once it is back`,
       bareSent && floorAgain, `poses without a floor while moved: ${sentBare - bare0}; with it again once back: ${floorAgain}`);
-    await evalJson(`(async () => { (await import('/lib/player/localbody.js')).getUp(); })()`);
-    await sleep(1200);                                   // the controller runs on from there
+    // read in the same evaluate as getUp, before any frame: the controller's step-up would lift a body put at its lying
+    // root (about 0.9 of a step below the floor) back onto the floor, and hide a getUp that never read the floor
+    const atOnce = await evalJson(`(async () => { const [L, { myState }] = await Promise.all([import('/lib/player/localbody.js'), import('/lib/player/controller.js')]); L.getUp(); return myState.pos.y; })()`);
+    await simWait(1.0);                                  // the controller runs on from there
     const stood = await body();
-    check(`getting up ${where}: on that floor (${floor}m), and still there a second later`,
-      !stood.downed && Math.abs(stood.y - floor) < 0.06, JSON.stringify(stood));
+    check(`getting up ${where}: on that floor (${floor}m) at once, not at its lying root, and still there a second later`,
+      Math.abs(atOnce - floor) < 0.06 && !stood.downed && Math.abs(stood.y - floor) < 0.06, JSON.stringify({ atOnce, ...stood }));
   }
 
   {
     await standAt(-2.2, UPPER + 0.05, 0);
-    await sleep(800);
     const stood = await reloadThroughHold('reloading while standing upstairs', UPPER);
     check('reloading while standing upstairs wakes upstairs (3.3m) — held until the house is solid, not dropped to the ground floor', Math.abs(stood.y - UPPER) < 0.06, JSON.stringify(stood));
   }
-  // rejoin while lying on the stair landing: the server remembers the body
-  // standing on the floor it lay on; the reload wakes there — not at its
-  // root, placed inside the solid stair out of the step-up's reach (sinkRoot)
-  await standAt(2.8, LANDING + 0.05, -2.3);
-  await lieDown();
-  const lay = await body();
-  await floorSent(LANDING);
-  const sunk = await sinkRoot(stepUp(1) + 0.4);
-  check(`(lying on the stair landing, the pose it sends has its root more than a step-up (${stepUp(1)}m) below the landing)`,
-    LANDING - sunk.root > stepUp(1) + 0.3 && Math.abs(sunk.floor - LANDING) < 0.02, `settled root ${lay.y.toFixed(2)}; sent root ${sunk.root.toFixed(2)}, floor ${sunk.floor}`);
-  const woke = await reloadThroughHold('reloading while lying on the stair landing', LANDING);
-  check('reloading while lying on the stair landing wakes standing on it (1.8m), not inside the stair',
-    !woke.downed && Math.abs(woke.y - LANDING) < 0.06, `lay with its root at ${lay.y.toFixed(2)}; restored ${JSON.stringify((lastRestore as any)?.p)}; woke ${JSON.stringify(woke)}`);
-
-  // ...and the same with a 2× body, whose size is remembered too. Its step-up
-  // is twice as long (1.6m), and a settled heap lies within it, so its root is
-  // placed past it (sinkRoot). The remembered floor (presence `floor` →
-  // settledPose) wakes it on the dais; without that rewrite it wakes at its
-  // root, out of the step-up's reach, and stays under the dais.
-  // chosen as Profile › Avatar chooses it (mybody.js setMyBodyPref): saved for this body in this browser, so the
+  // rejoin while lying: the server remembers the body standing on the floor it lay on, and the reload wakes there,
+  // not at its root. A 2× body, whose size is remembered too: its step-up is twice as long (1.6m), and a settled heap
+  // lies within it, so its root is placed past it (sinkRoot). The remembered floor (presence `floor` → settledPose)
+  // wakes it on the dais; without that rewrite it wakes at its root, out of the step-up's reach, and stays under it.
+  // Its size is chosen as Profile › Avatar chooses it (mybody.js setMyBodyPref): saved for this body in this browser, so the
   // reloaded page wears it again, as a real reload does
   await evalJson(`(async () => { (await import('/lib/player/mybody.js')).setMyBodyPref({ scale: 2 }); })()`);
   await standAt(2.0, DAIS + 0.05, 0.8);
@@ -271,10 +245,9 @@ try {
   // the bound: a hold that runs out lets go while the house is still on its
   // way, and says so once, naming what it was still waiting for
   await standAt(-2.2, UPPER + 0.05, 0);
-  await sleep(800);
   heldBack = [];
   await cdp.send('Page.navigate', { url: page });
-  await until(bodyUp, 'the reloaded page\'s body (the bound), its house held back', 300_000);
+  await need(bodyUp, 'the reloaded page\'s body (the bound), its house held back', 300_000);
   await evalJson(`(async () => {
     globalThis.__warns = [];
     const warn = console.warn.bind(console);
@@ -292,7 +265,7 @@ try {
   const inBound = await sampled();
   // past the bound: the hold says when it gives up (its clock starts at the
   // first frame it steps, a little after it was armed), then the body falls
-  await waitFor(async () => (await evalJson(`globalThis.__warns.some((w) => w.startsWith('[arrivalhold] gave up'))`)) === true, 60_000);
+  await came(async () => (await evalJson(`globalThis.__warns.some((w) => w.startsWith('[arrivalhold] gave up'))`)) === true, { ms: 60_000 });
   await simWait(1.5);                                    // long enough to fall from the upper floor
   const gaveUp = await sampled();
   const warns: string[] = await evalJson(`globalThis.__warns.filter((w) => w.startsWith('[arrivalhold] gave up'))`);

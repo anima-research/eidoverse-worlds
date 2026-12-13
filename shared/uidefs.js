@@ -1,5 +1,3 @@
-// uidefs — the help-overlay sidecar (defs/ui/_help.json): a world rewords its own ? overlay without forking the client.
-// Defs are server-owned, the same trust domain as the shipped client, so the HTML fragments are trusted markup.
 import { isStr } from "./protocol/is.js";
 
 

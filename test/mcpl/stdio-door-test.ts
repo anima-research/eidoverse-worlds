@@ -30,7 +30,7 @@ const child = Bun.spawn([process.execPath, join(ROOT, 'mcpl', 'server.ts')], {
 });
 
 // newline-delimited JSON-RPC over the child's stdio — the MCP stdio framing
-const pending = new Map<number, (v: any) => void>();
+const pending = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
 let nextId = 0;
 (async () => {
   const dec = new TextDecoder();
@@ -43,16 +43,25 @@ let nextId = 0;
       if (!line.trim()) continue;
       try {
         const m = JSON.parse(line);
-        if (m.id != null && pending.has(m.id)) { pending.get(m.id)!(m); pending.delete(m.id); }
+        if (m.id != null && pending.has(m.id)) { pending.get(m.id)!.res(m); pending.delete(m.id); }
       } catch { /* not a frame */ }
     }
   }
 })();
+let stderrTail = '';
+(async () => {
+  const dec = new TextDecoder();
+  for await (const chunk of child.stderr) stderrTail = (stderrTail + dec.decode(chunk)).slice(-2000);
+})();
+void child.exited.then((code) => {
+  for (const [id, p] of pending) { pending.delete(id); p.rej(new Error(`the door exited (${code}) before answering`)); }
+});
 function rpc(method: string, params: unknown = {}, timeoutMs = 15000): Promise<any> {
   const id = ++nextId;
+  if (child.exitCode !== null) return Promise.reject(new Error(`the door exited (${child.exitCode}) before ${method}`));
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
   return new Promise((res, rej) => {
-    pending.set(id, res);
+    pending.set(id, { res, rej });
     setTimeout(() => { if (pending.delete(id)) rej(new Error(`${method} timed out`)); }, timeoutMs);
   });
 }
@@ -133,9 +142,9 @@ try {
   // 10 MiB a line, closes the transport for good on a longer one). These bytes are no model, so the world's store
   // refuses them in its own words and keeps nothing
   const { UPLOAD_DATA_BYTES } = await import('../../mcpl/tools.ts');
-  const long = rpc('tools/call', { name: 'upload', arguments: { data: Buffer.alloc(UPLOAD_DATA_BYTES, 0x61).toString('base64') } }, 60000);
+  const long = rpc('tools/call', { name: 'upload', arguments: { data: Buffer.alloc(UPLOAD_DATA_BYTES, 0x61).toString('base64') } }, 60000).catch((e) => ({ error: String(e) }));
   await child.stdin.flush();
-  const big = await long.catch((e) => ({ error: String(e) }));
+  const big = await long;
   check(`a tool call as long as upload's largest file (${(UPLOAD_DATA_BYTES / 1e6).toFixed(1)} MB, base64 in one line) is read and answered, in the store's words`,
     big.result?.isError === true && /not a GLB container/.test(toolText(big)), JSON.stringify(big).slice(0, 200));
   const still = await rpc('tools/call', { name: 'look', arguments: {} }).catch((e) => ({ error: String(e) }));
@@ -146,8 +155,7 @@ try {
     JSON.stringify(unknown).slice(0, 120));
 } catch (e) {
   check('door conversation completed', false, String(e));
-  const err = await new Response(child.stderr).text().catch(() => '');
-  console.error(err.slice(-2000));
+  console.error(stderrTail);
 }
 
 child.kill();

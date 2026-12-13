@@ -1,15 +1,4 @@
-// overdraw — how many times is each pixel shaded in one frame, and by whom? (debug; EW.overdraw())
-//
-// Renders the live scene through the live camera with every material swapped for a clone whose fragment output is a
-// constant 1, blended additively into a half-float target: red = fragments shaded at that pixel. Clones keep the
-// vertex stage (NodeMaterial.copy shares the node graph; a scene.overrideMaterial would lose the meadow's positionNode).
-//   mode 'actual' — real depth state and draw order: fragments that pass depth (alpha-tested ones count: shaded, then discarded)
-//   mode 'raw'    — depth test off: every fragment rasterised; raw − actual is what early-Z already saves
-// perTag adds one pass per category (grass, terrain, sky, avatars, …): that category counts, the rest write depth only
-// (in 'raw' nothing writes depth, so the rest add nothing).
-//
-// Limits: unbatched, one mono view, the live frame held during capture (a brief black blink in a headset). Per-category
-// passes sum to the total within ~0.1 %, not exactly; `stable` checks the frame itself.
+// NodeMaterial.copy shares the vertex node graph; scene.overrideMaterial would drop custom vertex positionNodes.
 import { THREE, TSL, renderer, scene, camera } from '../core.js';
 import { renderAside, setWorldHold } from '../render/render.js';
 import { reassertShadowPref } from '../render/lightrig.js';
@@ -62,7 +51,6 @@ function heatURL(counts, w, h) {
 
 /** One overdraw capture of the live view. Returns totals, a histogram, per-category fragment shares and (heat) a
  *  PNG data URL: black 0 · blue 1 · green 2 · yellow 3-4 · orange 5-8 · red 9-16 · white 17+. */
-// one capture at a time: overlapping captures would swap each other's counting materials and lift the world hold early
 let capturing = false;
 export async function overdrawCapture(opts) {
   if (capturing) return { error: 'busy: an overdraw capture is already running' };
@@ -70,7 +58,6 @@ export async function overdrawCapture(opts) {
   try { return await captureOnce(opts); } finally { capturing = false; }
 }
 async function captureOnce({ mode = 'actual', w = 480, perTag = true, heat = false, camera: srcCam = camera, debugCounts = false } = {}) {
-  // one frozen viewpoint for compile and every pass: the world keeps ticking while the clones compile
   srcCam.updateMatrixWorld(true);
   const cam = srcCam.isPerspectiveCamera ? new THREE.PerspectiveCamera(srcCam.fov, srcCam.aspect, srcCam.near, srcCam.far) : srcCam.clone();
   srcCam.matrixWorld.decompose(cam.position, cam.quaternion, cam.scale);
@@ -107,8 +94,6 @@ async function captureOnce({ mode = 'actual', w = 480, perTag = true, heat = fal
   scene.traverse((o) => { if (o.isLight && o.shadow) shadowLights.push([o, o.shadow.autoUpdate]); });
   const saved = { bg: scene.background, cc: renderer.getClearColor(new THREE.Color()), ca: renderer.getClearAlpha() };
   const tags = [...new Set(tag.values())];
-  // '*' is rendered FIRST and LAST: unequal totals show something moved between passes (equal ones don't rule it out:
-  // a render callback such as water's wave time can move fragments and keep the total). The self-check behind 'stable'
   const passes = [['*', () => 'count'], ...(perTag ? tags.map((t) => [t, (o) => (tag.get(o) === t ? 'count' : 'depth')]) : []), ['*2', () => 'count']];
   const out = { mode, size: `${w}x${h}`, objects: draw.length, materials: new Set([...orig.values()].flat()).size };
   const rts = [];
@@ -117,10 +102,8 @@ async function captureOnce({ mode = 'actual', w = 480, perTag = true, heat = fal
     scene.background = null;
     for (const [l] of shadowLights) l.shadow.autoUpdate = false;
     renderer.setClearColor(0x000000, 0);
-    // every clone compiles async before the first draw
     swap(() => 'count'); await renderer.compileAsync(scene, cam);
     if (perTag && tags.length > 1) { swap(() => 'depth'); await renderer.compileAsync(scene, cam); }
-    // every pass in one synchronous block (nothing ticks between them), each into its own target; readbacks after
     for (const [name, roleOf] of passes) {
       swap(roleOf);
       const rt = new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: true });
@@ -131,7 +114,7 @@ async function captureOnce({ mode = 'actual', w = 480, perTag = true, heat = fal
     const res = {};
     for (const [name, rt] of rts) res[name] = stats(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h), w, h);
     const all = res['*'];
-    out.stable = res['*2'].total === all.total;   // false → something animated between passes; treat byTag as approximate
+    out.stable = res['*2'].total === all.total;
     if (!out.stable) out.drift = res['*2'].total - all.total;
     Object.assign(out, { pixels: w * h, covered: all.covered, total: all.total, meanPerPixel: all.meanPerPixel, meanPerCovered: all.meanPerCovered, max: all.max, hist: all.hist, nonNodeMaterials: nonNode });
     if (perTag && tags.length) {
@@ -144,7 +127,7 @@ async function captureOnce({ mode = 'actual', w = 480, perTag = true, heat = fal
     for (const [o, m] of orig) o.material = m;
     scene.background = saved.bg;
     for (const [l, a] of shadowLights) l.shadow.autoUpdate = a;
-    reassertShadowPref();   // a shadows toggle mid-measure wins over the saved value
+    reassertShadowPref();
     renderer.setClearColor(saved.cc, saved.ca);
     setWorldHold(false);
     for (const [, rt] of rts) rt.dispose();

@@ -4,9 +4,8 @@
 
 import { TypingRelay, TYPING_REASSERT_MS, TYPING_OVERDUE_MS } from "../../mcpl/typing-relay.ts";
 import { suite } from "../gate/suite.ts";
-import { tryUntil, pause } from "../gate/wait.ts";
+import { came, pause } from "../gate/wait.ts";
 
-const came = async (what: string, pred: () => boolean, ms: number) => (await tryUntil(what, pred, { ms, step: 5 })) !== undefined;
 const S = suite("typing-relay");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
 
@@ -23,7 +22,7 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   const r = relay(), b = body();
   r.start(b);
   check("start signals at once", b.signals === 1, `signals=${b.signals}`);
-  check("it keeps signalling while the host's start is fresh", await came("three signals", () => b.signals >= 3, DEADLINE), `signals=${b.signals}`);
+  check("it keeps signalling while the host's start is fresh", await came(() => b.signals >= 3, { ms: DEADLINE, step: 5 }), `signals=${b.signals}`);
   r.stop();
   const atStop = b.signals;
   await pause("no signal may come for three re-asserts after stop", REASSERT * 3);
@@ -34,7 +33,7 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   const r = relay(), b = body();
   const t0 = performance.now();
   r.start(b);
-  check("with no refresh, it stops by itself once the refresh is overdue", await came("the overdue stop", () => !r.active, DEADLINE));
+  check("with no refresh, it stops by itself once the refresh is overdue", await came(() => !r.active, { ms: DEADLINE, step: 5 }));
   const took = performance.now() - t0;
   check("no sooner than the overdue window", took >= OVERDUE, `stopped after ${took.toFixed(0)} ms`);
   // the stop comes at the first re-assert past the window (a loaded machine only lowers the count)
@@ -51,7 +50,7 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   try {
     r.start(b);
     Date.now = () => wall() - 3_600_000;
-    check("a wall clock stepped back doesn't hold off the overdue stop", await came("the overdue stop", () => !r.active, DEADLINE));
+    check("a wall clock stepped back doesn't hold off the overdue stop", await came(() => !r.active, { ms: DEADLINE, step: 5 }));
   } finally {
     Date.now = wall;
     r.stop();
@@ -59,22 +58,28 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
 }
 
 {
-  // a refreshing host keeps the relay up through a window ten refresh intervals wide: only a missed refresh can end it
+  // a refreshing host keeps the relay up through a window ten refresh intervals wide: only a missed refresh can end it.
+  // The relay's clock is the host's: each step moves it one refresh on, waits for the relay's own timer to run, refreshes
   const WIDE = 1000, REFRESH = 100;
-  const r = new TypingRelay(REASSERT, WIDE), b = body();
-  r.start(b);
-  let lapsed = false;
-  const end = performance.now() + WIDE * 1.5;
-  while (performance.now() < end) {
-    await pause("the host's refresh interval", REFRESH);
-    if (!r.active) lapsed = true;
+  let t = 0, timers = 0;
+  const realSetInterval = globalThis.setInterval;
+  globalThis.setInterval = ((...a: Parameters<typeof setInterval>) => { timers++; return realSetInterval(...a); }) as typeof setInterval;
+  const r = new TypingRelay(REASSERT, WIDE, () => t), b = body();
+  let lapsed = false, ran = true, steps = 0;
+  try {
     r.start(b);
+    for (; t < WIDE * 1.5; steps++) {
+      t += REFRESH;
+      const before = b.signals;
+      if (!(ran = await came(() => b.signals > before || !r.active, { ms: DEADLINE, step: 5 }))) break;
+      if (!r.active) lapsed = true;
+      r.start(b);
+    }
+  } finally {
+    globalThis.setInterval = realSetInterval;
   }
-  check("a host that keeps refreshing keeps it up past the overdue window, without a lapse", !lapsed);
-  // one signal per start and one re-assert timer: a second timer would add a timer's worth of signals per refresh
-  const ms = WIDE * 1.5;
-  const expected = ms / REASSERT + ms / REFRESH + 1;
-  check("a start while it runs adds no second timer", b.signals <= expected * 1.3, `signals=${b.signals}, expected about ${expected}`);
+  check("a host that keeps refreshing keeps it up past the overdue window, without a lapse", ran && !lapsed && steps === 15, ran ? `lapsed ${lapsed} after ${steps} refreshes` : `the relay's timer didn't run after refresh ${steps + 1}`);
+  check("a start while it runs adds no second timer", timers === 1, `timers=${timers}`);
   r.stop();
 }
 
@@ -84,7 +89,7 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   r.start(a);
   r.start(b);
   const aAt = a.signals;
-  check("after a start for a new body, the signals go to it", await came("three signals to the new body", () => b.signals >= 3, DEADLINE), `new body signals=${b.signals}`);
+  check("after a start for a new body, the signals go to it", await came(() => b.signals >= 3, { ms: DEADLINE, step: 5 }), `new body signals=${b.signals}`);
   check("and the old body gets none", a.signals === aAt, `old body ${aAt} -> ${a.signals}`);
   r.stop();
 }

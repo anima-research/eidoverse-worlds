@@ -1,24 +1,3 @@
-// bootjank — where do the first rough seconds GO?
-//
-//   bun bench/bootjank.ts                     # replay worlds/commons in a scratch
-//                                             #   sequencer, record 40s of frames
-//   bun bench/bootjank.ts --wide              # author a far-city world instead:
-//                                             #   near models + models at 300-500m,
-//                                             #   ASSERT the far libs never fetch
-//   bun bench/bootjank.ts --mbit 25           # throttled arrivals (spread storm)
-//   bun bench/bootjank.ts --secs 60           # longer observation window
-//   bun bench/bootjank.ts --headed --console  # watch it happen
-//
-// bootbench asks "when is the first frame"; this asks "how bad are the next
-// two thousand". A document-start hook wraps the WebGPU device/queue entry
-// points and a rAF loop records every frame's duration with the GPU work that
-// landed inside it, plus longtask spans and every-60th-frame samples of EW.frame()'s
-// per-system bill. The report is a timeline of the worst frames, each
-// attributed: compile, upload, or CPU.
-//
-// The world is a byte-copy of worlds/commons served by a scratch sequencer,
-// so nothing appends to the real log. Spawns process.execPath, never the PATH bun.
-
 import { existsSync, mkdtempSync, rmSync, mkdirSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,9 +16,9 @@ const HEADED = has("headed");
 const ECHO = has("console");
 const MBIT = num("mbit", 0);
 const WIDE = has("wide");
-const HEAVYJOIN = has("heavyjoin");   // a 21MB-avatar resident joins at t≈+12s: measures the VRM-parse halt
-const GRASSDIAG = has("grassdiag");   // run EW.grassDiag() post-boot (pair with --pixels N to make it GPU-bound)
-const PIXELS = num("pixels", 0);      // renderer.setPixelRatio(N) post-boot
+const HEAVYJOIN = has("heavyjoin");
+const GRASSDIAG = has("grassdiag");
+const PIXELS = num("pixels", 0);
 const SECS = num("secs", WIDE ? 25 : HEAVYJOIN ? 50 : GRASSDIAG ? 75 : 40);
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -59,8 +38,6 @@ if (!WIDE && !existsSync(join(ROOT, "worlds", "commons", "world.jsonl"))) {
   console.error("✗ worlds/commons/world.jsonl not found — bootjank replays the real commons"); process.exit(2);
 }
 
-// --wide: the libs an arrival should and should NOT fetch. Distinct sets, so
-// the network log is an unambiguous witness (far entities never load at join).
 const NEAR_LIBS = [
   "eidoverse/assets/models/scifi_art_deco_office_desk.glb",
   "eidoverse/assets/models/streetlight_lamp_light_street_blade_runner_cyberpunk.glb",
@@ -81,7 +58,7 @@ function freePort(from: number, tries = 40): number {
       const s = Bun.serve({ port: p, hostname: "127.0.0.1", fetch: () => new Response("") });
       s.stop(true);
       return p;
-    } catch { /* occupied */ }
+    } catch { }
   }
   throw new Error(`no free port in ${from}..${from + tries}`);
 }
@@ -99,7 +76,7 @@ async function cleanup() {
   cleaned = true;
   reap(edge); reap(seq);
   await sleep(400);
-  try { rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ }
+  try { rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 3 }); } catch { }
 }
 process.on("exit", () => { reap(edge); reap(seq); });
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
@@ -111,14 +88,11 @@ async function die(code: number, ...lines: string[]) {
   process.exit(code);
 }
 
-// ---- sequencer on a byte-copy of commons ------------------------------------
-
 const WORLDS = join(SCRATCH, "worlds");
 mkdirSync(WORLDS, { recursive: true });
 if (!WIDE) cpSync(join(ROOT, "worlds", "commons"), join(WORLDS, "commons"), { recursive: true });
 const WORLD = WIDE ? `wide-${Math.random().toString(36).slice(2, 7)}` : "commons";
 const SEQ_ENV = { ...process.env, PORT: String(PORT), JOIN_TOKEN: "", EIDOVERSE_DIR, WORLDS_DIR: WORLDS, ...(WIDE ? { HOST: "127.0.0.1", TRUST_NAMES: "1", SERVER_OPERATORS: "" } : {}) };
-// --wide: a founded world its driver owns (a typed name is an account on this loopback-only server)
 if (WIDE) {
   const r = Bun.spawnSync([process.execPath, "tools/world.ts", "found", WORLD, "--owner", "widedriver"], { cwd: ROOT, env: SEQ_ENV });
   if (r.exitCode !== 0) await die(2, `✗ founding ${WORLD} failed: ${r.stderr.toString().slice(-300)}`);
@@ -139,7 +113,6 @@ seq = Bun.spawn([process.execPath, join(ROOT, "server", "server.ts")], {
   if (!up) await die(2, `✗ sequencer never came up on :${PORT}`);
 }
 
-// ---- --wide: author the far city (one batch from its owner) ----------------
 if (WIDE) {
   const at = (pos: number[]) => ({ transform: { pos, q: [0, 0, 0, 1], scale: [1, 1, 1] } });
   const ops = [
@@ -155,7 +128,7 @@ if (WIDE) {
       const m = JSON.parse(String(ev.data));
       if (m.type === "snapshot") dws.send(JSON.stringify({ type: "request", id: "wide", verb: "batch", args: { requests: ops } }));
       if (m.type === "reply" && m.id === "wide") {
-        try { dws.close(); } catch { /* fine */ }
+        try { dws.close(); } catch { }
         if (m.ok) resolve(); else reject(new Error(`batch refused: ${JSON.stringify(m.reply?.refused ?? m).slice(0, 400)}`));
       }
       if (m.type === "error") reject(new Error(`driver refused: ${m.error}`));
@@ -164,8 +137,6 @@ if (WIDE) {
     setTimeout(() => reject(new Error("driver never got a reply")), 15_000);
   }).catch((e) => die(2, `✗ wide-world authoring failed: ${e.message}`));
 }
-
-// ---- browser ----------------------------------------------------------------
 
 type Cdp = { send<T = any>(m: string, p?: unknown): Promise<T>; ws: WebSocket };
 function cdpOn(ws: WebSocket): Cdp {
@@ -190,7 +161,6 @@ function cdpOn(ws: WebSocket): Cdp {
 
 edge = Bun.spawn([
   CHROME,
-  // a fresh profile = cold HTTP + shader caches
   ...chromeArgs({ headed: HEADED, port: DEBUG_PORT, profile: join(SCRATCH, "edge-profile"), extra: ["--window-size=1280,800", "--enable-unsafe-webgpu"] }),
   "about:blank",
 ], { stdout: "ignore", stderr: "ignore" });
@@ -201,7 +171,7 @@ for (let i = 0; i < 120 && !target; i++) {
     const list = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`)).json();
     target = list.find((t: any) => t.type === "page"
       && !String(t.url).startsWith("edge://") && !String(t.url).startsWith("chrome"));
-  } catch { /* not yet */ }
+  } catch { }
   if (!target) await sleep(150);
 }
 if (!target) await die(2, `✗ no page target on :${DEBUG_PORT}`);
@@ -312,8 +282,6 @@ const RECORDER = `(() => {
 })();`;
 await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: RECORDER });
 
-// ---- run --------------------------------------------------------------------
-
 const t0 = Date.now();
 await cdp.send("Page.navigate", { url: `${BASE}/?name=jankbot&world=${WORLD}` });
 for (let i = 0; i < 240 && !bootReady; i++) await sleep(250);
@@ -321,7 +289,7 @@ if (!bootReady) await die(2, "✗ client never booted", ...pageErrors.slice(0, 5
 console.log(`  ${dim(bootReady)}`);
 
 if (GRASSDIAG) {
-  await sleep(14_000);   // let the boot storm and warms fully settle
+  await sleep(14_000);
   if (PIXELS > 0) {
     await evalJson(`(() => { EW.renderer.setPixelRatio(${PIXELS}); return EW.renderer.getPixelRatio(); })()`);
     console.log(dim(`  pixelRatio forced to ${PIXELS} — GPU-bound regime`));
@@ -343,19 +311,17 @@ if (HEAVYJOIN) {
     const hws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
     hws.onopen = () => hws.send(JSON.stringify({
       type: "join", hello: helloOf(), world: WORLD, id, token: "", replica: true,
-      avatar: "eidoverse/assets/vrms/aletheia.vrm",   // library-relative, like resolveMyAvatarPath
+      avatar: "eidoverse/assets/vrms/aletheia.vrm",
     }));
     return hws;
   };
-  await sleep(12_000);   // let the boot storm fully settle first
+  await sleep(12_000);
   heavyAt = Date.now() - t0;
   console.log(dim(`  heavy resident joins at t=${(heavyAt / 1000).toFixed(1)}s (aletheia.vrm, 21MB)…`));
   const first = heavyJoin("heavyguest");
-  // leave, then a SECOND wearer of the same body: the first parse pooled at
-  // departure, so the rejoin must be a pool hit (loadLog says "pool-hit").
   await sleep(10_000);
   console.log(dim("  heavy resident leaves (body → pool)…"));
-  try { first.close(); } catch { /* fine */ }
+  try { first.close(); } catch { }
   await sleep(5_000);
   console.log(dim(`  rejoins at t=${((Date.now() - t0) / 1000).toFixed(1)}s — expect pool-hit…`));
   heavyJoin("heavyguest2");
@@ -365,8 +331,6 @@ if (remaining > 0) {
   console.log(dim(`  observing ${Math.round(remaining / 1000)}s more…`));
   await sleep(remaining);
 }
-
-// ---- harvest ----------------------------------------------------------------
 
 const data = await evalJson(`(() => {
   const J = globalThis.__jank ?? {};
@@ -390,8 +354,6 @@ const data = await evalJson(`(() => {
 })()`);
 if (!data || !data.frames?.length) await die(2, "✗ recorder captured nothing");
 
-// ---- report -----------------------------------------------------------------
-
 type Frame = { t: number; dt: number; up?: number; tex?: number; bmp?: number; pipe?: number; pipeMs?: number; shad?: number; shadMs?: number };
 const frames: Frame[] = data.frames;
 const dts = frames.map((f) => f.dt).sort((a, b) => a - b);
@@ -400,12 +362,10 @@ const pct = (p: number) => dts[Math.min(dts.length - 1, Math.floor(dts.length * 
 console.log(`\n${bold("── frames")}  ${frames.length} recorded over ${((frames.at(-1)!.t - frames[0].t) / 1000).toFixed(1)}s`);
 console.log(`  p50 ${pct(0.5)}ms · p95 ${pct(0.95)}ms · p99 ${pct(0.99)}ms · max ${dts.at(-1)}ms`);
 
-// when did it get smooth? — last frame > 25ms, and the rolling-second view
 const badFrames = frames.filter((f) => f.dt > 25);
 if (badFrames.length) {
   const lastBad = badFrames.at(-1)!;
   console.log(`  ${badFrames.length} frames over 25ms; last one at t=${(lastBad.t / 1000).toFixed(1)}s`);
-  // per-second worst frame, first 30 lines — the shape of the roughness
   const bySec = new Map<number, Frame>();
   for (const f of frames) {
     const s = Math.floor(f.t / 1000);
@@ -433,7 +393,6 @@ for (const f of worst) {
   if (f.shad) parts.push(`${f.shad} shader${f.shad > 1 ? "s" : ""} (${f.shadMs}ms sync)`);
   if (f.up) parts.push(`buf ${mb(f.up)}`);
   if (f.tex) parts.push(`tex ${mb(f.tex)}${f.bmp ? ` (${f.bmp} img)` : ""}`);
-  // pipelines created in the PREVIOUS ~3 frames — async compile lands here
   const prior = gpuEv.filter((g) => (g.k === "pipe" || g.k === "cpipe") && g.t >= w0 - 400 && g.t < w0).length;
   if (prior && !f.pipe) parts.push(`(${prior} pipelines created <400ms before — async compile stall)`);
   const lt = lts.filter((l) => l.t < w1 && l.t + l.ms > w0).reduce((s, l) => s + l.ms, 0);
@@ -450,7 +409,6 @@ const upTotal = frames.reduce((s, f) => s + (f.up ?? 0), 0);
 const texTotal = frames.reduce((s, f) => s + (f.tex ?? 0), 0);
 console.log(`  ${pipes.length} pipelines (${pipes.reduce((s, g) => s + g.ms, 0).toFixed(0)}ms sync) · ${shads.length} shader modules (${shads.reduce((s, g) => s + g.ms, 0).toFixed(0)}ms sync, largest ${Math.max(0, ...shads.map((s) => s.len ?? 0))} chars)`);
 console.log(`  buffer uploads ${mb(upTotal)} · texture uploads ${mb(texTotal)}`);
-// pipeline creation timeline, bucketed per second
 const pipeBySec = new Map<number, number>();
 for (const g of pipes) pipeBySec.set(Math.floor(g.t / 1000), (pipeBySec.get(Math.floor(g.t / 1000)) ?? 0) + 1);
 console.log(`  pipeline creations by second: ${[...pipeBySec.entries()].sort((a, b) => a[0] - b[0]).map(([s, n]) => `${s}s:${n}`).join(" ")}`);
@@ -463,7 +421,6 @@ for (const r of [...resources].sort((a, b) => b.bytes - a.bytes).slice(0, 8)) {
 }
 
 if (data.bills?.length) {
-  // EW.frame() returns [{name, ms, every, enabled}]; ms is an EWMA (sustained load, not spikes)
   console.log(`\n${bold("── frame bill over time")}  ${dim("(per-system EWMA ms, a sample every 60th frame — top 5 at each)")}`);
   for (const b of data.bills.filter((_: any, i: number) => i % 5 === 0 || i === data.bills.length - 1)) {
     const rows = (Array.isArray(b.bill) ? b.bill : [])
@@ -489,7 +446,6 @@ if (data.ew?.grass?.field) {
   if (w) console.log(`${bold("── warm queue")}  done=${w.done} failed=${w.failed} pending=${w.pending}`);
 }
 
-// ---- --wide verdict: the join gate's network witness ------------------------
 let wideFailed = 0;
 if (WIDE) {
   console.log(`\n${bold("── far-city gate")}`);

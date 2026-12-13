@@ -1,6 +1,3 @@
-// tools/import-v1/sockets.js — v1's attachment points (a stored `sockets` map, a parent {to, socket}, a home naming
-// a slot, a socket's body block) as today's socket children (PLAN-sockets-entities). The translation's tail lift-sockets
-// acts are its main user (./shapes.js liftHostOps; tools/water/requests.js reads stationOfBody); the write door refuses these spellings (authority/checks.js "legacy").
 import { socketQ } from "../../shared/components.js";
 import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
 import { REDACTED, cowState, applyCow } from "../../shared/protocol/fold.js";
@@ -18,19 +15,12 @@ const slugOf = (s, n) => String(s).toLowerCase().replace(/[^a-z0-9-]+/g, "-").re
 export const socketId = (host, slot) => `${slugOf(slot, 20)}-${base32(hexBytes(sha256(`eido-socket\0${host}\0${slot}`))).slice(0, 26)}`;
 const SOCK_FIELDS = ["part", "accepts", "radius"];
 const socketOfSlot = (name, sk) => ({ name, ...Object.fromEntries(SOCK_FIELDS.filter((k) => sk[k] !== undefined).map((k) => [k, sk[k]])) });
-// an old body block as the station it is (shape audit 10-16), materialized as the door writes one. `stored`: a value the log
-// or a catalogue already held is re-spelled with the keys the station registers (the reserved and cut ones no stored value
-// uses are dropped); a request's own body keeps them, and the door refuses them in the station's words
 const STATION_KEYS = Object.keys(COMPONENTS.station.fields);
-// A body block's `pose` is the station's `anim` (R 10-17 15:11: the map's body block keeps its old spelling; the station
-// takes the name of the family).
 export const stationOfBody = (b0, { stored = false } = {}) => { if (!bag(b0)) return null;
   const b = "pose" in b0 && !("anim" in b0) ? (({ pose, ...r }) => ({ ...r, anim: pose }))(b0) : b0;
   const v = stored ? Object.fromEntries(Object.entries(b).filter(([k]) => STATION_KEYS.includes(k))) : { ...b };
   return materialize("station", v).value; };
 const tfOf = (c) => ({ ...COMPONENTS.transform.defaults, ...(c?.transform ?? {}) });
-// a pose written in the host's frame, re-expressed in its socket's (the socket's scale is 1; the host's world scale is
-// carried through so the world pose is the same, a non-uniform host included)
 function underSocket(st, host, sockT, t) {
   const hs = worldT(st, host)?.scale ?? [1, 1, 1]; const qi = qinv(sockT.q);
   const d = qrot(qi, t.pos.map((v, i) => (v - sockT.pos[i]) * hs[i])).map((v, i) => v / hs[i]);
@@ -57,15 +47,12 @@ export function lifter(st, ever) {
     if (bag(sk.body)) emit(setOp(id, "station", stationOfBody(sk.body, { stored: storedBodies })));
     return id; };
   let storedBodies = false;
-  // a socket child that still holds the old body block (a log stored before station): the block becomes its station
   const liftBodies = (h) => { for (const k of kidsOf(h)) { const c = s.entities[k].c; if (!isSocketC(c) || c.socket.body === undefined) continue;
     const { body, ...rest } = c.socket; emit(setOp(k, "socket", rest)); if (bag(body) && !bag(c.station)) emit(setOp(k, "station", stationOfBody(body, { stored: true }))); } };
-  // a home naming a legacy socket: in that socket child's frame
   const homeLifted = (hv, made) => { const p = hv.parent; const id = made?.[p.socket] ?? childNamed(p.to, p.socket);
     if (!id) { const { socket, ...rest } = p; return { ...hv, parent: rest }; }
     const T = underSocket(s, p.to, tfOf(s.entities[id].c), { pos: hv.pos ?? [0, 0, 0], ...(hv.q ? { q: hv.q } : {}) });
     return { ...hv, pos: T.pos, ...(T.q ? { q: T.q } : {}), parent: { to: id } }; };
-  // a host's stored map (or its model's seats) becomes its socket children; what sat at a slot sits in its child, where it was
   const liftHost = (h, map, { stored }) => { const made = {};
     for (const [name, sk] of Object.entries(map)) if (bag(sk)) made[name] = childNamed(h, name) ?? make(h, name, sk);
     if (stored) emit(delOp(h, "sockets"));

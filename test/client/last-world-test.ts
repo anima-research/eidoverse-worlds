@@ -18,6 +18,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { inlineScript, runInPage } from "../harness/inline-script.ts";
 
 let pass = 0, fail = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -108,9 +109,8 @@ console.log("emptyWorldNotice");
 // makes the same choice inline and publishes __ewWorld, which base.js CONFIG takes. Run
 // the real script with no name stored, so it publishes and returns before opening a socket.
 console.log("index.html early-socket script");
-const html = readFileSync(join(ROOT, "client/index.html"), "utf8");
-const m = html.match(/<script>(?:(?!<\/script>)[\s\S])*?__ewEarlySocket[\s\S]*?<\/script>/);
-check("found the early-socket script", !!m);
+const early = inlineScript(/<script>(?:(?!<\/script>)[\s\S])*?__ewEarlySocket[\s\S]*?<\/script>/);
+check("The test found the early-socket script in index.html.", !!early);
 const storeOf = (entries: [string, string | null][]) => {
   const mem = new Map(entries.filter((e): e is [string, string] => e[1] !== null));
   return { getItem: (k: string) => mem.get(k) ?? null, setItem() {}, removeItem() {} };
@@ -121,12 +121,10 @@ const inline = (q: string, last: string | null, tab: string | null) => {
     localStorage: storeOf([["ew-world", last]]),
     sessionStorage: storeOf([["ew-world-tab", tab]]),
   };
-  g.globalThis = g;
-  new Function("globalThis", "location", "localStorage", "sessionStorage", "URLSearchParams", m![0].replace(/^<script>/, "").replace(/<\/script>$/, ""))
-    (g, g.location, g.localStorage, g.sessionStorage, URLSearchParams);
+  runInPage(early!, g);
   return g.__ewWorld as { world: string; remembered: boolean } | undefined;
 };
-if (m) for (const [q, last, tab] of CASES) {
+if (early) for (const [q, last, tab] of CASES) {
   const a = inline(q, last, tab), b = pickWorld(P(q), last, tab);
   check(`inline agrees on ${label(q, last, tab)}`, !!a && a.world === b.world && a.remembered === b.remembered,
     `inline ${JSON.stringify(a)} vs base ${JSON.stringify(b)}`);
@@ -142,9 +140,7 @@ if (m) for (const [q, last, tab] of CASES) {
     sessionStorage: storeOf([]),
     WebSocket: WS, crypto,
   };
-  g.globalThis = g;
-  if (m) new Function("globalThis", "location", "localStorage", "sessionStorage", "URLSearchParams", "WebSocket", m[0].replace(/^<script>/, "").replace(/<\/script>$/, ""))
-    (g, g.location, g.localStorage, g.sessionStorage, URLSearchParams, WS);
+  if (early) runInPage(early, g);
   await Promise.resolve();
   const join = sent.map((s) => JSON.parse(s)).find((j) => j.type === "join");
   check("the early socket joins the remembered world", join?.world === "garden", JSON.stringify(join));
@@ -152,7 +148,7 @@ if (m) for (const [q, last, tab] of CASES) {
 }
 // …and viewers never open one: spectators, renderers and the thumbnail minter take net.js's own path; nor does a
 // ?door load, whose name the door chooses (main.js firstRun; #289)
-if (m) for (const q of ["?spectate", "?renderer", "?renderer&roam", "?mintthumbs", "?door", "?door=1&world=garden"]) {
+if (early) for (const q of ["?spectate", "?renderer", "?renderer&roam", "?mintthumbs", "?door", "?door=1&world=garden"]) {
   const mem = new Map([["ew-world", "garden"], ["ew-name-set", "1"], ["ew-name", "helen"]]);
   let opened = 0;
   class WS { constructor() { opened++; } send() {} close() {} }
@@ -161,9 +157,7 @@ if (m) for (const q of ["?spectate", "?renderer", "?renderer&roam", "?mintthumbs
     localStorage: { getItem: (k: string) => mem.get(k) ?? null, setItem() {}, removeItem() {} },
     sessionStorage: storeOf([]), WebSocket: WS, crypto,
   };
-  g.globalThis = g;
-  new Function("globalThis", "location", "localStorage", "sessionStorage", "URLSearchParams", "WebSocket", m[0].replace(/^<script>/, "").replace(/<\/script>$/, ""))
-    (g, g.location, g.localStorage, g.sessionStorage, URLSearchParams, WS);
+  runInPage(early, g);
   check(`${q}: no early socket`, opened === 0 && !g.__ewEarlySocket, `opened ${opened}`);
 }
 
@@ -171,7 +165,7 @@ if (m) for (const q of ["?spectate", "?renderer", "?renderer&roam", "?mintthumbs
 // Lite/full is decided per world (a phone can hold an empty world but not the commons).
 // Run the early-socket script, then the decideLite script, on one globalThis.
 console.log("boot tripwire keys");
-const lite = html.match(/<script>\s*\n\s*\/\/ decideLite[\s\S]*?<\/script>/);
+const lite = inlineScript(/<script>\s*\n\s*\/\/ decideLite[\s\S]*?<\/script>/);
 check("found the decideLite script", !!lite);
 const tripKeys = (q: string, last: string | null, tab: string | null = null) => {
   const g: Record<string, unknown> = {
@@ -183,14 +177,11 @@ const tripKeys = (q: string, last: string | null, tab: string | null = null) => 
     document: { documentElement: { classList: { toggle() {} } }, head: { appendChild() {} }, createElement: () => ({}) },
     console: { log() {} },
   };
-  g.globalThis = g;
-  const run = (src: string) => new Function("globalThis", "navigator", "location", "localStorage", "sessionStorage", "document", "console", "URLSearchParams", "addEventListener",
-    src.replace(/^<script>/, "").replace(/<\/script>$/, ""))(g, g.navigator, g.location, g.localStorage, g.sessionStorage, g.document, g.console, URLSearchParams, g.addEventListener);
-  run(m![0]); run(lite![0]);
+  runInPage(early!, g); runInPage(lite!, g);
   const p = new URLSearchParams(q);
   return [(g.__ewTripKey as (p: URLSearchParams) => string)(p), (g.__ewRetryKey as (p: URLSearchParams) => string)(p)];
 };
-if (m && lite) {
+if (early && lite) {
   for (const [q, last, tab, key] of [
     ["", null, null, "default"],                 // the commons is 'default', as its bare link always was…
     ["", "commons", null, "default"],            // …also once it is remembered (a crash there is found next load)
@@ -400,7 +391,7 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
   check("…and it decides that once per join: later live entries do not ask again",
     busy.stored === null && busy.authedReads === 1, JSON.stringify(busy));
   const keyed = pageLoad("?key=door1", "garden", [{ set: ["ew-authed", "1"] }, "connect", { close: 4010 }, "timers"], "garden");
-  check("a door-key visitor on a browser once signed in: a refused remembered world is still forgotten (the key is its identity)",
+  check("a door-key participant on a browser once signed in: a refused remembered world is still forgotten (the key is its identity)",
     keyed.stored === null && keyed.tab === null && keyed.reloads === 1, JSON.stringify(keyed));
   const still = pageLoad("?world=atelier", null, ["authed", { set: ["ew-authed", "1"] }, "fresh", "spawn"]);
   check("(control) still signed in: the same page remembers atelier", still.stored === "atelier", JSON.stringify(still));

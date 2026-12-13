@@ -1,17 +1,12 @@
-// avatar — a body in the world: VRM, clip set, nameplate, speech bubble, and
-// the small autonomic behaviours that make a puppet read as present (gaze,
-// blink, head pitch, mouth movement while speaking).
-
 import { THREE, scene, camera, renderer } from '../core.js';
 import { makeCapsuleVrm } from './capsulebody.js';
-import { FADE_PRESS } from './locomotion_clip.js';   // one owner for the jump-press fade (see _setAction)
+import { FADE_PRESS } from './locomotion_clip.js';
 import { report, angleDelta } from '../base.js';
 import { swimPose } from '../../../shared/swimpose.js';
 import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
-// a body that glows also casts: light requests, never lights (lightrig owns the topology)
 import { attachLamps, releaseOwner, updateRequest, glowScale } from '../render/lightrig.js';
 import { setBodyShadows } from '../render/materials.js';
 import { BREATH } from '../../../shared/breath.js';
@@ -24,7 +19,7 @@ import { warm, P_GATE } from '../render/warmqueue.js';
 import { heightAt } from '../terrain.js';
 import { surfaceUnder } from '../colliders.js';
 import { DRIVEN_BONES } from '../ragdoll/ragdoll.js';
-import { Nameplate } from './nameplate.js';   // here, where the plate's own imports were: the same load order
+import { Nameplate } from './nameplate.js';
 import { clampBodyScale, clampPlateY, clipRate } from '../../../shared/bodyscale.js';
 import { SEAT_CLIP_FILE } from '../../../shared/seatcore.js';
 import { planReaches } from '../../../shared/reachorder.js';
@@ -33,39 +28,29 @@ import { swimTargets, SWIM_CLIPS } from '../../../shared/swimpose.js';
 import { Wings } from './wings.js';
 import { Face } from './face.js';
 
-// the blink and eye dials live with the face (face.js); debug.js and the tests read them here
 export { BLINK } from './face.js';
 
-// the wing dials and the flap live in wings.js; debug.js and the tests read the dials here
 export { WING_IDLE, WING_POWER } from './wings.js';
 
 /** What a limp body's springbones become when no sim of its own is running (_springsLimp). Live: the debug panel
  *  dials these. stiffness is a factor on what the rig declared; gravity is a floor. */
 export const LIMP_SPRINGS = {
-  stiffness: 0.2,   // give way: the rest shape was authored for standing up
+  stiffness: 0.2,
   gravity: 0.45,
 };
 
-// a body is born with the CORE_CLIPS (~1.9MB per clip slot) and learns the rest while you move (hydrateClips)
 const CORE_CLIPS = ['idle', 'walk'];
 const LATER_CLIPS = CLIP_SLOTS.filter((s) => !CORE_CLIPS.includes(s));
-// until a clip arrives, the nearest thing that has arrived stands in
 const CLIP_FALLBACK = {
   run: 'walk', jump: 'idle', climb: 'walk',
   sit: 'idle', lie: 'idle', sitchair: 'sit',
-  // A body with no flight clips still flies -- it just glides in its idle pose.
   fly: 'soar', soar: 'idle',
-  // swimming is procedural (Avatar._swimLayer) over the idle clip — no rig ships a swim clip
   swim: 'idle', tread: 'idle',
 };
 
-// the gesture vocabulary (animnames.js), re-exported; imported first because playOnce reads ANIM_CLIPS
 import { ANIM_CLIPS, ANIM_ORDER, ANIM_ICONS, hydrateAnimNames } from '../ui/animnames.js';
 export { ANIM_CLIPS, ANIM_ORDER, ANIM_ICONS, hydrateAnimNames };
-// seated postures differ by what you sit on: the ground clip on a chair leaves you cross-legged in mid-air
 const SEAT_CLIPS = { ground: 'sitting_on_ground', chair: SEAT_CLIP_FILE };
-
-// ---------------------------------------------------------------- Avatar
 
 const _pq = new THREE.Quaternion();
 const _rq = new THREE.Quaternion();
@@ -77,30 +62,24 @@ const _rv3 = new THREE.Vector3();
 const _rv4 = new THREE.Vector3();
 const _Y2 = new THREE.Vector3(0, 1, 0);
 const _Z2 = new THREE.Vector3(0, 0, 1);
-const _X = new THREE.Vector3(1, 0, 0);      // scratch — hot paths must not allocate
+const _X = new THREE.Vector3(1, 0, 0);
 const _v2 = new THREE.Vector3();
-const _swE = new THREE.Euler(), _swQ = new THREE.Quaternion();   // swim-layer scratch
-const _hq = new THREE.Quaternion();        // raw-pose scratch (_applyRawPose) — per bone, per frame
+const _swE = new THREE.Euler(), _swQ = new THREE.Quaternion();
+const _hq = new THREE.Quaternion();
 const _hv = new THREE.Vector3();
 const _hs = new THREE.Vector3();
 const _ONE = new THREE.Vector3(1, 1, 1);
-const _sa1 = new THREE.Vector3(), _sa2 = new THREE.Vector3();          // seat anchor scratch (_measureAnchor)
-const _sl1 = new THREE.Quaternion(), _sl2 = new THREE.Quaternion(), _sl3 = new THREE.Quaternion();   // seat look scratch
-// a clip named the way the animation library names its files: what a socket's pose, enter and leave may name
+const _sa1 = new THREE.Vector3(), _sa2 = new THREE.Vector3();
+const _sl1 = new THREE.Quaternion(), _sl2 = new THREE.Quaternion(), _sl3 = new THREE.Quaternion();
 const CLIP_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/;
-// the clips hydrateClips owns (slot names that are not file names): a socket naming one waits for hydration
 const HYDRATED = new Set([...CORE_CLIPS, ...LATER_CLIPS, 'sitchair']);
 
-// the lamp's breath (update): floor near-dark but never off; peak below 1 so it reads as breath, not a pulse
-// (tuned with the lamp's shadows on); shape >1 dwells near the floor and softens the flare (1 is a plain sine)
 const LAMP_FLOOR = 0.03;
 const LAMP_PEAK = 0.62;
 const LAMP_SHAPE = 1.6;
-const LAMP_DAY_FLOOR = 0.18;   // the surface's share of the sky's dimming curve: never looks broken in full sun
+const LAMP_DAY_FLOOR = 0.18;
 
 
-/** A jump clip's take-off: the hips dip (anticipation), then come back up through their rest height — that is the
- *  frame the feet leave the floor. A clip with no hips track, or no dip (>1 cm below frame 0) in its first half, gives 0. */
 function clipTakeoff(clip) {
   if (clip.userData.takeoff != null) return clip.userData.takeoff;
   const tr = clip.tracks.find((t) => /hips\.position$/i.test(t.name) || /Hips\.position$/.test(t.name));
@@ -109,8 +88,7 @@ function clipTakeoff(clip) {
     const n = tr.times.length, half = Math.max(1, Math.floor(n / 2));
     let minI = 0, minY = Infinity;
     for (let i = 0; i < half; i++) { const y = tr.values[i * 3 + 1]; if (y < minY) { minY = y; minI = i; } }
-    if (minI > 0 && tr.values[1] - minY > 0.01) {   // a real dip (>1 cm), not noise
-      // the feet leave the ground when the hips come back up through rest height, not at the bottom of the squat
+    if (minI > 0 && tr.values[1] - minY > 0.01) {
       let i = minI; while (i < n - 1 && tr.values[i * 3 + 1] < tr.values[1]) i++;
       out = tr.times[i];
     }
@@ -119,40 +97,31 @@ function clipTakeoff(clip) {
   return out;
 }
 export class Avatar {
-  /** Monotonic, so one identity's successive bodies never share a lamp owner. */
   static _seq = 0;
 
   constructor(id, vrm, clips, { lamps = true } = {}) {
     this.id = id;
     this.vrm = vrm;
     this.root = new THREE.Group();
-    this.root.userData.isBody = true;   // so the sky's scene-diff never claims a person
-    this.root.userData.who = id;        // perf attribution: this subtree is a PERSON (perfscope)
+    this.root.userData.isBody = true;
+    this.root.userData.who = id;
     this.root.add(vrm.scene);
-    // The chosen size (bodyscale.js) lives on vrm.scene, multiplied with the VR puppet fit, never on the root: the
-    // root also carries the plate, pill and bubble, which platesize.js keeps screen-sized. Written fresh: a pooled
-    // VRM may still wear its last owner's size.
     this.userScale = 1; this.plateY = 0; this._puppet = 1;
     vrm.scene.scale.setScalar(1);
-    // A lamp in the body: a light request at each emissive mesh's centre, so a glowing chest lights the room. Owned
-    // per body instance, not per identity: a body swap builds the new body before disposing the old (mybody.js).
     this._lampOwner = `body:${id}:${++Avatar._seq}`;
     this._lamps = [];
-    // `shadows: true` claims the one casting slot (see attachLamps). A def whose glow is not a lamp (`lamps: false`:
-    // indicator lights, a screen) keeps its blob.
     if (lamps) {
       try { this._lamps = attachLamps(vrm.scene, this._lampOwner, { shadows: true }) ?? []; }
-      catch { /* a body with no glow simply has none */ }
+      catch { }
     }
-    // a lamped body casts and receives; every other body keeps its blob (shadows for every avatar is an unmeasured cost)
     if (this._lamps.length) {
       try { setBodyShadows(vrm.scene, true); }
-      catch { /* shadows are a nicety; a body that cannot take them still works */ }
+      catch { }
     }
 
     this.mixer = new THREE.AnimationMixer(vrm.scene);
     this.actions = {};
-    this.extraClips = new Map(); // lazily-loaded gesture actions
+    this.extraClips = new Map();
     for (const [slot, clip] of Object.entries(clips)) {
       const a = this.mixer.clipAction(clip);
       a.enabled = true; a.setEffectiveWeight(0); a.play();
@@ -160,28 +129,26 @@ export class Avatar {
     }
     this.current = null;
     this.currentSlot = null;
-    this.onceAnim = null;             // { action, until }
-    // the ankles' height above the root at rest: a socket anchoring the feet puts the soles on it, not the ankles
+    this.onceAnim = null;
     try { const h = vrm.humanoid; const f = h?.getRawBoneNode?.('leftFoot') ?? h?.getNormalizedBoneNode?.('leftFoot');
       if (f) { this.root.updateMatrixWorld(true); this._footRestY = Math.max(0, this.root.worldToLocal(f.getWorldPosition(new THREE.Vector3())).y); } } catch { this._footRestY = 0; }
     this.setClip('idle');
 
-    this.speakUntil = 0;           // drives the fake viseme envelope
-    this.voiceLevel = null;        // 0..1 real amplitude when a waveform exists
-    this.plate = new Nameplate(this);   // nameplate.js: the name, the bubble, the typing pill
+    this.speakUntil = 0;
+    this.voiceLevel = null;
+    this.plate = new Nameplate(this);
 
-    // gaze: the VRM lookAt rig's target, eased each frame toward whatever deserves attention
     this.gaze = new THREE.Object3D();
     this.gaze.userData.isBody = true;
     scene.add(this.gaze);
     if (vrm.lookAt) vrm.lookAt.target = this.gaze;
 
-    this.face = new Face(this);   // face.js: gaze goal, blink clock, eyes, lids, mouth
+    this.face = new Face(this);
     this.head = vrm.humanoid?.getNormalizedBoneNode?.('head') ?? null;
-    this.pitch = 0;                // radians, applied post-update
-    this._limp = false;            // see setLimp: the mixer yields to the sim
-    this.wings = new Wings(this);   // wings.js: the flap and the fold, found on first use
-    this._composed = new Map();    // node -> clip base + what we last wrote
+    this.pitch = 0;
+    this._limp = false;
+    this.wings = new Wings(this);
+    this._composed = new Map();
     this.shadow = makeBlobShadow();
     this.root.add(this.shadow);
 
@@ -197,7 +164,6 @@ export class Avatar {
     const sbm = this.vrm?.springBoneManager;
     if (!sbm?.joints) return;
     this.vrm.scene?.updateMatrixWorld?.(true);
-    // the authored spring rest, remembered once, so adopting a fallen shape can never ratchet
     if (!this.__springRest) {
       this.__springRest = new Map();
       for (const j of sbm.joints) {
@@ -207,13 +173,10 @@ export class Avatar {
     for (const j of sbm.joints) {
       if (j?._initialLocalRotation && j.bone) j._initialLocalRotation.copy(j.bone.quaternion);
     }
-    sbm.reset();                 // re-derives tails; the rotation restore is a no-op
+    sbm.reset();
     if (!adopt) this._combHair();
   }
 
-  /** Springbone settings for a limp body with no sim of its own (remotes, and the gap after a doll disposes).
-   *  Stiffness pulls toward a rest direction that rotates with the body, so on a body lying on its side the hair is
-   *  pulled sideways: while limp, stiffness gives way and gravity takes over (LIMP_SPRINGS). */
   _springsLimp(on) {
     const sbm = this.vrm?.springBoneManager;
     if (!sbm?.joints || this.__springsLimp === on) return;
@@ -238,11 +201,9 @@ export class Avatar {
       if (on) j._center = null;
       else if (o.center !== undefined) j._center = o.center;
     }
-    this._springsResync();   // the tails were stored in the frame just changed; re-derive them or the hair flings
+    this._springsResync();
   }
 
-  /** Re-derive spring tail state from the CURRENT pose, keeping that pose (the trick in
-   *  _releaseHair). Needed anywhere the frame those tails live in changes. */
   _springsResync() {
     const sbm = this.vrm?.springBoneManager;
     if (!sbm?.joints) return;
@@ -257,8 +218,6 @@ export class Avatar {
     for (const [j, q] of saved) j._initialLocalRotation.copy(q);
   }
 
-  /** Put the authored spring rest back, so the hair combs itself out again (on getting up, not on the doll's
-   *  dispose, which hands the hair back still falling). */
   _combHair() {
     const sbm = this.vrm?.springBoneManager;
     if (!sbm?.joints || !this.__springRest) return;
@@ -268,14 +227,12 @@ export class Avatar {
     }
   }
 
-  /** Hold the eyes shut or let them open (face.js). False when this body has no eyelid bones. */
-  setEyes(shut) { return this.face.setEyes(shut); }
-  /** 1 while the eyes are held shut (commands/handlers.js toggles on it). */
+  /** Hold the eyes shut or let them open (face.js). False when this body has no eyelid bones. A call made while limp is
+   *  the player's (setLimp's own goes through here first and then marks the shut as the fall's), so getting up leaves it alone. */
+  setEyes(shut) { this._limpEyes = false; return this.face.setEyes(shut); }
   get _eyesGoal() { return this.face._eyesGoal; }
   /** Where this body should be looking (face.js). Null = relax to neutral. */
   setGazeTarget(v3) { this.face.setGazeTarget(v3); }
-
-  // ---- first-person anchors (fp_view.js consumes these) -------------------
 
   /** Live world position of the head bone (the raw bone, which the mesh follows), or null when the rig has none. */
   headWorldPosition(out) {
@@ -290,21 +247,18 @@ export class Avatar {
     return box.isEmpty() ? null : box;
   }
 
-  // ---- locomotion / clips
   setClip(slot, speed = 0, { fade, ease = false } = {}) {
-    this.postureSlot = slot;   // what was ASKED (the wire's clip), before any fallback: the plate reads posture from it
-    if (this.onceAnim && speed > 0.05) this.cancelOnce();   // moving cancels a gesture
-    if (this.onceAnim) return;        // otherwise it owns the body until it finishes
-    if (this._sb) return;          // a socket's pose (setSeatBlend) owns the base clips while it holds
-    // any clip the library has, by name: loaded on first ask, the nearest loaded posture stands in meanwhile
+    this.postureSlot = slot;
+    if (this.onceAnim && speed > 0.05) this.cancelOnce();
+    if (this.onceAnim) return;
+    if (this._sb) return;
     if (!this.actions[slot] && !CLIP_FALLBACK[slot] && !HYDRATED.has(slot)) this.ensureClip(slot);
     let use = slot;
     while (!this.actions[use] && CLIP_FALLBACK[use]) use = CLIP_FALLBACK[use];
-    if (!this.actions[use]) use = this.actions.idle ? 'idle' : use;   // a named clip still loading: stand meanwhile
+    if (!this.actions[use]) use = this.actions.idle ? 'idle' : use;
     this._setAction(this.actions[use], use, fade, ease);
     const a = this.actions[use];
     if (!a) return;
-    // a bigger stride is a slower cadence at the same speed; the swim layer keeps its own cadence over idle
     a.timeScale = slot === 'swim' || slot === 'tread' ? 1 : clipRate(speed, CLIP_SPEED[slot], this.userScale);
   }
 
@@ -318,14 +272,11 @@ export class Avatar {
     try {
       const r = this.restBonePositions(['head']);
       if (r?.head) h = Math.min(4, Math.max(0.5, r.head.y - this.root.position.y + 0.13));
-    } catch { /* a body with no humanoid: the default */ }
+    } catch { }
     this._bodyH = h; this._bodyHKey = key;
     return h;
   }
 
-  /** Swimming, drawn: no rig ships a swim clip, so the stroke (shared/swimpose.js swimTargets) is composed over the
-   *  idle clip on the normalized bones, eased and cross-faded between `swim` and `tread` by weight. Runs before
-   *  the held pose and animations, which win any bone they name; never the head. */
   _swimLayer(dt, now) {
     const slot = this.postureSlot;
     const want = !this._limp && SWIM_CLIPS.includes(slot) ? 1 : 0;
@@ -347,13 +298,11 @@ export class Avatar {
   _setAction(a, slot, fadeIn, ease = false) {
     if (!a || this.current === a) return;
     let linear = false;
-    const fade = fadeIn ?? (slot === 'jump' ? FADE_PRESS : 0.22);   // a jump press is snappy (locomotion_clip.js)
-    // a cut landing inside an ease continues from the current weights, linear (reset()+fadeIn would dip the sum)
+    const fade = fadeIn ?? (slot === 'jump' ? FADE_PRESS : 0.22);
     if (this._xfade) { const x = this._xfade; if (x.out && x.out !== a && x.out !== this.current) x.out.fadeOut(fade); this._xfade = null; ease = true; linear = true; }
     if (ease) {
-      // smoothstep on both sides, so the weights always sum to 1
       const prev = this.current; const out0 = prev ? prev.getEffectiveWeight() : 0; if (prev) prev.stopFading();
-      const in0 = a.getEffectiveWeight();   // from wherever the previous linear fade left them, not 0/1
+      const in0 = a.getEffectiveWeight();
       a.enabled = true; a.reset(); a.stopFading(); a.setEffectiveWeight(in0); a.play();
       this._xfade = { out: prev, in: a, dur: fade, t: 0, in0, out0, linear };
     } else {
@@ -362,7 +311,6 @@ export class Avatar {
       a.setEffectiveWeight(1);       // base weight — fadeIn ramps a MULTIPLIER on this
       a.reset().fadeIn(fade);
     }
-    // the body leaves the ground instantly, so the jump clip starts at its take-off, past the anticipation crouch
     if (slot === 'jump') a.time = clipTakeoff(a.getClip());
     this.current = a;
     this.currentSlot = slot;
@@ -402,7 +350,7 @@ export class Avatar {
       }
       const dur = action.getClip().duration;
       action.reset().play();   // without play() the skeleton falls to its T-pose
-      this.onceAnim = null;           // let _setAction run
+      this.onceAnim = null;
       this._setAction(action, `once:${name}`);
       this.onceAnim = { action, until: performance.now() + dur * 1000 };
     } catch (e) { report(`gesture ${name}`, e); }
@@ -412,14 +360,9 @@ export class Avatar {
     const action = this.onceAnim.action;
     this.onceAnim = null;
     action.fadeOut(0.25);   // a clamped LoopOnce holds its final frame at full weight forever otherwise
-    if (this.current === action) this.current = null; // next setClip fades in fresh
+    if (this.current === action) this.current = null;
   }
 
-  // ---- custom poses & one-off animations ---------------------------------
-  // Both are bone rotations, held (a pose) or sampled over time (an animation), slerped over the clip's pose by a
-  // ramping weight between the mixer and vrm.update (see update): composing over a walk cycle instead of fighting it.
-
-  /** Resolve+cache the normalized bone nodes for a set of names once. */
   _resolveBones(names) {
     const out = [];
     for (const n of names) {
@@ -429,7 +372,6 @@ export class Avatar {
     return out;
   }
 
-  /** Any bone of this rig by its exported name (hair, wings, eyelids, twist bones, raw humanoid bones), or null. */
   _rawBone(name) {
     if (!this._rawBones) {
       this._rawBones = new Map();
@@ -438,10 +380,6 @@ export class Avatar {
     return this._rawBones.get(name) ?? null;
   }
 
-  /** A raw bone's rest, from the TRS every bone had at load (assets.js boneRest), not the live node. `pq` is the
-   *  parent's rest rotation in the model frame, `pinv` its inverse linear part, `rq` this bone's rest local
-   *  rotation: what a model-axes pose value needs to land in a parent-local node (raw = P⁻¹·q·P·rest, as three-vrm
-   *  does for humanoid bones). Null when the body has no recorded rest (the capsule). */
   _rawRest(node) {
     this._rawRests ??= new Map();
     if (this._rawRests.has(node)) return this._rawRests.get(node);
@@ -452,7 +390,6 @@ export class Avatar {
     };
     let rest = null;
     if (table?.[node.name]) {
-      // walk up through bones at rest; the first non-bone (the armature node) does not animate
       const P = new THREE.Matrix4();
       let o = node.parent;
       while (o && o.isBone && table[o.name]) { P.premultiply(local(o)); o = o.parent; }
@@ -494,12 +431,10 @@ export class Avatar {
     }
     if (!targets.size && !raw.length && !hipsT) return;
     const nodes = this._resolveBones([...targets.keys()]);
-    // a pose replacing a pose hands back what only the old one covered (a still clip track never would)
     if (this._override) this._handBack(this._override, nodes, raw, hipsT);
     this._override = {
       kind: 'pose', nodes,
       raw, hipsT, hipsNode: hipsT ? h.getNormalizedBoneNode('hips') : null,
-      // a tumble starts at full weight: the ragdoll's first frame is the pose the body is already in
       targets, weight: this._override?.weight ?? (this._limp ? 1 : 0), wantWeight: 1,
     };
   }
@@ -508,7 +443,6 @@ export class Avatar {
    *  layers over the held pose (a wave while crouching keeps the crouch); a new one takes only its bones from the
    *  layers playing, or every layer with `replace`. The held pose itself is presence, which this body only renders. */
   playAnimation(data) {
-    // {stop: true}: every layer fades out and hands its bones back to what is beneath
     if (data?.stop === true) { for (const l of this._anims ?? []) l.wantWeight = 0; return; }
     if (!data?.tracks) return;
     const tracks = new Map();
@@ -523,9 +457,8 @@ export class Avatar {
     const dur = Math.max(0.1, Math.min(30, Number(data.dur) || 2));
     const nodes = this._resolveBones([...tracks.keys()]);
     const mine = new Set(nodes.map(([, n]) => n));
-    // omitted = replace (the older wire); false requests a merge
     const replace = data.replace !== false;
-    let from = 0;   // a bone taken over mid-play continues from where it was
+    let from = 0;
     this._anims ??= [];
     for (const l of this._anims) {
       const lose = l.nodes.filter(([, n]) => mine.has(n));
@@ -541,11 +474,8 @@ export class Avatar {
     });
   }
 
-  /** Return an outgoing override's bones to their owners (the clip, or the pose underneath), except those the
-   *  incoming one (`nodes`, `raw`, `hipsT`) goes on writing. Only bones still holding exactly what we left. */
   _handBack(o, nodes = [], raw = [], hipsT = null) {
     const keep = new Set(nodes.map(([, n]) => n));
-    // an outgoing ANIMATION's bones under the held pose stay the pose's
     if (o !== this._override) for (const [, n] of this._override?.nodes ?? []) keep.add(n);
     for (const [, node] of o.nodes ?? []) {
       if (keep.has(node)) continue;
@@ -557,12 +487,6 @@ export class Avatar {
     if (o.hipsNode && !hipsT) this._rawRelease(o.hipsNode);
   }
 
-  // ---- reaching: IK re-solved every frame ------------------------------
-  // A reach is a relation to a point that may be moving, so it is stored as a target function and re-solved every
-  // frame (reachbone.js). Where a held pose and a reach would write the same bone the reach wins and the pose skips
-  // it: one author per bone per frame, which _composeBegin depends on.
-
-  /** Measure the fixed facts about one arm/leg chain, once (in the root's frame, where rest is identity). */
   _measureChain(key) {
     this._chains ??= new Map();
     if (!this._chains.has(key)) this._chains.set(key, measureChain(this, key));
@@ -585,15 +509,13 @@ export class Avatar {
       lastWrist: prev?.lastWrist ?? null,
       relation: opts.relation ?? null,
       palm: opts.palm !== false,
-      owner: opts.owner ?? null,            // 'seat': a socket's reach (occupybody.js); a person's own reach outranks it
-      hint: opts.hint ?? null,              // () => [x,y,z] world: where the elbow/knee points
-      // retargeting still restores the previous writes when the new relation cannot solve
+      owner: opts.owner ?? null,
+      hint: opts.hint ?? null,
       _nu: prev?._nu, _nl: prev?._nl, _nh: prev?._nh,
     });
     return true;
   }
 
-  /** Let an arm go, easing back to whatever the clip was doing. */
   clearReach(key) {
     if (key == null) { for (const r of this._reach?.values() ?? []) r.wantWeight = 0; return; }
     const r = this._reach?.get(key);
@@ -609,12 +531,10 @@ export class Avatar {
 
   _applyReach(dt, now) {
     if (!this._reach?.size) return;
-    // this frame's clip base, before any relation reads a target
     for (const r of this._reach.values()) for (const node of [r._nu, r._nl, r._nh]) {
       const c = node && this._composed.get(node);
       if (c?.live && node.quaternion.equals(c.out)) { node.quaternion.copy(c.base); c.live = false; }
     }
-    // retire fading entries before planning, so their dependants resume against the released limb this frame
     for (const [key, r] of this._reach) {
       if (r.wantWeight !== 0) continue;
       r.weight += (r.wantWeight - r.weight) * Math.min(1, 12 * dt);
@@ -630,13 +550,11 @@ export class Avatar {
       const ch = this._measureChain(key);
       if (!ch) { this._reach.delete(key); continue; }
 
-      // a bare point, or {pos, normal} (the surface the hand meets, so the palm can face it)
       const raw = typeof r.target === 'function' ? r.target() : r.target;
       const tw = Array.isArray(raw) ? raw : raw?.pos;
       const normal = Array.isArray(raw) ? null : raw?.normal;
       if (!tw || tw.length !== 3 || !tw.every(Number.isFinite)) { r.bound = ['no-target']; continue; }
 
-      // the palm faces into the surface: the opposite of the outward normal
       const palm = (r.palm !== false && normal && normal.length === 3 && normal.every(Number.isFinite))
         ? { dir: [-normal[0], -normal[1], -normal[2]] } : null;
       const hint = typeof r.hint === 'function' ? r.hint() : r.hint;
@@ -644,7 +562,6 @@ export class Avatar {
         ...(Array.isArray(hint) && hint.length === 3 && hint.every(Number.isFinite) ? { hintWorld: hint } : {}) });
       if (!out.ok) { r.bound = [out.why]; continue; }
       r.bound = out.res.bound; r.gap = out.res.gap; r.lastPick = out.pick ?? null; r.lastSwivel = out.swivelUsed ?? null; r.penetration = out.penetration ?? 0; r.lastElbow = out.elbowOffset;
-      // what the solver believes it placed, for probes
       r.solved = { elbow: this.root.localToWorld(_rv3.set(...out.res.elbow)).toArray(),
                    hand: this.root.localToWorld(_rv4.set(...out.res.hand)).toArray() };
       const q = { upper: out.upper, lower: out.lower };
@@ -659,7 +576,6 @@ export class Avatar {
     }
   }
 
-  /** Slerp one bone from the clip's pose toward `q`, composed so the fade-out returns to the clip. */
   _writeBone(node, q, weight) {
     const c = this._composeBegin(node);
     _rq3.set(q[0], q[1], q[2], q[3]);
@@ -667,7 +583,6 @@ export class Avatar {
     this._composeEnd(node, c);
   }
 
-  /** Bones a live reach owns this frame; a held pose must not also write them. */
   _reachOwned() {
     if (!this._reach?.size) return null;
     const s = new Set();
@@ -679,11 +594,6 @@ export class Avatar {
   }
 
   clearPose() { if (this._override) this._override.wantWeight = 0; }
-
-  // ---- the body at a socket (shared/sockbody.js) ------------------------------
-  // A socket says what a body does there as data: a clip, a blend of clips by a signal, or a clip whose time is
-  // locked to the thing's motion. So a socket's pose is its own layer over the mixer: several actions at once,
-  // weights set every frame, time optionally driven. While it holds, setClip yields and gestures play over it.
 
   /** The action for a clip name, loading it from the animation library on first ask (null until it lands). Slot
    *  names (idle, walk, sit, sitchair, lie…) come from hydrateClips; every other name is a library file. */
@@ -711,11 +621,10 @@ export class Avatar {
       if (!this._sb) return;
       for (const [a] of this._sb.w) a.fadeOut(0.25);
       this._sb = null; this.current = null;
-      this.setClip('idle');   // the body's own clip comes back (the caller sets the real one on its next frame)
+      this.setClip('idle');
       return;
     }
     if (!this._sb) {
-      // the clip playing now fades out under three's own fade; the blend's actions ease in under ours
       if (this.current && this.current !== this.onceAnim?.action) this.current.fadeOut(0.25);
       this.current = null; this.currentSlot = null; this._xfade = null;
       this._sb = { w: new Map(), want: [], phase: null };
@@ -748,7 +657,6 @@ export class Avatar {
       target.set(a, (target.get(a) ?? 0) + w);
     }
     for (const a of target.keys()) if (!sb.w.has(a)) { a.stopFading(); sb.w.set(a, a === this.current ? a.getEffectiveWeight() : 0); a.enabled = true; if (sb.phase == null) a.reset(); a.play(); }
-    // a gesture plays over the seat; the seat yields exactly the weight it takes
     const over = this.onceAnim ? 1 - Math.min(1, this.onceAnim.action.getEffectiveWeight()) : 1;
     const k = Math.min(1, 10 * dt);
     for (const [a, cur] of sb.w) {
@@ -812,10 +720,9 @@ export class Avatar {
     const parts = [['neck', 0.4], ['head', 0.6]].map(([n, f]) => [h?.getNormalizedBoneNode?.(n), f]).filter(([n]) => n);
     if (!parts.length) return;
     if (parts.length === 1) parts[0][1] = 1;
-    this.root.getWorldQuaternion(_sl3).invert();   // world → body frame
+    this.root.getWorldQuaternion(_sl3).invert();
     for (const [node, f] of parts) {
       const r = this._composeBegin(node);
-      // the turn in the body frame, carried into the bone's parent frame: local = P⁻¹·T·P·local, P = body⁻¹·parentWorld
       _sl1.setFromAxisAngle(_Y2, L.yaw * f * L.w).multiply(_sl2.setFromAxisAngle(_X, -L.pitch * f * L.w));
       node.parent.getWorldQuaternion(_sl2).premultiply(_sl3);
       node.quaternion.premultiply(_sl2).premultiply(_sl1).premultiply(_sl2.invert());
@@ -835,7 +742,6 @@ export class Avatar {
     else if (k === 'feet') { const l = bone('leftFoot'), r = bone('rightFoot'); if (l && r) p = l.getWorldPosition(_sa1).add(r.getWorldPosition(_sa2)).multiplyScalar(0.5); }
     if (!p) { this._anchorOff = null; return; }
     this.root.worldToLocal(p);
-    // feet: the soles, not the ankles — the ankle's height above the root at rest, at this body's size
     if (k === 'feet') p.y -= (this._footRestY ?? 0) * this.vrm.scene.scale.y;
     this._anchorOff = p.toArray();
   }
@@ -872,7 +778,6 @@ export class Avatar {
     return moved;
   }
 
-  /** The normalized hips' rest position in its parent's frame: the height every fallen body's root is measured from. */
   _hipsRest() {
     if (this.__hipsRest !== undefined) return this.__hipsRest;
     const p = this.vrm.humanoid?.normalizedRestPose?.hips?.position;
@@ -886,23 +791,17 @@ export class Avatar {
   setLimp(on, { bake = false } = {}) {
     on = !!on;
     if (on === this._limp) return;
-    // a held pose's hips translation is baked first, handing the hips back to the clip's value for getting up
     if (on && bake) this.bakeHipsIntoRoot();
     const hipsNode = on ? this.vrm.humanoid?.getNormalizedBoneNode('hips') : null;
-    const clipHips = hipsNode?.position.clone() ?? null;   // what getting up hands back
+    const clipHips = hipsNode?.position.clone() ?? null;
     if (on && bake) this.bakeHipsIntoRoot({ clip: true });
     this._limp = on;
-    // A body with its own runtime hands the sim back the nodes it was solving (bodyruntime_core.js setLimp).
     this.bodyRuntime?.setLimp?.(this.vrm, on);
-    // eyes close when the body goes slack and open when it gets up; _limpEyes remembers that setEyes(true) took (it says
-    // whether the rig has lids, not whether they were open), so eyes already closed by /eyes open on getting up too
-    if (on) { this._limpEyes = this.setEyes(true); }
+    if (on) { this._limpEyes = !this.face.eyesShut() && this.setEyes(true); }
     else if (this._limpEyes) { this._limpEyes = false; this.setEyes(false); }
-    // getting up is when the hair goes back to three-vrm, and when the flap captures where the sim left the wings
     if (!on) { this._releaseHair(); this._combHair(); }
-    if (!on) this.wings.stoodUp();   // wings.js
+    if (!on) this.wings.stoodUp();
     if (!on) {
-      // hand the bones back as found: a still clip track would never overwrite the parked rest rotation
       for (const [node, q] of this._parked ?? []) node.quaternion.copy(q);
       this._parked = null;
       if (this._parkedHips) this._parkedHips[0].position.copy(this._parkedHips[1]);
@@ -910,14 +809,14 @@ export class Avatar {
       return;
     }
     if (this.onceAnim) this.cancelOnce();
-    for (const l of this._anims ?? []) this._handBack(l);   // a falling body stops waving
+    for (const l of this._anims ?? []) this._handBack(l);
     this._anims = null;
     const driven = new Set(DRIVEN_BONES);
     this._parked = this._resolveBones(
       this._humanoidBones().filter((n) => !driven.has(n)))
       .map(([, node]) => [node, node.quaternion.clone()]);
-    this._parkedHips = hipsNode && clipHips && this._hipsRest() ? [hipsNode, clipHips] : null;   // the drop belongs to the root
-    this._park();   // now as well as per frame, so the ragdoll about to be built reads the parked skeleton
+    this._parkedHips = hipsNode && clipHips && this._hipsRest() ? [hipsNode, clipHips] : null;
+    this._park();
     this.root.updateMatrixWorld(true);
   }
 
@@ -959,7 +858,6 @@ export class Avatar {
     return r;
   }
   _rawEnd(node, r) { r.oq.copy(node.quaternion); r.op.copy(node.position); r.os.copy(node.scale); r.live = true; }
-  /** Hand a raw-posed bone back: every channel we still own returns to its base. */
   _rawRelease(node) {
     const r = this._rawComposed?.get(node);
     if (!r?.live) return;
@@ -970,8 +868,6 @@ export class Avatar {
     r.live = false;
   }
 
-  /** The raw half of a held pose: rotation of non-humanoid bones, translation/scale of any bone. After vrm.update
-   *  and the wings, their other authors, so a bone the pose names is the pose's. Not while limp (the sim's). */
   _applyRawPose() {
     const o = this._override;
     if (o?.kind !== 'pose' || !o.raw?.length || this._limp) return;
@@ -980,7 +876,7 @@ export class Avatar {
       const rest = this._rawRest(e.node);
       if (!rest) continue;
       const r = this._rawBegin(e.node);
-      if (e.q) {   // local = P⁻¹ · q · P · rest
+      if (e.q) {
         _hq.copy(rest.pqInv).multiply(e.q).multiply(rest.pq).multiply(rest.rq);
         e.node.quaternion.slerp(_hq, w);
       }
@@ -1015,7 +911,6 @@ export class Avatar {
     return out;
   }
 
-  /** Sample one bone's target quaternion for an animation at time t (seconds). */
   _sampleTrack(keys, t, out) {
     if (t <= keys[0].t) return out.copy(keys[0].q);
     const last = keys[keys.length - 1];
@@ -1031,7 +926,6 @@ export class Avatar {
   }
 
   _applyOverride(dt, now) {
-    // a live reach owns its bones outright this frame: the compose guard cannot tell two authors apart
     const taken = this._reachOwned();
     const posed = this._override ? this._applyPoseSlot(dt, taken) : null;
     if (this._anims?.length) {
@@ -1040,13 +934,11 @@ export class Avatar {
     }
   }
 
-  /** The held pose. Returns the set of bones it wrote this frame. */
   _applyPoseSlot(dt, taken) {
     const o = this._override;
     const posed = new Set();
     o.weight += (o.wantWeight - o.weight) * Math.min(1, 12 * dt);
     if (o.wantWeight === 0 && o.weight < 0.02) {
-      // hand the bones back on the way out: on a still track nothing would ever clear the last 2%
       for (const [, node] of o.nodes) {
         const r = this._composed.get(node);
         if (r?.live && node.quaternion.equals(r.out)) { node.quaternion.copy(r.base); r.live = false; }
@@ -1057,7 +949,6 @@ export class Avatar {
       return posed;
     }
 
-    // hips translation on the normalized hips (three-vrm carries it to the raw hips), under the same compose rule
     if (o.kind === 'pose' && o.hipsNode && o.hipsT) {
       const r = this._rawBegin(o.hipsNode);
       o.hipsNode.position.addScaledVector(o.hipsT, o.weight);
@@ -1077,13 +968,11 @@ export class Avatar {
     return posed;
   }
 
-  /** The one-off animation, over the clip and the pose. A bone the pose wrote this frame is composed onto the pose's
-   *  output rather than begun afresh (which would read the pose's value as the clip's). */
   _applyAnimSlot(o, dt, now, taken, posed) {
     o.weight += (o.wantWeight - o.weight) * Math.min(1, 12 * dt);
     if (o.wantWeight === 0 && o.weight < 0.02) {
       for (const [, node] of o.nodes) {
-        if (posed?.has(node)) continue;          // the pose goes on owning it
+        if (posed?.has(node)) continue;
         const r = this._composed.get(node);
         if (r?.live && node.quaternion.equals(r.out)) { node.quaternion.copy(r.base); r.live = false; }
       }
@@ -1125,8 +1014,7 @@ export class Avatar {
     if (!sc) return;
     sc.scale.setScalar(this.bodyScale());
     sc.updateMatrixWorld(true);
-    this.plate._ownClear = null;   // world units: re-measure at the new size
-    // a held reach's limb lengths are in the root frame: re-measure, or a live resize keeps bending the old arm
+    this.plate._ownClear = null;
     if (this._chains) for (const key of [...this._chains.keys()]) this._chains.set(key, measureChain(this, key));
   }
   /** Metres the nameplate hangs over the measured crown, at the authored size (bodyscale.js plateLift). 0 = auto. */
@@ -1147,7 +1035,7 @@ export class Avatar {
     this.clearPose();
     for (const l of this._anims ?? []) this._handBack(l);
     this._anims = null;
-    this.clearReach();      // a transplanted body must not keep reaching at the predecessor's target
+    this.clearReach();
     this.setLimp(false);
     this.setGazeTarget(null);
     this.setClip('idle');
@@ -1158,7 +1046,6 @@ export class Avatar {
 
   /** Rename the body: the nameplate is redrawn (nameplate.js), nothing else is touched. */
   setName(name) { this.plate.setName(name); }
-  /** Rebuild the nameplate sprite from the current tokens (nameplate.js). */
   repaintLabel() { this.plate.repaintLabel(); }
   /** A seated body whose profile gate is closed (occupants.js) wears a small ≈ on its nameplate. */
   setSeatApprox(on) { this.plate.setSeatApprox(on); }
@@ -1166,32 +1053,39 @@ export class Avatar {
   setTyping(state) { this.plate.setTyping(state); }
   /** A speech bubble over the plate, and the mouth's envelope for it (nameplate.js). */
   say(text) { this.plate.say(text); }
-  // the plate's sprites and crown, read off the body: platecard.js label, bodies.js _plateRest, remotes.js _seatApprox
   get label() { return this.plate.label; }
   get bubble() { return this.plate.bubble; }
   get typing() { return this.plate.typing; }
   get _plateRest() { return this.plate._plateRest; }
   get _seatApprox() { return this.plate._seatApprox; }
 
-  /** One frame. The order is the contract: mixer, park, head, swim, held pose, reach, face (face.js), vrm.update,
-   *  wings (wings.js), the held pose's raw bones, lamp, shadow, plates. */
+  /** vrm.update, with three-vrm's springBoneManager held off while ammodoll owns the hair (__simHair): one author
+   *  per bone, or its write inside vrm.update would win. */
+  _vrmUpdate(dt) {
+    const sbm = this.__simHair ? this.vrm.springBoneManager : null;
+    if (sbm) this.vrm.springBoneManager = null;
+    this.vrm.update(dt);
+    if (sbm) this.vrm.springBoneManager = sbm;
+  }
+
+  /** One frame of the eased crossfade (see _setAction): smoothstep in (linear for a cut landing inside an ease), its
+   *  complement out. */
+  _stepXfade(dt) {
+    if (!this._xfade) return;
+    const x = this._xfade; x.t += dt; const u = Math.min(1, x.t / x.dur), w = x.linear ? u : u * u * (3 - 2 * u);
+    x.in.setEffectiveWeight(x.in0 + (1 - x.in0) * w); if (x.out && x.out !== x.in) x.out.setEffectiveWeight(x.out0 * (1 - w));
+    if (u >= 1) { if (x.out && x.out !== x.in) x.out.setEffectiveWeight(0); this._xfade = null; }
+  }
+
   update(dt, now = performance.now()) {
-    if (this._xfade) {   // the eased crossfade (see _setAction): smoothstep in, its complement out
-      const x = this._xfade; x.t += dt; const u = Math.min(1, x.t / x.dur), w = x.linear ? u : u * u * (3 - 2 * u);
-      x.in.setEffectiveWeight(x.in0 + (1 - x.in0) * w); if (x.out && x.out !== x.in) x.out.setEffectiveWeight(x.out0 * (1 - w));
-      if (u >= 1) { if (x.out && x.out !== x.in) x.out.setEffectiveWeight(0); this._xfade = null; }
-    }
+    this._stepXfade(dt);
     const BC = globalThis.__ewBC ?? (() => {});
-    // gesture expiry
     if (this.onceAnim && now > this.onceAnim.until) this.cancelOnce();
 
-    if (this._sb) this._applySeatBlend(dt);   // a socket's pose: its weights (and locked times) before the mixer samples
+    if (this._sb) this._applySeatBlend(dt);
     BC('av:mixer');
     this.mixer.update(dt);
-    // a body with its own runtime takes the clip's pose whole (bodyruntime_core.js); not while limp
     if (this.bodyRuntime && !this._limp) this.bodyRuntime.afterMixer(this.vrm, this.mixer);
-    // the swim overlay for a body in water without a swim clip (shared/swimpose.js); the clip is restored every
-    // frame so leaving water releases the limbs
     for (const node of this._swimNodes ?? []) {
       const r=this._composed.get(node);
       if(r?.live && node.quaternion.equals(r.out))node.quaternion.copy(r.base);
@@ -1206,12 +1100,9 @@ export class Avatar {
       }
     }
 
-    // while limp the clip keeps running (see setLimp), so the undriven bones are re-parked after every mixer write
     BC('av:park');
     if (this._limp) this._park();
 
-    // ---- bone edits land between the mixer and vrm.update: the mixer writes the normalized bones, vrm.update copies
-    // them to the raw skeleton. Head pitch: not while limp; composed so it cannot integrate.
     BC('av:head');
     if (this.head && !this._limp) {
       const r = this._composeBegin(this.head);
@@ -1221,52 +1112,42 @@ export class Avatar {
       }
       this._composeEnd(this.head, r);
     }
-    if (this._seatLook && !this._limp) this._applySeatLook(dt);   // a seated head turns toward the look, within the socket's limits
+    if (this._seatLook && !this._limp) this._applySeatLook(dt);
     BC('av:swim');
     if (this._swimW || this.postureSlot === 'swim' || this.postureSlot === 'tread') this._swimLayer(dt, now);
     BC('av:override');
     if (this._override || this._anims?.length) this._applyOverride(dt, now);
     if (this._seatHold && !this._limp) this._applySeatHold(dt);
-    if (this._holdPose && !this._limp) this._applyHoldPose(dt);   // after the seat's hold: a held thing wins its hand
+    if (this._holdPose && !this._limp) this._applyHoldPose(dt);
 
-    // ---- reach: after the held pose (which yields any bone a reach owns), before vrm.update; not while limp
     BC('av:reach');
     if (this._reach?.size && !this._limp) this._applyReach(dt, now);
     else if (this._limp && this._reach?.size) this._reach.clear();
 
-    // ---- the face: gaze, blink, eyeballs, lids and the expressions, before vrm.update copies the bones to the rig
-    this.face.update(dt, now);   // face.js
+    this.face.update(dt, now);
 
     BC('av:gaze-expr');
     // One author per bone for the hair: while ammodoll owns the Hair_* bones (__simHair) the springBoneManager is
     // suppressed for the frame, or its write inside vrm.update would win. The whole manager, so a skirt or tail
     // freezes too while limp. Anything that ends a tumble without setLimp releases it here.
     if (this.__simHair && !this._limp) { this._releaseHair(); this._combHair(); }
-    this._springsLimp(this._limp && !this.__simHair);   // a limp body with no sim hangs its hair on the world
-    const sbm = this.__simHair ? this.vrm.springBoneManager : null;
-    if (sbm) this.vrm.springBoneManager = null;
-    this.onBeforeVrmUpdate?.(dt);   // the seam for tracked-body writes (xrbody.js): posed, not yet copied to raw
-    // the body runtime's own limits get the final word over every writer above (bodyruntime_core.js)
+    this._springsLimp(this._limp && !this.__simHair);
+    this.onBeforeVrmUpdate?.(dt);
     if (this.bodyRuntime && !this._limp) { BC('av:body-runtime'); this.bodyRuntime.beforeVrmUpdate(this.vrm, dt); }
-    this.vrm.update(dt);
-    if (sbm) this.vrm.springBoneManager = sbm;
-    if (this._anchorWant) this._measureAnchor();   // the posed anchor (hips/feet/head) where the seat put the root
+    this._vrmUpdate(dt);
+    if (this._anchorWant) this._measureAnchor();
 
     // ---- wings, after vrm.update: wing bones are raw, but their parent clavicle only gets this frame's pose in
     // vrm.update. While limp they belong to the sim.
-    this.wings.update(dt);   // wings.js
-    // the held pose's raw bones — last, so it wins every bone it names
+    this.wings.update(dt);
     if (this._override) this._applyRawPose();
 
-    // ---- the lamp breathes on BREATH (shared/breath.js), the wing idle's period (same period, not a locked phase: the wings keep their own per-body clock):
-    // |sin|^LAMP_SHAPE at half the angular rate. The emissive surface and the cast light move together.
     if (this._lampMats === undefined) {
       this._lampMats = [];
       this.vrm.scene.traverse((o) => {
         if (!o.isMesh) return;
         for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
           if (m?.emissiveIntensity !== undefined && /lampglass/i.test(m.name || '')) {
-            // ?? not ||: an authored emissiveIntensity of ZERO is a deliberate value
             this._lampMats.push({ m, base: m.emissiveIntensity ?? 1 });
           }
         }
@@ -1275,48 +1156,39 @@ export class Avatar {
     if (this._lampMats.length) {
       const phase = (now / 1000) * (Math.PI / BREATH);
       const breath = Math.abs(Math.sin(phase)) ** LAMP_SHAPE;
-      // the sky dims the surface on lightrig's curve (glowScale), floored so it stays present in full sun
       const day = LAMP_DAY_FLOOR + (1 - LAMP_DAY_FLOOR) * glowScale();
       const k = (LAMP_FLOOR + (LAMP_PEAK - LAMP_FLOOR) * breath) * day;
       for (const { m, base } of this._lampMats) m.emissiveIntensity = base * k;
-      // the cast gets the breath only: lightrig applies its own day curve to a dayAware request
       for (const { key, intensity } of this._lamps) {
         updateRequest(key, { intensity: intensity * (LAMP_FLOOR
           + (LAMP_PEAK - LAMP_FLOOR) * breath) });
       }
     }
 
-    // ---- contact shadow: on the surface under the body, shrinking and fading with the gap
     if (this.shadow) {
       const rp = this.root.position;
       const gy = surfaceUnder(rp.x, rp.z, heightAt, rp.y + 0.05).y;
       const gap = Math.max(0, rp.y - gy);
       this.shadow.position.y = (gy - rp.y) + 0.02;
       const k = THREE.MathUtils.clamp(1 - gap / 3, 0, 1);
-      this.shadow.scale.setScalar((0.55 + 0.45 * k) * (this.userScale ?? 1));   // a bigger body throws a bigger blob
+      this.shadow.scale.setScalar((0.55 + 0.45 * k) * (this.userScale ?? 1));
       this.shadow.material.opacity = k * k;
       this.shadow.visible = k > 0.02;
     }
 
     BC('av:plates');
 
-    this.plate.update(dt, now);   // nameplate.js: sized, faded, hung from the body; the bubble and pill ride it
+    this.plate.update(dt, now);
   }
 
-  // Everything per-body dies here. The VRM instance is not disposed: the pool owns that (assets.js releaseVRM), and
-  // deep-disposing a body that then pools gives a black avatar.
   dispose() {
-    // idempotent: a second dispose() after the VRM was re-worn would release a worn body into the pool
     if (this._disposed) return;
     this._disposed = true;
     releaseOwner(this._lampOwner);
-    // the breath writes emissiveIntensity every frame and the pool touches no materials: a body pooled mid-breath
-    // would come back dimmer, below the attachLamps threshold
     for (const { m, base } of this._lampMats ?? []) m.emissiveIntensity = base;
     scene.remove(this.root);
     scene.remove(this.gaze);
-    this.plate.dispose();   // nameplate.js: off the Style list, its sprites freed
-    // the pool resets humanoid bones, not custom-bone transforms or scale: return every raw channel we still own
+    this.plate.dispose();
     for (const node of this._rawComposed?.keys() ?? []) this._rawRelease(node);
     this._rawComposed?.clear();
     this.bodyRuntime?.dispose?.(this.vrm);
@@ -1326,7 +1198,6 @@ export class Avatar {
   }
 }
 
-// ---------------------------------------------------------------- shadows: a blob under the feet
 let blobTex = null;
 function makeBlobShadow() {
   if (!blobTex) {
@@ -1349,17 +1220,14 @@ function makeBlobShadow() {
   return m;
 }
 
-// ---------------------------------------------------------------- factory
-
 /** The body of last resort (capsulebody.js): a real Avatar over a capsule puppet — labels, gestures, the XR arm
  *  solver and the wire all work on it. Never throws; never waits on the network (its clips are fetched best-effort). */
 export function makeCapsuleAvatar(id) {
   const av = new Avatar(id, makeCapsuleVrm(), {});
   av.isCapsule = true;
-  // the standard clips, best-effort (the capsule exists because the network may be gone)
   (async () => {
     for (const slot of CORE_CLIPS) {
-      try { const clip = await clipFor(av.vrm, slot); if (av._disposed) return;   // a remote disposed on takeover: stop feeding a dead body
+      try { const clip = await clipFor(av.vrm, slot); if (av._disposed) return;
         const a = av.mixer.clipAction(clip); a.enabled = true; a.setEffectiveWeight(0); a.play(); av.actions[slot] = a; }
       catch (e) { console.warn(`capsule clip ${slot} unavailable`, e); }
     }
@@ -1372,19 +1240,18 @@ export function makeCapsuleAvatar(id) {
 export async function makeAvatar(id, libPath, { full = false, urgent = false } = {}) {
   loadTrack(`avatar:${id}`, `${id} materializing`);
   const work = beginWork(`avatar ${id}`);
-  const priority = urgent ? 2 : 1;   // your body outranks everything; any body outranks every object
+  const priority = urgent ? 2 : 1;
   try {
     const slots = full ? CLIP_SLOTS : CORE_CLIPS;
     work.phase('body');
     const [vrm] = await Promise.all([loadVRM(libPath, { priority }), ...slots.map(vrmaBytes)]);
-    // a body with its own runtime (its def's `runtime`: bodyruntime.js) is set up at load, before anything poses it
     const bodyDef = await bodyDefFor(libPath).catch(() => null);
     const bodyRuntime = await bodyRuntimeFor(libPath, (m, e) => report(`${id} ${m}`, e), bodyDef);
     bodyRuntime?.init(vrm);
-    capEmissive(vrm, bodyDef?.def?.emissiveMax);   // before the lamps are inferred from it (the Avatar constructor)
+    capEmissive(vrm, bodyDef?.def?.emissiveMax);
     work.phase('clips');
     const clips = {};
-    for (const slot of slots) { // sequential: each may be a VRMA parse (once ever, cached)
+    for (const slot of slots) {
       try { clips[slot] = await clipFor(vrm, slot, { priority }); } catch (e) { report(`clip ${slot}`, e); }
     }
     work.phase('compile');
@@ -1408,7 +1275,7 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false } =
     }
     const av = new Avatar(id, vrm, clips, { lamps: bodyDef?.def?.lamps !== false });
     av.bodyRuntime = bodyRuntime;
-    if (!full) av.hydrateClips();   // the rest arrives behind you; remote bodies too
+    if (!full) av.hydrateClips();
     return av;
   } finally { loadDone(`avatar:${id}`); work.end(); }
 }

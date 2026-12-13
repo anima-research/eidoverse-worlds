@@ -70,6 +70,13 @@ const hullOf = (mesh: any) => overlays(mesh).hulls.find((v) => v.parent === mesh
 const hex = (m: any) => '#' + m.color.getHexString();
 const shownOverlayMeshes = () => { let n = 0; const visit = (o: any) => { if (!o.visible) return; if (o.isMesh && o.userData?.perfscopeIgnore) n++; for (const c of o.children) visit(c); }; visit(scene); return n; };
 
+// statsOf: one tree's numbers, as the avatar stamp sends them (avatar-thumbnail.js; avatar-stamp-test S2 holds the wiring)
+{ const shared = new THREE.MeshStandardMaterial({ map: flatTex }), glassy = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.5 });
+  const body = new THREE.Group(); body.add(new THREE.Mesh(box(), shared), new THREE.Mesh(box(), shared), new THREE.Mesh(box(), glassy));
+  const s = ps.statsOf(body, 'body');
+  check('statsOf: 3 boxes, 2 materials (one see-through), one 4 MB texture → 36 tris, 18 draws (a box is 6 groups), 2 mats, 1 alpha, 0 bones, 4 MB',
+    s.tris === 36 && s.draws === 18 && s.mats === 2 && s.alpha === 1 && s.bones === 0 && s.texMB === 4, JSON.stringify(s)); }
+
 // ============================================================ off → tris
 console.log('PERFSCOPE — modes: off, tris');
 { check('starts off, no overlays', ps.activeMode() === 'off' && overlays().veils.length === 0 && overlays().hulls.length === 0);
@@ -112,7 +119,10 @@ let receipt: any = null;
   const toasts: string[] = [];
   ps.buildPerfPanel(stack, { toast: (m: string) => toasts.push(m) });
   const btn = [...stack.querySelectorAll('button')].find((b) => b.textContent === 'copy receipt') as HTMLElement;
+  const url0 = location.href; (window as any).happyDOM.setURL('http://localhost/world?join=secret-join-key&w=keep');
+  check('setup: the page carries a join key in its query', location.search.includes('secret-join-key'), location.href);
   btn.click(); await tick(); await tick();
+  (window as any).happyDOM.setURL(url0);
   console.log = _log;
   receipt = clip ? JSON.parse(clip) : null;
   check('the receipt lands on the clipboard and says it is an estimate', receipt?.kind === 'perfscope-receipt' && receipt.estimated === true, clip.slice(0, 80));
@@ -126,7 +136,15 @@ let receipt: any = null;
   check('crowd: 50 instances × 12 tris', sub('crowd')?.tris === 600 && sub('crowd')?.instances === 50, JSON.stringify(sub('crowd')));
   check('the label carries the model\'s word (shared/eido.js modelWord: its file name, no extension)', sub('fountain')?.label === 'fountain  (fountain)', sub('fountain')?.label);
   check('the mode select reflects the live mode', (stack.querySelector('select') as HTMLSelectElement).value === 'tex');
-  check('the receipt never carries the page query (join key)', receipt?.page && !String(receipt.page).includes('?'));
+  check('the receipt\'s page is the origin and path alone: no query (join key)', receipt?.page === 'http://localhost/world', receipt?.page);
+  let defined = false;
+  try { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('denied'); } }, configurable: true }); defined = true; } catch {}
+  toasts.length = 0; let logged = '';
+  console.log = (...a: any[]) => { if (typeof a[0] === 'string' && a[0].startsWith('{')) logged = a[0]; else _log(...a); };
+  btn.click(); await tick(); await tick();
+  console.log = _log;
+  check('a refused clipboard logs the receipt and the toast says so', defined && !!logged
+    && toasts.some((t) => t.includes('logged to the console')) && !toasts.some((t) => t.includes('copied')), toasts.join(' | '));
 }
 
 // ============================================================ solid

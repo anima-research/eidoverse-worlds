@@ -33,8 +33,7 @@ async function build(wasmPaths) {
 
 function run(mod, text, voice) {
   let ids = null;
-  _sink = (data) => { try { ids = JSON.parse(data).phoneme_ids; } catch { /* not our line */ } };
-  // stderr is espeak chatter; it becomes the diagnostic only if the run yields no ids
+  _sink = (data) => { try { ids = JSON.parse(data).phoneme_ids; } catch { } };
   const errLines = [];
   _errSink = (msg) => { errLines.push(String(msg)); };
   try {

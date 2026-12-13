@@ -7,7 +7,7 @@ a page load. It exists for two jobs:
    (Phase A rev 2 protocol: lab-owned instance, hydrated clips, settled
    `sitchair`, 3-run determinism) and assembles a content-bound profile
    record with the winner + support-patch evidence, `review.status:
-   "proposed"` — the only status the server door accepts. POST it to
+   "proposed"` — the only status the server accepts. POST it to
    `/seat-profile?token=…` (named identity required) or hand the JSON to the
    operator for `tools/operator/seat-accept.ts propose`.
 2. **Acceptance measurement** — `measureSeat(occupantId)` reads a live seat; on an

@@ -1,10 +1,7 @@
-// House dropdowns — every <select> in the chrome becomes a button opening a list in the panel's colours (a native
-// popup's hover is out of CSS's reach). The <select> stays in the DOM, hidden, as the value store: panels keep reading
-// sel.value and listening for 'change'. A MutationObserver skins selects built later.
 import { fsvg } from '../ui/icons.js';
 import { bus } from '../base.js';
 
-const SKIP = 'data-native';   // opt out: <select data-native>
+const SKIP = 'data-native';
 let openPop = null;
 
 function closePop() {
@@ -16,7 +13,6 @@ addEventListener('pointerdown', closeOutside, true);
 // a VR panel's laser dispatches mouse events only (htmlmesh), never pointer events: an outside click must close there too
 addEventListener('mousedown', (e) => { if (e.target?.closest?.('#xr-stage')) closeOutside(e); }, true);
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
-// a list opened inside a staged VR frame (below) must not ride back to the desktop with it
 bus.on('xr:state', () => closePop());
 
 function label(sel) { return sel.selectedOptions[0]?.textContent ?? sel.options[0]?.textContent ?? ''; }
@@ -26,13 +22,11 @@ export function skinSelect(sel) {
   sel.dataset.skinned = '1';
   const btn = document.createElement('button');
   btn.type = 'button'; btn.className = 'dd'; btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
-  // `set` = a non-default choice is live: a persistent mode reads as ON at a glance (the trigger outlines in accent)
-  const paint = () => { btn.innerHTML = `<span class="dd-label"></span><span class="dd-caret">▾</span>`; btn.querySelector('.dd-label').textContent = label(sel); /* textContent: option labels may one day come from names */ btn.disabled = sel.disabled; btn.classList.toggle('set', sel.hasAttribute('data-mode') && sel.selectedIndex > 0 && !/^(off|none|default)$/i.test(sel.value)); };
+  const paint = () => { btn.innerHTML = `<span class="dd-label"></span><span class="dd-caret">▾</span>`; btn.querySelector('.dd-label').textContent = label(sel); btn.disabled = sel.disabled; btn.classList.toggle('set', sel.hasAttribute('data-mode') && sel.selectedIndex > 0 && !/^(off|none|default)$/i.test(sel.value)); };
   paint();
   sel.classList.add('dd-native');
   sel.insertAdjacentElement('afterend', btn);
   sel.addEventListener('change', paint);
-  // options or attributes changed later repaint through the observer; a programmatic sel.value = … through the setter
   const mo = new MutationObserver(paint); mo.observe(sel, { childList: true, attributes: true, subtree: true });
   const origDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
   Object.defineProperty(sel, 'value', { get() { return origDesc.get.call(this); }, set(v) { origDesc.set.call(this, v); paint(); }, configurable: true });
@@ -54,11 +48,11 @@ export function skinSelect(sel) {
     // <body> is never drawn: open it inside the staged frame, positioned in that frame's box.
     const host = btn.closest('#xr-stage .frame');
     const r = btn.getBoundingClientRect();
-    pop.style.minWidth = `${Math.max(r.width, 120)}px`;   // before measuring: the clamps below read the list's real width
+    pop.style.minWidth = `${Math.max(r.width, 120)}px`;
     if (host) {
       const hr = host.getBoundingClientRect();
       pop.style.position = 'absolute';
-      pop.style.boxSizing = 'border-box';   // the max-height below is the room we measured, padding and border included
+      pop.style.boxSizing = 'border-box';
       host.appendChild(pop);
       const room = hr.bottom - r.bottom - 8, above = r.top - hr.top - 8;
       const down = room >= Math.min(pop.offsetHeight, 200) || room >= above;
@@ -75,7 +69,7 @@ export function skinSelect(sel) {
     openPop = { btn, pop };
     (pop.querySelector('.dd-opt.on') ?? pop.firstChild)?.focus();
   };
-  btn.onkeydown = (e) => {   // arrows change the value without opening — the native feel
+  btn.onkeydown = (e) => {
     const i = sel.selectedIndex;
     if (e.key === 'ArrowDown' && i < sel.options.length - 1) { sel.selectedIndex = i + 1; sel.dispatchEvent(new Event('change', { bubbles: true })); paint(); e.preventDefault(); }
     if (e.key === 'ArrowUp' && i > 0) { sel.selectedIndex = i - 1; sel.dispatchEvent(new Event('change', { bubbles: true })); paint(); e.preventDefault(); }

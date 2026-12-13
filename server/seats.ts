@@ -1,17 +1,11 @@
-// seats — the server side of seat profiles (docs/reference/SEATS.md): storage, judgment, push.
-// This module owns the profile store (assets/opt/seats/profiles.json + an append-only provenance log), computes the
-// serve-time verdict against the current bytes on disk (via seatcore), and tells the server when to broadcast
-// `avatar-profile-updated`, so consumers never rehash a VRM. HTTP proposals need a named actor; the countersign has no
-// HTTP path (tools/operator/seat-accept.ts, noticed by an mtime watch). Every write is provenance-first under one on-disk
-// lock shared by every process. Rationale: docs/research/seat-store-integrity.md.
-
-import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, fsyncSync, fstatSync, unlinkSync, linkSync } from "node:fs";
 import { join } from "node:path";
 import { validateProfile, profileStatus } from "../shared/seatcore.js";
 import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
 import { worlds } from "./world.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { atomicWrite } from "./fsutil.ts";
+import { syncFile, syncDir, mkdirDurable, readLogBytes } from "./durable.ts";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
 
@@ -23,12 +17,12 @@ type ProfileRec = Record<string, any>;
 type Slot = { accepted?: ProfileRec; proposed?: ProfileRec };
 type Store = { rev: number; profiles: Record<string, Record<string, Slot>> };
 
-// the injectable fs surface — production uses node:fs verbatim; the fault-
-// injection test replaces single calls to prove failure atomicity
 export type SeatFs = {
   writeFileSync: typeof writeFileSync; renameSync: typeof renameSync;
   appendFileSync: typeof appendFileSync;
 };
+/** The lock's own rename, link and sync, injectable apart from SeatFs (a race test's hook). */
+export type LockFs = { renameSync: typeof renameSync; linkSync: typeof linkSync; fsyncSync: typeof fsyncSync };
 
 export type SeatVerdict = {
   pose: string; status: string;
@@ -66,29 +60,25 @@ export class SeatStore {
   private clipBases: string[];
   private vrmDirs: string[];
   private fs: SeatFs;
+  private lockFs: LockFs;
   private lockTimeoutMs: number;
 
   constructor(optDir: string, libraryDir: string, fsOverride: Partial<SeatFs> = {},
-    { lockTimeoutMs = 3000, patchDir = "" }: { lockTimeoutMs?: number; patchDir?: string } = {}) {
+    { lockTimeoutMs = 3000, patchDir = "", lockFs = {} }: { lockTimeoutMs?: number; patchDir?: string; lockFs?: Partial<LockFs> } = {}) {
     this.dir = join(optDir, "seats");
     this.file = join(this.dir, "profiles.json");
     this.logFile = join(this.dir, "profiles.log.jsonl");
     this.lockFile = join(this.dir, ".write-lock");
-    // overlay wins, like the avatar roster scan. The clip ladder matches what /library SERVES, patched fork first (the
-    // order routes.ts resolves): hashing a copy nobody plays would read "stale" forever.
     this.clipBases = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, CLIP_REL));
-    // every body the avatar roster lists, which scans the same three
     this.vrmDirs = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, "eidoverse/assets/vrms"));
     this.fs = { writeFileSync, renameSync, appendFileSync, ...fsOverride };
+    this.lockFs = { renameSync, linkSync, fsyncSync, ...lockFs };
     this.lockTimeoutMs = lockTimeoutMs;
     this.reload();
   }
 
-  // ---- the write lock (one per store directory, shared by every process) ---
-
-  /** Exclusive create (openSync "wx") is the atom; ownership is the nonce in {pid, nonce, ts}. Liveness is PID-verified
-   *  (ESRCH = orphaned), never inferred from age; a dead lock is broken by rename-steal. docs/research/seat-store-integrity.md#the-write-lock */
   private lockNonce: string | null = null;
+  private static readonly NAMELESS_LOCK_GRACE_MS = 1000;
 
   private static pidAlive(pid: number): boolean {
     try { process.kill(pid, 0); return true; }
@@ -99,91 +89,105 @@ export class SeatStore {
     try { return JSON.parse(readFileSync(this.lockFile, "utf8")); } catch { return null; }
   }
 
+  private static sighting(path: string): { ino: number; raw: string } | null {
+    let fd: number; try { fd = openSync(path, "r"); } catch { return null; }
+    try { return { ino: fstatSync(fd).ino, raw: readFileSync(fd, "utf8") }; } catch { return null; } finally { closeSync(fd); }
+  }
+
   private acquireLock(): boolean {
-    const deadline = Date.now() + this.lockTimeoutMs;
+    const deadline = performance.now() + this.lockTimeoutMs;
     const nonce = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    mkdirSync(this.dir, { recursive: true });
+    let nameless: { ino: number; raw: string; since: number } | null = null;
+    mkdirDurable(this.dir);
     for (;;) {
       try {
         const fd = openSync(this.lockFile, "wx");
-        writeSync(fd, JSON.stringify({ pid: process.pid, nonce, ts: Date.now() }));
-        closeSync(fd);
+        try { writeSync(fd, JSON.stringify({ pid: process.pid, nonce, ts: Date.now() })); this.lockFs.fsyncSync(fd); }
+        finally { closeSync(fd); }
         this.lockNonce = nonce;
         return true;
       } catch {
         const holder = this.readLockRecord();
-        if (holder && Number.isInteger(holder.pid) && !SeatStore.pidAlive(holder.pid!)) {
-          // dead holder: claim the corpse atomically, verify it IS the corpse
+        if (holder && Number.isInteger(holder.pid) && typeof holder.nonce === "string" && !SeatStore.pidAlive(holder.pid!)) {
           const tomb = `${this.lockFile}.tomb-${nonce}`;
           try {
-            renameSync(this.lockFile, tomb);
-            const claimed = JSON.parse(readFileSync(tomb, "utf8"));
-            if (claimed.nonce === holder.nonce) {
+            this.lockFs.renameSync(this.lockFile, tomb);
+            let claimed: any = null; try { claimed = JSON.parse(readFileSync(tomb, "utf8")); } catch { }
+            if (claimed?.nonce === holder.nonce) {
               console.error(`[seats] breaking dead writer's lock (pid ${holder.pid} no longer exists)`);
               unlinkSync(tomb);
-            } else {
-              // the rename caught a NEWER lock — put it back untouched
-              try { renameSync(tomb, this.lockFile); } catch { try { unlinkSync(tomb); } catch { /* commit gates protect the rest */ } }
+              continue;
             }
-          } catch { /* another breaker won the rename: loop */ }
-          continue;
+            this.putBack(tomb);
+          } catch { }
+        } else if (!(holder && Number.isInteger(holder.pid) && typeof holder.nonce === "string")) {
+          const seen = SeatStore.sighting(this.lockFile);
+          if (!seen) nameless = null;
+          else if (nameless?.ino !== seen.ino || nameless.raw !== seen.raw) nameless = { ...seen, since: performance.now() };
+          else if (performance.now() - nameless.since >= SeatStore.NAMELESS_LOCK_GRACE_MS) {
+            const tomb = `${this.lockFile}.tomb-${nonce}`;
+            try {
+              this.lockFs.renameSync(this.lockFile, tomb);
+              const claimed = SeatStore.sighting(tomb);
+              if (claimed?.ino === nameless.ino && claimed.raw === nameless.raw) {
+                console.error(`[seats] breaking empty/unreadable write lock after ${SeatStore.NAMELESS_LOCK_GRACE_MS}ms`);
+                unlinkSync(tomb);
+                nameless = null;
+                continue;
+              }
+              this.putBack(tomb);
+            } catch { }
+            nameless = null;
+          }
         }
-        // live (or unknowable) holder: wait, however old its stamp — age is
-        // not proof of death, and exclusion outranks our patience
-        if (Date.now() >= deadline) return false;
+        if (performance.now() >= deadline) return false;
         Bun.sleepSync(25);
       }
     }
   }
 
-  /** True while the on-disk lock is still the one we minted — the commit
-   *  gates read this immediately before each irreversible step so that even
-   *  a pathological steal aborts a transaction instead of forking history. */
+  private putBack(tomb: string) {
+    try { this.lockFs.linkSync(tomb, this.lockFile); } catch { }
+    try { unlinkSync(tomb); } catch { }
+  }
+
   private ownsLock(): boolean {
     return this.lockNonce !== null && this.readLockRecord()?.nonce === this.lockNonce;
   }
 
   private releaseLock() {
-    // release only what we minted — never a successor's lock
     if (this.lockNonce !== null) {
       if (this.readLockRecord()?.nonce === this.lockNonce) {
-        try { unlinkSync(this.lockFile); } catch { /* vanished: nothing ours remains */ }
+        try { unlinkSync(this.lockFile); } catch { }
       } else console.error("[seats] write lock no longer ours at release — leaving it untouched");
     }
     this.lockNonce = null;
   }
 
-  /** Every mutation runs WHOLE under the lock (forced reload, re-check, append, rename, swap), so two writers don't
-   *  both build rev N+1 from rev N: the second waits or refuses. Narrowed, not closed: in the dead-lock rename/restore race
-   *  a writer can lose the lock between ownsLock() and its append (docs/research/seat-store-integrity.md). */
   private withLock<T>(fn: () => T): T | { ok: false; status: number; why: string } {
     if (!this.acquireLock())
       return { ok: false, status: 503, why: `another writer holds the seat-profile lock (waited ${this.lockTimeoutMs}ms) — nothing was written; retry after it releases` };
     try {
-      this.reload();   // unconditional: the lock is when the disk is the truth
+      this.reload();
       return fn();
     } finally {
       this.releaseLock();
     }
   }
 
-  // ---- store I/O -----------------------------------------------------------
-
-  /** All valid log entries, in file order, and the monotonicity verdict: two records at one revision mean a forked
-   *  history with no defensible fold order (quarantine). */
   private readLog(): { entries: any[]; monotonic: boolean } {
     const entries: any[] = [];
     let monotonic = true, prev = 0;
     try {
       if (!existsSync(this.logFile)) return { entries, monotonic };
       for (const line of readFileSync(this.logFile, "utf8").trimEnd().split("\n")) {
-        let e: any; try { e = JSON.parse(line); } catch { continue; /* torn tail line */ }
+        let e: any; try { e = JSON.parse(line); } catch { continue; }
         if (!Number.isInteger(e.rev)) continue;
         if (e.rev <= prev) monotonic = false;
         prev = e.rev;
         entries.push(e);
       }
-    } catch { /* unreadable log = empty; the snapshot check below decides */ }
+    } catch { }
     return { entries, monotonic };
   }
 
@@ -197,7 +201,7 @@ export class SeatStore {
         snap = { rev: Number.isInteger(parsed.rev) ? parsed.rev : 0, profiles: inertProfiles(parsed.profiles) };
         this.fileMtime = st.mtimeMs;
       }
-    } catch { /* unreadable snapshot serves as empty below, subject to the log check */ }
+    } catch { }
     const log = this.readLog();
     if (!log.monotonic) {
       this.quarantined = "provenance log has duplicate or non-monotonic revisions — a forked history has no defensible fold order; operator must reconcile";
@@ -207,16 +211,12 @@ export class SeatStore {
     }
     const logRev = log.entries.at(-1)?.rev ?? 0;
     if (snap.rev > logRev) {
-      // a snapshot with no receipt for its last write — the exact state the
-      // provenance boundary exists to forbid. Refuse to serve it as truth.
       this.quarantined = `profiles.json rev ${snap.rev} is AHEAD of its provenance log (rev ${logRev}) — serving no profiles until the operator reconciles`;
       console.error(`[seats] ${this.quarantined}`);
       this.store = { rev: snap.rev, profiles: Object.create(null) };
       return;
     }
     if (logRev > snap.rev) {
-      // crash between log append and snapshot rename: fold the receipted
-      // writes forward — the log is the truth the snapshot merely caches
       for (const e of log.entries) {
         if (e.rev <= snap.rev) continue;
         this.foldLogEntry(snap, e);
@@ -224,7 +224,7 @@ export class SeatStore {
       }
       console.log(`[seats] snapshot lagged its log — receipted writes folded forward to rev ${snap.rev}`);
       this.store = snap;
-      try { this.persistSnapshotOnly(); } catch { /* the log still leads; the next load folds again */ }
+      try { this.syncLog(); this.persistSnapshotOnly(); } catch { }
       return;
     }
     this.store = snap;
@@ -237,40 +237,42 @@ export class SeatStore {
     else if (e.action === "accept") { slot.accepted = e.record; delete slot.proposed; }
   }
 
-  private persistSnapshotOnly() {
-    mkdirSync(this.dir, { recursive: true });
-    atomicWrite(this.file, JSON.stringify(this.store), { fs: this.fs });
-    try { this.fileMtime = statSync(this.file).mtimeMs; } catch { /* next poll reloads harmlessly */ }
+  private syncLog() {
+    syncFile(this.logFile);
+    syncDir(this.dir);
   }
 
-  /** Provenance-first write: build the next state aside, append the log line, rename the snapshot, then swap memory.
-   *  A failure after the append leaves the log AHEAD, which reload() folds forward: durable with its receipt or not at all. */
+  private persistSnapshotOnly() {
+    mkdirDurable(this.dir);
+    atomicWrite(this.file, JSON.stringify(this.store), { fs: this.fs, durable: true });
+    try { this.fileMtime = statSync(this.file).mtimeMs; } catch { }
+  }
+
   private persist(action: string, actor: string, name: string, pose: string, record: ProfileRec, prior: ProfileRec | null,
     mutate: (s: Store) => void): { ok: true; rev: number } | { ok: false; why: string } {
     const next: Store = { rev: this.store.rev + 1, profiles: inertProfiles(JSON.parse(JSON.stringify(this.store.profiles))) };
     mutate(next);
-    mkdirSync(this.dir, { recursive: true });
-    // COMMIT GATE: the on-disk lock must still be ours before each irreversible step; a breach seen here is a refused
-    // write (check and step are separate calls, so this narrows a fork rather than ruling it out)
+    mkdirDurable(this.dir);
     if (!this.ownsLock())
       return { ok: false, why: "lock ownership lost before commit — nothing was written; retry" };
     try {
+      readLogBytes(this.logFile);
       this.fs.appendFileSync(this.logFile,
         JSON.stringify({ ts: Date.now(), rev: next.rev, action, actor, name, pose, record, prior }) + "\n");
     } catch (e) {
       return { ok: false, why: `provenance append failed — nothing was written: ${(e as Error).message}` };
     }
+    try { this.syncLog(); }
+    catch (e) { return { ok: false, why: `failed to sync seat log (${(e as Error).message}) — snapshot skipped; recovery will fold it forward on next load` }; }
     if (!this.ownsLock())
-      // the receipt stands; the snapshot must not race a successor (recovery folds it forward, or quarantines)
       return { ok: false, why: "lock ownership lost after provenance append — snapshot withheld; recovery will reconcile the receipt" };
     try {
-      atomicWrite(this.file, JSON.stringify(next), { fs: this.fs });
+      atomicWrite(this.file, JSON.stringify(next), { fs: this.fs, durable: true });
     } catch (e) {
-      // the log holds the receipt; the live store stays unchanged and the next load folds it forward
       return { ok: false, why: `snapshot write failed (receipted in the log; recovery will fold it forward): ${(e as Error).message}` };
     }
     this.store = next;
-    try { this.fileMtime = statSync(this.file).mtimeMs; } catch { /* poll heals */ }
+    try { this.fileMtime = statSync(this.file).mtimeMs; } catch { }
     return { ok: true, rev: next.rev };
   }
 
@@ -294,8 +296,6 @@ export class SeatStore {
   get rev() { return this.store.rev; }
   get quarantineReason() { return this.quarantined; }
 
-  // ---- hashing (mtime-cached — the ?v= trick, applied to digests) ----------
-
   private shaOf(path: string): string | null {
     let st; try { st = statSync(path); } catch { return null; }
     const hit = this.shaCache.get(path);
@@ -314,12 +314,10 @@ export class SeatStore {
 
   /** This slice profiles bodies the roster can serve: the bytes must exist to be judged against. */
   rosterHas(name: string): boolean {
-    const vrm = avatarDefs()[name]?.vrm;   // a def's vrm first, as avatarRoster resolves it (#326)
+    const vrm = avatarDefs()[name]?.vrm;
     if (vrm && resolveLibFile(vrm)) return true;
     return this.vrmDirs.some((d) => existsSync(join(d, `${name}.vrm`)));
   }
-
-  // ---- the serve-time verdict ---------------------------------------------
 
   judge(name: string, vrmPath: string): SeatVerdict {
     if (this.quarantined) return { pose: SEAT_POSE, status: "missing" };
@@ -337,14 +335,11 @@ export class SeatStore {
       ...(v.which ? { which: v.which } : {}) };
   }
 
-  // ---- writes --------------------------------------------------------------
-
   /** HTTP proposal (named actor already authenticated by the caller). May
    *  only create/replace the PROPOSED slot; the accepted slot is inert to
    *  this path by construction. */
   propose(record: ProfileRec, actor: string, { allowUnrostered = false } = {}):
     { ok: true; rev: number; name: string; pose: string } | { ok: false; status: number; why: string } {
-    // shape refusals need no lock — garbage never contends with real writers
     const val = validateProfile(record);
     if (!val.ok) return { ok: false, status: 422, why: val.why };
     if (record.review && record.review.status !== "proposed")
@@ -374,7 +369,6 @@ export class SeatStore {
     if (!Number.isInteger(expectedRev)) return { ok: false, why: "expectedRev required — accept what you reviewed (run `list`, pass --expect-rev)" };
     return this.withLock(() => {
       if (this.quarantined) return { ok: false as const, why: `store quarantined: ${this.quarantined}` };
-      // the reload happened UNDER the lock: an interleaved proposal moves the revision and refuses the countersign
       if (this.store.rev !== expectedRev)
         return { ok: false as const, why: `store moved (rev ${this.store.rev} ≠ reviewed ${expectedRev}) — re-list and re-review before countersigning` };
       const slot = this.store.profiles[name]?.[pose];
@@ -407,8 +401,6 @@ export class SeatStore {
     return { rev: this.store.rev, records: out, ...(this.quarantined ? { quarantined: this.quarantined } : {}) };
   }
 }
-
-// ---- the server's one store + the update push -------------------------------
 
 /** The live server's store (importable by routes, which never import server.ts). The operator tool and tests build
  *  their own over the same directory; the on-disk lock serializes them. */

@@ -21,7 +21,7 @@
 export const SHAPE_TYPES = ["box", "sphere", "capsule", "cylinder", "convex", "mesh", "compound"];
 const KEYS = { box: ["half"], sphere: ["radius"], capsule: ["radius", "halfHeight"], cylinder: ["radius", "halfHeight"], convex: ["blob"], mesh: ["blob"], compound: ["blob"] };
 export const BLOB_ADDRESS = /^sha256:[0-9a-f]{64}$/;
-const MAX = 1e4;   // metres: generous for a collider's size (a transform's pos takes 1e5)
+const MAX = 1e4;
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const vec3 = (a) => Array.isArray(a) && a.length === 3 && a.every(fin) && a.every((x) => Math.abs(x) <= MAX);
 const size = (x) => fin(x) && x > 0 && x <= MAX;
@@ -33,7 +33,7 @@ export const isBoxShape = (s) => Array.isArray(s) && s.length === 2 && vec3(s[0]
 export function shapeError(s) {
   if (Array.isArray(s)) return isBoxShape(s) ? null : "a bare shape is a box [[minX, minY, minZ], [maxX, maxY, maxZ]]: two finite points, min ≤ max on every axis";
   if (!s || typeof s !== "object") return `a shape is a box [[min], [max]] or a tagged object {type: ${SHAPE_TYPES.join("|")}, …}`;
-  const keys = typeof s.type === "string" && Object.hasOwn(KEYS, s.type) ? KEYS[s.type] : null;   // an own name, and text: never an inherited one (constructor) or one an array coerces to
+  const keys = typeof s.type === "string" && Object.hasOwn(KEYS, s.type) ? KEYS[s.type] : null;
   if (!keys) return `no shape type ${JSON.stringify(s.type)} (types: ${SHAPE_TYPES.join(", ")})`;
   for (const k of Object.keys(s)) if (k !== "type" && k !== "pos" && k !== "q" && !keys.includes(k)) return `a ${s.type} takes ${keys.join(", ")} (and pos?, q?), not '${k}'`;
   for (const k of keys) if (s[k] === undefined) return `a ${s.type} needs ${k}`;

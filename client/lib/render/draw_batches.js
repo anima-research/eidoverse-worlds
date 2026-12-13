@@ -1,12 +1,7 @@
-// Rendering-only instancing for repeated library meshes. The original scene
-// graph remains the authority for parts, mounts, editing, picking and collision.
-// During ONE synchronous render we suppress only each source mesh's layers
-// (never its children), draw its world transform in a small spatial batch, then
-// restore everything in finally. No folded state or shared asset is mutated.
 import * as THREE from 'three';
 
-const CAPACITY = 64; // fixed UBO layout: changing population never changes WGSL
-const CELL = 16;     // metres; avoid a world-wide bounding sphere defeating culling
+const CAPACITY = 64;
+const CELL = 16;
 const IDLE_FRAMES = 120;
 const defaults = THREE.Object3D.prototype;
 const callbacks = ['onBeforeRender', 'onAfterRender', 'onBeforeShadow', 'onAfterShadow'];
@@ -85,7 +80,7 @@ export function canInstanceMesh(o) {
   if (!o.userData.drawBatchSource || o.userData.noDrawBatch || o.constructor !== THREE.Mesh
     || o.isSkinnedMesh || o.isInstancedMesh || o.isBatchedMesh || !o.frustumCulled
     || o.renderOrder !== 0 || !o.layers.mask || o.customDepthMaterial || o.customDistanceMaterial
-    || callbacks.some((k) => o[k] !== defaults[k])) return false;
+    || callbacks.some((k) => o[k] !== defaults[k] && !o[k]?.keeperProbe)) return false;
   const g = o.geometry, m = o.material;
   if (!g || g.isInstancedBufferGeometry || Object.keys(g.morphAttributes).length
     || Object.values(g.attributes).some((a) => a.isInstancedBufferAttribute)) return false;
@@ -121,14 +116,14 @@ export class DrawBatches {
   create(source, key) {
     const mesh = new THREE.InstancedMesh(source.geometry, source.material, CAPACITY);
     mesh.name = 'library draw batch';
-    mesh.count = 2; // compile the instanced variant while originals keep drawing
+    mesh.count = 2;
     mesh.layers.mask = source.layers.mask;
     mesh.castShadow = source.castShadow;
     mesh.receiveShadow = source.receiveShadow;
     mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
     mesh.boundingSphere = new THREE.Sphere();
     mesh.userData = { noWet: true, noCloudShadow: true, noCamCollide: true, noSupportCheck: true };
-    mesh.raycast = () => {}; // originals own all interaction, even inside callbacks
+    mesh.raycast = () => {};
     const record = { mesh, ready: !this.warm, retired: false, last: this.frame };
     const geometry = mesh.geometry, material = mesh.material;
     const release = () => {
@@ -142,7 +137,6 @@ export class DrawBatches {
       material.removeEventListener('dispose', release);
     };
     if (this.warm) {
-      // Defer until AFTER render's temporary hook/layer edits are restored.
       record.pending = Promise.resolve().then(() => {
         if (!record.retired) return this.warm(mesh, () => !record.retired);
       }).then(() => {
@@ -176,9 +170,6 @@ export class DrawBatches {
         || !!o.isBundleGroup || (!!o.isGroup && o.renderOrder !== 0);
       if (!blocked && o.isMesh && canInstanceMesh(o)) {
         stats.eligible++;
-        // Keep per-mesh COLOR culling: grouping a tile must not submit all its
-        // high-poly members just because one enters the view. Off-camera
-        // sources remain ordinary meshes, so their shadows still render.
         if (o.layers.test(camera.layers) && this.frustum.intersectsObject(o)) {
           const g = o.geometry;
           if (!g.boundingSphere) g.computeBoundingSphere();
@@ -195,17 +186,11 @@ export class DrawBatches {
           let list = groups.get(key);
           if (!list) {
             groups.set(key, list = []);
-            // Basis VALUES group this frame; a stable source identity keys the
-            // pool. Synchronized spinning copies must not queue a new shader
-            // warm for every successive angle.
             list.poolKey = cellKey + (basis ? `/anchor:${o.id}` : '');
           }
           list.push(o);
         }
       }
-      // Keep a nonuniformly scaled hierarchy together on the original path.
-      // Even its individually orthogonal leaves can change shadow rounding
-      // relative to their sheared neighbours (draw-batches-test.ts checks only that they stay unbatched).
       const childrenBlocked = blocked || (o.children.length > 0 && !uniformScale(o.matrixWorld));
       for (const child of o.children) visit(child, childrenBlocked);
     };
@@ -238,8 +223,6 @@ export class DrawBatches {
             transform = this.instance.identity().setPosition(this.center);
           }
           mesh.setMatrixAt(i, transform);
-          // Union the SAME bounds the original draws used, including authored
-          // padding. Off-camera casters must stay present for the shadow camera.
           this.sphere.copy(source.geometry.boundingSphere).applyMatrix4(transform);
           mesh.boundingSphere.union(this.sphere);
           this.hidden.push([source, source.layers.mask]);
@@ -268,7 +251,6 @@ export class DrawBatches {
   }
 
   render(renderer, scene, camera) {
-    // Nested/offscreen/override passes keep their existing semantics.
     if (!this.enabled || this.active || scene.overrideMaterial || camera.isArrayCamera) {
       return renderer.render(scene, camera);
     }

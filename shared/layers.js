@@ -1,8 +1,5 @@
 import { recordComponents } from './protocol/view.js';
 import { isVrmModel } from './eido.js';
-// Selection layers: which kind of thing a click in the edit viewport can land on. A thing's layer is world data a
-// builder may set (the draft component hesperus/layer, docs/contributing/COMPONENT-LADDER.md); without it, a default by
-// kind, and whatever rides an avatar is 'people'. Which layers a person can click is theirs (client/lib/edit/selectmask.js).
 export const LAYER_KEY = 'hesperus/layer';
 export const LAYERS = ['environment', 'structure', 'props', 'lights', 'signs', 'people', 'other'];
 export const LAYER_HINT = {
@@ -17,7 +14,7 @@ export function defaultLayer(e) {
   if (vrm(e)) return 'people';
   if (c.structure) return 'structure';
   if (c.text || c.picture) return 'signs';
-  if (e?.model == null && !(c.mesh && typeof c.mesh === 'object')) return c.light && typeof c.light === 'object' ? 'lights' : 'other';   // a mesh or model falls through to the size test
+  if (e?.model == null && !(c.mesh && typeof c.mesh === 'object')) return c.light && typeof c.light === 'object' ? 'lights' : 'other';
   const sh = c.physics?.shape, t = c.transform; const s = Array.isArray(t?.scale) ? t.scale : [t?.scale ?? 1, t?.scale ?? 1, t?.scale ?? 1];
   if (Array.isArray(sh) && Array.isArray(sh[0]) && Array.isArray(sh[1]) && Math.max(Math.abs((sh[1][0] - sh[0][0]) * s[0]), Math.abs((sh[1][2] - sh[0][2]) * s[2])) >= 30) return 'environment';
   return 'props';

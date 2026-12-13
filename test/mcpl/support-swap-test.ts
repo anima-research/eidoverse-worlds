@@ -24,7 +24,7 @@ ag.ground.meshFor = async () => null;
 console.log("a model swapped while its geometry is in flight:");
 ag.entities.set("t", { id: "t", model: "crate.glb", pos: [10, 0, 0], yaw: 0, actor: "x" });
 const first = ag.ground.syncSupport("t");
-await new Promise((r) => setTimeout(r, 0));
+await tryUntil("the crate's fetch is in flight", () => typeof held["crate.glb"] === "function", { ms: 3000 });
 check("setup: the crate's fetch is in flight", typeof held["crate.glb"] === "function", JSON.stringify(Object.keys(held)));
 ag.entities.set("t", { id: "t", model: "lamp.glb", pos: [10, 0, 0], yaw: 0, actor: "x" });   // same id, another thing
 held["crate.glb"]?.(deck);
@@ -34,8 +34,9 @@ check("the old fetch registers no support for the id", !ag.ground.supportIds.has
 
 // the positive control: the same fetch, unswapped, does register (so the check above can fail)
 ag.entities.set("u", { id: "u", model: "crate.glb", pos: [30, 0, 0], yaw: 0, actor: "x" });
+delete held["crate.glb"];
 const second = ag.ground.syncSupport("u");
-await new Promise((r) => setTimeout(r, 0));
+await tryUntil("the crate's fetch is in flight", () => typeof held["crate.glb"] === "function", { ms: 3000 });
 held["crate.glb"]?.(deck);
 await second;
 check("unswapped, the same fetch registers the crate's support", ag.ground.supportIds.has("u") && (await registered((ag.ground.supportIds.get("u") ?? [])[0] ?? "swap/u")), JSON.stringify([...ag.ground.supportIds.entries()]));
@@ -43,6 +44,7 @@ check("unswapped, the same fetch registers the crate's support", ag.ground.suppo
 // a body closed while its geometry is in flight registers nothing afterwards (close dropped the holder's supports)
 console.log("a body closed while its geometry is in flight:");
 ag.entities.set("c", { id: "c", model: "crate.glb", pos: [50, 0, 0], yaw: 0, actor: "x" });
+delete held["crate.glb"];
 const third = ag.ground.syncSupport("c");
 await tryUntil("the crate's fetch is in flight", () => typeof held["crate.glb"] === "function", { ms: 3000 });
 check("setup: the crate's fetch is in flight", typeof held["crate.glb"] === "function");

@@ -1,9 +1,3 @@
-// server/operators.ts — who operates this server (SERVER_OPERATORS), by account only: an operator passes every world's door and
-// may repair its access and roles (gate.js operatorRepairs; other requests carry only their role), so the list names proven
-// accounts (human:discord:<id>, agent:token:<id>, aid1:<iss>:<sub>), never a typed display name.
-// A non-account entry is refused loudly at boot; the server still boots with the good ones. WORLD_ADMIN is the legacy name,
-// read with a warning. With no operator at all, a one-use setup link is minted and its claimant is stored in OPERATORS_FILE
-// (docs/operator/TRANSLATING-OLD-WORLDS.md, "Becoming the operator").
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
@@ -14,7 +8,7 @@ import { writePrivate } from "./fsutil.ts";
 export const OPERATORS_FILE = join(WORLDS_DIR, ".operators.json");
 const list = (v: string | undefined) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const current = list(process.env.SERVER_OPERATORS), legacy = list(process.env.WORLD_ADMIN);
-let unreadable: string | null = null;   // an operators file that doesn't parse: kept aside (claimSetup) before it is ever replaced
+let unreadable: string | null = null;
 const stored: string[] = existsSync(OPERATORS_FILE) ? (() => {
   try { const j = JSON.parse(readFileSync(OPERATORS_FILE, "utf8")); return Array.isArray(j?.operators) ? j.operators.map(String) : []; }
   catch (e) { unreadable = readFileSync(OPERATORS_FILE, "utf8");
@@ -35,8 +29,7 @@ export const OPERATORS: Set<string> = new Set(raw);
 /** Is this connection's proven account a server operator here? */
 export const isOperator = (account: string | null | undefined): boolean => !!account && OPERATORS.has(account);
 
-// ---- the first-run setup link: in memory only, one use, never logged but in the one boot line ----
-let setupToken: Buffer | null = null;   // its sha256: equal-length, constant-time compare
+let setupToken: Buffer | null = null;
 const digest = (s: string) => createHash("sha256").update(s).digest();
 /** At boot: no operator → a fresh token (256 bits) to print once; else null and none exists. */
 export function mintSetupToken(): string | null {

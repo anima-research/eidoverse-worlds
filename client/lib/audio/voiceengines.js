@@ -1,10 +1,3 @@
-/** voiceengines — a registry of speech engines; this module knows no engine names.
- *  An engine registers itself, declares what files it recognises, and returns what
- *  setTtsSource() takes: (text) => { pcm: Int16Array, sampleRate: number }, or a Promise of it (Piper's speak is async).
- *  Adding an engine = its own file calling registerEngine(), plus its line in engines.js (the import picker in
- *  ttsrow.js still asks for Piper's .onnx pair).
- */
-
 const engines = [];
 
 /**
@@ -26,7 +19,7 @@ export function registerEngine(spec) {
     if (!spec?.[k]) throw new Error(`voice engine needs .${k}`);
   }
   const i = engines.findIndex((e) => e.id === spec.id);
-  if (i >= 0) engines[i] = spec; else engines.push(spec);   // re-register = replace
+  if (i >= 0) engines[i] = spec; else engines.push(spec);
 }
 
 function availableEngines() {

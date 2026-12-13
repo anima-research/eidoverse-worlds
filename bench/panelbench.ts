@@ -1,17 +1,8 @@
-// panelbench — the world panel's sections actually PAINT, in a real browser.
-//
-//   bun bench/panelbench.ts
-//
-// The palette sections (build / avatar / ground / sky) and the debug panel
-// lazy-build their DOM on first open, so a construction error there is
-// invisible to every boot gate that never opens a panel. This one does.
-
 import { scratchBench, mkCheck, sleep } from '../test/harness/harness.ts';
 
-const { cdp, evalJson, cleanup, die, BASE } = await scratchBench('panelbench', { worlds: ['panelbench'], serverEnv: { SKIP_OPT_SWEEP: '1' } });   // joining never founds a world
+const { cdp, evalJson, cleanup, die, BASE } = await scratchBench('panelbench', { worlds: ['panelbench'], serverEnv: { SKIP_OPT_SWEEP: '1' } });
 const { check, tally } = mkCheck();
 
-// console/exception collector, installed before any document loads
 await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
   source: `window.__errs = [];
     addEventListener('error', (e) => __errs.push('error: ' + e.message));
@@ -21,7 +12,6 @@ await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
 
 await cdp.send('Page.navigate', { url: `${BASE}/?name=panelbot&world=panelbench` });
 
-// boot: the palette registers its four sections during main.js init
 {
   let secs = 0;
   for (let i = 0; i < 120 && secs < 4; i++) {
@@ -39,7 +29,7 @@ for (const [id, probe, what] of [
   ['sky', `document.querySelectorAll('#sec-sky .body input[type=range]').length >= 8 && document.querySelectorAll('#sec-sky .body select').length >= 6`, '8 sliders + 6 selects'],
 ] as const) {
   await evalJson(`document.querySelector('#sec-${id}-tab')?.click(), true`);
-  await sleep(id === 'avatar' || id === 'build' ? 900 : 400);   // fetches
+  await sleep(id === 'avatar' || id === 'build' ? 900 : 400);
   const ok = await evalJson(probe);
   check(`${id} section paints (${what})`, !!ok);
 }
@@ -85,9 +75,6 @@ console.log('\ndebug panel (rows.js builds every family):');
       buttons: f.querySelectorAll('button').length,
     };
   })()`);
-  // 12 dials + blink 6 + hair 6 + limp 2 + wings 14 + joints ≥4 = 44+;
-  // 2 view rows + 9 permissions = 11 checkboxes; the joint picker select;
-  // re-drop/pause/reset + per-family reset/copy pairs
   check('debug panel builds', !!counts, JSON.stringify(counts));
   check('...all slider families present (≥44)', (counts?.sliders ?? 0) >= 44, `${counts?.sliders}`);
   check('...permissions + view toggles (≥11)', (counts?.checks ?? 0) >= 11, `${counts?.checks}`);
@@ -97,8 +84,6 @@ console.log('\ndebug panel (rows.js builds every family):');
 
 {
   const errs: string[] = (await evalJson(`window.__errs`)) ?? [];
-  // the boot chatter this world legitimately produces is not an error;
-  // anything else that reached console.error is
   const real = errs.filter((e) => !/favicon|Autoplay|WebGPU.*warning/i.test(e));
   check('no console errors across the whole tour', real.length === 0, real.slice(0, 3).join(' | '));
 }

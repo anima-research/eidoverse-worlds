@@ -1,5 +1,3 @@
-// glbparse — the GLB container and raster-header readers, dependency-free, so the catalog route can rank
-// models without importing gltf-transform/sharp.
 export const GLB_MAGIC = 0x46546c67;
 export const CHUNK_JSON = 0x4e4f534a;
 export const CHUNK_BIN = 0x004e4942;
@@ -51,7 +49,7 @@ export function rasterDims(bytes: Uint8Array, mime: string): [number, number] | 
       if (marker >= 0xd0 && marker <= 0xd9) { o += 2; continue; } // RSTn/SOI/EOI: no payload
       const len = dv.getUint16(o + 2, false);
       const isSOF = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
-      if (isSOF) return [dv.getUint16(o + 7, false), dv.getUint16(o + 5, false)]; // [width, height]
+      if (isSOF) return [dv.getUint16(o + 7, false), dv.getUint16(o + 5, false)];
       o += 2 + len;
     }
     return null;

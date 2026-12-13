@@ -1,12 +1,7 @@
-// My identity and my body's handle — the avatar path resolution, the `me`
-// avatar every module reads through getMe(), and the swap/update wiring that
-// replaces it (TEL0S_NOTES §14). One owner; everyone else holds the getter.
-// Nothing here may import main.js.
-
 import { CONFIG, bus, report, tee } from '../base.js';
 import { DEFAULT_BODY } from '../../../shared/avatardefs.js';
 import { releaseBodyGate } from '../render/bodygate.js';
-import { armFlight, folded } from './controller.js';
+import { armFlightForBody, folded } from './controller.js';
 import { makeAvatar } from '../avatar/avatar.js';
 import { contributeThumbnail } from '../avatar/avatar-thumbnail.js';
 import { setMyAvatarPath, wireAvatarSwitch } from '../edit/catalog.js';
@@ -16,11 +11,6 @@ import { loadBodyPrefs, saveBodyPrefs } from '../../../shared/bodyscale.js';
 import { applyOwnBodyShadow } from '../render/materials.js';
 import { warmDepth, warmLit } from '../render/warmqueue.js';
 
-// ---------------------------------------------------------------- identity
-
-// No boot-blocking roster round-trip: a bare name resolves from the cached last
-// resolution or the roster the join snapshot carries. UI that wants the full
-// roster (the first-run door, the avatar panel) fetches it lazily at open.
 const want = CONFIG.params.get('avatar') || localStorage.getItem('ew-avatar-name') || 'claude';
 let myAvatarName = want.includes('/') ? want.split('/').pop().replace(/\.vrm.*$/, '') : want;
 let myAvatarPath = want.includes('/') ? want : null;
@@ -28,14 +18,10 @@ if (!myAvatarPath) {
   try {
     const c = JSON.parse(localStorage.getItem('ew-avatar-path') ?? 'null');
     if (c?.name === want && typeof c.path === 'string') myAvatarPath = c.path;
-  } catch { /* cold cache — the snapshot roster resolves it */ }
+  } catch { }
 }
 if (myAvatarPath) setMyAvatarPath(myAvatarPath);
 export const rosterLazy = () => fetch('/avatars').then((r) => r.json()).catch(() => []);
-// Cold cache only: START the roster fetch now; resolving the avatar path takes
-// whichever lands first, it or the snapshot's roster. The multi-MB VRM is the
-// long pole, so its download starts as early as possible. Warm boots have the
-// cached path and don't wait for the roster (they refresh it, below).
 const rosterEarly = myAvatarPath ? null : rosterLazy();
 // Warm boots still REFRESH the stored resolution in the background: the cached
 // path carries a frozen ?v= stamp, so a redeployed avatar would otherwise replay
@@ -56,7 +42,7 @@ export async function resolveMyAvatarPath() {
   if (myAvatarPath) return myAvatarPath;
   const fromBus = new Promise((res) => {
     const off = bus.on('avatars', (l) => { off(); res(l); });
-    setTimeout(() => { off(); res(null); }, 8000);   // offline: default body
+    setTimeout(() => { off(); res(null); }, 8000);
   });
   const list = net.avatars ?? await Promise.race([rosterEarly, fromBus]) ?? [];
   myAvatarPath = (list ?? []).find((a) => a.name === want)?.path ?? DEFAULT_BODY;
@@ -69,8 +55,6 @@ export async function resolveMyAvatarPath() {
  *  the server resolves names for everyone else's view either way. */
 export function getMyAvatarPath() { return myAvatarPath ?? want; }
 export function getMyAvatarName() { return myAvatarName; }
-// the bodies panel (bodies.js) lists what you have worn; the Avatar object itself carries neither name nor path,
-// so the two sites that know both announce it: the initial body (main.js) and a switch (wireAvatarSwitch below)
 export function announceWorn(name, path) { if (name) bus.emit('avatar-worn', { name, path: path ?? null }); }
 
 /** The door (and the bad-key re-door) hands a choice here. `remember` is the
@@ -83,15 +67,9 @@ export function chooseAvatar(path, name, { remember = false } = {}) {
   }
 }
 
-// ---------------------------------------------------------------- the handle
-
 let me = null;
 let seenFirstBody = false;
 export function getMe() { return me; }
-// ---------------------------------------------------------------- this body's size / plate lift
-// Per body, per browser (bodyscale.js: ew-body-prefs, keyed by the worn body's NAME, like ew-xr-scale). Applied on
-// every setMe — boot, a switch, a server-side refresh — so wearing a body again restores what you chose for it. The
-// wire (net.js sendPose → bodyWire) reads it off the Avatar; nothing else needs telling.
 let lsRef = null;
 try { lsRef = globalThis.localStorage ?? null; } catch { lsRef = null; }
 export function myBodyPrefs() { return loadBodyPrefs(lsRef, getMyAvatarName()); }
@@ -118,8 +96,6 @@ export function setMe(av) {
   applyMyBodyPrefs(av);
   if (me) {
     releaseBodyGate('body on screen');
-    // ONE '[body] on screen' per page — it is the load metric; later setMe
-    // calls are body changes.
     if (!seenFirstBody) { seenFirstBody = true; tee(`[body] on screen +${(performance.now() / 1000).toFixed(1)}s`); }
     else tee(`[body] changed → ${getMyAvatarName()}`);
   }
@@ -128,35 +104,17 @@ export function setMe(av) {
   armFlightFor(av);
 }
 
-/** Arm (or disarm) human flight for whatever body this is now.
- *  Re-run on every swap, never cached: the capability binds to the RIG, so a
- *  winged body makes it possible (the world's rights.fly still decides: shared/flightcap.js) and a commons one takes it away. */
 function armFlightFor(av) {
-  try {
-    if (!av?.vrm?.scene) return;
-    const bones = [];
-    av.vrm.scene.traverse((o) => { if (o.isBone && o.name) bones.push(o.name); });
-    const ok = armFlight(bones, 'me');
-    if (ok) toast?.('flight available on this body — press F');
-  } catch { /* a body that cannot be inspected simply cannot fly */ }
+  const say = armFlightForBody(av, 'me');
+  if (say) toast?.(say);
 }
 
-// ---------------------------------------------------------------- avatar swap
-
 wireAvatarSwitch(async (path, name) => {
-  // Same path is a no-op unless the body on screen is the capsule:
-  // `myAvatarPath` records intent and survives a failed load, so wearing the
-  // body we already "have" is the retry.
   if (path === myAvatarPath && !me?.isCapsule) return;
   toast(`changing into ${name}…`, 'info', 3000);
   try {
-    // Switch order is load-bearing: the NEW body is fully ready before the old
-    // one sheds. dispose() releases its VRM to the instance pool, so switching
-    // BACK is a pool-hit, not a re-parse.
-    const next = await makeAvatar(CONFIG.name, path, { urgent: true }); // build before shedding the old
+    const next = await makeAvatar(CONFIG.name, path, { urgent: true });
     me?.dispose();
-    // name and path FIRST: setMe announces 'avatar-worn' with the current name,
-    // and My Avatars / the profile read it — set after, they heard the old body
     myAvatarPath = path;
     myAvatarName = name;
     announceWorn(name, path);
@@ -165,15 +123,12 @@ wireAvatarSwitch(async (path, name) => {
     localStorage.setItem('ew-avatar-name', name);
     contributeThumbnail(name, next.vrm, CONFIG.token, { path });
     if (net.joined) {
-      // re-announce: everyone rebuilds my remote with the new body
       const { sendJoin } = await import('../net.js');
       sendJoin();
     }
   } catch (e) { report(`avatar switch ${name}`, e); }
 });
 
-// The `?.` is load-bearing (TEL0S_NOTES §14.1): on a cold cache the path can still be null when
-// avatar-updated arrives.
 bus.on('avatar-updated', ({ path, name, fresh }) => {
   if (myAvatarPath?.split('?')[0] === path) {
     toast(`your body "${name}" was updated — refreshing`, 'info');

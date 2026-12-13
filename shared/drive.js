@@ -1,5 +1,3 @@
-// shared/drive.js — a hull driven from its helm (componentspec drive): the spec read with its defaults, the helm found,
-// the kinematic step (a port of upstream's arcade vehicle step), and the plausibility the authority holds a streamed pose to. Pure; the browser, the agent and the authority ask the same questions.
 import { qFromYaw, qHeading, qMul, qConj, qNorm, qRotate } from "./rot.js";
 import { isObj } from "./protocol/is.js";
 
@@ -49,7 +47,6 @@ export function turnBetween(a, b) { const d = qMul(qConj(qNorm(a)), qNorm(b)); r
 const fullSlack = () => ({ flat: SLACK.metres, up: SLACK.metres, turn: SLACK.radians });
 /** The fixed slack a step may spend, `left` (absent: full): {flat, up, turn}. */
 export function slackNow(left) { return left ?? fullSlack(); }
-/** How far a step went (m flat, m up or down, rad) and what the spec's rates allow in dt (with SLACK.rate), dt capped at SLACK.maxDt. */
 function stepOf(prev, next, dtS, spec) {
   const dt = clamp(fin(dtS, 0), 0, SLACK.maxDt), r = 1 + SLACK.rate;
   return { dt, flat: Math.hypot(next.pos[0] - prev.pos[0], next.pos[2] - prev.pos[2]), up: Math.abs(next.pos[1] - prev.pos[1]), turn: turnBetween(prev.q, next.q),

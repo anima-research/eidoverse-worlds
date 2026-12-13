@@ -1,6 +1,3 @@
-// ammo-load — opening Bullet's wasm once (headless in bun, a script tag in the browser), and the wasm temporaries.
-// AMMO is a live binding: null until ensureAmmo() resolves true.
-
 export let AMMO = null;
 let ammoLoading = null;
 

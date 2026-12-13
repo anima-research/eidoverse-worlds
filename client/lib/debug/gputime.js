@@ -1,19 +1,4 @@
-// gputime — how many milliseconds of GPU the world's frame costs, measured by the GPU itself (Debug › gpu timer).
-//
-// A VR frame here is GPU-bound (CPU 3–5 ms of 25–100), and a headless browser cannot time a real GPU, so every
-// "is shadow quality / MSAA / X worth it" question needs this number from the headset. One EXT_disjoint_timer_query
-// TIME_ELAPSED query brackets renderWorld's world pass (shadow maps + both eyes + post), read back a few frames later
-// from a small ring; a frame the driver flags DISJOINT (context switch, clock change) is thrown away, not averaged.
-// Our own top-level query: three's per-context timestamps cannot nest (its pool refuses a second active query), so
-// the shadow pass inside the main render would fold into the main number and read as nothing on its own.
-//
-// measureShadowPass(): alternates frames with the shadow maps RE-RENDERED and HELD (shadow.autoUpdate — uniform-
-// level, no recompile; a held map is last frame's, so only something moving between the two shows a lagging shadow) and reports the difference: what
-// drawing the shadow maps costs per frame. Sampling them on every lit pixel is not in that number (turning that off
-// recompiles) — for it, and for MSAA (reload-time), flip the Video setting and read the live number before/after.
-//
-// Not measured: renders outside renderWorld (sky bakes, the desktop mirror). WebGPU backend: unavailable (needs the
-// timestamp-query device feature, requested at boot) — the row says so.
+// Three's per-context timestamp pool cannot nest, and EXT_disjoint_timer_query frames flagged DISJOINT must be discarded.
 import { renderer, scene } from '../core.js';
 import { reassertShadowPref } from '../render/lightrig.js';
 
@@ -35,7 +20,6 @@ export function setGpuTimer(on) {
   S.on = !!on && S.supported;
   if (!S.on) {
     S.samples.length = 0;
-    // an A/B still stepping holds some shadow maps (autoUpdate off): give them back, and answer the caller
     if (S.ab && !S.ab.closing) { for (const [l, a] of S.ab.saved) l.shadow.autoUpdate = a; reassertShadowPref(); S.ab.resolve({ error: 'cancelled (gpu timer turned off)' }); }
     S.ab = null;
   }
@@ -59,11 +43,10 @@ function poll() {
   }
 }
 
-/** renderWorld calls these around the world pass. */
 export function gpuBegin() {
   if (!S.on || S.active) return;
   poll();
-  if (S.pending.length >= MAX_PENDING) return;     // results lagging: skip a frame rather than grow
+  if (S.pending.length >= MAX_PENDING) return;
   const tag = S.ab && !S.ab.closing ? abStep() : null;
   const q = S.free.pop() ?? S.gl.createQuery();
   S.gl.beginQuery(S.ext.TIME_ELAPSED_EXT, q);
@@ -80,8 +63,6 @@ const casters = () => { const out = []; scene.traverse((o) => { if (o.isLight &&
 
 function abStep() {
   const ab = S.ab;
-  // finish BEFORE tagging: restoring autoUpdate with the last tag would let that 'held' frame draw its shadow maps.
-  // The frame that finishes is simply untagged.
   if (ab.i >= ab.frames * 2) { finishAB(); return null; }
   const tag = ab.i++ % 2 ? 'held' : 'drawn';
   for (const [l] of ab.saved) l.shadow.autoUpdate = tag === 'drawn';
@@ -90,8 +71,7 @@ function abStep() {
 function finishAB() {
   const ab = S.ab;
   for (const [l, a] of ab.saved) l.shadow.autoUpdate = a;
-  reassertShadowPref();   // a shadows toggle during the A/B wins over the value saved at its start
-  // results for the last few frames are still in flight: settle, then summarise
+  reassertShadowPref();
   S.ab = { ...ab, closing: true };
   setTimeout(() => {
     const mean = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN);
@@ -99,7 +79,7 @@ function finishAB() {
     S.abResult = { drawnMs: +d.toFixed(2), heldMs: +h.toFixed(2), shadowPassMs: +(d - h).toFixed(2),
       frames: `${ab.drawn.length}/${ab.held.length}`, casters: ab.saved.length };
     ab.resolve(S.abResult);
-    if (S.ab?.resolve === ab.resolve) S.ab = null;   // not a newer measurement started meanwhile
+    if (S.ab?.resolve === ab.resolve) S.ab = null;
   }, 500);
 }
 
@@ -124,7 +104,6 @@ export function gpuTimerState() {
     measuring: !!S.ab, abStepping: !!S.ab && !S.ab.closing, shadowPass: S.abResult };
 }
 
-/** One line for the panels. */
 export function gpuLine() {
   const st = gpuTimerState();
   if (!st.supported) return `gpu: unavailable — ${st.reason}`;

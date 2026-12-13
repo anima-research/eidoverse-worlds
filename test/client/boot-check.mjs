@@ -14,14 +14,16 @@
 //   BOOT_CHECK_REQUIRE_BODY=1 (a body ON SCREEN, not merely settled: for a clone serving the library)
 //   BOOT_CHECK_RESIZE_TO=390x844 (shrink mid-run). No command runs a viewport matrix now; the old one (deleted in
 //   2c69ca486) was 390x844, 800x700, 844x390, 1024x800 and 1280x720→390x844, one run each.
-//   BOOT_MAX_MS (poll budget, default 40000), JOIN_KEY (the owned child's join token), BOOT_CHECK_CLOUDS_OFF=1 (no cloud bake)
+//   BOOT_MAX_MS (poll budget, default 120000, as logo-probe's), JOIN_KEY (the owned child's join token), BOOT_CHECK_CLOUDS_OFF=1 (no cloud bake)
 // The child runs with SKIP_OPT_SWEEP=1. Without the library (LIBRARY_DIR absent) it arrives by the failed-body path
 // and SAYS SO on its ok line; still a terminal boot.
 import { launchBrowser, ownedWorld } from '../harness/probe-harness.mjs';
+import { tryUntil } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 
 const LIVE = process.argv[2];                 // explicit live-deployment mode
 const KEY = process.env.JOIN_KEY || 'dev';
-const BOOT_MAX_MS = Number(process.env.BOOT_MAX_MS || 40000);  // under the client's 45 s ceiling, so a ceiling exit is caught as one
+const BOOT_MAX_MS = Number(process.env.BOOT_MAX_MS || 120000);  // the poll's cap, not a speed limit: a ceiling exit (boot.js, 45 s) is the reason !== 'ready' check
 let world;
 // SKIP_OPT_SWEEP: the boot optimize sweeps aren't measured here, and on a laptop each spawn otherwise forks a
 // minute-long encoder storm that slows the NEXT run's body parse into a false 'never finished'
@@ -38,7 +40,8 @@ let resized = '';
 let barOpened = '';
 let close = async () => {};
 try {
-  ({ page, close } = await launchBrowser());
+  // Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
+  ({ page, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] }));
   const pg = await page();
   // BOOT_CHECK_CLOUDS_OFF=1: the sky guard, before any module reads localStorage (sky.js): a cloudy sky bakes on the CPU
   // in headless Chromium and has frozen a small host
@@ -99,16 +102,18 @@ try {
                    right: Math.round(r.right), bottom: Math.round(r.bottom) }; }) };
   });
   const t0 = Date.now(); let s = await state(), ready = null, raysSeen = false;
-  while (Date.now() - t0 < BOOT_MAX_MS) {
+  await tryUntil('the boot finishes: a ready line and the splash gone', async () => {
     ready = logs.find((l) => /^\[boot\] ready in \d+ms \((\w+)\)/.test(l)) ?? null;
     s = await state();
     if (s.raysHandle) raysSeen = true;
-    if (ready && s.splashGone && s.splashDisplay === 'none') break;
-    await new Promise(r => setTimeout(r, 250));
-  }
+    return ready && s.splashGone && s.splashDisplay === 'none';
+  }, { ms: BOOT_MAX_MS, step: 250 });
   const reason = ready ? ready.match(/\((\w+)\)/)[1] : null;
   const elapsed = Date.now() - t0;
-  if (errs.length) { fail('page errors:\n  ' + errs.slice(0, 4).join('\n  ')); }
+  // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says
+  // its device is gone (gpu-noise.ts), and the ok line says so
+  const { real, gpuGone, dropped, note: gpuNote } = await beyondGpuNoise(errs, (x) => pg.evaluate(x));
+  if (real.length) { fail(`page errors (gpuGone ${gpuGone}, ${dropped} dropped as GPU noise):\n  ` + real.slice(0, 4).join('\n  ')); }
   if (!s.panels && elapsed < BOOT_MAX_MS) { fail('zero .sec panels rendered (boot died silently)'); }
   if (!ready || !s.splashGone || s.splashDisplay !== 'none') {
     fail(`boot never finished within ${BOOT_MAX_MS}ms: phase="${s.phase}" splashGone=${s.splashGone} splashDisplay=${s.splashDisplay} engine=${s.engine} panels=${s.panels}\n  boot log: ${logs.join(' | ') || '(none)'}`);
@@ -153,20 +158,17 @@ try {
   checkGeometry(s, `boot ${s.vw}x${s.vh}`);
 
   // at phone widths fitsDefaults() hides the bar, so tap the dock as a user would; tilesSized rides the ok line so an
-  // empty measurement can't pass (a bar the dock can't open skips the measurement, silently)
-  const opened = await pg.evaluate(async () => {
-    // TOGGLE, not open: at a wide viewport the bar is ALREADY open, so only click when it's hidden
-    const isOpen = () => [...document.querySelectorAll('.frame')]
-      .some((f) => /action bar/i.test(f.querySelector('.fr-title')?.textContent || '')
-                && getComputedStyle(f).display !== 'none');
-    if (isOpen()) return 'already open';
-    const btn = [...document.querySelectorAll('#dock button')]
-      .find((b) => /action bar/i.test(b.title || b.getAttribute('aria-label') || ''));
-    if (!btn) return 'no action bar dock button';
-    btn.click();
-    await new Promise((r) => setTimeout(r, 900));
-    return isOpen() ? 'opened' : 'click did not open it';
-  });
+  // empty measurement can't pass. The bar's rail button is found by what it toggles (the rail titles it 'Actions' now;
+  // a title match on /action bar/ found nothing, and the phone branch skipped silently), and a missing one FAILS.
+  // TOGGLE, not open: at a wide viewport the bar is ALREADY open, so only click when it's hidden
+  const barOpen = () => pg.evaluate(() => { const f = document.querySelector('.frame[data-frame="actions"]'); return !!f && getComputedStyle(f).display !== 'none'; });
+  let opened = 'already open';
+  if (!(await barOpen())) {
+    const clicked = await pg.evaluate(() => { const b = document.querySelector('#dock button[data-toggles="actions"]'); if (!b) return false; b.click(); return true; });
+    if (!clicked) fail('the action bar is closed and the rail has no button for it (#dock button[data-toggles="actions"])');
+    opened = (await tryUntil('the action bar opens from the rail', barOpen, { ms: 5000 })) ? 'opened' : 'click did not open it';
+  }
+  if (opened !== 'opened' && opened !== 'already open') fail(`the action bar's rail button ${opened}`);
   if (opened === 'opened' || opened === 'already open') {
     const s3 = await state();
     if (!s3.tilesSized) { fail(`the action bar was opened from the dock but no tile has a size (tilesInDom=${s3.tilesInDom}) — the B2 hit-test would measure nothing`); }
@@ -204,14 +206,15 @@ try {
     const m = /^(\d+)x(\d+)$/.exec(RESIZE_TO);
     if (!m) fail(`BOOT_CHECK_RESIZE_TO="${RESIZE_TO}" is not WxH`);
     await pg.setViewportSize({ width: +m[1], height: +m[2] });
-    // the rule runs on the resize event and repaints: settle before measuring
-    await new Promise(r => setTimeout(r, 1200));
+    // the rule runs on the resize event and repaints: measure once the page reports the new size and two frames have run
+    await tryUntil('the page reports the new size', () => pg.evaluate(([w, h]) => innerWidth === w && innerHeight === h, [+m[1], +m[2]]), { ms: 5000 });
+    await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const s2 = await state();
     if (s2.vw !== +m[1] || s2.vh !== +m[2]) fail(`asked for ${RESIZE_TO} but the page reports ${s2.vw}x${s2.vh}`);
     checkGeometry(s2, `after live resize ${s.vw}x${s.vh} -> ${s2.vw}x${s2.vh}`);
     resized = ` · live resize -> ${s2.vw}x${s2.vh}: ${(s2.rects ?? []).length} frame(s) open, geometry clean`;
   }
-  console.log(`ok — client boots AND arrives [viewport ${s.vw}x${s.vh}]: ${ready} after ${elapsed}ms, ${s.panels} panels, splash gone, ${rays}, backend=${s.backend} xr.enabled=${s.xrEnabled} tolerance=${s.tolerance} xrShadowPatch=${s.xrShadow}${QUERY ? ` query=${QUERY}` : ''} — decisions asserted, no page errors, ${body}${ABORT_VRM ? ' [body requests ABORTED]' : ''}${LIVE ? ' (live deployment)' : ' (owned child)'}${resized}${barOpened}`);
+  console.log(`ok — client boots AND arrives [viewport ${s.vw}x${s.vh}]: ${ready} after ${elapsed}ms, ${s.panels} panels, splash gone, ${rays}, backend=${s.backend} xr.enabled=${s.xrEnabled} tolerance=${s.tolerance} xrShadowPatch=${s.xrShadow}${QUERY ? ` query=${QUERY}` : ''} — decisions asserted, no page errors, ${body}${ABORT_VRM ? ' [body requests ABORTED]' : ''}${LIVE ? ' (live deployment)' : ' (owned child)'}${resized}${barOpened}${gpuNote}`);
 } catch (e) {
   console.log(`FAIL — ${e instanceof Fail ? e.message : (e?.stack ?? e)}`);
   process.exitCode = 1;

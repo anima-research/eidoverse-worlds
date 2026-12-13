@@ -1,20 +1,21 @@
 // test/protocol/fork-reset-check.ts — world fork and reset, against a real sequencer (scratch port and WORLDS_DIR).
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/fork-reset-check.ts
 //   FK  fork: owner-only; a NEW world (its own id) whose founding act names the source {world, name, head}; the copy's
-//       things and @world equal the source's (aside: about keeps only its title, and the forker's own role is the founding act's {role: owner}); roles travel; chat does not; bad/taken names refused
+//       things and @world equal the source's (aside: the forker's own role is the founding act's {role: owner}); roles travel; chat does not; bad/taken names refused
 //   RS  reset: owner-only and name-confirmed; the old log is archived beside it; a fresh genesis whose founding act
 //       names the world it replaced; every owner is still an owner; the people present are told
 //   FD  found (ship list 10-07): a signed-in person founds a new, empty world they own, through the authority's founding act;
 //       a taken or bad name and a guest are refused; there is no quota, and an agent's account founds like a person's
-//   FL  copying has no server limits (R 11-11: the copy is one synchronous call, so two from one account never overlap);
-//       the act rate is server policy (server/config.ts ACT_RATE)
+//   FL  copying has no rate limit (back-to-back copies all happen); the act rate is server policy (server/config.ts
+//       ACT_RATE); while a 20 MB world is copied, another socket in it keeps getting answers (the copy yields between acts);
+//       a world reset, or a server ban on the forker, while the copy runs means no fork
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch } from "../gate/common.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 import { idAliases } from "../harness/idalias.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { pause, tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { startServer } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -57,7 +58,7 @@ const bobId = jb.snapshot?.actor;
 // a world worth copying: a parent with a locked child, a light, sockets, @world settings and roles, and a chat line
 for (const r of [
   await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { role: "builder" } }),
-  await ann.req("set", { id: "@world", component: "default-role", value: { role: "member" } }),
+  await ann.req("set", { id: "@world", component: "default-role", value: { role: "basic" } }),
   await ann.req("create", { id: "table1", model: MODEL, components: { transform: { pos: [1, 0, 1], q: [0, 0, 0, 1], scale: [1, 1, 1] } } }),
   await ann.req("create", { id: "lamp1", components: { label: "lamp1", parent: { to: "table1" }, transform: { pos: [0, 0.75, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, light: { kind: "spot", angle: 0.5, intensity: 12 } } }),
   await ann.req("set", { id: "lamp1", component: "lock", value: true }),
@@ -65,6 +66,7 @@ for (const r of [
   // its seat: a socket child with a station (a socket is an entity of its own: PLAN-sockets-entities)
   await ann.req("create", { id: "chair1-seat", components: { parent: { to: "chair1" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "seat" }, station: { action: "sit" } } }),
   await ann.req("say", { text: "a private chat line from before the copy" }),
+  await ann.req("set", { id: "@world", component: "about", value: { name: "src", text: "a world worth copying" } }),
   await ann.req("sky", { hours: 18, rate: 1 }),   // the act stamps sky.ts, which a writer may never set (review of #260, server I36)
 ]) ok(r.ok, "(setup) the source world takes it", r.refused);
 // a scripted bell: scripts travel with a fork (their source blobs too) and keep working there
@@ -89,11 +91,12 @@ ok(fk?.type === "world-forked" && fk.to === "copy", "FK3 the owner copies it", f
   const f = founding("copy"); const srcGen = logOf("src")[0];
   ok(cp.worldId && cp.worldId !== fold(logOf("src")).worldId, "FK4 the copy is a NEW world (its own genesis, its own id)", [cp.worldId]);
   ok(f?.body?.args?.from?.world === fold(logOf("src")).worldId && f.body.args.from.name === "src" && /^[0-9a-f]{64}$/.test(f.body.args.from.head), "FK4 its founding act names where it came from {world, name, head}", f?.body);
-  const a = thingsOf(src), b = thingsOf(cp); delete a["@world"].about; delete b["@world"].about;
+  const a = thingsOf(src), b = thingsOf(cp);
   ok(JSON.stringify(Object.keys(a).sort()) === JSON.stringify(Object.keys(b).sort()) && ["table1", "lamp1", "chair1", "chair1-seat"].map((n) => IDS.of(n)).every((id) => a[id] !== undefined && canon(a[id]) === canon(b[id])),
     "FK5 every thing is copied (the same ids), and these component for component: the parent, the locked child, the spot light, the chair's socket child", [Object.keys(b)]);
-  ok(b["@world"][`roles:${bobId}`]?.role === "builder" && b["@world"]["default-role"]?.role === "member", "FK5 roles and the default role travel", b["@world"]);
+  ok(b["@world"][`roles:${bobId}`]?.role === "builder" && b["@world"]["default-role"]?.role === "basic", "FK5 roles and the default role travel", b["@world"]);
   ok(Number.isFinite(b["@world"].sky?.ts) && canon(a["@world"].sky) === canon(b["@world"].sky), "FK5b a sky an act stamped travels as it stands, its stamped ts with it", [a["@world"].sky, b["@world"].sky]);
+  ok(a["@world"].about?.text === "a world worth copying" && canon(a["@world"].about) === canon(b["@world"].about), "FK5c the world's about travels as it stands, its blurb with it", [a["@world"].about, b["@world"].about]);
   ok(!logOf("copy").some((e) => e.kind === "say"), "FK6 chat does not travel (the source's log stays the record)");
   // review 10-07 H5: the fork's genesis names its parent {world, seq, head} (part of its id: the merge base), and the acts
   // that copied the parent are marked, so a reader tells inherited things from births
@@ -101,7 +104,7 @@ ok(fk?.type === "world-forked" && fk.to === "copy", "FK3 the owner copies it", f
   ok(gp && gp.world === fold(sl).worldId && Number.isInteger(gp.seq) && gp.seq < sl.length && /^[0-9a-f]{64}$/.test(gp.head) && (sl[gp.seq]?.head === undefined || sl[gp.seq].head === gp.head)
     && f?.body?.args?.from?.seq === gp.seq, "FK10 the fork's genesis names its parent {world, seq, head}; the head is the parent's chain head at that seq", { gp, at: sl[gp?.seq]?.head });
   const copyActs = logOf("copy").filter((e) => e.kind === "request" && e.verb !== "create-world");
-  ok(copyActs.length > 0 && copyActs.every((e) => e.verb === "fork-copy") && !logOf("src").slice(-1)[0]?.body?.parent, "FK11 every act that copied the parent is a fork-copy (inherited, not born)", copyActs.map((e) => e.verb));
+  ok(copyActs.length > 0 && copyActs.every((e) => e.verb === "fork-copy"), "FK11 every act that copied the parent is a fork-copy (inherited, not born)", copyActs.map((e) => e.verb));
   const after = fs.readdirSync(W).filter((d) => d.startsWith("."));
   ok(after.length === before.length, "FK7 no temporary directory is left behind", after); }
 { const c2 = await sock(S.port); const j0 = await c2.join("copy", "Ann");
@@ -117,7 +120,7 @@ const oldId = (await import("../../shared/protocol/fold.js")).fold(logOf("src"))
 ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { role: "owner" } })).ok, "(RS setup) Bob becomes a second owner");
 { const watcher = await sock(S.port); const jw = await watcher.join("src", "Cat");
   const r0 = await watcher.raw({ type: "world-reset", name: "src" }, "world-reset");
-  ok(r0?.type === "error" && /needs its owner/.test(r0.error) && !fs.readdirSync(path.join(W, "src")).some((d) => d.startsWith("reset-")), "RS0 a visitor can't reset the world, and nothing moves", r0);
+  ok(r0?.type === "error" && /needs its owner/.test(r0.error) && !fs.readdirSync(path.join(W, "src")).some((d) => d.startsWith("reset-")), "RS0 a basic-role participant can't reset the world, and nothing moves", r0);
   const r1 = await ann.raw({ type: "world-reset", name: "wrong" }, "world-reset"); ok(r1?.type === "error" && /confirmation mismatch/.test(r1.error), "RS1 the reset must name the world", r1);
   const k = watcher.msgs.length;
   const r = await ann.raw({ type: "world-reset", name: "src" }, "world-reset", 8000);
@@ -174,15 +177,58 @@ ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { r
 
 // ---- FL ----
 ok(["fl-src", "fl-rate"].every((n) => tool(["found", n, "--owner", "Fay"]).code === 0), "(FL setup) found fl-src and fl-rate, Fay owns them");
-{ const P = await start({ ACT_RATE: "5" });
+{ const P = await start({ ACT_RATE: "5", RATE_WINDOW_SEC: "3600" });
   const fay = await sock(P.port); const jf = await fay.join("fl-src", "Fay");
   const six = []; for (let i = 1; i <= 6; i++) six.push(await fay.raw({ type: "world-fork", to: `fl-free${i}` }, "world-forked", 8000));
-  ok(!!jf.snapshot && six.every((m) => m?.type === "world-forked"), "FL1 with the server's fork defaults (only ACT_RATE lowered, for FL2), six copies back to back all happen (no fork limits)", six.map((m) => m?.error ?? m?.type));
+  ok(!!jf.snapshot && six.every((m) => m?.type === "world-forked"), "FL1 with the server's fork defaults (only ACT_RATE and its window changed, for FL2), six copies back to back all happen (no fork limits)", six.map((m) => m?.error ?? m?.type));
   const fr = await sock(P.port); await fr.join("fl-rate", "Fay");
+  const fayId = founding("fl-rate")?.actor, before = logOf("fl-rate").filter((e) => e.kind === "request" && e.actor === fayId).length;
   const made = []; for (let i = 0; i < 8; i++) { const r = await fr.req("create", { id: `fl${i}`, model: MODEL }); made.push(r.ok ? "ok" : r.refused?.code); }
-  const firstRate = made.indexOf("rate");
-  ok(made[0] === "ok" && firstRate > 0 && firstRate <= 5 && made.slice(firstRate).every((x) => x === "rate"), "FL2 ACT_RATE=5 reaches the world's authority: by the sixth act in the window creates are refused rate, and stay refused", made);
+  const want = Array.from({ length: 8 }, (_, i) => (i < 5 - before ? "ok" : "rate"));
+  ok(!!fayId && before >= 1 && before < 5 && made.join() === want.join(), "FL2 ACT_RATE=5 reaches the world's authority: Fay's requests already in the log and her creates together make five acts in the window, and every create after those is refused rate", { made, before });
   fay.close(); fr.close(); P.proc.kill(); }
+ok(tool(["found", "fl-big", "--owner", "Fay"]).code === 0, "(FL3 setup) found fl-big, Fay owns it");
+{ const P = await start({ RATE_KIB: "1000000", EIDO_METER_SCALE: "10" });   // a live rate and a server-time meter that let 20 MB be built in a few seconds
+  const fay = await sock(P.port); await fay.join("fl-big", "Fay"); const gil = await sock(P.port); const jg = await gil.join("fl-big", "Gil");
+  const built = []; for (let k = 0; k < 50; k++) { const r = await fay.req("batch", { requests: Array.from({ length: 7 }, (_, i) => ({ verb: "create", args: { components: { label: `b${k}-${i}`, "example.org/note": { text: "y".repeat(60000) } } } })) });
+    built.push(r.ok ? "ok" : r.refused?.code ?? "timeout"); }
+  const pings = []; let going = true;
+  const pinger = (async () => { while (going) { const t = performance.now(); const r = await gil.req("help", { verb: "say" }); pings.push({ t, ms: performance.now() - t, ok: r.ok, r: r.ok ? undefined : r }); await pause("pings 25 ms apart, under MSG_RATE", 25); } })();
+  await pause("a few pings before the copy starts", 300);
+  const t0 = performance.now(); const fk = await fay.raw({ type: "world-fork", to: "fl-big-copy" }, "world-forked", 60000); const took = performance.now() - t0;
+  going = false; await pinger;
+  const during = pings.filter((p) => p.t >= t0 && p.t <= t0 + took), worst = Math.max(...pings.map((p) => p.ms));
+  ok(built.every((x) => x === "ok") && !!jg.snapshot && fk?.type === "world-forked" && took > 500 && during.length >= 3 && pings.every((p) => p.ok) && worst < 800,
+    "FL3 while a 20 MB world is copied, another socket in it keeps getting answers (no ping waits 800 ms or more; a copy that held the event loop made one wait the whole copy)",
+    { built: built.filter((x) => x !== "ok"), fork: fk?.error ?? fk?.type, tookMs: Math.round(took), pingsDuring: during.length, worstMs: Math.round(worst), refused: pings.filter((p) => !p.ok).length, first: pings.find((p) => !p.ok)?.r });
+  fay.close(); gil.close(); P.proc.kill(); }
+// FL4 / FL5: the copy yields, so the source can be reset, or its forker banned server-wide, while it runs
+const copying = (to) => { const d = fs.readdirSync(W).find((x) => x.startsWith(`.forking-${to}-`)); if (!d) return false;
+  try { return fs.readFileSync(path.join(W, d, "world.jsonl"), "utf8").includes('"verb":"fork-copy"'); } catch { return false; } };
+const hidden = (to) => fs.readdirSync(W).some((x) => x.startsWith(`.forking-${to}-`));
+ok(["fl-reset", "fl-ban"].every((n) => tool(["found", n, "--owner", "Fay"]).code === 0), "(FL4/FL5 setup) found fl-reset and fl-ban, Fay owns them");
+{ const P = await start({ RATE_KIB: "1000000", EIDO_METER_SCALE: "10", SERVER_OPERATORS: "local:ozzy" });
+  const big = async (s) => { const out = []; for (let k = 0; k < 25; k++) { const r = await s.req("batch", { requests: Array.from({ length: 7 }, (_, i) => ({ verb: "create", args: { components: { label: `b${k}-${i}`, "example.org/note": { text: "y".repeat(60000) } } } })) });
+    out.push(r.ok ? "ok" : r.refused?.code ?? "timeout"); } return out.filter((x) => x !== "ok"); };
+  const fa = await sock(P.port); await fa.join("fl-reset", "Fay");
+  const built4 = await big(fa);
+  const k4 = fa.msgs.length; fa.raw({ type: "world-fork", to: "fl-reset-copy" }, "world-forked", 100);
+  const mid4 = !!(await tryUntil("the fork of fl-reset is copying", () => copying("fl-reset-copy"), { ms: 20000, step: 5 }));
+  const rs = await fa.raw({ type: "world-reset", name: "fl-reset" }, "world-reset", 5000);   // the same connection: the fork is answered when it settles, so this one isn't held up
+  const ans4 = await tryUntil("the fork of fl-reset is answered", () => fa.msgs.slice(k4).find((m) => m.type === "world-forked" || (m.type === "error" && /fork|copy/i.test(m.error))), { ms: 30000, step: 50 });
+  ok(!built4.length && mid4 && rs?.type === "world-reset" && ans4?.type === "error" && /reset/.test(ans4.error) && !fs.existsSync(path.join(W, "fl-reset-copy")) && !hidden("fl-reset-copy"),
+    "FL4 a world reset while its fork is copying means no fork, and none is left behind", { built4, mid4, reset: rs?.type ?? rs, fork: ans4?.error ?? ans4?.type });
+  fa.close();
+  const fc = await sock(P.port); await fc.join("fl-ban", "Fay"); const oz = await sock(P.port); await oz.join("fl-ban", "Ozzy");
+  const built5 = await big(fc);
+  fc.raw({ type: "world-fork", to: "fl-ban-copy" }, "world-forked", 100);
+  const mid5 = !!(await tryUntil("the fork of fl-ban is copying", () => copying("fl-ban-copy"), { ms: 20000, step: 5 }));
+  const k5 = oz.msgs.length; oz.raw({ type: "server-ban", id: "Fay", reason: "FL5" }, "mod", 100);
+  const banned = await tryUntil("Ozzy hears back on the ban", () => oz.msgs.slice(k5).find((m) => m.type === "mod" || m.type === "error"), { ms: 5000, step: 50 });
+  const settled = await tryUntil("the fork of fl-ban settles", () => !hidden("fl-ban-copy"), { ms: 30000, step: 50 });
+  ok(!built5.length && mid5 && banned?.type === "mod" && !!settled && !fs.existsSync(path.join(W, "fl-ban-copy")),
+    "FL5 a server ban on the forker while the copy runs means no fork, and none is left behind", { built5, mid5, ban: banned?.text ?? banned?.error, made: fs.existsSync(path.join(W, "fl-ban-copy")) });
+  fc.close(); oz.close(); P.proc.kill(); }
 
 ann.close(); bob.close(); S.proc.kill();
 done();

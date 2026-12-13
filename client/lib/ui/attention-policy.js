@@ -1,6 +1,3 @@
-// Private attention, separate from chat rendering (which also renders history).
-// Only the wire's live-entry path calls say(). Captions are visual performance:
-// the durable say is the single attention source for a spoken utterance.
 export const ATTENTION_COOLDOWN_MS = 3000;
 const UTTERANCE_LIMIT = 1024;
 
@@ -15,9 +12,6 @@ export function createAttentionGate({ me, scope, mentions, now = () => performan
   function participant({ id, session } = {}, arrived = true) {
     sync();
     if (!id) return;
-    // A changed session is a new sender page (utterance counter restarts, memory clears); the same
-    // session is a reconnect (memory stays). An arrival without a session counts as a boundary; a
-    // snapshot without one keeps the cache.
     if (typeof session === 'string' ? sessions.get(id) !== session : arrived) forget(id);
     if (typeof session === 'string' || !sessions.has(id)) sessions.set(id, session);
   }
@@ -30,17 +24,14 @@ export function createAttentionGate({ me, scope, mentions, now = () => performan
   function admit() {
     const at = now();
     if (at - last < ATTENTION_COOLDOWN_MS) return false;
-    if (play() !== true) return false; // silent/locked notices consume identity, not audio cooldown
+    if (play() !== true) return false;
     last = at;
-    return true; // leading-edge coalescing; never queue a stale bell
+    return true;
   }
   return {
     participant,
     roster(people) {
       sync();
-      // A sender missing from the snapshot may be between two legs of one page,
-      // so its memory stays until its session changes; the utterance cache is
-      // bounded either way.
       for (const person of people) participant(person, false);
     },
     say(entry) {
@@ -54,8 +45,6 @@ export function createAttentionGate({ me, scope, mentions, now = () => performan
         const key = JSON.stringify([actor, args.utt]);
         if (utterances.has(key)) return false;
         utterances.set(key, actor);
-        // Bounded session memory, not a timer: a long utterance's later flush
-        // stays consumed even after the burst cooldown has passed.
         if (utterances.size > UTTERANCE_LIMIT) utterances.delete(utterances.keys().next().value);
       }
       return admit();

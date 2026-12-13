@@ -1,16 +1,3 @@
-// landmarks — where a named contact point actually IS on a particular body.
-//
-// shared/contact.js says "the top of the head" and which way that is. This
-// finds the millimetre, per avatar, by asking the mesh.
-//
-// It casts a ray from outside the body toward the bone and takes the first surface it meets: the surface a hand would
-// actually meet. Not a statistic over the bone's skinned vertices (a stray vertex below the visible mass gives a
-// confident wrong number). A cast also yields a NORMAL, which a contact point needs as much as a position.
-//
-// Two rules:
-//   - measure in the REST rotations, never the live ones (a held pose's raw translate/scale is not undone);
-//   - store the answer in the BONE's local space, so it follows the body for free.
-
 import { THREE } from '../core.js';
 import { CONTACT_POINTS, contactSeed } from '../../../shared/contact.js';
 import { bodyFrame, fromBody } from '../../../shared/joints.js';
@@ -20,7 +7,6 @@ const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix3();
 const _ray = new THREE.Raycaster();
 
-/** Every drawable with geometry under a scene. */
 function meshesOf(scene) {
   const out = [];
   scene.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && o.geometry) out.push(o); });
@@ -46,11 +32,6 @@ function restoreBounds(saved) {
   }
 }
 
-/** A short fan of rays near the intended anatomical site. A hit farther than
- * `radius` from the site is rejected, which keeps the far side of a thick body
- * out when a ray misses a thin hand or forearm (a surface within `radius`
- * behind the seed can still pass). Prefer the central ray; nearby rays rescue
- * gaps without averaging points into air. */
 function localSurface(meshes, at, dir, radius) {
   const tangent = new THREE.Vector3(0, 1, 0);
   if (Math.abs(tangent.dot(dir)) > 0.9) tangent.set(1, 0, 0);
@@ -63,7 +44,6 @@ function localSurface(meshes, at, dir, radius) {
     _ray.near = 0;
     _ray.far = radius * 1.15;
     _ray.firstHitOnly = false;
-    // meshesOf already flattened the hierarchy: recursion visits children twice.
     const hit = _ray.intersectObjects(meshes, false).find((h) =>
       h.distance > 1e-4 && h.point.distanceTo(at) <= radius);
     if (hit) return hit;
@@ -122,7 +102,6 @@ export function deriveLandmarks(avatar, specs = CONTACT_POINTS) {
     const meshes = meshesOf(scene);
     if (!meshes.length) return out;
 
-    // A body's own size sets how far to stand back and how far a fallback point sits off the bone (never fixed metres).
     const hips = P.hips ? new THREE.Vector3(...P.hips) : null;
     const head = P.head ? new THREE.Vector3(...P.head) : null;
     const scale = (hips && head) ? Math.max(0.2, head.distanceTo(hips)) : 0.6;
@@ -147,13 +126,9 @@ export function deriveLandmarks(avatar, specs = CONTACT_POINTS) {
         normal = hit.face
           ? hit.face.normal.clone().applyMatrix3(_m.getNormalMatrix(hit.object.matrixWorld)).normalize()
           : dir.clone();
-        // ⚠ SIGN. The ray travels along -dir (from outside, inward), so a surface facing OUT of the body has its normal
-        // along +dir. A normal along -dir means the ray began inside the mesh (an accessory wrapping the cast origin):
-        // only those flip.
         if (normal.dot(dir) < 0) normal.negate();
         how = seed.estimated ? 'fallback' : 'surface';
       } else {
-        // No surface on that line (a concave region): sit proportionally off the bone and SAY it was a fallback.
         point = at.clone().addScaledVector(dir, Math.min(scale * 0.18, radius * 0.5));
         normal = dir.clone();
         how = 'fallback';
@@ -271,8 +246,6 @@ export function torsoHalfDepth(avatar) {
     };
     const front = hitAt(fwd), back = hitAt(fwd.clone().negate());
     if (front == null && back == null) return null;
-    // the spine does not sit centred front-to-back, so take the mean of the
-    // two surfaces rather than either one
     const d = (front != null && back != null) ? (front + back) / 2 : (front ?? back);
     return d > 1e-3 ? d : null;
   } finally {

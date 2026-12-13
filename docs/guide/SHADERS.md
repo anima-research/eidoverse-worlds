@@ -50,7 +50,7 @@ reads as `baseColor`, `baseRoughness`…
 ## The language
 
 It reads like GLSL, and it is small on purpose. The code is never run as code: the client reads it into a graph of
-pure expressions and builds the renderer's own shader from that, so a world's shader can't run anything in a visitor's
+pure expressions and builds the renderer's own shader from that, so a world's shader can't run anything in a viewer's
 page, and the same code draws on WebGPU and WebGL 2.
 
 ```glsl
@@ -189,4 +189,20 @@ picked where the model really is; a thing made invisible is still there. It give
 
 A shader runs on every viewer's graphics card, every frame, for every pixel the thing covers. Noise is the costly part:
 `fbm` with 8 octaves inside a long loop on a wall that fills the screen is slow on a phone or a headset. The first
-time a browser meets a new shader it compiles it, which can cost that viewer a hitch of a frame or two.
+time a browser meets a new shader it compiles it. That usually costs a hitch of a frame or two. On WebGL under
+Windows, though, a large shader can take seconds or minutes to compile. The world's shader limit below exists for that.
+
+## The world's shader limit
+
+On the WebGL backend (Chrome or Edge on a plain-http address, older browsers, phones), a browser that meets a shader
+over the world's limit doesn't compile it: a giant shader can take minutes to compile on Windows, and reloading the page
+meanwhile freezes the whole browser. The limit is `@world.capacity.shaderKB`, in KB of the source the renderer
+generates for one stage (vertex or fragment), not the length of your `code`; absent, it is the engine's default
+(256 KB, which `schema` reports). A thing whose shader is refused shows its own material, as it does for code that
+doesn't compile; anything else refused is drawn with a plain colour. The viewer's status chip says so, and the refusal
+is a `shader` line in the flight recorder (`world_debug {kinds: ['shader']}`), naming whose client, the thing and the
+size. The same shader is recorded once per world every 10 minutes, whoever's client refused it. Some refusals are not
+recorded. A page with its own `?shaderkb` limit does not record its refusals, and neither does a page on the default
+after a graphics reset. The owner may raise the limit, with no ceiling (`set {id: '@world', component: 'capacity', value: {shaderKB: n},
+merge: true}`, or World Settings › World › Capacity); a raised limit lets the shader compile again, and its risk, on
+every WebGL viewer's machine. A change applies to shaders built after it, so reload to see it. WebGPU isn't limited.

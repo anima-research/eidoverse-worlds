@@ -26,9 +26,15 @@ let seen = null;
 await withXREyes(fakeXR.renderer, async (cam) => { await null; seen = { same: cam === xrCam, eyes: cam.cameras.slice() }; });
 check('withXREyes: warms through three\'s own camera with its persistent eyes, held across an await', seen.same && seen.eyes[0] === eyeL && seen.eyes[1] === eyeR && seen.eyes.length === 2);
 check('withXREyes: hands the camera back with zero eyes (as before a session)', xrCam.cameras.length === 0);
-{ fakeXR.renderer.xr.isPresenting = true; await withXREyes(fakeXR.renderer, async () => { xrCam.cameras.length = 0; xrCam.cameras.push(eyeL, eyeR); });   // as XRManager refills them
+{ await withXREyes(fakeXR.renderer, async () => { fakeXR.renderer.xr.isPresenting = true; xrCam.cameras.length = 0; xrCam.cameras.push(eyeL, eyeR); });   // the session starts during the warm; XRManager refills them
   check('withXREyes: a session that started meanwhile keeps its eyes', xrCam.cameras.length === 2); fakeXR.renderer.xr.isPresenting = false; }
 { let n = null; await withXREyes(fakeXR.renderer, async (cam) => { n = cam.cameras.length; }); check('withXREyes: eyes already there (in session) → used as they are, not doubled', n === 2 && xrCam.cameras.length === 2); xrCam.cameras.length = 0; }
+// a session presenting before its first pose (xr.js empties the eyes at entry; three fills them on the first pose): a warm
+// that ran now and pushed eyes would leave them there (never taken out while presenting), and they read as a pose
+{ xrCam.cameras.length = 0; fakeXR.renderer.xr.isPresenting = true; let ran = false;
+  await withXREyes(fakeXR.renderer, async () => { ran = true; });
+  check('withXREyes: presenting, no pose yet → no eyes pushed, the warm skipped (three fills them on the first pose)', xrCam.cameras.length === 0 && !ran, { eyes: xrCam.cameras.length, ran });
+  fakeXR.renderer.xr.isPresenting = false; xrCam.cameras.length = 0; }
 // OVERLAP (review round 1): two warms in flight at once — the second starts while the first holds the eyes, the first
 // finishes first. The second's LATER, still-pending work must still see both eyes (it compiles after its awaits).
 { xrCam.cameras.length = 0;

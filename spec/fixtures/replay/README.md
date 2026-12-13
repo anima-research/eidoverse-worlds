@@ -2,7 +2,7 @@
 
 These committed logs and `.replaybench.json` let a clean checkout check
 both the instant fold and the complete ordered sim state without assets
-or a running sequencer. Idle tick counters are excluded after settling.
+or a running world server. Idle tick counters are excluded after settling.
 
 - `eidosim-0.3/`: endpoint collisions, including that law's tunnelling.
 - `eidosim-0.4/`: first-contact sweeps, including that law's deck sticking.
@@ -16,9 +16,9 @@ terrain change releasing bodies and rebuilding statics. The order fixture
 adds a final punt so two bodies survive into the settled snapshot.
 
 The `sweep` suite (`bun test/gate/run.ts sweep`, `test/protocol/sweep.ts`) replays each fixture here against
-its sim golden (`simDigest`) in `.replaybench.json`;
-committed fixtures fail if their sim golden is missing. The instant-fold `digest` is recorded but
-nothing checks it today.
+its sim golden (`simDigest`) and its instant-fold golden (`digest`) in `.replaybench.json`;
+committed fixtures fail if their sim golden is missing. The instant fold is digested without each
+entity's `born`, which the fold gained after these goldens were recorded.
 
 Nothing rewrites `.replaybench.json`: a golden changes by a deliberate edit
 of that file, one fixture at a time, never a silent refresh. A changed digest for an unchanged old-law log requires investigation,

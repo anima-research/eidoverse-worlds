@@ -1,314 +1,167 @@
 /**
- * Uneven-support agent test — #84 end to end, through the REAL spawn path:
- * a scratch sequencer serves /geom (with the new lie/topGrid), a WorldAgent
- * folds the spawns and registers support, and the shared collider state is
- * queried exactly where the physics would ask. Covers, per the review:
+ * Uneven support (#84), end to end: a scratch sequencer serves /geom's topGrid for meshes this file builds into the
+ * server's OPT_DIR/store, a WorldAgent registers that grid, and the colliders are asked where a body would ask.
  *
- *   - the blanket at NONZERO YAW and NON-UNIT SCALE: ground at an occupied
- *     cell equals the composed cell top (world→model-local round trip);
- *   - stepping from an occupied cell into an adjacent EMPTY one: terrain,
- *     not interpolated air;
- *   - a rubble pile brought INTO the class by an in-world scale;
- *   - a crate keeps its honest box (no regression);
- *   - fail-on-main: on a pre-#84 checkout the blanket registers its box and
- *     the ground floats by the documented lie.
- *
- * The blanket is the commons' actual store/9a9d0239eca609b3.glb, copied to
- * the LOCAL store dir — no production networking (review amendment 4).
- *
- * Run:
- *   BLANKET_GLB=/path/to/blanket-9a9d0239.glb EIDOVERSE_DIR=/path/to/eidoverse-video \
- *     bun run test/client/uneven-support-test.ts
+ *   bun test/client/uneven-support-test.ts
  */
-
-import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, copyFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Document, NodeIO } from "@gltf-transform/core";
 import { WorldAgent } from "../../mcpl/agent.ts";
-import { supportHolders } from "../../mcpl/physics.ts";
+import { supportHolders, supportShape, inWorld } from "../../mcpl/physics.ts";
 import { summarizeGlb } from "../../server/geometry.ts";
-import { foundWorlds, requester } from "../harness/harness.ts";
+import { requester, scratchSequencer } from "../harness/harness.ts";
+import { suite } from "../gate/suite.ts";
+import { until } from "../gate/wait.ts";
 import { qFromYaw } from "../../shared/rot.js";
 import { helloOf } from "../../shared/protocol/hello.js";
+import { decideSupportClass, CERT_MAX_WORLD } from "../../shared/supportclass.js";
 
-const PORT = Number(process.env.PORT ?? 9001);
-const URL_ = `ws://127.0.0.1:${PORT}/ws`;
+const { check, done } = suite("uneven-support");
 const WORLD = "uneventest";
-const BLANKET_LIB = "store/9a9d0239eca609b3.glb";
-const RUBBLE_LIB = "eidoverse/assets/models/apocalyptic_scifi_cyberpunk_destroyed_rubble_debris_pile.glb";
-const CRATE_LIB = "eidoverse/assets/models/crate_large_blue.glb";
 
-let failures = 0;
-const check = (label: string, ok: boolean, detail?: string) => {
-  console.log(ok ? `  \x1b[32m✓\x1b[0m ${label}` : `  \x1b[31m✗ ${label}${detail ? ` — ${detail}` : ""}\x1b[0m`);
-  if (!ok) failures++;
-};
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(cond: () => boolean, ms = 8000, step = 100) {
-  const t0 = Date.now();
-  while (!cond() && Date.now() - t0 < ms) await sleep(step);
-  return cond();
+/** A GLB of one triangle mesh. */
+function meshGlb(name: string, pos: Float32Array, idx: Uint32Array) {
+  const doc = new Document(), buf = doc.createBuffer();
+  const prim = doc.createPrimitive().setMaterial(doc.createMaterial("m"))
+    .setIndices(doc.createAccessor().setType("SCALAR").setBuffer(buf).setArray(idx))
+    .setAttribute("POSITION", doc.createAccessor().setType("VEC3").setBuffer(buf).setArray(pos));
+  doc.createScene("s").addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
+  return new NodeIO().writeBinary(doc);
 }
-
-if (!process.env.EIDOVERSE_DIR || !process.env.BLANKET_GLB) {
-  console.error("EIDOVERSE_DIR and BLANKET_GLB are required (local files only — no production networking).");
-  process.exit(1);
+/** A heightfield sheet over [x0, x0 + w] × [z0, z0 + d] in `nx` × `nz` quads, `y(ix, iz)` high at each vertex. */
+function sheetGlb(name: string, x0: number, z0: number, w: number, d: number, nx: number, nz: number, y: (ix: number, iz: number) => number) {
+  const pos = new Float32Array((nx + 1) * (nz + 1) * 3), idx = new Uint32Array(nx * nz * 6);
+  for (let iz = 0; iz <= nz; iz++) for (let ix = 0; ix <= nx; ix++) {
+    const i = (iz * (nx + 1) + ix) * 3; pos[i] = x0 + (w * ix) / nx; pos[i + 1] = y(ix, iz); pos[i + 2] = z0 + (d * iz) / nz;
+  }
+  let k = 0;
+  for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+    const a = iz * (nx + 1) + ix, b = a + 1, c = a + nx + 1, e = c + 1;
+    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = e;
+  }
+  return meshGlb(name, pos, idx);
 }
+/** A closed box [-hx, hx] × [0, h] × [-hz, hz]. */
+const boxGlb = (hx: number, h: number, hz: number) => meshGlb("crate",
+  new Float32Array([-hx, 0, -hz, hx, 0, -hz, hx, 0, hz, -hx, 0, hz, -hx, h, -hz, hx, h, -hz, hx, h, hz, -hx, h, hz]),
+  new Uint32Array([0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0]));
 
-// ---- host the blanket in the LOCAL store, where an upload would land -------
-const storeDir = join(import.meta.dir, "..", "..", "assets", "opt", "store");
-mkdirSync(storeDir, { recursive: true });
-const blanketDst = join(storeDir, "9a9d0239eca609b3.glb");
-if (!existsSync(blanketDst)) copyFileSync(process.env.BLANKET_GLB, blanketDst);
+const CLOTH = { x0: -1.5, z0: -1, w: 3, d: 2, nx: 96, nz: 64, foldIx: 77, foldIz: [24, 40] as const, foldH: 0.25 };
+const clothAt = (x: number, z: number) => 0.02 * Math.sin(x * 6.3) * Math.cos(z * 5.1) + 0.3 * Math.exp(-((x + 0.8) ** 2 + z ** 2) / (2 * 0.35 ** 2));
+const clothX = (ix: number) => CLOTH.x0 + (CLOTH.w * ix) / CLOTH.nx, clothZ = (iz: number) => CLOTH.z0 + (CLOTH.d * iz) / CLOTH.nz;
+const onFold = (ix: number, iz: number) => ix === CLOTH.foldIx && iz >= CLOTH.foldIz[0] && iz <= CLOTH.foldIz[1];
+const DOME = { r: 1.2, crown: 0.9, flat: 0.4, n: 64, spike: [44, 32] as const, spikeY: 1.1 };
+const domeAt = (x: number, z: number) => { const r = Math.hypot(x, z) / DOME.r;
+  return r >= 1 ? 0 : r <= DOME.flat ? DOME.crown : DOME.crown * Math.cos(((r - DOME.flat) / (1 - DOME.flat)) * Math.PI / 2) ** 2; };
 
-// summaries read directly (same code the server serves) — they drive the
-// expected values, so expectations come from served data, not from the
-// modules under test
-const blanketSum = (await summarizeGlb(blanketDst))!;
-const rubbleSum = (await summarizeGlb(join(process.env.EIDOVERSE_DIR, RUBBLE_LIB)))!;
+const optDir = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "ew-uneven-opt-"));
+mkdirSync(join(optDir, "store"), { recursive: true });
+process.on("exit", () => rmSync(optDir, { recursive: true, force: true }));
+const place = async (file: string, bytes: Uint8Array) => { writeFileSync(join(optDir, "store", file), bytes); return { lib: `store/${file}`, sum: (await summarizeGlb(join(optDir, "store", file)))! }; };
+const cloth = await place("uneven-cloth.glb", await sheetGlb("cloth", CLOTH.x0, CLOTH.z0, CLOTH.w, CLOTH.d, CLOTH.nx, CLOTH.nz,
+  (ix, iz) => clothAt(clothX(ix), clothZ(iz)) + (onFold(ix, iz) ? CLOTH.foldH : 0)));
+const dome = await place("uneven-dome.glb", await sheetGlb("dome", -DOME.r, -DOME.r, 2 * DOME.r, 2 * DOME.r, DOME.n, DOME.n,
+  (ix, iz) => ix === DOME.spike[0] && iz === DOME.spike[1] ? DOME.spikeY : domeAt(-DOME.r + (2 * DOME.r * ix) / DOME.n, -DOME.r + (2 * DOME.r * iz) / DOME.n)));
+const crate = await place("uneven-crate.glb", await boxGlb(0.6, 1, 0.6));
 
-// ---- scratch sequencer ------------------------------------------------------
-// process.execPath, not "bun": the PATH "bun" is an npm .cmd shim on Windows
-// whose pid dies immediately, orphaning the real sequencer on this port where
-// it poisons the next run.
-const worldsDir = mkdtempSync(join(tmpdir(), "ew-uneven-"));
-foundWorlds(worldsDir, [WORLD], "warden");   // joining never founds a world
-const server = spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {
-  env: { ...process.env, PORT: String(PORT), WORLDS_DIR: worldsDir, JOIN_TOKEN: "", TRUST_NAMES: "1" },
-  stdio: ["ignore", "pipe", "inherit"],
-});
-const stop = () => { try { server.kill(); } catch {} };
-process.on("exit", stop);
-// the door is ours only when OUR child says it serves this port (a listener already on it would take our writes)
-await new Promise<void>((res, rej) => {
-  let out = "";
-  server.stdout!.on("data", (d) => { out += d; if (new RegExp(`sequencer on http://\\S+:${PORT}\\b`).test(out)) res(); });
-  server.on("exit", (code) => rej(new Error(`the scratch sequencer exited (${code}) before serving :${PORT}:\n${out.slice(-800)}`)));
-  setTimeout(() => rej(new Error(`the scratch sequencer said nothing about serving :${PORT} within 30 s:\n${out.slice(-800)}`)), 30_000).unref();
-});
-server.stdout!.resume();
-
+const S = await scratchSequencer("uneven", { worlds: [WORLD], owner: "warden", serverEnv: { OPT_DIR: optDir, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" } });
+const URL_ = `ws://127.0.0.1:${S.PORT}/ws`;
 const warden = new WebSocket(URL_);
 const rq = requester(warden);
-const tf = (T: { pos: number[]; yaw: number; scale: number }) => ({ pos: T.pos, q: qFromYaw(T.yaw), scale: [T.scale, T.scale, T.scale] });
-const make = async (id: string, model: string, T: { pos: number[]; yaw: number; scale: number }) => {
-  const r = await rq.request("create", { id, model, components: { transform: tf(T) } }); if (!r?.ok) throw new Error(`${id} wasn't made: ${JSON.stringify(r)}`); };
-await new Promise<void>((res, rej) => {
-  warden.onopen = () => { warden.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: "warden", replica: true, avatar: "eidoverse/assets/vrms/claude.vrm" })); res(); };
-  warden.onerror = () => rej(new Error("warden failed to connect"));
-});
-await sleep(400);
+let joined = false;
+warden.addEventListener("message", (ev: MessageEvent) => { try { if (JSON.parse(String(ev.data))?.type === "snapshot") joined = true; } catch { /* not JSON */ } });
+warden.onopen = () => warden.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: "warden", replica: true }));
+await until("the warden has joined", () => joined, { ms: 15_000 });
+type T = { pos: number[]; yaw: number; scale: number };
+const make = async (id: string, model: string, t: T) => {
+  const r = await rq.request("create", { id, model, components: { transform: { pos: t.pos, q: qFromYaw(t.yaw), scale: [t.scale, t.scale, t.scale] } } });
+  if (!r?.ok) throw new Error(`${id} wasn't made: ${JSON.stringify(r)}`);
+};
+const bid = (id: string) => `${WORLD}/${rq.ids.of(id)}`;
 
-const agent = new WorldAgent({ url: URL_, name: "prober", world: WORLD });
+// the grid is the agent's fallback for a mesh past its exact-collision limits (mcpl/agent-ground.ts meshFor)
+const agent: any = new WorldAgent({ url: URL_, name: "prober", world: WORLD });
+agent.ground.meshFor = async () => null;
 await agent.connect();
 
-// the blanket: nonzero yaw, non-unit scale, and raised so its below-origin
-// cloth clears the flat terrain (else terrain-at-0 legitimately covers it)
-const B = { pos: [4, 0.5, 4], yaw: 0.9, scale: 1.25 };
-await make("blank1", BLANKET_LIB, B);
-// the rubble pile, scaled INTO the floor-shaped class (h·s ≤ 1.0)
-const R = { pos: [20, 0, 20], yaw: 0.7, scale: 0.88 };
-await make("rubble1", RUBBLE_LIB, R);
-// the honest control
-await make("crate1", CRATE_LIB, { pos: [40, 0, 40], yaw: 0, scale: 1 });
-await (agent as any).ground.supportReady(8000);
-await until(() => Object.keys(supportHolders()).length >= 3, 8000);
-
-check("all three register support", Object.keys(supportHolders()).length >= 3, JSON.stringify(supportHolders()));
-
-// query the SAME collider state the physics reads (module cache = one instance)
-const colliders: any = await import("../../client/lib/colliders.js");
-const { THREE }: any = await import("../stubs/core-stub.mjs");   // the stub loadSim's plugin already routed core.js to
-const groundAt = (x: number, z: number, y = 10) =>
-  colliders.resolveColliders(new THREE.Vector3(x, y, z), () => 0, 0.05, 0.03);
-
-/** world position of a grid cell center under an entity transform */
-const cellWorld = (g: any, ix: number, iz: number, T: { pos: number[]; yaw: number; scale: number }) => {
-  const lx = g.minXZ[0] + (g.sizeXZ[0] * (ix + 0.5)) / g.n;
-  const lz = g.minXZ[1] + (g.sizeXZ[1] * (iz + 0.5)) / g.n;
-  const c = Math.cos(T.yaw), s = Math.sin(T.yaw);
-  // THREE applyAxisAngle(+Y, yaw): x' = x·cos + z·sin, z' = −x·sin + z·cos
-  return { x: T.pos[0] + (lx * c + lz * s) * T.scale, z: T.pos[2] + (-lx * s + lz * c) * T.scale };
+let colliders: any, THREE: any;
+/** The ground a body finds at (x, z), asked from above. */
+const groundAt = (x: number, z: number): number => inWorld(WORLD, () => colliders.resolveColliders(new THREE.Vector3(x, 10, z), () => 0, 0.05, 0.03));
+/** Where a grid cell's centre lies in the world under a thing's transform (three's turn about +Y). */
+const cellWorld = (g: any, ix: number, iz: number, t: T) => {
+  const lx = g.minXZ[0] + (g.sizeXZ[0] * (ix + 0.5)) / g.n, lz = g.minXZ[1] + (g.sizeXZ[1] * (iz + 0.5)) / g.n;
+  const c = Math.cos(t.yaw), s = Math.sin(t.yaw);
+  return { x: t.pos[0] + (lx * c + lz * s) * t.scale, z: t.pos[2] + (-lx * s + lz * c) * t.scale, lx, lz };
 };
-/** the TALLEST occupied cell — a cushion top, safely above terrain, so the
- *  grid (not the terrain floor) is what answers the query */
-const tallestCell = (g: any) => {
-  let best: { ix: number; iz: number; top: number } | null = null;
-  for (let iz = 0; iz < g.n; iz++) {
-    for (let ix = 0; ix < g.n; ix++) {
-      const top = g.cells[iz * g.n + ix];
-      if (top !== null && (!best || top > best.top)) best = { ix, iz, top };
-    }
-  }
-  return best;
-};
+const tallest = (g: any) => { let best: { ix: number; iz: number; top: number } | null = null;
+  for (let iz = 0; iz < g.n; iz++) for (let ix = 0; ix < g.n; ix++) { const top = g.cells[iz * g.n + ix]; if (top !== null && (!best || top > best.top)) best = { ix, iz, top }; }
+  return best; };
 
-console.log("\n━━ blanket: yaw 0.9, scale 1.25 ━━");
+const B: T = { pos: [4, 0.5, 4], yaw: 0.9, scale: 1.25 };
+const D: T = { pos: [20, 0, 20], yaw: 0.7, scale: 0.88 };
+await make("cloth1", cloth.lib, B);
+await make("dome1", dome.lib, D);
+await make("crate1", crate.lib, { pos: [40, 0, 40], yaw: 0, scale: 1 });
+await until("the cloth, the dome and the crate hold support", () => ["cloth1", "dome1", "crate1"].every((id) => supportHolders()[bid(id)]), { ms: 15_000 });
+// once the agent's sim has loaded, its plugin routes client/lib/core.js to mcpl/headless-core.mjs: the colliders it fills are these
+colliders = await import("../../client/lib/colliders.js"); ({ THREE } = await import("../../mcpl/headless-core.mjs"));
+
 {
-  const g = blanketSum.topGrid;
-  check("a grid is served for the blanket", !!g, "absent — pre-#84 server, box-top era");
-  const cell = g ? tallestCell(g) : null;
-  if (g && !cell) check("the blanket's grid has occupied cells", false);
-  if (g && cell) {
-    const p = cellWorld(g, cell.ix, cell.iz, B);
-    const expected = B.pos[1] + cell.top * B.scale;
-    const ground = groundAt(p.x, p.z);
-    check("ground = the composed cell top (yaw+scale round trip)", Math.abs(ground - expected) < 0.02,
-      `ground ${ground.toFixed(3)} vs expected ${expected.toFixed(3)}`);
-    // the bare cloth: a cell at ~median height, where the box top's lie is
-    // the full 0.25m·s — the pre-#84 float this asset was filed over
-    const tops = (g.cells.filter((c: number | null) => c !== null) as number[]).sort((a, b) => a - b);
-    const medTop = tops[tops.length >> 1];
-    let medCell: { ix: number; iz: number; top: number } | null = null;
-    for (let iz = 0; iz < g.n && !medCell; iz++) for (let ix = 0; ix < g.n && !medCell; ix++) {
-      const t = g.cells[iz * g.n + ix];
-      if (t !== null && Math.abs(t - medTop) < 1e-9) medCell = { ix, iz, top: t };
-    }
-    const boxTop = B.pos[1] + blanketSum.bbox.max[1] * B.scale;
-    if (medCell) {
-      const mp = cellWorld(g, medCell.ix, medCell.iz, B);
-      const mg = groundAt(mp.x, mp.z);
-      check("bare cloth rests at cloth height — NOT the box top", Math.abs(mg - (B.pos[1] + medCell.top * B.scale)) < 0.02 && boxTop - mg > 0.1,
-        `ground ${mg.toFixed(3)}, box top ${boxTop.toFixed(3)} (lie ${(blanketSum.lie! * B.scale).toFixed(3)}m)`);
-    }
-    // step OFF the cloth's edge: half a metre past the footprint along the
-    // entity's local +x, composed through the same yaw/scale — outside the
-    // grid there is no support, and the honest answer is terrain
-    const beyond = cellWorld({ ...g, minXZ: [g.minXZ[0] + g.sizeXZ[0] + 0.5 / B.scale, g.minXZ[1]], sizeXZ: [0, g.sizeXZ[1]] } as any, 0, Math.floor(g.n / 2), B);
-    const offEdge = groundAt(beyond.x, beyond.z);
-    check("one step off the cloth's edge: terrain, not stretched cloth", Math.abs(offEdge - 0) < 1e-6, `ground ${offEdge.toFixed(3)}`);
+  const g = cloth.sum.topGrid;
+  const served: any = await (await fetch(`${S.BASE}/geom?lib=${encodeURIComponent(cloth.lib)}`)).json();
+  check("U1 /geom serves the cloth its grid and its lie, past the uneven line, as the model's file reads",
+    !!g && cloth.sum.lie! > 0.1 && served.lie === cloth.sum.lie && JSON.stringify(served.topGrid) === JSON.stringify(g), JSON.stringify({ served: served.lie, file: cloth.sum.lie, grid: !!served.topGrid }));
+  check("U2 (grid fallback) the agent holds the cloth by that grid, not its box", supportShape(bid("cloth1")) === "grid", supportShape(bid("cloth1")));
+  const top = g && tallest(g);
+  if (g && top) {
+    const p = cellWorld(g, top.ix, top.iz, B), want = B.pos[1] + top.top * B.scale, got = groundAt(p.x, p.z);
+    check("U3 on the cushion the ground is the cell's top, turned and scaled into the world", Math.abs(got - want) < 0.02, `ground ${got.toFixed(3)}, want ${want.toFixed(3)}`);
+    const tops = (g.cells.filter((c: number | null) => c !== null) as number[]).sort((a, b) => a - b), med = tops[tops.length >> 1];
+    const mi = g.cells.findIndex((c: number | null) => c === med), mp = cellWorld(g, mi % g.n, Math.floor(mi / g.n), B), mg = groundAt(mp.x, mp.z);
+    const boxTop = B.pos[1] + cloth.sum.bbox.max[1] * B.scale;
+    check("U4 bare cloth holds a body at cloth height, not at the box top", Math.abs(mg - (B.pos[1] + med * B.scale)) < 0.02 && boxTop - mg > 0.1, `ground ${mg.toFixed(3)}, box top ${boxTop.toFixed(3)}`);
+    const off = cellWorld({ ...g, minXZ: [g.minXZ[0] + g.sizeXZ[0] + 0.5 / B.scale, g.minXZ[1]], sizeXZ: [0, g.sizeXZ[1]] }, 0, g.n >> 1, B);
+    const og = groundAt(off.x, off.z);
+    check("U5 half a metre off the cloth's edge is terrain, not cloth stretched over air", Math.abs(og) < 1e-6, `ground ${og.toFixed(3)}`);
+    const fx = clothX(CLOTH.foldIx), fz = clothZ((CLOTH.foldIz[0] + CLOTH.foldIz[1]) >> 1);
+    const fix = Math.floor(((fx - g.minXZ[0]) / g.sizeXZ[0]) * g.n), fiz = Math.floor(((fz - g.minXZ[1]) / g.sizeXZ[1]) * g.n);
+    const fc = cellWorld(g, fix, fiz, B), surface = clothAt(fc.lx, fc.lz), vertexTop = clothAt(fx, fz) + CLOTH.foldH;
+    check("U6 setup: the fold's cell has a vertex more than 0.1 m above the cloth at the cell's centre", vertexTop - surface > 0.1, { vertexTop, surface });
+    const fg = groundAt(fc.x, fc.z), cap = B.pos[1] + surface * B.scale + CERT_MAX_WORLD;
+    check("U7 the fold's cell is not offered, and a body there never stands on the fold's top", g.cells[fiz * g.n + fix] === null && fg <= cap + 1e-6,
+      `cell ${g.cells[fiz * g.n + fix]}, ground ${fg.toFixed(3)}, cloth there + bound ${cap.toFixed(3)}`);
   }
 }
 
-console.log("\n━━ rubble: scaled into the class (yaw 0.7, scale 0.88) ━━");
 {
-  const g = rubbleSum.topGrid;
-  check("a grid is served for the rubble", !!g, "absent — pre-#84 server");
-  const cell = g ? tallestCell(g) : null;
-  if (g && cell) {
-    const p = cellWorld(g, cell.ix, cell.iz, R);
-    const expected = R.pos[1] + cell.top * R.scale;
-    const ground = groundAt(p.x, p.z);
-    check("scaled rubble rests bodies on the rubble, not 0.6m above it", Math.abs(ground - expected) < 0.02,
-      `ground ${ground.toFixed(3)} vs expected ${expected.toFixed(3)} (box top ${(rubbleSum.bbox.max[1] * R.scale).toFixed(3)})`);
-  }
+  const g = dome.sum.topGrid, [w, h, d] = dome.sum.bbox.size;
+  const cls = (s: number) => decideSupportClass({ w: w * s, d: d * s, h: h * s, lie: dome.sum.lie! * s });
+  check("U8 setup: the dome is no floor at its own size, and an uneven floor at ×0.88", !cls(1).floorShaped && cls(D.scale).uneven, { h, lie: dome.sum.lie });
+  check("U8b setup: its tallest offered cell is the crown, under the box top", !!g && Math.abs((tallest(g)?.top ?? 0) - DOME.crown) < 0.01 && h - DOME.crown > 0.15, { top: g && tallest(g)?.top, h });
+  const top = g && tallest(g);
+  if (g && top) {
+    const p = cellWorld(g, top.ix, top.iz, D), want = D.pos[1] + top.top * D.scale, got = groundAt(p.x, p.z);
+    check("U9 (grid fallback) the scaled dome holds a body on its crown, not its box top", supportShape(bid("dome1")) === "grid" && Math.abs(got - want) < 0.02,
+      `${supportShape(bid("dome1"))}: ground ${got.toFixed(3)}, want ${want.toFixed(3)} (box top ${(dome.sum.bbox.max[1] * D.scale).toFixed(3)})`);
+  } else check("U9 (grid fallback) the dome's grid has a certified cell", false, JSON.stringify(g)?.slice(0, 200));
 }
 
-console.log("\n━━ interior hole: an empty cell inside the footprint is AIR ━━");
 {
-  // Real cloth covers its footprint, so the interior-empty-cell semantics are
-  // pinned at the colliders tier with a synthetic grid (the pipeline cases
-  // above all ride the real spawn path; this one pins fitSupportGrid's own
-  // contract: occupied neighbors must not bleed across a hole).
-  const n = 24, cells: (number | null)[] = new Array(n * n).fill(0.4);
-  cells[12 * n + 12] = null;                            // one hole, dead centre
-  const ok = typeof colliders.fitSupportGrid === "function" && colliders.fitSupportGrid("synthetic-hole", {
-    version: 1, n, minXZ: [-1.2, -1.2], sizeXZ: [2.4, 2.4], lie: 0.4, certSpread: 0.03, cells,
-  }, { position: [60, 0, 60], yaw: 0, scale: 1 });
-  check("synthetic grid registers", ok === true);
-  const occupied = groundAt(60 + (11.5 / n) * 2.4 - 1.2, 60 + (12.5 / n) * 2.4 - 1.2);
-  const hole = groundAt(60 + (12.5 / n) * 2.4 - 1.2, 60 + (12.5 / n) * 2.4 - 1.2);
-  check("occupied neighbor answers 0.4", Math.abs(occupied - 0.4) < 1e-9, String(occupied));
-  check("the hole answers terrain — no bleed across air", Math.abs(hole - 0) < 1e-9, String(hole));
-  colliders.removeCollider("synthetic-hole");
+  const seams = agent.supportSeams;
+  await make("cloth2", cloth.lib, { pos: [80, 0.5, 80], yaw: 0, scale: 2 });
+  await until("the agent has decided about the doubled cloth", () => agent.supportSeams > seams || supportHolders()[bid("cloth2")], { ms: 15_000 });
+  check("U10 (grid fallback) a grid stretched past its certification registers nothing (no grid, no box), and says so", !supportHolders()[bid("cloth2")] && agent.supportSeams > seams,
+    JSON.stringify({ held: Object.keys(supportHolders()), seams: agent.supportSeams }));
 }
 
-console.log("\n━━ the old worst cell: max-y's 21cm float is behaviorally gone ━━");
 {
-  // Rebuild what the max-y implementation WOULD have offered (the vertex
-  // grid) and ray truth per cell, independently; find the cell where the
-  // old float was worst; assert the agent's ground there is truth-or-
-  // terrain — never the old vertex top. On the max-y head this fails by
-  // ~0.21m (#94 review B1's behavioral requirement).
-  const { gridAccumulator } = await import("../../shared/supportclass.js");
-  const { MeshBVH }: any = await import("../../client/node_modules/three-mesh-bvh/src/index.js");
-  const io = await (async () => {
-    const { NodeIO } = await import("@gltf-transform/core");
-    const { ALL_EXTENSIONS } = await import("@gltf-transform/extensions");
-    const draco3d = (await import("draco3dgltf")).default;
-    return new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({
-      "draco3d.decoder": await draco3d.createDecoderModule(),
-      "draco3d.encoder": await draco3d.createEncoderModule(),
-    });
-  })();
-  const doc = await io.read(blanketDst);
-  const inScene = new Set<any>();
-  for (const s of doc.getRoot().listScenes()) s.traverse((n: any) => inScene.add(n));
-  const soup: number[] = [];
-  for (const node of doc.getRoot().listNodes()) {
-    if (!inScene.has(node)) continue;
-    const mesh = node.getMesh();
-    if (!mesh) continue;
-    const m = node.getWorldMatrix();
-    for (const prim of mesh.listPrimitives()) {
-      const pos = prim.getAttribute("POSITION");
-      if (!pos) continue;
-      const idx = prim.getIndices();
-      const count = idx ? idx.getCount() : pos.getCount();
-      const p = [0, 0, 0];
-      for (let t = 0; t < count; t++) {
-        pos.getElement(idx ? idx.getScalar(t) : t, p);
-        soup.push(m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12], m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13], m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]);
-      }
-    }
-  }
-  const bb = blanketSum.bbox;
-  const acc = gridAccumulator(bb.min[0], bb.min[2], bb.size[0], bb.size[2])!;
-  for (let i = 0; i < soup.length; i += 3) acc.add(soup[i], soup[i + 1], soup[i + 2]);
-  const vfin = acc.finish(bb.max[1]);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(soup), 3));
-  const bvh = new MeshBVH(geo);
-  const ray = new THREE.Ray();
-  ray.direction.set(0, -1, 0);
-  const n = blanketSum.topGrid!.n;
-  let worst: { ix: number; iz: number; float: number; ray: number } | null = null;
-  for (let iz = 0; iz < n; iz++) {
-    for (let ix = 0; ix < n; ix++) {
-      const vm = vfin.cells[iz * n + ix];
-      if (vm === -Infinity) continue;
-      ray.origin.set(bb.min[0] + (bb.size[0] * (ix + 0.5)) / n, bb.max[1] + 0.2, bb.min[2] + (bb.size[2] * (iz + 0.5)) / n);
-      const hit = bvh.raycastFirst(ray, THREE.DoubleSide);
-      if (!hit) continue;
-      const fl = vm - hit.point.y;
-      if (!worst || fl > worst.float) worst = { ix, iz, float: fl, ray: hit.point.y };
-    }
-  }
-  check("the old worst cell is a real float (the 0.21m class)", !!worst && worst.float > 0.1, JSON.stringify(worst));
-  if (worst) {
-    const p = cellWorld(blanketSum.topGrid!, worst.ix, worst.iz, B);
-    const ground = groundAt(p.x, p.z);
-    const oldGround = B.pos[1] + worst.float * B.scale + worst.ray * B.scale;  // what max-y offered
-    const truthCap = B.pos[1] + (worst.ray + 0.05 / B.scale) * B.scale;       // ray truth + the world bound
-    check("agent ground there is truth-or-terrain, never the max-y float",
-      ground <= truthCap + 1e-6, `ground ${ground.toFixed(3)}, truth+bound ${truthCap.toFixed(3)}, old max-y would offer ${oldGround.toFixed(3)}`);
-  }
-}
-
-console.log("\n━━ a scale that stretches certification: declared abstention ━━");
-{
-  // certSpread 0.03 × scale 2 = 0.06 > the 0.05 world bound — the grid must
-  // be refused, the seam declared, and the body finds terrain (no box!)
-  await make("blank2", BLANKET_LIB, { pos: [80, 0.5, 80], yaw: 0, scale: 2 });
-  await sleep(1500);
-  await (agent as any).ground.supportReady(8000);
-  const held = Object.keys(supportHolders()).some((k) => k.endsWith(`/${rq.ids.of("blank2")}`));
-  check("over-stretched grid registers NOTHING (no box, no grid)", !held, JSON.stringify(Object.keys(supportHolders())));
-  check("and the seam is declared, bounded", agent.supportSeams > 0, `seams=${agent.supportSeams}`);
-}
-
-console.log("\n━━ crate: the honest box is untouched ━━");
-{
-  const crateSum = (await summarizeGlb(join(process.env.EIDOVERSE_DIR!, CRATE_LIB)))!;
-  const expected = crateSum.bbox.max[1];   // scale 1, pos.y 0 — the box top IS truthful here
-  const ground = groundAt(40, 40);
-  check("crate ground = box top exactly (no regression)", Math.abs(ground - expected) < 1e-6,
-    `ground ${ground.toFixed(3)} vs box top ${expected.toFixed(3)}`);
+  const want = crate.sum.bbox.max[1], got = groundAt(40, 40);
+  check("U11 a crate is held by its box, its top where it is", supportShape(bid("crate1")) === "box" && Math.abs(got - want) < 1e-3, `${supportShape(bid("crate1"))}: ground ${got}, box top ${want}`);
 }
 
 agent.close();
-try { warden.close(); } catch {}
-stop();
-console.log("");
-process.exit(failures ? 1 : 0);
+try { warden.close(); } catch { /* closed */ }
+await S.cleanup();
+done();

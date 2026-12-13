@@ -36,7 +36,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a helm on nothing to drive", "protocol/authority/sockets.js", "if (helms.length && !liveObj(s.entities[h]?.c.drive)) return", "if (false) return", ["D1"]],
   ["input on any station", "sockbody.js", "v.input.move === 'drive' && v.action === 'drive'))", "v.input.move === 'drive'))", ["D1"]],
   ["the slack per message again", "protocol/authority/drive.js", "slack = slackNow(L.slack)", "slack = slackNow(null)", ["D13"]],
-  ["a failed commit drops the lease", "protocol/authority/drive.js", "  commitLease(w, st, host, why, free);   // a throw keeps", "  try { commitLease(w, st, host, why, free); } catch { /* dropped */ }   // a throw keeps", ["D14"]],
+  ["a failed commit drops the lease", "protocol/authority/drive.js", "  commitLease(w, st, host, why, free);", "  try { commitLease(w, st, host, why, free); } catch { /* dropped */ }", ["D14"]],
   ["a drive step's failed commit unseats its driver", "protocol/authority/drive.js", 'commitLease(w, st, a.id, "periodic", false)', 'commitLease(w, st, a.id, "periodic")', ["D19"]],
   ["a failing commit retries forever", "protocol/authority/drive.js", "if (!(x instanceof Refusal) && L.fails < COMMIT_TRIES) throw x;", "throw x;", ["D18"]],
   ["a hull meets no hull-only wall", "protocol/authority/drive.js", "for (const k of hullOnly(st)) if (", "for (const k of []) if (", ["D15"]],
@@ -55,7 +55,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a raw q is kept", "protocol/authority/drive.js", "const next = { pos: a.pos, q: qNorm(a.q) ?? a.q }", "const next = { pos: a.pos, q: a.q }", ["D22"]],
   ["an edit's move is committed over", "protocol/authority/drive.js", "if (L.logged === undefined || loggedKey(st, host) === L.logged) return false;", "return false;", ["D23", "D24"]],
   ["a hull's own blocks makes it a ghost", "protocol/authority/drive.js", "if (!e || solidOff(e.c)) return null;", "if (!e || solidOff(e.c, \"hulls\")) return null;", ["D28"]],
-  ["CONTROL (no-op: must stay green)", "drive.js", "// shared/drive.js — a hull", "//  shared/drive.js — a hull", []],
+  ["CONTROL (no-op: must stay green)", "drive.js", "export const LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", "export const  LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/drive-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -94,7 +94,7 @@ function session({ hull = HULL, seats = true }: any = {}) {
   const call = (verb: string, args: any = {}, actor = "olive", ms = 1000) => { clock.advance(ms);
     try { return D.request(Wd(), actor, verb, args); } catch (e) { return { crashed: `${e?.constructor?.name}: ${e?.message}`.slice(0, 200) }; } };
   call("create-world", { title: name });
-  for (const who of ["vic", "pat"]) call("set", { id: "@world", component: `roles:${who}`, value: { role: "member" } });
+  for (const who of ["vic", "pat"]) call("set", { id: "@world", component: `roles:${who}`, value: { role: "basic" } });
   if (hull) call("create", { id: "hull", components: hull });
   if (seats) { call("create", { id: "helm", components: helm() });
     call("create", { id: "back", components: { transform: tf([0, 0.5, -1.5]), parent: { to: "hull" }, socket: { name: "back" }, station: { action: "sit" } } }); }
@@ -191,7 +191,7 @@ await C("D8", "a held lease commits every few seconds (why periodic): a long dri
   return [c.length >= 1 && c.every((e: any) => e.body?.why === "periodic") && posOf(s)[2] > 0 && c2.length === 1 && c2[0].body?.why === "periodic" && JSON.stringify(posOf(t)) === "[0,1,1.5]",
     { commits: c.map((e: any) => e.body), pos: posOf(s), c2: c2.map((e: any) => e.body), pos2: posOf(t) }]; });
 
-await C("D9", "the lock and station.who gate who may drive: a locked hull's steps are refused locked; a helm for builders refuses a member's use", () => {
+await C("D9", "the lock and station.who gate who may drive: a locked hull's steps are refused locked; a helm for builders refuses a basic-role participant's use", () => {
   const s = session(); s.board("vic"); s.call("set", { id: "hull", component: "lock", value: true });
   const locked = s.call("drive", { id: "hull", pos: [0, 1, 1], q: [0, 0, 0, 1] }, "vic");
   const t = session({ seats: false }); t.call("create", { id: "helm", components: helm("hull", { who: "builder" }) });

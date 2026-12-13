@@ -52,7 +52,7 @@
 // TRIAL: the effect document format is trial and expected to grow: additions are additive, and a breaking change ships
 // with a translator.
 //
-// Every number is bounded (EFFECT_LIMITS): a document runs on every visitor's machine, so its cost is checked at the door.
+// Every number is bounded (EFFECT_LIMITS): a document runs on everyone's machine, so its cost is checked at the door.
 import { sha256 } from './protocol/hash.js';
 import { isNum, isObj } from './protocol/is.js';
 
@@ -71,7 +71,6 @@ export const EFFECT_LIMITS = Object.freeze({
 });
 const L = EFFECT_LIMITS;
 
-// ---- the shape check ---------------------------------------------------------------------------------------------
 const isVec = (v) => Array.isArray(v) && v.length === 3 && v.every(isNum);
 const isRange = (v) => isNum(v) || (Array.isArray(v) && v.length === 2 && v.every(isNum) && v[0] <= v[1]);
 const range = (v, d) => (v === undefined ? d : isNum(v) ? [v, v] : [v[0], v[1]]);
@@ -91,7 +90,6 @@ const FLIPBOOK_FIELDS = ['h', 'v', 'speed', 'offset', 'loop'];
 const PARAM_FIELDS = ['type', 'default', 'min', 'max', 'values', 'help', 'to'];
 const BINDING_FIELDS = ['path', 'op', 'times', 'map', 'round'];
 const BINDING_PATH = /^emitters\.(\*|[0-3])\.[a-z]+\.[a-zA-Z]+$/;
-// names held for what the effect document is expected to grow; refused at upload, skipped by a reader
 export const RESERVED_EMITTER = Object.freeze({
   space: 'local | world: a world-space emitter, whose particles stay where they were born (smoke trailing a carried torch)',
   collision: 'particles that hit the world and bounce or die',
@@ -236,7 +234,6 @@ export function effectProblem(doc) {
   return null;
 }
 
-// ---- the reader: skip what this build doesn't know ---------------------------------------------------------------------
 const pick = (o, keys, at, skipped) => { const out = {}; for (const [k, x] of Object.entries(o)) { if (keys.includes(k)) out[k] = x; else skipped.push(`${at}${k}`); } return out; };
 /**
  * The document with every field, module, param field and binding this build doesn't know left out (their paths pushed
@@ -262,7 +259,6 @@ export function readableEffect(doc, skipped = []) {
   return effectProblem(out) ? null : out;
 }
 
-// ---- params: an instance's knobs written into a copy of the document ------------------------------------------------
 const clone = (x) => JSON.parse(JSON.stringify(x));
 /** A copy of the document with these params applied (values already checked against their declarations) and its `params` removed. */
 export function applyParams(doc, params = {}) {
@@ -302,7 +298,6 @@ export function paramShown(doc, name) {
   return v;
 }
 
-// ---- resolved: every module present, every default written (what particlesim.js runs) -------------------------------
 /** Godot's defaults where Godot has one (gravity −9.8 m/s², spread π/4 (Godot's 45°), lifetime 1 s), ours where the meaning is ours. */
 export function resolveEmitter(e) {
   const S = e.spawn ?? {}, sh = e.shape ?? {}, v = e.velocity ?? {}, f = e.forces ?? {}, r = e.rotation ?? {}, z = e.size ?? {}, c = e.color ?? {}, rd = e.render ?? {}, fb = rd.flipbook ?? {};
@@ -327,11 +322,6 @@ export function resolveEmitter(e) {
   };
 }
 
-// ---- the Essentials --------------------------------------------------------------------------------------------------
-// The nine effects the original toolkit's builder shipped, as documents, so every world that named one keeps its look.
-// builderEffect translates its table: a box launch (±spread across, up ± 0.2·spread), an ellipsoid area squashed to 0.6
-// in y, a fade in over the first 12% and out over the last 35%, linear grow×life, a white-hot → red flame ramp; drift,
-// swirl and flicker are its wobble, swirl and twinkle. Every one runs preprocessed by a full life.
 const BUILDER = {
   sparks: { count: 220, size: 0.06, lifetime: 0.9,  gravity: [0, -4.0, 0], area: 0.15, up: 2.2, spread: 1.6, color: 0xffd27f, blend: 'add',   grow: -0.8, wobble: 0,    opacity: 1,    twinkle: 0, reads: 'sparks' },
   embers: { count: 140, size: 0.05, lifetime: 2.6,  gravity: [0, 0.5, 0],  area: 0.4,  up: 0.7, spread: 0.5, color: 0xff7a30, blend: 'add',   grow: -0.5, wobble: 0.25, opacity: 1,    twinkle: 0.4, reads: 'embers' },
@@ -343,19 +333,18 @@ const BUILDER = {
   muzzle: { count: 48,  size: 0.45, lifetime: 0.22, gravity: [0, 0, 0],    area: 0.05, up: 0.2, spread: 2.4, color: 0xfff0c0, blend: 'add',   grow: -1.4, wobble: 0,    opacity: 1,    twinkle: 0, reads: 'a muzzle flash' },
   fire:   { count: 150, size: 0.5,  lifetime: 0.55, gravity: [0, 0.5, 0],  area: 0.10, up: 0.55, spread: 0.18, color: 0xffffff, blend: 'add',  grow: 0,    wobble: 0.15, opacity: 1,    twinkle: 0.25, flame: true, converge: 0.85, rotate: 0.35, reads: 'fire' },
 };
-// stars' area is 22 m, over the 8 m an author may write: the builder's own presets had no cap, and its document keeps it
 const r4 = (x) => Math.round(x * 1e4) / 1e4;
-const TAU4 = r4(2 * Math.PI);   // a full turn, as the document writes it
+const TAU4 = r4(2 * Math.PI);
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const FADE = (t) => Math.min(1, t / 0.12) * Math.min(1, (1 - t) / 0.35);
 const STOPS = [0, 0.06, 0.12, 0.2, 0.3, 0.4, 0.5, 0.65, 0.75, 0.85, 0.93, 1];
-function flameRgb(t) {   // the builder's colour-over-life: mix(white-hot, yellow, ss(0,.3)) → orange (ss(.3,.65)) → red tip (ss(.65,1))
+function flameRgb(t) {
   const mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
   let c = mix([1, 0.97, 0.88], [1, 0.78, 0.25], smooth(0, 0.3, t)); c = mix(c, [1, 0.42, 0.10], smooth(0.3, 0.65, t)); c = mix(c, [0.55, 0.12, 0.04], smooth(0.65, 1, t));
   return (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255);
 }
 function builderEffect(name, P) {
-  const growCurve = P.flame ? STOPS.map((t) => [t, r4(Math.sqrt(smooth(0, 0.12, t)) * (1 - t * 0.55) * Math.max(0, 1 + P.grow * t))])   // the builder grew a flame too
+  const growCurve = P.flame ? STOPS.map((t) => [t, r4(Math.sqrt(smooth(0, 0.12, t)) * (1 - t * 0.55) * Math.max(0, 1 + P.grow * t))])
     : P.grow === 0 ? null : P.grow > -1 ? [[0, 1], [1, r4(1 + P.grow)]] : [[0, 1], [r4(-1 / P.grow), 0], [1, 0]];
   const ramp = STOPS.map((t) => [t, P.flame ? flameRgb(t) : 0xffffff, r4(FADE(t))]);
   const e = {
@@ -374,11 +363,9 @@ function builderEffect(name, P) {
   };
   return { kind: EFFECT_KIND, v: 1, name, reads: P.reads, emitters: [e], params: LEGACY_PARAMS(P) };
 }
-// the knobs the first protocol's particles bag had, as params every Essential declares: an older value's count, size,
-// opacity, speed, lifetime, area, texture and quality read as these, with the builder's bounds
 function LEGACY_PARAMS() {
   return {
-    count: { type: 'number', min: 1, max: 600,   // part of every Essential's bytes (its address), so fixed even though EFFECT_LIMITS.amount is larger
+    count: { type: 'number', min: 1, max: 600,
       help: 'how many particles', to: [{ path: 'emitters.*.spawn.amount', round: true }] },
     size: { type: 'number', min: 0.005, max: 4, help: 'a particle\'s size (m)', to: [{ path: 'emitters.*.size.base' }] },
     opacity: { type: 'number', min: 0, max: 1, to: [{ path: 'emitters.*.color.alpha' }] },
@@ -395,9 +382,6 @@ export const derivedEffect = (name, over = {}) => (Object.hasOwn(BUILDER, name) 
 export const ESSENTIAL_NAMES = Object.freeze(Object.keys(ESSENTIALS));
 /** An Essential's content address: the same document stored in a world has this name. */
 export const effectAddress = (doc) => `sha256:${sha256(jcs(doc))}`;
-// Each Essential's content address. The door stores the NAME (an address stored before still reads, essentialNameOf), so
-// retuning ESSENTIALS.fire changes what a stored fire draws. Pinned as literals; test/shared/shape-render-test.ts PT2
-// holds each to its document's hash, so a retune turns that row red.
 export const ESSENTIAL_ADDRESSES = Object.freeze({
   sparks: 'eido:sha256/2263d1577683b9ed64f47b56a0e0e6ba12881bef0012f61ce25fae0099d7fab0',
   embers: 'eido:sha256/090b6f0f78e100c34db71a35168772297daa518960b36ef0bc6726ab1ca065ec',
@@ -407,10 +391,8 @@ export const ESSENTIAL_ADDRESSES = Object.freeze({
   magic: 'eido:sha256/0e413aa3b23d404a07d1d4736c9f23987e22cda1ab1b438df394712179dc384f',
   stars: 'eido:sha256/29d12840afa1437819259ba3026da37c083e10530e18c2d6b33708322386658f',
   muzzle: 'eido:sha256/aa2a6de4ec06157679bb1dd85219680f05bf661101297efbdf2f0a9ac5f90b84',
-  fire: 'eido:sha256/f7c0ed62fd9e23b4c179dbbf3e75103d26601bce2b47277a1bd0bee0ac5b8a94',   // its angles became radians
+  fire: 'eido:sha256/f7c0ed62fd9e23b4c179dbbf3e75103d26601bce2b47277a1bd0bee0ac5b8a94',
 });
-// An Essential's address from before a retune, read as that Essential's name (today's document, not the old one):
-// fire's degree-scale document, stored briefly before angles became radians.
 export const ESSENTIAL_FORMER_ADDRESSES = Object.freeze({
   fire: 'eido:sha256/1ca045801dca39db0ff6da4b5d7270836fecbd8578a25692a3d180829013132c',
 });
@@ -439,7 +421,6 @@ export function instanceOf(v) {
   if (!isObj(v)) return null;
   if (v.effect === undefined && v.preset !== undefined) {
     const params = {}; for (const k of LEGACY_PARAM_KEYS) if (v[k] !== undefined) params[k] = v[k];
-    // a later bag also had `scale`, the same meaning as the instance's
     return { effect: v.preset, ...(v.seed !== undefined ? { seed: v.seed } : {}), ...(v.origin !== undefined ? { at: v.origin } : {}), ...(typeof v.scale === 'number' ? { scale: v.scale } : {}), ...(Object.keys(params).length ? { params } : {}) };
   }
   const out = {}; for (const k of INSTANCE_FIELDS) if (v[k] !== undefined) out[k] = v[k];
@@ -500,7 +481,6 @@ export function resolveParticles(v, { entityId = '', lookup = () => null } = {})
     const stored = effectBlobName(inst.effect);
     return { ok: false, pending: !!stored, why: stored ? `effect ${inst.effect} isn't loaded (yet)` : `effect ${JSON.stringify(inst.effect ?? null)} isn't one this client knows (${ESSENTIAL_NAMES.join('/')}): it reads as an emitter but shows nothing` };
   }
-  // a stored document is read under the unknown-field policy (readableEffect); an Essential is this build's own, read as it is
   const readable = !isEssential(inst.effect); const skipped = [];
   const doc = readable ? readableEffect(raw, skipped) : raw;
   if (!doc) return { ok: false, why: `the effect: ${effectProblem(raw)}` };
@@ -517,7 +497,6 @@ export function resolveParticles(v, { entityId = '', lookup = () => null } = {})
   }
   const applied = applyParams(doc, params);
   const bad = effectProblem(applied);
-  // an Essential's own document may exceed what a writer may (stars' 22 m area); the authority bounds what's WRITTEN
   if (bad && !isEssential(inst.effect)) return { ok: false, why: `the effect, with its params: ${bad}` };
   const at = isVec(inst.at) ? inst.at.map((x) => Math.max(-8, Math.min(8, x))) : [0, 0, 0];
   if (isVec(inst.at) && inst.at.some((x) => Math.abs(x) > 8)) notes.push('at is bounded to ±8 m — place a far emitter on its own thing');

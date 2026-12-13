@@ -60,13 +60,13 @@ console.log("\na grid that fails, then arrives");
   await a.ground.buildTerrain(hm(2, ref(0xa1)));
   check("a heightmap whose grid failed is NOT committed: the last ground stands", ground() === 1 && builds === 1, `ground ${ground()}`);
   const whilePending = routeGrid();
-  check("pending grid does not invalidate a route grid on the still-standing ground", whilePending === beforePending);
+  check("pending grid does not invalidate a route grid on the still-standing ground", !!beforePending && whilePending === beforePending, `before ${typeof beforePending}`);
   check("...it is pending, and the shared readiness law agrees", !!a.ground.pendingTerrain && !shapeReady(shapeParams(hm(2, ref(0xa1)))));
   check("...and look says so", a.look().includes("has not loaded yet"));
   const arrived = await tryUntil("the grid arrives and its terrain commits", ticking(() => ground() === 10), { ms: 6000, step: 50 });
   check("once the grid comes, that terrain is built — on its grid, not noise", arrived && ground() === 10, `ground ${ground()}`);
   const afterCommit = routeGrid();
-  check("the committed grid invalidates the old-ground route grid", afterCommit !== whilePending);
+  check("the committed grid invalidates the old-ground route grid", !!afterCommit && afterCommit !== whilePending, `after ${typeof afterCommit}`);
   // a second build would come within a few ticks of the first: ticking for 300 ms with none IS the row
   await tryUntil("a second build of the same terrain (must not come)", ticking(() => builds > 2), { ms: 300, step: 50 });
   check("...exactly once", builds === 2 && !a.ground.pendingTerrain && !a.look().includes("has not loaded yet"), `builds ${builds}`);

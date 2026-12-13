@@ -1,10 +1,5 @@
-// grounddefs — the ground palette (defs/ground/_palette.json): validation, and the terrain/grass verb args a choice writes.
-//
-// Palette names are an authoring convenience only: a panel click writes concrete verb args, so the log never stores a
-// palette name and a restyled def can't rewrite logged meaning.
 import { isNum, isObj, isStr } from "./protocol/is.js";
 
-// panel labels, not def files — spaces allowed ("mojave desert"), still bounded
 const LABEL_RE = /^[a-z][a-z0-9 _-]{0,32}$/;
 
 /** Validate the ground palette sidecar (defs/ground/_palette.json).
@@ -42,9 +37,6 @@ export function validateGroundPalette(t) {
   return errs;
 }
 
-// ------------------------------------------------------------ the verb args a choice writes
-// One recipe shared by client/lib/edit/groundpanel.js and client/lib/edit/panels.js, so the two never write different args for the same pick.
-
 /** The choice the panel starts from when nothing is dialled yet (the names
  *  groundpanel always preferred, else each table's first entry). */
 export function paletteDefaults(pal) {
@@ -64,7 +56,7 @@ export function terrainArgs(pal, choice = {}, base = null) {
   const out = base ? JSON.parse(JSON.stringify(base)) : { seed: choice.seed ?? 7, size: 160, segments: 200, flatRadius: 16, layers: [{ repeat: 16 }] };
   if (choice.seed != null) out.seed = choice.seed;
   if (choice.shape != null && pal?.shapes?.[choice.shape] != null) out.amplitude = pal.shapes[choice.shape];
-  const color = choice.tint != null ? colorInt(pal?.tints?.[choice.tint]?.layer) : null;   // the palette says #rrggbb; a layer stores an int
+  const color = choice.tint != null ? colorInt(pal?.tints?.[choice.tint]?.layer) : null;
   if (color != null) out.layers = Array.isArray(out.layers) && out.layers.length ? out.layers.map((l, i) => (i ? l : { ...l, color })) : [{ color, repeat: 16 }];
   return out;
 }

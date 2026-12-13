@@ -1,6 +1,3 @@
-// A tool, not a gate test: a draw-call measurement over the asset library (docs/reference/DRAW-CALLS.md).
-// bun bench/draw-world-measure.ts — real asset loader + warm conductor + world
-// lifecycle on an OWNED scratch sequencer. Requires the usual asset library.
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
 import { PNG } from 'pngjs';
@@ -8,7 +5,6 @@ import { ownedWorld } from '../test/harness/probe-harness.mjs';
 import { qFromYaw } from '../shared/rot.js';
 import { helloOf } from '../shared/protocol/hello.js';
 
-// founded and owned by the driver's id (TRUST_NAMES), so its creates are admitted
 const world = await ownedWorld({ worlds: ['draw-probe'], owner: 'draw-driver', env: { ACT_RATE: '250', TRUST_NAMES: '1' } });
 let browser, ws;
 const errors = [];
@@ -19,7 +15,6 @@ try {
     ws.onmessage = (e) => { const m=JSON.parse(e.data); if(m.type==='snapshot') resolve(m); if(m.type==='error') reject(Error(m.error)); };
     ws.onerror = reject;
   });
-  // the request/reply path: {type:'request', id, verb, args} → {type:'reply', id, reply}
   let reqSeq = 0;
   const request = (verb, args) => new Promise((resolve, reject) => {
     const rid = ++reqSeq;
@@ -33,7 +28,6 @@ try {
     ws.addEventListener('message',on);
     ws.send(JSON.stringify({type:'request',id:rid,verb,args}));
   });
-  // the authority mints ids: each crate is created under a placeholder and known by the id its reply names
   const crate = [];
   for(let i=0;i<32;i++) {
     const r = await request('create',{id:`$crate-${i}`, model:'eidoverse/assets/models/crate_large_blue.glb',
@@ -63,7 +57,6 @@ try {
     const {renderWorld} = await import('/lib/render/render.js');
     const {setSystemEnabled,frameDebug} = await import('/lib/render/frameloop.js');
     for(const system of frameDebug()) setSystemEnabled(system.name,false);
-    // Toggle directly without disposing warm pools for the A/B receipt.
     if(enabled) renderWorld();
     else EW.renderer.render(EW.scene,EW.camera);
     EW.renderer.info.reset();
@@ -94,7 +87,6 @@ try {
   }
   if(after.draws>=before.draws*0.75 || result.over2Fraction>0.001 || result.meanChannelError>0.05
     || !after.parity.ok) throw Error('real-world draw/pixel/fold check failed');
-  // Fold-driven transform, mount, remove and replay still address ORIGINALS.
   await request('set',{id:crate[0],component:'transform',value:{pos:[4,1,4],q:qFromYaw(1.2),scale:[1,1,1]}});
   await request('batch',{requests:[{verb:'set',args:{id:crate[1],component:'parent',value:{to:crate[0]}}},
     {verb:'set',args:{id:crate[1],component:'transform',value:{pos:[0,1,0],q:[0,0,0,1],scale:[1,1,1]}}}]});

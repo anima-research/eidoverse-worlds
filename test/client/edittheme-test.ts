@@ -3,7 +3,7 @@
 //   bun test/client/edittheme-test.ts
 //
 // What this binds, all headless (a recording 2D context; three's non-GPU build via the core stub):
-//   A. ONE source of tokens: the `--e-*` block in client/index.html equals client/lib/edit/theme.js,
+//   A. one set of tokens, kept twice: the `--e-*` block in client/index.html equals client/lib/edit/theme.js,
 //      key for key — change one without the other and this goes red.
 //   B. The VR painter (edit/fieldpanels.js renderCanvas, theme 'edit' → edit/paint.js) keeps the VR floor:
 //      every hit target >= 34 canvas px tall; no line < 2 px (stroke width after the transform, and
@@ -67,7 +67,7 @@ const S = suite("edittheme");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 const PICTO = /\p{Extended_Pictographic}/u;
 
-console.log("\nA. one source of tokens (index.html's --e-* block ≡ edit/theme.js):");
+console.log("\nA. one set of tokens, kept twice (index.html's --e-* block ≡ edit/theme.js):");
 {
   const html = readFileSync(here("../../client/index.html"), "utf8");
   const m = /body\.edit-workspace,\s*\.frame\.edit\s*\{([^}]*)\}/.exec(html);
@@ -139,6 +139,17 @@ const E = paint("edit");
   check("…and the driven field paints its ~ and an amber edge", E.rec.texts.some((t) => t.s === "~" && t.color?.toLowerCase() === EDIT.driven.toLowerCase()) && (E.rec.strokeColors ?? []).some((c) => c.toLowerCase() === EDIT.drivenEdge.toLowerCase()));
   const tiles = E.regions.filter((r: any) => r.action === "stool");
   check("tiles: one full-height target per option, side by side", tiles.length === 3 && tiles.every((r: any) => r.h >= EDIT_VR.minHit) && new Set(tiles.map((r: any) => r.y)).size === 1, JSON.stringify(tiles));
+}
+
+// G3-032: an enum option wider than the panel fits it (its label truncates), never overruns the quad
+{
+  REC = { texts: [], strokes: [], hairlines: [] };
+  const c = document.createElement("canvas");
+  const long = "a very long option name that is wider than the whole panel can ever hold on one line";
+  const regions = renderCanvas(c, [{ t: "enum", k: "wide", label: "mode", value: "a", options: [{ v: "a", label: "a" }, { v: "long", label: long }] }] as any, { width: 522, title: "inspector", theme: "edit" });
+  const pills = regions.filter((r: any) => r.action === "wide");
+  check("G3-032 an enum option wider than the panel stays inside it", pills.length === 2 && pills.every((r: any) => r.x >= 0 && r.x + r.w <= c.width), JSON.stringify({ width: c.width, pills }));
+  check("G3-032 …its label is truncated to fit, not painted whole", !REC.texts.some((t) => t.s === long) && REC.texts.some((t) => t.s.endsWith("…")), JSON.stringify(REC.texts.map((t) => t.s).filter((x) => x.length > 20)));
 }
 
 console.log("\nC. the same dispatch as the legacy painter:");

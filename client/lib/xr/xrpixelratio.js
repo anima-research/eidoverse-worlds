@@ -10,8 +10,6 @@ export function guardPixelRatioInXR(renderer) {
   let deferred = null;
   renderer.setPixelRatio = function setPixelRatio(value = 1) {
     if (renderer.xr?.isPresenting) {
-      // writing the value already in force (XR's pinned 1) is the end of a save/change/restore (grassdiag.js) and
-      // clears the request; a genuine request for exactly that value is lost too, until the caller asks again
       deferred = value === renderer.getPixelRatio() ? null : value;
       return;
     }

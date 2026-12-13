@@ -106,7 +106,10 @@ console.log("\none program, read twice (position per vertex; everything else per
   check("P5c the refusal points at the line that assigns position", (() => { const r = compileShader("color = baseColor;\nfloat k = baseRoughness;\nposition.y += k;"); return !r.ok && r.error.line === 3; })());
   check("P7 a line that moves position reads what earlier lines assigned, an output included (normal = -normal; position += normal)", near(run(ok("normal = -normal; position += normal;"), BASE).position, [1, 1, 3])
     && near(run(ok("color = vec3(time * 0.1); position += color;"), BASE).position, [2, 3, 4]) && /per pixel/.test(shaderProblem("position += color;") ?? ""));
-  check("P6 only what an output reaches is kept (the other reading's work is dropped)", !ok("position += normal; color = baseColor;").nodes.some((n: any, i: number, all: any[]) => n.op === "input" && n.name === "normal" && !all.some((m: any) => m.args.includes(i))));
+  const reached = (g: any) => { const seen = new Set<number>(); const go = (i: number) => { if (!seen.has(i)) { seen.add(i); for (const a of g.nodes[i].args) go(a); } };
+    for (const i of Object.values<number>(g.outputs)) go(i); if (g.discard != null) go(g.discard); return seen.size; };
+  const p6 = ok("position += normal; float unused = normal.x * 3.0; color = baseColor;");
+  check("P6 only what an output reaches is kept (the other reading's work is dropped)", reached(p6) === p6.nodes.length, `${reached(p6)} of ${p6.nodes.length} nodes reached`);
 }
 
 console.log("\ntypes: what is spread, what is refused, in words that say where:");

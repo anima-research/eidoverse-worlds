@@ -61,7 +61,11 @@ const world = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
     // finds none of the kind asked for serving.
     const renderer = u.searchParams.get("renderer"), follow = u.searchParams.get("follow");
     lastSnapBudget = u.searchParams.get("budget");
-    if (follow === "hang") return new Promise<Response>(() => {});   // a server that never answers
+    if (follow === "hang") {
+      snapTries.set("hang", (snapTries.get("hang") ?? 0) + 1);
+      req.signal.addEventListener("abort", () => snapTries.set("hang-aborted", (snapTries.get("hang-aborted") ?? 0) + 1));
+      return new Promise<Response>(() => {});
+    }
     // "<answer>-<n>": refuse n times with that answer, then serve a picture (the retry checks below). Like the real
     // server, the passing refusals carry Retry-After; a proxy's 502 does not.
     const later = /^(loading|busy|busy60|slow|proxied)-(\d+)$/.exec(follow ?? "");
@@ -258,15 +262,23 @@ try {
   }
   {
     // a server that takes the request and never answers: the backstop ends the call, and says what happened
-    const t0 = Date.now(); const r = await screenshotTool({ ...agent, name: "hang" }, "first", undefined, "auto", {}, { budgetMs: 1_000, noAnswerGraceMs: 500 });
+    const backstops: number[] = [], realTimeout = AbortSignal.timeout, realNow = Date.now, frozen = realNow(); let fired = 0;
+    Date.now = () => frozen + fired;
+    AbortSignal.timeout = (ms: number) => { backstops.push(ms); const s = realTimeout.call(AbortSignal, ms); s.addEventListener("abort", () => { fired = ms; }); return s; };
+    const r = await screenshotTool({ ...agent, name: "hang" }, "first", undefined, "auto", {}, { budgetMs: 1_000, noAnswerGraceMs: 500 }).finally(() => { AbortSignal.timeout = realTimeout; Date.now = realNow; });
+    const waited = Number(/gave no answer in (\d+) s;/.exec(said(r))?.[1]);
     check("a server that never answers is reported as giving no answer (it may still be taking the picture), not as unreachable",
-      r.isError === true && /^screenshot: the world server gave no answer in 2 s; it may still be taking the picture, so try again in a few seconds$/.test(said(r)) && Date.now() - t0 < 3000, `${said(r)} ${Date.now() - t0}ms`);
+      r.isError === true && /^screenshot: the world server gave no answer in \d+ s; it may still be taking the picture, so try again in a few seconds$/.test(said(r)) && waited === 2, said(r));
+    await tryUntil("the server sees the call give up", () => snapTries.get("hang-aborted") === 1, { ms: 3000 });
+    check("…the call asked once and gave up after its budget plus the grace (1.5 s), closing the request it sent",
+      snapTries.get("hang") === 1 && JSON.stringify(backstops) === "[1500]" && snapTries.get("hang-aborted") === 1,
+      `asked ${snapTries.get("hang")}, backstops ${JSON.stringify(backstops)}, aborted ${snapTries.get("hang-aborted")}`);
   }
   const worldsDown = said(await call("worlds"));
   check("worlds names the server's status", /^worlds: the world server answered 500, so the list isn't known/.test(worldsDown), worldsDown);
   const notGeometry = said(await call("measure", { id: "x" }));
-  check("measure says the server's answer wasn't geometry, with its status",
-    notGeometry === "measure: the world server answered 200 with something that isn't geometry, so nothing was measured", notGeometry);
+  check("measure says the server's answer wasn't JSON, with its status",
+    notGeometry === "measure: server returned 200 with invalid JSON", notGeometry);
   const geomError = said(await call("measure", { id: "err" }));
   check("measure gives the server's status and its error, with no quotes nested in ours",
     geomError === `measure: the world server answered 404 (no entity "err" in w), so nothing was measured`, geomError);
@@ -622,6 +634,13 @@ try {
   check("...and someone else's says only that nothing was read",
     perched.error === "nothing of perch's body was read, since their seat can't be placed: unknown id (not a thing, and not mounted)", perched.error);
   rider.close();
+  { const fake = Bun.serve({ port: 0, fetch: (req, s) => (s.upgrade(req) ? undefined : new Response("ws only", { status: 400 })),
+      websocket: { message(ws) { ws.send(JSON.stringify({ type: "warned", by: "fern", reason: "mind the language" })); } } });
+    const moss: any = new WorldAgent({ url: `ws://127.0.0.1:${fake.port}/ws`, name: "moss", world: "w" });
+    moss.connect().catch(() => {});
+    const warned = await tryUntil("the warning reaches the inbox", () => moss.inbox.some((i: any) => `${i.who} ${i.text}` === "fern warned you: mind the language"), { ms: 3000 });
+    moss.close(); fake.stop(true);
+    check("a moderator's warning reaches an agent's inbox, by whom and why", !!warned, JSON.stringify(moss.inbox)); }
 
   console.log("\nREACH");
   check("reach with no target shows the forms",
@@ -728,20 +747,24 @@ try {
   const snapshot = (extra: Record<string, unknown> = {}) => JSON.stringify({ type: "snapshot", state: null, entries: [], present: [],
     dialect: "eidoverse-log", v: 4, state: wireState(emptyState()), seq: 0, world: "w", ...extra });
   const joins = new Map<string, number>();
+  const heldSockets = new Map<string, any>();
   const answers: Record<string, (ws: any, n: number) => void> = {
-    kicked: (ws) => { ws.send(snapshot()); setTimeout(() => ws.close(4006, "kicked"), 200); },
+    kicked: (ws) => { ws.send(snapshot()); heldSockets.set("kicked", ws); },
     denied: (ws) => ws.close(4005, "refused"),
-    "taken-over": (ws) => { ws.send(snapshot()); setTimeout(() => ws.close(4002, "session takeover"), 200); },
+    "taken-over": (ws) => { ws.send(snapshot()); heldSockets.set("taken-over", ws); },
     // a refusal's close says whether it is final (agent.ts onclose: a 4005 that isn't "full" is)
     "refused-silently": (ws) => { ws.send(JSON.stringify({ type: "error" })); ws.close(4005, "refused"); },
     "refused-blank": (ws) => { ws.send(JSON.stringify({ type: "error", error: "" })); ws.close(4005, "refused"); },
     "refused-in-words": (ws) => { ws.send(JSON.stringify({ type: "error", error: "you are banned from this world." })); ws.close(4005, "refused"); },
-    late: (ws) => setTimeout(() => ws.send(snapshot()), 9000),
-    dropped: (ws, n) => {
-      if (n > 1) { setTimeout(() => ws.send(snapshot()), 9000); return; }
-      ws.send(snapshot()); setTimeout(() => ws.close(1001, "restarting"), 300);
-    },
+    late: (ws) => heldSockets.set("late", ws),
+    dropped: (ws, n) => { if (n === 1) ws.send(snapshot()); heldSockets.set("dropped", ws); },
     grounded: (ws) => ws.send(snapshot({ yourRights: { role: "builder", fly: false } })),
+    // a ban refused before the join (no until): its words, then moderation's close (G2-058)
+    "banned-at-join": (ws) => { ws.send(JSON.stringify({ type: "error", error: "you are banned from this world." })); ws.close(4006, "banned"); },
+    // a moderator's warning, after the join (G3-070)
+    warned: (ws) => { ws.send(snapshot()); setTimeout(() => ws.send(JSON.stringify({ type: "warned", by: "Mod", reason: "mind the language" })), 100); },
+    "warned-blank": (ws) => { ws.send(snapshot()); setTimeout(() => ws.send(JSON.stringify({ type: "warned", by: "Mod", reason: "" })), 100); },
+    full: (ws) => ws.close(4005, "full"),
   };
   const wsWorld = Bun.serve({
     hostname: "127.0.0.1", port: 0,
@@ -759,9 +782,12 @@ try {
   const wsUrl = `ws://127.0.0.1:${wsWorld.port}/ws`;
   const body = (name: string) => { const a: any = new WorldAgent({ name, world: "w", url: wsUrl }); bodies.push(a); return a; };
   const outcome = (p: Promise<unknown>) => p.then(() => "joined", (e: Error) => e.message);
-  // The two slow ones start first and are checked last.
+  // The two that wait out a join's timeout start first and are checked last.
   const late = body("late"), dropped = body("dropped");
   const lateJoin = outcome(late.connect());
+  dropped.redial.next = () => 50;
+  const dropConnect = dropped.connect.bind(dropped); let rejoin: Promise<string> | null = null;
+  dropped.connect = () => { const p = dropConnect(); if (joins.get("dropped")) rejoin = outcome(p); return p; };
   const droppedJoin = outcome(dropped.connect());
   for (const [name, want] of [
     ["refused-silently", "the world refused the join without giving a reason"],
@@ -772,8 +798,37 @@ try {
     const got = await outcome(a.connect());
     check(`a join the world refuses says so, in its words if it gave any (${name})`, got === want && a.closed === true, got);
   }
+  {
+    // G2-058: a 4006 close before the join answers the join with moderation's words at once, not at the 8 s timer
+    const t0 = Date.now(), a = body("banned-at-join");
+    const got = await outcome(a.connect()), took = Date.now() - t0;
+    check("a join refused by moderation (4006, no until) is answered at once, in the world's words (G2-058)",
+      got === "the world refused the join: you are banned from this world" && took < 3000 && a.closed === true, `${got} after ${took} ms, closed ${a.closed}`);
+  }
+  {
+    // G3-070: a moderator's warning reaches the agent: in the inbox, for its next look
+    const a = body("warned");
+    await outcome(a.connect());
+    const w = await tryUntil("the warning lands in the inbox", () => a.inbox.find((m: any) => /warned you/.test(m.text ?? "")), { ms: 3000 }).catch(() => null);
+    check("a moderator's warning lands in the agent's inbox, saying who warned it and why (G3-070)",
+      `* ${w?.who} ${w?.text}` === "* Mod warned you: mind the language", JSON.stringify(w ?? a.inbox));
+    const b = body("warned-blank");
+    await outcome(b.connect());
+    const wb = await tryUntil("the blank warning lands in the inbox", () => b.inbox.find((m: any) => /warned you/.test(m.text ?? "")), { ms: 3000 }).catch(() => null);
+    check("...and one given no reason says only that it warned you", `* ${wb?.who} ${wb?.text}` === "* Mod warned you", JSON.stringify(wb ?? b.inbox));
+  }
+  {
+    // G2-057: a full world's rejection keeps the world's words apart from the body's own "trying again" clause, so a door
+    // that closes the body on it (travel) can say the words without promising a wait it is ending
+    const a = body("full");
+    const err: any = await a.connect().then(() => null, (e: unknown) => e);
+    a.close();
+    check("a full world's rejection says the body tries again while kept, and carries the world's words alone (G2-057)",
+      /trying again by itself while this body is kept open/.test(err?.message ?? "") && err?.refusal === "the world is full", `${err?.message} / refusal ${JSON.stringify(err?.refusal)}`);
+  }
   const kicked = body("kicked");
   const kickedJoin = await outcome(kicked.connect());
+  heldSockets.get("kicked").close(4006, "kicked");
   await tryUntil("the kicked body has closed", () => kicked.closed, { ms: 3000 });
   const afterKick = thrown(send(kicked));
   check("a body the world removes (4006) has ended for good, and calling again won't help",
@@ -785,12 +840,12 @@ try {
   check("a body whose join the world refuses (4005) has ended for good too",
     denied.closed === true && /has ended for good .* calling again won't change that$/.test(afterDenial), afterDenial);
   const taken = body("taken-over");
-  taken.redial.next = () => 50;   // a dial again, were there one, comes at once
+  let redials = 0; taken.redial.next = () => { redials++; return 50; };
   const takenJoin = await outcome(taken.connect());
+  heldSockets.get("taken-over").close(4002, "session takeover");
   await tryUntil("the taken-over body has closed", () => taken.closed, { ms: 3000 });
-  await tryUntil("the taken-over body dials again", () => joins.get("taken-over")! > 1, { ms: 1000 });
   check("a body a newer session of its identity takes over (4002) stays down: it doesn't dial again and take that one over",
-    takenJoin === "joined" && taken.closed === true && joins.get("taken-over") === 1, `${takenJoin}, closed ${taken.closed}, joins ${joins.get("taken-over")}`);
+    takenJoin === "joined" && taken.closed === true && redials === 0 && joins.get("taken-over") === 1, `${takenJoin}, closed ${taken.closed}, redials ${redials}, joins ${joins.get("taken-over")}`);
   const grounded = winged(body("grounded"));
   await grounded.takeOff();
   const groundedJoin = await outcome(grounded.connect());
@@ -798,16 +853,21 @@ try {
   check("rights withdrawn in a snapshot read as the world's act",
     groundedJoin === "joined" && `* ${groundedNotice?.who} ${groundedNotice?.text}`.startsWith("* world withdrew your flight while you were aloft"), `${groundedJoin} / ${JSON.stringify(groundedNotice)}`);
   check("a join the world answers is a join", await droppedJoin === "joined");
+  heldSockets.get("dropped").close(1001, "restarting");
   await tryUntil("the dropped body has left the world", () => !dropped.joined, { ms: 3000 });
   const reconnecting = thrown(send(dropped));
   check("a body whose connection dropped says it's reconnecting",
     /^this body is reconnecting to the world, so nothing was sent; it rejoins on its own once the world answers/.test(reconnecting), reconnecting);
   const lateOutcome = await lateJoin;
   check("a join the world doesn't answer within 8 seconds says so", lateOutcome === "the world didn't answer the join within 8 seconds", lateOutcome);
+  heldSockets.get("late").send(snapshot());
   check("...and the world's late answer still joins the body", !!(await tryUntil("the late answer joins the body", () => late.joined, { ms: 4000 })));
+  await tryUntil("the dropped body dials again", () => rejoin !== null, { ms: 3000 });
+  const rejoinOutcome = await rejoin;
+  heldSockets.get("dropped").send(snapshot());
   check("a reconnecting body rejoins on its own once the world answers, though its own join timed out first",
-    !!(await tryUntil("the dropped body rejoins on its own", () => dropped.joined, { ms: 6000 })) && joins.get("dropped") === 2 && thrown(send(dropped)) === "",
-    `joined ${dropped.joined}, joins ${joins.get("dropped")}`);
+    rejoinOutcome === "the world didn't answer the join within 8 seconds" && !!(await tryUntil("the dropped body rejoins on its own", () => dropped.joined, { ms: 4000 })) && joins.get("dropped") === 2 && thrown(send(dropped)) === "",
+    `rejoin ${rejoinOutcome}, joined ${dropped.joined}, joins ${joins.get("dropped")}`);
   for (const a of bodies) a.close();
   wsWorld.stop(true);
 } finally {

@@ -1,8 +1,3 @@
-// stylepanel — live token editing.
-// Four swatches drive the token sheet directly: if any hex is hiding
-// outside :root, the picker exposes it by NOT restyling that element.
-// Persisted per-browser; "reset" returns to the sheet's own values.
-
 import { makeSection } from './ui.js';
 import { bus } from '../base.js';
 import { checkRow } from '../edit/rows.js';
@@ -31,7 +26,6 @@ function save(o) { try { localStorage.setItem(LS, JSON.stringify(o)); } catch {}
 
 export function applyStyleTokens() {
   const o = load();
-  // one-time migration: /panels used to keep its own key
   try {
     const old = parseFloat(localStorage.getItem('ew-panel-a'));
     if (old >= 0.3 && old <= 1 && o['--panel-a'] == null) { o['--panel-a'] = String(old); save(o); }
@@ -41,16 +35,13 @@ export function applyStyleTokens() {
   bus.emit('style', { key: '*', value: null });
 }
 
-// --panel-a: the sheet's value unless a person dialed it (stored with the tokens)
 export const panelAlpha = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-a'));
 export function setPanelAlpha(v) {
   rootStyle().setProperty('--panel-a', String(v));
   const o = load(); o['--panel-a'] = String(v); save(o);
-  bus.emit('style', { key: '--panel-a', value: String(v) });   // as every style setter: the dials and token-baked sprites follow
+  bus.emit('style', { key: '--panel-a', value: String(v) });
 }
 
-// --xr-panel-a: the VR quads' panel alpha (domquad.js reads it; 1 = opaque). Separate from --panel-a on purpose:
-// desktop glass tints a live viewport, a quad has none.
 const XR_PANEL_A_RANGE = [0.6, 1];
 const xrPanelAlphaToken = () => {
   const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xr-panel-a'));
@@ -61,10 +52,9 @@ export function setXrPanelAlpha(v) {
   if (!Number.isFinite(n)) return;
   rootStyle().setProperty('--xr-panel-a', String(n));
   const o = load(); o['--xr-panel-a'] = String(n); save(o);
-  bus.emit('style', { key: '--xr-panel-a', value: String(n) });   // the VR quads re-raster and pick their pass on this
+  bus.emit('style', { key: '--xr-panel-a', value: String(n) });
 }
 
-// the opacity dials follow the token whoever sets it (a command, a reset, code). One listener, the newest panel's repaint.
 let repaintDials = null;
 bus.on('style', (e) => { if (e?.key === '--xr-panel-a' || e?.key === '--panel-a' || e?.key === '*') repaintDials?.(); });
 
@@ -84,11 +74,10 @@ export function initStylePanel() {
       const sw = document.createElement('input');
       sw.type = 'color';
       sw.value = currentHex(f);
-      // no inline styling: input[type=color] is the house swatch (outlined, so 'panel' stays visible on the panel)
       sw.oninput = () => {
         const v = f.kind === 'rgbTriplet' ? hexToTriplet(sw.value) : sw.value;
         rootStyle().setProperty(f.key, v);
-        bus.emit('style', { key: f.key, value: v });   // sprites baked from tokens (nameplates, pills) repaint on this
+        bus.emit('style', { key: f.key, value: v });
         const o = load(); o[f.key] = v; save(o);
       };
       const name = document.createElement('span');
@@ -96,7 +85,6 @@ export function initStylePanel() {
       row.append(sw, name);
       body.appendChild(row);
     }
-    // panel visibility: two dials, desktop (--panel-a) and VR (--xr-panel-a), because they are different glass
     const dial = (label, title, min, max, get, set) => {
       const row = document.createElement('label');
       row.className = 'row'; row.title = title;
@@ -118,7 +106,6 @@ export function initStylePanel() {
       ...XR_PANEL_A_RANGE, xrPanelAlphaToken, setXrPanelAlpha);
     repaintDials = () => { vis.repaint(); xrVis.repaint(); };
 
-    // always show names: every name in range, through walls (namereveal.js); the N hold does it for a glance. Off by default.
     const names = checkRow('always show names', () => alwaysNames(), (on) => setAlwaysNames(!!on));
     names.id = 'style-always-names';
     names.title = 'every name within range shows, through walls, all the time — what holding N does for a moment';
@@ -132,13 +119,10 @@ export function initStylePanel() {
       rootStyle().removeProperty('--panel-a');
       rootStyle().removeProperty('--xr-panel-a');
       save({});
-      // repaint swatches + both opacity sliders from the sheet's own values
       const inputs = reset.parentElement.querySelectorAll('input[type=color]');
       FIELDS.forEach((f, i) => { inputs[i].value = currentHex(f); });
       vis.repaint(); xrVis.repaint();
-      bus.emit('style', { key: '*', value: null });   // the VR quads re-raster at the sheet's values
-      // ui.js's 200 ms sweep repaints the --p fill; dispatching input here would
-      // re-save the default into the just-emptied store
+      bus.emit('style', { key: '*', value: null });
     };
     body.appendChild(reset);
   }, { id: 'style', host: 'settings' });

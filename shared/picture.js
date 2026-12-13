@@ -1,15 +1,3 @@
-// picture — what a `picture` component MEANS, shared by the browser host (client/lib/realize/pictures.js) and the mcpl agent.
-//
-//   picture {src, width?, description?, lit?}   (a quad of its own, facing +Z on the thing's origin)
-//
-// A standalone image: its own quad, `width` metres wide, height from the image's aspect. A texture on a NAMED node of a
-// model is the `material` component's (shared/material.js).
-//
-// SOURCES: an https link (shared/mediasrc.js decides whose browser may fetch it), or a library-relative path under one
-// of PICTURE_DIRS, served by the server's /library/ route (`store/images/` holds uploads via `POST /upload?as=image`).
-//
-// DESCRIPTION: the author's ≤200-char `description` is what look() carries for text-tier readers. Nothing about pixels is claimed.
-
 import { mediaTier } from './mediasrc.js';
 import { graphemes, graphemeList, quoted } from './text.js';
 
@@ -20,7 +8,6 @@ const IMAGE_EXT = /\.(png|jpe?g|webp)$/i;
 export const PICTURE_DESCRIPTION_MAX = 200;
 export const PICTURE_MAX_WIDTH = 20;
 export const PICTURE_DEFAULTS = Object.freeze({ lit: 'scene', width: 1 });
-/** The description field's tooltip, in plain words. */
 export const DESCRIPTION_HINT = 'Describes this in words, for people who can\'t see it and for agents';
 export const PICTURE_LIT = Object.freeze({ scene: 'lit by the scene', self: 'self-lit (a screen)' });
 const KNOWN_KEYS = new Set(['src', 'width', 'description', 'lit']);

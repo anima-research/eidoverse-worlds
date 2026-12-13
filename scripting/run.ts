@@ -3,12 +3,16 @@
 //     --use '{"action":"ring","by":"you"}' --say '{"text":"hi","by":"you"}' --enter you --tick 2 --people '[{"id":"you","d":1.5}]'
 // Events run in the order given; each one's writes land before the next (state carries, as in a world). Prints writes,
 // says, uses, body effects and the console. Scope, rights, consent and budgets are the authority's: not checked here.
-import { SANDBOX } from "../shared/protocol/sandbox.js";
+import { SANDBOX, waitReady } from "../shared/protocol/sandbox.js";
 import { cowState, applyCow } from "../shared/protocol/fold.js";
 import { seedOf } from "../shared/protocol/scriptrules.js";
 
 type Ev = { on: string; [k: string]: unknown };
 type Person = { id: string; d: number };
+// an event waits at most this long for a sandbox process to load QuickJS. That takes milliseconds on an idle machine and
+// seconds on a busy one. After this, the event runs anyway and fails with "unavailable: no sandbox process is ready", and
+// later events don't wait again (a process that dies as it starts would otherwise cost this much on every event)
+const READY_MS = 30_000;
 export type Opts = { self?: string; knobs?: Record<string, unknown>; events: Ev[]; people?: Person[]; now?: number; print?: (line: string) => void };
 
 /** Run `text` for each event in turn; returns what it wrote, said and used, its console, its failures and the end state. */
@@ -17,10 +21,13 @@ export function runEvents(text: string, o: Opts) {
   let st: any = { entities: { [self]: { born: 0, c: {} }, "@world": { born: 0, c: {} } }, diagnostics: [] };
   const people = o.people ?? [{ id: "you", d: 1 }];
   const out = { writes: [] as any[], says: [] as string[], uses: [] as any[], bodies: [] as any[], console: [] as string[], failed: [] as any[], state: {} as any };
-  let now = o.now ?? Date.UTC(2026, 0, 1);
+  let now = o.now ?? Date.UTC(2026, 0, 1), wait = true;
   o.events.forEach((ev, i) => {
     now += ev.on === "tick" ? 60000 : 1000;
     print(`→ ${JSON.stringify(ev)}`);
+    // this runner is a tool, so it can wait for a sandbox process to start. A world's server can't wait that long, so after
+    // 300 ms it refuses the event
+    if (wait && !waitReady(READY_MS)) { wait = false; print("  No sandbox process started within 30 s. The rest of the events run without waiting for one."); }
     const r = SANDBOX.run({ text, self, key, event: ev, knobs: o.knobs ?? {}, now, seed: seedOf("local", i, `${self}/${key}`), st,
       near: (rr: number) => people.filter((p) => p.d <= rr), count: () => people.length, name: (id: string) => id });
     for (const l of r.logs ?? []) { out.console.push(l); print(`  console ${l}`); }

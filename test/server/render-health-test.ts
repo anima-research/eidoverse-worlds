@@ -6,7 +6,7 @@
 // Here a fake page answers them. Every outcome is pinned, along with the two ways the watchdog was
 // fooled before: a probe that read fps off #hud (it read 0 on a healthy client, which was killed
 // every two minutes), and a lite client, which has no EW but can still hand back a frame's worth of
-// bytes from capture.js (seen live on the roamers, 2026-10-24). test/client/roaming-renderer-check.ts runs
+// bytes from capture.js (seen live on the roamers, 2026-10-24). test/labs/roaming-renderer.lab.ts runs
 // the same check over real devtools against a real renderer page.
 
 import { judge, tally, PROBES, TIMEOUT, type Evaluate } from "../../deploy/render-health.ts";

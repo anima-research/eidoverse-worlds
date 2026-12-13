@@ -1,15 +1,9 @@
-// socketedit — seat-anchor authoring. Sockets are child entities of their host, shown in build mode as gold gizmos:
-// click to select, drag to refine, Q/E to face, Del to remove. Each commit is one write to the socket child.
-//
-// build.js stays the gesture ROUTER (one pointer, one key ladder) and hands seat gestures here; the build.js exports
-// this needs are called at gesture time only, so the import cycle is safe.
-
 import * as OP from '../../../shared/requests.js';
 import { sendOps } from './writes.js';
 import { THREE, camera } from '../core.js';
 import { bus } from '../base.js';
 import { modelName } from '../assets.js';
-import { entities, metaOf, bags, bagOf, parentIdOf, childrenOf, findPart } from '../world.js';
+import { entities, metaOf, bags, bagOf, parentIdOf, childrenOf, findPart, objectNameOf } from '../world.js';
 import { socketsUnder } from '../../../shared/sockbody.js';
 import { motionNode } from '../../../shared/protocol/names.js';
 import { mouse } from '../player/controller.js';
@@ -23,10 +17,10 @@ import { qMul, qFromYaw, qNorm } from '../../../shared/rot.js';
 
 const raycaster = new THREE.Raycaster();
 
-const seatGizmos = new Map();   // socket child id -> { host, slot, g: the gizmo (a child of the host's root) }
-let seatSel = null;             // { id: host, sock: socket child id, slot: its name } — the anchor under edit
-let seatDrag = null;            // { armed, startX, startY, pending } drag state
-let seatArm = null;             // entity id waiting for a placement click
+const seatGizmos = new Map();
+let seatSel = null;
+let seatDrag = null;
+let seatArm = null;
 
 export const socketArmed = () => seatArm !== null;
 export const socketSelected = () => seatSel !== null;
@@ -37,9 +31,8 @@ function makeSeatGizmo() {
   const seat = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), mat);
   const nose = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 6), mat);
   nose.position.set(0, 0, 0.16);
-  nose.rotation.x = Math.PI / 2;              // the arrow is the sit-facing
+  nose.rotation.x = Math.PI / 2;
   g.add(seat, nose);
-  // picking is ray-to-point (pickSeat): these meshes must not catch the placement/selection rays
   g.traverse((o) => { o.raycast = () => {}; o.renderOrder = 9; o.userData.noCamCollide = true; });
   return g;
 }
@@ -55,10 +48,10 @@ export function refreshSocketGizmos() {
     const root = entities.get(id);
     if (!root) continue;
     for (const x of socketsOf(id)) {
-      const t = bagOf(x.id)?.transform ?? {};   // local to the host
+      const t = bagOf(x.id)?.transform ?? {};
       const g = makeSeatGizmo();
       g.position.set(...(Array.isArray(t.pos) ? t.pos : [0, 0, 0]));
-      g.quaternion.fromArray(qNorm(t.q) ?? [0, 0, 0, 1]);   // the socket's whole rotation
+      g.quaternion.fromArray(qNorm(t.q) ?? [0, 0, 0, 1]);
       root.add(g);
       seatGizmos.set(x.id, { host: id, slot: x.name, g });
     }
@@ -77,8 +70,6 @@ function refreshSeatHighlight() {
   }
 }
 
-/** Ray-to-point picking (as bodydrag.js's joints): a 7 cm marker against a busy mesh is unhittable by triangle raycast
- *  and easy by distance-to-centre. Tolerance grows a little with camera distance. */
 const _spV = new THREE.Vector3();
 function pickSeat(ray) {
   let best = null, bestD = Infinity;
@@ -94,12 +85,12 @@ function pickSeat(ray) {
 }
 
 function selectSocket(pick) {
-  deselect();                              // a seat and a thing never co-hold the keys
+  deselect();
   seatSel = pick;
   refreshSeatHighlight();
   engage('seatTurn');
   const meta = metaOf(pick.id) ?? {};
-  const label = meta.model != null ? modelName(meta.model) : pick.id;
+  const label = String(objectNameOf(pick.id));
   setInspectorHtml(
     html`<span><b>${pick.slot}</b> anchor on <b>${label.slice(0, 24)}</b></span><span style="color:var(--dim)">drag move · <kbd>Q</kbd><kbd>E</kbd> face · <kbd>Del</kbd> remove · <kbd>Esc</kbd> done</span>`);   // one html``: markup + markup would concatenate to a plain (text) string
 }
@@ -110,15 +101,12 @@ export function deselectSocket() {
   hideInspector();
 }
 
-/** Leaving build mode: nothing seat-flavored survives the exit. */
 export function resetSockets() {
   seatArm = null;
   deselectSocket();
 }
 
-/** A host's socket children, switched-off ones included: [{id, name, sock, station}]. */
 const socketsOf = (id) => socketsUnder(String(id), childrenOf, bagOf, { all: true });
-/** A socket child's new pose (local to its host): one write of its whole transform. */
 const poseOps = (sid, pos, q) => [OP.set(sid, 'transform', { pos, q, scale: [1, 1, 1] })];
 
 const _saM = new THREE.Matrix4();
@@ -131,13 +119,11 @@ function worldYawOf(root) {
   return Math.atan2(_saV.x, _saV.z);
 }
 
-/** The motion-animated part the hit landed in, if any: the `part` an anchor RIDES. Only parts a motion comp names
- *  count. */
 function partUnderHit(id, hitObj) {
   const bag = bagOf(id) ?? {};
   const names = new Set();
   for (const key in bag) {
-    const n = (key === 'motion' || key.startsWith('motion:')) ? motionNode(key, bag[key]) : null;   // the node it moves (its value's `node`)
+    const n = (key === 'motion' || key.startsWith('motion:')) ? motionNode(key, bag[key]) : null;
     if (n) names.add(n);
   }
   if (!names.size) return null;
@@ -145,15 +131,13 @@ function partUnderHit(id, hitObj) {
   return null;
 }
 
-/** A click on a part mid-swing must not bake the swing's phase into the anchor: carry the hit point back to where the
- *  part sits at rest. */
 function unrideHitPoint(root, partName, wp) {
   const part = partName ? findPart(root, partName) : null;
   const b = part?.userData?.mbase;
   if (!part || !part.parent || !b) return wp;
   part.updateWorldMatrix(true, false);
   _saM.compose(_saV.set(...b.pos), _saQ.fromArray(b.quat), part.scale)
-    .premultiply(part.parent.matrixWorld);                  // part-at-rest → world
+    .premultiply(part.parent.matrixWorld);
   return wp.applyMatrix4(_saM2.copy(part.matrixWorld).invert()).applyMatrix4(_saM);
 }
 
@@ -162,7 +146,7 @@ function seatFromHit(id, root, hit) {
   const part = partUnderHit(id, hit.object);
   const wp = unrideHitPoint(root, part, hit.point.clone());
   root.updateWorldMatrix(true, false);
-  const mp = wp.applyMatrix4(_saM2.copy(root.matrixWorld).invert());   // world → model frame
+  const mp = wp.applyMatrix4(_saM2.copy(root.matrixWorld).invert());
   return { pos: [round3(mp.x), round3(mp.y), round3(mp.z)], part };
 }
 
@@ -190,12 +174,10 @@ function placeSeatAt(e) {
   if (!hit) { flashHint(html`that missed the thing — click ON it, or <kbd>Esc</kbd>`); return; }
   seatArm = null;
   const { pos, part } = seatFromHit(id, root, hit);
-  // face the declarer (you look at the seat from where an occupant's knees would point); Q/E refines
   const yaw = +(Math.atan2(camera.position.x - hit.point.x, camera.position.z - hit.point.z) - worldYawOf(root)).toFixed(3);
   const names = new Set(socketsOf(id).map((x) => x.name));
   let slot = 'seat', n = 2;
   while (names.has(slot)) slot = `seat${n++}`;
-  // '+ seat' places a seat: a socket child with a station (a person attaches here)
   sendOps([OP.addSocket(id, { name: slot, ...(part ? { part } : {}) }, { id: '$seat', pos, q: qFromYaw(yaw).map((v) => +v.toFixed(6)), station: { action: 'sit' } })], { what: 'seat anchor' })
     ?.then?.((r) => { const sid = r?.ids?.$seat; if (sid) { refreshSocketGizmos(); if (seatGizmos.has(sid)) selectSocket({ id, sock: sid, slot }); } });
   flashHint(html`<b>${slot}</b> declared${part ? ' (rides ' + part + ')' : ''} — drag refines · <kbd>Q</kbd><kbd>E</kbd> face · <kbd>Del</kbd> removes`);
@@ -248,7 +230,6 @@ function commitSeatDrag() {
 function turnSeat(d) {
   if (!seatSel) return;
   const t = bagOf(seatSel.sock)?.transform; if (!t) return;
-  // turn about the socket's OWN up (a tilted socket turns in its tilt)
   sendOps(poseOps(seatSel.sock, Array.isArray(t.pos) ? t.pos : [0, 0, 0], qNorm(qMul(qNorm(t.q) ?? [0, 0, 0, 1], qFromYaw(d))).map((v) => +v.toFixed(6))), { what: 'seat facing' });
 }
 
@@ -258,7 +239,6 @@ function removeSeat() {
   deselectSocket();
 }
 
-// the seat drag's arm/commit listeners (DRAG_SLOP tells a click from a drag); they touch only seat state
 const DRAG_SLOP = 4;
 addEventListener('mousemove', (e) => {
   if (seatDrag && !seatDrag.armed
@@ -272,8 +252,6 @@ addEventListener('mouseup', () => {
 });
 
 
-// ---- the inspector's sockets gestures: the card is shared/editschema.js's; '+ socket here' (and Components ▸ + seat)
-// arms the click-to-place, a row click selects that socket
 registerHandler('comp', (id, _obj, k, _v, opts) => { if (k !== 'add:seat' || opts?.live) return false; armSocketPlacement(id); return true; });
 registerHandler('sockets', (id, _obj, k, value) => {
   if (k === 'add') { armSocketPlacement(id); return true; }

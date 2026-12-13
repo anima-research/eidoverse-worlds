@@ -1,9 +1,3 @@
-// scriptcard — the editor's "new script" card: a name, what starts it (use or a timer), what it may change, whether it
-// may speak, and the source. Create plans the requests (scriptplan.js) and sends them through writes.js: upload {text}
-// → {src}, then ONE batch (script:<name>, + its reaction when used, not on a timer) — one act, one Ctrl+Z. A refusal
-// is shown on the card in the authority's words and the card stays open.
-//
-//   openNewScript(id) → Promise<{ok, id, name} | {ok: false}>
 import * as Edits from './writes.js';
 import { net } from '../net.js';
 import { refusalText } from '../../../shared/protocol/refusal.js';
@@ -57,7 +51,7 @@ export function openNewScript(id) {
     for (const r of root.querySelectorAll('input[name=sn-on]')) r.onchange = () => { if (!touched) fill(); };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish({ ok: false }); }
       else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); create(); }
-      else e.stopPropagation(); };   // typing here is never walking or a hotkey
+      else e.stopPropagation(); };
     function finish(v) { if (open?.root !== root) return; open = null; removeEventListener('keydown', onKey, true); root.remove(); resolve(v); }
     async function create() {
       if (okB.disabled) return;
@@ -68,8 +62,6 @@ export function openNewScript(id) {
       try {
         const up = await Edits.send(plan.upload, { what: `upload the script '${plan.name}'`, record: false });
         if (!up.ok) { err.textContent = refusalText(`upload the script '${plan.name}'`, up); return; }
-        // expect is the thing as read at Create, not after the upload: a reaction someone added meanwhile refuses the
-        // batch instead of being overwritten (test/client/scriptcard-expect-test.ts)
         const r = await Edits.sendOps(plan.install(up.src), { what: `script '${plan.name}' on ${id}`, base: { [id]: thing } });
         if (!r.ok) { err.textContent = refusalText(`script '${plan.name}' on ${id}`, r); return; }
         finish({ ok: true, id, name: plan.name, action: plan.action });

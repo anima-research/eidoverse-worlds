@@ -1,6 +1,3 @@
-// shared/climb.js — a climb route (componentspec climb): straight lines between points in the host's own frame, and a
-// climber's place on it as one scalar, progress, metres along it from its first point (Godot Path3D + PathFollow3D.progress).
-// A pose is resolved through the host's pose each time it is asked (a moving carrier carries its climbers). Pure.
 import { qRotate } from "./rot.js";
 
 /** The readings of an absent reach and speed (componentspec climb absentMeans). */

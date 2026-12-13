@@ -1,26 +1,3 @@
-// bodydrag — grabbing a limp body and dragging it, interactively.
-//
-// The sync model is a TAKEOVER, and it has a precedent: the seat. While you
-// are seated, something else owns your body's place and your client renders
-// the derived result; movement input means "I want out". Dragging is that,
-// with a sim attached:
-//
-//   * The DRAGGER runs the body sim (makeRagdoll: Bullet by default, bodysim.js) on its own remote copy of the target's rig
-//     (same Avatar class — the sim does not care whose body it is), with the
-//     grabbed joint pinned to the cursor ray. Zero latency where the hand is.
-//   * The dragger streams the resulting pose + root to the body's OWNER
-//     (targeted `bodydrag` relay, presence semantics, never logged). The
-//     owner applies it to itself and REBROADCASTS through its normal
-//     presence — one source of truth, and everyone else needs no new code.
-//   * Consent is the owner's, always: the grab is a request (pushable gates
-//     it), a movement key revokes mid-drag, and 1.2s of dragger silence
-//     auto-resumes — a crashed dragger never leaves a body possessed.
-//   * On release the owner runs its OWN settle sim from wherever it was left, so the body lands and rests under the
-//     authority that owns it. The takeover is only ever the moving part.
-//
-// This is also why dragging works on agent bodies: under takeover a headless client runs no sim, it only has to
-// accept-and-rebroadcast, as it already does for puppet poses (on release it settles with its own: agent.ts settleFromDrag).
-
 import { THREE, camera, canvas, scene } from '../core.js';
 import { bus } from '../base.js';
 import { remotes, draggedLocal } from '../player/remotes.js';
@@ -29,17 +6,15 @@ import { makeRagdoll } from './bodysim.js';
 import { sendBodyDrag } from '../net.js';
 import { flashHint, toast } from '../ui/ui.js';
 import { isBuilding } from '../edit/build.js';
-import { DRAG_SILENCE_MS } from '../../../shared/protocol/physconst.js';   // owner resumes itself after this much quiet
+import { DRAG_SILENCE_MS } from '../../../shared/protocol/physconst.js';
 
-const GRAB_RANGE = 5;        // how far a body may be from ME to grab (m)
-const STREAM_MS = 66;        // sim → owner cadence, matches presence
+const GRAB_RANGE = 5;
+const STREAM_MS = 66;
 
-let hooks = null;            // localbody.js: my own body's state and effects
+let hooks = null;
 export function initBodyDrag(h) { hooks = h; }
 
-// ---------------------------------------------------------------- dragger
-
-let drag = null;             // { id, rd, joint, depth, off, sentAt }
+let drag = null;
 const _ray = new THREE.Raycaster();
 const _ndc = new THREE.Vector2();
 const _pt = new THREE.Vector3();
@@ -55,11 +30,11 @@ function grabbables() {
 
 // Picking tests JOINT positions, not the skinned mesh: a SkinnedMesh raycast tests the bind pose (standing), while
 // a grabbable body is lying in some other shape.
-const PICK_R = 0.3;           // how close the ray must pass to a joint (m)
+const PICK_R = 0.3;
 
 function pickBody(ndc) {
   _ray.setFromCamera(ndc, camera);
-  let best = null;            // frontmost body along the ray
+  let best = null;
   for (const r of grabbables()) {
     const h = r.avatar.vrm.humanoid;
     for (const j of JOINTS) {
@@ -70,7 +45,6 @@ function pickBody(ndc) {
       if (offRay > PICK_R) continue;
       const along = _tmp.sub(_ray.ray.origin).dot(_ray.ray.direction);
       if (along <= 0) continue;
-      // frontmost body wins; within a body, the joint the cursor is ON wins
       if (!best || along < best.along - 0.4 || (r === best.r && offRay < best.offRay)) {
         best = { r, joint: j, along, offRay };
       }
@@ -79,12 +53,7 @@ function pickBody(ndc) {
   return best;
 }
 
-// ---------------------------------------------------------------- pins
-// P while dragging nails the held joint where it is; the release carries the pin and the body's OWNER enforces it
-// from then on (their movement key tears every nail out). One marker per streamed pin; clicking one asks its owner
-// to pull it; grabbing a nailed joint takes it back into your hand.
-
-const markers = new Map();          // "bodyId:joint" -> mesh
+const markers = new Map();
 let _markerGeo = null, _markerMat = null;
 function syncMarkers(wanted) {
   if (!_markerGeo) {
@@ -96,7 +65,7 @@ function syncMarkers(wanted) {
     if (!m) {
       m = new THREE.Mesh(_markerGeo, _markerMat);
       m.renderOrder = 2;
-      m.userData.isBody = true;      // the sky's scene-diff must not claim a nail
+      m.userData.isBody = true;
       markers.set(key, m);
       scene.add(m);
     }
@@ -105,7 +74,6 @@ function syncMarkers(wanted) {
   for (const [key, m] of markers) if (!wanted.has(key)) { scene.remove(m); markers.delete(key); }
 }
 
-/** The pin marker under the cursor ray, if any. */
 function pickMarker() {
   let best = null;
   for (const [key, m] of markers) {
@@ -118,14 +86,12 @@ function pickMarker() {
 function pinCurrent() {
   if (!drag) return;
   const r = remotes.get(drag.id);
-  // where the joint IS (a pinned joint is held at its target, so this agrees with the cursor), not the cursor
   const t = drag.rd.p?.[drag.joint] ?? drag.rd.pins?.get(drag.joint);
   if (!t) return;
   sendBodyDrag(drag.id, {
     end: true,
     pinAt: { joint: drag.joint, at: [t.x, t.y, t.z] },
     ...(drag.rd.pose ? { pose: drag.rd.pose } : {}),
-    // a nail is a handover too: the owner continues this sim rather than rebuilding a guess of it from the bones
     sim: drag.rd.snapshot(),
     ...(r?.avatar ? {
       p: r.avatar.root.position.toArray(),
@@ -140,7 +106,6 @@ function pinCurrent() {
 }
 
 addEventListener('keydown', (e) => {
-  // photo mode owns P everywhere else; while a body is in your hand, the nail wins
   if (e.code === 'KeyP' && drag) { e.stopImmediatePropagation(); pinCurrent(); }
 }, true);
 
@@ -148,7 +113,6 @@ function beginGrab(e) {
   if (e.button !== 0 || isBuilding() || drag || !hooks) return;
   _ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   _ray.setFromCamera(_ndc, camera);
-  // a pin marker outranks the body behind it: clicking a nail pulls it
   const mk = pickMarker();
   if (mk) {
     const [id, joint] = mk.key.split(':');
@@ -161,7 +125,6 @@ function beginGrab(e) {
   const hit = pickBody(_ndc);
   if (!hit) return;
   const { r: hitR, joint } = hit;
-  // an arm's-length act: the BODY must be near me, however far the camera sits
   const me = hooks.myPos();
   if (me && hitR.avatar.root.position.distanceTo(me) > GRAB_RANGE) {
     flashHint(`${hitR.id} is too far away to grab`);
@@ -170,8 +133,6 @@ function beginGrab(e) {
 
   hitR.avatar.root.updateMatrixWorld(true);
   const rd = makeRagdoll(hitR.avatar, null, hitR.avatar.restBonePositions());
-  // Keep the joint's offset from the cursor RAY: pickBody's joint is up to PICK_R off the ray, and pinning it onto
-  // the ray would jump the limb sideways on grab.
   const jn = hitR.avatar.vrm.humanoid?.getNormalizedBoneNode?.(joint);
   const off = new THREE.Vector3();
   if (jn) {
@@ -182,7 +143,6 @@ function beginGrab(e) {
   draggedLocal.add(hitR.id);
   sendBodyDrag(hitR.id, { grab: { joint } });
   flashHint(`dragging ${hitR.id} by the ${joint} — release to drop · P to nail it here`);
-  // the grab owns this press: neither the camera orbit nor build may see it
   e.stopImmediatePropagation();
   e.preventDefault();
 }
@@ -194,7 +154,6 @@ function endGrab() {
   sendBodyDrag(drag.id, {
     end: true,
     ...(drag.rd.pose ? { pose: drag.rd.pose } : {}),
-    // the handover: where every joint is and how fast, so the owner continues this sim
     sim: drag.rd.snapshot(),
     ...(r?.avatar ? {
       p: r.avatar.root.position.toArray(),
@@ -206,9 +165,6 @@ function endGrab() {
   drag = null;
 }
 
-/** The dragged person left: release custody BEFORE the avatar is disposed (endGrab would send to the departed id
- *  and dispose a sim over bones deepDispose is about to free). Quiet: no wire send, drop the sim, clear custody.
- *  Runs on 'participant-teardown', which every leave-shaped exit emits before touching the body. */
 bus.on('participant-teardown', (id) => {
   if (drag?.id === id) {
     drag.rd.setPin(null);
@@ -218,20 +174,16 @@ bus.on('participant-teardown', (id) => {
   draggedLocal.delete(id);
 });
 
-// capture phase: this listener decides FIRST whether the press is a grab
 canvas.addEventListener('mousedown', beginGrab, true);
 addEventListener('mouseup', endGrab);
 addEventListener('mousemove', (e) => {
   if (drag) _ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
 });
-// depth on the wheel: reel the body toward you or push it away
 canvas.addEventListener('wheel', (e) => {
   if (drag) { drag.depth = THREE.MathUtils.clamp(drag.depth - e.deltaY * 0.01, 1, 30); e.stopImmediatePropagation(); }
 }, true);
 
-// ---------------------------------------------------------------- dragged
-
-let draggedBy = null;        // who currently drives MY body
+let draggedBy = null;
 let lastSampleAt = 0;
 
 /** True while someone else's sim owns this body — localbody.js consults it. */
@@ -250,37 +202,31 @@ bus.on('bodydrag', (msg) => {
   if (msg.grab != null) {
     console.debug('[bodydrag] grab from', by,
       { pushable: hooks.pushable(), downed: hooks.isDowned(), draggedBy });
-    // consent was the authority's (server/messages.ts bodydrag: a grab is refused there unless displace allows it)
-    if (!hooks.isDowned()) { sendBodyDrag(by, { end: true }); return; }     // only limp bodies drag
-    if (draggedBy && draggedBy !== by) { sendBodyDrag(by, { end: true }); return; }  // first grab wins
+    if (!hooks.isDowned()) { sendBodyDrag(by, { end: true }); return; }
+    if (draggedBy && draggedBy !== by) { sendBodyDrag(by, { end: true }); return; }
     draggedBy = by;
     lastSampleAt = performance.now();
     hooks.beginDragged(by);
-    // grabbing a nailed joint takes it back into the hand; the other nails stay mine, and the dragger's sim needs them
     if (msg.grab.joint) hooks.removePin?.(String(msg.grab.joint));
     const pins = hooks.getPins?.() ?? [];
     if (pins.length) sendBodyDrag(by, { pins });
     return;
   }
   if (msg.unpin != null) {
-    // someone pulls one of my nails — the authority already held it to the same consent as a grab
     hooks.removePin?.(String(msg.unpin.joint ?? ''));
     return;
   }
   if (Array.isArray(msg.pins)) {
-    // the owner's other nails, sent back on grab accept: my takeover sim keeps enforcing them
     if (drag && drag.id === by) {
       for (const p of msg.pins) {
         if (p?.j && Array.isArray(p.at) && p.at.length === 3) {
-          drag.rd.setPin(String(p.j), _tmp.set(p.at[0], p.at[1], p.at[2]), true);  // a NAIL, held firm
+          drag.rd.setPin(String(p.j), _tmp.set(p.at[0], p.at[1], p.at[2]), true);
         }
       }
     }
     return;
   }
   if (msg.end != null) {
-    // my dragger let go, a refused grabber acknowledged, or the server ended it out of reach: resume myself. A release may
-    // carry a nail, which my sim enforces from here.
     if (draggedBy === by) {
       draggedBy = null;
       if (msg.pinAt?.joint && Array.isArray(msg.pinAt.at)) hooks.addPin?.(String(msg.pinAt.joint), msg.pinAt.at);
@@ -288,7 +234,6 @@ bus.on('bodydrag', (msg) => {
       if (msg.reason === 'out-of-reach') flashHint(`${by} lost hold of you: out of reach`);
     }
     else if (drag && drag.id === by) {
-      // I was the dragger and the OWNER revoked (broke free, or refused), or the server ended it past the break distance
       drag.rd.setPin(null);
       drag.rd.dispose?.();
       draggedLocal.delete(drag.id);
@@ -303,23 +248,17 @@ bus.on('bodydrag', (msg) => {
   }
 });
 
-// ---------------------------------------------------------------- tick
-
 /** The takeover sim while a body is in your hand — a different Ragdoll from your own, for the debug panel. */
 export function dragSim() { return drag?.rd ?? null; }
 
-/** Dev introspection — what the drag module believes right now. */
 export function dragState() {
   return { dragging: drag ? { id: drag.id, joint: drag.joint, depth: +drag.depth.toFixed(2) } : null, draggedBy };
 }
 
 export function updateBodyDrag(dt, now = performance.now()) {
-  // dragger: advance the takeover sim, pin to the cursor ray, stream
   if (drag) {
     const r = remotes.get(drag.id);
-    if (!r?.avatar) { endGrab(); return; }       // they left mid-drag
-    // Self-heal: the owner streaming any non-ragdoll clip means they took themselves back, whether or not the
-    // revoke message arrived. Their stream outranks our sim.
+    if (!r?.avatar) { endGrab(); return; }
     const newest = r.buf[r.buf.length - 1];
     if (newest?.clip && newest.clip !== 'ragdoll') {
       drag.rd.setPin(null);
@@ -332,7 +271,7 @@ export function updateBodyDrag(dt, now = performance.now()) {
     _ray.setFromCamera(_ndc, camera);
     _pt.copy(_ray.ray.direction).multiplyScalar(drag.depth).add(_ray.ray.origin).add(drag.off);
     drag.rd.setPin(drag.joint, _pt);
-    drag.rd.step(dt);                            // drives the remote avatar directly
+    drag.rd.step(dt);
     if (now - drag.sentAt >= STREAM_MS && drag.rd.pose) {
       drag.sentAt = now;
       sendBodyDrag(drag.id, {
@@ -342,13 +281,11 @@ export function updateBodyDrag(dt, now = performance.now()) {
       });
     }
   }
-  // dragged: a silent dragger loses the body — nobody stays possessed
   if (draggedBy && now - lastSampleAt > DRAG_SILENCE_MS) {
     draggedBy = null;
     hooks?.endDragged({});
   }
 
-  // nails, drawn where the world says they are: every body streams its pins in presence, mine come from my own state
   const wanted = new Map();
   for (const r of remotes.values()) {
     const pins = r.buf?.[r.buf.length - 1]?.pins;

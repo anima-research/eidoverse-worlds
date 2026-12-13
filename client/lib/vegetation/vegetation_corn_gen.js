@@ -1,35 +1,8 @@
-// VENDORED from eidoverse-video eidoverse/vegetation_corn_gen.js @ 62365e9 (2026-08-27, §24j:
-// the upstream-patched retirement — engine code is ours now; video is an
-// asset library). Upstream changes to this file are cherry-picked by hand
-// if wanted, never auto-merged.
-// corn_gen — the corn plant (Zea mays) for makeVegetation: cane stalk, ranked
-// arching leaves, a husked ear (peel option stands the baked cob up bare),
-// silk, tassel — every part UV'd onto the ONE corn_ trim sheet, so a whole
-// plant (cob included) is a single geometry + single material, field-
-// instanced by grass2 exactly like the shrubs.
-//
-// corn_ sheet regions (UV, v up — measured off the delivered 1024² sheet):
-//   COB    u 0–.5, v .701–1   — the highpoly bake: shell island u .015–.46
-//          (length ALONG u), circumference along v .706–.994; flat cap discs
-//          at (.478,.93) r.017 (butt) and (.478,.97) r.010 (tip)
-//   PLUME  u .5–1, v .701–1   — alpha'd tassel/silk strand art
-//   HUSK   v .499–.700        — dry sheath, fibre runs along u
-//   LEAF   u .004–.998, v .2139–.4922 — one full blade, base left, tip right,
-//          midrib (the fold line) at v .3496; alpha carves the silhouette
-//   STALK  v .005–.195        — cane, fibre runs along v
-//
-// Mirror-mapping note: the sheet loads ClampToEdge (no tiling), so every
-// wrapped surface ping-pongs its UVs (triangle wave) instead of repeating —
-// fibre stays continuous across each mirror and there is no wrap seam.
-
 const T3 = globalThis.THREE;
 import { Rng } from './vegetation_shrub_gen.js';
 
 const TAU = Math.PI * 2;
 
-// the cob's measured radial profile (t along ear, r at unit length) — the
-// SAME table the Blender LP bakes from, so this JS rebuild lands on the bake's
-// texels exactly; stations 13-15 are the tip-break recess at the colour change
 const COB_PROF = [
     [0.000, 0.051], [0.025, 0.0856], [0.050, 0.1069], [0.100, 0.1241],
     [0.150, 0.1317], [0.225, 0.1345], [0.300, 0.1337], [0.400, 0.1304],
@@ -37,18 +10,17 @@ const COB_PROF = [
     [0.875, 0.0857], [0.9440, 0.0452], [0.9470, 0.0375], [0.965, 0.032],
     [0.985, 0.0240],
 ];
-const COB_STA = [0, 1, 2, 3, 5, 7, 9, 11, 12, 13, 14, 16];   // lean in-plant subset
+const COB_STA = [0, 1, 2, 3, 5, 7, 9, 11, 12, 13, 14, 16];
 
-// triangle wave 0→1→0…, for seam-free mirrored UVs under ClampToEdge
 const tri = (s) => { const m = s % 2; return m <= 1 ? m : 2 - m; };
 
 const CORN_GEN = {
     corn: {
-        height: 2.15,        // cane height (m) before per-plant jitter
+        height: 2.15,
         leaves: 10,
         leafLen: 0.85,
-        ears: 1,             // +1 sometimes, below
-        peel: false,         // true: husk pulled open, the baked cob standing bare
+        ears: 1,
+        peel: false,
     },
 };
 
@@ -62,7 +34,6 @@ export function buildCornGeometry(name, seed, over = {}) {
     const V = (x, y, z, u, vv, a) => { pos.push(x, y, z); uv.push(u, vv); aH.push(a); return vb++; };
     const quad = (a, b, c, d) => idx.push(a, b, c, a, c, d);
 
-    // ── stalk: a leaning cane ────────────────────────────────────────────────
     const H = cfg.height * (cfg.heightJitter ?? rng.range(0.92, 1.08));
     const leanA = R() * TAU, leanAmt = (cfg.stalkLean ?? rng.range(0.04, 0.13)) * H;
     const lx = Math.cos(leanA) * leanAmt, lz = Math.sin(leanA) * leanAmt;
@@ -74,10 +45,10 @@ export function buildCornGeometry(name, seed, over = {}) {
         for (const t of STA) {
             const [cx, cy, cz] = P(t);
             const r = stalkR(t), row = [];
-            const vband = 0.012 + 0.176 * tri(t * 2.2);          // fibre along v, mirrored
+            const vband = 0.012 + 0.176 * tri(t * 2.2);
             for (let j = 0; j <= RADS; j++) {
                 const a = (j / RADS) * TAU;
-                const u = 0.03 + 0.94 * tri((j / RADS) * 2);     // mirrored wrap, no seam
+                const u = 0.03 + 0.94 * tri((j / RADS) * 2);
                 row.push(V(cx + Math.cos(a) * r, t === 0 ? -0.04 : cy, cz + Math.sin(a) * r,
                     u, vband, t * 0.8));
             }
@@ -87,11 +58,10 @@ export function buildCornGeometry(name, seed, over = {}) {
             quad(rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]);
     }
 
-    // ── leaves: distichous ranks, arching blades on the leaf band ────────────
     const LEAF = { v0: 0.2139, vm: 0.3496, v1: 0.4922, u0: 0.004, u1: 0.998 };
     const nL = Math.round(cfg.leaves * rng.range(0.9, 1.1));
-    const rank = cfg.rank ?? R() * TAU;      // rank/earF/earYaw: lookdev overrides
-    const B = (p0, p1, p2, t) => {                                // quadratic bezier
+    const rank = cfg.rank ?? R() * TAU;
+    const B = (p0, p1, p2, t) => {
         const s = 1 - t;
         return [s * s * p0[0] + 2 * s * t * p1[0] + t * t * p2[0],
                 s * s * p0[1] + 2 * s * t * p1[1] + t * t * p2[1],
@@ -105,17 +75,15 @@ export function buildCornGeometry(name, seed, over = {}) {
         const p0 = [sx + dirX * r * 0.6, sy, sz + dirZ * r * 0.6];
         const p1 = [p0[0] + dirX * L * 0.45, p0[1] + L * up, p0[2] + dirZ * L * 0.45];
         const p2 = [p0[0] + dirX * L * reach, p0[1] + L * tipY, p0[2] + dirZ * L * reach];
-        const rollK = rng.vary(0, 0.7);                           // cumulative twist
+        const rollK = rng.vary(0, 0.7);
         const aH0 = f * 0.8;
         const SEG = 8, s0 = vb;
         for (let sg = 0; sg <= SEG; sg++) {
             const t = sg / SEG;
             const c = B(p0, p1, p2, t);
-            // tangent → a stable near-up cross vector for fold/roll
             const d = B(p0, p1, p2, Math.min(1, t + 0.01));
             const tx = d[0] - c[0], ty = d[1] - c[1], tz = d[2] - c[2];
             const tl = Math.hypot(tx, ty, tz) || 1;
-            // crossV = normalize(tangent × side): the blade's local "up"
             let ux = (ty / tl) * sideZ,
                 uy = (tz / tl) * sideX - (tx / tl) * sideZ,
                 uz = -(ty / tl) * sideX;
@@ -125,7 +93,7 @@ export function buildCornGeometry(name, seed, over = {}) {
             const cr = Math.cos(rA), sr = Math.sin(rA);
             const csx = sideX * cr + ux * sr, csy = uy * sr, csz = sideZ * cr + uz * sr;
             const hw = wHalf * (0.30 + 1.15 * Math.pow(Math.sin(Math.min(Math.PI, t * Math.PI * 1.05)), 0.65));
-            const fold = hw * (0.55 * (1 - t) - 0.25 * t);        // V at base, edges sag at tip
+            const fold = hw * (0.55 * (1 - t) - 0.25 * t);
             const a = Math.min(1, aH0 + t * t * (1 - aH0) * 0.85);
             const u = LEAF.u0 + t * (LEAF.u1 - LEAF.u0);
             V(c[0] - csx * hw + ux * fold, c[1] - csy * hw + uy * fold, c[2] - csz * hw + uz * fold, u, LEAF.v0, a);
@@ -137,13 +105,8 @@ export function buildCornGeometry(name, seed, over = {}) {
             quad(a, a + 1, b + 1, b); quad(a + 1, a + 2, b + 2, b + 1);
         }
     }
-    // ears are FULLY drawn first — geometry params included — so leaves get
-    // exact collision capsules to steer around
     const earSpecs = [];
     {
-        // variety: 1-3 ears, each independently peeled — mixed open and
-        // closed cobs on one stalk (cfg.peel pins the FIRST ear open for
-        // lookdev; peelChance rolls the rest)
         const maxE = cfg.ears ?? 1;
         const nE = 1 + (maxE >= 2 && R() < 0.4 ? 1 : 0) + (maxE >= 3 && R() < 0.22 ? 1 : 0);
         const pc = cfg.peelChance ?? (cfg.peel ? 0.5 : 0);
@@ -153,9 +116,6 @@ export function buildCornGeometry(name, seed, over = {}) {
                 lean: rng.range(0.4, 0.58), len: rng.range(0.24, 0.29) * (1 - k * 0.12),
                 peel: (cfg.peel && k === 0) || R() < pc });
     }
-    // world-space keep-out: a capsule down the ear body (+ husk margin) and,
-    // on peeled ears, a sphere over the curl zone. REAL geometry tests, not
-    // base-azimuth heuristics (which let blades sweep through the cob)
     const earCaps = earSpecs.map((e) => {
         const [sx, sy, sz] = P(e.f);
         const dirX = Math.cos(e.yaw), dirZ = Math.sin(e.yaw);
@@ -177,12 +137,7 @@ export function buildCornGeometry(name, seed, over = {}) {
     for (let i = 0; i < nL; i++) {
         const f = 0.14 + 0.74 * ((i + R() * 0.5) / nL);
         let L0 = cfg.leafLen * (0.62 + 0.55 * Math.sin(Math.PI * Math.min(1, f * 1.4))) * rng.range(0.85, 1.15);
-        // top leaves shorten and stand up along the peduncle
         if (f > 0.7) L0 *= 1 - (f - 0.7) * 1.6;
-        // candidate blades are COLLISION-TESTED as swept centrelines against
-        // the ear capsules and every placed blade, then rebuilt with the
-        // accepted arc. Failed rounds redraw yaw AND droop; the last resort
-        // is a shorter, higher blade (short upright leaves always clear).
         let best = null;
         for (let tries = 0; tries < 8 && !best; tries++) {
             const yaw = rank + i * Math.PI + i * 0.55 + rng.vary(0, 0.85);
@@ -224,10 +179,8 @@ export function buildCornGeometry(name, seed, over = {}) {
         leaf(f, best.yaw, best.L, best.L * 0.092 * rng.range(0.9, 1.1), best.up, best.reach, best.tipY);
     }
 
-    // ── ear(s): husked spindle at a mid node; peel stands the cob up bare ────
     const HUSK = { v0: 0.505, v1: 0.693, u0: 0.03, u1: 0.97 };
     function basisFrom(ax, ay, az) {
-        // orthonormal frame around an axis
         let s1x = -az, s1y = 0, s1z = ax;
         const l = Math.hypot(s1x, s1y, s1z) || 1; s1x /= l; s1z /= l;
         const s2x = ay * s1z - az * s1y, s2y = az * s1x - ax * s1z, s2z = ax * s1y - ay * s1x;
@@ -254,7 +207,6 @@ export function buildCornGeometry(name, seed, over = {}) {
         }
         for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < RADC; j++)
             quad(rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]);
-        // flat caps on their own disc islands (matching the bake)
         for (const [si, cu, cv, cr, flip] of [[0, 0.478, 0.93, 0.017, true], [COB_STA.length - 1, 0.478, 0.97, 0.010, false]]) {
             const row = rows[si === 0 ? 0 : rows.length - 1];
             const t = COB_PROF[COB_STA[si === 0 ? 0 : COB_STA.length - 1]][0];
@@ -269,10 +221,9 @@ export function buildCornGeometry(name, seed, over = {}) {
         const { f, yaw, peel } = e;
         const [sx, sy, sz] = P(f);
         const dirX = Math.cos(yaw), dirZ = Math.sin(yaw);
-        const lean = e.lean;                                      // drawn at spec time (collision capsules)
+        const lean = e.lean;
         const ax = dirX * Math.sin(lean), ay = Math.cos(lean), az = dirZ * Math.sin(lean);
         const r = stalkR(f);
-        // base SUNK into the cane — the junction law: buried reads attached
         const bx = sx + dirX * r * 0.35, by = sy - 0.02, bz = sz + dirZ * r * 0.35;
         const len = e.len;
         const [s1x, s1y, s1z, s2x, s2y, s2z] = basisFrom(ax, ay, az);
@@ -291,16 +242,7 @@ export function buildCornGeometry(name, seed, over = {}) {
         const radial = (th) => [s1x * Math.cos(th) + s2x * Math.sin(th),
                                 s1y * Math.cos(th) + s2y * Math.sin(th),
                                 s1z * Math.cos(th) + s2z * Math.sin(th)];
-        // ── the husk IS leaves: overlapping curved strips WRAPPED around the
-        // cob's own profile, like the real thing. Closed: they converge past
-        // the tip in staggered points. Peeled: each wraps the lower half then
-        // CURLS outward and down, the bare cob standing above.
-        // closed: five strips ring the ear. Peeled: a FEW leaves at uneven
-        // azimuths (a symmetric ring of many read as a machine part)
         const nH = peel ? 3 : 5;
-        // leaf azimuths drawn first, then each arc width computed from the
-        // ACTUAL gaps to its neighbours (+15% overlap): coverage of the
-        // circumference is guaranteed by construction.
         const th0s = [];
         if (peel) { let acc = R() * TAU; for (let k2 = 0; k2 < nH; k2++) { th0s.push(acc); acc += rng.range(1.6, 2.6); } }
         else for (let k2 = 0; k2 < nH; k2++) th0s.push((k2 / nH) * TAU + R() * 0.5);
@@ -314,10 +256,10 @@ export function buildCornGeometry(name, seed, over = {}) {
         };
         for (let k = 0; k < nH; k++) {
             const th0 = th0s[k];
-            const twist = rng.vary(0.35, 0.1);                    // slight spiral (tame: drift eats the seam margin)
+            const twist = rng.vary(0.35, 0.1);
             const halfArc = arcFor(th0);
             const wrapTop = peel ? rng.range(0.4, 0.5) : rng.range(0.98, 1.04);
-            const lift = 0.004 + k * 0.0016;                      // layered shells, no z-fight
+            const lift = 0.004 + k * 0.0016;
             const sA = vb;
             let rows2 = 0;
             const vMidH = (HUSK.v0 + HUSK.v1) / 2, vSpanH = (HUSK.v1 - HUSK.v0) / 2 - 0.02;
@@ -333,9 +275,6 @@ export function buildCornGeometry(name, seed, over = {}) {
                 }
                 rows2++;
             };
-            // rows dense enough that straight spans clear the cob's CONVEX
-            // butt flare, plus per-segment sagitta padding (too few rows and the
-            // cone chord cuts inside the flare, showing kernels at the base)
             const wrapSegs = 5;
             const rowTs = [];
             for (let sg = 0; sg <= wrapSegs; sg++) rowTs.push(-0.03 + (wrapTop + 0.03) * (sg / wrapSegs));
@@ -354,16 +293,12 @@ export function buildCornGeometry(name, seed, over = {}) {
                 emitWrapRow(t, 0.05 + 0.5 * (sg / wrapSegs), Math.max(padA, padB));
             }
             if (peel) {
-                // the curl: off the wrap rim, outward then down beside the ear
                 const thR = th0 + twist * wrapTop;
                 const [ox, oy, oz] = radial(thR);
                 const rimR = cobR(wrapTop) + lift;
                 const px = bx + ax * wrapTop * cobLen + ox * rimR,
                       py = by + ay * wrapTop * cobLen + oy * rimR,
                       pz = bz + az * wrapTop * cobLen + oz * rimR;
-                // CUBIC bend, tangent-continuous with the wrap: it keeps going
-                // UP off the rim, then turns out and over in one smooth arc
-                // (a quadratic snaps direction at the rim)
                 const cL = len * rng.range(0.38, 0.55);
                 const c1 = [px + ax * cL * 0.38 + ox * cL * 0.06,
                             py + ay * cL * 0.38 + oy * cL * 0.06,
@@ -377,19 +312,18 @@ export function buildCornGeometry(name, seed, over = {}) {
                 const tx2 = s2x * Math.cos(thR) - s1x * Math.sin(thR),
                       ty2 = s2y * Math.cos(thR) - s1y * Math.sin(thR),
                       tz2 = s2z * Math.cos(thR) - s1z * Math.sin(thR);
-                const w0 = halfArc * rimR;                        // continues the wrap's width
+                const w0 = halfArc * rimR;
                 for (let sg2 = 1; sg2 <= 7; sg2++) {
                     const t2 = sg2 / 7, s0b = 1 - t2;
                     const c = [
                         s0b * s0b * s0b * px + 3 * s0b * s0b * t2 * c1[0] + 3 * s0b * t2 * t2 * c2[0] + t2 * t2 * t2 * ce[0],
                         s0b * s0b * s0b * py + 3 * s0b * s0b * t2 * c1[1] + 3 * s0b * t2 * t2 * c2[1] + t2 * t2 * t2 * ce[1],
                         s0b * s0b * s0b * pz + 3 * s0b * s0b * t2 * c1[2] + 3 * s0b * t2 * t2 * c2[2] + t2 * t2 * t2 * ce[2]];
-                    // gentle taper: a husk leaf keeps its width (a hard taper reads as paper ribbon)
-                    const w = w0 * (1 - t2 * 0.55) * (1 + 0.1 * Math.sin(t2 * 7.0 + k * 2.1)) * (1 - Math.pow(t2, 5) * 0.85);   // pinch to a point — the band has no alpha to carve tips
-                    const cup = w * 0.55 * (0.3 + t2 * 0.7);      // curved sheet along the whole curl
+                    const w = w0 * (1 - t2 * 0.55) * (1 + 0.1 * Math.sin(t2 * 7.0 + k * 2.1)) * (1 - Math.pow(t2, 5) * 0.85);
+                    const cup = w * 0.55 * (0.3 + t2 * 0.7);
                     const u = HUSK.u0 + (0.55 + 0.42 * t2) * (HUSK.u1 - HUSK.u0);
                     for (const [kk, dv] of COLS) {
-                        const bend = (1 - kk * kk) * cup;         // parabolic cross-curve
+                        const bend = (1 - kk * kk) * cup;
                         V(c[0] + tx2 * w * kk + ox * bend, c[1] + ty2 * w * kk + oy * bend, c[2] + tz2 * w * kk + oz * bend,
                           u, vMidH + dv, aE);
                     }
@@ -401,7 +335,6 @@ export function buildCornGeometry(name, seed, over = {}) {
                 for (let cq = 0; cq < 4; cq++) quad(a2 + cq, a2 + cq + 1, b2 + cq + 1, b2 + cq);
             }
             if (!peel) {
-                // staggered point past the tip
                 const tipT = 1.08 + R() * 0.12;
                 const th = th0 + twist * tipT;
                 const [ox, oy, oz] = radial(th);
@@ -413,28 +346,25 @@ export function buildCornGeometry(name, seed, over = {}) {
             }
         }
         if (peel) cob(bx, by, bz, ax, ay, az, cobLen, aE);
-        // silk: thin strand slivers hanging by the tip's side (never draped
-        // across the kernel face). Closed: bursting OUT past the husk points.
-        const st = peel ? 1.02 : 1.16;                    // ABOVE the tip cap / past the husk apex
+        const st = peel ? 1.02 : 1.16;
         const stx = bx + ax * st * cobLen, sty = by + ay * st * cobLen, stz = bz + az * st * cobLen;
         for (let k = 0; k < 4; k++) {
             const a0 = R() * TAU;
             const hw2 = rng.range(0.004, 0.007);
-            const bX = Math.cos(a0), bZ = Math.sin(a0);   // bend-over direction
+            const bX = Math.cos(a0), bZ = Math.sin(a0);
             const sL = rng.range(0.05, 0.085);
             const vMid = 0.875 + R() * 0.1;
-            // X-cross pair — a single flat strip vanishes edge-on
             for (const [wx, wy, wz] of [[-Math.sin(a0) * hw2, 0, Math.cos(a0) * hw2],
                                         [Math.cos(a0) * hw2 * 0.5, hw2 * 0.85, Math.sin(a0) * hw2 * 0.5]]) {
                 const sA = vb;
                 for (let sg = 0; sg <= 3; sg++) {
                     const t = sg / 3;
-                    const rise = sL * 0.6 * t;             // up the axis first...
-                    const out = sL * 0.95 * t * t;         // ...then arcs outward
-                    const drop = sL * 0.7 * t * t * t;     // ...and over
+                    const rise = sL * 0.6 * t;
+                    const out = sL * 0.95 * t * t;
+                    const drop = sL * 0.7 * t * t * t;
                     const cx2 = stx + ax * rise + bX * out, cy2 = sty + ay * rise - drop, cz2 = stz + az * rise + bZ * out;
-                    const u = 0.72 + t * 0.275;    // sparse tip corner: card edges cross mostly-empty alpha
-                    const aS = aE;                    // silk anchors WITH the ear — one rigid assembly
+                    const u = 0.72 + t * 0.275;
+                    const aS = aE;
                     V(cx2 - wx, cy2 - wy, cz2 - wz, u, vMid - 0.025, aS);
                     V(cx2 + wx, cy2 + wy, cz2 + wz, u, vMid + 0.025, aS);
                 }
@@ -447,7 +377,6 @@ export function buildCornGeometry(name, seed, over = {}) {
     }
     for (const e of earSpecs) ear(e);
 
-    // ── tassel: sparse strand-branch crown over a short spike ────────────────
     {
         const [tx, ty, tz] = P(1);
         const spikeH = rng.range(0.09, 0.13), s0 = vb, RADS = 4;
@@ -461,31 +390,25 @@ export function buildCornGeometry(name, seed, over = {}) {
         }
         for (let g = 0; g < 2; g++) for (let j = 0; j < RADS; j++)
             quad(s0 + g * (RADS + 1) + j, s0 + g * (RADS + 1) + j + 1, s0 + (g + 1) * (RADS + 1) + j + 1, s0 + (g + 1) * (RADS + 1) + j);
-        // sparse crown: thin arcing branch strands around a central spike,
-        // mostly AIR. Each branch is a narrow strip sampling a thin v-slice of
-        // the plume art (strands run along u, so a sliver reads as one branch);
-        // full-art cards make a dense plume mass no real tassel has.
         const nB = 6;
         for (let k = 0; k < nB; k++) {
             const t01 = k / (nB - 1);
             const yaw = k * 2.4 + R() * 0.5;
-            const pitch = 0.12 + t01 * 0.75 + R() * 0.1;            // centre near-vertical → rim ~50°
+            const pitch = 0.12 + t01 * 0.75 + R() * 0.1;
             const bl = rng.range(0.16, 0.26) * (1 - t01 * 0.25);
             const hw = rng.range(0.011, 0.02);
             const dx = Math.cos(yaw) * Math.sin(pitch), dyy = Math.cos(pitch), dz = Math.sin(yaw) * Math.sin(pitch);
             const px2 = -Math.sin(yaw), pz2 = Math.cos(yaw);
             const hF = rng.range(0.35, 0.95);
             const by2 = ty + spikeH * hF;
-            const aB = 0.82 + hF * 0.1;    // the spike's own weight here — attachments inherit it
+            const aB = 0.82 + hF * 0.1;
             const vMid = 0.725 + R() * 0.22;
-            // X-cross pair, art-edge-to-art-edge u: a flat strip vanishes edge-on,
-            // and a mid-art window cuts painted strands with hard edges
             for (const [wxx, wyy, wzz] of [[px2 * hw, 0, pz2 * hw],
                                            [dx * 0, hw * 0.9, dz * 0]]) {
                 const sA = vb;
                 for (let sg = 0; sg <= 3; sg++) {
                     const t = sg / 3;
-                    const arc = t * t * bl * 0.55;                  // strand arcs over
+                    const arc = t * t * bl * 0.55;
                     const cx2 = tx + dx * bl * t + dx * arc * 0.4, cy2 = by2 + dyy * bl * t - arc, cz2 = tz + dz * bl * t + dz * arc * 0.4;
                     const u = 0.7 + t * 0.295;
                     const a = Math.min(1, aB + t * 0.1);

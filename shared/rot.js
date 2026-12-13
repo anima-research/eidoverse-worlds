@@ -1,8 +1,3 @@
-// rot — entity orientation as a unit quaternion [x, y, z, w], with yaw as the friendly subset (PROTOCOL §9).
-//
-// Folds run on every runtime and must agree bit for bit, so trig goes through simmath's own kernels and everything else
-// is + − × ÷ and sqrt (exact everywhere).
-
 import { sinT, cosT, atan2T, PI } from './simmath.js';
 
 /** A usable quaternion arg, normalized — or null (the fold's "finite or
@@ -57,7 +52,6 @@ export function qAxisAngle(axis, angle) {
  *  is uniform; under a non-uniform ancestor the true transform shears, and here q is the plain product, scale the
  *  component-wise one (Unity's lossyScale), and a rotated descendant's position is off too. The authority compares this as JSON text
  *  (protocol/authority/checks.js), so its float order is pinned: no renormalization between links. */
-// TODO: return the composed matrix (or flag the sheared case) if a reader ever needs the exact one.
 export function composePose(chain) {
   let acc = chain[0];
   for (let i = 1; i < chain.length; i++) {

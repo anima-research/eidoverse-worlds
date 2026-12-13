@@ -1,14 +1,9 @@
-// terrain — the world's ground truth for "how high is the floor here", and the meadow's draw budget.
-// Its own module to break a cycle: the controller needs ground height every frame, and world.js needs the
-// controller's position to place things.
-
 import { scene, ground, grid, axisLines } from './core.js';
 import { bus } from './base.js';
 import { retireField } from './vegetation/flora_field.js';
 import { makeGrassQuality, GRASS_QUALITY } from './vegetation/grass_quality.js';
 
 let current = null;
-// with no terrain mesh the stage floor is the ground: at 0, or at a flat terrain's height (terrain {kind: 'flat'})
 let floorY = 0;
 export function setFlatGround(y) {
   floorY = Number.isFinite(y) ? y : 0;
@@ -17,8 +12,6 @@ export function setFlatGround(y) {
 }
 
 export const heightAt = (x, z) => (current ? current.heightAt(x, z) : floorY);
-// The water, for whatever floats in it (ammodoll.js): {level, sample(x, z) → shared/waterkind.js sample | null,
-// time() → wave seconds}, or null. Browser (water.js) and headless agents each hand in their own.
 let water = null;
 export const waterField = () => water;
 export function setWaterField(f) { water = f ?? null; bus.emit('ground-changed'); }
@@ -34,7 +27,6 @@ export function rainSurfaceAt(x, z) {
   const level = water?.level;
   return typeof level === 'number' && level > h ? level : h;
 }
-// The terrain's horizontal footprint in world space, from its mesh. Agents' terrains have no mesh: no edge.
 const extents = new WeakMap();
 function extentOf(t) {
   if (!t.mesh?.geometry) return null;
@@ -66,14 +58,11 @@ export function setTerrain(t) {
     for (const tex of current.layerTextures ?? []) tex?.dispose?.();
   }
   current = t;
-  // ground/grid are null under the headless core stub (an agent's settle sim has no stage floor)
   if (t) {
     if (t.mesh) {
-      // the sky's scene-diff claim must never own the ground, or a sky rebuild would remove it (sky.js skyExempt)
       if (t.mesh.userData) { t.mesh.userData.skyExempt = true; t.mesh.userData.odTag = 'terrain'; }
       scene.add(t.mesh);
     }
-    // terrain replaces the stage floor
     if (ground) ground.visible = false;
     if (grid) grid.visible = false;
     if (axisLines) axisLines.visible = false;
@@ -85,15 +74,11 @@ export function setTerrain(t) {
   bus.emit('ground-changed');
 }
 
-// ---- grass -----------------------------------------------------------------
-// A flora field adds its mesh to the scene and pushes per-frame hooks into globalThis._autoParticleSystems;
-// retireField undoes both through the field's own dispose().
 let currentGrass = null;
 
 export function setGrass(field) {
   retireField(currentGrass, globalThis._autoParticleSystems, scene);
   currentGrass = field ?? null;
-  // sticky budget: a thinned meadow (governor or resident's cap) stays thin across re-grows
   if (field && budget.effective() < 1) applyGrassBudget();
 }
 export const clearGrass = () => setGrass(null);
@@ -101,20 +86,17 @@ export const hasGrass = () => currentGrass !== null;
 /** The live field object (grassdiag.js). */
 export const getGrassField = () => currentGrass;
 
-// The meadow budget: the resident's persisted cap and the governor's session shed; effective() is their min (grass_quality.js).
 const budget = makeGrassQuality(globalThis.localStorage);
 
 function applyGrassBudget() {
   const eff = budget.effective();
   if (currentGrass) {
-    // `off` hides the group too (spares raycasts/shadows); the field stays whole for a later raise
     if (currentGrass.mesh) currentGrass.mesh.visible = eff > 0;
     currentGrass.setDensity?.(eff);
   }
-  bus.emit('grass-budget');   // the dials hear every budget change, the governor's included
+  bus.emit('grass-budget');
 }
 
-// The perf governor's handle: may thin below the resident's cap, never raises above it.
 export function setGrassDensity(f) {
   budget.shedTo(f);
   applyGrassBudget();
@@ -132,7 +114,6 @@ export function getGrassApplied() {
   };
   if (!currentGrass) return { ...base, field: false, status: 'no-field', strokes: [] };
   const rep = currentGrass.applied?.(base.requested);
-  // a field that cannot report draw state must not read as success
   if (!rep) return { ...base, field: true, status: 'unknown', strokes: [] };
   return { ...base, field: true, ...rep };
 }
@@ -144,9 +125,8 @@ export function grassTiles() {
     const tiles = f.tiles ?? [];
     return {
       stroke: f.strokeLabel ?? `stroke ${i}`,
-      mode: f.grassMode ?? 'n/a',   // the material it built: 'opaque', 'cards-fast', 'cards-sss', or species default
+      mode: f.grassMode ?? 'n/a',
       tiled: !!f.tiled,
-      // tiled strokes: f.count is the live summing getter, so the planted total lives on the tiles' fullCount
       planted: tiles.length
         ? tiles.reduce((s, t) => s + (t.userData.fullCount ?? 0), 0)
         : (f.count ?? 0),
@@ -155,7 +135,6 @@ export function grassTiles() {
       drawn: tiles.length
         ? tiles.reduce((s, t) => s + t.count, 0)
         : (f.mesh?.count ?? f.count ?? 0),
-      // blade LOD: `lod` = the stroke carries far-index twins; `lodTiles` = tiles drawing the thinned tuft now
       lod: tiles.some((t) => t.userData.lodFar !== undefined),
       lodTiles: tiles.filter((t) => t.userData.lodFar === true).length,
     };
@@ -163,7 +142,6 @@ export function grassTiles() {
   return { field: true, strokes };
 }
 
-// The resident's own dial: full | medium | low | off, persisted per browser (the draw cost is not world state).
 export function setGrassQuality(q) {
   const applied = budget.setQuality(q);
   applyGrassBudget();

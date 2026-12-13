@@ -1,5 +1,3 @@
-// structure-route — horizontal centreline routing over a griddled structure (shared/structure.js plans): cell topology
-// only, not capsule clearance or terrain navigation. Outdoor cells are navigable too.
 import { edgeBetween, nodeAtPoint, nodeOnSide, diagOf,
   halfTriangle, halfFloored, segmentEnds, APERTURES, cellKey, edgeKey } from './structure.js';
 
@@ -7,15 +5,9 @@ export const ROUTE_MAX_CELLS = 16384;
 const EPS = 1e-9;
 const OPEN = new Set(['door', 'arch']);
 export const ROUTE_STEP_METRES = 0.5;
-/** Why an endpoint that isn't a finite point can't be routed. walk_to refuses
- *  a non-finite destination before it plans, so here the start (the body's
- *  own position) or the structure's placement, which carries both endpoints
- *  into its frame, wasn't finite. */
 export const NON_FINITE_ENDPOINT = "an endpoint isn't a finite point in the structure's frame (the body's position or the structure's placement isn't finite), so it can't be routed, and calling again won't change that; if you need this walk, ask whoever runs this host";
 const cross = (ax, az, bx, bz) => ax * bz - az * bx;
 
-/** Intersection parameters on the walking segment, including touching and
- * collinear overlap. null means disjoint; [t,t] means one crossing. */
 function crossingRange(a, b, c, d) {
   const rx = b[0] - a[0], rz = b[1] - a[1], sx = d[0] - c[0], sz = d[1] - c[1];
   const qx = c[0] - a[0], qz = c[1] - a[1];
@@ -37,10 +29,6 @@ function crossingRange(a, b, c, d) {
   return hi >= lo-EPS ? [lo,Math.max(lo,hi)] : null;
 }
 
-/** Cell bounds of authored geometry: every tile, and every wall's full cell
- * (which contains either diagonal and either axis), so a free-standing wall
- * without tiles still bounds the search. Empty geometry leaves minX at
- * Infinity. */
 function emptyBounds() { return { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity }; }
 function includeLevel(bounds, level) {
   const include = (x, z) => {
@@ -54,14 +42,9 @@ function includeLevel(bounds, level) {
   return bounds;
 }
 
-// A span is filed under every cell its segment's box touches, widened by
-// this margin (in cells) so a segment that only touches a wall at a cell
-// boundary still finds it.
 const BUCKET_MARGIN = 1e-6;
 const cellRange = (lo, hi, tile) => [Math.floor(lo / tile - BUCKET_MARGIN), Math.floor(hi / tile + BUCKET_MARGIN)];
 
-// Plans are immutable derivations of one received component revision.
-// Weak keys retain neither replaced component revisions nor discarded plans.
 const routeGeometry = new WeakMap();
 
 /** What routing needs from one plan, derived once: every level's wall spans filed by the cells they touch, each
@@ -70,8 +53,6 @@ export function routeGeometryFor(plan) {
   let prepared = routeGeometry.get(plan);
   if (prepared) return prepared;
   const g = plan.grid, spans = [], buckets = new Map(), diagonals = new Map();
-  // Spans whose cells aren't safe integers (authored far beyond any search's
-  // reach) can't be filed by cell; every check reads them directly.
   const wide = [];
   let cells = 0;
   const bounds = emptyBounds();
@@ -79,12 +60,10 @@ export function routeGeometryFor(plan) {
     includeLevel(bounds, lv.level);
     for (const [key, edge] of lv.level.walls) {
       const ends = segmentEnds(edge, g), ap = lv.level.apertures.get(key);
-      // Windows remain topological barriers. Doors/arches remove their opening,
-      // but the lintel above the opening still obstructs a higher terrain plane.
       const low = lv.y + (OPEN.has(ap) ? Math.min(APERTURES[ap].top, g.wallH) : 0);
       const high = lv.y + g.wallH;
       if (!ends.flat().concat([low,high]).every(Number.isFinite)) throw new Error('non-finite wall geometry');
-      if (high <= low) continue;            // an opening the wall's full height: nothing stands there
+      if (high <= low) continue;
       const span = { ends, low, high, seen: 0 };
       spans.push(span);
       const [x0, x1] = cellRange(Math.min(ends[0][0], ends[1][0]), Math.max(ends[0][0], ends[1][0]), g.tile);
@@ -110,8 +89,6 @@ export function routeGeometryFor(plan) {
   return prepared;
 }
 
-// Each check marks the spans it has tested with a fresh stamp, so a span
-// filed under several cells is tested once per check.
 let stamp = 0;
 
 /** Geometry is shared across walks; this checker is fresh for each supplied
@@ -127,7 +104,6 @@ export function prepareWallCheck(plan, basis) {
   return (a, b) => {
     if (![...a,...b].every(Number.isFinite)) return false;
     try {
-      // Non-finite support data is a refusal even on a wall-free segment.
       if (![heightAt(...a),heightAt(...b)].every(Number.isFinite)) return false;
       const visit = ++stamp;
       const obstructs = span => {
@@ -135,9 +111,6 @@ export function prepareWallCheck(plan, basis) {
         span.seen = visit;
         const range = crossingRange(a,b,...span.ends);
         if (!range) return false;
-        // A point-query terrain API cannot bound its height over an entire
-        // collinear overlap. Route away from that projected wall rather than
-        // certify it from a few samples. Point crossings are exact queries.
         if (range[1]-range[0] > EPS && basis.kind === 'terrain') return true;
         const t = range[0];
         const y = heightAt(a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t);
@@ -145,8 +118,6 @@ export function prepareWallCheck(plan, basis) {
       };
       const [x0, x1] = cellRange(Math.min(a[0], b[0]), Math.max(a[0], b[0]), tile);
       const [z0, z1] = cellRange(Math.min(a[1], b[1]), Math.max(a[1], b[1]), tile);
-      // A long segment (a distant endpoint's connector) covers more cells than
-      // hold walls: then read the spans directly rather than every cell it covers.
       if (![x0, x1, z0, z1].every(Number.isSafeInteger) || (x1 - x0 + 1) * (z1 - z0 + 1) > cells)
         return !spans.some(obstructs);
       if (wide.some(obstructs)) return false;
@@ -189,7 +160,6 @@ export function routeLevel(level, g, from, to, outdoors, clear, { bounds, scale 
   if (!clear(from, from)) return blocked('the start is inside one of its walls');
   if (!clear(to, to)) return blocked('the destination is inside one of its walls; pick a point in one of its rooms, or outside it');
 
-  // Bounds belong to authored geometry, never to walk distance.
   let { minX, minZ, maxX, maxZ } = bounds ?? includeLevel(emptyBounds(), level);
   if (minX > maxX) return blocked(outdoors ? 'the structure has no cells or walls' : 'the identified floor has no cells');
   minX--; minZ--; maxX++; maxZ++;
@@ -200,8 +170,6 @@ export function routeLevel(level, g, from, to, outdoors, clear, { bounds, scale 
       `over the ${ROUTE_MAX_CELLS}-cell routing limit; nearer endpoints won't help, since the search covers the whole ` +
       `footprint, but a straight leg that clears its walls needs no search`);
   }
-  // Padding guarantees the projected connector remains outside every wall.
-  // Its landing lies on the outer ring's centers, not on an exclusive bound.
   const clip = p => [Math.max((minX + .5) * g.tile, Math.min((maxX - .5) * g.tile, p[0])),
     Math.max((minZ + .5) * g.tile, Math.min((maxZ - .5) * g.tile, p[1]))];
   const start = clip(from), end = clip(to);
@@ -214,14 +182,10 @@ export function routeLevel(level, g, from, to, outdoors, clear, { bounds, scale 
     const [cell, half] = key.split(':'), [x, z] = cell.split(',').map(Number);
     return level.tiles.has(cell) && (!half || halfFloored(level, x, z, half));
   };
-  // Terrain mode has its own supplied support everywhere. Identified-floor
-  // mode has only this floor's cells/halves, irrespective of level ordering.
   if (!outdoors && (!allowed(first) || start[0] !== from[0] || start[1] !== from[1]))
     return blocked("the start isn't on this floor (it's off the floor's edge, or over a hole in it), so no route on this floor can begin there, whatever the destination");
   if (!outdoors && (!allowed(last) || end[0] !== to[0] || end[1] !== to[1]))
     return blocked("the destination isn't on this floor (it's off the floor's edge, or over a hole in it), and a walk from a floor onto the ground or another building isn't supported; pick a destination on the same floor");
-  // One cell/half is convex. Its admitted endpoints can use a clear direct
-  // segment, especially a stationary request which must not visit the center.
   if (!outdoors && first === last && clear(from, to))
     return { kind: 'clear', points: [from, to] };
   const center = key => {
@@ -252,8 +216,6 @@ export function routeLevel(level, g, from, to, outdoors, clear, { bounds, scale 
       out.push({ key: other, crossing });
     return out;
   };
-  // At most two nodes per cell. BFS chooses deterministically; it makes no
-  // promise of globally shortest Euclidean paths or multi-building search.
   const prev = new Map([[first, null]]), q = [first];
   for (let i = 0; i < q.length && !prev.has(last); i++) {
     for (const n of neighbors(q[i])) {
@@ -277,11 +239,8 @@ export function routeLevel(level, g, from, to, outdoors, clear, { bounds, scale 
   const raw = [from, start, center(first)];
   for (let i = 0; i < crossings.length; i++) raw.push(crossings[i], center(keys[i + 1]));
   raw.push(end, to);
-  // Validate the actual polyline, including off-center endpoints and half-cell
-  // representatives. Unsupported overlapping diagonals fail visibly here.
   for (let i = 1; i < raw.length; i++)
     if (!clear(raw[i - 1], raw[i])) return blocked('cell route has an obstructed segment');
-  // Local collinearity removal only. No unbounded visibility-search pass.
   const points = [];
   for (const p of raw) {
     if (points.length && Math.hypot(p[0] - points.at(-1)[0], p[1] - points.at(-1)[1]) < EPS) continue;

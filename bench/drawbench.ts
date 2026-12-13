@@ -1,6 +1,3 @@
-// bun bench/drawbench.ts [--out /tmp/drawbench]
-// Owned, isolated WebGPU pixel + actual draw-call comparison; no sequencer or
-// live world needed. SFU_TEST_CHROME selects a browser; else macOS's installed Chrome; else Playwright's.
 import { resolve, join } from 'node:path';
 import { mkdirSync, existsSync } from 'node:fs';
 import { PNG } from 'pngjs';
@@ -53,7 +50,6 @@ try {
     receipts.push(receipt);
     console.log(JSON.stringify(receipt));
     if(out) { await Bun.write(join(out,`${name}-before.png`),b); await Bun.write(join(out,`${name}-after.png`),a); }
-    // Subpixel rounding at an edge is tolerable; broad shading changes are not.
     if(receipt.over2Fraction > 0.001 || receipt.meanChannelError > 0.05) errors.push(`${name}: pixel parity failed`);
     if(name==='base' && after.drawCalls > before.drawCalls*0.3) errors.push('base: draw reduction below 70%');
   }

@@ -1,31 +1,9 @@
-// shared/contact.js — the places on a body that can be touched, by name.
-//
-// A touch names a PLACE, not a coordinate: "your left shoulder", not
-// [0.19, 1.34, 0.02]. The coordinate is derived per body, because bodies are
-// not the same size or shape and a number that is a shoulder on one rig is
-// mid-air on the next. What travels on the wire, and what an agent says, is
-// the name.
-//
-// Each entry says which bone the point belongs to and which way to approach
-// it, in BODY-FRAME coordinates [right, up, forward] — so "the top of the
-// head" is +up on every rig, whichever way it happens to be facing, and the
-// derivation (client/lib/avatar/landmarks.js) casts along that direction to find
-// where the actual surface is. `toward` places the seed along a bone segment;
-// `extendFrom` estimates the palm center from the forearm when fingers are
-// absent. `radius` bounds surface searches as a fraction of hips-to-head size.
-//
-// `tier` is what a consent policy can key on. It is a description of
-// intimacy, not an authorization: nothing here grants anything, and the
-// tiers exist so that a body can say yes to a handshake without thereby
-// saying yes to everything.
-
 import { fromBody } from './joints.js';
 
 /** @typedef {{bone: string, from: number[], tier: 'social'|'familiar'|'intimate', of?: string, toward?: string, extendFrom?: string, along?: number, radius?: number, atBone?: string, fallbackOffset?: number[]}} ContactPoint */
 
 /** @type {Record<string, ContactPoint>} */
 export const CONTACT_POINTS = {
-  // --- social: the places a stranger may touch in most human cultures
   hand_l:      { bone: 'leftHand',      from: [1, 0.2, 0.3],   toward: 'leftMiddleProximal', extendFrom: 'leftLowerArm', radius: 0.22, tier: 'social' },
   hand_r:      { bone: 'rightHand',     from: [-1, 0.2, 0.3],  toward: 'rightMiddleProximal', extendFrom: 'rightLowerArm', radius: 0.22, tier: 'social' },
   shoulder_l:  { bone: 'leftUpperArm',  from: [0.6, 1, 0],     tier: 'social' },
@@ -36,7 +14,6 @@ export const CONTACT_POINTS = {
   wrist_r:     { bone: 'rightLowerArm', toward: 'rightHand', along: 1, from: [0, 1, 0], radius: 0.16, tier: 'social' },
   upper_back:  { bone: 'chest',         from: [0, 0.2, -1],    tier: 'social' },
 
-  // --- familiar: friends, and anyone who has said so
   head_top:    { bone: 'head',          from: [0, 1, 0.05],    tier: 'familiar' },
   back:        { bone: 'spine',         from: [0, 0, -1],      tier: 'familiar' },
   arm_l:       { bone: 'leftUpperArm',  from: [0, 0.1, 1],     toward: 'leftLowerArm', radius: 0.28, tier: 'familiar' },
@@ -48,9 +25,6 @@ export const CONTACT_POINTS = {
   foot_r:      { bone: 'rightFoot', toward: 'rightToes', fallbackOffset: [0, 0, 0.10], from: [0, 1, 0], radius: 0.25, tier: 'familiar' },
   neck_back:   { bone: 'neck', toward: 'head', along: 0.35, from: [0, 0, -1], radius: 0.25, tier: 'familiar' },
 
-  // --- intimate: never a default, whatever the flag says
-  // Eye positions follow the head, not eyeball rotation. Missing eye bones
-  // use an explicitly estimated seed so a face hit is not called a measured eye.
   eye_l:       { bone: 'head', atBone: 'leftEye', fallbackOffset: [0.055, 0.16, 0.12], from: [0, 0, 1], radius: 0.16, tier: 'intimate' },
   eye_r:       { bone: 'head', atBone: 'rightEye', fallbackOffset: [-0.055, 0.16, 0.12], from: [0, 0, 1], radius: 0.16, tier: 'intimate' },
   cheek_l:     { bone: 'head',          from: [1, 0.15, 0.5],  tier: 'intimate' },
@@ -102,7 +76,6 @@ export function canonicalPoint(name) {
   const k = name.trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (['back_of_the_neck', 'back_of_neck', 'nape', 'back_neck'].includes(k)) return 'neck_back';
   if (Object.hasOwn(CONTACT_POINTS, k)) return k;
-  // left/right written the long way round, or in front
   const side = /left/.test(name.toLowerCase()) ? '_l' : /right/.test(name.toLowerCase()) ? '_r' : '';
   const base = name.trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/left_?|right_?|_l$|_r$/g, '');
   for (const cand of [base + side, base, base + '_l']) if (Object.hasOwn(CONTACT_POINTS, cand)) return cand;

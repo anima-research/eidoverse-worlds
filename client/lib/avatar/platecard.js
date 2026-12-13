@@ -1,43 +1,28 @@
-// platecard — the card beside a person's nameplate (nothing goes on the plate itself).
-//
-// Rest the pointer on a nameplate (or the head under it) for HOVER_MS (dwell.js) and a small card opens beside the
-// plate: name, presence, mic and hearing in words, distance / VR / a declared word, and the person menu (mention →
-// `@name ` in the chat box, chat.js mentionPerson). Mic and hearing live here in words, never as a mark beside every
-// plate; a client too old to say them reads "not shared". The card is DOM, projected to the plate each frame.
-// Touch: a tap on a plate opens it, a tap elsewhere closes it. Esc closes it and goes no further (claimEscape).
-// VR: a hand's laser resting on a plate is the hover. xr.js asks platePick once no panel has claimed the laser and
-// reports with aimPlate; the same DOM is rasterised onto a quad by the vendored HTMLMesh (as domquad.js does the
-// panels) and floats beside the plate at its depth, sized to a constant angle. The "mention" button is left out in VR
-// (index.html #platecard[data-xr]). The trigger on the card clicks where it points (platePress).
 import * as THREE from 'three';
 import { claimEscape } from '../ui/windows.js';
 import { svg, fsvg } from '../ui/icons.js';
 import { HTMLMesh } from '../../vendor/three-addons/htmlmesh.js';
 import { prepareQuadMaterial } from '../xr/domquad.js';
-import { PLATE_GETON_RAD } from '../xr/xrpointer.js';   // the laser's get-on slack around a plate (see below)
+import { PLATE_GETON_RAD } from '../xr/xrpointer.js';
 import { makeDwell, DWELL_MS } from '../ui/dwell.js';
 import { escapeHtml as esc } from '../ui/markup.js';
 
-export const HOVER_MS = DWELL_MS;  // rest this long on a plate before the card opens: the shared dwell (300 ms)
-const LEAVE_MS = 250;              // grace to travel from plate to card
-const HEAD_R = 0.14;               // metres: the head under the plate counts as the plate
-// VR: a CSS px of the card subtends this many radians whatever the plate's distance (the narrowest VR panel's,
-// domquad.js); rasterised at XR_RASTER device px per CSS px.
+export const HOVER_MS = DWELL_MS;
+const LEAVE_MS = 250;
+const HEAD_R = 0.14;
 const XR_RAD_PER_PX = 0.002, XR_RASTER = 2.5, XR_GAP_PX = 10;
-// VR: the laser's slack around the pill for getting on a plate, an angle since tremor is angular (xrpointer.js).
-// Staying on a plate once there is the pointer's stickiness.
 
-let d = null;                      // injected: { camera, canvas, scene, remotes, myPos, presenting, mentionPerson, colorFor }
+let d = null;
 let card = null, cardFor = null, openedBy = null, sig = '';
-let ptr = null;                    // { x, y } in client px while a mouse is over the canvas, else null
+let ptr = null;
 let hoverId = null, hoverSince = 0, leftAt = 0;
-let dismissed = null, dismissOff = 0;              // a card closed by hand (Esc, tap-out, its action) stays closed until the pointer leaves that plate
+let dismissed = null, dismissOff = 0;
 const _v = new THREE.Vector3(), _h = new THREE.Vector3();
-let vr = false;                                    // presenting: the laser is the pointer, the card is a quad
+let vr = false;
 let xrMesh = null, xrBuilt = null;                 // the card's quad and the CSS size it was built at (HTMLMesh fixes its geometry)
-const xrAim = { left: null, right: null };         // per hand, as xr.js last reported it: { id, since } — the plate its laser rests on, and since when (that hand's dwell)
-const mouseDwell = makeDwell(HOVER_MS);            // the desktop pointer's dwell (VR's are xr.js's, one per hand)
-let openedAt = 0;                                  // for probes: when the open card opened
+const xrAim = { left: null, right: null };
+const mouseDwell = makeDwell(HOVER_MS);
+let openedAt = 0;
 
 export function initPlates(deps) {
   d = deps;
@@ -49,8 +34,6 @@ export function initPlates(deps) {
     const b = e.target.closest?.('button[data-act]');
     if (!b || !cardFor) return;
     if (b.dataset.act === 'mention') { const who = cardFor; close(); d.mentionPerson?.(who); }
-    // ⋯: the person menu. Desktop: the house context menu under the button; a phone: the bottom
-    // sheet; VR: its rows open INSIDE the card (no popups in a headset), the strip people.js draws
     if (b.dataset.act === 'more') { const who = cardFor; e.stopPropagation();
       if (vr) { let s = card.querySelector('.pm-strip'); if (s) { s.remove(); sig = ''; return; } s = document.createElement('div'); card.append(s); d.personStrip?.(who, s); sig = 'strip'; return; }
       const r = b.getBoundingClientRect(); d.personMenu?.(who, r.left, r.bottom + 4); }
@@ -61,12 +44,10 @@ export function initPlates(deps) {
     if (card.contains(e.target)) leftAt = 0;
   }, { passive: true });
   document.addEventListener('pointerleave', () => { ptr = null; });
-  // a TAP (touch/pen: short, still) on a plate opens its card; anywhere else but the card closes it
   let down = null;
   addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse') return;
-    down = { x: e.clientX, y: e.clientY, t: e.timeStamp, onCanvas: e.target === d.canvas };   // event time: a slow frame between down and up is not a long press
-    // outside the card: close — unless it lands on a plate, whose tap (pointerup) re-aims the card instead
+    down = { x: e.clientX, y: e.clientY, t: e.timeStamp, onCanvas: e.target === d.canvas };
     if (!card.hidden && !card.contains(e.target) && !(down.onCanvas && hitAt(e.clientX, e.clientY))) close();
   }, { passive: true, capture: true });
   addEventListener('pointerup', (e) => {
@@ -95,16 +76,12 @@ export function updatePlates(now = performance.now()) {
 }
 const onDomCard = () => card.matches(':hover'), onNoCard = () => false;
 
-// hover: the same plate for HOVER_MS opens it; leaving plate and card closes a hover-opened card. `over` is the plate
-// under the pointer or laser, `since` when it came to rest there (its dwell's clock), onCard() whether the pointer is
-// on the card itself.
 function hoverStep(over, since, onCard, now) {
   hoverId = over; hoverSince = over != null ? since : now;
-  // a dismissal ends only once the pointer has been off that plate for a moment: a one-frame miss must not re-arm the card
   if (dismissed && over === dismissed) dismissOff = 0;
   else if (dismissed && !dismissOff) dismissOff = now;
   else if (dismissed && now - dismissOff >= LEAVE_MS) { dismissed = null; dismissOff = 0; }
-  if (over && over !== cardFor && over !== dismissed && now - hoverSince >= HOVER_MS && openedBy !== 'tap') open(over, 'hover');   // the dwell is ripe
+  if (over && over !== cardFor && over !== dismissed && now - hoverSince >= HOVER_MS && openedBy !== 'tap') open(over, 'hover');
   if (!card.hidden && openedBy === 'hover') {
     if (over === cardFor || onCard()) leftAt = 0;
     else if (!leftAt) leftAt = now;
@@ -112,21 +89,18 @@ function hoverStep(over, since, onCard, now) {
   }
 }
 
-// ---- VR: the laser is the pointer ------------------------------------------------------------------------------
 function updatePlatesXR(now) {
   if (!vr) enterXR();
-  // either hand: one already on the open card's person keeps it; otherwise the right hand leads
   const L = xrAim.left, R = xrAim.right;
-  xrAim.left = xrAim.right = null;   // xr.js re-reports every frame its pointer loop runs; a frame it doesn't, nothing is aimed at
+  xrAim.left = xrAim.right = null;
   const over = cardFor && (L?.id === cardFor || R?.id === cardFor) ? cardFor : (R?.id ?? L?.id ?? null);
-  // the hand(s) on it: the one that has rested there longest owns the clock
   const since = Math.min(...[L, R].filter((a) => a && a.id === over).map((a) => a.since), now);
-  hoverStep(over, since, onNoCard, now);    // the card's own quad is part of platePick's answer (it returns cardFor)
+  hoverStep(over, since, onNoCard, now);
   if (!card.hidden) followXR();
 }
 function enterXR() {
   close(); vr = true; hoverId = null; dismissed = null; dismissOff = 0;
-  card.dataset.xr = '';                                         // VR styling: opaque, no blur or fade-in, no mention button
+  card.dataset.xr = '';
   card.style.left = '-100000px'; card.style.top = '0px';        // laid out but off the desktop mirror (HTMLMesh measures, never hit-tests)
 }
 function leaveXR() {
@@ -138,14 +112,13 @@ function dropXRMesh() { if (!xrMesh) return; xrMesh.removeFromParent(); xrMesh.d
 function buildXRMesh(w, h) {
   dropXRMesh();
   const m = new HTMLMesh(card, { scale: XR_RASTER });
-  m.material.transparent = false; m.material.alphaTest = 0.5;   // the panels' recipe: opaque pass, rounded corners cut out
-  prepareQuadMaterial(m);                                       // the authored colour after the ACES output pass (quadcolour.js)
+  m.material.transparent = false; m.material.alphaTest = 0.5;
+  prepareQuadMaterial(m);
   m.name = 'platecard'; m.userData.noCamCollide = true;
   d.scene.add(m);
   xrMesh = m; xrBuilt = [w, h];
 }
 const _e = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-// beside the plate, at its depth (so the two sit together in stereo), right of the pill, upright, facing the eye
 function followXR() {
   const r = d.remotes.get(cardFor), lab = r?.avatar?.label;
   if (!lab?.visible || lab.material.opacity < 0.1) { close(); return; }
@@ -158,9 +131,9 @@ function followXR() {
   _f.subVectors(_v, _e);
   const dist = _f.length();
   _r.crossVectors(_f, UP);
-  if (_r.lengthSq() < 1e-8 || dist < 1e-3) return;   // straight above or below the eye: keep last frame's place
+  if (_r.lengthSq() < 1e-8 || dist < 1e-3) return;
   _r.normalize();
-  const s = XR_RAD_PER_PX * dist;                    // metres per CSS px
+  const s = XR_RAD_PER_PX * dist;
   lab.getWorldScale(_s);
   const hw = _s.x * (lab.userData.pill ?? 0.5) / 2;
   xrMesh.position.copy(_v).addScaledVector(_r, hw + (XR_GAP_PX + w / 2) * s);
@@ -184,25 +157,23 @@ export function platePick(handRay, cam, far = 40) {
   }
   for (const r of d.remotes.values()) {
     const av = r.avatar, lab = av?.label;
-    // what the desktop hit test skips, this skips: a plate not drawn, faded out, or behind a wall (its occlusion query)
     if (!lab?.visible || lab.material.opacity < 0.1 || lab.userData.occluded) continue;
     _hits.length = 0; lab.raycast(_rc, _hits);
     const h = _hits[0];
     if (h?.uv && h.distance < bestD) {
-      // the sprite is the whole canvas; the plate is the pill centred in it
       lab.getWorldScale(_s);
       const slack = PLATE_GETON_RAD * h.distance;
       const hu = (lab.userData.pill ?? 0.5) / 2 + slack / _s.x;
       const hv = (lab.userData.pillH ?? 52 / 512) / (lab.userData.aspect ?? 64 / 512) / 2 + slack / _s.y;
       if (Math.abs(h.uv.x - 0.5) <= hu && Math.abs(h.uv.y - 0.5) <= hv) { best = r.id; bestD = h.distance; bestLab = lab; }
     }
-    if (av.head) {   // the head under the plate counts as the plate
+    if (av.head) {
       av.head.getWorldPosition(_v);
       const t = _h.subVectors(_v, _rc.ray.origin).dot(_rc.ray.direction);
       if (t > 0 && t < far && t < bestD && _rc.ray.distanceSqToPoint(_v) <= HEAD_R * HEAD_R) { best = r.id; bestD = t; bestLab = lab; }
     }
   }
-  return best ? { id: best, dist: bestD, obj: bestLab } : null;   // obj: what it was found on (the plate, or the card's quad) — the pointer's stickiness keeps its point there
+  return best ? { id: best, dist: bestD, obj: bestLab } : null;
 }
 /** VR, a trigger press (xr.js, after no panel took it): on the open card's quad, the press becomes mousedown → mouseup →
  *  click at the hit's uv on the card's real DOM (the vendored HTMLMesh forwards them, as domquad.js does for the panels),
@@ -224,9 +195,6 @@ export function platePress(handRay, far = 40) {
  *  clock (dwell.js), keyed on what the laser holds, so stickiness carries through. */
 export function aimPlate(side, id, since = performance.now()) { if (side === 'left' || side === 'right') xrAim[side] = id == null ? null : { id, since }; }
 
-// ---- where a plate is on screen ------------------------------------------------------------------------------
-// The plate is a camera-facing sprite: its screen rect is its world anchor projected, sized by pixels-per-metre at
-// its view depth. Returns null when it is not drawn (faded out, hidden, behind the camera).
 function plateRect(av, box) {
   const lab = av?.label;
   if (!lab?.visible || lab.material.opacity < 0.1) return null;
@@ -250,24 +218,21 @@ function plateRect(av, box) {
   o.l = cx - hw; o.r = cx + hw; o.t = cy - hh; o.b = cy + hh; o.cx = cx; o.cy = cy; o.depth = depth; o.head = head;
   return o;
 }
-// plateRect's answer, reused (it runs per remote per pointer move); every caller reads it before the next call
 const _rect = { l: 0, r: 0, t: 0, b: 0, cx: 0, cy: 0, depth: 0, head: null }, _rectHead = { x: 0, y: 0, r: 0 };
 
 function hitAt(x, y) {
   let best = null, bestDepth = Infinity;
   const box = d.canvas.getBoundingClientRect();
   for (const r of d.remotes.values()) {
-    // a plate a wall hides (its last draw failed the depth test, nameplate.js noteOccluded) opens nothing, nor does the head under it
     const p = r.avatar?.label?.userData.occluded ? null : plateRect(r.avatar, box);
     if (!p) continue;
-    const onPlate = x >= p.l - 3 && x <= p.r + 3 && y >= p.t - 4 && y <= p.b + 4;   // a little slack: the plate is thin
+    const onPlate = x >= p.l - 3 && x <= p.r + 3 && y >= p.t - 4 && y <= p.b + 4;
     const onHead = p.head && Math.hypot(x - p.head.x, y - p.head.y) <= p.head.r;
     if ((onPlate || onHead) && p.depth < bestDepth) { best = r.id; bestDepth = p.depth; }
   }
   return best;
 }
 
-// ---- the card --------------------------------------------------------------------------------------------------
 function open(id, how) {
   if (!d.remotes.get(id)) return;
   cardFor = id; openedBy = how; leftAt = 0; sig = ''; openedAt = performance.now();
@@ -293,7 +258,7 @@ function paint() {
   const pres = r.presence ?? 'present';
   const known = typeof r.mic === 'boolean' || typeof r.hear === 'boolean';
   const s = [pres, r.mic, r.hear, dist == null ? '' : Math.round(dist), !!r.xrOn, r.declares ?? ''].join('|');
-  if (s === sig || sig === 'strip') return;   // an open ⋯ strip holds a choice in progress: don't repaint it away
+  if (s === sig || sig === 'strip') return;
   sig = s;
   const rows = [];
   if (known) {
@@ -304,10 +269,7 @@ function paint() {
   } else {
     rows.push(`<div class="pc-row" data-k="voice"><span>voice state not shared</span></div>`);
   }
-  // the visor — the HUD's own VR glyph
   rows.push(`<div class="pc-row" data-k="xr" data-on="${!!r.xrOn}">${fsvg('virtual-reality', 14)}<span>${r.xrOn ? 'in VR' : 'not in VR'}</span></div>`);
-  // the header's right end: the word they declared for themselves (shown as said) and how far; 'present' is the
-  // default and says nothing, so only away / busy are named, in their presence colour
   const where = [typeof r.declares === 'string' && r.declares ? r.declares : null,
     dist == null ? null : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)} m`].filter(Boolean).join(' · ');
   card.innerHTML = `<div class="pc-head"><span class="pc-dot" style="background:${esc(d.colorFor?.(r.id) ?? 'var(--brand)')}"></span>`
@@ -329,7 +291,7 @@ function follow() {
   let x, y = p.cy - ch / 2, side;
   if (p.r + GAP + cw <= W - M) { x = p.r + GAP; side = 'right'; }
   else if (p.l - GAP - cw >= M) { x = p.l - GAP - cw; side = 'left'; }
-  else {   // a phone: neither side has room — under the plate, centred on it
+  else {
     x = Math.min(Math.max(M, p.cx - cw / 2), W - M - cw);
     y = p.b + GAP; side = 'below';
   }

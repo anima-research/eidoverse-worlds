@@ -1,16 +1,3 @@
-// shaderlang — the shader code a thing may carry (the DRAFT component `antra/shader`, docs/guide/SHADERS.md), read into a
-// typed expression graph. No THREE and no DOM: the Inspector, an agent's tools and the tests check a shader with this
-// module, and client/lib/realize/shader-draft.js turns the graph into the renderer's node materials.
-//
-// The code is GLSL-flavoured (float, vec3, swizzles, functions, if, for), but it is DATA, never run: this module is the
-// only thing that reads it, and what it produces is a list of pure expression nodes. So a world's shader can't run
-// code in a visitor's page, and the same graph builds on WebGPU and WebGL 2.
-//   - a variable is a name for a node (an assignment rebinds it);
-//   - `if` evaluates both sides and selects (a compile-time condition picks one);
-//   - `for` is unrolled (its bounds must be constants); `break`, `continue` and an early `return` guard what follows;
-//   - a function is inlined at each call (no recursion).
-// compileShader(source) → {ok: true, nodes, outputs, discard, uniforms} | {ok: false, error: {line, col, message}}.
-
 // Constant work is done here, not on the graphics card: a math call whose arguments are all written out becomes one
 // number (hash and the noises are left to the graphics card: they have no range to leave), and one a graphics compiler
 // would refuse (sqrt of a negative, a division by zero, smoothstep with its edges crossed)
@@ -56,9 +43,6 @@ export const SHADER_INPUTS = Object.freeze({
   baseOpacity: { type: 'float', frag: true, help: 'the material\'s own opacity' },
 });
 
-// ---- the built-in functions: name → what it returns for these argument types (null: no such overload) -----------------
-// A resolver answers {ret, args: [the type each argument is converted to], frag?}. An int counts as a float; a float
-// beside a vector is spread across it (so every argument an emitter sees already has its final type).
 const gen1 = ([a]) => (isGen(a) ? { ret: a, args: [a] } : null);
 const vec1 = ([a]) => (isVec(a) ? { ret: a, args: [a] } : null);
 const wide = (ts) => { const v = ts.find(isVec); return ts.every((t) => t === 'float' || t === v) ? (v ?? 'float') : null; };
@@ -80,8 +64,6 @@ export const SHADER_FUNCTIONS = Object.freeze({
   reflect: (ts) => (ts.length === 2 && isVec(ts[0]) && ts[1] === ts[0] ? { ret: ts[0], args: ts } : null),
   refract: (ts) => (ts.length === 3 && isVec(ts[0]) && ts[1] === ts[0] && ts[2] === 'float' ? { ret: ts[0], args: ts } : null),
   dFdx: fragOnly(one(gen1)), dFdy: fragOnly(one(gen1)), fwidth: fragOnly(one(gen1)),
-  // noise: smooth, about -1…1; fbm: several octaves of it (octaves 1–8, a constant); worley: the distance to the nearest
-  // cell point, 0…~1; hash: a repeatable 0…1 number with no smoothness at all
   noise: one(point('float')), noise3: one(point('vec3')), worley: one(point('float')),
   fbm: (ts) => (ts.length >= 1 && ts.length <= 4 && point('float')([ts[0]]) && ts.slice(1).every((t) => t === 'float')
     ? { ret: 'float', args: ts, constArgs: [1] } : null),
@@ -92,7 +74,6 @@ export const SHADER_FUNCTIONS = Object.freeze({
   fresnel: (ts) => (ts.length === 0 ? { ret: 'float', args: [] } : ts.length === 1 && ts[0] === 'float' ? { ret: 'float', args: ts } : null),
 });
 
-// ---- constants: the arithmetic of a call whose arguments are all written out (lists of parts; a float is one part) ----
 class Domain extends Error {}
 const dom = (ok, why) => { if (!ok) throw new Domain(why); };
 const each = (f) => (as) => { const n = Math.max(...as.map((a) => a.length)); return Array.from({ length: n }, (_, k) => f(...as.map((a) => (a.length === 1 ? a[0] : a[k])))); };
@@ -128,7 +109,6 @@ const EDGES = {
 class ShaderError extends Error { constructor(message, at) { super(message); this.line = at?.line ?? 1; this.col = at?.col ?? 1; } }
 const fail = (message, at) => { throw new ShaderError(message, at); };
 
-// ---- the words ---------------------------------------------------------------------------------------------------------
 const TWO = new Set(['==', '!=', '<=', '>=', '&&', '||', '+=', '-=', '*=', '/=', '++', '--']);
 function lex(src) {
   const toks = []; let i = 0, line = 1, col = 1;
@@ -160,7 +140,6 @@ function lex(src) {
   return toks;
 }
 
-// ---- the grammar ---------------------------------------------------------------------------------------------------------
 function parse(toks) {
   let p = 0;
   const peek = (k = 0) => toks[Math.min(p + k, toks.length - 1)];
@@ -197,7 +176,6 @@ function parse(toks) {
 
   const block = () => { need('{'); const body = []; while (!is('}')) { if (is('end')) fail("a '{' is never closed", peek()); body.push(statement()); } p++; return body; };
   const body = () => (is('{') ? block() : [statement()]);
-  // `x = e`, `x.yz *= e`, `x++`: the only statements that do anything
   const assign = (semi = true) => {
     const n = name('a statement'); let f = null; if (eat('.')) f = name('a swizzle (.xyz, .rgb…)').v;
     const x = peek(); let op, value;
@@ -243,7 +221,6 @@ function parse(toks) {
       do { const n = name('the uniform\'s name'); prog.uniforms.push({ name: n.v, type, at: n }); } while (eat(','));
       need(';'); continue;
     }
-    // type name ( … ) { … }  is a function; anything else is a statement
     if (typeHere() && peek(1).t === 'id' && !isType(peek(1).v) && peek(2).t === '(') {
       const ret = toks[p++].v; const n = toks[p++]; p++; const params = [];
       if (!is(')')) do { if (!typeHere()) fail('a parameter needs a type: float x', peek()); const type = toks[p++].v; params.push({ type, name: name('the parameter\'s name').v }); } while (eat(','));
@@ -255,12 +232,10 @@ function parse(toks) {
   return prog;
 }
 
-// ---- the graph -----------------------------------------------------------------------------------------------------------
 const SWZ = ['xyzw', 'rgba', 'stpq'];
 const ZERO = { float: 0, int: 0, bool: false };
 const STOPS = ['$returned', '$break', '$continue'];
 
-/** The names an expression reads. */
 function readsOf(e, out = new Set()) {
   if (!e || typeof e !== 'object') return out;
   if (e.k === 'var') out.add(e.name);
@@ -268,7 +243,6 @@ function readsOf(e, out = new Set()) {
   for (const a of e.args ?? []) readsOf(a, out);
   return out;
 }
-/** The names a run of statements assigns, in any block, branch or loop under it. */
 function assignsOf(body, out = new Set()) {
   for (const s of body) {
     if (s.k === 'set') out.add(s.name);
@@ -284,16 +258,14 @@ function lower(prog) {
   const mk = (op, type, args = [], extra = {}) => {
     const key = `${op}|${type}|${args.join(',')}|${JSON.stringify(extra)}`;
     const had = seen.get(key); if (had !== undefined) return had;
-    // a constant is not an operation (it costs the graphics card nothing); how many may be made is the step budget's
     if (op !== 'const' && ++ops > SHADER_LIMITS.nodes) fail(`this shader is too big: more than ${SHADER_LIMITS.nodes} operations once its loops are unrolled and its functions inlined (shorten a loop, call a function fewer times, or do less)`, here);
     const frag = !!extra.frag || args.some((a) => nodes[a].frag);
     nodes.push({ op, type, args, ...extra, ...(frag ? { frag: true } : {}) }); seen.set(key, nodes.length - 1);
     return nodes.length - 1;
   };
   let ops = 0, steps = 0, deep = 0;
-  /** One unit of reading (a statement run, a value read). */
   const step = (at) => { if (++steps > SHADER_LIMITS.steps) fail(`this shader takes too much work to read: more than ${SHADER_LIMITS.steps} steps once its loops are unrolled and its functions inlined (shorten a loop, or call a function fewer times)`, at ?? here); };
-  let here = { line: 1, col: 1 };   // where a "too big" is reported: the statement being read
+  let here = { line: 1, col: 1 };
   const fits = (v, at) => { if (!(Math.abs(v) <= SHADER_LIMITS.number)) fail(Number.isNaN(v) ? 'this works out to something that isn\'t a number' : `a number here is beyond ±${SHADER_LIMITS.number}: too large for a shader`, at ?? here); return v === 0 ? 0 : v; };
   const lit = (type, value, at) => {
     if (type === 'bool') return mk('const', type, [], { value: !!value });
@@ -301,14 +273,11 @@ function lower(prog) {
     if (type === 'float') return mk('const', type, [], { value: fits(Number(value), at) });
     return mk('const', type, [], { value: value.map((x) => fits(Number(x), at)) });
   };
-  /** A constant's parts, as a list (a float is one part). */
   const parts = (id) => { const v = N(id).value; return Array.isArray(v) ? v : [Number(v)]; };
   const fromParts = (type, list, at) => lit(type, isVec(type) ? list : list[0], at);
-  /** Parts of a vector by letter: a constant's are read here; anything else is a swizzle node. */
   const pick = (id, f) => { const type = VEC[f.length];
     if (N(id).op === 'const') return fromParts(type, [...f].map((ch) => parts(id)['xyzw'.indexOf(ch)]));
     return mk('swz', type, [id], { f }); };
-  /** A vector from its arguments (already numbers and vectors of floats): written-out ones become one constant. */
   const vector = (type, args, at) => {
     if (args.every((a) => N(a).op === 'const')) { const flat = args.flatMap(parts); return lit(type, flat.length === 1 ? Array(DIM[type]).fill(flat[0]) : flat, at); }
     return mk('ctor', type, args);
@@ -317,7 +286,6 @@ function lower(prog) {
   const val = (id) => N(id).value;
   const typeOf = (id) => N(id).type;
 
-  /** id, as `to`: an int becomes a float, a float beside a vector is spread across it; anything else is refused. */
   const as = (id, to, at, what) => {
     const t = typeOf(id);
     if (t === to) return id;
@@ -372,13 +340,13 @@ function lower(prog) {
   const select = (c, a, b) => {
     if (a === b) return a;
     if (isConst(c)) return val(c) ? a : b;
-    if (typeOf(a) === 'bool' && isConst(a) && isConst(b)) return val(a) ? c : mk('un', 'bool', [c], { o: '!' });   // c ? true : false is c
+    if (typeOf(a) === 'bool' && isConst(a) && isConst(b)) return val(a) ? c : mk('un', 'bool', [c], { o: '!' });
     return mk('select', typeOf(a), [c, a, b]);
   };
   const any = (flags) => flags.reduce((acc, f) => (acc === null ? f : binary('||', acc, f)), null);
   const zero = (type) => (isVec(type) ? lit(type, Array(DIM[type]).fill(0)) : lit(type, ZERO[type]));
 
-  const uniforms = []; const funcs = new Map(); const globals = new Map();   // globals: uniforms and top-level consts
+  const uniforms = []; const funcs = new Map(); const globals = new Map();
   for (const u of prog.uniforms) {
     if (globals.has(u.name) || reserved(u.name)) fail(`'${u.name}' is already taken`, u.at);
     uniforms.push({ name: u.name, type: u.type }); globals.set(u.name, { type: u.type, node: mk('uniform', u.type, [], { name: u.name }), fixed: true });
@@ -421,7 +389,6 @@ function lower(prog) {
       if (calling.includes(e.name)) fail(`${e.name} calls itself: functions are inlined, so there is no recursion (use a for loop)`, e.at);
       if (depth >= SHADER_LIMITS.depth) fail(`functions nest more than ${SHADER_LIMITS.depth} deep`, e.at);
       if (args.length !== f.params.length) fail(`${e.name} takes ${f.params.length} argument${f.params.length === 1 ? '' : 's'}, not ${args.length}`, e.at);
-      // a function sees the inputs, the uniforms and the top-level consts, then its own parameters (which may shadow them)
       const inner = new Map(globals); for (const [n, b] of inputsEnv()) inner.set(n, b);
       for (const q of f.params) if (!isType(q.type)) fail(`${e.name}'s parameter ${q.name} needs a type`, f.at);
       f.params.forEach((q, i) => inner.set(q.name, { type: q.type, node: as(args[i], q.type, e.args[i].at, `${e.name}'s ${q.name}`) }));
@@ -460,7 +427,6 @@ function lower(prog) {
   }
   function rvalue(e, env, depth) {
     step(e.at);
-    // how deep values nest, calls included (a long chain a + b + c + … nests as deep as it is long)
     if (++deep > 1000) fail('this expression is too long or too deeply nested to read: split it across statements', e.at);
     try { return rvalue1(e, env, depth); } finally { deep--; }
   }
@@ -484,8 +450,6 @@ function lower(prog) {
     }
   }
 
-  // what a run of statements may do besides assigning: which pass it is (`frozen`: outputs this pass doesn't own are
-  // read-only inputs), and whether it sits in a function or a loop
   let frozen = new Set();
   function assignTo(s, env, depth) {
     const b = env.get(s.name);
@@ -505,7 +469,7 @@ function lower(prog) {
       if (s.op) v = binary(s.op, b.node, v, s.at);
       v = as(v, b.type, s.at, `'${s.name}'`);
     }
-    if (b.out && frozen.has(s.name)) return;   // the pixel reading's position: already the moved point, never assigned there
+    if (b.out && frozen.has(s.name)) return;
     env.set(s.name, { ...b, node: v, set: true, ...(b.out ? { at: s.at } : {}) });
   }
   function exec(s, env, declared, depth, where) {
@@ -534,7 +498,6 @@ function lower(prog) {
       case 'for': {
         const from = rvalue(s.from, env, depth); if (!isConst(from) || typeOf(from) !== 'int') fail('a loop starts from a whole number written out: for (int i = 0; …)', s.at);
         if (env.has(s.name) && (reserved(s.name) || env.get(s.name).fixed)) fail(`'${s.name}' is already taken: choose another name for the counter`, s.at);
-        // the turns are counted before the body is read, so what decides them must not change inside it
         { const bound = readsOf(s.cond); readsOf(s.step.value, bound); bound.delete(s.name);
           const hit = [...assignsOf(s.body)].find((n) => bound.has(n));
           if (hit) fail(`a loop's bounds can't change inside it: '${hit}' is assigned in the loop, and the loop's condition or step reads it`, s.at); }
@@ -579,13 +542,11 @@ function lower(prog) {
       default: fail('this statement isn\'t understood', s.at);
     }
   }
-  /** A `{ … }`: what it declares ends with it; what it assigns outside stays. */
   function scoped(body, env, depth, where) {
     const inner = new Map(env), mine = new Set();
     list(body, inner, mine, depth, { ...where, top: false });
     for (const [n, b] of inner) if (env.has(n) && !mine.has(n)) env.set(n, b);
   }
-  /** Statements in order. Once one of `stops` may have fired, the rest only happen where it didn't. */
   function list(body, env, declared, depth, where, stops = STOPS) {
     for (let i = 0; i < body.length; i++) {
       exec(body[i], env, declared, depth, where);
@@ -610,25 +571,20 @@ function lower(prog) {
   };
   const uniformGlobals = new Map(globals);
   const run = (freeze) => {
-    frozen = freeze; globals.clear(); for (const [n, b] of uniformGlobals) globals.set(n, b);   // each reading declares its own top-level consts
+    frozen = freeze; globals.clear(); for (const [n, b] of uniformGlobals) globals.set(n, b);
     const env = base(); list(prog.body, env, new Set(env.keys()), 0, { fn: null, loop: false, top: true }); return env;
   };
-  // two readings of one program: `position` is worked out per vertex, everything else per pixel, where `position`
-  // already is the moved point (so the pixel reading takes it as given and never assigns it). The vertex reading runs
-  // every statement: a line that moves position may read a variable an earlier line assigned, an output included.
   const pixelOuts = Object.keys(SHADER_OUTPUTS).filter((n) => n !== 'position');
-  const vertex = assignsOf(prog.body).has('position') ? run(new Set()) : base();   // nothing moves position: one reading is enough
+  const vertex = assignsOf(prog.body).has('position') ? run(new Set()) : base();
   const pixel = run(new Set(['position']));
   const outputs = {};
   const pos = vertex.get('position');
-  // judged on what position finally is, branches and loops merged in: a condition is a dependency too
   if (pos.set && N(pos.node).frag) fail(`position is worked out at each vertex, so it can't use what is only known per pixel (baseColor and the other base… values, dFdx, dFdy, fwidth), in what it is assigned or in a condition it sits under`, pos.at);
   if (pos.set) outputs.position = pos.node;
   for (const n of pixelOuts) if (pixel.get(n).set) outputs[n] = pixel.get(n).node;
   // the reader normalizes the shading normal, and a graphics compiler refuses to normalize a written-out vector of zeros
   { const nrm = pixel.get('normal'); if (nrm.set && isConst(nrm.node) && parts(nrm.node).every((x) => x === 0)) fail('normal can\'t be a vector of zeros: it has no direction', nrm.at); }
   const d = pixel.get('$discard');
-  // keep only what an output reaches (the other pass's work, and whatever was folded away, is dropped)
   const keep = new Map(); const out = [];
   const visit = (id) => { if (keep.has(id)) return keep.get(id); const n = nodes[id]; const args = n.args.map(visit); const { frag: _f, ...rest } = n; out.push({ ...rest, args }); keep.set(id, out.length - 1); return out.length - 1; };
   const result = { nodes: out, outputs: {}, discard: null, uniforms };

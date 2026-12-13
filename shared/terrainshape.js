@@ -1,48 +1,10 @@
-// terrainshape — the terrain you SHAPE, over the terrain you roll.
-//
-// The `terrain` verb's noise (terrainmath.js / the toolkit's makeTerrain)
-// gives a world hills, but not THESE hills: an author could pick how rough
-// and which random layout, never "a mountain here, a valley there". Two ways
-// to say where, both riding the same verb:
-//
-//   features   placed shapes, applied in order over the base:
-//                {type:'hill',    x, z, radius, height}         a round bump; negative height = a pit
-//                {type:'ridge',   x1, z1, x2, z2, radius, height} a raised line; negative = a valley/channel
-//                {type:'flatten', x, z, radius, height, edge?}  level a circle to an ABSOLUTE height
-//   heightmap  {grid: 'store/heightmaps/<hash>.json', min, max} — an uploaded
-//              grayscale image REPLACES the noise as the base: black = min
-//              metres, white = max, stretched over the terrain's `size`
-//              square (image x → world +x, image down → world +z). Features
-//              still apply on top.
-//
-// Both of those live in the bag, and a write of the bag replaces them whole. Two more shape the ground from components of
-// their own on @world, so one piece changes without the rest being sent again:
-//
-//   terrain-feature:<name>   one placed shape, written as a list feature is, with `order?`. Named features apply after
-//                            the bag's list, by order (absent: 0) and then by name.
-//   terrain-tile:<i>-<j>     {mm: [...]}: one tile of the SCULPTED layer, whole millimetres added after every feature,
-//                            so a stroke always shows where it was made. Written by the authority's `sculpt`
-//                            (shared/protocol/sculpt.js works a brush out once; every reader reads its result).
-//
-// The sculpted layer is a lattice fixed in world space (SCULPT): a sample every 0.5 m, in tiles of 32 × 32. Tile
-// <i>-<j> holds columns 32i… along x and rows 32j… along z, counted from −2048 m, row-major (rows run along z, as a
-// heightmap image's do). Between samples the layer is bilinear; a tile that isn't there is level.
-//
-// A reader gathers all of it into the ground's ARGS (groundArgs from @world's components, withShaping from a view) and
-// hands them on as it always handed the bag. The extras ride under a symbol (SHAPING), so no stored bag can carry them
-// and JSON.stringify(args) is still the bag alone. A level ground (no terrain, or kind flat) is never shaped.
-//
-// ONE implementation, three consumers: the client's mesh and heightAt, the agents' heightAt, and the deterministic sim
-// (via terrainmath.js); they must agree or bodies stand in the air. So this file uses only exact operations (+ - * /,
-// sqrt, floor, comparisons: no pow, no hypot). A world that shapes nothing never reaches this code.
-
-import { MOVER, waterStance, waterCost } from './mover.js';   // the water law (below): one walker, one law
+import { MOVER, waterStance, waterCost } from './mover.js';
 import { sha256hex } from './sha256.js';
 
-export const MAX_FEATURES = 64;        // in the bag's list
-export const MAX_NAMED = 64;           // terrain-feature:<name> components
-export const MAX_TILES = 1024;         // terrain-tile:<i>-<j> components (a quarter of a square kilometre, every sample moved)
-export const MAX_GRID = 1025;          // per side; a 1025² map is ~2 MB of samples
+export const MAX_FEATURES = 64;
+export const MAX_NAMED = 64;
+export const MAX_TILES = 1024;
+export const MAX_GRID = 1025;
 /** The sculpted layer's lattice. spacing: metres between samples. tile: samples per tile side. span: tiles per side.
  *  origin: the world x and z of sample 0. limit: how far a sample may stand from the ground under it, mm. */
 export const SCULPT = Object.freeze({ spacing: 0.5, tile: 32, span: 256, origin: -2048, limit: 500000 });
@@ -86,12 +48,9 @@ export function shapeParams(a) {
     const min = num(h.min, 0), max = num(h.max, 10);
     heightmap = { grid: h.grid, min, max };
   }
-  // the sculpted layer is named, never carried: the sim's state holds these params (and hashes them), so the tiles stay out
   const sculpt = over?.tiles ? layerRef(over.tiles) : null;
   return features.length || heightmap || sculpt ? { features, heightmap, ...(sculpt ? { sculpt } : {}) } : null;
 }
-
-// ---- the ground's args: the bag, the named features, the sculpted tiles ---------------
 
 /** Can this ground be shaped? A terrain that isn't level: no terrain at all and kind flat are the level floor. */
 export const shapeable = (t) => !!t && typeof t === 'object' && !Array.isArray(t) && t.kind !== 'flat';
@@ -119,26 +78,21 @@ export function withShaping(terrain, features, tiles) {
   if (!shapeable(terrain)) return terrain ?? null;
   const names = Object.keys(features ?? {}).filter((n) => features[n] && typeof features[n] === 'object').sort();
   const ord = (n) => num(features[n].order, 0);
-  names.sort((a, b) => ord(a) - ord(b));   // a stable sort: equal orders keep their name order
+  names.sort((a, b) => ord(a) - ord(b));
   const named = names.slice(0, MAX_NAMED).map((n) => features[n]);
-  // (in key order, so two readers handed more tiles than a ground carries keep the same ones)
   const T = {}; let count = 0;
   for (const k of Object.keys(tiles ?? {}).sort()) { if (count >= MAX_TILES) break; const mm = tileIndex(k) && tileOf(tiles[k]); if (mm) { T[k] = mm; count++; } }
   if (!named.length && !count) return terrain;
   return { ...terrain, [SHAPING]: { named, tiles: count ? T : null } };
 }
 
-// one composition per terrain value: the same pieces give back the same args, so a cache keyed on the args (the
-// authority's ground, the sim's field) holds until the ground really changes. Keyed on values, never on @world's bag: a
-// fold may change that in place.
-const composed = new WeakMap();   // terrain value -> { parts, args }
-/** The ground's args from @world's components (a fold's record of it). */
+const composed = new WeakMap();
 export function groundArgs(wc) {
   const t = wc?.terrain;
   if (!shapeable(t)) return t ?? null;
   let features = null, tiles = null; const parts = [];
-  for (const k in wc) {   // every key of @world (its roles and assets too): one cheap test turns most away
-    if (k.charCodeAt(7) !== 45 || k.charCodeAt(0) !== 116) continue;   // 'terrain-…'
+  for (const k in wc) {
+    if (k.charCodeAt(7) !== 45 || k.charCodeAt(0) !== 116) continue;
     if (k.startsWith('terrain-feature:')) { (features ??= {})[k.slice(16)] = wc[k]; parts.push(k, wc[k]); }
     else if (k.startsWith('terrain-tile:')) { (tiles ??= {})[k.slice(13)] = wc[k]; parts.push(k, wc[k]); }
   }
@@ -153,17 +107,10 @@ export function groundArgs(wc) {
  *  tells what changed between two grounds. */
 export const shapingOf = (args) => args?.[SHAPING] ?? null;
 
-// ---- the sculpted layer --------------------------------------------------------
-// A layer is every tile a ground carries, held by a name made from what the tiles hold, so the same sculpting has the
-// same name on every machine. The LAYER_CACHE named or read last are kept; a height function holds its own from the
-// moment it finds it, and the sim builds its height function the moment it is handed a ground (shared/sim.js), so a
-// layer in use is never looked up twice. A name that isn't here (a sim's state adopted before its world's ground was
-// read) is not ready, as a heightmap's missing grid isn't (shapeReady): reading the ground's args names it again, which
-// the replica does before it feeds a sim (protocol/siminputs.js).
 const LAYER_CACHE = 256;
-const layers = new Map();          // name -> Map(tile number -> mm)
-const tileNames = new WeakMap();   // mm -> the hash of its samples
-const layerNames = new WeakMap();  // a ground's tiles -> their layer's name
+const layers = new Map();
+const tileNames = new WeakMap();
+const layerNames = new WeakMap();
 function layerRef(tiles) {
   let ref = layerNames.get(tiles);
   if (!ref) {
@@ -180,10 +127,9 @@ function layerRef(tiles) {
 }
 /** A layer by its name, or null when this machine doesn't hold it. (A layer read is a layer kept.) */
 export function layerFor(ref) { const L = layers.get(ref); if (!L) return null; layers.delete(ref); layers.set(ref, L); return L; }
-/** The layer's height at a point, metres: bilinear between the four samples round it. */
 function sculptSampler(L) {
   const { spacing, tile, span, origin } = SCULPT, N = tile * span;
-  let lastK = -1, lastT;   // a walk and a mesh build read neighbours: the last tile is usually the next one too
+  let lastK = -1, lastT;
   const at = (gx, gz) => {
     if (!(gx >= 0 && gz >= 0 && gx < N && gz < N)) return 0;
     const ti = Math.floor(gx / tile), tj = Math.floor(gz / tile), k = ti * span + tj;
@@ -199,22 +145,13 @@ function sculptSampler(L) {
   };
 }
 
-// ---- heightmap grids ---------------------------------------------------------
-// A grid is {w, h, data: Uint16Array} — 0..65535 per sample, row-major from
-// the image's top-left. On the wire and on disk: {w, h, data: base64 of the
-// little-endian uint16s}, decoded once by the server at upload so every
-// consumer reads integers, never an image decoder's opinion of one.
-
-// Grids are cached by ref, the last GRID_CACHE kept. A disk miss is remembered for MISS_RETRY_MS; a failed fetch backs
-// off from FETCH_RETRY_MS, doubling to MISS_RETRY_MS. Nothing commits ground for a heightmap until its grid is here
-// (shapeReady): browser and agent keep their last ground and rebuild when it lands (client/lib/world.js, mcpl/agent.ts).
 const GRID_CACHE = 8;
 const MISS_RETRY_MS = 30_000;
 const FETCH_RETRY_MS = 1_000;
 const grids = new Map();
-const misses = new Map();     // ref -> when the loader last failed on it
-const fetchMisses = new Map();   // ref -> { until, n }: no fetch before `until`; n failures in a row
-const inflight = new Map();   // ref -> the fetch in progress
+const misses = new Map();
+const fetchMisses = new Map();
+const inflight = new Map();
 let loader = null, fetcher = null;
 
 function keep(ref, g) {
@@ -286,10 +223,7 @@ export function encodeGrid(grid) {
   return { w: grid.w, h: grid.h, data: btoa(s) };
 }
 
-// ---- the height law ------------------------------------------------------------
-
 const sm = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-// round-topped bump: 1 at the centre, 0 at r, flat at both ends — (1-t²)²
 const bell = (d2, r) => { const t2 = d2 / (r * r); if (t2 >= 1) return 0; const k = 1 - t2; return k * k; };
 
 /** Wrap a base height function with a world's shaping.
@@ -301,7 +235,6 @@ export function shapeHeight(base, S, size) {
   const hm = S.heightmap, feats = S.features;
   const half = size / 2;
   const sample = (g, x, z) => {
-    // image-space position, clamped to the edge (outside the square the edge rows extend)
     const u = clamp((x + half) / size, 0, 1) * (g.w - 1), v = clamp((z + half) / size, 0, 1) * (g.h - 1);
     const i = Math.floor(u), j = Math.floor(v);
     const i1 = i + 1 < g.w ? i + 1 : i, j1 = j + 1 < g.h ? j + 1 : j;
@@ -310,10 +243,7 @@ export function shapeHeight(base, S, size) {
     const b = d[j1 * W + i] + (d[j1 * W + i1] - d[j1 * W + i]) * fu;
     return hm.min + (hm.max - hm.min) * ((a + (b - a) * fv) / 65535);
   };
-  // The grid is HELD from the moment it is first found: a built terrain keeps its own image however the
-  // cache turns over. Until then it is looked up per call (a sim's field made before the grid landed).
   let held = hm ? gridFor(hm.grid) : null;
-  // the sculpted layer likewise: found once, then this height function's own
   let sculpted = null;
   const layer = () => { const L = layerFor(S.sculpt); return L ? (sculpted = sculptSampler(L)) : null; };
   if (S.sculpt) layer();
@@ -329,13 +259,12 @@ export function shapeHeight(base, S, size) {
         const dx = x - f.x, dz = z - f.z;
         h += f.height * bell(dx * dx + dz * dz, f.radius);
       } else if (f.type === 'ridge') {
-        // distance to the segment, squared
         const ex = f.x2 - f.x1, ez = f.z2 - f.z1, L2 = ex * ex + ez * ez;
         let t = L2 > 0 ? ((x - f.x1) * ex + (z - f.z1) * ez) / L2 : 0;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const dx = x - (f.x1 + ex * t), dz = z - (f.z1 + ez * t);
         h += f.height * bell(dx * dx + dz * dz, f.radius);
-      } else {   // flatten: level to an absolute height, softening out over `edge`
+      } else {
         const dx = x - f.x, dz = z - f.z, d = Math.sqrt(dx * dx + dz * dz);
         const w = d <= f.radius ? 1 : sm(1 - (d - f.radius) / f.edge);
         h += (f.height - h) * w;
@@ -346,18 +275,11 @@ export function shapeHeight(base, S, size) {
   };
 }
 
-// ---- water ---------------------------------------------------------------------
-// One level per world: the `water` component on @world, {level, color?, opacity?}. Ground below `level` is under water
-// unless a pocket zone keeps it out (shared/zone.js). Rendered by every client, read by every agent, ignored by the sim
-// (a thrown thing lands on the lakebed).
-//
-// A body WADES until the water is at its chest, then SWIMS (waterStance). Nothing is walled off (wadeAllowed/waterBlocks
-// always allow); a planner prices water instead (waterCost). The law lives in shared/mover.js; these are re-exports.
 export { waterStance, waterCost };
-export const SWIM_AT = MOVER.swim.at;         // of body height: deeper than this at the feet, the body floats (the chest)
-export const SWIM_SPEED = MOVER.swim.speed;   // m/s, a steady stroke
-export const SWIM_RUN = MOVER.swim.run;       // m/s, swimming hard (shift)
-export const WALK_SPEED = MOVER.walk.speed;   // the walking pace waterCost prices against
+export const SWIM_AT = MOVER.swim.at;
+export const SWIM_SPEED = MOVER.swim.speed;
+export const SWIM_RUN = MOVER.swim.run;
+export const WALK_SPEED = MOVER.walk.speed;
 /** @deprecated wading has no depth limit now — kept so callers of the old rule still read one. */
 export const WADE_DEPTH = 1.0;
 const HEX = /^#[0-9a-fA-F]{6}$/;

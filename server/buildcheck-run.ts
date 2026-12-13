@@ -1,7 +1,3 @@
-// bun server/buildcheck-run.ts <model.glb> [scale] — print a build check (server/buildcheck.ts) as JSON.
-//
-// Its own process on purpose: the check loads the client's collider module headless (its core.js answered by
-// server/three.mjs) and can take seconds; the sequencer spawns it (server/buildcheck-queue.ts).
 import { plugin } from "bun";
 import { fileURLToPath } from "node:url";
 const STUB = fileURLToPath(new URL("./three.mjs", import.meta.url));

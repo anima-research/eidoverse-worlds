@@ -1,6 +1,6 @@
 // test/protocol/agenttools-check.ts — the agent's tools (mcpl/tools.ts HANDLERS on a real mcpl/agent.ts WorldAgent) against a
 // real sequencer: scratch port, scratch WORLDS_DIR/OPT_DIR, TRUST_NAMES, never 8968/8970. Build mode v1's worst tool bugs
-// (AUDIT-tools-vs-protocol 2026-10-07, AUDIT-human-agent-parity 2026-10-07). usage: bun test/protocol/agenttools-check.ts
+// (audits of 2026-10-07). usage: bun test/protocol/agenttools-check.ts
 //   AT1  E1 "two bodies": the agent's move walks the AUTHORITY's body (move steps, as a person's client streams them), so
 //        a wall the authority calls solid stops it, and the hand verbs find it where it stands (grab/put after a walk)
 //   AT2  create {from: <a thing's id>} duplicates from the tool (at as a point; with no at, beside its source), and its
@@ -37,15 +37,13 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch } from "../gate/common.ts";
-import { tryUntil, pause } from "../gate/wait.ts";
+import { tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { startServer } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const root = scratch("agenttools");
-const S = suite("agenttools-check", { quiet: true, cap: 600 }), { done } = S;
-let lastRow = "(start)";   // the row before a request: busyEvidence() names the section that sent it
-const ok = (cond, what, detail?) => { lastRow = String(what).split(" ")[0]; S.ok(cond, what, detail); };
+const { ok, done } = suite("agenttools-check", { quiet: true, cap: 600 });
 const T = (r) => { const t = r?.content?.[0]?.text ?? ""; if (process.env.AT_SHOW) console.log(`    · ${t.slice(0, 400)}`); return t; };
 
 async function writeBoxGlb(file, [sx, sy, sz]) {
@@ -185,14 +183,6 @@ async function sock(name) {
 const ann = await sock("Ann");
 const { WorldAgent } = await import("../../mcpl/agent.ts");
 const ag = new WorldAgent({ url: `ws://127.0.0.1:${port}/ws`, name: "Hep", world: "yard", avatar: "" });
-// AT9's evidence when the busy meter refuses a create: ag's requests by the row before them, each round trip (>= its authority ms); the last 10 s at the latest rate refusal
-const sent: { after: string; verb: string; t: number; ms: number }[] = []; let atRate: any = null;
-const last10 = (now = performance.now()) => { const by: Record<string, number[]> = {}; let ms = 0;
-  for (const e of sent) if (now - e.t < 10_000) { const b = (by[`${e.after} ${e.verb}`] ??= [0, 0]); b[0]++; b[1] += Math.round(e.ms); ms += e.ms; }
-  return { rttMs: Math.round(ms), by }; };
-{ const real = ag.request.bind(ag); ag.request = async (verb: string, args: any) => { const t0 = performance.now(), after = lastRow; const r = await real(verb, args); const t = performance.now();
-    sent.push({ after, verb, t, ms: t - t0 }); if (r?.refused?.code === "rate") atRate = { verb, reason: r.refused.reason, ...last10(t) }; return r; }; }
-const busyEvidence = () => atRate ?? { rate: "none on ag's connection", ...last10() };
 await ag.connect(); await tryUntil("the agent has its cut", () => ag.snapshot, { ms: 3000, step: 50 });
 const HEP = ag.replica?.you;
 ok(/^u-/.test(HEP ?? "") && ag.replica?.active, "(setup) the agent joins and folds the world", ag.snapshot);
@@ -202,7 +192,7 @@ ok((await ann.req("set", { id: "@world", component: `roles:${HEP}`, value: { rol
 const ID: Record<string, string> = {};
 const make = async (name: string, args: any) => { const r = await ann.req("create", { ...args, id: `$${name}`, components: { ...(args.components ?? {}), label: name } }); if (r?.ids?.[`$${name}`]) ID[name] = r.ids[`$${name}`]; return r; };
 ok((await make("wall", { model: "test/wall.glb", components: { transform: { pos: [0, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] } } })).ok, "(setup) Ann builds a wall across z = 3");
-ok((await make("mug", { model: "test/cup.glb", components: { transform: { pos: [6.4, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, grabbable: { who: "member" } } })).ok, "(setup) …and a mug anyone may carry, at x = 6.4");
+ok((await make("mug", { model: "test/cup.glb", components: { transform: { pos: [6.4, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, grabbable: { who: "basic" } } })).ok, "(setup) …and a mug anyone may carry, at x = 6.4");
 await tryUntil("the agent holds the wall and the mug", () => ag.entities.has(ID.wall) && ag.entities.has(ID.mug), { ms: 3000, step: 50 });
 ok(/^[a-z2-7]{26}$/.test(ID.mug ?? ""), "(setup) the authority minted the mug an opaque id", ID);
 const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } }, name, a);   // through the door a host uses (aliases included)
@@ -213,7 +203,12 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
     const r = await call("create", { id, components: { light: { intensity: 8 } } });
     ok(r.isError && /id/.test(T(r)), `AT5a create refuses a given id that isn't a non-empty string, in its own words: ${JSON.stringify(id)}`, T(r));
   }
-  await pause("refused creates have had their chance to mint something (they must not)", 300);
+  // G6-094: a barrier, not 300 ms: the authority answers the agent's requests in order, after logging (and sending) what each
+  // wrote, so a create one of them had sent would be in the agent's fold by this reply
+  // (#376 review 8) only an answer that went through the queue is a barrier: a read refused at arrival (the read meter)
+  // is answered ahead of the requests still queued, so it is asked again, never taken for one
+  { const b = await tryUntil("a wait answered in its turn", async () => { const r = await ag.request("wait", {}); return r?.ok === true ? r : undefined; }, { ms: 15000, step: 250 });
+    ok(b?.ok === true, "(AT5a) the agent's round trip after the refused creates is answered in its turn (ok, not a refusal at arrival)", b); }
   ok([...ag.entities.keys()].length === before, "AT5a …and minted nothing for them", [...ag.entities.keys()].length - before);
   const b2 = [...ag.entities.keys()].length;
   const r = await call("create", { components: { light: { intensity: 8 } } });
@@ -250,14 +245,14 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ag.pos.x = 10; ag.pos.z = -9;
   const stale = await call("move", { to: [10, -8] });
   ok(!stale.isError && /placed you here directly/.test(T(stale)) && Math.abs(ag.pos.z + 8) < 0.05, "AT1d after a move that wasn't a walk, the next walk re-arrives the authority's body there (a teleport, said) and walks on", T(stale));
-  // a member in a world with a spawn arrives at the spawn, as a person does
+  // a basic-role participant in a world with a spawn arrives at the spawn, as a person does
   ok((await ann.req("set", { id: "@world", component: "spawn", value: { pos: [-8, 0, -8], radius: 2 } })).ok, "(AT1e setup) Ann gives the yard a spawn at (-8, -8)");
   // the spawn binds those who can't build (bodyverbs: a builder may arrive anywhere), and a new world's newcomers build (R 10-21)
-  ok((await ann.req("set", { id: "@world", component: "default-role", value: { role: "member" } })).ok, "(AT1e setup) the yard's newcomers are members");
+  ok((await ann.req("set", { id: "@world", component: "default-role", value: { role: "basic" } })).ok, "(AT1e setup) the yard's newcomers hold the basic role");
   const vee = new WorldAgent({ url: `ws://127.0.0.1:${port}/ws`, name: "Vee", world: "yard", avatar: "" });
   await vee.connect(); await tryUntil("Vee's replica is active", () => vee.replica?.active, { ms: 3000, step: 50 });
   const vm = await HANDLERS.move(vee, { to: [-6, -8], run: true }, { agent: vee, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } }, "move");
-  ok(!vm.isError && /spawn/.test(T(vm)) && Math.abs(vee.pos.x + 6) < 0.05 && Math.abs(vee.pos.z + 8) < 0.05, "AT1e a member's first walk in a world with a spawn arrives there and walks on (not stuck behind 'spawn')", [T(vm), vee.pos]);
+  ok(!vm.isError && /spawn/.test(T(vm)) && Math.abs(vee.pos.x + 6) < 0.05 && Math.abs(vee.pos.z + 8) < 0.05, "AT1e a basic-role participant's first walk in a world with a spawn arrives there and walks on (not stuck behind 'spawn')", [T(vm), vee.pos]);
   vee.close(); }
 
 // ---- AT2: duplicate from the tool ----
@@ -301,9 +296,9 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ok(!yes.isError && vic.msgs.slice(k).some((m) => m.type === "puppet" && m.ragdoll), "AT3b once Vic allows it, the shove goes through and reports no error", [T(yes), vic.msgs.slice(k).map((m) => m.type)]);
 
   // ---- AT6: the folded modes, live ----
-  // flight: this body wears no winged rig and holds no fly grant, so the honest answer is the refusal — through the MODE
+  // flight: this body holds no fly grant, so the honest answer is the refusal — through the MODE
   const fly = await call("move", { mode: "fly", altitude: 10 });
-  ok(fly.isError && /cannot fly here/.test(T(fly)), "AT6a move {mode: \"fly\"} dispatches to the flight door (refused here: no grant, no wings — said in the integrator's words)", T(fly));
+  ok(fly.isError && /cannot fly here/.test(T(fly)), "AT6a move {mode: \"fly\"} dispatches to the flight door (refused here: no grant — said in the integrator's words)", T(fly));
   const land = await call("act", { verb: "land", args: { to: [1, 1] } });
   ok(land.isError && /ground|cannot fly/.test(T(land)), "AT6b act land answers from the body (on the ground already), not the authority's 'unknown verb'", T(land));
   const bs = await call("body_state", {});
@@ -372,7 +367,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const t0 = ag.serverNow(), timed = await call("act", { verb: "set", args: { id: "@world", component: `roles:${vic.actor}`, value: { role: "builder", for: "2h" } } });
   await tryUntil("the agent folds Vic's timed grant", () => Number.isSafeInteger(roleOf()?.until), { ms: 3000, step: 50 });
   ok(!timed.isError && roleOf()?.role === "builder" && Math.abs(roleOf().until - (t0 + 7_200_000)) < 60_000 && !("for" in roleOf()), "AT11 act set roles:<id> {role, for: \"2h\"} stores until = now + 2 h (epoch ms)", [T(timed).slice(0, 200), roleOf(), t0]);
-  const until0 = roleOf()?.until, badFor = await call("act", { verb: "set", args: { id: "@world", component: `roles:${vic.actor}`, value: { role: "member", for: "2 fortnights" } } });   // refused before sending: nothing to wait for
+  const until0 = roleOf()?.until, badFor = await call("act", { verb: "set", args: { id: "@world", component: `roles:${vic.actor}`, value: { role: "basic", for: "2 fortnights" } } });   // refused before sending: nothing to wait for
   ok(badFor.isError && /not sent/.test(T(badFor)) && /"30m", "2h", "1d" or "1w"/.test(T(badFor)) && roleOf()?.until === until0 && roleOf()?.role === "builder", "AT11 a malformed for is refused before anything is sent, with the durations it takes", [T(badFor), roleOf()]);
   vic.close(); }
 
@@ -403,25 +398,25 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const sp = await handleTool(ctx as any, "create", oldSpawn({ lib: "test/cup.glb", x: x0 + 3, z: z0 + 3, id: "alias-cup" }));
   const named = (n) => { const t = ag.thingRef(n); return "id" in t ? t.id : null; };   // the old spawn's id is the thing's label now (R 10-17)
   await tryUntil("the agent knows alias-cup", () => named("alias-cup"), { ms: 3000, step: 50 });
-  ok(!sp.isError && !!named("alias-cup") && ag.entities.size === n0 + 1, "AT9 create from the old spawn shape {lib, x, z, id} creates the thing (create {model, at}, the id its label: the authority mints ids)", [busyEvidence(), T(sp).slice(0, 200)]);
+  ok(!sp.isError && !!named("alias-cup") && ag.entities.size === n0 + 1, "AT9 create from the old spawn shape {lib, x, z, id} creates the thing (create {model, at}, the id its label: the authority mints ids)", [T(sp).slice(0, 200)]);
   // M1 (holes review 10-15): create's at must be read, or the thing is made at the origin with ok.
   // Mutation (must go red): drop createAt's read of `a.at` (shared/protocol/authority/writes.js, called by buildCreate).
   const spAt = async (args, id) => { const r = await handleTool(ctx as any, "create", oldSpawn({ lib: "test/cup.glb", ...args, id })); await tryUntil(`the agent knows ${id}`, () => named(id), { ms: 3000, step: 50 }); return { r, rec: ag.foldRecord(named(id)) as any }; };
   const near = (p, x, z) => Array.isArray(p) && Math.abs(p[0] - x) < 0.05 && Math.abs(p[2] - z) < 0.05;
   const xz = await spAt({ x: x0 - 3, z: z0 + 3 }, "alias-cup-xz");
-  ok(!xz.r.isError && near(xz.rec?.pos, x0 - 3, z0 + 3), "AT9 create from the old spawn shape {lib, x, z} lands at x, z (not the origin)", [busyEvidence(), T(xz.r).slice(0, 200), xz.rec?.pos]);
+  ok(!xz.r.isError && near(xz.rec?.pos, x0 - 3, z0 + 3), "AT9 create from the old spawn shape {lib, x, z} lands at x, z (not the origin)", [T(xz.r).slice(0, 200), xz.rec?.pos]);
   const yw = await spAt({ x: x0 - 3, z: z0 - 3, yaw: 1 }, "alias-cup-yaw");
   const qy = [0, Math.sin(0.5), 0, Math.cos(0.5)];
-  ok(!yw.r.isError && near(yw.rec?.pos, x0 - 3, z0 - 3) && Array.isArray(yw.rec?.q) && yw.rec.q.every((n, i) => Math.abs(n - qy[i]) < 1e-3), "AT9 create from the old spawn shape {lib, x, z, yaw} lands at x, z facing yaw (create {place: {at, facing}}: no y)", [busyEvidence(), T(yw.r).slice(0, 200), yw.rec?.pos, yw.rec?.q]);
+  ok(!yw.r.isError && near(yw.rec?.pos, x0 - 3, z0 - 3) && Array.isArray(yw.rec?.q) && yw.rec.q.every((n, i) => Math.abs(n - qy[i]) < 1e-3), "AT9 create from the old spawn shape {lib, x, z, yaw} lands at x, z facing yaw (create {place: {at, facing}}: no y)", [T(yw.r).slice(0, 200), yw.rec?.pos, yw.rec?.q]);
   // review r2 F8: with a yaw and no y the shape is place {at: [x, z], facing} (oldSpawn above), the same seat as without a
   // yaw, never create {at: {pos: [x, 0, z], yaw}} (the origin at y 0): over the wall (top at 2.4) it lands ON it
   const ywOn = await spAt({ x: 1, z: 3, yaw: 1 }, "alias-cup-yaw-on");
   const noYaw = await spAt({ x: -1, z: 3 }, "alias-cup-on");
   ok(!ywOn.r.isError && near(ywOn.rec?.pos, 1, 3) && Math.abs(ywOn.rec?.pos?.[1] - 2.4) < 0.02 && Math.abs(noYaw.rec?.pos?.[1] - ywOn.rec?.pos?.[1]) < 1e-6
     && Array.isArray(ywOn.rec?.q) && ywOn.rec.q.every((n, i) => Math.abs(n - qy[i]) < 1e-3),
-    "AT9 create from the old spawn shape {lib, x, z, yaw} over the wall sits on its top, like spawn without a yaw, facing yaw (review r2 F8)", [busyEvidence(), T(ywOn.r).slice(0, 200), ywOn.rec?.pos, ywOn.rec?.q, noYaw.rec?.pos]);
+    "AT9 create from the old spawn shape {lib, x, z, yaw} over the wall sits on its top, like spawn without a yaw, facing yaw (review r2 F8)", [T(ywOn.r).slice(0, 200), ywOn.rec?.pos, ywOn.rec?.q, noYaw.rec?.pos]);
   const sq = await handleTool(ctx as any, "spawn", { query: "cup" });
-  ok(sq.isError && T(sq) === `there's no tool named "spawn" on this server, so nothing ran (did you mean say?); your tool list has the ones it serves` && ag.entities.size === n0 + 5, "AT9 spawn is refused as an unknown tool and creates nothing (Mica 11-05)", [busyEvidence(), T(sq).slice(0, 200), ag.entities.size, n0]);
+  ok(sq.isError && T(sq) === `there's no tool named "spawn" on this server, so nothing ran (did you mean say?); your tool list has the ones it serves` && ag.entities.size === n0 + 5, "AT9 spawn is refused as an unknown tool and creates nothing (Mica 11-05)", [T(sq).slice(0, 200), ag.entities.size, n0]);
   const wv = await handleTool(ctx as any, "world_verb", { verb: "say", args: { text: "alias says" } });
   ok(wv.isError && /world_verb was removed/.test(T(wv)) && /act \{verb, args\}/.test(T(wv)), "AT9 world_verb is refused as removed, naming act (R 10-27)", T(wv).slice(0, 160));
   // main's verbs the authority doesn't have are refused as removed with the call that does it now, never a did-you-mean (R 10-27)
@@ -439,15 +434,35 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
 // ---- AT15 (review r5 F4): a dropped agent dials again on the browser's schedule (shared/redial.js), not a fixed 1.5 s ----
 { const rid = new WorldAgent({ url: `ws://127.0.0.1:${port}/ws`, name: "Rid", world: "yard", avatar: "" });
   await rid.connect(); await tryUntil("Rid has joined", () => rid.joined, { ms: 3000, step: 50 });
-  const t0 = rid.redial?.tries;
-  rid.ws.close(1000, "a drop");
-  await tryUntil("Rid knows it was dropped", () => !rid.joined, { ms: 200, step: 10 });
-  // the try is counted when the close is handled, which a loaded runner may take a while to get to: watch for it, not a
-  // fixed pause. The redial waits ≥ a connect, so a 5 ms poll sees 1 before the rejoin resets it
-  await tryUntil("the drop counted one try", () => rid.redial?.tries === 1, { ms: 1500, step: 5 });
-  ok(t0 === 0 && rid.redial?.tries === 1, "AT15 a dropped agent's next dial is the shared backoff's (one try counted)", { t0, tries: rid.redial?.tries });
-  await tryUntil("Rid gets back in by itself", () => rid.joined, { ms: 4000, step: 50 });
-  ok(rid.joined && rid.redial?.tries === 0, "AT15 …it gets back in by itself, and the join resets the backoff", { joined: rid.joined, tries: rid.redial?.tries });
+  // in general the wait can be ~0 ms, so tries may be 1 for only a few ms: record each ask of the backoff, and the count
+  // the join resets, rather than poll the counter. The ask's rand is pinned to 0.1, a 120 ms wait: not 0, so a dial that
+  // ignores the wait (no wait, a fixed 300 ms or 1.5 s) can't match it by accident
+  const t0 = rid.redial?.tries, r = rid.redial, next0 = r.next, reset0 = r.reset, asks = []; let atJoin = null;
+  // …and the reconnect timer's delay: the first setTimeout before the next microtask after the ask is the one the drop
+  // path arms with its answer, and it must equal that answer (Rookery review 11-26). The dial must also come no sooner
+  // than the wait after that timer was ARMED, not after the drop: from the drop it would include the close's own latency,
+  // which on a slow runner could hide a dial that ignored the wait (review bot r3 F1). That is a lower bound (a slow
+  // runner only makes it later), with 2 ms of slack for rounding to whole ms (a timer was measured never to fire early
+  // relative to its arm on Bun 1.4.4, Linux and Windows). Neither check is a deadline. Not covered: a timer armed on
+  // the wait that then dials later still, or a cap above the 120 ms (e.g. min(wait, 300)): only an upper bound
+  // would see those, and the rejoin's tryUntil is the only one
+  const st0 = globalThis.setTimeout; let armed = false, timer = null, armedAt = null;
+  r.next = (floor, rand) => {
+    const wait = next0.call(r, floor, rand ?? (() => 0.1)); asks.push({ tries: r.tries, wait });
+    armed = true; queueMicrotask(() => { armed = false; }); return wait; };
+  r.reset = () => { atJoin ??= r.tries; reset0.call(r); };
+  // time the drop to the next DIAL (the interval the backoff sets), not to a finished join (review bot r1 F1)
+  const connect0 = rid.connect; let dialAt = null;
+  rid.connect = function (...a) { dialAt ??= performance.now(); return connect0.apply(this, a); };
+  globalThis.setTimeout = function (fn, ms, ...rest) { if (armed) { armed = false; if (timer === null) { timer = ms ?? 0; armedAt = performance.now(); } } return st0.call(this, fn, ms, ...rest); };
+  try {
+    const dropped = performance.now(); rid.ws.close(1000, "a drop");
+    await tryUntil("the drop asked the shared backoff", () => asks.length, { ms: 1500, step: 10 });
+    ok(t0 === 0 && asks.length === 1 && asks[0].tries === 1, "AT15 a dropped agent's next dial is the shared backoff's (one try counted)", { t0, asks });
+    await tryUntil("Rid gets back in by itself", () => rid.joined, { ms: 4000, step: 50 });
+    const dial = dialAt === null ? null : Math.round(dialAt - dropped), afterArm = dialAt === null || armedAt === null ? null : Math.round(dialAt - armedAt);
+    ok(rid.joined && atJoin === 1 && asks.length === 1 && rid.redial?.tries === 0 && timer !== null && timer === asks[0].wait && afterArm !== null && asks[0].wait > 0 && afterArm >= asks[0].wait - 2, "AT15 …it dials again on that wait and gets back in by itself, and the join resets the backoff", { joined: rid.joined, atJoin, asks, tries: rid.redial?.tries, timer, afterArm, dial });
+  } finally { r.next = next0; r.reset = reset0; rid.connect = connect0; globalThis.setTimeout = st0; }
   rid.close(); }
 
 // ---- AT16: upload puts a file in the world's store, and create places it ----

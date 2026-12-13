@@ -1,18 +1,3 @@
-// state — the world as data: the VIEW of this client's own fold of the world (shared/protocol/view.js viewState over
-// shared/protocol/replica.js), plus the chat window.
-//
-// This module holds that view and nothing else: no scene, no DOM, no THREE, no assets. Realizers project it into the
-// scene through the scheduler; this file never does.
-//
-// net.js folds the door's stream (shared/protocol/replica.js) and hands this module each new view (applyView); this module
-// says what changed, in the protocol's terms (shared/viewdiff.js). Events are invalidation signals, not data carriers:
-// subscribers are told WHAT changed and read the world from state.st:
-//   {type:'hydrated'} · {type:'reset'}
-//   {type:'change', id, what: 'born'|'gone'|'pose'|'parent'|'comp', comp?}
-//   {type:'world', key, ids?, ts?}     a world key changed (sky, terrain, roles…; ids = which entries of a map)
-// What I may do here (role, gen, fly) is the server's answer (`your-rights`, re-sent whenever a role changes), never
-// recomputed here.
-
 import { diffView } from '../../shared/viewdiff.js';
 import { emptyView } from '../../shared/protocol/view.js';
 
@@ -34,7 +19,6 @@ export function onWorldChange(fn) {
 
 function emit(ev) {
   for (const fn of [...subs]) {
-    // a failing subscriber must not break the fold path
     try { fn(ev); } catch (err) { console.error('[state] subscriber failed:', err); }
   }
 }
@@ -51,9 +35,7 @@ export function hydrate(view, throughSeq = -1) {
 export function applyView(next, { ts } = {}) {
   const d = diffView(state.st, next);
   state.st = next;
-  // parents before children, so a thing born in the same batch as what it hangs from finds it there
   const depth = (id) => { let n = 0; for (let p = next.entities[id]?.parent?.to; p && n < 64; p = next.entities[p]?.parent?.to) n++; return n; };
-  // (and every 'gone' first: a thing replaced by another model is 'gone' then 'born' under the same id)
   d.things.sort((a, b) => (b.what === 'gone') - (a.what === 'gone') || (a.what === 'born' && b.what === 'born' ? depth(a.id) - depth(b.id) : 0));
   for (const c of d.things) emit({ type: 'change', ...c });
   for (const key of d.world) emit({ type: 'world', key, ...(d.ids?.[key] ? { ids: d.ids[key] } : {}), ts: ts ?? Date.now() });

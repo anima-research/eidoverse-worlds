@@ -4,7 +4,8 @@
 // solver flipped at its singularity); the elbow stays outside the torso capsule when the hand crosses the
 // body; the wrist twist is split (forearm rolls, hand takes the remainder — grip orientation still exact);
 // the twist is continuous across the forearm's real range, ~100° pronation to ~190° supination (no forearm flip);
-// and a lost grip holds 0.5 s then relaxes to the clip instead of snapping.
+// a lost grip holds 0.5 s then relaxes to the clip instead of snapping; and, on the same module, the leg solver, a planted
+// foot that follows the ground, and a scaled body.
 // Recipe: `bun test/client/armsolve-test.ts`
 import { fileURLToPath } from "node:url";
 import { plugin } from "bun";
@@ -111,7 +112,7 @@ const ident = new THREE.Quaternion();
   ok(forearmRoll > 70 && forearmRoll < 100, `forearm carried the bulk of the twist (${forearmRoll.toFixed(1)}° of 100°)`);
 }
 
-// 6. twist continuity (owner, 09-23, tigerbee: thumb-down/palm-out → thumb-out/palm-up and the forearm "tries to
+// 5. twist continuity (owner, 09-23, tigerbee: thumb-down/palm-out → thumb-out/palm-up and the forearm "tries to
 //    flip the other way"). Inside a forearm's real range — ~100° of pronation past palm-down to ~190° of supination
 //    — every roll of the grip, from any start, must move the forearm smoothly. The old split wrapped the twist to
 //    ±180° about the REST hand and faded 155–178°: 9.4° of forearm per degree of grip, near palm-up.
@@ -178,7 +179,7 @@ const ident = new THREE.Quaternion();
   }
 }
 
-// 5. hold-then-relax: after a solve, losing the grip holds the pose 0.5 s, then eases to the clip; after ~1.5 s it's gone
+// 6. hold-then-relax: after a solve, losing the grip holds the pose 0.5 s, then eases to the clip; after ~1.5 s it's gone
 {
   const v = humanoid(); const sh = v.bones.rightUpperArm.getWorldPosition(new THREE.Vector3());
   const t = sh.clone().add(new THREE.Vector3(-0.1, 0.2, 0.4));
@@ -194,7 +195,7 @@ const ident = new THREE.Quaternion();
   ok(!ours && v.bones.rightUpperArm.quaternion.angleTo(clip) < 1e-6, 'released to the clip by 2 s');
 }
 
-// 6. the LEG solver runs on the same module (09-19: a scratch vector shared with the old arm solver was deleted with
+// 7. the LEG solver runs on the same module (09-19: a scratch vector shared with the old arm solver was deleted with
 //    it; solveLeg threw '_pole is not defined' every frame inside feetTick and the whole XR tick died before the
 //    arms — one leg straight out, hands not IKing, in the owner's headset). The capsule puppet has legs; plant both feet.
 {
@@ -211,7 +212,7 @@ const ident = new THREE.Quaternion();
   }
 }
 
-// 7. the gait's planted foot follows the GROUND (09-19: a foot planted at a jump's apex kept its airborne y after
+// 8. the gait's planted foot follows the GROUND (09-19: a foot planted at a jump's apex kept its airborne y after
 //    landing, because the re-plant test was x/z only — 'stuck in the air until you move around a bit')
 {
   const L = new THREE.Vector3(0.09, 0.08, 0), R = new THREE.Vector3(-0.09, 0.08, 0);
@@ -225,7 +226,7 @@ const ident = new THREE.Quaternion();
   ok(!g.L.step && !g.R.step, 'no step was needed to come down');
 }
 
-// 8. A SCALED BODY (review 09-30 B1). vrm.scene wears the chosen size × the VR fit (u/k), so the bones' local offsets
+// 9. A SCALED BODY (review 09-30 B1). vrm.scene wears the chosen size × the VR fit (u/k), so the bones' local offsets
 //    are not world lengths; targets are world. Lengths read model-local put the hand up to ~80 cm off the grip at u=2.
 //    Reaches are a fraction of THIS body's chain; the leg plants a foot a scaled step ahead.
 for (const u of [0.5, 1.5, 2]) {

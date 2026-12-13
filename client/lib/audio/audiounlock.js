@@ -1,9 +1,3 @@
-/** Autoplay unlock — one gesture, every pending audio element, both transports.
- *
- * `audio.play()` rejects without a user gesture. Blocked elements wait in one shared
- * queue, retried all at once on ANY plausible gesture (mobile often sends no plain
- * `click`), and the block is said in chat, since silence alone looks like "nobody talking".
- */
 import { logChat } from '../ui/chat.js';
 
 const pending = new Set();
@@ -19,7 +13,6 @@ export function playWhenAllowed(audio, who = 'someone') {
     arm();
     if (!toldThem) {
       toldThem = true;
-      // Tell them: otherwise the only symptom is silence, which looks like "nobody is talking".
       logChat('*', 'tap anywhere to enable audio — your browser is holding it until you do');
       console.warn(`[voice] autoplay blocked (${who}) — waiting for a user gesture. `
         + `${pending.size} element(s) held.`);
@@ -36,7 +29,7 @@ function arm() {
   const unlock = () => {
     let released = 0;
     for (const a of [...pending]) {
-      a.play().then(() => { pending.delete(a); released++; }).catch(() => { /* still blocked */ });
+      a.play().then(() => { pending.delete(a); released++; }).catch(() => { });
     }
     // Do NOT disarm while anything is still held: a gesture can be consumed
     // before the audio context is ready, and a second tap must still work.

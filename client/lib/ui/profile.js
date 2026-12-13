@@ -1,6 +1,3 @@
-// profile — the person panel: identity up top (portrait = presence control, header) and four tabs (avatars, satchel,
-// worlds, friends). satchel / worlds / friends have no server surface yet; their panes say so.
-
 import { CONFIG, bus, colorFor, setName } from '../base.js';
 import { registerXRPanel } from '../xr/xrpanels.js';
 import { getMyAvatarName, getMe } from '../player/mybody.js';
@@ -10,13 +7,11 @@ import { renderDOM } from '../edit/fieldpanels.js';
 import { makeFrame, fitTabStrip } from './windows.js';
 import { fsvg } from './icons.js';
 import { net } from '../net.js';
-import { serverNow } from '../serverclock.js';   // renameAfter is the authority's stamp
+import { serverNow } from '../serverclock.js';
 import { escapeHtml as escape } from './markup.js';
 
 let frame = null;
 
-// the profile as a VR quad: who you are, your presence, and the bodies list
-// (folded in from bodies.js — one declaration, shown here on both surfaces).
 function profileFields() {
   return [
     { t: 'info', label: 'name', value: CONFIG.name ?? '—' },
@@ -33,18 +28,16 @@ function profileDispatch(k, v) {
 export function initProfile() {
   registerXRPanel({ id: 'profile', title: 'profile', fields: profileFields, dispatch: profileDispatch });
   frame = makeFrame('profile', {
-    title: 'profile', x: 64, y: 60, w: 420, h: 440, minW: 320, minH: 300, hidden: true,   // portrait + header + tabs + pane
+    title: 'profile', x: 64, y: 60, w: 420, h: 440, minW: 320, minH: 300, hidden: true,
   });
   frame.body.classList.add('profile-body');
   paint();
-  bus.on('roster', paint);      // world/avatar facts can drift; repaint is cheap
-  bus.on('avatar-worn', () => { if (frame?.body) delete frame.body.dataset.painted; paint(); });   // a palette switch changes the header
+  bus.on('roster', paint);
+  bus.on('avatar-worn', () => { if (frame?.body) delete frame.body.dataset.painted; paint(); });
   bus.on('presence:me', () => { if (frame.visible) paint(); bus.emit('xr:repaint'); });
   return frame;
 }
 
-// ---- the body: portrait (= presence control: click → present/away/busy) · header · tabs · one pane
-// the last tab is remembered per browser (ew-profile-tab); the bodies list is the avatars tab's content
 const TABS = [
   ['avatars', 'person-arms-spread', 'bodies you have worn'],
   ['satchel', 'backpack', 'personal inventory'],
@@ -58,8 +51,6 @@ const PRESENCE_WORD = { present: 'present · here and active', away: 'away · id
 function paint() {
   if (!frame?.visible && frame?.body.dataset.painted) return;
   frame.body.dataset.painted = '1';
-  // getMyAvatarName() is intent (it never clears when a body fails to load); getMe() is the real signal. Both panels
-  // repaint on `avatar-worn`, so a late body is not left stale.
   const avatar = getMe() ? (getMyAvatarName() || 'default') : 'None';
   const st = presence();
   frame.body.innerHTML = `
@@ -76,7 +67,6 @@ function paint() {
     </div>
     <div class="pf-pane" data-tab="${tab}"></div>`;
 
-  // the presence pop, anchored to the portrait
   const portrait = frame.body.querySelector('.pf-portrait');
   portrait.onclick = (e) => {
     e.stopPropagation();
@@ -84,7 +74,7 @@ function paint() {
     if (open) { open.remove(); portrait.setAttribute('aria-expanded', 'false'); return; }
     const pop = document.createElement('div');
     pop.className = 'pf-pop panel'; pop.setAttribute('role', 'menu');
-    let dismissRef = () => pop.remove();   // rebound to dismiss() below, once the listeners exist
+    let dismissRef = () => pop.remove();
     for (const s of STATES) {
       const b = document.createElement('button');
       b.type = 'button'; b.className = `pf-pop-row${s === presence() ? ' on' : ''}`; b.dataset.presence = s; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(s === presence()));
@@ -96,29 +86,24 @@ function paint() {
     portrait.setAttribute('aria-expanded', 'true');
     const dismiss = () => { pop.remove(); portrait.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', close, true); removeEventListener('keydown', onKey, true); };
     const close = (ev) => { if (!pop.contains(ev.target) && ev.target !== portrait) dismiss(); };
-    const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); dismiss(); } };   // Esc closes the pop and goes no further
+    const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); dismiss(); } };
     addEventListener('pointerdown', close, true);
     addEventListener('keydown', onKey, true);
     dismissRef = dismiss;
   };
 
-  // the name is the control: click it for a rename popup that warns you can only rename every so often. The account
-  // stays (base.js CONFIG.account); the door enforces the cooldown and says when the next change is allowed
-  // (net.renameAfter).
   frame.body.querySelector('.pf-name').onclick = () => openRenameDialog();
 
-  // tabs
   frame.body.querySelectorAll('.pf-tab').forEach((b) => {
     b.onclick = () => { tab = b.dataset.tab; try { localStorage.setItem(TAB_KEY, tab); } catch {} paint(); };
   });
   paintPane(frame.body.querySelector('.pf-pane'));
-  // the four tabs fit a phone-width frame by dropping the unchosen tabs' words (windows.js fitTabStrip)
   const fit = () => fitTabStrip(frame.body.querySelector('.pf-tabs'));
   fit();
   if (!frame.body._fitRO && typeof ResizeObserver !== 'undefined') { frame.body._fitRO = new ResizeObserver(fit); frame.body._fitRO.observe(frame.body); }
 }
 
-let bodiesHost = null;   // mounted ONCE: mountBodies subscribes bus listeners, so re-mounting per repaint would leak them
+let bodiesHost = null;
 function paintPane(pane) {
   if (tab === 'avatars') {
     if (!bodiesHost) { bodiesHost = document.createElement('div'); bodiesHost.className = 'pf-bodies'; mountBodies(bodiesHost); }
@@ -126,7 +111,6 @@ function paintPane(pane) {
     return;
   }
 
-  // say so when a pane is empty by design: an empty box is indistinguishable from a broken one
   const STUB = {
     satchel: 'a stub — what you carry, once there is somewhere to carry it from.',
     worlds: 'a stub — places you know, once the server keeps a list.',
@@ -141,10 +125,6 @@ function paintPane(pane) {
 }
 
 
-// Which rename this session has: a signed-in name is the sign-in's (net.js takes identity.name over ours on
-// every load, so a reload would undo a change); an account on a name-trusting server renames by reload, under the
-// door's cooldown (the snapshot's renameAfter says so); anyone else is a guest, someone new on each visit, whose name is
-// all they carry (no cooldown, no roles to keep).
 const renameKind = () => (CONFIG.authed ? 'signin' : net.renameAfter != null ? 'account' : 'guest');
 
 function openRenameDialog() {

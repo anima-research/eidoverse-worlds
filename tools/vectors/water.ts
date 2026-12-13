@@ -1,7 +1,3 @@
-// Generates shared/conformance/water.json: reference outputs of shared/water.js
-// (waterParams, waveHeight, swimStep) for native ports (Unreal) to reproduce.
-//   bun tools/vectors/water.ts          write the file
-//   bun tools/vectors/water.ts --check  fail if the file is stale
 import { waterParams, waveHeight, swimStep } from "../../shared/water.js";
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -42,7 +38,7 @@ for (const [name, input] of inputs) for (const start of [[10, -6, 4], [0, -1.2, 
   let pos = start, velocity = [0, 0, 0], t = 100;
   const steps: any[] = [];
   for (let i = 0; i < 40; i++) {
-    const dt = [1 / 60, 1 / 30, .25][i % 3];   // .25 exercises the dt clamp
+    const dt = [1 / 60, 1 / 30, .25][i % 3];
     const r = swimStep(pos, velocity, input, w, dt, t); t += dt;
     pos = r.pos; velocity = r.velocity; steps.push({ dt, pos: round(r.pos), velocity: round(r.velocity), mode: r.mode });
   }

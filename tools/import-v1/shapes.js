@@ -1,23 +1,3 @@
-// tools/import-v1/shapes.js — a v1 value in today's spelling, with the meaning its readers gave it: the shape
-// audit's rules (10-16), and a stored socket map lifted into socket children. Their one user is the v1 importer
-// (translate-v1.js, and the oracle that mirrors it): a world the server founds is written in today's spelling from its
-// first entry, so no runtime reader or command repairs one. Pure: components in, components (or ops) out.
-//
-// The rules (notes/eidoverse/shape-audit/physics-motion.md §4, §5, §7):
-//   motion   a bare motion naming a `part` is that node's motion: motion:<partSlot(part)> {node: part} (a motion already on
-//            that node wins); a keyed motion with no node gets its key's tag; amplitude → amp (amp wins); a letter axis →
-//            its vector; a pendulum with no period read 3.5 s, with no damp 0, with no maxAmp 1.1 (the old push): written;
-//            a whole motion's `pivot` field → the thing's pivot component; a whole PENDULUM with no pivot component swung
-//            about [0, 2, 0]: written as its pivot component.
-//   collider exact → mesh.   physics  no kind read as dynamic; material → surface; layers, mask, ccd dropped.
-// …and the render-media-env family (render-media-env.md §3, §4, §13–§15):
-//   light      no decay fell off as three.js decay 1.7: written, and with no intensity 16; day → daytime; shadows dropped
-//   model      a content address eido:sha256/<hex> → the library path the host's index names, its hash beside it as
-//              model-hash (only with a resolver)
-//   @world (repairWorld): the sky's clock/dormantRated → tz, azimuth degrees → radians, weatherSeconds → transition,
-//              forecast dwellSec/transitionSec → dwell/transition; terrain colours → ints, the sim's defaults written,
-//              terrain.water → water; grass knobs → the flora spelling.
-// A particle Essential's name and a grass preset's name are stored as written (R 10-17).
 import { grassAtWrite } from "../../shared/protocol/assetref.js";
 import { eidoHex } from "../../shared/eido.js";
 import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
@@ -27,13 +7,9 @@ import { isSocketC } from "../../shared/protocol/authority/sockets.js";
 import { lifter, isLegacyParent } from "./sockets.js";
 import { emptyState, applyInPlace } from "../../shared/protocol/fold.js";
 import { isObj } from "../../shared/protocol/is.js";
-/** The light rig's falloff before a light said its own (client/lib/render/lightrig.js, three.js decay). */
 export const OLD_LIGHT_DECAY = 1.7;
-/** …and its intensity when a light wrote none (lightrig.js requestLight; not the registry's default). */
 export const OLD_LIGHT_INTENSITY = 16;
 export { AXIS_VECTORS };
-/** The pendulum readings that lived only in the reader (shared/motioneval.js, before 10-16). */
-// maxAmp 1.1: the old server's push cap (its reactions.ts pendulumImpulse), so a translated swing swings as it did (R 10-27)
 export const OLD_READINGS = Object.freeze({ pendulumPeriod: 3.5, pendulumDamp: 0, pendulumMaxAmp: 1.1, wholePendulumPivot: Object.freeze([0, 2, 0]) });
 const isMotionKey = (k) => k === "motion" || k.startsWith("motion:");
 
@@ -41,8 +17,6 @@ const isMotionKey = (k) => k === "motion" || k.startsWith("motion:");
 export function repairMotion(m) {
   if (!isObj(m)) return m;
   let out = m; const edit = () => (out === m ? (out = { ...m }) : out);
-  // amp as the old reader read it, Number(m.amp ?? m.amplitude): a numeric string was that number, null was 0, and an amp
-  // of null gave way to the amplitude (not dropped to today's default)
   if ("amplitude" in out) { edit(); const v = Number(out.amplitude); if (out.amp == null && Number.isFinite(v)) out.amp = v; delete out.amplitude; }
   if (typeof out.axis === "string" && AXIS_VECTORS[out.axis.toLowerCase()]) { edit(); out.axis = AXIS_VECTORS[out.axis.toLowerCase()].slice(); }
   if (out.type === "pendulum") {
@@ -61,18 +35,14 @@ export function repairComps(c0, { pathOf = null } = {}) {
   const c = { ...c0 }; const set = new Set(), del = new Set();
   const put = (k, v) => { c[k] = v; set.add(k); del.delete(k); };
   const drop = (k) => { delete c[k]; del.add(k); set.delete(k); };
-  // a keyed motion stored before the node was data: its key's tag was the node's name (motion.js read key.slice(7))
   for (const k of Object.keys(c)) if (k.startsWith("motion:") && isObj(c[k]) && !(typeof c[k].node === "string" && c[k].node)) put(k, { ...c[k], node: k.slice(7) });
-  // a bare motion naming a part is that node's motion: motion:<slot> {node: <the file's name, as it was>}. The slot is a
-  // pure function of the name (partSlot), so every server writes the same key; a motion already on that node wins
   if (isObj(c.motion) && typeof c.motion.part === "string" && c.motion.part) {
     const { part, ...rest } = c.motion; const key = `motion:${partSlot(part)}`;
     const onIt = Object.keys(c).some((k) => k.startsWith("motion:") && isObj(c[k]) && c[k].node === part);
     if (!onIt && !isObj(c[key])) put(key, { ...rest, node: part });
     drop("motion");
-  } else if (isObj(c.motion) && "part" in c.motion) { const { part: _p, ...rest } = c.motion; put("motion", rest); }   // a part that names nothing
+  } else if (isObj(c.motion) && "part" in c.motion) { const { part: _p, ...rest } = c.motion; put("motion", rest); }
   for (const k of Object.keys(c)) if (isMotionKey(k) && isObj(c[k])) { const r = repairMotion(c[k]); if (r !== c[k]) put(k, r); }
-  // a whole motion's hinge is the thing's pivot component
   if (isObj(c.motion) && "pivot" in c.motion) {
     const { pivot, ...rest } = c.motion; put("motion", rest);
     if (!isObj(c.pivot) && Array.isArray(pivot) && pivot.length === 3 && pivot.every(Number.isFinite)) put("pivot", { pos: pivot.slice() });
@@ -90,7 +60,6 @@ export function repairComps(c0, { pathOf = null } = {}) {
     if (L.daytime === undefined) { edit(); L.daytime = "dim"; }
     if ("shadows" in L) { edit(); delete L.shadows; }
     if (L !== c.light) put("light", L); }
-  // a model stored as its content address gets its library path back, the address kept beside it as its hash
   const hex = typeof pathOf === "function" ? eidoHex(c.model) : null;
   if (hex) { let p = null; try { p = pathOf(c.model); } catch { p = null; }
     if (typeof p === "string" && p && !eidoHex(p)) { put("model", p); if (c["model-hash"] === undefined) put("model-hash", `sha256:${hex}`); } }
@@ -106,14 +75,9 @@ export function repairSky(sky) {
   if ("clock" in out || "dormantRated" in out) { edit();
     if (out.clock === "real") { if (typeof out.tz !== "string" || !out.tz) out.tz = "America/Los_Angeles";
       const d = out.dormantRated; if (isObj(d)) { if (Number.isFinite(d.hours)) out.hours = d.hours; if (Number.isFinite(d.rate)) out.rate = d.rate; if (Number.isFinite(d.ts)) out.ts = d.ts; } }
-    else delete out.tz;   // a clock other than real: the rated clock governs
+    else delete out.tz;
     delete out.clock; delete out.dormantRated; }
-  // a tz with neither clock nor dormantRated is today's spelling (it governs): kept (with dormantRated alone it is dropped, above)
-  // degrees → radians, once (a translation reads each stored sky once). A turn more than a full one is the same bearing
-  // (400° is 40°), so it lands inside the registry's ±2π instead of refusing the world's whole repair
   if (typeof out.azimuth === "number" && Number.isFinite(out.azimuth)) { edit(); out.azimuth = (out.azimuth % 360) * Math.PI / 180; }
-  // weatherSeconds → transition; a value today's range can't hold (0, or more than 600 s) is dropped: absent, the
-  // renderer's own ease
   if ("weatherSeconds" in out) { edit(); const ws = out.weatherSeconds; if (out.transition === undefined && Number.isFinite(ws) && ws > 0 && ws <= 600) out.transition = ws; delete out.weatherSeconds; }
   if (isObj(out.forecast) && ("dwellSec" in out.forecast || "transitionSec" in out.forecast)) { edit(); const f = { ...out.forecast };
     if ("dwellSec" in f) { if (f.dwell === undefined) f.dwell = f.dwellSec; delete f.dwellSec; }
@@ -128,20 +92,19 @@ export function repairWorld(c0) {
   if (!isObj(c0)) return { c: c0, set: [], del: [] };
   const c = { ...c0 }; const set = new Set(), del = new Set();
   const put = (k, v) => { c[k] = v; set.add(k); del.delete(k); };
-  if (isObj(c.sky)) { const sky = withSkyDefaults(repairSky(c.sky)); if (JSON.stringify(sky) !== JSON.stringify(c.sky)) put("sky", sky); }   // the old readers' readings of absence ARE the registry's defaults (hours 12, azimuth 180° = π, …)
+  if (isObj(c.sky)) { const sky = withSkyDefaults(repairSky(c.sky)); if (JSON.stringify(sky) !== JSON.stringify(c.sky)) put("sky", sky); }
   if (isObj(c.terrain)) { let t = c.terrain; const edit = () => (t === c.terrain ? (t = { ...c.terrain }) : t);
     if (Array.isArray(t.layers) && t.layers.some((l) => isObj(l) && typeof l.color === "string" && HEXC.test(l.color))) { edit(); t.layers = t.layers.map((l) => (isObj(l) ? { ...l, color: hexInt(l.color) } : l)); }
     if (t.kind === undefined || t.kind === "noise") for (const [k, v] of Object.entries(materialize("terrain", { kind: "noise" }).value)) if (t[k] === undefined) { edit(); t[k] = v; }
     if ("water" in t) { edit(); const w = t.water; delete t.water;
       if (isObj(w) && !isObj(c.water)) put("water", Object.fromEntries(Object.entries(w).map(([k, v]) => [k, k === "color" ? hexInt(v) : v]))); }
     if (t !== c.terrain) put("terrain", t); }
-  if (isObj(c.grass)) { let g = c.grass; try { g = grassAtWrite(c.grass).value; } catch { g = c.grass; }   // an unknown preset stays as it was (its readers say so)
+  if (isObj(c.grass)) { let g = c.grass; try { g = grassAtWrite(c.grass).value; } catch { g = c.grass; }
     if (g !== c.grass) put("grass", g); }
   return set.size || del.size ? { c, set: [...set], del: [...del] } : { c: c0, set: [], del: [] };
 }
 const withSkyDefaults = (sky) => { const out = { ...sky }; for (const [k, v] of Object.entries(COMPONENTS.sky.defaults)) if (out[k] === undefined) out[k] = v; return out; };
 
-// ---------- a stored socket map, and a parent or home naming a slot, as socket children (PLAN-sockets-entities) ----------
 const legacyHome = (v) => isObj(v) && isLegacyParent(v.parent);
 /** The hosts a projection holds in the first spelling of attachment points, in id order: one that stores a `sockets` map;
  *  one a parent or a home names a slot of; one whose socket child still holds a body block. */
@@ -157,7 +120,7 @@ export function legacyHosts(st) {
 /** One host's lift: {ops, made: {slot: child id}, moved: [ids]}: its map's slots made socket children (each body block a
  *  station), what sat at a slot moved into its child where it was. `ever`: every id the world made (never reused). */
 export function liftHostOps(st, ever, h) {
-  const L = lifter(st, ever); const c = L.s.entities[h].c; L.stored(true);   // what a log holds is re-spelled, not judged anew
+  const L = lifter(st, ever); const c = L.s.entities[h].c; L.stored(true);
   const made = isObj(c.sockets) ? L.liftStored(h) : L.liftHost(h, {}, { stored: false });
   L.liftBodies(h);
   const mine = new Set([h, ...Object.values(made)]);
@@ -173,15 +136,9 @@ export function liftProjection(P, ever0) {
   return { lifted: Object.fromEntries(Object.entries(st.entities).map(([id, e]) => [id, JSON.parse(JSON.stringify(e.c))])), hosts };
 }
 
-/** Fields renamed before release (R 10-17 15:09/15:11): grabbable.pose and station.pose → anim (an open name of a pose or a
- *  clip; grabbable's 'two-hand' → twoHanded: true), a grip's fingers → grasp; a motion's type bob → oscillate; a picture's and
- *  a sound's alt or look → description (R 10-27). The door refuses the old spellings; the v1 translator writes the new. Idempotent; a value already spelled today is returned as the same
- *  object; an old field stored as null is removed, never renamed to a null. {value, renamed: [{field, from?, to}]} */
 export const RENAMED_FIELDS = Object.freeze({ grabbable: Object.freeze({ pose: "anim", "grips.*.fingers": "grasp" }), station: Object.freeze({ pose: "anim" }),
   motion: Object.freeze({ "type=bob": "type=oscillate" }), picture: Object.freeze({ alt: "description", look: "description" }), sound: Object.freeze({ alt: "description", look: "description" }) });
-/** A v1 motion's type in today's word (R 10-17 21:40: the back-and-forth along an axis is oscillate; v1 said bob). */
 export const motionType = (m) => (m?.type === "bob" ? "oscillate" : m?.type);
-/** The RENAMED_FIELDS entry a component key reads by: a part's motion (motion:<slot>) is a motion. */
 export const renamedFieldsKey = (comp) => (typeof comp === "string" && comp.startsWith("motion:") ? "motion" : comp);
 export function renameFields(comp0, v) {
   const comp = renamedFieldsKey(comp0);
@@ -192,7 +149,7 @@ export function renameFields(comp0, v) {
     if (a !== null && out.description === undefined) out.description = a; renamed.push({ field: f, to: a === null ? null : "description" }); }
   if ("pose" in out) { edit(); const p = out.pose; delete out.pose;
     if (comp === "grabbable" && p === "two-hand") { if (out.twoHanded === undefined) out.twoHanded = true; renamed.push({ field: "pose", from: p, to: { twoHanded: out.twoHanded } }); }
-    else if (p === null) renamed.push({ field: "pose", to: null });   // a stored null is a removal (anim is never null)
+    else if (p === null) renamed.push({ field: "pose", to: null });
     else { if (out.anim === undefined) out.anim = p; renamed.push({ field: "pose", to: "anim" }); } }
   if (comp === "grabbable" && isObj(out.grips) && Object.values(out.grips).some((g) => isObj(g) && "fingers" in g)) { edit();
     out.grips = Object.fromEntries(Object.entries(out.grips).map(([k, g]) => { if (!isObj(g) || !("fingers" in g)) return [k, g];

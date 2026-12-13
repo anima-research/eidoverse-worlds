@@ -1,7 +1,3 @@
-// server/msgrate.ts — a per-connection token bucket for incoming messages (nginx limit_req shape).
-// Messages are counted when handled, so the burst (two seconds' worth by default) absorbs a clump the server's own stall caused.
-// Over the limit a request is still refused with a reply (its client waits by id), up to `rate` refusals a second; past that it is dropped.
-
 export type MsgBucket = { tokens: number; at: number; refusedWin: number; refused: number };
 
 export const newBucket = (burst: number): MsgBucket => ({ tokens: burst, at: -1, refusedWin: 0, refused: 0 });

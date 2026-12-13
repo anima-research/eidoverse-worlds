@@ -1,28 +1,19 @@
-// scheduler — the realizers' job queue (realize/models.js, models_field.js; net.js reads `pending` for world
-// progress). A job has a key (dedupe identity), an owner (cancellation scope), a lane (concurrency cap) and a
-// priority band re-read at dequeue.
-//
-// DOM-free and THREE-free (headless-tested in test/client/scheduler-test.ts): pumping rides queueMicrotask.
-// Budget slicing inside a job is loadwork.js's business.
-// Lane caps are measured: cpu and gpu at 2 (one stuck decode can't serialize a body behind crates; compiles don't
-// trample the frame), net at 6 (assets.js's byte-fetch pool). Move them only with a new measurement.
-
 /** Priority bands. FIFO within a band; a function priority is re-read at
  *  dequeue so "near" can follow the camera without rescheduling. */
 export const P = Object.freeze({
-  BODY_SELF: 100,   // your own body — nothing outranks a person's legs
-  BODY: 80,         // anyone else's body
-  NEAR: 60,         // in front of you
-  VISIBLE: 40,      // on screen
-  FAR: 20,          // the world behind you
-  COSMETIC: 10,     // sky variants, prefetch, high-LOD swaps
+  BODY_SELF: 100,
+  BODY: 80,
+  NEAR: 60,
+  VISIBLE: 40,
+  FAR: 20,
+  COSMETIC: 10,
 });
 
 const LANES = { net: { max: 6, running: 0 }, cpu: { max: 2, running: 0 }, gpu: { max: 2, running: 0 } };
 
-const queued = new Map();     // key → job
-const running = new Map();    // key → job
-const idleWaiters = [];       // {fn, minPriority}
+const queued = new Map();
+const running = new Map();
+const idleWaiters = [];
 let pumping = false;
 
 const prioOf = (job) => (typeof job.priority === 'function' ? Number(job.priority()) || 0 : job.priority ?? 0);
@@ -40,15 +31,13 @@ export function schedule({ key, owner = null, lane = 'cpu', priority = P.VISIBLE
   const job = {
     key, owner, lane, priority, run,
     ctrl: new AbortController(),
-    seq: nextSeq++,               // FIFO tiebreak within a band
+    seq: nextSeq++,
     resolve: null, reject: null,
   };
   job.done = new Promise((res, rej) => { job.resolve = res; job.reject = rej; });
-  // cancellation is a normal outcome, not an unhandled rejection; callers who care await handle.done
   job.done.catch(() => {});
 
   if (prev) {
-    // keep one: the newer run at the higher priority; the replaced job's `done` follows the newcomer's outcome
     job.priority = Math.max(prioOf(prev), prioOf(job));
     job.done.then(prev.resolve, prev.reject);
   }
@@ -66,7 +55,7 @@ function cancelJob(job, why) {
     settleIdle();
     return;
   }
-  if (running.get(job.key) === job) job.ctrl.abort(why);   // run() honours the signal
+  if (running.get(job.key) === job) job.ctrl.abort(why);
 }
 
 /** Cancel everything under an owner — entity removed, world switched. */
@@ -119,7 +108,7 @@ function takeBest(lane) {
   let best = null;
   for (const job of queued.values()) {
     if (job.lane !== lane) continue;
-    if (running.has(job.key)) continue;     // same key running: wait it out
+    if (running.has(job.key)) continue;
     if (!best || prioOf(job) > prioOf(best) || (prioOf(job) === prioOf(best) && job.seq < best.seq)) best = job;
   }
   if (best) queued.delete(best.key);

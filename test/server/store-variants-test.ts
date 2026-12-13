@@ -14,18 +14,21 @@
 //   · the texel budget (1024², capTexels → toktx --resize); a size verdict carries its recipe (verdictStands)
 //   · a flagged fetch answered by the webp shadow is PROVISIONAL: no-cache, never immutable
 // A FAKE toktx (FAKE_TOKTX_MODE) covers the seams; the real encoder runs if present (a small source, then the 2048² budget). Sections 4-8 spawn the real
-// sequencer (a probed port: nothing answered HTTP there within 400 ms; fixture-as-nonce ownership).
+// sequencer (up means OUR child: it echoes this run's WORLD_INSTANCE_NONCE).
 
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, rmdirSync, chmodSync } from "node:fs";
-import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, statSync, realpathSync } from "node:fs";
+import { startServer as startServerIn } from "../harness/harness.ts";
+import { tryUntil } from "../gate/wait.ts";
+import { engineCopy, scratch } from "../gate/common.ts";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
 import { PNG } from "pngjs";
 import { isStoreOriginal, isKtx2Variant, isServingArtifact, ktx2VariantPath, storeShadowsMissing, KTX2_SUFFIX,
   capTexels, verdictStands, recipeStamp, KTX2_TEXEL_CAP, KTX2_RECIPE,
   LOD_RECIPE, LOD_GEN, LOD_MIN_VERTS, lodRecipeFor, lodVariantPath, isLodVariant, lodVerdictKind, lodVerdictFinal, hasStamp, readVerdict } from "../../server/store-variants.ts";
 import { findKtx2Encoder, isKtx2Container, lodGpuRefusal } from "../../server/optimize.ts";
+import { argvLog, fakeKtx2Encoder, hasOnce, CANNED_KTX2 } from "../fixtures/fake-ktx2.ts";
 import { toolsStamp, toolsDigest, toolVersions, currentToolsDigest, hasToolsStamp } from "../../server/tools-stamp.ts";
 import { KTX2_KEY, KTX2_QUERY, wantsKtx2, withKtx2, keyFromVersion, negotiate } from "../../shared/ktx2.js";
 
@@ -34,12 +37,7 @@ const check = (label: string, ok: boolean, detail?: string) => {
   console.log(`  ${ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${label}${!ok && detail ? `\n      ${detail}` : ""}`);
   if (!ok) failures++;
 };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (pred: () => boolean, ms: number, step = 250) => {
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) { if (pred()) return true; await sleep(step); }
-  return pred();
-};
+const within = async (pred: () => boolean, ms: number, step = 250) => (await tryUntil("The test waits for the optimizer pump to write a variant or a marker file.", pred, { ms, step })) !== undefined || pred();
 const ROOT = join(import.meta.dir, "..", "..");
 const OPTIMIZE = join(ROOT, "server", "optimize.ts");
 
@@ -111,13 +109,15 @@ console.log("\nthe store's KTX2 shadow (store-variants.ts, shared/ktx2.js):\n");
       [lodL("unsupported: skinned/avatar asset (skins)", toolsStamp(other)), lodL(`already light (981 verts < ${LOD_MIN_VERTS})`, "")].every((c) => verdictStands(c, LOD_RECIPE))
       && verdictStands("[optimize] ktx2: no convertible raster images (12ms) — keeping original", KTX2_RECIPE, other));
     const v0 = toolVersions();
+    // the name the contract gives a file: its own basename (bun.exe on Windows, so never a literal "bun:"), its real file's size and mtime
+    const encoderName = (f: string) => { const st = statSync(realpathSync(f)); return `${basename(f)}:${st.size}:${st.mtimeMs}`; };
     check("the digest moves with EVERY tool the CLI runs (gltf-transform, meshoptimizer, draco, sharp, the encoder binary)",
       Object.keys(v0).length >= 7 && Object.keys(v0).every((k) => toolsDigest({ ...v0, [k]: `${v0[k]}+1` }) !== toolsDigest(v0)), v0);
     check("…is canonical (key order does not matter) and delimited (a digest that extends this one is not it)",
       toolsDigest(Object.fromEntries(Object.entries(v0).reverse())) === toolsDigest(v0)
       && hasToolsStamp(`x ${toolsStamp()} y`) && !hasToolsStamp(`${toolsStamp()}0`), toolsDigest(v0));
     check("the encoder is named by basename + size + mtime of its real file, never by running it; absent → none",
-      toolVersions(null).encoder === "none" && /^bun:\d+:[\d.]+$/.test(toolVersions(process.execPath).encoder), toolVersions(process.execPath).encoder);
+      toolVersions(null).encoder === "none" && toolVersions(process.execPath).encoder === encoderName(process.execPath), `${toolVersions(process.execPath).encoder} vs ${encoderName(process.execPath)}`);
   }
   check("a refusal under an OLDER recipe does not", !verdictStands(`[optimize] not smaller (1 -> 2, 3ms) ${recipeStamp("texel2048")} — keeping original`));
   check("…nor one whose stamp merely EXTENDS this recipe's (texel10240 is not texel1024): the match is delimited, never a prefix",
@@ -297,50 +297,10 @@ const isKtx2Glb = (bytes: Uint8Array) => {
   } catch { return false; }
 };
 
-// ---------------------------------------------- the fake encoder
-// a real 4×4 ETC1S KTX2 (toktx v4.4.2, 506 bytes) for "ok": the optimizer checks the container magic, and "garbage" is
-// that check's control
-const CANNED_KTX2 = Uint8Array.from(atob(
-  "q0tUWCAyMLsNChoKAAAAAAEAAAAEAAAABAAAAAAAAAAAAAAAAQAAAAMAAAABAAAAmAAAACwAAADEAAAAeAAAAEABAAAAAAAAtwAAAAAAAAD5AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAD4AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAD3AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAAsAAAAAAAAAAIAKACjAQIAAwMAAAgAAAAAAAAAAAA/AAAAAAAAAAAA/////xIAAABLVFhvcmllbnRhdGlvbgByZAAAACcAAABLVFh3cml0ZXIAdG9rdHggdjQuNC4yIC8gbGlia3R4IHY0LjQuMgAALgAAAEtUWHdyaXRlclNjUGFyYW1zAC0tZW5jb2RlIGV0YzFzIC0tcWxldmVsIDEyOAAAAAAAAAADAAMALwAAAA0AAAArAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAALABIAAAAAAACIIEDVAAAAAGBQMu0EYGABMAAAAAAAAIBCAKQAAAAAAEGiR9GgYpPr//4cqVf9XVVVVBQDBRAAAAAAAAPJfbQCYAAAAAAAAQUYATAAQAAAAgEBxADABAAAAAACAAAIMBgo="),
-  (c) => c.charCodeAt(0));
+// ---------------------------------------------- the fake encoder (test/fixtures/fake-ktx2.ts)
+// "ok" writes a real KTX2 container (the optimizer checks the magic), "garbage" is that check's control
+const { path: FAKE_TOKTX, dir: FAKE_DIR } = fakeKtx2Encoder("toktx");
 check("the canned KTX2 carries the container magic", isKtx2Container(CANNED_KTX2));
-
-const FAKE_DIR = mkdtempSync(join(tmpdir(), "ew-fake-toktx-"));
-const FAKE_SCRIPT = join(FAKE_DIR, "fake-toktx.ts");
-writeFileSync(join(FAKE_DIR, "canned.ktx2"), CANNED_KTX2);
-writeFileSync(FAKE_SCRIPT, `// fake toktx — argv shape is toktx's: [...flags, outPath, inPath]
-const argv = process.argv.slice(2);
-const outPath = argv[argv.length - 2], inPath = argv[argv.length - 1];
-const mode = process.env.FAKE_TOKTX_MODE ?? "ok";
-if (process.env.FAKE_TOKTX_ARGLOG) (await import("node:fs")).appendFileSync(process.env.FAKE_TOKTX_ARGLOG, argv.join(" ") + String.fromCharCode(10));
-const counter = process.env.FAKE_TOKTX_COUNTER;
-let n = 1;
-if (counter) {
-  const fs = await import("node:fs");
-  n = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
-  fs.writeFileSync(counter, String(n));
-}
-if (mode === "fail" || (mode === "fail-second" && n % 2 === 0)) { console.error("fake toktx: refusing " + inPath); process.exit(1); }
-const fs = await import("node:fs");
-if (mode === "garbage") { fs.writeFileSync(outPath, fs.readFileSync(inPath)); process.exit(0); }   // exit 0, bytes are the PNG
-if (mode === "bloat") {   // a real KTX2 header followed by a megabyte of padding — bigger than any fixture source
-  const canned = fs.readFileSync(new URL("./canned.ktx2", import.meta.url));
-  fs.writeFileSync(outPath, Buffer.concat([canned, Buffer.alloc(1 << 20)])); process.exit(0);
-}
-fs.copyFileSync(new URL("./canned.ktx2", import.meta.url), outPath);
-process.exit(0);
-`);
-// the wrapper: findKtx2Encoder wants an existing path, and the optimizer spawns it directly and detects toktx by basename.
-// process.execPath, not "bun" (the Windows .cmd shim; docs/history/INCIDENTS.md)
-let FAKE_TOKTX: string;
-if (process.platform === "win32") {
-  FAKE_TOKTX = join(FAKE_DIR, "toktx.cmd");
-  writeFileSync(FAKE_TOKTX, `@echo off\r\n"${process.execPath}" run "${FAKE_SCRIPT}" %*\r\nexit /b %ERRORLEVEL%\r\n`);
-} else {
-  FAKE_TOKTX = join(FAKE_DIR, "toktx");
-  writeFileSync(FAKE_TOKTX, `#!/bin/sh\nexec "${process.execPath}" run "${FAKE_SCRIPT}" "$@"\n`);
-  chmodSync(FAKE_TOKTX, 0o755);
-}
 
 /** upload.ts's exact spawn for a --ktx2 item, with the encoder chosen. */
 async function runKtx2(src: string, dest: string, env: Record<string, string>) {
@@ -399,12 +359,12 @@ console.log("\n  the optimizer, against the fake encoder:");
     const big = place(await fixtureGlb("big", 2, false, 2048));
     const arglog = join(tmp, "argv.log");
     r = await runKtx2(big, ktx2VariantPath(big), { KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "ok", FAKE_TOKTX_ARGLOG: arglog });
-    let argv = existsSync(arglog) ? readFileSync(arglog, "utf8") : "";
-    check("2048² textures: the encoder is asked to --resize 1024x1024, once per texture", r.code === 0 && (argv.match(/--resize 1024x1024/g) ?? []).length === 2, argv.trim().split("\n").map((l) => l.slice(0, 80)).join(" | "));
+    let argvs = argvLog(arglog);
+    check("2048² textures: the encoder is asked to --resize 1024x1024, once per texture", r.code === 0 && argvs.length === 2 && argvs.every((a) => hasOnce(a, "--resize", "1024x1024")), JSON.stringify(argvs).slice(0, 400));
     rmSync(arglog, { force: true });
     r = await runKtx2(two, ktx2VariantPath(two) + ".small", { KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "ok", FAKE_TOKTX_ARGLOG: arglog });
-    argv = existsSync(arglog) ? readFileSync(arglog, "utf8") : "";
-    check("64² textures: no --resize (never upscaled)", r.code === 0 && !argv.includes("--resize"));
+    argvs = argvLog(arglog);
+    check("64² textures: no --resize (never upscaled)", r.code === 0 && argvs.length > 0 && argvs.every((a) => !a.includes("--resize")), JSON.stringify(argvs).slice(0, 400));
     // a size refusal names its recipe
     r = await runKtx2(two, ktx2VariantPath(two) + ".bloat", { KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "bloat" });
     check("a size refusal (exit 2) carries the recipe stamp — a later recipe can tell it is stale", r.code === 2 && !r.wrote && r.err.includes(recipeStamp()), `exit ${r.code}: ${r.err.split("\n").pop()}`);
@@ -428,66 +388,42 @@ console.log("\n  the optimizer, against the fake encoder:");
 }
 
 // ---------------------------------------------- the real sequencer
-// fixtures go in this checkout's assets/opt (the child's default OPT_DIR; none is passed) and come out in cleanup,
-// manifest entries too; the child gets an EMPTY library, so its sweep has nothing to encode
-const OPT = join(ROOT, "assets", "opt");
+// fixtures go in a store this run owns, never an inherited OPT_DIR (a hand run would sweep and clean someone's real store,
+// #438 review 9); the child is handed it, and cleanup removes it whole. The child gets an EMPTY library, so only the store
+// sweep runs: it queues what a section planted in the store before boot.
+const OPT = mkdtempSync(join(tmpdir(), "ew-store-opt-"));
 const STORE = join(OPT, "store"), STORE_MIN = join(OPT, "store-min");
-const madeStore = !existsSync(STORE), madeMin = !existsSync(STORE_MIN);
 mkdirSync(STORE, { recursive: true }); mkdirSync(STORE_MIN, { recursive: true });
 const EMPTY_LIB = mkdtempSync(join(tmpdir(), "ew-empty-lib-"));
 // "no encoder" must be TRUE for the child: Bun.which("toktx") finds toktx.cmd through PATHEXT on Windows, so PATH and
 // HOME (the ~/.local/ktx fallback) point at an empty dir
 const NOWHERE = mkdtempSync(join(tmpdir(), "ew-nowhere-"));
+const LOGS = mkdtempSync(join(tmpdir(), "ew-store-log-"));
 const NO_ENCODER = { KTX2_TOKTX: join(NOWHERE, "no-such-toktx"), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE };
 const DOOR = "test-door";
-const mine = new Set<string>();   // hashes this run put in the store
-const shadowsOf = (hash: string) => [
-  join(STORE, `${hash}.glb`), join(STORE, `${hash}.glb.ktx2.glb`), join(STORE, `${hash}.glb.ktx2.glb.failed`),
-  join(STORE, `${hash}.glb.ktx2.glb.tmp`), join(STORE_MIN, `${hash}.glb`), join(STORE_MIN, `${hash}.glb.failed`), join(STORE_MIN, `${hash}.glb.tmp`)];
-let live: ChildProcess | null = null;
+let live: { kill(): void } | null = null;
 const cleanup = () => {
   try { live?.kill(); } catch { /* gone */ }
-  for (const h of mine) for (const p of shadowsOf(h)) try { rmSync(p, { force: true }); } catch { /* best effort */ }
-  try {   // our manifest entries, not anyone else's
-    const mp = join(STORE, "manifest.json");
-    if (existsSync(mp)) {
-      const man = JSON.parse(readFileSync(mp, "utf8"));
-      for (const h of mine) delete man[h];
-      if (Object.keys(man).length) writeFileSync(mp, JSON.stringify(man)); else rmSync(mp);
-    }
-  } catch { /* best effort */ }
-  if (madeStore) try { rmdirSync(STORE); } catch { /* not empty — someone else's uploads */ }
-  if (madeMin) try { rmdirSync(STORE_MIN); } catch { /* same */ }
-  try { rmSync(FAKE_DIR, { recursive: true, force: true }); } catch { /* best effort */ }
-  try { rmSync(EMPTY_LIB, { recursive: true, force: true }); } catch { /* best effort */ }
-  try { rmSync(NOWHERE, { recursive: true, force: true }); } catch { /* best effort */ }
+  for (const d of [OPT, FAKE_DIR, EMPTY_LIB, NOWHERE, LOGS]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
 };
 process.on("exit", cleanup);
 
-async function freePort(): Promise<number> {
-  for (let i = 0; i < 20; i++) {
-    const cand = 20000 + Math.floor(Math.random() * 20000);
-    try { await fetch(`http://127.0.0.1:${cand}/`, { signal: AbortSignal.timeout(400) }); }
-    catch { return cand; }
-  }
-  throw new Error("no free port in 20 tries");
-}
 /** Spawn the sequencer with `extra` in its environment (the optimize subprocesses inherit it: how the fake encoder's mode
  *  reaches them). Returns the door, the log so far, and a stop. */
-async function startServer(extra: Record<string, string | undefined>) {
-  const PORT = await freePort();
-  const env: Record<string, string | undefined> = { ...process.env, PORT: String(PORT), JOIN_TOKEN: DOOR,
-    WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra };
-  const proc = spawn(process.execPath, [join(ROOT, "server", "server.ts")], { env, stdio: ["ignore", "pipe", "pipe"] });
+async function startServer(extra: Record<string, string | undefined>, cwd?: string) {
+  const nonce = crypto.randomUUID();   // only our child is handed it: a squatter on the port can't echo it
+  const s = await startServerIn({ ...process.env, OPT_DIR: OPT, SKIP_OPT_SWEEP: undefined, JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce, WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra },
+    LOGS, { from: 20000, ms: 15_000, cwd });
+  const proc = s.proc, PORT = s.port;
   live = proc;
-  let log = "";
-  proc.stdout!.on("data", (d) => { log += d; });
-  proc.stderr!.on("data", (d) => { log += d; });
-  let up = false;
-  for (let i = 0; i < 60 && !up; i++) {
-    try { await fetch(`http://127.0.0.1:${PORT}/`); up = true; } catch { await sleep(250); }
-  }
+  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
   const base = `http://127.0.0.1:${PORT}`;
+  // readiness is identity: up only when /version carries this run's nonce, so nothing below reaches a foreign listener.
+  // Asked until it answers, within a readiness bound (one slow answer is not a dead child, #381 bot review 15); a child
+  // that exits ends the wait
+  const version = s.dead ? null : (await tryUntil("the child's /version answers", () => proc.exitCode != null ? { exited: proc.exitCode }
+    : fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()), { ms: 15_000 })) ?? null;
+  const up = !s.dead && version?.instance === nonce;
   const get = async (rel: string, headers: Record<string, string> = {}) => {
     const res = await fetch(`${base}/library/${rel}`, { headers });
     return { status: res.status, cc: res.headers.get("cache-control") ?? "", etag: res.headers.get("etag") ?? "",
@@ -497,10 +433,16 @@ async function startServer(extra: Record<string, string | undefined>) {
     const res = await fetch(`${base}/upload?token=${DOOR}&name=${name}`, { method: "POST", body: bytes });
     return { status: res.status, body: res.ok ? await res.json() : await res.text() };
   };
-  const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await sleep(300); };
+  const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await proc.exited; };
+  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus). Read it only once the work under
+  // test was queued: the boot sweeps queue their passes 5 s (the store) and 15 s (the library) after boot (upload.ts), so
+  // an idle optimizer before then means nothing has started yet, not that nothing more will be written
+  const drained = async () => (await tryUntil("the optimizer drains", () => fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
+    .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), { ms: 40_000 })) !== undefined;
   // the key THIS child publishes — what a browser would use (assets.js)
-  const key = up ? keyFromVersion(await fetch(`${base}/version`).then((r) => r.json()).catch(() => null)) : null;
-  return { up, PORT, base, get, upload, stop, log: () => log, key };
+  const key = up ? keyFromVersion(version) : null;
+  const kill = (signal: NodeJS.Signals) => { try { proc.kill(signal); } catch { /* gone */ } };
+  return { up, PORT, base, get, upload, stop, drained, kill, log, key };
 }
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 const whichFile = (b: Uint8Array) => { try { return String(glbJson(b).nodes?.[0]?.name ?? "?").split("-")[0]; } catch { return "unparseable"; } };
@@ -509,10 +451,10 @@ const whichFile = (b: Uint8Array) => { try { return String(glbJson(b).nodes?.[0]
 console.log("\n  the real sequencer — an upload becomes a served variant:");
 {
   const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "ok" });
-  check("child server came up on its probed port", S.up, `:${S.PORT}`);
+  check("child server came up OWNED on its probed port (it echoes this run's nonce)", S.up, `:${S.PORT}`);
   if (S.up) {
     const glb = await fixtureGlb("uploaded", 2);
-    const hash = hashOf(glb); mine.add(hash);
+    const hash = hashOf(glb);
     check("the running sequencer publishes its key on /version — the one a browser negotiates with", S.key === KTX2_KEY, `published ${S.key}, defined ${KTX2_KEY}`);
     const up = await S.upload(glb, "store-variants-test");
     check("POST /upload landed it content-addressed", up.status === 200 && up.body?.path === `store/${hash}.glb`, `${up.status} ${JSON.stringify(up.body)}`);
@@ -528,7 +470,7 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
       const earlyIsVariant = isKtx2Glb(early.bytes);
       check("a flagged fetch is answered either way, and its caching says which", early.status === 200
         && (earlyIsVariant ? early.cc.includes("max-age=60") && !early.cc.includes("immutable") : early.cc === "no-cache"), `variant=${earlyIsVariant} cc=${early.cc}`);
-      const landed = await until(() => existsSync(ktx2VariantPath(join(STORE, `${hash}.glb`))), 30_000);
+      const landed = await within(() => existsSync(ktx2VariantPath(join(STORE, `${hash}.glb`))), 30_000);
       check("the queue built the KTX2 shadow beside the original", landed, ktx2VariantPath(join(STORE, `${hash}.glb`)));
       if (landed) {   // every image this encoder writes carries the transfer mark — the purge tells fixed from old by it
         const { parseGlb } = await import("../../server/glbparse.ts"); const { KTX2_TF_MARK } = await import("../../server/optimize.ts");
@@ -536,7 +478,7 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
         check(`…and every KTX2 image in it carries the transfer mark (${ims.length} image(s))`, ims.length > 0 && ims.every((i: any) => i.extras?.[KTX2_TF_MARK]), ims.map((i: any) => i.extras));
       }
       // the parent logs a beat after the child's rename lands the file — poll
-      const logged = await until(() => /\[ktx2\] .*→ .*\.ktx2\.glb/.test(S.log()), 5_000);
+      const logged = await within(() => /\[ktx2\] .*→ .*\.ktx2\.glb/.test(S.log()), 5_000);
       check("…and it says so in the sequencer's log", logged, S.log().split("\n").filter((l) => l.includes("ktx2")).join(" | "));
       const flagged = await S.get(negotiate(`store/${hash}.glb`, S.key));
       check("flagged (current key) → the variant, really KTX2, short-lived + revalidating", flagged.status === 200 && isKtx2Glb(flagged.bytes) && flagged.cc.includes("max-age=60") && !flagged.cc.includes("immutable"),
@@ -562,9 +504,9 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
 
       // exit 2's marker, through the pump: an untextured upload
       const none = await fixtureGlb("untextured", 0);
-      const h2 = hashOf(none); mine.add(h2);
+      const h2 = hashOf(none);
       await S.upload(none, "untextured");
-      const marked = await until(() => existsSync(join(STORE, `${h2}.glb.ktx2.glb.failed`)), 30_000);
+      const marked = await within(() => existsSync(join(STORE, `${h2}.glb.ktx2.glb.failed`)), 30_000);
       check("nothing to convert → the pump writes the .failed marker (exit 2) and no variant", marked && !existsSync(join(STORE, `${h2}.glb.ktx2.glb`)));
       const listing2: { path: string }[] = await fetch(`${S.base}/library-list?dir=store`).then((r) => r.json());
       check("…and the marker is not a listing entry either", !listing2.some((f) => f.path.includes(h2) && f.path !== `store/${h2}.glb`));
@@ -577,16 +519,16 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
 console.log("\n  the boot sweep — a partial conversion is refused, retryably:");
 {
   const glb = await fixtureGlb("booted", 2);
-  const hash = hashOf(glb); mine.add(hash);
+  const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);       // an original with no shadows, before the server exists
   const counter = join(FAKE_DIR, `counter-${hash}`);
   const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "fail-second", FAKE_TOKTX_COUNTER: counter });
   check("child server came up", S.up, `:${S.PORT}`);
   if (S.up) {
     // the store sweep fires 5s after boot; store-min first, then --ktx2
-    const swept = await until(() => existsSync(join(STORE_MIN, `${hash}.glb`)) || existsSync(join(STORE_MIN, `${hash}.glb.failed`)), 40_000);
+    const swept = await within(() => existsSync(join(STORE_MIN, `${hash}.glb`)) || existsSync(join(STORE_MIN, `${hash}.glb.failed`)), 40_000);
     check("the boot sweep queued the pre-existing original (its store-min shadow or verdict appeared)", swept);
-    const refused = await until(() => /REFUSED — partial conversion/.test(S.log()), 30_000);
+    const refused = await within(() => /REFUSED — partial conversion/.test(S.log()), 30_000);
     check("the --ktx2 pass converted 1 of 2 and was REFUSED (exit 5)", refused && /1\/2/.test(S.log()),
       S.log().split("\n").filter((l) => l.includes("ktx2")).join(" | "));
     check("…no variant written", !existsSync(join(STORE, `${hash}.glb.ktx2.glb`)));
@@ -605,7 +547,7 @@ console.log("\n  the boot sweep — a stale size verdict is re-measured, a curre
 {
   const stale = await fixtureGlb("stale", 1);
   const current = await fixtureGlb("current", 1);
-  const hs = hashOf(stale), hc = hashOf(current); mine.add(hs); mine.add(hc);
+  const hs = hashOf(stale), hc = hashOf(current);
   writeFileSync(join(STORE, `${hs}.glb`), stale);
   writeFileSync(join(STORE, `${hc}.glb`), current);
   // both have a store-min verdict so only the KTX2 arm is in play
@@ -618,10 +560,10 @@ console.log("\n  the boot sweep — a stale size verdict is re-measured, a curre
   if (S.up) {
     // one wait for both: the server writes the variant, then retires the marker (server/upload.ts), so they coexist a moment (#303)
     const variant = ktx2VariantPath(join(STORE, `${hs}.glb`));
-    await until(() => existsSync(variant) && !existsSync(`${variant}.failed`), 40_000);
+    await within(() => existsSync(variant) && !existsSync(`${variant}.failed`), 40_000);
     check("the stale verdict was re-measured: its variant landed", existsSync(variant));
     check("…and the old verdict is gone (a landed variant retires it)", !existsSync(`${variant}.failed`));
-    await sleep(1500);
+    check("(setup) the optimizer drained: every queued pass has run", await S.drained());   // G6-141: not a 1.5 s pause
     check("the current verdict stands: no variant, marker intact", !existsSync(ktx2VariantPath(join(STORE, `${hc}.glb`))) && existsSync(`${ktx2VariantPath(join(STORE, `${hc}.glb`))}.failed`));
     const flagged = await S.get(negotiate(`store/${hs}.glb`, S.key));
     check("…and the re-measured one now serves its variant", flagged.status === 200 && isKtx2Glb(flagged.bytes));
@@ -633,19 +575,21 @@ console.log("\n  the boot sweep — a stale size verdict is re-measured, a curre
 console.log("\n  no encoder on the box — exit 3, once, and no marker:");
 {
   const glb = await fixtureGlb("noenc", 1);
-  const hash = hashOf(glb); mine.add(hash);
+  const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);
   const S = await startServer(NO_ENCODER);
   check("child server came up", S.up, `:${S.PORT}`);
   if (S.up) {
-    const said = await until(() => /no encoder/.test(S.log()), 40_000);
+    const said = await within(() => /no encoder/.test(S.log()), 40_000);
     check("the sweep's --ktx2 item exited 3: 'no encoder … variants skipped this boot'", said);
     check("…no variant, no marker (environmental)", !existsSync(join(STORE, `${hash}.glb.ktx2.glb`)) && !existsSync(join(STORE, `${hash}.glb.ktx2.glb.failed`)));
     const glb2 = await fixtureGlb("noenc-upload", 1);
-    const h2 = hashOf(glb2); mine.add(h2);
-    await S.upload(glb2, "noenc-upload");
-    await until(() => existsSync(join(STORE_MIN, `${h2}.glb`)) || existsSync(join(STORE_MIN, `${h2}.glb.failed`)), 30_000);
-    await sleep(1500);
+    const h2 = hashOf(glb2);
+    const up2 = await S.upload(glb2, "noenc-upload");
+    check("(setup) the later upload landed", up2.status === 200 && up2.body?.path === `store/${h2}.glb`, `${up2.status} ${JSON.stringify(up2.body)}`);
+    // its store-min pass ran: the upload WAS queued, so the rows below are about a pass that ran, not one that never did
+    check("(setup) the upload's store-min pass ran (its shadow or verdict appeared)", await within(() => existsSync(join(STORE_MIN, `${h2}.glb`)) || existsSync(join(STORE_MIN, `${h2}.glb.failed`)), 30_000));
+    check("(setup) the optimizer drained: the upload's passes have all run", await S.drained());   // G6-141: not a 1.5 s pause
     const noEncoderLines = S.log().split("\n").filter((l) => l.includes("no encoder")).length;
     check("a later upload does not re-spawn an exit-3 pass — ktx2Skip held (the line appears exactly once)", noEncoderLines === 1, `${noEncoderLines} line(s)`);
     check("…and got no marker either", !existsSync(join(STORE, `${h2}.glb.ktx2.glb.failed`)));
@@ -658,7 +602,7 @@ console.log("\n  the swap a browser makes when the variant lands:");
 {
   const glb = await fixtureGlb("swap", 1);
   const variant = await fixtureGlb("swap-variant", 1, true);   // a stand-in: which FILE answers is the question here
-  const hash = hashOf(glb); mine.add(hash);
+  const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);
   writeFileSync(join(STORE_MIN, `${hash}.glb.failed`), "fixture");   // "already lean": the unflagged answer is the original, deterministically
   const S = await startServer(NO_ENCODER);
@@ -683,28 +627,29 @@ console.log("\n  the swap a browser makes when the variant lands:");
 }
 
 // ---------------------------------------------- 8. the canary — pull before restart cannot poison
-// a pull lands a new shared/ktx2.js key under a running sequencer: a client reading the served file asks with a key the
-// process doesn't hold, one reading /version is answered right; both fetches are made, and the file is restored
-// byte-for-byte (finally + exit hook)
+// a pull lands a new shared/ktx2.js key under a running sequencer. A client that reads the served file asks with a key
+// the process doesn't hold, and one that reads /version is answered right; both fetches are made. The sequencer runs from
+// a copy of the engine (engineCopy), so its ROOT, and the shared/ it serves, are the copy's. The pull lands in the copy.
+// The checkout's own shared/ktx2.js is never written, so a parallel suite can't read the pulled key, and a killed run
+// leaves nothing to restore
 console.log("\n  the canary — a pull lands under a running sequencer:");
 {
-  const SHARED = join(ROOT, "shared", "ktx2.js");
-  const pristine = readFileSync(SHARED);
-  const restore = () => { try { writeFileSync(SHARED, pristine); } catch { /* best effort */ } };
-  process.on("exit", restore);
+  const COPY = engineCopy(join(scratch("ktx2-pull"), "engine"), ["server", "shared"]);
+  const SHARED = join(COPY, "shared", "ktx2.js");
   const glb = await fixtureGlb("canary", 1);
   const variant = await fixtureGlb("canary-variant", 1, true);
-  const hash = hashOf(glb); mine.add(hash);
+  const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);
   writeFileSync(ktx2VariantPath(join(STORE, `${hash}.glb`)), variant);
   writeFileSync(join(STORE_MIN, `${hash}.glb.failed`), "fixture");
-  const S = await startServer(NO_ENCODER);
-  check("child server came up — with the PRISTINE key in memory", S.up && S.key === KTX2_KEY, `${S.up} key=${S.key}`);
+  const S = await startServer(NO_ENCODER, COPY);
+  check("child server came up from the copy — with the PRISTINE key in memory", S.up && S.key === KTX2_KEY, `${S.up} key=${S.key}`);
   try {
     if (S.up) {
       const NEXT = "99";   // the pulled generation, not yet running anywhere
-      const bumped = pristine.toString("utf8").replace(`export const KTX2_KEY = '${KTX2_KEY}';`, `export const KTX2_KEY = '${NEXT}';`);
-      check("(fixture) the pull rewrites the key on disk", bumped !== pristine.toString("utf8"));
+      const pristine = readFileSync(SHARED, "utf8");
+      const bumped = pristine.replace(`export const KTX2_KEY = '${KTX2_KEY}';`, `export const KTX2_KEY = '${NEXT}';`);
+      check("(fixture) the pull rewrites the key on disk", bumped !== pristine);
       writeFileSync(SHARED, bumped);
       const served = await fetch(`${S.base}/shared/ktx2.js`, { cache: "no-store" }).then((r) => r.text());
       check("the running sequencer now SERVES the pulled file — key 99 — to any client that reads it", served.includes(`KTX2_KEY = '${NEXT}'`));
@@ -720,10 +665,66 @@ console.log("\n  the canary — a pull lands under a running sequencer:");
       check("the two answers differ — the split brain is real, and only the on-disk path walks into it", good.etag !== bad.etag);
     }
   } finally {
-    restore();
     await S.stop();
   }
-  check("the served file is restored byte-for-byte", same(new Uint8Array(readFileSync(SHARED)), new Uint8Array(pristine)));
+}
+
+// ---------------------------------------------- 9. a pass ends with its server, or at its timeout
+// the optimizer reads its stdin, which the sequencer holds open, and on EOF ends its encoder and then itself (optimize.ts
+// OPT_PARENT_PIPE). A sequencer killed outright (no handler runs) closes it, and so does the child timeout's stop. On
+// main the encoder outlived both, and the optimizer outlived a killed sequencer (#438 review 4). The fake toktx hangs,
+// naming itself, its parent and its temp dir, until the block releases it; a min-pass marker makes --ktx2 the first pass.
+console.log("\n  a pass ends with its server, or at its timeout:");
+{
+  const { processTable } = await import("../../server/procgroup.ts");
+  // an empty or failed table read proves nothing: every pid then counts as running (fail closed)
+  const table = () => { try { return processTable(); } catch { return []; } };
+  const running = (pids: number[]) => { const t = table(); return t.length ? pids.filter((p) => t.some((r) => r.pid === p && !r.zombie)) : pids; };
+  const hangingPass = async (tag: string, extra: Record<string, string>) => {
+    const glb = await fixtureGlb(tag, 1), hash = hashOf(glb), named = join(LOGS, `${tag}.pids`);
+    writeFileSync(join(STORE_MIN, `${hash}.glb.failed`), "fixture");   // "already lean": no min pass
+    const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "hang", FAKE_TOKTX_PIDS: named, OPT_STOP_GRACE_MS: "3000", ...extra });
+    if (S.up) await S.upload(glb, tag);
+    const line = await tryUntil("the fake encoder names itself and its optimizer", () => existsSync(named) ? readFileSync(named, "utf8").split("\n")[0] || null : null, { ms: 30_000 });
+    const first: { pid: number; ppid: number; dir: string } | null = line ? JSON.parse(line) : null;
+    // on Windows the fake is toktx.cmd: its parent is cmd.exe, and the optimizer is cmd.exe's parent, read while both run
+    const optimizer = !first ? 0 : process.platform === "win32" ? table().find((r) => r.pid === first.ppid)?.ppid ?? 0 : first.ppid;
+    return { S, hash, named, encoder: first?.pid ?? 0, parent: first?.ppid ?? 0, optimizer, dir: first?.dir ?? "" };
+  };
+  // the fakes exit when the release file appears, including one a later pass started: cleanup kills no pid it recorded
+  const release = (named: string) => writeFileSync(`${named}.release`, "");
+  const gone = async (pids: number[]) => (await tryUntil("the encoder and its optimizer leave the process table", () => running(pids).length === 0 || undefined, { ms: 15_000 })) === true;
+  {
+    const { S, hash, named, encoder, parent, optimizer, dir } = await hangingPass("stop", { OPT_CHILD_TIMEOUT_MS: "8000" });
+    const pids = [...new Set([encoder, parent, optimizer])];   // POSIX: encoder and optimizer; Windows: encoder, cmd.exe, optimizer
+    try {
+      check("(fixture) the timed pass reached its encoder, and its optimizer is known", encoder > 0 && optimizer > 0, S.log().slice(-300));
+      const ended = encoder > 0 && await gone(pids), left = running(pids);
+      const serving = await fetch(`${S.base}/version`).then((r) => r.ok).catch(() => false);
+      check("the child timeout's stop ends the encoder and its optimizer, while the sequencer runs on", ended && serving, `still running: ${left.join(" ") || "none"}; serving=${serving}`);
+      // the pump writes its note once it has the child's exit and the end of its stderr (up to 2 s), after the process is gone
+      const variant = ktx2VariantPath(join(STORE, `${hash}.glb`));
+      const noted = await tryUntil("the pump notes the stopped pass", () => existsSync(`${variant}.deferred`) || existsSync(`${variant}.failed`) || undefined, { ms: 15_000 });
+      check("…and the pass is deferred, not given a verdict", !!noted && existsSync(`${variant}.deferred`) && !existsSync(`${variant}.failed`),
+        `${readdirSync(STORE).filter((f) => f.startsWith(hash)).join(" ")} | ${S.log().split("\n").filter((l) => l.includes(hash)).slice(-3).join(" | ")}`);
+      // process.exit skips the encode's own cleanup: the stop removes the decoded textures it left in the temp dir
+      check("…and the stopped encode's temp dir is removed", dir !== "" && !existsSync(dir), dir);
+    } finally { await S.stop(); release(named); }
+  }
+  {
+    const { S, named, encoder, parent, optimizer } = await hangingPass("orphan", {});
+    try {
+      check("(fixture) the pass reached its encoder, and its optimizer is known", encoder > 0 && optimizer > 0, S.log().slice(-300));
+      S.kill("SIGKILL");
+      // on Windows the fake encoder is toktx.cmd. Bun ends its own children when a parent dies, before the optimizer can read
+      // EOF, and cmd.exe's own child is out of reach: the optimizer and cmd.exe are checked there, not the fake under cmd.exe.
+      // main has the same gap for a .cmd encoder
+      const owned = process.platform === "win32" ? [optimizer, parent] : [encoder, optimizer];
+      const ended = encoder > 0 && await gone(owned), left = running(owned);
+      check(process.platform === "win32" ? "a sequencer killed outright (SIGKILL, no handler) takes its optimizer and the encoder's cmd.exe with it"
+        : "a sequencer killed outright (SIGKILL, no handler) takes its encoder and optimizer with it", ended, `still running: ${left.join(" ") || "none"}`);
+    } finally { await S.stop(); release(named); }
+  }
 }
 
 cleanup();

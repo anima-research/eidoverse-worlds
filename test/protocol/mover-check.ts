@@ -42,11 +42,14 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
     authority: auth.match(/^const TRACK\s*=.*$/m)?.[0] ?? null,
     colliders: [coll.match(/^const STEP\s*=.*$/m)?.[0], coll.match(/^const TALL\s*=.*$/m)?.[0]].filter(Boolean),
     bodyscale: scale.match(/COLLIDER_R\s*=\s*[\d.]+/)?.[0] ?? null,
-    controller: ctrl.match(/running \? 4\.0 : 1\.55|addScaledVector\(_dir, myState\.speed \* dt\)/)?.[0] ?? null,
+    // the controller's pace and stride are the mover's calls, in its code (a comment naming them is not a call; stripping
+    // comments can only hide a call, so it can't make this pass)
+    controller: [...["walkSpeed(", "stickSpeed(", "stepWalk("].filter((f) => !ctrl.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").includes(f)).map((f) => `no ${f}…) call`),
+      ...(ctrl.match(/running \? 4\.0 : 1\.55|addScaledVector\(_dir, myState\.speed \* dt\)/g) ?? [])],   // and main's old check: the inline table or its own stride beside the calls
   };
   const stepOf = { agent: own.agent ? "none (terrain only: no floors)" : "mover", authority: auth.match(/step:\s*([\d.]+)/)?.[1] ?? "mover", client: coll.match(/^const STEP\s*=\s*([\d.]+)/m)?.[1] ?? "mover" };
   const same = Object.values(own).every((v) => v === null || (Array.isArray(v) && v.length === 0));
-  ok(same, "D1 no walker carries its own locomotion numbers or stride (agent WALK/RUN/ARRIVE, authority TRACK, colliders STEP/TALL, bodyscale COLLIDER_R, controller's speed table and stride)", { own, "is a 0.7 m ledge a floor? step =": stepOf });
+  ok(same, "D1 no walker carries its own locomotion numbers or stride (agent WALK/RUN/ARRIVE, authority TRACK, colliders STEP/TALL, bodyscale COLLIDER_R), and the controller paces and strides through the mover (walkSpeed, stickSpeed, stepWalk)", { own, "is a 0.7 m ledge a floor? step =": stepOf });
   for (const [f, s] of [["mcpl/agent.ts", agent], ["shared/protocol/authority.js", auth], ["client/lib/player/controller.js", ctrl], ["client/lib/colliders.js", coll], ["shared/bodyscale.js", scale], ["client/lib/thingphysics.js", thing]])
     ok(/from ["'](\.\.?\/)+(shared\/)?mover\.js["']|from ["']\.\.\/mover\.js["']/.test(s), `D2 ${f} reads shared/mover.js`);
 }
@@ -452,7 +455,7 @@ if (M) {
     ok(call("hm", "olive", "set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } }).ok, "(GH4 setup) the world runs eidosim");
     ok(call("hm", "olive", "move", { to: [0, 0, 2] }).ok, "(GH4 setup) olive arrives");
     for (const [id, model, pos, extra] of [["hb", "ball", [0.5, 1, 2.4], {}], ["hk", "ball", [-0.5, 0.2, 2.4], {}], ["hp", "crate", [0.5, 0, 1.4], { grabbable: {} }]] as any)
-      ok(call("hm", "olive", "create", { id, model, components: { transform: { pos }, ...(model === "ball" ? { physics: { kind: "dynamic", who: "member" } } : {}), ...extra } }).ok, `(GH4 setup) ${id}`);
+      ok(call("hm", "olive", "create", { id, model, components: { transform: { pos }, ...(model === "ball" ? { physics: { kind: "dynamic", who: "basic" } } : {}), ...extra } }).ok, `(GH4 setup) ${id}`);
     const n4 = openWorld(root, "hm").entries.length;
     ok(call("hm", "olive", "grab", { id: "hb" }).ok, "(GH4 setup) olive holds a ball");
     const loading = (r) => !r.ok && r.refused?.code === "ground-loading" && /still loading/.test(r.refused.reason ?? "");
@@ -467,8 +470,8 @@ if (M) {
     ok(loading(pf) && near(openWorld(root, "hm").state().entities.hp.c.transform.pos[1], 0), "GH4 put {pos} 1.4 m up with the grid missing: refused ground-loading (no ground to judge floating on), nothing logged", { refused: pf.refused, pos: openWorld(root, "hm").state().entities.hp.c.transform.pos });
     // GH4 (review r5 F2): a grab whose occupants would fall. Picking up the crate a dynamic thing rests on (its rest attached
     // it) launches the occupant from v 0 under a carried engine: with the grid missing it would land on the noise law
-    ok(call("hm", "olive", "create", { id: "pt", model: "crate", components: { transform: { pos: [0.6, 0, 0.6] }, grabbable: { who: "member" } } }).ok, "(GH4 setup) a crate");
-    ok(call("hm", "olive", "create", { id: "pk", model: "ball", components: { transform: { pos: [0, 0.6, 0] }, parent: { to: "pt" }, physics: { kind: "dynamic", who: "member" } } }).ok, "(GH4 setup) a ball rests on it");
+    ok(call("hm", "olive", "create", { id: "pt", model: "crate", components: { transform: { pos: [0.6, 0, 0.6] }, grabbable: { who: "basic" } } }).ok, "(GH4 setup) a crate");
+    ok(call("hm", "olive", "create", { id: "pk", model: "ball", components: { transform: { pos: [0, 0.6, 0] }, parent: { to: "pt" }, physics: { kind: "dynamic", who: "basic" } } }).ok, "(GH4 setup) a ball rests on it");
     { const n5 = openWorld(root, "hm").entries.length;
       const g = call("hm", "ann", "grab", { id: "pt" });
       const sims = openWorld(root, "hm").entries.slice(n5).filter((e) => e.kind === "physics").map((e) => `${e.verb}:${e.body?.id}`);
@@ -477,7 +480,7 @@ if (M) {
     // GH5 (review r5 F6): a host's shape changes with the grid missing: its occupants are kept (no launch, nothing written for
     // them), and the note says they are left as they are on it (a scaled host carries them with it: they don't stay put)
     ok(call("hm", "olive", "create", { id: "pu", model: "crate", components: { transform: { pos: [-2, 0, -2] } } }).ok, "(GH5 setup) a crate");
-    ok(call("hm", "olive", "create", { id: "pv", model: "ball", components: { transform: { pos: [0, 0.6, 0] }, parent: { to: "pu" }, physics: { kind: "dynamic", who: "member" } } }).ok, "(GH5 setup) a ball rests on it");
+    ok(call("hm", "olive", "create", { id: "pv", model: "ball", components: { transform: { pos: [0, 0.6, 0] }, parent: { to: "pu" }, physics: { kind: "dynamic", who: "basic" } } }).ok, "(GH5 setup) a ball rests on it");
     { const n6 = openWorld(root, "hm").entries.length;
       const sc = call("hm", "olive", "set", { id: "pu", component: "transform", value: { pos: [-2, 0, -2], scale: [1.5, 1.5, 1.5] } });
       const kept = (sc.notes ?? []).find((n) => Array.isArray(n.kept));
