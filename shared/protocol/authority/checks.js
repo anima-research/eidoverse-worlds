@@ -143,15 +143,23 @@ const LOOK_WORDS = ["@viewer", "@nearest"];
 const ROTATING = new Set(["pendulum", "spin"]);
 const isLookAt = (k) => k === "look-at" || k.startsWith("look-at:");
 const nodeOf = (k, v) => (k.includes(":") ? k.slice(k.indexOf(":") + 1) : k === "motion" && typeof v?.part === "string" ? v.part : null);
-function mediaCheck(s, id, comp, v, at, obj, carry = false) {
+function mediaValueCheck(comp, v, at, obj, carry = false) {
   if ((comp === "picture" || comp === "sound") && obj && v.src !== undefined) { const t = mediaTier(v.src, comp === "picture" ? "image" : "audio");
     if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }
   if (comp === "material" && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
   if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
-    if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}");
-    if (!carry && !isAdmittedSource(v.source)) { const ids = admittedSources();
-      refuse("not-found", `${at}.source '${v.source}' isn't a stream this server's operator admitted`, ids.length ? `admitted here: ${ids.join(", ")}` : "this server admits no video sources yet: its operator lists them in the source registry", { didYouMean: guess(v.source, ids) }); } }
-  if ((comp === "sound" || comp === "video") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");
+    if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}"); }
+  if ((comp === "sound" || comp === "video") && obj) {
+    const def = COMPONENTS[comp].defaults;
+    const near = !carry && v.near === undefined ? def.near : v.near;
+    const radius = !carry && v.radius === undefined ? def.radius : v.radius;
+    if (isNum(near) && isNum(radius) && near > radius) refuse("bounds", `${at}.near (${near}) is past radius (${radius})`, "near is where it's at full volume; radius is where it goes silent");
+  }
+}
+function mediaCheck(s, id, comp, v, at, obj, carry = false) {
+  mediaValueCheck(comp, v, at, obj, carry);
+  if (comp === "video" && obj && v.source !== undefined && !carry && !isAdmittedSource(v.source)) { const ids = admittedSources();
+    refuse("not-found", `${at}.source '${v.source}' isn't a stream this server's operator admitted`, ids.length ? `admitted here: ${ids.join(", ")}` : "this server admits no video sources yet: its operator lists them in the source registry", { didYouMean: guess(v.source, ids) }); }
   if (comp === "story" && obj && Array.isArray(v.marks)) { const seen = new Set();
     for (const m of v.marks) { if (typeof m !== "string") refuse("shape", `${at}.marks holds thing ids (strings)`, "");
       if (m === id) refuse("loop", `${id}'s story can't mark ${id} itself`, "marks names other things: what this one commemorates");
@@ -260,10 +268,12 @@ function lev(a, b) { const d = Array.from({ length: b.length + 1 }, (_, j) => j)
   return d[b.length]; }
 const nearMiss = (name) => name === "physics-area" ? ["physics-volume"] : Object.keys(COMPONENTS).filter((k) => k !== name && Math.abs(k.length - name.length) <= 2 && lev(k, name) <= (k.length > 4 ? 2 : 1));
 /** Why the catalogue would refuse this value (its shape only: no state, no rights), or null. For tools that ask
- *  whether a translated world is one the authority takes as it is (sweep). */
-export function schemaRefusal(comp, v) { try { schemaCheck(comp, comp, v);
+ *  whether a translated world is one the authority takes as it is (sweep), and editors validating writes. */
+export function schemaRefusal(comp, v) { try {
     const ob = v && typeof v === "object" && !Array.isArray(v);
+    mediaValueCheck(comp, v, comp, ob);
     for (const [f, allowed] of Object.entries(COMPONENTS[comp.split(":")[0]]?.enums ?? {})) if (ob && v[f] !== undefined && !allowed.includes(v[f])) return `shape: ${comp}.${f} must be one of ${allowed.join(" | ")}, got ${JSON.stringify(v[f])}`;
+    schemaCheck(comp, comp, v);
     return null; } catch (e) { if (e instanceof Refusal) return `${e.code}: ${e.reason}`; throw e; } }
 function schemaCheck(at, comp, v, { carry = false } = {}) {
   const base = baseOf(comp), name = registered(base) ?? base, def = COMPONENTS[name];

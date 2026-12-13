@@ -9,6 +9,7 @@ import { AXES, POSITIVE_AXES } from './axes.js';
 import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam } from './particle_effects.js';
 import { readOut, readLine } from './a11y.js';
 import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf } from './protocol/componentspec.js';
+import { schemaRefusal } from './protocol/authority.js';
 import { componentsOf, addable, RECORDS, compRefusal, LIGHT_DEFAULTS, MESH_SHAPES, lightOf } from './components.js';
 import { draftsRead, readsDraft, isTrusted, toggleTrusted, TRUSTED, UNPROVEN_HINT } from './drafts.js';
 import { compileShader } from './shaderlang.js';
@@ -899,6 +900,14 @@ export function addOps(ent, id, name, value) {
 }
 const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.parent?.offset) ? ent.parent.offset : Array.isArray(ent?.pos) ? ent.pos : [0, 0, 0]).map((v) => round(+v || 0, 4));
   return [p0, [p0[0], p0[1], round(p0[2] + 2, 4)]]; };
+function mediaWrite(type, data) {
+  const why = schemaRefusal(type, data);
+  if (why) return { ok: false, why };
+  const n = type === 'picture' ? normalizePicture(data) : type === 'video' ? normalizeVideo(data) : normalizeSound(data);
+  if (!n.ok) return { ok: false, why: n.why };
+  return { ok: true, value: type === 'picture' ? n.picture : type === 'video' ? n.video : n.sound };
+}
+
 function addOwnOps(ent, id, name, value) {
   const c = recordComponents(ent);
   const motion = { Pendulum: { type: 'pendulum', amp: 0.26 }, Spin: { type: 'spin', degPerSec: 36 }, Orbit: { type: 'orbit', radius: 1, degPerSec: 12 }, Oscillate: { type: 'oscillate', amp: 0.3, period: 4 }, Path: { type: 'path', points: pathPoints(ent), speed: 1 } };
@@ -949,8 +958,8 @@ function addOwnOps(ent, id, name, value) {
     if (!bag) { const ids = admittedSources();
       if (!ids.length) return { ops: [], errors: ['this server admits no video sources yet: its operator lists them in VIDEO_SOURCES'] };
       return { ops: [], errors: [], choice: { component: 'Video', need: 'source', prompt: 'Which stream should it show?', options: ids.map((v) => ({ v, label: v })) } }; }
-    const n = normalizeVideo(bag); if (!n.ok) return { ops: [], errors: [`video: ${n.why}`] };
-    return { ops: [OP.set(id, 'video', n.video)], errors: [] };
+    const m = mediaWrite('video', bag); if (!m.ok) return { ops: [], errors: [m.why] };
+    return { ops: [OP.set(id, 'video', m.value)], errors: [] };
   }
   if (name === 'Annotation') { const type = String(value ?? '').trim(); if (!type) return { ops: [], errors: ['an annotation needs a type name'] }; if (c[type] != null) return { ops: [], errors: [`${id} already has ${type}`] };
     if (!type.split(':')[0].includes('/') && !registered(type.split(':')[0])) return { ops: [], errors: [type === 'physics-area' ? "'physics-area' is called physics-volume" : `'${type}' isn't a registered component: a component of your own carries a namespace, e.g. local/${type}`] };
@@ -1346,9 +1355,9 @@ export function editOps(ent, id, edits, live = {}) {
         if (k === INSTANCES && data != null && !countInstances(data)) { errors.push(`comp.${k}: ${INSTANCES_NOTHING}`); break; }
         if ((k === SHADER_KEY || k.startsWith(`${SHADER_KEY}:`)) && data != null) { const r = compileShader(data?.code); if (!r.ok) { errors.push(`comp.${k}: its code: line ${r.error.line}, column ${r.error.col}: ${r.error.message}`); break; } }
         if ((k === 'picture' || k === 'sound' || k === 'video') && data != null) {
-          const n = k === 'picture' ? normalizePicture(data) : k === 'video' ? normalizeVideo(data) : normalizeSound(data);
-          if (!n.ok) { errors.push(`${k}: ${n.why}`); break; }
-          data = k === 'picture' ? n.picture : k === 'video' ? n.video : n.sound;
+          const m = mediaWrite(k, data);
+          if (!m.ok) { errors.push(m.why); break; }
+          data = m.value;
         }
         comps.set(k, data);
         break;
@@ -1380,9 +1389,9 @@ export function editOps(ent, id, edits, live = {}) {
     if (b === null) { comps.set(type, null); continue; }
     if (type === 'light') { const why = compRefusal('light', b, ent); if (why) errors.push(`light: ${why}`); else comps.set('light', b); continue; }
     if (type === 'mesh') { const why = compRefusal('mesh', b, ent); if (why) errors.push(`mesh: ${why}`); else comps.set('mesh', b); continue; }
-    const n = type === 'picture' ? normalizePicture(b) : type === 'video' ? normalizeVideo(b) : normalizeSound(b);
-    if (!n.ok) { errors.push(`${type}: ${n.why}`); continue; }
-    comps.set(type, type === 'picture' ? n.picture : type === 'video' ? n.video : n.sound);
+    const m = mediaWrite(type, b);
+    if (!m.ok) { errors.push(m.why); continue; }
+    comps.set(type, m.value);
   }
   const pivp = Array.isArray(c.pivot?.pos) && c.pivot.pos.length === 3 ? c.pivot.pos : null;
   if (place && pivp && !posTyped) {

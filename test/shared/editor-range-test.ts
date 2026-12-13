@@ -8,7 +8,7 @@
 // sent. The door's verdict is the authority's own (schemaRefusal), never a restated range. Also: an enum row is closed
 // exactly where the registry names its enum.
 
-import { inspectSchema, editOps, fieldAt } from "../../shared/editschema.js";
+import { inspectSchema, editOps, addOps, fieldAt } from "../../shared/editschema.js";
 import { DESCRIPTORS } from "../../shared/descriptors.js";
 import { COMPONENTS } from "../../shared/protocol/componentspec.js";
 import { schemaRefusal } from "../../shared/protocol/authority.js";
@@ -137,7 +137,7 @@ console.log(`  ${rows} num rows; ${typedRed.size} write something other than a v
     const at = editOps(ent, "t1", { [key]: sample(cap) });
     check(`${key}: ${cap} characters (its cap) is written as typed`, !at.errors.length && sent(at) === sample(cap), JSON.stringify(at.errors).slice(0, 160));
     const past = editOps(ent, "t1", { [key]: sample(cap + 1) });
-    check(`${key}: ${cap + 1} characters is refused in the door's words, naming the cap, nothing sent`, past.errors.some((e: string) => e.includes(`${cap + 1} characters; at most ${cap}`) || e.includes(`(≤ ${cap})`) || e.includes(`${cap + 1} characters (at most ${cap})`)) && flat(past.ops).length === 0, `${JSON.stringify(past.errors).slice(0, 160)} ops ${flat(past.ops).length}`);
+    check(`${key}: ${cap + 1} characters is refused in the door's words, naming the cap, nothing sent`, past.errors.some((e: string) => e.includes(`${cap + 1} characters; at most ${cap}`) || e.includes(`(≤ ${cap})`) || e.includes(`${cap + 1} characters (at most ${cap})`) || e.includes(`${cap + 1} characters; it must be ≤ ${cap}`)) && flat(past.ops).length === 0, `${JSON.stringify(past.errors).slice(0, 160)} ops ${flat(past.ops).length}`);
   }
   check("every capped text row the descriptors declare was drawn", capped >= 10, String(capped));
 }
@@ -147,6 +147,39 @@ for (const [card, d] of Object.entries(DESCRIPTORS) as [string, any][]) for (con
   if (fd.ui?.t !== "enum" || fd.ui.own) continue;
   const spec = COMPONENTS[d.key]; const has = !!spec?.enums?.[fd.path];
   check(`${card}.${fd.k}: closed ${has ? "(the registry names its enum)" : "no (the registry names no enum)"}`, !!fd.ui.closed === has, `ui.closed ${fd.ui.closed}`);
+}
+
+// #368: media writes (picture, sound, video — comp.*, field edits, and addOps) refuse where the door refuses, in the door's words, sending nothing
+{
+  const bare = { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } };
+  const screen = { ...bare, video: { source: "stage", radius: 12 } };
+  const screenDef = { ...bare, video: { source: "stage" } };
+  const speaker = { ...bare, sound: { src: "eidoverse/assets/rain.mp3", near: 10, radius: 12 } };
+  const badCases: [string, () => any, RegExp][] = [
+    ["comp.video bad width/lit/near>radius", () => editOps(bare, "t1", { "comp.video": { source: "stage", width: -1, lit: "typo", near: 20, radius: 12 } }), /video\.near \(20\) is past radius \(12\)/],
+    ["comp.video width -1", () => editOps(bare, "t1", { "comp.video": { source: "stage", width: -1 } }), /video\.width is -1; it must be/],
+    ["comp.video lit typo", () => editOps(bare, "t1", { "comp.video": { source: "stage", lit: "typo" } }), /video\.lit must be one of/],
+    ["comp.sound near past radius", () => editOps(bare, "t1", { "comp.sound": { src: "eidoverse/assets/rain.mp3", near: 20, radius: 12 } }), /sound\.near \(20\) is past radius \(12\)/],
+    ["comp.picture width -1", () => editOps(bare, "t1", { "comp.picture": { src: "eidoverse/assets/a.png", width: -1 } }), /picture\.width is -1; it must be/],
+    ["comp.picture lit typo", () => editOps(bare, "t1", { "comp.picture": { src: "eidoverse/assets/a.png", lit: "typo" } }), /picture\.lit must be one of/],
+    ["video.near=20 past radius 12", () => editOps(screen, "t1", { "video.near": 20 }), /video\.near \(20\) is past radius \(12\)/],
+    ["video.near=20 past default radius 12", () => editOps(screenDef, "t1", { "video.near": 20 }), /video\.near \(20\) is past radius \(12\)/],
+    ["comp.sound radius 1 below default near 1.5", () => editOps(bare, "t1", { "comp.sound": { src: "eidoverse/assets/rain.mp3", radius: 1 } }), /sound\.near \(1\.5\) is past radius \(1\)/],
+    ["comp.video radius 1 below default near 1.5", () => editOps(bare, "t1", { "comp.video": { source: "stage", radius: 1 } }), /video\.near \(1\.5\) is past radius \(1\)/],
+    ["video.radius=1 below default near 1.5", () => editOps(screenDef, "t1", { "video.radius": 1 }), /video\.near \(1\.5\) is past radius \(1\)/],
+    ["sound.radius=5 below existing near 10", () => editOps(speaker, "t1", { "sound.radius": 5 }), /sound\.near \(10\) is past radius \(5\)/],
+    ["addOps Video with near>radius", () => addOps(bare, "t1", "Video", { source: "stage", near: 20, radius: 12 }), /video\.near \(20\) is past radius \(12\)/],
+    ["addOps Video with radius 1 below default near 1.5", () => addOps(bare, "t1", "Video", { source: "stage", radius: 1 }), /video\.near \(1\.5\) is past radius \(1\)/],
+  ];
+  const misses = badCases.filter(([, fn, re]) => { const r = fn(); return !(r.errors.length > 0 && flat(r.ops).length === 0 && r.errors.some((e: string) => re.test(e))); })
+    .map(([name, fn]) => `${name}: ${JSON.stringify(fn())}`);
+  check("#368: media writes (picture/sound/video) refuse invalid ranges, enums and near>radius in the door's words, sending nothing", misses.length === 0, misses.join("; "));
+  const paired = editOps(screen, "t1", { "video.near": 20, "video.radius": 30 });
+  const pv = flat(paired.ops).find((o: any) => o.verb === "set" && o.args.component === "video")?.args.value;
+  check("#368: paired video.near=20 + video.radius=30 commits as typed", !paired.errors.length && pv?.near === 20 && pv?.radius === 30, JSON.stringify(paired));
+  const tinyNear = editOps(speaker, "t1", { "sound.near": 0.005 });
+  const sn = flat(tinyNear.ops).find((o: any) => o.verb === "set" && o.args.component === "sound")?.args.value;
+  check("#368: door-valid sound.near=0.005 commits as typed without clamping to 0.01", !tinyNear.errors.length && sn?.near === 0.005, JSON.stringify(tinyNear));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

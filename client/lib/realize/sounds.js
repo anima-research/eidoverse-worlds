@@ -43,6 +43,7 @@ import { volumeFor } from '../audio/voiceconsent.js';
 import { registerEditor, registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
 import { normalizeSound, gainAt, evenGainAt, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_STORE, SOUND_MAX_RADIUS } from '../../../shared/sound.js';
+import { schemaRefusal } from '../../../shared/protocol/authority.js';
 import { mediaTier, clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
 import { allowUntrusted, isMineMuted, toggleMineMuted, RIGHTS_WARNING } from '../mediaprefs.js';
 import { escapeHtml as esc } from '../ui/markup.js';
@@ -241,7 +242,18 @@ registerEditor(({ id, obj, bag, commit }) => {
       const q = (k) => root.querySelector(`[data-se="${k}"]`);
       const msg = (t, warn = false) => { const m = q('msg'); if (m) { m.textContent = t; m.style.color = warn ? 'var(--warn, #e8a33d)' : 'var(--dim)'; } };
       const bagFrom = (playingNow) => {
-        const data = { src: q('src').value.trim(), volume: Number(q('volume').value), radius: Number(q('radius').value), loop: !!q('loop').checked, playing: playingNow };
+        const live = bagOf(id)?.sound;
+        const prev = live && typeof live === 'object' ? live : cur;
+        const data = {
+          src: q('src').value.trim(),
+          volume: Number(q('volume').value),
+          radius: Number(q('radius').value),
+          loop: !!q('loop').checked,
+          playing: playingNow,
+          ...(prev?.near !== undefined ? { near: prev.near } : {}),
+          ...(prev?.pitch !== undefined ? { pitch: prev.pitch } : {}),
+          ...(prev?.spatial !== undefined ? { spatial: prev.spatial } : {}),
+        };
         const said = q('description').value.trim(); if (said) data.description = said;
         return data;
       };
@@ -254,7 +266,10 @@ registerEditor(({ id, obj, bag, commit }) => {
         ev.target.value = '';
       });
       q('play')?.addEventListener('click', (ev) => {
-        const norm = normalizeSound(bagFrom(true));
+        const bag = bagFrom(true);
+        const why = schemaRefusal('sound', bag);
+        if (why) { msg(why, true); return; }
+        const norm = normalizeSound(bag);
         if (!norm.ok) { msg(norm.why, true); return; }
         commit('sound', norm.sound);
         msg(norm.notes.length ? norm.notes.join(' · ') : 'playing');
@@ -262,7 +277,10 @@ registerEditor(({ id, obj, bag, commit }) => {
         ev.target.blur();
       });
       q('pause')?.addEventListener('click', (ev) => {
-        const norm = normalizeSound({ ...bagFrom(false), ...(bagOf(id)?.sound?.t0 ? { t0: bagOf(id).sound.t0 } : {}) });
+        const bag = { ...bagFrom(false), ...(bagOf(id)?.sound?.t0 ? { t0: bagOf(id).sound.t0 } : {}) };
+        const why = schemaRefusal('sound', bag);
+        if (why) { msg(why, true); return; }
+        const norm = normalizeSound(bag);
         if (!norm.ok) { msg(norm.why, true); return; }
         commit('sound', norm.sound); msg('paused'); ev.target.blur();
       });

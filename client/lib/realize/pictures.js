@@ -8,6 +8,7 @@ import { registerEditor, registerHandler, commitEdit } from '../edit/inspect.js'
 import { namedParts } from '../parts.js';
 import { toast, flashHint } from '../ui/ui.js';
 import { normalizePicture, PICTURE_LIT, PICTURE_DESCRIPTION_MAX, PICTURE_STORE, DESCRIPTION_HINT } from '../../../shared/picture.js';
+import { schemaRefusal } from '../../../shared/protocol/authority.js';
 import { clientMayFetch } from '../../../shared/mediasrc.js';
 import { allowUntrusted, RIGHTS_WARNING } from '../mediaprefs.js';
 import { escapeHtml as esc } from '../ui/markup.js';
@@ -208,6 +209,8 @@ registerEditor(({ id, obj, bag, commit }) => {
         const data = { src: q('src').value.trim(), lit: q('lit').value, ...(cur?.width !== undefined ? { width: cur.width } : {}) };
         const said = q('description').value.trim();
         if (said) data.description = said;
+        const why = schemaRefusal('picture', data);
+        if (why) { msg(why, true); return; }
         const norm = normalizePicture(data);
         if (!norm.ok) { msg(norm.why, true); return; }
         commit('picture', norm.picture);

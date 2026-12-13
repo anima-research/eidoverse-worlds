@@ -175,13 +175,18 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
 // ---- FC5 ----
 { const { w, call, refused } = world("fc5");
   call("create", { id: "h-1", components: { label: "host" } }); call("create", { id: "c-1", components: { label: "child", parent: { to: "h-1" } } });
-  const src = holding(w, (st) => { st.entities["c-1"].c.parent = { ...st.entities["c-1"].c.parent, order: "a0" }; });
+  const src = holding(w, (st) => {
+    st.entities["c-1"].c.parent = { ...st.entities["c-1"].c.parent, order: "a0" };
+    st.entities["c-1"].c.sound = { src: "https://example.org/a.ogg", radius: 1 };
+  });
   const { r, copy } = await fork("fc5", src);
   const live = call("set", { id: "c-1", component: "parent", value: { to: "h-1", order: "a0" } }), stored = w.state().entities["c-1"]?.c.parent;
-  ok(!refused.length && src.state().entities["c-1"]?.c.parent?.order === "a0" && r.ok && copy.state().entities["c-1"]?.c.parent?.order === "a0" && !differences(src.state(), copy.state()).length
-    && live.ok && JSON.stringify(stored) === '{"to":"h-1"}',
-    "FC5 a legacy world whose parent holds order forks, and the fork holds the parent as its source does; an ordinary set still drops order",
-    { refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(src.state(), copy.state()) : null, stored }); }
+  const liveSnd = request(w, "rowan", "set", { id: "c-1", component: "sound", value: { src: "https://example.org/a.ogg", radius: 1 } });
+  ok(!refused.length && src.state().entities["c-1"]?.c.parent?.order === "a0" && r.ok && copy.state().entities["c-1"]?.c.parent?.order === "a0"
+    && JSON.stringify(copy.state().entities["c-1"]?.c.sound) === '{"src":"https://example.org/a.ogg","radius":1}' && !differences(src.state(), copy.state()).length
+    && live.ok && JSON.stringify(stored) === '{"to":"h-1"}' && !liveSnd.ok && liveSnd.refused?.code === "bounds",
+    "FC5 a legacy world whose parent holds order or sound holds radius 1 without near forks unchanged; live sets still drop order and refuse default near > radius",
+    { refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(src.state(), copy.state()) : null, stored, liveSnd }); }
 
 // ---- FC6 ----
 const leftover = (name) => fs.existsSync(path.join(W, `${name}-fork`)) || fs.readdirSync(W).some((d) => d.startsWith(`.forking-${name}-fork-`));
