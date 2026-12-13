@@ -1,7 +1,7 @@
 import { foldName } from "./directory.ts";
 
-/** One owner of an old world: its name, the account main's records bind it to (null: none), how, and every account main gave that name. */
-export type OldOwner = { name: string; account: string | null; unbound: string; mainSubs: string[] };
+/** One role holder of an old world: its name, the account main's records bind it to (null: none), how, every account main gave that name, and optional timed-grant expiry (`until`). */
+export type OldOwner = { name: string; account: string | null; unbound: string; mainSubs: string[]; until?: number | null };
 export type Recognised = { recognised: "bound" | "name" | null; owner?: string; ownerless: boolean; why?: string };
 
 /** "bound": main binds an owner to this very account; "name": an owner main recorded no account for has this name (directory

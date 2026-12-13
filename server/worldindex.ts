@@ -21,7 +21,7 @@ export function accessTrace(ev: "lookup" | "read" | "refresh" | "owners" | "load
 export type DoorRead = { wc: Record<string, any>; mod: any[] };
 export type Owners = OldOwner[];
 export type IndexEntry = { kind: "none" } | { kind: "interrupted" } | { kind: "saved"; door: DoorRead | null } | { kind: "collided"; door: DoorRead | null; ids: string[] }
-  | { kind: "old"; old: OldWorld; owners: Owners | null; ready: Promise<void> | null };
+  | { kind: "old"; old: OldWorld; owners: Owners | null; members: Owners | null; ready: Promise<void> | null };
 const NONE: IndexEntry = { kind: "none" };
 const PROBES = ["", "world.jsonl", "world.mod.jsonl", "log.jsonl", "translation.lock"];
 const held = new Map<string, { key: string; e: IndexEntry }>();
@@ -58,6 +58,13 @@ export function ownerIn(e: IndexEntry, proven: { account: string; name: string }
   if (e.kind !== "old" || !e.owners || !proven) return null;
   return recogniseOwner(e.owners, proven.account, proven.name || null, (n) => directoryFor(WORLDS_DIR).accountsNamed(n));
 }
+/** Is this proven asker a recognised non-owner member (holds an active, non-expired v1 role) of the old world? Same cached index lookup, no log read. */
+export function memberIn(e: IndexEntry, proven: { account: string; name: string } | null, now = Date.now()): Recognised | null {
+  if (e.kind !== "old" || !e.members?.length || !proven) return null;
+  const active = e.members.filter((m) => typeof m.until !== "number" || m.until > now);
+  if (!active.length) return null;
+  return recogniseOwner(active, proven.account, proven.name || null, (n) => directoryFor(WORLDS_DIR).accountsNamed(n));
+}
 
 /** Read every world in WORLDS_DIR into the index, owners included (the server awaits it before it listens); then, every
  *  2 s, re-read in the background whatever changed, so an asker rarely meets a change first (a lookup that does still reads
@@ -81,9 +88,9 @@ function read(name: string, sweeping: boolean): IndexEntry {
   if (isWorldDir(d)) { const { door, collided } = readDoor(d); return collided.length ? { kind: "collided", door, ids: collided } : { kind: "saved", door }; }   // §7: a collided log isn't served
   const old = oldWorldAt(WORLDS_DIR, name);
   if (!old) return NONE;
-  const e = { kind: "old" as const, old, owners: null as Owners | null, ready: null as Promise<void> | null };
+  const e = { kind: "old" as const, old, owners: null as Owners | null, members: null as Owners | null, ready: null as Promise<void> | null };
   if (old.kind === "translatable") {
-    const p: Promise<void> = ownersOf(name).then((o) => { e.owners = o; }).finally(() => { pending.delete(p); e.ready = null; });
+    const p: Promise<void> = ownersOf(name).then((r) => { e.owners = r?.owners ?? null; e.members = r?.members ?? null; }).finally(() => { pending.delete(p); e.ready = null; });
     pending.add(p); e.ready = p;
   }
   return e;
@@ -117,15 +124,20 @@ function readDoor(d: string): { door: DoorRead | null; collided: string[] } {
   return { door: mod ? { wc, mod } : null, collided: [...collided].sort() };
 }
 
-async function ownersOf(name: string): Promise<Owners | null> {
+async function ownersOf(name: string): Promise<{ owners: Owners; members: Owners } | null> {
   accessTrace("owners", name);
   try {
     const r = await runOneShot([process.execPath, path.join(ROOT, "tools", "world.ts"), "owners-of", "--", name],
       { cwd: ROOT, env: { ...process.env, WORLDS_DIR, BACKUPS_DIR, OPT_DIR }, guardMs: 120_000, label: `owners-of ${name}` });
     if (!r.accepted || r.code !== 0) return null;
-    const l = r.out.split("\n").find((x) => x.startsWith("owners-json "));
-    const o = l ? JSON.parse(l.slice("owners-json ".length)) : null;
-    return Array.isArray(o) ? o.map((x: any) => ({ name: String(x?.name ?? ""), account: typeof x?.account === "string" ? x.account : null, unbound: String(x?.unbound ?? ""),
-      mainSubs: Array.isArray(x?.mainSubs) ? x.mainSubs.map(String) : [] })) : null;
+    const parseList = (tag: string): Owners | null => {
+      const l = r.out.split("\n").find((x) => x.startsWith(`${tag} `));
+      const o = l ? JSON.parse(l.slice(tag.length + 1)) : null;
+      return Array.isArray(o) ? o.map((x: any) => ({ name: String(x?.name ?? ""), account: typeof x?.account === "string" ? x.account : null, unbound: String(x?.unbound ?? ""),
+        mainSubs: Array.isArray(x?.mainSubs) ? x.mainSubs.map(String) : [], ...(typeof x?.until === "number" && Number.isFinite(x.until) ? { until: x.until } : {}) })) : null;
+    };
+    const owners = parseList("owners-json");
+    if (!owners) return null;
+    return { owners, members: parseList("members-json") ?? [] };
   } catch { return null; }
 }

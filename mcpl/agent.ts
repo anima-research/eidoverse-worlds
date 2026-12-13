@@ -393,6 +393,8 @@ export class WorldAgent {
     this.stop();
     this.stopSim();
     if (this.ticker) { clearInterval(this.ticker); this.ticker = null; }
+    if (this.redialTimer) { clearTimeout(this.redialTimer); this.redialTimer = null; }
+    if (this.joinTimer) { clearTimeout(this.joinTimer); this.joinTimer = null; }
     if (this.senses.activityTimer) { clearInterval(this.senses.activityTimer); this.senses.activityTimer = null; }
     this.gate.dispose();
     for (const s of this.senses.emitterNarration.values()) clearTimeout(s.timer);
@@ -441,9 +443,21 @@ export class WorldAgent {
       const ws = new WebSocket(this.url);
       this.ws = ws;
       this.joinRefused = null;
-      const timeout = setTimeout(() => reject(new Error(this.joinRefused ?? "the world didn't answer the join within 8 seconds")), 8000);
+      this.joinRefusedCode = null;
+      this.joinRetryAfterMs = 0;
+      let settled = false;
+      const finishResolve = () => { if (settled) return; settled = true; clearTimeout(timeout); if (this.joinTimer === timeout) this.joinTimer = null; resolve(); };
+      const finishReject = (err: Error) => { if (settled) return; settled = true; clearTimeout(timeout); if (this.joinTimer === timeout) this.joinTimer = null; reject(err); };
+      const scheduleRedial = (delayMs: number) => {
+        if (this.closed) return;
+        if (this.redialTimer) clearTimeout(this.redialTimer);
+        this.redialTimer = setTimeout(() => { this.redialTimer = null; if (!this.closed && !this.joined) this.connect().catch(() => {}); }, delayMs);
+      };
+      const timeout = setTimeout(() => finishReject(new Error(this.joinRefused ?? "the world didn't answer the join within 8 seconds")), 8000);
+      this.joinTimer = timeout;
       ws.onopen = () => ws.send(JSON.stringify(this.joinMsg()));
       ws.onclose = (ev) => {
+        const wasJoined = this.joined;
         this.joined = false;
         if (this.flight) this.endFlight("link");
         this.briefing = null;
@@ -452,29 +466,37 @@ export class WorldAgent {
           if (wait > 0 && wait <= 2 * 3600_000 && !this.closed) {
             for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
             this.removedUntil = null;
-            setTimeout(() => { if (!this.closed) this.connect().catch(() => {}); }, wait + 1000);
+            scheduleRedial(wait + 1000);
             return;
           }
           // a join still waiting hears moderation's words now, not at the 8 s timer (a join already answered ignores it)
-          clearTimeout(timeout); reject(new Error(this.joinRefused ?? "the world's moderation removed this body before its join finished")); this.joinRefused = null;
+          finishReject(Object.assign(new Error(this.joinRefused ?? "the world's moderation removed this body before its join finished"), { closeCode: 4006, errorCode: this.joinRefusedCode })); this.joinRefused = null; this.joinRefusedCode = null; this.joinRetryAfterMs = 0;
           this.close(); return;
         }
         const code = (ev as { code?: number } | undefined)?.code, why = String((ev as { reason?: string } | undefined)?.reason ?? "");
-        const refused = this.joinRefused; this.joinRefused = null;
-        if (code === 4005 && why === "full" && !this.closed) {
-          clearTimeout(timeout);
-          const words = refused ?? "the world is full";
-          reject(Object.assign(new Error(`${words} — trying again by itself while this body is kept open (closing it gives up the wait)`), { refusal: words }));
-          setTimeout(() => { if (!this.closed && !this.joined) this.connect().catch(() => {}); }, this.redial.next(REDIAL.full));
+        const refused = this.joinRefused, errorCode = this.joinRefusedCode, retryAfterMs = this.joinRetryAfterMs;
+        this.joinRefused = null; this.joinRefusedCode = null; this.joinRetryAfterMs = 0;
+        if (((code === 4005 && why === "full") || code === 1013) && !this.closed) {
+          const words = refused ?? (code === 1013 ? "the world is being upgraded" : "the world is full");
+          const delayMs = Math.max(retryAfterMs, this.redial.next(REDIAL.full));
+          finishReject(Object.assign(new Error(`${words} — trying again by itself while this body is kept open (closing it gives up the wait)`), { refusal: words, closeCode: code, errorCode, transient: true, retryAfterMs: delayMs }));
+          scheduleRedial(delayMs);
           return;
         }
-        if (refused !== null) { this.closed = true; clearTimeout(timeout); reject(new Error(refused)); }
-        if (code === 4005 || code === 4010) { this.close(); return; }
-        if (code === 4002) {
-          console.warn(`[agent] ${this.name}: taken over by another session of this identity (4002); not dialling again`);
+        if (refused !== null) { this.closed = true; finishReject(Object.assign(new Error(refused), { closeCode: code, errorCode })); }
+        if (code === 4005 || code === 4010) {
+          finishReject(Object.assign(new Error(`the world refused the join (${code}${why ? `: ${why}` : ""})`), { closeCode: code, errorCode }));
           this.close(); return;
         }
-        if (!this.closed) setTimeout(() => this.connect().catch(() => {}), this.redial.next());
+        if (code === 4002) {
+          console.warn(`[agent] ${this.name}: taken over by another session of this identity (4002); not dialling again`);
+          finishReject(Object.assign(new Error("taken over by another session of this identity (4002)"), { closeCode: 4002, errorCode }));
+          this.close(); return;
+        }
+        if (!settled) {
+          finishReject(Object.assign(new Error(`connection closed before join completed (${code ?? "no code"}${why ? `: ${why}` : ""})`), { closeCode: code, errorCode, transient: true }));
+        }
+        if ((wasJoined || this.everJoined) && !this.closed) scheduleRedial(this.redial.next());
       };
       ws.onmessage = async (ev) => {
         try {
@@ -486,7 +508,9 @@ export class WorldAgent {
               const said = String(msg.error ?? "").trim().replace(/\.+$/, "");
               const base = said ? `the world refused the join: ${said}` : "the world refused the join without giving a reason";
               const words = msg.refused?.code === "old-format" ? `${base}. ${oldFormatWords(msg.refused, this.world)}` : base;
-              if (typeof msg.until === "number") { clearTimeout(timeout); reject(new Error(words)); }
+              this.joinRefusedCode = typeof msg.code === "string" ? msg.code : typeof msg.refused?.code === "string" ? msg.refused.code : null;
+              this.joinRetryAfterMs = typeof msg.retryAfter === "number" && Number.isFinite(msg.retryAfter) && msg.retryAfter > 0 ? msg.retryAfter * 1000 : 0;
+              if (typeof msg.until === "number") { finishReject(Object.assign(new Error(words), { closeCode: 4006, errorCode: this.joinRefusedCode })); }
               else this.joinRefused = words;
             } else {
               this.lastRefusal = { ts: Date.now(), text: String(msg.error ?? "refused") };
@@ -554,27 +578,26 @@ export class WorldAgent {
             this.restoredPose = true;
             this.trackArrived = false; this.trackAt = null;
             for (const p of msg.present) { this.rememberBody(p.id, p.avatar, p.pose, p.declares); if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId); }
-            if (!(msg as any).state) { this.closed = true; clearTimeout(timeout); reject(new Error("the server sent no world snapshot (an old server?)")); break; }
+            if (!(msg as any).state) { this.closed = true; finishReject(new Error("the server sent no world snapshot (an old server?)")); break; }
             this.replica = makeReplica();
             this.senses.skyStamp = this.senses.clockStamp = null;
-            if (!this.replica.adopt(msg)) { this.closed = true; clearTimeout(timeout); reject(new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this agent reads another (D5)`)); break; }
+            if (!this.replica.adopt(msg)) { this.closed = true; finishReject(new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this agent reads another (D5)`)); break; }
             this.briefing = resolveBriefing(msg.briefing, this.resolveRelative ? this.httpBase + "/" : null);
             this.st.recentChat = structuredClone(msg.chat?.recentChat ?? []);
             this.st.chatTotal = msg.chat?.chatTotal ?? 0;
             for (const m of this.st.recentChat) this.senses.hearSay({ seq: m.seq ?? -1, ts: m.ts, actor: m.actor, verb: "say", args: { text: m.text } }, false);
             this.feetSettling = true;
             await this.applyView(false, null, null);
-            if (this.closed) { clearTimeout(timeout); reject(new Error("agent closed while it joined")); break; }
+            if (this.closed) { finishReject(new Error("agent closed while it joined")); break; }
             for (const id of this.ground.heldIds()) if (!this.entities.has(id)) this.ground.dropSupport(id);
             void this.ground.supportReady(10_000).then(() => { this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
-            this.joined = true; this.redial.reset();
+            this.joined = true; this.everJoined = true; this.redial.reset();
             this.resumeWalkGate();
             void this.replayConsent();
             this.seatCache.init().catch(() => { });
             if (!this.ticker) this.ticker = setInterval(() => this.tick(), this.tickEveryMs);
-            clearTimeout(timeout);
-            resolve();
+            finishResolve();
             break;
           case "puppet":
             if (msg.ragdoll) {
@@ -954,6 +977,11 @@ export class WorldAgent {
   modelBox(lib: string) { return this.ground.modelBox(lib); }
   modelMetaOf(lib: string) { return this.ground.modelMetaOf(lib); }
   private joinRefused: string | null = null;
+  private joinRefusedCode: string | null = null;
+  private joinRetryAfterMs = 0;
+  private everJoined = false;
+  private redialTimer: ReturnType<typeof setTimeout> | null = null;
+  private joinTimer: ReturnType<typeof setTimeout> | null = null;
   private redial = redialer();
   private removedUntil: number | null = null;
 

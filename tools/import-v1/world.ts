@@ -123,20 +123,24 @@ function identitySalt(worldsDir: string, sourceSha256: string): { salt: Buffer; 
 }
 const sha256Hex = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex");
 
-/** The old world's owners as an upgrade checks them (server/ownerrecognise.ts; the server holds them in its access index, world.ts owners-of): the v1 fold's final owner
- *  roles, each through the translation's own identity mapper (mints no identity, writes none; the host's custody key, if none yet, is minted). Accounts stay in this process. */
-export function oldOwners(srcDir: string) {
+/** The old world's roles split into owners and non-owner members (excluding `none`), each through the translation's own
+ *  identity mapper (mints no identity, writes none; the host's custody key, if none yet, is minted). Accounts stay in this process. */
+export function oldRoles(srcDir: string) {
   const srcBytes = fs.readFileSync(path.join(srcDir, "log.jsonl")), { old } = readOld(srcBytes);
   const st: Any = v1Empty(); for (const e of old) if (e?.verb !== "genesis") foldEntry(st, e);
   const worlds = path.dirname(path.resolve(srcDir)), self = path.basename(path.resolve(srcDir));
   const known = mainKnowledge(worlds, { self });
   const m = identityMapper(old, directoryFor(worlds), { ...identitySalt(worlds, sha256Hex(srcBytes)), known });
-  return Object.entries<Any>(st.roles ?? {}).filter(([k, v]) => k !== "*" && v?.role === "owner").sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => {
+  const mapList = (pred: (v: Any) => boolean) => Object.entries<Any>(st.roles ?? {}).filter(([k, v]) => k !== "*" && pred(v)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => {
     const a = m.accountOf(m.who(k, { sub: (v && typeof v.sub === "string" ? v.sub : undefined) ?? (isAccountName(k) ? k : undefined) }));
     const byName = !!a.from?.startsWith("TRUST_NAMES");
     const name = byName ? k : a.name;
-    return { name, account: byName ? null : a.account, unbound: byName ? "none" as const : a.unbound, mainSubs: known(name)?.subs ?? [] }; });
+    const until = typeof v?.until === "number" && Number.isFinite(v.until) ? v.until : null;
+    return { name, account: byName ? null : a.account, unbound: byName ? "none" as const : a.unbound, mainSubs: known(name)?.subs ?? [], ...(until !== null ? { until } : {}) }; });
+  return { owners: mapList((v) => v?.role === "owner"), members: mapList((v) => typeof v?.role === "string" && v.role !== "owner" && v.role !== "none") };
 }
+/** The old world's owners as an upgrade checks them (server/ownerrecognise.ts; the server holds them in its access index, world.ts owners-of). */
+export function oldOwners(srcDir: string) { return oldRoles(srcDir).owners; }
 const recognisedSeen = new Map<string, ReturnType<typeof recognise>>();
 export function ownerRecognised(srcDir: string, account: string | null, name: string | null) {
   let head = ""; try { const st = fs.statSync(path.join(srcDir, "log.jsonl")); head = `${st.size}:${st.mtimeMs}`; } catch { }

@@ -5,7 +5,7 @@ import { WORLDS_DIR } from "../server/config.ts";
 import { directoryFor } from "../server/directory.ts";
 import { foundWorld, isWorldSaved } from "../server/worldlog.ts";
 import { syncDir, syncTree } from "../server/durable.ts";
-import { translateV1World, reportV1World, warmHulls, guardsNamed, approvalProblem, makeApproval, ownerWarning, ownerRecognised, oldOwners, ownerlessRefusal, NO_FOUNDER, translatorProvenance, type Approval } from "./import-v1/world.ts";
+import { translateV1World, reportV1World, warmHulls, guardsNamed, approvalProblem, makeApproval, ownerWarning, ownerRecognised, oldRoles, ownerlessRefusal, NO_FOUNDER, translatorProvenance, type Approval } from "./import-v1/world.ts";
 import { contentAddressOf } from "../server/eidoindex.ts";
 import { nameShown, escapedText } from "../shared/protocol/names.js";
 import { custodyAt } from "../server/custody.ts";
@@ -383,7 +383,9 @@ if (cmd === "found") {
   const name = AFTER_DD[0] ?? rest[0]; if (!name || !NAME.test(name)) die("usage: owners-of [--] <old world>");
   const D = path.join(WORLDS_DIR, name);
   if (fs.lstatSync(D, { throwIfNoEntry: false })?.isSymbolicLink() || !fs.existsSync(path.join(D, "log.jsonl"))) die(`"${name}" holds no old log here`);
-  console.log(`owners-json ${JSON.stringify(oldOwners(D))}`);
+  const { owners, members } = oldRoles(D);
+  console.log(`owners-json ${JSON.stringify(owners)}`);
+  console.log(`members-json ${JSON.stringify(members)}`);
 } else if (cmd === "rollback") {
   const name = rest[0]; if (!name || !NAME.test(name)) die("usage: rollback <world> [--discard-changes]");
   rollback(name); process.exit(0);   // synchronous and done: exit now (windows-latest once sat 45 s after the last line, CI 10-29)

@@ -10,7 +10,7 @@
 // spawned (a per-run nonce, plus OS port ownership on Linux), and the door's state goes to a temp file, never the
 // repository's mcpl/state.json. A green row then means the code under test did it.
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, writeFileSync, existsSync, rmSync, statSync, readFileSync, watch } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, statSync, readFileSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
@@ -27,6 +27,12 @@ const tokensPath = join(worldsDir, "tokens.json");
 foundWorlds(worldsDir, ["commons", "annex"]);
 // a world the roamer agent owns, for THE WORLD DECIDES below (its owner closes and opens it)
 foundWorlds(worldsDir, ["keep"], "agent:token:roamer");
+// an old-format v1 world (rehearsal): Roamer owns it, Waiter holds a v1 builder role, for held-session & 1013 tests
+mkdirSync(join(worldsDir, "rehearsal"), { recursive: true });
+writeFileSync(join(worldsDir, "rehearsal", "log.jsonl"), [
+  { seq: 0, ts: 1_700_000_000_000, actor: "world", verb: "grant", args: { id: "Roamer", role: "owner", sub: "agent:token:roamer" } },
+  { seq: 1, ts: 1_700_000_000_500, actor: "Roamer", verb: "grant", args: { id: "Waiter", role: "builder", sub: "agent:token:waiter" } },
+].map((e) => JSON.stringify(e)).join("\n") + "\n");
 // The door's durable state lives with this run's scratch and dies with it.
 const statePath = join(worldsDir, "state.json");
 // Repository state must be untouched by a run. Snapshot before, compare after.
@@ -44,6 +50,8 @@ writeFileSync(tokensPath, JSON.stringify({
   "roamer2-token": { id: "roamer2", name: "Roamer2", world: "commons", worlds: ["annex"] },
   "free-token":    { id: "free",    name: "Free",    world: "commons" },
   "crowd-token":   { id: "crowd",   name: "Crowd",   world: "commons" },
+  "waiter-token":  { id: "waiter",  name: "Waiter",  world: "rehearsal" },
+  "stuck-token":   { id: "stuck",   name: "Stuck",   world: "never-opens" },
 }));
 const S = suite("join-rfc005");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
@@ -82,6 +90,7 @@ const stateWatch = watch(worldsDir, (_, file) => {
 const doorEnv = {
   MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
   MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
+  MCPL_WAIT_FLOOR_MS: "100", MCPL_WAIT_CAP_MS: "250", MCPL_WAIT_MAX_MS: "1500",
 };
 let mcpl = spawnChild([process.execPath, "mcpl/net-server.ts"], doorEnv);
 /** Restart ONLY the door — same port, same state file, same nonce — and wait
@@ -791,6 +800,66 @@ async function shut(h: { ws: WebSocket }) {
     shutter.ws.close();
   }
 
+  // ── 4g. world being upgraded: transient 1013 for ?world= / travel, and held home-world session ──
+  {
+    const transient = await new Promise<{ code: number; rpcCode: number; retryAfter: number; err: string }>((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=roamer-token&world=rehearsal`);
+      let rpcCode = 0, retryAfter = 0, err = "";
+      ws.onopen = () => ws.send(JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "upgrading", version: "0" } },
+      }));
+      ws.onmessage = (ev) => {
+        const m = JSON.parse(String(ev.data));
+        if (m.error) { rpcCode = Number(m.error.code ?? 0); retryAfter = Number(m.error.data?.retryAfter ?? 0); err = String(m.error.message ?? ""); }
+      };
+      ws.onclose = (ev) => resolve({ code: ev.code, rpcCode, retryAfter, err });
+      setTimeout(() => { try { ws.close(); } catch { } resolve({ code: -1, rpcCode, retryAfter, err }); }, 8000);
+    });
+    check("dialing ?world=<upgrading world> refuses transiently with -32024 + retryAfter and WS 1013 (not 4001 unauthorized)",
+      transient.code === 1013 && transient.rpcCode === -32024 && transient.retryAfter > 0 && /older|upgrad/i.test(transient.err),
+      JSON.stringify(transient));
+
+    const rTrav = await connectHost("roamer-token");
+    const trUp = await rTrav.request("tools/call", { name: "travel", arguments: { world: "rehearsal" } });
+    check("travel to an upgrading world says it is being upgraded (not 'isn't open to you')",
+      trUp.result?.isError === true && /being upgraded/.test(txt(trUp)) && !/isn't open to you/.test(txt(trUp)), txt(trUp));
+    rTrav.ws.close();
+
+    // Home world is upgrading: the door holds the MCPL session open, answers initialize/channels/list,
+    // and attaches automatically on the same socket once the world opens.
+    const held = await connectHost("waiter-token", RESUME);
+    const chBefore = await held.request("channels/list", {});
+    const premature = await held.request("tools/call", { name: "look", arguments: {} });
+    check("home world upgrading: MCPL session is held open (initialize ok, channels/list empty, premature look says held)",
+      held.ws.readyState === WebSocket.OPEN && Array.isArray(chBefore.result?.channels) && chBefore.result.channels.length === 0
+        && premature.result?.isError === true && /not open yet/.test(txt(premature)) && /being held/.test(txt(premature)),
+      { chBefore: chBefore.result, premature: txt(premature) });
+
+    // Upgrade completes: replace old-format rehearsal with a founded v4 world
+    rmSync(join(worldsDir, "rehearsal"), { recursive: true, force: true });
+    foundWorlds(worldsDir, ["rehearsal"]);
+    const attached = await tryUntil("held session attaches automatically once rehearsal opens", async () => {
+      const ch = await held.request("channels/list", {});
+      return ch.result?.channels?.[0]?.id === "world:rehearsal";
+    }, { ms: 10_000, step: 150 });
+    const saidAfter = attached ? await held.request("tools/call", { name: "say", arguments: { text: "arrived-after-upgrade" } }) : null;
+    check("once the upgrading home world opens, the same held session attaches and can speak with zero redials",
+      !!attached && held.ws.readyState === WebSocket.OPEN && saidAfter?.result?.isError !== true,
+      { attached, readyState: held.ws.readyState, saidAfter: saidAfter ? txt(saidAfter) : null });
+    held.ws.close();
+
+    // Hold cap: a home world that never opens closes cleanly with 1013 once MCPL_WAIT_MAX_MS elapses
+    const stuck = await connectHost("stuck-token", RESUME);
+    const stuckClose = await new Promise<number>((resolve) => {
+      if (stuck.ws.readyState === WebSocket.CLOSED) return resolve(-1);
+      stuck.ws.addEventListener("close", (ev) => resolve(ev.code));
+      setTimeout(() => resolve(-1), 6000);
+    });
+    check("a held session whose home world never opens closes cleanly with 1013 at the hold cap",
+      stuckClose === 1013, `close=${stuckClose}`);
+  }
+
   // ── 5. world server down → travel refused before detaching; connection kept ─
   // (last: it kills the sequencer)
   const victim = await connectHost("roamer-token");
@@ -806,21 +875,17 @@ async function shut(h: { ws: WebSocket }) {
   // nothing detached, so the host's connection to the door is still there
   await pause("a teardown would follow the refusal at once; the connection must still be open after it", 500);
   check("…and the host's connection to the door was not torn down", victim.ws.readyState === WebSocket.OPEN, `readyState=${victim.ws.readyState}`);
-  // a reconnect while the world server is DOWN must not move the memory: the
-  // resume check cannot run and nothing joins, so where the agent was is kept
-  // for when the server is back (Greptile #261)
+  // a reconnect while the world server is DOWN holds the session open and must not move the memory: the
+  // resume check cannot run and nothing joins, so where the agent was is kept for when the server is back (Greptile #261)
   {
     const before = JSON.parse(readFileSync(statePath, "utf8")).__world?.roamer2?.world;
-    // dial raw: the session can't embody (agent.connect fails), so the door ends it; a memory write would precede that
-    const c5 = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=roamer2-token`);
-    c5.onopen = () => {
-      c5.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "down", version: "0" } } }));
-      c5.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
-    };
-    const ended = await tryUntil("the door ends the session it can't embody", () => c5.readyState === WebSocket.CLOSED, { ms: 20_000 });
+    const c5 = await connectHost("roamer2-token", RESUME);
+    const chDown = await c5.request("channels/list", {});
     const after = JSON.parse(readFileSync(statePath, "utf8")).__world?.roamer2?.world;
-    check("a reconnect while the world server is down keeps where the agent was", !!ended && before === "annex" && after === "annex", `${before} → ${after}, session ended=${!!ended}`);
-    try { c5.close(); } catch { /* gone */ }
+    check("a reconnect while the world server is down holds the session open and keeps where the agent was",
+      c5.ws.readyState === WebSocket.OPEN && Array.isArray(chDown.result?.channels) && chDown.result.channels.length === 0 && before === "annex" && after === "annex",
+      `${before} → ${after}, readyState=${c5.ws.readyState}, channels=${JSON.stringify(chDown.result?.channels)}`);
+    c5.ws.close();
   }
 } finally {
   // Verified termination: kill(), then AWAIT the exit (kill() alone returns while a child still holds its port or is
