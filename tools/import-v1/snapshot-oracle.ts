@@ -16,10 +16,10 @@ if (STORE) linkInto(STORE, path.join(opt, "store"));   // a directory: linkInto 
 process.env.OPT_DIR = opt;
 process.env.WORLDS_DIR = path.join(SCRATCH, "worlds");
 
-const { project, DROPPED, namespaceOf, hasEpoch, canon } = await import("./translate-v1.js");
+const { project, DROPPED, namespaceOf, hasEpoch, canon, isAccountName } = await import("./translate-v1.js");
 const { encRaw: enc } = await import("../../shared/protocol/names.js");
 const { readLog, fold } = await import("../../shared/protocol/fold.js");
-const { translateV1World, warmHulls, hullBox, presetTranslatorProvenance } = await import("./world.ts");
+const { translateV1World, warmHulls, hullBox, presetTranslatorProvenance, accountResolver, logBindingsOf } = await import("./world.ts");
 if (process.env.ORACLE_PROVENANCE) presetTranslatorProvenance(JSON.parse(process.env.ORACLE_PROVENANCE));
 const { lampsOf } = await import("./lamps.ts");
 const { contentAddressOf } = await import("../../server/eidoindex.ts");
@@ -32,7 +32,7 @@ const { liftProjection } = await import("./shapes.js");
 const { socketQ } = await import("../../shared/components.js");
 const FA = await import("../../shared/flora_args.js");
 const { directoryFileIn } = await import("../../server/keyfiles.ts");
-const { HN_ISS } = await import("../../server/auth.ts");
+const { mainKnowledge } = await import("../../server/mainknew.ts");
 
 const TOL = 1e-9;
 const SHOW = Number(process.env.ORACLE_SHOW ?? 8);
@@ -108,21 +108,35 @@ function compareWorlds(oldP, newP) {
 const v4comps = (st) => Object.fromEntries(Object.entries(st.entities).map(([id, e]) => [id, jclone(e.c)]));
 
 /** The translated world's people, read back from its directory: (name, {sub}) → the id it was given there. */
-export function whoFrom(worldsDir) {
+export function whoFrom(worldsDir, { srcWorlds, self, old } = {}) {
   const f = directoryFileIn(worldsDir);
   const ids = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).ids ?? {} : {};
   const bySub = new Map(), byName = new Map();
   for (const [id, e] of Object.entries(ids)) { for (const s of e.subs ?? []) bySub.set(s, id); const a = byName.get(e.name) ?? []; a.push(id); byName.set(e.name, a); }
+  const known = srcWorlds ? mainKnowledge(srcWorlds, { self }) : null;
+  const { liveAccount, accountForName } = accountResolver({ known });
+  const byLogName = new Map();
+  for (const [n, s] of logBindingsOf(old ?? [])) byLogName.set(n, liveAccount(s));
   const unresolved = [];
   const who = (name, { sub, lowered = false } = {}) => {
-    const acct = sub ?? (/^(human|agent|aid1):/.test(name) ? name : undefined);
-    if (acct && bySub.has(acct)) return bySub.get(acct);
-    if (acct && bySub.has(`aid1:${HN_ISS}:${acct}`)) return bySub.get(`aid1:${HN_ISS}:${acct}`);
-    if (acct && lowered && sub === undefined) {
-      const c = new Set([...bySub].filter(([s]) => s.toLowerCase() === acct || s.toLowerCase() === `aid1:${HN_ISS}:${acct}`.toLowerCase()).map(([, id]) => id));
-      if (c.size === 1) return [...c][0]; }
+    const acct = sub ?? (isAccountName(name) ? name : undefined);
+    if (acct !== undefined) {
+      const live = liveAccount(acct);
+      if (bySub.has(acct)) return bySub.get(acct);
+      if (bySub.has(live)) return bySub.get(live);
+      if (lowered && sub === undefined) {
+        const low = acct.toLowerCase(), lowLive = live.toLowerCase();
+        const c = new Set([...bySub].filter(([s]) => s.toLowerCase() === low || s.toLowerCase() === lowLive).map(([, id]) => id));
+        if (c.size === 1) return [...c][0]; }
+      unresolved.push({ name, sub, candidates: 0 }); return `?unresolved:${name}`; }
     const a = byName.get(name) ?? (lowered ? [...byName].filter(([n]) => n.toLowerCase() === name).flatMap(([, ids]) => ids) : []);
     if (a.length === 1) return a[0];
+    const fromLog = byLogName.get(name) ?? (lowered ? (() => {
+      const c = new Set([...byLogName].filter(([n]) => n.toLowerCase() === name).map(([, s]) => s));
+      return c.size === 1 ? [...c][0] : undefined; })() : undefined);
+    if (fromLog && bySub.has(fromLog)) return bySub.get(fromLog);
+    const bound = accountForName(name);
+    if (bound && bySub.has(bound)) return bySub.get(bound);
     unresolved.push({ name, sub, candidates: a.length }); return `?unresolved:${name}`; };
   return { who, unresolved, people: Object.keys(ids).length };
 }
@@ -200,7 +214,7 @@ export async function oracleWorld(given) {
   if (st.status !== "ok") return { name, dir, error: `the translated world folds to ${st.status}` };
   const newA = v4comps(st);
   const everPre = new Set(Object.keys(st.entities)); for (const e of preLift) if ((e as any)?.kind === "change") for (const o of opsQuiet(e)) if (o.op === "create") everPre.add(o.id);
-  const { who, unresolved, people } = whoFrom(worldsDir);
+  const { who, unresolved, people } = whoFrom(worldsDir, { srcWorlds: path.dirname(path.resolve(dir)), self: name, old });
   const content = (p) => { const h = contentAddressOf(p); return h ? `sha256:${h}` : null; };
   const snapState = jclone(c.snap.state);
   const oldA = project(snapState, null, who, namespaceOf(name), content, { boxOf: hullBox, lampsOf });
@@ -272,10 +286,12 @@ if (import.meta.main) {
   for (const w of compared) { if (w.error) { console.log(`${w.name.padEnd(20)}  ERROR`); continue; }
     console.log(`${w.name.padEnd(20)} ${String(w.entries).padStart(8)}   ${String(w.A.old).padStart(5)}/${String(w.A.new).padEnd(5)}   ${String(w.A.matched).padStart(7)}  ${String(w.A.missing.length + w.B.missing.length).padStart(7)}  ${String(w.A.extra.length + w.B.extra.length).padStart(5)}  ${`${w.A.diffs.length}/${w.B.diffs.length}/${w.C.length}/${w.lift.seatDiffs.length}`.padStart(18)}   ${(w.ms.total / 1000).toFixed(1)} s`); }
   const skipped = results.filter((w) => w.skipped), bare = skipped.filter((w) => w.skipped === "no snapshot.json"), other = skipped.filter((w) => w.skipped !== "no snapshot.json");
-  if (skipped.length) console.log(`skipped ${skipped.length}: ${bare.length} log(s) with no snapshot.json (fixtures, scratch copies)${other.length ? `; ${other.map((w) => `${w.name} (${w.skipped.slice(0, 70)})`).join("; ")}` : ""}`);
+  if (bare.length) console.log(`skipped ${bare.length}: log(s) with no snapshot.json (fixtures, scratch copies)`);
+  if (other.length) console.log(`WARNING: ${other.length} world(s) with a snapshot were NOT compared: ${other.map((w) => `${w.name} (${w.skipped.slice(0, 90)})`).join("; ")}`);
   for (const w of bad) { const d = w.error ? null : [...w.A.diffs, ...w.B.diffs, ...w.C, ...w.lift.seatDiffs][0];
     console.log(`  FAIL ${w.name}: ${w.error ? w.error.split("\n")[0] : d ? `${d.id} ${d.field}: old ${fmt(d.old)} new ${fmt(d.new)}` : `missing ${fmt(w.A.missing.concat(w.B.missing).slice(0, 3))} extra ${fmt(w.A.extra.concat(w.B.extra).slice(0, 3))} unresolved ${fmt(w.unresolved.slice(0, 2))}`}`); }
-  console.log(`oracle: ${compared.length - bad.length}/${compared.length} compared world(s) agree with the old engine${bad.length ? `; DIFFER: ${bad.map((w) => w.name).join(", ")}` : ""}`);
+  const skipNote = other.length ? `; WARNING: ${other.length} NOT compared (${other.map((w) => w.name).join(", ")})` : "";
+  console.log(`oracle: ${compared.length - bad.length}/${compared.length} compared world(s) agree with the old engine${bad.length ? `; DIFFER: ${bad.map((w) => w.name).join(", ")}` : ""}${skipNote}`);
   if (process.env.ORACLE_SUMMARY) console.log(`oracle-summary ${JSON.stringify(results.map((w) => ({ dir: w.dir, ...(w.skipped ? { skipped: w.skipped } : w.error ? { error: w.error.split("\n")[0] } : { agree: !unexplained(w), unexplained: unexplained(w), entities: [w.A.old, w.A.new], seats: w.lift.seats }) })))}`);
   process.exit(bad.length || !compared.length ? 1 : 0);
 }

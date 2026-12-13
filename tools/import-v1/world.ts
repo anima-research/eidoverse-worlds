@@ -67,12 +67,38 @@ function readOld(srcBytes: Buffer) {
   return { old, unparsed };
 }
 
+/** Map v1 account subjects and bare names to this host's live account identifiers. Shared by identityMapper and snapshot-oracle's whoFrom so both bind names identically. */
+export function accountResolver({ known = null }: { known?: ((name: string) => Known | null) | null } = {}) {
+  const agents = agentTokens();
+  const liveAccount = (sub: string) => (/^agent:/.test(sub) && !/^agent:token:/.test(sub) ? (agents.bySub.has(sub) ? `agent:token:${agents.bySub.get(sub)!.toLowerCase()}` : `aid1:${HN_ISS}:${sub}`) : sub);
+  const accountForName = (name: string): string | undefined => {
+    if (agents.names.has(name.toLowerCase())) return `agent:token:${name.toLowerCase()}`;
+    if (TRUST_NAMES) return `local:${name.toLowerCase()}`;
+    if (!known || isAccount(name) || ["door", "world", "sim", "*"].includes(name) || /^bhv:/i.test(name)) return undefined;
+    const k = known(name);
+    if (!k) return undefined;
+    const accts = [...new Set(k.subs.map(liveAccount))];
+    return accts.length === 1 && ACCOUNT_SHAPE.test(accts[0]) ? accts[0] : undefined;
+  };
+  return { agents, liveAccount, accountForName };
+}
+/** Explicit (name, sub) pairs stamped in a v1 log, in log order. Shared by identityMapper and snapshot-oracle. */
+export function logBindingsOf(old: Any[]): [string, string][] {
+  const out: [string, string][] = [];
+  for (const e of old) { const a = e?.args ?? {};
+    if ((e?.verb === "grant" || e?.verb === "ban") && typeof a.id === "string" && typeof a.sub === "string") out.push([a.id, a.sub]);
+    if (e?.verb === "genesis") for (const [k, v] of Object.entries<Any>(a.roles ?? {})) if (k !== "*" && typeof v?.sub === "string") out.push([k, v.sub]);
+    if ((e?.verb === "spawn" || e?.verb === "light") && typeof a.placer?.id === "string" && isAccount(a.placer.sub)) out.push([a.placer.id, a.placer.sub]);
+    if (e?.verb === "behavior" && typeof e.actor === "string" && !["door", "world", "sim"].includes(e.actor) && !/^bhv:/i.test(e.actor) && isAccount(a.bySub)) out.push([e.actor, a.bySub]); }
+  return out;
+}
+
 function identityMapper(old: Any[], dir: ReturnType<typeof directoryFor> | null, { salt, accountSalt, known = null, owner = null }: { salt: Buffer; accountSalt: Buffer; known?: ((name: string) => Known | null) | null; owner?: OwnerClaim | null }) {
   const planned: Record<string, Entry> = {}; const memo = new Map<string, string>();
   const fromOf = new Map<string, string>();
   const unbound = new Map<string, string>();
   const unboundCode = new Map<string, "none" | "several" | "foreign">();
-  const agents = agentTokens();
+  const { agents, liveAccount } = accountResolver({ known });
   const nameKey = (n: string) => `name:${n}`;
   const names = new Set<string>(), banned = new Set<string>();
   for (const e of old) { const a = e?.args ?? {};
@@ -86,7 +112,6 @@ function identityMapper(old: Any[], dir: ReturnType<typeof directoryFor> | null,
     const among = (set: Set<string>) => [...set].filter((n) => n.toLowerCase() === k);
     const c = among(names); if (c.length) return c.length === 1 ? c[0] : k;
     const b = new Set(among(banned)); return b.size === 1 ? [...b][0] : k; };
-  const liveAccount = (sub: string) => (/^agent:/.test(sub) && !/^agent:token:/.test(sub) ? (agents.bySub.has(sub) ? `agent:token:${agents.bySub.get(sub)!.toLowerCase()}` : `aid1:${HN_ISS}:${sub}`) : sub);
   const stable = (key: string) => idOfBytes(crypto.createHmac("sha256", key.startsWith("name:") ? salt : accountSalt).update(key).digest());
   const who = (name0: string, { sub, lowered = false, from = "this world's log" }: { sub?: string; lowered?: boolean; from?: string } = {}) => {
     const name = lowered && sub === undefined ? unlowered(name0) : name0;
@@ -98,11 +123,7 @@ function identityMapper(old: Any[], dir: ReturnType<typeof directoryFor> | null,
     if (!id) { id = stable(key); if (!dir?.entry(id)) planned[id] = { name: display || "someone", subs: acct ? [acct] : [], kind: acct ? "account" : "imported", since: Date.now() }; }
     if (display && planned[id]?.name === "someone") planned[id].name = display;
     memo.set(key, id); if (display !== null) memo.set(nameKey(display), id); return id; };
-  for (const e of old) { const a = e?.args ?? {};
-    if ((e?.verb === "grant" || e?.verb === "ban") && typeof a.id === "string" && typeof a.sub === "string") who(a.id, { sub: a.sub });
-    if (e?.verb === "genesis") for (const [k, v] of Object.entries<Any>(a.roles ?? {})) if (k !== "*" && typeof v?.sub === "string") who(k, { sub: v.sub });
-    if ((e?.verb === "spawn" || e?.verb === "light") && typeof a.placer?.id === "string" && isAccount(a.placer.sub)) who(a.placer.id, { sub: a.placer.sub });
-    if (e?.verb === "behavior" && typeof e.actor === "string" && !["door", "world", "sim"].includes(e.actor) && !/^bhv:/i.test(e.actor) && isAccount(a.bySub)) who(e.actor, { sub: a.bySub }); }
+  for (const [n, s] of logBindingsOf(old)) who(n, { sub: s });
   if (owner?.how === "name") who(owner.by, { sub: owner.account, from: "bound by name (provisional): they upgraded it as its owner" });
   const banOnly = [...banned].filter((b) => ![...names].some((n) => n.toLowerCase() === b.toLowerCase()));
   if (known && !TRUST_NAMES) for (const n of [...names, ...banOnly].sort()) {

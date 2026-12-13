@@ -129,6 +129,7 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   const taken = [...Object.values(ORIGINAL), "world.jsonl", "world.mod.jsonl", MANIFEST].filter((f) => fs.existsSync(path.join(D, f)));
   if (taken.length) fail(`can't translate "${name}" in place: ${taken.join(", ")} already exist(s) in ${D}, where the translation would put its own.`);
   const before = fs.statSync(log);
+  let oracle: { status: "absent" } | { status: "skipped"; why: string } | { status: "agreed"; entities: number; seats: number } = { status: "absent" };
   let oracleSaid = "no snapshot.json here, so nothing to compare with the old engine";
   if (fs.existsSync(path.join(D, "snapshot.json"))) {
     const o = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "import-v1", "snapshot-oracle.ts"), D], { env: { ...process.env, ORACLE_SUMMARY: "1", ORACLE_PROVENANCE: JSON.stringify(translatorProvenance()) } });
@@ -137,7 +138,15 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
     let w: any = null; try { w = JSON.parse(line!.slice("oracle-summary ".length))[0]; } catch { }
     if (!w) fail(`the snapshot check (import-v1/snapshot-oracle.ts) didn't run to the end:\n${out.slice(-2000)}`);
     if (w.error || (!w.skipped && !w.agree)) fail(`the translation doesn't agree with the old engine's own snapshot.json (snapshot-oracle: ${w.error ?? `${w.unexplained} unexplained difference(s)`}):\n${out.split("\n").filter((l) => /DIFF|FAIL|missing|extra/.test(l)).slice(0, 30).join("\n")}`);
-    oracleSaid = w.skipped ? `snapshot.json NOT compared: ${w.skipped}` : `snapshot.json agrees: the translation folds to the old engine's own state (${w.entities[1]} entities, ${w.seats} seat(s); snapshot-oracle)`;
+    if (w.skipped) {
+      const why = escapedText(String(w.skipped));
+      oracle = { status: "skipped", why };
+      const hint = /snapshot\.(seq|bytes)/.test(why) ? " (a live server's snapshot lags behind log.jsonl; stop the old server cleanly so snapshot.json reaches the log tail before rehearsing)" : "";
+      oracleSaid = `WARNING: snapshot.json NOT compared: ${why} — the snapshot oracle did NOT verify this translation${hint}`;
+    } else {
+      oracle = { status: "agreed", entities: w.entities[1], seats: w.seats };
+      oracleSaid = `snapshot.json agrees: the translation folds to the old engine's own state (${w.entities[1]} entities, ${w.seats} seat(s); snapshot-oracle)`;
+    }
   }
   let backup: Backup;
   try { backup = backupWorld(WORLDS_DIR, name, process.env.WORLD_TS_CORRUPT_BACKUP ? { afterCopy: (b) => fs.appendFileSync(path.join(b, "log.jsonl"), "x") } : {}); }
@@ -198,7 +207,8 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   console.log(`approval: report ${approval.report} ${approvalWords(approval)}, recorded in world.jsonl as the system's translation-approved act. `
     + `${MANIFEST} records what the swap did; \`${cli(`rollback ${name}`)}\` undoes it.`);
   console.log(`backup: ${backup!.dir} (${backup!.files} file(s), ${backup!.bytes} bytes, each verified against its SHA256SUMS before anything moved; nothing writes to it again, and rollback leaves it)`);
-  if (rest.includes("--json")) console.log(`result-json ${JSON.stringify({ world: name, backup: backup!.dir, report: approval.report, people: r!.people, ownerWarning: ownerWarning(name, r!.people), ...(r!.claimed ? { claimed: { name: r!.claimed.name, account: r!.claimed.account } } : {}), rollback: cli(`rollback ${name}`) })}`);
+  if (oracle.status === "skipped") console.log(`WARNING (exit summary): "${name}" translated WITHOUT snapshot-oracle comparison (${oracle.why})`);
+  if (rest.includes("--json")) console.log(`result-json ${JSON.stringify({ world: name, backup: backup!.dir, report: approval.report, people: r!.people, ownerWarning: ownerWarning(name, r!.people), oracle, ...(oracle.status === "skipped" ? { oracleWarning: oracleSaid } : {}), ...(r!.claimed ? { claimed: { name: r!.claimed.name, account: r!.claimed.account } } : {}), rollback: cli(`rollback ${name}`) })}`);
 }
 
 function rollback(name: string) {

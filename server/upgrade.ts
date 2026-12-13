@@ -89,6 +89,7 @@ export const UPGRADE_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
         a.refuse(stale ? "stale" : "refused", said.slice(-1500), stale ? "reload the page and review the upgrade again" : undefined); console.log(`[upgrade] ${a.world}: upgrade by ${a.account} refused${r.receipt ? `; ${FORCED}` : ""}`); return; }
       console.log(`[upgrade] ${a.world}: upgraded by ${a.account} as ${a.as} (report ${got.report}); backup ${got.backup}${got.claimed ? `; it had no owner: ${a.account} claimed it` : ""}${r.receipt ? `; ${FORCED}` : ""}`);
       if (got.ownerWarning) console.log(`[upgrade] WARNING ${a.world}: ${forOperator(escapedText(got.ownerWarning), WORLDS_DIR)}`);
+      if (got.oracleWarning) console.log(`[upgrade] WARNING ${a.world}: ${escapedText(String(got.oracleWarning))}`);
       ctx.ws.send(JSON.stringify({ type, id: a.id, ok: true, world: a.world, backup: got.backup, report: got.report, rollback: got.rollback, people: got.people ?? [],
         ...(a.owner ? { owner: a.owner } : {}), ...(got.claimed ? { claimed: true, owned: "You're now this world's owner." } : {}), ...(got.ownerWarning ? { warning: got.ownerWarning } : {}) }));
     }).catch((x) => a.refuse("failed", String(x?.message ?? x))).finally(() => running.delete(a.world)); }), type);
