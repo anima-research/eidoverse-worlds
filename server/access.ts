@@ -98,7 +98,7 @@ export function discoverable(door: Door | null, who: Who | null, now = Date.now(
   return entryOf(door.wc, { actor: actorId ?? undefined, anon: !account, bypass, trustedRenderer: !!who?.trustedRenderer }, door.name, now).may !== "none";
 }
 /** What `who` may be told about `name`: `door` (a saved world discoverable to them), `interrupted` (a conversion stopped
- *  mid-swap), `old` (an older format, for operator/owner), or `upgrading` (an older format, for a recognised active v1
+ *  mid-swap), `old` (an older format, for operator/owner), or `upgrading` (an older format, for a recognised active
  *  member), else `unavailable`, what a missing world gets. Decided from the access index (worldindex.ts lookup: the same
  *  calls for every name, no world opened); `proven`: the account a credential proved, never a typed name. */
 export type Told = { kind: "door"; door: Door } | { kind: "unavailable" } | { kind: "interrupted" } | { kind: "collided"; ids: string[] }

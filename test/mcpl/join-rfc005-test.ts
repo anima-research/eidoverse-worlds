@@ -836,7 +836,7 @@ async function shut(h: { ws: WebSocket }) {
         && premature.result?.isError === true && /not open yet/.test(txt(premature)) && /being held/.test(txt(premature)),
       { chBefore: chBefore.result, premature: txt(premature) });
 
-    // Upgrade completes: replace old-format rehearsal with a founded v4 world
+    // Upgrade completes: replace old-format rehearsal with a founded world
     rmSync(join(worldsDir, "rehearsal"), { recursive: true, force: true });
     foundWorlds(worldsDir, ["rehearsal"]);
     const attached = await tryUntil("held session attaches automatically once rehearsal opens", async () => {

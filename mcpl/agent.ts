@@ -493,6 +493,10 @@ export class WorldAgent {
           finishReject(Object.assign(new Error("taken over by another session of this identity (4002)"), { closeCode: 4002, errorCode }));
           this.close(); return;
         }
+        if (code !== undefined && code >= 4000 && code < 5000) {
+          finishReject(Object.assign(new Error(`the world refused the join (${code}${why ? `: ${why}` : ""})`), { closeCode: code, errorCode }));
+          this.close(); return;
+        }
         if (!settled) {
           finishReject(Object.assign(new Error(`connection closed before join completed (${code ?? "no code"}${why ? `: ${why}` : ""})`), { closeCode: code, errorCode, transient: true }));
         }

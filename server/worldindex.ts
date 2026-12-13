@@ -58,7 +58,7 @@ export function ownerIn(e: IndexEntry, proven: { account: string; name: string }
   if (e.kind !== "old" || !e.owners || !proven) return null;
   return recogniseOwner(e.owners, proven.account, proven.name || null, (n) => directoryFor(WORLDS_DIR).accountsNamed(n));
 }
-/** Is this proven asker a recognised non-owner member (holds an active, non-expired v1 role) of the old world? Same cached index lookup, no log read. */
+/** Is this proven asker a recognised non-owner member (holds an active, non-expired role) of the old world? Same cached index lookup, no log read. */
 export function memberIn(e: IndexEntry, proven: { account: string; name: string } | null, now = Date.now()): Recognised | null {
   if (e.kind !== "old" || !e.members?.length || !proven) return null;
   const active = e.members.filter((m) => typeof m.until !== "number" || m.until > now);

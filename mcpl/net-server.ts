@@ -252,6 +252,7 @@ class Session {
       return { ok: false, code: -32017, why: `world "${target}" is outside the worlds this credential is limited to; worlds marks where you may travel` };
     const a = await accessProbe(target, this.agentToken);
     if (!a) return { ok: false, code: -32024, why: `the world server didn't say whether you may go to "${target}", so nothing moved; try again in a moment` };
+    if (a.authRejected) return { ok: false, code: -32001, why: `the world server rejected this credential; your host has to reconnect with a valid token` };
     if (isUpgradingState(a)) return { ok: false, code: -32024, why: `"${target}" is being upgraded and isn't open yet; try again in ~${a.retryAfter ?? 30}s` };
     if (a.exists) {
       if (a.you === "enter") return { ok: true, founding: false };
@@ -594,6 +595,12 @@ class Session {
       this.scheduleWaitRetry(0);
       return;
     }
+    if (a.authRejected) {
+      console.log(`[${ts()}] [audit] ${this.auth.id}: world server rejected credential while waiting — closing session`);
+      try { this.ws.close(4001, "unauthorized"); } catch { }
+      this.close();
+      return;
+    }
     if (isUpgradingState(a)) {
       this.waitReason = a.why ?? `"${wname}" is being upgraded and isn't open yet`;
       this.scheduleWaitRetry((a.retryAfter ?? 30) * 1000);
@@ -623,8 +630,8 @@ class Session {
     } catch (e: any) {
       next.close();
       if (stale()) return;
-      const cc = e?.closeCode;
-      if (cc === 4002 || cc === 4003 || cc === 4006 || cc === 4010) {
+      if (isPermanentJoinClose(e)) {
+        const cc = e.closeCode;
         console.log(`[${ts()}] [mcpl:${this.auth.id}] "${wname}" permanently refused held attach (${cc}) — closing session`);
         try { this.ws.close(cc, "refused"); } catch { }
         this.close();
@@ -650,9 +657,7 @@ class Session {
         await this.agent.connect();
         this.onWorldAttached(false);
       } catch (e: any) {
-        const cc = e?.closeCode;
-        const fatal = cc === 4002 || cc === 4003 || cc === 4006 || cc === 4010;
-        const canHold = !fatal && (e?.transient === true || this.agent.world === this.home);
+        const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home);
         if (!canHold) throw e;
         this.beginWaiting(e?.refusal ?? (e as Error)?.message ?? `"${this.agent.world}" is not open yet`, typeof e?.retryAfterMs === "number" ? e.retryAfterMs : 0);
       }
@@ -967,9 +972,17 @@ class JoinDeclined extends Error {}
 
 const LIFECYCLE_NOT_GRANTED = "your host hasn't granted this door channels.lifecycle, so no channel was opened or closed, and calling again won't change that; if you need it, ask whoever runs your host";
 
-type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; state?: string; retryAfter?: number; why?: string; found?: { ok: boolean; why?: string } };
+type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; authRejected?: true; state?: string; retryAfter?: number; why?: string; found?: { ok: boolean; why?: string } };
 const isUpgradingState = (a: AccessAnswer | null): boolean =>
   a?.state === "old-format" || a?.state === "interrupted" || a?.state === "upgrading";
+/** True for application-level WS close codes (4xxx) that are permanent refusals rather than transient availability/transport drops. */
+function isPermanentJoinClose(e: any): boolean {
+  const cc = typeof e?.closeCode === "number" ? e.closeCode : 0;
+  if (cc < 4000 || cc >= 5000) return false;
+  if (e?.transient === true) return false;
+  if (cc === 4005 && (e?.errorCode === "old-format" || e?.errorCode === "interrupted" || e?.errorCode === "world-unavailable")) return false;
+  return true;
+}
 /** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
 const SEEN_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 60_000))(Number(process.env.MCPL_SEEN_MS || 60_000));
 const ACCESS_PROBE_MS = Number(process.env.MCPL_ACCESS_PROBE_MS ?? 2_000);
@@ -981,6 +994,7 @@ async function accessProbe(name: string, token: string): Promise<AccessAnswer | 
   try {
     const r = await fetch(u, { signal: AbortSignal.timeout(ACCESS_PROBE_MS), headers: { authorization: `Bearer ${token}` } });
     const a = (await r.json().catch(() => null)) as any;
+    if (r.status === 401 || r.status === 403) return { exists: false, you: "none", authRejected: true, why: typeof a?.error === "string" ? a.error : "credential rejected by the world server" };
     if (r.status === 404 && a?.code === "world-unavailable") return { exists: false, you: "none" };
     if (r.status === 503 && a && typeof a.state === "string") {
       const hdr = Number(r.headers.get("retry-after"));
@@ -1074,6 +1088,11 @@ wss.on("connection", (ws, req) => {
     void (async () => {
       if (resume) {
         const r = await accessProbe(resume, token ?? "");
+        if (r?.authRejected) {
+          console.log(`[${ts()}] [audit] ${auth!.id}: world server rejected credential during resume check — refusing connection`);
+          refuse("token refused by the world server", renewHint);
+          return;
+        }
         if (r?.exists && r.you === "enter") {
           console.log(`[${ts()}] [mcpl] ${auth!.id} resumes in world "${resume}" (where it last was)`);
           auth = { ...auth!, world: resume };
@@ -1087,6 +1106,11 @@ wss.on("connection", (ws, req) => {
       if (!a) {
         if (chosen) { refuseLater(`could not ask the world server about "${wname}"`, 10); return; }
         admit({ why: "world server not reachable yet", retryAfterSec: 15 }); return;
+      }
+      if (a.authRejected) {
+        console.log(`[${ts()}] [audit] ${auth!.id}: world server rejected credential at admission — refusing connection`);
+        refuse("token refused by the world server", renewHint);
+        return;
       }
       if (isUpgradingState(a)) {
         const why = a.why ?? `"${wname}" is being upgraded and isn't open yet`;
