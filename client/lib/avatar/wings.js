@@ -32,6 +32,9 @@ export const WING_POWER = {
 // The folded-wing posture (test/client/flight-test.ts T6): a pose, not a clip, composed through _flap so folding
 // inherits the ragdoll handover. Read out of the authored Blender action (wings-folded_1.asset.blend): quaternions
 // local to each bone's rest, in three.js [x,y,z,w] order (Blender stores [w,x,y,z]).
+// This is the DEFAULT fold, authored on mythos-wings. A rig may carry its own as a one-frame glTF animation named
+// FOLD_CLIP (docs/reference/POSE-WIRE.md: a pose names only its bones; a name a rig doesn't know is its default).
+export const FOLD_CLIP = 'wings-folded';
 const WING_FOLDED = {
   L_Wing_Lower: [-0.19528, +0.01928, +0.08113, +0.97720],
   L_Wing_Lower_1: [+0.00000, +0.00000, -0.14119, +0.98998],
@@ -57,13 +60,44 @@ function mixWings(a, b, t) {
 const _wq = new THREE.Quaternion();
 const _wpq = new THREE.Quaternion();
 const _wacc = new THREE.Quaternion();
-const _wfold = new THREE.Quaternion();
-const _wtgt = new THREE.Quaternion();
+const _wfl = new THREE.Quaternion();
+const _wfd = new THREE.Quaternion();
+const _wri = new THREE.Quaternion();
+const _wid = new THREE.Quaternion();
 const _wr = new THREE.Quaternion();
 const _wax = new THREE.Vector3();
 const _wup = new THREE.Vector3();
 const _wsw = new THREE.Quaternion();
 const DEG = Math.PI / 180;
+
+/** Each wing's fold, as a rotation local to its rest: from the rig's own FOLD_CLIP when it carries one, else
+ *  WING_FOLDED. A clip key is the bone's absolute local rotation, so fold = rest⁻¹ · key. Only quaternion tracks on
+ *  the wing nodes found are read (the clip can't move a humanoid, face or other bone); a wing bone the clip doesn't
+ *  name stays at rest. A clip that can't be trusted (a repeated wing name, a key that isn't four finite numbers of
+ *  plausible length) is refused whole, for WING_FOLDED, with the reason. */
+export function resolveWingFold(found, clips) {
+  const clip = THREE.AnimationClip.findByName(clips ?? [], FOLD_CLIP);
+  const shared = (reason = null) => ({ source: 'default', reason,
+    folds: new Map(found.map((w) => { const q = WING_FOLDED[w.node.name]; return [w, q ? new THREE.Quaternion(q[0], q[1], q[2], q[3]) : null]; })) });
+  if (!clip) return shared();
+  const byName = new Map();
+  for (const w of found) {
+    if (byName.has(w.node.name)) return shared(`wing node "${w.node.name.slice(0, 40)}" appears twice`);
+    byName.set(w.node.name, w);
+  }
+  const folds = new Map(found.map((w) => [w, new THREE.Quaternion()]));
+  for (const t of clip.tracks) {
+    const dot = t.name.lastIndexOf('.');
+    const w = byName.get(t.name.slice(0, dot));
+    if (!w || t.name.slice(dot + 1) !== 'quaternion') continue;
+    const v = t.values;
+    if (!v || v.length < 4) return shared(`${w.node.name}: no key`);
+    const key = new THREE.Quaternion(v[0], v[1], v[2], v[3]), len = Math.hypot(v[0], v[1], v[2], v[3]);
+    if (![v[0], v[1], v[2], v[3]].every(Number.isFinite) || len < 0.5 || len > 2) return shared(`${w.node.name}: key is not a rotation`);
+    folds.get(w).copy(w.rest).invert().multiply(key.normalize()).normalize();
+  }
+  return { source: 'clip', reason: null, folds };
+}
 
 /** One body's wings. `a` is the Avatar that owns them (a piece never imports its owner). */
 export class Wings {
@@ -109,6 +143,10 @@ export class Wings {
     });
     if (!found.length) return;
     found.sort((a, b) => a.depth - b.depth);
+    const fold = resolveWingFold(found, this.a.vrm.scene.animations);
+    for (const w of found) w.fold = fold.folds.get(w);
+    this.foldSource = fold.source;
+    if (fold.reason) console.warn(`[wings] ${FOLD_CLIP} clip refused (${fold.reason}); using the default fold`);
     this._wings = found;
     this.a.__wingRest = new Map(found.map((w) => [w.node, w.rest]));
   }
@@ -147,13 +185,12 @@ export class Wings {
       if (sw) _wr.premultiply(_wsw.setFromAxisAngle(_wup, sw));
       w.node.parent.getWorldQuaternion(_wpq);
       _wacc.copy(_wpq).invert().multiply(_wr).multiply(_wpq).multiply(w.rest);
-      if (folding) {
-        const q = WING_FOLDED[w.node.name];
-        if (q) {
-          _wfold.set(q[0], q[1], q[2], q[3]);
-          _wtgt.copy(w.rest).multiply(_wfold);
-          _wacc.slerp(_wtgt, fold);
-        }
+      // the fold grows from identity toward w.fold in the bone's frame while the flap fades out: both slerps run
+      // between fixed ends, so a fold near a half-turn can't change branch mid-way
+      if (folding && w.fold) {
+        _wfl.copy(_wacc).multiply(_wri.copy(w.rest).invert()).slerp(_wid, fold);
+        _wfd.identity().slerp(w.fold, fold);
+        _wacc.copy(_wfl).multiply(w.rest).multiply(_wfd);
       }
       if (this._wingBlend < 1 && w.from) {
         w.node.quaternion.copy(w.from).slerp(_wacc, this._wingBlend);

@@ -88,6 +88,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["pose-handler", "server/pose-handler-test.ts", 1], // the pose fence is the real "pose" handler's: non-finite and oversized poses dropped; the typing handler relays 'off'; #274: a lying body's `floor` only if finite
   ["plateanchor", "client/plateanchor-test.ts", 1], // where a nameplate hangs (plateanchor.js, as avatar.js calls it)
   ["platecard", "client/platecard-test.ts", 1], // the hover card beside a nameplate (platecard.js) under happy-dom: the delay, its rows, its side, follow, leave grace, occluded, Esc, dismissal, mention, a VR flip, touch tap vs press
+  ["wing-fold-clip", "client/wing-fold-clip-test.ts", 1], // tools/assets/wing-fold-clip.ts: a rig's fold written as a one-frame wings-folded clip, read back by GLTFLoader with rest⁻¹ · key each bone's fold; refusals
   ["flight", "client/flight-test.ts", 1], // flight T1–T8's physical portions and the determinism proof
   ["firstperson-plate", "client/firstperson-plate-test.ts", 1], // first person hides your own nameplate
   ["typing-pill", "client/typing-pill-test.ts", 1], // a relayed typing frame puts the pill over that body for its window, and 'off' takes it down at once (net.js → nameplate.js); the plate sprites' depth settings

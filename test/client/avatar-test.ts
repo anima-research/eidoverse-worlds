@@ -1130,6 +1130,105 @@ console.log('\nwings: rest is the rest recorded at load, so a rebuild while fold
   check('...and the fold does not land twice', spOff < 1e-3, `${spOff.toFixed(5)} rad`);
 }
 
+console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip:');
+{
+  // A rig may carry its fold as a one-frame glTF animation named wings-folded (keys: absolute local rotations); every
+  // rig without one keeps WING_FOLDED. These ask where the bones END UP, folded and unfolded, not whether a field was read.
+  const NAMES = ['L_Wing_Upper', 'L_Wing_Upper_1', 'L_Wing_Upper_2', 'L_Wing_Lower', 'L_Wing_Lower_1', 'L_Wing_Lower_2',
+    'R_Wing_Upper', 'R_Wing_Upper_1', 'R_Wing_Upper_2', 'R_Wing_Lower', 'R_Wing_Lower_1', 'R_Wing_Lower_2'];
+  // an accordion, relative to each bone's rest: roots swing 70 deg, middles double back 160 deg, tips 150 deg back again
+  const delta: Record<string, THREE.Quaternion> = {};
+  for (const n of NAMES) {
+    const depth = n.endsWith('_1') ? 1 : n.endsWith('_2') ? 2 : 0;
+    delta[n] = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), [70, 160, 150][depth] * (n.startsWith('L_') ? 1 : -1) * Math.PI / 180);
+  }
+  // the clip as an exporter writes it: one key per named bone, the bone's absolute local rotation (rest * delta)
+  const clipOf = (keys: Record<string, THREE.Quaternion | number[]>, name = 'wings-folded') => new THREE.AnimationClip(name, 0,
+    Object.entries(keys).map(([n, q]) => new THREE.QuaternionKeyframeTrack(`${n}.quaternion`, [0], Array.isArray(q) ? q : q.toArray())));
+  const restOf = (st: any, n: string) => (st.self.vrm.userData?.boneRest?.[n] ? new THREE.Quaternion().fromArray(st.self.vrm.userData.boneRest[n].q) : st.nodes[n].quaternion.clone());
+  const keysFor = (st: any, only = (_n: string) => true) => Object.fromEntries(NAMES.filter(only).map((n) => [n, restOf(st, n).multiply(delta[n])]));
+  const withClip = (st: any, clips: THREE.AnimationClip[]) => { st.self.vrm.scene.animations = clips; st.self.wings._wings = undefined; st.self.wings._findWings(); };
+  const settle = (st: any, folded: boolean, secs = 6) => { st.self.wingsFolded = folded; for (let i = 0; i < secs * 60; i++) st.self.tick(); };
+  const off = (st: any, n: string, want: THREE.Quaternion) => st.nodes[n].quaternion.angleTo(want);
+  const reach = (st: any, chain: string) => { st.self.root.updateMatrixWorld(true);
+    return st.nodes[chain].getWorldPosition(new THREE.Vector3()).distanceTo(st.tipPos(`${chain}_tip`)); };
+  const SHARED_L_UPPER = new THREE.Quaternion(-0.61553, +0.10840, -0.23210, +0.74532);
+
+  const plain = wingStand();
+  const L = plain.self.wings._wings.find((w: any) => w.node.name === 'L_Wing_Upper');
+  check('no clip: the default fold, with the shared numbers (L_Wing_Upper)', plain.self.wings.foldSource === 'default' && L.fold.angleTo(SHARED_L_UPPER) < 1e-6);
+  check('...and R_Wing_Upper_2, which the shared table leaves out, is still not folded',
+    plain.self.wings._wings.find((w: any) => w.node.name === 'R_Wing_Upper_2').fold === null);
+  const plainRest = restOf(plain, 'L_Wing_Upper'); settle(plain, true);
+  check('...and it lands on rest * WING_FOLDED', off(plain, 'L_Wing_Upper', plainRest.multiply(SHARED_L_UPPER)) < 1e-3);
+
+  const own = wingStand(); const ownKeys = keysFor(own); withClip(own, [clipOf(ownKeys)]);
+  check('a wings-folded clip naming all twelve: the rig\'s own fold', own.self.wings.foldSource === 'clip');
+  const open = reach(own, 'L_Wing_Upper'); settle(own, true);
+  const worst = Math.max(...NAMES.map((n) => off(own, n, ownKeys[n] as THREE.Quaternion)));
+  check('...every bone lands on its key', worst < 1e-3, `${(worst * 180 / Math.PI).toFixed(3)} deg off`);
+  const shut = reach(own, 'L_Wing_Upper');
+  check('...and the chain actually compacts (root-to-tip reach shrinks by a fifth or more)', shut < open * 0.8, `${open.toFixed(3)} -> ${shut.toFixed(3)} m`);
+
+  const other = wingStand(); withClip(other, [clipOf({ L_Wing_Upper: [0, 0, 0, 1] }, 'wave'), clipOf(keysFor(other))]);
+  check('the clip is found by its name among others', other.self.wings.foldSource === 'clip');
+
+  const left = wingStand(); const leftKeys = keysFor(left, (n) => n.startsWith('L_')); const rRest = restOf(left, 'R_Wing_Upper');
+  withClip(left, [clipOf(leftKeys)]); settle(left, true);
+  check('a wing bone the clip does not name stays at rest (not the shared fold)', left.self.wings.foldSource === 'clip'
+    && off(left, 'R_Wing_Upper', rRest) < 1e-3 && off(left, 'L_Wing_Upper', leftKeys.L_Wing_Upper as THREE.Quaternion) < 1e-3);
+
+  const twin = wingStand(); withClip(twin, [clipOf(keysFor(twin))]);
+  const cyc = wingStand(); withClip(cyc, [clipOf(keysFor(cyc))]);
+  for (let c = 0; c < 10; c++) { cyc.self.wingsFolded = c % 2 === 0; for (let i = 0; i < 90; i++) { cyc.self.tick(); twin.self.tick(); } }
+  cyc.self.wingsFolded = false; for (let i = 0; i < 600; i++) { cyc.self.tick(); twin.self.tick(); }
+  const drift = Math.max(...NAMES.map((n) => cyc.nodes[n].quaternion.angleTo(twin.nodes[n].quaternion)));
+  check('ten fold/unfold cycles, then unfold: the same pose as a body that never folded', drift < 1e-4, `${drift.toExponential(2)} rad`);
+
+  const a = wingStand(), b = wingStand(); const aKeys = keysFor(a); withClip(a, [clipOf(aKeys)]); const bRest = restOf(b, 'L_Wing_Upper');
+  a.self.wingsFolded = true; b.self.wingsFolded = true; for (let i = 0; i < 360; i++) { a.self.tick(); b.self.tick(); }
+  check('two bodies side by side keep their own fold; the plain one folds to the shared pose, not its neighbour\'s',
+    b.self.wings.foldSource === 'default' && off(b, 'L_Wing_Upper', bRest.multiply(SHARED_L_UPPER)) < 1e-3 && off(a, 'L_Wing_Upper', aKeys.L_Wing_Upper as THREE.Quaternion) < 1e-3);
+
+  const nan = wingStand(); const nanKeys: any = keysFor(nan); nanKeys.L_Wing_Lower = [NaN, 0, 0, 1]; withClip(nan, [clipOf(nanKeys)]); settle(nan, true);
+  check('a key that is not a rotation refuses the clip: the default fold, and no NaN reaches a bone',
+    nan.self.wings.foldSource === 'default' && NAMES.every((n) => Number.isFinite(nan.nodes[n].quaternion.w)));
+
+  const chest = wingStand(); const before = chest.nodes.upperChest.quaternion.clone();
+  withClip(chest, [clipOf({ ...keysFor(chest), upperChest: [0, 0, 1, 0] })]); settle(chest, true);
+  check('a track on a non-wing bone is never applied', chest.nodes.upperChest.quaternion.angleTo(before) < 1e-9);
+
+  const pos = wingStand(); withClip(pos, [new THREE.AnimationClip('wings-folded', 0, [new THREE.VectorKeyframeTrack('L_Wing_Upper.position', [0], [9, 9, 9])])]);
+  const pRest = restOf(pos, 'L_Wing_Upper'); settle(pos, true);
+  check('...nor a track that is not a rotation (the bone stays at rest)', off(pos, 'L_Wing_Upper', pRest) < 1e-3 && pos.nodes.L_Wing_Upper.position.x < 9);
+
+  const dup = wingStand(); const extra = new THREE.Object3D(); extra.name = 'L_Wing_Upper'; dup.nodes.upperChest.add(extra);
+  withClip(dup, [clipOf(keysFor(dup))]);
+  check('a repeated wing-node name refuses the clip (which bone a track meant is unknowable)', dup.self.wings.foldSource === 'default');
+
+  // rests that are real rotations, with the loaded rest (boneRest) as #457 records it: the key is absolute, so after a
+  // rebuild while folded the bone still lands on the key, and a reversed composition (key * rest⁻¹) fails
+  const rot = wingStand();
+  NAMES.forEach((n, i) => rot.nodes[n].quaternion.setFromAxisAngle(new THREE.Vector3(1, 0.5, 0.2 * i).normalize(), 0.5 + 0.07 * i));
+  rot.self.vrm.userData = { boneRest: Object.fromEntries(NAMES.map((n) => [n, { q: rot.nodes[n].quaternion.toArray(), p: rot.nodes[n].position.toArray(), s: rot.nodes[n].scale.toArray() }])) };
+  const rotKeys = keysFor(rot); withClip(rot, [clipOf(rotKeys)]); settle(rot, true);
+  const rotOff = () => Math.max(...NAMES.map((n) => off(rot, n, rotKeys[n] as THREE.Quaternion)));
+  check('rotated rests: every bone lands on its key', rotOff() < 1e-3, `${rotOff().toFixed(5)} rad`);
+  rot.self.wings._wings = undefined; rot.self.wings._findWings(); settle(rot, true);
+  check('...and still does after a rebuild while folded', rotOff() < 1e-3, `${rotOff().toFixed(5)} rad`);
+
+  const half = wingStand(); const h = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 170 * Math.PI / 180);
+  const halfKeys = Object.fromEntries(NAMES.map((n) => [n, restOf(half, n).multiply(h)])); withClip(half, [clipOf(halfKeys)]);
+  for (let i = 0; i < 300; i++) half.self.tick();
+  half.self.wingsFolded = true; let jump = 0;
+  for (let i = 0; i < 360; i++) {
+    const was = NAMES.map((n) => half.nodes[n].quaternion.clone()); half.self.tick();
+    NAMES.forEach((n, k) => { jump = Math.max(jump, half.nodes[n].quaternion.angleTo(was[k])); });
+  }
+  check('a 170 deg fold under the idle sweep moves smoothly, frame to frame', jump < 0.15, `${jump.toFixed(3)} rad max step`);
+  check('...and still lands on its key', Math.max(...NAMES.map((n) => off(half, n, halfKeys[n] as THREE.Quaternion))) < 1e-3);
+}
+
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and
 // then the clip, and getting up must hand back the clip's hips, not the kneel nobody owns any more (PR #283 review)
 {
