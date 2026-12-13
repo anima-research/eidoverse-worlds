@@ -97,8 +97,9 @@ import { pending, P, onIdle, laneStats as schedLaneStats } from './lib/render/sc
 import { laneStats as loadLaneStats } from './lib/render/loadwork.js';
 import { colliderCacheStats } from './lib/colliders.js';
 import { statusChip, paintHud } from './lib/ui/statuschips.js';
-import { governPerformance, governorDebug, whenCalm, applyPendingPixelRatio } from './lib/render/governor.js';
-import { registerSystem, startFrame, frameDebug } from './lib/render/frameloop.js';
+import { governPerformance, governorDebug, whenCalm, applyPendingPixelRatio, setFullDetail } from './lib/render/governor.js';
+import { registerSystem, setSystemEnabled, startFrame, frameDebug } from './lib/render/frameloop.js';
+import { prepareCapture } from './lib/render/capture.js';
 import { perf } from './lib/render/perf.js';
 import { renderWorld, drawStats, setDrawBatching } from './lib/render/render.js';
 import { updateMaterials, materialsDebug } from './lib/render/materials.js';
@@ -138,7 +139,10 @@ setResidencyFocus(() => myState?.pos ?? null);
 setSnapReadiness(async (follow) => {
   const r = residencyDebug(), warm = warmStats();
   const body = !!remotes.get(follow)?.avatar, builds = anyBuildsPending();
-  return { ready: body && !builds && !r.loading && !r.standins, body, builds, models: r.real,
+  let ready = body && !builds && !r.loading && !r.standins;
+  // a session that draws on demand has drawn nothing yet: compile what the snap will draw before calling it ready
+  if (ready && CONFIG.drawOnDemand) await prepareCapture();
+  return { ready, body, builds, models: r.real,
     loading: r.loading + r.standins, compiling: warm.pending + (warm.running ? 1 : 0) };
 });
 initShaderBudget();
@@ -455,6 +459,8 @@ registerSystem('xrvignette', (dt) => tickXRVignette(dt));
 registerSystem('pixel-ratio', () => applyPendingPixelRatio());   // a resize clears the canvas: before the draw, never after
 registerSystem('instances', () => tickInstances());
 registerSystem('render', renderWorld);
+// a session that draws on demand (?renderer) draws only inside a capture (capture.js), at full detail for this page
+if (CONFIG.drawOnDemand) { setSystemEnabled('render', false); setFullDetail(true, { persist: false }); }
 registerSystem('xrmirror', () => tickXRMirror());
 bus.on('xr:mic', async () => { const { xrMicPress } = await import('./lib/xr/vrmic.js'); await xrMicPress(); });
 bus.on('xr:select', (id) => sceneSelect(id));

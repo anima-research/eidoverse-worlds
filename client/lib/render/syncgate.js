@@ -195,6 +195,10 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
     }
     return ret;
   };
+  // A draw whose frame is used once (a capture) runs inside oneShot: a skipped draw there is a wrong picture, not a
+  // frame late, so nothing it builds defers its link (buildRenderPath).
+  let oneShot = 0;
+  stats.oneShot = (draw) => { oneShot++; try { return draw(); } finally { oneShot--; } };
   const buildRenderPath = (renderObject, settle) => {
     stats.renderPath++;
     if (!isWorldPass(renderer.getRenderTarget())) stats.intoTarget++;
@@ -204,7 +208,10 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
     // target defers too, since a blocking build of one can reset the driver; its owner redraws once it links.
     const fsLen = renderObject.pipeline?.fragmentProgram?.code?.length ?? 0;
     const giantAside = fsLen > GIANT_FS && !isWorldPass(renderer.getRenderTarget());
-    const deferring = gate && !!be.parallel && (isWorldPass(renderer.getRenderTarget()) || giantAside);
+    // Inside oneShot (a capture: capture.js) the world drawn to the canvas is a one-shot too, so it links now, except
+    // a giant program, whose blocking build can reset the driver.
+    const deferring = gate && !!be.parallel && (giantAside || (isWorldPass(renderer.getRenderTarget()) && (!oneShot || fsLen > GIANT_FS)));
+    if (oneShot && gate && be.parallel && !deferring && isWorldPass(renderer.getRenderTarget())) stats.oneShotLinked = (stats.oneShotLinked ?? 0) + 1;
     if (giantAside && gate && be.parallel) stats.intoTargetDeferred = (stats.intoTargetDeferred ?? 0) + 1;
     let ret;
     const mine = [];

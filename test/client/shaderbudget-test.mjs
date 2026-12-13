@@ -256,4 +256,22 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   { const call = readFileSync(new URL('../../client/lib/core.js', import.meta.url), 'utf8').match(/installSyncGate\(renderer, \{[^}]*\}\)/g) ?? [];
     ok('D6b core.js hands the page\'s URL flags to installSyncGate, last, so nothing overrides them', call.length === 1 && /\.\.\.syncGateParams\(CONFIG\.params\)\s*\}\)$/.test(call[0]), call); }
 }
+// oneShot: a draw whose frame is used once (a capture, capture.js) never defers a link on the canvas, so no object is
+// skipped from the only frame sent; outside it the world pass defers as before, and a giant program defers in both.
+{
+  const r = rig({ budgetParam: '1000' });
+  const mat = (name) => ({ name, type: 'MeshStandardNodeMaterial' });
+  r.build(r.object(mat('loop'), 5, 70));
+  ok('O1 outside oneShot a canvas build defers its link (the frame loop: a frame late is fine)', r.g.deferred === 1 && r.pending.length === 1, { deferred: r.g.deferred });
+  const ret = r.g.oneShot(() => { r.build(r.object(mat('shot'), 5, 70)); return 'drawn'; });
+  ok('O2 inside oneShot a canvas build links now: nothing deferred, the link counted, the draw\'s value returned',
+    r.g.deferred === 1 && r.pending.length === 1 && r.g.oneShotLinked === 1 && ret === 'drawn', { deferred: r.g.deferred, linked: r.g.oneShotLinked, ret });
+  r.g.oneShot(() => r.build(r.object(mat('giant'), 5, 450)));
+  ok('O3 a giant program (> 400 KB) still defers inside oneShot: its blocking build can reset the driver', r.g.deferred === 2 && r.pending.length === 2, { deferred: r.g.deferred });
+  try { r.g.oneShot(() => { throw new Error('draw failed'); }); } catch {}
+  r.build(r.object(mat('after'), 5, 70));
+  ok('O4 a draw that throws inside oneShot leaves the scope: the next frame-loop build defers again', r.g.deferred === 3, { deferred: r.g.deferred });
+  r.g.oneShot(() => r.g.oneShot(() => {})); r.build(r.object(mat('nested'), 5, 70));
+  ok('O5 nested oneShot scopes unwind to outside', r.g.deferred === 4, { deferred: r.g.deferred });
+}
 S.done();

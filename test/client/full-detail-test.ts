@@ -69,6 +69,14 @@ for (let i = 0; i < 30; i++) tick(40);
 check('control — off, sustained mid fps: the cruise DOES step pixels', dbg().pixelRatio < 1, visible());
 G.setFullDetail(true); G.setFullDetail(false); G.applyPendingPixelRatio();
 
+// a renderer session pins full detail for this page only (main.js: setFullDetail(true, { persist: false }))
+mem.set('ew-full-detail', '0');
+G.setFullDetail(true, { persist: false });
+check('persist:false — on, and nothing written', G.getFullDetail() === true && mem.get('ew-full-detail') === '0', [...mem]);
+{ const s1 = sheds(); for (let i = 0; i < 60; i++) tick(12); for (let i = 0; i < 60; i++) tick(40);
+  check('persist:false — slow and mid fps move nothing', sheds() === s1 && dbg().pixelRatio === 1, visible()); }
+G.setFullDetail(false, { persist: false }); G.applyPendingPixelRatio();
+
 // GRASS SHED, THEN CLEARED: restore() needs a live field, so the switch must reset the budget itself
 for (let i = 0; i < 150 && S.grass >= 1; i++) tick(12);
 check('(setup) the meadow was thinned', S.grass < 1, visible());

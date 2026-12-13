@@ -8,10 +8,22 @@ import { renderWorld } from './render.js';
 export function captureFrame() {
   // a handled GPU loss: the canvas still holds the LAST frame, and a readback would pass it off as now
   if (globalThis.__gpuLost?.fired) throw new Error('GPU lost: no frame to capture');
-  renderWorld();
+  // A deferred shader link skips its object's draw (syncgate.js), and the frame sent is the only one: so the draw
+  // runs in the sync gate's one-shot scope, where every link a draw needs completes before it draws.
+  const gate = globalThis.__syncGate;
+  if (gate?.oneShot) gate.oneShot(renderWorld); else renderWorld();
   const url = renderer.domElement.toDataURL('image/png');
   if (url.length < 2000) throw new Error('empty frame readback');
   return url;
+}
+
+let compiling = null;
+/** Compile what a capture would draw, off the main thread where the driver can (compileAsync), so the capture's draw
+ *  finds its programs linked instead of linking them itself. A session that draws on demand awaits this before it
+ *  reports ready for a snap (main.js). One compile runs at a time; a failure leaves the draw to link what is left. */
+export function prepareCapture() {
+  if (typeof renderer.compileAsync !== 'function') return Promise.resolve();
+  return (compiling ??= Promise.resolve().then(() => renderer.compileAsync(scene, camera)).catch(() => {}).finally(() => { compiling = null; }));
 }
 
 const _at = new THREE.Vector3();
