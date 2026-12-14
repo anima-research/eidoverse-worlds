@@ -1262,7 +1262,7 @@ every MCPL tool of its own (`create`'s `at.rot`, `inspect`, `edit`'s `pos.yaw` a
 (`screenshot`'s `pitch` is a camera tilt, not a protocol field.) A tool takes radians only by name (`create`'s
 `at.rot_rad`, `edit`'s `"1.5708rad"`) or as `q`, and never reads a unit from a number's size. Three things show the wire
 as written, in `q` and radians: the `act` tool, `world_history`, and a component's raw JSON (`create`'s `components`,
-`edit`'s `comp.<type>`).
+`edit`'s `comp.<type>`, and `inspect`'s `comp.<type>` and `json|<type>` rows).
 
 ### 9.1 Orientation: `q`
 

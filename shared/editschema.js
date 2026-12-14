@@ -78,12 +78,8 @@ export function parseEntry(text, current, { deg = false, unit } = {}) {
     if (rad || !NUMBER_RE.test(m[2])) return null;
     let n = +m[2];
     if (m[3]) n = current * n / 100;
-    switch (m[1]) {
-      case '+': return current + n;
-      case '-': return current - n;
-      case '*': return current * n;
-      case '/': return n ? current / n : null;
-    }
+    const r = m[1] === '+' ? current + n : m[1] === '-' ? current - n : m[1] === '*' ? current * n : n ? current / n : NaN;
+    return Number.isFinite(r) ? r : null;
   }
   if (!NUMBER_RE.test(t)) return null;
   const v = +t;
@@ -546,7 +542,7 @@ export function inspectSchema(ent, id, live = {}) {
     const doc = effectFor(inst.effect, live.effects ?? (() => null)); const at = Array.isArray(inst.at) ? inst.at : [0, 0, 0];
     const effects = ESSENTIAL_NAMES.includes(inst.effect) ? ESSENTIAL_NAMES : [...ESSENTIAL_NAMES, inst.effect ?? '?'];
     const params = Object.entries(doc?.params ?? {}).flatMap(([name, p]) => { const v = inst.params?.[name] ?? paramShown(doc, name); const k = `param|${name}`, hint = p.help;
-      if (p.type === 'number') return [{ t: 'num', k, label: name, value: v, step: angleParam(p) ? 5 : (p.max ?? 10) - (p.min ?? 0) > 20 ? 10 : 0.05, dp: Number.isInteger(v) && (p.max ?? 0) > 20 ? 0 : 2, min: p.min, max: p.max, hint, ...(angleParam(p) ? { deg: true } : {}) }];
+      if (p.type === 'number') return [{ t: 'num', k, label: name, value: v, step: angleParam(p) ? 5 : (p.max ?? 10) - (p.min ?? 0) > 20 ? 10 : 0.05, dp: Number.isInteger(v) && (p.max ?? 0) > 20 ? 0 : 2, min: p.min, max: p.max, hint, ...(angleParam(p) ? { deg: true, ...(p.to.every((b) => /\.rotation\.velocity$/.test(String(b.path))) ? { rate: true } : {}) } : {}) }];
       if (p.type === 'area') return [{ t: 'num', k, label: name, value: Array.isArray(v) ? v[0] : v, step: 0.05, dp: 2, min: p.min, max: p.max, unit: 'm', hint: `${hint ?? ''}${Array.isArray(v) ? ' (per-axis [x, y, z] in the JSON below)' : ''}` }];
       if (p.type === 'enum') return [{ t: 'enum', k, label: name, value: v ?? p.values[0], options: p.values.map((x) => ({ v: x, label: x })), hint }];
       if (p.type === 'bool') return [{ t: 'check', k, label: name, value: v === true, hint }];
@@ -1431,12 +1427,12 @@ export function editOps(ent, id, edits, live = {}) {
 }
 
 /** The schema as it is read and typed: a degree row's (deg: true) numbers are radians inside the schema, as the wire keeps
- *  them, and here they are degrees, with unit '°' (its step already is). What the inspect tool's json shows, so a value
+ *  them, and here they are degrees, with unit '°' ('°/s' for a rate; its step already is). What the inspect tool's json shows, so a value
  *  read from it can be written back with edit unchanged. */
 export function faceSchema(schema) {
   const face = (f) => {
     if (!f?.deg) return f;
-    const o = { ...f, unit: '°' };
+    const o = { ...f, unit: f.rate ? '°/s' : '°' };
     for (const k of ['value', 'def', 'min', 'max', 'softMin', 'softMax']) if (typeof f[k] === 'number') o[k] = +(f[k] * R2D).toFixed(9);
     return o;
   };
@@ -1451,14 +1447,15 @@ export function describeSchema(schema, { verbsHint = true } = {}) {
     for (const f of g.fields) {
       if (f.t === 'btn' || f.t === 'list' || (f.t === 'json' && f.commit)) continue;
       if (f.t === 'info') { if (f.value) L.push(`  ${f.label ? `${f.label}: ` : ''}${f.value}`); continue; }
-      const val = f.t === 'num' || f.t === 'range' ? (f.deg ? `${+(f.value * R2D).toFixed(2)}°` : `${+(+f.value).toFixed(f.dp ?? 2)}${f.unit ? ' ' + f.unit : ''}`)
+      const deg = f.rate ? '°/s' : '°';   // a rad/s row reads in degrees per second
+      const val = f.t === 'num' || f.t === 'range' ? (f.deg ? `${+(f.value * R2D).toFixed(2)}${deg}` : `${+(+f.value).toFixed(f.dp ?? 2)}${f.unit ? ' ' + f.unit : ''}`)
         : f.t === 'color' ? '0x' + (f.value ?? 0).toString(16).padStart(6, '0')
         : f.t === 'enum' ? `${f.value}  [${f.options.map((o) => o.v).join('|')}]`
         : f.t === 'check' ? (f.value ? 'yes' : 'no')
         : f.t === 'text' ? (f.value === '' ? '—' : String(f.value).slice(0, 120))
         : f.t === 'json' ? String(f.value).replace(/\s+/g, ' ').slice(0, 120)
         : f.t === 'ref' ? (f.value == null ? '— (none)' : String(f.value)) : String(f.value);
-      const lv = (x) => (x == null ? '' : f.deg ? `${+(x * R2D).toFixed(2)}°` : x);
+      const lv = (x) => (x == null ? '' : f.deg ? `${+(x * R2D).toFixed(2)}${deg}` : x);
       const lim = f.t === 'num' && (f.min != null || f.max != null || f.softMax != null) ? `  (${lv(f.min)}…${lv(f.max ?? f.softMax)}${f.max == null && f.softMax != null ? ' soft' : ''})` : '';
       const ro = f.disabled ? '  [read-only: ' + (f.hint ?? '') + ']' : f.driven ? `  [rest pose — driven by ${f.driven}]` : '';
       L.push(`  ${g.group}.${f.k} = ${val}${lim}${ro}`);

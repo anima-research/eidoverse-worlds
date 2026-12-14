@@ -112,8 +112,9 @@ export function sameRotation(a, b, eps = 1e-9) {
 
 /** How a person or an agent reads q: [x, y, z] in degrees, XYZ order (the order create's at.rot and an agent's edit
  *  rot.x/y/z use), each in (-180, 180]. An upright q reads as its heading alone, [0, h, 0], as the inspector reads it,
- *  never [180, 180 - h, 180]. */
+ *  never [180, 180 - h, 180]. A q that isn't four finite numbers with a nonzero norm is identity (PROTOCOL §9.1): [0, 0, 0]. */
 export function rotDegOf(q) {
+  if (!Array.isArray(q) || q.length !== 4 || !q.every(Number.isFinite) || !Math.hypot(...q)) return [0, 0, 0];
   const upright = Math.abs(q[0]) < 1e-12 && Math.abs(q[2]) < 1e-12;
   const { e } = eulerFromQ(q, 'XYZ', upright ? [0, 2 * Math.atan2(q[1], q[3]), 0] : null);
   return e.map((r) => wrapDeg(r * R2D));

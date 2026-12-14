@@ -392,8 +392,8 @@ same order as `edit`'s `rot.x/y/z`. A heading alone is `rot: [0, 90, 0]`. At 0 a
 180. The `pitch` of `screenshot` is in degrees as well. To give radians, name them: `at.rot_rad`, a typed value such as
 `"1.5708rad"`, or a quaternion `q`. A tool never guesses the unit from the size of a number. So `create` refuses the old
 `at: {pos, yaw}` and names `rot` and `rot_rad` instead. It also refuses a typed value with other text after the number.
-`act` is the raw wire, and it takes radians. `world_history` shows the log as written, in `q` and radians. Component values are radians too, in `create`'s `components` and in
-`edit`'s `comp.<type>`. The exception is a name that says degrees, such as `turn {deg}`. Changed in December 2026:
+`act` is the raw wire, and it takes radians. `world_history` shows the log as written, in `q` and radians. Component values are radians too. That holds in `create`'s `components` and in
+`edit`'s `comp.<type>`. It also holds in `inspect`'s raw rows, which are `comp.<type>` and each group's `json|<type>`. The exception is a name that says degrees, such as `turn {deg}`. Changed in December 2026:
 `create`'s `at.yaw` in radians became `at.rot` in degrees. `body_state`'s `root.yaw` changed from radians to degrees.
 **The world itself is `@world`**: `inspect {id: "@world"}` shows its Sky,
 Weather, Terrain and Grass, and `edit` writes `sky.tz sky.hours sky.clouds

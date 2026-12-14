@@ -16,7 +16,7 @@
 // with a `light` component, guard merged into lock. A lock no longer makes the pose read-only in the schema: the
 // door refuses the move (code `locked`), so that is now checked at the door.
 
-import { inspectSchema, channels, editOps, describeSchema, fieldAt, parseEntry, addOps } from "../../shared/editschema.js";
+import { inspectSchema, channels, editOps, describeSchema, fieldAt, parseEntry, addOps, faceSchema } from "../../shared/editschema.js";
 import { scratchWorld, flat, foldRecordOf } from "../harness/scratchworld.ts";
 import { qHeading } from "../../shared/rot.js";
 import { registerDraft } from "../../shared/drafts.js";
@@ -169,6 +169,14 @@ console.log("\nref field (look-at.target): a pick names another entity as a valu
   check("a look-at comp declares a ref field carrying its target id", fieldAt(sl, "look-at.target")?.t === "ref" && fieldAt(sl, "look-at.target")?.value === "lamp3", JSON.stringify(fieldAt(sl, "look-at.target")));
   const viewer = inspectSchema({ pos: [0, 0, 0], yaw: 0, scale: 1, "look-at": { target: "@viewer" } }, "w2");
   check("a look-at at the viewer → the ref is empty and the chip says the viewer", fieldAt(viewer, "look-at.target")?.value === null && fieldAt(viewer, "look-at.target@")?.value === "@viewer", JSON.stringify(fieldAt(viewer, "look-at.target@")));
+  // a rate in rad/s reads in degrees per second, not degrees: look-at.speed (the registry's rad/s) and a particle param
+  // bound to rotation.velocity; a param bound to an angle (rotation.angle) stays degrees
+  { const doc = { emitters: { e: { rotation: { velocity: 1 } } }, params: { spin: { type: "number", min: 0, max: 10, to: [{ path: "emitters.e.rotation.velocity" }] }, tilt: { type: "number", min: 0, max: 3, to: [{ path: "emitters.e.rotation.angle" }] } } };
+    const rates = inspectSchema({ ...looker, "look-at": { target: "lamp3", speed: Math.PI }, particles: { effect: "sha256:" + "ab".repeat(32), params: { spin: Math.PI, tilt: 0.5 } } }, "w3", { effects: () => doc });
+    const txt = describeSchema(rates), face = faceSchema(rates);
+    check("a rad/s row reads °/s in the text and the json, an angle row °: look-at.speed and a spin param 180°/s, a tilt param 28.65°",
+      /look-at\.speed = 180°\/s/.test(txt) && /param\|spin = 180°\/s/.test(txt) && /param\|tilt = 28\.65°  /.test(txt) && fieldAt(face, "look-at.speed")?.unit === "°/s" && fieldAt(face, "particles.param|tilt")?.unit === "°",
+      txt.split("\n").filter((l) => /speed|param\|/.test(l)).join(" | ")); }
   check("no look-at comp → no ref field", !fieldAt(inspectSchema({ pos: [0,0,0], yaw: 0, scale: 1 }, "w3"), "look-at.target"));
   const rset = editOps({ pos: [0,0,0], yaw: 0, scale: 1, "look-at": { target: "@viewer" } }, "w2", { "look-at.target": "lamp3" });
   const lv = sets(rset, "look-at");
@@ -233,7 +241,7 @@ console.log("\ndescribeSchema reads like an inspector:");
   const typed: [string, unknown, number | null, object?][] = [
     ["a number", 4, 4], ["garbage", "x", null], ["hex", "0x10", null], ["trailing text, not dropped", "90abc", null, DEG],
     ["a degree row's own unit", "90°", 90, DEG], ["…as deg", "+=90deg", 90, DEG], ["radians only by name", "1.5708rad", 1.5708 * 180 / Math.PI, DEG],
-    ["no radians in relative math", "+=0.1rad", null, DEG], ["radians on a metre row", "1rad", null, M], ["a metre row's own unit", "2 m", 2, M],
+    ["no radians in relative math", "+=0.1rad", null, DEG], ["radians on a metre row", "1rad", null, M], ["a metre row's own unit", "2 m", 2, M], ["relative math past the largest number", "+=1e309", null],
   ];
   const misread = typed.filter(([, v, want, o]) => { const got = parseEntry(v, 0, o); return want === null ? got !== null : got === null || Math.abs(got - want) > 1e-9; });
   check("parseEntry reads the whole entry: a row's own unit, radians only by name on a degree row, anything else refused", !misread.length, misread.map((c) => c[0]).join("; "));

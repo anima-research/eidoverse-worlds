@@ -256,7 +256,7 @@ function stepper(value, f, commit) {
     plus.onclick = () => send(toWire(+toFace(wire) + cur.step));
     wrap.append(minus, num, plus);
   } else wrap.append(num);
-  if (unit || deg) wrap.append(el('span', 'sp-unit', deg ? '°' : unit));
+  if (unit || deg) wrap.append(el('span', 'sp-unit', deg ? (cur.rate ? '°/s' : '°') : unit));
 
   wrap.update = (nf) => {
     Object.assign(cur, nf); cur.mixed = !!nf.mixed;
