@@ -18,7 +18,7 @@
 // syncgate is a WebGL backend's: on Windows without WebGL 2 (windows-latest) every row is n/a (optional), as xr-confirm;
 // on any other OS a missing WebGL 2 context fails row H0.
 // Usage: bun test/client/syncgate-probe.mjs [origin] [--mutate-never-drain]   (run under a memory guard: headless Chromium renders on the CPU)
-import { launchBrowser, ownedWorld, checker, drawn, xrGLOrNa } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, drawn, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
 
 const C = checker(), { check, done } = C;
 const MUTATE = process.argv.includes('--mutate-never-drain');
@@ -95,8 +95,7 @@ async function run() {
   const pg = await page();
   const errs = [];
   pg.on('pageerror', (e) => errs.push(String(e)));
-  const ev = (fn, arg) => Promise.race([pg.evaluate(fn, arg),
-    new Promise((_, rej) => setTimeout(() => rej(new Error('page main thread pinned for 20 s')), 20000))]);
+  const ev = (fn, arg) => evalTimeout(pg, fn, arg, 20_000);
   await pg.goto(`${world.origin}/?world=staging&name=gateprobe&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => !!globalThis.__syncGate && globalThis.__ewEngineUp, null, { timeout: 60000 });
   await drawn(pg, 120);   // let the boot's own warms settle

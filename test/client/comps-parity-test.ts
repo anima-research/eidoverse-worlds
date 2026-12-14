@@ -11,7 +11,7 @@
 // `const lab = ((globalThis.__lab ??= {})[r.id] ??= bagOf(r.id)?.label);` — the row then reads the old label while the
 // Inspector reads the new (verified red 2026-11-02).
 // Hygiene (memory reference_browser_probe_hygiene.md): wait on conditions, every gate prints its stage, teardown in finally.
-import { scratchBench, mkCheck } from '../harness/harness.ts';
+import { scratchBench, bootClientPage, mkCheck } from '../harness/harness.ts';
 import { tryUntil } from '../gate/wait.ts';
 import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { pagedEval } from '../harness/idalias.ts';
@@ -24,10 +24,7 @@ let gpuNote = '';   // gpu-noise.ts: on the last line, the only one a passing su
 const becomes = async (expr: string, ms = 8000) => !!(await tryUntil(expr.slice(0, 80), () => evalJson(expr), { ms, step: 100 }));
 
 try {
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); addEventListener('unhandledrejection', (e) => __errs.push('rejection: ' + (e.reason?.message ?? e.reason)));` });
-  await cdp.send('Page.navigate', { url: `${BASE}/?name=editbot&world=parity` });
-  const count = async () => (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0;
-  const secs = (await tryUntil('the client boots', async () => ((await count()) >= 4 ? count() : null), { ms: 60_000, step: 500 })) ?? (await count());
+  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=editbot&world=parity`, { splashBypass: false, ms: 60_000 });
   check('client boots', secs >= 4, `${secs} sections`);
   if (secs < 4) {   // what the page was doing when it didn't boot: a red carries its own evidence
     const page = await evalJson(`import('/lib/net.js').then(() => 'imported', (e) => 'failed: ' + e.message).then((net) => ({ href: location.href, ready: document.readyState, net, errs: (window.__errs ?? []).slice(0, 10), body: document.body?.innerText?.slice(0, 300) ?? null }))`).catch((e) => ({ evalFailed: String(e) }));

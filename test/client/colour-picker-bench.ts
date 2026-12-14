@@ -5,7 +5,7 @@
 //
 //   CHROME=… bun test/client/colour-picker-bench.ts        (EDIT_SHOT=/path.png saves the open picker)
 
-import { scratchBench, mkCheck, sleep } from '../harness/harness.ts';
+import { scratchBench, bootClientPage, mkCheck, sleep } from '../harness/harness.ts';
 import { pagedEval } from '../harness/idalias.ts';
 import { pageWaiter } from '../gate/wait.ts';
 import { beyondGpuNoise } from '../harness/gpu-noise.ts';
@@ -17,13 +17,11 @@ const { check, tally } = mkCheck();
 const waitFor = pageWaiter(evalJson, 6000);
 const painted = () => evalJson(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
 
-await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); const ce = console.error.bind(console); console.error = (...a) => { __errs.push('console: ' + a.map(String).join(' ')); ce(...a); };` });
-await cdp.send('Page.navigate', { url: `${BASE}/?name=pickbot&world=pickbench` });
 {
-  let secs = 0;
-  for (let i = 0; i < 120 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`)) ?? 0; if (secs < 4) await sleep(500); }
+  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=pickbot&world=pickbench`, {
+    init: `const ce = console.error.bind(console); console.error = (...a) => { __errs.push('console: ' + a.map(String).join(' ')); ce(...a); };`,
+  });
   check('client boots', secs >= 4, `${secs} sections`);
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
 }
 
 const lamp = 'picklamp';

@@ -12,7 +12,7 @@
   "own-ok": 1
  },
  "test/client/colour-picker-bench.ts": {
-  "bare-wait": 2
+  "bare-wait": 1
  },
  "test/client/confirmcenter-test.ts": {
   "own-ok": 1
@@ -139,7 +139,7 @@
   "bare-wait": 5
  },
  "test/protocol/batch2-probe.ts": {
-  "bare-wait": 6
+  "bare-wait": 5
  },
  "test/protocol/build-probe.ts": {
   "bare-wait": 1
@@ -148,7 +148,7 @@
   "own-ok": 1
  },
  "test/protocol/client-check.ts": {
-  "bare-wait": 33
+  "bare-wait": 32
  },
  "test/protocol/climb-env-check.ts": {
   "own-ok": 1
@@ -184,7 +184,7 @@
   "bare-wait": 5
  },
  "test/protocol/party-probe.ts": {
-  "bare-wait": 31
+  "bare-wait": 30
  },
  "test/protocol/physics-volume-check.ts": {
   "own-ok": 1
@@ -223,7 +223,7 @@
   "own-ok": 1
  },
  "test/protocol/xss-probe.ts": {
-  "bare-wait": 8
+  "bare-wait": 7
  },
  "test/protocol/zone-water-check.ts": {
   "own-ok": 1

@@ -115,6 +115,15 @@ export async function iwerInit(pg, { cloud = null } = {}) {
   });
 }
 
+/** `pg.evaluate(fn, arg)` raced against a deadline, clearing the timer on settle so a pinned main thread fails loudly without dangling timers. */
+export function evalTimeout(pg, fn, arg, ms = 60_000) {
+  let to;
+  return Promise.race([
+    pg.evaluate(fn, arg),
+    new Promise((_, rej) => { to = setTimeout(() => rej(new Error(`page main thread pinned for ${ms / 1000} s`)), ms); }),
+  ]).finally(() => clearTimeout(to));
+}
+
 /** Wait until the page has run `n` more animation-frame callbacks: a wait on the document's frames, not on the clock. They
  *  are rAF's, not the app's renderer's: a render loop that stopped while the document still animates passes.
  *  A loop that stops (a hidden page, a lost device) rejects instead of hanging the probe: after 3 s a frame, at least

@@ -19,7 +19,8 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
+import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
+import { beyondGpuNoise } from "../harness/gpu-noise.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 
 const ENGINE = path.resolve(import.meta.dir, "../..");
@@ -58,14 +59,13 @@ await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
 const UNTRUSTED = "untrusted-b2probe.example.net", TRUSTED = "b2probe.vrcdn.live";
 const sawHost = (h: string) => outside.some((u) => { try { return new URL(u).hostname === h; } catch { return false; } });
 
-let paced = 0; const unwritten: any[] = [];   // write()'s record, read by W1 after the try
+let paced = 0, gpuNote = ""; const unwritten: any[] = [];   // write()'s record, read by W1 after the try
 try {
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); try { localStorage.removeItem('eido.allowUntrustedLinks'); } catch {}` });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
-  let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
+  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=${ME}&world=${WORLD}`, {
+    init: `try { localStorage.removeItem('eido.allowUntrustedLinks'); } catch {}`,
+  });
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
   if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   check("B1 world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // the media modules are loaded by the page (main.js imports them): wait for them to answer
   await waitFor(`Promise.all([import('/lib/realize/sounds.js'), import('/lib/realize/pictures.js'), import('/lib/realize/texts.js'), import('/lib/realize/lookats.js')]).then(() => true)`);
@@ -194,11 +194,12 @@ try {
   check("HIS1 History › biggest contributors: who made it, in the Credits words", await waitFor(`/made it/.test(document.querySelector('[data-frame="history"]')?.textContent ?? '')`, 6000),
     await evalJson(`(document.querySelector('[data-frame="history"]')?.textContent ?? '').slice(0, 300)`));
 
-  check("no page errors", !(await evalJson(`__errs.length`)), await evalJson(`__errs`));
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
+  check("no page errors", real.length === 0, { gpuGone, dropped, real });
 } catch (e: any) { check("probe ran to the end", false, String(e?.stack ?? e).slice(0, 500)); }
 // after the try: a write refused early can make a later step throw, and W1 still names it, every one (no 600-char cap)
 check0("W1 every write the probe made was taken (a `rate` refusal waited out and sent again; anything else named here)", unwritten.length === 0,
   unwritten.length ? `${unwritten.length} not taken (paced ${paced}×): ${unwritten.map((u) => `${u.verb} ${u.id}: ${typeof u.refused === "string" ? u.refused : `${u.refused.code} (${u.refused.reason})${u.refused.mayHaveLanded ? ", may have landed" : ""}`}`).join("; ")}` : "");
-console.log(`[batch2-probe] ${tally.passed} passed, ${tally.failed} failed`);
+console.log(`[batch2-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

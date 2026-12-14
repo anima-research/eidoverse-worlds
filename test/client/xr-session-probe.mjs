@@ -24,7 +24,7 @@
 //    once at entry); XR_RES_SCALES itself is xrpixelratio-test's row.
 // Every wait is on the page's own state (byFrame: a condition, polled once a frame, with a cap).
 // The mutant each row was seen red on: this file's commit messages (git log -- test/client/xr-session-probe.mjs).
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, xrGLOrNa } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
 const C = checker(), { check, done } = C;
 const FRAMES = 20;   // session frames the render rows need at the least (the old throw came ~0.5 s in)
 const { browser, page } = await launchBrowser();
@@ -33,8 +33,7 @@ await xrGLOrNa('xr-session', page, C, () => browser.close());
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
 const pg = await page();
 // a pinned main thread must print a line, not hang the run
-const ev = (fn, arg, ms = 60000) => Promise.race([pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error(`evaluate timed out after ${ms} ms`)), ms))]);
+const ev = (fn, arg, ms) => evalTimeout(pg, fn, arg, ms);
 await iwerInit(pg, { cloud: 'off' });
 await pg.addInitScript(() => {
   if (window.__probe) return;

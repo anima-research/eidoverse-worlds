@@ -18,7 +18,8 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
+import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
+import { beyondGpuNoise } from "../harness/gpu-noise.ts";
 import { pageWaiter } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -44,14 +45,13 @@ function guest(name: string) {
       const t0 = Date.now(); while (Date.now() - t0 < 5000) { const s = msgs.find((m) => m.type === "snapshot"), e = msgs.find((m) => m.type === "error"); if (s || e) return { snap: s, err: e }; await sleep(50); } return {}; } };
 }
 
+let gpuNote = "";
 try {
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
-    window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => __csp.push({ dir: e.effectiveDirective, blocked: e.blockedURI, sample: e.sample }));` });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=Victim&world=${WORLD}` });   // a guest, default settings
-  let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
+  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=Victim&world=${WORLD}`, {   // a guest, default settings
+    init: `window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => __csp.push({ dir: e.effectiveDirective, blocked: e.blockedURI, sample: e.sample }));`,
+  });
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
   if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // The body accepts being moved by default (recut A2). The exploit under test is the HTML-rendered NAME, which
   // needs the knock to land — so the victim opts in explicitly below anyway; the default itself is asserted first.
@@ -262,10 +262,11 @@ try {
     check("C4 the page is served with a Content-Security-Policy header", !!h && /script-src/.test(h) && !/unsafe-inline'[^;]*script|script-src[^;]*'unsafe-inline'/.test(h), h);
   });
 
-  check("no page errors along the way", (await evalJson(`__errs`)).length === 0, await evalJson(`__errs`));
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
+  check("no page errors along the way", real.length === 0, { gpuGone, dropped, real });
 } catch (e) {
   check("the probe threw", false, String(e?.stack ?? e));
 }
-console.log(`[xss-probe] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
+console.log(`[xss-probe] ${tally.passed} passed, ${tally.failed} failed${tally.note()}${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

@@ -25,7 +25,7 @@
 // domquad.js applyPanelAlpha, the material never transparent (vr-a blends); in quadcolour.js, no ACES undo (colour,
 // grade), saturation fixed at 1 (grade).
 // Run one headless browser at a time; clouds are forced off before boot here.
-import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const C = checker(), { check, done } = C;
@@ -38,8 +38,7 @@ const { browser, page } = await launchBrowser();
 await xrGLOrNa('xr-quad-colour', page, C, () => browser.close());
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
 const pg = await page();
-const ev = (fn, arg) => Promise.race([pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error('page main thread pinned for 60 s')), 60000))]);
+const ev = (fn, arg) => evalTimeout(pg, fn, arg);
 let shotN = shotBase;
 const save = (name, dataUrl) => { if (!shotDir || !dataUrl) return; const f = `${shotDir}/${shotN++}-${name}.png`; writeFileSync(f, Buffer.from(dataUrl.split(',')[1], 'base64')); console.log(`  · shot ${f}`); };
 

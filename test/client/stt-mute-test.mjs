@@ -12,12 +12,11 @@ import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
 import { until } from '../gate/wait.ts';
+import { installSkewClock, stubAudioContext } from '../harness/audio-mock.ts';
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 
-// a controlled clock: `skew` moves performance.now (the latch's clock) on, while the gate is closed, with no waiting
-const realNow = performance.now.bind(performance);
-let skew = 0;
-performance.now = () => realNow() + skew;
+// a controlled clock: `clock.advance(...)` moves performance.now (the latch's clock) on, while the gate is closed, with no waiting
+const clock = installSkewClock();
 const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 const said = [];
 mock.module(lib('net.js'), () => ({
@@ -25,18 +24,8 @@ mock.module(lib('net.js'), () => ({
 }));
 const hints = [];
 mock.module(lib('ui/ui.js'), () => ({ flashHint: (m) => { hints.push(m); } }));
-let room = 0;   // the RMS the stub microphone hears
-const node = () => ({ connect() {}, disconnect() {} });
-mock.module(lib('audio/audioctx.js'), () => ({
-  audioContext: () => ({
-    currentTime: 0, sampleRate: 48000, state: 'running',
-    createAnalyser: () => ({ ...node(), fftSize: 0, getFloatTimeDomainData(buf) { buf.fill(room); } }),
-    createMediaStreamSource: node,
-    createGain: () => ({ ...node(), gain: { value: 0, setTargetAtTime(v) { this.value = v; } } }),
-    createMediaStreamDestination: () => { const tr = { kind: 'audio', enabled: true, stop() {} }; return { ...node(), stream: { getTracks: () => [tr], getAudioTracks: () => [tr] } }; },
-    createDelay: () => ({ ...node(), delayTime: { value: 0, setTargetAtTime() {} } }),
-  }),
-}));
+const { state: audio, audioContext } = stubAudioContext();
+mock.module(lib('audio/audioctx.js'), () => ({ audioContext }));
 
 // the recognizer: `running` is whether it holds the mic; final() delivers a result as Chrome would; stop() delivers
 // what `flush` holds (the speech it heard before the stop) and then ends
@@ -63,9 +52,9 @@ ms.gateFor({ getTracks: () => [track], getAudioTracks: () => [track] });
 ms.setMicLive(true);
 let carried = true;   // the transport carries the lane (voicesfu.js registers the real one)
 ms.setLaneCarrier(() => carried);
-room = 0.001; await until('the gate has learned a quiet room', () => ms.micGateInfo().noise < 0.002);
-const speak = () => { room = 0.5; return until('the room hears you', () => ms.roomHears()); };
-const hush = () => { room = 0.001; return until('the gate has closed (hang and fade)', () => !ms.roomHears()); };
+audio.room = 0.001; await until('the gate has learned a quiet room', () => ms.micGateInfo().noise < 0.002);
+const speak = () => { audio.room = 0.5; return until('the room hears you', () => ms.roomHears()); };
+const hush = () => { audio.room = 0.001; return until('the gate has closed (hang and fade)', () => !ms.roomHears()); };
 
 let ok = 0, bad = 0;
 const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${n}`); };
@@ -99,23 +88,23 @@ rec.final('after unmute');
 t('unmuted: a final result is posted again', posted('after unmute'));
 
 // what the room heard before the mute is let go first, so only speech under the mute can vouch for this final
-await hush(); skew += 6000;
+await hush(); clock.advance(6000);
 ms.setModeratorMute(true);
-room = 0.5; await until('the gate open under the mute', () => ms.roomHearsDespiteModerator() && !ms.roomHears());
+audio.room = 0.5; await until('the gate open under the mute', () => ms.roomHearsDespiteModerator() && !ms.roomHears());
 rec.final('under a voice mute');
 t('a moderator\'s voice mute: captions still post (a chat mute is what refuses them), and the recognizer keeps listening',
   posted('under a voice mute') && rec.running);
 ms.setModeratorMute(false);
 
 // heard, then finalized after the voice went quiet (Chrome finalizes on the silence after speech)
-await hush(); skew += 6000;   // nothing earlier vouches for it
+await hush(); clock.advance(6000);   // nothing earlier vouches for it
 await speak();
 await hush();
 rec.final('heard then finalized');
 t('a final result the room heard in the 5 s before it is posted, though the room no longer hears you', posted('heard then finalized'));
 
 // two quick phrases, both heard, whose finals both land after the second has ended (a slow recognizer): both post
-skew += 6000;   // nothing heard for a while
+clock.advance(6000);   // nothing heard for a while
 await speak(); await hush();
 await speak(); await hush();
 rec.final('quick first');
@@ -152,12 +141,12 @@ t('the latch resets when a session ends: an unheard result in the next one is NO
 // the room heard something (a noise, say) that never became a result: it vouches for a final only for a while
 await speak();
 await hush();
-skew += 4000;
+clock.advance(4000);
 rec.final('four seconds on');
 t('a final 4 s after the room last heard you posts (a final lands a while after the speech it ends)', posted('four seconds on'));
 await speak();
 await hush();
-skew += 6000;
+clock.advance(6000);
 rec.final('six seconds on');
 t('a final 6 s after the room last heard you, with nothing heard since, is NOT posted', !posted('six seconds on'));
 

@@ -28,7 +28,7 @@
 // nothing), kept and returned, re-staged. The ring never SHOWS every quad there, so nine panels are never rasterised on
 // the CPU: the show-all rows (ring shows, ring lit, each built once, hides again, the session-2 build of new frames) run
 // only with --full (test/labs/xr-quad-softswap.lab.mjs).
-import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg } from '../harness/probe-harness.mjs';
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg, evalTimeout } from '../harness/probe-harness.mjs';
 
 const C = checker(), { check, done } = C;
 const FULL = process.argv.includes('--full');   // on argv, never env: a shell export can't turn the gate's smoke pass into the lab
@@ -38,11 +38,7 @@ await xrGLOrNa('xr-quad-softswap', page, C, async () => { try { await browser.cl
 const world = await ownedWorld({ live: liveArg() });
 const pg = await page();
 // a first show rasterises its panels on the main thread (the Debug pane here, all nine with --full): 20 s was outlasted under load
-const PINNED_S = 60;
-const ev = (fn, arg) => Promise.race([
-  pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error(`page main thread pinned, or the page's awaited frames stopped, for ${PINNED_S} s`)), PINNED_S * 1000)),
-]);
+const ev = (fn, arg) => evalTimeout(pg, fn, arg);
 await iwerInit(pg, { cloud: 'off' });   // the sky guard: no unrelated sky bake (bot #333 118)
 await pg.addInitScript(() => {
   if (!window.__iwerDevice) { window.__probe = { fatal: 'IWER did not load' }; return; }

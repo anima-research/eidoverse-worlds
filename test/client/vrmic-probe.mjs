@@ -17,7 +17,7 @@
 // (the timeout row).
 // Run one headless browser at a time; clouds are forced off before boot here.
 //   bun test/client/vrmic-probe.mjs [--shots <dir>]      (SHOT_BASE=160 numbers the shots)
-import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { pause, tryUntil } from '../gate/wait.ts';
 
@@ -32,8 +32,7 @@ const { browser, page } = await launchBrowser({ mic: true, vrMicChoice: null });
 await xrGLOrNa('vrmic', page, C, () => browser.close());
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', VOICE_TRANSPORT: 'sfu' } });   // a real SFU leg, so the ring's press reaches getUserMedia
 const pg = await page();
-const ev = (fn, arg) => Promise.race([pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error('page main thread pinned for 60 s')), 60000))]);
+const ev = (fn, arg) => evalTimeout(pg, fn, arg);
 const shot = async (name, opts = {}) => { if (!shotDir) return; const f = `${shotDir}/${shotN++}-${name}.png`; await pg.screenshot({ path: f, ...opts }); console.log(`  · shot ${f}`); };
 const saveUrl = (name, url) => { if (!shotDir || !url) return; const f = `${shotDir}/${shotN++}-${name}.png`; writeFileSync(f, Buffer.from(url.split(',')[1], 'base64')); console.log(`  · shot ${f}`); };
 

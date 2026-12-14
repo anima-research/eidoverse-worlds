@@ -6,7 +6,8 @@
 //
 // Mutations (must go red): in client/lib/edit/panels.js fold key `sky` instead of `c:sky` in openWorldCard or in the
 // 'wsel' case; or scroll by the old `[data-group=…]` selector; or drop the scroll from openWorldCard (G2-067).
-import { scratchBench, mkCheck } from '../harness/harness.ts';
+import { scratchBench, bootClientPage, mkCheck } from '../harness/harness.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { tryUntil } from '../gate/wait.ts';
 
 const { cdp, evalJson, cleanup, die, BASE } = await scratchBench('world-card', { worlds: ['wcard'], owner: 'editbot', serverEnv: { TRUST_NAMES: '1' } });
@@ -16,11 +17,9 @@ const E = `import('/lib/edit/panels.js')`;
 const skyOpen = () => evalJson(`${E}.then((m) => m.editPanelsDebug().inspFields().find((f) => f.t === 'group' && f.k === 'c:sky')?.open ?? null)`);
 const shut = async () => { if (await skyOpen()) await evalJson(`${E}.then((m) => { m.editPanelsDebug().inspDo('fold', 'c:sky'); return true; })`); return (await skyOpen()) === false; };
 
+let gpuNote = '';
 try {
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));` });
-  await cdp.send('Page.navigate', { url: `${BASE}/?name=editbot&world=wcard` });
-  const count = async () => (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0;
-  const secs = (await tryUntil('the client boots', async () => ((await count()) >= 4 ? count() : null), { ms: 60_000, step: 500 })) ?? (await count());
+  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=editbot&world=wcard`, { splashBypass: false, ms: 60_000 });
   check('client boots', secs >= 4, `${secs} sections`);
   if (secs < 4) await die(1, 'the client did not boot');
   // B until build mode shows (a press before the editor is wired does nothing; a second press after it would leave it)
@@ -44,9 +43,10 @@ try {
   await evalJson(`window.__scrolled = []; true`);
   await evalJson(`${E}.then((m) => { m.openWorldCard('sky'); return true; })`);
   check('G2-067 Create ▸ Environment ▸ Sky scrolls the Sky card header into view too', await becomes(`window.__scrolled.some((t) => /^[▸▾]\\s*Sky/.test(t))`, 3000), JSON.stringify(await evalJson(`window.__scrolled`)));
-  check('no page errors', (await evalJson(`window.__errs`))?.length === 0, JSON.stringify(await evalJson(`window.__errs`)));
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
+  check('no page errors', real.length === 0, JSON.stringify({ gpuGone, dropped, real }));
 } finally {
-  console.log(`\n${tally.passed} passed, ${tally.failed} failed`);
+  console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
   await cleanup(tally.failed ? 1 : 0);
 }
 process.exit(tally.failed ? 1 : 0);

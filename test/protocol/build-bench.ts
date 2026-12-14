@@ -3,7 +3,7 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, mkCheck } from "../harness/harness.ts";
+import { scratchBench, bootClientPage, mkCheck } from "../harness/harness.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 import { inPage } from "../harness/idalias.ts";
 import { pageWaiter, until, tryUntil } from "../gate/wait.ts";
@@ -54,14 +54,14 @@ export async function buildBench(tag: string) {
     await page(`(await import('/lib/net.js')).sendTyping(null, 'tool'); return true;`);
     await until("bob has every sample the page sent (the fence's typing note reached him)", () => fenceSeen.filter((id) => id === me).length >= n);
   };
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
-    window.__refused = []; window.__hints = [];
-    import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('keyhint', (h) => __hints.push(h)); });` });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
-  const secs = (await tryUntil("the client's sections", async () => { const n = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; return n >= 4 ? n : null; }, { ms: 80_000, step: 500 })) ?? 0;
+  // error-only seed until callers (build-probe, multi-move-probe #464) route __errs through beyondGpuNoise
+  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=${ME}&world=${WORLD}`, {
+    seed: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));`,
+    init: `window.__refused = []; window.__hints = [];
+    import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('keyhint', (h) => __hints.push(h)); });`,
+  });
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
   if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`);
   bob.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: "bob", avatar: "", replica: true }));
   check("(setup) bob is in: his snapshot named him", await waitDisk(() => !!BOB, 8000), BOB);   // not a bare sleep: a slow join under load granted an empty id (bot #391 35)

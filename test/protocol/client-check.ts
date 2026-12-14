@@ -25,7 +25,8 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
+import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
+import { beyondGpuNoise } from "../harness/gpu-noise.ts";
 import { readLog, fold, digest } from "../../shared/protocol/fold.js";
 import { refusalText } from "../../shared/protocol/refusal.js";
 
@@ -89,6 +90,7 @@ const hier = `document.querySelector('[data-frame="hierarchy"]')`;
 const lockBtn = (id: string) => `[...${hier}.querySelectorAll('.sp-tree-row')].find((r) => r.dataset.id === ${JSON.stringify(id)})?.querySelector('.sp-lock')`;
 const posX = (id: string) => `import('/lib/world.js').then((m) => m.entities.get('${id}')?.position.x)`;
 
+let gpuNote = "";
 try {
   // ---- a second builder over a plain socket (an agent's view: it still reads the projection) ----
   const bob = new WebSocket(BASE.replace("http", "ws") + "/ws"); const replies = new Map(); let rn = 0;
@@ -97,20 +99,18 @@ try {
   await new Promise((r, j) => { bob.onopen = r; bob.onerror = j; });
   const bobReq = (verb: string, args: any) => new Promise<any>((res) => { const id = `b${++rn}`; replies.set(id, (r: any) => res(IDS.back(r))); bob.send(JSON.stringify({ type: "request", id, verb, args: IDS.out(verb, args) })); setTimeout(() => res({ ok: false, refused: { code: "timeout" } }), 6000); });
 
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
-    window.__gaps = []; { const w = console.warn.bind(console); console.warn = (...a) => { if (/\\[replica\\] can't continue this client's cut \\(gap /.test(String(a[0]))) __gaps.push(String(a[0])); return w(...a); }; }
+  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=${ME}&world=${WORLD}`, {
+    init: `window.__gaps = []; { const w = console.warn.bind(console); console.warn = (...a) => { if (/\\[replica\\] can't continue this client's cut \\(gap /.test(String(a[0]))) __gaps.push(String(a[0])); return w(...a); }; }
     // every reader runs under a catch-all that lands in console.error (state.js subscribers, the realizer's report()), so a
     // frozen-write throw (C7a: the fold's records are frozen on a dev host) never reaches the window's error event: catch it here.
     // three.js's WebGPU destroyAttribute TypeError on sky dispose is not a reader's and is filtered by its message.
     window.__cerr = []; { const e = console.error.bind(console); console.error = (...a) => { const t = a.map((x) => (x && x.stack) ? String(x.stack) : String(x)).join(' '); if (/read only|not extensible|Cannot (add|delete|assign|define)|TypeError/.test(t) && !/destroyAttribute/.test(t)) __cerr.push(t.slice(0, 300)); return e(...a); }; }
     window.__refused = []; window.__asked = [];
     window.__v1sent = []; { const send = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { try { const m = JSON.parse(d); if (m && m.type === 'verb') __v1sent.push(m.verb); } catch {} return send.call(this, d); }; }
-    import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('edit-lock-asked', (e) => __asked.push(e)); });` });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
-  let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
+    import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('edit-lock-asked', (e) => __asked.push(e)); });`,
+  });
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
   if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   check("B1 the page knows it's in a world (it adopted the cut)", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // ---- KU: U opens People Here; Ctrl+U is the browser's (view-source), never this (review r3 F9) ----
   {
@@ -1169,10 +1169,11 @@ try {
       check("CP10 a say after removal answers at once, in words, and isn't queued", rej && r?.ok === false && await lineLike(`/“after removal” wasn't sent: not connected/`, 2000) && !(await lines() as string[]).some((l) => /queued “after removal”/.test(l)), { rej, status: await evalJson(`import('/lib/net.js').then((m) => m.net.status)`), r, last: (await lines() as string[]).slice(-2) }); } }
   console.log("  (toasts on screen at the end: " + JSON.stringify(await evalJson(`[...document.querySelectorAll('.toast')].map((t) => t.textContent.slice(0, 120))`)) + ")");
   check("N1 …nor by the end: no seq-gap resync over the whole run", await evalJson(`__gaps.length === 0`), await evalJson(`__gaps.slice(0, 4)`));
-  check("errors: no page error", await evalJson(`__errs.length === 0`), await evalJson(`__errs`));
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
+  check("errors: no page error", real.length === 0, { gpuGone, dropped, real });
   check("errors: no reader threw into a frozen record (console.error carries what the catch-alls swallow)", await evalJson(`__cerr.length === 0`), await evalJson(`__cerr.slice(0, 3)`));
   bob.close();
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }
-console.log(`[client-check] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
+console.log(`[client-check] ${tally.passed} passed, ${tally.failed} failed${tally.note()}${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

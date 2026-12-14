@@ -14,7 +14,8 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
+import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
+import { beyondGpuNoise } from "../harness/gpu-noise.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 
 const ENGINE = path.resolve(import.meta.dir, "../..");
@@ -83,6 +84,7 @@ const key = (code: string) => evalJson(`dispatchEvent(new KeyboardEvent('keydown
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
 const hint = `(document.getElementById('hintbar')?.textContent ?? '')`;
 
+let gpuNote = "";
 try {
   // The drawn clock, for drawnFor (above). If one wait gives up because the page has stopped drawing, later waits count
   // wall time until the page has drawn normally for 200 ms again. Otherwise each would take 20 s longer. One page
@@ -93,15 +95,12 @@ try {
       if (wall >= ms && (window.__drawnMs - d0 >= ms || window.__undrawn)) return res(true);
       if (wall >= ms + 20000) { window.__undrawn = true; return res(false); }
       setTimeout(tick, 16); }; tick(); });` });
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
-    window.__refused = []; window.__warned = []; window.__phys = [];
-    import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('edit-warned', (e) => __warned.push(e)); m.bus.on('thingphysics-refused', (e) => __phys.push({ verb: e.verb, code: e.refused?.code })); });` });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
-  const sections = async () => (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0;
-  const secs = (await tryUntil("the client's sections", async () => { const n = await sections(); return n >= 4 ? n : null; }, { ms: 80000, step: 500 })) ?? await sections();
+  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=${ME}&world=${WORLD}`, {
+    init: `window.__refused = []; window.__warned = []; window.__phys = [];
+    import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('edit-warned', (e) => __warned.push(e)); m.bus.on('thingphysics-refused', (e) => __phys.push({ verb: e.verb, code: e.refused?.code })); });`,
+  });
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
   if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
 
   // each stage's verdict stands alone: a stage that throws is a FAIL of that stage, and the next still runs (the base: every stage red);
@@ -1324,8 +1323,9 @@ try {
   check("NP1 a request in flight (sent on a live socket) when the socket drops is answered at the drop (offline), not 15 s later", r?.live && r.went === 1 && r?.out?.ok === false && r?.out?.refused?.code === "offline" && r.ms >= 250 && r.ms < 1500, r);
   check("NP2 …and the client reconnects", await waitFor(`import('/lib/net.js').then((m) => m.net.joined)`, 15000));
   });
-  check("errors: no page error", await evalJson(`__errs.length === 0`), await evalJson(`__errs`));
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
+  check("errors: no page error", real.length === 0, { gpuGone, dropped, real });
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }
-console.log(`[shiplist-probe] ${tally.passed} passed, ${tally.failed} failed`);
+console.log(`[shiplist-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

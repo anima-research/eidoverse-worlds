@@ -10,7 +10,7 @@
 // THE GATE RUNS THE SMOKE PASS: boot, entry by the visor (installEntryClock), exit restores the clock, one busy failure
 // retried once (handleEntryFailure) and its verdict obeyed, and a second one given up (xr.js's retryOf). Re-entry (3)
 // runs only with --full (test/labs/xr-lifecycle.lab.mjs).
-import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg } from '../harness/probe-harness.mjs';
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg, evalTimeout } from '../harness/probe-harness.mjs';
 
 const C = checker(), { check, done } = C;
 const FULL = process.argv.includes('--full');   // on argv, never env: a shell export can't turn the gate's smoke pass into the lab
@@ -23,11 +23,7 @@ const world = await ownedWorld({ live: liveArg() });
 const pg = await page();
 // a pinned main thread makes page.evaluate wait forever and a hung probe prints NOTHING: every evaluate races a clock.
 // 60 s, as xr-quad-softswap: an evaluate around a session's end (step 4/5) outlasted 20 s in the 16-shard gate (load 65, 12-04)
-const PINNED_S = 60;
-const ev = (fn, arg) => Promise.race([
-  pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error(`page main thread pinned for ${PINNED_S} s — evaluate never returned`)), PINNED_S * 1000)),
-]);
+const ev = (fn, arg) => evalTimeout(pg, fn, arg);
 
 // IWER before ANY client code: navigator.xr must exist when core.js decides the backend. iwerInit hides it (no
 // `globalThis.IWER`) so the product takes a real headset's branch (installEntryClock abstains under an emulator).

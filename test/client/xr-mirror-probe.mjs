@@ -14,7 +14,7 @@
 // row); make the killswitch need 300 slow frames, or 31 (the killswitch rows). Rows B (the banner): in xrmirror.js, show 'In VR'
 // before a session (B1), no sync at entry (B2), no xr:prefs listener (B4; B3 was folded into it, 12-07), left:40% (B5), 'In VR' over the killed
 // banner (B6), no hide at exit (B7).
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, xrGLOrNa } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
 const C = checker(), { check, done } = C;
 const LAYER = [4000, 2000];
 const J = (x) => JSON.stringify(x);
@@ -24,8 +24,7 @@ await xrGLOrNa('xr-mirror', page, C, () => browser.close());
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
 const errs = [];
 // a pinned main thread must print a line, not hang the run
-const ev = (pg, fn, arg, ms = 60000) => Promise.race([pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error(`evaluate timed out after ${ms} ms`)), ms))]);
+const ev = evalTimeout;
 try {
   const pg = await page();
   pg.on('pageerror', (e) => errs.push(String(e)));

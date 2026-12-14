@@ -392,6 +392,34 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
   return { ...run, cleanup, browser, cws, cdp, evalJson, cspViolations };
 }
 
+/** Init-script source that captures both page `error` and `unhandledrejection` events into `window.__errs`. */
+export const ERROR_SEED =
+  "window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); addEventListener('unhandledrejection', (e) => __errs.push('rejection: ' + (e.reason?.message ?? e.reason)));";
+
+const seededCdps = new WeakSet<Cdp>();
+
+/** Register `ERROR_SEED` (once per `cdp`, plus any extra `init` script), navigate to `url`, wait via `tryUntil`
+ *  for `document.querySelectorAll('.sec').length >= 4`, and optionally pass clicks through `#splash`. Returns the section count. */
+export async function bootClientPage(
+  cdp: Cdp,
+  evalJson: (expr: string) => Promise<any>,
+  url: string,
+  { splashBypass = true, ms = 80_000, init, seed = ERROR_SEED }: { splashBypass?: boolean; ms?: number; init?: string; seed?: string | false } = {},
+): Promise<number> {
+  if (seed && !seededCdps.has(cdp)) {
+    seededCdps.add(cdp);
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: seed });
+  }
+  if (init) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: init });
+  await cdp.send("Page.navigate", { url });
+  const count = async () => (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0;
+  const secs = (await tryUntil("the client's sections", async () => { const n = await count(); return n >= 4 ? n : null; }, { ms, step: 250 })) ?? (await count());
+  if (splashBypass && secs >= 4) {
+    await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
+  }
+  return secs;
+}
+
 /** The old authoring words a test written against main used on an agent (`a.verb("spawn", …)`), as the authority
  *  requests the protocol speaks (every world write is a door request; the agent has no raw verbs). Merging the stack
  *  (#235/#236/#239/#241, 10-15) brought tests in that author their scenes this way; this keeps their scenes as they

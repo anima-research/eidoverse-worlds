@@ -20,7 +20,8 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
+import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
+import { beyondGpuNoise } from "../harness/gpu-noise.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 
 const ENGINE = path.resolve(import.meta.dir, "../..");
@@ -76,20 +77,19 @@ function guest(name: string) {
     const t0 = Date.now(); while (Date.now() - t0 < 5000) { if (msgs.some((m) => m.type === "snapshot" || m.type === "error")) return; await sleep(50); } } };
 }
 
+let gpuNote = "";
 try {
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
-    window.__refused = []; import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); });` });
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   // Headless Chrome loses the WebGPU device about 1 s into the page, and the harness's GPU guard then stops the
   // renderer. Nothing draws after that, but the frame loop still runs. Screenshots need a renderer that keeps drawing,
   // so PARTY_SHOTS forces WebGL, except on Windows. A forced WebGL 2 context is null under the Windows runner's flags
   // (chrome.ts).
   const backend = shotDir && process.platform !== "win32" ? "&webgl=1" : "";
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}${backend}` });
-  let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
+  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=${ME}&world=${WORLD}${backend}`, {
+    init: `window.__refused = []; import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); });`,
+  });
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
   if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   await waitFor(`import('/lib/player/mybody.js').then((m) => !!m.getMe())`, 30000);
   // Software WebGL draws every frame for the whole run, which takes about 720 s on ubuntu-latest, longer than the
@@ -354,8 +354,9 @@ try {
     check("X4 in builder mode the toasts sit above the selection bar", await evalJson(`(() => { const t = document.getElementById('trayzone'); return parseFloat(getComputedStyle(t).bottom) >= 110; })()`));
     await evalJson(`document.querySelector('.edit-left .edit-tab[data-tab="build"]')?.click(), true`);
   });
-  check("errors: no page error", await evalJson(`__errs.length === 0`), await evalJson(`__errs`));
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
+  check("errors: no page error", real.length === 0, { gpuGone, dropped, real });
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }
-console.log(`[party-probe] ${tally.passed} passed, ${tally.failed} failed`);
+console.log(`[party-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);
