@@ -1,5 +1,6 @@
 import { bodyOf } from '../../../shared/components.js';
-import { mayLeave, vacatedFromMine, vacatedAt, OCCUPY_REACH, ESCAPE_HOLD_S, ESCAPE_REPEAT_S } from '../../../shared/sockbody.js';
+import { mayLeave, vacatedFromMine, vacatedAt, seatExitPos, OCCUPY_REACH, ESCAPE_HOLD_S, ESCAPE_REPEAT_S } from '../../../shared/sockbody.js';
+import { raySegment } from '../colliders.js';
 import { driveOccupied, releaseOccupied } from '../avatar/occupybody.js';
 import { serverNow } from './remotes.js';
 import { sendRequest, identities } from '../net.js';
@@ -70,7 +71,7 @@ export function getUp() {
   }
   myState.floor = undefined;
 }
-const _seatP = new THREE.Vector3();
+const _seatP = new THREE.Vector3(), _exO = new THREE.Vector3(), _exD = new THREE.Vector3();
 let leaving = null;
 export const seatLeaving = () => !!leaving;
 /** My seat's socket body (shared/sockbody.js bodyOf), or null when I'm not seated. */
@@ -95,17 +96,28 @@ export function dismountMe(kind = 'menu', at = null) {
   escapeArmedAt = -Infinity; escapeHeld = 0;
   const me = getMe();
   const sw = mountTransform(CONFIG.name, _seatP, { av: me });
-  const yaw = sw?.yaw ?? myState.yaw;
-  const off = sw ? _seatP.clone() : myState.pos.clone();
-  let exitYaw = yaw;
-  const ex = body?.exit;
   const host = seatSocket(m.to)?.host;
-  if (ex && host != null && entities.get(host)) {
-    const obj = entities.get(host); obj.updateWorldMatrix(true, false);
-    off.set(ex[0], ex[1], ex[2]).applyMatrix4(obj.matrixWorld);
-    if (ex.length === 4) { const f = new THREE.Vector3(Math.sin(ex[3]), 0, Math.cos(ex[3])).transformDirection(obj.matrixWorld); exitYaw = Math.atan2(f.x, f.z); }
-  } else { off.x += Math.sin(yaw) * 0.7; off.z += Math.cos(yaw) * 0.7; }
-  if (at) off.set(at[0], at[1], at[2]);
+  const obj = host != null ? entities.get(host) : null;
+  let hostFrame = null;
+  if (obj) {
+    obj.updateWorldMatrix(true, false);
+    const e = obj.matrixWorld.elements;
+    hostFrame = { pos: [e[12], e[13], e[14]], lin: [[e[0], e[4], e[8]], [e[1], e[5], e[9]], [e[2], e[6], e[10]]] };
+  }
+  const land = seatExitPos({
+    at,
+    seat: sw ? { pos: [_seatP.x, _seatP.y, _seatP.z], yaw: sw.yaw } : null,
+    exit: body?.exit,
+    host: hostFrame,
+    fallbackPos: [myState.pos.x, myState.pos.y, myState.pos.z],
+    fallbackYaw: myState.yaw,
+    isClear: (from, reach) => {
+      const dx = reach[0] - from[0], dz = reach[2] - from[2], d = Math.hypot(dx, dz);
+      return d < 1e-6 || raySegment(_exO.set(from[0], from[1] + 0.5, from[2]), _exD.set(dx / d, 0, dz / d), d, host) === null;
+    },
+  });
+  const off = new THREE.Vector3(land.pos[0], land.pos[1], land.pos[2]);
+  const exitYaw = land.yaw;
   sitTicket++;
   setBodySeat(CONFIG.name, null);
   const from = me ? me.root.position.clone() : off.clone();

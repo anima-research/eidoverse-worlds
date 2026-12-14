@@ -1,7 +1,7 @@
 import { bodyOf } from "../shared/components.js";
 import { CLASSES } from "../shared/protocol/consent.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
-import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt } from "../shared/sockbody.js";
+import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt, seatExitPos } from "../shared/sockbody.js";
 import { applyStateFrame } from "../shared/video.js";
 import { r3 } from "../shared/protocol/round.js";
 import { BodyStateReader, type BodyObservation } from "./body-state.ts";
@@ -253,8 +253,7 @@ export class WorldAgent {
         const by = this.nameOfActor(String(m.from ?? "")) ?? String(m.from ?? "someone"); this.knockDown(by, lean, "knocks you over"); }
       else if (m.type === "body") text = `reached your body (${m.kind}${m.spec?.point ? `, ${m.spec.point}` : ""}): the world let it (consent: ${m.consent})`;
       else if (m.type === "vacated") {
-        if (vacatedFromMine(m, this.myOccupancy)) { const on = this.socketName(m.socket); this.setOccupant(null);
-          const at = vacatedAt(m); if (at) { this.pos.x = at[0]; this.pos.y = at[1]; this.pos.z = at[2]; }
+        if (vacatedFromMine(m, this.myOccupancy)) { const on = this.socketName(m.socket); this.setOccupant(null, vacatedAt(m));
           text = `moved ${on}, the seat you were on, so you are standing where it was${typeof m.why === "string" ? ` (${m.why})` : ""}`; } }
       else if (m.type === "body-revoked") text = `withdrew consent for ${m.class}: what you were doing to their body has ended`;
       else if (m.type === "body-refused") {
@@ -268,10 +267,48 @@ export class WorldAgent {
       if (text) { const who = subj; this.inbox.push({ ts, kind: "act", who, text }); this.onEvent?.({ ts, kind: "act", who, text }); }
     }
   }
-  setOccupant(seat: { to: string; pose?: string; at?: number } | null) {
-    if (seat && this.flight) this.endFlight("seat");
-    this.myOccupancy = seat;
-    if (seat) this.mounts.set(this.name, { ...seat }); else this.mounts.delete(this.name);
+  private occupancyLanding(seat: { to: string; pose?: string; at?: number }, at?: number[] | null): { x: number; y: number; z: number; yaw: number } {
+    const now = this.serverNow();
+    const sock = this.socketRec(seat.to);
+    const hostId = sock?.host ?? this.mounts.get(seat.to)?.to ?? null;
+    const selfEff = this.eff(this.name, now);
+    const hostEff = hostId ? this.eff(hostId, now) : null;
+    const seatEff = selfEff.ok ? this.eff(seat.to, now) : null;
+    const base = selfEff.ok
+      ? { pos: [selfEff.pos[0], seatEff?.ok ? seatEff.pos[1] : selfEff.pos[1], selfEff.pos[2]] as [number, number, number], yaw: selfEff.yaw }
+      : hostEff?.ok ? { pos: hostEff.pos, yaw: hostEff.yaw } : null;
+    const exit = seatExitPos({
+      at,
+      seat: base,
+      exit: bodyOf(sock?.station)?.exit ?? null,
+      host: hostEff?.ok ? hostEff : null,
+      fallbackPos: [this.pos.x, this.pos.y, this.pos.z],
+      fallbackYaw: this.yaw,
+      isClear: (from: number[], reach: number[]) => this.walkStructures(this.walkSupport(from[1], from[0], from[2]))
+        .every((s) => s.clear({ x: from[0], z: from[2] }, { x: reach[0], z: reach[2] })),
+    });
+    if (exit.fromAt) return { x: exit.pos[0], y: exit.pos[1], z: exit.pos[2], yaw: exit.yaw };
+    const pt = { x: exit.pos[0], y: exit.pos[1], z: exit.pos[2] };
+    const y = this.feetGround(false, pt);
+    return { x: pt.x, y, z: pt.z, yaw: exit.yaw };
+  }
+  setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null) {
+    if (seat) {
+      if (this.flight) this.endFlight("seat");
+      this.myOccupancy = seat;
+      this.mounts.set(this.name, { ...seat });
+      return;
+    }
+    const was = this.myOccupancy;
+    if (was) {
+      const land = this.occupancyLanding(was, at);
+      this.pos.x = land.x; this.pos.y = land.y; this.pos.z = land.z;
+      this.yaw = land.yaw;
+      this.vy = 0; this.grounded = true;
+      ++this.bodyEpoch;
+    }
+    this.myOccupancy = null;
+    this.mounts.delete(this.name);
   }
   people = new Map<string, Person>();
   inbox: InboxItem[] = [];
@@ -1416,9 +1453,9 @@ export class WorldAgent {
     };
   }
 
-  private walkSupport(yHint = this.pos.y): WalkSupport {
-    const floor = this.ground.storeyUnder(this.pos.x, this.pos.z, yHint);
-    return floor ? { kind: "floor", ...floor } : { kind: "terrain", height: this.heightAt(this.pos.x, this.pos.z) };
+  private walkSupport(yHint = this.pos.y, x = this.pos.x, z = this.pos.z): WalkSupport {
+    const floor = this.ground.storeyUnder(x, z, yHint);
+    return floor ? { kind: "floor", ...floor } : { kind: "terrain", height: this.heightAt(x, z) };
   }
 
   private walkStructures(support: WalkSupport): WalkStructure[] {
@@ -1490,8 +1527,8 @@ export class WorldAgent {
       ...obstructed, ...refusals].join("\n") };
   }
 
-  private planWalk(to: Vec2, support: WalkSupport): { legs: Vec2[] } | { refusal: string } {
-    const structures = this.walkStructures(support), from = { x: this.pos.x, z: this.pos.z };
+  private planWalk(to: Vec2, support: WalkSupport, from: Vec2 = { x: this.pos.x, z: this.pos.z }): { legs: Vec2[] } | { refusal: string } {
+    const structures = this.walkStructures(support);
     if (structures.every((s) => s.clear(from, from))) {
       const route = this.routeFrom(from, to, structures);
       return "refusal" in route ? route : { legs: route.points.slice(1) };
@@ -1596,9 +1633,12 @@ export class WorldAgent {
   private walkNow(x: number, z: number, run: boolean, timeoutMs: number, tolerance: number, y: number | undefined,
     near: Pick<NavTarget, "reach" | "above" | "below" | "inside"> & { bodyAt?: { x: number; z: number } }, replanned = false): Promise<boolean> {
     const slumped = this.isSlumped();
-    const feetY = this.feetY(slumped);
-    const support = this.walkSupport(feetY);
-    const plan = this.planWalk({ x, z }, support);
+    const unseat = this.myOccupancy && this.mayVacate("menu") ? this.occupancyLanding(this.myOccupancy) : null;
+    const fromX = unseat ? unseat.x : this.pos.x;
+    const fromZ = unseat ? unseat.z : this.pos.z;
+    const feetY = unseat ? unseat.y : this.feetY(slumped);
+    const support = this.walkSupport(feetY, fromX, fromZ);
+    const plan = this.planWalk({ x, z }, support, { x: fromX, z: fromZ });
     if ("refusal" in plan) { this.walkRefusal = plan.refusal; return Promise.resolve(false); }
     if (support.kind === "floor" && y != null) {
       const at = near.bodyAt ?? { x, z };
@@ -1618,7 +1658,7 @@ export class WorldAgent {
     const raw = plan.legs.length === 1 ? navProbe(surface) : null;
     const probe = raw && support.kind === "floor" ? onOrAboveFloor(raw, support.height) : raw;
     if (probe) {
-      const feet = { x: this.pos.x, y: feetY, z: this.pos.z };
+      const feet = { x: fromX, y: feetY, z: fromZ };
       const { ids, colliders: passable } = this.passableColliders(run); passIds = ids;
       const navKey = `${collidersGeneration()}|${this.ground.navTerrainRev}|${passable.join(",")}`;
       let grid;
@@ -1629,7 +1669,7 @@ export class WorldAgent {
       }
       const nav = inWorld(this.world, () => {
         const fy = standOn(feet, surface) ?? feetY;
-        const from = { x: this.pos.x, y: fy, z: this.pos.z };
+        const from = { x: fromX, y: fy, z: fromZ };
         return withoutColliders(passable, () => {
           const first = grid.route(from, { x, z, y, ...near });
           if (!("refusal" in first) || !near.bodyAt) return first;
@@ -1639,7 +1679,7 @@ export class WorldAgent {
       });
       if ("refusal" in nav) { this.walkRefusal = nav.refusal; return Promise.resolve(false); }
       const structures = this.walkStructures(support);
-      const pts = [{ x: this.pos.x, z: this.pos.z }, ...nav.points.map((p) => ({ x: p.x, z: p.z }))];
+      const pts = [{ x: fromX, z: fromZ }, ...nav.points.map((p) => ({ x: p.x, z: p.z }))];
       const crosses = structures.length > 0 && pts.slice(1).some((p, k) => structures.some((st) => !st.clear(pts[k], p)));
       if (!crosses) {
         legs = nav.points.map((p) => ({ x: p.x, z: p.z, y: p.y }));
@@ -1660,7 +1700,7 @@ export class WorldAgent {
       if (!sticky) { this.heldPose = null; this.heldPoseAuthored = false; }
       if (this.clip === "ragdoll") this.clip = "walk";
     }
-    if (this.joined && this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
+    if (this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
     const supportAt = support.kind === "terrain" ? (wx: number, wz: number) => this.heightAt(wx, wz) : () => support.height;
     const standFrom = { x: this.pos.x, y: feetY, z: this.pos.z };
     this.pos.y = inWorld(this.world, () => (collidersReady() ? standOn(standFrom, supportAt) : null)) ?? support.height;
@@ -1775,12 +1815,12 @@ export class WorldAgent {
     return this.cannedY != null && this.pos.y === this.cannedY;
   }
 
-  private feetGround(fromRagdoll = false): number {
-    const from = { x: this.pos.x, y: this.feetY(fromRagdoll), z: this.pos.z };
+  private feetGround(fromRagdoll = false, at?: { x: number; y: number; z: number }): number {
+    const from = at ?? { x: this.pos.x, y: this.feetY(fromRagdoll), z: this.pos.z };
     const terrain = (x: number, z: number) => this.groundAt(x, z, from.y);
     const g = inWorld(this.world, () => (collidersReady() ? standOn(from, terrain) : null));
-    if (g != null) { this.pos.x = from.x; this.pos.z = from.z; }
-    return g ?? terrain(this.pos.x, this.pos.z);
+    if (!at && g != null) { this.pos.x = from.x; this.pos.z = from.z; }
+    return g ?? terrain(from.x, from.z);
   }
 
   private noteWalkProgress(distBefore: number, intended: number) {
@@ -2144,7 +2184,7 @@ export class WorldAgent {
       this.heldPose = null; this.heldPoseAuthored = false;
       this.pos.y = this.feetGround(true);
     }
-    if (clip === "idle" && this.joined && this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
+    if (clip === "idle" && this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
     this.clip = clip;
   }
 
