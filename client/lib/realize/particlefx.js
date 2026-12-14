@@ -1,22 +1,25 @@
 import { THREE, TSL, camera } from '../core.js';
-import { makeSim, localGravity } from '../../../shared/particlesim.js';
+import { makeSim, localGravity, stretchOf } from '../../../shared/particlesim.js';
 
 export const FAR = 90;
 const _qa = [0, 0, 0, 1], _sa = [1, 1, 1], _ga = [0, 0, 0];
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+const _st = [0, 1], _ra = [1, 0, 0], _ua = [0, 1, 0];
 
 /**
  * Build the mesh for one resolved emitter. opts: {map (a texture or null), seed, name, budget () => 0..1 (the share
- * of particles this viewer draws), floorY (local y a falling particle isn't drawn below: a splash's drops meet the
- * water)}. Returns {mesh, sim, update(nowMs), setEmitting(on), dispose()}; update is what the frame loop calls.
+ * of particles this viewer draws: by index for the cycle's, at birth for emit()'s), colliders and onCollision (makeSim's,
+ * for em.collision), far (m from the camera past which it isn't stepped or drawn; null: always, a world-wide pool)}.
+ * Returns {mesh, sim, update(nowMs), setEmitting(on), dispose()}; update is what the frame loop calls.
  */
-export function buildEmitter(em, { map = null, seed = 0, name = 'particles', budget = () => 1, floorY = null } = {}) {
+export function buildEmitter(em, { map = null, seed = 0, name = 'particles', budget = () => 1, colliders = [], onCollision = null, far = FAR } = {}) {
   const { Fn, vec2, vec3, vec4, float, attribute, uniform, uv, texture, positionLocal, clamp, max, smoothstep, sin, cos, floor, mod } = TSL;
-  const sim = makeSim(em, { seed });
+  const sim = makeSim(em, { seed, colliders, onCollision });
+  const stretched = em.render.mode === 'stretched';
   const n = sim.amount;
   const geo = new THREE.PlaneGeometry(1, 1);
   const A = (k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); return a; };
-  const aPos = A(3), aCol = A(4), aSa = A(3);
+  const aPos = A(3), aCol = A(4), aSa = A(4);   // size, angle, flipbook frame, length (× size along the quad's y: stretched)
   geo.setAttribute('iPos', aPos); geo.setAttribute('iCol', aCol); geo.setAttribute('iSa', aSa);
   const additive = em.render.blend === 'add';
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -26,9 +29,9 @@ export function buildEmitter(em, { map = null, seed = 0, name = 'particles', bud
   const fb = em.render.flipbook, frames = fb.h * fb.v;
   mat.positionNode = Fn(() => {
     const c = attribute('iPos'), sa = attribute('iSa');
-    const sz = sa.x, ang = sa.y;
+    const sz = sa.x, ang = sa.y, py = positionLocal.y.mul(sa.w);
     const ca = cos(ang).toVar(), sn = sin(ang).toVar();
-    const lx = positionLocal.x.mul(ca).sub(positionLocal.y.mul(sn)), ly = positionLocal.x.mul(sn).add(positionLocal.y.mul(ca));
+    const lx = positionLocal.x.mul(ca).sub(py.mul(sn)), ly = positionLocal.x.mul(sn).add(py.mul(ca));
     return c.add(uRight.mul(lx.mul(sz))).add(uUp.mul(ly.mul(sz)));
   })();
   const uvOf = () => {
@@ -55,24 +58,29 @@ export function buildEmitter(em, { map = null, seed = 0, name = 'particles', bud
   let last = null;
   const update = (nowMs = performance.now()) => {
     const dt = last == null ? 0 : (nowMs - last) / 1000; last = nowMs;
+    if (!sim.active && !sim.emitting && mesh.count === 0) return;   // nothing alive or drawn (an idle burst pool): only the clock moves
     mesh.getWorldPosition(_p);
     const cam = camera;
-    if (!mesh.parent || _p.distanceTo(cam.getWorldPosition(_v)) > FAR) { mesh.visible = false; return; }
+    if (!mesh.parent || (far != null && _p.distanceTo(cam.getWorldPosition(_v)) > far)) { mesh.visible = false; return; }
     mesh.visible = true;
     mesh.matrixWorld.decompose(_p, _q, _s); _qi.copy(_q).invert();
     _qa[0] = _q.x; _qa[1] = _q.y; _qa[2] = _q.z; _qa[3] = _q.w; _sa[0] = _s.x; _sa[1] = _s.y; _sa[2] = _s.z;
     sim.setGravity(localGravity(em.forces.gravity, _qa, _sa, _ga));
+    if (em.collision) sim.setFrame(mesh.matrixWorld.elements);
+    sim.ratio = Math.min(em.spawn.ratio, budget());
     sim.step(dt);
     cam.updateMatrixWorld();
     uRight.value.setFromMatrixColumn(cam.matrixWorld, 0).normalize().applyQuaternion(_qi);
     uUp.value.setFromMatrixColumn(cam.matrixWorld, 1).normalize().applyQuaternion(_qi);
-    const cap = Math.max(1, Math.round(n * Math.min(em.spawn.ratio, budget())));
+    if (stretched) { uRight.value.toArray(_ra); uUp.value.toArray(_ua); }
+    const cap = Math.max(1, Math.round(n * sim.ratio));
     const P = aPos.array, C = aCol.array, S = aSa.array; let k = 0;
     for (let i = 0; i < n; i++) {
-      if (!sim.alive[i] || (floorY != null && sim.pos[i * 3 + 1] < floorY && sim.vel[i * 3 + 1] < 0) || (cap < n && Math.floor((i + 1) * cap / n) === Math.floor(i * cap / n))) continue;
+      if (!sim.alive[i] || (!sim.emitted[i] && cap < n && Math.floor((i + 1) * cap / n) === Math.floor(i * cap / n))) continue;
       P[k * 3] = sim.pos[i * 3]; P[k * 3 + 1] = sim.pos[i * 3 + 1]; P[k * 3 + 2] = sim.pos[i * 3 + 2];
       C[k * 4] = sim.color[i * 4]; C[k * 4 + 1] = sim.color[i * 4 + 1]; C[k * 4 + 2] = sim.color[i * 4 + 2]; C[k * 4 + 3] = sim.color[i * 4 + 3];
-      S[k * 3] = sim.size[i]; S[k * 3 + 1] = sim.angle[i]; S[k * 3 + 2] = sim.frame[i];
+      if (stretched) stretchOf(sim.vel[i * 3], sim.vel[i * 3 + 1], sim.vel[i * 3 + 2], _ra, _ua, em.render.stretch, _st);
+      S[k * 4] = sim.size[i]; S[k * 4 + 1] = stretched ? _st[0] : sim.angle[i]; S[k * 4 + 2] = sim.frame[i]; S[k * 4 + 3] = stretched ? _st[1] : 1;
       k++;
     }
     mesh.count = k;

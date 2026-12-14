@@ -10,8 +10,10 @@ export const SPLASH = {
   WAKE_STEP: 0.45,       // m travelled between wake rings…
   WAKE_MIN_GAP: 0.12,    // …but never more often than this
   IDLE_GAP: 1.8,         // s between a still body's faint rings
-  DEEP: 0.6,             // m under the surface past which a part disturbs nothing
-  JUMP: 1.5,             // m moved between two poses that is a teleport or a respawn, never a fall
+  DEEP: 0.6,             // m of water over a body's head past which it leaves no wake
+  JUMP: 1.5,             // m moved between two poses that is a teleport or a respawn, never a fall…
+  FASTEST: 25,           // …unless a body this fast (m/s, a 32 m drop) covers it in the time between them (a slow frame),
+  REPOSE: 8,             // …counted over at most this many frames: a far body's gap between poses (remotes.js: 4 × lodBias 2)
 };
 
 /** One tracker per viewer. `surfaceAt(x, z)`: the surface there now, or null on dry ground. `emit.ripple(x, z, strength)`
@@ -37,13 +39,15 @@ export function makeSplashTracker(surfaceAt, emit) {
         const ps = surfaceAt(p[0], p[2]);
         const h = ps == null ? null : p[1] - ps;   // height above the surface; null where there is no water
         const el = prev ? clock - prev.t : 0;
-        const jumped = prev && Math.hypot(p[0] - prev.x, p[1] - prev.y, p[2] - prev.z) > SPLASH.JUMP;
+        const jumped = prev && Math.hypot(p[0] - prev.x, p[1] - prev.y, p[2] - prev.z) > Math.max(SPLASH.JUMP, SPLASH.FASTEST * Math.min(el, SPLASH.REPOSE * dt));
         let splashT = prev?.splashT;
-        if (prev && !jumped && prev.h != null && h != null && el > 0 && prev.h > 0 && h <= 0 && h > -SPLASH.DEEP) {
+        // the crossing anywhere along the step, not only near its end: a slow frame at fall speed ends well under
+        if (prev && !jumped && prev.h != null && h != null && el > 0 && prev.h > 0 && h <= 0) {
           const down = (prev.h - h) / el;   // through the surface, which moves too
-          emit.ripple(p[0], p[2], Math.min(1, 0.25 + down / SPLASH.FULL_SPLASH));
+          const f = prev.h / (prev.h - h), cx = prev.x + (p[0] - prev.x) * f, cz = prev.z + (p[2] - prev.z) * f;
+          emit.ripple(cx, cz, Math.min(1, 0.25 + down / SPLASH.FULL_SPLASH));
           if (down >= SPLASH.SPLASH_SPEED && clock - (splashT ?? -1e9) >= SPLASH.SPLASH_GAP) {
-            emit.splash(p[0], ps, p[2], Math.min(1, (down - SPLASH.SPLASH_SPEED * 0.5) / SPLASH.FULL_SPLASH),
+            emit.splash(cx, surfaceAt(cx, cz) ?? ps, cz, Math.min(1, (down - SPLASH.SPLASH_SPEED * 0.5) / SPLASH.FULL_SPLASH),
               (p[0] - prev.x) / el, (p[2] - prev.z) / el, { part: name, down, from: prev.h, to: h });
             splashT = clock;
           }

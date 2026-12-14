@@ -17,11 +17,14 @@ const run = (frames: (i: number) => any[], n: number, dt = 1 / 60) => {
 };
 const body = (key: string, root: number[], parts: Record<string, number[]> = {}, swimming = false) => ({ key, root, height: 1.7, parts, swimming });
 
-{ // hips dropping from 1 m at 6 m/s, straight down
-  const r = run((i) => [body("a", [0, 1 - i * 0.1 - 0.9, 0], { hips: [0, 1 - i * 0.1, 0] })], 20);
-  const s = r.splashes[0];
-  check("SP1 a body falling in splashes once, hard, at the surface where it went in, and rings it there",
-    r.splashes.length === 1 && s[3] > 0.6 && Math.abs(s[1]) < 1e-9 && s[0] === 0 && r.ripples.some(([x, z, st]) => x === 0 && z === 0 && st > 0.8), r.splashes);
+{ // hips dropping from 1 m, straight down, at 60 fps and through slow frames (the GPU look's 135 ms stall: a crossing
+  // that ends deeper than DEEP, or farther than JUMP, is still a fall in)
+  const bad = ([[6, 1 / 60], [6, 0.135], [16, 0.135]] as const).map(([v, dt]) => {
+    const r = run((i) => [body("a", [0, 1 - i * v * dt - 0.9, 0], { hips: [0, 1 - i * v * dt, 0] })], Math.ceil(3 / (v * dt)) + 1, dt);
+    const s = r.splashes[0];
+    const ok = r.splashes.length === 1 && s[3] > 0.6 && Math.abs(s[1]) < 1e-9 && s[0] === 0 && r.ripples.some(([x, z, st]) => x === 0 && z === 0 && st > 0.8);
+    return ok ? null : `${v} m/s in ${dt.toFixed(3)} s frames: ${JSON.stringify(r.splashes)}`; }).filter(Boolean);
+  check("SP1 a body falling in splashes once, hard, at the surface where it went in, and rings it there, at 60 fps and in a 135 ms frame", bad.length === 0, bad);
 }
 { // the same fall, the hips re-posed every 4th frame (a far body: remotes.js lodTick)
   const r = run((i) => { const k = i - (i % 4); return [body("a", [0, 1 - k * 0.1 - 0.9, 0], { hips: [0, 1 - k * 0.1, 0] })]; }, 20);

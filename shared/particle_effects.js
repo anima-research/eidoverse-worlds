@@ -309,7 +309,7 @@ export function resolveEmitter(e) {
     spawn: { amount: S.amount, lifetime: S.lifetime ?? 1, lifetimeRandom: S.lifetimeRandom ?? 0, explosiveness: S.explosiveness ?? 0, randomness: S.randomness ?? 0,
       oneShot: S.oneShot === true, preprocess: S.preprocess ?? 0, speedScale: S.speedScale ?? 1, ratio: S.ratio ?? 1 },
     shape: { type, extents, radius: sh.radius ?? 1, inner: sh.inner ?? 0, height: sh.height ?? 0, cone: sh.cone ?? Math.PI / 2, axis: sh.axis ?? [0, 0, 1] },
-    velocity: box ? { mode: 'box', min: v.min, max: v.max } : { mode: 'cone', direction: v.direction ?? [0, 1, 0], spread: v.spread ?? Math.PI / 4, flatness: v.flatness ?? 0, speed: range(v.speed, [0, 0]) },
+    velocity: { ...(box ? { mode: 'box', min: v.min, max: v.max } : { mode: 'cone', direction: v.direction ?? [0, 1, 0], spread: v.spread ?? Math.PI / 4, flatness: v.flatness ?? 0, speed: range(v.speed, [0, 0]) }), inherit: v.inherit ?? 0 },
     forces: { gravity: f.gravity ?? [0, -9.8, 0], linear: range(f.linear, [0, 0]), radial: range(f.radial, [0, 0]), tangential: range(f.tangential, [0, 0]), damping: range(f.damping, [0, 0]) },
     rotation: { angle: range(r.angle, [0, 0]), velocity: range(r.velocity, [0, 0]) },
     size: { base: z.base ?? 0.1, random: range(z.random, [1, 1]), curve: z.curve ?? null },
@@ -318,7 +318,11 @@ export function resolveEmitter(e) {
     swirl: e.swirl ? { radius: e.swirl.radius, rate: e.swirl.rate ?? 1 } : null,
     converge: e.converge ? { amount: e.converge.amount } : null,
     flicker: e.flicker ? { amount: e.flicker.amount, rate: e.flicker.rate ?? 7 } : null,
-    render: { texture: rd.texture ?? null, blend: rd.blend ?? 'alpha', flipbook: { h: fb.h ?? 1, v: fb.v ?? 1, speed: range(fb.speed, [0, 0]), offset: range(fb.offset, [0, 0]), loop: fb.loop !== false } },
+    render: { texture: rd.texture ?? null, blend: rd.blend ?? 'alpha', flipbook: { h: fb.h ?? 1, v: fb.v ?? 1, speed: range(fb.speed, [0, 0]), offset: range(fb.offset, [0, 0]), loop: fb.loop !== false },
+      mode: rd.mode ?? 'billboard', stretch: { length: rd.stretch?.length ?? 1, velocity: rd.stretch?.velocity ?? 0, max: rd.stretch?.max ?? 8 } },
+    // the engine's, for code-built emitters (realize/splashes.js); a stored document can't say these yet (RESERVED_*, readableEffect)
+    collision: e.collision ? { mode: e.collision.mode ?? 'rigid', bounce: e.collision.bounce ?? 0, friction: e.collision.friction ?? 0 } : null,
+    sub: e.sub ? { on: e.sub.on ?? 'collision', amount: e.sub.amount ?? 1 } : null,
   };
 }
 

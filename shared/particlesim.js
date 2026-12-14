@@ -16,7 +16,10 @@
 //   - hue variation applies without a curve, and the anim-offset curve isn't the angle curve (two slips in Godot's CPU path);
 //   - every angle is radians (PROTOCOL §9.2); the arithmetic is Godot's with deg_to_rad dropped;
 //   - four modules of our own applied at output, never fed back into the integration: drift (a slow sway), swirl (a small
-//     circle with age), converge (the offset from the axis narrows over life: a flame's taper), flicker (alpha twinkles).
+//     circle with age), converge (the offset from the axis narrows over life: a flame's taper), flicker (alpha twinkles);
+//   - GPUParticles3D's features, on the CPU here: emit() (emit_particle), velocity.inherit (inherit_velocity_ratio),
+//     collision against heightfield colliders (collision_mode rigid | hide, swept along the step), a sub-emitter on
+//     collision, and stretched particles (stretchOf; Godot's align_y). Where each differs: notes in #475's description.
 //
 // Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).
 // Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
@@ -93,6 +96,7 @@ export function localGravity(g, q = [0, 0, 0, 1], s = [1, 1, 1], out = [0, 0, 0]
   out[0] = (r[0] * k) / (s[0] || 1); out[1] = (r[1] * k) / (s[1] || 1); out[2] = (r[2] * k) / (s[2] || 1);
   return out;
 }
+const ORIGIN = Object.freeze([0, 0, 0]);
 const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return l > 0 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 0]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const M1 = [[0.299, 0.587, 0.114], [0.299, 0.587, 0.114], [0.299, 0.587, 0.114]];
@@ -119,22 +123,39 @@ function rampAt(R, x, out) {
 }
 
 /**
+ * A stretched particle as the camera sees it (Unity's freeform stretched billboard): its velocity on the view plane
+ * (right, up: unit vectors in the emitter's frame) turns the quad's +y along the motion, and its length is size ×
+ * (length + velocity × that on-screen speed), capped at max. Head-on it draws round, never a sliver. out = [angle, ×length].
+ */
+export function stretchOf(vx, vy, vz, right, up, st, out = [0, 1]) {
+  const a = vx * right[0] + vy * right[1] + vz * right[2], b = vx * up[0] + vy * up[1] + vz * up[2];
+  const s = Math.hypot(a, b);
+  out[0] = s > 1e-6 ? Math.atan2(-a, b) : 0;
+  out[1] = Math.min(st.max, st.length + st.velocity * s);
+  return out;
+}
+
+/**
  * One emitter's simulation. `em` is a RESOLVED emitter (shared/particle_effects.js resolveEmitter). Returns the sim:
  * step(dt) advances it, and these arrays hold what to draw (index i < amount): alive[i], pos[3i..], size[i], angle[i]
  * (rad), color[4i..] (rgba; rgb may exceed 1 for additive), frame[i] (flipbook frame, a float). setEmitting(on) stops or
  * restarts spawning. Structure of arrays, nothing allocated per particle per frame (except hueRotate's few small arrays).
+ * For em.collision: `colliders` [{name, heightAt(x, z) → world y | null}] (Godot's heightfield colliders, in the WORLD:
+ * setFrame gives the emitter's world matrix), and `onCollision(hit)` hears each hit {x, y, z (world), collider, size}
+ * (Unity's collision messages; hit is reused, read it in the call).
  */
-export function makeSim(em, { seed = 0 } = {}) {
+export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {}) {
   const n = em.spawn.amount | 0;
   const F64 = () => new Float64Array(n);
-  const active = new Uint8Array(n), drawn = new Uint8Array(n), pseed = new Uint32Array(n);
+  const active = new Uint8Array(n), drawn = new Uint8Array(n), pseed = new Uint32Array(n), emitted = new Uint8Array(n), pscale = F64().fill(1);
   const ox = F64(), oy = F64(), oz = F64(), vx = F64(), vy = F64(), vz = F64(), ptime = F64(), plife = F64();
   const angleRand = F64(), scaleRand = F64(), hueRand = F64(), animRand = F64(), c0 = F64(), c1 = F64(), c2 = F64(), pdrift = F64(), pphase = F64();
   const startCol = em.color.initialRamp ? new Float64Array(n * 4) : null;
   const outR = new Float32Array(n), outG = new Float32Array(n), outB = new Float32Array(n), outA = new Float32Array(n), outSz = new Float32Array(n), outTv = new Float32Array(n);
   const sim = { amount: n, alive: new Uint8Array(n), pos: new Float32Array(n * 3), size: new Float32Array(n), angle: new Float32Array(n),
     color: new Float32Array(n * 4), frame: new Float32Array(n), vel: new Float32Array(n * 3), clock: 0, emitting: true,
-    active: false, time: 0, cycle: 0, started: false, finished: false };
+    active: false, time: 0, cycle: 0, started: false, finished: false,
+    emitted, ratio: 1, dropped: 0 };   // emitted[i]: born by emit(), not the cycle; ratio: the share emit() makes; dropped: emits a full pool refused
   const S = em.spawn, V = em.velocity, F = em.forces, R = em.rotation, Z = em.size, C = em.color, SH = em.shape, FB = em.render.flipbook;
   const lifetime = S.lifetime;
   const ramp = decodeRamp(C.ramp), initRamp = decodeRamp(C.initialRamp), rgba = new Float64Array(4);
@@ -147,10 +168,15 @@ export function makeSim(em, { seed = 0 } = {}) {
   let base = (seed >>> 0);
   let alt = 0;
   const rs = () => { let s = alt | 0; if (s === 0) s = 305420679; const k = Math.trunc(s / 127773); s = 16807 * (s - k * 127773) - 2836 * k; if (s < 0) s += 2147483647; alt = s >>> 0; return (alt % 65536) / 65535.0; };
+  const INHERIT = V.inherit ?? 0, COL = em.collision ?? null, SUB = em.sub ?? null;
+  let subTarget = null, emitAcc = 0, emitSerial = 0, cursor = 0;
+  const L = new Float64Array(9), Li = new Float64Array(9), T = [0, 0, 0]; let framed = false;   // the world matrix: linear part, its inverse, translation
 
-  function spawnOne(i) {
-    active[i] = 1;
+  /** b: an emit() burst {at, scale, vel}, or null for the cycle's own birth. */
+  function spawnOne(i, b = null) {
+    active[i] = 1; emitted[i] = b ? 1 : 0; pscale[i] = b ? b.scale : 1;
     pseed[i] = (base + 1 + i + Math.imul(sim.cycle, n)) >>> 0;
+    if (b) pseed[i] = idhash((base + Math.imul(++emitSerial, 0x9e3779b1)) >>> 0);
     const rng = mulberry32(idhash(pseed[i]));
     angleRand[i] = rng(); scaleRand[i] = rng(); hueRand[i] = rng(); animRand[i] = rng();
     if (startCol) { rampAt(initRamp, rng(), rgba); startCol.set(rgba, i * 4); }
@@ -185,6 +211,46 @@ export function makeSim(em, { seed = 0 } = {}) {
       ox[i] = ortho[0] * rr + (y * H - H / 2) * ax[0]; oy[i] = ortho[1] * rr + (y * H - H / 2) * ax[1]; oz[i] = ortho[2] * rr + (y * H - H / 2) * ax[2];
     } else { ox[i] = 0; oy[i] = 0; oz[i] = 0; }
     pdrift[i] = lerp(0.5, 1.5, rng()); pphase[i] = rng();
+    if (b) { const k = b.scale;
+      ox[i] = b.at[0] + ox[i] * k; oy[i] = b.at[1] + oy[i] * k; oz[i] = b.at[2] + oz[i] * k;
+      vx[i] = vx[i] * k + INHERIT * b.vel[0]; vy[i] = vy[i] * k + INHERIT * b.vel[1]; vz[i] = vz[i] * k + INHERIT * b.vel[2]; }
+  }
+
+  const A = [0, 0, 0], W = [0, 0, 0], hit = { x: 0, y: 0, z: 0, collider: '', size: 0 }, subAt = [0, 0, 0], subVel = [0, 0, 0];
+  const toWorld = (x, y, z, o) => { if (!framed) { o[0] = x; o[1] = y; o[2] = z; return o; }
+    o[0] = L[0] * x + L[3] * y + L[6] * z + T[0]; o[1] = L[1] * x + L[4] * y + L[7] * z + T[1]; o[2] = L[2] * x + L[5] * y + L[8] * z + T[2]; return o; };
+  const lin = (M, x, y, z, o) => { o[0] = M[0] * x + M[3] * y + M[6] * z; o[1] = M[1] * x + M[4] * y + M[7] * z; o[2] = M[2] * x + M[5] * y + M[8] * z; return o; };
+  /** The step from (ax, ay, az) to the particle's new place, in the emitter's frame: did it go down through a collider? */
+  function collide(i, ax, ay, az, size) {
+    toWorld(ax, ay, az, A); toWorld(ox[i], oy[i], oz[i], W);
+    let first = 2, by = null, hy = 0;
+    for (const c of colliders) {
+      const hb = c.heightAt(W[0], W[2]); if (hb == null || W[1] >= hb) continue;   // ends above it (most steps: one lookup)
+      const ha = c.heightAt(A[0], A[2]);
+      let t = 0;   // began under it, as a wave rose past it (Godot: under a heightfield is inside it): out at its start
+      if (ha == null) t = 1;
+      else if (A[1] >= ha) t = (A[1] - ha) / ((A[1] - ha) - (W[1] - hb));
+      if (t < first) { first = t; by = c; hy = ha == null ? hb : ha + (hb - ha) * t; }
+    }
+    if (!by) return;
+    hit.x = A[0] + (W[0] - A[0]) * first; hit.y = hy; hit.z = A[2] + (W[2] - A[2]) * first; hit.collider = by.name; hit.size = size;
+    onCollision?.(hit);
+    if (framed) lin(Li, hit.x - T[0], hit.y - T[1], hit.z - T[2], A); else { A[0] = hit.x; A[1] = hit.y; A[2] = hit.z; }
+    const lx = A[0], ly = A[1], lz = A[2];   // the hit in the emitter's frame: on the surface
+    if (SUB?.on === 'collision' && subTarget) { subAt[0] = lx; subAt[1] = ly; subAt[2] = lz; subVel[0] = vx[i]; subVel[1] = vy[i]; subVel[2] = vz[i];
+      subTarget.emit(SUB.amount, { at: subAt, velocity: subVel }); }
+    if (COL.mode === 'hide') { active[i] = 0; return; }
+    // rigid (Godot's response): on the surface, the normal part of the velocity out, friction across it, bounce back
+    ox[i] = lx; oy[i] = ly; oz[i] = lz;
+    const e = 0.05, n0 = by.heightAt(hit.x - e, hit.z), n1 = by.heightAt(hit.x + e, hit.z), n2 = by.heightAt(hit.x, hit.z - e), n3 = by.heightAt(hit.x, hit.z + e);
+    const N = n0 == null || n1 == null || n2 == null || n3 == null ? [0, 1, 0] : norm3([(n0 - n1) / (2 * e), 1, (n2 - n3) / (2 * e)]);
+    const v = framed ? lin(L, vx[i], vy[i], vz[i], A) : (A[0] = vx[i], A[1] = vy[i], A[2] = vz[i], A);
+    const vn = v[0] * N[0] + v[1] * N[1] + v[2] * N[2];
+    const bounce = Math.abs(vn) >= 2 / Math.min(2, Math.max(1, COL.bounce + 1)) ? COL.bounce : 0;
+    const f = 1 - Math.min(1, Math.max(0, COL.friction));
+    for (let k = 0; k < 3; k++) v[k] = (v[k] - N[k] * vn) * f - N[k] * vn * bounce;
+    if (framed) lin(Li, v[0], v[1], v[2], W); else { W[0] = v[0]; W[1] = v[1]; W[2] = v[2]; }
+    vx[i] = W[0]; vy[i] = W[1]; vz[i] = W[2];
   }
 
   function process(delta) {
@@ -211,6 +277,7 @@ export function makeSim(em, { seed = 0 } = {}) {
         else if (restartTime < sim.time) { restart = true; localDelta = sim.time - restartTime; }
       }
       if (ptime[i] * (1 - S.explosiveness) > plife[i]) restart = true;
+      if (emitted[i] && active[i]) { restart = false; localDelta = delta; }   // an emitted particle lives its own life, not the cycle's
       let tv = 0;
       if (restart) {
         if (!sim.emitting) { active[i] = 0; continue; }
@@ -242,9 +309,11 @@ export function makeSim(em, { seed = 0 } = {}) {
       let r = rgba[0] * C.rgb[0], g = rgba[1] * C.rgb[1], b = rgba[2] * C.rgb[2], a = rgba[3] * C.alpha;
       if (hueOn) { const h = hueRotate([r, g, b], TAU * lerp(C.hue[0], C.hue[1], hueRand[i])); r = h[0]; g = h[1]; b = h[2]; }
       if (startCol) { r *= startCol[i * 4]; g *= startCol[i * 4 + 1]; b *= startCol[i * 4 + 2]; a *= startCol[i * 4 + 3]; }
-      let sz = Z.base * lerp(Z.random[0], Z.random[1], scaleRand[i]) * sampleCurve(Z.curve, tv);
+      let sz = Z.base * lerp(Z.random[0], Z.random[1], scaleRand[i]) * sampleCurve(Z.curve, tv) * pscale[i];
       if (sz < CMP_EPSILON) sz = CMP_EPSILON;
+      const qx = ox[i], qy = oy[i], qz = oz[i];
       ox[i] += vx[i] * localDelta; oy[i] += vy[i] * localDelta; oz[i] += vz[i] * localDelta;
+      if (COL && active[i] && !restart) collide(i, qx, qy, qz, sz);
       outR[i] = r; outG[i] = g; outB[i] = b; outA[i] = a; outSz[i] = sz; outTv[i] = tv; drawn[i] = 1;
       shouldBeActive = true;
     }
@@ -275,7 +344,7 @@ export function makeSim(em, { seed = 0 } = {}) {
   sim.step = (dt) => {
     dt = Math.max(0, Math.min(0.1, +dt || 0));
     if (!sim.started) {
-      sim.started = true; sim.active = sim.emitting;
+      sim.started = true; sim.active ||= sim.emitting;
       let todo = S.preprocess; while (todo > 0) { process(Math.min(1 / 30, todo)); todo -= 1 / 30; }
     }
     if (!sim.active && !sim.emitting) { output(); return sim; }
@@ -288,8 +357,35 @@ export function makeSim(em, { seed = 0 } = {}) {
   sim.setGravity = (v) => { gx = +v[0]; gy = +v[1]; gz = +v[2]; return sim; };
   /** Godot's emitting: off lets the living finish; on again starts emitting where the cycle stands. */
   sim.setEmitting = (on) => { on = !!on; if (on === sim.emitting) return; sim.emitting = on; if (on) { sim.active = true; sim.finished = false; } };
-  /** Godot's restart(): every particle gone and the cycle from zero, so a oneShot fires again (a pooled burst); a new seed draws new particles. */
-  sim.restart = (seed = base) => { base = seed >>> 0; active.fill(0); drawn.fill(0); sim.time = 0; sim.cycle = 0; sim.emitting = true; sim.active = true; sim.finished = false; return sim; };
+  /**
+   * Godot's emit_particle: `count` × sim.ratio particles born now about `at` (this emitter's frame), drawn by its own
+   * shape and launch velocity scaled by `scale`, plus velocity.inherit × `velocity` (the source's: a thrower, or a parent
+   * particle). Each takes a free slot and lives its lifetime; a full pool drops the rest (Godot, Unity) into sim.dropped.
+   * Works with emitting off: a driven emitter (a burst pool, a sub-emitter's target). Returns how many were born.
+   */
+  sim.emit = (count, { at = ORIGIN, scale = 1, velocity = ORIGIN } = {}) => {
+    emitAcc += Math.max(0, count) * sim.ratio; let k = Math.floor(emitAcc); emitAcc -= k;
+    const b = { at, scale, vel: velocity }; let made = 0;
+    for (let j = 0; j < n && k > 0; j++) { const i = (cursor + j) % n; if (active[i]) continue;
+      spawnOne(i, b); ptime[i] = 0; drawn[i] = 0; k--; made++; cursor = (i + 1) % n; }
+    sim.dropped += k;
+    if (made) { sim.active = true; sim.finished = false; }
+    return made;
+  };
+  /** The emitter's world matrix (16, column-major: three's matrixWorld.elements): where its colliders are. Unset, the world's. */
+  sim.setFrame = (m) => {
+    const a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], f = m[6], g = m[8], h = m[9], k = m[10];
+    const A0 = e * k - f * h, A1 = f * g - d * k, A2 = d * h - e * g, det = a * A0 + b * A1 + c * A2;
+    framed = det !== 0; if (!framed) return sim;   // a thing scaled flat has no inverse: read as unframed (it draws nothing anyway)
+    L[0] = a; L[1] = b; L[2] = c; L[3] = d; L[4] = e; L[5] = f; L[6] = g; L[7] = h; L[8] = k; T[0] = m[12]; T[1] = m[13]; T[2] = m[14];
+    Li[0] = A0 / det; Li[1] = (c * h - b * k) / det; Li[2] = (b * f - c * e) / det; Li[3] = A1 / det; Li[4] = (a * k - c * g) / det;
+    Li[5] = (c * d - a * f) / det; Li[6] = A2 / det; Li[7] = (b * g - a * h) / det; Li[8] = (a * e - b * d) / det;
+    return sim;
+  };
+  /** Unity's Clear(): every particle gone now, emitting left as it is (a world change takes a burst pool's drops). */
+  sim.clear = () => { active.fill(0); drawn.fill(0); emitted.fill(0); sim.active = sim.emitting; return sim; };
+  /** Godot's sub_emitter: where em.sub sends its particles (another sim in this emitter's frame), or null. */
+  sim.setSubEmitter = (target) => { subTarget = target ?? null; return sim; };
   sim.liveCount = () => { let c = 0; for (let i = 0; i < n; i++) c += sim.alive[i]; return c; };
   return sim;
 }
