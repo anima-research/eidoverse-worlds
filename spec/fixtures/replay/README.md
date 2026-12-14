@@ -2,7 +2,7 @@
 
 These committed logs and `.replaybench.json` let a clean checkout check
 both the instant fold and the complete ordered sim state without assets
-or a running sequencer. Idle tick counters are excluded after settling.
+or a running world server. Idle tick counters are excluded after settling.
 
 - `eidosim-0.3/`: endpoint collisions, including that law's tunnelling.
 - `eidosim-0.4/`: first-contact sweeps, including that law's deck sticking.

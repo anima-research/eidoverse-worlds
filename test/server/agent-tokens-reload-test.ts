@@ -2,19 +2,21 @@
 // while the agent names it reserved stay reserved.
 //
 //   bun test/server/agent-tokens-reload-test.ts
-import { mkdtempSync, writeFileSync, utimesSync, statSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, statSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { suite } from "../gate/suite.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "agent-tokens-"));
-const live = join(dir, "tokens.json"), example = join(dir, "tokens.example.json");
+const etc = join(dir, "etc"); mkdirSync(etc);
+const live = join(etc, "tokens.json"), example = join(dir, "tokens.example.json");
 writeFileSync(example, JSON.stringify({ "public-token": { id: "player" } }));
 writeFileSync(live, JSON.stringify({ "secret-key": { id: "alice", subs: ["agent:aid1:alice"] } }));
 process.env.AGENT_TOKENS_PATH = live; process.env.MCPL_TOKENS_EXAMPLE = example;
 process.env.SESSIONS_PATH = join(dir, "sessions.json");
 const { agentTokens } = await import("../../server/auth.ts");
 const { check, done } = suite("agent-tokens-reload");
+const said = (f: () => unknown) => { const e = console.error, got: string[] = []; console.error = (...a: unknown[]) => { got.push(a.join(" ")); }; try { f(); } finally { console.error = e; } return got.join("\n"); };
 
 const a = agentTokens();
 check("setup: the valid key authorizes alice", a.byToken.get("secret-key") === "alice" && a.bySub.get("agent:aid1:alice") === "alice");
@@ -46,5 +48,14 @@ if (process.platform !== "win32" && process.getuid?.() !== 0) {
   chmodSync(live, 0);
   check("tokens.json made unreadable: no key authorizes", agentTokens().byToken.size === 0, JSON.stringify([...agentTokens().byToken]));
   chmodSync(live, 0o600);
+  writeFileSync(live, JSON.stringify({ "secret-key": { id: "alice" } })); utimesSync(live, new Date(Date.now() + 15_000), new Date(Date.now() + 15_000));
+  check("setup: the key authorizes again before the directory closes", agentTokens().byToken.get("secret-key") === "alice");
+  chmodSync(etc, 0);
+  let d!: ReturnType<typeof agentTokens>;
+  const dSaid = said(() => { d = agentTokens(); }), again = said(() => agentTokens());
+  chmodSync(etc, 0o700);
+  check("a registry whose directory can't be searched (a 0700 /etc/eidoverse): no key authorizes, alice's name stays reserved, and it is said once, naming the file and EACCES, never as missing",
+    d.byToken.size === 0 && d.names.has("alice") && dSaid.includes(`[perm] ${live} unreadable`) && dSaid.includes("EACCES") && !dSaid.includes("missing") && dSaid.split("\n").length === 1 && !again,
+    JSON.stringify({ byToken: [...d.byToken], names: [...d.names], said: dSaid, again }));
 }
 done();

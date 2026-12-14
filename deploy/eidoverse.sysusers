@@ -1,0 +1,2 @@
+# sysusers.d(5): the units' user; deploy-vps.sh applies it (docs/operator/RUNNING-A-SERVER.md, "The units")
+u eidoverse - "eidoverse services" /nonexistent /usr/sbin/nologin
