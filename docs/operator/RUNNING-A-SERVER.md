@@ -87,6 +87,11 @@ Write the ref out in full wherever git could read `deploy` as the `deploy/` dire
 isn't protected the way main is), and when the tagged commit's own `deploy-vps.sh` predates the tag (deploying it would
 put back the script that deploys main, and the deploy after would ship main).
 
+**Until the Anima Labs server is moved to `/opt`** ([MOVE-TO-OPT](../history/MOVE-TO-OPT.md)), the tag stays before
+#362's merge. The box still runs its old script, which refuses a tag past it (it won't install the new chat bridge unit)
+and changes nothing, so no deploy reaches the box until the move. Once the box is moved, the tag can't go back past #362:
+the new script refuses a tag without `deploy/eidoverse.sysusers`, and going back is the move's rollback.
+
 The first time, the tag and the box both start from scratch. Point `refs/tags/deploy` at the merge of #423 (which made
 `deploy-vps.sh` deploy the tag) or a later main, never before it. The box still has the old script, which resets to `origin/main`, so on
 the Anima Labs server take the script from main for the first run; it checks the tag itself:
@@ -95,12 +100,15 @@ the Anima Labs server take the script from main for the first run; it checks the
     git checkout FETCH_HEAD -- deploy/deploy-vps.sh
     deploy/deploy-vps.sh
 
+A box still in the layout from before the units in `deploy/` (the checkout under a home) is moved instead, by
+[MOVE-TO-OPT](../history/MOVE-TO-OPT.md), which leaves it on the tag's script too.
+
 Each deploy after that runs the script the checkout was last reset to, by the run before, even one that failed after its reset (a change to the script takes effect one deploy later). The script then installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
 has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
 other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the door's, with its
 `WORLD_TOKEN`, is optional); the agents' tokens are `/etc/eidoverse/agent-tokens.json`. Before the reset the script applies
 the tag's `deploy/eidoverse.sysusers` and `deploy/eidoverse.tmpfiles`, which make the units' user and every env file a unit
-names ([The units](#the-units)). It also refuses, changing nothing, a box not in the units' layout: a checkout anywhere but
+names ([The units](#the-units)). It also refuses, leaving the code and the units as they were, a box not in the units' layout: a checkout anywhere but
 `/opt/eidoverse`, a unit that runs another checkout, state still in the checkout that a unit reads from `/var/lib`, an env
 file that sets a path the templates set, a checkout `.env` or agents' tokens the units can't read, no `/usr/local/bin/bun`,
 and a tag from before these units. A box set up before them is moved once, by hand: [MOVE-TO-OPT](../history/MOVE-TO-OPT.md). `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are

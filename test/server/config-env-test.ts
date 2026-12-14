@@ -67,20 +67,22 @@ if (!(Number.isFinite(budgetDefault) && budgetDefault >= 0)) { fail++; console.e
   rows++;
   if (got.unit !== 4294967296 || got.slice !== 2147483648 || got.container !== 1073741824 || got.both !== 2147483648 || got.none !== 0 || got.v1 !== 0 || got.v1lines !== 0) { fail++; console.error(`FAIL cgroupMemoryMax ${JSON.stringify(got)}`); } }
 // every file a unit in deploy/ reads from /etc/eidoverse has a deploy/eidoverse.tmpfiles line at its mode (an env file
-// left absent stops the unit; one made by sudoedit is 0644), and every User=/Group= a deploy/eidoverse.sysusers line
+// left absent stops the unit; one made by sudoedit is 0644), and every User=/Group= a deploy/eidoverse.sysusers line.
+// A .service deploy-vps.sh installs names its env files with "-": the old script, on a box not yet moved, refuses that.
 { const deploy = new URL("../../deploy/", import.meta.url), read = (f: string) => readFileSync(new URL(f, deploy), "utf8");
   const lines = (t: string) => t.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
   const tmpfiles = new Map(lines(read("eidoverse.tmpfiles")).map((l) => { const [type, p, mode, user, group] = l.split(/\s+/); return [p, `${type} ${mode} ${user} ${group}`]; }));
-  const want = new Map([["/etc/eidoverse", "d 0750 root eidoverse"]]), users = new Set<string>();
+  const want = new Map([["/etc/eidoverse", "d 0750 root eidoverse"]]), users = new Set<string>(), unprefixed: string[] = [];
   for (const u of readdirSync(deploy).filter((f) => /\.service(\.template)?$/.test(f))) for (const l of lines(read(u))) {
     const [k, v = ""] = l.split(/=(.*)/s).map((x) => x.trim());   // systemd takes "Key = value" too
-    if (k === "EnvironmentFile") want.set(v.replace(/^-/, ""), "f 0600 root root");
+    if (k === "EnvironmentFile") { want.set(v.replace(/^-/, ""), "f 0600 root root"); if (u.endsWith(".service") && !v.startsWith("-")) unprefixed.push(`${u}: ${v}`); }
     if (k === "Environment") for (const kv of v.split(/\s+/)) { const p = kv.split(/=(.*)/s)[1] ?? ""; if (p.startsWith("/etc/eidoverse/")) want.set(p, "f 0640 root eidoverse"); }
     if (k === "User" || k === "Group") users.add(v);
   }
   const declared = new Set(lines(read("eidoverse.sysusers")).filter((l) => l.startsWith("u ")).map((l) => l.split(/\s+/)[1]));
   const wrong = [...want].filter(([p, w]) => tmpfiles.get(p) !== w).map(([p, w]) => `${p}: want "${w}", tmpfiles has "${tmpfiles.get(p) ?? "no line"}"`)
-    .concat([...users].filter((u) => !declared.has(u)).map((u) => `User/Group=${u}: no sysusers line`));
+    .concat([...users].filter((u) => !declared.has(u)).map((u) => `User/Group=${u}: no sysusers line`))
+    .concat(unprefixed.map((e) => `${e}: no "-", so the old deploy-vps.sh would install it on a box not yet moved`));
   rows += 2;
   if (want.size < 5 || !users.size) { fail++; console.error(`FAIL deploy units: too little found to check: ${JSON.stringify({ want: [...want.keys()], users: [...users] })}`); }
   if (wrong.length) { fail++; console.error(`FAIL deploy units: ${wrong.join("; ")}`); } }

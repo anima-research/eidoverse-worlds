@@ -7,8 +7,9 @@ box runs as [RUNNING-A-SERVER](../operator/RUNNING-A-SERVER.md#the-units) says.
 A box set up before these units has the checkout and its state in `~/eidoverse-worlds`, the library in
 `~/eidoverse-video`, bun in `~/.bun`, and runs the units as the deploy user. The new `deploy-vps.sh` refuses it and
 changes nothing: the move is made by hand, once, by the box's owner. **Move the box first, then `refs/tags/deploy`.** A
-deploy runs the script the checkout already has, so on a box not yet moved, a tag past this change makes the old script
-install the new chat bridge unit, which runs from `/opt` as a user the box doesn't have yet.
+deploy runs the script the checkout already has. On a box not yet moved, that old script refuses a tag past this change,
+because the new chat bridge unit names its env file with systemd's optional `-`, which the old script reads as a missing
+file. So deploys wait for the move, and the bridge keeps running meanwhile.
 
 First look for what the units won't be able to read, and change nothing yet: step 1 below keeps the originals a
 rollback puts back, and the changes come after it. Every `/home` path in a unit, drop-in or env file moves out or is
@@ -102,14 +103,14 @@ cd /opt/eidoverse && sudo chown -R eidoverse:eidoverse /var/lib/eidoverse /var/l
 sudo install -m 644 deploy/eidoverse.service.template /etc/systemd/system/eidoverse.service
 sudo install -m 644 deploy/eidoverse-mcpl.service.template /etc/systemd/system/eidoverse-mcpl.service
 [ ! -f /etc/systemd/system/eido-chatbridge.service ] || sudo install -m 644 deploy/eido-chatbridge.service /etc/systemd/system/
-sudo systemctl daemon-reload && deploy/deploy-vps.sh && sudo systemctl start eido-chatbridge   # if the box has the bridge
+sudo systemctl daemon-reload && deploy/deploy-vps.sh
+[ ! -f /etc/systemd/system/eido-chatbridge.service ] || sudo systemctl start eido-chatbridge   # a box with the bridge
 # what the running server was given, not what a file says (JOIN_TOKEN="" in an env file is empty, so open)
 sudo cat /proc/$(systemctl show -p MainPID --value eidoverse)/environ | tr '\0' '\n' | grep -q '^JOIN_TOKEN=.' && echo gated || echo 'OPEN: no JOIN_TOKEN (fine on a tailnet, not on a public box)'
 ```
 
 **Rolling back** puts everything where it was, with what the server wrote since. Move the tag back first, to a commit
-before this change: the rolled-back box runs its old script again, which on a tag past the change would install the new
-chat bridge unit once more.
+before this change: the rolled-back box runs its old script again, which refuses every tag past the change.
 
 ```sh
 sudo systemctl stop eido-chatbridge eidoverse-mcpl eidoverse
@@ -127,7 +128,8 @@ git reset --hard "$(cat ~/before-opt/commit)"
 cd ~ && sudo mv -T /opt/eidoverse ~/eidoverse-worlds && sudo mv -T /opt/eidoverse-video ~/eidoverse-video
 for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo rm -rf /etc/systemd/system/$u.service.d; done   # the drop-ins come back as they were
 sudo cp -a ~/before-opt/*.service* /etc/systemd/system/ && sudo systemctl daemon-reload
-sudo systemctl start eidoverse eidoverse-mcpl eido-chatbridge     # the units the box ran
+sudo systemctl start eidoverse eidoverse-mcpl                     # the units the box ran, and its bridge if it has one
+[ ! -f /etc/systemd/system/eido-chatbridge.service ] || sudo systemctl start eido-chatbridge
 mv ~/before-opt ~/before-opt.rolled-back-$(date +%s)              # last, and only once the units run again (a later move makes its own copies)
 ```
 

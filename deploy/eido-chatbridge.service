@@ -7,6 +7,9 @@
 #
 # The bot's Discord application needs the MESSAGE CONTENT privileged intent
 # (dev portal → Bot → Message Content Intent) or every message arrives empty.
+#
+# A deploy that says this unit "needs -/etc/eidoverse/eido-chatbridge.env" ran the old script, on a box not yet moved to
+# /opt, and changed nothing: move the box first (docs/history/MOVE-TO-OPT.md).
 
 [Unit]
 Description=eidoverse chat bridge (commons <-> Discord)
@@ -25,7 +28,7 @@ Environment=WORLD_URL=ws://127.0.0.1:8940/ws
 Environment=WORLD_NAME=commons
 Environment=BRIDGE_ID=discord
 # WORLD_TOKEN, DISCORD_TOKEN, CHANNEL_ID: secrets, never in git
-EnvironmentFile=/etc/eidoverse/eido-chatbridge.env
+EnvironmentFile=-/etc/eidoverse/eido-chatbridge.env
 UMask=0077
 ProtectSystem=strict
 ProtectHome=yes
