@@ -54,6 +54,7 @@ try {
   // afloat after the fall's dunk: near the float line AND at rest (falling through -1.1 on the way down isn't afloat)
   await until("afloat after the fall's dunk", async () => { const a = await y(); await pause("two reads apart", 300); const b = await y();
     if (Math.abs(b + 1.1) <= 0.25 && Math.abs(b - a) < 0.05) return true; throw new Error(`y ${a?.toFixed?.(3)} → ${b?.toFixed?.(3)} (want ≈ -1.1 ± 0.25, still)`); }, { ms: 30000 });   // a slow GL runner settles later (macOS CI 10-29); the throw is the evidence
+  const fx = await evalJson("globalThis.EW.waterFx()");   // the fall's dunk, as this page saw it (realize/splashes.js)
   await put(-1.1); await pause("the float settles", 1500);
   const floating = { y: await y(), diving: await diving() };
   const hintAfloat = await js("return __hints.some((t) => /look down to dive/.test(t));");
@@ -109,6 +110,7 @@ try {
   check("LD9 holding a thing afloat, holding C sinks me and keeps it in my hand (C is down, never throw)", made?.ok && heldAfloat === true && afterC.held === true && afterC.y < y0 - 0.3, JSON.stringify({ made: made?.ok ? true : made, crate, heldAfloat, afterC }));
   check("LD10 …and Q throws it (the throw/punt key; the direct throw API never had to)", afterC.held === true && afterQ.held === false && afterQ.direct === null, JSON.stringify({ afterC, afterQ }));
   check("LD11 a world with no bounds has no edge: walking 84 m from the origin stays out there (no 78 m stage island)", unboundOk && far.bounds === null && far.r > 80, JSON.stringify({ unbound: unboundOk || unbound, far }));
+  check("LD12 the fall into the lake rang the water and threw it (the splash wiring: body sampled, rings made, a burst fired)", fx?.made > 0 && fx?.recent?.length > 0, JSON.stringify(fx));
   check("LD8 afloat on a lake, before any dive, the swim keys are said (look down to dive) (R 10-28)", hintAfloat === true, "");
   // headless Chrome takes the WebGPU device away: its error scopes then complain (gpu-noise.ts: dropped only once it's gone)
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errors, evalJson); gpuNote = note;
