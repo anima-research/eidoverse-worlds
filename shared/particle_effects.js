@@ -90,7 +90,7 @@ const MODULES = ['space', 'spawn', 'shape', 'velocity', 'forces', 'rotation', 's
 const FIELDS = {
   spawn: ['amount', 'lifetime', 'lifetimeRandom', 'explosiveness', 'randomness', 'oneShot', 'preprocess', 'speedScale', 'ratio', 'rate', 'bursts'],
   shape: ['type', 'extents', 'radius', 'inner', 'height', 'cone', 'axis'],
-  velocity: ['direction', 'spread', 'flatness', 'speed', 'min', 'max', 'inherit'],
+  velocity: ['direction', 'spread', 'flatness', 'speed', 'min', 'max', 'inherit', 'radial'],
   forces: ['gravity', 'linear', 'radial', 'tangential', 'damping'],
   rotation: ['angle', 'velocity'], size: ['base', 'random', 'curve'], color: ['base', 'alpha', 'ramp', 'initial', 'hue'],
   drift: ['amount', 'rate'], swirl: ['radius', 'rate'], converge: ['amount'], flicker: ['amount', 'rate'],
@@ -206,7 +206,7 @@ function checkEmitter(e, at, fix = null) {
     if (box) { if (!isVec(v.min) || !isVec(v.max) || v.min.some((m, i) => m > v.max[i])) return `${at}.velocity's box needs min and max, min ≤ max on each axis`;
       const x = vecIn(v, 'min', L.speed, 'velocity.min') ?? vecIn(v, 'max', L.speed, 'velocity.max'); if (x) return x; }
     else { const x = vecIn(v, 'direction', 1e3, 'velocity.direction') ?? between(v, 'spread', [0, Math.PI], 'velocity.spread') ?? between(v, 'flatness', [0, 1], 'velocity.flatness') ?? rangeIn(v, 'speed', 0, L.speed, 'velocity.speed'); if (x) return x; }
-    const x = between(v, 'inherit', [-L.inherit, L.inherit], 'velocity.inherit'); if (x) return x; }
+    const x = between(v, 'inherit', [-L.inherit, L.inherit], 'velocity.inherit') ?? rangeIn(v, 'radial', -L.speed, L.speed, 'velocity.radial'); if (x) return x; }
   if (e.collision) { const c = e.collision;
     if (c.mode !== undefined && !COLLISION_MODES.includes(c.mode)) return `${at}.collision.mode is ${COLLISION_MODES.join(' | ')}`;
     const x = between(c, 'bounce', [0, 1], 'collision.bounce') ?? between(c, 'friction', [0, 1], 'collision.friction'); if (x) return x; }
@@ -445,7 +445,7 @@ export function resolveEmitter(e) {
       // rate mode (Unity's Emission): null is Godot's cycle; a burst's interval defaults to Unity's 0.01 s, its cycles to 1
       rate: S.rate ?? (S.bursts ? 0 : null), bursts: (S.bursts ?? []).map((b) => ({ time: b.time ?? 0, count: b.count, cycles: b.cycles ?? 1, interval: b.interval ?? 0.01 })) },
     shape: { type, extents, radius: sh.radius ?? 1, inner: sh.inner ?? 0, height: sh.height ?? 0, cone: sh.cone ?? Math.PI / 2, axis: sh.axis ?? [0, 0, 1] },
-    velocity: { ...(box ? { mode: 'box', min: v.min, max: v.max } : { mode: 'cone', direction: v.direction ?? [0, 1, 0], spread: v.spread ?? Math.PI / 4, flatness: v.flatness ?? 0, speed: range(v.speed, [0, 0]) }), inherit: v.inherit ?? 0 },
+    velocity: { ...(box ? { mode: 'box', min: v.min, max: v.max } : { mode: 'cone', direction: v.direction ?? [0, 1, 0], spread: v.spread ?? Math.PI / 4, flatness: v.flatness ?? 0, speed: range(v.speed, [0, 0]) }), inherit: v.inherit ?? 0, radial: range(v.radial, [0, 0]) },
     forces: { gravity: f.gravity ?? [0, -9.8, 0], linear: range(f.linear, [0, 0]), radial: range(f.radial, [0, 0]), tangential: range(f.tangential, [0, 0]), damping: range(f.damping, [0, 0]) },
     rotation: { angle: range(r.angle, [0, 0]), velocity: range(r.velocity, [0, 0]) },
     size: { base: z.base ?? 0.1, random: range(z.random, [1, 1]), curve: z.curve ?? null },

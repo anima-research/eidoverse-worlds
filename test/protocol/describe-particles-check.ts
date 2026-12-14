@@ -106,6 +106,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a burst repeats its cycles only", "shared/particlesim.js", "B.cycles === 0 || c < B.cycles; c++)", "true; c++)", ["G17"]],
   ["playing again starts the bursts over", "shared/particlesim.js", "if (RATE) { spawnClock = 0;", "if (false) { spawnClock = 0;", ["G17"]],
   ["a rate has no cycle to spread", "shared/particle_effects.js", "&& (S.explosiveness !== undefined || S.randomness !== undefined))", "&& false)", ["G17"]],
+  ["radial launches out from the origin", "shared/particlesim.js", "vx[i] += (dx / l) * sp; vy[i] += (dy / l) * sp; vz[i] += (dz / l) * sp; }", "vx[i] += sp; }", ["G18"]],
+  ["radial from a point goes every way", "shared/particlesim.js", "dx = r * Math.cos(t); dy = u; dz = r * Math.sin(t); l = 1; }", "dx = 0; dy = 1; dz = 0; l = 1; }", ["G18"]],
   ["a hit fires the sub-emitter", "shared/particlesim.js", "subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local' });", "void 0;", ["G11"]],
   ["a stretch is as long as the speed the camera sees", "shared/particlesim.js", "out[1] = Math.min(st.max, st.length + st.velocity * s);", "out[1] = Math.min(st.max, st.length + st.velocity * Math.hypot(vx, vy, vz));", ["G12"]],
   ["the older bag is refused in a write", "shared/particle_effects.js", "  if (legacy.length) return `${legacy.join", "  if (false) return `${legacy.join", ["X2"]],
@@ -413,6 +415,13 @@ const cases: Case[] = [
         mixed: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, spawn: { amount: 10, rate: 5, explosiveness: 1 } }] }) })), ok: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, spawn: { amount: 10, rate: 0, bursts: [{ count: 10 }] } }] }) })) }; },
     good: (o) => [o.r30, o.r120].every((r: any) => r.n >= 19 && r.n <= 21 && r.alive > 80 && r.distinct === r.alive) && [o.b30, o.b120].every((b: number[]) => JSON.stringify(b) === "[5,10,15,25]")
       && JSON.stringify(o.once) === "[5,10,5,0]" && o.again === 5 && /^refused shape: .*explosiveness and randomness spread a cycle/.test(o.mixed) && o.ok === "ok" },
+  { id: "G18", what: "velocity.radial (a launch speed out from the emitter's origin, Godot's radial_velocity at birth): from a point, a ball expanding every way at that speed; from a ring, a ring expanding in its own plane", run() {
+      const go = (shape: any) => { const m = run(em({ spawn: { amount: 200, lifetime: 9, explosiveness: 1 }, shape, velocity: { speed: [0, 0], radial: [3, 3] }, forces: { gravity: [0, 0, 0] } }), 0.1);
+        const a = alive(m), P = (i: number) => [m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]], V = (i: number) => [m.vel[i * 3], m.vel[i * 3 + 1], m.vel[i * 3 + 2]];
+        const mean = [0, 1, 2].map((k) => a.reduce((t, i) => t + V(i)[k], 0) / a.length);
+        return { n: a.length, speed: a.every((i) => Math.abs(Math.hypot(...V(i)) - 3) < 1e-5), mean: Math.hypot(...mean), out: a.every((i) => { const p = P(i), v = V(i); return p[0] * v[0] + p[1] * v[1] + p[2] * v[2] > 0; }), flat: a.every((i) => Math.abs(P(i)[1]) < 1e-6) }; };
+      return { ball: go({ type: "point" }), ring: go({ type: "ring", radius: 1, inner: 1, height: 0, axis: [0, 1, 0] }) }; },
+    good: (o) => o.ball.n === 200 && o.ball.speed && o.ball.mean < 0.5 && o.ball.out && o.ring.speed && o.ring.out && o.ring.flat },
   { id: "G12", what: "stretched (Unity's freeform stretched billboard, Godot's align_y): drawn along its motion as the camera sees it, longer by velocity × that speed up to max; head-on it is round, never a sliver", run() {
       const st = { length: 1, velocity: 0.35, max: 3.5 }, R = [1, 0, 0], U = [0, 1, 0];
       return Object.fromEntries(Object.entries({ fall: [0, -5, 0], side: [5, 0, 0], headOn: [0, 0, -5], fast: [0, -50, 0] }).map(([k, v]) => [k, PS.stretchOf(v[0], v[1], v[2], R, U, st).map((x: number) => +x.toFixed(4))])); },

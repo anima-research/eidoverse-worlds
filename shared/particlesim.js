@@ -217,6 +217,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   let base = (seed >>> 0);
   let alt = 0;
   const rs = () => { let s = alt | 0; if (s === 0) s = 305420679; const k = Math.trunc(s / 127773); s = 16807 * (s - k * 127773) - 2836 * k; if (s < 0) s += 2147483647; alt = s >>> 0; return (alt % 65536) / 65535.0; };
+  const RADIAL = V.radial[0] !== 0 || V.radial[1] !== 0;
   const INHERIT = V.inherit ?? 0, COL = em.collision ?? null, SUBS = em.sub ?? [];
   const ON_BIRTH = SUBS.some((x) => x.on === 'birth'), ON_DEATH = SUBS.some((x) => x.on === 'death');
   // rate mode (spawn.rate or spawn.bursts: Unity's Emission): no cycle; `amount` is the pool, births take free slots and live
@@ -268,6 +269,10 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       ox[i] = ortho[0] * rr + (y * H - H / 2) * ax[0]; oy[i] = ortho[1] * rr + (y * H - H / 2) * ax[1]; oz[i] = ortho[2] * rr + (y * H - H / 2) * ax[2];
     } else { ox[i] = 0; oy[i] = 0; oz[i] = 0; }
     pdrift[i] = lerp(0.5, 1.5, rng()); pphase[i] = rng();
+    if (RADIAL) {   // velocity.radial: out from the origin along its place (from a point, any way: a ball); drawn last, so older seeds hold
+      const sp = lerp(V.radial[0], V.radial[1], rng()); let dx = ox[i], dy = oy[i], dz = oz[i], l = Math.hypot(dx, dy, dz);
+      if (l < 1e-9) { const u = 2 * rng() - 1, t = TAU * rng(), r = Math.sqrt(1 - u * u); dx = r * Math.cos(t); dy = u; dz = r * Math.sin(t); l = 1; }
+      vx[i] += (dx / l) * sp; vy[i] += (dy / l) * sp; vz[i] += (dz / l) * sp; }
     const k = b ? b.scale : 1;
     if (WORLD && framed) {   // the shape and the launch are the emitter's: through its frame into the world
       lin(L, ox[i] * k, oy[i] * k, oz[i] * k, SV); ox[i] = SV[0]; oy[i] = SV[1]; oz[i] = SV[2];
