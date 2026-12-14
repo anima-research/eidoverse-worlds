@@ -412,6 +412,30 @@ export function watchRefusal(names, world = "this world") {
     + `Translating would either drop that or let them in with a body, wider than it was. Nothing was written. `
     + `On the old server, choose one and translate again: grant them visitor (they come in with a body), grant '*' spectator (everyone may watch), or revoke their grant (they come in as everyone else does, or not at all where '*' is none).`;
 }
+const fmtCollisionVal = (v) => (v == null ? "none" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const safeRoleKey = (k) => {
+  if (typeof k !== "string" || !isAccount(k)) return String(k);
+  const p = k.split(":");
+  return `${(p.length > 2 ? p.slice(0, 2) : p.slice(0, 1)).join(":")}:…`;
+};
+/** Redact account-shaped old role keys before putting a collision in a dry-run report or error text (PROTOCOL §9.2). */
+export const redactRoleCollision = (c) => ({ ...c, first: { ...c.first, key: safeRoleKey(c.first.key) }, second: { ...c.second, key: safeRoleKey(c.second.key) } });
+/** One role collision in plain words: both old keys (account keys redacted), their projected roles (or full values when roles match), and the shared id. */
+export function formatRoleCollision(c) {
+  const k1 = safeRoleKey(c.first.key), k2 = safeRoleKey(c.second.key);
+  const r1 = c.first.value?.role, r2 = c.second.value?.role;
+  const sameRole = typeof r1 === "string" && r1 === r2;
+  const a = sameRole ? `${k1} (${fmtCollisionVal(c.first.value)})` : `${k1} ${r1 ?? fmtCollisionVal(c.first.value)}`;
+  const b = sameRole ? `${k2} (${fmtCollisionVal(c.second.value)})` : `${k2} ${r2 ?? fmtCollisionVal(c.second.value)}`;
+  return `${a} and ${b} fold to one identity (${c.id})`;
+}
+/** Refusal in words when two old role keys fold to one identity with different roles (#469); null when there are none. */
+export function roleCollisionRefusal(collisions, world = "this world") {
+  if (!collisions?.length) return null;
+  return `can't translate ${world}: two old role keys fold to one identity with different roles (${collisions.map(formatRoleCollision).join("; ")}), `
+    + `and translating would let the later key overwrite the earlier one. Nothing was written. `
+    + `On the old server, revoke or align the duplicate grant(s) so each person holds one role, then translate again.`;
+}
 /** The refusal, in words: which feature, on what, by whom, when (seq). One line per use; null when nothing is deferred. */
 export function deferredRefusal(uses, world = "this world") {
   if (!uses.length) return null;
@@ -770,7 +794,7 @@ export function loneSurrogateIn(oldEntries) {
   for (let at = 0; at < oldEntries.length; at++) { const r = walk(oldEntries[at], "entry"); if (r) return { at, seq: oldEntries[at]?.seq, ...r }; }
   return null;
 }
-export function translate(oldEntries, { onDivergence, foldBuild, key, operator, nonce, provenance, who, founder, namespace, content, approved, boxOf, lampsOf } = {}) {
+export function translate(oldEntries, { onDivergence, foldBuild, key, operator, nonce, provenance, who, founder, namespace, content, approved, boxOf, lampsOf, allowRoleCollisions = false, worldName } = {}) {
   if (provenance !== undefined) { const bad = checkProvenance(provenance); if (bad) throw new Error(`provenance: ${bad.code}: ${bad.detail}`); }
   if (founder !== undefined) throw new Error("a translation names no founder: nothing can yet bind a key to the old world's owner (v1 logs record accounts, not keys); tier 0 stays empty");
   const lone = loneSurrogateIn(oldEntries); if (lone) throw new Error(`entry ${lone.at}${lone.seq !== undefined ? ` (seq ${lone.seq})` : ""}, ${lone.path}: a lone surrogate (U+${lone.code}); enc maps every lone surrogate alike, so this log isn't imported`);
@@ -889,7 +913,9 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
   stats.out = out.length;
   if (addr) { stats.modelsHashed = [...seenModels.values()].filter(Boolean).length; stats.modelsUnhashed = [...seenModels].filter(([, a]) => !a).map(([p]) => p); }
   const mapped = [...volumeMappings(v1), ...carriedMappings(v1), ...lampMappings(v1, lampsOf)]; if (mapped.length) stats.mapped = mapped;
-  const unknown = [], finalV1 = physical(v1, sim, recorded, project(v1, null, who, ns, addr, { boxOf, lampsOf, unknown }), dynamic);
+  const unknown = [], collisions = [], finalV1 = physical(v1, sim, recorded, project(v1, null, who, ns, addr, { boxOf, lampsOf, unknown, collisions }), dynamic);
+  if (collisions.length && !allowRoleCollisions) throw new Error(roleCollisionRefusal(collisions, worldName ?? "this world"));
+  if (collisions.length) stats.roleCollisions = collisions.map(redactRoleCollision);
   const unmapped = [...unmappedOf(v1), ...unknown]; if (unmapped.length) stats.unmapped = unmapped;
   stats.rights = mainRights(v1).report; if (effects.size) stats.effects = [...effects.keys()].sort();
   if (adjusted.size) stats.adjusted = [...adjusted.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : `${a.component}.${a.field}` < `${b.component}.${b.field}` ? -1 : 1));

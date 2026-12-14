@@ -16,7 +16,7 @@ import { openLive } from "../../server/livehost.ts";
 import { ENGINE_CATALOGUE, warm } from "../../server/modelcatalogue.ts";
 import { readLog, fold, digest, keyOk } from "../../shared/protocol/fold.js";
 import { simFold } from "../../shared/protocol/simlayer.js";
-import { translate, TRANSLATOR, translatorVersion, DROPPED, deferredFeatures, deferredRefusal, watchGrants, watchRefusal, accountIn, isAccount, isAccountName } from "./translate-v1.js";
+import { translate, TRANSLATOR, translatorVersion, DROPPED, deferredFeatures, deferredRefusal, watchGrants, watchRefusal, roleCollisionRefusal, redactRoleCollision, accountIn, isAccount, isAccountName } from "./translate-v1.js";
 import { sha256 } from "../../shared/protocol/hash.js";
 import { jcs } from "../../shared/protocol/fold.js";
 import { idWithName } from "../../shared/protocol/names.js";
@@ -200,7 +200,7 @@ export function ownerlessRefusal(world: string, people: Any[], claim: unknown): 
 }
 const outputOf = (r: Any) => `sha256:${sha256(jcs(r.final.translated))}`;
 const posesPin = (srcDir: string) => { const f = path.join(srcDir, "poses.json"); if (!fs.existsSync(f)) return null; const b = fs.readFileSync(f); return { size: b.length, sha256: sha256Hex(b) }; };
-function reportOf(srcBytes: Buffer, world: string, unparsed: number, deferred: Any[], r: Any, outLength = r.out.length, people: Any[] = [], claim = false, owner: OwnerClaim | null = null, bans: Any[] = [], output = outputOf(r), watch: string[] = [], poses: Any = null) {
+function reportOf(srcBytes: Buffer, world: string, unparsed: number, deferred: Any[], r: Any, outLength = r.out.length, people: Any[] = [], claim = false, owner: OwnerClaim | null = null, bans: Any[] = [], output = outputOf(r), watch: string[] = [], poses: Any = null, roleCollisions: Any[] = []) {
   const report = {
     v: 1, world,
     trial: "This protocol is in a trial period (about a year): later versions may translate this world again, and stored data may change shape between them (PROTOCOL.md, start). Approving this report accepts that.",
@@ -224,7 +224,8 @@ function reportOf(srcBytes: Buffer, world: string, unparsed: number, deferred: A
     ownerWarning: claim ? null : ownerWarning(world, people),
     ...(claim ? { claim: CLAIM } : owner ? { claim: { by: owner.by, how: owner.how } } : {}),
     ...(watch.length ? { watching: watch } : {}),
-    refused: deferred.length ? deferredRefusal(deferred, `"${world}"`) : watchRefusal(watch, `"${world}"`),
+    ...(roleCollisions.length ? { roleCollisions: roleCollisions.map(redactRoleCollision) } : {}),
+    refused: deferred.length ? deferredRefusal(deferred, `"${world}"`) : watch.length ? watchRefusal(watch, `"${world}"`) : roleCollisionRefusal(roleCollisions, `"${world}"`),
   };
   return { report, hash: sha256(JSON.stringify(report)) };
 }
@@ -237,10 +238,10 @@ export async function warmHulls(srcDir: string) {
   await warm(old.filter((e: Any) => e?.verb === "spawn" && veh.has(String(e.args?.id))).map((e: Any) => e.args.lib));
   await warmLamps(old.filter((e: Any) => e?.verb === "spawn").map((e: Any) => e.args?.lib));
 }
-function dryTranslation(old: Any[], srcDir: string, world: string, owner: OwnerClaim | null, sourceSha256: string, content: (p: string) => string | null = hostContent) {
+function dryTranslation(old: Any[], srcDir: string, world: string, owner: OwnerClaim | null, sourceSha256: string, content: (p: string) => string | null = hostContent, { allowRoleCollisions = false } = {}) {
   const worlds = path.dirname(path.resolve(srcDir));
   const m = identityMapper(old, directoryFor(worlds), { ...identitySalt(worlds, sourceSha256), known: mainKnowledge(worlds, { self: path.basename(path.resolve(srcDir)) }), owner });
-  return { m, r: translateOld(old, world, { who: m.who, content }) };
+  return { m, r: translateOld(old, world, { who: m.who, content, allowRoleCollisions }) };
 }
 let PROVENANCE: Any;
 export function presetTranslatorProvenance(p: Any) { PROVENANCE = p; }
@@ -250,7 +251,7 @@ export function translatorProvenance() {
   return PROVENANCE;
 }
 const translateOld = (old: Any[], world: string, opts: Any) => { const provenance = translatorProvenance();
-  return translate(old, { foldBuild: v1FoldBuild(), namespace: world, boxOf: hullBox, lampsOf, ...(provenance ? { provenance } : {}), ...opts }); };
+  return translate(old, { foldBuild: v1FoldBuild(), namespace: world, worldName: `"${world}"`, boxOf: hullBox, lampsOf, ...(provenance ? { provenance } : {}), ...opts }); };
 export function reportV1World(srcDir: string, { name, content, claim }: { name?: string; content?: (p: string) => string | null; claim?: boolean | { account: string; name: string } } = {}) {
   const src = path.join(srcDir, "log.jsonl");
   if (!fs.existsSync(src)) throw new Error(`${src}: no v1 log`);
@@ -258,9 +259,9 @@ export function reportV1World(srcDir: string, { name, content, claim }: { name?:
   const { old, unparsed } = readOld(srcBytes);
   const world = name ?? path.basename(srcDir);
   const owner = typeof claim === "object" ? ownerClaimOf(srcDir, claim) : null;
-  const { m, r } = dryTranslation(old, srcDir, world, owner, sha256Hex(srcBytes), content);
+  const { m, r } = dryTranslation(old, srcDir, world, owner, sha256Hex(srcBytes), content, { allowRoleCollisions: true });
   const people = peopleOf(world, r, m.describe);
-  return reportOf(srcBytes, world, unparsed, deferredFeatures(old), r, r.out.length, people, claims(claim, people), owner, bansOf(world, r, m.describe), outputOf(r), watchOf(old), posesPin(srcDir));
+  return reportOf(srcBytes, world, unparsed, deferredFeatures(old), r, r.out.length, people, !r.stats.rights?.owned && claims(claim, people), owner, bansOf(world, r, m.describe), outputOf(r), watchOf(old), posesPin(srcDir), r.stats.roleCollisions ?? []);
 }
 
 /** Translate a v1 world's log (srcDir/log.jsonl, never written: R9) into a NEW v4 world in destDir, with tier 0 of its
