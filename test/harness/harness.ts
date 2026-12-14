@@ -428,7 +428,8 @@ function foreignHeadless(): number {
     // String.split with a limit TRUNCATES (the third piece is one word, not "the rest"): parse pid/ppid and keep the whole command
     const rows = out.split("\n").slice(1).map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m).map((m) => [m[1], m[2], m[3]] as [string, string, string]);
     const parent = new Map(rows.map(([pid, ppid]) => [Number(pid), Number(ppid)]));
-    const mine = (pid: number) => { for (let p = pid, i = 0; p > 1 && i < 64; p = parent.get(p) ?? 0, i++) if (p === process.pid) return true; return false; };
+    const sharedPid = Number(process.env.GATE_CHROME_PID) || 0;
+    const mine = (pid: number) => { for (let p = pid, i = 0; p > 1 && i < 64; p = parent.get(p) ?? 0, i++) if (p === process.pid || (sharedPid && p === sharedPid)) return true; return false; };
     return rows.filter(([pid, , args]) => /chrom(e|ium).*--headless/.test(args) && !/--type=/.test(args) && !mine(Number(pid))).length;   // browsers, not their renderer/gpu children
   } catch { return -1; }
 }
@@ -442,8 +443,11 @@ export function mkCheck() {
         : `  ${kind === "ok" ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${name}${detail ? dim(`  ${detail}`) : ""}`,
     ),
   });
+  let passExtra = 0, failExtra = 0, naExtra = 0;
   const tally = {
-    get passed() { return S.pass; }, get failed() { return S.fail; }, get nas() { return S.nas; },
+    get passed() { return S.pass + passExtra; }, set passed(v: number) { passExtra = v - S.pass; },
+    get failed() { return S.fail + failExtra; }, set failed(v: number) { failExtra = v - S.fail; },
+    get nas() { return S.nas + naExtra; }, set nas(v: number) { naExtra = v - S.nas; },
     load0, foreign0,
     // "· load 1.2→9.4 (16 cores) · 2 foreign headless chromes" — the box's state at start→end, so a red can be read as load without a re-run
     note() { const l1 = loadavg()[0], f1 = foreignHeadless(), cores = cpus().length, hot = Math.max(load0, l1) > cores || Math.max(foreign0, f1) > 0;

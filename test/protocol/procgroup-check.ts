@@ -588,11 +588,12 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
   const hDefault = parseGateHeader("// gate: lane=browser\n", "b-test.ts");
   const hBogus = parseGateHeader("// gate: lane=browser chrome=bogus\n", "c-test.ts");
   const hDup = parseGateHeader("// gate: lane=browser chrome=fresh chrome=fresh\n", "d-test.ts");
-  const envClean = inheritedEnv({ GATE_CHROME_WS: "ws://127.0.0.1:9222/devtools/browser/1", gate_chrome_ws: "ws://x", KEEP: "yes" });
+  const envClean = inheritedEnv({ GATE_CHROME_WS: "ws://127.0.0.1:9222/devtools/browser/1", gate_chrome_ws: "ws://x", GATE_CHROME_PID: "4242", KEEP: "yes" });
   const freshFlags = ["--disable-gpu", "--disable-webgl", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--js-flags=--expose-gc", "--use-gl=angle", "--use-angle=swiftshader"];
   const sharedFlags = ["--disable-gpu-watchdog", "--window-size=1280,800", "--enable-unsafe-webgpu"];
   const sharedArgs = sharedChromeArgs("/tmp/p", 9222, "linux");
-  check("PG43 shared Chromium contract: chrome=fresh parses cleanly and invalid/duplicate chrome= is refused; inheritedEnv strips GATE_CHROME_WS; hasProcessFlag triggers fresh launch on process-wide flags and shares on defaults/sharedChromeArgs",
+  const sharedWinArgs = sharedChromeArgs("/tmp/p", 9222, "win32");
+  check("PG43 shared Chromium contract: chrome=fresh parses cleanly and invalid/duplicate chrome= is refused; inheritedEnv strips GATE_CHROME_WS/PID; hasProcessFlag triggers fresh launch on process-wide flags and shares on defaults/sharedChromeArgs",
     hFresh.chrome === "fresh" && hFresh.problems.length === 0
       && hDefault.chrome === "shared" && hDefault.problems.length === 0
       && hBogus.problems.some((p) => /invalid \/\/ gate: chrome="bogus"/.test(p))
@@ -600,8 +601,9 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
       && JSON.stringify(envClean) === '{"KEEP":"yes"}'
       && freshFlags.every((f) => hasProcessFlag([f]) === true)
       && hasProcessFlag([]) === false && hasProcessFlag(sharedFlags) === false
-      && sharedArgs.includes("--enable-unsafe-webgpu") && sharedArgs.includes("--disable-gpu-watchdog") && !hasProcessFlag(sharedArgs),
-    { hFresh, hDefault, hBogus, hDup, envClean, sharedArgs });
+      && !sharedArgs.includes("--enable-unsafe-webgpu") && sharedWinArgs.includes("--enable-unsafe-webgpu")
+      && sharedArgs.includes("--disable-gpu-watchdog") && !hasProcessFlag(sharedArgs),
+    { hFresh, hDefault, hBogus, hDup, envClean, sharedArgs, sharedWinArgs });
 }
 
 { // PG44: connectBrowser over GATE_CHROME_WS disposes BrowserContexts on pg.close() and browser.close(), and never sends Browser.close

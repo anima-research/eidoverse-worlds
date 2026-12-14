@@ -198,7 +198,7 @@ export function localImports(f: string, seen = new Set<string>()): Set<string> {
  *  These are the names the gate's code reads for one: the suites', JOIN_KEY (the door key an owned world otherwise takes
  *  from the shell: probe-harness ownedWorld, boot-check; review #375 27), and URL and TOKEN, an operator check's live
  *  target (tools/operator/smoke.ts; Rookery #375). */
-export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN", "GATE_CHROME_WS"];
+export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN", "GATE_CHROME_WS", "GATE_CHROME_PID"];
 export const inheritedEnv = (env: Record<string, string | undefined>): Record<string, string> =>
   Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !LIVE_TARGET.includes(k.toUpperCase()))) as Record<string, string>;
 

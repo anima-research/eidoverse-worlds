@@ -283,7 +283,7 @@ async function run(name: string, file: string, sharedChromeWs: string | null = n
   if (process.platform === "win32") env.EIDO_SANDBOX ??= "inprocess";   // Windows runs scripts only on this opt-in (shared/protocol/sandbox.js winRefuses)
   if (PY) env.PYTHON = PY;
   if (CHROME) env.CHROME = CHROME;
-  if (sharedChromeWs) env.GATE_CHROME_WS = sharedChromeWs;
+  if (sharedChromeWs) { env.GATE_CHROME_WS = sharedChromeWs; const sp = sharedChrome?.pid(); if (sp) env.GATE_CHROME_PID = String(sp); }
   if (LIBRARY && readsLibrary(name)) env.EIDOVERSE_DIR = LIBRARY;   // read-only use; every other suite keeps its empty library
   if (META_BY_NAME.get(name)?.meter === "native") delete env.EIDO_METER_SCALE; else env.EIDO_METER_SCALE = "10";
   const [script, ...args] = file.split(" ");

@@ -95,12 +95,12 @@ export function chromeArgs({ headed = false, port, profile, extra = [] }: { head
   ];
 }
 
-/** Shared shard Chromium args: real-user defaults (no fake-media or autoplay overrides) with WebGPU + no GPU watchdog. */
+/** Shared shard Chromium args: real-user defaults (no fake-media or autoplay overrides; WebGPU stays platformArgs-gated). */
 export function sharedChromeArgs(userDataDir: string, port: number, platform: NodeJS.Platform = process.platform): string[] {
   return chromeArgs({
     port,
     profile: userDataDir,
-    extra: ["--window-size=1280,800", "--enable-unsafe-webgpu", "--disable-gpu-watchdog"],
+    extra: ["--window-size=1280,800", "--disable-gpu-watchdog"],
   }, platform);
 }
 
@@ -155,6 +155,7 @@ function freeLoopbackPort(): Promise<number> {
 
 export type SharedChrome = {
   ensure(suiteName: string): Promise<string>;
+  pid(): number | null;
   stop(): Promise<void>;
   stopSync(): void;
   stderrLog: string;
@@ -294,7 +295,7 @@ export function createSharedChrome(exe: string, scratchDir: string): SharedChrom
     return state!.wsUrl;
   };
 
-  return { ensure, stop, stopSync, stderrLog };
+  return { ensure, pid: () => state?.proc.pid ?? null, stop, stopSync, stderrLog };
 }
 
 /** Runtime.evaluate awaited by value, in one command, with the page holding the expression's promise until a task after it

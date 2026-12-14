@@ -27,7 +27,7 @@ const WORLD = "xss3";
 // the reviewer's payload, and a <svg onload> (fires synchronously on insertion, no network) for the seam stage
 const IMG = `<img src=x onerror="window.__xss=(window.__xss||0)+1">`;
 const SVG = `<svg onload="window.__xss=(window.__xss||0)+1">`;
-const { evalJson, boot, pageErrors, cleanup, die, BASE } = await scratchBench("xss", { worlds: [WORLD], owner: "owner", cspExpected: true });   // stage C causes violations on purpose; boot asserts none of its own
+const { cdp, evalJson, boot, pageErrors, cleanup, die, BASE } = await scratchBench("xss", { worlds: [WORLD], owner: "owner", cspExpected: true });   // stage C causes violations on purpose; boot asserts none of its own
 const { check: check0, tally } = mkCheck();
 const check = (name: string, ok: any, detail?: any) => check0(name, !!ok, detail === undefined ? "" : typeof detail === "string" ? detail.slice(0, 600) : (JSON.stringify(detail) ?? "").slice(0, 600));
 const waitFor = pageWaiter(evalJson);
