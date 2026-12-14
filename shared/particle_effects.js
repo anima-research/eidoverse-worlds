@@ -42,7 +42,7 @@
 // FRAMES (PROTOCOL §9.2). The emitter's frame is its thing's own (moved to `at`, hung on `part`), scaled by the thing's
 // scale × the instance's `scale`:
 //   forces.gravity     the WORLD frame: down stays down on a tipped thing (the renderer turns it into the emitter's frame
-//                      every step: particlesim localGravity)
+//                      every step: particlesim setFrame)
 //   velocity.direction the emitter's frame
 //   velocity.min / max the emitter's frame (a box of launch velocities along its axes)
 //   shape.axis         the emitter's frame (a ring's axis)
@@ -85,7 +85,7 @@ const L = EFFECT_LIMITS;
 const isVec = (v) => Array.isArray(v) && v.length === 3 && v.every(isNum);
 const isRange = (v) => isNum(v) || (Array.isArray(v) && v.length === 2 && v.every(isNum) && v[0] <= v[1]);
 const range = (v, d) => (v === undefined ? d : isNum(v) ? [v, v] : [v[0], v[1]]);
-const MODULES = ['spawn', 'shape', 'velocity', 'forces', 'rotation', 'size', 'color', 'drift', 'swirl', 'converge', 'flicker', 'collision', 'sub', 'render', 'name'];
+const MODULES = ['space', 'spawn', 'shape', 'velocity', 'forces', 'rotation', 'size', 'color', 'drift', 'swirl', 'converge', 'flicker', 'collision', 'sub', 'render', 'name'];
 const FIELDS = {
   spawn: ['amount', 'lifetime', 'lifetimeRandom', 'explosiveness', 'randomness', 'oneShot', 'preprocess', 'speedScale', 'ratio'],
   shape: ['type', 'extents', 'radius', 'inner', 'height', 'cone', 'axis'],
@@ -101,6 +101,8 @@ const NESTED = { render: { flipbook: ['h', 'v', 'speed', 'offset', 'loop'], stre
 /** `sub` is a LIST of these (Unity's Sub Emitters list): each names another emitter of the document and when it fires. */
 const SUB_FIELDS = ['emitter', 'on', 'amount'];
 export const COLLISION_MODES = ['rigid', 'hide'];
+/** Unity's simulationSpace (Local | World; Godot's local_coords): where an emitter's particles live once born. */
+export const SPACES = ['local', 'world'];
 export const SUB_ON = ['collision'];
 export const RENDER_MODES = ['billboard', 'stretched'];
 export const BLENDS = ['add', 'alpha'];
@@ -109,9 +111,7 @@ const DOC_FIELDS = ['kind', 'v', 'name', 'reads', 'emitters', 'params'];
 const PARAM_FIELDS = ['type', 'default', 'min', 'max', 'values', 'help', 'to'];
 const BINDING_FIELDS = ['path', 'op', 'times', 'map', 'round'];
 const BINDING_PATH = /^emitters\.(\*|0|[1-9]\d*)\.[a-z]+\.[a-zA-Z]+$/;   // the index is checked against the effect's emitters (≤ EFFECT_LIMITS.emitters)
-export const RESERVED_EMITTER = Object.freeze({
-  space: 'local | world: a world-space emitter, whose particles stay where they were born (smoke trailing a carried torch)',
-});
+export const RESERVED_EMITTER = Object.freeze({});
 export const RESERVED_FIELDS = Object.freeze({
   spawn: Object.freeze({ rate: 'particles a second, independent of lifetime (amount becomes the pool cap)', bursts: 'a list of bursts {t, count, cycles?, interval?}' }),
   render: Object.freeze({ trail: 'a ribbon behind each particle {lifetime, width?, curve?}' }),
@@ -235,6 +235,7 @@ function checkEmitter(e, at, fix = null) {
       const x = between(t, 'length', [0, L.stretch], 'render.stretch.length') ?? between(t, 'velocity', [0, L.stretchVelocity], 'render.stretch.velocity') ?? between(t, 'max', [0, L.stretch], 'render.stretch.max'); if (x) return x; } }
   if (fix && typeof e.name === 'string' && e.name.length > L.text) e.name = e.name.slice(0, L.text);
   if (e.name !== undefined && !(typeof e.name === 'string' && e.name.length <= L.text)) return `${at}.name is a string ≤ ${L.text}`;
+  if (e.space !== undefined && !SPACES.includes(e.space)) return `${at}.space is ${SPACES.join(' | ')}`;
   return null;
 }
 
@@ -334,6 +335,7 @@ export function effectProblem(doc, fix = null) {
  */
 function dropUnknownValues(o, at, skipped) {
   const drop = (what, v) => skipped.push(`${at}.${what} (${JSON.stringify(v)})`);
+  if (o.space !== undefined && !SPACES.includes(o.space)) { drop('space', o.space); delete o.space; }   // drawn local: it rides its thing
   if (isObj(o.shape) && o.shape.type !== undefined && !SHAPES.includes(o.shape.type)) { drop('shape', o.shape.type); delete o.shape; }
   if (isObj(o.collision) && o.collision.mode !== undefined && !COLLISION_MODES.includes(o.collision.mode)) { drop('collision', o.collision.mode); delete o.collision; }
   if (isObj(o.render) && o.render.blend !== undefined && !BLENDS.includes(o.render.blend)) { drop('render.blend', o.render.blend); delete o.render.blend; }
@@ -420,6 +422,7 @@ export function resolveEmitter(e) {
   const box = v.min !== undefined;
   const rgbOf = (x) => [((x >> 16) & 255) / 255, ((x >> 8) & 255) / 255, (x & 255) / 255];
   return {
+    space: e.space ?? 'local',   // Unity's default (Godot 4's is world: local_coords off); a stored document's meaning stays put
     spawn: { amount: S.amount, lifetime: S.lifetime ?? 1, lifetimeRandom: S.lifetimeRandom ?? 0, explosiveness: S.explosiveness ?? 0, randomness: S.randomness ?? 0,
       oneShot: S.oneShot === true, preprocess: S.preprocess ?? 0, speedScale: S.speedScale ?? 1, ratio: S.ratio ?? 1 },
     shape: { type, extents, radius: sh.radius ?? 1, inner: sh.inner ?? 0, height: sh.height ?? 0, cone: sh.cone ?? Math.PI / 2, axis: sh.axis ?? [0, 0, 1] },

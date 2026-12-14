@@ -1,12 +1,11 @@
 import { THREE, TSL, camera } from '../core.js';
-import { makeSim, localGravity, stretchOf } from '../../../shared/particlesim.js';
+import { makeSim, stretchOf } from '../../../shared/particlesim.js';
 import { surfaceHeightAt } from '../water.js';
 import { heightAt } from '../terrain.js';
 
 export const FAR = 90;
 /** What a colliding particle meets (an effect's `collision`): this viewer's water surface, then its ground. */
 export const WORLD_COLLIDERS = Object.freeze([{ name: 'water', heightAt: (x, z) => surfaceHeightAt(x, z) }, { name: 'ground', heightAt: (x, z) => heightAt(x, z) }]);
-const _qa = [0, 0, 0, 1], _sa = [1, 1, 1], _ga = [0, 0, 0];
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const _st = [0, 1], _ra = [1, 0, 0], _ua = [0, 1, 0];
 
@@ -68,9 +67,7 @@ export function buildEmitter(em, { map = null, seed = 0, name = 'particles', bud
     if (!mesh.parent || (far != null && _p.distanceTo(cam.getWorldPosition(_v)) > far)) { mesh.visible = false; return; }
     mesh.visible = true;
     mesh.matrixWorld.decompose(_p, _q, _s); _qi.copy(_q).invert();
-    _qa[0] = _q.x; _qa[1] = _q.y; _qa[2] = _q.z; _qa[3] = _q.w; _sa[0] = _s.x; _sa[1] = _s.y; _sa[2] = _s.z;
-    sim.setGravity(localGravity(em.forces.gravity, _qa, _sa, _ga));
-    if (em.collision) sim.setFrame(mesh.matrixWorld.elements);
+    sim.setFrame(mesh.matrixWorld.elements);   // where it is: its gravity, its colliders, a world-space emitter's births
     sim.ratio = Math.min(em.spawn.ratio, budget());
     sim.step(dt);
     cam.updateMatrixWorld();

@@ -50,9 +50,10 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a ring's cone is in radians", "shared/particlesim.js", "Math.tan(Math.PI / 2 - SH.cone)", "Math.tan((90 - SH.cone) * DEG)", ["P2"]],
   ["the validator holds spread to 0..π", "shared/particle_effects.js", "between(v, 'spread', [0, Math.PI], 'velocity.spread')", "between(v, 'spread', [0, 180], 'velocity.spread')", ["P1"]],
   ["fire's spin is written in radians", "shared/particle_effects.js", "rotation: { angle: [0, TAU4], velocity: [-P.rotate, P.rotate] }", "rotation: { angle: [0, 360], velocity: [r4(-P.rotate * 180 / Math.PI), r4(P.rotate * 180 / Math.PI)] }", ["P1"]],
-  ["gravity is turned into the emitter's frame", "shared/particlesim.js", "const r = qRotate(qi, g, _R);", "const r = [g[0], g[1], g[2]];", ["P4"]],
+  ["gravity is turned into the emitter's frame", "shared/particlesim.js", "lin(Li, G[0] * s, G[1] * s, G[2] * s, SV); gx = SV[0]; gy = SV[1]; gz = SV[2];", "gx = G[0] * s; gy = G[1] * s; gz = G[2] * s;", ["P4"]],
+  ["a world-space emitter's gravity is the world's", "shared/particlesim.js", "if (WORLD) { gx = G[0] * fk; gy = G[1] * fk; gz = G[2] * fk; }", "if (false) {}", ["P4"]],
   ["the sim takes the frame's gravity", "shared/particlesim.js", "gx = +v[0]; gy = +v[1]; gz = +v[2];", "", ["P4"]],
-  ["the renderer hands the sim its world gravity", "client/lib/realize/particlefx.js", "sim.setGravity(localGravity(", "void (", ["P5"]],
+  ["the renderer hands the sim its frame", "client/lib/realize/particlefx.js", "sim.setFrame(mesh.matrixWorld.elements);", "void 0;", ["P5"]],
   ["the reader skips what it doesn't know", "shared/particle_effects.js", "  const doc = readable ? readableEffect(raw, skipped, clamped) : raw;", "  const doc = raw;", ["P6"]],
   ["the client's fetch keeps a document it can partly read", "client/lib/realize/emitters.js", "readableEffect(r.effect)", "(effectProblem(r.effect) ? null : r.effect)", ["P6"]],
   ["the upload validator checks the whole document", "shared/protocol/authority/scripts.js", "const bad = effectProblem(a.effect);", "const bad = null;", ["P6", "P7", "X6"]],
@@ -75,7 +76,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the seed seeds each particle", "shared/particlesim.js", "pseed[i] = (base + 1 + i + Math.imul(sim.cycle, n)) >>> 0;", "pseed[i] = (1 + i + Math.imul(sim.cycle, n)) >>> 0;", ["G8"]],
   ["an emitted particle lives its own life, not the cycle's", "shared/particlesim.js", "if (emitted[i] && active[i]) { restart = false; localDelta = delta; }", "", ["G9"]],
   ["emit makes count × the quality share", "shared/particlesim.js", "emitAcc += Math.max(0, count) * sim.ratio;", "emitAcc += Math.max(0, count);", ["G9"]],
-  ["emit adds inherit × the source's velocity", "shared/particlesim.js", "vx[i] = vx[i] * k + INHERIT * b.vel[0];", "vx[i] = vx[i] * k;", ["G9", "G10", "G11"]],
+  ["emit adds inherit × the source's velocity", "shared/particlesim.js", "if (src && INHERIT) { vx[i] += INHERIT * src[0];", "if (src && INHERIT) { vx[i] += 0;", ["G9", "G10", "G11"]],
   ["an emit walks every free slot once", "shared/particlesim.js", "const i = (from + j) % n;", "const i = (cursor + j) % n;", ["G9"]],
   ["a particle born under a surface is inside it", "shared/particlesim.js", "if (COL && active[i]) collide(i, qx, qy, qz, sz);", "if (COL && active[i] && !restart) collide(i, qx, qy, qz, sz);", ["G10"]],
   ["a full pool counts what it drops", "shared/particlesim.js", "sim.dropped += k;", "", ["G9"]],
@@ -85,7 +86,12 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["hide ends a particle at its hit", "shared/particlesim.js", "if (COL.mode === 'hide') { active[i] = 0;", "if (false) { active[i] = 0;", ["G10"]],
   ["rigid bounces (Godot's response)", "shared/particlesim.js", "v[k] = (v[k] - N[k] * vn) * f - N[k] * vn * bounce;", "v[k] = (v[k] - N[k] * vn) * f;", ["G10"]],
   ["an impact is an arrival, not a resting contact", "shared/particlesim.js", "const arrived = rest[i] !== bi;", "const arrived = true;", ["G13"]],
-  ["a hit fires the sub-emitter", "shared/particlesim.js", "subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel });", "void 0;", ["G11"]],
+  ["space world is a world-space sim", "shared/particlesim.js", "const WORLD = em.space === 'world';", "const WORLD = false;", ["G14"]],
+  ["a world birth trails along the emitter's way", "shared/particlesim.js", "const sx = b ? b.at[0] : WORLD ? T[0] - EV[0] * age : 0", "const sx = b ? b.at[0] : WORLD ? T[0] : 0", ["G14"]],
+  ["a world emitter's motion is inherit's source", "shared/particlesim.js", "const src = b ? b.vel : WORLD ? EV : null;", "const src = b ? b.vel : null;", ["G14"]],
+  ["emit takes its place across frames", "shared/particlesim.js", "if (!framed || fromWorld === WORLD) {", "if (true) {", ["G14"]],
+  ["a world particle is drawn in its emitter's frame", "shared/particlesim.js", "if (WORLD && framed) {   // drawn in the emitter's frame", "if (false) {   // drawn in the emitter's frame", ["G14"]],
+  ["a hit fires the sub-emitter", "shared/particlesim.js", "subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local' });", "void 0;", ["G11"]],
   ["a stretch is as long as the speed the camera sees", "shared/particlesim.js", "out[1] = Math.min(st.max, st.length + st.velocity * s);", "out[1] = Math.min(st.max, st.length + st.velocity * Math.hypot(vx, vy, vz));", ["G12"]],
   ["the older bag is refused in a write", "shared/particle_effects.js", "  if (legacy.length) return `${legacy.join", "  if (false) return `${legacy.join", ["X2"]],
   ["params are the effect's declared ones", "shared/particle_effects.js", "if (!Object.hasOwn(decl, k)) return `params.${k}:", "if (false) return `params.${k}:", ["X4"]],
@@ -346,6 +352,21 @@ const cases: Case[] = [
         return [hits, alive(sims[1]).length]; };
       return { 30: at(30), 60: at(60), 120: at(120) }; },
     good: (o) => Object.values(o).every((r: any) => r[0] === 1 && r[1] === 1) },
+  { id: "G14", what: "space world (Unity's simulationSpace, Godot's local_coords off): a particle stays where it was born while its emitter moves on (a local one rides it), takes inherit × the emitter's own velocity, and births inside one long step trail back along the emitter's way (none ahead of an emitter they follow at half its speed), not in one clump at its end; a sub-emitter fed across frames (a local source's hit, a world-space target) starts at the hit's world place", run() {
+      const at = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
+      const fly = (space: string) => { const s = PS.makeSim({ ...em({ spawn: { amount: 80, lifetime: 4 }, velocity: { speed: [0, 0], inherit: 0.5 }, forces: { gravity: [0, 0, 0] } }), space }, { seed: 3 });
+        let x = 0; for (let k = 0; k < 10; k++) { s.setFrame(at(x)); s.step(0.05); }   // 0.5 s still
+        const still = alive(s); for (let k = 0; k < 5; k++) { x += 0.4; s.setFrame(at(x)); s.step(0.1); }   // then 4 m/s
+        const moved = alive(s).filter((i) => !still.includes(i));
+        return { stillX: still.map((i) => +(s.pos[i * 3] + x).toFixed(6)), movedX: moved.map((i) => +(s.pos[i * 3] + x).toFixed(3)), movedV: moved.map((i) => +s.vel[i * 3].toFixed(6)), frameX: still.map((i) => s.pos[i * 3]) }; };
+      const w = fly("world"), l = fly("local");
+      const es = [em({ spawn: { amount: 1, lifetime: 5 }, velocity: { speed: [0, 0] }, collision: { mode: "hide" }, sub: [{ emitter: 1, on: "collision", amount: 1 }] }), { ...em({ spawn: { amount: 4, lifetime: 5 }, forces: { gravity: [0, 0, 0] } }), space: "world", driven: true }];
+      const sims = [PS.makeSim(es[0], { seed: 1, colliders: [{ name: "floor", heightAt: () => 0 }] }), PS.makeSim(es[1], { seed: 2 })]; PS.linkSubEmitters(es, sims);
+      sims[0].setEmitting(false); sims[0].emit(1, { at: [0.5, 1, 0] }); let got = null;
+      for (let k = 0; k < 120 && !got; k++) { for (const m of sims) { m.setFrame(at(10)); m.step(1 / 60); } const t = alive(sims[1]); if (t.length) got = [sims[1].pos[t[0] * 3] + 10, sims[1].pos[t[0] * 3 + 1]]; }
+      return { w: { still: w.stillX, n: w.movedX.length, ahead: Math.max(...w.movedX) - 2, v: w.movedV }, l: l.frameX, got }; },
+    good: (o) => o.w.still.length > 2 && o.w.still.every((x: number) => x === 0) && o.w.n >= 8 && o.w.ahead < 0 && o.w.v.every((v: number) => Math.abs(v - 2) < 1e-6)
+      && o.l.length > 2 && o.l.every((x: number) => x === 0) && o.got && Math.abs(o.got[0] - 10.5) < 1e-6 && Math.abs(o.got[1]) < 1e-6 },
   { id: "G12", what: "stretched (Unity's freeform stretched billboard, Godot's align_y): drawn along its motion as the camera sees it, longer by velocity × that speed up to max; head-on it is round, never a sliver", run() {
       const st = { length: 1, velocity: 0.35, max: 3.5 }, R = [1, 0, 0], U = [0, 1, 0];
       return Object.fromEntries(Object.entries({ fall: [0, -5, 0], side: [5, 0, 0], headOn: [0, 0, -5], fast: [0, -50, 0] }).map(([k, v]) => [k, PS.stretchOf(v[0], v[1], v[2], R, U, st).map((x: number) => +x.toFixed(4))])); },
@@ -368,22 +389,19 @@ const cases: Case[] = [
       const src = fs.readFileSync(TREE + "shared/particle_effects.js", "utf8"); const head = src.slice(0, src.indexOf("\nimport "));
       return { g: /gravity[^\n]*WORLD frame/.test(head), local: ["direction", "axis", "extents", "min", "linear", "radial", "tangential"].filter((k) => !new RegExp(`${k}[^\\n]*(emitter's (own )?frame|emitter frame)`).test(head)), at: /FRAMES/.test(head) }; },
     good: (o) => o.g && o.at && o.local.length === 0 },
-  { id: "P4", what: "gravity is WORLD-down (Unity's convention): an emitter turned 90° about z still drops its particle ½gt² straight down in world terms; its scale doesn't turn it; tangential stays about the document's gravity axis in the emitter's frame", run() {
-      const q = [0, 0, Math.SQRT1_2, Math.SQRT1_2]; const g = [0, -9.8, 0];
-      const lg = PS.localGravity?.(g, q, [2, 2, 2]);
-      const rot = (q: number[], v: number[]) => { const [x, y, z, w] = q; const [a, b, c] = v; const ix = w * a + y * c - z * b, iy = w * b + z * a - x * c, iz = w * c + x * b - y * a, iw = -x * a - y * b - z * c;
-        return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x]; };
-      const s = PS.makeSim(em({ spawn: { amount: 1, lifetime: 5 }, forces: { gravity: g } }), { seed: 1 }); s.setGravity?.(PS.localGravity?.(g, q, [1, 1, 1]));
-      for (let t = 0; t < 1; t += 1 / 60) s.step(1 / 60);
-      const world = rot(q, [s.pos[0], s.pos[1], s.pos[2]]);
-      // weightless frame (setGravity [0,0,0]): tangential still acts, about the document's gravity axis
-      const t = PS.makeSim(em({ spawn: { amount: 50, lifetime: 5, explosiveness: 1 }, shape: { type: "sphere-surface", radius: 1 }, forces: { gravity: g, tangential: [5, 5] } }), { seed: 2 }); t.setGravity?.([0, 0, 0]);
+  { id: "P4", what: "gravity is WORLD-down (Unity's convention), from the frame the renderer hands the sim: an emitter turned 90° about z, at scale 2, still drops its particle straight down in world terms, k·½gt² (k: the frame's mean scale), local and world-space alike; tangential stays about the document's gravity axis in the emitter's frame", run() {
+      const M = [0, 2, 0, 0, -2, 0, 0, 0, 0, 0, 2, 0, 5, 1, 0, 1];   // 90° about z, scale 2, at [5, 1, 0] (column-major, three's)
+      const drop = (space: string) => { const s = PS.makeSim({ ...em({ spawn: { amount: 1, lifetime: 5 }, forces: { gravity: [0, -9.8, 0] } }), space }, { seed: 1 }); s.setFrame(M);
+        for (let t = 0; t < 1; t += 1 / 60) { s.setFrame(M); s.step(1 / 60); }
+        const [x, y, z] = [s.pos[0], s.pos[1], s.pos[2]]; return [M[0] * x + M[4] * y + M[8] * z, M[1] * x + M[5] * y + M[9] * z, M[2] * x + M[6] * y + M[10] * z]; };
+      // weightless (setGravity [0,0,0], the override): tangential still acts, about the document's gravity axis, never along it
+      const t = PS.makeSim(em({ spawn: { amount: 50, lifetime: 5, explosiveness: 1 }, shape: { type: "sphere-surface", radius: 1 }, forces: { gravity: [0, -9.8, 0], tangential: [5, 5] } }), { seed: 2 }); t.setGravity?.([0, 0, 0]);
       for (let k = 0; k < 30; k++) t.step(1 / 60);
       const speeds = alive(t).map((i) => Math.hypot(t.vel[i * 3], t.vel[i * 3 + 1], t.vel[i * 3 + 2]));
-      return { lg, back: lg && rot(q, lg), world, tang: Math.max(...speeds) }; },
-    good: (o) => Array.isArray(o.lg) && Math.abs(o.back[0]) < 1e-9 && Math.abs(o.back[1] + 9.8) < 1e-9 && Math.abs(o.back[2]) < 1e-9 && Math.abs(o.world[0]) < 0.05 && o.world[1] < -4.2 && o.world[1] > -5.6 && o.tang > 1 },
-  { id: "P5", what: "the renderer hands each emitter's sim its gravity in the emitter's frame before it steps (source order in particlefx.js: setGravity precedes step)", run() {
-      const src = fs.readFileSync(inTree("client/lib/realize/particlefx.js", "client/lib/particlefx.js"), "utf8"); const i = src.indexOf("sim.setGravity(localGravity("), j = src.indexOf("sim.step(dt)");
+      return { local: drop("local"), world: drop("world"), tang: Math.max(...speeds), along: Math.max(...alive(t).map((i) => Math.abs(t.vel[i * 3 + 1]))) }; },
+    good: (o) => [o.local, o.world].every((w: number[]) => Math.abs(w[0]) < 0.1 && Math.abs(w[2]) < 1e-9 && w[1] < -8.4 && w[1] > -11.2) && o.tang > 1 && o.along < 1e-9 },
+  { id: "P5", what: "the renderer hands each emitter's sim its frame before it steps (source order in particlefx.js: setFrame precedes step)", run() {
+      const src = fs.readFileSync(inTree("client/lib/realize/particlefx.js", "client/lib/particlefx.js"), "utf8"); const i = src.indexOf("sim.setFrame(mesh.matrixWorld.elements)"), j = src.indexOf("sim.step(dt)");
       return { i, j }; },
     good: (o) => o.i > 0 && o.j > o.i },
   { id: "P6", what: "unknown-field policy: a document with an unknown optional field, module and param path draws its known parts on the client reader (and the client's fetch keeps it), and the authority's upload validator refuses it", run(s) { cast(s);
@@ -393,9 +411,9 @@ const cases: Case[] = [
       const em0 = r.emitters?.[0]; const fetchSrc = fs.readFileSync(inTree("client/lib/realize/emitters.js", "client/lib/emitters.js"), "utf8");
       return { ok: r.ok, why: r.why, amount: em0?.spawn?.amount, blend: em0?.render?.blend, alpha: em0?.color?.alpha, noise: em0 && "noise" in em0, fetch: /readableEffect\(r\.effect\)/.test(fetchSrc), up: show(s.call("bob", "upload", { effect: future })) }; },
     good: (o) => o.ok === true && o.amount === 40 && o.blend === "add" && o.alpha === 0.5 && !o.noise && o.fetch && /^refused shape/.test(o.up) },
-  { id: "P7", what: "reserved names (space, render.trail, spawn.rate, spawn.bursts; instance t0) are refused at upload / write with \"reserved: not built yet\"", run(s) { cast(s); thing(s, "torch");
+  { id: "P7", what: "reserved names (render.trail, spawn.rate, spawn.bursts; instance t0) are refused at upload / write with \"reserved: not built yet\"", run(s) { cast(s); thing(s, "torch");
       const e0 = doc().emitters[0];
-      const tries = { space: { ...e0, space: "world" }, "render.trail": { ...e0, render: { trail: {} } },
+      const tries = { "render.trail": { ...e0, render: { trail: {} } },
         "spawn.rate": { ...e0, spawn: { ...e0.spawn, rate: 10 } }, "spawn.bursts": { ...e0, spawn: { ...e0.spawn, bursts: [] } } };
       const out: any = {}; for (const [k, e] of Object.entries(tries)) { const r = s.call("bob", "upload", { effect: doc({ emitters: [e] }) }); out[k] = `${code(r)}|${r.refused?.reason}`; }
       const t0 = s.call("olive", "set", { id: "torch", component: "particles", value: { effect: "fire", t0: 1800000000000 } });
@@ -418,32 +436,32 @@ const cases: Case[] = [
       const old = "eido:sha256/1ca045801dca39db0ff6da4b5d7270836fecbd8578a25692a3d180829013132c";
       return { old: PE.essentialNameOf?.(old), now: PE.ESSENTIAL_ADDRESSES?.fire === `eido:sha256/${PE.effectAddress(PE.ESSENTIALS.fire).slice(7)}` }; },
     good: (o) => o.old === "fire" && o.now },
-  { id: "P11", what: "the opened names (collision, sub (a list), velocity.inherit, render.mode, render.stretch; Hesperus 12-14) are stored at upload, come back from effect {name} as written, and reach a client's resolved emitters; an out-of-range value of each is refused at upload, and so is what could never act: a sub with no collision, an emitter subbing itself or a ring of them, stretch without stretched, sub as one object", run(s) { cast(s);
+  { id: "P11", what: "the opened names (space, collision, sub (a list), velocity.inherit, render.mode, render.stretch; Hesperus 12-14) are stored at upload, come back from effect {name} as written, and reach a client's resolved emitters; an out-of-range value of each is refused at upload, and so is what could never act: a sub with no collision, an emitter subbing itself or a ring of them, stretch without stretched, sub as one object", run(s) { cast(s);
       const e0 = doc().emitters[0], spray = { spawn: { amount: 8, lifetime: 0.5 }, size: { base: 0.02 } };
-      const opened = doc({ emitters: [{ ...e0, velocity: { ...e0.velocity, inherit: 0.25 }, collision: { mode: "hide", bounce: 0.3, friction: 0.1 }, sub: [{ emitter: 1, on: "collision", amount: 2 }],
+      const opened = doc({ emitters: [{ ...e0, space: "world", velocity: { ...e0.velocity, inherit: 0.25 }, collision: { mode: "hide", bounce: 0.3, friction: 0.1 }, sub: [{ emitter: 1, on: "collision", amount: 2 }],
         render: { blend: "add", mode: "stretched", stretch: { length: 1, velocity: 0.35, max: 3.5 } } }, spray] });
       const up = s.call("bob", "upload", { effect: opened }), h = up.effect, read = s.call("vic", "effect", { name: h })?.effect;
       const r = PE.resolveParticles({ effect: h }, { entityId: "x", lookup: (b: string) => (b === h ? read : null) }), em0 = r.emitters?.[0];
       const bad = (e: any) => show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...e }, spray] }) }));
       const hit = { collision: { mode: "hide" } };
       const out = { mode: bad({ collision: { mode: "stick" } }), bounce: bad({ collision: { bounce: 2 } }), self: bad({ ...hit, sub: [{ emitter: 0 }] }), amount: bad({ ...hit, sub: [{ emitter: 1, amount: 99 } ] }),
-        list: bad({ ...hit, sub: { emitter: 1 } }), inert: bad({ sub: [{ emitter: 1 }] }), inherit: bad({ velocity: { ...e0.velocity, inherit: 3 } }), render: bad({ render: { mode: "mesh" } }),
+        list: bad({ ...hit, sub: { emitter: 1 } }), inert: bad({ sub: [{ emitter: 1 }] }), inherit: bad({ velocity: { ...e0.velocity, inherit: 3 } }), render: bad({ render: { mode: "mesh" } }), space: bad({ space: "custom" }),
         stretch: bad({ render: { mode: "stretched", stretch: { max: 99 } } }), loose: bad({ render: { stretch: { max: 2 } } }),
         ring: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...hit, sub: [{ emitter: 1 }] }, { ...spray, ...hit, sub: [{ emitter: 0 }] }] }) })) };
-      return { up: show(up), same: !!read && F.jcs(read.emitters[0]) === F.jcs(opened.emitters[0]), em0: em0 && { c: em0.collision, sub: em0.sub, inh: em0.velocity.inherit, mode: em0.render.mode, st: em0.render.stretch }, out }; },
+      return { up: show(up), same: !!read && F.jcs(read.emitters[0]) === F.jcs(opened.emitters[0]), em0: em0 && { c: em0.collision, sub: em0.sub, inh: em0.velocity.inherit, mode: em0.render.mode, st: em0.render.stretch, space: em0.space }, out }; },
     good: (o) => o.up === "ok" && o.same && o.em0?.c?.mode === "hide" && o.em0.c.bounce === 0.3 && o.em0.sub?.[0]?.emitter === 1 && o.em0.sub[0].amount === 2 && o.em0.inh === 0.25
-      && o.em0.mode === "stretched" && o.em0.st?.velocity === 0.35 && Object.entries({ mode: "collision.mode", bounce: "collision.bounce", self: "sub[0].emitter", amount: "sub[0].amount", list: "].sub is a list",
-        inert: "sub[0]: on collision needs", inherit: "velocity.inherit", render: "render.mode", stretch: "render.stretch.max", loose: "render.stretch only applies", ring: "lead back to it" })
+      && o.em0.mode === "stretched" && o.em0.st?.velocity === 0.35 && o.em0.space === "world" && Object.entries({ mode: "collision.mode", bounce: "collision.bounce", self: "sub[0].emitter", amount: "sub[0].amount", list: "].sub is a list",
+        inert: "sub[0]: on collision needs", inherit: "velocity.inherit", render: "render.mode", space: ".space is local | world", stretch: "render.stretch.max", loose: "render.stretch only applies", ring: "lead back to it" })
         .every(([k, f]) => /^refused /.test(o.out[k]) && o.out[k].includes(f)) },
-  { id: "P12", what: "an enum value a client doesn't know (a newer authority's) drops what holds it and the rest draws, in one note: the module for shape and collision, the field for render.blend and render.mode, the entry for a sub-emitter (glTF's rule, as for unknown fields)", run() {
+  { id: "P12", what: "an enum value a client doesn't know (a newer authority's) drops what holds it and the rest draws, in one note: space (drawn local), the module for shape and collision, the field for render.blend and render.mode, the entry for a sub-emitter (glTF's rule, as for unknown fields)", run() {
       const e0 = doc().emitters[0], hide = { collision: { mode: "hide" } };
-      const later = doc({ emitters: [{ ...e0, shape: { type: "torus" }, collision: { mode: "stick" }, render: { blend: "screen", mode: "ribbon", stretch: { max: 2 } } },
+      const later = doc({ emitters: [{ ...e0, space: "custom", shape: { type: "torus" }, collision: { mode: "stick" }, render: { blend: "screen", mode: "ribbon", stretch: { max: 2 } } },
         { ...e0, ...hide, sub: [{ emitter: 2, on: "death" }] }, { spawn: { amount: 8, lifetime: 0.5 } }] });
       const h = `sha256:${"e".repeat(64)}`; const r = PE.resolveParticles({ effect: h }, { entityId: "x", lookup: (b: string) => (b === h ? later : null) });
       const [a, b] = r.emitters ?? [];
-      return { ok: r.ok, why: r.why, amount: a?.spawn?.amount, shape: a?.shape?.type, col: a?.collision, blend: a?.render?.blend, mode: a?.render?.mode, keptCol: b?.collision?.mode, sub: b?.sub?.length, notes: r.notes }; },
-    good: (o) => o.ok === true && o.amount === 40 && o.shape === "point" && o.col === null && o.blend === "alpha" && o.mode === "billboard" && o.keptCol === "hide" && o.sub === 0
-      && o.notes?.length === 1 && ["shape (\"torus\")", "collision (\"stick\")", "render.blend", "render.mode", "sub[0] (\"death\")"].every((x) => o.notes[0].includes(x)) },
+      return { ok: r.ok, why: r.why, amount: a?.spawn?.amount, space: a?.space, shape: a?.shape?.type, col: a?.collision, blend: a?.render?.blend, mode: a?.render?.mode, keptCol: b?.collision?.mode, sub: b?.sub?.length, notes: r.notes }; },
+    good: (o) => o.ok === true && o.amount === 40 && o.space === "local" && o.shape === "point" && o.col === null && o.blend === "alpha" && o.mode === "billboard" && o.keptCol === "hide" && o.sub === 0
+      && o.notes?.length === 1 && ["space (\"custom\")", "shape (\"torus\")", "collision (\"stick\")", "render.blend", "render.mode", "sub[0] (\"death\")"].every((x) => o.notes[0].includes(x)) },
   { id: "P13", what: "a sub-emitter's target is driven as the document is WRITTEN: when its only trigger is one this client doesn't know, it stays silent (never a fountain playing on its own), while its source draws", run() {
       const e0 = doc().emitters[0];
       const later = doc({ emitters: [{ ...e0, sub: [{ emitter: 1, on: "death" }] }, { spawn: { amount: 8, lifetime: 0.5 }, velocity: { speed: [1, 1] } }] });
