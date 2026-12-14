@@ -17,12 +17,12 @@
 //                rate? (0..4000 a second), bursts? [{time? (s, 0..60), count (0..4000), cycles? (0: forever; default 1),
 //                interval? (s, default 0.01)}, …] (1..8)}: Godot's cycle (amount every lifetime), unless rate or bursts is
 //                given (Unity's Emission): then amount is the pool's cap, births take free slots, and there is no cycle
-//                for explosiveness and randomness to spread (they are refused beside a rate),
+//                for explosiveness and randomness to spread or oneShot to end (they are refused beside a rate),
 //     shape?:   {type: point | sphere | sphere-surface | box | ring, extents? [x, y, z] (m: a sphere's semi-axes, a box's
 //                half-sizes), radius? (a round sphere), ring: radius, inner, height, cone (rad, 0..π/2), axis},
 //     velocity?:{direction? [x, y, z], spread? (rad, 0..π), flatness? 0..1, speed? [min, max] (m/s)}  |  {min: [x,y,z], max: [x,y,z]},
-//                either with radial? [min, max] (m/s out from the emitter's origin along each particle's place; from a
-//                point, any way: Godot's radial_velocity, at birth) and inherit? -2..2 (Godot's inherit_velocity_ratio:
+//                either with radial? [min, max] (a launch impulse at birth, m/s out from the emitter's origin along each
+//                particle's place, or an emitted burst's point; from a point, any way) and inherit? -2..2 (Godot's inherit_velocity_ratio:
 //                the share of a source's velocity added at birth: a sub-emitter's parent particle, an emit()'s thrower, or
 //                a world-space emitter's own motion),
 //     forces?:  {gravity? [x, y, z] (m/s², WORLD frame), linear?, radial?, tangential? ([min, max] m/s²), damping? ([min, max] m/s²)},
@@ -31,13 +31,13 @@
 //     color?:   {base? 0xRRGGBB, alpha? 0..1, ramp? [[t, 0xRRGGBB, alpha], …] over life, initial? (a ramp, sampled once at
 //                birth), hue? [min, max] (turns)},
 //     drift?: {amount (m), rate? (rad/s)}, swirl?: {radius (m), rate? (rad/s)}, converge?: {amount 0..1}, flicker?: {amount 0..1, rate? (rad/s)},
-//     collision?: {mode?: rigid (default) | hide, bounce? 0..1, friction? 0..1, radius? 0..2 (× size: how far its centre
-//                stays from a surface; Unity's radiusScale; default 0), mask? [ground | water, …] (the surfaces it meets;
+//     collision?: {mode?: rigid (default) | hide, bounce? 0..1, friction? 0..1, radius? 0..2 (× half its size: how far its
+//                centre stays from a surface, 1 resting on its edge; Unity's radiusScale; default 0), mask? [ground | water, …] (the surfaces it meets;
 //                Godot's collision_mask, by name; default every one)}: Godot's collision_mode, against the world's
 //                collision surfaces (today its ground and water, as each viewer draws them; more may join). The ground is
 //                solid (under it is inside it); water is crossed either way (rain going in, bubbles coming out). An
 //                impact is an arrival: a particle at rest on a surface doesn't hit it again every frame,
-//     sub?:     [{emitter (another emitter's index), on?: collision (default) | birth | death, amount? 1..200}, …] (1..4;
+//     sub?:     [{emitter (another emitter's index), on: collision | birth | death, count? 1..200 (default 1)}, …] (1..4;
 //                Unity's Sub Emitters list; Godot's at_collision, at_start, at_end): each target is born only from its
 //                sources and never emits on its own; on collision needs collision; death is a lifetime's end, never a
 //                hide; no emitter may lead back to itself. A target collides only if it has its own collision (else it
@@ -48,7 +48,7 @@
 //                (upright on world up, turned to the camera): Unity's names; stretch? (with stretched only):
 //                {length? 0..16 (× size, default 1), velocity? 0..10 (× size per m/s seen, default 0), max? 0..16 (default 8)},
 //                sort?: index (default; Godot's) | distance (farthest first, by squared world distance to the camera's
-//                position, never its depth) | oldest | youngest (drawn last: Unity's Oldest/Youngest in Front)},
+//                position, never its depth) | oldest-in-front | youngest-in-front (drawn last: Unity's names)},
 //     name?:    a string (≤ 80)
 //   }
 //   Param = {type: number | area | vec3 | color | texture | enum | bool, default?, min?, max?, values? (enum), help?,
@@ -61,7 +61,7 @@
 //                      every step: particlesim setFrame)
 //   velocity.direction the emitter's frame
 //   velocity.min / max the emitter's frame (a box of launch velocities along its axes)
-//   velocity.radial    out from the emitter's origin, in the emitter's frame
+//   velocity.radial    out from the emitter's origin (an emitted burst's point), in the emitter's frame
 //   shape.axis         the emitter's frame (a ring's axis)
 //   shape.extents      the emitter's frame (half-sizes, or semi-axes, along its axes)
 //   forces.linear      along each particle's own velocity, in the emitter's frame
@@ -81,8 +81,8 @@
 // (shape, collision), the entry (sub), the name (collision.mask; none left: the collision). A NUMBER past this build's
 // limits (a newer authority may raise them) is held to them and noted, never refused: extra emitters, subs, bursts, curve
 // points, params and bindings are cut to the first ones, the total is shared out (readableEffect, effectProblem's reader
-// mode).
-// RESERVED names (refused at upload, so they can't come to mean anything else): RESERVED_EMITTER, RESERVED_FIELDS below,
+// mode). A flipbook past its frames a side can't be held (its cells would be the wrong ones): that emitter is left out.
+// RESERVED names (refused at upload, so they can't come to mean anything else): RESERVED_FIELDS below,
 // and the instance's `t0` (componentspec particles.reservedFields).
 // TRIAL: the effect document format is trial and expected to grow: additions are additive, and a breaking change ships
 // with a translator.
@@ -102,7 +102,7 @@ export const EFFECT_LIMITS = Object.freeze({
   emitters: 8, amount: 4000, totalAmount: 8000, lifetime: [0.05, 30], preprocess: [0, 30], speedScale: [0.01, 10],
   extent: 64, speed: 50, accel: 100, damping: 100, angle: 20 * Math.PI, angularVelocity: 20 * Math.PI, size: [0.001, 8], random: [0, 10],
   points: 16, curveValue: [0, 16], hue: [-1, 1], params: 16, bindings: 8, frames: 16, animSpeed: 64,
-  drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80, subAmount: 200, subs: 4, inherit: 2, stretch: 16, stretchVelocity: 10,
+  drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80, subCount: 200, subs: 4, inherit: 2, stretch: 16, stretchVelocity: 10,
   collisionRadius: 2, spawnRate: 4000, bursts: 8, burstTime: 60, cycles: 1000, burstInterval: [0.01, 60],
 });
 const L = EFFECT_LIMITS;
@@ -124,7 +124,7 @@ const FIELDS = {
 /** Objects inside a module, read and checked like a module's own fields (a param can't bind inside one: paths are module.field). */
 const NESTED = { render: { flipbook: ['h', 'v', 'speed', 'offset', 'loop'], stretch: ['length', 'velocity', 'max'] } };
 /** `sub` is a LIST of these (Unity's Sub Emitters list): each names another emitter of the document and when it fires. */
-const SUB_FIELDS = ['emitter', 'on', 'amount'];
+const SUB_FIELDS = ['emitter', 'on', 'count'];
 /** `spawn.bursts` is a LIST of these (Unity's Burst: time, count, cycles (0: forever), interval). */
 const BURST_FIELDS = ['time', 'count', 'cycles', 'interval'];
 export const COLLISION_MODES = ['rigid', 'hide'];
@@ -135,14 +135,13 @@ export const SPACES = ['local', 'world'];
 export const SUB_ON = ['collision', 'birth', 'death'];   // Unity's Sub Emitters types (Godot: at_collision, at_start, at_end)
 export const RENDER_MODES = ['billboard', 'stretched', 'horizontal', 'vertical'];   // Unity's Billboard, Stretched, Horizontal and Vertical Billboard
 /** render.sort: Godot's draw_order index (its default), and Unity's By Distance, Oldest in Front, Youngest in Front. */
-export const SORTS = ['index', 'distance', 'oldest', 'youngest'];
+export const SORTS = ['index', 'distance', 'oldest-in-front', 'youngest-in-front'];
 export const BLENDS = ['add', 'alpha'];
 export const SHAPES = ['point', 'sphere', 'sphere-surface', 'box', 'ring'];
 const DOC_FIELDS = ['kind', 'v', 'name', 'reads', 'emitters', 'params'];
 const PARAM_FIELDS = ['type', 'default', 'min', 'max', 'values', 'help', 'to'];
 const BINDING_FIELDS = ['path', 'op', 'times', 'map', 'round'];
 const BINDING_PATH = /^emitters\.(\*|0|[1-9]\d*)\.[a-z]+\.[a-zA-Z]+$/;   // the index is checked against the effect's emitters (≤ EFFECT_LIMITS.emitters)
-export const RESERVED_EMITTER = Object.freeze({});
 export const RESERVED_FIELDS = Object.freeze({
   render: Object.freeze({ trail: 'a ribbon behind each particle {lifetime, width?, curve?}' }),
 });
@@ -163,7 +162,6 @@ export const angleParam = (p) => p?.type === 'number' && Array.isArray(p.to) && 
  */
 function checkEmitter(e, at, fix = null) {
   if (!isObj(e)) return `${at} is an emitter: an object of modules (${MODULES.join(', ')})`;
-  for (const k of Object.keys(e)) if (RESERVED_EMITTER[k]) return reservedWhy(`${at}.${k}`, RESERVED_EMITTER[k]);
   for (const k of Object.keys(e)) if (!MODULES.includes(k)) return `${at}: '${k}' isn't a module (${MODULES.join(', ')})`;
   for (const [m, fs] of Object.entries(FIELDS)) if (e[m] !== undefined) {
     if (!isObj(e[m])) return `${at}.${m} is an object {${fs.join(', ')}}`;
@@ -195,13 +193,13 @@ function checkEmitter(e, at, fix = null) {
     o[k] = ends ? [...x.slice(0, max - 1), x[x.length - 1]] : x.slice(0, max); held(`${k} (${x.length} entries)`, x.length, max); };
   if (e.sub !== undefined) {
     listOf(e, 'sub', L.subs);
-    if (!Array.isArray(e.sub) || e.sub.length < 1 || e.sub.length > L.subs) return `${at}.sub is a list of 1..${L.subs} sub-emitters [{emitter, on?, amount?}]`;
+    if (!Array.isArray(e.sub) || e.sub.length < 1 || e.sub.length > L.subs) return `${at}.sub is a list of 1..${L.subs} sub-emitters [{emitter, on, count?}]`;
     for (const [j, s] of e.sub.entries()) { const w = `${at}.sub[${j}]`;
       if (!isObj(s) || Object.keys(s).some((k) => !SUB_FIELDS.includes(k))) return `${w} is {${SUB_FIELDS.join(', ')}}`;
       if (!(Number.isInteger(s.emitter) && s.emitter >= 0 && s.emitter < L.emitters)) return `${w}.emitter is the index of another emitter of this effect (0..${L.emitters - 1})`;
-      if (s.on !== undefined && !SUB_ON.includes(s.on)) return `${w}.on is ${SUB_ON.join(' | ')}`;
-      const x = between(s, 'amount', [1, L.subAmount], `sub[${j}].amount`, true); if (x) return x;
-      if ((s.on ?? 'collision') === 'collision' && !e.collision) return `${w}: on collision needs this emitter's collision (without it, it never fires)`; } }
+      if (!SUB_ON.includes(s.on)) return `${w}.on is ${SUB_ON.join(' | ')} (when it fires: there is no default)`;
+      const x = between(s, 'count', [1, L.subCount], `sub[${j}].count`, true); if (x) return x;
+      if (s.on === 'collision' && !e.collision) return `${w}: on collision needs this emitter's collision (without it, it never fires)`; } }
   const S = e.spawn;
   if (!isObj(S)) return `${at}.spawn is required: {amount, lifetime, …}`;
   if (!(Number.isInteger(S.amount) && S.amount >= 1)) return `${at}.spawn.amount is a whole number 1..${L.amount}`;
@@ -210,8 +208,8 @@ function checkEmitter(e, at, fix = null) {
     ?? between(S, 'speedScale', L.speedScale, 'spawn.speedScale') ?? between(S, 'ratio', [0, 1], 'spawn.ratio')
     ?? (S.oneShot === undefined || typeof S.oneShot === 'boolean' ? null : `${at}.spawn.oneShot is true or false`) ?? between(S, 'rate', [0, L.spawnRate], 'spawn.rate');
   if (w) return w;
-  if ((S.rate !== undefined || S.bursts !== undefined) && (S.explosiveness !== undefined || S.randomness !== undefined))
-    return `${at}.spawn: explosiveness and randomness spread a cycle's births; with rate or bursts there is no cycle (leave them out)`;
+  if ((S.rate !== undefined || S.bursts !== undefined) && (S.explosiveness !== undefined || S.randomness !== undefined || S.oneShot !== undefined))
+    return `${at}.spawn: explosiveness, randomness and oneShot shape a cycle's births; with rate or bursts there is no cycle (leave them out)`;
   if (S.bursts !== undefined) {
     listOf(S, 'bursts', L.bursts);
     if (!Array.isArray(S.bursts) || S.bursts.length < 1 || S.bursts.length > L.bursts) return `${at}.spawn.bursts is a list of 1..${L.bursts} bursts [{time?, count, cycles?, interval?}]`;
@@ -267,8 +265,8 @@ function checkEmitter(e, at, fix = null) {
     if (r.texture !== undefined && !(typeof r.texture === 'string' && TEXTURE_RE.test(r.texture))) return `${at}.render.texture is a .png in ${TEXTURE_DIR}`;
     if (r.blend !== undefined && !BLENDS.includes(r.blend)) return `${at}.render.blend is ${BLENDS.join(' | ')}`;
     if (r.flipbook !== undefined) { const f = r.flipbook;
-      const x = between(f, 'h', [1, L.frames], 'render.flipbook.h', true) ?? between(f, 'v', [1, L.frames], 'render.flipbook.v', true);
-      if (x || f.h === undefined || f.v === undefined) return `${at}.render.flipbook.h and .v are whole numbers 1..${L.frames}`;
+      const frames = (x) => Number.isInteger(x) && x >= 1 && x <= L.frames;   // never held to the limit: a reader leaves such an emitter out
+      if (!frames(f.h) || !frames(f.v)) return `${at}.render.flipbook.h and .v are whole numbers 1..${L.frames}`;
       const y = rangeIn(f, 'speed', -L.animSpeed, L.animSpeed, 'render.flipbook.speed') ?? rangeIn(f, 'offset', 0, 1, 'render.flipbook.offset'); if (y) return y;
       if (f.loop !== undefined && typeof f.loop !== 'boolean') return `${at}.render.flipbook.loop is true or false`; }
     if (r.mode !== undefined && !RENDER_MODES.includes(r.mode)) return `${at}.render.mode is ${RENDER_MODES.join(' | ')}`;
@@ -320,8 +318,6 @@ export function paramValueProblem(p, v) {
   return 'an unknown type';
 }
 
-/** Why a document isn't a particle effect this protocol runs, or null. Bounded in size, shape and cost. STRICT: this is the
- *  authority's door (upload), where an unknown field or module is refused; a reader uses readableEffect. */
 /** A sub-emitter names ANOTHER emitter of the document, and none feeds itself through others: a target is born only
  *  from its source (Godot), so a ring of them would never start. */
 function subProblem(es) {
@@ -334,6 +330,8 @@ function subProblem(es) {
   return null;
 }
 
+/** Why a document isn't a particle effect this protocol runs, or null. Bounded in size, shape and cost. STRICT: this is the
+ *  authority's door (upload), where an unknown field or module is refused; a reader uses readableEffect. */
 export function effectProblem(doc, fix = null) {
   if (!isObj(doc)) return 'a particle effect is an object {kind: "particle-effect", v: 1, emitters: [...]}';
   let bytes = 0; try { bytes = JSON.stringify(doc).length; } catch { return 'a particle effect is plain JSON'; }
@@ -388,9 +386,9 @@ function dropUnknownValues(o, at, skipped) {
   if (isObj(o.render) && o.render.sort !== undefined && !SORTS.includes(o.render.sort)) { drop('render.sort', o.render.sort); delete o.render.sort; }
   if (isObj(o.render) && o.render.mode !== undefined && !RENDER_MODES.includes(o.render.mode)) { drop('render.mode', o.render.mode); delete o.render.mode; delete o.render.stretch; }
   if (Array.isArray(o.sub)) {
-    o.sub = o.sub.filter((x, j) => { const on = isObj(x) ? x.on ?? 'collision' : null;
+    o.sub = o.sub.filter((x, j) => { const on = isObj(x) ? x.on : null;   // no on (none was ever stored): an entry it can't place
       const keep = on !== null && SUB_ON.includes(on) && (on !== 'collision' || o.collision);
-      if (!keep) drop(`sub[${j}]`, on); return keep; });
+      if (!keep) drop(`sub[${j}]`, on ?? 'no on'); return keep; });
     if (!o.sub.length) delete o.sub; }
   return o;
 }
@@ -402,7 +400,7 @@ const pick = (o, keys, at, skipped) => { const out = {}; for (const [k, x] of Ob
  * A number past this build's limits (a newer authority may have raised them) is held to them, noted on `clamped`
  * (effectProblem's reader mode): it draws as much of itself as this build affords, never nothing.
  */
-export function readableEffect(doc, skipped = [], clamped = []) {
+export function readableEffect(doc, skipped = [], clamped = [], kept = []) {
   if (!isObj(doc)) return null;
   const out = pick(doc, DOC_FIELDS, '', skipped);
   if (Array.isArray(out.emitters)) out.emitters = out.emitters.map((e, i) => { if (!isObj(e)) return e;
@@ -420,7 +418,30 @@ export function readableEffect(doc, skipped = [], clamped = []) {
         if (!q.to.length) { skipped.push(`params.${n}`); continue; } }
       ps[n] = q; }
     out.params = ps; }
-  return effectProblem(out, clamped) ? null : out;
+  dropUnheld(out, skipped, kept);
+  if (effectProblem(out, clamped)) return null;
+  kept.length = Math.min(kept.length, out.emitters.length);   // past this build's emitters: cut to the first ones
+  return out;
+}
+/** An emitter whose flipbook is past this build's frames a side can't be held to them (a 32×32 sheet read as 16×16 draws
+ *  the wrong cells): it is left out, noted on `skipped`, and the subs and bindings to the rest renumbered. kept: the
+ *  written indices that remain, in order (resolveParticles reads which are targets as written). */
+function dropUnheld(out, skipped, kept) {
+  if (!Array.isArray(out.emitters)) return;
+  const fb = (e) => (isObj(e) && isObj(e.render) && isObj(e.render.flipbook) ? e.render.flipbook : null);
+  const gone = new Set(), idx = [];
+  for (const [i, e] of out.emitters.entries()) { const f = fb(e);
+    if (f && [f.h, f.v].some((x) => Number.isInteger(x) && x > L.frames)) { gone.add(i); skipped.push(`emitters[${i}] (render.flipbook ${f.h}×${f.v}: past ${L.frames} a side here)`); }
+    else { idx[i] = kept.length; kept.push(i); } }
+  if (!gone.size) return;
+  out.emitters = out.emitters.filter((_, i) => !gone.has(i));
+  for (const [i, e] of out.emitters.entries()) if (isObj(e) && Array.isArray(e.sub)) {
+    const to = e.sub.filter((x) => !(isObj(x) && gone.has(x.emitter))); if (to.length < e.sub.length) skipped.push(`emitters[${kept[i]}].sub (to an emitter left out)`);
+    e.sub = to.map((x) => (isObj(x) && idx[x.emitter] !== undefined ? { ...x, emitter: idx[x.emitter] } : x)); if (!e.sub.length) delete e.sub; }
+  if (isObj(out.params)) for (const [n, p] of Object.entries(out.params)) if (isObj(p) && Array.isArray(p.to)) {
+    p.to = p.to.filter((b) => !gone.has(+String(b?.path).split('.')[1])).map((b) => { const [, k, ...rest] = String(b.path).split('.');
+      return k === '*' || idx[+k] === undefined ? b : { ...b, path: ['emitters', idx[+k], ...rest].join('.') }; });
+    if (!p.to.length) { skipped.push(`params.${n}`); delete out.params[n]; } }
 }
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -487,9 +508,9 @@ export function resolveEmitter(e) {
     flicker: e.flicker ? { amount: e.flicker.amount, rate: e.flicker.rate ?? 7 } : null,
     render: { texture: rd.texture ?? null, blend: rd.blend ?? 'alpha', flipbook: { h: fb.h ?? 1, v: fb.v ?? 1, speed: range(fb.speed, [0, 0]), offset: range(fb.offset, [0, 0]), loop: fb.loop !== false },
       mode: rd.mode ?? 'billboard', sort: rd.sort ?? 'index', stretch: { length: rd.stretch?.length ?? 1, velocity: rd.stretch?.velocity ?? 0, max: rd.stretch?.max ?? 8 } },
-    // radius 0: its centre meets the surface (Godot's base size is a point too); no mask: every surface
+    // radius 0: its centre meets the surface (Godot's base size is a point too), 1: its edge; no mask: every surface
     collision: e.collision ? { mode: e.collision.mode ?? 'rigid', bounce: e.collision.bounce ?? 0, friction: e.collision.friction ?? 0, radius: e.collision.radius ?? 0, mask: e.collision.mask ?? null } : null,
-    sub: (e.sub ?? []).map((x) => ({ emitter: x.emitter, on: x.on ?? 'collision', amount: x.amount ?? 1 })),
+    sub: (e.sub ?? []).map((x) => ({ emitter: x.emitter, on: x.on, count: x.count ?? 1 })),
     driven: false,   // another emitter's sub-emitter target (resolveParticles sets it): born only from its source
   };
 }
@@ -653,8 +674,8 @@ export function resolveParticles(v, { entityId = '', lookup = () => null } = {})
     const stored = effectBlobName(inst.effect);
     return { ok: false, pending: !!stored, why: stored ? `effect ${inst.effect} isn't loaded (yet)` : `effect ${JSON.stringify(inst.effect ?? null)} isn't one this client knows (${ESSENTIAL_NAMES.join('/')}): it reads as an emitter but shows nothing` };
   }
-  const readable = !isEssential(inst.effect); const skipped = [], clamped = [];
-  const doc = readable ? readableEffect(raw, skipped, clamped) : raw;
+  const readable = !isEssential(inst.effect); const skipped = [], clamped = [], kept = [];
+  const doc = readable ? readableEffect(raw, skipped, clamped, kept) : raw;
   if (!doc) return { ok: false, why: `the effect: ${effectProblem(raw)}` };
   const notes = skipped.length ? [`this client skips what it doesn't know in the effect: ${skipped.slice(0, 8).join(', ')}${skipped.length > 8 ? ', …' : ''}`] : []; const params = {};
   for (const [k, x] of Object.entries(inst.params ?? {})) {
@@ -676,7 +697,7 @@ export function resolveParticles(v, { entityId = '', lookup = () => null } = {})
   const seed = isNum(inst.seed) ? Math.floor(inst.seed) >>> 0 : hashSeed(`${entityId}:${essentialNameOf(inst.effect) ?? inst.effect ?? ''}`);
   // a sub-emitter's target, from the document AS WRITTEN: one whose trigger this build doesn't know stays silent, never free-runs
   const driven = new Set((Array.isArray(raw.emitters) ? raw.emitters : []).flatMap((e) => (Array.isArray(e?.sub) ? e.sub.map((x) => x?.emitter) : [])));
-  const emitters = applied.emitters.map((e, i) => ({ ...resolveEmitter(e), driven: driven.has(i) }));
+  const emitters = applied.emitters.map((e, i) => ({ ...resolveEmitter(e), driven: driven.has(readable ? kept[i] : i) }));
   return { ok: true, effect: inst.effect, emitters, seed, at, part: typeof inst.part === 'string' ? inst.part : null,
     playing: inst.playing !== false, scale: isNum(inst.scale) && inst.scale > 0 ? inst.scale : 1, reads: doc.reads ?? doc.name ?? null, notes };
 }

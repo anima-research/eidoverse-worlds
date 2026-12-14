@@ -562,16 +562,20 @@ designed to be additive, and a breaking change would ship with a
 translator. An emitter may also keep its particles where they were born
 (`space: "world"`: smoke trailing a carried torch), be born at a rate and
 in bursts (`spawn.rate`, `spawn.bursts: [{time, count, cycles, interval}]`;
-`amount` is then the pool's cap), launch out from its origin
-(`velocity.radial`), collide with the world's surfaces (today ground and
-water: `collision {mode: rigid | hide, bounce, friction, radius, mask}`;
+`amount` is then the pool's cap, and `oneShot` is refused beside them),
+launch out from its origin or a burst's point (`velocity.radial`, once at
+birth), collide with the world's surfaces (today ground and water:
+`collision {mode: rigid | hide, bounce, friction, radius, mask}`, radius
+× half the size;
 water is crossed either way, so bubbles rise out of it), start particles
 in other emitters where it hits, as each particle is born, or when it dies
-(`sub: [{emitter, on: collision | birth | death, amount}]`; a target
+(`sub: [{emitter, on: collision | birth | death, count}]`, `on`
+required; a target
 collides only with its own `collision`), start with part of a parent's
 velocity (`velocity.inherit`), draw stretched along its motion, flat on
 the floor or upright (`render.mode: "stretched" | "horizontal" |
-"vertical"`), and sort its particles (`render.sort: "distance"`). An enum
+"vertical"`), and sort its particles (`render.sort: "distance" |
+"oldest-in-front" | "youngest-in-front"`). An enum
 value a client doesn't know drops what holds it, a number past its limits
 is held to them, and the rest draws. Names held for later (`render.trail`,
 instance `t0`) are

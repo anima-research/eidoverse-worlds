@@ -28,7 +28,7 @@ const DROP = { space: 'world', color: { base: 0xe6f2f8, alpha: 0.85 }, forces: {
 export const SPLASH_EFFECT = Object.freeze({ kind: 'particle-effect', v: 1, name: 'splash', reads: 'water thrown up', emitters: [
   { ...DROP, spawn: { amount: 480, lifetime: 1.4 }, shape: { type: 'ring', radius: 0.33, inner: 0.08, height: 0, axis: [0, 1, 0] },
     velocity: { direction: [0, 1, 0], spread: 0.25, speed: [1.2, 5.6], radial: [0.4, 1.6], inherit: 0.25 }, size: { base: 0.07, random: [0.5, 1.4] } },
-  { ...DROP, spawn: { amount: 120, lifetime: 1.6 }, sub: [{ emitter: 2, on: 'collision', amount: 2 }], shape: { type: 'sphere', extents: [0.08, 0.01, 0.08] },
+  { ...DROP, spawn: { amount: 120, lifetime: 1.6 }, sub: [{ emitter: 2, on: 'collision', count: 2 }], shape: { type: 'sphere', extents: [0.08, 0.01, 0.08] },
     velocity: { direction: [0, 1, 0], spread: 0.1, speed: [4.5, 6.5] }, size: { base: 0.08, random: [0.6, 1.2] } },
   { ...DROP, spawn: { amount: 160, lifetime: 0.6 }, shape: { type: 'sphere', extents: [0.03, 0.01, 0.03] },
     velocity: { direction: [0, 1, 0], spread: 0.5, speed: [0.8, 1.8] }, size: { base: 0.035, random: [0.6, 1.2] } },

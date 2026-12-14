@@ -575,23 +575,32 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   or `world` (a particle stays where it was born, and `velocity.inherit`
   takes the emitter's own motion). It is born on Godot's cycle (`amount`
   every `lifetime`), or at `spawn.rate` a second and in `spawn.bursts`,
-  where `amount` is only the pool's cap. `velocity.radial` launches
-  particles out from the emitter's origin. `collision` makes particles
+  where `amount` is only the pool's cap (`oneShot`, `explosiveness` and
+  `randomness` shape a cycle, so they are refused beside either).
+  `velocity.radial` is a launch impulse at birth, out from the emitter's
+  origin; for an emitted or sub-emitted burst it is out from the burst's
+  point. `collision` makes particles
   meet the world's collision surfaces (today its ground and water, as each
   viewer draws them; more may join; `mask` names the ones it meets), and
-  bounce or vanish there, their centre `radius` × size from the surface.
+  bounce or vanish there, their centre `radius` × half their size from
+  the surface (Unity's radiusScale: 1 rests a particle on its edge).
   The ground is solid, and under it is inside it; water is crossed either
   way, so rain goes in and bubbles come out. An impact is an arrival: a
   particle at rest on a surface doesn't hit it again every frame. `sub`
-  is a list: each entry has a hit, a birth or a death (a lifetime's end)
-  start particles in another emitter of the same document, which is then
-  born only that way (it collides only if it has its own `collision`).
+  is a list: each entry's `on` (required: `collision`, `birth` or
+  `death`, a lifetime's end) starts `count` particles in another emitter
+  of the same document, which is then born only that way (it collides
+  only if it has its own `collision`, and starts on its parent's side of
+  each surface they both meet).
   `velocity.inherit` is the share of a parent's velocity a particle
   starts with. `render.mode` draws a particle facing the camera, along
   its motion (`stretched`), flat on the floor (`horizontal`) or upright
-  (`vertical`); `render.sort` orders an emitter's particles, by
-  `distance` meaning the squared distance to the camera's position, so
-  turning a head never reorders them; emitters draw in list order. A
+  (`vertical`); `render.sort` orders an emitter's particles: `index`
+  (slot order, the default), `distance` (farthest first, by the squared
+  distance to the camera's position, so turning a head never reorders
+  them), `oldest-in-front` (the oldest drawn last, over the rest) or
+  `youngest-in-front` (the youngest drawn last); emitters draw in list
+  order. A
   document is bounded (how many particles, how long, how fast) and checked
   when it is stored and when it is named, because it runs on every
   participant's machine. Its angles are radians (§9.2); its `gravity` is a
@@ -601,7 +610,9 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   doesn't know drops what holds it (the field, the module, the `sub` entry
   or the `mask` name), and a sub-emitter's target stays silent even when
   its trigger is dropped; a number past the reader's own limits is held to
-  them, never refused, so a raised limit never blanks an older reader. The
+  them, never refused, so a raised limit never blanks an older reader. A
+  flipbook past the reader's frames a side is the exception: its cells
+  would be the wrong ones, so that emitter is left out and noted. The
   authority's validator refuses each of these (an unknown name or value, a
   number past its limits) at upload, and names held for
   later (`render.trail`, the instance's `t0`) are refused as reserved. A

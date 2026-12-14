@@ -54,15 +54,21 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a world-space emitter's gravity is the world's", "shared/particlesim.js", "if (WORLD) { gx = G[0] * fk; gy = G[1] * fk; gz = G[2] * fk; }", "if (false) {}", ["P4"]],
   ["the sim takes the frame's gravity", "shared/particlesim.js", "gx = +v[0]; gy = +v[1]; gz = +v[2];", "", ["P4"]],
   ["the renderer hands the sim its frame", "client/lib/realize/particlefx.js", "sim.setFrame(mesh.matrixWorld.elements);", "void 0;", ["P5"]],
-  ["the reader skips what it doesn't know", "shared/particle_effects.js", "  const doc = readable ? readableEffect(raw, skipped, clamped) : raw;", "  const doc = raw;", ["P6"]],
+  ["the reader skips what it doesn't know", "shared/particle_effects.js", "  const doc = readable ? readableEffect(raw, skipped, clamped, kept) : raw;", "  const doc = raw;", ["P6"]],
   ["the client's fetch keeps a document it can partly read", "client/lib/realize/emitters.js", "readableEffect(r.effect)", "(effectProblem(r.effect) ? null : r.effect)", ["P6"]],
   ["the upload validator checks the whole document", "shared/protocol/authority/scripts.js", "const bad = effectProblem(a.effect);", "const bad = null;", ["P6", "P7", "X6"]],
   ["the document opens collision and sub", "shared/particle_effects.js", "'flicker', 'collision', 'sub', 'render', 'name'];", "'flicker', 'render', 'name'];", ["P11"]],
   ["a sub-emitter names another emitter", "shared/particle_effects.js", "if (t === i || t >= es.length) return", "if (false) return", ["P11"]],
-  ["the reader holds a document to its own limits, never refuses it", "shared/particle_effects.js", "  return effectProblem(out, clamped) ? null : out;", "  return effectProblem(out) ? null : out;", ["P14"]],
+  ["the reader holds a document to its own limits, never refuses it", "shared/particle_effects.js", "  if (effectProblem(out, clamped)) return null;", "  if (effectProblem(out)) return null;", ["P14"]],
   ["the reader drops an unknown enum value's holder", "shared/particle_effects.js", "return dropUnknownValues(o, `emitters[${i}]`, skipped); });", "return o; });", ["P12", "P13"]],
   ["a target is driven as written", "shared/particle_effects.js", "const driven = new Set((Array.isArray(raw.emitters) ? raw.emitters : [])", "const driven = new Set((Array.isArray(applied.emitters) ? applied.emitters : [])", ["P13"]],
-  ["a sub with no collision is refused", "shared/particle_effects.js", "if ((s.on ?? 'collision') === 'collision' && !e.collision) return", "if (false) return", ["P11"]],
+  ["a sub with no collision is refused", "shared/particle_effects.js", "if (s.on === 'collision' && !e.collision) return", "if (false) return", ["P11"]],
+  ["a sub says when it fires", "shared/particle_effects.js", "if (!SUB_ON.includes(s.on)) return", "if (s.on !== undefined && !SUB_ON.includes(s.on)) return", ["P11"]],
+  ["oneShot has no cycle to end beside a rate", "shared/particle_effects.js", " || S.oneShot !== undefined))", "))", ["G17"]],
+  ["a flipbook past the frames leaves its emitter out", "shared/particle_effects.js", "  dropUnheld(out, skipped, kept);", "", ["P14"]],
+  ["the subs past a left-out emitter are renumbered", "shared/particle_effects.js", "{ ...x, emitter: idx[x.emitter] }", "x", ["P14"]],
+  ["the bindings past a left-out emitter are renumbered", "shared/particle_effects.js", "? b : { ...b, path: ['emitters', idx[+k], ...rest].join('.') }; });", "? b : b; });", ["P14"]],
+  ["a target is driven by its index as written", "shared/particle_effects.js", "driven: driven.has(readable ? kept[i] : i)", "driven: driven.has(i)", ["P14"]],
   ["a ring of sub-emitters is refused", "shared/particle_effects.js", "for (const [i] of es.entries()) if (walk(i)) return", "for (const [i] of es.entries()) if (false) return", ["P11"]],
   ["stretch needs stretched", "shared/particle_effects.js", "if (r.mode !== 'stretched') return", "if (false) return", ["P11"]],
   ["the cycle's share is born, not hidden", "shared/particlesim.js", "if (keep < n && Math.floor((i + 1) * keep / n) === Math.floor(i * keep / n)) { kill(i); continue; }", "", ["G9"]],
@@ -106,7 +112,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a hide collision is no death", "shared/particlesim.js", "if (arrived) subEmit(i, lx, ly, lz, 'collision'); return; }", "if (arrived) subEmit(i, lx, ly, lz, 'collision'); subEmit(i, lx, ly, lz, 'death'); return; }", ["G15"]],
   ["sort by distance is the world's squared distance", "shared/particlesim.js", "keys[i] = -(dx * dx + dy * dy + dz * dz); }", "keys[i] = z; }", ["G16"]],
   ["distance sorts through the emitter's frame", "shared/particlesim.js", "m[2] * x + m[6] * y + m[10] * z + m[14] - camPos[2];", "z - camPos[2];", ["G16"]],
-  ["oldest draws the oldest last", "shared/particlesim.js", "keys[i] = sort === 'oldest' ? sim.age[i] : -sim.age[i]; }", "keys[i] = -sim.age[i]; }", ["G16"]],
+  ["oldest draws the oldest last", "shared/particlesim.js", "keys[i] = sort === 'oldest-in-front' ? sim.age[i] : -sim.age[i]; }", "keys[i] = -sim.age[i]; }", ["G16"]],
   ["vertical stands on world up", "shared/particlesim.js", "right[0] = rx / l; right[1] = 0; right[2] = rz / l; up[0] = 0; up[1] = 1; up[2] = 0; return [right, up];", "right[0] = camRight[0]; right[1] = camRight[1]; right[2] = camRight[2]; up[0] = camUp[0]; up[1] = camUp[1]; up[2] = camUp[2]; return [right, up];", ["G16"]],
   ["horizontal lies on the floor", "shared/particlesim.js", "up[0] = 0; up[1] = 0; up[2] = -1; return [right, up]; }", "up[0] = 0; up[1] = 1; up[2] = 0; return [right, up]; }", ["G16"]],
   ["a rate births rate a second", "shared/particlesim.js", "for (let m = 1; m <= Math.floor(a1); m++) bornAt(end - (t0 + (m - a0) / r));", "for (let m = 1; m <= Math.floor(a1) * 2; m++) bornAt(end - (t0 + (m - a0) / r));", ["G17"]],
@@ -114,7 +120,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a burst fires at its time", "shared/particlesim.js", "const ft = B.time + c * B.interval; if (ft >= t1) break;", "const ft = c * B.interval; if (ft >= t1) break;", ["G17"]],
   ["a burst repeats its cycles only", "shared/particlesim.js", "B.cycles === 0 || c < B.cycles; c = ++nextCycle[j])", "true; c = ++nextCycle[j])", ["G17"]],
   ["playing again starts the bursts over", "shared/particlesim.js", "if (RATE) { spawnClock = 0;", "if (false) { spawnClock = 0;", ["G17"]],
-  ["a rate has no cycle to spread", "shared/particle_effects.js", "&& (S.explosiveness !== undefined || S.randomness !== undefined))", "&& false)", ["G17"]],
+  ["a rate has no cycle to spread", "shared/particle_effects.js", "&& (S.explosiveness !== undefined || S.randomness !== undefined || S.oneShot !== undefined))", "&& false)", ["G17"]],
   ["radial launches out from the origin", "shared/particlesim.js", "vx[i] += (dx / l) * sp; vy[i] += (dy / l) * sp; vz[i] += (dz / l) * sp; }", "vx[i] += sp; }", ["G18"]],
   ["radial from a point goes every way", "shared/particlesim.js", "dx = r * Math.cos(t); dy = u; dz = r * Math.sin(t); l = 1; }", "dx = 0; dy = 1; dz = 0; l = 1; }", ["G18"]],
   ["water is two-sided", "shared/particlesim.js", "      if (c.solid === false) {", "      if (false) {", ["G19"]],
@@ -122,7 +128,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["collision.mask filters the surfaces", "shared/particlesim.js", "const HITS = COL?.mask ? colliders.filter((c) => COL.mask.includes(c.name)) : colliders;", "const HITS = colliders;", ["G19"]],
   ["the client's water is two-sided", "client/lib/realize/particlefx.js", "{ name: 'water', solid: false, heightAt:", "{ name: 'water', heightAt:", ["P15"]],
   ["a binding's index is a plain whole number", "shared/particle_effects.js", "(\\*|0|[1-9]\\d*)", "(\\*|\\d+)", ["X6"]],
-  ["a hit fires the sub-emitter", "shared/particlesim.js", "subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local' });", "void 0;", ["G11"]],
+  ["a hit fires the sub-emitter", "shared/particlesim.js", "subTargets[k]?.emit(s.count, {", "void ({", ["G11"]],
   ["a stretch is as long as the speed the camera sees", "shared/particlesim.js", "out[1] = Math.min(st.max, st.length + st.velocity * s);", "out[1] = Math.min(st.max, st.length + st.velocity * Math.hypot(vx, vy, vz));", ["G12"]],
   ["the older bag is refused in a write", "shared/particle_effects.js", "  if (legacy.length) return `${legacy.join", "  if (false) return `${legacy.join", ["X2"]],
   ["params are the effect's declared ones", "shared/particle_effects.js", "if (!Object.hasOwn(decl, k)) return `params.${k}:", "if (false) return `params.${k}:", ["X4"]],
@@ -370,7 +376,7 @@ const cases: Case[] = [
       && o.rigid.hits >= 1 && o.rigid.alive === 1 && o.rigid.low >= -1e-9 && o.rigid.up > 1.5 && o.rigid.up < 2.6
       && o.framed.h?.y === 0 && o.framed.h.t >= 0.6 && o.under.hits === 1 && o.under.alive === 0 && o.seen === 0 },
   { id: "G11", what: "sub-emitters on collision (Godot's sub_emitter_mode at_collision), linked as the document says: each hit emits amount into the target at the hit, with the target's inherit × the parent's velocity AFTER the response (a rigid parent's bounce, as Godot); a target is driven: playing on can't start it", run() {
-      const fire = (mode: string) => { const es = [em({ spawn: { amount: 1, lifetime: 5 }, velocity: { speed: [0, 0], inherit: 1 }, collision: { mode, bounce: 0.5 }, sub: [{ emitter: 1, on: "collision", amount: 3 }] }),
+      const fire = (mode: string) => { const es = [em({ spawn: { amount: 1, lifetime: 5 }, velocity: { speed: [0, 0], inherit: 1 }, collision: { mode, bounce: 0.5 }, sub: [{ emitter: 1, on: "collision", count: 3 }] }),
           { ...em({ spawn: { amount: 8, lifetime: 1 }, velocity: { speed: [0, 0], inherit: 0.5 }, forces: { gravity: [0, 0, 0] } }), driven: true }];
         const sims = [PS.makeSim(es[0], { seed: 1, colliders: [{ name: "floor", heightAt: () => 0 }] }), PS.makeSim(es[1], { seed: 2 })];
         PS.linkSubEmitters(es, sims); sims[1].setEmitting(true); sims[0].setEmitting(false); sims[0].emit(1, { at: [0, 1, 0], emitterVelocity: [2, 0, 0] });
@@ -380,7 +386,7 @@ const cases: Case[] = [
     good: (o) => o.hide.n === 3 && o.hide.at && o.hide.vx.every((v: number) => v === 0.5) && !o.hide.up && o.hide.playing === false && o.rigid.n === 3 && o.rigid.up },
   { id: "G13", what: "an impact fires once (its onCollision and its sub-emitter), at any frame rate: a rigid drop that comes to rest on the floor is one hit over 3 s at 30, 60 and 120 fps, not one a frame; on a wave (two-sided water rising and falling) it rides the surface, one hit, never sinking as it rises (its side and contact are kept between steps)", run() {
       const at = (fps: number) => { let hits = 0;
-        const es = [em({ spawn: { amount: 1, lifetime: 9 }, velocity: { speed: [0, 0] }, collision: { mode: "rigid" }, sub: [{ emitter: 1, on: "collision", amount: 1 }] }), { ...em({ spawn: { amount: 400, lifetime: 9 } }), driven: true }];
+        const es = [em({ spawn: { amount: 1, lifetime: 9 }, velocity: { speed: [0, 0] }, collision: { mode: "rigid" }, sub: [{ emitter: 1, on: "collision", count: 1 }] }), { ...em({ spawn: { amount: 400, lifetime: 9 } }), driven: true }];
         const sims = [PS.makeSim(es[0], { seed: 1, colliders: [{ name: "floor", heightAt: () => 0 }], onCollision: () => hits++ }), PS.makeSim(es[1], { seed: 2 })];
         PS.linkSubEmitters(es, sims); sims[0].setEmitting(false); sims[0].emit(1, { at: [0, 1, 0] });
         for (let k = 0; k < 3 * fps; k++) { sims[0].step(1 / fps); sims[1].step(1 / fps); }
@@ -400,7 +406,7 @@ const cases: Case[] = [
         const moved = alive(s).filter((i) => !still.includes(i));
         return { stillX: still.map((i) => +(s.pos[i * 3] + x).toFixed(6)), movedX: moved.map((i) => +(s.pos[i * 3] + x).toFixed(3)), movedV: moved.map((i) => +s.vel[i * 3].toFixed(6)), frameX: still.map((i) => s.pos[i * 3]) }; };
       const w = fly("world"), l = fly("local");
-      const es = [em({ spawn: { amount: 1, lifetime: 5 }, velocity: { speed: [0, 0] }, collision: { mode: "hide" }, sub: [{ emitter: 1, on: "collision", amount: 1 }] }), { ...em({ spawn: { amount: 4, lifetime: 5 }, forces: { gravity: [0, 0, 0] } }), space: "world", driven: true }];
+      const es = [em({ spawn: { amount: 1, lifetime: 5 }, velocity: { speed: [0, 0] }, collision: { mode: "hide" }, sub: [{ emitter: 1, on: "collision", count: 1 }] }), { ...em({ spawn: { amount: 4, lifetime: 5 }, forces: { gravity: [0, 0, 0] } }), space: "world", driven: true }];
       const sims = [PS.makeSim(es[0], { seed: 1, colliders: [{ name: "floor", heightAt: () => 0 }] }), PS.makeSim(es[1], { seed: 2 })]; PS.linkSubEmitters(es, sims);
       sims[0].setEmitting(false); sims[0].emit(1, { at: [0.5, 1, 0] }); let got = null;
       for (let k = 0; k < 120 && !got; k++) { for (const m of sims) { m.setFrame(at(10)); m.step(1 / 60); } const t = alive(sims[1]); if (t.length) got = [sims[1].pos[t[0] * 3] + 10, sims[1].pos[t[0] * 3 + 1]]; }
@@ -412,26 +418,26 @@ const cases: Case[] = [
       return { w: { still: w.stillX, n: w.movedX.length, ahead: Math.max(...w.movedX) - 2, v: w.movedV }, l: l.frameX, got, idle: resume(false), skipped: resume(true) }; },
     good: (o) => o.w.still.length > 2 && o.w.still.every((x: number) => x === 0) && o.w.n >= 8 && o.w.ahead < 0 && o.w.v.every((v: number) => Math.abs(v - 2) < 1e-6)
       && o.l.length > 2 && o.l.every((x: number) => x === 0) && o.got && Math.abs(o.got[0] - 10.5) < 1e-6 && Math.abs(o.got[1]) < 1e-6 && o.idle === 0 && o.skipped === 0 },
-  { id: "G15", what: "sub-emitters on birth and death (Unity's Birth and Death; Godot's at_start and at_end): a rocket's birth starts its amount where it is born, its death a 150-spark burst where its life ends; a rocket that a hide collision ends before then has no death (Unity: only a lifetime's end is one); the quality share thins the parents once, never their sub-emits again", run() {
+  { id: "G15", what: "sub-emitters on birth and death (Unity's Birth and Death; Godot's at_start and at_end): a rocket's birth starts its count where it is born, its death a 150-spark burst where its life ends; a rocket that a hide collision ends before then has no death (Godot: hide_on_contact deactivates it; at_end is a lifetime's end); the quality share thins the parents once, never their sub-emits again", run() {
       const rocket = (dir: number) => { const es = [em({ spawn: { amount: 1, lifetime: 0.5 }, velocity: { direction: [0, dir, 0], spread: 0, speed: [10, 10] }, forces: { gravity: [0, 0, 0] }, collision: { mode: "hide" },
-          sub: [{ emitter: 1, on: "birth", amount: 2 }, { emitter: 2, on: "death", amount: 150 }] }), { ...em({ spawn: { amount: 10, lifetime: 9 }, forces: { gravity: [0, 0, 0] } }), driven: true }, { ...em({ spawn: { amount: 200, lifetime: 9 }, forces: { gravity: [0, 0, 0] } }), driven: true }];
+          sub: [{ emitter: 1, on: "birth", count: 2 }, { emitter: 2, on: "death", count: 150 }] }), { ...em({ spawn: { amount: 10, lifetime: 9 }, forces: { gravity: [0, 0, 0] } }), driven: true }, { ...em({ spawn: { amount: 200, lifetime: 9 }, forces: { gravity: [0, 0, 0] } }), driven: true }];
         const sims = es.map((e: any, i: number) => PS.makeSim(e, { seed: i + 1, colliders: i ? [] : [{ name: "floor", heightAt: () => -1 }] })); PS.linkSubEmitters(es, sims);
         sims[0].setEmitting(false); sims[0].emit(1, { at: [0, 0, 0] });
         for (let t = 0; t < 1; t += 1 / 60) for (const m of sims) m.step(1 / 60);
         const ys = (m: any) => alive(m).map((i) => m.pos[i * 3 + 1]);
         return { born: ys(sims[1]).map((y: number) => +y.toFixed(3)), burst: ys(sims[2]).length, at: ys(sims[2]).length ? Math.min(...ys(sims[2])) : null }; };
       // a cycle's particles die too (each slot's life ends where it is reborn): 4 at a time, two cycles over
-      const es = [em({ spawn: { amount: 4, lifetime: 0.25, explosiveness: 1 }, sub: [{ emitter: 1, on: "death", amount: 1 }] }), { ...em({ spawn: { amount: 40, lifetime: 9 } }), driven: true }];
+      const es = [em({ spawn: { amount: 4, lifetime: 0.25, explosiveness: 1 }, sub: [{ emitter: 1, on: "death", count: 1 }] }), { ...em({ spawn: { amount: 40, lifetime: 9 } }), driven: true }];
       const sims = es.map((e: any, i: number) => PS.makeSim(e, { seed: i + 1 })); PS.linkSubEmitters(es, sims);
       for (let t = 0; t < 0.6; t += 1 / 60) for (const m of sims) m.step(1 / 60);
       // the quality share applies once: at 0.5, half the 100 parents are born and each starts its 4 (not a quarter's worth)
-      const q = [em({ spawn: { amount: 100, lifetime: 1, explosiveness: 1 }, sub: [{ emitter: 1, on: "birth", amount: 4 }] }), { ...em({ spawn: { amount: 400, lifetime: 9 } }), driven: true }];
+      const q = [em({ spawn: { amount: 100, lifetime: 1, explosiveness: 1 }, sub: [{ emitter: 1, on: "birth", count: 4 }] }), { ...em({ spawn: { amount: 400, lifetime: 9 } }), driven: true }];
       const qs = q.map((e: any, i: number) => PS.makeSim(e, { seed: i + 1 })); PS.linkSubEmitters(q, qs); for (const m of qs) m.ratio = 0.5;
       for (const m of qs) m.step(1 / 60);
       return { up: rocket(1), down: rocket(-1), cycle: alive(sims[1]).length, share: [alive(qs[0]).length, alive(qs[1]).length] }; },
     good: (o) => JSON.stringify(o.share) === "[50,200]" && o.cycle === 8 && o.up.born.length === 2 && o.up.born.every((y: number) => y === 0) && o.up.burst === 150 && o.up.at > 4.8 && o.up.at < 5.3
       && o.down.born.length === 2 && o.down.burst === 0 },
-  { id: "G17", what: "spawn.rate and spawn.bursts (Unity's Emission): 20 a second is 20 a second at 30 and 120 fps, each its own particle (no two alike), amount the pool's cap; rate 0 with bursts (time, count, cycles, interval) births just the bursts, on time; oneShot stops them at one lifetime; playing again starts the bursts over; the door refuses explosiveness with a rate", run(s) { cast(s);
+  { id: "G17", what: "spawn.rate and spawn.bursts (Unity's Emission): 20 a second is 20 a second at 30 and 120 fps, each its own particle (no two alike), amount the pool's cap; rate 0 with bursts (time, count, cycles, interval) births just the bursts, on time; playing again starts the bursts over; the door refuses explosiveness and oneShot beside a rate or bursts (no cycle to spread or end)", run(s) { cast(s);
       const rated = (fps: number) => { const m = PS.makeSim(em({ spawn: { amount: 100, lifetime: 1, rate: 20 } }), { seed: 4 }); for (let k = 0; k < 2 * fps; k++) m.step(1 / fps);
         // a tight pool and lives that vary: a slot is born again inside one cycle, and is a new particle, not the one before it
         const t = PS.makeSim(em({ spawn: { amount: 30, lifetime: 1, lifetimeRandom: 0.9, rate: 40 }, shape: { type: "sphere", radius: 1 } }), { seed: 4 });
@@ -443,44 +449,45 @@ const cases: Case[] = [
         return { at: [seen[Math.round(0.1 * fps) - 1], seen[Math.round(0.25 * fps) - 1], seen[Math.round(0.45 * fps) - 1], seen[seen.length - 1]], m }; };
       const again = burst(60).m; again.setEmitting(false); for (let k = 0; k < 600; k++) again.step(1 / 60); again.setEmitting(true); again.step(1 / 60);
       const e0 = doc().emitters[0];
-      return { r30: rated(30), r120: rated(120), b30: burst(30).at, b120: burst(120).at, once: burst(60, true).at, again: alive(again).length,
+      return { r30: rated(30), r120: rated(120), b30: burst(30).at, b120: burst(120).at, again: alive(again).length,
+        once: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, spawn: { amount: 10, oneShot: true, bursts: [{ count: 10 }] } }] }) })),
         mixed: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, spawn: { amount: 10, rate: 5, explosiveness: 1 } }] }) })), ok: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, spawn: { amount: 10, rate: 0, bursts: [{ count: 10 }] } }] }) })) }; },
     good: (o) => [o.r30, o.r120].every((r: any) => r.n >= 19 && r.n <= 21 && r.alive > 80 && r.distinct === r.alive) && [o.b30, o.b120].every((b: number[]) => JSON.stringify(b) === "[5,10,15,25]")
-      && JSON.stringify(o.once) === "[5,10,5,0]" && o.again === 5 && /^refused shape: .*explosiveness and randomness spread a cycle/.test(o.mixed) && o.ok === "ok" },
-  { id: "G18", what: "velocity.radial (a launch speed out from the emitter's origin, Godot's radial_velocity at birth): from a point, a ball expanding every way at that speed; from a ring, a ring expanding in its own plane", run() {
+      && /^refused shape: .*explosiveness, randomness and oneShot shape a cycle/.test(o.once) && o.again === 5 && /^refused shape: .*explosiveness, randomness and oneShot shape a cycle/.test(o.mixed) && o.ok === "ok" },
+  { id: "G18", what: "velocity.radial (a launch impulse at birth, out from the emitter's origin): from a point, a ball expanding every way at that speed; from a ring, a ring expanding in its own plane", run() {
       const go = (shape: any) => { const m = run(em({ spawn: { amount: 200, lifetime: 9, explosiveness: 1 }, shape, velocity: { speed: [0, 0], radial: [3, 3] }, forces: { gravity: [0, 0, 0] } }), 0.1);
         const a = alive(m), P = (i: number) => [m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]], V = (i: number) => [m.vel[i * 3], m.vel[i * 3 + 1], m.vel[i * 3 + 2]];
         const mean = [0, 1, 2].map((k) => a.reduce((t, i) => t + V(i)[k], 0) / a.length);
         return { n: a.length, speed: a.every((i) => Math.abs(Math.hypot(...V(i)) - 3) < 1e-5), mean: Math.hypot(...mean), out: a.every((i) => { const p = P(i), v = V(i); return p[0] * v[0] + p[1] * v[1] + p[2] * v[2] > 0; }), flat: a.every((i) => Math.abs(P(i)[1]) < 1e-6) }; };
       return { ball: go({ type: "point" }), ring: go({ type: "ring", radius: 1, inner: 1, height: 0, axis: [0, 1, 0] }) }; },
     good: (o) => o.ball.n === 200 && o.ball.speed && o.ball.mean < 0.5 && o.ball.out && o.ring.speed && o.ring.out && o.ring.flat },
-  { id: "G19", what: "collision against a two-sided surface (water: solid false) and a solid one (ground), with radius and mask: rain falling in is met from above; a bubble rising from under it is met from below (not ended at birth, as under the ground would be), and a rigid one rests under the surface, its centre radius × size below, hit once; on the ground a radius keeps the centre that far up; mask [ground] falls through the water to the ground; a sub-emitted spray about a hit on the water starts on its parent's side", run() {
+  { id: "G19", what: "collision against a two-sided surface (water: solid false) and a solid one (ground), with radius and mask: rain falling in is met from above; a bubble rising from under it is met from below (not ended at birth, as under the ground would be), and a rigid one rests under the surface, its centre radius × half its size below (Unity's radiusScale: 1 is its edge), hit once; on the ground a radius keeps the centre that far up; mask [ground] falls through the water to the ground; a sub-emitted spray about a hit on the water starts on its parent's side", run() {
       const W = { name: "water", solid: false, heightAt: () => 0 }, G = { name: "ground", heightAt: () => -2 };
       const drop = (y0: number, g: number, col: any) => { const hits: any[] = [];
         const s = PS.makeSim(em({ spawn: { amount: 1, lifetime: 9 }, size: { base: 0.2 }, velocity: { speed: [0, 0] }, forces: { gravity: [0, g, 0] }, collision: col }), { seed: 1, colliders: [W, G], onCollision: (h: any) => hits.push(`${h.collider}@${h.y}`) });
         s.setEmitting(false); s.emit(1, { at: [0, y0, 0] }); for (let t = 0; t < 3; t += 1 / 60) s.step(1 / 60);
         return { hits, y: s.alive[0] ? +s.pos[1].toFixed(4) : null }; };
       // a drop's spray, drawn ±1 cm about its hit on the water and thrown up, starts on the drop's side: none ends at once crossing up
-      const es = [em({ spawn: { amount: 1, lifetime: 9 }, velocity: { speed: [0, 0] }, collision: { mode: "hide" }, sub: [{ emitter: 1, on: "collision", amount: 40 }] }),
+      const es = [em({ spawn: { amount: 1, lifetime: 9 }, velocity: { speed: [0, 0] }, collision: { mode: "hide" }, sub: [{ emitter: 1, on: "collision", count: 40 }] }),
         { ...em({ spawn: { amount: 40, lifetime: 9 }, shape: { type: "box", extents: [0.03, 0.01, 0.03] }, velocity: { direction: [0, 1, 0], spread: 0, speed: [0.3, 0.3] }, forces: { gravity: [0, 0, 0] }, collision: { mode: "hide" } }), driven: true }];
       const sims = es.map((e: any, i: number) => PS.makeSim(e, { seed: i + 1, colliders: [W] })); PS.linkSubEmitters(es, sims); sims[0].setEmitting(false); sims[0].emit(1, { at: [0, 1, 0] });
       let spray = 0; for (let t = 0; t < 1 && !spray; t += 1 / 60) { for (const m of sims) m.step(1 / 60); if (!sims[0].alive[0]) { for (let k = 0; k < 10; k++) for (const m of sims) m.step(1 / 60); spray = alive(sims[1]).length; } }
       return { rain: drop(1, -9.8, { mode: "hide" }), bubble: drop(-1, 3, { mode: "hide" }), rests: drop(-1, 3, { mode: "rigid", radius: 0.5 }), ground: drop(1, -9.8, { mode: "rigid", radius: 0.5, mask: ["ground"] }), spray }; },
     good: (o) => JSON.stringify(o.rain) === JSON.stringify({ hits: ["water@0"], y: null }) && JSON.stringify(o.bubble) === JSON.stringify({ hits: ["water@0"], y: null })
-      && JSON.stringify(o.rests) === JSON.stringify({ hits: ["water@0"], y: -0.1 }) && JSON.stringify(o.ground) === JSON.stringify({ hits: ["ground@-2"], y: -1.9 }) && o.spray === 40 },
+      && JSON.stringify(o.rests) === JSON.stringify({ hits: ["water@0"], y: -0.05 }) && JSON.stringify(o.ground) === JSON.stringify({ hits: ["ground@-2"], y: -1.95 }) && o.spray === 40 },
   { id: "G12", what: "stretched (Unity's freeform stretched billboard, Godot's align_y): drawn along its motion as the camera sees it, longer by velocity × that speed up to max; head-on it is round, never a sliver", run() {
       const st = { length: 1, velocity: 0.35, max: 3.5 }, R = [1, 0, 0], U = [0, 1, 0];
       return Object.fromEntries(Object.entries({ fall: [0, -5, 0], side: [5, 0, 0], headOn: [0, 0, -5], fast: [0, -50, 0] }).map(([k, v]) => [k, PS.stretchOf(v[0], v[1], v[2], R, U, st).map((x: number) => +x.toFixed(4))])); },
     good: (o) => Math.abs(Math.abs(o.fall[0]) - 3.1416) < 1e-3 && o.fall[1] === 2.75 && o.side[0] === -1.5708 && o.side[1] === 2.75 && o.headOn[0] === 0 && o.headOn[1] === 1 && o.fast[1] === 3.5 },
 
-  { id: "G16", what: "quads and draw order: horizontal lies on the world's floor (normal up) whatever the camera does; vertical stands on world up, faces the camera and keeps standing when the head rolls 30°; billboard is the camera's own; sort distance is farthest-first by |p − camPos|² in the world, where camera depth would disagree (VR: a head turn never reorders), through the emitter's frame; oldest draws the oldest last, youngest the youngest; index is slot order", run() {
+  { id: "G16", what: "quads and draw order: horizontal lies on the world's floor (normal up) whatever the camera does; vertical stands on world up, faces the camera and keeps standing when the head rolls 30°; billboard is the camera's own; sort distance is farthest-first by |p − camPos|² in the world, where camera depth would disagree (VR: a head turn never reorders), through the emitter's frame; oldest-in-front draws the oldest last, youngest-in-front the youngest; index is slot order", run() {
       const c = Math.cos(Math.PI / 6), sn = Math.sin(Math.PI / 6), R = [c, sn, 0], U = [-sn, c, 0];   // a camera rolled 30°, looking down -z
       const ax = (mode: string) => PS.quadAxes(mode, R, U).map((v: number[]) => v.map((x) => +x.toFixed(6)));
       const cross = ([a, b]: number[][]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]].map((x) => +x.toFixed(6) + 0);
       // two particles from a camera at the origin looking down -z: A dead ahead at 5 m (camera depth 5), B off to the side at √37 m (depth 1)
       const sim = { amount: 3, alive: [1, 1, 1], pos: [0, 0, -5, 6, 0, -1, 0, 0, -0.5], age: [2, 1, 3] }, I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
       const ord = (sort: string, m = I) => { const o = new Uint32Array(3); const k = PS.drawOrder(sim, sort, m, [0, 0, 0], o); return [...o.slice(0, k)]; };
-      return { hz: cross(ax("horizontal")), vt: ax("vertical"), bb: ax("billboard"), distance: ord("distance"), shifted: ord("distance", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1]), oldest: ord("oldest"), youngest: ord("youngest"), index: ord("index") }; },
+      return { hz: cross(ax("horizontal")), vt: ax("vertical"), bb: ax("billboard"), distance: ord("distance"), shifted: ord("distance", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1]), oldest: ord("oldest-in-front"), youngest: ord("youngest-in-front"), index: ord("index") }; },
     good: (o) => JSON.stringify(o.hz) === "[0,1,0]" && JSON.stringify(o.vt) === "[[1,0,0],[0,1,0]]" && JSON.stringify(o.bb[1]) === JSON.stringify([-0.5, 0.866025, 0])
       && JSON.stringify(o.distance) === "[1,0,2]" && JSON.stringify(o.shifted) === "[0,1,2]" && JSON.stringify(o.oldest) === "[1,0,2]" && JSON.stringify(o.youngest) === "[2,0,1]" && JSON.stringify(o.index) === "[0,1,2]" },
 
@@ -548,22 +555,22 @@ const cases: Case[] = [
       const old = "eido:sha256/1ca045801dca39db0ff6da4b5d7270836fecbd8578a25692a3d180829013132c";
       return { old: PE.essentialNameOf?.(old), now: PE.ESSENTIAL_ADDRESSES?.fire === `eido:sha256/${PE.effectAddress(PE.ESSENTIALS.fire).slice(7)}` }; },
     good: (o) => o.old === "fire" && o.now },
-  { id: "P11", what: "the opened names (space, collision, sub (a list), velocity.inherit, render.mode, render.stretch; Hesperus 12-14) are stored at upload, come back from effect {name} as written, and reach a client's resolved emitters; an out-of-range value of each is refused at upload, and so is what could never act: a sub with no collision, an emitter subbing itself or a ring of them, stretch without stretched, sub as one object", run(s) { cast(s);
+  { id: "P11", what: "the opened names (space, collision, sub (a list), velocity.inherit, render.mode, render.stretch; Hesperus 12-14) are stored at upload, come back from effect {name} as written, and reach a client's resolved emitters; an out-of-range value of each is refused at upload, and so is what could never act: a sub with no collision, an emitter subbing itself or a ring of them, stretch without stretched, sub as one object, a sub with no `on` (no default trigger) or spelled `amount` (it is `count`)", run(s) { cast(s);
       const e0 = doc().emitters[0], spray = { spawn: { amount: 8, lifetime: 0.5 }, size: { base: 0.02 } };
-      const opened = doc({ emitters: [{ ...e0, space: "world", velocity: { ...e0.velocity, inherit: 0.25 }, collision: { mode: "hide", bounce: 0.3, friction: 0.1 }, sub: [{ emitter: 1, on: "collision", amount: 2 }],
+      const opened = doc({ emitters: [{ ...e0, space: "world", velocity: { ...e0.velocity, inherit: 0.25 }, collision: { mode: "hide", bounce: 0.3, friction: 0.1 }, sub: [{ emitter: 1, on: "collision", count: 2 }],
         render: { blend: "add", mode: "stretched", stretch: { length: 1, velocity: 0.35, max: 3.5 } } }, spray] });
       const up = s.call("bob", "upload", { effect: opened }), h = up.effect, read = s.call("vic", "effect", { name: h })?.effect;
       const r = PE.resolveParticles({ effect: h }, { entityId: "x", lookup: (b: string) => (b === h ? read : null) }), em0 = r.emitters?.[0];
       const bad = (e: any) => show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...e }, spray] }) }));
       const hit = { collision: { mode: "hide" } };
-      const out = { mode: bad({ collision: { mode: "stick" } }), bounce: bad({ collision: { bounce: 2 } }), self: bad({ ...hit, sub: [{ emitter: 0 }] }), amount: bad({ ...hit, sub: [{ emitter: 1, amount: PE.EFFECT_LIMITS.subAmount + 1 } ] }),
-        list: bad({ ...hit, sub: { emitter: 1 } }), inert: bad({ sub: [{ emitter: 1 }] }), inherit: bad({ velocity: { ...e0.velocity, inherit: 3 } }), render: bad({ render: { mode: "mesh" } }), sort: bad({ render: { sort: "depth" } }), space: bad({ space: "custom" }), burst: bad({ spawn: { amount: 10, bursts: [{ count: 10, cycles: -1 }] } }), mask: bad({ collision: { mask: ["roof"] } }),
+      const out = { mode: bad({ collision: { mode: "stick" } }), bounce: bad({ collision: { bounce: 2 } }), self: bad({ ...hit, sub: [{ emitter: 0, on: "collision" }] }), count: bad({ ...hit, sub: [{ emitter: 1, on: "collision", count: PE.EFFECT_LIMITS.subCount + 1 } ] }),
+        list: bad({ ...hit, sub: { emitter: 1 } }), inert: bad({ sub: [{ emitter: 1, on: "collision" }] }), when: bad({ ...hit, sub: [{ emitter: 1 }] }), old: bad({ ...hit, sub: [{ emitter: 1, on: "collision", amount: 2 }] }), inherit: bad({ velocity: { ...e0.velocity, inherit: 3 } }), render: bad({ render: { mode: "mesh" } }), sort: bad({ render: { sort: "depth" } }), space: bad({ space: "custom" }), burst: bad({ spawn: { amount: 10, bursts: [{ count: 10, cycles: -1 }] } }), mask: bad({ collision: { mask: ["roof"] } }),
         stretch: bad({ render: { mode: "stretched", stretch: { max: 99 } } }), loose: bad({ render: { stretch: { max: 2 } } }),
-        ring: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...hit, sub: [{ emitter: 1 }] }, { ...spray, ...hit, sub: [{ emitter: 0 }] }] }) })) };
+        ring: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...hit, sub: [{ emitter: 1, on: "collision" }] }, { ...spray, ...hit, sub: [{ emitter: 0, on: "collision" }] }] }) })) };
       return { up: show(up), same: !!read && F.jcs(read.emitters[0]) === F.jcs(opened.emitters[0]), em0: em0 && { c: em0.collision, sub: em0.sub, inh: em0.velocity.inherit, mode: em0.render.mode, st: em0.render.stretch, space: em0.space }, out }; },
-    good: (o) => o.up === "ok" && o.same && o.em0?.c?.mode === "hide" && o.em0.c.bounce === 0.3 && o.em0.sub?.[0]?.emitter === 1 && o.em0.sub[0].amount === 2 && o.em0.inh === 0.25
-      && o.em0.mode === "stretched" && o.em0.st?.velocity === 0.35 && o.em0.space === "world" && Object.entries({ mode: "collision.mode", bounce: "collision.bounce", self: "sub[0].emitter", amount: "sub[0].amount", list: "].sub is a list",
-        inert: "sub[0]: on collision needs", inherit: "velocity.inherit", render: "render.mode", sort: "render.sort is index", space: ".space is local | world", burst: "spawn.bursts[0].cycles", mask: "collision.mask is a list", stretch: "render.stretch.max", loose: "render.stretch only applies", ring: "lead back to it" })
+    good: (o) => o.up === "ok" && o.same && o.em0?.c?.mode === "hide" && o.em0.c.bounce === 0.3 && o.em0.sub?.[0]?.emitter === 1 && o.em0.sub[0].count === 2 && o.em0.inh === 0.25
+      && o.em0.mode === "stretched" && o.em0.st?.velocity === 0.35 && o.em0.space === "world" && Object.entries({ mode: "collision.mode", bounce: "collision.bounce", self: "sub[0].emitter", count: "sub[0].count", list: "].sub is a list",
+        inert: "sub[0]: on collision needs", when: "sub[0].on is collision | birth | death (when it fires: there is no default)", old: "sub[0] is {emitter, on, count}", inherit: "velocity.inherit", render: "render.mode", sort: "render.sort is index | distance | oldest-in-front | youngest-in-front", space: ".space is local | world", burst: "spawn.bursts[0].cycles", mask: "collision.mask is a list", stretch: "render.stretch.max", loose: "render.stretch only applies", ring: "lead back to it" })
         .every(([k, f]) => /^refused /.test(o.out[k]) && o.out[k].includes(f)) },
   { id: "P12", what: "an enum value a client doesn't know (a newer authority's) drops what holds it and the rest draws, in one note: space (drawn local), the module for shape and collision, the field for render.blend and render.mode, the entry for a sub-emitter (glTF's rule, as for unknown fields)", run() {
       const e0 = doc().emitters[0], hide = { collision: { mode: "hide" } };
@@ -582,15 +589,20 @@ const cases: Case[] = [
       for (const m of sims) m.setEmitting(true); for (let t = 0; t < 1; t += 1 / 60) for (const m of sims) m.step(1 / 60);
       return { driven: r.emitters[1]?.driven, source: alive(sims[0]).length, target: alive(sims[1]).length }; },
     good: (o) => o.driven === true && o.source > 0 && o.target === 0 },
-  { id: "P14", what: "a document past this reader's limits (a newer authority's, with raised ones) still draws, clamped to this reader's and noted: one emitter too many is left out, an amount, a lifetime, a speed and the total are held to the limits here; the upload door still refuses it", run(s) { cast(s);
+  { id: "P14", what: "a document past this reader's limits (a newer authority's, with raised ones) still draws, clamped to this reader's and noted: one emitter too many is left out, an amount, a lifetime, a speed and the total are held to the limits here; an emitter whose flipbook is past its frames a side is left out (never clamped: its cells would be wrong), with what pointed past it renumbered; the upload door still refuses it", run(s) { cast(s);
       const L = PE.EFFECT_LIMITS, e0 = doc().emitters[0];
       const big = { ...e0, spawn: { amount: L.amount + 1000, lifetime: L.lifetime[1] * 2 }, velocity: { ...e0.velocity, speed: [1, L.speed * 3] } };
       const later = doc({ emitters: Array.from({ length: L.emitters + 1 }, (_, i) => (i < 2 ? big : e0)), params: { glow: { type: "number", min: 0, max: 1, to: [{ path: `emitters.${L.emitters}.color.alpha` }, { path: "emitters.0.color.alpha" }] } } });
       const h = `sha256:${"9".repeat(64)}`; const r = PE.resolveParticles({ effect: h, params: { glow: 0.5 } }, { entityId: "x", lookup: (b: string) => (b === h ? later : null) });
       const es = r.emitters ?? [];
-      return { ok: r.ok, why: r.why, n: es.length, amount: es[0]?.spawn?.amount, total: es.reduce((a: number, e: any) => a + e.spawn.amount, 0), life: es[0]?.spawn?.lifetime, speed: es[0]?.velocity?.speed?.[1], alpha: es[0]?.color?.alpha, notes: r.notes,
+      // a flipbook past this reader's frames a side is never held to them (its cells would be wrong): its emitter is left out, and the subs and bindings past it renumbered
+      const sheet = doc({ emitters: [{ ...e0, sub: [{ emitter: 2, on: "death" }] }, { ...e0, render: { flipbook: { h: L.frames * 2, v: L.frames * 2 } } }, { spawn: { amount: 8, lifetime: 0.5 } }],
+        params: { glow: { type: "number", min: 0, max: 1, to: [{ path: "emitters.2.color.alpha" }, { path: "emitters.1.color.alpha" }] } } });
+      const hf = `sha256:${"8".repeat(64)}`, f = PE.resolveParticles({ effect: hf, params: { glow: 0.5 } }, { entityId: "x", lookup: (b: string) => (b === hf ? sheet : null) });
+      const fb = f.ok && { n: f.emitters.length, sub: f.emitters[0].sub[0]?.emitter, driven: f.emitters.map((e: any) => +e.driven).join(""), alpha: f.emitters[1].color.alpha, note: /emitters\[1\] \(render\.flipbook 32×32/.test(f.notes.join(" ")) };
+      return { fb, ok: r.ok, why: r.why, n: es.length, amount: es[0]?.spawn?.amount, total: es.reduce((a: number, e: any) => a + e.spawn.amount, 0), life: es[0]?.spawn?.lifetime, speed: es[0]?.velocity?.speed?.[1], alpha: es[0]?.color?.alpha, notes: r.notes,
         L: [L.emitters, L.amount, L.totalAmount, L.lifetime[1], L.speed], up: show(s.call("bob", "upload", { effect: later })) }; },
-    good: (o) => o.ok === true && o.n === o.L[0] && o.amount <= o.L[1] && o.total <= o.L[2] && o.life === o.L[3] && o.speed === o.L[4] && o.alpha === 0.5
+    good: (o) => JSON.stringify(o.fb) === JSON.stringify({ n: 2, sub: 1, driven: "01", alpha: 0.5, note: true }) && o.ok === true && o.n === o.L[0] && o.amount <= o.L[1] && o.total <= o.L[2] && o.life === o.L[3] && o.speed === o.L[4] && o.alpha === 0.5
       && o.notes?.length >= 1 && /clamped to this client's limits/.test(o.notes.join(" ")) && /^refused /.test(o.up) },
   { id: "P15", what: "the client's world colliders: water two-sided (solid false: rain goes in, bubbles come out), the ground solid; the names collision.mask takes", run() {
       const src = fs.readFileSync(inTree("client/lib/realize/particlefx.js", "client/lib/particlefx.js"), "utf8");

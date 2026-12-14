@@ -158,8 +158,8 @@ export function quadAxes(mode, camRight, camUp, right = [1, 0, 0], up = [0, 1, 0
  * The order to draw a sim's living particles in (render.sort), into `order` (a Uint32Array of n); returns how many.
  * index: slot order (Godot's draw_order default); distance (Unity's By Distance): farthest first, by the squared distance
  * |p − camPos|² in the WORLD (m: the emitter's world matrix, 16, column-major), never camera-space depth, so turning a
- * head (VR) never reorders them; oldest (Unity's Oldest in Front): the oldest drawn last, over the rest; youngest: the
- * youngest last. Only an alpha blend shows the difference.
+ * head (VR) never reorders them; oldest-in-front (Unity's Oldest in Front): the oldest drawn last, over the rest;
+ * youngest-in-front: the youngest last. Only an alpha blend shows the difference.
  */
 export function drawOrder(sim, sort, m, camPos, order, keys = new Float32Array(sim.amount)) {
   let k = 0; for (let i = 0; i < sim.amount; i++) if (sim.alive[i]) order[k++] = i;
@@ -169,7 +169,7 @@ export function drawOrder(sim, sort, m, camPos, order, keys = new Float32Array(s
     if (sort === 'distance') { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
       const dx = m[0] * x + m[4] * y + m[8] * z + m[12] - camPos[0], dy = m[1] * x + m[5] * y + m[9] * z + m[13] - camPos[1], dz = m[2] * x + m[6] * y + m[10] * z + m[14] - camPos[2];
       keys[i] = -(dx * dx + dy * dy + dz * dz); }
-    else keys[i] = sort === 'oldest' ? sim.age[i] : -sim.age[i]; }
+    else keys[i] = sort === 'oldest-in-front' ? sim.age[i] : -sim.age[i]; }
   order.subarray(0, k).sort((a, b) => keys[a] - keys[b] || a - b);
   return k;
 }
@@ -224,7 +224,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   // contact state, kept between steps: rest[i] the collider (index + 1) it lies on, sides[i·NH + c] its side of each
   // two-sided one (0: not seen yet), so a wave rising past it is met, never taken as a crossing from below
   const NH = HITS.length, sides = new Int8Array(n * NH);
-  const radiusOf = (size) => COL.radius * size * sk;   // in the world (sk: the frame's mean scale)
+  const radiusOf = (size) => COL.radius * size * 0.5 * sk;   // × half its size (Unity's radiusScale: 1 rests on its edge), in the world (sk: the frame's mean scale)
   const ON_BIRTH = SUBS.some((x) => x.on === 'birth'), ON_DEATH = SUBS.some((x) => x.on === 'death');
   // rate mode (spawn.rate or spawn.bursts: Unity's Emission): no cycle; `amount` is the pool, births take free slots and live
   // their own lives. first[i]: a birth's age in the step it was born (s), integrated instead of the whole step
@@ -275,7 +275,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       ox[i] = ortho[0] * rr + (y * H - H / 2) * ax[0]; oy[i] = ortho[1] * rr + (y * H - H / 2) * ax[1]; oz[i] = ortho[2] * rr + (y * H - H / 2) * ax[2];
     } else { ox[i] = 0; oy[i] = 0; oz[i] = 0; }
     pdrift[i] = lerp(0.5, 1.5, rng()); pphase[i] = rng();
-    if (RADIAL) {   // velocity.radial: out from the origin along its place (from a point, any way: a ball); drawn last, so older seeds hold
+    if (RADIAL) {   // velocity.radial, a launch impulse: out from the origin (an emitted burst's point) along its place (from a point, any way: a ball); drawn last, so older seeds hold
       const sp = lerp(V.radial[0], V.radial[1], rng()); let dx = ox[i], dy = oy[i], dz = oz[i], l = Math.hypot(dx, dy, dz);
       if (l < 1e-9) { const u = 2 * rng() - 1, t = TAU * rng(), r = Math.sqrt(1 - u * u); dx = r * Math.cos(t); dy = u; dz = r * Math.sin(t); l = 1; }
       vx[i] += (dx / l) * sp; vy[i] += (dy / l) * sp; vz[i] += (dz / l) * sp; }
@@ -304,7 +304,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
    *  (a heightfield: Godot's) is met going down, and under it is inside it; a two-sided one (solid: false, water) is met
    *  crossing it either way, rain going in and bubbles coming out: its side is the one it was first seen on (kept, so a
    *  surface rising past it is met), a sub-emitted birth's its parent's. collision.radius
-   *  (× its size) is how far its centre stays from the surface. */
+   *  (× half its size) is how far its centre stays from the surface. */
   function collide(i, ax, ay, az, size) {
     toWorld(ax, ay, az, A); toWorld(ox[i], oy[i], oz[i], W);
     const r = radiusOf(size);
@@ -336,7 +336,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     const cy = hy + side * r;   // its centre, on its side of the surface
     if (framed && !WORLD) lin(Li, hit.x - T[0], cy - T[1], hit.z - T[2], A); else { A[0] = hit.x; A[1] = cy; A[2] = hit.z; }
     const lx = A[0], ly = A[1], lz = A[2];   // where it meets the surface, in this sim's coordinates
-    if (COL.mode === 'hide') { kill(i); if (arrived) subEmit(i, lx, ly, lz, 'collision'); return; }   // not a death (Unity, Godot)
+    if (COL.mode === 'hide') { kill(i); if (arrived) subEmit(i, lx, ly, lz, 'collision'); return; }   // not a death (Godot: hide_on_contact deactivates; at_end is a lifetime's end)
     // rigid (Godot's response): at the surface, the normal part of the velocity out, friction across it, bounce back
     ox[i] = lx; oy[i] = ly; oz[i] = lz;
     const e = 0.05, n0 = by.heightAt(hit.x - e, hit.z), n1 = by.heightAt(hit.x + e, hit.z), n2 = by.heightAt(hit.x, hit.z - e), n3 = by.heightAt(hit.x, hit.z + e);
@@ -368,12 +368,12 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     if (framed && !WORLD) { lin(Li, 0, d, 0, SV); ox[i] += SV[0]; oy[i] += SV[1]; oz[i] += SV[2]; } else oy[i] += d;
   }
   /** The sub-emitters `on` this event (collision | birth | death: Unity's, Godot's at_collision, at_start, at_end) emit their
-   *  amount into their targets, at (x, y, z) (this sim's coordinates) with the particle's velocity as theirs to inherit. */
+   *  count into their targets, at (x, y, z) (this sim's coordinates) with the particle's velocity as theirs to inherit. */
   function subEmit(i, x, y, z, on) {
     if (!SUBS.length) return;
     subAt[0] = x; subAt[1] = y; subAt[2] = z; subVel[0] = vx[i]; subVel[1] = vy[i]; subVel[2] = vz[i];
     if (COL) for (const [ci, c] of HITS.entries()) subSides[ci][1] = c.solid === false ? sides[i * NH + ci] : 1;
-    for (const [k, s] of SUBS.entries()) if (s.on === on) subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local', sides: COL ? subSides : null, share: 1 });   // its parents were thinned already
+    for (const [k, s] of SUBS.entries()) if (s.on === on) subTargets[k]?.emit(s.count, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local', sides: COL ? subSides : null, share: 1 });   // its parents were thinned already
   }
 
   const kill = (i) => { if (active[i]) { active[i] = 0; live--; } };
@@ -389,7 +389,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     spawnOne(i, null, age / S.speedScale); first[i] = age; drawn[i] = 0;
   }
   /** Rate mode's births over [spawnClock, +delta) of the emitter's clock: rate a second, and each burst at time + c × interval
-   *  for c < cycles (0: forever), each × the quality share (oneShot stops them with the cycle's end, at one lifetime). */
+   *  for c < cycles (0: forever), each × the quality share. */
   function births(delta) {
     const t0 = spawnClock, end = t0 + delta, t1 = end; spawnClock = end;
     if (S.rate > 0) { const r = S.rate * sim.ratio, a0 = rateAcc, a1 = a0 + r * (t1 - t0);
