@@ -264,8 +264,11 @@ let sitTicket = 0;
 export function trySitOn(arg, slot = null) {
   const mine = avatarMounts.get(CONFIG.name);
   const best = nearestSeat(arg, arg ? Infinity : OCCUPY_REACH.r);
-  if (best && slot && best.slot !== slot) { const o = socketsOn(best.id).find((x) => x.name === slot); const b = bodyOf(o?.station); if (b) Object.assign(best, { sock: o.id, slot, body: b }); }
-  if (best && slot && best.slot !== slot) { logChat('*', `${called(best.id)} has no seat called "${slot}" (its seats: ${socketsOn(best.id).filter((x) => bodyOf(x.station)).map((x) => x.name).join(', ')})`); return true; }
+  if (best && slot && best.slot !== slot) { const o = socketsOn(best.id).find((x) => x.name === slot); const b = bodyOf(o?.station);
+    if (b && [...avatarMounts].some(([id, m]) => id !== CONFIG.name && m.to === o.id)) { logChat('*', `${called(best.id)}'s ${slot} is taken`); return true; }
+    if (b) Object.assign(best, { sock: o.id, slot, body: b }); }
+  if (best && slot && best.slot !== slot) { const seats = socketsOn(best.id).filter((x) => bodyOf(x.station)).map((x) => x.name);
+    logChat('*', `${called(best.id)} has no seat called "${slot}"${seats.length ? ` (its seats: ${seats.join(', ')})` : ''}`); return true; }
   if (!best) {
     const far = arg ? null : nearestSeat(null, 30);
     if (far) logChat('*', `nearest seat is on ${called(far.id)} (${far.slot}), ${far.d.toFixed(0)}m away — get closer`);

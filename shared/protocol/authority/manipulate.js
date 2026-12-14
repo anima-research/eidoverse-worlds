@@ -83,9 +83,9 @@ function secondGrip(w, actor, a, h, e) {
 const fliesIn = (st, id) => !!st.entities["@world"]?.c["physics-engine"] && st.entities[id]?.c.physics?.kind === "dynamic";
 /** Why socket x can't take thing id right now (null: it can) — full, sat in or locked: the check a snap and an aimed put share. */
 function socketTaken(st, id, x, w) {
-  if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id)) return { code: "occupied", why: "something already sits in that socket" };
+  if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return { code: "occupied", why: "something already sits in that socket" };   // a held thing keeps its parent until let go: not in it
   const sat = w ? occupantOn(w, st, x.id, null) : null; if (sat?.who) return { code: "occupied", why: `${said(sat.who)} sits in that socket` };
-  const lk = [x.id, ...ancestors(st, x.id)].find((k) => lockedC(st.entities[k]?.c)); if (lk) return { code: "locked", why: `${lk} is locked` };
+  const lk = [x.id, ...ancestors(st, x.id)].find((k) => lockedC(st.entities[k]?.c)); if (lk) return { code: "locked", why: `${lk} is locked`, lock: lk };
   return null;
 }
 function snapTarget(st, id, g, p, w = null) {
@@ -102,28 +102,6 @@ function snapTarget(st, id, g, p, w = null) {
     if (!out.to || d < out.to.d) out.to = { ...x, d, where };
   }
   return out;
-}
-/** put {id, to, socket?}: the one socket aimed at, or a refusal naming why it won't take id (aiming replaces nearness: no radius). */
-function aimedSocket(st, id, g, a, w) {
-  if (typeof a.to !== "string" || !a.to) refuse("shape", "put's to is the thing whose socket it goes into (an id)", "put {id, to, socket?}");
-  if (a.socket !== undefined && (typeof a.socket !== "string" || !a.socket)) refuse("shape", "put's socket is a socket's name on to", "put {id, to, socket}");
-  if (!st.entities[a.to]) refuse("not-found", `there's no ${a.to} here`, "look lists what's here");
-  const all = allSockets(st); const own = all.find((x) => x.id === a.to);
-  const host = own ? own.host : a.to;
-  const mine = own ? (a.socket === undefined || a.socket === own.name ? [own] : []) : all.filter((x) => x.host === host && (a.socket === undefined || x.name === a.socket));
-  if (!mine.length) { const names = all.filter((x) => x.host === host).map((x) => x.name);
-    refuse("not-found", `${host} has no socket${a.socket !== undefined ? ` called "${a.socket}"` : ""}`, names.length ? `its sockets: ${names.join(", ")}` : "a builder can add one: a child with socket {name, accepts}"); }
-  const fam = new Set([id, ...descendants(st, id)]);
-  if (fam.has(host)) refuse("shape", `${host} is ${id} or hangs under it: a thing can't go into its own socket`, "");
-  const off = offChain(st, mine[0].id); if (off) refuse("disabled", `${off} is switched off`, "");
-  const fit = mine.filter((x) => fitsSocket(g, x.sock));
-  if (!fit.length) { const x = mine[0];
-    refuse("doesnt-fit", `${id} doesn't fit ${host}'s ${mine.length > 1 ? "sockets" : `${x.name} socket`}: ${!g?.fits?.length ? `${id}'s grabbable.fits names nothing` : `its fits (${g.fits.join(", ")}) share no word with ${mine.map((y) => `${y.name}'s accepts (${Array.isArray(y.sock.accepts) ? y.sock.accepts.join(", ") : "none"})`).join(", ")}`}`,
-      "a socket takes a thing when its accepts and the thing's grabbable.fits share a keyword"); }
-  let no = null; for (const x of fit) { no = socketTaken(st, id, x, w); if (!no) return { ...x, where: { to: x.id } }; }
-  const why = `${host}'s ${fit.length > 1 ? "sockets that fit are all taken" : `${fit[0].name} socket won't take it: ${no.why}`}`;
-  if (no.code === "locked") refuse("locked", why, "unlock it first");
-  refuse("occupied", why, "take out what's there first, or pick another socket");
 }
 function returnPlan(w, st, id, g) {
   const e = st.entities[id]; const hp = g.home.parent;
@@ -259,4 +237,4 @@ function launch(w, actor, a, verb, g = null) {
   delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: verb, seq: act });
   return { ok: true, seq, act, flying: a.id, from: h.pose.pos.map(r3), ...(notes.length ? { notes } : {}), next: "wait (or any request) logs where it comes to rest" };
 }
-export { fliesIn, flyingWorld, gripHow, homeScale, launch, recentRests, releasePos, returnDue, returnHome, returnPlan, sameHome, secondGrip, shaped, shoveGate, snapTarget, aimedSocket, stampHomes, stampResetHomes, vec3s };
+export { fliesIn, flyingWorld, gripHow, homeScale, launch, recentRests, releasePos, returnDue, returnHome, returnPlan, sameHome, secondGrip, shaped, shoveGate, snapTarget, socketTaken, stampHomes, stampResetHomes, vec3s };

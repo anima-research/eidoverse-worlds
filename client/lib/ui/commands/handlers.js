@@ -21,7 +21,7 @@ import {
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
 import { serverNow, serverUntil } from '../../serverclock.js';
-import { myState, setPosture, flightReport } from '../../player/controller.js';
+import { myState, setPosture, flightReport, standUp } from '../../player/controller.js';
 import { punt as puntThing, grab, put, drop, throwHeld } from '../../thingphysics.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
@@ -189,12 +189,16 @@ register('punt', (arg) => {
   puntThing(arg);
 });
 register('grab', (arg) => grab((arg || '').trim() || undefined));
-register('put', (arg) => {
-  const into = /^(\S+)\s+(?:on|in)\s+(\S+)(?:\s+(\S+))?$/i.exec((arg || '').trim());   // /put <held> on|in <thing> [socket]
-  if (!into) return put((arg || '').trim() || undefined);
-  const held = thingNamed(into[1]), to = thingNamed(into[2]); const e = held?.err ?? to?.err; if (e) return logChat('*', e);
-  if (!to) return logChat('*', `nothing here called "${into[2]}"`);
-  put(held?.id ?? into[1], null, { to: to.id, socket: into[3] ?? null });
+register('put', (arg) => {   // /put [held] · /put <held> on|in|onto|into <thing> [socket]; a label may be several words, or quoted
+  const unq = (x) => x.trim().replace(/^(["'])(.*)\1$/, '$2'), line = (arg || '').trim();
+  const into = /^(.+?)\s+(?:on|in|onto|into)\s+(.+)$/i.exec(line);
+  if (!into) { const w = unq(line); const t = thingNamed(w); if (t?.err) return logChat('*', t.err); return put(t?.id ?? (w || undefined)); }
+  const held = thingNamed(unq(into[1])); if (held?.err) return logChat('*', held.err);
+  const rest = into[2].trim(); let to = thingNamed(unq(rest)), socket = null;
+  if (!to && /\s/.test(rest)) { const i = rest.lastIndexOf(' '); to = thingNamed(unq(rest.slice(0, i))); socket = rest.slice(i + 1); }
+  if (to?.err) return logChat('*', to.err);
+  if (!to) return logChat('*', `nothing here called "${unq(rest)}"`);
+  put(held?.id ?? unq(into[1]), null, { to: to.id, socket });
 });
 register('drop', (arg) => drop((arg || '').trim() || undefined));
 register('throw', (arg) => throwHeld(arg));
@@ -448,7 +452,7 @@ register('occupy', (arg) => {   // /ride and /drive too: any station; its action
   if (!trySitOn(t.id, slot || null)) logChat('*', `${word} has no free seat or station${slot ? ` called "${slot}"` : ''}`);
 });
 register('vacate', () => { vacateSeat(); });
-register('stand', (arg) => { if (/^up$/i.test((arg || '').trim())) vacateSeat(); else logChat('*', '/stand up gets you off what you occupy (as /vacate does)'); });
+register('stand', (arg) => { if (/^up$/i.test((arg || '').trim())) standUp(); else logChat('*', '/stand up stands you up: off a seat, or up from sitting or lying (the stand tile)'); });
 
 register('sit', (arg) => {
   const [word, slot] = (arg || '').trim().split(/\s+/);

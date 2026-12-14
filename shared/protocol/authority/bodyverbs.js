@@ -1,8 +1,8 @@
 import { TRACK, volumeFactor, bodyScale, tokensAfter } from "../../mover.js";
 import { VOLUME_MODES, physicsVolumesOf, speedFactorAt } from "../../zone.js";
 import { atASpawn, spawnsOf, fallBackOf, FELL } from "../../spawn.js";
-import { DEFAULT_WHO, grabOf, offsetOk } from "../../grab.js";
-import { livePoses, ENGINES, carried } from "../simlayer.js";
+import { DEFAULT_WHO, grabOf, offsetOk, wantsHome, fitsSocket } from "../../grab.js";
+import { livePoses, ENGINES, carried, offChain } from "../simlayer.js";
 import { REACH, HAND_Y, MAX_HELD, KICK, BLAST, KILL_MARGIN, bodyRangeOf } from "../physconst.js";
 import { blastArgs, falloff } from "../../blast.js";
 import { r3, noNeg0 } from "../round.js";
@@ -22,13 +22,38 @@ import { heldEvent } from "./scriptrun.js";
 import { clearOccupant, leftOccupied, occupiedRefuse, occupantOf, vacateAt } from "./occupants.js";
 import { endDrivesBy } from "./drive.js";
 import { arrivalBox, body, dist, facingOf, gripPoint, gripOf, heldQ, pathBlocked, refuseForeign, shearFree, sizeOf, solidAt } from "./physics.js";
-import { fliesIn, flyingWorld, gripHow, launch, recentRests, releasePos, returnHome, returnPlan, secondGrip, shaped, shoveGate, snapTarget, aimedSocket } from "./manipulate.js";
-import { socketPoint } from "./sockets.js";
+import { fliesIn, flyingWorld, gripHow, launch, recentRests, releasePos, returnHome, returnPlan, secondGrip, shaped, shoveGate, snapTarget, socketTaken } from "./manipulate.js";
+import { isSocketC, socketPoint } from "./sockets.js";
 import * as R from "../roles.js";
 const PHYSICS = new WeakMap();
 const physicsOf = (st) => { let a = PHYSICS.get(st.entities); if (!a) PHYSICS.set(st.entities, (a = physicsVolumesOf(st))); return a; };
 const unlockFix = (w, st, k) => { const by = lastSetterOf(w, k, "lock");
   return `${R.lockWord(lockStrength(w, st, k))}${by && !by.deleted ? ` (it was locked by ${said(by.by)})` : ""} can unlock it first: delete {id: '${k}', component: 'lock'}`; };
+/** put {id, to, socket?}: the one socket of to it goes into (the free fitting one nearest your hand, within reach), or a refusal naming why. */
+function aimAt(w, st, id, g, a, hand) {
+  if (typeof a.to !== "string" || !a.to) refuse("shape", "put's to is the thing whose socket it goes into (an id)", "put {id, to, socket?}");
+  if (a.socket !== undefined && (typeof a.socket !== "string" || !a.socket)) refuse("shape", "put's socket is a socket's name on to", "put {id, to, socket}");
+  const E = st.entities; if (!E[a.to]) refuse("not-found", `there's no ${a.to} here`, "look lists what's here");
+  if (a.to === "@world") refuse("shape", "@world has no sockets", "put it into a thing's socket: put {id, to: <a thing>}");
+  const sock = (k) => ({ id: k, name: E[k].c.socket.name, sock: E[k].c.socket, host: E[k].c.parent?.to });
+  const own = isSocketC(E[a.to].c) ? sock(a.to) : null; const host = own ? own.host : a.to;
+  const all = Object.keys(E).filter((k) => isSocketC(E[k].c) && E[k].c.parent?.to === host).map(sock);
+  const mine = own ? (a.socket === undefined || a.socket === own.name ? [own] : []) : all.filter((x) => a.socket === undefined || x.name === a.socket);
+  if (!mine.length) refuse("not-found", `${host} has no socket${a.socket !== undefined ? ` called "${a.socket}"` : ""}`, all.length ? `its sockets: ${all.map((x) => x.name).join(", ")}` : "a builder can add one: a child with socket {name, accepts}");
+  if (new Set([id, ...descendants(st, id)]).has(host)) refuse("shape", `${host} is ${id} or hangs under it: a thing can't go into its own socket`, "");
+  const live = mine.filter((x) => !offChain(st, x.id)); if (!live.length) refuse("disabled", `${offChain(st, mine[0].id)} is switched off`, "");
+  const fit = live.filter((x) => fitsSocket(g, x.sock));
+  if (!fit.length) refuse("doesnt-fit", `${id} doesn't fit ${host}'s ${live.length > 1 ? "sockets" : `${live[0].name} socket`}: ${!g?.fits?.length ? `${id}'s grabbable.fits names nothing` : `its fits (${g.fits.join(", ")}) share no word with ${live.map((y) => `${y.name}'s accepts (${Array.isArray(y.sock.accepts) ? y.sock.accepts.join(", ") : "none"})`).join(", ")}`}`,
+    "a socket takes a thing when its accepts and the thing's grabbable.fits share a keyword");
+  const looked = fit.map((x) => ({ x, no: socketTaken(st, id, x, w), d: dist(hand, socketPoint(st, x)) }));
+  const free = looked.filter((y) => !y.no).sort((p, q) => p.d - q.d);
+  if (free.length) { if (free[0].d > REACH) refuse("out-of-reach", `${host}'s ${free[0].x.name} socket is ${r3(free[0].d)} m from your hand; you can reach ${REACH} m`, "move closer first");
+    return { ...free[0].x, where: { to: free[0].x.id } }; }
+  const why = looked.map((y) => `${y.x.name}: ${y.no.why}`).join("; ");
+  const lockedAll = looked.every((y) => y.no.code === "locked");   // all locked: unlocking is the way in; else something must come out
+  if (lockedAll) refuse("locked", `${host}'s ${looked.length > 1 ? "sockets that fit are" : `${looked[0].x.name} socket is`} locked (${why})`, unlockFix(w, st, looked[0].no.lock), { lock: looked[0].no.lock });
+  refuse("occupied", `${host}'s ${looked.length > 1 ? "sockets that fit are all taken" : `${looked[0].x.name} socket is taken`} (${why})`, "take out what's there first, or pick another socket");
+}
 const actEntry = (...a) => UP.actEntry(...a);
 const actOf = (...a) => UP.actOf(...a);
 const admit = (...a) => UP.admit(...a);
@@ -179,13 +204,14 @@ const EMBODIED_VERBS = {
     const me = body(w, actor); const h = gripOf(w, actor, a.id);
     const st = w.state(); occupiedRefuse(w, st, a.id, actor, "set down"); const t = worldT(st, a.id); const g = grabOf(st.entities[a.id].c);
     const facts = () => ({ handled: h.handled });
+    const aiming = a.to !== undefined || a.socket !== undefined;
+    if (aiming && (a.pos !== undefined || a.at !== undefined)) refuse("shape", "put goes into a socket (to) or to a point (pos, at), not both", "leave pos and at out: the socket says where");
     if (a.pos !== undefined) { if (!Array.isArray(a.pos) || a.pos.length !== 3 || a.pos.some((n) => !Number.isFinite(n))) refuse("shape", "put takes pos: [x, y, z] (or nothing: straight down)", "");
       const d0 = dist(gripPoint(me), a.pos); if (d0 > REACH) refuse("out-of-reach", `that's ${r3(d0)} m from you; you can reach ${REACH} m`, "move closer first"); }
     { const role = roleOf(st, actor); if (g && !admits(st, actor, g.who)) refuse("rights", `only ${whoWords(g.who)} may move ${a.id} by hand; ${youHold(st, actor)}`, `ask the owner to set ${g.source}.who`); }
-    const aimed = a.to !== undefined || a.socket !== undefined ? aimedSocket(st, a.id, g, a, w) : null;
-    if (aimed) { if (a.pos !== undefined || a.at !== undefined) refuse("shape", "put goes into a socket (to) or to a point (pos, at), not both", "leave pos and at out: the socket says where");
-      const d = dist(gripPoint(me), socketPoint(st, aimed)); if (d > REACH) refuse("out-of-reach", `${aimed.host}'s ${aimed.name} socket is ${r3(d)} m from your hand; you can reach ${REACH} m`, "move closer first"); }
-    if (!aimed && g?.release === "return" && g.home) {
+    const aimed = aiming ? aimAt(w, st, a.id, g, a, gripPoint(me)) : null;
+    if (aimed && g && wantsHome(g) && g.home) refuse("doesnt-apply", `${a.id} ${g.release === "return" ? "goes home when let go" : `goes home ${g.returnAfter} s after it's let go`} (its grabbable ${g.release === "return" ? "release is return" : "returnAfter"}), so it wouldn't stay in ${aimed.host}'s ${aimed.name} socket`, `keep holding it, or a builder can set its grabbable ${g.release === "return" ? "release: drop" : "returnAfter: 0"}`);
+    if (g?.release === "return" && g.home) {
       const ret = returnPlan(w, st, a.id, g);
       if (ret.plan) admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ret.plan.ops);
       if (ret.plan) { rateCheck(w, actor); const act = w.append(actOf(w, actor, "put", a, { ...facts(), release: "return" }));

@@ -60,7 +60,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["throw: 0 only drops", "protocol/authority/bodyverbs.js", ": g?.throw === 0 ? `${a.id} can't be thrown", ": false ? `${a.id} can't be thrown", ["R1"]],
   ["stay: a put with no pos stays at the hand", "protocol/authority/bodyverbs.js", "if (pos === undefined && stay) pos = h.pose.pos.map(r3);", "", ["R2"]],
   ["stay: never called floating", "protocol/authority/bodyverbs.js", ".filter((x) => !(stay && (x.kind === \"floating\" || x.kind === \"sunk\")))", ".filter(() => true)", ["R2"]],
-  ["release: return goes home at once", "protocol/authority/bodyverbs.js", "if (!aimed && g?.release === \"return\" && g.home) {\n      const ret = returnPlan(w, st, a.id, g);", "if (false) {\n      const ret = returnPlan(w, st, a.id, g);", ["R3", "O1"]],
+  ["release: return goes home at once", "protocol/authority/bodyverbs.js", "if (g?.release === \"return\" && g.home) {\n      const ret = returnPlan(w, st, a.id, g);", "if (false) {\n      const ret = returnPlan(w, st, a.id, g);", ["R3", "O1"]],
   ["a returning drop doesn't fly", "protocol/authority/bodyverbs.js", "const sets = !fliesIn(st, a.id) || g?.release === \"return\" ||", "const sets = !fliesIn(st, a.id) ||", ["R3"]],
   ["a returning throw doesn't fly", "protocol/authority/bodyverbs.js", ": g?.release === \"return\" ? null : undefined;", ": undefined;", ["R3"]],
   ["home is stamped", "protocol/authority/manipulate.js", "if (!h || (born && !sameHome(after, id, h))) home = homeHere(after, id);", "if (false) home = homeHere(after, id);", ["R3", "R4"]],
@@ -72,9 +72,11 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["snapping", "protocol/authority/bodyverbs.js", "const snap = aimed ? { to: aimed, notes: [] } : snapTarget(st, a.id, g, a.pos ?? h.pose.pos, w);", "const snap = aimed ? { to: aimed, notes: [] } : { to: null, notes: [] };", ["R5", "R5s", "R6", "R7", "R9"]],
   ["snapping: within the radius", "protocol/authority/manipulate.js", "if (d > socketRadius(sk)) continue;", "", ["R5", "R5s"]],
   ["snapping: fits meets accepts", "protocol/authority/manipulate.js", "if (!fitsSocket(g, sk)) continue;", "", ["R6"]],
-  ["snapping: an occupied socket is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id)) return", "if (false) return", ["R6", "R6a"]],
-  ["snapping: a locked host is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (lk) return { code: \"locked\", why: `${lk} is locked` };", "", ["R6", "R6a"]],
-  ["an aimed put: fits meets accepts", "protocol/authority/manipulate.js", "const fit = mine.filter((x) => fitsSocket(g, x.sock));", "const fit = mine;", ["R6a"]],
+  ["snapping: an occupied socket is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return", "if (false) return", ["R6", "R6a"]],
+  ["snapping: a locked host is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (lk) return { code: \"locked\", why: `${lk} is locked`, lock: lk };", "", ["R6", "R6a"]],
+  ["an aimed put: fits meets accepts", "protocol/authority/bodyverbs.js", "const fit = live.filter((x) => fitsSocket(g, x.sock));", "const fit = live;", ["R6a"]],
+  ["an aimed put: the free socket nearest the hand", "protocol/authority/bodyverbs.js", "const free = looked.filter((y) => !y.no).sort((p, q) => p.d - q.d);", "const free = looked.filter((y) => !y.no);", ["R6a"]],
+  ["an aimed put: a thing that goes home isn't docked", "protocol/authority/bodyverbs.js", "if (aimed && g && wantsHome(g) && g.home) refuse(", "if (false) refuse(", ["R6a"]],
   ["snapping: a drop in a physics world snaps instead of flying", "protocol/authority/bodyverbs.js", "|| (g && w.presence.holds[a.id]?.by === actor && snapTarget(st, a.id, g, a.pos ?? w.presence.holds[a.id].pose.pos).to);", ";", ["R9"]],
   // the socket child's own component (sockbody.js checkSocket: the one call site)
   ["socket.accepts/radius are checked", "sockbody.js", "if ((r = checkAccepts(v, at))) return r;", "", ["R8"]],
@@ -427,16 +429,23 @@ const cases: Case[] = [
       s.call("vic", "move", { to: [2.4, 0, 0.6] }, 1000); const d = go("k3", [3, 0.8, 0.1]);
       return { a: slotOf(s, "k1"), b: [show(b), comp(s, "k2", "parent") ?? null, b.notes?.find((n: any) => n.passedOver)?.why], c: [show(c), comp(s, "coin", "parent") ?? null], d: [show(d), comp(s, "k3", "parent") ?? null, d.notes?.find((n: any) => n.passedOver)?.why] }; },
     good: (o) => o.a === "hook" && o.b[0] === "ok" && o.b[1] === null && /already sits/.test(o.b[2] ?? "") && o.c[0] === "ok" && o.c[1] === null && o.d[0] === "ok" && o.d[1] === null && /locked/.test(o.d[2] ?? "") },
-  { id: "R6a", what: "put {id, to, socket?} aims at one socket, by the snap's own check and your reach (not its radius): it goes in, or is refused with the reason and stays in your hand", run(s) { cast(s);
+  { id: "R6a", what: "put {id, to, socket?} aims at one socket, by the snap's own check and your reach (not its radius): the free fitting one nearest your hand goes in, or it's refused with the reason and stays in your hand", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"], radius: 0.1 } }, { place: { at: [0, 0] } });
+      s.call("olive", "create", { id: "rack-off", components: { parent: { to: "rack" }, transform: { pos: [0, 0.4, 0], scale: [1, 1, 1] }, socket: { name: "off", accepts: ["key"] }, disabled: true } });
+      withSockets(s, "olive", "bench", { west: { pos: [-3, 0.8, 0], accepts: ["key"] }, east: { pos: [0.8, 0.8, -1], accepts: ["key"] } }, { place: { at: [0, 2] } });
       withSockets(s, "olive", "safe", { slot: { pos: [0, 0.8, 0], accepts: ["key"] } }, { components: { lock: true }, place: { at: [2, 0] } });
       withSockets(s, "olive", "far", { slot: { pos: [0, 0.8, 0], accepts: ["key"] } }, { place: { at: [8, 0] } });
-      for (const [id, x, fits] of [["k1", 1, ["key"]], ["k2", 1.2, ["key"]], ["coin", 1.4, ["coin"]]]) s.call("olive", "create", { id, model: "book", components: { grabbable: { who: "basic", fits } }, place: { at: [x, 0] } });
+      for (const [id, at, gr] of [["k1", [1, 0], {}], ["k2", [1.2, 0], {}], ["coin", [1.4, 0], { fits: ["coin"] }], ["k3", [0.4, 1], {}], ["boom", [1.2, 1], { release: "return" }], ["lazy", [0.8, 1.3], { returnAfter: 30 }]] as const)
+        s.call("olive", "create", { id, model: "book", components: { grabbable: { who: "basic", fits: ["key"], ...gr } }, place: { at } });
       s.call("vic", "move", { to: [0.8, 0, 0.6] });
-      const go = (id: string, a: any) => { if (held(s, id)?.by !== "vic") s.call("vic", "grab", { id }); const r = s.call("vic", "put", { id, ...a }); return [r.ok ? slotOf(s, id) : r.refused?.code, held(s, id)?.by ?? null]; };
-      return { in: go("k1", { to: "rack", socket: "hook" }), full: go("k2", { to: "rack" }), fit: go("coin", { to: "rack", socket: "hook" }), none: go("k2", { to: "rack", socket: "nope" }),
-        locked: go("k2", { to: "safe" }), reach: go("k2", { to: "far" }), both: go("k2", { to: "far", pos: [0.8, 0.8, 0.6] }), alone: go("k2", { socket: "hook" }) }; },
-    good: (o) => JSON.stringify(o) === JSON.stringify({ in: ["hook", null], full: ["occupied", "vic"], fit: ["doesnt-fit", "vic"], none: ["not-found", "vic"], locked: ["locked", "vic"], reach: ["out-of-reach", "vic"], both: ["shape", "vic"], alone: ["shape", "vic"] }) },
+      const go = (id: string, a: any) => { if (held(s, id)?.by !== "vic") { const gr = s.call("vic", "grab", { id }); if (!gr.ok) return ["grab " + gr.refused?.code + ": " + gr.refused?.reason]; } const r = s.call("vic", "put", { id, ...a }); return [r.ok ? slotOf(s, id) : r.refused?.code, held(s, id)?.by ?? null]; };
+      const o: any = { in: go("k1", { to: "rack", socket: "hook" }), near: go("k3", { to: "bench" }), full: go("k2", { to: "rack" }), fit: go("coin", { to: "rack", socket: "hook" }), none: go("k2", { to: "rack", socket: "nope" }),
+        off: go("k2", { to: "rack", socket: "off" }), locked: go("k2", { to: "safe" }), reach: go("k2", { to: "far" }), both: go("k2", { to: "missing", pos: [99, 0, 0] }), alone: go("k2", { socket: "hook" }),
+      };
+      for (const [id, at] of [["coin", [0.2, 0.1]], ["k2", [1.4, 0.3]]] as const) { const r = s.call("vic", "put", { id, at }); if (!r.ok) o[`put ${id}`] = r.refused?.code; }   // two hands: set those down, and take k3 out of east
+      s.call("vic", "grab", { id: "k3" }); { const r = s.call("vic", "put", { id: "k3", at: [0.4, 1] }); if (!r.ok) o["put k3"] = r.refused?.code; }
+      return { ...o, home: go("boom", { to: "bench", socket: "east" }), later: go("lazy", { to: "bench", socket: "east" }) }; },
+    good: (o) => JSON.stringify(o) === JSON.stringify({ in: ["hook", null], near: ["east", null], full: ["occupied", "vic"], fit: ["doesnt-fit", "vic"], none: ["not-found", "vic"], off: ["disabled", "vic"], locked: ["locked", "vic"], reach: ["out-of-reach", "vic"], both: ["shape", "vic"], alone: ["shape", "vic"], home: ["doesnt-apply", "vic"], later: ["doesnt-apply", "vic"] }) },
   { id: "R7", what: "taken back out of its socket, it's an ordinary grab, and the put that follows deletes the parent", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"] } }, { place: { at: [0, 0] } });
       s.call("olive", "create", { id: "key", model: "book", components: { grabbable: { who: "basic", fits: ["key"] } }, place: { at: [1, 0] } });

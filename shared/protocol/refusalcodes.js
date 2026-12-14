@@ -28,7 +28,7 @@ export const REFUSAL_CODES = Object.freeze({
   "shape":          { meaning: "the request or value isn't the right shape", when: "a wrong type, a missing part, a bad name, a bad placeholder, anything the shape rules refuse" },
   "unknown-arg":    { meaning: "the verb has no such argument", when: "an argument VERBSPEC doesn't list for the verb" },
   "missing-arg":    { meaning: "the verb needs that argument", when: "a required VERBSPEC argument left out" },
-  "doesnt-apply":   { meaning: "that argument doesn't go with the mode you chose", when: "a place argument whose modes exclude the chosen one; a below-bounds respawn for a body the authority last knew above @world.bounds.min.y (or nowhere), or one seated" },
+  "doesnt-apply":   { meaning: "that argument doesn't go with the mode you chose", when: "a place argument whose modes exclude the chosen one; a below-bounds respawn for a body the authority last knew above @world.bounds.min.y (or nowhere), or one seated; a put aimed at a socket (to) for a thing that goes home when let go (grabbable release: return, or returnAfter)" },
   "doesnt-fit":     { meaning: "that thing doesn't go in that socket", when: "a put aimed at a socket (to, socket?) whose accepts shares no keyword with the thing's grabbable.fits" },
   "schema":         { meaning: "a component value the registry doesn't take", when: "an unknown field, an unregistered bare name, a value outside the component's schema" },
   "bounds":         { meaning: "a number past what this server allows", when: "a value above a server limit (counts, sizes, rates)" },
