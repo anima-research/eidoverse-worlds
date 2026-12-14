@@ -155,24 +155,24 @@ console.log('PANELS — every WIDGETS entry draws on every surface: the desktop,
   const CHROME = new Set(['sp-label', 'sp-ctxbtn', 'sp-revert']);
   const bare = ALL.filter((f, i) => ![...(b2.children[i]?.children ?? [])].some((c: any) => ![...c.classList].some((x) => CHROME.has(x))));
   check(`DOM: every one of the ${ALL.length} field types builds a control in its row`, bare.length === 0, bare.map((f) => f.t).join(','));
+  const hasText = (want: string) => paintLog.some((l) => { const m = /^fillText\(("(?:[^"\\]|\\.)*")/.exec(l); return !!m && JSON.parse(m[1]).includes(want); });
   for (const theme of [null, 'edit']) {
-    const R = renderCanvas(document.createElement('canvas'), ALL, { width: W, rowH: ROW, pad: PAD, ...(theme ? { theme } : {}) });
-    const lost = types.flatMap((t) => (SAMPLE[t]?.[1] ?? []).filter((a) => !R.some((r: any) => r.action === a)).map((a) => `${t}:${a}`));
-    check(`${theme ?? 'legacy'} quad: every interactive type paints its target`, lost.length === 0, lost.join(','));
-  }
-  // …and a row's value is painted, not only its hit target (info/log/text/json take no hit: this is their only check)
-  const painted = (want: string) => paintLog.some((l) => { const m = /^fillText\(("(?:[^"\\]|\\.)*")/.exec(l); return !!m && JSON.parse(m[1]).includes(want); });
-  for (const theme of [null, 'edit']) {
-    const unpainted = types.filter((t) => t !== 'color' && SAMPLE[t] && ['string', 'number'].includes(typeof SAMPLE[t]![0].value)).filter((t) => {   // color paints a swatch, not its number
-      paintLog.length = 0; renderCanvas(document.createElement('canvas'), [SAMPLE[t]![0]], { width: W, rowH: ROW, pad: PAD, ...(theme ? { theme } : {}) });
-      return !painted(String(SAMPLE[t]![0].value)); });
-    check(`${theme ?? 'legacy'} quad: every type with a text or number value paints it (color: a swatch)`, unpainted.length === 0, unpainted.join(','));
-    // a type with neither a target nor a scalar value (log, pop) is checked by its words: its first line, else its label
-    const words = (t: string) => SAMPLE[t]![0].lines?.[0] ?? SAMPLE[t]![0].label;
-    const silent = types.filter((t) => SAMPLE[t] && !SAMPLE[t]![1].length && !['string', 'number'].includes(typeof SAMPLE[t]![0].value) && words(t)).filter((t) => {
-      paintLog.length = 0; renderCanvas(document.createElement('canvas'), [SAMPLE[t]![0]], { width: W, rowH: ROW, pad: PAD, ...(theme ? { theme } : {}) });
-      return !painted(String(words(t))); });
-    check(`${theme ?? 'legacy'} quad: a type with no target and no value (log, pop) paints its words`, silent.length === 0, silent.join(','));
+    const opts = { width: W, rowH: ROW, pad: PAD, ...(theme ? { theme } : {}) };
+    const R = renderCanvas(document.createElement('canvas'), ALL, opts);
+    const issues = types.flatMap((t) => {
+      const entry = SAMPLE[t]; if (!entry) return [];
+      const [field, actions] = entry;
+      const bad = actions.filter((a) => !R.some((r: any) => r.action === a)).map((a) => `${t}:target:${a}`);
+      // a row's scalar value (color paints a swatch) or, with no target, its first line / label must paint
+      const want = t !== 'color' && ['string', 'number'].includes(typeof field.value) ? String(field.value)
+        : !actions.length ? (field.lines?.[0] ?? field.label ?? null) : null;
+      if (want != null) {
+        paintLog.length = 0; renderCanvas(document.createElement('canvas'), [field], opts);
+        if (!hasText(want)) bad.push(`${t}:text:${want}`);
+      }
+      return bad;
+    });
+    check(`${theme ?? 'legacy'} quad: every WIDGETS entry paints its target, value or words`, issues.length === 0, issues.join(','));
   }
 }
 
