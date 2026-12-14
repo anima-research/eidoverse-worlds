@@ -45,7 +45,7 @@ export function throwWater(x, y, z, power, vx = 0, vz = 0) {
   if (!pool || !ready) return false;
   if (camera.getWorldPosition(_c).distanceToSquared(_d.set(x, y, z)) > FAR * FAR) return true;   // too far to see
   _at[0] = x; _at[1] = y + 0.02; _at[2] = z; _vel[0] = vx; _vel[2] = vz;
-  for (const [i, n, scale] of splashBursts(Math.max(0, Math.min(1, power)))) pool[i].sim.emit(n, { at: _at, scale, emitterVelocity: _vel });
+  for (const [i, n, scale] of splashBursts(Math.max(0, Math.min(1, power)))) pool[i].sim.emit(n, { at: _at, scale, emitterVelocity: _vel, space: 'world' });
   return true;
 }
 

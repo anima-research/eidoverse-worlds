@@ -17,15 +17,17 @@ export const SPLASH = {
 };
 
 // The drops, as one particle-effect document (shared/particle_effects.js), so the splash is held to what any stored
-// effect is held to. Emitters: 0 the crown (thrown up and out from a ring, a quarter of the thrower's way kept), 1 the
-// column a plunge throws straight up, 2 the spray a column drop kicks up where it lands (its sub-emitter). Each drop
-// streaks along its flight (#265: up to 3.5× long) and is gone where it meets the water or the ground. A pool holds a
-// full fall's five parts at full power (5 × 86 crown, 5 × 20 column); past that a burst is cut short. #265's tuning.
-const DROP = { color: { base: 0xe6f2f8, alpha: 0.85 }, forces: { gravity: [0, -9.8, 0] }, collision: { mode: 'hide' },
+// effect is held to, and built from the general features any author has. Emitters: 0 the crown (thrown up from a ring
+// and flared out from it: velocity.radial, a quarter of the thrower's way kept), 1 the column a plunge throws straight
+// up, 2 the spray a column drop kicks up where it lands (its sub-emitter, on collision: once per landing). Every drop is
+// the world's once thrown (space world), streaks along its flight (#265: up to 3.5× long) and is gone where it meets
+// the water or the ground. A pool holds a full fall's five parts at full power (5 × 86 crown, 5 × 20 column); past that
+// a burst is cut short. #265's tuning.
+const DROP = { space: 'world', color: { base: 0xe6f2f8, alpha: 0.85 }, forces: { gravity: [0, -9.8, 0] }, collision: { mode: 'hide' },
   render: { mode: 'stretched', stretch: { length: 1, velocity: 0.35, max: 3.5 } } };
 export const SPLASH_EFFECT = Object.freeze({ kind: 'particle-effect', v: 1, name: 'splash', reads: 'water thrown up', emitters: [
   { ...DROP, spawn: { amount: 480, lifetime: 1.4 }, shape: { type: 'ring', radius: 0.33, inner: 0.08, height: 0, axis: [0, 1, 0] },
-    velocity: { direction: [0, 1, 0], spread: 0.6, speed: [1.2, 6.2], inherit: 0.25 }, size: { base: 0.07, random: [0.5, 1.4] } },
+    velocity: { direction: [0, 1, 0], spread: 0.25, speed: [1.2, 5.6], radial: [0.4, 1.6], inherit: 0.25 }, size: { base: 0.07, random: [0.5, 1.4] } },
   { ...DROP, spawn: { amount: 120, lifetime: 1.6 }, sub: [{ emitter: 2, on: 'collision', amount: 2 }], shape: { type: 'sphere', extents: [0.08, 0.01, 0.08] },
     velocity: { direction: [0, 1, 0], spread: 0.1, speed: [4.5, 6.5] }, size: { base: 0.08, random: [0.6, 1.2] } },
   { ...DROP, spawn: { amount: 160, lifetime: 0.6 }, shape: { type: 'sphere', extents: [0.03, 0.01, 0.03] },
