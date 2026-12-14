@@ -20,8 +20,7 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
-import { checkPageErrors } from "../harness/gpu-noise.ts";
+import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 
 const ENGINE = path.resolve(import.meta.dir, "../..");
@@ -32,7 +31,7 @@ import { pagedEval } from "../harness/idalias.ts";
 import { pageWaiter, tryUntil } from "../gate/wait.ts";
 // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); quoted names in page code are ids
 const NAMES = ["linkpic", "linkradio", "hostradio", "moon", "easel", "radio", "sign", "post", "statue", "kiosk", "telly", ...Array.from({ length: 10 }, (_, i) => `loop${i}`)];
-const { cdp, cws, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench("batch2", {
+const { cdp, cws, evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE } = await scratchBench("batch2", {
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
     const r = Bun.spawnSync(["bun", "tools/world.ts", "found", WORLD, "--owner", ME, "--title", "batch 2 probe"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -62,11 +61,11 @@ const sawHost = (h: string) => outside.some((u) => { try { return new URL(u).hos
 
 let paced = 0, gpuNote = ""; const unwritten: any[] = [];   // write()'s record, read by W1 after the try
 try {
-  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=${ME}&world=${WORLD}`, {
+  const booted = await boot(`${BASE}/?name=${ME}&world=${WORLD}`, {
     init: `try { localStorage.removeItem('eido.allowUntrustedLinks'); } catch {}`,
   });
-  check("boot: the client comes up", secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, "the page never booted");
+  check("boot: the client comes up", booted);
+  if (!booted) await die(1, "the page never booted");
   check("B1 world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // the media modules are loaded by the page (main.js imports them): wait for them to answer
   await waitFor(`Promise.all([import('/lib/realize/sounds.js'), import('/lib/realize/pictures.js'), import('/lib/realize/texts.js'), import('/lib/realize/lookats.js')]).then(() => true)`);
@@ -195,7 +194,7 @@ try {
   check("HIS1 History › biggest contributors: who made it, in the Credits words", await waitFor(`/made it/.test(document.querySelector('[data-frame="history"]')?.textContent ?? '')`, 6000),
     await evalJson(`(document.querySelector('[data-frame="history"]')?.textContent ?? '').slice(0, 300)`));
 
-  gpuNote = await checkPageErrors(evalJson, check, "no page errors");
+  gpuNote = await pageErrors(check, "no page errors");
 } catch (e: any) { check("probe ran to the end", false, String(e?.stack ?? e).slice(0, 500)); }
 // after the try: a write refused early can make a later step throw, and W1 still names it, every one (no 600-char cap)
 check0("W1 every write the probe made was taken (a `rate` refusal waited out and sent again; anything else named here)", unwritten.length === 0,

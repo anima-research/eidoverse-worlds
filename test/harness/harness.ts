@@ -1,18 +1,19 @@
 // Shared scratch sequencer/browser ownership and failure evidence for benches.
-import { existsSync, mkdtempSync, rmSync, appendFileSync, readFileSync, renameSync } from "node:fs";
+import { mkdtempSync, rmSync, appendFileSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir, loadavg, cpus } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { chromeArgs, findChrome, cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
+import { cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
 import { idAliases } from "./idalias.ts";
 import { tryUntil, until, WAIT_SCALE } from "../gate/wait.ts";
+import { connectBrowser } from "./cdp-pw.mjs";
+import { beyondGpuNoise } from "./gpu-noise.ts";
 export { cdpOn, type Cdp };
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 /** A WorldAgent's tickEveryMs for walks at `speed` m/s, as fast as the authority's speed track allows with a fifth to
  *  spare (shared/protocol/authority/bodyverbs.js too-fast; each tick steps 100 ms of the body, mcpl/agent.ts TICK_MS). */
 export const trackTicks = (speed: number = MOVER.walk.speed) => Math.ceil(100 * speed / (TRACK.speed * 0.8));
-export const CHROME = findChrome() ?? "";
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
 export const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
@@ -356,6 +357,7 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
   // suites, 10-23), so a failure's [bench] logs would land where CI never uploads them
   const SCRATCH = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), `ew-${name}-`));
   const procs: Bun.Subprocess[] = [];
+  const cleanupHooks: (() => Promise<void> | void)[] = [];
   let cleaned = false, announced = false;
   const record = (file: string, value: unknown) => {
     try { appendFileSync(join(SCRATCH, file), JSON.stringify(value) + "\n"); } catch { /* retain whatever was already written */ }
@@ -374,6 +376,7 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
   const reap = () => { for (const p of procs) { try { p.kill(); } catch { /* exited */ } } };
   async function cleanup(code = Number(process.exitCode ?? 0) || (failedChecks ? 1 : 0)) {
     if (cleaned) return; cleaned = true;
+    for (const fn of cleanupHooks) { try { await fn(); } catch { /* best effort */ } }
     await Promise.all(procs.map((p) => { children.delete(p); return killChild(p); }));
     if (code) evidence();
     else if (!process.env.PROTOCOL_KEEP) { try { rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ } }   // KEEP keeps a passing run's logs too
@@ -423,50 +426,56 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
       return new Error(`:${port} answered with another sequencer's nonce`);   // our own child, wrong identity: a real bug
     },
   }).catch((e) => die(2, e instanceof Error ? e.message : String(e)));
+  const onCleanup = (fn: () => Promise<void> | void) => { cleanupHooks.push(fn); };
   const PORT = child.port, BASE = `http://127.0.0.1:${PORT}`, NONCE = child.nonce, seq = track(child.proc);
-  return { PORT, BASE, SCRATCH, NONCE, EIDOVERSE_DIR, seq, track, record, cleanup, die, sleep };
+  return { PORT, BASE, SCRATCH, NONCE, EIDOVERSE_DIR, seq, track, onCleanup, record, cleanup, die, sleep };
 }
 
-export async function scratchBench(name: string, opts: ScratchOptions & { headed?: boolean; cspExpected?: boolean } = {}) {
+/** Init-script source that captures both page `error` and `unhandledrejection` events into `window.__errs`. */
+export const ERROR_SEED =
+  "window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); addEventListener('unhandledrejection', (e) => __errs.push('rejection: ' + (e.reason?.message ?? e.reason)));";
+
+const BENCH_RECORD_METHODS = new Set([
+  "Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded", "Network.loadingFailed",
+  // what can stall a navigation: a dialog (alert, beforeunload), a crashed renderer, the navigations themselves
+  "Page.javascriptDialogOpening", "Inspector.targetCrashed", "Page.frameRequestedNavigation",
+  "Page.frameStartedNavigating", "Page.frameNavigated", "Page.loadEventFired",
+]);
+
+/** Unified browser bench: an owned scratch sequencer + one isolated BrowserContext via `connectBrowser` (sharing the
+ *  gate's shard Chromium when `GATE_CHROME_WS` is set, or launching a fresh Chromium standalone / when `fresh` or `headed`).
+ *  Exposes `boot(url, opts)` (default: `net.joined`), `pageErrors(check, label?)`, `page`, `cdp`, `cws`, `evalJson`,
+ *  and uniform CSP enforcement at `cleanup()`. */
+export async function browserBench(name: string, opts: ScratchOptions & { headed?: boolean; fresh?: boolean; cspExpected?: boolean; args?: string[] } = {}) {
   const run = await scratchSequencer(name, opts);
-  const { PORT, SCRATCH, NONCE, track, record, die } = run;
-  if (!CHROME || !existsSync(CHROME)) await die(2, CHROME ? `no browser at ${CHROME}` : "no Chromium found (set CHROME=/path/to/chrome)");
-  const DEBUG_PORT = freePort(PORT + 1000);
+  const { SCRATCH, NONCE, record, die, onCleanup } = run;
   const pageURL = `${run.BASE}/health?bench=${NONCE}`;
-  const browser = track(Bun.spawn([
-    CHROME, ...chromeArgs({ headed: opts.headed, port: DEBUG_PORT, profile: join(SCRATCH, "profile"), extra: ["--window-size=1280,800", "--enable-unsafe-webgpu"] }), pageURL,
-  ], { stdout: Bun.file(join(SCRATCH, "browser.log")), stderr: Bun.file(join(SCRATCH, "browser.stderr.log")) }));
-  let target: any = null;
-  for (let i = 0; i < 120 && !target; i++) {
-    if (browser.exitCode !== null) await die(2, `browser exited ${browser.exitCode} before readiness`);
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`, { signal: AbortSignal.timeout(1000) })).json();
-      target = list.find((t: any) => t.type === "page" && t.url === pageURL);
-    } catch { /* not listening yet */ }
-    if (!target) await sleep(150);
-  }
-  if (!target) {
-    // the first lines say why a browser died; a crash's stack frames and registers don't
-    let err = ""; try { err = readFileSync(join(SCRATCH, "browser.stderr.log"), "utf8").trim().split("\n").filter((l) => !/^\s*(#\d+ 0x|r\d+:|[a-z]{2,3}: )/.test(l)).slice(0, 8).join(" | "); } catch {}
-    await die(2, `no owned page target on :${DEBUG_PORT}${err ? ` (browser said: ${err.slice(0, 900)})` : " (browser printed nothing)"}`);
-  }
-  const cws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { cws.onopen = res as any; cws.onerror = rej as any; });
-  // Every page this bench drives runs under the server's Content-Security-Policy (server/csp.ts). A violation is the
-  // client trying something the policy refuses (an inline handler, a host connect-src doesn't name) — a feature that
-  // silently stopped working, so every probe on this bench is a CSP regression test: any violation fails the run at
-  // cleanup, unless the probe causes them on purpose (cspExpected). A probe that launches its own browser
-  // (probe-harness.mjs launchBrowser) gets no such check.
-  const cspViolations: string[] = [];
-  cws.addEventListener("message", (ev) => {
-    const m = JSON.parse(String(ev.data));
-    if (["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded", "Network.loadingFailed",
-      // what can stall a navigation: a dialog (alert, beforeunload), a crashed renderer, the navigations themselves
-      "Page.javascriptDialogOpening", "Inspector.targetCrashed", "Page.frameRequestedNavigation", "Page.frameStartedNavigating", "Page.frameNavigated", "Page.loadEventFired"].includes(m.method)) record("browser.events.jsonl", m);
-    if (m.method === "Log.entryAdded" && /Content Security Policy/i.test(String(m.params?.entry?.text ?? ""))) cspViolations.push(String(m.params.entry.text).slice(0, 300));
+  const browser = await connectBrowser({
+    args: ["--window-size=1280,800", "--enable-unsafe-webgpu", "--disable-gpu-watchdog", ...(opts.args ?? [])],
+    headed: !!opts.headed,
+    fresh: !!opts.fresh,
+    logFiles: { out: join(SCRATCH, "browser.log"), err: join(SCRATCH, "browser.stderr.log") },
+  }).catch((e) => die(2, e instanceof Error ? e.message : String(e)));
+  onCleanup(() => browser.close());
+  const page = await browser.page({ viewport: { width: 1280, height: 800 } }).catch((e) => die(2, e instanceof Error ? e.message : String(e)));
+  const cwsListeners = new Set<(ev: { data: string }) => void>();
+  const cws = {
+    addEventListener(type: string, fn: (ev: { data: string }) => void) { if (type === "message") cwsListeners.add(fn); },
+    removeEventListener(type: string, fn: (ev: { data: string }) => void) { if (type === "message") cwsListeners.delete(fn); },
+  };
+  const cspViolations: string[] = browser.cspViolations;
+  page._listen((m: any) => {
+    if (BENCH_RECORD_METHODS.has(m.method)) record("browser.events.jsonl", m);
+    if (cwsListeners.size) {
+      const ev = { data: JSON.stringify(m) };
+      for (const fn of cwsListeners) fn(ev);
+    }
   });
-  const cdp = cdpOn(cws);
-  await Promise.all([cdp.send("Runtime.enable"), cdp.send("Page.enable"), cdp.send("Log.enable"), cdp.send("Network.enable")]);
+  const cdp: Cdp = {
+    send<T = any>(method: string, params: unknown = {}): Promise<T> {
+      return method.startsWith("Browser.") ? page._browserSend(method, params) : page.cdp(method, params);
+    },
+  };
   // EIDO_CPU_THROTTLE=<n>: slow only the page n times (Chrome's own CPU throttle), so a slow CI runner's page can be
   // reproduced on a fast host without starving the server or the runner too
   const throttle = Number(process.env.EIDO_CPU_THROTTLE);
@@ -480,15 +489,10 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
   // the renderer stops (no leak), the page stays, and DOM/state probes run as before. Recovery itself is
   // gpulost-test.mjs (pure), which doesn't load this.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now()])); } catch {}" });
-  // The owned page's first load may still be in flight when its target appears (in three instrumented runs its request
-  // reached the server 2–33 ms before a probe's first evaluate). An evaluate before the commit runs in the initial blank document, which the commit then
-  // replaces: a timer set there never fires, and an evaluate during it finds no context ("Cannot find default execution
-  // context"). harness-test's sentinel rows lost theirs this way under load. The page is handed over once it has loaded.
-  // Each poll gets 2 s, scaled like the wait (a hung evaluate fails that poll, not 60 s of CDP_CALL_MS), so the wait ends
-  // within one poll of its 20 s; past it the last poll's error is said (a closed connection is named as one, not as a page
-  // that never loaded).
+  // Load the owned health page and wait until it commits so an immediate evalJson never races about:blank.
+  await cdp.send("Page.navigate", { url: pageURL });
   const POLL_MS = Math.round(2000 * WAIT_SCALE);
-  let seen = "nothing yet";   // what the last poll saw, so a wait that runs out says it
+  let seen = "nothing yet";
   const pagePoll = () => new Promise<boolean>((res, no) => { const t = setTimeout(() => no(new Error(`Runtime.evaluate: no answer in ${POLL_MS} ms`)), POLL_MS);
     cdp.send<any>("Runtime.evaluate", { expression: `[location.href, document.readyState]`, returnByValue: true, timeout: POLL_MS })
       .then((r) => { const v = r?.result?.value; seen = r?.exceptionDetails ? `an exception: ${r.exceptionDetails.text}` : `href ${v?.[0]}, readyState ${v?.[1]}`;
@@ -503,6 +507,51 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
     }
     return r?.result?.value;
   };
+  const seenScripts = new Set<string>();
+  const boot = async (
+    url: string,
+    { wait = "joined", splashBypass = true, ms = 80_000, init, seed = ERROR_SEED }: {
+      wait?: "joined" | "sections";
+      splashBypass?: boolean;
+      ms?: number;
+      init?: string;
+      seed?: string | false;
+    } = {},
+  ): Promise<boolean> => {
+    for (const source of [seed || null, init || null]) {
+      if (source && !seenScripts.has(source)) {
+        await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source });
+        seenScripts.add(source);
+      }
+    }
+    // Mark the previous document so repeat boot() navigations on the same page can never match the old window's flags.
+    await evalJson("globalThis.__ewBootPrev = true").catch(() => {});
+    await cdp.send("Page.navigate", { url });
+    let ok = false;
+    if (wait === "sections") {
+      ok = !!(await tryUntil("the client's sections", async () => (await evalJson("!globalThis.__ewBootPrev && document.querySelectorAll('.sec').length >= 4").catch(() => false)) === true, { ms, step: 250 }));
+    } else {
+      const t0 = Date.now();
+      // Engine flag first: importing /lib/net.js while main.js's module graph is still loading can stall the first poll.
+      const up = await tryUntil("the client's engine", async () => (await evalJson("!globalThis.__ewBootPrev && globalThis.__ewEngineUp === true").catch(() => false)) === true, { ms, step: 200 });
+      if (up) {
+        const left = Math.max(1000, ms - (Date.now() - t0));
+        ok = !!(await tryUntil("the client joined the world (net.joined)", async () => (await evalJson("!globalThis.__ewBootPrev && import('/lib/net.js').then((n) => n.net.joined === true)").catch(() => false)) === true, { ms: left, step: 200 }));
+      }
+    }
+    if (splashBypass && ok) {
+      await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`).catch(() => {});
+    }
+    return ok;
+  };
+  const pageErrors = async (
+    check: (name: string, ok: boolean, detail?: string) => void,
+    label = "no page errors (beyond headless GPU noise)",
+  ): Promise<string> => {
+    const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson("window.__errs"), evalJson);
+    check(label, real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 5) }));
+    return note;
+  };
   const cleanup = async (code?: number) => {
     if (cspViolations.length && !opts.cspExpected) {
       console.log(`  \x1b[31m✗\x1b[0m FAIL the page broke its Content-Security-Policy ${cspViolations.length}× (server/csp.ts): ${[...new Set(cspViolations)].slice(0, 4).join(" | ")}`);
@@ -511,39 +560,9 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
     }
     return run.cleanup(code);
   };
-  return { ...run, cleanup, browser, cws, cdp, evalJson, cspViolations };
+  return { ...run, cleanup, browser, page, cws, cdp, evalJson, boot, pageErrors, cspViolations };
 }
-
-/** Init-script source that captures both page `error` and `unhandledrejection` events into `window.__errs`. */
-export const ERROR_SEED =
-  "window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); addEventListener('unhandledrejection', (e) => __errs.push('rejection: ' + (e.reason?.message ?? e.reason)));";
-
-const addedScripts = new WeakMap<Cdp, Set<string>>();
-
-/** Register `ERROR_SEED` and any extra `init` script (each once per `(cdp, source)`), navigate to `url`, wait via `tryUntil`
- *  for `document.querySelectorAll('.sec').length >= 4`, and optionally pass clicks through `#splash`. Returns the section count. */
-export async function bootClientPage(
-  cdp: Cdp,
-  evalJson: (expr: string) => Promise<any>,
-  url: string,
-  { splashBypass = true, ms = 80_000, init, seed = ERROR_SEED }: { splashBypass?: boolean; ms?: number; init?: string; seed?: string | false } = {},
-): Promise<number> {
-  let seen = addedScripts.get(cdp);
-  if (!seen) addedScripts.set(cdp, (seen = new Set()));
-  for (const source of [seed || null, init || null]) {
-    if (source && !seen.has(source)) {
-      await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source });
-      seen.add(source);
-    }
-  }
-  await cdp.send("Page.navigate", { url });
-  const count = async () => (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0;
-  const secs = (await tryUntil("the client's sections", async () => { const n = await count(); return n >= 4 ? n : null; }, { ms, step: 250 })) ?? (await count());
-  if (splashBypass && secs >= 4) {
-    await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
-  }
-  return secs;
-}
+export const scratchBench = browserBench;
 
 /** The old authoring words a test written against main used on an agent (`a.verb("spawn", …)`), as the authority
  *  requests the protocol speaks (every world write is a door request; the agent has no raw verbs). Merging the stack

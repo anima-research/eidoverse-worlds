@@ -6,12 +6,11 @@
 //
 //   CHROME=… bun test/client/colour-picker-probe.ts        (EDIT_SHOT=/path.png saves the open picker)
 
-import { scratchBench, bootClientPage, mkCheck, sleep } from '../harness/harness.ts';
+import { scratchBench, mkCheck, sleep } from '../harness/harness.ts';
 import { pagedEval } from '../harness/idalias.ts';
 import { pageWaiter } from '../gate/wait.ts';
-import { checkPageErrors } from '../harness/gpu-noise.ts';
 
-const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench('colourpick', { worlds: ['pickbench'], owner: 'pickbot', serverEnv: { TRUST_NAMES: '1', ACT_RATE: '1000' } });
+const { cdp, evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE } = await scratchBench('colourpick', { worlds: ['pickbench'], owner: 'pickbot', serverEnv: { TRUST_NAMES: '1', ACT_RATE: '1000' } });
 // R 10-17: the page names its lamp with a placeholder (test/harness/idalias.ts pageIds); 'picklamp' in page code is its id
 const evalJson = pagedEval(evalRaw, ['picklamp']);
 const { check, tally } = mkCheck();
@@ -19,10 +18,10 @@ const waitFor = pageWaiter(evalJson, 6000);
 const painted = () => evalJson(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
 
 {
-  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=pickbot&world=pickbench`, {
+  const booted = await boot(`${BASE}/?name=pickbot&world=pickbench`, {
     init: `const ce = console.error.bind(console); console.error = (...a) => { __errs.push('console: ' + a.map(String).join(' ')); ce(...a); };`,
   });
-  check('client boots', secs >= 4, `${secs} sections`);
+  check('client boots', booted);
 }
 
 const lamp = 'picklamp';
@@ -73,7 +72,7 @@ if (process.env.EDIT_SHOT) {
 }
 // headless Chrome takes the WebGPU device away: the sky's finish and its error scopes then complain (gpu-noise.ts: dropped
 // only once it's gone; no window.__errs at all is red: the seed never ran and the row saw nothing)
-const note = await checkPageErrors(evalJson, check);
+const note = await pageErrors(check);
 
 console.log(`\n${tally.passed} passed, ${tally.failed} failed${note}`);   // note: gpu-noise.ts
 if (tally.failed) await die(1, 'colour-picker-probe: FAILED');

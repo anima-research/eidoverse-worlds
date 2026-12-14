@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { ENGINE } from "./common.ts";
 
 export type Lane = "core" | "main" | "browser";
+export type ChromeMode = "shared" | "fresh";
 export type SuiteMeta = {
   name: string;
   file: string;
@@ -16,6 +17,7 @@ export type SuiteMeta = {
   timeout: number | null;
   tail: number;
   meter: "native" | null;
+  chrome: ChromeMode;
 };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -40,10 +42,10 @@ function parseSuffixArgs(spec: string): { suffix: string; args: string } | null 
 
 /** Parse `// gate: ...` directives in the top 20 lines of a suite file, refusing misplaced/near-miss gate comments anywhere in the file, unknown keys, and malformed values. */
 export function parseGateHeader(src: string, rel: string): {
-  lane: Lane; needs: string | null; timeout: number | null; tail: number; runner: "bun-test" | null; meter: "native" | null;
+  lane: Lane; needs: string | null; timeout: number | null; tail: number; runner: "bun-test" | null; meter: "native" | null; chrome: ChromeMode;
   also: { suffix: string; args: string }[]; problems: string[];
 } {
-  let lane: Lane = "main", laneSet = false, needs: string | null = null, timeout: number | null = null, tail = 1, tailSet = false, runner: "bun-test" | null = null, meter: "native" | null = null;
+  let lane: Lane = "main", laneSet = false, needs: string | null = null, timeout: number | null = null, tail = 1, tailSet = false, runner: "bun-test" | null = null, meter: "native" | null = null, chrome: ChromeMode = "shared", chromeSet = false;
   const also: { suffix: string; args: string }[] = [], problems: string[] = [];
   const lines = src.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -88,16 +90,20 @@ export function parseGateHeader(src: string, rel: string): {
         if (meter !== null) problems.push(`${at}: duplicate // gate: key "meter"`);
         else if (val !== "native") problems.push(`${at}: invalid // gate: meter=${JSON.stringify(val)} (expected native)`);
         else meter = "native";
+      } else if (key === "chrome") {
+        if (chromeSet) problems.push(`${at}: duplicate // gate: key "chrome"`);
+        else if (val !== "fresh") problems.push(`${at}: invalid // gate: chrome=${JSON.stringify(val)} (expected fresh)`);
+        else { chrome = "fresh"; chromeSet = true; }
       } else if (key === "also") {
         const parsed = parseSuffixArgs(raw);
         if (!parsed || !parsed.args) problems.push(`${at}: invalid // gate: ${tok} (expected also=<suffix>:"<args>")`);
         else also.push(parsed);
       } else {
-        problems.push(`${at}: unknown // gate: key ${JSON.stringify(key)} in ${JSON.stringify(tok)} (allowed: lane, needs, timeout, tail, runner, meter, also)`);
+        problems.push(`${at}: unknown // gate: key ${JSON.stringify(key)} in ${JSON.stringify(tok)} (allowed: lane, needs, timeout, tail, runner, meter, chrome, also)`);
       }
     }
   }
-  return { lane, needs, timeout, tail, runner, meter, also, problems };
+  return { lane, needs, timeout, tail, runner, meter, chrome, also, problems };
 }
 
 /** Discover every gate suite under `<root>/test/` matching `-(test|check|probe).(ts|mjs|js)`. */
@@ -122,8 +128,8 @@ export function discoverSuites(root = ENGINE): { suites: SuiteMeta[]; problems: 
     problems.push(...h.problems);
     const base = suiteNameOf(rel), source = `test/${rel}`;
     const fileBase = h.runner === "bun-test" ? `${BUN_TEST_RUNNER} ${source}` : rel;
-    suites.push({ name: base, file: fileBase, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter });
-    for (const a of h.also) suites.push({ name: `${base}-${a.suffix}`, file: `${fileBase} ${a.args}`, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter });
+    suites.push({ name: base, file: fileBase, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter, chrome: h.chrome });
+    for (const a of h.also) suites.push({ name: `${base}-${a.suffix}`, file: `${fileBase} ${a.args}`, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter, chrome: h.chrome });
   }
   const byName = new Map<string, string[]>();
   for (const s of suites) (byName.get(s.name) ?? (byName.set(s.name, []), byName.get(s.name)!)).push(s.source);
@@ -179,7 +185,7 @@ export function localImports(f: string, seen = new Set<string>()): Set<string> {
  *  These are the names the gate's code reads for one: the suites', JOIN_KEY (the door key an owned world otherwise takes
  *  from the shell: probe-harness ownedWorld, boot-check; review #375 27), and URL and TOKEN, an operator check's live
  *  target (tools/operator/smoke.ts; Rookery #375). */
-export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN"];
+export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN", "GATE_CHROME_WS"];
 export const inheritedEnv = (env: Record<string, string | undefined>): Record<string, string> =>
   Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !LIVE_TARGET.includes(k.toUpperCase()))) as Record<string, string>;
 

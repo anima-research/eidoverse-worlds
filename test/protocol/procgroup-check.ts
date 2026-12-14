@@ -580,4 +580,66 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
     pins.every(([, ok]) => ok), { missing: pins.filter(([, ok]) => !ok).map(([what]) => what) });
 }
 
+{ // PG43: shared shard Chromium contract — chrome=fresh header parsing, GATE_CHROME_WS env stripping, hasProcessFlag & sharedChromeArgs
+  const { parseGateHeader, inheritedEnv } = await import("../gate/suites.ts");
+  const { hasProcessFlag } = await import(new URL("../harness/cdp-pw.mjs", import.meta.url).href);
+  const { sharedChromeArgs } = await import(new URL("../gate/chrome.ts", import.meta.url).href);
+  const hFresh = parseGateHeader("// gate: lane=browser chrome=fresh\n", "a-test.ts");
+  const hDefault = parseGateHeader("// gate: lane=browser\n", "b-test.ts");
+  const hBogus = parseGateHeader("// gate: lane=browser chrome=bogus\n", "c-test.ts");
+  const hDup = parseGateHeader("// gate: lane=browser chrome=fresh chrome=fresh\n", "d-test.ts");
+  const envClean = inheritedEnv({ GATE_CHROME_WS: "ws://127.0.0.1:9222/devtools/browser/1", gate_chrome_ws: "ws://x", KEEP: "yes" });
+  const freshFlags = ["--disable-gpu", "--disable-webgl", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--js-flags=--expose-gc", "--use-gl=angle", "--use-angle=swiftshader"];
+  const sharedFlags = ["--disable-gpu-watchdog", "--window-size=1280,800", "--enable-unsafe-webgpu"];
+  const sharedArgs = sharedChromeArgs("/tmp/p", 9222, "linux");
+  check("PG43 shared Chromium contract: chrome=fresh parses cleanly and invalid/duplicate chrome= is refused; inheritedEnv strips GATE_CHROME_WS; hasProcessFlag triggers fresh launch on process-wide flags and shares on defaults/sharedChromeArgs",
+    hFresh.chrome === "fresh" && hFresh.problems.length === 0
+      && hDefault.chrome === "shared" && hDefault.problems.length === 0
+      && hBogus.problems.some((p) => /invalid \/\/ gate: chrome="bogus"/.test(p))
+      && hDup.problems.some((p) => /duplicate \/\/ gate: key "chrome"/.test(p))
+      && JSON.stringify(envClean) === '{"KEEP":"yes"}'
+      && freshFlags.every((f) => hasProcessFlag([f]) === true)
+      && hasProcessFlag([]) === false && hasProcessFlag(sharedFlags) === false
+      && sharedArgs.includes("--enable-unsafe-webgpu") && sharedArgs.includes("--disable-gpu-watchdog") && !hasProcessFlag(sharedArgs),
+    { hFresh, hDefault, hBogus, hDup, envClean, sharedArgs });
+}
+
+{ // PG44: connectBrowser over GATE_CHROME_WS disposes BrowserContexts on pg.close() and browser.close(), and never sends Browser.close
+  const { connectBrowser } = await import(new URL("../harness/cdp-pw.mjs", import.meta.url).href);
+  const calls: { method: string; params: any }[] = [];
+  let ctxN = 0, tgtN = 0, sesN = 0;
+  const srv = Bun.serve({
+    port: 0, hostname: "127.0.0.1",
+    fetch(req, server) { if (server.upgrade(req)) return; return new Response("ok"); },
+    websocket: {
+      message(ws, raw) {
+        const m = JSON.parse(String(raw));
+        calls.push({ method: m.method, params: m.params });
+        const result = m.method === "Target.createBrowserContext" ? { browserContextId: `ctx-${++ctxN}` }
+          : m.method === "Target.createTarget" ? { targetId: `tgt-${++tgtN}` }
+          : m.method === "Target.attachToTarget" ? { sessionId: `ses-${++sesN}` } : {};
+        ws.send(JSON.stringify({ id: m.id, result }));
+      },
+    },
+  });
+  const prevWs = process.env.GATE_CHROME_WS;
+  try {
+    process.env.GATE_CHROME_WS = `ws://127.0.0.1:${srv.port}/devtools/browser/mock`;
+    const b = await connectBrowser({ args: ["--disable-gpu-watchdog"] });
+    const pg1 = await b.page();
+    await pg1.close();
+    await b.page();   // left open until browser.close()
+    await b.close();
+    const disposed = calls.filter((c) => c.method === "Target.disposeBrowserContext").map((c) => c.params?.browserContextId);
+    const created = calls.filter((c) => c.method === "Target.createBrowserContext").every((c) => c.params?.disposeOnDetach === true);
+    const closedBrowser = calls.some((c) => c.method === "Browser.close");
+    check("PG44 connectBrowser over GATE_CHROME_WS creates disposeOnDetach contexts, disposes them on pg.close() and browser.close(), enables Log, and never sends Browser.close",
+      b.shared === true && created && JSON.stringify(disposed) === '["ctx-1","ctx-2"]' && !closedBrowser && calls.some((c) => c.method === "Log.enable"),
+      { shared: b.shared, created, disposed, closedBrowser });
+  } finally {
+    if (prevWs === undefined) delete process.env.GATE_CHROME_WS; else process.env.GATE_CHROME_WS = prevWs;
+    srv.stop(true);
+  }
+}
+
 done();

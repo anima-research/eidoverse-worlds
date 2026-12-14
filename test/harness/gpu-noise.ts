@@ -59,15 +59,3 @@ export async function beyondGpuNoise(errors: unknown, evaluate: (expr: string) =
   const dropped = Array.isArray(errors) ? errors.length - real.length : 0;
   return { real, gpuGone, dropped, note: dropped ? ` · GPU noise: ${dropped} dropped, gpuGone ${gpuGone}` : "" };
 }
-
-/** Evaluate `window.__errs`, filter headless GPU noise via `beyondGpuNoise`, record one check row, and return the
- *  summary `note` for the suite's final line. */
-export async function checkPageErrors(
-  evalJson: (expr: string) => Promise<unknown>,
-  check: (name: string, ok: boolean, detail?: string) => void,
-  label = "no page errors (beyond headless GPU noise)",
-): Promise<string> {
-  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson("window.__errs"), evalJson);
-  check(label, real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 5) }));
-  return note;
-}

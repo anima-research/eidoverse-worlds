@@ -3,7 +3,7 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, bootClientPage, mkCheck } from "../harness/harness.ts";
+import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 import { inPage } from "../harness/idalias.ts";
 import { pageWaiter, until, tryUntil } from "../gate/wait.ts";
@@ -20,7 +20,7 @@ export async function buildBench(tag: string) {
   // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); NODE holds the minted ids
   // once read back, so node-side checks and later page code use them
   const NODE = new Map<string, string>(); const NAMES = ["house-a", "house-b"];
-  const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench(tag, {
+  const { cdp, evalJson: evalRaw, boot, cleanup, die, BASE } = await scratchBench(tag, {
     prepare: (scratch) => {
       worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
       const r = Bun.spawnSync(["bun", "tools/world.ts", "found", WORLD, "--owner", ME, "--title", "build probe"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -55,13 +55,13 @@ export async function buildBench(tag: string) {
     await until("bob has every sample the page sent (the fence's typing note reached him)", () => fenceSeen.filter((id) => id === me).length >= n);
   };
   // error-only seed until callers (build-probe, multi-move-probe #464) route __errs through beyondGpuNoise
-  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=${ME}&world=${WORLD}`, {
+  const booted = await boot(`${BASE}/?name=${ME}&world=${WORLD}`, {
     seed: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));`,
     init: `window.__refused = []; window.__hints = [];
     import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('keyhint', (h) => __hints.push(h)); });`,
   });
-  check("boot: the client comes up", secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, "the page never booted");
+  check("boot: the client comes up", booted);
+  if (!booted) await die(1, "the page never booted");
   await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`);
   bob.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: "bob", avatar: "", replica: true }));
   check("(setup) bob is in: his snapshot named him", await waitDisk(() => !!BOB, 8000), BOB);   // not a bare sleep: a slow join under load granted an empty id (bot #391 35)

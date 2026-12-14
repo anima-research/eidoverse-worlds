@@ -7,11 +7,10 @@
 //
 // Mutations (must go red): in client/lib/edit/panels.js fold key `sky` instead of `c:sky` in openWorldCard or in the
 // 'wsel' case; or scroll by the old `[data-group=…]` selector; or drop the scroll from openWorldCard (G2-067).
-import { scratchBench, bootClientPage, mkCheck } from '../harness/harness.ts';
-import { checkPageErrors } from '../harness/gpu-noise.ts';
+import { scratchBench, mkCheck } from '../harness/harness.ts';
 import { tryUntil } from '../gate/wait.ts';
 
-const { cdp, evalJson, cleanup, die, BASE } = await scratchBench('world-card', { worlds: ['wcard'], owner: 'editbot', serverEnv: { TRUST_NAMES: '1' } });
+const { evalJson, boot, pageErrors, cleanup, die, BASE } = await scratchBench('world-card', { worlds: ['wcard'], owner: 'editbot', serverEnv: { TRUST_NAMES: '1' } });
 const { check, tally } = mkCheck();
 const becomes = async (expr: string, ms = 8000) => !!(await tryUntil(expr.slice(0, 80), () => evalJson(expr), { ms, step: 100 }));
 const E = `import('/lib/edit/panels.js')`;
@@ -20,9 +19,9 @@ const shut = async () => { if (await skyOpen()) await evalJson(`${E}.then((m) =>
 
 let gpuNote = '';
 try {
-  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=editbot&world=wcard`, { splashBypass: false, ms: 60_000 });
-  check('client boots', secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, 'the client did not boot');
+  const booted = await boot(`${BASE}/?name=editbot&world=wcard`, { splashBypass: false, ms: 60_000 });
+  check('client boots', booted);
+  if (!booted) await die(1, 'the client did not boot');
   // B until build mode shows (a press before the editor is wired does nothing; a second press after it would leave it)
   const inBuild = `[...document.querySelectorAll('.frame.edit')].some((f) => getComputedStyle(f).display !== 'none')`;
   check('build mode', !!(await tryUntil('build mode', async () => (await evalJson(inBuild)) || (await evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })), false`)), { ms: 20_000, step: 1500 })));
@@ -44,7 +43,7 @@ try {
   await evalJson(`window.__scrolled = []; true`);
   await evalJson(`${E}.then((m) => { m.openWorldCard('sky'); return true; })`);
   check('G2-067 Create ▸ Environment ▸ Sky scrolls the Sky card header into view too', await becomes(`window.__scrolled.some((t) => /^[▸▾]\\s*Sky/.test(t))`, 3000), JSON.stringify(await evalJson(`window.__scrolled`)));
-  gpuNote = await checkPageErrors(evalJson, check, 'no page errors');
+  gpuNote = await pageErrors(check, 'no page errors');
 } finally {
   console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
   await cleanup(tally.failed ? 1 : 0);

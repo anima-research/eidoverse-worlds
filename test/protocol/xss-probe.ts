@@ -19,8 +19,7 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
-import { checkPageErrors } from "../harness/gpu-noise.ts";
+import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
 import { pageWaiter } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -28,7 +27,7 @@ const WORLD = "xss3";
 // the reviewer's payload, and a <svg onload> (fires synchronously on insertion, no network) for the seam stage
 const IMG = `<img src=x onerror="window.__xss=(window.__xss||0)+1">`;
 const SVG = `<svg onload="window.__xss=(window.__xss||0)+1">`;
-const { cdp, evalJson, cleanup, die, BASE } = await scratchBench("xss", { worlds: [WORLD], owner: "owner", cspExpected: true });   // stage C causes violations on purpose; boot asserts none of its own
+const { evalJson, boot, pageErrors, cleanup, die, BASE } = await scratchBench("xss", { worlds: [WORLD], owner: "owner", cspExpected: true });   // stage C causes violations on purpose; boot asserts none of its own
 const { check: check0, tally } = mkCheck();
 const check = (name: string, ok: any, detail?: any) => check0(name, !!ok, detail === undefined ? "" : typeof detail === "string" ? detail.slice(0, 600) : (JSON.stringify(detail) ?? "").slice(0, 600));
 const waitFor = pageWaiter(evalJson);
@@ -48,11 +47,11 @@ function guest(name: string) {
 
 let gpuNote = "";
 try {
-  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=Victim&world=${WORLD}`, {   // a guest, default settings
+  const booted = await boot(`${BASE}/?name=Victim&world=${WORLD}`, {   // a guest, default settings
     init: `window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => __csp.push({ dir: e.effectiveDirective, blocked: e.blockedURI, sample: e.sample }));`,
   });
-  check("boot: the client comes up", secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, "the page never booted");
+  check("boot: the client comes up", booted);
+  if (!booted) await die(1, "the page never booted");
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // The body accepts being moved by default (recut A2). The exploit under test is the HTML-rendered NAME, which
   // needs the knock to land — so the victim opts in explicitly below anyway; the default itself is asserted first.
@@ -263,7 +262,7 @@ try {
     check("C4 the page is served with a Content-Security-Policy header", !!h && /script-src/.test(h) && !/unsafe-inline'[^;]*script|script-src[^;]*'unsafe-inline'/.test(h), h);
   });
 
-  gpuNote = await checkPageErrors(evalJson, check, "no page errors along the way");
+  gpuNote = await pageErrors(check, "no page errors along the way");
 } catch (e) {
   check("the probe threw", false, String(e?.stack ?? e));
 }

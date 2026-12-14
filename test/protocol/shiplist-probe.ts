@@ -15,8 +15,7 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
-import { checkPageErrors } from "../harness/gpu-noise.ts";
+import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 
 const ENGINE = path.resolve(import.meta.dir, "../..");
@@ -30,7 +29,7 @@ import { pageWaiter, tryUntil, pause } from "../gate/wait.ts";
 // minted ids back (NODE), and N(name) reads a scene name as its id for the node-side checks
 const NAMES = ["mta", "mtb", "prbox0", "prbox1", "prbox2", "acbox", "anchor", "atbox", "box1", "clbox", "cloud", "ctbox", "cuball", "gate", "getool", "hdsign", "hpball", "htcrate", "hysign", "nhball", "nlbox", "pobase", "potop", "rbbtn", "rbtgt", "slcrate", "slfloor", "sthigh", "stlow", "syb", "syorb", "wbcrate", "wgcrate", "sba", "sbb", "crate-2", "crate-3"];
 const NODE = new Map<string, string>(); const N = (n: string) => NODE.get(n) ?? n;
-const { cdp, evalJson: evalRaw, cleanup, die, BASE, SCRATCH } = await scratchBench("shiplist", {
+const { cdp, evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE, SCRATCH } = await scratchBench("shiplist", {
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
     // standalone, the store is the checkout's assets/opt, which lacks the prop fixtures (HP's props/ball.glb): seed a scratch
@@ -96,12 +95,12 @@ try {
       if (wall >= ms && (window.__drawnMs - d0 >= ms || window.__undrawn)) return res(true);
       if (wall >= ms + 20000) { window.__undrawn = true; return res(false); }
       setTimeout(tick, 16); }; tick(); });` });
-  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=${ME}&world=${WORLD}`, {
+  const booted = await boot(`${BASE}/?name=${ME}&world=${WORLD}`, {
     init: `window.__refused = []; window.__warned = []; window.__phys = [];
     import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('edit-warned', (e) => __warned.push(e)); m.bus.on('thingphysics-refused', (e) => __phys.push({ verb: e.verb, code: e.refused?.code })); });`,
   });
-  check("boot: the client comes up", secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, "the page never booted");
+  check("boot: the client comes up", booted);
+  if (!booted) await die(1, "the page never booted");
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
 
   // each stage's verdict stands alone: a stage that throws is a FAIL of that stage, and the next still runs (the base: every stage red);
@@ -1324,7 +1323,7 @@ try {
   check("NP1 a request in flight (sent on a live socket) when the socket drops is answered at the drop (offline), not 15 s later", r?.live && r.went === 1 && r?.out?.ok === false && r?.out?.refused?.code === "offline" && r.ms >= 250 && r.ms < 1500, r);
   check("NP2 …and the client reconnects", await waitFor(`import('/lib/net.js').then((m) => m.net.joined)`, 15000));
   });
-  gpuNote = await checkPageErrors(evalJson, check, "errors: no page error");
+  gpuNote = await pageErrors(check, "errors: no page error");
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }
 console.log(`[shiplist-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);

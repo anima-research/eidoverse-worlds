@@ -6,7 +6,7 @@
 //    identity checks skipped.
 // 3. Every probe's page() from launchBrowser reads two env knobs (not only boot-check's): BOOT_CHECK_VIEWPORT=390x844 (any
 //    WxH; default 1280x720) and BOOT_CHECK_TOUCH=1 (touch emulation, so body gets class 'touch').
-import { launchCdp } from './cdp-pw.mjs';
+import { connectBrowser } from './cdp-pw.mjs';
 import { suite } from '../gate/suite.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { GPU_LOST_WHY, lostVerdict, lostOptional } from './gpu-noise.ts';
@@ -17,13 +17,13 @@ import { fileURLToPath } from 'node:url';
 // vrMicChoice: the pre-VR mic step (client/lib/xr/vrmic.js) would stop every visor-clicking probe, so pages from the
 // returned page() and browser.newContext() start as a browser that answered "not now"; test/client/vrmic-probe.mjs
 // passes null to drive it
-/** One Chromium (SFU_TEST_CHROME, else chrome.ts findChrome). `mic: true` adds the fake-media flags (and mic permission). */
-export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null } = {}) {
+/** One Chromium (shared `GATE_CHROME_WS` when eligible, else SFU_TEST_CHROME / findChrome). `mic: true` adds fake-media flags. */
+export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null, fresh = false, cspExpected = false } = {}) {
   // no GPU watchdog: a software-rendered sky bake is a 4–7 s frame here, and the watchdog's kill loses every page's
   // WebGL context (gpulost.js then reloads the page mid-probe, 11-03)
   const args = ['--disable-gpu-watchdog', ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required'] : []), ...extra];
-  const b = await launchCdp({ args, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
+  const b = await connectBrowser({ args, fresh, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
   // BOOT_CHECK_VIEWPORT=390x844 drives a probe at any viewport, over the probe's own `viewport` (default 1280x720, the authoring viewport)
   const vp = (process.env.BOOT_CHECK_VIEWPORT || '').match(/^(\d+)x(\d+)$/);
   const viewport = vp ? { width: +vp[1], height: +vp[2] } : asked;
@@ -36,7 +36,16 @@ export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: 
   const page = () => b.page({ viewport, touch: process.env.BOOT_CHECK_TOUCH === '1', permissions: mic ? ['microphone'] : [], initScripts: seeds });
   // a context the probe shapes itself (viewport, UA, touch) carries the same seeds, ahead of its own init scripts
   const newContext = async (o) => { const ctx = await b.newContext(o); for (const [fn, arg] of seeds) await ctx.addInitScript(fn, arg); return ctx; };
-  return { browser: { ...b, newContext }, page, close: () => b.close() };
+  let cspChecked = false;
+  const close = async () => {
+    await b.close();
+    if (!cspChecked && b.cspViolations.length && !cspExpected) {
+      cspChecked = true;
+      console.log(`  \x1b[31m✗\x1b[0m FAIL the page broke its Content-Security-Policy ${b.cspViolations.length}× (server/csp.ts): ${[...new Set(b.cspViolations)].slice(0, 4).join(' | ')}`);
+      process.exit(1);
+    }
+  };
+  return { browser: { ...b, newContext, close }, page, close };
 }
 
 export { ownedWorld, proveOwned } from './owned-world.mjs';

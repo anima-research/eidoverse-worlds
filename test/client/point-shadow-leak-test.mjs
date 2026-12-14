@@ -1,4 +1,4 @@
-// gate: lane=browser
+// gate: lane=browser chrome=fresh
 // point-shadow-leak — client/lib/render/pointshadow.js frees the NodeBuilders that three r186's point-shadow filter pins.
 //
 // THE LEAK (three r186, src/nodes/lighting/PointShadowNode.js pointShadowFilter): every build of a material that receives

@@ -28,7 +28,7 @@
 //   PROTOCOL_TIMEOUT_SCALE=<factor>         multiply every suite's timeout (a very slow host: 2)
 //   PROTOCOL_HEADLESS_LOCK=<file> PROTOCOL_PERF_GUARD=<script>   run browser suites under a host's flock + perf guard
 import { killSuiteAsync, killSuiteAtExit, stillRunning, suiteMembersAsync, winJob, type WinJob } from "./procgroup.ts";
-import { findChrome } from "./chrome.ts";
+import { createSharedChrome, findChrome } from "./chrome.ts";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs"; import { createHash } from "node:crypto";
 import os from "node:os";
@@ -251,10 +251,11 @@ let current: { pid: number; exitCode: number | null; signalCode: string | null }
 const killGroup = (pid: number, sig: NodeJS.Signals, o?: { exited?: boolean | (() => boolean) }) => killSuiteAsync(pid, sig, process.platform, o);
 // Windows: the running suite's job object (procgroup.ts winJob), when one could be made: its kill is the job's, never a walk by process ids
 let currentJob: WinJob | null = null;
+const sharedChrome = CHROME ? createSharedChrome(CHROME, GATE_TMP) : null;
 // a suite that dies mid-test can leave a read-only dir behind (clientlog-test's unwritable case did): give every dir its write bit back, then remove
 const unlock = (d: string) => { try { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) unlock(path.join(d, e.name)); } catch { /* gone */ } };
 // once: a signal runs it, then its process.exit runs it again through "exit" (a second synchronous taskkill on Windows)
-const cleanup = () => { const c = current; current = null; if (c && c.exitCode == null && c.signalCode == null) { if (currentJob) currentJob.kill(); else killSuiteAtExit(c.pid); } if (process.env.PROTOCOL_KEEP) return;
+const cleanup = () => { const c = current; current = null; if (c && c.exitCode == null && c.signalCode == null) { if (currentJob) currentJob.kill(); else killSuiteAtExit(c.pid); } sharedChrome?.stopSync(); if (process.env.PROTOCOL_KEEP) return;
   try { fs.rmSync(GATE_TMP, { recursive: true, force: true }); } catch { unlock(GATE_TMP); try { fs.rmSync(GATE_TMP, { recursive: true, force: true }); } catch (e) { console.error(`[gate] couldn't remove ${GATE_TMP}: ${(e as Error).message}`); } } };
 process.on("exit", cleanup);
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { console.log(`\nprotocol gate: ${sig}: killing the running suite's process group`); cleanup(); process.exit(130); });
@@ -263,7 +264,7 @@ const OPT_TRACKED = (spawnSync("git", ["-C", ENGINE, "ls-files", "-z", "test/fix
 const PATH = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? process.env.Path ?? "/usr/bin:/bin"}`;   // a nested `bun` is this bun
 // files a suite leaves in the checkout fail it (a killed child skips its own cleanup on Windows: #260 review)
 const untracked = () => new Set((spawnSync("git", ["-C", ENGINE, "ls-files", "--others", "--exclude-standard", "-z"], { encoding: "utf8" }).stdout ?? "").split("\0").filter(Boolean));
-async function run(name: string, file: string): Promise<{ code: number | null; signal: string | null; out: string; lines: string[]; timedOut: boolean; leftovers: number; stuck?: boolean }> {
+async function run(name: string, file: string, sharedChromeWs: string | null = null): Promise<{ code: number | null; signal: string | null; out: string; lines: string[]; timedOut: boolean; leftovers: number; stuck?: boolean }> {
   const dir = fs.mkdtempSync(path.join(GATE_TMP, `${name}-`));
   for (const d of ["home", "library", "opt", "worlds", "patched"]) fs.mkdirSync(path.join(dir, d));
   // the asset store starts empty EXCEPT for the repo's prop fixtures (test/fixtures/props/, today ball.glb):
@@ -277,6 +278,7 @@ async function run(name: string, file: string): Promise<{ code: number | null; s
   if (process.platform === "win32") env.EIDO_SANDBOX ??= "inprocess";   // Windows runs scripts only on this opt-in (shared/protocol/sandbox.js winRefuses)
   if (PY) env.PYTHON = PY;
   if (CHROME) env.CHROME = CHROME;
+  if (sharedChromeWs) env.GATE_CHROME_WS = sharedChromeWs;
   if (LIBRARY && readsLibrary(name)) env.EIDOVERSE_DIR = LIBRARY;   // read-only use; every other suite keeps its empty library
   if (META_BY_NAME.get(name)?.meter === "native") delete env.EIDO_METER_SCALE; else env.EIDO_METER_SCALE = "10";
   const [script, ...args] = file.split(" ");
@@ -313,14 +315,26 @@ async function run(name: string, file: string): Promise<{ code: number | null; s
 const results: Result[] = []; const t0 = performance.now();
 const order = ORDER;
 let stopped = "";
+try {
 for (const name of order) {
   if (!selected(name)) continue;
   const [, file, tail] = SUITES.find(([n]) => n === name)!; const lane = laneOf(name);
   if (stopped) { results.push({ name, lane, status: "skip", why: stopped, ms: 0, rowSkips: [], optional: [], leftovers: 0 }); continue; }
+  const useSharedChrome = lane === "browser" && META_BY_NAME.get(name)?.chrome !== "fresh";
+  let sharedWs: string | null = null;
+  if (useSharedChrome && sharedChrome) {
+    try { sharedWs = await sharedChrome.ensure(name); }
+    catch (e) {
+      const why = (e as Error).message;
+      results.push({ name, lane, status: "fail", why, ms: 0, rowSkips: [], optional: [], leftovers: 0, outSha256: createHash("sha256").update(why).digest("hex") });
+      console.log(`\n== ${name} [${lane}] (${file}) FAIL (${why}) 0.0 s`);
+      continue;
+    }
+  }
   const t = performance.now();
   if (process.env.CI) console.log(`-- start ${name} (${new Date().toISOString()})`);   // a hang between suites names itself (Windows CI 10-19 went silent for 80 min)
   const before = untracked();
-  const r = await run(name, file);
+  const r = await run(name, file, sharedWs);
   const residue = [...untracked()].filter((f) => !before.has(f));
   const set = residue.length ? setAside(ENGINE, residue, path.resolve(ENGINE, spawnSync("git", ["-C", ENGINE, "rev-parse", "--git-path", "gate-residue"], { encoding: "utf8" }).stdout.trim()), `${name}-`) : { dir: "", moved: [], failed: [] };
   const lines = r.lines;
@@ -344,7 +358,14 @@ for (const name of order) {
   // a timed-out suite's last lines are where it stopped: show 40, labelled (CI run 42988218497: server-check at 200 s kept one line)
   if (r.timedOut) console.log(`[gate] ${name} timed out: its last ${Math.max(tail, 40)} lines of output before the kill:`);
   for (const l of lines.slice(-(crashed ? Math.max(tail, 30) : r.timedOut ? Math.max(tail, 40) : tail))) if (!evidence.includes(l) && !rowSkips.includes(l)) console.log(l);
+  if (useSharedChrome && sharedChrome && status !== "pass") {
+    console.log(`[gate] ${name} did not pass (${status}); recycling shared browser`);
+    await sharedChrome.stop();
+  }
   if (lane === "core" && status !== "pass") stopped = `not run: the core lane failed at ${name}`;
+}
+} finally {
+  await sharedChrome?.stop();
 }
 
 // ---- the tally ----

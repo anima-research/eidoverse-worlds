@@ -14,8 +14,7 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratchBench, bootClientPage, mkCheck } from "../harness/harness.ts";
-import { checkPageErrors } from "../harness/gpu-noise.ts";
+import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 import { pageWaiter, tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -26,7 +25,7 @@ process.env.TRUST_NAMES = "1";   // a private test server: a name is the account
 let worldsDir = "";
 const found = (w: string, owner: string) => { const r = Bun.spawnSync(["bun", "tools/world.ts", "found", w, "--owner", owner, "--title", "access panel probe"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
   if (r.exitCode !== 0) throw new Error("founding failed: " + r.stderr.toString()); };
-const { cdp, evalJson, cleanup, die, BASE } = await scratchBench("access-panel", {
+const { cdp, evalJson, boot: bootPage, pageErrors, cleanup, die, BASE } = await scratchBench("access-panel", {
   prepare: (scratch) => { worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true }); found(WORLD, ME); found(AWAY, "carol"); },
 });
 const { check: check0, tally } = mkCheck();
@@ -51,8 +50,7 @@ const click = (sel: string) => evalJson(`(() => { const b = ${P}?.querySelector(
 const boot = async (name: string) => {
   // a fresh person: the page keeps who it was (cookie, stored identity) across a navigation
   await cdp.send("Network.clearBrowserCookies"); await cdp.send("Storage.clearDataForOrigin", { origin: BASE, storageTypes: "all" });
-  const secs = await bootClientPage(cdp, evalJson, `${BASE}/?name=${name}&world=${WORLD}`);
-  if (secs < 4) await die(1, "the page never booted");
+  if (!(await bootPage(`${BASE}/?name=${name}&world=${WORLD}`))) await die(1, "the page never booted");
   return waitFor(`import('/lib/net.js').then((m) => m.replicaActive() && !!m.net.myRights)`, 20000);
 };
 
@@ -156,7 +154,7 @@ try {
   await click(`.ap-hit[data-who="${carol.id}"] button`);
   check("AP6b …a non-owner pressing add anyway is refused by the authority (grantRoles), the words are shown, and nothing is written", await waitFor(`/grantRoles|owner/.test(${P}?.querySelector('.ap-refused')?.textContent ?? '')`, 6000) && Object.keys(wc()).length === n6 && !wc()[`roles:${carol.id}`], await panelText());
 
-  gpuNote = await checkPageErrors(evalJson, check, "no page errors");
+  gpuNote = await pageErrors(check, "no page errors");
   bob.ws.close(); carol.ws.close();
 } catch (e: any) { check("probe ran to the end", false, String(e?.stack ?? e).slice(0, 500)); }
 console.log(`[access-panel-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
