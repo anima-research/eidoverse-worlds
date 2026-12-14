@@ -391,6 +391,16 @@ console.log("a walk that stops at the reader's arrival floor says so (G3-028)");
     logEl.textContent!.includes("— this is where you arrived. Earlier speech isn't shown. —") && !logEl.textContent!.includes("beginning of this world"), logEl.textContent?.slice(0, 160));
 }
 
+console.log("the welcome note promises only history the reader can page back to");
+{
+  // a floored arrival with nothing readable before it (server: chatTotal 0, floored); a reader with no floor in a silent world
+  const notes = async (o: object) => { const { noteHistoryContext, logEl } = await freshChat(); noteHistoryContext(o);
+    return [...logEl.querySelectorAll(".hist-note")].map((n) => n.textContent).join("|"); };
+  const floored = await notes({ total: 0, shown: 0, floored: true }), silent = await notes({ total: 0, shown: 0, floored: false });
+  check("the welcome note says earlier speech isn't shown to a floored arrival, and never says scroll up when nothing is readable",
+    floored === "Earlier speech, from before you arrived, isn't shown." && silent === "", { floored, silent });
+}
+
 console.log("a walk that ended at the present opens again once a trim makes history");
 {
   // the reader scrolls up before anyone has said anything, so the walk's

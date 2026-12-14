@@ -123,15 +123,16 @@ Every message belongs to exactly one plane:
 
 - `snapshot` — the join answer, flat: `{type: "snapshot", dialect, v, requires,
   world: <world id>, name: <directory name>, you, actor, gen, seq, state,
-  physics, names, holds, mine, verbs, chat: {recentChat, chatTotal}, yourSurfaces,
+  physics, names, holds, mine, verbs, chat: {recentChat, chatTotal, floored}, yourSurfaces,
   recording, avatars (roster), yourRights, restore, present[{id, avatar, pose,
   declares?, surfaces, session}], briefing}`. `world` is the world id, as in the log; the
   directory name is `name`; `you` is this connection's id and `actor` the id
   the log knows you by. `state` is the fold at `seq` (each component
   wrapped `{v}` or `{redacted: true}`, as in the digest); `physics` is the
   sim layer's snapshot (what flies, from which launch); `chat` is always
-  `recentChat: []`, since speech is arrival-only, and `chatTotal` the master
-  log's line count for an admin, else 0. `briefing` is `{motd, consent, docs: [{title,
+  `recentChat: []`, since speech is arrival-only, `chatTotal` the master
+  log's line count for an admin, else the says this reader can page back to (those since
+  their arrival), and `floored` whether an arrival floor is in effect (as on `history`). `briefing` is `{motd, consent, docs: [{title,
   url, version}]}` (`consent`: the one-sentence join line on body consent): each `url` is absolute at the server's public origin when
   `HN_NATIVE_ORIGIN` is set to an http(s) one, and otherwise relative to the
   world server's HTTP base (resolve it against that base with a trailing `/`), and
