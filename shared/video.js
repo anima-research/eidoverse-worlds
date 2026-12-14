@@ -43,22 +43,24 @@ export const isAdmittedSource = (id) => typeof id === 'string' && ADMITTED.has(i
 export const admittedSources = () => [...ADMITTED];
 
 const OBSERVED = new Map();
+/** Creates an isolated observation store for one authority connection so multiple readers in one process don't overwrite each other (#370). */
+export const createSourceStates = () => new Map();
 /** Records an observation {state, at}, `at` in epoch ms on this process's clock. */
-export function noteSourceState(id, obs) { if (typeof id === 'string' && obs && SOURCE_STATES.includes(obs.state) && Number.isFinite(obs.at)) OBSERVED.set(id, { state: obs.state, at: obs.at }); }
+export function noteSourceState(id, obs, states = OBSERVED) { if (typeof id === 'string' && obs && SOURCE_STATES.includes(obs.state) && Number.isFinite(obs.at)) states.set(id, { state: obs.state, at: obs.at }); }
 /** Forgets a revoked source: look reads it as never observed. */
-export function forgetSourceState(id) { OBSERVED.delete(id); }
-export const sourceStateOf = (id) => OBSERVED.get(id) ?? null;
-/** Applies a video-state frame: the sources it says are admitted, and their observations. The latest frame is the whole
- *  story: a source it doesn't list is forgotten. Frames carry ages, not timestamps, and each is restamped on this
- *  process's clock. */
-export function applyStateFrame(frame, now = Date.now()) {
-  if (Array.isArray(frame?.admitted)) admitVideoSources(frame.admitted);
+export function forgetSourceState(id, states = OBSERVED) { states.delete(id); }
+export const sourceStateOf = (id, states = OBSERVED) => states.get(id) ?? null;
+/** Applies a video-state frame: the sources it says are admitted (when `admit` is true), and their observations. The
+ *  latest frame is the whole story: a source it doesn't list is forgotten. Frames carry ages, not timestamps, and each
+ *  is restamped on this process's clock. */
+export function applyStateFrame(frame, now = Date.now(), states = OBSERVED, { admit = states === OBSERVED } = {}) {
+  if (admit && Array.isArray(frame?.admitted)) admitVideoSources(frame.admitted);
   const seen = new Set();
-  for (const x of frame?.states ?? []) if (x && typeof x.source === 'string' && SOURCE_STATES.includes(x.state) && Number.isFinite(x.ageMs)) { noteSourceState(x.source, { state: x.state, at: now - x.ageMs }); seen.add(x.source); }
-  for (const id of [...OBSERVED.keys()]) if (!seen.has(id)) OBSERVED.delete(id);
+  for (const x of frame?.states ?? []) if (x && typeof x.source === 'string' && SOURCE_STATES.includes(x.state) && Number.isFinite(x.ageMs)) { noteSourceState(x.source, { state: x.state, at: now - x.ageMs }, states); seen.add(x.source); }
+  for (const id of [...states.keys()]) if (!seen.has(id)) states.delete(id);
 }
 /** Forgets every observation (a world reset or a new connection). */
-export function forgetAllSourceStates() { OBSERVED.clear(); }
+export function forgetAllSourceStates(states = OBSERVED) { states.clear(); }
 
 const num = (v, lo, hi, dflt) => {
   const n = Number(v);

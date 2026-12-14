@@ -14,6 +14,7 @@ import { readBodyMode } from "../shared/bodymode.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
+import { sourceStateOf } from "../shared/video.js";
 import { readOut, openAction } from "../shared/a11y.js";
 import { quoted } from "../shared/text.js";
 import { lightOf } from "../shared/components.js";
@@ -567,7 +568,7 @@ export class AgentSenses {
       if (c.motion?.type) aff.push(`in motion (${c.motion.type})`);
       if (c.particles) aff.push(describeParticles(c.particles));
       { const ents = this.a.st.entities as Record<string, any>;
-        for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now() })) aff.push(line); }
+        for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now(), videoStateOf: (id: string) => sourceStateOf(id, this.a.videoStates) })) aff.push(line); }
       if (c.captions) aff.push(describeCaptions(c.captions));
       if (c.lock) aff.push(`🔒 locked (to lift the lock: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; to change the thing anyway: edit with throughLock: true; both need the right to edit the thing and, in a world with an owner, a rank of at least builder and at least the lock setter's)`);
       if (c.hidden === true) aff.push(`hidden (not drawn; edit {id: "${this.a.handle(e.id)}", set: {"flags.hidden": false}} shows it)`);

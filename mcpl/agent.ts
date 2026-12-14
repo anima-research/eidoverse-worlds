@@ -2,7 +2,7 @@ import { bodyOf } from "../shared/components.js";
 import { CLASSES } from "../shared/protocol/consent.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
 import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt, seatExitPos } from "../shared/sockbody.js";
-import { applyStateFrame } from "../shared/video.js";
+import { createSourceStates, applyStateFrame, forgetAllSourceStates } from "../shared/video.js";
 import { r3 } from "../shared/protocol/round.js";
 import { BodyStateReader, type BodyObservation } from "./body-state.ts";
 import { mentionRegexFor } from "./mention.ts";
@@ -328,6 +328,7 @@ export class WorldAgent {
   /** Fired once when a world close ends this body permanently (not called on explicit agent.close()). */
   onFatalClose: ((info: { code: number | undefined; reason: string; errorCode: string | null; refusal: string | null }) => void) | null = null;
   ownSays = new Map<number, string>();
+  videoStates = createSourceStates();
   surfaceGen: number | null = null;
 
   /** The performance receipt. Sent by the DOOR, never the sidecar: attest is
@@ -437,6 +438,7 @@ export class WorldAgent {
     for (const s of this.senses.emitterNarration.values()) clearTimeout(s.timer);
     this.senses.emitterNarration.clear();
     this.senses.forgetGround();
+    forgetAllSourceStates(this.videoStates);
     for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
     this.ws?.close();
   }
@@ -502,6 +504,7 @@ export class WorldAgent {
         this.joined = false;
         if (this.flight) this.endFlight("link");
         this.briefing = null;
+        forgetAllSourceStates(this.videoStates);
         const code = (ev as { code?: number } | undefined)?.code, why = String((ev as { reason?: string } | undefined)?.reason ?? "");
         const refused = this.joinRefused, errorCode = this.joinRefusedCode;
         this.joinRefused = null; this.joinRefusedCode = null;
@@ -597,6 +600,7 @@ export class WorldAgent {
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;
             if (msg.yourRights) this.flying.acceptEffectiveRights(msg.yourRights, "world");
             this.entities.clear(); this.people.clear(); this.mounts.clear(); this.bodySeats.clear();
+            forgetAllSourceStates(this.videoStates);
             { const h = (msg as any).holds; this.holdsNow = h && typeof h === "object" ? h : {}; }
             this.bodyReader?.forget();
             this.selfBodyGeneration = ++this.bodyGenerationCounter;
@@ -763,7 +767,7 @@ export class WorldAgent {
             this.senses.notePose(msg.id, msg.pose);
             break;
           case "video-state":
-            applyStateFrame(msg as { states?: unknown[] });
+            applyStateFrame(msg as { states?: unknown[] }, Date.now(), this.videoStates);
             break;
           case "clock":
             this.noteServerTime((msg as { t?: unknown }).t);

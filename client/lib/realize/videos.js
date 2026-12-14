@@ -7,7 +7,7 @@ import { worldBusNode } from './sounds.js';
 import { isMineMuted, toggleMineMuted } from '../mediaprefs.js';
 import { registerHandler, registerLive } from '../edit/inspect.js';
 import { flashHint } from '../ui/ui.js';
-import { normalizeVideo, videoGain, applyStateFrame, forgetAllSourceStates, refusalRetry, OFFER_GAP_MS } from '../../../shared/video.js';
+import { normalizeVideo, videoGain, createSourceStates, applyStateFrame, forgetAllSourceStates, refusalRetry, OFFER_GAP_MS } from '../../../shared/video.js';
 
 export const MAX_SCREENS = 4;
 export const STALL_MS = 2_000;
@@ -167,8 +167,9 @@ bus.on('video-error', (m) => {
 bus.on('video-closed', (m) => {
   for (const s of screens.values()) if (s.session && m.session === s.session) { s.session = null; afterRefusal(s, revision.get(s.id), m.code, m.why); }
 });
+const sourceStates = createSourceStates();
 bus.on('video-state', (m) => {
-  applyStateFrame(m);
+  applyStateFrame(m, Date.now(), sourceStates, { admit: true });
   const back = new Set(Array.isArray(m.admitted) ? m.admitted : []);
   for (const s of screens.values()) if (s.waitingSource && back.has(s.video.source) && entities.get(s.id)) {
     s.waitingSource = false; s.attempt = 0;
@@ -225,7 +226,7 @@ bus.on('entity', ({ id, kind }) => {
   if (kind === 'remove' || kind === 'demote') { if (screens.has(id)) { bump(id); takeDown(id); } }
   else if (kind === 'spawn') { const c = bagOf(id); if (c?.video) applyFrom(id, c.video, { fresh: true, why: 'spawn' }); }
 });
-bus.on('world-reset', () => { clearVideos(); forgetAllSourceStates(); });
+bus.on('world-reset', () => { clearVideos(); forgetAllSourceStates(sourceStates); });
 
 registerLive((id) => { const s = screens.get(id); return s ? { videoState: s.why ? `${s.state}: ${s.why}` : s.state } : {}; });
 registerHandler('video', (id, _obj, k, _v, opts) => { if (k !== 'mute' || opts?.live) return false; const m = toggleMineMuted(id); flashHint(m ? '🔇 muted for you (nobody else)' : '🔊 you hear it again', 2500); return true; });

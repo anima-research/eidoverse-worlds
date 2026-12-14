@@ -36,7 +36,7 @@ export function describeLookAt(v, key = 'look-at', nameOf = (id) => id) {
 }
 
 /** Every line a thing's components say, in a fixed order. c: the thing's components. now: ms (a one-shot's age). */
-export function saysOf(c, { nameOf = (id) => id, now = null } = {}) {
+export function saysOf(c, { nameOf = (id) => id, now = null, videoStateOf = sourceStateOf } = {}) {
   if (!isObj(c)) return [];
   const out = [];
   if (isObj(c.story)) out.push(describeStory(c.story, nameOf));
@@ -45,7 +45,7 @@ export function saysOf(c, { nameOf = (id) => id, now = null } = {}) {
   if (isObj(c.material)) out.push(describeMaterial(c.material));
   if (isObj(c.sound)) out.push(describeSound(c.sound, now));
   // judged on this process's wall clock, the observation's own: the world's authority clock (`now`) can run ahead of it
-  if (isObj(c.video)) out.push(describeVideo(c.video, sourceStateOf(c.video.source), Date.now()));
+  if (isObj(c.video)) out.push(describeVideo(c.video, videoStateOf(c.video.source), Date.now()));
   for (const k of Object.keys(c).sort()) if ((k === 'look-at' || k.startsWith('look-at:')) && isObj(c[k])) out.push(describeLookAt(c[k], k, nameOf));
   return out;
 }

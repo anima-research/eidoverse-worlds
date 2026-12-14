@@ -68,6 +68,32 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     check("a blueprint copy's look line names its blueprint once, not copy-of again", line.includes('a copy of "') && !/components:.*copy-of/.test(line));
     ag.entities.delete(rec.id); delete (ag.st.entities as any)[rec.id]; }
   ag.close?.();
+
+  // Two WorldAgents in one process connected to different authorities with the same video source id
+  // must keep their observations isolated (#370).
+  const RealWS = globalThis.WebSocket;
+  class VideoWS { readyState = 1; onopen: any; onclose: any; onmessage: any; onerror: any; send() {} close() {} }
+  (globalThis as any).WebSocket = VideoWS;
+  try {
+    const a: any = new WorldAgent({ url: "ws://auth-a.invalid/ws", name: "viewer-a" });
+    const b: any = new WorldAgent({ url: "ws://auth-b.invalid/ws", name: "viewer-b" });
+    a.connect().catch(() => {}); b.connect().catch(() => {});
+    const screen: any = { id: "stage-1", pos: [2, 0, 0], q: [0, 0, 0, 1], yaw: 0, scale: 1, video: { source: "solstice", description: "stage screen" } };
+    a.entities.set(screen.id, structuredClone(screen)); (a.st.entities as any)[screen.id] = structuredClone(screen);
+    b.entities.set(screen.id, structuredClone(screen)); (b.st.entities as any)[screen.id] = structuredClone(screen);
+    await a.ws.onmessage({ data: JSON.stringify({ type: "video-state", admitted: ["solstice"], states: [{ source: "solstice", state: "live", ageMs: 1000 }] }) });
+    await b.ws.onmessage({ data: JSON.stringify({ type: "video-state", admitted: [], states: [{ source: "solstice", state: "offline", ageMs: 1000 }] }) });
+    const lineA = a.look().split("\n").find((l: string) => l.includes("[stage-1]")) ?? "";
+    const lineB = b.look().split("\n").find((l: string) => l.includes("[stage-1]")) ?? "";
+    a.close();
+    const lineBAfterCloseA = b.look().split("\n").find((l: string) => l.includes("[stage-1]")) ?? "";
+    b.close();
+    check("two WorldAgents in one process keep same-named video source observations isolated in look (#370)",
+      /its source is live/.test(lineA) && /its source is offline/.test(lineB) && /its source is offline/.test(lineBAfterCloseA),
+      { lineA, lineB, lineBAfterCloseA });
+  } finally {
+    (globalThis as any).WebSocket = RealWS;
+  }
 }
 
 // ---- 2. consent-replay (agent consent replay & bodyInbox) ----
