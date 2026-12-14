@@ -74,7 +74,7 @@ export function normalizeSound(data, { clip = false } = {}) {
     loop: data.loop !== false,
     volume: num(data.volume, 0, 1, SOUND_DEFAULTS.volume),
     pitch: num(data.pitch, 0.5, 2, SOUND_DEFAULTS.pitch),
-    near: Math.min(radius, num(data.near, 0.01, SOUND_MAX_RADIUS, SOUND_DEFAULTS.near)),
+    near: Math.min(radius, num(data.near, Number.MIN_VALUE, SOUND_MAX_RADIUS, SOUND_DEFAULTS.near)),
     radius,
     spatial: data.spatial !== false,
   };

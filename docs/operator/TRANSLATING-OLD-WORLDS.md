@@ -18,6 +18,10 @@ authorize translating any world.
    the old log. Both are on this host, so a copy that you hold elsewhere is the real undo. No old-protocol server may
    still be serving the world, because the translation refuses a log that changed since its dry run. A server on this
    protocol may run meanwhile. It doesn't serve the world until the world is translated.
+
+   When rehearsing on a copy, take the copy from a cleanly stopped old server: a live copy's `snapshot.json` lags behind
+   `log.jsonl`, so the snapshot oracle skips the comparison (`WARNING: snapshot.json NOT compared`) and can hide
+   disagreements until the real cutover.
 2. **Dry run** the translation with the command below. The dry run writes no world.
 
        WORLDS_DIR=<dir> bun tools/world.ts translate <world> --dry-run --no-founder-key
