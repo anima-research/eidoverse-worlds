@@ -58,7 +58,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the upload validator checks the whole document", "shared/protocol/authority/scripts.js", "const bad = effectProblem(a.effect);", "const bad = null;", ["P6", "P7", "X6"]],
   ["reserved names say so", "shared/particle_effects.js", "if (RESERVED_EMITTER[k]) return reservedWhy(`${at}.${k}`, RESERVED_EMITTER[k]);", "", ["P7"]],
   ["instance t0 is held", "shared/protocol/componentspec.js", 'reservedFields: ["t0"],', "", ["P7"]],
-  ["an angle param shows degrees", "shared/editschema.js", "...(angleParam(p) ? { deg: true } : {})", "...({})", ["P9"]],
+  ["an angle param shows degrees", "shared/editschema.js", "...(angleParam(p) ? { deg: true, ", "...(false ? { deg: true, ", ["P9"]],
   ["an Essential's former address still reads as it", "shared/particle_effects.js", "...Object.entries(ESSENTIAL_FORMER_ADDRESSES)", "...[]", ["P10"]],
   ["not emitting: the living finish, none born", "shared/particlesim.js", "if (!sim.emitting) { active[i] = 0; continue; }", "", ["G7"]],
   ["the seed seeds each particle", "shared/particlesim.js", "pseed[i] = (base + 1 + i + Math.imul(sim.cycle, n)) >>> 0;", "pseed[i] = (1 + i + Math.imul(sim.cycle, n)) >>> 0;", ["G8"]],
