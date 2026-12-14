@@ -1,5 +1,11 @@
 export const SWIM_CLIPS = ['swim', 'tread'];
 
+/** True when a water-volume locomotion overlays procedural swimPose() instead of a swim clip or override. */
+export function usesSwimPose(locomotion, clip, { limp = false, override = false, onceAnim = false } = {}) {
+  return locomotion?.medium === 'water' && locomotion?.body !== 'submarine'
+    && !SWIM_CLIPS.includes(clip) && !limp && !override && !onceAnim;
+}
+
 /** [bone, x, y, z] Euler radians (order 'YZX') for each bone the stroke moves, at stroke mix `m` (0 tread,
  *  1 swim — the browser eases between them) and time `t` seconds. Never the head: the camera pitch owns it. */
 export function swimTargets(m, t) {
