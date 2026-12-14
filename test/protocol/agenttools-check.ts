@@ -287,6 +287,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
       ["measure reads rot [0, 90, 0]°", / rot \[0, 90, 0\]°/.test(m), m.slice(0, 300)],
       ["inspect reads pos.yaw = 90° and rot.y = 90°", /pos\.yaw = 90°/.test(ins) && /rot\.y = 90°/.test(ins), ins.split("\n").filter((l) => /yaw|rot\.y/.test(l))],
       ["inspect json's pos.yaw is 90", Math.abs(jsYaw - 90) < 1e-6, jsYaw],
+      ["create's rot_rad [0, π/2, 0] is the q its rot [0, 90, 0] makes (radians by name are radians)", (() => { const r = (atToWire({ rot_rad: [0, Math.PI / 2, 0] }) as any).at?.q, d = (atToWire({ rot: [0, 90, 0] }) as any).at?.q; return Array.isArray(r) && Array.isArray(d) && r.every((n: number, i: number) => Math.abs(n - d[i]) < 1e-12); })(), [(atToWire({ rot_rad: [0, Math.PI / 2, 0] }) as any).at?.q]],
       ["create's rot [30, 45, 60] is the q edit's rot.x/y/z 30/45/60 make (one order)", Array.isArray(viaCreate) && Array.isArray(viaEdit) && viaCreate.every((n: number, i: number) => Math.abs(n - viaEdit[i]) < 1e-9), [viaCreate, viaEdit]],
     ];
     for (const [what, pass, show] of rows) ok(!!tid && pass, `AT13 a quarter turn in degrees: ${what}`, show);

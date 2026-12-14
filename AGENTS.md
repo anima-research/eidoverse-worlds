@@ -387,12 +387,12 @@ angles are typed in degrees. A child's transform is LOCAL to its parent.
 **Every tool of its own takes and gives angles in degrees**, as the Inspector does. The wire and the log keep radians
 and `q` (PROTOCOL §9). `create` takes `at: {pos, rot: [x, y, z]}`. The rotation is in degrees about X, Y and Z, in the
 same order as `edit`'s `rot.x/y/z`. A heading alone is `rot: [0, 90, 0]`. At 0 a thing faces +Z, and at 90 it faces +X.
-`edit` takes `90`, `"90°"` or `"+=15"`. `inspect` shows degrees to two decimal places, and its `json: true` does too.
+`edit` takes `90`, `"90°"` or `"+=15"`. `inspect` shows degrees to two decimal places, and its `json: true` gives degrees too.
 `measure` gives a placed thing's rotation as `rot [x, y, z]°`. In `body_state`, `root.yaw` is in degrees, from −180 to
 180. The `pitch` of `screenshot` is in degrees as well. To give radians, name them: `at.rot_rad`, a typed value such as
 `"1.5708rad"`, or a quaternion `q`. A tool never guesses the unit from the size of a number. So `create` refuses the old
 `at: {pos, yaw}` and names `rot` and `rot_rad` instead. It also refuses a typed value with other text after the number.
-`act` is the raw wire, and it takes radians. Component values are radians too, in `create`'s `components` and in
+`act` is the raw wire, and it takes radians. `world_history` shows the log as written, in `q` and radians. Component values are radians too, in `create`'s `components` and in
 `edit`'s `comp.<type>`. The exception is a name that says degrees, such as `turn {deg}`. Changed in December 2026:
 `create`'s `at.yaw` in radians became `at.rot` in degrees. `body_state`'s `root.yaw` changed from radians to degrees.
 **The world itself is `@world`**: `inspect {id: "@world"}` shows its Sky,

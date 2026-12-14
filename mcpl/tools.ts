@@ -18,6 +18,7 @@ const readWhy = (e: unknown, what: string) => (e as Error)?.name === "TimeoutErr
 import { CONTACT_POINTS, canonicalPoint } from "../shared/contact.js";
 import { inspectSchema, editOps, describeSchema, faceSchema } from "../shared/editschema.js";
 import { qFromEuler, rotOrderOf, rotDegOf, R2D } from "../shared/euler.js";
+import { qFromYaw } from "../shared/rot.js";
 import * as OP from "../shared/requests.js";
 import { REDACTED } from "../shared/protocol/fold.js";
 import { childrenOf, kindHint } from "../shared/hierarchy.js";
@@ -1106,7 +1107,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const L: string[] = [];
       const s = g.bbox.size;
       L.push(`${a.id ? `[${ag.refName(String(d.id))}] ${d.model ?? ""}` : d.model ?? a.lib} — ${s[0]}×${s[1]}×${s[2]}m, ${g.tris} tris${g.sampled ? " (sampled)" : ""}`);
-      if (a.id) L.push(`placed at (${d.pos.map((n: number) => n.toFixed(2)).join(", ")})${d.parent ? ` in ${d.parent.to}'s frame` : ""} rot [${rotDegOf(Array.isArray(d.q) && d.q.length === 4 ? d.q : [0, Math.sin((d.yaw ?? 0) / 2), 0, Math.cos((d.yaw ?? 0) / 2)]).map((n: number) => +n.toFixed(2)).join(", ")}]°${d.scale !== 1 ? ` scale ${d.scale}` : ""}${d.parent ? ` — mounted on ${d.parent.to}` : ""}`);
+      if (a.id) L.push(`placed at (${d.pos.map((n: number) => n.toFixed(2)).join(", ")})${d.parent ? ` in ${d.parent.to}'s frame` : ""} rot [${rotDegOf(Array.isArray(d.q) && d.q.length === 4 ? d.q : qFromYaw(d.yaw ?? 0)).map((n: number) => +n.toFixed(2)).join(", ")}]°${d.scale !== 1 ? ` scale ${d.scale}` : ""}${d.parent ? ` — mounted on ${d.parent.to}` : ""}`);
       if (g.topSurfaces?.length) {
         L.push(`flat zones (local frame, biggest first) — a center is a socket pos verbatim:`);
         for (const f of g.topSurfaces.slice(0, 5)) {
