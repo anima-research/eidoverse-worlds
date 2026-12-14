@@ -824,7 +824,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
     .map((a) => {
       const plan = a.unmet ? planNeeds(ent, id, a.name) : null;
       const needsWhy = plan?.choice && !plan.choice.options.length ? plan.choice.prompt : null;
-      const noSource = a.name === 'Video' && !admittedSources().length ? 'this server admits no video sources yet: its operator lists them in VIDEO_SOURCES' : null;
+      const noSource = a.name === 'Video' && !admittedSources(live.videoStates).length ? 'this server admits no video sources yet: its operator lists them in VIDEO_SOURCES' : null;
       const blocked = needsWhy ?? WIRE_BLOCKED[a.name]?.(have, ent) ?? noSource;
       return { ...a, blocked, ...(plan?.brings ? { brings: plan.brings } : {}), ...(plan?.choice?.options.length ? { asks: plan.choice.need } : a.name === 'Video' && !noSource ? { asks: 'source' } : {}) };
     });
@@ -897,12 +897,12 @@ export function planNeeds(ent, id, name, value) {
  *  call = one undo step on every surface). `value` is the part name for a
  *  part motion, the type name for an Annotation, or a need's choice. Returns
  *  { ops, errors, choice? } — a `choice` sends nothing and asks. */
-export function addOps(ent, id, name, value) {
+export function addOps(ent, id, name, value, live = {}) {
   ent = recordOf(ent, id);
   if (readsDraft(name)) { if (ent?.[name] != null) return { ops: [], errors: [`${id} already has ${name}`] }; return { ops: [OP.set(id, name, draftsRead().find((d) => d.name === name).blank)], errors: [] }; }
   const np = planNeeds(ent, id, name, value);
   if (np.choice) return { ops: [], errors: np.choice.options.length ? [] : [np.choice.prompt], choice: np.choice };
-  const own = addOwnOps(ent, id, name, np.ops.length ? undefined : value);
+  const own = addOwnOps(ent, id, name, np.ops.length ? undefined : value, live);
   if (own.errors.length || own.choice) return own;
   return { ops: [...np.ops, ...own.ops], errors: [], ...(np.brings ? { brings: np.brings } : {}) };
 }
@@ -916,7 +916,7 @@ export function mediaWrite(type, data) {
   return { ok: true, value: type === 'picture' ? n.picture : type === 'video' ? n.video : n.sound, notes: n.notes };
 }
 
-function addOwnOps(ent, id, name, value) {
+function addOwnOps(ent, id, name, value, live = {}) {
   const c = recordComponents(ent);
   const motion = { Pendulum: { type: 'pendulum', amp: 0.26 }, Spin: { type: 'spin', degPerSec: 36 }, Orbit: { type: 'orbit', radius: 1, degPerSec: 12 }, Oscillate: { type: 'oscillate', amp: 0.3, period: 4 }, Path: { type: 'path', points: pathPoints(ent), speed: 1 } };
   if (motion[name]) {
@@ -963,7 +963,7 @@ function addOwnOps(ent, id, name, value) {
   if (name === 'Video') {
     if (c.video != null) return { ops: [], errors: [`${id} already has a video`] };
     const bag = typeof value === 'string' ? { source: value.trim() } : isBag(value) ? value : null;
-    if (!bag) { const ids = admittedSources();
+    if (!bag) { const ids = admittedSources(live.videoStates);
       if (!ids.length) return { ops: [], errors: ['this server admits no video sources yet: its operator lists them in VIDEO_SOURCES'] };
       return { ops: [], errors: [], choice: { component: 'Video', need: 'source', prompt: 'Which stream should it show?', options: ids.map((v) => ({ v, label: v })) } }; }
     const m = mediaWrite('video', bag); if (!m.ok) return { ops: [], errors: [m.why] };
@@ -1133,7 +1133,7 @@ export function editOps(ent, id, edits, live = {}) {
     const dot = key.indexOf('.'); const group = key.slice(0, dot); const k = key.slice(dot + 1);
     if (group === 'remove' && k === 'sockets') { ops.push(...socks.map((x) => OP.remove(x.id))); return; }
     if (group === 'add' || group === 'remove') {
-      const r = group === 'add' ? addOps(ent, id, k, raw) : removeOps(ent, id, k, raw);
+      const r = group === 'add' ? addOps(ent, id, k, raw, live) : removeOps(ent, id, k, raw);
       errors.push(...r.errors); ops.push(...r.ops);
       if (r.choice) asks.push({ kind: 'choice', ...r.choice, key });
       if (r.confirm) asks.push({ kind: 'confirm', ...r.confirm, comp: r.confirm.key, key });
@@ -1360,7 +1360,7 @@ export function editOps(ent, id, edits, live = {}) {
       case 'comp': {
         if (k === '+') { const type = String(raw ?? '').trim(); if (!type) break;
           const rec = Object.keys(RECORDS).find((n) => n.toLowerCase() === type.toLowerCase().replace(/[-_ ]/g, ''));
-          if (rec && !RECORDS[rec].world && !RECORDS[rec].readOnly) { const r = addOps(ent, id, rec); errors.push(...r.errors); ops.push(...r.ops); if (r.choice) asks.push({ kind: 'choice', ...r.choice, key: `add.${rec}` }); break; }
+          if (rec && !RECORDS[rec].world && !RECORDS[rec].readOnly) { const r = addOps(ent, id, rec, undefined, live); errors.push(...r.errors); ops.push(...r.ops); if (r.choice) asks.push({ kind: 'choice', ...r.choice, key: `add.${rec}` }); break; }
           if (!/^([a-z0-9.-]+\/)?[a-z][a-z0-9-]*$/.test(type)) { errors.push(`comp.+: '${type}' isn't a component name (lowercase a–z, 0–9 and '-'; one of your own carries a namespace, e.g. 'example.org/${type.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}'); Add Component's names are ${Object.keys(RECORDS).filter((n) => !RECORDS[n].world).join(', ')}`); break; }
           if (c[type] != null) { errors.push(`${id} already has ${type}`); break; } comps.set(type, {}); break; }
         if (raw == null || raw === '') { comps.set(k, null); break; }

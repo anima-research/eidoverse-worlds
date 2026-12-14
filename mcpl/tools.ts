@@ -1144,7 +1144,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const rec = ag.foldRecord(id) as any;
       if (!rec) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
       const world = foldWorld(ag);
-      const schema = inspectSchema(rec, id, { world, box: rec.model ? await ag.modelBox(String(rec.model)) : null });
+      const schema = inspectSchema(rec, id, { world, box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });
       if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
       const kids = childrenOf(world, id);
       const drawn = ag.drawnModelOf(id); const head = `[${ag.handle(id)}] ${drawn ? modelWord(drawn) : kindHint(rec)}${rec?.label ? ` "${rec.label}"` : ""} — id ${id} (minted, never renamed: its label is its name)`
@@ -1171,7 +1171,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const base = ag.componentsOf(wireId);
       const { ops, errors, asks } = id === WORLD_ID
         ? { ...worldEditOps(ag.worldFold(), (a.set ?? {}) as Record<string, unknown>, { now: Date.now() }), asks: undefined }
-        : editOps(rec, id, (a.set ?? {}) as Record<string, unknown>, { world: foldWorld(ag), objects: (ag.requires ?? []).includes(OBJECT_ROOTS), box: rec.model ? await ag.modelBox(String(rec.model)) : null });
+        : editOps(rec, id, (a.set ?? {}) as Record<string, unknown>, { world: foldWorld(ag), objects: (ag.requires ?? []).includes(OBJECT_ROOTS), box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });
       const L: string[] = [];
       for (const e of errors) L.push(`refused: ${e}`);
       for (const q of (asks ?? []) as any[]) if (q.kind === 'confirm' || q.options.length) L.push(q.kind === 'choice'

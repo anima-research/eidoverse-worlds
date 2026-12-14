@@ -79,18 +79,32 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     const b: any = new WorldAgent({ url: "ws://auth-b.invalid/ws", name: "viewer-b" });
     a.connect().catch(() => {}); b.connect().catch(() => {});
     const screen: any = { id: "stage-1", pos: [2, 0, 0], q: [0, 0, 0, 1], yaw: 0, scale: 1, video: { source: "solstice", description: "stage screen" } };
-    a.entities.set(screen.id, structuredClone(screen)); (a.st.entities as any)[screen.id] = structuredClone(screen);
-    b.entities.set(screen.id, structuredClone(screen)); (b.st.entities as any)[screen.id] = structuredClone(screen);
+    const bare: any = { id: "bare-1", pos: [3, 0, 0], q: [0, 0, 0, 1], yaw: 0, scale: 1 };
+    for (const x of [a, b]) {
+      x.entities.set(screen.id, structuredClone(screen)); (x.st.entities as any)[screen.id] = structuredClone(screen);
+      x.entities.set(bare.id, structuredClone(bare)); (x.st.entities as any)[bare.id] = structuredClone(bare);
+      x.request = async () => ({ ok: false });
+    }
     await a.ws.onmessage({ data: JSON.stringify({ type: "video-state", admitted: ["solstice"], states: [{ source: "solstice", state: "live", ageMs: 1000 }] }) });
     await b.ws.onmessage({ data: JSON.stringify({ type: "video-state", admitted: [], states: [{ source: "solstice", state: "offline", ageMs: 1000 }] }) });
     const lineA = a.look().split("\n").find((l: string) => l.includes("[stage-1]")) ?? "";
     const lineB = b.look().split("\n").find((l: string) => l.includes("[stage-1]")) ?? "";
+    const inspA = JSON.parse((await handleTool({ agent: a } as any, "inspect", { id: "bare-1", json: true })).content[0].text);
+    const inspB = JSON.parse((await handleTool({ agent: b } as any, "inspect", { id: "bare-1", json: true })).content[0].text);
+    const addA = (await handleTool({ agent: a } as any, "edit", { id: "bare-1", set: { "add.Video": null } })).content[0].text;
+    const addB = (await handleTool({ agent: b } as any, "edit", { id: "bare-1", set: { "add.Video": null } })).content[0].text;
+    const vidAddA = inspA.sections?.add?.find((x: any) => x.name === "Video");
+    const vidAddB = inspB.sections?.add?.find((x: any) => x.name === "Video");
     a.close();
     const lineBAfterCloseA = b.look().split("\n").find((l: string) => l.includes("[stage-1]")) ?? "";
     b.close();
     check("two WorldAgents in one process keep same-named video source observations isolated in look (#370)",
       /its source is live/.test(lineA) && /its source is offline/.test(lineB) && /its source is offline/.test(lineBAfterCloseA),
       { lineA, lineB, lineBAfterCloseA });
+    check("each WorldAgent learns its own authority's admitted video sources for inspect and edit (#370)",
+      vidAddA?.blocked == null && vidAddA?.asks === "source" && /admits no video sources/.test(vidAddB?.blocked ?? "")
+      && /"add\.Video": "solstice"/.test(addA) && /admits no video sources/.test(addB),
+      { vidAddA, vidAddB, addA, addB });
   } finally {
     (globalThis as any).WebSocket = RealWS;
   }

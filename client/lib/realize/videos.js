@@ -169,7 +169,7 @@ bus.on('video-closed', (m) => {
 });
 const sourceStates = createSourceStates();
 bus.on('video-state', (m) => {
-  applyStateFrame(m, Date.now(), sourceStates, { admit: true });
+  applyStateFrame(m, Date.now(), sourceStates);
   const back = new Set(Array.isArray(m.admitted) ? m.admitted : []);
   for (const s of screens.values()) if (s.waitingSource && back.has(s.video.source) && entities.get(s.id)) {
     s.waitingSource = false; s.attempt = 0;
@@ -228,5 +228,5 @@ bus.on('entity', ({ id, kind }) => {
 });
 bus.on('world-reset', () => { clearVideos(); forgetAllSourceStates(sourceStates); });
 
-registerLive((id) => { const s = screens.get(id); return s ? { videoState: s.why ? `${s.state}: ${s.why}` : s.state } : {}; });
+registerLive((id) => { const s = screens.get(id); return { videoStates: sourceStates, ...(s ? { videoState: s.why ? `${s.state}: ${s.why}` : s.state } : {}) }; });
 registerHandler('video', (id, _obj, k, _v, opts) => { if (k !== 'mute' || opts?.live) return false; const m = toggleMineMuted(id); flashHint(m ? '🔇 muted for you (nobody else)' : '🔊 you hear it again', 2500); return true; });

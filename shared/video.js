@@ -32,35 +32,40 @@ export const refusalRetry = (code) => (typeof code === 'string' && Object.hasOwn
 export const SOURCE_STATE_FRESH_MS = 30_000;
 
 let ADMITTED = new Set();
+const OBSERVED = new Map();
+const DEFAULT_STATES = {
+  get observed() { return OBSERVED; },
+  get admitted() { return ADMITTED; },
+  set admitted(s) { ADMITTED = s; },
+};
+/** Creates an isolated per-connection video store ({ observed, admitted }) so multiple readers in one process don't overwrite each other (#370). */
+export const createSourceStates = () => ({ observed: new Map(), admitted: new Set() });
 /** Replaces the admitted source ids (none until it's called); ids that don't fit VIDEO_SOURCE_ID come back in `dropped`. */
-export function admitVideoSources(ids) {
+export function admitVideoSources(ids, states = DEFAULT_STATES) {
   const list = [...(ids ?? [])];
   const ok = list.filter((x) => typeof x === 'string' && VIDEO_SOURCE_ID.test(x));
-  ADMITTED = new Set(ok);
-  return { admitted: [...ADMITTED], dropped: list.filter((x) => !ok.includes(x)) };
+  states.admitted = new Set(ok);
+  return { admitted: [...states.admitted], dropped: list.filter((x) => !ok.includes(x)) };
 }
 export const isAdmittedSource = (id) => typeof id === 'string' && ADMITTED.has(id);
-export const admittedSources = () => [...ADMITTED];
+export const admittedSources = (states = DEFAULT_STATES) => [...states.admitted];
 
-const OBSERVED = new Map();
-/** Creates an isolated observation store for one authority connection so multiple readers in one process don't overwrite each other (#370). */
-export const createSourceStates = () => new Map();
 /** Records an observation {state, at}, `at` in epoch ms on this process's clock. */
-export function noteSourceState(id, obs, states = OBSERVED) { if (typeof id === 'string' && obs && SOURCE_STATES.includes(obs.state) && Number.isFinite(obs.at)) states.set(id, { state: obs.state, at: obs.at }); }
+export function noteSourceState(id, obs, states = DEFAULT_STATES) { if (typeof id === 'string' && obs && SOURCE_STATES.includes(obs.state) && Number.isFinite(obs.at)) states.observed.set(id, { state: obs.state, at: obs.at }); }
 /** Forgets a revoked source: look reads it as never observed. */
-export function forgetSourceState(id, states = OBSERVED) { states.delete(id); }
-export const sourceStateOf = (id, states = OBSERVED) => states.get(id) ?? null;
-/** Applies a video-state frame: the sources it says are admitted (when `admit` is true), and their observations. The
- *  latest frame is the whole story: a source it doesn't list is forgotten. Frames carry ages, not timestamps, and each
- *  is restamped on this process's clock. */
-export function applyStateFrame(frame, now = Date.now(), states = OBSERVED, { admit = states === OBSERVED } = {}) {
-  if (admit && Array.isArray(frame?.admitted)) admitVideoSources(frame.admitted);
+export function forgetSourceState(id, states = DEFAULT_STATES) { states.observed.delete(id); }
+export const sourceStateOf = (id, states = DEFAULT_STATES) => states.observed.get(id) ?? null;
+/** Applies a video-state frame: the sources it says are admitted, and their observations. The latest frame is the whole
+ *  story: a source it doesn't list is forgotten. Frames carry ages, not timestamps, and each is restamped on this
+ *  process's clock. */
+export function applyStateFrame(frame, now = Date.now(), states = DEFAULT_STATES) {
+  if (Array.isArray(frame?.admitted)) admitVideoSources(frame.admitted, states);
   const seen = new Set();
   for (const x of frame?.states ?? []) if (x && typeof x.source === 'string' && SOURCE_STATES.includes(x.state) && Number.isFinite(x.ageMs)) { noteSourceState(x.source, { state: x.state, at: now - x.ageMs }, states); seen.add(x.source); }
-  for (const id of [...states.keys()]) if (!seen.has(id)) states.delete(id);
+  for (const id of [...states.observed.keys()]) if (!seen.has(id)) states.observed.delete(id);
 }
-/** Forgets every observation (a world reset or a new connection). */
-export function forgetAllSourceStates(states = OBSERVED) { states.clear(); }
+/** Forgets every observation and admitted source (a world reset or a new connection). */
+export function forgetAllSourceStates(states = DEFAULT_STATES) { states.observed.clear(); states.admitted.clear(); }
 
 const num = (v, lo, hi, dflt) => {
   const n = Number(v);
