@@ -94,7 +94,7 @@ const FIELDS = {
   rotation: ['angle', 'velocity'], size: ['base', 'random', 'curve'], color: ['base', 'alpha', 'ramp', 'initial', 'hue'],
   drift: ['amount', 'rate'], swirl: ['radius', 'rate'], converge: ['amount'], flicker: ['amount', 'rate'],
   collision: ['mode', 'bounce', 'friction'],
-  render: ['texture', 'blend', 'flipbook', 'mode', 'stretch'],
+  render: ['texture', 'blend', 'flipbook', 'mode', 'stretch', 'sort'],
 };
 /** Objects inside a module, read and checked like a module's own fields (a param can't bind inside one: paths are module.field). */
 const NESTED = { render: { flipbook: ['h', 'v', 'speed', 'offset', 'loop'], stretch: ['length', 'velocity', 'max'] } };
@@ -104,7 +104,9 @@ export const COLLISION_MODES = ['rigid', 'hide'];
 /** Unity's simulationSpace (Local | World; Godot's local_coords): where an emitter's particles live once born. */
 export const SPACES = ['local', 'world'];
 export const SUB_ON = ['collision', 'birth', 'death'];   // Unity's Sub Emitters types (Godot: at_collision, at_start, at_end)
-export const RENDER_MODES = ['billboard', 'stretched'];
+export const RENDER_MODES = ['billboard', 'stretched', 'horizontal', 'vertical'];   // Unity's Billboard, Stretched, Horizontal and Vertical Billboard
+/** render.sort: Godot's draw_order index (its default), and Unity's By Distance, Oldest in Front, Youngest in Front. */
+export const SORTS = ['index', 'distance', 'oldest', 'youngest'];
 export const BLENDS = ['add', 'alpha'];
 export const SHAPES = ['point', 'sphere', 'sphere-surface', 'box', 'ring'];
 const DOC_FIELDS = ['kind', 'v', 'name', 'reads', 'emitters', 'params'];
@@ -230,6 +232,7 @@ function checkEmitter(e, at, fix = null) {
       const y = rangeIn(f, 'speed', -L.animSpeed, L.animSpeed, 'render.flipbook.speed') ?? rangeIn(f, 'offset', 0, 1, 'render.flipbook.offset'); if (y) return y;
       if (f.loop !== undefined && typeof f.loop !== 'boolean') return `${at}.render.flipbook.loop is true or false`; }
     if (r.mode !== undefined && !RENDER_MODES.includes(r.mode)) return `${at}.render.mode is ${RENDER_MODES.join(' | ')}`;
+    if (r.sort !== undefined && !SORTS.includes(r.sort)) return `${at}.render.sort is ${SORTS.join(' | ')}`;
     if (r.stretch !== undefined) { const t = r.stretch;
       if (r.mode !== 'stretched') return `${at}.render.stretch only applies with render.mode "stretched"`;
       const x = between(t, 'length', [0, L.stretch], 'render.stretch.length') ?? between(t, 'velocity', [0, L.stretchVelocity], 'render.stretch.velocity') ?? between(t, 'max', [0, L.stretch], 'render.stretch.max'); if (x) return x; } }
@@ -339,6 +342,7 @@ function dropUnknownValues(o, at, skipped) {
   if (isObj(o.shape) && o.shape.type !== undefined && !SHAPES.includes(o.shape.type)) { drop('shape', o.shape.type); delete o.shape; }
   if (isObj(o.collision) && o.collision.mode !== undefined && !COLLISION_MODES.includes(o.collision.mode)) { drop('collision', o.collision.mode); delete o.collision; }
   if (isObj(o.render) && o.render.blend !== undefined && !BLENDS.includes(o.render.blend)) { drop('render.blend', o.render.blend); delete o.render.blend; }
+  if (isObj(o.render) && o.render.sort !== undefined && !SORTS.includes(o.render.sort)) { drop('render.sort', o.render.sort); delete o.render.sort; }
   if (isObj(o.render) && o.render.mode !== undefined && !RENDER_MODES.includes(o.render.mode)) { drop('render.mode', o.render.mode); delete o.render.mode; delete o.render.stretch; }
   if (Array.isArray(o.sub)) {
     o.sub = o.sub.filter((x, j) => { const on = isObj(x) ? x.on ?? 'collision' : null;
@@ -436,7 +440,7 @@ export function resolveEmitter(e) {
     converge: e.converge ? { amount: e.converge.amount } : null,
     flicker: e.flicker ? { amount: e.flicker.amount, rate: e.flicker.rate ?? 7 } : null,
     render: { texture: rd.texture ?? null, blend: rd.blend ?? 'alpha', flipbook: { h: fb.h ?? 1, v: fb.v ?? 1, speed: range(fb.speed, [0, 0]), offset: range(fb.offset, [0, 0]), loop: fb.loop !== false },
-      mode: rd.mode ?? 'billboard', stretch: { length: rd.stretch?.length ?? 1, velocity: rd.stretch?.velocity ?? 0, max: rd.stretch?.max ?? 8 } },
+      mode: rd.mode ?? 'billboard', sort: rd.sort ?? 'index', stretch: { length: rd.stretch?.length ?? 1, velocity: rd.stretch?.velocity ?? 0, max: rd.stretch?.max ?? 8 } },
     collision: e.collision ? { mode: e.collision.mode ?? 'rigid', bounce: e.collision.bounce ?? 0, friction: e.collision.friction ?? 0 } : null,
     sub: (e.sub ?? []).map((x) => ({ emitter: x.emitter, on: x.on ?? 'collision', amount: x.amount ?? 1 })),
     driven: false,   // another emitter's sub-emitter target (resolveParticles sets it): born only from its source

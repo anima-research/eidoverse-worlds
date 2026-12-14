@@ -136,6 +136,44 @@ export function stretchOf(vx, vy, vz, right, up, st, out = [0, 1]) {
 }
 
 /**
+ * A quad's two axes in the WORLD for render.mode (out: right, up; the quad spans size × each): billboard and stretched face
+ * the camera (its right and up); horizontal (Unity's Horizontal Billboard) lies flat on the world's floor plane, its normal
+ * world up; vertical (Unity's Vertical Billboard) stands on world up and turns about it to face the camera, so a head's
+ * roll never tips it. camRight, camUp: the camera's, unit, world.
+ */
+export function quadAxes(mode, camRight, camUp, right = [1, 0, 0], up = [0, 1, 0]) {
+  if (mode === 'horizontal') { right[0] = 1; right[1] = 0; right[2] = 0; up[0] = 0; up[1] = 0; up[2] = -1; return [right, up]; }
+  if (mode === 'vertical') {
+    const bx = camRight[1] * camUp[2] - camRight[2] * camUp[1], bz = camRight[0] * camUp[1] - camRight[1] * camUp[0];   // the camera's back, flat
+    let rx = bz, rz = -bx, l = Math.hypot(rx, rz);   // world up × back
+    if (l < 1e-6) { rx = camRight[0]; rz = camRight[2]; l = Math.hypot(rx, rz) || 1; }   // looking straight down: its right, flat
+    right[0] = rx / l; right[1] = 0; right[2] = rz / l; up[0] = 0; up[1] = 1; up[2] = 0; return [right, up];
+  }
+  right[0] = camRight[0]; right[1] = camRight[1]; right[2] = camRight[2]; up[0] = camUp[0]; up[1] = camUp[1]; up[2] = camUp[2];
+  return [right, up];
+}
+
+/**
+ * The order to draw a sim's living particles in (render.sort), into `order` (a Uint32Array of n); returns how many.
+ * index: slot order (Godot's draw_order default); distance (Unity's By Distance): farthest first, by the squared distance
+ * |p − camPos|² in the WORLD (m: the emitter's world matrix, 16, column-major), never camera-space depth, so turning a
+ * head (VR) never reorders them; oldest (Unity's Oldest in Front): the oldest drawn last, over the rest; youngest: the
+ * youngest last. Only an alpha blend shows the difference.
+ */
+export function drawOrder(sim, sort, m, camPos, order, keys = new Float32Array(sim.amount)) {
+  let k = 0; for (let i = 0; i < sim.amount; i++) if (sim.alive[i]) order[k++] = i;
+  if (sort === 'index' || k < 2) return k;
+  const P = sim.pos;
+  for (let j = 0; j < k; j++) { const i = order[j];
+    if (sort === 'distance') { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+      const dx = m[0] * x + m[4] * y + m[8] * z + m[12] - camPos[0], dy = m[1] * x + m[5] * y + m[9] * z + m[13] - camPos[1], dz = m[2] * x + m[6] * y + m[10] * z + m[14] - camPos[2];
+      keys[i] = -(dx * dx + dy * dy + dz * dz); }
+    else keys[i] = sort === 'oldest' ? sim.age[i] : -sim.age[i]; }
+  order.subarray(0, k).sort((a, b) => keys[a] - keys[b] || a - b);
+  return k;
+}
+
+/**
  * One emitter's simulation. `em` is a RESOLVED emitter (shared/particle_effects.js resolveEmitter). Returns the sim:
  * step(dt) advances it, and these arrays hold what to draw (index i < amount): alive[i], pos[3i..], size[i], angle[i]
  * (rad), color[4i..] (rgba; rgb may exceed 1 for additive), frame[i] (flipbook frame, a float). setEmitting(on) stops or
@@ -164,7 +202,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   const startCol = em.color.initialRamp ? new Float64Array(n * 4) : null;
   const outR = new Float32Array(n), outG = new Float32Array(n), outB = new Float32Array(n), outA = new Float32Array(n), outSz = new Float32Array(n), outTv = new Float32Array(n);
   const sim = { amount: n, alive: new Uint8Array(n), pos: new Float32Array(n * 3), size: new Float32Array(n), angle: new Float32Array(n),
-    color: new Float32Array(n * 4), frame: new Float32Array(n), vel: new Float32Array(n * 3), clock: 0, emitting: true,
+    color: new Float32Array(n * 4), frame: new Float32Array(n), vel: new Float32Array(n * 3), age: new Float32Array(n), clock: 0, emitting: true,
     active: false, time: 0, cycle: 0, started: false, finished: false,
     ratio: 1, dropped: 0, driven: false };   // ratio: the share born (quality); dropped: emits a full pool refused; driven: drive()
   const S = em.spawn, V = em.velocity, F = em.forces, R = em.rotation, Z = em.size, C = em.color, SH = em.shape, FB = em.render.flipbook;
@@ -380,6 +418,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       sim.size[i] = outSz[i] < MIN_SIZE ? MIN_SIZE : outSz[i];
       sim.angle[i] = c0[i];
       sim.frame[i] = c2[i];
+      sim.age[i] = ptime[i];
     }
   }
 
