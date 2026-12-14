@@ -4,7 +4,7 @@ import { directoryFor, foldName, isMinted, accountTag, nameTagKey, ACCOUNT_SHAPE
 import { modLogAt } from "../../server/custody.ts";
 import { isWorldDir } from "../../server/livehost.ts";
 import { readLog, fold, acceptedEntries } from "../../shared/protocol/fold.js";
-import { WORLD_NAME_RE } from "../../shared/worldname.js";
+import { WORLD_CLI_RE } from "../../shared/worldname.js";
 
 const WELL_FORMED = /^(human:[a-z0-9_-]+:|agent:token:|aid1:\S+:|local:)\S+$/i;
 type Out = { ok: true; id: string; name: string; account: string; logged: string | null; warn?: string } | { ok: false; refused: string };
@@ -22,7 +22,7 @@ function ownIn(dir: string): Set<string> {
 
 export function bindIdentity(worldsDir: string, world: string, who: string, account: string, { by = "the host's operator" }: { by?: string } = {}): Out {
   const no = (refused: string): Out => ({ ok: false, refused });
-  if (!WORLD_NAME_RE.test(world ?? "")) return no(`"${String(world).slice(0, 64)}" isn't a world name`);
+  if (!WORLD_CLI_RE.test(world ?? "")) return no(`"${String(world).slice(0, 64)}" isn't a world name`);
   const wd = path.join(worldsDir, world);
   if (!isWorldDir(wd)) return no(`there is no world "${world}" in ${worldsDir} (an old-format world is upgraded first: docs/operator/TRANSLATING-OLD-WORLDS.md)`);
   if (!ACCOUNT_SHAPE.test(account ?? "") || !WELL_FORMED.test(account)) return no(`"${String(account).slice(0, 80)}" isn't an account: human:<provider>:<id>, agent:token:<id>, aid1:<iss>:<sub> or local:<name> (the "sub" /whoami shows)`);

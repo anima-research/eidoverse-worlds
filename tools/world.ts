@@ -17,7 +17,7 @@ import { backupWorld, type Backup } from "../server/backups.ts";
 import { isCacheFile } from "../server/statecache.ts";
 import { shellWord, forOperator, CLAIMER } from "../server/oldworlds.ts";
 import { frameAtExit } from "../server/oneshot.ts";
-import { WORLD_NAME_RE, WORLD_CREATE_RE, caseVariantsIn } from "../shared/worldname.js";
+import { WORLD_CLI_RE, WORLD_CREATE_RE, caseVariantsIn } from "../shared/worldname.js";
 import { caseCollidedOperatorText } from "../server/collided.ts";
 
 const [cmd, ...argv0] = process.argv.slice(2);
@@ -353,7 +353,7 @@ if (cmd === "found") {
   const USAGE = "usage: translate <world> [<new name>] --dry-run --no-founder-key   (the report and its hash; nothing written)\n"
     + "       translate <world> --no-founder-key --approved <hash> --operator-only-no-owner   (in place: it keeps its name; the old log stays beside it as log.original.jsonl; the host's operator key countersigns; no owner attested, tier 0 empty)\n"
     + "       translate <old world> <new name> (the same flags)   (into a new name; the old directory is left as it was)";
-  if (!words.length || words.length > 2 || !WORLD_NAME_RE.test(words[0])) die(USAGE);
+  if (!words.length || words.length > 2 || !WORLD_CLI_RE.test(words[0])) die(USAGE);
   const [src, dest] = words;
   if (dest !== undefined && !WORLD_CREATE_RE.test(dest))
     die(`"${dest}" can't be a new world name: 1 to 64 lowercase letters, digits, - or _, starting with a letter or digit. Nothing was changed.`);
@@ -425,20 +425,20 @@ if (cmd === "found") {
     console.log(`the old log was read, not written: ${before.size} bytes, mtime unchanged: ${before.mtimeMs === after.mtimeMs}; ${r.poses} remembered place(s) carried over by identity`);
   }
 } else if (cmd === "owner-of") {
-  const name = AFTER_DD[0] ?? rest[0]; if (!name || !WORLD_NAME_RE.test(name)) die("usage: owner-of [--] <old world>   (EIDO_UPGRADER_ACCOUNT, EIDO_UPGRADER_NAME)");
+  const name = AFTER_DD[0] ?? rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: owner-of [--] <old world>   (EIDO_UPGRADER_ACCOUNT, EIDO_UPGRADER_NAME)");
   const D = path.join(WORLDS_DIR, name);
   if (fs.lstatSync(D, { throwIfNoEntry: false })?.isSymbolicLink() || !fs.existsSync(path.join(D, "log.jsonl"))) die(`"${name}" holds no old log here`);
   console.log(`owner-json ${JSON.stringify(ownerRecognised(D, process.env.EIDO_UPGRADER_ACCOUNT || null, process.env.EIDO_UPGRADER_NAME || null))}`);
 } else if (cmd === "owners-of") {
-  const name = AFTER_DD[0] ?? rest[0]; if (!name || !WORLD_NAME_RE.test(name)) die("usage: owners-of [--] <old world>");
+  const name = AFTER_DD[0] ?? rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: owners-of [--] <old world>");
   const D = path.join(WORLDS_DIR, name);
   if (fs.lstatSync(D, { throwIfNoEntry: false })?.isSymbolicLink() || !fs.existsSync(path.join(D, "log.jsonl"))) die(`"${name}" holds no old log here`);
   console.log(`owners-json ${JSON.stringify(oldOwners(D))}`);
 } else if (cmd === "rollback") {
-  const name = rest[0]; if (!name || !WORLD_NAME_RE.test(name)) die("usage: rollback <world> [--discard-changes]");
+  const name = rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: rollback <world> [--discard-changes]");
   rollback(name); process.exit(0);   // synchronous and done: exit now (windows-latest once sat 45 s after the last line, CI 10-29)
 } else if (cmd === "info") {
-  const name = rest[0]; if (!name || !WORLD_NAME_RE.test(name)) die("usage: info <name>");
+  const name = rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: info <name>");
   if (!isWorldSaved(name)) die(`${name} is not a world (no world.jsonl with a genesis)`);
   const w = openLive(path.join(WORLDS_DIR, name), name, { readOnly: true, catalogue: ENGINE_CATALOGUE });
   const st = w.state();

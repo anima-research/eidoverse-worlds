@@ -6,6 +6,8 @@
 
 /** Serving / read / wire grammar: 1–64 letters, digits, - or _ (/i for existing unique worlds). */
 export const WORLD_NAME_RE = /^[a-z0-9_-]{1,64}$/i;
+/** CLI & old-world grammar: 1–64 letters, digits, - or _, starting with a letter or digit (so -x is never read as a flag). */
+export const WORLD_CLI_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 /** Creation / fork / translate-dest grammar: 1–64 lowercase letters, digits, - or _, starting with a letter or digit. */
 export const WORLD_CREATE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Self-service /newworld grammar: 3–32 lowercase letters, digits or -, starting with a letter or digit. */

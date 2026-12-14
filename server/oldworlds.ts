@@ -3,7 +3,7 @@ import path from "node:path";
 import { isWorldDir, isPreNamesDir, isSwapUnfinished, swapRecovery, worldDirConflict } from "./livehost.ts";
 import { notPlainIn, notPlainWords } from "./backups.ts";
 import { collidedBootLine, caseCollidedBootLine } from "./collided.ts";
-import { WORLD_NAME_RE, foldWorldName } from "../shared/worldname.js";
+import { WORLD_CLI_RE, foldWorldName } from "../shared/worldname.js";
 
 export type OldWorldKind = "translatable" | "pre-names";
 export type OldWorld = {
@@ -65,7 +65,7 @@ export function visitorText(name: string, kind: OldWorldKind): string {
 
 /** The old world at `dir/name`, or null when that is a current world, holds no old log (an empty directory), or is missing. */
 export function oldWorldAt(dir: string, name: string): OldWorld | null {
-  if (!WORLD_NAME_RE.test(name)) return null;
+  if (!WORLD_CLI_RE.test(name)) return null;
   const d = path.join(dir, name);
   let st: fs.Stats; try { st = fs.lstatSync(d); } catch { return null; }
   if (!st.isDirectory() || isWorldDir(d) || isSwapUnfinished(d)) return null;
@@ -94,7 +94,7 @@ export function oldWorldsIn(dir: string): OldWorld[] {
 /** Every world in `dir` whose in-place translation stopped mid-swap (it holds livehost's SWAP_MARKER), by name. */
 export function interruptedSwapsIn(dir: string): string[] {
   let names: string[]; try { names = fs.readdirSync(dir).sort(); } catch { return []; }
-  return names.filter((n) => WORLD_NAME_RE.test(n) && isSwapUnfinished(path.join(dir, n)));
+  return names.filter((n) => WORLD_CLI_RE.test(n) && isSwapUnfinished(path.join(dir, n)));
 }
 export const interruptedVisitorText = (name: string) => `"${name}" is in the middle of a one-time conversion that was interrupted, so it can't open yet. Whoever runs this server needs to finish it. Nothing is lost.`;
 
