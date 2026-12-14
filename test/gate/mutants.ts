@@ -16,8 +16,14 @@ export const editsOf = ([, file, find, repl]: Mutant, base = ""): [string, strin
 /** Verify every `find` occurs exactly once inside `dir` and apply all literal replacements.
  *  Returns null on success, or `{ file, count }` for the first anchor that did not occur once. */
 export function applyEdits(dir: string, edits: [string, string, string][]): { file: string; count: number } | null {
+  const realDir = fs.realpathSync(dir);
   for (const [f, a] of edits) {
-    const count = readLF(path.join(dir, f)).split(a).length - 1;
+    const p = path.join(dir, f);
+    const real = fs.realpathSync(p);
+    if (real !== realDir && !real.startsWith(realDir + path.sep)) {
+      throw new Error(`applyEdits: refusing to mutate ${f} outside scratch tree (resolved to ${real})`);
+    }
+    const count = readLF(p).split(a).length - 1;
     if (count !== 1) return { file: f, count };
   }
   for (const [f, a, b] of edits) {

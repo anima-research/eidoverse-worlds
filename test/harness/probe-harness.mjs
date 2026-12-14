@@ -128,7 +128,7 @@ export async function iwerInit(pg, { cloud = null } = {}) {
 export function evalTimeout(pg, fn, arg, ms = 60_000) {
   let to;
   return Promise.race([
-    pg.evaluate(fn, arg, true, ms + 5_000),
+    pg.evaluate(fn, arg),
     new Promise((_, rej) => { to = setTimeout(() => rej(new Error(`page main thread pinned for ${ms / 1000} s`)), ms); }),
   ]).finally(() => clearTimeout(to));
 }
@@ -140,7 +140,7 @@ export function evalTimeout(pg, fn, arg, ms = 60_000) {
 export const drawn = (pg, n) => pg.evaluate((k) => new Promise((res, rej) => {
   const ms = Math.max(120_000, k * 3000);
   const dead = setTimeout(() => rej(new Error(`drawn: ${k} animation frames not drawn in ${ms / 1000} s (the render loop stopped)`)), ms);
-  let i = 0; const f = () => (++i >= k ? (clearTimeout(dead), res(true)) : requestAnimationFrame(f)); requestAnimationFrame(f); }), n, true, Math.max(120_000, n * 3000) + 10_000);
+  let i = 0; const f = () => (++i >= k ? (clearTimeout(dead), res(true)) : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
 
 /** The visor the product shows (#xrbtn displayed). `me`: also wait for a joined avatar. */
 export async function visorShown(pg, { timeout = 90000, me = false } = {}) {

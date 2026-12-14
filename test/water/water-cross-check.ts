@@ -12,7 +12,7 @@ import { beyondGpuNoise, GPU_GONE_EXPR, lostOptional } from "../harness/gpu-nois
 
 const ROUNDS = (() => {
   const i = process.argv.indexOf("--rounds");
-  const n = i >= 0 ? Number(process.argv[i + 1]) : 2;
+  const n = i >= 0 ? Number(process.argv[i + 1]) : 3;
   if (!Number.isInteger(n) || n < 2) { console.error(`water-cross-check: --rounds takes an integer >= 2 (got ${process.argv[i + 1]})`); process.exit(2); }
   return n;
 })();

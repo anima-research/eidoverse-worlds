@@ -560,6 +560,7 @@ export async function browserBench(name: string, opts: ScratchOptions & { headed
     args: ["--window-size=1280,800", "--enable-unsafe-webgpu", "--disable-gpu-watchdog", ...(opts.args ?? [])],
     headed: !!opts.headed,
     logFiles: { out: join(SCRATCH, "browser.log"), err: join(SCRATCH, "browser.stderr.log") },
+    callMs: Math.max(1000, Number(process.env.CDP_CALL_MS) || 60_000),
   }).catch((e) => die(2, e instanceof Error ? e.message : String(e)));
   onCleanup(() => browser.close());
   const page = await browser.page({ viewport: { width: 1280, height: 800 } }).catch((e) => die(2, e instanceof Error ? e.message : String(e)));

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { findChrome, chromeArgs, evaluateHeld, reapAtExit, CDP_CALL_MS } from '../gate/chrome.ts';
+import { findChrome, chromeArgs, evaluateHeld, reapAtExit } from '../gate/chrome.ts';
 import { killChild } from '../gate/procgroup.ts';
 import { until, tryUntil, pause, WAIT_SCALE } from '../gate/wait.ts';
 
@@ -73,21 +73,22 @@ const AIM = function (mode) {
 };
 
 /** A browser-level CDP connection with flat sessions: send(method, params, sessionId, timeoutMs?), listen(fn).
- *  Each call is bounded by CDP_CALL_MS (60 s default; process.env.CDP_CALL_MS) so a wedged page fails naming the method. */
-function cdpClient(ws) {
+ *  When `callMs > 0` (or per-call `timeoutMs > 0`), each call is bounded so a wedged page fails naming the method;
+ *  default `callMs = 0` applies no per-call timeout (probes manage their own deadlines). */
+function cdpClient(ws, callMs = 0) {
   let id = 0; const waiting = new Map(), listeners = new Set();
   ws.addEventListener('message', (ev) => {
     const m = JSON.parse(String(ev.data));
     if (m.id !== undefined && waiting.has(m.id)) {
-      const w = waiting.get(m.id); waiting.delete(m.id); clearTimeout(w.timer);
+      const w = waiting.get(m.id); waiting.delete(m.id); if (w.timer) clearTimeout(w.timer);
       m.error ? w.rej(new Error(`${w.method}: ${m.error.message}`)) : w.res(m.result);
       return;
     }
     for (const f of listeners) f(m);
   });
-  ws.addEventListener('close', () => { for (const w of waiting.values()) { clearTimeout(w.timer); w.rej(new Error(`${w.method}: browser connection closed`)); } waiting.clear(); });
+  ws.addEventListener('close', () => { for (const w of waiting.values()) { if (w.timer) clearTimeout(w.timer); w.rej(new Error(`${w.method}: browser connection closed`)); } waiting.clear(); });
   return {
-    send(method, params = {}, sessionId, timeoutMs = CDP_CALL_MS) {
+    send(method, params = {}, sessionId, timeoutMs = callMs) {
       if (ws.readyState >= 2) return Promise.reject(new Error(`${method}: browser connection closed`));
       const myId = ++id;
       return new Promise((res, rej) => {
@@ -96,7 +97,7 @@ function cdpClient(ws) {
           : null;
         waiting.set(myId, { res, rej, method, timer });
         try { ws.send(JSON.stringify({ id: myId, method, params, ...(sessionId ? { sessionId } : {}) })); }
-        catch (e) { waiting.delete(myId); clearTimeout(timer); rej(e); }
+        catch (e) { waiting.delete(myId); if (timer) clearTimeout(timer); rej(e); }
       });
     },
     listen(f) { listeners.add(f); return () => listeners.delete(f); },
@@ -105,7 +106,7 @@ function cdpClient(ws) {
 
 /** Launch a fresh Chromium (`exe`, else findChrome) driven over raw CDP. Every `page()` runs in its own BrowserContext
  *  (`disposeOnDetach: true`), explicitly disposed on `pg.close()`, and `close()` tears down the browser and profile. */
-export async function connectBrowser({ args = [], exe = null, headed = false, logFiles = null } = {}) {
+export async function connectBrowser({ args = [], exe = null, headed = false, logFiles = null, callMs = 0 } = {}) {
   const bin = exe || findChrome();
   if (!bin) throw new Error("no Chromium to launch: set CHROME, or install playwright's (bun node_modules/playwright/cli.js install chromium)");
   const port = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -143,7 +144,7 @@ export async function connectBrowser({ args = [], exe = null, headed = false, lo
     await killFresh();
     throw e;
   }
-  const C = cdpClient(ws);
+  const C = cdpClient(ws, callMs);
   const cspViolations = [];
   const disposeContext = async (browserContextId) => {
     if (!browserContextId) return;
