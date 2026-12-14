@@ -393,6 +393,22 @@ register('debug', (arg) => {
   }, (e) => logChat('*', `the flight recorder couldn't be read (${e.message}) — /debug again`));
 });
 
+// Downloads, not the clipboard: Firefox and Safari refuse a clipboard write this long after the keypress (#42).
+register('receipt', (arg) => {
+  const secs = Math.min(20, Math.max(1, parseInt(arg, 10) || 5));
+  logChat('*', `sampling frames for ${secs} s — keep this tab in front`);
+  import('../../debug/perfscope.js').then((m) => m.perfReceipt({ secs })).then((r) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: 'application/json' }));
+    a.download = `receipt-${CONFIG.world}-${r.at.replace(/[:.]/g, '-')}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+    const f = r.frames;
+    logChat('*', f.refused ? `receipt saved without frame times (${f.refused})`
+      : `receipt saved: ${f.fps} fps, p95 ${f.frameTimeMs?.p95} ms on ${r.environment.backend}${f.stalled ? ' (frames stalled)' : ''}`);
+  }, (e) => logChat('*', `the receipt couldn't be taken (${e.message})`));
+});
+
 register('mount', (arg) => {
   const [childW, parentW, slot] = (arg || '').trim().split(/\s+/);
   if (!childW || !parentW) return logChat('*', 'usage: /mount <thing> <onto> [slot] — parents one thing to another, keeping its pose');
