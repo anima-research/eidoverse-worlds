@@ -6,7 +6,7 @@
 //
 //   bun test/client/xr-pointer-probe.mjs      (one Chrome at a time)
 //
-// xrpointer-test.mjs is the policy half (the numbers); this is the wiring, in a browser, through real buttons.
+// xr-unit-test.mjs is the policy half (the numbers); this is the wiring, in a browser, through real buttons.
 // THE GATE RUNS THE SMOKE PASS: Settings › VR's pointer and dot rows in the quad (a real laser and trigger pick "never"),
 // the contextual mode on nothing, a panel, grip and trigger, never's click with no beam (idle, grip, trigger), the grip
 // grab, and rows C: the laser's hover card on the peer's plate (xr-plate-card's smoke, folded here to share this boot).

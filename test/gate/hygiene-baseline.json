@@ -20,9 +20,6 @@
  "test/client/consent-client-test.ts": {
   "own-ok": 1
  },
- "test/client/csp-test.ts": {
-  "own-ok": 1
- },
  "test/client/debug-tabs-test.ts": {
   "bare-wait": 1,
   "own-ok": 1
@@ -34,9 +31,6 @@
   "own-ok": 1
  },
  "test/client/environment-realizer-test.ts": {
-  "own-ok": 1
- },
- "test/client/first-name-account-test.ts": {
   "own-ok": 1
  },
  "test/client/frames-layout-test.ts": {
@@ -58,19 +52,7 @@
  "test/client/history-request-test.ts": {
   "own-ok": 1
  },
- "test/client/keyhints-check.ts": {
-  "own-ok": 1
- },
  "test/client/last-world-test.ts": {
-  "own-ok": 1
- },
- "test/client/latestread-test.ts": {
-  "own-ok": 1
- },
- "test/client/lite-graph-test.ts": {
-  "own-ok": 1
- },
- "test/client/media-trust-tabs-test.ts": {
   "own-ok": 1
  },
  "test/client/models-field-test.ts": {
@@ -86,13 +68,7 @@
  "test/client/particles-test.ts": {
   "own-ok": 1
  },
- "test/client/physics-off-test.ts": {
-  "own-ok": 1
- },
  "test/client/predict-pending-test.ts": {
-  "own-ok": 1
- },
- "test/client/retired-commands-test.ts": {
   "own-ok": 1
  },
  "test/client/scriptcard-expect-test.ts": {
@@ -112,15 +88,8 @@
   "bare-wait": 2,
   "own-ok": 1
  },
- "test/client/windows-guard-test.ts": {
-  "own-ok": 1
- },
  "test/harness/inspectharness.ts": {
   "bare-wait": 1
- },
- "test/mcpl/consent-replay-test.ts": {
-  "bare-wait": 2,
-  "own-ok": 1
  },
  "test/mcpl/door-body-test.ts": {
   "bare-wait": 2
@@ -130,9 +99,6 @@
   "own-ok": 1
  },
  "test/mcpl/event-wire-test.ts": {
-  "own-ok": 1
- },
- "test/mcpl/support-swap-test.ts": {
   "own-ok": 1
  },
  "test/protocol/access-check.ts": {
@@ -241,9 +207,6 @@
  "test/server/oldworlds-test.ts": {
   "own-ok": 1
  },
- "test/shared/axes-test.ts": {
-  "own-ok": 1
- },
  "test/shared/channelbox-test.ts": {
   "own-ok": 1
  },
@@ -262,16 +225,7 @@
  "test/shared/physconst-test.ts": {
   "own-ok": 1
  },
- "test/shared/role-grammar-test.ts": {
-  "own-ok": 1
- },
- "test/shared/rot-test.ts": {
-  "own-ok": 1
- },
  "test/shared/shape-attach-test.ts": {
-  "own-ok": 1
- },
- "test/shared/shape-import-test.ts": {
   "own-ok": 1
  },
  "test/shared/shape-physics-test.ts": {
@@ -281,9 +235,6 @@
   "own-ok": 1
  },
  "test/shared/shove-test.ts": {
-  "own-ok": 1
- },
- "test/shared/skystamp-test.ts": {
   "own-ok": 1
  },
  "test/shared/sockets-test.ts": {

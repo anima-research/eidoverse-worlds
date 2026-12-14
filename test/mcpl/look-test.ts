@@ -1,74 +1,193 @@
+// test/mcpl/look-test.ts — MCPL agent unit contracts consolidated from look, consent-replay, support-swap, and alias.
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/look-test.ts
+import fs from "node:fs";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
+import { supportHolders } from "../../mcpl/physics.ts";
+import { resolveTool, nearestTool, handleTool, HANDLERS, TOOLS, TOOL_FOLDS, TOOL_REMOVED } from "../../mcpl/tools.ts";
+import { REMOVED_VERBS } from "../../shared/protocol/verbspec.js";
+import { tryUntil, pause } from "../gate/wait.ts";
+import { suite } from "../gate/suite.ts";
 
-let passed = 0;
-function ok(cond: unknown, name: string) {
-  if (!cond) throw new Error(`FAIL: ${name}`);
-  console.log(`  PASS ${name}`); passed++;
+const S = suite("look");
+const ok = (cond: unknown, name: string, detail?: unknown) => S.ok(cond, name, detail);
+const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, cond, detail);
+
+// ---- 1. look (mcpl/agent.ts spatial perception, facing, blueprint copy) ----
+{
+  const ag = new WorldAgent({ url: noWorldUrl(), name: "look-test" });
+  ag.people.set("apricot", {
+    id: "apricot", avatar: "", agent: false,
+    pose: { p: [null as unknown as number, 0, null as unknown as number], yaw: 0, speed: 0, clip: "idle" },
+  });
+  let out = "";
+  try { out = ag.look(); } catch (e) { throw new Error(`look threw on null coordinates: ${e}`); }
+  ok(out.includes("apricot (just arrived, position unknown)"), "null-coordinate arrival is rostered as position unknown");
+  ok(!out.includes("NaN") && !out.includes("null"), "invalid coordinates do not leak into spatial prose");
+
+  ag.people.set("apricot", {
+    id: "apricot", avatar: "", agent: false,
+    pose: { p: [3, 0, -4], yaw: 0, speed: 0, clip: "idle" },
+  });
+  out = ag.look();
+  ok(out.includes("apricot: 5.0m"), "later finite pose restores ordinary spatial perception");
+  ok(out.includes("at (3.0, -4.0)"), "finite coordinates render normally");
+
+  const lineFor = (id: string, text: string) => text.split("\n").find((l) => l.includes(`- ${id}:`)) ?? "";
+  const facingIs = (line: string, want: string) => new RegExp(`facing ${want}(?![A-Za-z])`).test(line);
+  for (const [yaw, want] of [[0, "S"], [Math.PI / 2, "E"], [Math.PI, "N"], [-Math.PI / 2, "W"], [Math.PI / 4, "SE"]] as const) {
+    ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw, speed: 0, clip: "idle" } });
+    const l = lineFor("apricot", ag.look());
+    ok(l.includes("standing, facing") && facingIs(l, want), `yaw ${yaw.toFixed(2)} reads as facing ${want}`);
+  }
+  ok(!facingIs("standing, facing SE", "S") && !facingIs("standing, facing NW", "N"), "a cardinal match does not accept a diagonal");
+  for (const clip of ["ragdoll", "lie"]) {
+    ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw: Math.PI / 2, speed: 0, clip } });
+    const l = lineFor("apricot", ag.look());
+    ok(l.includes("apricot: 5.0m") && !l.includes("facing"), `a ${clip} body's line omits facing`);
+  }
+  ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw: 0.6, speed: 0, clip: "idle" } });
+  ag.yaw = 0.6;
+  out = ag.look();
+  const own = out.match(/You are .*?facing (\S+?)[.,( ]/)?.[1];
+  ok(own && lineFor("apricot", out).includes(`facing ${own}`), "a person facing our way reads with our own facing word");
+  for (const yaw of [NaN, Infinity, undefined as unknown as number]) {
+    ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw, speed: 0, clip: "idle" } });
+    const l = lineFor("apricot", ag.look());
+    ok(l.includes("apricot: 5.0m") && !l.includes("facing") && !l.includes("NaN"), `yaw ${String(yaw)} omits facing`);
+  }
+  ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw: Math.PI / 2, speed: 0, clip: "sitchair" } });
+  ag.mounts.set("apricot", { to: "bench-1", slot: "seat" });
+  const occupant = lineFor("apricot", ag.look());
+  ok(occupant.includes("on bench-1") && !occupant.includes("facing"), "an occupant's line omits facing");
+  ag.mounts.delete("apricot");
+  ok(facingIs(lineFor("apricot", ag.look()), "E"), "off the seat, facing returns");
+
+  { const rec: any = { id: "chair-1", pos: [1, 0, 1], q: [0, 0, 0, 1], yaw: 0, scale: 1, "copy-of": { from: "sha256:" + "ab".repeat(32), key: "root" } };
+    ag.entities.set(rec.id, rec); (ag.st.entities as any)[rec.id] = rec;
+    const line = ag.look().split("\n").find((l: string) => l.includes("[chair-1]")) ?? "";
+    ok(line.includes('a copy of "') && !/components:.*copy-of/.test(line), "a blueprint copy's look line names its blueprint once, not copy-of again");
+    ag.entities.delete(rec.id); delete (ag.st.entities as any)[rec.id]; }
+  ag.close?.();
 }
 
-const ag = new WorldAgent({ url: noWorldUrl(), name: "look-test" });
-ag.people.set("apricot", {
-  id: "apricot", avatar: "", agent: false,
-  pose: { p: [null as unknown as number, 0, null as unknown as number], yaw: 0, speed: 0, clip: "idle" },
-});
-let out = "";
-try { out = ag.look(); } catch (e) { throw new Error(`look threw on null coordinates: ${e}`); }
-ok(out.includes("apricot (just arrived, position unknown)"), "null-coordinate arrival is rostered as position unknown");
-ok(!out.includes("NaN") && !out.includes("null"), "invalid coordinates do not leak into spatial prose");
-
-ag.people.set("apricot", {
-  id: "apricot", avatar: "", agent: false,
-  pose: { p: [3, 0, -4], yaw: 0, speed: 0, clip: "idle" },
-});
-out = ag.look();
-ok(out.includes("apricot: 5.0m"), "later finite pose restores ordinary spatial perception");
-ok(out.includes("at (3.0, -4.0)"), "finite coordinates render normally");
-
-// Heading (#225): a person line says which way they face, from pose.yaw (not for a seated or lying body, nor a
-// non-finite yaw)
-// (world yaw: 0 faces +z, which bearing() names S; +π/2 faces +x, E).
-const lineFor = (id: string, text: string) => text.split("\n").find((l) => l.includes(`- ${id}:`)) ?? "";
-// the direction must end at a word boundary, so a cardinal row fails on a diagonal (S ≠ SE)
-const facingIs = (line: string, want: string) => new RegExp(`facing ${want}(?![A-Za-z])`).test(line);
-for (const [yaw, want] of [[0, "S"], [Math.PI / 2, "E"], [Math.PI, "N"], [-Math.PI / 2, "W"], [Math.PI / 4, "SE"]] as const) {
-  ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw, speed: 0, clip: "idle" } });
-  const l = lineFor("apricot", ag.look());
-  ok(l.includes("standing, facing") && facingIs(l, want), `yaw ${yaw.toFixed(2)} reads as facing ${want}`);
+// ---- 2. consent-replay (agent consent replay & bodyInbox) ----
+{
+  type Held = { move: boolean | null; touch: boolean | null; allow: string[]; block: string[] };
+  function agent(held: Held, holdRead?: Promise<void>, onReadStart?: () => void) {
+    const ag = new WorldAgent({ url: noWorldUrl(), name: "replay" }) as any; const sent: any[] = [];
+    ag.request = async (verb: string, args: any) => { sent.push([verb, args]);
+      if (verb !== "consent") return { ok: false };
+      if (!Object.keys(args).length) { onReadStart?.(); if (holdRead) await holdRead; return { ok: true, table: JSON.parse(JSON.stringify(held)) }; }
+      for (const g of ["move", "touch"] as const) if (typeof args[g] === "boolean") held[g] = args[g];
+      for (const op of ["allow", "block", "unlist"]) if (typeof args[op] === "string") { const w = args[op]; held.allow = held.allow.filter((x) => x !== w); held.block = held.block.filter((x) => x !== w); if (op !== "unlist") held[op as "allow" | "block"].push(w); }
+      ag.noteConsent?.(args); return { ok: true }; };
+    return { ag, sent, held: () => held };
+  }
+  const H = (o: Partial<Held> = {}): Held => ({ move: null, touch: null, allow: [], block: [], ...o });
+  { const t = agent(H({ move: true })); t.ag.noteConsent({ move: false }); t.ag.noteConsent({ touch: true }); await t.ag.replayConsent();
+    ok(t.held().move === false && t.held().touch === true && t.sent.length === 2, "R1 gates it chose that differ from the authority's are sent, in one request", t.sent); t.ag.close?.(); }
+  { const t = agent(H({ move: false })); t.ag.noteConsent({ move: false }); await t.ag.replayConsent();
+    ok(t.sent.length === 1, "R2 the same: only the read is sent", t.sent); t.ag.close?.(); }
+  { const t = agent(H()); await t.ag.replayConsent();
+    ok(t.sent.length === 0, "R3 never chosen: nothing is sent, the world's default stands", t.sent); t.ag.close?.(); }
+  { const t = agent(H({ allow: ["u-old"] })); t.ag.noteConsent({ allow: "u-wren" }); t.ag.noteConsent({ block: "u-kit" }); t.ag.noteConsent({ unlist: "u-old" }); await t.ag.replayConsent();
+    ok(JSON.stringify(t.held().allow) === '["u-wren"]' && JSON.stringify(t.held().block) === '["u-kit"]',
+      "R5 the people it listed are listed again, and one it unlisted is taken off (an agent's lists are the same as a person's)", { held: t.held(), sent: t.sent }); t.ag.close?.(); }
+  { const t = agent(H()); t.ag.noteConsent({ allow: "u-wren" }); t.ag.noteConsent({ block: "u-wren" }); await t.ag.replayConsent();
+    ok(JSON.stringify(t.held().block) === '["u-wren"]' && !t.held().allow.length, "R6 the last list it chose for a person is the one sent (block after allow)", t.held()); t.ag.close?.(); }
+  { let releaseRead!: () => void; const holdRead = new Promise<void>((r) => { releaseRead = r; });
+    let readStarted!: () => void; const onStart = new Promise<void>((r) => { readStarted = r; });
+    const t = agent(H({ move: false }), holdRead, readStarted); t.ag.noteConsent({ move: false });
+    const p = t.ag.replayConsent(); const tt = t as any; await onStart; await tt.ag.request("consent", { move: true }); releaseRead();
+    await p; ok(t.held().move === true, "R4 a gate set while the replay's read is out stands: the old one isn't sent after it", { held: t.held(), sent: t.sent }); t.ag.close?.(); }
+  { const ag = new WorldAgent({ url: noWorldUrl(), name: "told" }) as any; const ev: any[] = []; ag.onEvent = (e: any) => ev.push(e); ag.actorIds.set("Wren", "u-wren");
+    ag.bodyInbox([{ type: "body-refused", from: "u-wren", gate: "move", class: "shove" }, { type: "body-refused", from: "u-kit", gate: null, class: "pose" }]);
+    ok(ev.length === 2 && ev[0].kind === "act" && ev[0].who === "Wren" && /^tried to move you/.test(ev[0].text) && /move gate is off/.test(ev[0].text) && /block list/.test(ev[1].text) && ag.inbox.length === 2,
+      "R7 a refused act on the agent's body is an event in its inbox: who tried (by name), and its move gate (or its block list) turned it away", ev); ag.close?.(); }
+  { const ag = new WorldAgent({ url: noWorldUrl(), name: "told" }) as any; ag.actorIds.set("Mira", "u-mira");
+    ag.bodyInbox([{ type: "body-revoked", by: "u-mira", class: "touch" }, { type: "body", from: "u-mira", kind: "pose", consent: "touch" }]);
+    const lines = ag.inbox.map((m: any) => `* ${m.who} ${m.text}`);
+    ok(lines.length === 2 && /^\* Mira withdrew consent for touch/.test(lines[0]) && /^\* Mira reached your body \(pose\)/.test(lines[1]) && !lines.some((l: string) => /u-mira/.test(l)),
+      "R8 a revocation and a delivered act read `* Mira withdrew consent …` / `* Mira reached your body …`: the name once, no actor id", lines); ag.close?.(); }
 }
-ok(!facingIs("standing, facing SE", "S") && !facingIs("standing, facing NW", "N"), "a cardinal match does not accept a diagonal");
-// knocked over / lying down: the clip changes, the standing yaw stays — omit facing
-for (const clip of ["ragdoll", "lie"]) {
-  ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw: Math.PI / 2, speed: 0, clip } });
-  const l = lineFor("apricot", ag.look());
-  ok(l.includes("apricot: 5.0m") && !l.includes("facing"), `a ${clip} body's line omits facing`);
-}
-// the same formatter as our own line: a body facing the same way reads the same
-ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw: 0.6, speed: 0, clip: "idle" } });
-ag.yaw = 0.6;
-out = ag.look();
-const own = out.match(/You are .*?facing (\S+?)[.,( ]/)?.[1];
-ok(own && lineFor("apricot", out).includes(`facing ${own}`), "a person facing our way reads with our own facing word");
-// missing / non-finite yaw: say nothing rather than a wrong direction
-for (const yaw of [NaN, Infinity, undefined as unknown as number]) {
-  ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw, speed: 0, clip: "idle" } });
-  const l = lineFor("apricot", ag.look());
-  ok(l.includes("apricot: 5.0m") && !l.includes("facing") && !l.includes("NaN"), `yaw ${String(yaw)} omits facing`);
-}
-// an occupant (upstream: "riders"): the root follows the seat socket, so its yaw is not where they face
-ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw: Math.PI / 2, speed: 0, clip: "sitchair" } });
-ag.mounts.set("apricot", { to: "bench-1", slot: "seat" });
-const occupant = lineFor("apricot", ag.look());
-ok(occupant.includes("on bench-1") && !occupant.includes("facing"), "an occupant's line omits facing");
-ag.mounts.delete("apricot");
-ok(facingIs(lineFor("apricot", ag.look()), "E"), "off the seat, facing returns");
 
-// a blueprint copy says which blueprint it follows, and its copy-of component is not listed again as unspoken
-{ const rec: any = { id: "chair-1", pos: [1, 0, 1], q: [0, 0, 0, 1], yaw: 0, scale: 1, "copy-of": { from: "sha256:" + "ab".repeat(32), key: "root" } };
-  ag.entities.set(rec.id, rec); (ag.st.entities as any)[rec.id] = rec;
-  const line = ag.look().split("\n").find((l: string) => l.includes("[chair-1]")) ?? "";
-  ok(line.includes('a copy of "') && !/components:.*copy-of/.test(line), "a blueprint copy's look line names its blueprint once, not copy-of again");
-  ag.entities.delete(rec.id); delete (ag.st.entities as any)[rec.id]; }
+// ---- 3. support-swap (syncSupport model re-check & close) ----
+{
+  const registered = async (bid: string) => !!(await tryUntil(`${bid}'s support is registered`, () => supportHolders()[bid], { ms: 15_000, step: 50 }));
+  const deck = { bbox: { min: [-1, 0, -1], max: [1, 1, 1], size: [2, 1, 2] }, topSurfaces: [] };
 
-console.log(`\n${passed} passed, 0 failed`);
-process.exit(0);   // the agent keeps a timer alive; the checks are done
+  const ag: any = new WorldAgent({ url: noWorldUrl(), name: "swap-bot", world: "swap" });
+  const held: Record<string, (g: any) => void> = {};
+  ag.ground.geomFor = (model: string) => new Promise((r) => { held[model] = r; });
+  ag.ground.meshFor = async () => null;
+
+  ag.entities.set("t", { id: "t", model: "crate.glb", pos: [10, 0, 0], yaw: 0, actor: "x" });
+  const first = ag.ground.syncSupport("t");
+  await tryUntil("the crate's fetch is in flight", () => typeof held["crate.glb"] === "function", { ms: 3000 });
+  check("setup: the crate's fetch is in flight", typeof held["crate.glb"] === "function", JSON.stringify(Object.keys(held)));
+  ag.entities.set("t", { id: "t", model: "lamp.glb", pos: [10, 0, 0], yaw: 0, actor: "x" });
+  held["crate.glb"]?.(deck);
+  await first;
+  await pause("the old fetch has had its chance to register a support (it must not)", 300);
+  check("the old fetch registers no support for the id", !ag.ground.supportIds.has("t") && !supportHolders()["swap/t"], JSON.stringify([...ag.ground.supportIds.keys()]));
+
+  ag.entities.set("u", { id: "u", model: "crate.glb", pos: [30, 0, 0], yaw: 0, actor: "x" });
+  delete held["crate.glb"];
+  const second = ag.ground.syncSupport("u");
+  await tryUntil("the crate's fetch is in flight", () => typeof held["crate.glb"] === "function", { ms: 3000 });
+  held["crate.glb"]?.(deck);
+  await second;
+  check("unswapped, the same fetch registers the crate's support", ag.ground.supportIds.has("u") && (await registered((ag.ground.supportIds.get("u") ?? [])[0] ?? "swap/u")), JSON.stringify([...ag.ground.supportIds.entries()]));
+
+  ag.entities.set("c", { id: "c", model: "crate.glb", pos: [50, 0, 0], yaw: 0, actor: "x" });
+  delete held["crate.glb"];
+  const third = ag.ground.syncSupport("c");
+  await tryUntil("the crate's fetch is in flight", () => typeof held["crate.glb"] === "function", { ms: 3000 });
+  check("setup: the crate's fetch is in flight (close)", typeof held["crate.glb"] === "function");
+  ag.close();
+  held["crate.glb"]?.(deck);
+  await third;
+  await pause("the late fetch has had its chance to register a support (it must not)", 300);
+  check("after close, the late fetch registers no support", !ag.ground.supportIds.has("c") && !supportHolders()["swap/c"], JSON.stringify([...ag.ground.supportIds.keys()]));
+}
+
+// ---- 4. alias (mcpl/tools.ts unknown/removed/folded tool refusal) ----
+{
+  ok(resolveTool("move")?.name === "move", "a current name resolves to itself");
+  ok(resolveTool("teleport") === null, "a name that never existed resolves to nothing");
+  ok(nearestTool("screenshoot")?.[0] === "screenshot", "the nearest declared tool for a typo", nearestTool("screenshoot"));
+  const OLD = ["walk_to", "snapshot", "spawn", "check_model", "pose", "animate", "em" + "ote", "posture"];
+  const unknown = (n: string) => { const near = nearestTool(n);
+    return JSON.stringify({ content: [{ type: "text", text: `there's no tool named "${n}" on this server, so nothing ran${near && near[1] <= 4 ? ` (did you mean ${near[0]}?)` : ""}; your tool list has the ones it serves` }], isError: true }); };
+  const ctx: any = { agent: {} };
+  const stubAll = () => { const real = { ...HANDLERS }; const ran: string[] = [];
+    for (const k of Object.keys(HANDLERS)) HANDLERS[k] = (async () => { ran.push(k); return { content: [{ type: "text", text: "ran" }] }; }) as any;
+    return { ran, restore: () => Object.assign(HANDLERS, real) }; };
+  for (const old of [...OLD, "teleport"]) {
+    const s = stubAll(); const out: any = await handleTool(ctx, old, { x: 1, z: 2, name: "wave", view: "third", lib: "test/cup.glb" }); s.restore();
+    ok(JSON.stringify(out) === unknown(old) && !s.ran.length && resolveTool(old) === null && !TOOLS.some((t: any) => t.name === old) && !TOOL_FOLDS[old] && !TOOL_REMOVED[old],
+      `${old}: not a tool, not advertised, refused with exactly the unknown-tool words, and nothing ran`, { out, ran: s.ran }); }
+  { const said = async (n: string) => { const s = stubAll(); const o: any = await handleTool(ctx, n, {}); s.restore(); return o.content?.[0]?.text; };
+    ok(await said("walk_to") === `there's no tool named "walk_to" on this server, so nothing ran; your tool list has the ones it serves`, "walk_to's refusal, verbatim", await said("walk_to"));
+    ok(await said("animate") === `there's no tool named "animate" on this server, so nothing ran (did you mean anim?); your tool list has the ones it serves`, "animate's refusal, verbatim", await said("animate")); }
+  { let ran = false; const real = HANDLERS.act; HANDLERS.act = (async () => { ran = true; return { content: [] }; }) as any;
+    const out: any = await handleTool(ctx, "world_verb", { verb: "comp", args: { id: "x", type: "sockets", data: {} } }); HANDLERS.act = real; const t = out.content?.[0]?.text ?? "";
+    ok(out.isError && !ran && /world_verb was removed/.test(t) && /act \{verb, args\}/.test(t) && !/did you mean/.test(t), "world_verb is refused as removed, naming act, and runs nothing", t); }
+  const MAIN_TOOLS = "body_state look snapshot walk_to name_place check_model take_off climb_to glide_to land_at rehearse_down rehearse_recover fold_wings unfold_wings flight_status face stop say catch_up activity pose clear_pose reach clear_reach posture ragdoll animate set_avatar library_sheet library_preview list_library spawn place light remove worlds travel measure world_history world_debug kick ban unban list_bans".split(" ");
+  const lost = [...MAIN_TOOLS, "world_verb"].filter((n) => !HANDLERS[n] && !OLD.includes(n) && !TOOL_FOLDS[n] && !TOOL_REMOVED[n]);
+  ok(lost.length === 0, "every tool main served is served, folded, refused as removed, or refused as unknown (renamed)", lost);
+  for (const [n, call] of Object.entries(TOOL_FOLDS)) { const first = call.match(/^[a-z_]+/)?.[0] ?? "";
+    ok(first === "no" || first === "the" || !!HANDLERS[first], `${n}'s fold names a served tool (${first})`, call); }
+  { const read = (f: string) => fs.readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
+    const said = /\(((?:`[a-z_-]+`, )+)[^)]*\) is refused as `removed`/.exec(read("AGENTS.md"))?.[1].match(/`([a-z_-]+)`/g)?.map((x) => x.slice(1, -1)) ?? [];
+    ok(said.length > 0 && said.every((v) => v in REMOVED_VERBS), "AGENTS.md lists only removed verbs as refused (REMOVED_VERBS)", said.filter((v) => !(v in REMOVED_VERBS)));
+    const calls = OLD.filter((old) => new RegExp("`" + old + " \\{").test(read("docs/operator/REMOTE-SCREENSHOTS.md")));
+    ok(calls.length === 0, "docs/operator/REMOTE-SCREENSHOTS.md calls no renamed tool (screenshot, not snapshot)", calls); }
+  { const huge = "x".repeat(200_000); const s = stubAll(); const t0 = performance.now(); const out: any = await handleTool(ctx, huge, {}); const ms = performance.now() - t0; s.restore();
+    const t = out.content?.[0]?.text ?? "";
+    ok(out.isError && !s.ran.length && ms < 2000 && t.length < 400 && /no tool named/.test(t), "a 200 KB tool name is refused at once, quoted short, and nothing ran", { ms: Math.round(ms), len: t.length });
+    ok(nearestTool("y".repeat(65)) === undefined && nearestTool("screenshoot")?.[0] === "screenshot", "no suggestion is computed for a name longer than any tool's could be"); }
+}
+
+S.done();

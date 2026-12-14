@@ -31,7 +31,7 @@ await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
 })();` });
 const js = (body: string) => evalJson(`(async () => { ${body} })()`);
 const LAKE = { x: 0, z: 30 };
-import { wp5Verdict } from "./wp5-verdict.ts";   // WP5's policy (its controls: wp5-verdict-test.ts)
+import { wp5Verdict } from "./wp5-verdict.ts";   // WP5's policy (its controls: test/harness/gpu-noise-test.ts)
 let gpuNote = "";   // gpu-noise.ts: on the last line, the only one a passing suite shows in the gate log
 try {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });   // SwiftShader draws every pixel on the CPU

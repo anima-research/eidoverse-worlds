@@ -288,7 +288,7 @@ export class WorldAgent {
    *    surface-transition · voice-service · voice-moderated
    *  Frames in  (sidecar→server): sfu-answer · sfu-ice · sfu-want-negotiate · sfu-pos · voice-consent
    *  Nothing else is forwarded: a whitelist, not a pipe, so server-side
-   *  validation stays the one authority (test/mcpl/door-media-whitelist-test.mjs). */
+   *  validation stays the one authority (test/mcpl/manifest-test.ts). */
   onMedia: ((frame: Record<string, unknown>) => void) | null = null;
   ownSays = new Map<number, string>();
   surfaceGen: number | null = null;

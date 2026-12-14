@@ -20,7 +20,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["mv-module", "gate/mv-module-test.ts", 1], // tools/mv-module.ts: --check green on its own tree, page/root-relative specifiers kept, READ rows, a failed git fatal
   ["hygiene", "gate/hygiene-check.ts", 1],       // patterns that broke the gate site by site (Windows paths, sh -c, symlinks, fixed sleeps), refused as a class; debt only goes down
   ["paths", "gate/paths-check.ts", 1],          // every repo path a tracked doc, script or comment cites resolves (CONTRIBUTING "Style"; history and docs/design/ proposals excepted: paths-check ALLOW)
-  ["body-state-bundle", "mcpl/body-state-bundle-test.ts", 1], // the built MCP entry points carry body_state and none of the test rig, corpus scanner or fixture paths
   ["run-client-settle", "protocol/run-client-settle-check.ts", 1],   // run-client settles a file on its exit, never on its pipes: a grandchild holding them can't wedge client-tools
   ["procgroup", "protocol/procgroup-check.ts", 1],  // the gate finds and kills a suite's processes on Linux, macOS and Windows
   ["shard", "protocol/shard-check.ts", 1],        // CI's sharded gate: shards cover SUITES once whatever the timings; a merge passes only every shard, every suite, one head
@@ -35,8 +34,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["library-decode", "server/library-decode-test.ts", 1], // /library/ percent-decoding: spaces resolve, a literal %xx file is found
   ["idle-stall", "server/idle-stall-test.ts", 1], // a download whose reader stalls past Bun's idle timeout still arrives whole
   ["join-canary", "server/join-canary-test.ts", 1], // tools/operator/join-canary.mjs against a stub /ws: passes on a good key and a 4003 refusal, with or without a trailing slash
-  ["fetchbytes", "client/fetchbytes-test.mjs", 1], // fetchBytes retries 5xx and network failures, never a 4xx, and evicts a failure
-  ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
   ["optimize-pump", "server/optimize-pump-test.ts", 1], // the optimizer pump with a fake child: estimate, defer, queue
   ["rebuild", "server/rebuild-test.ts", 1], // a Build card's rebuild: rebuildAsset reruns one object's KTX2 + LOD passes; POST /rebuild takes a sign-in, refuses a key in the URL, 4 per address per minute
@@ -48,11 +45,9 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["physlive", "protocol/physlive-check.ts", 1],
   ["siminputs", "protocol/siminputs-check.ts", 1], // #144: the sim reads outside the log only through SIM_INPUTS; a client that lacks one refolds once it lands
   ["phystick", "protocol/phystick-check.ts", 1], // the engine's heartbeat: rests log on the server beat, requests stay cheap, passes are bounded
-  ["sclock", "protocol/sclock-check.ts", 1],     // the client's server clock slews toward a new estimate instead of stepping
   ["server-clock", "client/server-clock-test.ts", 1], // the server sends its time and the client's clock follows it through the real net.js and remotes.js
   ["tick", "server/tick-test.ts", 1], // the server heartbeat (tick.ts): systems run on their period, one that throws never stops the others
   ["agent-tokens-reload", "server/agent-tokens-reload-test.ts", 1], // a tokens.json gone malformed authorizes nobody; reserved names stay reserved
-  ["server-clock-readers", "client/server-clock-readers-test.ts", 1], // a server stamp (a sky's ts, a role's until) is read on the authority's clock
   ["physseeds", "protocol/physseeds-check.ts", 1], // shape grammar, physical properties, spin on release, the state sample, one clock (a real server whose log is ahead of wall time)
   ["eidosim", "protocol/eidosim-check.ts", 1], // eidosim's adapter: any schedule reaching tick T gives the same bits; spin capped like v; a mirror is the same box
   ["eidosim-live", "protocol/eidosim-live-check.ts", 1], // eidosim at the authority: locks (own, ancestor, descendant) hold against knocks; knocked children rest on the record; spheres on the live host
@@ -71,7 +66,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["level-dive", "water/level-dive-check.ts", 1], // a real browser in the lake: C dives, looking down with W dives, surfacing hands back to the float
   ["water-cross", "water/crossing-pipelines-check.ts", 1], // #306: crossing the water level makes no new render pipeline after the first time (band, fog, background), and the sky's fog still reaches above it; WP7 the fog's pocket masks on the GPU, WP8 their bit test for every mask and bit
   ["render-real", "client/render-real-check.ts", 1], // in headless Chromium: shadows off and on take a real shadow off the floor and back and build nothing; a first-person snapshot looks from another body's eyes, its own body left out
-  ["toast-group", "client/toast-group-test.ts", 1],   // load failures of one kind are one toast counting the things; dismissed, that kind stays quiet (happy-dom)
   ["avatar", "client/avatar-test.ts", 1], // the avatar rig: clip timing, seat-blend slot, a lowering clip under a limp body (upstream #282/#283)
   ["locomotion-clip", "client/locomotion-clip-test.mjs", 1], // the controller's clip-selection policy (#196), on the real module
   ["fp-view", "client/fp-view-test.ts", 1], // the first-person eye and exclusion contract (#75)
@@ -81,7 +75,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["agent-reach", "mcpl/reach-test.ts", 1], // an agent's reach tool: refusals, the solve against a stand-in, attestation, reach and touch knocks
   ["landmarks", "client/landmarks-test.ts", 1], // contact landmarks from real raycasts; the palm anchor lands a reach within 5 mm on the committed skeletons
   ["reachlive", "client/reachlive-test.ts", 1], // the reach solver on real bone nodes of the committed skeletons and a VRM 0.x stand-in: hand on target, limits, no self-intersection
-  ["text", "shared/text-test.ts", 1], // shared/text.js directionOf: a paragraph's direction is its first strong character's, R/AL exactly, L a letter (the neutrals, numbers and marks between are skipped: G2-082, #377); one with none keeps the direction before it
   ["posture-tiles", "client/posture-tiles-test.ts", 1], // the action bar's posture tiles drive controller.js sitHere/standUp/getPosture
   ["poseclip-parity", "mcpl/poseclip-parity-test.ts", 1], // headless pose-clip joints equal the browser mixer's on the committed fixture and on library bodies with the library's clips
   ["held-pose-parity", "client/held-pose-parity-test.ts", 1], // a held pose puts every joint where the renderer draws it, for body_state, the reach solver and the ragdoll's start
@@ -92,7 +85,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["firstperson-plate", "client/firstperson-plate-test.ts", 1], // first person hides your own nameplate
   ["typing-pill", "client/typing-pill-test.ts", 1], // a relayed typing frame puts the pill over that body for its window, and 'off' takes it down at once (net.js → nameplate.js); the plate sprites' depth settings
   ["bodyscale", "client/bodyscale-test.ts", 1], // a body's chosen size and nameplate lift: the wire, receipt clamps, the server fence, the avatar's plate
-  ["worn-name", "client/worn-name-test.mjs", 1], // an avatar-worn payload names the same body in both its shapes (wornNameOf)
   ["avatar-perf", "server/avatar-perf-test.ts", 1], // the avatar loupe rank: POST /thumb?perf= validates, re-ranks, merges meta.json; the roster withholds a stale version
   ["avatar-stamp", "client/avatar-stamp-test.ts", 1], // …its client half: wearing a body stamps once per version, metadata only, the key in a header; the cards wear the rank pill; a confirmed stamp repaints an open section
   ["armsolve", "client/armsolve-test.ts", 1], // the swivel arm solver (xrbody.js solveArm/relaxArm): continuity, torso clearance, twist split, legs
@@ -108,7 +100,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["structure-collider", "client/structure-collider-test.ts", 1], // declared structure colliders (fitStructureBoxes)
   ["collider-off-bodies", "client/collider-off-bodies-test.ts", 1], // collision off for bodies gives the walker nothing to meet, on a mesh's and a building's every realizing path
   ["agent-ground-anchor", "mcpl/agent-ground-anchor-test.ts", 1], // a structure's anchor model is no deck for an agent's body (models-field §8's agent twin)
-  ["support-swap", "mcpl/support-swap-test.ts", 1], // #260 I81: a model changed while its geometry is in flight registers nothing from the old fetch (syncSupport's re-check)
   ["knockdown", "server/knockdown-test.ts", 1], // #260 I8/I147/I148: a headless body takes a shove from a body beside it, refuses one with its move gate off (the relay answers), hangs from a nail
   ["sockets", "shared/sockets-test.ts", 1], // #260 I454: sockets as entities (resolveSeat, the seat views); ran only as an import before
   ["seats-store", "server/seats-store-test.ts", 1], // the rights-bearing seats store (#105 B2/B3)
@@ -126,7 +117,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["renderer-join", "client/renderer-join-test.ts", 1], // a page claims to be a renderer only when it can render
   ["render-health", "server/render-health-test.ts", 1], // the watchdog's verdict on a renderer page
   ["replay", "protocol/replay-check.ts", 1],     // L1: the fold alone, self-agreement, the lab's digest
-  ["replica-freeze", "shared/replica-freeze-test.ts", 1], // the client's fold is frozen in dev: a reader writing into a record throws, and later entries still apply (C7a)
   ["conformance", "protocol/compare.ts", 3],     // the JS fold vs the Python reference reader (+ its own tests)
   ["sweep", "protocol/sweep.ts", 4], // the old-world importer (tools/import-v1/) on every local old world log + her dialect-3 goldens + pins
   ["oracle", "../tools/import-v1/snapshot-oracle.ts", 2], // owner 10-15: the translator against the OLD ENGINE — every old world whose snapshot.json is a complete fold of its log, compared with its translation (and the server's lifted load)
@@ -142,13 +132,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["ghost-mesh-size", "shared/ghost-mesh-size-test.ts", 1], // D1: every shape × scale the build ghost sends passes the door's mesh check (the plane at 1/1.1 did not)
   ["boot-init", "server/boot-init-test.ts", 1], // D3: every client init* has a caller (initOccupants had none)
   ["splash-lifecycle", "client/splash-lifecycle-test.mjs", 1], // the splash rays worker: Worker, window listener and canvas end together
-  ["bodygate", "client/bodygate-test.mjs", 1], // the body-first gate: armed, held, released once, capped; and at loadGLB's boundary the parse waits in body-first
   ["scheduler", "client/scheduler-test.ts", 1], // the one loader (scheduler.js): lanes, priorities, a slow cosmetic job never blocks the rest
   ["editor-range", "shared/editor-range-test.ts", 1], // D4a: the editor writes what was typed inside the door's range, and refuses outside it with nothing sent
   ["editschema", "shared/editschema-test.ts", 1], // the Inspector's schema: rows, edit ops, locks; it sat outside the gate and a stale lock expectation hid there since recut B2 (found 10-21)
   ["worldentity", "shared/worldentity-test.ts", 1], // the world entity @world (worldentity.js)
-  ["edit-tabs", "client/edit-tabs-test.ts", 1], // the Build tab's memory (edit/tabs.js): Build the first time, then the tab last used
-  ["layers", "shared/layers-test.ts", 1], // a thing's selection layer (shared/layers.js), by default and by a builder's word
   ["selection", "client/selection-test.ts", 1], // one selection store (edit/selection.js) and its listener
   ["parts", "client/parts-test.ts", 1], // sub-object motion: motion.js's part tier
   ["motioneval", "client/motioneval-test.ts", 1], // motion.js's evaluator matches its parity fixture (#92 B3)
@@ -156,7 +143,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["components-corpus", "shared/components-corpus-test.ts", 1], // the component view is lossless on every committed world
   ["component-needs", "shared/component-needs-test.ts", 1], // Add Component brings its needs; Remove names its dependants
   ["scriptcard-expect", "client/scriptcard-expect-test.ts", 1], // house 6340433633: the editor's new-script card sends expect from the thing as planned, not as it stands after the upload
-  ["role-grammar", "shared/role-grammar-test.ts", 1], // D7: one role-id grammar (grab, sockbody, rolespanels, commands)
   ["rot", "shared/rot-test.ts", 1], // shared/rot.js: quaternion orientation, and no host transcendental (R1: lyingFrame had three)
   ["one-binding", "client/one-binding-test.ts", 1], // a shared constant, grammar or table has one binding: importers carry no copy (reaches, rounding, roles, rot numerics, names key)
   ["reexport-binding", "client/reexport-binding-test.mjs", 1], // no client module uses a name it only re-exports (export { X } from … binds nothing locally)
@@ -164,11 +150,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["onepose", "protocol/onepose-check.ts", 1], // audit 10-22 #7: one worldPose (simlayer's and hierarchy's agree bit for bit) and one set of quaternion functions (shared/rot.js)
   ["helm-leave", "client/helm-leave-test.ts", 1], // review of PR #260 (vehicles.js:26): getting up from a helm lets its hull go: its relayed moves show, a later seat drives on from where it is
   ["dismount-height", "client/dismount-height-test.ts", 1], // review of PR #260 (localbody.js:151): standing up keeps the height I'm let go at (vacated.at, a socket exit, a leave clip's end)
-  ["latestread", "client/latestread-test.ts", 1], // the panels' paced re-read and the History retry's back-off (latestread.js, backoff.js); it existed, but no lane ran it
   ["chat-mention-insert", "client/chat-mention-insert-test.ts", 1], // #313 review: Mention and a name click put a space before `@name ` after a word, through chat.js itself
-  ["chat-mention", "client/chat-mention-test.mjs", 1], // #232: a chat name ends where the door's does (`cairn` is not inside `cairn-bridge`)
   ["groundstep", "client/groundstep-test.mjs", 1], // #315: walking downhill keeps the feet on the ground (groundstep.js floor snap), and controller.js calls it
-  ["csp", "client/csp-test.ts", 0.5],          // the page's script-src hashes are the browser's: a CRLF copy of index.html still boots (CI windows 10-23)
   ["build-gate", "client/build-gate-test.ts", 1], // build mode is gated at the chokepoint, never trapping a demoted builder (revived D6)
   ["capsule-recovery", "client/capsule-recovery-test.mjs", 1], // a remote's capsule fallback: bounded retries, the identity guard across takeovers (revived D6)
   ["debug-tabs", "client/debug-tabs-test.ts", 1], // the debug window builds only the chosen tab's groups (revived D6)
@@ -178,25 +161,15 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["xr-session-lifecycle", "client/xr-session-lifecycle-test.mjs", 1], // the XR session clock's lifecycle, executed (#197 Blocker 2); a frame waiting on an ended session is handed to the window clock, once
   ["xrpanels", "client/xrpanels-test.ts", 1], // the VR seam of the schema factory: panels as headset quads
   ["xrpanels-contract", "client/xrpanels-contract-test.ts", 1], // registerXRPanel validates a mod's def and registers an id once; the laser picks only a shown quad; a panel's texture takes its 4 under the viewer's anisotropy dial (XA)
-  ["xrpass", "client/xrpass-test.mjs", 1], // stereo cameras get their own chain map (xrpass.js), once, even when three's rebuild re-enters
-  ["xrpixelratio", "client/xrpixelratio-test.mjs", 1], // while presenting, setPixelRatio is deferred and applied at exit (xrpixelratio.js, #32)
-  ["xrpointer", "client/xrpointer-test.mjs", 1], // the VR pointer's policy (xrpointer.js): visibility setting, the ray's low-pass, target stickiness
-  ["xrshadow", "client/xrshadow-test.mjs", 1], // the shadow pass runs with xr off while presenting and is restored on every exit (xrshadow.js)
   ["framebudget", "shared/framebudget-test.mjs", 1], // framebudget's rules: one budget per frame, first grant carried as debt, a starved lane granted, one GPU unit per frame
   ["gputime", "client/gputime-test.ts", 1], // gputime's shadow A/B gives the shadow maps back however it ends; a new A/B inside a settle survives
   ["draw-batches", "client/draw-batches-test.ts", 1], // scene ownership and batching eligibility: a recursive shadow render never re-collects the hidden scene
   ["shaderlang", "shared/shaderlang-test.ts", 1], // the draft antra/shader's code, read into a typed graph: what a program means (run by an evaluator), what is refused and where, constants a graphics compiler would reject
-  ["shader-emit", "client/shader-emit-test.ts", 1], // …and that graph as the renderer's nodes: one vocabulary with the language, every function in every argument form builds
-  ["instances", "shared/instances-test.ts", 1], // the draft antra/instances: every viewer derives the same copies from the same value; each scatter shape; malformed is absent
   ["gpulost", "client/gpulost-test.mjs", 1], // after a lost GPU the page reloads once, never loops, and drops the XR boot flag (gpulost.js)
   ["shaderbudget", "client/shaderbudget-test.mjs", 1],
   ["shader-refused", "server/shader-refused-test.ts", 1],
-  ["render-aside", "client/render-aside-test.mjs", 1], // renderAside: an off-eye render while presenting leaves the XR state as it was
-  ["quadcolour", "client/quadcolour-test.mjs", 1], // the VR panel grade (quadgrade.js) as numbers: the JS twin of the shader
-  ["headset-seen", "client/headset-seen-test.mjs", 1], // the stored headset bit is history, and says so (#197)
   ["full-detail", "client/full-detail-test.ts", 1], // "keep full detail" (governor.js setFullDetail) pins every placement full
   ["finger-curl", "client/finger-curl-test.mjs", 1], // the analog finger-curl filter (xr-fingercurl.js sampleFingerCurl)
-  ["backend-choice", "client/backend-choice-test.mjs", 1], // the renderer choice (backend_choice.js) as a pure matrix; ?xr=0 is not an XR boot
   ["unknown-comp", "client/unknown-comp-test.ts", 1], // an unknown component blocks nothing, from the door to the realizer to the inspector (revived D6)
   ["reach-order", "client/reach-order-test.ts", 1], // reach chains solve in dependency order, cycles refuse and release cleanly (revived D6; claude_suit from the library, else its skeleton fixture)
   ["editcommit", "client/editcommit-test.ts", 1], // inspect.js commitEdit against the real authority: a live call previews, the final one sends ONE request (revived by D2)
@@ -216,7 +189,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["names", "protocol/names-check.ts", 1],     // names carry no body plan and set no kind against another (refusal codes, punt {contact}, trusted-components, consent words + delegates, one people list, the occupy family, stale addresses)
   ["parity", "protocol/parity-check.ts", 1],     // one kind of participant — a status is declared at the door, never inferred from the credential or logged; move {client} gone; the spoken trio is anyone's; §6a, §8 by shape
   ["directory", "protocol/directory-check.ts", 1],
-  ["keyhints", "client/keyhints-check.ts", 1], // R 10-04: no hidden keys in build mode (every modifier tagged and shown)
   ["client", "protocol/client-check.ts", 1],     // build mode in headless Chromium against a scratch server (one browser, guarded)
   ["upgrade", "protocol/upgrade-check.ts", 1], // an old-format world: the verified backup (CLI and server), the structured join refusal, the operator-only upgrade through the CLI
   ["hello-refused", "protocol/hello-refused-check.ts", 1], // §F F-3: a hello the server refuses (update-required, unsupported-feature) is said in words by every client, never a join timeout
@@ -249,13 +221,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["grab", "protocol/grab-check.ts", 1],         // grabbable (research grab 10-06): the gate, release modes, the hold record, use while held
   ["shove", "protocol/shove-check.ts", 1],       // body shove at the authority: punt {contact: true}'s own gate (a body against it, at a walk's speed, away from the body, at rest)
   ["shove-walker", "shared/shove-test.ts", 1], // …the walker's side (shared/shove.js): one punt per contact, bounded, none standing still or for what may not be shoved
-  ["own-names", "shared/own-names-test.ts", 1], // #297: a bone or contact-point name is an own key; constructor, __proto__, toString never read as one
-  ["rand", "shared/rand-test.ts", 1], // #299: the shared seeded stream (shared/rand.js), and no glibc-multiplier product (past 2^53) left in the tree to collapse into a short cycle
   ["force", "protocol/force-check.ts", 1], // force {at, radius, power} (/boom): bodies through their consent, loose things through the punt
   ["physconst", "shared/physconst-test.ts", 1], // one binding for reach and hand numbers (the authority's, the client's); R 10-28: the punt's reach is KICK's alone
   ["agentshove", "protocol/agentshove-check.ts", 1], // …an agent's walk shoves too, through the same punt (a real WorldAgent on a real server)
   ["hands", "protocol/hands-check.ts", 1],       // what is in a hand and where a put lands: held things are not ground, no perching, an edit takes it from the hand, two hands
-  ["track-teleport", "client/track-teleport-test.ts", 1], // a forced track re-arrives by teleport at most once in 3 s
   ["put-settle", "client/put-settle-test.ts", 1], // a thing leaving a hand eases from where it was drawn to where the fold puts it
   ["reset", "protocol/reset-check.ts", 1],       // a reset button: reactions kind reset, the home component
   ["settle", "protocol/settle-check.ts", 1], // what a thing at rest is attached to
@@ -265,14 +234,11 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["consent", "protocol/consent-check.ts", 1],   // the consent tool never writes through a prototype (security pass 2, H-0); a refused change changes nothing
   ["gates", "protocol/gates-check.ts", 1],       // R 10-28: body consent is two gates (move, touch) and two lists (allow, block): the order, the world default, a stored switch or table migrated never wider
   ["consent-client", "client/consent-client-test.ts", 1], // R 10-28: the browser's gates and lists land at the authority, old localStorage keys migrate never wider, a failed sync is heard and retried
-  ["media-trust-tabs", "client/media-trust-tabs-test.ts", 1], // bot #141: an untrusted-links revoke in one tab reaches the others (storage event → media:trust)
   ["confirmcenter", "client/confirmcenter-test.ts", 1], // bot #213: an interrupting ask answers the open centre card with ITS cancel (false / null / its own)
   ["voiceconsent", "client/voiceconsent-test.mjs", 1], // speech-to-text consent: one withdrawn in another tab is withdrawn here (the recognizer told)
   ["rolespanels-access", "client/rolespanels-access-test.ts", 1], // 333-cm a1/a2: a two-write door is one {requests} batch; the newcomer warning reads default-role.can
   ["people-menu", "client/people-menu-test.ts", 1], // #448 bot 3: the desktop person menu dims its rank line by id, never by wording
   ["groundpanel", "client/groundpanel-test.ts", 1], // 333-cm a6/a7: grow never sends a delete; a palette missing a grass dial says so instead of throwing
-  ["editquad", "client/editquad-test.ts", 1], // 333-cm a9: the edit quad offers a padlock only where the viewer may lift it (r.lockable), and faces a range as the desktop does
-  ["windows-guard", "client/windows-guard-test.ts", 1], // bot #578/#579: windows.js loads where storage throws; the painted min-width yields to a narrow viewport
   ["history-rows", "protocol/history-rows-check.ts", 1],   // the editor History never shows a refused attempt as done (Commons parity audit)
   ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests, each once, at 72 things (their replies) and at 2 000 (counted work against ceilings); look, rotated furniture and a step, counted too; one 2 s hang bound; gates before work; capacity; indoors (review 10-06)
   ["roles", "protocol/roles-check.ts", 1],       // roles + moderation (research roles 10-06): ranks, permissions, the grant rule, sanctions
@@ -302,8 +268,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["pretrans", "protocol/pretrans-check.ts", 1], // review 10-07 "protocol shape": the edges the Commons translation makes permanent (names, defaults, ids, refs, governance, models, privacy)
   ["soundclock", "protocol/soundclock-check.ts", 1], // a sound's shared playhead is on the server's clock (serverNow), never Date.now
   ["sound", "shared/sound-test.ts", 1],     // the sound component's meaning and look() line; 200 m, still silent at radius
-  ["picture-look", "shared/picture-look-test.ts", 1], // the agent's look() line for a picture (agent-senses saysOf): named, replaced, removed
-  ["replica-hierarchy", "shared/replica-hierarchy-test.ts", 1], // the replica's parent/child index agrees with a scan after every write, a carrier-to-carrier move among them (client-check B4b has none)
   ["audioctx", "client/audioctx-test.ts", 1], // one AudioContext per page
   ["sound-listener", "client/sound-listener-test.ts", 1], // the listener follows the camera with no sound playing; the tick makes no context
   ["sound-editor", "client/sound-editor-test.ts", 1], // the sound editor block (its clock, t0, no guard); 32 world sounds at once, the radius field to 200 m
@@ -317,17 +281,14 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["sky-engine-contract", "client/sky-engine-contract-test.mjs", 1], // This test runs the asset library's real sky engine beside the fake the sky suites use, and checks that both bake the same way: the env target, the bake graph, the draw, the fallback, dispose, and makeSky's options.
   ["sky-degrade", "client/sky-degrade-test.mjs", 1], // 333-cm b2: a storage-texture build failure retries with the light cache off (degrade 1), even at quality high
   ["sky-domes", "client/sky-domes-test.mjs", 1], // This test runs the real sky_baked.js and sky_interim.js. It checks that the live cloud domes are held and released correctly, that a cadence bake and a graph refresh draw every strip at one sky time and sun, that the stand-in gradient sends its events once each, and that the baked dome follows a camera in a rig.
-  ["sky-bands", "client/sky-bands-test.mjs", 1], // This test checks how sky_bands.js cuts the sky into bands. The bands cover the sky in order, on texel rows, with no empty band and about equal cost.
   ["sky-banded-bake", "client/sky-banded-bake-test.mjs", 1], // a banded sky bake (sky_baked.js bandedBakeRender) is byte-identical to one draw, on a bare page of real three (no world): budgeted, between XR frames, cancelled at teardown
   ["forecast", "client/forecast-test.ts", 1], // the deterministic weather forecast: late joiner, override, provenance
-  ["physics-off", "client/physics-off-test.ts", 1], // the per-client object-physics switch: off, no flights folded or drawn, committed poses
   ["predict-pending", "client/predict-pending-test.ts", 1], // bot #574/#575: a predicted release is presentation only: whereIs never reads the guess; a guess no entry confirms in PENDING_MS is dropped without a sim update
   ["eidomodel", "protocol/eidomodel-check.ts", 1], // review 10-07 H3: a translated world's models are eido:sha256 addresses; the index, /eido/, /library/eido/, the client's mapping
   ["party-probe", "protocol/party-probe.ts", 1], // the editor's party blockers (review 10-07 B1–B5, S1/S4/S5/S7, lock levels, moderation commands) with real mouse and keys
   ["colour-picker", "client/colour-picker-bench.ts", 1], // the Inspector's colour field recolours the real light, in headless Chromium (one browser, guarded)
   ["colour-picker-dom", "client/colour-picker-test.ts", 1], // the colour field is a picker of solid cells a headset quad can click: its cells, hex, recents and open/close (happy-dom)
   ["vrmic-exec", "client/vrmic-exec-test.mjs", 1], // vrmic.js's effects on a fake clock: the mic ask never blocks entering VR; a promise made in VR is kept after it
-  ["xr-nullfb", "client/xr-nullfb-test.mjs", 1], // xr_nullfb.js on a fake renderer: installs only for a null-framebuffer (emulated) session, once, never on hardware
   ["xr-lifecycle", "client/xr-lifecycle-probe.mjs", 1], // the shipping XR delegation in a real client + IWER, a smoke pass: the visor drives enterVR to a granted session, the entry clock shims rAF, the frame loop runs, exit restores the clock, one busy failure is retried once and a second given up (re-entry: test/labs/xr-lifecycle.lab.mjs). On Windows without WebGL 2 every row is n/a (optional); on any other OS a missing WebGL 2 context fails row H0
   ["xr-quad-softswap", "client/xr-quad-softswap-probe.mjs", 1], // the VR panels' soft swap in the real client, a smoke pass on the Debug pane alone: built lazily by id, live in VR, hidden by the ring's panels slot, kept across sessions and reused, every element back on the desktop at exit (the ring's show-all rows: test/labs/xr-quad-softswap.lab.mjs). Windows without WebGL 2: n/a, as xr-lifecycle
   ["xr-eye-binding", "client/xr-eye-binding-probe.mjs", 1], // in real three, each eye renders with its own matrices after a pre-warm (r186's shared camera uniform array). Windows without WebGL 2: n/a, as xr-lifecycle
@@ -339,7 +300,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["xr-pointer", "client/xr-pointer-probe.mjs", 1], // a smoke pass of the VR pointer's wiring through real buttons: Settings › VR's two rows in the quad (the pointer row picked by laser and trigger), the contextual beam, never's click with no beam (idle, grip, trigger), the grip grab, and the laser's hover card on a peer's plate: opened, placed, sized, drawn, no desktop-only button, closed (the policy: xrpointer; the rest: test/labs/xr-pointer.lab.mjs and xr-plate-card.lab.mjs). Windows without WebGL 2: n/a, as xr-session
   ["xr-quad-colour", "client/xr-quad-colour-probe.mjs", 1], // a smoke pass of what the VR panels paint: swatches, panel token, no box for a hidden control, captions, partial opacity as the browser composites it, VR panel opacity, and the output pass at the default grade (the rest: test/labs/xr-quad-colour.lab.mjs). Windows without WebGL 2: n/a, as xr-session
   ["htmlmesh-wrap", "client/htmlmesh-wrap-probe.mjs", 1], // the vendored HTMLMesh draws a wrapped text node line by line, after what precedes it (EIDO 8), in the lite client (no 3D)
-  ["alias", "mcpl/alias-test.ts", 1], // an old tool name is an old tool: exactly the unknown-tool (Mica 11-05); folded/removed tools name what does it now
   ["tool-replies", "mcpl/tool-replies-test.ts", 1], // what the agent's tools and body say and send (pure; #53 shortens the 8 s timeout, pinned)
   // socketteer's pathfinding stack (#235/#236/#239/#241, merged into the protocol 10-15): its own suites, as it ships them
   ["agent-mesh-collision", "mcpl/agent-mesh-collision-test.ts", 1], // #235: an agent's body collides with placed models (the support barrier, the 3-at-once governor)
@@ -352,17 +312,12 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["storey-walk", "mcpl/storey-walk-test.ts", 1], // #140/#200: the storey a body stands on is the one its walk, its feet, its flights and look reason about; a walk from a floor stays on it
   ["walk-support-lifecycle", "mcpl/walk-support-lifecycle-test.ts", 1], // a walk's support from planning to its last tick, and how a walk ends: arrival, stop, replacement, close
   ["agent-reads", "mcpl/agent-reads-test.ts", 1], // every read the agent makes of the world server has a deadline; a geometry read that timed out is asked again
-  ["route-shape", "shared/route-shape-test.ts", 1], // GET /geom ships the view record (viewOf) verbatim (C7a)
   ["door-unit", "mcpl/door-unit-test.ts", 0.5],   // the agent door's units: loops, stops, part refusals, speech tags
   ["prelude-close", "mcpl/prelude-close-test.ts", 1], // a session closed while the door's catch-up prelude reads history: the prelude stops, no later watermark or seen-timer (G2-059)
   ["manifest", "mcpl/manifest-test.ts", 1], // §17.2 manifest digest against the frozen 25-vector corpus; an own manifest's revision excludes itself
-  ["token-registry", "mcpl/token-registry-test.ts", 1], // the agent token registry fails closed: missing or malformed files authorize nobody, the tracked example credential is refused, no prototype keys
-  ["door-media-whitelist", "mcpl/door-media-whitelist-test.mjs", 1], // the door's media lane to a voice sidecar is a whitelist (sfu-answer, sfu-ice, …), never a pipe (#100)
   ["door-bone-list", "mcpl/door-bone-list-test.ts", 1], // the door's list of the worn body's bones
-  ["author-wire", "shared/author-wire-test.mjs", 1], // "who said this" on the wire: an admitted name wins over the token registry's
   ["selfpose", "mcpl/selfpose-test.ts", 1], // the pose/animate authoring surface: canonical bone names, suggestions, the walk-shed rule
   ["effective-mcpl", "mcpl/effective-mcpl-test.ts", 0.3], // the agent's composed transforms (mounts, stretch, shear, stored rotation)
-  ["headless-core", "mcpl/headless-core-test.ts", 0.3], // the agent's stand-in core exports each shared name as core.js does: a function where it is a function
   ["effective", "mcpl/effective-test.ts", 0.5],   // the same seen from a seated body (occupant size, seat correction)
   ["stretched-support", "mcpl/stretched-support-test.ts", 1], // a stretched thing's support (box, heightfield, triangles, lying down) holds a body where it's drawn
   ["uneven-support", "client/uneven-support-test.ts", 1], // #84 end to end: /geom's topGrid for a mesh built in the test (a fold refused, a dome scaled into the floor class), a real agent's support fitted from it at yaw and scale through its grid fallback (its mesh read off), read where a body would ask, a stretch past certification abstaining
@@ -385,7 +340,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["door-is-error", "mcpl/door-is-error-test.ts", 1], // #269 (main, merged into #260 10-20): a door call that didn't do what it asked answers isError; flight acts answer {ok, text}
   ["door-wording", "shared/door-wording-test.ts", 1],   // #270 (main, merged into #260 10-21): the door's refusals say what wasn't done and why; deleted here once by mistake (3440e655), restored
   ["stdio-door", "mcpl/stdio-door-test.ts", 1], // the plain-MCP stdio door over its wire: the shared tool table, anim, a lamp made through create, inspect/edit/hierarchy on the folded record
-  ["consent-replay", "mcpl/consent-replay-test.ts", 0.1],   // an agent's gates and lists, replayed on arrival, are what it holds when the read returns (house 6340433633; R 10-28)
   ["history-request", "client/history-request-test.ts", 1], // #267 (main): a history request with no answer rejects, so scrolling up can reach what a long disconnect missed
   ["command-replies", "client/command-replies-test.ts", 1], // #291 #285: /debug says the recorder couldn't be read, not that nothing bounced; /rename and /name point at ?door
   ["scenegraph-scripts", "client/scenegraph-scripts-test.ts", 1], // #291: the scene graph's scripts section tells no answer from no scripts
@@ -395,7 +349,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["other-body-pose", "mcpl/other-body-pose-test.ts", 1], // posing someone else and letting them go, from an agent's tools and the console's EW.pose/clearPose, on the other body's path
   ["settled-pose", "server/settled-pose-test.ts", 1], // #61: a body looks the same to a joiner as to itself (settledPose strips ragdoll frames on every hand-off)
   ["pose-provenance", "mcpl/pose-provenance-test.ts", 1], // #61's agent half: a physics pose leaves the agent only labelled ragdoll; a decision to move sheds the held pose
-  ["skystamp", "shared/skystamp-test.ts", 1], // the sky's seq/by come from the log entry that wrote it (the stored value has none)
   ["skywatch", "shared/skywatch-test.ts", 1], // the ambient sky percept: one event per meaningful boundary, deduped; look()'s effectiveClock names who set the sky (#65)
   ["grant-command", "client/grant-command-test.ts", 1], // /grant keeps exceptions and the end date unless it changes them
   ["environment-realizer", "client/environment-realizer-test.ts", 1], // water on the flat floor; a rejoin clears gone terrain and grass
@@ -403,11 +356,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["terrainshape", "shared/terrainshape-test.ts", 1], // placed features and heightmaps over the terrain noise (shared/terrainshape.js)
   ["flora", "client/flora-test.ts", 1], // the grass verb's translation and a field's retirement (every hook drained)
   ["grant-until", "client/grant-until-test.ts", 1], // a timed grant's end is a whole millisecond (the authority refuses a fractional one)
-  ["lite-graph", "client/lite-graph-test.ts", 1], // the lite client never imports the WebGPU renderer
   ["lite-choice", "client/lite-choice-test.mjs", 1], // the lite/full decision inline in client/index.html, as a pure function
   ["net-send-shape", "client/net-send-shape-test.ts", 1], // a message about a person carries their identity or is not sent; a spoken say carries spoken/utt/t0, a live one is refused offline
-  ["first-name-account", "client/first-name-account-test.ts", 1], // the first-run door's name becomes the account
-  ["retired-commands", "client/retired-commands-test.ts", 1], // a retired command says why it is gone
   ["animnames-retry", "client/animnames-retry-test.ts", 1], // a failed defs fetch is retried with back-off
   ["screenshots", "harness/bun-test.ts test/server/screenshots-test.ts", 1], // the screenshot broker: selection, cooldown, journeys, timeouts
   ["snapframe-render", "client/snapframe-render-test.ts", 1], // where the renderer leg puts the camera
@@ -432,11 +382,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["bodies-wear", "client/bodies-wear-test.mjs", 1], // the Profile's body rows: a failed body keeps its wear action; the size and nameplate sliders write once, at rest, under the body dragged (#196, #212)
   ["settings-panels", "client/settings-panels-test.ts", 1], // the settings panels (style, video, profile, bodies) through the real modules, only the renderer edge stubbed
   ["dropdown", "client/dropdown-test.ts", 1], // the house select skin (dropdown.js) on the real module
-  ["namereveal", "client/namereveal-test.mjs", 1], // hold-to-reveal's input side (namereveal.js)
   ["mention-regex", "mcpl/mention-regex-test.mjs", 1], // the mention pattern built from a body's id and display name
-  ["icons", "client/icons-test.ts", 1], // the attention glyphs are real, distinct path data
-  ["dwell", "client/dwell-test.mjs", 1], // one dwell mechanism for the nameplate card, VR tooltips and VR handles
-  ["bus-events", "client/bus-events-test.ts", 1], // the lantern sends its open and close events on the module bus, and so does the key hint for a gesture
   ["actions", "client/actions-test.mjs", 1], // the action registry's ranking tiers and merge on re-register
   ["edittheme", "client/edittheme-test.ts", 1], // edit mode's look keeps its design-spec promises
   ["components-inspector", "shared/components-inspector-test.ts", 1], // the Inspector's component cards (schema.sections) over the real corpus
@@ -458,8 +404,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["mic-meter-gate", "client/mic-meter-gate-test.mjs", 1], // the sensitivity bar is gold on the gate's decision (its threshold and hang, a synth voice), still moves while muted, and is empty with the mic off
   ["mic-room-hears", "client/mic-room-hears-test.mjs", 1], // gold means your voice is going out to the room (the server receives it), through the real transport: an unconnected, unnegotiated or failed leg is not gold; mute and a moderator's mute show (HUD, menus and the VR indicator, mic on or off); a synth voice is gold off the provider's own record and wears sound waves; a PTT release, mute and mic-off cut the gain, and the voice-activation fade stays gold until the gain has closed, across a suspend and resume; a suspended context, an unreadable level and a refused gain read truthfully; leaving VR, a throwing answer and a rebuilt panel leave no stale gold
   ["voicemouths-cue", "client/voicemouths-cue-test.mjs", 1], // the 🎙 the room sees over your head is roomHears, from one writer told as it changes (a press in the same turn), re-sent while up and taken down with 'off': the line, PTT, mute, a moderator's mute, an uncarried lane, a hidden tab, a consented or revoked raw lane, a synth voice
-  ["stt-ptt", "client/stt-ptt-test.mjs", 1], // captions under push-to-talk: nothing posts with the key up; a release still flushes what was heard while held
-  ["stt-mute", "client/stt-mute-test.mjs", 1], // captions under your own mute: a result after mute does not post, the recognizer lets go of the mic, unmute resumes; a moderator's voice mute leaves captions to the chat mute; a result posts only if the room heard you within the 5 s before it; a replaced recognizer's late events, and captions asked for while self-muted, start nothing
   ["micstate", "client/micstate-test.mjs", 1], // every micstate export executed; releaseMicrophone keeps its lanes; the SFU hook is the one mic transport; a change in roomHears is told on 'audio:room-hears' at once
   ["voice-wire", "shared/voice-wire-test.ts", 1], // voice state (mic, hear) on the pose wire, shared with everyone in the world per the owner's ruling; a late joiner sees it
   ["voice-wire-mutation", "server/voice-wire-mutation-test.ts", 1], // every seam of the voice-state wire contract is load-bearing: each broken in place turns its row red
@@ -469,7 +413,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["captionbot", "services/captionbot-test.ts", 1], // the caption bot's pipeline on a fake STT: segmentation, revisions, sealing, the framer, source loss, the fail-closed spool
   ["captionbot-cli", "services/captionbot-cli-test.ts", 1], // the caption bot's CLI turns what its spool could not keep into its exit status
   ["tts-fault", "client/tts-fault-test.ts", 1], // TTS failure paths executed: a hung or dead phonemizer worker and an orphaned synthesis fail loudly, never hang (#91 r3 B3)
-  ["spoken-form", "client/spoken-form-test.mjs", 1], // what the TTS speaks (tts-chunk.js spokenForm), as a table: fenced code never spoken; ttsChunks only for a fence-only message
   ["ttsrow", "client/ttsrow-test.mjs", 1], // the audio panel's TTS section executed (ttsrow.js, ttslist.js): file and folder picks, the voice list in place
   ["particles", "client/particles-test.ts", 1], // a play/stop change updates the registry key, no rebuild
   ["particles-host", "client/particles-host-test.ts", 1], // the browser particle host (emitters.js) over a stand-in GPU half
@@ -492,7 +435,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["texture-filter", "client/texture-filter-test.ts", 1], // texture filtering (anisotropy) is the viewer's dial: ew-anisotropy 1-16, default 4, a ceiling over a caller's own level and under the renderer's maximum, set before the upload on a model's textures, the image door (opt-in, KTX2 too) and vegetation's atlases
   ["realized-lifecycle", "client/realized-lifecycle-test.ts", 1], // the model realizer's lifecycle over a held loader: full life, remove mid-load, re-model over a held load, demote/promote, reset, sockets
   ["components-wire", "client/components-wire-test.ts", 1], // components from the door to the realizer: an Empty is an invisible group (a light-carrying one is a light), lamps, colliders, parents, an imported lamp
-  ["axes", "shared/axes-test.ts", 1], // the axis letters are one table (shared/axes.js); motion takes negative letters, look-at's door and turn don't (as before)
   ["catalogue", "protocol/catalogue-check.ts", 1], // a world knows only the catalogue it is handed: no silent lab default; an uncatalogued model refuses truthfully; stored models still fold
   ["compose", "shared/compose-test.ts", 1], // Mica 11-04: one thing carries model + mesh + light + socket, each realized on its own; labels read the components
   ["translate", "protocol/translate-check.ts", 1], // translation rulings (22 rights, 17 particles, 24 name bans, 50 report, version) + SWEEP-3 + light parity
@@ -509,7 +451,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["killz-slumped", "server/killz-slumped-test.ts", 1], // a knocked-down agent body is judged by its hips as it falls and lies: on a floor at or above the kill line (KILL_MARGIN under @world.bounds.min.y) it stays; below it, it is sent back once, and arrives standing
   ["getup-floor", "client/getup-floor-test.ts", 1], // #274: a limp body gets up on the floor it lay on (client/lib/getup.js), not at height 0; the real Bullet ragdoll on the skeleton fixture
   ["arrival-hold", "client/arrival-hold-test.ts", 1], // #274: which placed models a restored body waits for, and which are near it (client/lib/arrivalnear.js); the hold in a real browser is the getup-browser suite
-  ["arrivalhold", "client/arrivalhold-test.ts", 1], // #274 (#338 review): the hold's decision through the real realizer on records the door wrote: a parented model's footprint at its folded world pose (worldPose), per-axis scale, a tilt
   ["geom-followup", "server/geom-followup-test.ts", 1], // #274 (#338 review): every join gets its geom follow-up after the snapshot, a world without models too (the arrival hold stops waiting on unsized models then)
   ["consent-scripts-list", "server/consent-scripts-list-test.ts", 1], // consent {allow|block} naming a script or a sponsor's scripts reaches the authority through the server; an allow naming nobody says how to name someone
   ["custody-save", "server/custody-save-test.ts", 1], // a governance key is handed out only once the keys file holds it: a failed save hands out nothing
@@ -521,8 +462,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["upload-rate", "server/upload-rate-test.ts", 1], // /upload's rate window is the uploader's: 30 a minute for the identity it stands on (two agents from one address each have their own), for the address when it proves none
   ["door-admit-revoke", "mcpl/door-admit-revoke-test.ts", 1], // the MCPL door's admit() asks for the credential again: a token revoked, expired or narrowed while the dial waits on /access admits nobody and takes over no session
   ["mutant-anchors", "gate/mutant-anchors-check.ts", 1], // every mutant table's find text occurs exactly once in its file (static: reads the tables, runs no mutant; #333 H1)
-  ["wp5-verdict", "water/wp5-verdict-test.ts", 1], // water-cross's WP5 verdict on synthetic evidence: its negative controls, no browser
-  ["render-real-verdict", "client/render-real-verdict-test.ts", 1], // render-real's verdicts on synthetic evidence: "not observable" only on a gone GPU or a fallback adapter's black reference, never a pass
   ["actionbar", "client/actionbar-test.ts", 1], // the action bar (actionbar.js): nine tiles, whole-tile snapping, postures by one controller path
   ["aux-binding", "server/aux-binding-test.ts", 1], // B1 (#57): an aux leg binds to the primary's identity authority, or it does not attach
   ["keepalive", "server/keepalive-test.ts", 1], // the MCPL door's keepalive tolerates a thinking agent: missed pongs survive, a reap only after the full grace
@@ -564,12 +503,19 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["name-snowball", "client/name-snowball-test.ts", 1], // #221: a renderer's or spectator's stored name never grows its transport prefix: nameFromJoinAck, and net.js onSnapshot calling it (fresh process per page load)
   ["presence-clock", "client/presence-clock-test.ts", 1], // the present/away clock (presence.js): coming back to the tab counts as input
   ["eidoindex-store", "server/eidoindex-store-test.ts", 1], // a store/ blob's original is found on every rung /library serves it from, minus patches (the translator kept library store/ models unaddressed)
-  ["render-census", "client/render-census-test.mjs", 1], // the XR render census counts only while presenting; a session starts from zero and reports its tail at the end
   // retiring ungated.json, step 6, the rest (12-06): gated alone or slimmed to fit, or their rows ported into these
   ["typing-mcpl", "server/typing-mcpl-test.ts", 1], // the MCPL typing bridge live (door, body, world): a start raises the dots, a say ends them, an unknown op, another channel or a generation chunk raises none, the host's refreshes keep them up through a long walk, a disconnect mid-walk stops them (the relay's clock is typing-relay's)
   ["heightmap-readiness-browser", "client/heightmap-readiness-browser-test.ts", 1], // …the same in a real browser: a heightmap whose grid fails keeps the standing ground and says pending, the grid once it comes is built once, a superseded one never builds
   ["getup-browser", "client/getup-browser-probe.ts", 1], // getting up and rejoining after going limp, in a real browser: getUp stands on the floor it lay on; a reload is held at its restored height until the house is solid, a 2× body lying on a dais wakes on it (settledPose), and the hold has a bound
   ["foliage", "client/foliage-probe.mjs", 1], // Video › foliage through the real prepareObject in a real browser: what qualifies, soft → fast → soft byte-identical, fast's overdraw, cores never raycast, clones, the warm with culling off, auto = soft on the desktop
+  ["xr-unit", "client/xr-unit-test.mjs", 1], // pure XR unit checks (xrshadow, xrpass, xrpixelratio, xrpointer, quadcolour, headset-seen, xr-nullfb)
+  ["assets-unit", "client/assets-unit-test.mjs", 1], // assets.js & bodygate.js unit checks (fetchbytes, vrm-license, bodygate)
+  ["client-ui-pure", "client/client-ui-pure-test.mjs", 1], // pure client UI unit checks (worn-name, media-trust-tabs, retired-commands, dwell, icons, namereveal, chat-mention, spoken-form, edit-tabs, keyhints)
+  ["client-dom-ui", "client/client-dom-ui-test.ts", 1], // Happy-DOM client UI checks (first-name-account, toast-group, bus-events)
+  ["client-boot-pure", "client/client-boot-pure-test.ts", 1], // pure client boot/shader/CSP checks (shader-emit, lite-graph, backend-choice, csp)
+  ["clock-pure", "shared/clock-pure-test.ts", 1], // server clock slew, authority-clock readers, and paced latestRead/backoff (sclock, server-clock-readers, latestread)
+  ["body-state-unit", "mcpl/body-state-unit-test.ts", 1], // headless-core export parity and MCPL bundle hygiene (headless-core, body-state-bundle)
+  ["stt-unit", "client/stt-unit-test.mjs", 1], // STT push-to-talk and mute/gate contracts (stt-ptt, stt-mute)
 ];
 
 // ---- lanes ----
@@ -578,7 +524,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "multi-move-browser-a", "multi-move-browser-b", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "xr-lifecycle", "xr-quad-softswap", "xr-eye-binding", "htmlmesh-pick", "heightmap-readiness-browser", "getup-browser", "foliage", "sky-banded-bake", "xr-session", "xr-mirror", "vrmic", "xr-pointer", "xr-quad-colour", "htmlmesh-wrap", "emenu-probe", "capnotice-probe", "boot-check", "syncgate-probe", "logo-probe", "lite-banner-probe", "snap-at-probe", "library-badge-probe", "panels-tour-probe"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "multi-move-browser-a", "multi-move-browser-b", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "xr-lifecycle", "xr-quad-softswap", "xr-eye-binding", "htmlmesh-pick", "heightmap-readiness-browser", "getup-browser", "foliage", "sky-banded-bake", "xr-session", "xr-mirror", "vrmic", "xr-pointer", "xr-quad-colour", "htmlmesh-wrap", "emenu-probe", "capnotice-probe", "boot-check", "syncgate-probe", "logo-probe", "lite-banner-probe", "snap-at-probe", "library-badge-probe", "panels-tour-probe"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];

@@ -19,7 +19,7 @@ export const ORRERY_ORIGIN = "https://orrery.animalabs.ai";
 /** sha256 CSP sources for every inline (src-less) <script> in an HTML document, as the browser hashes them. */
 export function inlineScriptHashes(html: string): string[] {
   const out: string[] = [];
-  // "</script foo>" is an end tag, "</script-z>" is not; only a real src attribute (not data-src) makes a script external (test/client/csp-test.ts)
+  // "</script foo>" is an end tag, "</script-z>" is not; only a real src attribute (not data-src) makes a script external (test/client/client-boot-pure-test.ts)
   for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi)) {
     if (/(?:^|\s)src\s*=/i.test(m[1])) continue;
     // the browser hashes the parsed text, in which CRLF and lone CR became LF (HTML §13.2.3.5)

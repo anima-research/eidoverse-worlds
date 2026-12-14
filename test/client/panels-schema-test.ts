@@ -13,9 +13,13 @@ GlobalRegistrator.register();
 
 // a 2D context that records what was painted and accepts every property write
 const paintLog: string[] = [];
+const painted: string[] = [];
 HTMLCanvasElement.prototype.getContext = function () {
   return new Proxy({}, {
-    get: (_t, k) => (k === 'measureText' ? () => ({ width: 10 }) : (...a: any[]) => { paintLog.push(`${String(k)}(${a.map((x) => typeof x === 'string' ? JSON.stringify(x) : x).join(',')})`); }),
+    get: (_t, k) => (k === 'measureText' ? () => ({ width: 10 }) : (...a: any[]) => {
+      if (k === 'fillText') painted.push(String(a[0]));
+      paintLog.push(`${String(k)}(${a.map((x) => typeof x === 'string' ? JSON.stringify(x) : x).join(',')})`);
+    }),
     set: () => true,
   }) as any;
 };
@@ -207,5 +211,21 @@ console.log('PANELS — a region OWNS its outer boundary (the laser lands on tho
   check('the right/bottom edge pixel is INSIDE the region', at(b.x + b.w, b.y + b.h)?.action === 'del', String(at(b.x + b.w, b.y + b.h)?.action));
   check('one pixel past the right edge is NOT', at(b.x + b.w + 1, b.y + b.h / 2)?.action !== 'del');
   check('one pixel above the top edge is NOT', at(b.x + b.w / 2, b.y - 1)?.action !== 'del'); }
+
+// ---- editquad (folded from editquad-test.ts): tree padlock regions & trimmed range faces
+{
+  const qRows = [{ id: 'high', label: 'high', locked: true, lockable: false }, { id: 'mine', label: 'mine', locked: true }, { id: 'free', label: 'free', locked: false }];
+  for (const theme of ['edit', null]) {
+    const qRegions: any[] = renderCanvas(document.createElement('canvas'), [{ t: 'tree', k: 'sel', rows: qRows }], { theme }) ?? [];
+    const locks = qRegions.filter((r) => r.action === 'lock').map((r) => r.payload);
+    check(`a9 ${theme ?? 'legacy'} quad: a lock region for the rows this viewer may lock or lift, none for one locked above their rank`,
+      locks.length === 2 && locks.includes('mine') && locks.includes('free') && !locks.includes('high'), JSON.stringify(locks));
+  }
+  for (const theme of ['edit', null]) {
+    painted.length = 0;
+    renderCanvas(document.createElement('canvas'), [{ t: 'range', k: 'mix', label: 'mix', value: 0.3, unit: '×' }], { theme });
+    check(`${theme ?? 'legacy'} quad: a range's value is faced trimmed (0.3×, as the desktop row shows it), not 0.30×`, painted.includes('0.3×') && !painted.includes('0.30×'), JSON.stringify(painted));
+  }
+}
 
 S.done();

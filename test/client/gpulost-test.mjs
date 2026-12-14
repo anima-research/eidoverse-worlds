@@ -1,12 +1,17 @@
-// gpulost's decisions, headless: reload once, never loop; the XR boot flag is dropped. Then render.js's lost-GPU gates:
-// once a loss is handled (globalThis.__gpuLost.fired) every GPU entry point reaches nothing, and reads the flag (no latch).
+// gpulost's decisions + render.js unit gates, census, and renderAside (folded from gpulost, render-census, render-aside).
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/gpulost-test.mjs
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { plugin } from 'bun';
+import { readFileSync } from 'node:fs';
 import { stubResolve } from '../harness/stub.ts';
 import { gpuLostAction, recoveryUrl, recentGpuLosses, installGpuLostRecovery, takeGpuRecovered, GPU_LOST_KEY, GPU_RECOVERED_KEY, GPU_LOST_WINDOW_MS, GPU_LOST_LONG_MS } from '../../client/lib/render/gpulost.js';
-import { suite } from "../gate/suite.ts";
-const S = suite("gpulost");
+import { suite } from '../gate/suite.ts';
+
+const S = suite('gpulost');
 const ok = (n, c, d) => S.check(n, c, d);
+const check = ok;
+
+// ---- 1. gpulost pure decisions ----
 const now = 1_000_000;
 ok('first loss reloads', gpuLostAction(now, []).reload === true);
 ok('…and records it', JSON.stringify(gpuLostAction(now, []).recent) === `[${now}]`);
@@ -14,28 +19,20 @@ ok('a second loss inside the window does NOT reload (no loop)', gpuLostAction(no
 ok('a loss outside the window reloads again', gpuLostAction(now, [now - GPU_LOST_WINDOW_MS - 1]).reload === true);
 ok('stale and junk history is dropped', JSON.stringify(gpuLostAction(now, [now - GPU_LOST_LONG_MS - 1, 'x', null, now + 99999]).recent) === `[${now}]`);
 ok('…a loss inside 15 min is kept (the long window counts it)', JSON.stringify(gpuLostAction(now, [now - GPU_LOST_WINDOW_MS - 1]).recent) === `[${now - GPU_LOST_WINDOW_MS - 1},${now}]`);
-// review 10a M2: a boot-loop whose period is longer than 2 min (a cold boot + the fatal draw) — every loss 130 s apart.
-// Simulate the page: each loss reads the stored history, stores the new one, and reloads or stops.
 { let hist = [], t = now, reloads = 0, stoppedAt = 0;
   for (let i = 1; i <= 6 && !stoppedAt; i++) { const a = gpuLostAction(t, hist); hist = a.recent; if (a.reload) reloads++; else stoppedAt = i; t += 130000; }
   ok('a loss loop 130 s apart stops by the third loss', stoppedAt === 3 && reloads === 2, JSON.stringify({ stoppedAt, reloads }));
   ok('…and says why', /3 losses inside 15 min/.test(gpuLostAction(now + 260000, [now, now + 130000]).why ?? ''), gpuLostAction(now + 260000, [now, now + 130000]).why); }
 ok('control: two losses 16 min apart both reload (the long window forgets)', gpuLostAction(now + GPU_LOST_LONG_MS + 60000, [now]).reload === true);
 ok('recovery drops ?xr and ?why, keeps world/name/key', recoveryUrl('https://h:1/?world=commons&name=Ada&key=K&xr=1&why=vr-webgl&vrprobe=1') === 'https://h:1/?world=commons&name=Ada&key=K&vrprobe=1');
-// a recovery is the NEXT boot's news, once (capnotice-probe's unseeded reload, 12-06): the reason is taken and cleared,
-// so a later boot shows no graphics chip. Mutation: takeGpuRecovered not removing the key -> red.
 { const m = new Map([[GPU_RECOVERED_KEY, 'webgl context lost']]); const win = { sessionStorage: { getItem: (k) => m.get(k) ?? null, removeItem: (k) => m.delete(k) } };
   const first = takeGpuRecovered(win), second = takeGpuRecovered(win);
   ok('a recovery\'s reason is taken once: the next boot reads it, the one after reads nothing', first === 'webgl context lost' && second === null, JSON.stringify({ first, second }));
   m.set(GPU_RECOVERED_KEY, 'x'); ok('…and a page whose own GPU was lost this boot takes nothing', takeGpuRecovered({ ...win, __gpuLost: { fired: true } }) === null && m.has(GPU_RECOVERED_KEY)); }
-// the count the graphics chip shows: losses inside the long window, junk and stale entries not counted
 { const store = (v) => ({ sessionStorage: { getItem: (k) => (k === GPU_LOST_KEY ? v : null) } });
   ok('recentGpuLosses counts the losses inside 15 min', recentGpuLosses(store(JSON.stringify([now - 1000, now - 60000])), now) === 2);
   ok('…not stale, future or junk entries', recentGpuLosses(store(JSON.stringify([now - GPU_LOST_LONG_MS - 1, now + 5, 'x', now])), now) === 1);
   ok('…and 0 for nothing or garbage', recentGpuLosses(store(null), now) === 0 && recentGpuLosses(store('{bad'), now) === 0 && recentGpuLosses({}, now) === 0); }
-// 10-08: Chrome reports reason 'destroyed' for a device it destroyed itself (headless: the swap chain's shared image
-// failed, "GPU state invalid") — no JS called destroy(). Ignoring every 'destroyed' left the page rendering into a dead
-// device, throwing each frame (and three's callDepth climbing: a fresh shader build per frame). Only OUR destroy is deliberate.
 { const fakeWin = () => ({ sessionStorage: { getItem: () => '[]', setItem: () => {} }, localStorage: { removeItem: () => {} }, location: { href: 'https://h/?world=w', search: '?world=w', replace: () => {} }, setTimeout: () => {} });
   const fakeDevice = () => { let res; const d = { lost: new Promise((r) => { res = r; }), destroy() { res({ reason: 'destroyed', message: 'Device was destroyed.' }); } }; d.loseExternally = () => res({ reason: 'destroyed', message: 'Device was destroyed.' }); return d; };
   const d1 = fakeDevice(); const r1 = installGpuLostRecovery({ renderer: { backend: { device: d1 } }, win: fakeWin() });
@@ -48,7 +45,7 @@ ok('recovery drops ?xr and ?why, keeps world/name/key', recoveryUrl('https://h:1
   await new Promise((r) => setImmediate(r));
   ok("control: reason 'unknown' still fires", r3.fired === true); }
 
-// ── the lost-GPU gates (client/lib/render/render.js), driven against a counting renderer: flag down → entered, up → not, down → again
+// ---- shared render.js stub setup (delegating hooks installed BEFORE render.js imports) ----
 GlobalRegistrator.register();
 const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, '')}`;
 plugin({ name: 'core-stub', setup(build) {
@@ -56,17 +53,38 @@ plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
 } });
-{ const { renderer, scene, camera } = await import('../stubs/core-stub.mjs');
-  // installed BEFORE render.js imports: render.js binds renderer.render / compileAsync at module scope
+
+const { renderer, scene, camera } = await import('../stubs/core-stub.mjs');
+const hooks = {
+  render: () => {},
+  compileAsync: async () => {},
+  getRenderTarget: () => null,
+  setRenderTarget: () => {},
+  updateCamera: () => {},
+};
+const stubRender = (...a) => hooks.render(...a);
+const stubCompile = async (...a) => hooks.compileAsync(...a);
+renderer.render = stubRender;
+renderer.compileAsync = stubCompile;
+renderer.getRenderTarget = () => hooks.getRenderTarget();
+renderer.setRenderTarget = (t) => hooks.setRenderTarget(t);
+renderer.xr = { enabled: false, isPresenting: false, updateCamera: (c) => hooks.updateCamera(c), getCamera: () => null, addEventListener() {}, removeEventListener() {} };
+const xr = renderer.xr;
+
+const R = await import('../../client/lib/render/render.js');
+const { renderWorld, renderAside } = R;
+
+// ---- 2. lost-GPU gates (render.js + capture.js) ----
+{
   const n = { render: 0, compile: 0, target: 0, read: 0 };
-  const stubRender = () => { n.render++; }, stubCompile = async () => { n.compile++; };
-  renderer.render = stubRender; renderer.compileAsync = stubCompile;
-  renderer.getRenderTarget = () => { n.target++; return null; };
-  const { renderWorld, renderAside } = await import('../../client/lib/render/render.js');
+  hooks.render = () => { n.render++; };
+  hooks.compileAsync = async () => { n.compile++; };
+  hooks.getRenderTarget = () => { n.target++; return null; };
+  hooks.setRenderTarget = () => {};
+  hooks.updateCamera = () => {};
   renderer.domElement = { toDataURL: () => { n.read++; return 'data:image/png;base64,' + 'A'.repeat(4000); } };
   const { captureFrame } = await import('../../client/lib/render/capture.js');
   const zero = () => { for (const k in n) n[k] = 0; };
-  // a snapshot after a handled loss refuses (throws) rather than read the stale canvas
   let threw = null;
   const legs = {
     'renderer.render': async () => { renderer.render(scene, camera); return n.render; },
@@ -88,5 +106,99 @@ plugin({ name: 'core-stub', setup(build) {
     const again = await leg();
     ok(`flag down again: ${name} reaches the renderer again`, again > 0, `entries ${again}`);
   }
-  delete globalThis.__gpuLost; }
+  delete globalThis.__gpuLost;
+}
+
+// ---- 3. render census (render-census) ----
+{
+  hooks.render = () => {};
+  hooks.getRenderTarget = () => null;
+  hooks.setRenderTarget = () => {};
+  hooks.updateCamera = () => {};
+  xr.isPresenting = false; xr.enabled = false;
+  R.renderCensusReset?.();
+
+  const desktop = (n) => { xr.isPresenting = false; for (let i = 0; i < n; i++) renderer.render(null, camera); };
+  const vrFrame = (n, cam = camera) => { xr.isPresenting = true; R.renderCensusTick(); for (let i = 0; i < n; i++) renderer.render(null, cam); };
+  const line = () => { xr.isPresenting = true; R.renderCensusTick(); return R.renderCensusTake(); };
+  const enter = () => { xr.isPresenting = true; R.renderCensusReset?.(); };
+  const other = { type: 'OrthographicCamera' };
+
+  desktop(5000);
+  enter();
+  vrFrame(3);
+  check('the first VR line counts only that frame (3), not the desktop renders before it', line().max === 3, JSON.stringify(R.renderCensus));
+  vrFrame(2); vrFrame(9); vrFrame(4);
+  check('later lines report the busiest frame since the last line (9)', line().max === 9);
+  vrFrame(2); vrFrame(12);
+  { const tail = R.renderCensusTake();
+    check('the tail taken at session end counts the final, unticked frame (12)', tail.max === 12, JSON.stringify(tail)); }
+  desktop(800);
+  enter(); vrFrame(7); vrFrame(1, other);
+  desktop(800);
+  check('(the last session did leave a foreign camera behind, so the next check means something)', R.renderCensusPeek() !== null);
+  enter();
+  check("a new session doesn't inherit the last one's foreign camera", R.renderCensusPeek() === null, JSON.stringify(R.renderCensusPeek()));
+  vrFrame(2);
+  check("a new session's first line is its own frame (2): neither the desktop nor the last session's half-frame", line().max === 2, JSON.stringify(R.renderCensus));
+  check('the desktop never counts while not presenting', (() => { line(); desktop(50); return line().max === 0; })());
+  { const src = readFileSync(`${HERE}/../../client/lib/xr/xr.js`, 'utf8');
+    const i = src.indexOf('await renderer.xr.setSession(session);'), j = src.indexOf('renderCensusReset()', i);
+    check('xr.js resets the census right after setSession resolves (source binding)', i > 0 && j > i && j - i < 400 && !src.slice(i + 39, j).includes('await'), JSON.stringify({ i, j }));
+    const e = src.indexOf("tee('[xr] session end — teardown begins')"), k = src.indexOf('renderCensusTake()', e);
+    check('xr.js reports the census tail as a session ends (source binding)', e > 0 && k > e && k - e < 500, JSON.stringify({ e, k })); }
+}
+
+// ---- 4. renderAside & renderWorld (render-aside) ----
+{
+  const log = [];
+  let target = null, throwNext = null;
+  xr.enabled = false; xr.isPresenting = false;
+  hooks.getRenderTarget = () => target;
+  hooks.setRenderTarget = (t) => { target = t; log.push(['target', t?.name ?? null]); };
+  hooks.render = (sc, cam) => { log.push(['render', cam?.name ?? null, 'xr=' + renderer.xr.enabled, 'target=' + (target?.name ?? null)]); if (throwNext) { const e = throwNext; throwNext = null; throw e; } return 'rendered'; };
+  hooks.updateCamera = (c) => log.push(['updateCamera', c === camera ? 'rig-camera' : 'other']);
+
+  const sc = {}, cam = { name: 'aside-cam' }, rt = { name: 'bake-rt' }, prior = { name: 'prior-rt' };
+
+  console.log('RENDER ASIDE — not presenting');
+  { target = prior; log.length = 0;
+    const r = renderAside(sc, cam, rt);
+    const rendered = log.find((l) => l[0] === 'render');
+    check('renders into the requested target', rendered && rendered[3] === 'target=bake-rt', JSON.stringify(log));
+    check('restores the prior render target', target === prior);
+    check('returns the renderer\'s result', r === 'rendered');
+    check('does not touch the eyes off-XR', !log.some((l) => l[0] === 'updateCamera')); }
+  console.log('RENDER ASIDE — presenting');
+  { renderer.xr.isPresenting = true; renderer.xr.enabled = true; target = null; log.length = 0;
+    renderAside(sc, cam, rt);
+    const rendered = log.find((l) => l[0] === 'render');
+    check('XR is OFF during the aside pass', rendered && rendered[2] === 'xr=false', JSON.stringify(log));
+    check('the pass targets the requested render target', rendered && rendered[3] === 'target=bake-rt');
+    check('xr.enabled restored after', renderer.xr.enabled === true);
+    check('render target restored after', target === null);
+    const i = log.findIndex((l) => l[0] === 'updateCamera');
+    check('the eyes are rebuilt from the RIG camera after the pass', i > log.findIndex((l) => l[0] === 'render') && log[i][1] === 'rig-camera', JSON.stringify(log)); }
+  console.log('RENDER ASIDE — presenting, the render THROWS');
+  { renderer.xr.isPresenting = true; renderer.xr.enabled = true; target = prior; log.length = 0;
+    throwNext = new Error('pipeline lost'); let caught = null;
+    try { renderAside(sc, cam, rt); } catch (e) { caught = e; }
+    check('the error propagates', caught?.message === 'pipeline lost');
+    check('xr.enabled restored despite the throw', renderer.xr.enabled === true);
+    check('render target restored despite the throw', target === prior);
+    check('the eyes are still rebuilt', log.some((l) => l[0] === 'updateCamera' && l[1] === 'rig-camera')); }
+  console.log('RENDER WORLD — presenting: the eyes are rebuilt from the rig BEFORE the main pass');
+  { renderer.xr.isPresenting = true; renderer.xr.enabled = true; target = null; log.length = 0;
+    let threw = null; try { renderWorld(); } catch (e) { threw = e; }
+    const iU = log.findIndex((l) => l[0] === 'updateCamera'), iR = log.findIndex((l) => l[0] === 'render');
+    check('renderWorld ran', !threw, threw?.message);
+    check('updateCamera(rig camera) precedes the main render', iU >= 0 && iR > iU && log[iU][1] === 'rig-camera', JSON.stringify(log)); }
+  console.log('RENDER WORLD — not presenting: a stale bound target is unbound at frame start');
+  { renderer.xr.isPresenting = false; target = { name: 'stale-rt', constructor: { name: 'RenderTarget' }, width: 8, height: 8 }; log.length = 0;
+    renderWorld();
+    const iR = log.findIndex((l) => l[0] === 'render');
+    check('the main pass renders to the canvas, not the stale target', iR >= 0 && log[iR][3] === 'target=null', JSON.stringify(log));
+    check('no eye rebuild off-XR', !log.some((l) => l[0] === 'updateCamera')); }
+}
+
 S.done();

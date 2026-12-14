@@ -506,7 +506,7 @@ try {
 
   }
   // the grade last, as it ran before 12-06: every row above reads the ungraded quad (setGrade({1, 1}) at the top)
-  {   // the VR grade: default (both extremes: the full matrix), against the pure-math twin (test/client/quadcolour-test.mjs tests the twin)
+  {   // the VR grade: default (both extremes: the full matrix), against the pure-math twin (test/client/xr-unit-test.mjs tests the twin)
     const { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE } = await import('../../client/lib/xr/quadgrade.js');
     const grades = [['default', GRADE_DEFAULT], ['low', { saturation: GRADE_RANGE.saturation[0], contrast: GRADE_RANGE.contrast[0] }], ['high', { saturation: GRADE_RANGE.saturation[1], contrast: GRADE_RANGE.contrast[1] }]];
     for (const [tag, g] of FULL ? grades : grades.slice(0, 1)) {   // the smoke pass: the default grade, the one a headset gets
