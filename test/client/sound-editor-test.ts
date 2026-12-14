@@ -99,6 +99,44 @@ check('no stored guard: the form too', /data-se-root/.test(render()));
   check('VOICES: 32 world sounds are heard at once', S.VOICES === 32, String(S.VOICES));
   check('the editor\'s radius field goes to SOUND_MAX_RADIUS (200 m)', new RegExp(`data-se="radius"[^>]*max="${SOUND_MAX_RADIUS}"`).test(render()) && SOUND_MAX_RADIUS === 200, render().match(/data-se="radius"[^>]*/)?.[0]); }
 
+// #368: the sound editor refuses invalid writes via schemaRefusal (never clamping) and preserves unexposed near/pitch/spatial
+{
+  const runWire = (stored: any, fields: Record<string, any>, click: 'play' | 'pause') => {
+    const prev = stub.comps.get('radio1');
+    stub.comps.set('radio1', stored ? { sound: stored } : {});
+    const committed: any[] = [];
+    let msgText = '';
+    const els: Record<string, any> = {
+      src: { value: fields.src ?? stored?.src ?? 'store/audio/0123456789abcdef.mp3' },
+      volume: { value: String(fields.volume ?? stored?.volume ?? 0.8) },
+      radius: { value: String(fields.radius ?? stored?.radius ?? 12) },
+      loop: { checked: fields.loop ?? (stored?.loop !== false) },
+      description: { value: fields.description ?? stored?.description ?? '' },
+      msg: { textContent: '', style: {} },
+      play: { handlers: {} as any, addEventListener(ev: string, fn: any) { this.handlers[ev] = fn; } },
+      pause: { handlers: {} as any, addEventListener(ev: string, fn: any) { this.handlers[ev] = fn; } },
+      silence: { addEventListener() {} }, pick: { addEventListener() {} }, file: { addEventListener() {} },
+    };
+    const root = { querySelector: (sel: string) => els[/data-se="([^"]+)"/.exec(sel)?.[1] ?? ''] ?? null };
+    const card = editor({ id: 'radio1', obj: radio, meta: stub.entityMeta.get('radio1'), bag: stub.bagOf('radio1'),
+      commit(type: string, val: any) { committed.push({ type, val }); }, esc: (t: string) => t });
+    card.wire(root);
+    els[click].handlers.click?.({ target: { blur() {} } });
+    msgText = els.msg.textContent;
+    stub.comps.set('radio1', prev);
+    return { committed, msgText };
+  };
+  const badRad = runWire(null, { radius: 0.5 }, 'play');
+  const badDef = runWire(null, { radius: 1 }, 'play');
+  const keep = runWire({ src: 'store/audio/0123456789abcdef.mp3', playing: true, loop: true, volume: 0.6, near: 0.5, radius: 1, pitch: 1.5, spatial: false }, {}, 'pause');
+  check('#368 sound editor refuses out-of-range radius (0.5) and radius 1 below default near (1.5) without committing',
+    badRad.committed.length === 0 && /radius/.test(badRad.msgText) && badDef.committed.length === 0 && /near \(1\.5\) is past radius \(1\)/.test(badDef.msgText),
+    JSON.stringify({ badRad, badDef }));
+  check('#368 sound editor preserves unexposed near/pitch/spatial on pause of a valid {near:0.5, radius:1} sound',
+    keep.committed.length === 1 && keep.committed[0].val.playing === false && keep.committed[0].val.near === 0.5 && keep.committed[0].val.pitch === 1.5 && keep.committed[0].val.spatial === false,
+    JSON.stringify(keep));
+}
+
 // The graph in the world: a sound comp's realization, its volume against the listener's, replace, pause, removal
 // (ported from sound-probe, 12-06; the limiter's place in the graph is G1's, on these stubs. In a real browser,
 // batch2-probe's SND rows hold silence at radius, a real limiter (ratio 20) and the voice cap; PRIV an untrusted link's refusal)
