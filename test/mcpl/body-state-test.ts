@@ -9,7 +9,7 @@ const { BodyStateReader } = await import("../../mcpl/body-state.ts");
 const { swimPose } = await import("../../shared/swimpose.js");
 const THREE = await import("three");
 const { bodyWire } = await import("../../shared/presencewire.js");
-const { until: waitUntil, tryUntil } = await import("../gate/wait.ts");
+const { until: waitUntil, tryUntil, pause } = await import("../gate/wait.ts");
 const { scratchSequencer, mkCheck } = await import("../harness/harness.ts");
 const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
 const { tmpdir } = await import("node:os");
@@ -558,6 +558,59 @@ try {
     check("…and the root's forward is +z turned by q",
       near(upright.root?.forward, [0, 0, 1]) && near(tilted.root?.forward, [0, -1, 0]), JSON.stringify({ up: upright.root?.forward, tilted: tilted.root?.forward }));
   } finally { library.stop(true); }
+  // #330 Box 3: BodyStateReader reads only the GLB header + JSON chunk (ranged 206 or stream-cancelled 200), never whole multi-MB bodies
+  {
+    const baseGlb = fixture(), bin = new Uint8Array(4 * 1024 * 1024);
+    const big = new Uint8Array(baseGlb.length + 8 + bin.length), dv = new DataView(big.buffer);
+    big.set(baseGlb); dv.setUint32(8, big.length, true); dv.setUint32(baseGlb.length, bin.length, true); dv.setUint32(baseGlb.length + 4, 0x004e4942, true);
+    const lying = new Uint8Array(256 * 1024);
+    const ldv = new DataView(lying.buffer);
+    ldv.setUint32(0, 0x46546c67, true); ldv.setUint32(4, 2, true); ldv.setUint32(8, 20 + 20 * 1024 * 1024, true);
+    ldv.setUint32(12, 20 * 1024 * 1024, true); ldv.setUint32(16, 0x4e4f534a, true);
+    const streamOf = (src: Uint8Array, onSent: (n: number) => void, total = src.length) => {
+      let off = 0, closed = false;
+      return new ReadableStream<Uint8Array>({
+        async pull(ctrl) {
+          if (off >= total || closed) { ctrl.close(); return; }
+          if (off > 0) await pause(1);
+          if (closed) { ctrl.close(); return; }
+          const n = Math.min(16384, total - off);
+          const chunk = off < src.length ? src.subarray(off, Math.min(src.length, off + n)) : new Uint8Array(n);
+          off += chunk.length; onSent(chunk.length); ctrl.enqueue(chunk);
+        },
+        cancel() { closed = true; },
+      });
+    };
+    let sent = 0, supportRange = true;
+    const srv = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
+      const name = decodeURIComponent(new URL(req.url).pathname).replace(/^\/library\//, "");
+      const src = name === "lying.vrm" ? lying : big;
+      const total = name === "lying.vrm" ? 20 * 1024 * 1024 : src.length;
+      const m = supportRange && /bytes=0-(\d+)/.exec(req.headers.get("range") ?? "");
+      if (m) {
+        const slice = src.subarray(0, Math.min(src.length, +m[1] + 1));
+        sent += slice.length;
+        return new Response(slice, { status: 206 });
+      }
+      return new Response(streamOf(src, (n) => { sent += n; }, total), { status: 200 });
+    } });
+    try {
+      const r = new BodyStateReader(`http://127.0.0.1:${srv.port}`);
+      supportRange = true; sent = 0;
+      const r206: any = await r.read("b206", "bones", undefined, () => limp("b206", "big-206.vrm"));
+      const sent206 = sent;
+      supportRange = false; sent = 0;
+      const r200: any = await r.read("b200", "bones", undefined, () => limp("b200", "big-200.vrm"));
+      const sent200 = sent;
+      sent = 0;
+      const rLie: any = await r.read("blie", "bones", undefined, () => limp("blie", "lying.vrm"));
+      const sentLie = sent;
+      check("body_state reads only the GLB header + JSON chunk on ranged (206) and Range-ignoring (200) servers without downloading a 4 MB BIN chunk or 20 MB oversized JSON (#330)",
+        r206.ok && sent206 <= 20 + baseGlb.length && r200.ok && sent200 < 256_000
+        && !rLie.ok && /calling again won't change that/.test(rLie.error ?? "") && sentLie < 256_000,
+        JSON.stringify({ r206: r206.ok, sent206, max206: 20 + baseGlb.length, r200: r200.ok, sent200, rLie: rLie.error, sentLie }));
+    } finally { srv.stop(true); }
+  }
 } catch (e) {
   process.exitCode = 1;
   throw e;

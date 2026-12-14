@@ -21,7 +21,8 @@ import { mergePose } from "../shared/humanoid.js";
 import { resolveBriefing } from "../shared/briefing.js";
 import { requestGrid, shapeReady, withShaping } from "../shared/terrainshape.js";
 import { foldOffset } from "../shared/clockoffset.js";
-import { bodyHeightFor, forgetReadings } from "./rigbones.ts";
+import { bodyHeightFor, forgetReadings, headerAndJson } from "./rigbones.ts";
+import { glbJson } from "./rig.ts";
 import { surfaceOffset, waveClock } from "../shared/waves.js";
 import { floatStep, footprintSurface } from "../shared/buoyancy.js";
 import { analyzeWater } from "../shared/waterkind.js";
@@ -771,7 +772,7 @@ export class WorldAgent {
             this.senses.noteLeave(msg.id);
             break;
           case "avatar-updated":
-            this.invalidateBodyAsset(msg.name);
+            this.invalidateBodyAsset(msg.name, msg.path, msg.v);
             this.seatCache.note(msg.name, NaN).catch(() => { });
             break;
           case "avatar-profile-updated":
@@ -806,17 +807,25 @@ export class WorldAgent {
       bodyGeneration: ++this.bodyGenerationCounter });
   }
 
-  private invalidateBodyAsset(name: string) {
-    forgetReadings(this.httpBase, name);   // the rig, stature and skeleton all come from that one read
+  private invalidateBodyAsset(name: string, path?: string, v?: unknown) {
+    const bare = typeof path === "string" ? path.split("?")[0] : "";
+    const fresh = bare && (typeof v === "number" || (typeof v === "string" && v)) ? `${bare}?v=${v}` : null;
+    const matches = (av: string) => Boolean((bare && av.split("?")[0] === bare) || (name && nameFromAvatarPath(av) === name));
+    forgetReadings(this.httpBase, name, bare || undefined);   // the rig, stature and skeleton all come from that one read
     // the next fall's body is built afresh, whichever avatar it was built for: one worn before may be worn again (the
     // worn one's reading is still cached, so that costs no request)
     this.bodyFileRev++;
-    if (nameFromAvatarPath(this.avatar) === name) {
+    if (matches(this.avatar)) {
+      const wasMeasured = this.statureFor === this.avatar;
+      if (fresh) this.avatar = fresh;
+      this.bodyBonesFor = null;
+      this.bodyBonesFailedFor = null;
       this.selfBodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(this.name);
-      if (this.statureFor === this.avatar) this.measureStature();
+      if (wasMeasured) void this.measureStature();
     }
-    for (const p of this.people.values()) if (nameFromAvatarPath(p.avatar) === name) {
+    for (const p of this.people.values()) if (matches(p.avatar)) {
+      if (fresh) p.avatar = fresh;
       p.bodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(p.id);
     }
@@ -1463,12 +1472,9 @@ export class WorldAgent {
     const avatar = this.avatar;
     if (this.bodyBoneNames && this.bodyBonesFor === avatar) return this.bodyBoneNames;
     try {
-      const res = await fetch(`${this.httpBase}/library/${avatar}`, { signal: AbortSignal.timeout(WORLD_READ_MS) });
-      if (!res.ok) throw new Error(String(res.status));
-      const buf = new Uint8Array(await res.arrayBuffer());
-      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-      const jlen = dv.getUint32(12, true);
-      const g = JSON.parse(new TextDecoder().decode(buf.subarray(20, 20 + jlen)));
+      const buf = await headerAndJson(`${this.httpBase}/library/${avatar}`, { notFoundThrows: true });
+      if (!buf) throw new Error("no glTF JSON");
+      const g = glbJson(buf);
       const names = (g.nodes ?? []).filter((n: any) => n?.name).map((n: any) => n.name);
       if (this.avatar === avatar) {
         this.bodyBoneNames = names;
@@ -1478,7 +1484,7 @@ export class WorldAgent {
       }
     } catch (e) {
       if (this.avatar === avatar && this.bodyBonesFor !== avatar) this.bodyBonesFailedFor = avatar;
-      console.warn(`[door] couldn't read the bones of ${avatar}: ${(e as Error).message}`);
+      console.warn(`[door] couldn't read the bones of ${avatar}: ${(e as Error).message.replace(/^the world server answered /, "")}`);
     }
     return this.bodyBoneNames;
   }

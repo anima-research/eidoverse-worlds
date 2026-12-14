@@ -39,7 +39,7 @@ import { LIMITS, envNumber, WORLD_NAME_RE } from "./limits.ts";
 import { defsFingerprint } from "./defs.ts";
 import { seatStore } from "./seats.ts";
 import { announceProfileUpdate } from "./seats.ts";
-import { PATCH_DIR } from "./config.ts";
+import { PATCH_DIR, ensureServerDirs } from "./config.ts";
 import { relayEnabled, bootIncarnation, currentIncarnation, voiceTransport } from "./transport.ts";
 import { installSfuTransportGuard } from "./sfuguard.ts";
 import { onVoiceServiceChange, markVoiceDegraded, voiceServiceState } from "./sfusupervisor.ts";
@@ -49,6 +49,7 @@ import { newBucket, admitMessage } from "./msgrate.ts";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
 import { mintSfuCredential, setSfuConsent, setSfuModeratorMute, revokeSfuLeg, sfuDiag,
   sfuAcceptAnswer, sfuAcceptIce, sfuNegotiate, sfuSetPosition, registerSfuSender, admitSfuLeg, liveLegState, sfuLegAdmitted, markSfuLegAdmitted } from "./sfuadapter.ts";
+ensureServerDirs();
 bootIncarnation(process.env.RELAY_STATE_DIR ?? OPT_DIR);
 
 installSfuTransportGuard((err, kind) => markVoiceDegraded(`${kind}: ${String(err).slice(0, 120)}`));

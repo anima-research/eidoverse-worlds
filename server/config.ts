@@ -44,12 +44,15 @@ export const WORLDS_DIR = resolve(process.env.WORLDS_DIR ?? join(ROOT, "worlds")
 export const BACKUPS_DIR = resolve(process.env.BACKUPS_DIR || join(WORLDS_DIR, "..", "backups"));
 export const LIBRARY_DIR = resolve(process.env.EIDOVERSE_DIR ?? join(ROOT, "..", "eidoverse-video"));
 export const OPT_DIR = resolve(process.env.OPT_DIR ?? join(ROOT, "assets", "opt"));
-try { mkdirSync(OPT_DIR, { recursive: true }); } catch { }
 export const PATCH_DIR = resolve(process.env.PATCH_DIR ?? join(ROOT, "patched"));
 export const STORE_MIN = join(OPT_DIR, "store-min");
 export const LADDER = [PATCH_DIR, OPT_DIR, LIBRARY_DIR];
 
-mkdirSync(WORLDS_DIR, { recursive: true });
+/** Create the server's writable directories (called at server boot, not on import, so read-only tools like `seat-accept list` never touch disk). */
+export function ensureServerDirs() {
+  try { mkdirSync(OPT_DIR, { recursive: true }); } catch { }
+  mkdirSync(WORLDS_DIR, { recursive: true });
+}
 
 /** The fold cache (server/statecache.ts) is rewritten every this many entries; 0 = off. */
 export const STATE_CACHE_EVERY = envNumber("STATE_CACHE_EVERY", 1000, (n) => n >= 0);

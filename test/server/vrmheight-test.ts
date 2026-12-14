@@ -343,4 +343,94 @@ console.log("the door's bodyHeightFor through /library (server/routes.ts route)"
   } finally { globalThis.fetch = realFetch; srv.stop(true); }
 }
 
+// ---- 5. #330 Box 1: readings map LRU cap, path/glb invalidation, fresh ?v= on avatar-updated ----
+{
+  const RB: any = await import("../../mcpl/rigbones.ts");
+  const { WorldAgent } = await import("../../mcpl/agent.ts");
+  // 5a. LRU cap bounds process-global readings across re-exports
+  {
+    let hits = 0;
+    const srvL = Bun.serve({ port: 0, fetch: () => { hits++; return new Response(body(V1)); } });
+    try {
+      const at = `http://localhost:${srvL.port}`;
+      const cap = typeof RB.READINGS_CAP === "number" ? RB.READINGS_CAP : 64;
+      for (let i = 0; i <= cap; i++) await RB.bodyHeightFor(at, `eidoverse/assets/vrms/lru.vrm?v=${i}`);
+      const afterFill = hits;
+      await RB.bodyHeightFor(at, `eidoverse/assets/vrms/lru.vrm?v=${cap}`);   // newest: still cached
+      const hitsAfterHot = hits;
+      await RB.bodyHeightFor(at, `eidoverse/assets/vrms/lru.vrm?v=0`);        // oldest: evicted, must refetch
+      check("readings map is bounded (LRU evicts oldest version past READINGS_CAP while keeping newest cached) (#330)",
+        typeof RB.READINGS_CAP === "number" && afterFill === cap + 1 && hitsAfterHot === afterFill && hits === afterFill + 1,
+        { cap: RB.READINGS_CAP, afterFill, hitsAfterHot, hits });
+    } finally { srvL.stop(true); }
+  }
+  // 5b. forgetReadings matches def-repointed and .glb paths (not only basename .vrm)
+  {
+    let tall = false;
+    const srvP = Bun.serve({ port: 0, fetch: () => new Response(tall ? body(V1, { headY: 0.6 }) : body(V1)) });
+    try {
+      const at = `http://localhost:${srvP.port}`, rel = "defs/avatars/custom-rig.glb";
+      const h1 = await RB.bodyHeightFor(at, `${rel}?v=1`);
+      tall = true;
+      RB.forgetReadings(at, "repointed", rel);
+      const h2 = await RB.bodyHeightFor(at, `${rel}?v=1`);
+      check("forgetReadings invalidates def-repointed / .glb bodies by path, not only .vrm basename (#330)",
+        near(h1, 1.5) && near(h2, 1.63), { h1, h2 });
+    } finally { srvP.stop(true); }
+  }
+  // 5c. WorldAgent avatar-updated advances avatar to fresh ?v= and matches def-repointed .glb bodies
+  {
+    let tall = false, hits = 0;
+    const srvA = Bun.serve({ port: 0, fetch: () => { hits++; return new Response(tall ? body(V1, { headY: 0.6 }) : body(V1)); } });
+    try {
+      const at = `http://localhost:${srvA.port}`, rel = "defs/avatars/custom-rig.glb";
+      const ag: any = new WorldAgent({ url: `ws://localhost:${srvA.port}`, world: "test", name: "a", avatar: `${rel}?v=100` });
+      ag.water = { level: 0 };
+      await ag.measureStature();
+      const hBefore = ag.stature();
+      tall = true;
+      ag.invalidateBodyAsset("repointed", rel, 200);
+      await RB.bodyHeightFor(at, `${rel}?v=200`);
+      await pause(20);
+      const hAfter = ag.stature();
+      check("avatar-updated updates a def-repointed .glb body to the new ?v= and re-measures at the new version (#330)",
+        near(hBefore, 1.5) && ag.avatar === `${rel}?v=200` && ag.statureFor === `${rel}?v=200` && near(hAfter, 1.63) && hits === 2,
+        { hBefore, avatar: ag.avatar, statureFor: ag.statureFor, hAfter, hits });
+      ag.close();
+    } finally { srvA.stop(true); }
+  }
+  // 5d. #330 Box 3: headerAndJson caps streaming reads on BOTH Range-ignoring 200 and oversized 206 responses
+  {
+    const base = body(V1), bin = new Uint8Array(4 * 1024 * 1024);
+    const big = new Uint8Array(base.length + 8 + bin.length), dv = new DataView(big.buffer);
+    big.set(base); dv.setUint32(8, big.length, true); dv.setUint32(base.length, bin.length, true); dv.setUint32(base.length + 4, 0x004e4942, true);
+    let sent206 = 0, sent200 = 0;
+    const makeStream = (src: Uint8Array, add: (n: number) => void) => {
+      let off = 0, closed = false;
+      return new ReadableStream<Uint8Array>({
+        async pull(ctrl) {
+          if (off >= src.length || closed) { ctrl.close(); return; }
+          if (off > 0) await pause(1);
+          if (closed) { ctrl.close(); return; }
+          const chunk = src.subarray(off, Math.min(src.length, off + 16384));
+          off += chunk.length; add(chunk.length); ctrl.enqueue(chunk);
+        },
+        cancel() { closed = true; },
+      });
+    };
+    const srvBig = Bun.serve({ port: 0, fetch(req) {
+      if (new URL(req.url).pathname.includes("over206")) return new Response(makeStream(big, (n) => { sent206 += n; }), { status: 206 });
+      return new Response(makeStream(big, (n) => { sent200 += n; }), { status: 200 });
+    } });
+    try {
+      const at = `http://localhost:${srvBig.port}`;
+      const h206 = await RB.bodyHeightFor(at, "eidoverse/assets/vrms/over206.vrm?v=1");
+      const h200 = await RB.bodyHeightFor(at, "eidoverse/assets/vrms/over200.vrm?v=1");
+      check("header reader caps streamed bytes on both oversized 206 and Range-ignoring 200 responses without downloading the 4 MB BIN chunk (#330)",
+        near(h206, 1.5) && sent206 < 512_000 && near(h200, 1.5) && sent200 < 512_000,
+        { h206, sent206, h200, sent200 });
+    } finally { srvBig.stop(true); }
+  }
+}
+
 S.done();
