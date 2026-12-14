@@ -304,6 +304,13 @@ export class WorldLog {
     out.reverse();
     return { entries: out, oldestSeq: out.length ? out[0].seq : null, hasMore: more, floored: floor !== null };
   }
+  /** How many says a reader with this arrival floor can read back: `readHistory`'s rule, counted. */
+  readableSays(floor: number): number {
+    let n = 0; const E = this.live.entries, S: number[] = this.live.saySeqs();
+    for (let k = S.length - 1; k >= 0; k--) { const e = E[S[k]]; if (!e || e.kind !== "say" || e.body?.commitment !== undefined) continue;
+      if (!(e.seq > floor)) break; n++; }
+    return n;
+  }
   private freshen() {
     this.stale = false;
     this._state = this.view();

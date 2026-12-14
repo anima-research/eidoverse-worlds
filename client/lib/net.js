@@ -925,6 +925,7 @@ async function onSnapshot(msg) {
   const rc = msg.chat?.recentChat ?? [];
   noteHistoryContext({
     total: msg.chat?.chatTotal ?? null,
+    floored: msg.chat?.floored === true,
     shown: rc.length,
     spanMs: rc.length > 1 ? rc[rc.length - 1].ts - rc[0].ts : null,
   });

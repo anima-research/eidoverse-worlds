@@ -467,6 +467,13 @@ export function sanctionSweep(w: World) {
 registerSystem({ name: "sanctions", everyMs: 2000, fn: () => { for (const w of worlds.values()) { try { sanctionSweep(w); } catch (err) { console.error(`[world:${w.name}] sanction sweep`, err); }
   try { w.regateReaches(); } catch (err) { console.error(`[world:${w.name}] re-gating reaches`, err); } } } });
 
+/** The join's chat window. Speech is arrival-only, so `chatTotal` counts the says this reader can page back to: the master
+ *  log's for a reader with no floor (readChat), else only those since their arrival. `floored` says which, so the client
+ *  never promises scrollback the history read will refuse. */
+function chatWindowFor(w: World, c: Client) {
+  const floor = w.sayFloorFor(c);
+  return { recentChat: [], chatTotal: floor === null ? (w.state.chatTotal ?? 0) : w.log.readableSays(floor), floored: floor !== null };
+}
 function buildSnapshot(w: World, c: Client) {
     return {
       type: "snapshot",
@@ -482,7 +489,7 @@ function buildSnapshot(w: World, c: Client) {
       recording: RECORD,
       ...w.log.info(), ...w.log.clientSnapshot(actorIdOf(c)),
       ...versionLine(featureDecision(w.log.live?.entries ?? [], KNOWN_FEATURES).requires),
-      chat: { recentChat: [], chatTotal: w.isAdmin(c) ? (w.state.chatTotal ?? 0) : 0 },
+      chat: chatWindowFor(w, c),
       throughSeq: w.log.snapSeq,
       avatars: avatarRoster(),
       yourRights: rightsFor(w, c),
