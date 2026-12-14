@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BUN=/usr/local/bin/bun
-refuse() { echo "deploy: $*; nothing deployed (docs/operator/RUNNING-A-SERVER.md)" >&2; exit 1; }
+refuse() { echo "deploy: $*; the code and the units are as they were (docs/operator/RUNNING-A-SERVER.md)" >&2; exit 1; }
 here=$(pwd -P)
 [ "$here" = "$(realpath -m /opt/eidoverse)" ] || refuse "this checkout is $here, not /opt/eidoverse"
 for unit in deploy/*.service deploy/*.service.template; do
@@ -23,7 +23,7 @@ for pair in eidoverse:WORLDS_DIR:worlds eidoverse:BACKUPS_DIR:backups eidoverse:
     eidoverse:AGENT_TOKENS_PATH:mcpl/tokens.json eidoverse-mcpl:MCPL_TOKENS:mcpl/tokens.json; do
   IFS=: read -r name var path <<<"$pair"
   [ -n "$(ls -A "$path" 2>/dev/null)" ] || continue
-  [[ " $(systemctl show -p Environment --value "$name") " != *" $var="* ]] || refuse "$path is still here, but $name.service reads $var"
+  [[ " $(systemctl show -p Environment --value "$name") " != *" $var="* ]] || refuse "$path is still here, but $name.service reads $var: move it (docs/history/MOVE-TO-OPT.md, step 3)"
 done
 # an env file wins over the unit's Environment= without a word, so a path the templates set goes in a drop-in instead
 over=$(sudo sh -c 'grep -lE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS)=" /etc/eidoverse/*.env' 2>/dev/null || true)
