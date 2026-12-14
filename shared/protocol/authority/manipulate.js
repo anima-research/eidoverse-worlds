@@ -121,7 +121,9 @@ function aimedSocket(st, id, g, a, w) {
     refuse("doesnt-fit", `${id} doesn't fit ${host}'s ${mine.length > 1 ? "sockets" : `${x.name} socket`}: ${!g?.fits?.length ? `${id}'s grabbable.fits names nothing` : `its fits (${g.fits.join(", ")}) share no word with ${mine.map((y) => `${y.name}'s accepts (${Array.isArray(y.sock.accepts) ? y.sock.accepts.join(", ") : "none"})`).join(", ")}`}`,
       "a socket takes a thing when its accepts and the thing's grabbable.fits share a keyword"); }
   let no = null; for (const x of fit) { no = socketTaken(st, id, x, w); if (!no) return { ...x, where: { to: x.id } }; }
-  refuse(no.code, `${host}'s ${fit.length > 1 ? "sockets that fit are all taken" : `${fit[0].name} socket won't take it: ${no.why}`}`, no.code === "locked" ? "unlock it first" : "take out what's there first, or pick another socket");
+  const why = `${host}'s ${fit.length > 1 ? "sockets that fit are all taken" : `${fit[0].name} socket won't take it: ${no.why}`}`;
+  if (no.code === "locked") refuse("locked", why, "unlock it first");
+  refuse("occupied", why, "take out what's there first, or pick another socket");
 }
 function returnPlan(w, st, id, g) {
   const e = st.entities[id]; const hp = g.home.parent;

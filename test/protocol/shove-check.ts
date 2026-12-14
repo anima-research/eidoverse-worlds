@@ -40,7 +40,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["occupied: a seat is left by walking off", "protocol/authority/bodyverbs.js", [["if (w.presence.occupants?.[actor]) clearOccupant(w, actor); }", "}"], ["else delete w.presence.bodies[actor].size; leftOccupied(w, st, actor, to);", "else delete w.presence.bodies[actor].size;"]], "", ["S12", "S21"]],
   ["occupied: one body per socket", "protocol/authority/use.js", "{ const t = taken(pick); if (t) refuse(\"occupied\"", "{ const t = null; if (t) refuse(\"occupied\"", ["S22"]],
   ["occupied: the free socket is picked", "protocol/authority/use.js", "ok.find((x) => !taken(x)) ?? ok[0]", "ok[0]", ["S22"]],
-  ["occupied: snap passes over a sat-in socket", "protocol/authority/manipulate.js", "if (sat?.who) { out.notes.push(", "if (false) { out.notes.push(", ["S23"]],
+  ["occupied: snap passes over a sat-in socket", "protocol/authority/manipulate.js", "if (sat?.who) return { code: \"occupied\"", "if (false) return { code: \"occupied\"", ["S23"]],
   ["occupied: a thing in a socket", "protocol/authority/occupants.js", "const thing = Object.keys(st.entities).find((k) => st.entities[k].c.parent?.to === sock); return thing ? { thing } : null; }", "return null; }", ["S24"]],
   ["occupied: a switched-off socket is no seat", "protocol/authority/occupants.js", "isSocketC(st.entities[s.to]?.c) && !offChain(st, s.to) ? s : null; }", "isSocketC(st.entities[s.to]?.c) ? s : null; }", ["S22"]],
   ["occupied: standing on it", "protocol/authority/occupants.js", "boxes.some((x) => feetOn(x, b.at))) return { who, how: \"is standing on\" };", "false) return { who, how: \"is standing on\" };", ["S13"]],
