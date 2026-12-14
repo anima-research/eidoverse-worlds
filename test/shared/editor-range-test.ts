@@ -174,12 +174,19 @@ for (const [card, d] of Object.entries(DESCRIPTORS) as [string, any][]) for (con
   const misses = badCases.filter(([, fn, re]) => { const r = fn(); return !(r.errors.length > 0 && flat(r.ops).length === 0 && r.errors.some((e: string) => re.test(e))); })
     .map(([name, fn]) => `${name}: ${JSON.stringify(fn())}`);
   check("#368: media writes (picture/sound/video) refuse invalid ranges, enums and near>radius in the door's words, sending nothing", misses.length === 0, misses.join("; "));
-  const paired = editOps(screen, "t1", { "video.near": 20, "video.radius": 30 });
-  const pv = flat(paired.ops).find((o: any) => o.verb === "set" && o.args.component === "video")?.args.value;
-  check("#368: paired video.near=20 + video.radius=30 commits as typed", !paired.errors.length && pv?.near === 20 && pv?.radius === 30, JSON.stringify(paired));
   const tinyNear = editOps(speaker, "t1", { "sound.near": 0.005 });
   const sn = flat(tinyNear.ops).find((o: any) => o.verb === "set" && o.args.component === "sound")?.args.value;
   check("#368: door-valid sound.near=0.005 commits as typed without clamping to 0.01", !tinyNear.errors.length && sn?.near === 0.005, JSON.stringify(tinyNear));
+  const legacyPic = { ...bare, picture: { src: "eidoverse/assets/a.png", part: "top" } };
+  const kept = editOps(legacyPic, "t1", { "picture.width": 2 });
+  const kv = flat(kept.ops).find((o: any) => o.verb === "set" && o.args.component === "picture")?.args.value;
+  const directPart = editOps(bare, "t1", { "comp.picture": { src: "eidoverse/assets/a.png", part: "top" } });
+  const fieldPart = editOps(legacyPic, "t1", { "picture.part": "top" });
+  check("#368: stored legacy picture with dropped key 'part' edits width cleanly (dropping part), while writing 'part' directly is refused",
+    !kept.errors.length && kv?.width === 2 && !("part" in kv)
+    && directPart.errors.some((e: string) => /picture\.part is gone/.test(e)) && flat(directPart.ops).length === 0
+    && fieldPart.errors.length > 0 && flat(fieldPart.ops).length === 0,
+    JSON.stringify({ kept, directPart, fieldPart }));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

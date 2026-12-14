@@ -9,7 +9,7 @@ import { AXES, POSITIVE_AXES } from './axes.js';
 import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam } from './particle_effects.js';
 import { readOut, readLine } from './a11y.js';
 import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf } from './protocol/componentspec.js';
-import { schemaRefusal } from './protocol/authority.js';
+import { schemaRefusal } from './protocol/schema-check.js';
 import { componentsOf, addable, RECORDS, compRefusal, LIGHT_DEFAULTS, MESH_SHAPES, lightOf } from './components.js';
 import { draftsRead, readsDraft, isTrusted, toggleTrusted, TRUSTED, UNPROVEN_HINT } from './drafts.js';
 import { compileShader } from './shaderlang.js';
@@ -900,12 +900,12 @@ export function addOps(ent, id, name, value) {
 }
 const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.parent?.offset) ? ent.parent.offset : Array.isArray(ent?.pos) ? ent.pos : [0, 0, 0]).map((v) => round(+v || 0, 4));
   return [p0, [p0[0], p0[1], round(p0[2] + 2, 4)]]; };
-function mediaWrite(type, data) {
+export function mediaWrite(type, data) {
   const why = schemaRefusal(type, data);
   if (why) return { ok: false, why };
   const n = type === 'picture' ? normalizePicture(data) : type === 'video' ? normalizeVideo(data) : normalizeSound(data);
   if (!n.ok) return { ok: false, why: n.why };
-  return { ok: true, value: type === 'picture' ? n.picture : type === 'video' ? n.video : n.sound };
+  return { ok: true, value: type === 'picture' ? n.picture : type === 'video' ? n.video : n.sound, notes: n.notes };
 }
 
 function addOwnOps(ent, id, name, value) {
@@ -1068,7 +1068,14 @@ export function editOps(ent, id, edits, live = {}) {
   const motions = new Map();
   const flagsComp = (type, data) => comps.set(type, data);
   const bags = new Map();
-  const bag = (type, fresh) => { if (!bags.has(type)) bags.set(type, c[type] && typeof c[type] === 'object' ? { ...c[type] } : fresh()); return bags.get(type); };
+  const bag = (type, fresh) => {
+    if (!bags.has(type)) {
+      const next = c[type] && typeof c[type] === 'object' ? { ...c[type] } : fresh();
+      for (const k of Object.keys(SPEC[type]?.dropped ?? {})) delete next[k];
+      bags.set(type, next);
+    }
+    return bags.get(type);
+  };
 
   const num = (f, v) => {
     const cur = +f.value;

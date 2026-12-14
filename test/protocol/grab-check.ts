@@ -55,7 +55,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["range", "protocol/authority/bodyverbs.js", "if (d > g.range) refuse(\"out-of-reach\"", "if (d > REACH) refuse(\"out-of-reach\"", ["G8"]],
   ["a throw with no sim is a drop", "protocol/authority/bodyverbs.js", "const why = !fliesIn(w.state(), a.id) ?", "const why = false ?", ["G4"]],
   ["only a dynamic thing in a sim world flies", "protocol/authority/manipulate.js", "const fliesIn = (st, id) => !!st.entities[\"@world\"]?.c[\"physics-engine\"] && st.entities[id]?.c.physics?.kind === \"dynamic\";", "const fliesIn = (st, id) => !!st.entities[\"@world\"]?.c[\"physics-engine\"];", ["G3"]],
-  ["the shape check", "protocol/authority/checks.js", "if (name === \"grabbable\") { const bad = checkGrabbable(v, at);", "if (false) { const bad = checkGrabbable(v, at);", ["G9"]],
+  ["the shape check", "protocol/schema-check.js", "if (name === \"grabbable\") { const bad = checkGrabbable(v, at);", "if (false) { const bad = checkGrabbable(v, at);", ["G9"]],
   ["the throw multiplier", "protocol/launchplan.js", "if (g && typeof g.throw === \"number\" && g.throw !== 1 && verb === \"throw\") {", "if (false) {", ["R1"]],
   ["throw: 0 only drops", "protocol/authority/bodyverbs.js", ": g?.throw === 0 ? `${a.id} can't be thrown", ": false ? `${a.id} can't be thrown", ["R1"]],
   ["stay: a put with no pos stays at the hand", "protocol/authority/bodyverbs.js", "if (pos === undefined && stay) pos = h.pose.pos.map(r3);", "", ["R2"]],

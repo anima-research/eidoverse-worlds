@@ -30,8 +30,8 @@ const BASE = "1059d15ef";   // main at this branch's last merge, where video is 
 const MUTANTS: [string, string, string, string, string[]][] = [
   ["a screen expands as a sound does (entityOf's Video alias)", "shared/components.js", "case 'Sound': case 'Video': {", "case 'Sound': {", ["K2"]],
   ["placing a video follows the ordinary component rights, not an owner-only gate (hesperus, #5)", "shared/protocol/authority/gate.js", "  if (roleOf(st, holder) === \"owner\") return null;\n", "  if (roleOf(st, holder) === \"owner\") return null;\n  if (op.comp === \"video\") return \"owner\";\n", ["R1", "R2"]],
-  ["the door refuses a source this server hasn't admitted", "shared/protocol/authority/checks.js", "v.source !== undefined && !carry && !isAdmittedSource(v.source)", "false", ["M2", "M3"]],
-  ["a fork's copy carries an unadmitted source (no silent loss)", "shared/protocol/authority/checks.js", "v.source !== undefined && !carry && !isAdmittedSource(v.source)", "v.source !== undefined && !isAdmittedSource(v.source)", ["M4"]],
+  ["the door refuses a source this server hasn't admitted", "shared/protocol/authority/checks.js", "if (!carry && !isAdmittedSource(v.source))", "if (false)", ["M2", "M3"]],
+  ["a fork's copy carries an unadmitted source (no silent loss)", "shared/protocol/authority/checks.js", "if (!carry && !isAdmittedSource(v.source))", "if (!isAdmittedSource(v.source))", ["M4"]],
   ["nothing is admitted until the server says (fail closed)", "shared/video.js", "export const isAdmittedSource = (id) => typeof id === 'string' && ADMITTED.has(id);", "export const isAdmittedSource = (id) => typeof id === 'string' && (ADMITTED.size === 0 || ADMITTED.has(id));", ["M3"]],
   ["a source is an id, never a URL", "shared/video.js", "if (/^[a-z][a-z0-9+.-]*:/i.test(id) || id.includes('/') || id.includes('.')) return", "if (false) return", ["M1"]],
   ["the inspector's sliders stop at the spec's caps", "shared/video.js", "export const VIDEO_MAX_RADIUS = 100;", "export const VIDEO_MAX_RADIUS = 200;", ["M13"]],

@@ -72,7 +72,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a scaled emitter says its scale", "shared/particles.js", "inst.scale !== 1) bits.push(", "inst.scale !== 1 && false) bits.push(", ["X14"]],
   ["openable's state is generated", "shared/a11y.js", "if (isObj(c.openable)) out.state.push(", "if (false) out.state.push(", ["D2", "D3"]],
   ["openable's affordance is generated", "shared/a11y.js", "if (isObj(c.openable)) out.can.push(", "if (false) out.can.push(", ["D2"]],
-  ["a description is bounded", "shared/protocol/authority/checks.js", "if (def.maxLen !== undefined && graphemes(v) > def.maxLen) refuse(", "if (false) refuse(", ["D1"]],
+  ["a description is bounded", "shared/protocol/schema-check.js", "if (def.maxLen !== undefined && graphemes(v) > def.maxLen) refuse(", "if (false) refuse(", ["D1"]],
   ["look clips a description", "shared/protocol/authority/reads.js", "full || graphemes(ax.description) <= 200 ? ax.description", "true ? ax.description", ["D4"]],
   ["CONTROL (no-op: must stay green)", "shared/a11y.js", "export const DESCRIPTION_LOOK_MAX = 200;", "export const  DESCRIPTION_LOOK_MAX = 200;", []],
 ];

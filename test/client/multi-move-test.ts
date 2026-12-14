@@ -5,8 +5,8 @@ import { stubResolve } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: "multi-move-test-stubs", setup(b) {
-  stubResolve(b, /^\.\.\/(world|net|colliders|core)\.js$/, (a) => /[\\/]client[\\/]/.test(a.importer) ? { path: here("../stubs/multi-move-test-stub.mjs") } : undefined);
-  stubResolve(b, /^\.\/(writes|inspect)\.js$/, (a) => /[\\/]client[\\/]/.test(a.importer) ? { path: here("../stubs/multi-move-test-stub.mjs") } : undefined);
+  stubResolve(b, /^\.\.\/(world|net|colliders|core)\.js$/, () => ({ path: here("../stubs/multi-move-test-stub.mjs") }));
+  stubResolve(b, /^\.\/(writes|inspect)\.js$/, () => ({ path: here("../stubs/multi-move-test-stub.mjs") }));
 } });
 
 const stub: any = await import("../stubs/multi-move-test-stub.mjs");
