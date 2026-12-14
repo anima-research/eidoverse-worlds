@@ -14,7 +14,7 @@ import { ENGINE } from "../gate/common.ts";
 import { cdpPage } from "../gate/chrome.ts";
 import { sha256 } from "../../shared/protocol/hash.js";
 
-// the cottage's pinned digest (proto-pure-check.ts says why it moved from the lab's 22a27ab0… in the names pass, and how it
+// the cottage's pinned digest (authority-unit-check.ts says why it moved from the lab's 22a27ab0… in the names pass, and how it
 // was confirmed independently)
 const PINNED_DIGEST = "b17bf98f909347df1024b39ad4cc044b5f08a713f2d4765fb0d3c767253971b8";
 const CORE = ["fold", "hash", "componentspec", "verbspec", "simlayer", "authority", "names", "view", "replica", "../requests", "refusal"];   // requests.js is shared/, beside the editor's other planners

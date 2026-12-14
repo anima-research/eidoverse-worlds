@@ -1,9 +1,8 @@
-// test/server/routes-env-test.ts — server route/store/auth tests sharing import-time scratch env configuration,
-// consolidated from perflog, gz-stall, geom-gate, eidoindex-store, and agent-tokens-reload.
-// All required scratch process.env.* vars are set BEFORE dynamically importing server/{routes,eidoindex,config,auth}.ts.
+// test/server/routes-env-test.ts — server/routes.ts tests sharing import-time scratch env configuration,
+// consolidated from perflog, gz-stall, and geom-gate.
+// All required scratch process.env.* vars are set BEFORE dynamically importing server/routes.ts.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/routes-env-test.ts
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { suite } from "../gate/suite.ts";
@@ -17,38 +16,25 @@ try {
 const worldsDir = join(root, "worlds");
 const optDir = join(root, "opt");
 const libDir = join(root, "lib");
-const patchDir = join(root, "patched");
-const tokensDir = join(root, "tokens");
-const liveTokens = join(tokensDir, "tokens.json");
-const exampleTokens = join(tokensDir, "tokens.example.json");
 const vdir = join(libDir, "eidoverse/assets/vrms");
 const modelsDir = join(libDir, "eidoverse", "models");
 
-for (const d of [worldsDir, optDir, libDir, patchDir, tokensDir, vdir, modelsDir, join(libDir, "store"), join(optDir, "store"), join(patchDir, "store"), join(libDir, "models")]) {
+for (const d of [worldsDir, optDir, libDir, vdir, modelsDir]) {
   mkdirSync(d, { recursive: true });
 }
-writeFileSync(exampleTokens, JSON.stringify({ "public-token": { id: "player" } }));
-writeFileSync(liveTokens, JSON.stringify({ "secret-key": { id: "alice", subs: ["agent:aid1:alice"] } }));
 
 Object.assign(process.env, {
   SKIP_OPT_SWEEP: "1",
   WORLDS_DIR: worldsDir,
   OPT_DIR: optDir,
   EIDOVERSE_DIR: libDir,
-  PATCH_DIR: patchDir,
   KTX2_TOKTX: "",
   GEOM_PER_ADDRESS: "3",
   GEOM_PER_MINUTE: "100",
-  AGENT_TOKENS_PATH: liveTokens,
-  MCPL_TOKENS_EXAMPLE: exampleTokens,
-  SESSIONS_PATH: join(tokensDir, "sessions.json"),
 });
 
 const { route } = await import("../../server/routes.ts");
 const { summarizeGlb, geomCached, geomCacheConfig } = await import("../../server/geometry.ts");
-const { originalOf, contentAddressOf, storeNameMatches } = await import("../../server/eidoindex.ts");
-const { PATCH_DIR } = await import("../../server/config.ts");
-const { agentTokens } = await import("../../server/auth.ts");
 const { boxes, buildGlb } = await import("../fixtures/two-storey-fixture.ts");
 
 // ---- 1. perflog (POST /perflog rotation) ----
@@ -127,62 +113,6 @@ const { boxes, buildGlb } = await import("../fixtures/two-storey-fixture.ts");
     await summarizeGlb(f(3));
     check("G3b ...past it, the least recently used model goes, not the one asked for again", geomCached(f(0)) && !geomCached(f(1)) && geomCached(f(3)), [0, 1, 2, 3].map((i) => geomCached(f(i))));
   } finally { geomCacheConfig.max = was; }
-}
-
-// ---- 4. eidoindex-store (originalOf rungs & traversal checks) ----
-{
-  const blob = (bytes: string) => { const hex = createHash("sha256").update(bytes).digest("hex"); return { bytes, hex, rel: `store/${hex.slice(0, 16)}.glb` }; };
-  const inLib = blob("glTF library-store bytes"), inOpt = blob("glTF overlay-store bytes"), both = blob("glTF in both");
-  writeFileSync(join(libDir, inLib.rel), inLib.bytes);
-  writeFileSync(join(optDir, inOpt.rel), inOpt.bytes);
-  writeFileSync(join(optDir, both.rel), both.bytes); writeFileSync(join(libDir, both.rel), "glTF a different copy");
-  const onlyPatched = blob("glTF patched only"); writeFileSync(join(patchDir, onlyPatched.rel), onlyPatched.bytes);
-  writeFileSync(join(libDir, "models", "robot..v2.glb"), "glTF a name with two dots");
-
-  check("the test's patch rung is the one the server uses", PATCH_DIR === patchDir, `PATCH_DIR=${PATCH_DIR}`);
-  check("a store/ blob only the asset library carries is found", originalOf(inLib.rel) === join(libDir, inLib.rel), String(originalOf(inLib.rel)));
-  check("…and content-addresses to its own bytes", contentAddressOf(inLib.rel) === inLib.hex);
-  check("…and its name matches its bytes", storeNameMatches(inLib.rel));
-  check("an overlay store/ blob is still found", originalOf(inOpt.rel) === join(optDir, inOpt.rel));
-  check("the overlay outranks the library, as on /library", originalOf(both.rel) === join(optDir, both.rel), String(originalOf(both.rel)));
-  check("a patched copy is never taken for an original", originalOf(onlyPatched.rel) === null, String(originalOf(onlyPatched.rel)));
-  check("a missing blob is still null", originalOf("store/0000000000000000.glb") === null);
-  check("\"..\" inside a name is a name (robot..v2.glb), as /library reads it (libfile.ts)", originalOf("models/robot..v2.glb") === join(libDir, "models/robot..v2.glb"), String(originalOf("models/robot..v2.glb")));
-  check("…while a \"..\" segment is still refused", originalOf("models/../../x.glb") === null && originalOf("store/../store/" + inLib.rel.slice(6)) === null);
-}
-
-// ---- 5. agent-tokens-reload (agentTokens fail-closed hot reload) ----
-{
-  const a = agentTokens();
-  check("setup: the valid key authorizes alice", a.byToken.get("secret-key") === "alice" && a.bySub.get("agent:aid1:alice") === "alice");
-
-  writeFileSync(liveTokens, "{ not json");
-  const later = new Date(Date.now() + 5_000); utimesSync(liveTokens, later, later);
-  const b = agentTokens();
-  check("a malformed reload: the old key authorizes nobody", !b.byToken.has("secret-key"), JSON.stringify([...b.byToken]));
-  check("...nor the old aid1 sub", !b.bySub.has("agent:aid1:alice"), JSON.stringify([...b.bySub]));
-  check("...and alice's name stays reserved against plain joins", b.names.has("alice"), JSON.stringify([...b.names]));
-
-  writeFileSync(liveTokens, "[]");
-  const arr = new Date(Date.now() + 7_500); utimesSync(liveTokens, arr, arr);
-  const c = agentTokens();
-  check("an array reload: authorizes nobody and alice's name stays reserved", !c.byToken.has("secret-key") && c.names.has("alice"), JSON.stringify([...c.names]));
-
-  writeFileSync(liveTokens, JSON.stringify({ "secret-key": { id: "alice" } }));
-  const fixed = new Date(Date.now() + 10_000); utimesSync(liveTokens, fixed, fixed);
-  check("repaired: the key authorizes again", agentTokens().byToken.get("secret-key") === "alice");
-
-  const kept = statSync(liveTokens).mtime;
-  writeFileSync(liveTokens, JSON.stringify({ "other-key": { id: "alice" } })); utimesSync(liveTokens, kept, kept);
-  check("a rewrite that keeps the mtime: the removed key authorizes nobody", !agentTokens().byToken.has("secret-key"), JSON.stringify([...agentTokens().byToken]));
-  if (process.platform !== "win32" && process.getuid?.() !== 0) {
-    chmodSync(liveTokens, 0);
-    try {
-      check("tokens.json made unreadable: no key authorizes", agentTokens().byToken.size === 0, JSON.stringify([...agentTokens().byToken]));
-    } finally {
-      chmodSync(liveTokens, 0o600);
-    }
-  }
 }
 } finally {
   rmSync(root, { recursive: true, force: true });

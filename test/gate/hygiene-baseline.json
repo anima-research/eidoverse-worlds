@@ -101,9 +101,6 @@
  "test/mcpl/event-wire-test.ts": {
   "own-ok": 1
  },
- "test/mcpl/join-rfc005-test.ts": {
-  "raw-server-spawn": 3
- },
  "test/protocol/access-check.ts": {
   "bare-wait": 5
  },
@@ -144,8 +141,7 @@
   "own-ok": 1
  },
  "test/protocol/inplace-check.ts": {
-  "bare-wait": 3,
-  "raw-server-spawn": 1
+  "bare-wait": 3
  },
  "test/protocol/owners-check.ts": {
   "own-ok": 1
