@@ -1,6 +1,7 @@
 import { updateWater, updateWaterView, setWaterObjects, setSkyHider, waterDebug, applyEnvLight } from './lib/realize/watervolumes.js';
 
 import { say } from './lib/net.js';
+import { setInputAvailable } from './lib/player/input.js';
 import { updateHelm, helmHull } from './lib/player/vehicles.js';
 import { chooseClient } from './lib/ui/litechoice.js';
 import { THREE, scene, camera, renderer, canvas } from './lib/core.js';
@@ -31,7 +32,7 @@ import { tickLookAt } from './lib/realize/lookats.js';
 import { tickTexts } from './lib/realize/texts.js';
 import { tickOpenables } from './lib/realize/openable.js';
 import {
-  myState, updateMe, updateSpectator, setCamYaw, setPosture, togglePhotoMode,
+  myState, updateMe, updateInput, updateSpectator, setCamYaw, setPosture, togglePhotoMode,
   setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, flying as flyingNow, capSpeed,
 } from './lib/player/controller.js';
 import { initUsePrompt } from './lib/ui/useprompt.js';
@@ -108,7 +109,7 @@ import {
   getMe, setMe, getMyAvatarPath, getMyAvatarName, resolveMyAvatarPath,
   rosterLazy, chooseAvatar, announceWorn } from './lib/player/mybody.js';
 import {
-  initLocalBody, isDowned, activeRagdoll, goLimp, getUp,
+  initLocalBody, isDowned, activeRagdoll, goLimp, getUp, updateGetUp,
   stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving,
 } from './lib/player/localbody.js';
 import { posable, pushable, setPosable, setPushable } from './lib/player/consent.js';
@@ -321,6 +322,7 @@ setBoundsHook(() => replica.st?.entities?.['@world']?.c?.bounds ?? null);
 setRespawnHooks({ fold: () => replica.st ?? null, send: (args) => thingPhysicsRequest('move', args) });
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
+setInputAvailable(() => net.joined && !CONFIG.renderer);
 initClickUse({ editing: () => isBuilding(), busy: () => photoMode || isDowned(), myPos: () => myState.pos });
 initReachNet({
   me: () => getMe(),
@@ -352,7 +354,6 @@ bus.on('key', (e) => {
   if (e.code === 'Slash' && e.shiftKey) { toggleHelp(); return; }
   const k = MAIN_KEYS.find((m) => m.code === e.code && (!m.plain || !(e.ctrlKey || e.altKey || e.metaKey)) && (!m.guard || m.guard()));
   if (k) { if (k.prevent) e.preventDefault(); k.run(); return; }
-  if (isDowned() && ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) getUp();
   const n = /^Digit([1-9])$/.exec(e.code);
   const me = getMe();
   if (n && me) {
@@ -418,6 +419,8 @@ setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
 registerSystem('water', updateWater);
 registerSystem('me-drive', (dt) => {
+  updateInput(dt);
+  updateGetUp();
   if (CONFIG.renderer) { }
   else if (CONFIG.spectate) updateSpectator(dt, CONFIG.follow ? remotes.get(CONFIG.follow) : null);
   else if (isDowned()) { myState.q = undefined; myState.locomotion = undefined; const me = getMe(); if (me) me.locomotion = null; stepRagdoll(dt); }

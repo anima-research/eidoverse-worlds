@@ -591,14 +591,18 @@ const escapeHook = () => escapeHooks.some((f) => f());
 export function setEscapeHook(fn) { escapeHooks.unshift(fn); }
 bus.on('key', (e) => {
   if (e.code === 'Escape') {
-    if (dragging?.armed && cancelDrag()) return;
-    if (escapeHook()) return;
+    if (e.repeat) return;
+    if (dragging?.armed && cancelDrag()) { e.preventDefault(); return; }
+    if (escapeHook()) { e.preventDefault(); return; }
+    if (e.menuClosed) return;
     if (structureTool()) setStructureTool(null);
     else if (cancelSocketArm()) { }
     else if (ghost || holdPending()) cancelGhost();
     else if (socketSelected()) deselectSocket();
     else if (primaryThing()) deselectAll();
     else if (buildMode) setBuildMode(false);
+    else return;
+    e.preventDefault();
     return;
   }
   if ((e.ctrlKey || e.metaKey) && ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY')) {   // keys: undo
