@@ -399,10 +399,10 @@ register('receipt', (arg) => {
   logChat('*', `sampling frames for ${secs} s — keep this tab in front`);
   import('../../debug/perfscope.js').then((m) => m.perfReceipt({ secs })).then((r) => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: 'application/json' }));
+    // a data: URL, as saveScreenshot's: no blob URL to revoke, and nothing modhole MH1 has to vouch for
+    a.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(r, null, 1))}`;
     a.download = `receipt-${CONFIG.world}-${r.at.replace(/[:.]/g, '-')}.json`;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
     const f = r.frames;
     logChat('*', f.refused ? `receipt saved without frame times (${f.refused})`
       : `receipt saved: ${f.fps} fps, p95 ${f.frameTimeMs?.p95} ms on ${r.environment.backend}${f.stalled ? ' (frames stalled)' : ''}`);
