@@ -16,6 +16,7 @@ import { mock } from "bun:test";
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { pause, tryUntil } from '../gate/wait.ts';
+import { fakeClock, withFakeClock } from '../harness/fake-clock.ts';
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 
 const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
@@ -679,23 +680,21 @@ t('synth voice speaking, the level unreadable: still gold (micGateInfo does not 
 t('...and the unreadable level is told to the console, once (it is read at tick and frame rate)', levelWarns === 1, `${levelWarns} warnings in 0.4 s`);
 analyserThrows = false;
 // a synth frame stamped in the same millisecond as an unmute is the old side's
-const realPerf = performance.now.bind(performance), realDate = Date.now;
-const P = realPerf(), D = realDate();
 playing = false;
-performance.now = () => P; Date.now = () => D;
-heardAt = STAMP();   // the provider's last sound, stamped this very millisecond
-ms.toggleMute(true); ms.toggleMute(false);   // the boundary lands in the same millisecond
-const sameMs = ms.micGateInfo().speaking;
-performance.now = realPerf; Date.now = realDate;
+const sameMs = withFakeClock({ perf: true, date: true }, () => {
+  heardAt = STAMP();   // the provider's last sound, stamped this very millisecond
+  ms.toggleMute(true); ms.toggleMute(false);   // the boundary lands in the same millisecond
+  return ms.micGateInfo().speaking;
+});
 t('a sound stamped in the same millisecond as an unmute does not count after it', sameMs === false, `speaking=${sameMs}`);
 // the wall clock stepping back does not hold the synth hang open
 playing = true;
 await tryUntil('the synth lane gold again', () => gold());
 playing = false;
-Date.now = () => realDate() - 10000;   // the wall clock steps back 10 s, and runs on from there
-const endsAnyway = await tryUntil('the synth hang ends after a wall-clock step', () => !gold(), { ms: 3000 });
-const stepInfo = `${JSON.stringify(ms.micGateInfo())} heardAt=${heardAt} now=${Date.now()}`;
-Date.now = realDate;
+const { endsAnyway, stepInfo } = await withFakeClock({ date: (real) => real() - 10000 }, async () => {   // the wall clock steps back 10 s, and runs on from there
+  const endsAnyway = await tryUntil('the synth hang ends after a wall-clock step', () => !gold(), { ms: 3000 });
+  return { endsAnyway, stepInfo: `${JSON.stringify(ms.micGateInfo())} heardAt=${heardAt} now=${Date.now()}` };
+});
 t('a wall-clock step back does not hold the synth hang open (its times are performance.now)', !!endsAnyway, `${state()} ${stepInfo}`);
 synthOn = false; gumFails = false;
 // the meter stops sampling while its panel is hidden, and survives a throw
@@ -919,7 +918,7 @@ await tryUntil('gold back under the key', () => gold());
 // the pending tail the moment the context leaves 'running', from the gain's own value
 await pause('the key held past the attack, so the release has an open gain to hold', 60);
 // the rows from here to the resume are one turn inside the 55 ms tail: hold the clock, so a preempted process can't run the tail out under them
-{ const heldAt = realPerf(); performance.now = () => heldAt; }
+const heldTail = fakeClock();
 const tailRel = releaseKey(() => ms.setPttHeld(false));
 const tailHeld = tailRel.atOnce.hears;   // the tail is going out: the context still runs
 if (gateGain) gateGain._v = 0.97;        // where the audio clock holds the gain through the lookahead
@@ -942,7 +941,7 @@ ctxState = 'running';
 gainLog.length = 0;
 for (const fn of ctxListeners) fn();
 const tailRes = ms.roomHears(), tailResLog = gainLog.slice();
-performance.now = realPerf;
+heldTail.restore();
 t('...and on resume, still inside the 55 ms on the wall clock, no tail is reported going out and nothing reopens the gain: only the cut\'s 5 ms ramp is left',
   tailRes === false && tailResLog.length === 0, `resumed=${tailRes} ${JSON.stringify(tailResLog)} ${state()}`);
 const tailEnd = await tailRel.closed();
@@ -1014,11 +1013,11 @@ room = 0;
 // (23) voice activation's hang runs on a monotonic clock: the wall clock stepping back does not hold the mic open
 room = 0.3;
 t('setup: the gate open by level', !!(await tryUntil('the gate open by level', () => gold())), state());
-{ const wall = Date.now; Date.now = () => wall() - 30000;   // the wall clock steps back 30 s, and runs on from there
+await withFakeClock({ date: (real) => real() - 30000 }, async () => {   // the wall clock steps back 30 s, and runs on from there
   room = 1e-4;
   const shut = await tryUntil('the hang and the fade end', () => ms.roomHears() === false, { ms: 4000 });
-  Date.now = wall;
-  t('a wall-clock step back of 30 s inside the hang: the gate still closes on time (it does not send quiet sound for 30 s more)', !!shut, state()); }
+  t('a wall-clock step back of 30 s inside the hang: the gate still closes on time (it does not send quiet sound for 30 s more)', !!shut, state());
+});
 // (9) one announcement, every indicator: while the bar shows, what its frame sees first is told, and the glyph, the menus
 // and the VR indicator all show it by the end of that turn; the VR indicator keeps no clock of its own
 // The bar and the HUD glyph each check whether the room hears you. The bar checks on every frame, and the glyph checks
@@ -1050,13 +1049,14 @@ room = 0;
 vc.setPttMode(true); ms.setPttHeld(true);
 await tryUntil('gold under the key', () => gold());
 await pause('the key held past the attack', 60);
-{ const heldAt = realPerf(); performance.now = () => heldAt;   // one turn inside the tail, on a held clock
-  const rel = releaseKey(() => ms.setPttHeld(false));
-  if (gateGain) gateGain._v = 0.96;   // where the audio clock holds the gain through the lookahead
-  gainLog.length = 0;
-  for (const fn of ctxListeners) fn();   // the context says its state changed, and it reads 'running'
-  const log = gainLog.slice(), set = log.find((g) => g[0] === 'set'), hears = ms.roomHears();
-  performance.now = realPerf;
+{ const { rel, log, set, hears } = withFakeClock({ perf: true }, () => {   // one turn inside the tail, on a held clock
+    const rel = releaseKey(() => ms.setPttHeld(false));
+    if (gateGain) gateGain._v = 0.96;   // where the audio clock holds the gain through the lookahead
+    gainLog.length = 0;
+    for (const fn of ctxListeners) fn();   // the context says its state changed, and it reads 'running'
+    const log = gainLog.slice(), set = log.find((g) => g[0] === 'set'), hears = ms.roomHears();
+    return { rel, log, set, hears };
+  });
   t('a statechange inside a release\'s tail that reads "running": the pending hold is cut at once from the gain\'s own value (0.96), and no tail is reported',
     rel.atOnce.hears === true && atOnceCut(log) && !!set && Math.abs(set[1] - 0.96) < 1e-9 && hears === false, `${JSON.stringify(log)} hears=${hears}`);
   await rel.closed(); }

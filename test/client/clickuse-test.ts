@@ -34,6 +34,7 @@ const STUBS: Record<string, string> = {
   'up/actions': `export const register = () => {};`,
   'up/net': `export const sendRequest = () => {};`,
   'up/tp': `export const requestWithBody = async () => ({ ok: true });`,
+  'up/input': `export const usePrompt = () => 'E';`,
   'up/markup': `export const html = (s, ...v) => s.reduce((a, x, i) => a + x + (i < v.length ? v[i] : ''), '');`,
   'ui/useprompt': `export const actionsOf = (id) => (globalThis.__cu.world.bags[id]?.openable ? [{ action: 'open', verb: 'open' }] : []); export const useThing = (id, action) => globalThis.__cu.tp.calls.push(['use', id, action]);`,
   localbody: `export const trySitOn = () => {};`,
@@ -44,7 +45,7 @@ plugin({
   setup(b) {
     stubResolve(b, new RegExp(`^\\.\\.?/(${Object.keys(STUBS).join('|')})\\.js$`), (a) => (a.importer.endsWith('clickuse.js') ? { path: a.path.replace(/^\.\.?\//, '').slice(0, -3), namespace: 'cu-stub' } : undefined));
     const UP: Record<string, string> = { '../core.js': 'core', '../world.js': 'up/world', '../edit/myview.js': 'edit/myview', '../base.js': 'up/base', './actions.js': 'up/actions', '../xr/xrask.js': 'xr/xrask',
-      '../net.js': 'up/net', '../thingphysics.js': 'up/tp', './ui.js': 'ui/ui', './markup.js': 'up/markup', './plainwords.js': 'ui/plainwords' };
+      '../net.js': 'up/net', '../thingphysics.js': 'up/tp', './ui.js': 'ui/ui', './markup.js': 'up/markup', './plainwords.js': 'ui/plainwords', '../player/input.js': 'up/input' };
     stubResolve(b, /^\.\.?\/[\w/]+\.js$/, (a) => (/ui\/useprompt\.js$/.test(a.importer.replace(/\\/g, '/')) && UP[a.path] ? { path: UP[a.path], namespace: 'cu-stub' } : undefined));
     b.onLoad({ filter: /.*/, namespace: 'cu-stub' }, (a) => ({ contents: STUBS[a.path], loader: 'js' }));
   },

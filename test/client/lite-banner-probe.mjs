@@ -1,3 +1,4 @@
+// gate: lane=browser
 // lite-banner-probe — on a PHONE a died boot demotes to lite and says so in a pinned card (under the gesture
 // row, above the chat: its one button is `got it`) and the ∃ in the top bar enters the 3D world; someone who asked for lite gets
 // the card too (a way back, never "type ?lite=0"); a DESKTOP whose boot died is not demoted the first time (a second death in a row is), and gets
@@ -24,8 +25,7 @@ const ERRS = new WeakMap();   // page → errors not yet judged, the ones judged
 const watchErrs = (p) => { const e = { open: [], real: [], dropped: 0, gone: false }; ERRS.set(p, e); p.on('pageerror', (x) => e.open.push(x.message)); };
 const settle = async (p) => { const e = ERRS.get(p); if (!e.open.length) return; const r = await beyondGpuNoise(e.open.splice(0), (x) => p.evaluate(x)); e.real.push(...r.real); e.dropped += r.dropped; e.gone ||= r.gpuGone; };
 const realErrs = async (p) => { await settle(p); const e = ERRS.get(p); noiseDropped += e.dropped; return { real: e.real, d: JSON.stringify({ gpuGone: e.gone, dropped: e.dropped, real: e.real.slice(0, 3) }).slice(0, 300) }; };
-// Windows: windows-latest gives a page no WebGL 2, so the full client boots on WebGPU there (#447 moves this into launchBrowser)
-const { browser: b } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser: b } = await launchBrowser();
 // two painted frames: a layout that follows a resize or a ResizeObserver has run
 // a screenshot is not a row: capped at 10 s, because CDP's capture never returns on a page whose GL context was just lost
 // (a forced loss on Linux hung the probe here for good, 12-07)

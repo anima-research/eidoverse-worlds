@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/party-probe.ts — the editor's party blockers (review 2026-10-07 edit surface vs platforms, B1–B5 and
 // the SHOULD list; audit 10-07 human side) in one headless Chromium against a scratch sequencer, driven with real mouse
 // and keyboard events (CDP Input) for what each row checks; setup (select, builder mode) goes through the modules, and so do
@@ -33,7 +34,7 @@ import { until, tryUntil, pageWaiter, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); NODE holds the minted ids
 const NODE = new Map<string, string>(); const NAMES = ["box2", "bench5", "lockd", "signbox", "bpbox", "child1"];
-const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench("party", {
+const { cdp, evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE } = await scratchBench("party", {
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
     const r = Bun.spawnSync(["bun", "tools/world.ts", "found", WORLD, "--owner", ME, "--title", "party probe"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -76,20 +77,19 @@ function guest(name: string) {
     const t0 = Date.now(); while (Date.now() - t0 < 5000) { if (msgs.some((m) => m.type === "snapshot" || m.type === "error")) return; await sleep(50); } } };
 }
 
+let gpuNote = "";
 try {
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
-    window.__refused = []; import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); });` });
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   // Headless Chrome loses the WebGPU device about 1 s into the page, and the harness's GPU guard then stops the
   // renderer. Nothing draws after that, but the frame loop still runs. Screenshots need a renderer that keeps drawing,
   // so PARTY_SHOTS forces WebGL, except on Windows. A forced WebGL 2 context is null under the Windows runner's flags
   // (chrome.ts).
   const backend = shotDir && process.platform !== "win32" ? "&webgl=1" : "";
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}${backend}` });
-  let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
-  check("boot: the client comes up", secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
+  const booted = await boot(`${BASE}/?name=${ME}&world=${WORLD}${backend}`, {
+    init: `window.__refused = []; import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); });`,
+  });
+  check("boot: the client comes up", booted);
+  if (!booted) await die(1, "the page never booted");
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   await waitFor(`import('/lib/player/mybody.js').then((m) => !!m.getMe())`, 30000);
   // Software WebGL draws every frame for the whole run, which takes about 720 s on ubuntu-latest, longer than the
@@ -354,8 +354,8 @@ try {
     check("X4 in builder mode the toasts sit above the selection bar", await evalJson(`(() => { const t = document.getElementById('trayzone'); return parseFloat(getComputedStyle(t).bottom) >= 110; })()`));
     await evalJson(`document.querySelector('.edit-left .edit-tab[data-tab="build"]')?.click(), true`);
   });
-  check("errors: no page error", await evalJson(`__errs.length === 0`), await evalJson(`__errs`));
+  gpuNote = await pageErrors(check, "errors: no page error");
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }
-console.log(`[party-probe] ${tally.passed} passed, ${tally.failed} failed`);
+console.log(`[party-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

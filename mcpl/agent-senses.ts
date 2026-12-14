@@ -23,6 +23,7 @@ import { INSTANCES, describeInstances } from "../shared/instances.js";
 import { type Effective } from "./effective.ts";
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
+import { R2D } from "../shared/euler.js";
 
 const EMITTER_COALESCE_MS = Number(process.env.EW_EMITTER_COALESCE_SEC ?? 4) * 1000;
 /** What a person's voice state means for YOU, in words. Read from the live pose (shared/presencewire.js voiceWire,
@@ -47,6 +48,7 @@ export class AgentSenses {
 
   private inboxCursor = 0;
   private inboxSeen = -Infinity;
+  private arrivalSaid: unknown = null;   // the join briefing whose consent line look() has said (once per join)
   emitterNarration = new Map<string, { announced: unknown; latest: unknown; actor: string; timer: ReturnType<typeof setTimeout> }>();
   private lastNear = new Map<string, number>();
   private nearArmed = new Map<string, boolean>();
@@ -496,6 +498,8 @@ export class AgentSenses {
       const ck = effectiveClock(this.skyState, now);
       this.a.worldInfo.sky = {
         ...this.skyState,
+        // the sun's azimuth in degrees, as inspect {id: "@world"} shows and edit takes it (the wire keeps radians)
+        ...(typeof this.skyState.azimuth === "number" ? { azimuth: +(this.skyState.azimuth * R2D).toFixed(2) } : {}),
         currentHour: Number(hoursAt(this.skyState, now).toFixed(2)),
         ...(eff.weather ? { currentWeather: eff.weather } : {}),
         source: eff.source,
@@ -503,6 +507,7 @@ export class AgentSenses {
         description: describeSky(this.skyState, now),
       };
     } else delete this.a.worldInfo.sky;
+    const b = this.a.briefing; if (b?.consent && this.arrivalSaid !== b) { L.push(`On arrival: ${b.consent}`); this.arrivalSaid = b; }
     L.push(...briefingLines(this.a.briefing));
     if (Object.keys(this.a.worldInfo).length) L.push(`World: ${JSON.stringify(this.a.worldInfo)}`);
 

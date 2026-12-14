@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SeatStore } from "../../server/seats.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LIB = resolve(process.env.EIDOVERSE_DIR ?? join(ROOT, "..", "eidoverse-video"));
@@ -260,10 +261,9 @@ try {
     clearLock();
 
     writeFileSync(join(seatsDir, ".write-lock"), JSON.stringify({ pid: process.pid, nonce: "held-live", ts: Date.now() }));
-    const wall = Date.now, live = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200 }); let calls = 0;
-    Date.now = () => wall() - (calls++ ? 3000 : 0);
-    const w0 = performance.now(); let back: any;
-    try { back = live.propose(profile("seatdummy"), "clock-stepped"); } finally { Date.now = wall; }
+    const live = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200 }); let calls = 0;
+    const w0 = performance.now();
+    const back: any = withFakeClock({ date: (wall) => wall() - (calls++ ? 3000 : 0) }, () => live.propose(profile("seatdummy"), "clock-stepped"));
     const waited = performance.now() - w0;
     check("G2-074 a wall clock stepped back 3 s while a live holder keeps the lock doesn't stretch the 200 ms wait",
       !back.ok && back.status === 503 && waited < 2000, JSON.stringify({ back, waited: Math.round(waited) }));

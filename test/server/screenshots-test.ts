@@ -1,8 +1,10 @@
+// gate: runner=bun-test
 // the broker speaks `capture` here, and an agent is a body with an agent's enrolment (tokenVerified), never a declaration
 import { test, expect } from "bun:test";
 import { createScreenshotBroker, captureCapability, pngFromDataURL } from "../../server/screenshots.ts";
 import type { World, Client } from "../../server/world.ts";
 import { WAIT_SCALE, pause } from "../gate/wait.ts";   // a wall-clock bound stretches with PROTOCOL_TIMEOUT_SCALE (bot #333 187, 218)
+import { withFakeClock } from "../harness/fake-clock.ts";
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=";
 const cap = { version: 1, engine: "unreal", scene: "underwater-prototype" };
 function setup(options = {}) {
@@ -70,13 +72,12 @@ test("bounded inflight work, cooldown, timeout cleanup", async () => {
   const blocked = setup({ maxPending: 0, queueMs: 0 }); expect(await blocked.broker.request(blocked.world, "agent")).toMatchObject({ status: 429 });
 });
 test("the cooldown runs on a monotonic clock: a wall-clock step back doesn't turn a free renderer busy", async () => {
-  const wall = Date.now; let t = wall(); Date.now = () => t;   // the system clock, as the broker would see it if it read it
-  try {
+  await withFakeClock({ date: true }, async (clk) => {   // the system clock, as the broker would see it if it read it
     const { broker, world } = setup({ cooldownMs: 30, timeoutMs: 5, queueMs: 0 });   // the broker's own default clock
     expect(await broker.request(world, "agent")).toMatchObject({ status: 504 });
-    await new Promise((r) => setTimeout(r, 60)); t -= 3_600_000;   // NTP steps the clock back an hour
+    await new Promise((r) => setTimeout(r, 60)); clk.advance(-3_600_000);   // NTP steps the clock back an hour
     expect(await broker.request(world, "agent")).toMatchObject({ status: 504 });   // asked again (and timed out), not 429
-  } finally { Date.now = wall; }
+  });
 });
 test("opt-out, target disconnect, renderer retirement release pending work", async () => {
   for (const who of ["donor", "target", "opt-out"] as const) {
@@ -114,8 +115,8 @@ test("an agent alone in a world gets a roaming renderer sent there, and its scre
   // the renderer re-joins: a NEW connection in the new world, still roaming
   leave(roamer.c); const arrived = join(build, "renderer-mac-gpu-roam-commons", { renderer: true, roam: true, spectator: true });
   await Bun.sleep(40);
-  const snap = arrived.messages.find((m) => m.type === "capture"); expect(snap).toMatchObject({ follow: "agent", view: "third" });
-  broker.receive(arrived.c, { id: snap.id, dataUrl: png });
+  const shot = arrived.messages.find((m) => m.type === "capture"); expect(shot).toMatchObject({ follow: "agent", view: "third" });
+  broker.receive(arrived.c, { id: shot.id, dataUrl: png });
   expect(await result).toMatchObject({ ok: true });
 });
 test("a world already served is never summoned to; a roamer busy elsewhere is not taken", async () => {
@@ -143,8 +144,8 @@ test("a renderer still loading says so: its words reach the asker as a retryable
   const { broker, worldOf, join } = roamSetup();
   const w = worldOf("w"); const r = join(w, "renderer", { renderer: true, spectator: true }); join(w, "agent");
   const result = broker.request(w, "agent");
-  const snap = r.messages.find((m) => m.type === "capture");
-  broker.receive(r.c, { id: snap.id, error: "the renderer is still loading this world — 3 models still loading (12 in); try again in a few seconds" });
+  const shot = r.messages.find((m) => m.type === "capture");
+  broker.receive(r.c, { id: shot.id, error: "the renderer is still loading this world — 3 models still loading (12 in); try again in a few seconds" });
   expect(await result).toMatchObject({ ok: false, status: 503, err: expect.stringMatching(/still loading this world — 3 models/) });
 });
 test("prewarm: an agent arriving where no renderer serves sends one roamer, once", async () => {
@@ -186,7 +187,7 @@ test("maxWaitMs: a roamer's journey, then the larger of its arrival window and t
   broker.setFrameTimeout(900);      // a frame window past the arrival window
   expect(broker.maxWaitMs).toBe(400 + 900);
 });
-test("at SNAP_TIMEOUT_SEC's cap, GET /snap's per-request timeout still covers the broker's longest wait", () => {
+test("at SCREENSHOT_TIMEOUT_SEC's cap, GET /screenshot's per-request timeout still covers the broker's longest wait", () => {
   const broker = createScreenshotBroker();   // the server's defaults: a 25 s journey, a 40 s arrival window
   broker.setFrameTimeout(225_000);         // config.ts's largest accepted window
   // routes.ts sets min(255, ceil(maxWaitMs / 1000) + 5) seconds: at the cap, the 255 must not bind
@@ -209,9 +210,9 @@ test("a summoned roamer gets the frame window when it is longer than the arrival
   expect(roamer.messages.at(-1)).toEqual({ type: "renderer-travel", world: "my-build" });
   leave(roamer.c); const arrived = join(build, "roam", { renderer: true, roam: true, spectator: true });
   await until(() => arrived.messages.some((m) => m.type === "capture"), "the capture's dispatch");
-  const snap = arrived.messages.find((m) => m.type === "capture");
+  const shot = arrived.messages.find((m) => m.type === "capture");
   await Bun.sleep(1000);             // past the 400 ms arrival window, well inside the 3 s frame window
-  broker.receive(arrived.c, { id: snap.id, dataUrl: png });
+  broker.receive(arrived.c, { id: shot.id, dataUrl: png });
   expect(await result).toMatchObject({ ok: true });
 });
 test("a connection's dropped replies log one line per dropLogMs (10 s by default), the rest counted into its next line", () => {
@@ -234,7 +235,7 @@ test("a connection's dropped replies log one line per dropLogMs (10 s by default
   time = 20_000; broker.receive(claimant.c, { id: "x8", dataUrl: png });
   expect(lines).toHaveLength(4); expect(lines[3]).toContain('"x8"'); expect(lines[3]).toContain("and 1 more");
 });
-test("a reply for a snap dispatched to another renderer is a drop like any other, bounded per connection", async () => {
+test("a reply for a screenshot dispatched to another renderer is a drop like any other, bounded per connection", async () => {
   const lines: string[] = [];
   const { broker, world, make, donor } = setup({ log: (l: string) => lines.push(l) });
   const other = make("other", { renderer: true, spectator: true });
@@ -286,10 +287,10 @@ test("a summoned roamer gets the arrival window to load the world, cut to the re
   await Bun.sleep(20); leave(roamer.c);
   const there = join(w, "roam", { renderer: true, roam: true, spectator: true });
   await Bun.sleep(40);
-  const snap = there.messages.find((m) => m.type === "capture");
+  const shot = there.messages.find((m) => m.type === "capture");
   // the full arrival window (40 s) fits inside the 55 s deadline after a quick journey: 40 s less the 2 s margin
-  expect(snap.wait).toBe(38_000);
-  broker.receive(there.c, { id: snap.id, dataUrl: png }); expect(await result).toMatchObject({ ok: true });
+  expect(shot.wait).toBe(38_000);
+  broker.receive(there.c, { id: shot.id, dataUrl: png }); expect(await result).toMatchObject({ ok: true });
   // a deadline shorter than the arrival window cuts the renderer's wait to fit it
   const tight = roamSetup({ travelMs: 10_000, arrivalTimeoutMs: 40_000, timeoutMs: 1_000, budgetMs: 5_000, settleMarginMs: 1_000 });
   const l2 = tight.worldOf("lobby"), w2 = tight.worldOf("w2");
@@ -376,7 +377,7 @@ function manualPolls() {
 test("the queue is first come, first served: an older ask is never passed by a newer one", async () => {
   const polls = manualPolls();
   const { broker, world, donor } = setup({ queueMs: 5000, timeoutMs: 3000, pollSleep: polls.pollSleep });
-  const snaps = () => donor.messages.filter((m) => m.type === "capture");
+  const shots = () => donor.messages.filter((m) => m.type === "capture");
   const holding = broker.request(world, "agent");                    // the renderer is busy
   const order: string[] = [];
   const older = broker.request(world, "agent").then((r) => { order.push("older"); return r; });
@@ -384,15 +385,15 @@ test("the queue is first come, first served: an older ask is never passed by a n
   const newer = broker.request(world, "agent").then((r) => { order.push("newer"); return r; });
   await polls.settle();
   expect(polls.waiting()).toBe(2);                                    // [older's look, newer's look]
-  broker.receive(donor.c, { id: snaps()[0].id, dataUrl: png }); await holding;   // the renderer is free
+  broker.receive(donor.c, { id: shots()[0].id, dataUrl: png }); await holding;   // the renderer is free
   await polls.look(1);                                                // the NEWER looks first…
-  expect(snaps().length).toBe(1);                                     // …and leaves the renderer to the older
+  expect(shots().length).toBe(1);                                     // …and leaves the renderer to the older
   await polls.look(0);                                                // the older looks: it takes it
-  expect(snaps().length).toBe(2);
-  broker.receive(donor.c, { id: snaps()[1].id, dataUrl: png });
+  expect(shots().length).toBe(2);
+  broker.receive(donor.c, { id: shots()[1].id, dataUrl: png });
   expect((await older).ok).toBe(true); expect(order).toEqual(["older"]);
   await polls.look(0);                                                // now the newer's turn
-  broker.receive(donor.c, { id: snaps()[2].id, dataUrl: png });
+  broker.receive(donor.c, { id: shots()[2].id, dataUrl: png });
   expect((await newer).ok).toBe(true); expect(order).toEqual(["older", "newer"]);
 });
 test("…and a new ask arriving as the renderer comes free does not jump ahead of one already waiting", async () => {
@@ -406,9 +407,9 @@ test("…and a new ask arriving as the renderer comes free does not jump ahead o
   let lateServed = false;
   const late = broker.request(world, "agent").then((r) => { lateServed = true; return r; });   // …and a new ask arrives at once
   await Bun.sleep(80);
-  const snaps = donor.messages.filter((m) => m.type === "capture");
-  expect(snaps.length).toBe(2);                     // the second dispatch went to the ask that was waiting
-  broker.receive(donor.c, { id: snaps[1].id, dataUrl: png });
+  const shots = donor.messages.filter((m) => m.type === "capture");
+  expect(shots.length).toBe(2);                     // the second dispatch went to the ask that was waiting
+  broker.receive(donor.c, { id: shots[1].id, dataUrl: png });
   expect(await waited).toMatchObject({ ok: true }); expect(lateServed).toBe(false);
   await Bun.sleep(80);
   broker.receive(donor.c, { id: donor.messages.filter((m) => m.type === "capture")[2].id, dataUrl: png });
@@ -486,7 +487,7 @@ test("…an asked screenshot still takes a backed-off roamer when it is the only
   const asked = broker.request(v, "agentV"); await Bun.sleep(20);   // an asked screenshot takes it: no other roamer can go
   expect(roamer.messages.at(-1)).toEqual({ type: "renderer-travel", world: "v" });
   travel(v); await Bun.sleep(40);                                    // it arrives (in v, which it was sent to)
-  const snap = roamer.messages.find((m) => m.type === "capture"); broker.receive(roamer.c, { id: snap.id, dataUrl: png });
+  const shot = roamer.messages.find((m) => m.type === "capture"); broker.receive(roamer.c, { id: shot.id, dataUrl: png });
   expect(await asked).toMatchObject({ ok: true });
   // arriving cleared its back-off: back in its lobby, the next sweep sends it to w (still unserved) at once
   travel(lobby);
@@ -512,7 +513,7 @@ test("a pinned renderer leaving starts its grace at once, before any sweep has s
   expect(roamer.messages.length).toBe(0);
 });
 // ---- second review of #279 ----
-test("a journey longer than the caller's budget: answered early, retryable, and no snap is sent to the arriving roamer", async () => {
+test("a journey longer than the caller's budget: answered early, retryable, and no screenshot is sent to the arriving roamer", async () => {
   const { broker, worldOf, join, leave } = roamSetup({ travelMs: 10_000, timeoutMs: 200, pollMs: 10 });
   const lobby = worldOf("lobby"), w = worldOf("far");
   const roamer = join(lobby, "roam", { renderer: true, roam: true, spectator: true }); join(w, "agent");
@@ -520,9 +521,9 @@ test("a journey longer than the caller's budget: answered early, retryable, and 
   expect(r).toMatchObject({ ok: false, status: 503, retryAfter: 2, err: expect.stringMatching(/a roaming renderer is on its way/) });
   expect(Date.now() - t0).toBeLessThan(1_200 * WAIT_SCALE);                       // the 1 s budget, less a frame's minimum
   expect(roamer.messages.filter((m) => m.type === "renderer-travel")).toEqual([{ type: "renderer-travel", world: "far" }]);   // it keeps coming
-  // it arrives (a new connection in far): the answered request sends it no snap
+  // it arrives (a new connection in far): the answered request sends it no screenshot
   leave(roamer.c); const arrived = join(w, "roam", { renderer: true, roam: true, spectator: true });
-  await pause("the broker polls every 10 ms: a snap for the arrived roamer would be sent well inside 200 ms", 200);
+  await pause("the broker polls every 10 ms: a screenshot for the arrived roamer would be sent well inside 200 ms", 200);
   expect(roamer.messages.some((m) => m.type === "capture") || arrived.messages.some((m) => m.type === "capture")).toBe(false);
 });
 test("a capture-donating player leaving is not a pinned renderer restarting, and a roamer beside one is still needed", async () => {
@@ -548,7 +549,7 @@ test("first come, first served holds across 'auto' and 'browser' asks for one br
   const polls = manualPolls();
   const { broker, worldOf, join } = roamSetup({ queueMs: 5000, timeoutMs: 3000, travelMs: 10_000, pollSleep: polls.pollSleep });
   const w = worldOf("w"); const legacy = join(w, "legacy", { renderer: true, spectator: true }); join(w, "agent");
-  const snaps = () => legacy.messages.filter((m) => m.type === "capture");
+  const shots = () => legacy.messages.filter((m) => m.type === "capture");
   const holding = broker.request(w, "agent", "first", "browser");
   const order: string[] = [];
   const older = broker.request(w, "agent", "first", "browser").then((r) => { order.push("browser"); return r; });
@@ -556,15 +557,15 @@ test("first come, first served holds across 'auto' and 'browser' asks for one br
   const newer = broker.request(w, "agent", "first", "auto").then((r) => { order.push("auto"); return r; });
   await polls.settle();
   expect(polls.waiting()).toBe(2);
-  broker.receive(legacy.c, { id: snaps()[0].id, dataUrl: png }); await holding;
+  broker.receive(legacy.c, { id: shots()[0].id, dataUrl: png }); await holding;
   await polls.look(1);                                                // the 'auto' ask looks first…
-  expect(snaps().length).toBe(1);                                     // …and leaves it to the older 'browser' ask
+  expect(shots().length).toBe(1);                                     // …and leaves it to the older 'browser' ask
   await polls.look(0);
-  expect(snaps().length).toBe(2);
-  broker.receive(legacy.c, { id: snaps()[1].id, dataUrl: png });
+  expect(shots().length).toBe(2);
+  broker.receive(legacy.c, { id: shots()[1].id, dataUrl: png });
   expect((await older).ok).toBe(true); expect(order).toEqual(["browser"]);
   await polls.look(0);
-  broker.receive(legacy.c, { id: snaps()[2].id, dataUrl: png });
+  broker.receive(legacy.c, { id: shots()[2].id, dataUrl: png });
   expect((await newer).ok).toBe(true); expect(order).toEqual(["browser", "auto"]);
 });
 test("an Unreal-only waiter does not hold back a browser ask for a renderer it could not use", async () => {
@@ -574,8 +575,8 @@ test("an Unreal-only waiter does not hold back a browser ask for a renderer it c
   const unrealWaiter = broker.request(world, "agent", "first", "unreal"); await Bun.sleep(5);   // waits for the donor
   const browser = broker.request(world, "agent", "first", "browser");
   await Bun.sleep(30);
-  const snap = legacy.messages.find((m) => m.type === "capture"); expect(snap).toBeDefined();   // served by the free browser renderer
-  broker.receive(legacy.c, { id: snap.id, dataUrl: png });
+  const shot = legacy.messages.find((m) => m.type === "capture"); expect(shot).toBeDefined();   // served by the free browser renderer
+  broker.receive(legacy.c, { id: shot.id, dataUrl: png });
   expect(await browser).toMatchObject({ ok: true });
   broker.retire(donor.c); await unrealWaiter;
 });
@@ -594,7 +595,7 @@ test("a roamer that arrived moments ago (swept, pre-warmed) gets the arrival win
   const r2 = broker.request(w, "agent");
   expect(swept.messages.filter((m) => m.type === "capture")[1].wait).toBe(10_000);
   broker.receive(swept.c, { id: swept.messages.filter((m) => m.type === "capture")[1].id, dataUrl: png }); await r2;
-  // a PINNED renderer that just joined keeps the operator's frame window (SNAP_TIMEOUT_SEC governs it)
+  // a PINNED renderer that just joined keeps the operator's frame window (SCREENSHOT_TIMEOUT_SEC governs it)
   const p = worldOf("p"); join(p, "agentP");
   const pinned = join(p, "renderer-mac-gpu-p", { renderer: true, spectator: true }); broker.noteJoin(pinned.c);
   time += 1_000;
@@ -630,7 +631,7 @@ test("…and a global ceiling still bounds all waiters", async () => {
 test("an asker that went away leaves the queue: it is never dispatched, and does not hold back the next ask", async () => {
   const polls = manualPolls();
   const { broker, world, donor } = setup({ queueMs: 5000, timeoutMs: 3000, pollSleep: polls.pollSleep });
-  const snaps = () => donor.messages.filter((m) => m.type === "capture");
+  const shots = () => donor.messages.filter((m) => m.type === "capture");
   const holding = broker.request(world, "agent");
   const asker = new AbortController();
   const abandoned = broker.request(world, "agent", "first", "auto", {}, undefined, undefined, asker.signal);
@@ -638,12 +639,12 @@ test("an asker that went away leaves the queue: it is never dispatched, and does
   const live = broker.request(world, "agent");
   await polls.settle();
   asker.abort();                                                      // the first waiter's HTTP request is gone
-  broker.receive(donor.c, { id: snaps()[0].id, dataUrl: png }); await holding;
+  broker.receive(donor.c, { id: shots()[0].id, dataUrl: png }); await holding;
   await polls.look(0);                                                // the abandoned one looks: it leaves
   expect(await abandoned).toMatchObject({ ok: false, status: 499 });
   await polls.look(0);                                                // the live one looks: it is served
-  expect(snaps().length).toBe(2);
-  broker.receive(donor.c, { id: snaps()[1].id, dataUrl: png });
+  expect(shots().length).toBe(2);
+  broker.receive(donor.c, { id: shots()[1].id, dataUrl: png });
   expect((await live).ok).toBe(true);
 });
 test("a client that only CLAIMS to be a renderer is not taken for the world's pinned one", async () => {

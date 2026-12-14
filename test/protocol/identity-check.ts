@@ -1,3 +1,4 @@
+// gate: lane=core timeout=210
 // test/protocol/identity-check.ts — who a joiner is, against a real sequencer (security review 2026-10-06). Scratch port,
 // scratch WORLDS_DIR, its own tokens.json and a test aid1 issuer; never 8968/8970. usage: bun test/protocol/identity-check.ts
 //   C1  a credential proven on one join never carries to a second join on the same socket
@@ -27,7 +28,7 @@
 //   HB  presence is keyed by identity, never a display name (pass 2 H-B): a second account asking to be "Marigold" is shown
 //       with a disambiguator (pass 3 H2), and doesn't get the first one's remembered pose; the real one does
 //   MA  a pose past the size cap isn't relayed or remembered; one websocket message past the cap closes the socket
-//   LC  on a box with a JOIN_TOKEN, /worlds, /snap, /geom?world and /relay-diag need a key a join would take
+//   LC  on a box with a JOIN_TOKEN, /worlds, /screenshot, /geom?world and /relay-diag need a key a join would take
 //   RS  roles and moderation at the server (research roles S4): your-rights from the authority, voice-moderate as the authority's
 //       identity-keyed logged mute (surviving a reconnect), a kick that lets them straight back (R 10-28), warn (RS5d: to someone absent, said undelivered) and
 //       mute notices, access (listed / max with the moderator bypass); RS7 reset is the most senior owner's;
@@ -91,13 +92,13 @@ async function sock(port, headers = undefined) {
 const you = (j) => j.snapshot?.actor;
 
 // ---- C3: a bare name in SERVER_OPERATORS (or the legacy WORLD_ADMIN) is refused loudly; the server still boots (accounts only) ----
-const bootErr = (s) => (fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8") : "") + (fs.existsSync(s.log) ? fs.readFileSync(s.log, "utf8") : "");
+const bootErr = (s) => (fs.existsSync(s.errPath) ? fs.readFileSync(s.errPath, "utf8") : "") + (fs.existsSync(s.logPath) ? fs.readFileSync(s.logPath, "utf8") : "");
 const namesBoth = (err) => /SERVER_OPERATORS/.test(err) && /WORLD_ADMIN/.test(err) && /SERVER_OPERATORS=human:discord:/.test(err);
 if (runs("C3")) for (const v of ["SERVER_OPERATORS", "WORLD_ADMIN"]) { const s = await start({ [v]: "Marigold" }); const err = bootErr(s);
   ok(!s.dead && /REFUSED: .*isn't an account/.test(err) && namesBoth(err) && /\/setup#token=/.test(err),
     `C3 ${v}=<a display name> is refused loudly, naming both variables and the exact form to write; the server still boots (no lockout) and, with no operator left, prints the setup link`, err.slice(-400));
   try { s.proc.kill(); await s.proc.exited; } catch {}
-  for (const f of [s.log, s.log + ".err"]) fs.rmSync(f, { force: true }); }   // it booted: its port and log name are the next start's
+  for (const f of [s.logPath, s.errPath]) fs.rmSync(f, { force: true }); }   // it booted: its port and log name are the next start's
 // C3b (review full-260 L10): the good entries still operate beside a bad one; an operators file that doesn't read is refused, not fatal
 if (runs("C3b")) { const ops = (e, file = null) => { const W2 = path.join(root, `w-ops-${Math.random().toString(36).slice(2)}`); fs.mkdirSync(W2, { recursive: true }); if (file !== null) fs.writeFileSync(path.join(W2, ".operators.json"), file);
     const r = Bun.spawnSync(["bun", "-e", `const m = await import("./server/operators.ts"); console.log(JSON.stringify([...m.OPERATORS].sort()))`], { cwd: ENGINE, env: env({ WORLDS_DIR: W2, ...e }) });
@@ -153,7 +154,7 @@ if (runs("C3m")) { const ops = (e) => { const r = Bun.spawnSync(["bun", "-e", `c
 
 ok(tool(["found", "garden", "--owner", "Ann"]).code === 0 && tool(["found", "orchard", "--owner", "Ann"]).code === 0, "(setup) found two worlds, Ann owns both");
 const srv = await start();
-ok(!srv.dead, "(setup) the server is up", srv.dead ? fs.readFileSync(srv.log + ".err", "utf8").slice(-400) : "");
+ok(!srv.dead, "(setup) the server is up", srv.dead ? fs.readFileSync(srv.errPath, "utf8").slice(-400) : "");
 
 // ---- H3: no founding by joining ----
 if (runs("H3")) { const g = await sock(srv.port); const j = await g.join("nowhere", "Ann");
@@ -806,10 +807,10 @@ if (runs()) { const SF = path.join(root, "nc-sessions.json"), sid = "e".repeat(6
   SN.proc.kill(); }
 if (runs()) { const S4 = await start({ JOIN_TOKEN: "door-key" });
   const get = (p, key) => fetch(`http://127.0.0.1:${S4.port}${p}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(3000) }).then((r) => r.status).catch(() => -1);
-  const noKey = [await get("/worlds"), await get("/geom?world=garden"), await get("/snap?world=garden&follow=x"), await get("/relay-diag?world=garden")];
+  const noKey = [await get("/worlds"), await get("/geom?world=garden"), await get("/screenshot?world=garden&follow=x"), await get("/relay-diag?world=garden")];
   const withKey = [await get("/worlds", "door-key"), await get("/geom?world=garden", "tok-rowan"), await get("/relay-diag?world=garden", "door-key")];
-  const snapKeyed = await get("/snap?world=garden&follow=x&budget=1000", "door-key");   // past the door: nobody has loaded garden on this server, so 404 (routes.ts /snap reads loaded worlds only), never 401
-  ok(noKey.every((c) => c === 401) && withKey.every((c) => c === 200) && snapKeyed === 404, "LC /worlds, /geom?world, /snap and /relay-diag answer 401 without a key a join would take, 200 with the authority key or an agent token; keyed /snap is past the door (404: not loaded here)", [noKey, withKey, snapKeyed]);
+  const shotKeyed = await get("/screenshot?world=garden&follow=x&budget=1000", "door-key");   // past the door: nobody has loaded garden on this server, so 404 (routes.ts /screenshot reads loaded worlds only), never 401
+  ok(noKey.every((c) => c === 401) && withKey.every((c) => c === 200) && shotKeyed === 404, "LC /worlds, /geom?world, /screenshot and /relay-diag answer 401 without a key a join would take, 200 with the authority key or an agent token; keyed /screenshot is past the door (404: not loaded here)", [noKey, withKey, shotKeyed]);
   S4.proc.kill(); }
 
 S2.proc.kill(); srv.proc.kill();

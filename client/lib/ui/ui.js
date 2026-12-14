@@ -306,7 +306,7 @@ const HOSTS = { settings: () => settingsFrame(), moderation: () => moderationFra
  *  The api is the accordion's: `box` (#sec-<id>, the pane, .open while chosen) holds `body`; `head`
  *  is the tab button (#sec-<id>-tab); toggle(true) chooses it, toggle(false) folds the pane away,
  *  toggle() flips. */
-export function makeSection(title, onOpen, { id = '', host: hostName = 'world' } = {}) {
+export function makeSection(title, onOpen, { id = '', host: hostName = 'world', keywords = [] } = {}) {
   const hostFrame = (HOSTS[hostName] ?? panelFrame)();
   const box = document.createElement('div');
   box.className = 'sec';
@@ -366,7 +366,7 @@ export function makeSection(title, onOpen, { id = '', host: hostName = 'world' }
   let actionId = `section:${hostName}:${label}`;
   for (let n = 2; getAction(actionId); n++) actionId = `section:${hostName}:${label}#${n}`;
   const unregisterSelf = registerAction({
-    id: actionId, title: label, group: hostName, keywords: [hostName],
+    id: actionId, title: label, group: hostName, keywords: [hostName, ...keywords],
     icon: glyph ?? undefined, detail: `open the ${label} tab`,
     run: () => api.toggle(true).catch((e) => report(title, e)),
   });

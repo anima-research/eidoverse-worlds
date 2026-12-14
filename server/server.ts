@@ -6,7 +6,7 @@ import { TRUST_NAMES } from "./config.ts";
 import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hello.js";
 import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
-import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, SNAP_TIMEOUT_MS, SNAP_SWEEP_GRACE_MS, SNAP_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
+import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
 import { type HnSession, agentTokens, accountOf } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
 import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, type Told, type Expel } from "./access.ts";
@@ -189,9 +189,9 @@ const clients = new Map<unknown, Client>();
 function unmap(ws: unknown) { const c = clients.get(ws); if (c?.actorId && c.anonymous) directoryFor(WORLDS_DIR).release(c.actorId); clients.delete(ws); }
 screenshots.setClients(() => clients.values());
 screenshots.setAdmission((w, c) => entryFor(doorOfWorld(w), whoOf(c), "watch") === null);
-screenshots.setFrameTimeout(SNAP_TIMEOUT_MS);
-screenshots.setSweepGrace(SNAP_SWEEP_GRACE_MS);
-setInterval(() => { try { screenshots.sweep(); } catch (e) { console.error("[snap] sweep failed:", e); } }, SNAP_SWEEP_EVERY_MS);
+screenshots.setFrameTimeout(SCREENSHOT_TIMEOUT_MS);
+screenshots.setSweepGrace(SCREENSHOT_SWEEP_GRACE_MS);
+setInterval(() => { try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); } }, SCREENSHOT_SWEEP_EVERY_MS);
 let GEN = 0;
 const PAGE_SESSION_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const presenceSession = (c: Client) => (c.presenceSession ??= crypto.randomUUID());
@@ -417,7 +417,7 @@ function installJoin(c: Client, w: World) {
     w.clients.add(c);
     screenshots.noteJoin(c);
     if (c.tokenVerified && !c.spectator) screenshots.prewarm(w);
-    if (c.roam) setTimeout(() => { try { screenshots.sweep(); } catch (e) { console.error("[snap] sweep failed:", e); } }, 1_000);
+    if (c.roam) setTimeout(() => { try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); } }, 1_000);
     if (c.surface && c.surface !== "world") {
       const transition = JSON.stringify({ type: "surface-transition",
         id: c.id, surface: c.surface, gen: c.gen, retired: retiredGen ?? null });

@@ -20,13 +20,17 @@ const PRESETS = {
 };
 const DEFAULT_PRESET = "normal";
 export const REACH_NOTE_MS = 15000;
-export const TRIED_NOTE_MS = 60000;
 const INTIMATE_POINTS = new Set(["chest_front", "waist_l", "waist_r", "hip_l", "hip_r"]);
 export const REACH_POINTS = Object.keys(CONTACT_POINTS);
 /** a named contact point (any spelling canonicalPoint takes) → { point (canonical), cls: touch | intimate }; null if not a point */
 export function namedPointClass(name) { const point = canonicalPoint(name); return point ? { point, cls: INTIMATE_POINTS.has(point) ? "intimate" : "touch" } : null; }
 export const refusalWords = (to, cls) => `${to} isn't taking ${cls} right now`;
-export const REFUSAL_FIX = "leave it be: it is theirs to open";
+/** What a refused actor is told next: the general rule, the same for every cause (gate, block, world default), never the
+ *  target's state, in words they could pass on (PROTOCOL §5). A browser passes its lantern key (`chord`) and is pointed at
+ *  its own surfaces; without one (an agent: the server can't know the reader's keyboard) it names the verb. */
+export function refusalFix(cls, chord = "") { const g = GATE_OF[classOf(cls)] === "move" ? "move" : "touch";
+  const how = chord ? `Settings ▸ Body, or search '${g}' (${chord})` : `\`consent {${g}: true}\``;
+  return g === "move" ? `Being moved is each person's own choice here. Change yours ${chord ? "in" : "with"} ${how}.` : `Touch is opt-in here. Opt in with ${how}.`; }
 export function pointClass(bodyAt, p) {
   const h = Math.hypot(p[0] - bodyAt[0], p[2] - bodyAt[2]), y = p[1] - bodyAt[1];
   if (h > 0.25 + 0.05 || y < -0.05 || y > 1.85) return null;
@@ -47,7 +51,7 @@ export function worldGates(v) {
 }
 /** What `to` says about `from` doing class `cls`: { mode: allow | deny, why }. One order, every body kind:
  *  block list > allow list > your gate for the class > the world's body-default for that gate > DEFAULT_GATES. `gate` is
- *  the gate that answered (null: the block list), for the target's own notice. */
+ *  the gate that answered (null: the block list). */
 export function decide(P, from, to, cls, worldDefault) {
   cls = classOf(cls); const t = P.consent?.[to];
   if (listed(t, "block", from)) return { mode: "deny", gate: null, why: `${to} never allows ${from}` };
@@ -64,7 +68,7 @@ const BAD_KEY = new Set(["__proto__", "constructor", "prototype"]);
 const isWho = (w) => typeof w === "string" && /^[A-Za-z0-9_.:@+-]{1,64}$/.test(w) && !BAD_KEY.has(w);
 const dict = () => Object.create(null);
 /** An identity that will never return (a guest who left: their id is per connection): its table and every list naming it go. */
-export function forgetIdentity(P, who) { if (!P?.consent) return; delete P.consent[who]; for (const t of Object.values(P.consent)) { if (t?.allow) delete t.allow[who]; if (t?.block) delete t.block[who]; } }
+export function forgetIdentity(P, who) { delete P?.tried?.[who]; if (!P?.consent) return; delete P.consent[who]; for (const t of Object.values(P.consent)) { if (t?.allow) delete t.allow[who]; if (t?.block) delete t.block[who]; } }
 export const PERSON_OPS = ["allow", "block", "unlist"];
 /** Arguments of earlier shapes, refused with a pointer: the switch and its ask, and the table before it. */
 export const RETIRED_CONSENT = ["switch", "deny", "class", "for", "answer", "yes", "preset", "set", "pause", "friend", "unfriend", "delegate", "undelegate", "of"];
@@ -127,7 +131,6 @@ export function migratePresence(P) {
       else if (!t.paused && ENFORCED.every((c) => yes.has(c)) && UNGATED.every((c) => !t.closed?.[c] || yes.has(c))) (t.allow ??= dict())[who] = true; }
     for (const k of old) delete t[k]; n++; }
   for (const k of ["asks", "asked", "askSeq", "cool"]) if (Object.hasOwn(P, k)) { delete P[k]; n++; }
-  for (const r of P.ring ?? []) if (r && Object.hasOwn(LEGACY_CLASS, r.cls)) r.cls = classOf(r.cls);
   for (const r of Object.values(P.reaches ?? {})) if (r && Object.hasOwn(LEGACY_CLASS, r.cls)) r.cls = classOf(r.cls);
   P.consentShape = CONSENT_SHAPE; return n;
 }

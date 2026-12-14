@@ -3,18 +3,18 @@ import { remotes } from '../player/remotes.js';
 import { composeFirstPerson } from '../avatar/fp_view.js';
 import { captureFrame, captureFrom } from './capture.js';
 import { entities } from '../world.js';
-import { normalizeSnapFrame } from '../../../shared/snapframe.js';
+import { normalizeShotFrame } from '../../../shared/shotframe.js';
 
-const _snapHead = new THREE.Vector3();
-const _snapBox = new THREE.Box3();
+const _shotHead = new THREE.Vector3();
+const _shotBox = new THREE.Box3();
 
 const SETTLE_MS = 20_000, MAX_SETTLE_MS = 240_000, STEADY_CHECKS = 4, CHECK_MS = 250;
-/** How long this snap may spend settling: the server's `wait`, bounded; the old fixed window without one. */
+/** How long this screenshot may spend settling: the server's `wait`, bounded; the old fixed window without one. */
 export const settleBudget = (msg) => (typeof msg?.wait === 'number' && Number.isFinite(msg.wait) && msg.wait >= 0)
   ? Math.min(msg.wait, MAX_SETTLE_MS) : SETTLE_MS;
 let readiness = async () => ({ ready: true });
 export const settleClock = { now: () => performance.now(), pause: (ms) => new Promise((res) => setTimeout(res, ms)) };
-export function setSnapReadiness(fn) { readiness = fn; }
+export function setScreenshotReadiness(fn) { readiness = fn; }
 function aimAt(p) {
   if (!p || !camera?.position) return false;
   const c = camera.position, moved = Math.hypot(c.x - p.x, c.y - (p.y + 2), c.z - (p.z + 3)) > 1;
@@ -47,16 +47,16 @@ export async function capture(msg) {
     if (!r?.avatar) throw new Error(`${msg.follow} not in local scene (still loading?)`);
     const root = r.avatar.root;
     const fwd = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y));
-    const frame = normalizeSnapFrame(msg.frame);
+    const frame = normalizeShotFrame(msg.frame);
     let dataUrl;
     if (msg.at) {
       const obj = entities.get(msg.at);
       if (obj === null || obj?.userData?.placeholder) throw new Error(`"${msg.at}" is still loading — try again in a moment`);
       if (!obj) throw new Error(`"${msg.at}" is not a placed thing in this scene`);
-      _snapBox.setFromObject(obj);
-      if (_snapBox.isEmpty()) _snapBox.setFromCenterAndSize(obj.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(1, 1, 1));
-      const center = _snapBox.getCenter(new THREE.Vector3());
-      const radius = Math.max(0.3, _snapBox.getSize(new THREE.Vector3()).length() / 2);
+      _shotBox.setFromObject(obj);
+      if (_shotBox.isEmpty()) _shotBox.setFromCenterAndSize(obj.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(1, 1, 1));
+      const center = _shotBox.getCenter(new THREE.Vector3());
+      const radius = Math.max(0.3, _shotBox.getSize(new THREE.Vector3()).length() / 2);
       const from = root.position.clone().sub(center).setY(0);
       if (from.lengthSq() < 1e-6) from.set(0, 0, 1);
       from.normalize();
@@ -72,8 +72,8 @@ export async function capture(msg) {
       const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 1.6, 0)).addScaledVector(fwd, frame.dist ?? 2.6);
       dataUrl = captureFrom(eye, root.position.clone().add(new THREE.Vector3(0, 1.25, 0)));
     } else {
-      const head = r.avatar.headWorldPosition(_snapHead);
-      const box = head ? null : r.avatar.visualBounds(_snapBox);
+      const head = r.avatar.headWorldPosition(_shotHead);
+      const box = head ? null : r.avatar.visualBounds(_shotBox);
       const was = root.visible;   // a body already hidden stays hidden after the shot
       dataUrl = composeFirstPerson({
         camera,

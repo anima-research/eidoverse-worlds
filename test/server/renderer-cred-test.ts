@@ -3,7 +3,7 @@
 //   - every join shape × credential: only the renderer flag with the renderers' credential watches an invite-only world;
 //     the door key alone is world-unavailable (a watcher 4011, as for no world; a person 4005), the renderers' credential without the flag (a lite ?renderer page included) is 4003;
 //   - a later closing doesn't remove the admitted renderer;
-//   - a stranger (the door key, no membership) gets 404 from /snap and /heightmap of an invite-only world, where the
+//   - a stranger (the door key, no membership) gets 404 from /screenshot and /heightmap of an invite-only world, where the
 //     same reads of the world while open answer (the control).
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/renderer-cred-test.ts
@@ -46,11 +46,11 @@ try {
   check("(setup) the owner is in", !!owner.snap(), `code=${owner.closedWith}`);
   const t = await req(owner, "set", { id: "@world", component: "terrain", value: { seed: 3, size: 60, amplitude: 2 } });
   check("(setup) the owner gives the world a ground", t.ok === true, JSON.stringify(t));
-  // the control: open, a stranger's reads are answered (a heightmap; a snapshot that only lacks a renderer)
+  // the control: open, a stranger's reads are answered (a heightmap; a screenshot that only lacks a renderer)
   const hmOpen = await fetch(`${h.BASE}/heightmap?world=${W}&format=json`, KEY);
   check("while open, a stranger's /heightmap of the world answers", hmOpen.status === 200, String(hmOpen.status));
-  const snOpen = await fetch(`${h.BASE}/snap?world=${W}&follow=keeper`, KEY);
-  check("while open, a stranger's /snap of the world is not 'unknown world'", snOpen.status !== 404, `${snOpen.status} ${await snOpen.text()}`);
+  const snOpen = await fetch(`${h.BASE}/screenshot?world=${W}&follow=keeper`, KEY);
+  check("while open, a stranger's /screenshot of the world is not 'unknown world'", snOpen.status !== 404, `${snOpen.status} ${await snOpen.text()}`);
   const a = await req(owner, "set", { id: "@world", component: "access", value: { join: "listed" } });
   check("(setup) the owner makes the world invite-only", a.ok === true, JSON.stringify(a));
 
@@ -86,8 +86,8 @@ try {
 
   const hm = await fetch(`${h.BASE}/heightmap?world=${W}&format=json`, KEY);
   check("a stranger's /heightmap of the invite-only world: 404, nothing about it", hm.status === 404, `${hm.status} ${await hm.text()}`);
-  const sn = await fetch(`${h.BASE}/snap?world=${W}&follow=keeper`, KEY);
-  check("a stranger's /snap of the invite-only world: 404 'unknown world'", sn.status === 404, `${sn.status} ${await sn.text()}`);
+  const sn = await fetch(`${h.BASE}/screenshot?world=${W}&follow=keeper`, KEY);
+  check("a stranger's /screenshot of the invite-only world: 404 'unknown world'", sn.status === 404, `${sn.status} ${await sn.text()}`);
   // the HTTP doors read the agent registry as the MCPL door does: a public example key opens nothing, a private one does
   const asKey = (k: string) => fetch(`${h.BASE}/geom?world=${W}`, { headers: { authorization: `Bearer ${k}` } });
   const ex = await asKey(EXAMPLE_KEY), own = await asKey(OWN_KEY);

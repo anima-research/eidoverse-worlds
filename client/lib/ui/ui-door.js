@@ -1,6 +1,8 @@
 import { CONFIG, setName, setToken } from '../base.js';
 import { escapeHtml } from './markup.js';
 import { closeOverlay, el, openOverlay, sheet } from './ui.js';
+import { CHORD } from './commandbar.js';
+import { introWords } from '../player/consent.js';
 const $ = (id) => document.getElementById(id);
 
 export function openDoor({ roster = [], needsKey = false, login = null, onEnter }) {
@@ -23,6 +25,7 @@ export function openDoor({ roster = [], needsKey = false, login = null, onEnter 
     <button class="go" id="d-go">enter the world</button>
     <p class="sub" style="margin:12px 0 0; text-align:center">
       press <kbd>?</kbd> any time for the controls</p>
+    <p class="sub" data-note="consent" style="margin:8px 0 0; text-align:center">${escapeHtml(introWords(CHORD))}</p>
     </div>`;
 
   let chosen = localStorage.getItem('ew-avatar-name') || 'claude';

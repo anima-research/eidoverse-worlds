@@ -763,5 +763,33 @@ console.log("FRAMES — a stored value that is not a usable number falls back, f
   g.hide();
 }
 
+// ---- windows-guard (folded from windows-guard-test.ts): storage SecurityError & narrow viewport min-width clamp
+{
+  const prevLS = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const prevW = innerWidth, prevH = innerHeight;
+  const setVp = (w: number, h: number) => { (window as any).innerWidth = w; (window as any).innerHeight = h; window.dispatchEvent(new Event("resize")); };
+  const deny = () => { throw new DOMException("denied", "SecurityError"); };
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get: deny });
+  setVp(390, 700);
+  try {
+    check("setup: storage throws", (() => { try { localStorage.getItem("x"); return false; } catch { return true; } })());
+    let W: any = null, err = "";
+    try { W = await import("../../client/lib/ui/windows.js?guard=1"); } catch (e: any) { err = e?.message ?? String(e); }
+    check("windows.js loads where storage throws (the lock reads as off)", !!W && W.isLocked() === false, err);
+    if (W) {
+      let threw = ""; try { W.setLocked(true); } catch (e: any) { threw = e?.message ?? String(e); }
+      check("setLocked still toggles in memory where setItem throws", threw === "" && W.isLocked() === true && document.body.classList.contains("ui-locked"), threw);
+      W.setLocked(false);
+      const f = W.makeFrame("wide", { title: "wide", w: 600, h: 200, minW: 500 });
+      check("setup: the viewport (390) is narrower than the frame floor (500)", innerWidth === 390 && !!f, String(innerWidth));
+      const painted = parseFloat(f.root?.style?.minWidth ?? (document.querySelector("[data-frame=wide]") as HTMLElement | null)?.style.minWidth ?? "NaN");
+      check("the painted min-width yields to the viewport (fit()'s innerWidth - 16 bound)", painted <= 390 - 16, String(painted));
+    }
+  } finally {
+    if (prevLS) Object.defineProperty(globalThis, "localStorage", prevLS);
+    setVp(prevW, prevH);
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

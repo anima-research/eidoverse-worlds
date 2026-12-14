@@ -21,7 +21,7 @@ import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { translatorVersion } from "../../tools/import-v1/translate-v1.js";
 import { labClock, pinned } from "../gate/clock.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
-import { runMutants } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
@@ -76,7 +76,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a rigid parent sub-emits after its bounce", "shared/particlesim.js", "if (arrived) subEmit(i, lx, ly, lz, 'collision');   // after the response", "void 0;   // after the response", ["G11"]],
   ["reserved names say so", "shared/particle_effects.js", "if (RESERVED_FIELDS[m]?.[k]) return reservedWhy(`${at}.${m}.${k}`, RESERVED_FIELDS[m][k]);", "", ["P7"]],
   ["instance t0 is held", "shared/protocol/componentspec.js", 'reservedFields: ["t0"],', "", ["P7"]],
-  ["an angle param shows degrees", "shared/editschema.js", "...(angleParam(p) ? { deg: true } : {})", "...({})", ["P9"]],
+  ["an angle param shows degrees", "shared/editschema.js", "...(angleParam(p) ? { deg: true, ", "...(false ? { deg: true, ", ["P9"]],
   ["an Essential's former address still reads as it", "shared/particle_effects.js", "...Object.entries(ESSENTIAL_FORMER_ADDRESSES)", "...[]", ["P10"]],
   ["not emitting: the living finish, none born", "shared/particlesim.js", "if (!sim.emitting) { kill(i); continue; }", "", ["G7"]],
   ["the seed seeds each particle", "shared/particlesim.js", "pseed[i] = (base + 1 + i + Math.imul(sim.cycle, n)) >>> 0;", "pseed[i] = (1 + i + Math.imul(sim.cycle, n)) >>> 0;", ["G8"]],
@@ -145,11 +145,9 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["CONTROL (no-op: must stay green)", "shared/a11y.js", "export const DESCRIPTION_LOOK_MAX = 200;", "export const  DESCRIPTION_LOOK_MAX = 200;", []],
 ];
 if (argv.includes("--mutants")) await runMutants("describe-particles-check", MUTANTS, {
-  tree: () => { const d = scratch("dpmut");
-    for (const sub of ["shared", "server", "tools", "test", "defs", "client/lib", "spec", "AGENTS.md"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));   // spec + AGENTS: P8 reads them
-    linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules")); return d; },
-  run: (d, only) => { const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/describe-particles-check.ts"), "--tree", d, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-    return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() }; } });
+  tree: () => mutantTree("dpmut", { copy: ["shared", "server", "tools", "test", "defs", "client/lib", "spec", "AGENTS.md"] }),
+  run: selfRunner("test/protocol/describe-particles-check.ts"),
+});
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 // a client file at its path in the tree under test: a pre-reorg --tree keeps client/lib flat
 const inTree = (...ps: string[]) => TREE + (ps.find((p) => fs.existsSync(TREE + p)) ?? ps[0]);

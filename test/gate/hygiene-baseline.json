@@ -8,19 +8,16 @@
  "test/client/capsule-recovery-test.mjs": {
   "own-ok": 1
  },
- "test/client/collider-test.ts": {
+ "test/client/colliders-test.ts": {
   "own-ok": 1
  },
- "test/client/colour-picker-bench.ts": {
-  "bare-wait": 2
+ "test/client/colour-picker-probe.ts": {
+  "bare-wait": 1
  },
  "test/client/confirmcenter-test.ts": {
   "own-ok": 1
  },
  "test/client/consent-client-test.ts": {
-  "own-ok": 1
- },
- "test/client/csp-test.ts": {
   "own-ok": 1
  },
  "test/client/debug-tabs-test.ts": {
@@ -34,9 +31,6 @@
   "own-ok": 1
  },
  "test/client/environment-realizer-test.ts": {
-  "own-ok": 1
- },
- "test/client/first-name-account-test.ts": {
   "own-ok": 1
  },
  "test/client/frames-layout-test.ts": {
@@ -58,19 +52,7 @@
  "test/client/history-request-test.ts": {
   "own-ok": 1
  },
- "test/client/keyhints-check.ts": {
-  "own-ok": 1
- },
  "test/client/last-world-test.ts": {
-  "own-ok": 1
- },
- "test/client/latestread-test.ts": {
-  "own-ok": 1
- },
- "test/client/lite-graph-test.ts": {
-  "own-ok": 1
- },
- "test/client/media-trust-tabs-test.ts": {
   "own-ok": 1
  },
  "test/client/models-field-test.ts": {
@@ -86,13 +68,7 @@
  "test/client/particles-test.ts": {
   "own-ok": 1
  },
- "test/client/physics-off-test.ts": {
-  "own-ok": 1
- },
  "test/client/predict-pending-test.ts": {
-  "own-ok": 1
- },
- "test/client/retired-commands-test.ts": {
   "own-ok": 1
  },
  "test/client/scriptcard-expect-test.ts": {
@@ -112,15 +88,8 @@
   "bare-wait": 2,
   "own-ok": 1
  },
- "test/client/windows-guard-test.ts": {
-  "own-ok": 1
- },
  "test/harness/inspectharness.ts": {
   "bare-wait": 1
- },
- "test/mcpl/consent-replay-test.ts": {
-  "bare-wait": 2,
-  "own-ok": 1
  },
  "test/mcpl/door-body-test.ts": {
   "bare-wait": 2
@@ -132,14 +101,11 @@
  "test/mcpl/event-wire-test.ts": {
   "own-ok": 1
  },
- "test/mcpl/support-swap-test.ts": {
-  "own-ok": 1
- },
  "test/protocol/access-check.ts": {
   "bare-wait": 5
  },
  "test/protocol/batch2-probe.ts": {
-  "bare-wait": 6
+  "bare-wait": 5
  },
  "test/protocol/build-probe.ts": {
   "bare-wait": 1
@@ -148,7 +114,7 @@
   "own-ok": 1
  },
  "test/protocol/client-check.ts": {
-  "bare-wait": 33
+  "bare-wait": 32
  },
  "test/protocol/climb-env-check.ts": {
   "own-ok": 1
@@ -181,19 +147,13 @@
   "own-ok": 1
  },
  "test/protocol/parity-check.ts": {
-  "bare-wait": 5
+  "bare-wait": 4
  },
  "test/protocol/party-probe.ts": {
-  "bare-wait": 31
+  "bare-wait": 30
  },
  "test/protocol/physics-volume-check.ts": {
   "own-ok": 1
- },
- "test/protocol/reachgate-check.ts": {
-  "bare-wait": 1
- },
- "test/protocol/refusedjoin-check.ts": {
-  "bare-wait": 8
  },
  "test/protocol/reset-race-check.ts": {
   "own-ok": 1
@@ -223,7 +183,7 @@
   "own-ok": 1
  },
  "test/protocol/xss-probe.ts": {
-  "bare-wait": 8
+  "bare-wait": 7
  },
  "test/protocol/zone-water-check.ts": {
   "own-ok": 1
@@ -239,9 +199,6 @@
   "bare-wait": 1
  },
  "test/server/oldworlds-test.ts": {
-  "own-ok": 1
- },
- "test/shared/axes-test.ts": {
   "own-ok": 1
  },
  "test/shared/channelbox-test.ts": {
@@ -262,16 +219,7 @@
  "test/shared/physconst-test.ts": {
   "own-ok": 1
  },
- "test/shared/role-grammar-test.ts": {
-  "own-ok": 1
- },
- "test/shared/rot-test.ts": {
-  "own-ok": 1
- },
  "test/shared/shape-attach-test.ts": {
-  "own-ok": 1
- },
- "test/shared/shape-import-test.ts": {
   "own-ok": 1
  },
  "test/shared/shape-physics-test.ts": {
@@ -280,10 +228,7 @@
  "test/shared/shape-render-test.ts": {
   "own-ok": 1
  },
- "test/shared/shove-test.ts": {
-  "own-ok": 1
- },
- "test/shared/skystamp-test.ts": {
+ "test/shared/shove-walker-test.ts": {
   "own-ok": 1
  },
  "test/shared/sockets-test.ts": {
@@ -292,7 +237,7 @@
  "test/shared/sound-test.ts": {
   "own-ok": 1
  },
- "test/water/import-golden-check.ts": {
+ "test/water/water-import-check.ts": {
   "own-ok": 1
  }
 }

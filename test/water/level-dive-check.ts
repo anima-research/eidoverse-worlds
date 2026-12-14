@@ -1,3 +1,4 @@
+// gate: lane=browser
 // Diving in the world's water LEVEL (lakes, rivers, the sea), as a player in a real browser.
 //   bun test/water/level-dive-check.ts   (its own scratch server and world; ENGINE_LIB=<dir> serves upstream's real modules)
 // A terrain with a deep lake is built (the ground from this repo's height law); the body is put afloat in the lake;

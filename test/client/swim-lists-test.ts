@@ -1,3 +1,4 @@
+// gate: lane=browser
 // swim-lists-test — the browser's swimming query (watervolumes.js waterAt) reads every water body and dry pocket, as the
 // shared law does, not only the ones the fog keeps (MAX_WATER bodies, MAX_AIR pockets).
 //

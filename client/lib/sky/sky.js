@@ -964,8 +964,11 @@ async function renderSkyMesh(a) {
   const { SkyMesh } = await import('three/addons/objects/SkyMesh.js');
   if (!skyMesh) {
     skyMesh = new SkyMesh();
-    skyMesh.scale.setScalar(280);
-    skyMesh.material.fog = false;
+    // SkyMesh already draws on the far plane (its vertexNode sets z = w); the size is slack for the frame the eye moves
+    // after updateSky (main.js system order)
+    skyMesh.scale.setScalar(10000);
+    skyMesh.position.copy(camera.getWorldPosition(_skyEye));
+    skyMesh.material.fog = false;   // the sky is not in the weather: fogged, the dome would render as pure fog colour
     skyMesh.userData.noCamCollide = true;
     scene.add(skyMesh);
   }
@@ -1027,7 +1030,11 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
 
 let lastClockTick = 0;
 let updateFailures = 0;
+// the eye's world position: in XR the camera is a child of the rig, so camera.position is only the head's offset in it
+// (the baked dome reads it the same way, sky_baked.js updateBakedDome)
+const _skyEye = new THREE.Vector3();
 export function updateSky(nowMs, t) {
+  if (skyMesh) skyMesh.position.copy(camera.getWorldPosition(_skyEye));   // the sky rides the eye, so walking never reaches its edge
   if (impl === 'eidoverse' && skyApi?.update) {
     try {
       const r = skyApi.update(t);

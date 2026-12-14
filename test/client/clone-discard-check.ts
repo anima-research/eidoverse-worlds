@@ -1,3 +1,4 @@
+// gate: lane=browser
 // clone-discard — a model object the client lets go of takes what three made for it per OBJECT with it, in a real headless
 // browser on the client's own loader (assets.js loadGLB) and renderer (WebGL 2):
 //   CD1 the control: N clones loadGLB made and that are simply dropped leave their RenderObjects behind: dispose listeners
@@ -51,6 +52,7 @@
 // Mutations (must go red, by hand): discardObject a no-op (CD2); discardNow a no-op (CD4); dispose the geometry/materials too (CD3);
 // discardObject entering every child, the other placement included (CD3 when the standing one rides it: not set up here).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
+import { GPU_NOISE, lostOptional } from "../harness/gpu-noise.ts";
 import { until } from "../gate/wait.ts";
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,8 +100,7 @@ const gpuState = () => js(`const { renderer } = await import('/lib/core.js');
   return { fired: !!globalThis.__gpuLost?.fired, lost: !!renderer._isDeviceLost, destroyed: globalThis.__cdDestroyed ?? 0, backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu' };`);
 // gone by any of the three: gpulost, three, or a device.destroy() call (gpulost and three both ignore one made by the page)
 const isDead = (g: any) => !!(g?.fired || g?.lost || g?.destroyed > 0);
-// headless GPU noise, as level-dive, water-cross and colour-picker filter it: a dead device's error scopes reject
-const GPU_NOISE = /popErrorScope|sky finish/;
+// headless GPU noise, as level-dive, water-cross and colour-picker-probe filter it: a dead device's error scopes reject
 const rows: [string, boolean, string][] = [];   // CD1-CD4, checked once the device is known to have stayed up
 const later = (name: string, ok: boolean, detail: string) => { rows.push([name, ok, detail]); };
 try {
@@ -313,7 +314,7 @@ try {
   if (dead && preDead && !FORCE_WEBGL && gpu.backend === "webgpu") {
     check("CDG the device was the browser's to lose: headless WebGPU, taken away (gpulost or three saw it), on the host where WebGL 2 isn't forced", true, ev);
     for (const [name] of rows) console.log(`n/a  ${name} — no live device to count on (CDG): not a pass`);
-    console.log(`OPTIONAL clone-discard-counts: CD1-CD4 not observable on ${process.platform}: the headless WebGPU device was lost before the counts (${ev}); they run where a device stays up (Linux/macOS WebGL 2, a host with a GPU)`);
+    console.log(lostOptional("clone-discard", "counts", `the headless WebGPU device was lost before the counts (${ev})`));
   } else {
     check("CDG the GPU device stayed up through the bench (a lost one makes no RenderObjects: every count would hold still)", !dead, ev);
     for (const [name, ok, detail] of rows) check(name, ok, detail);

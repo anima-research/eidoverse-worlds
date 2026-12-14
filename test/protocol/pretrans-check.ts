@@ -1,3 +1,4 @@
+// gate: needs=python3
 // test/protocol/pretrans-check.ts — the protocol edges the Commons translation makes permanent (review 2026-10-07
 // "protocol shape", H1–H5, M3, M5, M7, L2, L3; R's rulings the same day). Every case here was red before its fix.
 //   bun test/protocol/pretrans-check.ts               every case
@@ -9,7 +10,7 @@
 //   A   the agent's words match the log's: translated acts are `imported` (M5)
 //   G   governance: a lower tier can never add keys above itself (H4); gov.py runs here
 //   K   the Commons' translation carries its owners; its tier 0 is EMPTY (#260 rereview blocker 1: no key can be bound to the
-//       v1 owner); a world FOUNDED new takes its founder's own key (H4); no account subject is written (K7–K27)
+//       v1 owner); a world FOUNDED new takes its founder's own key (H4); no account subject is written (K7–K28)
 //   N   names: bare names belong to the registry; anyone else's carry a namespace; a registered alias works (H1, M7)
 //   D   defaults: a component's parameters are written into the stored value at create/add time (H2), @world settings
 //       store only what was written (D5); meanings are pinned
@@ -131,7 +132,7 @@ await C("A1", "the agent tools call a translated act what the log calls it: impo
 const py = (args: string[], cwd = path.join(T, "spec/conformance")) => Bun.spawnSync([process.env.PYTHON || "python3", "-B", ...args], { cwd, env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
 await C("G1", "gov.py: a lower tier can't add or promote keys into a higher tier (test_gov.py, with the reviewer's escalation as GV1)", () => {
   const r = py(["test_gov.py"]); const out = r.stdout.toString() + r.stderr.toString(); return [r.exitCode === 0, out.split("\n").filter((l) => /FAIL|passed|Error/.test(l))]; });
-await C("G2", "the suite runs the governance tests (compare.ts lists test_gov.py)", () => /"test_gov\.py"/.test(read("test/protocol/compare.ts")));
+await C("G2", "the suite runs the governance tests (conformance-check.ts lists test_gov.py)", () => /"test_gov\.py"/.test(read("test/protocol/conformance-check.ts")));
 await C("G3", "§13 marks governance RESERVED (review #260 item 8): the server never writes a `sequencer` entry and refuses a log holding one; the draft rules (GOV-1..5, the signed message) live on the wishlist and in gov.py, not in the spec", () => {
   const g = SPEC.slice(SPEC.indexOf("## 13."), SPEC.indexOf("## 14."));
   const need = ["Governance is RESERVED", "refuses to serve a log that holds one", "conformance/gov.py", "not normative"]; const gone = ["eidoverse-gov:", "GOV-3"];
@@ -417,7 +418,7 @@ await C("K20", "a person whose name begins local: is a name, not an account (tra
   const spawn = lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "spawn");
   return [ann.length === 1 && Object.keys(r.planned).length === 1 && !(r.planned[ann[0]].subs ?? []).length && spawn?.actor === ann[0] && w[`roles:${ann[0]}`]?.role === "builder",
     { ann, planned: r.planned, spawn: spawn?.actor, roles: Object.keys(w).filter((k) => k.startsWith("roles:")) }]; });
-await C("K21", "the sweep's independent reading agrees with the translator on accounts (test/protocol/sweep.ts over a world with a local: placer, an entry keyed by an account, a component an account names and fills, its only one, the same under an escaped name, a role and a ban kept by their account, a ban by someone named by their account, and a local: account in a kept value): no loss, and the snapshot oracle's reading of the directory finds a local: sub's person", async () => {
+await C("K21", "the sweep's independent reading agrees with the translator on accounts (test/protocol/sweep-check.ts over a world with a local: placer, an entry keyed by an account, a component an account names and fills, its only one, the same under an escaped name, a role and a ban kept by their account, a ban by someone named by their account, and a local: account in a kept value): no loss, and the snapshot oracle's reading of the directory finds a local: sub's person", async () => {
   const { spawnSync } = await import("node:child_process");
   const W = scratch("k21"), dir = path.join(W, "worlds", "acct"); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
@@ -433,7 +434,7 @@ await C("K21", "the sweep's independent reading agrees with the translator on ac
     // a ban kept by its account, and a ban by someone named by their account (its `by`, dropped with no mapper)
     { seq: 8, ts: 9, actor: "world", verb: "ban", args: { id: "human:discord:45", reason: "spam" } },
     { seq: 9, ts: 10, actor: "human:discord:46", verb: "ban", args: { id: "Zed", reason: "spam" } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const p = spawnSync(process.execPath, [path.join(T, "test/protocol/sweep.ts")], { cwd: T, env: { ...process.env, PROTOCOL_WORLDS: path.join(W, "worlds") }, encoding: "utf8", timeout: 120000 });
+  const p = spawnSync(process.execPath, [path.join(T, "test/protocol/sweep-check.ts")], { cwd: T, env: { ...process.env, PROTOCOL_WORLDS: path.join(W, "worlds") }, encoding: "utf8", timeout: 120000 });
   const out = `${p.stdout}${p.stderr}`; const fails = out.split("\n").filter((l) => /FAIL/.test(l));
   // the sweep counts this world beside the repo's own fixture logs (distinct by content, as it reads them)
   const seen = new Set<string>(); const walk = (d: string, depth = 0) => { if (depth > 5) return; for (const n of fs.readdirSync(d)) { const q = path.join(d, n);
@@ -545,7 +546,7 @@ await C("K26", "a grant and a ban keyed by an account beside the sub the server 
   return [a.length === 1 && b.length === 1 && args("grant")?.id === a[0] && args("grant")?.sub === a[0] && args("ban")?.id === b[0] && args("ban")?.sub === b[0]
     && w[`imported-bans:${b[0]}`]?.by === a[0] && !text.includes(A) && !text.includes(B),
     { a, b, grant: args("grant"), ban: args("ban"), banned: w[`imported-bans:${b[0]}`] }]; });
-await C("K27", "the snapshot oracle uses the translator's own identity map (snapshot-oracle.ts whoFrom): duplicate grants under two spellings (Linn + sub, bare linn) agree when their projected role matches (via .principals.json or tokens.json) and FAIL when they fold to one identity with different roles (Linn owner vs linn builder), while two bans of one account at different timestamps agree", async () => {
+await C("K27", "the snapshot oracle uses the translator's own identity map (snapshot-oracle.ts whoFrom): duplicate grants under two spellings (Linn + sub, bare linn) agree when their projected role matches (via .principals.json or tokens.json) and FAIL loudly when they fold to one identity with different roles (now refused by the translator itself, #469), while two bans of one account at different timestamps agree", async () => {
   const { emptyState, foldEntry } = await imp("tools/import-v1/fold.js");
   const W = scratch("k27");
   const mkLinn = (base: string, entries: any[]) => {
@@ -592,10 +593,56 @@ await C("K27", "the snapshot oracle uses the translator's own identity map (snap
   const principals = run(dPrin), tokens = run(dTok, { AGENT_TOKENS_PATH: tokFile }), conflict = run(dDiff), bans = run(dBan);
   const ok = principals.status === 0 && principals.sum?.agree === true && principals.sum?.unexplained === 0
     && tokens.status === 0 && tokens.sum?.agree === true && tokens.sum?.unexplained === 0
-    && conflict.status !== 0 && conflict.sum?.agree === false && (conflict.sum?.unexplained ?? 0) > 0
-    && conflict.lines.some((l) => /Linn owner and linn builder fold to one identity/.test(l))
+    && conflict.status !== 0 && /Linn owner and linn builder fold to one identity/.test(String(conflict.sum?.error ?? ""))
     && bans.status === 0 && bans.sum?.agree === true && bans.sum?.unexplained === 0;
   return [ok, { principals, tokens, conflict, bans }]; });
+
+await C("K28", "translate, reportV1World, translateV1World and world.ts refuse conflicting old role keys folding to one identity with different grants (role, expiry, or bucket; #469) without writing or misreporting an ownerless world, redact 2- and 3-part account keys, and accept revoked-before-end duplicates", async () => {
+  const { reportV1World, translateV1World, CLAIM } = await imp("tools/import-v1/world.ts");
+  const W = scratch("k28");
+  const SUB = "human:discord:12345", AGENT = "agent:linn@id.animalabs.ai";
+  const mk = (sub: string, entries: any[], principals: Record<string, any> = { [SUB]: { name: "Linn", kind: "human" } }) => {
+    const base = path.join(W, sub), dir = path.join(base, "w");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(base, ".principals.json"), JSON.stringify(principals));
+    fs.writeFileSync(path.join(dir, "log.jsonl"), entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    return { base, dir, dest: path.join(base, "out") };
+  };
+  const g0 = { seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } };
+  const owner = { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Linn", role: "owner", sub: SUB } };
+  const diff = mk("diff", [g0, owner, { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder" } }]);
+  const rep = reportV1World(diff.dir, { name: "linn" }).report;
+  const repClaim = reportV1World(diff.dir, { name: "linn", claim: { account: SUB, name: "Linn" } }).report;
+  const cli = Bun.spawnSync([process.execPath, path.join(T, "tools/world.ts"), "translate", "w", "--dry-run", "--no-founder-key"], {
+    cwd: T, env: { ...process.env, WORLDS_DIR: diff.base, TRUST_NAMES: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
+  });
+  const cliErr = cli.stderr.toString();
+  let wErr = ""; try { translateV1World(diff.dir, diff.dest, { name: "linn" }); } catch (e: any) { wErr = String(e?.message ?? e); }
+  const sameWho = () => "u-linn";
+  let tErr = ""; try { TV1.translate([g0, owner, { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder" } }], { who: sameWho }); } catch (e: any) { tErr = String(e?.message ?? e); }
+  const acct = mk("acct", [g0, { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: SUB, role: "owner", sub: SUB } }, { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "none" } }]);
+  const acctRep = reportV1World(acct.dir, { name: "acct" }).report;
+  let acctErr = ""; try { translateV1World(acct.dir, acct.dest, { name: "acct" }); } catch (e: any) { acctErr = String(e?.message ?? e); }
+  const ag2 = mk("ag2", [g0, { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: AGENT, role: "owner", sub: AGENT } }, { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder" } }], { [AGENT]: { name: "Linn", kind: "agent" } });
+  const ag2Rep = reportV1World(ag2.dir, { name: "ag2" }).report;
+  let ag2Err = ""; try { translateV1World(ag2.dir, ag2.dest, { name: "ag2" }); } catch (e: any) { ag2Err = String(e?.message ?? e); }
+  const exp = mk("exp", [g0, { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Linn", role: "builder", until: 100, sub: SUB } }, { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder", until: 200 } }]);
+  const expRep = reportV1World(exp.dir, { name: "exp" }).report;
+  const rev = mk("rev", [g0, owner, { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder" } }, { seq: 3, ts: 4, actor: "world", verb: "grant", args: { id: "linn", revoke: true } }]);
+  const revRep = reportV1World(rev.dir, { name: "rev" }).report;
+  const revOut = translateV1World(rev.dir, rev.dest, { name: "rev" });
+  const ok = typeof rep.refused === "string" && /different grants/.test(rep.refused) && /Linn owner and linn builder fold to one identity/.test(rep.refused)
+    && Array.isArray(rep.roleCollisions) && rep.roleCollisions.length === 1 && repClaim.claim !== CLAIM
+    && cli.exitCode !== 0 && /Linn owner and linn builder fold to one identity/.test(cliErr) && !/has no owner/.test(cliErr)
+    && /Linn owner and linn builder fold to one identity/.test(wErr) && !fs.existsSync(diff.dest) && !fs.existsSync(path.join(diff.base, ".directory.json"))
+    && /Linn owner and linn builder fold to one identity/.test(tErr)
+    && typeof acctRep.refused === "string" && /human:discord:… owner and linn none fold to one identity/.test(acctRep.refused)
+    && !JSON.stringify(acctRep).includes(SUB) && /human:discord:… owner and linn none/.test(acctErr) && !acctErr.includes(SUB) && !fs.existsSync(acct.dest)
+    && typeof ag2Rep.refused === "string" && /agent:… owner and linn builder fold to one identity/.test(ag2Rep.refused)
+    && !JSON.stringify(ag2Rep).includes(AGENT) && /agent:… owner and linn builder/.test(ag2Err) && !ag2Err.includes(AGENT)
+    && typeof expRep.refused === "string" && /different grants/.test(expRep.refused) && /"until":100/.test(expRep.refused) && /"until":200/.test(expRep.refused)
+    && revRep.refused === null && revOut.people.some((p: any) => p.role === "owner");
+  return [ok, { repRefused: rep.refused, repClaim: repClaim.claim, cliErr, wErr, tErr, acctRefused: acctRep.refused, ag2Refused: ag2Rep.refused, expRefused: expRep.refused, revRefused: revRep.refused }]; });
 
 // ---- N: names (H1, M7) ----
 const mk = (W: any, id = "box") => { const r = W.call("create", { id, model: "crate" }); if (!r.ok) throw new Error(why(r)); return id; };

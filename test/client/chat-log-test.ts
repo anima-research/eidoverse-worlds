@@ -17,7 +17,7 @@
 
 import { fileURLToPath } from "node:url";
 import { plugin } from "bun";
-import { stubResolve } from "../harness/stub.ts";
+import { stubResolve, stubModule } from "../harness/stub.ts";
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
   name: "chat-stubs",
@@ -26,7 +26,7 @@ plugin({
     // test's CONFIG.name never reaches chat.js and every mention assertion passes vacuously (PR #160 B6)
     stubResolve(b, /^(\.\.?\/)+base\.js$/, () => ({ path: here("../stubs/chat-base-stub.mjs") }));
     stubResolve(b, /^(\.\.?\/)+(ui\/)?windows\.js$/, () => ({ path: here("../stubs/chat-frames-stub.mjs") }));
-    stubResolve(b, /^(\.\.?\/)+net\.js$/, () => ({ path: here("../stubs/chat-net-stub.mjs") }));
+    stubModule(b, /^(\.\.?\/)+net\.js$/, "export async function requestHistory() { return { entries: [], hasMore: false }; }");
   },
 });
 

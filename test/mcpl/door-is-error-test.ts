@@ -1,3 +1,4 @@
+// gate: timeout=1400
 // door-is-error-test — a door tool that didn't do what it was asked says so
 // with isError, so a host shows the call as failed rather than done.
 //

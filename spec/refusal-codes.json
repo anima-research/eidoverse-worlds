@@ -50,7 +50,8 @@
   },
   "cool-down": {
    "meaning": "wait before trying this again",
-   "when": "repeated refusals of one class of body act (world-wide, moderator log)"
+   "when": "reserved: repeated refusals of one class of body act answered this until 12-13; now they get the consent words, and the repeat is a moderator row (auto-cooldown) only",
+   "reserved": true
   },
   "pending": {
    "meaning": "one ask at a time",

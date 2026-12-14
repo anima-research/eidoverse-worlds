@@ -3,6 +3,7 @@
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/micgate-onset-test.mjs
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { fileURLToPath } from 'node:url';
+import { fakeClock, withFakeClock } from '../harness/fake-clock.ts';
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 
 const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
@@ -10,14 +11,14 @@ let ok = 0, bad = 0;
 const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${n}`); };
 
 const { makeOnsetGate, HANG_MS } = await import(lib('audio/micgate.js'));
-let clock = 1_000_000, tick = null, lv = 0.001;
-const realNow = Date.now, realPerf = performance.now, realSI = globalThis.setInterval;
-performance.now = () => clock;
+let tick = null, lv = 0.001;
+const realSI = globalThis.setInterval;
+const clk = fakeClock(1_000_000);
 globalThis.setInterval = (fn) => { tick = fn; return 1; };
 const g = makeOnsetGate({ level: () => lv, threshold: () => 0.25, drive() {} });
 g.start();
 t('setup: start() handed us its tick', typeof tick === 'function');
-const step = (level, n = 1) => { for (let i = 0; i < n; i++) { lv = level; clock += 20; tick(); } };
+const step = (level, n = 1) => { for (let i = 0; i < n; i++) { lv = level; clk.advance(20); tick(); } };
 step(0.001, 40);                                   // settle + learn a quiet room (800ms)
 t('setup: a quiet room is closed', g.info().speaking === false);
 step(0.4, 1);
@@ -29,17 +30,17 @@ t('and it closes after the hang', g.info().speaking === false);
 // the wall clock stepping back inside the hang (NTP, a person): the hang ends when it would have, and the mic with it
 step(0.001, 40);
 step(0.4, 1);
-Date.now = () => realNow() - 30_000;
-step(0.001, (HANG_MS - 100) / 20);
-t('The wall clock jumps back 30 s inside the hang, and the gate is still open 100 ms before the hang ends.', g.info().speaking === true);
-step(0.001, 10);
-t('...and closed after the hang, not 30 s later (the gate reads a monotonic clock)', g.info().speaking === false);
-Date.now = realNow;
+withFakeClock({ date: (real) => real() - 30_000 }, () => {
+  step(0.001, (HANG_MS - 100) / 20);
+  t('The wall clock jumps back 30 s inside the hang, and the gate is still open 100 ms before the hang ends.', g.info().speaking === true);
+  step(0.001, 10);
+  t('...and closed after the hang, not 30 s later (the gate reads a monotonic clock)', g.info().speaking === false);
+});
 step(0.001, 40);
 step(0.4, 2);
 t('setup: open before the restart', g.info().speaking === true);
 g.stop(); g.start();                               // release + reacquire inside the hang
 t('a restarted gate starts closed, not inside the old hang', g.info().speaking === false);
-performance.now = realPerf; globalThis.setInterval = realSI; g.stop();
+clk.restore(); globalThis.setInterval = realSI; g.stop();
 console.log(`${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);

@@ -312,7 +312,8 @@ try {
     const heldBones = { leftUpperArm: [0, 0, 0.2, Math.sqrt(0.96)], head: { t: [0, 0.1, 0] } };
     const FIELDS: { field: string; agent: ((a: any) => void) | null; raw: Record<string, unknown> | null; arrived: (s: any) => boolean; atTool: (r: any) => boolean }[] = [
       { field: "bones", agent: (a) => a.setPose(heldBones), raw: { pose: heldBones }, arrived: (s) => eq(s.pose, heldBones), atTool: (r) => eq(r.publishedRotations, heldBones) },
-      { field: "yaw", agent: (a) => { a.yaw = 1.25; }, raw: { yaw: 1.25 }, arrived: (s) => s.yaw === 1.25, atTool: (r) => r.root?.yaw === 1.25 },
+      // the wire keeps radians (arrived); the tool says degrees in (-180, 180]: 4 rad is 229.18°, read as -130.82°
+      { field: "yaw", agent: (a) => { a.yaw = 4; }, raw: { yaw: 4 }, arrived: (s) => s.yaw === 4, atTool: (r) => Math.abs(r.root?.yaw - (4 * 180 / Math.PI - 360)) < 1e-9 },
       { field: "clip", agent: (a) => { a.clip = "tread"; }, raw: { clip: "tread" }, arrived: (s) => s.clip === "tread", atTool: (r) => r.clip === "tread" && r.poseEvaluation?.source === "procedural_swim" },
       { field: "scale", agent: null, raw: bodyWire({ scale: 2, plateY: 0 }), arrived: (s) => s.scale === 2, atTool: (r) => r.scale === 2 && r.summary.includes("2× size") },
       { field: "named pose", agent: (a) => { a.wingsFolded = true; }, raw: { poses: ["wings-folded"] }, arrived: (s) => eq(s.poses, ["wings-folded"]), atTool: (r) => eq(r.poses, ["wings-folded"]) && r.wingsFolded === true },
@@ -358,7 +359,7 @@ try {
       await ownerAt(peer, u, u);
       const r = await readAll(peer, { who: OWNER });
       check(`${u}×: scale crosses owner → server → peer → body_state`, r.ok && r.scale === u && r.summary.includes(`${u}× size`), show(r.summary));
-      check(`${u}×: world root position and yaw stay exactly as sent`, r.root?.position?.every((v: number, i: number) => v === ROOT[i]) && r.root?.yaw === YAW, show(r.root));
+      check(`${u}×: world root position stays exactly as sent, and its yaw is the sent radians in degrees`, r.root?.position?.every((v: number, i: number) => v === ROOT[i]) && Math.abs(r.root?.yaw - YAW * 180 / Math.PI) < 1e-9, show(r.root));
       check(`${u}×: hand-computed FK — leftHand at root + yaw·${u}·(0.8, 1.5, 0)`, close(r.joints?.leftHand?.position, [3, 1.5 * u, 4 - .8 * u]), show(r.joints?.leftHand?.position));
       const joints = Object.keys(base.joints ?? {});
       const badJ = joints.filter(n => !close(r.joints[n]?.position, add(ROOT, mul(sub(base.joints[n].position, ROOT), u))));

@@ -2,8 +2,8 @@
 //
 //   bun test/client/fp-view-test.ts
 //
-// The regression this exists for: a mounted resident's first-person snapshot
-// rendered from INSIDE their own avatar head. Two stacked causes: the snap
+// The regression this exists for: a mounted resident's first-person screenshot
+// rendered from INSIDE their own avatar head. Two stacked causes: the screenshot
 // `first` camera guessed the eye at `root + 1.52 + 0.32·fwd` (a standing-
 // humanoid constant that the socket transform and any head-volume rig defeat),
 // and nothing hid the resident's own mesh.
@@ -190,11 +190,11 @@ console.log("mounted geometry regression");
     anchoredInside && JSON.stringify(seq) === JSON.stringify([false, "render", true]));
 }
 
-// the snapshot path's wiring (client/lib/render/net_capture.js): the live head and the own-body toggle reach composeFirstPerson.
+// the screenshot path's wiring (client/lib/render/net_capture.js): the live head and the own-body toggle reach composeFirstPerson.
 // A source anchor; the deleted 4e3b6e3e6^:tools/fp-snap-probe.ts checked it in a browser
 { const src = (await import("node:fs")).readFileSync(new URL("../../client/lib/render/net_capture.js", import.meta.url), "utf8");
   const call = src.slice(src.indexOf("composeFirstPerson({"), src.indexOf("});", src.indexOf("composeFirstPerson({")));
-  check("net_capture: the first-person snapshot passes the live head bone and hides its own root around the render",
+  check("net_capture: the first-person screenshot passes the live head bone and hides its own root around the render",
     /head: head \? \[head\.x, head\.y, head\.z\] : null,/.test(call) && /setOwnVisible: \(v\) => \{ root\.visible = v && was; \},/.test(call) && /render: captureFrame,/.test(call)); }
 
 console.log(`\n${S.pass} passed, ${S.fail} failed`);

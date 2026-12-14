@@ -1,3 +1,4 @@
+// gate: tail=2
 // Four gaps 26 left open (research note 34), as the SAME requests through the authority before this work (c9b4a67,
 // extracted by git into a scratch dir: common.ts labAt) and through today's. Each case must differ from the baseline as its predicates
 // say (most attacks: accepted there, refused now; some are judged on state or order); a guard (co-building, owner flows)

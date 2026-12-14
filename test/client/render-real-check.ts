@@ -1,7 +1,8 @@
-// render-real-check — the first-person snapshot and the shadow preference, drawn by the real client in headless Chromium
+// gate: lane=browser
+// render-real-check — the first-person screenshot and the shadow preference, drawn by the real client in headless Chromium
 // (WebGL 2 off Windows, as water-cross):
 //   SH  Video › shadows off and on: a box's shadow leaves the ground and comes back, and the switch builds no pipeline
-//   FP  a first-person snapshot of another body: it looks from that body's eyes the way the body faces, with the body
+//   FP  a first-person screenshot of another body: it looks from that body's eyes the way the body faces, with the body
 //       itself left out of the frame, and the body is drawn again after
 //   bun test/client/render-real-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
@@ -9,7 +10,7 @@ import path from "node:path";
 import { PNG } from "pngjs";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until, WAIT_SCALE } from "../gate/wait.ts";
-import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { beyondGpuNoise, lostOptional } from "../harness/gpu-noise.ts";
 import { pixelVerdict, liveVerdict, unseen, type Seen, type Verdict } from "./render-real-verdict.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 
@@ -44,7 +45,7 @@ const centre = (img: PNG) => patch(img, img.width / 2, img.height / 2);
 const row = (id: string, title: string, v: Verdict, why: string | null, detail: string) => {
   if (v !== "n/a") return check(`${id} ${title}`, v === "pass", detail);
   check(`${id} could not be checked here, because ${why}. This is not a pass.`, true, `${title} ${detail}`);
-  console.log(`OPTIONAL render-real-${id}: not checked, because ${why}: ${detail.slice(0, 300)}`);
+  console.log(lostOptional("render-real", id, `${why}: ${detail.slice(0, 300)}`));
 };
 const is = (c: number[], hue: "red" | "green") => hue === "red" ? c[0] > c[1] + 100 && c[0] > c[2] + 100 : c[1] > c[0] + 50 && c[1] > c[2] + 50;
 
@@ -150,10 +151,10 @@ try {
   const a = await first();
   const aImg = a.dataUrl ? shot(a.dataUrl, "fp-ahead") : null, aC = aImg ? centre(aImg) : null;
   const fpSeen: Seen = { windows: WINDOWS, gpuGone: a.gone, fallback: await fallback(), ref: null }, fpWhy = unseen(fpSeen);
-  row("FP1", "A first-person snapshot of the other avatar comes back as a picture.", pixelVerdict(!!aImg, fpSeen), fpWhy, JSON.stringify({ error: a.error ?? null, seen: fpSeen }));
-  row("FP2", "The middle of that snapshot shows the red marker in front of the avatar, not the yellow card it carries.",
+  row("FP1", "A first-person screenshot of the other avatar comes back as a picture.", pixelVerdict(!!aImg, fpSeen), fpWhy, JSON.stringify({ error: a.error ?? null, seen: fpSeen }));
+  row("FP2", "The middle of that screenshot shows the red marker in front of the avatar, not the yellow card it carries.",
     pixelVerdict(!!aC && is(aC, "red"), fpSeen), fpWhy, JSON.stringify({ centre: aC, seen: fpSeen }));
-  check("FP3 The snapshot hides the avatar while it draws, and the avatar is visible again afterwards.", a.shown.includes(false) && a.shown.at(-1) === true && a.visible === true,
+  check("FP3 The screenshot hides the avatar while it draws, and the avatar is visible again afterwards.", a.shown.includes(false) && a.shown.at(-1) === true && a.visible === true,
     JSON.stringify({ shown: a.shown, visible: a.visible, error: a.error ?? null }));
   agent.yaw += Math.PI;
   await until("The other avatar has turned round on the page.", () => js(`const r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'), d = r.avatar.root.rotation.y - globalThis.__fp.y0 - Math.PI;
@@ -162,7 +163,7 @@ try {
   const b = await first();
   const bImg = b.dataUrl ? shot(b.dataUrl, "fp-turned") : null, bC = bImg ? centre(bImg) : null;
   const bSeen: Seen = { windows: WINDOWS, gpuGone: b.gone, fallback: fpSeen.fallback, ref: null };
-  row("FP4", "After the avatar turns round, its snapshot shows the green marker in the middle.", pixelVerdict(!!bC && is(bC, "green"), bSeen), unseen(bSeen), JSON.stringify({ centre: bC, error: b.error ?? null, seen: bSeen }));
+  row("FP4", "After the avatar turns round, its screenshot shows the green marker in the middle.", pixelVerdict(!!bC && is(bC, "green"), bSeen), unseen(bSeen), JSON.stringify({ centre: bC, error: b.error ?? null, seen: bSeen }));
 
   const { real, gpuGone: gone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
   check("RR The page reported no errors.", real.length === 0, JSON.stringify({ gpuGone: gone, dropped, real: real.slice(0, 4) }));

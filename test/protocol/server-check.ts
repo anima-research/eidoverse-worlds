@@ -1,3 +1,4 @@
+// gate: timeout=200
 // test/protocol/server-check.ts — the server: real sequencer processes, real WebSockets, scratch ports and a
 // scratch WORLDS_DIR (never the repo's worlds, never ports 8968/8970). usage: bun test/protocol/server-check.ts
 //   S1  found a world (tools/world.ts), join it: the snapshot says {dialect, v}, the founder is its owner
@@ -74,10 +75,10 @@ async function startServer(tree: string, worlds: string, opt: string, tag: strin
     root, { from: 8990, probe: "/worlds", ms: 115_000, cwd: tree, tag });
   const p: any = s.proc;
   { const k = p.kill.bind(p); p.kill = (...a: any[]) => { p.signalled = true; return k(...a); }; }   // S*: a second SIGTERM cuts a shutdown short
-  procs.push(p); started.push({ tag, log: s.log });
-  if (!s.dead) return { port: s.port, proc: p, log: s.log };
+  procs.push(p); started.push({ tag, log: s.logPath });
+  if (!s.dead) return { port: s.port, proc: p, log: s.logPath };
   const tail = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").slice(-600) : "");
-  throw new Error(`${tag} server didn't come up (exit ${p.exitCode}): ${tail(s.log + ".err")}${tail(s.log)}`);
+  throw new Error(`${tag} server didn't come up (exit ${p.exitCode}): ${tail(s.errPath)}${tail(s.logPath)}`);
 }
 
 // G4-130: every server this suite starts; S* reads all their logs at the end (server.ts and requestwire.ts say "failed server-side")
