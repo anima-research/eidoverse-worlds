@@ -7,32 +7,48 @@
 // spec/EIDO-URIS.md). The document describes emitters as modules, in Godot's ParticleProcessMaterial vocabulary
 // (shared/particlesim.js runs it):
 //
-//   {kind: "particle-effect", v: 1, name?, reads?, emitters: [Emitter, …] (1–4), params?: {<name>: Param, …} (≤ 16)}
+//   {kind: "particle-effect", v: 1, name?, reads?, emitters: [Emitter, …] (1–8, drawn in this order: a later one over an
+//    earlier one), params?: {<name>: Param, …} (≤ 16)}
 //   Emitter = {
+//     space?:   local (default) | world: Unity's simulationSpace (Godot's local_coords). local rides its thing; world keeps a
+//                particle where it was born (smoke trailing a carried torch), and velocity.inherit takes the emitter's motion,
 //     spawn:    {amount (1–4000; 8000 across emitters), lifetime (s), lifetimeRandom? 0..1, explosiveness? 0..1, randomness? 0..1, oneShot?,
-//                preprocess? (s simulated before the first frame), speedScale?, ratio? 0..1 (the share of amount drawn)},
+//                preprocess? (s simulated before the first frame), speedScale?, ratio? 0..1 (the share of amount drawn),
+//                rate? (0..4000 a second), bursts? [{time? (s, 0..60), count (0..4000), cycles? (0: forever; default 1),
+//                interval? (s, default 0.01)}, …] (1..8)}: Godot's cycle (amount every lifetime), unless rate or bursts is
+//                given (Unity's Emission): then amount is the pool's cap, births take free slots, and there is no cycle
+//                for explosiveness and randomness to spread (they are refused beside a rate),
 //     shape?:   {type: point | sphere | sphere-surface | box | ring, extents? [x, y, z] (m: a sphere's semi-axes, a box's
 //                half-sizes), radius? (a round sphere), ring: radius, inner, height, cone (rad, 0..π/2), axis},
 //     velocity?:{direction? [x, y, z], spread? (rad, 0..π), flatness? 0..1, speed? [min, max] (m/s)}  |  {min: [x,y,z], max: [x,y,z]},
-//                either with inherit? -2..2 (Godot's inherit_velocity_ratio: the share of a source's velocity added at
-//                birth; today the source is a sub-emitter's parent particle, later a world-space emitter's own motion),
+//                either with radial? [min, max] (m/s out from the emitter's origin along each particle's place; from a
+//                point, any way: Godot's radial_velocity, at birth) and inherit? -2..2 (Godot's inherit_velocity_ratio:
+//                the share of a source's velocity added at birth: a sub-emitter's parent particle, an emit()'s thrower, or
+//                a world-space emitter's own motion),
 //     forces?:  {gravity? [x, y, z] (m/s², WORLD frame), linear?, radial?, tangential? ([min, max] m/s²), damping? ([min, max] m/s²)},
 //     rotation?:{angle? [min, max] (rad), velocity? [min, max] (rad/s)},
 //     size?:    {base (m, a quad's side), random? [min, max] (×), curve? [[t, ×], …] over life},
 //     color?:   {base? 0xRRGGBB, alpha? 0..1, ramp? [[t, 0xRRGGBB, alpha], …] over life, initial? (a ramp, sampled once at
 //                birth), hue? [min, max] (turns)},
 //     drift?: {amount (m), rate? (rad/s)}, swirl?: {radius (m), rate? (rad/s)}, converge?: {amount 0..1}, flicker?: {amount 0..1, rate? (rad/s)},
-//     collision?: {mode?: rigid (default) | hide, bounce? 0..1, friction? 0..1}: Godot's collision_mode, against the world's
-//                collision surfaces (today its ground and water, as each viewer draws them; more may join). Water is
-//                solid here, and under a surface is inside it: an emitter under water with collision ends at birth,
-//     sub?:     [{emitter (another emitter's index), on?: collision, amount? 1..16}, …] (1..4; Unity's Sub Emitters list):
-//                each target is born only from its sources and never emits on its own; on collision needs collision;
-//                no emitter may lead back to itself. A target collides only if it has its own collision (else it falls
-//                through the world),
+//     collision?: {mode?: rigid (default) | hide, bounce? 0..1, friction? 0..1, radius? 0..2 (× size: how far its centre
+//                stays from a surface; Unity's radiusScale; default 0), mask? [ground | water, …] (the surfaces it meets;
+//                Godot's collision_mask, by name; default every one)}: Godot's collision_mode, against the world's
+//                collision surfaces (today its ground and water, as each viewer draws them; more may join). The ground is
+//                solid (under it is inside it); water is crossed either way (rain going in, bubbles coming out). An
+//                impact is an arrival: a particle at rest on a surface doesn't hit it again every frame,
+//     sub?:     [{emitter (another emitter's index), on?: collision (default) | birth | death, amount? 1..200}, …] (1..4;
+//                Unity's Sub Emitters list; Godot's at_collision, at_start, at_end): each target is born only from its
+//                sources and never emits on its own; on collision needs collision; death is a lifetime's end, never a
+//                hide; no emitter may lead back to itself. A target collides only if it has its own collision (else it
+//                falls through the world). Its inherit takes the parent particle's velocity (Unity),
 //     render?:  {texture? (eidoverse/assets/particle_textures/<name>.png; none: a soft dot), blend?: add | alpha,
 //                flipbook?: {h, v (frames across and down), speed? [min, max] (runs per life), offset? [min, max] 0..1, loop?},
-//                mode?: billboard | stretched (Unity's names: drawn along its motion), stretch? (with stretched only):
-//                {length? 0..16 (× size, default 1), velocity? 0..10 (× size per m/s seen, default 0), max? 0..16 (default 8)}},
+//                mode?: billboard | stretched (drawn along its motion) | horizontal (flat on the world's floor) | vertical
+//                (upright on world up, turned to the camera): Unity's names; stretch? (with stretched only):
+//                {length? 0..16 (× size, default 1), velocity? 0..10 (× size per m/s seen, default 0), max? 0..16 (default 8)},
+//                sort?: index (default; Godot's) | distance (farthest first, by squared world distance to the camera's
+//                position, never its depth) | oldest | youngest (drawn last: Unity's Oldest/Youngest in Front)},
 //     name?:    a string (≤ 80)
 //   }
 //   Param = {type: number | area | vec3 | color | texture | enum | bool, default?, min?, max?, values? (enum), help?,
@@ -45,19 +61,27 @@
 //                      every step: particlesim setFrame)
 //   velocity.direction the emitter's frame
 //   velocity.min / max the emitter's frame (a box of launch velocities along its axes)
+//   velocity.radial    out from the emitter's origin, in the emitter's frame
 //   shape.axis         the emitter's frame (a ring's axis)
 //   shape.extents      the emitter's frame (half-sizes, or semi-axes, along its axes)
 //   forces.linear      along each particle's own velocity, in the emitter's frame
 //   forces.radial      from the emitter's origin, in the emitter's frame
 //   forces.tangential  about the document's gravity axis as written, read in the emitter's frame (it does not turn with
 //                      the world: a spiral stays a spiral about the thing's own up)
+//   space world: each of these is the emitter's frame AT BIRTH (the launch); after that the particle is the world's, and
+//   radial and tangential are about the emitter's origin where it is now (Godot's). Emitters of one document share one
+//   frame, so a sub-emitter's target starts at its parent's place whatever space either one is in.
 // UNITS: metres, seconds, and RADIANS for every angle (PROTOCOL §9.2): velocity.spread (0..π), shape.cone
 // (0..π/2), rotation.angle, rotation.velocity (rad/s); drift/swirl/flicker rates are rad/s. color.hue is in turns of the
 // colour wheel (a hue rotation, not a direction).
 //
 // UNKNOWN FIELDS: a reader SKIPS a field, module, param field or binding it doesn't know and draws the rest
 // (readableEffect); the authority's validator (effectProblem) stays strict at upload. An enum VALUE it doesn't know drops
-// what holds it, with the same note: the module (shape, collision), the field (render.blend, render.mode), the entry (sub).
+// what holds it, with the same note: the field (space: drawn local; render.blend, render.mode, render.sort), the module
+// (shape, collision), the entry (sub), the name (collision.mask; none left: the collision). A NUMBER past this build's
+// limits (a newer authority may raise them) is held to them and noted, never refused: extra emitters, subs, bursts, curve
+// points, params and bindings are cut to the first ones, the total is shared out (readableEffect, effectProblem's reader
+// mode).
 // RESERVED names (refused at upload, so they can't come to mean anything else): RESERVED_EMITTER, RESERVED_FIELDS below,
 // and the instance's `t0` (componentspec particles.reservedFields).
 // TRIAL: the effect document format is trial and expected to grow: additions are additive, and a breaking change ships
