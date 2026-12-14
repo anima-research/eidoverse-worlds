@@ -84,7 +84,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["emit makes count × the quality share", "shared/particlesim.js", "emitAcc += Math.max(0, count) * share;", "emitAcc += Math.max(0, count);", ["G9"]],
   ["a sub-emit takes the quality share once", "shared/particlesim.js", "sides: COL ? subSides : null, share: 1 });", "sides: COL ? subSides : null });", ["G15"]],
   ["emit adds inherit × the source's velocity", "shared/particlesim.js", "if (src && INHERIT) { vx[i] += INHERIT * src[0];", "if (src && INHERIT) { vx[i] += 0;", ["G9", "G10", "G11"]],
-  ["a full pool refuses without a walk", "shared/particlesim.js", "    if (live >= n) return -1;", "    void 0;", ["G9"]],
+  ["a burst past the free slots is counted, not called", "shared/particlesim.js", "const want = Math.min(k, n - live); sim.dropped += k - want;\n", "const want = k;\n", ["G9"]],
+  ["an emit past the free slots is counted, not walked", "shared/particlesim.js", "for (const want = Math.min(k, n - live); made < want; made++)", "for (const want = k; made < want; made++)", ["G9"]],
   ["a death frees its slot", "shared/particlesim.js", "if (active[i]) { active[i] = 0; live--; }", "if (active[i]) { active[i] = 0; }", ["G9", "G17"]],
   ["a particle born under a surface is inside it", "shared/particlesim.js", "if (COL && active[i]) collide(i, qx, qy, qz, sz);", "if (COL && active[i] && !restart) collide(i, qx, qy, qz, sz);", ["G10"]],
   ["a full pool counts what it drops", "shared/particlesim.js", "sim.dropped += k - made;", "", ["G9"]],
@@ -115,7 +116,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["oldest draws the oldest last", "shared/particlesim.js", "keys[i] = sort === 'oldest-in-front' ? sim.age[i] : -sim.age[i]; }", "keys[i] = -sim.age[i]; }", ["G16"]],
   ["vertical stands on world up", "shared/particlesim.js", "right[0] = rx / l; right[1] = 0; right[2] = rz / l; up[0] = 0; up[1] = 1; up[2] = 0; return [right, up];", "right[0] = camRight[0]; right[1] = camRight[1]; right[2] = camRight[2]; up[0] = camUp[0]; up[1] = camUp[1]; up[2] = camUp[2]; return [right, up];", ["G16"]],
   ["horizontal lies on the floor", "shared/particlesim.js", "up[0] = 0; up[1] = 0; up[2] = -1; return [right, up]; }", "up[0] = 0; up[1] = 1; up[2] = 0; return [right, up]; }", ["G16"]],
-  ["a rate births rate a second", "shared/particlesim.js", "for (let m = 1; m <= Math.floor(a1); m++) bornAt(end - (t0 + (m - a0) / r));", "for (let m = 1; m <= Math.floor(a1) * 2; m++) bornAt(end - (t0 + (m - a0) / r));", ["G17"]],
+  ["a rate births rate a second", "shared/particlesim.js", "const k = Math.floor(a1), want = Math.min(k, n - live);", "const k = Math.floor(a1) * 2, want = Math.min(k, n - live);", ["G17"]],
   ["a rate's births are each their own", "shared/particlesim.js", "if (b || RATE) pseed[i] = idhash(", "if (b) pseed[i] = idhash(", ["G17"]],
   ["a burst fires at its time", "shared/particlesim.js", "const ft = B.time + c * B.interval; if (ft >= t1) break;", "const ft = c * B.interval; if (ft >= t1) break;", ["G17"]],
   ["a burst repeats its cycles only", "shared/particlesim.js", "B.cycles === 0 || c < B.cycles; c = ++nextCycle[j])", "true; c = ++nextCycle[j])", ["G17"]],
@@ -348,7 +349,7 @@ const cases: Case[] = [
   { id: "G8", what: "the same seed is the same effect on two machines; another seed is another", run() { const e = em({ velocity: { spread: Math.PI, speed: [0, 2] } });
       const a = run(e, 0.7, 11), b = run(e, 0.7, 11), c = run(e, 0.7, 12); return { same: a.pos.join() === b.pos.join(), diff: a.pos.join() !== c.pos.join() }; },
     good: (o) => o.same && o.diff },
-  { id: "G9", what: "emit (Godot's emit_particle): an emitter playing off bursts count × ratio about `at`, its shape and launch × scale, plus velocity.inherit × emitterVelocity; each lives its own lifetime, not the cycle's; a full pool drops the rest and counts them, in O(1) (8 bursts of 4000 a frame into one: no walk), and an empty one takes a whole pool's worth; and the quality share is born, not hidden: a cycle at ratio 0.25 has a quarter of its particles alive", run() {
+  { id: "G9", what: "emit (Godot's emit_particle): an emitter playing off bursts count × ratio about `at`, its shape and launch × scale, plus velocity.inherit × emitterVelocity; each lives its own lifetime, not the cycle's; a full pool drops the rest and counts them, in O(1) (8 bursts of 4000 a frame into one: no walk; a 30 s preprocess of them: counted, not called), and an empty one takes a whole pool's worth; and the quality share is born, not hidden: a cycle at ratio 0.25 has a quarter of its particles alive", run() {
       const s = PS.makeSim(em({ spawn: { amount: 8, lifetime: 0.5 }, shape: { type: "sphere", extents: [1, 1, 1] }, velocity: { direction: [0, 1, 0], spread: 0, speed: [2, 2], inherit: 0.5 }, forces: { gravity: [0, 0, 0] } }), { seed: 4 });
       s.setEmitting(false); const made = s.emit(6, { at: [10, 0, 0], scale: 0.5, emitterVelocity: [4, 0, 0] }); s.step(0.1);
       const placed = alive(s).every((i) => Math.hypot(s.pos[i * 3] - 10.2, s.pos[i * 3 + 1] - 0.1, s.pos[i * 3 + 2]) <= 0.5 + 1e-6 && Math.abs(s.vel[i * 3] - 2) < 1e-6 && Math.abs(s.vel[i * 3 + 1] - 1) < 1e-6);
@@ -356,11 +357,16 @@ const cases: Case[] = [
       for (let t = 0; t < 0.3; t += 0.02) s.step(0.02); const end = alive(s).length; s.ratio = 0.5;
       const cyc = PS.makeSim(em({ spawn: { amount: 100, lifetime: 1, preprocess: 1 } }), { seed: 5 }); cyc.ratio = 0.25; cyc.step(1 / 60);
       const full = PS.makeSim(em({ spawn: { amount: 480, lifetime: 1 } }), { seed: 6 }); full.setEmitting(false);
-      // a full pool refuses in O(1): 8 bursts of 4000 at 100 Hz into 4000 full slots for 10 frames, then 20000 emits into it (each was a 4000-slot walk: 1.9 s)
+      // a full pool refuses in O(1): 8 bursts of 4000 at 100 Hz into 4000 full slots for 10 frames, then 200000 emits into it (each was a 4000-slot walk)
       const pool = PS.makeSim(em({ spawn: { amount: 4000, lifetime: 30, rate: 0, bursts: Array(8).fill({ count: 4000, cycles: 0, interval: 0.01 }) }, forces: { gravity: [0, 0, 0] } }), { seed: 7 });
-      const t0 = performance.now(); for (let k = 0; k < 10; k++) pool.step(1 / 60); for (let k = 0; k < 20000; k++) pool.emit(1); const ms = performance.now() - t0;
-      return { made, placed, more, dropped, mid, end, halved: s.emit(4), cycle: alive(cyc).length, filled: full.emit(480), refused: full.dropped, ms, pool: [alive(pool).length, pool.dropped] }; },
-    good: (o) => o.made === 6 && o.placed && o.more === 2 && o.dropped === 4 && o.mid === 8 && o.end === 0 && o.halved === 2 && o.cycle > 15 && o.cycle <= 25 && o.filled === 480 && o.refused === 0 && o.ms < 400 && o.pool[0] === 4000 && o.pool[1] > 50000 },
+      const t0 = performance.now(); for (let k = 0; k < 10; k++) pool.step(1 / 60); for (let k = 0; k < 200000; k++) pool.emit(1); const ms = performance.now() - t0;
+      // a door-legal preprocess (30 s at speedScale 10, 8 × 4000 bursts at 100 Hz) into one slot: its 960M refused births are counted, not called (was 1.4 s)
+      const pre = PS.makeSim(em({ spawn: { amount: 1, lifetime: 30, preprocess: 30, speedScale: 10, rate: 0, bursts: Array(8).fill({ count: 4000, cycles: 0, interval: 0.01 }) }, forces: { gravity: [0, 0, 0] } }), { seed: 8 });
+      const p0 = performance.now(); pre.step(0); const preMs = performance.now() - p0;
+      return { made, placed, more, dropped, mid, end, halved: s.emit(4), cycle: alive(cyc).length, filled: full.emit(480), refused: full.dropped, ms, pool: [alive(pool).length, pool.dropped],
+        pre: [preMs < 300, pre.dropped > 9e8] }; },
+    good: (o) => o.made === 6 && o.placed && o.more === 2 && o.dropped === 4 && o.mid === 8 && o.end === 0 && o.halved === 2 && o.cycle > 15 && o.cycle <= 25 && o.filled === 480 && o.refused === 0 && o.ms < 400 && o.pool[0] === 4000 && o.pool[1] > 50000
+      && o.pre[0] && o.pre[1] },
   { id: "G10", what: "collision with heightfield colliders (Godot's collision_mode), in the world: a drop crossing one inside a 100 ms step hits it where the step crosses its surface and is heard (collider, place); hide ends it, rigid bounces it (bounce 0.5) and never lets it under; one that starts under it is inside it (Godot), never loose beneath, and one born under it is never drawn; an emitter 2 m up falls 2 m to a floor at world 0", run() {
       const drop = (mode: string, frameY = 0, startY = 1) => { const hits: any[] = [];
         const s = PS.makeSim(em({ spawn: { amount: 1, lifetime: 5 }, velocity: { speed: [0, 0], inherit: 1 }, collision: { mode, bounce: 0.5 } }), { seed: 1, colliders: [{ name: "floor", heightAt: (x: number) => (x > 50 ? null : 0) }], onCollision: (h: any) => hits.push({ ...h, t: s.clock }) });

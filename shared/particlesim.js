@@ -377,15 +377,15 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   }
 
   const kill = (i) => { if (active[i]) { active[i] = 0; live--; } };
-  /** A free slot, or -1: a full pool refuses in O(1) (Unity's max particles); else the next free one from the cursor. */
+  /** The next free slot from the cursor. Callers ask for at most n − live (Unity's max particles): the rest are counted
+   *  dropped in one step, never a call each, so a full pool costs nothing however many births it refuses. */
   function takeSlot() {
-    if (live >= n) return -1;
     for (let j = 0; j < n; j++) { const i = (cursor + j) % n; if (!active[i]) { cursor = (i + 1) % n; return i; } }
     return -1;
   }
-  /** One birth into a free slot, `age` s before the step's end; a full pool drops it (sim.dropped counts it). */
+  /** One birth into a free slot, `age` s before the step's end. */
   function bornAt(age) {
-    const i = takeSlot(); if (i < 0) { sim.dropped++; return; }
+    const i = takeSlot(); if (i < 0) return;
     spawnOne(i, null, age / S.speedScale); first[i] = age; drawn[i] = 0;
   }
   /** Rate mode's births over [spawnClock, +delta) of the emitter's clock: rate a second, and each burst at time + c × interval
@@ -393,13 +393,15 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   function births(delta) {
     const t0 = spawnClock, end = t0 + delta, t1 = end; spawnClock = end;
     if (S.rate > 0) { const r = S.rate * sim.ratio, a0 = rateAcc, a1 = a0 + r * (t1 - t0);
-      for (let m = 1; m <= Math.floor(a1); m++) bornAt(end - (t0 + (m - a0) / r));
+      const k = Math.floor(a1), want = Math.min(k, n - live); sim.dropped += k - want;   // past the free slots: dropped in one count, never a call each
+      for (let m = 1; m <= want; m++) bornAt(end - (t0 + (m - a0) / r));
       rateAcc = a1 - Math.floor(a1); }
     for (const [j, B] of BURSTS.entries()) {
       for (let c = nextCycle[j]; B.cycles === 0 || c < B.cycles; c = ++nextCycle[j]) {
         const ft = B.time + c * B.interval; if (ft >= t1) break;
         const acc = burstAcc[j] + B.count * sim.ratio, k = Math.floor(acc); burstAcc[j] = acc - k;
-        for (let q = 0; q < k; q++) bornAt(end - ft); } }
+        const want = Math.min(k, n - live); sim.dropped += k - want;
+        for (let q = 0; q < want; q++) bornAt(end - ft); } }
   }
 
   function process(delta) {
@@ -544,7 +546,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     emitAcc += Math.max(0, count) * share; let k = Math.floor(emitAcc); emitAcc -= k;
     if (k <= 0) return 0;
     const b = { at: inSim(at, space === 'world', true, EA), scale, vel: inSim(emitterVelocity, space === 'world', false, EB), sides }; let made = 0;
-    for (; made < k; made++) { const i = takeSlot(); if (i < 0) break; spawnOne(i, b); ptime[i] = 0; drawn[i] = 0; }
+    for (const want = Math.min(k, n - live); made < want; made++) { const i = takeSlot(); if (i < 0) break; spawnOne(i, b); ptime[i] = 0; drawn[i] = 0; }
     sim.dropped += k - made;
     if (made) { sim.active = true; sim.finished = false; }
     return made;
