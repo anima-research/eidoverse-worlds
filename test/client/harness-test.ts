@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { scratchBench, scratchSequencer, startServer, startDoor, mkCheck, ROOT } from '../harness/harness.ts';
+import { scratchBench, scratchSequencer, ownedChild, freePort, mkCheck, ROOT } from '../harness/harness.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { spawnSync } from 'node:child_process';
 const mode = process.argv[2];
@@ -49,18 +49,6 @@ if (mode === 'sighup') {   // an owned world, then wait: the parent hangs up on 
 if (mode === 'nonce') {
   await scratchSequencer('harness-nonce', { portFrom: 9010, preload: process.argv[3] });
   throw Error('accepted a foreign nonce');
-}
-if (mode === 'collision') {
-  // another process takes our port between the probe and the child's bind (two suites on one runner): readiness must move to a fresh port
-  let squatted = 0, squatter: any;
-  const run = await scratchSequencer('harness-collision', { portFrom: 9010, prepare: (_s, port) => {
-    squatted = port;
-    squatter = Bun.serve({ port, hostname: '127.0.0.1', fetch: () => Response.json({ ok: true, nonce: 'squatter', pid: -1 }) });
-  } });
-  squatter?.stop(true);
-  if (!squatted || run.PORT === squatted) { console.error(`stayed on the squatted port ${squatted}`); process.exit(1); }
-  await run.cleanup(0);
-  process.exit(0);
 }
 const { check, na, tally } = mkCheck();
 const scratch = mkdtempSync(join(tmpdir(), 'ew-harness-test-'));
@@ -137,53 +125,42 @@ process.exit(1);
   }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);
-  {
-    const p = Bun.spawn([process.execPath, import.meta.path, 'collision'], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' });
-    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-    check('a squatter on our port moves readiness to a fresh port', code === 0, code === 0 ? '' : out + err);
-  }
-  {
-    const realSpawn = Bun.spawn, slow = join(scratch, 'slow.ts'), held: any[] = [], kids: any[] = [];
-    writeFileSync(slow, `if (process.env.SQUATTED) await new Promise(() => {});\n`);
-    const env = { ...process.env, WORLDS_DIR: mkdtempSync(join(scratch, 'w-')), OPT_DIR: mkdtempSync(join(scratch, 'opt-')), SKIP_OPT_SWEEP: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' };
-    const opts = { args: ['--preload', slow], ms: 30_000 };
-    const squat = (answer: () => Response, times: number) => { let n = 0;
-      (Bun as any).spawn = (cmd: string[], o: any) => {
-        const squatted = n++ < times; if (squatted) held.push(Bun.serve({ port: Number(o.env.PORT), hostname: '127.0.0.1', fetch: answer }));
-        const p = realSpawn(cmd, { ...o, env: squatted ? { ...o.env, SQUATTED: '1' } : o.env }); kids.push(p); return p; }; };
+  { // ownedChild: one squatter-retry test for the single primitive backing startServer, startDoor, scratchSequencer & ownedWorld
+    const entry = join(scratch, 'echo-srv.ts');
+    writeFileSync(entry, `if (process.env.HANG) await new Promise(() => {});
+Bun.serve({ port: Number(process.env.PORT), hostname: '127.0.0.1', fetch: () => Response.json({ nonce: process.env.NONCE }) });
+`);
+    const held: ReturnType<typeof Bun.serve>[] = [], kids: Bun.Subprocess[] = [];
+    const probe = async (port: number, nonce: string) => {
+      const text = await (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(800) })).text();
+      let j: { nonce?: string } | null = null; try { j = JSON.parse(text); } catch {}
+      return j?.nonce === nonce ? true : 'taken' as const;
+    };
     try {
-      for (const [kind, answer] of [['another server', () => Response.json({ ok: true, nonce: 'squatter' })], ['a page that is not JSON', () => new Response('<html></html>')], ['a JSON null', () => new Response('null')]] as const) {
-        squat(answer, 1); const s = await startServer(env, scratch, opts);
-        check(`startServer: ${kind} on its port, and our own child comes up on a fresh port`, !s.dead && s.port !== held.at(-1).port, JSON.stringify({ dead: s.dead, port: s.port, squatted: held.at(-1).port }));
-        s.proc.kill(); await s.proc.exited; }
-      squat(() => Response.json({ ok: true, nonce: 'squatter' }), 3);
-      const threw = await startServer(env, scratch, { ...opts, tag: 'retry' }).then((s) => `returned port ${s.port}, dead ${s.dead}`, (e) => e);
-      const running = kids.filter((k) => k.exitCode == null && k.signalCode == null).length;
-      check('startServer: three ports taken in turn, so it throws and leaves none of its children running', threw instanceof Error && running === 0, JSON.stringify({ threw: String(threw), running }));
-      const logs = ['retry.log', 'retry-2.log', 'retry-3.log'].map((f) => existsSync(join(scratch, f)));
-      check('startServer: a tagged retry writes its own log, not the attempt before\'s', logs.every(Boolean), JSON.stringify(logs));
-    } finally { (Bun as any).spawn = realSpawn; for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
-  }
-  { // startDoor: same port-squatter retry on MCPL_PORT / /healthz
-    const held: any[] = [], kids: any[] = [], realSpawn = Bun.spawn;
-    const tokPath = join(scratch, 'door-tokens.json');
-    writeFileSync(tokPath, JSON.stringify({ 'tok': { id: 'probe', name: 'Probe', world: 'commons' } }));
-    const env = { ...process.env, MCPL_TOKENS: tokPath, MCPL_TOKENS_EXAMPLE: join(scratch, 'door-ex.json'), WORLD_URL: 'ws://127.0.0.1:1/ws', EIDO_MEDIA_PORT: '0', HN_ISSUER_KEY: '', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' };
-    writeFileSync(env.MCPL_TOKENS_EXAMPLE, '{}');
-    const squat = (times: number) => { let n = 0;
-      (Bun as any).spawn = (cmd: string[], o: any) => {
-        const squatted = n++ < times; if (squatted) held.push(Bun.serve({ port: Number(o.env.MCPL_PORT), hostname: '127.0.0.1', fetch: () => new Response('ok wrong-nonce\n') }));
-        const p = realSpawn(cmd, o); kids.push(p); return p; }; };
-    try {
-      squat(1);
-      const d = await startDoor(env, scratch, { tag: 'door-retry' });
-      check('startDoor: a squatter on its port retries and brings our own door up on a fresh port', !d.dead && d.port !== held.at(-1).port, JSON.stringify({ dead: d.dead, port: d.port, squatted: held.at(-1).port }));
-      d.proc.kill(); await d.proc.exited;
-      squat(3);
-      const threw = await startDoor(env, scratch, { tag: 'door-fail' }).then((d) => `returned port ${d.port}`, (e) => e);
-      const running = kids.filter((k) => k.exitCode == null && k.signalCode == null).length;
-      check('startDoor: three ports taken in turn throws and leaves none of its children running', threw instanceof Error && running === 0, JSON.stringify({ threw: String(threw), running }));
-    } finally { (Bun as any).spawn = realSpawn; for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
+      const s1 = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ nonce: 'squatter' }) });
+      held.push(s1);
+      let n = 0;
+      const c = await ownedChild({
+        entry, name: 'echo', startMs: 10_000,
+        port: () => (n++ === 0 ? s1.port : freePort(9300)),
+        env: (port, nonce) => ({ ...process.env, PORT: String(port), NONCE: nonce, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }),
+        healthy: async (port, nonce, proc) => { if (!kids.includes(proc)) kids.push(proc); return probe(port, nonce); },
+      });
+      const leaked1 = kids.filter((k) => k !== c.proc && k.exitCode == null && k.signalCode == null).length;
+      check('ownedChild: a squatter on port 1 is retried on port 2 with no leaked child', c.port !== s1.port && leaked1 === 0, JSON.stringify({ port: c.port, squatted: s1.port, leaked1 }));
+      await c.close();
+      const s3 = [0, 1, 2].map(() => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('<html>not json</html>') }));
+      held.push(...s3);
+      let k3 = 0; const hungKids: Bun.Subprocess[] = [];
+      const threw = await ownedChild({
+        entry, name: 'echo', startMs: 10_000,
+        port: () => s3[k3++].port,
+        env: (port, nonce) => ({ ...process.env, PORT: String(port), NONCE: nonce, HANG: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }),
+        healthy: async (port, nonce, proc) => { if (!hungKids.includes(proc)) hungKids.push(proc); return probe(port, nonce); },
+      }).then((x) => `returned port ${x.port}`, (e) => e);
+      const running = [...kids, ...hungKids].filter((k) => k.exitCode == null && k.signalCode == null).length;
+      check('ownedChild: three squatters in turn throws cleanly and leaves no running children', threw instanceof Error && hungKids.length === 3 && running === 0, JSON.stringify({ threw: String(threw), attempts: hungKids.length, running }));
+    } finally { for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
   }
   for (const scenario of ['nonce', 'assertion']) {
     const p = Bun.spawn([process.execPath, import.meta.path, scenario, preload], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, EIDO_CHROME_ARGS: `${process.env.EIDO_CHROME_ARGS ?? ''} ${GC_FLAG}` } });

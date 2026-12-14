@@ -21,7 +21,7 @@ import http from "node:http";
 import { ENGINE, scratch, linkFile, canLinkFiles } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
 import { tryUntil } from "../gate/wait.ts";
-import { freePort, scratchState } from "../harness/harness.ts";
+import { freePort, scratchState, startServer } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const root = scratch("setup");
@@ -47,13 +47,12 @@ const worldsDir = (tag) => { const W = path.join(root, tag); const d = path.join
 const env = (W, extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(path.join(root, "opt")), BACKUPS_DIR: path.join(root, `${path.basename(W)}-backups`), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
   BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", AGENT_TOKENS_PATH: TOK, SESSIONS_PATH: SESS, HN_ISSUER_KEY: ISSUER, HN_ISS: "id.test", ...extra });
 async function start(W, extra = {}) {
-  const port = freePort(9410);   // the shared picker: a fixed 9410++ races other suites in a parallel shard
-  const logf = path.join(root, `srv-${port}.log`);
-  const p = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: env(W, { PORT: String(port), ...extra }), stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
-  const s = { port, proc: p, dead: false, log: () => (fs.existsSync(logf) ? fs.readFileSync(logf, "utf8") : "") + (fs.existsSync(logf + ".err") ? fs.readFileSync(logf + ".err", "utf8") : ""), stop: async () => { try { p.kill(); } catch {} await p.exited; } };
-  const up = await tryUntil("the server answers /version, or exits", async () => p.exitCode != null ? "dead"
-    : (await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(800) }).then((r) => r.ok, () => false)) ? "up" : null, { ms: 12000, step: 150 });
-  s.dead = up !== "up"; return s;
+  const s = await startServer(env(W, extra), root, { from: 9410, ms: 15_000, cwd: ENGINE });
+  return {
+    port: s.port, proc: s.proc, dead: s.dead,
+    log: () => (fs.existsSync(s.log) ? fs.readFileSync(s.log, "utf8") : "") + (fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8") : ""),
+    stop: s.close,
+  };
 }
 const tokenOf = (log) => /\/setup#token=([A-Za-z0-9_-]+)/.exec(log)?.[1] ?? null;
 const setupLines = (log) => log.split("\n").filter((l) => /No operator yet/.test(l));

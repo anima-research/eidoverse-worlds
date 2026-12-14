@@ -39,10 +39,9 @@ import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { spawn as spawnProc, type ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { scratchState } from "../harness/harness.ts";
+import { ownedChild, scratchState } from "../harness/harness.ts";
 
 const STUB = fileURLToPath(new URL('../stubs/lod-client-stub.mjs', import.meta.url));
 plugin({
@@ -76,7 +75,6 @@ const { makeModelQuality, askFor, tierOf } = await import('../../client/lib/rend
 const { keyFromVersion, lodFromVersion, negotiate, withLod } = await import('../../shared/ktx2.js');
 const { LOD_RECIPE } = await import('../../server/store-variants.ts');
 const rig: any = await import('../../tools/assets/rig-load.mjs');
-const { freePort } = await import('../harness/harness.ts');
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: string) => {
@@ -527,7 +525,7 @@ mkdirSync(join(LIB, 'eidoverse', 'assets', 'models'), { recursive: true });
 const HEAVY = 'eidoverse/assets/models/lod_client_heavy.glb';        // 161² verts → reduced
 const AUTHORED = 'eidoverse/assets/models/lod_client_authored.glb';  // 81 verts, with an AUTHORED `recipe` extra equal to the running one
 const mine = [HEAVY, AUTHORED].flatMap((r) => [`${r}.lod.${LOD_RECIPE}.glb`, `${r}.lod.${LOD_RECIPE}.glb.failed`, `${r}.ktx2.glb`, `${r}.ktx2.glb.failed`]);
-let child: ChildProcess | null = null;
+let child: Bun.Subprocess | null = null;
 const cleanup = () => {
   try { child?.kill(); } catch { /* gone */ }
   for (const rel of mine) try { rmSync(join(OPT, rel), { force: true }); } catch { /* best effort */ }
@@ -568,25 +566,26 @@ async function gridGlb(tag: string, cells: number, extras: object | null): Promi
 /** Process-owned, as object-lod-test spawns it: the per-run nonce goes INTO
  *  the child and must come back on /version before anything counts as up. */
 async function startServer() {
-  const PORT = freePort(20000);
-  const nonce = crypto.randomUUID();
-  const env: Record<string, string | undefined> = { ...process.env, SKIP_OPT_SWEEP: undefined, ...scratchState(OPT), PORT: String(PORT), JOIN_TOKEN: 'test-door',
-    WORLD_INSTANCE_NONCE: nonce, WORLDS_DIR: mkdtempSync(join(tmpdir(), 'ew-lodc-w-')), EIDOVERSE_DIR: LIB,
-    KTX2_TOKTX: join(NOWHERE, 'no-such'), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE };
-  const proc = spawnProc(process.execPath, [join(ROOT, 'server', 'server.ts')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  child = proc;
-  let log = '';
-  proc.stdout!.on('data', (d) => { log += d; });
-  proc.stderr!.on('data', (d) => { log += d; });
   let version: any = null;
-  // an answer that isn't ours ends the wait too: refuse, never test into someone else's world
-  await tryUntil('the child answers /version', async () => proc.exitCode != null
-    || (version = await fetch(`http://127.0.0.1:${PORT}/version`).then((r) => r.json()).catch(() => null)) != null, { ms: 30_000, step: 250 });
-  const up = !!version && typeof version === 'object' && version.instance === nonce;
-  if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log.split('\n').slice(-6).join('\n      ')}`);
-  const base = `http://127.0.0.1:${PORT}`;
-  return { up, base, key: keyFromVersion(version), lod: lodFromVersion(version), log: () => log,
-    stop: async () => { try { proc.kill(); } catch { /* gone */ } child = null; await tryUntil('the child exits', () => proc.exitCode != null || proc.signalCode != null, { ms: 5000 }); } };
+  try {
+    const c = await ownedChild({
+      entry: join(ROOT, 'server', 'server.ts'), from: 20000, startMs: 30_000, name: 'lod-client server',
+      env: (port, nonce) => ({ ...process.env, SKIP_OPT_SWEEP: undefined, ...scratchState(OPT), PORT: String(port), JOIN_TOKEN: 'test-door',
+        WORLD_INSTANCE_NONCE: nonce, WORLDS_DIR: mkdtempSync(join(tmpdir(), 'ew-lodc-w-')), EIDOVERSE_DIR: LIB,
+        KTX2_TOKTX: join(NOWHERE, 'no-such'), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE }),
+      healthy: async (port, nonce) => {
+        const v = await (await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(1000) })).json().catch(() => null);
+        if (!v || typeof v !== 'object' || v.instance !== nonce) return 'taken';
+        version = v; return true;
+      },
+    });
+    child = c.proc;
+    return { up: true, base: `http://127.0.0.1:${c.port}`, key: keyFromVersion(version), lod: lodFromVersion(version), log: c.log,
+      stop: async () => { child = null; await c.close(); } };
+  } catch (e) {
+    console.log(`      child did not come up OWNED: ${e instanceof Error ? e.message : String(e)}`);
+    return { up: false, base: '', key: null, lod: null, log: () => '', stop: async () => {} };
+  }
 }
 
 writeFileSync(join(LIB, HEAVY), await gridGlb('heavy', 160, null));

@@ -45,14 +45,10 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
-
-const PORT = Number(process.env.PORT ?? freePort(20000));   // a free port unless PORT names one
-const HTTP = `http://localhost:${PORT}`;
-const WS_URL = `ws://localhost:${PORT}/ws`;
 
 const S = suite("server-clock");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -92,15 +88,15 @@ const WORLD = `clock-${Math.random().toString(36).slice(2, 8)}`;
 const worldsDir = mkdtempSync(join(tmpdir(), "ew-serverclock-"));
 const optDir = mkdtempSync(join(tmpdir(), "ew-serverclock-opt-"));
 foundWorlds(worldsDir, [WORLD, `${WORLD}-b`]);   // a join never founds a world
-const proc = Bun.spawn([process.execPath, "run", join(import.meta.dir, "..", "..", "server", "server.ts")], {
-  env: { ...process.env, PORT: String(PORT), WORLDS_DIR: worldsDir, ...scratchState(optDir), JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" },
-  stdout: "ignore", stderr: "inherit",
-});
-const up = !!(await tryUntil("the server answers", () => fetch(`${HTTP}/`).then(() => true, () => false), { ms: 12_000, step: 150 }));
+const srv = await startServer(
+  { ...process.env, WORLDS_DIR: worldsDir, ...scratchState(optDir), JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" },
+  worldsDir, { from: Number(process.env.PORT || 20000), probe: "/", ms: 15_000 },
+);
+const WS_URL = `ws://127.0.0.1:${srv.port}/ws`;
 
 console.log(`\nserver clock — world "${WORLD}"\n`);
 try {
-  check("the server came up", up && proc.exitCode === null, `exit code ${proc.exitCode}`);
+  check("the server came up", !srv.dead && srv.proc.exitCode === null, `exit code ${srv.proc.exitCode}`);
   console.log("\n— the server sends its clock just before each snapshot, to a join that asks —\n");
   const ra = await connect();
   checkJoin("an embodied join", await joinWorld(ra, { world: WORLD, id: "ra", clock: true }));
@@ -268,7 +264,7 @@ try {
 } catch (e) {
   check("the server half ran", false, String(e));
 } finally {
-  proc.kill();
+  await srv.close();
 }
 
 console.log("\n— the browser takes the clock as its server clock —\n");

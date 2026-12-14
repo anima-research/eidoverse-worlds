@@ -39,7 +39,7 @@ import { isWorldDir } from "../../server/livehost.ts";
 import { backupWorld } from "../../server/backups.ts";
 import { bootNotice } from "../../server/oldworlds.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { scratchState } from "../harness/harness.ts";
+import { scratchState, startServer } from "../harness/harness.ts";
 
 const root = scratch("upgrade");
 let pass = 0, fail = 0;
@@ -132,8 +132,6 @@ function linkedWorld(name: string) { const real = oldWorld(name); const to = pat
   ok(r.code !== 0 && !/report-hash/.test(r.out) && d.code === 0 && /report-hash/.test(d.out), "UB8 after `--` nothing is a flag: `-- --dry-run` is a (refused) name, not a dry run; `-- porch3` is the world", { r: r.out.slice(-200), d: d.code }); }
 
 // ================= US: the join refusal and the operator's upgrade, on a real server =================
-async function freePort(from: number) { for (let p = from; p < from + 200; p++) { if (p === 8968 || p === 8970) continue;
-  const free = await new Promise((res) => { try { const s = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); s.stop(true); res(true); } catch { res(false); } }); if (free) return p; } throw new Error("no free port"); }
 const OP = "a".repeat(64), VIS = "b".repeat(64), OP2 = "c".repeat(64), OP3 = "d".repeat(64), ANN = "e".repeat(64), BO = "f".repeat(64), OP4 = "9".repeat(64), NOB = "8".repeat(64);
 const sf = path.join(root, "sessions.json");
 const AGTOK = path.join(root, "tokens.json"); fs.writeFileSync(AGTOK, JSON.stringify({ "tok-ag": { id: "Ag" } }));   // US7's agent, an operator
@@ -145,12 +143,11 @@ fs.writeFileSync(sf, JSON.stringify({ [OP]: { sub: "human:test:op", name: "Opal"
   [BO]: { sub: "human:test:bo", name: "Robert", scopes: ["worlds:join"], exp: Date.now() + 3600_000 },
   [OP4]: { sub: "human:test:op4", name: "Oren", scopes: ["worlds:join"], exp: Date.now() + 3600_000 },
   [NOB]: { sub: "human:test:nob", name: "Nobody", scopes: ["worlds:join"], exp: Date.now() + 3600_000 } }), { mode: 0o600 });
-const port = await freePort(9440); const slog = path.join(root, "server.log");
-const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: { ...process.env, PORT: String(port), WORLDS_DIR: W, ...scratchState(OPT), BACKUPS_DIR: "", SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1",
-  BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "human:test:op,human:test:op2,human:test:op3,human:test:op4,agent:token:ag", SESSIONS_PATH: sf, AGENT_TOKENS_PATH: AGTOK, EIDO_FLIGHT_REHEARSAL: "" }, stdout: Bun.file(slog), stderr: Bun.file(slog + ".err") });
-process.on("exit", () => { try { proc.kill(); } catch {} });
-if (!(await tryUntil("the server answers /worlds", async () => (await fetch(`http://127.0.0.1:${port}/worlds`, { signal: AbortSignal.timeout(1000) })).ok, { ms: 115_000, step: 150 })))
-  { console.log(`  FAIL the server didn't come up: ${fs.existsSync(slog + ".err") ? fs.readFileSync(slog + ".err", "utf8").slice(-500) : ""}`); process.exit(1); }
+const srv = await startServer({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), BACKUPS_DIR: "", SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1",
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "human:test:op,human:test:op2,human:test:op3,human:test:op4,agent:token:ag", SESSIONS_PATH: sf, AGENT_TOKENS_PATH: AGTOK, EIDO_FLIGHT_REHEARSAL: "" },
+  root, { from: 9440, probe: "/worlds", ms: 115_000, cwd: ENGINE, tag: "server" });
+const { port, log: slog } = srv;
+if (srv.dead) { console.log(`  FAIL the server didn't come up: ${fs.existsSync(srv.log + ".err") ? fs.readFileSync(srv.log + ".err", "utf8").slice(-500) : ""}`); process.exit(1); }
 /** a socket (with a session cookie or none): its messages, a send, and the close */
 async function sock(sid: string | null) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, sid ? { headers: { cookie: `ew_sess=${sid}` } } as any : undefined); const msgs: any[] = []; let closed: any = null;
@@ -289,7 +286,7 @@ const byOwner = async (sid: string, world: string, id: string) => { const j = aw
     "UD3 the doc's calls, as written: a main-era owner (a name) comes over as an imported identity; Ann signed in is a newcomer (builder: main's default, translate-v1@24); whois finds both; operator-repair set gives Ann the world, delete clears the imported name's role",
     { up: up.out.slice(-200), calls, before, found: found.reply, give: g, drop: x });
 }
-try { proc.kill(); } catch {}
+await srv.close();
 
 console.log(`[upgrade-check] ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

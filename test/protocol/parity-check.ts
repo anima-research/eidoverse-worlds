@@ -28,7 +28,7 @@ import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { scratchState } from "../harness/harness.ts";
+import { scratchState, startServer } from "../harness/harness.ts";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
@@ -127,13 +127,9 @@ async function server() {
   if (srv) return srv;
   const f = Bun.spawnSync(["bun", TREE + "tools/world.ts", "found", "glade", "--owner", "Ann"], { cwd: TREE, env: env() });
   if (f.exitCode !== 0) throw new Error(`found: ${f.stderr.toString().slice(-300)}`);
-  let port = 9620; for (; port < 9720; port++) { try { const s = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }); s.stop(true); break; } catch { /* taken */ } }
-  const logf = path.join(root, `srv-${port}.log`);
-  const p = Bun.spawn(["bun", TREE + "server/server.ts"], { cwd: TREE, env: env({ PORT: String(port) }), stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
-  process.on("exit", () => { try { p.kill(); } catch { /* gone */ } });
-  for (let i = 0; i < 100; i++) { await sleep(150); if (p.exitCode != null) break;
-    try { if ((await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(800) })).ok) return (srv = { port, proc: p }); } catch { /* not yet */ } }
-  throw new Error(`server didn't start: ${fs.existsSync(logf + ".err") ? fs.readFileSync(logf + ".err", "utf8").slice(-400) : ""}`);
+  const s = await startServer(env(), root, { from: 9620, cwd: TREE });
+  if (s.dead) throw new Error(`server didn't start: ${fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8").slice(-400) : ""}`);
+  return (srv = { port: s.port, proc: s.proc });
 }
 async function sock(port: number) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs: any[] = [];

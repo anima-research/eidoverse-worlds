@@ -147,16 +147,13 @@
   "own-ok": 1
  },
  "test/protocol/parity-check.ts": {
-  "bare-wait": 5
+  "bare-wait": 4
  },
  "test/protocol/party-probe.ts": {
   "bare-wait": 30
  },
  "test/protocol/physics-volume-check.ts": {
   "own-ok": 1
- },
- "test/protocol/reachgate-check.ts": {
-  "bare-wait": 1
  },
  "test/protocol/refusedjoin-check.ts": {
   "bare-wait": 8
