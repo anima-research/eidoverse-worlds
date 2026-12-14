@@ -16,6 +16,8 @@ export type RigBones = {
  *  came from (physics.ts builds its stand-in skeleton from it: the skeleton is in the JSON, never in the BIN chunk). */
 type Reading = { rig: RigBones | null; height: number | null; gltf: any | null };
 const NOTHING: Reading = { rig: null, height: null, gltf: null };
+/** Maximum cached header readings per process (LRU): bounds memory across re-exports and reconnects (#330). */
+export const READINGS_CAP = 64;
 const readings = new Map<string, Promise<Reading>>();
 
 /** Stable refusal for a malformed or truncated model: kept for this version instead of re-fetched on every call. */
@@ -26,26 +28,40 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
   if (!path) return Promise.resolve(NOTHING);
   const key = `${httpBase}/library/${avatarPath}`;
   let p = readings.get(key);
-  if (!p) {
-    const read = headerAndJson(`${httpBase}/library/${path}`).then((buf) => {
-      let g: any = null;
-      try { g = buf && glbJson(buf); } catch { }
-      if (!g || typeof g !== "object") return NOTHING;
-      const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
-      return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)), gltf: g };
-    });
-    const settled: Promise<Reading> = read.catch((e) => {
-      if (!(e instanceof ModelRefusal) && readings.get(key) === settled) readings.delete(key);
-      throw e;
-    });
-    readings.set(key, p = settled);
+  if (p) {
+    readings.delete(key);
+    readings.set(key, p);
+    return p;
   }
+  const read = headerAndJson(`${httpBase}/library/${path}`).then((buf) => {
+    let g: any = null;
+    try { g = buf && glbJson(buf); } catch { }
+    if (!g || typeof g !== "object") return NOTHING;
+    const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
+    return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)), gltf: g };
+  });
+  const settled: Promise<Reading> = read.catch((e) => {
+    if (!(e instanceof ModelRefusal) && readings.get(key) === settled) readings.delete(key);
+    throw e;
+  });
+  while (readings.size >= READINGS_CAP) {
+    const oldest = readings.keys().next().value;
+    if (oldest === undefined) break;
+    readings.delete(oldest);
+  }
+  readings.set(key, p = settled);
   return p;
 }
 
-/** Forget every reading of this server's avatar `name`, worn now or not: its bytes changed (avatar-updated). */
-export function forgetReadings(httpBase: string, name: string) {
-  for (const key of readings.keys()) if (key.startsWith(`${httpBase}/library/`) && nameFromAvatarPath(key) === name) readings.delete(key);
+/** Forget every reading of this server's avatar `name` (or its exact `avatarPath`, catching def-repointed and .glb bodies): its bytes changed (avatar-updated). */
+export function forgetReadings(httpBase: string, name: string, avatarPath?: string) {
+  const prefix = `${httpBase}/library/`;
+  const bare = avatarPath ? avatarPath.split("?")[0] : "";
+  for (const key of readings.keys()) {
+    if (!key.startsWith(prefix)) continue;
+    const rel = key.slice(prefix.length).split("?")[0];
+    if ((bare && rel === bare) || (name && nameFromAvatarPath(key) === name)) readings.delete(key);
+  }
 }
 
 /** The parsed glTF JSON of this server's avatar file, from the same cached read as its rig and stature: null for a

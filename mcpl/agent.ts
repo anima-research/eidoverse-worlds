@@ -753,7 +753,7 @@ export class WorldAgent {
             this.senses.noteLeave(msg.id);
             break;
           case "avatar-updated":
-            this.invalidateBodyAsset(msg.name);
+            this.invalidateBodyAsset(msg.name, msg.path, msg.v);
             this.seatCache.note(msg.name, NaN).catch(() => { });
             break;
           case "avatar-profile-updated":
@@ -788,17 +788,23 @@ export class WorldAgent {
       bodyGeneration: ++this.bodyGenerationCounter });
   }
 
-  private invalidateBodyAsset(name: string) {
-    forgetReadings(this.httpBase, name);   // the rig, stature and skeleton all come from that one read
+  private invalidateBodyAsset(name: string, path?: string, v?: unknown) {
+    const bare = typeof path === "string" ? path.split("?")[0] : "";
+    const fresh = bare && (typeof v === "number" || (typeof v === "string" && v)) ? `${bare}?v=${v}` : null;
+    const matches = (av: string) => Boolean((bare && av.split("?")[0] === bare) || (name && nameFromAvatarPath(av) === name));
+    forgetReadings(this.httpBase, name, bare || undefined);   // the rig, stature and skeleton all come from that one read
     // the next fall's body is built afresh, whichever avatar it was built for: one worn before may be worn again (the
     // worn one's reading is still cached, so that costs no request)
     this.bodyFileRev++;
-    if (nameFromAvatarPath(this.avatar) === name) {
+    if (matches(this.avatar)) {
+      const wasMeasured = this.statureFor === this.avatar;
+      if (fresh) this.avatar = fresh;
       this.selfBodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(this.name);
-      if (this.statureFor === this.avatar) this.measureStature();
+      if (wasMeasured) void this.measureStature();
     }
-    for (const p of this.people.values()) if (nameFromAvatarPath(p.avatar) === name) {
+    for (const p of this.people.values()) if (matches(p.avatar)) {
+      if (fresh) p.avatar = fresh;
       p.bodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(p.id);
     }
