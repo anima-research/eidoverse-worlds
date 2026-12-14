@@ -457,7 +457,10 @@ export class Ragdoll extends BodyEngineBase {
     for (const j of JOINTS) {
       const p = this.p[j]; if (!p) continue;
       const g = heightAt(p.x, p.z) + this._clear(j);
-      if (p.y < g) p.y = g;
+      if (p.y <= g + 1e-4) {
+        if (p.y < g) p.y = g;
+        this._contact = true;
+      }
     }
   }
 
@@ -471,6 +474,7 @@ export class Ragdoll extends BodyEngineBase {
       const r = this._clear(j);
       const g = resolveColliders(p, heightAt, r, r) + r;
       const pushed = Math.abs(p.x - x0) > 1e-5 || Math.abs(p.z - z0) > 1e-5;
+      if (p.y <= g + 1e-4) this._contact = true;
       if (p.y < g) {
         p.y = g;
         this.prev[j].x += (p.x - this.prev[j].x) * 0.4;
@@ -643,7 +647,8 @@ export class Ragdoll extends BodyEngineBase {
     if (TUNING.PAUSED) dt = 0;
     this.acc += dt;
     let n = 0;
-    while (this.acc >= FIXED_DT && n < MAX_FRAMES) { this._solve(); this.acc -= FIXED_DT; n++; }
+    while (this.acc >= FIXED_DT && n < MAX_FRAMES) { this._contact = false; this._solve(); this.acc -= FIXED_DT; n++; }
+    if (n > 0) this.supported = !!this._contact;
     if (n === MAX_FRAMES) this.acc = 0;
     if (this.pins?.size) {
       for (const [j, t] of this.pins) {
@@ -705,6 +710,7 @@ export class Ragdoll extends BodyEngineBase {
     this.avatar.setPose(pose);
 
     if (this.settledFor >= TUNING.SETTLE_TIME || this.elapsed >= TUNING.DEADLINE) {
+      this.settled = this.settledFor >= TUNING.SETTLE_TIME;
       this.done = true;
       this.finalPose = pose;
     }

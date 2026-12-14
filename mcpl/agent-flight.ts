@@ -64,6 +64,7 @@ export class AgentFlight {
       pos: { x: this.a.pos.x, y: this.a.groundAt(this.a.pos.x, this.a.pos.z, feetY), z: this.a.pos.z },
       yaw: intYaw(this.a.yaw),
     }, this.a.flightCfg);
+    this.a.handBack();
   }
 
   flightTick(dt: number) {
@@ -156,12 +157,12 @@ export class AgentFlight {
     this.a.speed = 0;
     if (this.a.clip === "fly" || this.a.clip === "soar") this.a.clip = "idle";
     if (why !== "landed") {
-      this.a.grounded = !this.a.feetOffGround();
-      this.a.vy = !this.a.grounded && Number.isFinite(vy) ? vy : 0;
+      this.a.handBack({ vy: Number.isFinite(vy) ? vy : 0 });
       return;
     }
     this.a.pos.y = this.a.groundAt(this.a.pos.x, this.a.pos.z, this.a.feetY(this.a.isSlumped()));
-    this.a.clip = "idle"; this.a.grounded = true; this.a.vy = 0;
+    this.a.clip = "idle";
+    this.a.handBack({ resting: true, vy: 0 });
   }
 
   private flightDownNow(eventId: string) {
@@ -199,11 +200,19 @@ export class AgentFlight {
       : `Cannot take off while the wing fold is on. To unfold, use anim {stop: "wings-folded"}. This avatar's wing bones could not be read.`);
     if (this.a.flight?.phase === "LEAF") return refused(downRefusal(this.a.flight));
     if (this.a.airborne() && !isDown(this.a.flight.phase)) return refused(`already airborne (${this.a.flight.phase.toLowerCase()})`);
-    if (!this.a.flight && !this.a.grounded && !this.a.myOccupancy && !this.a.draggedBy && this.a.feetOffGround()) return refused('already airborne (falling) — move {mode: "fly"} once you are on the ground');
+    if (this.a.draggedBy) return refused("cannot take off — someone is dragging you");
+    if (this.a.pins.size > 0) return refused("cannot take off — you are pinned in place");
+    if (this.a.feetSettling) return refused("cannot take off — the world is still loading under your feet; try again in a moment");
+    if (this.a.myOccupancy) {
+      if (!this.a.mayVacate("menu")) return refused("cannot take off — this seat holds you; detach {escape: true} to leave it");
+      this.a.setOccupant(null);
+    }
+    if (this.a.support() === "none") return refused('already airborne (falling) — move {mode: "fly"} once you are on the ground');
     const feetY = this.a.feetY(this.a.isSlumped());
+    this.a.endFloat();
+    ++this.a.bodyEpoch; this.a.body?.stop(); this.a.stopSim(false);
     if (!this.a.flight || this.a.flight.phase !== "GROUND") this.flightBegin(feetY);
-    ++this.a.bodyEpoch; this.a.body?.stop(); this.a.stopSim();
-    this.a.heldPose = null; this.a.heldPoseAuthored = false;
+    this.a.heldPose = null; this.a.heldPoseAuthored = false; this.a.hipsAboveRoot = null;
     this.a.flight = flightTakeOff(this.a.flightCfg, this.a.flight,
       { groundY: this.a.groundAt(this.a.pos.x, this.a.pos.z, feetY) });
     const ev = this.a.flight.events.find((e: any) => e.kind === "takeoff.refused");

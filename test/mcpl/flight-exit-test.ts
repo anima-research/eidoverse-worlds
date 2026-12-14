@@ -76,6 +76,29 @@ console.log('\n#293 the flare is flown through the integrator\'s input');
   check('a landing from 20 m comes down in under 15 s of flight', land.r?.ok && ticks * 0.1 < 15, `${(ticks * 0.1).toFixed(1)} s; ${land.r?.text}`);
 }
 
+console.log('\nbody support before colliders load');
+{
+  const { collidersReady } = await import('../../mcpl/physics.ts');
+  const agSnap = bench('stamp-nocollide');
+  await agSnap.takeOff(); toAir(agSnap, 10); agSnap.tick();
+  agSnap.endFlight('walk');
+  agSnap.pos.y = 0;
+  // No awaits once collidersReady() kicks off async loadSim(), so both checks run strictly pre-collider on Ammo and Verlet.
+  const snapPre = !collidersReady();
+  agSnap.tick();
+  const ag = bench('seated-nocollide');
+  ag.pos.y = 5;
+  ag.setOccupant({ to: 'loft-seat' });
+  const beforeColliders = !collidersReady();
+  for (let i = 0; i < 5; i++) ag.tick();
+  check('a falling body placed onto flat ground stays "ground" after a non-colliding tick',
+    snapPre && agSnap.support() === 'ground' && agSnap.grounded,
+    `!collidersReady ${snapPre}, support ${agSnap.support()}, grounded ${agSnap.grounded}`);
+  check('seated body without colliders stays held and never snaps pos.y to terrain',
+    beforeColliders && ag.support() === 'held' && Math.abs(ag.pos.y - 5) < 1e-9,
+    `!collidersReady ${beforeColliders}, support ${ag.support()}, y ${ag.pos.y.toFixed(2)}`);
+}
+
 console.log('\n#295 a stand-up, a posture or a take_off takes the body from a knockdown still loading');
 for (const how of ['none', 'stand', 'posture', 'take_off'] as const) {
   const ag = bench();
@@ -342,16 +365,20 @@ for (const how of ['walk', 'close'] as const) {
   check('a close during a knockdown\'s ragdoll loading leaves it unbegun', !began && !sim, `began ${began}, sim ${sim}`);
 }
 {
-  // bot r1 #17: a rejoin's settling holds the feet; once it lets go they fall.
+  // A rejoin's settling holds the feet (even with a carried walk and no prior endFlight); once it lets go they fall.
   const ag = bench();
-  await ag.takeOff(); toAir(ag, 20); await tick(ag, 3);
-  ag.endFlight('link'); ag.feetSettling = true;
-  const y0 = ag.pos.y;
+  ag.pos.y = 5; ag.feetSettling = true;
+  ag.target = { x: 5, z: 0, run: false };
+  const heldWhile = ag.support() === 'held';
   await tick(ag, 5);
-  const held = Math.abs(ag.pos.y - y0) < 1e-9;
+  const kept = Math.abs(ag.pos.y - 5) < 1e-9;
+  ag.target = null;
   ag.feetSettling = false;
+  const supReleased = ag.support();
   const ys = await fallOut(ag);
-  check('a rejoin\'s settling holds a body ended aloft where it is; settled, it falls to the ground', held && ys.length > 5 && onGround(ag), `held ${held}; ${ys.length - 1} ticks, y ${ag.pos.y.toFixed(2)}`);
+  check('a rejoin\'s settling holds a body aloft without snapping pos.y; once released it falls to the ground',
+    heldWhile && kept && supReleased === 'none' && ys.length > 5 && onGround(ag),
+    `held ${heldWhile}, kept ${kept}, sup ${supReleased}; ${ys.length - 1} ticks, y ${ag.pos.y.toFixed(2)}`);
 }
 {
   const ag = bench();
@@ -693,6 +720,188 @@ console.log('\nthe 2026-11-23 sweep');
   redial.loadBodyBones = async () => { redial.ws = { readyState: 1, send() {} }; return WINGED; };
   const rd = await redial.takeOff();
   check('...and so is one whose body redialled during the read, told to try again', !rd.ok && redial.flight == null && /reconnected while preparing flight; try again/.test(rd.text), `${rd.text}; flight ${redial.flight?.phase ?? 'none'}`);
+}
+
+console.log('\nbody support ownership (handBack, feet stamp, ragdoll contacts and water float)');
+{
+  // Direct pos.y move without handBack re-probes via the feet stamp (aloft falls; ground plans at once).
+  const ag = bench('stamp-class');
+  ag.pos.y = 5;
+  const supAloft = ag.support();
+  const toAloft = await ag.takeOff();
+  const walk = answerOf(ag.walkTo(ag.pos.x + 3, ag.pos.z));
+  const waiting = ag.landWaits.length === 1 && ag.target == null;
+  const ys = await fallOut(ag);
+  for (let i = 0; i < 60 && walk.r == null; i++) await tick(ag);
+  check('a body moved directly aloft reads "none", refuses takeOff, waits on walkTo, and falls with vy',
+    supAloft === 'none' && !toAloft.ok && /already airborne/.test(toAloft.text) && waiting && ys.length > 5 && ys.every((y, i) => i === 0 || y < ys[i - 1]) && onGround(ag) && walk.r === true,
+    `sup ${supAloft}, takeOff ${toAloft.ok}, waiting ${waiting}, ticks ${ys.length - 1}, walk ${walk.r}`);
+  const ag2 = bench('stamp-ground');
+  await ag2.takeOff(); toAir(ag2, 10); await tick(ag2, 2);
+  ag2.endFlight('walk');
+  const fallingBefore = ag2.support() === 'none';
+  ag2.pos.y = 0;
+  const supGround = ag2.support();
+  void ag2.walkTo(ag2.pos.x + 3, ag2.pos.z);
+  const plannedAtOnce = ag2.target != null && ag2.landWaits.length === 0;
+  ag2.stop();
+  check('a falling body moved directly onto ground reads "ground" and walkTo plans at once',
+    fallingBefore && supGround === 'ground' && plannedAtOnce,
+    `before ${fallingBefore}, sup ${supGround}, planned ${plannedAtOnce}`);
+  // Ending a water float above the lakebed immediately reads "none" and falls rather than staying "ground".
+  const agSwim = bench('float-end');
+  agSwim.pos.x = 50; agSwim.pos.z = 50; agSwim.pos.y = 5; agSwim.water = { level: 6 };
+  await tick(agSwim, 5);
+  const wasWater = agSwim.float.on && agSwim.support() === 'water' && agSwim.pos.y > 3;
+  agSwim.water = null; agSwim.endFloat();
+  const supAfterFloat = agSwim.support(), yAfterFloat = agSwim.pos.y;
+  const swimYs = await fallOut(agSwim);
+  check('ending a water float above the bed reads "none" and falls under gravity instead of claiming "ground"',
+    wasWater && supAfterFloat === 'none' && yAfterFloat > 3 && swimYs.length > 5 && onGround(agSwim),
+    `wasWater ${wasWater}, sup ${supAfterFloat}, y0 ${yAfterFloat.toFixed(2)}, ticks ${swimYs.length - 1}, y ${agSwim.pos.y.toFixed(2)}`);
+}
+{
+  // Real HeadlessBody sim: settled vs 8 s deadline vs active contact support.
+  // fixture(0.65) settles at rootY ~ -0.59 -> feetY = rootY + 0.70 ~ +0.11 > 0.02 (feetOffGround() is true),
+  // proving handBack at out.done carries the sim's resting verdict instead of re-probing a stale offset.
+  const { HeadlessBody, setHeightField } = await import('../../mcpl/physics.ts');
+  const { fixture } = await import('../fixtures/body-fixture.ts');
+  const srv = Bun.serve({ port: 0, fetch: () => new Response(fixture(0.65)) });
+  try {
+    const base = `http://127.0.0.1:${srv.port}`;
+    await setHeightField(() => 0);
+    const runRealSim = async (ag: any, rootY: number, lean: number[] | null) => {
+      const body = await HeadlessBody.create(base, 'short.vrm');
+      if (!body) throw new Error('HeadlessBody unavailable');
+      body.scope = ag.world;
+      ag.body = body;
+      let lastOut: any = null;
+      const origStep = body.step.bind(body);
+      (body as any).step = (dt: number) => { const o = origStep(dt); if (o) lastOut = o; return o; };
+      body.begin({ x: ag.pos.x, z: ag.pos.z, yaw: ag.yaw, rootY, lean, pins: [] });
+      ag.clip = 'ragdoll';
+      ag.startSim();
+      return { body, last: () => lastOut };
+    };
+
+    {
+      const ag = bench('sim-settled');
+      await ag.takeOff(); toAir(ag, 6); await tick(ag, 2);
+      ag.endFlight('knockdown');
+      const sim = await runRealSim(ag, 6, [0, 0, 2]);
+      for (let i = 0; i < 300 && ag.simTicker; i++) ag.stepSim();
+      const out = sim.last();
+      const ySettled = ag.pos.y;
+      const supAfter = ag.support();
+      for (let i = 0; i < 10; i++) await tick(ag);
+      const stayedStill = Math.abs(ag.pos.y - ySettled) < 1e-9;
+      void ag.walkTo(ag.pos.x + 3, ag.pos.z);
+      const walkPlanned = ag.target != null && ag.landWaits.length === 0;
+      ag.stop();
+      const agFly = bench('sim-settled-takeoff');
+      await agFly.takeOff(); toAir(agFly, 6); await tick(agFly, 2);
+      agFly.endFlight('knockdown');
+      await runRealSim(agFly, 6, [0, 0, 2]);
+      for (let i = 0; i < 300 && agFly.simTicker; i++) agFly.stepSim();
+      const to = await agFly.takeOff();
+      check('a settled HeadlessBody sim hands back as "ground", holds pos.y, plans walkTo at once, and allows takeOff',
+        out?.done === true && out?.settled === true && out?.supported === true && supAfter === 'ground' && stayedStill && walkPlanned && to.ok,
+        `out=${JSON.stringify(out ? { done: out.done, settled: out.settled, supported: out.supported } : null)}, sup=${supAfter}, y=${ySettled.toFixed(3)}->${ag.pos.y.toFixed(3)}, walk=${walkPlanned}, takeOff=${to.text}`);
+    }
+
+    {
+      const ag = bench('sim-deadline-air');
+      ag.pos.y = 500;
+      const sim = await runRealSim(ag, 500, null);
+      for (let i = 0; i < 300 && ag.simTicker; i++) ag.stepSim();
+      const out = sim.last();
+      const yDone = ag.pos.y, supDone = ag.support();
+      await tick(ag, 5);
+      const fellMore = ag.pos.y < yDone - 0.1;
+      // Glancing-touch deadline while aloft (settled: false, supported: true) still re-probes and stays "none".
+      const agTouch = bench('sim-deadline-touch');
+      agTouch.pos.y = 5;
+      agTouch.body = { active: true, stop() {}, step: () => ({ pose: {}, p: [0, 5, 0], hipsY: 5.7, done: true, settled: false, supported: true }) };
+      agTouch.clip = 'ragdoll'; agTouch.startSim(); agTouch.stepSim();
+      const touchSup = agTouch.support();
+      // Pinned sim hitting out.done stays "held", never "ground".
+      const agPin = bench('sim-pinned-done');
+      agPin.pos.y = 5;
+      agPin.pins.set('hips', [0, 5, 0]);
+      agPin.body = { active: true, stop() {}, step: () => ({ pose: {}, p: [0, 5, 0], hipsY: 5.7, done: true, settled: true, supported: true }) };
+      agPin.clip = 'ragdoll'; agPin.startSim(); agPin.stepSim();
+      const pinSup = agPin.support();
+      check('a sim ending by 8 s deadline aloft leaves support "none" and keeps falling; pinned out.done stays "held"',
+        out?.done === true && out?.settled === false && out?.supported === false && yDone > 100 && supDone === 'none' && fellMore && touchSup === 'none' && pinSup === 'held',
+        `out=${JSON.stringify(out ? { done: out.done, settled: out.settled, supported: out.supported } : null)}, y=${yDone.toFixed(1)}->${ag.pos.y.toFixed(1)}, sup=${supDone}, touchSup=${touchSup}, pinSup=${pinSup}`);
+    }
+
+    {
+      const agG = bench('sim-active-ground');
+      await agG.takeOff(); toAir(agG, 6); await tick(agG, 2);
+      agG.endFlight('knockdown');
+      const simG = await runRealSim(agG, 6, [0, 0, 2]);
+      for (let i = 0; i < 120 && agG.simTicker && !simG.last()?.supported; i++) agG.stepSim();
+      const activeGrounded = agG.simTicker != null && simG.last()?.supported === true && agG.support() === 'ground';
+      agG.ground.supportPending.add('still-loading'); agG.ground.supportReady = async () => {};
+      const refG = answerOf(agG.walkTo(agG.pos.x + 3, agG.pos.z, false, 1000));
+      for (let i = 0; i < 5 && refG.r == null; i++) await turn();
+      agG.ground.supportPending.delete('still-loading');
+      const keptRunning = refG.r === false && agG.simTicker != null && agG.landWaits.length === 0;
+      agG.stop(); agG.stopSim();
+      const agA = bench('sim-active-aloft');
+      const simA = await runRealSim(agA, 6, [0.5, 0, 0]);
+      agA.stepSim();
+      const activeAloft = agA.simTicker != null && simA.last()?.supported === false && agA.support() === 'none';
+      const wA = answerOf(agA.walkTo(agA.pos.x + 3, agA.pos.z));
+      const stoppedAndWaits = agA.simTicker == null && agA.landWaits.length === 1 && wA.r == null;
+      agA.stop();
+      check('an active sim reports its floor contact: grounded keeps running on refused walk, aloft stops and waits to fall',
+        activeGrounded && keptRunning && activeAloft && stoppedAndWaits,
+        `activeG=${activeGrounded}, kept=${keptRunning}, activeA=${activeAloft}, stopWait=${stoppedAndWaits}`);
+    }
+  } finally {
+    srv.stop();
+  }
+}
+{
+  // Seat vacate aloft and limp drag release aloft (!body), plus on-ground release mirror.
+  const agSeat = bench('seat-aloft');
+  agSeat.setOccupant({ to: 'air-chair' });
+  const heldOnSeat = agSeat.support() === 'held';
+  agSeat.setOccupant(null, [0, 5, 0]);
+  const aloftAfterSeat = agSeat.pos.y === 5 && agSeat.support() === 'none' && !agSeat.grounded;
+  const seatYs = await fallOut(agSeat);
+  check('vacating a seat 5 m up leaves support "none" and falls under gravity',
+    heldOnSeat && aloftAfterSeat && seatYs.length > 5 && onGround(agSeat) && agSeat.support() === 'ground',
+    `held=${heldOnSeat}, aloft=${aloftAfterSeat}, ticks=${seatYs.length - 1}, y=${agSeat.pos.y.toFixed(2)}, sup=${agSeat.support()}`);
+
+  const RealWS = globalThis.WebSocket;
+  class DragWS { readyState = 1; onopen: any; onclose: any; onmessage: any; onerror: any; send() {} close() {} }
+  (globalThis as any).WebSocket = DragWS;
+  try {
+    const agDrag = bench('drag-aloft');
+    agDrag.ensureBody = async () => null;
+    agDrag.connect().catch(() => {}); agDrag.joined = true;
+    agDrag.knockDown('shover', null, '(knocked over)'); await turn();
+    await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', grab: 'hips', by: 'dragger' }) });
+    const heldDrag = agDrag.support() === 'held';
+    await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', end: true, by: 'dragger', p: [0, 5, 0] }) });
+    const supDragAloft = agDrag.support(), modeDrag = agDrag.bodyModeNow();
+    const toDrag = await agDrag.takeOff();
+    const dragYs = await fallOut(agDrag);
+    await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', grab: 'hips', by: 'dragger' }) });
+    await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', end: true, by: 'dragger', p: [0, 0, 0] }) });
+    const supDragGround = agDrag.support();
+    void agDrag.walkTo(agDrag.pos.x + 3, agDrag.pos.z);
+    const dragWalkPlanned = agDrag.target != null && agDrag.landWaits.length === 0;
+    agDrag.stop();
+    check('limp drag release aloft without a sim falls, refuses takeOff, and publishes fall; on ground plans walkTo at once',
+      heldDrag && supDragAloft === 'none' && modeDrag === 'fall' && !toDrag.ok && /already airborne/.test(toDrag.text) && dragYs.length > 5 && onGround(agDrag) && supDragGround === 'ground' && dragWalkPlanned,
+      `held=${heldDrag}, supA=${supDragAloft}, mode=${modeDrag}, to=${toDrag.ok}, ticks=${dragYs.length - 1}, supG=${supDragGround}, walkG=${dragWalkPlanned}`);
+  } finally {
+    (globalThis as any).WebSocket = RealWS;
+  }
 }
 
 for (const a of agents) { try { a.close(); } catch {} }
