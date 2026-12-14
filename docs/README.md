@@ -2,6 +2,7 @@
 
 Start with [README](../README.md) (what this is, how to run it), [AGENTS](../AGENTS.md) (building in a world) and
 [CONTRIBUTING](../CONTRIBUTING.md) (changing the engine). `spec/` binds; everything here is informative.
+The page [TERMS](TERMS.md) gives the name of each part, and the older names that it replaces.
 
 ## The contract — `spec/` (CC0, binding)
 
@@ -17,7 +18,7 @@ Start with [README](../README.md) (what this is, how to run it), [AGENTS](../AGE
 
 [RUNNING-A-SERVER](operator/RUNNING-A-SERVER.md) · [TRANSLATING-OLD-WORLDS](operator/TRANSLATING-OLD-WORLDS.md) · [KTX2-ENCODER](operator/KTX2-ENCODER.md) ·
 [NATIVE-LOGIN](operator/NATIVE-LOGIN.md) · [REMOTE-SCREENSHOTS](operator/REMOTE-SCREENSHOTS.md) · [SFU-OPERATOR](operator/SFU-OPERATOR.md) ·
-[SHOW-RUNBOOK](operator/SHOW-RUNBOOK.md)
+[LIVE-EVENT-RUNBOOK](operator/LIVE-EVENT-RUNBOOK.md)
 
 ## Contributing — changing this repo
 
@@ -50,7 +51,7 @@ Start with [README](../README.md) (what this is, how to run it), [AGENTS](../AGE
 [ORIGIN](history/ORIGIN.md) (the July 2026 pitch) · [INCIDENTS](history/INCIDENTS.md) · [TEL0S_NOTES](history/TEL0S_NOTES.md) · [SCALING_AND_SNAPSHOT_PLAN](history/SCALING_AND_SNAPSHOT_PLAN.md) ·
 [PROPOSAL-sensory-channel](history/PROPOSAL-sensory-channel.md) · [NOTE-token-tap](history/NOTE-token-tap.md) ·
 [UPSTREAM-FLAGS](history/UPSTREAM-FLAGS.md) · [UPSTREAM-WRAP-ONCE](history/UPSTREAM-WRAP-ONCE.md) ·
-[FLIGHT-MCP-INTERFACE](history/FLIGHT-MCP-INTERFACE.md) · [NATIVE-WORLD-RENDERING](history/NATIVE-WORLD-RENDERING.md) (upstream's render-scene) · [CUTOVER-ROLLBACK](history/CUTOVER-ROLLBACK.md) (expired)
+[FLIGHT-MCP-INTERFACE](history/FLIGHT-MCP-INTERFACE.md) · [NATIVE-WORLD-RENDERING](history/NATIVE-WORLD-RENDERING.md) (upstream's render-scene) · [CUTOVER-ROLLBACK](history/CUTOVER-ROLLBACK.md) (expired) · [MOVE-TO-OPT](history/MOVE-TO-OPT.md) (once, a box before the units in `deploy/`)
 
 ## Local READMEs
 

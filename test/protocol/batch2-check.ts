@@ -35,15 +35,15 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 
 // [name, file (from the tree root), find, replace, cases that must turn red]
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["the authority checks a picture's or sound's src", "shared/protocol/authority/checks.js", 'if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }', "}", ["P2", "S1"]],
+  ["the authority checks a picture's or sound's src", "shared/protocol/schema-check.js", 'if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }', "}", ["P2", "S1"]],
   ["a link must be https", "shared/mediasrc.js", "if (u.protocol !== 'https:') return", "if (false) return", ["P2", "M1"]],
   ["a link may not name an address or a local host", "shared/mediasrc.js", "if (/^\\[|^\\d+(\\.\\d+){3}$|^\\d+$|^0x/i.test(host) || !host.includes('.') || LOCAL.test(host) || /(^|[^0-9])\\d{1,3}([.-]\\d{1,3}){3}([^0-9]|$)/.test(host))", "if (false)", ["P2", "M1"]],
   ["an untrusted link is fetched only with the viewer's opt-in", "shared/mediasrc.js", "(t.tier === 'link' && allowUntrusted === true)", "(t.tier === 'link')", ["M2"]],
   ["the allowlist decides trusted", "shared/mediasrc.js", "return { tier: hosts.some((p) => hostMatch(host, p)) ? 'host' : 'link'", "return { tier: 'link'", ["M1", "S1"]],
-  ["text length caps count graphemes", "shared/protocol/authority/checks.js", "const n = typeof x === \"string\" ? graphemes(x) : Array.isArray(x) ? x.length : 0;", "const n = typeof x === \"string\" ? x.length : Array.isArray(x) ? x.length : 0;", ["P3", "W5"]],
-  ["text length caps", "shared/protocol/authority/checks.js", "if (cap !== undefined && n > cap) refuse(", "if (false) refuse(", ["P3", "W5", "W1"]],
-  ["required fields", "shared/protocol/authority/checks.js", "for (const k of def.required ?? []) if (v[k] === undefined) refuse(", "for (const k of []) if (v[k] === undefined) refuse(", ["W1"]],
-  ["cleanText at the authority", "shared/protocol/authority/checks.js", "if (bad) refuse(\"shape\", `${at}.${k} ${bad.why}`, bad.fix); }", "}", ["W6"]],
+  ["text length caps count graphemes", "shared/protocol/schema-check.js", "const n = typeof x === \"string\" ? graphemes(x) : Array.isArray(x) ? x.length : 0;", "const n = typeof x === \"string\" ? x.length : Array.isArray(x) ? x.length : 0;", ["P3", "W5"]],
+  ["text length caps", "shared/protocol/schema-check.js", "if (cap !== undefined && n > cap) refuse(", "if (false) refuse(", ["P3", "W5", "W1"]],
+  ["required fields", "shared/protocol/schema-check.js", "for (const k of def.required ?? []) if (v[k] === undefined) refuse(", "for (const k of []) if (v[k] === undefined) refuse(", ["W1"]],
+  ["cleanText at the authority", "shared/protocol/schema-check.js", "if (bad) refuse(\"shape\", `${at}.${k} ${bad.why}`, bad.fix); }", "}", ["W6"]],
   ["cleanText refuses bidi overrides", "shared/text.js", "if (b) return { why:", "if (false) return { why:", ["W6"]],
   ["cleanText refuses zalgo", "shared/text.js", "if (n > MAX_MARKS) return", "if (false) return", ["W6"]],
   ["a sign holds 16 lines", "shared/protocol/authority/checks.js", "v.text.split(\"\\n\").length > 16) refuse(", "false) refuse(", ["W5"]],
@@ -56,7 +56,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the authority stamps a sound's t0", "shared/protocol/authority/followups.js", "const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", "return o; const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", ["S2", "S3", "S4"]],
   ["a resume restamps", "shared/protocol/authority/followups.js", "if (p && p.playing !== false && p.src === v.src && v.t0 !== undefined) return o;", "if (p && p.src === v.src && v.t0 !== undefined) return o;", ["S3"]],
   ["the play reaction", "shared/protocol/authority/use.js", "if (h?.kind === \"play\") { const cur = e.c.sound;", "if (false) { const cur = e.c.sound;", ["S4"]],
-  ["near ≤ radius", "shared/protocol/authority/checks.js", "v.near > v.radius) refuse(\"bounds\"", "false) refuse(\"bounds\"", ["S5"]],
+  ["near ≤ radius", "shared/protocol/schema-check.js", "v.near > v.radius) refuse(\"bounds\"", "false) refuse(\"bounds\"", ["S5"]],
   ["radius cap 200", "shared/protocol/componentspec.js", "radius: { min: 1, max: 200 }, src:", "radius: { min: 1, max: 400 }, src:", ["S5"]],
   ["the falloff reaches silence (no taper)", "shared/sound.js", "return inv * (1 - t) * (1 - t);", "return inv;", ["S6"]],
   ["the falloff is 0 at radius", "shared/sound.js", "if (d >= radius) return 0;", "", ["S6"]],
@@ -362,6 +362,20 @@ const cases: Case[] = [
       s.call("olive", "set", { id: "e", component: "physics", value: { kind: "dynamic" } }); const e = s.call("olive", "set", { id: "e", component: "look-at", value: LA0 });
       return { a: code(a), aWhy: a.refused?.reason, b: code(b), c: show(c), d: show(d), e: code(e) }; },
     good: (o) => o.a === "conflict" && /spin/.test(o.aWhy) && o.b === "conflict" && o.c === "ok" && o.d === "ok" && o.e === "conflict" },
+  // one driver per node, the node a keyed motion turns being its value's node (motionNode, as every client reads it), not its key
+  ...([["L3a", "motion:foo {node: bar} then look-at:bar: refused (both turn bar)", "conflict", ["motion:foo", "look-at:bar"]],
+    ["L3b", "look-at:bar then motion:foo {node: bar}: refused (both turn bar)", "conflict", ["look-at:bar", "motion:foo"]],
+    ["L3c", "motion:arm {node: head} then look-at:arm: fine (head and arm, one driver each)", "ok", ["motion:arm", "look-at:arm"]],
+    ["L3d", "look-at:arm then motion:arm {node: head}: fine (head and arm, one driver each)", "ok", ["look-at:arm", "motion:arm"]],
+    ["L3e", "a fork's copy of a thing holding motion:foo {node: bar} and look-at:bar (main stored such pairs) goes through, both kept", "carry", ["motion:foo", "look-at:bar"]],
+  ] as const).map(([id, what, want, keys]): Case => ({ id, what, run(s) { cast(s);
+      const V: any = { "motion:foo": { type: "spin", axis: "y", degPerSec: 30, node: "bar" }, "motion:arm": { type: "spin", axis: "y", degPerSec: 30, node: "head" }, "look-at:bar": { target: "@viewer" }, "look-at:arm": { target: "@viewer" } };
+      if (want === "carry") { const r = D.forkCopy(s.w(), "olive", { requests: [{ verb: "create", args: { id: "t", model: "crate", components: { transform: { pos: [3, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, ...Object.fromEntries(keys.map((k) => [k, V[k]])) } } }], throughLock: true });
+        return { r: show(r), held: keys.filter((k) => comp(s, "t", k)) }; }
+      s.call("olive", "create", { id: "t", model: "crate", place: { at: [3, 0] } });
+      const first = s.call("olive", "set", { id: "t", component: keys[0], value: V[keys[0]] });
+      return { first: show(first), r: show(s.call("olive", "set", { id: "t", component: keys[1], value: V[keys[1]] })) }; },
+    good: (o) => want === "carry" ? o.r === "ok" && o.held.length === 2 : o.first === "ok" && o.r.startsWith(want === "ok" ? "ok" : "refused conflict") })),
   { id: "L5", what: "the editor's Add Component › LookAt writes look-at (it wrote look, which the authority refuses); its card shows the target", run() {
       const ent = { model: "crate", pos: [0, 0, 0] };
       const add = ES.addOps(ent, "statue", "LookAt");

@@ -28,7 +28,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["modes are ignored", "zone.js", "if (a.kind !== \"speed\" || (mode && a.modes && !a.modes.includes(mode))) continue;", "if (a.kind !== \"speed\") continue;", ["A6"]],
   ["the walk asks no mode", "mover.js", "env.speedAt(pos, st0?.swimming ? \"swim\" : \"walk\")", "env.speedAt(pos)", ["A6"]],
   ["any modes pass the door", "protocol/authority/checks.js", "if (pa?.modes !== undefined && !(Array.isArray(pa.modes) && pa.modes.length && pa.modes.every((m) => VOLUME_MODES.includes(m)))) {", "if (false) {", ["A7"]],
-  ["the old name gets no pointer", "protocol/authority/checks.js", "name === \"physics-area\" ? [\"physics-volume\"] :", "false ? [] :", ["A10"]],
+  ["the old name gets no pointer", "protocol/schema-check.js", "name === \"physics-area\" ? [\"physics-volume\"] :", "false ? [] :", ["A10"]],
   ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", "export function  zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {

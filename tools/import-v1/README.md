@@ -5,7 +5,7 @@ and write it out as a new v4 world. No runtime module imports it: the server, th
 only, and a directory that holds only an old log is refused at open. The one runtime path to it is a child process: an
 owner's in-world upgrade (`world-upgrade-review`, `world-upgrade`, server/upgrade.ts) runs `tools/world.ts translate`,
 which loads it. It lives under `tools/`, so the server never serves it; `test/protocol/nov1-check.ts` (in `bun run test:protocol`) fails if anything under
-`client/`, `mcpl/`, `server/`, `shared/` or the deployed `services/` bots imports anything under `tools/import-v1/`.
+`client/`, `mcpl/`, `server/`, `shared/` or the deployed `services/` bots imports anything under `tools/import-v1/`. In this README and in the upgrade's messages, "main" is this repository's code before pull request #260 merged, which spoke the first protocol. It is not today's `main` branch.
 
 | file | what it is |
 | --- | --- |
@@ -52,7 +52,7 @@ record says no owner was attested.
    `{report, approval: {over, owner: null, operator: {key, sig}, noOwner}}`, `noOwner` saying in words that no owner was
    attested. A refused report can't be approved.
 
-The world keeps its name, so links to it keep working (the Commons is cut over with `translate commons --no-founder-key --approved … --operator-only-no-owner`). It
+The world keeps its name, so links to it keep working (the Commons, the shared public world on the Anima Labs server, is cut over with `translate commons --no-founder-key --approved … --operator-only-no-owner`). It
 is translated into a temporary sibling directory (`.translating-<world>-…`, never served) and verified there first: the
 importer's own checks (0 divergences, projection equality, strict read-back), the result opened as the server opens it
 (same digest), and, when the directory holds the old server's `snapshot.json`, `snapshot-oracle.ts`'s agreement with it

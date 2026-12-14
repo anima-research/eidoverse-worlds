@@ -1,19 +1,14 @@
-import { checkSocket, checkStation } from "../../sockbody.js";
-import { checkGrabbable } from "../../grab.js";
-import { forecastSpellingRefusal } from "../../forecast.js";
-import { isEntityId, isComponent, isIdentity, REDACTED } from "../fold.js";
-import { COMPONENTS, defOf, registered, baseOf, isNamespaced, outOfRange, rangeWords, YAW_LIMIT } from "../componentspec.js";
-import { partSlot } from "../names.js";
+import { isComponent, isIdentity, REDACTED } from "../fold.js";
+import { COMPONENTS, defOf, baseOf, YAW_LIMIT } from "../componentspec.js";
+import { motionNode, partSlot } from "../names.js";
 import * as R from "../roles.js";
 import { canonRoles } from "../old-roles.js";
-import { graphemes, cleanText } from "../../text.js";
-import { mediaTier } from "../../mediasrc.js";
-import { sourceIdProblem, isAdmittedSource, admittedSources } from "../../video.js";
+import { isAdmittedSource, admittedSources } from "../../video.js";
 import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS } from "../../particle_effects.js";
 import { LAYER_DEFAULT, scans, worldPose } from "../simlayer.js";
 import { trustRefusal } from "../../drafts.js";
-import { shapeError } from "../shapes.js";
 import { VOLUME_MODES } from "../../zone.js";
+import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
 import { CTX, UP } from "./ctx.js";
 import { Refusal, refuse } from "./refuse.js";
 import { modelOf } from "./catalogue.js";
@@ -136,22 +131,18 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
     for (const k of geo) if (need && v[k] !== undefined && !need.includes(k)) refuse("shape", `${at}: a ${v.shape} takes ${need.join(" and ")}, not ${k}`, fix);
     if (need && v.global !== true) for (const k of need) if (v[k] === undefined) refuse("schema", `${at}: a ${v.shape} needs ${k}`, fix); }
   for (const [f, allowed] of Object.entries(COMPONENTS[comp.split(":")[0]]?.enums ?? {})) if (obj && v[f] !== undefined && !allowed.includes(v[f])) refuse("shape", `${comp}.${f} must be one of ${allowed.join(" | ")}, got ${JSON.stringify(v[f])}`, `schema {component: '${comp}'}`);
-  schemaCheck(at, comp, v, { carry });
+  schemaCheck(at, comp, v, { carry, guess });
   if (!carry && (comp.startsWith("terrain-feature:") || comp.startsWith("terrain-tile:"))) groundPieceCheck(s, at, comp, v);
 }
 const LOOK_WORDS = ["@viewer", "@nearest"];
 const ROTATING = new Set(["pendulum", "spin"]);
 const isLookAt = (k) => k === "look-at" || k.startsWith("look-at:");
-const nodeOf = (k, v) => (k.includes(":") ? k.slice(k.indexOf(":") + 1) : k === "motion" && typeof v?.part === "string" ? v.part : null);
+const nodeOf = (k, v) => (k === "motion" || k.startsWith("motion:") ? motionNode(k, v) : k.includes(":") ? k.slice(k.indexOf(":") + 1) : null);
 function mediaCheck(s, id, comp, v, at, obj, carry = false) {
-  if ((comp === "picture" || comp === "sound") && obj && v.src !== undefined) { const t = mediaTier(v.src, comp === "picture" ? "image" : "audio");
-    if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }
-  if (comp === "material" && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
-  if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
-    if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}");
+  mediaValueCheck(comp, v, at, obj);
+  if (comp === "video" && obj && v.source !== undefined) {
     if (!carry && !isAdmittedSource(v.source)) { const ids = admittedSources();
       refuse("not-found", `${at}.source '${v.source}' isn't a stream this server's operator admitted`, ids.length ? `admitted here: ${ids.join(", ")}` : "this server admits no video sources yet: its operator lists them in the source registry", { didYouMean: guess(v.source, ids) }); } }
-  if ((comp === "sound" || comp === "video") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");
   if (comp === "story" && obj && Array.isArray(v.marks)) { const seen = new Set();
     for (const m of v.marks) { if (typeof m !== "string") refuse("shape", `${at}.marks holds thing ids (strings)`, "");
       if (m === id) refuse("loop", `${id}'s story can't mark ${id} itself`, "marks names other things: what this one commemorates");
@@ -172,49 +163,9 @@ function mediaCheck(s, id, comp, v, at, obj, carry = false) {
     const e = s.entities[id]; const node = nodeOf(comp, v);
     if (isLookAt(comp) && e?.c.physics?.kind === "dynamic") refuse("conflict", `${id} is dynamic: physics turns it, so it can't also turn to face something`, "make it static or kinematic (physics {kind: 'static'} or {kind: 'kinematic'}): only a dynamic body is turned by physics");
     const mine = isLookAt(comp) ? (k, x) => (k === "motion" || k.startsWith("motion:")) && ROTATING.has(x?.type) : (k) => isLookAt(k);
-    if (!isLookAt(comp) && !ROTATING.has(v.type)) return;
+    if (carry || (!isLookAt(comp) && !ROTATING.has(v.type))) return;
     for (const [k, x] of Object.entries(e?.c ?? {})) if (k !== comp && mine(k, x) && nodeOf(k, x) === node)
       refuse("conflict", `${node ? `${id}'s ${node}` : id} already turns by ${isLookAt(k) ? k : `${x.type} (${k})`}; one thing turns a node at a time`, `remove ${k} first, or put ${comp.split(":")[0]} on another part`); }
-}
-const TYPES = { number: isNum, int: Number.isInteger, string: (x) => typeof x === "string", bool: (x) => typeof x === "boolean", any: () => true,
-  sha256: (x) => typeof x === "string" && /^sha256:[0-9a-f]{64}$/.test(x),
-  vec3: (x) => Array.isArray(x) && x.length === 3 && x.every(isNum),
-  axis: (x) => (Array.isArray(x) && x.length === 3 && x.every(isNum)) || x === "x" || x === "y" || x === "z",
-  array: Array.isArray, object: (x) => x && typeof x === "object" && !Array.isArray(x),
-  ref: (x) => isEntityId(x), refs: (x) => Array.isArray(x) && x.every((y) => isEntityId(y)), person: (x) => isIdentity(x), people: (x) => Array.isArray(x) && x.every((y) => isIdentity(y)),
-  target: (x) => typeof x === "string" && (isEntityId(x) || /^@[a-z]+$/.test(x)), scope: (x) => x === "self" || x === "subtree" || (Array.isArray(x) && x.every((y) => y === "self" || isEntityId(y))) };
-function guessKey(k, allowed) {
-  const lev = (a, b) => { const m = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) m[0][j] = j;
-    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i-1][j] + 1, m[i][j-1] + 1, m[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1)); return m[a.length][b.length]; };
-  const x = k.toLowerCase();
-  return allowed.map((a) => { const y = a.toLowerCase(); const pre = Math.min(x.length, y.length) >= 2 && (y.startsWith(x) || x.startsWith(y));
-    return [a, pre ? Math.abs(y.length - x.length) / 100 : lev(x, y)]; })
-    .filter(([a, d]) => d < 1 || d <= Math.max(1, Math.floor(Math.max(k.length, a.length) / 3))).sort((p, q) => p[1] - q[1]).slice(0, 3).map(([a]) => a);
-}
-const GRID_REF = /^store\/heightmaps\/[0-9a-f]{16}\.json$/, FEATURE_TYPES = ["hill", "ridge", "flatten"], HEX = /^#[0-9a-f]{6}$/i;
-const fin = (x) => typeof x === "number" && Number.isFinite(x);
-function terrainShapeCheck(at, v, def) {
-  if (Array.isArray(v.features)) v.features.forEach((f, i) => {
-    const here = `${at}.features[${i}]`;
-    if (!f || typeof f !== "object" || !FEATURE_TYPES.includes(f.type)) refuse("shape", `${here} must be {type: hill | ridge | flatten, …}`, def.help);
-    const pts = f.type === "ridge" ? ["x1", "z1", "x2", "z2"] : ["x", "z"];
-    for (const k of [...pts, "radius", "height", ...(f.edge !== undefined ? ["edge"] : [])]) if (!fin(f[k])) refuse("shape", `${here}.${k} must be a finite number`, def.help);
-    if (!(f.radius > 0.05 && f.radius <= 2000)) refuse("bounds", `${here}.radius is ${f.radius}; it must be 0.05 < radius ≤ 2000 (m)`, def.help);
-    if (Math.abs(f.height) > 500) refuse("bounds", `${here}.height is ${f.height}; it must be within ±500 (m)`, def.help);
-    for (const k of pts) if (Math.abs(f[k]) > 100000) refuse("bounds", `${here}.${k} is ${f[k]}; it must be within ±100000 (m)`, def.help); });
-  const h = v.heightmap;
-  if (h != null) {
-    if (typeof h !== "object" || Array.isArray(h)) refuse("shape", `${at}.heightmap must be {grid, min, max} or null`, def.help);
-    if (typeof h.grid !== "string" || !GRID_REF.test(h.grid)) refuse("shape", `${at}.heightmap.grid must be store/heightmaps/<16 hex>.json (POST /upload?as=heightmap)`, def.help);
-    for (const k of ["min", "max"]) if (h[k] !== undefined && !fin(h[k])) refuse("shape", `${at}.heightmap.${k} must be a finite number`, def.help);
-    const min = h.min ?? 0, max = h.max ?? 10;
-    if (Math.abs(min) > 500 || Math.abs(max) > 500) refuse("bounds", `${at}.heightmap min/max are ${min}/${max}; each must be within ±500 (m), the ground every client builds`, def.help);
-    if (!(min < max)) refuse("bounds", `${at}.heightmap.min (${min}) must be below max (${max})`, def.help);
-  }
-  if (Array.isArray(v.layers)) v.layers.forEach((l, i) => { const here = `${at}.layers[${i}]`;
-    if (!l || typeof l !== "object" || Array.isArray(l) || Object.keys(l).some((k) => k !== "color" && k !== "repeat")) refuse("shape", `${here} must be {color?: 0xRRGGBB, repeat?: tiles across its size}`, def.help);
-    if (l.color !== undefined && !(Number.isInteger(l.color) && l.color >= 0 && l.color <= 0xffffff)) refuse("shape", `${here}.color is an int 0xRRGGBB (sRGB)`, def.help);
-    if (l.repeat !== undefined && !(fin(l.repeat) && l.repeat > 0 && l.repeat <= 4096)) refuse("bounds", `${here}.repeat is how many times it tiles across the ground, 0 < repeat ≤ 4096`, def.help); });
 }
 const LEVEL_FIX = "give the world a ground that isn't level first: set {id: '@world', component: 'terrain', value: {kind: 'noise', amplitude: 0}} is flat ground you can shape (amplitude rolls hills)";
 function groundPieceCheck(s, at, comp, v) {
@@ -234,103 +185,6 @@ function groundPieceCheck(s, at, comp, v) {
   if (!tileOf(v)) refuse("shape", `${at}.mm must be ${SCULPT.tile ** 2} whole numbers (millimetres), each within ±${SCULPT.limit}`, def.help);
   const n = Object.keys(wc).filter((k) => k.startsWith("terrain-tile:")).length;
   if (n > MAX_TILES) refuse("full", `this world's ground holds ${MAX_TILES} sculpted tiles, the most it carries`, "level a tile you don't need (delete {id: '@world', component: 'terrain-tile:<i>-<j>'}); a change that wide is the terrain's own (its heightmap, or a feature)");
-}
-const DROPPED_FIX = {
-  "motion.amplitude": "amp is the one spelling: {type: 'pendulum', amp: 0.3}",
-  "motion.part": "a node of its model moves as its own component: set {id, component: 'motion:<slot>', value: {node: <the node's name, as its file spells it>, type, …}} (<slot>: any short tag [a-z0-9-]; the editors use the node's name, or a sanitized form of it)",
-  "physics.material": "physics.surface names a surface:<name> (reserved until an engine reads surfaces)",
-  "physics.layers": "collision filters come back as named groups; leave it out",
-  "physics.mask": "collision filters come back as named groups; leave it out",
-  "physics.ccd": "eidosim sweeps every body; leave it out",
-  "parent.order": "leave it out: siblings have no stored order",
-  "light.shadows": "leave it out: no light here casts its own shadows yet (important claims a light slot)",
-  "picture.part": "a picture is a quad of its own; an image on a node of a model is set {id, component: 'material', value: {node, texture}}",
-  "picture.flip": "an image on a node of a model is set {id, component: 'material', value: {node, texture}}",
-  "terrain.water": "set {id: '@world', component: 'water', value: {level, color?, opacity?, kind?, flow?}}",
-  "sky.clock": "a tz present is the wall clock: {tz: 'Europe/Paris'}",
-  "sky.weatherSeconds": "transition (seconds) is the one spelling",
-};
-const DROPPED_DYM = { "motion.amplitude": ["amp"], "physics.material": ["surface"], "light.day": ["daytime"], "sky.weatherSeconds": ["transition"], "sky.clock": ["tz"], "terrain.water": ["water"] };
-function unknownKeys(at, v, allowed, what) {
-  for (const k of Object.keys(v)) if (!allowed.includes(k)) { const dym = guessKey(k, allowed);
-    refuse("schema", `${at}: unknown key '${k}'${dym.length ? `; did you mean '${dym[0]}'?` : ""}`, `${what} takes: ${allowed.join(", ")}`, { didYouMean: dym }); }
-}
-function lev(a, b) { const d = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
-  return d[b.length]; }
-const nearMiss = (name) => name === "physics-area" ? ["physics-volume"] : Object.keys(COMPONENTS).filter((k) => k !== name && Math.abs(k.length - name.length) <= 2 && lev(k, name) <= (k.length > 4 ? 2 : 1));
-/** Why the catalogue would refuse this value (its shape only: no state, no rights), or null. For tools that ask
- *  whether a translated world is one the authority takes as it is (sweep). */
-export function schemaRefusal(comp, v) { try { schemaCheck(comp, comp, v);
-    const ob = v && typeof v === "object" && !Array.isArray(v);
-    for (const [f, allowed] of Object.entries(COMPONENTS[comp.split(":")[0]]?.enums ?? {})) if (ob && v[f] !== undefined && !allowed.includes(v[f])) return `shape: ${comp}.${f} must be one of ${allowed.join(" | ")}, got ${JSON.stringify(v[f])}`;
-    return null; } catch (e) { if (e instanceof Refusal) return `${e.code}: ${e.reason}`; throw e; } }
-function schemaCheck(at, comp, v, { carry = false } = {}) {
-  const base = baseOf(comp), name = registered(base) ?? base, def = COMPONENTS[name];
-  // PROTOCOL §4: a bare name is the registry's. An unregistered one is refused: a typo of a registered name says "did
-  // you mean"; a versioned one (light@2) says a new meaning is registered first; anything else is someone's own
-  // component, which carries a namespace (example.org/heart), so a later registry word never rereads old values.
-  // `carry`: a fork's copy of what its parent already holds (an old world's bare invention travels as it was).
-  if (name === "door") refuse("schema", `${at}: the opening behaviour is called 'openable' (chests, gates, lids and hatches open too)`, "openable {open: false, locked?, angle?, slide?, time?}; schema {component: 'openable'} says the rest", { didYouMean: ["openable"] });
-  if (name === "placer") refuse("derived", `${at}: who made a thing is a view over the log (§0 rule 2), never stored`, "inspect {id} → derived.madeBy");
-  if (!def) { if (isNamespaced(base) || carry) return;
-    const ver = /^(.*)@[1-9][0-9]*$/.exec(name);
-    if (ver && COMPONENTS[ver[1]]) refuse("schema", `${at}: '${name}' isn't registered yet: a changed meaning of '${ver[1]}' is a new name, registered (saying what it supersedes) before anyone writes it`, `use '${ver[1]}' as it is defined (schema {component: '${ver[1]}'}), or propose ${name} for the registry (shared/protocol/componentspec.js); a meaning of your own goes under your namespace: 'example.org/${name}'`, { didYouMean: [ver[1]] });
-    const near = nearMiss(name);
-    if (near.length) refuse("schema", `${at}: '${name}' isn't a component; did you mean '${near[0]}'?`, `${near[0]}: ${COMPONENTS[near[0]].help ?? ""}. A component of your own carries a namespace (e.g. 'example.org/${name}')`, { didYouMean: near });
-    refuse("schema", `${at}: '${name}' isn't a registered component; bare names belong to the registry (PROTOCOL §4)`, `a component of your own carries a namespace: '<your domain or handle>/${name}', e.g. 'example.org/${name}'. It's kept and shown as it is; schema lists the registered ones`, { didYouMean: [`example.org/${name}`] });
-  }
-  if (def.keyed !== "optional" && !!def.keyed !== comp.includes(":")) refuse("shape", def.keyed ? `${at}: ${name} is keyed (${name}:<key>)` : `${at}: ${name} isn't keyed; write '${name}', not '${comp}'`, def.help ?? "");
-  if (def.type && !TYPES[def.type](v)) refuse("shape", `${at} must be a ${def.type}, got ${JSON.stringify(v).slice(0, 40)}`, def.help ?? "");
-  if (def.type === "string" && typeof v === "string") {
-    if (def.choices && !def.choices.includes(v)) refuse("shape", `${at} is one of ${def.choices.join(", ")}, got ${JSON.stringify(v).slice(0, 40)}`, def.help ?? "");
-    if (def.maxLen !== undefined && graphemes(v) > def.maxLen) refuse("bounds", `${at} is ${graphemes(v).toLocaleString("en")} characters; it must be ≤ ${def.maxLen}`, def.help ?? "");
-    if (def.cleanAs) { const bad = cleanText(v, { lines: def.cleanAs === "lines" }); if (bad) refuse("shape", `${at} ${bad.why}`, bad.fix); } }
-  if (name === "sky") { const bad = forecastSpellingRefusal(v?.forecast, at); if (bad) refuse(bad.code, bad.reason, bad.fix, { didYouMean: bad.didYouMean }); }
-  if (name === "socket") { const bad = checkSocket(v, at); if (bad) refuse(bad.code, bad.reason, bad.fix || COMPONENTS.socket.help, bad.didYouMean ? { didYouMean: bad.didYouMean } : undefined); }
-  if (name === "station") { const bad = checkStation(v, at); if (bad) refuse(bad.code, bad.reason, bad.fix || COMPONENTS.station.help, { ...(bad.didYouMean ? { didYouMean: bad.didYouMean } : {}), ...(bad.code === "reserved" ? { status: "reserved" } : {}) }); }
-  if (name === "places" && !carry && v && typeof v === "object" && !Array.isArray(v)) for (const [k, p] of Object.entries(v)) { if (p === null) continue; const pat = `${at}.${k}`;
-    if (!(p && typeof p === "object" && !Array.isArray(p))) refuse("shape", `${pat} must be {at: [x, y, z]} or {min: [x, y, z], max: [x, y, z]} (+ label), or null`, def.help);
-    unknownKeys(pat, p, ["at", "min", "max", "label"], "a place");
-    const v3 = (x) => Array.isArray(x) && x.length === 3 && x.every((n) => isNum(n) && Math.abs(n) <= 1e5);
-    if (p.at !== undefined ? (!v3(p.at) || p.min !== undefined || p.max !== undefined) : !(v3(p.min) && v3(p.max))) refuse("shape", `${pat} is a spot {at: [x, y, z]} or a room {min: [x, y, z], max: [x, y, z]}, in the thing's own frame (metres)`, def.help);
-    if (p.label !== undefined && !(typeof p.label === "string" && graphemes(p.label) <= 80)) refuse("bounds", `${pat}.label is a string of at most 80 characters`, def.help);
-    if (typeof p.label === "string") { const bad = cleanText(p.label, { lines: false }); if (bad) refuse("shape", `${pat}.label ${bad.why}`, bad.fix); } }
-  if (name === "grabbable") { const bad = checkGrabbable(v, at); if (bad) refuse(bad.code, bad.reason, bad.fix || COMPONENTS.grabbable.help, bad.didYouMean ? { didYouMean: bad.didYouMean } : undefined); }
-  if (def.map) { if (!(v && typeof v === "object" && !Array.isArray(v)) || Object.values(v).some((x) => !TYPES[def.map](x))) refuse("shape", `${at} must be {<name>: ${def.map}}`, def.help ?? "");
-    if (def.keyPattern) { const re = new RegExp(def.keyPattern); const bad = Object.keys(v).find((k) => !re.test(k)); if (bad !== undefined) refuse("shape", `${at}: '${bad}' isn't a name here (${def.keyPattern})`, def.help ?? ""); }
-    if (def.maxKeys !== undefined && Object.keys(v).length > def.maxKeys) refuse("bounds", `${at} has ${Object.keys(v).length} entries; at most ${def.maxKeys}`, def.help ?? ""); }
-  if (!def.fields) return;
-  const fields = Object.keys(def.fields);
-  if (!(v && typeof v === "object" && !Array.isArray(v))) refuse("shape", `${at} must be an object {${fields.join(", ")}}`, def.help);
-  if (!carry) { const held = def.reservedFields?.find((k) => k in v);
-    if (held !== undefined && name !== "grabbable" && name !== "station") refuse("reserved", def.reservedWhy?.[held] ? `${at}.${held} is reserved: not built yet (${def.reservedWhy[held]}); nothing may write it` : `${at}.${held} is a reserved field: no engine here reads it yet, so nothing may write it (the name and its meaning are held: schema {component: '${name}'})`, def.help, { status: "reserved" });
-    const gone = Object.keys(def.dropped ?? {}).find((k) => k in v);
-    if (gone !== undefined) refuse("schema", `${at}.${gone} is gone: ${def.dropped[gone]}`, DROPPED_FIX[`${name}.${gone}`] ?? def.help, DROPPED_DYM[`${name}.${gone}`] ? { didYouMean: DROPPED_DYM[`${name}.${gone}`] } : undefined); }
-  unknownKeys(at, v, carry ? [...fields, ...(def.reservedFields ?? []), ...Object.keys(def.dropped ?? {})] : fields, name);
-  const kind = v.kind ?? def.defaultKind;
-  if (def.byKind) { if (!def.byKind[kind]) refuse("schema", `${at}.kind must be one of ${Object.keys(def.byKind).join(" | ")}, got ${JSON.stringify(v.kind)}`, def.help, { didYouMean: guess(String(v.kind), Object.keys(def.byKind)) });
-    unknownKeys(at, v, def.byKind[kind], `${name} {kind: '${kind}'}`); }
-  for (const [k, t] of Object.entries(def.fields)) if (v[k] !== undefined && !(v[k] === null && def.nullable?.includes(k)) && !TYPES[t](v[k])) refuse("shape", `${at}.${k} must be ${t}, got ${JSON.stringify(v[k]).slice(0, 40)}`, def.help);
-  for (const k of def.required ?? []) if (v[k] === undefined) refuse("schema", `${at} needs ${k}`, def.help);
-  // a field's grammar narrows its pinned type (physics.shape is `any` in every value ever stored): spec/PHYSICS.md §3.1
-  for (const [k, g] of Object.entries(def.grammar ?? {})) if (v[k] !== undefined && g === "sha256" && !(typeof v[k] === "string" && /^sha256:[0-9a-f]{64}$/.test(v[k])))
-    refuse("shape", `${at}.${k} must be a content hash sha256:<64 hex>, got ${JSON.stringify(v[k]).slice(0, 40)}`, def.help);
-  for (const [k, g] of Object.entries(def.grammar ?? {})) if (v[k] !== undefined && g === "source-id") { const why = sourceIdProblem(v[k]);
-    if (why) refuse("shape", `${at}.${k}: ${why}`, def.help); }
-  for (const [k, g] of Object.entries(def.grammar ?? {})) if (v[k] !== undefined && g === "shape") { const why = shapeError(v[k]);
-    if (why) refuse("shape", `${at}.${k}: ${why}`, "PHYSICS §3.1: a box [[min], [max]] or {type: sphere|capsule|cylinder|box|convex|mesh|compound, …}; the authority stamps it from the model"); }
-  for (const [k, r] of Object.entries(def.ranges ?? {})) { const x = v[k]; if (x === undefined) continue;
-    if (r.maxLen !== undefined || r.maxItems !== undefined) { const n = typeof x === "string" ? graphemes(x) : Array.isArray(x) ? x.length : 0;
-      const cap = typeof x === "string" ? r.maxLen : r.maxItems;
-      if (cap !== undefined && n > cap) refuse("bounds", `${at}.${k} is ${n.toLocaleString("en")} ${typeof x === "string" ? "characters" : "items"}; it must be ≤ ${cap}`, def.help);
-      continue; }
-    const bad = Array.isArray(x) ? x.some((n) => typeof n === "number" && outOfRange(r, n)) : outOfRange(r, x);
-    if (bad) refuse("bounds", `${at}.${k} is ${JSON.stringify(x)}; ${Array.isArray(x) ? "each" : "it"} must be ${rangeWords(r)}`, def.help); }
-  if (name === "script" && v.scope) unknownKeys(`${at}.scope`, v.scope, Object.keys(def.scopeFields), "a script's scope");
-  if (name === "terrain") terrainShapeCheck(at, v, def);
-  for (const [k, how] of Object.entries(def.clean ?? {})) if (typeof v[k] === "string") { const bad = cleanText(v[k], { lines: how === "lines" });
-    if (bad) refuse("shape", `${at}.${k} ${bad.why}`, bad.fix); }
 }
 /** A written value as the fold will read it (member is basic in a role position); a role-defs naming both is refused, never
  *  halved. The one write-time reading: the gate, a merge patch (writes.js) and a reaction's would-be value all go through it. */
@@ -407,4 +261,4 @@ function bareYaw(yaw) {
   const within = (r) => +Math.atan2(Math.sin(r), Math.cos(r)).toFixed(4) || 0;
   refuse("shape", `yaw ${yaw} is past ±2π: a yaw is radians about +Y, not degrees`, `as degrees, ${yaw}° is yaw ${within(yaw * Math.PI / 180)}; as radians, the same heading is yaw ${within(yaw)}`);
 }
-export { bareYaw, isLookAt, isNum, nearMiss, restCheck, unknownKeys, valueCheck, writtenRoles };
+export { bareYaw, isLookAt, isNum, nearMiss, restCheck, schemaRefusal, unknownKeys, valueCheck, writtenRoles };
