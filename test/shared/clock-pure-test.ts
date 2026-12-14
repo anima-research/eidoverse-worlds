@@ -8,7 +8,7 @@ import { backoff } from "../../client/lib/edit/backoff.js";
 import { suite } from "../gate/suite.ts";
 
 const S = suite("clock-pure", { cap: Infinity });
-const { ok, check, done } = S;
+const { check, done } = S;
 
 // ---- 1. sclock (client/lib/serverclock.js slew, step retirement, floor doubt) ----
 {
@@ -16,40 +16,43 @@ const { ok, check, done } = S;
   let vt = realPerfNow();
   performance.now = () => vt;
   const advance = (ms: number) => { vt += ms; };
+  let resetDoubt: (() => void) | null = null;
   try {
     const { noteRoundTrip, serverNow, localNow, clockDebug, noteServerFloor, onClockDoubt } = await import("../../client/lib/serverclock.js");
+    resetDoubt = () => onClockDoubt(null);
     const t = localNow();
     noteRoundTrip(t - 20, t + 1000 - 10, t);
     serverNow(); const a = clockDebug();
     noteRoundTrip(t - 10, t + 1100 - 5, t);
     serverNow(); const b = clockDebug();
-    ok(Math.abs(b.best - 1100) < 1 && Math.abs(b.shown - 1000) < 5, "C1 a 100 ms correction is not taken in one read", { a, b });
+    check("C1 a 100 ms correction is not taken in one read", Math.abs(b.best - 1100) < 1 && Math.abs(b.shown - 1000) < 5, { a, b });
     advance(300); serverNow(); const c = clockDebug();
-    ok(Math.abs(c.shown - 1015) < 0.01, "C2 …after 300 ms it has moved 15 ms (5% of elapsed)", c);
+    check("C2 …after 300 ms it has moved 15 ms (5% of elapsed)", Math.abs(c.shown - 1015) < 0.01, c);
     advance(1699); serverNow(); const c2 = clockDebug();
-    ok(c2.shown < 1100 - 0.01, "C2b …a millisecond short of the 2 s a 100 ms correction takes, it is not yet there", c2);
+    check("C2b …a millisecond short of the 2 s a 100 ms correction takes, it is not yet there", c2.shown < 1100 - 0.01, c2);
     advance(1); serverNow(); const d = clockDebug();
-    ok(Math.abs(d.shown - 1100) < 1, "C3 …and at 2 s it is there", d);
+    check("C3 …and at 2 s it is there", Math.abs(d.shown - 1100) < 1, d);
     noteRoundTrip(t - 8, t + 3000 - 4, t);
     serverNow(); const e = clockDebug();
-    ok(Math.abs(e.shown - 3000) < 1, "C4 a correction over half a second is taken at once", e);
+    check("C4 a correction over half a second is taken at once", Math.abs(e.shown - 3000) < 1, e);
     const s0 = localNow();
     for (let i = 0; i < 8; i++) noteRoundTrip(s0 - 2, s0 + 3000 - 1, s0);
     noteRoundTrip(s0 - 2.4, s0 + 4620 - 1.2, s0);
     serverNow(); const f = clockDebug();
-    ok(Math.abs(f.best - 4620) < 1 && Math.abs(f.shown - 4620) < 1, "C5 a sample that contradicts the older ones by more than half their round trips summed plus STEP_SLACK_MS retires them (a clock step is taken at the next ask)", f);
+    check("C5 a sample that contradicts the older ones by more than half their round trips summed plus STEP_SLACK_MS retires them (a clock step is taken at the next ask)", Math.abs(f.best - 4620) < 1 && Math.abs(f.shown - 4620) < 1, f);
     noteRoundTrip(s0 - 40, s0 + 4620 + 15 - 20, s0);
     serverNow(); const g = clockDebug();
-    ok(Math.abs(g.best - 4620) < 1, "C6 …while a slow sample that agrees within its own round trip changes nothing", g);
+    check("C6 …while a slow sample that agrees within its own round trip changes nothing", Math.abs(g.best - 4620) < 1, g);
     let asks = 0; onClockDoubt(() => asks++);
     const h0 = localNow();
     noteServerFloor(h0 + 4620 - 30);
-    ok(asks === 0, "C7 a floor the estimate already clears asks nothing", { asks });
+    check("C7 a floor the estimate already clears asks nothing", asks === 0, { asks });
     noteServerFloor(localNow() + 4620 + 1620);
-    ok(asks === 1, "C8 a floor above the estimate asks for a round trip at once", { asks });
+    check("C8 a floor above the estimate asks for a round trip at once", asks === 1, { asks });
     noteServerFloor(localNow() + 4620 + 1620); noteServerFloor(localNow() + 4620 + 1700);
-    ok(asks === 1, "C9 …once, not per entry (one ask a second)", { asks });
+    check("C9 …once, not per entry (one ask a second)", asks === 1, { asks });
   } finally {
+    resetDoubt?.();
     performance.now = realPerfNow;
   }
 }

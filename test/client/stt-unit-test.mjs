@@ -101,9 +101,7 @@ const posted = (s) => said.some((x) => x.includes(s));
   FakeSR.failStart = true;
   hints.length = 0; toasts.length = 0;
   const quiet = console.error; console.error = () => {};
-  vc.setSttConsent(true);
-  console.error = quiet;
-  FakeSR.failStart = false;
+  try { vc.setSttConsent(true); } finally { console.error = quiet; FakeSR.failStart = false; }
   t('start() throws: a hint names the failure', hints.some((m) => /captions/.test(m) && /InvalidStateError/.test(m)));
   t('start() throws: no second, error-toast report of it', toasts.length === 0, JSON.stringify(toasts));
 
@@ -113,8 +111,7 @@ const posted = (s) => said.some((x) => x.includes(s));
   hints.length = 0;
   let threw = null;
   console.error = () => {};
-  try { gone.onerror?.({ error: 'language-not-supported' }); } catch (e) { threw = e; }
-  console.error = quiet;
+  try { gone.onerror?.({ error: 'language-not-supported' }); } catch (e) { threw = e; } finally { console.error = quiet; }
   t('a late language-not-supported after captions off names the language, and does not throw', !threw && hints.some((m) => /no recognizer for /.test(m)), String(threw));
 
   setErrorSink(null);
@@ -182,15 +179,19 @@ const posted = (s) => said.some((x) => x.includes(s));
 
   { await speak();
     const held = performance.now(), savedNow = performance.now; performance.now = () => held;
-    ms.roomHeardAt();
-    carried = false; ms.roomHeardAt();
-    rec.stop();
-    rec.final('same millisecond, unheard');
-    const unheardPosted = posted('same millisecond, unheard');
-    carried = true; ms.roomHeardAt();
-    rec.stop();
-    rec.final('same millisecond, heard now');
-    performance.now = savedNow;
+    let unheardPosted = false;
+    try {
+      ms.roomHeardAt();
+      carried = false; ms.roomHeardAt();
+      rec.stop();
+      rec.final('same millisecond, unheard');
+      unheardPosted = posted('same millisecond, unheard');
+      carried = true; ms.roomHeardAt();
+      rec.stop();
+      rec.final('same millisecond, heard now');
+    } finally {
+      performance.now = savedNow;
+    }
     t('a session starting in the same millisecond the room stopped hearing you: its unheard final is NOT posted', !unheardPosted);
     t('...and a session starting in the millisecond the room hears you: its final posts', posted('same millisecond, heard now'));
     await hush(); }
@@ -244,8 +245,7 @@ const posted = (s) => said.some((x) => x.includes(s));
 
   { const realST = globalThis.setTimeout, checks = [];
     globalThis.setTimeout = (fn, ms, ...a) => (ms === 4000 ? (checks.push(fn), 0) : realST(fn, ms, ...a));
-    setSTT(false); setSTT(true);
-    globalThis.setTimeout = realST;
+    try { setSTT(false); setSTT(true); } finally { globalThis.setTimeout = realST; }
     const stale = rec;
     stale.stop = function () { this.running = false; };
     setSTT(false); setSTT(true);

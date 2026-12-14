@@ -129,9 +129,9 @@ console.log('\nVRM LICENSE');
   armBodyGate();
   check('armBodyGate arms', bodyGateArmed() && !bodyGateOpen());
   { const real = globalThis.setTimeout, asked = [];
+    let p;
     globalThis.setTimeout = (fn, ms) => { asked.push({ fn, ms }); return 0; };
-    const p = awaitBodyGate(120);
-    globalThis.setTimeout = real;
+    try { p = awaitBodyGate(120); } finally { globalThis.setTimeout = real; }
     const before = await settledByNextTimer(p);
     asked.forEach((t) => t.fn());
     const v = await settledByNextTimer(p);

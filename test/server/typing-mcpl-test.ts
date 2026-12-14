@@ -8,13 +8,12 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, saysIn, scratchState, startDoor } from "../harness/harness.ts";
+import { foundWorlds, saysIn, startServer, startDoor } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { until, came, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { TYPING_OVERDUE_MS, TYPING_REASSERT_MS } from "../../mcpl/typing-relay.ts";
 
-const WPORT = freePort(9400);
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-typing-"));
 foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
 // 🔴 the token registry REJECTS any key in the tracked example ("dev-token" among them): a scratch registry with a
@@ -30,25 +29,25 @@ const quiet = (why: string, grace = 0) => pause(`no typing signal for a whole re
 const S = suite("typing-mcpl");
 const check = (name: string, ok: boolean, extra = "") => S.check(name, ok, extra);
 
-// process.execPath, not "bun": on Windows the PATH "bun" is an npm .cmd shim whose pid dies at once, orphaning both of
-// these on their ports, where they poison the next run
-const world = Bun.spawn([process.execPath, "server/server.ts"], {
-  env: { ...process.env, ...scratchState(), PORT: String(WPORT), WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath },   // the world honours the same enrolments the MCPL door does
-  stdout: "ignore", stderr: "ignore",
-});
-const startedDoor = await startDoor({
-  ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
-  MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
-}, worldsDir, { from: WPORT + 10, tag: "door" });
-const MPORT = startedDoor.port, mcpl = startedDoor.proc;
+let startedWorld: Awaited<ReturnType<typeof startServer>> | null = null;
+let startedDoor: Awaited<ReturnType<typeof startDoor>> | null = null;
 
 // ended from outside (SIGTERM, a timeout), the finally below never runs: end both children here too (the gate kills the
 // process group; a run by hand had left them on their ports)
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { world.kill(); mcpl.kill(); process.exit(1); });
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { startedWorld?.proc.kill(); startedDoor?.proc.kill(); process.exit(1); });
 
 try {
-  await until("the world serves", () => fetch(`http://127.0.0.1:${WPORT}/`).then(() => true, () => false), { ms: 20_000 });
-  if (startedDoor.dead) throw new Error("MCPL door failed to start");
+  startedWorld = await startServer({
+    ...process.env, WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
+  }, worldsDir, { from: 9400, ms: 20_000, tag: "world" });
+  if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.log}`);
+  const WPORT = startedWorld.port;
+  startedDoor = await startDoor({
+    ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
+    MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
+  }, worldsDir, { from: WPORT + 10, ms: 20_000, tag: "door" });
+  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.log}`);
+  const MPORT = startedDoor.port;
 
   // a raw world-WS watcher, present in the world, listening for typing relays
   const seen: any[] = [], all: any[] = [];   // all: never cleared, so the stream's names (sent once per actor) stay read
@@ -238,8 +237,11 @@ try {
   check("the run reached its end", false, `${(e as Error).message}\n${(e as Error).stack}`);
 } finally {
   // wait for both to go (SIGKILL after 2 s): exiting at once left one dying child for the gate to find
-  world.kill(); mcpl.kill();
-  if (!(await came(() => (world.exitCode ?? world.signalCode) != null && (mcpl.exitCode ?? mcpl.signalCode) != null, { ms: 2000 }))) { world.kill(9); mcpl.kill(9); }
-  await Promise.all([world.exited, mcpl.exited]);
+  const procs = [startedWorld?.proc, startedDoor?.proc].filter((p): p is Bun.Subprocess => !!p);
+  for (const p of procs) p.kill();
+  if (procs.length && !(await came(() => procs.every((p) => (p.exitCode ?? p.signalCode) != null), { ms: 2000 }))) {
+    for (const p of procs) p.kill(9);
+  }
+  await Promise.all(procs.map((p) => p.exited));
 }
 S.done();

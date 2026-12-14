@@ -47,19 +47,20 @@ const statePath = join(h.SCRATCH, "state.json"), examplePath = join(h.SCRATCH, "
 writeFileSync(examplePath, "{}");
 // a cursor for this agent in this world, so the prelude asks the world what was said since it
 writeFileSync(statePath, JSON.stringify({ __seq: { "late-reader@commons": 0 } }));
-const started = await startDoor({
-  ...process.env, HN_ISSUER_KEY: "", MCPL_INSTANCE_NONCE: h.NONCE,
-  WORLD_URL: `ws://127.0.0.1:${proxy.port}/ws`, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
-  MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,
-  // the seen-timer at 300 ms, not 60 s: a timer a closed prelude still started writes within the wait below
-  MCPL_SEEN_MS: String(SEEN_MS),
-}, h.SCRATCH, { from: h.PORT + 100, tag: "door" });
-const port = started.port, door = h.track(started.proc);
-const doorLog = () => { try { return readFileSync(started.log, "utf8"); } catch { return ""; } };
+let ws: WebSocket | undefined;
+let started: Awaited<ReturnType<typeof startDoor>> | undefined;
+const doorLog = () => { try { return started ? readFileSync(started.log, "utf8") : ""; } catch { return ""; } };
 const seen = (): number | undefined => { try { return JSON.parse(readFileSync(statePath, "utf8"))["late-reader"]; } catch { return undefined; } };
 
-let ws: WebSocket | undefined;
 try {
+  started = await startDoor({
+    ...process.env, HN_ISSUER_KEY: "", MCPL_INSTANCE_NONCE: h.NONCE,
+    WORLD_URL: `ws://127.0.0.1:${proxy.port}/ws`, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
+    MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,
+    // the seen-timer at 300 ms, not 60 s: a timer a closed prelude still started writes within the wait below
+    MCPL_SEEN_MS: String(SEEN_MS),
+  }, h.SCRATCH, { from: h.PORT + 100, tag: "door" });
+  const port = started.port, door = h.track(started.proc);
   if (started.dead) throw new Error(`door exited ${door.exitCode}; logs at ${h.SCRATCH}`);
   ws = new WebSocket(`ws://127.0.0.1:${port}/?token=late-token`);
   let inited: boolean | string = false;
@@ -82,7 +83,7 @@ try {
   ok(after === atClose, "G2-059 a session closed during the prelude's history read: nothing writes after its finally (the prelude stops)", { atClose, after });
 } catch (error) {
   ok(false, "the sequence ran to its end", String(error));
-  try { console.error(readFileSync(join(h.SCRATCH, "door.stderr.log"), "utf8").slice(-3000)); } catch { /* none */ }
+  if (started) try { console.error(readFileSync(`${started.log}.err`, "utf8").slice(-3000)); } catch { /* none */ }
 } finally {
   ws?.close(); proxy.stop(true);
 }

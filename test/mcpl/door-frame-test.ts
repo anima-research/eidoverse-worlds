@@ -10,15 +10,14 @@
 // without a session), then asks the door whether it's still there.
 
 import { connect, type Socket } from "node:net";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, scratchState, startDoor } from "../harness/harness.ts";
+import { foundWorlds, startServer, startDoor } from "../harness/harness.ts";
 import { until, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 
-const WPORT = freePort(21000), NONCE = randomUUID();
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-door-frame-"));
 foundWorlds(worldsDir, ["commons"]);
 const tokensPath = join(worldsDir, "tokens.json");
@@ -26,22 +25,13 @@ await Bun.write(tokensPath, JSON.stringify({ "doorframe-labtok": { id: "claude",
 
 const S = suite("door-frame"), { check } = S;
 
-// process.execPath, not "bun": the PATH "bun" is an npm .cmd shim on Windows whose pid dies at once, so kill() would
-// leave the real server on its port.
-const world = Bun.spawn([process.execPath, "server/server.ts"], {
-  env: { ...process.env, PORT: String(WPORT), WORLDS_DIR: worldsDir, ...scratchState(join(worldsDir, "opt")), SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath, BENCH_NONCE: NONCE },
-  stdout: "ignore", stderr: "ignore",
-});
-const door = await startDoor({
-  ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
-  MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json", MCPL_INSTANCE_NONCE: NONCE,
-}, worldsDir, { from: 23000, ms: 30_000, tag: "door" });
-const MPORT = door.port, mcpl = door.proc;
-const doorLog = () => { try { return readFileSync(door.log + ".err", "utf8"); } catch { return ""; } };
+let startedWorld: Awaited<ReturnType<typeof startServer>> | null = null;
+let door: Awaited<ReturnType<typeof startDoor>> | null = null;
+let MPORT = 0, NONCE = "";
+const doorLog = () => { try { return door ? readFileSync(door.log + ".err", "utf8") : ""; } catch { return ""; } };
 
 /** "ok <nonce>" from /healthz is this test's own door answering; anything else, or nothing, isn't. */
 const healthz = () => fetch(`http://127.0.0.1:${MPORT}/healthz`).then((r) => r.text()).then((t) => t.trim(), (e) => String(e));
-const worldOwn = () => fetch(`http://127.0.0.1:${WPORT}/health`).then((r) => r.json()).then((j: any) => j?.nonce === NONCE, () => false);
 
 /** A masked client text frame. */
 function textFrame(s: string): Buffer {
@@ -79,9 +69,18 @@ async function admitted(token: string): Promise<Peer> {
 }
 
 try {
-  const up = await until("the door answers /healthz with this test's nonce", async () => (await healthz()) === `ok ${NONCE}`, { ms: 30_000 })
-    && await until("the world answers /health with this test's nonce", worldOwn, { ms: 30_000 });
-  check("the door and the world are up, and they're this test's own", up);
+  startedWorld = await startServer({
+    ...process.env, WORLDS_DIR: worldsDir, OPT_DIR: join(worldsDir, "opt"), SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
+  }, worldsDir, { from: 21000, ms: 30_000, tag: "world" });
+  if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.log}`);
+  door = await startDoor({
+    ...process.env, WORLD_URL: `ws://127.0.0.1:${startedWorld.port}/ws`,
+    MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
+  }, worldsDir, { from: 23000, ms: 30_000, tag: "door" });
+  if (door.dead) throw new Error(`MCPL door failed to start (exit ${door.proc.exitCode}); logs at ${door.log}`);
+  MPORT = door.port; NONCE = door.nonce;
+  const mcpl = door.proc;
+  check("the door and the world are up, and they're this test's own", !startedWorld.dead && !door.dead);
 
   for (const [who, connectAs] of [["a stranger (unknown token)", () => upgraded("nobody")], ["an admitted agent", () => admitted("doorframe-labtok")]] as const) {
     const rude = await connectAs();
@@ -122,7 +121,9 @@ try {
 } catch (e) {
   check("FATAL the run threw", false, (e as Error).message);
 } finally {
-  world.kill(); mcpl.kill();
+  const procs = [startedWorld?.proc, door?.proc].filter((p): p is Bun.Subprocess => !!p);
+  for (const p of procs) p.kill();
+  await Promise.all(procs.map((p) => p.exited));
 }
 if (S.fail) console.log(`\n  the door's stderr:\n${doorLog().split("\n").slice(-12).map((l) => "    " + l).join("\n")}`);
 S.done();

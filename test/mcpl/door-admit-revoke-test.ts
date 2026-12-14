@@ -37,22 +37,13 @@ function mintAid1(expIn: number): { tok: string; exp: number } {
 let hold = false;
 type Held = { token: string; at: number; req: Request; release: () => void };
 const waiting: Held[] = [];
-const stub = Bun.serve({ port: freePort(9700), hostname: "127.0.0.1", async fetch(req) {
-  if (new URL(req.url).pathname !== "/access") return new Response("not here", { status: 404 });
-  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, ""), at = Date.now();
-  if (hold) await new Promise<void>((release) => waiting.push({ token, at, req, release }));
-  return Response.json({ exists: true, you: "enter" });
-} });
 /** Answer every held /access; true when each was still open (the door's probe hadn't given up on it). */
 const releaseAll = () => { hold = false; const open = waiting.every((h) => !h.req.signal.aborted); waiting.splice(0).forEach((h) => h.release()); return open; };
 // the door's probe timeout, far past any hold here: the held answer is the one admit() acts on, never the timeout fallback
 const PROBE_MS = 60_000;
-const startedDoor = await startDoor({
-  ...process.env, WORLD_URL: `ws://127.0.0.1:${stub.port}/ws`, MCPL_TOKENS: tokensPath,
-  MCPL_STATE: join(root, "state.json"), MCPL_INSTANCE_NONCE: `ar${process.pid}`, MCPL_ACCESS_PROBE_MS: String(PROBE_MS),
-  HN_ISSUER_KEY: ISSUER_ID, HN_ISS: "id.test", HN_AUD: "eidoverse",
-}, root, { from: 9800, tag: "door" });
-const MPORT = startedDoor.port, NONCE = startedDoor.nonce, door = startedDoor.proc;
+let stub: ReturnType<typeof Bun.serve> | null = null;
+let startedDoor: Awaited<ReturnType<typeof startDoor>> | null = null;
+let MPORT = 0;
 
 type Dial = { ws: WebSocket; answer: Promise<{ ok: boolean; err: string }>; closed: boolean };
 /** Dial and send initialize (never `initialized`: an admitted session then waits in its handshake, with no body to join). */
@@ -76,10 +67,19 @@ const alive = (d: Dial) => new Promise<boolean>((resolve) => {
 
 const open: Dial[] = [];
 try {
-  await until("the door answers /healthz with our nonce", async () => {
-    const r = await fetch(`http://127.0.0.1:${MPORT}/healthz`).catch(() => null);
-    return r?.ok && (await r.text()).trim() === `ok ${NONCE}`;
-  }, { ms: 20_000 });
+  stub = Bun.serve({ port: freePort(9700), hostname: "127.0.0.1", async fetch(req) {
+    if (new URL(req.url).pathname !== "/access") return new Response("not here", { status: 404 });
+    const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, ""), at = Date.now();
+    if (hold) await new Promise<void>((release) => waiting.push({ token, at, req, release }));
+    return Response.json({ exists: true, you: "enter" });
+  } });
+  startedDoor = await startDoor({
+    ...process.env, WORLD_URL: `ws://127.0.0.1:${stub.port}/ws`, MCPL_TOKENS: tokensPath,
+    MCPL_STATE: join(root, "state.json"), MCPL_INSTANCE_NONCE: `ar${process.pid}`, MCPL_ACCESS_PROBE_MS: String(PROBE_MS),
+    HN_ISSUER_KEY: ISSUER_ID, HN_ISS: "id.test", HN_AUD: "eidoverse",
+  }, root, { from: 9800, ms: 20_000, tag: "door" });
+  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.log}`);
+  MPORT = startedDoor.port;
 
   const a = dial(); open.push(a);
   const aAns = await a.answer;
@@ -154,8 +154,8 @@ try {
   check("...and D0's session is still open (not taken over)", await alive(d0), `D0 closed=${d0.closed}`);
 } finally {
   for (const d of open) { try { d.ws.close(); } catch { /* gone */ } }
-  door.kill(); await door.exited;
-  stub.stop(true);
+  if (startedDoor) { startedDoor.proc.kill(); await startedDoor.proc.exited; }
+  stub?.stop(true);
   rmSync(root, { recursive: true, force: true });
 }
 S.done();

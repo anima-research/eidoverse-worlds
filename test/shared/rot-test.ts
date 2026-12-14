@@ -31,24 +31,39 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   const near = (a: number[] | undefined, b: number[], eps = 1e-12) => !!a && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= eps);
   const sameRot = (a: number[] | undefined, b: number[], eps = 1e-12) => !!a && (near(a, b, eps) || near(a, b.map((v) => -v), eps));
   const rnd = (() => { let s = 12345; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296) - 0.5; })();
+  const bad: Record<string, string | null> = {
+    mul: null, rotate: null, yaw: null, heading: null, setHeading: null, keepTilt: null,
+  };
+  const wrap = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
+  const up = (q: number[]) => qRotate(q, [0, 1, 0])[1];
   for (let i = 0; i < 200; i++) {
     const a = qNorm([rnd(), rnd(), rnd(), rnd()])!, b = qNorm([rnd(), rnd(), rnd(), rnd()])!, v = [rnd() * 9, rnd() * 9, rnd() * 9];
     const ta = new THREE.Quaternion(...a), tb = new THREE.Quaternion(...b);
     const m = new THREE.Quaternion().multiplyQuaternions(ta, tb);
-    check(`qMul == three.multiply #${i}`, near(qMul(a, b), [m.x, m.y, m.z, m.w], 1e-14));
+    const gotMul = qMul(a, b), wantMul = [m.x, m.y, m.z, m.w];
+    if (!bad.mul && !near(gotMul, wantMul, 1e-14)) bad.mul = `#${i} got=${JSON.stringify(gotMul)} want=${JSON.stringify(wantMul)}`;
     const tv = new THREE.Vector3(...v).applyQuaternion(ta);
-    check(`qRotate == three.applyQuaternion #${i}`, near(qRotate(a, v), [tv.x, tv.y, tv.z], 1e-12));
+    const gotRot = qRotate(a, v), wantRot = [tv.x, tv.y, tv.z];
+    if (!bad.rotate && !near(gotRot, wantRot, 1e-12)) bad.rotate = `#${i} got=${JSON.stringify(gotRot)} want=${JSON.stringify(wantRot)}`;
     const yaw = rnd() * 12;
     const ty = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-    check(`qFromYaw == axis-angle about +Y #${i}`, sameRot(qFromYaw(yaw), [ty.x, ty.y, ty.z, ty.w], 1e-14));
+    const gotYaw = qFromYaw(yaw), wantYaw = [ty.x, ty.y, ty.z, ty.w];
+    if (!bad.yaw && !sameRot(gotYaw, wantYaw, 1e-14)) bad.yaw = `#${i} yaw=${yaw} got=${JSON.stringify(gotYaw)} want=${JSON.stringify(wantYaw)}`;
     const f = new THREE.Vector3(0, 0, 1).applyQuaternion(ta);
-    check(`qHeading == atan2 of facing #${i}`, Math.abs(qHeading(a) - Math.atan2(f.x, f.z)) < 1e-13);
+    const gotHead = qHeading(a), wantHead = Math.atan2(f.x, f.z);
+    if (!bad.heading && !(Math.abs(gotHead - wantHead) < 1e-13)) bad.heading = `#${i} got=${gotHead} want=${wantHead}`;
     const turned = qWithHeading(a, yaw)!;
-    const wrap = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
-    check(`qWithHeading sets heading #${i}`, Math.abs(wrap(qHeading(turned) - yaw)) < 1e-12);
-    const up = (q: number[]) => qRotate(q, [0, 1, 0])[1];
-    check(`qWithHeading keeps tilt #${i}`, Math.abs(up(turned) - up(a)) < 1e-12);
+    const gotTurnHead = qHeading(turned);
+    if (!bad.setHeading && !(Math.abs(wrap(gotTurnHead - yaw)) < 1e-12)) bad.setHeading = `#${i} yaw=${yaw} got=${gotTurnHead}`;
+    const upBefore = up(a), upAfter = up(turned);
+    if (!bad.keepTilt && !(Math.abs(upAfter - upBefore) < 1e-12)) bad.keepTilt = `#${i} before=${upBefore} after=${upAfter}`;
   }
+  check("qMul == three.multiply (200 random pairs)", bad.mul === null, bad.mul ?? "");
+  check("qRotate == three.applyQuaternion (200 random vectors)", bad.rotate === null, bad.rotate ?? "");
+  check("qFromYaw == axis-angle about +Y (200 random yaws)", bad.yaw === null, bad.yaw ?? "");
+  check("qHeading == atan2 of facing (200 random quaternions)", bad.heading === null, bad.heading ?? "");
+  check("qWithHeading sets heading (200 random samples)", bad.setHeading === null, bad.setHeading ?? "");
+  check("qWithHeading keeps tilt (200 random samples)", bad.keepTilt === null, bad.keepTilt ?? "");
   for (const [name, q] of [["face down", qNorm([-Math.SQRT1_2, 0, 0, Math.SQRT1_2])!], ["on its back", qNorm([Math.SQRT1_2, 0, 0, Math.SQRT1_2])!]] as const)
     for (const yaw of [-2, 0.3, 3]) check(`heading of a thing ${name}, turned to ${yaw}`, Math.abs(qHeading(qWithHeading(q, yaw)!) - yaw) < 1e-12);
   check("qNorm refuses junk", [null, [1, 2, 3], [0, 0, 0, 0], [NaN, 0, 0, 1], "q", [1, 0, 0, Infinity]].every((q) => qNorm(q as any) === null));

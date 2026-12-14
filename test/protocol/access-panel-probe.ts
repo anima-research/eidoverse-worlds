@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { scratchBench, bootClientPage, mkCheck } from "../harness/harness.ts";
-import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { checkPageErrors } from "../harness/gpu-noise.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 import { pageWaiter, tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -155,8 +155,7 @@ try {
   await click(`.ap-hit[data-who="${carol.id}"] button`);
   check("AP6b …a non-owner pressing add anyway is refused by the authority (grantRoles), the words are shown, and nothing is written", await waitFor(`/grantRoles|owner/.test(${P}?.querySelector('.ap-refused')?.textContent ?? '')`, 6000) && Object.keys(wc()).length === n6 && !wc()[`roles:${carol.id}`], await panelText());
 
-  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
-  check("no page errors", real.length === 0, { gpuGone, dropped, real });
+  gpuNote = await checkPageErrors(evalJson, check, "no page errors");
   bob.ws.close(); carol.ws.close();
 } catch (e: any) { check("probe ran to the end", false, String(e?.stack ?? e).slice(0, 500)); }
 console.log(`[access-panel-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);

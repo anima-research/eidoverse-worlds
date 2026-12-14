@@ -12,7 +12,7 @@ const S = suite("routes-env");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 
 const root = mkdtempSync(join(tmpdir(), "routes-env-"));
-process.on("exit", () => rmSync(root, { recursive: true, force: true }));
+try {
 
 const worldsDir = join(root, "worlds");
 const optDir = join(root, "opt");
@@ -110,7 +110,8 @@ const { boxes, buildGlb } = await import("../fixtures/two-storey-fixture.ts");
     check("G2b ...and again once it changes", unread() === 2, unread());
     if (process.platform !== "win32" && process.getuid?.() !== 0) {
       const shut = join(modelsDir, "shut.glb"); writeFileSync(shut, glb); chmodSync(shut, 0o000);
-      const first = await summarizeGlb(shut); chmodSync(shut, 0o644);
+      let first: unknown;
+      try { first = await summarizeGlb(shut); } finally { chmodSync(shut, 0o644); }
       const then = await summarizeGlb(shut);
       check("G2c ...but a read refused by the system (a permission, EMFILE) is tried again: once readable, the unchanged file parses", first === null && then !== null, { first: first === null ? null : "parsed", then: then === null ? null : "parsed" });
     }
@@ -176,9 +177,15 @@ const { boxes, buildGlb } = await import("../fixtures/two-storey-fixture.ts");
   check("a rewrite that keeps the mtime: the removed key authorizes nobody", !agentTokens().byToken.has("secret-key"), JSON.stringify([...agentTokens().byToken]));
   if (process.platform !== "win32" && process.getuid?.() !== 0) {
     chmodSync(liveTokens, 0);
-    check("tokens.json made unreadable: no key authorizes", agentTokens().byToken.size === 0, JSON.stringify([...agentTokens().byToken]));
-    chmodSync(liveTokens, 0o600);
+    try {
+      check("tokens.json made unreadable: no key authorizes", agentTokens().byToken.size === 0, JSON.stringify([...agentTokens().byToken]));
+    } finally {
+      chmodSync(liveTokens, 0o600);
+    }
   }
+}
+} finally {
+  rmSync(root, { recursive: true, force: true });
 }
 
 S.done();

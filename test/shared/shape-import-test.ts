@@ -232,9 +232,13 @@ const J = (v: unknown) => JSON.stringify(v);
   { const RealWS = globalThis.WebSocket;
     class FakeWS { readyState = 1; onopen: any; onclose: any; onmessage: any; onerror: any; send() {} close() {} }
     (globalThis as any).WebSocket = FakeWS;
-    const ag: any = new WorldAgent({ url: noWorldUrl(), name: "watcher", world: "skystamp" });
-    ag.connect().catch(() => {});
-    (globalThis as any).WebSocket = RealWS;
+    let ag: any;
+    try {
+      ag = new WorldAgent({ url: noWorldUrl(), name: "watcher", world: "skystamp" });
+      ag.connect().catch(() => {});
+    } finally {
+      (globalThis as any).WebSocket = RealWS;
+    }
     const base = W.entries().length - 1;
     await ag.ws.onmessage({ data: JSON.stringify({ type: "snapshot", present: [], dialect: "eidoverse-log", v: 4, state: wireState(W.state()), seq: base }) });
     const deliver = async (fromSeq: number) => { await ag.ws.onmessage({ data: JSON.stringify({ type: "log", from: fromSeq, entries: W.entries().slice(fromSeq) }) }); };

@@ -8,42 +8,41 @@ import { gpuLostAction, recoveryUrl, recentGpuLosses, installGpuLostRecovery, ta
 import { suite } from '../gate/suite.ts';
 
 const S = suite('gpulost');
-const ok = (n, c, d) => S.check(n, c, d);
-const check = ok;
+const check = (name, cond, detail) => S.check(name, cond, detail);
 
 // ---- 1. gpulost pure decisions ----
 const now = 1_000_000;
-ok('first loss reloads', gpuLostAction(now, []).reload === true);
-ok('…and records it', JSON.stringify(gpuLostAction(now, []).recent) === `[${now}]`);
-ok('a second loss inside the window does NOT reload (no loop)', gpuLostAction(now, [now - 5000]).reload === false);
-ok('a loss outside the window reloads again', gpuLostAction(now, [now - GPU_LOST_WINDOW_MS - 1]).reload === true);
-ok('stale and junk history is dropped', JSON.stringify(gpuLostAction(now, [now - GPU_LOST_LONG_MS - 1, 'x', null, now + 99999]).recent) === `[${now}]`);
-ok('…a loss inside 15 min is kept (the long window counts it)', JSON.stringify(gpuLostAction(now, [now - GPU_LOST_WINDOW_MS - 1]).recent) === `[${now - GPU_LOST_WINDOW_MS - 1},${now}]`);
+check('first loss reloads', gpuLostAction(now, []).reload === true);
+check('…and records it', JSON.stringify(gpuLostAction(now, []).recent) === `[${now}]`);
+check('a second loss inside the window does NOT reload (no loop)', gpuLostAction(now, [now - 5000]).reload === false);
+check('a loss outside the window reloads again', gpuLostAction(now, [now - GPU_LOST_WINDOW_MS - 1]).reload === true);
+check('stale and junk history is dropped', JSON.stringify(gpuLostAction(now, [now - GPU_LOST_LONG_MS - 1, 'x', null, now + 99999]).recent) === `[${now}]`);
+check('…a loss inside 15 min is kept (the long window counts it)', JSON.stringify(gpuLostAction(now, [now - GPU_LOST_WINDOW_MS - 1]).recent) === `[${now - GPU_LOST_WINDOW_MS - 1},${now}]`);
 { let hist = [], t = now, reloads = 0, stoppedAt = 0;
   for (let i = 1; i <= 6 && !stoppedAt; i++) { const a = gpuLostAction(t, hist); hist = a.recent; if (a.reload) reloads++; else stoppedAt = i; t += 130000; }
-  ok('a loss loop 130 s apart stops by the third loss', stoppedAt === 3 && reloads === 2, JSON.stringify({ stoppedAt, reloads }));
-  ok('…and says why', /3 losses inside 15 min/.test(gpuLostAction(now + 260000, [now, now + 130000]).why ?? ''), gpuLostAction(now + 260000, [now, now + 130000]).why); }
-ok('control: two losses 16 min apart both reload (the long window forgets)', gpuLostAction(now + GPU_LOST_LONG_MS + 60000, [now]).reload === true);
-ok('recovery drops ?xr and ?why, keeps world/name/key', recoveryUrl('https://h:1/?world=commons&name=Ada&key=K&xr=1&why=vr-webgl&vrprobe=1') === 'https://h:1/?world=commons&name=Ada&key=K&vrprobe=1');
+  check('a loss loop 130 s apart stops by the third loss', stoppedAt === 3 && reloads === 2, JSON.stringify({ stoppedAt, reloads }));
+  check('…and says why', /3 losses inside 15 min/.test(gpuLostAction(now + 260000, [now, now + 130000]).why ?? ''), gpuLostAction(now + 260000, [now, now + 130000]).why); }
+check('control: two losses 16 min apart both reload (the long window forgets)', gpuLostAction(now + GPU_LOST_LONG_MS + 60000, [now]).reload === true);
+check('recovery drops ?xr and ?why, keeps world/name/key', recoveryUrl('https://h:1/?world=commons&name=Ada&key=K&xr=1&why=vr-webgl&vrprobe=1') === 'https://h:1/?world=commons&name=Ada&key=K&vrprobe=1');
 { const m = new Map([[GPU_RECOVERED_KEY, 'webgl context lost']]); const win = { sessionStorage: { getItem: (k) => m.get(k) ?? null, removeItem: (k) => m.delete(k) } };
   const first = takeGpuRecovered(win), second = takeGpuRecovered(win);
-  ok('a recovery\'s reason is taken once: the next boot reads it, the one after reads nothing', first === 'webgl context lost' && second === null, JSON.stringify({ first, second }));
-  m.set(GPU_RECOVERED_KEY, 'x'); ok('…and a page whose own GPU was lost this boot takes nothing', takeGpuRecovered({ ...win, __gpuLost: { fired: true } }) === null && m.has(GPU_RECOVERED_KEY)); }
+  check('a recovery\'s reason is taken once: the next boot reads it, the one after reads nothing', first === 'webgl context lost' && second === null, JSON.stringify({ first, second }));
+  m.set(GPU_RECOVERED_KEY, 'x'); check('…and a page whose own GPU was lost this boot takes nothing', takeGpuRecovered({ ...win, __gpuLost: { fired: true } }) === null && m.has(GPU_RECOVERED_KEY)); }
 { const store = (v) => ({ sessionStorage: { getItem: (k) => (k === GPU_LOST_KEY ? v : null) } });
-  ok('recentGpuLosses counts the losses inside 15 min', recentGpuLosses(store(JSON.stringify([now - 1000, now - 60000])), now) === 2);
-  ok('…not stale, future or junk entries', recentGpuLosses(store(JSON.stringify([now - GPU_LOST_LONG_MS - 1, now + 5, 'x', now])), now) === 1);
-  ok('…and 0 for nothing or garbage', recentGpuLosses(store(null), now) === 0 && recentGpuLosses(store('{bad'), now) === 0 && recentGpuLosses({}, now) === 0); }
+  check('recentGpuLosses counts the losses inside 15 min', recentGpuLosses(store(JSON.stringify([now - 1000, now - 60000])), now) === 2);
+  check('…not stale, future or junk entries', recentGpuLosses(store(JSON.stringify([now - GPU_LOST_LONG_MS - 1, now + 5, 'x', now])), now) === 1);
+  check('…and 0 for nothing or garbage', recentGpuLosses(store(null), now) === 0 && recentGpuLosses(store('{bad'), now) === 0 && recentGpuLosses({}, now) === 0); }
 { const fakeWin = () => ({ sessionStorage: { getItem: () => '[]', setItem: () => {} }, localStorage: { removeItem: () => {} }, location: { href: 'https://h/?world=w', search: '?world=w', replace: () => {} }, setTimeout: () => {} });
   const fakeDevice = () => { let res; const d = { lost: new Promise((r) => { res = r; }), destroy() { res({ reason: 'destroyed', message: 'Device was destroyed.' }); } }; d.loseExternally = () => res({ reason: 'destroyed', message: 'Device was destroyed.' }); return d; };
   const d1 = fakeDevice(); const r1 = installGpuLostRecovery({ renderer: { backend: { device: d1 } }, win: fakeWin() });
   d1.loseExternally(); await new Promise((r) => setImmediate(r));
-  ok("a device the BROWSER destroyed (reason 'destroyed', no destroy() from us) is a loss: recovery fires", r1.fired === true);
+  check("a device the BROWSER destroyed (reason 'destroyed', no destroy() from us) is a loss: recovery fires", r1.fired === true);
   const d2 = fakeDevice(); const r2 = installGpuLostRecovery({ renderer: { backend: { device: d2 } }, win: fakeWin() });
   d2.destroy(); await new Promise((r) => setImmediate(r));
-  ok("…a device the PAGE destroyed (its own destroy()) is not", r2.fired === false);
+  check("…a device the PAGE destroyed (its own destroy()) is not", r2.fired === false);
   const d3 = { lost: Promise.resolve({ reason: 'unknown', message: 'GPU process crashed' }) }; const r3 = installGpuLostRecovery({ renderer: { backend: { device: d3 } }, win: fakeWin() });
   await new Promise((r) => setImmediate(r));
-  ok("control: reason 'unknown' still fires", r3.fired === true); }
+  check("control: reason 'unknown' still fires", r3.fired === true); }
 
 // ---- shared render.js stub setup (delegating hooks installed BEFORE render.js imports) ----
 GlobalRegistrator.register();
@@ -93,20 +92,23 @@ const { renderWorld, renderAside } = R;
     'renderAside()': async () => { renderAside(scene, camera); return n.render; },
     'captureFrame()': async () => { threw = null; let url = null; try { url = captureFrame(); } catch (e) { threw = e; } return typeof url === 'string' && n.read === 1 && n.render > 0 ? 1 : 0; },
   };
-  ok('render.js wrapped both methods (the test drives the shipping wrappers)', renderer.render !== stubRender && renderer.compileAsync !== stubCompile);
-  for (const [name, leg] of Object.entries(legs)) {
-    globalThis.__gpuLost = { fired: false }; zero();
-    const down = await leg();
-    ok(`flag down: ${name} reaches the renderer`, down > 0, `entries ${down}`);
-    globalThis.__gpuLost = { fired: true }; zero();
-    const up = await leg();
-    ok(`loss handled: ${name} reaches nothing`, up === 0 && n.read === 0 && n.render === 0, `entries ${up}`);
-    if (name === 'captureFrame()') ok('…and says why: GPU lost', /GPU lost/.test(String(threw?.message)), String(threw?.message));
-    globalThis.__gpuLost = { fired: false }; zero();
-    const again = await leg();
-    ok(`flag down again: ${name} reaches the renderer again`, again > 0, `entries ${again}`);
+  check('render.js wrapped both methods (the test drives the shipping wrappers)', renderer.render !== stubRender && renderer.compileAsync !== stubCompile);
+  try {
+    for (const [name, leg] of Object.entries(legs)) {
+      globalThis.__gpuLost = { fired: false }; zero();
+      const down = await leg();
+      check(`flag down: ${name} reaches the renderer`, down > 0, `entries ${down}`);
+      globalThis.__gpuLost = { fired: true }; zero();
+      const up = await leg();
+      check(`loss handled: ${name} reaches nothing`, up === 0 && n.read === 0 && n.render === 0, `entries ${up}`);
+      if (name === 'captureFrame()') check('…and says why: GPU lost', /GPU lost/.test(String(threw?.message)), String(threw?.message));
+      globalThis.__gpuLost = { fired: false }; zero();
+      const again = await leg();
+      check(`flag down again: ${name} reaches the renderer again`, again > 0, `entries ${again}`);
+    }
+  } finally {
+    delete globalThis.__gpuLost;
   }
-  delete globalThis.__gpuLost;
 }
 
 // ---- 3. render census (render-census) ----

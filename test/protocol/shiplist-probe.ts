@@ -15,7 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
-import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { checkPageErrors } from "../harness/gpu-noise.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 
 const ENGINE = path.resolve(import.meta.dir, "../..");
@@ -1323,8 +1323,7 @@ try {
   check("NP1 a request in flight (sent on a live socket) when the socket drops is answered at the drop (offline), not 15 s later", r?.live && r.went === 1 && r?.out?.ok === false && r?.out?.refused?.code === "offline" && r.ms >= 250 && r.ms < 1500, r);
   check("NP2 …and the client reconnects", await waitFor(`import('/lib/net.js').then((m) => m.net.joined)`, 15000));
   });
-  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
-  check("errors: no page error", real.length === 0, { gpuGone, dropped, real });
+  gpuNote = await checkPageErrors(evalJson, check, "errors: no page error");
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }
 console.log(`[shiplist-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);

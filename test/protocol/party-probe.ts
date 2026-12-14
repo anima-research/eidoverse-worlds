@@ -21,7 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
-import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { checkPageErrors } from "../harness/gpu-noise.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 
 const ENGINE = path.resolve(import.meta.dir, "../..");
@@ -354,8 +354,7 @@ try {
     check("X4 in builder mode the toasts sit above the selection bar", await evalJson(`(() => { const t = document.getElementById('trayzone'); return parseFloat(getComputedStyle(t).bottom) >= 110; })()`));
     await evalJson(`document.querySelector('.edit-left .edit-tab[data-tab="build"]')?.click(), true`);
   });
-  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
-  check("errors: no page error", real.length === 0, { gpuGone, dropped, real });
+  gpuNote = await checkPageErrors(evalJson, check, "errors: no page error");
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }
 console.log(`[party-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);

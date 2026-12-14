@@ -15,15 +15,14 @@ import { KEYHINTS } from '../../client/lib/edit/keyhints.js';
 import { suite } from '../gate/suite.ts';
 
 const S = suite('client-ui-pure');
-const check = (name, ok, detail) => S.check(name, ok, detail);
-const ok = (c, name, detail) => S.check(name, c, detail);
+const check = (name, cond, detail) => S.check(name, cond, detail);
 
 // ---- 1. worn-name (client/lib/base.js wornNameOf) ----
 {
-  ok(wornNameOf('aporia') === 'aporia', 'a string is its own name');
-  ok(wornNameOf({ name: 'tigerbee', path: 'eidoverse/assets/vrms/tigerbee.vrm' }) === 'tigerbee', '{ name, path } yields the name');
-  ok(wornNameOf(undefined) === '' && wornNameOf(null) === '' && wornNameOf({}) === '', 'nothing yields the empty string, never "[object Object]"');
-  ok(String(wornNameOf({ name: undefined })) !== '[object Object]', 'an object never leaks as a key');
+  check('a string is its own name', wornNameOf('aporia') === 'aporia');
+  check('{ name, path } yields the name', wornNameOf({ name: 'tigerbee', path: 'eidoverse/assets/vrms/tigerbee.vrm' }) === 'tigerbee');
+  check('nothing yields the empty string, never "[object Object]"', wornNameOf(undefined) === '' && wornNameOf(null) === '' && wornNameOf({}) === '');
+  check('an object never leaks as a key', String(wornNameOf({ name: undefined })) !== '[object Object]');
 }
 
 // ---- 2. media-trust-tabs (client/lib/mediaprefs.js storage event sync) ----
@@ -231,7 +230,7 @@ console.log('\nDWELL');
 
 // ---- 8. spoken-form (client/lib/audio/tts-chunk.js) ----
 {
-  const t = (name, got, want) => S.check(name, got === want, `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  const t = (name, got, want) => check(name, got === want, `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   t('``` fenced code never speaks', spokenForm('before ```js\nconst x = 1;\n``` after'), 'before after');
   t('a mid-line ~~~ is spoken (a pause), as on main', spokenForm('the wave goes ~~~ like this'), 'the wave goes, like this');
   t('a trailing yay~~~ is spoken, as on main', spokenForm('yay~~~ that was fun, see you tomorrow'), 'yay~~~ that was fun, see you tomorrow');
@@ -294,12 +293,12 @@ console.log('\nthe left column\'s tab memory (edit/tabs.js):');
       }
     });
   }
-  ok(untagged.length === 0, '1 every modifier read in build-mode code is tagged `// keys: <id>`', untagged);
-  ok(badIds.length === 0, '1b …and every tag names a keyhints.js entry', badIds);
+  check('1 every modifier read in build-mode code is tagged `// keys: <id>`', untagged.length === 0, untagged);
+  check('1b …and every tag names a keyhints.js entry', badIds.length === 0, badIds);
   const empty = Object.entries(KEYHINTS).filter(([, h]) => !h.before).map(([k]) => k);
-  ok(empty.length === 0, '2 every entry has words to show (before)', empty);
+  check('2 every entry has words to show (before)', empty.length === 0, empty);
   const never = Object.keys(KEYHINTS).filter((k) => !shownIds.has(k));
-  ok(never.length === 0, '3 every entry is shown somewhere (a tooltip via withKeys/KEYHINTS, or the status line via engage)', never);
+  check('3 every entry is shown somewhere (a tooltip via withKeys/KEYHINTS, or the status line via engage)', never.length === 0, never);
 }
 
 S.done();

@@ -8,7 +8,7 @@
 import { scratchBench, bootClientPage, mkCheck, sleep } from '../harness/harness.ts';
 import { pagedEval } from '../harness/idalias.ts';
 import { pageWaiter } from '../gate/wait.ts';
-import { beyondGpuNoise } from '../harness/gpu-noise.ts';
+import { checkPageErrors } from '../harness/gpu-noise.ts';
 
 const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench('colourpick', { worlds: ['pickbench'], owner: 'pickbot', serverEnv: { TRUST_NAMES: '1', ACT_RATE: '1000' } });
 // R 10-17: the page names its lamp with a placeholder (test/harness/idalias.ts pageIds); 'picklamp' in page code is its id
@@ -72,8 +72,7 @@ if (process.env.EDIT_SHOT) {
 }
 // headless Chrome takes the WebGPU device away: the sky's finish and its error scopes then complain (gpu-noise.ts: dropped
 // only once it's gone; no window.__errs at all is red: the seed never ran and the row saw nothing)
-const { real: errs, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson);
-check('no page errors (beyond headless GPU noise)', errs.length === 0, JSON.stringify({ gpuGone, dropped, errs }));
+const note = await checkPageErrors(evalJson, check);
 
 console.log(`\n${tally.passed} passed, ${tally.failed} failed${note}`);   // note: gpu-noise.ts
 if (tally.failed) await die(1, 'colour-picker-bench: FAILED');

@@ -2,7 +2,7 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/lock-strength-test.ts
 import { scratchBench, bootClientPage, mkCheck } from '../harness/harness.ts';
-import { beyondGpuNoise } from '../harness/gpu-noise.ts';
+import { checkPageErrors } from '../harness/gpu-noise.ts';
 import { pagedEval } from '../harness/idalias.ts';
 import { pageWaiter, tryUntil } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
@@ -143,8 +143,7 @@ try {
   // the control: Unlock on the question about the lock there now lifts it
   if (ls8.again) await press('Unlock');
   check('LS8b …and Unlock on that question lifts it', ls8.again && await folded(`!e['crate']?.c.lock`), JSON.stringify(ls8));
-  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
-  check('no page errors', real.length === 0, JSON.stringify({ gpuGone, dropped, real }));
+  gpuNote = await checkPageErrors(evalJson, check, 'no page errors');
 } catch (e: any) { check('the test ran to the end', false, String(e?.stack ?? e).slice(0, 500)); }
 finally {
   (ws as WebSocket | null)?.close();

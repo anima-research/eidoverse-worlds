@@ -35,9 +35,11 @@ const C = checker(), { check, done } = C;
 const ROWS = [...readFileSync(fileURLToPath(import.meta.url), 'utf8').matchAll(/\brow\((['"])([A-G]\d+)\b/g)].map((m) => m[2]);
 // ?xr=1 forces WebGL, software-rendered on a GPU-less host: every pixel costs, and no row reads one
 const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
+let browserClosed = false;
+const closeBrowser = async () => { if (browserClosed) return; browserClosed = true; try { await browser.close(); } catch {} };
 let world = null;
 try {
-  const why = await xrGLOrNa('xr-headset-entry-probe', page, C, () => browser.close(), { stop: false, rows: ROWS });
+  const why = await xrGLOrNa('xr-headset-entry-probe', page, C, closeBrowser, { stop: false, rows: ROWS });
   if (why) {
     if (process.platform === 'win32') {
       world = await ownedWorld({ live: process.argv[2] ?? null, env: UNMETERED_LOG });
@@ -45,8 +47,9 @@ try {
     }
     done(process.platform === 'win32' ? ` (${why})` : '');
   }
+  await closeBrowser();
   world = await ownedWorld({ live: process.argv[2] ?? null, env: UNMETERED_LOG });
-} catch (e) { try { await browser.close(); } catch {} throw e; }
+} catch (e) { await closeBrowser(); throw e; }
 
 
 const entry = (tag, o) => entryIn(world, tag, o);
@@ -145,7 +148,7 @@ try {
     if (settled[i].status === 'rejected') check(`${r.name} ran to its end`, false, String(settled[i].reason?.stack ?? settled[i].reason).slice(0, 500)); });
   for (const [n, ok, x] of await h1Run) check(n, ok, x);
 } finally {
-  try { await browser.close(); } catch {}
+  await closeBrowser();
   try { await world?.close(); } catch {}
 }
 done();

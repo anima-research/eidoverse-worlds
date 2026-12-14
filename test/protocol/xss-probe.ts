@@ -19,7 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
-import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { checkPageErrors } from "../harness/gpu-noise.ts";
 import { pageWaiter } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -262,8 +262,7 @@ try {
     check("C4 the page is served with a Content-Security-Policy header", !!h && /script-src/.test(h) && !/unsafe-inline'[^;]*script|script-src[^;]*'unsafe-inline'/.test(h), h);
   });
 
-  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
-  check("no page errors along the way", real.length === 0, { gpuGone, dropped, real });
+  gpuNote = await checkPageErrors(evalJson, check, "no page errors along the way");
 } catch (e) {
   check("the probe threw", false, String(e?.stack ?? e));
 }

@@ -26,7 +26,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { scratchBench, bootClientPage, mkCheck, sleep } from "../harness/harness.ts";
-import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { checkPageErrors } from "../harness/gpu-noise.ts";
 import { readLog, fold, digest } from "../../shared/protocol/fold.js";
 import { refusalText } from "../../shared/protocol/refusal.js";
 
@@ -1169,8 +1169,7 @@ try {
       check("CP10 a say after removal answers at once, in words, and isn't queued", rej && r?.ok === false && await lineLike(`/“after removal” wasn't sent: not connected/`, 2000) && !(await lines() as string[]).some((l) => /queued “after removal”/.test(l)), { rej, status: await evalJson(`import('/lib/net.js').then((m) => m.net.status)`), r, last: (await lines() as string[]).slice(-2) }); } }
   console.log("  (toasts on screen at the end: " + JSON.stringify(await evalJson(`[...document.querySelectorAll('.toast')].map((t) => t.textContent.slice(0, 120))`)) + ")");
   check("N1 …nor by the end: no seq-gap resync over the whole run", await evalJson(`__gaps.length === 0`), await evalJson(`__gaps.slice(0, 4)`));
-  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
-  check("errors: no page error", real.length === 0, { gpuGone, dropped, real });
+  gpuNote = await checkPageErrors(evalJson, check, "errors: no page error");
   check("errors: no reader threw into a frozen record (console.error carries what the catch-alls swallow)", await evalJson(`__cerr.length === 0`), await evalJson(`__cerr.slice(0, 3)`));
   bob.close();
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }

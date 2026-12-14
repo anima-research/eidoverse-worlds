@@ -7,7 +7,7 @@
 // Mutations (must go red): in client/lib/edit/panels.js fold key `sky` instead of `c:sky` in openWorldCard or in the
 // 'wsel' case; or scroll by the old `[data-group=…]` selector; or drop the scroll from openWorldCard (G2-067).
 import { scratchBench, bootClientPage, mkCheck } from '../harness/harness.ts';
-import { beyondGpuNoise } from '../harness/gpu-noise.ts';
+import { checkPageErrors } from '../harness/gpu-noise.ts';
 import { tryUntil } from '../gate/wait.ts';
 
 const { cdp, evalJson, cleanup, die, BASE } = await scratchBench('world-card', { worlds: ['wcard'], owner: 'editbot', serverEnv: { TRUST_NAMES: '1' } });
@@ -43,8 +43,7 @@ try {
   await evalJson(`window.__scrolled = []; true`);
   await evalJson(`${E}.then((m) => { m.openWorldCard('sky'); return true; })`);
   check('G2-067 Create ▸ Environment ▸ Sky scrolls the Sky card header into view too', await becomes(`window.__scrolled.some((t) => /^[▸▾]\\s*Sky/.test(t))`, 3000), JSON.stringify(await evalJson(`window.__scrolled`)));
-  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
-  check('no page errors', real.length === 0, JSON.stringify({ gpuGone, dropped, real }));
+  gpuNote = await checkPageErrors(evalJson, check, 'no page errors');
 } finally {
   console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
   await cleanup(tally.failed ? 1 : 0);

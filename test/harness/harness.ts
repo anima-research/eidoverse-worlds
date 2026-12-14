@@ -38,64 +38,123 @@ export function freePort(from: number, tries = 40, start = from + Math.floor(Mat
   }
   throw new Error(`no free port in ${start}..${start + tries}`);
 }
-/** Starts a scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free port. The env given is the
- *  whole environment; PORT and scratchState's OPT_DIR and RELAY_STATE_DIR are added to it. Logs go to <logDir>/<tag or srv-<port>>.log(.err), a retry's to <tag>-<attempt>.log. The promise resolves when
- *  this child answers `probe` with 200. It resolves with `dead` when the child exits or never answers. Another process may
- *  take the port before the child binds it. Then the child is stopped and a fresh port is tried, at most twice; after that it throws. */
-export async function startServer(env: Record<string, string | undefined>, logDir: string,
-  opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
-  for (let attempt = 1; ; attempt++) {
-    const port = freePort(opts.from ?? 9300), log = join(logDir, `${opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `srv-${port}`}.log`), nonce = crypto.randomUUID();
-    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), "server/server.ts"], { cwd: opts.cwd ?? ROOT, env: { ...env, ...scratchState(env.OPT_DIR, env.RELAY_STATE_DIR), PORT: String(port), BENCH_NONCE: nonce },
-      stdout: Bun.file(log), stderr: Bun.file(log + ".err") }));
-    let taken = false;
-    const up = await tryUntil(`the server on ${port} answers ${opts.probe ?? "/version"}`, async () => {
-      if (proc.exitCode != null) { let err = ""; try { err = readFileSync(log + ".err", "utf8"); } catch { /* none */ }
-        if (/EADDRINUSE|address already in use|port \d+ in use/i.test(err)) taken = true; return true; }
-      const health = await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(800) })).text();
-      let h: { nonce?: string } | null = null; try { h = JSON.parse(health); } catch {}
-      if (h?.nonce !== nonce) return (taken = true);
-      return (await fetch(`http://127.0.0.1:${port}${opts.probe ?? "/version"}`, { signal: AbortSignal.timeout(800) })).ok; }, { ms: opts.ms ?? 76_000, step: 150 });
-    if (taken) { proc.kill(); await proc.exited; if (attempt < 3) continue; throw new Error(`another server held each of 3 ports in turn, the last ${port}`); }
-    return { port, proc, log, dead: !up || proc.exitCode != null };
-  }
-}
+type OwnedServiceSpec = {
+  entry: string;
+  logPrefix: string;
+  defaultFrom: number;
+  defaultMs: number;
+  waitLabel: (port: number) => string;
+  squatterLabel: string;
+  getNonce: () => string;
+  buildEnv: (port: number, nonce: string, stem: string) => Record<string, string | undefined>;
+  checkHealth: (port: number, nonce: string) => Promise<"ok" | "taken" | "wait">;
+};
 
-/** Starts a scratch `bun [args] mcpl/net-server.ts` (from `cwd`, default this checkout) on a free port. The env given is
- *  the whole environment; MCPL_PORT, MCPL_INSTANCE_NONCE (unless provided), and MCPL_STATE (unless provided) are added.
- *  Logs go to `<logDir>/<tag or door-<port>>.log(.err)`. Resolves once `/healthz` answers `ok <nonce>`. If another
- *  listener holds the port before this child binds it, the child is stopped and a fresh port is tried, at most twice. */
-export async function startDoor(
-  env: Record<string, string | undefined>,
+async function startOwnedService(
+  spec: OwnedServiceSpec,
   logDir: string,
   opts: { from?: number; ms?: number; cwd?: string; args?: string[]; tag?: string } = {},
 ) {
   for (let attempt = 1; ; attempt++) {
-    const port = freePort(opts.from ?? 9800);
-    const stem = opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `door-${port}`;
+    const port = freePort(opts.from ?? spec.defaultFrom);
+    const stem = opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `${spec.logPrefix}-${port}`;
     const log = join(logDir, `${stem}.log`);
-    const nonce = env.MCPL_INSTANCE_NONCE || crypto.randomUUID();
-    const state = env.MCPL_STATE ?? join(logDir, `${stem}-state.json`);
-    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), "mcpl/net-server.ts"], {
+    const nonce = spec.getNonce();
+    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), spec.entry], {
       cwd: opts.cwd ?? ROOT,
-      env: { ...env, MCPL_PORT: String(port), MCPL_INSTANCE_NONCE: nonce, MCPL_STATE: state },
+      env: spec.buildEnv(port, nonce, stem),
       stdout: Bun.file(log), stderr: Bun.file(log + ".err"),
     }));
     let taken = false;
-    const up = await tryUntil(`the door on ${port} answers /healthz`, async () => {
+    const up = await tryUntil(spec.waitLabel(port), async () => {
       if (proc.exitCode != null) {
         let err = ""; try { err = readFileSync(log + ".err", "utf8"); } catch { /* none */ }
         if (/EADDRINUSE|address already in use|port \d+ in use/i.test(err)) taken = true;
         return true;
       }
-      const res = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(800) });
-      const text = (await res.text()).trim();
-      if (text !== `ok ${nonce}`) return (taken = true);
-      return res.ok;
-    }, { ms: opts.ms ?? 20_000, step: 150 });
-    if (taken) { proc.kill(); await proc.exited; if (attempt < 3) continue; throw new Error(`another listener held each of 3 ports in turn, the last ${port}`); }
-    return { port, proc, log, nonce, dead: !up || proc.exitCode != null };
+      const state = await spec.checkHealth(port, nonce);
+      if (state === "taken") return (taken = true);
+      return state === "ok";
+    }, { ms: opts.ms ?? spec.defaultMs, step: 150 });
+    const stopChild = async () => {
+      try { proc.kill(); } catch { /* exited */ }
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          proc.exited,
+          new Promise<void>((r) => { killTimer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* exited */ } r(); }, 2000); }),
+        ]);
+      } finally { if (killTimer) clearTimeout(killTimer); }
+    };
+    if (taken) {
+      await stopChild();
+      if (attempt < 3) continue;
+      throw new Error(`${spec.squatterLabel} held each of 3 ports in turn, the last ${port}`);
+    }
+    const dead = !up || proc.exitCode != null;
+    if (!up && proc.exitCode == null) await stopChild();
+    return { port, proc, log, nonce, dead };
   }
+}
+
+/** Starts a scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free port. The env given is the
+ *  whole environment; PORT and scratchState's OPT_DIR and RELAY_STATE_DIR are added to it. Logs go to <logDir>/<tag or srv-<port>>.log(.err), a retry's to <tag>-<attempt>.log. The promise resolves when
+ *  this child answers `probe` with 200. It resolves with `dead` when the child exits or never answers (killing a timed-out
+ *  live child). Another process may take the port before the child binds it. Then the child is stopped and a fresh port is
+ *  tried, at most twice; after that it throws. */
+export async function startServer(env: Record<string, string | undefined>, logDir: string,
+  opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
+  const probe = opts.probe ?? "/version";
+  const { port, proc, log, dead } = await startOwnedService({
+    entry: "server/server.ts",
+    logPrefix: "srv",
+    defaultFrom: 9300,
+    defaultMs: 76_000,
+    waitLabel: (p) => `the server on ${p} answers ${probe}`,
+    squatterLabel: "another server",
+    getNonce: () => crypto.randomUUID(),
+    buildEnv: (p, nonce) => ({ ...env, ...scratchState(env.OPT_DIR, env.RELAY_STATE_DIR), PORT: String(p), BENCH_NONCE: nonce }),
+    checkHealth: async (p, nonce) => {
+      const health = await (await fetch(`http://127.0.0.1:${p}/health`, { signal: AbortSignal.timeout(800) })).text();
+      let h: { nonce?: string } | null = null; try { h = JSON.parse(health); } catch {}
+      if (h?.nonce !== nonce) return "taken";
+      return (await fetch(`http://127.0.0.1:${p}${probe}`, { signal: AbortSignal.timeout(800) })).ok ? "ok" : "wait";
+    },
+  }, logDir, opts);
+  return { port, proc, log, dead };
+}
+
+/** Starts a scratch `bun [args] mcpl/net-server.ts` (from `cwd`, default this checkout) on a free port. The env given is
+ *  the whole environment; MCPL_PORT, MCPL_INSTANCE_NONCE (unless provided), and MCPL_STATE (unless provided) are added.
+ *  Logs go to `<logDir>/<tag or door-<port>>.log(.err)`. Resolves once `/healthz` answers `ok <nonce>`, killing a timed-out
+ *  live child. If another listener holds the port before this child binds it, the child is stopped and a fresh port is tried,
+ *  at most twice. */
+export async function startDoor(
+  env: Record<string, string | undefined>,
+  logDir: string,
+  opts: { from?: number; ms?: number; cwd?: string; args?: string[]; tag?: string } = {},
+) {
+  return startOwnedService({
+    entry: "mcpl/net-server.ts",
+    logPrefix: "door",
+    defaultFrom: 9800,
+    defaultMs: 20_000,
+    waitLabel: (p) => `the door on ${p} answers /healthz`,
+    squatterLabel: "another listener",
+    getNonce: () => env.MCPL_INSTANCE_NONCE || crypto.randomUUID(),
+    buildEnv: (p, nonce, stem) => ({
+      ...env,
+      MCPL_PORT: String(p),
+      MCPL_INSTANCE_NONCE: nonce,
+      MCPL_STATE: env.MCPL_STATE ?? join(logDir, `${stem}-state.json`),
+    }),
+    checkHealth: async (p, nonce) => {
+      const res = await fetch(`http://127.0.0.1:${p}/healthz`, { signal: AbortSignal.timeout(800) });
+      const text = (await res.text()).trim();
+      if (text !== `ok ${nonce}`) return "taken";
+      return res.ok ? "ok" : "wait";
+    },
+  }, logDir, opts);
 }
 
 /** Where a test's server children keep their writable state, as env: OPT_DIR (the asset store, its variants and markers,
@@ -396,9 +455,9 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
 export const ERROR_SEED =
   "window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); addEventListener('unhandledrejection', (e) => __errs.push('rejection: ' + (e.reason?.message ?? e.reason)));";
 
-const seededCdps = new WeakSet<Cdp>();
+const addedScripts = new WeakMap<Cdp, Set<string>>();
 
-/** Register `ERROR_SEED` (once per `cdp`, plus any extra `init` script), navigate to `url`, wait via `tryUntil`
+/** Register `ERROR_SEED` and any extra `init` script (each once per `(cdp, source)`), navigate to `url`, wait via `tryUntil`
  *  for `document.querySelectorAll('.sec').length >= 4`, and optionally pass clicks through `#splash`. Returns the section count. */
 export async function bootClientPage(
   cdp: Cdp,
@@ -406,11 +465,14 @@ export async function bootClientPage(
   url: string,
   { splashBypass = true, ms = 80_000, init, seed = ERROR_SEED }: { splashBypass?: boolean; ms?: number; init?: string; seed?: string | false } = {},
 ): Promise<number> {
-  if (seed && !seededCdps.has(cdp)) {
-    seededCdps.add(cdp);
-    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: seed });
+  let seen = addedScripts.get(cdp);
+  if (!seen) addedScripts.set(cdp, (seen = new Set()));
+  for (const source of [seed || null, init || null]) {
+    if (source && !seen.has(source)) {
+      await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source });
+      seen.add(source);
+    }
   }
-  if (init) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: init });
   await cdp.send("Page.navigate", { url });
   const count = async () => (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0;
   const secs = (await tryUntil("the client's sections", async () => { const n = await count(); return n >= 4 ? n : null; }, { ms, step: 250 })) ?? (await count());
