@@ -490,6 +490,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | predict-pending | main | `test/client/predict-pending-test.ts` | bun | 0.5 s | 180 s |
 | eidomodel | main | `test/protocol/eidomodel-check.ts` | bun | 0.7 s | 180 s |
 | colour-picker-dom | main | `test/client/colour-picker-test.ts` | bun | ? | 300 s |
+| vrmic-exec | main | `test/client/vrmic-exec-test.mjs` | bun | 0.5 s | 180 s |
 | alias | main | `test/mcpl/alias-test.ts` | bun | 0.4 s | 180 s |
 | tool-replies | main | `test/mcpl/tool-replies-test.ts` | bun | ? | 300 s |
 | agent-mesh-collision | main | `test/mcpl/agent-mesh-collision-test.ts` | bun | 92 s | 460 s |
@@ -721,7 +722,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | sky-banded-bake | browser | `test/client/sky-banded-bake-test.mjs` | Chromium | 3 s | 180 s |
 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 48 s | 240 s |
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
-| vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
 | xr-lifecycle | browser | `test/client/xr-lifecycle-probe.mjs` | Chromium | 28 s | 180 s |
 | xr-quad-softswap | browser | `test/client/xr-quad-softswap-probe.mjs` | Chromium | 22 s | 180 s |

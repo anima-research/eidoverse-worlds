@@ -181,14 +181,18 @@ check('session end restores the desktop clock', isRestored(afterExit), JSON.stri
 
 if (FULL) {
   // ── 3. re-entry: the second session owns the clock, and its exit restores it ──
+  await ev(() => { window.__probe.preReenterRaf = window.requestAnimationFrame; });
   await clickVisor();
   await pg.waitForFunction(() => window.__probe.grants > 1, null, { timeout: 30000 }).catch(() => {});
   const afterReenter = await ev(() => ({
     grants: window.__probe.grants,
     rafIsNative: window.requestAnimationFrame === window.__probe.nativeRAF,
+    rafChanged: window.requestAnimationFrame !== window.__probe.preReenterRaf,
   }));
   check('re-entry grants a second session', afterReenter.grants === 2, JSON.stringify(afterReenter));
-  check('…and the second session owns the clock', afterReenter.rafIsNative === false);
+  check('…and the second session owns the clock',
+    afterReenter.rafChanged && afterReenter.rafIsNative === false,
+    JSON.stringify(afterReenter));
   await ev(() => { window.__probe.shim = window.requestAnimationFrame; });   // the SECOND session's shim
   await ev(async () => { await window.__iwerDevice.activeSession?.end(); });
   const afterExit2 = await restoredState();

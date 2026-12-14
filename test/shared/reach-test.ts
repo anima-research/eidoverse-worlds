@@ -190,6 +190,8 @@ console.log("\nrefusals rather than NaN");
   const c = solveTwoBone({ root: [0, 0, 0], target: [1, 0, 0], L1: 1, L2: 1, pole: [1, 0, 0] }) as any;
   check("a pole parallel to the aim still solves (fallback plane)",
     c.ok && c.elbow.every(Number.isFinite));
+  const d = solveTwoBone({ root: [0, 0, 0], target: [1, 0, 0], L1: 1, L2: 1, fwd: [0, 0, 1] }) as any;
+  check("omitted pole with fwd bends behind (-fwd)", d.ok && d.elbow[2] < 0, `elbow=${JSON.stringify(d.elbow)}`);
 }
 
 console.log("\nevery result is finite (fuzz)");

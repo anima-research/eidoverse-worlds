@@ -21,7 +21,7 @@
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
-import { checker } from '../harness/probe-harness.mjs';
+import { suite } from '../gate/suite.ts';
 const realImmediate = globalThis.setImmediate;
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
@@ -68,7 +68,7 @@ mock.module(lib('audio/voicesfu.js'), () => ({ sfuMicWanted: () => sfu.wanted, s
 
 const V = await import('../../client/lib/xr/vrmic.js');
 const { MIC_CHOICE_KEY, MIC_PENDING_KEY, preVrStep, inVrMicPlan, inVrAfterTry, afterExitStep } = await import('../../client/lib/xr/vrmic_policy.js');
-const { check, done } = checker();
+const { check, done } = suite('vrmic-exec');
 const scrims = () => document.querySelectorAll('#vrmic').length;
 const closeCard = () => { dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); };
 const reset = () => { localStorage.clear(); hints.length = 0; toasts.length = 0; perm.state = 'prompt'; perm.delay = 0; };
