@@ -140,20 +140,31 @@ try {
   check('hovering the ↻ chip shows ONLY its tip (the card holds no native title meanwhile)', onChip.cardTitle === null && /^rebuild GPU textures/.test(onChip.tip ?? ''), onChip);
   check('…and both titles come back on leave', !!after.cardTitle && /^rebuild/.test(after.chipTitle ?? ''), after);
   const firstClickPosts = rebuilds.slice();   // the ↻ check below is about the FIRST click (the section below clicks ↻ again)
-  // a REAL mouse click on each chip of a card must not start a placement (the card's own click holds a ghost)
+  // a REAL mouse click on each chip of a card must not start a placement. A placement starts in the card's own click
+  // handler (catalog.js: card.onclick → holdGhost), so the calls that reach it are counted, the handler still running.
+  // Not a ghost read after a pause: the ghost waits for the model's load (4.8 s alone for the first card, 12-14), so a
+  // chip click that DID start one still read "no ghost" at 400 ms.
+  const countPlaceAsks = () => pg.evaluate(() => { globalThis.__placeAsks ??= 0;
+    for (const c of document.querySelectorAll('#sec-build .grid .card')) if (!c.__counted) { const f = c.onclick; c.__counted = true; c.onclick = function (e) { globalThis.__placeAsks++; return f?.call(this, e); }; } });
+  await countPlaceAsks();
+  const placeAsks = () => pg.evaluate(() => { const n = globalThis.__placeAsks; globalThis.__placeAsks = 0; return n; });
   const chipClicks = {};
   for (const sel of ['.opt-rank', '.opt-chip', '.opt-rebuild']) {
     const card = await pg.evaluateHandle((s) => [...document.querySelectorAll('#sec-build .grid .card')].find((c) => c.querySelector(s)), sel);
     const el = await card.asElement()?.$(sel);
     if (!el) { chipClicks[sel] = 'absent'; continue; }
-    await el.click(); await pause('a placement the click started would be up by now (the control below: the card body starts one)', 400);
-    chipClicks[sel] = await pg.evaluate(async () => { const b = await import('./lib/edit/build.js'); const g = b.hasGhost(); b.cancelGhost(); return g; });
+    await el.click();
+    chipClicks[sel] = (await placeAsks()) > 0;
   }
   const focusAfterClick = await pg.evaluate(() => document.activeElement?.className ?? '');
+  // the control: the card body's click reaches the handler, and that handler holds a ghost. The ghost is the real model's
+  // load, whose time is the host's (4.8 s alone, 7.5 s at 6× CPU; over 15 s in a loaded 16-shard gate, 12-14): one deadline
+  // sized for a load, not for a click
   await pg.evaluate(() => document.querySelector('#sec-build .grid .card span').click());
-  const bodyClick = !!(await pw('a click on the card body starts a placement', async () => (await import('./lib/edit/build.js')).hasGhost(), undefined, 15000));
+  const bodyAsks = await placeAsks();
+  const bodyClick = bodyAsks === 1 && !!(await pw('a click on the card body holds a ghost (the model loads first)', async () => (await import('./lib/edit/build.js')).hasGhost(), undefined, 90000));
   await pg.evaluate(async () => (await import('./lib/edit/build.js')).cancelGhost());
-  console.log('   chip clicks → ghost?', JSON.stringify(chipClicks), '| card body → ghost?', bodyClick);
+  console.log('   chip clicks → placement?', JSON.stringify(chipClicks), '| card body → placement asks', bodyAsks, ', ghost?', bodyClick);
   check('a real click on the pill, a LOD/⚠ chip, or ↻ never starts a placement', Object.values(chipClicks).every((v) => v === false), chipClicks);
   check('…while a click on the card itself still does (the control)', bodyClick === true, bodyClick);
   check('a mouse click on ↻ leaves it unfocused (only Tab focuses it)', focusAfterClick !== 'opt-rebuild', focusAfterClick);
@@ -166,6 +177,7 @@ try {
     await pg.evaluate(() => { if (!document.querySelector('#sec-build .grid .card .opt-rebuild')?.offsetParent) document.querySelector('#sec-build-tab').click(); });
     await pw('the Build panel is open again', () => !!document.querySelector('#sec-build .grid .card .opt-rebuild')?.offsetParent);
     await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));   // laid out before the hit test
+    await countPlaceAsks(); await placeAsks();   // cards painted since are counted too
     const el = await card.asElement()?.$(chipSel);
     if (el) {
       // the HIT area, measured the way a pointer finds it: the extent around the drawn chip that still lands on the chip
@@ -191,9 +203,9 @@ try {
         kb[`focused:${key}`] = await pg.evaluate(() => document.activeElement?.classList.contains('opt-rebuild'));
         await pg.keyboard.press(key === ' ' ? 'Space' : key);
         await tryUntil(`${key === ' ' ? 'Space' : key} sends a rebuild`, () => rebuilds.length > n0, { ms: 5000 });
-        await pause('a second rebuild or a placement from the same key would be on its way by now', 300);
+        await pause('a second rebuild from the same key would be on its way by now', 300);
         kb[`posts:${key}`] = rebuilds.length - n0;
-        kb[`ghost:${key}`] = await pg.evaluate(async () => { const b = await import('./lib/edit/build.js'); const g = b.hasGhost(); b.cancelGhost(); return g; });
+        kb[`ghost:${key}`] = (await placeAsks()) > 0;   // a placement asked for, not a ghost loaded (above)
       }
     }
   }

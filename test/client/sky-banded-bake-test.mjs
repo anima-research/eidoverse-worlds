@@ -3,7 +3,8 @@
 // budgeted, between XR frames, cancelled at teardown. Why: owner 09-23, an 89 s one-draw boot bake lost the context.
 // One sky across strips: sky-domes-test's refresh block.
 // Mutations (must go red): strip uvs a texel off; four equal strips; every strip in one frame; xr.enabled not restored
-// after a strip; no tick() at the frame's start (no frame ever rolls, so no strip waits for aging).
+// after a strip; no tick() at the frame's start (no frame ever rolls, so no strip waits for aging); renderBetweenXRFrames
+// draws without its setTimeout (the band lands inside the frame callback).
 //   bun test/client/sky-banded-bake-test.mjs
 import { raw3Page, RAW3_IMPORTMAP } from '../harness/probe-harness.mjs';
 import { suite } from '../gate/suite.ts';
@@ -54,11 +55,14 @@ async function run() {
     out.plain = { n, frames, drawnAt, ...(await differ(B)) }; }
 
   // every frame starts as the render loop starts one: framebudget's tick() first, then, while hog is set, a hog takes the
-  // frame's free grant and overruns it. "Inside a frame callback": set by every rAF callback, cleared by a timer queued
-  // from it (timers run after the frame task).
-  const origRAF = globalThis.requestAnimationFrame; let inRaf = false, hog = false, lastT = -1;
+  // frame's free grant and overruns it. "Inside a frame callback": set by every rAF callback (its microtasks included),
+  // cleared at the start of every timer callback, a task of its own. Not by a timer queued from the frame: after a
+  // main-thread stall over 100 ms Blink runs the next frame's rAF ahead of timers queued before it (rendering-starvation
+  // prevention), so the bake's own timer then ran under the next frame's mark (the loaded-gate red, 12-14).
+  const origRAF = globalThis.requestAnimationFrame, origTimeout = globalThis.setTimeout; let inRaf = false, hog = false, lastT = -1;
   const frameHead = (t) => { if (t === lastT) return; lastT = t; fb.tick(t); if (hog && fb.ask('probe-hog')) fb.spent('probe-hog', 40); };
-  globalThis.requestAnimationFrame = (cb) => origRAF((t) => { frameHead(t); inRaf = true; setTimeout(() => { inRaf = false; }, 0); cb(t); });
+  globalThis.requestAnimationFrame = (cb) => origRAF((t) => { frameHead(t); inRaf = true; cb(t); });
+  globalThis.setTimeout = (fn, ...rest) => origTimeout((...a) => { inRaf = false; return fn(...a); }, ...rest);
   try {
     // budgeted: the hog holds every frame, so each strip waits until aging (framebudget AGE_FRAMES = 8) lets it in
     { const B = mk(); magenta(B); let boundSeen = 0, sampling = true; hog = true;
@@ -77,7 +81,7 @@ async function run() {
       try { n = await bandedBakeRender(rp, scene, cam, C, { cloudPasses: PASSES, passTexelBudget: BUDGET, budget: true }); xrAfter = renderer.xr.enabled; }
       finally { renderer.render = origRender; renderer.xr.enabled = xrWas; }
       out.presenting = { n, xrAfter, calls: calls.length, bad: calls.filter((c) => c.xr || c.inRaf).length, ...(await differ(C)) }; }
-  } finally { globalThis.requestAnimationFrame = origRAF; }
+  } finally { globalThis.requestAnimationFrame = origRAF; globalThis.setTimeout = origTimeout; }
 
   // teardown mid-bake: alive() goes false after 3 strips — the bake stops and says so
   { const D = mk(); let drawn = 0, err = null; const origRender = renderer.render;
