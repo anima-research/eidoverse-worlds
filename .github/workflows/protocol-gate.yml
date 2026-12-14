@@ -7,13 +7,22 @@
 name: protocol-gate
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     # main, plus the protocol PR's own branch: a fork's Actions run on a push to the fork (the receipt for PR #260 comes
     # from there, since a pull_request from a fork may not run upstream without a maintainer's approval)
     branches: [main, protocol-v4]
+  schedule:
+    # Nightly full gate (tier=all, including tier=slow endurance/exhaustive suites) on main.
+    # Both push (main) and nightly schedule runs execute tier=slow and alert the last-merge author via the CI nudger on any red.
+    - cron: '0 9 * * *'
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  # Normal PRs run tier=pr (every core/contract/security/visual check, fast).
+  # push (main), nightly schedule, workflow_dispatch, and PRs labelled `run-slow` run tier=all (including tier=slow).
+  GATE_TIER: ${{ (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'run-slow')) && 'pr' || 'all' }}
 # a newer push to the same branch replaces an older run still going: a receipt is for the exact head, so an older head's
 # run is spent runner time (10-20: the reviewers' fix-commit pushes queued 37 runs and the newest head waited behind them)
 concurrency:
@@ -98,7 +107,7 @@ jobs:
           # socket-path limit: a CI-length path passes on Burrow. Cause unknown; /tmp/g is nearest the known-good setup.
           # Not on Windows: TEMP/TMP pointed elsewhere hung gov-reserved for 300 s with no output (cause unknown).
           if [ "$RUNNER_OS" != "Windows" ]; then mkdir -p /tmp/g; export TMPDIR=/tmp/g; fi
-          bun test/gate/run.ts --shard "${{ matrix.shard }}/${{ matrix.of }}" --receipt "gate-shard-${{ matrix.os }}-${{ matrix.shard }}.json" --scratch-out "$GITHUB_OUTPUT"
+          bun test/gate/run.ts --shard "${{ matrix.shard }}/${{ matrix.of }}" --tier "$GATE_TIER" --receipt "gate-shard-${{ matrix.os }}-${{ matrix.shard }}.json" --scratch-out "$GITHUB_OUTPUT"
       - name: receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -149,7 +158,7 @@ jobs:
           merge-multiple: true
       - name: merge
         shell: bash
-        run: bun test/gate/merge-receipts.ts --of ${{ matrix.of }} --out "gate-receipt-${{ matrix.os }}.json" shard-receipts
+        run: bun test/gate/merge-receipts.ts --of ${{ matrix.of }} --tier "$GATE_TIER" --out "gate-receipt-${{ matrix.os }}.json" shard-receipts
       - name: receipt
         if: always()
         uses: actions/upload-artifact@v4

@@ -10,6 +10,12 @@ import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
 import { beyondGpuNoise, GPU_GONE_EXPR, lostOptional } from "../harness/gpu-noise.ts";
 
+const ROUNDS = (() => {
+  const i = process.argv.indexOf("--rounds");
+  const n = i >= 0 ? Number(process.argv[i + 1]) : 2;
+  if (!Number.isInteger(n) || n < 2) { console.error(`water-cross-check: --rounds takes an integer >= 2 (got ${process.argv[i + 1]})`); process.exit(2); }
+  return n;
+})();
 const WORLD = "water-cross";
 const bench = await scratchBench("water-cross", { worlds: [WORLD] });
 const { cdp, evalJson, BASE } = bench;
@@ -97,7 +103,7 @@ try {
     return r;
   };
   const rounds: any[][] = [];
-  for (let i = 0; i < 3; i++) rounds.push([await phase(`band-${i + 1}`, 0.5), await phase(`under-${i + 1}`, -1.5), await phase(`above-${i + 1}`, 3)]);
+  for (let i = 0; i < ROUNDS; i++) rounds.push([await phase(`band-${i + 1}`, 0.5), await phase(`under-${i + 1}`, -1.5), await phase(`above-${i + 1}`, 3)]);
   const later = rounds.slice(1).flat(), sum = (rs: any[], k?: string) => rs.reduce((t, r) => t + (k ? r.by[k] : r.made), 0);
   const band = later.filter((r) => r.name.startsWith("band")), under = later.filter((r) => r.name.startsWith("under"));
   // the sky's fog still reaches above the water: a dense red fog (held there: the sky rewrites it every frame), looking 45° down from 3 m, paints the view red
@@ -132,7 +138,7 @@ try {
   check("WP1 the band alone (level..level+1, the sheet's underside): no new pipeline after the first crossing", sum(band) === 0 && sum(band, "sheet") === 0, JSON.stringify(band.map((r) => [r.name, r.made, r.by])));
   check("WP2 the fog: under the level after the first crossing, nothing but the sheet and the background asks for a pipeline (and they don't either, WP1/WP3)", sum(under, "other") === 0, JSON.stringify(under.map((r) => [r.name, r.by])));
   check("WP3 the background: under the level after the first crossing, the far-water background makes no new pipeline", sum(under, "background") === 0, JSON.stringify(under.map((r) => [r.name, r.by])));
-  check("WP4 after the first crossing, the backend links or makes nothing at all: rounds 2 and 3 cost 0", sum(later) === 0, JSON.stringify(later.map((r) => [r.name, r.made])));
+  check(`WP4 after the first crossing, the backend links or makes nothing at all: round${ROUNDS > 2 ? `s 2..${ROUNDS} cost` : " 2 costs"} 0`, sum(later) === 0, JSON.stringify(later.map((r) => [r.name, r.made])));
   const wp5ev = { backend: setup.backend, settled: !!shotSettled, centre, adapter, red: { pts: redPts, mean: redMean }, ref: { pts: refPts, mean: refMean, settled: !!refSettled } };
   const wp5 = wp5Verdict({ fb: typeof adapter === "object" && adapter ? (adapter as any).fb : null, settled: !!shotSettled, centre, ref: { pts: refPts, mean: refMean, settled: !!refSettled } });
   check(wp5 === "n/a" ? "WP5 N/A: fog colour isn't observable here (a fallback adapter renders the reference itself near-black); this row is not a water-correct pass"

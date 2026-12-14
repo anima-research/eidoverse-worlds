@@ -424,7 +424,7 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     runs: Object.fromEntries(Object.entries(runs).map(([k, r]) => [k, refused(r) ? "refused" : r])), control: control?.status === 0 ? "clean" : control,
     ...(m.status === 0 ? {} : { manifest: ev(m) }) };
   check("PG31 --manifest prints one row per discovered suite, in run order, with no # column and no totals line; duplicate discovered suite names, unknown // gate: keys, invalid lane/timeout values, and a browser launcher without lane=browser are all refused loudly",
-    m.status === 0 && got.header === "| suite | lane | file | needs | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
+    m.status === 0 && got.header === "| suite | lane | tier | file | needs | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
       && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got);
   const gotNM = Object.fromEntries(Object.entries(nearMiss).map(([k, r]) => [k, refused(r) ? "refused" : r]));
   check("PG31b near-miss and misplaced gate comments across the whole file (case mismatch, missing colon, block comment, and // gate: below line 20) are all refused loudly",
@@ -731,6 +731,40 @@ await new Promise(() => {});
     check("PG51 ownChild reaps owned children on SIGINT (130), SIGTERM (143) and SIGHUP (129), running beforeSignalExit hooks before exit",
       okAll, results);
   }
+}
+
+{ // PG52: orthogonal // gate: tier=slow and also-slow=<suffix>:"<args>" parsing, invalid/duplicate tier= refusal, and --manifest tier column
+  const { parseGateHeader, discoverSuites, tierOf, suitesForTier } = await import("../gate/suites.ts");
+  const hDef = parseGateHeader("// gate: lane=browser\n", "a-test.ts");
+  const hSlow = parseGateHeader("// gate: lane=browser tier=slow\n", "b-test.ts");
+  const hAlsoSlow = parseGateHeader('// gate: lane=browser also-slow=b:"--group b"\n', "c-test.ts");
+  const hBad = parseGateHeader("// gate: tier=fast\n", "d-test.ts");
+  const hDup = parseGateHeader("// gate: tier=slow tier=slow\n", "e-test.ts");
+  const hBadAlso = parseGateHeader("// gate: also-slow=bad\n", "f-test.ts");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg52-"));
+  let disc: ReturnType<typeof discoverSuites> | null = null;
+  try {
+    fs.mkdirSync(path.join(tmp, "test", "x"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "test", "x", "base-test.ts"), '// gate: also-slow=tail:"--tail"\nconsole.log(1);\n');
+    fs.writeFileSync(path.join(tmp, "test", "x", "whole-test.ts"), '// gate: tier=slow also=extra:"--x"\nconsole.log(2);\n');
+    disc = discoverSuites(tmp);
+  } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* tmp */ } }
+  const byName = new Map((disc?.suites ?? []).map((s) => [s.name, s.tier]));
+  const runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
+  const m = spawnSync(process.execPath, [runTs, "--manifest"], { encoding: "utf8", env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+  const slowRows = (m.stdout ?? "").split("\n").filter((l) => / \| slow \| /.test(l));
+  const prNames = suitesForTier("pr"), slowNames = suitesForTier("slow"), allNames = suitesForTier("all");
+  check("PG52 orthogonal // gate: tier=slow and also-slow= parse cleanly, refuse invalid/duplicate tier=, propagate tier to discovered suites, and surface tier in --manifest",
+    hDef.tier === "pr" && hDef.problems.length === 0
+      && hSlow.tier === "slow" && hSlow.problems.length === 0
+      && hAlsoSlow.tier === "pr" && hAlsoSlow.also.length === 1 && hAlsoSlow.also[0].tier === "slow" && hAlsoSlow.problems.length === 0
+      && hBad.problems.some((p) => /invalid \/\/ gate: tier="fast"/.test(p))
+      && hDup.problems.some((p) => /duplicate \/\/ gate: key "tier"/.test(p))
+      && hBadAlso.problems.some((p) => /invalid \/\/ gate: also-slow=bad/.test(p))
+      && disc?.problems.length === 0 && byName.get("base") === "pr" && byName.get("base-tail") === "slow" && byName.get("whole") === "slow" && byName.get("whole-extra") === "slow"
+      && slowNames.length >= 3 && slowNames.every((n) => tierOf(n) === "slow") && prNames.every((n) => tierOf(n) === "pr") && prNames.length + slowNames.length === allNames.length
+      && m.status === 0 && slowRows.length === slowNames.length,
+    { hDef, hSlow, hAlsoSlow, hBad, hDup, hBadAlso, byName: Object.fromEntries(byName), slowNames, slowRows: slowRows.length });
 }
 
 done();

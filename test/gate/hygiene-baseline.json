@@ -159,9 +159,6 @@
  "test/protocol/physics-volume-check.ts": {
   "own-ok": 1
  },
- "test/protocol/refusedjoin-check.ts": {
-  "bare-wait": 8
- },
  "test/protocol/reset-race-check.ts": {
   "own-ok": 1
  },
