@@ -1,3 +1,4 @@
+// gate: timeout=650
 // bun test/mcpl/places-test.ts — named places: walking to them, knowing you are in
 // them, and naming new ones after a building exists.
 //

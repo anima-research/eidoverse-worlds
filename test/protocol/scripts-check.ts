@@ -1,3 +1,4 @@
+// gate: timeout=240
 // test/protocol/scripts-check.ts — scripts (research 41; the lab's 46 B-cases, ported from its toy language to real
 // JavaScript in the QuickJS sandbox), through the real authority, plus `use` → script and a timer through a real server.
 //   bun test/protocol/scripts-check.ts                 every case (the server cases start a scratch sequencer)

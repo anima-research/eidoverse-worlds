@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 // sky-engine-contract-test — the asset library's real sky engine (eidoverse/sky_worlds.js's makeSky over sky_system.js,
 // evaluated in Bun with a renderer that only records) beside the fake the sky suites use (test/stubs/sky-engine-fake.mjs).
 // Every row asks both engines the same thing, so the fake can't drift from the engine the client runs: sky.js's bake lock,
@@ -79,7 +80,7 @@ async function observe(api, r) {
 }
 
 const DIR = process.env.EIDOVERSE_DIR;
-if (!DIR) S.na('the real engine and the fake agree', 'EIDOVERSE_DIR is not set (the gate sets it: READS_LIBRARY)');
+if (!DIR) S.na('the real engine and the fake agree', 'EIDOVERSE_DIR is not set (the gate sets it: // gate: needs=EIDOVERSE_DIR)');
 else if (!existsSync(`${DIR}/eidoverse/sky_worlds.js`)) check('EIDOVERSE_DIR holds eidoverse/sky_worlds.js', false, DIR);
 else {
   const rReal = recorder(), apiReal = await realSky(rReal, DIR);

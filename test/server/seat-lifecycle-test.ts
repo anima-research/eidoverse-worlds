@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 /**
  * seat-lifecycle-test — #101's load-bearing integration matrix: a REAL
  * scratch sequencer and a REAL WorldAgent, no injected math anywhere.

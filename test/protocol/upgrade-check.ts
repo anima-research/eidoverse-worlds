@@ -1,3 +1,4 @@
+// gate: timeout=350
 // test/protocol/upgrade-check.ts — opening an old-format world: the verified backup, the structured refusal, the operator's upgrade.
 // Design: docs/operator/TRANSLATING-OLD-WORLDS.md ("Upgrading from the browser", "Backups").
 //   UB1  an in-place `translate` first copies the whole old world dir to BACKUPS_DIR/<world>-<UTC stamp>/ with SHA256SUMS, every hash verified; the output names it

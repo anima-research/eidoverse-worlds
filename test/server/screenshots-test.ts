@@ -1,3 +1,4 @@
+// gate: runner=bun-test
 // the broker speaks `capture` here, and an agent is a body with an agent's enrolment (tokenVerified), never a declaration
 import { test, expect } from "bun:test";
 import { createScreenshotBroker, captureCapability, pngFromDataURL } from "../../server/screenshots.ts";

@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/library-badge-probe.mjs — World › Build library cards show each model's optimization status
 // (catalog.js optBadge over /library-models `opt`): refused/deferred/stale → ⚠ chip; a built LOD → 'LOD' chip; the
 // chip's hover (title) lists every pass with its reason (a card with no chip, e.g. all passes pending, has no such list). Searches broadly so the page renders the server's real catalog, then

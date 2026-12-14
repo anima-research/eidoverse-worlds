@@ -1,3 +1,4 @@
+// gate: lane=browser timeout=985
 // test/protocol/shiplist-probe.ts — the ship list's group A in a real browser (one headless Chromium against a scratch
 // sequencer, test/harness/harness.ts scratchBench; test:protocol runs it under the house guards, like client-check):
 //   D   a desktop viewer's door: the hint bar offers "E open “Gate”" within reach; E opens it through the authority (one

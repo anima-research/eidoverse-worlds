@@ -2,7 +2,7 @@
  * Agent reach test — the tool surface, the solve, the attestation, and the
  * events, on a bare WorldAgent with stand-in skeletons. No servers.
  *
- * Run: bun test/mcpl/reach-test.ts
+ * Run: bun test/mcpl/agent-reach-test.ts
  *
  * The wire grammar itself is test/shared/reachwire-test.ts; the geometry is
  * test/client/reachlive-test.ts. What THIS suite owns is the seam between them:

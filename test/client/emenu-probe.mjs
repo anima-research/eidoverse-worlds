@@ -1,3 +1,4 @@
+// gate: lane=browser
 // emenu-probe — the ∃ menu as a File-style waterfall (owner, 10-01), in the REAL client against an owned scratch world
 // (probe-harness), with a real mouse and real timing. Clouds forced OFF before boot (a cloudy sky bakes on the CPU in
 // headless Chromium and has frozen the host). dock-test runs the menu's logic as the real module in happy-dom; this

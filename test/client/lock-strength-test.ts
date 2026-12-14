@@ -1,3 +1,4 @@
+// gate: lane=browser
 // lock-strength-test — the Hierarchy row's padlock word is the strength of the lock the thing holds now.
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/lock-strength-test.ts

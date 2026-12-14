@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/foliage-probe.mjs — Video › foliage (client/lib/vegetation/foliage.js) through the REAL prepareObject.
 // A synthetic canopy: six stacked leaf planes whose texture has solid leaflets, 50% rims and see-through gaps
 // (transparent + map + opacity 1 → qualifies), and a glass pane (transparent, no map, opacity 0.4 → must not).

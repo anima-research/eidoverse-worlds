@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/access-check.ts — WHO MAY COME IN, decided by the world (upstream #258/#259, ported to this protocol
 // 2026-10-17: shared/protocol/access.js + server/access.ts), against a real sequencer. Scratch port, scratch WORLDS_DIR, its
 // own tokens.json; never 8968/8970. usage: bun test/protocol/access-check.ts

@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/xr-headset-entry-probe.mjs — the Windows Chrome headset entry's wiring, in one emulated session through the
 // real visor and the real enterVR (IWER, headless). The timing is xr-headset-entry-test.mjs's, on a fake clock; the whole
 // matrix (a slow start, a re-entry, no frames, a hidden start, the Quest control) is test/labs/xr-headset-entry.lab.mjs.

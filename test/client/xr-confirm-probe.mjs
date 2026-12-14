@@ -1,3 +1,4 @@
+// gate: lane=browser
 // xr-confirm-probe — a question asked in a headset is answered in the headset: the wiring, in the gate. The client's yes/no
 // asks went to the browser's confirm() (speech-to-text consent, log out, closing the door) or to the DOM centre card, neither
 // of which an immersive session draws. Real client + IWER; the answers go through domQuadsPick, the same laser path the

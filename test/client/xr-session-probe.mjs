@@ -1,3 +1,4 @@
+// gate: lane=browser
 // xr-session-probe — one IWER session in the real client (?xr=1, the real visor), carrying what four probes each booted
 // a Chrome for (ungated step 6, 12-06): render errors, the ring's glyphs, a dropdown inside a quad, and a panel press,
 // drag and release. Empty world, clouds off (headless draws on the CPU).

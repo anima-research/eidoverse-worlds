@@ -90,7 +90,7 @@ original old log), with `WORLDS_DIR` filled in and a placeholder for the report 
 An operator, or the world's recognised old owner, who arrives is told in plain words that the world
 needs a one-time conversion by whoever runs the server and that nothing is lost (`visitorText`; the browser keeps that
 sentence on its splash, suite `refusedjoin`). The sweep
-(`test/protocol/sweep.ts`, in `test:protocol`) translates every old world log it can find and requires zero divergences.
+(`test/protocol/sweep-check.ts`, in `test:protocol`) translates every old world log it can find and requires zero divergences.
 
 **This directory is temporary.** It stays only until the live Commons has been cut over to v4 (decided 2026-10-06); a
 follow-up change, about a month after that cutover, deletes this directory, the sweep's v1 half and the v1 fixtures in

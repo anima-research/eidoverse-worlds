@@ -1,3 +1,4 @@
+// gate: lane=browser timeout=475 variants=a:"--group a",b:"--group b"
 // test/protocol/multi-move-probe.ts — the group drag of several selected things (client/lib/edit/multi-move.js, build.js,
 // gizmo.js) in a real browser, on build-probe's bench (build-bench.ts). Run as two suites, `--group a` and `--group b`,
 // each on its own bench, so each fits its time budget; the planar grab's geometry is multi-move-test.ts's.

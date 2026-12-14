@@ -1,7 +1,8 @@
-// test/protocol/sweep.ts — the translators against real logs, and the pins the core relies on.
-//   bun test/protocol/sweep.ts                  # every distinct log.jsonl under test/fixtures/v1-worlds and spec/fixtures (the repo's own),
+// gate: tail=4
+// test/protocol/sweep-check.ts — the translators against real logs, and the pins the core relies on.
+//   bun test/protocol/sweep-check.ts            # every distinct log.jsonl under test/fixtures/v1-worlds and spec/fixtures (the repo's own),
 //                                               # five directories deep at most (walk's depth)
-//   PROTOCOL_WORLDS=<dir>[:<dir>…] (`;` on Windows) bun test/protocol/sweep.ts
+//   PROTOCOL_WORLDS=<dir>[:<dir>…] (`;` on Windows) bun test/protocol/sweep-check.ts
 // Required, for every distinct world log found:
 //   - translate-v1: 0 divergences (the fold agrees with the projection of the engine's own fold after EVERY
 //     entry — the translator checks this itself);

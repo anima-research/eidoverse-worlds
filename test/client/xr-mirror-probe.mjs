@@ -1,3 +1,4 @@
+// gate: lane=browser
 // xr-mirror-probe — Settings › VR › desktop view draws the scene onto the canvas at the CANVAS's size while presenting.
 // The bug (xrmirror.js header): three's XRManager gives the renderer's CanvasTarget the XR layer's size for the whole
 // session, so every canvas pass drew through an intermediate target the size of both eyes. IWER sizes its layer from

@@ -1,9 +1,10 @@
+// gate: lane=browser
 // colour-picker-bench — the Inspector's colour field is a picker made of solid cells (R 10-12: "shouldn't a color field
 // be a color picker?"). The native <input type=color> it replaces opened nothing in a headset: the XR quads draw the DOM
 // to a texture and fire synthetic clicks, which never open the browser's dialog. Cells are what a quad can draw and click.
 // The widget's rows are test/client/colour-picker-test.ts (happy-dom); this is the page's wiring, end to end.
 //
-//   CHROME=… bun test/client/colour-picker-bench.ts        (EDIT_SHOT=/path.png saves the open picker)
+//   CHROME=… bun test/client/colour-picker-probe.ts        (EDIT_SHOT=/path.png saves the open picker)
 
 import { scratchBench, bootClientPage, mkCheck, sleep } from '../harness/harness.ts';
 import { pagedEval } from '../harness/idalias.ts';

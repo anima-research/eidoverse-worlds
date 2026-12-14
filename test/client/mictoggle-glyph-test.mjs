@@ -1,3 +1,4 @@
+// gate: tail=3
 // mictoggle.js: the HUD glyph is gold on the gate's own decision (micstate.js micGateInfo), never a level of its own.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/mictoggle-glyph-test.mjs
 import { GlobalRegistrator } from "@happy-dom/global-registrator";

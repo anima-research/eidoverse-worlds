@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 // bun test/client/body-runtime-test.ts — a body that brings its own runtime (§24 avatar defs: `runtime`): the def contract
 // (shared/avatardefs.js), the frame order the avatar runs it in (client/lib/avatar/bodyruntime_core.js), that the built-in
 // claude_robot runtime exports what that order calls, and (EIDOVERSE_DIR set) the library's body hashes and CC BY metadata.

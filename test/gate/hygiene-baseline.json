@@ -11,7 +11,7 @@
  "test/client/collider-test.ts": {
   "own-ok": 1
  },
- "test/client/colour-picker-bench.ts": {
+ "test/client/colour-picker-probe.ts": {
   "bare-wait": 1
  },
  "test/client/confirmcenter-test.ts": {
@@ -234,7 +234,7 @@
  "test/shared/shape-render-test.ts": {
   "own-ok": 1
  },
- "test/shared/shove-test.ts": {
+ "test/shared/shove-walker-test.ts": {
   "own-ok": 1
  },
  "test/shared/sockets-test.ts": {

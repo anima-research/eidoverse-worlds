@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/xr-quad-softswap-probe.mjs — THE VR PANELS' SOFT SWAP, IN THE REAL CLIENT.
 //
 // domquad.js (the default VR panels) used to build an HTMLMesh per frame at EVERY entry — each one

@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/xr-quad-colour-probe.mjs [--shots <dir>] — WHAT THE VR PANELS ACTUALLY PAINT (R's headset pass, 09-30:
 // "little black squares like checkboxes" in World › Sky, "all colours washed out", "Style colour hexes don't render").
 // The real client, ?xr=1, IWER session, the real domquad staging (its #xr-stage CSS) and the real vendored HTMLMesh.

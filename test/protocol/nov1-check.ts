@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/nov1-check.ts — the branch runs the current protocol only (R 2026-10-06: "There should be no more v1 anywhere"). Every
 // runtime file a client, an agent or the server runs (client/, mcpl/, server/, shared/), and the long-running bots that
 // join worlds (DEPLOYED), is scanned; it fails on:

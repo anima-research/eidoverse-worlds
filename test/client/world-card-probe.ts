@@ -1,3 +1,4 @@
+// gate: lane=browser
 // world-card-probe — Create ▸ Environment and the Hierarchy's environment rows open the world's card for that component
 // (333-cm bug a5), and both scroll its header into view (a5 and G2-067 below).
 // A real browser against an owned world.

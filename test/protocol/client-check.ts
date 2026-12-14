@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/client-check.ts — the editor's log-folding client in a real browser: build mode in a world sends requests, folds the log and
 // waits for the authority. One headless Chromium against a scratch sequencer (test/harness/harness.ts scratchBench: scratch port,
 // scratch WORLDS_DIR, its own profile; never 8968/8970). test:protocol's `client` suite runs it under a host's flock + perf

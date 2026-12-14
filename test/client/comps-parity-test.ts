@@ -1,3 +1,4 @@
+// gate: lane=browser
 // comps-parity-test — the Hierarchy row and the Inspector read ONE record (C7c: the S1-1 two-cache frame).
 //
 //   SKIP_OPT_SWEEP=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/comps-parity-test.ts

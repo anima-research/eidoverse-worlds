@@ -1,3 +1,4 @@
+// gate: lane=browser
 // xr-pointer-probe — the VR pointer pass (owner, 10-02, after comparing with Resonite): the "pointer visibility" setting,
 // the ray's low-pass, stickiness on panel controls and nameplates, grip-alone panel grab (never on a control), and the
 // surface dot. The real client presenting under IWER; the emulated CONTROLLERS are posed and their buttons pressed, and

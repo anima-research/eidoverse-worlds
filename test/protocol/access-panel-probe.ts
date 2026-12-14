@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/access-panel-probe.ts — World Settings › Who may come in › Listed here, in headless Chromium against a scratch
 // sequencer (test/harness/harness.ts scratchBench). The panel reads @world's roles:* from the page's own fold and edits them with
 // ordinary requests; the authority judges, and its refusal is shown in words (R 10-27; docs/decisions/WORLD-ACCESS.md § UX).

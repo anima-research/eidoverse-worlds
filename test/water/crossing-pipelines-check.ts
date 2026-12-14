@@ -1,3 +1,4 @@
+// gate: lane=browser timeout=450
 // Crossing the world's water level costs no new render pipelines after the first time (#306), in a real browser.
 //   bun test/water/crossing-pipelines-check.ts   (its own scratch server and world; WebGL, the backend headless CI has)
 // A lake is built (this repo's height law, as level-dive-check); the camera is pinned above it, in the level..level+1

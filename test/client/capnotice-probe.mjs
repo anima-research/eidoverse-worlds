@@ -1,3 +1,4 @@
+// gate: lane=browser
 // capnotice-probe — the status strip (statuschips.js) in the real client: the visit's notices are small CHIPS on the
 // ∃'s status line, past the mic/ear glyphs, not a card over the world. A graphics-reset chip is seeded the way a real
 // recovery leaves it (sessionStorage, read once by the next boot); the governor's quality-reduced chip is posted as the

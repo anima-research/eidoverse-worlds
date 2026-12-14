@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/party-probe.ts — the editor's party blockers (review 2026-10-07 edit surface vs platforms, B1–B5 and
 // the SHOULD list; audit 10-07 human side) in one headless Chromium against a scratch sequencer, driven with real mouse
 // and keyboard events (CDP Input) for what each row checks; setup (select, builder mode) goes through the modules, and so do

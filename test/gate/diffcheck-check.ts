@@ -1,8 +1,9 @@
+// gate: lane=core
 // Clean diff (review #260, Antra's rereview at 22494b2c, blocker 3): `git diff --check <base>` over this branch's whole range
 // reports no trailing whitespace and no blank line at end of file. Two files keep their whitespace on purpose and are excluded
 // by .gitattributes (`-whitespace`), and only those two (D3): a conformance vector that tests readers against CRLF and blank
 // lines, and a patch whose context lines end in spaces. Main's own older files outside the range are not this check's business.
-//   bun test/gate/diffcheck.ts            (base: $DIFFCHECK_BASE, else the newest merge-base with origin/anima/upstream main)
+//   bun test/gate/diffcheck-check.ts      (base: $DIFFCHECK_BASE, else the newest merge-base with origin/anima/upstream main)
 import fs from "node:fs"; import path from "node:path"; import os from "node:os"; import { spawnSync } from "node:child_process";
 import { suite } from "./suite.ts";
 import { newestBase } from "../harness/pinhistory.ts";

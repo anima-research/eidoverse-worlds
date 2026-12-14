@@ -1,3 +1,4 @@
+// gate: lane=browser
 // clone-discard — a model object the client lets go of takes what three made for it per OBJECT with it, in a real headless
 // browser on the client's own loader (assets.js loadGLB) and renderer (WebGL 2):
 //   CD1 the control: N clones loadGLB made and that are simply dropped leave their RenderObjects behind: dispose listeners

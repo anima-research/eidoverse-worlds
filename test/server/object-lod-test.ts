@@ -1,3 +1,4 @@
+// gate: timeout=275
 // The geometry LOD for placeable objects (server/optimize.ts --lod,
 // store-variants.ts), run headless — v1 of the contract (#142, #156):
 // OBJECTS ONLY, BODIES FAIL CLOSED, STATIC GEOMETRY ONLY, and the recipe is a

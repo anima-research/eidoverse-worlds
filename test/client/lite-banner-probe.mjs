@@ -1,3 +1,4 @@
+// gate: lane=browser
 // lite-banner-probe — on a PHONE a died boot demotes to lite and says so in a pinned card (under the gesture
 // row, above the chat: its one button is `got it`) and the ∃ in the top bar enters the 3D world; someone who asked for lite gets
 // the card too (a way back, never "type ?lite=0"); a DESKTOP whose boot died is not demoted the first time (a second death in a row is), and gets

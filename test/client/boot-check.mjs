@@ -1,3 +1,4 @@
+// gate: lane=browser
 // boot-check: does the served client BOOT, and FINISH booting? The node-side suite can't see a syntax error that
 // kills the browser at module load; this is the client's "what does it print when broken" instrument.
 // TERMINAL BOOT, not panel existence: finishBoot ran for 'ready' (not the 45 s ceiling, not skip), the splash is gone,

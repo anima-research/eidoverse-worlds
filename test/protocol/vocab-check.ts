@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/vocab-check.ts — one vocabulary for a thing's record, everywhere (R 2026-10-14: "we should be completely on
 // a new and streamlined protocol system"). The view (shared/protocol/view.js) says a thing in the protocol's own names:
 // its components flat (model, transform, sockets, label, light, …) plus the derived pos/q/yaw/scale/scale3/parent. Until

@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/xr-lifecycle-probe.mjs: THE SHIPPING DELEGATION, IN A BROWSER. The LINE IN xr.js THAT CALLS the seam modules
 // can only be bound in the real client (no bun suite can import xr.js): IWER installs a synthetic XRDevice before boot,
 // the probe CLICKS THE REAL VISOR, and the real enterVR runs. These mutations must turn it red:

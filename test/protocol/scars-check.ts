@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/scars-check.ts — the engine-scars and consent-gaps fix pass (two reviews of
 // 2026-10-17; R 10-17 02:45 "I like all of these rulings"). Every row was red first.
 //   bun test/protocol/scars-check.ts                 every row

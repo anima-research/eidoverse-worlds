@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/gate/hygiene-check.ts — patterns that broke the gate one site at a time, refused as a class.
 //
 // Each rule names a shape that failed somewhere real (CI on Windows or a slow runner, 10-19..22). The checked tree is the

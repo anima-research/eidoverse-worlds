@@ -1,3 +1,4 @@
+// gate: lane=browser timeout=750
 // test/protocol/refusedjoin-check.ts — a join the server refuses (close 4005) is SHOWN in the browser, in the server's words.
 // The way it was lost: the inline boot script's early socket caught the refusal, and connect() threw that socket away
 // (and with it the refusal) and dialled again, so the page showed an empty world and no message. Now connect() reads the

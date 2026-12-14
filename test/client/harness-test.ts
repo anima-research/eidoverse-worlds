@@ -1,3 +1,4 @@
+// gate: lane=browser
 // Failure paths retain owned server/browser evidence, not just startup errors.
 // bun test/client/harness-test.ts
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';

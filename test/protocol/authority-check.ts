@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/authority-check.ts — slice 2's in-process checks (the server-level ones over a real WebSocket are
 // server-check.ts). usage: bun test/protocol/authority-check.ts
 //   N   names.js: one encoding for actors, ids and components; the lab's `0abc` / `n0abc` collision is gone

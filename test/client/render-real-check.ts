@@ -1,3 +1,4 @@
+// gate: lane=browser
 // render-real-check — the first-person snapshot and the shadow preference, drawn by the real client in headless Chromium
 // (WebGL 2 off Windows, as water-cross):
 //   SH  Video › shadows off and on: a box's shadow leaves the ground and comes back, and the switch builds no pipeline

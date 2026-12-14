@@ -1,3 +1,4 @@
+// gate: lane=core also=mutants:"--mutants"
 // test/protocol/txn-check.ts: the transaction service and the request capability (docs/decisions/TXN-CAPABILITY.md).
 // Real World, WorldLog, authority, files and REQUEST_MESSAGES; storage faults are injected at node:fs (the calls
 // server/durable.ts makes), and a slow warm() is a gate held in front of the real WorldLog.request.

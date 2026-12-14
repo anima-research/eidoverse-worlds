@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/batch2-probe.ts — batch 2 in a real browser: one headless Chromium against a scratch sequencer (test/harness/harness.ts
 // scratchBench), one stage per visible component, plus the privacy proof for media links. Run it under the house guards
 // (test:protocol's `client-b2` suite does: flock on the headless lock, perf-guard).

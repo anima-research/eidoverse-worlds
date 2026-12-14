@@ -1,3 +1,4 @@
+// gate: timeout=825
 // test/protocol/agentshove-check.ts — body shove for an agent's body: a real mcpl/agent.ts WorldAgent walking (the move
 // tool, walk_to's new name) against a real sequencer running eidosim. Its walk pushes loose things it walks into through the
 // same punt {contact: true} a person's client sends (shared/shove.js decides, the authority admits). Scratch port, scratch

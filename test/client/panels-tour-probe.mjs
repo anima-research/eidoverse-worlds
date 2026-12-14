@@ -1,3 +1,4 @@
+// gate: lane=browser
 // panels-tour-probe — the HUD's tabbed panels at a 390×844 phone (touch), in the REAL client: World and Settings hold their
 // sections as tabs (ui.js makeSection), Debug its text tabs by job (debug.js dbgTabs), Profile its own tabs.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/panels-tour-probe.mjs

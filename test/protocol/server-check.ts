@@ -1,3 +1,4 @@
+// gate: timeout=200
 // test/protocol/server-check.ts — the server: real sequencer processes, real WebSockets, scratch ports and a
 // scratch WORLDS_DIR (never the repo's worlds, never ports 8968/8970). usage: bun test/protocol/server-check.ts
 //   S1  found a world (tools/world.ts), join it: the snapshot says {dialect, v}, the founder is its owner

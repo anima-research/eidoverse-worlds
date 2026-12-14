@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/build-probe.ts — ship-list group B (10-07) in a real browser: one headless Chromium against a scratch
 // sequencer (test/harness/harness.ts scratchBench), run under the house guards like client-check:
 //   code/scripts/eido-probe.sh -C <worktree> -t 400 test/protocol/build-probe.ts      (a host's own guard script, outside this repo; test:protocol's `build-client` runs guarded when the host sets PROTOCOL_HEADLESS_LOCK and PROTOCOL_PERF_GUARD: test/gate/run.ts)

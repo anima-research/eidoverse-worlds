@@ -1,3 +1,4 @@
+// gate: lane=core timeout=210
 // test/protocol/identity-check.ts — who a joiner is, against a real sequencer (security review 2026-10-06). Scratch port,
 // scratch WORLDS_DIR, its own tokens.json and a test aid1 issuer; never 8968/8970. usage: bun test/protocol/identity-check.ts
 //   C1  a credential proven on one join never carries to a second join on the same socket

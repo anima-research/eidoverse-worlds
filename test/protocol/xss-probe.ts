@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/xss-probe.ts — security pass 3 (H1, and H2's client half: P) in a real browser (one headless Chromium against a scratch sequencer,
 // test/harness/harness.ts scratchBench; test:protocol runs it under the house guards, like the other browser suites).
 //

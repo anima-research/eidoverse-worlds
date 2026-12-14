@@ -1,3 +1,4 @@
+// gate: lane=browser
 // logo-probe — the mark (notes: logo r6-E3-concentric + the hand-set small masters) where the client draws it:
 // the splash, the ∃ button, the favicon. Clouds are forced OFF before boot (a cloudy sky bakes on the CPU in
 // headless Chromium and has frozen the host).

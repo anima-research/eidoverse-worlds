@@ -1,3 +1,4 @@
+// gate: lane=core
 // The gate finds and kills a suite's processes on Linux, macOS and Windows (review #260, rereview blocker 2;
 // server/procgroup.ts, under the gate's name test/gate/procgroup.ts).
 // PG1 runs for real on whatever OS this is. PG2 checks the macOS path (ps) agrees with what the OS reports, on any POSIX
@@ -6,9 +7,9 @@
 // table and kill, and the Windows sweep after a root exited. PG13, PG15 and PG18–PG22 are the gate's own habits: a FAIL's
 // evidence kept, leftover files set aside, sibling builds, the output cut, OPTIONAL rows, the preflight. PG23: deploy retries.
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
-// PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
+// PG25–PG26: the gate's environment filter and the record a receipt hashes (review #375).
 // PG30: the at-exit wait through ps: a failed or stalled read is unknown, never "gone" (review #395).
-// PG31: the manifest's shape (no row numbers or totals, run order) and the refusal of a duplicate name, run in a scratch engine.
+// PG31: glob discovery & in-file // gate: tags (--manifest format/order, duplicate names, unknown keys, invalid values, unlabelled browser launcher).
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -322,24 +323,6 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
   check("PG26 the record a receipt hashes holds every verdict line the cut dropped, then the tail (two runs that differ only in a dropped FAIL hash apart), and run.ts hashes that record",
     red.out === other.out && rec(red) !== rec(other) && rec(red).startsWith("FAIL B2 early red\n") && rec(red).endsWith(red.out) && /out: kept\.record\(\)/.test(rs) && /createHash\("sha256"\)\.update\(r\.out\)/.test(rs),
     { dropped: red.dropped, recorded: typeof red.record === "function" }); }
-{ // PG27 (G4-224): --write-manifest rewrites only GATE-MANIFEST's generated block; a doc without one is refused
-  const { spliceGenerated } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
-  const B = "<!-- BEGIN -->", E = "<!-- END -->", doc = `# head\n\n${B}\n| old |\n${E}\ntail\n`;
-  const got = typeof spliceGenerated === "function" ? { fresh: spliceGenerated(doc, B, E, "| new |\n| row |\n"), none: spliceGenerated("# no block\n", B, E, "| new |") } : null;
-  check("PG27 --write-manifest puts --manifest's table between the GENERATED markers and leaves every other byte; a doc with no block is refused, not appended to",
-    !!got && got.fresh === `# head\n\n${B}\n| new |\n| row |\n${E}\ntail\n` && got.none === null && /argv\.includes\("--write-manifest"\)/.test(rs) && /spliceGenerated\(t, BEGIN, END, manifest\(\)\)/.test(rs)
-      && /fs\.writeFileSync\(DOC, next\)/.test(rs), got); }   // …and writes what it spliced (review #375 25)
-{ // PG28 (review #375 14): a CRLF doc (a Windows checkout) gets its generated block in CRLF too: one line ending throughout
-  const { spliceGenerated } = (await import("../gate/suites.ts")) as any;
-  const B = "<!-- BEGIN -->", E = "<!-- END -->", doc = `# head\r\n${B}\r\n| old |\r\n${E}\r\ntail\r\n`, got = spliceGenerated(doc, B, E, "| new |\n| row |\n");
-  check("PG28 --write-manifest on a CRLF doc writes the table in CRLF: no LF-only line in the result",
-    got === `# head\r\n${B}\r\n| new |\r\n| row |\r\n${E}\r\ntail\r\n` && !/(?<!\r)\n/.test(got), JSON.stringify(got)); }
-{ // PG29 (review #375 15): two blocks, or one nested in another, are refused by the writer and the checker alike, not half-handled
-  const { spliceGenerated, generatedBlock } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
-  const B = "<!-- BEGIN -->", E = "<!-- END -->", nested = `${B}\nprose\n${B}\n| a |\n${E}\n`, twice = `${B}\n| a |\n${E}\nprose\n${B}\n| b |\n${E}\n`;
-  const got = { nested: spliceGenerated(nested, B, E, "| x |"), twice: spliceGenerated(twice, B, E, "| x |"), one: typeof generatedBlock === "function" ? generatedBlock(`${B}\n| a |\n${E}\n`, B, E) : "none" };
-  check("PG29 a doc with a second or nested generated block is refused by --write-manifest, and --check-manifest reads the block from the same helper",
-    got.nested === null && got.twice === null && JSON.stringify(got.one) === JSON.stringify({ a: B.length, b: B.length + 7 }) && /at = generatedBlock\(t, BEGIN, END\)/.test(rs), got); }
 { // PG30 (review #395): the at-exit wait through `ps` (macOS, other POSIX; run here as "darwin") is judged by what it counted,
   // never by a clock. A fake `ps` first on PATH counts its own calls: in "counted" it fails twice, then says the member is
   // alive twice, then hands over to the real `ps`, so the wait must read the table at least 5 times and end with the group
@@ -386,43 +369,51 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   }
 }
 
-{ // PG31 (11-30): the manifest has no row numbers or totals, so a new suite changes only its own row (PRs that add suites in
-  // different gaps of the table merge there). Its rows stay in run order (ORDER). Without the numbers nothing else would
-  // catch two PRs that add the same name, so the manifest commands and the preflight refuse a name a list holds twice (#399
-  // review 1-3). The refusals are run, not read: run.ts runs from a scratch copy of the engine whose suites.ts is broken.
-  const { SUITES, ORDER, CORE, BROWSER } = (await import("../gate/suites.ts")) as any, runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
+{ // PG31: glob discovery & in-file // gate: tags. --manifest prints one row per discovered suite in run order (no row numbers
+  // or totals). Duplicate derived suite names, unknown // gate: keys, invalid lane/timeout values, and a browser launcher
+  // missing // gate: lane=browser are all refused loudly by run.ts in a scratch copy of the engine.
+  const { SUITES, ORDER } = (await import("../gate/suites.ts")) as any, runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
   const E = { encoding: "utf8" as const, timeout: 60_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } };
   const m = spawnSync(process.execPath, [runTs, "--manifest"], E);
   const lines = (m.stdout ?? "").trim().split("\n"), names = lines.slice(2).map((l) => l.split(" | ")[0].replace(/^\| /, ""));
   const ENG = path.resolve(path.dirname(runTs), "../.."), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg31-"));
-  // the scratch engine: what run.ts reads at load. If run.ts comes to read more, the clean control run fails and says so
-  // a child's evidence, kept for the FAIL line: the scratch engine is gone by the time anyone reads it (Winifred, #399)
   const ev = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, signal: r.signal, err: String(r.stderr ?? "").trim().slice(-600), out: String(r.stdout ?? "").trim().slice(-400), ...(r.error ? { error: String(r.error) } : {}) });
+  const callTmp = (a: string[]) => spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
+  const combined = (r: ReturnType<typeof spawnSync>) => (r.stdout ?? "") + (r.stderr ?? "");
   let runs: Record<string, any> = {}, control: any = null;
-  try { for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "docs/contributing/GATE-MANIFEST.md", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
-  const suites = path.join(tmp, "test/gate/suites.ts"), doc = path.join(tmp, "docs/contributing/GATE-MANIFEST.md"), clean = fs.readFileSync(suites, "utf8"), docWas = fs.readFileSync(doc, "utf8");
-  const broken = (label: string, edit: (t: string) => string, args: string[][]) => { const t = edit(clean);
-    if (t === clean) return { [label]: { anchor: "the edit for this case matched nothing in suites.ts, so its anchor needs updating" } };
-    fs.writeFileSync(suites, t);
-    return Object.fromEntries(args.map((a) => { fs.writeFileSync(doc, docWas); const r = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
-      return [`${label} ${a.join(" ")}`, { ...ev(r), said: /more than once|more than one suite named/.test((r.stdout ?? "") + (r.stderr ?? "")), docSame: fs.readFileSync(doc, "utf8") === docWas }]; })); };
-  // a main-lane name twice with a DIFFERENT file (review 1): pick any live main-lane suite dynamically (no file-name anchor)
-  const [mainName, mainFile] = SUITES.find(([n]: [string]) => !CORE.includes(n) && !BROWSER.includes(n)) ?? [];
-  const mainRowRe = new RegExp(`^(\\s*\\[${JSON.stringify(mainName)},\\s*${JSON.stringify(mainFile)},\\s*\\d+\\],)`, "m");
-  runs = { ...broken("main", (t) => t.replace(mainRowRe, `$1\n  [${JSON.stringify(mainName)}, "protocol/grab-check.ts", 1],`),
-      [["--manifest"], ["--write-manifest"], ["--check-manifest"], [mainName]]),
-    // a name twice in CORE (review R1.3) or BROWSER, with SUITES itself unique
-    ...broken("core", (t) => t.replace('export const CORE = ["kernel", ', 'export const CORE = ["kernel", "kernel", '), [["--check-manifest"], ["kernel"]]),
-    ...broken("browser", (t) => t.replace('export const BROWSER = ["browser", ', 'export const BROWSER = ["browser", "browser", '), [["--check-manifest"]]) };
-  fs.writeFileSync(suites, clean); fs.writeFileSync(doc, docWas); control = ev(spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), "--check-manifest"], E));
+  try {
+    for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
+    control = ev(callTmp(["--manifest"]));
+    const plant = (files: [string, string][], cases: [string, string[], RegExp][]) => {
+      for (const [rel, body] of files) { const at = path.join(tmp, rel); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, body); }
+      const out = Object.fromEntries(cases.map(([label, a, re]) => { const r = callTmp(a); return [label, { ...ev(r), said: re.test(combined(r)) }]; }));
+      for (const [rel] of files) fs.rmSync(path.join(tmp, rel), { force: true });
+      return out;
+    };
+    const p = (...a: string[]) => a.join("/"), esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const dupA = p("test", "client", "dup-x-test.ts"), dupB = p("test", "shared", "dup-x-test.ts");
+    const badKey = p("test", "shared", "bad-key-test.ts"), badVal = p("test", "shared", "bad-val-test.ts"), sneaky = p("test", "client", "sneaky-browser-test.ts");
+    runs = {
+      ...plant([[dupA, "console.log('a');\n"], [dupB, "console.log('b');\n"]],
+        [["dup --manifest", ["--manifest"], new RegExp(`duplicate suite name "dup-x".*${esc(dupA)}.*${esc(dupB)}`)],
+         ["dup preflight", ["hygiene"], /duplicate suite name "dup-x"/]]),
+      ...plant([[badKey, "// gate: lnae=browser\nconsole.log('x');\n"]],
+        [["bad-key --manifest", ["--manifest"], /bad-key-test\.ts.*unknown \/\/ gate: key "lnae"/],
+         ["bad-key preflight", ["hygiene"], /bad-key-test\.ts.*unknown \/\/ gate: key "lnae"/]]),
+      ...plant([[badVal, "// gate: lane=bogus timeout=abc\nconsole.log('x');\n"]],
+        [["bad-lane --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: lane="bogus"/],
+         ["bad-timeout --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: timeout="abc"/]]),
+      // split the call name so procgroup-check itself does not match BROWSER_MARK
+      ...plant([[sneaky, `${"scratch" + "Bench"}("x");\n`]],
+        [["unlabelled-browser preflight", ["hygiene"], /sneaky-browser launches a Chromium.*not in the BROWSER lane/]]),
+    };
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ } }
-  const refused = (r: any) => r.status === 1 && r.said && r.docSame;
+  const refused = (r: any) => r.status === 1 && r.said;
   const got = { header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")),
-    // a passing child is "refused"; a failing one keeps its exit, signal and output tails
     runs: Object.fromEntries(Object.entries(runs).map(([k, r]) => [k, refused(r) ? "refused" : r])), control: control?.status === 0 ? "clean" : control,
     ...(m.status === 0 ? {} : { manifest: ev(m) }) };
-  check("PG31 --manifest prints one row per suite, in run order, with no # column and no totals line. A name listed twice in SUITES, CORE or BROWSER is refused, even with a different file in each row. All three manifest commands refuse it and write nothing, and so does a gate run",
-    m.status === 0 && got.header === "| suite | lane | file | needs | expected | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
+  check("PG31 --manifest prints one row per discovered suite, in run order, with no # column and no totals line; duplicate discovered suite names, unknown // gate: keys, invalid lane/timeout values, and a browser launcher without lane=browser are all refused loudly",
+    m.status === 0 && got.header === "| suite | lane | file | needs | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
       && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got); }
 
 { // PG41: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold

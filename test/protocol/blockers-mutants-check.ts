@@ -1,10 +1,11 @@
-// test/protocol/blockers-mutants.ts — the RED side of every blocker's row, run (review of PR #260, 2026-10-18: "red mutations").
+// gate: timeout=550 variants=a:"--group a",b:"--group b",c:"--group c",d:"--group d",e:"--group e",f:"--group f"
+// test/protocol/blockers-mutants-check.ts — the RED side of every blocker's row, run (review of PR #260, 2026-10-18: "red mutations").
 // For each of the reviewer's blockers (B1–B10 but B3, whose per-world fence main's #255 removed: 7d3050686), the architecture note's items that have code (M1–M8), review r14's three
 // (M1–M3), the security review's four (H1, H2, M6, L11) and the reach solver's six (R1–R6), ONE mutation of the fix's code — a text find/replace applied to a scratch copy of the tree, the mechanism
 // txn-check --mutants and r10/r11-check MUTANTS use — and the ONE suite whose named row(s) it must turn red. Plus a no-op control
 // that must stay green. Each find text must occur exactly once at HEAD (a fix that moved is a FAIL here, not a silent skip).
 // This suite's output is the PR's red/green table: `id → mutant → row turned red`.
-//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/blockers-mutants.ts            every mutant (the gate runs it in pieces: --group)
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/blockers-mutants-check.ts            every mutant (the gate runs it in pieces: --group)
 //   … --only B4,M5                                                                        a subset (an id with no row is refused)
 //   … --group a                                                                           one of the gate's pieces (GROUPS); --list prints the ids it would run
 // Bounded: each mutant runs only the one suite it names, and there only its named rows (--only: the suite skips the blocks
