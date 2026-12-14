@@ -769,8 +769,9 @@ copy that was updated and is published again keeps its parts' keys.
   first, ten each, from the last 24 h (a row quiet that long starts over),
   one row per asker and class, counted
   (`{from, cls, why, n, first, last}`; `why` the latest cause; guests
-  pooled as one asker, `from: "guests"`), at most 32 rows per body. Only
-  refusals are recorded.
+  pooled as one asker, `from: "guests"`), at most 32 rows per body; past
+  that, a blocked asker's oldest row goes first, so blocked askers never push
+  out the others. Only refusals are recorded.
   What a refusal says and records is rate-limited, never the decision: the
   relay records a refused reach, puppet, grab or drag once per pair and
   class per 15 s. Repeated refusals (5 of a class from 3 or more people in 5

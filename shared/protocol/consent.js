@@ -29,7 +29,8 @@ export const refusalWords = (to, cls) => `${to} isn't taking ${cls} right now`;
  *  target's state, in words they could pass on (PROTOCOL §5). A browser passes its lantern key (`chord`) and is pointed at
  *  its own surfaces; without one (an agent: the server can't know the reader's keyboard) it names the verb. */
 export function refusalFix(cls, chord = "") { const g = GATE_OF[classOf(cls)] === "move" ? "move" : "touch";
-  return `${g === "move" ? "Being moved is each person's own choice here." : "Touch is opt-in here."} Opt in with ${chord ? `Settings ▸ Body, or search '${g}' (${chord})` : `\`consent {${g}: true}\``}.`; }
+  const how = chord ? `Settings ▸ Body, or search '${g}' (${chord})` : `\`consent {${g}: true}\``;
+  return g === "move" ? `Being moved is each person's own choice here. Change yours ${chord ? "in" : "with"} ${how}.` : `Touch is opt-in here. Opt in with ${how}.`; }
 export function pointClass(bodyAt, p) {
   const h = Math.hypot(p[0] - bodyAt[0], p[2] - bodyAt[2]), y = p[1] - bodyAt[1];
   if (h > 0.25 + 0.05 || y < -0.05 || y > 1.85) return null;

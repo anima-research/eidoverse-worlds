@@ -9,12 +9,14 @@ const dist = (...a) => UP.dist(...a);
 const gripPoint = (...a) => UP.gripPoint(...a);
 
 /** The refused tries on a body, for its owner to read (bare `consent`) and never pushed to them: one row per asker (guests
- *  pooled, as coolKey) and class, counted, `why` the latest cause, TRIED_MAX rows per body, read back for TRIED_AGE_MS (PROTOCOL §5). */
+ *  pooled, as coolKey) and class, counted, `why` the latest cause, TRIED_MAX rows per body, read back for TRIED_AGE_MS (PROTOCOL §5).
+ *  Past the cap the oldest row from someone the body blocks goes first, so blocked askers never push out open rows. */
 const TRIED_MAX = 32, TRIED_AGE_MS = 86400000;
 function logTry(w, from, to, cls, now, why) { const P = w.presence, who = coolKey(w, from), L = ((P.tried ??= Object.create(null))[to] ??= []);
   const i = L.findIndex((r) => r.from === who && r.cls === cls), old = i >= 0 ? L.splice(i, 1)[0] : null;
   const r = old && now - old.last < TRIED_AGE_MS ? old : { from: who, cls, n: 0, first: now };   // an aged-out row starts over
-  r.why = why; r.n++; r.last = now; L.push(r); if (L.length > TRIED_MAX) L.shift(); }
+  r.why = why; r.n++; r.last = now; L.push(r);
+  if (L.length > TRIED_MAX) { const shut = C.tableOf(w.presence, to).block, i = L.findIndex((x) => shut.includes(x.from)); L.splice(Math.max(i, 0), 1); } }
 /** at most one note per key per REACH_NOTE_MS: what a refusal says and records is rate-limited, never the decision */
 function noteOnce(P, key, now) { const n = (P.reachNotes ??= {});
   for (const [k, t] of Object.entries(n)) if (now - t >= C.REACH_NOTE_MS) delete n[k];

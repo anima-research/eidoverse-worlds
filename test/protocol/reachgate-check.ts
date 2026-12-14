@@ -32,7 +32,7 @@ fs.mkdirSync(process.env.WORLDS_DIR, { recursive: true });
 const { foundWorld } = await import("../../server/worldlog.ts");
 const { World } = await import("../../server/world.ts");
 const { MESSAGES } = await import("../../server/messages.ts");
-const { REACH_NOTE_MS, refusalWords, refusalFix } = await import("../../shared/protocol/consent.js");
+const { REACH_NOTE_MS, refusalWords, refusalFix, setConsent } = await import("../../shared/protocol/consent.js");
 const relayNo = (to, cls) => `${refusalWords(to, cls)}. ${refusalFix(cls)}`;
 const { ok, done } = suite("reachgate-check", { cap: 500 });
 
@@ -118,7 +118,10 @@ const head0 = w.log.seq;
     "RT3 once she blocks Ike, all his tries (earlier ones too, one row per kind) read in a list of their own; unlisted, back again", { read2, read3 });
   for (let i = 0; i < 40; i++) w.log.noteRefused(`u-cap${i}`, rav.actorId, "shove");
   const kept = w.log.live.presence.tried?.[rav.actorId] ?? [];
-  ok(kept.length === 32 && kept[31].from === "u-cap39" && !kept.some((t) => t.from === ike.actorId), "RT2 …at most 32 rows per body: forty more askers push the oldest out", kept.map((t) => t.from)); }
+  ok(kept.length === 32 && kept[31].from === "u-cap39" && !kept.some((t) => t.from === ike.actorId), "RT2 …at most 32 rows per body: forty more askers push the oldest out", kept.map((t) => t.from));
+  for (let i = 0; i < 40; i++) { setConsent(w.log.live.presence, rav.actorId, { block: `u-shut${i}` }); w.log.noteRefused(`u-shut${i}`, rav.actorId, "shove"); }
+  const after = (w.log.live.presence.tried?.[rav.actorId] ?? []).map((t) => t.from);
+  ok(after.length === 32 && after.every((f) => f.startsWith("u-cap")), "RT2 …and forty askers she blocks push out none of the open rows", after); }
 
 // RG5
 { const out = reachTo(sly, { who: "Sly", point: "chest_front" });
