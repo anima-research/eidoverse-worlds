@@ -78,7 +78,7 @@ export const EFFECT_LIMITS = Object.freeze({
   emitters: 4, amount: 4000, totalAmount: 8000, lifetime: [0.05, 30], preprocess: [0, 30], speedScale: [0.01, 10],
   extent: 64, speed: 50, accel: 100, damping: 100, angle: 20 * Math.PI, angularVelocity: 20 * Math.PI, size: [0.001, 8], random: [0, 10],
   points: 16, curveValue: [0, 16], hue: [-1, 1], params: 16, bindings: 8, frames: 16, animSpeed: 64,
-  drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80, subAmount: 16, subs: 4, inherit: 2, stretch: 16, stretchVelocity: 10,
+  drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80, subAmount: 200, subs: 4, inherit: 2, stretch: 16, stretchVelocity: 10,
 });
 const L = EFFECT_LIMITS;
 
@@ -103,7 +103,7 @@ const SUB_FIELDS = ['emitter', 'on', 'amount'];
 export const COLLISION_MODES = ['rigid', 'hide'];
 /** Unity's simulationSpace (Local | World; Godot's local_coords): where an emitter's particles live once born. */
 export const SPACES = ['local', 'world'];
-export const SUB_ON = ['collision'];
+export const SUB_ON = ['collision', 'birth', 'death'];   // Unity's Sub Emitters types (Godot: at_collision, at_start, at_end)
 export const RENDER_MODES = ['billboard', 'stretched'];
 export const BLENDS = ['add', 'alpha'];
 export const SHAPES = ['point', 'sphere', 'sphere-surface', 'box', 'ring'];

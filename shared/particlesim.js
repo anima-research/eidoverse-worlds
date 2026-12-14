@@ -180,6 +180,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   let alt = 0;
   const rs = () => { let s = alt | 0; if (s === 0) s = 305420679; const k = Math.trunc(s / 127773); s = 16807 * (s - k * 127773) - 2836 * k; if (s < 0) s += 2147483647; alt = s >>> 0; return (alt % 65536) / 65535.0; };
   const INHERIT = V.inherit ?? 0, COL = em.collision ?? null, SUBS = em.sub ?? [];
+  const ON_BIRTH = SUBS.some((x) => x.on === 'birth'), ON_DEATH = SUBS.some((x) => x.on === 'death');
   let subTargets = [], emitAcc = 0, emitSerial = 0, cursor = 0;
   const L = new Float64Array(9), Li = new Float64Array(9), T = [0, 0, 0]; let framed = false;   // the world matrix: linear part, its inverse, translation
   let fk = 1;   // the frame's mean scale (∛|det|): a world-space emitter's lengths, speeds and accelerations scale by it
@@ -237,6 +238,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     const src = b ? b.vel : WORLD ? EV : null;   // inherit's source: emit()'s emitterVelocity, else a world-space emitter's own motion
     if (src && INHERIT) { vx[i] += INHERIT * src[0]; vy[i] += INHERIT * src[1]; vz[i] += INHERIT * src[2]; }
     if (WORLD) { pk[i] = fk; bx[i] = sx; bz[i] = sz; }
+    if (ON_BIRTH) subEmit(i, ox[i], oy[i], oz[i], 'birth');
   }
 
   const A = [0, 0, 0], W = [0, 0, 0], hit = { x: 0, y: 0, z: 0, collider: '', size: 0 }, subAt = [0, 0, 0], subVel = [0, 0, 0];
@@ -263,7 +265,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     if (arrived) onCollision?.(hit);
     if (framed && !WORLD) lin(Li, hit.x - T[0], hit.y - T[1], hit.z - T[2], A); else { A[0] = hit.x; A[1] = hit.y; A[2] = hit.z; }
     const lx = A[0], ly = A[1], lz = A[2];   // the hit in the emitter's frame: on the surface
-    if (COL.mode === 'hide') { active[i] = 0; if (arrived) subEmit(i, lx, ly, lz); return; }
+    if (COL.mode === 'hide') { active[i] = 0; if (arrived) subEmit(i, lx, ly, lz, 'collision'); return; }   // not a death (Unity, Godot)
     // rigid (Godot's response): on the surface, the normal part of the velocity out, friction across it, bounce back
     ox[i] = lx; oy[i] = ly; oz[i] = lz;
     const e = 0.05, n0 = by.heightAt(hit.x - e, hit.z), n1 = by.heightAt(hit.x + e, hit.z), n2 = by.heightAt(hit.x, hit.z - e), n3 = by.heightAt(hit.x, hit.z + e);
@@ -276,12 +278,14 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     if (framed && !WORLD) lin(Li, v[0], v[1], v[2], W); else { W[0] = v[0]; W[1] = v[1]; W[2] = v[2]; }
     vx[i] = W[0]; vy[i] = W[1]; vz[i] = W[2];
     rest[i] = bounce === 0 ? bi : 0;   // no bounce: it stays on the surface, in contact from now on
-    if (arrived) subEmit(i, lx, ly, lz);   // after the response, as Godot: a rigid parent's targets leave with its bounced velocity
+    if (arrived) subEmit(i, lx, ly, lz, 'collision');   // after the response, as Godot: a rigid parent's targets leave with its bounced velocity
   }
-  function subEmit(i, x, y, z) {
+  /** The sub-emitters `on` this event (collision | birth | death: Unity's, Godot's at_collision, at_start, at_end) emit their
+   *  amount into their targets, at (x, y, z) (this sim's coordinates) with the particle's velocity as theirs to inherit. */
+  function subEmit(i, x, y, z, on) {
     if (!SUBS.length) return;
     subAt[0] = x; subAt[1] = y; subAt[2] = z; subVel[0] = vx[i]; subVel[1] = vy[i]; subVel[2] = vz[i];
-    for (const [k, s] of SUBS.entries()) if (s.on === 'collision') subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local' });
+    for (const [k, s] of SUBS.entries()) if (s.on === on) subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local' });
   }
 
   function process(delta) {
@@ -312,11 +316,12 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       if (emitted[i] && active[i]) { restart = false; localDelta = delta; }   // an emitted particle lives its own life, not the cycle's
       let tv = 0;
       if (restart) {
+        if (active[i] && ON_DEATH) subEmit(i, ox[i], oy[i], oz[i], 'death');   // its life is over: the slot is reborn (or rests)
         if (!sim.emitting) { active[i] = 0; continue; }
         if (keep < n && Math.floor((i + 1) * keep / n) === Math.floor(i * keep / n)) { active[i] = 0; continue; }
         spawnOne(i, null, localDelta / S.speedScale);   // its age in this step, on the viewer's clock (a world birth's place on the emitter's way)
       } else if (!active[i]) continue;
-      else if (ptime[i] > plife[i]) { active[i] = 0; tv = 1; }
+      else if (ptime[i] > plife[i]) { active[i] = 0; tv = 1; if (ON_DEATH) subEmit(i, ox[i], oy[i], oz[i], 'death'); }
       else {
         alt = pseed[i];
         ptime[i] += localDelta; c1[i] = ptime[i] / lifetime; tv = ptime[i] / plife[i];
