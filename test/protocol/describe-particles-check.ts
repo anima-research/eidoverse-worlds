@@ -68,7 +68,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the cycle's share is born, not hidden", "shared/particlesim.js", "if (keep < n && Math.floor((i + 1) * keep / n) === Math.floor(i * keep / n)) { active[i] = 0; continue; }", "", ["G9"]],
   ["a sub-emitter's target is driven", "shared/particlesim.js", "sim.setEmitting = (on) => { on = !!on && !sim.driven;", "sim.setEmitting = (on) => { on = !!on;", ["G11", "P13"]],
   ["a rigid parent sub-emits after its bounce", "shared/particlesim.js", "if (arrived) subEmit(i, lx, ly, lz, 'collision');   // after the response", "void 0;   // after the response", ["G11"]],
-  ["reserved names say so", "shared/particle_effects.js", "if (RESERVED_EMITTER[k]) return reservedWhy(`${at}.${k}`, RESERVED_EMITTER[k]);", "", ["P7"]],
+  ["reserved names say so", "shared/particle_effects.js", "if (RESERVED_FIELDS[m]?.[k]) return reservedWhy(`${at}.${m}.${k}`, RESERVED_FIELDS[m][k]);", "", ["P7"]],
   ["instance t0 is held", "shared/protocol/componentspec.js", 'reservedFields: ["t0"],', "", ["P7"]],
   ["an angle param shows degrees", "shared/editschema.js", "...(angleParam(p) ? { deg: true } : {})", "...({})", ["P9"]],
   ["an Essential's former address still reads as it", "shared/particle_effects.js", "...Object.entries(ESSENTIAL_FORMER_ADDRESSES)", "...[]", ["P10"]],
