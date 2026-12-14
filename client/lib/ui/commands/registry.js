@@ -42,6 +42,7 @@ export const COMMANDS = [
   { name: 'reset', aliases: ['erase'], help: 'erase this world back to zero, archived not destroyed (owner)' },
   { name: 'goto', help: '/goto <name> — how far away someone is, and which way' },
   { name: 'clear', help: 'clear your chat log' },
+  { name: 'receipt', help: '/receipt [secs] — a performance receipt for a bug report: fps and frame times, GPU, backend, quality tier; downloads a JSON file' },
   { name: 'flight', help: 'why flight is (or is not) doing that — rig, capability, phase' },
   { name: 'help', help: 'open the help sheet' },
   { name: 'use', aliases: ['pull', 'ring', 'open'], aliasAsAction: true, listed: false,
