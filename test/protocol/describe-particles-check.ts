@@ -86,6 +86,10 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["colliders are in the world", "shared/particlesim.js", "L[7] * z + T[1];", "L[7] * z;", ["G10"]],
   ["hide ends a particle at its hit", "shared/particlesim.js", "if (COL.mode === 'hide') { kill(i);", "if (false) { kill(i);", ["G10"]],
   ["rigid bounces (Godot's response)", "shared/particlesim.js", "v[k] = (v[k] - N[k] * vn) * f - N[k] * vn * bounce;", "v[k] = (v[k] - N[k] * vn) * f;", ["G10"]],
+  ["a side of the water is kept between steps", "shared/particlesim.js", "s = sides[i * NH + ci] ||= A[1] >= ha ? 1 : -1;", "s = A[1] >= ha ? 1 : -1;", ["G13"]],
+  ["a contact lasts while it touches", "shared/particlesim.js", "if (!by) { if (rest[i] && !touching(i, r)) rest[i] = 0; return; }", "if (!by) { rest[i] = 0; return; }", ["G13"]],
+  ["a sub-emitted birth takes its parent's side", "shared/particlesim.js", "if (b?.sides && COL) takeSides(i, b.sides);", "", ["G19"]],
+  ["a birth on the far side is set on the surface", "shared/particlesim.js", "if (s * gap > 0) d += gap;", "", ["G19"]],
   ["an impact is an arrival, not a resting contact", "shared/particlesim.js", "const arrived = rest[i] !== bi;", "const arrived = true;", ["G13"]],
   ["space world is a world-space sim", "shared/particlesim.js", "const WORLD = em.space === 'world';", "const WORLD = false;", ["G14"]],
   ["a world birth trails along the emitter's way", "shared/particlesim.js", "const sx = b ? b.at[0] : WORLD ? T[0] - EV[0] * age : 0", "const sx = b ? b.at[0] : WORLD ? T[0] : 0", ["G14"]],
@@ -370,15 +374,20 @@ const cases: Case[] = [
         const T = sims[1]; return { n: first?.length, at: first?.every((i) => Math.abs(T.pos[i * 3 + 1]) < 1e-3), vx: first?.map((i) => +(T.vel[i * 3] / 2).toFixed(6)), up: first?.every((i) => T.vel[i * 3 + 1] > 0), playing: T.emitting }; };
       return { hide: fire("hide"), rigid: fire("rigid") }; },
     good: (o) => o.hide.n === 3 && o.hide.at && o.hide.vx.every((v: number) => v === 0.5) && !o.hide.up && o.hide.playing === false && o.rigid.n === 3 && o.rigid.up },
-  { id: "G13", what: "an impact fires once (its onCollision and its sub-emitter), at any frame rate: a rigid drop that comes to rest on the floor is one hit over 3 s at 30, 60 and 120 fps, not one a frame", run() {
+  { id: "G13", what: "an impact fires once (its onCollision and its sub-emitter), at any frame rate: a rigid drop that comes to rest on the floor is one hit over 3 s at 30, 60 and 120 fps, not one a frame; on a wave (two-sided water rising and falling) it rides the surface, one hit, never sinking as it rises (its side and contact are kept between steps)", run() {
       const at = (fps: number) => { let hits = 0;
         const es = [em({ spawn: { amount: 1, lifetime: 9 }, velocity: { speed: [0, 0] }, collision: { mode: "rigid" }, sub: [{ emitter: 1, on: "collision", amount: 1 }] }), { ...em({ spawn: { amount: 400, lifetime: 9 } }), driven: true }];
         const sims = [PS.makeSim(es[0], { seed: 1, colliders: [{ name: "floor", heightAt: () => 0 }], onCollision: () => hits++ }), PS.makeSim(es[1], { seed: 2 })];
         PS.linkSubEmitters(es, sims); sims[0].setEmitting(false); sims[0].emit(1, { at: [0, 1, 0] });
         for (let k = 0; k < 3 * fps; k++) { sims[0].step(1 / fps); sims[1].step(1 / fps); }
         return [hits, alive(sims[1]).length]; };
-      return { 30: at(30), 60: at(60), 120: at(120) }; },
-    good: (o) => Object.values(o).every((r: any) => r[0] === 1 && r[1] === 1) },
+      // on water that rises and falls (two-sided): it rides the wave, never sinks through it as it rises, one hit
+      const wave = (fps: number) => { let now = 0, hits = 0, low = Infinity; const W = { name: "water", solid: false, heightAt: () => 0.2 * Math.sin(now * 2) };
+        const s = PS.makeSim(em({ spawn: { amount: 1, lifetime: 9 }, velocity: { speed: [0, 0] }, collision: { mode: "rigid" } }), { seed: 1, colliders: [W], onCollision: () => hits++ });
+        s.setEmitting(false); s.emit(1, { at: [0, 1, 0] }); for (let k = 0; k < 8 * fps; k++) { now += 1 / fps; s.step(1 / fps); low = Math.min(low, s.pos[1] - W.heightAt()); }
+        return [hits, +low.toFixed(3)]; };
+      return { 30: at(30), 60: at(60), 120: at(120), wave: [wave(30), wave(60), wave(120)] }; },
+    good: (o) => [o[30], o[60], o[120]].every((r: any) => r[0] === 1 && r[1] === 1) && o.wave.every((r: number[]) => r[0] === 1 && r[1] > -0.01) },
   { id: "G14", what: "space world (Unity's simulationSpace, Godot's local_coords off): a particle stays where it was born while its emitter moves on (a local one rides it), takes inherit × the emitter's own velocity, and births inside one long step trail back along the emitter's way (none ahead of an emitter they follow at half its speed), not in one clump at its end; a sub-emitter fed across frames (a local source's hit, a world-space target) starts at the hit's world place", run() {
       const at = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
       const fly = (space: string) => { const s = PS.makeSim({ ...em({ spawn: { amount: 80, lifetime: 4 }, velocity: { speed: [0, 0], inherit: 0.5 }, forces: { gravity: [0, 0, 0] } }), space }, { seed: 3 });
@@ -432,15 +441,20 @@ const cases: Case[] = [
         return { n: a.length, speed: a.every((i) => Math.abs(Math.hypot(...V(i)) - 3) < 1e-5), mean: Math.hypot(...mean), out: a.every((i) => { const p = P(i), v = V(i); return p[0] * v[0] + p[1] * v[1] + p[2] * v[2] > 0; }), flat: a.every((i) => Math.abs(P(i)[1]) < 1e-6) }; };
       return { ball: go({ type: "point" }), ring: go({ type: "ring", radius: 1, inner: 1, height: 0, axis: [0, 1, 0] }) }; },
     good: (o) => o.ball.n === 200 && o.ball.speed && o.ball.mean < 0.5 && o.ball.out && o.ring.speed && o.ring.out && o.ring.flat },
-  { id: "G19", what: "collision against a two-sided surface (water: solid false) and a solid one (ground), with radius and mask: rain falling in is met from above; a bubble rising from under it is met from below (not ended at birth, as under the ground would be), and a rigid one rests under the surface, its centre radius × size below, hit once; on the ground a radius keeps the centre that far up; mask [ground] falls through the water to the ground", run() {
+  { id: "G19", what: "collision against a two-sided surface (water: solid false) and a solid one (ground), with radius and mask: rain falling in is met from above; a bubble rising from under it is met from below (not ended at birth, as under the ground would be), and a rigid one rests under the surface, its centre radius × size below, hit once; on the ground a radius keeps the centre that far up; mask [ground] falls through the water to the ground; a sub-emitted spray about a hit on the water starts on its parent's side", run() {
       const W = { name: "water", solid: false, heightAt: () => 0 }, G = { name: "ground", heightAt: () => -2 };
       const drop = (y0: number, g: number, col: any) => { const hits: any[] = [];
         const s = PS.makeSim(em({ spawn: { amount: 1, lifetime: 9 }, size: { base: 0.2 }, velocity: { speed: [0, 0] }, forces: { gravity: [0, g, 0] }, collision: col }), { seed: 1, colliders: [W, G], onCollision: (h: any) => hits.push(`${h.collider}@${h.y}`) });
         s.setEmitting(false); s.emit(1, { at: [0, y0, 0] }); for (let t = 0; t < 3; t += 1 / 60) s.step(1 / 60);
         return { hits, y: s.alive[0] ? +s.pos[1].toFixed(4) : null }; };
-      return { rain: drop(1, -9.8, { mode: "hide" }), bubble: drop(-1, 3, { mode: "hide" }), rests: drop(-1, 3, { mode: "rigid", radius: 0.5 }), ground: drop(1, -9.8, { mode: "rigid", radius: 0.5, mask: ["ground"] }) }; },
+      // a drop's spray, drawn ±1 cm about its hit on the water and thrown up, starts on the drop's side: none ends at once crossing up
+      const es = [em({ spawn: { amount: 1, lifetime: 9 }, velocity: { speed: [0, 0] }, collision: { mode: "hide" }, sub: [{ emitter: 1, on: "collision", amount: 40 }] }),
+        { ...em({ spawn: { amount: 40, lifetime: 9 }, shape: { type: "box", extents: [0.03, 0.01, 0.03] }, velocity: { direction: [0, 1, 0], spread: 0, speed: [0.3, 0.3] }, forces: { gravity: [0, 0, 0] }, collision: { mode: "hide" } }), driven: true }];
+      const sims = es.map((e: any, i: number) => PS.makeSim(e, { seed: i + 1, colliders: [W] })); PS.linkSubEmitters(es, sims); sims[0].setEmitting(false); sims[0].emit(1, { at: [0, 1, 0] });
+      let spray = 0; for (let t = 0; t < 1 && !spray; t += 1 / 60) { for (const m of sims) m.step(1 / 60); if (!sims[0].alive[0]) { for (let k = 0; k < 10; k++) for (const m of sims) m.step(1 / 60); spray = alive(sims[1]).length; } }
+      return { rain: drop(1, -9.8, { mode: "hide" }), bubble: drop(-1, 3, { mode: "hide" }), rests: drop(-1, 3, { mode: "rigid", radius: 0.5 }), ground: drop(1, -9.8, { mode: "rigid", radius: 0.5, mask: ["ground"] }), spray }; },
     good: (o) => JSON.stringify(o.rain) === JSON.stringify({ hits: ["water@0"], y: null }) && JSON.stringify(o.bubble) === JSON.stringify({ hits: ["water@0"], y: null })
-      && JSON.stringify(o.rests) === JSON.stringify({ hits: ["water@0"], y: -0.1 }) && JSON.stringify(o.ground) === JSON.stringify({ hits: ["ground@-2"], y: -1.9 }) },
+      && JSON.stringify(o.rests) === JSON.stringify({ hits: ["water@0"], y: -0.1 }) && JSON.stringify(o.ground) === JSON.stringify({ hits: ["ground@-2"], y: -1.9 }) && o.spray === 40 },
   { id: "G12", what: "stretched (Unity's freeform stretched billboard, Godot's align_y): drawn along its motion as the camera sees it, longer by velocity × that speed up to max; head-on it is round, never a sliver", run() {
       const st = { length: 1, velocity: 0.35, max: 3.5 }, R = [1, 0, 0], U = [0, 1, 0];
       return Object.fromEntries(Object.entries({ fall: [0, -5, 0], side: [5, 0, 0], headOn: [0, 0, -5], fast: [0, -50, 0] }).map(([k, v]) => [k, PS.stretchOf(v[0], v[1], v[2], R, U, st).map((x: number) => +x.toFixed(4))])); },

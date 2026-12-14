@@ -96,6 +96,7 @@ export function sampleRamp(g, x, out = [1, 1, 1, 1]) {
 
 export { qRotate };
 const ORIGIN = Object.freeze([0, 0, 0]);
+const CONTACT = 0.05;   // m: a resting particle farther than this off its surface has left it (a new landing is a new hit)
 const JUMP_SPEED = 100;   // m/s: a world-space emitter moving faster than this between two steps jumped (it carries no velocity)
 const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return l > 0 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 0]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -220,6 +221,10 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   const RADIAL = V.radial[0] !== 0 || V.radial[1] !== 0;
   const INHERIT = V.inherit ?? 0, COL = em.collision ?? null, SUBS = em.sub ?? [];
   const HITS = COL?.mask ? colliders.filter((c) => COL.mask.includes(c.name)) : colliders;   // collision.mask: the surfaces it meets
+  // contact state, kept between steps: rest[i] the collider (index + 1) it lies on, sides[i·NH + c] its side of each
+  // two-sided one (0: not seen yet), so a wave rising past it is met, never taken as a crossing from below
+  const NH = HITS.length, sides = new Int8Array(n * NH);
+  const radiusOf = (size) => COL.radius * size * sk;   // in the world (sk: the frame's mean scale)
   const ON_BIRTH = SUBS.some((x) => x.on === 'birth'), ON_DEATH = SUBS.some((x) => x.on === 'death');
   // rate mode (spawn.rate or spawn.bursts: Unity's Emission): no cycle; `amount` is the pool, births take free slots and live
   // their own lives. first[i]: a birth's age in the step it was born (s), integrated instead of the whole step
@@ -233,7 +238,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
 
   /** b: an emit() burst {at, scale, vel}, or null for the cycle's own birth. */
   function spawnOne(i, b = null, age = 0) {
-    if (!active[i]) live++; active[i] = 1; emitted[i] = b ? 1 : 0; pscale[i] = b ? b.scale : 1; rest[i] = 0;
+    if (!active[i]) live++; active[i] = 1; emitted[i] = b ? 1 : 0; pscale[i] = b ? b.scale : 1; rest[i] = 0; if (NH) sides.fill(0, i * NH, i * NH + NH);
     pseed[i] = (base + 1 + i + Math.imul(sim.cycle, n)) >>> 0;
     if (b || RATE) pseed[i] = idhash((base + Math.imul(++emitSerial, 0x9e3779b1)) >>> 0);
     const rng = mulberry32(idhash(pseed[i]));
@@ -286,27 +291,30 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     const src = b ? b.vel : WORLD ? EV : null;   // inherit's source: emit()'s emitterVelocity, else a world-space emitter's own motion
     if (src && INHERIT) { vx[i] += INHERIT * src[0]; vy[i] += INHERIT * src[1]; vz[i] += INHERIT * src[2]; }
     if (WORLD) { pk[i] = fk; bx[i] = sx; bz[i] = sz; }
+    if (b?.sides && COL) takeSides(i, b.sides);
     if (ON_BIRTH) subEmit(i, ox[i], oy[i], oz[i], 'birth');
   }
 
-  const A = [0, 0, 0], W = [0, 0, 0], hit = { x: 0, y: 0, z: 0, collider: '', size: 0 }, subAt = [0, 0, 0], subVel = [0, 0, 0];
+  const A = [0, 0, 0], W = [0, 0, 0], hit = { x: 0, y: 0, z: 0, collider: '', size: 0 }, subAt = [0, 0, 0], subVel = [0, 0, 0], subSides = HITS.map((c) => [c.name, 0]);
+  const sizeOf = (i, tv) => Math.max(CMP_EPSILON, Z.base * lerp(Z.random[0], Z.random[1], scaleRand[i]) * sampleCurve(Z.curve, tv) * pscale[i]);
   const toWorld = (x, y, z, o) => { if (!framed || WORLD) { o[0] = x; o[1] = y; o[2] = z; return o; }
     o[0] = L[0] * x + L[3] * y + L[6] * z + T[0]; o[1] = L[1] * x + L[4] * y + L[7] * z + T[1]; o[2] = L[2] * x + L[5] * y + L[8] * z + T[2]; return o; };
   const lin = (M, x, y, z, o) => { o[0] = M[0] * x + M[3] * y + M[6] * z; o[1] = M[1] * x + M[4] * y + M[7] * z; o[2] = M[2] * x + M[5] * y + M[8] * z; return o; };
   /** The step from (ax, ay, az) to the particle's new place, in this sim's coordinates: did it meet a collider? A solid one
    *  (a heightfield: Godot's) is met going down, and under it is inside it; a two-sided one (solid: false, water) is met
-   *  crossing it either way, rain going in and bubbles coming out, and the side it came from is its side. collision.radius
+   *  crossing it either way, rain going in and bubbles coming out: its side is the one it was first seen on (kept, so a
+   *  surface rising past it is met), a sub-emitted birth's its parent's. collision.radius
    *  (× its size) is how far its centre stays from the surface. */
   function collide(i, ax, ay, az, size) {
     toWorld(ax, ay, az, A); toWorld(ox[i], oy[i], oz[i], W);
-    const r = COL.radius * size * sk;   // in the world (sk: the frame's mean scale)
+    const r = radiusOf(size);
     let first = 2, by = null, hy = 0, bi = 0, side = 1;
     for (const [ci, c] of HITS.entries()) {
-      const hb = c.heightAt(W[0], W[2]); if (hb == null) continue;
+      const hb = c.heightAt(W[0], W[2]); if (hb == null) { sides[i * NH + ci] = 0; continue; }   // off its edge: seen afresh on return
       let t, s = 1;
       if (c.solid === false) {
         const ha = c.heightAt(A[0], A[2]); if (ha == null) continue;   // a shore's edge: no crossing
-        s = A[1] >= ha ? 1 : -1;
+        s = sides[i * NH + ci] ||= A[1] >= ha ? 1 : -1;   // its side, from where it was first seen; under it now: the surface came past
         const dA = A[1] - ha - s * r, dB = W[1] - hb - s * r;
         if (s * dB >= 0) continue;   // ends on its own side
         t = s * dA <= 0 ? 0 : dA / (dA - dB);
@@ -319,7 +327,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       }
       if (t < first) { const ha = c.heightAt(A[0], A[2]) ?? hb; first = t; by = c; bi = ci + 1; side = s; hy = ha + (hb - ha) * t; }
     }
-    if (!by) { rest[i] = 0; return; }
+    if (!by) { if (rest[i] && !touching(i, r)) rest[i] = 0; return; }
     // an IMPACT is an arrival: a particle resting on this collider (it came to rest there last step) meets it again every
     // step under gravity, and that is contact, not a new hit; so hits don't scale with the frame rate
     const arrived = rest[i] !== bi;
@@ -343,12 +351,29 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     rest[i] = bounce === 0 ? bi : 0;   // no bounce: it stays on the surface, in contact from now on
     if (arrived) subEmit(i, lx, ly, lz, 'collision');   // after the response, as Godot: a rigid parent's targets leave with its bounced velocity
   }
+  /** Still on the collider it rests on (within CONTACT of its surface, on its side)? Leaving it ends the contact. */
+  function touching(i, r) {
+    const ci = rest[i] - 1, c = HITS[ci], h = c.heightAt(W[0], W[2]);
+    return h != null && (c.solid === false ? sides[i * NH + ci] : 1) * (W[1] - h) - r <= CONTACT * sk;
+  }
+  /** A sub-emitted birth starts on its parent's side of each surface they both meet (`from`: [name, side], …): its side is
+   *  the parent's, and a birth on the far side (a spray drawn about a hit on the water) is set on the surface. */
+  function takeSides(i, from) {
+    toWorld(ox[i], oy[i], oz[i], W); let d = 0;
+    for (const [ci, c] of HITS.entries()) { const s = from.find((f) => f[0] === c.name)?.[1]; if (!s) continue;
+      if (c.solid === false) sides[i * NH + ci] = s;
+      const h = c.heightAt(W[0], W[2]); if (h == null) continue;
+      const gap = h + s * radiusOf(sizeOf(i, 0)) - W[1] - d; if (s * gap > 0) d += gap; }
+    if (!d) return;
+    if (framed && !WORLD) { lin(Li, 0, d, 0, SV); ox[i] += SV[0]; oy[i] += SV[1]; oz[i] += SV[2]; } else oy[i] += d;
+  }
   /** The sub-emitters `on` this event (collision | birth | death: Unity's, Godot's at_collision, at_start, at_end) emit their
    *  amount into their targets, at (x, y, z) (this sim's coordinates) with the particle's velocity as theirs to inherit. */
   function subEmit(i, x, y, z, on) {
     if (!SUBS.length) return;
     subAt[0] = x; subAt[1] = y; subAt[2] = z; subVel[0] = vx[i]; subVel[1] = vy[i]; subVel[2] = vz[i];
-    for (const [k, s] of SUBS.entries()) if (s.on === on) subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local' });
+    if (COL) for (const [ci, c] of HITS.entries()) subSides[ci][1] = c.solid === false ? sides[i * NH + ci] : 1;
+    for (const [k, s] of SUBS.entries()) if (s.on === on) subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local', sides: COL ? subSides : null });
   }
 
   const kill = (i) => { if (active[i]) { active[i] = 0; live--; } };
@@ -440,8 +465,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       let r = rgba[0] * C.rgb[0], g = rgba[1] * C.rgb[1], b = rgba[2] * C.rgb[2], a = rgba[3] * C.alpha;
       if (hueOn) { const h = hueRotate([r, g, b], TAU * lerp(C.hue[0], C.hue[1], hueRand[i])); r = h[0]; g = h[1]; b = h[2]; }
       if (startCol) { r *= startCol[i * 4]; g *= startCol[i * 4 + 1]; b *= startCol[i * 4 + 2]; a *= startCol[i * 4 + 3]; }
-      let sz = Z.base * lerp(Z.random[0], Z.random[1], scaleRand[i]) * sampleCurve(Z.curve, tv) * pscale[i];
-      if (sz < CMP_EPSILON) sz = CMP_EPSILON;
+      const sz = sizeOf(i, tv);
       const qx = ox[i], qy = oy[i], qz = oz[i];
       ox[i] += vx[i] * localDelta; oy[i] += vy[i] * localDelta; oz[i] += vz[i] * localDelta;
       if (COL && active[i]) collide(i, qx, qy, qz, sz);   // a particle born under a surface is inside it on its first frame too
@@ -514,10 +538,10 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
    * takes a free slot and lives its lifetime; a full pool drops the rest (Godot, Unity) into sim.dropped. Works with
    * emitting off: a burst pool, a sub-emitter's target. Returns how many were born.
    */
-  sim.emit = (count, { at = ORIGIN, scale = 1, emitterVelocity = ORIGIN, space = 'local' } = {}) => {
+  sim.emit = (count, { at = ORIGIN, scale = 1, emitterVelocity = ORIGIN, space = 'local', sides = null } = {}) => {
     emitAcc += Math.max(0, count) * sim.ratio; let k = Math.floor(emitAcc); emitAcc -= k;
     if (k <= 0) return 0;
-    const b = { at: inSim(at, space === 'world', true, EA), scale, vel: inSim(emitterVelocity, space === 'world', false, EB) }; let made = 0;
+    const b = { at: inSim(at, space === 'world', true, EA), scale, vel: inSim(emitterVelocity, space === 'world', false, EB), sides }; let made = 0;
     for (; made < k; made++) { const i = takeSlot(); if (i < 0) break; spawnOne(i, b); ptime[i] = 0; drawn[i] = 0; }
     sim.dropped += k - made;
     if (made) { sim.active = true; sim.finished = false; }
