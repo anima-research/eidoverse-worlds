@@ -297,14 +297,14 @@ async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefine
 const text = (t: string) => ({ content: [{ type: "text", text: t }] });
 const fail = (t: string) => ({ content: [{ type: "text", text: t }], isError: true });
 /** create's at, as the tool takes it: [x, z], [x, y, z] or {pos?, rot | rot_rad | q, scale?}, one rotation. */
-export const AT_WORDS = "at is [x, z], [x, y, z] or {pos: [x, y, z], rot: [x, y, z]}: rot is degrees about X, Y and Z, the same as edit's rot.x/y/z (a heading is rot: [0, 90, 0]); radians only by name, rot_rad: [x, y, z], or a quaternion q: [x, y, z, w]; one rotation; scale is a number or [x, y, z]";
+export const AT_WORDS = "at is a point, [x, z] or [x, y, z], or {pos: [x, y, z], rot: [x, y, z]}: rot is degrees about X, Y and Z, the same as edit's rot.x/y/z (a heading is rot: [0, 90, 0]); radians only by name, rot_rad: [x, y, z], or a quaternion q: [x, y, z, w]; one rotation; scale is a number or [x, y, z]";
 const AT_KEYS = ["pos", "rot", "rot_rad", "q", "scale"], AT_ROT = ["rot", "rot_rad", "q"];
 const nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
 /** The create tool's one angle door (R 11-13: agents type degrees, as the Inspector shows them; the wire and the log keep
  *  radians and q). An object at's rot [x, y, z] is degrees, read in the XYZ order edit's rot.x/y/z use for an agent
  *  (rotOrderOf({})), so the two tools make the same q; rot_rad is the same in radians, by name; q passes as sent. Every
  *  rotation goes out as q, since a wire yaw is logged as a 3-decimal q and would land up to 0.02° off edit's. A yaw is
- *  refused, naming both readings: a heading-only at is a v1 convention (R, 11-13), and no number is read for its unit.
+ *  refused, naming both readings: a heading-only at is a convention of the first protocol (R, 11-13), and no number is read for its unit.
  *  A point (an array) passes as it is; the handler places it. */
 export function atToWire(at: unknown): { at: unknown; said?: string } | { err: string } {
   if (!at || typeof at !== "object" || Array.isArray(at)) return { at };

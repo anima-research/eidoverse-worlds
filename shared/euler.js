@@ -5,7 +5,7 @@ export const ROT_MODES = [...ROT_ORDERS, QUAT_MODE];
  *  never world state) when valid, else XYZ. */
 export const rotOrderOf = (ent) => (ROT_MODES.includes(ent?.rotOrder) ? ent.rotOrder : 'XYZ');
 
-/** Degrees per radian. People and agents read and type angles in degrees; the wire and the log keep radians or q
+/** Degrees per radian. Humans and agents read and type angles in degrees; the wire and the log keep radians or q
  *  (spec/PROTOCOL.md §9), so this is the one factor every door converts by. */
 export const R2D = 180 / Math.PI;
 /** An angle in degrees read back into (-180, 180], the range Godot's rotation_degrees and Roblox's Orientation read in:
