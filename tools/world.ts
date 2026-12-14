@@ -53,7 +53,7 @@ const reportNow = (D: string, name: string) => { try { return reportV1World(D, {
  *  recomputed from the old log as it stands and must hash to what was approved. No owner can sign (NO_FOUNDER: nothing
  *  can yet bind a key to the v1 owner), so the approval is the operator's countersignature alone (this host's custody
  *  operator key), and only with --operator-only-no-owner; the act and translation.json record that no owner was
- *  attested. A report that refuses (deferred features) can't be approved. */
+ *  attested. A report that refuses (deferred features, watch-only grants, role collisions) can't be approved. */
 function approvalFor(D: string, name: string, words = name): { approval: Approval; source: { size: number; sha256: string } } {
   const approved = flag("approved"), noOwner = rest.includes("--operator-only-no-owner");
   if (!approved) die(`translating "${name}" needs the operator's approval of its dry-run report first:
@@ -372,7 +372,7 @@ if (cmd === "found") {
   const srcDir = path.join(WORLDS_DIR, src);
   if (!fs.existsSync(path.join(srcDir, "log.jsonl"))) die(`"${src}" holds no old log (${path.join(srcDir, "log.jsonl")}): there's nothing to translate here. Nothing was changed.`);
   await warmHulls(srcDir);
-  { const no = ownerlessRefusal(dest ?? src, reportNow(srcDir, dest ?? src).report.people, CLAIM); if (no) die(no); }
+  { const rep = reportNow(srcDir, dest ?? src).report; if (!rep.refused) { const no = ownerlessRefusal(dest ?? src, rep.people, CLAIM); if (no) die(no); } }
   if (rest.includes("--dry-run")) { dryRun(srcDir, dest ?? src, words.join(" ")); process.exit(0); }
   const { approval, source: approvedSource } = approvalFor(srcDir, dest ?? src, words.join(" "));
   if (process.env.WORLD_TS_TOUCH_SOURCE_AFTER_APPROVAL)

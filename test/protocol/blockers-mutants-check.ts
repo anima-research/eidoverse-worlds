@@ -76,7 +76,7 @@ const M: Mutant[] = [
   { id: "M6f", what: "the writer accepts a founder key for a translation (tier 0 filled with an unbound key)", file: "tools/import-v1/world.ts",
     find: "  if (founderKey !== undefined) throw new Error(`a translation takes no founder key:", repl: "  if (false) throw new Error(`a translation takes no founder key:", suite: "inplace", rows: ["IP29"], expect: 20 },
   { id: "M7", what: "a deferred feature (an air box on @world) is dropped quietly instead of refusing the translation", file: "tools/import-v1/world.ts",
-    find: '    refused: deferred.length ? deferredRefusal(deferred, `"${world}"`) : watchRefusal(watch, `"${world}"`),', repl: '    refused: watchRefusal(watch, `"${world}"`),', suite: "inplace", rows: ["IP26"], expect: 20 },
+    find: '    refused: [deferredRefusal(deferred, `"${world}"`), watchRefusal(watch, `"${world}"`), roleCollisionRefusal(roleCollisions, `"${world}"`)].filter(Boolean).join("\\n\\n") || null,', repl: '    refused: [watchRefusal(watch, `"${world}"`), roleCollisionRefusal(roleCollisions, `"${world}"`)].filter(Boolean).join("\\n\\n") || null,', suite: "inplace", rows: ["IP26"], expect: 20 },
   { id: "M8", what: "governance not marked reserved: a log holding a sequencer entry is served", file: "server/livehost.ts",
     find: '    if (g >= 0) throw new Error(`"${name}" can\'t be served: its log holds a governance entry', repl: '    if (false) throw new Error(`"${name}" can\'t be served: its log holds a governance entry', suite: "gov-reserved", rows: ["G2"], expect: 1 },
   // ---- review r14 (10-18) ----

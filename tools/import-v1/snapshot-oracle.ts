@@ -16,7 +16,7 @@ if (STORE) linkInto(STORE, path.join(opt, "store"));   // a directory: linkInto 
 process.env.OPT_DIR = opt;
 process.env.WORLDS_DIR = path.join(SCRATCH, "worlds");
 
-const { project, DROPPED, namespaceOf, hasEpoch, canon, isAccountName } = await import("./translate-v1.js");
+const { project, DROPPED, namespaceOf, hasEpoch, canon, isAccountName, formatRoleCollision } = await import("./translate-v1.js");
 const { encRaw: enc } = await import("../../shared/protocol/names.js");
 const { readLog, fold } = await import("../../shared/protocol/fold.js");
 const { translateV1World, warmHulls, hullBox, presetTranslatorProvenance } = await import("./world.ts");
@@ -241,12 +241,6 @@ export async function oracleWorld(given) {
 
 const unexplained = (w) => (w.skipped ? 0 : w.error ? 1 : w.A.missing.length + w.A.extra.length + w.A.diffs.length + w.B.missing.length + w.B.extra.length + w.B.diffs.length
   + w.lift.seatDiffs.length + w.C.length + w.unresolved.length + (w.collisions?.length ?? 0));
-const fmtCollision = (c) => {
-  const r1 = c.first.value?.role, r2 = c.second.value?.role;
-  return typeof r1 === "string" && r1 === r2
-    ? `${c.first.key} (${fmt(c.first.value)}) and ${c.second.key} (${fmt(c.second.value)}) fold to one identity (${c.id})`
-    : `${c.first.key} ${r1 ?? fmt(c.first.value)} and ${c.second.key} ${r2 ?? fmt(c.second.value)} fold to one identity (${c.id})`;
-};
 function printWorld(w) {
   if (w.skipped) { if (w.skipKind !== "absent") console.log(`\n-- ${w.name} (${w.dir}): SKIPPED [${w.skipKind}] (${w.skipped})`); return; }
   if (w.error) { console.log(`\n-- ${w.name}: FAIL ${w.error}`); return; }
@@ -266,7 +260,7 @@ function printWorld(w) {
   console.log(`   people: ${w.people} identities in the translated world's directory${w.unresolved.length ? `; UNRESOLVED names: ${fmt(w.unresolved.slice(0, SHOW))}` : ", every old name/account found"}`);
   if (w.collisions?.length) {
     console.log(`   collisions (two old keys folded to one identity with different values): ${w.collisions.length} DIFF`);
-    for (const c of w.collisions.slice(0, SHOW)) console.log(`     DIFF @world ${c.kind} collision: ${fmtCollision(c)}`);
+    for (const c of w.collisions.slice(0, SHOW)) console.log(`     DIFF @world ${c.kind} collision: ${formatRoleCollision(c)}`);
     if (w.collisions.length > SHOW) console.log(`     … ${w.collisions.length - SHOW} more`);
   }
 }
@@ -303,7 +297,7 @@ if (import.meta.main) {
   if (phys.length) console.log(`skipped ${phys.length} physics-era world(s) (by design: ${phys.map((w) => w.name).join(", ")})`);
   if (warn.length) console.log(`WARNING: ${warn.length} world(s) with a snapshot were NOT compared: ${warn.map((w) => `${w.name} (${w.skipped.slice(0, 90)})`).join("; ")}`);
   for (const w of bad) { const d = w.error ? null : [...w.A.diffs, ...w.B.diffs, ...w.C, ...w.lift.seatDiffs][0];
-    console.log(`  FAIL ${w.name}: ${w.error ? w.error.split("\n")[0] : d ? `${d.id} ${d.field}: old ${fmt(d.old)} new ${fmt(d.new)}` : w.collisions?.length ? `collision: ${fmtCollision(w.collisions[0])}` : `missing ${fmt(w.A.missing.concat(w.B.missing).slice(0, 3))} extra ${fmt(w.A.extra.concat(w.B.extra).slice(0, 3))} unresolved ${fmt(w.unresolved.slice(0, 2))}`}`); }
+    console.log(`  FAIL ${w.name}: ${w.error ? w.error.split("\n")[0] : d ? `${d.id} ${d.field}: old ${fmt(d.old)} new ${fmt(d.new)}` : w.collisions?.length ? `collision: ${formatRoleCollision(w.collisions[0])}` : `missing ${fmt(w.A.missing.concat(w.B.missing).slice(0, 3))} extra ${fmt(w.A.extra.concat(w.B.extra).slice(0, 3))} unresolved ${fmt(w.unresolved.slice(0, 2))}`}`); }
   const skipNote = warn.length ? `; WARNING: ${warn.length} NOT compared (${warn.map((w) => w.name).join(", ")})`
     : phys.length ? `; ${phys.length} physics-era skipped by design (${phys.map((w) => w.name).join(", ")})` : "";
   console.log(`oracle: ${compared.length - bad.length}/${compared.length} compared world(s) agree with the old engine${bad.length ? `; DIFFER: ${bad.map((w) => w.name).join(", ")}` : ""}${skipNote}`);
