@@ -7,7 +7,7 @@
 import { PNG } from "pngjs";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
-import { beyondGpuNoise, GPU_GONE_EXPR } from "../harness/gpu-noise.ts";
+import { beyondGpuNoise, GPU_GONE_EXPR, lostOptional } from "../harness/gpu-noise.ts";
 
 const WORLD = "water-cross";
 const bench = await scratchBench("water-cross", { worlds: [WORLD] });
@@ -137,7 +137,7 @@ try {
   check(wp5 === "n/a" ? "WP5 N/A: fog colour isn't observable here (a fallback adapter renders the reference itself near-black); this row is not a water-correct pass"
     : "WP5 the sky's fog still reaches above the water (a dense red fog paints the view down red)", wp5 !== "fail", JSON.stringify({ verdict: wp5, ...wp5ev }));
   // a not-observable WP5 passes, so the gate would drop its row: an OPTIONAL line is what the gate's tally and receipt keep
-  if (wp5 === "n/a") console.log(`OPTIONAL wp5-fog: colour observation N/A on ${JSON.stringify(wp5ev.adapter)} (water-cross ran and its other rows are required passes; only WP5 can't see colour here: fallback adapter, reference near-black): red ${JSON.stringify(redMean)}, ref ${JSON.stringify(refMean)}, settled ${!!shotSettled}`);
+  if (wp5 === "n/a") console.log(lostOptional("wp5", "fog", `colour observation N/A on ${JSON.stringify(wp5ev.adapter)} (fallback adapter, reference near-black): red ${JSON.stringify(redMean)}, ref ${JSON.stringify(refMean)}, settled ${!!shotSettled}`));
   // WP7, last because it takes the page over (from fog-mask-check, 12-06): the GPU fog keeps zone.js fogSlots' combine
   // law (zone-water-check holds it on the CPU), read through a white plane 20 m off at y 50, clear of the lake's fog.
   // n/a only on win32 WebGPU with the device dead at setup and still before WP7 (the runner's loss: gpu-noise.ts)
@@ -145,7 +145,7 @@ try {
   if (pre7.goneAtSetup && pre7.gone && pre7.platform === "win32" && pre7.backend === "webgpu") {
     na("WP7 the GPU fog keeps the combine law", `no live device to draw on: ${JSON.stringify(pre7)}`);
     na("WP8 the mask's bit test is right for every mask and bit", `no live device to draw on: ${JSON.stringify(pre7)}`);
-    console.log(`OPTIONAL wp7-fog-mask: WP7 and WP8 not observable on ${process.platform}: the headless WebGPU device was gone before WP7 (${JSON.stringify(pre7)}); it runs where a device stays up (Linux/macOS WebGL 2, a host with a GPU)`);
+    console.log(lostOptional("wp7", "fog-mask", `the headless WebGPU device was gone before WP7 (${JSON.stringify(pre7)})`));
   } else {
   const fm = await js(`const T0 = performance.now(), errors = []; const oe = console.error; console.error = (...a) => { errors.push(a.map(String).join(' ').slice(0, 300)); oe(...a); };
     globalThis.__pin = null;   // the phases' pinned camera lets go

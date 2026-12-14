@@ -7,9 +7,8 @@ import { tryUntil, pause } from '../gate/wait.ts';
 import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 const { check, done } = checker();
 const world = await ownedWorld({});
-// Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
 let gpuNote = '';
-const { browser, page } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser, page } = await launchBrowser();
 try {
   const pg = await page();
   const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));

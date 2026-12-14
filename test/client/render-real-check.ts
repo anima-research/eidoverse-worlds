@@ -9,7 +9,7 @@ import path from "node:path";
 import { PNG } from "pngjs";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until, WAIT_SCALE } from "../gate/wait.ts";
-import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { beyondGpuNoise, lostOptional } from "../harness/gpu-noise.ts";
 import { pixelVerdict, liveVerdict, unseen, type Seen, type Verdict } from "./render-real-verdict.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 
@@ -44,7 +44,7 @@ const centre = (img: PNG) => patch(img, img.width / 2, img.height / 2);
 const row = (id: string, title: string, v: Verdict, why: string | null, detail: string) => {
   if (v !== "n/a") return check(`${id} ${title}`, v === "pass", detail);
   check(`${id} could not be checked here, because ${why}. This is not a pass.`, true, `${title} ${detail}`);
-  console.log(`OPTIONAL render-real-${id}: not checked, because ${why}: ${detail.slice(0, 300)}`);
+  console.log(lostOptional("render-real", id, `${why}: ${detail.slice(0, 300)}`));
 };
 const is = (c: number[], hue: "red" | "green") => hue === "red" ? c[0] > c[1] + 100 && c[0] > c[2] + 100 : c[1] > c[0] + 50 && c[1] > c[2] + 50;
 

@@ -14,20 +14,12 @@
 // row); make the killswitch need 300 slow frames, or 31 (the killswitch rows). Rows B (the banner): in xrmirror.js, show 'In VR'
 // before a session (B1), no sync at entry (B2), no xr:prefs listener (B4; B3 was folded into it, 12-07), left:40% (B5), 'In VR' over the killed
 // banner (B6), no hide at exit (B7).
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
-const { check, na, done } = checker();
+import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, xrGLOrNa } from '../harness/probe-harness.mjs';
+const C = checker(), { check, done } = C;
 const LAYER = [4000, 2000];
 const J = (x) => JSON.stringify(x);
 const { browser, page } = await launchBrowser();
-const noGL = await noWebGL2(page);
-if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-confirm: every row is n/a, with the reason
-  na('xr-mirror (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
-  console.log(`OPTIONAL xr-mirror: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-  await browser.close(); done(` (${noGL})`);
-}
-// Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
-check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-if (noGL) { await browser.close(); done(); }
+await xrGLOrNa('xr-mirror', page, C, () => browser.close());
 
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
 const errs = [];

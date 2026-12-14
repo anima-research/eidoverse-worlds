@@ -40,8 +40,7 @@ let resized = '';
 let barOpened = '';
 let close = async () => {};
 try {
-  // Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
-  ({ page, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] }));
+  ({ page, close } = await launchBrowser());
   const pg = await page();
   // BOOT_CHECK_CLOUDS_OFF=1: the sky guard, before any module reads localStorage (sky.js): a cloudy sky bakes on the CPU
   // in headless Chromium and has frozen a small host

@@ -24,19 +24,11 @@
 //    once at entry); XR_RES_SCALES itself is xrpixelratio-test's row.
 // Every wait is on the page's own state (byFrame: a condition, polled once a frame, with a cap).
 // The mutant each row was seen red on: this file's commit messages (git log -- test/client/xr-session-probe.mjs).
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
-const { check, na, done } = checker();
+import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, xrGLOrNa } from '../harness/probe-harness.mjs';
+const C = checker(), { check, done } = C;
 const FRAMES = 20;   // session frames the render rows need at the least (the old throw came ~0.5 s in)
 const { browser, page } = await launchBrowser();
-const noGL = await noWebGL2(page);
-if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-confirm: every row is n/a, with the reason
-  na('xr-session (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
-  console.log(`OPTIONAL xr-session: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-  await browser.close(); done(` (${noGL})`);
-}
-// Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
-check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-if (noGL) { await browser.close(); done(); }
+await xrGLOrNa('xr-session', page, C, () => browser.close());
 
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
 const pg = await page();

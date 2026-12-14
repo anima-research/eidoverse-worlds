@@ -18,11 +18,11 @@
 // 20 s; the harness's drawn() fails a stopped loop too): no row is read off frames that never ran. The section lines
 // print the clock.
 // The mutant each row was seen red on: this file's commit messages (git log -- test/client/xr-pointer-probe.mjs).
-import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2, visorShown, enterVR } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa, visorShown, enterVR } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
 
-const { check, na, done } = checker();
+const C = checker(), { check, done } = C;
 const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-pointer.lab.mjs: every row; the gate: the smoke pass
 const WORLD = 'pointer';
 
@@ -48,15 +48,7 @@ const T0 = Date.now(), at = () => `${((Date.now() - T0) / 1000).toFixed(1)} s`; 
 
 try {
   const L = await launchBrowser(); browser = L.browser;
-  const noGL = await noWebGL2(L.page);
-  if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-confirm: every row is n/a, with the reason
-    na('xr-pointer (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
-    console.log(`OPTIONAL xr-pointer: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-    await browser.close(); await world.close(); done(` (${noGL})`);
-  }
-  // Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
-  check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-  if (noGL) throw new Error(noGL);
+  await xrGLOrNa('xr-pointer', L.page, C, async () => { await browser.close(); await world.close(); });
   const pg = await L.page();
   await pg.addInitScript(() => { if (window.__probeInit) return; window.__probeInit = true; try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });   // THE SKY GUARD
   await iwerInit(pg);

@@ -18,20 +18,13 @@
 // syncgate is a WebGL backend's: on Windows without WebGL 2 (windows-latest) every row is n/a (optional), as xr-confirm;
 // on any other OS a missing WebGL 2 context fails row H0.
 // Usage: bun test/client/syncgate-probe.mjs [origin] [--mutate-never-drain]   (run under a memory guard: headless Chromium renders on the CPU)
-import { launchBrowser, ownedWorld, checker, drawn, noWebGL2 } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, drawn, xrGLOrNa } from '../harness/probe-harness.mjs';
 
-const { check, na, done } = checker();
+const C = checker(), { check, done } = C;
 const MUTATE = process.argv.includes('--mutate-never-drain');
 // a small viewport: every pixel is software-rendered here, and no row reads the screen
 const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
-const noGL = await noWebGL2(page);
-if (noGL && process.platform === 'win32') {
-  na('syncgate (every row: the WebGL backend\'s gate)', `${noGL}: syncgate installs only on the WebGL backend, so nothing here can run`);
-  console.log(`OPTIONAL syncgate-probe: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-  await browser.close(); done(` (${noGL})`);
-}
-check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-if (noGL) { await browser.close(); done(); }
+await xrGLOrNa('syncgate-probe', page, C, () => browser.close());
 const world = await ownedWorld({ live: process.argv.slice(2).find((a) => a.startsWith('http')) ?? null });
 
 async function emulateParallel() {

@@ -36,8 +36,7 @@ const FRAME16 = 'M3.894 2 L13 2 L13 14 L3.894 14 A7 7 0 0 1 1.755 12 L11 12 L11 
 
 // worlds: the page joins `logo`, and joining never founds a world (an unfounded one stays on the splash: refusedjoin)
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' }, worlds: ['logo'] });
-// Windows: windows-latest gives a page no WebGL 2, so the real boot needs WebGPU (#447 moves this into launchBrowser)
-const { browser, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser, close } = await launchBrowser();
 
 // the peg's state as the browser resolves it: the translation x of its computed transform (null = none),
 // whether its group is clipped, and the frame's own transforms (must stay none)

@@ -17,11 +17,11 @@
 // (the timeout row).
 // Run one headless browser at a time; clouds are forced off before boot here.
 //   bun test/client/vrmic-probe.mjs [--shots <dir>]      (SHOT_BASE=160 numbers the shots)
-import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { pause, tryUntil } from '../gate/wait.ts';
 
-const { check, na, done } = checker();
+const C = checker(), { check, done } = C;
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 let shotN = Number(process.env.SHOT_BASE ?? 160);
 if (shotDir) mkdirSync(shotDir, { recursive: true });
@@ -29,15 +29,7 @@ if (shotDir) mkdirSync(shotDir, { recursive: true });
 // mic: fake device + the context's permission granted, so a REAL getUserMedia succeeds; what the PAGE reads as the
 // permission state is the probe's stub. vrMicChoice: null — this probe drives the step the harness otherwise pre-answers.
 const { browser, page } = await launchBrowser({ mic: true, vrMicChoice: null });
-const noGL = await noWebGL2(page);
-if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-confirm: every row is n/a, with the reason
-  na('vrmic (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
-  console.log(`OPTIONAL vrmic: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-  await browser.close(); done(` (${noGL})`);
-}
-// Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
-check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-if (noGL) { await browser.close(); done(); }
+await xrGLOrNa('vrmic', page, C, () => browser.close());
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', VOICE_TRANSPORT: 'sfu' } });   // a real SFU leg, so the ring's press reaches getUserMedia
 const pg = await page();
 const ev = (fn, arg) => Promise.race([pg.evaluate(fn, arg),

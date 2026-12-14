@@ -81,14 +81,14 @@ try {
     // so Linux and macOS can never pass an ?xr=1 probe with zero rows. A stand-in page answers the context question; done() ends the run
     const { xrGLOrNa, liveArg } = await import('../harness/probe-harness.mjs');
     const ENDED = Symbol('done');
-    const runOn = async (platform: string, gl: boolean | 'throws', { ask = 'xr', doneReturns = false } = {}) => {
-      const got = { checks: [] as [string, boolean][], nas: 0, done: 0, closes: 0, said: [] as string[], threw: null as string | null, asked: null as unknown };
+    const runOn = async (platform: string, gl: boolean | 'throws', { ask = 'xr', doneReturns = false, stop = true, rows = null as string[] | null } = {}) => {
+      const got = { checks: [] as [string, boolean][], nas: 0, done: 0, closes: 0, said: [] as string[], threw: null as string | null, asked: null as unknown, ret: undefined as unknown };
       const host = async () => ({ evaluate: async (_f: unknown, attrs: unknown) => { got.asked = attrs; if (gl === 'throws') throw new Error('evaluate threw'); return gl; }, close: async () => {} });
       const c = { check: (n: string, ok: unknown) => { got.checks.push([n, !!ok]); }, na: () => { got.nas++; }, say: (l: string) => { got.said.push(l); },
         done: () => { got.done++; if (!doneReturns) throw ENDED; } };
       // a close that finishes a task later: counted only if xrGLOrNa awaits it before done() or a rethrow
       const close = async () => { await new Promise((r) => setImmediate(r)); got.closes++; };
-      try { await xrGLOrNa('fake', host, c, close, { platform, ask }); } catch (e) { if (e !== ENDED) got.threw = (e as Error)?.message ?? String(e); }
+      try { got.ret = await xrGLOrNa('fake', host, c, close, { platform, ask, stop, rows }); } catch (e) { if (e !== ENDED) got.threw = (e as Error)?.message ?? String(e); }
       return got;
     };
     const linux = await runOn('linux', false), darwin = await runOn('darwin', false), win = await runOn('win32', false), withGL = await runOn('linux', true), thrown = await runOn('linux', 'throws');
@@ -106,6 +106,11 @@ try {
     check('xrGLOrNa: each kind of page asks for its own context (xrCompatible for an ?xr=1 boot), and row H0 says which kind it is', xrAsk?.xrCompatible === true && JSON.stringify(plain.asked) === '{}' && /an \?xr=1 boot/.test(linux.checks[0]?.[0] ?? '') && /a forced-WebGL page/.test(plain.checks[0]?.[0] ?? ''), JSON.stringify({ xr: linux.asked, plain: plain.asked, rows: [linux.checks[0]?.[0], plain.checks[0]?.[0]] }));
     // a probe's [origin] is a URL: --only's value (a row id) is not one
     check("liveArg: a probe's origin argument is the first http(s) URL on argv; the value after --only is never one", liveArg(['--only', 'H0']) === null && liveArg(['--full', '--only', 'H0', 'http://127.0.0.1:8080']) === 'http://127.0.0.1:8080' && liveArg([]) === null, JSON.stringify([liveArg(['--only', 'H0']), liveArg(['--full', '--only', 'H0', 'http://127.0.0.1:8080'])]));
+    const winKeep = await runOn('win32', false, { stop: false, rows: ['W1', 'W2'] });
+    const linKeep = await runOn('linux', false, { stop: false, rows: ['W1', 'W2'] });
+    check('xrGLOrNa: stop=false returns the reason without calling done(), and marks each named row n/a on Windows', typeof winKeep.ret === 'string' && winKeep.done === 0 && winKeep.closes === 1 && winKeep.nas === 2 && /^OPTIONAL fake: 2 WebGL rows n\/a: /.test(winKeep.said[0] ?? '') && typeof linKeep.ret === 'string' && linKeep.done === 0 && linKeep.checks.length === 1 && linKeep.checks[0][1] === false, JSON.stringify({ winKeep, linKeep }));
+    const { chromeArgs } = await import('../gate/chrome.ts');
+    check('chromeArgs: Windows carries --enable-unsafe-webgpu by default (probes need not pass it again)', chromeArgs({ port: 9222, profile: '/tmp/p' }, 'win32').includes('--enable-unsafe-webgpu'));
   }
   { // cdp-pw: a probe that ends before its browser's close finishes (done()'s process.exit, a throw before its try/finally) leaks nothing
     const early = join(scratch, 'early-exit.mjs');

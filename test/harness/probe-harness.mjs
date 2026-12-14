@@ -177,18 +177,25 @@ export async function noWebGL2(page, { ask = 'xr' } = {}) {
 }
 
 /** The one guard for a probe that needs WebGL 2 (`ask`: GL_ASKS). No context: on Windows every row is n/a (OPTIONAL) and the
- *  probe ends; elsewhere row H0 fails and the probe ends, so Linux and macOS never pass empty. Returns only when the probe
- *  may go on; `close` (awaited) releases what the probe started. Call it before starting anything else (a world server). */
-export async function xrGLOrNa(name, page, { check, na, done, say = console.log }, close = async () => {}, { ask = 'xr', platform = process.platform } = {}) {
+ *  probe ends (or returns `why` with `stop: false` so host-only rows like H1 still run); elsewhere row H0 fails. `close`
+ *  (awaited) releases what the probe started whenever WebGL 2 is absent or throws. Call it before starting a world server. */
+export async function xrGLOrNa(name, page, { check, na, done, say = console.log }, close = async () => {}, { ask = 'xr', platform = process.platform, stop = true, rows = null } = {}) {
   let why; try { why = await noWebGL2(page, { ask }); } catch (e) { await close(); throw e; }   // a throwing precondition still releases what the probe started
   const needs = GL_ASKS[ask].page;
   if (why && platform === 'win32') {
-    na(`${name} (every row: ${needs})`, `${why}: ${needs} needs it, so nothing here can run`);
-    say(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
-    await close(); return done(` (${why})`);
+    if (Array.isArray(rows)) {
+      for (const r of rows) na(`${r} (${needs})`, `${why}: ${needs} needs it, so nothing here can run`);
+      say(`OPTIONAL ${name}: ${rows.length} WebGL rows n/a: ${why}`);   // run.ts lists it under "optional, not run"
+    } else {
+      na(`${name} (every row: ${needs})`, `${why}: ${needs} needs it, so nothing here can run`);
+      say(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
+    }
+    await close();
+    return stop ? done(` (${why})`) : why;
   }
   check(`H0 precondition: this host gives a page the WebGL 2 context ${needs} asks for`, !why, why);
-  if (why) { await close(); return done(); }
+  if (why) { await close(); return stop ? done() : why; }
+  return null;
 }
 
 /** Click the real visor and wait until three presents. The page must be an XR boot (`&xr=1`): on a host with WebGPU the

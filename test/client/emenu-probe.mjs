@@ -41,8 +41,7 @@ if (shotDir) mkdirSync(shotDir, { recursive: true });
 
 // the page joins emenu (joining never founds it) as its owner, so it builds: the wrench pin is live
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' }, worlds: ['emenu'], owner: 'emenudesk' });
-// Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
-const { browser, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser, close } = await launchBrowser();
 
 const settle = async (pg) => {
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 120000 });
