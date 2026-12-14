@@ -43,6 +43,7 @@ const STUBS: Record<string, string> = {
   reachnet: `export const clearMyReach = () => {};`,
   mybody: `export let me = null; export const getMe = () => globalThis.__dm.me ?? null; export const myBodyPrefs = () => ({});`,
   getup: `export const floorUnderLyingBody = () => 0; export const standingYWithoutAvatar = () => 0;`,
+  colliders: `export const raySegment = (...a) => (globalThis.__dm.raySegment ? globalThis.__dm.raySegment(...a) : null);`,
 };
 plugin({
   name: 'dismount-stubs',
@@ -88,6 +89,20 @@ check('D1 stood up at vacated.at on the upper floor: x, y and z as the authority
 seatOn({ action: 'sit' });
 lb.dismountMe('script', [1, 0, 1]);
 check('D4 (control) let go on the ground floor, I stand at 0', Math.abs(ctl.myState.pos.y) < 1e-9, String(ctl.myState.pos.y));
+
+// D5: default 0.7 m step is blocked by a wall -> lands on the seat itself (and steps 0.7 m when clear)
+{
+  G.__dm.raySegment = () => 0.3;
+  seatOn({ action: 'sit' });
+  const blocked = lb.dismountMe('menu'); const pb = ctl.myState.pos.clone();
+  G.__dm.raySegment = null;
+  seatOn({ action: 'sit' });
+  const clear = lb.dismountMe('menu'); const pc = ctl.myState.pos.clone();
+  check('D5 blocked default exit lands at the seat instead of clipping through the wall (clear steps 0.7 m)',
+    blocked && Math.abs(pb.x - 4) < 1e-9 && Math.abs(pb.y - 3.45) < 1e-9 && Math.abs(pb.z + 2) < 1e-9
+      && clear && Math.abs(pc.x - 4) < 1e-9 && Math.abs(pc.y - 3.45) < 1e-9 && Math.abs(pc.z + 1.3) < 1e-9,
+    `blocked=[${pb.x},${pb.y},${pb.z}] clear=[${pc.x},${pc.y},${pc.z}]`);
+}
 
 console.log(`\n${fail ? `\x1b[31m${fail} failed\x1b[0m` : '\x1b[32mall passed\x1b[0m'} — ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);

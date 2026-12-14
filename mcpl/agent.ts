@@ -1,7 +1,7 @@
 import { bodyOf } from "../shared/components.js";
 import { CLASSES } from "../shared/protocol/consent.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
-import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt } from "../shared/sockbody.js";
+import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt, seatExitPos } from "../shared/sockbody.js";
 import { applyStateFrame } from "../shared/video.js";
 import { r3 } from "../shared/protocol/round.js";
 import { BodyStateReader, type BodyObservation } from "./body-state.ts";
@@ -48,7 +48,6 @@ import { emptyView, idOut } from "../shared/protocol/view.js";
 import { hear } from "../shared/chatwindow.js";
 import * as OP from "../shared/requests.js";
 import { localizePoint, prepareRouteLocal, ROUTE_STEP_METRES } from "../shared/structure.js";
-import { qApply } from "../shared/motioneval.js";
 import { effectiveWorldTransform, type Effective } from "./effective.ts";
 import { makeVerdictCache, seatGateCore, nameFromAvatarPath } from "../shared/seatcore.js";
 import { redialer, REDIAL } from "../shared/redial.js";
@@ -100,18 +99,6 @@ type WalkStructure = {
 export const WALK_ARGS_REASON = "move needs a finite destination and a tolerance between 0 and 0.4 metres";
 
 const UNPLANNABLE_LOGGED = new Map<string, string>();
-const UNSEAT_STEP_M = 0.7;
-
-/** Transform a host-local vector through an effective world transform (matching client/lib/player/localbody.js). */
-function applyHostFrame(h: Extract<Effective, { ok: true }>, v: [number, number, number]): [number, number, number] {
-  if (h.lin) return [
-    h.lin[0][0] * v[0] + h.lin[0][1] * v[1] + h.lin[0][2] * v[2],
-    h.lin[1][0] * v[0] + h.lin[1][1] * v[1] + h.lin[1][2] * v[2],
-    h.lin[2][0] * v[0] + h.lin[2][1] * v[1] + h.lin[2][2] * v[2],
-  ];
-  const r = qApply(h.quat, [v[0] * h.scale3[0], v[1] * h.scale3[1], v[2] * h.scale3[2]]);
-  return [r[0], r[1], r[2]];
-}
 
 function onOrAboveFloor(probe: NavProbe, floor: number): NavProbe {
   const GROUNDED = 0.02;
@@ -213,7 +200,6 @@ export class WorldAgent {
    *  name: resolveSeat). Others' come from their frames; mine rides my frames. */
   bodySeats = new Map<string, { to: string }>();
   myOccupancy: { to: string; pose?: string; at?: number } | null = null;
-  private lastSeatPose: { to: string; host: string | null; pos: [number, number, number]; yaw: number } | null = null;
   socketsOf(host: string) {
     const kids = (h: string) => [...this.mounts.entries()].filter(([k, m]) => m.to === h && this.entities.has(k)).map(([k]) => k).sort();
     return socketsUnder(host, kids, (k) => { const e = this.entities.get(k); return e ? recordComponents(e) : null; });
@@ -281,74 +267,36 @@ export class WorldAgent {
       if (text) { const who = subj; this.inbox.push({ ts, kind: "act", who, text }); this.onEvent?.({ ts, kind: "act", who, text }); }
     }
   }
-  private rememberSeatPose(now = this.serverNow()) {
-    const occ = this.myOccupancy;
-    if (!occ) { this.lastSeatPose = null; return; }
-    const same = this.lastSeatPose?.to === occ.to ? this.lastSeatPose : null;
-    const host = this.socketRec(occ.to)?.host ?? this.mounts.get(occ.to)?.to ?? same?.host ?? null;
-    const fx = this.eff(this.name, now);
-    if (fx.ok) {
-      const sf = this.eff(occ.to, now);
-      this.lastSeatPose = { to: occ.to, host, pos: [fx.pos[0], sf.ok ? sf.pos[1] : fx.pos[1], fx.pos[2]], yaw: fx.yaw };
-    } else if (host) {
-      const hf = this.eff(host, now);
-      if (hf.ok) this.lastSeatPose = { to: occ.to, host, pos: [hf.pos[0], hf.pos[1], hf.pos[2]], yaw: hf.yaw };
-    }
-  }
-  private groundLanding(x: number, yHint: number, z: number): { x: number; y: number; z: number } {
-    const from = { x, y: yHint, z };
-    const terrain = (wx: number, wz: number) => this.groundAt(wx, wz, from.y);
-    const g = inWorld(this.world, () => (collidersReady() ? standOn(from, terrain) : null));
-    return { x: from.x, y: g ?? terrain(from.x, from.z), z: from.z };
-  }
-  /** Where this body lands when leaving `seat` (without mutating state), matching client/lib/player/localbody.js:
-   *  explicit authority `at`, else seat (`station.exit` in host frame, or 0.7 m along seat yaw) → host → last known
-   *  resolved seat pose → current `pos`, grounded onto the storey / deck collider / terrain under the exit spot. */
   private occupancyLanding(seat: { to: string; pose?: string; at?: number }, at?: number[] | null): { x: number; y: number; z: number; yaw: number } {
     const now = this.serverNow();
     const sock = this.socketRec(seat.to);
-    const body = bodyOf(sock?.station);
-    const hostId = sock?.host ?? this.mounts.get(seat.to)?.to ?? (this.lastSeatPose?.to === seat.to ? this.lastSeatPose.host : null);
+    const hostId = sock?.host ?? this.mounts.get(seat.to)?.to ?? null;
     const selfEff = this.eff(this.name, now);
     const hostEff = hostId ? this.eff(hostId, now) : null;
     const seatEff = selfEff.ok ? this.eff(seat.to, now) : null;
     const base = selfEff.ok
       ? { pos: [selfEff.pos[0], seatEff?.ok ? seatEff.pos[1] : selfEff.pos[1], selfEff.pos[2]] as [number, number, number], yaw: selfEff.yaw }
-      : hostEff?.ok
-        ? { pos: hostEff.pos, yaw: hostEff.yaw }
-        : this.lastSeatPose?.to === seat.to
-          ? { pos: this.lastSeatPose.pos, yaw: this.lastSeatPose.yaw }
-          : null;
-    let yaw = base ? base.yaw : this.yaw;
-    let x = this.pos.x, yHint = this.pos.y, z = this.pos.z;
-    const ex = body?.exit;
-    if (ex && hostEff?.ok) {
-      const d = applyHostFrame(hostEff, [ex[0], ex[1], ex[2]]);
-      x = hostEff.pos[0] + d[0];
-      yHint = hostEff.pos[1] + d[1];
-      z = hostEff.pos[2] + d[2];
-      if (ex.length === 4) {
-        const f = applyHostFrame(hostEff, [Math.sin(ex[3]), 0, Math.cos(ex[3])]);
-        if (Math.hypot(f[0], f[2]) > 1e-9) yaw = Math.atan2(f[0], f[2]);
-      }
-    } else if (base) {
-      x = base.pos[0] + Math.sin(yaw) * UNSEAT_STEP_M;
-      z = base.pos[2] + Math.cos(yaw) * UNSEAT_STEP_M;
-      yHint = base.pos[1];
-    }
-    if (Array.isArray(at) && at.length === 3 && at.every(Number.isFinite)) {
-      return { x: at[0], y: at[1], z: at[2], yaw };
-    }
-    const g = this.groundLanding(x, yHint, z);
-    return { x: g.x, y: g.y, z: g.z, yaw };
+      : hostEff?.ok ? { pos: hostEff.pos, yaw: hostEff.yaw } : null;
+    const exit = seatExitPos({
+      at,
+      seat: base,
+      exit: bodyOf(sock?.station)?.exit ?? null,
+      host: hostEff?.ok ? hostEff : null,
+      fallbackPos: [this.pos.x, this.pos.y, this.pos.z],
+      fallbackYaw: this.yaw,
+      isClear: (from: number[], to: number[]) => this.walkStructures(this.walkSupport(from[1], from[0], from[2]))
+        .every((s) => s.clear({ x: from[0], z: from[2] }, { x: to[0], z: to[2] })),
+    });
+    if (exit.fromAt) return { x: exit.pos[0], y: exit.pos[1], z: exit.pos[2], yaw: exit.yaw };
+    const pt = { x: exit.pos[0], y: exit.pos[1], z: exit.pos[2] };
+    const y = this.feetGround(false, pt);
+    return { x: pt.x, y, z: pt.z, yaw: exit.yaw };
   }
   setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null) {
     if (seat) {
       if (this.flight) this.endFlight("seat");
-      if (this.lastSeatPose?.to !== seat.to) this.lastSeatPose = null;
       this.myOccupancy = seat;
       this.mounts.set(this.name, { ...seat });
-      this.rememberSeatPose();
       return;
     }
     const was = this.myOccupancy;
@@ -360,7 +308,6 @@ export class WorldAgent {
       ++this.bodyEpoch;
     }
     this.myOccupancy = null;
-    this.lastSeatPose = null;
     this.mounts.delete(this.name);
   }
   people = new Map<string, Person>();
@@ -886,12 +833,10 @@ export class WorldAgent {
   private withBodyFrame(observation: BodyObservation): BodyObservation {
     const mount = this.mounts.get(observation.who);
     if (!mount || !observation.pose) return observation;
-    const now = this.serverNow();
-    const effective = this.eff(observation.who, now);
+    const effective = this.eff(observation.who, this.serverNow());
     if (!effective.ok) return { ...observation, error: observation.self
       ? `nothing of your body was read, since your seat can't be placed: ${effective.why}; detach gets you off it (detach {escape: true} if the seat holds you)${this.joined ? "" : " once this body has rejoined the world"}`
       : `nothing of ${observation.who}'s body was read, since their seat can't be placed: ${effective.why}` };
-    if (observation.self) this.rememberSeatPose(now);
     const clip = bodyOf(this.socketRec(mount.to)?.station)?.clip ?? "sitchair";
     return { ...observation, frame: { source: "mount", to: mount.to, seat: effective.seat ?? null },
       pose: { ...observation.pose, p: effective.pos, yaw: effective.yaw, q: effective.quat, clip,
@@ -951,7 +896,6 @@ export class WorldAgent {
   }
 
   private reconcileFromFold() {
-    if (this.myOccupancy) this.rememberSeatPose();
     const seen = new Set<string>();
     for (const [id, e] of Object.entries(this.st.entities)) {
       seen.add(id);
@@ -979,7 +923,7 @@ export class WorldAgent {
         ...(p.q != null ? { q: p.q } : {}) });   // the relative orientation (PROTOCOL §9.1): foldRecord's parent must not lose it
     }
     for (const [id, m] of this.bodySeats) this.mounts.set(id, { ...m });
-    if (this.myOccupancy) { this.mounts.set(this.name, { ...this.myOccupancy }); this.rememberSeatPose(); }
+    if (this.myOccupancy) this.mounts.set(this.name, { ...this.myOccupancy });
   }
 
   private async applyView(live: boolean, actor: string | null, ts: number | null) {
@@ -1203,7 +1147,6 @@ export class WorldAgent {
         if (b.resting) this.simFlying.delete(id);
       }
     }
-    if (this.myOccupancy) this.rememberSeatPose();
     if (Date.now() - this.senses.lastSkyCheck >= 1000) {
       this.senses.lastSkyCheck = Date.now();
       this.checkSky();
@@ -1872,12 +1815,12 @@ export class WorldAgent {
     return this.cannedY != null && this.pos.y === this.cannedY;
   }
 
-  private feetGround(fromRagdoll = false): number {
-    const from = { x: this.pos.x, y: this.feetY(fromRagdoll), z: this.pos.z };
+  private feetGround(fromRagdoll = false, at?: { x: number; y: number; z: number }): number {
+    const from = at ?? { x: this.pos.x, y: this.feetY(fromRagdoll), z: this.pos.z };
     const terrain = (x: number, z: number) => this.groundAt(x, z, from.y);
     const g = inWorld(this.world, () => (collidersReady() ? standOn(from, terrain) : null));
-    if (g != null) { this.pos.x = from.x; this.pos.z = from.z; }
-    return g ?? terrain(this.pos.x, this.pos.z);
+    if (!at && g != null) { this.pos.x = from.x; this.pos.z = from.z; }
+    return g ?? terrain(from.x, from.z);
   }
 
   private noteWalkProgress(distBefore: number, intended: number) {

@@ -1,4 +1,5 @@
 import { REACH_CHAINS } from './joints.js';
+import { qRotate } from './rot.js';
 import { HUMANOID_BONES } from './humanoid.js';
 import { checkAccepts, checkKeys, nearMiss } from './grab.js';
 import { isReservedAnimName } from './animdefs.js';
@@ -109,6 +110,44 @@ export const vacatedFromMine = (u, mount) => !!(u && mount && typeof u.socket ==
 /** Where the authority let me go (`vacated {at}`, its track of my body restarts there): [x, y, z] or null. The browser and the
  *  agent both stand there, so the body and the authority's track start together. */
 export const vacatedAt = (u) => (Array.isArray(u?.at) && u.at.length === 3 && u.at.every((n) => typeof n === 'number' && Number.isFinite(n)) ? u.at.slice() : null);
+/** Default step-out distance (m) along a seat's yaw when no station.exit is authored. */
+export const SEAT_EXIT_STEP_M = 0.7;
+
+function applyHostLinear(host, v) {
+  if (host.lin) return [
+    host.lin[0][0] * v[0] + host.lin[0][1] * v[1] + host.lin[0][2] * v[2],
+    host.lin[1][0] * v[0] + host.lin[1][1] * v[1] + host.lin[1][2] * v[2],
+    host.lin[2][0] * v[0] + host.lin[2][1] * v[1] + host.lin[2][2] * v[2],
+  ];
+  const s = host.scale3 ?? [1, 1, 1];
+  return qRotate(host.quat, [v[0] * s[0], v[1] * s[1], v[2] * s[2]]);
+}
+
+/** Where a body lands when leaving a seat (browser localbody.js and headless agent.ts share this rule):
+ *  1. explicit authority `at` (`vacated.at`) — returned verbatim (`fromAt: true`, caller skips grounding);
+ *  2. declared `exit` (`station.exit`, [x, y, z] or [x, y, z, yaw] in `host`'s frame) when `host` resolves;
+ *  3. SEAT_EXIT_STEP_M (0.7 m) along `seat.yaw` from `seat.pos`, checked via `isClear(from, to)`; if blocked,
+ *     the seat's own `seat.pos` (never refuse to stand, never clip through a wall). */
+export function seatExitPos({ at = null, seat = null, exit = null, host = null, fallbackPos = [0, 0, 0], fallbackYaw = 0, isClear = null }) {
+  const yaw0 = isNum(seat?.yaw) ? seat.yaw : fallbackYaw;
+  if (Array.isArray(at) && at.length === 3 && at.every(isNum)) {
+    return { pos: [at[0], at[1], at[2]], yaw: yaw0, fromAt: true };
+  }
+  let yaw = yaw0;
+  let pos = seat?.pos ? [seat.pos[0], seat.pos[1], seat.pos[2]] : [fallbackPos[0], fallbackPos[1], fallbackPos[2]];
+  if (exit && host?.pos) {
+    const d = applyHostLinear(host, [exit[0], exit[1], exit[2]]);
+    pos = [host.pos[0] + d[0], host.pos[1] + d[1], host.pos[2] + d[2]];
+    if (exit.length === 4) {
+      const f = applyHostLinear(host, [Math.sin(exit[3]), 0, Math.cos(exit[3])]);
+      if (Math.hypot(f[0], f[2]) > 1e-9) yaw = Math.atan2(f[0], f[2]);
+    }
+  } else if (seat?.pos) {
+    const step = [seat.pos[0] + Math.sin(yaw) * SEAT_EXIT_STEP_M, seat.pos[1], seat.pos[2] + Math.cos(yaw) * SEAT_EXIT_STEP_M];
+    pos = (!isClear || isClear(seat.pos, step)) ? step : [seat.pos[0], seat.pos[1], seat.pos[2]];
+  }
+  return { pos, yaw, fromAt: false };
+}
 /** How near a body must be to sit (a sit from afar would be an unlogged teleport): within `r` m on the ground and
  *  `up`/`down` m of the feet (client/lib/player/localbody.js nearestSeat); the authority allows `lag` more on each, since its
  *  track trails a walking body by one tracked step (client/lib/thingphysics.js, 5 a second). */
