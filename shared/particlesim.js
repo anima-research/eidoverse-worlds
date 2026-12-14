@@ -219,6 +219,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   const rs = () => { let s = alt | 0; if (s === 0) s = 305420679; const k = Math.trunc(s / 127773); s = 16807 * (s - k * 127773) - 2836 * k; if (s < 0) s += 2147483647; alt = s >>> 0; return (alt % 65536) / 65535.0; };
   const RADIAL = V.radial[0] !== 0 || V.radial[1] !== 0;
   const INHERIT = V.inherit ?? 0, COL = em.collision ?? null, SUBS = em.sub ?? [];
+  const HITS = COL?.mask ? colliders.filter((c) => COL.mask.includes(c.name)) : colliders;   // collision.mask: the surfaces it meets
   const ON_BIRTH = SUBS.some((x) => x.on === 'birth'), ON_DEATH = SUBS.some((x) => x.on === 'death');
   // rate mode (spawn.rate or spawn.bursts: Unity's Emission): no cycle; `amount` is the pool, births take free slots and live
   // their own lives. first[i]: a birth's age in the step it was born (s), integrated instead of the whole step
@@ -226,7 +227,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   let spawnClock = 0, rateAcc = 0;
   let subTargets = [], emitAcc = 0, emitSerial = 0, cursor = 0;
   const L = new Float64Array(9), Li = new Float64Array(9), T = [0, 0, 0]; let framed = false;   // the world matrix: linear part, its inverse, translation
-  let fk = 1;   // the frame's mean scale (∛|det|): a world-space emitter's lengths, speeds and accelerations scale by it
+  let fk = 1, sk = 1;   // sk: the frame's mean scale (∛|det|); fk: the same for a world-space emitter, whose accelerations scale by it (1 for a local one: its frame scales them already)
   const T0 = [0, 0, 0], EV = [0, 0, 0]; let movedFrom = false;   // the frame's origin at the last step, and the emitter's velocity (world)
   const SV = [0, 0, 0];   // scratch
 
@@ -292,17 +293,31 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   const toWorld = (x, y, z, o) => { if (!framed || WORLD) { o[0] = x; o[1] = y; o[2] = z; return o; }
     o[0] = L[0] * x + L[3] * y + L[6] * z + T[0]; o[1] = L[1] * x + L[4] * y + L[7] * z + T[1]; o[2] = L[2] * x + L[5] * y + L[8] * z + T[2]; return o; };
   const lin = (M, x, y, z, o) => { o[0] = M[0] * x + M[3] * y + M[6] * z; o[1] = M[1] * x + M[4] * y + M[7] * z; o[2] = M[2] * x + M[5] * y + M[8] * z; return o; };
-  /** The step from (ax, ay, az) to the particle's new place, in the emitter's frame: did it go down through a collider? */
+  /** The step from (ax, ay, az) to the particle's new place, in this sim's coordinates: did it meet a collider? A solid one
+   *  (a heightfield: Godot's) is met going down, and under it is inside it; a two-sided one (solid: false, water) is met
+   *  crossing it either way, rain going in and bubbles coming out, and the side it came from is its side. collision.radius
+   *  (× its size) is how far its centre stays from the surface. */
   function collide(i, ax, ay, az, size) {
     toWorld(ax, ay, az, A); toWorld(ox[i], oy[i], oz[i], W);
-    let first = 2, by = null, hy = 0, bi = 0;
-    for (const [ci, c] of colliders.entries()) {
-      const hb = c.heightAt(W[0], W[2]); if (hb == null || W[1] >= hb) continue;   // ends above it (most steps: one lookup)
-      const ha = c.heightAt(A[0], A[2]);
-      let t = 0;   // began under it, as a wave rose past it (Godot: under a heightfield is inside it): out at its start
-      if (ha == null) t = 1;
-      else if (A[1] >= ha) t = (A[1] - ha) / ((A[1] - ha) - (W[1] - hb));
-      if (t < first) { first = t; by = c; bi = ci + 1; hy = ha == null ? hb : ha + (hb - ha) * t; }
+    const r = COL.radius * size * sk;   // in the world (sk: the frame's mean scale)
+    let first = 2, by = null, hy = 0, bi = 0, side = 1;
+    for (const [ci, c] of HITS.entries()) {
+      const hb = c.heightAt(W[0], W[2]); if (hb == null) continue;
+      let t, s = 1;
+      if (c.solid === false) {
+        const ha = c.heightAt(A[0], A[2]); if (ha == null) continue;   // a shore's edge: no crossing
+        s = A[1] >= ha ? 1 : -1;
+        const dA = A[1] - ha - s * r, dB = W[1] - hb - s * r;
+        if (s * dB >= 0) continue;   // ends on its own side
+        t = s * dA <= 0 ? 0 : dA / (dA - dB);
+      } else {
+        if (W[1] >= hb + r) continue;   // ends above it (most steps: one lookup)
+        const ha = c.heightAt(A[0], A[2]);
+        t = 0;   // began under it, as a wave rose past it (Godot: under a heightfield is inside it): out at its start
+        if (ha == null) t = 1;
+        else if (A[1] >= ha + r) t = (A[1] - ha - r) / ((A[1] - ha - r) - (W[1] - hb - r));
+      }
+      if (t < first) { const ha = c.heightAt(A[0], A[2]) ?? hb; first = t; by = c; bi = ci + 1; side = s; hy = ha + (hb - ha) * t; }
     }
     if (!by) { rest[i] = 0; return; }
     // an IMPACT is an arrival: a particle resting on this collider (it came to rest there last step) meets it again every
@@ -310,13 +325,14 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     const arrived = rest[i] !== bi;
     hit.x = A[0] + (W[0] - A[0]) * first; hit.y = hy; hit.z = A[2] + (W[2] - A[2]) * first; hit.collider = by.name; hit.size = size;
     if (arrived) onCollision?.(hit);
-    if (framed && !WORLD) lin(Li, hit.x - T[0], hit.y - T[1], hit.z - T[2], A); else { A[0] = hit.x; A[1] = hit.y; A[2] = hit.z; }
-    const lx = A[0], ly = A[1], lz = A[2];   // the hit in the emitter's frame: on the surface
+    const cy = hy + side * r;   // its centre, on its side of the surface
+    if (framed && !WORLD) lin(Li, hit.x - T[0], cy - T[1], hit.z - T[2], A); else { A[0] = hit.x; A[1] = cy; A[2] = hit.z; }
+    const lx = A[0], ly = A[1], lz = A[2];   // where it meets the surface, in this sim's coordinates
     if (COL.mode === 'hide') { active[i] = 0; if (arrived) subEmit(i, lx, ly, lz, 'collision'); return; }   // not a death (Unity, Godot)
-    // rigid (Godot's response): on the surface, the normal part of the velocity out, friction across it, bounce back
+    // rigid (Godot's response): at the surface, the normal part of the velocity out, friction across it, bounce back
     ox[i] = lx; oy[i] = ly; oz[i] = lz;
     const e = 0.05, n0 = by.heightAt(hit.x - e, hit.z), n1 = by.heightAt(hit.x + e, hit.z), n2 = by.heightAt(hit.x, hit.z - e), n3 = by.heightAt(hit.x, hit.z + e);
-    const N = n0 == null || n1 == null || n2 == null || n3 == null ? [0, 1, 0] : norm3([(n0 - n1) / (2 * e), 1, (n2 - n3) / (2 * e)]);
+    const N = n0 == null || n1 == null || n2 == null || n3 == null ? [0, 1, 0] : norm3([(n0 - n1) / (2 * e), 1, (n2 - n3) / (2 * e)]);   // from either side: −N gives the same response
     const v = framed && !WORLD ? lin(L, vx[i], vy[i], vz[i], A) : (A[0] = vx[i], A[1] = vy[i], A[2] = vz[i], A);
     const vn = v[0] * N[0] + v[1] * N[1] + v[2] * N[2];
     const bounce = Math.abs(vn) >= 2 / Math.min(2, Math.max(1, COL.bounce + 1)) ? COL.bounce : 0;
@@ -513,7 +529,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     L[0] = a; L[1] = b; L[2] = c; L[3] = d; L[4] = e; L[5] = f; L[6] = g; L[7] = h; L[8] = k; T[0] = m[12]; T[1] = m[13]; T[2] = m[14];
     Li[0] = A0 / det; Li[1] = (c * h - b * k) / det; Li[2] = (b * f - c * e) / det; Li[3] = A1 / det; Li[4] = (a * k - c * g) / det;
     Li[5] = (c * d - a * f) / det; Li[6] = A2 / det; Li[7] = (b * g - a * h) / det; Li[8] = (a * e - b * d) / det;
-    fk = Math.cbrt(Math.abs(det)) || 1; const G = F.gravity, s = fk;
+    fk = sk = Math.cbrt(Math.abs(det)) || 1; const G = F.gravity, s = fk;
     if (WORLD) { gx = G[0] * fk; gy = G[1] * fk; gz = G[2] * fk; } else { lin(Li, G[0] * s, G[1] * s, G[2] * s, SV); gx = SV[0]; gy = SV[1]; gz = SV[2]; }
     if (!WORLD) fk = 1;   // a local emitter's frame scales its lengths already
     return sim;

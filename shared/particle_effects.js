@@ -79,7 +79,7 @@ export const EFFECT_LIMITS = Object.freeze({
   extent: 64, speed: 50, accel: 100, damping: 100, angle: 20 * Math.PI, angularVelocity: 20 * Math.PI, size: [0.001, 8], random: [0, 10],
   points: 16, curveValue: [0, 16], hue: [-1, 1], params: 16, bindings: 8, frames: 16, animSpeed: 64,
   drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80, subAmount: 200, subs: 4, inherit: 2, stretch: 16, stretchVelocity: 10,
-  spawnRate: 4000, bursts: 8, burstTime: 60, cycles: 1000, burstInterval: [0.01, 60],
+  collisionRadius: 2, spawnRate: 4000, bursts: 8, burstTime: 60, cycles: 1000, burstInterval: [0.01, 60],
 });
 const L = EFFECT_LIMITS;
 
@@ -94,7 +94,7 @@ const FIELDS = {
   forces: ['gravity', 'linear', 'radial', 'tangential', 'damping'],
   rotation: ['angle', 'velocity'], size: ['base', 'random', 'curve'], color: ['base', 'alpha', 'ramp', 'initial', 'hue'],
   drift: ['amount', 'rate'], swirl: ['radius', 'rate'], converge: ['amount'], flicker: ['amount', 'rate'],
-  collision: ['mode', 'bounce', 'friction'],
+  collision: ['mode', 'bounce', 'friction', 'radius', 'mask'],
   render: ['texture', 'blend', 'flipbook', 'mode', 'stretch', 'sort'],
 };
 /** Objects inside a module, read and checked like a module's own fields (a param can't bind inside one: paths are module.field). */
@@ -104,6 +104,8 @@ const SUB_FIELDS = ['emitter', 'on', 'amount'];
 /** `spawn.bursts` is a LIST of these (Unity's Burst: time, count, cycles (0: forever), interval). */
 const BURST_FIELDS = ['time', 'count', 'cycles', 'interval'];
 export const COLLISION_MODES = ['rigid', 'hide'];
+/** collision.mask's names: the world's collision surfaces today (Godot's collision_mask, by name). More may join. */
+export const SURFACES = ['ground', 'water'];
 /** Unity's simulationSpace (Local | World; Godot's local_coords): where an emitter's particles live once born. */
 export const SPACES = ['local', 'world'];
 export const SUB_ON = ['collision', 'birth', 'death'];   // Unity's Sub Emitters types (Godot: at_collision, at_start, at_end)
@@ -209,7 +211,9 @@ function checkEmitter(e, at, fix = null) {
     const x = between(v, 'inherit', [-L.inherit, L.inherit], 'velocity.inherit') ?? rangeIn(v, 'radial', -L.speed, L.speed, 'velocity.radial'); if (x) return x; }
   if (e.collision) { const c = e.collision;
     if (c.mode !== undefined && !COLLISION_MODES.includes(c.mode)) return `${at}.collision.mode is ${COLLISION_MODES.join(' | ')}`;
-    const x = between(c, 'bounce', [0, 1], 'collision.bounce') ?? between(c, 'friction', [0, 1], 'collision.friction'); if (x) return x; }
+    const x = between(c, 'bounce', [0, 1], 'collision.bounce') ?? between(c, 'friction', [0, 1], 'collision.friction') ?? between(c, 'radius', [0, L.collisionRadius], 'collision.radius'); if (x) return x;
+    if (c.mask !== undefined && !(Array.isArray(c.mask) && c.mask.length >= 1 && c.mask.length <= SURFACES.length && c.mask.every((m) => SURFACES.includes(m)) && new Set(c.mask).size === c.mask.length))
+      return `${at}.collision.mask is a list of the surfaces it meets, each once (${SURFACES.join(', ')})`; }
   if (e.forces) { const f = e.forces;
     const x = vecIn(f, 'gravity', L.accel, 'forces.gravity') ?? rangeIn(f, 'linear', -L.accel, L.accel, 'forces.linear') ?? rangeIn(f, 'radial', -L.accel, L.accel, 'forces.radial')
       ?? rangeIn(f, 'tangential', -L.accel, L.accel, 'forces.tangential') ?? rangeIn(f, 'damping', 0, L.damping, 'forces.damping'); if (x) return x; }
@@ -353,6 +357,9 @@ function dropUnknownValues(o, at, skipped) {
   if (o.space !== undefined && !SPACES.includes(o.space)) { drop('space', o.space); delete o.space; }   // drawn local: it rides its thing
   if (isObj(o.shape) && o.shape.type !== undefined && !SHAPES.includes(o.shape.type)) { drop('shape', o.shape.type); delete o.shape; }
   if (isObj(o.collision) && o.collision.mode !== undefined && !COLLISION_MODES.includes(o.collision.mode)) { drop('collision', o.collision.mode); delete o.collision; }
+  if (isObj(o.collision) && Array.isArray(o.collision.mask) && o.collision.mask.some((m) => !SURFACES.includes(m))) {   // a surface from later: it meets the rest
+    const known = o.collision.mask.filter((m) => SURFACES.includes(m)); drop('collision.mask', o.collision.mask.filter((m) => !SURFACES.includes(m)));
+    if (known.length) o.collision = { ...o.collision, mask: known }; else delete o.collision; }   // none it knows: it meets nothing here
   if (isObj(o.render) && o.render.blend !== undefined && !BLENDS.includes(o.render.blend)) { drop('render.blend', o.render.blend); delete o.render.blend; }
   if (isObj(o.render) && o.render.sort !== undefined && !SORTS.includes(o.render.sort)) { drop('render.sort', o.render.sort); delete o.render.sort; }
   if (isObj(o.render) && o.render.mode !== undefined && !RENDER_MODES.includes(o.render.mode)) { drop('render.mode', o.render.mode); delete o.render.mode; delete o.render.stretch; }
@@ -456,7 +463,8 @@ export function resolveEmitter(e) {
     flicker: e.flicker ? { amount: e.flicker.amount, rate: e.flicker.rate ?? 7 } : null,
     render: { texture: rd.texture ?? null, blend: rd.blend ?? 'alpha', flipbook: { h: fb.h ?? 1, v: fb.v ?? 1, speed: range(fb.speed, [0, 0]), offset: range(fb.offset, [0, 0]), loop: fb.loop !== false },
       mode: rd.mode ?? 'billboard', sort: rd.sort ?? 'index', stretch: { length: rd.stretch?.length ?? 1, velocity: rd.stretch?.velocity ?? 0, max: rd.stretch?.max ?? 8 } },
-    collision: e.collision ? { mode: e.collision.mode ?? 'rigid', bounce: e.collision.bounce ?? 0, friction: e.collision.friction ?? 0 } : null,
+    // radius 0: its centre meets the surface (Godot's base size is a point too); no mask: every surface
+    collision: e.collision ? { mode: e.collision.mode ?? 'rigid', bounce: e.collision.bounce ?? 0, friction: e.collision.friction ?? 0, radius: e.collision.radius ?? 0, mask: e.collision.mask ?? null } : null,
     sub: (e.sub ?? []).map((x) => ({ emitter: x.emitter, on: x.on ?? 'collision', amount: x.amount ?? 1 })),
     driven: false,   // another emitter's sub-emitter target (resolveParticles sets it): born only from its source
   };

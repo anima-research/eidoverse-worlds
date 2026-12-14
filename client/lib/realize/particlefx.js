@@ -5,7 +5,8 @@ import { heightAt } from '../terrain.js';
 
 export const FAR = 90;
 /** What a colliding particle meets (an effect's `collision`): this viewer's water surface, then its ground. */
-export const WORLD_COLLIDERS = Object.freeze([{ name: 'water', heightAt: (x, z) => surfaceHeightAt(x, z) }, { name: 'ground', heightAt: (x, z) => heightAt(x, z) }]);
+// water is two-sided (solid: false): met crossing it either way (rain going in, bubbles coming out); the ground is solid
+export const WORLD_COLLIDERS = Object.freeze([{ name: 'water', solid: false, heightAt: (x, z) => surfaceHeightAt(x, z) }, { name: 'ground', heightAt: (x, z) => heightAt(x, z) }]);
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const _st = [0, 1], _ra = [1, 0, 0], _ua = [0, 1, 0], _cr = [1, 0, 0], _cu = [0, 1, 0], _qr = [1, 0, 0], _qu = [0, 1, 0], _cp = [0, 0, 0];
 

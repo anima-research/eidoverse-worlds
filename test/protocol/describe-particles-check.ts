@@ -80,8 +80,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["an emit walks every free slot once", "shared/particlesim.js", "const i = (from + j) % n;", "const i = (cursor + j) % n;", ["G9"]],
   ["a particle born under a surface is inside it", "shared/particlesim.js", "if (COL && active[i]) collide(i, qx, qy, qz, sz);", "if (COL && active[i] && !restart) collide(i, qx, qy, qz, sz);", ["G10"]],
   ["a full pool counts what it drops", "shared/particlesim.js", "sim.dropped += k;", "", ["G9"]],
-  ["a hit is found along the step, not at its end", "shared/particlesim.js", "t = (A[1] - ha) / ((A[1] - ha) - (W[1] - hb));", "t = 1;", ["G10"]],
-  ["under a heightfield is inside it", "shared/particlesim.js", "let t = 0;   // began under it", "let t = 2;   // began under it", ["G10"]],
+  ["a hit is found along the step, not at its end", "shared/particlesim.js", "t = (A[1] - ha - r) / ((A[1] - ha - r) - (W[1] - hb - r));", "t = 1;", ["G10"]],
+  ["under a heightfield is inside it", "shared/particlesim.js", "t = 0;   // began under it", "t = 2;   // began under it", ["G10"]],
   ["colliders are in the world", "shared/particlesim.js", "L[7] * z + T[1];", "L[7] * z;", ["G10"]],
   ["hide ends a particle at its hit", "shared/particlesim.js", "if (COL.mode === 'hide') { active[i] = 0;", "if (false) { active[i] = 0;", ["G10"]],
   ["rigid bounces (Godot's response)", "shared/particlesim.js", "v[k] = (v[k] - N[k] * vn) * f - N[k] * vn * bounce;", "v[k] = (v[k] - N[k] * vn) * f;", ["G10"]],
@@ -108,6 +108,10 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a rate has no cycle to spread", "shared/particle_effects.js", "&& (S.explosiveness !== undefined || S.randomness !== undefined))", "&& false)", ["G17"]],
   ["radial launches out from the origin", "shared/particlesim.js", "vx[i] += (dx / l) * sp; vy[i] += (dy / l) * sp; vz[i] += (dz / l) * sp; }", "vx[i] += sp; }", ["G18"]],
   ["radial from a point goes every way", "shared/particlesim.js", "dx = r * Math.cos(t); dy = u; dz = r * Math.sin(t); l = 1; }", "dx = 0; dy = 1; dz = 0; l = 1; }", ["G18"]],
+  ["water is two-sided", "shared/particlesim.js", "      if (c.solid === false) {", "      if (false) {", ["G19"]],
+  ["a collision radius keeps the centre off the surface", "shared/particlesim.js", "const cy = hy + side * r;", "const cy = hy;", ["G19"]],
+  ["collision.mask filters the surfaces", "shared/particlesim.js", "const HITS = COL?.mask ? colliders.filter((c) => COL.mask.includes(c.name)) : colliders;", "const HITS = colliders;", ["G19"]],
+  ["the client's water is two-sided", "client/lib/realize/particlefx.js", "{ name: 'water', solid: false, heightAt:", "{ name: 'water', heightAt:", ["P15"]],
   ["a hit fires the sub-emitter", "shared/particlesim.js", "subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local' });", "void 0;", ["G11"]],
   ["a stretch is as long as the speed the camera sees", "shared/particlesim.js", "out[1] = Math.min(st.max, st.length + st.velocity * s);", "out[1] = Math.min(st.max, st.length + st.velocity * Math.hypot(vx, vy, vz));", ["G12"]],
   ["the older bag is refused in a write", "shared/particle_effects.js", "  if (legacy.length) return `${legacy.join", "  if (false) return `${legacy.join", ["X2"]],
@@ -422,6 +426,15 @@ const cases: Case[] = [
         return { n: a.length, speed: a.every((i) => Math.abs(Math.hypot(...V(i)) - 3) < 1e-5), mean: Math.hypot(...mean), out: a.every((i) => { const p = P(i), v = V(i); return p[0] * v[0] + p[1] * v[1] + p[2] * v[2] > 0; }), flat: a.every((i) => Math.abs(P(i)[1]) < 1e-6) }; };
       return { ball: go({ type: "point" }), ring: go({ type: "ring", radius: 1, inner: 1, height: 0, axis: [0, 1, 0] }) }; },
     good: (o) => o.ball.n === 200 && o.ball.speed && o.ball.mean < 0.5 && o.ball.out && o.ring.speed && o.ring.out && o.ring.flat },
+  { id: "G19", what: "collision against a two-sided surface (water: solid false) and a solid one (ground), with radius and mask: rain falling in is met from above; a bubble rising from under it is met from below (not ended at birth, as under the ground would be), and a rigid one rests under the surface, its centre radius × size below, hit once; on the ground a radius keeps the centre that far up; mask [ground] falls through the water to the ground", run() {
+      const W = { name: "water", solid: false, heightAt: () => 0 }, G = { name: "ground", heightAt: () => -2 };
+      const drop = (y0: number, g: number, col: any) => { const hits: any[] = [];
+        const s = PS.makeSim(em({ spawn: { amount: 1, lifetime: 9 }, size: { base: 0.2 }, velocity: { speed: [0, 0] }, forces: { gravity: [0, g, 0] }, collision: col }), { seed: 1, colliders: [W, G], onCollision: (h: any) => hits.push(`${h.collider}@${h.y}`) });
+        s.setEmitting(false); s.emit(1, { at: [0, y0, 0] }); for (let t = 0; t < 3; t += 1 / 60) s.step(1 / 60);
+        return { hits, y: s.alive[0] ? +s.pos[1].toFixed(4) : null }; };
+      return { rain: drop(1, -9.8, { mode: "hide" }), bubble: drop(-1, 3, { mode: "hide" }), rests: drop(-1, 3, { mode: "rigid", radius: 0.5 }), ground: drop(1, -9.8, { mode: "rigid", radius: 0.5, mask: ["ground"] }) }; },
+    good: (o) => JSON.stringify(o.rain) === JSON.stringify({ hits: ["water@0"], y: null }) && JSON.stringify(o.bubble) === JSON.stringify({ hits: ["water@0"], y: null })
+      && JSON.stringify(o.rests) === JSON.stringify({ hits: ["water@0"], y: -0.1 }) && JSON.stringify(o.ground) === JSON.stringify({ hits: ["ground@-2"], y: -1.9 }) },
   { id: "G12", what: "stretched (Unity's freeform stretched billboard, Godot's align_y): drawn along its motion as the camera sees it, longer by velocity × that speed up to max; head-on it is round, never a sliver", run() {
       const st = { length: 1, velocity: 0.35, max: 3.5 }, R = [1, 0, 0], U = [0, 1, 0];
       return Object.fromEntries(Object.entries({ fall: [0, -5, 0], side: [5, 0, 0], headOn: [0, 0, -5], fast: [0, -50, 0] }).map(([k, v]) => [k, PS.stretchOf(v[0], v[1], v[2], R, U, st).map((x: number) => +x.toFixed(4))])); },
@@ -510,23 +523,23 @@ const cases: Case[] = [
       const bad = (e: any) => show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...e }, spray] }) }));
       const hit = { collision: { mode: "hide" } };
       const out = { mode: bad({ collision: { mode: "stick" } }), bounce: bad({ collision: { bounce: 2 } }), self: bad({ ...hit, sub: [{ emitter: 0 }] }), amount: bad({ ...hit, sub: [{ emitter: 1, amount: PE.EFFECT_LIMITS.subAmount + 1 } ] }),
-        list: bad({ ...hit, sub: { emitter: 1 } }), inert: bad({ sub: [{ emitter: 1 }] }), inherit: bad({ velocity: { ...e0.velocity, inherit: 3 } }), render: bad({ render: { mode: "mesh" } }), sort: bad({ render: { sort: "depth" } }), space: bad({ space: "custom" }), burst: bad({ spawn: { amount: 10, bursts: [{ count: 10, cycles: -1 }] } }),
+        list: bad({ ...hit, sub: { emitter: 1 } }), inert: bad({ sub: [{ emitter: 1 }] }), inherit: bad({ velocity: { ...e0.velocity, inherit: 3 } }), render: bad({ render: { mode: "mesh" } }), sort: bad({ render: { sort: "depth" } }), space: bad({ space: "custom" }), burst: bad({ spawn: { amount: 10, bursts: [{ count: 10, cycles: -1 }] } }), mask: bad({ collision: { mask: ["roof"] } }),
         stretch: bad({ render: { mode: "stretched", stretch: { max: 99 } } }), loose: bad({ render: { stretch: { max: 2 } } }),
         ring: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...hit, sub: [{ emitter: 1 }] }, { ...spray, ...hit, sub: [{ emitter: 0 }] }] }) })) };
       return { up: show(up), same: !!read && F.jcs(read.emitters[0]) === F.jcs(opened.emitters[0]), em0: em0 && { c: em0.collision, sub: em0.sub, inh: em0.velocity.inherit, mode: em0.render.mode, st: em0.render.stretch, space: em0.space }, out }; },
     good: (o) => o.up === "ok" && o.same && o.em0?.c?.mode === "hide" && o.em0.c.bounce === 0.3 && o.em0.sub?.[0]?.emitter === 1 && o.em0.sub[0].amount === 2 && o.em0.inh === 0.25
       && o.em0.mode === "stretched" && o.em0.st?.velocity === 0.35 && o.em0.space === "world" && Object.entries({ mode: "collision.mode", bounce: "collision.bounce", self: "sub[0].emitter", amount: "sub[0].amount", list: "].sub is a list",
-        inert: "sub[0]: on collision needs", inherit: "velocity.inherit", render: "render.mode", sort: "render.sort is index", space: ".space is local | world", burst: "spawn.bursts[0].cycles", stretch: "render.stretch.max", loose: "render.stretch only applies", ring: "lead back to it" })
+        inert: "sub[0]: on collision needs", inherit: "velocity.inherit", render: "render.mode", sort: "render.sort is index", space: ".space is local | world", burst: "spawn.bursts[0].cycles", mask: "collision.mask is a list", stretch: "render.stretch.max", loose: "render.stretch only applies", ring: "lead back to it" })
         .every(([k, f]) => /^refused /.test(o.out[k]) && o.out[k].includes(f)) },
   { id: "P12", what: "an enum value a client doesn't know (a newer authority's) drops what holds it and the rest draws, in one note: space (drawn local), the module for shape and collision, the field for render.blend and render.mode, the entry for a sub-emitter (glTF's rule, as for unknown fields)", run() {
       const e0 = doc().emitters[0], hide = { collision: { mode: "hide" } };
       const later = doc({ emitters: [{ ...e0, space: "custom", shape: { type: "torus" }, collision: { mode: "stick" }, render: { blend: "screen", mode: "ribbon", sort: "depth", stretch: { max: 2 } } },
-        { ...e0, ...hide, sub: [{ emitter: 2, on: "trigger" }] }, { spawn: { amount: 8, lifetime: 0.5 } }] });
+        { ...e0, collision: { mode: "hide", mask: ["water", "objects"] }, sub: [{ emitter: 2, on: "trigger" }] }, { spawn: { amount: 8, lifetime: 0.5 } }] });
       const h = `sha256:${"e".repeat(64)}`; const r = PE.resolveParticles({ effect: h }, { entityId: "x", lookup: (b: string) => (b === h ? later : null) });
       const [a, b] = r.emitters ?? [];
-      return { ok: r.ok, why: r.why, amount: a?.spawn?.amount, space: a?.space, shape: a?.shape?.type, col: a?.collision, blend: a?.render?.blend, mode: a?.render?.mode, keptCol: b?.collision?.mode, sub: b?.sub?.length, notes: r.notes }; },
-    good: (o) => o.ok === true && o.amount === 40 && o.space === "local" && o.shape === "point" && o.col === null && o.blend === "alpha" && o.mode === "billboard" && o.keptCol === "hide" && o.sub === 0
-      && o.notes?.length === 1 && ["space (\"custom\")", "shape (\"torus\")", "collision (\"stick\")", "render.blend", "render.mode", "render.sort (\"depth\")", "sub[0] (\"trigger\")"].every((x) => o.notes[0].includes(x)) },
+      return { ok: r.ok, why: r.why, amount: a?.spawn?.amount, space: a?.space, shape: a?.shape?.type, col: a?.collision, blend: a?.render?.blend, mode: a?.render?.mode, keptCol: b?.collision?.mode, mask: b?.collision?.mask, sub: b?.sub?.length, notes: r.notes }; },
+    good: (o) => o.ok === true && o.amount === 40 && o.space === "local" && o.shape === "point" && o.col === null && o.blend === "alpha" && o.mode === "billboard" && o.keptCol === "hide" && JSON.stringify(o.mask) === '["water"]' && o.sub === 0
+      && o.notes?.length === 1 && ["space (\"custom\")", "shape (\"torus\")", "collision (\"stick\")", "render.blend", "render.mode", "render.sort (\"depth\")", "collision.mask ([\"objects\"])", "sub[0] (\"trigger\")"].every((x) => o.notes[0].includes(x)) },
   { id: "P13", what: "a sub-emitter's target is driven as the document is WRITTEN: when its only trigger is one this client doesn't know, it stays silent (never a fountain playing on its own), while its source draws", run() {
       const e0 = doc().emitters[0];
       const later = doc({ emitters: [{ ...e0, sub: [{ emitter: 1, on: "trigger" }] }, { spawn: { amount: 8, lifetime: 0.5 }, velocity: { speed: [1, 1] } }] });
@@ -545,6 +558,10 @@ const cases: Case[] = [
         L: [L.emitters, L.amount, L.totalAmount, L.lifetime[1], L.speed], up: show(s.call("bob", "upload", { effect: later })) }; },
     good: (o) => o.ok === true && o.n === o.L[0] && o.amount <= o.L[1] && o.total <= o.L[2] && o.life === o.L[3] && o.speed === o.L[4] && o.alpha === 0.5
       && o.notes?.length >= 1 && /clamped to this client's limits/.test(o.notes.join(" ")) && /^refused /.test(o.up) },
+  { id: "P15", what: "the client's world colliders: water two-sided (solid false: rain goes in, bubbles come out), the ground solid; the names collision.mask takes", run() {
+      const src = fs.readFileSync(inTree("client/lib/realize/particlefx.js", "client/lib/particlefx.js"), "utf8");
+      return { water: /\{ name: 'water', solid: false, heightAt:/.test(src), ground: /\{ name: 'ground', heightAt:/.test(src), names: PE.SURFACES }; },
+    good: (o) => o.water && o.ground && JSON.stringify(o.names) === JSON.stringify(["ground", "water"]) },
 ];
 
 const only = opt("only")?.split(",") ?? null;
