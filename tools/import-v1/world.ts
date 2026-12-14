@@ -69,6 +69,7 @@ function readOld(srcBytes: Buffer) {
 
 function identityMapper(old: Any[], dir: ReturnType<typeof directoryFor> | null, { salt, accountSalt, known = null, owner = null }: { salt: Buffer; accountSalt: Buffer; known?: ((name: string) => Known | null) | null; owner?: OwnerClaim | null }) {
   const planned: Record<string, Entry> = {}; const memo = new Map<string, string>();
+  const byName = new Map<string, string>(), bySub = new Map<string, string>();
   const fromOf = new Map<string, string>();
   const unbound = new Map<string, string>();
   const unboundCode = new Map<string, "none" | "several" | "foreign">();
@@ -97,7 +98,11 @@ function identityMapper(old: Any[], dir: ReturnType<typeof directoryFor> | null,
     let id = (sub === undefined && display !== null ? memo.get(nameKey(display)) : undefined) ?? memo.get(key) ?? (acct && dir ? dir.idOfSub(acct) : null) ?? null;
     if (!id) { id = stable(key); if (!dir?.entry(id)) planned[id] = { name: display || "someone", subs: acct ? [acct] : [], kind: acct ? "account" : "imported", since: Date.now() }; }
     if (display && planned[id]?.name === "someone") planned[id].name = display;
-    memo.set(key, id); if (display !== null) memo.set(nameKey(display), id); return id; };
+    memo.set(key, id); if (display !== null) { memo.set(nameKey(display), id); byName.set(display, id); }
+    if (sub !== undefined) bySub.set(sub, id);
+    if (isAccountName(name)) bySub.set(name, id);
+    if (acct) bySub.set(acct, id);
+    return id; };
   for (const e of old) { const a = e?.args ?? {};
     if ((e?.verb === "grant" || e?.verb === "ban") && typeof a.id === "string" && typeof a.sub === "string") who(a.id, { sub: a.sub });
     if (e?.verb === "genesis") for (const [k, v] of Object.entries<Any>(a.roles ?? {})) if (k !== "*" && typeof v?.sub === "string") who(k, { sub: v.sub });
@@ -115,7 +120,7 @@ function identityMapper(old: Any[], dir: ReturnType<typeof directoryFor> | null,
     const acct = e.subs[0]; return { name: e.name, account: acct ? acct.split(":").slice(0, 2).join(":") : null, from: acct ? (fromOf.get(acct) ?? "this server's directory") : null, why: acct ? null : (unbound.get(e.name) ?? "main recorded no account for this name") }; };
   const accountOf = (id: string) => { const e = planned[id] ?? dir?.entry(id) ?? null; const acct = e?.subs[0] ?? null;
     return { name: e?.name ?? id, account: acct, from: acct ? (fromOf.get(acct) ?? "this server's directory") : null, unbound: acct ? null : (unboundCode.get(e?.name ?? "") ?? "none") }; };
-  return { who, planned, stable, idOfName: (n: string) => memo.get(nameKey(n)), describe, accountOf };
+  return { who, planned, stable, idOfName: (n: string) => byName.get(n), nameIds: byName, subIds: bySub, describe, accountOf };
 }
 function identitySalt(worldsDir: string, sourceSha256: string): { salt: Buffer; accountSalt: Buffer } {
   const c = custodyAt(custodyFileIn(worldsDir));
@@ -283,7 +288,7 @@ export function translateV1World(srcDir: string, destDir: string, { founderKey, 
   const owner = ownerClaimOf(srcDir, claim);
   const cust = custodyAt(custodyFileIn(path.dirname(destDir)));
   if (approval && path.resolve(path.dirname(destDir)) !== path.resolve(srcWorlds)) throw new Error(`the approval is refused: "${destDir}" is not under the old world's worlds dir ${srcWorlds}, whose custody the dry run derived its identities from. Nothing written`);
-  const { who, planned, stable, idOfName, describe } = identityMapper(old, dir, { ...identitySalt(path.dirname(destDir), source.sha256), known: mainKnowledge(srcWorlds, { self: path.basename(path.resolve(srcDir)) }), owner });
+  const { who, planned, stable, idOfName, nameIds, subIds, describe } = identityMapper(old, dir, { ...identitySalt(path.dirname(destDir), source.sha256), known: mainKnowledge(srcWorlds, { self: path.basename(path.resolve(srcDir)) }), owner });
   if (approval && approval.operator.key !== cust.operator()) throw new Error(`the approval is refused: countersigned by ${approval.operator.key}, not this host's operator key ${cust.operator()}. Nothing written`);
   const addressed = new Map<string, string>();
   const content = (p: string) => { const h = contentAddressOf(p); if (!h) return null; addressed.set(h, p); if (!storeNameMatches(p)) renamedBlobs.push(p); return `sha256:${h}`; };
@@ -337,7 +342,7 @@ export function translateV1World(srcDir: string, destDir: string, { founderKey, 
       people.unshift({ name: claimed.name, role: "owner", id, account: claimed.account, from: "claimed: they upgraded it (it had no owner)", claimed: true }); }
     for (const [h, p] of addressed) recordEido(h, p);
     if (!deferIdentities) dir.put(planned);
-    return { source, unparsed, planned, people, claimed, effects: [...(r.effects?.keys() ?? [])], identities: Object.keys(planned).length, renamedBlobs, addressed: [...addressed.keys()], stats: r.stats, entries: live.entries.length, worldId: back.worldId, digest: digest(live.state()), ...places, ...(sim ? { sim } : {}) };
+    return { source, unparsed, planned, people, claimed, idOfName: nameIds, idOfSub: subIds, effects: [...(r.effects?.keys() ?? [])], identities: Object.keys(planned).length, renamedBlobs, addressed: [...addressed.keys()], stats: r.stats, entries: live.entries.length, worldId: back.worldId, digest: digest(live.state()), ...places, ...(sim ? { sim } : {}) };
   } catch (x) {
     const undone: string[] = [];
     for (const { file, before } of [...touched].reverse()) try { if (before === null) fs.rmSync(file, { force: true }); else fs.writeFileSync(file, before); undone.push(path.basename(file)); } catch { }
