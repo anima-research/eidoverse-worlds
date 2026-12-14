@@ -52,7 +52,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 
 const runSelf = selfRunner("test/protocol/build-check.ts");
 if (argv.includes("--mutants")) await runMutants("build-check", MUTANTS, {
-  tree: () => mutantTree("bmut", { dirs: ["shared", "server", "tools", "test", "defs", "client"], files: ["package.json", "tsconfig.json", "bunfig.toml"], linkNodeModules: true }),
+  tree: () => mutantTree("bmut", { copy: ["shared", "server", "tools", "test", "defs", "client", "package.json", "tsconfig.json", "bunfig.toml"] }),
   run: runSelf,
 });
 if (argv.includes("--base")) {

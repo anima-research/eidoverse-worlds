@@ -73,7 +73,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["CONTROL (no-op: must stay green)", "shared/protocol/refusal.js", "export function refusalText(what, reply) {", "export function  refusalText(what, reply) {", []],
 ];
 if (argv.includes("--mutants")) await runMutants("shiplist-check", MUTANTS, {
-  tree: () => mutantTree("smut", { dirs: ["shared", "server", "tools", "test", "defs", "client/lib"], files: ["package.json", "tsconfig.json", "bunfig.toml", "AGENTS.md"], linkNodeModules: true }),
+  tree: () => mutantTree("smut", { copy: ["shared", "server", "tools", "test", "defs", "client/lib", "package.json", "tsconfig.json", "bunfig.toml", "AGENTS.md"] }),
   run: selfRunner("test/protocol/shiplist-check.ts"),
 });
 

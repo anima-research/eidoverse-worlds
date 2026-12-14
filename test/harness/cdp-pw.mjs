@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { findChrome, chromeArgs, evaluateHeld, reapAtExit } from '../gate/chrome.ts';
+import { findChrome, chromeArgs, evaluateHeld, reapAtExit, CDP_CALL_MS } from '../gate/chrome.ts';
 import { killChild } from '../gate/procgroup.ts';
 import { until, tryUntil, pause, WAIT_SCALE } from '../gate/wait.ts';
 
@@ -72,112 +72,91 @@ const AIM = function (mode) {
   const h = document.elementFromPoint(x, y); return !!h && this.contains(h) ? { x, y } : false;
 };
 
-/** A browser-level CDP connection with flat sessions: send(method, params, sessionId), on(event, fn). */
+/** A browser-level CDP connection with flat sessions: send(method, params, sessionId, timeoutMs?), listen(fn).
+ *  Each call is bounded by CDP_CALL_MS (60 s default; process.env.CDP_CALL_MS) so a wedged page fails naming the method. */
 function cdpClient(ws) {
   let id = 0; const waiting = new Map(), listeners = new Set();
   ws.addEventListener('message', (ev) => {
     const m = JSON.parse(String(ev.data));
-    if (m.id !== undefined && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.error ? w.rej(new Error(`${w.method}: ${m.error.message}`)) : w.res(m.result); return; }
+    if (m.id !== undefined && waiting.has(m.id)) {
+      const w = waiting.get(m.id); waiting.delete(m.id); clearTimeout(w.timer);
+      m.error ? w.rej(new Error(`${w.method}: ${m.error.message}`)) : w.res(m.result);
+      return;
+    }
     for (const f of listeners) f(m);
   });
-  ws.addEventListener('close', () => { for (const w of waiting.values()) w.rej(new Error(`${w.method}: browser connection closed`)); waiting.clear(); });
+  ws.addEventListener('close', () => { for (const w of waiting.values()) { clearTimeout(w.timer); w.rej(new Error(`${w.method}: browser connection closed`)); } waiting.clear(); });
   return {
-    send(method, params = {}, sessionId) {
+    send(method, params = {}, sessionId, timeoutMs = CDP_CALL_MS) {
       if (ws.readyState >= 2) return Promise.reject(new Error(`${method}: browser connection closed`));
       const myId = ++id;
       return new Promise((res, rej) => {
-        waiting.set(myId, { res, rej, method });
+        const timer = timeoutMs > 0 && Number.isFinite(timeoutMs)
+          ? setTimeout(() => { if (waiting.delete(myId)) rej(new Error(`${method}: timed out`)); }, timeoutMs)
+          : null;
+        waiting.set(myId, { res, rej, method, timer });
         try { ws.send(JSON.stringify({ id: myId, method, params, ...(sessionId ? { sessionId } : {}) })); }
-        catch (e) { waiting.delete(myId); rej(e); }
+        catch (e) { waiting.delete(myId); clearTimeout(timer); rej(e); }
       });
     },
     listen(f) { listeners.add(f); return () => listeners.delete(f); },
   };
 }
 
-const PROCESS_FLAG_EXACT = new Set(['--disable-gpu', '--disable-webgl', '--disable-webgl2', '--enable-unsafe-swiftshader']);
-const PROCESS_FLAG_PREFIX = ['--js-flags=', '--use-gl=', '--use-angle=', '--use-fake-', '--autoplay-policy'];
-
-/** True when `args` carries a process-wide Chromium flag that cannot be isolated per BrowserContext and needs a fresh launch. */
-export function hasProcessFlag(args = []) {
-  for (const raw of args ?? []) {
-    const a = String(raw);
-    if (PROCESS_FLAG_EXACT.has(a) || PROCESS_FLAG_PREFIX.some((p) => a.startsWith(p))) return true;
-  }
-  return false;
-}
-
-/** Connect to the gate's shared Chromium (`GATE_CHROME_WS`) when eligible, or launch a fresh Chromium (`exe`, else findChrome).
- *  Every `page()` runs in its own BrowserContext (`disposeOnDetach: true`), explicitly disposed on `pg.close()` / `ctx.close()`
- *  / `browser.close()`. When `shared === true`, `close()` disposes this client's contexts and closes only its WebSocket. */
-export async function connectBrowser({ args = [], exe = null, fresh = false, headed = false, logFiles = null } = {}) {
-  const envArgs = (process.env.EIDO_CHROME_ARGS ?? '').split(/\s+/).filter(Boolean);
-  const gateWs = process.env.GATE_CHROME_WS || null;
-  const shared = !!gateWs && !fresh && !headed && !exe && !hasProcessFlag(args) && !hasProcessFlag(envArgs);
-  let child = null, port = null, profile = null, unreap = () => {}, ws = null;
+/** Launch a fresh Chromium (`exe`, else findChrome) driven over raw CDP. Every `page()` runs in its own BrowserContext
+ *  (`disposeOnDetach: true`), explicitly disposed on `pg.close()`, and `close()` tears down the browser and profile. */
+export async function connectBrowser({ args = [], exe = null, headed = false, logFiles = null } = {}) {
+  const bin = exe || findChrome();
+  if (!bin) throw new Error("no Chromium to launch: set CHROME, or install playwright's (bun node_modules/playwright/cli.js install chromium)");
+  const port = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cdp-pw-'));
+  const stdio = logFiles ? ['ignore', fs.openSync(logFiles.out, 'w'), fs.openSync(logFiles.err, 'w')] : 'ignore';
+  const child = spawn(bin, [...chromeArgs({ headed, port, profile, extra: args }), 'about:blank'], { stdio, windowsHide: true });
+  if (Array.isArray(stdio)) { fs.closeSync(stdio[1]); fs.closeSync(stdio[2]); }
+  const unreap = reapAtExit(child, profile);
   const killFresh = async () => {
-    if (!child) return;
     await until('Chrome exits', () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 }).catch(() => {});
     killChild(child);
-    if (profile) try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: goes with the scratch dir */ }
+    try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: goes with the scratch dir */ }
     unreap();   // last: a process that exits during the wait above is still reaped
   };
-  let wsUrl = gateWs;
-  if (!shared) {
-    const bin = exe || findChrome();
-    if (!bin) throw new Error("no Chromium to launch: set CHROME, or install playwright's (bun node_modules/playwright/cli.js install chromium)");
-    port = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
-    profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cdp-pw-'));
-    const stdio = logFiles ? ['ignore', fs.openSync(logFiles.out, 'w'), fs.openSync(logFiles.err, 'w')] : 'ignore';
-    child = spawn(bin, [...chromeArgs({ headed, port, profile, extra: args }), 'about:blank'], { stdio, windowsHide: true });
-    if (Array.isArray(stdio)) { fs.closeSync(stdio[1]); fs.closeSync(stdio[2]); }
-    unreap = reapAtExit(child, profile);
-    let exitWhy = null;
-    const info = await until('Chromium answers /json/version', async () => {
-      if (child.exitCode !== null || child.signalCode !== null) {
-        exitWhy = `browser exited ${child.exitCode ?? child.signalCode} before readiness`;
-        return true;
-      }
-      try { return await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { return null; }
-    }, { ms: 60_000 }).catch((e) => { exitWhy = e.message; return null; });
-    if (exitWhy || !info?.webSocketDebuggerUrl) {
-      let err = '';
-      if (logFiles?.err) try { err = fs.readFileSync(logFiles.err, 'utf8').trim().split('\n').filter((l) => !/^\s*(#\d+ 0x|r\d+:|[a-z]{2,3}: )/.test(l)).slice(0, 8).join(' | '); } catch {}
-      await killFresh();
-      throw new Error(`${exitWhy || `no browser debugging endpoint on :${port}`}${err ? ` (browser said: ${err.slice(0, 900)})` : ''}`);
+  let exitWhy = null;
+  const info = await until('Chromium answers /json/version', async () => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      exitWhy = `browser exited ${child.exitCode ?? child.signalCode} before readiness`;
+      return true;
     }
-    wsUrl = info.webSocketDebuggerUrl;
+    try { return await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { return null; }
+  }, { ms: 60_000 }).catch((e) => { exitWhy = e.message; return null; });
+  if (exitWhy || !info?.webSocketDebuggerUrl) {
+    let err = '';
+    if (logFiles?.err) try { err = fs.readFileSync(logFiles.err, 'utf8').trim().split('\n').filter((l) => !/^\s*(#\d+ 0x|r\d+:|[a-z]{2,3}: )/.test(l)).slice(0, 8).join(' | '); } catch {}
+    await killFresh();
+    throw new Error(`${exitWhy || `no browser debugging endpoint on :${port}`}${err ? ` (browser said: ${err.slice(0, 900)})` : ''}`);
   }
+  let ws = null;
   try {
-    ws = new WebSocket(wsUrl);
+    ws = new WebSocket(info.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.addEventListener('open', () => res()); ws.addEventListener('error', () => rej(new Error("the browser's debugging socket didn't open"))); });
   } catch (e) {
     try { ws?.close(); } catch {}
-    if (!shared) await killFresh();
+    await killFresh();
     throw e;
   }
   const C = cdpClient(ws);
-  const contexts = new Set();
   const cspViolations = [];
   const disposeContext = async (browserContextId) => {
     if (!browserContextId) return;
-    contexts.delete(browserContextId);
     try { await C.send('Target.disposeBrowserContext', { browserContextId }); } catch { /* already disposed */ }
   };
   let closed = false;
   const close = async () => {
     if (closed) return; closed = true;
-    if (shared) {
-      await Promise.all([...contexts].map((id) => disposeContext(id)));
-      try { ws.close(); } catch { /* closed */ }
-      return;
-    }
     C.send('Browser.close').catch(() => { /* it closes the socket as it goes */ });
     await killFresh();
   };
   const page = async ({ initScripts = [], permissions = [], viewport = null, touch = false, mobile = false, deviceScaleFactor = 1, userAgent = null, ctxRoutes = [] } = {}) => {
     const { browserContextId } = await C.send('Target.createBrowserContext', { disposeOnDetach: true });
-    contexts.add(browserContextId);
     try {
       const { targetId } = await C.send('Target.createTarget', { url: 'about:blank', browserContextId });
       const { sessionId } = await C.send('Target.attachToTarget', { targetId, flatten: true });
@@ -205,14 +184,14 @@ export async function connectBrowser({ args = [], exe = null, fresh = false, hea
       close: async () => { for (const p of [...pages]) await p.close(); },
     };
   };
-  return { page, newContext, newPage: () => page(), close, shared, cspViolations, port, pid: child?.pid ?? null, profile };
+  return { page, newContext, newPage: () => page(), close, cspViolations, port, pid: child.pid ?? null, profile };
 }
 export const launchCdp = connectBrowser;
 
 function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [], disposeContext = async () => {}, cspViolations = null }) {
   // `_sent` (tests only): the last 64 key events this page sent, as sent, whichever path built them (keyboard or cdp)
   const sentKeys = [];
-  const send = (m, p) => { if (m === 'Input.dispatchKeyEvent') { sentKeys.push(p); if (sentKeys.length > 64) sentKeys.shift(); } return C.send(m, p, S); };
+  const send = (m, p, timeoutMs) => { if (m === 'Input.dispatchKeyEvent') { sentKeys.push(p); if (sentKeys.length > 64) sentKeys.shift(); } return C.send(m, p, S, timeoutMs); };
   const handlers = { console: new Set(), pageerror: new Set(), dialog: new Set(), request: new Set(), requestfinished: new Set(), requestfailed: new Set(), framenavigated: new Set() };
   const routes = [], reqs = new Map(), pageCsp = [];
   let size = { width: 1280, height: 720 };
@@ -256,17 +235,17 @@ function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [], d
   });
   // as playwright does: an evaluation cut off by a navigation (the client reloading itself) runs again in the new document
   const LOST = /Inspected target navigated or closed|Execution context was destroyed|Cannot find context/;
-  const evaluateOnce = async (fn, arg, byValue = true) => {
+  const evaluateOnce = async (fn, arg, byValue = true, timeoutMs) => {
     const params = { expression: fnSource(fn, arg), userGesture: true };
     // by value, the promise is held while it settles (chrome.ts evaluateHeld); a handle keeps the plain call
-    const r = byValue ? await evaluateHeld(send, params) : await send('Runtime.evaluate', { ...params, awaitPromise: true, returnByValue: false });
+    const r = byValue ? await evaluateHeld(send, params, timeoutMs) : await send('Runtime.evaluate', { ...params, awaitPromise: true, returnByValue: false }, timeoutMs);
     if (r.exceptionDetails) throw new Error(`evaluate: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
     return byValue ? valueOf(r.result) : r.result;
   };
-  const evaluate = async (fn, arg, byValue = true) => {
+  const evaluate = async (fn, arg, byValue = true, timeoutMs) => {
     let out, err = null, lost = null;
     const done = await tryUntil('an evaluation outlives a navigation', async () => {
-      try { out = await evaluateOnce(fn, arg, byValue); return true; } catch (e) { if (LOST.test(String(e?.message))) { lost = e; return false; } err = e; return true; }
+      try { out = await evaluateOnce(fn, arg, byValue, timeoutMs); return true; } catch (e) { if (LOST.test(String(e?.message))) { lost = e; return false; } err = e; return true; }
     }, { ms: 30_000, step: 100 });
     if (err) throw err;
     if (!done) throw lost;
@@ -401,7 +380,7 @@ function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [], d
     mouse, keyboard, touchscreen,
     cdp: send, _sent: sentKeys, cspViolations: pageCsp,
     _listen: (fn) => C.listen((m) => { if (m.sessionId === S) fn(m); }),
-    _browserSend: (m, p) => C.send(m, p),
+    _browserSend: (m, p, timeoutMs) => C.send(m, p, undefined, timeoutMs),
     // the page's own session: send, and playwright's on/once for its events (a probe written for a CDPSession listens)
     context: () => ({ newCDPSession: async () => {
       const listen = (ev, fn, one) => { const off = C.listen((m) => { if (m.sessionId === S && m.method === ev) { if (one) off(); fn(m.params); } }); return off; };

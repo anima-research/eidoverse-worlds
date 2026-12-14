@@ -38,7 +38,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 ];
 if (argv.includes("--mutants")) await runMutants("r8-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("r8mut", { dirs: ["shared"] }),
+  tree: () => mutantTree("r8mut", { copy: ["shared"] }),
   run: selfRunner("test/protocol/r8-check.ts"),
 });
 

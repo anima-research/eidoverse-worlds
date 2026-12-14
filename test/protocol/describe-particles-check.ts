@@ -77,7 +77,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["CONTROL (no-op: must stay green)", "shared/a11y.js", "export const DESCRIPTION_LOOK_MAX = 200;", "export const  DESCRIPTION_LOOK_MAX = 200;", []],
 ];
 if (argv.includes("--mutants")) await runMutants("describe-particles-check", MUTANTS, {
-  tree: () => mutantTree("dpmut", { dirs: ["shared", "server", "tools", "test", "defs", "client/lib", "spec"], files: ["AGENTS.md"], linkNodeModules: true }),
+  tree: () => mutantTree("dpmut", { copy: ["shared", "server", "tools", "test", "defs", "client/lib", "spec", "AGENTS.md"] }),
   run: selfRunner("test/protocol/describe-particles-check.ts"),
 });
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";

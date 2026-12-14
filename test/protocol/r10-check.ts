@@ -58,7 +58,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["CONTROL (no-op: must stay green)", "shared/protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
 if (argv.includes("--mutants")) await runMutants("r10-check", MUTANTS, {
-  tree: () => mutantTree("r10mut", { dirs: ["shared"], mcpl: true, copyClient: MUTANTS.map((m) => m[1]).filter((f) => f.startsWith("client/")), linkRest: true }),
+  tree: () => mutantTree("r10mut", { copy: ["shared", "mcpl", ...MUTANTS.map((m) => m[1]).filter((f) => f.startsWith("client/"))], linkRest: true }),
   run: selfRunner("test/protocol/r10-check.ts"),
 });
 

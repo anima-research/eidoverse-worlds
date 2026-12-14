@@ -71,7 +71,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 ];
 const runSelf = selfRunner("test/protocol/parity-check.ts");
 if (argv.includes("--mutants")) await runMutants("parity-check", MUTANTS, {
-  tree: () => mutantTree("paritymut", { dirs: ["shared", "server", "spec", "docs"], mcpl: true, clientLib: true, linkRest: true, skipRest: ["worlds", "store"] }),
+  tree: () => mutantTree("paritymut", { copy: ["shared", "server", "spec", "docs", "mcpl", "client/lib"], linkRest: true }),
   run: runSelf,
 });
 

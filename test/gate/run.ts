@@ -3,7 +3,6 @@
 //   bun test/gate/run.ts                 the declared gate (= bun run test:protocol): core, then main, then browser
 //   bun test/gate/run.ts hostile phys    only the named suites (a PARTIAL run: it says so, and it is not the gate)
 //   bun test/gate/run.ts --lane core     only one lane (core | main | browser), also PARTIAL
-//   bun test/gate/run.ts --tier pr       only one tier (pr | slow | all; default all); with --shard, filters BEFORE packing
 //   bun test/gate/run.ts --shard 2/6     shard 2 of 6 (1-based; shard.ts packs SUITES by this OS's times); the gate is all 6 merged by merge-receipts.ts
 //   bun test/gate/run.ts --shard 2/6 --plan   say what shard 2 of 6 would run (its suites, the partition's hash) and stop: nothing runs
 //   bun test/gate/run.ts --manifest      print the live suite table discovered under test/
@@ -29,13 +28,13 @@
 //   PROTOCOL_TIMEOUT_SCALE=<factor>         multiply every suite's timeout (a very slow host: 2)
 //   PROTOCOL_HEADLESS_LOCK=<file> PROTOCOL_PERF_GUARD=<script>   run browser suites under a host's flock + perf guard
 import { killSuiteAsync, killSuiteAtExit, stillRunning, suiteMembersAsync, winJob, type WinJob } from "./procgroup.ts";
-import { createSharedChrome, findChrome } from "./chrome.ts";
+import { findChrome } from "./chrome.ts";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs"; import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE, controlNote, siblingBuiltAt } from "./common.ts";
-import { failLines, outputKeeper, setAside, type Lane, type TierFilter, SUITES, SUITE_META, META_BY_NAME, ORDER, browserLauncher, inheritedEnv, laneOf, tierOf, suitesForTier, localImports, shapeProblems, suitePath } from "./suites.ts";
+import { failLines, outputKeeper, setAside, type Lane, SUITES, SUITE_META, META_BY_NAME, ORDER, browserLauncher, inheritedEnv, laneOf, localImports, shapeProblems, suitePath } from "./suites.ts";
 import { DEFAULT_SECONDS, loadTimes, parseShard, partition, partitionHash, untimed as untimedIn } from "./shard.ts";
 
 // per-lane default timeouts (seconds); slow suites override via `// gate: timeout=<seconds>` in their own header
@@ -55,15 +54,15 @@ type Result = { name: string; lane: Lane; status: "pass" | "fail" | "skip"; why?
 
 
 function manifest() {
-  const rows = ["| suite | lane | tier | file | needs | timeout |", "|---|---|---|---|---|---|"];
+  const rows = ["| suite | lane | file | needs | timeout |", "|---|---|---|---|---|"];
   // no row numbers and no totals; callers refuse malformed discovery first (SHAPE / PG31)
   for (const name of ORDER) { const file = SUITES.find(([n]) => n === name)![1];
-    rows.push(`| ${name} | ${laneOf(name)} | ${tierOf(name)} | \`${path.relative(ENGINE, suitePath(file)).split(path.sep).join("/")}${file.includes(" ") ? " " + file.split(" ").slice(1).join(" ") : ""}\` | ${needsOf(name)} | ${baseTimeout(name)} s |`); }
+    rows.push(`| ${name} | ${laneOf(name)} | \`${path.relative(ENGINE, suitePath(file)).split(path.sep).join("/")}${file.includes(" ") ? " " + file.split(" ").slice(1).join(" ") : ""}\` | ${needsOf(name)} | ${baseTimeout(name)} s |`); }
   return rows.join("\n");
 }
 
 const argv = process.argv.slice(2);
-const VALUED = ["--lane", "--tier", "--receipt", "--scratch-out", "--library", "--shard"];
+const VALUED = ["--lane", "--receipt", "--scratch-out", "--library", "--shard"];
 const valueOf = (flag: string) => argv.includes(flag) ? argv[argv.indexOf(flag) + 1] ?? null : null;
 // an old receipt at this path must not outlive a run that stops early (merge-receipts would read it as this run's)
 { const r = valueOf("--receipt"); if (r && !r.startsWith("--") && !argv.includes("--plan")) fs.rmSync(r, { force: true }); }
@@ -140,21 +139,17 @@ if (SHAPE.length && argv.includes("--manifest")) {
   console.error(`protocol gate: the manifest can't be printed because suite discovery found these problems:\n${SHAPE.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
 if (argv.includes("--manifest")) { console.log(manifest()); process.exit(0); }
 const laneArg = valueOf("--lane");
-const tierArg = valueOf("--tier") ?? "all";
 const only = argv.filter((a, i) => !a.startsWith("--") && !VALUED.includes(argv[i - 1]));
 for (const n of only) if (!SUITES.some(([s]) => s === n)) { console.log(`protocol gate: no suite named "${n}" (bun test/gate/run.ts --manifest lists them)`); process.exit(2); }
 if (laneArg && !["core", "main", "browser"].includes(laneArg)) { console.log(`protocol gate: no lane "${laneArg}" (core | main | browser)`); process.exit(2); }
-if (!["pr", "slow", "all"].includes(tierArg)) { console.log(`protocol gate: no tier "${tierArg}" (pr | slow | all)`); process.exit(2); }
-const tier = tierArg as TierFilter;
 const shardArg = valueOf("--shard"), shard = argv.includes("--shard") ? parseShard(shardArg) : null;
 if (typeof shard === "string") { console.log(`protocol gate: ${shard}`); process.exit(2); }
 if (shard && (only.length || laneArg)) { console.log("protocol gate: --shard takes no suite names or --lane (a shard is its whole bin)"); process.exit(2); }
 // packed by THIS OS's times (suite-times.json has one table per OS); the merge recomputes the split with the receipts' OS
-const tierSuites = suitesForTier(tier);
-const times = shard ? loadTimes(process.platform) : {}, untimed = shard ? untimedIn(tierSuites, times).length : 0;
-const bins = shard ? partition(tierSuites, times, shard.of) : [], assigned = shard ? bins[shard.index - 1] : [];
-const selected = (name: string) => shard ? assigned.includes(name) : (!only.length || only.includes(name)) && (!laneArg || laneOf(name) === laneArg) && (tier === "all" || tierOf(name) === tier);
-const partial = only.length > 0 || !!laneArg || tier !== "all";   // a shard is not partial: it checks the manifest, and the merge checks coverage
+const times = shard ? loadTimes(process.platform) : {}, untimed = shard ? untimedIn(SUITES.map(([n]) => n), times).length : 0;
+const bins = shard ? partition(SUITES.map(([n]) => n), times, shard.of) : [], assigned = shard ? bins[shard.index - 1] : [];
+const selected = (name: string) => shard ? assigned.includes(name) : (!only.length || only.includes(name)) && (!laneArg || laneOf(name) === laneArg);
+const partial = only.length > 0 || !!laneArg;   // a shard is not partial: it checks the manifest, and the merge checks coverage
 
 // ---- preflight: the gate's own shape, then the runtimes. Any problem here stops the gate before a suite runs ----
 const problems: string[] = [...SHAPE];
@@ -176,7 +171,7 @@ for (const c of CONSUMERS) if (SUITES.some(([n, file]) => selected(n) && reaches
 for (const dir of ["", "client/", ...(needSiblings ? ["mcpl/"] : [])]) if (!fs.existsSync(ENGINE + dir + "node_modules")) problems.push(`${dir || "./"}node_modules is missing: run \`bun install --frozen-lockfile\` in ${dir || "the checkout root"}`);
 
 console.log(`protocol gate @ ${ENGINE}`);
-if (shard) console.log(`  shard     ${shard.index}/${shard.of}: ${assigned.length} of ${tierSuites.length} suites${tier !== "all" ? ` (tier=${tier})` : ""}, partition ${partitionHash(bins).slice(0, 12)}, packed by ${process.platform}'s times${untimed ? ` (${untimed} untimed suite(s) weigh ${DEFAULT_SECONDS} s; bun test/gate/shard.ts --fetch-times times the ones that have run green upstream)` : ""}`);
+if (shard) console.log(`  shard     ${shard.index}/${shard.of}: ${assigned.length} of ${SUITES.length} suites, partition ${partitionHash(bins).slice(0, 12)}, packed by ${process.platform}'s times${untimed ? ` (${untimed} untimed suite(s) weigh ${DEFAULT_SECONDS} s; bun test/gate/shard.ts --fetch-times times the ones that have run green upstream)` : ""}`);
 if (argv.includes("--plan") && !shard) { console.log("protocol gate: --plan goes with --shard I/N (it says what that shard would run)"); process.exit(2); }
 if (shard && argv.includes("--plan")) { console.log(`  suites    ${assigned.join(" ")}`); process.exit(0); }   // the split, said and nothing run (shard-check P7 reads it)
 const RUNTIMES: Record<string, { found: string | null; declared?: string; where?: string }> = {};   // for --receipt
@@ -256,11 +251,10 @@ let current: { pid: number; exitCode: number | null; signalCode: string | null }
 const killGroup = (pid: number, sig: NodeJS.Signals, o?: { exited?: boolean | (() => boolean) }) => killSuiteAsync(pid, sig, process.platform, o);
 // Windows: the running suite's job object (procgroup.ts winJob), when one could be made: its kill is the job's, never a walk by process ids
 let currentJob: WinJob | null = null;
-const sharedChrome = CHROME ? createSharedChrome(CHROME, GATE_TMP) : null;
 // a suite that dies mid-test can leave a read-only dir behind (clientlog-test's unwritable case did): give every dir its write bit back, then remove
 const unlock = (d: string) => { try { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) unlock(path.join(d, e.name)); } catch { /* gone */ } };
 // once: a signal runs it, then its process.exit runs it again through "exit" (a second synchronous taskkill on Windows)
-const cleanup = () => { const c = current; current = null; if (c && c.exitCode == null && c.signalCode == null) { if (currentJob) currentJob.kill(); else killSuiteAtExit(c.pid); } sharedChrome?.stopSync(); if (process.env.PROTOCOL_KEEP) return;
+const cleanup = () => { const c = current; current = null; if (c && c.exitCode == null && c.signalCode == null) { if (currentJob) currentJob.kill(); else killSuiteAtExit(c.pid); } if (process.env.PROTOCOL_KEEP) return;
   try { fs.rmSync(GATE_TMP, { recursive: true, force: true }); } catch { unlock(GATE_TMP); try { fs.rmSync(GATE_TMP, { recursive: true, force: true }); } catch (e) { console.error(`[gate] couldn't remove ${GATE_TMP}: ${(e as Error).message}`); } } };
 process.on("exit", cleanup);
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { console.log(`\nprotocol gate: ${sig}: killing the running suite's process group`); cleanup(); process.exit(130); });
@@ -269,7 +263,7 @@ const OPT_TRACKED = (spawnSync("git", ["-C", ENGINE, "ls-files", "-z", "test/fix
 const PATH = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? process.env.Path ?? "/usr/bin:/bin"}`;   // a nested `bun` is this bun
 // files a suite leaves in the checkout fail it (a killed child skips its own cleanup on Windows: #260 review)
 const untracked = () => new Set((spawnSync("git", ["-C", ENGINE, "ls-files", "--others", "--exclude-standard", "-z"], { encoding: "utf8" }).stdout ?? "").split("\0").filter(Boolean));
-async function run(name: string, file: string, sharedChromeWs: string | null = null): Promise<{ code: number | null; signal: string | null; out: string; lines: string[]; timedOut: boolean; leftovers: number; stuck?: boolean }> {
+async function run(name: string, file: string): Promise<{ code: number | null; signal: string | null; out: string; lines: string[]; timedOut: boolean; leftovers: number; stuck?: boolean }> {
   const dir = fs.mkdtempSync(path.join(GATE_TMP, `${name}-`));
   for (const d of ["home", "library", "opt", "worlds", "patched"]) fs.mkdirSync(path.join(dir, d));
   // the asset store starts empty EXCEPT for the repo's prop fixtures (test/fixtures/props/, today ball.glb):
@@ -283,7 +277,6 @@ async function run(name: string, file: string, sharedChromeWs: string | null = n
   if (process.platform === "win32") env.EIDO_SANDBOX ??= "inprocess";   // Windows runs scripts only on this opt-in (shared/protocol/sandbox.js winRefuses)
   if (PY) env.PYTHON = PY;
   if (CHROME) env.CHROME = CHROME;
-  if (sharedChromeWs) { env.GATE_CHROME_WS = sharedChromeWs; const sp = sharedChrome?.pid(); if (sp) env.GATE_CHROME_PID = String(sp); }
   if (LIBRARY && readsLibrary(name)) env.EIDOVERSE_DIR = LIBRARY;   // read-only use; every other suite keeps its empty library
   if (META_BY_NAME.get(name)?.meter === "native") delete env.EIDO_METER_SCALE; else env.EIDO_METER_SCALE = "10";
   const [script, ...args] = file.split(" ");
@@ -320,26 +313,14 @@ async function run(name: string, file: string, sharedChromeWs: string | null = n
 const results: Result[] = []; const t0 = performance.now();
 const order = ORDER;
 let stopped = "";
-try {
 for (const name of order) {
   if (!selected(name)) continue;
   const [, file, tail] = SUITES.find(([n]) => n === name)!; const lane = laneOf(name);
   if (stopped) { results.push({ name, lane, status: "skip", why: stopped, ms: 0, rowSkips: [], optional: [], leftovers: 0 }); continue; }
-  const useSharedChrome = lane === "browser" && META_BY_NAME.get(name)?.chrome !== "fresh";
-  let sharedWs: string | null = null;
-  if (useSharedChrome && sharedChrome) {
-    try { sharedWs = await sharedChrome.ensure(name); }
-    catch (e) {
-      const why = (e as Error).message;
-      results.push({ name, lane, status: "fail", why, ms: 0, rowSkips: [], optional: [], leftovers: 0, outSha256: createHash("sha256").update(why).digest("hex") });
-      console.log(`\n== ${name} [${lane}] (${file}) FAIL (${why}) 0.0 s`);
-      continue;
-    }
-  }
   const t = performance.now();
   if (process.env.CI) console.log(`-- start ${name} (${new Date().toISOString()})`);   // a hang between suites names itself (Windows CI 10-19 went silent for 80 min)
   const before = untracked();
-  const r = await run(name, file, sharedWs);
+  const r = await run(name, file);
   const residue = [...untracked()].filter((f) => !before.has(f));
   const set = residue.length ? setAside(ENGINE, residue, path.resolve(ENGINE, spawnSync("git", ["-C", ENGINE, "rev-parse", "--git-path", "gate-residue"], { encoding: "utf8" }).stdout.trim()), `${name}-`) : { dir: "", moved: [], failed: [] };
   const lines = r.lines;
@@ -363,14 +344,7 @@ for (const name of order) {
   // a timed-out suite's last lines are where it stopped: show 40, labelled (CI run 42988218497: server-check at 200 s kept one line)
   if (r.timedOut) console.log(`[gate] ${name} timed out: its last ${Math.max(tail, 40)} lines of output before the kill:`);
   for (const l of lines.slice(-(crashed ? Math.max(tail, 30) : r.timedOut ? Math.max(tail, 40) : tail))) if (!evidence.includes(l) && !rowSkips.includes(l)) console.log(l);
-  if (useSharedChrome && sharedChrome && status !== "pass") {
-    console.log(`[gate] ${name} did not pass (${status}); recycling shared browser`);
-    await sharedChrome.stop();
-  }
   if (lane === "core" && status !== "pass") stopped = `not run: the core lane failed at ${name}`;
-}
-} finally {
-  await sharedChrome?.stop();
 }
 
 // ---- the tally ----
@@ -385,8 +359,8 @@ if (!process.env.PROTOCOL_LAB) { const n = controlNote(); const k = n.match(/^OP
 console.log(`  optional, not run: ${optional.size}${optional.size ? "" : " (none)"}`); for (const [k, v] of optional) console.log(`          ${k}: ${v}`);
 const left = results.reduce((a, r) => a + r.leftovers, 0); if (left) console.log(`  leftover processes killed with their suite's group: ${left}`);
 const bad = count(null, "fail") + count(null, "skip");
-const notRun = (shard ? tierSuites : SUITES.map(([n]) => n)).filter((n) => !selected(n)).length;
-console.log(`protocol gate: ${shard ? `SHARD ${shard.index}/${shard.of} ${bad ? "FAILED" : "PASS"} (${assigned.length} of ${tierSuites.length} suites${tier !== "all" ? `, tier=${tier}` : ""}: the gate is all ${shard.of} shards, merged by test/gate/merge-receipts.ts)`
+const notRun = SUITES.filter(([n]) => !selected(n)).length;
+console.log(`protocol gate: ${shard ? `SHARD ${shard.index}/${shard.of} ${bad ? "FAILED" : "PASS"} (${assigned.length} of ${SUITES.length} suites: the gate is all ${shard.of} shards, merged by test/gate/merge-receipts.ts)`
   : bad ? "FAILED" : partial ? `PARTIAL PASS (${notRun} suite(s) not selected: this is not the gate)` : "PASS"}`);
 // --receipt <file>: a machine-readable record of THIS run at THIS head (review #260 rereview: "a durable exact-head gate
 // receipt: environment/runtime identities, source head, pinned library head, tally, and log/artifact hash")
@@ -395,7 +369,7 @@ if (receiptAt) {
   const git = (a: string[]) => spawnSync("git", ["-C", ENGINE, ...a], { encoding: "utf8" }).stdout?.trim() ?? "";
   const suites = results.map(({ name, lane, status, why, ms, leftovers, outSha256 }) => ({ name, lane, status, why, ms: Math.round(ms), leftovers, outSha256 }));
   const receipt = {
-    v: 1, verdict: bad ? "FAILED" : shard ? "SHARD" : partial ? "PARTIAL" : "PASS", tier, head: git(["rev-parse", "HEAD"]),
+    v: 1, verdict: bad ? "FAILED" : shard ? "SHARD" : partial ? "PARTIAL" : "PASS", head: git(["rev-parse", "HEAD"]),
     // a pull_request run checks out GitHub's merge commit: `head` is that, `prHead` the PR's own head, `mergeOf` HEAD's parents
     prHead: process.env.GATE_PR_HEAD || null, mergeOf: process.env.GATE_PR_HEAD ? git(["rev-list", "--parents", "-n", "1", "HEAD"]).split(" ").slice(1) : null, dirty: git(["status", "--porcelain"]) !== "",
     os: { platform: process.platform, release: os.release(), arch: process.arch }, runtimes: { ...RUNTIMES, bun: { ...RUNTIMES.bun, found: Bun.version } },

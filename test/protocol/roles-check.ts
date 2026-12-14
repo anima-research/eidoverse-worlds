@@ -161,7 +161,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
 
 if (argv.includes("--mutants")) await runMutants("roles-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("rmut", { dirs: ["shared", "server", "tools", "test", "defs", "mcpl", "client/lib"], files: ["package.json", "tsconfig.json", "bunfig.toml"], linkNodeModules: true }),
+  tree: () => mutantTree("rmut", { copy: ["shared", "server", "tools", "test", "defs", "mcpl", "client/lib", "package.json", "tsconfig.json", "bunfig.toml"] }),
   run: selfRunner("test/protocol/roles-check.ts"),
 });
 

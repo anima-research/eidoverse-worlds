@@ -59,7 +59,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 ];
 if (argv.includes("--mutants")) await runMutants("drive-check", MUTANTS, {
   base: "shared",   // a tools/ file is named ../tools/…
-  tree: () => mutantTree("dmut", { dirs: ["shared", "server", "tools/import-v1"] }),
+  tree: () => mutantTree("dmut", { copy: ["shared", "server", "tools/import-v1"] }),
   run: selfRunner("test/protocol/drive-check.ts"),
 });
 

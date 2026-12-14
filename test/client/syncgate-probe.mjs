@@ -88,8 +88,10 @@ async function oneShotIntoTarget() {
   const rt = new THREE.RenderTarget(8, 8, { type: THREE.UnsignedByteType, depthBuffer: false });
   const s = globalThis.__syncGate; const d0 = s.deferred;
   const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(prev);
+  // Sample synchronously before awaiting readback so unrelated world-pass rAFs during readback cannot bump s.deferred.
+  const deferred = s.deferred - d0;
   const px = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, 8, 8);
-  return { deferred: s.deferred - d0, red: px[0], blue: px[2] };
+  return { deferred, red: px[0], blue: px[2] };
 }
 
 async function run() {

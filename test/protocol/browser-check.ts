@@ -1,4 +1,4 @@
-// gate: lane=browser chrome=fresh
+// gate: lane=browser
 // test/protocol/browser-check.ts — the shared protocol core in a real browser (headless Chromium), against the same work in bun.
 // A grep for node: imports isn't evidence that the client can import these files; loading them in a page is.
 // One static server (this process, /shared only), one page, no world server, no WebGL. (The old-world importer,

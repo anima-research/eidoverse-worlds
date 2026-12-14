@@ -165,9 +165,8 @@ for (const m of todo) {
   const count = readLF(path.join(ENGINE, m.file)).split(m.find).length - 1;
   if (count !== 1) { bad++; console.log(`FAIL ${m.id} '${m.what}': its find text occurs ${count}× in ${m.file} (must be exactly once: the fix moved?)`); table.push(`| ${m.id} | ${m.file} | (find text not found once) | ${m.suite} | FAIL |`); continue; }
   const d = mutantTree(`bm-${m.id.toLowerCase()}`, {
-    dirs: ["server", "shared", "tools", "test", "spec", "docs", "defs"],
-    mcpl: true, clientLib: true, linkNodeModules: true,
-    files: ["package.json", "AGENTS.md", "README.md", "bun.lock"],
+    copy: ["server", "shared", "tools", "test", "spec", "docs", "defs", "mcpl", "client/lib", "package.json", "AGENTS.md", "README.md", "bun.lock"],
+    linkRest: true,
   });
   try {
     const run = (scr: string) => { fs.mkdirSync(path.join(d, scr), { recursive: true });

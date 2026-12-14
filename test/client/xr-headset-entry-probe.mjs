@@ -50,7 +50,7 @@ async function windowsOff() {
 
 // ── H1: the harness explains a page that can't boot (runs on a no-WebGL Windows host too) ──
 async function h1() {
-  const nb = await launchBrowser({ args: ['--disable-webgl'], fresh: true, viewport: { width: 320, height: 180 } }); let err = null;
+  const nb = await launchBrowser({ args: ['--disable-webgl'], viewport: { width: 320, height: 180 } }); let err = null;
   try { const pg = await nb.page(); await iwerInit(pg, { cloud: 'off' }); await pg.goto(`${world.origin}/?world=staging&name=xrnogl&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await visorShown(pg, { timeout: 120000 }); } catch (e) { err = e; } finally { try { await nb.browser.close(); } catch {} }
   // the null-context message comes only from visorShown's own check, not from its timeout ("never shown")

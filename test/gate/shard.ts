@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { ENGINE } from "./common.ts";
-import { SUITES, ORDER, suitesForTier, type TierFilter } from "./suites.ts";
+import { SUITES, ORDER } from "./suites.ts";
 
 export const TIMES_FILE = ENGINE + "test/gate/suite-times.json";
 export const DEFAULT_SECONDS = 30;   // a suite the timings don't know yet
@@ -48,7 +48,7 @@ export function partition(names: string[], times: Record<string, number>, n: num
 export const partitionHash = (bins: string[][]) => createHash("sha256").update(JSON.stringify(bins)).digest("hex");
 
 export type SuiteResult = { name: string; lane: string; status: string; why?: string; ms: number; leftovers: number; outSha256?: string };
-export type Receipt = { v: number; verdict: string; tier?: TierFilter; head: string; dirty: boolean; os: { platform: string; release: string; arch: string };
+export type Receipt = { v: number; verdict: string; head: string; dirty: boolean; os: { platform: string; release: string; arch: string };
   runtimes: unknown; library: unknown; scratch: { dir: string | null; kept: boolean } | null; seconds: number;
   tally: Record<string, { pass: number; fail: number; skip: number }>; notSelected: number; suites: SuiteResult[]; logSha256: string;
   shard?: { index: number; of: number; hash: string; assigned: string[] }; prHead?: string | null; mergeOf?: string[] | null;
@@ -57,9 +57,8 @@ export type Receipt = { v: number; verdict: string; tier?: TierFilter; head: str
 
 /** Whether `got` (shard receipts, any order, unparseable ones as null) is the whole gate at `head`, split `of` ways as this
  *  checkout's SUITES and timings split it; and the merged receipt (run.ts's shape, plus `shards`). Any problem fails. */
-export function merge(got: { file: string; receipt: Receipt | null }[], o: { of: number; head: string | null; tier?: TierFilter; names?: string[]; times?: (platform: string) => Record<string, number>; bins?: string[][] }) {
-  const tier: TierFilter = o.tier ?? "all";
-  const names = o.names ?? suitesForTier(tier), problems: string[] = [];
+export function merge(got: { file: string; receipt: Receipt | null }[], o: { of: number; head: string | null; names?: string[]; times?: (platform: string) => Record<string, number>; bins?: string[][] }) {
+  const names = o.names ?? NAMES(), problems: string[] = [];
   for (const g of got) if (!g.receipt) problems.push(`${g.file}: not a receipt`);
   const rs = got.filter((g) => g.receipt?.shard).map((g) => ({ file: g.file, r: g.receipt! }));
   for (const g of got) if (g.receipt && !g.receipt.shard) problems.push(`${g.file}: not a shard receipt (no shard field)`);
@@ -69,7 +68,6 @@ export function merge(got: { file: string; receipt: Receipt | null }[], o: { of:
     if (s.of !== o.of) { problems.push(`${x.file}: shard ${s.index}/${s.of}, but this gate is ${o.of} shards`); continue; }
     if (byIndex.has(s.index)) { problems.push(`shard ${s.index}/${o.of} reported twice (${byIndex.get(s.index)!.file}, ${x.file})`); continue; }
     if (!x.r.os?.platform) problems.push(`${x.file}: shard ${s.index}/${s.of} doesn't say which OS it ran on (os.platform), so whose times packed it isn't known`);
-    if (x.r.tier && x.r.tier !== tier) problems.push(`${x.file}: shard ${s.index}/${s.of} ran tier "${x.r.tier}", but this merge expects "${tier}"`);
     byIndex.set(s.index, x);
   }
   // the split is recomputed with the times of the OS these shards ran on (they must all agree on it: checked below). Only the
@@ -95,8 +93,6 @@ export function merge(got: { file: string; receipt: Receipt | null }[], o: { of:
   if (o.head && heads.size && !heads.has(o.head)) problems.push(`the shards ran ${[...heads][0].slice(0, 12)}, not this checkout's ${o.head.slice(0, 12)}`);
   const plats = new Set([...byIndex.values()].map((x) => x.r.os?.platform).filter(Boolean));
   if (plats.size > 1) problems.push(`the shards ran on different OSes: ${[...plats].join(", ")}`);
-  const tiers = new Set([...byIndex.values()].map((x) => x.r.tier ?? "all"));
-  if (tiers.size > 1) problems.push(`the shards ran different tiers: ${[...tiers].join(", ")}`);
 
   const shards = [...byIndex.entries()].sort(([a], [b]) => a - b).map(([, x]) => x.r);
   const at = new Map(ORDER.map((n, i) => [n, i]));
@@ -109,7 +105,7 @@ export function merge(got: { file: string; receipt: Receipt | null }[], o: { of:
   const optional: Record<string, string> = {};
   for (const r of shards) for (const [k, v] of Object.entries(r.optional ?? {})) if (!Object.hasOwn(optional, k)) optional[k] = v;
   const merged = {
-    v: 1, verdict: problems.length ? "FAILED" : "PASS", tier, head: first?.head ?? null, prHead: first?.prHead ?? null, mergeOf: first?.mergeOf ?? null, dirty: shards.some((r) => r.dirty),
+    v: 1, verdict: problems.length ? "FAILED" : "PASS", head: first?.head ?? null, prHead: first?.prHead ?? null, mergeOf: first?.mergeOf ?? null, dirty: shards.some((r) => r.dirty),
     os: first?.os ?? null, runtimes: first?.runtimes ?? null, library: first?.library ?? null,
     scratch: { dir: null, kept: shards.every((r) => r.scratch?.kept) },   // per shard: shards[].scratch
     seconds: Math.max(0, ...shards.map((r) => r.seconds)), tally, notSelected: names.length - suites.length, suites, optional,

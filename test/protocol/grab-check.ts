@@ -131,7 +131,7 @@ const migrationProof = ([, , , , cases]: Mutant, d: string) => {
 };
 if (argv.includes("--mutants")) await runMutants("grab-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("gmut", { dirs: ["shared", "server", "tools", "test", "defs"], files: ["package.json", "tsconfig.json", "bunfig.toml"], linkNodeModules: true }),
+  tree: () => mutantTree("gmut", { copy: ["shared", "server", "tools", "test", "defs", "package.json", "tsconfig.json", "bunfig.toml"] }),
   run: selfRunner("test/protocol/grab-check.ts"),
   also: migrationProof,
 });

@@ -41,7 +41,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 ];
 if (argv.includes("--mutants")) await runMutants("zone-water-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("zmut", { dirs: ["shared", "server"] }),
+  tree: () => mutantTree("zmut", { copy: ["shared", "server"] }),
   run: selfRunner("test/protocol/zone-water-check.ts"),
 });
 

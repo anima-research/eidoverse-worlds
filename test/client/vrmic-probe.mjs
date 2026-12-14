@@ -1,4 +1,4 @@
-// gate: lane=browser chrome=fresh
+// gate: lane=browser
 // vrmic-probe — ask for the microphone BEFORE VR, so voice works inside the headset (client/lib/xr/vrmic.js). The real
 // client, ?xr=1, an IWER session entered through the REAL visor (#xrbtn) and the real voice transport. Only the browser's
 // permission boundary is driven: navigator.permissions.query answers what the probe says, and getUserMedia is counted

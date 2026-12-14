@@ -27,58 +27,39 @@ export function applyEdits(dir: string, edits: [string, string, string][]): { fi
   return null;
 }
 
-/** Copy a scratch subset of ENGINE for a mutant run (directories, top-level files, optional client/lib or selective
- *  client files, mcpl without node_modules, tools/import-v1, node_modules symlink, or linking remaining root entries). */
-export function mutantTree(tag: string, o: {
-  dirs?: string[];
-  files?: string[];
-  clientLib?: boolean;
-  copyClient?: string[];
-  mcpl?: boolean;
-  toolsImportV1?: boolean;
-  linkNodeModules?: boolean;
-  linkRest?: boolean;
-  skipRest?: string[];
-} = {}): string {
+/** Copy a scratch subset of ENGINE for a mutant run. `copy` lists repo-relative dirs or files to copy (dirs omit nested
+ *  node_modules and link their own node_modules back via copyTree). Root `node_modules` is linked when not copied; with
+ *  `linkRest: true`, every remaining entry (and every sibling alongside a nested copied path, e.g. `client/lib`) is linked
+ *  back except `.git` and dirs `scratch()` already created (`worlds`, `store`). */
+export function mutantTree(tag: string, o: { copy: string[]; linkRest?: boolean }): string {
   const d = scratch(tag);
-  for (const sub of o.dirs ?? []) {
-    const src = path.join(ENGINE, sub);
-    if (fs.existsSync(src)) copyTree(src, path.join(d, sub));
-  }
-  if (o.mcpl) {
-    fs.cpSync(path.join(ENGINE, "mcpl"), path.join(d, "mcpl"), { recursive: true, filter: (s) => !s.includes(`${path.sep}node_modules`) });
-    try { linkInto(path.join(ENGINE, "mcpl", "node_modules"), path.join(d, "mcpl", "node_modules")); } catch { /* none */ }
-  }
-  if (o.clientLib) {
-    fs.mkdirSync(path.join(d, "client"), { recursive: true });
-    for (const k of fs.readdirSync(path.join(ENGINE, "client"))) if (k !== "lib") linkInto(path.join(ENGINE, "client", k), path.join(d, "client", k));
-    fs.cpSync(path.join(ENGINE, "client", "lib"), path.join(d, "client", "lib"), { recursive: true });
-  } else if (o.copyClient?.length) {
-    const copied = new Set(o.copyClient);
+  const copied = new Set(o.copy.map((p) => p.replace(/^\/+|\/+$/g, "")));
+  const copyEntry = (rel: string) => {
+    const src = path.join(ENGINE, rel), dst = path.join(d, rel);
+    if (!fs.existsSync(src)) return;
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    if (fs.statSync(src).isDirectory()) copyTree(src, dst);
+    else fs.copyFileSync(src, dst);
+  };
+  if (o.linkRest) {
     const linkAllBut = (rel: string) => {
-      fs.mkdirSync(path.join(d, rel), { recursive: true });
-      for (const k of fs.readdirSync(path.join(ENGINE, rel))) {
-        const p = `${rel}/${k}`;
-        if (copied.has(p)) fs.cpSync(path.join(ENGINE, p), path.join(d, p));
-        else if ([...copied].some((f) => f.startsWith(p + "/"))) linkAllBut(p);
-        else linkInto(path.join(ENGINE, p), path.join(d, p));
+      const dir = rel ? path.join(ENGINE, rel) : ENGINE;
+      fs.mkdirSync(rel ? path.join(d, rel) : d, { recursive: true });
+      for (const k of fs.readdirSync(dir)) {
+        if (!rel && k === ".git") continue;
+        const p = rel ? `${rel}/${k}` : k, dst = path.join(d, p);
+        if (copied.has(p)) copyEntry(p);
+        else if ([...copied].some((c) => c.startsWith(p + "/"))) linkAllBut(p);
+        else if (!fs.existsSync(dst)) {
+          try { linkInto(fs.realpathSync(path.join(ENGINE, p)), dst); } catch { /* best effort */ }
+        }
       }
     };
-    linkAllBut("client");
-  }
-  if (o.toolsImportV1) {
-    fs.mkdirSync(path.join(d, "tools"), { recursive: true });
-    for (const k of fs.readdirSync(path.join(ENGINE, "tools"))) if (k !== "import-v1") linkInto(path.join(ENGINE, "tools", k), path.join(d, "tools", k));
-    fs.cpSync(path.join(ENGINE, "tools", "import-v1"), path.join(d, "tools", "import-v1"), { recursive: true });
-  }
-  for (const f of o.files ?? []) {
-    const src = path.join(ENGINE, f);
-    if (fs.existsSync(src)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.copyFileSync(src, path.join(d, f)); }
-  }
-  if (o.linkNodeModules) linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  if (o.linkRest) {
-    const skip = new Set([".git", ...(o.skipRest ?? [])]);
-    for (const k of fs.readdirSync(ENGINE)) if (!skip.has(k) && !fs.existsSync(path.join(d, k))) try { linkInto(path.join(ENGINE, k), path.join(d, k)); } catch { /* best effort */ }
+    linkAllBut("");
+  } else {
+    for (const p of copied) copyEntry(p);
+    const nm = path.join(ENGINE, "node_modules"), dstNm = path.join(d, "node_modules");
+    if (!fs.existsSync(dstNm) && fs.existsSync(nm)) linkInto(fs.realpathSync(nm), dstNm);
   }
   return d;
 }

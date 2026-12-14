@@ -17,13 +17,13 @@ import { fileURLToPath } from 'node:url';
 // vrMicChoice: the pre-VR mic step (client/lib/xr/vrmic.js) would stop every visor-clicking probe, so pages from the
 // returned page() and browser.newContext() start as a browser that answered "not now"; test/client/vrmic-probe.mjs
 // passes null to drive it
-/** One Chromium (shared `GATE_CHROME_WS` when eligible, else SFU_TEST_CHROME / findChrome). `mic: true` adds fake-media flags. */
-export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null, fresh = false, cspExpected = false } = {}) {
+/** One fresh Chromium (SFU_TEST_CHROME, else findChrome). `mic: true` adds fake-media flags. */
+export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null, cspExpected = false } = {}) {
   // no GPU watchdog: a software-rendered sky bake is a 4–7 s frame here, and the watchdog's kill loses every page's
   // WebGL context (gpulost.js then reloads the page mid-probe, 11-03)
   const args = ['--disable-gpu-watchdog', ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required'] : []), ...extra];
-  const b = await connectBrowser({ args, fresh, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
+  const b = await connectBrowser({ args, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
   // BOOT_CHECK_VIEWPORT=390x844 drives a probe at any viewport, over the probe's own `viewport` (default 1280x720, the authoring viewport)
   const vp = (process.env.BOOT_CHECK_VIEWPORT || '').match(/^(\d+)x(\d+)$/);
   const viewport = vp ? { width: +vp[1], height: +vp[2] } : asked;
@@ -128,7 +128,7 @@ export async function iwerInit(pg, { cloud = null } = {}) {
 export function evalTimeout(pg, fn, arg, ms = 60_000) {
   let to;
   return Promise.race([
-    pg.evaluate(fn, arg),
+    pg.evaluate(fn, arg, true, ms + 5_000),
     new Promise((_, rej) => { to = setTimeout(() => rej(new Error(`page main thread pinned for ${ms / 1000} s`)), ms); }),
   ]).finally(() => clearTimeout(to));
 }
@@ -140,7 +140,7 @@ export function evalTimeout(pg, fn, arg, ms = 60_000) {
 export const drawn = (pg, n) => pg.evaluate((k) => new Promise((res, rej) => {
   const ms = Math.max(120_000, k * 3000);
   const dead = setTimeout(() => rej(new Error(`drawn: ${k} animation frames not drawn in ${ms / 1000} s (the render loop stopped)`)), ms);
-  let i = 0; const f = () => (++i >= k ? (clearTimeout(dead), res(true)) : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+  let i = 0; const f = () => (++i >= k ? (clearTimeout(dead), res(true)) : requestAnimationFrame(f)); requestAnimationFrame(f); }), n, true, Math.max(120_000, n * 3000) + 10_000);
 
 /** The visor the product shows (#xrbtn displayed). `me`: also wait for a joined avatar. */
 export async function visorShown(pg, { timeout = 90000, me = false } = {}) {

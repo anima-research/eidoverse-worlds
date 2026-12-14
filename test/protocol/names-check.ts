@@ -147,7 +147,7 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
 ];
 const runSelf = selfRunner("test/protocol/names-check.ts");
 if (argv.includes("--mutants")) await runMutants("names-check", MUTANTS, {
-  tree: () => mutantTree("namesmut", { dirs: ["shared", "server", "spec", "docs"], mcpl: true, clientLib: true, toolsImportV1: true, files: ["AGENTS.md", "DESIGN.md"], linkRest: true, skipRest: ["worlds", "store"] }),
+  tree: () => mutantTree("namesmut", { copy: ["shared", "server", "spec", "docs", "mcpl", "client/lib", "tools/import-v1", "AGENTS.md", "DESIGN.md"], linkRest: true }),
   run: runSelf,
 });
 /** Rows that read a file, module or agent method BASE doesn't have, so they throw there (red for the rule: the thing is new),

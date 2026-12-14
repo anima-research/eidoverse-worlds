@@ -68,9 +68,7 @@ if (process.argv.includes("--mutants")) await runMutants("txn-check", MUTANTS, {
   skip: ([, , , , rows]) => process.platform === "win32" && rows.length && rows.every((x) => DIR_SYNC_ROWS.has(x))
     ? "the server syncs no directory and sets no mode bits on win32" : null,
   tree: () => mutantTree("txnmut", {
-    dirs: ["server", "shared", "client", "mcpl"],
-    files: ["test/gate/common.ts", "test/gate/mutants.ts", "test/gate/suite.ts", "test/gate/wait.ts", "test/protocol/txn-check.ts", "test/harness/labhost.ts", "test/harness/labmodels.js", "package.json"],
-    linkNodeModules: true,
+    copy: ["server", "shared", "client", "mcpl", "test/gate/common.ts", "test/gate/mutants.ts", "test/gate/suite.ts", "test/gate/wait.ts", "test/protocol/txn-check.ts", "test/harness/labhost.ts", "test/harness/labmodels.js", "package.json"],
   }),
   run: (d) => {
     const r = Bun.spawnSync(["bun", path.join(d, "test/protocol/txn-check.ts")], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 300_000 });

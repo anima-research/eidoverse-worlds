@@ -45,7 +45,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 ];
 if (argv.includes("--mutants")) await runMutants("climb-env-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("kmut", { dirs: ["shared", "server"] }),
+  tree: () => mutantTree("kmut", { copy: ["shared", "server"] }),
   run: selfRunner("test/protocol/climb-env-check.ts"),
 });
 

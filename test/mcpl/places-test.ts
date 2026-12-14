@@ -1,4 +1,3 @@
-// gate: timeout=650
 // bun test/mcpl/places-test.ts — named places: walking to them, knowing you are in
 // them, and naming new ones after a building exists.
 //
@@ -111,7 +110,7 @@ try {
   const [w1, w2, w3, w4, w5] = await Promise.all(WORLDS.map(openWorld));
   const R = { g1: mkRec(), g2a: mkRec(), g2b: mkRec(), g3: mkRec(), g4: mkRec(), g5: mkRec(), g6: mkRec(), g7: mkRec(), g8: mkRec() };
 
-  await Promise.all([
+  const outcomes = await Promise.allSettled([
     // ---- places-1: sight / "?" / entrance / upstairs / hall / door (g1) ----
     (async () => {
       const { a, tool, at, fitted } = w1;
@@ -448,6 +447,7 @@ try {
   }
 
   R.g8.replay();
+  for (const r of outcomes) if (r.status === "rejected") check("parallel world threw", false, String(r.reason?.stack ?? r.reason).slice(0, 600));
 } finally {
   for (const c of closers) try { c(); } catch { /* gone */ }
   await h.cleanup(tally.failed || process.exitCode ? 1 : 0);

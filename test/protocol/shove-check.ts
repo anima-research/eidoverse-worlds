@@ -63,7 +63,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
 const runSelf = selfRunner("test/protocol/shove-check.ts");
 if (argv.includes("--mutants")) await runMutants("shove-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("smut", { dirs: ["shared", "server"], linkNodeModules: true }),
+  tree: () => mutantTree("smut", { copy: ["shared", "server"] }),
   run: runSelf,
 });
 if (argv.includes("--control")) {

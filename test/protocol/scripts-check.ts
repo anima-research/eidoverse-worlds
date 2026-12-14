@@ -154,7 +154,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
 ];
 if (argv.includes("--mutants")) await runMutants("scripts-check", MUTANTS, {
   base: "shared/protocol",
-  tree: () => mutantTree("mut", { dirs: ["shared"] }),
+  tree: () => mutantTree("mut", { copy: ["shared"] }),
   run: selfRunner("test/protocol/scripts-check.ts", ["--no-server"]),
 });
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------

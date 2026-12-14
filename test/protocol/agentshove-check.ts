@@ -1,4 +1,3 @@
-// gate: timeout=825
 // test/protocol/agentshove-check.ts — body shove for an agent's body: a real mcpl/agent.ts WorldAgent walking (the move
 // tool, walk_to's new name) against a real sequencer running eidosim. Its walk pushes loose things it walks into through the
 // same punt {contact: true} a person's client sends (shared/shove.js decides, the authority admits). Scratch port, scratch
@@ -154,7 +153,7 @@ try {
   // Per-scenario buffers so parallel worlds replay in exact AS1..AS16 order
   const R = Object.fromEntries(["AS1", "AS2", "AS3", "AS4", "AS5", "AS6", "AS7", "AS8", "AS9", "AS10", "AS16", "AS15", "AS12", "AS13"].map((k) => [k, mkRec()]));
 
-  await Promise.all([
+  const outcomes = await Promise.allSettled([
     // ---- yard-1: AS1, AS4, AS16, AS15 ----
     (async () => {
       const { ag, N, call, shoves, anyPunt, posOf, settle, whileWalking } = y1;
@@ -409,5 +408,6 @@ try {
     try { b.close(); } catch {}
     ok(before === false, "(AS14 setup) a crate found solid stays solid while nothing about it changes", { before });
     ok(after === true, "AS14 the same crate rescaled in place (its centre unmoved) is judged afresh: walked into again", { after }); }
+  for (const r of outcomes) if (r.status === "rejected") ok(false, "parallel yard threw", String(r.reason?.stack ?? r.reason).slice(0, 600));
 } catch (e) { ok(false, "threw", String(e?.stack ?? e).slice(0, 600)); }
 done(S.fail ? 1 : 0);

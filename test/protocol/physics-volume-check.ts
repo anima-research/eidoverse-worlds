@@ -34,7 +34,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 ];
 if (argv.includes("--mutants")) await runMutants("physics-volume-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("pamut", { dirs: ["shared", "server"] }),
+  tree: () => mutantTree("pamut", { copy: ["shared", "server"] }),
   run: selfRunner("test/protocol/physics-volume-check.ts"),
 });
 

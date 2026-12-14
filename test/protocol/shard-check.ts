@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE } from "../gate/common.ts";
-import { ORDER, suitesForTier, tierOf } from "../gate/suites.ts";
+import { ORDER } from "../gate/suites.ts";
 import { suite } from "../gate/suite.ts";
 import { NAMES, loadTimes, merge, parseShard, partition, partitionHash, timesFrom, DEFAULT_SECONDS, PLATFORMS, TIMES_FILE, type Receipt } from "../gate/shard.ts";
 import * as S from "../gate/shard.ts";
@@ -167,53 +167,6 @@ fs.rmSync(tmp, { recursive: true, force: true });
 { const d = fs.mkdtempSync(path.join(os.tmpdir(), "shard-plan-")), f = path.join(d, "receipt.json"); fs.writeFileSync(f, "{\"kept\":1}\n");
   const r = run("--shard", "1/6", "--plan", "--receipt", f), kept = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null; fs.rmSync(d, { recursive: true, force: true });
   ok(r.status === 0 && kept === "{\"kept\":1}\n", "P8 run.ts --shard 1/6 --plan --receipt <file> leaves a receipt already at <file> as it was: a plan runs nothing, so it writes and deletes nothing", { status: r.status, kept }); }
-{ // P9: --tier pr|all|slow filters suites BEFORE sharding, and invalid --tier exits 2
-  const prNames = suitesForTier("pr"), slowNames = suitesForTier("slow");
-  const planOf = (tier: string, n: number) => Array.from({ length: n }, (_, i) => {
-    const r = run("--tier", tier, "--shard", `${i + 1}/${n}`, "--plan");
-    const m = r.stdout.match(/  suites    ([^\n]*)\n/);
-    return { status: r.status, suites: m ? m[1].split(" ").filter(Boolean) : [] };
-  });
-  const prPlan = planOf("pr", 6), allPlan = planOf("all", 6), slowPlan = planOf("slow", 1), badTier = run("--tier", "bogus", "--shard", "1/6", "--plan");
-  const prUnion = prPlan.flatMap((x) => x.suites), allUnion = allPlan.flatMap((x) => x.suites), slowUnion = slowPlan.flatMap((x) => x.suites);
-  ok(prPlan.every((x) => x.status === 0) && allPlan.every((x) => x.status === 0) && slowPlan[0].status === 0 && badTier.status === 2
-    && prUnion.length === prNames.length && prUnion.every((n) => tierOf(n) === "pr") && !prUnion.some((n) => slowNames.includes(n))
-    && allUnion.length === names.length && slowNames.every((n) => allUnion.includes(n))
-    && slowUnion.length === slowNames.length && slowUnion.every((n) => tierOf(n) === "slow"),
-    "P9 run.ts --tier pr --shard 1/6..6/6 --plan excludes tier=slow suites, --tier all includes them, --tier slow selects only slow suites, and invalid --tier exits 2",
-    { prCount: prUnion.length, wantPr: prNames.length, allCount: allUnion.length, slowCount: slowUnion.length, wantSlow: slowNames.length, badStatus: badTier.status }); }
-{ // M19: merge + merge-receipts.ts accept both --tier pr and --tier all receipt sets, and reject mismatched shard tier
-  const prNames = suitesForTier("pr"), prBins = partition(prNames, times, 2);
-  const prGood = prBins.map((assigned, i) => ({ file: `pr-${i + 1}.json`, receipt: {
-    v: 1, verdict: "SHARD", tier: "pr" as const, head: HEAD, dirty: false, os: { platform: process.platform, release: "x", arch: "x64" }, runtimes: {}, library: null, scratch: { dir: `/s${i}`, kept: true }, seconds: 10 + i,
-    tally: { main: { pass: assigned.length, fail: 0, skip: 0 } }, notSelected: prNames.length - assigned.length, logSha256: "0",
-    suites: assigned.map((name) => ({ name, lane: "main", status: "pass", ms: 1, leftovers: 0, outSha256: "0" })),
-    shard: { index: i + 1, of: 2, hash: partitionHash(prBins), assigned } } }));
-  const okPr = merge(prGood, { of: 2, head: HEAD, tier: "pr" });
-  const badMix = merge(prGood, { of: 2, head: HEAD, tier: "all" });
-  const cliDir = fs.mkdtempSync(path.join(os.tmpdir(), "shard-tier-")), headNow = spawnSync("git", ["-C", ENGINE, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
-  let cliPr = -1, cliAll = -1;
-  try {
-    const writeSet = (sub: string, tier: "pr" | "all", setNames: string[]) => {
-      const dir = path.join(cliDir, sub); fs.mkdirSync(dir);
-      const bs = partition(setNames, loadTimes(process.platform), 2), h = partitionHash(bs);
-      for (let i = 0; i < 2; i++) fs.writeFileSync(path.join(dir, `s${i + 1}.json`), JSON.stringify({
-        v: 1, verdict: "SHARD", tier, head: headNow, dirty: false, os: { platform: process.platform, release: "x", arch: "x64" }, runtimes: {}, library: null, scratch: { dir: `/s${i}`, kept: true }, seconds: 5,
-        tally: { main: { pass: bs[i].length, fail: 0, skip: 0 } }, notSelected: setNames.length - bs[i].length, logSha256: "0",
-        suites: bs[i].map((name) => ({ name, lane: "main", status: "pass", ms: 1, leftovers: 0, outSha256: "0" })),
-        shard: { index: i + 1, of: 2, hash: h, assigned: bs[i] } }));
-      return dir;
-    };
-    const dPr = writeSet("pr", "pr", prNames), dAll = writeSet("all", "all", names);
-    cliPr = spawnSync(process.execPath, ["test/gate/merge-receipts.ts", "--of", "2", "--tier", "pr", "--out", path.join(cliDir, "out-pr.json"), dPr], { cwd: ENGINE, encoding: "utf8", env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } }).status ?? -1;
-    cliAll = spawnSync(process.execPath, ["test/gate/merge-receipts.ts", "--of", "2", "--tier", "all", "--out", path.join(cliDir, "out-all.json"), dAll], { cwd: ENGINE, encoding: "utf8", env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } }).status ?? -1;
-  } finally { fs.rmSync(cliDir, { recursive: true, force: true }); }
-  ok(okPr.problems.length === 0 && okPr.merged.verdict === "PASS" && okPr.merged.tier === "pr" && okPr.merged.suites.length === prNames.length
-    && badMix.problems.some((p) => /ran tier "pr", but this merge expects "all"/.test(p))
-    && cliPr === 0 && cliAll === 0,
-    "M19 merge and merge-receipts.ts accept both --tier pr and --tier all receipt sets and reject mismatched shard tiers",
-    { okPr: okPr.problems.slice(0, 3), badMix: badMix.problems.slice(0, 3), cliPr, cliAll }); }
-
 // ---- W: the workflow runs each OS's whole split and merges it with the same N ----
 // GitHub's expansion: the lists' product, less `exclude`; then each `include` row adds its keys to every combination it doesn't
 // contradict on a key the lists gave (os, shard), and a row that fits none is a combination of its own
@@ -235,12 +188,6 @@ const expand = (m: any): any[] => { const keys = Object.keys(m).filter((k) => k 
   ok(Object.values(per).every((p: any) => p.sameOf && Number.isInteger(p.of) && p.shards === Array.from({ length: p.of }, (_, i) => i + 1).join(",") && p.gateOf === p.of)
     && JSON.stringify(Object.keys(gateOf).sort()) === JSON.stringify([...sm.os].sort())
     && y.jobs.shard.name === "shard (${{ matrix.os }}, ${{ matrix.shard }})" && y.jobs.gate.name === "gate (${{ matrix.os }})" && steps.includes('--shard \\"${{ matrix.shard }}/${{ matrix.of }}\\"') && steps.includes("merge-receipts.ts --of ${{ matrix.of }}"),
-    "W1 the workflow runs shards 1..N of each OS's N (run.ts --shard I/N) and merges that OS with --of N, the same N in both jobs; the jobs keep their check names (`of` would otherwise join them)", { per, names: [y.jobs.shard.name, y.jobs.gate.name] });
-  const gateTier = String(y.env?.GATE_TIER ?? "");
-  ok(Array.isArray(y.on?.schedule) && y.on.schedule.some((s: any) => typeof s?.cron === "string" && s.cron.trim().length > 0)
-    && gateTier.includes("pull_request") && gateTier.includes("run-slow") && gateTier.includes("'pr'") && gateTier.includes("'all'")
-    && steps.includes('--tier \\"$GATE_TIER\\"'),
-    "W2 the workflow schedules a nightly full gate, opts PRs into tier=slow via the `run-slow` label, and passes --tier \"$GATE_TIER\" to both run.ts and merge-receipts.ts",
-    { schedule: y.on?.schedule, gateTier }); }
+    "W1 the workflow runs shards 1..N of each OS's N (run.ts --shard I/N) and merges that OS with --of N, the same N in both jobs; the jobs keep their check names (`of` would otherwise join them)", { per, names: [y.jobs.shard.name, y.jobs.gate.name] }); }
 
 done(`: ${names.length} suites`);

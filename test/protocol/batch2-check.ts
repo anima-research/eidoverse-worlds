@@ -78,7 +78,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["CONTROL (no-op: must stay green)", "shared/says.js", "export const STORY_LOOK_MAX = 160;", "export const  STORY_LOOK_MAX = 160;", []],
 ];
 if (argv.includes("--mutants")) await runMutants("batch2-check", MUTANTS, {
-  tree: () => mutantTree("b2mut", { dirs: ["shared", "server", "tools", "test", "defs", "client/lib", "mcpl"], files: ["package.json", "tsconfig.json", "bunfig.toml"], linkNodeModules: true }),
+  tree: () => mutantTree("b2mut", { copy: ["shared", "server", "tools", "test", "defs", "client/lib", "mcpl", "package.json", "tsconfig.json", "bunfig.toml"] }),
   run: selfRunner("test/protocol/batch2-check.ts"),
 });
 

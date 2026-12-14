@@ -30,7 +30,8 @@
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, archiveTo, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE, scratch, archiveTo, linkInto, readLF } from "../gate/common.ts";
+import { mutantTree } from "../gate/mutants.ts";
 import { suite } from "../gate/suite.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
 
@@ -103,13 +104,6 @@ async function runSelf(tree: string, only: string[] | null, timeoutMs = 0) {
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]); const code = await p.exited; if (t) clearTimeout(t);
   return { code, timedOut, out: out + err };
 }
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "test", "defs", "client", "mcpl"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));
-  for (const f of ["package.json", "tsconfig.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
 if (argv.includes("--mutants")) {
   let bad = 0, ran = 0; const only = opt("only")?.split(",") ?? null;
   // I4 needs the library's GLBs; without them its row is red for want of them, which would credit its mutant with a kill
@@ -118,7 +112,7 @@ if (argv.includes("--mutants")) {
   for (const [name, file, find, repl, cases] of MUTANTS) {
     if (only && !cases.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cases.length)) continue;
     if (noLib && cases.length && cases.every((c) => c === "I4")) { console.log(`skip mutant '${name}': the library isn't on this host (${LIB}), so I4 can't judge it`); continue; }
-    ran++; const d = mutantTree("smut");
+    ran++; const d = mutantTree("smut", { copy: ["shared", "server", "tools", "test", "defs", "client", "mcpl", "package.json", "tsconfig.json", "bunfig.toml"] });
     // a gate in two places is reverted in both (each in its own file, the row's by default)
     const edits: [string, string, string][] = (Array.isArray(find) ? find : [[find, repl]]).map(([a, b, g]) => [g ?? file, a, b]);
     const missing = edits.find(([g, a]) => readLF(path.join(d, g)).split(a).length !== 2);

@@ -7,20 +7,15 @@ import { fileURLToPath } from "node:url";
 import { ENGINE } from "./common.ts";
 
 export type Lane = "core" | "main" | "browser";
-export type ChromeMode = "shared" | "fresh";
-export type Tier = "pr" | "slow";
-export type TierFilter = "pr" | "slow" | "all";
 export type SuiteMeta = {
   name: string;
   file: string;
   source: string;
   lane: Lane;
-  tier: Tier;
   needs: string | null;
   timeout: number | null;
   tail: number;
   meter: "native" | null;
-  chrome: ChromeMode;
 };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -45,11 +40,11 @@ function parseSuffixArgs(spec: string): { suffix: string; args: string } | null 
 
 /** Parse `// gate: ...` directives in the top 20 lines of a suite file, refusing misplaced/near-miss gate comments anywhere in the file, unknown keys, and malformed values. */
 export function parseGateHeader(src: string, rel: string): {
-  lane: Lane; tier: Tier; needs: string | null; timeout: number | null; tail: number; runner: "bun-test" | null; meter: "native" | null; chrome: ChromeMode;
-  also: { suffix: string; args: string; tier?: Tier }[]; problems: string[];
+  lane: Lane; needs: string | null; timeout: number | null; tail: number; runner: "bun-test" | null; meter: "native" | null;
+  also: { suffix: string; args: string }[]; problems: string[];
 } {
-  let lane: Lane = "main", laneSet = false, tier: Tier = "pr", tierSet = false, needs: string | null = null, timeout: number | null = null, tail = 1, tailSet = false, runner: "bun-test" | null = null, meter: "native" | null = null, chrome: ChromeMode = "shared", chromeSet = false;
-  const also: { suffix: string; args: string; tier?: Tier }[] = [], problems: string[] = [];
+  let lane: Lane = "main", laneSet = false, needs: string | null = null, timeout: number | null = null, tail = 1, tailSet = false, runner: "bun-test" | null = null, meter: "native" | null = null;
+  const also: { suffix: string; args: string }[] = [], problems: string[] = [];
   const lines = src.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i], at = `test/${rel}:${i + 1}`;
@@ -93,28 +88,16 @@ export function parseGateHeader(src: string, rel: string): {
         if (meter !== null) problems.push(`${at}: duplicate // gate: key "meter"`);
         else if (val !== "native") problems.push(`${at}: invalid // gate: meter=${JSON.stringify(val)} (expected native)`);
         else meter = "native";
-      } else if (key === "chrome") {
-        if (chromeSet) problems.push(`${at}: duplicate // gate: key "chrome"`);
-        else if (val !== "fresh") problems.push(`${at}: invalid // gate: chrome=${JSON.stringify(val)} (expected fresh)`);
-        else { chrome = "fresh"; chromeSet = true; }
-      } else if (key === "tier") {
-        if (tierSet) problems.push(`${at}: duplicate // gate: key "tier"`);
-        else if (val !== "slow") problems.push(`${at}: invalid // gate: tier=${JSON.stringify(val)} (expected slow)`);
-        else { tier = "slow"; tierSet = true; }
       } else if (key === "also") {
         const parsed = parseSuffixArgs(raw);
         if (!parsed || !parsed.args) problems.push(`${at}: invalid // gate: ${tok} (expected also=<suffix>:"<args>")`);
         else also.push(parsed);
-      } else if (key === "also-slow") {
-        const parsed = parseSuffixArgs(raw);
-        if (!parsed || !parsed.args) problems.push(`${at}: invalid // gate: ${tok} (expected also-slow=<suffix>:"<args>")`);
-        else also.push({ ...parsed, tier: "slow" });
       } else {
-        problems.push(`${at}: unknown // gate: key ${JSON.stringify(key)} in ${JSON.stringify(tok)} (allowed: lane, needs, timeout, tail, runner, meter, chrome, tier, also, also-slow)`);
+        problems.push(`${at}: unknown // gate: key ${JSON.stringify(key)} in ${JSON.stringify(tok)} (allowed: lane, needs, timeout, tail, runner, meter, also)`);
       }
     }
   }
-  return { lane, tier, needs, timeout, tail, runner, meter, chrome, also, problems };
+  return { lane, needs, timeout, tail, runner, meter, also, problems };
 }
 
 /** Discover every gate suite under `<root>/test/` matching `-(test|check|probe).(ts|mjs|js)`. */
@@ -139,8 +122,8 @@ export function discoverSuites(root = ENGINE): { suites: SuiteMeta[]; problems: 
     problems.push(...h.problems);
     const base = suiteNameOf(rel), source = `test/${rel}`;
     const fileBase = h.runner === "bun-test" ? `${BUN_TEST_RUNNER} ${source}` : rel;
-    suites.push({ name: base, file: fileBase, source, lane: h.lane, tier: h.tier, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter, chrome: h.chrome });
-    for (const a of h.also) suites.push({ name: `${base}-${a.suffix}`, file: `${fileBase} ${a.args}`, source, lane: h.lane, tier: a.tier ?? h.tier, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter, chrome: h.chrome });
+    suites.push({ name: base, file: fileBase, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter });
+    for (const a of h.also) suites.push({ name: `${base}-${a.suffix}`, file: `${fileBase} ${a.args}`, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter });
   }
   const byName = new Map<string, string[]>();
   for (const s of suites) (byName.get(s.name) ?? (byName.set(s.name, []), byName.get(s.name)!)).push(s.source);
@@ -160,10 +143,8 @@ export const SUITES: [string, string, number][] = SUITE_META.map((s) => [s.name,
 export const CORE: string[] = SUITE_META.filter((s) => s.lane === "core").map((s) => s.name).sort(cmp);
 export const BROWSER: string[] = SUITE_META.filter((s) => s.lane === "browser").map((s) => s.name).sort(cmp);
 export const laneOf = (name: string): Lane => META_BY_NAME.get(name)?.lane ?? (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
-export const tierOf = (name: string): Tier => META_BY_NAME.get(name)?.tier ?? "pr";
 // the order the gate runs them: core, then main (sorted), then browser (sorted)
 export const ORDER: string[] = [...CORE, ...SUITE_META.filter((s) => s.lane === "main").map((s) => s.name).sort(cmp), ...BROWSER];
-export const suitesForTier = (tier: TierFilter = "all"): string[] => (tier === "all" ? ORDER : ORDER.filter((n) => tierOf(n) === tier));
 
 /** Each name that `names` holds more than once, once each. */
 const repeated = (names: string[]) => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
@@ -198,7 +179,7 @@ export function localImports(f: string, seen = new Set<string>()): Set<string> {
  *  These are the names the gate's code reads for one: the suites', JOIN_KEY (the door key an owned world otherwise takes
  *  from the shell: probe-harness ownedWorld, boot-check; review #375 27), and URL and TOKEN, an operator check's live
  *  target (tools/operator/smoke.ts; Rookery #375). */
-export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN", "GATE_CHROME_WS", "GATE_CHROME_PID"];
+export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN"];
 export const inheritedEnv = (env: Record<string, string | undefined>): Record<string, string> =>
   Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !LIVE_TARGET.includes(k.toUpperCase()))) as Record<string, string>;
 

@@ -1,4 +1,4 @@
-// gate: lane=browser timeout=985 also-slow=shader-sweep:"--group shader-sweep"
+// gate: lane=browser timeout=985
 // test/protocol/shiplist-probe.ts — the ship list's group A in a real browser (one headless Chromium against a scratch
 // sequencer, test/harness/harness.ts scratchBench; test:protocol runs it under the house guards, like client-check):
 //   D   a desktop viewer's door: the hint bar offers "E open “Gate”" within reach; E opens it through the authority (one
@@ -105,11 +105,8 @@ try {
 
   // each stage's verdict stands alone: a stage that throws is a FAIL of that stage, and the next still runs (the base: every stage red);
 // later stages read what earlier ones made (D's gate, F's box1, CU's cuball for FL); a STAGES= subset must list them itself
-  const GROUP = process.argv.includes("--group") ? process.argv[process.argv.indexOf("--group") + 1] : "pr";
-  if (!["pr", "shader-sweep", "all"].includes(GROUP)) { console.error(`shiplist-probe: --group pr | shader-sweep | all (got ${GROUP})`); process.exit(2); }
-  const ONLY = process.env.STAGES ? new Set(process.env.STAGES.split(",")) : GROUP === "shader-sweep" ? new Set(["SH1"]) : null;
-  const SKIP = !process.env.STAGES && GROUP === "pr" ? new Set(["SH1"]) : null;
-  const stage = async (id: string, fn: () => Promise<void>) => { if ((ONLY && !ONLY.has(id)) || SKIP?.has(id)) return; try { await fn(); } catch (e) { check(`${id} (the stage threw)`, false, String(e?.message ?? e)); } };
+  const ONLY = process.env.STAGES ? new Set(process.env.STAGES.split(",")) : null;
+  const stage = async (id: string, fn: () => Promise<void>) => { if (ONLY && !ONLY.has(id)) return; try { await fn(); } catch (e) { check(`${id} (the stage threw)`, false, String(e?.message ?? e)); } };
   // ---- D: the authority, as a desktop viewer meets it ----
   const me = await evalJson(`import('/lib/player/controller.js').then((m) => m.myState.pos.toArray())`);
   const at = [me[0] + 1.2, me[2]];
@@ -876,19 +873,16 @@ try {
   check("MT2 a one-slot override (hesperus/material:<its slot>) recolours that slot; a slot the model doesn't have changes nothing", r.slot && r.slotA === "0044ff" && r.slotB === r.before[0], r);
   check("MT1 a hesperus/material override recolours that one thing (a clone; the same model elsewhere is untouched), and deleting it brings the model's own material back", r.set === true && r.a[0] === "ff2200" && Math.abs(r.a[1] - 0.15) < 1e-6 && r.b[0] === r.before[0] && !r.sharedWithB && r.backIsOwn && r.del === true, r);
   });
-  // ---- SH1 (tier=slow shader-sweep) & SH (SH2..SH5, tier=pr): the draft antra/shader, drawn (docs/guide/SHADERS.md; client/lib/realize/shader-draft.js) ----
+  // ---- SH: the draft antra/shader, drawn (docs/guide/SHADERS.md; client/lib/realize/shader-draft.js) ----
   // The checker (shared/shaderlang.js) promises that code it passes builds a shader the graphics card accepts. Only a
   // graphics card can say so: SH1 draws EVERY function in EVERY argument form the checker admits, in pixel code and in
   // vertex code, and holds the renderer to zero shader errors. A function added to the language is in this sweep at once.
-  const ensureGfxHook = async () => {
-    await page(`if (!window.__gfx) { window.__gfx = []; window.__frames = 0; const ce = console.error; console.error = (...a) => { try { const t = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (/shader|pipeline|wgsl|program|GPUValidation/i.test(t)) window.__gfx.push(t.slice(0, 300)); } catch {} ce(...a); };
-      const core = await import('/lib/core.js'); core.renderer?.backend?.device?.addEventListener?.('uncapturederror', (e) => window.__gfx.push('gpu: ' + String(e.error?.message ?? e).slice(0, 300)));
-      const f = () => { window.__frames++; requestAnimationFrame(f); }; requestAnimationFrame(f); } return true;`);
-  };
-  const shFrames = async (n: number) => { const f0 = await evalJson(`window.__frames`); return waitFor(`window.__frames >= ${f0 + n}`, 60000); };
-  await stage("SH1", async () => {
+  await stage("SH", async () => {
   const me = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
-  await ensureGfxHook();
+  await page(`window.__gfx = []; window.__frames = 0; const ce = console.error; console.error = (...a) => { try { const t = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (/shader|pipeline|wgsl|program|GPUValidation/i.test(t)) window.__gfx.push(t.slice(0, 300)); } catch {} ce(...a); };
+    const core = await import('/lib/core.js'); core.renderer?.backend?.device?.addEventListener?.('uncapturederror', (e) => window.__gfx.push('gpu: ' + String(e.error?.message ?? e).slice(0, 300)));
+    const f = () => { window.__frames++; requestAnimationFrame(f); }; requestAnimationFrame(f); return true;`);
+  const frames = async (n: number) => { const f0 = await evalJson(`window.__frames`); return waitFor(`window.__frames >= ${f0 + n}`, 60000); };
   const sweep = await page(`const n = await import('/lib/net.js'); const L = await import('/shared/shaderlang.js');
     const VALS = { float: 'uv.x', vec2: 'uv', vec3: 'position', vec4: 'vertexColor' }, T = ['float', 'vec2', 'vec3', 'vec4'];
     const combos = (k) => (k === 0 ? [[]] : combos(k - 1).flatMap((x) => T.map((t) => [...x, t])));
@@ -922,12 +916,10 @@ try {
   // for what it drew), so a mesh off camera or culled can't pass as "no errors"
   await page(`const w = await import('/lib/world.js'); for (const id of window.__shIds) w.entities.get(id)?.traverse((o) => { if (o.isMesh && !o.userData.__counted) { o.userData.__counted = true; o.userData.__draws = 0; o.frustumCulled = false; const was = o.onAfterRender; o.onAfterRender = function (...a) { o.userData.__draws++; return was.apply(this, a); }; } }); return true;`);
   const drawnExpr = `import('/lib/world.js').then((w) => window.__shIds.map((id) => { let n = 0; w.entities.get(id)?.traverse((o) => { if (o.isMesh) n = Math.max(n, o.userData.__draws ?? 0); }); return n; }))`;
-  const allDrawn = await waitFor(`${drawnExpr}.then((d) => d.every((n) => n >= 10))`, 60000); await shFrames(20);
-  const [gfx, draws] = [await evalJson(`window.__gfx`), await evalJson(drawnExpr)];
   // A software renderer (a CI host with no graphics card: SwiftShader, llvmpipe) builds shaders off the frame and takes
   // minutes over these: the frames go by and the meshes are not drawn yet, so "no errors" there says nothing about the
-  // graphics card. Such a host is named and the verdict on the card is left to the hosts that have one (a Mac, a
-  // runner with a GPU); on a graphics card every sweep mesh must be drawn.
+  // graphics card. Detect it first so a software host waits briefly (5 s) instead of burning 60 s waiting for all draws
+  // that will only be marked OPTIONAL anyway; on a real graphics card every sweep mesh must be drawn (60 s budget).
   // What the browser itself says it draws with, asked both ways whatever backend the client chose: a scratch WebGL
   // context's renderer name, and the WebGPU adapter (a fallback adapter is a software one).
   const drawsWith = await evalJson(`(async () => { const gl = document.createElement('canvas').getContext('webgl2') ?? document.createElement('canvas').getContext('webgl'); const ext = gl?.getExtension?.('WEBGL_debug_renderer_info');
@@ -936,13 +928,12 @@ try {
     return { gl: glName, gpu: a ? [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(' ') : null, fallback: !!a && (i.isFallbackAdapter === true || a.isFallbackAdapter === true), backend: (await import('/lib/core.js')).renderer?.backend?.isWebGPUBackend ? 'webgpu' : 'webgl' }; })()`);
   const SOFT = /swiftshader|llvmpipe|lavapipe|software|basic render|warp/i;
   const software = drawsWith && (drawsWith.fallback || SOFT.test(drawsWith.gl) || SOFT.test(drawsWith.gpu ?? "")) ? `${drawsWith.backend}: ${drawsWith.gl || drawsWith.gpu || "a fallback adapter"}` : null;
-  if (software && !allDrawn) console.log(`OPTIONAL SH1-on-a-graphics-card: this host draws with a software renderer (${String(software).slice(0, 80)}), which had drawn ${draws.filter((n: number) => n > 0).length} of ${draws.length} sweep meshes in 60 s; the row below holds only that nothing it built was refused`);
+  const drawWaitMs = software ? 5000 : 60000;
+  const allDrawn = await waitFor(`${drawnExpr}.then((d) => d.every((n) => n >= 10))`, drawWaitMs); await frames(software ? 5 : 20);
+  const [gfx, draws] = [await evalJson(`window.__gfx`), await evalJson(drawnExpr)];
+  if (software && !allDrawn) console.log(`OPTIONAL SH1-on-a-graphics-card: this host draws with a software renderer (${String(software).slice(0, 80)}), which had drawn ${draws.filter((n: number) => n > 0).length} of ${draws.length} sweep meshes in ${drawWaitMs / 1000} s; the row below holds only that nothing it built was refused`);
   check(`SH1 every function in every argument form (${sweep?.calls} calls in ${sweep?.shaders} shaders, pixel and vertex code) builds a shader the graphics card accepts: every sweep mesh drawn ten times and more, and zero shader errors`,
     sweep?.calls > 150 && sweep.bad.length === 0 && sweep.made === sweep.shaders && allDressed && (allDrawn || !!software) && gfx.length === 0, { sweep, allDressed, allDrawn, software, drawsWith, draws, gfx: gfx.slice(0, 3) });
-  });
-  await stage("SH", async () => {
-  const me = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
-  await ensureGfxHook();
   // SH2..SH5 on a library model (a classic material: the copy is its node twin) beside an untouched one
   const made = await page(`const m = await import('/lib/net.js'); const out = []; for (const dx of [2, 3.2]) out.push((await m.sendRequest('create', { model: '${CRATE}', components: { transform: { pos: [${me[0]} + dx, 0, ${me[1]} - 4], scale: 0.3 } } })).refs?.[0]?.id ?? null); return out;`);
   const [SA, SB] = made ?? []; if (!SA || !SB) throw new Error(`setup: the two crates weren't created: ${JSON.stringify(made)}`);
@@ -977,7 +968,7 @@ try {
   const overrideLeft = await waitFor(`Promise.resolve(!${mat(SA)}.emissiveNode && ${mat(SA)}.color.getHexString() === 'ff2200' && ${mat(SA)} !== window.__shOwn)`, 15000);
   await page(`const n = await import('/lib/net.js'); await n.sendRequest('delete', { id: '${SA}', component: 'hesperus/material' }); return true;`);
   const back = await waitFor(`Promise.resolve(${mat(SA)} === window.__shOwn)`, 15000);
-  await shFrames(10);
+  await frames(10);
   const gfx2 = await evalJson(`window.__gfx`);
   check("SH5 a shader and a hesperus/material override share one copy; deleting the shader leaves the override, deleting both brings the model's own material back; still no shader error", both && overrideLeft && back && gfx2.length === 0, { both, overrideLeft, back, gfx: gfx2.slice(0, 3) });
   });

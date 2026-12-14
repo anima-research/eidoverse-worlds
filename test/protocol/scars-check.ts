@@ -58,7 +58,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 ];
 if (argv.includes("--mutants")) await runMutants("scars-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("scarmut", { dirs: ["shared", "server", "spec", "docs"] }),
+  tree: () => mutantTree("scarmut", { copy: ["shared", "server", "spec", "docs"] }),
   run: selfRunner("test/protocol/scars-check.ts"),
 });
 

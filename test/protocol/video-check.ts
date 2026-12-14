@@ -79,7 +79,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 ];
 const runSelf = selfRunner("test/protocol/video-check.ts");
 if (argv.includes("--mutants")) await runMutants("video-check", MUTANTS, {
-  tree: () => mutantTree("vmut", { dirs: ["shared", "server", "tools", "defs", "client/lib"], files: ["package.json", "bunfig.toml"], linkNodeModules: true }),
+  tree: () => mutantTree("vmut", { copy: ["shared", "server", "tools", "defs", "client/lib", "package.json", "bunfig.toml"] }),
   run: runSelf,
 });
 if (argv.includes("--control")) {

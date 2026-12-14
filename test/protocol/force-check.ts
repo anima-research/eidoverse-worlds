@@ -42,7 +42,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 const runSelf = selfRunner("test/protocol/force-check.ts");
 if (argv.includes("--mutants")) await runMutants("force-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("fmut", { dirs: ["shared", "server"], linkNodeModules: true }),
+  tree: () => mutantTree("fmut", { copy: ["shared", "server"] }),
   run: runSelf,
 });
 if (argv.includes("--control")) {

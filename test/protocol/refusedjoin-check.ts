@@ -1,4 +1,4 @@
-// gate: lane=browser timeout=750 also-slow=backoff:"--group slow"
+// gate: lane=browser timeout=750
 // test/protocol/refusedjoin-check.ts — a join the server refuses (close 4005) is SHOWN in the browser, in the server's words.
 // The way it was lost: the inline boot script's early socket caught the refusal, and connect() threw that socket away
 // (and with it the refusal) and dialled again, so the page showed an empty world and no message. Now connect() reads the
@@ -35,9 +35,6 @@ import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
-const GROUP = process.argv.includes("--group") ? process.argv[process.argv.indexOf("--group") + 1] : "pr";
-if (!["pr", "slow", "all"].includes(GROUP)) { console.error(`refusedjoin-check: --group pr | slow | all (got ${GROUP})`); process.exit(2); }
-
 process.env.AGENT_BODY_ENGINE = "verlet";
 // any first-protocol log will do (a v1 world is recognised by its genesis line): the repo's own fixture unless V1_LOG names one
 const V1 = process.env.V1_LOG ?? path.resolve(import.meta.dir, "../fixtures/v1-worlds/01-build/log.jsonl");
@@ -69,7 +66,6 @@ const serverSays = (world: string) => new Promise<{ error: string; code: number;
 
 try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__joins = 0; { const send = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { try { if (JSON.parse(d)?.type === 'join') __joins++; } catch {} return send.call(this, d); }; }` });
-  if (GROUP !== "slow") {
   // W0: with the hello required, the page's own joins get in: the early socket (adopted: one join) and net.js's fresh connect
   for (const early of [true, false]) {
     await cdp.send("Page.navigate", { url: `${BASE}/?world=here&name=T0${early ? "" : "&earlysock=0"}` });
@@ -174,10 +170,11 @@ try {
     check("W9 ...and once a seat frees it gets in by itself", ag9.joined === true, { waited: Date.now() - t9, closed: ag9.closed });
     try { ag9.close(); } catch { /* gone */ }
   }
-  }
   // W8 (review r4 F5): while it stays full, the page's redials back off — each wait longer than the last (exponential, with
-  // jitter: the page's Math.random is pinned to 0.5 here so the schedule is exact), not a fixed 5 s for as long as it's full
-  if (GROUP !== "pr") {
+  // jitter: the page's Math.random is pinned to 0.5 here so the schedule is exact), not a fixed 5 s for as long as it's full.
+  // The w8=1 init script records the exact ms net.js passes to setTimeout(connect, ...) and scales the real timer 10×
+  // so 4 redials run in ~3 s instead of 25 s while proving both the exact scheduled waits and real growing wire gaps.
+  {
     await cdp.send("Page.navigate", { url: "about:blank" });
     const { WorldAgent } = await import("../../mcpl/agent.ts");
     const keeper: any = new WorldAgent({ name: "keeper", world: "here", url: BASE.replace("http", "ws") + "/ws" });
@@ -186,23 +183,33 @@ try {
       await keeper.request("set", { id: "@world", component: "access", value: { join: "anyone", max: 1 } });
       const full = await serverSays("here");
       check("(W8 setup) here is full again", full.code === 4005 && /is full/.test(full.error), full);
+      const W8_SCALE = 10;
       await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `if (/[?&]w8=1/.test(location.search)) { Math.random = () => 0.5;
-        window.__joinAt = []; const send = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { try { if (JSON.parse(d)?.type === 'join') __joinAt.push(performance.now()); } catch {} return send.call(this, d); }; }` });
+        window.__joinAt = []; window.__redialMs = [];
+        const st = window.setTimeout;
+        window.setTimeout = function (f, ms, ...a) {
+          if (typeof f === 'function' && (f.name === 'connect' || /\\bconnect\\s*\\(/.test(String(f))) && typeof ms === 'number' && ms >= 1000) {
+            window.__redialMs.push(ms);
+            return st.call(this, f, Math.round(ms / ${W8_SCALE}), ...a);
+          }
+          return st.call(this, f, ms, ...a);
+        };
+        const send = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { try { if (JSON.parse(d)?.type === 'join') __joinAt.push(performance.now()); } catch {} return send.call(this, d); }; }` });
       await cdp.send("Page.navigate", { url: `${BASE}/?world=here&name=T8&w8=1` });
       let at: number[] = [];
-      await tryUntil("W8: 4 redial attempts recorded", async () => { at = await evalJson(`window.__joinAt ?? []`).catch(() => []); return at.length >= 4; }, { ms: 45000, step: 500 });
+      await tryUntil("W8: 4 redial attempts recorded", async () => { at = await evalJson(`window.__joinAt ?? []`).catch(() => []); return at.length >= 4; }, { ms: 20000, step: 200 });
+      const redialMs: number[] = await evalJson(`window.__redialMs ?? []`).catch(() => []);
       const gaps = at.slice(1).map((t, i) => Math.round(t - at[i]));
-      // the schedule the page must keep, from the shared rule itself at rand 0.5 (5000, 7500, 12500 ms today). Each observed gap
-      // is at least its scheduled wait (a page redialling every 5 s fails the second); only lower bounds, because a gap also
-      // holds the page's own work (the first one its boot), which a slower host stretches. The schedule itself must grow.
+      // the schedule the page must keep, from the shared rule itself at rand 0.5 (5000, 7500, 12500 ms today). Both the
+      // scheduled delays passed to setTimeout(connect, ...) and the scaled wire gaps between joins must meet their bounds.
       const { redialer, REDIAL } = await import("../../shared/redial.js"); const R = redialer();
       const want = [0, 1, 2].map(() => R.next(REDIAL.full, () => 0.5));
-      check("W8 here (stays full): the redials back off — each wait at least its scheduled, growing, wait", gaps.length >= 3 && want[1] > want[0] * 1.2 && want[2] > want[1] * 1.2
-        && want.every((w, i) => gaps[i] >= w - 50), { gaps, want });
+      check("W8 here (stays full): the redials back off — each wait at least its scheduled, growing, wait", gaps.length >= 3 && redialMs.length >= 3
+        && want[1] > want[0] * 1.2 && want[2] > want[1] * 1.2
+        && want.every((w, i) => redialMs[i] >= w - 50 && gaps[i] >= Math.round(w / W8_SCALE) - 50), { gaps, redialMs, want });
       await cdp.send("Page.navigate", { url: "about:blank" });
     } finally { try { keeper.close(); } catch { /* gone */ } }
   }
-  if (GROUP !== "slow") {
   // W10 (F23, Mica 11-05): a guest at an old-format world is told what a missing world tells them: the server's bytes are the
   // same as nope's, and the page shows that sentence, with no old-format splash, doc link or Upgrade world…
   {
@@ -257,8 +264,7 @@ try {
     check("W12 old-x signed in as its owner by name (author, not an operator): the splash offers Upgrade world…; signed in as Vee, the world is unavailable (F23: no old-format splash, no button)",
       own?.review === "Upgrade world…" && other && other.doc === false && other.review === false, { own, other });
   }
-  }
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }
-console.log(`[refusedjoin-check ${GROUP}] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
+console.log(`[refusedjoin-check] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

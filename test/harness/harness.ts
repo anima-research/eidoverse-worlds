@@ -428,8 +428,7 @@ function foreignHeadless(): number {
     // String.split with a limit TRUNCATES (the third piece is one word, not "the rest"): parse pid/ppid and keep the whole command
     const rows = out.split("\n").slice(1).map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m).map((m) => [m[1], m[2], m[3]] as [string, string, string]);
     const parent = new Map(rows.map(([pid, ppid]) => [Number(pid), Number(ppid)]));
-    const sharedPid = Number(process.env.GATE_CHROME_PID) || 0;
-    const mine = (pid: number) => { for (let p = pid, i = 0; p > 1 && i < 64; p = parent.get(p) ?? 0, i++) if (p === process.pid || (sharedPid && p === sharedPid)) return true; return false; };
+    const mine = (pid: number) => { for (let p = pid, i = 0; p > 1 && i < 64; p = parent.get(p) ?? 0, i++) if (p === process.pid) return true; return false; };
     return rows.filter(([pid, , args]) => /chrom(e|ium).*--headless/.test(args) && !/--type=/.test(args) && !mine(Number(pid))).length;   // browsers, not their renderer/gpu children
   } catch { return -1; }
 }
@@ -437,6 +436,7 @@ export function mkCheck() {
   const load0 = loadavg()[0], foreign0 = foreignHeadless();
   const S = suite("check", {
     cap: Infinity,
+    ignoreOnly: true,
     onFail: () => { failedChecks++; },
     print: (kind, name, detail) => console.log(
       kind === "na" ? `  n/a ${name}${dim(`  ${detail}`)}`
@@ -549,18 +549,16 @@ const BENCH_RECORD_METHODS = new Set([
   "Page.frameStartedNavigating", "Page.frameNavigated", "Page.loadEventFired",
 ]);
 
-/** Unified browser bench: an owned scratch sequencer + one isolated BrowserContext via `connectBrowser` (sharing the
- *  gate's shard Chromium when `GATE_CHROME_WS` is set, or launching a fresh Chromium standalone / when `fresh` or `headed`).
+/** Unified browser bench: an owned scratch sequencer + one fresh Chromium & isolated BrowserContext via `connectBrowser`.
  *  Exposes `boot(url, opts)` (default: `net.joined`), `pageErrors(check, label?)`, `page`, `cdp`, `cws`, `evalJson`,
  *  and uniform CSP enforcement at `cleanup()`. */
-export async function browserBench(name: string, opts: ScratchOptions & { headed?: boolean; fresh?: boolean; cspExpected?: boolean; args?: string[] } = {}) {
+export async function browserBench(name: string, opts: ScratchOptions & { headed?: boolean; cspExpected?: boolean; args?: string[] } = {}) {
   const run = await scratchSequencer(name, opts);
   const { SCRATCH, NONCE, record, die, onCleanup } = run;
   const pageURL = `${run.BASE}/health?bench=${NONCE}`;
   const browser = await connectBrowser({
     args: ["--window-size=1280,800", "--enable-unsafe-webgpu", "--disable-gpu-watchdog", ...(opts.args ?? [])],
     headed: !!opts.headed,
-    fresh: !!opts.fresh,
     logFiles: { out: join(SCRATCH, "browser.log"), err: join(SCRATCH, "browser.stderr.log") },
   }).catch((e) => die(2, e instanceof Error ? e.message : String(e)));
   onCleanup(() => browser.close());
@@ -579,8 +577,8 @@ export async function browserBench(name: string, opts: ScratchOptions & { headed
     }
   });
   const cdp: Cdp = {
-    send<T = any>(method: string, params: unknown = {}): Promise<T> {
-      return method.startsWith("Browser.") ? page._browserSend(method, params) : page.cdp(method, params);
+    send<T = any>(method: string, params: unknown = {}, timeoutMs?: number): Promise<T> {
+      return method.startsWith("Browser.") ? page._browserSend(method, params, timeoutMs) : page.cdp(method, params, timeoutMs);
     },
   };
   // EIDO_CPU_THROTTLE=<n>: slow only the page n times (Chrome's own CPU throttle), so a slow CI runner's page can be
