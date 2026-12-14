@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { WORLDS_DIR } from "./config.ts";
+import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
 import type { HnSession } from "./auth.ts";
@@ -69,8 +70,7 @@ export class World {
   clients = new Set<Client>();
   dirty = new Map<string, unknown>();
   frameSeq = 0;
-  recPath: string | null = null;
-  lastRoster = "";
+  rec: FrameRecorder | null = null;
 
   readonly openSeq: number;
   private legCount = 0;

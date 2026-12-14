@@ -1,5 +1,5 @@
 import { nameAtDoor } from "./display-names.ts";
-import { existsSync, appendFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { fileIncludes } from "./durable.ts";
 import { join } from "node:path";
 import { TRUST_NAMES } from "./config.ts";
@@ -28,6 +28,7 @@ import { isNativeSession } from "./native-login.ts";
 import { custodyFileIn, directoryFileIn } from "./keyfiles.ts";
 import { requestHandler, actorOf as actorIdOf, gagged, guestSanctionByAddress, requestAs } from "./requestwire.ts";
 import { withoutOnceAnim } from "../shared/onceanim.js";
+import { FrameRecorder } from "./frames.ts";
 import { directoryFor, foldName, accountTag, nameTagKey } from "./directory.ts";
 import { route, avatarRoster } from "./routes.ts";
 import { joinBriefing } from "./briefing.ts";
@@ -784,13 +785,8 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
     const data = JSON.stringify({ type: "frame", seq: w.frameSeq++, t: authorityNow(w), poses: Object.fromEntries(w.dirty) });
     w.dirty.clear();
     if (RECORD) {
-      if (!w.recPath) {
-        w.recPath = join(WORLDS_DIR, w.name, `frames-${Date.now()}.jsonl`);
-        console.log(`[world:${w.name}] ⏺ recording stage frames → ${w.recPath}`);
-      }
-      const roster = JSON.stringify([...w.clients].filter((c) => !c.spectator).map((c) => ({ id: c.id, avatar: c.avatar })));
-      if (roster !== w.lastRoster) { w.lastRoster = roster; appendFileSync(w.recPath, `{"type":"roster","t":${Date.now()},"roster":${roster}}\n`); }
-      appendFileSync(w.recPath, data + "\n");
+      w.rec ??= new FrameRecorder(join(WORLDS_DIR, w.name), w.name);
+      w.rec.append(JSON.stringify([...w.clients].filter((c) => !c.spectator).map((c) => ({ id: c.id, avatar: c.avatar }))), data);
     }
     for (const c of w.clients) {
       if ((c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED) continue;
