@@ -705,7 +705,7 @@
    ]
   },
   "absentMeans": {
-   "exit": "set down where they got on",
+   "exit": "0.7 m forward along the seat's yaw, or at the seat if blocked",
    "input": "the occupant drives nothing: movement keys leave the seat",
    "leaveBy": "moving, jumping or getting up all leave",
    "who": "anyone who may use the host",

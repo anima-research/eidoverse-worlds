@@ -278,7 +278,9 @@ const cases: Case[] = [
   { id: "U2", what: "(claims O1) the browser and the agent stand where the authority let them go: one reader (sockbody vacatedAt) of `vacated.at`; the browser's dismount takes it", run() {
       const f = SK.vacatedAt; const src = readText("client/lib/player/localbody.js"); const agent = readText("mcpl/agent.ts");
       return { good: f?.({ at: [1, 2, 3] }), bad: f?.({ at: [1, NaN, 3] }), none: f?.({}), short: f?.({ at: [1, 2] }),
-        browser: /dismountMe\('script', vacatedAt\(u\)\)/.test(src) && /if \(at\) off\.set\(at\[0\], at\[1\], at\[2\]\)/.test(src), agent: /vacatedAt\(m\)/.test(agent) }; },
+        browser: /dismountMe\('script', vacatedAt\(u\)\)/.test(src) && /seatExitPos\(\{[\s\S]*?\bat\b/.test(src)
+          && JSON.stringify(SK.seatExitPos?.({ at: [1, 2, 3], seat: { pos: [9, 9, 9], yaw: 0 } })?.pos) === "[1,2,3]",
+        agent: /vacatedAt\(m\)/.test(agent) }; },
     good: (o) => JSON.stringify(o.good) === "[1,2,3]" && o.bad === null && o.none === null && o.short === null && o.browser && o.agent },
   { id: "U3", what: "(claims O3) vic rides olive's carousel (set up before he sat); a thing its other handler named is deleted (a follow-up clear on the carousel's reactions); the carousel's turn still carries him", run(s) {
       s.call("olive", "create-world", { title: s.name }); roles(s, { vic: "basic" });
