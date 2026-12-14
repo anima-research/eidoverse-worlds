@@ -1,6 +1,5 @@
 import { bodyOf } from '../../../shared/components.js';
 import { mayLeave, vacatedFromMine, vacatedAt, seatExitPos, OCCUPY_REACH, ESCAPE_HOLD_S, ESCAPE_REPEAT_S } from '../../../shared/sockbody.js';
-import { MOVER } from '../../../shared/mover.js';
 import { raySegment } from '../colliders.js';
 import { driveOccupied, releaseOccupied } from '../avatar/occupybody.js';
 import { serverNow } from './remotes.js';
@@ -112,9 +111,9 @@ export function dismountMe(kind = 'menu', at = null) {
     host: hostFrame,
     fallbackPos: [myState.pos.x, myState.pos.y, myState.pos.z],
     fallbackYaw: myState.yaw,
-    isClear: (from, to) => {
-      const dx = to[0] - from[0], dz = to[2] - from[2], d = Math.hypot(dx, dz);
-      return d < 1e-6 || raySegment(_exO.set(from[0], from[1] + 0.5, from[2]), _exD.set(dx / d, 0, dz / d), d + MOVER.body.radius, host) === null;
+    isClear: (from, reach) => {
+      const dx = reach[0] - from[0], dz = reach[2] - from[2], d = Math.hypot(dx, dz);
+      return d < 1e-6 || raySegment(_exO.set(from[0], from[1] + 0.5, from[2]), _exD.set(dx / d, 0, dz / d), d, host) === null;
     },
   });
   const off = new THREE.Vector3(land.pos[0], land.pos[1], land.pos[2]);

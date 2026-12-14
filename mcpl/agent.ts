@@ -284,15 +284,15 @@ export class WorldAgent {
       host: hostEff?.ok ? hostEff : null,
       fallbackPos: [this.pos.x, this.pos.y, this.pos.z],
       fallbackYaw: this.yaw,
-      isClear: (from: number[], to: number[]) => this.walkStructures(this.walkSupport(from[1], from[0], from[2]))
-        .every((s) => s.clear({ x: from[0], z: from[2] }, { x: to[0], z: to[2] })),
+      isClear: (from: number[], reach: number[]) => this.walkStructures(this.walkSupport(from[1], from[0], from[2]))
+        .every((s) => s.clear({ x: from[0], z: from[2] }, { x: reach[0], z: reach[2] })),
     });
     if (exit.fromAt) return { x: exit.pos[0], y: exit.pos[1], z: exit.pos[2], yaw: exit.yaw };
     const pt = { x: exit.pos[0], y: exit.pos[1], z: exit.pos[2] };
     const y = this.feetGround(false, pt);
     return { x: pt.x, y, z: pt.z, yaw: exit.yaw };
   }
-  setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null) {
+  setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null, precomputed?: { x: number; y: number; z: number; yaw: number } | null) {
     if (seat) {
       if (this.flight) this.endFlight("seat");
       this.myOccupancy = seat;
@@ -301,7 +301,7 @@ export class WorldAgent {
     }
     const was = this.myOccupancy;
     if (was) {
-      const land = this.occupancyLanding(was, at);
+      const land = precomputed ?? this.occupancyLanding(was, at);
       this.pos.x = land.x; this.pos.y = land.y; this.pos.z = land.z;
       this.yaw = land.yaw;
       this.vy = 0; this.grounded = true;
@@ -1700,7 +1700,7 @@ export class WorldAgent {
       if (!sticky) { this.heldPose = null; this.heldPoseAuthored = false; }
       if (this.clip === "ragdoll") this.clip = "walk";
     }
-    if (this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
+    if (this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null, null, unseat);
     const supportAt = support.kind === "terrain" ? (wx: number, wz: number) => this.heightAt(wx, wz) : () => support.height;
     const standFrom = { x: this.pos.x, y: feetY, z: this.pos.z };
     this.pos.y = inWorld(this.world, () => (collidersReady() ? standOn(standFrom, supportAt) : null)) ?? support.height;
