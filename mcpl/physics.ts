@@ -510,13 +510,16 @@ export class HeadlessBody {
     return this._bv;
   }
 
-  private stepIn(dt: number): { pose: Record<string, number[]>; p: number[]; hipsY: number; done: boolean } | null {
+  private stepIn(dt: number): { pose: Record<string, number[]>; p: number[]; hipsY: number; done: boolean; settled: boolean; supported: boolean } | null {
     if (!this.rd) return null;
     this.rd.step(dt);
     const pose = this.rd.done ? this.rd.finalPose : this.rd.pose;
     if (!pose) return null;
     const r = this.av.root.position;
-    const out = { pose, p: [r.x, r.y, r.z], hipsY: Number(this.rd.p?.hips?.y), done: !!this.rd.done };
+    const out = {
+      pose, p: [r.x, r.y, r.z], hipsY: Number(this.rd.p?.hips?.y),
+      done: !!this.rd.done, settled: !!this.rd.settled, supported: !!this.rd.supported,
+    };
     if (this.rd.done && process.env.BODY_DEBUG) {
       let lo = Infinity, who = "";
       for (const [j, v] of Object.entries(this.rd.p ?? {})) {

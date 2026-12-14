@@ -8,6 +8,8 @@ export class BodyEngineBase {
   constructor(avatar) {
     this.avatar = avatar;
     this.done = false;
+    this.settled = false;
+    this.supported = false;
     this.pose = null;
     this.finalPose = null;
     this.settledFor = 0;
