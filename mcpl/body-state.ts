@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { glbJson, humanBones, worldPositions, worldRotations, isVrm0 } from "./rig.ts";
+import { headerAndJson, ModelRefusal } from "./rigbones.ts";
 import { CONTACT_POINTS, canonicalPoint } from "../shared/contact.js";
 import { normalizeReachBag, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
 import { ReachBody } from "./physics.ts";
@@ -152,10 +153,15 @@ export class BodyStateReader {
     const entry = { key, load: (async () => {
       if (!o.avatar) throw new Error("the world hasn't said which avatar this body wears");
       const bytes = await (async () => {
-        const r = await fetch(`${this.httpBase}/library/${o.avatar}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-        if (!r.ok) throw new Error(`the world server answered ${r.status} for ${shown(o.avatar)}`);
-        return new Uint8Array(await r.arrayBuffer());
-      })().catch((e) => { throw new DownloadFailed(`the avatar's model couldn't be downloaded (${e instanceof Error ? e.message : String(e)})`); });
+        try {
+          const b = await headerAndJson(`${this.httpBase}/library/${o.avatar}`, { timeoutMs: 10_000, notFoundThrows: true, cache: "no-store" });
+          if (b) return b;
+        } catch (e) {
+          if (e instanceof ModelRefusal) throw new RigRefusal(`the avatar's model file couldn't be read as a model (${e.message}), so calling again won't change that`);
+          throw new DownloadFailed(`the avatar's model couldn't be downloaded (${e instanceof Error ? e.message : String(e)} for ${shown(o.avatar)})`);
+        }
+        throw new RigRefusal(`the avatar's model file couldn't be read as a model (${shown(o.avatar)}), so calling again won't change that`);
+      })();
       try { return parseRig(bytes); } catch (e) {
         if (e instanceof RigRefusal) throw e;
         throw new Error(`the avatar's model file couldn't be read as a model (${e instanceof Error ? e.message : String(e)}), so calling again won't change that`);

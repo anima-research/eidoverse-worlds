@@ -21,7 +21,7 @@ import { mergePose } from "../shared/humanoid.js";
 import { resolveBriefing } from "../shared/briefing.js";
 import { requestGrid, shapeReady, withShaping } from "../shared/terrainshape.js";
 import { foldOffset } from "../shared/clockoffset.js";
-import { bodyHeightFor, forgetReadings } from "./rigbones.ts";
+import { bodyHeightFor, forgetReadings, gltfFor } from "./rigbones.ts";
 import { surfaceOffset, waveClock } from "../shared/waves.js";
 import { floatStep, footprintSurface } from "../shared/buoyancy.js";
 import { analyzeWater } from "../shared/waterkind.js";
@@ -799,6 +799,8 @@ export class WorldAgent {
     if (matches(this.avatar)) {
       const wasMeasured = this.statureFor === this.avatar;
       if (fresh) this.avatar = fresh;
+      this.bodyBonesFor = null;
+      this.bodyBonesFailedFor = null;
       this.selfBodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(this.name);
       if (wasMeasured) void this.measureStature();
@@ -1409,12 +1411,8 @@ export class WorldAgent {
     const avatar = this.avatar;
     if (this.bodyBoneNames && this.bodyBonesFor === avatar) return this.bodyBoneNames;
     try {
-      const res = await fetch(`${this.httpBase}/library/${avatar}`, { signal: AbortSignal.timeout(WORLD_READ_MS) });
-      if (!res.ok) throw new Error(String(res.status));
-      const buf = new Uint8Array(await res.arrayBuffer());
-      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-      const jlen = dv.getUint32(12, true);
-      const g = JSON.parse(new TextDecoder().decode(buf.subarray(20, 20 + jlen)));
+      const g = await gltfFor(this.httpBase, avatar);
+      if (!g) throw new Error("no glTF JSON");
       const names = (g.nodes ?? []).filter((n: any) => n?.name).map((n: any) => n.name);
       if (this.avatar === avatar) {
         this.bodyBoneNames = names;

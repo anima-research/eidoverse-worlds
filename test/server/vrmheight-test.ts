@@ -399,6 +399,38 @@ console.log("the door's bodyHeightFor through /library (server/routes.ts route)"
       ag.close();
     } finally { srvA.stop(true); }
   }
+  // 5d. #330 Box 3: headerAndJson caps streaming reads on BOTH Range-ignoring 200 and oversized 206 responses
+  {
+    const base = body(V1), bin = new Uint8Array(4 * 1024 * 1024);
+    const big = new Uint8Array(base.length + 8 + bin.length), dv = new DataView(big.buffer);
+    big.set(base); dv.setUint32(8, big.length, true); dv.setUint32(base.length, bin.length, true); dv.setUint32(base.length + 4, 0x004e4942, true);
+    let sent206 = 0, sent200 = 0;
+    const makeStream = (src: Uint8Array, add: (n: number) => void) => {
+      let off = 0, closed = false;
+      return new ReadableStream<Uint8Array>({
+        async pull(ctrl) {
+          if (off >= src.length || closed) { ctrl.close(); return; }
+          if (off > 0) await pause(1);
+          if (closed) { ctrl.close(); return; }
+          const chunk = src.subarray(off, Math.min(src.length, off + 16384));
+          off += chunk.length; add(chunk.length); ctrl.enqueue(chunk);
+        },
+        cancel() { closed = true; },
+      });
+    };
+    const srvBig = Bun.serve({ port: 0, fetch(req) {
+      if (new URL(req.url).pathname.includes("over206")) return new Response(makeStream(big, (n) => { sent206 += n; }), { status: 206 });
+      return new Response(makeStream(big, (n) => { sent200 += n; }), { status: 200 });
+    } });
+    try {
+      const at = `http://localhost:${srvBig.port}`;
+      const h206 = await RB.bodyHeightFor(at, "eidoverse/assets/vrms/over206.vrm?v=1");
+      const h200 = await RB.bodyHeightFor(at, "eidoverse/assets/vrms/over200.vrm?v=1");
+      check("header reader caps streamed bytes on both oversized 206 and Range-ignoring 200 responses without downloading the 4 MB BIN chunk (#330)",
+        near(h206, 1.5) && sent206 < 512_000 && near(h200, 1.5) && sent200 < 512_000,
+        { h206, sent206, h200, sent200 });
+    } finally { srvBig.stop(true); }
+  }
 }
 
 S.done();
