@@ -379,6 +379,14 @@ for (const flying of [false, true]) {
     yAsked === y0 && yHeld === y0 && ag.flight == null && ys.length > 5 && ys.every((y, i) => i === 0 || y < ys[i - 1]) && onGround(ag) && walk.r === true,
     `y asked ${yAsked.toFixed(2)}, held ${yHeld.toFixed(2)}, flight ${ag.flight?.phase ?? 'none'}, ${ys.length - 1} ticks falling, walk ${walk.r}`);
 }
+{
+  const ag = bench('settle-close');
+  ag.pos.y = 20; ag.feetSettling = true;
+  const walk = answerOf(ag.walkTo(ag.pos.x + 3, ag.pos.z));
+  ag.close();
+  for (let i = 0; i < 20 && walk.r == null; i++) await Promise.resolve();
+  check('closing while settling answers a waiting walk (false) instead of leaving it pending', walk.r === false, `walk ${walk.r}`);
+}
 for (const how of ['walk', 'close'] as const) {
   // bot r1 #2: a limp flight's ragdoll still loading never begins once the flight is over.
   const ag = bench();

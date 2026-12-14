@@ -439,6 +439,7 @@ export class WorldAgent {
     this.briefing = null;
     this.stop();
     this.stopSim();
+    { const s = this.settled; this.settled = null; s?.done(); }   // a walk waiting on the ground answers now, not never (#488)
     if (this.ticker) { clearInterval(this.ticker); this.ticker = null; }
     if (this.redialTimer) { clearTimeout(this.redialTimer); this.redialTimer = null; }
     if (this.joinTimer) { clearTimeout(this.joinTimer); this.joinTimer = null; }
