@@ -7,7 +7,8 @@ import type { HnSession } from "./auth.ts";
 import { gateReach } from "./reachgate.ts";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { accessTrace, lookup } from "./worldindex.ts";
-import { collidedVisitorText } from "./collided.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
+export { worldDirConflict } from "./livehost.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
   throw new Error("settledPose not wired — server.ts wires it at boot");
@@ -121,7 +122,9 @@ export class World {
   constructor(name: string) {
     this.name = name;
     if (!isWorldSaved(name)) throw new Error(`world "${name}" holds no log here (a world saved by the old protocol is translated once, in place: bun tools/world.ts translate <its name>)`);
-    { const e = lookup(name); if (e.kind === "collided") throw new Error(collidedVisitorText(name, e.ids)); }   // §7: not served, nothing deleted
+    { const e = lookup(name);
+      if (e.kind === "collided") throw new Error(collidedVisitorText(name, e.ids));
+      if (e.kind === "case-collided") throw new Error(caseCollidedOperatorText(name, e.siblings)); }   // §7 / case-collision: not served, nothing deleted
     this.log = this.openLog();
     this.openSeq = this.log.snapSeq + 1;
     this.scripts = new WorldScripts(this.log);
@@ -169,8 +172,8 @@ export class World {
 export const worlds = new Map<string, World>();
 
 /** Does this world exist (in memory, or on disk in exact case: worldDirNamed)? getWorld() opens, and throws on a miss.
- *  forkWorld refuses an occupied name by fs.existsSync, which folds case only where the filesystem does (macOS,
- *  Windows): on Linux, Commons and commons are two names. */
+ *  Exact-case only so a case-insensitive filesystem never opens a second authority over one log; creation/fork/translate
+ *  use worldDirConflict to forbid case-only duplicates on every OS. */
 export function worldExists(name: string): boolean {
   if (!WORLD_NAME_RE.test(name)) return false;
   return worlds.has(name) || worldDirNamed(name);

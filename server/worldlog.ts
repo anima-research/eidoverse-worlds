@@ -11,7 +11,7 @@ import { clientSnapshotOf, spokenOf } from "../shared/protocol/replica.js";
 import { viewState, idOut } from "../shared/protocol/view.js";
 import { holdWire } from "../shared/grab.js";
 import { hear } from "../shared/chatwindow.js";
-import { openLive, isWorldDir, isSwapUnfinished } from "./livehost.ts";
+import { openLive, isWorldDir, isSwapUnfinished, worldDirConflict } from "./livehost.ts";
 import { dropCache } from "./statecache.ts";
 import { ENGINE_CATALOGUE, warm, modelsIn } from "./modelcatalogue.ts";
 
@@ -357,11 +357,15 @@ export class WorldLog {
 
 import { opsOf } from "../shared/protocol/fold.js";
 import { isOwner } from "../shared/protocol/roles.js";
-import { envNumber, WORLD_NAME_RE } from "./limits.ts";
+import { envNumber } from "./limits.ts";
+import { WORLD_CREATE_RE, FOUND_NAME_RE, foldWorldName } from "../shared/worldname.js";
 import { KNOWN_FEATURES, featureDecision } from "../shared/protocol/features.js";
 
 /** Found a new world in `dir` (which must not hold a world): genesis + the founding act, through the authority. */
 export function foundWorld(dir: string, name: string, owner: string, title?: string, now?: () => number, args: Record<string, unknown> = {}) {
+  if (!WORLD_CREATE_RE.test(name)) throw new Error(`"${name}" can't be a new world name: 1 to 64 lowercase letters, digits, - or _, starting with a letter or digit`);
+  const conflict = worldDirConflict(path.dirname(dir), name);
+  if (conflict && conflict !== name) throw new Error(`"${name}" exists under another spelling of its case ("${conflict}"): a world is one name`);
   if (fs.existsSync(path.join(dir, "world.jsonl")) || fs.existsSync(path.join(dir, "log.jsonl"))) throw new Error(`${dir} already holds a world`);
   mkdirDurable(dir);   // the world's directory is named in its parent, which a crash can lose like the log's first line
   const w = openLive(dir, name, { now });
@@ -372,7 +376,6 @@ export function foundWorld(dir: string, name: string, owner: string, title?: str
   return { worldId: w.worldId, owner: id, account: acct, entries: w.entries.length };
 }
 
-const FOUND_NAME = /^[a-z0-9][a-z0-9-]{2,31}$/;
 const foundersPath = () => path.join(WORLDS_DIR, ".founders.json");
 /** The ledger; {} only when there is none yet. An unreadable one throws, so a founding never replaces it. */
 export function foundersLedger(): Record<string, { account: string; actor: string; ts: number }> {
@@ -381,14 +384,14 @@ export function foundersLedger(): Record<string, { account: string; actor: strin
 }
 /** Why `name` can't be founded (a sentence for the person), or null when it can. */
 export function foundRefusal(name: string, exists: (n: string) => boolean): string | null {
-  if (!FOUND_NAME.test(name)) return `"${name.slice(0, 40)}" can't be a world's name: 3 to 32 lowercase letters, digits and '-', starting with a letter or digit`;
+  if (!FOUND_NAME_RE.test(name)) return `"${name.slice(0, 40)}" can't be a world's name: 3 to 32 lowercase letters, digits and '-', starting with a letter or digit`;
   if (exists(name)) return `"${name}" isn't available — pick another name`;
   return null;
 }
 /** Found `name` for `actor` (its owner), recording it in the ledger. Built aside, renamed into place: nothing half-made. */
-export function foundOwnedWorld(name: string, actor: string, account: string, title?: string, exists: (n: string) => boolean = (n) => fs.existsSync(path.join(WORLDS_DIR, n)), now = Date.now()):
+export function foundOwnedWorld(name: string, actor: string, account: string, title?: string, exists: (n: string) => boolean = (n) => worldDirConflict(WORLDS_DIR, n) !== null, now = Date.now()):
   { ok: true; worldId: string } | { ok: false; err: string } {
-  const why = foundRefusal(name, exists); if (why) return { ok: false, err: why };
+  const why = foundRefusal(name, (n) => exists(n) || worldDirConflict(WORLDS_DIR, n) !== null); if (why) return { ok: false, err: why };
   let L: ReturnType<typeof foundersLedger>;
   try { L = foundersLedger(); } catch (e: Any) {
     console.error(`[found] ${foundersPath()} can't be read (${e?.message ?? e}): no world is founded until it's repaired`);
@@ -402,7 +405,7 @@ export function foundOwnedWorld(name: string, actor: string, account: string, ti
     const w = openLive(tmp, name, { catalogue: ENGINE_CATALOGUE });
     const r = authorityRequest(w, actor, "create-world", { title: String(title || name).slice(0, 80) });
     if (!r.ok) throw new Error(`the authority refused the founding: ${r.refused?.reason}`);
-    if (fs.existsSync(dest)) throw new Error(`"${name}" isn't available — pick another name`);
+    if (fs.existsSync(dest) || worldDirConflict(WORLDS_DIR, name) !== null) throw new Error(`"${name}" isn't available — pick another name`);
     replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;
     fs.renameSync(tmp, dest); renamed = true;
     try { syncDir(WORLDS_DIR); } catch (e) { console.warn(`[world] "${name}" founded, but ${WORLDS_DIR} wasn't synced (its name may not survive a crash just now): ${e}`); }
@@ -470,10 +473,10 @@ const forkersCopying = new Set<string>();
  *  `stillMay`: the caller's own re-check, asked just before the rename (the world-fork handler's: the world wasn't reset, and
  *  the forker still owns it and isn't banned from it or from the server); "reset" or "denied" refuses the fork. */
 export async function forkWorld(src: WorldLog, to: string, forker: string, opts: { stillMay?: () => "reset" | "denied" | null } = {}): Promise<{ ok: true; worldId: string; things: number; acts: number; importedRoles: number } | { ok: false; err: string }> {
-  if (!WORLD_NAME_RE.test(to)) return { ok: false, err: `bad world name "${to}" — letters, digits, - and _ only` };
-  if (to === src.name) return { ok: false, err: "a world can't be copied onto itself" };
+  if (!WORLD_CREATE_RE.test(to)) return { ok: false, err: `bad world name "${to}" — 1 to 64 lowercase letters, digits, - and _ only, starting with a letter or digit` };
+  if (foldWorldName(to) === foldWorldName(src.name)) return { ok: false, err: "a world can't be copied onto itself" };
   const dest = path.join(WORLDS_DIR, to);
-  if (fs.existsSync(dest)) return { ok: false, err: `"${to}" isn't available — pick another name` };
+  if (fs.existsSync(dest) || worldDirConflict(WORLDS_DIR, to) !== null) return { ok: false, err: `"${to}" isn't available — pick another name` };
   if (forkersCopying.has(forker)) return { ok: false, err: "you already have a world fork in progress. Wait for it to finish, then try again" };
   const tmp = path.join(WORLDS_DIR, `.forking-${to}-${crypto.randomBytes(4).toString("hex")}`);
   forkersCopying.add(forker);
@@ -500,7 +503,7 @@ export async function forkWorld(src: WorldLog, to: string, forker: string, opts:
     if (gone === "reset") throw new Error("fork cancelled: this world was reset while it was being copied, so no fork was created");
     if (gone === "denied" || !isOwner(roleIn(src.live.state(), forker, { anon: directoryFor(WORLDS_DIR).entry(forker)?.kind === "anon" })) || isBanned(src.live, forker))
       throw new Error("fork cancelled: you are no longer allowed to fork this world, so no fork was created");
-    if (fs.existsSync(dest)) throw new Error(`fork cancelled: the name "${to}" was taken while this world was being copied, so no fork was created. Pick another name`);
+    if (fs.existsSync(dest) || worldDirConflict(WORLDS_DIR, to) !== null) throw new Error(`fork cancelled: the name "${to}" was taken while this world was being copied, so no fork was created. Pick another name`);
     fs.renameSync(tmp, dest); syncDir(WORLDS_DIR);
     const dir = directoryFor(WORLDS_DIR);
     const importedRoles = Object.keys(st.entities["@world"]?.c ?? {}).filter((k) => k.startsWith("roles:") && !skip(k) && dir.entry(k.slice(6))?.kind === "imported").length;
