@@ -19,7 +19,7 @@ import * as fp from "../../client/lib/avatar/fp_view.js";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, readSequencerLog, ROOT, scratchSequencer, startServer } from "../harness/harness.ts";
+import { foundWorlds, readSequencerLog, ROOT, scratchSequencer, startServer } from "../harness/harness.ts";
 import { pause, tryUntil, until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -72,12 +72,12 @@ const WORLDS = mkdtempSync(join(tmpdir(), "snapframe-"));
 foundWorlds(WORLDS, [WORLD]);
 const KEY = { headers: { authorization: `Bearer ${TOKEN}` } };
 const LOGS = mkdtempSync(join(tmpdir(), "snapframe-logs-"));
-const { port: PORT, proc: seq, dead, log: seqLog } = await startServer({ ...process.env, JOIN_TOKEN: TOKEN, SKIP_OPT_SWEEP: "1", WORLDS_DIR: WORLDS }, LOGS, { from: 8000 });
+const { port: PORT, proc: seq, dead, logPath: seqLog, errPath: seqErr } = await startServer({ ...process.env, JOIN_TOKEN: TOKEN, SKIP_OPT_SWEEP: "1", WORLDS_DIR: WORLDS }, LOGS, { from: 8000 });
 let mcp: ReturnType<typeof Bun.spawn> | null = null;
 process.on("exit", () => { try { mcp?.kill(); } catch {} seq.kill(); });
 if (dead) {
   const tail = (f: string) => { try { return readFileSync(f, "utf8").trim().split("\n").slice(-20).join("\n"); } catch { return ""; } };
-  console.error(`FATAL: scratch sequencer never came up. The end of its log:\n${tail(`${seqLog}.err`)}\n${tail(seqLog)}`); process.exit(2);
+  console.error(`FATAL: scratch sequencer never came up. The end of its log:\n${tail(seqErr)}\n${tail(seqLog)}`); process.exit(2);
 }
 
 // fake renderer legs: each answers every snap with a 1×1 PNG. They record each
@@ -182,13 +182,14 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
   mkdirSync(join(scratch, "opt"));
   foundWorlds(join(scratch, "worlds"), ["screenshot-test", "other-world", "sweep-lobby", "sweep-build"]);
   writeFileSync(join(scratch, "tokens.json"), JSON.stringify({ "sweep-agent-token": { id: "sweep-agent", name: "Sweep agent" } }));   // the sweep's agent: an enrolment
-  const port = freePort(18000), origin = `http://127.0.0.1:${port}`;
-  const child = Bun.spawn([process.execPath, join(ROOT, "server/server.ts")], { env: { ...process.env,
-    HOST: "127.0.0.1", PORT: String(port), JOIN_TOKEN: "screenshot-test-door", WORLDS_DIR: join(scratch, "worlds"),
+  const brokerSrv = await startServer({ ...process.env,
+    HOST: "127.0.0.1", JOIN_TOKEN: "screenshot-test-door", WORLDS_DIR: join(scratch, "worlds"),
     OPT_DIR: join(scratch, "opt"), RELAY_STATE_DIR: join(scratch, "opt"), SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0",
     HN_SESSIONS_FILE: join(scratch, "sessions.json"), AGENT_TOKENS_PATH: join(scratch, "tokens.json"),
     HN_ISSUER_KEY: "", HN_REQUIRE_LOGIN: "0", SNAP_SWEEP_GRACE_SEC: "0", SNAP_SWEEP_EVERY_SEC: "600",   // only a roamer joining can sweep in this run
-  }, stdout: "ignore", stderr: "pipe" });
+  }, scratch, { from: 18000, tag: "broker" });
+  if (brokerSrv.dead) throw new Error(`broker server failed to start (exit ${brokerSrv.proc.exitCode}); logs at ${brokerSrv.logPath}`);
+  const origin = `http://127.0.0.1:${brokerSrv.port}`;
   const sockets: WebSocket[] = [];
   async function connect(id: string, extras = {}, world = "screenshot-test", at = { origin, token: "screenshot-test-door" }) {
     const messages: any[] = []; const ws = new WebSocket(at.origin.replace("http:", "ws:") + "/ws"); sockets.push(ws);
@@ -330,10 +331,6 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
   }
 
   try {
-    await until("the scratch server answers /version", async () => {
-      if (child.exitCode !== null) throw new Error("scratch server exited: " + await new Response(child.stderr).text());
-      return (await fetch(origin + "/version")).ok;
-    });
     const target = await connect("screenshot-agent", { avatar: "eidoverse/assets/vrms/claude.vrm" });
     target.send({ type: "pose", pose: { p: [15, -29, 65], q: [0, 0, 0, 1], yaw: 0, clip: "idle", locomotion: { mode: "swim" } } });
     const cap = { version: 1, engine: "unreal", scene: "underwater-prototype" };
@@ -400,7 +397,7 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     const wlog = readFileSync(join(scratch, "worlds", "screenshot-test", "world.jsonl"), "utf8");
     check("B13 capture is ephemeral: nothing of it in the world's log", !wlog.includes("capture-result") && !wlog.includes("capture-capabilities"));
     await outcomes();
-  } finally { for (const ws of sockets) ws.close(); child.kill(); await child.exited; }
+  } finally { for (const ws of sockets) ws.close(); await brokerSrv.close(); }
 }
 
 S.done();

@@ -24,7 +24,7 @@ import { pin, LAB_EPOCH } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
 import { LAB_CATALOGUE } from "../harness/labmodels.js";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { scratchState } from "../harness/harness.ts";
+import { scratchState, startServer } from "../harness/harness.ts";
 
 const argv = process.argv.slice(2);
 const S = suite("physseeds", { cap: 500 }), { only } = S;
@@ -164,12 +164,9 @@ if (!only || only.some((x) => x.startsWith("SV"))) {
     foundWorld(${JSON.stringify(path.join(W, "glade"))}, "glade", "Ann", "glade", () => Date.now() + ${SKEW}); process.exit(0);`], { cwd: ENGINE, env: env() });
   const lastTs = (() => { try { return readLog(fs.readFileSync(path.join(W, "glade", "world.jsonl"))).filter((e) => Number.isInteger(e?.ts)).at(-1)?.ts ?? 0; } catch { return 0; } })();
   ok("SV0", f.exitCode === 0 && lastTs > Date.now() + SKEW / 2, "(setup) the world's log ends an hour ahead of wall time", [f.stderr.toString().slice(-300), lastTs - Date.now()]);
-  let port = 9520; for (; port < 9600; port++) { try { const s = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }); s.stop(true); break; } catch {} }
-  const logf = path.join(root, "srv.log");
-  const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: env({ PORT: String(port) }), stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
-  process.on("exit", () => { try { proc.kill(); } catch {} });
-  const up = !!(await tryUntil("the server answers /version", async () => (await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(800) })).ok, { ms: 76_000, step: 150 }));
-  ok("SV0b", up, "(setup) the server is up");
+  const srv = await startServer(env(), root, { from: 9520, cwd: ENGINE });
+  const { port, proc } = srv;
+  ok("SV0b", !srv.dead, "(setup) the server is up");
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = [];
   ws.onmessage = (ev) => msgs.push(JSON.parse(String(ev.data)));
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -193,7 +190,7 @@ if (!only || only.some((x) => x.startsWith("SV"))) {
   send({ type: "state", s: [S0] }); await tryUntil("the well-formed state is refused as reserved", () => msgs.slice(k1).some((m) => m.type === "error"), { ms: 2000 });
   const e2 = msgs.slice(k1).find((m) => m.type === "error");
   ok("SV4", /q/.test(e1?.error ?? "") && /reserved/.test(e2?.error ?? "") && /PHYSICS/.test(e2?.error ?? ""), "a state message is checked against the sample shape, then refused as reserved (no live authority yet), and says where it's specified", [e1, e2]);
-  ws.close(); proc.kill();
+  ws.close(); await srv.close();
 }
 
 // ---- RS: reservations of research 10-11 C (PHYSICS §4.1): names the door refuses until built ----

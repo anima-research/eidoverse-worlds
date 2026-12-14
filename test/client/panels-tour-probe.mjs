@@ -1,3 +1,4 @@
+// gate: lane=browser
 // panels-tour-probe — the HUD's tabbed panels at a 390×844 phone (touch), in the REAL client: World and Settings hold their
 // sections as tabs (ui.js makeSection), Debug its text tabs by job (debug.js dbgTabs), Profile its own tabs.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/panels-tour-probe.mjs
@@ -19,8 +20,7 @@ const frames = (pg) => pg.evaluate(() => new Promise((r) => requestAnimationFram
 
 // worlds: the page joins `tour`, and joining never founds a world (an unfounded one stays on the splash)
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' }, worlds: ['tour'] });
-// Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
-const { browser, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser, close } = await launchBrowser();
 
 // only `id` on screen: every other frame hidden
 const solo = (pg, id) => pg.evaluate(async (id) => {

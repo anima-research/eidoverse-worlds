@@ -1,3 +1,4 @@
+// gate: tail=2
 // PROTOCOL §6 proofs 2 and 3: every 25d H1 / H2 / H4 attack, run as the SAME requests through the baseline door
 // (lab commit 4f62913, the control arm: only with PROTOCOL_LAB, see common.ts) and through today's door. Each must succeed
 // on the baseline (L7a, L7b and H2-P1a assert nothing there) and be refused (or harmless) now. Ported from the protocol lab's attack-check.js @ 11db981; only paths

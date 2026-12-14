@@ -10,13 +10,13 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { suite } from "../gate/suite.ts";
+import { fakeClock } from "../harness/fake-clock.ts";
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 
 let W = 5000;       // the wall clock, ms
 let A = 10;         // the audio clock, s
-const realPerf = performance.now.bind(performance);
-performance.now = () => W;
+const clock = fakeClock({ perf: () => W });
 
 class Param {
   constructor() { this.ev = []; this.refuse = null; }
@@ -150,5 +150,5 @@ mute(); mg.detachSource(); mg.attachSource(streamOf()); adv(2);
     made === null && mg.gateUnavailable() === true && mg.gateLookahead() === null && mg.gateRunning() === true,
     `made=${made} unavailable=${mg.gateUnavailable()} lookahead=${mg.gateLookahead()} running=${mg.gateRunning()}`); }
 
-performance.now = realPerf;
+clock.restore();
 done();

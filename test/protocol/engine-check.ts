@@ -1,3 +1,4 @@
+// gate: lane=core
 // What "carries" means (house answer on #260, 10-21): a server carries an engine version when its implementation
 // reproduces that version's conformance digests. Each scenario in spec/conformance/physics/ is a log holding a throw's
 // inputs and no rest; replayed through a version, its rests (id, pose rounded to the millimetre, rest tick) hash to

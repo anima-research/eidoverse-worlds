@@ -7,6 +7,7 @@
 // a seat is left with detach, a reach is released with reach {release: true}.
 import { noWorldUrl } from "../harness/no-world.ts";
 import { mkCheck } from "../harness/harness.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { handleTool, screenshotTool, snapCallBudgetMs, snapClock, TOOLS } from "../../mcpl/tools.ts";
 import { shown } from "../../shared/shown.js";
@@ -262,10 +263,10 @@ try {
   }
   {
     // a server that takes the request and never answers: the backstop ends the call, and says what happened
-    const backstops: number[] = [], realTimeout = AbortSignal.timeout, realNow = Date.now, frozen = realNow(); let fired = 0;
-    Date.now = () => frozen + fired;
+    const backstops: number[] = [], realTimeout = AbortSignal.timeout, frozen = Date.now(); let fired = 0;
     AbortSignal.timeout = (ms: number) => { backstops.push(ms); const s = realTimeout.call(AbortSignal, ms); s.addEventListener("abort", () => { fired = ms; }); return s; };
-    const r = await screenshotTool({ ...agent, name: "hang" }, "first", undefined, "auto", {}, { budgetMs: 1_000, noAnswerGraceMs: 500 }).finally(() => { AbortSignal.timeout = realTimeout; Date.now = realNow; });
+    const r = await withFakeClock({ date: () => frozen + fired }, () =>
+      screenshotTool({ ...agent, name: "hang" }, "first", undefined, "auto", {}, { budgetMs: 1_000, noAnswerGraceMs: 500 }).finally(() => { AbortSignal.timeout = realTimeout; }));
     const waited = Number(/gave no answer in (\d+) s;/.exec(said(r))?.[1]);
     check("a server that never answers is reported as giving no answer (it may still be taking the picture), not as unreachable",
       r.isError === true && /^screenshot: the world server gave no answer in \d+ s; it may still be taking the picture, so try again in a few seconds$/.test(said(r)) && waited === 2, said(r));

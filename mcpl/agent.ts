@@ -286,7 +286,7 @@ export class WorldAgent {
    *    surface-transition · voice-service · voice-moderated
    *  Frames in  (sidecar→server): sfu-answer · sfu-ice · sfu-want-negotiate · sfu-pos · voice-consent
    *  Nothing else is forwarded: a whitelist, not a pipe, so server-side
-   *  validation stays the one authority (test/mcpl/door-media-whitelist-test.mjs). */
+   *  validation stays the one authority (test/mcpl/manifest-test.ts). */
   onMedia: ((frame: Record<string, unknown>) => void) | null = null;
   /** Fired once when a world close ends this body permanently (not called on explicit agent.close()). */
   onFatalClose: ((info: { code: number | undefined; reason: string; errorCode: string | null; refusal: string | null }) => void) | null = null;

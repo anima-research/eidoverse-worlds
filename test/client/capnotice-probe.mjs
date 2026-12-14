@@ -1,3 +1,4 @@
+// gate: lane=browser
 // capnotice-probe — the status strip (statuschips.js) in the real client: the visit's notices are small CHIPS on the
 // ∃'s status line, past the mic/ear glyphs, not a card over the world. A graphics-reset chip is seeded the way a real
 // recovery leaves it (sessionStorage, read once by the next boot); the governor's quality-reduced chip is posted as the
@@ -32,8 +33,7 @@ let gpuNote = '';
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 const world = await ownedWorld({ worlds: ['capnotice'], env: { SKIP_OPT_SWEEP: '1' } });   // the page joins capnotice: joining never founds it
-// Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
-const { browser, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser, close } = await launchBrowser();
 
 const chip = (pg, id) => pg.evaluate((i) => { const c = document.getElementById(`stchip-${i}`); if (!c) return null; const r = c.getBoundingClientRect();
   return { label: c.textContent.trim(), level: c.dataset.level, w: r.width, h: r.height, l: r.left, t: r.top, b: r.bottom }; }, id);

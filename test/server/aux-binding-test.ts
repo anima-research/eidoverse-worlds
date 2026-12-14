@@ -5,15 +5,14 @@
 // The impostor scenario this pins: anyone joining surface:"voice" under an
 // unreserved human's name made every listener mark that person voiceCapable
 // (hold latency on each of their says) and could send RTC stamped as them.
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, ROOT, scratchState } from "../harness/harness.ts";
+import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
-const PORT = freePort(8600);
 const worldsDir = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "eido-auxbind-"));
 foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
 
@@ -30,16 +29,11 @@ writeFileSync(tokensPath, JSON.stringify({
 const S = suite("aux-binding");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
 
-// process.execPath, not "bun": on Windows the PATH bun is a shim whose pid dies at once, orphaning the server
-const CHILD_LOG = join(worldsDir, "server-output.txt");
-const server = Bun.spawn([process.execPath, "run", "server/server.ts"], {
-  cwd: ROOT,
-  env: { ...process.env, ...scratchState(), PORT: String(PORT), WORLDS_DIR: worldsDir, JOIN_TOKEN: "", AGENT_TOKENS_PATH: tokensPath, SKIP_OPT_SWEEP: "1" },
-  stdout: "pipe", stderr: "pipe",
-});
-for (const [stream, tag] of [[server.stdout, "out"], [server.stderr, "err"]] as const) {
-  (async () => { for await (const chunk of stream) appendFileSync(CHILD_LOG, `[${tag}] ` + Buffer.from(chunk).toString()); })().catch(() => {});
-}
+const srv = await startServer(
+  { ...process.env, ...scratchState(), WORLDS_DIR: worldsDir, JOIN_TOKEN: "", AGENT_TOKENS_PATH: tokensPath, SKIP_OPT_SWEEP: "1" },
+  worldsDir, { from: 8600, probe: "/avatars", ms: 30_000, tag: "server" },
+);
+const PORT = srv.port;
 
 type Sock = { ws: WebSocket; seen: any[]; code: number | null };
 const dial = (joinMsg: Record<string, unknown>): Promise<Sock> => new Promise((res, rej) => {
@@ -53,7 +47,7 @@ const dial = (joinMsg: Record<string, unknown>): Promise<Sock> => new Promise((r
 const closedWith = async (s: Sock) => (await tryUntil("the socket closes", () => s.code !== null, { ms: 3000 })) ? s.code : -1;
 
 try {
-  if (!await tryUntil("the scratch server answers /avatars", async () => (await fetch(`http://127.0.0.1:${PORT}/avatars`)).ok, { ms: 30_000 })) throw new Error("scratch server never came up");
+  if (srv.dead) throw new Error("scratch server never came up");
 
   // A self-asserted human primary — the everyday case B1 protects.
   const rennet = await dial({ id: "rennet" });
@@ -120,8 +114,8 @@ try {
   for (const s of [rennet, agentPrimary, agentAux]) s.ws.close();
 } catch (e) {
   check(`FATAL ${(e as Error).message}`, false);
-  try { console.log(`--- server output (tail) ---\n${readFileSync(CHILD_LOG, "utf8").split("\n").slice(-15).join("\n")}`); } catch { /* none */ }
+  try { console.log(`--- server output (tail) ---\n${(readFileSync(srv.log, "utf8") + readFileSync(srv.log + ".err", "utf8")).split("\n").slice(-15).join("\n")}`); } catch { /* none */ }
 } finally {
-  server.kill();
+  await srv.close();
 }
 S.done();

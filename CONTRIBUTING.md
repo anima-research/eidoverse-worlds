@@ -9,13 +9,13 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 - The test gate is `bun run test` (`bun test/gate/run.ts`); name suites after `run.ts` to run only those. What it needs
   and how it reports: [docs/contributing/GATE-MANIFEST.md](docs/contributing/GATE-MANIFEST.md). A change that adds
   or fixes a promise ships with a row that fails without it, so it also fails if a later edit breaks the promise; a fault found and fixed in review is shown red then
-  green, and keeps its row only if it guards a promise ([Tests](#tests-what-to-add-and-what-to-cut)). A new suite goes in `test/gate/suites.ts`. Then run `bun test/gate/run.ts --write-manifest` to regenerate GATE-MANIFEST's table, because `--check-manifest` refuses drift.
+  green, and keeps its row only if it guards a promise ([Tests](#tests-what-to-add-and-what-to-cut)). A new suite matching `-(test|check|probe).(ts|mjs|js)` under `test/` is discovered automatically (`bun test/gate/run.ts --manifest` lists all suites).
 - Run suites with `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0` (`bun run test` sets it): a cached transpile once hid a
   stale module.
 - `hygiene` refuses patterns that broke the test gate before; its baseline (`test/gate/hygiene-baseline.json`) only
   goes down (`--write` lowers it and refuses to raise it).
-- Suites run in lanes (`test/gate/suites.ts`): `CORE` runs first and stops the test gate on a failure, `BROWSER` lists every
-  suite that launches a Chromium, and everything else is main. A browser suite missing from `BROWSER` fails preflight.
+- Suites run in lanes (`test/gate/suites.ts`): `core` runs first and stops the test gate on a failure, `browser` holds every
+  suite that launches a Chromium, and everything else is `main` (default). Non-main suites tag themselves in their top 20 lines with `// gate: lane=core` or `// gate: lane=browser`. A browser suite without `lane=browser` fails preflight.
 - Every test-named file in `test/` (outside `harness/`, `stubs/`, `fixtures/`, `labs/`) or directly in `tools/`,
   `tools/water/`, `bench/` or `mcpl/` runs in the test gate (hygiene's `ungated` row). There is no list of exceptions: a
   test that can't be gated is deleted, or, if it is genuinely useful by hand (a GPU check, an operator tool), moved to
@@ -23,8 +23,8 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 - Names: `-test` is a deterministic unit contract; `-check` is a conformance or invariant check (it may boot a server);
   `-probe` drives a real browser or environment and reports evidence; `-mutants` breaks code in a scratch tree and
   expects named rows to go red; `-bench` is an older name for a browser run (`scratchBench`). Older files don't all follow
-  it. A suite's lane comes from the hand-kept `CORE` and `BROWSER` lists, not its name; preflight only refuses a
-  non-`BROWSER` suite that launches a Chromium.
+  it. A suite's lane comes from its `// gate: lane=…` header tag (default `main`), not its name; preflight refuses any
+  non-`browser` suite that launches a Chromium.
 - A test lives under the subject it exercises: `test/protocol/` for a claim in `spec/` checked through a real
   world server, `test/client/` for the browser client's own code, and likewise `server/`, `shared/`, `mcpl/`. The six
   `test/protocol/*-probe.ts` are client probes that predate this rule.

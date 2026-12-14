@@ -9,7 +9,7 @@
 // Recipe: `bun test/client/armsolve-test.ts`
 import { fileURLToPath } from "node:url";
 import { plugin } from "bun";
-import { stubResolve } from "../harness/stub.ts";
+import { stubResolve, stubModule } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 plugin({
@@ -17,8 +17,8 @@ plugin({
   setup(b) {
     stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here("../stubs/core-stub.mjs") }));
     stubResolve(b, /^(\.\.?\/)+base\.js$/, () => ({ path: here("../stubs/core-stub.mjs") }));
-    stubResolve(b, /^(\.\.?\/)+(player\/)?controller\.js$/, () => ({ path: here("../stubs/armsolve-xr-stub.mjs") }));
-    stubResolve(b, /^(\.\.?\/)+(xr\/)?xr(-scale|-fingercurl)?\.js$/, () => ({ path: here("../stubs/armsolve-xr-stub.mjs") }));
+    stubModule(b, /^(\.\.?\/)+(player\/)?controller\.js$/, "export const myState = { yaw: 0, speed: 0 };");
+    stubModule(b, /^(\.\.?\/)+(xr\/)?xr(-scale|-fingercurl)?\.js$/, "export const isPresenting = () => false, puppetScale = () => 1, xrRig = () => null, xrHands = () => ({}), xrFingerCurl = () => ({}), syncRigToBody = () => {}, applyTurnEarly = () => {};");
   },
 });
 globalThis.location ??= { search: "" } as any;   // xrbody reads ?torsoplay at import

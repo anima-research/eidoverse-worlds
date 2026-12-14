@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/foliage-probe.mjs — Video › foliage (client/lib/vegetation/foliage.js) through the REAL prepareObject.
 // A synthetic canopy: six stacked leaf planes whose texture has solid leaflets, 50% rims and see-through gaps
 // (transparent + map + opacity 1 → qualifies), and a glass pane (transparent, no map, opacity 0.4 → must not).
@@ -13,18 +14,24 @@
 //   auto      — resolves to soft on the desktop
 // Usage: bun test/client/foliage-probe.mjs   (run under a memory guard: headless Chromium renders on the CPU)
 import { launchBrowser, ownedWorld, checker, drawn } from '../harness/probe-harness.mjs';
-import { GPU_GONE_EXPR, beyondGpuNoise } from '../harness/gpu-noise.ts';
+import { GPU_GONE_EXPR, beyondGpuNoise, lostOptional } from '../harness/gpu-noise.ts';
 
 const { check, na, done } = checker();
-let pageMs = null;   // the page's own time, on the last line: the only one a passing suite shows in the gate log (its limit is 120 s)
+let pageMs = null, phases = '';   // the page's own time and each step's, on the last line: the only one a passing suite shows in the gate log (its limit is 120 s)
 const world = await ownedWorld({});
-// Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
-const { browser, page } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser, page } = await launchBrowser();
 
+// on a stall, a second short evaluate tells (a) rAF stopped from (b) a link or (c) a fence that never ends: commit message
+const STALL = `(async () => { let raf = false; requestAnimationFrame(() => { raf = true; }); const f0 = globalThis.__perf?.frameNo;
+  await new Promise((f) => setTimeout(f, 500)); const { renderer } = await import('/lib/core.js');
+  return { at: globalThis.__foliageStep, rafIn500ms: raf, frameNo: [f0, globalThis.__perf?.frameNo], contextLost: !!renderer.backend?.gl?.isContextLost?.(), gpuLost: !!globalThis.__gpuLost?.fired }; })()`;
+let pg = null;
 try {
-  const pg = await page();
+  pg = await page();
   const errs = [];
   pg.on('pageerror', (e) => errs.push(String(e)));
+  let lastStep = 'none (the page never began the probe)';
+  pg.on('console', (m) => { const t = m.text(); if (t.startsWith('[foliage-step] ')) lastStep = t.slice(15); });
   await pg.goto(`${world.origin}/?world=staging&name=folprobe&key=${world.key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => globalThis.__ewEngineUp && globalThis.EW?.overdraw, null, { timeout: 60000 });
   await drawn(pg, 120);   // the boot's first frames
@@ -34,6 +41,24 @@ try {
   const pixels = !(pre.gone && pre.webgpu && process.platform === 'win32');
   const r = await Promise.race([pg.evaluate(async (pixels) => {
     const T0 = performance.now();
+    // every wait in a step races that step's wall-clock budget (Playwright's per-call deadline); budgets: commit message
+    const budget = () => (at === 'control' ? 45 : 30);   // seconds
+    let at = 'setup', sub = '', t1 = 0, timer = 0, stall = null; const phaseMs = {};
+    const step = (s, isSub = false) => {
+      const now = performance.now();
+      if (isSub) sub = s;
+      else {
+        if (t1) phaseMs[at] = Math.round(now - t1);
+        at = s; sub = ''; t1 = now; clearTimeout(timer);
+        stall = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`phase "${at}${sub && `: ${sub}`}" passed its ${budget()} s budget`)), budget() * 1000); });
+        stall.catch(() => {});
+      }
+      globalThis.__foliageStep = `${at}${sub && `: ${sub}`} @ ${Math.round(now - T0)} ms`;
+      console.log(`[foliage-step] ${globalThis.__foliageStep}`);
+    };
+    const bounded = (p) => Promise.race([p, stall]);
+    const frame = () => bounded(new Promise((f) => requestAnimationFrame(f)));
+    step('setup');
     const { THREE, scene, renderer } = await import('./lib/core.js');
     const { prepareObject } = await import('./lib/render/materials.js');
     const F = await import('./lib/vegetation/foliage.js');
@@ -75,7 +100,7 @@ try {
       const f0 = frameNo();
       for (let k = 0; frameNo() < f0 + n; k++) {
         if (k > n + 120) throw new Error(`worldFrames(${n}): the frame loop's count (perf.frameNo) moved ${frameNo() - f0} in ${k} animation frames`);
-        await new Promise((f) => requestAnimationFrame(f));
+        await frame();
       }
     };
     // a shot is read only from a render that drew every canopy mesh in view (a real GPU skips a draw whose program is still
@@ -87,35 +112,46 @@ try {
     const shot = async () => { await worldFrames(1); stage.add(root); try { return await shotOnStage(); } finally { scene.add(root); } };
     const shotOnStage = async () => {
       // rt is bound only for the compile's synchronous start (it reads the target then): a page frame unbinds a stale one
-      renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(stage, cam); renderer.setRenderTarget(null); await compiled;
+      step('compileAsync', true);
+      renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(stage, cam); renderer.setRenderTarget(null); await bounded(compiled);
       const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
       const want = []; root.traverseVisible((o) => { if (o.isMesh && o.material.visible !== false && fr.intersectsObject(o)) want.push(o); });
       const label = (o) => o.userData.foliageCore ? `core${leaves.indexOf(o.parent)}` : o === glass ? 'glass' : `leaf${leaves.indexOf(o)}`;
       let tries = 0, missing = [];
+      step('draw', true);
       const t0 = performance.now();
       for (let t = 1; t <= 20 && performance.now() - t0 < 10000; t++) {
         drew = new Set(); renderAside(stage, cam, rt); missing = want.filter((o) => !drew.has(o)).map(label); drew = null;
         if (!missing.length) { tries = t; break; }
-        await new Promise((f) => requestAnimationFrame(f));
+        await frame();
       }
-      return { tries, want: want.length, missing, ms: Math.round(performance.now() - t0), px: Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, H)) };
+      step('readRenderTargetPixelsAsync', true);
+      return { tries, want: want.length, missing, ms: Math.round(performance.now() - t0), px: Array.from(await bounded(renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, H))) };
     };
+    step('soft shot');
     const soft1 = pixels ? await shot() : null;
-    const odSoft = pixels ? await EW.overdraw({ mode: 'actual', w: W, camera: cam }) : null;
+    step('soft overdraw');
+    const odSoft = pixels ? await bounded(EW.overdraw({ mode: 'actual', w: W, camera: cam })) : null;
+    step('fast warm');
     F.setFoliageMode('fast');
-    for (let i = 0; i < 600 && F.foliageDebug().showing < reg.meshes; i++) await new Promise((f) => requestAnimationFrame(f));
+    for (let i = 0; i < 600 && F.foliageDebug().showing < reg.meshes; i++) await frame();
     const fastDbg = F.foliageDebug();
+    step('fast shot');
     const fast = pixels ? await shot() : null;
-    const odFast = pixels ? await EW.overdraw({ mode: 'actual', w: W, camera: cam }) : null;
+    step('fast overdraw');
+    const odFast = pixels ? await bounded(EW.overdraw({ mode: 'actual', w: W, camera: cam })) : null;
     const glassUntouched = glass.material.depthFunc === glassFunc0 && !glass.children.length;
     const rc = new THREE.Raycaster(new THREE.Vector3(0.1, 50, -190), new THREE.Vector3(0, 0, -1));
     const hits = rc.intersectObjects(leaves, true).map((h) => h.object.name || 'leaf');
     F.setFoliageMode('soft');
+    step('soft shot again');
     const soft2 = pixels ? await shot() : null;
     // the control: soft → 30 world frames → soft, no fast between (different = time alone moved the picture)
+    step('control');
     const gap = 30;
     let softC = null, gapMs = 0;
     if (pixels) { const g0 = performance.now(); await worldFrames(gap); gapMs = Math.round(performance.now() - g0); softC = await shot(); }
+    step('clones');
     delete be.draw;   // the backend's own draw (a prototype method) again
     // THE CLONE PATH (review 2, H1): a loaded prototype is prepared without foliage, every placement is a skeletonClone
     // registered on its own — one clone placed before 'fast', one after; both must get a core the mode reaches
@@ -127,7 +163,7 @@ try {
     const c1 = skeletonClone(proto); F.registerFoliage(c1); c1.position.set(10, 50, -200); scene.add(c1);
     F.setFoliageMode('fast');
     const c2 = skeletonClone(proto); F.registerFoliage(c2); c2.position.set(14, 50, -200); scene.add(c2);
-    for (let i = 0; i < 600 && F.foliageDebug().showing < reg.meshes + 2; i++) await new Promise((f) => requestAnimationFrame(f));
+    for (let i = 0; i < 600 && F.foliageDebug().showing < reg.meshes + 2; i++) await frame();
     // a clone BEHIND the viewer (its own material): the warm must compile it anyway (review 5: frustum culling made the
     // compile a no-op that still marked the material warm)
     const { camera: mainCam } = await import('./lib/core.js');
@@ -136,11 +172,12 @@ try {
     prepareObject(bproto, { kind: 'model', foliage: false });
     const behind = skeletonClone(bproto);
     { const d = new THREE.Vector3(); mainCam.getWorldDirection(d); behind.position.copy(mainCam.getWorldPosition(new THREE.Vector3())).addScaledVector(d, -30); }
+    step('warm behind the viewer');
     const culledAtCompile = [];
     const origCA = renderer.compileAsync.bind(renderer);
     renderer.compileAsync = (o, ...rest) => { if (o?.userData?.foliageCore) culledAtCompile.push(o.frustumCulled); return origCA(o, ...rest); };
     F.registerFoliage(behind); scene.add(behind);
-    for (let i = 0; i < 360 && culledAtCompile.length === 0; i++) await new Promise((f) => requestAnimationFrame(f));
+    for (let i = 0; i < 360 && culledAtCompile.length === 0; i++) await frame();
     renderer.compileAsync = origCA;
     scene.remove(behind);
     const coreOf = (c) => c.children[0].children.find((k) => k.userData.foliageCore);
@@ -155,9 +192,10 @@ try {
     const autoEff = F.foliageEffective();
     scene.remove(root);
     const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);
-    return { ms: Math.round(performance.now() - T0), reg, fastDbg, soft1, fast, soft2, softC, gap, gapMs, odSoft: odSoft?.byTag?.canopy, odFast: odFast?.byTag?.canopy, glassUntouched, hits, autoEff, protoCores, cloneFast, cloneHits, cloneSoft, culledAtCompile, soft0: THREE.LessEqualDepth, gone };
-  }, pixels), new Promise((_, rej) => setTimeout(() => rej(new Error('page pinned 120 s')), 120000))]);
-  pageMs = r.ms;
+    clearTimeout(timer); phaseMs[at] = Math.round(performance.now() - t1);
+    return { ms: Math.round(performance.now() - T0), phaseMs, reg, fastDbg, soft1, fast, soft2, softC, gap, gapMs, odSoft: odSoft?.byTag?.canopy, odFast: odFast?.byTag?.canopy, glassUntouched, hits, autoEff, protoCores, cloneFast, cloneHits, cloneSoft, culledAtCompile, soft0: THREE.LessEqualDepth, gone };
+  }, pixels), new Promise((_, rej) => setTimeout(() => rej(new Error(`page pinned 120 s; last step: ${lastStep}`)), 120000))]);
+  pageMs = r.ms; phases = Object.entries(r.phaseMs).map(([k, v]) => `${k} ${v}`).join(', ');
   const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n; };
   console.log(`  registered ${JSON.stringify(r.reg)} | fast ${JSON.stringify(r.fastDbg)} | overdraw canopy soft ${JSON.stringify(r.odSoft)} fast ${JSON.stringify(r.odFast)} | hits ${r.hits.length} | backend ${pre.webgpu ? 'webgpu' : 'webgl'} | shot tries soft/fast/soft/control ${[r.soft1, r.fast, r.soft2, r.softC].map((x) => x ? `${x.tries} (${x.want} meshes)` : 'n/a').join(' / ')} | control gap ${r.gap} frames in ${r.gapMs} ms | page ${r.ms} ms`);
   check('qualify: the 6 leaf planes register, the glass does not', r.reg.meshes === 6 && r.glassUntouched, JSON.stringify(r.reg));
@@ -181,7 +219,7 @@ try {
     check(ROWS[3], r.odFast && r.odSoft && r.odFast.perCovered <= 1.5 && r.odSoft.perCovered > 3, `${r.odSoft?.perCovered} → ${r.odFast?.perCovered} layers/px`);
   } else {
     for (const row of ROWS) na(row, `no live device to draw on: ${JSON.stringify(pre)}`);
-    console.log(`OPTIONAL foliage-pixels: control, restore, look and fill not observable on ${process.platform}: the headless WebGPU device was gone before the probe (${JSON.stringify(pre)}); they run where a device stays up (Linux/macOS WebGL 2, a host with a GPU)`);
+    console.log(lostOptional('foliage', 'pixels', `the headless WebGPU device was gone before the probe (${JSON.stringify(pre)})`));
   }
   check('raycast: the core twin is invisible to rays (no hit is a core)', r.hits.length > 0 && r.hits.every((h) => h !== 'foliage-core'), r.hits.join(','));
   check('clones: the prototype itself gets no core', r.protoCores === 0, String(r.protoCores));
@@ -192,6 +230,9 @@ try {
   check('auto: soft on the desktop', r.autoEff === 'soft', r.autoEff);
   const noise = await beyondGpuNoise(errs, (x) => pg.evaluate(x));   // GPU noise dropped only once the device is gone (gpu-noise.ts)
   check('no page errors', noise.real.length === 0, JSON.stringify({ gpuGone: noise.gpuGone, dropped: noise.dropped, real: noise.real.slice(0, 2) }));
-} catch (e) { check('probe ran to completion', false, String(e).slice(0, 300)); }
+} catch (e) {
+  const seen = pg ? await Promise.race([pg.evaluate(STALL).then(JSON.stringify, (x) => `unread: ${String(x).slice(0, 120)}`), new Promise((f) => setTimeout(f, 3000, 'no answer in 3 s'))]) : 'no page';
+  check('probe ran to completion', false, `${String(e).split('\n')[0].slice(0, 300)} | stall: ${seen}`);
+}
 finally { await browser.close(); await world.close(); }
-done(pageMs === null ? "" : ` · page ${pageMs} ms of its 120 s`);
+done(pageMs === null ? "" : ` · page ${pageMs} ms of its 120 s (ms per phase: ${phases})`);

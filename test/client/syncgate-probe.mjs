@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/syncgate-probe.mjs — NO PIPELINE LINKS ON THE RENDER PATH (client/lib/render/syncgate.js), in the real client.
 //
 // The owner's DevTools trace (2026-09-24 00:25): one render-path getProgramParameter held the main thread 54.7 s in the
@@ -18,20 +19,13 @@
 // syncgate is a WebGL backend's: on Windows without WebGL 2 (windows-latest) every row is n/a (optional), as xr-confirm;
 // on any other OS a missing WebGL 2 context fails row H0.
 // Usage: bun test/client/syncgate-probe.mjs [origin] [--mutate-never-drain]   (run under a memory guard: headless Chromium renders on the CPU)
-import { launchBrowser, ownedWorld, checker, drawn, noWebGL2 } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, drawn, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
 
-const { check, na, done } = checker();
+const C = checker(), { check, done } = C;
 const MUTATE = process.argv.includes('--mutate-never-drain');
 // a small viewport: every pixel is software-rendered here, and no row reads the screen
 const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
-const noGL = await noWebGL2(page);
-if (noGL && process.platform === 'win32') {
-  na('syncgate (every row: the WebGL backend\'s gate)', `${noGL}: syncgate installs only on the WebGL backend, so nothing here can run`);
-  console.log(`OPTIONAL syncgate-probe: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-  await browser.close(); done(` (${noGL})`);
-}
-check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-if (noGL) { await browser.close(); done(); }
+await xrGLOrNa('syncgate-probe', page, C, () => browser.close());
 const world = await ownedWorld({ live: process.argv.slice(2).find((a) => a.startsWith('http')) ?? null });
 
 async function emulateParallel() {
@@ -94,16 +88,17 @@ async function oneShotIntoTarget() {
   const rt = new THREE.RenderTarget(8, 8, { type: THREE.UnsignedByteType, depthBuffer: false });
   const s = globalThis.__syncGate; const d0 = s.deferred;
   const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(prev);
+  // Sample synchronously before awaiting readback so unrelated world-pass rAFs during readback cannot bump s.deferred.
+  const deferred = s.deferred - d0;
   const px = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, 8, 8);
-  return { deferred: s.deferred - d0, red: px[0], blue: px[2] };
+  return { deferred, red: px[0], blue: px[2] };
 }
 
 async function run() {
   const pg = await page();
   const errs = [];
   pg.on('pageerror', (e) => errs.push(String(e)));
-  const ev = (fn, arg) => Promise.race([pg.evaluate(fn, arg),
-    new Promise((_, rej) => setTimeout(() => rej(new Error('page main thread pinned for 20 s')), 20000))]);
+  const ev = (fn, arg) => evalTimeout(pg, fn, arg, 20_000);
   await pg.goto(`${world.origin}/?world=staging&name=gateprobe&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => !!globalThis.__syncGate && globalThis.__ewEngineUp, null, { timeout: 60000 });
   await drawn(pg, 120);   // let the boot's own warms settle

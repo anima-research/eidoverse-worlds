@@ -8,6 +8,7 @@
 // world server: its tick is called by hand, 0.1 s a tick.
 import { until, tryUntil } from '../gate/wait.ts';
 import { suite } from '../gate/suite.ts';
+import { withFakeClock } from '../harness/fake-clock.ts';
 const { WorldAgent } = await import('../../mcpl/agent.ts');
 const { handleTool } = await import('../../mcpl/tools.ts');
 const { noWorldUrl } = await import('../harness/no-world.ts');
@@ -282,10 +283,9 @@ const walkAloft = async (ag: any, y = 20, timeoutMs?: number) => {
 }
 {
   // #316 review: one deadline. A fall that spends most of the walk's time leaves the walk only the rest, not a fresh timeout.
-  const ag = bench(), realNow = Date.now, base = realNow();
+  const ag = bench(), base = Date.now();
   let fell = 0;
-  Date.now = () => base + fell;
-  try {
+  await withFakeClock({ date: () => base + fell }, async () => {
     const given: number[] = [], walkNow = ag.walkNow.bind(ag);
     ag.walkNow = (x: number, z: number, run: boolean, ms: number, ...rest: unknown[]) => { given.push(ms); return walkNow(x, z, run, ms, ...rest); };
     const { walk } = await walkAloft(ag, 20, 1000);
@@ -294,7 +294,7 @@ const walkAloft = async (ag: any, y = 20, timeoutMs?: number) => {
     await until('the walk answers', () => walk.r != null, { ms: 5000, step: 10 });
     check('a walk asked aloft with 1 s, landing at 0.7 s, walks on with the 0.3 s left, not 1 s more',
       onGround(ag) && walk.r === false && given.length === 1 && given[0] > 0 && given[0] <= 300, `walk ${walk.r}; time given after landing ${JSON.stringify(given)} ms`);
-  } finally { Date.now = realNow; }
+  });
 }
 {
   // bot r1 #9: a seat taking the body during the fall answers the walk with why, not as superseded by a walk or a stop.

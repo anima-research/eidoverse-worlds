@@ -1,3 +1,4 @@
+// gate: timeout=300
 // test/protocol/foldparity-check.ts — a boot from a fold cache with views reads only genesis and the tail (server/foldviews.ts,
 // server/lazylog.ts; R 10-28: main's seek-past-the-snapshot parity), and every reader answers as a boot that read the whole log.
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/foldparity-check.ts   (FP_ENTRIES=200000 for the full bench;

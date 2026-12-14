@@ -1,3 +1,4 @@
+// gate: needs="python3 + cryptography"
 // test/protocol/simckpt-check.ts — periodic sim checkpoints (authority checkpointSim's tail bound; server policy SIM_CHECKPOINT_EVERY):
 // a physics world that builds for a long time without launches still checkpoints once something has moved, so a boot replays about N entries into the engine once it rests
 // (says don't change the engine and write no checkpoint, PC3, so a resting world's tail of says can run past N); a live flight defers the checkpoint (PC11).

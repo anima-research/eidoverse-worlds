@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/reset-race-check.ts — a request that was awaiting warm() when the world was reset must refuse, not
 // append the old world's line into the new world's file (review 10-14 C1). The slow warm is simulated: the request's
 // await is held by a gate; everything after it (the retired log, the real resetWorld, the real file) is production code.

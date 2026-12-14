@@ -1,6 +1,6 @@
 import { isComponent, isIdentity, REDACTED } from "../fold.js";
 import { COMPONENTS, defOf, baseOf, YAW_LIMIT } from "../componentspec.js";
-import { partSlot } from "../names.js";
+import { motionNode, partSlot } from "../names.js";
 import * as R from "../roles.js";
 import { canonRoles } from "../old-roles.js";
 import { isAdmittedSource, admittedSources } from "../../video.js";
@@ -137,7 +137,7 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
 const LOOK_WORDS = ["@viewer", "@nearest"];
 const ROTATING = new Set(["pendulum", "spin"]);
 const isLookAt = (k) => k === "look-at" || k.startsWith("look-at:");
-const nodeOf = (k, v) => (k.includes(":") ? k.slice(k.indexOf(":") + 1) : k === "motion" && typeof v?.part === "string" ? v.part : null);
+const nodeOf = (k, v) => (k === "motion" || k.startsWith("motion:") ? motionNode(k, v) : k.includes(":") ? k.slice(k.indexOf(":") + 1) : null);
 function mediaCheck(s, id, comp, v, at, obj, carry = false) {
   mediaValueCheck(comp, v, at, obj);
   if (comp === "video" && obj && v.source !== undefined) {
@@ -163,7 +163,7 @@ function mediaCheck(s, id, comp, v, at, obj, carry = false) {
     const e = s.entities[id]; const node = nodeOf(comp, v);
     if (isLookAt(comp) && e?.c.physics?.kind === "dynamic") refuse("conflict", `${id} is dynamic: physics turns it, so it can't also turn to face something`, "make it static or kinematic (physics {kind: 'static'} or {kind: 'kinematic'}): only a dynamic body is turned by physics");
     const mine = isLookAt(comp) ? (k, x) => (k === "motion" || k.startsWith("motion:")) && ROTATING.has(x?.type) : (k) => isLookAt(k);
-    if (!isLookAt(comp) && !ROTATING.has(v.type)) return;
+    if (carry || (!isLookAt(comp) && !ROTATING.has(v.type))) return;
     for (const [k, x] of Object.entries(e?.c ?? {})) if (k !== comp && mine(k, x) && nodeOf(k, x) === node)
       refuse("conflict", `${node ? `${id}'s ${node}` : id} already turns by ${isLookAt(k) ? k : `${x.type} (${k})`}; one thing turns a node at a time`, `remove ${k} first, or put ${comp.split(":")[0]} on another part`); }
 }

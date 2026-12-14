@@ -1,3 +1,4 @@
+// gate: tail=3
 // mictoggle.js: the HUD glyph is gold on the gate's own decision (micstate.js micGateInfo), never a level of its own.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/mictoggle-glyph-test.mjs
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -5,6 +6,7 @@ import { mock } from "bun:test";
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { pause, until, tryUntil } from '../gate/wait.ts';
+import { withFakeClock } from '../harness/fake-clock.ts';
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 
 const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
@@ -52,11 +54,10 @@ t('glyph is NOT gold for a level under the sensitivity line', gold() === false &
 room = 0.5; await tryUntil('the gate opens for a loud room', () => gold() && ms.micGateInfo().speaking);
 t('glyph IS gold when the gate is open', gold() === true && ms.micGateInfo().speaking === true);
 // hold the clock inside the hang, so a loaded host can't run the row past it
-const realNow = Date.now, held = Date.now(); Date.now = () => held;
-const realPerf = performance.now.bind(performance), heldPerf = performance.now(); performance.now = () => heldPerf;
-room = 0.01; await pause('back under the line (and under the old 0.02), the clock held inside the hang: three glyph polls', 400);
-t('glyph stays gold through the hang (it follows the gate, not a level)', gold() === true && ms.micGateInfo().speaking === true);
-Date.now = realNow; performance.now = realPerf;
+await withFakeClock({ perf: true, date: true }, async () => {
+  room = 0.01; await pause('back under the line (and under the old 0.02), the clock held inside the hang: three glyph polls', 400);
+  t('glyph stays gold through the hang (it follows the gate, not a level)', gold() === true && ms.micGateInfo().speaking === true);
+});
 await until('the hang ends once the clock runs again', () => !ms.micGateInfo().speaking);
 
 vc.setPttMode(true); room = 0.5; await pause('PTT key up: a loud room has had time to turn it gold', 400);
@@ -120,14 +121,12 @@ room = 0; await tryUntil('a silent synth voice stops being gold', () => !gold())
 t('synth voice silent: not gold', gold() === false && ms.micGateInfo().speaking === false);
 room = 0.01; await tryUntil('a quiet synth voice (-40 dBFS RMS) turns the glyph gold', () => gold());
 t('synth voice quiet (-40 dBFS): gold, the room hears it', gold() === true && ms.micGateInfo().speaking === true);
-{ // hold the clock inside the synth hang, as for the device lane
-  // the synth hang runs on performance.now (monotonic); hold both clocks
-  const realNow = Date.now, held = Date.now(); Date.now = () => held;
-  const realPerf = performance.now.bind(performance), heldPerf = performance.now(); performance.now = () => heldPerf;
+// hold the clock inside the synth hang, as for the device lane
+// the synth hang runs on performance.now (monotonic); hold both clocks
+await withFakeClock({ perf: true, date: true }, async () => {
   room = 0; await pause('a gap between words, the clock held inside the hang: three glyph polls', 400);
   t('synth voice, a gap between words: stays gold through the hang', gold() === true && ms.micGateInfo().speaking === true);
-  Date.now = realNow; performance.now = realPerf;
-}
+});
 t('the synth hang ends once the clock runs again', !!(await tryUntil('the synth hang ends once the clock runs again', () => !gold())));
 ms.toggleMute(true); room = 0.3; await pause('muted synth: a playing voice has had time to turn it gold', 400);
 t('synth voice muted: its track is off (the room hears nothing), and not gold', synthTrack.enabled === false && gold() === false && ms.micGateInfo().speaking === false);

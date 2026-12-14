@@ -1,10 +1,11 @@
+// gate: lane=browser
 // Failure paths retain owned server/browser evidence, not just startup errors.
 // bun test/client/harness-test.ts
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { scratchBench, scratchSequencer, startServer, mkCheck, ROOT } from '../harness/harness.ts';
+import { scratchBench, scratchSequencer, ownedChild, freePort, mkCheck, ROOT } from '../harness/harness.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { spawnSync } from 'node:child_process';
 const mode = process.argv[2];
@@ -49,46 +50,21 @@ if (mode === 'nonce') {
   await scratchSequencer('harness-nonce', { portFrom: 9010, preload: process.argv[3] });
   throw Error('accepted a foreign nonce');
 }
-if (mode === 'collision') {
-  // another process takes our port between the probe and the child's bind (two suites on one runner): readiness must move to a fresh port
-  let squatted = 0, squatter: any;
-  const run = await scratchSequencer('harness-collision', { portFrom: 9010, prepare: (_s, port) => {
-    squatted = port;
-    squatter = Bun.serve({ port, hostname: '127.0.0.1', fetch: () => Response.json({ ok: true, nonce: 'squatter', pid: -1 }) });
-  } });
-  squatter?.stop(true);
-  if (!squatted || run.PORT === squatted) { console.error(`stayed on the squatted port ${squatted}`); process.exit(1); }
-  await run.cleanup(0);
-  process.exit(0);
-}
 const { check, na, tally } = mkCheck();
 const scratch = mkdtempSync(join(tmpdir(), 'ew-harness-test-'));
 try {
-  { // probe-harness proveOwned: only a responder echoing the nonce we gave our child is ours; anything else is refused before a probe judges it
-    const { proveOwned } = await import('../harness/probe-harness.mjs');
-    const serve = (version: Record<string, unknown>) => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => new URL(req.url).pathname === '/version' ? Response.json(version) : new Response('Unsupported method', { status: 501 }) });
-    const ours = serve({ version: 'ours', nonce: 'the-nonce-we-gave' }), impostor = serve({ version: 'impostor', nonce: 'not-ours' }), stale = serve({ version: 'stale' });
-    const at = (s: { port: number }) => `http://127.0.0.1:${s.port}`;
-    const v = { ours: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3 }), wrong: await proveOwned(at(impostor), 'the-nonce-we-gave', { attempts: 3 }),
-      stale: await proveOwned(at(stale), 'any', { attempts: 3 }), dead: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3, alive: () => 'our child exited (1)' }) };
-    ours.stop(true); impostor.stop(true); stale.stop(true);
-    check('proveOwned accepts a server that sends back our own nonce.', v.ours.ours === true, JSON.stringify(v.ours));
-    check('proveOwned refuses a server that answers with a different nonce.', v.wrong.ours === false && /wrong nonce/.test(v.wrong.reason), JSON.stringify(v.wrong));
-    check('proveOwned refuses a server whose answer has no nonce field, because that is an old listener.', v.stale.ours === false && /no nonce field/.test(v.stale.reason), JSON.stringify(v.stale));
-    check('proveOwned refuses a child that has exited, even when some other server answers on its port.', v.dead.ours === false && v.dead.reason === 'our child exited (1)', JSON.stringify(v.dead));
-  }
   { // probe-harness xrGLOrNa: a host with no WebGL 2 is n/a only on Windows (windows-latest's gap); anywhere else it FAILS row H0,
     // so Linux and macOS can never pass an ?xr=1 probe with zero rows. A stand-in page answers the context question; done() ends the run
     const { xrGLOrNa, liveArg } = await import('../harness/probe-harness.mjs');
     const ENDED = Symbol('done');
-    const runOn = async (platform: string, gl: boolean | 'throws', { ask = 'xr', doneReturns = false } = {}) => {
-      const got = { checks: [] as [string, boolean][], nas: 0, done: 0, closes: 0, said: [] as string[], threw: null as string | null, asked: null as unknown };
+    const runOn = async (platform: string, gl: boolean | 'throws', { ask = 'xr', doneReturns = false, stop = true, rows = null as string[] | null } = {}) => {
+      const got = { checks: [] as [string, boolean][], nas: 0, done: 0, closes: 0, said: [] as string[], threw: null as string | null, asked: null as unknown, ret: undefined as unknown };
       const host = async () => ({ evaluate: async (_f: unknown, attrs: unknown) => { got.asked = attrs; if (gl === 'throws') throw new Error('evaluate threw'); return gl; }, close: async () => {} });
       const c = { check: (n: string, ok: unknown) => { got.checks.push([n, !!ok]); }, na: () => { got.nas++; }, say: (l: string) => { got.said.push(l); },
         done: () => { got.done++; if (!doneReturns) throw ENDED; } };
       // a close that finishes a task later: counted only if xrGLOrNa awaits it before done() or a rethrow
       const close = async () => { await new Promise((r) => setImmediate(r)); got.closes++; };
-      try { await xrGLOrNa('fake', host, c, close, { platform, ask }); } catch (e) { if (e !== ENDED) got.threw = (e as Error)?.message ?? String(e); }
+      try { got.ret = await xrGLOrNa('fake', host, c, close, { platform, ask, stop, rows }); } catch (e) { if (e !== ENDED) got.threw = (e as Error)?.message ?? String(e); }
       return got;
     };
     const linux = await runOn('linux', false), darwin = await runOn('darwin', false), win = await runOn('win32', false), withGL = await runOn('linux', true), thrown = await runOn('linux', 'throws');
@@ -106,6 +82,11 @@ try {
     check('xrGLOrNa: each kind of page asks for its own context (xrCompatible for an ?xr=1 boot), and row H0 says which kind it is', xrAsk?.xrCompatible === true && JSON.stringify(plain.asked) === '{}' && /an \?xr=1 boot/.test(linux.checks[0]?.[0] ?? '') && /a forced-WebGL page/.test(plain.checks[0]?.[0] ?? ''), JSON.stringify({ xr: linux.asked, plain: plain.asked, rows: [linux.checks[0]?.[0], plain.checks[0]?.[0]] }));
     // a probe's [origin] is a URL: --only's value (a row id) is not one
     check("liveArg: a probe's origin argument is the first http(s) URL on argv; the value after --only is never one", liveArg(['--only', 'H0']) === null && liveArg(['--full', '--only', 'H0', 'http://127.0.0.1:8080']) === 'http://127.0.0.1:8080' && liveArg([]) === null, JSON.stringify([liveArg(['--only', 'H0']), liveArg(['--full', '--only', 'H0', 'http://127.0.0.1:8080'])]));
+    const winKeep = await runOn('win32', false, { stop: false, rows: ['W1', 'W2'] });
+    const linKeep = await runOn('linux', false, { stop: false, rows: ['W1', 'W2'] });
+    check('xrGLOrNa: stop=false returns the reason without calling done(), and marks each named row n/a on Windows', typeof winKeep.ret === 'string' && winKeep.done === 0 && winKeep.closes === 1 && winKeep.nas === 2 && /^OPTIONAL fake: 2 WebGL rows n\/a: /.test(winKeep.said[0] ?? '') && typeof linKeep.ret === 'string' && linKeep.done === 0 && linKeep.checks.length === 1 && linKeep.checks[0][1] === false, JSON.stringify({ winKeep, linKeep }));
+    const { chromeArgs } = await import('../gate/chrome.ts');
+    check('chromeArgs: Windows carries --enable-unsafe-webgpu by default (probes need not pass it again)', chromeArgs({ port: 9222, profile: '/tmp/p' }, 'win32').includes('--enable-unsafe-webgpu'));
   }
   { // cdp-pw: a probe that ends before its browser's close finishes (done()'s process.exit, a throw before its try/finally) leaks nothing
     const early = join(scratch, 'early-exit.mjs');
@@ -131,32 +112,43 @@ process.exit(1);
   }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);
-  {
-    const p = Bun.spawn([process.execPath, import.meta.path, 'collision'], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' });
-    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-    check('a squatter on our port moves readiness to a fresh port', code === 0, code === 0 ? '' : out + err);
-  }
-  {
-    const realSpawn = Bun.spawn, slow = join(scratch, 'slow.ts'), held: any[] = [], kids: any[] = [];
-    writeFileSync(slow, `if (process.env.SQUATTED) await new Promise(() => {});\n`);
-    const env = { ...process.env, WORLDS_DIR: mkdtempSync(join(scratch, 'w-')), OPT_DIR: mkdtempSync(join(scratch, 'opt-')), SKIP_OPT_SWEEP: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' };
-    const opts = { args: ['--preload', slow], ms: 30_000 };
-    const squat = (answer: () => Response, times: number) => { let n = 0;
-      (Bun as any).spawn = (cmd: string[], o: any) => {
-        const squatted = n++ < times; if (squatted) held.push(Bun.serve({ port: Number(o.env.PORT), hostname: '127.0.0.1', fetch: answer }));
-        const p = realSpawn(cmd, { ...o, env: squatted ? { ...o.env, SQUATTED: '1' } : o.env }); kids.push(p); return p; }; };
+  { // ownedChild: one squatter-retry test for the single primitive backing startServer, startDoor, scratchSequencer & ownedWorld
+    const entry = join(scratch, 'echo-srv.ts');
+    writeFileSync(entry, `if (process.env.HANG) await new Promise(() => {});
+Bun.serve({ port: Number(process.env.PORT), hostname: '127.0.0.1', fetch: () => Response.json({ nonce: process.env.NONCE }) });
+`);
+    const held: ReturnType<typeof Bun.serve>[] = [], kids: Bun.Subprocess[] = [];
+    const probe = async (port: number, nonce: string): Promise<'ours' | 'other' | 'starting'> => {
+      let text: string;
+      try { text = await (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(800) })).text(); }
+      catch { return 'starting'; }
+      let j: { nonce?: string } | null = null; try { j = JSON.parse(text); } catch {}
+      return j?.nonce === nonce ? 'ours' : 'other';
+    };
     try {
-      for (const [kind, answer] of [['another server', () => Response.json({ ok: true, nonce: 'squatter' })], ['a page that is not JSON', () => new Response('<html></html>')], ['a JSON null', () => new Response('null')]] as const) {
-        squat(answer, 1); const s = await startServer(env, scratch, opts);
-        check(`startServer: ${kind} on its port, and our own child comes up on a fresh port`, !s.dead && s.port !== held.at(-1).port, JSON.stringify({ dead: s.dead, port: s.port, squatted: held.at(-1).port }));
-        s.proc.kill(); await s.proc.exited; }
-      squat(() => Response.json({ ok: true, nonce: 'squatter' }), 3);
-      const threw = await startServer(env, scratch, { ...opts, tag: 'retry' }).then((s) => `returned port ${s.port}, dead ${s.dead}`, (e) => e);
-      const running = kids.filter((k) => k.exitCode == null && k.signalCode == null).length;
-      check('startServer: three ports taken in turn, so it throws and leaves none of its children running', threw instanceof Error && running === 0, JSON.stringify({ threw: String(threw), running }));
-      const logs = ['retry.log', 'retry-2.log', 'retry-3.log'].map((f) => existsSync(join(scratch, f)));
-      check('startServer: a tagged retry writes its own log, not the attempt before\'s', logs.every(Boolean), JSON.stringify(logs));
-    } finally { (Bun as any).spawn = realSpawn; for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
+      const s1 = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ nonce: 'squatter' }) });
+      held.push(s1);
+      const c = await ownedChild({
+        entry, name: 'echo', startMs: 10_000,
+        ports: [s1.port, freePort(9300)],
+        env: (port, nonce) => ({ ...process.env, PORT: String(port), NONCE: nonce, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }),
+        healthy: async (port, nonce, proc) => { if (!kids.includes(proc)) kids.push(proc); return probe(port, nonce); },
+      });
+      const leaked1 = kids.filter((k) => k !== c.proc && k.exitCode == null && k.signalCode == null).length;
+      check('ownedChild: a squatter on port 1 is retried on port 2 with no leaked child', c.port !== s1.port && leaked1 === 0, JSON.stringify({ port: c.port, squatted: s1.port, leaked1 }));
+      await c.close();
+      const s3 = [0, 1, 2].map(() => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('<html>not json</html>') }));
+      held.push(...s3);
+      const hungKids: Bun.Subprocess[] = [];
+      const threw = await ownedChild({
+        entry, name: 'echo', startMs: 10_000,
+        ports: s3.map((s) => s.port),
+        env: (port, nonce) => ({ ...process.env, PORT: String(port), NONCE: nonce, HANG: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }),
+        healthy: async (port, nonce, proc) => { if (!hungKids.includes(proc)) hungKids.push(proc); return probe(port, nonce); },
+      }).then((x) => `returned port ${x.port}`, (e) => e);
+      const running = [...kids, ...hungKids].filter((k) => k.exitCode == null && k.signalCode == null).length;
+      check('ownedChild: three squatters in turn throws cleanly and leaves no running children', threw instanceof Error && hungKids.length === 3 && running === 0, JSON.stringify({ threw: String(threw), attempts: hungKids.length, running }));
+    } finally { for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
   }
   for (const scenario of ['nonce', 'assertion']) {
     const p = Bun.spawn([process.execPath, import.meta.path, scenario, preload], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, EIDO_CHROME_ARGS: `${process.env.EIDO_CHROME_ARGS ?? ''} ${GC_FLAG}` } });
