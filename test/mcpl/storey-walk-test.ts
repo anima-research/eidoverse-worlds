@@ -1251,5 +1251,137 @@ for (const [what, off, carried, carrierOff] of [["disabled itself", true, false,
   const told = String(ag.look()).split("\n").find((l: string) => l.includes("(inside [house]")) ?? "";
   check("look says the room a body is in from where the house is now, not its saved pose (G2-056)", told.startsWith(groundRoomAt05()), told || "(no room line)");
 }
+
+// #18 / #98: leaving a seat (detach, setPosture("idle"), walkTo, vacated) stamps where the ride
+// let go rather than reverting to stale pre-sit `pos`, honoring station.exit, elevated storeys,
+// elevated deck colliders, and the host / last-known fallback ladder when a seat won't compose.
+console.log("\nunseat landing (#18 / #98)\n");
+{
+  const { HANDLERS } = await import("../../mcpl/tools.ts");
+  const { boxMesh } = await import("../fixtures/two-storey-fixture.ts");
+  const { registerMeshSupport, removeSupport } = await import("../../mcpl/physics.ts");
+  const near = (a: number, b: number, tol = 1e-4) => Math.abs(a - b) <= tol;
+  const seatOn = (ag: any, hostId: string, host: Record<string, any>, sockId: string, sock: Record<string, any> = {}) => {
+    ag.entities.set(hostId, { id: hostId, model: "", pos: [0, 0, 0], yaw: 0, actor: "test", ...host });
+    const off = sock.pos ?? [0, 0.5, 0];
+    const yaw = sock.yaw ?? 0;
+    ag.entities.set(sockId, { id: sockId, model: "", pos: off, yaw, actor: "test",
+      socket: { name: "seat", ...(sock.socket ?? {}) }, station: { action: "sit", anim: "sitchair", ...(sock.station ?? {}) } });
+    ag.mounts.set(sockId, { to: hostId, offset: off, yaw });
+    ag.setOccupant({ to: sockId });
+  };
+  const ferry = { pos: [0, 0, 0], yaw: 0, motion: { type: "path", points: [[0, 0, 0], [18, 0, 0]], speed: 10, loop: "once", t0: 0 } };
+
+  // 1. Moving/distant ferry (arrived at [18, 0, 0] facing +X, yaw = pi/2): all three unseat paths land at (18.7, 0, 0)
+  for (const via of ["detach", "stand", "walk"] as const) {
+    const ag: any = new WorldAgent({ name: `rider-${via}`, world: "unseat-flat", url: noWorldUrl() });
+    ag.pos = { x: 0, y: 0, z: 0 }; ag.yaw = 0;
+    seatOn(ag, "ferry", ferry, "ferry-seat");
+    const epoch0 = ag.bodyEpoch;
+    if (via === "detach") {
+      await HANDLERS.detach(ag, {}, {} as any, "detach");
+    } else if (via === "stand") {
+      ag.setPosture("idle");
+    } else {
+      const p = ag.walkTo(22, 0);
+      const landed = { x: ag.pos.x, y: ag.pos.y, z: ag.pos.z, yaw: ag.yaw, occ: ag.myOccupancy };
+      ag.stop(); void p.catch(() => {});
+      check("walkNow starts walking from the moving seat's landing, not stale pre-sit pos",
+        landed.occ === null && near(landed.x, 18.7) && near(landed.y, 0) && near(landed.z, 0) && near(landed.yaw, Math.PI / 2),
+        JSON.stringify(landed));
+      continue;
+    }
+    check(`${via} off a moving ferry lands at the seat's current pose, not stale (0, 0)`,
+      ag.myOccupancy === null && !ag.mounts.has(ag.name) && ag.bodyEpoch > epoch0
+        && near(ag.pos.x, 18.7) && near(ag.pos.y, 0) && near(ag.pos.z, 0) && near(ag.yaw, Math.PI / 2),
+      JSON.stringify({ pos: ag.pos, yaw: ag.yaw, occ: ag.myOccupancy, epoch: [epoch0, ag.bodyEpoch] }));
+  }
+
+  // 2. Authored station.exit in host frame (host at [10, 0, 5] turned +90° about Y, exit [1.5, 0, 0, pi] -> world [10, 0, 3.5], yaw -pi/2)
+  {
+    const ag: any = new WorldAgent({ name: "exit-rider", world: "unseat-exit", url: noWorldUrl() });
+    ag.pos = { x: 0, y: 0, z: 0 };
+    seatOn(ag, "bench", { pos: [10, 0, 5], yaw: Math.PI / 2 }, "bench-seat", { station: { exit: [1.5, 0, 0, Math.PI] } });
+    await HANDLERS.detach(ag, {}, {} as any, "detach");
+    check("station.exit transforms through the host's world frame (pos + exit yaw)",
+      ag.myOccupancy === null && near(ag.pos.x, 10) && near(ag.pos.y, 0) && near(ag.pos.z, 3.5) && near(ag.yaw, -Math.PI / 2),
+      JSON.stringify({ pos: ag.pos, yaw: ag.yaw }));
+  }
+
+  // 3. Elevated seat on an upper storey (HOUSE upperY = 3): detach, setPosture("idle"), and walkTo stay upstairs
+  //    and walkTo plans its route through the upstairs door (not ground-floor straight line from stale pos).
+  for (const via of ["detach", "stand", "walk"] as const) {
+    const ag = agentIn(0); // stale pre-sit pos on ground floor (0.5, 0, 0.5)
+    seatOn(ag, "up-chair", { pos: [0.5, upperY, 0.5], yaw: 0 }, "up-seat", { pos: [0, 0.5, 0] });
+    if (via === "detach") {
+      await HANDLERS.detach(ag, {}, {} as any, "detach");
+      check("detach from an upper-storey seat lands on the upper floor, not bare terrain",
+        ag.myOccupancy === null && near(ag.pos.x, 0.5) && near(ag.pos.y, upperY) && near(ag.pos.z, 1.2),
+        JSON.stringify(ag.pos));
+    } else if (via === "stand") {
+      ag.setPosture("idle");
+      check("setPosture('idle') from an upper-storey seat lands on the upper floor, not bare terrain",
+        ag.myOccupancy === null && near(ag.pos.x, 0.5) && near(ag.pos.y, upperY) && near(ag.pos.z, 1.2),
+        JSON.stringify(ag.pos));
+    } else {
+      const legs = legsOf(ag, 3.5, 0.5);
+      check("walkTo from an upper-storey seat lands upstairs and routes through the upstairs door",
+        ag.myOccupancy === null && near(ag.pos.x, 0.5) && near(ag.pos.y, upperY) && near(ag.pos.z, 1.2) && legs.length >= 2,
+        JSON.stringify({ pos: ag.pos, legs }));
+    }
+  }
+
+  // 4. Elevated seat on a deck collider (y = 3 over terrain y = 0, no griddled structure): lands ON the deck, not below it
+  {
+    const ag: any = new WorldAgent({ name: "deck-rider", world: "unseat-deck", url: noWorldUrl() });
+    ag.pos = { x: 0, y: 0, z: 0 };
+    const { pos, idx } = boxMesh([[8, 2.8, 8, 14, 3.0, 14]]);
+    const deck = `${ag.world}/deck`;
+    const fitted = await registerMeshSupport("storey-walk-test", deck, { positions: new Float32Array(pos), indices: new Uint32Array(idx) }, { position: [0, 0, 0], yaw: 0, scale: 1 });
+    try {
+      seatOn(ag, "deck-chair", { pos: [10, 3.0, 10], yaw: 0 }, "deck-seat", { pos: [0, 0.5, 0] });
+      await HANDLERS.detach(ag, {}, {} as any, "detach");
+      check("detach from a seat on an elevated deck collider lands on the deck (y = 3), not bare terrain",
+        fitted && ag.myOccupancy === null && near(ag.pos.x, 10) && near(ag.pos.y, 3.0) && near(ag.pos.z, 10.7),
+        JSON.stringify({ fitted, pos: ag.pos }));
+    } finally {
+      await removeSupport("storey-walk-test", deck);
+    }
+  }
+
+  // 5. Fallback ladder: part-riding socket falls back to host frame; deleted seat+host falls back to last known seat pose
+  {
+    const ag: any = new WorldAgent({ name: "part-rider", world: "unseat-part", url: noWorldUrl() });
+    ag.pos = { x: 0, y: 0, z: 0 };
+    seatOn(ag, "swing", { pos: [-24, 0, 11], yaw: 0 }, "swing-seat", { socket: { name: "perch", part: "rope" } });
+    await HANDLERS.detach(ag, {}, {} as any, "detach");
+    check("a part-riding seat that can't compose falls back to its host's frame, not stale (0, 0)",
+      ag.myOccupancy === null && near(ag.pos.x, -24) && near(ag.pos.y, 0) && near(ag.pos.z, 11.7),
+      JSON.stringify(ag.pos));
+  }
+  {
+    const ag: any = new WorldAgent({ name: "gone-rider", world: "unseat-gone", url: noWorldUrl() });
+    ag.pos = { x: 0, y: 0, z: 0 };
+    seatOn(ag, "ferry", ferry, "ferry-seat");
+    // Delete both seat and host via fold reconciliation while seated
+    ag.st = { ...ag.st, entities: {} };
+    ag.reconcileFromFold();
+    await HANDLERS.detach(ag, {}, {} as any, "detach");
+    check("a seat whose entity and host vanished lands at its last known pose, not stale (0, 0)",
+      ag.myOccupancy === null && near(ag.pos.x, 18.7) && near(ag.pos.y, 0) && near(ag.pos.z, 0),
+      JSON.stringify(ag.pos));
+  }
+
+  // 6. Authority `vacated` without `at` falls back to the seat landing (while `vacated` with `at` still honors exact `at`)
+  {
+    const ag: any = new WorldAgent({ name: "vac-rider", world: "unseat-vac", url: noWorldUrl() });
+    ag.pos = { x: 0, y: 0, z: 0 };
+    seatOn(ag, "ferry", ferry, "ferry-seat");
+    ag.bodyInbox([{ type: "vacated", socket: "ferry-seat", by: "bob", why: "moved" }]);
+    check("vacated without `at` still lands at the seat's pose rather than stale (0, 0)",
+      ag.myOccupancy === null && near(ag.pos.x, 18.7) && near(ag.pos.y, 0) && near(ag.pos.z, 0),
+      JSON.stringify(ag.pos));
+  }
+}
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);
