@@ -19,7 +19,7 @@
 //   AT9  an old name runs nothing and is refused as an unknown tool (walk_to, spawn, snapshot); world_verb and main's old verbs
 //        are refused as removed, naming the call that does it now (R 10-27)
 //   AT10 catch_up says speech is arrival-only (decision table row 11)
-//   AT12 /worlds lists agents apart again; the worlds tool counts humans and agents (decision table row 21)
+//   AT12 /worlds lists agents apart again (decision table row 21); the tool's count is door-unit's row
 //   AT11 a timed grant takes main's for: "2h" again through act set (decision table row 14)
 //   AT13 an agent's tools take and give angles in degrees, and the log keeps q (R 11-13): one quarter turn made by create's
 //        at.rot reads 90 through every reader, a bare yaw is refused, never read for its unit; edit's pos.yaw in degrees,
@@ -31,6 +31,7 @@
 //        comes back in its words; upload {text} and {effect} are the authority's upload verb, as act sends it
 //   AT17 the ground is a builder's from the tool surface: act set terrain, a named feature, act sculpt under the agent's
 //        own body (its feet read the new ground), and undo
+//   AT19 edit's "parent.to" takes a label as id does (thingRef); a shared label is refused with the candidates
 //   AT18 the agent is told when someone else reshapes the ground near it (one ambient line a quiet window; its own
 //        strokes say nothing)
 // @ts-nocheck
@@ -298,10 +299,9 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ok(chosen.isError && /mint/.test(T(chosen)) && /\$my-mug/.test(T(chosen)), "AT2e an id the agent chooses is refused, and the words name the placeholder", T(chosen)); }
 
 // ---- AT3: a refused shove is an error ----
-// AT12 (decision table row 21): /worlds lists main's agents again (declared, §6a), and the worlds tool counts humans and agents apart
+// AT12 (decision table row 21): /worlds lists main's agents again (declared, §6a); the tool's count is door-unit's row
 { const yard = (await (await fetch(`http://127.0.0.1:${port}/worlds`, { headers: ag.readHeaders })).json()).worlds?.find((w) => w.name === "yard");
-  const line = T(await call("worlds")).split("\n").find((l) => l.startsWith("- yard")) ?? "";
-  ok(JSON.stringify(yard?.agents) === JSON.stringify([ag.name]) && yard.people?.length === 2 && /1 human, 1 agent: /.test(line), "AT12 /worlds' agents lists the declared agent; people is everyone; the worlds tool says 1 human, 1 agent", [yard, line]); }
+  ok(JSON.stringify(yard?.agents) === JSON.stringify([ag.name]) && yard.people?.length === 2, "AT12 /worlds' agents lists the declared agent; people is everyone", yard); }
 { const vic = await sock("Vic"); const vx = ag.pos.x + 1, vz = ag.pos.z;
   vic.at(vx, vz); const seesVic = await tryUntil("the agent sees Vic beside it", () => [...ag.people.values()].some((p) => p.pose?.p && Math.hypot(p.pose.p[0] - vx, p.pose.p[2] - vz) < 0.01), { ms: 3000, step: 20 });
   ok(!!seesVic, "(AT3 setup) the agent folds Vic's pose beside it");   // beside the agent (act shove is forwarded at any distance unless the world sets one: physconst.js BODY_RANGE)
@@ -398,7 +398,16 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ok(/locked/.test(line) && line.includes(`edit {id: "${h}", set: {"flags.lock": false}}`) && line.includes(`edit {id: "${h}", set: {"flags.hidden": false}}`) && !/act \{verb: "delete"/.test(line), "AT14 look teaches edit flags.lock / flags.hidden, not act delete", line);
   const un = await call("edit", { id: "post", set: { "flags.lock": false, "flags.hidden": false } });   // by its label
   await tryUntil("the post is unlocked and shown in the agent's fold", () => !ag.foldRecord(ID.post)?.lock && !ag.foldRecord(ID.post)?.hidden, { ms: 2000 });
-  ok(!un.isError && !ag.foldRecord(ID.post)?.lock && !ag.foldRecord(ID.post)?.hidden, "AT14 …and what it teaches works (by its label too)", T(un)); }
+  ok(!un.isError && !ag.foldRecord(ID.post)?.lock && !ag.foldRecord(ID.post)?.hidden, "AT14 …and what it teaches works (by its label too)", T(un));
+  // AT19 edit's "parent.to" reads its thing as every tool does (thingRef): a label parents it; a shared label is refused with candidates
+  for (const n of ["shelf", "twin", "twin2"]) ok((await make(n, { model: "test/cup.glb", components: { transform: { pos: [14, 0, n === "shelf" ? 0 : n === "twin" ? 2 : 4], q: [0, 0, 0, 1], scale: [1, 1, 1] } } })).ok, `(AT19 setup) ${n}`);
+  ok((await ann.req("set", { id: ID.twin2, component: "label", value: "twin" }))?.ok, "(AT19 setup) two things share the label twin");
+  await tryUntil("the agent holds shelf and both twins", () => [ID.shelf, ID.twin, ID.twin2].every((k) => ag.entities.has(k) && (ag.entities.get(k) as any)?.label), { ms: 3000, step: 50 });
+  const par = await call("edit", { id: "post", set: { "parent.to": "shelf" } });
+  await tryUntil("the post is parented under the shelf in the agent's fold", () => ag.foldRecord(ID.post)?.parent?.to === ID.shelf, { ms: 2000 });
+  ok(!par.isError && ag.foldRecord(ID.post)?.parent?.to === ID.shelf, "AT19 edit {\"parent.to\": <a label>} parents it under that thing", [T(par).slice(0, 300), ag.foldRecord(ID.post)?.parent]);
+  const amb = await call("edit", { id: "post", set: { "parent.to": "twin" } });
+  ok(amb.isError && /is the label of 2 things/.test(T(amb)) && T(amb).includes(`[${ag.handle(ID.twin)}]`) && ag.foldRecord(ID.post)?.parent?.to === ID.shelf, "AT19 …and a label two things share is refused with the candidates, nothing sent", T(amb).slice(0, 300)); }
 
 // ---- AT9: the old names are unknown tools and run nothing (Mica 11-05); create's at / place shapes the old spawn used still land ----
 { const { handleTool } = await import("../../mcpl/tools.ts");

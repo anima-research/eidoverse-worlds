@@ -166,8 +166,8 @@ try {
   const { idAliases } = await import("../harness/idalias.ts"); const IDS = idAliases();
   const areq = async (verb: string, args: any) => IDS.back(await ag!.request(verb, IDS.out(verb, args)));
   // building is door requests (the agent waits for each answer); sitting is presence (the sit tool, nothing logged)
-  // the crate stands 2 m off the spawn at (0, 0), so its seats are too: a body set down at the seat, not where it got on,
-  // is 2 m from where the dismount row expects it
+  // the crate stands 2 m off the spawn at (0, 0), so its seats are too: a body set down beside the seat
+  // lands ~2.7 m out along +z, clearly apart from the stale pre-sit spawn at (0, 0)
   const built = await areq("create", { id: "crate1", model: "eidoverse/assets/models/crate_large_blue.glb", components: { transform: { pos: [0, 0, 2] }, label: "crate1" } });
   check("seatbot (the owner) builds the crate through the door", built?.ok === true, JSON.stringify(built?.refused ?? built));
   // a seat is a socket child of its host, and its station says what a body does there. The legacy seat's station
@@ -289,11 +289,11 @@ try {
     // the check reads the HEADER line only: probebot is still seated nearby,
     // legitimately declaring its stale seat in the People section
     const header = await tryUntil("seatbot off its seat", () => { const h = ag!.look().split("\n")[0]; return !/seated on/.test(h) ? h : null; });
-    // the body is set down where it got on, the spawn at (0, 0), and the seat is 2 m away at z = 2: the bounds tell the two
-    // apart, with room to spare for a body nudged a little as it lands
+    // the body steps 0.7 m clear along the seat's +z facing from crate1 at (0, 0, 2) (pushed just past the crate's face
+    // if colliders are loaded): clearly beside the seat, not back at the stale pre-sit spawn (0, 0)
     const at = /at \((-?[\d.]+), (-?[\d.]+)\)/.exec(header ?? ""), x = Number(at?.[1]), z = Number(at?.[2]);
-    check("dismount clears the seat and its correction: off the seat where it got on, not at the seat, on the ground, nothing approximate",
-      !!header && Math.abs(x) <= 0.1 && Math.abs(z) <= 0.9 && /ground height 0\.00m/.test(header ?? "") && !/seat approximate/.test(header ?? ""), header ?? "");
+    check("dismount clears the seat and its correction: off the seat beside crate1, not back at the spawn, on the ground, nothing approximate",
+      !!header && Math.abs(x) <= 0.1 && z >= 2.5 && z <= 3.3 && /ground height 0\.00m/.test(header ?? "") && !/seat approximate/.test(header ?? ""), header ?? "");
   }
 
 } finally {

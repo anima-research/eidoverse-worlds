@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { helloOf } from "../../shared/protocol/hello.js";
 
-const scratch = mkdtempSync(join(tmpdir(), "ew-snap-native-"));
+const scratch = mkdtempSync(join(tmpdir(), "ew-screenshot-native-"));
 mkdirSync(join(scratch, "opt"));
 foundWorlds(join(scratch, "worlds"), ["screenshot-test"]);
 const port = 18998, origin = `http://127.0.0.1:${port}`, CONTROL = 18994, DOOR = "screenshot-test-door";

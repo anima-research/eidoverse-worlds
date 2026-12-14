@@ -9,9 +9,9 @@ import { readFileSync, readdirSync } from "node:fs";
 const VARS: [string, string, number | null, number, number, boolean, number | undefined, number][] = [
   ["OPT_MEM_BUDGET_MB", "b", null, 1, 0, true, undefined, 512],          // 0 = no gate, documented
   ["OPT_COST_FACTOR", "f", 48, 1, 0, false, undefined, 12],
-  ["SNAP_TIMEOUT_SEC", "s", 12, 1000, 0, false, 225, 60],
-  ["SNAP_SWEEP_GRACE_SEC", "g", 30, 1000, 0, true, 600, 120],
-  ["SNAP_SWEEP_EVERY_SEC", "e", 15, 1000, 1, true, 3600, 30],            // never 0: a busy-looping timer
+  ["SCREENSHOT_TIMEOUT_SEC", "s", 12, 1000, 0, false, 225, 60],
+  ["SCREENSHOT_SWEEP_GRACE_SEC", "g", 30, 1000, 0, true, 600, 120],
+  ["SCREENSHOT_SWEEP_EVERY_SEC", "e", 15, 1000, 1, true, 3600, 30],            // never 0: a busy-looping timer
   ["PORT", "p", 8940, 1, 0, true, 65535, 8950],                       // 0 = an ephemeral port, as main read it
   ["UPLOAD_CAP_MB", "u", 100, 1_000_000, 0, true, undefined, 50],     // 0 taken, as main took it
   ["IMAGE_CAP_MB", "i", 32, 1_000_000, 0, true, undefined, 4],
@@ -28,7 +28,7 @@ const VARS: [string, string, number | null, number, number, boolean, number | un
 const cases = VARS.map(([, , , , min, minOk, max, mid]): [string, boolean][] => [["", false], ["abc", false], ["-1", false], ["Infinity", false], [String(min), minOk],
   ...(minOk && min > 0 ? [[String(min - 1), false]] : []), ...(max !== undefined ? [[String(max), true], [String(max + 1), false]] : []), [String(mid), true]] as [string, boolean][]);
 const read = (env: Record<string, string>) => {
-  const r = spawnSync(process.execPath, ["-e", 'import { OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, SNAP_TIMEOUT_MS, SNAP_SWEEP_GRACE_MS, SNAP_SWEEP_EVERY_MS, PORT, UPLOAD_CAP, IMAGE_CAP, MSG_RATE, RATE_POLICY, optChildTimeoutMs, optStopGraceMs } from "./server/config.ts"; import { LIMITS } from "./server/limits.ts"; import { LIMITS as CL } from "./server/clientlog.ts"; import { READ } from "./server/readmeter.ts"; import { WORK_BUDGET } from "./shared/protocol/authority.js"; import { WorldLog } from "./server/worldlog.ts"; console.log(JSON.stringify({ r: READ.ms / 1500, w: new WorldLog("config-env").live.workClockMs / WORK_BUDGET.ms, b: OPT_MEM_BUDGET_MB, f: OPT_COST_FACTOR, s: SNAP_TIMEOUT_MS, g: SNAP_SWEEP_GRACE_MS, e: SNAP_SWEEP_EVERY_MS, p: PORT, u: UPLOAD_CAP, i: IMAGE_CAP, a: RATE_POLICY.n, k: RATE_POLICY.bytes, m: MSG_RATE, l: LIMITS.ID_LEN, t: optChildTimeoutMs(), q: optStopGraceMs(), c: CL.ipPer10Min }))'],
+  const r = spawnSync(process.execPath, ["-e", 'import { OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, PORT, UPLOAD_CAP, IMAGE_CAP, MSG_RATE, RATE_POLICY, optChildTimeoutMs, optStopGraceMs } from "./server/config.ts"; import { LIMITS } from "./server/limits.ts"; import { LIMITS as CL } from "./server/clientlog.ts"; import { READ } from "./server/readmeter.ts"; import { WORK_BUDGET } from "./shared/protocol/authority.js"; import { WorldLog } from "./server/worldlog.ts"; console.log(JSON.stringify({ r: READ.ms / 1500, w: new WorldLog("config-env").live.workClockMs / WORK_BUDGET.ms, b: OPT_MEM_BUDGET_MB, f: OPT_COST_FACTOR, s: SCREENSHOT_TIMEOUT_MS, g: SCREENSHOT_SWEEP_GRACE_MS, e: SCREENSHOT_SWEEP_EVERY_MS, p: PORT, u: UPLOAD_CAP, i: IMAGE_CAP, a: RATE_POLICY.n, k: RATE_POLICY.bytes, m: MSG_RATE, l: LIMITS.ID_LEN, t: optChildTimeoutMs(), q: optStopGraceMs(), c: CL.ipPer10Min }))'],
     { env: { ...process.env, WORLDS_DIR: process.env.WORLDS_DIR ?? "/tmp/config-env-test-worlds", ...env }, encoding: "utf8", cwd: import.meta.dir + "/../.." });
   return { v: JSON.parse(r.stdout.trim().split("\n").pop() ?? "") as Record<string, number>, warn: r.stderr + r.stdout };
 };
@@ -48,6 +48,12 @@ for (let i = 0; i < Math.max(...cases.map((c) => c.length)); i++) {
 // a count (limits.ts LIMITS, clientlog.ts) is a whole number: a fraction falls back with the warning (EW_PAGE_MAX=1.5 left every page unbounded)
 { const got = read({ EW_ID_LEN: "1.5", CLIENTLOG_IP_PER_10MIN: "0.5" }); rows++;
   if (got.v.l !== 64 || got.v.c !== 30 || !got.warn.includes('EW_ID_LEN="1.5" is not valid') || !got.warn.includes('CLIENTLOG_IP_PER_10MIN="0.5" is not valid')) { fail++; console.error(`FAIL a fractional count: got l=${got.v.l} c=${got.v.c}, want 64 and 30 with warnings`); } }
+// the screenshot settings' old SNAP_* names (shared/shims.js) are still read, each said once with its new name; the new name wins when both are set
+{ const got = read({ SNAP_TIMEOUT_SEC: "60", SNAP_SWEEP_GRACE_SEC: "120", SNAP_SWEEP_EVERY_SEC: "30" }); rows++;
+  const said = ["TIMEOUT", "SWEEP_GRACE", "SWEEP_EVERY"].every((k) => got.warn.split(`[shim] SNAP_${k}_SEC is the old name of SCREENSHOT_${k}_SEC`).length === 2);
+  if (got.v.s !== 60_000 || got.v.g !== 120_000 || got.v.e !== 30_000 || !said) { fail++; console.error(`FAIL the old SNAP_* names: got s=${got.v.s} g=${got.v.g} e=${got.v.e}, want 60000 120000 30000, each named once: ${got.warn}`); } }
+{ const got = read({ SNAP_TIMEOUT_SEC: "60", SCREENSHOT_TIMEOUT_SEC: "20" }); rows++;
+  if (got.v.s !== 20_000 || got.warn.includes("[shim]")) { fail++; console.error(`FAIL both names set: got s=${got.v.s}, want 20000 and no shim line: ${got.warn}`); } }
 // the budget's own default is machine-derived (half the usable memory): finite, never negative
 if (!(Number.isFinite(budgetDefault) && budgetDefault >= 0)) { fail++; console.error(`FAIL OPT_MEM_BUDGET_MB default ${budgetDefault}`); }
 // …and its "usable" is the tightest memory.max on this process's own cgroup path: a systemd MemoryMax= is the unit's file, not the root's

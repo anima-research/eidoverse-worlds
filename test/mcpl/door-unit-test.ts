@@ -286,6 +286,13 @@ for (const [status, err] of [["ran", false], ["nothing", false], ["would-run", f
     ok(o?.isError && o.content?.[0]?.text === "worlds: server response is missing the worlds list", `worlds whose answer is ${what} says the list is missing (bot #392 27)`, o?.content?.[0]?.text);
   } }
 
+// worlds counts participants: an undeclared one is counted as no kind, never as human (PROTOCOL §6a, AGENTS.md Words)
+{ const list = { worlds: [{ name: "w", loaded: true, people: [{ id: "a" }, { id: "b", declares: "agent" }, { id: "c", declares: "ai" }], agents: ["b"] }] };
+  const srv = Bun.serve({ port: 0, fetch: () => Response.json(list) });
+  const o: any = await handleTool({ agent: { httpBase: `http://127.0.0.1:${srv.port}`, readHeaders: {}, world: "w" } } as any, "worlds", {});
+  srv.stop(true); const line = String(o?.content?.[0]?.text ?? "").split("\n").find((l) => l.startsWith("- w")) ?? "";
+  ok(/: 3 participants: a, b \(agent\), c \(ai\)/.test(line) && !/human/.test(line), "worlds counts 3 participants with each one's own word, and calls nobody human", line); }
+
 // a server that resets mid-body (headers sent, then the socket destroyed) is a read cut off, not a body that isn't
 // JSON or geometry: worlds and measure say the connection closed and that a retry may work
 { const { createServer } = await import("node:net");

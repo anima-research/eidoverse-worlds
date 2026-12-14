@@ -17,7 +17,8 @@ import { gzipOf, gzipsAt } from "./gzcache.ts";
 import { envNumber } from "./limits.ts";
 import { rankOf, TIER_NAMES } from "../shared/perfrank.js";
 import { wantsKtx2, KTX2_KEY } from "../shared/ktx2.js";
-import { normalizeSnapFrame } from "../shared/snapframe.js";
+import { normalizeShotFrame } from "../shared/shotframe.js";
+import { isRoute, markOldRoute } from "../shared/shims.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
 import { hnSessions, hnJti, sessionFromCookie, sessionIdOf, sessionOfRequest, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, HN_ISSUER_KEY, HN_ISS, HN_AUD, HN_LOGIN_URL, HN_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
 import { verifyToken } from "./aid1.ts";
@@ -513,18 +514,18 @@ const ROUTES: Route[] = [
     },
   },
   {
-    match: (u) => u.pathname === "/snap",
+    match: (u) => isRoute(u.pathname, "/screenshot"),
     handler: async ({ req, url, srv }) => {
       if (!mayRead(req)) return unauthorized();
-      // /snap is idle while it waits for the frame: its own timeout, a little past the broker's longest wait, capped at
-      // Bun's 255s idleTimeout ceiling (config.ts keeps SNAP_TIMEOUT_SEC under it).
+      // /screenshot is idle while it waits for the frame: its own timeout, a little past the broker's longest wait, capped at
+      // Bun's 255s idleTimeout ceiling (config.ts keeps SCREENSHOT_TIMEOUT_SEC under it).
       srv.timeout?.(req, Math.min(255, Math.ceil(screenshots.maxWaitMs / 1000) + 5));
       const w = worlds.get(url.searchParams.get("world") ?? "commons");
       const follow = url.searchParams.get("follow") ?? "";
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
       const q = url.searchParams;
       const at = (q.get("at") ?? "").slice(0, 200) || undefined;
-      const frame = normalizeSnapFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") });
+      const frame = normalizeShotFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") });
       const budget = Number(q.get("budget"));
       const callerBudget = Number.isFinite(budget) && budget >= 1_000 && budget <= 600_000 ? budget : undefined;
       const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal);
@@ -995,7 +996,8 @@ export function route(req: Request, srv: Srv): Response | Promise<Response> {
   for (const r of ROUTES) {
     if (!r.match(url, req)) continue;
     const out = r.handler({ req, url, srv });
-    return out instanceof Promise ? out.then(isolate) : isolate(out);
+    const done = (res: Response) => markOldRoute(url.pathname, isolate(res));
+    return out instanceof Promise ? out.then(done) : done(out);
   }
   return isolate(new Response("not found", { status: 404 }));
 }
