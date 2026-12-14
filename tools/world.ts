@@ -118,6 +118,20 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
       + `A guard used to let only the placer or an owner change an entity. That rule is gone (§7 Locks).`); }
 }
 
+type OracleSkipKind = "absent" | "duplicate" | "incomplete" | "physics-era";
+type OracleResult =
+  | { status: "absent"; kind: "absent" }
+  | { status: "skipped"; kind: OracleSkipKind; why: string }
+  | { status: "agreed"; entities: number; seats: number };
+/** Words (with no "WARNING: " prefix, matching ownerWarning) when snapshot-oracle skipped comparison unexpectedly, else null. */
+function oracleWarning(oracle: OracleResult | null | undefined): string | null {
+  if (!oracle || oracle.status !== "skipped" || oracle.kind === "absent" || oracle.kind === "duplicate" || oracle.kind === "physics-era") return null;
+  const hint = /snapshot\.(seq|bytes)/.test(oracle.why)
+    ? " (a live server's snapshot lags behind log.jsonl; stop the old server cleanly so snapshot.json reaches the log tail before rehearsing)"
+    : "";
+  return `snapshot.json NOT compared: ${oracle.why} — the snapshot oracle did NOT verify this translation${hint}`;
+}
+
 function translateInPlace(name: string, approval: Approval, approvedSource: { size: number; sha256: string }) {
   const D = path.join(WORLDS_DIR, name), log = path.join(D, "log.jsonl");
   if (!fs.existsSync(log)) die(`"${name}" holds no old log (${log}): there's nothing to translate here. Nothing was changed.`);
@@ -129,7 +143,7 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   const taken = [...Object.values(ORIGINAL), "world.jsonl", "world.mod.jsonl", MANIFEST].filter((f) => fs.existsSync(path.join(D, f)));
   if (taken.length) fail(`can't translate "${name}" in place: ${taken.join(", ")} already exist(s) in ${D}, where the translation would put its own.`);
   const before = fs.statSync(log);
-  let oracle: { status: "absent" } | { status: "skipped"; why: string } | { status: "agreed"; entities: number; seats: number } = { status: "absent" };
+  let oracle: OracleResult = { status: "absent", kind: "absent" };
   let oracleSaid = "no snapshot.json here, so nothing to compare with the old engine";
   if (fs.existsSync(path.join(D, "snapshot.json"))) {
     const o = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "import-v1", "snapshot-oracle.ts"), D], { env: { ...process.env, ORACLE_SUMMARY: "1", ORACLE_PROVENANCE: JSON.stringify(translatorProvenance()) } });
@@ -140,9 +154,13 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
     if (w.error || (!w.skipped && !w.agree)) fail(`the translation doesn't agree with the old engine's own snapshot.json (snapshot-oracle: ${w.error ?? `${w.unexplained} unexplained difference(s)`}):\n${out.split("\n").filter((l) => /DIFF|FAIL|missing|extra/.test(l)).slice(0, 30).join("\n")}`);
     if (w.skipped) {
       const why = escapedText(String(w.skipped));
-      oracle = { status: "skipped", why };
-      const hint = /snapshot\.(seq|bytes)/.test(why) ? " (a live server's snapshot lags behind log.jsonl; stop the old server cleanly so snapshot.json reaches the log tail before rehearsing)" : "";
-      oracleSaid = `WARNING: snapshot.json NOT compared: ${why} — the snapshot oracle did NOT verify this translation${hint}`;
+      const kind: OracleSkipKind = w.kind === "absent" || w.kind === "duplicate" || w.kind === "physics-era" ? w.kind : "incomplete";
+      oracle = { status: "skipped", kind, why };
+      oracleSaid = kind === "physics-era"
+        ? `snapshot.json NOT compared (physics-era, by design): ${why}`
+        : kind === "duplicate"
+          ? `snapshot.json NOT compared (duplicate): ${why}`
+          : `snapshot.json NOT compared: ${why}`;
     } else {
       oracle = { status: "agreed", entities: w.entities[1], seats: w.seats };
       oracleSaid = `snapshot.json agrees: the translation folds to the old engine's own state (${w.entities[1]} entities, ${w.seats} seat(s); snapshot-oracle)`;
@@ -169,7 +187,7 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   const present = fs.readdirSync(D);
   const provenance = JSON.parse(fs.readFileSync(path.join(T, "world.jsonl"), "utf8").split("\n")[0]).body?.provenance ?? null;
   fs.writeFileSync(path.join(T, MANIFEST), JSON.stringify({ v: 2, world: name, at: Date.now(), provenance, report: approval.report, approval, present, backup: backup!.dir,
-    source: r!.source, renamed: steps.slice(1).map(([a, b]) => [path.basename(a), path.basename(b)]), made: Object.fromEntries([...made, MANIFEST].map((f) => [f, f === MANIFEST ? null : sha(path.join(T, f))])),
+    source: r!.source, oracle, renamed: steps.slice(1).map(([a, b]) => [path.basename(a), path.basename(b)]), made: Object.fromEntries([...made, MANIFEST].map((f) => [f, f === MANIFEST ? null : sha(path.join(T, f))])),
     identities: r!.planned, eido: r!.addressed, guards: r!.stats.guardIds,
     note: "written by tools/world.ts translate (in place); read by `rollback <world>`, which puts the renamed files back, removes the made ones and forgets the identities. The content-address index (OPT_DIR/eido-index.json) is a cache of library bytes, not world state: a rollback leaves it." }, null, 1));
   for (const f of fs.readdirSync(T)) if (f !== "world.jsonl" && !TEMP_ONLY.has(f)) steps.push([path.join(T, f), path.join(D, f)]);
@@ -200,15 +218,16 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   fs.rmSync(T, { recursive: true, force: true });
   const after = fs.statSync(path.join(D, ORIGINAL.log));
   report(name, name, r!, `${MANIFEST}'s guards lists them all`);
-  console.log(oracleSaid);
+  const ow = oracleWarning(oracle);
+  if (ow) console.log(`WARNING: ${ow}`);
+  else console.log(oracleSaid);
   console.log(`in place: "${name}" keeps its name, so links to it keep working. The old log is kept beside it as ${ORIGINAL.log} — the same file, renamed, never written `
     + `(${after.size} bytes, mtime unchanged: ${before.mtimeMs === after.mtimeMs && before.size === after.size && before.ino === after.ino})`
     + `${fs.existsSync(path.join(D, ORIGINAL.snapshot)) ? `, and the old snapshot as ${ORIGINAL.snapshot}` : ""}; ${r!.poses} remembered place(s) carried over by identity`);
   console.log(`approval: report ${approval.report} ${approvalWords(approval)}, recorded in world.jsonl as the system's translation-approved act. `
     + `${MANIFEST} records what the swap did; \`${cli(`rollback ${name}`)}\` undoes it.`);
   console.log(`backup: ${backup!.dir} (${backup!.files} file(s), ${backup!.bytes} bytes, each verified against its SHA256SUMS before anything moved; nothing writes to it again, and rollback leaves it)`);
-  if (oracle.status === "skipped") console.log(`WARNING (exit summary): "${name}" translated WITHOUT snapshot-oracle comparison (${oracle.why})`);
-  if (rest.includes("--json")) console.log(`result-json ${JSON.stringify({ world: name, backup: backup!.dir, report: approval.report, people: r!.people, ownerWarning: ownerWarning(name, r!.people), oracle, ...(oracle.status === "skipped" ? { oracleWarning: oracleSaid } : {}), ...(r!.claimed ? { claimed: { name: r!.claimed.name, account: r!.claimed.account } } : {}), rollback: cli(`rollback ${name}`) })}`);
+  if (rest.includes("--json")) console.log(`result-json ${JSON.stringify({ world: name, backup: backup!.dir, report: approval.report, people: r!.people, ownerWarning: ownerWarning(name, r!.people), oracle, oracleWarning: ow, ...(r!.claimed ? { claimed: { name: r!.claimed.name, account: r!.claimed.account } } : {}), rollback: cli(`rollback ${name}`) })}`);
 }
 
 function rollback(name: string) {
@@ -276,7 +295,8 @@ function finishSwap(name: string, at: { D: string; temps: string[]; oldLog: bool
   const mv = (a: string, b: string) => { if (!fs.existsSync(a)) return; if (fs.existsSync(b)) { stuck.push(`${a} (${b} is already there)`); return; } fs.renameSync(a, b); did.push(`${path.relative(WORLDS_DIR, a).split(path.sep).join("/")} → ${path.relative(WORLDS_DIR, b).split(path.sep).join("/")}`); };
   mv(path.join(D, "log.jsonl"), path.join(D, ORIGINAL.log));
   const mfAt = [...(temps[0] ? [temps[0]] : []), D].map((d) => path.join(d, MANIFEST)).find((f) => fs.existsSync(f));
-  const renamed: [string, string][] = mfAt ? (() => { try { return JSON.parse(fs.readFileSync(mfAt, "utf8")).renamed ?? []; } catch { return []; } })() : [];
+  const manifest = mfAt ? (() => { try { return JSON.parse(fs.readFileSync(mfAt, "utf8")); } catch { return null; } })() : null;
+  const renamed: [string, string][] = manifest?.renamed ?? [];
   if (renamed.length) { for (const [a, b] of renamed) if (a !== "log.jsonl" && !fs.existsSync(path.join(D, b))) mv(path.join(D, a), path.join(D, b)); }
   else if (temps.length || at.oldLog) { mv(path.join(D, "snapshot.json"), path.join(D, ORIGINAL.snapshot));
     if (fs.existsSync(path.join(D, "poses.json")) && !fs.existsSync(path.join(D, ORIGINAL.poses)) && (!temps.length || fs.existsSync(path.join(temps[0], "poses.json")))) mv(path.join(D, "poses.json"), path.join(D, ORIGINAL.poses)); }
@@ -291,6 +311,7 @@ function finishSwap(name: string, at: { D: string; temps: string[]; oldLog: bool
     + `${ORIGINAL.log} (or log.jsonl) is the untouched original either way.`);
   console.log(`the in-place translation of "${name}" was interrupted after world.jsonl landed (the process stopped mid-swap); finished it now: ${did.join(", ") || "nothing left to move"}. `
     + `${ORIGINAL.log} is the untouched original log, renamed, never written. "${name}" is a translated world.`);
+  { const ow = oracleWarning(manifest?.oracle); if (ow) console.log(`WARNING: ${ow}`); }
 }
 
 if (cmd === "found") {

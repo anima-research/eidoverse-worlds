@@ -16,11 +16,12 @@ authorize translating any world.
 
 1. **Back up** `<dir>/<world>/` somewhere off the host. The tool makes a verified backup in `BACKUPS_DIR`, and it keeps
    the old log. Both are on this host, so a copy that you hold elsewhere is the real undo. No old-protocol server may
-   still be serving the world, because the translation refuses a log that changed since its dry run. When rehearsing on
-   a copy, take the copy from a **cleanly stopped** old server: a copy taken while the old server is still running has
-   a `snapshot.json` that lags behind `log.jsonl`, so the snapshot oracle skips the comparison (`WARNING: snapshot.json NOT compared`)
-   and can hide disagreements until the real cutover. A server on this
+   still be serving the world, because the translation refuses a log that changed since its dry run. A server on this
    protocol may run meanwhile. It doesn't serve the world until the world is translated.
+
+   When rehearsing on a copy, take the copy from a cleanly stopped old server: a live copy's `snapshot.json` lags behind
+   `log.jsonl`, so the snapshot oracle skips the comparison (`WARNING: snapshot.json NOT compared`) and can hide
+   disagreements until the real cutover.
 2. **Dry run** the translation with the command below. The dry run writes no world.
 
        WORLDS_DIR=<dir> bun tools/world.ts translate <world> --dry-run --no-founder-key

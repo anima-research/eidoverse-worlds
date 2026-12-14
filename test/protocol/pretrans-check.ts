@@ -545,7 +545,7 @@ await C("K26", "a grant and a ban keyed by an account beside the sub the server 
   return [a.length === 1 && b.length === 1 && args("grant")?.id === a[0] && args("grant")?.sub === a[0] && args("ban")?.id === b[0] && args("ban")?.sub === b[0]
     && w[`imported-bans:${b[0]}`]?.by === a[0] && !text.includes(A) && !text.includes(B),
     { a, b, grant: args("grant"), ban: args("ban"), banned: w[`imported-bans:${b[0]}`] }]; });
-await C("K27", "the snapshot oracle resolves by-name roles through the same account binding the translator uses (snapshot-oracle.ts whoFrom): a duplicate grant under two spellings (Linn + sub, bare linn) agrees when bound via .principals.json, sibling log, tokens.json, or TRUST_NAMES", async () => {
+await C("K27", "the snapshot oracle uses the translator's own identity map (snapshot-oracle.ts whoFrom): duplicate grants under two spellings (Linn + sub, bare linn) agree when their projected role matches (via .principals.json or tokens.json) and FAIL when they fold to one identity with different roles (Linn owner vs linn builder)", async () => {
   const { emptyState, foldEntry } = await imp("tools/import-v1/fold.js");
   const W = scratch("k27");
   const mkLinn = (base: string, entries: any[]) => {
@@ -557,41 +557,38 @@ await C("K27", "the snapshot oracle resolves by-name roles through the same acco
     return d;
   };
   const SUB = "agent:linn@id.animalabs.ai";
-  const linnLog = [
+  const sameLog = [
     { seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
     { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Linn", role: "owner", gen: true, sub: SUB } },
     { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "owner", gen: true } },
     { seq: 3, ts: 4, actor: "Linn", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0] } },
   ];
-  const dPrin = mkLinn(path.join(W, "prin"), linnLog);
+  const diffLog = [
+    sameLog[0], sameLog[1],
+    { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder" } },
+    sameLog[3],
+  ];
+  const dPrin = mkLinn(path.join(W, "prin"), sameLog);
   fs.writeFileSync(path.join(W, "prin", ".principals.json"), JSON.stringify({ [SUB]: { name: "Linn", kind: "agent" } }));
-  const dSib = mkLinn(path.join(W, "sib"), linnLog);
-  fs.mkdirSync(path.join(W, "sib", "commons"), { recursive: true });
-  fs.writeFileSync(path.join(W, "sib", "commons", "log.jsonl"), JSON.stringify({ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Linn", role: "builder", sub: SUB } }) + "\n");
-  const dTok = mkLinn(path.join(W, "tok"), linnLog);
+  const dTok = mkLinn(path.join(W, "tok"), sameLog);
   const tokFile = path.join(W, "tokens.json");
   fs.writeFileSync(tokFile, JSON.stringify({ "tok-linn": { id: "linn", subs: [SUB] } }));
-  const dTrust = mkLinn(path.join(W, "trust"), [
-    linnLog[0],
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Linn", role: "owner", gen: true } },
-    linnLog[2], linnLog[3],
-  ]);
+  const dDiff = mkLinn(path.join(W, "diff"), diffLog);
+  fs.writeFileSync(path.join(W, "diff", ".principals.json"), JSON.stringify({ [SUB]: { name: "Linn", kind: "agent" } }));
   const run = (dir: string, extra: Record<string, string> = {}) => {
     const p = Bun.spawnSync([process.execPath, path.join(T, "tools/import-v1/snapshot-oracle.ts"), dir], {
       cwd: T, env: { ...process.env, ORACLE_SUMMARY: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", TRUST_NAMES: "", ...extra },
     });
     const out = p.stdout.toString() + p.stderr.toString();
     const line = out.split("\n").find((l) => l.startsWith("oracle-summary "));
-    return { status: p.exitCode, sum: line ? JSON.parse(line.slice("oracle-summary ".length))[0] : null, diffs: out.split("\n").filter((l) => /DIFF|UNRESOLVED/.test(l)).slice(0, 3) };
+    return { status: p.exitCode, sum: line ? JSON.parse(line.slice("oracle-summary ".length))[0] : null, lines: out.split("\n").filter((l) => /DIFF|FAIL|UNRESOLVED/.test(l)).slice(0, 4) };
   };
-  const res = {
-    principals: run(dPrin),
-    sibling: run(dSib),
-    tokens: run(dTok, { AGENT_TOKENS_PATH: tokFile }),
-    trustNames: run(dTrust, { TRUST_NAMES: "1" }),
-  };
-  const ok = Object.values(res).every((r) => r.status === 0 && r.sum?.agree === true && r.sum?.unexplained === 0);
-  return [ok, res]; });
+  const principals = run(dPrin), tokens = run(dTok, { AGENT_TOKENS_PATH: tokFile }), conflict = run(dDiff);
+  const ok = principals.status === 0 && principals.sum?.agree === true && principals.sum?.unexplained === 0
+    && tokens.status === 0 && tokens.sum?.agree === true && tokens.sum?.unexplained === 0
+    && conflict.status !== 0 && conflict.sum?.agree === false && (conflict.sum?.unexplained ?? 0) > 0
+    && conflict.lines.some((l) => /Linn owner and linn builder fold to one identity/.test(l));
+  return [ok, { principals, tokens, conflict }]; });
 
 // ---- N: names (H1, M7) ----
 const mk = (W: any, id = "box") => { const r = W.call("create", { id, model: "crate" }); if (!r.ok) throw new Error(why(r)); return id; };

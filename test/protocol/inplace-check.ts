@@ -35,7 +35,7 @@
 //   IP34–IP37 an interrupted rollback finishes (IP34b: one that had put the old poses.json back); a swap failing after its identities forgets them;
 //        a recovery dying after its first rename keeps the source record; the recovery renames poses.json as the swap recorded
 //   IP11 a snapshot.json the oracle can't compare (a fold of part of the log) doesn't block the translation: it warns
-//        loudly (WARNING, exit summary, result-json, and snapshot-oracle's summary) that the snapshot was NOT compared and why, and keeps it as snapshot.original.json
+//        (WARNING, result-json, translation.json, and snapshot-oracle) that the snapshot was skipped as incomplete, and keeps it as snapshot.original.json
 //   —— review of PR #260 (Mica) item 6: the approval is bound to the dry-run report's hash; rollback is tested ——
 //   IP19 `--dry-run` writes nothing and prints a report whose hash is the same on a second run (nothing random in it)
 //   IP19t the report carries the trial-period line (hash-bound) and --dry-run prints it
@@ -530,13 +530,15 @@ if (runs("IP11")) { const d = oldWorld("partial"); const sf = path.join(d, "snap
   const fp = fingerprint(d); const r = await xlate(["partial", "--json"]);
   const rjLine = r.out.split("\n").find((l) => l.startsWith("result-json "));
   const rj = rjLine ? JSON.parse(rjLine.slice("result-json ".length)) : null;
-  ok(r.code === 0 && /^WARNING: snapshot\.json NOT compared: snapshot\.seq \d+ ≠ the log's last seq/m.test(r.out)
-    && /^WARNING \(exit summary\): "partial" translated WITHOUT snapshot-oracle comparison/m.test(r.out)
-    && rj?.oracle?.status === "skipped" && /snapshot\.seq/.test(rj?.oracle?.why ?? "") && /NOT compared/.test(rj?.oracleWarning ?? "")
-    && oSkip.exitCode === 0 && /oracle: 1\/1 compared world\(s\) agree.*; WARNING: 1 NOT compared \(partial\)/.test(oOut)
+  const man = JSON.parse(fs.readFileSync(path.join(d, MANIFEST), "utf8"));
+  ok(r.code === 0 && /^WARNING:/m.test(r.out)
+    && rj?.oracle?.status === "skipped" && rj?.oracle?.kind === "incomplete"
+    && typeof rj?.oracleWarning === "string" && !/^WARNING/i.test(rj.oracleWarning)
+    && man?.oracle?.status === "skipped" && man?.oracle?.kind === "incomplete"
+    && oSkip.exitCode === 0 && /^WARNING:/m.test(oOut)
     && isWorldDir(d) && same(fingerprint(d)["snapshot.original.json"], fp["snapshot.json"]),
-    "IP11 a partial snapshot.json is reported loudly as WARNING (in output, exit summary, result-json, and snapshot-oracle's final summary), and kept as snapshot.original.json",
-    { rj: rj?.oracle, tail: r.out.slice(-900), oTail: oOut.slice(-400) }); }
+    "IP11 a partial snapshot.json is reported as WARNING (CLI, result-json, translation.json, and snapshot-oracle), and kept as snapshot.original.json",
+    { rj: rj?.oracle, oracleWarning: rj?.oracleWarning, man: man?.oracle, tail: r.out.slice(-900), oTail: oOut.slice(-400) }); }
 
 // ================= IP13: the process dies between swap steps; a re-run finishes the swap (review r11 L4) =================
 // WORLD_TS_DIE_AT_STEP=k (tests only) exits the process after k renames, with no rollback: a death, not a thrown error

@@ -670,21 +670,36 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
   for (const a of st.assets ?? []) w[keyed("assets", typeof a === "string" ? a : a.path ?? JSON.stringify(a))] = typeof a === "string" ? {} : a;
   Object.assign(w, mainRights(st).world);
   const open = !ownedIn(st);
+  const roleSeen = col?.collisions ? new Map() : null;
   for (const [k, v] of Object.entries(st.roles ?? {})) {
+    let id, comp;
     if (k === "*") continue;
-    else { let r = toCan(unsub(v)); const id = person(k, v);
+    else { let r = toCan(unsub(v)); id = person(k, v);
       const deed = r && typeof r === "object" ? r.caption : null, host = deed && typeof deed === "object" && typeof deed.id === "string" && Object.hasOwn(st.entities ?? {}, deed.id) ? st.entities[deed.id] : null;
       const screen = host && (deed.born == null || host.born === deed.born) && r.until == null ? out[enc(deed.id)] : null;
       if (screen && (screen.captioners === undefined || Array.isArray(screen.captioners?.ids))) {
         const ids = screen.captioners?.ids ?? []; screen.captioners = { ids: ids.includes(id) ? ids : [...ids, id] };
         const { caption: _c, ...rest } = r; r = rest; }
       if (r?.role === "none" && !open) w[`imported-bans:${id}`] ??= { reason: "main's role none kept this person out", ...(Number.isSafeInteger(r.until) ? { until: r.until } : {}) };
+      comp = r && (r.role === "spectator" || r.role === "none") ? `imported-roles:${id}` : `roles:${id}`;
       if (r && (r.role === "spectator" || r.role === "none")) w[`imported-roles:${id}`] = r;
       else w[`roles:${id}`] = r && open && (r.role === undefined || r.role === "visitor" || r.role === "member") ? { ...r, role: "builder" } : r && (r.role === "visitor" || r.role === "member") ? { ...r, role: "basic" } : r; }
+    if (roleSeen) {
+      const val = withoutAccounts(w[comp]), prev = roleSeen.get(id);
+      if (prev && (prev.comp !== comp || canon(prev.val) !== canon(val))) col.collisions.push({ kind: "roles", id, first: { key: prev.key, comp: prev.comp, value: prev.val }, second: { key: k, comp, value: val } });
+      else if (!prev) roleSeen.set(id, { key: k, comp, val }); }
   }
   const unby = (v) => (!v || typeof v !== "object" || Array.isArray(v) || !isAccountName(v.by) ? v
     : who ? { ...v, by: who(v.by, {}) } : (({ by: _b, ...rest }) => rest)(v));
-  for (const [k, v] of Object.entries(st.bans ?? {})) w[`imported-bans:${person(k, v, true)}`] = unby(unsub(v));
+  const banSeen = col?.collisions ? new Map() : null;
+  for (const [k, v] of Object.entries(st.bans ?? {})) {
+    const id = person(k, v, true), val = unby(unsub(v));
+    if (banSeen) {
+      const clean = withoutAccounts(val), prev = banSeen.get(id);
+      if (prev && canon(prev.val) !== canon(clean)) col.collisions.push({ kind: "bans", id, first: { key: prev.key, value: prev.val }, second: { key: k, value: clean } });
+      else if (!prev) banSeen.set(id, { key: k, val: clean }); }
+    w[`imported-bans:${id}`] = val;
+  }
   for (const [k, v] of Object.entries(st.behaviors ?? {})) { const sub = isAccount(v?.authorSub) ? v.authorSub : undefined;
     w[keyed("imported-behavior", k)] = who && v && sub ? { ...v, author: who(sub, { sub }) }
       : who && v && typeof v.author === "string" && !SYSTEM.has(v.author) ? { ...v, author: who(v.author, {}) } : v; }
