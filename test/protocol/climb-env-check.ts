@@ -10,7 +10,7 @@ import "../harness/fixture-ids.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch, copyTree } from "../gate/common.ts";
-import { runMutants } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -43,12 +43,11 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the gradient's bottom isn't the horizon", "zone.js", "bottom: rgb(g.bottom) ? [...g.bottom] : [...g.horizon]", "bottom: rgb(g.bottom) ? [...g.bottom] : [0, 0, 0]", ["K10"]],
   ["CONTROL (no-op: must stay green)", "climb.js", "export const CLIMB = Object.freeze({ reach: 1.4, speed: 1.3 });", "export const  CLIMB = Object.freeze({ reach: 1.4, speed: 1.3 });", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/climb-env-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-if (argv.includes("--mutants")) await runMutants("climb-env-check", MUTANTS, { base: "shared", run: runSelf,
-  tree: () => { const d = scratch("kmut"); for (const sub of ["shared", "server"]) copyTree(path.join(ENGINE, sub), path.join(d, sub)); return d; } });
+if (argv.includes("--mutants")) await runMutants("climb-env-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("kmut", { dirs: ["shared", "server"] }),
+  run: selfRunner("test/protocol/climb-env-check.ts"),
+});
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const imp = async (p: string) => { try { return await import(TREE + p); } catch (e) { return { __missing: String(e?.message ?? e).slice(0, 160) }; } };

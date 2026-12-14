@@ -7,6 +7,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
 import { pause, tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 import { stubAudioContext, mkAudioTrack as mkTrack, mkAudioStream as mkStream } from "../harness/audio-mock.ts";
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 const lib = (f) => fileURLToPath(new URL(`../../client/lib/${f}`, import.meta.url));
@@ -212,8 +213,9 @@ check("E16 setLaneEnabled(false) runs: the synth lane's track is off, and on aga
 // Under a moderator's voice mute, the server drops the voice, so roomHears() is false. Captions are chat messages, and the
 // moderator's chat mute governs those, so stt.js asks with despiteModerator, which stays true.
 // The clock is held and moved by hand: no row here may depend on performance.now() advancing between two reads.
-{ const realPerf = performance.now; let clock = 1000; performance.now = () => clock;
-  synth2.audibleAt = () => clock + 1;   // the synth lane is sounding now (a frame newer than any boundary set now)
+{ let clock = 1000;
+  withFakeClock({ perf: () => clock }, () => {
+    synth2.audibleAt = () => clock + 1;   // the synth lane is sounding now (a frame newer than any boundary set now)
   const told = [], off = bus.on("audio:room-hears", (h) => told.push(h));
   const before = m.roomHears();
   m.roomHeardAt(); told.length = 0;   // a read looks too: the watch has seen the lane sounding, at 1000
@@ -241,7 +243,8 @@ check("E16 setLaneEnabled(false) runs: the synth lane's track is off, and on aga
   const stale = m.roomHeardAt({ despiteModerator: true });
   check("E16f a look long after the voice stopped stamps nothing: when the room last heard you stays the last look that saw it (1030)",
     stale === 1030, String(stale));
-  off(); delete synth2.audibleAt; performance.now = realPerf; }
+    off(); delete synth2.audibleAt;
+  }); }
 // a transport whose check throws: not heard, and told to the console once (laneCarried used to swallow it, so roomHears's
 // warning never saw it)
 { const warns = [], realWarn = console.warn;

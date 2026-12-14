@@ -16,16 +16,15 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE, readLF } from "../gate/common.ts";
+import { applyEdits, mutantTree } from "../gate/mutants.ts";
+import { META_BY_NAME } from "../gate/suites.ts";
 
 type Mutant = { id: string; what: string; file: string; find: string; repl: string; suite: string; rows: string[]; expect: number };
-// suite: the gate's name for it (test/gate/suites.ts) → the file to run, relative to the scratch root
-const SUITE_FILE: Record<string, string> = {
-  authority: "test/protocol/authority-check.ts", access: "test/protocol/access-check.ts", "reset-race": "test/protocol/reset-race-check.ts",
-  r10: "test/protocol/r10-check.ts", "dismount-height": "test/client/dismount-height-test.ts", inplace: "test/protocol/inplace-check.ts",
-  settle: "test/protocol/settle-check.ts", txn: "test/protocol/txn-check.ts", identity: "test/protocol/identity-check.ts",
-  kernel: "test/protocol/kernel-check.ts", "gov-reserved": "test/protocol/gov-reserved-check.ts",
-  "reach-order": "test/client/reach-order-test.ts", reachlive: "test/client/reachlive-test.ts",
+const suiteFile = (name: string) => {
+  const src = META_BY_NAME.get(name)?.source;
+  if (!src) throw new Error(`blockers-mutants: unknown suite "${name}"`);
+  return src;
 };
 const NO_ONLY = new Set(["reset-race", "dismount-height", "reach-order", "reachlive"]);   // their own counters, no --only: each whole suite runs (about a second)
 const BY_LABEL = new Set(["reach-order", "reachlive"]);   // they print no row ids: a row is named by its label, and CLEAN runs the whole suite
@@ -150,17 +149,6 @@ if (outside.length) { console.error(`[blockers-mutants] ${outside.join(", ")} no
 if (!todo.length) { console.error("[blockers-mutants] nothing selected"); process.exit(2); }
 if (argv.includes("--list")) { console.log(todo.map((m) => m.id).join("\n")); process.exit(0); }
 
-/** A scratch copy of the tree: what the suites read (code and text), node_modules linked. client/ is linked except lib/ (copied: B7 edits it). */
-function copyTree(tag: string) {
-  const d = scratch(tag);
-  for (const k of ["server", "shared", "mcpl", "tools", "test", "spec", "docs", "defs"]) fs.cpSync(path.join(ENGINE, k), path.join(d, k), { recursive: true, filter: (s) => !s.includes(`${path.sep}node_modules`) });
-  fs.mkdirSync(path.join(d, "client"), { recursive: true });
-  for (const k of fs.readdirSync(path.join(ENGINE, "client"))) if (k !== "lib") linkInto(path.join(ENGINE, "client", k), path.join(d, "client", k));
-  fs.cpSync(path.join(ENGINE, "client", "lib"), path.join(d, "client", "lib"), { recursive: true });
-  for (const f of ["package.json", "AGENTS.md", "README.md", "bun.lock"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(path.join(ENGINE, "node_modules"), path.join(d, "node_modules"));
-  return d;
-}
 // the red rows of a run, colours stripped first: their ids (`FAIL <id> …` from suite.ts and reset-race-check, `✗ <id> …` from
 // dismount-height-test, which paints it), or for a BY_LABEL suite their labels (the line without its mark and without the
 // detail after " — ", where suite.ts and reachlive print it)
@@ -174,31 +162,38 @@ console.log(`[blockers-mutants]${group ? ` group ${group}:` : ""} ${todo.length}
 const clean = new Map<string, boolean>();   // CLEAN by suite + rows: run once per row set, in the first copy that needs it
 for (const m of todo) {
   const t0 = performance.now();
-  const src = readLF(path.join(ENGINE, m.file));   // read only: the count is taken here, the write goes to the copy below
-  if (src.split(m.find).length !== 2) { bad++; console.log(`FAIL ${m.id} '${m.what}': its find text occurs ${src.split(m.find).length - 1}× in ${m.file} (must be exactly once: the fix moved?)`); table.push(`| ${m.id} | ${m.file} | (find text not found once) | ${m.suite} | FAIL |`); continue; }
-  const d = copyTree(`bm-${m.id.toLowerCase()}`);
-  const run = (scr: string) => { fs.mkdirSync(path.join(d, scr), { recursive: true });
-    return Bun.spawnSync(["bun", path.join(d, SUITE_FILE[m.suite]), ...onlyOf(m.suite, m.rows)], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", PROTOCOL_SCRATCH: path.join(d, scr) }, timeout: Math.max(180, m.expect * 6) * 1000 }); };
-  // CLEAN: as this mutant runs (its rows alone), before the mutation, the rows pass: a red row below is the mutant's, never a
-  // skipped block's setup. A mutant whose CLEAN failed is WRONG, whatever its own run shows
-  const key = BY_LABEL.has(m.suite) ? m.suite : `${m.suite} ${m.rows.join(",")}`;
-  if ((onlyOf(m.suite, m.rows).length || BY_LABEL.has(m.suite)) && !clean.has(key)) {
-    const c = run(".scratch-clean"), cout = c.stdout.toString() + c.stderr.toString(), cred = redOf(m.suite, cout), green = c.exitCode === 0 && !cred.length;
-    clean.set(key, green);
-    console.log(`${green ? "ok  " : "FAIL"} CLEAN ${m.suite}${BY_LABEL.has(m.suite) ? " (whole suite)" : ` --only ${m.rows.join(",")}`}: exit ${c.exitCode}, red ${cred.join("; ") || "(none)"} (want green: the rows' setup is all there)`);
-    if (!green) console.log(cout.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n")); }
-  const f = path.join(d, m.file); fs.writeFileSync(f, readLF(f).replace(m.find, m.repl));
-  const r = run(".scratch");
-  const out = r.stdout.toString() + r.stderr.toString(); const red = redOf(m.suite, out);
-  const cleanOk = clean.get(key) !== false;
-  const hit = (x: string) => (BY_LABEL.has(m.suite) ? red.some((l) => l.includes(x)) : red.includes(x));   // a BY_LABEL row: some red label carries it
-  const good = cleanOk && (m.rows.length ? r.exitCode !== 0 && m.rows.every(hit) : r.exitCode === 0 && !red.length);
-  if (!good) bad++;
-  const s = ((performance.now() - t0) / 1000).toFixed(1);
-  console.log(`${good ? "ok  " : "FAIL"} ${m.id} '${m.what}' → ${m.suite}: exit ${r.exitCode}, red ${red.join("; ") || "(none)"} (want ${m.rows.join("; ") || "green"})${cleanOk ? "" : ", but its CLEAN was red"} ${s}s`);
-  if (!good) console.log(out.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n"));   // the suite's tail, so a wrong mutant says why
-  table.push(`| ${m.id} | ${m.file} — ${m.what} | ${m.suite} | ${m.rows.join(", ") || "(control)"} | ${good ? (m.rows.length ? `red: ${m.rows.filter(hit).join(", ")}` : "green") : `WRONG (${cleanOk ? "" : "CLEAN red; "}exit ${r.exitCode}, red ${red.join("; ") || "none"})`} |`);
-  fs.rmSync(d, { recursive: true, force: true });
+  const count = readLF(path.join(ENGINE, m.file)).split(m.find).length - 1;
+  if (count !== 1) { bad++; console.log(`FAIL ${m.id} '${m.what}': its find text occurs ${count}× in ${m.file} (must be exactly once: the fix moved?)`); table.push(`| ${m.id} | ${m.file} | (find text not found once) | ${m.suite} | FAIL |`); continue; }
+  const d = mutantTree(`bm-${m.id.toLowerCase()}`, {
+    dirs: ["server", "shared", "tools", "test", "spec", "docs", "defs"],
+    mcpl: true, clientLib: true, linkNodeModules: true,
+    files: ["package.json", "AGENTS.md", "README.md", "bun.lock"],
+  });
+  try {
+    const run = (scr: string) => { fs.mkdirSync(path.join(d, scr), { recursive: true });
+      return Bun.spawnSync(["bun", path.join(d, suiteFile(m.suite)), ...onlyOf(m.suite, m.rows)], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", PROTOCOL_SCRATCH: path.join(d, scr) }, timeout: Math.max(180, m.expect * 6) * 1000 }); };
+    // CLEAN: as this mutant runs (its rows alone), before the mutation, the rows pass: a red row below is the mutant's, never a
+    // skipped block's setup. A mutant whose CLEAN failed is WRONG, whatever its own run shows
+    const key = BY_LABEL.has(m.suite) ? m.suite : `${m.suite} ${m.rows.join(",")}`;
+    if ((onlyOf(m.suite, m.rows).length || BY_LABEL.has(m.suite)) && !clean.has(key)) {
+      const c = run(".scratch-clean"), cout = c.stdout.toString() + c.stderr.toString(), cred = redOf(m.suite, cout), green = c.exitCode === 0 && !cred.length;
+      clean.set(key, green);
+      console.log(`${green ? "ok  " : "FAIL"} CLEAN ${m.suite}${BY_LABEL.has(m.suite) ? " (whole suite)" : ` --only ${m.rows.join(",")}`}: exit ${c.exitCode}, red ${cred.join("; ") || "(none)"} (want green: the rows' setup is all there)`);
+      if (!green) console.log(cout.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n")); }
+    applyEdits(d, [[m.file, m.find, m.repl]]);
+    const r = run(".scratch");
+    const out = r.stdout.toString() + r.stderr.toString(); const red = redOf(m.suite, out);
+    const cleanOk = clean.get(key) !== false;
+    const hit = (x: string) => (BY_LABEL.has(m.suite) ? red.some((l) => l.includes(x)) : red.includes(x));   // a BY_LABEL row: some red label carries it
+    const good = cleanOk && (m.rows.length ? r.exitCode !== 0 && m.rows.every(hit) : r.exitCode === 0 && !red.length);
+    if (!good) bad++;
+    const s = ((performance.now() - t0) / 1000).toFixed(1);
+    console.log(`${good ? "ok  " : "FAIL"} ${m.id} '${m.what}' → ${m.suite}: exit ${r.exitCode}, red ${red.join("; ") || "(none)"} (want ${m.rows.join("; ") || "green"})${cleanOk ? "" : ", but its CLEAN was red"} ${s}s`);
+    if (!good) console.log(out.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n"));   // the suite's tail, so a wrong mutant says why
+    table.push(`| ${m.id} | ${m.file} — ${m.what} | ${m.suite} | ${m.rows.join(", ") || "(control)"} | ${good ? (m.rows.length ? `red: ${m.rows.filter(hit).join(", ")}` : "green") : `WRONG (${cleanOk ? "" : "CLEAN red; "}exit ${r.exitCode}, red ${red.join("; ") || "none"})`} |`);
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
 }
 if (!only) {   // --only refuses an id with no row (B3 ran nothing and exited 0)
   const r = Bun.spawnSync(["bun", import.meta.path, "--only", "B3"], { env: process.env }); const out = r.stdout.toString() + r.stderr.toString();

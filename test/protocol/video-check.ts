@@ -14,7 +14,8 @@
 import "../harness/fixture-ids.ts";
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, archiveTo, linkInto } from "../gate/common.ts";
+import { ENGINE, scratch, archiveTo, linkInto } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { pin } from "../gate/clock.ts";
 import { pause, until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
@@ -76,31 +77,11 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["an unreachable appliance is never guessed", "server/videosources.ts", "} catch { /* unreachable: leave it to go stale (unknown), never guess */ }", "} catch { noteSourceState(s.id, { state: \"offline\", at: Date.now() }); }", ["B2"]],
   ["a viewer is told the state's age, never a timestamp", "server/videosources.ts", "ageMs: Math.max(0, now - o.at) }", "ageMs: o.at }", ["B7"]],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/video-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-function tree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "defs", "client/lib"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));
-  for (const f of ["package.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
-if (argv.includes("--mutants")) {
-  let bad = 0;
-  for (const [name, file, find, repl, want] of MUTANTS) {
-    const d = tree("vmut"); const f = path.join(d, file); const src = fs.readFileSync(f, "utf8");
-    if (src.split(find).length !== 2) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the gate moved?)`); continue; }
-    fs.writeFileSync(f, src.replace(find, repl));
-    const r = await runSelf(d, want);
-    const red = [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = r.code !== 0 && want.every((c) => red.includes(c));
-    if (!good) { bad++; console.log(r.out.split("\n").slice(-10).join("\n")); }
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → red: ${red.join(",") || "(none)"} (want ${want.join(",")})`);
-  }
-  console.log(`[video-check --mutants] ${MUTANTS.length} mutations run, ${bad} wrong (each must turn its cases red)`); process.exit(bad ? 1 : 0);
-}
+const runSelf = selfRunner("test/protocol/video-check.ts");
+if (argv.includes("--mutants")) await runMutants("video-check", MUTANTS, {
+  tree: () => mutantTree("vmut", { dirs: ["shared", "server", "tools", "defs", "client/lib"], files: ["package.json", "bunfig.toml"], linkNodeModules: true }),
+  run: runSelf,
+});
 if (argv.includes("--control")) {
   // The base's tree by archiveTo (its paths go to sh as arguments, never pasted into the script) and the engine's
   // node_modules. This file runs from the engine and reads only shared/ and server/ through --tree, so the tree needs no copy of it.

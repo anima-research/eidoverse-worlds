@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
 import { ENGINE, scratch, copyTree, linkInto, readLF } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
@@ -68,37 +69,11 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["sockbody reads seat", "shared/sockbody.js", "typeof u.socket === 'string' && u.socket === mount.to", "typeof u.seat === 'string' && u.seat === mount.to", ["O4"]],
   ["CONTROL (no-op: must stay green)", "server/server.ts", "import { requestHandler, actorOf as actorIdOf,", "import { requestHandler,  actorOf as actorIdOf,", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/parity-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-// a mutant tree: shared/, server/, spec/, docs/ and mcpl/ (without node_modules) copied; client/ linked back except lib/,
-// whose files are copied; everything else linked back to the checkout
-function mutantTree(tag: string) { const d = scratch(tag);
-  for (const k of ["shared", "server", "spec", "docs"]) copyTree(path.join(ENGINE, k), path.join(d, k));
-  fs.cpSync(path.join(ENGINE, "mcpl"), path.join(d, "mcpl"), { recursive: true, filter: (src) => !src.includes(`${path.sep}node_modules`) });
-  try { linkInto(path.join(ENGINE, "mcpl", "node_modules"), path.join(d, "mcpl", "node_modules")); } catch { /* none */ }
-  fs.mkdirSync(path.join(d, "client"), { recursive: true });
-  for (const k of fs.readdirSync(path.join(ENGINE, "client"))) if (k !== "lib") linkInto(path.join(ENGINE, "client", k), path.join(d, "client", k));
-  fs.cpSync(path.join(ENGINE, "client", "lib"), path.join(d, "client", "lib"), { recursive: true });
-  for (const k of fs.readdirSync(ENGINE)) if (![".git", "worlds", "store"].includes(k) && !fs.existsSync(path.join(d, k))) try { linkInto(path.join(ENGINE, k), path.join(d, k)); } catch { /* best effort */ }
-  return d; }
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0;
-  for (const [name, file, find, repl, cases] of MUTANTS) {
-    ran++; const d = mutantTree("paritymut"); const f = path.join(d, file); const src = readLF(f);
-    if (src.split(find).length !== 2) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the fix moved?)`); continue; }
-    fs.writeFileSync(f, src.replace(find, () => repl));
-    const r = await runSelf(d, cases.length ? cases : null);
-    const redIds = [...r.out.matchAll(/^\s*FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? r.code !== 0 && cases.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
-  }
-  console.log(`[parity-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its rows red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+const runSelf = selfRunner("test/protocol/parity-check.ts");
+if (argv.includes("--mutants")) await runMutants("parity-check", MUTANTS, {
+  tree: () => mutantTree("paritymut", { dirs: ["shared", "server", "spec", "docs"], mcpl: true, clientLib: true, linkRest: true, skipRest: ["worlds", "store"] }),
+  run: runSelf,
+});
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const ONLY = opt("only")?.split(",") ?? null;

@@ -6,6 +6,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
 import { until } from '../gate/wait.ts';
 import { installSkewClock, stubAudioContext } from '../harness/audio-mock.ts';
+import { withFakeClock } from '../harness/fake-clock.ts';
 import { suite } from '../gate/suite.ts';
 
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
@@ -178,9 +179,8 @@ const posted = (s) => said.some((x) => x.includes(s));
     posted('quick first') && posted('quick second'));
 
   { await speak();
-    const held = performance.now(), savedNow = performance.now; performance.now = () => held;
     let unheardPosted = false;
-    try {
+    withFakeClock({ perf: true }, () => {
       ms.roomHeardAt();
       carried = false; ms.roomHeardAt();
       rec.stop();
@@ -189,9 +189,7 @@ const posted = (s) => said.some((x) => x.includes(s));
       carried = true; ms.roomHeardAt();
       rec.stop();
       rec.final('same millisecond, heard now');
-    } finally {
-      performance.now = savedNow;
-    }
+    });
     t('a session starting in the same millisecond the room stopped hearing you: its unheard final is NOT posted', !unheardPosted);
     t('...and a session starting in the millisecond the room hears you: its final posts', posted('same millisecond, heard now'));
     await hush(); }

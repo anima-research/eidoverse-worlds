@@ -11,7 +11,7 @@ import "../harness/fixture-ids.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch, copyTree, archiveTo, linkInto } from "../gate/common.ts";
-import { runMutants } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -39,18 +39,12 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a guest's tables go when they leave", "protocol/authority/bodyverbs.js", "if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);", "", ["F15"]],
   ["CONTROL (no-op: must stay green)", "blast.js", "export function falloff(at, p, radius, power) {", "export function  falloff(at, p, radius, power) {", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/force-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server"]) copyTree(path.join(ENGINE, sub), path.join(d, sub));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
-if (argv.includes("--mutants")) await runMutants("force-check", MUTANTS, { base: "shared", tree: () => mutantTree("fmut"), run: runSelf });
+const runSelf = selfRunner("test/protocol/force-check.ts");
+if (argv.includes("--mutants")) await runMutants("force-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("fmut", { dirs: ["shared", "server"], linkNodeModules: true }),
+  run: runSelf,
+});
 if (argv.includes("--control")) {
   const d = scratch("fctl"); const r0 = archiveTo(ENGINE, BASE, ["shared", "server"], d);
   if (r0.exitCode !== 0) { console.log(`FAIL can't extract ${BASE}: ${r0.stderr}`); process.exit(1); }

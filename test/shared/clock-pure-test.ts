@@ -6,16 +6,14 @@ import { inspectHarness } from "../harness/inspectharness.ts";
 import { latestRead } from "../../client/lib/edit/latestread.js";
 import { backoff } from "../../client/lib/edit/backoff.js";
 import { suite } from "../gate/suite.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 
 const S = suite("clock-pure", { cap: Infinity });
 const { check, done } = S;
 
 // ---- 1. sclock (client/lib/serverclock.js slew, step retirement, floor doubt) ----
-{
-  const realPerfNow = performance.now.bind(performance);
-  let vt = realPerfNow();
-  performance.now = () => vt;
-  const advance = (ms: number) => { vt += ms; };
+await withFakeClock({ perf: true }, async (clk) => {
+  const advance = (ms: number) => clk.advance(ms);
   let resetDoubt: (() => void) | null = null;
   try {
     const { noteRoundTrip, serverNow, localNow, clockDebug, noteServerFloor, onClockDoubt } = await import("../../client/lib/serverclock.js");
@@ -53,9 +51,8 @@ const { check, done } = S;
     check("C9 …once, not per entry (one ask a second)", asks === 1, { asks });
   } finally {
     resetDoubt?.();
-    performance.now = realPerfNow;
   }
-}
+});
 
 // ---- 2. server-clock-readers (worldLive().now reads authority clock, not wall clock) ----
 {
@@ -63,15 +60,12 @@ const { check, done } = S;
   const { worldLive } = await import("../../client/lib/edit/inspect.js");
   const { serverNow, noteRoundTrip, localNow } = await import("../../client/lib/serverclock.js");
   const t = localNow(); noteRoundTrip(t, t + 5, t + 10);
-  const realNow = Date.now, SKEW = 2 * 3600e3;
-  Date.now = () => realNow() + SKEW;
-  try {
+  const SKEW = 2 * 3600e3;
+  withFakeClock({ date: (real) => real() + SKEW }, () => {
     check("the setup: the wall clock reads two hours off the authority's", Math.abs(Date.now() - serverNow() - SKEW) < 1000, `${Date.now() - serverNow()}`);
     const now = worldLive().now;
     check("the world panel's now (sky preset, forecast cursor) is the authority's", Math.abs(now - serverNow()) < 1000, `off by ${Math.round((now - serverNow()) / 1000)} s`);
-  } finally {
-    Date.now = realNow;
-  }
+  });
 }
 
 // ---- 3. latestread & backoff (client/lib/edit/latestread.js + backoff.js) ----

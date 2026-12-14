@@ -32,6 +32,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch, copyTree, archiveTo, linkInto, readLF } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 
 import { CAPACITY, CAPACITY_CEILING } from "../../shared/protocol/authority.js";
 import { COMPONENTS } from "../../shared/protocol/componentspec.js";
@@ -356,10 +357,10 @@ const cases: Case[] = [
         request: async () => { const r = { ok: true }; RM.authorityTime.set(r, 1000 * RM.METER_SCALE); return r; } } }; me.world = w;
       const ask = () => new Promise<any>((res) => RW.REQUEST_MESSAGES.request({ c: me, ws: { send: (d: string) => res(JSON.parse(d)) }, expel: () => {}, sweep: () => {} },
         { type: "request", id: 1, verb: "set", args: { id: "@world", component: "note", value: 1 } }));
-      const got: string[] = [], why: string[] = [], realNow = Date.now, t0 = realNow();
-      Date.now = () => t0;
-      try { for (let i = 0; i < 4; i++) { const r = await ask(); got.push(r.reply?.refused?.code ?? (r.ok ? "ok" : "no")); why.push(r.reply?.refused?.reason ?? ""); } }
-      finally { Date.now = realNow; }
+      const got: string[] = [], why: string[] = [];
+      await withFakeClock({ date: true }, async () => {
+        for (let i = 0; i < 4; i++) { const r = await ask(); got.push(r.reply?.refused?.code ?? (r.ok ? "ok" : "no")); why.push(r.reply?.refused?.reason ?? ""); }
+      });
       return { got, why: why[3], scale: RM.METER_SCALE, cap: 3000 * RM.METER_SCALE }; },
     good: (o) => o.scale === 1 && o.cap === 3000 && o.got?.join() === "ok,ok,ok,rate" && (o.why ?? "").includes(`took ${o.cap} ms of the server's time in 10 s (at most ${o.cap};`) },
   { id: "Q5", what: "settling orphaned holds at load is bounded: 400 holders left by a crash end quickly, the first ≤16 settled, the rest said to wait (counts and time only; how each is put down is grab-check's)", run(s) { cast(s);

@@ -26,6 +26,14 @@ export function stubResolve(build: PluginBuilder, filter: RegExp, resolve: Resol
   });
 }
 
+let modSeq = 0;
+/** Stub matching import(s) with inline JS source (tracked by verifyStubs; one virtual path per target basename). */
+export function stubModule(build: PluginBuilder, filter: RegExp, contents: string, o: { optional?: string } = {}): void {
+  const ns = `stub-mod-${++modSeq}`;
+  stubResolve(build, filter, (a) => ({ path: path.basename(a.path.replace(/[?#].*$/, "")), namespace: ns }), o);
+  build.onLoad({ filter: /.*/, namespace: ns }, () => ({ contents, loader: "js" }));
+}
+
 // STUB_TRACE=<file>: append one line per application, `where <tab> importer <tab> specifier`, so a run before and after a
 // module move can be diffed: which importer, by basename, still gets which stub
 const TRACE = process.env.STUB_TRACE;

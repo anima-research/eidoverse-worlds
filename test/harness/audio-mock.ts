@@ -1,30 +1,26 @@
 // Shared Happy-DOM audio test stubs: a skewed performance.now/Date.now clock and a controllable Web Audio AudioContext.
 // Keep mock.module(...) bindings explicit at each test's top level so Bun resolver registration stays deterministic.
+import { fakeClock } from "./fake-clock.ts";
 
 /** Install a controllable clock that advances via `advance(ms)` / `skew`.
  *  - Default (`frozenBack: 0`): live `performance.now() + skew` (optional `syncDate` also offsets `Date.now()`).
  *  - With `frozenBack > 0`: clocks start `frozenBack` ms behind real time and advance only when `skew` advances,
  *    so restoring the real clocks leaves no timestamps in the future. */
 export function installSkewClock({ frozenBack = 0, syncDate = false }: { frozenBack?: number; syncDate?: boolean } = {}) {
-  const realPerf = performance.now.bind(performance);
-  const realDate = Date.now;
-  const perfBase = frozenBack ? realPerf() - frozenBack : 0;
-  const dateBase = frozenBack ? realDate() - frozenBack : 0;
+  const perfBase = frozenBack ? performance.now() - frozenBack : 0;
+  const dateBase = frozenBack ? Date.now() - frozenBack : 0;
   let skew = 0;
-  const perfNow = () => (frozenBack ? perfBase : realPerf()) + skew;
-  const dateNow = () => (frozenBack ? dateBase : realDate()) + skew;
-  performance.now = perfNow;
-  if (syncDate) Date.now = dateNow;
+  const clock = fakeClock({
+    perf: (real) => (frozenBack ? perfBase : real()) + skew,
+    ...(syncDate ? { date: (real) => (frozenBack ? dateBase : real()) + skew } : {}),
+  });
   return {
     get skew() { return skew; },
     set skew(v: number) { skew = v; },
     advance(ms: number) { skew += ms; },
-    perfNow,
-    dateNow,
-    restore() {
-      performance.now = realPerf;
-      if (syncDate) Date.now = realDate;
-    },
+    perfNow: clock.perf,
+    dateNow: clock.date,
+    restore: clock.restore,
   };
 }
 

@@ -48,6 +48,7 @@ import { join } from "node:path";
 import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const S = suite("server-clock");
@@ -419,11 +420,7 @@ console.log("\n— the browser takes the clock as its server clock —\n");
   // From here on an estimate is read that way, as serverNow() or rawNow()
   // less that instant: exact to the 2^-12 ms a double keeps near 1.8e12 ms.
   // NaN for a reader that has no such function.
-  const heldStill = <T>(fn: (p: number) => T): T => {
-    const real = performance.now, p = real.call(performance);
-    performance.now = () => p;
-    try { return fn(p); } finally { performance.now = real; }
-  };
+  const heldStill = <T>(fn: (p: number) => T): T => withFakeClock({ perf: true }, (c) => fn(c.perf()));
   const estimateAt = (read: (() => number) | undefined) =>
     typeof read === "function" ? heldStill((p) => read() - (performance.timeOrigin + p)) : NaN;
   const held = estimateAt(() => { const a = performance.now(), b = performance.now(); return a === b ? performance.timeOrigin + a : NaN; });
@@ -477,7 +474,7 @@ console.log("\n— the browser takes the clock as its server clock —\n");
     // updateRemotes draws a remote body at serverNow() less its interpolation delay: 110 ms while its samples arrive on
     // time. Two samples, each stamped as it arrives (no lateness), half a second apart on a held clock: the body is drawn
     // 110 ms behind the newer one, at x = 10 * 390/500 = 7.8 (10 with no buffer).
-    const heldAt = <T>(p: number, fn: () => T): T => { const real = performance.now; performance.now = () => p; try { return fn(); } finally { performance.now = real; } };
+    const heldAt = <T>(p: number, fn: () => T): T => withFakeClock(p, () => fn());
     const drawn = await remotesMod.ensureRemote("drawn", null);
     drawn.avatar = { root: new stubs.THREE.Object3D(), pitch: 0,
       update() {}, setLimp() {}, setClip() {}, setPose() {}, clearPose() {}, playOnce() {} };
