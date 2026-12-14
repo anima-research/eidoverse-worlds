@@ -9,7 +9,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { freePort } from "../harness/harness.ts";
+import { freePort, startDoor } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, pause } from "../gate/wait.ts";
 import { generateKeyPairSync, createPublicKey, sign as cryptoSign } from "node:crypto";
@@ -47,12 +47,12 @@ const stub = Bun.serve({ port: freePort(9700), hostname: "127.0.0.1", async fetc
 const releaseAll = () => { hold = false; const open = waiting.every((h) => !h.req.signal.aborted); waiting.splice(0).forEach((h) => h.release()); return open; };
 // the door's probe timeout, far past any hold here: the held answer is the one admit() acts on, never the timeout fallback
 const PROBE_MS = 60_000;
-const MPORT = freePort(9800), NONCE = `ar${process.pid}`;
-const door = Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  env: { ...process.env, MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${stub.port}/ws`, MCPL_TOKENS: tokensPath,
-    MCPL_STATE: join(root, "state.json"), MCPL_INSTANCE_NONCE: NONCE, MCPL_ACCESS_PROBE_MS: String(PROBE_MS), HN_ISSUER_KEY: ISSUER_ID, HN_ISS: "id.test", HN_AUD: "eidoverse" },
-  stdout: "ignore", stderr: "ignore",
-});
+const startedDoor = await startDoor({
+  ...process.env, WORLD_URL: `ws://127.0.0.1:${stub.port}/ws`, MCPL_TOKENS: tokensPath,
+  MCPL_STATE: join(root, "state.json"), MCPL_INSTANCE_NONCE: `ar${process.pid}`, MCPL_ACCESS_PROBE_MS: String(PROBE_MS),
+  HN_ISSUER_KEY: ISSUER_ID, HN_ISS: "id.test", HN_AUD: "eidoverse",
+}, root, { from: 9800, tag: "door" });
+const MPORT = startedDoor.port, NONCE = startedDoor.nonce, door = startedDoor.proc;
 
 type Dial = { ws: WebSocket; answer: Promise<{ ok: boolean; err: string }>; closed: boolean };
 /** Dial and send initialize (never `initialized`: an admitted session then waits in its handshake, with no body to join). */

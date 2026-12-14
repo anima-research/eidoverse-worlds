@@ -7,11 +7,11 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, freePort, scratchState, startDoor } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 
-const WPORT = freePort(8957), MPORT = freePort(WPORT + 1);
+const WPORT = freePort(8957);
 // MISSES is overridable so the suite can prove this test has teeth: run it
 // with KEEPALIVE_MISSES=1 (the old single-miss behaviour) and the
 // survive-a-miss assertion must FAIL.
@@ -31,14 +31,11 @@ const world = Bun.spawn([process.execPath, "server/server.ts"], {
   env: { ...process.env, ...scratchState(), PORT: String(WPORT), WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath },   // the world honours the same enrolments the MCPL door does
   stdout: "ignore", stderr: "ignore",
 });
-const mcpl = Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  env: {
-    ...process.env, MCPL_PORT: String(MPORT),
-    WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
-    MCPL_PING_SEC: String(PING_SEC), MCPL_PING_MISSES: String(MISSES), MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
-  },
-  stdout: "ignore", stderr: "ignore",
-});
+const startedDoor = await startDoor({
+  ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
+  MCPL_PING_SEC: String(PING_SEC), MCPL_PING_MISSES: String(MISSES), MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
+}, worldsDir, { from: WPORT + 1, tag: "door" });
+const MPORT = startedDoor.port, mcpl = startedDoor.proc;
 
 /** Minimal masked client text frame (payloads here are well under 64KiB). */
 function textFrame(s: string): Buffer {

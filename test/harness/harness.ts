@@ -61,6 +61,43 @@ export async function startServer(env: Record<string, string | undefined>, logDi
   }
 }
 
+/** Starts a scratch `bun [args] mcpl/net-server.ts` (from `cwd`, default this checkout) on a free port. The env given is
+ *  the whole environment; MCPL_PORT, MCPL_INSTANCE_NONCE (unless provided), and MCPL_STATE (unless provided) are added.
+ *  Logs go to `<logDir>/<tag or door-<port>>.log(.err)`. Resolves once `/healthz` answers `ok <nonce>`. If another
+ *  listener holds the port before this child binds it, the child is stopped and a fresh port is tried, at most twice. */
+export async function startDoor(
+  env: Record<string, string | undefined>,
+  logDir: string,
+  opts: { from?: number; ms?: number; cwd?: string; args?: string[]; tag?: string } = {},
+) {
+  for (let attempt = 1; ; attempt++) {
+    const port = freePort(opts.from ?? 9800);
+    const stem = opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `door-${port}`;
+    const log = join(logDir, `${stem}.log`);
+    const nonce = env.MCPL_INSTANCE_NONCE || crypto.randomUUID();
+    const state = env.MCPL_STATE ?? join(logDir, `${stem}-state.json`);
+    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), "mcpl/net-server.ts"], {
+      cwd: opts.cwd ?? ROOT,
+      env: { ...env, MCPL_PORT: String(port), MCPL_INSTANCE_NONCE: nonce, MCPL_STATE: state },
+      stdout: Bun.file(log), stderr: Bun.file(log + ".err"),
+    }));
+    let taken = false;
+    const up = await tryUntil(`the door on ${port} answers /healthz`, async () => {
+      if (proc.exitCode != null) {
+        let err = ""; try { err = readFileSync(log + ".err", "utf8"); } catch { /* none */ }
+        if (/EADDRINUSE|address already in use|port \d+ in use/i.test(err)) taken = true;
+        return true;
+      }
+      const res = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(800) });
+      const text = (await res.text()).trim();
+      if (text !== `ok ${nonce}`) return (taken = true);
+      return res.ok;
+    }, { ms: opts.ms ?? 20_000, step: 150 });
+    if (taken) { proc.kill(); await proc.exited; if (attempt < 3) continue; throw new Error(`another listener held each of 3 ports in turn, the last ${port}`); }
+    return { port, proc, log, nonce, dead: !up || proc.exitCode != null };
+  }
+}
+
 /** Where a test's server children keep their writable state, as env: OPT_DIR (the asset store, its variants and markers,
  *  thumbs, the relay incarnation) and RELAY_STATE_DIR, which always follows it. Never the checkout's assets/opt (the
  *  server's default), and never a directory merely inherited from the shell, which may be a live server's:

@@ -8,24 +8,13 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, saysIn, scratchState } from "../harness/harness.ts";
-import { createServer, connect } from "node:net";
+import { foundWorlds, freePort, saysIn, scratchState, startDoor } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { until, came, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { TYPING_OVERDUE_MS, TYPING_REASSERT_MS } from "../../mcpl/typing-relay.ts";
 
-// kernel-handed ports: two runs on one machine rarely share one (a released port can be handed out again before the
-// sequencer binds it)
-const freePort = () => new Promise<number>((resolve, reject) => {
-  const s = createServer();
-  s.once("error", reject);
-  s.listen(0, "127.0.0.1", () => {
-    const port = (s.address() as { port: number }).port;
-    s.close(() => resolve(port));
-  });
-});
-const WPORT = await freePort(), MPORT = await freePort();
+const WPORT = freePort(9400);
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-typing-"));
 foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
 // 🔴 the token registry REJECTS any key in the tracked example ("dev-token" among them): a scratch registry with a
@@ -47,23 +36,19 @@ const world = Bun.spawn([process.execPath, "server/server.ts"], {
   env: { ...process.env, ...scratchState(), PORT: String(WPORT), WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath },   // the world honours the same enrolments the MCPL door does
   stdout: "ignore", stderr: "ignore",
 });
-const mcpl = Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  env: { ...process.env, MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
-         MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json" },
-  stdout: "ignore", stderr: "ignore",
-});
+const startedDoor = await startDoor({
+  ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
+  MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
+}, worldsDir, { from: WPORT + 10, tag: "door" });
+const MPORT = startedDoor.port, mcpl = startedDoor.proc;
 
 // ended from outside (SIGTERM, a timeout), the finally below never runs: end both children here too (the gate kills the
 // process group; a run by hand had left them on their ports)
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { world.kill(); mcpl.kill(); process.exit(1); });
 
-const listening = (port: number) => new Promise<boolean>((res) => {
-  const s = connect(port, "127.0.0.1"); s.on("connect", () => { s.destroy(); res(true); }); s.on("error", () => res(false));
-});
-
 try {
   await until("the world serves", () => fetch(`http://127.0.0.1:${WPORT}/`).then(() => true, () => false), { ms: 20_000 });
-  await until("the MCPL door listens", () => listening(MPORT), { ms: 20_000 });
+  if (startedDoor.dead) throw new Error("MCPL door failed to start");
 
   // a raw world-WS watcher, present in the world, listening for typing relays
   const seen: any[] = [], all: any[] = [];   // all: never cleared, so the stream's names (sent once per actor) stay read

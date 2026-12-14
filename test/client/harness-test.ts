@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { scratchBench, scratchSequencer, startServer, mkCheck, ROOT } from '../harness/harness.ts';
+import { scratchBench, scratchSequencer, startServer, startDoor, mkCheck, ROOT } from '../harness/harness.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { spawnSync } from 'node:child_process';
 const mode = process.argv[2];
@@ -161,6 +161,27 @@ process.exit(1);
       check('startServer: three ports taken in turn, so it throws and leaves none of its children running', threw instanceof Error && running === 0, JSON.stringify({ threw: String(threw), running }));
       const logs = ['retry.log', 'retry-2.log', 'retry-3.log'].map((f) => existsSync(join(scratch, f)));
       check('startServer: a tagged retry writes its own log, not the attempt before\'s', logs.every(Boolean), JSON.stringify(logs));
+    } finally { (Bun as any).spawn = realSpawn; for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
+  }
+  { // startDoor: same port-squatter retry on MCPL_PORT / /healthz
+    const held: any[] = [], kids: any[] = [], realSpawn = Bun.spawn;
+    const tokPath = join(scratch, 'door-tokens.json');
+    writeFileSync(tokPath, JSON.stringify({ 'tok': { id: 'probe', name: 'Probe', world: 'commons' } }));
+    const env = { ...process.env, MCPL_TOKENS: tokPath, MCPL_TOKENS_EXAMPLE: join(scratch, 'door-ex.json'), WORLD_URL: 'ws://127.0.0.1:1/ws', EIDO_MEDIA_PORT: '0', HN_ISSUER_KEY: '', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' };
+    writeFileSync(env.MCPL_TOKENS_EXAMPLE, '{}');
+    const squat = (times: number) => { let n = 0;
+      (Bun as any).spawn = (cmd: string[], o: any) => {
+        const squatted = n++ < times; if (squatted) held.push(Bun.serve({ port: Number(o.env.MCPL_PORT), hostname: '127.0.0.1', fetch: () => new Response('ok wrong-nonce\n') }));
+        const p = realSpawn(cmd, o); kids.push(p); return p; }; };
+    try {
+      squat(1);
+      const d = await startDoor(env, scratch, { tag: 'door-retry' });
+      check('startDoor: a squatter on its port retries and brings our own door up on a fresh port', !d.dead && d.port !== held.at(-1).port, JSON.stringify({ dead: d.dead, port: d.port, squatted: held.at(-1).port }));
+      d.proc.kill(); await d.proc.exited;
+      squat(3);
+      const threw = await startDoor(env, scratch, { tag: 'door-fail' }).then((d) => `returned port ${d.port}`, (e) => e);
+      const running = kids.filter((k) => k.exitCode == null && k.signalCode == null).length;
+      check('startDoor: three ports taken in turn throws and leaves none of its children running', threw instanceof Error && running === 0, JSON.stringify({ threw: String(threw), running }));
     } finally { (Bun as any).spawn = realSpawn; for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
   }
   for (const scenario of ['nonce', 'assertion']) {

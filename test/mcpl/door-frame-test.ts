@@ -11,14 +11,14 @@
 
 import { connect, type Socket } from "node:net";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, freePort, scratchState, startDoor } from "../harness/harness.ts";
 import { until, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 
-const WPORT = freePort(21000), MPORT = freePort(23000), NONCE = randomUUID();
+const WPORT = freePort(21000), NONCE = randomUUID();
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-door-frame-"));
 foundWorlds(worldsDir, ["commons"]);
 const tokensPath = join(worldsDir, "tokens.json");
@@ -32,14 +32,12 @@ const world = Bun.spawn([process.execPath, "server/server.ts"], {
   env: { ...process.env, PORT: String(WPORT), WORLDS_DIR: worldsDir, ...scratchState(join(worldsDir, "opt")), SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath, BENCH_NONCE: NONCE },
   stdout: "ignore", stderr: "ignore",
 });
-const mcpl = Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  env: {
-    ...process.env, MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
-    MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json", MCPL_INSTANCE_NONCE: NONCE,
-  },
-  stdout: "ignore", stderr: "pipe",
-});
-const doorLog = new Response(mcpl.stderr).text();
+const door = await startDoor({
+  ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
+  MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json", MCPL_INSTANCE_NONCE: NONCE,
+}, worldsDir, { from: 23000, ms: 30_000, tag: "door" });
+const MPORT = door.port, mcpl = door.proc;
+const doorLog = () => { try { return readFileSync(door.log + ".err", "utf8"); } catch { return ""; } };
 
 /** "ok <nonce>" from /healthz is this test's own door answering; anything else, or nothing, isn't. */
 const healthz = () => fetch(`http://127.0.0.1:${MPORT}/healthz`).then((r) => r.text()).then((t) => t.trim(), (e) => String(e));
@@ -126,5 +124,5 @@ try {
 } finally {
   world.kill(); mcpl.kill();
 }
-if (S.fail) console.log(`\n  the door's stderr:\n${(await doorLog).split("\n").slice(-12).map((l) => "    " + l).join("\n")}`);
+if (S.fail) console.log(`\n  the door's stderr:\n${doorLog().split("\n").slice(-12).map((l) => "    " + l).join("\n")}`);
 S.done();
