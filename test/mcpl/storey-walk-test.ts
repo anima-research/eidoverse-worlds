@@ -1272,7 +1272,7 @@ for (const [what, off, carried, carrierOff] of [["disabled itself", true, false,
   check("look says the room a body is in from where the house is now, not its saved pose (G2-056)", told.startsWith(groundRoomAt05()), told || "(no room line)");
 }
 
-// #18: leaving a seat (detach, setPosture("idle"), walkTo, vacated) stamps where the ride
+// #18: leaving a seat (vacate, setPosture("idle"), walkTo, vacated) stamps where the ride
 // let go rather than reverting to stale pre-sit `pos`, honoring station.exit, wall clearance,
 // elevated storeys/deck colliders, and host fallback when a part-riding seat won't compose.
 console.log("\nunseat landing (#18)\n");
@@ -1294,7 +1294,7 @@ console.log("\nunseat landing (#18)\n");
 
   // 1. Detach, station.exit, and host fallback on flat ground
   const flatCases: { label: string; hostId: string; host: Record<string, any>; sockId: string; sock?: Record<string, any>; want: [number, number, number, number] }[] = [
-    { label: "detach off a moving ferry lands 0.7 m along its live yaw and bumps bodyEpoch",
+    { label: "vacate off a moving ferry lands 0.7 m along its live yaw and bumps bodyEpoch",
       hostId: "ferry", host: ferry, sockId: "ferry-seat", want: [18.7, 0, 0, Math.PI / 2] },
     { label: "station.exit transforms through the host's world frame (pos + exit yaw)",
       hostId: "bench", host: { pos: [10, 0, 5], yaw: Math.PI / 2 }, sockId: "bench-seat",
@@ -1308,7 +1308,7 @@ console.log("\nunseat landing (#18)\n");
     ag.pos = { x: 0, y: 0, z: 0 }; ag.yaw = 0;
     seatOn(ag, c.hostId, c.host, c.sockId, c.sock);
     const epoch0 = ag.bodyEpoch;
-    await HANDLERS.detach(ag, {}, {} as any, "detach");
+    await HANDLERS.vacate(ag, {}, {} as any, "vacate");
     const [wx, wy, wz, wyaw] = c.want;
     check(c.label, ag.myOccupancy === null && !ag.mounts.has(ag.name) && ag.bodyEpoch > epoch0
       && near(ag.pos.x, wx) && near(ag.pos.y, wy) && near(ag.pos.z, wz) && near(ag.yaw, wyaw),
@@ -1368,7 +1368,7 @@ console.log("\nunseat landing (#18)\n");
     for (const bc of blockedCases) {
       const ag = agentIn(0);
       seatOn(ag, "wall-chair", { pos: bc.pos, yaw: bc.yaw }, "wall-seat");
-      await HANDLERS.detach(ag, {}, {} as any, "detach");
+      await HANDLERS.vacate(ag, {}, {} as any, "vacate");
       if (!(ag.myOccupancy === null && near(ag.pos.x, bc.pos[0]) && near(ag.pos.y, upperY) && near(ag.pos.z, bc.pos[2]))) {
         bad.push(`${bc.name}: got ${JSON.stringify(ag.pos)}, want [${bc.pos[0]},${upperY},${bc.pos[2]}]`);
       }
@@ -1386,8 +1386,8 @@ console.log("\nunseat landing (#18)\n");
     const fitted = await registerMeshSupport("storey-walk-test", deck, { positions: new Float32Array(pos), indices: new Uint32Array(idx) }, { position: [0, 0, 0], yaw: 0, scale: 1 });
     try {
       seatOn(ag, "deck-chair", { pos: [10, 3.0, 10], yaw: 0 }, "deck-seat");
-      await HANDLERS.detach(ag, {}, {} as any, "detach");
-      check("detach from a seat on an elevated deck collider lands on the deck (y = 3), not bare terrain",
+      await HANDLERS.vacate(ag, {}, {} as any, "vacate");
+      check("vacate from a seat on an elevated deck collider lands on the deck (y = 3), not bare terrain",
         fitted && ag.myOccupancy === null && near(ag.pos.x, 10) && near(ag.pos.y, 3.0) && near(ag.pos.z, 10.7),
         JSON.stringify({ fitted, pos: ag.pos }));
     } finally {

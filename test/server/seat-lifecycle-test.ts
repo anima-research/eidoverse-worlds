@@ -181,20 +181,20 @@ try {
   // (two of them: one body per socket, and seatbot is still on seatS when probebot sits below)
   const surface = [await seat("seat-s", "seatS", { anchor: "surface" }), await seat("seat-s2", "seatS2", { anchor: "surface" })];
   check("…and two seats that author their support plane (station.anchor: surface)", surface.every((r) => r?.ok === true), JSON.stringify(surface.map((r) => r?.refused ?? r?.ok)));
-  // the agent attaches by what it sees: wait until its view of crate1 carries all three sockets
+  // the agent occupies by what it sees: wait until its view of crate1 carries all three sockets
   const seesSeats = (a: WorldAgent) => [...a.entities.entries()].some(([id, e]: [string, any]) => e.label === "crate1" && a.socketsOf(id).length === 3);
   await until("seatbot sees crate1's three seats", () => seesSeats(ag!));
 
-  await HANDLERS.attach(ag as any, { to: "crate1", socket: "seatL" }, {} as any, "attach");
+  await HANDLERS.occupy(ag as any, { to: "crate1", socket: "seatL" }, {} as any, "occupy");
   {
     const line = await tryUntil("seatbot seated on crate1", () => { const l = ag!.look(); return /seated on crate1/.test(l) ? l : null; });
     check("legacy socket: seated, byte-identical composition (y = socket)", !!line && /ground height 1\.00m/.test(line ?? ""), line?.split("\n")[0]);
     check("legacy socket: declared, never silent", /seat approximate: legacy socket/.test(line ?? ""), line?.split("\n")[0]);
   }
 
-  await HANDLERS.detach(ag as any, {}, {} as any, "detach");   // get off
+  await HANDLERS.vacate(ag as any, {}, {} as any, "vacate");   // get off
   await until("seatbot off the legacy seat", () => !/seated on/.test(ag!.look().split("\n")[0]));
-  await HANDLERS.attach(ag as any, { to: "crate1", socket: "seatS" }, {} as any, "attach");
+  await HANDLERS.occupy(ag as any, { to: "crate1", socket: "seatS" }, {} as any, "occupy");
   {
     const line = await tryUntil("seatbot seated on crate1", () => { const l = ag!.look(); return /seated on crate1/.test(l) ? l : null; });
     check("surface socket + proposed profile: still approximate, reason names the countersign",
@@ -239,7 +239,7 @@ try {
       avatar: "eidoverse/assets/vrms/seatprobe.vrm" });
     await probeAg.connect();
     await until("probebot sees crate1's three seats", () => seesSeats(probeAg!));
-    await HANDLERS.attach(probeAg as any, { to: "crate1", socket: "seatS2" }, {} as any, "attach");
+    await HANDLERS.occupy(probeAg as any, { to: "crate1", socket: "seatS2" }, {} as any, "occupy");
     const seated = await tryUntil("probebot seated at 0.79", () => { const l = probeAg!.look(); return /ground height 0\.79m/.test(l) ? l : null; }, { ms: 12000 });
     check("probebot seats corrected under its accepted profile", !!seated, probeAg.look().split("\n")[0]);
 
@@ -283,9 +283,9 @@ try {
     check("an unsupported rig serves its refusal", aporia?.seat?.status === "unsupported" && /humanoid/.test(aporia?.seat?.refusal ?? ""), JSON.stringify(aporia?.seat));
   }
 
-  console.log("dismount: a detach of my own (the authority's let-go, vacated.at, is r10-check's)");
+  console.log("dismount: a vacate of my own (the authority's let-go, vacated.at, is r10-check's)");
   {
-    await HANDLERS.detach(ag as any, {}, {} as any, "detach");
+    await HANDLERS.vacate(ag as any, {}, {} as any, "vacate");
     // the check reads the HEADER line only: probebot is still seated nearby,
     // legitimately declaring its stale seat in the People section
     const header = await tryUntil("seatbot off its seat", () => { const h = ag!.look().split("\n")[0]; return !/seated on/.test(h) ? h : null; });

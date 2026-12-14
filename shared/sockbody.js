@@ -165,7 +165,7 @@ export function inOccupyReach(feet, seat, lag = 0) {
 /** Is a leave request of this kind allowed by the socket? kind: 'move' (a movement key), 'jump', 'menu' (the explicit
  *  get-up), 'script', 'escape'. A seat whose input takes the movement keys (drive, walk) never treats them as "get off".
  *  'escape' is the exit no seat can take away: holding the get-up for ESCAPE_HOLD_S, repeating it within ESCAPE_REPEAT_S
- *  of a refusal, or an agent's detach {escape: true}. A seat may make leaving deliberate, never impossible. */
+ *  of a refusal, or an agent's vacate {escape: true}. A seat may make leaving deliberate, never impossible. */
 export function mayLeave(body, kind) {
   if (!body) return true;
   if (kind === 'script' || kind === 'escape') return true;
@@ -356,7 +356,7 @@ export function socketsIn(entities, host, opts) {
   return socketsUnder(host, (h) => Object.keys(E).filter((k) => up(k) === h), recC, opts);
 }
 /** One line saying what a body does at a socket, for anyone reading it as text (the agent process's look, the sit reply).
- *  door: the agents' door reads it, so the way off is the door's own (detach, or a move; detach {escape: true} past a
+ *  door: the agents' door reads it, so the way off is the door's own (vacate, or a move; vacate {escape: true} past a
  *  seat that holds you), not a person's controls (X, get up, jump: no agent has them). */
 export function describeBody(slot, b, { door = false } = {}) {
   if (!b) return `${slot}: an attach point (things only)`;
@@ -369,7 +369,7 @@ export function describeBody(slot, b, { door = false } = {}) {
   if (b.input.move === 'drive') bits.push('drives it (movement is throttle/steer)'); else if (b.input.move === 'walk') bits.push('movement shapes your pose');
   if (b.input.look === 'locked') bits.push('view locked forward'); else if (b.look.limited) bits.push(`head turns ${b.look.yaw[0]}…${b.look.yaw[1]}°`);
   if (b.enter || b.approach) bits.push(`gets on${b.approach ? ' from its approach point' : ''}${b.enter ? ` with ${b.enter}` : ''}`);
-  if (door) bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (detach {escape: true} gets you up anyway)' : 'detach, or a move, gets you off');
+  if (door) bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (vacate {escape: true} gets you up anyway)' : 'vacate, or a move, gets you off');
   else bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (hold X to get up anyway)' : b.leaveBy === 'menu' ? 'get up explicitly to leave' : b.leaveBy === 'jump' ? 'jump or get up to leave' : 'walk or get up to leave');
   if (b.fromSeat) bits.push('you can move here from another seat');
   if (b.who) bits.push(`${whoWords(b.who)} only`);

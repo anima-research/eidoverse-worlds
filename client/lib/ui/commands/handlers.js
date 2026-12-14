@@ -22,14 +22,14 @@ import {
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
 import { serverNow, serverUntil } from '../../serverclock.js';
-import { myState, setPosture, flightReport } from '../../player/controller.js';
+import { myState, setPosture, flightReport, standUp } from '../../player/controller.js';
 import { punt as puntThing, grab, put, drop, throwHeld } from '../../thingphysics.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
 import { setPushable, pushable } from '../../player/consent.js';
-import { trySitOn } from '../../player/localbody.js';
+import { trySitOn, vacateSeat } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
 import { setMyReach, clearMyReach } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
@@ -190,7 +190,17 @@ register('punt', (arg) => {
   puntThing(arg);
 });
 register('grab', (arg) => grab((arg || '').trim() || undefined));
-register('put', (arg) => put((arg || '').trim() || undefined));
+register('put', (arg) => {   // /put [held] · /put <held> on|in|onto|into <thing> [socket]; a label may be several words, or quoted
+  const unq = (x) => x.trim().replace(/^(["'])(.*)\1$/, '$2'), line = (arg || '').trim();
+  const into = /^(.+?)\s+(?:on|in|onto|into)\s+(.+)$/i.exec(line);
+  if (!into) { const w = unq(line); const t = thingNamed(w); if (t?.err) return logChat('*', t.err); return put(t?.id ?? (w || undefined)); }
+  const held = thingNamed(unq(into[1])); if (held?.err) return logChat('*', held.err);
+  const rest = into[2].trim(); let to = thingNamed(unq(rest)), socket = null;
+  if (!to && /\s/.test(rest)) { const i = rest.lastIndexOf(' '); to = thingNamed(unq(rest.slice(0, i))); socket = rest.slice(i + 1); }
+  if (to?.err) return logChat('*', to.err);
+  if (!to) return logChat('*', `nothing here called "${unq(rest)}"`);
+  put(held?.id ?? unq(into[1]), null, { to: to.id, socket });
+});
 register('drop', (arg) => drop((arg || '').trim() || undefined));
 register('throw', (arg) => throwHeld(arg));
 register('ban', (arg) => moderate('ban', arg));
@@ -434,6 +444,16 @@ register('use', (arg) => {
   const id = t.id;
   send(OP.use(id, action || null), { what: action ? `${action} ${id}` : `use ${id}` });
 });
+
+register('occupy', (arg) => {   // /ride and /drive too: any station; its action only names what you do there
+  const [word, slot] = (arg || '').trim().split(/\s+/);
+  if (!word) return logChat('*', 'usage: /occupy <thing> [socket] — get on a seat or station (/vacate gets you off)');
+  const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
+  if (!t) return logChat('*', `nothing here called "${word}"`);
+  if (!trySitOn(t.id, slot || null)) logChat('*', `${word} has no free seat or station${slot ? ` called "${slot}"` : ''}`);
+});
+register('vacate', () => { vacateSeat(); });
+register('stand', (arg) => { if (/^up$/i.test((arg || '').trim())) standUp(); else logChat('*', '/stand up stands you up: off a seat, or up from sitting or lying (the stand tile)'); });
 
 register('sit', (arg) => {
   const [word, slot] = (arg || '').trim().split(/\s+/);

@@ -674,7 +674,7 @@ export const scratchBench = browserBench;
  *  requests the protocol speaks (every world write is a door request; the agent has no raw verbs). Merging the stack
  *  (#235/#236/#239/#241, 10-15) brought tests in that author their scenes this way; this keeps their scenes as they
  *  wrote them. spawn's scale and collide become the transform's scale and the collider component; comp is a set;
- *  mount of the agent itself is the attach tool's path (presence), of a thing a parent set; light is a light thing. */
+ *  mount of the agent itself is the occupy tool's path (presence), of a thing a parent set; light is a light thing. */
 /** A scene's name for a thing (legacyVerb's spawn) → the id the authority minted for it. */
 export const sceneId = (a: any, n: string): string => a?.__sceneIds?.get(n) ?? n;
 export async function legacyVerb(a: any, v: string, x: any): Promise<any> {
@@ -695,7 +695,7 @@ export async function legacyVerb(a: any, v: string, x: any): Promise<any> {
     case "comp": return x.data == null ? a.request("delete", { id: id(x.id), component: x.type }) : a.request("set", { id: id(x.id), component: x.type, value: x.data });
     case "light": return made(await a.request("create", { ...(x.id ? { id: ph(x.id) } : {}), components: { transform: tf(x), ...(x.id ? { label: String(x.id) } : {}), light: { ...(x.intensity != null ? { intensity: x.intensity } : {}), ...(x.color != null ? { color: x.color } : {}), ...(x.range != null ? { range: x.range } : {}) } } }), ph(x.id).slice(1));
     case "mount": {
-      if (x.id === a.name) { const { handleTool } = await import("../../mcpl/tools.ts"); return handleTool({ agent: a } as any, "attach", { to: id(x.to), ...(x.slot ? { socket: x.slot } : {}) }); }
+      if (x.id === a.name) { const { handleTool } = await import("../../mcpl/tools.ts"); return handleTool({ agent: a } as any, "occupy", { to: id(x.to), ...(x.slot ? { socket: x.slot } : {}) }); }
       return a.request("set", { id: id(x.id), component: "parent", value: { to: id(x.to) } });
     }
     default: throw new Error(`legacyVerb: no protocol request for '${v}'`);

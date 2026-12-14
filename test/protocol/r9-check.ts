@@ -10,7 +10,7 @@
 //       (`cascade`), and who set up a handler skips it, live and read back from disk; only a recorded follow-up is
 //       restored as one by undo (holes L2); the fold takes `cascade` only well formed
 //   M   the occupant exemption is the seat's assembly as it was when the occupant sat (a handler added since unseats them)
-//   E   a station's leaveBy "script" keeps the occupant's escape (sockbody, the agent's detach {escape})
+//   E   a station's leaveBy "script" keeps the occupant's escape (sockbody, the agent's vacate {escape})
 //   A   the auditor re-runs an arrival with a stand-in; on a mismatch with the log, with a second: a part both agree on is flagged
 //   U   an agent hears `vacated` (its seat cleared, standing where the authority let it go); only for the seat it is on
 //   T   leaving a seat restarts the authority's track of the body at the seat (no too-fast after being carried), for a
@@ -188,11 +188,11 @@ const cases: Case[] = [
       return { move: SK.mayLeave(b, "move"), jump: SK.mayLeave(b, "jump"), menu: SK.mayLeave(b, "menu"), escape: SK.mayLeave(b, "escape"), script: SK.mayLeave(b, "script"),
         any: SK.mayLeave(SK.bodyOf({ action: "sit" }), "escape"), hold: SK.ESCAPE_HOLD_S, words: SK.describeBody?.("a", b) ?? "" }; },
     good: (o) => !o.move && !o.jump && !o.menu && o.escape && o.script && o.any && o.hold > 0 && o.hold <= 2 && /hold X/.test(o.words) },
-  { id: "E2", what: "an agent on a script seat: detach is refused and names the escape; detach {escape: true} gets it up", async run() {
+  { id: "E2", what: "an agent on a script seat: vacate is refused and names the escape; vacate {escape: true} gets it up", async run() {
       const TL = await import(TREE + "mcpl/tools.ts"); const body = SK.bodyOf({ action: "sit", leaveBy: "script" });
       let seat: any = { to: "s1" };
       const ag: any = { get myOccupancy() { return seat; }, mayVacate: (k: string) => SK.mayLeave(body, k), socketName: () => "the cage (a)", setOccupant: (x: any) => { seat = x; } };
-      const det = TL.HANDLERS?.detach;
+      const det = TL.HANDLERS?.vacate;
       if (!det) return { noHandler: Object.keys(TL) };
       const a = await det(ag, {}); const still = !!seat; const b = await det(ag, { escape: true });
       return { a: a?.content?.[0]?.text, aErr: !!a?.isError, still, b: b?.content?.[0]?.text, off: seat === null }; },

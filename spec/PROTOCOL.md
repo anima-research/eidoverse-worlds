@@ -277,7 +277,12 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   exit?, leaveBy?, who?}` (what a person's body does at that socket, on the same entity; `anim`, like
   `grabbable.anim`, is an open name of a pose (one frame, only the bones it names) or a clip (more than one key):
   a name the body doesn't know plays its default, never a refusal; the old `sockets` map is no name here: only the
-  v1 translator knows it, and lifts it into socket children with their stations and a socket's old `body` block into its station),
+  v1 translator knows it, and lifts it into socket children with their stations and a socket's old `body` block into its station); a socket takes a thing when its `accepts` and the thing's `grabbable.fits` share a keyword, it holds nothing and no one, and it isn't
+  locked: a let-go snaps into the nearest such socket within its `radius`, and `put {id, to, socket?}` aims at one socket of `to`
+  (by name; absent, the free one nearest the hand) within the hand's reach instead, refused `not-found`, `disabled`,
+  `doesnt-fit`, `occupied`, `locked` or `out-of-reach` by the first check it fails, never set down elsewhere; a thing that goes home
+  when let go (`grabbable.release: "return"`) is refused `doesnt-apply`, as a let-go never snaps it; one with `returnAfter` snaps in either
+  way and goes home when left alone that long, which the reply says),
   `params`, `reactions`, `lock`, `hidden`, `disabled`, `clickthrough`,
   `collider {shape, enabled?, blocks?, layer?, mask?}` (mesh, box or sphere; absent, its size decides), `places` (named places to walk to, in the
   thing's own frame; on `@world`, world coordinates),
@@ -703,7 +708,7 @@ copy that was updated and is published again keeps its parts' keys.
   station's `leaveBy: "script"` turns off the occupant's casual exits
   (moving, jumping, one press of the get-up), but the escape stays on and
   no seat can remove it: every client offers a deliberate escape that
-  always stands the occupant up (an agent's `detach {escape: true}`; the
+  always stands the occupant up (an agent's `vacate {escape: true}`; the
   reference client's binding is `docs/reference/SEATS.md`). A
   yes to an ask is one touch: it ends when the hand lets go, when either
   body leaves, when the target closes that class, or after 10 minutes. The pose packet's fields, and how a

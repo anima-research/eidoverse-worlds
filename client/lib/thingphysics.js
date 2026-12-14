@@ -475,9 +475,10 @@ export async function grab(name) {
   return r;
 }
 /** Set down what you hold: at `spot` [x, z] when given, else just in front of your feet (the authority finds the height). */
-export async function put(name, spot = null) {
+export async function put(name, spot = null, into = null) {
   const id = name || myHolds()[0]; if (!id) return say('you aren\'t holding anything');
   await track(true);
+  if (into?.to) { const r = await sendRequest('put', { id, to: into.to, ...(into.socket ? { socket: into.socket } : {}) }); return r?.ok ? r : refused('put', r, id); }
   if (Array.isArray(spot)) { const r = await sendRequest('put', { id, at: [r3(spot[0]), r3(spot[1])] }); return r?.ok ? r : refused('put', r, id); }
   const f = feet(), yaw = hooks?.myState?.()?.yaw, obj = entities.get(id), sz = obj ? sizeOf(id, obj) : null;
   const out = Math.min(1.2, Math.sqrt(Math.max(0, (REACH - 0.1) ** 2 - HAND_Y ** 2)), colliderFor(hooks?.me?.()?.userScale).r + (Array.isArray(sz) ? Math.max(sz[0], sz[2]) / 2 : 0.15) + 0.12);

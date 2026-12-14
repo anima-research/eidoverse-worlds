@@ -58,7 +58,10 @@ for (const why of ["superseded by a newer walk or a stop", "no route: the way th
   ok(sent[0][1].to === "Mira" && sent[1][1].to === "Mira", "act say {to} and body {to} keep the person's name", sent);
   ok(sent[2][1].id === "lamp-7f3a", "act delete {id} still resolves a thing's label (the control)", sent);
   await handleTool({ agent: ag } as any, "act", { verb: "batch", args: { requests: [{ verb: "set", args: { id: "Mira", component: "label", value: "x" } }, { verb: "say", args: { text: "hi", to: "Mira" } }] } });
-  ok(sent[3]?.[1]?.requests?.[0]?.args?.id === "lamp-7f3a" && sent[3][1].requests[1].args.to === "Mira", "act batch resolves each request's thing names as act does, a person's name kept", sent[3]); }
+  ok(sent[3]?.[1]?.requests?.[0]?.args?.id === "lamp-7f3a" && sent[3][1].requests[1].args.to === "Mira", "act batch resolves each request's thing names as act does, a person's name kept", sent[3]);
+  await handleTool({ agent: ag } as any, "act", { verb: "put", args: { id: "k", to: "Mira" } });
+  await handleTool({ agent: ag } as any, "act", { verb: "batch", args: { requests: [{ verb: "put", args: { id: "k", to: "Mira" } }, { verb: "say", args: { text: "hi", to: "Mira" } }] } });
+  ok(sent[4]?.[1]?.to === "lamp-7f3a" && sent[5]?.[1]?.requests?.[0]?.args?.to === "lamp-7f3a" && sent[5][1].requests[1].args.to === "Mira", "put's to is a thing (its socket's host), alone or in a batch; a say's to beside it stays a person", sent.slice(4)); }
 
 // anim {bodyMode} beside stop or ragdoll runs them too, after declaring the mode
 { const calls: string[] = [];
@@ -114,16 +117,16 @@ for (const kind of ["track", "clip"]) {
   ok(kind === "track" ? ag.clip === "idle-rest" : ag.clip === "wave",
     kind === "track" ? "anim {stop}: a tracks loop begun while the wings opened doesn't keep the rest clip from coming back" : "…a clip begun meanwhile keeps its own (the control)", { clip: ag.clip, anims: ag.anims }); }
 
-// attach on a thing with no seat teaches a whole create call: a socket child of it
+// occupy on a thing with no seat teaches a whole create call: a socket child of it
 { const ag: any = { socketRec: () => null, thingRef: () => ({ id: "crate-0a1b2c3d" }), foldRecord: () => ({}), socketsOf: () => [], mounts: new Map(),
     myOccupancy: null, name: "me", handle: (id: string) => id.slice(0, 10) };
-  const out: any = await handleTool({ agent: ag } as any, "attach", { to: "crate" });
-  ok(out.isError && out.content[0].text.includes(`act {verb: "create", args: {components: {parent: {to: "crate-0a1b"}, transform: {pos: [0, 0.5, 0]}, socket: {name: "seat"}, station: {}}}}`), "attach's no-seat refusal gives the whole create call (a socket child)", out.content[0].text); }
+  const out: any = await handleTool({ agent: ag } as any, "occupy", { to: "crate" });
+  ok(out.isError && out.content[0].text.includes(`act {verb: "create", args: {components: {parent: {to: "crate-0a1b"}, transform: {pos: [0, 0.5, 0]}, socket: {name: "seat"}, station: {}}}}`), "occupy's no-seat refusal gives the whole create call (a socket child)", out.content[0].text); }
 
 // the door's seat lines name the door's way off, not a person's X, get up or jump
 { const { describeBody, bodyOf } = await import("../../shared/sockbody.js");
   const script = describeBody("seat", bodyOf({ leaveBy: "script" }), { door: true }), any = describeBody("seat", bodyOf({}), { door: true });
-  ok(/detach \{escape: true\}/.test(script) && !/hold X|get up|jump/.test(script + any) && /detach, or a move/.test(any), "the door's seat lines say detach", [script, any]);
+  ok(/vacate \{escape: true\}/.test(script) && !/hold X|get up|jump/.test(script + any) && /vacate, or a move/.test(any), "the door's seat lines say vacate", [script, any]);
   ok(/hold X/.test(describeBody("seat", bodyOf({ leaveBy: "script" }))), "a person's still says hold X (the control)"); }
 
 // a sender who declares "agent" is tagged chat:from-agent again (hosts' wake rules read it); "ai" or no

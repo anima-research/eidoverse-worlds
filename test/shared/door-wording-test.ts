@@ -4,7 +4,7 @@
 // TOOL_FOLDS) is checked through the tool that
 // does it now; a refusal that moved to the world's authority is gone
 // here, with a note saying where its code is pinned (its words are the authority's, not pinned here). body_state/reach use this protocol's facts: o.pose.clip is a clip,
-// a seat is left with detach, a reach is released with reach {release: true}.
+// a seat is left with vacate, a reach is released with reach {release: true}.
 import { noWorldUrl } from "../harness/no-world.ts";
 import { mkCheck } from "../harness/harness.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
@@ -646,13 +646,13 @@ try {
   rider.selfObservedAt = Date.now();
   rider.mounts.set("rider", { to: "nowhere", slot: "seat" });
   const unseated = await rider.bodyState("rider");
-  check("your seat that can't be placed says detach gets you off it, once this body has rejoined",
-    unseated.error === `nothing of your body was read, since your seat can't be placed: unknown id (not a thing, and not mounted); detach gets you off it (detach {escape: true} if the seat holds you) once this body has rejoined the world`, unseated.error);
+  check("your seat that can't be placed says vacate gets you off it, once this body has rejoined",
+    unseated.error === `nothing of your body was read, since your seat can't be placed: unknown id (not a thing, and not mounted); vacate gets you off it (vacate {escape: true} if the seat holds you) once this body has rejoined the world`, unseated.error);
   rider.joined = true;
   const seatedJoined = await rider.bodyState("rider");
   rider.joined = false;
-  check("...and while it's joined, that detach gets you off it",
-    seatedJoined.error === `nothing of your body was read, since your seat can't be placed: unknown id (not a thing, and not mounted); detach gets you off it (detach {escape: true} if the seat holds you)`, seatedJoined.error);
+  check("...and while it's joined, that vacate gets you off it",
+    seatedJoined.error === `nothing of your body was read, since your seat can't be placed: unknown id (not a thing, and not mounted); vacate gets you off it (vacate {escape: true} if the seat holds you)`, seatedJoined.error);
   rider.people.set("perch", { id: "perch", avatar: "body.vrm", pose: standing(), agent: false, observedAt: Date.now(), bodyGeneration: 1 });
   rider.mounts.set("perch", { to: "nowhere", slot: "seat" });
   const perched = await rider.bodyState("perch");

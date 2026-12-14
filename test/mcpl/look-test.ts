@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { supportHolders } from "../../mcpl/physics.ts";
-import { resolveTool, nearestTool, handleTool, HANDLERS, TOOLS, TOOL_FOLDS, TOOL_REMOVED } from "../../mcpl/tools.ts";
+import { resolveTool, nearestTool, handleTool, HANDLERS, TOOLS, TOOL_FOLDS, TOOL_REMOVED, TOOL_RENAMED } from "../../mcpl/tools.ts";
 import { REMOVED_VERBS } from "../../shared/protocol/verbspec.js";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
@@ -180,8 +180,13 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     try { out = await handleTool(ctx, "world_verb", { verb: "comp", args: { id: "x", type: "sockets", data: {} } }); } finally { HANDLERS.act = real; }
     const t = out.content?.[0]?.text ?? "";
     check("world_verb is refused as removed, naming act, and runs nothing", out.isError && !ran && /world_verb was removed/.test(t) && /act \{verb, args\}/.test(t) && !/did you mean/.test(t), t); }
+  // attach/detach became occupy/vacate (12-14): an old call never runs the new verb or anything else, and says which call it meant
+  for (const [old, args, meant] of [["attach", { to: "swing", socket: "seat" }, /did you mean occupy\?/], ["attach", { id: "key", to: "door", socket: "lock" }, /did you mean put\?/], ["detach", { escape: true }, /did you mean vacate\?/]] as const) {
+    const s = stubAll(); let out: any; try { out = await handleTool(ctx, old, args); } finally { s.restore(); }
+    const t = out.content?.[0]?.text ?? "";
+    check(`${old} ${JSON.stringify(args)}: refused, nothing ran, ${meant.source}`, out.isError && !s.ran.length && meant.test(t) && /nothing ran/.test(t) && !TOOLS.some((x: any) => x.name === old), { t, ran: s.ran }); }
   const MAIN_TOOLS = "body_state look snapshot walk_to name_place check_model take_off climb_to glide_to land_at rehearse_down rehearse_recover fold_wings unfold_wings flight_status face stop say catch_up activity pose clear_pose reach clear_reach posture ragdoll animate set_avatar library_sheet library_preview list_library spawn place light remove worlds travel measure world_history world_debug kick ban unban list_bans".split(" ");
-  const lost = [...MAIN_TOOLS, "world_verb"].filter((n) => !HANDLERS[n] && !OLD.includes(n) && !TOOL_FOLDS[n] && !TOOL_REMOVED[n]);
+  const lost = [...MAIN_TOOLS, "world_verb"].filter((n) => !HANDLERS[n] && !OLD.includes(n) && !TOOL_FOLDS[n] && !TOOL_REMOVED[n] && !TOOL_RENAMED[n]);
   check("every tool main served is served, folded, refused as removed, or refused as unknown (renamed)", lost.length === 0, lost);
   for (const [n, call] of Object.entries(TOOL_FOLDS)) { const first = call.match(/^[a-z_]+/)?.[0] ?? "";
     check(`${n}'s fold names a served tool (${first})`, first === "no" || first === "the" || !!HANDLERS[first], call); }

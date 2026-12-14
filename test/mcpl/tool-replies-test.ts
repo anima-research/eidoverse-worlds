@@ -9,10 +9,10 @@ let fails = 0; const ok = (c: boolean, what: string, d?: unknown) => { if (c) co
 const textOf = (r: any) => String(r?.content?.[0]?.text ?? "");
 const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } });
 
-// #38: an unresolved seat's notice names the exit that exists (detach), never a sit tool
+// #38: an unresolved seat's notice names the exit that exists (vacate), never a sit tool
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.mounts.set("me", { to: "gone" });
   const head = ag.look(0).split("\n")[0];
-  ok(/position unknown/.test(head) && /detach/.test(head) && /escape: true/.test(head) && !/\bsit\b/.test(head), "38 an unresolved seat's notice says detach (escape if held), not sit", head); }
+  ok(/position unknown/.test(head) && /vacate/.test(head) && /escape: true/.test(head) && !/\bsit\b/.test(head), "38 an unresolved seat's notice says vacate (escape if held), not sit", head); }
 
 // #62: look reads a disabled collider as walk-through; an enabled one still collides
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
