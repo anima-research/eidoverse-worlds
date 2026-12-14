@@ -514,7 +514,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       sim.started = true; sim.active ||= sim.emitting;
       let todo = S.preprocess; while (todo > 0) { process(Math.min(1 / 30, todo)); todo -= 1 / 30; }
     }
-    if (!sim.active && !sim.emitting) { output(); return sim; }
+    if (!sim.active && !sim.emitting) { movedFrom = false; output(); return sim; }   // idle: where it goes meanwhile is no motion
     sim.clock += dt;
     if (WORLD && dt > 0) {   // the emitter's own velocity: velocity.inherit's source and the births' trail; a jump (a teleport, a respawn) is none
       if (movedFrom) for (let k = 0; k < 3; k++) EV[k] = (T[k] - T0[k]) / dt; else EV.fill(0);
@@ -525,6 +525,8 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     output();
     return sim;
   };
+  /** A frame the renderer didn't step (culled far, idle): the emitter's way across it is unknown, so the next step carries none. */
+  sim.skipFrame = () => { movedFrom = false; return sim; };
   /** Gravity in the sim's own coordinates (m/s²), read from the next step on: an override until the next setFrame, which
    *  derives it from the document's. Unset (and unframed), the document's as written. */
   sim.setGravity = (v) => { gx = +v[0]; gy = +v[1]; gz = +v[2]; return sim; };

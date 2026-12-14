@@ -91,6 +91,9 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a sub-emitted birth takes its parent's side", "shared/particlesim.js", "if (b?.sides && COL) takeSides(i, b.sides);", "", ["G19"]],
   ["a birth on the far side is set on the surface", "shared/particlesim.js", "if (s * gap > 0) d += gap;", "", ["G19"]],
   ["an impact is an arrival, not a resting contact", "shared/particlesim.js", "const arrived = rest[i] !== bi;", "const arrived = true;", ["G13"]],
+  ["an idle emitter's move is no motion", "shared/particlesim.js", "{ movedFrom = false; output(); return sim; }", "{ output(); return sim; }", ["G14"]],
+  ["a skipped frame is no motion", "shared/particlesim.js", "sim.skipFrame = () => { movedFrom = false;", "sim.skipFrame = () => {", ["G14"]],
+  ["the renderer tells the sim of a frame culled far", "client/lib/realize/particlefx.js", "mesh.visible = false; sim.skipFrame(); return; }", "mesh.visible = false; return; }", ["P5"]],
   ["space world is a world-space sim", "shared/particlesim.js", "const WORLD = em.space === 'world';", "const WORLD = false;", ["G14"]],
   ["a world birth trails along the emitter's way", "shared/particlesim.js", "const sx = b ? b.at[0] : WORLD ? T[0] - EV[0] * age : 0", "const sx = b ? b.at[0] : WORLD ? T[0] : 0", ["G14"]],
   ["a world emitter's motion is inherit's source", "shared/particlesim.js", "const src = b ? b.vel : WORLD ? EV : null;", "const src = b ? b.vel : null;", ["G14"]],
@@ -388,7 +391,7 @@ const cases: Case[] = [
         return [hits, +low.toFixed(3)]; };
       return { 30: at(30), 60: at(60), 120: at(120), wave: [wave(30), wave(60), wave(120)] }; },
     good: (o) => [o[30], o[60], o[120]].every((r: any) => r[0] === 1 && r[1] === 1) && o.wave.every((r: number[]) => r[0] === 1 && r[1] > -0.01) },
-  { id: "G14", what: "space world (Unity's simulationSpace, Godot's local_coords off): a particle stays where it was born while its emitter moves on (a local one rides it), takes inherit × the emitter's own velocity, and births inside one long step trail back along the emitter's way (none ahead of an emitter they follow at half its speed), not in one clump at its end; a sub-emitter fed across frames (a local source's hit, a world-space target) starts at the hit's world place", run() {
+  { id: "G14", what: "space world (Unity's simulationSpace, Godot's local_coords off): a particle stays where it was born while its emitter moves on (a local one rides it), takes inherit × the emitter's own velocity, and births inside one long step trail back along the emitter's way (none ahead of an emitter they follow at half its speed), not in one clump at its end; a sub-emitter fed across frames (a local source's hit, a world-space target) starts at the hit's world place; a move made while it idled or its frames were skipped carries no velocity", run() {
       const at = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
       const fly = (space: string) => { const s = PS.makeSim({ ...em({ spawn: { amount: 80, lifetime: 4 }, velocity: { speed: [0, 0], inherit: 0.5 }, forces: { gravity: [0, 0, 0] } }), space }, { seed: 3 });
         let x = 0; for (let k = 0; k < 10; k++) { s.setFrame(at(x)); s.step(0.05); }   // 0.5 s still
@@ -400,9 +403,14 @@ const cases: Case[] = [
       const sims = [PS.makeSim(es[0], { seed: 1, colliders: [{ name: "floor", heightAt: () => 0 }] }), PS.makeSim(es[1], { seed: 2 })]; PS.linkSubEmitters(es, sims);
       sims[0].setEmitting(false); sims[0].emit(1, { at: [0.5, 1, 0] }); let got = null;
       for (let k = 0; k < 120 && !got; k++) { for (const m of sims) { m.setFrame(at(10)); m.step(1 / 60); } const t = alive(sims[1]); if (t.length) got = [sims[1].pos[t[0] * 3] + 10, sims[1].pos[t[0] * 3 + 1]]; }
-      return { w: { still: w.stillX, n: w.movedX.length, ahead: Math.max(...w.movedX) - 2, v: w.movedV }, l: l.frameX, got }; },
+      // an emitter that idled (or whose frames were skipped: culled far) and was moved meanwhile carries no velocity from that move
+      const resume = (skipped: boolean) => { const m = PS.makeSim({ ...em({ spawn: { amount: 100, lifetime: 0.5, rate: 600 }, velocity: { speed: [0, 0], inherit: 1 }, forces: { gravity: [0, 0, 0] } }), space: "world" }, { seed: 4 });
+        for (let k = 0; k < 10; k++) { m.setFrame(at(0)); m.step(1 / 60); }
+        if (skipped) m.skipFrame(); else { m.setEmitting(false); for (let k = 0; k < 60; k++) { m.setFrame(at(0)); m.step(1 / 60); } for (let k = 0; k < 5; k++) { m.setFrame(at(1)); m.step(1 / 60); } m.setEmitting(true); }
+        m.setFrame(at(1)); m.step(1 / 60); return Math.max(0, ...alive(m).map((i) => Math.abs(m.vel[i * 3]))); };
+      return { w: { still: w.stillX, n: w.movedX.length, ahead: Math.max(...w.movedX) - 2, v: w.movedV }, l: l.frameX, got, idle: resume(false), skipped: resume(true) }; },
     good: (o) => o.w.still.length > 2 && o.w.still.every((x: number) => x === 0) && o.w.n >= 8 && o.w.ahead < 0 && o.w.v.every((v: number) => Math.abs(v - 2) < 1e-6)
-      && o.l.length > 2 && o.l.every((x: number) => x === 0) && o.got && Math.abs(o.got[0] - 10.5) < 1e-6 && Math.abs(o.got[1]) < 1e-6 },
+      && o.l.length > 2 && o.l.every((x: number) => x === 0) && o.got && Math.abs(o.got[0] - 10.5) < 1e-6 && Math.abs(o.got[1]) < 1e-6 && o.idle === 0 && o.skipped === 0 },
   { id: "G15", what: "sub-emitters on birth and death (Unity's Birth and Death; Godot's at_start and at_end): a rocket's birth starts its amount where it is born, its death a 150-spark burst where its life ends; a rocket that a hide collision ends before then has no death (Unity: only a lifetime's end is one)", run() {
       const rocket = (dir: number) => { const es = [em({ spawn: { amount: 1, lifetime: 0.5 }, velocity: { direction: [0, dir, 0], spread: 0, speed: [10, 10] }, forces: { gravity: [0, 0, 0] }, collision: { mode: "hide" },
           sub: [{ emitter: 1, on: "birth", amount: 2 }, { emitter: 2, on: "death", amount: 150 }] }), { ...em({ spawn: { amount: 10, lifetime: 9 }, forces: { gravity: [0, 0, 0] } }), driven: true }, { ...em({ spawn: { amount: 200, lifetime: 9 }, forces: { gravity: [0, 0, 0] } }), driven: true }];
@@ -499,10 +507,11 @@ const cases: Case[] = [
       const speeds = alive(t).map((i) => Math.hypot(t.vel[i * 3], t.vel[i * 3 + 1], t.vel[i * 3 + 2]));
       return { local: drop("local"), world: drop("world"), tang: Math.max(...speeds), along: Math.max(...alive(t).map((i) => Math.abs(t.vel[i * 3 + 1]))) }; },
     good: (o) => [o.local, o.world].every((w: number[]) => Math.abs(w[0]) < 0.1 && Math.abs(w[2]) < 1e-9 && w[1] < -8.4 && w[1] > -11.2) && o.tang > 1 && o.along < 1e-9 },
-  { id: "P5", what: "the renderer hands each emitter's sim its frame before it steps (source order in particlefx.js: setFrame precedes step)", run() {
+  { id: "P5", what: "the renderer hands each emitter's sim its frame before it steps (source order in particlefx.js: setFrame precedes step), and tells it of every frame it skips (idle, culled far)", run() {
       const src = fs.readFileSync(inTree("client/lib/realize/particlefx.js", "client/lib/particlefx.js"), "utf8"); const i = src.indexOf("sim.setFrame(mesh.matrixWorld.elements)"), j = src.indexOf("sim.step(dt)");
-      return { i, j }; },
-    good: (o) => o.i > 0 && o.j > o.i },
+      const early = src.slice(src.indexOf("const update = "), i).split("return;").slice(0, -1);
+      return { i, j, early: early.length, told: early.every((x) => /sim\.skipFrame\(\);\s*$/.test(x)) }; },
+    good: (o) => o.i > 0 && o.j > o.i && o.early === 2 && o.told },
   { id: "P6", what: "unknown-field policy: a document with an unknown optional field, module and param path draws its known parts on the client reader (and the client's fetch keeps it), and the authority's upload validator refuses it", run(s) { cast(s);
       const e0 = doc().emitters[0];
       const future = doc({ emitters: [{ ...e0, noise: { strength: 1 }, render: { ...e0.render, glow: 2 } }], params: { ...doc().params, wobble: { type: "number", to: [{ path: "emitters.0.noise.strength" }] } }, author: "someone later" });

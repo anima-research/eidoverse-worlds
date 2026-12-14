@@ -63,10 +63,10 @@ export function buildEmitter(em, { map = null, seed = 0, name = 'particles', bud
   let last = null;
   const update = (nowMs = performance.now()) => {
     const dt = last == null ? 0 : (nowMs - last) / 1000; last = nowMs;
-    if (!sim.active && !sim.emitting && mesh.count === 0) return;   // nothing alive or drawn (an idle burst pool): only the clock moves
+    if (!sim.active && !sim.emitting && mesh.count === 0) { sim.skipFrame(); return; }   // nothing alive or drawn (an idle burst pool): only the clock moves
     mesh.getWorldPosition(_p);
     const cam = camera;
-    if (!mesh.parent || (far != null && _p.distanceTo(cam.getWorldPosition(_v)) > far)) { mesh.visible = false; return; }
+    if (!mesh.parent || (far != null && _p.distanceTo(cam.getWorldPosition(_v)) > far)) { mesh.visible = false; sim.skipFrame(); return; }
     mesh.visible = true;
     mesh.matrixWorld.decompose(_p, _q, _s); _qi.copy(_q).invert();
     sim.setFrame(mesh.matrixWorld.elements);   // where it is: its gravity, its colliders, a world-space emitter's births
