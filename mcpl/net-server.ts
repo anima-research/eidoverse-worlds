@@ -86,7 +86,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
 
 
 
-type WaitSpec = { why: string; retryAfterSec?: number };
+type WaitSpec = { why: string };
 
 class Session {
   private conn: McplConnection;
@@ -255,7 +255,7 @@ class Session {
     const a = await accessProbe(target, this.agentToken);
     if (!a) return { ok: false, code: -32024, why: `the world server didn't say whether you may go to "${target}", so nothing moved; try again in a moment` };
     if (a.authRejected) return { ok: false, code: -32001, why: `the world server rejected this credential; your host has to reconnect with a valid token` };
-    if (isUpgradingState(a)) return { ok: false, code: -32024, why: `"${target}" is being upgraded and isn't open yet; try again in ~${a.retryAfter ?? 30}s` };
+    if (isUpgradingState(a)) return { ok: false, code: -32024, why: `"${target}" is being upgraded and isn't open yet; try again in ~30s` };
     if (a.exists) {
       if (a.you === "enter") return { ok: true, founding: false };
       return { ok: false, code: -32017, why: a.you === "watch"
@@ -495,9 +495,7 @@ class Session {
   private onAgentClosed(agent: WorldAgent, info: { code: number | undefined; reason: string; errorCode: string | null; refusal: string | null }) {
     if (this.agent !== agent || !this.attached || this.conn.isClosed || this.traveling) return;
     const cc = info.code ?? 0;
-    const permanent4005 = info.reason === "update-required" || info.reason === "unsupported-feature"
-      || info.reason === "this client doesn't fold the log" || info.reason === "bad world name" || info.reason === "bad surface";
-    if (cc === 4005 && !permanent4005 && agent.world === this.home) {
+    if (cc === 4005 && !isPermanentJoinClose(info) && agent.world === this.home) {
       const leaving = this.channelId;
       clearInterval(this.seenTimer);
       this.seenTimer = undefined;
@@ -606,7 +604,7 @@ class Session {
     prelude().catch((e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] prelude failed: ${(e as Error).message?.slice(0, 160)}`));
   }
 
-  private beginWaiting(why: string, retryAfterMs = 0) {
+  private beginWaiting(why: string) {
     if (this.conn.isClosed || this.attached) return;
     this.clearWait();
     this.agent.onFatalClose = null;
@@ -614,7 +612,7 @@ class Session {
     this.waitReason = why;
     this.waitCapTimer = setTimeout(() => { this.waitCapTimer = null; this.endWaitTimeout(); }, WAIT_MAX_MS);
     console.log(`[${ts()}] [mcpl:${this.auth.id}] holding session while "${this.agent.world}" is not open (${why}; cap ${Math.round(WAIT_MAX_MS / 1000)}s)`);
-    this.scheduleWaitRetry(retryAfterMs);
+    this.scheduleWaitRetry();
   }
 
   private endWaitTimeout() {
@@ -624,12 +622,11 @@ class Session {
     this.close();
   }
 
-  private scheduleWaitRetry(retryAfterMs = 0) {
+  private scheduleWaitRetry() {
     if (this.waitTimer) { clearTimeout(this.waitTimer); this.waitTimer = null; }
     if (this.conn.isClosed || this.attached) return;
     const gen = this.waitGen;
-    const base = retryAfterMs > 0 ? Math.min(retryAfterMs, WAIT_CAP_MS) : 0;
-    const delayMs = base + this.waitRedial.next();
+    const delayMs = this.waitRedial.next();
     this.waitTimer = setTimeout(() => {
       void this.tryAttachWaiting(gen).catch((e) => {
         console.error(`[${ts()}] [mcpl:${this.auth.id}] waiting attach failed: ${(e as Error)?.message?.slice(0, 160)}`);
@@ -668,7 +665,7 @@ class Session {
     }
     if (isUpgradingState(a)) {
       this.waitReason = a.why ?? `"${wname}" is being upgraded and isn't open yet`;
-      this.scheduleWaitRetry(a.retryAfter ? a.retryAfter * 1000 : 0);
+      this.scheduleWaitRetry();
       return;
     }
     if (a.exists && a.you !== "enter") {
@@ -718,7 +715,7 @@ class Session {
     if (activityCfg[this.auth.id]) this.agent.setActivity(activityCfg[this.auth.id]);
     this.wireAgentCallbacks(this.agent);
     if (this.initialWait) {
-      this.beginWaiting(this.initialWait.why, (this.initialWait.retryAfterSec ?? 0) * 1000);
+      this.beginWaiting(this.initialWait.why);
     } else {
       try {
         await this.agent.connect();
@@ -973,7 +970,7 @@ class Session {
       this.traveling = false;
       if (!fatal && !this.attached && !this.conn.isClosed && !this.waitTimer) {
         this.waitGen++;
-        this.scheduleWaitRetry(0);
+        this.scheduleWaitRetry();
       }
     }
     return text(
@@ -1039,17 +1036,18 @@ class JoinDeclined extends Error {}
 
 const LIFECYCLE_NOT_GRANTED = "your host hasn't granted this door channels.lifecycle, so no channel was opened or closed, and calling again won't change that; if you need it, ask whoever runs your host";
 
-type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; authRejected?: true; state?: string; retryAfter?: number; why?: string; found?: { ok: boolean; why?: string } };
+type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; authRejected?: true; state?: string; why?: string; found?: { ok: boolean; why?: string } };
 const isUpgradingState = (a: AccessAnswer | null): boolean =>
-  a?.state === "old-format" || a?.state === "interrupted" || a?.state === "upgrading";
+  a?.state === "old-format" || a?.state === "interrupted";
 /** True for application-level WS close codes (4xxx) that are permanent refusals rather than transient availability/transport drops. */
-function isPermanentJoinClose(e: any): boolean {
-  const cc = typeof e?.closeCode === "number" ? e.closeCode : 0;
+function isPermanentJoinClose(e: { closeCode?: number; code?: number; closeReason?: string; reason?: string; errorCode?: string | null; transient?: boolean } | null | undefined): boolean {
+  const cc = typeof e?.closeCode === "number" ? e.closeCode : (typeof e?.code === "number" ? e.code : 0);
   if (cc < 4000 || cc >= 5000) return false;
   if (e?.transient === true) return false;
+  const reason = e?.closeReason ?? e?.reason;
   if (cc === 4005 && (
     e?.errorCode === "old-format" || e?.errorCode === "interrupted" || e?.errorCode === "world-unavailable"
-    || e?.closeReason === "old-format world" || e?.closeReason === "interrupted conversion" || e?.closeReason === "world-unavailable"
+    || reason === "old-format world" || reason === "interrupted conversion" || reason === "world-unavailable" || reason === "full"
   )) return false;
   return true;
 }
@@ -1066,11 +1064,6 @@ async function accessProbe(name: string, token: string): Promise<AccessAnswer | 
     const a = (await r.json().catch(() => null)) as any;
     if (r.status === 401 || r.status === 403) return { exists: false, you: "none", authRejected: true, why: typeof a?.error === "string" ? a.error : "credential rejected by the world server" };
     if (r.status === 404 && a?.code === "world-unavailable") return { exists: false, you: "none" };
-    if (r.status === 503 && a && typeof a.state === "string") {
-      const hdr = Number(r.headers.get("retry-after"));
-      const ra = typeof a.retryAfter === "number" ? a.retryAfter : (Number.isFinite(hdr) && hdr > 0 ? hdr : undefined);
-      return { exists: true, you: "none", state: a.state, why: a.why, ...(ra ? { retryAfter: ra } : {}) };
-    }
     if (!r.ok) return null;
     return typeof a?.exists === "boolean" && typeof a?.you === "string" ? a : null;
   } catch { return null; }
@@ -1186,10 +1179,10 @@ wss.on("connection", (ws, req) => {
         const why = a.why ?? `"${wname}" is being upgraded and isn't open yet`;
         if (chosen) {
           console.log(`[${ts()}] [mcpl] dial-time world "${wname}" upgrading (${a.state}) — transient 1013 refusal`);
-          refuseLater(why, a.retryAfter ?? 30);
+          refuseLater(why);
           return;
         }
-        admit({ why, ...(a.retryAfter ? { retryAfterSec: a.retryAfter } : {}) }); return;
+        admit({ why }); return;
       }
       if (a.exists && a.you !== "enter") {
         console.log(`[${ts()}] [audit] dial-time world "${wname}" not open to ${auth!.id} (${a.you}) — refusing connection`);
