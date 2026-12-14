@@ -1256,10 +1256,11 @@ arguments (`create at {yaw}`, `set transform {yaw}`), the authority's notes,
 and presence (`{yaw, pitch}`). This holds everywhere on the wire except
 station `look` yaw/pitch limits (§9.2), which are degrees. So a bare `yaw` is always radians: 1.5708 is
 a quarter turn, and the authority refuses one past ±2π written to a
-transform or a create's `at` (`shape`: degrees typed as radians). Degrees are for people: the Inspector and its agent doors
-(`inspect`, and `edit`'s `pos.yaw` and `rot.x/y/z`), `screenshot`'s `pitch`
-(a camera tilt, not a protocol field) and the rest of the UI show and take
-degrees, and convert at the edge.
+transform or a create's `at` (`shape`: degrees typed as radians). Degrees are for people and agents: the Inspector and
+every MCPL tool of its own (`create`'s `at.rot`, `inspect`, `edit`'s `pos.yaw` and `rot.x/y/z`, `measure`, `body_state`'s
+`root.yaw`, `screenshot`'s `pitch`, a camera tilt and not a protocol field) and the rest of the UI show and take
+degrees, and convert at the edge, once. A tool takes radians only by name (`create`'s `at.rot_rad`, `edit`'s `"1.5708rad"`)
+or as `q`, and never reads a unit from a number's size; the `act` tool is the wire, so it takes radians.
 
 ### 9.1 Orientation: `q`
 

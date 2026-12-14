@@ -153,7 +153,7 @@ function stepper(value, f, commit) {
 
   num.onchange = () => {
     if (num.value === shownFace) return;
-    const face = parseEntry(num.value, +toFace(wire));
+    const face = parseEntry(num.value, +toFace(wire), { deg: !!deg, unit });
     if (face == null) { show(wire); return; }
     if (face === +toFace(wire) && !cur.mixed) { show(wire); num.blur(); return; }
     sendTyped(toWire(face));

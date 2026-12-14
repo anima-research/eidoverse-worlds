@@ -63,7 +63,7 @@ console.log('the channels a yaw-only thing shows');
   check('pos.yaw stays addressable (agents, AGENTS.md) but is marked an alias the panel does not draw', fieldAt(s, 'pos.yaw')?.alias === 'rot');
   check('pos.scale stays addressable (the uniform setter) but is an alias the panel does not draw', fieldAt(s, 'pos.scale')?.alias === 'scale');
   check('the quaternion row reads the yaw as q', sameRotation(['qx', 'qy', 'qz', 'qw'].map((k) => fieldAt(s, `rot.${k}`)!.value), [0, Math.sin(1.25), 0, Math.cos(1.25)], 1e-10));
-  check('describeSchema (what an agent reads) lists the Rotate channels in degrees', /rot\.y = 143°/.test(describeSchema(s)), describeSchema(s).split('\n').filter((l: string) => l.includes('rot.')).join(' | '));
+  check('describeSchema (what an agent reads) lists the Rotate channels in degrees, to two places (2.5 rad reads 143.24°, not 143°)', /rot\.y = 143\.24°/.test(describeSchema(s)), describeSchema(s).split('\n').filter((l: string) => l.includes('rot.')).join(' | '));
 }
 
 console.log('one Rotate edit on a yaw-only thing');

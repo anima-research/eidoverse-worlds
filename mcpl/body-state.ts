@@ -8,6 +8,7 @@ import { CLIP_SLOTS } from "../shared/clipdefs.js";
 import { swimTargets, SWIM_CLIPS } from "../shared/swimpose.js";
 import { planReaches, reachKey } from "../shared/reachorder.js";
 import { clampBodyScale } from "../shared/presencewire.js";
+import { R2D, wrapDeg } from "../shared/euler.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import { foldedIn } from "../shared/wingpresence.js";
 import { readBodyMode } from "../shared/bodymode.js";
@@ -230,7 +231,7 @@ export class BodyStateReader {
         bodyGeneration: { scope: "this observer", value: o.generation }, freshness: f,
         frame: o.frame ?? { source: "presence" },
         summary: `${who}: ${f.status}; ${valid ? `${readBodyMode(p) ?? "body-mode unknown"}${p!.clip ? ` (playing ${p!.clip})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.join(", ")})` : ""}, ${Object.keys(reaches ?? {}).length} held reach(es)` : "pose unknown"}.`,
-        root: valid ? { position: [...p!.p], yaw: p!.yaw, forward: new THREE.Vector3(0, 0, 1).applyQuaternion(rootQ(p!)).toArray() } : null,
+        root: valid ? { position: [...p!.p], yaw: wrapDeg(p!.yaw * R2D), forward: new THREE.Vector3(0, 0, 1).applyQuaternion(rootQ(p!)).toArray() } : null,
         scale: clampBodyScale(p?.scale),
         bodyMode: readBodyMode(p), clip: p?.clip ?? null, posture: p?.clip ?? null,
         wingsFolded: foldedIn(p), poses: Array.isArray(p?.poses) ? p.poses : null,

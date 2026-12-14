@@ -232,7 +232,7 @@ export function worldEditOps(st, edits, live = {}) {
     const group = key.slice(0, key.indexOf('.')); const k = key.slice(key.indexOf('.') + 1);
     let v = raw;
     if (f.t === 'num') {
-      v = parseEntry(raw, +f.value);
+      v = parseEntry(raw, +f.value, { unit: f.unit });
       if (v == null) { errors.push(`${f.label}: not a number (${JSON.stringify(raw)})`); continue; }
       v = Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, v));
     } else if (f.t === 'enum') {

@@ -16,7 +16,7 @@ import { compileShader } from './shaderlang.js';
 import { INSTANCES, countInstances, describeInstances } from './instances.js';
 import { socketsIn } from './sockbody.js';
 import { grabOf, checkGrabbable, DEFAULTS as GRAB_DEFAULTS, WHO as GRAB_WHO, HOLDS as GRAB_HOLDS, HOLD_POSES as GRAB_HOLD_POSES, RELEASES as GRAB_RELEASES } from './grab.js';
-import { eulerFromQ, qFromEuler, rotOrderOf, ROT_MODES, QUAT_MODE } from './euler.js';
+import { eulerFromQ, qFromEuler, rotOrderOf, ROT_MODES, QUAT_MODE, R2D } from './euler.js';
 import { qNorm, qHeading, qFromYaw, qWithHeading, qRotate } from './rot.js';
 import { scale3, scaleWire, entScale } from './scale3.js';
 import { localOf, parentOps, childrenOf, worldPose } from './hierarchy.js';
@@ -27,7 +27,6 @@ import { isBase } from './protocol/roles.js';
 import { DESCRIPTORS, fieldOf, claimOf, CLAIMED_KEYS, editorDefault, toWire } from './descriptors.js';
 
 import { recordComponents } from './protocol/view.js';
-const R2D = 180 / Math.PI;
 export { AXES };
 /** Which channels a whole-entity motion moves: { t: Set of translate axes, r: Set of rotate axes }. */
 export function motionChannels(m) {
@@ -59,12 +58,24 @@ export function limitsOf(comp, field) {
   return out;
 }
 
-/** Typed entry → number, with Maya's relative operators. null = not a number. */
-export function parseEntry(text, current) {
+const NUMBER_RE = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const DEG_SUFFIX = /\s*(°|deg|degrees?)$/i, RAD_SUFFIX = /\s*(rad|radians?)$/i;
+/** Typed entry → number, with Maya's relative operators ("+=1", "-=0.5", "*=-1", "/=2", "+=10%"). null = not a number.
+ *  The whole entry is read: trailing text is refused, never dropped ("90abc" and "0x10" are not numbers).
+ *  An angle field (deg: true, or unit '°') is typed in degrees: "90", "90°" and "90deg" are the same, and a value may say
+ *  it is radians by name, "1.5708rad" (Blender's unit suffix), only as a whole value, not with relative math. Nothing
+ *  ever reads a unit from how big the number is. Any other field may carry its own unit ("2m" where unit is 'm'). */
+export function parseEntry(text, current, { deg = false, unit } = {}) {
   if (typeof text === 'number') return Number.isFinite(text) ? text : null;
-  const t = String(text).trim();
-  const m = /^([+\-*/])=\s*(-?\d*\.?\d+)\s*(%?)$/.exec(t);
+  let t = String(text).trim();
+  const angle = deg || unit === '°';
+  let rad = false;
+  if (angle && RAD_SUFFIX.test(t)) { rad = true; t = t.replace(RAD_SUFFIX, ''); }
+  else if (angle && DEG_SUFFIX.test(t)) t = t.replace(DEG_SUFFIX, '');
+  else if (unit && unit !== '°' && t.endsWith(unit)) t = t.slice(0, -unit.length).trimEnd();
+  const m = /^([+\-*/])=\s*(\S+?)\s*(%?)$/.exec(t);
   if (m) {
+    if (rad || !NUMBER_RE.test(m[2])) return null;
     let n = +m[2];
     if (m[3]) n = current * n / 100;
     switch (m[1]) {
@@ -74,8 +85,9 @@ export function parseEntry(text, current) {
       case '/': return n ? current / n : null;
     }
   }
-  const v = parseFloat(t);
-  return Number.isFinite(v) ? v : null;
+  if (!NUMBER_RE.test(t)) return null;
+  const v = +t;
+  return Number.isFinite(v) ? (rad ? v * R2D : v) : null;
 }
 
 function axisName(m, def, letters = AXES) {
@@ -304,7 +316,7 @@ export function inspectSchema(ent, id, live = {}) {
   const rotation = [];
   let gimbal = false;
   {
-    transform.push({ t: 'num', k: 'yaw', label: 'heading', value: round(pv.yaw ?? 0, 4), step: 5, deg: true, alias: 'rot', ...tf,
+    transform.push({ t: 'num', k: 'yaw', label: 'heading', value: round(pv.yaw ?? 0, 12), step: 5, deg: true, alias: 'rot', ...tf,
       hint: tf.hint ?? `turn about ${L.mounted ? 'its parent\'s' : 'world'} up to this heading, keeping any tilt (the Rotate channels are the full orientation)` });
     const S = scale3(entScale(ent));
     transform.push({ t: 'num', k: 'scale', label: 'scale', value: round(S[1]), def: 1, step: 0.05, dp: 2, min: 0.01, softMax: 12, ...tf,
@@ -1079,8 +1091,9 @@ export function editOps(ent, id, edits, live = {}) {
 
   const num = (f, v) => {
     const cur = +f.value;
-    let n = parseEntry(f.deg && typeof v === 'string' ? v : v, f.deg ? cur * R2D : cur);
-    if (n == null) { errors.push(`${f.label ?? f.k}: not a number (${JSON.stringify(v)})`); return null; }
+    let n = parseEntry(v, f.deg ? cur * R2D : cur, { deg: !!f.deg, unit: f.unit });
+    if (n == null) { errors.push(f.deg ? `${f.label ?? f.k}: ${JSON.stringify(v)} is not a number of degrees. Type 90, "90°" or "+=15". To give radians, name them: "1.5708rad".`
+      : `${f.label ?? f.k}: not a number (${JSON.stringify(v)})`); return null; }
     if (f.deg) n = n / R2D;
     return n;
   };
@@ -1417,6 +1430,19 @@ export function editOps(ent, id, edits, live = {}) {
   return { ops, errors, ...(euler ? { euler } : {}), ...(asks.length ? { asks } : {}), ...(viewOrder ? { rotOrder: viewOrder } : {}) };
 }
 
+/** The schema as it is read and typed: a degree row's (deg: true) numbers are radians inside the schema, as the wire keeps
+ *  them, and here they are degrees, with unit '°' (its step already is). What the inspect tool's json shows, so a value
+ *  read from it can be written back with edit unchanged. */
+export function faceSchema(schema) {
+  const face = (f) => {
+    if (!f?.deg) return f;
+    const o = { ...f, unit: '°' };
+    for (const k of ['value', 'def', 'min', 'max', 'softMin', 'softMax']) if (typeof f[k] === 'number') o[k] = +(f[k] * R2D).toFixed(9);
+    return o;
+  };
+  return { ...schema, groups: schema.groups.map((g) => ({ ...g, fields: g.fields.map(face) })) };
+}
+
 export function describeSchema(schema, { verbsHint = true } = {}) {
   const L = [];
   for (const g of schema.groups) {
@@ -1425,14 +1451,14 @@ export function describeSchema(schema, { verbsHint = true } = {}) {
     for (const f of g.fields) {
       if (f.t === 'btn' || f.t === 'list' || (f.t === 'json' && f.commit)) continue;
       if (f.t === 'info') { if (f.value) L.push(`  ${f.label ? `${f.label}: ` : ''}${f.value}`); continue; }
-      const val = f.t === 'num' || f.t === 'range' ? (f.deg ? `${Math.round(f.value * R2D)}°` : `${+(+f.value).toFixed(f.dp ?? 2)}${f.unit ? ' ' + f.unit : ''}`)
+      const val = f.t === 'num' || f.t === 'range' ? (f.deg ? `${+(f.value * R2D).toFixed(2)}°` : `${+(+f.value).toFixed(f.dp ?? 2)}${f.unit ? ' ' + f.unit : ''}`)
         : f.t === 'color' ? '0x' + (f.value ?? 0).toString(16).padStart(6, '0')
         : f.t === 'enum' ? `${f.value}  [${f.options.map((o) => o.v).join('|')}]`
         : f.t === 'check' ? (f.value ? 'yes' : 'no')
         : f.t === 'text' ? (f.value === '' ? '—' : String(f.value).slice(0, 120))
         : f.t === 'json' ? String(f.value).replace(/\s+/g, ' ').slice(0, 120)
         : f.t === 'ref' ? (f.value == null ? '— (none)' : String(f.value)) : String(f.value);
-      const lv = (x) => (x == null ? '' : f.deg ? `${Math.round(x * R2D)}°` : x);
+      const lv = (x) => (x == null ? '' : f.deg ? `${+(x * R2D).toFixed(2)}°` : x);
       const lim = f.t === 'num' && (f.min != null || f.max != null || f.softMax != null) ? `  (${lv(f.min)}…${lv(f.max ?? f.softMax)}${f.max == null && f.softMax != null ? ' soft' : ''})` : '';
       const ro = f.disabled ? '  [read-only: ' + (f.hint ?? '') + ']' : f.driven ? `  [rest pose — driven by ${f.driven}]` : '';
       L.push(`  ${g.group}.${f.k} = ${val}${lim}${ro}`);

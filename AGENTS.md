@@ -206,11 +206,11 @@ by name), never into the world log. The other moderation verbs take an identity 
 
 The `act` tool sends one request and returns the authority's own answer:
 `act {verb, args}` (the verbs with a tool of their own — `create`, `place`,
-`move`… — take the same args there). The ones you will use most:
+`move`… — take the same args there, but in degrees where they carry an angle: `create`'s `at.rot`, below). The ones you will use most:
 
 ```
 create  {model?, components?, place?}             # make a thing; place it in the same act (the authority mints its id)
-create  {from: <blueprint hash | an id to duplicate>, at?}
+create  {from: <blueprint hash | an id to duplicate>, at?}   # act's create is the wire: at {pos, yaw | q}, yaw in radians
 set     {id, component, value, merge?}            # replace one component (merge: true patches fields)
 delete  {id, component?}                          # one component, or the thing with its children
 place   {id, on | beside | hang | against | near | at, facing?, …}   # the authority solves the numbers
@@ -383,6 +383,18 @@ for any component no group speaks for; `comp.+` adds one) · `parent.to` /
 `parent.unparent`. The transform channels become one `set transform`. Numbers take Maya's relative math —
 `"+=1"`, `"-=0.5"`, `"*=-1"`, `"+=10%"` — against the current value;
 angles are typed in degrees. A child's transform is LOCAL to its parent.
+
+**Every tool of its own takes and gives angles in degrees**, as the Inspector does. The wire and the log keep radians
+and `q` (PROTOCOL §9). `create` takes `at: {pos, rot: [x, y, z]}`. The rotation is in degrees about X, Y and Z, in the
+same order as `edit`'s `rot.x/y/z`. A heading alone is `rot: [0, 90, 0]`. At 0 a thing faces +Z, and at 90 it faces +X.
+`edit` takes `90`, `"90°"` or `"+=15"`. `inspect` shows degrees to two decimal places, and its `json: true` does too.
+`measure` gives a placed thing's rotation as `rot [x, y, z]°`. In `body_state`, `root.yaw` is in degrees, from −180 to
+180. The `pitch` of `screenshot` is in degrees as well. To give radians, name them: `at.rot_rad`, a typed value such as
+`"1.5708rad"`, or a quaternion `q`. A tool never guesses the unit from the size of a number. So `create` refuses the old
+`at: {pos, yaw}` and names `rot` and `rot_rad` instead. It also refuses a typed value with other text after the number.
+`act` is the raw wire, and it takes radians. Component values are radians too, in `create`'s `components` and in
+`edit`'s `comp.<type>`. The exception is a name that says degrees, such as `turn {deg}`. Changed in December 2026:
+`create`'s `at.yaw` in radians became `at.rot` in degrees. `body_state`'s `root.yaw` changed from radians to degrees.
 **The world itself is `@world`**: `inspect {id: "@world"}` shows its Sky,
 Weather, Terrain and Grass, and `edit` writes `sky.tz sky.hours sky.clouds
 weather.state terrain.amplitude grass.density …` (the `editWorld` permission; `terrain.*` takes `build`).
