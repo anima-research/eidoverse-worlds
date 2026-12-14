@@ -691,15 +691,7 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
   }
   const unby = (v) => (!v || typeof v !== "object" || Array.isArray(v) || !isAccountName(v.by) ? v
     : who ? { ...v, by: who(v.by, {}) } : (({ by: _b, ...rest }) => rest)(v));
-  const banSeen = col?.collisions ? new Map() : null;
-  for (const [k, v] of Object.entries(st.bans ?? {})) {
-    const id = person(k, v, true), val = unby(unsub(v));
-    if (banSeen) {
-      const clean = withoutAccounts(val), prev = banSeen.get(id);
-      if (prev && canon(prev.val) !== canon(clean)) col.collisions.push({ kind: "bans", id, first: { key: prev.key, value: prev.val }, second: { key: k, value: clean } });
-      else if (!prev) banSeen.set(id, { key: k, val: clean }); }
-    w[`imported-bans:${id}`] = val;
-  }
+  for (const [k, v] of Object.entries(st.bans ?? {})) w[`imported-bans:${person(k, v, true)}`] = unby(unsub(v));
   for (const [k, v] of Object.entries(st.behaviors ?? {})) { const sub = isAccount(v?.authorSub) ? v.authorSub : undefined;
     w[keyed("imported-behavior", k)] = who && v && sub ? { ...v, author: who(sub, { sub }) }
       : who && v && typeof v.author === "string" && !SYSTEM.has(v.author) ? { ...v, author: who(v.author, {}) } : v; }

@@ -242,13 +242,10 @@ export async function oracleWorld(given) {
 const unexplained = (w) => (w.skipped ? 0 : w.error ? 1 : w.A.missing.length + w.A.extra.length + w.A.diffs.length + w.B.missing.length + w.B.extra.length + w.B.diffs.length
   + w.lift.seatDiffs.length + w.C.length + w.unresolved.length + (w.collisions?.length ?? 0));
 const fmtCollision = (c) => {
-  if (c.kind === "roles") {
-    const r1 = c.first.value?.role, r2 = c.second.value?.role;
-    return typeof r1 === "string" && r1 === r2
-      ? `${c.first.key} (${fmt(c.first.value)}) and ${c.second.key} (${fmt(c.second.value)}) fold to one identity (${c.id})`
-      : `${c.first.key} ${r1 ?? fmt(c.first.value)} and ${c.second.key} ${r2 ?? fmt(c.second.value)} fold to one identity (${c.id})`;
-  }
-  return `bans ${c.first.key} (${fmt(c.first.value)}) and ${c.second.key} (${fmt(c.second.value)}) fold to one identity (${c.id})`;
+  const r1 = c.first.value?.role, r2 = c.second.value?.role;
+  return typeof r1 === "string" && r1 === r2
+    ? `${c.first.key} (${fmt(c.first.value)}) and ${c.second.key} (${fmt(c.second.value)}) fold to one identity (${c.id})`
+    : `${c.first.key} ${r1 ?? fmt(c.first.value)} and ${c.second.key} ${r2 ?? fmt(c.second.value)} fold to one identity (${c.id})`;
 };
 function printWorld(w) {
   if (w.skipped) { if (w.skipKind !== "absent") console.log(`\n-- ${w.name} (${w.dir}): SKIPPED [${w.skipKind}] (${w.skipped})`); return; }

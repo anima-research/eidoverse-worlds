@@ -545,7 +545,7 @@ await C("K26", "a grant and a ban keyed by an account beside the sub the server 
   return [a.length === 1 && b.length === 1 && args("grant")?.id === a[0] && args("grant")?.sub === a[0] && args("ban")?.id === b[0] && args("ban")?.sub === b[0]
     && w[`imported-bans:${b[0]}`]?.by === a[0] && !text.includes(A) && !text.includes(B),
     { a, b, grant: args("grant"), ban: args("ban"), banned: w[`imported-bans:${b[0]}`] }]; });
-await C("K27", "the snapshot oracle uses the translator's own identity map (snapshot-oracle.ts whoFrom): duplicate grants under two spellings (Linn + sub, bare linn) agree when their projected role matches (via .principals.json or tokens.json) and FAIL when they fold to one identity with different roles (Linn owner vs linn builder)", async () => {
+await C("K27", "the snapshot oracle uses the translator's own identity map (snapshot-oracle.ts whoFrom): duplicate grants under two spellings (Linn + sub, bare linn) agree when their projected role matches (via .principals.json or tokens.json) and FAIL when they fold to one identity with different roles (Linn owner vs linn builder), while two bans of one account at different timestamps agree", async () => {
   const { emptyState, foldEntry } = await imp("tools/import-v1/fold.js");
   const W = scratch("k27");
   const mkLinn = (base: string, entries: any[]) => {
@@ -556,7 +556,7 @@ await C("K27", "the snapshot oracle uses the translator's own identity map (snap
     fs.writeFileSync(path.join(d, "snapshot.json"), JSON.stringify({ v: 1, seq: entries.at(-1).seq, bytes: Buffer.byteLength(text), ts: entries.at(-1).ts, state: st }));
     return d;
   };
-  const SUB = "agent:linn@id.animalabs.ai";
+  const SUB = "agent:linn@id.animalabs.ai", EVE = "human:discord:99";
   const sameLog = [
     { seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
     { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Linn", role: "owner", gen: true, sub: SUB } },
@@ -568,6 +568,11 @@ await C("K27", "the snapshot oracle uses the translator's own identity map (snap
     { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder" } },
     sameLog[3],
   ];
+  const banLog = [
+    sameLog[0], sameLog[1],
+    { seq: 2, ts: 3, actor: "Linn", verb: "ban", args: { id: "Eve", sub: EVE } },
+    { seq: 3, ts: 9, actor: "Linn", verb: "ban", args: { id: "Eve2", sub: EVE } },
+  ];
   const dPrin = mkLinn(path.join(W, "prin"), sameLog);
   fs.writeFileSync(path.join(W, "prin", ".principals.json"), JSON.stringify({ [SUB]: { name: "Linn", kind: "agent" } }));
   const dTok = mkLinn(path.join(W, "tok"), sameLog);
@@ -575,6 +580,7 @@ await C("K27", "the snapshot oracle uses the translator's own identity map (snap
   fs.writeFileSync(tokFile, JSON.stringify({ "tok-linn": { id: "linn", subs: [SUB] } }));
   const dDiff = mkLinn(path.join(W, "diff"), diffLog);
   fs.writeFileSync(path.join(W, "diff", ".principals.json"), JSON.stringify({ [SUB]: { name: "Linn", kind: "agent" } }));
+  const dBan = mkLinn(path.join(W, "ban"), banLog);
   const run = (dir: string, extra: Record<string, string> = {}) => {
     const p = Bun.spawnSync([process.execPath, path.join(T, "tools/import-v1/snapshot-oracle.ts"), dir], {
       cwd: T, env: { ...process.env, ORACLE_SUMMARY: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", TRUST_NAMES: "", ...extra },
@@ -583,12 +589,13 @@ await C("K27", "the snapshot oracle uses the translator's own identity map (snap
     const line = out.split("\n").find((l) => l.startsWith("oracle-summary "));
     return { status: p.exitCode, sum: line ? JSON.parse(line.slice("oracle-summary ".length))[0] : null, lines: out.split("\n").filter((l) => /DIFF|FAIL|UNRESOLVED/.test(l)).slice(0, 4) };
   };
-  const principals = run(dPrin), tokens = run(dTok, { AGENT_TOKENS_PATH: tokFile }), conflict = run(dDiff);
+  const principals = run(dPrin), tokens = run(dTok, { AGENT_TOKENS_PATH: tokFile }), conflict = run(dDiff), bans = run(dBan);
   const ok = principals.status === 0 && principals.sum?.agree === true && principals.sum?.unexplained === 0
     && tokens.status === 0 && tokens.sum?.agree === true && tokens.sum?.unexplained === 0
     && conflict.status !== 0 && conflict.sum?.agree === false && (conflict.sum?.unexplained ?? 0) > 0
-    && conflict.lines.some((l) => /Linn owner and linn builder fold to one identity/.test(l));
-  return [ok, { principals, tokens, conflict }]; });
+    && conflict.lines.some((l) => /Linn owner and linn builder fold to one identity/.test(l))
+    && bans.status === 0 && bans.sum?.agree === true && bans.sum?.unexplained === 0;
+  return [ok, { principals, tokens, conflict, bans }]; });
 
 // ---- N: names (H1, M7) ----
 const mk = (W: any, id = "box") => { const r = W.call("create", { id, model: "crate" }); if (!r.ok) throw new Error(why(r)); return id; };
