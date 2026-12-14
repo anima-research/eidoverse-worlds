@@ -784,13 +784,14 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
     // ahead of the wall clock (physseeds SV1)
     const data = JSON.stringify({ type: "frame", seq: w.frameSeq++, t: authorityNow(w), poses: Object.fromEntries(w.dirty) });
     w.dirty.clear();
-    if (RECORD) {
-      w.rec ??= new FrameRecorder(join(WORLDS_DIR, w.name), w.name);
-      w.rec.append(JSON.stringify([...w.clients].filter((c) => !c.spectator).map((c) => ({ id: c.id, avatar: c.avatar }))), data);
-    }
     for (const c of w.clients) {
       if ((c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED) continue;
       c.ws.send(data);
+    }
+    // the broadcast first: recording is a side effect and its append never throws (server/frames.ts)
+    if (RECORD) {
+      w.rec ??= new FrameRecorder(join(WORLDS_DIR, w.name), w.name);
+      w.rec.append(JSON.stringify([...w.clients].filter((c) => !c.spectator).map((c) => ({ id: c.id, avatar: c.avatar }))), data);
     }
     } catch (err) { console.error(`[world:${w.name}] frame tick`, err); }
   }

@@ -927,7 +927,7 @@ const ROUTES: Route[] = [
   {
     match: (u) => u.pathname === "/health",
     handler: () => new Response(JSON.stringify({ ok: true, nonce: process.env.BENCH_NONCE ?? null, pid: process.pid,
-      recording: RECORD ? (framesStatus.stopped ? "stopped" : "on") : "off" }),
+      recording: RECORD ? (framesStatus.stopped ? "stopped" : "on") : "off", ...(RECORD && framesStatus.stopped ? { recordingStopped: framesStatus.stopped } : {}) }),
       { headers: { "content-type": "application/json" } }),
   },
   {
