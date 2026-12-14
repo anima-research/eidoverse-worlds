@@ -151,7 +151,8 @@ export function stretchOf(vx, vy, vz, right, up, st, out = [0, 1]) {
  * (rad), color[4i..] (rgba; rgb may exceed 1 for additive), frame[i] (flipbook frame, a float). setEmitting(on) stops or
  * restarts spawning. Structure of arrays, nothing allocated per particle per frame (except hueRotate's few small arrays).
  * For em.collision: `colliders` [{name, heightAt(x, z) → world y | null}] (Godot's heightfield colliders, in the WORLD:
- * setFrame gives the emitter's world matrix), and `onCollision(hit)` hears each hit {x, y, z (world), collider, size}
+ * setFrame gives the emitter's world matrix), and `onCollision(hit)` hears each impact {x, y, z (world), collider, size}
+ * (an arrival: a particle resting on a collider is in contact, not hitting it again every step)
  * (Unity's collision messages; hit is reused, read it in the call).
  */
 /** One effect's sims, linked as its emitters say: each `sub` to its targets, and every target (as written: em.driven) driven. */
@@ -165,7 +166,7 @@ export function linkSubEmitters(emitters, sims) {
 export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {}) {
   const n = em.spawn.amount | 0;
   const F64 = () => new Float64Array(n);
-  const active = new Uint8Array(n), drawn = new Uint8Array(n), pseed = new Uint32Array(n), emitted = new Uint8Array(n), pscale = F64().fill(1);   // emitted[i]: born by emit()
+  const active = new Uint8Array(n), drawn = new Uint8Array(n), rest = new Uint8Array(n), pseed = new Uint32Array(n), emitted = new Uint8Array(n), pscale = F64().fill(1);   // emitted[i]: born by emit()
   const ox = F64(), oy = F64(), oz = F64(), vx = F64(), vy = F64(), vz = F64(), ptime = F64(), plife = F64();
   const angleRand = F64(), scaleRand = F64(), hueRand = F64(), animRand = F64(), c0 = F64(), c1 = F64(), c2 = F64(), pdrift = F64(), pphase = F64();
   const startCol = em.color.initialRamp ? new Float64Array(n * 4) : null;
@@ -192,7 +193,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
 
   /** b: an emit() burst {at, scale, vel}, or null for the cycle's own birth. */
   function spawnOne(i, b = null) {
-    active[i] = 1; emitted[i] = b ? 1 : 0; pscale[i] = b ? b.scale : 1;
+    active[i] = 1; emitted[i] = b ? 1 : 0; pscale[i] = b ? b.scale : 1; rest[i] = 0;
     pseed[i] = (base + 1 + i + Math.imul(sim.cycle, n)) >>> 0;
     if (b) pseed[i] = idhash((base + Math.imul(++emitSerial, 0x9e3779b1)) >>> 0);
     const rng = mulberry32(idhash(pseed[i]));
@@ -241,21 +242,24 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   /** The step from (ax, ay, az) to the particle's new place, in the emitter's frame: did it go down through a collider? */
   function collide(i, ax, ay, az, size) {
     toWorld(ax, ay, az, A); toWorld(ox[i], oy[i], oz[i], W);
-    let first = 2, by = null, hy = 0;
-    for (const c of colliders) {
+    let first = 2, by = null, hy = 0, bi = 0;
+    for (const [ci, c] of colliders.entries()) {
       const hb = c.heightAt(W[0], W[2]); if (hb == null || W[1] >= hb) continue;   // ends above it (most steps: one lookup)
       const ha = c.heightAt(A[0], A[2]);
       let t = 0;   // began under it, as a wave rose past it (Godot: under a heightfield is inside it): out at its start
       if (ha == null) t = 1;
       else if (A[1] >= ha) t = (A[1] - ha) / ((A[1] - ha) - (W[1] - hb));
-      if (t < first) { first = t; by = c; hy = ha == null ? hb : ha + (hb - ha) * t; }
+      if (t < first) { first = t; by = c; bi = ci + 1; hy = ha == null ? hb : ha + (hb - ha) * t; }
     }
-    if (!by) return;
+    if (!by) { rest[i] = 0; return; }
+    // an IMPACT is an arrival: a particle resting on this collider (it came to rest there last step) meets it again every
+    // step under gravity, and that is contact, not a new hit; so hits don't scale with the frame rate
+    const arrived = rest[i] !== bi;
     hit.x = A[0] + (W[0] - A[0]) * first; hit.y = hy; hit.z = A[2] + (W[2] - A[2]) * first; hit.collider = by.name; hit.size = size;
-    onCollision?.(hit);
+    if (arrived) onCollision?.(hit);
     if (framed) lin(Li, hit.x - T[0], hit.y - T[1], hit.z - T[2], A); else { A[0] = hit.x; A[1] = hit.y; A[2] = hit.z; }
     const lx = A[0], ly = A[1], lz = A[2];   // the hit in the emitter's frame: on the surface
-    if (COL.mode === 'hide') { active[i] = 0; subEmit(i, lx, ly, lz); return; }
+    if (COL.mode === 'hide') { active[i] = 0; if (arrived) subEmit(i, lx, ly, lz); return; }
     // rigid (Godot's response): on the surface, the normal part of the velocity out, friction across it, bounce back
     ox[i] = lx; oy[i] = ly; oz[i] = lz;
     const e = 0.05, n0 = by.heightAt(hit.x - e, hit.z), n1 = by.heightAt(hit.x + e, hit.z), n2 = by.heightAt(hit.x, hit.z - e), n3 = by.heightAt(hit.x, hit.z + e);
@@ -267,7 +271,8 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     for (let k = 0; k < 3; k++) v[k] = (v[k] - N[k] * vn) * f - N[k] * vn * bounce;
     if (framed) lin(Li, v[0], v[1], v[2], W); else { W[0] = v[0]; W[1] = v[1]; W[2] = v[2]; }
     vx[i] = W[0]; vy[i] = W[1]; vz[i] = W[2];
-    subEmit(i, lx, ly, lz);   // after the response, as Godot: a rigid parent's targets leave with its bounced velocity
+    rest[i] = bounce === 0 ? bi : 0;   // no bounce: it stays on the surface, in contact from now on
+    if (arrived) subEmit(i, lx, ly, lz);   // after the response, as Godot: a rigid parent's targets leave with its bounced velocity
   }
   function subEmit(i, x, y, z) {
     if (!SUBS.length) return;

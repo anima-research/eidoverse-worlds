@@ -83,6 +83,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["colliders are in the world", "shared/particlesim.js", "L[7] * z + T[1];", "L[7] * z;", ["G10"]],
   ["hide ends a particle at its hit", "shared/particlesim.js", "if (COL.mode === 'hide') { active[i] = 0; subEmit(i, lx, ly, lz); return; }", "if (false) { active[i] = 0; subEmit(i, lx, ly, lz); return; }", ["G10"]],
   ["rigid bounces (Godot's response)", "shared/particlesim.js", "v[k] = (v[k] - N[k] * vn) * f - N[k] * vn * bounce;", "v[k] = (v[k] - N[k] * vn) * f;", ["G10"]],
+  ["an impact is an arrival, not a resting contact", "shared/particlesim.js", "const arrived = rest[i] !== bi;", "const arrived = true;", ["G13"]],
   ["a hit fires the sub-emitter", "shared/particlesim.js", "subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel });", "void 0;", ["G11"]],
   ["a stretch is as long as the speed the camera sees", "shared/particlesim.js", "out[1] = Math.min(st.max, st.length + st.velocity * s);", "out[1] = Math.min(st.max, st.length + st.velocity * Math.hypot(vx, vy, vz));", ["G12"]],
   ["the older bag is refused in a write", "shared/particle_effects.js", "  if (legacy.length) return `${legacy.join", "  if (false) return `${legacy.join", ["X2"]],
@@ -335,6 +336,15 @@ const cases: Case[] = [
         const T = sims[1]; return { n: first?.length, at: first?.every((i) => Math.abs(T.pos[i * 3 + 1]) < 1e-3), vx: first?.map((i) => +(T.vel[i * 3] / 2).toFixed(6)), up: first?.every((i) => T.vel[i * 3 + 1] > 0), playing: T.emitting }; };
       return { hide: fire("hide"), rigid: fire("rigid") }; },
     good: (o) => o.hide.n === 3 && o.hide.at && o.hide.vx.every((v: number) => v === 0.5) && !o.hide.up && o.hide.playing === false && o.rigid.n === 3 && o.rigid.up },
+  { id: "G13", what: "an impact fires once (its onCollision and its sub-emitter), at any frame rate: a rigid drop that comes to rest on the floor is one hit over 3 s at 30, 60 and 120 fps, not one a frame", run() {
+      const at = (fps: number) => { let hits = 0;
+        const es = [em({ spawn: { amount: 1, lifetime: 9 }, velocity: { speed: [0, 0] }, collision: { mode: "rigid" }, sub: [{ emitter: 1, on: "collision", amount: 1 }] }), { ...em({ spawn: { amount: 400, lifetime: 9 } }), driven: true }];
+        const sims = [PS.makeSim(es[0], { seed: 1, colliders: [{ name: "floor", heightAt: () => 0 }], onCollision: () => hits++ }), PS.makeSim(es[1], { seed: 2 })];
+        PS.linkSubEmitters(es, sims); sims[0].setEmitting(false); sims[0].emit(1, { at: [0, 1, 0] });
+        for (let k = 0; k < 3 * fps; k++) { sims[0].step(1 / fps); sims[1].step(1 / fps); }
+        return [hits, alive(sims[1]).length]; };
+      return { 30: at(30), 60: at(60), 120: at(120) }; },
+    good: (o) => Object.values(o).every((r: any) => r[0] === 1 && r[1] === 1) },
   { id: "G12", what: "stretched (Unity's freeform stretched billboard, Godot's align_y): drawn along its motion as the camera sees it, longer by velocity × that speed up to max; head-on it is round, never a sliver", run() {
       const st = { length: 1, velocity: 0.35, max: 3.5 }, R = [1, 0, 0], U = [0, 1, 0];
       return Object.fromEntries(Object.entries({ fall: [0, -5, 0], side: [5, 0, 0], headOn: [0, 0, -5], fast: [0, -50, 0] }).map(([k, v]) => [k, PS.stretchOf(v[0], v[1], v[2], R, U, st).map((x: number) => +x.toFixed(4))])); },
