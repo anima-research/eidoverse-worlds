@@ -9,7 +9,7 @@ import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leafforce.js";
 import { bodyFrame, fromBody } from "../shared/joints.js";
 import { colliderFor } from "../shared/bodyscale.js";
 import { NAV_NUDGE, type NavProbe } from "../shared/navgrid.js";
-import { gltfFor } from "./rigbones.ts";
+import { gltfFor, ModelRefusal } from "./rigbones.ts";
 
 const HEADLESS_CORE = fileURLToPath(new URL("./headless-core.mjs", import.meta.url));
 const CLIENT_CORE = fileURLToPath(new URL("../client/lib/core.js", import.meta.url));
@@ -305,6 +305,10 @@ async function skeletonFor(httpBase: string, avatarPath: string): Promise<Record
   let g;
   try { g = await gltfFor(httpBase, avatarPath); }
   catch (e) {
+    if (e instanceof ModelRefusal) {
+      console.error(`[physics] ${key} can't be read for skeleton (${e.message}); falling back to slump`);
+      return null;
+    }
     console.error(`[physics] failed to read ${key} for skeleton (will retry next fall):`, (e as Error).message);
     return null;
   }
