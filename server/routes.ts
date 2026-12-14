@@ -61,7 +61,7 @@ import { seatStore, announceProfileUpdate, MAX_PROPOSAL_BYTES } from "./seats.ts
 import { agentTokens, aid1JoinIdentity } from "./auth.ts";
 import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor, youAt, bearerOf, toldOf, httpProven } from "./access.ts";
 import { interruptedVisitorText } from "./oldworlds.ts";
-import { collidedVisitorText } from "./collided.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { setupPage, setupClaim } from "./setup.ts";
 import { setupOpen } from "./operators.ts";
 import { ClientLogRate, ClientLogStore, LIMITS as CLIENTLOG_LIMITS, scrub, holdsPrivateKey, boundLines } from "./clientlog.ts";
@@ -328,7 +328,8 @@ const ROUTES: Route[] = [
   {
     match: (u, req) => u.pathname === "/clientlog" && req.method === "POST",
     handler: async ({ req, url, srv }) => {
-      const label = (url.searchParams.get("world") ?? "").replace(/[^a-z0-9_-]/gi, "").slice(0, 64);
+      const rawWorld = url.searchParams.get("world") ?? "";
+      const label = WORLD_NAME_RE.test(rawWorld) ? rawWorld : "";
       if (url.searchParams.has("key")) return new Response("key belongs in the Authorization header", { status: 400 });
       const key = bearerOf(req);
       const session = sessionOfRequest(req);
@@ -520,7 +521,8 @@ const ROUTES: Route[] = [
       // /screenshot is idle while it waits for the frame: its own timeout, a little past the broker's longest wait, capped at
       // Bun's 255s idleTimeout ceiling (config.ts keeps SCREENSHOT_TIMEOUT_SEC under it).
       srv.timeout?.(req, Math.min(255, Math.ceil(screenshots.maxWaitMs / 1000) + 5));
-      const w = worlds.get(url.searchParams.get("world") ?? "commons");
+      const wname = url.searchParams.get("world") ?? "commons";
+      const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       const follow = url.searchParams.get("follow") ?? "";
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
       const q = url.searchParams;
@@ -603,6 +605,7 @@ const ROUTES: Route[] = [
       if (told.kind === "unavailable") return j(unavailable(name), 404);
       if (told.kind === "interrupted") return j({ world: name, exists: true, you: "none", state: "interrupted", why: interruptedVisitorText(name) });
       if (told.kind === "collided") return j({ world: name, exists: true, you: "none", state: "collided", why: collidedVisitorText(name, told.ids) });
+      if (told.kind === "case-collided") return j({ world: name, exists: true, you: "none", state: "case-collided", siblings: told.siblings, why: caseCollidedOperatorText(name, told.siblings) });
       if (told.kind === "old") return j({ world: name, exists: true, you: "none", state: "old-format", why: told.old.visitor });
       const door = told.door;
       const y = youAt(door, caller);
@@ -635,6 +638,7 @@ const ROUTES: Route[] = [
     handler: ({ req, url, srv }) => !mayRead(req) ? unauthorized() : new Response(
       JSON.stringify((() => {
         const name = url.searchParams.get("world") ?? "commons";
+        if (!WORLD_NAME_RE.test(name)) return { transport: "sfu", active: false };
         const w = worlds.get(name);
         return w && !visibleTo(doorFor(name), httpVisitor(req, srv)) ? { transport: "sfu", active: false } : sfuDiag(name);
       })()),

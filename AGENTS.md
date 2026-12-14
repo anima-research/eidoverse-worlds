@@ -571,9 +571,27 @@ document, angles are radians and `gravity` is world-down (a tipped brazier's
 smoke still rises); every other vector is in the emitter's own frame. The
 effect document format is trial and expected to grow: additions are
 designed to be additive, and a breaking change would ship with a
-translator. Names held for later (`space`, `collision`, `sub`,
-`render.mode`, `render.trail`, `spawn.rate`, `spawn.bursts`, instance
-`t0`) are refused as reserved: not built yet. `at` is
+translator. An emitter may also keep its particles where they were born
+(`space: "world"`: smoke trailing a carried torch), be born at a rate and
+in bursts (`spawn.rate`, `spawn.bursts: [{time, count, cycles, interval}]`;
+`amount` is then the pool's cap, and `oneShot` is refused beside them),
+launch out from its origin or a burst's point (`velocity.radial`, once at
+birth), collide with the world's surfaces (today ground and water:
+`collision {mode: rigid | hide, bounce, friction, radius, mask}`, radius
+× half the size;
+water is crossed either way, so bubbles rise out of it), start particles
+in other emitters where it hits, as each particle is born, or when it dies
+(`sub: [{emitter, on: collision | birth | death, count}]`, `on`
+required; a target
+collides only with its own `collision`), start with part of a parent's
+velocity (`velocity.inherit`), draw stretched along its motion, flat on
+the floor or upright (`render.mode: "stretched" | "horizontal" |
+"vertical"`), and sort its particles (`render.sort: "distance" |
+"oldest-in-front" | "youngest-in-front"`). An enum
+value a client doesn't know drops what holds it, a number past its limits
+is held to them, and the rest draws. Names held for later (`render.trail`,
+instance `t0`) are
+refused as reserved: not built yet. `at` is
 ENTITY-RELATIVE metres (±8): the emitter rides every move its thing makes;
 `part` hangs it on one node of its model. `scale` (0.01–100) multiplies
 every length in the effect (sizes, the space it fills, speeds, gravity) on
@@ -581,7 +599,7 @@ top of the thing's own scale, so a fire tuned at hearth size sits on a
 candle wick without retuning a number (`{effect: "fire", at: [0, 0.11, 0],
 scale: 0.025}`), and `look` says `scale 0.025`. A thing has one `particles`:
 emitters that burn together (a fire and its smoke) are one effect
-document's `emitters` (up to 4, each its own modules), and one you light
+document's `emitters` (up to 8, each its own modules), and one you light
 and put out on its own (the sparks) is a child thing with its own
 `particles` (`create {components: {parent: {to: "hearth"}, label: "sparks",
 particles: {...}}}`), narrated under its own name. `seed` makes the spawn

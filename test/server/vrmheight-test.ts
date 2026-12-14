@@ -302,8 +302,30 @@ console.log("the door's bodyHeightFor through /library (server/routes.ts route)"
       extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { head: { node: 99 } } } } } }));
     const noheadRig = await rigBonesFor(base, `${V}/nohead.vrm?v=1`), noheadH = await bodyHeightFor(base, `${V}/nohead.vrm?v=1`);
     check("a stature that can't be read doesn't lose the rig", noheadRig?.bones.includes("Wing") === true && noheadH === null, { noheadRig, noheadH });
-    // the file is replaced between the header read and the JSON read: that reading is tried again later
-    for (const [label, during] of [["a short second answer", body(V1).subarray(0, 30)],
+    // truncated file (same declared JSON length, short body): stable refusal kept for this version with a truthful reason
+    {
+      const short = body(V1).subarray(0, 30);
+      let hits = 0, truncated = true;
+      const srvT = Bun.serve({ port: 0, fetch: (req) => {
+        hits++;
+        const end = +(/bytes=0-(\d+)/.exec(req.headers.get("range") ?? "")?.[1] ?? -1);
+        const src = truncated ? short : body(V1);
+        return new Response(src.subarray(0, Math.min(src.length, end + 1)), { status: 206 });
+      } });
+      try {
+        const at = `http://localhost:${srvT.port}`, p = `${V}/trunc.vrm?v=1`;
+        const err1 = await bodyHeightFor(at, p).then(() => "", (e: Error) => e.message);
+        const hitsAfter1 = hits;
+        truncated = false;
+        const err2 = await bodyHeightFor(at, p).then(() => "", (e: Error) => e.message);
+        const rig2 = await rigBonesFor(at, p);
+        check("a stably truncated file under the same header length is kept as a refusal with a truthful reason",
+          err1 === "the file is shorter than its own header says" && err2 === err1 && rig2 === null && hitsAfter1 === 2 && hits === 2,
+          { err1, err2, rig2, hitsAfter1, hits });
+      } finally { srvT.stop(true); }
+    }
+    // the file is replaced between the header read and the JSON read (header length differs): dropped and retried
+    for (const [label, during] of [["a second answer whose header declares a different JSON length", glb({ asset: { version: "2.0" }, nodes: [{ name: "Replaced" }] })],
       ["a second answer whose header claims more than the cap", readFileSync(join(vdir, "padded.vrm")).subarray(0, body(V1).length)]] as const) {
       let swapping = true;
       const swap = Bun.serve({ port: 0, fetch: (req) => {
@@ -312,10 +334,10 @@ console.log("the door's bodyHeightFor through /library (server/routes.ts route)"
       } });
       try {
         const at = `http://localhost:${swap.port}`, p = `${V}/swap.vrm?v=1`;
-        const first = await bodyHeightFor(at, p).catch(() => null);
+        const err = await bodyHeightFor(at, p).then(() => "", (e: Error) => e.message);
         swapping = false;
         const later = await bodyHeightFor(at, p);
-        check(`${label} isn't kept as the file's reading`, first === null && near(later, 1.5), { first, later });
+        check(`${label} reports a mid-read change and is retried`, err === "the model changed while it was read" && near(later, 1.5), { err, later });
       } finally { swap.stop(true); }
     }
   } finally { globalThis.fetch = realFetch; srv.stop(true); }

@@ -5,7 +5,7 @@ import { normalizeReachBag, TOUCH_GAP, sameReach } from "../shared/reachwire.js"
 import { ReachBody } from "./physics.ts";
 import { PoseClips } from "./pose-clips.ts";
 import { CLIP_SLOTS } from "../shared/clipdefs.js";
-import { swimTargets, SWIM_CLIPS } from "../shared/swimpose.js";
+import { swimTargets, swimPose, usesSwimPose, SWIM_CLIPS } from "../shared/swimpose.js";
 import { planReaches, reachKey } from "../shared/reachorder.js";
 import { clampBodyScale } from "../shared/presencewire.js";
 import { R2D, wrapDeg } from "../shared/euler.js";
@@ -19,6 +19,7 @@ export type PublicPose = {
   p: number[]; yaw: number; speed: number; clip: string;
   pose?: Record<string, number[]> | null; wingsFolded?: boolean; poses?: string[]; reach?: unknown;
   clipTime?: number; clipRate?: number; clipTimeSlot?: string; pitch?: number; q?: number[];
+  locomotion?: { mode?: string; medium?: string; body?: string } | null;
   /** The wearer's chosen body size (shared/presencewire.js bodyWire): sent only
    *  when not 1, so absent = 1; untrusted, read through clampBodyScale. */
   scale?: number;
@@ -97,6 +98,14 @@ function applySwim(body: any, m: number, t: number) {
   for (const [name, x, y, z] of swimTargets(m, t) as [string, number, number, number][]) {
     const node = body.av.nodes[name];
     if (node) node.quaternion.setFromEuler(e.set(x, y, z, "YZX"));
+  }
+}
+
+function applySwimPose(body: any, t: number, surface: boolean) {
+  const e = new THREE.Euler();
+  for (const [name, rotation] of Object.entries(swimPose(t, surface) as Record<string, [number, number, number]>)) {
+    const node = body.av.nodes[name];
+    if (node) node.quaternion.setFromEuler(e.set(rotation[0], rotation[1], rotation[2]));
   }
 }
 
@@ -301,6 +310,8 @@ export class BodyStateReader {
           skipped.set(id, o.pose && postureUnavailable(o) ? passedOver(o) : "it changed while its skeleton loaded");
         else unloaded.set(id, cause);
       }
+      const evalTime = Date.now() / 1000;
+      const swimPoseUsed = new Set<string>();
       for (const [id, item] of loaded) {
         const o = observe(id), unread = o && validate(o);
         if (unread) { unloaded.set(id, unread); loaded.delete(id); continue; }
@@ -312,11 +323,16 @@ export class BodyStateReader {
         if (gone) { skipped.set(id, gone); loaded.delete(id); continue; }
         item.observation = o;
         const mapped = Object.fromEntries(Object.entries(o.pose!.pose ?? {}).filter(([name]) => Object.hasOwn(item.body.av.nodes, name)));
+        const hasOverride = Object.entries(mapped).some(([, v]) => !!poseChannels(v));
         item.body.poseAt(o.pose!.p, o.pose!.yaw, null, o.pose!.scale);
         const tilt = tiltQ(o.pose!);
         if (tilt) { item.body.av.root.quaternion.copy(tilt); item.body.av.root.updateMatrixWorld(true); }
         if (item.animation) this.clips.apply(item.animation, item.body, hasClipPhase(o.pose!) ? o.pose!.clipTime! : 0, item.rigKey);
-        if (SWIM_CLIPS.includes(o.pose!.clip)) applySwim(item.body, o.pose!.clip === "swim" ? 1 : 0, Date.now() / 1000);
+        if (SWIM_CLIPS.includes(o.pose!.clip)) applySwim(item.body, o.pose!.clip === "swim" ? 1 : 0, evalTime);
+        else if (usesSwimPose(o.pose!.locomotion, o.pose!.clip, { limp: o.pose!.clip === "ragdoll", override: hasOverride })) {
+          applySwimPose(item.body, evalTime, o.pose!.locomotion!.mode === "surface");
+          swimPoseUsed.add(id);
+        }
         if (Number.isFinite(o.pose!.pitch) && o.pose!.clip !== "ragdoll" && item.body.av.nodes.head) item.body.av.nodes.head.quaternion.premultiply(
           new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.max(-.5, Math.min(.6, o.pose!.pitch!))));
         item.body.holdPose(mapped, { raw: o.pose!.clip !== "ragdoll" });
@@ -325,8 +341,8 @@ export class BodyStateReader {
       const own = loaded.get(who)!;
       const pose = own.observation.pose!;
       out.publishedRotations = structuredClone(pose.pose ?? {});
-      out.poseEvaluation = SWIM_CLIPS.includes(pose.clip)
-        ? { clip: pose.clip, source: "procedural_swim", time: Date.now() / 1000, phase: "reader_clock" }
+      out.poseEvaluation = SWIM_CLIPS.includes(pose.clip) || swimPoseUsed.has(who)
+        ? { clip: pose.clip, source: "procedural_swim", time: evalTime, phase: "reader_clock" }
         : { clip: pose.clip, source: own.animation ? "vrma" : pose.clip === "ragdoll" ? "published_physics" : "rest_pose_estimate",
           time: hasClipPhase(pose) ? pose.clipTime : 0, phase: hasClipPhase(pose) ? "published" : "initial_frame_estimate" };
       out.unmappedBones = Object.keys(pose.pose ?? {}).filter(n => !Object.hasOwn(own.body.av.nodes, n));

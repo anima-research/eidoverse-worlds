@@ -51,6 +51,7 @@ const CASES: [string, string | null, string | null, string, boolean][] = [
   ["?world=lab", "x", "garden", "lab", false],                       // …and the link beats both
   ["?spectate", null, "garden", "commons", false],
   ["", "lab", "../bad", "lab", true],                                // a bad tab value falls through
+  ["", "_old", null, "_old", true],                                  // existing leading _/- worlds stay readable
 ];
 const label = (q: string, last: string | null, tab: string | null) => `"${q}" last ${JSON.stringify(last)} tab ${JSON.stringify(tab)}`;
 for (const [q, last, tab, world, remembered] of CASES) {
@@ -61,8 +62,8 @@ for (const [q, last, tab, world, remembered] of CASES) {
 
 {
   const { isWorldName } = await import("../../client/lib/base.js");
-  check("isWorldName: the server's rule (letters, digits, _ -, 1–64)",
-    isWorldName("garden") && isWorldName("Roam-lobby_1") && isWorldName("x".repeat(64))
+  check("isWorldName: the server's rule (1–64 letters, digits, _ -)",
+    isWorldName("garden") && isWorldName("Roam-lobby_1") && isWorldName("_old") && isWorldName("x".repeat(64))
       && !isWorldName("") && !isWorldName("x".repeat(65)) && !isWorldName("../etc") && !isWorldName("a b") && !isWorldName(null));
 }
 
