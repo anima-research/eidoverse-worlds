@@ -373,7 +373,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     if (!SUBS.length) return;
     subAt[0] = x; subAt[1] = y; subAt[2] = z; subVel[0] = vx[i]; subVel[1] = vy[i]; subVel[2] = vz[i];
     if (COL) for (const [ci, c] of HITS.entries()) subSides[ci][1] = c.solid === false ? sides[i * NH + ci] : 1;
-    for (const [k, s] of SUBS.entries()) if (s.on === on) subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local', sides: COL ? subSides : null });
+    for (const [k, s] of SUBS.entries()) if (s.on === on) subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local', sides: COL ? subSides : null, share: 1 });   // its parents were thinned already
   }
 
   const kill = (i) => { if (active[i]) { active[i] = 0; live--; } };
@@ -534,14 +534,14 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   sim.setEmitting = (on) => { on = !!on && !sim.driven; if (on === sim.emitting) return; sim.emitting = on; if (on) { sim.active = true; sim.finished = false;
     if (RATE) { spawnClock = 0; rateAcc = 0; burstAcc.fill(0); nextCycle.fill(0); sim.time = 0; sim.cycle = 0; } } };   // a rate emitter plays again from its start (Unity's Play)
   /**
-   * Godot's emit_particle: `count` × sim.ratio particles born now about `at` (this emitter's frame), drawn by its own
+   * Godot's emit_particle: `count` × sim.ratio (or × `share`: 1 from a sub-emitter, whose parents are the share) particles born now about `at` (this emitter's frame), drawn by its own
    * shape and launch velocity scaled by `scale` (as through a scaled emitter: offset, speed and size together), plus
    * velocity.inherit × `emitterVelocity` (Godot's EMITTER_VELOCITY: the source's, a thrower or a parent particle). Each
    * takes a free slot and lives its lifetime; a full pool drops the rest (Godot, Unity) into sim.dropped. Works with
    * emitting off: a burst pool, a sub-emitter's target. Returns how many were born.
    */
-  sim.emit = (count, { at = ORIGIN, scale = 1, emitterVelocity = ORIGIN, space = 'local', sides = null } = {}) => {
-    emitAcc += Math.max(0, count) * sim.ratio; let k = Math.floor(emitAcc); emitAcc -= k;
+  sim.emit = (count, { at = ORIGIN, scale = 1, emitterVelocity = ORIGIN, space = 'local', sides = null, share = sim.ratio } = {}) => {
+    emitAcc += Math.max(0, count) * share; let k = Math.floor(emitAcc); emitAcc -= k;
     if (k <= 0) return 0;
     const b = { at: inSim(at, space === 'world', true, EA), scale, vel: inSim(emitterVelocity, space === 'world', false, EB), sides }; let made = 0;
     for (; made < k; made++) { const i = takeSlot(); if (i < 0) break; spawnOne(i, b); ptime[i] = 0; drawn[i] = 0; }

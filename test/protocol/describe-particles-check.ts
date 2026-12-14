@@ -75,7 +75,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["not emitting: the living finish, none born", "shared/particlesim.js", "if (!sim.emitting) { kill(i); continue; }", "", ["G7"]],
   ["the seed seeds each particle", "shared/particlesim.js", "pseed[i] = (base + 1 + i + Math.imul(sim.cycle, n)) >>> 0;", "pseed[i] = (1 + i + Math.imul(sim.cycle, n)) >>> 0;", ["G8"]],
   ["an emitted particle lives its own life, not the cycle's", "shared/particlesim.js", "if (emitted[i] && active[i]) { restart = false; localDelta = delta; }", "", ["G9"]],
-  ["emit makes count × the quality share", "shared/particlesim.js", "emitAcc += Math.max(0, count) * sim.ratio;", "emitAcc += Math.max(0, count);", ["G9"]],
+  ["emit makes count × the quality share", "shared/particlesim.js", "emitAcc += Math.max(0, count) * share;", "emitAcc += Math.max(0, count);", ["G9"]],
+  ["a sub-emit takes the quality share once", "shared/particlesim.js", "sides: COL ? subSides : null, share: 1 });", "sides: COL ? subSides : null });", ["G15"]],
   ["emit adds inherit × the source's velocity", "shared/particlesim.js", "if (src && INHERIT) { vx[i] += INHERIT * src[0];", "if (src && INHERIT) { vx[i] += 0;", ["G9", "G10", "G11"]],
   ["a full pool refuses without a walk", "shared/particlesim.js", "    if (live >= n) return -1;", "    void 0;", ["G9"]],
   ["a death frees its slot", "shared/particlesim.js", "if (active[i]) { active[i] = 0; live--; }", "if (active[i]) { active[i] = 0; }", ["G9", "G17"]],
@@ -411,7 +412,7 @@ const cases: Case[] = [
       return { w: { still: w.stillX, n: w.movedX.length, ahead: Math.max(...w.movedX) - 2, v: w.movedV }, l: l.frameX, got, idle: resume(false), skipped: resume(true) }; },
     good: (o) => o.w.still.length > 2 && o.w.still.every((x: number) => x === 0) && o.w.n >= 8 && o.w.ahead < 0 && o.w.v.every((v: number) => Math.abs(v - 2) < 1e-6)
       && o.l.length > 2 && o.l.every((x: number) => x === 0) && o.got && Math.abs(o.got[0] - 10.5) < 1e-6 && Math.abs(o.got[1]) < 1e-6 && o.idle === 0 && o.skipped === 0 },
-  { id: "G15", what: "sub-emitters on birth and death (Unity's Birth and Death; Godot's at_start and at_end): a rocket's birth starts its amount where it is born, its death a 150-spark burst where its life ends; a rocket that a hide collision ends before then has no death (Unity: only a lifetime's end is one)", run() {
+  { id: "G15", what: "sub-emitters on birth and death (Unity's Birth and Death; Godot's at_start and at_end): a rocket's birth starts its amount where it is born, its death a 150-spark burst where its life ends; a rocket that a hide collision ends before then has no death (Unity: only a lifetime's end is one); the quality share thins the parents once, never their sub-emits again", run() {
       const rocket = (dir: number) => { const es = [em({ spawn: { amount: 1, lifetime: 0.5 }, velocity: { direction: [0, dir, 0], spread: 0, speed: [10, 10] }, forces: { gravity: [0, 0, 0] }, collision: { mode: "hide" },
           sub: [{ emitter: 1, on: "birth", amount: 2 }, { emitter: 2, on: "death", amount: 150 }] }), { ...em({ spawn: { amount: 10, lifetime: 9 }, forces: { gravity: [0, 0, 0] } }), driven: true }, { ...em({ spawn: { amount: 200, lifetime: 9 }, forces: { gravity: [0, 0, 0] } }), driven: true }];
         const sims = es.map((e: any, i: number) => PS.makeSim(e, { seed: i + 1, colliders: i ? [] : [{ name: "floor", heightAt: () => -1 }] })); PS.linkSubEmitters(es, sims);
@@ -423,8 +424,12 @@ const cases: Case[] = [
       const es = [em({ spawn: { amount: 4, lifetime: 0.25, explosiveness: 1 }, sub: [{ emitter: 1, on: "death", amount: 1 }] }), { ...em({ spawn: { amount: 40, lifetime: 9 } }), driven: true }];
       const sims = es.map((e: any, i: number) => PS.makeSim(e, { seed: i + 1 })); PS.linkSubEmitters(es, sims);
       for (let t = 0; t < 0.6; t += 1 / 60) for (const m of sims) m.step(1 / 60);
-      return { up: rocket(1), down: rocket(-1), cycle: alive(sims[1]).length }; },
-    good: (o) => o.cycle === 8 && o.up.born.length === 2 && o.up.born.every((y: number) => y === 0) && o.up.burst === 150 && o.up.at > 4.8 && o.up.at < 5.3
+      // the quality share applies once: at 0.5, half the 100 parents are born and each starts its 4 (not a quarter's worth)
+      const q = [em({ spawn: { amount: 100, lifetime: 1, explosiveness: 1 }, sub: [{ emitter: 1, on: "birth", amount: 4 }] }), { ...em({ spawn: { amount: 400, lifetime: 9 } }), driven: true }];
+      const qs = q.map((e: any, i: number) => PS.makeSim(e, { seed: i + 1 })); PS.linkSubEmitters(q, qs); for (const m of qs) m.ratio = 0.5;
+      for (const m of qs) m.step(1 / 60);
+      return { up: rocket(1), down: rocket(-1), cycle: alive(sims[1]).length, share: [alive(qs[0]).length, alive(qs[1]).length] }; },
+    good: (o) => JSON.stringify(o.share) === "[50,200]" && o.cycle === 8 && o.up.born.length === 2 && o.up.born.every((y: number) => y === 0) && o.up.burst === 150 && o.up.at > 4.8 && o.up.at < 5.3
       && o.down.born.length === 2 && o.down.burst === 0 },
   { id: "G17", what: "spawn.rate and spawn.bursts (Unity's Emission): 20 a second is 20 a second at 30 and 120 fps, each its own particle (no two alike), amount the pool's cap; rate 0 with bursts (time, count, cycles, interval) births just the bursts, on time; oneShot stops them at one lifetime; playing again starts the bursts over; the door refuses explosiveness with a rate", run(s) { cast(s);
       const rated = (fps: number) => { const m = PS.makeSim(em({ spawn: { amount: 100, lifetime: 1, rate: 20 } }), { seed: 4 }); for (let k = 0; k < 2 * fps; k++) m.step(1 / fps);
