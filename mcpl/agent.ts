@@ -292,7 +292,7 @@ export class WorldAgent {
     const y = this.feetGround(false, pt);
     return { x: pt.x, y, z: pt.z, yaw: exit.yaw };
   }
-  setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null, precomputed?: { x: number; y: number; z: number; yaw: number } | null) {
+  setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null) {
     if (seat) {
       if (this.flight) this.endFlight("seat");
       this.myOccupancy = seat;
@@ -301,7 +301,7 @@ export class WorldAgent {
     }
     const was = this.myOccupancy;
     if (was) {
-      const land = precomputed ?? this.occupancyLanding(was, at);
+      const land = this.occupancyLanding(was, at);
       this.pos.x = land.x; this.pos.y = land.y; this.pos.z = land.z;
       this.yaw = land.yaw;
       this.vy = 0; this.grounded = true;
@@ -1700,7 +1700,7 @@ export class WorldAgent {
       if (!sticky) { this.heldPose = null; this.heldPoseAuthored = false; }
       if (this.clip === "ragdoll") this.clip = "walk";
     }
-    if (this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null, null, unseat);
+    if (this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
     const supportAt = support.kind === "terrain" ? (wx: number, wz: number) => this.heightAt(wx, wz) : () => support.height;
     const standFrom = { x: this.pos.x, y: feetY, z: this.pos.z };
     this.pos.y = inWorld(this.world, () => (collidersReady() ? standOn(standFrom, supportAt) : null)) ?? support.height;
