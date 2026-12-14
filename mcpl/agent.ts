@@ -169,6 +169,7 @@ export class WorldAgent {
 
   cannedY: number | null = null;
   hipsAboveRoot: number | null = null;
+  slumpDrop: number | null = null;
 
   private heldPoseSticky: Record<string, PoseValue> | null = null;
   draggedBy: string | null = null;
@@ -266,7 +267,7 @@ export class WorldAgent {
       if (text) { const who = subj; this.inbox.push({ ts, kind: "act", who, text }); this.onEvent?.({ ts, kind: "act", who, text }); }
     }
   }
-  private occupancyLanding(seat: { to: string; pose?: string; at?: number }, at?: number[] | null): { x: number; y: number; z: number; yaw: number } {
+  occupancyLanding(seat: { to: string; pose?: string; at?: number }, at?: number[] | null): { x: number; y: number; z: number; yaw: number } {
     const now = this.serverNow();
     const sock = this.socketRec(seat.to);
     const hostId = sock?.host ?? this.mounts.get(seat.to)?.to ?? null;
@@ -299,7 +300,7 @@ export class WorldAgent {
       this.stopSim(false);
       if (this.clip === "ragdoll") this.clip = "idle";
       if (!this.heldPoseAuthored) this.heldPose = null;
-      this.hipsAboveRoot = null;
+      this.hipsAboveRoot = null; this.slumpDrop = null;
       this.myOccupancy = seat;
       this.mounts.set(this.name, { ...seat });
       this.handBack();
@@ -310,7 +311,7 @@ export class WorldAgent {
       const land = this.occupancyLanding(was, at);
       this.pos.x = land.x; this.pos.y = land.y; this.pos.z = land.z;
       this.yaw = land.yaw;
-      this.hipsAboveRoot = null;
+      this.hipsAboveRoot = null; this.slumpDrop = null;
       ++this.bodyEpoch;
     }
     this.myOccupancy = null;
@@ -1055,7 +1056,7 @@ export class WorldAgent {
         if (!this.heldPoseAuthored) this.heldPose = null;
         this.clip = "idle";
       }
-      this.hipsAboveRoot = null;
+      this.hipsAboveRoot = null; this.slumpDrop = null;
       this.pos.x = sp.pos[0]; this.pos.y = sp.pos[1]; this.pos.z = sp.pos[2]; this.yaw = sp.yaw;
       this.handBack();
       const r = await this.request("move", { to: sp.pos, teleport: true, reason: FELL });
@@ -1226,7 +1227,6 @@ export class WorldAgent {
     const terrainG = admittedHeight ?? this.standingGround();
     const target = this.target;
     const colliding = feetFree && collidersReady();
-    const stampMoved = this.feetMovedSinceStep();
     const fallingFree = !colliding && !this.held() && this.aloft();
     let groundY: number | null = null;
     const yBefore = this.pos.y;
@@ -1240,7 +1240,6 @@ export class WorldAgent {
       if (feetFree) groundY = terrainG(this.pos.x, this.pos.z);
     }
     if (fallingFree) {
-      if (stampMoved) { this.grounded = false; this.vy = 0; }
       const lift = this.feetY(this.isSlumped()) - this.pos.y, canned = this.rootCanned();
       const g = this.feetAt(this.pos.x, this.pos.z, this.pos.y + lift, terrainG), wl = this.levelHere();
       this.vy -= GRAVITY * dt; this.pos.y += this.vy * dt;
@@ -1304,6 +1303,7 @@ export class WorldAgent {
     this.speed = 0;
     const held = this.heldPose;
     this.clip = "ragdoll";
+    this.slumpDrop = null;
     this.heldPose ??= DOWNED_POSE;
     this.reaches.clear();
     this.bodyNotice(by, notice);
@@ -1421,7 +1421,16 @@ export class WorldAgent {
     }
     if (out.done) {
       this.stopSim(false);
-      this.handBack({ resting: !!(out.settled && out.supported) });
+      const resting = !!(out.settled && out.supported);
+      if (resting) {
+        const probeY = this.pos.y + (this.hipsAboveRoot ?? RAGDOLL_ROOT_DROP);
+        const surface = this.feetAt(this.pos.x, this.pos.z, probeY, (x, z) => this.groundAt(x, z, probeY));
+        const drop = surface - this.pos.y;
+        this.slumpDrop = Number.isFinite(drop) && drop >= -0.2 && drop <= 2.0 ? drop : null;
+      } else {
+        this.slumpDrop = null;
+      }
+      this.handBack({ resting });
     }
   }
   stopSim(release = true) {
@@ -1770,7 +1779,7 @@ export class WorldAgent {
     if (this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
     const supportAt = support.kind === "terrain" ? (wx: number, wz: number) => this.heightAt(wx, wz) : () => support.height;
     const standFrom = { x: this.pos.x, y: feetY, z: this.pos.z };
-    this.hipsAboveRoot = null;
+    this.hipsAboveRoot = null; this.slumpDrop = null;
     this.pos.y = inWorld(this.world, () => (collidersReady() ? standOn(standFrom, supportAt) : null)) ?? support.height;
     this.handBack({ resting: true, vy: 0 }); this.stallTicks = 0; this.walkStall = null;
     this.legTolerance = routed ? NAV_NUDGE : 0;
@@ -1877,10 +1886,6 @@ export class WorldAgent {
   }
 
   private stepFeet(mx: number, mz: number, dt: number, terrain: (x: number, z: number) => number): number {
-    if (this.feetMovedSinceStep()) {
-      this.grounded = !this.feetOffGround();
-      this.vy = 0;
-    }
     const n = Math.max(1, Math.ceil(Math.hypot(mx, mz) / COLLIDE_SUBSTEP));
     const sdt = dt / n;
     let ground = terrain(this.pos.x, this.pos.z);
@@ -1917,7 +1922,7 @@ export class WorldAgent {
   }
 
   feetY(slumped: boolean): number {
-    return slumped && !this.rootCanned() ? this.pos.y + RAGDOLL_ROOT_DROP : this.pos.y;
+    return slumped && !this.rootCanned() ? this.pos.y + (this.slumpDrop ?? RAGDOLL_ROOT_DROP) : this.pos.y;
   }
 
   private killzY(): number {
@@ -2270,7 +2275,7 @@ export class WorldAgent {
       ++this.bodyEpoch;
       this.body?.stop(); this.stopSim(false);
       this.clip = "idle";
-      this.hipsAboveRoot = null;
+      this.hipsAboveRoot = null; this.slumpDrop = null;
       this.pos.y = this.feetGround(true);
       this.handBack();
     }
@@ -2297,7 +2302,7 @@ export class WorldAgent {
     if (down || (this.heldPose && !this.heldPoseAuthored)) {
       this.body?.stop(); this.stopSim(false);
       this.heldPose = null; this.heldPoseAuthored = false;
-      this.hipsAboveRoot = null;
+      this.hipsAboveRoot = null; this.slumpDrop = null;
       this.pos.y = this.feetGround(true);
       this.handBack();
     }

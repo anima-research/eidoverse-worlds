@@ -1057,7 +1057,6 @@ export class AmmoRagdoll extends BodyEngineBase {
   }
 
   _hasSupport() {
-    if (this.floating) return true;
     const disp = this.world?.getDispatcher?.();
     if (!disp || !this._staticPtrs || !this._corePtrs) return false;
     const n = disp.getNumManifolds();

@@ -148,8 +148,7 @@ console.log("\nstorey-aware walking\n");
 }
 {
   const ag = agentIn(20);              // floating far above the house: nothing under the feet
-  void ag.walkNow(3.5, 0.5, false, 30_000, 0.01, undefined, {});
-  const legs = ag.legs.slice(); ag.stop();
+  const legs = await legsAfterFall(ag, 3.5, 0.5);
   check("a floating y is not trusted: the body resolves to the terrain and walks the ground plan",
     legs.length === 0 && ag.pos.y === 0, `legs=${JSON.stringify(legs)} y=${ag.pos.y}`);
 }
@@ -880,14 +879,22 @@ console.log("\nwhat is placed on an upper storey is walked round, as it is on th
   // terrain's, and goes down; just over, it is a storey, which a walk from it
   // can't leave. A walk from the ground isn't checked (#200 doesn't change
   // ground walks).
+  const { boxMesh } = await import("../fixtures/two-storey-fixture.ts");
+  const { registerMeshSupport, removeSupport } = await import("../../mcpl/physics.ts");
   for (const [h, storey] of [[+(NAV_STEP - 0.02).toFixed(2), false], [+(NAV_STEP + 0.02).toFixed(2), true]] as const) {
     const LOW = { levels: [{ y: h - 0.1, tiles, walls: [], apertures: [] }] };
     const lowY = planStructure(LOW).levels[0].y;
     const on = agentIn(lowY, { house: LOW });
     const NONE = { entity: "none", level: -2 };   // a walk's own floor that isn't here
     const kind = on.walkSupport().kind, top = on.ground.floorMeant(2.5, 1.5, lowY, {}, NONE)?.entity, groundOf = on.ground.floorMeant(2.5, 1.5, 0, {}, NONE)?.entity;
-    if (!storey) { on.joined = true; landing(on, 0); on.joined = false; }
-    const down = await tryWalk(on, 2.5, 1.5, 0);
+    const deckKey = "test/low-deck";
+    let down: { setOff: boolean; refusal: string };
+    if (!storey) {
+      const { pos, idx } = boxMesh([[0, lowY - 0.1, 0, 4, lowY, 3]]);
+      await registerMeshSupport("storey-walk", deckKey, { positions: new Float32Array(pos), indices: new Uint32Array(idx) }, { position: [0, 0, 0], yaw: 0, scale: 1 });
+    }
+    try { down = await tryWalk(on, 2.5, 1.5, 0); }
+    finally { if (!storey) await removeSupport("storey-walk", deckKey); }
     const off = agentIn(0, { house: LOW });
     off.pos = { x: -1, y: 0, z: 0.5 };
     const up = await tryWalk(off, 2.5, 1.5, lowY);

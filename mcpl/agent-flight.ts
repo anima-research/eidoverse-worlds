@@ -203,20 +203,32 @@ export class AgentFlight {
     if (this.a.draggedBy) return refused("cannot take off — someone is dragging you");
     if (this.a.pins.size > 0) return refused("cannot take off — you are pinned in place");
     if (this.a.feetSettling) return refused("cannot take off — the world is still loading under your feet; try again in a moment");
-    if (this.a.myOccupancy) {
-      if (!this.a.mayVacate("menu")) return refused("cannot take off — this seat holds you; detach {escape: true} to leave it");
-      this.a.setOccupant(null);
+    if (this.a.myOccupancy && !this.a.mayVacate("menu")) {
+      return refused("cannot take off — this seat holds you; detach {escape: true} to leave it");
     }
-    if (this.a.support() === "none") return refused('already airborne (falling) — move {mode: "fly"} once you are on the ground');
-    const feetY = this.a.feetY(this.a.isSlumped());
+    if (!this.a.myOccupancy && this.a.support() === "none") {
+      return refused('already airborne (falling) — move {mode: "fly"} once you are on the ground');
+    }
+    const cfg = this.a.flightCfg ?? flightConfig();
+    const seatLand = this.a.myOccupancy ? this.a.occupancyLanding(this.a.myOccupancy) : null;
+    const x = seatLand ? seatLand.x : this.a.pos.x, z = seatLand ? seatLand.z : this.a.pos.z;
+    const feetY = seatLand ? seatLand.y : this.a.feetY(this.a.isSlumped());
+    const yaw = seatLand ? seatLand.yaw : this.a.yaw;
+    const groundY = this.a.groundAt(x, z, feetY);
+    const baseFlight = this.a.flight && this.a.flight.phase === "GROUND"
+      ? this.a.flight
+      : flightState({ phase: "GROUND", pos: { x, y: groundY, z }, yaw: intYaw(yaw) }, cfg);
+    const nextFlight = flightTakeOff(cfg, baseFlight, { groundY });
+    const ev = nextFlight.events.find((e: any) => e.kind === "takeoff.refused");
+    if (ev) return refused(`still standing — ${flightFixInOurTools(ev.reason)}`);
+    if (this.a.myOccupancy) this.a.setOccupant(null);
     this.a.endFloat();
     ++this.a.bodyEpoch; this.a.body?.stop(); this.a.stopSim(false);
-    if (!this.a.flight || this.a.flight.phase !== "GROUND") this.flightBegin(feetY);
-    this.a.heldPose = null; this.a.heldPoseAuthored = false; this.a.hipsAboveRoot = null;
-    this.a.flight = flightTakeOff(this.a.flightCfg, this.a.flight,
-      { groundY: this.a.groundAt(this.a.pos.x, this.a.pos.z, feetY) });
-    const ev = this.a.flight.events.find((e: any) => e.kind === "takeoff.refused");
-    if (ev) { return refused(`still standing — ${flightFixInOurTools(ev.reason)}`); }
+    this.a.stop();
+    this.a.flightCfg = cfg;
+    this.a.flight = nextFlight;
+    this.a.heldPose = null; this.a.heldPoseAuthored = false; this.a.hipsAboveRoot = null; this.a.slumpDrop = null;
+    this.a.handBack();
     return done(`took off — ${this.a.flight.pos.y.toFixed(1)}m, stamina ${this.a.flight.stamina.toFixed(0)}/100`);
   }
 

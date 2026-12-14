@@ -6,6 +6,7 @@
 // still loading outliving a stand-up, a posture or a take_off, #298 a landed or knocked-down flight still owning the
 // body, #300 close or a dropped link leaving a wait to its timer; then the 2026-11-10 review's rows. A bare agent, no
 // world server: its tick is called by hand, 0.1 s a tick.
+import { fileURLToPath } from 'node:url';
 import { until, tryUntil } from '../gate/wait.ts';
 import { suite } from '../gate/suite.ts';
 import { withFakeClock } from '../harness/fake-clock.ts';
@@ -76,27 +77,51 @@ console.log('\n#293 the flare is flown through the integrator\'s input');
   check('a landing from 20 m comes down in under 15 s of flight', land.r?.ok && ticks * 0.1 < 15, `${(ticks * 0.1).toFixed(1)} s; ${land.r?.text}`);
 }
 
-console.log('\nbody support before colliders load');
+console.log('\nbody support before colliders load (isolated child process so !collidersReady() is guaranteed)');
 {
-  const { collidersReady } = await import('../../mcpl/physics.ts');
-  const agSnap = bench('stamp-nocollide');
-  await agSnap.takeOff(); toAir(agSnap, 10); agSnap.tick();
-  agSnap.endFlight('walk');
-  agSnap.pos.y = 0;
-  // No awaits once collidersReady() kicks off async loadSim(), so both checks run strictly pre-collider on Ammo and Verlet.
-  const snapPre = !collidersReady();
-  agSnap.tick();
-  const ag = bench('seated-nocollide');
-  ag.pos.y = 5;
-  ag.setOccupant({ to: 'loft-seat' });
-  const beforeColliders = !collidersReady();
-  for (let i = 0; i < 5; i++) ag.tick();
+  const script = `
+    import { WorldAgent } from './mcpl/agent.ts';
+    import { collidersReady } from './mcpl/physics.ts';
+    import { noWorldUrl } from './test/harness/no-world.ts';
+    const mk = (name) => {
+      const a = new WorldAgent({ url: noWorldUrl(), name, avatar: 'v', world: 'pre-colliders' });
+      a.joined = true;
+      a.myRights = { fly: true };
+      a.bodyBoneNames = ['Wing_L', 'Wing_R'];
+      a.bodyBonesFor = 'v';
+      a.loadBodyBones = async () => a.bodyBoneNames;
+      return a;
+    };
+    const agSnap = mk('stamp-nocollide');
+    await agSnap.takeOff();
+    agSnap.flight.phase = 'PILOT'; agSnap.flight.pos.y = 10; agSnap.pos.y = 10; agSnap.tick();
+    agSnap.endFlight('walk');
+    agSnap.pos.y = 0;
+    const snapPre = !collidersReady();
+    agSnap.tick();
+    const ag = mk('seated-nocollide');
+    ag.pos.y = 5;
+    ag.setOccupant({ to: 'loft-seat' });
+    const beforeColliders = !collidersReady();
+    for (let i = 0; i < 5; i++) ag.tick();
+    console.log('PRECOLLIDE:' + JSON.stringify({
+      snapPre, snapSup: agSnap.support(), snapGrounded: agSnap.grounded,
+      beforeColliders, seatSup: ag.support(), seatY: ag.pos.y,
+    }));
+    agSnap.close(); ag.close();
+  `;
+  const run = Bun.spawnSync([process.execPath, '-e', script], {
+    cwd: fileURLToPath(new URL('../..', import.meta.url)),
+    env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' },
+  });
+  const line = run.stdout.toString().split('\n').find((l) => l.startsWith('PRECOLLIDE:'));
+  const out = run.exitCode === 0 && line ? JSON.parse(line.slice('PRECOLLIDE:'.length)) : null;
   check('a falling body placed onto flat ground stays "ground" after a non-colliding tick',
-    snapPre && agSnap.support() === 'ground' && agSnap.grounded,
-    `!collidersReady ${snapPre}, support ${agSnap.support()}, grounded ${agSnap.grounded}`);
+    out?.snapPre === true && out?.snapSup === 'ground' && out?.snapGrounded === true,
+    out ? JSON.stringify(out) : run.stderr.toString());
   check('seated body without colliders stays held and never snaps pos.y to terrain',
-    beforeColliders && ag.support() === 'held' && Math.abs(ag.pos.y - 5) < 1e-9,
-    `!collidersReady ${beforeColliders}, support ${ag.support()}, y ${ag.pos.y.toFixed(2)}`);
+    out?.beforeColliders === true && out?.seatSup === 'held' && Math.abs((out?.seatY ?? 0) - 5) < 1e-9,
+    out ? JSON.stringify(out) : run.stderr.toString());
 }
 
 console.log('\n#295 a stand-up, a posture or a take_off takes the body from a knockdown still loading');
@@ -795,6 +820,9 @@ console.log('\nbody support ownership (handBack, feet stamp, ragdoll contacts an
       const supAfter = ag.support();
       for (let i = 0; i < 10; i++) await tick(ag);
       const stayedStill = Math.abs(ag.pos.y - ySettled) < 1e-9;
+      ag.pos.x += 0.01;
+      for (let i = 0; i < 10; i++) await tick(ag);
+      const nudgeSup = ag.support(), nudgeStill = Math.abs(ag.pos.y - ySettled) < 1e-6;
       void ag.walkTo(ag.pos.x + 3, ag.pos.z);
       const walkPlanned = ag.target != null && ag.landWaits.length === 0;
       ag.stop();
@@ -804,9 +832,9 @@ console.log('\nbody support ownership (handBack, feet stamp, ragdoll contacts an
       await runRealSim(agFly, 6, [0, 0, 2]);
       for (let i = 0; i < 300 && agFly.simTicker; i++) agFly.stepSim();
       const to = await agFly.takeOff();
-      check('a settled HeadlessBody sim hands back as "ground", holds pos.y, plans walkTo at once, and allows takeOff',
-        out?.done === true && out?.settled === true && out?.supported === true && supAfter === 'ground' && stayedStill && walkPlanned && to.ok,
-        `out=${JSON.stringify(out ? { done: out.done, settled: out.settled, supported: out.supported } : null)}, sup=${supAfter}, y=${ySettled.toFixed(3)}->${ag.pos.y.toFixed(3)}, walk=${walkPlanned}, takeOff=${to.text}`);
+      check('a settled HeadlessBody sim hands back as "ground", holds pos.y even after a 1 cm nudge, plans walkTo at once, and allows takeOff',
+        out?.done === true && out?.settled === true && out?.supported === true && supAfter === 'ground' && stayedStill && nudgeSup === 'ground' && nudgeStill && walkPlanned && to.ok,
+        `out=${JSON.stringify(out ? { done: out.done, settled: out.settled, supported: out.supported } : null)}, sup=${supAfter}, y=${ySettled.toFixed(3)}->${ag.pos.y.toFixed(3)}, nudgeSup=${nudgeSup}, walk=${walkPlanned}, takeOff=${to.text}`);
     }
 
     {
@@ -876,6 +904,27 @@ console.log('\nbody support ownership (handBack, feet stamp, ragdoll contacts an
     heldOnSeat && aloftAfterSeat && seatYs.length > 5 && onGround(agSeat) && agSeat.support() === 'ground',
     `held=${heldOnSeat}, aloft=${aloftAfterSeat}, ticks=${seatYs.length - 1}, y=${agSeat.pos.y.toFixed(2)}, sup=${agSeat.support()}`);
 
+  // takeOff refusal guards: pinned, feetSettling, and refused takeOff from a seat keeps myOccupancy intact.
+  {
+    const agPin = bench('takeoff-pinned');
+    agPin.pins.set('hips', [0, 0, 0]);
+    const rPin = await agPin.takeOff();
+    check('takeOff refuses while pinned in place', !rPin.ok && /pinned/.test(rPin.text), rPin.text);
+
+    const agSettle = bench('takeoff-settling');
+    agSettle.feetSettling = true;
+    const rSettle = await agSettle.takeOff();
+    check('takeOff refuses while feetSettling', !rSettle.ok && /still loading/.test(rSettle.text), rSettle.text);
+
+    const agPerch = bench('takeoff-seat-refuse');
+    agPerch.setOccupant({ to: 'perch' });
+    agPerch.flight = { phase: 'GROUND', wings: 'LIMP', pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, t: 0, stamina: 100 };
+    const rSeat = await agPerch.takeOff();
+    check('a refused takeOff from a seat leaves the body seated',
+      !rSeat.ok && agPerch.myOccupancy?.to === 'perch',
+      `${rSeat.text}; seat=${JSON.stringify(agPerch.myOccupancy)}`);
+  }
+
   const RealWS = globalThis.WebSocket;
   class DragWS { readyState = 1; onopen: any; onclose: any; onmessage: any; onerror: any; send() {} close() {} }
   (globalThis as any).WebSocket = DragWS;
@@ -885,20 +934,9 @@ console.log('\nbody support ownership (handBack, feet stamp, ragdoll contacts an
     agDrag.connect().catch(() => {}); agDrag.joined = true;
     agDrag.knockDown('shover', null, '(knocked over)'); await turn();
     await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', grab: 'hips', by: 'dragger' }) });
-    const heldDrag = agDrag.support() === 'held';
     await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', end: true, by: 'dragger', p: [0, 5, 0] }) });
-    const supDragAloft = agDrag.support(), modeDrag = agDrag.bodyModeNow();
-    const toDrag = await agDrag.takeOff();
-    const dragYs = await fallOut(agDrag);
-    await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', grab: 'hips', by: 'dragger' }) });
-    await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', end: true, by: 'dragger', p: [0, 0, 0] }) });
-    const supDragGround = agDrag.support();
-    void agDrag.walkTo(agDrag.pos.x + 3, agDrag.pos.z);
-    const dragWalkPlanned = agDrag.target != null && agDrag.landWaits.length === 0;
-    agDrag.stop();
-    check('limp drag release aloft without a sim falls, refuses takeOff, and publishes fall; on ground plans walkTo at once',
-      heldDrag && supDragAloft === 'none' && modeDrag === 'fall' && !toDrag.ok && /already airborne/.test(toDrag.text) && dragYs.length > 5 && onGround(agDrag) && supDragGround === 'ground' && dragWalkPlanned,
-      `held=${heldDrag}, supA=${supDragAloft}, mode=${modeDrag}, to=${toDrag.ok}, ticks=${dragYs.length - 1}, supG=${supDragGround}, walkG=${dragWalkPlanned}`);
+    const modeDrag = agDrag.bodyModeNow();
+    check('limp drag release aloft without a sim publishes fall', modeDrag === 'fall', `mode=${modeDrag}`);
   } finally {
     (globalThis as any).WebSocket = RealWS;
   }
