@@ -18,8 +18,8 @@ import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
 import { isWorldSaved } from "./worldlog.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
-import { collidedVisitorText } from "./collided.ts";
-import { warmIndex, collidedWorlds, lookup } from "./worldindex.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
+import { warmIndex, collidedWorlds, caseCollidedWorlds, lookup } from "./worldindex.ts";
 import { oldFormatRefused, provenWho } from "./upgrade.ts";
 import { detach } from "./detach.ts";
 import { releaseSocket } from "./sockcount.ts";
@@ -175,12 +175,12 @@ try {
   for (const name of readdirSync(WORLDS_DIR)) {
     try {
       if (!WORLD_NAME_RE.test(name) || !isWorldSaved(name)) continue;
-      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:') && lookup(name).kind !== "collided") { getWorld(name); woken++; }   // the boot notice names it (§7)
+      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:') && lookup(name).kind === "saved") { getWorld(name); woken++; }   // the boot notice names it (§7 / case-collision)
     } catch (err) { console.error(`[boot] world ${name} peek failed`, err); }
   }
   if (woken) console.log(`[boot] ${woken} scripted world(s) woken — their scripts run with no one in the world`);
 } catch (err) { console.error("[boot] world sweep failed", err); }
-try { const notice = bootNotice(WORLDS_DIR, collidedWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
+try { const notice = bootNotice(WORLDS_DIR, collidedWorlds(), caseCollidedWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
 try { await warmIndex((n) => worlds.has(n)); } catch (err) { console.error("[boot] access index failed", err); }
 { const bad = backupsDirProblem(WORLDS_DIR); if (bad) console.log(`[boot] ${bad}. Upgrades of old-format worlds refuse until it is moved.`); }
 
@@ -305,6 +305,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
       const answer = (t: Told) => {
         if (t.kind === "interrupted") { ws.send(JSON.stringify({ type: "error", error: interruptedVisitorText(wname) })); c.ws.close?.(4005, "interrupted conversion"); }
         else if (t.kind === "collided") { ws.send(JSON.stringify({ type: "error", error: collidedVisitorText(wname, t.ids) })); c.ws.close?.(4005, "collided world"); }
+        else if (t.kind === "case-collided") { ws.send(JSON.stringify({ type: "error", error: caseCollidedOperatorText(wname, t.siblings) })); c.ws.close?.(4005, "case-collided world"); }
         else if (t.kind === "old") { ws.send(JSON.stringify({ type: "error", error: t.old.visitor, refused: oldFormatRefused(t.old.kind, t.old.visitor, t.operator, t.owner) })); c.ws.close?.(4005, "old-format world"); }
         else if (t.kind === "unavailable") unavailableHere();
         return null; };
@@ -466,6 +467,13 @@ export function sanctionSweep(w: World) {
 registerSystem({ name: "sanctions", everyMs: 2000, fn: () => { for (const w of worlds.values()) { try { sanctionSweep(w); } catch (err) { console.error(`[world:${w.name}] sanction sweep`, err); }
   try { w.regateReaches(); } catch (err) { console.error(`[world:${w.name}] re-gating reaches`, err); } } } });
 
+/** The join's chat window. Speech is arrival-only, so `chatTotal` counts the says this reader can page back to: the master
+ *  log's for a reader with no floor (readChat), else only those since their arrival. `floored` says which, so the client
+ *  never promises scrollback the history read will refuse. */
+function chatWindowFor(w: World, c: Client) {
+  const floor = w.sayFloorFor(c);
+  return { recentChat: [], chatTotal: floor === null ? (w.state.chatTotal ?? 0) : w.log.readableSays(floor), floored: floor !== null };
+}
 function buildSnapshot(w: World, c: Client) {
     return {
       type: "snapshot",
@@ -481,7 +489,7 @@ function buildSnapshot(w: World, c: Client) {
       recording: RECORD,
       ...w.log.info(), ...w.log.clientSnapshot(actorIdOf(c)),
       ...versionLine(featureDecision(w.log.live?.entries ?? [], KNOWN_FEATURES).requires),
-      chat: { recentChat: [], chatTotal: w.isAdmin(c) ? (w.state.chatTotal ?? 0) : 0 },
+      chat: chatWindowFor(w, c),
       throughSeq: w.log.snapSeq,
       avatars: avatarRoster(),
       yourRights: rightsFor(w, c),

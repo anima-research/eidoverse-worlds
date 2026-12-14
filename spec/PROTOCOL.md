@@ -570,22 +570,64 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   address (`sha256:<64 hex>`; an `eido:sha256/<64 hex>` spelling stored
   before 10-17 is read as the same bytes), whose
   emitters are modules (spawn, shape, velocity, forces, rotation, size,
-  colour, render) and whose `params` are the knobs an instance may set. A
+  colour, collision, sub, render) and whose `params` are the knobs an
+  instance may set. An emitter's `space` is `local` (it rides its thing)
+  or `world` (a particle stays where it was born, and `velocity.inherit`
+  takes the emitter's own motion). It is born on Godot's cycle (`amount`
+  every `lifetime`), or at `spawn.rate` a second and in `spawn.bursts`,
+  where `amount` is only the pool's cap (`oneShot`, `explosiveness` and
+  `randomness` shape a cycle, so they are refused beside either).
+  `velocity.radial` is a launch impulse at birth, out from the emitter's
+  origin; for an emitted or sub-emitted burst it is out from the burst's
+  point. `collision` makes particles
+  meet the world's collision surfaces (today its ground and water, as each
+  viewer draws them; more may join; `mask` names the ones it meets), and
+  bounce or vanish there, their centre `radius` × half their size from
+  the surface (Unity's radiusScale: 1 rests a particle on its edge).
+  The ground is solid, and under it is inside it; water is crossed either
+  way, so rain goes in and bubbles come out. An impact is an arrival: a
+  particle at rest on a surface doesn't hit it again every frame. `sub`
+  is a list: each entry's `on` (required: `collision`, `birth` or
+  `death`, a lifetime's end) starts `count` particles in another emitter
+  of the same document, which is then born only that way (it collides
+  only if it has its own `collision`, and starts on its parent's side of
+  each surface they both meet).
+  `velocity.inherit` is the share of a parent's velocity a particle
+  starts with. `render.mode` draws a particle facing the camera, along
+  its motion (`stretched`), flat on the floor (`horizontal`) or upright
+  (`vertical`); `render.sort` orders an emitter's particles: `index`
+  (slot order, the default), `distance` (farthest first, by the squared
+  distance to the camera's position, so turning a head never reorders
+  them), `oldest-in-front` (the oldest drawn last, over the rest) or
+  `youngest-in-front` (the youngest drawn last); emitters draw in list
+  order. A
   document is bounded (how many particles, how long, how fast) and checked
   when it is stored and when it is named, because it runs on every
   participant's machine. Its angles are radians (§9.2); its `gravity` is a
   world-frame vector (down stays down on a tipped thing) and every other
   vector is in the emitter's own frame. A reader skips an optional field or
-  module it doesn't know and draws what it understands; the authority's
-  validator refuses one at upload, and names held for later (`space`,
-  `collision`, `sub`, `render.mode`, `render.trail`, `spawn.rate`,
-  `spawn.bursts`, the instance's `t0`) are refused as reserved. The effect
+  module it doesn't know and draws what it understands; an enum value it
+  doesn't know drops what holds it (the field, the module, the `sub` entry
+  or the `mask` name), and a sub-emitter's target stays silent even when
+  its trigger is dropped; a number past the reader's own limits is held to
+  them, never refused, so a raised limit never blanks an older reader. A
+  flipbook past the reader's frames a side is the exception: its cells
+  would be the wrong ones, so that emitter is left out and noted. The
+  authority's validator refuses each of these (an unknown name or value, a
+  number past its limits) at upload, and names held for
+  later (`render.trail`, the instance's `t0`) are refused as reserved. A
+  client from before this protocol opened these names skips them: its
+  particles pass through the ground, ride their thing, draw unstretched,
+  are born on Godot's cycle where a rate was written, and a sub-emitter's
+  target plays on its own as an ordinary emitter. The
+  web client ships with its server, so this is mostly another client
+  (Unreal's) or a stale cache. The effect
   document format is trial and expected to grow: additions are designed to
   be additive, and a breaking change would ship with a translator. The
   first protocol's flat bag is still read (a stored value is read forever)
   and no longer written; its `scale` is the instance's. A thing carries one
   `particles`: emitters that burn together are one document's `emitters`
-  (1–4), and an emitter lit and put out on its own is a child thing with its
+  (1–8), and an emitter lit and put out on its own is a child thing with its
   own `particles` (the translator writes the first protocol's
   `particles:<name>` that way, §14).
 - **Parameters, never code.** A component holds data. Code lives in a blob
@@ -838,7 +880,8 @@ Speech in a world is public and **arrival-only**:
   an identity with several connections here counts from the earliest one present. A reconnect is a new arrival.
 - Reading the master log's speech back past your own arrival is a permission, `readChat` (§7: a role holds it; owners
   hold every permission); a server operator (`SERVER_OPERATORS`) reads back only by a role here. Their join says how many lines the log holds
-  (`state.chatTotal`); everyone else's says 0. No built-in role below owner holds it, and a grant whose end has passed
+  (`state.chatTotal`); everyone else's counts only the says they can read back (those since their arrival) and
+  carries `floored: true`, so a client never promises scrollback the history read refuses. No built-in role below owner holds it, and a grant whose end has passed
   holds nothing. A world that turns it on through the newcomer role (`default-role.can`) hands every past line to anyone
   who joins: an owner's choice, made in the open.
 - There is no private channel in world chat. **`whisper` was removed**: a client that still sends one is refused with
@@ -1275,10 +1318,13 @@ arguments (`create at {yaw}`, `set transform {yaw}`), the authority's notes,
 and presence (`{yaw, pitch}`). This holds everywhere on the wire except
 station `look` yaw/pitch limits (§9.2), which are degrees. So a bare `yaw` is always radians: 1.5708 is
 a quarter turn, and the authority refuses one past ±2π written to a
-transform or a create's `at` (`shape`: degrees typed as radians). Degrees are for people: the Inspector and its agent doors
-(`inspect`, and `edit`'s `pos.yaw` and `rot.x/y/z`), `screenshot`'s `pitch`
-(a camera tilt, not a protocol field) and the rest of the UI show and take
-degrees, and convert at the edge.
+transform or a create's `at` (`shape`: degrees typed as radians). Degrees are for humans and agents: the Inspector and
+every MCPL tool of its own (`create`'s `at.rot`, `inspect`, `edit`'s `pos.yaw` and `rot.x/y/z`, `measure`, `body_state`'s
+`root.yaw` and `screenshot`'s `pitch`) and the rest of the UI show and take degrees, and convert at the edge, once.
+(`screenshot`'s `pitch` is a camera tilt, not a protocol field.) A tool takes radians only by name (`create`'s
+`at.rot_rad`, `edit`'s `"1.5708rad"`) or as `q`, and never reads a unit from a number's size. Three things show the wire
+as written, in `q` and radians: the `act` tool, `world_history`, and a component's raw JSON (`create`'s `components`,
+`edit`'s `comp.<type>`, and `inspect`'s `comp.<type>` and `json|<type>` rows).
 
 ### 9.1 Orientation: `q`
 

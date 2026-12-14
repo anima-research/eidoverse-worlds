@@ -18,6 +18,9 @@ type Reading = { rig: RigBones | null; height: number | null; gltf: any | null }
 const NOTHING: Reading = { rig: null, height: null, gltf: null };
 const readings = new Map<string, Promise<Reading>>();
 
+/** Stable refusal for a malformed or truncated model: kept for this version instead of re-fetched on every call. */
+export class ModelRefusal extends Error {}
+
 function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
   const path = avatarPath.split("?")[0];
   if (!path) return Promise.resolve(NOTHING);
@@ -31,7 +34,10 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
       const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
       return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)), gltf: g };
     });
-    const settled: Promise<Reading> = read.catch((e) => { if (readings.get(key) === settled) readings.delete(key); throw e; });
+    const settled: Promise<Reading> = read.catch((e) => {
+      if (!(e instanceof ModelRefusal) && readings.get(key) === settled) readings.delete(key);
+      throw e;
+    });
     readings.set(key, p = settled);
   }
   return p;
@@ -72,7 +78,10 @@ async function headerAndJson(url: string): Promise<Uint8Array | null> {
   const body = await upTo(19 + len);
   if (!body.ok) { letGo(body); throw new Error(`the world server answered ${body.status}`); }
   const all = body.status === 206 ? new Uint8Array(await body.arrayBuffer()) : await prefixOf(body);
-  if (!all || all.length < 20 + len || new DataView(all.buffer, all.byteOffset).getUint32(12, true) !== len) throw new Error("the model changed while it was read");
+  if (!all || all.length < 20) throw new Error("the model changed while it was read");
+  const dv2 = new DataView(all.buffer, all.byteOffset);
+  if (dv2.getUint32(0, true) !== GLB_MAGIC || dv2.getUint32(12, true) !== len) throw new Error("the model changed while it was read");
+  if (all.length < 20 + len) throw new ModelRefusal("the file is shorter than its own header says");
   return all;
 }
 const GLB_MAGIC = 0x46546c67;   // "glTF"

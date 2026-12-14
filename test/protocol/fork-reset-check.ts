@@ -83,7 +83,14 @@ const readSrc = () => fold(logOf("src"));
   ok(r?.type === "error" && /needs its owner/.test(r.error) && !fs.existsSync(path.join(W, "copy")), "FK1 a builder can't copy the world (owner-only), and nothing is written", r); }
 { const r = await ann.raw({ type: "world-fork", to: "bad name!" }, "world-forked"); ok(r?.type === "error" && /bad world name/.test(r.error), "FK2 a bad name is refused", r);
   const r2 = await ann.raw({ type: "world-fork", to: "taken" }, "world-forked"); ok(r2?.type === "error" && /isn't available/.test(r2.error), "FK2 a taken name is refused", r2);
-  const r3 = await ann.raw({ type: "world-fork", to: "src" }, "world-forked"); ok(r3?.type === "error", "FK2 a world can't be copied onto itself", r3); }
+  const r3 = await ann.raw({ type: "world-fork", to: "src" }, "world-forked"); ok(r3?.type === "error", "FK2 a world can't be copied onto itself", r3);
+  const rUp = await ann.raw({ type: "world-fork", to: "CopyUp" }, "world-forked");
+  const rLead = await ann.raw({ type: "world-fork", to: "-copy" }, "world-forked");
+  const rUnder = await ann.raw({ type: "world-fork", to: "_new" }, "world-forked");
+  fs.mkdirSync(path.join(W, "CaseHost"), { recursive: true });
+  const rCase = await ann.raw({ type: "world-fork", to: "casehost" }, "world-forked");
+  ok(rUp?.type === "error" && /bad world name/.test(rUp.error) && rLead?.type === "error" && /bad world name/.test(rLead.error) && rUnder?.type === "error" && /bad world name/.test(rUnder.error) && rCase?.type === "error" && /isn't available/.test(rCase.error),
+    "FK2 fork refuses uppercase, leading '-'/'_', and case-only collisions on every OS (CaseHost/ blocks casehost)", { rUp, rLead, rUnder, rCase }); }
 const before = fs.readdirSync(W).filter((d) => d.startsWith("."));
 const fk = await ann.raw({ type: "world-fork", to: "copy" }, "world-forked", 8000);
 ok(fk?.type === "world-forked" && fk.to === "copy", "FK3 the owner copies it", fk);
@@ -151,6 +158,10 @@ ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { r
 // ---- FD ----
 { const r0 = await bob.raw({ type: "world-found", name: "src" }, "world-founded"); ok(r0?.type === "error" && r0.error === '"src" isn\'t available — pick another name', "FD1 an existing world's name is refused (and the world is untouched)", r0);
   const r1 = await bob.raw({ type: "world-found", name: "No Good!" }, "world-founded"); ok(r1?.type === "error" && /can't be a world's name/.test(r1.error), "FD1 a bad name is refused", r1);
+  const rUp = await bob.raw({ type: "world-found", name: "UpperWorld" }, "world-founded");
+  const rCase = await bob.raw({ type: "world-found", name: "casehost" }, "world-founded");
+  ok(rUp?.type === "error" && /can't be a world's name/.test(rUp.error) && !fs.existsSync(path.join(W, "upperworld")) && rCase?.type === "error" && rCase.error === '"casehost" isn\'t available — pick another name',
+    "FD1 world-found refuses uppercase (never silently lowercasing) and refuses case-only collisions on Linux (CaseHost/ blocks casehost)", { rUp, rCase });
   const r = await bob.raw({ type: "world-found", name: "bobs-place", title: "Bob's place" }, "world-founded", 8000);
   ok(r?.type === "world-founded" && r.name === "bobs-place" && fs.existsSync(path.join(W, "bobs-place", "world.jsonl")), "FD2 a signed-in person founds a world", r);
   const f = founding("bobs-place");

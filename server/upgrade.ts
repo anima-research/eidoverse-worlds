@@ -5,6 +5,7 @@ import { accountOf } from "./auth.ts";
 import { isOperator } from "./operators.ts";
 import { type OldWorldKind, forOperator } from "./oldworlds.ts";
 import { toldOf, unavailable } from "./access.ts";
+import { caseCollidedOperatorText } from "./collided.ts";
 import { OLD_FORMAT_DOC } from "../shared/oldformat.js";
 import { escapedText } from "../shared/protocol/names.js";
 import type { Client } from "./world.ts";
@@ -54,6 +55,7 @@ async function takeUpgrade({ c, ws }: Ctx, msg: Any, type: string, shape?: () =>
   if (mine.length >= RATE_N) return refuse("rate", `at most ${RATE_N} upgrade requests in ${RATE_MS / 60_000} minutes`, "try again later");
   recent.set(account, [...mine, now]);
   const told = await toldOf(world, { account }, who);
+  if (told.kind === "case-collided") return operator ? refuse("case-collided", caseCollidedOperatorText(world, told.siblings)) : unavailableHere();
   if (told.kind !== "old") return operator ? refuse("not-old", `there is no world saved in an older format called "${world.slice(0, 64)}" here`) : unavailableHere();
   const old = told.old; const owner = told.owner ? { recognised: told.owner, owner: told.ownerName, ownerless: false } as Owner : null;
   if (old.kind !== "translatable") return refuse("cli", `"${world}" was saved before this protocol's names changed; it is re-translated from its original old log on the command line (the boot notice gives the commands): ${OLD_FORMAT_DOC}`);

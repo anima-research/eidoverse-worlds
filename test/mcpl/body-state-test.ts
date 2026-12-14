@@ -6,6 +6,8 @@ process.env.WORLD_TOKEN = "";
 const { WorldAgent } = await import("../../mcpl/agent.ts");
 const { handleTool, TOOLS } = await import("../../mcpl/tools.ts");
 const { BodyStateReader } = await import("../../mcpl/body-state.ts");
+const { swimPose } = await import("../../shared/swimpose.js");
+const THREE = await import("three");
 const { bodyWire } = await import("../../shared/presencewire.js");
 const { until: waitUntil, tryUntil } = await import("../gate/wait.ts");
 const { scratchSequencer, mkCheck } = await import("../harness/harness.ts");
@@ -147,6 +149,28 @@ try {
     JSON.stringify([posedSwimmer.joints?.leftUpperArm?.rotation, posedSwimmer.joints?.rightUpperArm?.rotation, stand.joints?.rightUpperArm?.rotation]));
   owner.clip = "idle"; owner.setPose(null); owner.tick();
   await waitUntil("the peer's sample", () => peer.people.get(owner.name)?.pose?.clip === "idle" && !peer.people.get(owner.name)?.pose?.pose);
+  // Water-volume locomotion (clip "idle" + locomotion.medium === "water") applies swimPose with the same gate as avatar.js.
+  { const locReader = new BodyStateReader(h.BASE);
+    const obs = (locomotion: any, pose?: any) => () => ({
+      who: "swimmer", avatar: "fixtures/test-body.vrm", generation: 1, self: false, connected: true, receivedAt: Date.now(), source: "unknown" as const,
+      pose: { p: [0, 0, 0], yaw: 0, speed: 1, clip: "idle", locomotion, ...(pose ? { pose } : {}) },
+    });
+    const qOf = (rot: number[]) => new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])).toArray();
+    const swim = await locReader.read("swimmer", "bones", null, obs({ mode: "swim", medium: "water", body: "diver" }));
+    const surf = await locReader.read("swimmer", "bones", null, obs({ mode: "surface", medium: "water", body: "diver" }));
+    check("water-volume locomotion overlays swimPose for both underwater and surface modes",
+      swim.ok && surf.ok && swim.poseEvaluation?.source === "procedural_swim" && surf.poseEvaluation?.source === "procedural_swim"
+      && near(swim.joints?.leftUpperArm?.rotation, qOf(swimPose(swim.poseEvaluation.time, false).leftUpperArm))
+      && near(surf.joints?.leftUpperArm?.rotation, qOf(swimPose(surf.poseEvaluation.time, true).leftUpperArm))
+      && !near(swim.joints?.leftUpperArm?.rotation, surf.joints?.leftUpperArm?.rotation),
+      JSON.stringify({ swim: swim.poseEvaluation, surf: surf.poseEvaluation, arm: [swim.joints?.leftUpperArm?.rotation, surf.joints?.leftUpperArm?.rotation] }));
+    const sub = await locReader.read("swimmer", "bones", null, obs({ mode: "swim", medium: "water", body: "submarine" }));
+    const over = await locReader.read("swimmer", "bones", null, obs({ mode: "swim", medium: "water", body: "diver" }, heldArm));
+    check("submarine locomotion and held bone overrides skip swimPose, matching avatar.js",
+      sub.ok && over.ok && sub.poseEvaluation?.source === "vrma" && over.poseEvaluation?.source === "vrma"
+      && near(sub.joints?.leftUpperArm?.rotation, stand.joints?.leftUpperArm?.rotation)
+      && near(over.joints?.leftUpperArm?.rotation, turned) && near(over.joints?.rightUpperArm?.rotation, stand.joints?.rightUpperArm?.rotation),
+      JSON.stringify({ sub: sub.poseEvaluation, over: over.poseEvaluation })); }
   peer.clip = "sit"; peer.tick();
   await waitUntil("the peer's sample", () => owner.people.get(peer.name)?.pose?.clip === "sit");
   // A hand on a body whose touch gate is shut (off by default) is stripped by the relay and withdrawn by
@@ -312,7 +336,8 @@ try {
     const heldBones = { leftUpperArm: [0, 0, 0.2, Math.sqrt(0.96)], head: { t: [0, 0.1, 0] } };
     const FIELDS: { field: string; agent: ((a: any) => void) | null; raw: Record<string, unknown> | null; arrived: (s: any) => boolean; atTool: (r: any) => boolean }[] = [
       { field: "bones", agent: (a) => a.setPose(heldBones), raw: { pose: heldBones }, arrived: (s) => eq(s.pose, heldBones), atTool: (r) => eq(r.publishedRotations, heldBones) },
-      { field: "yaw", agent: (a) => { a.yaw = 1.25; }, raw: { yaw: 1.25 }, arrived: (s) => s.yaw === 1.25, atTool: (r) => r.root?.yaw === 1.25 },
+      // the wire keeps radians (arrived); the tool says degrees in (-180, 180]: 4 rad is 229.18°, read as -130.82°
+      { field: "yaw", agent: (a) => { a.yaw = 4; }, raw: { yaw: 4 }, arrived: (s) => s.yaw === 4, atTool: (r) => Math.abs(r.root?.yaw - (4 * 180 / Math.PI - 360)) < 1e-9 },
       { field: "clip", agent: (a) => { a.clip = "tread"; }, raw: { clip: "tread" }, arrived: (s) => s.clip === "tread", atTool: (r) => r.clip === "tread" && r.poseEvaluation?.source === "procedural_swim" },
       { field: "scale", agent: null, raw: bodyWire({ scale: 2, plateY: 0 }), arrived: (s) => s.scale === 2, atTool: (r) => r.scale === 2 && r.summary.includes("2× size") },
       { field: "named pose", agent: (a) => { a.wingsFolded = true; }, raw: { poses: ["wings-folded"] }, arrived: (s) => eq(s.poses, ["wings-folded"]), atTool: (r) => eq(r.poses, ["wings-folded"]) && r.wingsFolded === true },
@@ -337,7 +362,14 @@ try {
       }
     }
     sender.close();
+    ws.send(JSON.stringify({ type: "pose", pose: { ...ownerPacket(1).pose, locomotion: { mode: "swim", medium: "water", body: "diver" } } }));
+    const locArrived = await tryUntil("locomotion from browser sender", () => peer.people.get(OWNER)?.pose?.locomotion?.medium === "water", { ms: 3000, step: 20 });
+    const locTool = await readAll(peer, { who: OWNER });
+    check("locomotion × browser: relayed through server and read by body_state as procedural_swim",
+      !!locArrived && locTool.ok && locTool.clip === "idle" && locTool.poseEvaluation?.source === "procedural_swim",
+      show({ sample: peer.people.get(OWNER)?.pose?.locomotion, eval: locTool.poseEvaluation }));
     await ownerAt(peer, 1, undefined);
+    await settle(() => !peer.people.get(OWNER)?.pose?.locomotion, "owner locomotion cleared");
 
     // ---- body size's own rule: the root carries position and yaw and is never scaled; the size lives below it ----
     const plain = JSON.stringify({ type: "pose", pose: { p: ROOT, yaw: YAW, speed: 0, clip: "idle", pitch: 0, clipTime: 0, clipTimeSlot: "idle", clipRate: 0 } });
@@ -358,7 +390,7 @@ try {
       await ownerAt(peer, u, u);
       const r = await readAll(peer, { who: OWNER });
       check(`${u}×: scale crosses owner → server → peer → body_state`, r.ok && r.scale === u && r.summary.includes(`${u}× size`), show(r.summary));
-      check(`${u}×: world root position and yaw stay exactly as sent`, r.root?.position?.every((v: number, i: number) => v === ROOT[i]) && r.root?.yaw === YAW, show(r.root));
+      check(`${u}×: world root position stays exactly as sent, and its yaw is the sent radians in degrees`, r.root?.position?.every((v: number, i: number) => v === ROOT[i]) && Math.abs(r.root?.yaw - YAW * 180 / Math.PI) < 1e-9, show(r.root));
       check(`${u}×: hand-computed FK — leftHand at root + yaw·${u}·(0.8, 1.5, 0)`, close(r.joints?.leftHand?.position, [3, 1.5 * u, 4 - .8 * u]), show(r.joints?.leftHand?.position));
       const joints = Object.keys(base.joints ?? {});
       const badJ = joints.filter(n => !close(r.joints[n]?.position, add(ROOT, mul(sub(base.joints[n].position, ROOT), u))));

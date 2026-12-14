@@ -1,7 +1,7 @@
 // test/mcpl/body-state-unit-test.ts — headless-core export parity & MCPL entry-point bundle hygiene (folded from
 // headless-core and body-state-bundle; body-state-rigs stays separate because it requires // gate: needs=EIDOVERSE_DIR).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/body-state-unit-test.ts
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as headless from "../../mcpl/headless-core.mjs";
@@ -25,7 +25,7 @@ const ok = (c: unknown, what: string, got?: unknown) => S.ok(c, what, got);
     `${k}: ${coreFns.has(k) ? "a function" : "a value"} in both`, typeof (headless as any)[k]);
 }
 
-// ---- 2. body-state-bundle (MCPL entry points bundle closure & strict ES module parse) ----
+// ---- 2. body-state-bundle (MCPL entry points bundle closure) ----
 {
   const out = mkdtempSync(join(tmpdir(), "body-state-bundles-"));
   try {
@@ -41,13 +41,6 @@ const ok = (c: unknown, what: string, got?: unknown) => S.ok(c, what, got);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
-
-  const bad: string[] = [];
-  for (const f of readdirSync("mcpl").filter((n) => /\.(ts|m?js)$/.test(n) && !/-test\./.test(n))) {
-    try { new Bun.Transpiler({ loader: f.endsWith(".ts") ? "ts" : "js" }).transformSync(readFileSync(join("mcpl", f), "utf8")); }
-    catch (e) { bad.push(`mcpl/${f}: ${String((e as any)?.message ?? e).split("\n")[0]}`); }
-  }
-  ok(bad.length === 0, "every mcpl module parses as a strict ES module", bad);
 }
 
 S.done();

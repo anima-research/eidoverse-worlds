@@ -18,6 +18,8 @@ import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, bagOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
 import { outOfMyView } from '../edit/myview.js';
 import { sendAnim } from '../net.js';
+import { movementInput, cancelPrompt } from './input.js';
+import { moving, neutralLatch } from '../../../shared/input.js';
 import { makeRagdoll } from '../ragdoll/bodysim.js';
 import { jointPositions } from '../ragdoll/ragdoll.js';
 import { initBodyDrag, beingDragged, revokeDragged } from '../ragdoll/bodydrag.js';
@@ -48,6 +50,7 @@ export function goLimp(lean = null) {
   const me = getMe();
   if (!me || downed) return;
   downed = true;
+  getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   clearMyReach();
   ragdoll = makeRagdoll(me, lean ?? toppleVelocity(), me.restBonePositions());
@@ -73,6 +76,7 @@ export function getUp() {
   myState.floor = undefined;
 }
 const _seatP = new THREE.Vector3(), _exO = new THREE.Vector3(), _exD = new THREE.Vector3();
+const _seatMove = {}, _getUpMove = {};
 let leaving = null;
 export const seatLeaving = () => !!leaving;
 /** My seat's socket body (shared/sockbody.js bodyOf), or null when I'm not seated. */
@@ -82,6 +86,7 @@ export function occupiedBody() {
 }
 let escapeArmedAt = -Infinity, escapeHeld = 0, escapeTile = false;
 bus.on('escape-hold', (on) => { escapeTile = !!on; });
+bus.on('cancel-stand', () => { if (avatarMounts.has(CONFIG.name)) dismountMe('menu'); });
 /** Get off my seat, if the socket lets this kind of leaving through ('move' | 'jump' | 'menu' | 'script'). True when
  *  I'm off (or on my way off, with a leave clip). `at`: where the authority let me go ([x, y, z], its `vacated.at`). */
 export function dismountMe(kind = 'menu', at = null) {
@@ -91,7 +96,11 @@ export function dismountMe(kind = 'menu', at = null) {
   if (kind === 'menu' && !mayLeave(body, kind) && body?.leaveBy === 'script' && performance.now() - escapeArmedAt < ESCAPE_REPEAT_S * 1000) kind = 'escape';
   if (!mayLeave(body, kind)) {
     if (body?.leaveBy === 'script' && kind === 'menu') escapeArmedAt = performance.now();
-    flashHint(body?.leaveBy === 'script' ? html`this seat lets you go when the world does — <kbd>X</kbd> again (or hold it) to get up anyway` : body?.leaveBy === 'jump' ? html`<kbd>Space</kbd> or <kbd>X</kbd> to get off` : html`<kbd>X</kbd> to get off`);
+    const key = cancelPrompt();
+    const scriptHint = key === 'B / ○'
+      ? html`this seat lets you go when the world does — <kbd>${key}</kbd> again to get up anyway`
+      : html`this seat lets you go when the world does — <kbd>${key}</kbd> again (or hold it) to get up anyway`;
+    flashHint(body?.leaveBy === 'script' ? scriptHint : body?.leaveBy === 'jump' ? html`<kbd>Space</kbd> or <kbd>${key}</kbd> to get off` : html`<kbd>${key}</kbd> to get off`);
     return false;
   }
   escapeArmedAt = -Infinity; escapeHeld = 0;
@@ -205,10 +214,19 @@ export function updateMountedMe(dt) {
     camera.up.copy(_camUp.set(0, 1, 0).applyQuaternion(tilt));
     camera.lookAt(_camO.copy(camera.position).add(_camD.applyQuaternion(tilt)));
   } else camera.up.set(0, 1, 0);
-  if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((k) => keys.has(k)) && body.input.move === 'none') { if (mayLeave(body, 'move')) { camera.up.set(0, 1, 0); dismountMe('move'); } }
-  else if (keys.has('Space') || (xrIntent.active && xrIntent.jump)) { if (mayLeave(body, 'jump')) { camera.up.set(0, 1, 0); dismountMe('jump'); } }
+  const seatInput = movementInput(_seatMove);
+  if (moving(seatInput) && body.input.move === 'none') { if (mayLeave(body, 'move')) { camera.up.set(0, 1, 0); dismountMe('move'); } }
+  else if (seatInput.jump || (xrIntent.active && xrIntent.jump)) { if (mayLeave(body, 'jump')) { camera.up.set(0, 1, 0); dismountMe('jump'); } }
   if ((keys.has('KeyX') || escapeTile) && !mayLeave(body, 'menu')) { escapeHeld += dt; if (escapeHeld >= ESCAPE_HOLD_S) { camera.up.set(0, 1, 0); dismountMe('escape'); } }
   else escapeHeld = 0;
+}
+
+const getUpLatch = neutralLatch();
+/** Stand a limp body up on fresh movement or jump after a neutral frame. */
+export function updateGetUp() {
+  if (!downed) return;
+  const input = movementInput(_getUpMove);
+  if (getUpLatch.edge(moving(input) || input.jump)) getUp();
 }
 
 const _sitV = new THREE.Vector3();
@@ -281,9 +299,12 @@ export function updateSeatHint(dt) {
   if (CONFIG.renderer || CONFIG.spectate) return;
   if (_building) { setAmbientHint(null); return; }
   let hint = null;
-  if (avatarMounts.has(CONFIG.name)) { const b = occupiedBody();
-    hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>X</kbd> get up · <kbd>WASD</kbd> drive` : html`<kbd>X</kbd> get up · <kbd>WASD</kbd> hop off`)
-      : b.leaveBy === 'script' ? html`this seat lets you go when the world does · hold <kbd>X</kbd> to get up anyway` : b.leaveBy === 'jump' ? html`<kbd>Space</kbd> or <kbd>X</kbd> get up` : html`<kbd>X</kbd> get up`; }
+  if (avatarMounts.has(CONFIG.name)) { const b = occupiedBody(); const key = cancelPrompt();
+    const scriptHint = key === 'B / ○'
+      ? html`this seat lets you go when the world does · <kbd>${key}</kbd> twice to get up anyway`
+      : html`this seat lets you go when the world does · hold <kbd>${key}</kbd> to get up anyway`;
+    hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>${key}</kbd> get up · <kbd>WASD</kbd> drive` : html`<kbd>${key}</kbd> get up · <kbd>WASD</kbd> hop off`)
+      : b.leaveBy === 'script' ? scriptHint : b.leaveBy === 'jump' ? html`<kbd>Space</kbd> or <kbd>${key}</kbd> get up` : html`<kbd>${key}</kbd> get up`; }
   else if (!downed && nearestSeat(null, OCCUPY_REACH.r)) hint = html`<kbd>X</kbd> — sit`;
   if (!downed) { const hh = handsHint(); if (hh && (myHoldsNow() || !hint)) hint = hh; }
   if (!hint && !downed) hint = usePromptHint();
@@ -309,6 +330,7 @@ function beginDraggedMode(by) {
   if (!me) return;
   ragdoll?.dispose?.(); ragdoll = null;
   downed = true;
+  getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   myState.clip = 'ragdoll';
   flashHint(`${by} grabs you — move to break free`);

@@ -4,6 +4,7 @@ import { primeFiles } from '../assets.js';
 import { entities, findPart } from '../world.js';
 import { resolveParticles, effectBlobName, effectProblem, readableEffect, QUALITY_TIERS } from '../../../shared/particle_effects.js';
 import { buildEmitter } from './particlefx.js';
+import { linkSubEmitters } from '../../../shared/particlesim.js';
 import { makeEmitterRegistry, retireEmitter } from './emitter_field.js';
 import { autoHooks as autos, ownHook } from '../render/autohooks.js';
 import { sendRequest } from '../net.js';
@@ -46,7 +47,7 @@ function fetchEffect(name, id) {
   (waiting.get(name) ?? waiting.set(name, new Set()).get(name)).add(id);
   if (stored.has(name)) return;
   stored.set(name, sendRequest('effect', { name }).then((r) => {
-    const doc = r?.ok && r.effect ? readableEffect(r.effect) : null;
+    const doc = r?.ok && r.effect && readableEffect(r.effect) ? r.effect : null;   // kept AS WRITTEN: resolveParticles reads it (a target's driven flag is the author's)
     if (!doc) console.warn(`[emitters] effect ${name}: ${r?.refused?.reason ?? (r?.effect ? effectProblem(r.effect) : 'not stored here')}`);
     stored.set(name, doc);
     for (const x of waiting.get(name) ?? []) { const v = lastValue.get(x); if (v !== undefined) applyFrom(x, v); }
@@ -54,33 +55,51 @@ function fetchEffect(name, id) {
   }).catch(() => { stored.delete(name); }));
 }
 const lastValue = new Map();
-/** A stored effect document this viewer has loaded, by blob name (the inspector's knobs read it), or null. */
+/** A stored effect document this viewer has loaded, by blob name, as its author wrote it (the inspector reads it through readableEffect), or null. */
 export const effectLookup = (name) => lookup(name);
 
-const budget = () => QUALITY_TIERS[tier] ?? 1;
+/** The share of particles this viewer draws (its quality tier): every emitter, splashes too (realize/splashes.js). */
+export const emitterBudget = () => QUALITY_TIERS[tier] ?? 1;
+const budget = emitterBudget;
 
-async function build(resolved, { id }) {
-  const ent = entities.get(id);
-  if (!ent) throw new Error(`entity ${id} is not in the scene`);
-  const host = (resolved.part && findPart(ent, resolved.part)) || ent;
+/** One resolved effect's emitters in a group (at, scale), sub-emitters linked: what a `particles` value draws, and the
+ *  splashes too (realize/splashes.js). opts go to each buildEmitter (onCollision, far). The caller adds the group. */
+export async function buildEffect(resolved, { name, ...opts } = {}) {
   const group = new THREE.Group();
-  group.name = `particles_${id}_${resolved.effect}`;
+  group.name = name;
   group.position.set(resolved.at[0], resolved.at[1], resolved.at[2]);
   group.scale.setScalar(resolved.scale);
   const parts = [];
   try {
     for (const [i, em] of resolved.emitters.entries()) {
       const map = await spriteTexture(em.render.texture);
-      const fx = buildEmitter(em, { map, seed: (resolved.seed + Math.imul(i, 0x9e3779b1)) >>> 0, name: `${group.name}_${i}`, budget });
+      const fx = buildEmitter(em, { map, seed: (resolved.seed + Math.imul(i, 0x9e3779b1)) >>> 0, name: `${name}_${i}`, budget, ...opts });
       if (!resolved.playing) fx.setEmitting(false);
       parts.push(fx); group.add(fx.mesh);
     }
   } catch (e) { for (const fx of parts) fx.dispose(); throw e; }
+  linkSubEmitters(resolved.emitters, parts.map((fx) => fx.sim));
+  return { group, parts };
+}
+
+/** One frame of an effect's emitters: every one's frame first (a sub-emitter's target, idle since its last burst,
+ *  included), then each steps, so a source's sub-emit lands in a target that knows where it is this frame. */
+export function updateEffect(group, parts, now) {
+  group.updateWorldMatrix(true, true);
+  for (const fx of parts) fx.sim.setFrame(fx.mesh.matrixWorld.elements);
+  for (const fx of parts) fx.update(now);
+}
+
+async function build(resolved, { id }) {
+  const ent = entities.get(id);
+  if (!ent) throw new Error(`entity ${id} is not in the scene`);
+  const host = (resolved.part && findPart(ent, resolved.part)) || ent;
+  const { group, parts } = await buildEffect(resolved, { name: `particles_${id}_${resolved.effect}` });
   host.add(group);
   for (const o of [group, ...parts.map((p) => p.mesh)]) { o.userData.emitterOf = id; o.userData.entityId = id; o.userData.noWet = true; o.userData.noCloudShadow = true; }
   const update = ownHook(() => {
     if (resolved.part && group.parent === ent) { const p = findPart(ent, resolved.part); if (p) p.add(group); }
-    const now = performance.now(); for (const fx of parts) fx.update(now); });
+    updateEffect(group, parts, performance.now()); });
   autos().push(update);
   const handle = {
     id, update, mesh: group, parts,

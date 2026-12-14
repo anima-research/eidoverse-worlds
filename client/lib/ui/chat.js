@@ -181,12 +181,15 @@ export async function resyncChatAfter(seq) {
   restartWalk(before);
 }
 
-/** Tell an arrival that what they are looking at is a window, not the room's whole memory, and roughly how small. */
-export function noteHistoryContext({ total = null, shown = 0, spanMs = null } = {}) {
+/** Tell an arrival that what they are looking at is a window, not the room's whole memory, and roughly how small.
+ *  `total` is what this reader can page back to; `floored`: speech from before they arrived isn't readable (arrival-only),
+ *  so with nothing readable the note says so, and never promises scrollback the history read would refuse. */
+export function noteHistoryContext({ total = null, shown = 0, spanMs = null, floored = false } = {}) {
   if (!logEl) return;
   logEl.querySelectorAll('.hist-note').forEach((n) => n.remove());
   const known = typeof total === 'number' && total > 0;
   if (known && total <= shown) return;
+  if (total === 0 && !floored) return;
   const line = document.createElement('div');
   line.className = 'line sys hist-note';
   const span = spanMs != null && spanMs < 120000 && shown > 1
@@ -194,6 +197,7 @@ export function noteHistoryContext({ total = null, shown = 0, spanMs = null } = 
     : '';
   line.textContent = known
     ? `showing ${shown} of ${total.toLocaleString()} messages${span}. Scroll up for earlier.`
+    : floored ? 'Earlier speech, from before you arrived, isn\'t shown.'
     : 'scroll up for earlier messages';
   logEl.prepend(line);
 }

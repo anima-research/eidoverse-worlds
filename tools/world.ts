@@ -10,18 +10,19 @@ import { contentAddressOf } from "../server/eidoindex.ts";
 import { nameShown, escapedText } from "../shared/protocol/names.js";
 import { custodyAt } from "../server/custody.ts";
 import { custodyFileIn } from "../server/keyfiles.ts";
-import { openLive, isWorldDir, SWAP_MARKER, isSwapUnfinished } from "../server/livehost.ts";
+import { openLive, isWorldDir, SWAP_MARKER, isSwapUnfinished, worldDirConflict, isWorldBearing } from "../server/livehost.ts";
 import { digest, keyOk } from "../shared/protocol/fold.js";
 import { ENGINE_CATALOGUE } from "../server/modelcatalogue.ts";
 import { backupWorld, type Backup } from "../server/backups.ts";
 import { isCacheFile } from "../server/statecache.ts";
 import { shellWord, forOperator, CLAIMER } from "../server/oldworlds.ts";
 import { frameAtExit } from "../server/oneshot.ts";
+import { WORLD_CLI_RE, WORLD_CREATE_RE, caseVariantsIn } from "../shared/worldname.js";
+import { caseCollidedOperatorText } from "../server/collided.ts";
 
 const [cmd, ...argv0] = process.argv.slice(2);
 const DD = argv0.indexOf("--"), rest = DD < 0 ? argv0 : argv0.slice(0, DD), AFTER_DD = DD < 0 ? [] : argv0.slice(DD + 1);
 const flag = (k: string) => { const i = rest.indexOf(`--${k}`); return i >= 0 ? rest[i + 1] : undefined; };
-const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const die = (m: string) => { console.error(m); process.exit(1); };
 const dieStuck = (m: string) => { console.error(m); process.exit(2); };
 frameAtExit();
@@ -53,7 +54,7 @@ const reportNow = (D: string, name: string) => { try { return reportV1World(D, {
  *  recomputed from the old log as it stands and must hash to what was approved. No owner can sign (NO_FOUNDER: nothing
  *  can yet bind a key to the v1 owner), so the approval is the operator's countersignature alone (this host's custody
  *  operator key), and only with --operator-only-no-owner; the act and translation.json record that no owner was
- *  attested. A report that refuses (deferred features) can't be approved. */
+ *  attested. A report that refuses (deferred features, watch-only grants, role collisions) can't be approved. */
 function approvalFor(D: string, name: string, words = name): { approval: Approval; source: { size: number; sha256: string } } {
   const approved = flag("approved"), noOwner = rest.includes("--operator-only-no-owner");
   if (!approved) die(`translating "${name}" needs the operator's approval of its dry-run report first:
@@ -316,10 +317,11 @@ function finishSwap(name: string, at: { D: string; temps: string[]; oldLog: bool
 
 if (cmd === "found") {
   const name = rest[0], owner = flag("owner");
-  if (!name || !NAME.test(name) || !owner) die("usage: found <name> --owner <your id> [--title …] [--requires <feature id>,… | none]");
+  if (!name || !owner) die("usage: found <name> --owner <your id> [--title …] [--requires <feature id>,… | none]");
+  if (!WORLD_CREATE_RE.test(name)) die(`"${name}" can't be a new world name: 1 to 64 lowercase letters, digits, - or _, starting with a letter or digit. Nothing was changed.`);
   const dest = path.join(WORLDS_DIR, name);
-  // the case check first: on a case-folding file system the other spelling also "holds a world", and the case is the real reason
-  if (fs.existsSync(dest) && !fs.readdirSync(WORLDS_DIR).includes(name)) die(`${dest} exists under another spelling of its case: a world is one name. Nothing was changed.`);
+  const conflict = worldDirConflict(WORLDS_DIR, name);
+  if (conflict && conflict !== name) die(`${dest} exists under another spelling of its case ("${conflict}"): a world is one name. Nothing was changed.`);
   if (fs.existsSync(path.join(dest, "world.jsonl")) || fs.existsSync(path.join(dest, "log.jsonl"))) die(`${dest} already holds a world`);
   const tmp = path.join(WORLDS_DIR, `.founding-${name}-${crypto.randomBytes(4).toString("hex")}`);
   if (process.env.WORLD_TS_DIE_WHILE_FOUNDING) { const open = fs.openSync;
@@ -351,8 +353,23 @@ if (cmd === "found") {
   const USAGE = "usage: translate <world> [<new name>] --dry-run --no-founder-key   (the report and its hash; nothing written)\n"
     + "       translate <world> --no-founder-key --approved <hash> --operator-only-no-owner   (in place: it keeps its name; the old log stays beside it as log.original.jsonl; the host's operator key countersigns; no owner attested, tier 0 empty)\n"
     + "       translate <old world> <new name> (the same flags)   (into a new name; the old directory is left as it was)";
-  if (!words.length || words.length > 2 || !words.every((w) => NAME.test(w))) die(USAGE);
+  if (!words.length || words.length > 2 || !WORLD_CLI_RE.test(words[0])) die(USAGE);
   const [src, dest] = words;
+  if (dest !== undefined && !WORLD_CREATE_RE.test(dest))
+    die(`"${dest}" can't be a new world name: 1 to 64 lowercase letters, digits, - or _, starting with a letter or digit. Nothing was changed.`);
+  if (dest === undefined) {
+    let entries: string[] = []; try { entries = fs.readdirSync(WORLDS_DIR); } catch { }
+    const variants = caseVariantsIn(entries, src);
+    if (!entries.includes(src)) {
+      if (variants.length) die(`"${src}" isn't on disk in ${WORLDS_DIR} (did you mean ${variants.map((v) => `"${v}"`).join(" or ")}?) — world names are exact-case. Nothing was changed.`);
+    } else {
+      const worldVariants = variants.filter((v) => isWorldBearing(path.join(WORLDS_DIR, v)));
+      if (worldVariants.length) die(`${caseCollidedOperatorText(src, [src, ...worldVariants].sort())} Nothing was changed.`);
+    }
+  } else {
+    const conflict = worldDirConflict(WORLDS_DIR, dest);
+    if (conflict && conflict !== dest) die(`"${dest}" exists under another spelling of its case ("${conflict}"): a world is one name. Nothing was changed.`);
+  }
   for (const w of words) { try { if (fs.lstatSync(path.join(WORLDS_DIR, w)).isSymbolicLink()) die(`"${w}" in ${WORLDS_DIR} is a symlink: translate and its backup never follow one. Nothing was changed.`); } catch { } }
   const DRY = rest.includes("--dry-run"), stopped = (what: string) => die(`${what}. A dry run changes nothing, so it was left as it is: run the same translate without --dry-run to finish it.`);
   { const half = isWorldDir(path.join(WORLDS_DIR, src)) ? interruptedSwap(src) : null; if (half) { if (DRY) stopped(`the in-place translation of "${src}" was interrupted mid-swap`); finishSwap(src, half); process.exit(0); } }
@@ -372,7 +389,7 @@ if (cmd === "found") {
   const srcDir = path.join(WORLDS_DIR, src);
   if (!fs.existsSync(path.join(srcDir, "log.jsonl"))) die(`"${src}" holds no old log (${path.join(srcDir, "log.jsonl")}): there's nothing to translate here. Nothing was changed.`);
   await warmHulls(srcDir);
-  { const no = ownerlessRefusal(dest ?? src, reportNow(srcDir, dest ?? src).report.people, CLAIM); if (no) die(no); }
+  { const rep = reportNow(srcDir, dest ?? src).report; if (!rep.refused) { const no = ownerlessRefusal(dest ?? src, rep.people, CLAIM); if (no) die(no); } }
   if (rest.includes("--dry-run")) { dryRun(srcDir, dest ?? src, words.join(" ")); process.exit(0); }
   const { approval, source: approvedSource } = approvalFor(srcDir, dest ?? src, words.join(" "));
   if (process.env.WORLD_TS_TOUCH_SOURCE_AFTER_APPROVAL)
@@ -381,6 +398,8 @@ if (cmd === "found") {
   else {
     const before = fs.statSync(path.join(WORLDS_DIR, src, "log.jsonl"));
     const destDir = path.join(WORLDS_DIR, dest);
+    { const conflict = worldDirConflict(WORLDS_DIR, dest);
+      if (conflict && conflict !== dest) die(`"${dest}" exists under another spelling of its case ("${conflict}"): a world is one name. Nothing was changed.`); }
     if (fs.existsSync(path.join(destDir, "world.jsonl")) || fs.existsSync(path.join(destDir, "log.jsonl"))) die(`${destDir} already holds a world. Nothing was changed.`);
     const T = path.join(WORLDS_DIR, `.translating-${dest}-${crypto.randomBytes(4).toString("hex")}`);
     let r: ReturnType<typeof translateV1World>;
@@ -406,20 +425,20 @@ if (cmd === "found") {
     console.log(`the old log was read, not written: ${before.size} bytes, mtime unchanged: ${before.mtimeMs === after.mtimeMs}; ${r.poses} remembered place(s) carried over by identity`);
   }
 } else if (cmd === "owner-of") {
-  const name = AFTER_DD[0] ?? rest[0]; if (!name || !NAME.test(name)) die("usage: owner-of [--] <old world>   (EIDO_UPGRADER_ACCOUNT, EIDO_UPGRADER_NAME)");
+  const name = AFTER_DD[0] ?? rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: owner-of [--] <old world>   (EIDO_UPGRADER_ACCOUNT, EIDO_UPGRADER_NAME)");
   const D = path.join(WORLDS_DIR, name);
   if (fs.lstatSync(D, { throwIfNoEntry: false })?.isSymbolicLink() || !fs.existsSync(path.join(D, "log.jsonl"))) die(`"${name}" holds no old log here`);
   console.log(`owner-json ${JSON.stringify(ownerRecognised(D, process.env.EIDO_UPGRADER_ACCOUNT || null, process.env.EIDO_UPGRADER_NAME || null))}`);
 } else if (cmd === "owners-of") {
-  const name = AFTER_DD[0] ?? rest[0]; if (!name || !NAME.test(name)) die("usage: owners-of [--] <old world>");
+  const name = AFTER_DD[0] ?? rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: owners-of [--] <old world>");
   const D = path.join(WORLDS_DIR, name);
   if (fs.lstatSync(D, { throwIfNoEntry: false })?.isSymbolicLink() || !fs.existsSync(path.join(D, "log.jsonl"))) die(`"${name}" holds no old log here`);
   console.log(`owners-json ${JSON.stringify(oldOwners(D))}`);
 } else if (cmd === "rollback") {
-  const name = rest[0]; if (!name || !NAME.test(name)) die("usage: rollback <world> [--discard-changes]");
+  const name = rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: rollback <world> [--discard-changes]");
   rollback(name); process.exit(0);   // synchronous and done: exit now (windows-latest once sat 45 s after the last line, CI 10-29)
 } else if (cmd === "info") {
-  const name = rest[0]; if (!name || !NAME.test(name)) die("usage: info <name>");
+  const name = rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: info <name>");
   if (!isWorldSaved(name)) die(`${name} is not a world (no world.jsonl with a genesis)`);
   const w = openLive(path.join(WORLDS_DIR, name), name, { readOnly: true, catalogue: ENGINE_CATALOGUE });
   const st = w.state();

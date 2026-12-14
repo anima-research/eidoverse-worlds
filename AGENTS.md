@@ -206,11 +206,11 @@ by name), never into the world log. The other moderation verbs take an identity 
 
 The `act` tool sends one request and returns the authority's own answer:
 `act {verb, args}` (the verbs with a tool of their own — `create`, `place`,
-`move`… — take the same args there). The ones you will use most:
+`move`… — take the same args there, but in degrees where they carry an angle: `create`'s `at.rot`, below). The ones you will use most:
 
 ```
 create  {model?, components?, place?}             # make a thing; place it in the same act (the authority mints its id)
-create  {from: <blueprint hash | an id to duplicate>, at?}
+create  {from: <blueprint hash | an id to duplicate>, at?}   # act's create is the wire: at {pos, yaw | q}, yaw in radians
 set     {id, component, value, merge?}            # replace one component (merge: true patches fields)
 delete  {id, component?}                          # one component, or the thing with its children
 place   {id, on | beside | hang | against | near | at, facing?, …}   # the authority solves the numbers
@@ -383,6 +383,18 @@ for any component no group speaks for; `comp.+` adds one) · `parent.to` /
 `parent.unparent`. The transform channels become one `set transform`. Numbers take Maya's relative math —
 `"+=1"`, `"-=0.5"`, `"*=-1"`, `"+=10%"` — against the current value;
 angles are typed in degrees. A child's transform is LOCAL to its parent.
+
+**Every tool of its own takes and gives angles in degrees**, as the Inspector does. The wire and the log keep radians
+and `q` (PROTOCOL §9). `create` takes `at: {pos, rot: [x, y, z]}`. The rotation is in degrees about X, Y and Z, in the
+same order as `edit`'s `rot.x/y/z`. A heading alone is `rot: [0, 90, 0]`. At 0 a thing faces +Z, and at 90 it faces +X.
+`edit` takes `90`, `"90°"` or `"+=15"`. `inspect` shows degrees to two decimal places, and its `json: true` gives degrees too.
+`measure` gives a placed thing's rotation as `rot [x, y, z]°`. In `body_state`, `root.yaw` is in degrees, from −180 to
+180. The `pitch` of `screenshot` is in degrees as well. To give radians, name them: `at.rot_rad`, a typed value such as
+`"1.5708rad"`, or a quaternion `q`. A tool never guesses the unit from the size of a number. So `create` refuses the old
+`at: {pos, yaw}` and names `rot` and `rot_rad` instead. It also refuses a typed value with other text after the number.
+`act` is the raw wire, and it takes radians. `world_history` shows the log as written, in `q` and radians. Component values are radians too. That holds in `create`'s `components` and in
+`edit`'s `comp.<type>`. It also holds in `inspect`'s raw rows, which are `comp.<type>` and each group's `json|<type>`. The exception is a name that says degrees, such as `turn {deg}`. Changed in December 2026:
+`create`'s `at.yaw` in radians became `at.rot` in degrees. `body_state`'s `root.yaw` changed from radians to degrees.
 **The world itself is `@world`**: `inspect {id: "@world"}` shows its Sky,
 Weather, Terrain and Grass, and `edit` writes `sky.tz sky.hours sky.clouds
 weather.state terrain.amplitude grass.density …` (the `editWorld` permission; `terrain.*` takes `build`).
@@ -559,9 +571,27 @@ document, angles are radians and `gravity` is world-down (a tipped brazier's
 smoke still rises); every other vector is in the emitter's own frame. The
 effect document format is trial and expected to grow: additions are
 designed to be additive, and a breaking change would ship with a
-translator. Names held for later (`space`, `collision`, `sub`,
-`render.mode`, `render.trail`, `spawn.rate`, `spawn.bursts`, instance
-`t0`) are refused as reserved: not built yet. `at` is
+translator. An emitter may also keep its particles where they were born
+(`space: "world"`: smoke trailing a carried torch), be born at a rate and
+in bursts (`spawn.rate`, `spawn.bursts: [{time, count, cycles, interval}]`;
+`amount` is then the pool's cap, and `oneShot` is refused beside them),
+launch out from its origin or a burst's point (`velocity.radial`, once at
+birth), collide with the world's surfaces (today ground and water:
+`collision {mode: rigid | hide, bounce, friction, radius, mask}`, radius
+× half the size;
+water is crossed either way, so bubbles rise out of it), start particles
+in other emitters where it hits, as each particle is born, or when it dies
+(`sub: [{emitter, on: collision | birth | death, count}]`, `on`
+required; a target
+collides only with its own `collision`), start with part of a parent's
+velocity (`velocity.inherit`), draw stretched along its motion, flat on
+the floor or upright (`render.mode: "stretched" | "horizontal" |
+"vertical"`), and sort its particles (`render.sort: "distance" |
+"oldest-in-front" | "youngest-in-front"`). An enum
+value a client doesn't know drops what holds it, a number past its limits
+is held to them, and the rest draws. Names held for later (`render.trail`,
+instance `t0`) are
+refused as reserved: not built yet. `at` is
 ENTITY-RELATIVE metres (±8): the emitter rides every move its thing makes;
 `part` hangs it on one node of its model. `scale` (0.01–100) multiplies
 every length in the effect (sizes, the space it fills, speeds, gravity) on
@@ -569,7 +599,7 @@ top of the thing's own scale, so a fire tuned at hearth size sits on a
 candle wick without retuning a number (`{effect: "fire", at: [0, 0.11, 0],
 scale: 0.025}`), and `look` says `scale 0.025`. A thing has one `particles`:
 emitters that burn together (a fire and its smoke) are one effect
-document's `emitters` (up to 4, each its own modules), and one you light
+document's `emitters` (up to 8, each its own modules), and one you light
 and put out on its own (the sparks) is a child thing with its own
 `particles` (`create {components: {parent: {to: "hearth"}, label: "sparks",
 particles: {...}}}`), narrated under its own name. `seed` makes the spawn

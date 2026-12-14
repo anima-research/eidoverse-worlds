@@ -494,7 +494,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   oz.close();
   // CM9 the join and a chat line, without dead weight
   const st0 = ann.snapshot?.chat ?? {};
-  ok(JSON.stringify(Object.keys(st0).sort()) === '["chatTotal","recentChat"]' && ann.snapshot?.state?.["@world"], "CM9 a log-folding joiner's snapshot carries the chat window (`chat`) beside the fold, not a second, v1-shaped copy of the world", Object.keys(st0));
+  ok(JSON.stringify(Object.keys(st0).sort()) === '["chatTotal","floored","recentChat"]' && ann.snapshot?.state?.["@world"], "CM9 a log-folding joiner's snapshot carries the chat window (`chat`) beside the fold, not a second, v1-shaped copy of the world", Object.keys(st0));
   const nl = vic.of("log").length; const raw: string[] = []; const on = (ev: any) => { if (String(ev.data).includes('"log"')) raw.push(String(ev.data)); }; vic.ws.addEventListener("message", on);
   ok((await ann.req("say", { text: "hi" })).ok, "CM9 (Ann says hi)"); await tryUntil("Vic is sent Ann's hi", () => vic.of("log").length > nl, { ms: 3000, step: 50 }); vic.ws.removeEventListener("message", on);
   const line = raw.find((d) => d.includes('"text":"hi"')) ?? ""; const e0 = JSON.parse(line || "{}").entries?.[0] ?? {};
@@ -747,6 +747,11 @@ srv.proc.kill();
     ok(first.entries.length === 2 && first.floored === true && one.entries.length === 1 && one.hasMore === true && one.floored === true && own.floored === false,
       "SH7 every history page says whether its reader has an arrival floor: Bob's full page and his page cut at one line both say floored, the owner's says not (G3-028)",
       [first.entries.length, first.floored, one.entries.length, one.hasMore, one.floored, own.floored]); }
+  { const bob2 = await client(srvB.port, "garden", "Bob", { ...REPLICA, surface: "chat" }); const c = bob2.snapshot?.chat;   // a second leg: a world-surface join would take over the first
+    ok(c?.chatTotal === 2 && c?.floored === true && JSON.stringify(c?.recentChat) === "[]" && r.snapshot?.chat?.floored === false,
+      "SH8 a floored join counts only the speech its reader can page back to: Bob's second leg (a chat surface) counts the 2 lines since his first arrived, not the log's, and says floored; the owner's join says not (a resident's welcome note promised lines the floor refused)",
+      [c?.chatTotal, c?.floored, N0 + lines, r.snapshot?.chat?.floored]);
+    bob2.close(); }
   bob.close(); r.close(); srvB.proc.kill(); }
 
 // ================= SK: the server is killed while someone holds a thing (no clean close: no leave, no drop) =================

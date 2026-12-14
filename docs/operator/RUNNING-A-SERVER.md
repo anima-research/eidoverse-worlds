@@ -40,6 +40,8 @@ when they try to join. Nothing is deleted. Keep the directory as it is; you can 
 offline repair (an issue on eidoverse-worlds). Roles with other ids, such as `admin`, load as before. A new built-in role will take
 an id no world is likely to have used; if one ever clashes with a world's own role anyway, that world is collided too.
 
+**World names and case-only collisions.** New worlds, forks and translation destinations take lowercase names only (`1–64` lowercase letters, digits, `-` or `_`, starting with a letter or digit; browser `/newworld` is `3–32` lowercase letters, digits or `-`), and must be unique ignoring case on every OS. An existing world with uppercase letters or a leading `_`/`-` is still served as long as its name is unique ignoring case. On a case-sensitive filesystem (Linux), if two world directories differ only in letter case (for example `Lampfall/` and `lampfall/`), the server serves neither, deletes nothing, logs `[boot] worlds "Lampfall" and "lampfall" are NOT being served`, omits both from `/worlds`, and refuses in-place `tools/world.ts translate`. To resolve it, rename or move/archive one of the directories so world names are unique ignoring case, then restart the server.
+
 ## Behind a reverse proxy
 
 The client's address rides `X-Real-IP`; the server believes that header only from loopback or the peers named in
