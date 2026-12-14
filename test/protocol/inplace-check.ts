@@ -65,7 +65,7 @@
 //   IP40 a recovery with a file in its way exits 2 (never "refused") and keeps the source record; cleared, the next run finishes
 //   IP41 `translate old new` into a directory that already holds a file the translation would write refuses, the file untouched
 //   IP42 a planned identity whose account already wears another id here is left (said), never merged; the rest are added
-//   IP43 `found` under another spelling of an existing name's case refuses (where the file system folds case)
+//   IP43 new world names are lowercase and unique ignoring case on every OS; in-place translate refuses world-bearing case-colliding pairs (not empty junk dirs or exact-case typos)
 //   IP45 every world.ts run (server/oneshot.ts runOneShot) is accepted: framed, no handle of its own open, nothing of its group left;
 //        exited, or killed 5 s after its complete answer as "semantic result complete / forced process cleanup"; world-children.json is the receipt
 //   IP32 the in-place swap is durably ordered: translated files fsynced before the first rename, the directory synced after the marker, the last rename, the marker's removal
@@ -770,10 +770,39 @@ if (runs("IP42")) { const name = "worn", dest = "worn-new"; oldWorld(name, { ext
   ok(died.code === 9 && !!bob && r.code === 0 && /NOTE: 1 planned identity not added: the account already wears another id here/.test(r.out) && !ids[bob![0]] && !!ids[other]
     && Object.keys(planned).filter((id) => id !== bob![0]).every((id) => ids[id]) && !fs.existsSync(path.join(D, ".identities.json")),
     "IP42 the next run adds every planned identity but the one whose account already wears another id, and says so (the ids are never merged)", { died: died.code, code: r.code, bob: bob?.[0], out: r.out.slice(-400) }); }
-// IP43 `found` under another spelling of an existing name's case: refused where the file system folds case (else a second world, the control)
-if (runs("IP43")) { const a = await tool(["found", "casefold", "--owner", "Ann"]); const folds = fs.existsSync(path.join(W, "CASEFOLD")); const b = await tool(["found", "CASEFOLD", "--owner", "Ann"]);
-  ok(a.code === 0 && (folds ? b.code !== 0 && /another spelling of its case/.test(b.out) && same(fs.readdirSync(path.join(W, "casefold")), ["world.jsonl"]) : b.code === 0 && isWorldDir(path.join(W, "CASEFOLD"))),
-    `IP43 found CASEFOLD after casefold: ${folds ? "refused, casefold/ untouched (this file system folds case)" : "a second world (this file system keeps case: the control)"}`, { a: a.code, b: b.code, out: b.out.slice(-200) }); }
+// IP43 new world names are lowercase and unique ignoring case on every OS (Linux included); in-place translate refuses a case-colliding pair
+if (runs("IP43")) {
+  const a = await tool(["found", "casefold", "--owner", "Ann"]);
+  const b = await tool(["found", "CASEFOLD", "--owner", "Ann"]);
+  const badLead = await tool(["found", "-lead", "--owner", "Ann"]);
+  ok(a.code === 0 && b.code !== 0 && /lowercase/.test(b.out) && badLead.code !== 0 && same(fs.readdirSync(path.join(W, "casefold")), ["world.jsonl"]),
+    "IP43 found refuses uppercase (CASEFOLD) and leading '-' on every OS; casefold/ is untouched", { a: a.code, b: b.code, badLead: badLead.code, out: b.out.slice(-200) });
+  // legacy uppercase dir on disk: founding or translating into its lowercase sibling refuses on EVERY OS (Linux included)
+  fs.mkdirSync(path.join(W, "LegacyCase"), { recursive: true });
+  const c = await tool(["found", "legacycase", "--owner", "Ann"]);
+  ok(c.code !== 0 && /another spelling of its case/.test(c.out),
+    "IP43b found legacycase refuses when LegacyCase/ exists on disk (cross-OS, Linux included)", { code: c.code, out: c.out.slice(-200) });
+  oldWorld("oldcase");
+  const tUpper = await tool(["translate", "oldcase", "NewDest", "--dry-run", "--no-founder-key"]);
+  const tCollide = await tool(["translate", "oldcase", "legacycase", "--dry-run", "--no-founder-key"]);
+  ok(tUpper.code !== 0 && /lowercase/.test(tUpper.out) && tCollide.code !== 0 && /another spelling of its case/.test(tCollide.out),
+    "IP43c translate <old> <new> refuses uppercase dest and case-only conflict on every OS", { tUpper: tUpper.code, tCollide: tCollide.code, out: tCollide.out.slice(-200) });
+  // in-place translate on a Linux case-collision pair refuses with operator next-step guidance; exact-case mismatch & non-world junk dir are distinct
+  if (!fs.existsSync(path.join(W, "OLDCASE"))) {
+    oldWorld("casepair"); oldWorld("CasePair");
+    const tPair = await tool(["translate", "casepair", "--dry-run", "--no-founder-key"]);
+    ok(tPair.code !== 0 && /ignoring case/.test(tPair.out) && /Rename or move\/archive/.test(tPair.out),
+      "IP43d in-place translate refuses a world-bearing case-colliding pair with operator next-step guidance", { code: tPair.code, out: tPair.out.slice(-300) });
+    oldWorld("UpperOnly");
+    const tWrongCase = await tool(["translate", "upperonly", "--dry-run", "--no-founder-key"]);
+    ok(tWrongCase.code !== 0 && /did you mean "UpperOnly"/.test(tWrongCase.out) && !/multiple directories/.test(tWrongCase.out),
+      "IP43e in-place translate with wrong case refuses as exact-case mismatch, not a two-directory case collision", { code: tWrongCase.code, out: tWrongCase.out.slice(-300) });
+    oldWorld("junkpair"); fs.mkdirSync(path.join(W, "JunkPair"), { recursive: true });
+    const tJunk = await tool(["translate", "junkpair", "--dry-run", "--no-founder-key"]);
+    ok(tJunk.code === 0 && /report-hash /.test(tJunk.out),
+      "IP43f an empty non-world sibling directory does not falsely trigger case-collision on in-place translate", { code: tJunk.code, out: tJunk.out.slice(-300) });
+  }
+}
 // IP46 (lead 11-07): two worlds sharing an account, both dry-run first, then applied in turn: the second's approval still holds,
 // since a dry run names an account by the id any first translation here writes (it read B's stand-in off A's salt, and refused)
 if (runs("IP46")) { const acct = { actor: "world", verb: "grant", args: { id: "Quill", role: "builder", sub: "human:discord:4600" } };

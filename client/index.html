@@ -2212,7 +2212,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     const person = !(params.has('spectate') || params.has('renderer') || params.has('mintthumbs'));
     {
       const asked = params.get('world');
-      const ok = (w) => typeof w === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(w);
+      const ok = (w) => typeof w === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(w);
       let last = null, tab = null;
       try { last = localStorage.getItem('ew-world'); } catch (e) { /* storage blocked */ }
       try { tab = sessionStorage.getItem('ew-world-tab'); } catch (e) { /* storage blocked */ }

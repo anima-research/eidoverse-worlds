@@ -258,6 +258,8 @@ class Session {
     if (isUpgradingState(a)) return { ok: false, code: -32024, why: `"${target}" is being upgraded and isn't open yet; try again in ~30s` };
     if (a.exists) {
       if (a.you === "enter") return { ok: true, founding: false };
+      if ((a.state === "collided" || a.state === "case-collided") && a.why)
+        return { ok: false, code: -32017, why: a.why };
       return { ok: false, code: -32017, why: a.you === "watch"
         ? `you may watch "${target}" but not travel into it; its owners decide who comes in`
         : `"${target}" isn't open to you; its owners decide who comes in` };
@@ -951,7 +953,7 @@ class Session {
     const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
     const stayed = () => (this.attached ? `travel refused, so you're still in "${this.agent.world}": ` : "travel refused: ");
     if (!WORLD_NAME_RE.test(target))
-      return { content: [{ type: "text", text: `${stayed()}${shown(target)} isn't a valid world name; a name is 1 to 64 letters, digits, _ or -` }], isError: true };
+      return { content: [{ type: "text", text: `${stayed()}${shown(target)} isn't a valid world name; a name is 1 to 64 letters, digits, _ or -, starting with a letter or digit` }], isError: true };
     if (this.attached && target === this.agent.world) return text(`Already in "${target}".`);
     const gate = await this.travelGate(target);
     if (!gate.ok) return { content: [{ type: "text", text: `${stayed()}${gate.why}` }], isError: true };
@@ -1186,7 +1188,8 @@ wss.on("connection", (ws, req) => {
       }
       if (a.exists && a.you !== "enter") {
         console.log(`[${ts()}] [audit] dial-time world "${wname}" not open to ${auth!.id} (${a.you}) — refusing connection`);
-        refuse(a.you === "watch" ? `you may watch "${wname}" but not join it in a body` : `"${wname}" isn't open to you`);
+        refuse((a.state === "collided" || a.state === "case-collided") && a.why ? a.why
+          : a.you === "watch" ? `you may watch "${wname}" but not join it in a body` : `"${wname}" isn't open to you`);
         return;
       }
       if (!a.exists && chosen) {

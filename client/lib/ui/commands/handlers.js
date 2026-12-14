@@ -1,4 +1,5 @@
 import { CONFIG, bus, report } from '../../base.js';
+import { isNewWorldName, isFoundWorldName } from '../../../../shared/worldname.js';
 import { SHOVE_REACH } from '../../../../shared/protocol/physconst.js';
 import { CUSTOM_ID, isOwner, effectiveOf, roleWords, roleName } from '../../../../shared/protocol/roles.js';
 import { DOORS, doorOf, doorWrites, durationMs, leftWords, notADoor } from '../../../../shared/protocol/access.js';
@@ -362,14 +363,14 @@ register('pushable', (arg) => {
 register('fork', (arg) => {
   const to = (arg || '').trim();
   if (!to) return logChat('*', 'usage: /fork <new-name> — copies this world into a new one');
-  if (!/^[a-z0-9_-]{1,64}$/i.test(to)) return logChat('*', `"${to}" won't do as a world name — letters, digits, - and _ only`);
+  if (!isNewWorldName(to)) return logChat('*', `"${to}" won't do as a world name — 1 to 64 lowercase letters, digits, - and _ only, starting with a letter or digit`);
   sendWorldFork(to);
 });
 
 register('newworld', (arg) => {
   const [name, ...rest] = (arg || '').trim().split(/\s+/);
   if (!name) return logChat('*', 'usage: /newworld <name> [title] — founds a new, empty world that you own');
-  if (!/^[a-z0-9][a-z0-9-]{2,31}$/.test(name)) return logChat('*', `"${name}" won't do as a world name — 3 to 32 lowercase letters, digits and -`);
+  if (!isFoundWorldName(name)) return logChat('*', `"${name}" won't do as a world name — 3 to 32 lowercase letters, digits and -, starting with a letter or digit`);
   sendWorldFound(name, rest.join(' ') || undefined);
 });
 

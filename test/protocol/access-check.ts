@@ -176,6 +176,11 @@ if (runs("F23-O7", "F23-O8", "F23-O9", "F23-O10", "F23-O11")) { const attic = pa
     { seq: 1, ts: 1_700_000_001_000, actor: "Fen", verb: "say", args: { text: "mine" } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
   ok(tool(["found", "halfway", "--owner", "Ann"]).code === 0, "(F23-O7 setup) found halfway, then mark it mid-swap");
   fs.writeFileSync(path.join(W, "halfway", "translation.lock"), "{}");
+  const hasCasePair = !fs.existsSync(path.join(W, "KEEP"));
+  if (hasCasePair) {
+    ok(tool(["found", "lampfall", "--owner", "Ann"]).code === 0, "(F23-O7 setup) found lampfall");
+    fs.cpSync(path.join(W, "lampfall"), path.join(W, "Lampfall"), { recursive: true });
+  }
   const TRACE = path.join(root, "access-trace.jsonl");   // server/worldindex.ts accessTrace: the test seam (F23-O10/O11)
   const s3 = await start({ SERVER_OPERATORS: "agent:token:ivy", EIDO_TEST_ACCESS_TRACE: TRACE });
   ok(!s3.dead, "(F23-O7 setup) a server with an operator is up", s3.dead ? fs.readFileSync(s3.errPath, "utf8").slice(-400) : "");
@@ -203,6 +208,17 @@ if (runs("F23-O7", "F23-O8", "F23-O9", "F23-O10", "F23-O11")) { const attic = pa
     && /interrupted/.test(jHalf) && /^close 4005 interrupted conversion$/m.test(jHalf)
     && aOld.status === 200 && aOld.body?.state === "old-format" && aHalf.status === 200 && aHalf.body?.state === "interrupted" && aNone.status === 404 && aNone.body?.code === "world-unavailable",
     "F23-O8 the operator is told the specific state: the join says old-format (operator, may) or that its conversion was interrupted, and /access says state old-format / interrupted; a missing name is still world-unavailable", { jOld, jHalf, aOld: aOld.body, aHalf: aHalf.body });
+  if (hasCasePair) {
+    const strCC = await all("Lampfall", "tok-moss");
+    const jCC = await raw("Lampfall", { agentToken: "tok-ivy" });
+    const aCC = await accessAs(s3.port, "Lampfall", "tok-ivy");
+    ok(JSON.stringify(strCC) === JSON.stringify(none) && !map.includes("Lampfall") && !map.includes("lampfall")
+      && aCC.status === 200 && aCC.body?.state === "case-collided" && /"Lampfall" and "lampfall"/.test(aCC.body?.why ?? "")
+      && /nothing was deleted/.test(aCC.body?.why ?? "") && /Rename or move\/archive/.test(aCC.body?.why ?? "")
+      && /ignoring case/.test(jCC) && /^close 4005 case-collided world$/m.test(jCC),
+      "F23-O8b case-collided pair on the wire: stranger gets exact nowhere bytes (no existence leak); operator gets state case-collided on /access and 4005 on join with both siblings and rename/archive + restart guidance",
+      { strCC, aCC: aCC.body, jCC });
+  }
   const fOld = await raw("attic", { agentToken: "tok-fen" }), fHalf = await raw("halfway", { agentToken: "tok-fen" }), faOld = await accessAs(s3.port, "attic", "tok-fen");
   ok(/"code":"old-format"/.test(fOld) && /"owner":"(bound|name)"/.test(fOld) && /"may":true/.test(fOld) && faOld.status === 200 && faOld.body?.state === "old-format"
     && /^close 4005 world-unavailable$/m.test(fHalf) && !/interrupted/.test(fHalf),
@@ -768,6 +784,12 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
   fs.writeFileSync(path.join(PW, "redacc", "world.jsonl"), [GENESIS, set("access", { join: "listed" }), redaction(1)].join("\n") + "\n");
   fs.mkdirSync(path.join(PW, "keep"), { recursive: true });
   const caseless = fs.existsSync(path.join(PW, "KEEP"));
+  if (!caseless) {
+    for (const n of ["Lampfall", "lampfall"]) {
+      fs.mkdirSync(path.join(PW, n), { recursive: true });
+      fs.writeFileSync(path.join(PW, n, "world.jsonl"), [GENESIS, JSON.stringify({ kind: "change", op: "set", body: { id: "lamp", comp: "script:glow", value: {} } })].join("\n") + "\n");
+    }
+  }
   const code = `const A = await import(${JSON.stringify(new URL("../../server/access.ts", import.meta.url).href)});
     const Wd = await import(${JSON.stringify(new URL("../../server/world.ts", import.meta.url).href)});
     const R = await import(${JSON.stringify(new URL("../../shared/protocol/roles.js", import.meta.url).href)}); const ow = A.doorFor("oldrole")?.wc ?? {};
@@ -787,9 +809,37 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
       await A.toldOf("plain", as); cp.execFileSync("touch", ["-r", WD, ref]);   // the listing is fresh; then a collided world is copied in and the directory's mtime put back
       fsx.cpSync(pa.join(WD, "gone"), pa.join(WD, "late"), { recursive: true }); cp.execFileSync("touch", ["-r", ref, WD]); const late = opens("late");
       const fk = await L.forkWorld(new Wd.World("adm").log, "adm-fork", ada), defsOf = (n) => new Wd.World(n).log.live.state().entities["@world"].c["role-defs"];
+      const op = { account: "agent:token:op", actorId: "u-op00000000000000000000" }, opProven = { account: "agent:token:op", name: "Op" };
+      const strProven = { account: "agent:token:str", name: "Str" };
+      const caseCol = ${JSON.stringify(!caseless)} ? (() => {
+        const res = {
+          doorA: A.doorFor("Lampfall"), doorB: A.doorFor("lampfall"),
+          stranger: null, operator: null,
+          openA: opens("Lampfall"),
+          groups: IX.caseCollidedWorlds(),
+          recoverLoaded: null, conflictPreferVariant: null, foundRefused: null,
+        };
+        // loaded world gets a colliding sibling on disk, then sibling is removed: must recover cleanly (not stick in held)
+        const recDir = pa.join(WD, "recov"); L.foundWorld(recDir, "recov", "olive");
+        const recSib = pa.join(WD, "Recov"); fsx.cpSync(recDir, recSib, { recursive: true });
+        const during = IX.lookup("recov", { loaded: true }).kind;
+        fsx.rmSync(recSib, { recursive: true, force: true });
+        // bump WD mtime so relist sees the removal immediately
+        const later = new Date(Date.now() + 5000); fsx.utimesSync(WD, later, later);
+        res.recoverLoaded = { during, after: IX.lookup("recov", { loaded: true }).kind };
+        // worldDirConflict determinism: when both empty foo/ and FOO/ exist, always prefers variant "FOO" and foundWorld refuses
+        fsx.mkdirSync(pa.join(WD, "detfoo"), { recursive: true }); fsx.mkdirSync(pa.join(WD, "DETFOO"), { recursive: true });
+        res.conflictPreferVariant = Wd.worldDirConflict(WD, "detfoo");
+        try { L.foundWorld(pa.join(WD, "detfoo"), "detfoo", "olive"); res.foundRefused = "ok"; } catch (e) { res.foundRefused = String(e?.message ?? e); }
+        return res;
+      })() : null;
+      if (caseCol) {
+        caseCol.stranger = await A.toldOf("Lampfall", as, strProven);
+        caseCol.operator = await A.toldOf("Lampfall", op, opProven);
+      }
       out.collided = { crewed: await told("crewed"), why: (await A.toldOf("crewed", as)).ids, hidden: await told("crewhid"), gone: await told("gone"), plain: await told("plain"), adm: await told("adm"),
         esc: await told("esc"), red: await told("red"), late, redWhy: (await A.toldOf("red", as)).ids, redn: await told("redn"), rednWhy: (await A.toldOf("redn", as)).ids,
-        redacc: A.doorFor("redacc")?.wc?.access ?? null, listed: IX.collidedWorlds().map((x) => x.name),
+        redacc: A.doorFor("redacc")?.wc?.access ?? null, listed: IX.collidedWorlds().map((x) => x.name), caseCol,
         open: { crewed: opens("crewed"), gone: opens("gone"), esc: opens("esc"), plain: opens("plain"), adm: opens("adm") },
         fork: fk.ok ? { adm: defsOf("adm")?.admin, copy: defsOf("adm-fork")?.admin } : fk.err }; }
     for (const [k, until] of [["ended", now - 1000], ["live", now + 600_000]]) {
@@ -798,7 +848,7 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
       const w = { name: "t14", clients: new Set([c]), log: { live: { state: () => ({ entities: { "@world": { c: wc } } }) }, expireRoles: () => [], bannedHere: () => false } };
       const gone = []; A.sweepAccess([w], (_w, who, why) => gone.push(why), now); out.sweep[k] = gone; }
     console.log(JSON.stringify(out));`;
-  const r = Bun.spawnSync(["bun", "-e", code], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: PW, ...scratchState(path.join(P, "opt")), SERVER_OPERATORS: "", JOIN_TOKEN: "" }, timeout: 30_000, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["bun", "-e", code], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: PW, ...scratchState(path.join(P, "opt")), SERVER_OPERATORS: "agent:token:op", JOIN_TOKEN: "" }, timeout: 30_000, stdout: "pipe", stderr: "pipe" });
   let o = null; try { o = JSON.parse(r.stdout.toString().trim().split("\n").pop()); } catch {}
   const clean = r.exitCode === 0;   // (#376 review 19) judged by its exit too, not stdout alone
   ok(clean && o?.door === "listed", "B7 an unloaded world's door leaves out a torn last line (complete JSON, no newline): still listed, not anyone", o?.door ?? r.stderr.toString().slice(-300));
@@ -814,6 +864,13 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
     ok(clean && JSON.stringify(c?.redacc) === '{"redacted":true}', "B7c an unloaded world's door reads a redacted access as the fold does (absent(redacted), §12; not the value it held)", c?.redacc);
     ok(clean && /can't open on this server/.test(c?.late ?? ""), "B7c a collided world copied in within the listing's 2 s (the directory's mtime put back) is still refused: a listing miss for a directory that exists relists", c?.late);
     ok(clean && c?.listed?.includes("crewmod"), "B7c a collided world whose moderator log can't be read is still on the index's collided list (the boot notice names it)", c?.listed);
+    if (!caseless) ok(clean && c?.caseCol?.doorA === null && c?.caseCol?.doorB === null && c?.caseCol?.stranger?.kind === "unavailable"
+      && c?.caseCol?.operator?.kind === "case-collided" && JSON.stringify(c?.caseCol?.operator?.siblings) === '["Lampfall","lampfall"]'
+      && /ignoring case/.test(c?.caseCol?.openA ?? "") && /Rename or move\/archive/.test(c?.caseCol?.openA ?? "")
+      && JSON.stringify(c?.caseCol?.groups) === '[["Lampfall","lampfall"]]'
+      && c?.caseCol?.recoverLoaded?.during === "case-collided" && c?.caseCol?.recoverLoaded?.after === "saved"
+      && c?.caseCol?.conflictPreferVariant === "DETFOO" && /another spelling of its case/.test(c?.caseCol?.foundRefused ?? ""),
+      "B7c case-collided pair (Lampfall + lampfall): doorFor is null, stranger gets unavailable (no existence leak), operator gets case-collided with siblings, World refuses to open, loaded world recovers once sibling is removed, and worldDirConflict deterministically prefers case-variant over exact match", c?.caseCol);
     ok(clean && admin(c?.fork?.adm) && admin(c?.fork?.copy), "B7c a world's own admin role forks: the copy keeps it, rank 150 with build", c?.fork); }
   ok(clean && o?.sweep?.ended?.length === 1 && /access/.test(o.sweep.ended[0]) && o?.sweep?.live?.length === 0,
     "B14 in a world that can't log a grant's end (expire-roles writes nothing), the sweep still removes whoever's timed grant has passed; a live grant stays", o?.sweep);

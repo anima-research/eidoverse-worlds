@@ -12,11 +12,13 @@ export const bus = {
   },
 };
 
+import { isWorldName } from '../../shared/worldname.js';
+
 export const LAST_WORLD_KEY = 'ew-world';
 export const TAB_WORLD_KEY = 'ew-world-tab';
-/** A name a world can have — the client's copy of server.ts admitJoin's rule
- *  (index.html's early-socket script carries its own: it runs before modules). */
-export const isWorldName = (w) => typeof w === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(w);
+/** A name a world can have — owned by shared/worldname.js
+ *  (index.html's early-socket script carries its own inline copy: it runs before modules). */
+export { isWorldName };
 export function pickWorld(params, last, tab = null) {
   const asked = params.get('world');
   if (asked) return { world: asked, remembered: false };

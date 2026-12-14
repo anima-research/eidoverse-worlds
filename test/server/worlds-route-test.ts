@@ -9,12 +9,13 @@
 //   C. a join to a world nobody founded is refused and founds nothing
 // The GET-route contract (JSON, no-store, asking never founds) is version-route-test's loop over every route.
 import { join } from "node:path";
-import { mkdirSync, writeFileSync, readdirSync } from "node:fs";
-import { mkCheck, scratchSequencer } from "../harness/harness.ts";
+import { mkdirSync, writeFileSync, appendFileSync, readFileSync, readdirSync, renameSync, cpSync, existsSync } from "node:fs";
+import { mkCheck, scratchSequencer, foundWorlds } from "../harness/harness.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const { check, tally } = mkCheck();
+let caseSensitive = false;
 const seq = await scratchSequencer("worlds-route", { serverEnv: { SKIP_OPT_SWEEP: "1" }, worlds: ["commons", "annex"],   // two worlds (a world.jsonl whose line 0 is a genesis)
   prepare: (scratch) => {
     const worldsDir = join(scratch, "worlds");
@@ -25,6 +26,19 @@ const seq = await scratchSequencer("worlds-route", { serverEnv: { SKIP_OPT_SWEEP
     mkdirSync(join(worldsDir, "oldv1"), { recursive: true });
     writeFileSync(join(worldsDir, "oldv1", "log.jsonl"), JSON.stringify({ seq: 0, ts: 0, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } }) + "\n");
     mkdirSync(join(worldsDir, ".clientlogs"), { recursive: true });
+    // a dir starting with '-' that holds a log: not a valid world name, must not be listed
+    foundWorlds(worldsDir, ["badlead-tmp"]);
+    renameSync(join(worldsDir, "badlead-tmp"), join(worldsDir, "-badlead"));
+    // a unique legacy uppercase world: still served and joinable
+    foundWorlds(worldsDir, ["sunflower-tmp"]);
+    renameSync(join(worldsDir, "sunflower-tmp"), join(worldsDir, "SunFlower-1"));
+    // detect case-sensitivity BEFORE seeding the Linux collision pair so macOS/Windows don't get an extra served world
+    caseSensitive = !existsSync(join(worldsDir, "sunflower-1"));
+    if (caseSensitive) {
+      foundWorlds(worldsDir, ["lampfall"]);
+      appendFileSync(join(worldsDir, "lampfall", "world.jsonl"), JSON.stringify({ kind: "change", op: "set", body: { id: "lamp", comp: "script:glow", value: {} } }) + "\n");
+      cpSync(join(worldsDir, "lampfall"), join(worldsDir, "Lampfall"), { recursive: true });
+    }
   } });
 const port = seq.PORT, worldsDir = join(seq.SCRATCH, "worlds");
 
@@ -54,6 +68,12 @@ console.log("\n— A. on-disk worlds —");
   const { rows } = await fetchWorlds(port);
   const names = rows.map((r) => r.name);
   check("both logged worlds listed", names.includes("commons") && names.includes("annex"), names.join(","));
+  check("a unique legacy uppercase world is still listed", names.includes("SunFlower-1"), names.join(","));
+  check("a dir starting with '-' is not listed even with a log", !names.includes("-badlead"), names.join(","));
+  if (caseSensitive) {
+    check("a Linux case-collision pair (Lampfall + lampfall) is omitted from /worlds",
+      !names.includes("Lampfall") && !names.includes("lampfall"), names.join(","));
+  }
   check("a dir with no log is not a world", !names.includes("logless"), names.join(","));
   check("a dir with only an old v1 log is not a world here", !names.includes("oldv1"), names.join(","));
   check("dot-dirs are not worlds", !names.some((n) => n.startsWith(".")), names.join(","));
@@ -64,6 +84,17 @@ console.log("\n— A. on-disk worlds —");
 console.log("\n— B. presence —");
 {
   const alice = await joinBody(port, "annex", "alice");
+  const leg = await joinBody(port, "SunFlower-1", "alice");
+  check("a unique legacy uppercase world is joinable", !!leg);
+  leg.close();
+  if (caseSensitive) {
+    const bootLog = readFileSync(join(seq.SCRATCH, "sequencer.log"), "utf8");
+    check("boot log names the case-collision pair, says nothing was deleted with next step, and did not wake scripts",
+      /\[boot\] worlds "Lampfall" and "lampfall" are NOT being served/.test(bootLog)
+        && /nothing was deleted/.test(bootLog) && /Rename or move\/archive/.test(bootLog)
+        && !/\[world:(Lampfall|lampfall)\] loaded/.test(bootLog),
+      bootLog.split("\n").filter((l) => /Lampfall|lampfall/.test(l)).join(" | "));
+  }
   const bot = await joinBody(port, "annex", "bot", { declares: "agent" });
   const ghost = await joinBody(port, "commons", "ghost", { spectate: true });
   await tryUntil("the three joins show in /worlds", async () => byName((await fetchWorlds(port)).rows).annex?.people.length === 2, { ms: 5000 });

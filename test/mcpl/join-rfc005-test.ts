@@ -10,7 +10,7 @@
 // spawned (a per-run nonce, plus OS port ownership on Linux), and the door's state goes to a temp file, never the
 // repository's mcpl/state.json. A green row then means the code under test did it.
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, statSync, readFileSync, watch } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, statSync, readFileSync, renameSync, cpSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { foundWorlds, scratchState, startDoor, startServer } from "../harness/harness.ts";
@@ -26,6 +26,15 @@ mkdirSync(logDir, { recursive: true });
 const tokensPath = join(runDir, "tokens.json");
 // the worlds an agent may join exist before the run (joining never founds one; a world is founded by its operator)
 foundWorlds(worldsDir, ["commons", "annex"]);
+// a unique legacy uppercase world: still listed and reachable via travel
+foundWorlds(worldsDir, ["sunflower-legacy-tmp"]);
+renameSync(join(worldsDir, "sunflower-legacy-tmp"), join(worldsDir, "SunFlower-1"));
+// detect case-sensitivity BEFORE seeding the Linux collision pair so macOS/Windows don't get an extra world
+const hasCasePair = !existsSync(join(worldsDir, "sunflower-1"));
+if (hasCasePair) {
+  foundWorlds(worldsDir, ["lampfall"]);
+  cpSync(join(worldsDir, "lampfall"), join(worldsDir, "Lampfall"), { recursive: true });
+}
 // a world the roamer agent owns, for THE WORLD DECIDES below (its owner closes and opens it)
 foundWorlds(worldsDir, ["keep"], "agent:token:roamer");
 // an old-format world (rehearsal): Roamer owns it, for held-session and 1013 rows
@@ -52,6 +61,7 @@ writeFileSync(tokensPath, JSON.stringify({
   "crowd-token":   { id: "crowd",   name: "Crowd",   world: "commons" },
   "waiter-token":  { id: "waiter",  name: "Waiter",  world: "rehearsal" },
   "stuck-token":   { id: "stuck",   name: "Stuck",   world: "never-opens" },
+  "op-token":      { id: "op",      name: "Op",      world: "commons" },
 }));
 const S = suite("join-rfc005");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
@@ -134,6 +144,7 @@ world = await startServer({
   // the sequencer reads the SAME credential file as the door (as in production, where both read mcpl/tokens.json): the
   // world honours the same enrolments, and the door asks it /access as the agent, so it must know the agent's bearer
   AGENT_TOKENS_PATH: tokensPath, HN_SESSIONS_FILE: join(runDir, "sessions.json"),
+  SERVER_OPERATORS: "agent:token:op",
 }, logDir, { from: 8950, probe: "/version", ms: 20_000, tag: "world" });
 if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.logPath}`);
 const WPORT = world.port;
@@ -514,7 +525,10 @@ async function shut(h: { ws: WebSocket }) {
 
   const badName = await bound2.request("tools/call", { name: "travel", arguments: { world: "../etc/passwd" } });
   check("travel rejects a malformed world name, with the rule, and the body stays",
-    badName.result?.isError === true && txt(badName) === `travel refused, so you're still in "commons": "../etc/passwd" isn't a valid world name; a name is 1 to 64 letters, digits, _ or -`, JSON.stringify(badName.result));
+    badName.result?.isError === true && txt(badName) === `travel refused, so you're still in "commons": "../etc/passwd" isn't a valid world name; a name is 1 to 64 letters, digits, _ or -, starting with a letter or digit`, JSON.stringify(badName.result));
+  const leadDash = await bound2.request("tools/call", { name: "travel", arguments: { world: "-bad" } });
+  check("travel rejects a leading '-' world name",
+    leadDash.result?.isError === true && txt(leadDash).includes(`"-bad" isn't a valid world name`), JSON.stringify(leadDash.result));
   bound2.ws.close();
 
   // ── 4i. PLAIN-MCP travel ──────────────────────────────────────────────────
@@ -528,6 +542,19 @@ async function shut(h: { ws: WebSocket }) {
     const moved = await plain.request("tools/call", { name: "travel", arguments: { world: "annex" } });
     check("plain-MCP travel ACTUALLY WORKS (was always -32002)",
       !moved.result?.isError && /(Arrived in|Founded and entered) "annex"/.test(txt(moved)), txt(moved));
+    const movedLegacy = await plain.request("tools/call", { name: "travel", arguments: { world: "SunFlower-1" } });
+    check("plain-MCP travel reaches a unique legacy uppercase world (SunFlower-1)",
+      !movedLegacy.result?.isError && /Arrived in "SunFlower-1"/.test(txt(movedLegacy)), txt(movedLegacy));
+    if (hasCasePair) {
+      const strCC = await plain.request("tools/call", { name: "travel", arguments: { world: "Lampfall" } });
+      check("travel to a case-collided world as a non-operator refuses as unavailable (no existence leak)",
+        strCC.result?.isError === true && /no accessible world is named "Lampfall"/.test(txt(strCC)) && !/ignoring case/.test(txt(strCC)), txt(strCC));
+      const op = await connectPlain("op-token");
+      const opCC = await op.request("tools/call", { name: "travel", arguments: { world: "Lampfall" } });
+      check("travel to a case-collided world as an operator surfaces both siblings and rename/archive + restart guidance",
+        opCC.result?.isError === true && /"Lampfall" and "lampfall"/.test(txt(opCC)) && /nothing was deleted/.test(txt(opCC)) && /Rename or move\/archive/.test(txt(opCC)), txt(opCC));
+      op.ws.close();
+    }
     const frames = plain.inbound.filter((m: any) => /^channels\//.test(m.method ?? ""));
     check("...and the plain-MCP host gets no MCPL frame for it (no channels/changed; bot #333 62)", !frames.length, JSON.stringify(frames));
     plain.ws.close();
