@@ -40,6 +40,7 @@ type ToolAgent = WorldAgent;
 
 export type ToolCtx = {
   agent: WorldAgent;
+  attached?: () => boolean;
   /** can ambient activity digests reach this host on their own (a channel
    *  host), or must they be held for the next poll? */
   canPush: () => boolean;
@@ -1035,11 +1036,12 @@ export const HANDLERS: Record<string, ToolHandler> = {
       // JSON with no list in it (null, an array, an object without worlds) is no answer either, not a known empty map
       if (!Array.isArray(body?.worlds)) return { content: [{ type: "text", text: "worlds: server response is missing the worlds list" }], isError: true };
       const list = body.worlds;
-      if (!list.some((w) => w.name === ag.world)) list.push({ name: ag.world, loaded: true, people: [] });
-      list.sort((x, y) => (x.name === ag.world ? -1 : y.name === ag.world ? 1 : x.name.localeCompare(y.name)));
+      const isAttached = ctx.attached ? ctx.attached() : true;
+      if (isAttached && !list.some((w) => w.name === ag.world)) list.push({ name: ag.world, loaded: true, people: [] });
+      list.sort((x, y) => (isAttached && x.name === ag.world ? -1 : isAttached && y.name === ag.world ? 1 : x.name.localeCompare(y.name)));
       const pol = ctx.worldPolicy;
       const lines = list.map((w) => {
-        const here = w.name === ag.world;
+        const here = isAttached && w.name === ag.world;
         const who = (w.people ?? []).map((p) => (typeof p === "string" ? p : p.declares ? `${p.id} (${p.declares})` : p.id));
         // one count of participants: who declared nothing is undeclared, never assumed human (PROTOCOL §6a)
         const occupancy = who.length ? `${who.length} participant${who.length === 1 ? "" : "s"}: ${who.join(", ")}` : (w.loaded ? "empty" : "empty, not loaded");

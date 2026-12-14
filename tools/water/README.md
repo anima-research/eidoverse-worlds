@@ -3,7 +3,7 @@
 The Three.js client consumes ordinary component data. There are no world-name
 checks, scene coordinates, model paths, or submarine classes in the renderer.
 The reference scene is authored separately: `tools/water/data/manifest.json` holds
-upstream's records for it (main's `asset`/`spawn`/`comp`), and `requests.js` turns
+upstream's records for it (the first protocol's `asset`/`spawn`/`comp`), and `requests.js` turns
 them into this protocol's `create`/`set` requests through the old-world translator's
 own mapping (`tools/import-v1/translate-v1.js`, `VOLUMES`).
 
@@ -161,7 +161,7 @@ presence; importing these entities does not add native fold/vehicle replication.
 
 Run from the repo root with Bun. In the gate: `zone-water-check`, `water-vectors`,
 `water-import` (this manifest through `import.ts --dry`, a real authority, and `mediumOf`
-against main's `mediumAt`). water-cross's WP7 (`test/water/crossing-pipelines-check.ts`) runs the fog's combine
+against the first protocol's `mediumAt`). water-cross's WP7 (`test/water/crossing-pipelines-check.ts`) runs the fog's combine
 law in headless Chromium. The lab `test/labs/water-gpu.lab.ts`, run by hand, requires Chrome with WebGPU and a preview (`WATER_PREVIEW_URL`); the rest run headless:
 
 ```sh

@@ -35,13 +35,13 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 const MUTANTS: [string, string, string | [string, string, string?][], string, string[]][] = [
   ["a named openable toggles open", "shared/protocol/authority/sockets.js", "field: h.field ?? (comp === \"openable\" ? \"open\" : undefined)", "field: h.field ?? (h.component === undefined ? \"open\" : undefined)", ["R3b"]],
   // R3 sees a default of door only once door itself is taken again (its refusal names openable too)
-  ["toggle's default is openable", "shared/protocol/authority/sockets.js", [["const comp = h.component ?? \"openable\"; return", "const comp = h.component ?? \"door\"; return"], ["if (name === \"door\") refuse(", "if (false) refuse(", "shared/protocol/authority/checks.js"]], "", ["O3", "R3"]],
+  ["toggle's default is openable", "shared/protocol/authority/sockets.js", [["const comp = h.component ?? \"openable\"; return", "const comp = h.component ?? \"door\"; return"], ["if (name === \"door\") refuse(", "if (false) refuse(", "shared/protocol/schema-check.js"]], "", ["O3", "R3"]],
   ["Add Component plans what it offers (every plan an error: R1 would check nothing)", "shared/editschema.js", "  const own = addOwnOps(ent, id, name, np.ops.length ? undefined : value);", "  const own = { ops: [], errors: [\"mutant\"] };", ["R1"]],
   ["openable: angle or slide", "shared/protocol/authority/checks.js", "if (v.angle !== undefined && v.slide !== undefined) refuse(", "if (false) refuse(", ["O2"]],
   // the write check and the catalogue's slide range both bound a slide
   ["openable: slide bounds", "shared/protocol/authority/checks.js", [["if (v.slide !== undefined && !nums(v.slide, 3, 10)) refuse(", "if (false) refuse("], [", slide: { min: -10, max: 10 } },", " },", "shared/protocol/componentspec.js"]], "", ["O2"]],
   ["openable: the catalogue's ranges", "shared/protocol/componentspec.js", "ranges: { angle: { min: -Math.PI, max: Math.PI }, time: { min: 0, max: 10 }, slide: { min: -10, max: 10 } },", "", ["O2"]],
-  ["`door` is called openable", "shared/protocol/authority/checks.js", "if (name === \"door\") refuse(", "if (false) refuse(", ["O1"]],
+  ["`door` is called openable", "shared/protocol/schema-check.js", "if (name === \"door\") refuse(", "if (false) refuse(", ["O1"]],
   ["look shows the openable", "shared/protocol/authority/reads.js", "...(e.c.openable && typeof e.c.openable === \"object\" ? { openable: e.c.openable } : {})", "...({})", ["O4"]],
   ["the importer renames door", "tools/import-v1/translate-v1.js", "c[encName(k === \"door\" && !e.comp.openable ? \"openable\" : k)]", "c[encName(k)]", ["O5"]],
   ["the importer renames a reaction's door", "tools/import-v1/translate-v1.js", "} else if (h && typeof h === \"object\" && h.component === \"door\") out[k] = { ...h, component: \"openable\" };", "}", ["O5"]],

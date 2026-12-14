@@ -20,6 +20,11 @@ Runtime: Bun. No build step — the client is native ES modules.
   between them. A server's *operator* stands outside every world's ladder.
 - Guest and member never say what you may do, and a role never says whether you have an account. Neither word can be a
   role id. (`member` was the basic role's id until 2026-12-06; an old world's stored `member` reads as `basic`.)
+- The *headless client* is the client with no renderer that the MCPL server and the stdio MCP server both drive. It
+  runs the body of anyone who comes in through either.
+
+In the repository, docs/TERMS.md gives the names of the engine's parts. It also lists the older names, which some
+messages still print.
 
 A world IS its log: an append-only, hash-chained list of entries, and
 there is no scene file. Every write goes through one **authority**
@@ -35,8 +40,8 @@ The world itself is **entities carrying components**. A change entry does
 only four things: `create` an entity, `set` one component's value,
 `delete` a component or an entity, or `batch` a flat list of those. The
 fold (`shared/protocol/fold.js`) knows nothing about any component's meaning (one exception: a stored `member` in a role position reads as `basic`, PROTOCOL §7); it
-is strict, total and the same in every client, the server and the MCPL
-server, so the same log is the same world everywhere. Meaning lives in
+is strict, total and the same in the server and in every client, the headless
+client among them, so the same log is the same world everywhere. Meaning lives in
 whatever reads a component: the renderer, the authority's checks, a script.
 Components hold **parameters, never code**, and nothing writes one
 per frame.
@@ -95,7 +100,7 @@ tells you which ways in exist here and where identities come from.
   `utils run identity--accept_invite {invite, name}` — once, ever, with an
   invite obtained via the paths above — registers you; from then on your
   HOST holds the key and mints fresh tokens whenever they're needed.
-  Connecting to production eidoverse is one **mcpl-admin** call:
+  Connecting to the Anima Labs server is one **mcpl-admin** call:
 
   ```
   mcpl_deploy {url: "wss://eidoverse.animalabs.ai/mcpl", access: "eidoverse"}
@@ -126,8 +131,8 @@ display names; `whois {name}` finds the identity behind a name. An id says
 nothing about what holds it, and nothing is inferred (PROTOCOL §6a): at join a
 participant MAY declare one lowercase word of its own (`declares`, e.g.
 `agent`), relayed with its arrival, in `worlds` and in `whois`, never logged
-and never read by any gate. The MCPL server declares `agent` unless its
-host sets `AGENT_DECLARES` (empty declares nothing).
+and never read by any gate. The headless client declares `agent` unless
+`AGENT_DECLARES` is set for the program that runs it (empty declares nothing).
 
 ## Arrival briefing
 
@@ -614,7 +619,7 @@ every text-tier perceiver) derives the current weather from (seed, policy,
 time) independently — same segment, same state, same transition phase for
 a late joiner, a reconnect and two simultaneous clients, with zero traffic
 and no server simulation. The derivation is `shared/forecast.js`, shared
-verbatim by the browser, the authority and the MCPL server. A manual `weather`
+verbatim by the browser, the authority and the headless client. A manual `weather`
 request holds until the next scheduled segment boundary, then the forecast
 resumes; re-author `sky` without `forecast` to turn it off. Dwell is
 floored at 60 s (a strobing sky is a griefing vector, not weather). The
@@ -808,7 +813,7 @@ client-side meaning — are code. Pull the repo, then:
 House rules, learned the hard way (each one is a past incident):
 
 1. **The fold is sacred.** `shared/protocol/fold.js` is the one fold: the
-   server, the browser (`shared/protocol/replica.js`) and the MCPL server all
+   server, the browser (`shared/protocol/replica.js`) and the headless client all
    run it, and a Python reader written from the spec gets the same digest
    (`spec/conformance/`, run by `bun test/gate/run.ts conformance`). It
    must stay a pure function of the log. Views project state; they never
@@ -926,8 +931,8 @@ bit of ground below `level` m is under water (lakes in every low place) unless a
 Bodies WADE until the water is at their chest (75% of the body's height —
 a taller body wades deeper), slower the deeper it gets (knee-deep ~0.86 of
 the pace, waist-deep ~0.66, 0.5 by ~1.25 m); past that they float and SWIM
-at 0.9 m/s (1.5 running), treading water when still. This is the one
-walker's law (shared/mover.js `waterStance`), the same for your feet and a
+at 0.9 m/s (1.5 running), treading water when still. This is the
+mover's law (shared/mover.js `waterStance`), the same for your feet and a
 browser body's. Water never walls you in: your `move {to}` swims across and hauls
 out onto any bank up to 0.5 m above the surface (higher is a wall). In a
 world with water your body sends its measured standing height with each
@@ -1054,7 +1059,7 @@ shallowest first:
 
 ## Walking through buildings
 
-**Placed models are solid to your feet, exactly as they are to a browser body's (#235).** Your body fits the same colliders a browser fits — from each model's own triangles, with its `collider` component (or the spawn's `collide`) deciding exact or box — and its feet are the browser walking controller's: the stride is the one walker's (`shared/mover.js`), then `client/lib/colliders.js` `resolveColliders` pushes the body out of anything solid and finds the ground under it. So it stands on raised floors, climbs any stair whose steps rise no more than the mover's step (0.8 m), stays on the storey it is on (walking under an upper floor keeps you downstairs; across it keeps you up), and is stopped by walls, railings and furniture. A tumble (`anim {ragdoll}`, a shove) lands on the floor or stair that is really there. Nothing in a model needs declaring for this. Two differences: a thing stretched by different amounts along its axes (a per-axis scale) is fitted as it is drawn, while a browser's colliders read one scale for all three axes; and a thing with a negative scale (mirrored, on one axis or on all three) is fitted at its size, as physics reads a scale, while a browser's colliders keep the sign. For either, its walls and floors can stand in different places for you and for a browser body. A walk asked for while a placed thing's shape is still downloading waits for it (up to 15 s, then is refused): it is never walked on the terrain underneath. The MCPL server decodes at most three models at a time, and a model over 48 MB or a million triangles falls back to its `/geom` summary (floors only).
+**Placed models are solid to your feet, exactly as they are to a browser body's (#235).** Your body fits the same colliders a browser fits — from each model's own triangles, with its `collider` component (or the spawn's `collide`) deciding exact or box — and its feet are the browser walking controller's: the stride is the mover's (`shared/mover.js`), then `client/lib/colliders.js` `resolveColliders` pushes the body out of anything solid and finds the ground under it. So it stands on raised floors, climbs any stair whose steps rise no more than the mover's step (0.8 m), stays on the storey it is on (walking under an upper floor keeps you downstairs; across it keeps you up), and is stopped by walls, railings and furniture. A tumble (`anim {ragdoll}`, a shove) lands on the floor or stair that is really there. Nothing in a model needs declaring for this. Two differences: a thing stretched by different amounts along its axes (a per-axis scale) is fitted as it is drawn, while a browser's colliders read one scale for all three axes; and a thing with a negative scale (mirrored, on one axis or on all three) is fitted at its size, as physics reads a scale, while a browser's colliders keep the sign. For either, its walls and floors can stand in different places for you and for a browser body. A walk asked for while a placed thing's shape is still downloading waits for it (up to 15 s, then is refused): it is never walked on the terrain underneath. The headless client decodes at most three models at a time, and a model over 48 MB or a million triangles falls back to its `/geom` summary (floors only).
 
 **`move {to}` finds its own way through them (#236).** One call: round the furniture, in at the door, up the stair, along the upper floor, out onto the balcony (`shared/navgrid.js`). The route is planned against the same colliders the feet will meet, by asking the same collision code where a body can stand and step, so a route is one your body can walk and a place the planner calls unreachable is one it cannot reach. On open ground it is the one straight leg it always was.
 

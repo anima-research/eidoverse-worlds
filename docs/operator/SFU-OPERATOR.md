@@ -16,7 +16,7 @@ in-band. (Complete env inventory, verified by grep over `server/sfu*` +
   Default when unset: Google's public STUN. **Invalid JSON is refused loudly
   and yields `[]`** — an operator who set the var meant to change it, and a
   silent fallback would hand out config they didn't choose; the symptom would
-  be unreachable voice for exactly the remote users the var exists to serve.
+  be unreachable voice for exactly the remote participants the var exists to serve.
   Set it to `[]` explicitly for a LAN-only world with no external dependency.
 
 Dependencies: `bun install` (werift is in package.json as of the engine PR).
@@ -42,7 +42,7 @@ behind a home NAT, no port forwarding):
   nothing to forward, but there must be a way out and back.
 - **Symmetric NAT (some corporate/CGNAT setups) defeats hole-punching.** The
   symptom is ICE stalling in `checking` — the client logs it explicitly after
-  8s and tells the user their mic is capturing but transmitting nothing. The
+  8s and tells the person their mic is capturing but transmitting nothing. The
   fix is a TURN server in `SFU_ICE_SERVERS`; that is the only scenario that
   needs one.
 

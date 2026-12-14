@@ -182,7 +182,7 @@ Examples (`reach` arguments):
   from the ragdoll clip, which is labeled as that inference. No original
   author or pose-production timestamp is invented.
 
-Both MCP doors expose the same tool. Geometry loads lazily, so the default
+The MCPL server and the stdio MCP server expose the same tool. Geometry loads lazily, so the default
 summary does not wait for an avatar download. An unavailable avatar keeps
 published rotations available and reports the geometry failure explicitly.
 

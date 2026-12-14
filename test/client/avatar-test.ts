@@ -1083,6 +1083,53 @@ for (const { constant, pivot } of [{ constant: false, pivot: false }, { constant
     `hips y ${nodes.hips.position.y}`);
 }
 
+console.log('\nwings: rest is the rest recorded at load, so a rebuild while folded does not fold twice:');
+{
+  // Rests that are real rotations about varied axes, so a wrong rest source or composition order shows.
+  const SHARED_L_UPPER = [-0.61553, +0.10840, -0.23210, +0.74532];
+  // springs: give every wing bone a spring joint holding its rest, as three-vrm does for real wings (springbones).
+  const make = (springs = false) => {
+    const st = wingStand();
+    const names = Object.keys(st.nodes).filter((n) => /^[LR]_Wing_(Upper|Lower)(_\d+)?$/.test(n));
+    names.forEach((n, i) => st.nodes[n].quaternion.setFromAxisAngle(new THREE.Vector3(0.3, 1, 0.2 * i).normalize(), 0.4 + 0.1 * i));
+    st.self.vrm.userData = { boneRest: Object.fromEntries(names.map((n) => [n, { q: st.nodes[n].quaternion.toArray(),
+      p: st.nodes[n].position.toArray(), s: st.nodes[n].scale.toArray() }])) };
+    const joints = new Set(springs ? names.map((n) => ({ bone: st.nodes[n], _initialLocalRotation: st.nodes[n].quaternion.clone() })) : []);
+    if (springs) st.self.vrm.springBoneManager = { joints };
+    st.self.wings._wings = undefined; st.self.wings._findWings();
+    return { st, names, joints };
+  };
+  const { st, names } = make(), { st: twin } = make();
+  const loadedQ = (n: string) => new THREE.Quaternion().fromArray(st.self.vrm.userData.boneRest[n].q);
+  const want = loadedQ('L_Wing_Upper').multiply(new THREE.Quaternion(...SHARED_L_UPPER));
+  const off = () => st.nodes.L_Wing_Upper.quaternion.angleTo(want);
+  const tick = (n: number) => { for (let i = 0; i < n; i++) { st.self.tick(); twin.self.tick(); } };
+  st.self.wingsFolded = true; tick(360);
+  check('the shared fold lands on loaded rest * WING_FOLDED (L_Wing_Upper)', off() < 1e-3, `${off().toFixed(5)} rad`);
+  st.self.wings._wings = undefined; st.self.wings._findWings();
+  const restOff = Math.max(...st.self.wings._wings.map((w: any) => w.rest.angleTo(loadedQ(w.node.name))));
+  check('...rest after a rebuild while folded is still the loaded rest', restOff < 1e-6, `${restOff.toExponential(2)} rad`);
+  tick(360);
+  check('...and the fold still lands on loaded rest * WING_FOLDED, not folded twice', off() < 1e-3, `${off().toFixed(5)} rad`);
+  st.self.wingsFolded = false; tick(600);
+  const back = Math.max(...names.map((n) => st.nodes[n].quaternion.angleTo(twin.nodes[n].quaternion)));
+  check('...unfolding returns to the pose of a body that never folded', back < 1e-4, `${back.toExponential(2)} rad`);
+
+  // The lasting way a spring rest comes to hold the folded pose: _releaseHair({ adopt: true }) copies each live
+  // bone into its joint's _initialLocalRotation. A rebuild after that must still take the loaded rest, not the spring's.
+  const sp = make(true), loadedSp = (n: string) => new THREE.Quaternion().fromArray(sp.st.self.vrm.userData.boneRest[n].q);
+  const spTick = (n: number) => { for (let i = 0; i < n; i++) sp.st.self.tick(); };
+  sp.st.self.wingsFolded = true; spTick(360);
+  const folded = sp.st.nodes.L_Wing_Upper.quaternion.clone();
+  for (const j of sp.joints) j._initialLocalRotation.copy(j.bone.quaternion);   // as _releaseHair({ adopt: true })
+  sp.st.self.wings._wings = undefined; sp.st.self.wings._findWings();
+  const spRestOff = Math.max(...sp.st.self.wings._wings.map((w: any) => w.rest.angleTo(loadedSp(w.node.name))));
+  check('with spring rests holding the folded pose, rest after a rebuild is still the loaded rest', spRestOff < 1e-6, `${spRestOff.toExponential(2)} rad`);
+  spTick(360);
+  const spOff = sp.st.nodes.L_Wing_Upper.quaternion.angleTo(folded);
+  check('...and the fold does not land twice', spOff < 1e-3, `${spOff.toFixed(5)} rad`);
+}
+
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and
 // then the clip, and getting up must hand back the clip's hips, not the kneel nobody owns any more (PR #283 review)
 {

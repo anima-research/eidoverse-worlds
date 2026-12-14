@@ -35,7 +35,7 @@ follow a vessel.
 | `wander` | 0 = tight formation, 1 = loose individual wandering | 0–1, default 0.4 |
 | `t0` | epoch ms anchor, written by the author | server-resolved if absent |
 
-Limits: 16 `school` components and 2048 fish per world (sequencer validator).
+Limits: 16 `school` components and 2048 fish per world (world server validator).
 Unknown fields are ignored, not errors.
 
 ## Evaluator contract
@@ -85,7 +85,7 @@ slow "brain", which is the intent.
 
 ## Projection and ports
 
-- The sequencer folds `school` blindly, as it does every component; the validator only
+- The world server folds `school` blindly, as it does every component; the validator only
   enforces the limits above.
 - Upstream's `render-scene` passes `data.school` through, normalized by `schoolParams`; this server doesn't serve
   that lane (docs/history/NATIVE-WORLD-RENDERING.md).

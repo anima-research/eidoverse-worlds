@@ -26,6 +26,12 @@ function spawnEncoder(args: string[]) {
 }
 function encodeDir(prefix: string) { const d = mkdtempSync(join(tmpdir(), prefix)); encodeDirs.add(d); return d; }
 function dropEncodeDir(d: string) { rmSync(d, { recursive: true, force: true }); encodeDirs.delete(d); }
+/** An encoder the kernel killed (SIGKILL: the unit's cgroup ran out of memory) ends the whole pass, not one texture: the next
+ *  encode would meet the same wall. Thrown, so each encode's `finally` removes its scratch. */
+export class EncoderKilledError extends Error {}
+function throwIfKilled(proc: { signalCode: string | null }) {
+  if (proc.signalCode === "SIGKILL") throw new EncoderKilledError("encoder killed (SIGKILL)");
+}
 /** End one encoder. On Windows its tree, by its own pid while it still runs: an encoder can be a .cmd wrapper (findKtx2Encoder
  *  finds toktx.cmd through PATHEXT), and killing cmd.exe leaves what it started. taskkill is bounded to stay inside the
  *  server's stop grace (config.ts optStopGraceMs). On POSIX the encoder's own process: a KTX2_TOKTX wrapper must exec. */
@@ -187,6 +193,7 @@ async function ktx2CompressTextures(doc: Document, encoder: string, caps?: Map<T
       const args = ktx2EncodeArgs(encoder, isToktx, srgb, uastc, inPath, outPath, isToktx ? resize : null);
       const proc = spawnEncoder(args);
       const code = await proc.exited;
+      throwIfKilled(proc);
       const err = (await new Response(proc.stderr).text()).trim();
       if (code !== 0 || !existsSync(outPath)) {
         console.error(`[optimize] ktx2: encode failed on ${label} (${err.split("\n")[0] || `exit ${code}`}) — texture kept as-is`);
@@ -737,6 +744,7 @@ export async function transcodeVrmKtx2(bytes: Uint8Array, encoder: string):
       const outPath = join(tmp, `${i}.ktx2`);
       const proc = spawnEncoder(ktx2EncodeArgs(encoder, isToktx, srgb, uastc, inPath, outPath));
       const code = await proc.exited;
+      throwIfKilled(proc);
       const err = (await new Response(proc.stderr).text()).trim();
       if (code !== 0 || !existsSync(outPath)) {
         console.error(`[optimize] ktx2-vrm: encode failed on ${label} (${err.split("\n")[0] || `exit ${code}`}) — image kept as-is`);
@@ -869,6 +877,7 @@ export async function transcodeImageKtx2(src: Uint8Array, srcPath: string, encod
     const isToktx = basename(encoder).toLowerCase().includes("toktx");
     const proc = spawnEncoder(ktx2EncodeArgs(encoder, isToktx, cls.srgb, cls.uastc, inPath, outPath));
     const code = await proc.exited;
+    throwIfKilled(proc);
     const err = (await new Response(proc.stderr).text()).trim();
     if (code !== 0 || !existsSync(outPath))
       throw new Error(`ktx2-img: encode failed (${err.split("\n")[0] || `exit ${code}`})`);
@@ -992,6 +1001,8 @@ if (import.meta.main) {
     console.log(`[optimize] ${src.length} -> ${out.length} bytes (${(src.length / out.length).toFixed(1)}x, ${ms}ms)`);
     process.exit(0);
   } catch (e) {
+    // 128 + SIGKILL, as a shell reports a killed child: the pump (upload.ts) defers it
+    if (e instanceof EncoderKilledError) { console.error("[optimize] the encoder was killed (SIGKILL), so this item is deferred, not failed"); process.exit(137); }
     console.error(`[optimize] ${(e as Error).stack ?? e}`);
     process.exit(1);
   }

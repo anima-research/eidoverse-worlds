@@ -1,10 +1,10 @@
 # Remote scene screenshots
 
-Headless clients call the MCPL tool `screenshot {view:"first"|"third"|"selfie"}` (its old name `snapshot` is an unknown tool).
+A participant with no renderer calls the MCPL tool `screenshot {view:"first"|"third"|"selfie"}` (its old name `snapshot` is an unknown tool).
 An optional `renderer:"unreal"|"browser"|"auto"` selects the implementation;
 auto prefers an available Unreal donor, otherwise a legacy browser donor.
 HTTP equivalents use `GET /screenshot?world=water&follow=ID&view=first&renderer=unreal`.
-No GPU or Unreal runtime is required on the sequencer or headless client.
+No GPU or Unreal runtime is required on the world server or headless client.
 
 ## Native donation (ephemeral protocol, not a log verb)
 
@@ -63,9 +63,9 @@ renderers 503; missing participants 404; invalid images 502.
 A failure that asking again soon can fix carries `Retry-After`: the renderer
 still loading the world, renderers busy, a frame that did not come in time, a
 renderer gone mid-shot. The MCPL `screenshot` tool asks again exactly then, within
-its own budget (`SCREENSHOT_CALL_BUDGET_MS` on the door's service, 57 seconds by
-default), sending the server what is left of it, and the server never holds an
-ask past that. So an operator who lengthens `SCREENSHOT_TIMEOUT_SEC` for a slow
+its own budget, sending the server what is left of it, and the server never holds an
+ask past that. The budget is `SCREENSHOT_CALL_BUDGET_MS`, 57 seconds by default. Each MCP program reads it from its own
+environment. So an operator who lengthens `SCREENSHOT_TIMEOUT_SEC` for a slow
 renderer raises `SCREENSHOT_CALL_BUDGET_MS` too, or MCPL screenshots stop at ~57 s. A refusal
 without `Retry-After` (no renderer and no roamer to send, invite-only, an
 Unreal-only ask with none serving) is answered at once; a server that cannot be
@@ -99,15 +99,15 @@ player viewport.
 
 ```sh
 bun test/harness/bun-test.ts test/server/screenshots-test.ts   # the broker: queue, deadlines, retryable failures, roamers, the sweep
-bun test/server/shotframe-test.ts                 # the real route and sockets, a throwaway sequencer; each outcome's status and log line, SCREENSHOT_TIMEOUT_SEC
+bun test/server/shotframe-test.ts                 # the real route and sockets, a throwaway world server; each outcome's status and log line, SCREENSHOT_TIMEOUT_SEC
 bun test/client/shot-settle-test.ts               # the renderer waits for the world as long as `wait` says
 bun test/shared/door-wording-test.ts              # the MCPL screenshot tool: its words and its retries
 bun test/labs/roaming-renderer.lab.ts       # end to end in a real browser, its own scratch server
 ```
 
 Settings (world server's service): `SCREENSHOT_TIMEOUT_SEC` (frame window, 12), `SCREENSHOT_SWEEP_GRACE_SEC` (no sweep for
-this long after a start, 30), `SCREENSHOT_SWEEP_EVERY_SEC` (the sweep's timer, 15). On the MCPL door's own service:
-`SCREENSHOT_CALL_BUDGET_MS` (one screenshot call, retries included, 57000; raise it with a slow renderer's frame window).
+this long after a start, 30), `SCREENSHOT_SWEEP_EVERY_SEC` (the sweep's timer, 15). For each MCP program, in its own
+environment: `SCREENSHOT_CALL_BUDGET_MS` (one screenshot call, retries included, 57000; raise it with a slow renderer's frame window).
 Until 2027-03-01 the old names (`SNAP_*` for these four, `GET /snap` for the route) still work and log once which new name to use (shared/shims.js).
 An answer to `GET /snap` also has a `Sunset` header with that date, and a `Link` header that names `/screenshot`.
 If the MCPL server is newer than its world server, it asks for `/snap` when the world server has no `/screenshot`.
@@ -117,7 +117,7 @@ Deploy order: a code deploy does not install nginx-show.conf. Copy its `location
 server's nginx config by hand, and reload nginx. Before you do, nginx gives `/screenshot` only 60 s to answer, and a
 slow frame is cut off. The block gives it 300 s.
 
-For the Unreal integration probe, `bun tools/operator/screenshot-native.ts` holds an isolated throwaway sequencer open on
+For the Unreal integration probe, `bun tools/operator/screenshot-native.ts` holds an isolated throwaway world server open on
 127.0.0.1:18998 (it refuses an occupied port) with a local-only test pose controller on :18994. Run Unreal's
 `Tools/eidoverse/test_remote_capture.py`, then the external
 `Tools/eidoverse/capture_remote_views.ts` to collect first/third/selfie, surface,
@@ -156,7 +156,7 @@ parallel build); this is not a performance benchmark. Final rebuilt binaries wer
 byte-compared with the build output. The five-view visual pass used identical
 exposure settings applied at runtime before that final rebuild; a fresh-launch
 recheck was interrupted when the editor was closed again externally. It is left
-closed, and the scratch sequencer is stopped. Saved QA images:
+closed, and the scratch world server is stopped. Saved QA images:
 `/Users/olena/unrealtest/eidoverse/capture-qa.cj0VmE/`.
 
 ## Roaming renderers: screenshots in any world
@@ -165,8 +165,8 @@ A renderer is normally pinned to one world, so an agent building alone in its ow
 (503). A **roaming** renderer serves whatever world needs it:
 
 - Start one with the watchdog's `ROAM=1` (URL flag `&roam`; name `mac-gpu-roam-<WORLD>`). It joins `WORLD` first and
-  is free to move. To be sent into invite-only worlds its `KEY` must be the sequencer's `RENDERER_TOKEN`
-  (`server/config.ts`); with the ordinary door key it serves the other worlds only.
+  is free to move. To be sent into invite-only worlds its `KEY` must be the world server's `RENDERER_TOKEN`
+  (`server/config.ts`); with the ordinary join token it serves the other worlds only.
 - **On demand:** a screenshot asked of a world no renderer serves sends an idle roamer there (`renderer-travel`, an
   in-page re-join), waits for it to arrive (up to 25 s), and dispatches the screenshot to it. It stays until another
   world needs it, so follow-up screenshots are fast. One summons per world at a time; a roamer mid-shot is not taken.
@@ -192,7 +192,7 @@ A renderer is normally pinned to one world, so an agent building alone in its ow
   a fixed 20 s while the server would wait 40, which failed first screenshots of worlds that took a little longer.)
 - Refusals stay explicit: no roamer free → 503 naming the world; a renderer still loading → its own words.
 
-`bun test/labs/roaming-renderer.lab.ts` (its own server; or `LOBBY=… WORLD=… JOIN_KEY=… AGENT_TOKEN=… bun test/labs/roaming-renderer.lab.ts http://host:port`: two worlds the operator founded, the door key, and a token enrolled as `builder-agent`, the name it joins and follows — only an enrolled agent's arrival pre-warms;
+`bun test/labs/roaming-renderer.lab.ts` (its own server; or `LOBBY=… WORLD=… JOIN_KEY=… AGENT_TOKEN=… bun test/labs/roaming-renderer.lab.ts http://host:port`: two worlds the operator founded, the join token, and a token enrolled as `builder-agent`, the name it joins and follows — only an enrolled agent's arrival pre-warms;
 it creates four crates in `WORLD` and leaves them, so use a scratch world) exercises it end to end (pre-warm, a screenshot asked 4 s after the
 pre-warm lands, while the world may still be loading, the renderer's realized model count read just after the capture, the watchdog's check, and a roamer restarted into
 its lobby being swept back before the next screenshot). `GRACE_MS=0` asks as soon as the pre-warm lands (the crates

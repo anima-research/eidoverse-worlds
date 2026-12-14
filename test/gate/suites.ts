@@ -38,7 +38,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["fetchbytes", "client/fetchbytes-test.mjs", 1], // fetchBytes retries 5xx and network failures, never a 4xx, and evicts a failure
   ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
-  ["optimize-pump", "server/optimize-pump-test.ts", 1], // the optimizer pump with a fake child: estimate, defer, queue
+  ["optimize-pump", "server/optimize-pump-test.ts", 1], // the optimizer pump with a fake child: estimate, defer, queue; the server's children are the OOM killer's first pick
   ["rebuild", "server/rebuild-test.ts", 1], // a Build card's rebuild: rebuildAsset reruns one object's KTX2 + LOD passes; POST /rebuild takes a sign-in, refuses a key in the URL, 4 per address per minute
   ["ktx2-tf-purge", "server/ktx2-tf-purge-test.ts", 1], // the KTX2 purge tool's two detectors on synthetic headers
   ["image-lie", "server/image-lie-test.ts", 1], // the optimizer's output check (findImageLies) catches an image that is not what its mimeType says
@@ -51,7 +51,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["sclock", "protocol/sclock-check.ts", 1],     // the client's server clock slews toward a new estimate instead of stepping
   ["server-clock", "client/server-clock-test.ts", 1], // the server sends its time and the client's clock follows it through the real net.js and remotes.js
   ["tick", "server/tick-test.ts", 1], // the server heartbeat (tick.ts): systems run on their period, one that throws never stops the others
-  ["agent-tokens-reload", "server/agent-tokens-reload-test.ts", 1], // a tokens.json gone malformed authorizes nobody; reserved names stay reserved
+  ["agent-tokens-reload", "server/agent-tokens-reload-test.ts", 1], // a tokens.json gone malformed or out of reach authorizes nobody; reserved names stay reserved
   ["server-clock-readers", "client/server-clock-readers-test.ts", 1], // a server stamp (a sky's ts, a role's until) is read on the authority's clock
   ["physseeds", "protocol/physseeds-check.ts", 1], // shape grammar, physical properties, spin on release, the state sample, one clock (a real server whose log is ahead of wall time)
   ["eidosim", "protocol/eidosim-check.ts", 1], // eidosim's adapter: any schedule reaching tick T gives the same bits; spin capped like v; a mirror is the same box
@@ -228,7 +228,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["mkconfig", "server/mkconfig-test.ts", 1], // deploy/projector/mkconfig.sh renders mediamtx.template.yml
   ["heightmap-route", "server/heightmap-route-test.ts", 1], // GET /heightmap: the export door's budget gates before the work
   ["harness", "client/harness-test.ts", 1], // the bench harness itself: failures keep their evidence, a foreign nonce is refused, a port squatter moves us to a fresh port
-  ["config-env", "server/config-env-test.ts", 1], // env numbers are validated (limits.ts envNumber): unset, junk and out-of-range fall back
+  ["config-env", "server/config-env-test.ts", 1], // env numbers are validated (limits.ts envNumber): unset, junk and out-of-range fall back; the units in deploy/ match their declared files
   ["identity", "protocol/identity-check.ts", 1], // who a joiner is: C1-C3, H1, H3-H5 (security review 10-06), one identity per account
   ["fork-reset", "protocol/fork-reset-check.ts", 1],
   ["fork-copy", "protocol/fork-copy-check.ts", 1], // a fork copies its source's state and never re-authors it: a world holding anything the authority stamps or fills in on a write forks, and equals its source
