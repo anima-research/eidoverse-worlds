@@ -182,9 +182,11 @@ export const WIDGETS = {
   info: {
     dom(f, D) { const { row, setLabel, ro, el, put } = D;
       const s = put(el('span', 'sp-info'), f.value, ro.icons);
+      if (f.role) s.setAttribute('role', f.role);
+      if (f.wrap) s.classList.add('sp-info-open');
       // a long value is cut at the panel's edge: hover shows it whole, a click unfolds it in place
       // a short value carries no title of its own: an empty one would hide the row's hint (an element's title="" is 'no advice')
-      const full = () => { const t = s.textContent ?? ''; if (t.length > 40) s.title = t; else s.removeAttribute('title'); s.classList.toggle('sp-info-long', t.length > 40); };
+      const full = () => { const t = s.textContent ?? ''; if (!f.wrap && t.length > 40) s.title = t; else s.removeAttribute('title'); s.classList.toggle('sp-info-long', !f.wrap && t.length > 40); };
       full(); s.onclick = () => { if (s.classList.contains('sp-info-long')) s.classList.toggle('sp-info-open'); };
       row.append(s);
       row.update = (nf) => { setLabel(nf); put(s, nf.value, ro.icons); full(); };
@@ -561,10 +563,12 @@ export const WIDGETS = {
   btn: {
     dom(f, D) { const { row, edit, el } = D;
       const b = el('button', `sp-btn${f.danger ? ' danger' : ''}${f.icon ? ' sp-btn-ico' : ''}`);
+      if (f.k) b.dataset.act = f.k;
       const txt = el('span', '', f.label); txt.hidden = !f.label;
       let ico = f.icon ?? null; if (ico) b.innerHTML = iconSvg(ico, 14);
       b.append(txt);
       b.disabled = !!f.disabled; b.classList.toggle('on', !!f.on); if (!f.label && f.hint) b.title = f.hint;
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });   // keys: none — a focused button's Enter / Space
       b.onclick = () => edit(f.k);
       row.append(b);
       row.update = (nf) => { txt.textContent = nf.label; txt.hidden = !nf.label; b.classList.toggle('on', !!nf.on); if (!nf.label && nf.hint) b.title = nf.hint;
