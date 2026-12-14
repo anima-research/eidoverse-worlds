@@ -100,6 +100,12 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["oldest draws the oldest last", "shared/particlesim.js", "keys[i] = sort === 'oldest' ? sim.age[i] : -sim.age[i]; }", "keys[i] = -sim.age[i]; }", ["G16"]],
   ["vertical stands on world up", "shared/particlesim.js", "right[0] = rx / l; right[1] = 0; right[2] = rz / l; up[0] = 0; up[1] = 1; up[2] = 0; return [right, up];", "right[0] = camRight[0]; right[1] = camRight[1]; right[2] = camRight[2]; up[0] = camUp[0]; up[1] = camUp[1]; up[2] = camUp[2]; return [right, up];", ["G16"]],
   ["horizontal lies on the floor", "shared/particlesim.js", "up[0] = 0; up[1] = 0; up[2] = -1; return [right, up]; }", "up[0] = 0; up[1] = 1; up[2] = 0; return [right, up]; }", ["G16"]],
+  ["a rate births rate a second", "shared/particlesim.js", "for (let m = 1; m <= Math.floor(a1); m++) bornAt(end - (t0 + (m - a0) / r));", "for (let m = 1; m <= Math.floor(a1) * 2; m++) bornAt(end - (t0 + (m - a0) / r));", ["G17"]],
+  ["a rate's births are each their own", "shared/particlesim.js", "if (b || RATE) pseed[i] = idhash(", "if (b) pseed[i] = idhash(", ["G17"]],
+  ["a burst fires at its time", "shared/particlesim.js", "const ft = B.time + c * B.interval; if (ft >= t1) break; if (ft < t0) continue;", "const ft = c * B.interval; if (ft >= t1) break; if (ft < t0) continue;", ["G17"]],
+  ["a burst repeats its cycles only", "shared/particlesim.js", "B.cycles === 0 || c < B.cycles; c++)", "true; c++)", ["G17"]],
+  ["playing again starts the bursts over", "shared/particlesim.js", "if (RATE) { spawnClock = 0;", "if (false) { spawnClock = 0;", ["G17"]],
+  ["a rate has no cycle to spread", "shared/particle_effects.js", "&& (S.explosiveness !== undefined || S.randomness !== undefined))", "&& false)", ["G17"]],
   ["a hit fires the sub-emitter", "shared/particlesim.js", "subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local' });", "void 0;", ["G11"]],
   ["a stretch is as long as the speed the camera sees", "shared/particlesim.js", "out[1] = Math.min(st.max, st.length + st.velocity * s);", "out[1] = Math.min(st.max, st.length + st.velocity * Math.hypot(vx, vy, vz));", ["G12"]],
   ["the older bag is refused in a write", "shared/particle_effects.js", "  if (legacy.length) return `${legacy.join", "  if (false) return `${legacy.join", ["X2"]],
@@ -391,6 +397,22 @@ const cases: Case[] = [
       return { up: rocket(1), down: rocket(-1), cycle: alive(sims[1]).length }; },
     good: (o) => o.cycle === 8 && o.up.born.length === 2 && o.up.born.every((y: number) => y === 0) && o.up.burst === 150 && o.up.at > 4.8 && o.up.at < 5.3
       && o.down.born.length === 2 && o.down.burst === 0 },
+  { id: "G17", what: "spawn.rate and spawn.bursts (Unity's Emission): 20 a second is 20 a second at 30 and 120 fps, each its own particle (no two alike), amount the pool's cap; rate 0 with bursts (time, count, cycles, interval) births just the bursts, on time; oneShot stops them at one lifetime; playing again starts the bursts over; the door refuses explosiveness with a rate", run(s) { cast(s);
+      const rated = (fps: number) => { const m = PS.makeSim(em({ spawn: { amount: 100, lifetime: 1, rate: 20 } }), { seed: 4 }); for (let k = 0; k < 2 * fps; k++) m.step(1 / fps);
+        // a tight pool and lives that vary: a slot is born again inside one cycle, and is a new particle, not the one before it
+        const t = PS.makeSim(em({ spawn: { amount: 30, lifetime: 1, lifetimeRandom: 0.9, rate: 40 }, shape: { type: "sphere", radius: 1 } }), { seed: 4 });
+        const lives: string[] = [], was = new Float32Array(30).fill(-1);
+        for (let k = 0; k < 3 * fps; k++) { t.step(1 / fps); for (let i = 0; i < 30; i++) { if (t.alive[i] && (was[i] < 0 || t.age[i] < was[i])) lives.push(t.pos[i * 3].toFixed(5)); was[i] = t.alive[i] ? t.age[i] : -1; } }
+        return { n: alive(m).length, alive: lives.length, distinct: new Set(lives).size }; };
+      const burst = (fps: number, oneShot = false) => { const m = PS.makeSim(em({ spawn: { amount: 100, lifetime: oneShot ? 0.3 : 9, rate: 0, oneShot, bursts: [{ time: 0.5, count: 10 }, { count: 5, cycles: 3, interval: 0.2 }] } }), { seed: 5 });
+        const seen: number[] = []; for (let k = 0; k < 0.6 * fps; k++) { m.step(1 / fps); seen.push(alive(m).length); }
+        return { at: [seen[Math.round(0.1 * fps) - 1], seen[Math.round(0.25 * fps) - 1], seen[Math.round(0.45 * fps) - 1], seen[seen.length - 1]], m }; };
+      const again = burst(60).m; again.setEmitting(false); for (let k = 0; k < 600; k++) again.step(1 / 60); again.setEmitting(true); again.step(1 / 60);
+      const e0 = doc().emitters[0];
+      return { r30: rated(30), r120: rated(120), b30: burst(30).at, b120: burst(120).at, once: burst(60, true).at, again: alive(again).length,
+        mixed: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, spawn: { amount: 10, rate: 5, explosiveness: 1 } }] }) })), ok: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, spawn: { amount: 10, rate: 0, bursts: [{ count: 10 }] } }] }) })) }; },
+    good: (o) => [o.r30, o.r120].every((r: any) => r.n >= 19 && r.n <= 21 && r.alive > 80 && r.distinct === r.alive) && [o.b30, o.b120].every((b: number[]) => JSON.stringify(b) === "[5,10,15,25]")
+      && JSON.stringify(o.once) === "[5,10,5,0]" && o.again === 5 && /^refused shape: .*explosiveness and randomness spread a cycle/.test(o.mixed) && o.ok === "ok" },
   { id: "G12", what: "stretched (Unity's freeform stretched billboard, Godot's align_y): drawn along its motion as the camera sees it, longer by velocity × that speed up to max; head-on it is round, never a sliver", run() {
       const st = { length: 1, velocity: 0.35, max: 3.5 }, R = [1, 0, 0], U = [0, 1, 0];
       return Object.fromEntries(Object.entries({ fall: [0, -5, 0], side: [5, 0, 0], headOn: [0, 0, -5], fast: [0, -50, 0] }).map(([k, v]) => [k, PS.stretchOf(v[0], v[1], v[2], R, U, st).map((x: number) => +x.toFixed(4))])); },
@@ -446,10 +468,9 @@ const cases: Case[] = [
       const em0 = r.emitters?.[0]; const fetchSrc = fs.readFileSync(inTree("client/lib/realize/emitters.js", "client/lib/emitters.js"), "utf8");
       return { ok: r.ok, why: r.why, amount: em0?.spawn?.amount, blend: em0?.render?.blend, alpha: em0?.color?.alpha, noise: em0 && "noise" in em0, fetch: /readableEffect\(r\.effect\)/.test(fetchSrc), up: show(s.call("bob", "upload", { effect: future })) }; },
     good: (o) => o.ok === true && o.amount === 40 && o.blend === "add" && o.alpha === 0.5 && !o.noise && o.fetch && /^refused shape/.test(o.up) },
-  { id: "P7", what: "reserved names (render.trail, spawn.rate, spawn.bursts; instance t0) are refused at upload / write with \"reserved: not built yet\"", run(s) { cast(s); thing(s, "torch");
+  { id: "P7", what: "reserved names (render.trail; instance t0) are refused at upload / write with \"reserved: not built yet\"", run(s) { cast(s); thing(s, "torch");
       const e0 = doc().emitters[0];
-      const tries = { "render.trail": { ...e0, render: { trail: {} } },
-        "spawn.rate": { ...e0, spawn: { ...e0.spawn, rate: 10 } }, "spawn.bursts": { ...e0, spawn: { ...e0.spawn, bursts: [] } } };
+      const tries = { "render.trail": { ...e0, render: { trail: {} } } };
       const out: any = {}; for (const [k, e] of Object.entries(tries)) { const r = s.call("bob", "upload", { effect: doc({ emitters: [e] }) }); out[k] = `${code(r)}|${r.refused?.reason}`; }
       const t0 = s.call("olive", "set", { id: "torch", component: "particles", value: { effect: "fire", t0: 1800000000000 } });
       out.t0 = `${code(t0)}|${t0.refused?.reason}`; return out; },
@@ -480,13 +501,13 @@ const cases: Case[] = [
       const bad = (e: any) => show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...e }, spray] }) }));
       const hit = { collision: { mode: "hide" } };
       const out = { mode: bad({ collision: { mode: "stick" } }), bounce: bad({ collision: { bounce: 2 } }), self: bad({ ...hit, sub: [{ emitter: 0 }] }), amount: bad({ ...hit, sub: [{ emitter: 1, amount: PE.EFFECT_LIMITS.subAmount + 1 } ] }),
-        list: bad({ ...hit, sub: { emitter: 1 } }), inert: bad({ sub: [{ emitter: 1 }] }), inherit: bad({ velocity: { ...e0.velocity, inherit: 3 } }), render: bad({ render: { mode: "mesh" } }), sort: bad({ render: { sort: "depth" } }), space: bad({ space: "custom" }),
+        list: bad({ ...hit, sub: { emitter: 1 } }), inert: bad({ sub: [{ emitter: 1 }] }), inherit: bad({ velocity: { ...e0.velocity, inherit: 3 } }), render: bad({ render: { mode: "mesh" } }), sort: bad({ render: { sort: "depth" } }), space: bad({ space: "custom" }), burst: bad({ spawn: { amount: 10, bursts: [{ count: 10, cycles: -1 }] } }),
         stretch: bad({ render: { mode: "stretched", stretch: { max: 99 } } }), loose: bad({ render: { stretch: { max: 2 } } }),
         ring: show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...hit, sub: [{ emitter: 1 }] }, { ...spray, ...hit, sub: [{ emitter: 0 }] }] }) })) };
       return { up: show(up), same: !!read && F.jcs(read.emitters[0]) === F.jcs(opened.emitters[0]), em0: em0 && { c: em0.collision, sub: em0.sub, inh: em0.velocity.inherit, mode: em0.render.mode, st: em0.render.stretch, space: em0.space }, out }; },
     good: (o) => o.up === "ok" && o.same && o.em0?.c?.mode === "hide" && o.em0.c.bounce === 0.3 && o.em0.sub?.[0]?.emitter === 1 && o.em0.sub[0].amount === 2 && o.em0.inh === 0.25
       && o.em0.mode === "stretched" && o.em0.st?.velocity === 0.35 && o.em0.space === "world" && Object.entries({ mode: "collision.mode", bounce: "collision.bounce", self: "sub[0].emitter", amount: "sub[0].amount", list: "].sub is a list",
-        inert: "sub[0]: on collision needs", inherit: "velocity.inherit", render: "render.mode", sort: "render.sort is index", space: ".space is local | world", stretch: "render.stretch.max", loose: "render.stretch only applies", ring: "lead back to it" })
+        inert: "sub[0]: on collision needs", inherit: "velocity.inherit", render: "render.mode", sort: "render.sort is index", space: ".space is local | world", burst: "spawn.bursts[0].cycles", stretch: "render.stretch.max", loose: "render.stretch only applies", ring: "lead back to it" })
         .every(([k, f]) => /^refused /.test(o.out[k]) && o.out[k].includes(f)) },
   { id: "P12", what: "an enum value a client doesn't know (a newer authority's) drops what holds it and the rest draws, in one note: space (drawn local), the module for shape and collision, the field for render.blend and render.mode, the entry for a sub-emitter (glTF's rule, as for unknown fields)", run() {
       const e0 = doc().emitters[0], hide = { collision: { mode: "hide" } };

@@ -79,6 +79,7 @@ export const EFFECT_LIMITS = Object.freeze({
   extent: 64, speed: 50, accel: 100, damping: 100, angle: 20 * Math.PI, angularVelocity: 20 * Math.PI, size: [0.001, 8], random: [0, 10],
   points: 16, curveValue: [0, 16], hue: [-1, 1], params: 16, bindings: 8, frames: 16, animSpeed: 64,
   drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80, subAmount: 200, subs: 4, inherit: 2, stretch: 16, stretchVelocity: 10,
+  spawnRate: 4000, bursts: 8, burstTime: 60, cycles: 1000, burstInterval: [0.01, 60],
 });
 const L = EFFECT_LIMITS;
 
@@ -87,7 +88,7 @@ const isRange = (v) => isNum(v) || (Array.isArray(v) && v.length === 2 && v.ever
 const range = (v, d) => (v === undefined ? d : isNum(v) ? [v, v] : [v[0], v[1]]);
 const MODULES = ['space', 'spawn', 'shape', 'velocity', 'forces', 'rotation', 'size', 'color', 'drift', 'swirl', 'converge', 'flicker', 'collision', 'sub', 'render', 'name'];
 const FIELDS = {
-  spawn: ['amount', 'lifetime', 'lifetimeRandom', 'explosiveness', 'randomness', 'oneShot', 'preprocess', 'speedScale', 'ratio'],
+  spawn: ['amount', 'lifetime', 'lifetimeRandom', 'explosiveness', 'randomness', 'oneShot', 'preprocess', 'speedScale', 'ratio', 'rate', 'bursts'],
   shape: ['type', 'extents', 'radius', 'inner', 'height', 'cone', 'axis'],
   velocity: ['direction', 'spread', 'flatness', 'speed', 'min', 'max', 'inherit'],
   forces: ['gravity', 'linear', 'radial', 'tangential', 'damping'],
@@ -100,6 +101,8 @@ const FIELDS = {
 const NESTED = { render: { flipbook: ['h', 'v', 'speed', 'offset', 'loop'], stretch: ['length', 'velocity', 'max'] } };
 /** `sub` is a LIST of these (Unity's Sub Emitters list): each names another emitter of the document and when it fires. */
 const SUB_FIELDS = ['emitter', 'on', 'amount'];
+/** `spawn.bursts` is a LIST of these (Unity's Burst: time, count, cycles (0: forever), interval). */
+const BURST_FIELDS = ['time', 'count', 'cycles', 'interval'];
 export const COLLISION_MODES = ['rigid', 'hide'];
 /** Unity's simulationSpace (Local | World; Godot's local_coords): where an emitter's particles live once born. */
 export const SPACES = ['local', 'world'];
@@ -115,7 +118,6 @@ const BINDING_FIELDS = ['path', 'op', 'times', 'map', 'round'];
 const BINDING_PATH = /^emitters\.(\*|0|[1-9]\d*)\.[a-z]+\.[a-zA-Z]+$/;   // the index is checked against the effect's emitters (≤ EFFECT_LIMITS.emitters)
 export const RESERVED_EMITTER = Object.freeze({});
 export const RESERVED_FIELDS = Object.freeze({
-  spawn: Object.freeze({ rate: 'particles a second, independent of lifetime (amount becomes the pool cap)', bursts: 'a list of bursts {t, count, cycles?, interval?}' }),
   render: Object.freeze({ trail: 'a ribbon behind each particle {lifetime, width?, curve?}' }),
 });
 const reservedWhy = (where, what) => `${where} is reserved: not built yet (${what}); the name is held so it can't come to mean anything else`;
@@ -180,8 +182,18 @@ function checkEmitter(e, at, fix = null) {
   const w = between(S, 'amount', [1, L.amount], 'spawn.amount', true) ?? between(S, 'lifetime', L.lifetime, 'spawn.lifetime') ?? between(S, 'lifetimeRandom', [0, 1], 'spawn.lifetimeRandom')
     ?? between(S, 'explosiveness', [0, 1], 'spawn.explosiveness') ?? between(S, 'randomness', [0, 1], 'spawn.randomness') ?? between(S, 'preprocess', L.preprocess, 'spawn.preprocess')
     ?? between(S, 'speedScale', L.speedScale, 'spawn.speedScale') ?? between(S, 'ratio', [0, 1], 'spawn.ratio')
-    ?? (S.oneShot === undefined || typeof S.oneShot === 'boolean' ? null : `${at}.spawn.oneShot is true or false`);
+    ?? (S.oneShot === undefined || typeof S.oneShot === 'boolean' ? null : `${at}.spawn.oneShot is true or false`) ?? between(S, 'rate', [0, L.spawnRate], 'spawn.rate');
   if (w) return w;
+  if ((S.rate !== undefined || S.bursts !== undefined) && (S.explosiveness !== undefined || S.randomness !== undefined))
+    return `${at}.spawn: explosiveness and randomness spread a cycle's births; with rate or bursts there is no cycle (leave them out)`;
+  if (S.bursts !== undefined) {
+    listOf(S, 'bursts', L.bursts);
+    if (!Array.isArray(S.bursts) || S.bursts.length < 1 || S.bursts.length > L.bursts) return `${at}.spawn.bursts is a list of 1..${L.bursts} bursts [{time?, count, cycles?, interval?}]`;
+    for (const [j, b] of S.bursts.entries()) { const where = `spawn.bursts[${j}]`;
+      if (!isObj(b) || Object.keys(b).some((k) => !BURST_FIELDS.includes(k))) return `${at}.${where} is {${BURST_FIELDS.join(', ')}}`;
+      if (b.count === undefined) return `${at}.${where} needs count`;
+      const x = between(b, 'count', [0, L.amount], `${where}.count`, true) ?? between(b, 'time', [0, L.burstTime], `${where}.time`) ?? between(b, 'cycles', [0, L.cycles], `${where}.cycles`, true)
+        ?? between(b, 'interval', L.burstInterval, `${where}.interval`); if (x) return x; } }
   if (e.shape) { const s = e.shape;
     if (s.type !== undefined && !SHAPES.includes(s.type)) return `${at}.shape.type is one of ${SHAPES.join(' | ')}`;
     if (isVec(s.extents) && s.extents.some((v) => v < 0)) return `${at}.shape.extents are ≥ 0`;
@@ -367,6 +379,7 @@ export function readableEffect(doc, skipped = [], clamped = []) {
     for (const [m, fs] of Object.entries(FIELDS)) if (isObj(o[m])) { o[m] = pick(o[m], fs, `emitters[${i}].${m}.`, skipped);
       for (const [k, ns] of Object.entries(NESTED[m] ?? {})) if (isObj(o[m][k])) o[m][k] = pick(o[m][k], ns, `emitters[${i}].${m}.${k}.`, skipped); }
     if (Array.isArray(o.sub)) o.sub = o.sub.map((x, j) => (isObj(x) ? pick(x, SUB_FIELDS, `emitters[${i}].sub[${j}].`, skipped) : x));
+    if (isObj(o.spawn) && Array.isArray(o.spawn.bursts)) o.spawn.bursts = o.spawn.bursts.map((x, j) => (isObj(x) ? pick(x, BURST_FIELDS, `emitters[${i}].spawn.bursts[${j}].`, skipped) : x));
     return dropUnknownValues(o, `emitters[${i}]`, skipped); });
   if (isObj(out.params)) { const ps = {};
     for (const [n, p] of Object.entries(out.params)) { if (!isObj(p)) { ps[n] = p; continue; }
@@ -428,7 +441,9 @@ export function resolveEmitter(e) {
   return {
     space: e.space ?? 'local',   // Unity's default (Godot 4's is world: local_coords off); a stored document's meaning stays put
     spawn: { amount: S.amount, lifetime: S.lifetime ?? 1, lifetimeRandom: S.lifetimeRandom ?? 0, explosiveness: S.explosiveness ?? 0, randomness: S.randomness ?? 0,
-      oneShot: S.oneShot === true, preprocess: S.preprocess ?? 0, speedScale: S.speedScale ?? 1, ratio: S.ratio ?? 1 },
+      oneShot: S.oneShot === true, preprocess: S.preprocess ?? 0, speedScale: S.speedScale ?? 1, ratio: S.ratio ?? 1,
+      // rate mode (Unity's Emission): null is Godot's cycle; a burst's interval defaults to Unity's 0.01 s, its cycles to 1
+      rate: S.rate ?? (S.bursts ? 0 : null), bursts: (S.bursts ?? []).map((b) => ({ time: b.time ?? 0, count: b.count, cycles: b.cycles ?? 1, interval: b.interval ?? 0.01 })) },
     shape: { type, extents, radius: sh.radius ?? 1, inner: sh.inner ?? 0, height: sh.height ?? 0, cone: sh.cone ?? Math.PI / 2, axis: sh.axis ?? [0, 0, 1] },
     velocity: { ...(box ? { mode: 'box', min: v.min, max: v.max } : { mode: 'cone', direction: v.direction ?? [0, 1, 0], spread: v.spread ?? Math.PI / 4, flatness: v.flatness ?? 0, speed: range(v.speed, [0, 0]) }), inherit: v.inherit ?? 0 },
     forces: { gravity: f.gravity ?? [0, -9.8, 0], linear: range(f.linear, [0, 0]), radial: range(f.radial, [0, 0]), tangential: range(f.tangential, [0, 0]), damping: range(f.damping, [0, 0]) },

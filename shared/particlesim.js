@@ -219,6 +219,10 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   const rs = () => { let s = alt | 0; if (s === 0) s = 305420679; const k = Math.trunc(s / 127773); s = 16807 * (s - k * 127773) - 2836 * k; if (s < 0) s += 2147483647; alt = s >>> 0; return (alt % 65536) / 65535.0; };
   const INHERIT = V.inherit ?? 0, COL = em.collision ?? null, SUBS = em.sub ?? [];
   const ON_BIRTH = SUBS.some((x) => x.on === 'birth'), ON_DEATH = SUBS.some((x) => x.on === 'death');
+  // rate mode (spawn.rate or spawn.bursts: Unity's Emission): no cycle; `amount` is the pool, births take free slots and live
+  // their own lives. first[i]: a birth's age in the step it was born (s), integrated instead of the whole step
+  const RATE = S.rate != null, BURSTS = S.bursts ?? [], first = RATE ? F64().fill(-1) : null, burstAcc = new Float64Array(BURSTS.length);
+  let spawnClock = 0, rateAcc = 0;
   let subTargets = [], emitAcc = 0, emitSerial = 0, cursor = 0;
   const L = new Float64Array(9), Li = new Float64Array(9), T = [0, 0, 0]; let framed = false;   // the world matrix: linear part, its inverse, translation
   let fk = 1;   // the frame's mean scale (∛|det|): a world-space emitter's lengths, speeds and accelerations scale by it
@@ -229,7 +233,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   function spawnOne(i, b = null, age = 0) {
     active[i] = 1; emitted[i] = b ? 1 : 0; pscale[i] = b ? b.scale : 1; rest[i] = 0;
     pseed[i] = (base + 1 + i + Math.imul(sim.cycle, n)) >>> 0;
-    if (b) pseed[i] = idhash((base + Math.imul(++emitSerial, 0x9e3779b1)) >>> 0);
+    if (b || RATE) pseed[i] = idhash((base + Math.imul(++emitSerial, 0x9e3779b1)) >>> 0);
     const rng = mulberry32(idhash(pseed[i]));
     angleRand[i] = rng(); scaleRand[i] = rng(); hueRand[i] = rng(); animRand[i] = rng();
     if (startCol) { rampAt(initRamp, rng(), rgba); startCol.set(rgba, i * 4); }
@@ -326,16 +330,39 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     for (const [k, s] of SUBS.entries()) if (s.on === on) subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel, space: WORLD ? 'world' : 'local' });
   }
 
+  /** One birth into a free slot, `age` s before the step's end; a full pool drops it (Unity's max particles). */
+  function bornAt(age) {
+    for (let j = 0; j < n; j++) { const i = (cursor + j) % n; if (active[i]) continue;
+      spawnOne(i, null, age / S.speedScale); first[i] = age; drawn[i] = 0; cursor = (i + 1) % n; return; }
+    sim.dropped++;
+  }
+  /** Rate mode's births over [spawnClock, +delta) of the emitter's clock: rate a second, and each burst at time + c × interval
+   *  for c < cycles (0: forever), each × the quality share (oneShot stops them with the cycle's end, at one lifetime). */
+  function births(delta) {
+    const t0 = spawnClock, end = t0 + delta, t1 = end; spawnClock = end;
+    if (S.rate > 0) { const r = S.rate * sim.ratio, a0 = rateAcc, a1 = a0 + r * (t1 - t0);
+      for (let m = 1; m <= Math.floor(a1); m++) bornAt(end - (t0 + (m - a0) / r));
+      rateAcc = a1 - Math.floor(a1); }
+    for (const [j, B] of BURSTS.entries()) {
+      for (let c = Math.max(0, Math.ceil((t0 - B.time) / B.interval)); B.cycles === 0 || c < B.cycles; c++) {
+        const ft = B.time + c * B.interval; if (ft >= t1) break; if (ft < t0) continue;
+        const acc = burstAcc[j] + B.count * sim.ratio, k = Math.floor(acc); burstAcc[j] = acc - k;
+        for (let q = 0; q < k; q++) bornAt(end - ft); } }
+  }
+
   function process(delta) {
     delta *= S.speedScale;
+    if (RATE && sim.emitting) births(delta);
     const prev = sim.time; sim.time += delta;
     if (sim.time > lifetime) { sim.time = sim.time % lifetime; sim.cycle++; if (S.oneShot && sim.cycle > 0) sim.emitting = false; }
     const sysPhase = sim.time / lifetime;
     const keep = Math.max(1, Math.round(n * sim.ratio));   // the cycle's share born: every (n / keep)th slot
-    let shouldBeActive = false;
+    let shouldBeActive = RATE && sim.emitting;   // a rate emitter between births is still running
     for (let i = 0; i < n; i++) {
       if (!sim.emitting && !active[i]) continue;
-      let localDelta = delta;
+      let localDelta = delta, restart = false;
+      if (RATE) { if (!active[i]) continue; if (first[i] >= 0) { localDelta = first[i]; first[i] = -1; } }
+      else {
       let restartPhase = i / n;
       if (S.randomness > 0) {
         let s = sim.cycle >>> 0; if (restartPhase >= sysPhase) s = (s - 1) >>> 0;
@@ -344,7 +371,6 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       }
       restartPhase *= 1 - S.explosiveness;
       const restartTime = restartPhase * lifetime;
-      let restart = false;
       if (sim.time > prev) { if (restartTime >= prev && restartTime < sim.time) { restart = true; localDelta = sim.time - restartTime; } }
       else if (localDelta > 0) {
         if (restartTime >= prev) { restart = true; localDelta = lifetime - restartTime + sim.time; }
@@ -352,6 +378,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       }
       if (ptime[i] * (1 - S.explosiveness) > plife[i]) restart = true;
       if (emitted[i] && active[i]) { restart = false; localDelta = delta; }   // an emitted particle lives its own life, not the cycle's
+      }
       let tv = 0;
       if (restart) {
         if (active[i] && ON_DEATH) subEmit(i, ox[i], oy[i], oz[i], 'death');   // its life is over: the slot is reborn (or rests)
@@ -451,7 +478,8 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
    *  derives it from the document's. Unset (and unframed), the document's as written. */
   sim.setGravity = (v) => { gx = +v[0]; gy = +v[1]; gz = +v[2]; return sim; };
   /** Godot's emitting: off lets the living finish; on again starts emitting where the cycle stands. */
-  sim.setEmitting = (on) => { on = !!on && !sim.driven; if (on === sim.emitting) return; sim.emitting = on; if (on) { sim.active = true; sim.finished = false; } };
+  sim.setEmitting = (on) => { on = !!on && !sim.driven; if (on === sim.emitting) return; sim.emitting = on; if (on) { sim.active = true; sim.finished = false;
+    if (RATE) { spawnClock = 0; rateAcc = 0; burstAcc.fill(0); sim.time = 0; sim.cycle = 0; } } };   // a rate emitter plays again from its start (Unity's Play)
   /**
    * Godot's emit_particle: `count` × sim.ratio particles born now about `at` (this emitter's frame), drawn by its own
    * shape and launch velocity scaled by `scale` (as through a scaled emitter: offset, speed and size together), plus
