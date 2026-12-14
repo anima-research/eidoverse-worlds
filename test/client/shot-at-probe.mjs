@@ -1,11 +1,11 @@
 // gate: lane=browser
-// snap-at-probe — `screenshot {at: <thing>}` frames a placed thing from the asker's side (fitted to its size, not from their spot).
+// shot-at-probe — `screenshot {at: <thing>}` frames a placed thing from the asker's side (fitted to its size, not from their spot).
 //
-//   bun test/client/snap-at-probe.mjs          (owns its scratch sequencer; one headless renderer)
+//   bun test/client/shot-at-probe.mjs          (owns its scratch sequencer; one headless renderer)
 //
-// The gap it closes (found building the glowing tree, 2026-10-04): an agent could only snapshot
+// The gap it closes (found building the glowing tree, 2026-10-04): an agent could only screenshot
 // through its own eyes / shoulder / a selfie, so checking something it built meant walking there, or reaching
-// into the client. Setup: an agent at the origin faces +z; a red crate sits 6 m BEHIND it. A first-person snap
+// into the client. Setup: an agent at the origin faces +z; a red crate sits 6 m BEHIND it. A first-person screenshot
 // must not see the crate (control); `at: crate` must put it in the middle of the frame. Before the change the
 // `at` parameter is ignored, the frame is first person, and the middle is not red: watched failing.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
@@ -13,9 +13,9 @@ import { helloOf } from '../../shared/protocol/hello.js';
 import { tryUntil } from '../gate/wait.ts';
 import { askGpuGone } from '../harness/gpu-noise.ts';
 const { check, lost, done } = checker();
-const W = `snapat-${Math.random().toString(36).slice(2, 7)}`;
+const W = `shotat-${Math.random().toString(36).slice(2, 7)}`;
 const world = await ownedWorld({ worlds: [W], owner: 'agent', env: { TRUST_NAMES: '1' } });   // the agent owns W, so its create is admitted
-const AUTH = { headers: { authorization: `Bearer ${world.key}` } };   // /snap is behind the world's door (routes.ts mayRead)
+const AUTH = { headers: { authorization: `Bearer ${world.key}` } };   // /screenshot is behind the world's door (routes.ts mayRead)
 
 // the join: a world founded before boot, replica: true, writes as {type: 'request'} (server.ts admitJoin; requestwire.ts)
 const ws = new WebSocket(world.origin.replace('http', 'ws') + '/ws');
@@ -43,12 +43,12 @@ try {
   await pg.waitForFunction(() => globalThis.__ewEngineUp, null, { timeout: 90000 });
   // keep the agent alive + posed while the renderer loads the crate
   const keep = setInterval(() => ws.send(JSON.stringify({ type: 'pose', pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: 'idle' } })), 500);
-  // the share of strongly red pixels in the middle third of one /snap frame, or a reason there was no frame
+  // the share of strongly red pixels in the middle third of one /screenshot frame, or a reason there was no frame
   const redOf = async (q) => {
-    const r = await fetch(`${world.origin}/snap?world=${W}&follow=agent${q}`, AUTH);
+    const r = await fetch(`${world.origin}/screenshot?world=${W}&follow=agent${q}`, AUTH);
     if (!r.ok) return { why: `${r.status} ${(await r.text()).slice(0, 120)}` };
     const png = Buffer.from(await r.arrayBuffer());
-    if (process.env.SNAP_DUMP) await Bun.write(`${process.env.SNAP_DUMP}/snap${q.replace(/[^a-z0-9]/gi, '_')}.png`, png);
+    if (process.env.SHOT_DUMP) await Bun.write(`${process.env.SHOT_DUMP}/screenshot${q.replace(/[^a-z0-9]/gi, '_')}.png`, png);
     // decode in the page: count strongly red pixels in the middle third
     return { red: await pg.evaluate(async (b64) => {
       const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
@@ -69,14 +69,14 @@ try {
   const first = firstGot?.red ?? -1;
   // the broker's per-renderer cooldown answers 429 'renderers busy' for a moment (server/screenshots.ts): the refusal is
   // asked until it is not that. The renderer's own refusal comes back as a 503 carrying its words.
-  const missing = await tryUntil('the broker answers an unknown thing (not busy)', async () => { const r = await fetch(`${world.origin}/snap?world=${W}&follow=agent&at=nope`, AUTH); return r.status === 429 ? null : r; }, { ms: 15000, step: 500 });
+  const missing = await tryUntil('the broker answers an unknown thing (not busy)', async () => { const r = await fetch(`${world.origin}/screenshot?world=${W}&follow=agent&at=nope`, AUTH); return r.status === 429 ? null : r; }, { ms: 15000, step: 500 });
   clearInterval(keep);
-  // the renderer page draws every /snap frame: on windows-latest its headless WebGPU device can go, and then no frame
+  // the renderer page draws every /screenshot frame: on windows-latest its headless WebGPU device can go, and then no frame
   // comes back (capture.js refuses: 'GPU lost'). A red row here is n/a only when NO frame came back (-1) and the renderer
   // page says its device is gone; a frame that came back without the crate is red as ever.
   const gone = () => askGpuGone((x) => pg.evaluate(x));
   await lost('screenshot at: the crate puts the red crate in the middle third of the frame', at > 0.25, `red=${at}${atWhy}`, async () => at < 0 && await gone());
-  await lost('control: the first-person snap, of the same loaded crate, does not see it behind the agent', at > 0.25 && first >= 0 && first < 0.02, `red=${first}`, async () => (at < 0 || first < 0) && await gone());
+  await lost('control: the first-person screenshot, of the same loaded crate, does not see it behind the agent', at > 0.25 && first >= 0 && first < 0.02, `red=${first}`, async () => (at < 0 || first < 0) && await gone());
   const said = !missing || missing.ok ? '' : await missing.text();
   check('an unknown thing is a clear refusal, not a picture of nothing', !!missing && !missing.ok && /not a placed thing/.test(said), `${missing?.status} ${said.slice(0, 120)}`);
 } finally {

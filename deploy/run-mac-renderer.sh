@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mac-side /snap renderer for the GPU-less show box: a thin wrapper around
+# Mac-side /screenshot renderer for the GPU-less show box: a thin wrapper around
 # render-watchdog.ts, which keeps the renderer not just RUNNING but HEALTHY —
 # restarting it on hang, memory bloat, freeze, or a client deploy.
 #

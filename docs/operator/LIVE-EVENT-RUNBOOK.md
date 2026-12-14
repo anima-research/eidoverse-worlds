@@ -94,7 +94,7 @@ Captions: every `say` is already in-world chat + the world log.
 
 ## Agent vision (Mac renderer)
 
-The Anima Labs server (eidoverse.animalabs.ai) has no GPU — /snap is answered by a
+The Anima Labs server (eidoverse.animalabs.ai) has no GPU — /screenshot is answered by a
 renderer client on antra's Mac, dialing OUT (no inbound access needed):
 
 ```sh
@@ -102,7 +102,7 @@ SHOW_URL=https://eidoverse.animalabs.ai WORLD=<event-world> KEY=<join-token> \
   deploy/run-mac-renderer.sh   # headless Chrome under render-watchdog.ts (restarts on hang, bloat, freeze or a client deploy)
 ```
 
-Verified: --headless=new WebGPU renders, remote VRMs load, /snap → PNG ~14ms.
+Verified: --headless=new WebGPU renders, remote VRMs load, /screenshot → PNG ~14ms.
 One instance per world (PORT=9224 etc. for a second). Keep the Mac awake
 (`caffeinate -s`) for the event window.
 

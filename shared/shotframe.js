@@ -1,6 +1,6 @@
-export const SNAP_DIST = [0.5, 30];
-export const SNAP_HEIGHT = [0, 30];
-export const SNAP_PITCH = [-85, 85];
+export const SHOT_DIST = [0.5, 30];
+export const SHOT_HEIGHT = [0, 30];
+export const SHOT_PITCH = [-85, 85];
 
 const clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
 const num = (v) => {
@@ -12,12 +12,12 @@ const num = (v) => {
 
 /** @returns {{dist?: number, height?: number, pitch?: number}} only the fields
  *  that were given as finite numbers, each clamped to its range. */
-export function normalizeSnapFrame(raw) {
+export function normalizeShotFrame(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
   const d = num(raw.dist), h = num(raw.height), p = num(raw.pitch);
-  if (d !== undefined) out.dist = clamp(d, SNAP_DIST);
-  if (h !== undefined) out.height = clamp(h, SNAP_HEIGHT);
-  if (p !== undefined) out.pitch = clamp(p, SNAP_PITCH);
+  if (d !== undefined) out.dist = clamp(d, SHOT_DIST);
+  if (h !== undefined) out.height = clamp(h, SHOT_HEIGHT);
+  if (p !== undefined) out.pitch = clamp(p, SHOT_PITCH);
   return out;
 }
