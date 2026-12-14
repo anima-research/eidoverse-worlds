@@ -7,9 +7,10 @@ import { provenanceOf } from "../shared/protocol/provenance.js";
 import { VERSION } from "../shared/protocol/fold.js";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 
-/** git's leading arguments for the checkout at `root`, named safe by its physical path (the path git checks), so git reads
- *  a checkout another user owns, as under the units in deploy/: this process already runs that checkout's code. */
-export const gitAt = (root) => ["-c", `safe.directory=${fs.realpathSync(root)}`, "-C", root];
+/** git's leading arguments for the checkout at `root`, named safe by its physical path (the path git checks, with forward
+ *  slashes on Windows), so git reads a checkout another user owns, as under the units in deploy/: this process already
+ *  runs that checkout's code. */
+export const gitAt = (root) => ["-c", `safe.directory=${fs.realpathSync(root).replaceAll("\\", "/")}`, "-C", root];
 /** sha256 over the working tree at `root`, as git sees it (tracked and untracked-unignored files, sorted paths, each path and
  *  its content hash): the exact source that ran. */
 export function sourceTreeSha256(root) {
