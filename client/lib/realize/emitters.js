@@ -78,6 +78,9 @@ async function build(resolved, { id }) {
       parts.push(fx); group.add(fx.mesh);
     }
   } catch (e) { for (const fx of parts) fx.dispose(); throw e; }
+  // a sub-emitter's target is born only from its source's hits (Godot): driven, never playing on its own
+  for (const [i, em] of resolved.emitters.entries()) { const t = em.sub && parts[em.sub.emitter];
+    if (t) { parts[i].sim.setSubEmitter(t.sim); t.driven = true; t.setEmitting(false); } }
   host.add(group);
   for (const o of [group, ...parts.map((p) => p.mesh)]) { o.userData.emitterOf = id; o.userData.entityId = id; o.userData.noWet = true; o.userData.noCloudShadow = true; }
   const update = ownHook(() => {
@@ -86,7 +89,7 @@ async function build(resolved, { id }) {
   autos().push(update);
   const handle = {
     id, update, mesh: group, parts,
-    setEmitting(on) { for (const fx of parts) fx.setEmitting(on); },
+    setEmitting(on) { for (const fx of parts) if (!fx.driven) fx.setEmitting(on); },
     setTier() { },
     dispose() {
       handles.delete(handle);

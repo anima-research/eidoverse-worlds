@@ -56,6 +56,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the reader skips what it doesn't know", "shared/particle_effects.js", "  const doc = readable ? readableEffect(raw, skipped) : raw;", "  const doc = raw;", ["P6"]],
   ["the client's fetch keeps a document it can partly read", "client/lib/realize/emitters.js", "readableEffect(r.effect)", "(effectProblem(r.effect) ? null : r.effect)", ["P6"]],
   ["the upload validator checks the whole document", "shared/protocol/authority/scripts.js", "const bad = effectProblem(a.effect);", "const bad = null;", ["P6", "P7", "X6"]],
+  ["the document opens collision and sub", "shared/particle_effects.js", "'flicker', 'collision', 'sub', 'render', 'name'];", "'flicker', 'render', 'name'];", ["P11"]],
+  ["a sub-emitter names another emitter", "shared/particle_effects.js", "if (e.sub && (e.sub.emitter === i || e.sub.emitter >= doc.emitters.length))", "if (false)", ["P11"]],
   ["reserved names say so", "shared/particle_effects.js", "if (RESERVED_EMITTER[k]) return reservedWhy(`${at}.${k}`, RESERVED_EMITTER[k]);", "", ["P7"]],
   ["instance t0 is held", "shared/protocol/componentspec.js", 'reservedFields: ["t0"],', "", ["P7"]],
   ["an angle param shows degrees", "shared/editschema.js", "...(angleParam(p) ? { deg: true } : {})", "...({})", ["P9"]],
@@ -364,9 +366,9 @@ const cases: Case[] = [
       const em0 = r.emitters?.[0]; const fetchSrc = fs.readFileSync(inTree("client/lib/realize/emitters.js", "client/lib/emitters.js"), "utf8");
       return { ok: r.ok, why: r.why, amount: em0?.spawn?.amount, blend: em0?.render?.blend, alpha: em0?.color?.alpha, noise: em0 && "noise" in em0, fetch: /readableEffect\(r\.effect\)/.test(fetchSrc), up: show(s.call("bob", "upload", { effect: future })) }; },
     good: (o) => o.ok === true && o.amount === 40 && o.blend === "add" && o.alpha === 0.5 && !o.noise && o.fetch && /^refused shape/.test(o.up) },
-  { id: "P7", what: "reserved names (space, render.mode, render.trail, collision, sub, spawn.rate, spawn.bursts; instance t0) are refused at upload / write with \"reserved: not built yet\"", run(s) { cast(s); thing(s, "torch");
+  { id: "P7", what: "reserved names (space, render.trail, spawn.rate, spawn.bursts; instance t0) are refused at upload / write with \"reserved: not built yet\"", run(s) { cast(s); thing(s, "torch");
       const e0 = doc().emitters[0];
-      const tries = { space: { ...e0, space: "world" }, collision: { ...e0, collision: {} }, sub: { ...e0, sub: {} }, "render.mode": { ...e0, render: { mode: "stretched" } }, "render.trail": { ...e0, render: { trail: {} } },
+      const tries = { space: { ...e0, space: "world" }, "render.trail": { ...e0, render: { trail: {} } },
         "spawn.rate": { ...e0, spawn: { ...e0.spawn, rate: 10 } }, "spawn.bursts": { ...e0, spawn: { ...e0.spawn, bursts: [] } } };
       const out: any = {}; for (const [k, e] of Object.entries(tries)) { const r = s.call("bob", "upload", { effect: doc({ emitters: [e] }) }); out[k] = `${code(r)}|${r.refused?.reason}`; }
       const t0 = s.call("olive", "set", { id: "torch", component: "particles", value: { effect: "fire", t0: 1800000000000 } });
@@ -389,6 +391,19 @@ const cases: Case[] = [
       const old = "eido:sha256/1ca045801dca39db0ff6da4b5d7270836fecbd8578a25692a3d180829013132c";
       return { old: PE.essentialNameOf?.(old), now: PE.ESSENTIAL_ADDRESSES?.fire === `eido:sha256/${PE.effectAddress(PE.ESSENTIALS.fire).slice(7)}` }; },
     good: (o) => o.old === "fire" && o.now },
+  { id: "P11", what: "the opened names (collision, sub, velocity.inherit, render.mode, render.stretch; Hesperus 12-14) are stored at upload, come back from effect {name} as written, and reach a client's resolved emitters; an out-of-range value of each is refused at upload", run(s) { cast(s);
+      const e0 = doc().emitters[0], spray = { spawn: { amount: 8, lifetime: 0.5 }, size: { base: 0.02 } };
+      const opened = doc({ emitters: [{ ...e0, velocity: { ...e0.velocity, inherit: 0.25 }, collision: { mode: "hide", bounce: 0.3, friction: 0.1 }, sub: { emitter: 1, on: "collision", amount: 2 },
+        render: { blend: "add", mode: "stretched", stretch: { length: 1, velocity: 0.35, max: 3.5 } } }, spray] });
+      const up = s.call("bob", "upload", { effect: opened }), h = up.effect, read = s.call("vic", "effect", { name: h })?.effect;
+      const r = PE.resolveParticles({ effect: h }, { entityId: "x", lookup: (b: string) => (b === h ? read : null) }), em0 = r.emitters?.[0];
+      const bad = (e: any) => show(s.call("bob", "upload", { effect: doc({ emitters: [{ ...e0, ...e }, spray] }) }));
+      const out = { mode: bad({ collision: { mode: "stick" } }), bounce: bad({ collision: { bounce: 2 } }), self: bad({ sub: { emitter: 0 } }), amount: bad({ sub: { emitter: 1, amount: 99 } }),
+        inherit: bad({ velocity: { ...e0.velocity, inherit: 3 } }), render: bad({ render: { mode: "mesh" } }), stretch: bad({ render: { mode: "stretched", stretch: { max: 99 } } }) };
+      return { up: show(up), same: !!read && F.jcs(read.emitters[0]) === F.jcs(opened.emitters[0]), em0: em0 && { c: em0.collision, sub: em0.sub, inh: em0.velocity.inherit, mode: em0.render.mode, st: em0.render.stretch }, out }; },
+    good: (o) => o.up === "ok" && o.same && o.em0?.c?.mode === "hide" && o.em0.c.bounce === 0.3 && o.em0.sub?.emitter === 1 && o.em0.sub.amount === 2 && o.em0.inh === 0.25
+      && o.em0.mode === "stretched" && o.em0.st?.velocity === 0.35 && Object.entries({ mode: "collision.mode", bounce: "collision.bounce", self: "sub.emitter", amount: "sub.amount", inherit: "velocity.inherit", render: "render.mode", stretch: "render.stretch.max" })
+        .every(([k, f]) => /^refused /.test(o.out[k]) && o.out[k].includes(f)) },
 ];
 
 const only = opt("only")?.split(",") ?? null;

@@ -1,18 +1,22 @@
 import { THREE, TSL, camera } from '../core.js';
 import { makeSim, localGravity, stretchOf } from '../../../shared/particlesim.js';
+import { surfaceHeightAt } from '../water.js';
+import { heightAt } from '../terrain.js';
 
 export const FAR = 90;
+/** What a colliding particle meets (an effect's `collision`): this viewer's water surface, then its ground. */
+export const WORLD_COLLIDERS = Object.freeze([{ name: 'water', heightAt: (x, z) => surfaceHeightAt(x, z) }, { name: 'ground', heightAt: (x, z) => heightAt(x, z) }]);
 const _qa = [0, 0, 0, 1], _sa = [1, 1, 1], _ga = [0, 0, 0];
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const _st = [0, 1], _ra = [1, 0, 0], _ua = [0, 1, 0];
 
 /**
  * Build the mesh for one resolved emitter. opts: {map (a texture or null), seed, name, budget () => 0..1 (the share
- * of particles this viewer draws: by index for the cycle's, at birth for emit()'s), colliders and onCollision (makeSim's,
- * for em.collision), far (m from the camera past which it isn't stepped or drawn; null: always, a world-wide pool)}.
+ * of particles this viewer draws: by index for the cycle's, at birth for emit()'s), colliders (default the world's) and
+ * onCollision (makeSim's, for em.collision), far (m from the camera past which it isn't stepped or drawn; null: always, a world-wide pool)}.
  * Returns {mesh, sim, update(nowMs), setEmitting(on), dispose()}; update is what the frame loop calls.
  */
-export function buildEmitter(em, { map = null, seed = 0, name = 'particles', budget = () => 1, colliders = [], onCollision = null, far = FAR } = {}) {
+export function buildEmitter(em, { map = null, seed = 0, name = 'particles', budget = () => 1, colliders = WORLD_COLLIDERS, onCollision = null, far = FAR } = {}) {
   const { Fn, vec2, vec3, vec4, float, attribute, uniform, uv, texture, positionLocal, clamp, max, smoothstep, sin, cos, floor, mod } = TSL;
   const sim = makeSim(em, { seed, colliders, onCollision });
   const stretched = em.render.mode === 'stretched';

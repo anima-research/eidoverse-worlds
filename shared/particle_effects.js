@@ -14,14 +14,21 @@
 //     shape?:   {type: point | sphere | sphere-surface | box | ring, extents? [x, y, z] (m: a sphere's semi-axes, a box's
 //                half-sizes), radius? (a round sphere), ring: radius, inner, height, cone (rad, 0..π/2), axis},
 //     velocity?:{direction? [x, y, z], spread? (rad, 0..π), flatness? 0..1, speed? [min, max] (m/s)}  |  {min: [x,y,z], max: [x,y,z]},
+//                either with inherit? 0..1 (the share of a source's velocity a particle is born with: a sub-emitter's parent),
 //     forces?:  {gravity? [x, y, z] (m/s², WORLD frame), linear?, radial?, tangential? ([min, max] m/s²), damping? ([min, max] m/s²)},
 //     rotation?:{angle? [min, max] (rad), velocity? [min, max] (rad/s)},
 //     size?:    {base (m, a quad's side), random? [min, max] (×), curve? [[t, ×], …] over life},
 //     color?:   {base? 0xRRGGBB, alpha? 0..1, ramp? [[t, 0xRRGGBB, alpha], …] over life, initial? (a ramp, sampled once at
 //                birth), hue? [min, max] (turns)},
 //     drift?: {amount (m), rate? (rad/s)}, swirl?: {radius (m), rate? (rad/s)}, converge?: {amount 0..1}, flicker?: {amount 0..1, rate? (rad/s)},
+//     collision?: {mode?: rigid (default) | hide, bounce? 0..1, friction? 0..1}: Godot's collision_mode, against the world's
+//                ground and water (each viewer's own, as it draws them),
+//     sub?:     {emitter (another emitter's index), on?: collision, amount? 1..16}: Godot's sub-emitter; the target
+//                emitter is born only from these and stops emitting on its own,
 //     render?:  {texture? (eidoverse/assets/particle_textures/<name>.png; none: a soft dot), blend?: add | alpha,
-//                flipbook?: {h, v (frames across and down), speed? [min, max] (runs per life), offset? [min, max] 0..1, loop?}},
+//                flipbook?: {h, v (frames across and down), speed? [min, max] (runs per life), offset? [min, max] 0..1, loop?},
+//                mode?: billboard | stretched (drawn along its motion), stretch?: {length? 0..16 (× size, default 1),
+//                velocity? 0..10 (× size per m/s seen, default 0), max? 0..16 (default 8)}},
 //     name?:    a string (≤ 80)
 //   }
 //   Param = {type: number | area | vec3 | color | texture | enum | bool, default?, min?, max?, values? (enum), help?,
@@ -67,23 +74,28 @@ export const EFFECT_LIMITS = Object.freeze({
   emitters: 4, amount: 4000, totalAmount: 8000, lifetime: [0.05, 30], preprocess: [0, 30], speedScale: [0.01, 10],
   extent: 64, speed: 50, accel: 100, damping: 100, angle: 20 * Math.PI, angularVelocity: 20 * Math.PI, size: [0.001, 8], random: [0, 10],
   points: 16, curveValue: [0, 16], hue: [-1, 1], params: 16, bindings: 8, frames: 16, animSpeed: 64,
-  drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80,
+  drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80, subAmount: 16, stretch: 16, stretchVelocity: 10,
 });
 const L = EFFECT_LIMITS;
 
 const isVec = (v) => Array.isArray(v) && v.length === 3 && v.every(isNum);
 const isRange = (v) => isNum(v) || (Array.isArray(v) && v.length === 2 && v.every(isNum) && v[0] <= v[1]);
 const range = (v, d) => (v === undefined ? d : isNum(v) ? [v, v] : [v[0], v[1]]);
-const MODULES = ['spawn', 'shape', 'velocity', 'forces', 'rotation', 'size', 'color', 'drift', 'swirl', 'converge', 'flicker', 'render', 'name'];
+const MODULES = ['spawn', 'shape', 'velocity', 'forces', 'rotation', 'size', 'color', 'drift', 'swirl', 'converge', 'flicker', 'collision', 'sub', 'render', 'name'];
 const FIELDS = {
   spawn: ['amount', 'lifetime', 'lifetimeRandom', 'explosiveness', 'randomness', 'oneShot', 'preprocess', 'speedScale', 'ratio'],
   shape: ['type', 'extents', 'radius', 'inner', 'height', 'cone', 'axis'],
-  velocity: ['direction', 'spread', 'flatness', 'speed', 'min', 'max'],
+  velocity: ['direction', 'spread', 'flatness', 'speed', 'min', 'max', 'inherit'],
   forces: ['gravity', 'linear', 'radial', 'tangential', 'damping'],
   rotation: ['angle', 'velocity'], size: ['base', 'random', 'curve'], color: ['base', 'alpha', 'ramp', 'initial', 'hue'],
   drift: ['amount', 'rate'], swirl: ['radius', 'rate'], converge: ['amount'], flicker: ['amount', 'rate'],
-  render: ['texture', 'blend', 'flipbook'],
+  collision: ['mode', 'bounce', 'friction'], sub: ['emitter', 'on', 'amount'],
+  render: ['texture', 'blend', 'flipbook', 'mode', 'stretch'],
 };
+export const COLLISION_MODES = ['rigid', 'hide'];
+export const SUB_ON = ['collision'];
+export const RENDER_MODES = ['billboard', 'stretched'];
+const STRETCH_FIELDS = ['length', 'velocity', 'max'];
 export const SHAPES = ['point', 'sphere', 'sphere-surface', 'box', 'ring'];
 const DOC_FIELDS = ['kind', 'v', 'name', 'reads', 'emitters', 'params'];
 const FLIPBOOK_FIELDS = ['h', 'v', 'speed', 'offset', 'loop'];
@@ -92,12 +104,10 @@ const BINDING_FIELDS = ['path', 'op', 'times', 'map', 'round'];
 const BINDING_PATH = /^emitters\.(\*|[0-3])\.[a-z]+\.[a-zA-Z]+$/;
 export const RESERVED_EMITTER = Object.freeze({
   space: 'local | world: a world-space emitter, whose particles stay where they were born (smoke trailing a carried torch)',
-  collision: 'particles that hit the world and bounce or die',
-  sub: 'a sub-emitter: another emitter of this document fired on a particle\'s birth, death or collision',
 });
 export const RESERVED_FIELDS = Object.freeze({
   spawn: Object.freeze({ rate: 'particles a second, independent of lifetime (amount becomes the pool cap)', bursts: 'a list of bursts {t, count, cycles?, interval?}' }),
-  render: Object.freeze({ mode: 'billboard | stretched | horizontal | vertical | velocity | mesh', trail: 'a ribbon behind each particle {lifetime, width?, curve?}' }),
+  render: Object.freeze({ trail: 'a ribbon behind each particle {lifetime, width?, curve?}' }),
 });
 const reservedWhy = (where, what) => `${where} is reserved: not built yet (${what}); the name is held so it can't come to mean anything else`;
 export const PARAM_TYPES = ['number', 'area', 'vec3', 'color', 'texture', 'enum', 'bool'];
@@ -138,7 +148,15 @@ function checkEmitter(e, at) {
     if (box && (v.direction !== undefined || v.spread !== undefined || v.flatness !== undefined || v.speed !== undefined)) return `${at}.velocity is a cone {direction, spread, flatness, speed} or a box {min, max}, not both`;
     if (box) { const x = vecIn(v.min, L.speed, 'velocity.min') ?? vecIn(v.max, L.speed, 'velocity.max'); if (x) return x;
       if (!isVec(v.min) || !isVec(v.max) || v.min.some((m, i) => m > v.max[i])) return `${at}.velocity's box needs min and max, min ≤ max on each axis`; }
-    else { const x = vecIn(v.direction, 1e3, 'velocity.direction') ?? between(v.spread, [0, Math.PI], 'velocity.spread') ?? between(v.flatness, [0, 1], 'velocity.flatness') ?? rangeIn(v.speed, 0, L.speed, 'velocity.speed'); if (x) return x; } }
+    else { const x = vecIn(v.direction, 1e3, 'velocity.direction') ?? between(v.spread, [0, Math.PI], 'velocity.spread') ?? between(v.flatness, [0, 1], 'velocity.flatness') ?? rangeIn(v.speed, 0, L.speed, 'velocity.speed'); if (x) return x; }
+    const x = between(v.inherit, [0, 1], 'velocity.inherit'); if (x) return x; }
+  if (e.collision) { const c = e.collision;
+    if (c.mode !== undefined && !COLLISION_MODES.includes(c.mode)) return `${at}.collision.mode is ${COLLISION_MODES.join(' | ')}`;
+    const x = between(c.bounce, [0, 1], 'collision.bounce') ?? between(c.friction, [0, 1], 'collision.friction'); if (x) return x; }
+  if (e.sub) { const s = e.sub;
+    if (!(Number.isInteger(s.emitter) && s.emitter >= 0 && s.emitter < L.emitters)) return `${at}.sub.emitter is the index of another emitter of this effect (0..${L.emitters - 1})`;
+    if (s.on !== undefined && !SUB_ON.includes(s.on)) return `${at}.sub.on is ${SUB_ON.join(' | ')}`;
+    if (s.amount !== undefined && !(Number.isInteger(s.amount) && s.amount >= 1 && s.amount <= L.subAmount)) return `${at}.sub.amount is a whole number 1..${L.subAmount}`; }
   if (e.forces) { const f = e.forces;
     const x = vecIn(f.gravity, L.accel, 'forces.gravity') ?? rangeIn(f.linear, -L.accel, L.accel, 'forces.linear') ?? rangeIn(f.radial, -L.accel, L.accel, 'forces.radial')
       ?? rangeIn(f.tangential, -L.accel, L.accel, 'forces.tangential') ?? rangeIn(f.damping, 0, L.damping, 'forces.damping'); if (x) return x; }
@@ -169,7 +187,11 @@ function checkEmitter(e, at) {
       if (!isObj(f) || Object.keys(f).some((k) => !FLIPBOOK_FIELDS.includes(k))) return `${at}.render.flipbook is {h, v, speed?, offset?, loop?}`;
       if (![f.h, f.v].every((x) => Number.isInteger(x) && x >= 1 && x <= L.frames)) return `${at}.render.flipbook.h and .v are whole numbers 1..${L.frames}`;
       const x = rangeIn(f.speed, -L.animSpeed, L.animSpeed, 'render.flipbook.speed') ?? rangeIn(f.offset, 0, 1, 'render.flipbook.offset'); if (x) return x;
-      if (f.loop !== undefined && typeof f.loop !== 'boolean') return `${at}.render.flipbook.loop is true or false`; } }
+      if (f.loop !== undefined && typeof f.loop !== 'boolean') return `${at}.render.flipbook.loop is true or false`; }
+    if (r.mode !== undefined && !RENDER_MODES.includes(r.mode)) return `${at}.render.mode is ${RENDER_MODES.join(' | ')}`;
+    if (r.stretch !== undefined) { const t = r.stretch;
+      if (!isObj(t) || Object.keys(t).some((k) => !STRETCH_FIELDS.includes(k))) return `${at}.render.stretch is {length?, velocity?, max?}`;
+      const x = between(t.length, [0, L.stretch], 'render.stretch.length') ?? between(t.velocity, [0, L.stretchVelocity], 'render.stretch.velocity') ?? between(t.max, [0, L.stretch], 'render.stretch.max'); if (x) return x; } }
   if (e.name !== undefined && !(typeof e.name === 'string' && e.name.length <= L.text)) return `${at}.name is a string ≤ ${L.text}`;
   return null;
 }
@@ -223,7 +245,8 @@ export function effectProblem(doc) {
   if (doc.v !== 1) return 'v must be 1 (the only version of the effect document)';
   for (const k of ['name', 'reads']) if (doc[k] !== undefined && !(typeof doc[k] === 'string' && doc[k].length <= L.text && !/[\u0000-\u001f‪-‮⁦-⁩]/.test(doc[k]))) return `${k} is one line of text ≤ ${L.text}`;
   if (!Array.isArray(doc.emitters) || doc.emitters.length < 1 || doc.emitters.length > L.emitters) return `emitters is a list of 1..${L.emitters}`;
-  for (const [i, e] of doc.emitters.entries()) { const bad = checkEmitter(e, `emitters[${i}]`); if (bad) return bad; }
+  for (const [i, e] of doc.emitters.entries()) { const bad = checkEmitter(e, `emitters[${i}]`); if (bad) return bad;
+    if (e.sub && (e.sub.emitter === i || e.sub.emitter >= doc.emitters.length)) return `emitters[${i}].sub.emitter names another emitter of this effect (0..${doc.emitters.length - 1}, not ${i})`; }
   const total = doc.emitters.reduce((s, e) => s + e.spawn.amount, 0);
   if (total > L.totalAmount) return `the emitters' amounts add to ${total}; an effect holds at most ${L.totalAmount} particles`;
   if (doc.params !== undefined) {
@@ -247,6 +270,7 @@ export function readableEffect(doc, skipped = []) {
     const o = pick(e, MODULES, `emitters[${i}].`, skipped);
     for (const [m, fs] of Object.entries(FIELDS)) if (isObj(o[m])) o[m] = pick(o[m], fs, `emitters[${i}].${m}.`, skipped);
     if (isObj(o.render?.flipbook)) o.render.flipbook = pick(o.render.flipbook, FLIPBOOK_FIELDS, `emitters[${i}].render.flipbook.`, skipped);
+    if (isObj(o.render?.stretch)) o.render.stretch = pick(o.render.stretch, STRETCH_FIELDS, `emitters[${i}].render.stretch.`, skipped);
     return o; });
   if (isObj(out.params)) { const ps = {};
     for (const [n, p] of Object.entries(out.params)) { if (!isObj(p)) { ps[n] = p; continue; }
@@ -320,9 +344,8 @@ export function resolveEmitter(e) {
     flicker: e.flicker ? { amount: e.flicker.amount, rate: e.flicker.rate ?? 7 } : null,
     render: { texture: rd.texture ?? null, blend: rd.blend ?? 'alpha', flipbook: { h: fb.h ?? 1, v: fb.v ?? 1, speed: range(fb.speed, [0, 0]), offset: range(fb.offset, [0, 0]), loop: fb.loop !== false },
       mode: rd.mode ?? 'billboard', stretch: { length: rd.stretch?.length ?? 1, velocity: rd.stretch?.velocity ?? 0, max: rd.stretch?.max ?? 8 } },
-    // the engine's, for code-built emitters (realize/splashes.js); a stored document can't say these yet (RESERVED_*, readableEffect)
     collision: e.collision ? { mode: e.collision.mode ?? 'rigid', bounce: e.collision.bounce ?? 0, friction: e.collision.friction ?? 0 } : null,
-    sub: e.sub ? { on: e.sub.on ?? 'collision', amount: e.sub.amount ?? 1 } : null,
+    sub: e.sub ? { emitter: e.sub.emitter ?? null, on: e.sub.on ?? 'collision', amount: e.sub.amount ?? 1 } : null,
   };
 }
 

@@ -5,13 +5,12 @@
 
 import { THREE, scene, renderer, camera } from '../core.js';
 import { surfaceHeightAt, waterLevel } from '../water.js';
-import { heightAt } from '../terrain.js';
 import { remotes } from '../player/remotes.js';
 import { getMe } from '../player/mybody.js';
 import { onWorldChange } from '../state.js';
 import { makeSplashTracker } from '../../../shared/splashlogic.js';
 import { resolveEmitter } from '../../../shared/particle_effects.js';
-import { buildEmitter, FAR } from './particlefx.js';
+import { buildEmitter, FAR, WORLD_COLLIDERS } from './particlefx.js';
 import { emitterBudget } from './emitters.js';
 import { addRipple, liveRipples, ripplesMade } from './ripples.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
@@ -35,7 +34,6 @@ const SPRAY = resolveEmitter({ ...DROP, spawn: { amount: 160, lifetime: 0.6 },
 // a pool holds a full fall's five parts at full power (5 × 86 crown, 5 × 20 column); past that a burst is cut short
 const LAND_RING = 0.18;   // the share of landing drops that ring the water (#265)
 
-const COLLIDERS = [{ name: 'water', heightAt: surfaceHeightAt }, { name: 'ground', heightAt }];
 const landed = (hit) => { if (hit.collider === 'water' && Math.random() < LAND_RING) addRipple(hit.x, hit.z, 0.12 + hit.size * 2); };
 
 let pool = null, ready = false;   // built when the water first appears, warmed before its first burst
@@ -44,7 +42,7 @@ function buildPool() {
   group.name = 'splash-drops';
   const fx = {};
   for (const [kind, em] of [['crown', CROWN], ['column', COLUMN], ['spray', SPRAY]]) {
-    fx[kind] = buildEmitter(em, { name: `splash-${kind}`, budget: emitterBudget, colliders: COLLIDERS, onCollision: landed, far: null });
+    fx[kind] = buildEmitter(em, { name: `splash-${kind}`, budget: emitterBudget, colliders: WORLD_COLLIDERS, onCollision: landed, far: null });
     fx[kind].sim.setEmitting(false);   // driven: only throwWater (or a column drop's landing) makes drops
     fx[kind].mesh.renderOrder = 3;   // after the water sheet: drops are seen over it
     group.add(fx[kind].mesh);

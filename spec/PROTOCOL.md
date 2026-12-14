@@ -570,7 +570,13 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   address (`sha256:<64 hex>`; an `eido:sha256/<64 hex>` spelling stored
   before 10-17 is read as the same bytes), whose
   emitters are modules (spawn, shape, velocity, forces, rotation, size,
-  colour, render) and whose `params` are the knobs an instance may set. A
+  colour, collision, sub, render) and whose `params` are the knobs an
+  instance may set. `collision` makes particles meet the ground and the
+  water each viewer draws, and bounce or vanish there; `sub` has each hit
+  start particles in another emitter of the same document, which is then
+  born only that way; `velocity.inherit` is the share of a parent's
+  velocity a particle starts with; `render.mode: stretched` draws a
+  particle along its motion. A
   document is bounded (how many particles, how long, how fast) and checked
   when it is stored and when it is named, because it runs on every
   participant's machine. Its angles are radians (§9.2); its `gravity` is a
@@ -578,8 +584,10 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   vector is in the emitter's own frame. A reader skips an optional field or
   module it doesn't know and draws what it understands; the authority's
   validator refuses one at upload, and names held for later (`space`,
-  `collision`, `sub`, `render.mode`, `render.trail`, `spawn.rate`,
-  `spawn.bursts`, the instance's `t0`) are refused as reserved. The effect
+  `render.trail`, `spawn.rate`, `spawn.bursts`, the instance's `t0`) are
+  refused as reserved. A client from before `collision`, `sub`,
+  `velocity.inherit` and `render.mode` were opened skips them and draws
+  the rest: plain particles that pass through the ground. The effect
   document format is trial and expected to grow: additions are designed to
   be additive, and a breaking change would ship with a translator. The
   first protocol's flat bag is still read (a stored value is read forever)
