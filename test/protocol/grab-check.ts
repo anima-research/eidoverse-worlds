@@ -76,7 +76,8 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["snapping: a locked host is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (lk) return { code: \"locked\", why: `${lk} is locked`, lock: lk };", "", ["R6", "R6a"]],
   ["an aimed put: fits meets accepts", "protocol/authority/bodyverbs.js", "const fit = live.filter((x) => fitsSocket(g, x.sock));", "const fit = live;", ["R6a"]],
   ["an aimed put: the free socket nearest the hand", "protocol/authority/bodyverbs.js", "const free = looked.filter((y) => !y.no).sort((p, q) => p.d - q.d);", "const free = looked.filter((y) => !y.no);", ["R6a"]],
-  ["an aimed put: a thing that goes home isn't docked", "protocol/authority/bodyverbs.js", "if (aimed && g && wantsHome(g) && g.home) refuse(", "if (false) refuse(", ["R6a"]],
+  ["an aimed put: a release-return thing isn't docked", "protocol/authority/bodyverbs.js", "if (aimed && g?.release === \"return\" && g.home) refuse(", "if (false) refuse(", ["R6a"]],
+  ["a snap of a returnAfter thing says when it goes home", "protocol/authority/bodyverbs.js", "...(g?.returnAfter > 0 && g.home ? [{", "...(false ? [{", ["R6a"]],
   ["snapping: a drop in a physics world snaps instead of flying", "protocol/authority/bodyverbs.js", "|| (g && w.presence.holds[a.id]?.by === actor && snapTarget(st, a.id, g, a.pos ?? w.presence.holds[a.id].pose.pos).to);", ";", ["R9"]],
   // the socket child's own component (sockbody.js checkSocket: the one call site)
   ["socket.accepts/radius are checked", "sockbody.js", "if ((r = checkAccepts(v, at))) return r;", "", ["R8"]],
@@ -444,8 +445,8 @@ const cases: Case[] = [
       };
       for (const [id, at] of [["coin", [0.2, 0.1]], ["k2", [1.4, 0.3]]] as const) { const r = s.call("vic", "put", { id, at }); if (!r.ok) o[`put ${id}`] = r.refused?.code; }   // two hands: set those down, and take k3 out of east
       s.call("vic", "grab", { id: "k3" }); { const r = s.call("vic", "put", { id: "k3", at: [0.4, 1] }); if (!r.ok) o["put k3"] = r.refused?.code; }
-      return { ...o, home: go("boom", { to: "bench", socket: "east" }), later: go("lazy", { to: "bench", socket: "east" }) }; },
-    good: (o) => JSON.stringify(o) === JSON.stringify({ in: ["hook", null], near: ["east", null], full: ["occupied", "vic"], fit: ["doesnt-fit", "vic"], none: ["not-found", "vic"], off: ["disabled", "vic"], locked: ["locked", "vic"], reach: ["out-of-reach", "vic"], both: ["shape", "vic"], alone: ["shape", "vic"], home: ["doesnt-apply", "vic"], later: ["doesnt-apply", "vic"] }) },
+      return { ...o, home: go("boom", { to: "bench", socket: "east" }), later: (() => { s.call("vic", "grab", { id: "lazy" }); const r = s.call("vic", "put", { id: "lazy", to: "bench", socket: "east" }); return [r.ok ? slotOf(s, "lazy") : r.refused?.code, r.notes?.find((n: any) => n.goesHome)?.goesHome ?? null]; })() }; },   // returnAfter docks, saying when it goes home
+    good: (o) => JSON.stringify(o) === JSON.stringify({ in: ["hook", null], near: ["east", null], full: ["occupied", "vic"], fit: ["doesnt-fit", "vic"], none: ["not-found", "vic"], off: ["disabled", "vic"], locked: ["locked", "vic"], reach: ["out-of-reach", "vic"], both: ["shape", "vic"], alone: ["shape", "vic"], home: ["doesnt-apply", "vic"], later: ["east", 30] }) },
   { id: "R7", what: "taken back out of its socket, it's an ordinary grab, and the put that follows deletes the parent", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"] } }, { place: { at: [0, 0] } });
       s.call("olive", "create", { id: "key", model: "book", components: { grabbable: { who: "basic", fits: ["key"] } }, place: { at: [1, 0] } });

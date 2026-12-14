@@ -117,7 +117,7 @@
   },
   "doesnt-apply": {
    "meaning": "that argument doesn't go with the mode you chose",
-   "when": "a place argument whose modes exclude the chosen one; a below-bounds respawn for a body the authority last knew above @world.bounds.min.y (or nowhere), or one seated; a put aimed at a socket (to) for a thing that goes home when let go (grabbable release: return, or returnAfter)"
+   "when": "a place argument whose modes exclude the chosen one; a below-bounds respawn for a body the authority last knew above @world.bounds.min.y (or nowhere), or one seated; a put aimed at a socket (to) for a thing that goes home when let go (grabbable release: return)"
   },
   "doesnt-fit": {
    "meaning": "that thing doesn't go in that socket",

@@ -742,8 +742,9 @@ with the same check — `accepts` and `fits` share a keyword, and the socket
 holds nothing and no one and isn't locked — and your hand's reach in place
 of the radius: each miss is refused with its reason (`not-found`,
 `disabled`, `doesnt-fit`, `occupied`, `locked`, `out-of-reach`), and a thing
-that goes home when let go (`release: "return"` or `returnAfter`) is refused
-`doesnt-apply`: a socket doesn't keep it from going home. A person types
+that goes home when let go (`release: "return"`) is refused `doesnt-apply`,
+as a let-go never snaps it; a `returnAfter` thing docks, aimed or let go
+near, and the reply says it goes home in that many seconds if left alone. A person types
 `/put <held> on|in <thing> [socket]`; `grab` takes it out again; `return`/`returnAfter` send it home
 (the authority's own `return-home` act). While you hold it, `use {id}` fires its
 `use` (`args: {phase: 'up'}` for the release): each press and release is

@@ -281,7 +281,8 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   locked: a let-go snaps into the nearest such socket within its `radius`, and `put {id, to, socket?}` aims at one socket of `to`
   (by name; absent, the free one nearest the hand) within the hand's reach instead, refused `not-found`, `disabled`,
   `doesnt-fit`, `occupied`, `locked` or `out-of-reach` by the first check it fails, never set down elsewhere; a thing that goes home
-  when let go (`grabbable.release: "return"`, or `returnAfter`) is refused `doesnt-apply`, since no socket keeps it from going home),
+  when let go (`grabbable.release: "return"`) is refused `doesnt-apply`, as a let-go never snaps it; one with `returnAfter` snaps in either
+  way and goes home when left alone that long, which the reply says),
   `params`, `reactions`, `lock`, `hidden`, `disabled`, `clickthrough`,
   `collider {shape, enabled?, blocks?, layer?, mask?}` (mesh, box or sphere; absent, its size decides), `places` (named places to walk to, in the
   thing's own frame; on `@world`, world coordinates),

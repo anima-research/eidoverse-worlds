@@ -1,7 +1,7 @@
 import { TRACK, volumeFactor, bodyScale, tokensAfter } from "../../mover.js";
 import { VOLUME_MODES, physicsVolumesOf, speedFactorAt } from "../../zone.js";
 import { atASpawn, spawnsOf, fallBackOf, FELL } from "../../spawn.js";
-import { DEFAULT_WHO, grabOf, offsetOk, wantsHome, fitsSocket } from "../../grab.js";
+import { DEFAULT_WHO, grabOf, offsetOk, fitsSocket } from "../../grab.js";
 import { livePoses, ENGINES, carried, offChain } from "../simlayer.js";
 import { REACH, HAND_Y, MAX_HELD, KICK, BLAST, KILL_MARGIN, bodyRangeOf } from "../physconst.js";
 import { blastArgs, falloff } from "../../blast.js";
@@ -210,7 +210,7 @@ const EMBODIED_VERBS = {
       const d0 = dist(gripPoint(me), a.pos); if (d0 > REACH) refuse("out-of-reach", `that's ${r3(d0)} m from you; you can reach ${REACH} m`, "move closer first"); }
     { const role = roleOf(st, actor); if (g && !admits(st, actor, g.who)) refuse("rights", `only ${whoWords(g.who)} may move ${a.id} by hand; ${youHold(st, actor)}`, `ask the owner to set ${g.source}.who`); }
     const aimed = aiming ? aimAt(w, st, a.id, g, a, gripPoint(me)) : null;
-    if (aimed && g && wantsHome(g) && g.home) refuse("doesnt-apply", `${a.id} ${g.release === "return" ? "goes home when let go" : `goes home ${g.returnAfter} s after it's let go`} (its grabbable ${g.release === "return" ? "release is return" : "returnAfter"}), so it wouldn't stay in ${aimed.host}'s ${aimed.name} socket`, `keep holding it, or a builder can set its grabbable ${g.release === "return" ? "release: drop" : "returnAfter: 0"}`);
+    if (aimed && g?.release === "return" && g.home) refuse("doesnt-apply", `${a.id} goes home when let go (its grabbable release is return), so it wouldn't stay in ${aimed.host}'s ${aimed.name} socket`, "keep holding it, or a builder can set its grabbable release: drop");
     if (g?.release === "return" && g.home) {
       const ret = returnPlan(w, st, a.id, g);
       if (ret.plan) admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ret.plan.ops);
@@ -225,7 +225,7 @@ const EMBODIED_VERBS = {
       const plan = admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ops);
       const act = w.append(actOf(w, actor, "put", a, { ...facts(), release: "snap", socket: x.where }));
       const seq = changeEntry(w, plan, act); delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: "snap", to: x.host, socket: x.name, in: x.id, seq: act });
-      return { ok: true, seq, act, settled: { id: a.id, in: x.id }, handled: h.handled, release: "snap", notes: [{ id: a.id, snapped: x.where, why: `it fits ${x.host}'s ${x.name} socket (accepts ${x.sock.accepts.join(", ")})` }, ...snap.notes] };
+      return { ok: true, seq, act, settled: { id: a.id, in: x.id }, handled: h.handled, release: "snap", notes: [{ id: a.id, snapped: x.where, why: `it fits ${x.host}'s ${x.name} socket (accepts ${x.sock.accepts.join(", ")})` }, ...(g?.returnAfter > 0 && g.home ? [{ id: a.id, goesHome: g.returnAfter, why: `left alone, it goes home in ${g.returnAfter} s (its grabbable returnAfter)` }] : []), ...snap.notes] };
     }
     const stay = g?.release === "stay";
     let pos = a.pos;
