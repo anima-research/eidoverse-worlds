@@ -81,5 +81,17 @@ const body = (key: string, root: number[], parts: Record<string, number[]> = {},
   const kept = slots.filter((r) => r.impact).length;
   check("SP10 a fall's strong impact rings outlast its many faint landing rings in the 48-ring buffer (the weakest gives up its slot, not the oldest)", kept === 5, { kept });
 }
+{ // a wader walking at 1.5 m/s, one frame each of a non-finite step and root, and a hand's non-finite x as it goes in: refused where they enter, the wake goes on
+  const bad = (i: number) => (i === 10 ? NaN : 1 / 60);
+  const out: number[][] = []; const T = makeSplashTracker(() => 0, { ripple: (x: number, z: number, s: number) => out.push([x, z, s]), splash: (...a: number[]) => out.push(a.slice(0, 6)) });
+  for (let i = 0; i < 300; i++) { const x = i * 1.5 / 60;   // a hand going in on the frame its x is NaN; one standing still (idle rings) whose root is NaN from 1 s on
+    T.update([body("a", i === 20 ? [NaN, -0.5, 0] : [x, -0.5, 0], { leftFoot: [x, -0.8, 0] }), body("b", [5, -0.5, 0], { rightHand: [i === 8 ? NaN : 5, 0.3 - i * 0.04, 0] }),
+      body("c", i < 60 ? [-5, -0.5, 0] : [NaN, -0.5, 0])], bad(i)); if (i === 40) out.push([0, 0, -1]); }
+  const after = out.slice(out.findIndex((r) => r[2] === -1) + 1);
+  const { mock } = await import("bun:test"); mock.module(`${import.meta.dir}/../../client/lib/core.js`, () => import("../stubs/core-stub.mjs"));
+  const R = await import("../../client/lib/realize/ripples.js"); const made = R.ripplesMade(); R.addRipple(NaN, 0, 1); R.addRipple(0, Infinity, 1); R.addRipple(0, 0, NaN); const refused = R.ripplesMade() === made; R.addRipple(1, 0, 0.5);
+  check("SP12 a non-finite step, root or part is refused where it enters the tracker, and a non-finite ring where it enters the water's buffer: nothing non-finite reaches a ring, and the wake rings on after",
+    out.every((r) => r.every(Number.isFinite)) && after.length >= 3 && refused && R.ripplesMade() === made + 1, { rings: out.length, after: after.length, refused });
+}
 check("SP11 the splash's drops are a particle-effect document the door accepts (the same rules as any stored effect)", effectProblem(SPLASH_EFFECT) === null, effectProblem(SPLASH_EFFECT));
 done();

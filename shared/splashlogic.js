@@ -1,5 +1,6 @@
 // splashlogic — which bodies in the water ring it and throw it, and how hard. Pure; client/lib/realize/splashes.js draws it.
 // From socketteer's #265 (with nissa-seru's fixes); the rules, case by case: test/water/splash-test.ts.
+import { isNum, isFiniteVec3 } from './protocol/is.js';
 
 /** Tunables, in metres and seconds. */
 export const SPLASH = {
@@ -56,10 +57,13 @@ export function makeSplashTracker(surfaceAt, emit) {
 
   /** Advance by `dt`. `bodies`: [{ key, root: [x, y, z], height, parts: { name: [x, y, z] }, swimming? }]. */
   function update(bodies, dt) {
+    if (!isNum(dt)) return;   // a non-finite pose or step is refused here, once: it would poison the clock or a body's wake for good
     clock += dt;
     const seen = new Set();
-    for (const b of bodies) {
-      seen.add(b.key);
+    for (const b0 of bodies) {
+      seen.add(b0.key);
+      if (!isFiniteVec3(b0.root)) continue;   // kept as it was
+      const b = { ...b0, parts: Object.fromEntries(Object.entries(b0.parts ?? {}).filter(([, p]) => isFiniteVec3(p))) };
       let s = state.get(b.key);
       if (!s) { s = { parts: {}, wake: null, idleT: clock + Math.random() * SPLASH.IDLE_GAP }; state.set(b.key, s); }
       const [rx, ry, rz] = b.root;

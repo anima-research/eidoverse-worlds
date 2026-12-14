@@ -53,6 +53,7 @@
 
 import { qRotate } from './rot.js';
 import { mulberry32 } from './rand.js';
+import { isNum, isFiniteVec3 } from './protocol/is.js';
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -543,6 +544,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
    * emitting off: a burst pool, a sub-emitter's target. Returns how many were born.
    */
   sim.emit = (count, { at = ORIGIN, scale = 1, emitterVelocity = ORIGIN, space = 'local', sides = null, share = sim.ratio } = {}) => {
+    if (!(isNum(count) && isNum(scale) && isNum(share) && isFiniteVec3(at) && isFiniteVec3(emitterVelocity))) return 0;   // non-finite: refused, never kept in emitAcc
     emitAcc += Math.max(0, count) * share; let k = Math.floor(emitAcc); emitAcc -= k;
     if (k <= 0) return 0;
     const b = { at: inSim(at, space === 'world', true, EA), scale, vel: inSim(emitterVelocity, space === 'world', false, EB), sides }; let made = 0;
@@ -555,6 +557,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
    *  where its colliders are, and its gravity (the document's, a WORLD vector, scaled by the frame's mean scale; turned into
    *  the emitter's frame for a local emitter, so a tipped brazier's smoke still rises). Unset, the world's. */
   sim.setFrame = (m) => {
+    for (let q = 0; q < 16; q++) if (!isNum(m[q])) return sim;   // a non-finite matrix is ignored: the last good frame stands
     const a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], f = m[6], g = m[8], h = m[9], k = m[10];
     const A0 = e * k - f * h, A1 = f * g - d * k, A2 = d * h - e * g, det = a * A0 + b * A1 + c * A2;
     framed = det !== 0; if (!framed) return sim;   // a thing scaled flat has no inverse: read as unframed (it draws nothing anyway)

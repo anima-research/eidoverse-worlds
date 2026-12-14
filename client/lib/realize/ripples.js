@@ -24,6 +24,7 @@ const t0 = performance.now();
 const rippleNow = () => (performance.now() - t0) / 1000;
 /** Ring the water at (x, z), strength 0..1; the ring with the least left gives up its slot (splashlogic weakestRing). */
 export function addRipple(x, z, strength) {
+  if (!(Number.isFinite(x) && Number.isFinite(z) && Number.isFinite(strength))) return;   // one NaN ring poisons the whole sheet's shader
   const now = rippleNow();
   slots[weakestRing(slots, now, RIPPLE)].set(x, z, now, Math.max(0, Math.min(1, strength)));
   added++;
