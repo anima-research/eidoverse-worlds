@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
 import { until } from "../gate/wait.ts";
+import { installSkewClock, stubAudioContext } from "../harness/audio-mock.ts";
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 
 // The bus is the REAL one (base.js), deliberately: micstate subscribes to
@@ -33,19 +34,9 @@ mock.module(fileURLToPath(new URL('../../client/lib/net.js', import.meta.url)), 
 // — fine for its questions, blinding for these: an unbuilt gate reports
 // openness 0 forever and every assertion below would vacuously pass).
 // The analyser reports a level WE set, so the level side of the machine can
-// be driven: `room` is the RMS the "microphone" hears right now.
-let room = 0, sourceThrows = false;   // sourceThrows: the graph's build fails part-way (a device Web Audio can't read)
-let reads = 0;   // the onset machine reads the level once per 20 ms tick, so this counts its ticks
-mock.module(fileURLToPath(new URL('../../client/lib/audio/audioctx.js', import.meta.url)), () => ({
-  audioContext: () => ({
-    currentTime: 0, sampleRate: 48000, state: 'running',
-    createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData(buf) { reads++; buf.fill(room); }, connect() {}, disconnect() {} }),
-    createMediaStreamSource: () => { if (sourceThrows) throw new Error('no source'); return { connect() {}, disconnect() {} }; },
-    createGain: () => ({ gain: { value: 0, setTargetAtTime(v) { this.value = v; } }, connect() {}, disconnect() {} }),
-    createMediaStreamDestination: () => ({ stream: { getTracks: () => [], getAudioTracks: () => [] } }),
-    createDelay: () => ({ delayTime: { value: 0, setTargetAtTime() {} }, connect() {}, disconnect() {} }),
-  }),
-}));
+// be driven: `audio.room` is the RMS the "microphone" hears right now.
+const { state: audio, audioContext } = stubAudioContext();
+mock.module(fileURLToPath(new URL('../../client/lib/audio/audioctx.js', import.meta.url)), () => ({ audioContext }));
 
 localStorage.clear();
 const vc = await import('../../client/lib/audio/voiceconsent.js');
@@ -64,11 +55,7 @@ const gate = (v) => mg.gateOpenness() === v && mg.gateGainNow() === v;
 
 // The onset gate times its hang and its noise-floor blocks on performance.now (micgate.js makeOnsetGate). Both clocks
 // move together, and each starts 60 s behind its real reading.
-const realNow = Date.now, base = realNow() - 60_000;
-const realPerf = performance.now.bind(performance), perfBase = realPerf() - 60_000;
-let skew = 0;
-Date.now = () => base + skew;
-performance.now = () => perfBase + skew;
+const clock = installSkewClock({ frozenBack: 60_000, syncDate: true });
 try {
   ms.gateFor(stream);   // lane up, device live — the state every case below assumes
 
@@ -126,23 +113,23 @@ try {
   // un-pressed key is exactly what the person who chose PTT does not want the
   // room to get.
   //
-  const ticks = (n, what) => { const from = reads; return until(`waiting for ${n} onset ticks: ${what}`, () => reads >= from + n); };
+  const ticks = (n, what) => { const from = audio.reads; return until(`waiting for ${n} onset ticks: ${what}`, () => audio.reads >= from + n); };
   const speak = async () => {
-    room = 0.5;
-    skew += 1600;
+    audio.room = 0.5;
+    clock.advance(1600);
     await ticks(10, 'The machine learns the room for 8 ticks, and then judges the level on the next tick.');
   };
   const hush = async () => {
-    room = 0;
+    audio.room = 0;
     await ticks(1, 'A silent tick runs, and it clears the onset state.');
     await until('Silence closes the gate, because micgate reads a level of 0 as muted.', () => gate(0));
   };
   // Re-arm the lane so the machine restarts its learn window on a quiet room.
-  ms.gateRelease(); room = 0; ms.gateFor(stream);
+  ms.gateRelease(); audio.room = 0; ms.gateFor(stream);
   vc.setPttMode(true);
   typed = 0;
   await speak();
-  skew += 100;
+  clock.advance(100);
   await ticks(2, 'The machine judges the level again when the opening is 100 ms old.');
   { const i = ms.micGateInfo();
     t('Setup: under push-to-talk, the machine has judged the speech. Its noise floor now equals the level it hears, and that level is over the threshold.', i.noise === i.level && i.level >= i.on); }
@@ -158,22 +145,22 @@ try {
   await speak();
   t('VA: the same speech opens the gate', gate(1));
   t('VA: info().speaking agrees with the audio (open)', ms.micGateInfo().speaking === true);
-  room = 0.01;
+  audio.room = 0.01;
   await ticks(2, 'A level under the threshold arrives.');
-  skew += 300;
+  clock.advance(300);
   await ticks(2, 'The clock is now 300 ms past the last loud tick.');
   t('In voice activation, a level under the threshold keeps the gate open for the whole 300 ms hang.', gate(1));
-  skew += 1;
+  clock.advance(1);
   await ticks(2, 'The clock is now 301 ms past the last loud tick.');
   t('In voice activation, the gate closes 1 ms after the hang ends.', gate(0));
   await hush();
-  room = 0.5;
+  audio.room = 0.5;
   await ticks(2, 'The gate opens a second time.');
   t('In voice activation, the gate opens a second time, and micstate has not sent a 🎙 for either opening.', gate(1) && typed === 0);
   await hush();
   t('In voice activation, silence closes the gate at once, because micgate reads a level of 0 as muted.', gate(0));
-} finally { Date.now = realNow; performance.now = realPerf; }
-t('After the test restores both real clocks, the onset machine has no time stamps in the future.', base + skew < Date.now() && perfBase + skew < performance.now());
+} finally { clock.restore(); }
+t('After the test restores both real clocks, the onset machine has no time stamps in the future.', clock.dateNow() < Date.now() && clock.perfNow() < performance.now());
 
 // ── the stuck-key class: a key-up and a window blur both drop the hold ─────
 // EXECUTED against the real mictoggle.js (#260 house I247: these were regexes over its source): its window listeners are
@@ -219,11 +206,11 @@ vc.setPttMode(false);
 
 // ── the graph fails part-way and the person allowed ungated voice: PTT still closes the raw track ──
 { const raw = { kind: 'audio', enabled: true, stop() {} }, rs = { getTracks: () => [raw], getAudioTracks: () => [raw] };
-  sourceThrows = true; mg.allowUngated(true);
+  audio.sourceThrows = true; mg.allowUngated(true);
   const out = mg.gateStream(rs, () => 0);
   const closed = mg.driveRawTracks(false);
   t('a graph that throws part-way, ungated allowed: the raw stream is the lane and PTT released disables its track', out === rs && closed === true && raw.enabled === false);
-  sourceThrows = false; mg.allowUngated(false); mg.release(); }
+  audio.sourceThrows = false; mg.allowUngated(false); mg.release(); }
 
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);

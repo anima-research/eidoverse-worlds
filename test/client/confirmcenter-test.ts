@@ -14,8 +14,9 @@
 // And Space held from before a card (its repeats on a button, its keyup's click) answers nothing, a mouse click meanwhile
 // still does (mutations: `spaced` returns on a repeat; `clicked` takes `key ?? down` whatever the click's detail).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { fakeClock } from "../harness/fake-clock.ts";
 GlobalRegistrator.register({ width: 800, height: 600 });
-let now = 1e6; performance.now = () => now;   // event timeStamps read it too
+let now = 1e6; fakeClock({ perf: () => now });   // event timeStamps read it too
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = '') => { if (ok) pass++; else fail++; console.log(`${ok ? '✓' : '✗'} ${name}${!ok && detail ? `  — ${detail}` : ''}`); };
 const C = await import('../../client/lib/edit/confirmcenter.js');

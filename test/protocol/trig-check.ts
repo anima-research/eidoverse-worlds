@@ -1,3 +1,4 @@
+// gate: lane=core
 // The heading law's trig, pinned as data (PROTOCOL §9.1; the house's view, #260 10-20: a law that must be exact is a vector
 // file, not a pointer at code). spec/conformance/trig.json holds inputs and the exact float64 bits of sin, cos and atan2
 // that every reader must produce; the reference (shared/simmath.js) must reproduce them. --write regenerates from it.

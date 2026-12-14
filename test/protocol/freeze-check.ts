@@ -1,3 +1,4 @@
+// gate: needs=python3
 // test/protocol/freeze-check.ts — the §F freeze of docs/decisions/LOG-VOCABULARY.md as fixtures: F22–F31 and P3's identity grammar.
 //   F28–F31 feature declarations (shared/protocol/features.js); F24 provenance (shared/protocol/provenance.js; F25, a repair body's, lands with the first repair writer);
 //   F22/F23 the join's hello order (shared/protocol/hello.js, server/server.ts join); F26 a key is not admission;
@@ -109,7 +110,7 @@ try {
     const s = await startServerIn({ ...process.env, WORLDS_DIR: worlds, SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1", JOIN_TOKEN: "", SERVER_OPERATORS: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...env },
       S, { from: 9100, probe: "/health", ms: 115_000, args: pre, tag });
     procs.push(s.proc);
-    if (s.dead) throw new Error(`${tag} server didn't come up: ${fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8").slice(-800) : ""}`);
+    if (s.dead) throw new Error(`${tag} server didn't come up: ${fs.existsSync(s.errPath) ? fs.readFileSync(s.errPath, "utf8").slice(-800) : ""}`);
     return s.port;
   };
   /** One join; resolves with every message received and the close code. */

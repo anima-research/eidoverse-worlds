@@ -22,7 +22,7 @@ import { scratch } from "../gate/common.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { scratchState } from "../harness/harness.ts";
+import { scratchState, startServer } from "../harness/harness.ts";
 const root = scratch("reachgate");
 process.env.WORLDS_DIR = path.join(root, "w"); process.env.OPT_DIR = path.join(root, "opt"); process.env.SKIP_OPT_SWEEP = "1";
 process.env.JOIN_TOKEN ??= "test-door";
@@ -417,19 +417,15 @@ let skipped = null; const SKIP = Symbol("skip");
 //   AG2  once the person puts the agent on her allow list (touch gate still off), a hand on their shoulder relays and the reply doesn't claim a refusal
 { const { ENGINE } = await import("../gate/common.ts");
   const W = path.join(root, "ag"), OPT = path.join(root, "agopt"); fs.mkdirSync(W, { recursive: true }); fs.mkdirSync(OPT, { recursive: true });
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
   const r0 = Bun.spawnSync(["bun", "tools/world.ts", "found", "yard", "--owner", "Ann"], { cwd: ENGINE, env: env() });
   ok(r0.exitCode === 0, "(AG setup) found yard", r0.stderr.toString().slice(-300));
-  let port = 9740; for (; port < 9840; port++) { try { const sv = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }); sv.stop(true); break; } catch {} }
-  const logf = path.join(root, "srv.log");
-  const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: env({ PORT: String(port) }), stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
-  process.on("exit", () => { try { proc.kill(); } catch {} });
+  const srv = await startServer(env(), root, { from: 9740, cwd: ENGINE });
+  const { port } = srv;
   let ag = null, vs = null;
   try {
-    const up = !!(await tryUntil("the server answers /version", async () => (await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(800) })).ok, { ms: 76_000, step: 150 }));
-    ok(up, "(AG setup) the server is up");
+    ok(!srv.dead, "(AG setup) the server is up");
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = [];
     ws.onmessage = (ev) => msgs.push(JSON.parse(String(ev.data)));
     await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -476,6 +472,6 @@ let skipped = null; const SKIP = Symbol("skip");
     ok(seenReach(k, "shoulder_l"), "AG2 allowed by name, the agent's hand on Vic's shoulder relays", msgs.slice(k).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-2));
     ok(!/not shown/.test(T(r2)) && ag.reaches.has("rightHand"), "AG2 …and the reply claims no refusal", T(r2));
   } catch (e) { if (e !== SKIP) ok(false, "AG threw", String(e?.stack ?? e).slice(0, 600)); else console.log(`  SKIP AG1-AG2: the agent can't load here (${skipped}); NODE_PATH=<node_modules with it> runs them`); }
-  try { ag?.close(); } catch {} try { vs?.close(); } catch {} try { proc.kill(); } catch {} }
+  try { ag?.close(); } catch {} try { vs?.close(); } catch {} await srv.close(); }
 
 done(`${skipped ? ", AG skipped (agent can't load)" : ""}`);

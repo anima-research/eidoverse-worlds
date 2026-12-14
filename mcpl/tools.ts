@@ -1375,7 +1375,7 @@ function describeCheck(what: string, r: any, named: number, id?: string, collide
 }
 
 /** Old tool names that FOLDED into a general tool's mode: an old name runs nothing and is refused naming the call that
- *  does it now (for one release; test/mcpl/alias-test.ts holds the list). Not an alias: the arguments changed shape, so
+ *  does it now (for one release; test/mcpl/look-test.ts holds the list). Not an alias: the arguments changed shape, so
  *  running the new tool on the old args would do the wrong thing quietly. */
 export const TOOL_FOLDS: Record<string, string> = {
   take_off: 'move {mode: "fly"}', climb_to: 'move {mode: "fly", altitude}', glide_to: 'move {mode: "fly", to: [x, z]}', land_at: 'act {verb: "land", args: {to: [x, z]}}',

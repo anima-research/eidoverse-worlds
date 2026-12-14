@@ -1,3 +1,4 @@
+// gate: lane=browser
 // heightmap readiness in a real browser: the page never builds noise in a heightmap's place. With the
 // grid's fetch failing, the ground already standing stays (here: none — the stage floor) and the page
 // says it is pending; once the fetch succeeds, the authored grid is the ground, built once. A newer

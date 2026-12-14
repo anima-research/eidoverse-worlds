@@ -1,8 +1,9 @@
 // bun run test/client/attention-test.ts — pure gating plus the real renderer-free chat.
 import { createAttentionGate, ATTENTION_COOLDOWN_MS } from '../../client/lib/ui/attention-policy.js';
 import { mkCheck } from '../harness/harness.ts';
+import { fakeClock } from '../harness/fake-clock.ts';
 import { plugin } from 'bun';
-import { stubResolve } from '../harness/stub.ts';
+import { stubResolve, stubModule } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 const { check, tally } = mkCheck();
 let now = 0, me = 'tester', world = 'a';
@@ -87,14 +88,14 @@ check('new utterance immediately eligible after silent notice', silentGate.say(s
 
 // Execute the actual chat and audio UI; only the renderer/wire are replaced.
 plugin({ name: 'attention-chat-stubs', setup(b) {
-  for (const name of ['base', 'net'])
-    stubResolve(b, new RegExp('^(\\.\\.?/)+' + name + '\\.js$'),
-      () => ({ path: fileURLToPath(new URL('../stubs/chat-' + name + '-stub.mjs', import.meta.url)) }));
+  stubResolve(b, /^(\.\.?\/)+base\.js$/,
+    () => ({ path: fileURLToPath(new URL('../stubs/chat-base-stub.mjs', import.meta.url)) }));
+  stubModule(b, /^(\.\.?\/)+net\.js$/, 'export async function requestHistory() { return { entries: [], hasMore: false }; }');
 } });
 const { GlobalRegistrator } = await import('@happy-dom/global-registrator');
 GlobalRegistrator.register();
 let time = 0;
-Object.defineProperty(performance, 'now', { value: () => time, configurable: true });
+fakeClock({ perf: () => time });
 const oscillators: any[] = [], gains: any[] = [];
 class Gain {
   gain = { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} };

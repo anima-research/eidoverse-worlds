@@ -16,25 +16,46 @@ export const rowId = (what: string) => { const t = String(what).trimStart().spli
 export const runs = (...ids: string[]) => !only || ids.some((id) => only.includes(id));
 const verbose = argv.includes("--verbose");
 
-export type Opts = { quiet?: boolean; cap?: number };   // quiet: print only the fails; cap: a detail's length
+export type Opts = {
+  quiet?: boolean;
+  cap?: number;
+  ignoreOnly?: boolean;
+  print?: (kind: "ok" | "fail" | "na", what: string, detail: string) => void;
+  onFail?: () => void;
+};
 /** Why a POSIX file-mode row can't apply here, or null where modes exist. */
 export const NO_MODES = process.platform === "win32" ? "Windows has no POSIX file modes (stat says 666 for any writable file); the file is only as private as its directory's ACL" : null;
 export function suite(tag: string, o: Opts = {}) {
   let pass = 0, fail = 0, nas = 0;
+  const activeOnly = o.ignoreOnly ? null : only;
+  const activeRuns = (...ids: string[]) => !activeOnly || ids.some((id) => activeOnly.includes(id));
   const seen = new Set<string>();   // each row's first word that reached ok/na: an id --only names and no row reached fails the run
   const first = (what: string) => String(what).trimStart().split(/\s/)[0]?.replace(/[:,]$/, "") ?? "";   // also a suite's own id with no digit (OLD, BA)
   const cap = o.cap ?? 400;
   const fmt = (d: unknown) => (typeof d === "string" ? d : JSON.stringify(d) ?? String(d)).slice(0, cap);
-  const tail = (d: unknown) => (d === undefined || d === "" ? "" : ` — ${fmt(d)}`);
   const ok = (cond: unknown, what: string, detail?: unknown): void => {
-    const id = rowId(what); if (id && !runs(id)) return; seen.add(first(what));
-    if (cond) { pass++; if (verbose) console.log(`ok   ${what}${tail(detail)}`); else if (!o.quiet) console.log(`ok   ${what}`); }
-    else { fail++; console.log(`FAIL ${what}${tail(detail)}`); }
+    const id = rowId(what); if (id && !activeRuns(id)) return; seen.add(first(what));
+    const d = detail === undefined || detail === "" ? "" : fmt(detail);
+    if (cond) {
+      pass++;
+      if (o.print) o.print("ok", what, d);
+      else if (verbose) console.log(`ok   ${what}${d ? ` — ${d}` : ""}`);
+      else if (!o.quiet) console.log(`ok   ${what}`);
+    } else {
+      fail++;
+      o.onFail?.();
+      if (o.print) o.print("fail", what, d);
+      else console.log(`FAIL ${what}${d ? ` — ${d}` : ""}`);
+    }
   };
   /** A row that can't apply on this host: printed and counted as not applicable, never as a pass. */
-  const na = (what: string, why: string): void => { const id = rowId(what); if (id && !runs(id)) return; seen.add(first(what)); nas++; console.log(`n/a  ${what} — ${why}`); };
+  const na = (what: string, why: string): void => {
+    const id = rowId(what); if (id && !activeRuns(id)) return; seen.add(first(what)); nas++;
+    if (o.print) o.print("na", what, why);
+    else console.log(`n/a  ${what} — ${why}`);
+  };
   /** A row this host can't observe, said as the gate's `OPTIONAL <id>: <why>` line (run.ts lists them): accounted for, never counted. */
-  const optional = (id: string, why: string): void => { if (!runs(id)) return; seen.add(id); console.log(`OPTIONAL ${id}: ${why}`); };
+  const optional = (id: string, why: string): void => { if (!activeRuns(id)) return; seen.add(id); console.log(`OPTIONAL ${id}: ${why}`); };
   return {
     ok, optional,
     check: (what: string, cond: unknown, detail?: unknown): void => ok(cond, what, detail),
@@ -44,14 +65,14 @@ export function suite(tag: string, o: Opts = {}) {
       if (NO_MODES) return na(what, NO_MODES);
       const got = fs.statSync(file).mode & 0o777; ok(got === want, what, got.toString(8));
     },
-    only, runs,
+    only: activeOnly, runs: activeRuns,
     red: (id: string) => (process.env.RED ?? "") === id,
-    get pass() { return pass; }, get fail() { return fail; },
+    get pass() { return pass; }, get fail() { return fail; }, get nas() { return nas; },
     // the summary line and the exit: 1 on any failed row, when no row ran (a filter or a skip left nothing), when a row
     // --only names never ran (no such row, or a guard that doesn't list it), or when the suite says so (red: e.g. nothing was read)
     done(note = "", red = false): never {
-      const none = pass + fail + nas === 0, missed = (only ?? []).filter((id) => !seen.has(id));
-      if (none) console.log(`FAIL ${only ? `--only ${only.join(",")}: ` : ""}no row ran`);
+      const none = pass + fail + nas === 0, missed = (activeOnly ?? []).filter((id) => !seen.has(id));
+      if (none) console.log(`FAIL ${activeOnly ? `--only ${activeOnly.join(",")}: ` : ""}no row ran`);
       if (missed.length) console.log(`FAIL --only ${missed.join(",")}: named, but no row with that id ran`);
       console.log(`[${tag}] ${pass} passed, ${fail} failed${nas ? `, ${nas} not applicable` : ""}${note}`);
       process.exit(fail || red || none || missed.length ? 1 : 0);

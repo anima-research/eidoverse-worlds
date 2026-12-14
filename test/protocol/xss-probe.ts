@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/xss-probe.ts — security pass 3 (H1, and H2's client half: P) in a real browser (one headless Chromium against a scratch sequencer,
 // test/harness/harness.ts scratchBench; test:protocol runs it under the house guards, like the other browser suites).
 //
@@ -26,7 +27,7 @@ const WORLD = "xss3";
 // the reviewer's payload, and a <svg onload> (fires synchronously on insertion, no network) for the seam stage
 const IMG = `<img src=x onerror="window.__xss=(window.__xss||0)+1">`;
 const SVG = `<svg onload="window.__xss=(window.__xss||0)+1">`;
-const { cdp, evalJson, cleanup, die, BASE } = await scratchBench("xss", { worlds: [WORLD], owner: "owner", cspExpected: true });   // stage C causes violations on purpose; boot asserts none of its own
+const { cdp, evalJson, boot, pageErrors, cleanup, die, BASE } = await scratchBench("xss", { worlds: [WORLD], owner: "owner", cspExpected: true });   // stage C causes violations on purpose; boot asserts none of its own
 const { check: check0, tally } = mkCheck();
 const check = (name: string, ok: any, detail?: any) => check0(name, !!ok, detail === undefined ? "" : typeof detail === "string" ? detail.slice(0, 600) : (JSON.stringify(detail) ?? "").slice(0, 600));
 const waitFor = pageWaiter(evalJson);
@@ -44,14 +45,13 @@ function guest(name: string) {
       const t0 = Date.now(); while (Date.now() - t0 < 5000) { const s = msgs.find((m) => m.type === "snapshot"), e = msgs.find((m) => m.type === "error"); if (s || e) return { snap: s, err: e }; await sleep(50); } return {}; } };
 }
 
+let gpuNote = "";
 try {
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
-    window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => __csp.push({ dir: e.effectiveDirective, blocked: e.blockedURI, sample: e.sample }));` });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=Victim&world=${WORLD}` });   // a guest, default settings
-  let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
-  check("boot: the client comes up", secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
+  const booted = await boot(`${BASE}/?name=Victim&world=${WORLD}`, {   // a guest, default settings
+    init: `window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => __csp.push({ dir: e.effectiveDirective, blocked: e.blockedURI, sample: e.sample }));`,
+  });
+  check("boot: the client comes up", booted);
+  if (!booted) await die(1, "the page never booted");
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // The body accepts being moved by default (recut A2). The exploit under test is the HTML-rendered NAME, which
   // needs the knock to land — so the victim opts in explicitly below anyway; the default itself is asserted first.
@@ -262,10 +262,10 @@ try {
     check("C4 the page is served with a Content-Security-Policy header", !!h && /script-src/.test(h) && !/unsafe-inline'[^;]*script|script-src[^;]*'unsafe-inline'/.test(h), h);
   });
 
-  check("no page errors along the way", (await evalJson(`__errs`)).length === 0, await evalJson(`__errs`));
+  gpuNote = await pageErrors(check, "no page errors along the way");
 } catch (e) {
   check("the probe threw", false, String(e?.stack ?? e));
 }
-console.log(`[xss-probe] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
+console.log(`[xss-probe] ${tally.passed} passed, ${tally.failed} failed${tally.note()}${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

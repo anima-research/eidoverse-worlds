@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/access-check.ts — WHO MAY COME IN, decided by the world (upstream #258/#259, ported to this protocol
 // 2026-10-17: shared/protocol/access.js + server/access.ts), against a real sequencer. Scratch port, scratch WORLDS_DIR, its
 // own tokens.json; never 8968/8970. usage: bun test/protocol/access-check.ts
@@ -95,7 +96,7 @@ ok(tool(["found", "keep", "--owner", "Ann"]).code === 0, "(setup) found keep, An
     { kind: "change", op: "set", body: { id: "@world", comp: "role-defs", value: { basic: { name: "Crew", rank: 150 } } } },
     { kind: "change", op: "set", body: { id: "lamp", comp: "script:glow", value: {} } }].map((e) => JSON.stringify(e)).join("\n") + "\n"); }   // scripted: the boot wake meets it
 const srv = await start();
-ok(!srv.dead, "(setup) the server is up", srv.dead ? fs.readFileSync(srv.log + ".err", "utf8").slice(-400) : "");
+ok(!srv.dead, "(setup) the server is up", srv.dead ? fs.readFileSync(srv.errPath, "utf8").slice(-400) : "");
 
 const own = await sock(srv.port); const jo = await own.join("keep", "Ann");
 ok(!!jo.snapshot && jo.snapshot.yourRights?.role === "owner", "(setup) Ann joins as the owner", [jo.errors, jo.snapshot?.yourRights]);
@@ -126,7 +127,7 @@ if (runs("A1")) { const c = await sock(srv.port); const j = await c.join("keep",
 
 // ---- B7w: a collided world on the wire (PROTOCOL §7): /access and the join say why, /worlds leaves it out, the boot notice names it ----
 if (runs("B7w")) { const a = await accessAs(srv.port, "crossed", "tok-moss"); const c = await sock(srv.port); const j = await c.join("crossed", "Carl"); const closed = c.closed; c.close();
-  const map = (await worldsAs(srv.port, "tok-moss")).map((x) => x.name), boot = fs.readFileSync(srv.log, "utf8"), err = fs.readFileSync(srv.log + ".err", "utf8");
+  const map = (await worldsAs(srv.port, "tok-moss")).map((x) => x.name), boot = fs.readFileSync(srv.logPath, "utf8"), err = fs.readFileSync(srv.errPath, "utf8");
   ok(a.status === 200 && a.body?.state === "collided" && /made its own role called 'basic'/.test(a.body?.why ?? "") && j.errors.join(" ") === a.body?.why && !j.snapshot && closed === 4005
     && !map.includes("crossed") && /^\[boot\] world "crossed" is NOT being served \(PROTOCOL §7\)\. Before 2026-12-06/m.test(boot) && !/peek failed/.test(err),
     "B7w a collided world on the wire: /access says state collided and why, a join is refused (4005) in the same words, /worlds leaves it out, the boot notice names it, and the boot wake skips it quietly (it is scripted)",
@@ -177,7 +178,7 @@ if (runs("F23-O7", "F23-O8", "F23-O9", "F23-O10", "F23-O11")) { const attic = pa
   fs.writeFileSync(path.join(W, "halfway", "translation.lock"), "{}");
   const TRACE = path.join(root, "access-trace.jsonl");   // server/worldindex.ts accessTrace: the test seam (F23-O10/O11)
   const s3 = await start({ SERVER_OPERATORS: "agent:token:ivy", EIDO_TEST_ACCESS_TRACE: TRACE });
-  ok(!s3.dead, "(F23-O7 setup) a server with an operator is up", s3.dead ? fs.readFileSync(s3.log + ".err", "utf8").slice(-400) : "");
+  ok(!s3.dead, "(F23-O7 setup) a server with an operator is up", s3.dead ? fs.readFileSync(s3.errPath, "utf8").slice(-400) : "");
   const raw = async (world, extra = {}) => (await transcript(`ws://127.0.0.1:${s3.port}/ws`,
     (ws) => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world, id: extra.agentToken ? String(extra.agentToken).slice(4) : "Carl", avatar: "", replica: true, ...extra })))).join("\n").split(world).join("<name>");
   const upgrade = async (world, tok) => (await transcript(`ws://127.0.0.1:${s3.port}/ws`, (ws) => ws.send(JSON.stringify({ type: "world-upgrade-review", id: 1, world, ...(tok ? { agentToken: tok } : {}) })),
@@ -852,7 +853,7 @@ if (runs("A13n")) { const BJ = path.join(W, ".bans.json"), SJ = path.join(W, ".a
     const k = fen.msgs.length; fen.raw({ type: "server-bans" });
     await tryUntil("the operator's ban list answers", () => fen.msgs.length > k, { ms: 3000, step: 50 });
     const said = fen.msgs.slice(k).map((m) => m.text ?? m.error ?? "").join("\n");
-    const boot = fs.readFileSync(s.log, "utf8");
+    const boot = fs.readFileSync(s.logPath, "utf8");
     for (const c of [ann, row, fen, carl, moss, rend]) c.close();
     try { s.proc.kill(); await s.proc.exited; } catch {}
     return { owner: !!ja.snapshot, listed, roleHolder: !!jr.snapshot, operator: !!jf.snapshot, renderer: !!jrn.snapshot, stranger: { in: !!jc.snapshot, closed: carl.closed, why: jc.errors }, member: { in: !!jm.snapshot, closed: moss.closed, why: jm.errors },

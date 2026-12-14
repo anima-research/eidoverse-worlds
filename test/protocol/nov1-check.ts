@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/nov1-check.ts — the branch runs the current protocol only (R 2026-10-06: "There should be no more v1 anywhere"). Every
 // runtime file a client, an agent or the server runs (client/, mcpl/, server/, shared/), and the long-running bots that
 // join worlds (DEPLOYED), is scanned; it fails on:
@@ -58,7 +59,7 @@ const UNRELATED = [
 // the wire rules' own exceptions, each with why
 const RULES_EXEMPT: [string, RegExp, string][] = [   // (the first eidosim's entries retired 2026-10-09: it lives in the importer now)
   ["mcpl/tools.ts", /^\s*world_verb: "act \{verb, args\}/, "world_verb's TOOL_REMOVED row refuses it (R 10-27)"],
-  ["test/mcpl/alias-test.ts", /TOOL_REMOVED|"world_verb"|world_verb (is|was) removed/, "the alias test drives world_verb's refusal (R 10-27)"],
+  ["test/mcpl/look-test.ts", /TOOL_REMOVED|"world_verb"|world_verb (is|was) removed/, "the alias section of look-test drives world_verb's refusal (R 10-27)"],
 ];
 const IMPORTS = [
   /(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*)["'`](\.{1,2}\/[^"'`$]+)["'`]/g,     // static, side-effect, dynamic, template (up to a ${), require
