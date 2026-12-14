@@ -33,20 +33,26 @@ const HEX = 'ab'.repeat(32);
 const DOC = { kind: 'particle-effect', v: 1, name: 'hearth', reads: 'a hearth fire and its smoke', emitters: [
   { spawn: { amount: 40, lifetime: 1 }, size: { base: 0.3 }, render: { blend: 'add' } },
   { spawn: { amount: 20, lifetime: 3 }, size: { base: 0.6 }, forces: { gravity: [0, 0.5, 0] }, render: { blend: 'alpha' } }] };
+// a later authority's document: emitter 0's only sub-emitter fires on a trigger this build doesn't know
+const LATER_HEX = 'cd'.repeat(32);
+const LATER = { kind: 'particle-effect', v: 1, name: 'later', emitters: [
+  { spawn: { amount: 8, lifetime: 0.5 }, sub: [{ emitter: 1, on: 'trigger' }] }, { spawn: { amount: 8, lifetime: 0.5 }, velocity: { speed: [1, 1] } }] };
 const asked: string[] = [];
 mock.module(`${base}core.js`, () => ({ THREE, scene }));
 mock.module(`${base}base.js`, () => ({ bus }));
 mock.module(`${base}world.js`, () => ({ entities, findPart: () => null }));
 mock.module(`${base}assets.js`, () => ({ primeFiles: async () => {} }));
-mock.module(`${base}net.js`, () => ({ sendRequest: async (verb: string, args: any) => { asked.push(`${verb}:${args?.name}`); return verb === 'effect' && args?.name === `sha256:${HEX}` ? { ok: true, effect: DOC } : { ok: false }; } }));
+mock.module(`${base}net.js`, () => ({ sendRequest: async (verb: string, args: any) => { asked.push(`${verb}:${args?.name}`); return verb === 'effect' && args?.name === `sha256:${HEX}` ? { ok: true, effect: DOC } : verb === 'effect' && args?.name === `sha256:${LATER_HEX}` ? { ok: true, effect: LATER } : { ok: false }; } }));
 // the GPU half: one mesh per emitter, counted, with a dispose the host must call
+const { makeSim } = await import('../../shared/particlesim.js');
 const built: { name: string; seed: number; em: any; fx?: any }[] = [];
 let disposed = 0;
 mock.module(`${base}realize/particlefx.js`, () => ({
   buildEmitter: (em: any, { seed, name }: { seed: number; name: string }) => {
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()); mesh.name = name;
     let on = true;
-    const fx = { mesh, update() {}, setEmitting(v: boolean) { on = v; }, get emitting() { return on; }, dispose() { disposed++; } };
+    const sim = makeSim(em, { seed });   // the real sim, so linkSubEmitters drives what the host resolved
+    const fx = { mesh, sim, update() {}, setEmitting(v: boolean) { on = v; sim.setEmitting(v); }, get emitting() { return on; }, dispose() { disposed++; } };
     built.push({ name, seed, em, fx });
     return fx;
   },
@@ -122,6 +128,16 @@ check('an emitter waits for its thing instead of burning at the world origin', !
 const lantern = new THREE.Group(); entities.set('lantern', lantern);
 emit('entity', { id: 'lantern', kind: 'spawn' }); await settle();
 check('...and attaches when it arrives', groups(lantern).length === 1);
+
+// ---- 4. a target is driven as the author WROTE it, through the host's fetch and store ----------------------------
+console.log('\nan unknown trigger leaves its target silent, through the host\n');
+const brazier = new THREE.Group(); scene.add(brazier); entities.set('brazier', brazier);
+const b0 = built.length;
+await comp('brazier', { effect: `sha256:${LATER_HEX}` });
+const [src, tgt] = built.slice(b0).map((b) => b.fx.sim);
+for (let t = 0; t < 1; t += 1 / 60) { src?.step(1 / 60); tgt?.step(1 / 60); }
+check('its source draws and its target, whose only trigger this build doesn\'t know, stays silent (never plays on its own)',
+  built.length === b0 + 2 && src.liveCount() > 0 && tgt.liveCount() === 0 && tgt.driven === true, `${built.length - b0} built, ${src?.liveCount()} / ${tgt?.liveCount()} alive`);
 
 clearEmitters();
 check('world teardown takes every emitter and every hook back', emitterCount() === 0

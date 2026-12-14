@@ -47,7 +47,7 @@ function fetchEffect(name, id) {
   (waiting.get(name) ?? waiting.set(name, new Set()).get(name)).add(id);
   if (stored.has(name)) return;
   stored.set(name, sendRequest('effect', { name }).then((r) => {
-    const doc = r?.ok && r.effect ? readableEffect(r.effect) : null;
+    const doc = r?.ok && r.effect && readableEffect(r.effect) ? r.effect : null;   // kept AS WRITTEN: resolveParticles reads it (a target's driven flag is the author's)
     if (!doc) console.warn(`[emitters] effect ${name}: ${r?.refused?.reason ?? (r?.effect ? effectProblem(r.effect) : 'not stored here')}`);
     stored.set(name, doc);
     for (const x of waiting.get(name) ?? []) { const v = lastValue.get(x); if (v !== undefined) applyFrom(x, v); }
@@ -55,7 +55,7 @@ function fetchEffect(name, id) {
   }).catch(() => { stored.delete(name); }));
 }
 const lastValue = new Map();
-/** A stored effect document this viewer has loaded, by blob name (the inspector's knobs read it), or null. */
+/** A stored effect document this viewer has loaded, by blob name, as its author wrote it (the inspector reads it through readableEffect), or null. */
 export const effectLookup = (name) => lookup(name);
 
 /** The share of particles this viewer draws (its quality tier): every emitter, splashes too (realize/splashes.js). */
