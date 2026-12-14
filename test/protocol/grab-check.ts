@@ -426,6 +426,16 @@ const cases: Case[] = [
       s.call("vic", "move", { to: [2.4, 0, 0.6] }, 1000); const d = go("k3", [3, 0.8, 0.1]);
       return { a: slotOf(s, "k1"), b: [show(b), comp(s, "k2", "parent") ?? null, b.notes?.find((n: any) => n.passedOver)?.why], c: [show(c), comp(s, "coin", "parent") ?? null], d: [show(d), comp(s, "k3", "parent") ?? null, d.notes?.find((n: any) => n.passedOver)?.why] }; },
     good: (o) => o.a === "hook" && o.b[0] === "ok" && o.b[1] === null && /already sits/.test(o.b[2] ?? "") && o.c[0] === "ok" && o.c[1] === null && o.d[0] === "ok" && o.d[1] === null && /locked/.test(o.d[2] ?? "") },
+  { id: "R6a", what: "put {id, to, socket?} aims at one socket, by the snap's own check and your reach (not its radius): it goes in, or is refused with the reason and stays in your hand", run(s) { cast(s);
+      withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"], radius: 0.1 } }, { place: { at: [0, 0] } });
+      withSockets(s, "olive", "safe", { slot: { pos: [0, 0.8, 0], accepts: ["key"] } }, { components: { lock: true }, place: { at: [2, 0] } });
+      withSockets(s, "olive", "far", { slot: { pos: [0, 0.8, 0], accepts: ["key"] } }, { place: { at: [8, 0] } });
+      for (const [id, x, fits] of [["k1", 1, ["key"]], ["k2", 1.2, ["key"]], ["coin", 1.4, ["coin"]]]) s.call("olive", "create", { id, model: "book", components: { grabbable: { who: "basic", fits } }, place: { at: [x, 0] } });
+      s.call("vic", "move", { to: [0.8, 0, 0.6] });
+      const go = (id: string, a: any) => { if (held(s, id)?.by !== "vic") s.call("vic", "grab", { id }); const r = s.call("vic", "put", { id, ...a }); return [r.ok ? slotOf(s, id) : r.refused?.code, held(s, id)?.by ?? null]; };
+      return { in: go("k1", { to: "rack", socket: "hook" }), full: go("k2", { to: "rack" }), fit: go("coin", { to: "rack", socket: "hook" }), none: go("k2", { to: "rack", socket: "nope" }),
+        locked: go("k2", { to: "safe" }), reach: go("k2", { to: "far" }), both: go("k2", { to: "far", pos: [0.8, 0.8, 0.6] }), alone: go("k2", { socket: "hook" }) }; },
+    good: (o) => JSON.stringify(o) === JSON.stringify({ in: ["hook", null], full: ["occupied", "vic"], fit: ["doesnt-fit", "vic"], none: ["not-found", "vic"], locked: ["locked", "vic"], reach: ["out-of-reach", "vic"], both: ["shape", "vic"], alone: ["shape", "vic"] }) },
   { id: "R7", what: "taken back out of its socket, it's an ordinary grab, and the put that follows deletes the parent", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"] } }, { place: { at: [0, 0] } });
       s.call("olive", "create", { id: "key", model: "book", components: { grabbable: { who: "basic", fits: ["key"] } }, place: { at: [1, 0] } });

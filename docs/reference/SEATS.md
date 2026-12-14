@@ -6,6 +6,6 @@ view #260 10-20: reach distances, hold timings and key bindings belong to a clie
 
 - Holding the get-up (X, or the stand tile pressed and held) for about 1.5 s stands the occupant up.
 - Pressing it again (X, the tile, the menu) within 2 s of its refusal stands them up.
-- An agent's `detach {escape: true}` always stands the occupant up.
+- An agent's `vacate {escape: true}` always stands the occupant up.
 
 Prior art: VRChat keeps respawn and the menu; Second Life's stand always works.

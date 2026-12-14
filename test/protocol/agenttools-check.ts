@@ -71,7 +71,7 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   const by = Object.fromEntries(TOOLS.map((t) => [t.name, t.annotations ?? {}]));
   const reads = ["look", "inspect", "measure", "world_history", "world_debug", "hierarchy", "blueprints", "whois", "body_state", "screenshot", "library", "worlds", "catch_up"];
   ok(reads.every((n) => by[n]?.readOnlyHint === true && by[n]?.destructiveHint === false), "AT4 the reads are read-only and not destructive", reads.filter((n) => !(by[n]?.readOnlyHint === true && by[n]?.destructiveHint === false)));
-  const writes = ["move", "create", "place", "edit", "act", "say", "attach", "travel", "set_avatar", "anim", "reach", "upload"];
+  const writes = ["move", "create", "place", "edit", "act", "say", "occupy", "travel", "set_avatar", "anim", "reach", "upload"];
   ok(writes.every((n) => by[n]?.readOnlyHint === false), "AT4 everything that changes the world or a body is not read-only", writes.filter((n) => by[n]?.readOnlyHint !== false));
   ok(["act", "edit"].every((n) => by[n]?.destructiveHint === true) && ["create", "say", "move"].every((n) => by[n]?.destructiveHint === false), "AT4 act (delete, kick, ban…) and editing in place are destructive; making, saying and walking are not",
     Object.fromEntries(["act", "edit", "create", "say", "move"].map((n) => [n, by[n]?.destructiveHint])));

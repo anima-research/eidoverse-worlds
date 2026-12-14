@@ -22,7 +22,8 @@ import { heldEvent } from "./scriptrun.js";
 import { clearOccupant, leftOccupied, occupiedRefuse, occupantOf, vacateAt } from "./occupants.js";
 import { endDrivesBy } from "./drive.js";
 import { arrivalBox, body, dist, facingOf, gripPoint, gripOf, heldQ, pathBlocked, refuseForeign, shearFree, sizeOf, solidAt } from "./physics.js";
-import { fliesIn, flyingWorld, gripHow, launch, recentRests, releasePos, returnHome, returnPlan, secondGrip, shaped, shoveGate, snapTarget } from "./manipulate.js";
+import { fliesIn, flyingWorld, gripHow, launch, recentRests, releasePos, returnHome, returnPlan, secondGrip, shaped, shoveGate, snapTarget, aimedSocket } from "./manipulate.js";
+import { socketPoint } from "./sockets.js";
 import * as R from "../roles.js";
 const PHYSICS = new WeakMap();
 const physicsOf = (st) => { let a = PHYSICS.get(st.entities); if (!a) PHYSICS.set(st.entities, (a = physicsVolumesOf(st))); return a; };
@@ -181,14 +182,17 @@ const EMBODIED_VERBS = {
     if (a.pos !== undefined) { if (!Array.isArray(a.pos) || a.pos.length !== 3 || a.pos.some((n) => !Number.isFinite(n))) refuse("shape", "put takes pos: [x, y, z] (or nothing: straight down)", "");
       const d0 = dist(gripPoint(me), a.pos); if (d0 > REACH) refuse("out-of-reach", `that's ${r3(d0)} m from you; you can reach ${REACH} m`, "move closer first"); }
     { const role = roleOf(st, actor); if (g && !admits(st, actor, g.who)) refuse("rights", `only ${whoWords(g.who)} may move ${a.id} by hand; ${youHold(st, actor)}`, `ask the owner to set ${g.source}.who`); }
-    if (g?.release === "return" && g.home) {
+    const aimed = a.to !== undefined || a.socket !== undefined ? aimedSocket(st, a.id, g, a, w) : null;
+    if (aimed) { if (a.pos !== undefined || a.at !== undefined) refuse("shape", "put goes into a socket (to) or to a point (pos, at), not both", "leave pos and at out: the socket says where");
+      const d = dist(gripPoint(me), socketPoint(st, aimed)); if (d > REACH) refuse("out-of-reach", `${aimed.host}'s ${aimed.name} socket is ${r3(d)} m from your hand; you can reach ${REACH} m`, "move closer first"); }
+    if (!aimed && g?.release === "return" && g.home) {
       const ret = returnPlan(w, st, a.id, g);
       if (ret.plan) admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ret.plan.ops);
       if (ret.plan) { rateCheck(w, actor); const act = w.append(actOf(w, actor, "put", a, { ...facts(), release: "return" }));
         const back = returnHome(w, a.id, ret.plan, act); delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: "return", seq: act });
         return { ok: true, act, seq: back.seq, settled: { id: a.id, home: g.home }, handled: h.handled, release: "return", notes: [{ id: a.id, why: "its grabbable.release is return: it went home" }] }; }
     }
-    const snap = snapTarget(st, a.id, g, a.pos ?? h.pose.pos, w);
+    const snap = aimed ? { to: aimed, notes: [] } : snapTarget(st, a.id, g, a.pos ?? h.pose.pos, w);
     if (snap.to) { const x = snap.to;
       const hs = worldT(st, x.id).scale; const scale = t.scale.map((v, i) => r3(v / hs[i]));
       const ops = [setOp(a.id, "parent", { to: x.id }), setOp(a.id, "transform", { pos: [0, 0, 0], q: [0, 0, 0, 1], scale })];

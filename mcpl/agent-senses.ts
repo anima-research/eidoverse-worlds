@@ -468,7 +468,7 @@ export class AgentSenses {
     if (meKnown) {
       L.push(`You are "${this.a.name}" in world "${this.a.world}" at (${me.x.toFixed(1)}, ${me.z.toFixed(1)}), ground height ${(this.a.float.on ? this.a.heightAt(me.x, me.z) : me.y).toFixed(2)}m${this.waterHere(me.x, me.z, me.y)}, facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}.`);
     } else {
-      L.push(`You are "${this.a.name}" in world "${this.a.world}", position unknown (${selfEff && !selfEff.ok ? selfEff.why : "seat unresolved"}), facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}. Distances are withheld until your seat resolves — detach gets you up, back to a stamped position (detach {escape: true} if the seat holds you; walking, where the seat allows it).`);
+      L.push(`You are "${this.a.name}" in world "${this.a.world}", position unknown (${selfEff && !selfEff.ok ? selfEff.why : "seat unresolved"}), facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}. Distances are withheld until your seat resolves — vacate gets you up, back to a stamped position (vacate {escape: true} if the seat holds you; walking, where the seat allows it).`);
     }
     { const ws = this.waterSummary(); if (ws) L.push(ws); }
     if (this.a.ground.pendingTerrain) L.push(`The world's ground is a heightmap that has not loaded yet: heights here are the last ground you had${this.a.ground.terrain ? "" : " (flat)"}, until it does.`);
@@ -560,7 +560,7 @@ export class AgentSenses {
         const on = (sid: string) => [...this.a.mounts.entries()].filter(([, m]) => m.to === sid).map(([rid]) => rid);
         const lines = socks.map((x) => { const b = bodyOf(x.station); const who = on(x.id); return b ? `${describeBody(x.name, b, { door: true })}${who.length ? ` — ${who.join(", ")} is on it` : ""}` : null; }).filter(Boolean);
         const things = socks.filter((x) => !bodyOf(x.station)).map((x) => { const held = on(x.id); return `${x.name}${held.length ? ` (holding ${held.join(", ")})` : ""}`; });
-        if (lines.length) aff.push(`use it (attach {to: "${this.a.handle(e.id)}", socket}): ${lines.join(" · ")}`);
+        if (lines.length) aff.push(`use it (occupy {to: "${this.a.handle(e.id)}", socket}): ${lines.join(" · ")}`);
         if (things.length) aff.push(`attach points: ${things.join(", ")}`); }
       if (c.reactions) { const acts = Object.keys(c.reactions).filter((a) => a !== openAction(c)); if (acts.length) aff.push(`reacts to: ${acts.join(", ")}`); }
       { const gr = grabOf(c); if (gr) aff.push(`${describeGrab(gr, "it")} — act {verb: "grab", args: {id: "${this.a.handle(e.id)}"}}`); }
@@ -597,7 +597,7 @@ export class AgentSenses {
       }
     }
     if (ents.some((e) => e?.reactions) || [...this.a.entities.values()].some(isSocketRec)) {
-      L.push(`  (use a thing: act {verb: "use", args: {id, action?}} · sit or ride: attach {to: id, socket?} — a thing's \`who\` may limit either, and the reply says; detach gets you off, escape: true if it holds you)`);
+      L.push(`  (use a thing: act {verb: "use", args: {id, action?}} · sit or ride: occupy {to: id, socket?} — a thing's \`who\` may limit either, and the reply says; vacate gets you off, escape: true if it holds you)`);
     }
 
     const unread = this.a.inbox.slice(this.inboxCursor);

@@ -301,7 +301,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   const wh = await H5.world_history(ag, { limit: 20 }, {} as any, "world_history");
   ok(!wh.isError && /Bob: set /.test(wh.content[0].text) && /say "hello, Ann"|hello, Ann/.test(wh.content[0].text), "S5d world_history in a world reads the log (acts and says), not v1's chat-only history", wh.content[0].text.slice(0, 400));
   // S5e: the agent at a thing's sockets (shared/sockbody.js; its seats are socket children): look says what each does;
-  // attach picks by action/socket, asks the authority (who), and keeps to how the seat lets you go (leaveBy) and whether
+  // occupy picks by action/socket, asks the authority (who), and keeps to how the seat lets you go (leaveBy) and whether
   // it takes you from another (fromSeat)
   const { addSocket } = await import("../../shared/requests.js");
   ok((await ann.req("batch", { requests: [{ verb: "create", args: { id: "carriage", model: "test/table.glb", place: { at: [9, 9] } } },
@@ -312,7 +312,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   await tryUntil("the agent has the carriage's three seats", () => ag.socketsOf(IDS.of("carriage")).length >= 3, { ms: 2000, step: 50 });
   const seatId = (n: string) => ag.socketsOf(IDS.of("carriage")).find((x: any) => x.name === n)?.id;
   const lk = (await H5.look(ag, {}, {} as any, "look")).content[0].text;
-  ok(/box: drive \(.*lets you go when the world does \(detach \{escape: true\} gets you up anyway\)/.test(lk) && /throne: sit \([^·]*owners only/.test(lk), "S5e look says what each seat does (box holds you; the throne is owners only)", lk.split("\n").filter((l) => /carriage|throne:|box:|rumble:/.test(l)));
+  ok(/box: drive \(.*lets you go when the world does \(vacate \{escape: true\} gets you up anyway\)/.test(lk) && /throne: sit \([^·]*owners only/.test(lk), "S5e look says what each seat does (box holds you; the throne is owners only)", lk.split("\n").filter((l) => /carriage|throne:|box:|rumble:/.test(l)));
   // grabbable (slice 5): look says what a hand may do with a thing, the authority's own reading (shared/grab.js describeGrab)
   ok((await ann.req("create", { id: "lantern", model: "test/cup.glb", place: { at: [9, 7] }, components: { grabbable: { who: "basic", use: { down: "light" }, release: "return", prompt: "Take the lantern" } } })).ok, "S5g (Ann makes a lantern anyone may carry)");
   await tryUntil("the agent sees the lantern is grabbable", () => ag.entities.get(IDS.of("lantern"))?.grabbable, { ms: 2000, step: 50 });
@@ -320,15 +320,15 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   const lh = ag.handle(IDS.of("lantern"));   // look reads a thing by its handle (R 10-17)
   ok(lk2.split("\n").some((l) => l.includes(`[${lh}]`) && /Take the lantern \(anyone may pick it up;[^\n]*use while held: light;[^\n]*goes home when let go\)/.test(l) && l.includes(`act {verb: "grab", args: {id: "${lh}"}}`)), "S5g look says a grabbable thing can be picked up, by whom, what using it does and where it goes", lk2.split("\n").filter((l) => /lantern/.test(l)));
   ok(["throne", "box", "rumble"].every((n) => !!seatId(n) && !lk.includes(seatId(n)!)) && /Things \(\d+\)/.test(lk), "S5e look lists the seats under the carriage by name, never as things of their own (nor as things it carries)", lk.split("\n").filter((l) => /carriage|empty|throne/.test(l)));
-  const thId = await H5.attach(ag, { to: seatId("throne") }, {} as any, "attach");
-  ok(thId.isError && /rights/.test(thId.content[0].text) && !ag.myOccupancy, "S5e attach takes a socket's own id too (the throne's: the authority still refuses a builder)", thId.content[0].text);
-  const th = await H5.attach(ag, { to: IDS.of("carriage"), socket: "throne" }, {} as any, "attach");
-  ok(th.isError && /rights/.test(th.content[0].text) && !ag.myOccupancy, "S5e attach to the owner's throne: the authority refuses a builder", th.content[0].text);
-  const dv = await H5.attach(ag, { to: IDS.of("carriage"), action: "drive" }, {} as any, "attach");
-  ok(!dv.isError && !!seatId("box") && ag.myOccupancy?.to === seatId("box"), "S5e attach {action: 'drive'} picks the driver's box (my seat is its socket child)", [dv.content[0].text, ag.myOccupancy]);
-  const up = await H5.detach(ag, {}, {} as any, "detach"), wk = await H5.move(ag, { to: [0, 0, 0] }, {} as any, "move");
-  ok(up.isError && wk.isError && ag.myOccupancy?.to === seatId("box"), "S5e …it holds you (leaveBy script): neither detaching nor walking gets you off", [up.content[0].text, wk.content[0].text]);
-  const hop = await H5.attach(ag, { to: IDS.of("carriage"), socket: "rumble" }, {} as any, "attach");
+  const thId = await H5.occupy(ag, { to: seatId("throne") }, {} as any, "occupy");
+  ok(thId.isError && /rights/.test(thId.content[0].text) && !ag.myOccupancy, "S5e occupy takes a socket's own id too (the throne's: the authority still refuses a builder)", thId.content[0].text);
+  const th = await H5.occupy(ag, { to: IDS.of("carriage"), socket: "throne" }, {} as any, "occupy");
+  ok(th.isError && /rights/.test(th.content[0].text) && !ag.myOccupancy, "S5e occupy to the owner's throne: the authority refuses a builder", th.content[0].text);
+  const dv = await H5.occupy(ag, { to: IDS.of("carriage"), action: "drive" }, {} as any, "occupy");
+  ok(!dv.isError && !!seatId("box") && ag.myOccupancy?.to === seatId("box"), "S5e occupy {action: 'drive'} picks the driver's box (my seat is its socket child)", [dv.content[0].text, ag.myOccupancy]);
+  const up = await H5.vacate(ag, {}, {} as any, "vacate"), wk = await H5.move(ag, { to: [0, 0, 0] }, {} as any, "move");
+  ok(up.isError && wk.isError && ag.myOccupancy?.to === seatId("box"), "S5e …it holds you (leaveBy script): neither vacating nor walking gets you off", [up.content[0].text, wk.content[0].text]);
+  const hop = await H5.occupy(ag, { to: IDS.of("carriage"), socket: "rumble" }, {} as any, "occupy");
   ok(hop.isError && /from another seat/.test(hop.content[0].text) && ag.myOccupancy?.to === seatId("box"), "S5e …and the rumble seat doesn't take you straight from another (no fromSeat)", hop.content[0].text);
   ok(sentReqs.includes("create") && sentReqs.includes("place") && !unwaited.length && !late.length && ag.ws === ws5,
     "S5 every request the agent's tools sent waited for the authority's answer before the tool returned (none fire-and-forget), all on the socket the guard watched", { sent: sentReqs.length, unwaited, late, sameSocket: ag.ws === ws5 });
@@ -483,7 +483,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok((await ann.req("create", { id: "bell", model: "test/cup.glb", components: { reactions: { ring: { kind: "set", component: "label", value: "rung" } }, lock: true }, place: { at: [3, 3] } })).ok, "CM7 (Ann makes a bell that rings, locked)");
   await tryUntil("Oz holds the bell", () => oz.entities.has(IDS.of("bell")), { ms: 3000, step: 50 });
   const lk = oz.look();
-  ok(!/world_verb|comp \{|dismount|mount \{/.test(lk) && /act \{verb: "use"/.test(lk) && /attach \{to: id/.test(lk) && /throughLock/.test(lk), "CM7 look teaches act {verb: use}, the attach tool and how a lock is lifted (it taught world_verb, which is gone)", lk.split("\n").filter((l) => /bell|use a thing|locked/.test(l)));
+  ok(!/world_verb|comp \{|dismount|mount \{/.test(lk) && /act \{verb: "use"/.test(lk) && /occupy \{to: id/.test(lk) && /throughLock/.test(lk), "CM7 look teaches act {verb: use}, the occupy tool and how a lock is lifted (it taught world_verb, which is gone)", lk.split("\n").filter((l) => /bell|use a thing|locked/.test(l)));
   // CM8 the agent's say: a spoken say keeps its trio on disk; a refused say is an error, not "said"
   const sp = await HANDLERS.say(oz, { text: "spoken line", spoken: true, utt: 11 }, {} as any, "say");
   await tryUntil("the spoken line is on disk", () => readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))).some((e: any) => e.kind === "say" && e.body?.text === "spoken line"), { ms: 2000 });

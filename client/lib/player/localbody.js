@@ -170,6 +170,11 @@ const MOVE = { fwd: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['Ke
 const held = (l) => l.some((k) => keys.has(k));
 const _camUp = new THREE.Vector3(), _camQ = new THREE.Quaternion(), _camO = new THREE.Vector3(), _camD = new THREE.Vector3();
 let lastSeat = null;
+/** /vacate (and /stand up): get off what I occupy, as the get-up key does; a seat that holds me says how to get up anyway. */
+export function vacateSeat() {
+  if (!avatarMounts.has(CONFIG.name)) { logChat('*', "you're not on anything"); return false; }
+  return dismountMe('menu');
+}
 export function updateMountedMe(dt) {
   if (leaving) { stepLeaving(dt); return; }
   const me = getMe();
@@ -260,6 +265,7 @@ export function trySitOn(arg, slot = null) {
   const mine = avatarMounts.get(CONFIG.name);
   const best = nearestSeat(arg, arg ? Infinity : OCCUPY_REACH.r);
   if (best && slot && best.slot !== slot) { const o = socketsOn(best.id).find((x) => x.name === slot); const b = bodyOf(o?.station); if (b) Object.assign(best, { sock: o.id, slot, body: b }); }
+  if (best && slot && best.slot !== slot) { logChat('*', `${called(best.id)} has no seat called "${slot}" (its seats: ${socketsOn(best.id).filter((x) => bodyOf(x.station)).map((x) => x.name).join(', ')})`); return true; }
   if (!best) {
     const far = arg ? null : nearestSeat(null, 30);
     if (far) logChat('*', `nearest seat is on ${called(far.id)} (${far.slot}), ${far.d.toFixed(0)}m away — get closer`);

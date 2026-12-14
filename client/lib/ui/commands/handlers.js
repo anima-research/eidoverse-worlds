@@ -28,7 +28,7 @@ import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
 import { setPushable, pushable } from '../../player/consent.js';
-import { trySitOn } from '../../player/localbody.js';
+import { trySitOn, vacateSeat } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
 import { setMyReach, clearMyReach } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
@@ -189,7 +189,13 @@ register('punt', (arg) => {
   puntThing(arg);
 });
 register('grab', (arg) => grab((arg || '').trim() || undefined));
-register('put', (arg) => put((arg || '').trim() || undefined));
+register('put', (arg) => {
+  const into = /^(\S+)\s+(?:on|in)\s+(\S+)(?:\s+(\S+))?$/i.exec((arg || '').trim());   // /put <held> on|in <thing> [socket]
+  if (!into) return put((arg || '').trim() || undefined);
+  const held = thingNamed(into[1]), to = thingNamed(into[2]); const e = held?.err ?? to?.err; if (e) return logChat('*', e);
+  if (!to) return logChat('*', `nothing here called "${into[2]}"`);
+  put(held?.id ?? into[1], null, { to: to.id, socket: into[3] ?? null });
+});
 register('drop', (arg) => drop((arg || '').trim() || undefined));
 register('throw', (arg) => throwHeld(arg));
 register('ban', (arg) => moderate('ban', arg));
@@ -433,6 +439,16 @@ register('use', (arg) => {
   const id = t.id;
   send(OP.use(id, action || null), { what: action ? `${action} ${id}` : `use ${id}` });
 });
+
+register('occupy', (arg) => {   // /ride and /drive too: any station; its action only names what you do there
+  const [word, slot] = (arg || '').trim().split(/\s+/);
+  if (!word) return logChat('*', 'usage: /occupy <thing> [socket] — get on a seat or station (/vacate gets you off)');
+  const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
+  if (!t) return logChat('*', `nothing here called "${word}"`);
+  if (!trySitOn(t.id, slot || null)) logChat('*', `${word} has no free seat or station${slot ? ` called "${slot}"` : ''}`);
+});
+register('vacate', () => { vacateSeat(); });
+register('stand', (arg) => { if (/^up$/i.test((arg || '').trim())) vacateSeat(); else logChat('*', '/stand up gets you off what you occupy (as /vacate does)'); });
 
 register('sit', (arg) => {
   const [word, slot] = (arg || '').trim().split(/\s+/);

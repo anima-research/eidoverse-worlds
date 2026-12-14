@@ -335,7 +335,7 @@ try {
         /arrived at rug\/long_room/.test(r) && near(a.pos.y, ry + 0.05) && Math.abs(a.pos.x - 50) > 1.5 && Math.abs(a.pos.x - 50) < 6, `${r} ${at()}`);
       r = await tool("move", walkWords({ to: "rug/loft" }));
       R.g7.check("a room whose floor is not there is refused — not the floor beneath it", /nowhere to stand anywhere in it on its floor.*no floor there/.test(r) && !/arrived/.test(r), r);
-      // A component place has no kind (a seat is a station on a socket; the agent sits by attach), so the perch's place is a
+      // A component place has no kind (a seat is a station on a socket; the agent sits by occupy), so the perch's place is a
       // point like any other. A seat a MODEL declares (glTF extras `building`) still reads as one (placesFromModel).
 
       // name_place's coordinates: x and z, y found; never silently dropped

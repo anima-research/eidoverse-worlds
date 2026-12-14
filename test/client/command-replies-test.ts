@@ -13,6 +13,7 @@ const noop = () => {};
 const messages: string[] = [];
 let debugAnswer: () => Promise<any> = async () => ({ events: [] });
 const sentReqs: any[] = [];
+const puts: any[][] = [];
 const modules: any = {
   'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop }, report: noop },
   'render/capture.js': { captureFrame: noop },
@@ -22,9 +23,9 @@ const modules: any = {
     requestDebug: () => debugAnswer(), sendAnim: noop, sendDrag: noop },
   'player/remotes.js': { remotes: new Map() },
   'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, flightReport: () => '' },
-  'thingphysics.js': { punt: noop, grab: noop, put: noop, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
+  'thingphysics.js': { punt: noop, grab: noop, put: (...a: any[]) => { puts.push(a); }, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
   'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scenegraph.js': { sceneAttach: noop, sceneDetach: noop },
-  'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop }, 'player/mybody.js': { getMe: () => null },
+  'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, vacateSeat: noop }, 'player/mybody.js': { getMe: () => null },
   'edit/writes.js': { send: async (req: any) => { sentReqs.push(req); return { ok: true }; } }, 'ui/stylepanel.js': { panelAlpha: () => 1, setPanelAlpha: noop },
 };
 const at = (name: string) => fileURLToPath(new URL('../../client/lib/' + name, import.meta.url));
@@ -63,5 +64,11 @@ check("/rename's hint says ?door re-opens the front door, a Discord-verified nam
 const nameHelp = COMMANDS.find((c: any) => c.name === 'name')?.help ?? '';
 check("/name's help says the name is chosen at the front door by ?door (not 'the authority'), a Discord-verified one being Discord's",
   /front door/.test(nameHelp) && /\?door/.test(nameHelp) && !/authority/.test(nameHelp) && /Discord/.test(nameHelp), nameHelp);
+
+// /put <held> on|in <thing> [socket] aims put at a socket (the agent's put {id, to, socket?}); without on|in it sets down as before
+modules['world.js'].entities.set('lamp-1', {}).set('rack-1', {});
+for (const [arg, want] of [['lamp in rack hook', [['lamp-1', null, { to: 'rack-1', socket: 'hook' }]]], ['lamp on rack', [['lamp-1', null, { to: 'rack-1', socket: null }]]], ['key', [['key']]], ['', [[undefined]]]] as const) {
+  puts.length = 0; dispatch('put', arg);
+  check(`/put ${arg}`, JSON.stringify(puts) === JSON.stringify(want), JSON.stringify(puts)); }
 
 done();
