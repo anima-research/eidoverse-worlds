@@ -775,8 +775,9 @@ if (runs("IP43")) {
   const a = await tool(["found", "casefold", "--owner", "Ann"]);
   const b = await tool(["found", "CASEFOLD", "--owner", "Ann"]);
   const badLead = await tool(["found", "-lead", "--owner", "Ann"]);
-  ok(a.code === 0 && b.code !== 0 && /lowercase/.test(b.out) && badLead.code !== 0 && same(fs.readdirSync(path.join(W, "casefold")), ["world.jsonl"]),
-    "IP43 found refuses uppercase (CASEFOLD) and leading '-' on every OS; casefold/ is untouched", { a: a.code, b: b.code, badLead: badLead.code, out: b.out.slice(-200) });
+  const badUnder = await tool(["found", "_new", "--owner", "Ann"]);
+  ok(a.code === 0 && b.code !== 0 && /lowercase/.test(b.out) && badLead.code !== 0 && badUnder.code !== 0 && same(fs.readdirSync(path.join(W, "casefold")), ["world.jsonl"]),
+    "IP43 found refuses uppercase (CASEFOLD) and leading '-'/'_' (_new) on every OS; casefold/ is untouched", { a: a.code, b: b.code, badLead: badLead.code, badUnder: badUnder.code, out: b.out.slice(-200) });
   // legacy uppercase dir on disk: founding or translating into its lowercase sibling refuses on EVERY OS (Linux included)
   fs.mkdirSync(path.join(W, "LegacyCase"), { recursive: true });
   const c = await tool(["found", "legacycase", "--owner", "Ann"]);

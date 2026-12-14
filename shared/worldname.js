@@ -1,10 +1,11 @@
 // shared/worldname.js — the one world-name grammar across browser, server, MCPL, and tools.
-// Serving/read/wire (WORLD_NAME_RE) keeps /i ONLY so unique legacy uppercase worlds still work;
-// every new creation / fork / translate-dest uses WORLD_CREATE_RE (lowercase only), and
+// Serving/read/wire (WORLD_NAME_RE) matches main's forgiving rule (1–64 letters, digits, - or _, /i)
+// so existing unique worlds with uppercase or leading _/- keep being served; every new creation /
+// fork / translate-dest uses WORLD_CREATE_RE (lowercase only, starting with a letter or digit), and
 // self-service browser /newworld uses FOUND_NAME_RE (strict subset: 3–32 lowercase letters, digits, -).
 
-/** Serving / read / wire grammar: 1–64 letters, digits, - or _, starting with a letter or digit (keeps /i for unique legacy uppercase worlds). */
-export const WORLD_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+/** Serving / read / wire grammar: 1–64 letters, digits, - or _ (/i for existing unique worlds). */
+export const WORLD_NAME_RE = /^[a-z0-9_-]{1,64}$/i;
 /** Creation / fork / translate-dest grammar: 1–64 lowercase letters, digits, - or _, starting with a letter or digit. */
 export const WORLD_CREATE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Self-service /newworld grammar: 3–32 lowercase letters, digits or -, starting with a letter or digit. */

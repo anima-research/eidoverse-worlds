@@ -86,10 +86,11 @@ const readSrc = () => fold(logOf("src"));
   const r3 = await ann.raw({ type: "world-fork", to: "src" }, "world-forked"); ok(r3?.type === "error", "FK2 a world can't be copied onto itself", r3);
   const rUp = await ann.raw({ type: "world-fork", to: "CopyUp" }, "world-forked");
   const rLead = await ann.raw({ type: "world-fork", to: "-copy" }, "world-forked");
+  const rUnder = await ann.raw({ type: "world-fork", to: "_new" }, "world-forked");
   fs.mkdirSync(path.join(W, "CaseHost"), { recursive: true });
   const rCase = await ann.raw({ type: "world-fork", to: "casehost" }, "world-forked");
-  ok(rUp?.type === "error" && /bad world name/.test(rUp.error) && rLead?.type === "error" && /bad world name/.test(rLead.error) && rCase?.type === "error" && /isn't available/.test(rCase.error),
-    "FK2 fork refuses uppercase, leading '-', and case-only collisions on every OS (CaseHost/ blocks casehost)", { rUp, rLead, rCase }); }
+  ok(rUp?.type === "error" && /bad world name/.test(rUp.error) && rLead?.type === "error" && /bad world name/.test(rLead.error) && rUnder?.type === "error" && /bad world name/.test(rUnder.error) && rCase?.type === "error" && /isn't available/.test(rCase.error),
+    "FK2 fork refuses uppercase, leading '-'/'_', and case-only collisions on every OS (CaseHost/ blocks casehost)", { rUp, rLead, rUnder, rCase }); }
 const before = fs.readdirSync(W).filter((d) => d.startsWith("."));
 const fk = await ann.raw({ type: "world-fork", to: "copy" }, "world-forked", 8000);
 ok(fk?.type === "world-forked" && fk.to === "copy", "FK3 the owner copies it", fk);

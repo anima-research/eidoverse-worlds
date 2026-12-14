@@ -26,10 +26,9 @@ const seq = await scratchSequencer("worlds-route", { serverEnv: { SKIP_OPT_SWEEP
     mkdirSync(join(worldsDir, "oldv1"), { recursive: true });
     writeFileSync(join(worldsDir, "oldv1", "log.jsonl"), JSON.stringify({ seq: 0, ts: 0, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } }) + "\n");
     mkdirSync(join(worldsDir, ".clientlogs"), { recursive: true });
-    // a dir starting with '-' that holds a log: not a valid world name, must not be listed
-    foundWorlds(worldsDir, ["badlead-tmp"]);
-    renameSync(join(worldsDir, "badlead-tmp"), join(worldsDir, "-badlead"));
-    // a unique legacy uppercase world: still served and joinable
+    // an existing world starting with '_' (and a unique uppercase world): both still served and joinable
+    foundWorlds(worldsDir, ["under-tmp"]);
+    renameSync(join(worldsDir, "under-tmp"), join(worldsDir, "_old"));
     foundWorlds(worldsDir, ["sunflower-tmp"]);
     renameSync(join(worldsDir, "sunflower-tmp"), join(worldsDir, "SunFlower-1"));
     // detect case-sensitivity BEFORE seeding the Linux collision pair so macOS/Windows don't get an extra served world
@@ -69,7 +68,7 @@ console.log("\n— A. on-disk worlds —");
   const names = rows.map((r) => r.name);
   check("both logged worlds listed", names.includes("commons") && names.includes("annex"), names.join(","));
   check("a unique legacy uppercase world is still listed", names.includes("SunFlower-1"), names.join(","));
-  check("a dir starting with '-' is not listed even with a log", !names.includes("-badlead"), names.join(","));
+  check("an existing world starting with '_' (_old) is still listed", names.includes("_old"), names.join(","));
   if (caseSensitive) {
     check("a Linux case-collision pair (Lampfall + lampfall) is omitted from /worlds",
       !names.includes("Lampfall") && !names.includes("lampfall"), names.join(","));
@@ -85,8 +84,10 @@ console.log("\n— B. presence —");
 {
   const alice = await joinBody(port, "annex", "alice");
   const leg = await joinBody(port, "SunFlower-1", "alice");
-  check("a unique legacy uppercase world is joinable", !!leg);
+  const oldLead = await joinBody(port, "_old", "alice");
+  check("existing unique uppercase (SunFlower-1) and leading-'_' (_old) worlds still open", !!leg && !!oldLead);
   leg.close();
+  oldLead.close();
   if (caseSensitive) {
     const bootLog = readFileSync(join(seq.SCRATCH, "sequencer.log"), "utf8");
     check("boot log names the case-collision pair, says nothing was deleted with next step, and did not wake scripts",
