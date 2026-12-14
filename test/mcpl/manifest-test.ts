@@ -1,7 +1,7 @@
 // test/mcpl/manifest-test.ts — MCPL manifest digest, token registry, door media whitelist, and author wire unit
 // contracts consolidated from manifest, token-registry, door-media-whitelist, and author-wire.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/manifest-test.ts
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalManifestJson, manifestRevision, ManifestDigestError, MANIFEST_WITH_REVISION } from "../../mcpl/manifest.ts";
@@ -43,6 +43,12 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     writeFileSync(example, JSON.stringify({ "public-example": { id: "example", name: "Example", world: "commons" } }));
 
     check("missing live registry authorizes nobody", Object.keys(readTokenRegistry(live, example, log)).length === 0);
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      const shut = join(root, "shut"); mkdirSync(shut); writeFileSync(join(shut, "tokens.json"), "{}"); chmodSync(shut, 0);
+      const n = messages.length; readTokenRegistry(join(shut, "tokens.json"), example, log); chmodSync(shut, 0o700);
+      const said = messages.slice(n).join("\n");
+      check("an unsearchable directory is said as unreadable (EACCES), not missing", said.includes("unreadable") && said.includes("EACCES") && !said.includes("missing"), said);
+    }
     writeFileSync(live, "{");
     check("malformed live registry authorizes nobody", Object.keys(readTokenRegistry(live, example, log)).length === 0);
 

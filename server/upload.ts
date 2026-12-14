@@ -16,6 +16,7 @@ import { sha256Bytes } from "../shared/protocol/hash.js";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
 import { ipBucketKey } from "./clientlog.ts";
+import { disposable } from "./disposable.ts";
 
 type UploadSrv = { requestIP(req: Request): { address: string } | null };
 
@@ -166,21 +167,18 @@ async function pumpOptimize() {
       const estMB = Math.ceil(Bun.file(src).size * OPT_COST_FACTOR / 1_000_000);
       if (OPT_MEM_BUDGET_MB && estMB > OPT_MEM_BUDGET_MB) { defer(dest, `estimated ${estMB}MB > budget ${OPT_MEM_BUDGET_MB}MB`); continue; }
       mkdirSync(dirname(dest), { recursive: true });
-      // process.execPath = the running bun binary (PATH under systemd has no bun). Under a budget the child runs beneath sh's
-      // `ulimit -d` (KB; RLIMIT_DATA, not RLIMIT_AS: bun reserves far more address space than it touches), so an encode that
-      // outgrows it dies as the child. The wrapper's own failures (126, 127) never read as a content verdict.
-      const capped = OPT_MEM_BUDGET_MB > 0 && process.platform === "linux";
+      // process.execPath = the running bun binary (PATH under systemd has no bun). The memory cap is the unit's cgroup, with
+      // the child as the kernel's first pick (docs/research/service-hardening.md); the wrapper's 126 and 127 are no verdict.
+      const linux = process.platform === "linux";
       // OPT_CMD: a harness may own the child (test/server/optimize-pump-test.ts) — the real optimizer otherwise (logged at boot)
       // a .js/.ts OPT_CMD runs under this bun: a shebang script is no executable on Windows (EFTYPE)
       const opt = process.env.OPT_CMD, viaBun = !!opt && /\.(m?js|ts)$/.test(opt);
       const cmd = [...(opt && !viaBun ? [opt] : [process.execPath, "run", opt || join(ROOT, "server", "optimize.ts")]), ...(mode ? [mode] : []), src, dest];
       let proc: ReturnType<typeof Bun.spawn>;
       try {
-        proc = Bun.spawn(capped
-          ? ["/bin/sh", "-c", 'ulimit -d "$0" || exit 126; exec "$@"', String(OPT_MEM_BUDGET_MB * 1024), ...cmd]
-          : cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, OPT_PARENT_PIPE: "1" } });
+        proc = Bun.spawn(disposable(cmd), { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, OPT_PARENT_PIPE: "1" } });
       } catch (e) {
-        console.error(`[optimize] cannot spawn the optimizer (${String(e).split("\n")[0]}) — nothing marked; set OPT_MEM_BUDGET_MB=0 if /bin/sh is the problem`);
+        console.error(`[optimize] cannot spawn the optimizer (${String(e).split("\n")[0]}) — nothing marked`);
         optQueue.length = 0; break;
       }
       const stderr = drain(proc.stderr as ReadableStream<Uint8Array>), limitMs = optChildTimeoutMs();
@@ -202,12 +200,13 @@ async function pumpOptimize() {
         else if (existsSync(sourceSidecar(dest))) try { rmSync(sourceSidecar(dest)); } catch { }
       }
       const err = (await stderr(STDERR_GRACE_MS)).trim();
-      if (capped && (code === 126 || code === 127)) {
-        console.error(`[optimize] cap wrapper failed (exit ${code}: ${err.split("\n").pop() || "sh"}) — set OPT_MEM_BUDGET_MB within this process's hard RLIMIT_DATA, or 0`);
+      if (linux && (code === 126 || code === 127)) {
+        console.error(`[optimize] the optimizer could not start (exit ${code}: ${err.split("\n").pop() || "sh"}) — nothing marked`);
         optQueue.length = 0; break;
       }
-      if (capped && (proc.signalCode || code >= 128)) {
-        defer(dest, `child died (${proc.signalCode ?? `exit ${code}`}) under the ${OPT_MEM_BUDGET_MB}MB cap`);
+      // killed, or 137: its encoder was (optimize.ts EncoderKilledError); either is the box's memory, not the item's verdict
+      if (linux && (proc.signalCode || code >= 128)) {
+        defer(dest, `child died (${proc.signalCode ?? `exit ${code}`})`);
         continue;
       }
       if (code === 0) {
@@ -511,7 +510,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
         const spawnArgs = [process.execPath, "run", join(ROOT, "tools/assets/import-tripo-avatar.ts"),
           tmpIn, "--name", name, "--out", OPT_DIR];
         if (process.env.EW_AVATAR_DONOR) spawnArgs.push("--donor", process.env.EW_AVATAR_DONOR);
-        const proc = Bun.spawn(spawnArgs, { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+        const proc = Bun.spawn(disposable(spawnArgs), { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
         const killer = setTimeout(() => proc.kill(), 300_000);
         const code = await proc.exited;
         clearTimeout(killer);

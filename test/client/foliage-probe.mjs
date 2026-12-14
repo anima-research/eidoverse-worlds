@@ -25,6 +25,8 @@ try {
   const pg = await page();
   const errs = [];
   pg.on('pageerror', (e) => errs.push(String(e)));
+  let lastStep = 'none (the page never began the probe)';
+  pg.on('console', (m) => { const t = m.text(); if (t.startsWith('[foliage-step] ')) lastStep = t.slice(15); });
   await pg.goto(`${world.origin}/?world=staging&name=folprobe&key=${world.key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => globalThis.__ewEngineUp && globalThis.EW?.overdraw, null, { timeout: 60000 });
   await drawn(pg, 120);   // the boot's first frames
@@ -34,6 +36,9 @@ try {
   const pixels = !(pre.gone && pre.webgpu && process.platform === 'win32');
   const r = await Promise.race([pg.evaluate(async (pixels) => {
     const T0 = performance.now();
+    let at = 'setup';
+    const step = (s, sub = false) => { if (!sub) at = s; console.log(`[foliage-step] ${sub ? `${at}: ${s}` : s} @ ${Math.round(performance.now() - T0)} ms`); };
+    step('setup');
     const { THREE, scene, renderer } = await import('./lib/core.js');
     const { prepareObject } = await import('./lib/render/materials.js');
     const F = await import('./lib/vegetation/foliage.js');
@@ -87,35 +92,46 @@ try {
     const shot = async () => { await worldFrames(1); stage.add(root); try { return await shotOnStage(); } finally { scene.add(root); } };
     const shotOnStage = async () => {
       // rt is bound only for the compile's synchronous start (it reads the target then): a page frame unbinds a stale one
+      step('compileAsync', true);
       renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(stage, cam); renderer.setRenderTarget(null); await compiled;
       const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
       const want = []; root.traverseVisible((o) => { if (o.isMesh && o.material.visible !== false && fr.intersectsObject(o)) want.push(o); });
       const label = (o) => o.userData.foliageCore ? `core${leaves.indexOf(o.parent)}` : o === glass ? 'glass' : `leaf${leaves.indexOf(o)}`;
       let tries = 0, missing = [];
+      step('draw', true);
       const t0 = performance.now();
       for (let t = 1; t <= 20 && performance.now() - t0 < 10000; t++) {
         drew = new Set(); renderAside(stage, cam, rt); missing = want.filter((o) => !drew.has(o)).map(label); drew = null;
         if (!missing.length) { tries = t; break; }
         await new Promise((f) => requestAnimationFrame(f));
       }
+      step('readRenderTargetPixelsAsync', true);
       return { tries, want: want.length, missing, ms: Math.round(performance.now() - t0), px: Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, H)) };
     };
+    step('soft shot');
     const soft1 = pixels ? await shot() : null;
+    step('soft overdraw');
     const odSoft = pixels ? await EW.overdraw({ mode: 'actual', w: W, camera: cam }) : null;
+    step('fast warm');
     F.setFoliageMode('fast');
     for (let i = 0; i < 600 && F.foliageDebug().showing < reg.meshes; i++) await new Promise((f) => requestAnimationFrame(f));
     const fastDbg = F.foliageDebug();
+    step('fast shot');
     const fast = pixels ? await shot() : null;
+    step('fast overdraw');
     const odFast = pixels ? await EW.overdraw({ mode: 'actual', w: W, camera: cam }) : null;
     const glassUntouched = glass.material.depthFunc === glassFunc0 && !glass.children.length;
     const rc = new THREE.Raycaster(new THREE.Vector3(0.1, 50, -190), new THREE.Vector3(0, 0, -1));
     const hits = rc.intersectObjects(leaves, true).map((h) => h.object.name || 'leaf');
     F.setFoliageMode('soft');
+    step('soft shot again');
     const soft2 = pixels ? await shot() : null;
     // the control: soft → 30 world frames → soft, no fast between (different = time alone moved the picture)
+    step('control');
     const gap = 30;
     let softC = null, gapMs = 0;
     if (pixels) { const g0 = performance.now(); await worldFrames(gap); gapMs = Math.round(performance.now() - g0); softC = await shot(); }
+    step('clones');
     delete be.draw;   // the backend's own draw (a prototype method) again
     // THE CLONE PATH (review 2, H1): a loaded prototype is prepared without foliage, every placement is a skeletonClone
     // registered on its own — one clone placed before 'fast', one after; both must get a core the mode reaches
@@ -136,6 +152,7 @@ try {
     prepareObject(bproto, { kind: 'model', foliage: false });
     const behind = skeletonClone(bproto);
     { const d = new THREE.Vector3(); mainCam.getWorldDirection(d); behind.position.copy(mainCam.getWorldPosition(new THREE.Vector3())).addScaledVector(d, -30); }
+    step('warm behind the viewer');
     const culledAtCompile = [];
     const origCA = renderer.compileAsync.bind(renderer);
     renderer.compileAsync = (o, ...rest) => { if (o?.userData?.foliageCore) culledAtCompile.push(o.frustumCulled); return origCA(o, ...rest); };
@@ -156,7 +173,7 @@ try {
     scene.remove(root);
     const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);
     return { ms: Math.round(performance.now() - T0), reg, fastDbg, soft1, fast, soft2, softC, gap, gapMs, odSoft: odSoft?.byTag?.canopy, odFast: odFast?.byTag?.canopy, glassUntouched, hits, autoEff, protoCores, cloneFast, cloneHits, cloneSoft, culledAtCompile, soft0: THREE.LessEqualDepth, gone };
-  }, pixels), new Promise((_, rej) => setTimeout(() => rej(new Error('page pinned 120 s')), 120000))]);
+  }, pixels), new Promise((_, rej) => setTimeout(() => rej(new Error(`page pinned 120 s; last step: ${lastStep}`)), 120000))]);
   pageMs = r.ms;
   const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n; };
   console.log(`  registered ${JSON.stringify(r.reg)} | fast ${JSON.stringify(r.fastDbg)} | overdraw canopy soft ${JSON.stringify(r.odSoft)} fast ${JSON.stringify(r.odFast)} | hits ${r.hits.length} | backend ${pre.webgpu ? 'webgpu' : 'webgl'} | shot tries soft/fast/soft/control ${[r.soft1, r.fast, r.soft2, r.softC].map((x) => x ? `${x.tries} (${x.want} meshes)` : 'n/a').join(' / ')} | control gap ${r.gap} frames in ${r.gapMs} ms | page ${r.ms} ms`);
