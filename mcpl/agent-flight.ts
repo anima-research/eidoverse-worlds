@@ -64,7 +64,7 @@ export class AgentFlight {
       pos: { x: this.a.pos.x, y: this.a.groundAt(this.a.pos.x, this.a.pos.z, feetY), z: this.a.pos.z },
       yaw: intYaw(this.a.yaw),
     }, this.a.flightCfg);
-    this.a.handBack();
+    this.a.returnBody();
   }
 
   flightTick(dt: number) {
@@ -157,12 +157,12 @@ export class AgentFlight {
     this.a.speed = 0;
     if (this.a.clip === "fly" || this.a.clip === "soar") this.a.clip = "idle";
     if (why !== "landed") {
-      this.a.handBack({ vy: Number.isFinite(vy) ? vy : 0 });
+      this.a.returnBody({ vy: Number.isFinite(vy) ? vy : 0 });
       return;
     }
     this.a.pos.y = this.a.groundAt(this.a.pos.x, this.a.pos.z, this.a.feetY(this.a.isSlumped()));
     this.a.clip = "idle";
-    this.a.handBack({ resting: true, vy: 0 });
+    this.a.returnBody({ resting: true, vy: 0 });
   }
 
   private flightDownNow(eventId: string) {
@@ -228,7 +228,7 @@ export class AgentFlight {
     this.a.flightCfg = cfg;
     this.a.flight = nextFlight;
     this.a.heldPose = null; this.a.heldPoseAuthored = false; this.a.hipsAboveRoot = null; this.a.slumpDrop = null;
-    this.a.handBack();
+    this.a.returnBody();
     return done(`took off — ${this.a.flight.pos.y.toFixed(1)}m, stamina ${this.a.flight.stamina.toFixed(0)}/100`);
   }
 

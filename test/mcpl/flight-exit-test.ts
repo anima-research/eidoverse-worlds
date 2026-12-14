@@ -747,9 +747,9 @@ console.log('\nthe 2026-11-23 sweep');
   check('...and so is one whose body redialled during the read, told to try again', !rd.ok && redial.flight == null && /reconnected while preparing flight; try again/.test(rd.text), `${rd.text}; flight ${redial.flight?.phase ?? 'none'}`);
 }
 
-console.log('\nbody support ownership (handBack, feet stamp, ragdoll contacts and water float)');
+console.log('\nbody support ownership (returnBody, root stamp, ragdoll contacts and water float)');
 {
-  // Direct pos.y move without handBack re-probes via the feet stamp (aloft falls; ground plans at once).
+  // Direct pos.y move without returnBody re-probes via the root stamp (aloft falls; ground plans at once).
   const ag = bench('stamp-class');
   ag.pos.y = 5;
   const supAloft = ag.support();
@@ -788,7 +788,7 @@ console.log('\nbody support ownership (handBack, feet stamp, ragdoll contacts an
 {
   // Real HeadlessBody sim: settled vs 8 s deadline vs active contact support.
   // fixture(0.65) settles at rootY ~ -0.59 -> feetY = rootY + 0.70 ~ +0.11 > 0.02 (feetOffGround() is true),
-  // proving handBack at out.done carries the sim's resting verdict instead of re-probing a stale offset.
+  // proving returnBody at out.done carries the sim's resting verdict instead of re-probing a stale offset.
   const { HeadlessBody, setHeightField } = await import('../../mcpl/physics.ts');
   const { fixture } = await import('../fixtures/body-fixture.ts');
   const srv = Bun.serve({ port: 0, fetch: () => new Response(fixture(0.65)) });
