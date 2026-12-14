@@ -13,11 +13,12 @@ const removed: string[] = [];   // what each remove sent
 let debugAnswer: (opts: any) => Promise<any> = async () => ({ events: [] });
 const sections = new Map<string, (body: HTMLElement) => Promise<void>>();
 class V3 { x = 0; y = 0; z = 0; set() { return this; } copy() { return this; } }
+const worldEntities = new Map<string, any>();
 const modules: any = {
   'core.js': { THREE: { Vector3: V3 } },
   'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop } },
   'edit/selection.js': { selection: () => ({ kind: 'none', ids: [] }), select: noop, clear: noop },
-  'world.js': { entities: new Map(), metaOf: () => null, bagOf: () => null, avatarMounts: new Map() },
+  'world.js': { entities: worldEntities, metaOf: () => null, bagOf: () => null, avatarMounts: new Map() },
   'edit/inspect.js': { editorsFor: () => [], commitEdit: () => ({}) },
   'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false } },
   'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), del: noop },
@@ -135,5 +136,18 @@ const shown = header();
 removed.length = 0;
 (body.querySelector('[data-act="unbind"]') as HTMLElement).click();
 check("remove, clicked under a header, removes that header's script", shown === 'lamp/blink' && removed.length === 1 && removed[0] === `remove ${shown}`, JSON.stringify({ shown, removed }));
+
+// a scripts poll that finds a roster change repaints the open scene tree so script badges stay current
+worldEntities.set('lamp', { userData: {} });
+const sceneBody = document.createElement('div');
+debugAnswer = async (o) => (o.scripts ? { events: [script] } : logLine('active', 'ok'));
+await sections.get('🌳 scene')!(sceneBody);
+check("(control) scene tree shows lamp's initial script badge", /📜lamp\/blink/.test(sceneBody.textContent ?? '') && !/📜lamp\/glow/.test(sceneBody.textContent ?? ''), sceneBody.textContent ?? '');
+debugAnswer = async (o) => (o.scripts ? { events: [script, glow] } : logLine('active', 'ok'));
+await poll!();
+check("a scripts poll that finds a new script repaints the scene tree's badges", /📜lamp\/glow/.test(sceneBody.textContent ?? ''), sceneBody.textContent ?? '');
+const prevRow = sceneBody.querySelector('.sg-row');
+await poll!();
+check("a scripts poll with an unchanged roster does not repaint the scene tree", sceneBody.querySelector('.sg-row') === prevRow);
 
 done();
