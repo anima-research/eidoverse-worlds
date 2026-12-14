@@ -567,7 +567,7 @@ export class AgentSenses {
       if (c.motion?.type) aff.push(`in motion (${c.motion.type})`);
       if (c.particles) aff.push(describeParticles(c.particles));
       { const ents = this.a.st.entities as Record<string, any>;
-        for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now() })) aff.push(line); }
+        for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
       if (c.captions) aff.push(describeCaptions(c.captions));
       if (c.lock) aff.push(`🔒 locked (to lift the lock: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; to change the thing anyway: edit with throughLock: true; both need the right to edit the thing and, in a world with an owner, a rank of at least builder and at least the lock setter's)`);
       if (c.hidden === true) aff.push(`hidden (not drawn; edit {id: "${this.a.handle(e.id)}", set: {"flags.hidden": false}} shows it)`);

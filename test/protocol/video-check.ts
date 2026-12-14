@@ -45,7 +45,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["set origin carries the screen to the body part", "shared/protocol/componentspec.js", "\"picture\", \"video\", \"physics\"]", "\"picture\", \"physics\"]", ["M16"]],
   ["the id grammar", "shared/video.js", "export const VIDEO_SOURCE_ID = /^[a-z][a-z0-9-]{0,39}$/;", "export const VIDEO_SOURCE_ID = /^.+$/;", ["M1", "B1"]],
   ["a stale observation reads as unknown", "shared/video.js", "if (age > SOURCE_STATE_FRESH_MS) return { state: 'unknown', ageS };", "", ["M5"]],
-  ["look judges freshness on the clock the observation was stamped on", "shared/says.js", "describeVideo(c.video, sourceStateOf(c.video.source), Date.now())", "describeVideo(c.video, sourceStateOf(c.video.source), Number.isFinite(now) ? now : Date.now())", ["M5"]],
+  ["look judges freshness on the clock the observation was stamped on", "shared/says.js", "describeVideo(c.video, sourceStateOf(c.video.source, videoStates), Date.now())", "describeVideo(c.video, sourceStateOf(c.video.source, videoStates), Number.isFinite(now) ? now : Date.now())", ["M5"]],
   ["the inspector draws the Video card", "shared/editschema.js", "groups.push({ group: 'video', label: 'video', types: ['video'], fields });", "", ["M8"]],
   ["Add Video takes a source by value", "shared/editschema.js", "return { ops: [OP.set(id, 'video', m.value)], errors: [] };", "return { ops: [], errors: ['no'] };", ["M8"]],
   ["near can't pass radius", "shared/protocol/schema-check.js", "if ((comp === \"sound\" || comp === \"video\") && obj", "if ((comp === \"sound\") && obj", ["M6"]],
@@ -67,7 +67,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a same-id change of an entry closes its sessions and forgets its state (#332 review 20)", "server/videosources.ts", "if (!now || entryKey(now) === entryKey(old)) continue;", "continue;", ["B13"]],
   ["a source back ready with no baseline forgets an older offline (#332 review 36)", "server/videosources.ts", "if (prev === undefined) { forgetSourceState(s.id); return; }", "if (prev === undefined) return;", ["B14"]],
   ["a ready path with no byte counter asserts nothing (#332 review 37)", "server/videosources.ts", "    if (!Number.isFinite(bytes)) return;\n", "", ["B14"]],
-  ["a reader forgets what the latest frame doesn't list (#332 review 22)", "shared/video.js", "  for (const id of [...OBSERVED.keys()]) if (!seen.has(id)) OBSERVED.delete(id);\n", "", ["M9"]],
+  ["a reader forgets what the latest frame doesn't list (#332 review 22)", "shared/video.js", "  for (const id of [...states.observed.keys()]) if (!seen.has(id)) states.observed.delete(id);\n", "", ["M9"]],
+  ["separate connection stores keep same-named source observations and admitted lists isolated (#370)", "shared/video.js", "export const createSourceStates = () => ({ observed: new Map(), admitted: new Set() });", "export const createSourceStates = () => DEFAULT_STATES;", ["M9"]],
   ["an in-flight offer is checked against its source's entry by content, so an unrelated reload keeps it", "server/videosources.ts", "if (!nowSrc || entryKey(nowSrc) !== entryKey(src)) {", "if (nowSrc !== src) {", ["B12"]],
   ["a session ends when its screen's video changes", "server/videosources.ts", "else if (boundOf(s.world, s.entity) !== s.bound) await closeSession(s, \"the screen's video changed\", \"changed\");", "", ["B5"]],
   ["a session ends when its viewer leaves", "server/videosources.ts", "if (!s.world?.clients?.has?.(s.client) || s.client.world !== s.world) await closeSession(s, \"the viewer left\", \"viewer-left\");\n    else ", "", ["B5"]],
@@ -239,8 +240,21 @@ const cases: Case[] = [
       V.applyStateFrame?.({ states: [{ source: "cinema", state: "live", ageMs: 0 }] }, now + 5000);
       const second = [V.sourceStateOf?.("solstice")?.state ?? null, V.sourceStateOf?.("cinema")?.state ?? null];
       V.forgetAllSourceStates?.(); const reset = V.sourceStateOf?.("cinema")?.state ?? null;
-      return { first, second, reset }; },
-    good: (o) => JSON.stringify(o.first) === '["live","offline"]' && JSON.stringify(o.second) === '[null,"live"]' && o.reset === null },
+      // Two connection stores in one process keep same-named sources isolated without clobbering global ADMITTED (#370).
+      admit(["keep-me"]);
+      const a = V.createSourceStates?.(), b = V.createSourceStates?.();
+      V.applyStateFrame?.({ admitted: ["solstice"], states: [{ source: "solstice", state: "live", ageMs: 1000 }] }, now, a);
+      V.applyStateFrame?.({ admitted: [], states: [{ source: "solstice", state: "offline", ageMs: 500 }] }, now, b);
+      const iso = [V.sourceStateOf?.("solstice", a)?.state ?? null, V.sourceStateOf?.("solstice", b)?.state ?? null];
+      const admIso = [V.admittedSources?.(a), V.admittedSources?.(b)];
+      V.forgetAllSourceStates?.(a);
+      const afterResetA = [V.sourceStateOf?.("solstice", a)?.state ?? null, V.sourceStateOf?.("solstice", b)?.state ?? null];
+      const admAfterResetA = [V.admittedSources?.(a), V.admittedSources?.(b)];
+      const admittedKept = V.isAdmittedSource?.("keep-me") === true;
+      return { first, second, reset, iso, admIso, afterResetA, admAfterResetA, admittedKept }; },
+    good: (o) => JSON.stringify(o.first) === '["live","offline"]' && JSON.stringify(o.second) === '[null,"live"]' && o.reset === null
+      && JSON.stringify(o.iso) === '["live","offline"]' && JSON.stringify(o.admIso) === '[["solstice"],[]]'
+      && JSON.stringify(o.afterResetA) === '[null,"offline"]' && JSON.stringify(o.admAfterResetA) === '[[],[]]' && o.admittedKept === true },
   { id: "M10", what: "near's floor is the registry's (above 0): a near the door accepts is the near that plays, and survives the editor's normalize (#332 review 40)", run() {
       const v = { source: "solstice", volume: 1, near: 0.001, radius: 12 };
       return { gain: V.videoGain?.(v, 1), kept: V.normalizeVideo?.(v)?.video?.near }; },
