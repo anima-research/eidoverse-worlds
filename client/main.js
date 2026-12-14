@@ -41,7 +41,9 @@ import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remo
 import { initOccupants } from './lib/player/occupants.js';
 import * as participants from './lib/player/remotes.js';
 import { capture, setSnapReadiness } from './lib/render/net_capture.js';
-import { setWaveClock } from './lib/water.js';
+import { setWaveClock, surfaceHeightAt } from './lib/water.js';
+import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.js';
+import { addRipple } from './lib/realize/ripples.js';
 import { myReachBag } from './lib/player/reachnet.js';
 import {
   replica, net, connect, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
@@ -441,6 +443,7 @@ registerSystem('me-update', (dt, t, now) => {
 registerSystem('bodydrag', (dt, t, now) => updateBodyDrag(dt, now));
 registerSystem('mods', (dt, t, now) => tickMods(dt, now));
 registerSystem('remotes', (dt, t, now) => updateRemotes(dt, now));
+registerSystem('splashes', (dt) => updateSplashes(dt));   // after every body has moved: wakes, rings, thrown water
 registerSystem('gaze', (dt, t, now) => updateGaze(myState.pos, getMe(), CONFIG.name, now));
 initPlates({ camera, canvas, scene, remotes, myPos: () => (getMe() ? myState.pos : null), presenting: () => isPresenting(),
   mentionPerson, colorFor, personMenu: (n, x, y) => (isPhone() ? personSheet(n) : personMenuAt(n, x, y)), personStrip });
@@ -610,6 +613,10 @@ const EW = globalThis.EW = {
     return next;
   },
   get terrainArgs() { return currentTerrainArgs(); },
+  // water fx, this page only: EW.splash(x, z, power 0..1) rings and throws the water there, EW.ripple(x, z, strength) rings it, EW.waterFx() counts
+  splash: (x, z, power = 0.8) => { const y = surfaceHeightAt(x, z); if (y == null) return false; addRipple(x, z, Math.max(0.5, power)); return throwWater(x, y, z, power); },
+  ripple: (x, z, strength = 0.6) => addRipple(x, z, strength),
+  waterFx: () => splashDebug(),
   sculpt: (args = {}) => sendRequest('sculpt', args),
   feature: (name, value) => (value == null ? sendRequest('delete', { id: '@world', component: `terrain-feature:${name}` }) : sendRequest('set', { id: '@world', component: `terrain-feature:${name}`, value })),
   groundAt: (x, z) => heightAt(x, z), get hasTerrain() { return hasTerrain(); },

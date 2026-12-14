@@ -144,7 +144,7 @@ export function makeSim(em, { seed = 0 } = {}) {
   const gN = norm3(F.gravity);
   let gx = F.gravity[0], gy = F.gravity[1], gz = F.gravity[2];
   const hueOn = C.hue[0] !== 0 || C.hue[1] !== 0;
-  const base = (seed >>> 0);
+  let base = (seed >>> 0);
   let alt = 0;
   const rs = () => { let s = alt | 0; if (s === 0) s = 305420679; const k = Math.trunc(s / 127773); s = 16807 * (s - k * 127773) - 2836 * k; if (s < 0) s += 2147483647; alt = s >>> 0; return (alt % 65536) / 65535.0; };
 
@@ -288,6 +288,8 @@ export function makeSim(em, { seed = 0 } = {}) {
   sim.setGravity = (v) => { gx = +v[0]; gy = +v[1]; gz = +v[2]; return sim; };
   /** Godot's emitting: off lets the living finish; on again starts emitting where the cycle stands. */
   sim.setEmitting = (on) => { on = !!on; if (on === sim.emitting) return; sim.emitting = on; if (on) { sim.active = true; sim.finished = false; } };
+  /** Godot's restart(): every particle gone and the cycle from zero, so a oneShot fires again (a pooled burst); a new seed draws new particles. */
+  sim.restart = (seed = base) => { base = seed >>> 0; active.fill(0); drawn.fill(0); sim.time = 0; sim.cycle = 0; sim.emitting = true; sim.active = true; sim.finished = false; return sim; };
   sim.liveCount = () => { let c = 0; for (let i = 0; i < n; i++) c += sim.alive[i]; return c; };
   return sim;
 }

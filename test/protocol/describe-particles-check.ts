@@ -256,6 +256,12 @@ const cases: Case[] = [
     good: (o) => o.n === 32 && o.f === 1 },
   { id: "G3", what: "oneShot: one cycle, then nothing is born and the living finish", run() { const s = run(em({ spawn: { amount: 16, lifetime: 0.5, oneShot: true } }), 1.5); return { n: alive(s).length, emitting: s.emitting }; },
     good: (o) => o.n === 0 && o.emitting === false },
+  { id: "G3b", what: "restart: a spent oneShot burst fires whole again, and a new seed draws new particles (a pooled splash, realize/splashes.js)", run() {
+      const s = run(em({ spawn: { amount: 16, lifetime: 0.5, oneShot: true, explosiveness: 1 }, velocity: { speed: [1, 3] } }), 1.5);
+      const at = () => { s.step(1 / 60); return alive(s).map((i) => s.pos[i * 3 + 1].toFixed(4)).join(); };
+      const a = (s.restart?.(1), at()), n = alive(s).length; s.restart?.(2); const b = at();
+      return { n, emitting: s.emitting, differs: a !== b }; },
+    good: (o) => o.n === 16 && o.emitting === true && o.differs },
   { id: "G4", what: "damping takes speed to zero and never past it (Godot: v -= damp·dt, clamped)", run() { const s = run(em({ velocity: { direction: [1, 0, 0], spread: 0, speed: [5, 5] }, forces: { gravity: [0, 0, 0], damping: [100, 100] }, spawn: { amount: 8, lifetime: 2 } }), 0.6);
       return { v: alive(s).map((i) => Math.hypot(s.vel[i * 3], s.vel[i * 3 + 1], s.vel[i * 3 + 2])) }; },
     good: (o) => o.v.length > 0 && o.v.every((x: number) => x === 0) },

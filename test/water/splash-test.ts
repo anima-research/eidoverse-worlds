@@ -1,0 +1,71 @@
+// bun test/water/splash-test.ts — which bodies ring the water and throw it, and how hard (shared/splashlogic.js). Pure.
+// Ported from socketteer's splash test in #265.
+import { makeSplashTracker, SPLASH } from "../../shared/splashlogic.js";
+import { suite } from "../gate/suite.ts";
+const { check, done } = suite("splash");
+
+const surfaceAt = (x: number) => (x < 50 ? 0 : null);   // water at x < 50, its surface at 0; dry land beyond
+const run = (frames: (i: number) => any[], n: number, dt = 1 / 60) => {
+  const out = { ripples: [] as number[][], splashes: [] as number[][], at: [] as number[] };
+  const T = makeSplashTracker(surfaceAt, {
+    ripple: (x: number, z: number, s: number) => { out.ripples.push([x, z, s]); out.at.push(i * dt); },
+    splash: (x: number, y: number, z: number, p: number, vx: number, vz: number) => out.splashes.push([x, y, z, p, vx, vz]),
+  });
+  let i = 0;
+  for (; i < n; i++) T.update(frames(i), dt);
+  return { ...out, T };
+};
+const body = (key: string, root: number[], parts: Record<string, number[]> = {}, swimming = false) => ({ key, root, height: 1.7, parts, swimming });
+
+{ // hips dropping from 1 m at 6 m/s, straight down
+  const r = run((i) => [body("a", [0, 1 - i * 0.1 - 0.9, 0], { hips: [0, 1 - i * 0.1, 0] })], 20);
+  const s = r.splashes[0];
+  check("SP1 a body falling in splashes once, hard, at the surface where it went in, and rings it there",
+    r.splashes.length === 1 && s[3] > 0.6 && Math.abs(s[1]) < 1e-9 && s[0] === 0 && r.ripples.some(([x, z, st]) => x === 0 && z === 0 && st > 0.8), r.splashes);
+}
+{ // the same fall, the hips re-posed every 4th frame (a far body: remotes.js lodTick)
+  const r = run((i) => { const k = i - (i % 4); return [body("a", [0, 1 - k * 0.1 - 0.9, 0], { hips: [0, 1 - k * 0.1, 0] })]; }, 20);
+  check("SP2 …a far body re-posed every 4th frame splashes as hard, not 4× (its speed is over the time since its last pose)",
+    r.splashes.length === 1 && r.splashes[0][3] > 0.6 && r.splashes[0][3] < 1, r.splashes);
+}
+{
+  const r = run((i) => [body("a", [0, -0.9, 0], { hips: [0, 0.3 - i * 0.01, 0] })], 60);
+  check("SP3 lowered slowly (wading in, sitting down): rings the water, throws none", r.splashes.length === 0 && r.ripples.length >= 1, r.splashes.length);
+}
+{ // a hand stroking down through the surface at 2.5 m/s, every 0.8 s
+  const hand = (i: number) => { const ph = (i % 48) / 48; return [0, ph < 0.5 ? 0.3 - ph * 2.4 : -0.9 + (ph - 0.5) * 2.4, 0]; };
+  const r = run((i) => [body("a", [0, -1.3, 0], { rightHand: hand(i) }, true)], 48 * 5);
+  check("SP4 a swimmer's stroke throws a little water each time", r.splashes.length >= 4 && r.splashes.length <= 5 && r.splashes.every((s) => s[3] < 0.4), r.splashes.map((s) => +s[3].toFixed(2)));
+}
+{
+  const quiet: [string, (i: number) => any[]][] = [
+    ["a body snapping into the water (a load, a teleport)", (i) => [body("t", i < 10 ? [0, 3, 0] : [0, -0.9, 0], { hips: i < 10 ? [0, 3.9, 0] : [0, 0, 0], leftFoot: i < 10 ? [0, 3, 0] : [0, -0.9, 0] })]],
+    ["a diver deep under the surface", (i) => [body("d", [0, -3, 0], { hips: [0, -2 - i * 0.1, 0] })]],
+    ["a body falling on dry land", (i) => [body("l", [60, 1 - i * 0.1, 0], { hips: [60, 1.9 - i * 0.1, 0] })]],
+    ["a body walking beside the water, feet above it", (i) => [body("x", [i * 0.03, 0.5, 0])]],
+  ];
+  const loud = quiet.map(([what, f]) => { const r = run(f, 30); return r.splashes.length + r.ripples.length ? `${what}: ${r.splashes.length} splashes, ${r.ripples.length} rings` : null; }).filter(Boolean);
+  check("SP5 nothing troubles the water: a teleport into it, a diver deep under it, a fall on dry land, a walk beside it", loud.length === 0, loud);
+}
+{ // a swimmer at 1.2 m/s and at 3 m/s for 5 s
+  const r = run((i) => [body("s", [i * 0.02, -1.3, 0], {}, true)], 300), fast = run((i) => [body("s", [i * 0.05, -1.3, 0], {}, true)], 300);
+  const xs = r.ripples.map((p) => p[0]);
+  check("SP6 a swimmer leaves a wake behind it, along its way, stronger when it goes faster",
+    r.ripples.length >= 10 && r.ripples.length <= 16 && xs.every((x, i) => i === 0 || x > xs[i - 1]) && Math.min(...fast.ripples.map((p) => p[2])) > Math.max(...r.ripples.map((p) => p[2])) - 1e-9, r.ripples.length);
+}
+{ // a wader at 1.5 m/s, feet in the water; and running at 5 m/s, where the distance comes round every 0.09 s
+  const r = run((i) => { const x = i * 0.025; return [body("w", [x, -0.5, 0], { leftFoot: [x, -0.45, 0.1], rightFoot: [x, -0.45, -0.1] })]; }, 240);
+  const runr = run((i) => { const x = (i * 5) / 60; return [body("r", [x, -0.5, 0], { leftFoot: [x, -0.45, 0.1] })]; }, 120);
+  const gap = Math.min(...runr.at.slice(1).map((v, i) => v - runr.at[i]));
+  check(`SP7 a wader sheds rings at its legs, never closer than ${SPLASH.WAKE_MIN_GAP} s apart even running`,
+    r.ripples.length >= 8 && r.ripples.some((p) => p[1] === 0.1) && r.ripples.some((p) => p[1] === -0.1) && runr.at.length >= 8 && gap >= SPLASH.WAKE_MIN_GAP - 1e-9, { gap });
+}
+{
+  const r = run(() => [body("i", [0, -1, 0])], 60 * 10);
+  check("SP8 a body standing in the water rings it faintly now and then", r.ripples.length >= 3 && r.ripples.length <= 9 && r.ripples.every((p) => p[2] < 0.25), r.ripples.length);
+}
+{
+  const r = run((i) => (i < 30 ? [body("g", [0, -1, 0])] : []), 60);
+  check("SP9 a body that leaves is forgotten", r.T.size === 0);
+}
+done();

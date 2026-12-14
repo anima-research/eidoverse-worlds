@@ -57,7 +57,9 @@ const lastValue = new Map();
 /** A stored effect document this viewer has loaded, by blob name (the inspector's knobs read it), or null. */
 export const effectLookup = (name) => lookup(name);
 
-const budget = () => QUALITY_TIERS[tier] ?? 1;
+/** The share of particles this viewer draws (its quality tier): every emitter, splashes too (realize/splashes.js). */
+export const emitterBudget = () => QUALITY_TIERS[tier] ?? 1;
+const budget = emitterBudget;
 
 async function build(resolved, { id }) {
   const ent = entities.get(id);

@@ -660,6 +660,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | door-admit-revoke | main | `test/mcpl/door-admit-revoke-test.ts` | bun | ? | 300 s |
 | mutant-anchors | main | `test/gate/mutant-anchors-check.ts` | bun | ? | 300 s |
 | wp5-verdict | main | `test/water/wp5-verdict-test.ts` | bun | ? | 300 s |
+| splash | main | `test/water/splash-test.ts` | bun | ? | 300 s |
 | render-real-verdict | main | `test/client/render-real-verdict-test.ts` | bun | 0.2 s | 180 s |
 | actionbar | main | `test/client/actionbar-test.ts` | bun | ? | 300 s |
 | aux-binding | main | `test/server/aux-binding-test.ts` | bun | ? | 300 s |

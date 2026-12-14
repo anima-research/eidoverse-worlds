@@ -7,10 +7,10 @@ const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Qua
 
 /**
  * Build the mesh for one resolved emitter. opts: {map (a texture or null), seed, name, budget () => 0..1 (the share
- * of particles this viewer draws)}. Returns {mesh, sim, update(nowMs), setEmitting(on), dispose()}; update is what the
- * frame loop calls.
+ * of particles this viewer draws), floorY (local y a falling particle isn't drawn below: a splash's drops meet the
+ * water)}. Returns {mesh, sim, update(nowMs), setEmitting(on), dispose()}; update is what the frame loop calls.
  */
-export function buildEmitter(em, { map = null, seed = 0, name = 'particles', budget = () => 1 } = {}) {
+export function buildEmitter(em, { map = null, seed = 0, name = 'particles', budget = () => 1, floorY = null } = {}) {
   const { Fn, vec2, vec3, vec4, float, attribute, uniform, uv, texture, positionLocal, clamp, max, smoothstep, sin, cos, floor, mod } = TSL;
   const sim = makeSim(em, { seed });
   const n = sim.amount;
@@ -69,7 +69,7 @@ export function buildEmitter(em, { map = null, seed = 0, name = 'particles', bud
     const cap = Math.max(1, Math.round(n * Math.min(em.spawn.ratio, budget())));
     const P = aPos.array, C = aCol.array, S = aSa.array; let k = 0;
     for (let i = 0; i < n; i++) {
-      if (!sim.alive[i] || (cap < n && Math.floor((i + 1) * cap / n) === Math.floor(i * cap / n))) continue;
+      if (!sim.alive[i] || (floorY != null && sim.pos[i * 3 + 1] < floorY && sim.vel[i * 3 + 1] < 0) || (cap < n && Math.floor((i + 1) * cap / n) === Math.floor(i * cap / n))) continue;
       P[k * 3] = sim.pos[i * 3]; P[k * 3 + 1] = sim.pos[i * 3 + 1]; P[k * 3 + 2] = sim.pos[i * 3 + 2];
       C[k * 4] = sim.color[i * 4]; C[k * 4 + 1] = sim.color[i * 4 + 1]; C[k * 4 + 2] = sim.color[i * 4 + 2]; C[k * 4 + 3] = sim.color[i * 4 + 3];
       S[k * 3] = sim.size[i]; S[k * 3 + 1] = sim.angle[i]; S[k * 3 + 2] = sim.frame[i];
