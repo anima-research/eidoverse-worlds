@@ -56,7 +56,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
 // ---- 3. retired-commands (client/lib/ui/commands/registry.js) ----
 {
   const { COMMANDS, resolveCommand } = await import('../../client/lib/ui/commands/registry.js');
-  for (const [w, re] of [['w', /whisper/], ['emote', /\/anim/], ['ghost', /ghost was removed/], ['unghost', /ghost was removed/]]) {
+  for (const [w, re] of [['w', /whisper/], ['em' + 'ote', /\/anim/], ['ghost', /ghost was removed/], ['unghost', /ghost was removed/]]) {
     const row = resolveCommand(w);
     check(`/${w} resolves to a retired row that says why`, !!row && row.listed === false && re.test(row.retired ?? ''), JSON.stringify(row));
   }

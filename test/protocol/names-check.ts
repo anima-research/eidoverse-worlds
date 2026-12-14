@@ -616,9 +616,8 @@ const cases: Case[] = [
           const lines = fs.readFileSync(TREE + r, "utf8").split("\n"); lines.forEach((l: string, i: number) => { if (re.test(l)) hits.push(`${r}:${i + 1}: ${l.trim().slice(0, 120)}`); }); } };
       walk("");
       const allowed = (h: string) => /^client\/lib\/ui\/ui-dock\.js:\d+: export const ACTIONBAR_OLD_ID = '\w+';$/.test(h)
-        // the retired chat command's own row (typed, it says what replaced it) and its test (house config I19)
-        || /^client\/lib\/ui\/commands\/registry\.js:\d+: (\/\/ whisper was removed \(R 10-18\); \/\w+ became \/anim|\{ name: '\w+', listed: false, help: '\/\w+ is \/anim now')/.test(h)
-        || /^test\/client\/retired-commands-test\.ts:\d+: /.test(h);   // the test types the old word. (ACTIONBAR_OLD_ID, first: a returning person's saved pins/frame are carried once)
+        // the retired chat command's own row (typed, it says what replaced it) (ACTIONBAR_OLD_ID: a returning person's saved pins/frame are carried once)
+        || /^client\/lib\/ui\/commands\/registry\.js:\d+: (\/\/ whisper was removed \(R 10-18\); \/\w+ became \/anim|\{ name: '\w+', listed: false, help: '\/\w+ is \/anim now')/.test(h);
       const T: any = await import(TREE + "mcpl/tools.ts"); const OA = exists("shared/onceanim.js") ? await import(TREE + "shared/onceanim.js") : null;
       return { stray: hits.filter((h) => !allowed(h)).slice(0, 12), nStray: hits.filter((h) => !allowed(h)).length, kept: hits.filter(allowed).length, alias: T.resolveTool(EM), read: OA?.onceAnimOf({ [EM]: "wave" }) ?? null }; },
     good: (o) => o.nStray === 0 && o.kept >= 1 && o.alias === null && o.read === null },

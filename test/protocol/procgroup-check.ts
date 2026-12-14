@@ -390,7 +390,7 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   // different gaps of the table merge there). Its rows stay in run order (ORDER). Without the numbers nothing else would
   // catch two PRs that add the same name, so the manifest commands and the preflight refuse a name a list holds twice (#399
   // review 1-3). The refusals are run, not read: run.ts runs from a scratch copy of the engine whose suites.ts is broken.
-  const { SUITES, ORDER } = (await import("../gate/suites.ts")) as any, runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
+  const { SUITES, ORDER, CORE, BROWSER } = (await import("../gate/suites.ts")) as any, runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
   const E = { encoding: "utf8" as const, timeout: 60_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } };
   const m = spawnSync(process.execPath, [runTs, "--manifest"], E);
   const lines = (m.stdout ?? "").trim().split("\n"), names = lines.slice(2).map((l) => l.split(" | ")[0].replace(/^\| /, ""));
@@ -406,9 +406,11 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     fs.writeFileSync(suites, t);
     return Object.fromEntries(args.map((a) => { fs.writeFileSync(doc, docWas); const r = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
       return [`${label} ${a.join(" ")}`, { ...ev(r), said: /more than once|more than one suite named/.test((r.stdout ?? "") + (r.stderr ?? "")), docSame: fs.readFileSync(doc, "utf8") === docWas }]; })); };
-  // a main-lane name twice with a DIFFERENT file (review 1): every manifest command and a partial run refuse, and nothing is written
-  runs = { ...broken("main", (t) => t.replace(/^(\s*\["rand", "shared\/rand-test\.ts", 1\],)/m, '$1\n  ["rand", "protocol/grab-check.ts", 1],'),
-      [["--manifest"], ["--write-manifest"], ["--check-manifest"], ["rand"]]),
+  // a main-lane name twice with a DIFFERENT file (review 1): pick any live main-lane suite dynamically (no file-name anchor)
+  const [mainName, mainFile] = SUITES.find(([n]: [string]) => !CORE.includes(n) && !BROWSER.includes(n)) ?? [];
+  const mainRowRe = new RegExp(`^(\\s*\\[${JSON.stringify(mainName)},\\s*${JSON.stringify(mainFile)},\\s*\\d+\\],)`, "m");
+  runs = { ...broken("main", (t) => t.replace(mainRowRe, `$1\n  [${JSON.stringify(mainName)}, "protocol/grab-check.ts", 1],`),
+      [["--manifest"], ["--write-manifest"], ["--check-manifest"], [mainName]]),
     // a name twice in CORE (review R1.3) or BROWSER, with SUITES itself unique
     ...broken("core", (t) => t.replace('export const CORE = ["kernel", ', 'export const CORE = ["kernel", "kernel", '), [["--check-manifest"], ["kernel"]]),
     ...broken("browser", (t) => t.replace('export const BROWSER = ["browser", ', 'export const BROWSER = ["browser", "browser", '), [["--check-manifest"]]) };
