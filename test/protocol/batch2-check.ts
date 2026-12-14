@@ -35,7 +35,7 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 
 // [name, file (from the tree root), find, replace, cases that must turn red]
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["the authority checks a picture's or sound's src", "shared/protocol/authority/checks.js", 'if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }', "}", ["P2", "S1"]],
+  ["the authority checks a picture's or sound's src", "shared/protocol/schema-check.js", 'if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }', "}", ["P2", "S1"]],
   ["a link must be https", "shared/mediasrc.js", "if (u.protocol !== 'https:') return", "if (false) return", ["P2", "M1"]],
   ["a link may not name an address or a local host", "shared/mediasrc.js", "if (/^\\[|^\\d+(\\.\\d+){3}$|^\\d+$|^0x/i.test(host) || !host.includes('.') || LOCAL.test(host) || /(^|[^0-9])\\d{1,3}([.-]\\d{1,3}){3}([^0-9]|$)/.test(host))", "if (false)", ["P2", "M1"]],
   ["an untrusted link is fetched only with the viewer's opt-in", "shared/mediasrc.js", "(t.tier === 'link' && allowUntrusted === true)", "(t.tier === 'link')", ["M2"]],
@@ -56,7 +56,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the authority stamps a sound's t0", "shared/protocol/authority/followups.js", "const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", "return o; const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", ["S2", "S3", "S4"]],
   ["a resume restamps", "shared/protocol/authority/followups.js", "if (p && p.playing !== false && p.src === v.src && v.t0 !== undefined) return o;", "if (p && p.src === v.src && v.t0 !== undefined) return o;", ["S3"]],
   ["the play reaction", "shared/protocol/authority/use.js", "if (h?.kind === \"play\") { const cur = e.c.sound;", "if (false) { const cur = e.c.sound;", ["S4"]],
-  ["near ≤ radius", "shared/protocol/authority/checks.js", "v.near > v.radius) refuse(\"bounds\"", "false) refuse(\"bounds\"", ["S5"]],
+  ["near ≤ radius", "shared/protocol/schema-check.js", "v.near > v.radius) refuse(\"bounds\"", "false) refuse(\"bounds\"", ["S5"]],
   ["radius cap 200", "shared/protocol/componentspec.js", "radius: { min: 1, max: 200 }, src:", "radius: { min: 1, max: 400 }, src:", ["S5"]],
   ["the falloff reaches silence (no taper)", "shared/sound.js", "return inv * (1 - t) * (1 - t);", "return inv;", ["S6"]],
   ["the falloff is 0 at radius", "shared/sound.js", "if (d >= radius) return 0;", "", ["S6"]],

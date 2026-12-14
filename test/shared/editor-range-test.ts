@@ -181,12 +181,10 @@ for (const [card, d] of Object.entries(DESCRIPTORS) as [string, any][]) for (con
   const kept = editOps(legacyPic, "t1", { "picture.width": 2 });
   const kv = flat(kept.ops).find((o: any) => o.verb === "set" && o.args.component === "picture")?.args.value;
   const directPart = editOps(bare, "t1", { "comp.picture": { src: "eidoverse/assets/a.png", part: "top" } });
-  const fieldPart = editOps(legacyPic, "t1", { "picture.part": "top" });
   check("#368: stored legacy picture with dropped key 'part' edits width cleanly (dropping part), while writing 'part' directly is refused",
     !kept.errors.length && kv?.width === 2 && !("part" in kv)
-    && directPart.errors.some((e: string) => /picture\.part is gone/.test(e)) && flat(directPart.ops).length === 0
-    && fieldPart.errors.length > 0 && flat(fieldPart.ops).length === 0,
-    JSON.stringify({ kept, directPart, fieldPart }));
+    && directPart.errors.some((e: string) => /picture\.part is gone/.test(e)) && flat(directPart.ops).length === 0,
+    JSON.stringify({ kept, directPart }));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

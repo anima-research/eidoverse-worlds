@@ -3,13 +3,12 @@ import { COMPONENTS, defOf, baseOf, YAW_LIMIT } from "../componentspec.js";
 import { partSlot } from "../names.js";
 import * as R from "../roles.js";
 import { canonRoles } from "../old-roles.js";
-import { mediaTier } from "../../mediasrc.js";
-import { sourceIdProblem, isAdmittedSource, admittedSources } from "../../video.js";
+import { isAdmittedSource, admittedSources } from "../../video.js";
 import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS } from "../../particle_effects.js";
 import { LAYER_DEFAULT, scans, worldPose } from "../simlayer.js";
 import { trustRefusal } from "../../drafts.js";
 import { VOLUME_MODES } from "../../zone.js";
-import { guessKey, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
+import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
 import { CTX, UP } from "./ctx.js";
 import { Refusal, refuse } from "./refuse.js";
 import { modelOf } from "./catalogue.js";
@@ -140,14 +139,10 @@ const ROTATING = new Set(["pendulum", "spin"]);
 const isLookAt = (k) => k === "look-at" || k.startsWith("look-at:");
 const nodeOf = (k, v) => (k.includes(":") ? k.slice(k.indexOf(":") + 1) : k === "motion" && typeof v?.part === "string" ? v.part : null);
 function mediaCheck(s, id, comp, v, at, obj, carry = false) {
-  if ((comp === "picture" || comp === "sound") && obj && v.src !== undefined) { const t = mediaTier(v.src, comp === "picture" ? "image" : "audio");
-    if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }
-  if (comp === "material" && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
-  if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
-    if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}");
+  mediaValueCheck(comp, v, at, obj);
+  if (comp === "video" && obj && v.source !== undefined) {
     if (!carry && !isAdmittedSource(v.source)) { const ids = admittedSources();
       refuse("not-found", `${at}.source '${v.source}' isn't a stream this server's operator admitted`, ids.length ? `admitted here: ${ids.join(", ")}` : "this server admits no video sources yet: its operator lists them in the source registry", { didYouMean: guess(v.source, ids) }); } }
-  if ((comp === "sound" || comp === "video") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");
   if (comp === "story" && obj && Array.isArray(v.marks)) { const seen = new Set();
     for (const m of v.marks) { if (typeof m !== "string") refuse("shape", `${at}.marks holds thing ids (strings)`, "");
       if (m === id) refuse("loop", `${id}'s story can't mark ${id} itself`, "marks names other things: what this one commemorates");
