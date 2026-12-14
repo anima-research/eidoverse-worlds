@@ -8,7 +8,7 @@ import { isOperator } from "./operators.ts";
 import { directoryFor, foldName, isMinted } from "./directory.ts";
 import { actorOf as actorIdOf } from "./requestwire.ts";
 import { qNorm } from "../shared/rot.js";
-import { decide as consentDecide, refusalWords } from "../shared/protocol/consent.js";
+import { decide as consentDecide, refusalWords, refusalFix } from "../shared/protocol/consent.js";
 import { worlds, type World, type Client, authorityNow } from "./world.ts";
 import { stateSampleError } from "../shared/presencewire.js";
 import { screenshots } from "./screenshots.ts";
@@ -25,16 +25,19 @@ const dragOf = (a: Client, b: Client, now: number) => { const d = b.gen != null 
   return d && d.by === a.gen && now - d.at <= DRAG_SILENCE_MS ? d : null; };
 const dragEnd = (a: Client, b: Client) => { if (b.gen != null) a.drags?.delete(b.gen); if (a.gen != null) b.drags?.delete(a.gen); };
 
+/** A consent refusal as the relay says it (an `error`): the uniform sentence and the general rule; `refused` lets a browser
+ *  say the rule with its own key (client/lib/net.js). */
+const consentError = (to: string, cls: string) => JSON.stringify({ type: "error", error: `${refusalWords(to, cls)}. ${refusalFix(cls)}`, refused: { code: "consent", class: cls, reason: refusalWords(to, cls) } });
 /** Body consent at the server (PROTOCOL §5): a presence act on someone else's body is checked against THEIR consent
  *  table (shared/protocol/consent.js) and the world's range BEFORE it's forwarded; the target's client still has the
- *  last word. Returns the refusal, or null to forward. */
+ *  last word. Returns the refusal (an `error` message, to send), or null to forward. */
 function bodyRefusal(c: Client, tc: Client, cls: "shove" | "pose" | "displace"): string | null {
   if (c.actorId && c.actorId === tc.actorId) return null;
   const live = c.world?.log?.live;
-  if (!live || !c.actorId || !tc.actorId) return `${tc.id}'s body isn't taking ${cls} right now`;
-  const far = rangeRefusal(c, c.lastPose?.p, tc); if (far) return far;
+  if (!live || !c.actorId || !tc.actorId) return JSON.stringify({ type: "error", error: `${tc.id}'s body isn't taking ${cls} right now` });
+  const far = rangeRefusal(c, c.lastPose?.p, tc); if (far) return JSON.stringify({ type: "error", error: far });
   const d = consentDecide(live.presence, c.actorId, tc.actorId, cls, liveBodyDefault(live));
-  if (d.mode === "deny") { c.world.log?.noteRefused(c.actorId, tc.actorId, cls); return refusalWords(tc.id, cls); }
+  if (d.mode === "deny") { c.world.log?.noteRefused(c.actorId, tc.actorId, cls); return consentError(tc.id, cls); }
   return null;
 }
 function presenceTarget(w: World, actor: unknown, name: string, embodied = true): { tc: Client | null; byActor: boolean; actor: string | null } {
@@ -138,7 +141,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       if (lean.length === 3 && lean.every(Number.isFinite)) rag = { lean };
     }
     const why = (rag ? bodyRefusal(c, tc, "shove") : null) ?? (msg.pose || msg.anim ? bodyRefusal(c, tc, "pose") : null);
-    if (why) { ws.send(JSON.stringify({ type: "error", error: why })); return; }
+    if (why) { ws.send(why); return; }
     tc.ws.send(JSON.stringify({ type: "puppet", by: c.id, ...(c.actorId ? { byActor: c.actorId } : {}), pose: msg.pose ?? null, merge: msg.merge === true,
       anim: msg.anim ? { ...msg.anim, replace: msg.anim.replace !== false } : null, ragdoll: rag }));
   },
@@ -167,7 +170,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (process.env.BD_DEBUG) console.log(`[bd] ${c.id} -> ${to} (${msg.grab ? "grab" : msg.end ? "end" : "sample"}) ${tc ? "relayed" : `NO TARGET among [${[...c.world.clients].map((o) => o.id).join(",")}]`}`);
     if (!tc) return;
     const addressed = { type: "bodydrag", by: c.id, ...(c.actorId ? { byActor: c.actorId } : {}) };
-    if (msg.grab != null) { const why = bodyRefusal(c, tc, "displace"); if (why) { ws.send(JSON.stringify({ type: "error", error: why })); return; }
+    if (msg.grab != null) { const why = bodyRefusal(c, tc, "displace"); if (why) { ws.send(why); return; }
       if (tc.actorId && tc.actorId !== c.actorId && tc.gen != null && c.gen != null) {
         const m = (c.drags ??= new Map()); for (const [g, d] of m) if (now - d.at > DRAG_SILENCE_MS) m.delete(g);
         m.set(tc.gen, { by: c.gen, at: now }); } }
@@ -188,7 +191,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
         ws.send(JSON.stringify({ type: "bodydrag", by: tc.id, byActor: tc.actorId, ...why })); return; }
       const d = far || reply ? null : consentDecide(live.presence, c.actorId, tc.actorId, "displace", liveBodyDefault(live));
       if (far || d?.mode === "deny") {
-        if (nail) ws.send(JSON.stringify({ type: "error", error: far ?? refusalWords(tc.id, "displace") }));
+        if (nail) ws.send(far ? JSON.stringify({ type: "error", error: far }) : consentError(tc.id, "displace"));
         endAlone(); return;
       }
       if (mine && msg.end == null && msg.pose != null) mine.at = now;

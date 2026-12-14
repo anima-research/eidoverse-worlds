@@ -503,6 +503,7 @@ export class AgentSenses {
         description: describeSky(this.skyState, now),
       };
     } else delete this.a.worldInfo.sky;
+    if (this.a.briefing?.motd) L.push(`On arrival: ${this.a.briefing.motd}`);
     L.push(...briefingLines(this.a.briefing));
     if (Object.keys(this.a.worldInfo).length) L.push(`World: ${JSON.stringify(this.a.worldInfo)}`);
 

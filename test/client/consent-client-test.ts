@@ -146,11 +146,11 @@ const run = async (reply: (n: number) => any, want = T({ move: false })) => {
 // my lists and gates allowed) is APPLIED to my body: it becomes the puppet message localbody.js applies.
 // Mutation (must go red): in bodyact.js bodyActAsPuppet return null for every kind.
 {
-  const { bodyActAsPuppet, refusedNotice } = await import('../../client/lib/player/bodyact.js');
-  check('a refused act is said to me in plain words: who, and which of my switches turned it away', refusedNotice?.({ type: 'body-refused', from: 'u-wren', gate: 'move', class: 'shove' }, () => 'Wren') === 'Wren tried to move you — your “Allow being moved” switch is off'
-    && refusedNotice({ type: 'body-refused', from: 'u-wren', gate: 'touch', class: 'pose' }, () => 'Wren') === 'Wren tried to touch you — your “Allow being posed and touched” switch is off'
-    && refusedNotice({ type: 'body-refused', from: 'u-wren', gate: null, class: 'pose' }, () => 'Wren') === 'Wren tried to touch you — they are on your Never allow list', String(refusedNotice?.({ type: 'body-refused', from: 'u-wren', gate: 'move', class: 'shove' }, () => 'Wren')));
-  check('…and anything else says nothing', refusedNotice?.({ type: 'body', from: 'u-wren' }, () => 'Wren') === null && refusedNotice?.(null, () => 'x') === null);
+  const { bodyActAsPuppet, reachRefusedWords } = await import('../../client/lib/player/bodyact.js');
+  // (12-13) a browser's own refused reach was never said to it: now it is, by name, with the rule and this browser's key
+  const said = reachRefusedWords?.({ type: 'reach-refused', to: 'u-wren', class: 'touch', code: 'consent', why: "u-wren isn't taking touch right now", fix: 'x' }, () => 'Wren', 'Ctrl K');
+  check('my refused reach is said to me: by name, then the rule with my own key (never their state)',
+    said === "your hand toward Wren wasn't shown to anyone: Wren isn't taking touch right now. Touch is opt-in here. Opt in with Settings ▸ Body, or search 'touch' (Ctrl K).", String(said));
   const q = [0, 0, 0.38, 0.92];
   const pose = bodyActAsPuppet({ type: 'body', from: 'u-wren', kind: 'pose', cls: 'pose', consent: 'allowed', spec: { head: q } });
   check('a delivered pose (spec: bones) is a replacing puppet pose', JSON.stringify(pose) === JSON.stringify({ pose: { head: q }, merge: false }), JSON.stringify(pose));

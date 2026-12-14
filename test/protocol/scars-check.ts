@@ -174,8 +174,8 @@ const cases: Case[] = [
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [0.5, 0, 0] }); s.call("bob", "consent", { move: false });
       const n0 = s.entries().length; const g = s.call("vic", "grab", { id: "body:bob" }); const d = s.call("vic", "body", { to: "bob", kind: "drag" });
       const mine = s.call("bob", "consent", {}).attempts ?? [], theirs = s.call("vic", "consent", {}).attempts ?? [];
-      return { g: show(g), same: JSON.stringify(g.refused) === JSON.stringify(d.refused), why: mine.map((a: any) => a.why ?? null), theirs: theirs.length, wrote: s.entries().length - n0 }; },
-    good: (o) => /^refused consent/.test(o.g) && o.same && o.why.length === 2 && o.why.every((w: any) => typeof w === "string" && w.length > 0) && o.theirs === 0 && o.wrote === 0 },
+      return { g: show(g), same: JSON.stringify(g.refused) === JSON.stringify(d.refused), why: mine.map((a: any) => a.why ?? null), n: mine[0]?.n, theirs: theirs.length, wrote: s.entries().length - n0 }; },
+    good: (o) => /^refused consent/.test(o.g) && o.same && o.why.length === 1 && o.n === 2 && o.why.every((w: any) => typeof w === "string" && w.length > 0) && o.theirs === 0 && o.wrote === 0 },
   // ---------------- K: look ----------------
   { id: "K1", what: "look: vic sees his own consent gates, and nobody else's (bob's closed gates stay bob's)", run(s) { cast(s);
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [1, 0, 0] }); s.call("bob", "consent", { move: false, touch: false }); s.call("vic", "consent", { touch: true });

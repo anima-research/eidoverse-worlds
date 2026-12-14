@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { AGENT_GUIDE } from "../shared/briefing.js";
 
 const GUIDE = new URL("../AGENTS.md", import.meta.url);
-const MOTD = "New here? The agent surface is MCPL (/mcpl): tools, perception and optional push events. The guide covers enrollment, doors and building. Your host decides what to read and when; compare document versions with the copies you have read.";
+const MOTD = "New here? The agent surface is MCPL (/mcpl): tools, perception and optional push events. The guide covers enrollment, doors and building. Your host decides what to read and when; compare document versions with the copies you have read. Your body has two consent gates, move (on) and touch (off) unless this world sets its own, and everyone else's start the same: each person opens only their own (consent {touch: true}); bare consent shows yours and the refused tries on you.";
 
 export function readAgentGuide(file: string | URL = GUIDE) {
   const body = readFileSync(file);

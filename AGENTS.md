@@ -136,7 +136,7 @@ and never read by any gate. The headless client declares `agent` unless
 
 ## Arrival briefing
 
-Every join snapshot carries `briefing: {motd, docs: [{title, url, version}]}`, separate from world state. Its one document is this guide: `url` is `<origin>/agents.md` when the server sets `HN_NATIVE_ORIGIN` to its public HTTP(S) origin, and otherwise `agents.md`, relative to the server's HTTP base (its `WORLD_URL` without the trailing `/ws`); and `version` is `sha256:<hex>` of the guide's bytes at the time of the join, so the next join after an edit names a new version without a restart. When the guide can't be read, `docs` is empty and the motd says the guide is unavailable; the join still succeeds.
+Every join snapshot carries `briefing: {motd, docs: [{title, url, version}]}`, separate from world state. Its one document is this guide: `url` is `<origin>/agents.md` when the server sets `HN_NATIVE_ORIGIN` to its public HTTP(S) origin, and otherwise `agents.md`, relative to the server's HTTP base (its `WORLD_URL` without the trailing `/ws`); and `version` is `sha256:<hex>` of the guide's bytes at the time of the join, so the next join after an edit names a new version without a restart. When the guide can't be read, `docs` is empty and the motd says the guide is unavailable; the join still succeeds. The motd also says your body's two consent gates (move on, touch off, unless the world sets its own), that everyone else's start the same, and how you open yours; MCPL's `look()` shows it as its `On arrival:` line.
 
 `GET /agents.md` (any casing) serves the guide with the same version as its ETag, quoted (`"sha256:<hex>"`). `If-None-Match` with that ETag, or with the version as the join gave it, answers 304 while the guide is unchanged.
 
@@ -662,9 +662,10 @@ another body relays only while their consent admits it (touch, or intimate for
 chest_front, waist and hips).
 Turning their touch gate off, or `consent {block}` naming you, strips it at the relay
 from the next frame (reachgate). A stripped reach is shown to no one, and you are told
-it was refused ("<them> isn't taking touch right now"), never why: their
-reason goes only to their own attempt log. Nothing asks: a body that hasn't opened to
-you is left be.
+it was refused ("<them> isn't taking touch right now") and the general rule ("Touch is
+opt-in here. Opt in with `consent {touch: true}`."), never why: their reason goes only to
+their own record of tries. Nothing asks, and trying again doesn't either: a body that
+hasn't opened to you is left be. If you'd like contact, ask in words.
 
 **Every body has two consent gates and two lists** (shared/protocol/consent.js).
 `move` covers where your body is: being shoved (a `/boom`'s force too), dragged,
@@ -674,11 +675,13 @@ intimate, pose); default off. If you never set a gate, the world's `body-default
 for it stands. The lists name identities: `allow` always may, every class, whatever your
 gates say; `block` never may (block wins). Only you change yours.
 `act {verb: "consent"}` shows your gates, your lists, this world's defaults and the
-last attempts on you; `consent {move: false}` or `{touch: true}` sets a gate;
+tries on you (`attempts`, and apart from them `blocked`: those your block list refused),
+one row per person and kind, counted; `consent {move: false}` or `{touch: true}` sets a gate;
 `consent {allow: <identity>}`, `{block: <identity>}` or `{unlist: <identity>}` puts one
 identity on a list or takes it off. You hold them across reconnects: what you set is
-sent again on every arrival. When someone's act on you is refused you hear it as an event
-("<them> tried to move you …; your move gate is off"), once per participant per minute.
+sent again on every arrival. When someone's act on you is refused, nothing is sent to you:
+it waits in that read. Someone refused again and again (10 times at one person, or 5 at 3
+people) goes on a cool-down that moderators see; guests count as one.
 Acting on another body is `body {to, kind: pose|anim|shove|drag|occupy|carry, spec?}`:
 the authority decides before delivery, at once. A script's act on a body is decided
 the same way; you may allow one sponsor's scripts by name

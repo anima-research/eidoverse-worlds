@@ -198,14 +198,14 @@ export class WorldLog {
   reachAdmits(from: string, to: string, cls: string, extra: { point?: string | null; limb?: string; quiet?: boolean } = {}) {
     if (this.retired) return { ok: false, code: "reset", reason: "this world was reset", noted: false };
     const r = reachAdmits(this.live, from, to, cls, extra);
-    if (r.noted || r.told) this.forwardInbox();
+    if (r.noted) this.forwardInbox();
     return r;
   }
-  /** The relay refused a presence act on `to`'s body (server/messages.ts bodyRefusal): `to` is told, once per asker per
-   *  TRIED_NOTE_MS (authority.js noteRefused). Presence only. */
+  /** The relay refused a presence act on `to`'s body (server/messages.ts bodyRefusal): recorded for `to` to read and counted
+   *  toward the cool-down, never said to them (authority.js noteRefused). Presence only. */
   noteRefused(from: string, to: string, cls: string) {
     if (this.retired) return false;
-    const said = noteRefused(this.live, from, to, cls); if (said) this.forwardInbox(); return said;
+    return noteRefused(this.live, from, to, cls);
   }
   /** …and after the packet: which bodies a relayed limb of `from`'s rests on. A yes whose hand is no longer on its body ends
    *  (authority.js reachLetGo). Presence only. */

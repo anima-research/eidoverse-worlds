@@ -55,6 +55,9 @@ export const registerXRPanel = (p) => { xrPanels.set(p.id, p); calls.push(['regi
 export const net = { joined: false };   // `avatars` arrives on the join snapshot (net.js) — the suite sets it when it simulates one
 export const sendJoin = rec('sendJoin');
 export const requestHistory = async () => ({ entries: [], hasMore: false });
+export const sendRequest = async () => ({ ok: false });   // consentpanel reads the refused tries on open
+export const presentName = () => null;
+export const guests = new Set();
 
 // ---- catalog.js
 let onSwitch = null;

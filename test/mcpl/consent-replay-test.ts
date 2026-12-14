@@ -32,11 +32,11 @@ const H = (o: Partial<Held> = {}): Held => ({ move: null, touch: null, allow: []
 { const t = agent(H({ move: false })); t.ag.noteConsent({ move: false });
   const p = t.ag.replayConsent(); const tt = t as any; await new Promise((r) => setTimeout(r, 5)); await tt.ag.request("consent", { move: true });
   await p; ok(t.held().move === true, "R4 a gate set while the replay's read is out stands: the old one isn't sent after it", { held: t.held(), sent: t.sent }); }
-// R7 (parity with main): a refused act on the agent's body is said to it as an act event, naming who and the gate
-{ const ag = new WorldAgent({ url: noWorldUrl(), name: "told" }) as any; const ev: any[] = []; ag.onEvent = (e: any) => ev.push(e); ag.actorIds.set("Wren", "u-wren");
-  ag.bodyInbox([{ type: "body-refused", from: "u-wren", gate: "move", class: "shove" }, { type: "body-refused", from: "u-kit", gate: null, class: "pose" }]);
-  ok(ev.length === 2 && ev[0].kind === "act" && ev[0].who === "Wren" && /^tried to move you/.test(ev[0].text) && /move gate is off/.test(ev[0].text) && /block list/.test(ev[1].text) && ag.inbox.length === 2,
-    "R7 a refused act on the agent's body is an event in its inbox: who tried (by name), and its move gate (or its block list) turned it away", ev); }
+// R7 (12-13): a refusal of the agent's own reach names the person, never their actor id (the relay's words carry the id)
+{ const ag = new WorldAgent({ url: noWorldUrl(), name: "told" }) as any; ag.actorIds.set("Wren", "u-wren");
+  ag.bodyInbox([{ type: "reach-refused", to: "u-wren", class: "touch", code: "consent", why: "u-wren isn't taking touch right now", fix: "Touch is opt-in here." }]);
+  const line = ag.inbox.map((m: any) => m.text).join();
+  ok(/Wren isn't taking touch right now\. Touch is opt-in here\./.test(line) && !/u-wren/.test(line), "R7 a refused reach reads 'Wren isn't taking touch …', not her actor id", line); }
 // R8: every body-inbox row reads `* <name> <rest>` (look, net-server): the actor's name once (its id only when no
 // name is known; this row supplies one)
 { const ag = new WorldAgent({ url: noWorldUrl(), name: "told" }) as any; ag.actorIds.set("Mira", "u-mira");

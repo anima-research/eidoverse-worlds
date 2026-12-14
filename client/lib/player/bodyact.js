@@ -1,9 +1,9 @@
-/** A refused act on my body (`{type: "body-refused", from, class, gate}`: said once per asker per cooldown by the authority)
- *  as one sentence, or null for any other message. `nameOf` turns the asker's identity into a name here. */
-export function refusedNotice(m, nameOf) {
-  if (!m || m.type !== 'body-refused') return null;
-  const who = nameOf(m.from) ?? 'someone', what = m.class === 'shove' || m.class === 'displace' ? 'move' : 'touch';
-  return `${who} tried to ${what} you — ${m.gate === 'move' ? 'your “Allow being moved” switch is off' : m.gate === 'touch' ? 'your “Allow being posed and touched” switch is off' : 'they are on your Never allow list'}`;
+import { refusalFix } from '../../../shared/protocol/consent.js';
+/** My reach the relay refused (`{type: "reach-refused", to, class, why, fix, code}`, once per pair per REACH_NOTE_MS) as one
+ *  sentence: the uniform words, then the rule with my own lantern key (`chord`), never the target's state. */
+export function reachRefusedWords(m, nameOf, chord) {
+  const who = nameOf(m.to) ?? m.to ?? 'someone', why = String(m.why ?? '').split(String(m.to)).join(who);
+  return `your hand toward ${who} wasn't shown to anyone: ${why}. ${m.code === 'consent' ? refusalFix(m.class, chord) : m.fix ?? ''}`.trim();
 }
 /** An act the authority let reach my body (`{type: "body", kind, spec}`: the body verb, which my lists and gates
  *  allowed) as the puppet message localbody.js already applies, or null when there is nothing to apply here.
