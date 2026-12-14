@@ -108,7 +108,7 @@ export const SHAPES = ['point', 'sphere', 'sphere-surface', 'box', 'ring'];
 const DOC_FIELDS = ['kind', 'v', 'name', 'reads', 'emitters', 'params'];
 const PARAM_FIELDS = ['type', 'default', 'min', 'max', 'values', 'help', 'to'];
 const BINDING_FIELDS = ['path', 'op', 'times', 'map', 'round'];
-const BINDING_PATH = /^emitters\.(\*|[0-3])\.[a-z]+\.[a-zA-Z]+$/;
+const BINDING_PATH = /^emitters\.(\*|0|[1-9]\d*)\.[a-z]+\.[a-zA-Z]+$/;   // the index is checked against the effect's emitters (≤ EFFECT_LIMITS.emitters)
 export const RESERVED_EMITTER = Object.freeze({
   space: 'local | world: a world-space emitter, whose particles stay where they were born (smoke trailing a carried torch)',
 });
@@ -125,7 +125,13 @@ export const ANGLE_FIELDS = Object.freeze(['velocity.spread', 'shape.cone', 'rot
 export const angleParam = (p) => p?.type === 'number' && Array.isArray(p.to) && p.to.length > 0
   && p.to.every((b) => b.times === undefined && b.map === undefined && ANGLE_FIELDS.includes(String(b.path).split('.').slice(2).join('.')));
 
-function checkEmitter(e, at) {
+/**
+ * Why an emitter isn't one this protocol runs, or null. `fix` is a reader's (readableEffect): a number past one of this
+ * build's bounds is CLAMPED to it and noted on `fix` instead of refused, so a document a newer authority stored with
+ * raised limits still draws here, held to what this build can afford. Anything else still refuses. The door (upload)
+ * passes no `fix`: there, every bound is a refusal.
+ */
+function checkEmitter(e, at, fix = null) {
   if (!isObj(e)) return `${at} is an emitter: an object of modules (${MODULES.join(', ')})`;
   for (const k of Object.keys(e)) if (RESERVED_EMITTER[k]) return reservedWhy(`${at}.${k}`, RESERVED_EMITTER[k]);
   for (const k of Object.keys(e)) if (!MODULES.includes(k)) return `${at}: '${k}' isn't a module (${MODULES.join(', ')})`;
@@ -136,74 +142,98 @@ function checkEmitter(e, at) {
     for (const [k, ns] of Object.entries(NESTED[m] ?? {})) { const o = e[m][k];
       if (o !== undefined && (!isObj(o) || Object.keys(o).some((x) => !ns.includes(x)))) return `${at}.${m}.${k} is {${ns.join(', ')}}`; }
   }
+  // the bounds, each on its holder's field (o[k]), so a reader's clamp can write the held value back (never in place:
+  // a reader's copy shares its arrays with the stored document)
+  const held = (where, from, to) => { fix.push(`${at}.${where} (${JSON.stringify(from)} → ${JSON.stringify(to)})`); return null; };
+  const clampTo = (lo, hi) => (v) => Math.min(hi, Math.max(lo, v));
+  const between = (o, k, [lo, hi], where, whole = false) => { const x = o?.[k];
+    const why = `${at}.${where} is ${whole ? 'a whole number' : 'a number'} ${lo}..${hi}`;
+    if (x === undefined || (isNum(x) && (!whole || Number.isInteger(x)) && x >= lo && x <= hi)) return null;
+    if (!fix || !isNum(x) || (whole && !Number.isInteger(x))) return why;
+    o[k] = clampTo(lo, hi)(x); return held(where, x, o[k]); };
+  const rangeIn = (o, k, lo, hi, where) => { const x = o?.[k];
+    if (x === undefined || (isRange(x) && range(x).every((v) => v >= lo && v <= hi))) return null;
+    if (!fix || !isRange(x)) return `${at}.${where} is a number or [min, max], each ${lo}..${hi}`;
+    o[k] = isNum(x) ? clampTo(lo, hi)(x) : x.map(clampTo(lo, hi)); return held(where, x, o[k]); };
+  const vecIn = (o, k, lim, where) => { const x = o?.[k];
+    if (x === undefined || (isVec(x) && x.every((v) => Math.abs(v) <= lim))) return null;
+    if (!fix || !isVec(x)) return `${at}.${where} is [x, y, z], each within ±${lim}`;
+    o[k] = x.map(clampTo(-lim, lim)); return held(where, x, o[k]); };
+  /** A list of at most `max`: a reader keeps the first max (a curve keeps its last point too, so it still ends where it did). */
+  const listOf = (o, k, max, ends = false) => { const x = o?.[k];
+    if (!fix || !Array.isArray(x) || x.length <= max) return;
+    o[k] = ends ? [...x.slice(0, max - 1), x[x.length - 1]] : x.slice(0, max); held(`${k} (${x.length} entries)`, x.length, max); };
   if (e.sub !== undefined) {
+    listOf(e, 'sub', L.subs);
     if (!Array.isArray(e.sub) || e.sub.length < 1 || e.sub.length > L.subs) return `${at}.sub is a list of 1..${L.subs} sub-emitters [{emitter, on?, amount?}]`;
     for (const [j, s] of e.sub.entries()) { const w = `${at}.sub[${j}]`;
       if (!isObj(s) || Object.keys(s).some((k) => !SUB_FIELDS.includes(k))) return `${w} is {${SUB_FIELDS.join(', ')}}`;
       if (!(Number.isInteger(s.emitter) && s.emitter >= 0 && s.emitter < L.emitters)) return `${w}.emitter is the index of another emitter of this effect (0..${L.emitters - 1})`;
       if (s.on !== undefined && !SUB_ON.includes(s.on)) return `${w}.on is ${SUB_ON.join(' | ')}`;
-      if (s.amount !== undefined && !(Number.isInteger(s.amount) && s.amount >= 1 && s.amount <= L.subAmount)) return `${w}.amount is a whole number 1..${L.subAmount}`;
+      const x = between(s, 'amount', [1, L.subAmount], `sub[${j}].amount`, true); if (x) return x;
       if ((s.on ?? 'collision') === 'collision' && !e.collision) return `${w}: on collision needs this emitter's collision (without it, it never fires)`; } }
-  const between = (x, [lo, hi], where) => (x === undefined || (isNum(x) && x >= lo && x <= hi) ? null : `${at}.${where} is a number ${lo}..${hi}`);
-  const rangeIn = (x, lo, hi, where) => (x === undefined || (isRange(x) && range(x).every((v) => v >= lo && v <= hi)) ? null : `${at}.${where} is a number or [min, max], each ${lo}..${hi}`);
-  const vecIn = (x, lim, where) => (x === undefined || (isVec(x) && x.every((v) => Math.abs(v) <= lim)) ? null : `${at}.${where} is [x, y, z], each within ±${lim}`);
   const S = e.spawn;
   if (!isObj(S)) return `${at}.spawn is required: {amount, lifetime, …}`;
-  if (!(Number.isInteger(S.amount) && S.amount >= 1 && S.amount <= L.amount)) return `${at}.spawn.amount is a whole number 1..${L.amount}`;
-  const w = between(S.lifetime ?? 1, L.lifetime, 'spawn.lifetime') ?? between(S.lifetimeRandom, [0, 1], 'spawn.lifetimeRandom') ?? between(S.explosiveness, [0, 1], 'spawn.explosiveness')
-    ?? between(S.randomness, [0, 1], 'spawn.randomness') ?? between(S.preprocess, L.preprocess, 'spawn.preprocess') ?? between(S.speedScale, L.speedScale, 'spawn.speedScale') ?? between(S.ratio, [0, 1], 'spawn.ratio')
+  if (!(Number.isInteger(S.amount) && S.amount >= 1)) return `${at}.spawn.amount is a whole number 1..${L.amount}`;
+  const w = between(S, 'amount', [1, L.amount], 'spawn.amount', true) ?? between(S, 'lifetime', L.lifetime, 'spawn.lifetime') ?? between(S, 'lifetimeRandom', [0, 1], 'spawn.lifetimeRandom')
+    ?? between(S, 'explosiveness', [0, 1], 'spawn.explosiveness') ?? between(S, 'randomness', [0, 1], 'spawn.randomness') ?? between(S, 'preprocess', L.preprocess, 'spawn.preprocess')
+    ?? between(S, 'speedScale', L.speedScale, 'spawn.speedScale') ?? between(S, 'ratio', [0, 1], 'spawn.ratio')
     ?? (S.oneShot === undefined || typeof S.oneShot === 'boolean' ? null : `${at}.spawn.oneShot is true or false`);
   if (w) return w;
   if (e.shape) { const s = e.shape;
     if (s.type !== undefined && !SHAPES.includes(s.type)) return `${at}.shape.type is one of ${SHAPES.join(' | ')}`;
-    const x = vecIn(s.extents, L.extent, 'shape.extents') ?? between(s.radius, [0, L.extent], 'shape.radius') ?? between(s.inner, [0, L.extent], 'shape.inner') ?? between(s.height, [0, L.extent], 'shape.height')
-      ?? between(s.cone, [0, Math.PI / 2], 'shape.cone') ?? vecIn(s.axis, 1e3, 'shape.axis');
-    if (x) return x;
-    if (s.extents && s.extents.some((v) => v < 0)) return `${at}.shape.extents are ≥ 0`; }
+    if (isVec(s.extents) && s.extents.some((v) => v < 0)) return `${at}.shape.extents are ≥ 0`;
+    const x = vecIn(s, 'extents', L.extent, 'shape.extents') ?? between(s, 'radius', [0, L.extent], 'shape.radius') ?? between(s, 'inner', [0, L.extent], 'shape.inner') ?? between(s, 'height', [0, L.extent], 'shape.height')
+      ?? between(s, 'cone', [0, Math.PI / 2], 'shape.cone') ?? vecIn(s, 'axis', 1e3, 'shape.axis');
+    if (x) return x; }
   if (e.velocity) { const v = e.velocity;
     const box = v.min !== undefined || v.max !== undefined;
     if (box && (v.direction !== undefined || v.spread !== undefined || v.flatness !== undefined || v.speed !== undefined)) return `${at}.velocity is a cone {direction, spread, flatness, speed} or a box {min, max}, not both`;
-    if (box) { const x = vecIn(v.min, L.speed, 'velocity.min') ?? vecIn(v.max, L.speed, 'velocity.max'); if (x) return x;
-      if (!isVec(v.min) || !isVec(v.max) || v.min.some((m, i) => m > v.max[i])) return `${at}.velocity's box needs min and max, min ≤ max on each axis`; }
-    else { const x = vecIn(v.direction, 1e3, 'velocity.direction') ?? between(v.spread, [0, Math.PI], 'velocity.spread') ?? between(v.flatness, [0, 1], 'velocity.flatness') ?? rangeIn(v.speed, 0, L.speed, 'velocity.speed'); if (x) return x; }
-    const x = between(v.inherit, [-L.inherit, L.inherit], 'velocity.inherit'); if (x) return x; }
+    if (box) { if (!isVec(v.min) || !isVec(v.max) || v.min.some((m, i) => m > v.max[i])) return `${at}.velocity's box needs min and max, min ≤ max on each axis`;
+      const x = vecIn(v, 'min', L.speed, 'velocity.min') ?? vecIn(v, 'max', L.speed, 'velocity.max'); if (x) return x; }
+    else { const x = vecIn(v, 'direction', 1e3, 'velocity.direction') ?? between(v, 'spread', [0, Math.PI], 'velocity.spread') ?? between(v, 'flatness', [0, 1], 'velocity.flatness') ?? rangeIn(v, 'speed', 0, L.speed, 'velocity.speed'); if (x) return x; }
+    const x = between(v, 'inherit', [-L.inherit, L.inherit], 'velocity.inherit'); if (x) return x; }
   if (e.collision) { const c = e.collision;
     if (c.mode !== undefined && !COLLISION_MODES.includes(c.mode)) return `${at}.collision.mode is ${COLLISION_MODES.join(' | ')}`;
-    const x = between(c.bounce, [0, 1], 'collision.bounce') ?? between(c.friction, [0, 1], 'collision.friction'); if (x) return x; }
+    const x = between(c, 'bounce', [0, 1], 'collision.bounce') ?? between(c, 'friction', [0, 1], 'collision.friction'); if (x) return x; }
   if (e.forces) { const f = e.forces;
-    const x = vecIn(f.gravity, L.accel, 'forces.gravity') ?? rangeIn(f.linear, -L.accel, L.accel, 'forces.linear') ?? rangeIn(f.radial, -L.accel, L.accel, 'forces.radial')
-      ?? rangeIn(f.tangential, -L.accel, L.accel, 'forces.tangential') ?? rangeIn(f.damping, 0, L.damping, 'forces.damping'); if (x) return x; }
-  if (e.rotation) { const x = rangeIn(e.rotation.angle, -L.angle, L.angle, 'rotation.angle') ?? rangeIn(e.rotation.velocity, -L.angularVelocity, L.angularVelocity, 'rotation.velocity'); if (x) return x; }
-  const curve = (c, where) => { if (c === undefined) return null;
+    const x = vecIn(f, 'gravity', L.accel, 'forces.gravity') ?? rangeIn(f, 'linear', -L.accel, L.accel, 'forces.linear') ?? rangeIn(f, 'radial', -L.accel, L.accel, 'forces.radial')
+      ?? rangeIn(f, 'tangential', -L.accel, L.accel, 'forces.tangential') ?? rangeIn(f, 'damping', 0, L.damping, 'forces.damping'); if (x) return x; }
+  if (e.rotation) { const x = rangeIn(e.rotation, 'angle', -L.angle, L.angle, 'rotation.angle') ?? rangeIn(e.rotation, 'velocity', -L.angularVelocity, L.angularVelocity, 'rotation.velocity'); if (x) return x; }
+  const [cLo, cHi] = L.curveValue;
+  const curve = (o, k, where) => { listOf(o, k, L.points, true); const c = o?.[k]; if (c === undefined) return null;
     if (!Array.isArray(c) || c.length < 1 || c.length > L.points) return `${at}.${where} is 1..${L.points} points [[t, value], …]`;
-    let last = -1; for (const p of c) { if (!Array.isArray(p) || p.length !== 2 || !isNum(p[0]) || !isNum(p[1]) || p[0] < 0 || p[0] > 1 || p[0] < last || p[1] < L.curveValue[0] || p[1] > L.curveValue[1])
-      return `${at}.${where}: each point is [t (0..1, ascending), value (${L.curveValue[0]}..${L.curveValue[1]})]`; last = p[0]; }
+    let last = -1; for (const p of c) { if (!Array.isArray(p) || p.length !== 2 || !isNum(p[0]) || !isNum(p[1]) || p[0] < 0 || p[0] > 1 || p[0] < last || (!fix && (p[1] < cLo || p[1] > cHi)))
+      return `${at}.${where}: each point is [t (0..1, ascending), value (${cLo}..${cHi})]`; last = p[0]; }
+    if (fix && c.some((p) => p[1] < cLo || p[1] > cHi)) { o[k] = c.map(([t, v]) => [t, clampTo(cLo, cHi)(v)]); held(where, 'values', `${cLo}..${cHi}`); }
     return null; };
-  const ramp = (g, where) => { if (g === undefined) return null;
+  const ramp = (o, k, where) => { listOf(o, k, L.points, true); const g = o?.[k]; if (g === undefined) return null;
     if (!Array.isArray(g) || g.length < 1 || g.length > L.points) return `${at}.${where} is 1..${L.points} stops [[t, 0xRRGGBB, alpha], …]`;
     let last = -1; for (const p of g) { if (!Array.isArray(p) || p.length < 2 || p.length > 3 || !isNum(p[0]) || p[0] < 0 || p[0] > 1 || p[0] < last || !Number.isInteger(p[1]) || p[1] < 0 || p[1] > 0xffffff || (p[2] !== undefined && !(isNum(p[2]) && p[2] >= 0 && p[2] <= 1)))
       return `${at}.${where}: each stop is [t (0..1, ascending), 0xRRGGBB, alpha? 0..1]`; last = p[0]; }
     return null; };
-  if (e.size) { const x = between(e.size.base, L.size, 'size.base') ?? rangeIn(e.size.random, L.random[0], L.random[1], 'size.random') ?? curve(e.size.curve, 'size.curve'); if (x) return x; }
+  if (e.size) { const x = between(e.size, 'base', L.size, 'size.base') ?? rangeIn(e.size, 'random', L.random[0], L.random[1], 'size.random') ?? curve(e.size, 'curve', 'size.curve'); if (x) return x; }
   if (e.color) { const c = e.color;
     if (c.base !== undefined && !(Number.isInteger(c.base) && c.base >= 0 && c.base <= 0xffffff)) return `${at}.color.base is 0xRRGGBB`;
-    const x = between(c.alpha, [0, 1], 'color.alpha') ?? ramp(c.ramp, 'color.ramp') ?? ramp(c.initial, 'color.initial') ?? rangeIn(c.hue, L.hue[0], L.hue[1], 'color.hue'); if (x) return x; }
+    const x = between(c, 'alpha', [0, 1], 'color.alpha') ?? ramp(c, 'ramp', 'color.ramp') ?? ramp(c, 'initial', 'color.initial') ?? rangeIn(c, 'hue', L.hue[0], L.hue[1], 'color.hue'); if (x) return x; }
   for (const [m, a, b] of [['drift', 'amount', 'rate'], ['flicker', 'amount', 'rate']]) if (e[m]) {
-    const x = between(e[m][a], m === 'drift' ? [0, L.drift] : [0, 1], `${m}.${a}`) ?? between(e[m][b], [0, L.rate], `${m}.${b}`);
+    const x = between(e[m], a, m === 'drift' ? [0, L.drift] : [0, 1], `${m}.${a}`) ?? between(e[m], b, [0, L.rate], `${m}.${b}`);
     if (x) return x; if (e[m][a] === undefined) return `${at}.${m} needs ${a}`; }
-  if (e.swirl) { const x = between(e.swirl.radius, [0, L.swirl], 'swirl.radius') ?? between(e.swirl.rate, [-L.rate, L.rate], 'swirl.rate'); if (x) return x; if (e.swirl.radius === undefined) return `${at}.swirl needs radius`; }
-  if (e.converge) { const x = between(e.converge.amount, [0, 1], 'converge.amount'); if (x) return x; if (e.converge.amount === undefined) return `${at}.converge needs amount`; }
+  if (e.swirl) { const x = between(e.swirl, 'radius', [0, L.swirl], 'swirl.radius') ?? between(e.swirl, 'rate', [-L.rate, L.rate], 'swirl.rate'); if (x) return x; if (e.swirl.radius === undefined) return `${at}.swirl needs radius`; }
+  if (e.converge) { const x = between(e.converge, 'amount', [0, 1], 'converge.amount'); if (x) return x; if (e.converge.amount === undefined) return `${at}.converge needs amount`; }
   if (e.render) { const r = e.render;
     if (r.texture !== undefined && !(typeof r.texture === 'string' && TEXTURE_RE.test(r.texture))) return `${at}.render.texture is a .png in ${TEXTURE_DIR}`;
     if (r.blend !== undefined && !BLENDS.includes(r.blend)) return `${at}.render.blend is ${BLENDS.join(' | ')}`;
     if (r.flipbook !== undefined) { const f = r.flipbook;
-      if (![f.h, f.v].every((x) => Number.isInteger(x) && x >= 1 && x <= L.frames)) return `${at}.render.flipbook.h and .v are whole numbers 1..${L.frames}`;
-      const x = rangeIn(f.speed, -L.animSpeed, L.animSpeed, 'render.flipbook.speed') ?? rangeIn(f.offset, 0, 1, 'render.flipbook.offset'); if (x) return x;
+      const x = between(f, 'h', [1, L.frames], 'render.flipbook.h', true) ?? between(f, 'v', [1, L.frames], 'render.flipbook.v', true);
+      if (x || f.h === undefined || f.v === undefined) return `${at}.render.flipbook.h and .v are whole numbers 1..${L.frames}`;
+      const y = rangeIn(f, 'speed', -L.animSpeed, L.animSpeed, 'render.flipbook.speed') ?? rangeIn(f, 'offset', 0, 1, 'render.flipbook.offset'); if (y) return y;
       if (f.loop !== undefined && typeof f.loop !== 'boolean') return `${at}.render.flipbook.loop is true or false`; }
     if (r.mode !== undefined && !RENDER_MODES.includes(r.mode)) return `${at}.render.mode is ${RENDER_MODES.join(' | ')}`;
     if (r.stretch !== undefined) { const t = r.stretch;
       if (r.mode !== 'stretched') return `${at}.render.stretch only applies with render.mode "stretched"`;
-      const x = between(t.length, [0, L.stretch], 'render.stretch.length') ?? between(t.velocity, [0, L.stretchVelocity], 'render.stretch.velocity') ?? between(t.max, [0, L.stretch], 'render.stretch.max'); if (x) return x; } }
+      const x = between(t, 'length', [0, L.stretch], 'render.stretch.length') ?? between(t, 'velocity', [0, L.stretchVelocity], 'render.stretch.velocity') ?? between(t, 'max', [0, L.stretch], 'render.stretch.max'); if (x) return x; } }
+  if (fix && typeof e.name === 'string' && e.name.length > L.text) e.name = e.name.slice(0, L.text);
   if (e.name !== undefined && !(typeof e.name === 'string' && e.name.length <= L.text)) return `${at}.name is a string ≤ ${L.text}`;
   return null;
 }
@@ -260,23 +290,38 @@ function subProblem(es) {
   return null;
 }
 
-export function effectProblem(doc) {
+export function effectProblem(doc, fix = null) {
   if (!isObj(doc)) return 'a particle effect is an object {kind: "particle-effect", v: 1, emitters: [...]}';
   let bytes = 0; try { bytes = JSON.stringify(doc).length; } catch { return 'a particle effect is plain JSON'; }
-  if (bytes > L.bytes) return `a particle effect is at most ${L.bytes} bytes of JSON (this one is ${bytes})`;
+  if (bytes > L.bytes && !fix) return `a particle effect is at most ${L.bytes} bytes of JSON (this one is ${bytes})`;   // a reader holds every number to its bounds instead
   for (const k of Object.keys(doc)) if (!DOC_FIELDS.includes(k)) return `'${k}' isn't a field of a particle effect (kind, v, name, reads, emitters, params)`;
   if (doc.kind !== EFFECT_KIND) return `kind must be "${EFFECT_KIND}"`;
   if (doc.v !== 1) return 'v must be 1 (the only version of the effect document)';
-  for (const k of ['name', 'reads']) if (doc[k] !== undefined && !(typeof doc[k] === 'string' && doc[k].length <= L.text && !/[\u0000-\u001f‪-‮⁦-⁩]/.test(doc[k]))) return `${k} is one line of text ≤ ${L.text}`;
+  for (const k of ['name', 'reads']) { if (fix && typeof doc[k] === 'string' && doc[k].length > L.text) doc[k] = doc[k].slice(0, L.text);
+    if (doc[k] !== undefined && !(typeof doc[k] === 'string' && doc[k].length <= L.text && !/[\u0000-\u001f‪-‮⁦-⁩]/.test(doc[k]))) return `${k} is one line of text ≤ ${L.text}`; }
+  if (fix && Array.isArray(doc.emitters) && doc.emitters.length > L.emitters) {   // a reader draws the first ones, and their links among themselves
+    fix.push(`emitters (${doc.emitters.length} → the first ${L.emitters})`); doc.emitters = doc.emitters.slice(0, L.emitters);
+    for (const [i, e] of doc.emitters.entries()) if (isObj(e) && Array.isArray(e.sub)) {
+      const kept = e.sub.filter((x) => !(isObj(x) && Number.isInteger(x.emitter) && x.emitter >= L.emitters));
+      if (kept.length < e.sub.length) fix.push(`emitters[${i}].sub (to an emitter left out)`);
+      if (kept.length) e.sub = kept; else delete e.sub; } }
   if (!Array.isArray(doc.emitters) || doc.emitters.length < 1 || doc.emitters.length > L.emitters) return `emitters is a list of 1..${L.emitters}`;
-  for (const [i, e] of doc.emitters.entries()) { const bad = checkEmitter(e, `emitters[${i}]`); if (bad) return bad; }
+  for (const [i, e] of doc.emitters.entries()) { const bad = checkEmitter(e, `emitters[${i}]`, fix); if (bad) return bad; }
   const ring = subProblem(doc.emitters); if (ring) return ring;
   const total = doc.emitters.reduce((s, e) => s + e.spawn.amount, 0);
-  if (total > L.totalAmount) return `the emitters' amounts add to ${total}; an effect holds at most ${L.totalAmount} particles`;
+  if (total > L.totalAmount && fix) { const k = L.totalAmount / total;   // a reader shares this build's total out in proportion
+    for (const e of doc.emitters) e.spawn.amount = Math.max(1, Math.floor(e.spawn.amount * k)); fix.push(`the emitters' amounts (${total} → at most ${L.totalAmount} in all)`); }
+  else if (total > L.totalAmount) return `the emitters' amounts add to ${total}; an effect holds at most ${L.totalAmount} particles`;
   if (doc.params !== undefined) {
+    if (fix && isObj(doc.params) && Object.keys(doc.params).length > L.params) { fix.push(`params (the first ${L.params})`); doc.params = Object.fromEntries(Object.entries(doc.params).slice(0, L.params)); }
     if (!isObj(doc.params) || Object.keys(doc.params).length > L.params) return `params is {<name>: param} (≤ ${L.params})`;
-    for (const [n, p] of Object.entries(doc.params)) { const bad = checkParam(n, p, 'params'); if (bad) return bad;
-      for (const b of p.to) { const [, idx] = b.path.split('.'); if (idx !== '*' && +idx >= doc.emitters.length) return `params.${n}.to: ${b.path} names an emitter the effect doesn't have`; } }
+    for (const [n, p] of Object.entries(doc.params)) {
+      const inEffect = (b) => { const [, idx] = String(b?.path).split('.'); return idx === '*' || +idx < doc.emitters.length; };
+      if (fix && isObj(p) && Array.isArray(p.to)) {   // a reader keeps a param's bindings to the emitters it draws; a param it can't read is left out
+        const to = p.to.slice(0, L.bindings).filter(inEffect); if (to.length < p.to.length) fix.push(`params.${n}.to (bindings past this client's)`); p.to = to; }
+      const bad = checkParam(n, p, 'params') ?? (p.to.every(inEffect) ? null : `params.${n}.to: ${p.to.find((b) => !inEffect(b)).path} names an emitter the effect doesn't have`);
+      if (bad && fix) { fix.push(`params.${n} (${bad})`); delete doc.params[n]; continue; }
+      if (bad) return bad; }
   }
   return null;
 }
@@ -305,8 +350,10 @@ const pick = (o, keys, at, skipped) => { const out = {}; for (const [k, x] of Ob
  * The document with every field, module, param field and binding this build doesn't know left out (their paths pushed
  * onto `skipped`), if what remains is an effect this protocol runs; else null. So a document a newer authority stored
  * still draws its known parts here. An enum VALUE it doesn't know drops what holds it (dropUnknownValues), the same way.
+ * A number past this build's limits (a newer authority may have raised them) is held to them, noted on `clamped`
+ * (effectProblem's reader mode): it draws as much of itself as this build affords, never nothing.
  */
-export function readableEffect(doc, skipped = []) {
+export function readableEffect(doc, skipped = [], clamped = []) {
   if (!isObj(doc)) return null;
   const out = pick(doc, DOC_FIELDS, '', skipped);
   if (Array.isArray(out.emitters)) out.emitters = out.emitters.map((e, i) => { if (!isObj(e)) return e;
@@ -323,7 +370,7 @@ export function readableEffect(doc, skipped = []) {
         if (!q.to.length) { skipped.push(`params.${n}`); continue; } }
       ps[n] = q; }
     out.params = ps; }
-  return effectProblem(out) ? null : out;
+  return effectProblem(out, clamped) ? null : out;
 }
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -552,8 +599,8 @@ export function resolveParticles(v, { entityId = '', lookup = () => null } = {})
     const stored = effectBlobName(inst.effect);
     return { ok: false, pending: !!stored, why: stored ? `effect ${inst.effect} isn't loaded (yet)` : `effect ${JSON.stringify(inst.effect ?? null)} isn't one this client knows (${ESSENTIAL_NAMES.join('/')}): it reads as an emitter but shows nothing` };
   }
-  const readable = !isEssential(inst.effect); const skipped = [];
-  const doc = readable ? readableEffect(raw, skipped) : raw;
+  const readable = !isEssential(inst.effect); const skipped = [], clamped = [];
+  const doc = readable ? readableEffect(raw, skipped, clamped) : raw;
   if (!doc) return { ok: false, why: `the effect: ${effectProblem(raw)}` };
   const notes = skipped.length ? [`this client skips what it doesn't know in the effect: ${skipped.slice(0, 8).join(', ')}${skipped.length > 8 ? ', …' : ''}`] : []; const params = {};
   for (const [k, x] of Object.entries(inst.params ?? {})) {
@@ -567,8 +614,9 @@ export function resolveParticles(v, { entityId = '', lookup = () => null } = {})
     params[k] = val;
   }
   const applied = applyParams(doc, params);
-  const bad = effectProblem(applied);
+  const bad = effectProblem(applied, clamped);   // a param's value inside its own bounds may still take a field past this build's
   if (bad && !isEssential(inst.effect)) return { ok: false, why: `the effect, with its params: ${bad}` };
+  if (clamped.length) { const c = [...new Set(clamped)]; notes.push(`clamped to this client's limits: ${c.slice(0, 8).join(', ')}${c.length > 8 ? ', …' : ''}`); }
   const at = isVec(inst.at) ? inst.at.map((x) => Math.max(-8, Math.min(8, x))) : [0, 0, 0];
   if (isVec(inst.at) && inst.at.some((x) => Math.abs(x) > 8)) notes.push('at is bounded to ±8 m — place a far emitter on its own thing');
   const seed = isNum(inst.seed) ? Math.floor(inst.seed) >>> 0 : hashSeed(`${entityId}:${essentialNameOf(inst.effect) ?? inst.effect ?? ''}`);

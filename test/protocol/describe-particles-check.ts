@@ -48,16 +48,17 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the cone's spread is in radians", "shared/particlesim.js", "const a1 = (rng() * 2 - 1) * V.spread, a2 = (rng() * 2 - 1) * (1 - V.flatness) * V.spread;", "const a1 = (rng() * 2 - 1) * V.spread * DEG, a2 = (rng() * 2 - 1) * (1 - V.flatness) * V.spread * DEG;", ["G5"]],
   ["a particle's angle is in radians", "shared/particlesim.js", "c0[i] = ang;", "c0[i] = ang * DEG;", ["P2"]],
   ["a ring's cone is in radians", "shared/particlesim.js", "Math.tan(Math.PI / 2 - SH.cone)", "Math.tan((90 - SH.cone) * DEG)", ["P2"]],
-  ["the validator holds spread to 0..π", "shared/particle_effects.js", "between(v.spread, [0, Math.PI], 'velocity.spread')", "between(v.spread, [0, 180], 'velocity.spread')", ["P1"]],
+  ["the validator holds spread to 0..π", "shared/particle_effects.js", "between(v, 'spread', [0, Math.PI], 'velocity.spread')", "between(v, 'spread', [0, 180], 'velocity.spread')", ["P1"]],
   ["fire's spin is written in radians", "shared/particle_effects.js", "rotation: { angle: [0, TAU4], velocity: [-P.rotate, P.rotate] }", "rotation: { angle: [0, 360], velocity: [r4(-P.rotate * 180 / Math.PI), r4(P.rotate * 180 / Math.PI)] }", ["P1"]],
   ["gravity is turned into the emitter's frame", "shared/particlesim.js", "const r = qRotate(qi, g, _R);", "const r = [g[0], g[1], g[2]];", ["P4"]],
   ["the sim takes the frame's gravity", "shared/particlesim.js", "gx = +v[0]; gy = +v[1]; gz = +v[2];", "", ["P4"]],
   ["the renderer hands the sim its world gravity", "client/lib/realize/particlefx.js", "sim.setGravity(localGravity(", "void (", ["P5"]],
-  ["the reader skips what it doesn't know", "shared/particle_effects.js", "  const doc = readable ? readableEffect(raw, skipped) : raw;", "  const doc = raw;", ["P6"]],
+  ["the reader skips what it doesn't know", "shared/particle_effects.js", "  const doc = readable ? readableEffect(raw, skipped, clamped) : raw;", "  const doc = raw;", ["P6"]],
   ["the client's fetch keeps a document it can partly read", "client/lib/realize/emitters.js", "readableEffect(r.effect)", "(effectProblem(r.effect) ? null : r.effect)", ["P6"]],
   ["the upload validator checks the whole document", "shared/protocol/authority/scripts.js", "const bad = effectProblem(a.effect);", "const bad = null;", ["P6", "P7", "X6"]],
   ["the document opens collision and sub", "shared/particle_effects.js", "'flicker', 'collision', 'sub', 'render', 'name'];", "'flicker', 'render', 'name'];", ["P11"]],
   ["a sub-emitter names another emitter", "shared/particle_effects.js", "if (t === i || t >= es.length) return", "if (false) return", ["P11"]],
+  ["the reader holds a document to its own limits, never refuses it", "shared/particle_effects.js", "  return effectProblem(out, clamped) ? null : out;", "  return effectProblem(out) ? null : out;", ["P14"]],
   ["the reader drops an unknown enum value's holder", "shared/particle_effects.js", "return dropUnknownValues(o, `emitters[${i}]`, skipped); });", "return o; });", ["P12", "P13"]],
   ["a target is driven as written", "shared/particle_effects.js", "const driven = new Set((Array.isArray(raw.emitters) ? raw.emitters : [])", "const driven = new Set((Array.isArray(applied.emitters) ? applied.emitters : [])", ["P13"]],
   ["a sub with no collision is refused", "shared/particle_effects.js", "if ((s.on ?? 'collision') === 'collision' && !e.collision) return", "if (false) return", ["P11"]],
@@ -81,14 +82,14 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a hit is found along the step, not at its end", "shared/particlesim.js", "t = (A[1] - ha) / ((A[1] - ha) - (W[1] - hb));", "t = 1;", ["G10"]],
   ["under a heightfield is inside it", "shared/particlesim.js", "let t = 0;   // began under it", "let t = 2;   // began under it", ["G10"]],
   ["colliders are in the world", "shared/particlesim.js", "L[7] * z + T[1];", "L[7] * z;", ["G10"]],
-  ["hide ends a particle at its hit", "shared/particlesim.js", "if (COL.mode === 'hide') { active[i] = 0; subEmit(i, lx, ly, lz); return; }", "if (false) { active[i] = 0; subEmit(i, lx, ly, lz); return; }", ["G10"]],
+  ["hide ends a particle at its hit", "shared/particlesim.js", "if (COL.mode === 'hide') { active[i] = 0;", "if (false) { active[i] = 0;", ["G10"]],
   ["rigid bounces (Godot's response)", "shared/particlesim.js", "v[k] = (v[k] - N[k] * vn) * f - N[k] * vn * bounce;", "v[k] = (v[k] - N[k] * vn) * f;", ["G10"]],
   ["an impact is an arrival, not a resting contact", "shared/particlesim.js", "const arrived = rest[i] !== bi;", "const arrived = true;", ["G13"]],
   ["a hit fires the sub-emitter", "shared/particlesim.js", "subTargets[k]?.emit(s.amount, { at: subAt, emitterVelocity: subVel });", "void 0;", ["G11"]],
   ["a stretch is as long as the speed the camera sees", "shared/particlesim.js", "out[1] = Math.min(st.max, st.length + st.velocity * s);", "out[1] = Math.min(st.max, st.length + st.velocity * Math.hypot(vx, vy, vz));", ["G12"]],
   ["the older bag is refused in a write", "shared/particle_effects.js", "  if (legacy.length) return `${legacy.join", "  if (false) return `${legacy.join", ["X2"]],
   ["params are the effect's declared ones", "shared/particle_effects.js", "if (!Object.hasOwn(decl, k)) return `params.${k}:", "if (false) return `params.${k}:", ["X4"]],
-  ["a document's amount is bounded", "shared/particle_effects.js", "S.amount >= 1 && S.amount <= L.amount)", "S.amount >= 1)", ["X6"]],
+  ["a document's amount is bounded", "shared/particle_effects.js", "between(S, 'amount', [1, L.amount], 'spawn.amount', true)", "null", ["X6"]],
   ["a document's total is bounded", "shared/particle_effects.js", "if (total > L.totalAmount) return", "if (false) return", ["X6"]],
   ["the authority checks particles at all", "shared/protocol/authority/gate.js", "if (!CTX.forking) for (const op of norm) if (op.op === \"set\") particlesCheck(w, op);", "", ["X3", "X4"]],   /* X2 and X8 have a second gate (checks.js) since the shape audit */
   ["the translator modernizes particles", "tools/import-v1/translate-v1.js", "const p = particlesOf(v, `${id}:${v?.preset ?? \"\"}`); c.particles = p.value;", "const p = particlesOf(v, `${id}:${v?.preset ?? \"\"}`); c.particles = v;", ["X10"]],
@@ -451,6 +452,16 @@ const cases: Case[] = [
       for (const m of sims) m.setEmitting(true); for (let t = 0; t < 1; t += 1 / 60) for (const m of sims) m.step(1 / 60);
       return { driven: r.emitters[1]?.driven, source: alive(sims[0]).length, target: alive(sims[1]).length }; },
     good: (o) => o.driven === true && o.source > 0 && o.target === 0 },
+  { id: "P14", what: "a document past this reader's limits (a newer authority's, with raised ones) still draws, clamped to this reader's and noted: one emitter too many is left out, an amount, a lifetime, a speed and the total are held to the limits here; the upload door still refuses it", run(s) { cast(s);
+      const L = PE.EFFECT_LIMITS, e0 = doc().emitters[0];
+      const big = { ...e0, spawn: { amount: L.amount + 1000, lifetime: L.lifetime[1] * 2 }, velocity: { ...e0.velocity, speed: [1, L.speed * 3] } };
+      const later = doc({ emitters: Array.from({ length: L.emitters + 1 }, (_, i) => (i < 2 ? big : e0)), params: { glow: { type: "number", min: 0, max: 1, to: [{ path: `emitters.${L.emitters}.color.alpha` }, { path: "emitters.0.color.alpha" }] } } });
+      const h = `sha256:${"9".repeat(64)}`; const r = PE.resolveParticles({ effect: h, params: { glow: 0.5 } }, { entityId: "x", lookup: (b: string) => (b === h ? later : null) });
+      const es = r.emitters ?? [];
+      return { ok: r.ok, why: r.why, n: es.length, amount: es[0]?.spawn?.amount, total: es.reduce((a: number, e: any) => a + e.spawn.amount, 0), life: es[0]?.spawn?.lifetime, speed: es[0]?.velocity?.speed?.[1], alpha: es[0]?.color?.alpha, notes: r.notes,
+        L: [L.emitters, L.amount, L.totalAmount, L.lifetime[1], L.speed], up: show(s.call("bob", "upload", { effect: later })) }; },
+    good: (o) => o.ok === true && o.n === o.L[0] && o.amount <= o.L[1] && o.total <= o.L[2] && o.life === o.L[3] && o.speed === o.L[4] && o.alpha === 0.5
+      && o.notes?.length >= 1 && /clamped to this client's limits/.test(o.notes.join(" ")) && /^refused /.test(o.up) },
 ];
 
 const only = opt("only")?.split(",") ?? null;
