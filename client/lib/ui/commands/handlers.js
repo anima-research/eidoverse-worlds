@@ -28,7 +28,7 @@ import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
 import { setPushable, pushable } from '../../player/consent.js';
-import { trySitOn } from '../../player/localbody.js';
+import { trySitOn, sitOnGround } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
 import { setMyReach, clearMyReach } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
@@ -436,6 +436,7 @@ register('use', (arg) => {
 
 register('sit', (arg) => {
   const [word, slot] = (arg || '').trim().split(/\s+/);
+  if (/^(ground|here)$/i.test(word)) { sitOnGround(); return; }
   const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
   if (!trySitOn(t?.id ?? (word || null), slot || null)) setPosture('sit');
 });

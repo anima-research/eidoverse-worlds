@@ -255,6 +255,14 @@ function nearestSeat(arg, reach) {
   return best;
 }
 
+/** /sit ground (or /sit here): sit where you stand, never on a seat. Seated, get off first; a seat that won't let you go keeps you. */
+export function sitOnGround() {
+  if (avatarMounts.has(CONFIG.name) && !dismountMe('menu')) return false;
+  myState.seat = null;
+  setPosture('sit');
+  return true;
+}
+
 let sitTicket = 0;
 export function trySitOn(arg, slot = null) {
   const mine = avatarMounts.get(CONFIG.name);
@@ -305,7 +313,7 @@ export function updateSeatHint(dt) {
       : html`this seat lets you go when the world does · hold <kbd>${key}</kbd> to get up anyway`;
     hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>${key}</kbd> get up · <kbd>WASD</kbd> drive` : html`<kbd>${key}</kbd> get up · <kbd>WASD</kbd> hop off`)
       : b.leaveBy === 'script' ? scriptHint : b.leaveBy === 'jump' ? html`<kbd>Space</kbd> or <kbd>${key}</kbd> get up` : html`<kbd>${key}</kbd> get up`; }
-  else if (!downed && nearestSeat(null, OCCUPY_REACH.r)) hint = html`<kbd>X</kbd> — sit`;
+  else if (!downed && nearestSeat(null, OCCUPY_REACH.r)) hint = html`<kbd>X</kbd> — sit (/sit ground)`;
   if (!downed) { const hh = handsHint(); if (hh && (myHoldsNow() || !hint)) hint = hh; }
   if (!hint && !downed) hint = usePromptHint();
   setAmbientHint(hint);
