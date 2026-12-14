@@ -1,5 +1,8 @@
 import { dec, actorName, ACTOR_ID } from "./names.js";
 
+export class Refusal extends Error { constructor(code, reason, fix, extra = {}) { super(reason); Object.assign(this, { code, reason, fix, ...extra }); } }
+export const refuse = (code, reason, fix, extra) => { throw new Refusal(code, reason, fix, extra); };
+
 const readable0 = (s) => String(s).replace(ACTOR_ID, (m) => actorName(m)).replace(/\bx--(?:[0-9a-f]{2})+\b/g, (m) => dec(m) ?? m);
 const readable = readable0;
 

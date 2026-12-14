@@ -16,7 +16,7 @@ if (STORE) linkInto(STORE, path.join(opt, "store"));   // a directory: linkInto 
 process.env.OPT_DIR = opt;
 process.env.WORLDS_DIR = path.join(SCRATCH, "worlds");
 
-const { project, DROPPED, namespaceOf, hasEpoch, canon } = await import("./translate-v1.js");
+const { project, DROPPED, namespaceOf, hasEpoch, canon, isAccountName } = await import("./translate-v1.js");
 const { encRaw: enc } = await import("../../shared/protocol/names.js");
 const { readLog, fold } = await import("../../shared/protocol/fold.js");
 const { translateV1World, warmHulls, hullBox, presetTranslatorProvenance } = await import("./world.ts");
@@ -47,16 +47,16 @@ function lastSeqOf(file) {
   finally { fs.closeSync(fd); }
   return { seq: undefined, size };
 }
-/** {ok: true, snap} when the snapshot is the old engine's fold of the WHOLE log, else {ok: false, why}. */
+/** {ok: true, snap} when the snapshot is the old engine's fold of the WHOLE log, else {ok: false, kind, why}. */
 export function completeSnapshot(dir) {
   const log = path.join(dir, "log.jsonl"), sf = path.join(dir, "snapshot.json");
-  if (!fs.existsSync(log)) return { ok: false, why: "no log.jsonl" };
-  if (!fs.existsSync(sf)) return { ok: false, why: "no snapshot.json" };
-  let snap; try { snap = JSON.parse(fs.readFileSync(sf, "utf8")); } catch (x) { return { ok: false, why: `snapshot.json doesn't parse (${x.message})` }; }
-  if (snap?.v !== 1 || !snap.state || typeof snap.state !== "object") return { ok: false, why: `snapshot.json isn't a v:1 snapshot with a state (v ${fmt(snap?.v)})` };
+  if (!fs.existsSync(log)) return { ok: false, kind: fs.existsSync(sf) ? "incomplete" : "absent", why: "no log.jsonl" };
+  if (!fs.existsSync(sf)) return { ok: false, kind: "absent", why: "no snapshot.json" };
+  let snap; try { snap = JSON.parse(fs.readFileSync(sf, "utf8")); } catch (x) { return { ok: false, kind: "incomplete", why: `snapshot.json doesn't parse (${x.message})` }; }
+  if (snap?.v !== 1 || !snap.state || typeof snap.state !== "object") return { ok: false, kind: "incomplete", why: `snapshot.json isn't a v:1 snapshot with a state (v ${fmt(snap?.v)})` };
   const { seq, size } = lastSeqOf(log);
-  if (snap.seq !== seq) return { ok: false, why: `snapshot.seq ${snap.seq} ≠ the log's last seq ${seq}: a fold of part of the log` };
-  if (snap.bytes !== size) return { ok: false, why: `snapshot.bytes ${snap.bytes} ≠ log.jsonl's ${size} bytes` };
+  if (snap.seq !== seq) return { ok: false, kind: "incomplete", why: `snapshot.seq ${snap.seq} ≠ the log's last seq ${seq}: a fold of part of the log` };
+  if (snap.bytes !== size) return { ok: false, kind: "incomplete", why: `snapshot.bytes ${snap.bytes} ≠ log.jsonl's ${size} bytes` };
   return { ok: true, snap };
 }
 function fixtureWorlds() {
@@ -107,20 +107,30 @@ function compareWorlds(oldP, newP) {
 
 const v4comps = (st) => Object.fromEntries(Object.entries(st.entities).map(([id, e]) => [id, jclone(e.c)]));
 
-/** The translated world's people, read back from its directory: (name, {sub}) → the id it was given there. */
-export function whoFrom(worldsDir) {
+/** The translated world's people: uses the translator's own name/sub maps when given, falling back to its directory (.directory.json). */
+export function whoFrom(worldsDir, { idOfName, idOfSub } = {}) {
   const f = directoryFileIn(worldsDir);
   const ids = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).ids ?? {} : {};
   const bySub = new Map(), byName = new Map();
   for (const [id, e] of Object.entries(ids)) { for (const s of e.subs ?? []) bySub.set(s, id); const a = byName.get(e.name) ?? []; a.push(id); byName.set(e.name, a); }
+  if (idOfSub) for (const [s, id] of idOfSub) bySub.set(s, id);
   const unresolved = [];
   const who = (name, { sub, lowered = false } = {}) => {
-    const acct = sub ?? (/^(human|agent|aid1):/.test(name) ? name : undefined);
-    if (acct && bySub.has(acct)) return bySub.get(acct);
-    if (acct && bySub.has(`aid1:${HN_ISS}:${acct}`)) return bySub.get(`aid1:${HN_ISS}:${acct}`);
-    if (acct && lowered && sub === undefined) {
-      const c = new Set([...bySub].filter(([s]) => s.toLowerCase() === acct || s.toLowerCase() === `aid1:${HN_ISS}:${acct}`.toLowerCase()).map(([, id]) => id));
-      if (c.size === 1) return [...c][0]; }
+    const acct = sub ?? (isAccountName(name) ? name : undefined);
+    if (acct !== undefined) {
+      if (bySub.has(acct)) return bySub.get(acct);
+      if (bySub.has(`aid1:${HN_ISS}:${acct}`)) return bySub.get(`aid1:${HN_ISS}:${acct}`);
+      if (lowered && sub === undefined) {
+        const low = acct.toLowerCase(), lowAid = `aid1:${HN_ISS}:${acct}`.toLowerCase();
+        const c = new Set([...bySub].filter(([s]) => s.toLowerCase() === low || s.toLowerCase() === lowAid).map(([, id]) => id));
+        if (c.size === 1) return [...c][0]; }
+      unresolved.push({ name, sub, candidates: 0 }); return `?unresolved:${name}`; }
+    if (idOfName) {
+      const hit = idOfName.get(name);
+      if (hit !== undefined) return hit;
+      if (lowered) {
+        const c = new Set([...idOfName].filter(([n]) => n.toLowerCase() === name).map(([, id]) => id));
+        if (c.size === 1) return [...c][0]; } }
     const a = byName.get(name) ?? (lowered ? [...byName].filter(([n]) => n.toLowerCase() === name).flatMap(([, ids]) => ids) : []);
     if (a.length === 1) return a[0];
     unresolved.push({ name, sub, candidates: a.length }); return `?unresolved:${name}`; };
@@ -182,11 +192,11 @@ export async function oracleWorld(given) {
   const dir = originalsOf(given);
   const name = path.basename(dir);
   const c = completeSnapshot(dir);
-  if (!c.ok) return { name, dir, skipped: c.why };
+  if (!c.ok) return { name, dir, skipped: c.why, skipKind: c.kind };
   const t0 = performance.now();
   let unparsed = 0;
   const old = fs.readFileSync(path.join(dir, "log.jsonl"), "utf8").split("\n").filter((l) => l.trim()).flatMap((l) => { try { return [JSON.parse(l)]; } catch { unparsed++; return []; } });
-  if (hasEpoch(old)) return { name, dir, skipped: "a physics-era log (dialect 3): v4 holds her sim's rests, which the old snapshot (the instant fold) never had; this oracle has no independent reading of them" };
+  if (hasEpoch(old)) return { name, dir, skipped: "a physics-era log (dialect 3): v4 holds her sim's rests, which the old snapshot (the instant fold) never had; this oracle has no independent reading of them", skipKind: "physics-era" };
   const worldsDir = path.join(SCRATCH, name.replace(/[^A-Za-z0-9_-]/g, "_") + "-" + crypto.randomBytes(3).toString("hex"), "worlds");
   fs.mkdirSync(worldsDir, { recursive: true });
   const dest = path.join(worldsDir, name);
@@ -200,10 +210,11 @@ export async function oracleWorld(given) {
   if (st.status !== "ok") return { name, dir, error: `the translated world folds to ${st.status}` };
   const newA = v4comps(st);
   const everPre = new Set(Object.keys(st.entities)); for (const e of preLift) if ((e as any)?.kind === "change") for (const o of opsQuiet(e)) if (o.op === "create") everPre.add(o.id);
-  const { who, unresolved, people } = whoFrom(worldsDir);
+  const { who, unresolved, people } = whoFrom(worldsDir, { idOfName: r.idOfName, idOfSub: r.idOfSub });
   const content = (p) => { const h = contentAddressOf(p); return h ? `sha256:${h}` : null; };
   const snapState = jclone(c.snap.state);
-  const oldA = project(snapState, null, who, namespaceOf(name), content, { boxOf: hullBox, lampsOf });
+  const collisions = [];
+  const oldA = project(snapState, null, who, namespaceOf(name), content, { boxOf: hullBox, lampsOf, collisions });
   const A = compareWorlds(oldA, newA);
   const C = coreCheck(snapState, newA, content);
   const tA = performance.now();
@@ -224,14 +235,20 @@ export async function oracleWorld(given) {
       const t = kids[0][1].transform; const y = Number(s.yaw ?? 0); const want = { pos: Array.isArray(s.pos) ? s.pos : [0, 0, 0], q: socketQ({ ...s, yaw: undefined, ...(Number.isFinite(y) && y !== 0 ? { q: [0, Math.sin(y / 2), 0, Math.cos(y / 2)] } : {}) }) };
       for (const d of deepDiff(want, { pos: t?.pos, q: t?.q })) seatDiffs.push({ id: kids[0][0], field: `seat '${slot}' transform${d.path}`, old: d.old, new: d.new }); } }
   const tB = performance.now();
-  return { name, dir, entries: old.length, unparsed, out: r.entries, people, unresolved, lift: { hosts: hosts.length, seats, seatDiffs },
+  return { name, dir, entries: old.length, unparsed, out: r.entries, people, unresolved, collisions, lift: { hosts: hosts.length, seats, seatDiffs },
     A, B, C, ms: { translate: tTranslate - t0, compareA: tA - tTranslate, serverB: tB - tA, total: tB - t0 } };
 }
 
 const unexplained = (w) => (w.skipped ? 0 : w.error ? 1 : w.A.missing.length + w.A.extra.length + w.A.diffs.length + w.B.missing.length + w.B.extra.length + w.B.diffs.length
-  + w.lift.seatDiffs.length + w.C.length + w.unresolved.length);
+  + w.lift.seatDiffs.length + w.C.length + w.unresolved.length + (w.collisions?.length ?? 0));
+const fmtCollision = (c) => {
+  const r1 = c.first.value?.role, r2 = c.second.value?.role;
+  return typeof r1 === "string" && r1 === r2
+    ? `${c.first.key} (${fmt(c.first.value)}) and ${c.second.key} (${fmt(c.second.value)}) fold to one identity (${c.id})`
+    : `${c.first.key} ${r1 ?? fmt(c.first.value)} and ${c.second.key} ${r2 ?? fmt(c.second.value)} fold to one identity (${c.id})`;
+};
 function printWorld(w) {
-  if (w.skipped) { if (w.skipped !== "no snapshot.json") console.log(`\n-- ${w.name} (${w.dir}): SKIPPED (${w.skipped})`); return; }
+  if (w.skipped) { if (w.skipKind !== "absent") console.log(`\n-- ${w.name} (${w.dir}): SKIPPED [${w.skipKind}] (${w.skipped})`); return; }
   if (w.error) { console.log(`\n-- ${w.name}: FAIL ${w.error}`); return; }
   const n = unexplained(w);
   console.log(`\n-- ${w.name} (${w.dir}): ${w.entries} old entries${w.unparsed ? ` (and ${w.unparsed} line(s) that don't parse, read by neither engine)` : ""} → ${w.out} entries; ${(w.ms.total / 1000).toFixed(1)} s (translate ${(w.ms.translate / 1000).toFixed(1)}, compare ${(w.ms.compareA / 1000).toFixed(2)}, server load+lift ${(w.ms.serverB / 1000).toFixed(2)}) — ${n ? `FAIL ${n} unexplained` : "ok"}`);
@@ -247,6 +264,11 @@ function printWorld(w) {
   console.log(`   lift: ${w.lift.hosts} socket host(s), ${w.lift.seats} old seat(s), each a socket child at its pose: ${w.lift.seatDiffs.length ? `${w.lift.seatDiffs.length} DIFF` : "yes"}`);
   for (const d of w.lift.seatDiffs.slice(0, SHOW)) console.log(`     DIFF ${d.id} ${d.field}: old ${fmt(d.old)}  new ${fmt(d.new)}`);
   console.log(`   people: ${w.people} identities in the translated world's directory${w.unresolved.length ? `; UNRESOLVED names: ${fmt(w.unresolved.slice(0, SHOW))}` : ", every old name/account found"}`);
+  if (w.collisions?.length) {
+    console.log(`   collisions (two old keys folded to one identity with different values): ${w.collisions.length} DIFF`);
+    for (const c of w.collisions.slice(0, SHOW)) console.log(`     DIFF @world ${c.kind} collision: ${fmtCollision(c)}`);
+    if (w.collisions.length > SHOW) console.log(`     … ${w.collisions.length - SHOW} more`);
+  }
 }
 
 if (import.meta.main) {
@@ -263,7 +285,7 @@ if (import.meta.main) {
   for (const d of dirs) {
     const c = completeSnapshot(d);
     if (c.ok && !args.length) { const k = `${c.snap.seq}:${c.snap.bytes}:${crypto.createHash("sha256").update(fs.readFileSync(path.join(d, "snapshot.json"))).digest("hex")}`;
-      if (seen.has(k)) { results.push({ name: path.basename(d), dir: d, skipped: `the same snapshot, log length and last seq as ${seen.get(k)}` }); continue; } seen.set(k, d); }
+      if (seen.has(k)) { results.push({ name: path.basename(d), dir: d, skipped: `the same snapshot, log length and last seq as ${seen.get(k)}`, skipKind: "duplicate" }); continue; } seen.set(k, d); }
     let w; try { w = { ...(await oracleWorld(d)), dir: d }; } catch (x) { w = { name: path.basename(d), dir: d, error: `threw: ${x?.stack ?? x}` }; }
     results.push(w); printWorld(w);
   }
@@ -271,11 +293,20 @@ if (import.meta.main) {
   console.log(`\nworld                 entries   ents old/new   matched  missing  extra  diffs(A/B/C/seats)   time`);
   for (const w of compared) { if (w.error) { console.log(`${w.name.padEnd(20)}  ERROR`); continue; }
     console.log(`${w.name.padEnd(20)} ${String(w.entries).padStart(8)}   ${String(w.A.old).padStart(5)}/${String(w.A.new).padEnd(5)}   ${String(w.A.matched).padStart(7)}  ${String(w.A.missing.length + w.B.missing.length).padStart(7)}  ${String(w.A.extra.length + w.B.extra.length).padStart(5)}  ${`${w.A.diffs.length}/${w.B.diffs.length}/${w.C.length}/${w.lift.seatDiffs.length}`.padStart(18)}   ${(w.ms.total / 1000).toFixed(1)} s`); }
-  const skipped = results.filter((w) => w.skipped), bare = skipped.filter((w) => w.skipped === "no snapshot.json"), other = skipped.filter((w) => w.skipped !== "no snapshot.json");
-  if (skipped.length) console.log(`skipped ${skipped.length}: ${bare.length} log(s) with no snapshot.json (fixtures, scratch copies)${other.length ? `; ${other.map((w) => `${w.name} (${w.skipped.slice(0, 70)})`).join("; ")}` : ""}`);
+  const skipped = results.filter((w) => w.skipped);
+  const bare = skipped.filter((w) => w.skipKind === "absent");
+  const dup = skipped.filter((w) => w.skipKind === "duplicate");
+  const phys = skipped.filter((w) => w.skipKind === "physics-era");
+  const warn = skipped.filter((w) => w.skipKind !== "absent" && w.skipKind !== "duplicate" && w.skipKind !== "physics-era");
+  if (bare.length) console.log(`skipped ${bare.length}: log(s) with no snapshot.json (fixtures, scratch copies)`);
+  if (dup.length) console.log(`skipped ${dup.length} duplicate(s): same snapshot already compared (${dup.map((w) => w.name).join(", ")})`);
+  if (phys.length) console.log(`skipped ${phys.length} physics-era world(s) (by design: ${phys.map((w) => w.name).join(", ")})`);
+  if (warn.length) console.log(`WARNING: ${warn.length} world(s) with a snapshot were NOT compared: ${warn.map((w) => `${w.name} (${w.skipped.slice(0, 90)})`).join("; ")}`);
   for (const w of bad) { const d = w.error ? null : [...w.A.diffs, ...w.B.diffs, ...w.C, ...w.lift.seatDiffs][0];
-    console.log(`  FAIL ${w.name}: ${w.error ? w.error.split("\n")[0] : d ? `${d.id} ${d.field}: old ${fmt(d.old)} new ${fmt(d.new)}` : `missing ${fmt(w.A.missing.concat(w.B.missing).slice(0, 3))} extra ${fmt(w.A.extra.concat(w.B.extra).slice(0, 3))} unresolved ${fmt(w.unresolved.slice(0, 2))}`}`); }
-  console.log(`oracle: ${compared.length - bad.length}/${compared.length} compared world(s) agree with the old engine${bad.length ? `; DIFFER: ${bad.map((w) => w.name).join(", ")}` : ""}`);
-  if (process.env.ORACLE_SUMMARY) console.log(`oracle-summary ${JSON.stringify(results.map((w) => ({ dir: w.dir, ...(w.skipped ? { skipped: w.skipped } : w.error ? { error: w.error.split("\n")[0] } : { agree: !unexplained(w), unexplained: unexplained(w), entities: [w.A.old, w.A.new], seats: w.lift.seats }) })))}`);
+    console.log(`  FAIL ${w.name}: ${w.error ? w.error.split("\n")[0] : d ? `${d.id} ${d.field}: old ${fmt(d.old)} new ${fmt(d.new)}` : w.collisions?.length ? `collision: ${fmtCollision(w.collisions[0])}` : `missing ${fmt(w.A.missing.concat(w.B.missing).slice(0, 3))} extra ${fmt(w.A.extra.concat(w.B.extra).slice(0, 3))} unresolved ${fmt(w.unresolved.slice(0, 2))}`}`); }
+  const skipNote = warn.length ? `; WARNING: ${warn.length} NOT compared (${warn.map((w) => w.name).join(", ")})`
+    : phys.length ? `; ${phys.length} physics-era skipped by design (${phys.map((w) => w.name).join(", ")})` : "";
+  console.log(`oracle: ${compared.length - bad.length}/${compared.length} compared world(s) agree with the old engine${bad.length ? `; DIFFER: ${bad.map((w) => w.name).join(", ")}` : ""}${skipNote}`);
+  if (process.env.ORACLE_SUMMARY) console.log(`oracle-summary ${JSON.stringify(results.map((w) => ({ dir: w.dir, ...(w.skipped ? { skipped: w.skipped, kind: w.skipKind } : w.error ? { error: w.error.split("\n")[0] } : { agree: !unexplained(w), unexplained: unexplained(w), entities: [w.A.old, w.A.new], seats: w.lift.seats }) })))}`);
   process.exit(bad.length || !compared.length ? 1 : 0);
 }

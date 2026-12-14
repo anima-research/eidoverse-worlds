@@ -43,6 +43,7 @@ import { volumeFor } from '../audio/voiceconsent.js';
 import { registerEditor, registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
 import { normalizeSound, gainAt, evenGainAt, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_STORE, SOUND_MAX_RADIUS } from '../../../shared/sound.js';
+import { mediaWrite } from '../../../shared/editschema.js';
 import { mediaTier, clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
 import { allowUntrusted, isMineMuted, toggleMineMuted, RIGHTS_WARNING } from '../mediaprefs.js';
 import { escapeHtml as esc } from '../ui/markup.js';
@@ -241,7 +242,17 @@ registerEditor(({ id, obj, bag, commit }) => {
       const q = (k) => root.querySelector(`[data-se="${k}"]`);
       const msg = (t, warn = false) => { const m = q('msg'); if (m) { m.textContent = t; m.style.color = warn ? 'var(--warn, #e8a33d)' : 'var(--dim)'; } };
       const bagFrom = (playingNow) => {
-        const data = { src: q('src').value.trim(), volume: Number(q('volume').value), radius: Number(q('radius').value), loop: !!q('loop').checked, playing: playingNow };
+        const prev = bagOf(id)?.sound ?? cur;
+        const data = {
+          src: q('src').value.trim(),
+          volume: Number(q('volume').value),
+          radius: Number(q('radius').value),
+          loop: !!q('loop').checked,
+          playing: playingNow,
+          ...(prev?.near !== undefined ? { near: prev.near } : {}),
+          ...(prev?.pitch !== undefined ? { pitch: prev.pitch } : {}),
+          ...(prev?.spatial !== undefined ? { spatial: prev.spatial } : {}),
+        };
         const said = q('description').value.trim(); if (said) data.description = said;
         return data;
       };
@@ -254,17 +265,17 @@ registerEditor(({ id, obj, bag, commit }) => {
         ev.target.value = '';
       });
       q('play')?.addEventListener('click', (ev) => {
-        const norm = normalizeSound(bagFrom(true));
-        if (!norm.ok) { msg(norm.why, true); return; }
-        commit('sound', norm.sound);
-        msg(norm.notes.length ? norm.notes.join(' · ') : 'playing');
-        if (norm.notes.length) flashHint(`🔊 ${norm.notes[0]}`);
+        const m = mediaWrite('sound', bagFrom(true));
+        if (!m.ok) { msg(m.why, true); return; }
+        commit('sound', m.value);
+        msg(m.notes.length ? m.notes.join(' · ') : 'playing');
+        if (m.notes.length) flashHint(`🔊 ${m.notes[0]}`);
         ev.target.blur();
       });
       q('pause')?.addEventListener('click', (ev) => {
-        const norm = normalizeSound({ ...bagFrom(false), ...(bagOf(id)?.sound?.t0 ? { t0: bagOf(id).sound.t0 } : {}) });
-        if (!norm.ok) { msg(norm.why, true); return; }
-        commit('sound', norm.sound); msg('paused'); ev.target.blur();
+        const m = mediaWrite('sound', { ...bagFrom(false), ...(bagOf(id)?.sound?.t0 ? { t0: bagOf(id).sound.t0 } : {}) });
+        if (!m.ok) { msg(m.why, true); return; }
+        commit('sound', m.value); msg('paused'); ev.target.blur();
       });
       q('silence')?.addEventListener('click', (ev) => { commit('sound', null); msg('silenced'); ev.target.blur(); });
     },

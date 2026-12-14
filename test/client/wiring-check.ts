@@ -74,7 +74,8 @@ const ROWS: Row[] = [
     must: [/this\.conn\.on\("notification"[\s\S]{0,200}method\.CHANNELS_TYPING[\s\S]{0,200}this\.onTyping\(/], not: [[/method\.CHANNELS_OUTGOING_CHUNK/, "case method.CHANNELS_OUTGOING_CHUNK:"]] },
   { name: "this.onTyping( is called from exactly one place", file: "mcpl/net-server.ts", count: [/this\.onTyping\(/g, 1] },
   { name: "the session gives its first body a say hook that stops the relay", file: "mcpl/net-server.ts", scope: after("this.channelId = `world:${this.agent.world}`;", 400), must: [/this\.agent\.onSaid = \(\) => this\.typing\.stop\(\);/] },
-  { name: "travel hands the say hook to the next body before taking it from the old one", file: "mcpl/net-server.ts", scope: after("next.onEvent = old.onEvent;", 1600), before: ["next.onSaid = old.onSaid;", "old.onSaid = null;"] },
+  { name: "wireAgentCallbacks gives a body the say hook that stops the relay", file: "mcpl/net-server.ts", scope: after("private wireAgentCallbacks(", 600), must: [/agent\.onSaid = \(\) => this\.typing\.stop\(\);/] },
+  { name: "travel wires the next body's callbacks before taking the say hook from the old one", file: "mcpl/net-server.ts", scope: after("const next = this.createAgent(w);", 1600), before: ["this.wireAgentCallbacks(next);", "old.onSaid = null;"] },
 ];
 // a client writer of an `until` uses serverUntil, never the raw fractional clock
 const CLIENT = walkJs("client/lib");
