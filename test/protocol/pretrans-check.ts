@@ -597,7 +597,7 @@ await C("K27", "the snapshot oracle uses the translator's own identity map (snap
     && bans.status === 0 && bans.sum?.agree === true && bans.sum?.unexplained === 0;
   return [ok, { principals, tokens, conflict, bans }]; });
 
-await C("K28", "translate, reportV1World, translateV1World and world.ts refuse conflicting old role keys folding to one identity (#469) without writing or misreporting an ownerless world, redact 2- and 3-part account keys, catch cross-bucket owner/none, and accept revoked-before-end duplicates", async () => {
+await C("K28", "translate, reportV1World, translateV1World and world.ts refuse conflicting old role keys folding to one identity with different grants (role, expiry, or bucket; #469) without writing or misreporting an ownerless world, redact 2- and 3-part account keys, and accept revoked-before-end duplicates", async () => {
   const { reportV1World, translateV1World, CLAIM } = await imp("tools/import-v1/world.ts");
   const W = scratch("k28");
   const SUB = "human:discord:12345", AGENT = "agent:linn@id.animalabs.ai";
@@ -626,10 +626,12 @@ await C("K28", "translate, reportV1World, translateV1World and world.ts refuse c
   const ag2 = mk("ag2", [g0, { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: AGENT, role: "owner", sub: AGENT } }, { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder" } }], { [AGENT]: { name: "Linn", kind: "agent" } });
   const ag2Rep = reportV1World(ag2.dir, { name: "ag2" }).report;
   let ag2Err = ""; try { translateV1World(ag2.dir, ag2.dest, { name: "ag2" }); } catch (e: any) { ag2Err = String(e?.message ?? e); }
+  const exp = mk("exp", [g0, { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Linn", role: "builder", until: 100, sub: SUB } }, { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder", until: 200 } }]);
+  const expRep = reportV1World(exp.dir, { name: "exp" }).report;
   const rev = mk("rev", [g0, owner, { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "linn", role: "builder" } }, { seq: 3, ts: 4, actor: "world", verb: "grant", args: { id: "linn", revoke: true } }]);
   const revRep = reportV1World(rev.dir, { name: "rev" }).report;
   const revOut = translateV1World(rev.dir, rev.dest, { name: "rev" });
-  const ok = typeof rep.refused === "string" && /Linn owner and linn builder fold to one identity/.test(rep.refused)
+  const ok = typeof rep.refused === "string" && /different grants/.test(rep.refused) && /Linn owner and linn builder fold to one identity/.test(rep.refused)
     && Array.isArray(rep.roleCollisions) && rep.roleCollisions.length === 1 && repClaim.claim !== CLAIM
     && cli.exitCode !== 0 && /Linn owner and linn builder fold to one identity/.test(cliErr) && !/has no owner/.test(cliErr)
     && /Linn owner and linn builder fold to one identity/.test(wErr) && !fs.existsSync(diff.dest) && !fs.existsSync(path.join(diff.base, ".directory.json"))
@@ -638,8 +640,9 @@ await C("K28", "translate, reportV1World, translateV1World and world.ts refuse c
     && !JSON.stringify(acctRep).includes(SUB) && /human:discord:… owner and linn none/.test(acctErr) && !acctErr.includes(SUB) && !fs.existsSync(acct.dest)
     && typeof ag2Rep.refused === "string" && /agent:… owner and linn builder fold to one identity/.test(ag2Rep.refused)
     && !JSON.stringify(ag2Rep).includes(AGENT) && /agent:… owner and linn builder/.test(ag2Err) && !ag2Err.includes(AGENT)
+    && typeof expRep.refused === "string" && /different grants/.test(expRep.refused) && /"until":100/.test(expRep.refused) && /"until":200/.test(expRep.refused)
     && revRep.refused === null && revOut.people.some((p: any) => p.role === "owner");
-  return [ok, { repRefused: rep.refused, repClaim: repClaim.claim, cliErr, wErr, tErr, acctRefused: acctRep.refused, ag2Refused: ag2Rep.refused, revRefused: revRep.refused }]; });
+  return [ok, { repRefused: rep.refused, repClaim: repClaim.claim, cliErr, wErr, tErr, acctRefused: acctRep.refused, ag2Refused: ag2Rep.refused, expRefused: expRep.refused, revRefused: revRep.refused }]; });
 
 // ---- N: names (H1, M7) ----
 const mk = (W: any, id = "box") => { const r = W.call("create", { id, model: "crate" }); if (!r.ok) throw new Error(why(r)); return id; };

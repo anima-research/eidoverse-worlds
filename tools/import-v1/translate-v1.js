@@ -429,12 +429,12 @@ export function formatRoleCollision(c) {
   const b = sameRole ? `${k2} (${fmtCollisionVal(c.second.value)})` : `${k2} ${r2 ?? fmtCollisionVal(c.second.value)}`;
   return `${a} and ${b} fold to one identity (${c.id})`;
 }
-/** Refusal in words when two old role keys fold to one identity with different roles (#469); null when there are none. */
+/** Refusal in words when two old role keys fold to one identity with different grants (#469); null when there are none. */
 export function roleCollisionRefusal(collisions, world = "this world") {
   if (!collisions?.length) return null;
-  return `can't translate ${world}: two old role keys fold to one identity with different roles (${collisions.map(formatRoleCollision).join("; ")}), `
+  return `can't translate ${world}: two old role keys fold to one identity with different grants (${collisions.map(formatRoleCollision).join("; ")}), `
     + `and translating would let the later key overwrite the earlier one. Nothing was written. `
-    + `On the old server, revoke or align the duplicate grant(s) so each person holds one role, then translate again.`;
+    + `On the old server, revoke or align the duplicate grant(s) so each person holds one grant, then translate again.`;
 }
 /** The refusal, in words: which feature, on what, by whom, when (seq). One line per use; null when nothing is deferred. */
 export function deferredRefusal(uses, world = "this world") {

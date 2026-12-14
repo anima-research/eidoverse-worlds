@@ -225,7 +225,7 @@ function reportOf(srcBytes: Buffer, world: string, unparsed: number, deferred: A
     ...(claim ? { claim: CLAIM } : owner ? { claim: { by: owner.by, how: owner.how } } : {}),
     ...(watch.length ? { watching: watch } : {}),
     ...(roleCollisions.length ? { roleCollisions: roleCollisions.map(redactRoleCollision) } : {}),
-    refused: deferred.length ? deferredRefusal(deferred, `"${world}"`) : watch.length ? watchRefusal(watch, `"${world}"`) : roleCollisionRefusal(roleCollisions, `"${world}"`),
+    refused: [deferredRefusal(deferred, `"${world}"`), watchRefusal(watch, `"${world}"`), roleCollisionRefusal(roleCollisions, `"${world}"`)].filter(Boolean).join("\n\n") || null,
   };
   return { report, hash: sha256(JSON.stringify(report)) };
 }
@@ -261,7 +261,8 @@ export function reportV1World(srcDir: string, { name, content, claim }: { name?:
   const owner = typeof claim === "object" ? ownerClaimOf(srcDir, claim) : null;
   const { m, r } = dryTranslation(old, srcDir, world, owner, sha256Hex(srcBytes), content, { allowRoleCollisions: true });
   const people = peopleOf(world, r, m.describe);
-  return reportOf(srcBytes, world, unparsed, deferredFeatures(old), r, r.out.length, people, !r.stats.rights?.owned && claims(claim, people), owner, bansOf(world, r, m.describe), outputOf(r), watchOf(old), posesPin(srcDir), r.stats.roleCollisions ?? []);
+  const collisions = r.stats.roleCollisions ?? [];
+  return reportOf(srcBytes, world, unparsed, deferredFeatures(old), r, r.out.length, people, !collisions.length && claims(claim, people), owner, bansOf(world, r, m.describe), outputOf(r), watchOf(old), posesPin(srcDir), collisions);
 }
 
 /** Translate a v1 world's log (srcDir/log.jsonl, never written: R9) into a NEW v4 world in destDir, with tier 0 of its
