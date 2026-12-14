@@ -2,6 +2,7 @@ import { THREE, TSL, scene, camera, renderer } from '../core.js';
 import { tee, bus, CONFIG } from '../base.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
 import { bandCuts } from './sky_bands.js';
+import { atFarPlane } from './sky-far.js';
 import { ask, spent, turn } from '../render/framebudget.js';
 
 let dome = null;
@@ -286,6 +287,7 @@ export function attachBakedDome(skyApi, opts = {}) {
 
   const radius = (s.domes[0]?.geometry?.parameters?.radius ?? 15000) * 0.99;
   mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
+  mat.vertexNode = atFarPlane;
   mat.toneMapped = true;
   blendU = TSL.uniform(0);
   const dirL = TSL.normalize(TSL.positionLocal);
