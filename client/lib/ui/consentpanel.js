@@ -58,13 +58,13 @@ export function initConsentPanel() {
   }, { id: 'body', host: 'settings', keywords: [...new Set([...FIND.move, ...FIND.touch])] });
 }
 
-/** The refused tries on my body, one row per person and kind (the authority coalesces them), newest first; those from
- *  people I never allow are folded apart. Nobody was told of any of them. */
+/** The refused tries on my body, one row per person (guests pooled as `guests`) and kind, newest first; those from people I
+ *  never allow are folded apart. Nobody was told of any of them. */
 async function paintTries(box) {
   if (!box) return;
   const r = await sendRequest('consent', {}).catch(() => null);
   box.textContent = '';
-  const refused = (rows) => (Array.isArray(rows) ? rows : []).filter((t) => t?.verdict === 'refused' && typeof t.from === 'string');
+  const refused = (rows) => (Array.isArray(rows) ? rows : []).filter((t) => typeof t?.from === 'string');
   const open = refused(r?.attempts), shut = refused(r?.blocked);
   if (!r?.ok || (!open.length && !shut.length)) return;
   const nameOf = (id) => presentName(id) ?? id;
@@ -73,7 +73,7 @@ async function paintTries(box) {
     const nm = document.createElement('span'); nm.className = 'nm';
     nm.textContent = `${nameOf(t.from)} · ${t.cls}${t.n > 1 ? ` ×${t.n}` : ''} · ${new Date(t.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     row.append(nm);
-    if (withBlock) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'never allow'; b.title = `put ${nameOf(t.from)} on your Never allowed list`;
+    if (withBlock && t.from !== 'guests') { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'never allow'; b.title = `put ${nameOf(t.from)} on your Never allowed list`;
       b.onclick = () => { const n = nameOf(t.from); if (setListed(t.from, 'block', n, { guest: guests.has(n) })) flashHint(`${n}: never allowed`); void paintTries(box); };
       const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.append(b); row.append(ctl); }
     return row;

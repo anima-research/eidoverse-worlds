@@ -763,16 +763,18 @@ copy that was updated and is published again keeps its parts' keys.
   when the target's own standing setting refused an act; a push would carry
   no decision, only the asker's name). It is recorded for them to read when
   they choose: bare `consent {}` answers `attempts` and, apart, `blocked`
-  (tries by people their block list refused), newest first, ten each, one
-  row per asker, class and cause, counted (`{from, cls, verdict, why, n,
-  first, last}`; what the `body` and `reach` verbs delivered is a row too), at most 32 rows per body.
+  (tries by people on their block list as it is at the read), newest
+  first, ten each, from the last 24 h, one row per asker and class, counted
+  (`{from, cls, why, n, first, last}`; `why` the latest cause; guests
+  pooled as one asker, `from: "guests"`), at most 32 rows per body. Only
+  refusals are recorded.
   What a refusal says and records is rate-limited, never the decision: the
-  relay records a refused reach, puppet or grab once per pair and class per
-  15 s. The **cool-down**: 5 refusals of a class from 3 or more people in 5
-  min, or 10 at one person in 10 min, starts 10 min in which that asker's
-  refusals answer `cool-down` instead of `consent` and moderators get an
-  `auto-cooldown` row; guests count as one asker (a guest's identity is per
-  connection). It changes no decision: an act the target allows goes
+  relay records a refused reach, puppet, grab or drag once per pair and
+  class per 15 s. Repeated refusals (5 of a class from 3 or more people in 5
+  min, or 10 at one person in 10 min) write one `auto-cooldown` row for
+  moderators per 10 min; guests count as one asker (a guest's identity is per
+  connection). Nothing else changes: the asker is told the same consent
+  words and rule, and an act the target allows goes
   through. Distance is no
   part of consent: the relay forwards a knock-over, pose or grab of another
   body from any distance unless the world sets `@world.body-default.range`

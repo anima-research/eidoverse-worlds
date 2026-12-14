@@ -8,52 +8,46 @@ const body = (...a) => UP.body(...a);
 const dist = (...a) => UP.dist(...a);
 const gripPoint = (...a) => UP.gripPoint(...a);
 
-/** The tries on a body, for its owner to read (bare `consent`) and never pushed to them: one row per actor, class and
- *  answer (`d`, decide's; none: allowed), counted, TRIED_MAX rows per body; a block's apart (PROTOCOL §5). */
-const TRIED_MAX = 32;
-function logTry(P, from, to, cls, now, d = null) { const L = ((P.tried ??= Object.create(null))[to] ??= []);
-  const row = d ? { verdict: "refused", why: d.why, ...(d.gate === null ? { blocked: true } : {}) } : { verdict: "allowed" };
-  const i = L.findIndex((r) => r.from === from && r.cls === cls && r.verdict === row.verdict && r.why === row.why);
-  const r = i >= 0 ? L.splice(i, 1)[0] : { from, cls, ...row, n: 0, first: now };
-  r.n++; r.last = now; L.push(r); if (L.length > TRIED_MAX) L.shift(); }
+/** The refused tries on a body, for its owner to read (bare `consent`) and never pushed to them: one row per asker (guests
+ *  pooled, as coolKey) and class, counted, `why` the latest cause, TRIED_MAX rows per body, read back for TRIED_AGE_MS (PROTOCOL §5). */
+const TRIED_MAX = 32, TRIED_AGE_MS = 86400000;
+function logTry(w, from, to, cls, now, why) { const P = w.presence, who = coolKey(w, from), L = ((P.tried ??= Object.create(null))[to] ??= []);
+  const i = L.findIndex((r) => r.from === who && r.cls === cls), r = i >= 0 ? L.splice(i, 1)[0] : { from: who, cls, n: 0, first: now };
+  r.why = why; r.n++; r.last = now; L.push(r); if (L.length > TRIED_MAX) L.shift(); }
 /** at most one note per key per REACH_NOTE_MS: what a refusal says and records is rate-limited, never the decision */
 function noteOnce(P, key, now) { const n = (P.reachNotes ??= {});
   for (const [k, t] of Object.entries(n)) if (now - t >= C.REACH_NOTE_MS) delete n[k];
   if (n[key] > now - C.REACH_NOTE_MS) return false; n[key] = now; return true; }
 const inboxPush = (P, who, m) => { const n = ((P.inboxN ??= {})[who] ?? 0) + 1; P.inboxN[who] = n; const q = (P.inbox ??= {})[who] ??= []; q.push({ ...m, n }); if (q.length > 200) q.shift(); };
 const bodyRef = (x) => (typeof x === "string" ? x.replace(/^body:/, "") : x);
-/** The repeated-refusal cool-down: 5 refusals of a class from 3+ people in 5 min, or 10 at one person in 10 min, starts
- *  10 min in which the actor's refusals answer cool-down and moderators get an auto-cooldown row. It never changes a
- *  decision. Guests count as one actor: their id is per connection, so reconnecting would start them afresh. */
+/** Repeated refusals (5 of a class from 3+ people in 5 min, or 10 at one person in 10 min) write one auto-cooldown row for
+ *  moderators per 10 min. Nothing else: no decision and no answer changes. Guests count as one: their id is per connection. */
 const coolKey = (w, from) => (w.kindOf?.(from) === "anon" ? "guests" : from);
 function noteRefusal(w, from, to, cls, now) { const P = w.presence, who = coolKey(w, from);
   (P.refusals ??= []).push({ ts: now, from: who, to, cls }); P.refusals = P.refusals.filter((r) => now - r.ts < 600000);
   const mine = P.refusals.filter((r) => r.from === who && r.cls === cls), recent = mine.filter((r) => now - r.ts < 300000);
   const people = new Set(recent.flatMap((r) => [].concat(r.to))).size, one = Math.max(...[].concat(to).map((t) => mine.filter((r) => [].concat(r.to).includes(t)).length));
-  if (((recent.length >= 5 && people >= 3) || one >= 10) && !(P.throttle?.[`${who}:${cls}`] > now)) {
-    (P.throttle ??= {})[`${who}:${cls}`] = now + 600000; w.appendMod({ actor: "system", verb: "auto-cooldown", who: from, class: cls, minutes: 10,
-      why: `${one >= 10 ? `${one} refusals of ${cls} at one person in 10 min` : `${recent.length} refusals of ${cls} from ${people} people in 5 min`}${who === "guests" ? " (guests count as one)" : ""}` }); } }
+  if (((recent.length >= 5 && people >= 3) || one >= 10) && !(P.flagged?.[`${who}:${cls}`] > now)) {
+    (P.flagged ??= {})[`${who}:${cls}`] = now + 600000; w.appendMod({ actor: "system", verb: "auto-cooldown", who: from, class: cls,
+      why: `${one >= 10 ? `${one} refusals of ${cls} at one person in 10 min` : `${recent.length} refusals of ${cls} from ${people} people in 5 min`}${who === "guests" ? " (guests count as one)" : ""}. This only tells moderators; nothing was restricted` }); } }
 /** A blast's refused bodies (bodyGate with uncounted), counted toward the cool-down once for the whole blast. */
 export function noteBlastRefusals(w, from, tos, cls) { if (tos.length) noteRefusal(w, from, tos, cls, w.now()); }
-const COOL_FIX = "leave people be who haven't opened to you; this lifts by itself";
 /** The relay refused `from`'s act on `to` itself (server/messages.ts bodyRefusal: a puppet or a grab): recorded and counted
  *  as the authority's own refusals are, once per REACH_NOTE_MS. Nothing is said to `to`. */
 export function noteRefused(w, from, to, cls) { syncDefault(w); const P = w.presence, now = w.now(), d = C.decide(P, from, to, cls);
   if (d.mode !== "deny" || !noteOnce(P, `${from}>${to}:${cls}`, now)) return false;
-  noteRefusal(w, from, to, cls, now); logTry(P, from, to, cls, now, d); w.presenceDirty = true; return true; }
-/** a refusal's answer: the cool-down's while one runs, else the uniform consent words */
-const answer = (w, from, to, cls, now) => { const t = w.presence.throttle?.[`${coolKey(w, from)}:${cls}`];
-  return t > now ? { code: "cool-down", class: cls, reason: `${from} is on a cool-down for ${cls} (${Math.ceil((t - now) / 60000)} min left) after repeated refusals`, fix: COOL_FIX }
-    : { code: "consent", class: cls, reason: C.refusalWords(to, cls), fix: C.refusalFix(cls) }; };
+  noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }
+/** a refusal's answer: the same words and rule for every asker and cause */
+const answer = (to, cls) => ({ code: "consent", class: cls, reason: C.refusalWords(to, cls), fix: C.refusalFix(cls) });
 function bodyGate(w, from, to, kind, extra = {}) { syncDefault(w);
   const P = w.presence, now = w.now(); to = bodyRef(to); const cls = extra.cls ?? C.KIND_CLASS[kind];
   if (!cls) return { ok: false, code: "shape", reason: `no body kind '${kind}'`, fix: Object.keys(C.KIND_CLASS).join(", ") };
   if (!P.bodies[to]) return { ok: false, code: "not-here", reason: `${to} isn't here` };
   if (from === to) return { ok: true, consent: "self", deliver: () => deliver(w, from, to, kind, cls, extra) };
   const d = decideAs(P, from, extra.sponsor, to, cls);
-  if (d.mode === "deny") { if (!extra.uncounted) noteRefusal(w, from, to, cls, now); logTry(P, from, to, cls, now, d); w.presenceDirty = true;
-    return { ok: false, ...answer(w, from, to, cls, now) }; }
-  return { ok: true, consent: "allowed", deliver: () => { logTry(P, from, to, cls, now); deliver(w, from, to, kind, cls, extra); } };
+  if (d.mode === "deny") { if (!extra.uncounted) noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true;
+    return { ok: false, ...answer(to, cls) }; }
+  return { ok: true, consent: "allowed", deliver: () => deliver(w, from, to, kind, cls, extra) };
 }
 export function reachAdmits(w, from, to, cls, { point = null, limb = null, quiet = false } = {}) { syncDefault(w);
   const P = w.presence, now = w.now();
@@ -64,8 +58,8 @@ export function reachAdmits(w, from, to, cls, { point = null, limb = null, quiet
     return { ok: true, consent: "allowed" }; }
   if (held?.to === to) delete P.reaches[from];
   const noted = !quiet && noteOnce(P, `${from}>${to}:${cls}`, now);
-  if (noted) { noteRefusal(w, from, to, cls, now); logTry(P, from, to, cls, now, d); }
-  const r = answer(w, from, to, cls, now);
+  if (noted) { noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); }
+  const r = answer(to, cls);
   if (noted) { inboxPush(P, from, { type: "reach-refused", to, class: cls, ...(point ? { point } : {}), ...(typeof limb === "string" ? { limb } : {}), why: r.reason, fix: r.fix, code: r.code }); w.presenceDirty = true; }
   return { ok: false, ...r, noted };
 }
@@ -108,10 +102,10 @@ const BODY_VERBS = {
     const changing = [...C.GATES, ...C.PERSON_OPS, ...C.RETIRED_CONSENT].some((k) => a[k] !== undefined);
     if (changing) { const r = C.setConsent(P, actor, a); if (!r.ok) refuse(r.code, r.reason, r.fix ?? C.CONSENT_FIX);
       const ended = revokeAfter(w, actor); w.presenceDirty = true; return { ok: true, recorded: false, of: actor, ...(ended.length ? { ended } : {}), table: readTable(P, actor) }; }
-    syncDefault(w);
-    const tries = [...(P.tried?.[actor] ?? [])].reverse();
-    return { ok: true, table: readTable(P, actor), world: { ...C.DEFAULT_GATES, ...C.worldGates(P.bodyDefault) },
-      attempts: tries.filter((r) => !r.blocked).slice(0, 10), blocked: tries.filter((r) => r.blocked).slice(0, 10) }; },
+    syncDefault(w); const now = w.now(), t = readTable(P, actor), shut = (r) => t.block.includes(r.from);
+    const tries = (P.tried?.[actor] ?? []).filter((r) => now - r.last < TRIED_AGE_MS).map((r) => ({ ...r })).reverse();   // blocked: by the list as it is now
+    return { ok: true, table: t, world: { ...C.DEFAULT_GATES, ...C.worldGates(P.bodyDefault) },
+      attempts: tries.filter((r) => !shut(r)).slice(0, 10), blocked: tries.filter(shut).slice(0, 10) }; },
   body(w, actor, a) { const me = body(w, actor); const to = bodyRef(a.to);
     if (!["pose", "anim", "shove", "drag", "occupy", "carry"].includes(a.kind)) refuse("shape", `no body kind '${a.kind}'`, "body {to, kind: pose|anim|shove|drag|occupy|carry}");
     outOfRange(w, actor, me, to);

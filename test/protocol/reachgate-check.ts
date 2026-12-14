@@ -111,10 +111,14 @@ const head0 = w.log.seq;
   const read = req(rav, "consent", {}), mine = (read?.attempts ?? []).filter((t) => t.from === ike.actorId);
   const n = Object.fromEntries(mine.map((t) => [t.cls, t.n]));
   ok(mine.length === 3 && n.pose === 3 && n.shove === 1 && n.touch === 1 && (read?.attempts ?? []).some((t) => t.from === tom.actorId), "RT2 …her own read shows one row per asker and kind, counted (repeats coalesce; the relay records one per REACH_NOTE_MS)", read?.attempts);
-  req(rav, "consent", { block: ike.actorId }); reachTo(ike, { who: "Rav", point: "chest_front" });   // intimate: not inside touch's REACH_NOTE_MS
-  const read2 = req(rav, "consent", {});
-  ok((read2?.blocked ?? []).some((t) => t.from === ike.actorId && t.cls === "intimate") && !(read2?.attempts ?? []).some((t) => t.blocked), "RT3 once she blocks Ike, his tries go in a list of their own", read2);
-  req(rav, "consent", { unlist: ike.actorId }); }
+  req(rav, "consent", { block: ike.actorId }); req(ike, "body", { to: rav.actorId, kind: "pose" });
+  const ikes = (l) => (l ?? []).filter((t) => t.from === ike.actorId).map((t) => `${t.cls}${t.n}`).sort().join(), read2 = req(rav, "consent", {});
+  req(rav, "consent", { unlist: ike.actorId }); const read3 = req(rav, "consent", {});
+  ok(ikes(read2?.blocked) === "pose4,shove1,touch1" && ikes(read2?.attempts) === "" && ikes(read3?.attempts) === "pose4,shove1,touch1" && ikes(read3?.blocked) === "",
+    "RT3 once she blocks Ike, all his tries (earlier ones too, one row per kind) read in a list of their own; unlisted, back again", { read2, read3 });
+  for (let i = 0; i < 40; i++) w.log.noteRefused(`u-cap${i}`, rav.actorId, "shove");
+  const kept = w.log.live.presence.tried?.[rav.actorId] ?? [];
+  ok(kept.length === 32 && kept[31].from === "u-cap39" && !kept.some((t) => t.from === ike.actorId), "RT2 …at most 32 rows per body: forty more askers push the oldest out", kept.map((t) => t.from)); }
 
 // RG5
 { const out = reachTo(sly, { who: "Sly", point: "chest_front" });
@@ -205,7 +209,7 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
   const bad = [];
   for (const point of Object.keys(CONTACT_POINTS)) {
     const v = rf(req(fay, "reach", { who: gil.actorId, point }));
-    const verbCls = v?.code === "consent" || v?.code === "cool-down" ? v.class : `not refused for consent: ${v?.code}: ${v?.reason}`;   // 27 at one person trips the cool-down: its answer names the class too
+    const verbCls = v?.code === "consent" ? v.class : `not refused for consent: ${v?.code}: ${v?.reason}`;
     skew += REACH_NOTE_MS + 1; const k = fay.got.length;   // past the once-per-class note, so the relay says this point's class
     reachTo(fay, { who: "Gil", point }); idle(fay);
     const relayCls = refusals(fay, k)[0]?.class ?? "relayed";
@@ -216,24 +220,25 @@ live.now = wall;
 // ---- consent refusals don't say WHY to the asker (10-13 consent research; coordinator 10-15) ----
 const lu = person("Lu", "l", [0, 0, -10]), mo = person("Mo", "m", [0.6, 0, -10]);
 const ned = person("Ned", "n", [-0.6, 0, -10]), kit = person("Kit", "k", [0.3, 0, -9.5]);
-const said = () => { const v = rf(req(lu, "reach", { who: mo.actorId, point: "chest_front" })); const g = w.log.reachAdmits(lu.actorId, mo.actorId, "intimate", { point: "chest_front" });
+const said = () => { const v = rf(req(lu, "reach", { who: mo.actorId, point: "chest_front" }));   // whole objects: a field added for one cause is a leak
+  live.presence.reachNotes = {}; const k0 = lu.got.length; const g = w.log.reachAdmits(lu.actorId, mo.actorId, "intimate", { point: "chest_front" }), inbox = refusals(lu, k0).map(({ n, ...m }) => m);   // n: Lu's own inbox counter
   const k = lu.got.length; MESSAGES["puppet"]({ c: lu, ws: lu.ws, now: Date.now(), expel: () => {} }, { type: "puppet", target: "Mo", pose: { head: [0, 0, 0, 1] } });
-  const puppet = lu.got.slice(k).find((m) => m.type === "error")?.error;   // the relay's own puppet path (server/messages.ts bodyRefusal), not the authority's body verb
-  return { verb: v?.reason, verbFix: v?.fix, relay: g.reason, relayFix: g.fix, pose: rf(req(lu, "body", { to: mo.actorId, kind: "pose" }))?.reason, puppet }; };
+  const puppet = lu.got.slice(k).find((m) => m.type === "error");   // the relay's own puppet path (server/messages.ts bodyRefusal), not the authority's body verb
+  return { verb: v, relay: g, inbox, pose: rf(req(lu, "body", { to: mo.actorId, kind: "pose" })), puppet }; };
 let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a block
-{ req(mo, "consent", { touch: false }); tierNobody = said();
+{ req(mo, "consent", { touch: false }); tierNobody = said(); const r1 = rf(req(mo, "consent", {}));
   req(mo, "consent", { touch: true });
   req(mo, "consent", { block: lu.actorId });
   perPerson = said();
-  const same = (k) => tierNobody[k] === perPerson[k] && typeof perPerson[k] === "string";
-  ok(same("verb") && same("verbFix"), "RL1 the reach verb's refusal is byte-identical for a closed touch gate and a block", { tierNobody, perPerson });
-  ok(same("relay") && same("relayFix"), "RL1 …so is what the relay tells a stripped reacher", { tierNobody, perPerson });
+  const same = (k) => JSON.stringify(tierNobody[k]) === JSON.stringify(perPerson[k]) && perPerson[k] != null;
+  ok(same("verb") && perPerson.verb.code === "consent", "RL1 the reach verb's refusal is byte-identical for a closed touch gate and a block", { tierNobody, perPerson });
+  ok(same("relay") && same("inbox") && perPerson.inbox.length === 1, "RL1 …so is what the relay tells a stripped reacher (its answer and its inbox message)", { tierNobody, perPerson });
   ok(same("pose"), "RL1 …and the body verb's (pose)", { tierNobody, perPerson });
-  ok(same("puppet") && perPerson.puppet === relayNo("Mo", "pose"), "RL1 …and the relay's puppet path (posing someone: server/messages.ts bodyRefusal) says the one uniform sentence", { tierNobody, perPerson, want: relayNo("Mo", "pose") });
+  ok(same("puppet") && perPerson.puppet.error === relayNo("Mo", "pose"), "RL1 …and the relay's puppet path (posing someone: server/messages.ts bodyRefusal) says the one uniform sentence", { tierNobody, perPerson, want: relayNo("Mo", "pose") });
   ok(![tierNobody, perPerson].some((s) => /gate|never allows|block|from Lu|u-l|from you|their consent|is off/.test(JSON.stringify(s))), "RL1 …neither mentions a gate or a block", perPerson);
-  const r2 = rf(req(mo, "consent", {})), att = [...(r2?.attempts ?? []), ...(r2?.blocked ?? [])];
-  ok(att.some((a) => /never allows/.test(a.why ?? "")) && att.some((a) => /touch gate is off/.test(a.why ?? "")),
-    "RL2 Mo's own record of tries still keeps the real cause of each", att.map((a) => a.why)); }
+  const r2 = rf(req(mo, "consent", {})), why = (r) => [...(r?.attempts ?? []), ...(r?.blocked ?? [])].filter((a) => a.from === lu.actorId).map((a) => a.why);
+  ok(why(r1).length && why(r1).every((x) => /touch gate is off/.test(x)) && why(r2).length && why(r2).every((x) => /never allows/.test(x)),
+    "RL2 Mo's own record of tries still keeps the real cause (the latest, per row)", { r1: why(r1), r2: why(r2) }); }
 
 // RG26 (review of #260): pulling a nail (unpin) and a drag's stream are held to the target's displace consent (her move
 // gate) like the grab is; the agent runtime applies an unpin on the word that the server checked it

@@ -191,6 +191,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
         ws.send(JSON.stringify({ type: "bodydrag", by: tc.id, byActor: tc.actorId, ...why })); return; }
       const d = far || reply ? null : consentDecide(live.presence, c.actorId, tc.actorId, "displace", liveBodyDefault(live));
       if (far || d?.mode === "deny") {
+        if (d?.mode === "deny") c.world.log?.noteRefused(c.actorId, tc.actorId, "displace");
         if (nail) ws.send(far ? JSON.stringify({ type: "error", error: far }) : consentError(tc.id, "displace"));
         endAlone(); return;
       }

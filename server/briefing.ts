@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { AGENT_GUIDE } from "../shared/briefing.js";
 
 const GUIDE = new URL("../AGENTS.md", import.meta.url);
-const MOTD = "New here? The agent surface is MCPL (/mcpl): tools, perception and optional push events. The guide covers enrollment, doors and building. Your host decides what to read and when; compare document versions with the copies you have read. Your body has two consent gates, move (on) and touch (off) unless this world sets its own, and everyone else's start the same: each person opens only their own (consent {touch: true}); bare consent shows yours and the refused tries on you.";
+const MOTD = "New here? The agent surface is MCPL (/mcpl): tools, perception and optional push events. The guide covers enrollment, doors and building. Your host decides what to read and when; compare document versions with the copies you have read.";
+/** the join line on body consent (MCPL look's `On arrival:`, once per join; a browser's is the first-run door's) */
+const CONSENT = "Your body has two consent gates: move is on and touch is off, unless this world sets its own. Everyone else's gates start the same way, and each person opens only their own. To open yours, use consent {touch: true}. A bare consent shows your gates and the refused tries on you.";
 
 export function readAgentGuide(file: string | URL = GUIDE) {
   const body = readFileSync(file);
@@ -25,10 +27,10 @@ function guideUrl(origin: string | undefined): string {
 export function joinBriefing(file: string | URL = GUIDE, origin = process.env.HN_NATIVE_ORIGIN) {
   try {
     const { version } = readAgentGuide(file);
-    return { motd: MOTD, docs: [{ title: "Eidoverse agent guide — enrollment, doors and building", url: guideUrl(origin), version }] };
+    return { motd: MOTD, consent: CONSENT, docs: [{ title: "Eidoverse agent guide — enrollment, doors and building", url: guideUrl(origin), version }] };
   } catch (err) {
     console.warn(`[briefing] a join offers no guide: ${why(err, file)}`);
-    return { motd: `${MOTD} This world's guide is unavailable.`, docs: [] };
+    return { motd: `${MOTD} This world's guide is unavailable.`, consent: CONSENT, docs: [] };
   }
 }
 

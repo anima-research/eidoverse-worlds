@@ -71,8 +71,8 @@ try {
 
   const lines = (value: unknown, base: string | null) => briefingLines(resolveBriefing(value, base));
   check("no briefing (an older sequencer) gives no line", lines(undefined, "http://localhost/").length === 0 && lines({ motd: "no docs array" }, "http://localhost/").length === 0);
-  check("the motd is kept for look's arrival line (the join line on consent gates reaches agents: 12-13), and capped",
-    resolveBriefing({ motd: "m", docs: [] }, null)?.motd === "m" && resolveBriefing({ motd: "x".repeat(5000), docs: [] }, null)?.motd?.length === 1000);
+  check("the consent line is kept for look's arrival line (12-13), and capped",
+    resolveBriefing({ motd: "m", consent: "c", docs: [] }, null)?.consent === "c" && resolveBriefing({ consent: "x".repeat(5000), docs: [] }, null)?.consent?.length === 1000);
   check("a briefing with no document says none is offered", JSON.stringify(lines({ motd: "m", docs: [] }, "http://w.example/")) === JSON.stringify(["Agent guide: none offered on this connection"]));
   check("a resolvable guide is one line with its absolute url and version",
     JSON.stringify(lines({ motd: "m", docs: [{ title: "t", url: AGENT_GUIDE, version: "v1" }] }, "https://w.example/")) === JSON.stringify(["Agent guide: https://w.example/agents.md, version v1 when you joined"]));

@@ -1,9 +1,9 @@
-import { refusalFix } from '../../../shared/protocol/consent.js';
-/** My reach the relay refused (`{type: "reach-refused", to, class, why, fix, code}`, once per pair per REACH_NOTE_MS) as one
- *  sentence: the uniform words, then the rule with my own lantern key (`chord`), never the target's state. */
+import { refusalFix, refusalWords } from '../../../shared/protocol/consent.js';
+/** My reach the relay refused (`{type: "reach-refused", to, class}`, once per pair per REACH_NOTE_MS) as one sentence: the
+ *  uniform words, then the rule with my own lantern key (`chord`). Built here, never from the server's text (no raw ids). */
 export function reachRefusedWords(m, nameOf, chord) {
-  const who = nameOf(m.to) ?? m.to ?? 'someone', why = String(m.why ?? '').split(String(m.to)).join(who);
-  return `your hand toward ${who} wasn't shown to anyone: ${why}. ${m.code === 'consent' ? refusalFix(m.class, chord) : m.fix ?? ''}`.trim();
+  const who = nameOf(m.to) ?? 'someone';
+  return `your hand toward ${who} wasn't shown to anyone: ${refusalWords(who, m.class)}. ${refusalFix(m.class, chord)}`;
 }
 /** An act the authority let reach my body (`{type: "body", kind, spec}`: the body verb, which my lists and gates
  *  allowed) as the puppet message localbody.js already applies, or null when there is nothing to apply here.

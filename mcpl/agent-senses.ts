@@ -47,6 +47,7 @@ export class AgentSenses {
 
   private inboxCursor = 0;
   private inboxSeen = -Infinity;
+  private arrivalSaid: unknown = null;   // the join briefing whose consent line look() has said (once per join)
   emitterNarration = new Map<string, { announced: unknown; latest: unknown; actor: string; timer: ReturnType<typeof setTimeout> }>();
   private lastNear = new Map<string, number>();
   private nearArmed = new Map<string, boolean>();
@@ -503,7 +504,7 @@ export class AgentSenses {
         description: describeSky(this.skyState, now),
       };
     } else delete this.a.worldInfo.sky;
-    if (this.a.briefing?.motd) L.push(`On arrival: ${this.a.briefing.motd}`);
+    const b = this.a.briefing; if (b?.consent && this.arrivalSaid !== b) { L.push(`On arrival: ${b.consent}`); this.arrivalSaid = b; }
     L.push(...briefingLines(this.a.briefing));
     if (Object.keys(this.a.worldInfo).length) L.push(`World: ${JSON.stringify(this.a.worldInfo)}`);
 

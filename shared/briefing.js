@@ -18,7 +18,7 @@ export function resolveBriefing(value, base) {
     if (resolved.url) docs.push({ url: resolved.url, version: doc.version });
     else unknown.push({ version: doc.version, why: resolved.why });
   }
-  return { docs, unknown, motd: typeof value.motd === 'string' && value.motd ? value.motd.slice(0, 1000) : null };
+  return { docs, unknown, consent: typeof value.consent === 'string' && value.consent ? value.consent.slice(0, 1000) : null };
 }
 
 export function briefingLines(briefing) {

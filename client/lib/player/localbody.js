@@ -420,7 +420,7 @@ export function initLocalBody({ logChat: logChatFn }) {
     if (u && vacatedFromMine(u, avatarMounts.get(CONFIG.name)) && dismountMe('script', vacatedAt(u))) toast(`${typeof u.by === 'string' ? u.by : 'someone'} moved what you were occupying, so you stood up`, 'info', 5000);
     const nameOf = (a) => (typeof a === 'string' ? ([...identities].find(([, id]) => id === a)?.[0] ?? a) : null);
     for (const m of Array.isArray(msg?.messages) ? msg.messages : []) {
-      if (m?.type === 'reach-refused') { reachRefused(m, nameOf); continue; }
+      if (m?.type === 'reach-refused') { reachRefused(m, (a) => [...identities].find(([, id]) => id === a)?.[0] ?? null); continue; }   // never a raw id
       const p = bodyActAsPuppet(m); if (!p) continue;
       applyPuppet({ by: nameOf(m.from) ?? 'someone', ...p });
     }
