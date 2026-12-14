@@ -642,4 +642,95 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
   }
 }
 
+{ // PG45–PG50: pure (no-spawn) unit rows for harness serverHealthy and doorHealthy
+  const { serverHealthy, doorHealthy } = await import("../harness/harness.ts");
+  const mockFetch = (fn: (url: string) => Response | Promise<Response>) =>
+    ((input: string | URL | Request) => Promise.resolve(fn(typeof input === "string" ? input : input instanceof URL ? input.href : input.url))) as typeof fetch;
+
+  const r1Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => Response.json({ ok: true, nonce: "n-ours", pid: 42 })) });
+  const r1Probe = await serverHealthy(9999, "n-ours", { probe: "/version", fetchFn: mockFetch((u) => u.endsWith("/health") ? Response.json({ ok: true, nonce: "n-ours" }) : new Response("{}")) });
+  const r1Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("ok n-ours\n")) });
+  check("PG45 serverHealthy and doorHealthy return 'ours' when the nonce matches (and optional secondary probe is 200)",
+    r1Server === "ours" && r1Probe === "ours" && r1Door === "ours", { r1Server, r1Probe, r1Door });
+
+  const r2Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => Response.json({ ok: true, nonce: "n-other", pid: 99 })) });
+  const r2Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("ok n-other\n")) });
+  const r2Bare = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("ok\n")) });
+  const r2SamePid = await serverHealthy(9999, "n-ours", { pid: 42, fetchFn: mockFetch(() => Response.json({ ok: true, nonce: "n-other", pid: 42 })) });
+  check("PG46 serverHealthy and doorHealthy return 'other' for a foreign or missing nonce, and serverHealthy returns an Error when our own pid echoes another nonce",
+    r2Server === "other" && r2Door === "other" && r2Bare === "other" && r2SamePid instanceof Error && /another sequencer's nonce/.test(r2SamePid.message),
+    { r2Server, r2Door, r2Bare, r2SamePid: r2SamePid instanceof Error ? r2SamePid.message : r2SamePid });
+
+  const r3Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("<html>200 ok</html>", { headers: { "content-type": "text/html" } })) });
+  const r3Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("<html>200 ok</html>")) });
+  check("PG47 serverHealthy and doorHealthy return 'other' on a non-JSON / HTML 200 response body",
+    r3Server === "other" && r3Door === "other", { r3Server, r3Door });
+
+  let r4Err: string | null = null;
+  let r4Server: unknown = null;
+  try {
+    r4Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("null", { headers: { "content-type": "application/json" } })) });
+  } catch (e) { r4Err = String(e); }
+  check("PG48 serverHealthy returns 'other' on a JSON null response body (never throws TypeError on h?.nonce)",
+    r4Err === null && r4Server === "other", { r4Server, r4Err });
+
+  const r5Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("Internal Server Error", { status: 500 })) });
+  const r5Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("Internal Server Error", { status: 500 })) });
+  const r5Probe500 = await serverHealthy(9999, "n-ours", { probe: "/version", fetchFn: mockFetch((u) => u.endsWith("/health") ? Response.json({ ok: true, nonce: "n-ours" }) : new Response("booting", { status: 500 })) });
+  check("PG49 HTTP 500 on /health or /healthz returns 'other'; HTTP 500 on the secondary probe after our nonce matched returns 'starting'",
+    r5Server === "other" && r5Door === "other" && r5Probe500 === "starting", { r5Server, r5Door, r5Probe500 });
+
+  const failFetch = mockFetch(() => Promise.reject(new Error("ECONNREFUSED")));
+  const r6Server = await serverHealthy(9999, "n-ours", { fetchFn: failFetch });
+  const r6Door = await doorHealthy(9999, "n-ours", { fetchFn: failFetch });
+  check("PG50 connection refused / fetch throws returns 'starting' for both serverHealthy and doorHealthy",
+    r6Server === "starting" && r6Door === "starting", { r6Server, r6Door });
+}
+
+{ // PG51: ownChild signal reaping — SIGINT (130), SIGTERM (143), SIGHUP (129) exit with 128+sig, run beforeSignalExit hooks, and reap owned sleepers
+  if (win) na("PG51 ownChild signal reaping (SIGINT 130, SIGTERM 143, SIGHUP 129) and beforeSignalExit hook", "POSIX signals");
+  else {
+    const HURL = new URL("../harness/harness.ts", import.meta.url).href;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg51-"));
+    const childScript = path.join(tmp, "owner.ts");
+    fs.writeFileSync(childScript, `import fs from "node:fs";
+import { ownChild, beforeSignalExit } from ${JSON.stringify(HURL)};
+const hookOut = process.env.PG51_HOOK;
+if (hookOut) beforeSignalExit((sig, code) => { fs.writeFileSync(hookOut, sig + ":" + code); });
+const sleeper = ownChild(Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }));
+console.log("SLEEPER " + sleeper.pid);
+await new Promise(() => {});
+`);
+    // processTable() skips zombies: in a container/PID namespace where PID 1 does not reap orphans immediately,
+    // a SIGKILL'd grandchild stays <defunct> (Z) and still answers kill(pid, 0), even though it is already dead.
+    const live = (pid: number) => processTable().some((r) => r.pid === pid && !r.zombie);
+    const results: Record<string, any> = {};
+    try {
+      for (const [sig, wantCode, withHook] of [["SIGINT", 130, false], ["SIGTERM", 143, true], ["SIGHUP", 129, false]] as const) {
+        const hookFile = withHook ? path.join(tmp, `hook-${sig}.txt`) : "";
+        const p = Bun.spawn([process.execPath, childScript], {
+          stdout: "pipe", stderr: "pipe",
+          env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...(hookFile ? { PG51_HOOK: hookFile } : {}) },
+        });
+        let out = "", err = "";
+        void (async () => { for await (const c of p.stdout) out += new TextDecoder().decode(c); })();
+        void (async () => { for await (const c of p.stderr) err += new TextDecoder().decode(c); })();
+        const pidStr = await tryUntil(`owner prints sleeper pid (${sig})`, () => /SLEEPER (\d+)/.exec(out)?.[1] ?? (p.exitCode != null ? "EXITED" : null), { ms: 10_000 });
+        const sleeperPid = pidStr && pidStr !== "EXITED" ? Number(pidStr) : 0;
+        const aliveBefore = sleeperPid > 0 && live(sleeperPid);
+        p.kill(sig);
+        const code = await p.exited;
+        const gone = sleeperPid > 0 && !!(await tryUntil(`sleeper reaped on ${sig}`, () => !live(sleeperPid), { ms: 5000, step: 50 }));
+        if (sleeperPid > 0 && live(sleeperPid)) { try { process.kill(sleeperPid, "SIGKILL"); } catch { /* gone */ } }
+        const hookSaw = hookFile && fs.existsSync(hookFile) ? fs.readFileSync(hookFile, "utf8") : null;
+        results[sig] = { code, wantCode, sleeperPid, aliveBefore, gone, ...(withHook ? { hookSaw } : {}), ...(err ? { err: err.trim().slice(-200) } : {}) };
+      }
+    } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ } }
+    const okAll = (["SIGINT", "SIGTERM", "SIGHUP"] as const).every((s) => results[s]?.code === results[s]?.wantCode && results[s]?.aliveBefore && results[s]?.gone)
+      && results.SIGTERM?.hookSaw === "SIGTERM:143";
+    check("PG51 ownChild reaps owned children on SIGINT (130), SIGTERM (143) and SIGHUP (129), running beforeSignalExit hooks before exit",
+      okAll, results);
+  }
+}
+
 done();

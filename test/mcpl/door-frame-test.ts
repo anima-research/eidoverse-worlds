@@ -28,7 +28,7 @@ const S = suite("door-frame"), { check } = S;
 let startedWorld: Awaited<ReturnType<typeof startServer>> | null = null;
 let door: Awaited<ReturnType<typeof startDoor>> | null = null;
 let MPORT = 0, NONCE = "";
-const doorLog = () => { try { return door ? readFileSync(door.log + ".err", "utf8") : ""; } catch { return ""; } };
+const doorLog = () => { try { return door ? readFileSync(door.errPath, "utf8") : ""; } catch { return ""; } };
 
 /** "ok <nonce>" from /healthz is this test's own door answering; anything else, or nothing, isn't. */
 const healthz = () => fetch(`http://127.0.0.1:${MPORT}/healthz`).then((r) => r.text()).then((t) => t.trim(), (e) => String(e));
@@ -72,12 +72,12 @@ try {
   startedWorld = await startServer({
     ...process.env, WORLDS_DIR: worldsDir, OPT_DIR: join(worldsDir, "opt"), SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
   }, worldsDir, { from: 21000, ms: 30_000, tag: "world" });
-  if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.log}`);
+  if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.logPath}`);
   door = await startDoor({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${startedWorld.port}/ws`,
     MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
   }, worldsDir, { from: 23000, ms: 30_000, tag: "door" });
-  if (door.dead) throw new Error(`MCPL door failed to start (exit ${door.proc.exitCode}); logs at ${door.log}`);
+  if (door.dead) throw new Error(`MCPL door failed to start (exit ${door.proc.exitCode}); logs at ${door.logPath}`);
   MPORT = door.port; NONCE = door.nonce;
   const mcpl = door.proc;
   check("the door and the world are up, and they're this test's own", !startedWorld.dead && !door.dead);

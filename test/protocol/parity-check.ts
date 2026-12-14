@@ -128,7 +128,7 @@ async function server() {
   const f = Bun.spawnSync(["bun", TREE + "tools/world.ts", "found", "glade", "--owner", "Ann"], { cwd: TREE, env: env() });
   if (f.exitCode !== 0) throw new Error(`found: ${f.stderr.toString().slice(-300)}`);
   const s = await startServer(env(), root, { from: 9620, cwd: TREE });
-  if (s.dead) throw new Error(`server didn't start: ${fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8").slice(-400) : ""}`);
+  if (s.dead) throw new Error(`server didn't start: ${fs.existsSync(s.errPath) ? fs.readFileSync(s.errPath, "utf8").slice(-400) : ""}`);
   return (srv = { port: s.port, proc: s.proc });
 }
 async function sock(port: number) {

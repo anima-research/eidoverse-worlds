@@ -40,13 +40,13 @@ try {
   startedWorld = await startServer({
     ...process.env, WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
   }, worldsDir, { from: 9400, ms: 20_000, tag: "world" });
-  if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.log}`);
+  if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.logPath}`);
   const WPORT = startedWorld.port;
   startedDoor = await startDoor({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
     MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
   }, worldsDir, { from: WPORT + 10, ms: 20_000, tag: "door" });
-  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.log}`);
+  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
   const MPORT = startedDoor.port;
 
   // a raw world-WS watcher, present in the world, listening for typing relays

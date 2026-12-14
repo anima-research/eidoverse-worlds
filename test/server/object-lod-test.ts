@@ -413,7 +413,7 @@ async function startServer(extra: Record<string, string | undefined>, lib?: stri
     LOGS, { from: 20000, ms: 30_000, cwd });   // a cold transpile can eat 15s before the first log line
   const proc = s.proc, PORT = s.port;
   live = proc;
-  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
+  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.logPath) + read(s.errPath);
   const version: any = s.dead ? null : await fetch(`http://127.0.0.1:${PORT}/version`).then((r) => r.json()).catch(() => null);
   const up = ownedBy(version, nonce);
   if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log().split("\n").slice(-6).join("\n      ")}`);

@@ -32,13 +32,13 @@ try {
     { ...process.env, ...scratchState(), WORLDS_DIR: worldsDir, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath },
     worldsDir, { from: 8800, probe: "/worlds", ms: 20_000, tag: "world" },
   );
-  if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.log}`);
+  if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.logPath}`);
   const WPORT = world.port;
   mcpl = await startDoor(
     { ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`, MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json" },
     worldsDir, { from: 11800, ms: 20_000, tag: "door" },
   );
-  if (mcpl.dead) throw new Error(`MCPL door failed to start (exit ${mcpl.proc.exitCode}); logs at ${mcpl.log}`);
+  if (mcpl.dead) throw new Error(`MCPL door failed to start (exit ${mcpl.proc.exitCode}); logs at ${mcpl.logPath}`);
   const MPORT = mcpl.port;
 
   // World-side watcher: the ground truth for what reached the log.
@@ -209,8 +209,8 @@ try {
 } catch (e) {
   S.ok(false, "the run reaches its end without throwing", (e as Error).message);   // S.fail is a getter: `S.fail++` threw here and hid e
   console.log(`\x1b[31mFATAL\x1b[0m ${(e as Error).message}\n${(e as Error).stack}`);
-  if (world) showLog(world.log, "world");
-  if (mcpl) showLog(mcpl.log, "mcpl");
+  if (world) showLog(world.logPath, "world");
+  if (mcpl) showLog(mcpl.logPath, "mcpl");
 } finally {
   await Promise.all([mcpl?.close(), world?.close()]);
 }

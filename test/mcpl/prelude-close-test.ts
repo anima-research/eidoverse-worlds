@@ -49,7 +49,7 @@ writeFileSync(examplePath, "{}");
 writeFileSync(statePath, JSON.stringify({ __seq: { "late-reader@commons": 0 } }));
 let ws: WebSocket | undefined;
 let started: Awaited<ReturnType<typeof startDoor>> | undefined;
-const doorLog = () => { try { return started ? readFileSync(started.log, "utf8") : ""; } catch { return ""; } };
+const doorLog = () => { try { return started ? readFileSync(started.logPath, "utf8") : ""; } catch { return ""; } };
 const seen = (): number | undefined => { try { return JSON.parse(readFileSync(statePath, "utf8"))["late-reader"]; } catch { return undefined; } };
 
 try {
@@ -83,7 +83,7 @@ try {
   ok(after === atClose, "G2-059 a session closed during the prelude's history read: nothing writes after its finally (the prelude stops)", { atClose, after });
 } catch (error) {
   ok(false, "the sequence ran to its end", String(error));
-  if (started) try { console.error(readFileSync(`${started.log}.err`, "utf8").slice(-3000)); } catch { /* none */ }
+  if (started) try { console.error(readFileSync(started.errPath, "utf8").slice(-3000)); } catch { /* none */ }
 } finally {
   ws?.close(); proxy.stop(true);
 }

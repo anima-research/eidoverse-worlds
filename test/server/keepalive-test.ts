@@ -85,12 +85,12 @@ try {
   world = await startServer({
     ...process.env, WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
   }, worldsDir, { from: 8957, ms: 20_000, tag: "world" });
-  if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.log}`);
+  if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.logPath}`);
   startedDoor = await startDoor({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${world.port}/ws`,
     MCPL_PING_SEC: String(PING_SEC), MCPL_PING_MISSES: String(MISSES), MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
   }, worldsDir, { from: world.port + 1, ms: 20_000, tag: "door" });
-  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.log}`);
+  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
   MPORT = startedDoor.port;
 
   // ── a thinking agent: connected, handshaken, then silent ──

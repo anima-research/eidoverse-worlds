@@ -23,7 +23,7 @@
  * (scratch WORLDS_DIR, OPT_DIR and AGENT_TOKENS_PATH in one tmpdir: nothing in the repo is touched)
  */
 
-import { mkdtempSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,10 +55,11 @@ const srv = await startServer(
   { ...process.env, WORLDS_DIR: WORLDS, JOIN_TOKEN: DOOR, EIDOVERSE_DIR: LIB, ...scratchState(OPT), PATCH_DIR: PATCH, AGENT_TOKENS_PATH: TOKENS, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" },
   SCRATCH, { from: 21000, probe: "/avatars", ms: 30_000, cwd: ROOT, tag: "server" },
 );
-const PORT = srv.port, BASE = `http://127.0.0.1:${PORT}`, server = srv.proc, CHILD_LOG = srv.log;
+const PORT = srv.port, BASE = `http://127.0.0.1:${PORT}`, server = srv.proc, CHILD_LOG = srv.logPath, CHILD_ERR = srv.errPath;
 const bail = (why: string): never => {
   console.error(`\nFATAL: ${why}\n--- child output ---`);
-  try { console.error(Bun.file(CHILD_LOG).size ? require("node:fs").readFileSync(CHILD_LOG, "utf8").slice(-3000) : "(none)"); } catch { /* none */ }
+  const out = [CHILD_LOG, CHILD_ERR].map((f) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }).join("\n").trim();
+  console.error(out ? out.slice(-3000) : "(none)");
   server.kill(); rmSync(SCRATCH, { recursive: true, force: true });
   process.exit(2);
 };
@@ -91,7 +92,7 @@ try {
   });
   watcher.onmessage = (ev) => { try { const m = JSON.parse(String(ev.data)); if (m.type === "avatar-profile-updated") watcherEvents.push(m); } catch { /* not ours */ } };
   // the world dir is founded before the child starts, so only the child's own words prove the door is ours
-  const owned = await tryUntil("our child says it serves this port", () => existsSync(CHILD_LOG) && new RegExp(`sequencer on http://\\S+:${PORT}\\b`).test(require("node:fs").readFileSync(CHILD_LOG, "utf8")), { ms: 6000 });
+  const owned = await tryUntil("our child says it serves this port", () => existsSync(CHILD_LOG) && new RegExp(`sequencer on http://\\S+:${PORT}\\b`).test(readFileSync(CHILD_LOG, "utf8")), { ms: 6000 });
   if (!owned || server.exitCode !== null) bail(`our child did not say it serves :${PORT} (or exited) — the listener there is not ours`);
   check("door ownership: our child logged it serves this port, and is still running", true);
 

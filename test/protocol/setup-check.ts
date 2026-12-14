@@ -20,7 +20,6 @@ import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
 import http from "node:http";
 import { ENGINE, scratch, linkFile, canLinkFiles } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
-import { tryUntil } from "../gate/wait.ts";
 import { freePort, scratchState, startServer } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -50,7 +49,7 @@ async function start(W, extra = {}) {
   const s = await startServer(env(W, extra), root, { from: 9410, ms: 15_000, cwd: ENGINE });
   return {
     port: s.port, proc: s.proc, dead: s.dead,
-    log: () => (fs.existsSync(s.log) ? fs.readFileSync(s.log, "utf8") : "") + (fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8") : ""),
+    log: () => (fs.existsSync(s.logPath) ? fs.readFileSync(s.logPath, "utf8") : "") + (fs.existsSync(s.errPath) ? fs.readFileSync(s.errPath, "utf8") : ""),
     stop: s.close,
   };
 }

@@ -92,13 +92,13 @@ async function sock(port, headers = undefined) {
 const you = (j) => j.snapshot?.actor;
 
 // ---- C3: a bare name in SERVER_OPERATORS (or the legacy WORLD_ADMIN) is refused loudly; the server still boots (accounts only) ----
-const bootErr = (s) => (fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8") : "") + (fs.existsSync(s.log) ? fs.readFileSync(s.log, "utf8") : "");
+const bootErr = (s) => (fs.existsSync(s.errPath) ? fs.readFileSync(s.errPath, "utf8") : "") + (fs.existsSync(s.logPath) ? fs.readFileSync(s.logPath, "utf8") : "");
 const namesBoth = (err) => /SERVER_OPERATORS/.test(err) && /WORLD_ADMIN/.test(err) && /SERVER_OPERATORS=human:discord:/.test(err);
 if (runs("C3")) for (const v of ["SERVER_OPERATORS", "WORLD_ADMIN"]) { const s = await start({ [v]: "Marigold" }); const err = bootErr(s);
   ok(!s.dead && /REFUSED: .*isn't an account/.test(err) && namesBoth(err) && /\/setup#token=/.test(err),
     `C3 ${v}=<a display name> is refused loudly, naming both variables and the exact form to write; the server still boots (no lockout) and, with no operator left, prints the setup link`, err.slice(-400));
   try { s.proc.kill(); await s.proc.exited; } catch {}
-  for (const f of [s.log, s.log + ".err"]) fs.rmSync(f, { force: true }); }   // it booted: its port and log name are the next start's
+  for (const f of [s.logPath, s.errPath]) fs.rmSync(f, { force: true }); }   // it booted: its port and log name are the next start's
 // C3b (review full-260 L10): the good entries still operate beside a bad one; an operators file that doesn't read is refused, not fatal
 if (runs("C3b")) { const ops = (e, file = null) => { const W2 = path.join(root, `w-ops-${Math.random().toString(36).slice(2)}`); fs.mkdirSync(W2, { recursive: true }); if (file !== null) fs.writeFileSync(path.join(W2, ".operators.json"), file);
     const r = Bun.spawnSync(["bun", "-e", `const m = await import("./server/operators.ts"); console.log(JSON.stringify([...m.OPERATORS].sort()))`], { cwd: ENGINE, env: env({ WORLDS_DIR: W2, ...e }) });
@@ -154,7 +154,7 @@ if (runs("C3m")) { const ops = (e) => { const r = Bun.spawnSync(["bun", "-e", `c
 
 ok(tool(["found", "garden", "--owner", "Ann"]).code === 0 && tool(["found", "orchard", "--owner", "Ann"]).code === 0, "(setup) found two worlds, Ann owns both");
 const srv = await start();
-ok(!srv.dead, "(setup) the server is up", srv.dead ? fs.readFileSync(srv.log + ".err", "utf8").slice(-400) : "");
+ok(!srv.dead, "(setup) the server is up", srv.dead ? fs.readFileSync(srv.errPath, "utf8").slice(-400) : "");
 
 // ---- H3: no founding by joining ----
 if (runs("H3")) { const g = await sock(srv.port); const j = await g.join("nowhere", "Ann");

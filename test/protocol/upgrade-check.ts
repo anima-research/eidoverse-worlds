@@ -146,8 +146,8 @@ fs.writeFileSync(sf, JSON.stringify({ [OP]: { sub: "human:test:op", name: "Opal"
 const srv = await startServer({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), BACKUPS_DIR: "", SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1",
   BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "human:test:op,human:test:op2,human:test:op3,human:test:op4,agent:token:ag", SESSIONS_PATH: sf, AGENT_TOKENS_PATH: AGTOK, EIDO_FLIGHT_REHEARSAL: "" },
   root, { from: 9440, probe: "/worlds", ms: 115_000, cwd: ENGINE, tag: "server" });
-const { port, log: slog } = srv;
-if (srv.dead) { console.log(`  FAIL the server didn't come up: ${fs.existsSync(srv.log + ".err") ? fs.readFileSync(srv.log + ".err", "utf8").slice(-500) : ""}`); process.exit(1); }
+const { port, logPath: slog } = srv;
+if (srv.dead) { console.log(`  FAIL the server didn't come up: ${fs.existsSync(srv.errPath) ? fs.readFileSync(srv.errPath, "utf8").slice(-500) : ""}`); process.exit(1); }
 /** a socket (with a session cookie or none): its messages, a send, and the close */
 async function sock(sid: string | null) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, sid ? { headers: { cookie: `ew_sess=${sid}` } } as any : undefined); const msgs: any[] = []; let closed: any = null;

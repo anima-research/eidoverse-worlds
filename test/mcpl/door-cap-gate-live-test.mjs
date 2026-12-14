@@ -21,8 +21,8 @@
 //      declared "agent", so the frame also carries chat:from-agent and
 //      metadata.declares.
 //
-// The harness owns its ports, its state and its children, the pattern of test/mcpl/join-rfc005-test.ts: free ports
-// (harness kernelPort here; racy, so readiness checks ownership), a per-run nonce both children echo, OS port
+// The harness owns its ports, its state and its children via harness startServer / startDoor (free ports with
+// per-run nonce ownership + squatter retry; kernelPort is only used for the impostor negative control), OS port
 // ownership as a Linux second opinion, scratch-bound tokens/worlds/state, verified termination, and a before/after
 // receipt that the repository's mcpl/state.json was untouched.
 //
@@ -174,17 +174,24 @@ const doorNonceProbe = (port) => async () => {
 writeFileSync(`${statePath}.tmp`, "");
 let seq = null, door = null, obs = null, gatedRef = null, fullRef = null;
 try {
+  const tailErr = (p) => { try { return readFileSync(p, "utf8").trim().slice(-600); } catch { return ""; } };
   seq = await startServer({
-    ...process.env, ...scratchState(), JOIN_TOKEN: JOIN, WORLDS_DIR: scratch, WORLD_INSTANCE_NONCE: NONCE, SKIP_OPT_SWEEP: "1",
+    ...process.env, ...scratchState(), JOIN_TOKEN: JOIN, WORLDS_DIR: scratch, SKIP_OPT_SWEEP: "1",
     AGENT_TOKENS_PATH: tokensPath,   // the world honours the same enrolments the MCPL door does
   }, scratch, { ms: 20_000, tag: "world" });
-  if (seq.dead) throw new Error(`world server failed to start (exit ${seq.proc.exitCode}); logs at ${seq.log}`);
+  if (seq.dead) {
+    const tail = tailErr(seq.errPath);
+    throw new Error(`world server failed to start (exit ${seq.proc.exitCode}); logs at ${seq.logPath}${tail ? `\n${tail}` : ""}`);
+  }
   const SEQ_PORT = seq.port;
   door = await startDoor({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${SEQ_PORT}/ws`, WORLD_TOKEN: JOIN,
     MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
   }, scratch, { ms: 20_000, tag: "door" });
-  if (door.dead) throw new Error(`MCPL door failed to start (exit ${door.proc.exitCode}); logs at ${door.log}`);
+  if (door.dead) {
+    const tail = tailErr(door.errPath);
+    throw new Error(`MCPL door failed to start (exit ${door.proc.exitCode}); logs at ${door.logPath}${tail ? `\n${tail}` : ""}`);
+  }
   const DOOR_PORT = door.port;
   console.log(`sequencer :${SEQ_PORT}, door :${DOOR_PORT}, scratch ${scratch}`);
   await ready("world port owned by OUR child", ownsPort("world", SEQ_PORT, seq.proc), [seq.proc]);

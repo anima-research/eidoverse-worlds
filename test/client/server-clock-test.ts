@@ -90,7 +90,7 @@ const optDir = mkdtempSync(join(tmpdir(), "ew-serverclock-opt-"));
 foundWorlds(worldsDir, [WORLD, `${WORLD}-b`]);   // a join never founds a world
 const srv = await startServer(
   { ...process.env, WORLDS_DIR: worldsDir, ...scratchState(optDir), JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" },
-  worldsDir, { from: Number(process.env.PORT || 20000), probe: "/", ms: 15_000 },
+  worldsDir, { from: 20000, port: process.env.PORT ? Number(process.env.PORT) : undefined, probe: "/", ms: 15_000 },
 );
 const WS_URL = `ws://127.0.0.1:${srv.port}/ws`;
 

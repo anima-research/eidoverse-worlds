@@ -49,7 +49,7 @@ const startedDoor = await startDoor({
   WORLD_URL: h.BASE.replace("http", "ws") + "/ws", WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
   MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,
 }, h.SCRATCH, { from: h.PORT + 100, tag: "door" });
-if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.log}`);
+if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
 const port = startedDoor.port;
 h.track(startedDoor.proc);
 const S = suite("mention-delivery"), { ok, done } = S;
@@ -108,10 +108,6 @@ class Host {
 }
 
 try {
-  await until("owned door ready", async () => {
-    try { return (await (await fetch(`http://127.0.0.1:${port}/healthz`)).text()).trim() === `ok ${h.NONCE}`; }
-    catch { return false; }
-  }, { ms: 8000 });
   let listener = await new Host("listener-token").init();
   const artie = await new Host("artie-token").init();
   let twinSaid = "";
@@ -180,8 +176,8 @@ try {
   check("refused reload cannot erase an active author's name", (await listener.message("after-failed-reload-marker")).author.name === "Artie (kube)");
 } catch (error) {
   check("the sequence ran to its end", false, String(error));
-  console.error(readFileSync(startedDoor.log + ".err", "utf8"));
-  console.error(readFileSync(startedDoor.log, "utf8"));
+  console.error(readFileSync(startedDoor.errPath, "utf8"));
+  console.error(readFileSync(startedDoor.logPath, "utf8"));
   h.record("failure.jsonl", { error: String(error) });
 } finally {
   for (const host of hosts) host.ws.close();

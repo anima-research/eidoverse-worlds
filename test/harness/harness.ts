@@ -1,7 +1,7 @@
 // Shared scratch sequencer/browser ownership and failure evidence for benches.
 import { mkdtempSync, rmSync, appendFileSync, readFileSync, renameSync } from "node:fs";
-import { tmpdir, loadavg, cpus } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { tmpdir, loadavg, cpus, constants as osConstants } from "node:os";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
 import { idAliases } from "./idalias.ts";
@@ -39,7 +39,10 @@ export function freePort(from: number, tries = 40, start = from + Math.floor(Mat
   }
   throw new Error(`no free port in ${start}..${start + tries}`);
 }
-const EADDRINUSE_RE = /EADDRINUSE|address already in use|port \d+ in use/i;
+const isBindCollision = (errText: string, port: number) => errText.split("\n").some((line) =>
+  new RegExp(`Failed to start server\\. Is port ${port} in use\\?`, "i").test(line)
+  || (/\bEADDRINUSE\b|address already in use/i.test(line)
+    && (new RegExp(`(?:[: ])${port}\\b`).test(line) || !/(?:[: ]|port\s+)\d{2,5}\b/i.test(line))));
 const MAX_LOG_BUF = 256 * 1024;
 const appendBuf = (cur: string, chunk: string) => {
   const next = cur + chunk;
@@ -60,11 +63,63 @@ export async function killChild(proc: Bun.Subprocess, graceMs = 2000): Promise<v
     ]);
   } finally { if (timer) clearTimeout(timer); }
 }
+async function closeChild(proc: Bun.Subprocess) { await killChild(proc); children.delete(proc); }
+
+export type HealthStatus = "ours" | "other" | "starting";
+
+/** Probe a scratch world server's `/health` endpoint for `nonce` (and optional secondary `probe` route once owned). */
+export async function serverHealthy(
+  port: number,
+  nonce: string,
+  opts: { probe?: string; pid?: number; timeoutMs?: number; fetchFn?: typeof fetch } = {},
+): Promise<HealthStatus | Error> {
+  const fetchFn = opts.fetchFn ?? globalThis.fetch;
+  const timeoutMs = opts.timeoutMs ?? 800;
+  let res: Response, body: string;
+  try {
+    res = await fetchFn(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(timeoutMs) });
+    body = await res.text();
+  } catch { return "starting"; }
+  if (!res.ok) return "other";
+  let h: { ok?: unknown; nonce?: unknown; pid?: unknown } | null = null;
+  try { h = JSON.parse(body); } catch { return "other"; }
+  if (h?.nonce !== nonce) {
+    if (opts.pid != null && h?.pid === opts.pid) return new Error(`:${port} answered with another sequencer's nonce`);
+    return "other";
+  }
+  if (h.ok !== true) return "other";
+  if (opts.probe) {
+    try {
+      const pr = await fetchFn(`http://127.0.0.1:${port}${opts.probe}`, { signal: AbortSignal.timeout(timeoutMs) });
+      return pr.ok ? "ours" : "starting";
+    } catch { return "starting"; }
+  }
+  return "ours";
+}
+
+/** Probe a scratch MCPL door's `/healthz` endpoint for `ok <nonce>`. */
+export async function doorHealthy(
+  port: number,
+  nonce: string,
+  opts: { timeoutMs?: number; fetchFn?: typeof fetch } = {},
+): Promise<HealthStatus> {
+  const fetchFn = opts.fetchFn ?? globalThis.fetch;
+  const timeoutMs = opts.timeoutMs ?? 800;
+  let res: Response, text: string;
+  try {
+    res = await fetchFn(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(timeoutMs) });
+    text = (await res.text()).trim();
+  } catch { return "starting"; }
+  if (!res.ok) return "other";
+  return text === `ok ${nonce}` ? "ours" : "other";
+}
 
 export type OwnedChild = {
   port: number;
   proc: Bun.Subprocess;
   nonce: string;
+  logPath: string;
+  errPath: string;
   log: () => string;
   stderr: () => string;
   close: () => Promise<void>;
@@ -72,163 +127,185 @@ export type OwnedChild = {
 
 /** Spawn a Bun child on a free (or pinned) port with a fresh per-attempt nonce, poll `healthy(port, nonce, proc)`
  *  until it proves readiness, retry up to `attempts` times on port squatters or bind failures, register exit reaping,
- *  and return bounded teardown (`close()`). */
+ *  and return bounded teardown (`close()`). Passing a pinned `port` implies `attempts: 1`. */
 export async function ownedChild(opts: {
   entry: string;
   args?: string[];
+  entryArgs?: (port: number) => string[];
   cwd?: string;
-  env: (port: number, nonce: string) => Record<string, string | undefined>;
-  healthy: (port: number, nonce: string, proc: Bun.Subprocess) => Promise<boolean | "taken" | Error>;
+  env: (port: number, nonce: string, paths: { logPath: string; errPath: string }) => Record<string, string | undefined>;
+  healthy: (port: number, nonce: string, proc: Bun.Subprocess) => Promise<HealthStatus | Error>;
   attempts?: number;
   startMs?: number;
   name?: string;
-  port?: number | (() => number);
+  port?: number;
+  ports?: number[];
   from?: number;
-  logFiles?: (port: number, attempt: number) => { out: string; err: string };
+  logDir?: string;
+  tag?: string;
+  logPrefix?: string;
+  rotateLogs?: boolean;
   onLine?: (line: string) => void;
 }): Promise<OwnedChild> {
-  const attempts = opts.attempts ?? 3;
+  const attempts = opts.attempts ?? (opts.port != null ? 1 : opts.ports?.length || 3);
   const startMs = opts.startMs ?? 15_000;
   const label = opts.name ?? opts.entry;
   for (let attempt = 1; ; attempt++) {
-    const port = typeof opts.port === "function" ? opts.port() : (attempt === 1 && opts.port ? opts.port : freePort(opts.from ?? 9300));
+    const port = opts.port ?? opts.ports?.[attempt - 1] ?? freePort(opts.from ?? 9300);
     const nonce = crypto.randomUUID();
-    const files = opts.logFiles?.(port, attempt);
-    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), opts.entry], {
+    let logPath = "", errPath = "";
+    if (opts.logDir) {
+      if (opts.rotateLogs) {
+        const stem = opts.tag ?? opts.name ?? "child";
+        logPath = join(opts.logDir, `${stem}.log`);
+        errPath = join(opts.logDir, `${stem}.stderr.log`);
+        if (attempt > 1) {
+          for (const f of [logPath, errPath]) {
+            try { renameSync(f, join(opts.logDir, `attempt${attempt - 1}.${basename(f)}`)); } catch { /* never written */ }
+          }
+        }
+      } else {
+        const stem = opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `${opts.logPrefix ?? opts.name ?? "child"}-${port}`;
+        logPath = join(opts.logDir, `${stem}.log`);
+        errPath = `${logPath}.err`;
+      }
+    }
+    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), opts.entry, ...(opts.entryArgs?.(port) ?? [])], {
       cwd: opts.cwd ?? ROOT,
-      env: opts.env(port, nonce),
-      stdout: files && !opts.onLine ? Bun.file(files.out) : "pipe",
-      stderr: files ? Bun.file(files.err) : "pipe",
+      env: opts.env(port, nonce, { logPath, errPath }),
+      stdout: logPath && !opts.onLine ? Bun.file(logPath) : "pipe",
+      stderr: errPath ? Bun.file(errPath) : "pipe",
     }));
     let outBuf = "", errBuf = "", lineBuf = "";
     const drain = (stream: ReadableStream<Uint8Array> | null, onChunk: (t: string) => void) => stream
       ? (async () => { const d = new TextDecoder(); for await (const c of stream) onChunk(d.decode(c, { stream: true })); const tail = d.decode(); if (tail) onChunk(tail); })().catch(() => {})
       : Promise.resolve();
-    const outDone = (!files || opts.onLine)
+    const outDone = (!logPath || opts.onLine)
       ? drain(proc.stdout as ReadableStream<Uint8Array>, (t) => {
-          if (!files) outBuf = appendBuf(outBuf, t);
-          if (files && opts.onLine) { try { appendFileSync(files.out, t); } catch { /* evidence only */ } }
+          if (!logPath) outBuf = appendBuf(outBuf, t);
+          if (logPath && opts.onLine) { try { appendFileSync(logPath, t); } catch { /* evidence only */ } }
           if (opts.onLine) { lineBuf += t; let nl; while ((nl = lineBuf.indexOf("\n")) >= 0) { opts.onLine(lineBuf.slice(0, nl)); lineBuf = lineBuf.slice(nl + 1); } }
         })
       : Promise.resolve();
-    const errDone = !files
+    const errDone = !errPath
       ? drain(proc.stderr as ReadableStream<Uint8Array>, (t) => { errBuf = appendBuf(errBuf, t); })
       : Promise.resolve();
-    const readErr = () => (files ? readOpt(files.err) : errBuf);
-    const readLog = () => (files ? readOpt(files.out) + readOpt(files.err) : outBuf + errBuf);
-    const close = async () => { await killChild(proc); children.delete(proc); };
+    const readErr = () => (errPath ? readOpt(errPath) : errBuf);
+    const readLog = () => (logPath ? readOpt(logPath) + readOpt(errPath) : outBuf + errBuf);
+    const close = () => closeChild(proc);
     let taken = false;
     let fatal: Error | null = null;
     const up = await tryUntil(`${label} on :${port} is healthy`, async () => {
       if (proc.exitCode != null) {
         await Promise.race([Promise.all([proc.exited, errDone, outDone]), sleep(150)]);
-        if (EADDRINUSE_RE.test(readErr())) taken = true;
+        if (isBindCollision(readErr(), port)) taken = true;
         return true;
       }
       const state = await opts.healthy(port, nonce, proc);
-      if (state === "taken") return (taken = true);
+      if (state === "other") return (taken = true);
       if (state instanceof Error) { fatal = state; return true; }
-      return state;
+      return state === "ours";
     }, { ms: startMs, step: 150 });
     if (taken) {
       await close();
       if (attempt < attempts) continue;
-      throw Object.assign(new Error(`another listener held each of ${attempts} ports in turn (${label}), the last ${port}`), { port, proc, nonce, squatted: true });
+      const tail = readErr().trim().slice(-600);
+      const msg = `another listener held each of ${attempts} port${attempts === 1 ? "" : "s"} in turn (${label}), the last ${port}`;
+      throw Object.assign(new Error(tail ? `${msg}\n${tail}` : msg), { port, proc, nonce, logPath, errPath, squatted: true });
     }
     if (fatal) {
       await close();
-      throw Object.assign(fatal, { port, proc, nonce });
+      throw Object.assign(fatal, { port, proc, nonce, logPath, errPath });
     }
     if (!up || proc.exitCode != null) {
       await close();
       const tail = readErr().trim().slice(-600);
       const why = proc.exitCode != null ? `${label} exited ${proc.exitCode} before readiness` : `${label} never came up on :${port}`;
-      throw Object.assign(new Error(tail ? `${why}\n${tail}` : why), { port, proc, nonce });
+      throw Object.assign(new Error(tail ? `${why}\n${tail}` : why), { port, proc, nonce, logPath, errPath });
     }
-    return { port, proc, nonce, log: readLog, stderr: readErr, close };
+    return { port, proc, nonce, logPath, errPath, log: readLog, stderr: readErr, close };
   }
 }
 
-/** Starts a scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free port. The env given is the
- *  whole environment; PORT and scratchState's OPT_DIR and RELAY_STATE_DIR are added to it. Logs go to <logDir>/<tag or srv-<port>>.log(.err), a retry's to <tag>-<attempt>.log. The promise resolves when
- *  this child answers `probe` with 200. It resolves with `dead` when the child exits or never answers (killing a timed-out
- *  live child). Another process may take the port before the child binds it. Then the child is stopped and a fresh port is
- *  tried, at most twice; after that it throws. */
-export async function startServer(env: Record<string, string | undefined>, logDir: string,
-  opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
-  const probe = opts.probe ?? "/version";
-  let log = "";
+type StartedChild = {
+  port: number;
+  proc: Bun.Subprocess;
+  nonce: string;
+  logPath: string;
+  errPath: string;
+  dead: boolean;
+  close: () => Promise<void>;
+};
+async function startOwned(opts: Parameters<typeof ownedChild>[0], nonceOverride?: string): Promise<StartedChild> {
   try {
-    const c = await ownedChild({
-      entry: "server/server.ts",
-      args: opts.args,
-      cwd: opts.cwd,
-      from: opts.from ?? 9300,
-      startMs: opts.ms ?? 76_000,
-      name: "server",
-      logFiles: (port, attempt) => {
-        const stem = opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `srv-${port}`;
-        log = join(logDir, `${stem}.log`);
-        return { out: log, err: log + ".err" };
-      },
-      env: (port, nonce) => ({ ...env, ...scratchState(env.OPT_DIR, env.RELAY_STATE_DIR), PORT: String(port), BENCH_NONCE: nonce }),
-      healthy: async (port, nonce) => {
-        const health = await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(800) })).text();
-        let h: { nonce?: string } | null = null; try { h = JSON.parse(health); } catch {}
-        if (h?.nonce !== nonce) return "taken";
-        return (await fetch(`http://127.0.0.1:${port}${probe}`, { signal: AbortSignal.timeout(800) })).ok;
-      },
-    });
-    return { port: c.port, proc: c.proc, log, dead: false, close: c.close };
+    const c = await ownedChild(opts);
+    return { port: c.port, proc: c.proc, nonce: nonceOverride || c.nonce, logPath: c.logPath, errPath: c.errPath, dead: false, close: c.close };
   } catch (e: any) {
     if (e?.squatted || !e?.proc) throw e;
-    return { port: e.port, proc: e.proc, log, dead: true, close: async () => {} };
+    return { port: e.port, proc: e.proc, nonce: nonceOverride || e.nonce, logPath: e.logPath ?? "", errPath: e.errPath ?? "", dead: true, close: async () => {} };
   }
 }
 
-/** Starts a scratch `bun [args] mcpl/net-server.ts` (from `cwd`, default this checkout) on a free port. The env given is
+/** Starts a scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free (or pinned) port. The env given is the
+ *  whole environment (or a `(port) => env` builder); PORT, BENCH_NONCE, and scratchState's OPT_DIR and RELAY_STATE_DIR are added to it.
+ *  Logs go to `<logDir>/<tag or srv-<port>>.log(.err)`, a retry's to `<tag>-<attempt>.log`. The promise resolves when `/health` echoes our
+ *  nonce and `probe` answers 200. It resolves with `dead` when the child exits or never answers (killing a timed-out live child). Another
+ *  process may take the port before the child binds it; unless a fixed `port` is pinned, the child is stopped and a fresh port is tried, at
+ *  most twice; after that it throws. */
+export async function startServer(
+  env: Record<string, string | undefined> | ((port: number) => Record<string, string | undefined>),
+  logDir: string,
+  opts: { from?: number; port?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {},
+) {
+  const probe = opts.probe ?? "/version";
+  return startOwned({
+    entry: "server/server.ts",
+    args: opts.args,
+    cwd: opts.cwd,
+    from: opts.from ?? 9300,
+    port: opts.port,
+    startMs: opts.ms ?? 76_000,
+    name: "server",
+    logDir,
+    tag: opts.tag,
+    logPrefix: "srv",
+    env: (port, nonce) => {
+      const base = typeof env === "function" ? env(port) : env;
+      return { ...base, ...scratchState(base.OPT_DIR, base.RELAY_STATE_DIR), PORT: String(port), BENCH_NONCE: nonce };
+    },
+    healthy: (port, nonce) => serverHealthy(port, nonce, { probe }),
+  });
+}
+
+/** Starts a scratch `bun [args] mcpl/net-server.ts` (from `cwd`, default this checkout) on a free (or pinned) port. The env given is
  *  the whole environment; MCPL_PORT, MCPL_INSTANCE_NONCE (unless provided), and MCPL_STATE (unless provided) are added.
  *  Logs go to `<logDir>/<tag or door-<port>>.log(.err)`. Resolves once `/healthz` answers `ok <nonce>`, killing a timed-out
- *  live child. If another listener holds the port before this child binds it, the child is stopped and a fresh port is tried,
- *  at most twice. */
+ *  live child. If another listener holds the port before this child binds it (and no fixed `port` is pinned), the child is
+ *  stopped and a fresh port is tried, at most twice. */
 export async function startDoor(
   env: Record<string, string | undefined>,
   logDir: string,
-  opts: { from?: number; ms?: number; cwd?: string; args?: string[]; tag?: string } = {},
+  opts: { from?: number; port?: number; ms?: number; cwd?: string; args?: string[]; tag?: string } = {},
 ) {
-  let log = "", stem = "";
   const fixedNonce = env.MCPL_INSTANCE_NONCE;
-  try {
-    const c = await ownedChild({
-      entry: "mcpl/net-server.ts",
-      args: opts.args,
-      cwd: opts.cwd,
-      from: opts.from ?? 9800,
-      startMs: opts.ms ?? 20_000,
-      name: "door",
-      logFiles: (port, attempt) => {
-        stem = opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `door-${port}`;
-        log = join(logDir, `${stem}.log`);
-        return { out: log, err: log + ".err" };
-      },
-      env: (port, nonce) => ({
-        ...env,
-        MCPL_PORT: String(port),
-        MCPL_INSTANCE_NONCE: fixedNonce || nonce,
-        MCPL_STATE: env.MCPL_STATE ?? join(logDir, `${stem}-state.json`),
-      }),
-      healthy: async (port, nonce) => {
-        const res = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(800) });
-        const text = (await res.text()).trim();
-        if (text !== `ok ${fixedNonce || nonce}`) return "taken";
-        return res.ok;
-      },
-    });
-    return { port: c.port, proc: c.proc, log, nonce: fixedNonce || c.nonce, dead: false, close: c.close };
-  } catch (e: any) {
-    if (e?.squatted || !e?.proc) throw e;
-    return { port: e.port, proc: e.proc, log, nonce: fixedNonce || e.nonce, dead: true, close: async () => {} };
-  }
+  return startOwned({
+    entry: "mcpl/net-server.ts",
+    args: opts.args,
+    cwd: opts.cwd,
+    from: opts.from ?? 9800,
+    port: opts.port,
+    startMs: opts.ms ?? 20_000,
+    name: "door",
+    logDir,
+    tag: opts.tag,
+    env: (port, nonce, { logPath }) => ({
+      ...env,
+      MCPL_PORT: String(port),
+      MCPL_INSTANCE_NONCE: fixedNonce || nonce,
+      MCPL_STATE: env.MCPL_STATE ?? logPath.replace(/\.log$/, "-state.json"),
+    }),
+    healthy: (port, nonce) => doorHealthy(port, fixedNonce || nonce),
+  }, fixedNonce);
 }
 
 /** Where a test's server children keep their writable state, as env: OPT_DIR (the asset store, its variants and markers,
@@ -243,15 +320,45 @@ export async function startDoor(
  *  RELAY_STATE_DIR follows OPT_DIR unless the caller names its own (`relay`, again not just the inherited one handed back).
  *  Spread it where a child's env names its OPT_DIR, in place of OPT_DIR itself. */
 let stateDir: string | undefined;
+const SIGNALS: [NodeJS.Signals, number][] = [
+  ["SIGINT", 128 + (osConstants.signals.SIGINT ?? 2)],
+  ["SIGTERM", 128 + (osConstants.signals.SIGTERM ?? 15)],
+  ["SIGHUP", 128 + (osConstants.signals.SIGHUP ?? 1)],
+];
 const children = new Set<{ kill(signal?: number | NodeJS.Signals): unknown }>();
+const signalExitHooks = new Set<(sig: NodeJS.Signals, code: number) => void | Promise<void>>();
 let exitReapArmed = false;
-/** Register a child to be killed on process exit (and before shared scratch-store removal). Returns the child. */
+let signalExiting = false;
+function reapChildren() {
+  for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ }
+}
+function armExitReap() {
+  if (exitReapArmed) return;
+  exitReapArmed = true;
+  process.prependListener("exit", reapChildren);
+  for (const [sig, code] of SIGNALS) {
+    process.once(sig, () => {
+      if (signalExiting) return;
+      signalExiting = true;
+      if (!signalExitHooks.size) process.exit(code);
+      void (async () => {
+        for (const fn of [...signalExitHooks]) { try { await fn(sig, code); } catch { /* best effort */ } }
+        process.exit(code);
+      })();
+    });
+  }
+}
+/** Register a callback to run before `ownChild`'s signal exit handler exits the process. Returns an unregister fn. */
+export function beforeSignalExit(fn: (sig: NodeJS.Signals, code: number) => void | Promise<void>): () => void {
+  armExitReap();
+  signalExitHooks.add(fn);
+  return () => { signalExitHooks.delete(fn); };
+}
+/** Register a child to be killed on process exit and on SIGINT/SIGTERM/SIGHUP (and before shared scratch-store removal).
+ *  `SIGKILL` of the test process always leaks; only the gate's process-group kill covers that. Returns the child. */
 export function ownChild<T extends { kill(signal?: number | NodeJS.Signals): unknown }>(child: T): T {
   children.add(child);
-  if (!exitReapArmed) {
-    exitReapArmed = true;
-    process.on("exit", () => { for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ } });
-  }
+  armExitReap();
   return child;
 }
 const inGateScratch = (dir: string) => {
@@ -265,7 +372,7 @@ export function scratchState(opt?: string, relay?: string): { OPT_DIR: string; R
   if (!OPT_DIR) {
     const d = OPT_DIR = stateDir = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "eido-opt-"));
     if (!process.env.PROTOCOL_SCRATCH) process.on("exit", () => {
-      for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ }
+      reapChildren();
       if (!process.env.PROTOCOL_KEEP) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
     });
   }
@@ -342,7 +449,7 @@ type ScratchOptions = {
   serverEnv?: Record<string, string>;
   portFrom?: number;
   // Tests may seed a log before boot or instrument asset I/O in the child.
-  prepare?: (scratch: string, port: number) => void | Promise<void>;
+  prepare?: (scratch: string) => void | Promise<void>;
   preload?: string;
   /** worlds to found before boot (joining never founds one); `owner` founds them (default "owner"). */
   worlds?: string[];
@@ -356,8 +463,8 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
   // under the gate's per-suite dir when there is one: on Windows tmpdir() is TEMP, which run.ts leaves alone (setting it hung
   // suites, 10-23), so a failure's [bench] logs would land where CI never uploads them
   const SCRATCH = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), `ew-${name}-`));
-  const procs: Bun.Subprocess[] = [];
   const cleanupHooks: (() => Promise<void> | void)[] = [];
+  const onCleanup = (fn: () => Promise<void> | void) => { cleanupHooks.push(fn); };
   let cleaned = false, announced = false;
   const record = (file: string, value: unknown) => {
     try { appendFileSync(join(SCRATCH, file), JSON.stringify(value) + "\n"); } catch { /* retain whatever was already written */ }
@@ -373,11 +480,11 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
       } catch { /* child may not have started */ }
     }
   };
-  const reap = () => { for (const p of procs) { try { p.kill(); } catch { /* exited */ } } };
+  let offSignal = () => {};
   async function cleanup(code = Number(process.exitCode ?? 0) || (failedChecks ? 1 : 0)) {
     if (cleaned) return; cleaned = true;
+    offSignal();
     for (const fn of cleanupHooks) { try { await fn(); } catch { /* best effort */ } }
-    await Promise.all(procs.map((p) => { children.delete(p); return killChild(p); }));
     if (code) evidence();
     else if (!process.env.PROTOCOL_KEEP) { try { rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ } }   // KEEP keeps a passing run's logs too
   }
@@ -387,15 +494,16 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
     await cleanup(code);
     process.exit(code);
   }
-  process.on("exit", (code) => {
-    reap();
-    if (!cleaned && code) evidence();
-  });
+  process.on("exit", (code) => { if (!cleaned && code) evidence(); });
   process.once("uncaughtException", (err) => { void die(1, err.stack ?? String(err)); });
   process.once("unhandledRejection", (err) => { void die(1, err instanceof Error ? err.stack ?? String(err) : String(err)); });
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { void die(130, `interrupted: ${sig}`); });
-  const track = (p: Bun.Subprocess) => { procs.push(p); return p; };
-  await opts.prepare?.(SCRATCH, opts.portFrom ?? 8950);
+  offSignal = beforeSignalExit(async (sig, code) => {
+    console.error(`interrupted: ${sig}`);
+    record("failure.jsonl", { code, lines: [`interrupted: ${sig}`] });
+    await cleanup(code);
+  });
+  const track = <T extends Bun.Subprocess>(p: T): T => { ownChild(p); onCleanup(() => closeChild(p)); return p; };
+  await opts.prepare?.(SCRATCH);
   if (opts.worlds?.length) foundWorlds(join(SCRATCH, "worlds"), opts.worlds, opts.owner);
   const EIDOVERSE_DIR = opts.serverEnv?.EIDOVERSE_DIR ?? process.env.EIDOVERSE_DIR ?? join(ROOT, "..", "eidoverse-video");
   const child = await ownedChild({
@@ -404,30 +512,18 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
     from: opts.portFrom ?? 8950,
     startMs: 25_000,
     name: "sequencer",
+    logDir: SCRATCH,
+    tag: "sequencer",
+    rotateLogs: true,
     onLine: opts.onLine,
-    logFiles: (_port, attempt) => {
-      if (attempt > 1) {
-        for (const f of ["sequencer.log", "sequencer.stderr.log"]) {
-          try { renameSync(join(SCRATCH, f), join(SCRATCH, `attempt${attempt - 1}.${f}`)); } catch { /* never written */ }
-        }
-      }
-      return { out: join(SCRATCH, "sequencer.log"), err: join(SCRATCH, "sequencer.stderr.log") };
-    },
     env: (port, nonce) => ({
       ...process.env, JOIN_TOKEN: "", EIDOVERSE_DIR, ...scratchState(), ...opts.serverEnv,   // never the checkout's assets/opt, nor an inherited live one (scratchState)
       PORT: String(port), WORLDS_DIR: join(SCRATCH, "worlds"), RELAY_STATE_DIR: SCRATCH, BENCH_NONCE: nonce,
     }),
-    healthy: async (port, nonce, proc) => {
-      const r = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) });
-      if (!r.ok) return false;
-      const j = await r.json() as { nonce?: string; pid?: number };
-      if (j.nonce === nonce) return true;
-      if (j.pid !== proc.pid) return "taken";
-      return new Error(`:${port} answered with another sequencer's nonce`);   // our own child, wrong identity: a real bug
-    },
+    healthy: (port, nonce, proc) => serverHealthy(port, nonce, { pid: proc.pid, timeoutMs: 1000 }),
   }).catch((e) => die(2, e instanceof Error ? e.message : String(e)));
-  const onCleanup = (fn: () => Promise<void> | void) => { cleanupHooks.push(fn); };
-  const PORT = child.port, BASE = `http://127.0.0.1:${PORT}`, NONCE = child.nonce, seq = track(child.proc);
+  onCleanup(() => child.close());
+  const PORT = child.port, BASE = `http://127.0.0.1:${PORT}`, NONCE = child.nonce, seq = child.proc;
   return { PORT, BASE, SCRATCH, NONCE, EIDOVERSE_DIR, seq, track, onCleanup, record, cleanup, die, sleep };
 }
 

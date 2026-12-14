@@ -4,29 +4,29 @@
 // hashed piper chunk name (piper-o91UDS6e.js) is pinned on purpose: this is what notices a dep bump renaming it.
 
 import { join } from "node:path";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { suite } from "../gate/suite.ts";
-import { ownedChild, scratchState } from "../harness/harness.ts";
+import { serverHealthy, startServer } from "../harness/harness.ts";
 
 const S = suite("served-routes");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 
-// the child's per-run nonce on /version (EIDO_BOOT_NONCE) is checked before any vector and again after them
+// the child's per-run nonce on /health (BENCH_NONCE) is checked before any vector and again after them
 const scratch = mkdtempSync(join(tmpdir(), "served-routes-"));
 process.on("exit", () => { try { rmSync(scratch, { recursive: true, force: true }); } catch { /* best effort */ } });
-const srv = await ownedChild({
-  entry: "server/server.ts", from: 20000, startMs: 15_000, name: "served-routes server",
-  env: (port, nonce) => ({ ...process.env, ...scratchState(), PORT: String(port), JOIN_TOKEN: "served-routes-test", WORLDS_DIR: scratch, EIDO_BOOT_NONCE: nonce, GZIP_MAX_MB: "1" }),
-  healthy: async (port, nonce) => {
-    const r = await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(1000) });
-    const v = await r.json().catch(() => null);
-    return v?.nonce === nonce ? true : "taken";
-  },
-});
+const srv = await startServer(
+  { ...process.env, JOIN_TOKEN: "served-routes-test", WORLDS_DIR: scratch, GZIP_MAX_MB: "1" },
+  scratch,
+  { from: 20000, ms: 15_000, tag: "served-routes" },
+);
+if (srv.dead) {
+  const errTail = (() => { try { return readFileSync(srv.errPath, "utf8").trim().slice(-600); } catch { return ""; } })();
+  throw new Error(`served-routes server failed to start (exit ${srv.proc.exitCode})${errTail ? `\n${errTail}` : ""}`);
+}
 const PORT = srv.port, BASE = `http://127.0.0.1:${PORT}`, NONCE = srv.nonce, server = srv.proc;
 const childAlive = () => server.exitCode === null && server.signalCode === null;
-const ours = async () => { try { return (await (await fetch(`${BASE}/version`)).json()).nonce === NONCE; } catch { return false; } };
+const ours = async () => (await serverHealthy(PORT, NONCE)) === "ours";
 check("listener on a verified-free port is OUR child (nonce round-trip)", childAlive() && await ours(), `:${PORT} child ${childAlive() ? "alive" : `exited ${server.exitCode}`}`);
 
 // containment (#381 bot review 1): the store a test child gets, read in a fresh process under each environment. An OPT_DIR

@@ -15,7 +15,7 @@ import { generateKeyPairSync, createPublicKey, sign as cryptoSign } from "node:c
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, scratchState, ownedChild } from "../harness/harness.ts";
+import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { verifyToken } from "../../server/aid1.ts";
 import { accountTag, nameTagKey } from "../../server/directory.ts";
@@ -81,19 +81,19 @@ foundWorlds(worldsDir, ["authtest"]);   // joining never founds a world
 const tokensPath = join(worldsDir, "tokens.json");
 await Bun.write(tokensPath, JSON.stringify({ "authtest-claude-bearer": { id: "claude" } }));
 const optDir = mkdtempSync(join(tmpdir(), "authtest-opt-"));
-const srv = await ownedChild({
-  entry: "server/server.ts", from: 9420, port: process.env.PORT ? Number(process.env.PORT) : undefined, name: "auth-test server",
-  env: (port, nonce) => ({
-    ...process.env, PORT: String(port), BENCH_NONCE: nonce, WORLDS_DIR: worldsDir, JOIN_TOKEN: DOOR,
+const srv = await startServer(
+  (port) => ({
+    ...process.env, WORLDS_DIR: worldsDir, JOIN_TOKEN: DOOR,
     HN_NATIVE_ORIGIN: `http://127.0.0.1:${port}`, HN_ISSUER_KEY: ISSUER_ID, HN_ISS: ISS, HN_REQUIRE_LOGIN: "0", AGENT_TOKENS_PATH: tokensPath, SKIP_OPT_SWEEP: "1", ...scratchState(optDir),
     HN_SESSIONS_FILE: join(worldsDir, "sessions.json"),   // never the checkout's .sessions.json (server/auth.ts default)
   }),
-  healthy: async (port, nonce) => {
-    const h = await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(800) })).json().catch(() => null);
-    if (h?.nonce !== nonce) return "taken";
-    return (await fetch(`http://127.0.0.1:${port}/authcfg`, { signal: AbortSignal.timeout(800) })).ok;
-  },
-});
+  worldsDir,
+  { from: 9420, port: process.env.PORT ? Number(process.env.PORT) : undefined, probe: "/authcfg", ms: 15_000, tag: "auth-server" },
+);
+if (srv.dead) {
+  const errTail = (() => { try { return readFileSync(srv.errPath, "utf8").trim().slice(-600); } catch { return ""; } })();
+  throw new Error(`auth-test server failed to start (exit ${srv.proc.exitCode})${errTail ? `\n${errTail}` : ""}`);
+}
 HTTP = `http://127.0.0.1:${srv.port}`;
 WS_URL = `ws://127.0.0.1:${srv.port}/ws`;
 

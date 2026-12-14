@@ -103,7 +103,7 @@ try {
     const s = await startServerIn({ ...process.env, WORLDS_DIR: worlds, SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1", JOIN_TOKEN: "", SERVER_OPERATORS: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...env },
       S, { from: 9100, probe: "/health", ms: 115_000, args: pre, tag });
     procs.push(s.proc);
-    if (s.dead) throw new Error(`${tag} server didn't come up: ${fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8").slice(-800) : ""}`);
+    if (s.dead) throw new Error(`${tag} server didn't come up: ${fs.existsSync(s.errPath) ? fs.readFileSync(s.errPath, "utf8").slice(-800) : ""}`);
     return s.port;
   };
   /** One join; resolves with every message received and the close code. */

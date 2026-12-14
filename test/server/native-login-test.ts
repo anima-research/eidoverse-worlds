@@ -149,7 +149,10 @@ console.log("NATIVE LOGIN — over a real server's HTTP + WS");
     HN_SESSIONS_FILE: join(scratch, "sessions.json"), AGENT_TOKENS_PATH: join(scratch, "tokens.json"),
     HN_ISSUER_KEY: issuer, HN_ISS: "id.test", HN_AUD: "eidoverse", HN_NATIVE_ORIGIN: "", HN_REQUIRE_LOGIN: "0",   // unset, as a self-hoster runs it: the pairing page is this server's own origin, never the public show's
   }, scratch, { from: 18000, probe: "/authcfg" });
-  if (srv.dead) throw new Error("scratch server failed to start");
+  if (srv.dead) {
+    const tail = (() => { try { return readFileSync(srv.errPath, "utf8").trim().slice(-600); } catch { return ""; } })();
+    throw new Error(`scratch server failed to start (exit ${srv.proc.exitCode})${tail ? `\n${tail}` : ""}`);
+  }
   const origin = `http://127.0.0.1:${srv.port}`;
   const sockets: WebSocket[] = [];
   const post = (path: string, body: object, headers: Record<string, string> = {}) =>

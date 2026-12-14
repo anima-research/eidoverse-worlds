@@ -78,7 +78,7 @@ try {
     MCPL_STATE: join(root, "state.json"), MCPL_INSTANCE_NONCE: `ar${process.pid}`, MCPL_ACCESS_PROBE_MS: String(PROBE_MS),
     HN_ISSUER_KEY: ISSUER_ID, HN_ISS: "id.test", HN_AUD: "eidoverse",
   }, root, { from: 9800, ms: 20_000, tag: "door" });
-  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.log}`);
+  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
   MPORT = startedDoor.port;
 
   const a = dial(); open.push(a);

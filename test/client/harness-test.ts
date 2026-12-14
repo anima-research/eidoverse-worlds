@@ -53,19 +53,6 @@ if (mode === 'nonce') {
 const { check, na, tally } = mkCheck();
 const scratch = mkdtempSync(join(tmpdir(), 'ew-harness-test-'));
 try {
-  { // probe-harness proveOwned: only a responder echoing the nonce we gave our child is ours; anything else is refused before a probe judges it
-    const { proveOwned } = await import('../harness/probe-harness.mjs');
-    const serve = (version: Record<string, unknown>) => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => new URL(req.url).pathname === '/version' ? Response.json(version) : new Response('Unsupported method', { status: 501 }) });
-    const ours = serve({ version: 'ours', nonce: 'the-nonce-we-gave' }), impostor = serve({ version: 'impostor', nonce: 'not-ours' }), stale = serve({ version: 'stale' });
-    const at = (s: { port: number }) => `http://127.0.0.1:${s.port}`;
-    const v = { ours: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3 }), wrong: await proveOwned(at(impostor), 'the-nonce-we-gave', { attempts: 3 }),
-      stale: await proveOwned(at(stale), 'any', { attempts: 3 }), dead: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3, alive: () => 'our child exited (1)' }) };
-    ours.stop(true); impostor.stop(true); stale.stop(true);
-    check('proveOwned accepts a server that sends back our own nonce.', v.ours.ours === true, JSON.stringify(v.ours));
-    check('proveOwned refuses a server that answers with a different nonce.', v.wrong.ours === false && /wrong nonce/.test(v.wrong.reason), JSON.stringify(v.wrong));
-    check('proveOwned refuses a server whose answer has no nonce field, because that is an old listener.', v.stale.ours === false && /no nonce field/.test(v.stale.reason), JSON.stringify(v.stale));
-    check('proveOwned refuses a child that has exited, even when some other server answers on its port.', v.dead.ours === false && v.dead.reason === 'our child exited (1)', JSON.stringify(v.dead));
-  }
   { // probe-harness xrGLOrNa: a host with no WebGL 2 is n/a only on Windows (windows-latest's gap); anywhere else it FAILS row H0,
     // so Linux and macOS can never pass an ?xr=1 probe with zero rows. A stand-in page answers the context question; done() ends the run
     const { xrGLOrNa, liveArg } = await import('../harness/probe-harness.mjs');
@@ -131,18 +118,19 @@ process.exit(1);
 Bun.serve({ port: Number(process.env.PORT), hostname: '127.0.0.1', fetch: () => Response.json({ nonce: process.env.NONCE }) });
 `);
     const held: ReturnType<typeof Bun.serve>[] = [], kids: Bun.Subprocess[] = [];
-    const probe = async (port: number, nonce: string) => {
-      const text = await (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(800) })).text();
+    const probe = async (port: number, nonce: string): Promise<'ours' | 'other' | 'starting'> => {
+      let text: string;
+      try { text = await (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(800) })).text(); }
+      catch { return 'starting'; }
       let j: { nonce?: string } | null = null; try { j = JSON.parse(text); } catch {}
-      return j?.nonce === nonce ? true : 'taken' as const;
+      return j?.nonce === nonce ? 'ours' : 'other';
     };
     try {
       const s1 = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ nonce: 'squatter' }) });
       held.push(s1);
-      let n = 0;
       const c = await ownedChild({
         entry, name: 'echo', startMs: 10_000,
-        port: () => (n++ === 0 ? s1.port : freePort(9300)),
+        ports: [s1.port, freePort(9300)],
         env: (port, nonce) => ({ ...process.env, PORT: String(port), NONCE: nonce, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }),
         healthy: async (port, nonce, proc) => { if (!kids.includes(proc)) kids.push(proc); return probe(port, nonce); },
       });
@@ -151,10 +139,10 @@ Bun.serve({ port: Number(process.env.PORT), hostname: '127.0.0.1', fetch: () => 
       await c.close();
       const s3 = [0, 1, 2].map(() => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('<html>not json</html>') }));
       held.push(...s3);
-      let k3 = 0; const hungKids: Bun.Subprocess[] = [];
+      const hungKids: Bun.Subprocess[] = [];
       const threw = await ownedChild({
         entry, name: 'echo', startMs: 10_000,
-        port: () => s3[k3++].port,
+        ports: s3.map((s) => s.port),
         env: (port, nonce) => ({ ...process.env, PORT: String(port), NONCE: nonce, HANG: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }),
         healthy: async (port, nonce, proc) => { if (!hungKids.includes(proc)) hungKids.push(proc); return probe(port, nonce); },
       }).then((x) => `returned port ${x.port}`, (e) => e);

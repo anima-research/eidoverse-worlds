@@ -38,10 +38,10 @@
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ownedChild, scratchState } from "../harness/harness.ts";
+import { scratchState, startServer as startServerIn } from "../harness/harness.ts";
 
 const STUB = fileURLToPath(new URL('../stubs/lod-client-stub.mjs', import.meta.url));
 plugin({
@@ -521,6 +521,8 @@ const ROOT = resolve(import.meta.dir, '..', '..');
 const OPT = mkdtempSync(join(tmpdir(), 'ew-lodc-opt-'));   // the child's OPT_DIR: its boot sweep bakes here, never into the checkout
 const NOWHERE = mkdtempSync(join(tmpdir(), 'ew-lodc-nowhere-'));   // no encoder anywhere: an untextured fixture reduces without one
 const LIB = mkdtempSync(join(tmpdir(), 'ew-lodc-lib-'));
+const LOGS = mkdtempSync(join(tmpdir(), 'ew-lodc-logs-'));
+const WORLDS = mkdtempSync(join(tmpdir(), 'ew-lodc-w-'));
 mkdirSync(join(LIB, 'eidoverse', 'assets', 'models'), { recursive: true });
 const HEAVY = 'eidoverse/assets/models/lod_client_heavy.glb';        // 161² verts → reduced
 const AUTHORED = 'eidoverse/assets/models/lod_client_authored.glb';  // 81 verts, with an AUTHORED `recipe` extra equal to the running one
@@ -529,10 +531,9 @@ let child: Bun.Subprocess | null = null;
 const cleanup = () => {
   try { child?.kill(); } catch { /* gone */ }
   for (const rel of mine) try { rmSync(join(OPT, rel), { force: true }); } catch { /* best effort */ }
-  for (const d of [LIB, NOWHERE, OPT]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
+  for (const d of [LIB, NOWHERE, OPT, LOGS, WORLDS]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
 };
 process.on('exit', cleanup);
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { cleanup(); process.exit(1); });
 // a run killed mid-way may have left last time's variants in OPT_DIR: a STALE
 // variant (older than the fixture written below) is exactly what the server
 // refuses to serve (#156 freshness), so clear before writing, and wait for a
@@ -563,25 +564,26 @@ async function gridGlb(tag: string, cells: number, extras: object | null): Promi
   return new NodeIO().writeBinary(doc);
 }
 
-/** Process-owned, as object-lod-test spawns it: the per-run nonce goes INTO
- *  the child and must come back on /version before anything counts as up. */
+/** Process-owned via startServer: /health echoes BENCH_NONCE and /version answers before anything counts as up. */
 async function startServer() {
-  let version: any = null;
   try {
-    const c = await ownedChild({
-      entry: join(ROOT, 'server', 'server.ts'), from: 20000, startMs: 30_000, name: 'lod-client server',
-      env: (port, nonce) => ({ ...process.env, SKIP_OPT_SWEEP: undefined, ...scratchState(OPT), PORT: String(port), JOIN_TOKEN: 'test-door',
-        WORLD_INSTANCE_NONCE: nonce, WORLDS_DIR: mkdtempSync(join(tmpdir(), 'ew-lodc-w-')), EIDOVERSE_DIR: LIB,
-        KTX2_TOKTX: join(NOWHERE, 'no-such'), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE }),
-      healthy: async (port, nonce) => {
-        const v = await (await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(1000) })).json().catch(() => null);
-        if (!v || typeof v !== 'object' || v.instance !== nonce) return 'taken';
-        version = v; return true;
-      },
-    });
-    child = c.proc;
-    return { up: true, base: `http://127.0.0.1:${c.port}`, key: keyFromVersion(version), lod: lodFromVersion(version), log: c.log,
-      stop: async () => { child = null; await c.close(); } };
+    const s = await startServerIn(
+      { ...process.env, SKIP_OPT_SWEEP: undefined, ...scratchState(OPT), JOIN_TOKEN: 'test-door',
+        WORLDS_DIR: WORLDS, EIDOVERSE_DIR: LIB,
+        KTX2_TOKTX: join(NOWHERE, 'no-such'), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE },
+      LOGS, { from: 20000, ms: 30_000, cwd: ROOT },
+    );
+    child = s.proc;
+    const read = (f: string) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
+    const log = () => read(s.logPath) + read(s.errPath);
+    if (s.dead) {
+      console.log(`      child did not come up OWNED (exit ${s.proc.exitCode}):\n${log().slice(-600)}`);
+      return { up: false, base: '', key: null, lod: null, log, stop: async () => { child = null; await s.close(); } };
+    }
+    const base = `http://127.0.0.1:${s.port}`;
+    const version: any = await fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()).catch(() => null);
+    return { up: true, base, key: keyFromVersion(version), lod: lodFromVersion(version), log,
+      stop: async () => { child = null; await s.close(); } };
   } catch (e) {
     console.log(`      child did not come up OWNED: ${e instanceof Error ? e.message : String(e)}`);
     return { up: false, base: '', key: null, lod: null, log: () => '', stop: async () => {} };

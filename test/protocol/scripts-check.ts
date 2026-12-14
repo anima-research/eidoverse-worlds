@@ -1571,7 +1571,7 @@ const serverCases: Case[] = [{ id: "S1", server: true, what: "the server: a worl
   const { port } = srv;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   try {
-    if (srv.dead) return { up: false, err: fs.existsSync(srv.log + ".err") ? fs.readFileSync(srv.log + ".err", "utf8").slice(-600) : "" };
+    if (srv.dead) return { up: false, err: fs.existsSync(srv.errPath) ? fs.readFileSync(srv.errPath, "utf8").slice(-600) : "" };
     const client = async (name: string) => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs: any[] = []; const waiters = new Map(); let n = 0;
       ws.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); msgs.push(m); if (m.type === "reply") { const fn = waiters.get(m.id); if (fn) { waiters.delete(m.id); fn(m.reply); } } };
       await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -1604,7 +1604,7 @@ const serverCases: Case[] = [{ id: "S1", server: true, what: "the server: a worl
     const { L, st0, tickActs } = w;
     const dbg = await new Promise<any>((res) => { const on = (ev: any) => { const m = JSON.parse(String(ev.data)); if (m.type === "debug" && m.reqId === "d1") { ann.ws.removeEventListener("message", on); res(m); } };
       ann.ws.addEventListener("message", on); ann.send({ type: "debug", scripts: true, reqId: "d1" }); setTimeout(() => res(null), 3000); });
-    const srvLog = fs.readFileSync(srv.log, "utf8") + (fs.existsSync(srv.log + ".err") ? fs.readFileSync(srv.log + ".err", "utf8") : "");
+    const srvLog = fs.readFileSync(srv.logPath, "utf8") + (fs.existsSync(srv.errPath) ? fs.readFileSync(srv.errPath, "utf8") : "");
     ann.ws.close(); bob.ws.close();
     return { mk: mk.ok, inst: show(inst), clock: show(clock), ring: ring.script?.status, ringBusy, waited, rejoined, ringWhy: ring.script?.status === "ran" ? undefined : `${ring.script?.code}: ${ring.script?.why ?? show(ring)}`.slice(0, 160), rung: st0["t/bell"]?.rung, tickActs, beats: st0["t/beats"], hello: st0["t/hello"] === bob.you,
       sawScript: bob.msgs.some((m) => m.type === "log" && m.entries.some((e: any) => e.actor === `script:${B1}` && e.body?.on === "tick")),
