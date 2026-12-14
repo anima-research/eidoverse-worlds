@@ -1,7 +1,7 @@
-// test/client/colour-picker-test.ts — the Inspector's colour field is a picker made of solid cells (R 10-12), its DOM rows
+// test/client/colour-picker-dom-test.ts — the Inspector's colour field is a picker made of solid cells (R 10-12), its DOM rows
 // under happy-dom: edit/widgets.js WIDGETS.color.dom, the edit it commits and the recents it keeps. The page's own wiring
 // (the Inspector's Light card recolouring a real light) is test/client/colour-picker-probe.ts, in headless Chromium (G4-050).
-//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/colour-picker-test.ts
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/colour-picker-dom-test.ts
 // @ts-nocheck
 import path from "node:path";
 import { ENGINE } from "../gate/common.ts";

@@ -1,7 +1,7 @@
-// test/water/preview-check.ts — preview.ts sends the manifest's effect uploads before its batch, as import.ts --apply does
+// test/water/water-preview-check.ts — preview.ts sends the manifest's effect uploads before its batch, as import.ts --apply does
 // (the dust effect was never uploaded, so the scratch world's emitters drew nothing). The public #248 manifest
 // through import.ts --dry is the bundle (no GLBs: the batch names models the preview copies only when present).
-//   bun test/water/preview-check.ts
+//   bun test/water/water-preview-check.ts
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -33,4 +33,4 @@ try {
   }
   C("P1", `the manifest's effect '${name}' is stored in the preview world (the particles child's emitter can fetch it)`, !!name && effect?.ok === true && (effect?.reply?.effect?.name === name || effect?.effect?.name === name), effect);
 } finally { pv.kill("SIGTERM"); await tryUntil("the preview exits", () => pv.exitCode !== null || pv.signalCode !== null, { ms: 5000 }); }
-console.log(`[preview-check] ${fail ? `${fail} failed` : "all passed"}`); process.exit(fail ? 1 : 0);
+console.log(`[water-preview-check] ${fail ? `${fail} failed` : "all passed"}`); process.exit(fail ? 1 : 0);

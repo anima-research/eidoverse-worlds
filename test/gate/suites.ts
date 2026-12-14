@@ -15,15 +15,16 @@ export type SuiteMeta = {
   needs: string | null;
   timeout: number | null;
   tail: number;
+  meter: "native" | null;
 };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const SKIP_DIRS = new Set(["labs", "stubs", "fixtures", "node_modules"]);
 const SUITE_GLOB = /-(test|check|probe)\.(ts|mjs|js)$/;
-const BUN_TEST_RUNNER = "harness/bun-test.ts";
+const BUN_TEST_RUNNER = "harness/bun-runner.ts";
 const VALID_LANES = new Set<Lane>(["core", "main", "browser"]);
 const VALID_NEEDS = new Set(["EIDOVERSE_DIR", "python3", "python3 + cryptography"]);
-const CORE_FIRST = ["kernel", "trig", "laws", "engine", "normative", "gov-reserved", "diffcheck", "hygiene", "procgroup"];
+const GATE_LIKE = /^\s*(?:\/\/|\/\*+|\*)\s*gate(?:\s*:|\s+[a-z][a-z0-9_-]*=)/i;
 
 /** Derive the suite name from a test/-relative path: strip `-(test|check).<ext>`, keep `-probe` for `*-probe.<ext>`. */
 export function suiteNameOf(rel: string): string {
@@ -32,36 +33,28 @@ export function suiteNameOf(rel: string): string {
   return base.replace(/\.(ts|mjs|js)$/, "");
 }
 
-function splitOutsideQuotes(s: string, sep: string): string[] | null {
-  const out: string[] = []; let cur = "", q = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === '"') { q = !q; cur += c; }
-    else if (!q && c === sep) { if (!cur) return null; out.push(cur); cur = ""; }
-    else cur += c;
-  }
-  if (q || !cur) return null;
-  out.push(cur);
-  return out;
-}
-
 function parseSuffixArgs(spec: string): { suffix: string; args: string } | null {
   const m = /^([a-z0-9][a-z0-9-]*):(?:"([^"]+)"|([^\s",]+))$/.exec(spec);
   return m ? { suffix: m[1], args: (m[2] ?? m[3]).trim() } : null;
 }
 
-/** Parse `// gate: ...` directives in the top 20 lines of a suite file. Refuses unknown keys and malformed values. */
+/** Parse `// gate: ...` directives in the top 20 lines of a suite file, refusing misplaced/near-miss gate comments anywhere in the file, unknown keys, and malformed values. */
 export function parseGateHeader(src: string, rel: string): {
-  lane: Lane; needs: string | null; timeout: number | null; tail: number; runner: "bun-test" | null;
-  also: { suffix: string; args: string }[]; variants: { suffix: string; args: string }[]; problems: string[];
+  lane: Lane; needs: string | null; timeout: number | null; tail: number; runner: "bun-test" | null; meter: "native" | null;
+  also: { suffix: string; args: string }[]; problems: string[];
 } {
-  let lane: Lane = "main", laneSet = false, needs: string | null = null, timeout: number | null = null, tail = 1, tailSet = false, runner: "bun-test" | null = null;
-  const also: { suffix: string; args: string }[] = [], variants: { suffix: string; args: string }[] = [], problems: string[] = [];
-  const lines = src.split(/\r?\n/, 20);
+  let lane: Lane = "main", laneSet = false, needs: string | null = null, timeout: number | null = null, tail = 1, tailSet = false, runner: "bun-test" | null = null, meter: "native" | null = null;
+  const also: { suffix: string; args: string }[] = [], problems: string[] = [];
+  const lines = src.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
-    const m = /^\s*\/\/\s*gate:(.*)$/.exec(lines[i]);
-    if (!m) continue;
-    const body = m[1].trim(), at = `test/${rel}:${i + 1}`;
+    const line = lines[i], at = `test/${rel}:${i + 1}`;
+    const m = /^\s*\/\/\s*gate:(.*)$/.exec(line);
+    if (!m) {
+      if (GATE_LIKE.test(line)) problems.push(`${at}: malformed // gate: header (expected "// gate: key=value" in the top 20 lines)`);
+      continue;
+    }
+    const body = m[1].trim();
+    if (i >= 20) { problems.push(`${at}: // gate: header must be in the top 20 lines`); continue; }
     if (/^launches a browser\b/.test(body)) continue;
     if (!body) { problems.push(`${at}: empty // gate: directive`); continue; }
     if ((body.match(/"/g)?.length ?? 0) % 2 !== 0) { problems.push(`${at}: unterminated quote in // gate: header`); continue; }
@@ -91,29 +84,20 @@ export function parseGateHeader(src: string, rel: string): {
         if (runner !== null) problems.push(`${at}: duplicate // gate: key "runner"`);
         else if (val !== "bun-test") problems.push(`${at}: invalid // gate: runner=${JSON.stringify(val)} (expected bun-test)`);
         else runner = "bun-test";
+      } else if (key === "meter") {
+        if (meter !== null) problems.push(`${at}: duplicate // gate: key "meter"`);
+        else if (val !== "native") problems.push(`${at}: invalid // gate: meter=${JSON.stringify(val)} (expected native)`);
+        else meter = "native";
       } else if (key === "also") {
         const parsed = parseSuffixArgs(raw);
         if (!parsed || !parsed.args) problems.push(`${at}: invalid // gate: ${tok} (expected also=<suffix>:"<args>")`);
         else also.push(parsed);
-      } else if (key === "variant") {
-        const parsed = parseSuffixArgs(raw);
-        if (!parsed || !parsed.args) problems.push(`${at}: invalid // gate: ${tok} (expected variant=<suffix>:"<args>")`);
-        else variants.push(parsed);
-      } else if (key === "variants") {
-        const parts = splitOutsideQuotes(raw, ",");
-        if (!parts) { problems.push(`${at}: invalid // gate: ${tok} (expected variants=<suffix>:"<args>",...)`); continue; }
-        for (const p of parts) {
-          const parsed = parseSuffixArgs(p);
-          if (!parsed || !parsed.args) problems.push(`${at}: invalid // gate: variants entry ${JSON.stringify(p)} (expected <suffix>:"<args>")`);
-          else variants.push(parsed);
-        }
       } else {
-        problems.push(`${at}: unknown // gate: key ${JSON.stringify(key)} in ${JSON.stringify(tok)} (allowed: lane, needs, timeout, tail, runner, also, variants, variant)`);
+        problems.push(`${at}: unknown // gate: key ${JSON.stringify(key)} in ${JSON.stringify(tok)} (allowed: lane, needs, timeout, tail, runner, meter, also)`);
       }
     }
   }
-  if (also.length && variants.length) problems.push(`test/${rel}: cannot combine // gate: also= and variants= in one file`);
-  return { lane, needs, timeout, tail, runner, also, variants, problems };
+  return { lane, needs, timeout, tail, runner, meter, also, problems };
 }
 
 /** Discover every gate suite under `<root>/test/` matching `-(test|check|probe).(ts|mjs|js)`. */
@@ -126,7 +110,7 @@ export function discoverSuites(root = ENGINE): { suites: SuiteMeta[]; problems: 
       if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
       const next = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) walk(next);
-      else if (SUITE_GLOB.test(e.name) && next !== BUN_TEST_RUNNER) rels.push(next);
+      else if (SUITE_GLOB.test(e.name)) rels.push(next);
     }
   };
   walk("");
@@ -138,12 +122,8 @@ export function discoverSuites(root = ENGINE): { suites: SuiteMeta[]; problems: 
     problems.push(...h.problems);
     const base = suiteNameOf(rel), source = `test/${rel}`;
     const fileBase = h.runner === "bun-test" ? `${BUN_TEST_RUNNER} ${source}` : rel;
-    if (h.variants.length) {
-      for (const v of h.variants) suites.push({ name: `${base}-${v.suffix}`, file: `${fileBase} ${v.args}`, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail });
-    } else {
-      suites.push({ name: base, file: fileBase, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail });
-      for (const a of h.also) suites.push({ name: `${base}-${a.suffix}`, file: `${fileBase} ${a.args}`, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail });
-    }
+    suites.push({ name: base, file: fileBase, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter });
+    for (const a of h.also) suites.push({ name: `${base}-${a.suffix}`, file: `${fileBase} ${a.args}`, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter });
   }
   const byName = new Map<string, string[]>();
   for (const s of suites) (byName.get(s.name) ?? (byName.set(s.name, []), byName.get(s.name)!)).push(s.source);
@@ -159,10 +139,8 @@ export const META_BY_NAME: Map<string, SuiteMeta> = new Map(SUITE_META.map((s) =
 export const SUITES: [string, string, number][] = SUITE_META.map((s) => [s.name, s.file, s.tail]);
 
 // ---- lanes ----
-const coreNames = SUITE_META.filter((s) => s.lane === "core").map((s) => s.name);
-const coreRank = (n: string) => { const i = CORE_FIRST.indexOf(n); return i >= 0 ? i : CORE_FIRST.length; };
-// CORE runs first (fast pins & meta-checks first, then the rest sorted), and a failure there stops the gate
-export const CORE: string[] = [...coreNames].sort((a, b) => coreRank(a) - coreRank(b) || cmp(a, b));
+// CORE runs first, and a failure there stops the gate
+export const CORE: string[] = SUITE_META.filter((s) => s.lane === "core").map((s) => s.name).sort(cmp);
 export const BROWSER: string[] = SUITE_META.filter((s) => s.lane === "browser").map((s) => s.name).sort(cmp);
 export const laneOf = (name: string): Lane => META_BY_NAME.get(name)?.lane ?? (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core, then main (sorted), then browser (sorted)

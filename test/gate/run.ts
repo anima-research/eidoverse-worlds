@@ -220,7 +220,6 @@ if (SUITES.some(([n]) => selected(n) && laneOf(n) === "browser")) {
   if (CHROME && !v) problems.push(`${CHROME} --version printed nothing: is it a Chromium?`);
 }
 let LIBRARY: string | null = null, LIBRARY_HEAD: string | null = null;
-const METER_SUITES = new Set(["scale"]);
 const librarySuites = SUITE_META.filter((s) => s.lane !== "browser" && s.needs === "EIDOVERSE_DIR").map((s) => s.name);
 if (SUITES.some(([n]) => selected(n) && readsLibrary(n))) {
   const want = process.env.EIDOVERSE_DIR;
@@ -279,7 +278,7 @@ async function run(name: string, file: string): Promise<{ code: number | null; s
   if (PY) env.PYTHON = PY;
   if (CHROME) env.CHROME = CHROME;
   if (LIBRARY && readsLibrary(name)) env.EIDOVERSE_DIR = LIBRARY;   // read-only use; every other suite keeps its empty library
-  if (METER_SUITES.has(name)) delete env.EIDO_METER_SCALE; else env.EIDO_METER_SCALE = "10";
+  if (META_BY_NAME.get(name)?.meter === "native") delete env.EIDO_METER_SCALE; else env.EIDO_METER_SCALE = "10";
   const [script, ...args] = file.split(" ");
   let cmd = [process.execPath, suitePath(script), ...args];
   const lock = process.env.PROTOCOL_HEADLESS_LOCK, guard = process.env.PROTOCOL_PERF_GUARD;

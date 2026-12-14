@@ -8,7 +8,7 @@
  "test/client/capsule-recovery-test.mjs": {
   "own-ok": 1
  },
- "test/client/collider-test.ts": {
+ "test/client/colliders-test.ts": {
   "own-ok": 1
  },
  "test/client/colour-picker-probe.ts": {
@@ -240,7 +240,7 @@
  "test/shared/sound-test.ts": {
   "own-ok": 1
  },
- "test/water/import-golden-check.ts": {
+ "test/water/water-import-check.ts": {
   "own-ok": 1
  }
 }

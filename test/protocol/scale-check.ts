@@ -1,4 +1,4 @@
-// gate: needs=EIDOVERSE_DIR timeout=625
+// gate: needs=EIDOVERSE_DIR timeout=625 meter=native
 // test/protocol/scale-check.ts — the authority at scale, and what the 10-06 reviews found there (the 10-06 top-down review
 // S0-2, S0-3 and S3's request globals; the 10-06 security review pass 2, H-A and M-C). Every world on a server shares
 // ONE thread, and every request goes through shared/protocol/authority.js on it: no request may hold it for long.

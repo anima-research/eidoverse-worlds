@@ -1,6 +1,6 @@
 // gate: lane=browser timeout=450
 // Crossing the world's water level costs no new render pipelines after the first time (#306), in a real browser.
-//   bun test/water/crossing-pipelines-check.ts   (its own scratch server and world; WebGL, the backend headless CI has)
+//   bun test/water/water-cross-check.ts   (its own scratch server and world; WebGL, the backend headless CI has)
 // A lake is built (this repo's height law, as level-dive-check); the camera is pinned above it, in the level..level+1
 // band (the sheet's underside), and under it (the level's fog and far-water background), three times round. Every
 // program the backend links is counted, and each render pipeline is put down to what asked for it: the sheet, the
@@ -220,6 +220,6 @@ try {
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errors, evalJson); gpuNote = note;   // GPU noise dropped only once the device is gone (gpu-noise.ts)
   check("WP6 no page errors", real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 4) }));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
-console.log(`[crossing-pipelines-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);
+console.log(`[water-cross-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);
 await bench.cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

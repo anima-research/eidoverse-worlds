@@ -1,5 +1,5 @@
 // test/mcpl/body-state-unit-test.ts — headless-core export parity & MCPL entry-point bundle hygiene (folded from
-// headless-core and body-state-bundle; body-state-rigs stays separate because it requires EIDOVERSE_DIR / READS_LIBRARY).
+// headless-core and body-state-bundle; body-state-rigs stays separate because it requires // gate: needs=EIDOVERSE_DIR).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/body-state-unit-test.ts
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

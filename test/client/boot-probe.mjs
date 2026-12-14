@@ -1,13 +1,13 @@
 // gate: lane=browser
-// boot-check: does the served client BOOT, and FINISH booting? The node-side suite can't see a syntax error that
+// boot-probe: does the served client BOOT, and FINISH booting? The node-side suite can't see a syntax error that
 // kills the browser at module load; this is the client's "what does it print when broken" instrument.
 // TERMINAL BOOT, not panel existence: finishBoot ran for 'ready' (not the 45 s ceiling, not skip), the splash is gone,
 // the phase reads 'welcome', and the body settled (its path on the ok line). The splash rays worker is asserted
 // started+released only where index.html has a .sp-rays canvas, else reported DORMANT. On failure it prints the
 // stalled phase and what it was waiting for.
 // 🔴 OWNS ITS SERVER: spawns a child bound to a per-run nonce (as served-routes-test), so a stale server can't buy
-// a green. `bun test/client/boot-check.mjs http://host:port` probes a LIVE deployment instead, identity checks skipped.
-// Recipe: `bun test/client/boot-check.mjs` (needs `bun install` in root + client and a Playwright Chromium). Knobs:
+// a green. `bun test/client/boot-probe.mjs http://host:port` probes a LIVE deployment instead, identity checks skipped.
+// Recipe: `bun test/client/boot-probe.mjs` (needs `bun install` in root + client and a Playwright Chromium). Knobs:
 //   BOOT_CHECK_QUERY='&xr=1' (appended to the boot URL; the asserted decisions follow from it)
 //   BOOT_CHECK_VIEWPORT=1000x700 (any WxH: boots under it; the arrangement follows windows.js's fit, and capability
 //   notices are status-strip chips now, not a card)

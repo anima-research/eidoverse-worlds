@@ -1,6 +1,6 @@
 // test/harness/stub.ts: a Bun plugin resolver stub that must apply. One that never applied, or that stubbed a relative import
 // naming no file, FAILs its suite at exit, naming where it was registered (nock's scope.done(): a stub whose file moved, or
-// whose regex still accepts the old path, would otherwise pass vacuously). test/harness/stub-test.ts holds both.
+// whose regex still accepts the old path, would otherwise pass vacuously). test/harness/stub-guard-test.ts holds both.
 //   stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: STUB }))     in place of b.onResolve({ filter }, cb), inside plugin({ setup(b) {…} })
 //   stubResolve(b, re, cb, { optional: "why" })                  a stub that may not apply in every run; the why is the one-line reason
 // "Applied" = the resolver returned a result (an importer-conditional resolver that returned undefined did not apply).

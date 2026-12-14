@@ -1,8 +1,8 @@
-// test/water/import-golden-check.ts — upstream's public #248 world (tools/water/data/manifest.json) through tools/water/import.ts
+// test/water/water-import-check.ts — upstream's public #248 world (tools/water/data/manifest.json) through tools/water/import.ts
 // --dry: the zone / water / water-exclusion things it asks for, their parents and priorities, the features it holds back (none now),
 // its vehicle (drive + a helm), climb routes, collision toggle and environment as mapped, the batch taken by a real authority, and shared/zone.js mediumOf on the result agreeing
 // with main's own mediumAt (main's shared/water.js at MAIN, from git) on main's reading of the same records.
-//   bun test/water/import-golden-check.ts
+//   bun test/water/water-import-check.ts
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -22,7 +22,7 @@ const manifestPath = path.join(ENGINE, "tools/water/data/manifest.json"), manife
 const run = Bun.spawnSync(["bun", path.join(ENGINE, "tools/water/import.ts"), manifestPath, "--dry"], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
 let dry = null; try { dry = JSON.parse(run.stdout.toString()); } catch {}
 C("G0", "import.ts --dry prints its requests (exit 0)", run.exitCode === 0 && dry?.requests?.length === 1, { code: run.exitCode, err: run.stderr.toString().slice(-400) });
-if (!dry) { console.log(`[import-golden-check] ${pass} passed, ${fail} failed`); process.exit(1); }
+if (!dry) { console.log(`[water-import-check] ${pass} passed, ${fail} failed`); process.exit(1); }
 
 const ops = dry.requests[0].args.requests, creates = ops.filter((o) => o.verb === "create").map((o) => o.args);
 { const sets = ops.filter((o) => o.verb === "set" && o.args?.id === "@world").length;   // tools/water/README.md's count
@@ -134,7 +134,7 @@ C("G4", "a real authority takes the whole batch: every create and set, its place
 // main's shared/water.js, written and imported ONCE (two copies of the same source: macOS bun failed to resolve the second, CI 10-29)
 let mainWaterP: Promise<any> | undefined;
 const mainWater = () => mainWaterP ??= (async () => { const ref = path.join(root, "main-water.js"), g = spawnSync("git", ["-C", ENGINE, "show", `${MAIN}:shared/water.js`], { encoding: "utf8" });
-  if (g.status !== 0) { C("G5", `main's shared/water.js at ${MAIN} (git show)`, false, g.stderr); console.log(`[import-golden-check] ${pass} passed, ${fail} failed`); process.exit(1); }
+  if (g.status !== 0) { C("G5", `main's shared/water.js at ${MAIN} (git show)`, false, g.stderr); console.log(`[water-import-check] ${pass} passed, ${fail} failed`); process.exit(1); }
   fs.writeFileSync(ref, g.stdout); return import(ref); })();
 // main's swim speed: a translated pond (volumePartsOf) swum as the client swims it (zone.js's water, physics-volume's factor at the swimmer, the mover) vs main's swimStep
 { const TV1 = await import(ENGINE + "tools/import-v1/translate-v1.js"), WJ = await import(ENGINE + "shared/water.js"), Mw = await mainWater();
@@ -185,4 +185,4 @@ C("G6", `${n} seeded points around the habitat, the submarine and the waves (t 0
   const o = Bun.spawnSync(["bun", path.join(ENGINE, "tools/import-v1/snapshot-oracle.ts")], { cwd: ENGINE, env: { ...process.env, ORACLE_WORLDS: dir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
   const out = o.stdout.toString() + o.stderr.toString(), line = out.split("\n").find((l) => /water-old/.test(l) && /(FAIL|agree|OK|ok)/.test(l)) ?? "";
   C("G7", "main's own saved water world (log + snapshot.json) translates with no unexplained difference from the old engine", /-- water-old\b[^\n]*— (ok|agrees|0 unexplained)/i.test(out), { exit: o.exitCode, line, tail: out.split("\n").filter((l) => /DIFF|FAIL/.test(l)).slice(0, 4) }); }
-console.log(`[import-golden-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
+console.log(`[water-import-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

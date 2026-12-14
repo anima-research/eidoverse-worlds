@@ -2,7 +2,7 @@
 // test/gate/hygiene-check.ts — patterns that broke the gate one site at a time, refused as a class.
 //
 // Each rule names a shape that failed somewhere real (CI on Windows or a slow runner, 10-19..22). The checked tree is the
-// gate's own code: every suite run.ts runs, with the local files it imports (not a runner's file argument, as bun-test.ts
+// gate's own code: every suite run.ts runs, with the local files it imports (not a runner's file argument, as bun-runner.ts
 // x-test.ts: that file gets only the all-files rules), plus server/, shared/ and mcpl/. Counts are
 // per file and per rule, against test/gate/hygiene-baseline.json, which may only go DOWN: a file over its count fails,
 // a file under it fails too until the baseline is lowered (`--write`, which refuses to raise anything, from an
@@ -183,7 +183,7 @@ export function ungatedTests(root = ENGINE, suites: [string, string, number][] =
   const gated = new Set<string>();
   for (const [, file] of suites) {
     for (const f of localImports(path.resolve(root, "test", file.split(" ")[0]))) gated.add(relTo(root, f));
-    for (const a of file.split(" ").slice(1)) if (/\.(?:ts|mjs|js)$/.test(a)) for (const f of localImports(path.join(root, a))) gated.add(relTo(root, f));   // a runner's file argument (bun-test.ts tools/x-test.ts)
+    for (const a of file.split(" ").slice(1)) if (/\.(?:ts|mjs|js)$/.test(a)) for (const f of localImports(path.join(root, a))) gated.add(relTo(root, f));   // a runner's file argument (bun-runner.ts tools/x-test.ts)
   }
   return testFilesUnder(root).filter((f) => !gated.has(f));
 }

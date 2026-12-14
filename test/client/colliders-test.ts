@@ -1,6 +1,6 @@
 // colliders — the physical reading of placed geometry, tested headless.
 //
-//   bun test/client/collider-test.ts
+//   bun test/client/colliders-test.ts
 //
 // resolveColliders must read box.min.y: without it every box is an infinite
 // column down to the world floor (a mezzanine slab at y 2.4-2.7 shoves a

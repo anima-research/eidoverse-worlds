@@ -100,7 +100,7 @@ const gpuState = () => js(`const { renderer } = await import('/lib/core.js');
   return { fired: !!globalThis.__gpuLost?.fired, lost: !!renderer._isDeviceLost, destroyed: globalThis.__cdDestroyed ?? 0, backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu' };`);
 // gone by any of the three: gpulost, three, or a device.destroy() call (gpulost and three both ignore one made by the page)
 const isDead = (g: any) => !!(g?.fired || g?.lost || g?.destroyed > 0);
-// headless GPU noise, as level-dive, water-cross and colour-picker filter it: a dead device's error scopes reject
+// headless GPU noise, as level-dive, water-cross and colour-picker-probe filter it: a dead device's error scopes reject
 const rows: [string, boolean, string][] = [];   // CD1-CD4, checked once the device is known to have stayed up
 const later = (name: string, ok: boolean, detail: string) => { rows.push([name, ok, detail]); };
 try {

@@ -1,7 +1,7 @@
-// test/harness/stub-test.ts — the stub helper (test/harness/stub.ts) can't be fooled by a move: a stub that never applied
+// test/harness/stub-guard-test.ts — the stub helper (test/harness/stub.ts) can't be fooled by a move: a stub that never applied
 // fails the run, and so does a stub that applied to a relative import naming a file that isn't there (a stale path the
 // stub's regex still accepts, such as `(xr/)?xrpanels` matching the old flat `./xrpanels.js`).
-//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/harness/stub-test.ts
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/harness/stub-guard-test.ts
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

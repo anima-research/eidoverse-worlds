@@ -1,8 +1,8 @@
 // gate: lane=browser
-// colour-picker-bench — the Inspector's colour field is a picker made of solid cells (R 10-12: "shouldn't a color field
+// colour-picker-probe — the Inspector's colour field is a picker made of solid cells (R 10-12: "shouldn't a color field
 // be a color picker?"). The native <input type=color> it replaces opened nothing in a headset: the XR quads draw the DOM
 // to a texture and fire synthetic clicks, which never open the browser's dialog. Cells are what a quad can draw and click.
-// The widget's rows are test/client/colour-picker-test.ts (happy-dom); this is the page's wiring, end to end.
+// The widget's rows are test/client/colour-picker-dom-test.ts (happy-dom); this is the page's wiring, end to end.
 //
 //   CHROME=… bun test/client/colour-picker-probe.ts        (EDIT_SHOT=/path.png saves the open picker)
 
@@ -39,7 +39,7 @@ const insp = `[...document.querySelectorAll('.frame.edit')].find((f) => /Inspect
 const row = `${insp}?.querySelector('.sp-f-color')`;
 check('the Inspector shows the Light card\'s colour row', await waitFor(`!!${row}`, 8000));
 
-// the picker's own rows (cells, hex, recents, open/close) are test/client/colour-picker-test.ts under happy-dom (G4-050);
+// the picker's own rows (cells, hex, recents, open/close) are test/client/colour-picker-dom-test.ts under happy-dom (G4-050);
 // this keeps what only a page shows: the real Inspector reads the lamp's colour into the swatch, and a cell recolours the light
 // (#376 review 4) closed means the picker is hidden, and the click opens it: a hidden cell still answers .click()
 const open = () => evalJson(`!${row}.querySelector('.sp-picker').hidden`);
@@ -76,6 +76,6 @@ if (process.env.EDIT_SHOT) {
 const note = await checkPageErrors(evalJson, check);
 
 console.log(`\n${tally.passed} passed, ${tally.failed} failed${note}`);   // note: gpu-noise.ts
-if (tally.failed) await die(1, 'colour-picker-bench: FAILED');
+if (tally.failed) await die(1, 'colour-picker-probe: FAILED');
 await cleanup();
 process.exit(0);

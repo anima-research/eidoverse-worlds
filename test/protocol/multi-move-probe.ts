@@ -1,7 +1,7 @@
-// gate: lane=browser timeout=475 variants=a:"--group a",b:"--group b"
+// gate: lane=browser timeout=475 also=b:"--group b"
 // test/protocol/multi-move-probe.ts — the group drag of several selected things (client/lib/edit/multi-move.js, build.js,
-// gizmo.js) in a real browser, on build-probe's bench (build-bench.ts). Run as two suites, `--group a` and `--group b`,
-// each on its own bench, so each fits its time budget; the planar grab's geometry is multi-move-test.ts's.
+// gizmo.js) in a real browser, on build-probe's bench (build-bench.ts). Run as two suites, bare (group a) and `--group b`
+// (`--group all` runs both), each on its own bench, so each fits its time budget; the planar grab's geometry is multi-move-test.ts's.
 //   a mesh drag of one of several selected things moves them all as ONE act (one Ctrl+Z), planar: over a floor, a
 //       box on a selected table and a crate stepping off a platform keep their heights, and so do the things with them;
 //       a thing drawn off its carrier stays out of the batch; a tool switch after the press doesn't change the drag (nor
@@ -45,8 +45,8 @@
 import { tryUntil, until, pause } from "../gate/wait.ts";
 import { buildBench } from "./build-bench.ts";
 
-const GROUP = process.argv.includes("--group") ? process.argv[process.argv.indexOf("--group") + 1] : "all";
-if (!["a", "b", "all"].includes(GROUP)) { console.error(`multi-move-probe: --group a | b (got ${GROUP})`); process.exit(2); }
+const GROUP = process.argv.includes("--group") ? process.argv[process.argv.indexOf("--group") + 1] : "a";
+if (!["a", "b", "all"].includes(GROUP)) { console.error(`multi-move-probe: --group a | b | all (got ${GROUP})`); process.exit(2); }
 const { ENGINE, ME, WORLD, CRATE, NODE, NAMES, cdp, evalJson, cleanup, die, BASE, check, tally, entries, MY, myActs, disk, waitFor, cardArmed, waitDisk, key, page, bob, bobReq, bobDrags, caughtUp } = await buildBench(`multimove-${GROUP}`);
 
 try {

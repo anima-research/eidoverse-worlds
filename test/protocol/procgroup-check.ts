@@ -380,7 +380,7 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   const ev = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, signal: r.signal, err: String(r.stderr ?? "").trim().slice(-600), out: String(r.stdout ?? "").trim().slice(-400), ...(r.error ? { error: String(r.error) } : {}) });
   const callTmp = (a: string[]) => spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
   const combined = (r: ReturnType<typeof spawnSync>) => (r.stdout ?? "") + (r.stderr ?? "");
-  let runs: Record<string, any> = {}, control: any = null;
+  let runs: Record<string, any> = {}, nearMiss: Record<string, any> = {}, control: any = null;
   try {
     for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
     control = ev(callTmp(["--manifest"]));
@@ -393,6 +393,7 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     const p = (...a: string[]) => a.join("/"), esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const dupA = p("test", "client", "dup-x-test.ts"), dupB = p("test", "shared", "dup-x-test.ts");
     const badKey = p("test", "shared", "bad-key-test.ts"), badVal = p("test", "shared", "bad-val-test.ts"), sneaky = p("test", "client", "sneaky-browser-test.ts");
+    const nm = p("test", "shared", "near-miss-test.ts");
     runs = {
       ...plant([[dupA, "console.log('a');\n"], [dupB, "console.log('b');\n"]],
         [["dup --manifest", ["--manifest"], new RegExp(`duplicate suite name "dup-x".*${esc(dupA)}.*${esc(dupB)}`)],
@@ -407,6 +408,16 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
       ...plant([[sneaky, `${"scratch" + "Bench"}("x");\n`]],
         [["unlabelled-browser preflight", ["hygiene"], /sneaky-browser launches a Chromium.*not in the BROWSER lane/]]),
     };
+    nearMiss = {
+      ...plant([[nm, "// Gate: lane=core\nconsole.log('x');\n"]],
+        [["case-mismatch", ["--manifest"], /near-miss-test\.ts:1: malformed \/\/ gate: header/]]),
+      ...plant([[nm, "// gate lane=core\nconsole.log('x');\n"]],
+        [["missing-colon", ["--manifest"], /near-miss-test\.ts:1: malformed \/\/ gate: header/]]),
+      ...plant([[nm, "/* gate: lane=core */\nconsole.log('x');\n"]],
+        [["block-comment", ["--manifest"], /near-miss-test\.ts:1: malformed \/\/ gate: header/]]),
+      ...plant([[nm, "\n".repeat(24) + '// gate: also=mutants:"--mutants"\nconsole.log("x");\n']],
+        [["below-line-20", ["--manifest"], /near-miss-test\.ts:25: \/\/ gate: header must be in the top 20 lines/]]),
+    };
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ } }
   const refused = (r: any) => r.status === 1 && r.said;
   const got = { header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")),
@@ -414,7 +425,10 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     ...(m.status === 0 ? {} : { manifest: ev(m) }) };
   check("PG31 --manifest prints one row per discovered suite, in run order, with no # column and no totals line; duplicate discovered suite names, unknown // gate: keys, invalid lane/timeout values, and a browser launcher without lane=browser are all refused loudly",
     m.status === 0 && got.header === "| suite | lane | file | needs | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
-      && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got); }
+      && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got);
+  const gotNM = Object.fromEntries(Object.entries(nearMiss).map(([k, r]) => [k, refused(r) ? "refused" : r]));
+  check("PG31b near-miss and misplaced gate comments across the whole file (case mismatch, missing colon, block comment, and // gate: below line 20) are all refused loudly",
+    Object.keys(nearMiss).length === 4 && Object.values(nearMiss).every(refused), gotNM); }
 
 { // PG41: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold
   const dv = new DataView(new ArrayBuffer(568)); dv.setUint32(0, 568, true);

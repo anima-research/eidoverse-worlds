@@ -183,11 +183,11 @@ variants declare it with a `// gate: ...` comment in the top 20 lines of the fil
 - `needs=EIDOVERSE_DIR | python3 | "python3 + cryptography"` (`lane=browser` implies Chromium + `EIDOVERSE_DIR`)
 - `timeout=<seconds>` (positive integer override over the lane default: 180 s core/main, 300 s browser)
 - `tail=<n>` (output lines printed on pass, default 1)
-- `runner=bun-test` (runs via `test/harness/bun-test.ts`)
-- `also=<suffix>:"<args>"` (runs the file bare AND again as `<name>-<suffix>` with `<args>`)
-- `variants=<suffix>:"<args>",...` (runs only the listed `<name>-<suffix>` variants, never bare)
+- `runner=bun-test` (runs via `test/harness/bun-runner.ts`)
+- `meter=native` (runs with unscaled authority meter: deletes `EIDO_METER_SCALE` instead of setting it to `10`)
+- `also=<suffix>:"<args>"` (repeatable: runs the file bare AND again as `<name>-<suffix>` with `<args>`)
 
-Unknown keys or invalid values in `// gate:` fail `--manifest` and preflight loudly. To list every discovered suite,
+Unknown keys, invalid values, or malformed/misplaced `gate:` comments anywhere in the file fail `--manifest` and preflight loudly. To list every discovered suite,
 its lane, file, needs and timeout, run:
 
 ```sh

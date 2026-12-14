@@ -1,13 +1,13 @@
-// gate: timeout=550 variants=a:"--group a",b:"--group b",c:"--group c",d:"--group d",e:"--group e",f:"--group f"
+// gate: timeout=550 also=b:"--group b" also=c:"--group c" also=d:"--group d" also=e:"--group e" also=f:"--group f"
 // test/protocol/blockers-mutants-check.ts — the RED side of every blocker's row, run (review of PR #260, 2026-10-18: "red mutations").
 // For each of the reviewer's blockers (B1–B10 but B3, whose per-world fence main's #255 removed: 7d3050686), the architecture note's items that have code (M1–M8), review r14's three
 // (M1–M3), the security review's four (H1, H2, M6, L11) and the reach solver's six (R1–R6), ONE mutation of the fix's code — a text find/replace applied to a scratch copy of the tree, the mechanism
 // txn-check --mutants and r10/r11-check MUTANTS use — and the ONE suite whose named row(s) it must turn red. Plus a no-op control
 // that must stay green. Each find text must occur exactly once at HEAD (a fix that moved is a FAIL here, not a silent skip).
 // This suite's output is the PR's red/green table: `id → mutant → row turned red`.
-//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/blockers-mutants-check.ts            every mutant (the gate runs it in pieces: --group)
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/blockers-mutants-check.ts            group a (the gate's first piece; --all runs every mutant)
 //   … --only B4,M5                                                                        a subset (an id with no row is refused)
-//   … --group a                                                                           one of the gate's pieces (GROUPS); --list prints the ids it would run
+//   … --group b                                                                           one of the gate's pieces (GROUPS); --list prints the ids it would run
 // Bounded: each mutant runs only the one suite it names, and there only its named rows (--only: the suite skips the blocks
 // that hold none of them, but keep the setup those rows need); CLEAN first runs the same rows on an unmutated copy (once per
 // suite and row set), so a red row is the mutant's, never a missing setup's. The NO_ONLY suites take no --only: each runs
@@ -52,7 +52,7 @@ const M: Mutant[] = [
     find: "{ name, deferIdentities: true, approval, claim: CLAIM });", repl: "{ name, deferIdentities: false, approval, claim: CLAIM });", suite: "inplace", rows: ["IP17"], expect: 20 },
   { id: "B10", what: "deleting a support skips what is parented elsewhere but rested on it too", file: "shared/protocol/authority/writes.js",
     find: "      if (tops.some((s) => hitsIx(ctx.st, { min: [s.min[0], s.y - 0.01, s.min[1]], max: [s.max[0], s.y + 0.03, s.max[1]] }, k, 0))) wake.push(k); }", repl: "      if (false) wake.push(k); }", suite: "settle", rows: ["SE18"], expect: 6 },
-  // ---- M1–M8: the architecture note's items (M9, read-time repair, lost its code with shape repair in 897601678; M10, the gate itself, has no code to mutate: --check-manifest is its row) ----
+  // ---- M1–M8: the architecture note's items (M9, read-time repair, lost its code with shape repair in 897601678; M10, the gate itself, has no code to mutate: procgroup PG31 is its row) ----
   { id: "M1", what: "a throw from a durable write reported rolled-back (no ambiguous outcome)", file: "shared/protocol/authority/storage.js",
     find: '  if (newLog || newMod) return { outcome: "ambiguous"', repl: '  if (false) return { outcome: "ambiguous"', suite: "txn", rows: ["T2"], expect: 1 },
   { id: "M2", what: "a connection that became someone else while its request waited is not refused (the capability's identity not rechecked at the commit seam)", file: "server/request-capability.ts",
@@ -114,7 +114,7 @@ const M: Mutant[] = [
     find: "// Persist before publishing: a line reaches memory", repl: "// Persist before publishing:  a line reaches memory", suite: "reset-race", rows: [], expect: 1 },
 ];
 
-// the gate's pieces (blockers-mutants-a…f in suites.ts), split by the measured time of an inplace run (below; e itself
+// the gate's pieces (blockers-mutants = group a, blockers-mutants-b…f via // gate: also=), split by the measured time of an inplace run (below; e itself
 // first ran in a local gate on 11-29, 224 s, and has no CI time yet); each runs the CONTROL too, and every
 // mutant is in exactly one piece (checked below, in every piece, so a mutant added to M and to no group fails them all)
 // Each inplace mutant was a whole inplace-check run, ~165 world.ts processes one after another (in the gate's timed-out
@@ -131,7 +131,7 @@ const GROUPS: Record<string, string[]> = {
 };
 const argv = process.argv.slice(2);
 const onlyI = argv.indexOf("--only"); const only = onlyI >= 0 ? new Set(argv[onlyI + 1].split(",")) : null;
-const groupI = argv.indexOf("--group"); const group = groupI >= 0 ? argv[groupI + 1] : null;
+const groupI = argv.indexOf("--group"); const group = groupI >= 0 ? argv[groupI + 1] : (only || argv.includes("--all") ? null : "a");
 const partition: string[] = [];
 { const seen = new Map<string, string>(); const ids = new Set(M.map((m) => m.id));
   for (const [g, xs] of Object.entries(GROUPS)) for (const x of xs) {
