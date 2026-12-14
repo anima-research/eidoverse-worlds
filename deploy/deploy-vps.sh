@@ -1,21 +1,39 @@
 #!/usr/bin/env bash
 # Deploy eidoverse-worlds on the show VPS (eidoverse.animalabs.ai).
-# Run ON the VPS:   ~/eidoverse-worlds/deploy/deploy-vps.sh
-# Or from anywhere: ssh ubuntu@eidoverse.animalabs.ai eidoverse-worlds/deploy/deploy-vps.sh
+# Run ON the VPS:   /opt/eidoverse/deploy/deploy-vps.sh
+# Or from anywhere: ssh ubuntu@eidoverse.animalabs.ai /opt/eidoverse/deploy/deploy-vps.sh
 #
-# Code comes from git: the tag `deploy` (docs/operator/RUNNING-A-SERVER.md). Everything the working tree accumulates
-# at runtime — worlds/, mcpl/tokens.json, mcpl/state.json, assets/ — is
-# gitignored and survives untouched. Assets travel by rsync, not git.
+# Code comes from git: the tag `deploy`; the units' state is in /var/lib and /etc/eidoverse
+# (docs/operator/RUNNING-A-SERVER.md). Assets travel by rsync, not git.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BUN="$HOME/.bun/bin/bun"
+BUN=/usr/local/bin/bun
+refuse() { echo "deploy: $*; nothing deployed (docs/operator/RUNNING-A-SERVER.md)" >&2; exit 1; }
+here=$(pwd -P)
+[ "$here" = "$(realpath -m /opt/eidoverse)" ] || refuse "this checkout is $here, not /opt/eidoverse"
+for unit in deploy/*.service deploy/*.service.template; do
+  name=$(basename "${unit%.template}" .service)
+  [ -f "/etc/systemd/system/$name.service" ] || continue
+  wd=$(systemctl show -p WorkingDirectory --value "$name")
+  [ -z "$wd" ] || [[ "$(realpath -m "$wd")/" == "$here"/* ]] || refuse "$name.service runs $wd, not this checkout ($here)"
+done
+for pair in eidoverse:WORLDS_DIR:worlds eidoverse:BACKUPS_DIR:backups eidoverse:OPT_DIR:assets/opt \
+    eidoverse:SESSIONS_PATH:.sessions.json eidoverse-mcpl:MCPL_STATE:mcpl/state.json \
+    eidoverse:AGENT_TOKENS_PATH:mcpl/tokens.json eidoverse-mcpl:MCPL_TOKENS:mcpl/tokens.json; do
+  IFS=: read -r name var path <<<"$pair"
+  [ -n "$(ls -A "$path" 2>/dev/null)" ] || continue
+  [[ " $(systemctl show -p Environment --value "$name") " != *" $var="* ]] || refuse "$path is still here, but $name.service reads $var"
+done
+# an env file wins over the unit's Environment= without a word, so a path the templates set goes in a drop-in instead
+over=$(sudo sh -c 'grep -lE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS)=" /etc/eidoverse/*.env' 2>/dev/null || true)
+[ -z "$over" ] || refuse "$(echo $over) sets a path the units' templates set: move it to a drop-in"
+[ -x "$BUN" ] || refuse "no bun at $BUN"
 
 before=$(git rev-parse --short HEAD)
 # Installs are keyed to the last deploy that finished (.deploy-done, gitignored), not to the pre-reset HEAD,
 # so a retry after a failed install, or after an older script stopped partway, redoes them.
 done_at=$(cat .deploy-done 2>/dev/null || true)
-refuse() { echo "deploy: $*; nothing deployed (docs/operator/RUNNING-A-SERVER.md)" >&2; exit 1; }
 git fetch --force origin main:refs/remotes/origin/main refs/tags/deploy:refs/tags/deploy || { fetched=$?
   # ls-remote --exit-code exits 2 when origin answers without the ref
   tag=0; git ls-remote --exit-code origin refs/tags/deploy >/dev/null || tag=$?
@@ -27,20 +45,27 @@ case "$(git show refs/tags/deploy:deploy/deploy-vps.sh)" in
   *refs/tags/deploy*) ;;
   *) refuse "refs/tags/deploy ($deploying) predates the tag deploy: its deploy-vps.sh would deploy main next time" ;;
 esac
-# An installed unit whose new version needs an EnvironmentFile the box lacks stops the deploy
-# here, before the reset, so the old unit still finds the code it points at.
-for unit in $(git ls-tree --name-only refs/tags/deploy deploy/ | grep '\.service$'); do
-  name=$(basename "$unit" .service); dest=/etc/systemd/system/$name.service
-  [ -f "$dest" ] || continue
-  git show "refs/tags/deploy:$unit" | cmp -s - "$dest" && continue
-  # plain EnvironmentFile=<path> lines only: a "-" prefix, quotes or several paths on one line are not parsed
-  for env in $(git show "refs/tags/deploy:$unit" | sed -n 's/^EnvironmentFile=//p'); do
-    sudo test -f "$env" || { echo "unit: $name.service needs $env (its header says what goes in it); nothing deployed" >&2; exit 1; }
-  done
+for kind in sysusers tmpfiles; do
+  conf=$(git show "refs/tags/deploy:deploy/eidoverse.$kind") || refuse "refs/tags/deploy ($deploying) predates the units in /opt"
+  printf '%s\n' "$conf" | sudo install -D -m 644 /dev/stdin "/usr/local/lib/$kind.d/eidoverse.conf"
+done
+sudo systemd-sysusers eidoverse.conf
+sudo systemd-tmpfiles --create eidoverse.conf
+# bun skips a .env it can't read without a word: a JOIN_TOKEN there would leave the door open
+for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
+  [ ! -e "$f" ] || sudo -u eidoverse test -r "$f" || refuse "$f is not readable by the units' user, eidoverse: move what it sets to /etc/eidoverse/<unit>.env"
+done
+reachable() { if sudo test -e "$1"; then sudo -u eidoverse test -r "$1"; else sudo -u eidoverse test -x "$(dirname "$1")"; fi; }
+for pair in eidoverse:AGENT_TOKENS_PATH eidoverse-mcpl:MCPL_TOKENS; do
+  IFS=: read -r name var <<<"$pair"
+  tok=$(systemctl show -p Environment --value "$name" | tr ' ' '\n' | sed -n "s/^$var=//p")
+  [ -z "$tok" ] || reachable "$tok" || refuse "$name.service reads $tok, which eidoverse can't reach: root:eidoverse 0640, in a directory eidoverse can search"
 done
 git reset --hard refs/tags/deploy
 after=$(git rev-parse --short HEAD)
 echo "code: $before -> $after (tag deploy)"
+want=$("$BUN" -e 'console.log(require("./package.json").engines?.bun ?? "")' 2>/dev/null || true)
+[ -z "$want" ] || [ "$("$BUN" --version)" = "$want" ] || echo "bun: $BUN is $("$BUN" --version), package.json wants $want (docs/operator/RUNNING-A-SERVER.md, \"Upgrading bun\")" >&2
 # true when these paths moved since the last finished deploy, or there is none to compare with
 changed() { [ -n "$done_at" ] && git diff --quiet "$done_at" "$after" -- "$@" 2>/dev/null && return 1; return 0; }
 
@@ -67,8 +92,8 @@ if changed services/chatbridge/package.json services/chatbridge/bun.lock; then
   (cd services/chatbridge && "$BUN" install)
 fi
 
-# Each deploy/*.service the box has installed is re-installed when it differs (docs/operator/RUNNING-A-SERVER.md);
-# its env files were checked before the reset. Those optional units are only try-restarted: one the operator stopped stays stopped.
+# Each deploy/*.service the box has installed is re-installed when it differs (docs/operator/RUNNING-A-SERVER.md).
+# Those optional units are only try-restarted: one the operator stopped stays stopped.
 units=(eidoverse eidoverse-mcpl); optional=(); reload=0
 for unit in deploy/*.service; do
   name=$(basename "$unit" .service); dest=/etc/systemd/system/$name.service

@@ -228,7 +228,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["mkconfig", "server/mkconfig-test.ts", 1], // deploy/projector/mkconfig.sh renders mediamtx.template.yml
   ["heightmap-route", "server/heightmap-route-test.ts", 1], // GET /heightmap: the export door's budget gates before the work
   ["harness", "client/harness-test.ts", 1], // the bench harness itself: failures keep their evidence, a foreign nonce is refused, a port squatter moves us to a fresh port
-  ["config-env", "server/config-env-test.ts", 1], // env numbers are validated (limits.ts envNumber): unset, junk and out-of-range fall back
+  ["config-env", "server/config-env-test.ts", 1], // env numbers are validated (limits.ts envNumber): unset, junk and out-of-range fall back; the units in deploy/ match their declared files
   ["identity", "protocol/identity-check.ts", 1], // who a joiner is: C1-C3, H1, H3-H5 (security review 10-06), one identity per account
   ["fork-reset", "protocol/fork-reset-check.ts", 1],
   ["fork-copy", "protocol/fork-copy-check.ts", 1], // a fork copies its source's state and never re-authors it: a world holding anything the authority stamps or fills in on a write forks, and equals its source
