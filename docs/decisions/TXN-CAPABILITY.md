@@ -99,7 +99,7 @@ Outside it, today:
   (`eido-index.json`), key custody. Idempotent, keyed by what they record; a failed one is retried by the next join, not
   rolled back with a request. An in-place translation defers its identities until the swap has succeeded (world.ts), so a
   failed translation leaves none behind — that is a sequencing rule, not a transaction.
-- **The HTTP door's `Who`** (`server/access.ts`): HTTP reads (`/geom`, `/heightmap`, `/screenshot`, `/worlds`) decide with a
+- **The HTTP door's `Who`** (`server/access.ts`): HTTP reads (`/geom`, `/heightmap`, `/snap`, `/worlds`) decide with a
   `Who`, not a `ReqCap`. They write nothing, so they have no commit seam to recheck at; `Who` is recomputed per request.
   (A native session's `nativeWorld` narrowed both once; since main #255 a native sign-in is an ordinary one and narrows nothing.)
 - **Capability expiry**: `ReqCap` carries no `expiry` field. A timed grant (`roles:<id>.until`) is rechecked *through the

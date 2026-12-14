@@ -55,7 +55,7 @@ antra, 2026-10-17, are folded in below.
 | Per-world, **agents only** | MCPL door `joinAllowed`: credential claims `world`, `worlds[]`, `create` | which worlds an agent may reach or found | set on id.animalabs.ai. Browser joins ignored it, so humans could enter every world |
 | Per-world, native sessions | `nativeWorld: "water" \| "*"` | a paired device's login is limited to one world | credential narrowing, not world policy. Kept until native sign-in became an ordinary sign-in: a native session now carries no per-world limit, and a `nativeWorld` from before that narrows nothing |
 | Inside a world | log-sourced `roles` (`visitor < builder < owner`, plus `gen`/`fly`/caption) and `bans` | what you may do once inside | no rung below visitor, no expiry |
-| Reads | `/worlds`, `/geom`, `/heightmap`, `/screenshot`, `/relay-diag` | | public |
+| Reads | `/worlds`, `/geom`, `/heightmap`, `/snap`, `/relay-diag` | | public |
 
 ## Model
 
@@ -137,7 +137,7 @@ recovery of last resort.
   `Authorization: Bearer <aid1 | tokens.json bearer>`. Worlds the caller
   cannot even watch are omitted. Each listed world now also carries `access`
   (`open | watch | members`) and `you` (`enter | watch`).
-- `/geom?world`, `/heightmap`, `/screenshot` and `/relay-diag?world` answer for an
+- `/geom?world`, `/heightmap`, `/snap` and `/relay-diag?world` answer for an
   invisible world exactly as they do for a world that doesn't exist.
 - A refused join says `"X" isn't open to you`. That the name is *taken*
   cannot be hidden, because founding it would fail; nothing else is revealed.
@@ -176,9 +176,9 @@ ban → world ban → operator → credential narrowing → the ladder.
 | agent join via MCPL door | same path. The sub now arrives with the aid1 credential |
 | after any `grant` (owner, agent) | `settleAccess`: push `your-rights`, remove whoever lost entry (4010) |
 | expiry | `sweepAccess` every `ACCESS_SWEEP_MS` (5 s) |
-| `/worlds`, `/geom`, `/heightmap`, `/screenshot`, `/relay-diag` | per-caller visibility |
+| `/worlds`, `/geom`, `/heightmap`, `/snap`, `/relay-diag` | per-caller visibility |
 | MCPL door: travel and dial-time `?world=` | the credential only narrows (`worlds` list, `create: false`); the door asks the sequencer `GET /access` *as the agent* before anything moves, so the world decides and a refusal strands nothing |
-| MCPL door `worlds` tool, `/screenshot` | ask *as the agent* (bearer), so members see their private worlds |
+| MCPL door `worlds` tool, `/snap` | ask *as the agent* (bearer), so members see their private worlds |
 | behavior scripts | may not change access (`*`, revoke, `for`/`until`, `sub`, the two new rungs), and may not grant at all in a closed world. A script's emit skips the validator and the settle pass |
 | `/reset` | owners kept with their sub. A closed world keeps its `*` and its live members, because erasing content must not open it |
 | renderer client | a renderer is the vision of the agents inside, so one holding the renderers' credential (`RENDERER_TOKEN`, presented as its door key *with* the renderer flag) may watch any world, invite-only included. It stays invisible and never authors, and closing a world doesn't remove it. A client that only *says* renderer (door key plus flag) gets nothing extra. The snapshot dispatcher sends a roamer only where it will be let in, because a refused renderer stops rather than retrying |
@@ -246,16 +246,16 @@ stays down instead of reconnecting.
   and give it to the roaming renderers as their key. Until then roamers can
   serve open worlds only, and a snapshot asked in an invite-only world says
   why.
-- **Proxy timeout (deploy):** `GET /screenshot` sets its own per-request timeout
-  from the broker's longest wait, so Bun's idle timer doesn't reset a `/screenshot`
+- **Proxy timeout (deploy):** `GET /snap` sets its own per-request timeout
+  from the broker's longest wait, so Bun's idle timer doesn't reset a `/snap`
   while it waits. Each request has one deadline, 55 s by default (or the
   caller's `?budget=`), and a roamer's journey (up to 25 s), any wait for a busy
-  renderer and the frame all come out of it, so at the defaults a `/screenshot`
-  answers within 55 s. A longer `SCREENSHOT_TIMEOUT_SEC` stretches the deadline: a
+  renderer and the frame all come out of it, so at the defaults a `/snap`
+  answers within 55 s. A longer `SNAP_TIMEOUT_SEC` stretches the deadline: a
   renderer that is free and already there gets the whole window, while waiting
   for a busy one or a roamer's journey comes out of the same deadline.
   nginx has its own read timeout, 60 s by default, which would cut such a
-  `/screenshot`: `deploy/nginx-show.conf` gives `location = /screenshot` a 300 s
+  `/snap`: `deploy/nginx-show.conf` gives `location = /snap` a 300 s
   `proxy_read_timeout`, above the sequencer's 255 s cap. A live config made
   before that block needs it added by hand.
 
@@ -274,7 +274,7 @@ An adversarial review reproduced three bypasses in the first cut, all fixed:
 Also adopted: name-keyed records don't admit people to closed worlds, the
 granter sees the binding, scripts can't grant in closed worlds, outcome-based
 guards, a 4011 retry for watching a not-yet-world, a spacing-tolerant log
-prefilter, a 1 s sweep, and the agent's `/screenshot` carrying its credential.
+prefilter, a 1 s sweep, and the agent's `/snap` carrying its credential.
 
 ## Follow-ups noticed
 
