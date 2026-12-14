@@ -58,6 +58,7 @@ function check(dir: string, label: string, now: number) {
 export class FrameRecorder {
   private path: string | null = null;
   private seg = 0;
+  private swept = false;
   private bytes = 0;
   private roster = "";
   constructor(readonly dir: string, readonly label: string, readonly boot = Date.now()) {}
@@ -67,7 +68,7 @@ export class FrameRecorder {
     check(this.dir, this.label, now);
     if (framesStatus.stopped) { this.close(); return; }
     if (!this.path) {
-      if (this.seg === 0) enqueue(this.label, () => this.compact());   // an earlier boot's leftovers
+      if (!this.swept) { this.swept = true; enqueue(this.label, () => this.compact()); }   // an earlier boot's leftovers
       this.path = join(this.dir, `frames-${this.boot}-${String(++this.seg).padStart(4, "0")}.jsonl`); this.bytes = 0; this.roster = "";
     }
     const text = (roster !== this.roster ? `{"type":"roster","t":${now},"roster":${roster}}\n` : "") + frame + "\n";
@@ -97,7 +98,7 @@ export class FrameRecorder {
       const free = framesDisk.free(this.dir);
       if (free !== null && free - s.size / 4 < framesConfig.minFreeBytes) {
         console.warn(`[world:${this.label}] ⏺ left ${s.name} raw: ${mb(free)} MB free has no room for its gzip above FRAMES_MIN_FREE_MB (tried again at the next close)`);
-        break;
+        continue;
       }
       await gzip(join(this.dir, s.name), s.size, this.label);
     }

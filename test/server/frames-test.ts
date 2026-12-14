@@ -22,7 +22,7 @@ try {
   const lines = (d: string, name: string) => (name.endsWith(".gz") ? new TextDecoder().decode(Bun.gunzipSync(readFileSync(join(d, name)))) : readFileSync(join(d, name), "utf8")).split("\n").filter(Boolean);
 
   const since = (n: number, kind: string, has: string) => said.slice(n).filter((l) => l.startsWith(kind) && l.includes(has));
-  const closedOrder = (n: number) => since(n, "log", "closed stage-frame segment").map((l) => /segment \S*\/(frames-\S+)/.exec(l)![1]);
+  const closedOrder = (n: number) => since(n, "log", "closed stage-frame segment").map((l) => /segment \S*[/\\](frames-\S+)/.exec(l)![1]);
   let route!: typeof import("../../server/routes.ts").route;
   await hush(async () => { ({ route } = await import("../../server/routes.ts")); });
   const health = async () => (await (await route(new Request("http://x/health"), {} as never))!.json()) as { recording: string; recordingStopped?: string };
