@@ -9,7 +9,7 @@ const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
 import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, SNAP_TIMEOUT_MS, SNAP_SWEEP_GRACE_MS, SNAP_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
 import { type HnSession, agentTokens, accountOf } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
-import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, UPGRADING_CLOSE, upgradingText, type Told, type Expel } from "./access.ts";
+import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, type Told, type Expel } from "./access.ts";
 import { isOperator, mintSetupToken } from "./operators.ts";
 import { setupLine } from "./setup.ts";
 import { resolveLibFile } from "./libfile.ts";
@@ -306,7 +306,6 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
         if (t.kind === "interrupted") { ws.send(JSON.stringify({ type: "error", error: interruptedVisitorText(wname) })); c.ws.close?.(4005, "interrupted conversion"); }
         else if (t.kind === "collided") { ws.send(JSON.stringify({ type: "error", error: collidedVisitorText(wname, t.ids) })); c.ws.close?.(4005, "collided world"); }
         else if (t.kind === "old") { ws.send(JSON.stringify({ type: "error", error: t.old.visitor, refused: oldFormatRefused(t.old.kind, t.old.visitor, t.operator, t.owner) })); c.ws.close?.(4005, "old-format world"); }
-        else if (t.kind === "upgrading") { ws.send(JSON.stringify({ type: "error", code: "world-upgrading", error: upgradingText(wname), retryAfter: t.retryAfter })); c.ws.close?.(UPGRADING_CLOSE, "world-upgrading"); }
         else if (t.kind === "unavailable") unavailableHere();
         return null; };
       const told = toldOf(wname, { account: c.account ?? null, actorId: c.account ? dir.idOfSub(c.account) : null, trustedRenderer: !!c.trustedRenderer }, provenWho(c, msg));

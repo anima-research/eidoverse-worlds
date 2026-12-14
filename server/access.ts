@@ -11,7 +11,7 @@ import { entryOf, doorOf as doorOfWc, listedIn, timedGrants, leftWords, ACCESS_W
 import { type World, type Client } from "./world.ts";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { type OldWorld } from "./oldworlds.ts";
-import { lookup, ownerIn, memberIn, type IndexEntry, type DoorRead } from "./worldindex.ts";
+import { lookup, ownerIn, type IndexEntry, type DoorRead } from "./worldindex.ts";
 import { sha256 } from "../shared/protocol/hash.js";
 
 /** Close code for "this world is not open to you": refused at the door, or removed because access ended or changed.
@@ -20,10 +20,6 @@ export const ACCESS_CLOSE = 4010;
 /** Close code for "there is nothing here YET": a spectator of a world nobody has founded. Not a refusal: clients redial
  *  it with their usual backoff, so an observer started early joins once the world exists. */
 export const NOT_YET_CLOSE = 4011;
-/** Close code for a transient maintenance/upgrade state (RFC 6455 §7.4.1 Try Again Later): clients back off with retryAfter. */
-export const UPGRADING_CLOSE = 1013;
-export const UPGRADING_RETRY_AFTER_S = 30;
-export const upgradingText = (name: string) => `"${name}" is being upgraded and isn't open yet — try again shortly.`;
 /** The one refusal for a world that doesn't exist and one this principal may not discover: the same bytes for both (no
  *  existence oracle, docs/decisions/LOG-VOCABULARY.md §F F-3). */
 export const unavailable = (name: string) => ({ code: "world-unavailable", message: `No accessible world named ${name}.` });
@@ -98,12 +94,12 @@ export function discoverable(door: Door | null, who: Who | null, now = Date.now(
   return entryOf(door.wc, { actor: actorId ?? undefined, anon: !account, bypass, trustedRenderer: !!who?.trustedRenderer }, door.name, now).may !== "none";
 }
 /** What `who` may be told about `name`: `door` (a saved world discoverable to them), `interrupted` (a conversion stopped
- *  mid-swap), `old` (an older format, for operator/owner), or `upgrading` (an older format, for a recognised active
- *  member), else `unavailable`, what a missing world gets. Decided from the access index (worldindex.ts lookup: the same
- *  calls for every name, no world opened); `proven`: the account a credential proved, never a typed name. */
+ *  mid-swap) or `old` (an older format), else `unavailable`, what a missing world gets. Decided from the access index
+ *  (worldindex.ts lookup: the same calls for every name, no world opened); the two diagnoses go only to the operator and,
+ *  for an old world, its recognised owner (worldindex.ts ownerIn). `proven`: the account a credential proved, never a typed
+ *  name. A Promise only while an old world's owners are still being read. */
 export type Told = { kind: "door"; door: Door } | { kind: "unavailable" } | { kind: "interrupted" } | { kind: "collided"; ids: string[] }
-  | { kind: "old"; old: OldWorld; operator: boolean; owner: "bound" | "name" | null; ownerName?: string }
-  | { kind: "upgrading"; retryAfter: number };
+  | { kind: "old"; old: OldWorld; operator: boolean; owner: "bound" | "name" | null; ownerName?: string };
 export function toldOf(name: string, who: Who | null, proven: { account: string; name: string } | null = null): Told | Promise<Told> {
   const no: Told = { kind: "unavailable" };
   if (!WORLD_NAME_RE.test(name)) return no;
@@ -116,14 +112,8 @@ export function toldOf(name: string, who: Who | null, proven: { account: string;
   if (e.kind !== "old") return no;
   if (operator) return { kind: "old", old: e.old, operator, owner: null };
   const old = e.old;
-  const asOld = (): Told => {
-    const o = ownerIn(e, proven);
-    if (o?.recognised) return { kind: "old", old, operator, owner: o.recognised, ownerName: o.owner };
-    const m = memberIn(e, proven);
-    if (m?.recognised) return { kind: "upgrading", retryAfter: UPGRADING_RETRY_AFTER_S };
-    return no;
-  };
-  return e.ready && proven ? e.ready.then(asOld, () => no) : asOld();
+  const asOwner = (): Told => { const o = ownerIn(e, proven); return o?.recognised ? { kind: "old", old, operator, owner: o.recognised, ownerName: o.owner } : no; };
+  return e.ready && proven ? e.ready.then(asOwner, () => no) : asOwner();
 }
 /** May `who` at least watch this world (it is on their map, its reads answer)? */
 export function visibleTo(door: Door | null, who: Who | null, now = Date.now()): boolean {

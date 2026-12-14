@@ -57,7 +57,7 @@ try { clientLogStore = new ClientLogStore(CLIENTLOG_DIR); } catch (e) { console.
 registerSystem({ name: "clientlog-retire", everyMs: 3_600_000, fn: (now) => clientLogStore?.retire(now) });
 import { seatStore, announceProfileUpdate, MAX_PROPOSAL_BYTES } from "./seats.ts";
 import { agentTokens, aid1JoinIdentity } from "./auth.ts";
-import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor, youAt, bearerOf, toldOf, httpProven, UPGRADING_RETRY_AFTER_S, upgradingText } from "./access.ts";
+import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor, youAt, bearerOf, toldOf, httpProven } from "./access.ts";
 import { interruptedVisitorText } from "./oldworlds.ts";
 import { collidedVisitorText } from "./collided.ts";
 import { setupPage, setupClaim } from "./setup.ts";
@@ -591,18 +591,17 @@ const ROUTES: Route[] = [
   {
     match: (u) => u.pathname === "/access",
     handler: async ({ req, url }) => {
-      const j = (o: unknown, status = 200, extraHeaders?: Record<string, string>) => new Response(JSON.stringify(o),
-        { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...extraHeaders } });
+      const j = (o: unknown, status = 200) => new Response(JSON.stringify(o),
+        { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
       const caller = httpCaller(req);
       if (!caller) return j({ error: "sign in (cookie) or send Authorization: Bearer <your credential>" }, 401);
       const name = url.searchParams.get("world") ?? "";
       if (!WORLD_NAME_RE.test(name)) return j({ error: `"${name}" is not a world name` }, 400);
       const told = await toldOf(name, caller, httpProven(req));
       if (told.kind === "unavailable") return j(unavailable(name), 404);
-      if (told.kind === "interrupted") return j({ world: name, exists: true, you: "none", state: "interrupted", retryAfter: UPGRADING_RETRY_AFTER_S, why: interruptedVisitorText(name) });
+      if (told.kind === "interrupted") return j({ world: name, exists: true, you: "none", state: "interrupted", why: interruptedVisitorText(name) });
       if (told.kind === "collided") return j({ world: name, exists: true, you: "none", state: "collided", why: collidedVisitorText(name, told.ids) });
-      if (told.kind === "old") return j({ world: name, exists: true, you: "none", state: "old-format", retryAfter: UPGRADING_RETRY_AFTER_S, why: told.old.visitor });
-      if (told.kind === "upgrading") return j({ world: name, exists: true, you: "none", state: "upgrading", retryAfter: told.retryAfter, why: upgradingText(name) }, 503, { "retry-after": String(told.retryAfter) });
+      if (told.kind === "old") return j({ world: name, exists: true, you: "none", state: "old-format", why: told.old.visitor });
       const door = told.door;
       const y = youAt(door, caller);
       return j({ world: name, exists: true, you: y.you, ...(y.why && y.you !== "enter" ? { why: y.why } : {}) });

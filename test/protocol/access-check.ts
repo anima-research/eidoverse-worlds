@@ -170,11 +170,9 @@ if (runs("F23-O1", "F23-O2", "F23-O3", "F23-O4", "F23-O5")) { // the raw bytes o
 // F23-O7–O9 (Mica 11-05, #23 ruling 4): an interrupted conversion and an old-format world are unavailable states too. To a
 // stranger every one is a missing world's bytes (join, a watcher's redial, /access, the reads, /worlds, the upgrade request);
 // only the operator, and an old world's recognised owner, are told the specific state. Its own server, with an operator (Ivy)
-if (runs("F23-O7", "F23-O8", "F23-O9", "F23-O10", "F23-O11", "F23-O12")) { const attic = path.join(W, "attic"); fs.mkdirSync(attic, { recursive: true });   // a first-protocol log; Fen owns it, Rowan holds an active builder grant, Moss's timed grant expired
+if (runs("F23-O7", "F23-O8", "F23-O9", "F23-O10", "F23-O11")) { const attic = path.join(W, "attic"); fs.mkdirSync(attic, { recursive: true });   // a first-protocol log; Fen owns it (by name)
   fs.writeFileSync(path.join(attic, "log.jsonl"), [{ seq: 0, ts: 1_700_000_000_000, actor: "world", verb: "grant", args: { id: "Fen", role: "owner" } },
-    { seq: 1, ts: 1_700_000_000_500, actor: "Fen", verb: "grant", args: { id: "Rowan", role: "builder" } },
-    { seq: 2, ts: 1_700_000_000_800, actor: "Fen", verb: "grant", args: { id: "Moss", role: "builder", until: 1_700_000_000_900 } },
-    { seq: 3, ts: 1_700_000_001_000, actor: "Fen", verb: "say", args: { text: "mine" } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
+    { seq: 1, ts: 1_700_000_001_000, actor: "Fen", verb: "say", args: { text: "mine" } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
   ok(tool(["found", "halfway", "--owner", "Ann"]).code === 0, "(F23-O7 setup) found halfway, then mark it mid-swap");
   fs.writeFileSync(path.join(W, "halfway", "translation.lock"), "{}");
   const TRACE = path.join(root, "access-trace.jsonl");   // server/worldindex.ts accessTrace: the test seam (F23-O10/O11)
@@ -228,16 +226,6 @@ if (runs("F23-O7", "F23-O8", "F23-O9", "F23-O10", "F23-O11", "F23-O12")) { const
   const fen = seq(await traced(() => raw("attic", { agentToken: "tok-fen" })), "attic"), ivy = seq(await traced(() => raw("attic", { agentToken: "tok-ivy" })), "attic");
   ok(/^lookup:<name>$/.test(fen) && /^lookup:<name>$/.test(ivy),
     "F23-O11 the recognised owner (Fen) and the operator (Ivy) are told from the same one lookup: no old log read, no owner CLI (O9 checks what they are told)", { fen, ivy });
-  const rAttic = await raw("attic", { agentToken: "tok-rowan" });
-  const rHalf = await raw("halfway", { agentToken: "tok-rowan" });
-  const rAccResp = await fetch(`http://127.0.0.1:${s3.port}/access?world=attic`, { headers: { authorization: "Bearer tok-rowan" } });
-  const rAcc = { status: rAccResp.status, retryAfter: rAccResp.headers.get("retry-after"), body: await rAccResp.json().catch(() => null) };
-  const rTrace = seq(await traced(() => raw("attic", { agentToken: "tok-rowan" })), "attic");
-  ok(/"code":"world-upgrading"/.test(rAttic) && /"retryAfter":30/.test(rAttic) && /being upgraded/.test(rAttic) && /^close 1013 world-upgrading$/m.test(rAttic)
-    && rAcc.status === 503 && rAcc.retryAfter === "30" && rAcc.body?.state === "upgrading" && rAcc.body?.retryAfter === 30
-    && /^close 4005 world-unavailable$/m.test(rHalf) && /^lookup:<name>$/.test(rTrace),
-    "F23-O12 a recognised non-owner member (Rowan, v1 builder) of an old-format world gets retryable 1013 world-upgrading / 503 + Retry-After from the cached lookup, while strangers stay world-unavailable (O7/O10)",
-    { rAttic, rHalf, rAcc, rTrace });
   try { s3.proc.kill(); } catch {}
   fs.rmSync(attic, { recursive: true, force: true }); fs.rmSync(path.join(W, "halfway"), { recursive: true, force: true }); }
 // F23-O6 (mutation, run by hand and recorded in the commit): restoring `exists: true` on /access for an undiscoverable world, or

@@ -488,7 +488,7 @@ export async function connect() {
       net.status = 'connecting';
       bus.emit('net', net);
       net.ws = early.ws;
-      joinRefusal = null; joinRefused = null; joinRetryAfterMs = 0;
+      joinRefusal = null; joinRefused = null;
       while (early.buffered.length) {
         const raw = early.buffered.shift();
         const at = early.arrived?.shift();
@@ -502,11 +502,11 @@ export async function connect() {
     if (!early.closeInfo && early.ws.readyState === 2) await new Promise((res) => {
       const prev = early.ws.onclose; early.ws.onclose = (ev) => { try { prev?.(ev); } finally { res(); } }; setTimeout(res, 2000);
     });
-    if (same && (early.closeInfo?.code >= 4000 || early.closeInfo?.code === 1013)) {
+    if (same && early.closeInfo?.code >= 4000) {
       net.status = 'connecting';
       for (const raw of early.buffered) {
         let msg; try { msg = JSON.parse(raw); } catch { continue; }
-        if (msg?.type === 'error') noteRefusal(msg.error, msg.refused, msg.retryAfter);
+        if (msg?.type === 'error') noteRefusal(msg.error, msg.refused);
         if (msg?.type === 'refused') noteRefusal(refusalWords(msg), { code: msg.code });
       }
       onSocketClosed(early.closeInfo);
@@ -514,7 +514,7 @@ export async function connect() {
     }
     try { early.ws.close(); } catch { }
   }
-  joinRefusal = null; joinRefused = null; joinRetryAfterMs = 0;
+  joinRefusal = null; joinRefused = null;
   net.status = 'connecting';
   bus.emit('net', net);
   net.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
@@ -534,14 +534,8 @@ function wireSocket(ws) {
   };
 }
 
-let joinRefusal = null, joinRefused = null, joinRetryAfterMs = 0;
-function noteRefusal(text, refused, retryAfter) {
-  if (!net.joined && text) {
-    joinRefusal = String(text);
-    joinRefused = refused && typeof refused === 'object' ? refused : null;
-    joinRetryAfterMs = typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0;
-  }
-}
+let joinRefusal = null, joinRefused = null;
+function noteRefusal(text, refused) { if (!net.joined && text) { joinRefusal = String(text); joinRefused = refused && typeof refused === 'object' ? refused : null; } }
 
 function showRefusal(text) {
   net.status = 'rejected';
@@ -576,14 +570,6 @@ function onSocketClosed(ev) {
   if (ev.code === 4010) {
     if (forgetRefusedWorld()) return;
     showRefusal(joinRefusal ?? `you're not in "${CONFIG.world}" — ${reloadHint('reload if your access changes')}`);
-    return;
-  }
-  if (ev.code === 1013) {
-    const text = `${joinRefusal ?? `"${CONFIG.world}" is being upgraded`} — trying again by itself`;
-    if (!waitBoot(text)) toast(text, 'warn', 8000);
-    net.status = 'retrying';
-    bus.emit('net', net);
-    setTimeout(connect, Math.max(joinRetryAfterMs, redial.next(REDIAL.full)));
     return;
   }
   if (ev.code === 4011) {
@@ -855,7 +841,7 @@ async function handle(msg, at) {
 
     case 'error':
       if (/no voice relay/i.test(String(msg.error ?? ''))) window.__voiceRelayAbsent = true;
-      noteRefusal(msg.error, msg.refused, msg.retryAfter);
+      noteRefusal(msg.error, msg.refused);
       toast(msg.error, 'warn');
       bus.emit('verb-refused', { error: String(msg.error ?? '') });
       break;

@@ -86,7 +86,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
 
 
 
-type WaitSpec = { why: string; retryAfterSec: number };
+type WaitSpec = { why: string; retryAfterSec?: number };
 
 class Session {
   private conn: McplConnection;
@@ -95,10 +95,10 @@ class Session {
   private channelOpen = true;
   private attached = false;
   private waitReason: string | null = null;
-  private waitStartedAt = 0;
   private waitGen = 0;
   private traveling = false;
   private waitTimer: ReturnType<typeof setTimeout> | null = null;
+  private waitCapTimer: ReturnType<typeof setTimeout> | null = null;
   private waitRedial = redialer({ first: WAIT_FLOOR_MS, ceiling: WAIT_CAP_MS, full: WAIT_FLOOR_MS });
   private seenTimer: ReturnType<typeof setInterval> | undefined;
   private typing = new TypingRelay();
@@ -172,6 +172,9 @@ class Session {
   private mediaServer: { stop: (closeActiveConnections?: boolean) => void } | null = null;
 
   private startMediaBridge(port: number) {
+    this.agent.onMedia = (frame) => {
+      try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
+    };
     if (this.mediaServer) {
       console.log(`[door] media bridge already listening on :${port} — reusing`);
       return;
@@ -201,12 +204,10 @@ class Session {
     });
     } catch (e) {
       this.mediaServer = null;
+      this.agent.onMedia = null;
       console.warn(`[door] media bridge could NOT bind :${port} (${(e as Error).message}) — continuing WITHOUT a voice; text is unaffected`);
       return;
     }
-    this.agent.onMedia = (frame) => {
-      try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
-    };
   }
 
   private async attestAired(seq: number): Promise<void> {
@@ -218,6 +219,7 @@ class Session {
   private clearWait() {
     this.waitGen++;
     if (this.waitTimer) { clearTimeout(this.waitTimer); this.waitTimer = null; }
+    if (this.waitCapTimer) { clearTimeout(this.waitCapTimer); this.waitCapTimer = null; }
   }
 
   close() {
@@ -316,15 +318,15 @@ class Session {
     this.clearWait();
     const old = this.agent;
     const next = this.createAgent(w);
-    next.onEvent = old.onEvent;
-    next.onPing = old.onPing;
-    next.onSaid = old.onSaid;
+    this.wireAgentCallbacks(next);
     if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
     // detach BEFORE close: frames already queued can fire the old body's onmessage after close() returns, and the
     // shared closures would attribute a late say to the new world's channel
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
+    old.onMedia = null;
+    old.onFatalClose = null;
     this.typing.stop();
     old.close();
     this.agent = next;
@@ -333,15 +335,13 @@ class Session {
     this.heldActivity.length = 0;
     this.channelOpen = true;
     await next.connect();
-    this.attached = true;
-    this.waitReason = null;
     this.epoch++;
     this.foundedHere = founding;
+    this.onWorldAttached({ register: false, announceArrival: false, runCatchup: !wasAttached, record: true });
     if (this.mcplClient && wasAttached) try {
       this.conn.sendNotification(method.CHANNELS_CHANGED, { removed: [leaving] });
     } catch { }
     console.log(`[${ts()}] [mcpl:${this.auth.id}] joined world "${w}" epoch=${this.epoch}${founding ? " (FOUNDED)" : ""} (RFC-005)`);
-    if (sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, w, this.home);
     // §3.4 audit: a join is an authorization event, and a founding join is TWO; logged as one (§13.2)
     console.log(`[${ts()}] [audit] join granted: ${this.auth.id} → world:${w}${founding ? " (created)" : ""} epoch=${this.epoch}`);
     // no second `added`: PREPARE announced the new channel and the host accepted it (§3.2.3a)
@@ -405,6 +405,7 @@ class Session {
   }
 
   private deliver(text: string, author: { id: string; name: string }, opts?: { tags?: string[]; mentioned?: boolean; metadata?: Record<string, unknown> }) {
+    if (!this.attached) return;
     // channels/incoming is content injection plus wake authority (§14.1): gated on the grant (never a plain-MCP host),
     // never on a tag (§16.6)
     if (!this.granted(CAP.channelsIncoming)) return;
@@ -476,88 +477,148 @@ class Session {
       if (d) this.deliver(d.text, { id: "world", name: this.agent.world },
         { tags: d.tags, ...(d.mentioned ? { mentioned: true } : {}), ...(d.declares ? { metadata: { declares: d.declares } } : {}) });
     };
+    agent.onFatalClose = (info) => this.onAgentClosed(agent, info);
   }
 
-  private onWorldAttached(wasWaiting: boolean) {
-    if (this.conn.isClosed || this.attached) return;
+  private startSeenTimer() {
+    clearInterval(this.seenTimer);
+    this.seenTimer = setInterval(() => {
+      if (!this.attached) return;
+      lastSeen[this.auth.id] = Date.now();
+      if (this.agent.lastSeq >= 0) {
+        lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
+      }
+      persistState();
+    }, SEEN_MS);
+  }
+
+  private onAgentClosed(agent: WorldAgent, info: { code: number | undefined; reason: string; errorCode: string | null; refusal: string | null }) {
+    if (this.agent !== agent || !this.attached || this.conn.isClosed || this.traveling) return;
+    const cc = info.code ?? 0;
+    const permanent4005 = info.reason === "update-required" || info.reason === "unsupported-feature"
+      || info.reason === "this client doesn't fold the log" || info.reason === "bad world name" || info.reason === "bad surface";
+    if (cc === 4005 && !permanent4005 && agent.world === this.home) {
+      const leaving = this.channelId;
+      clearInterval(this.seenTimer);
+      this.seenTimer = undefined;
+      lastSeen[this.auth.id] = Date.now();
+      if (agent.lastSeq >= 0) lastSeenSeq[seqKey(this.auth.id, agent.world)] = agent.lastSeq;
+      persistState();
+      this.typing.stop();
+      agent.onEvent = null;
+      agent.onPing = null;
+      agent.onSaid = null;
+      agent.onMedia = null;
+      agent.onFatalClose = null;
+      agent.close();
+      this.attached = false;
+      if (this.mcplClient) try {
+        this.conn.sendNotification(method.CHANNELS_CHANGED, { removed: [leaving] });
+      } catch { }
+      const why = info.refusal ?? (info.reason ? `"${agent.world}" closed (${info.reason})` : `"${agent.world}" is not open`);
+      console.log(`[${ts()}] [mcpl:${this.auth.id}] home world "${agent.world}" closed (${cc}${info.reason ? `: ${info.reason}` : ""}) while attached — detaching to hold session`);
+      this.beginWaiting(why);
+      return;
+    }
+    const closeCode = cc >= 4000 && cc < 5000 ? cc : 1000;
+    const reason = (info.reason || "world closed").slice(0, 120);
+    console.log(`[${ts()}] [mcpl:${this.auth.id}] world "${agent.world}" permanently closed (${cc}${info.reason ? `: ${info.reason}` : ""}) — closing session`);
+    try { this.ws.close(closeCode, reason); } catch { }
+    this.close();
+  }
+
+  private onWorldAttached(opts: { register: boolean; announceArrival: boolean; runCatchup: boolean; record: boolean }) {
+    if (this.conn.isClosed) return;
+    const attachedAgent = this.agent;
     this.attached = true;
     this.waitReason = null;
     this.clearWait();
     this.waitRedial.reset();
-    if (this.recordStart && sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, this.agent.world, this.home);
+    if (opts.record && sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, attachedAgent.world, this.home);
     const mediaPort = Number(process.env.EIDO_MEDIA_PORT ?? 0);
     if (mediaPort > 0) this.startMediaBridge(mediaPort);
 
-    // §5.3 ORDERING: after the world join above (awaited: a slow join delays the answer), nothing runs between
-    // initialize and the read loop. A 0.5 host's first frame is the policy
-    // Request, which only the loop can answer, so everything grant-dependent runs CONCURRENTLY behind the policy
-    // gate (inline would deadlock). Pre-0.5 and plain-MCP peers proceed at once; the 20 s race bounds a silent host.
+    if (!opts.register && !opts.runCatchup) {
+      if (attachedAgent.lastSeq >= 0) {
+        lastSeen[this.auth.id] = Date.now();
+        lastSeenSeq[seqKey(this.auth.id, attachedAgent.world)] = attachedAgent.lastSeq;
+        persistState();
+      }
+      if (!this.seenTimer) this.startSeenTimer();
+      return;
+    }
+
+    // §5.3 ORDERING: runs once a world join succeeds (at initial connect, when a held session attaches, or when
+    // travelling out of a held session). A 0.5 host's first frame after initialize is the policy Request, which only
+    // the read loop can answer, so everything grant-dependent runs CONCURRENTLY behind the policy gate (inline would
+    // deadlock). Pre-0.5 and plain-MCP peers proceed at once; the 20 s race bounds a silent host.
     const hostMajor = Number(this.hostMcplVersion?.split(".")[0] ?? 0);
     const hostMinor = Number(this.hostMcplVersion?.split(".")[1] ?? 0);
     const awaitsPolicy = this.mcplClient && (hostMajor > 0 || hostMinor >= 5);
     const prelude = async () => {
       if (awaitsPolicy) await Promise.race([this.policyGate, new Promise((r) => setTimeout(r, 20_000))]);
-      if (this.conn.isClosed) return;
+      if (this.conn.isClosed || !this.attached || this.agent !== attachedAgent) return;
       // NOT awaited: a host that drops unknown requests would deadlock the session here; any response resolves through
       // pending-request routing while the loop pumps. Only to MCPL clients (granted()).
-      if (this.granted(CAP.channelsRegister)) this.registerChannels();
-      if (wasWaiting && this.channelOpen) {
-        this.deliver(`* ${this.agent.world} is open — you have arrived`, { id: "world", name: this.agent.world }, { tags: eventTags("arrive") });
+      if (opts.register && this.granted(CAP.channelsRegister)) this.registerChannels();
+      if (opts.announceArrival && this.channelOpen) {
+        this.deliver(`* ${attachedAgent.world} is open — you have arrived`, { id: "world", name: attachedAgent.world }, { tags: eventTags("arrive") });
       }
 
-      const sinceSeq = lastSeenSeq[seqKey(this.auth.id, this.agent.world)] ?? lastSeenSeq[this.auth.id];
-      if (sinceSeq != null) this.agent.skipInboxThrough(sinceSeq);
-      if (sinceSeq != null) {
-        const { said, failed } = await this.agent.missedSince(sinceSeq);
-        if (this.conn.isClosed) { console.log(`[${ts()}] [mcpl:${this.auth.id}] session closed during catch-up read; stopping prelude`); return; }
-        const notice = missedReadNotice(failed, sinceSeq);
-        if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
-        const missedSeq = said.filter((m) => m.who !== this.auth.id && this.agent.mentionsMe(m.text));
-        if (missedSeq.length) {
-          this.deliver(`While you were away, ${missedSeq.length} message${missedSeq.length === 1 ? "" : "s"} mentioned you:`,
-            { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
-          for (const m of missedSeq.slice(-10)) {
-            this.deliver(m.text, authorOf(m.who),
+      if (opts.runCatchup) {
+        const sinceSeq = lastSeenSeq[seqKey(this.auth.id, attachedAgent.world)] ?? lastSeenSeq[this.auth.id];
+        if (sinceSeq != null) attachedAgent.skipInboxThrough(sinceSeq);
+        if (sinceSeq != null) {
+          const { said, failed } = await this.agent.missedSince(sinceSeq);
+          if (this.conn.isClosed) { console.log(`[${ts()}] [mcpl:${this.auth.id}] session closed during catch-up read; stopping prelude`); return; }
+          const notice = missedReadNotice(failed, sinceSeq);
+          if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
+          if (!this.attached || this.agent !== attachedAgent) return;
+          const missedSeq = said.filter((m) => m.who !== this.auth.id && attachedAgent.mentionsMe(m.text));
+          if (missedSeq.length) {
+            this.deliver(`While you were away, ${missedSeq.length} message${missedSeq.length === 1 ? "" : "s"} mentioned you:`,
+              { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
+            for (const m of missedSeq.slice(-10)) {
+              this.deliver(m.text, authorOf(m.who),
+                { tags: catchupReplayTags(), mentioned: true });
+            }
+          }
+        }
+        const since = sinceSeq != null ? null : lastSeen[this.auth.id];
+        if (since != null) {
+          const missed = attachedAgent.inbox.filter((m) => m.kind === "say" && m.ts > since && m.who !== this.auth.id && attachedAgent.mentionsMe(m.text ?? ""));
+          if (missed.length) {
+            this.deliver(`While you were away, ${missed.length} message${missed.length === 1 ? "" : "s"} mentioned you:`,
+              { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
+            for (const m of missed.slice(-10)) this.deliver(m.text ?? "", authorOf(m.who),
               { tags: catchupReplayTags(), mentioned: true });
           }
         }
       }
-      const since = sinceSeq != null ? null : lastSeen[this.auth.id];
-      if (since != null) {
-        const missed = this.agent.inbox.filter((m) => m.kind === "say" && m.ts > since && m.who !== this.auth.id && this.agent.mentionsMe(m.text ?? ""));
-        if (missed.length) {
-          this.deliver(`While you were away, ${missed.length} message${missed.length === 1 ? "" : "s"} mentioned you:`,
-            { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
-          for (const m of missed.slice(-10)) this.deliver(m.text ?? "", authorOf(m.who),
-            { tags: catchupReplayTags(), mentioned: true });
-        }
-      }
+      if (this.conn.isClosed || !this.attached || this.agent !== attachedAgent) return;
       lastSeen[this.auth.id] = Date.now();
-      lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
+      if (attachedAgent.lastSeq >= 0) {
+        lastSeenSeq[seqKey(this.auth.id, attachedAgent.world)] = attachedAgent.lastSeq;
+      }
       persistState();
-      clearInterval(this.seenTimer);
-      this.seenTimer = setInterval(() => {
-        lastSeen[this.auth.id] = Date.now();
-        if (this.agent.lastSeq >= 0) {
-          lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
-        }
-        persistState();
-      }, SEEN_MS);
+      this.startSeenTimer();
     };
     prelude().catch((e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] prelude failed: ${(e as Error).message?.slice(0, 160)}`));
   }
 
   private beginWaiting(why: string, retryAfterMs = 0) {
     if (this.conn.isClosed || this.attached) return;
-    this.waitGen++;
+    this.clearWait();
+    this.agent.onFatalClose = null;
     this.agent.close();
     this.waitReason = why;
-    this.waitStartedAt = Date.now();
+    this.waitCapTimer = setTimeout(() => { this.waitCapTimer = null; this.endWaitTimeout(); }, WAIT_MAX_MS);
     console.log(`[${ts()}] [mcpl:${this.auth.id}] holding session while "${this.agent.world}" is not open (${why}; cap ${Math.round(WAIT_MAX_MS / 1000)}s)`);
     this.scheduleWaitRetry(retryAfterMs);
   }
 
   private endWaitTimeout() {
+    if (this.conn.isClosed || this.attached) return;
     console.log(`[${ts()}] [mcpl:${this.auth.id}] held session wait cap (${Math.round(WAIT_MAX_MS / 1000)}s) reached for "${this.agent.world}" — closing 1013`);
     try { this.ws.close(1013, "world still unavailable"); } catch { }
     this.close();
@@ -566,19 +627,23 @@ class Session {
   private scheduleWaitRetry(retryAfterMs = 0) {
     if (this.waitTimer) { clearTimeout(this.waitTimer); this.waitTimer = null; }
     if (this.conn.isClosed || this.attached) return;
-    const remaining = WAIT_MAX_MS - (Date.now() - this.waitStartedAt);
-    if (remaining <= 0) { this.endWaitTimeout(); return; }
     const gen = this.waitGen;
-    const floor = Math.max(WAIT_FLOOR_MS, Math.min(retryAfterMs, WAIT_CAP_MS));
-    const delayMs = Math.min(this.waitRedial.next(floor), remaining);
-    this.waitTimer = setTimeout(() => { void this.tryAttachWaiting(gen); }, delayMs);
+    const base = retryAfterMs > 0 ? Math.min(retryAfterMs, WAIT_CAP_MS) : 0;
+    const delayMs = base + this.waitRedial.next();
+    this.waitTimer = setTimeout(() => {
+      void this.tryAttachWaiting(gen).catch((e) => {
+        console.error(`[${ts()}] [mcpl:${this.auth.id}] waiting attach failed: ${(e as Error)?.message?.slice(0, 160)}`);
+        if (gen === this.waitGen && !this.conn.isClosed && !this.attached && !this.traveling) {
+          this.scheduleWaitRetry();
+        }
+      });
+    }, delayMs);
   }
 
   private async tryAttachWaiting(gen: number) {
     this.waitTimer = null;
     const stale = () => this.traveling || gen !== this.waitGen || this.conn.isClosed || this.attached;
     if (stale()) return;
-    if (Date.now() - this.waitStartedAt >= WAIT_MAX_MS) { this.endWaitTimeout(); return; }
     const chk = this.recheckAuth();
     if (!chk.ok) {
       console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid while waiting (${chk.why}) — closing session`);
@@ -592,7 +657,7 @@ class Session {
     if (stale()) return;
     if (!a) {
       this.waitReason = "world server not reachable yet";
-      this.scheduleWaitRetry(0);
+      this.scheduleWaitRetry();
       return;
     }
     if (a.authRejected) {
@@ -603,7 +668,7 @@ class Session {
     }
     if (isUpgradingState(a)) {
       this.waitReason = a.why ?? `"${wname}" is being upgraded and isn't open yet`;
-      this.scheduleWaitRetry((a.retryAfter ?? 30) * 1000);
+      this.scheduleWaitRetry(a.retryAfter ? a.retryAfter * 1000 : 0);
       return;
     }
     if (a.exists && a.you !== "enter") {
@@ -614,7 +679,7 @@ class Session {
     }
     if (!a.exists) {
       this.waitReason = `"${wname}" is not open yet`;
-      this.scheduleWaitRetry(0);
+      this.scheduleWaitRetry();
       return;
     }
     const next = this.createAgent(wname);
@@ -623,11 +688,13 @@ class Session {
     try {
       await next.connect();
       if (stale()) { next.close(); return; }
+      this.agent.onFatalClose = null;
       this.agent.close();
       this.agent = next;
       console.log(`[${ts()}] [mcpl:${this.auth.id}] "${wname}" opened — attached held session`);
-      this.onWorldAttached(true);
+      this.onWorldAttached({ register: true, announceArrival: true, runCatchup: true, record: this.recordStart });
     } catch (e: any) {
+      next.onFatalClose = null;
       next.close();
       if (stale()) return;
       if (isPermanentJoinClose(e)) {
@@ -638,7 +705,7 @@ class Session {
         return;
       }
       this.waitReason = e?.refusal ?? (e as Error)?.message ?? `"${wname}" is not open yet`;
-      this.scheduleWaitRetry(typeof e?.retryAfterMs === "number" ? e.retryAfterMs : 0);
+      this.scheduleWaitRetry();
     }
   }
 
@@ -651,15 +718,15 @@ class Session {
     if (activityCfg[this.auth.id]) this.agent.setActivity(activityCfg[this.auth.id]);
     this.wireAgentCallbacks(this.agent);
     if (this.initialWait) {
-      this.beginWaiting(this.initialWait.why, this.initialWait.retryAfterSec * 1000);
+      this.beginWaiting(this.initialWait.why, (this.initialWait.retryAfterSec ?? 0) * 1000);
     } else {
       try {
         await this.agent.connect();
-        this.onWorldAttached(false);
+        this.onWorldAttached({ register: true, announceArrival: false, runCatchup: true, record: this.recordStart });
       } catch (e: any) {
         const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home);
         if (!canHold) throw e;
-        this.beginWaiting(e?.refusal ?? (e as Error)?.message ?? `"${this.agent.world}" is not open yet`, typeof e?.retryAfterMs === "number" ? e.retryAfterMs : 0);
+        this.beginWaiting(e?.refusal ?? (e as Error)?.message ?? `"${this.agent.world}" is not open yet`);
       }
     }
 
@@ -960,7 +1027,7 @@ function refuseWithGuidance(ws: WebSocket, why: string, fix = `This door needs a
   console.log(`[${ts()}] [mcpl] unauthenticated connection: ${why} — teaching, then closing`);
   refuseAndTeach(ws, { closeCode: 4001, timeoutReason: "unauthorized", closeReason: "unauthorized — see " + GUIDE_URL, rpcCode: -32001, message: `unauthorized: ${why}. ${fix}` });
 }
-/** Transient refusal (world upgrading or unreachable): teaches with -32024 + retryAfter and closes with WS 1013 (Try Again Later), never 4001 unauthorized. */
+/** Transient refusal (world upgrading or unreachable): teaches with -32024 + retryAfter and closes with IANA WebSocket close code 1013 (Try Again Later), never 4001 unauthorized. */
 function refuseTransient(ws: WebSocket, why: string, retryAfterSec = 30) {
   if (ws.readyState !== 1) return;
   console.log(`[${ts()}] [mcpl] transient refusal: ${why} (retryAfter=${retryAfterSec}s) — teaching, then closing 1013`);
@@ -980,7 +1047,10 @@ function isPermanentJoinClose(e: any): boolean {
   const cc = typeof e?.closeCode === "number" ? e.closeCode : 0;
   if (cc < 4000 || cc >= 5000) return false;
   if (e?.transient === true) return false;
-  if (cc === 4005 && (e?.errorCode === "old-format" || e?.errorCode === "interrupted" || e?.errorCode === "world-unavailable")) return false;
+  if (cc === 4005 && (
+    e?.errorCode === "old-format" || e?.errorCode === "interrupted" || e?.errorCode === "world-unavailable"
+    || e?.closeReason === "old-format world" || e?.closeReason === "interrupted conversion" || e?.closeReason === "world-unavailable"
+  )) return false;
   return true;
 }
 /** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
@@ -1105,7 +1175,7 @@ wss.on("connection", (ws, req) => {
       const a = await accessProbe(wname, token ?? "");
       if (!a) {
         if (chosen) { refuseLater(`could not ask the world server about "${wname}"`, 10); return; }
-        admit({ why: "world server not reachable yet", retryAfterSec: 15 }); return;
+        admit({ why: "world server not reachable yet" }); return;
       }
       if (a.authRejected) {
         console.log(`[${ts()}] [audit] ${auth!.id}: world server rejected credential at admission — refusing connection`);
@@ -1114,13 +1184,12 @@ wss.on("connection", (ws, req) => {
       }
       if (isUpgradingState(a)) {
         const why = a.why ?? `"${wname}" is being upgraded and isn't open yet`;
-        const ra = a.retryAfter ?? 30;
         if (chosen) {
           console.log(`[${ts()}] [mcpl] dial-time world "${wname}" upgrading (${a.state}) — transient 1013 refusal`);
-          refuseLater(why, ra);
+          refuseLater(why, a.retryAfter ?? 30);
           return;
         }
-        admit({ why, retryAfterSec: ra }); return;
+        admit({ why, ...(a.retryAfter ? { retryAfterSec: a.retryAfter } : {}) }); return;
       }
       if (a.exists && a.you !== "enter") {
         console.log(`[${ts()}] [audit] dial-time world "${wname}" not open to ${auth!.id} (${a.you}) — refusing connection`);
@@ -1137,7 +1206,7 @@ wss.on("connection", (ws, req) => {
         console.log(`[${ts()}] [audit] founding GRANTED: ${auth!.id} → "${wname}" (dial-time)`);
       }
       if (!a.exists && !chosen) {
-        admit({ why: `"${wname}" is not open yet`, retryAfterSec: 30 }); return;
+        admit({ why: `"${wname}" is not open yet` }); return;
       }
       admit();
     })();
