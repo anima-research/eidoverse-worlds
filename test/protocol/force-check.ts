@@ -35,6 +35,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a cooled actor is told what anyone is", "protocol/authority/bodyconsent.js", "return { ok: false, ...answer(to, cls) }; }", "return { ok: false, ...(P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { code: \"cool-down\", class: cls, reason: `${from} is on a cool-down` } : answer(to, cls)) }; }", ["F10", "F14"]],
   ["guests count as one", "protocol/authority/bodyconsent.js", "(w.kindOf?.(from) === \"anon\" ? \"guests\" : from)", "(from)", ["F18"]],
   ["…and as one row", "protocol/authority/bodyconsent.js", "const P = w.presence, who = coolKey(w, from), L =", "const P = w.presence, who = from, L =", ["F18"]],
+  ["an aged-out row starts over", "protocol/authority/bodyconsent.js", "const r = old && now - old.last < TRIED_AGE_MS ? old :", "const r = old ? old :", ["F19"]],
+  ["the read leaves out aged rows", "protocol/authority/bodyconsent.js", ".filter((r) => now - r.last < TRIED_AGE_MS).map(", ".map(", ["F19"]],
   ["a blast counts toward the cool-down once", "protocol/authority/bodyconsent.js", "if (!extra.uncounted) noteRefusal(w, from, to, cls, now);", "noteRefusal(w, from, to, cls, now);", ["F11"]],
   ["…and does count", "protocol/authority/bodyconsent.js", "if (tos.length) noteRefusal(w, from, tos, cls, w.now());", "if (false) noteRefusal(w, from, tos, cls, w.now());", ["F12"]],
   ["a blast within the caster's body reach only", "protocol/authority/bodyverbs.js", "    let act = null; const actOnce = () => (act ??= w.append(actOf(w, actor, \"force\"", "    { const me = w.presence.bodies[actor]; if (me && Math.hypot(...me.at.map((v, i) => v - a.at[i])) > 2.5) refuse(\"out-of-reach\", \"too far\", \"walk closer\"); }\n    let act = null; const actOnce = () => (act ??= w.append(actOf(w, actor, \"force\"", ["F13"]],
@@ -203,6 +205,14 @@ const cases: Case[] = [
       for (const g of ["guest1", "guest2"]) { s.call(g, "move", { to: [0.5, 0, 0] }); for (let k = 0; k < 5; k++) s.call(g, "body", { to: "ida", kind: "shove" }, 50000); s.call(g, "leave"); }
       return { cooled: cooled(s), rows: (s.call("ida", "consent", {}).attempts ?? []).map((r: any) => `${r.from}/${r.cls}/${r.n}`) }; },
     good: (o) => o.cooled === 1 && o.rows.join() === "guests/shove/10" },
+  { id: "F19", what: "the record of tries is a day long: 30 tries, 3 quiet days (the read is empty), then one try reads n=1 from now, not n=31 from three days ago", run(s) { cast(s, { physics: false });
+      s.call("ida", "move", { to: [1, 0, 0] }); s.call("ida", "consent", { move: false }); s.call("bob", "move", { to: [0.5, 0, 0] });
+      for (let k = 0; k < 30; k++) s.call("bob", "body", { to: "ida", kind: "shove" }, 1000);
+      const rows = () => (s.call("ida", "consent", {}).attempts ?? []).filter((r: any) => r.from === "bob");
+      const before = rows().map((r: any) => r.n); clock.advance(3 * 86400000); const quiet = rows().length;
+      s.call("bob", "body", { to: "ida", kind: "shove" }); const after = rows();
+      return { before, quiet, n: after.map((r: any) => r.n), fresh: after[0] ? after[0].first === after[0].last : false }; },
+    good: (o) => o.before.join() === "30" && o.quiet === 0 && o.n.join() === "1" && o.fresh },
 ];
 function optedOut(s: any) { cast(s, { physics: false });
   const ok = ["vic", "ida", "cy"].map((who, k) => { s.call(who, "move", { to: [Math.cos(k * 2), 0, Math.sin(k * 2)] }); return s.call(who, "consent", { move: false }).ok; }).every(Boolean);

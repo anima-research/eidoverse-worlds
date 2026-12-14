@@ -12,7 +12,8 @@ const gripPoint = (...a) => UP.gripPoint(...a);
  *  pooled, as coolKey) and class, counted, `why` the latest cause, TRIED_MAX rows per body, read back for TRIED_AGE_MS (PROTOCOL §5). */
 const TRIED_MAX = 32, TRIED_AGE_MS = 86400000;
 function logTry(w, from, to, cls, now, why) { const P = w.presence, who = coolKey(w, from), L = ((P.tried ??= Object.create(null))[to] ??= []);
-  const i = L.findIndex((r) => r.from === who && r.cls === cls), r = i >= 0 ? L.splice(i, 1)[0] : { from: who, cls, n: 0, first: now };
+  const i = L.findIndex((r) => r.from === who && r.cls === cls), old = i >= 0 ? L.splice(i, 1)[0] : null;
+  const r = old && now - old.last < TRIED_AGE_MS ? old : { from: who, cls, n: 0, first: now };   // an aged-out row starts over
   r.why = why; r.n++; r.last = now; L.push(r); if (L.length > TRIED_MAX) L.shift(); }
 /** at most one note per key per REACH_NOTE_MS: what a refusal says and records is rate-limited, never the decision */
 function noteOnce(P, key, now) { const n = (P.reachNotes ??= {});

@@ -763,8 +763,11 @@ copy that was updated and is published again keeps its parts' keys.
   when the target's own standing setting refused an act; a push would carry
   no decision, only the asker's name). It is recorded for them to read when
   they choose: bare `consent {}` answers `attempts` and, apart, `blocked`
-  (tries by people on their block list as it is at the read), newest
-  first, ten each, from the last 24 h, one row per asker and class, counted
+  (rows whose asker's own identity is on their block list as it is at the
+  read; a guest's tries are pooled and a script's are its own, so a guest or
+  a `scripts-by:` entry on the list never folds a row apart), newest
+  first, ten each, from the last 24 h (a row quiet that long starts over),
+  one row per asker and class, counted
   (`{from, cls, why, n, first, last}`; `why` the latest cause; guests
   pooled as one asker, `from: "guests"`), at most 32 rows per body. Only
   refusals are recorded.

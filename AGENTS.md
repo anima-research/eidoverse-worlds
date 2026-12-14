@@ -676,7 +676,7 @@ for it stands. The lists name identities: `allow` always may, every class, whate
 gates say; `block` never may (block wins). Only you change yours.
 `act {verb: "consent"}` shows your gates, your lists, this world's defaults and the
 refused tries on you from the last day (`attempts`, and apart from them `blocked`: those
-from people on your block list now), one row per person and kind, counted, guests as one; `consent {move: false}` or `{touch: true}` sets a gate;
+from identities on your block list now; pooled guests and scripts always stay in `attempts`), one row per person and kind, counted, guests as one; `consent {move: false}` or `{touch: true}` sets a gate;
 `consent {allow: <identity>}`, `{block: <identity>}` or `{unlist: <identity>}` puts one
 identity on a list or takes it off. You hold them across reconnects: what you set is
 sent again on every arrival. When someone's act on you is refused, nothing is sent to you:
