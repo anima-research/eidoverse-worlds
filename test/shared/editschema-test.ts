@@ -16,7 +16,7 @@
 // with a `light` component, guard merged into lock. A lock no longer makes the pose read-only in the schema: the
 // door refuses the move (code `locked`), so that is now checked at the door.
 
-import { inspectSchema, channels, editOps, describeSchema, fieldAt, parseEntry, addOps } from "../../shared/editschema.js";
+import { inspectSchema, channels, editOps, describeSchema, fieldAt, parseEntry, addOps, faceSchema } from "../../shared/editschema.js";
 import { scratchWorld, flat, foldRecordOf } from "../harness/scratchworld.ts";
 import { qHeading } from "../../shared/rot.js";
 import { registerDraft } from "../../shared/drafts.js";
@@ -109,6 +109,9 @@ console.log("\nedits → the fewest door ops:");
   const sent = W.send(r.ops[0]);
   const after = W.rec("c1");
   check("…through the door: the chair stands at (2,0,4), heading 45°", sent.ok && JSON.stringify(after.pos) === "[2,0,4]" && near(after.yaw, Math.PI / 4, 1e-3) && after.scale === 1, JSON.stringify([sent.refused, after]));
+  const byName = editOps(unlocked, "c1", { "pos.yaw": "-1.5708rad" }), junk = editOps(unlocked, "c1", { "pos.yaw": "90abc" });
+  check("…a heading typed as radians by name lands as that heading; one with text after the number is refused by name, nothing sent",
+    near(qHeading(sets(byName, "transform")[0]?.args.value.q ?? [0, 0, 0, 1]), -Math.PI / 2, 1e-4) && !junk.ops.length && /heading: "90abc" is not a number of degrees/.test(junk.errors[0] ?? ""), JSON.stringify([byName.errors, junk]));
   // a heading and an Euler channel typed together both land (the heading was dropped for the old q's)
   { const e0 = { ...unlocked, yaw: 0 }, qOf = (r: any) => sets(r, "transform")[0]?.args.value.q;
     const both = qOf(editOps(e0, "c1", { "pos.yaw": "90", "rot.x": "30" })), q1 = qOf(editOps(e0, "c1", { "pos.yaw": "90" }));
@@ -166,6 +169,14 @@ console.log("\nref field (look-at.target): a pick names another entity as a valu
   check("a look-at comp declares a ref field carrying its target id", fieldAt(sl, "look-at.target")?.t === "ref" && fieldAt(sl, "look-at.target")?.value === "lamp3", JSON.stringify(fieldAt(sl, "look-at.target")));
   const viewer = inspectSchema({ pos: [0, 0, 0], yaw: 0, scale: 1, "look-at": { target: "@viewer" } }, "w2");
   check("a look-at at the viewer → the ref is empty and the chip says the viewer", fieldAt(viewer, "look-at.target")?.value === null && fieldAt(viewer, "look-at.target@")?.value === "@viewer", JSON.stringify(fieldAt(viewer, "look-at.target@")));
+  // a rate in rad/s reads in degrees per second, not degrees: look-at.speed (the registry's rad/s) and a particle param
+  // bound to rotation.velocity; a param bound to an angle (rotation.angle) stays degrees
+  { const doc = { emitters: { e: { rotation: { velocity: 1 } } }, params: { spin: { type: "number", min: 0, max: 10, to: [{ path: "emitters.e.rotation.velocity" }] }, tilt: { type: "number", min: 0, max: 3, to: [{ path: "emitters.e.rotation.angle" }] } } };
+    const rates = inspectSchema({ ...looker, "look-at": { target: "lamp3", speed: Math.PI }, particles: { effect: "sha256:" + "ab".repeat(32), params: { spin: Math.PI, tilt: 0.5 } } }, "w3", { effects: () => doc });
+    const txt = describeSchema(rates), face = faceSchema(rates);
+    check("a rad/s row reads °/s in the text and the json, an angle row °: look-at.speed and a spin param 180°/s, a tilt param 28.65°",
+      /look-at\.speed = 180°\/s/.test(txt) && /param\|spin = 180°\/s/.test(txt) && /param\|tilt = 28\.65°  /.test(txt) && fieldAt(face, "look-at.speed")?.unit === "°/s" && fieldAt(face, "particles.param|tilt")?.unit === "°",
+      txt.split("\n").filter((l) => /speed|param\|/.test(l)).join(" | ")); }
   check("no look-at comp → no ref field", !fieldAt(inspectSchema({ pos: [0,0,0], yaw: 0, scale: 1 }, "w3"), "look-at.target"));
   const rset = editOps({ pos: [0,0,0], yaw: 0, scale: 1, "look-at": { target: "@viewer" } }, "w2", { "look-at.target": "lamp3" });
   const lv = sets(rset, "look-at");
@@ -205,7 +216,7 @@ console.log("\nthe survivors of the mutation sweep, bound:");
   const tc = val(editOps(swing, "s", { "motion.type": "spin" }), "motion");
   check("a motion type change keeps t0/axis, DROPS the old type's params, refuses an unknown type", tc.type === "spin" && tc.t0 === 123 && tc.axis && tc.amp === undefined && tc.period === undefined && /type must be/.test(editOps(swing, "s", { "motion.type": "wobble" }).errors[0] ?? ""), JSON.stringify(tc));
   const dm = describeSchema(inspectSchema(swing, "s"));
-  check("describeSchema: degrees, enum options, the driven suffix, action lines", /motion\.amp = 23°/.test(dm) && /motion\.type = pendulum  \[pendulum\|spin/.test(dm) && /rest pose — driven by motion/.test(dm) && /motion\.rest: action/.test(dm), dm.split("\n").filter((l) => /motion\.(amp|type|rest)|pos\.x/.test(l)).join(" || "));
+  check("describeSchema: degrees to two places (0.4 rad is 22.92°, so a value read back and written moves nothing), enum options, the driven suffix, action lines", /motion\.amp = 22\.92°/.test(dm) && /motion\.type = pendulum  \[pendulum\|spin/.test(dm) && /rest pose — driven by motion/.test(dm) && /motion\.rest: action/.test(dm), dm.split("\n").filter((l) => /motion\.(amp|type|rest)|pos\.x/.test(l)).join(" || "));
 }
 
 console.log("\ndescribeSchema reads like an inspector:");
@@ -225,7 +236,15 @@ console.log("\ndescribeSchema reads like an inspector:");
   check("a locked part-socket occupant (an old-spelling record: parent.socket names the carrier's socket) gives the reason its fields are read-only (it rides the part), not the lock", /read-only: rides truck's moving part arm/.test(t3l) && !/read-only: locked/.test(t3l), t3l.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
   const t4 = describeSchema(inspectSchema({ ...cargo, lock: true }, "k"));
   check("a locked thing is NOT read-only in the description (the door asks; §7 Locks)", !/read-only/.test(t4) && /pos\.x = 0/.test(t4), t4.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
-  check("parseEntry passes numbers and refuses garbage", parseEntry(4, 0) === 4 && parseEntry("x", 0) === null);
+  // a typed value is read whole: parseFloat read "1.5708rad" as 1.5708° and "90abc" as 90. One table over the cases.
+  const DEG = { deg: true }, M = { unit: "m" };
+  const typed: [string, unknown, number | null, object?][] = [
+    ["a number", 4, 4], ["garbage", "x", null], ["hex", "0x10", null], ["trailing text, not dropped", "90abc", null, DEG],
+    ["a degree row's own unit", "90°", 90, DEG], ["…as deg", "+=90deg", 90, DEG], ["radians only by name", "1.5708rad", 1.5708 * 180 / Math.PI, DEG],
+    ["no radians in relative math", "+=0.1rad", null, DEG], ["radians on a metre row", "1rad", null, M], ["a metre row's own unit", "2 m", 2, M], ["relative math past the largest number", "+=1e309", null],
+  ];
+  const misread = typed.filter(([, v, want, o]) => { const got = parseEntry(v, 0, o); return want === null ? got !== null : got === null || Math.abs(got - want) > 1e-9; });
+  check("parseEntry reads the whole entry: a row's own unit, radians only by name on a degree row, anything else refused", !misread.length, misread.map((c) => c[0]).join("; "));
 }
 
 console.log("\nguard is merged into lock (PROTOCOL §7 Locks): an old habit is taught, never silently turned into a lock:");

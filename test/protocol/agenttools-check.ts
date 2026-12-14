@@ -21,7 +21,8 @@
 //   AT10 catch_up says speech is arrival-only (decision table row 11)
 //   AT12 /worlds lists agents apart again (decision table row 21); the tool's count is door-unit's row
 //   AT11 a timed grant takes main's for: "2h" again through act set (decision table row 14)
-//   AT13 yaw says its unit wherever an agent writes or reads it (#147): create's at in radians, measure in degrees (radians beside), edit's pos.yaw in degrees,
+//   AT13 an agent's tools take and give angles in degrees, and the log keeps q (R 11-13): one quarter turn made by create's
+//        at.rot reads 90 through every reader, a bare yaw is refused, never read for its unit; edit's pos.yaw in degrees,
 //        every angle in a tool schema, verb arg or component doc labelled, and PROTOCOL §9's rule covering verbs, notes and presence
 //   AT14 look points at a real tool where one exists (lock and hidden are edit fields), not at the act hatch
 //   AT15 a dropped agent dials again on shared/redial.js's schedule (reset by the join), not a fixed 1.5 s (review r5 F4)
@@ -88,16 +89,14 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   ok(!/default for agent performers/.test(desc.act) && /owner's call \(their move gate/.test(desc.act) && desc.act.includes((await import("../../shared/protocol/physconst.js")).bodyRangeWords()) && !/within 3 m/.test(desc.act) && /shove \{target/.test(desc.act), "AT3 act's shove says the body's owner decides, the same for every body (no agent default)", desc.act.slice(0, 200));
   // AT10 (decision table row 11): speech is arrival-only (server/world.ts sayFloor), so catch_up promises no backlog
   ok(/arrival-only/.test(desc.catch_up) && /since you arrived/.test(desc.catch_up) && !/since a point in the world's history/.test(desc.catch_up), "AT10 catch_up's description says speech is arrival-only: chat since you arrived, no backlog", desc.catch_up);
-  // AT13 (#147): a bare yaw is radians (PROTOCOL §9); the inspector's pos.yaw is a heading in degrees, like Rotate
-  { const create = TOOLS.find((t) => t.name === "create"), { VERBSPEC } = await import("../../shared/protocol/verbspec.js");
+  // AT13 (#147, R 11-13): the wire's bare yaw is radians (PROTOCOL §9); a tool's angles are degrees, as the inspector's pos.yaw
+  { const { VERBSPEC } = await import("../../shared/protocol/verbspec.js");
     const agents = fs.readFileSync(path.join(ENGINE, "AGENTS.md"), "utf8");
-    ok(/yaw[^.;]*radians/.test(create.description) && /radians/.test(create.inputSchema.properties.at.description) && /yaw[^.;]*radians/.test(VERBSPEC.create.args.at.doc),
-      "AT13 create's at says its yaw is radians: the tool's description, its at schema, and the authority's create.at", [create.inputSchema.properties.at.description, VERBSPEC.create.args.at.doc]);
     ok(/pos\.yaw \(heading, degrees\)/.test(desc.inspect) && /`pos\.yaw`\s+\(heading, in degrees\b/.test(agents),
       "AT13 …and inspect and AGENTS.md say pos.yaw is a heading in degrees (editOps reads it so)", desc.inspect.slice(0, 300));
     // every angle an agent writes or reads names its unit: a tool's or verb's angle-named argument, and a component field that carries a yaw
     const { COMPONENTS } = await import("../../shared/protocol/componentspec.js");
-    const ANGLE = /^(yaw|pitch|roll|heading|azimuth|angle)$/i, UNIT = /radian|\brad\b|degree|°/i, bare: string[] = [];
+    const ANGLE = /^(yaw|pitch|roll|heading|azimuth|angle|rot|rot_rad)$/i, UNIT = /radian|\brad\b|degree|°/i, bare: string[] = [];
     const walk = (where, props) => { for (const [k, v] of Object.entries(props ?? {})) {
       if ((ANGLE.test(k) || /\byaw\b/.test(v?.description ?? "")) && !UNIT.test(v?.description ?? "")) bare.push(`${where}.${k}`);
       for (const b of [v, ...(v?.anyOf ?? [])]) { walk(`${where}.${k}`, b?.properties); walk(`${where}.${k}[]`, b?.items?.properties); } } };
@@ -271,12 +270,31 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const p2 = made2 ? ag.foldRecord(made2)?.pos : null, p0 = ag.foldRecord(ID.mug)?.pos, gap = p2 && p0 ? Math.hypot(p2[0] - p0[0], p2[2] - p0[2]) : NaN;
   ok(!d2.isError && made2 && made2 !== made && gap > 0 && gap < 2, "AT2b create {from: <handle>} with no at puts the copy beside its source (within 2 m, not on it)", [T(d2), p0, p2, gap]);
   const d3 = await call("create", { from: ID.mug.slice(0, 9), at: { pos: [9, 0, 2] } });   // by a longer prefix of its id
-  ok(!d3.isError, "AT2c …and the authority's own {pos, yaw|q} still passes through (a unique id prefix names the source)", T(d3));
-  // a copy turned a quarter (yaw π/2): an identity fixture would read 0° (0.00 rad) whichever slot the radians went in
-  const turned = await call("create", { from: ID.mug.slice(0, 9), at: { pos: [9, 0, 4], yaw: Math.PI / 2 } }), tid = (T(turned).match(/ id ([a-z2-7]{26})/) ?? [])[1];
-  await tryUntil("the turned copy is in the agent's fold", () => tid && ag.foldRecord(tid), { ms: 2000 });
-  const m = tid ? await call("measure", { id: ag.handle(tid) }) : turned;
-  ok(!m.isError && / yaw 90\.0° \(1\.57 rad\)/.test(T(m)), "AT13 measure says where a thing is with its yaw in degrees, and the radians create takes beside it (a quarter turn: 90.0° (1.57 rad))", T(m).slice(0, 300));
+  ok(!d3.isError, "AT2c …and an at {pos} passes through (a unique id prefix names the source)", T(d3));
+  // AT13 (R 11-13): one quarter turn made through create's at.rot, in degrees, read back through every angle reader a tool has,
+  // while the log keeps the quarter turn's q. Each reader goes red if its door stops converting (as the wire it would read
+  // 1.5708, or 0 had the degrees gone in as radians); an identity fixture would read 0 everywhere.
+  { const turned = await call("create", { from: ID.mug.slice(0, 9), at: { pos: [9, 0, 4], rot: [0, 90, 0] } }), tid = (T(turned).match(/ id ([a-z2-7]{26})/) ?? [])[1];
+    await tryUntil("the turned copy is in the agent's fold", () => tid && ag.foldRecord(tid), { ms: 2000 });
+    const rec: any = tid ? ag.foldRecord(tid) : null, h = tid ? ag.handle(tid) : "?", QT = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+    const m = T(await call("measure", { id: h })), ins = T(await call("inspect", { id: h }));
+    let js: any = null; try { js = JSON.parse(T(await call("inspect", { id: h, json: true }))); } catch {}
+    const jsYaw = js?.groups?.find((g: any) => g.group === "pos")?.fields?.find((f: any) => f.k === "yaw")?.value;
+    const { atToWire } = await import("../../mcpl/tools.ts"), { editOps } = await import("../../shared/editschema.js");
+    const viaCreate = (atToWire({ rot: [30, 45, 60] }) as any).at?.q, viaEdit = editOps({ pos: [0, 0, 0] }, "e", { "rot.x": 30, "rot.y": 45, "rot.z": 60 }).ops.find((o: any) => o.args?.component === "transform")?.args?.value?.q;
+    const rows: [string, boolean, unknown][] = [
+      ["the log keeps q, a quarter turn about +Y", Array.isArray(rec?.q) && rec.q.every((n: number, i: number) => Math.abs(n - QT[i]) < 1e-3), rec?.q],
+      ["create's reply says what rot became", /turned rot \[0, 90, 0\]° = q \[0, 0\.7071, 0, 0\.7071\]/.test(T(turned)), T(turned).slice(0, 300)],
+      ["measure reads rot [0, 90, 0]°", / rot \[0, 90, 0\]°/.test(m), m.slice(0, 300)],
+      ["inspect reads pos.yaw = 90° and rot.y = 90°", /pos\.yaw = 90°/.test(ins) && /rot\.y = 90°/.test(ins), ins.split("\n").filter((l) => /yaw|rot\.y/.test(l))],
+      ["inspect json's pos.yaw is 90", Math.abs(jsYaw - 90) < 1e-6, jsYaw],
+      ["create's rot_rad [0, π/2, 0] is the q its rot [0, 90, 0] makes (radians by name are radians)", (() => { const r = (atToWire({ rot_rad: [0, Math.PI / 2, 0] }) as any).at?.q, d = (atToWire({ rot: [0, 90, 0] }) as any).at?.q; return Array.isArray(r) && Array.isArray(d) && r.every((n: number, i: number) => Math.abs(n - d[i]) < 1e-12); })(), [(atToWire({ rot_rad: [0, Math.PI / 2, 0] }) as any).at?.q]],
+      ["create's rot [30, 45, 60] is the q edit's rot.x/y/z 30/45/60 make (one order)", Array.isArray(viaCreate) && Array.isArray(viaEdit) && viaCreate.every((n: number, i: number) => Math.abs(n - viaEdit[i]) < 1e-9), [viaCreate, viaEdit]],
+    ];
+    for (const [what, pass, show] of rows) ok(!!tid && pass, `AT13 a quarter turn in degrees: ${what}`, show);
+    const n0 = ag.entities.size, bare = await call("create", { from: ID.mug.slice(0, 9), at: { pos: [9, 0, 6], yaw: 1.5708 } });
+    ok(bare.isError && /rot: \[0, 1\.5708, 0\]/.test(T(bare)) && /rot_rad: \[0, 1\.5708, 0\]/.test(T(bare)) && ag.entities.size === n0,
+      "AT13 a bare at.yaw is refused, naming both readings (degrees and radians), and nothing is made: no unit is guessed", T(bare)); }
   const chosen = await call("create", { id: "my-mug", model: "test/cup.glb" });
   ok(chosen.isError && /mint/.test(T(chosen)) && /\$my-mug/.test(T(chosen)), "AT2e an id the agent chooses is refused, and the words name the placeholder", T(chosen)); }
 
@@ -403,7 +421,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   // what the old spawn {lib, x, y?, z, yaw?, id} became (its alias's translation, kept here as the shapes create takes)
   const oldSpawn = (a: any) => { const id = a.id !== undefined ? { components: { label: String(a.id) } } : {};
     if (Number.isFinite(a.yaw) && !Number.isFinite(a.y)) return { model: a.lib, ...id, place: { at: [a.x, a.z], facing: [a.x + Math.sin(a.yaw), a.z + Math.cos(a.yaw)] } };
-    return { model: a.lib, ...id, at: a.yaw !== undefined ? { pos: [a.x, a.y, a.z], yaw: a.yaw } : Number.isFinite(a.y) ? [a.x, a.y, a.z] : [a.x, a.z] }; };
+    return { model: a.lib, ...id, at: a.yaw !== undefined ? { pos: [a.x, a.y, a.z], rot_rad: [0, a.yaw, 0] } : Number.isFinite(a.y) ? [a.x, a.y, a.z] : [a.x, a.z] }; };
   const sp = await handleTool(ctx as any, "create", oldSpawn({ lib: "test/cup.glb", x: x0 + 3, z: z0 + 3, id: "alias-cup" }));
   const named = (n) => { const t = ag.thingRef(n); return "id" in t ? t.id : null; };   // the old spawn's id is the thing's label now (R 10-17)
   await tryUntil("the agent knows alias-cup", () => named("alias-cup"), { ms: 3000, step: 50 });

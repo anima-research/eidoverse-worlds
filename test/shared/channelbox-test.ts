@@ -16,7 +16,7 @@
 // sends nothing, and the channels read q in it (#260 house I242; it was written as a component the authority refused).
 import * as THREE from '../../client/node_modules/three/build/three.module.js';
 import { inspectSchema, editOps, fieldAt, describeSchema, poseEdits } from '../../shared/editschema.js';
-import { qFromEuler, eulerFromQ, ROT_ORDERS, sameRotation } from '../../shared/euler.js';
+import { qFromEuler, eulerFromQ, ROT_ORDERS, sameRotation, rotDegOf } from '../../shared/euler.js';
 import { qHeading, qRotate, qFromYaw } from '../../shared/rot.js';
 import { scratchWorld, flat } from '../harness/scratchworld.ts';
 import { encName } from '../../shared/protocol/names.js';
@@ -63,7 +63,7 @@ console.log('the channels a yaw-only thing shows');
   check('pos.yaw stays addressable (agents, AGENTS.md) but is marked an alias the panel does not draw', fieldAt(s, 'pos.yaw')?.alias === 'rot');
   check('pos.scale stays addressable (the uniform setter) but is an alias the panel does not draw', fieldAt(s, 'pos.scale')?.alias === 'scale');
   check('the quaternion row reads the yaw as q', sameRotation(['qx', 'qy', 'qz', 'qw'].map((k) => fieldAt(s, `rot.${k}`)!.value), [0, Math.sin(1.25), 0, Math.cos(1.25)], 1e-10));
-  check('describeSchema (what an agent reads) lists the Rotate channels in degrees', /rot\.y = 143°/.test(describeSchema(s)), describeSchema(s).split('\n').filter((l: string) => l.includes('rot.')).join(' | '));
+  check('describeSchema (what an agent reads) lists the Rotate channels in degrees, to two places (2.5 rad reads 143.24°, not 143°)', /rot\.y = 143\.24°/.test(describeSchema(s)), describeSchema(s).split('\n').filter((l: string) => l.includes('rot.')).join(' | '));
 }
 
 console.log('one Rotate edit on a yaw-only thing');
@@ -234,6 +234,11 @@ console.log('the rotate gizmo: any axis, committed as q (poseEdits → editOps �
   const lk = doorEdit({ ...crate, lock: true }, set);
   check('a locked thing\'s rotate is refused by the door `locked`, and it keeps its heading', lk.res.ok === false && lk.res.refused?.code === 'locked' && JSON.stringify(lk.after.q) === JSON.stringify(lk.before.q), JSON.stringify(lk.res));
 }
+
+// PROTOCOL §9.1: a q that isn't four finite numbers with a nonzero norm is read as identity, so a tool reads it as [0, 0, 0]
+{ const odd: unknown[] = [[0, 0, 0, 0], [NaN, 0, 0, 1], [0, 0, 1], null];
+  const misread = odd.filter((q) => { try { const r = rotDegOf(q as any); return !(Array.isArray(r) && r.length === 3 && r.every((n) => n === 0)); } catch { return true; } });
+  check('rotDegOf reads a q that is no rotation (zero, NaN, short, missing) as [0, 0, 0], never throws', !misread.length, JSON.stringify(misread)); }
 
 for (const f of fails) console.log('  ✗', f);
 console.log(`\n${pass} passed, ${fail} failed`);
