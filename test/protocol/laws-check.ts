@@ -1,3 +1,4 @@
+// gate: lane=core
 // Laws a world's look depends on, pinned as data (the house's view, #260 10-20: "Where a law must be exact, a vector file
 // would pin it"). spec/conformance/laws.json holds, for fixed inputs: the ground's height (terrain params → heights at
 // fixed points, as float64 bits) and the sky's forecast (a policy → each segment's start, end, state and intensity).

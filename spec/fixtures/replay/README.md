@@ -15,7 +15,7 @@ boxed epoch, two boxed spawns, punts, a wall moved during flight, and a
 terrain change releasing bodies and rebuilding statics. The order fixture
 adds a final punt so two bodies survive into the settled snapshot.
 
-The `sweep` suite (`bun test/gate/run.ts sweep`, `test/protocol/sweep.ts`) replays each fixture here against
+The `sweep` suite (`bun test/gate/run.ts sweep`, `test/protocol/sweep-check.ts`) replays each fixture here against
 its sim golden (`simDigest`) and its instant-fold golden (`digest`) in `.replaybench.json`;
 committed fixtures fail if their sim golden is missing. The instant fold is digested without each
 entity's `born`, which the fold gained after these goldens were recorded.

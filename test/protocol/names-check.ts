@@ -45,7 +45,7 @@ import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { translatorVersion } from "../../tools/import-v1/translate-v1.js";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { editsOf, type Mutant } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner, type Mutant } from "../gate/mutants.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const BASE = "a6d05a6b";
@@ -145,46 +145,11 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   ["the history forgets oscillate", "spec/history/PRE-RELEASE-RENAMES.md", "was `bob`: the door takes the old spelling", "was the old word: the door takes the old spelling", ["OS7"]],
   ["CONTROL (no-op: must stay green)", "shared/protocol/consent.js", "export const GATES = [\"move\", \"touch\"];", "export const GATES = [\"move\",  \"touch\"];", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/names-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-// a mutant tree: shared/, server/, spec/, docs/, mcpl/ (without node_modules), client/lib and AGENTS.md copied; the rest linked back
-function mutantTree(tag: string) { const d = scratch(tag);
-  for (const k of ["shared", "server", "spec", "docs"]) copyTree(path.join(ENGINE, k), path.join(d, k));
-  fs.cpSync(path.join(ENGINE, "mcpl"), path.join(d, "mcpl"), { recursive: true, filter: (src) => !src.includes(`${path.sep}node_modules`) });
-  try { linkInto(path.join(ENGINE, "mcpl", "node_modules"), path.join(d, "mcpl", "node_modules")); } catch { /* none */ }
-  fs.mkdirSync(path.join(d, "client"), { recursive: true });
-  for (const k of fs.readdirSync(path.join(ENGINE, "client"))) if (k !== "lib") linkInto(path.join(ENGINE, "client", k), path.join(d, "client", k));
-  fs.cpSync(path.join(ENGINE, "client", "lib"), path.join(d, "client", "lib"), { recursive: true });
-  fs.copyFileSync(path.join(ENGINE, "AGENTS.md"), path.join(d, "AGENTS.md"));
-  fs.copyFileSync(path.join(ENGINE, "DESIGN.md"), path.join(d, "DESIGN.md"));
-  // tools/import-v1 copied (the OS rows read the translator), the rest of tools/ linked back, entry by entry
-  fs.mkdirSync(path.join(d, "tools"), { recursive: true });
-  for (const k of fs.readdirSync(path.join(ENGINE, "tools"))) if (k !== "import-v1") linkInto(path.join(ENGINE, "tools", k), path.join(d, "tools", k));
-  fs.cpSync(path.join(ENGINE, "tools", "import-v1"), path.join(d, "tools", "import-v1"), { recursive: true });
-  for (const k of fs.readdirSync(ENGINE)) if (![".git", "worlds", "store"].includes(k) && !fs.existsSync(path.join(d, k))) try { linkInto(path.join(ENGINE, k), path.join(d, k)); } catch { /* best effort */ }
-  return d; }
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0; const oi = argv.indexOf("--only"), only = oi >= 0 ? (argv[oi + 1] ?? "").split(",") : null;   // as runMutants
-  for (const m of MUTANTS) {
-    const [name, , , , cases] = m;
-    if (only && !cases.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cases.length)) continue;
-    ran++; const d = mutantTree("namesmut");
-    const edits = editsOf(m).map(([f, a, b]) => [path.join(d, f), a, b] as const);   // the anchors gate reads rows the same way
-    const miss = edits.find(([f, a]) => readLF(f).split(a).length !== 2);
-    if (miss) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${path.relative(d, miss[0])} (the fix moved?)`); continue; }
-    for (const [f, a, b] of edits) fs.writeFileSync(f, readLF(f).replace(a, () => b));
-    const r = await runSelf(d, cases.length ? cases : null);
-    const redIds = [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? r.code !== 0 && cases.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
-  }
-  console.log(`[names-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its rows red; the control must stay green)`); process.exit(bad || !ran ? 1 : 0);   // none selected is no check (as runMutants; #376 review 24)
-}
+const runSelf = selfRunner("test/protocol/names-check.ts");
+if (argv.includes("--mutants")) await runMutants("names-check", MUTANTS, {
+  tree: () => mutantTree("namesmut", { copy: ["shared", "server", "spec", "docs", "mcpl", "client/lib", "tools/import-v1", "AGENTS.md", "DESIGN.md"], linkRest: true }),
+  run: runSelf,
+});
 /** Rows that read a file, module or agent method BASE doesn't have, so they throw there (red for the rule: the thing is new),
  *  each with what its throw must name; a row that throws for anything else is WRONG at base (G4-150). */
 const ABSENT_AT_BASE: Record<string, RegExp> = {
@@ -616,9 +581,8 @@ const cases: Case[] = [
           const lines = fs.readFileSync(TREE + r, "utf8").split("\n"); lines.forEach((l: string, i: number) => { if (re.test(l)) hits.push(`${r}:${i + 1}: ${l.trim().slice(0, 120)}`); }); } };
       walk("");
       const allowed = (h: string) => /^client\/lib\/ui\/ui-dock\.js:\d+: export const ACTIONBAR_OLD_ID = '\w+';$/.test(h)
-        // the retired chat command's own row (typed, it says what replaced it) and its test (house config I19)
-        || /^client\/lib\/ui\/commands\/registry\.js:\d+: (\/\/ whisper was removed \(R 10-18\); \/\w+ became \/anim|\{ name: '\w+', listed: false, help: '\/\w+ is \/anim now')/.test(h)
-        || /^test\/client\/retired-commands-test\.ts:\d+: /.test(h);   // the test types the old word. (ACTIONBAR_OLD_ID, first: a returning person's saved pins/frame are carried once)
+        // the retired chat command's own row (typed, it says what replaced it) (ACTIONBAR_OLD_ID: a returning person's saved pins/frame are carried once)
+        || /^client\/lib\/ui\/commands\/registry\.js:\d+: (\/\/ whisper was removed \(R 10-18\); \/\w+ became \/anim|\{ name: '\w+', listed: false, help: '\/\w+ is \/anim now')/.test(h);
       const T: any = await import(TREE + "mcpl/tools.ts"); const OA = exists("shared/onceanim.js") ? await import(TREE + "shared/onceanim.js") : null;
       return { stray: hits.filter((h) => !allowed(h)).slice(0, 12), nStray: hits.filter((h) => !allowed(h)).length, kept: hits.filter(allowed).length, alias: T.resolveTool(EM), read: OA?.onceAnimOf({ [EM]: "wave" }) ?? null }; },
     good: (o) => o.nStray === 0 && o.kept >= 1 && o.alias === null && o.read === null },

@@ -4,12 +4,11 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/originof-test.ts
 import { plugin } from 'bun';
-import { stubResolve } from '../harness/stub.ts';
-import { fileURLToPath } from "node:url";
-const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
+import { stubModule } from '../harness/stub.ts';
 plugin({ name: 'originof-stubs', setup(b) {
+  const inert = "export const CONFIG={params:new URLSearchParams(globalThis.__ORRERY_QS??'')},bus={on(){},emit(){}},fsvg=()=>'',net={};export function report(){}export function makeSection(){return{};}export function toast(){}export function flashHint(){}export function holdGhost(){}export function logChat(){}export function sendOps(){return Promise.resolve({ok:true});}";
   for (const m of ['base', '(ui/)?icons', '(ui/)?ui', 'net', 'build', '(ui/)?chat', 'writes'])
-    stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: here('../stubs/originof-stub.mjs') }));
+    stubModule(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), inert);
 } });
 const store = new Map<string, string>();
 (globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, String(v)), removeItem: (k: string) => void store.delete(k) };

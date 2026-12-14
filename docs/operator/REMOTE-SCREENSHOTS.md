@@ -98,7 +98,7 @@ player viewport.
 ## Validation / deployment
 
 ```sh
-bun test/harness/bun-test.ts test/server/screenshots-test.ts   # the broker: queue, deadlines, retryable failures, roamers, the sweep
+bun test/harness/bun-runner.ts test/server/screenshots-test.ts   # the broker: queue, deadlines, retryable failures, roamers, the sweep
 bun test/server/shotframe-test.ts                 # the real route and sockets, a throwaway world server; each outcome's status and log line, SCREENSHOT_TIMEOUT_SEC
 bun test/client/shot-settle-test.ts               # the renderer waits for the world as long as `wait` says
 bun test/shared/door-wording-test.ts              # the MCPL screenshot tool: its words and its retries

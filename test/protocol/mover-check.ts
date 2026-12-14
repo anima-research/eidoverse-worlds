@@ -23,6 +23,7 @@
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
+import { withFakeClock } from "../harness/fake-clock.ts";
 import path from "node:path";
 import { ENGINE, scratch } from "../gate/common.ts";
 import { pause } from "../gate/wait.ts";
@@ -162,14 +163,14 @@ if (M) {
     const { openLive } = await import(ENGINE + "test/harness/labhost.ts");
     const root = scratch("mover-pace"), dir = path.join(root, "worlds", "pace"); fs.mkdirSync(dir, { recursive: true });
     const w = openLive(dir, "pace", { custodyFile: path.join(root, "custody.json"), nameOf: () => null, kindOf: () => "human", scripts: null });
-    const realNow = Date.now;
     const steps = []; let arrived = null;
-    await unpinned(async () => { try {
+    await unpinned(async () => {
       ok(request(w, "olive", "create-world", { title: "pace" }).ok, "A6 a live world");
       arrived = request(w, "ann", "move", { to: [0, 0, 0] });
-      const back = 1500; Date.now = () => realNow() - back;   // the host's clock sync steps the wall back
-      for (let i = 1; i <= 4; i++) { await pause("2 m every 0.4 s: a walk's pace", 400); const m = request(w, "ann", "move", { to: [0, 0, 2 * i] }); steps.push(m.ok ? "ok" : m.refused?.reason); }
-    } finally { Date.now = realNow; } });
+      await withFakeClock({ date: (real) => real() - 1500 }, async () => {   // the host's clock sync steps the wall back
+        for (let i = 1; i <= 4; i++) { await pause("2 m every 0.4 s: a walk's pace", 400); const m = request(w, "ann", "move", { to: [0, 0, 2 * i] }); steps.push(m.ok ? "ok" : m.refused?.reason); }
+      });
+    });
     ok(arrived?.ok && steps.length === 4 && steps.every((s) => s === "ok"), "A6 a wall clock stepped back doesn't freeze the speed track: 2 m every 0.4 s is accepted throughout", { arrived: arrived?.refused, steps });
   }
 }

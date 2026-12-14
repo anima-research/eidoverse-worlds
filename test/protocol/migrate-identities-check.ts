@@ -1,3 +1,4 @@
+// gate: needs=python3
 // test/protocol/migrate-identities-check.ts — migrate-identities.ts (name identities -> directory ids) on a world made the
 // way the old engine left one: actors, role keys, a say's `to`, a use's capability.author, a script's sponsor and the
 // moderator log all naming people by name, one role carrying its person's account (`sub`).

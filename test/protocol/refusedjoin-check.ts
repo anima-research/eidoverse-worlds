@@ -1,3 +1,4 @@
+// gate: lane=browser timeout=750
 // test/protocol/refusedjoin-check.ts — a join the server refuses (close 4005) is SHOWN in the browser, in the server's words.
 // The way it was lost: the inline boot script's early socket caught the refusal, and connect() threw that socket away
 // (and with it the refusal) and dialled again, so the page showed an empty world and no message. Now connect() reads the
@@ -30,7 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { OLD_FORMAT_SPLASH } from "../../shared/oldformat.js";
-import { scratchBench, mkCheck, sleep } from "../harness/harness.ts";
+import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -126,9 +127,9 @@ try {
       WebSocket.prototype.send = function (d) { try { const m = JSON.parse(d); if (first && m?.type === 'join') { first = false; m.world = 'nope'; d = JSON.stringify(m); } } catch {} return send.call(this, d); };
       let held = null; Object.defineProperty(globalThis, '__ewEarlySocket', { configurable: true, get() { return held; }, set(v) { if (v && v.sent) v.sent.world = 'nope'; held = v; } }); }` });
     await cdp.send("Page.navigate", { url: `${BASE}/?world=here&name=T6&w6=1` });
-    let st: any = null; const t0 = Date.now();
-    while (Date.now() - t0 < 20000) { st = await evalJson(`import('/lib/net.js').then((m) => ({ status: m.net.status, joined: m.net.joined, joins: window.__joins, early: !!window.__ewEarlySocket || null,
-      refusalShown: document.body.innerText.includes(${JSON.stringify(said.error)}) }))`).catch((e) => ({ err: String(e) })); if (st?.joined) break; await sleep(300); }
+    const probe6 = () => evalJson(`import('/lib/net.js').then((m) => ({ status: m.net.status, joined: m.net.joined, joins: window.__joins, early: !!window.__ewEarlySocket || null,
+      refusalShown: document.body.innerText.includes(${JSON.stringify(said.error)}) }))`).catch((e) => ({ err: String(e) }));
+    const st: any = (await tryUntil("W6: the page connects fresh and joins", async () => { const v: any = await probe6(); return v?.joined ? v : null; }, { ms: 20000, step: 300 })) ?? await probe6();
     check(`W6 here: an early refusal for a join the page didn't send ("nope") is discarded — the page connects fresh and joins`,
       st?.joined === true && st.joins === 2 && !st.refusalShown, st);
   }
@@ -143,51 +144,71 @@ try {
     await cdp.send("Page.navigate", { url: `${BASE}/?world=here&name=T7` });
     const probe = `import('/lib/net.js').then((m) => ({ status: m.net.status, joined: m.net.joined, joins: window.__joins,
       shown: document.body.innerText.includes(${JSON.stringify(full.error)}) }))`;
-    let st: any = null; const t0 = Date.now();
-    while (Date.now() - t0 < 8000) { st = await evalJson(probe).catch((e) => ({ err: String(e) })); if (st?.shown) break; await sleep(250); }
-    await sleep(1500);
-    st = await evalJson(probe).catch((e) => ({ err: String(e) }));
+    await tryUntil("W7: full-world message is shown", async () => { const v: any = await evalJson(probe).catch(() => null); return v?.shown ? v : null; }, { ms: 8000, step: 250 });
+    await pause("W7: transient refusal stays non-rejected", 1500);
+    let st: any = await evalJson(probe).catch((e) => ({ err: String(e) }));
     check("W7 here (full): the server's words are shown, and the page is not refused for good (it will try again)",
       st?.shown === true && st.status !== "rejected" && st.joined === false, st);
     try { keeper.close(); } catch { /* gone */ }
     const t1 = Date.now();
-    while (Date.now() - t1 < 30000) { st = await evalJson(probe).catch((e) => ({ err: String(e) })); if (st?.joined) break; await sleep(500); }
+    st = (await tryUntil("W7: page gets in once there is room", async () => { const v: any = await evalJson(probe).catch(() => null); return v?.joined ? v : null; }, { ms: 30000, step: 500 })) ?? await evalJson(probe).catch((e) => ({ err: String(e) }));
     check("W7 ...and once there is room it gets in by itself, no reload", st?.joined === true && st.joins >= 2, { ...st, waited: Date.now() - t1 });
-  }
-  // W8 (review r4 F5): while it stays full, the page's redials back off — each wait longer than the last (exponential, with
-  // jitter: the page's Math.random is pinned to 0.5 here so the schedule is exact), not a fixed 5 s for as long as it's full
-  {
-    await cdp.send("Page.navigate", { url: "about:blank" }); await sleep(1500);   // W7's page leaves: its seat is free for keeper
-    const { WorldAgent } = await import("../../mcpl/agent.ts");
-    const keeper: any = new WorldAgent({ name: "keeper", world: "here", url: BASE.replace("http", "ws") + "/ws" });
-    await keeper.connect();
-    const full = await serverSays("here");
-    check("(W8 setup) here is full again", full.code === 4005 && /is full/.test(full.error), full);
-    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `if (/[?&]w8=1/.test(location.search)) { Math.random = () => 0.5;
-      window.__joinAt = []; const send = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { try { if (JSON.parse(d)?.type === 'join') __joinAt.push(performance.now()); } catch {} return send.call(this, d); }; }` });
-    await cdp.send("Page.navigate", { url: `${BASE}/?world=here&name=T8&w8=1` });
-    let at: number[] = []; const t0 = Date.now();
-    while (Date.now() - t0 < 45000) { at = await evalJson(`window.__joinAt ?? []`).catch(() => []); if (at.length >= 4) break; await sleep(500); }
-    const gaps = at.slice(1).map((t, i) => Math.round(t - at[i]));
-    // the schedule the page must keep, from the shared rule itself at rand 0.5 (5000, 7500, 12500 ms today). Each observed gap
-    // is at least its scheduled wait (a page redialling every 5 s fails the second); only lower bounds, because a gap also
-    // holds the page's own work (the first one its boot), which a slower host stretches. The schedule itself must grow.
-    const { redialer, REDIAL } = await import("../../shared/redial.js"); const R = redialer();
-    const want = [0, 1, 2].map(() => R.next(REDIAL.full, () => 0.5));
-    check("W8 here (stays full): the redials back off — each wait at least its scheduled, growing, wait", gaps.length >= 3 && want[1] > want[0] * 1.2 && want[2] > want[1] * 1.2
-      && want.every((w, i) => gaps[i] >= w - 50), { gaps, want });
-    await cdp.send("Page.navigate", { url: "about:blank" }); await sleep(500);   // the page stops dialling: the seat is the agent's
     // W9 (review r4 claims C2): an AGENT dialling a full world waits too — refused in the server's words, it dials again by
     // itself (the same backoff, shared/redial.js) and gets in once a seat frees; it never gives the world up
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    await pause("W7's page leaves: its seat is free for keeper", 1500);
+    const keeper9: any = new WorldAgent({ name: "keeper", world: "here", url: BASE.replace("http", "ws") + "/ws" });
+    await keeper9.connect();
     const ag9: any = new WorldAgent({ name: "A9", world: "here", url: BASE.replace("http", "ws") + "/ws" });
     let said9 = "";
     try { await ag9.connect(); said9 = "(joined)"; } catch (e) { said9 = String((e as Error)?.message ?? e); }
     check("W9 an agent dialling a full world: refused in the server's words, and it says it will try again (not closed for good)",
       said9.includes(full.error) && /trying again/.test(said9) && !ag9.closed, { said9, closed: ag9.closed });
-    try { keeper.close(); } catch { /* gone */ }
-    const t9 = Date.now(); while (Date.now() - t9 < 20000 && !ag9.joined) await sleep(250);
+    try { keeper9.close(); } catch { /* gone */ }
+    const t9 = Date.now();
+    await tryUntil("W9: agent gets in once a seat frees", () => ag9.joined, { ms: 20000, step: 250 });
     check("W9 ...and once a seat frees it gets in by itself", ag9.joined === true, { waited: Date.now() - t9, closed: ag9.closed });
     try { ag9.close(); } catch { /* gone */ }
+  }
+  // W8 (review r4 F5): while it stays full, the page's redials back off — each wait longer than the last (exponential, with
+  // jitter: the page's Math.random is pinned to 0.5 here so the schedule is exact), not a fixed 5 s for as long as it's full.
+  // The w8=1 init script records the exact ms net.js passes to setTimeout(connect, ...) and scales the real timer 10×
+  // so 4 redials run in ~3 s instead of 25 s while proving both the exact scheduled waits and real growing wire gaps.
+  {
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    const { WorldAgent } = await import("../../mcpl/agent.ts");
+    const keeper: any = new WorldAgent({ name: "keeper", world: "here", url: BASE.replace("http", "ws") + "/ws" });
+    try {
+      await keeper.connect();
+      await keeper.request("set", { id: "@world", component: "access", value: { join: "anyone", max: 1 } });
+      const full = await serverSays("here");
+      check("(W8 setup) here is full again", full.code === 4005 && /is full/.test(full.error), full);
+      const W8_SCALE = 10;
+      await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `if (/[?&]w8=1/.test(location.search)) { Math.random = () => 0.5;
+        window.__joinAt = []; window.__redialMs = [];
+        const st = window.setTimeout;
+        window.setTimeout = function (f, ms, ...a) {
+          if (typeof f === 'function' && (f.name === 'connect' || /\\bconnect\\s*\\(/.test(String(f))) && typeof ms === 'number' && ms >= 1000) {
+            window.__redialMs.push(ms);
+            return st.call(this, f, Math.round(ms / ${W8_SCALE}), ...a);
+          }
+          return st.call(this, f, ms, ...a);
+        };
+        const send = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { try { if (JSON.parse(d)?.type === 'join') __joinAt.push(performance.now()); } catch {} return send.call(this, d); }; }` });
+      await cdp.send("Page.navigate", { url: `${BASE}/?world=here&name=T8&w8=1` });
+      let at: number[] = [];
+      await tryUntil("W8: 4 redial attempts recorded", async () => { at = await evalJson(`window.__joinAt ?? []`).catch(() => []); return at.length >= 4; }, { ms: 20000, step: 200 });
+      const redialMs: number[] = await evalJson(`window.__redialMs ?? []`).catch(() => []);
+      const gaps = at.slice(1).map((t, i) => Math.round(t - at[i]));
+      // the schedule the page must keep, from the shared rule itself at rand 0.5 (5000, 7500, 12500 ms today). Both the
+      // scheduled delays passed to setTimeout(connect, ...) and the scaled wire gaps between joins must meet their bounds.
+      const { redialer, REDIAL } = await import("../../shared/redial.js"); const R = redialer();
+      const want = [0, 1, 2].map(() => R.next(REDIAL.full, () => 0.5));
+      check("W8 here (stays full): the redials back off — each wait at least its scheduled, growing, wait", gaps.length >= 3 && redialMs.length >= 3
+        && want[1] > want[0] * 1.2 && want[2] > want[1] * 1.2
+        && want.every((w, i) => redialMs[i] >= w - 50 && gaps[i] >= Math.round(w / W8_SCALE) - 50), { gaps, redialMs, want });
+      await cdp.send("Page.navigate", { url: "about:blank" });
+    } finally { try { keeper.close(); } catch { /* gone */ } }
   }
   // W10 (F23, Mica 11-05): a guest at an old-format world is told what a missing world tells them: the server's bytes are the
   // same as nope's, and the page shows that sentence, with no old-format splash, doc link or Upgrade world…

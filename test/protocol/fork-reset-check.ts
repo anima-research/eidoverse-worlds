@@ -31,7 +31,7 @@ const tool = (args) => { const r = Bun.spawnSync(["bun", "tools/world.ts", ...ar
 async function start(extra = {}) {
   const s = await startServer(env(extra), root, { from: 9410, probe: "/worlds" });
   if (!s.dead) return s;
-  throw new Error("server didn't start: " + (fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8").slice(-600) : ""));
+  throw new Error("server didn't start: " + (fs.existsSync(s.errPath) ? fs.readFileSync(s.errPath, "utf8").slice(-600) : ""));
 }
 async function sock(port) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = []; let n = 0; const waiters = new Map();

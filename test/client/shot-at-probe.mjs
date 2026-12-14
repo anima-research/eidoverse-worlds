@@ -1,3 +1,4 @@
+// gate: lane=browser
 // shot-at-probe — `screenshot {at: <thing>}` frames a placed thing from the asker's side (fitted to its size, not from their spot).
 //
 //   bun test/client/shot-at-probe.mjs          (owns its scratch sequencer; one headless renderer)
@@ -35,8 +36,7 @@ if (!made?.ok) { console.error(`the crate's create was refused: ${JSON.stringify
 const CRATE = made.reply.ids?.$crate;
 console.log(`    crate created as ${CRATE}`);
 
-// Windows: windows-latest gives a page no WebGL 2, so the renderer boots on WebGPU there (#447 moves this into launchBrowser)
-const { browser, page } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser, page } = await launchBrowser();
 try {
   const pg = await page();
   await pg.goto(`${world.origin}/?renderer&name=rend&world=${W}&key=${world.key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });

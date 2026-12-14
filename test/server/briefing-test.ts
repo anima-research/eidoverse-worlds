@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readAgentGuide, joinBriefing, agentGuideResponse } from "../../server/briefing.ts";
 import { resolveBriefing, briefingLines, AGENT_GUIDE } from "../../shared/briefing.js";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { scratchSequencer, freePort, mkCheck, ROOT } from "../harness/harness.ts";
+import { scratchSequencer, freePort, startDoor, mkCheck, ROOT } from "../harness/harness.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { handleTool } from "../../mcpl/tools.ts";
@@ -206,18 +206,12 @@ try {
     JSON.stringify(publicSnapshot.briefing?.docs));
 
   async function door(label: string, worldUrl: string) {
-    const port = freePort(h!.PORT + 100 + 10 * sockets.length);
-    const nonce = crypto.randomUUID();
-    const p = h!.track(Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-      cwd: ROOT,
-      env: { ...process.env, MCPL_PORT: String(port), MCPL_INSTANCE_NONCE: nonce, MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath,
-        MCPL_STATE: join(h!.SCRATCH, label + "-state.json"), WORLD_URL: worldUrl, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0", HN_ISSUER_KEY: "" },
-      stdout: Bun.file(join(h!.SCRATCH, label + ".log")), stderr: Bun.file(join(h!.SCRATCH, label + ".stderr.log")),
-    }));
-    await until(`door ${label} ready`, async () => {
-      if (p.exitCode !== null) throw new Error(`door ${label} exited ${p.exitCode}; logs at ${h!.SCRATCH}`);
-      try { return (await (await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(1000) })).text()).trim() === `ok ${nonce}`; } catch { return false; }
-    });
+    const started = await startDoor({
+      ...process.env, MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath,
+      MCPL_STATE: join(h!.SCRATCH, label + "-state.json"), WORLD_URL: worldUrl, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0", HN_ISSUER_KEY: "",
+    }, h!.SCRATCH, { from: h!.PORT + 100 + 10 * sockets.length, tag: label });
+    const port = started.port; h!.track(started.proc);
+    if (started.dead) throw new Error(`door ${label} failed to start; logs at ${h!.SCRATCH}`);
     const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=briefing-reader-token&world=briefing`); sockets.push(ws);
     const replies = new Map<number, any>();
     let next = 0;

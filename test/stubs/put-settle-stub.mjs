@@ -14,7 +14,7 @@ export const replica = { active: true, sim: null, simVersion: 0, head: 0, st: { 
 export const net = { you: 'me', joined: true };
 export const sent = [];
 let reply = () => ({ ok: true });
-export const setReply = (f) => { reply = f; };   // the authority's answer to a request (test/client/track-teleport-test.ts)
+export const setReply = (f) => { reply = f; };   // the authority's answer to a request (test/client/put-settle-test.ts)
 export async function sendRequest(verb, args) { sent.push([verb, args]); return reply(verb, args); }
 export const identities = new Map();
 export const flashHint = () => {};

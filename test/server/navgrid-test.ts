@@ -1,3 +1,4 @@
+// gate: timeout=320
 // bun test/server/navgrid-test.ts — walk_to routes through placed models.
 //
 // shared/navgrid.js plans against the same colliders the feet are moved by

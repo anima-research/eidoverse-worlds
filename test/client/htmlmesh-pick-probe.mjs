@@ -1,3 +1,4 @@
+// gate: lane=browser
 // htmlmesh-pick-probe — a VR panel click picks what a browser's hit test would (client/vendor/three-addons/htmlmesh.js, EIDO 7).
 // Real client page, the real HTMLMesh; a synthetic panel inside a pointer-events:none stage (as domquad stages them):
 //   clip — a row scrolled up out of a scroll box, later in document order, overlaps the header button above the box:

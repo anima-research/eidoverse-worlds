@@ -964,8 +964,8 @@ async function renderSkyMesh(a) {
   const { SkyMesh } = await import('three/addons/objects/SkyMesh.js');
   if (!skyMesh) {
     skyMesh = new SkyMesh();
-    // a 280 m cube ended at the edge of a small town, and a landscape poked through it: 10 km, centred on the eye
-    // (updateSky), keeps it beyond a landscape's silhouette, its corners (~8.7 km) inside the camera's 20 km far plane
+    // SkyMesh already draws on the far plane (its vertexNode sets z = w); the size is slack for the frame the eye moves
+    // after updateSky (main.js system order)
     skyMesh.scale.setScalar(10000);
     skyMesh.position.copy(camera.getWorldPosition(_skyEye));
     skyMesh.material.fog = false;   // the sky is not in the weather: fogged, the dome would render as pure fog colour

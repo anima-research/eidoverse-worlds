@@ -199,7 +199,7 @@ page's own fold and edits them with ordinary `set`/`delete` requests; the author
   time apply to the add.
 - **Here now, not listed:** a button per person present.
 - **Everyone else** sees the same facts with no controls. A refusal shows inline in the authority's words, and as a toast.
-- Driven end to end by `test/protocol/access-panel-probe.ts` (the `access-panel` browser suite).
+- Driven end to end by `test/protocol/access-panel-probe.ts` (the `access-panel-probe` browser suite).
 
 **Browser chat** (owner-gated by the server):
 ```

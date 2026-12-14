@@ -95,7 +95,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { ENGINE, scratch } from "../gate/common.ts";
-import { freePort, scratchState } from "../harness/harness.ts";
+import { scratchState, startServer } from "../harness/harness.ts";
 import { runOneShot, FORCED, type OneShotEnd } from "../../server/oneshot.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { emptyState as v1Empty, foldEntry as v1Fold } from "../../tools/import-v1/fold.js";
@@ -175,18 +175,14 @@ const temps = () => fs.readdirSync(W).filter((f) => f.startsWith(".translating-"
 const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---- a real server on the scratch worlds dir ----
-async function boot(tag: string, extra: Record<string, string> = {}, attempt = 1): Promise<{ port: number; proc: any; log: string }> {
-  const port = freePort(9240); const log = path.join(root, `${tag}.log`);
-  const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: { ...process.env, PORT: String(port), WORLDS_DIR: W, ...scratchState(OPT), SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1",
-    BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "", ...extra }, stdout: Bun.file(log), stderr: Bun.file(log + ".err") });
-  process.on("exit", () => { try { proc.kill(); } catch {} });
-  // the answer must be OUR server's: a sibling shard can take the port between freePort and the bind, and its /worlds answers
-  // too. Ours says it bound (server.ts prints the line only after Bun.serve succeeds), or exits when the port was taken.
-  const bound = () => fs.existsSync(log) && fs.readFileSync(log, "utf8").includes(`sequencer on http://`);
-  if (await tryUntil(`the ${tag} server answers /worlds`, async () => proc.exitCode !== null || (bound() && (await fetch(`http://127.0.0.1:${port}/worlds`, { signal: AbortSignal.timeout(1000) })).ok), { ms: 115_000, step: 150 })
-    && proc.exitCode === null) return { port, proc, log };
-  if (proc.exitCode !== null && attempt < 3) return boot(tag, extra, attempt + 1);   // lost the port to a sibling: pick another
-  throw new Error(`${tag}: the server didn't come up: ${fs.existsSync(log + ".err") ? fs.readFileSync(log + ".err", "utf8").slice(-500) : ""}`);
+async function boot(tag: string, extra: Record<string, string> = {}): Promise<{ port: number; proc: any; log: string }> {
+  const srv = await startServer(
+    { ...process.env, WORLDS_DIR: W, ...scratchState(OPT), SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1",
+      BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "", ...extra },
+    root, { from: 9240, probe: "/worlds", ms: 115_000, cwd: ENGINE, tag },
+  );
+  if (srv.dead) throw new Error(`${tag}: the server didn't come up: ${fs.existsSync(srv.errPath) ? fs.readFileSync(srv.errPath, "utf8").slice(-500) : ""}`);
+  return { port: srv.port, proc: srv.proc, log: srv.logPath };
 }
 // F23 (Mica 11-05, #23 ruling 4): what a stranger and the operator are told. The operator's session; a join's raw bytes
 // (every message, then the close), the world's name read as <name>, for byte-equivalence with a missing world

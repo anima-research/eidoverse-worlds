@@ -9,6 +9,7 @@ import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { suite } from '../gate/suite.ts';
+import { fakeClock } from '../harness/fake-clock.ts';
 plugin({
   name: 'presence-stubs',
   setup(b) {
@@ -19,7 +20,7 @@ plugin({
 GlobalRegistrator.register();
 const G = globalThis as any; G.__pr = [];
 let T = 0, hidden = false, tick: (() => void) | null = null;
-performance.now = () => T;
+fakeClock({ perf: () => T });
 Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
 const realSetInterval = G.setInterval;
 G.setInterval = (fn: () => void, ms: number) => { if (ms === 5000) { tick = fn; return 0; } return realSetInterval(fn, ms); };

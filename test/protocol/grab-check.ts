@@ -31,7 +31,7 @@ import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.t
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { runMutants, type Mutant } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner, type Mutant } from "../gate/mutants.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
@@ -121,19 +121,6 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["putyaw: a launch re-bases the hold's facing (a refused one isn't turned twice)", "protocol/authority/manipulate.js", "{ const f = facingOf(w, actor); if (f !== null) h.facing = f; else delete h.facing; }", "", ["Y4"]],
   ["CONTROL (no-op: must stay green)", "grab.js", "export const WHO = BUILTIN_IDS;", "export const  WHO = BUILTIN_IDS;", []],
 ];
-async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/grab-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-// the mutant tree: shared/, server/, tools/, test/ and defs/ (so the other suites run in it too), node_modules linked
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "test", "defs"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));
-  for (const f of ["package.json", "tsconfig.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
 // the migration mutant (no physics fallback) must also turn phys-check and physlive-check red in its tree: they test what it keeps
 const migrationProof = ([, , , , cases]: Mutant, d: string) => {
   if (!cases.includes("M1")) return null;
@@ -142,7 +129,12 @@ const migrationProof = ([, , , , cases]: Mutant, d: string) => {
     const out = x.stdout.toString() + x.stderr.toString(); return { s, code: x.exitCode, fails: (out.match(/^\s*FAIL\b/gm) ?? []).length }; });
   return { good: !reds.some((x) => x.code === 0 || x.fails === 0), note: reds.map((x) => `${x.s}: exit ${x.code}, ${x.fails} FAIL`).join(", ") };
 };
-if (argv.includes("--mutants")) await runMutants("grab-check", MUTANTS, { base: "shared", tree: () => mutantTree("gmut"), run: runSelf, also: migrationProof });
+if (argv.includes("--mutants")) await runMutants("grab-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("gmut", { copy: ["shared", "server", "tools", "test", "defs", "package.json", "tsconfig.json", "bunfig.toml"] }),
+  run: selfRunner("test/protocol/grab-check.ts"),
+  also: migrationProof,
+});
 
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
