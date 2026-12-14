@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 // test/mcpl/poseclip-parity-test.ts — a headless body's pose clips land every joint where the browser's mixer puts it (within
 // 1e-6 m, idle/sit/sitchair/lie at three times; on the committed fixture as VRM 0 and VRM 1, and on two VRM 1 library bodies
 // with the library's clips), and syncClipPhase follows a remote clip's phase, pause and slot.

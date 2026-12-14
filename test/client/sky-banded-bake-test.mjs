@@ -1,3 +1,4 @@
+// gate: lane=browser
 // sky-banded-bake-test — the REAL bandedBakeRender (client/lib/sky/sky_baked.js) on real three and a software GPU, on a
 // bare page (core.js, base.js, warmqueue.js stubbed): strips are byte-identical to one full-quad draw, one per frame,
 // budgeted, between XR frames, cancelled at teardown. Why: owner 09-23, an 89 s one-draw boot bake lost the context.

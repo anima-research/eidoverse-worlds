@@ -1,3 +1,4 @@
+// gate: lane=browser
 // xr-confirm-probe — a question asked in a headset is answered in the headset: the wiring, in the gate. The client's yes/no
 // asks went to the browser's confirm() (speech-to-text consent, log out, closing the door) or to the DOM centre card, neither
 // of which an immersive session draws. Real client + IWER; the answers go through domQuadsPick, the same laser path the
@@ -348,7 +349,7 @@ const parts = {
 };
 
 const runs = Object.entries(parts).map(([name, fn]) => { const rows = []; const row = (n, ok, x = '') => rows.push([n, ok, x]); let k = null;
-  const run = (async () => { const t0 = Date.now(); k = await askKit(); const t1 = Date.now(); try { await fn(k, row); } finally { await k.close(); console.log(`  · part ${name}: booted in ${((t1 - t0) / 1000).toFixed(1)} s, rows ${((Date.now() - t1) / 1000).toFixed(1)} s`); } })();
+  const run = (async () => { const t0 = Date.now(); k = await askKit({ page }); const t1 = Date.now(); try { await fn(k, row); } finally { await k.close(); console.log(`  · part ${name}: booted in ${((t1 - t0) / 1000).toFixed(1)} s, rows ${((Date.now() - t1) / 1000).toFixed(1)} s`); } })();
   return { name, rows, run, kit: () => k }; });
 const settled = await Promise.allSettled(runs.map((r) => r.run));
 runs.forEach((r, i) => { for (const [n, ok, x] of r.rows) check(n, ok, x);

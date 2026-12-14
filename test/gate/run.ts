@@ -5,9 +5,7 @@
 //   bun test/gate/run.ts --lane core     only one lane (core | main | browser), also PARTIAL
 //   bun test/gate/run.ts --shard 2/6     shard 2 of 6 (1-based; shard.ts packs SUITES by this OS's times); the gate is all 6 merged by merge-receipts.ts
 //   bun test/gate/run.ts --shard 2/6 --plan   say what shard 2 of 6 would run (its suites, the partition's hash) and stop: nothing runs
-//   bun test/gate/run.ts --manifest      print the suite table docs/contributing/GATE-MANIFEST.md carries (generated from here)
-//   bun test/gate/run.ts --check-manifest   exit 1 if the doc's table is not what --manifest prints
-//   bun test/gate/run.ts --write-manifest   rewrite the doc's generated block with what --manifest prints
+//   bun test/gate/run.ts --manifest      print the live suite table discovered under test/
 //   bun test/gate/run.ts --siblings      fetch, pin and build the sibling repos (SIBLINGS, below) in .siblings/, and install the packages that take them
 //   bun test/gate/run.ts --library <dir>    clone (or move) the asset library to its pin at <dir>, for EIDOVERSE_DIR
 //   bun test/gate/run.ts --receipt <file>   also write a JSON receipt of this run (head, OS, runtimes, library, scratch dir, per-suite results and output hashes)
@@ -36,77 +34,16 @@ import fs from "node:fs"; import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE, controlNote, siblingBuiltAt } from "./common.ts";
-import { failLines, outputKeeper, setAside, type Lane, SUITES, CORE, BROWSER, ORDER, browserLauncher, generatedBlock, inheritedEnv, laneOf, localImports, shapeProblems, spliceGenerated, suitePath } from "./suites.ts";
+import { failLines, outputKeeper, setAside, type Lane, SUITES, SUITE_META, META_BY_NAME, ORDER, browserLauncher, inheritedEnv, laneOf, localImports, shapeProblems, suitePath } from "./suites.ts";
 import { DEFAULT_SECONDS, loadTimes, parseShard, partition, partitionHash, untimed as untimedIn } from "./shard.ts";
 
-
-// what a suite needs beyond bun and this checkout (a scratch dir, loopback ports: every suite may use those)
-const NEEDS: Record<string, string> = { conformance: "python3 + cryptography", simckpt: "python3 + cryptography", freeze: "python3", pretrans: "python3", "migrate-identities": "python3" };
-for (const n of BROWSER) NEEDS[n] = "Chromium";
-// suites outside the browser lane that read the asset library, read-only: knockdown's ragdoll needs a real rig (with none
-// it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs; sky-engine-contract
-// runs its sky engine beside the sky suites' fake
-const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale", "poseclip-parity", "held-pose-parity", "body-state-rigs", "modclose-support", "seat-lifecycle", "sky-engine-contract"]);
-for (const n of READS_LIBRARY) NEEDS[n] = "EIDOVERSE_DIR";   // the manifest says so: preflight refuses these without the library
-// seconds each suite took on the reference host (WSL2, 16 threads, 7 GB; 2026-10-18, one suite at a time, inside this gate's
-// hermetic env; the browser lane from the house gate's run the same day). The timeout
-// is 5x that, at least 180 s: a slow host gets room, a hung suite is still killed.
-const EXPECT: Record<string, number> = {
-  "water-preview": 3, "seatlab-measure": 1,
-  "reachlive": 2, "ragdoll": 1.4, "landmarks": 0.1, "agent-reach": 0.2, "blockers-mutants-f": 14,
-  "ktx2-resize": 0.5, "vrm-ktx2-mark": 0.1, "lod-budget": 1.7,   // gated by ungated step 3: one run alone on a 16-thread WSL2 host (12-03)
-  "image-upload": 2, "audio-upload": 2, "xrpanels-contract": 0.5, "captionbot": 6, "captionbot-cli": 25, "body-state-rigs": 1, "held-pose-parity": 3, "modclose-support": 3,   // gated by the ungated prune: one run alone on a 16-thread WSL2 host (12-02)
-  "auth": 4, "sfu": 22, "sfu-verb-gate": 14, "keepalive": 15, "chatbridge": 15, "one-libvips": 22, "typing-relay": 42, "ragdoll-floor": 33, "door-cap-gate-live": 13, "heightmap-readiness": 6, "snap-settle": 5,   // gated by the #333 trim: one run on the proposal's host
-  "agent-mesh-collision": 92, "kernel": 0.5, "hygiene": 0.4, "paths": 0.3, "shard": 1, "trig": 0.2, "laws": 0.3, "engine": 0.6, "nov1": 0.7, "vocab": 3.5, "nonumber": 1.4, "hostile": 0.3, "attack": 1.5,
-  "determinism": 0.1,
-  "libfile": 0.1, "gaps": 5.6, "phys": 3.9, "physlive": 1.2, "phystick": 5.7, "sclock": 2.8, "physseeds": 2.1,
-  "eidosim": 12, "eidosim-live": 1.5, "mover": 4.5, "zone-water": 0.6, "climb-env": 0.5, "drive": 0.6, "physics-volume": 0.5, "water-vectors": 0.2, "avatar": 1, "remotes-limp-edge": 0.5, "colliders": 0.2, "collider-off-bodies": 2, "replay": 0.4,
-  "conformance": 2.9, "sweep": 0.3, "oracle": 0.4, "importer": 1.2, "translate": 6, "eidosim-v1": 0.2, "inplace": 15, "migrate-identities": 1.7, "oldworlds": 1.2, "browser": 1.5, "descriptors": 0.1,
-  "light-readers": 0.4, "ghost-mesh-size": 12, "boot-init": 0.5, "editor-range": 0.3, "editschema": 0.5, "scriptcard-expect": 0.5, "grant-command": 0.3, "custody-save": 0.1, "consent-scripts-list": 2, "killz-slumped": 32, "getup-floor": 3, "arrival-hold": 0.5, "arrivalhold": 0.5, "geom-followup": 1, "grant-until": 1, "lite-graph": 1, "first-name-account": 1, "retired-commands": 1, "animnames-retry": 2.5, "panels": 1, "surface-hold": 19, "particles": 1, "shadow-fade": 1, "frames-layout": 1, "models-field": 1, "environment-realizer": 0.3,
-  "role-grammar": 0.3, "rot": 0.1, "onepose": 0.3, "msgrate": 2.8, "upload-cap": 0.6, "dismount-height": 0.2, "helm-leave": 0.2, "build-gate": 0.3,
-  "capsule-recovery": 10, "debug-tabs": 0.3, "governor-xr": 0.2, "unknown-comp": 1.1, "reach-order": 1.5,
-  "editcommit": 0.8, "hierarchy-commit": 0.6, "verbclasses": 0.0, "authority-layers": 0.0, "authority": 9.0,
-  "object-root": 1.2, "ids": 1.4, "scars": 1.0, "r8": 0.9, "r9": 1.5, "r10": 1.7, "r11": 0.6, "names": 2.1, "parity": 5.4,
-  "directory": 13, "keyhints": 0.0, "client": 60, "refusedjoin": 150, "upgrade": 70, "server": 40, "identity": 42,
-  "fork-reset": 6.0, "fork-copy": 3.4, "reset-race": 0.4, "txn": 0.8, "txn-mutants": 11, "scripts": 48, "scripting": 2, "grab": 3.8, "shove": 2.0, "shove-walker": 0.1, "own-names": 0.1, "rand": 0.3,
-  "agentshove": 165, "hands": 1.2, "reset": 1.7, "settle": 5.4, "disabled": 1.2, "histdiff": 0.3, "reachgate": 22,
-  "consent": 0.0, "gates": 0.1, "consent-client": 0.2, "media-trust-tabs": 0.1, "confirmcenter": 0.5, "windows-guard": 0.5, "history-rows": 0.6, "scale": 125, "roles": 3.1, "access": 8.3, "batch2": 1.9,
-  "describe-particles": 1.1, "client-b2": 19, "water-cross": 90, "render-real": 60, "build": 1.5, "counter": 2.2, "build-client": 8.1, "multi-move-browser-a": 95, "multi-move-browser-b": 80, "shiplist": 1.7,
-  "shiplist-probe": 197, "agenttools": 20, "presence": 10, "modhole": 0.1, "xss-probe": 15, "pretrans": 2.8,
-  "soundclock": 0.2, "eidomodel": 0.7, "party-probe": 48, "colour-picker": 8.1, "lock-strength": 10, "swim-lists": 10, "alias": 0.4, "navgrid": 64,
- "places": 130, "storey-walk": 1.5, "shape-attach": 0.7, "shape-physics": 0.7,
-  // blockers-mutants-a…e: 110 s each is a per-piece budget carried across the 11-29 split (a–d) and copied for e, not a reference-host
-  // measurement; e took 224 s in one local 16-shard gate (11-29). Re-measure the five on the reference host
-  "shape-import": 0.4, "buildcheck": 18, "buildcheck-queue": 7.4, "buildcheck-route": 22, "client-tools": 202, "door-is-error": 280, "flight-exit": 3, "history-request": 0.3, "skystamp": 0.5, "normative": 0.2, "predict-pending": 0.5, "last-world": 0.6, "event-wire": 0.1, "setup": 3, "named-pose": 2.6, "net-send-shape": 1, "navgrid-rows": 6.3, "one-binding": 0.3, "blockers-mutants-a": 110, "blockers-mutants-b": 110, "blockers-mutants-c": 110, "blockers-mutants-d": 110, "blockers-mutants-e": 110, "screenshots": 9, "snapframe-render": 0.1, "anim-backpressure": 0.3,
-  "remotes-lifecycle": 1,
-  "voicesfu-recovery": 0.3,
-  "bodygate": 0.5,
-  "vrm-license": 0.5,
-  "anim-wire": 6,
-  "lod-policy": 0.3, "lod-client": 20,
-  "simmath": 1, "settled-pose": 0.5, "pose-provenance": 0.5,
-  "selfpose": 0.2, "ammodoll": 8.4, "armsolve": 0.2, "avatar-perf": 0.5, "avatar-stamp": 0.3, "body-shadow-gate": 0.3, "body-state-bundle": 0.2, "bodyscale": 0.7, "firstperson-plate": 0.5, "flight": 0.5, "plateanchor": 0.3, "platecard": 0.3, "typing-pill": 0.4, "pose-handler": 0.2, "poseclip-parity": 0.2, "posture-tiles": 0.5, "reach": 0.2, "reachwire": 0.2,
-  "glbperf-file": 0.3, "image-lie": 0.2, "ktx2-tf-purge": 0.3, "optimize-pump": 11.5, "store-variants": 33, "object-lod": 55, "seat-lifecycle": 16, "name-snowball": 0.3, "variant-status": 0.2, "attention": 0.7, "chat-log": 0.2, "chat-resync-wire": 0.2, "components-inspector": 0.8, "edittheme": 0.3, "seats-store": 0.9, "forecast": 0.2, "captions": 0.2,
-  "body-state": 8, "body-runtime": 0.5, "glb2vrm": 1, "replica-freeze": 0.5, "transmission": 0.5,
-  "actions": 0.2, "audioctx": 0.2, "author-wire": 0.2, "backend-choice": 0.2, "blank-part-uvs": 0.3, "blueprint": 1.2, "buoyancy": 0.2, "bus-events": 0.2, "component-needs": 0.6, "components-corpus": 0.2, "config-env": 0.2, "door-bone-list": 0.3, "door-media-whitelist": 0.2, "drag-q": 0.2, "dwell": 0.2, "fetchbytes": 0.5, "finger-curl": 0.2, "flora": 0.2, "fp-view": 0.2, "frames-resize": 0.2, "full-detail": 0.2, "headset-seen": 0.2, "heightmap-route": 1.2, "icons": 0.2, "idle-stall": 22.8, "lamp-skin": 0.3, "avatar-lamp": 0.3, "render-real-verdict": 0.2, "lamp-slot-policy": 0.5, "library-decode": 2.6, "lite-choice": 0.2, "locomotion-clip": 0.2, "look": 0.2, "mention-regex": 0.2, "mkconfig": 0.3, "motioneval": 0.2, "namereveal": 0.2, "native-login": 0.2, "particles-host": 0.2, "parts": 0.2, "put-settle": 0.2, "quadcolour": 1.1, "render-aside": 0.3, "render-health": 0.2, "renderer-join": 0.2, "request-body-cap": 1.2, "selection": 0.2, "server-clock-readers": 0.2, "splash-lifecycle": 0.5, "structure-collider": 0.2, "structure-edit": 0.2, "structure-field": 0.2, "structure-route": 0.3, "structure-threshold": 0.3, "support": 0.3, "supportclass": 0.2, "terrainshape": 0.2, "token-registry": 0.2, "track-teleport": 0.2,
-  "sfu-adapter": 0.5, "tts-fault": 0.5, "snapframe": 2, "sky-bakelock": 0.3, "sky-swapchain": 0.3, "gpulost": 0.3, "sfu-mic-intent-race": 0.3, "voicesfu-devtrack": 0.3, "sfu-mic-gated": 0.3, "ttsrow": 0.5, "mic-ptt": 7.2, "relay-decision": 0.2, "spoken-form": 0.2, "voice-wire": 2, "sky-lifecycle": 0.2, "sky-engine-contract": 0.3, "sky-domes": 0.1, "sky-bands": 0.0, "sky-banded-bake": 3,
-  "seatcore": 0.3, "dock": 2.5, "dropdown": 0.3, "settings-panels": 0.5, "bodies-wear": 1, "clickuse": 0.3, "perfscope": 0.5, "served-routes": 2.5, "tick": 1, "framebudget": 1, "draw-batches": 0.3, "shaderlang": 0.3, "shader-emit": 0.6, "instances": 0.3, "bodysim": 0.5, "scheduler": 0.3, "server-clock": 1.5, "route-shape": 1.2, "clientlog": 3.5, "lantern": 1, "gputime": 2.6, "euler": 0.3, "layers": 0.2, "other-body-pose": 6, "presence-session": 1.5, "chat-scrollback": 10.5,
-  "xr-entry-effects": 0.2, "xr-session-lifecycle": 0.2, "xrpanels": 0.3, "xrpass": 0.3, "xrpixelratio": 0.2, "xrpointer": 0.2, "xrshadow": 0.2, "voice-wire-mutation": 10.5, "voicesource-real": 0.2, "vrmheight": 0.6, "waterkind": 0.5, "wiring": 0.2, "presence-clock": 0.3, "eidoindex-store": 0.3, "render-census": 0.3, "worldentity": 1.4, "edit-tabs": 0.1, "manifest": 0.2, "hierarchy": 17, "worn-name": 0.1, "voicebot": 3, "water-lifecycle": 1.8, "walk-support-lifecycle": 0.8, "worlds-route": 2.8,
-  "vrmic-exec": 0.5, "xr-nullfb": 0.3, "xr-headset-entry-probe": 20, "xr-confirm": 25, "xr-lifecycle": 28, "xr-quad-softswap": 22, "xr-eye-binding": 2, "htmlmesh-pick": 3, "voiceconsent": 0.3,
-  "xr-session": 26, "xr-mirror": 60, "vrmic": 60, "xr-pointer": 60, "xr-quad-colour": 60, "htmlmesh-wrap": 2,   // ungated step 6 (XR): one run alone on a 16-thread WSL2 host, load 5-13, was 26/55/56/54/53/1.6 s (12-06); the four near a minute at 60, the per-probe budget
-  "emenu-probe": 59, "capnotice-probe": 59, "boot-check": 30, "syncgate-probe": 19, "logo-probe": 31, "lite-banner-probe": 44, "snap-at-probe": 42, "library-badge-probe": 56, "panels-tour-probe": 46,   // ungated step 6 (HUD): the larger of suite-times.json's Linux time and one run alone here (12-10, load 10-25)
-  "reexport-binding": 0.3, "schema-layers": 0.3, "picture-note": 0.3, "realized-lifecycle": 0.7, "components-wire": 1.2, "grass-quality": 0.3, "rebuild": 1,
-  "skywatch": 1.3,
-  "stdio-door": 14,
-  "panels-schema": 0.3,
-  "join-rfc005": 20,
-  "denoise": 6,
-  "micstate": 0.6,
-  "micgate-onset": 0.1, "mictoggle-glyph": 6.4, "mic-meter-gate": 1.6, "voicemouths-cue": 16, "stt-mute": 3.1,
-};
+// per-lane default timeouts (seconds); slow suites override via `// gate: timeout=<seconds>` in their own header
+const LANE_TIMEOUT: Record<Lane, number> = { core: 180, main: 180, browser: 300 };
+const needsOf = (name: string) => (laneOf(name) === "browser" ? "Chromium" : (META_BY_NAME.get(name)?.needs ?? "bun"));
+const readsLibrary = (name: string) => laneOf(name) === "browser" || META_BY_NAME.get(name)?.needs === "EIDOVERSE_DIR";
 // PROTOCOL_TIMEOUT_SCALE=<factor> stretches (or, to test the kill, shrinks) every timeout; the manifest shows factor 1
 const TIMEOUT_SCALE = Number(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) > 0 ? Number(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) : 1;
-const baseTimeout = (name: string) => Math.max(180, Math.ceil((EXPECT[name] ?? 60) * 5));
+const baseTimeout = (name: string) => META_BY_NAME.get(name)?.timeout ?? LANE_TIMEOUT[laneOf(name)];
 const timeoutOf = (name: string) => Math.max(1, Math.round(baseTimeout(name) * TIMEOUT_SCALE));
 
 // ---- the declared runtimes (package.json "engines": the one place) ----
@@ -117,19 +54,11 @@ type Result = { name: string; lane: Lane; status: "pass" | "fail" | "skip"; why?
 
 
 function manifest() {
-  const rows = ["| suite | lane | file | needs | expected | timeout |", "|---|---|---|---|---|---|"];
-  // no row numbers and no totals: a new suite changes only its own row (PG31). Callers refuse a malformed SUITES first (SHAPE)
+  const rows = ["| suite | lane | file | needs | timeout |", "|---|---|---|---|---|"];
+  // no row numbers and no totals; callers refuse malformed discovery first (SHAPE / PG31)
   for (const name of ORDER) { const file = SUITES.find(([n]) => n === name)![1];
-    rows.push(`| ${name} | ${laneOf(name)} | \`${path.relative(ENGINE, suitePath(file)).split(path.sep).join("/")}${file.includes(" ") ? " " + file.split(" ").slice(1).join(" ") : ""}\` | ${NEEDS[name] ?? "bun"} | ${EXPECT[name] !== undefined ? `${EXPECT[name]} s` : "?"} | ${baseTimeout(name)} s |`); }
+    rows.push(`| ${name} | ${laneOf(name)} | \`${path.relative(ENGINE, suitePath(file)).split(path.sep).join("/")}${file.includes(" ") ? " " + file.split(" ").slice(1).join(" ") : ""}\` | ${needsOf(name)} | ${baseTimeout(name)} s |`); }
   return rows.join("\n");
-}
-const DOC = ENGINE + "docs/contributing/GATE-MANIFEST.md", BEGIN = "<!-- BEGIN GENERATED: bun test/gate/run.ts --manifest -->", END = "<!-- END GENERATED -->";
-function manifestDrift(): string | null {
-  if (!fs.existsSync(DOC)) return `${path.relative(ENGINE, DOC).split(path.sep).join("/")} is missing`;
-  const t = fs.readFileSync(DOC, "utf8"), at = generatedBlock(t, BEGIN, END);
-  if (!at) return `${path.relative(ENGINE, DOC).split(path.sep).join("/")} has no generated block, or more than one (${BEGIN} … ${END})`;
-  return t.slice(at.a, at.b).replace(/\r\n/g, "\n").trim() === manifest().trim() ? null   // a Windows checkout may carry CRLF
-     : `${path.relative(ENGINE, DOC).split(path.sep).join("/")}'s suite table is not what --manifest prints (bun test/gate/run.ts --write-manifest rewrites it)`;
 }
 
 const argv = process.argv.slice(2);
@@ -204,15 +133,11 @@ if (argv.includes("--library")) {
   console.log(`  library   ${LIBRARY_PIN.slice(0, 12)}  ${at}`);
   process.exit(0);
 }
-// one check of the suite lists for the manifest commands and the preflight: a duplicate name would print a wrong row
-const SHAPE = shapeProblems(SUITES, CORE, BROWSER);
-if (SHAPE.length && ["--manifest", "--write-manifest", "--check-manifest"].some((f) => argv.includes(f))) {
-  console.error(`protocol gate: the manifest can't be printed, written or checked, because test/gate/suites.ts has these problems:\n${SHAPE.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
+// one check of discovered suites and headers for --manifest and the preflight: duplicates and bad headers fail loudly
+const SHAPE = shapeProblems();
+if (SHAPE.length && argv.includes("--manifest")) {
+  console.error(`protocol gate: the manifest can't be printed because suite discovery found these problems:\n${SHAPE.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
 if (argv.includes("--manifest")) { console.log(manifest()); process.exit(0); }
-if (argv.includes("--write-manifest")) { const t = fs.existsSync(DOC) ? fs.readFileSync(DOC, "utf8") : "", next = spliceGenerated(t, BEGIN, END, manifest());
-  if (next === null) { console.error(`--write-manifest: ${path.relative(ENGINE, DOC).split(path.sep).join("/")} has no generated block, or more than one (${BEGIN} … ${END})`); process.exit(1); }
-  fs.writeFileSync(DOC, next); console.log(`wrote ${path.relative(ENGINE, DOC).split(path.sep).join("/")}'s suite table`); process.exit(0); }
-if (argv.includes("--check-manifest")) { const d = manifestDrift(); console.log(d ?? "manifest: docs/contributing/GATE-MANIFEST.md matches run.ts"); process.exit(d ? 1 : 0); }
 const laneArg = valueOf("--lane");
 const only = argv.filter((a, i) => !a.startsWith("--") && !VALUED.includes(argv[i - 1]));
 for (const n of only) if (!SUITES.some(([s]) => s === n)) { console.log(`protocol gate: no suite named "${n}" (bun test/gate/run.ts --manifest lists them)`); process.exit(2); }
@@ -228,12 +153,11 @@ const partial = only.length > 0 || !!laneArg;   // a shard is not partial: it ch
 
 // ---- preflight: the gate's own shape, then the runtimes. Any problem here stops the gate before a suite runs ----
 const problems: string[] = [...SHAPE];
-for (const [name, file] of SUITES) {
-  const f = suitePath(file);
-  if (!fs.existsSync(f)) { problems.push(`${name}: ${path.relative(ENGINE, f).split(path.sep).join("/")} does not exist`); continue; }
-  if (laneOf(name) !== "browser") { const d = browserLauncher(f); if (d) problems.push(`${name} launches a Chromium (${path.relative(ENGINE, d).split(path.sep).join("/")}) but is not in the BROWSER lane`); }
+for (const s of SUITE_META) {
+  const f = suitePath(s.file);
+  if (!fs.existsSync(f)) { problems.push(`${s.name}: ${path.relative(ENGINE, f).split(path.sep).join("/")} does not exist`); continue; }
+  if (s.lane !== "browser") { const d = browserLauncher(f) ?? browserLauncher(path.join(ENGINE, s.source)); if (d) problems.push(`${s.name} launches a Chromium (${path.relative(ENGINE, d).split(path.sep).join("/")}) but is not in the BROWSER lane (add \`// gate: lane=browser\`)`); }
 }
-if (!partial && !SHAPE.length) { const d = manifestDrift(); if (d) problems.push(d); }
 // the siblings are mcpl's and captionbot's: refuse a consumer's copy that isn't the pin's build only when a selected suite
 // reaches that package (C13: conformance, the kernel and the pins must run from this checkout alone, with nothing beside it)
 const reaches = (file: string, pkg: string) => { const f = suitePath(file), b = path.basename(pkg); if (new RegExp(`[\\\\/]${b}[\\\\/]`).test(f)) return true;
@@ -268,7 +192,7 @@ const which = (cmd: string) => { if (cmd.includes("/") || cmd.includes("\\")) re
 console.log("runtimes (package.json engines):");
 runtime("bun", Bun.version, ENGINES.bun, "major", process.execPath);
 let PY: string | null = null;
-if (SUITES.some(([n]) => selected(n) && NEEDS[n]?.startsWith("python3"))) {
+if (SUITES.some(([n]) => selected(n) && needsOf(n).startsWith("python3"))) {
   PY = which(process.env.PYTHON || "python3");
   // the imports the suites make (spec/conformance test_chain.py, chain.py, gov.py, ed25519/): a bare `import cryptography` passed an
   // install without ed25519, and conformance then failed with ModuleNotFoundError (tel0s 11-06)
@@ -276,7 +200,7 @@ if (SUITES.some(([n]) => selected(n) && NEEDS[n]?.startsWith("python3"))) {
   const r = PY ? spawnSync(PY, ["-c", probe], { encoding: "utf8" }) : null;
   const [pv, cv] = (r?.stdout ?? "").trim().split("\n");
   runtime("python3", pv || null, ENGINES.python3, "major", PY ? `${PY}${cv ? `, cryptography ${cv}` : ""}` : "set PYTHON or put python3 on PATH");
-  if (PY && pv && !cv && SUITES.some(([n]) => selected(n) && NEEDS[n] === "python3 + cryptography")) problems.push(`python3 at ${PY} can't import what the suites need from 'cryptography' (ed25519, serialization: pip install cryptography): ${(r?.stderr ?? "").trim().split("\n").at(-1)}`);
+  if (PY && pv && !cv && SUITES.some(([n]) => selected(n) && needsOf(n) === "python3 + cryptography")) problems.push(`python3 at ${PY} can't import what the suites need from 'cryptography' (ed25519, serialization: pip install cryptography): ${(r?.stderr ?? "").trim().split("\n").at(-1)}`);
 }
 let CHROME: string | null = null;
 if (SUITES.some(([n]) => selected(n) && laneOf(n) === "browser")) {
@@ -296,11 +220,11 @@ if (SUITES.some(([n]) => selected(n) && laneOf(n) === "browser")) {
   if (CHROME && !v) problems.push(`${CHROME} --version printed nothing: is it a Chromium?`);
 }
 let LIBRARY: string | null = null, LIBRARY_HEAD: string | null = null;
-const METER_SUITES = new Set(["scale"]);
-if (SUITES.some(([n]) => selected(n) && (laneOf(n) === "browser" || READS_LIBRARY.has(n)))) {
+const librarySuites = SUITE_META.filter((s) => s.lane !== "browser" && s.needs === "EIDOVERSE_DIR").map((s) => s.name);
+if (SUITES.some(([n]) => selected(n) && readsLibrary(n))) {
   const want = process.env.EIDOVERSE_DIR;
   const fix = `bun test/gate/run.ts --library <dir>, then EIDOVERSE_DIR=<dir>`;
-  if (!want) problems.push(`the browser lane (and ${[...READS_LIBRARY].join(", ")}) needs the asset library: set EIDOVERSE_DIR (${fix})`);
+  if (!want) problems.push(`the browser lane (and ${librarySuites.join(", ")}) needs the asset library: set EIDOVERSE_DIR (${fix})`);
   else if (!fs.existsSync(path.join(want, "eidoverse", "terrain.js"))) problems.push(`EIDOVERSE_DIR=${want} is not an eidoverse-video checkout (no eidoverse/terrain.js): ${fix}`);
   else {
     LIBRARY = path.resolve(want);
@@ -353,8 +277,8 @@ async function run(name: string, file: string): Promise<{ code: number | null; s
   if (process.platform === "win32") env.EIDO_SANDBOX ??= "inprocess";   // Windows runs scripts only on this opt-in (shared/protocol/sandbox.js winRefuses)
   if (PY) env.PYTHON = PY;
   if (CHROME) env.CHROME = CHROME;
-  if (LIBRARY && (laneOf(name) === "browser" || READS_LIBRARY.has(name))) env.EIDOVERSE_DIR = LIBRARY;   // read-only use; every other suite keeps its empty library
-  if (METER_SUITES.has(name)) delete env.EIDO_METER_SCALE; else env.EIDO_METER_SCALE = "10";
+  if (LIBRARY && readsLibrary(name)) env.EIDOVERSE_DIR = LIBRARY;   // read-only use; every other suite keeps its empty library
+  if (META_BY_NAME.get(name)?.meter === "native") delete env.EIDO_METER_SCALE; else env.EIDO_METER_SCALE = "10";
   const [script, ...args] = file.split(" ");
   let cmd = [process.execPath, suitePath(script), ...args];
   const lock = process.env.PROTOCOL_HEADLESS_LOCK, guard = process.env.PROTOCOL_PERF_GUARD;

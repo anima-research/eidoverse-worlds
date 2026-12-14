@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/kernel-check.ts — the kernel is trial-kernel (reviewer item 5, 2026-10-18): a change to the log envelope, the
 // kinds, the fold's operations, the identity grammar, the version, roles or access (each as its component shape; transform,
 // parent and model are the registry's since recut C11, as is the ladder's vocabulary) is IMPOSSIBLE to land unless the same

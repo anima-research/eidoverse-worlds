@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 // The asset library's avatars through body_state. The owned-server test has self-contained rigs;
 // this exercises the real installed avatars without touching a running world.
 // EIDOVERSE_DIR=/path/to/eidoverse-video bun test/mcpl/body-state-rigs-test.ts

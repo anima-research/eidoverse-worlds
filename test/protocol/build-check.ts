@@ -24,7 +24,7 @@ import path from "node:path";
 import { ENGINE, scratch, archiveTo, linkInto } from "../gate/common.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { runMutants } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { LAB_CATALOGUE } from "../harness/labmodels.js";   // the suites' model table (a base or mutant tree reads it from here)
 
 const argv = process.argv.slice(2);
@@ -50,16 +50,11 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["an old record's twin keys each get an id", "shared/protocol/authority/blueprints.js", "if (!seen.has(p.key)) { seen.add(p.key); return ids.get(p.key); }", "return ids.get(p.key);", ["N3"]],
 ];
 
-function copyTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "test", "defs", "client"]) if (fs.existsSync(path.join(ENGINE, sub))) fs.cpSync(path.join(ENGINE, sub), path.join(d, sub), { recursive: true, filter: (s) => !s.includes("node_modules") });
-  for (const f of ["package.json", "tsconfig.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
-const runSelf = (tree: string, only: string[] | null) => { const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/build-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() }; };
-if (argv.includes("--mutants")) await runMutants("build-check", MUTANTS, { tree: () => copyTree("bmut"), run: runSelf });
+const runSelf = selfRunner("test/protocol/build-check.ts");
+if (argv.includes("--mutants")) await runMutants("build-check", MUTANTS, {
+  tree: () => mutantTree("bmut", { copy: ["shared", "server", "tools", "test", "defs", "client", "package.json", "tsconfig.json", "bunfig.toml"] }),
+  run: runSelf,
+});
 if (argv.includes("--base")) {
   const d = scratch("bbase"); const r0 = archiveTo(ENGINE, BASE, ["shared", "server", "tools", "defs", "client", "package.json"], d);
   if (r0.exitCode !== 0) { console.log(`FAIL can't extract ${BASE}`); process.exit(1); }

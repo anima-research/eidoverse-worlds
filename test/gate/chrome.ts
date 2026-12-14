@@ -102,14 +102,14 @@ export function playwrightArgs({ port = 0, extra = [] }: { port?: number; extra?
   return [`--remote-debugging-port=${port}`, ...extra, ...platformArgs(platform)];
 }
 
-export type Cdp = { send<T = any>(m: string, p?: unknown): Promise<T> };
+export type Cdp = { send<T = any>(m: string, p?: unknown, timeoutMs?: number): Promise<T> };
 /** One CDP call's budget. SwiftShader can pin a page's main thread past 60 s on a full world (Commons, 10-15), so a
  *  probe that needs to wait sets CDP_CALL_MS; the default is the old 60 s. */
-const CDP_CALL_MS = Math.max(1000, Number(process.env.CDP_CALL_MS) || 60_000);
+export const CDP_CALL_MS = Math.max(1000, Number(process.env.CDP_CALL_MS) || 60_000);
 export function cdpOn(ws: WebSocket): Cdp {
   let id = 0;
   return {
-    send<T = any>(method: string, params: unknown = {}): Promise<T> {
+    send<T = any>(method: string, params: unknown = {}, timeoutMs = CDP_CALL_MS): Promise<T> {
       const myId = ++id;
       return new Promise((resolveP, reject) => {
         const finish = (err?: Error, result?: T) => {
@@ -123,7 +123,7 @@ export function cdpOn(ws: WebSocket): Cdp {
           if (m.id === myId) finish(m.error ? new Error(`${method}: ${m.error.message}`) : undefined, m.result);
         };
         const onClose = () => finish(new Error(`${method}: browser connection closed`));
-        const timer = setTimeout(() => finish(new Error(`${method}: timed out`)), CDP_CALL_MS);
+        const timer = setTimeout(() => finish(new Error(`${method}: timed out`)), timeoutMs);
         ws.addEventListener("message", onMsg);
         ws.addEventListener("close", onClose);
         // closing or closed: a send now is discarded, so no reply can come (and once closed, no close event either): the call
@@ -138,10 +138,10 @@ export function cdpOn(ws: WebSocket): Cdp {
 
 /** Runtime.evaluate awaited by value, in one command, with the page holding the expression's promise until a task after it
  *  settles (the inspector's own hold is weak: git log -S evaluateHeld). The expression runs by indirect eval, as a script. */
-export function evaluateHeld(send: (method: string, params: Record<string, unknown>) => Promise<any>, params: Record<string, unknown>): Promise<any> {
+export function evaluateHeld(send: (method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<any>, params: Record<string, unknown>, timeoutMs?: number): Promise<any> {
   const expression = `(() => { const v = (0, eval)(${JSON.stringify(String(params.expression))}); if (v instanceof Promise) { const held = (globalThis.__evaluateHeld ??= new Set()); held.add(v);
     const drop = () => setTimeout(() => held.delete(v)); v.then(drop, drop); } return v; })()`;
-  return send("Runtime.evaluate", { ...params, expression, awaitPromise: true, returnByValue: true });
+  return send("Runtime.evaluate", { ...params, expression, awaitPromise: true, returnByValue: true }, timeoutMs);
 }
 
 // Every launched browser not yet closed, reaped as the process exits: a probe or suite that ends early (a process.exit, a throw

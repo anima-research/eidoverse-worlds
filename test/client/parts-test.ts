@@ -12,7 +12,7 @@
 // Run: bun run test/client/parts-test.ts   (no servers, no GPU)
 
 import { plugin } from 'bun';
-import { stubResolve } from '../harness/stub.ts';
+import { stubResolve, stubModule } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { suite } from "../gate/suite.ts";
 
@@ -38,8 +38,6 @@ if (process.env.__EIDO_TEST_CACHE_OFF !== '1') {
 const CORE = fileURLToPath(new URL('../stubs/core-stub.mjs', import.meta.url));
 const PARTS = fileURLToPath(new URL('../stubs/parts-stub.mjs', import.meta.url));
 const COLLIDERS = fileURLToPath(new URL('../stubs/colliders-stub.mjs', import.meta.url));
-const REMOTES = fileURLToPath(new URL('../stubs/remotes-stub.mjs', import.meta.url));
-const LOOKAT = fileURLToPath(new URL('../stubs/lookat-stub.mjs', import.meta.url));
 plugin({
   name: 'parts-stub',
   setup(build) {
@@ -50,11 +48,10 @@ plugin({
     stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: CORE }));
     stubResolve(build, /^(\.\.?\/)+world\.js$/, () => ({ path: PARTS }));
     stubResolve(build, /^(\.\.?\/)+colliders\.js$/, () => ({ path: COLLIDERS }));
-    // motion.js reads one clock from remotes.js, whose own cone is every remote body (avatar.js, the renderer)
-    stubResolve(build, /^(\.\.?\/)+(player\/)?remotes\.js$/, () => ({ path: REMOTES }));
-    // lookats.js (the look-at rows) reads bus/CONFIG from base.js and identityOf from net.js, nothing else
-    stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: LOOKAT }));
-    stubResolve(build, /^(\.\.?\/)+net\.js$/, () => ({ path: LOOKAT }));
+    // motion.js reads one clock from remotes.js; lookats.js walks remotes and reads bus/CONFIG/identityOf
+    stubModule(build, /^(\.\.?\/)+(?:client\/lib\/)?(player\/)?remotes\.js$/, "export const serverNow = () => Date.now(), remotes = new Map();");
+    stubModule(build, /^(\.\.?\/)+base\.js$/, "export const bus = { on() {}, emit() {} }, CONFIG = { name: 'me' };");
+    stubModule(build, /^(\.\.?\/)+net\.js$/, "export const identityOf = () => null;");
   },
 });
 
@@ -197,7 +194,7 @@ console.log('\n━━ a parented thing keeps its own motion, in its parent\'s fr
 // a remote look-at target is that body's head, not its root + 1.5 m: a seated body is looked down at
 {
   const { tickLookAt } = await import('../../client/lib/realize/lookats.js');
-  const { remotes } = await import('../stubs/remotes-stub.mjs');
+  const { remotes } = await import('../../client/lib/player/remotes.js');
   const root = new THREE.Object3D(); root.position.set(0, 0, -7);
   remotes.set('sitter', { avatar: { root, headWorldPosition: (out: any) => out.set(0, 0.9, -7) } });
   const gazer = new THREE.Object3D(); gazer.position.set(0, 1.2, -5); gazer.updateMatrixWorld(true);

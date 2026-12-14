@@ -84,7 +84,7 @@ const rc6 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run
 const out6 = rc6.stdout.toString() + rc6.stderr.toString();
 ok(/^DEAD\s+\S*g-top-typeerror-test\.ts\s+—\s+TypeError/m.test(out6) && rc6.exitCode === 1, "--import-only: a top-level uncaught TypeError is dead at import and fails the run", { code: rc6.exitCode, out: out6.slice(-400) });
 ok(/^ok\s+\S*h-red-checks-test\.ts/m.test(out6), "--import-only: …while a file that ran a check and then threw a TypeError still loaded", out6.slice(-400));
-// the full run: a bun:test file (test() blocks) runs under `bun test`, as the gate's harness/bun-test.ts runs it; `bun <file>`
+// the full run: a bun:test file (test() blocks) runs under `bun test`, as the gate's harness/bun-runner.ts runs it; `bun <file>`
 // refuses test() outside the runner, so a passing file read red (#333 backlog G4-112)
 const dir7 = path.join(root, "buntest"); fs.mkdirSync(dir7);
 fs.writeFileSync(path.join(dir7, "i-buntest-passes-test.ts"), `import { test, expect } from "bun:test";\ntest("one", () => { expect(1).toBe(1); });\n`);
@@ -148,7 +148,7 @@ ok(/^ok\s+\S*t-check-mid-line-test\.ts/m.test(out10), "--import-only: …and a c
   const got = typeof bunTestCall === "function" ? { other: bunTestCall("D:\\a\\repo", "C:\\Users\\t\\x-test.ts", path.win32), same: bunTestCall("D:\\a\\repo", "D:\\a\\repo\\test\\y-test.ts", path.win32), posix: bunTestCall("/r", "/r/test/z-test.ts", path.posix) } : null;
   ok(!!got && JSON.stringify(got) === JSON.stringify({ other: { cwd: "C:\\Users\\t", arg: "./x-test.ts" }, same: { cwd: "D:\\a\\repo", arg: "./test/y-test.ts" }, posix: { cwd: "/r", arg: "./test/z-test.ts" } }),
     "a bun:test file runs as a ./ path bun reads as a file: from the checkout, or from its own folder when it is on another drive (win32 paths)", got); }
-// --skip-suites: a row's runner file argument (bun-test.ts test/server/screenshots-test.ts) is the gate's too, so
+// --skip-suites: a row's runner file argument (bun-runner.ts test/server/screenshots-test.ts) is the gate's too, so
 // client-tools skips it rather than running its tests a second time (cold review of hep/pkg-test-infra F1)
 const argRows = SUITES.flatMap(([n, f]) => f.split(" ").slice(1).filter((a) => /\.(?:ts|mjs|js)$/.test(a)).map((a) => [n, a] as const));
 ok(argRows.length > 0, "some gate row passes its runner a test file (else this check has no subject)", argRows);

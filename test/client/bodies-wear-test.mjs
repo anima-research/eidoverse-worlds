@@ -8,7 +8,7 @@
 //   mybody.js: restore the unconditional same-path early return in wireAvatarSwitch (red in test/client/wiring-check.ts)
 //   bodies.js: flushBodyPrefs drops the captured name (`setMyBodyPref(p.patch)`)
 import { plugin } from 'bun';
-import { stubResolve } from '../harness/stub.ts';
+import { stubResolve, stubModule } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
@@ -28,11 +28,14 @@ globalThis.localStorage = {
 plugin({
   name: 'bodies-stubs',
   setup(b) {
-    stubResolve(b, /^\.\.?\/(edit\/|player\/)?mybody\.js$/, () => ({ path: here('../stubs/bodies-mybody-stub.mjs') }));
-    stubResolve(b, /^\.\.?\/(edit\/)?catalog\.js$/, () => ({ path: here('../stubs/bodies-inert-stub.mjs') }));
-    stubResolve(b, /^\.\.?\/(edit\/)?net\.js$/, () => ({ path: here('../stubs/bodies-net-stub.mjs') }));
+    stubModule(b, /^\.\.?\/(edit\/|player\/)?mybody\.js$/, `
+      const s = (globalThis.__bodyState ||= { me: null, name: null });
+      export const getMe = () => s.me, getMyAvatarName = () => s.name, myBodyPrefs = () => s.prefs ?? { scale: 1, plateY: 0 };
+      export const setMyBodyPref = (patch, name = s.name) => { s.prefs = { ...myBodyPrefs(), ...patch }; s.writes = (s.writes ?? 0) + 1; (s.writeNames ||= []).push(name); return s.prefs; };`);
+    stubModule(b, /^\.\.?\/(edit\/)?catalog\.js$/, 'export function switchAvatar() {} export function wireAvatarSwitch() {}');
+    stubModule(b, /^\.\.?\/(edit\/)?net\.js$/, "export const net = { avatars: [{ name: 'claude', path: 'a/claude.vrm', height: 1.6 }], joined: false };");
     stubResolve(b, /^\.\.?\/(edit\/)?base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-    stubResolve(b, /^\.\.?\/(edit\/)?fieldpanels\.js$/, () => ({ path: here('../stubs/bodies-inert-stub.mjs') }));
+    stubModule(b, /^\.\.?\/(edit\/)?fieldpanels\.js$/, 'export function mountSchemaPanel() {} export function schemaPanel() {} export function toast() {} export const bus = { on() {}, emit() {} }; export function renderDOM() {}');
   },
 });
 

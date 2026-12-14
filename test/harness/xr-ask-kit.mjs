@@ -4,10 +4,10 @@ import { launchBrowser, ownedWorld, iwerInit, visorShown, enterVR, exitVR } from
 import { until } from '../gate/wait.ts';
 
 // one part's page, in its own world: the helpers below are bound to it
-export async function askKit() {
+export async function askKit({ page: openPage = null } = {}) {
   const world = await ownedWorld({ owner: 'askprobe', env: { TRUST_NAMES: '1' } });   // the page owns staging: it may build, lock and close the door
-  const own = await launchBrowser({ viewport: { width: 320, height: 180 } });   // its own GPU process: one browser's pages share one, and their frames queue
-  const pg = await own.page();
+  const own = openPage ? null : await launchBrowser({ viewport: { width: 320, height: 180 } });   // standalone lab gets its own GPU process; probe shares its browser
+  const pg = await (openPage ?? own.page)();
   await iwerInit(pg, { cloud: 'off' });   // the sky guard: no cloud bake, whose shaders stall a software-rendered loop for minutes
   const errs = [], dialogs = [];
   pg.on('pageerror', (e) => errs.push(String(e)));
@@ -78,5 +78,5 @@ export async function askKit() {
   await pg.goto(`${world.origin}/?world=staging&name=askprobe&key=${world.key}&xr=1&xrres=0.2`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await visorShown(pg);
   await install();
-  return { pg, dialogs, errs, install, S, ENTER, enterDown, enterUp, ESC, escDown, escUp, SP, spDown, spUp, R, settledR, askTitle, asked, inVR, outVR, stored, fresh, startConsent, close: async () => { try { await own.close(); } catch {} try { await world.close(); } catch {} } };
+  return { pg, dialogs, errs, install, S, ENTER, enterDown, enterUp, ESC, escDown, escUp, SP, spDown, spUp, R, settledR, askTitle, asked, inVR, outVR, stored, fresh, startConsent, close: async () => { try { await (own ? own.close() : pg.close()); } catch {} try { await world.close(); } catch {} } };
 }

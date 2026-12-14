@@ -3,7 +3,7 @@
 // (G2-059). A proxy in front of a scratch world holds the door's history request, so the close lands inside the await.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratchSequencer, freePort, ROOT } from "../harness/harness.ts";
+import { scratchSequencer, startDoor } from "../harness/harness.ts";
 import { until, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 
@@ -42,30 +42,26 @@ const proxy = Bun.serve<Link>({ port: 0, hostname: "127.0.0.1",
   },
 });
 
-const port = freePort(h.PORT + 100);
 const SEEN_MS = 300;
-const doorLog = () => { try { return readFileSync(join(h.SCRATCH, "door.log"), "utf8"); } catch { return ""; } };
 const statePath = join(h.SCRATCH, "state.json"), examplePath = join(h.SCRATCH, "tokens.example.json");
 writeFileSync(examplePath, "{}");
 // a cursor for this agent in this world, so the prelude asks the world what was said since it
 writeFileSync(statePath, JSON.stringify({ __seq: { "late-reader@commons": 0 } }));
-const door = h.track(Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  cwd: ROOT,
-  env: { ...process.env, HN_ISSUER_KEY: "", MCPL_PORT: String(port), MCPL_INSTANCE_NONCE: h.NONCE,
+let ws: WebSocket | undefined;
+let started: Awaited<ReturnType<typeof startDoor>> | undefined;
+const doorLog = () => { try { return started ? readFileSync(started.logPath, "utf8") : ""; } catch { return ""; } };
+const seen = (): number | undefined => { try { return JSON.parse(readFileSync(statePath, "utf8"))["late-reader"]; } catch { return undefined; } };
+
+try {
+  started = await startDoor({
+    ...process.env, HN_ISSUER_KEY: "", MCPL_INSTANCE_NONCE: h.NONCE,
     WORLD_URL: `ws://127.0.0.1:${proxy.port}/ws`, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
     MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,
     // the seen-timer at 300 ms, not 60 s: a timer a closed prelude still started writes within the wait below
-    MCPL_SEEN_MS: String(SEEN_MS) },
-  stdout: Bun.file(join(h.SCRATCH, "door.log")), stderr: Bun.file(join(h.SCRATCH, "door.stderr.log")),
-}));
-const seen = (): number | undefined => { try { return JSON.parse(readFileSync(statePath, "utf8"))["late-reader"]; } catch { return undefined; } };
-
-let ws: WebSocket | undefined;
-try {
-  await until("door ready", async () => {
-    if (door.exitCode !== null) throw new Error(`door exited ${door.exitCode}; logs at ${h.SCRATCH}`);
-    try { return (await (await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(1000) })).text()).trim() === `ok ${h.NONCE}`; } catch { return false; }
-  }, { ms: 8000 });
+    MCPL_SEEN_MS: String(SEEN_MS),
+  }, h.SCRATCH, { from: h.PORT + 100, tag: "door" });
+  const port = started.port, door = h.track(started.proc);
+  if (started.dead) throw new Error(`door exited ${door.exitCode}; logs at ${h.SCRATCH}`);
   ws = new WebSocket(`ws://127.0.0.1:${port}/?token=late-token`);
   let inited: boolean | string = false;
   ws.onmessage = (ev) => { for (const line of String(ev.data).split("\n").filter(Boolean)) { const m = JSON.parse(line); if (m.id === 1) inited = m.error ? JSON.stringify(m.error) : true; } };
@@ -87,7 +83,7 @@ try {
   ok(after === atClose, "G2-059 a session closed during the prelude's history read: nothing writes after its finally (the prelude stops)", { atClose, after });
 } catch (error) {
   ok(false, "the sequence ran to its end", String(error));
-  try { console.error(readFileSync(join(h.SCRATCH, "door.stderr.log"), "utf8").slice(-3000)); } catch { /* none */ }
+  if (started) try { console.error(readFileSync(started.errPath, "utf8").slice(-3000)); } catch { /* none */ }
 } finally {
   ws?.close(); proxy.stop(true);
 }

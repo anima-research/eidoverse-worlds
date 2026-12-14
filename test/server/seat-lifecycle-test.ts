@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 /**
  * seat-lifecycle-test — #101's load-bearing integration matrix: a REAL
  * scratch sequencer and a REAL WorldAgent, no injected math anywhere.
@@ -22,14 +23,14 @@
  * (scratch WORLDS_DIR, OPT_DIR and AGENT_TOKENS_PATH in one tmpdir: nothing in the repo is touched)
  */
 
-import { mkdtempSync, existsSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { SeatStore } from "../../server/seats.ts";
 import { HANDLERS } from "../../mcpl/tools.ts";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -40,15 +41,6 @@ const DOOR = "test-door";
 
 const { check, done } = suite("seat-lifecycle");
 const sha = async (path: string) => new Bun.CryptoHasher("sha256").update(await Bun.file(path).arrayBuffer()).digest("hex");
-// ---- the door is OURS or the test is over -----------------------------------
-const PORT = freePort(21000);
-const BASE = `http://127.0.0.1:${PORT}`;
-try { await fetch(`${BASE}/avatars`); throw new Error(`port ${PORT} answered before our child started — refusing to run`); }
-catch (e: any) {
-  const s = `${String(e)} ${e?.code ?? ""} ${e?.message ?? ""}`;
-  if (!/fetch failed|refused|unable to connect|ECONN/i.test(s)) throw e;
-}
-
 // ---- everything this run writes lives in one scratch dir ---------------------
 const SCRATCH = mkdtempSync(join(process.env.PROTOCOL_SCRATCH ?? tmpdir(), "seatlife-"));
 const WORLDS = join(SCRATCH, "worlds"), OPT = join(SCRATCH, "opt"), TOKENS = join(SCRATCH, "tokens.json");
@@ -59,22 +51,15 @@ writeFileSync(TOKENS, JSON.stringify({ [namedToken]: { id: "seatbot" } }));
 const opStore = () => new SeatStore(OPT, LIB, {}, { patchDir: PATCH });   // the operator's hand on the server's store
 // the world exists before anyone joins (joining never founds one), founded by seatbot's enrolment: it builds the crate as the owner
 foundWorlds(WORLDS, ["seatlab"], "agent:token:seatbot");
-const CHILD_LOG = join(SCRATCH, "server-output.txt");
-// process.execPath, not "bun": the PATH "bun" is an npm .cmd shim on Windows
-// whose pid dies immediately, orphaning the real sequencer on this port where
-// it poisons the next run.
-const server = Bun.spawn([process.execPath, "run", "server/server.ts"], {
-  cwd: ROOT,
-  env: { ...process.env, WORLDS_DIR: WORLDS, JOIN_TOKEN: DOOR, PORT: String(PORT), EIDOVERSE_DIR: LIB, ...scratchState(OPT), PATCH_DIR: PATCH, AGENT_TOKENS_PATH: TOKENS, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" },
-  stdout: "pipe", stderr: "pipe",
-});
-// preserve the child's own words — a startup crash must be readable, not mute
-for (const [stream, tag] of [[server.stdout, "out"], [server.stderr, "err"]] as const) {
-  (async () => { for await (const chunk of stream) appendFileSync(CHILD_LOG, `[${tag}] ` + Buffer.from(chunk).toString()); })().catch(() => {});
-}
+const srv = await startServer(
+  { ...process.env, WORLDS_DIR: WORLDS, JOIN_TOKEN: DOOR, EIDOVERSE_DIR: LIB, ...scratchState(OPT), PATCH_DIR: PATCH, AGENT_TOKENS_PATH: TOKENS, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" },
+  SCRATCH, { from: 21000, probe: "/avatars", ms: 30_000, cwd: ROOT, tag: "server" },
+);
+const PORT = srv.port, BASE = `http://127.0.0.1:${PORT}`, server = srv.proc, CHILD_LOG = srv.logPath, CHILD_ERR = srv.errPath;
 const bail = (why: string): never => {
   console.error(`\nFATAL: ${why}\n--- child output ---`);
-  try { console.error(Bun.file(CHILD_LOG).size ? require("node:fs").readFileSync(CHILD_LOG, "utf8").slice(-3000) : "(none)"); } catch { /* none */ }
+  const out = [CHILD_LOG, CHILD_ERR].map((f) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }).join("\n").trim();
+  console.error(out ? out.slice(-3000) : "(none)");
   server.kill(); rmSync(SCRATCH, { recursive: true, force: true });
   process.exit(2);
 };
@@ -85,7 +70,7 @@ let watcher: WebSocket | null = null;
 const watcherEvents: any[] = [];
 
 try {
-  if (!await tryUntil("the scratch server answers /avatars", async () => (await fetch(`${BASE}/avatars`)).ok, { ms: 30_000 })) bail("scratch server never came up");
+  if (srv.dead) bail("scratch server never came up");
 
   console.log("serve-time verdicts");
   {
@@ -107,7 +92,7 @@ try {
   });
   watcher.onmessage = (ev) => { try { const m = JSON.parse(String(ev.data)); if (m.type === "avatar-profile-updated") watcherEvents.push(m); } catch { /* not ours */ } };
   // the world dir is founded before the child starts, so only the child's own words prove the door is ours
-  const owned = await tryUntil("our child says it serves this port", () => existsSync(CHILD_LOG) && new RegExp(`sequencer on http://\\S+:${PORT}\\b`).test(require("node:fs").readFileSync(CHILD_LOG, "utf8")), { ms: 6000 });
+  const owned = await tryUntil("our child says it serves this port", () => existsSync(CHILD_LOG) && new RegExp(`sequencer on http://\\S+:${PORT}\\b`).test(readFileSync(CHILD_LOG, "utf8")), { ms: 6000 });
   if (!owned || server.exitCode !== null) bail(`our child did not say it serves :${PORT} (or exited) — the listener there is not ours`);
   check("door ownership: our child logged it serves this port, and is still running", true);
 
@@ -315,8 +300,7 @@ try {
   try { ag?.close(); } catch { /* teardown */ }
   try { probeAg?.close(); } catch { /* teardown */ }
   try { watcher?.close(); } catch { /* teardown */ }
-  server.kill();
-  await server.exited;
+  await srv.close();
   rmSync(SCRATCH, { recursive: true, force: true });
 }
 

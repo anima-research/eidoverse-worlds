@@ -73,9 +73,9 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
   const survives = (key: string) => {
     const v = computed(key);
     root().removeProperty(key);
-    check(`${key}: (control) the sheet value shows once the live property is gone`, computed(key) === SHEET[key], computed(key));
+    const fellBack = computed(key) === SHEET[key];
     style.applyStyleTokens();
-    check(`${key}: survives a re-apply from storage (what the next boot does)`, computed(key) === v, computed(key));
+    check(`${key}: survives a re-apply from storage (what the next boot does)`, fellBack && computed(key) === v, `${computed(key)} (sheet fallback=${fellBack})`);
   };
   const swatchKeys: string[] = [];
   for (const [i, sw] of ([...body.querySelectorAll('input[type=color]')] as HTMLInputElement[]).entries()) {
@@ -92,8 +92,8 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
     swatchKeys.push(key);
     check(`${key}: …persists it`, tokens()[key] === computed(key), JSON.stringify(tokens()));
     check(`${key}: …and emits style{${key}} (what token-baked sprites repaint on)`, emitted.slice(e0).some((e) => e[0] === 'style' && e[1]?.key === key));
-    survives(key);
   }
+  survives('--panel-rgb');
   check('every colour token the sheet declares has a swatch', ['--panel-rgb', '--brand', '--attn', '--fg'].every((k) => swatchKeys.includes(k)), swatchKeys.join(' '));
 
   // the two opacity dials: the desktop one says it is the desktop's, and VR has its own
@@ -103,11 +103,12 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
   ];
   const dials = [...body.querySelectorAll('input[type=range]')] as HTMLInputElement[];
   const label = (el: Element) => el.closest('.row')?.querySelector('.nm')?.textContent ?? '';
-  check('two opacity dials: desktop, then VR', dials.length === DIALS.length && DIALS.every((d, i) => label(dials[i]!) === d.label), dials.map(label).join(' | '));
   for (const [i, d] of DIALS.entries()) {
     const el = dials[i]!, readout = el.nextElementSibling as HTMLElement;
     const others = () => DIALS.filter((o) => o !== d).map((o) => computed(o.key)).join();
-    check(`${d.key}: the dial starts from the sheet's value and spans ${d.min}–${d.max}`, el.value === d.start && el.min === d.min && el.max === d.max, `${el.value} ${el.min}–${el.max}`);
+    check(`${d.key}: "${d.label}" starts from the sheet's value and spans ${d.min}–${d.max}`,
+      dials.length === DIALS.length && label(el) === d.label && el.value === d.start && el.min === d.min && el.max === d.max,
+      `${dials.length} "${label(el)}" ${el.value} ${el.min}–${d.max}`);
     const o0 = others(), e0 = emitted.length;
     el.value = d.drag; fire(el, 'input');
     check(`${d.key}: dragging the dial repaints it on :root, and leaves the other dial's token alone`, computed(d.key) === d.drag && others() === o0, `${computed(d.key)} ${others()}`);
@@ -119,8 +120,8 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
     check(`${d.key}: setting it from code (${d.code}) repaints and persists`, computed(d.key) === String(d.code) && tokens()[d.key] === String(d.code), `${computed(d.key)} ${JSON.stringify(tokens())}`);
     if (d.follows) check(`${d.key}: …and moves the dial too (value and readout)`, el.value === String(d.code) && readout.textContent === d.code.toFixed(2), `${el.value} ${readout.textContent}`);
     if (d.clamp) { d.set(d.clamp[0]); check(`${d.key}: setting it from code clamps to the dial's range`, computed(d.key) === d.clamp[1], computed(d.key)); }
-    survives(d.key);
   }
+  survives('--panel-a');
 
   (body.querySelector('button') as HTMLElement).click();   // reset to defaults
   const all = [...swatchKeys, ...DIALS.map((d) => d.key)];

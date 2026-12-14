@@ -56,7 +56,7 @@ const ROWS: Row[] = [
     forbidden: [/['"]KeyN['"]|key === ['"][nN]['"]/], raw: true },
   { name: "no controller button reveals names (xr.js never calls setReveal)", owner: [], scope: ["client/lib/xr/xr.js"], forbidden: [/setReveal\(/] },
   { name: "a retired command's line is said before dispatch", owner: [], scope: [], forbidden: [], requires: [["client/lib/ui/chat.js", /row\?\.retired\)\s*\{\s*logChat\('\*',\s*row\.retired\)/]] },
-  // a sky's ts, a role's until, an access list's end are the authority's stamps (test/client/server-clock-readers-test.ts runs inspect.js's)
+  // a sky's ts, a role's until, an access list's end are the authority's stamps (test/shared/clock-pure-test.ts runs inspect.js's)
   { name: "a server stamp is read on serverNow, never this machine's Date.now()", owner: ["client/lib/serverclock.js"],
     scope: ["client/lib/sky/sky.js", "client/lib/edit/skypanel.js", "client/lib/render/materials.js", "client/lib/ui/rolespanels.js", "client/lib/edit/panels.js", "client/lib/edit/inspect.js", "client/lib/ui/profile.js"],
     // agoWords/touchWords default `now` to Date.now(), so a call without one is the same read (bot #333 20, 26)

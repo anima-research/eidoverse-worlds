@@ -1,69 +1,56 @@
-// owned-world: a world server this run owns, proved by the nonce it echoes on /version. No browser: a suite that only needs
+// owned-world: a world server this run owns, proved by the nonce it echoes on /health. No browser: a suite that only needs
 // a server imports this, and test/harness/probe-harness.mjs re-exports it for the probes.
-import { freePort, scratchState, ownChild } from './harness.ts';
+import { ownedChild, serverHealthy, scratchState, foundWorlds } from './harness.ts';
 import { tryUntil } from '../gate/wait.ts';
-import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir, constants as osConstants } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 
 /** Spawn a world server this run OWNS, prove it's ours, return origin + teardown. `live: "http://host:port"` probes a
- *  deployment instead (identity unchecked). */
-const LIVE_CHILDREN = new Set(), scratchOf = new Map();
-let signalsArmed = false;
-function armSignals() {
-  if (signalsArmed) return; signalsArmed = true;
-  const onSignal = (sig) => {
-    for (const c of LIVE_CHILDREN) { try { c.kill('SIGKILL'); } catch { /* gone */ } try { rmSync(scratchOf.get(c), { recursive: true, force: true }); } catch {} }
-    process.exit(128 + (osConstants.signals[sig] ?? 15));   // the shell's code for that signal: 130, 143, 129
-  };
-  // SIGHUP: a closed terminal (or console window on Windows) ends the probe as Ctrl-C does
-  process.once('SIGINT', onSignal); process.once('SIGTERM', onSignal); process.once('SIGHUP', onSignal);
-  // an UNCAUGHT throw skips the signal handlers: the same sweep here, so every probe is covered with or without try/finally
-  const onThrow = (err) => {
-    for (const c of LIVE_CHILDREN) { try { c.kill('SIGKILL'); } catch { /* gone */ } try { rmSync(scratchOf.get(c), { recursive: true, force: true }); } catch {} }
-    console.error(err?.stack ?? String(err));
-    process.exit(1);
-  };
-  process.once('uncaughtException', onThrow); process.once('unhandledRejection', onThrow);
+ *  deployment instead (identity unchecked). Child reaping on exit and SIGINT/SIGTERM/SIGHUP lives in harness.ts ownChild. */
+const LIVE_SCRATCHES = new Set();
+let scratchExitArmed = false;
+function armScratchCleanup() {
+  if (scratchExitArmed) return; scratchExitArmed = true;
+  process.on('exit', () => {
+    for (const d of LIVE_SCRATCHES) try { rmSync(d, { recursive: true, force: true }); } catch {}
+  });
 }
 
 // `worlds`: founded in the scratch WORLDS_DIR before boot. The server never founds on join (a name with no world is
 // refused), so a page reaching ?world=<name> needs it founded; staging and commons always are. `owner` founds them.
 export async function ownedWorld({ live = null, key = process.env.JOIN_KEY || 'dev', env: extraEnv = {}, worlds = [], owner = 'owner' } = {}) {
   if (live) return { origin: live, key, owned: false, close: async () => {} };
-  const PORT = freePort(8981);   // the nonce echo is what rejects another run's server
   const scratch = mkdtempSync(join(tmpdir(), 'probe-'));
-  const NONCE = randomUUID();
-  // process.execPath only works under bun (node can't run TS): an absolute bun serves both; BUN_PATH overrides
-  const BUN = process.execPath.includes('bun') ? process.execPath
-    : (process.env.BUN_PATH || 'bun');
-  for (const name of new Set(['staging', 'commons', ...worlds])) {
-    const r = spawnSync(BUN, ['tools/world.ts', 'found', name, '--owner', owner], { env: { ...process.env, ...scratchState(extraEnv.OPT_DIR), WORLDS_DIR: scratch, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }, encoding: 'utf8' });   // tools/world.ts loads config.ts, which makes OPT_DIR
-    if (r.status !== 0) { try { rmSync(scratch, { recursive: true, force: true }); } catch {} throw new Error(`ownedWorld: founding "${name}" failed: ${r.stdout}${r.stderr}`); }
+  LIVE_SCRATCHES.add(scratch);
+  armScratchCleanup();
+  let child;
+  try {
+    foundWorlds(scratch, [...new Set(['staging', 'commons', ...worlds])], owner, extraEnv.OPT_DIR);
+    child = await ownedChild({
+      entry: 'server/server.ts',
+      from: 8981,
+      startMs: 25_000,
+      name: 'owned world',
+      // SKIP_OPT_SWEEP by default: a probe server needs no variants, and the sweeps cost its boot. A probe that wants them
+      // passes it in env. Its store and relay incarnation are scratch too (scratchState), never the checkout's assets/opt
+      env: (port, nonce) => ({
+        ...process.env, SKIP_OPT_SWEEP: '1', JOIN_TOKEN: key, ...extraEnv, ...scratchState(extraEnv.OPT_DIR),
+        PORT: String(port), WORLDS_DIR: scratch, BENCH_NONCE: nonce,
+      }),
+      healthy: (port, nonce) => serverHealthy(port, nonce, { timeoutMs: 1000 }),
+    });
+  } catch (e) {
+    LIVE_SCRATCHES.delete(scratch);
+    try { rmSync(scratch, { recursive: true, force: true }); } catch {}
+    throw new Error(`owned world never came up as OURS (${e instanceof Error ? e.message : String(e)})`);
   }
-  const srv = ownChild(spawn(BUN, ['server/server.ts'], {
-    // SKIP_OPT_SWEEP by default: a probe server needs no variants, and the sweeps cost its boot. A probe that wants them
-    // passes it in env. Its store and relay incarnation are scratch too (scratchState), never the checkout's assets/opt
-    env: { ...process.env, SKIP_OPT_SWEEP: '1', PORT: String(PORT), JOIN_TOKEN: key, WORLDS_DIR: scratch,
-           EIDO_BOOT_NONCE: NONCE, ...extraEnv, ...scratchState(extraEnv.OPT_DIR) },
-    stdio: ['ignore', 'ignore', 'ignore'],
-  }));
-  const origin = `http://127.0.0.1:${PORT}`;
-  // identity is the nonce echo ONLY (/version echoes EIDO_BOOT_NONCE): a responder without it fails at once. Every live
-  // child dies with us on SIGINT, SIGTERM or an uncaught throw, even mid-poll (one handler over a module-level set).
-  LIVE_CHILDREN.add(srv); scratchOf.set(srv, scratch); armSignals();
-  const verdict = await proveOwned(origin, NONCE, { alive: () => (srv.exitCode === null ? true : `exited ${srv.exitCode}`) });
-  const ours = verdict.ours, reason = verdict.reason;
+  const origin = `http://127.0.0.1:${child.port}`;
   const close = async () => {
-    LIVE_CHILDREN.delete(srv); scratchOf.delete(srv);
-    try { srv.kill('SIGTERM'); } catch { /* gone */ }
-    await new Promise((r) => { const t = setTimeout(() => { try { srv.kill('SIGKILL'); } catch {} r(); }, 3000);
-      srv.once('exit', () => { clearTimeout(t); r(); }); });
+    LIVE_SCRATCHES.delete(scratch);
+    await child.close();
     try { rmSync(scratch, { recursive: true, force: true }); } catch { /* best effort */ }
   };
-  if (!ours) { await close(); throw new Error(`owned world never came up as OURS (${reason})`); }
   return { origin, key, owned: true, close };
 }
 

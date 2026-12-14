@@ -690,11 +690,10 @@ console.log("DOCK — Tab OPENS the people pane, never closes it (ui.js togglePe
   ui.togglePeopleHere();
   check("chat hidden + pane closed: Tab shows chat AND opens the pane", f.visible && !cols().classList.contains("side-closed"), `${cols().className} clicks=${clicks}`);
 
-  // the decoy must never have been touched: Tab addresses the CHAT frame's pane
-  check("Tab never reaches a mod panel carrying the same public classes — outside the body OR nested inside it", decoyClicks === 0
+  // the decoy must never have been touched: Tab addresses the CHAT frame's pane (not outer, prepended, sibling, or nested-in-cols mod decoys)
+  check("Tab never reaches a mod panel carrying the same public classes — outside, prepended, sibling, or nested inside real cols", decoyClicks === 0
     && outer.querySelector(".chat-cols")!.classList.contains("side-closed")
     && inner.querySelector(".chat-cols")!.classList.contains("side-closed"), `decoyClicks=${decoyClicks}`);
-  check("...including a mod toggler nested INSIDE the real cols (chat.js nests it there)", decoyClicks === 0, `decoyClicks=${decoyClicks}`);
 
   outer.remove(); }
 

@@ -1,3 +1,4 @@
+// test/server/custody-save-test.ts — server/custody.ts atomic key persistence & fail-closed save semantics.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/custody-save-test.ts
 import fs from "node:fs";
 import os from "node:os";
@@ -5,7 +6,9 @@ import path from "node:path";
 import { custodyAt } from "../../server/custody.ts";
 import { suite } from "../gate/suite.ts";
 
-const { check, done } = suite("custody-save-test");
+const S = suite("custody-save");
+const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
+
 const attempt = (f: () => string | null) => { try { return { key: f() }; } catch (e) { return { threw: (e as Error).message }; } };
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "custody-save-"));
 try {
@@ -45,4 +48,5 @@ try {
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }
-done();
+
+S.done();
