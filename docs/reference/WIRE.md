@@ -131,8 +131,8 @@ Every message belongs to exactly one plane:
   wrapped `{v}` or `{redacted: true}`, as in the digest); `physics` is the
   sim layer's snapshot (what flies, from which launch); `chat` is always
   `recentChat: []`, since speech is arrival-only, and `chatTotal` the master
-  log's line count for an admin, else 0. `briefing` is `{motd, docs: [{title,
-  url, version}]}`: each `url` is absolute at the server's public origin when
+  log's line count for an admin, else 0. `briefing` is `{motd, consent, docs: [{title,
+  url, version}]}` (`consent`: the one-sentence join line on body consent): each `url` is absolute at the server's public origin when
   `HN_NATIVE_ORIGIN` is set to an http(s) one, and otherwise relative to the
   world server's HTTP base (resolve it against that base with a trailing `/`), and
   `version` is `sha256:` and the hex digest of the bytes `GET /agents.md`
@@ -187,7 +187,8 @@ Every message belongs to exactly one plane:
   clients can scope a sender's utterance counter by it. It grants nothing.
   `surface-transition` — `{id, surface, gen, retired}`: aux-leg
   join/takeover visibility (sfu-* re-keying, TTS hold capability).
-- `error` — `{error}`: every refusal, human-readable. `mod` — `{text}`:
+- `error` — `{error, refused?}`: every refusal, human-readable; `refused`
+  (`{code, reason, fix?, class?}`), where present, is the same cause for a program. `mod` — `{text}`:
   moderation query/act summaries.
 - `history`, `debug` — request answers (echo `reqId`).
 - `anim`, `puppet`,

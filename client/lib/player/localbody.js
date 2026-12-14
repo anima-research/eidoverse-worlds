@@ -24,7 +24,8 @@ import { initBodyDrag, beingDragged, revokeDragged } from '../ragdoll/bodydrag.j
 import { toast, flashHint, setAmbientHint, html } from '../ui/ui.js';
 import { pushable, bodyTable, onConsentChange, noteHeld, forget, landed, useWorld, takeNotice } from './consent.js';
 import { makeConsentSync } from './consentsync.js';
-import { bodyActAsPuppet, refusedNotice } from './bodyact.js';
+import { bodyActAsPuppet, reachRefusedWords } from './bodyact.js';
+import { CHORD } from '../ui/commandbar.js';
 import { clearMyReach } from './reachnet.js';
 import { getMe, myBodyPrefs } from './mybody.js';
 import { floorUnderLyingBody, standingYWithoutAvatar } from '../getup.js';
@@ -415,6 +416,8 @@ function applyShove(lean, by) {
   if (by) flashHint(`${by} knocked you over`);
 }
 
+/** my reach was refused at the relay: say so (the rule, with my key) and let go of that limb, as an agent's door does */
+function reachRefused(m, nameOf) { toast(reachRefusedWords(m, nameOf, CHORD), 'info', 8000); clearMyReach(typeof m.limb === 'string' ? m.limb : null); }
 export function initLocalBody({ logChat: logChatFn }) {
   logChat = logChatFn;
 
@@ -429,7 +432,7 @@ export function initLocalBody({ logChat: logChatFn }) {
     if (u && vacatedFromMine(u, avatarMounts.get(CONFIG.name)) && dismountMe('script', vacatedAt(u))) toast(`${typeof u.by === 'string' ? u.by : 'someone'} moved what you were occupying, so you stood up`, 'info', 5000);
     const nameOf = (a) => (typeof a === 'string' ? ([...identities].find(([, id]) => id === a)?.[0] ?? a) : null);
     for (const m of Array.isArray(msg?.messages) ? msg.messages : []) {
-      const said = refusedNotice(m, nameOf); if (said) { toast(said, 'info', 6000); continue; }
+      if (m?.type === 'reach-refused') { reachRefused(m, (a) => [...identities].find(([, id]) => id === a)?.[0] ?? null); continue; }   // never a raw id
       const p = bodyActAsPuppet(m); if (!p) continue;
       applyPuppet({ by: nameOf(m.from) ?? 'someone', ...p });
     }

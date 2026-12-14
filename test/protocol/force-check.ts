@@ -29,13 +29,20 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a blast needs no kick's reach", "protocol/authority/bodyverbs.js", "else if (!blast && (dh > KICK.reach", "else if ((dh > KICK.reach", ["F5"]],
   ["linear falloff", "blast.js", "mag: power * (1 - d / radius)", "mag: power", ["F5"]],
   ["the bounds", "blast.js", "Math.min(b.max, Math.max(b.min, n))", "n", ["F4"]],
-  ["the target is told once a minute per asker", "protocol/authority/bodyconsent.js", "if (n[key] > now - C.TRIED_NOTE_MS) return false;", "if (false) return false;", ["F10"]],
+  ["one person refused ten times is enough", "protocol/authority/bodyconsent.js", "|| one >= 10)", "|| false)", ["F10"]],
+  ["a streamed reach counts too", "protocol/authority/bodyconsent.js", "if (noted) { noteRefusal(w, from, to, cls, now); logTry(", "if (noted) { logTry(", ["F10"]],
+  ["…and the relay's own refusals", "protocol/authority/bodyconsent.js", "  noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", "  logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", ["F10"]],
+  ["a cooled actor is told what anyone is", "protocol/authority/bodyconsent.js", "return { ok: false, ...answer(to, cls) }; }", "return { ok: false, ...(P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { code: \"cool-down\", class: cls, reason: `${from} is on a cool-down` } : answer(to, cls)) }; }", ["F10", "F14"]],
+  ["guests count as one", "protocol/authority/bodyconsent.js", "(w.kindOf?.(from) === \"anon\" ? \"guests\" : from)", "(from)", ["F18"]],
+  ["…and as one row", "protocol/authority/bodyconsent.js", "const P = w.presence, who = coolKey(w, from), L =", "const P = w.presence, who = from, L =", ["F18"]],
+  ["an aged-out row starts over", "protocol/authority/bodyconsent.js", "const r = old && now - old.last < TRIED_AGE_MS ? old :", "const r = old ? old :", ["F19"]],
+  ["the read leaves out aged rows", "protocol/authority/bodyconsent.js", ".filter((r) => now - r.last < TRIED_AGE_MS).map(", ".map(", ["F19"]],
   ["a blast counts toward the cool-down once", "protocol/authority/bodyconsent.js", "if (!extra.uncounted) noteRefusal(w, from, to, cls, now);", "noteRefusal(w, from, to, cls, now);", ["F11"]],
   ["…and does count", "protocol/authority/bodyconsent.js", "if (tos.length) noteRefusal(w, from, tos, cls, w.now());", "if (false) noteRefusal(w, from, tos, cls, w.now());", ["F12"]],
   ["a blast within the caster's body reach only", "protocol/authority/bodyverbs.js", "    let act = null; const actOnce = () => (act ??= w.append(actOf(w, actor, \"force\"", "    { const me = w.presence.bodies[actor]; if (me && Math.hypot(...me.at.map((v, i) => v - a.at[i])) > 2.5) refuse(\"out-of-reach\", \"too far\", \"walk closer\"); }\n    let act = null; const actOnce = () => (act ??= w.append(actOf(w, actor, \"force\"", ["F13"]],
   ["range before consent", "protocol/authority/bodyverbs.js", "const out = farFrom(w, actor, from, who); if (out)", "const out = farFrom(w, actor, from, who); if (false)", ["F16"]],
   ["a bodiless caster is told to place a body", "protocol/authority/bodyverbs.js", "${from ? \"out of this world's range\" : \"you have no body here to measure this world's range\"}", "out of this world's range", ["F17"]],
-  ["an allow list passes a cool-down", "protocol/authority/bodyconsent.js", "(!d.listed && P.throttle?.[`${from}:${cls}`] > now", "(P.throttle?.[`${from}:${cls}`] > now", ["F14"]],
+  ["a cool-down never decides", "protocol/authority/bodyconsent.js", "  const d = decideAs(P, from, extra.sponsor, to, cls);\n", "  const d0 = decideAs(P, from, extra.sponsor, to, cls), d = !d0.listed && P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { mode: \"deny\" } : d0;\n", ["F14"]],
   ["a guest's tables go when they leave", "protocol/authority/bodyverbs.js", "if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);", "", ["F15"]],
   ["CONTROL (no-op: must stay green)", "blast.js", "export function falloff(at, p, radius, power) {", "export function  falloff(at, p, radius, power) {", []],
 ];
@@ -125,7 +132,7 @@ const cases: Case[] = [
       const r = s.call("bob", "force", { at: [-1, 0, 0] });
       return { g: show(g), r: show(r), punted: (r.punted ?? []).map((x: any) => x.id), skipped: r.skipped ?? [] }; },
     good: (o) => o.g === "ok" && o.r === "ok" && o.punted.join() === "crate" && o.skipped.some((x: any) => x.id === "lk" && x.code === "locked") && o.skipped.some((x: any) => x.id === "ball" && x.code === "held") },
-  { id: "F7", what: "bodies: vic (move gate on, the default) is shoved away from the blast; ida (move off) is not shoved (she is told who tried, and it is counted); a body past the rim hears nothing", run(s) { cast(s, { physics: false });
+  { id: "F7", what: "bodies: vic (move gate on, the default) is shoved away from the blast; ida (move off) is not shoved (nobody tells her; it is counted); a body past the rim hears nothing", run(s) { cast(s, { physics: false });
       s.call("vic", "move", { to: [1, 0, 0] }); s.call("ida", "move", { to: [-1, 0, 0.5] }); const c = s.call("ida", "consent", { move: false });
       s.call("bob", "move", { to: [0, 0, 6] });
       const r = s.call("bob", "force", { at: [0, 0, 0], radius: 4, power: 3 });
@@ -141,13 +148,13 @@ const cases: Case[] = [
       s.call("vic", "move", { to: [1, 0, 0] }); const n0 = s.entries().length; s.call("bob", "force", { at: [0, 0, 0] });
       const added = s.entries().slice(n0); return { n: added.length, at: added[0]?.body?.args?.at, refused: added[0]?.body?.refused, text: JSON.stringify(added) }; },
     good: (o) => o.n === 1 && !o.refused && JSON.stringify(o.at) === "[0,0,0]" && !/vic/.test(o.text) && /"force"/.test(o.text) },
-  { id: "F10", what: "a refused body hears body-refused {from, class shove, gate move} once per asker per TRIED_NOTE_MS, however many blasts land meanwhile", run(s) { cast(s, { physics: false });
-      s.call("ida", "move", { to: [1, 0, 0] }); s.call("ida", "consent", { move: false }); s.call("bob", "move", { to: [0, 0, 6] });
-      for (let k = 0; k < 3; k++) s.call("bob", "force", { at: [0, 0, 0] }, 1000);
-      const tried = () => (s.call("ida", "inbox").messages ?? []).filter((m: any) => m.type === "body-refused" && m.from === "bob");
-      const first = tried(); s.call("bob", "force", { at: [0, 0, 0] }, 61000); const later = tried();
-      return { first: first.map((m: any) => `${m.class}/${m.gate}`), later: later.length }; },
-    good: (o) => o.first.join() === "shove/move" && o.later === 1 },
+  { id: "F10", what: "one person refused ten times in 10 min is flagged to moderators (one target is enough), by the body verb, a streamed reach or the relay's shove; nine aren't; the tenth is told what anyone is", run(s) { cast(s, { physics: false });
+      s.call("ida", "move", { to: [1, 0, 0] }); s.call("ida", "consent", { move: false }); s.call("bob", "move", { to: [0.5, 0, 0] });
+      const shove = () => s.call("bob", "body", { to: "ida", kind: "shove" }, 25000), reach = () => { clock.advance(25000); return D.reachAdmits(s.w(), "olive", "vic", "touch"); };
+      const relay = () => D.noteRefused(s.w(), "cy", "ida", "shove");   // server/messages.ts bodyRefusal: a puppet knock-over
+      for (let k = 0; k < 9; k++) { shove(); reach(); relay(); } const nine = cooled(s); const r = shove(), h = reach(); relay();
+      return { nine, ten: cooled(s), r: show(r), h: h.code }; },
+    good: (o) => o.nine === 0 && o.ten === 3 && /^refused consent: ida isn't taking shove right now/.test(o.r) && o.h === "consent" },
   { id: "F11", what: "two blasts into three opted-out bodies count toward the moderator cool-down twice, not six times: no cool-down, the third still reaches the gates", run(s) { const t = optedOut(s);
       for (let k = 0; k < 2; k++) s.call("bob", "force", { at: [0, 0, 0] }, 1000);
       const r = s.call("bob", "force", { at: [0, 0, 0] }, 1000);
@@ -174,18 +181,32 @@ const cases: Case[] = [
       const me = !!s.w().presence.bodies.bob; const r = s.call("bob", "force", { at: [-1, 0, 1], radius: 1 });
       return { me, r: show(r), bodies: r.bodies, notes: JSON.stringify(r.notes ?? []), vic: shovesIn(s, "vic").length }; },
     good: (o) => !o.me && o.r === "ok" && JSON.stringify(o.bodies) === '{"shoved":0,"refused":1}' && /no body here/.test(o.notes) && /move/.test(o.notes) && o.vic === 0 },
-  { id: "F14", what: "allow = yes regardless, a cool-down too (review full-260 L15): a body that always allows bob takes his shove while he's cooled; others still see the cool-down", run(s) { const t = optedOut(s);
+  { id: "F14", what: "a flag changes nothing for the actor (R 12-13): flagged, bob still shoves eve (move on); fay (move off) refuses him in the very words she refuses anyone", run(s) { const t = optedOut(s);
       for (let k = 0; k < 5; k++) s.call("bob", "force", { at: [0, 0, 0] }, 1000);
-      s.call("dee", "move", { to: [0, 0, 6.5] }); const al = s.call("dee", "consent", { allow: "bob" }); s.call("eve", "move", { to: [0.5, 0, 6] });
-      const yes = s.call("bob", "body", { to: "dee", kind: "shove" }), no = s.call("bob", "body", { to: "eve", kind: "shove" });
-      return { ...t, cooled: cooled(s), al: show(al), yes: show(yes), no: show(no) }; },
-    good: (o) => o.ok && o.cooled === 1 && o.al === "ok" && o.yes === "ok" && /^refused cool-down/.test(o.no) },
+      s.call("eve", "move", { to: [0.5, 0, 6] }); s.call("fay", "move", { to: [-0.5, 0, 6] }); const off = s.call("fay", "consent", { move: false });
+      const yes = s.call("bob", "body", { to: "eve", kind: "shove" }), no = s.call("bob", "body", { to: "fay", kind: "shove" });
+      s.call("gus", "move", { to: [-0.5, 0, 5.5] }); const plain = s.call("gus", "body", { to: "fay", kind: "shove" });
+      return { ...t, cooled: cooled(s), off: show(off), yes: show(yes), no: JSON.stringify(no.refused), plain: JSON.stringify(plain.refused) }; },
+    good: (o) => o.ok && o.cooled === 1 && o.off === "ok" && o.yes === "ok" && /"code":"consent"/.test(o.no) && o.no === o.plain },
   { id: "F15", what: "a guest who leaves takes their consent table and every list entry naming them (review full-260 L8: an anon id never returns); an account's stays", run(s) { cast(s, { physics: false });
       for (const who of ["guest1", "ann", "vic"]) s.call(who, "move", { to: [0, 0, 0] });
       s.call("guest1", "consent", { move: false }); s.call("ann", "consent", { move: false }); s.call("vic", "consent", { block: "guest1" }); s.call("vic", "consent", { allow: "ann" });
       s.call("guest1", "leave"); s.call("ann", "leave"); const P = s.w().presence;
       return { g: !!P.consent?.guest1, ann: P.consent?.ann?.move, vicBlock: Object.keys(P.consent?.vic?.block ?? {}), vicAllow: Object.keys(P.consent?.vic?.allow ?? {}) }; },
     good: (o) => !o.g && o.ann === false && o.vicBlock.length === 0 && o.vicAllow.join() === "ann" },
+  { id: "F18", what: "guests count as one toward the cool-down and in the target's record: a guest who reconnects (a new id) doesn't start afresh, nor push others' rows out", run(s) { cast(s, { physics: false });
+      s.call("ida", "move", { to: [1, 0, 0] }); s.call("ida", "consent", { move: false });
+      for (const g of ["guest1", "guest2"]) { s.call(g, "move", { to: [0.5, 0, 0] }); for (let k = 0; k < 5; k++) s.call(g, "body", { to: "ida", kind: "shove" }, 50000); s.call(g, "leave"); }
+      return { cooled: cooled(s), rows: (s.call("ida", "consent", {}).attempts ?? []).map((r: any) => `${r.from}/${r.cls}/${r.n}`) }; },
+    good: (o) => o.cooled === 1 && o.rows.join() === "guests/shove/10" },
+  { id: "F19", what: "the record of tries is a day long: 30 tries, 3 quiet days (the read is empty), then one try reads n=1 from now, not n=31 from three days ago", run(s) { cast(s, { physics: false });
+      s.call("ida", "move", { to: [1, 0, 0] }); s.call("ida", "consent", { move: false }); s.call("bob", "move", { to: [0.5, 0, 0] });
+      for (let k = 0; k < 30; k++) s.call("bob", "body", { to: "ida", kind: "shove" }, 1000);
+      const rows = () => (s.call("ida", "consent", {}).attempts ?? []).filter((r: any) => r.from === "bob");
+      const before = rows().map((r: any) => r.n); clock.advance(3 * 86400000); const quiet = rows().length;
+      s.call("bob", "body", { to: "ida", kind: "shove" }); const after = rows();
+      return { before, quiet, n: after.map((r: any) => r.n), fresh: after[0] ? after[0].first === after[0].last : false }; },
+    good: (o) => o.before.join() === "30" && o.quiet === 0 && o.n.join() === "1" && o.fresh },
 ];
 function optedOut(s: any) { cast(s, { physics: false });
   const ok = ["vic", "ida", "cy"].map((who, k) => { s.call(who, "move", { to: [Math.cos(k * 2), 0, Math.sin(k * 2)] }); return s.call(who, "consent", { move: false }).ok; }).every(Boolean);

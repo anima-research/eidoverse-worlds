@@ -623,9 +623,10 @@ copy that was updated and is published again keeps its parts' keys.
   waist and the hips. Otherwise the limb is stripped from the packet and
   from the pose kept for late joiners, and the reacher is told only that
   it was refused, in one sentence whatever the cause (`<them> isn't taking
-  <class> right now`: a closed touch gate and a block read the same). The
-  cause goes only to the target's own attempt ring, which
-  `consent {}` shows them as `attempts` (server/reachgate.ts → the
+  <class> right now`: a closed touch gate and a block read the same), and
+  the general rule (`refusalFix`: touch is opt-in, and how a person opens
+  their own), never the target's state. The cause goes only to the
+  target's own record of tries (below; server/reachgate.ts → the
   authority's `reachAdmits`; shared/protocol/consent.js `refusalWords`).
   Consent is its person's own: `look` shows each viewer their own gates and
   who poses, drags or touches them, and of anyone else only where they
@@ -758,9 +759,27 @@ copy that was updated and is published again keeps its parts' keys.
   touch?}`), else `move` on and `touch` off. A list is set per person:
   `consent {allow|block|unlist: <who>}` (one list at a time; `unlist` takes
   them off both). Nothing asks: the answer is there before the act. A
-  refused act is also said to its target, quietly: `body-refused {from,
-  class, gate}` in their body inbox (`gate` null: their block list), once
-  per asker per minute whatever the asker tries meanwhile. Distance is no
+  refused act is **never said to its target** (no platform pushes a notice
+  when the target's own standing setting refused an act; a push would carry
+  no decision, only the asker's name). It is recorded for them to read when
+  they choose: bare `consent {}` answers `attempts` and, apart, `blocked`
+  (rows whose asker's own identity is on their block list as it is at the
+  read; a guest's tries are pooled and a script's are its own, so a guest or
+  a `scripts-by:` entry on the list never folds a row apart), newest
+  first, ten each, from the last 24 h (a row quiet that long starts over),
+  one row per asker and class, counted
+  (`{from, cls, why, n, first, last}`; `why` the latest cause; guests
+  pooled as one asker, `from: "guests"`), at most 32 rows per body; past
+  that, a blocked asker's oldest row goes first, so blocked askers never push
+  out the others. Only refusals are recorded.
+  What a refusal says and records is rate-limited, never the decision: the
+  relay records a refused reach, puppet, grab or drag once per pair and
+  class per 15 s. Repeated refusals (5 of a class from 3 or more people in 5
+  min, or 10 at one person in 10 min) write one `auto-cooldown` row for
+  moderators per 10 min; guests count as one asker (a guest's identity is per
+  connection). Nothing else changes: the asker is told the same consent
+  words and rule, and an act the target allows goes
+  through. Distance is no
   part of consent: the relay forwards a knock-over, pose or grab of another
   body from any distance unless the world sets `@world.body-default.range`
   (m). Where it does, every act on another body (a puppet, a drag, a reach
