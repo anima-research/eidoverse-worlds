@@ -571,23 +571,32 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   before 10-17 is read as the same bytes), whose
   emitters are modules (spawn, shape, velocity, forces, rotation, size,
   colour, collision, sub, render) and whose `params` are the knobs an
-  instance may set. `collision` makes particles meet the ground and the
-  water each viewer draws, and bounce or vanish there; `sub` has each hit
-  start particles in another emitter of the same document, which is then
-  born only that way; `velocity.inherit` is the share of a parent's
-  velocity a particle starts with; `render.mode: stretched` draws a
-  particle along its motion. A
+  instance may set. `collision` makes particles meet the world's
+  collision surfaces (today its ground and water, as each viewer draws
+  them; more may join), and bounce or vanish there; water is solid to
+  them, and under a surface is inside it. `sub` is a list: each entry has
+  a hit start particles in another emitter of the same document, which is
+  then born only that way (it collides only if it has its own
+  `collision`). `velocity.inherit` is the share of a parent's velocity a
+  particle starts with. `render.mode: stretched` draws a particle along
+  its motion. A
   document is bounded (how many particles, how long, how fast) and checked
   when it is stored and when it is named, because it runs on every
   participant's machine. Its angles are radians (§9.2); its `gravity` is a
   world-frame vector (down stays down on a tipped thing) and every other
   vector is in the emitter's own frame. A reader skips an optional field or
-  module it doesn't know and draws what it understands; the authority's
+  module it doesn't know and draws what it understands; an enum value it
+  doesn't know drops what holds it (the module, or for `render` the
+  field, or the `sub` entry), and a sub-emitter's target stays silent even
+  when its trigger is dropped; the authority's
   validator refuses one at upload, and names held for later (`space`,
   `render.trail`, `spawn.rate`, `spawn.bursts`, the instance's `t0`) are
   refused as reserved. A client from before `collision`, `sub`,
-  `velocity.inherit` and `render.mode` were opened skips them and draws
-  the rest: plain particles that pass through the ground. The effect
+  `velocity.inherit` and `render.mode` were opened skips them: its
+  particles pass through the ground, draw unstretched, and a sub-emitter's
+  target plays on its own as an ordinary emitter. The web client ships
+  with its server, so this is mostly another client (Unreal's) or a stale
+  cache. The effect
   document format is trial and expected to grow: additions are designed to
   be additive, and a breaking change would ship with a translator. The
   first protocol's flat bag is still read (a stored value is read forever)

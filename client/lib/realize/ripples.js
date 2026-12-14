@@ -2,6 +2,7 @@
 // From socketteer's #265; analytic rings, not a render-target sim (the PR description says why).
 
 import { THREE, TSL } from '../core.js';
+import { weakestRing } from '../../../shared/splashlogic.js';
 
 const { uniform, uniformArray, Fn, Loop, If, Continue, int, float, vec2, vec3, length, exp, cos, sqrt, max, smoothstep } = TSL;
 
@@ -17,15 +18,15 @@ export const RIPPLE = {
 const slots = Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, -1e6, 0));   // x, z, born, strength
 const ripplesU = uniformArray(slots);
 const rippleTime = uniform(0);
-let next = 0, added = 0;
+let added = 0;
 const t0 = performance.now();
 
 const rippleNow = () => (performance.now() - t0) / 1000;
-/** Ring the water at (x, z), strength 0..1; the oldest ring gives up its slot. */
+/** Ring the water at (x, z), strength 0..1; the ring with the least left gives up its slot (splashlogic weakestRing). */
 export function addRipple(x, z, strength) {
-  slots[next].set(x, z, rippleNow(), Math.max(0, Math.min(1, strength)));
+  const now = rippleNow();
+  slots[weakestRing(slots, now, RIPPLE)].set(x, z, now, Math.max(0, Math.min(1, strength)));
   added++;
-  next = (next + 1) % MAX_RIPPLES;
 }
 /** Advance the shader's clock (the water's onBeforeRender). */
 export function tickRipples() { rippleTime.value = rippleNow(); }

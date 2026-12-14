@@ -559,11 +559,13 @@ document, angles are radians and `gravity` is world-down (a tipped brazier's
 smoke still rises); every other vector is in the emitter's own frame. The
 effect document format is trial and expected to grow: additions are
 designed to be additive, and a breaking change would ship with a
-translator. An emitter may also collide with the ground and water
-(`collision {mode: rigid | hide, bounce, friction}`), start particles in
-another emitter where it hits (`sub {emitter, amount}`), start with part of
-a parent's velocity (`velocity.inherit`), and draw stretched along its
-motion (`render.mode: "stretched"`, `render.stretch`). Names held for later
+translator. An emitter may also collide with the world's surfaces (today
+ground and water: `collision {mode: rigid | hide, bounce, friction}`),
+start particles in other emitters where it hits (`sub: [{emitter,
+amount}]`; a target collides only with its own `collision`), start with
+part of a parent's velocity (`velocity.inherit`), and draw stretched along
+its motion (`render.mode: "stretched"`, `render.stretch`). An enum value a
+client doesn't know drops what holds it, and the rest draws. Names held for later
 (`space`, `render.trail`, `spawn.rate`, `spawn.bursts`, instance `t0`) are
 refused as reserved: not built yet. `at` is
 ENTITY-RELATIVE metres (±8): the emitter rides every move its thing makes;

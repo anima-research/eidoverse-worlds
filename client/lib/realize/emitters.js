@@ -4,6 +4,7 @@ import { primeFiles } from '../assets.js';
 import { entities, findPart } from '../world.js';
 import { resolveParticles, effectBlobName, effectProblem, readableEffect, QUALITY_TIERS } from '../../../shared/particle_effects.js';
 import { buildEmitter } from './particlefx.js';
+import { linkSubEmitters } from '../../../shared/particlesim.js';
 import { makeEmitterRegistry, retireEmitter } from './emitter_field.js';
 import { autoHooks as autos, ownHook } from '../render/autohooks.js';
 import { sendRequest } from '../net.js';
@@ -61,26 +62,31 @@ export const effectLookup = (name) => lookup(name);
 export const emitterBudget = () => QUALITY_TIERS[tier] ?? 1;
 const budget = emitterBudget;
 
-async function build(resolved, { id }) {
-  const ent = entities.get(id);
-  if (!ent) throw new Error(`entity ${id} is not in the scene`);
-  const host = (resolved.part && findPart(ent, resolved.part)) || ent;
+/** One resolved effect's emitters in a group (at, scale), sub-emitters linked: what a `particles` value draws, and the
+ *  splashes too (realize/splashes.js). opts go to each buildEmitter (onCollision, far). The caller adds the group. */
+export async function buildEffect(resolved, { name, ...opts } = {}) {
   const group = new THREE.Group();
-  group.name = `particles_${id}_${resolved.effect}`;
+  group.name = name;
   group.position.set(resolved.at[0], resolved.at[1], resolved.at[2]);
   group.scale.setScalar(resolved.scale);
   const parts = [];
   try {
     for (const [i, em] of resolved.emitters.entries()) {
       const map = await spriteTexture(em.render.texture);
-      const fx = buildEmitter(em, { map, seed: (resolved.seed + Math.imul(i, 0x9e3779b1)) >>> 0, name: `${group.name}_${i}`, budget });
+      const fx = buildEmitter(em, { map, seed: (resolved.seed + Math.imul(i, 0x9e3779b1)) >>> 0, name: `${name}_${i}`, budget, ...opts });
       if (!resolved.playing) fx.setEmitting(false);
       parts.push(fx); group.add(fx.mesh);
     }
   } catch (e) { for (const fx of parts) fx.dispose(); throw e; }
-  // a sub-emitter's target is born only from its source's hits (Godot): driven, never playing on its own
-  for (const [i, em] of resolved.emitters.entries()) { const t = em.sub && parts[em.sub.emitter];
-    if (t) { parts[i].sim.setSubEmitter(t.sim); t.driven = true; t.setEmitting(false); } }
+  linkSubEmitters(resolved.emitters, parts.map((fx) => fx.sim));
+  return { group, parts };
+}
+
+async function build(resolved, { id }) {
+  const ent = entities.get(id);
+  if (!ent) throw new Error(`entity ${id} is not in the scene`);
+  const host = (resolved.part && findPart(ent, resolved.part)) || ent;
+  const { group, parts } = await buildEffect(resolved, { name: `particles_${id}_${resolved.effect}` });
   host.add(group);
   for (const o of [group, ...parts.map((p) => p.mesh)]) { o.userData.emitterOf = id; o.userData.entityId = id; o.userData.noWet = true; o.userData.noCloudShadow = true; }
   const update = ownHook(() => {
@@ -89,7 +95,7 @@ async function build(resolved, { id }) {
   autos().push(update);
   const handle = {
     id, update, mesh: group, parts,
-    setEmitting(on) { for (const fx of parts) if (!fx.driven) fx.setEmitting(on); },
+    setEmitting(on) { for (const fx of parts) fx.setEmitting(on); },
     setTier() { },
     dispose() {
       handles.delete(handle);

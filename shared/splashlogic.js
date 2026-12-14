@@ -16,6 +16,36 @@ export const SPLASH = {
   REPOSE: 8,             // …counted over at most this many frames: a far body's gap between poses (remotes.js: 4 × lodBias 2)
 };
 
+// The drops, as one particle-effect document (shared/particle_effects.js), so the splash is held to what any stored
+// effect is held to. Emitters: 0 the crown (thrown up and out from a ring, a quarter of the thrower's way kept), 1 the
+// column a plunge throws straight up, 2 the spray a column drop kicks up where it lands (its sub-emitter). Each drop
+// streaks along its flight (#265: up to 3.5× long) and is gone where it meets the water or the ground. A pool holds a
+// full fall's five parts at full power (5 × 86 crown, 5 × 20 column); past that a burst is cut short. #265's tuning.
+const DROP = { color: { base: 0xe6f2f8, alpha: 0.85 }, forces: { gravity: [0, -9.8, 0] }, collision: { mode: 'hide' },
+  render: { mode: 'stretched', stretch: { length: 1, velocity: 0.35, max: 3.5 } } };
+export const SPLASH_EFFECT = Object.freeze({ kind: 'particle-effect', v: 1, name: 'splash', reads: 'water thrown up', emitters: [
+  { ...DROP, spawn: { amount: 480, lifetime: 1.4 }, shape: { type: 'ring', radius: 0.33, inner: 0.08, height: 0, axis: [0, 1, 0] },
+    velocity: { direction: [0, 1, 0], spread: 0.6, speed: [1.2, 6.2], inherit: 0.25 }, size: { base: 0.07, random: [0.5, 1.4] } },
+  { ...DROP, spawn: { amount: 120, lifetime: 1.6 }, sub: [{ emitter: 2, on: 'collision', amount: 2 }], shape: { type: 'sphere', extents: [0.08, 0.01, 0.08] },
+    velocity: { direction: [0, 1, 0], spread: 0.1, speed: [4.5, 6.5] }, size: { base: 0.08, random: [0.6, 1.2] } },
+  { ...DROP, spawn: { amount: 160, lifetime: 0.6 }, shape: { type: 'sphere', extents: [0.03, 0.01, 0.03] },
+    velocity: { direction: [0, 1, 0], spread: 0.5, speed: [0.8, 1.8] }, size: { base: 0.035, random: [0.6, 1.2] } },
+] });
+/** How a splash of power 0..1 is thrown: [emitter, count, scale] bursts into SPLASH_EFFECT (the column past 0.45). */
+export const splashBursts = (p) => [[0, 6 + 70 * p * p + 10 * p, 0.35 + 0.65 * p], ...(p > 0.45 ? [[1, 6 + 14 * p, 0.6 + 0.4 * p]] : [])];
+
+/** Which ring slot a new ring takes: a free or spent one, else the one with the least amplitude left
+ *  (strength · e^(−decay·age)). The oldest-first rule let a fall's many faint landing rings push out its strong
+ *  impact rings within a second. `rings`: [{z: born (s), w: strength}] (ripples.js's slots); now in the same clock. */
+export function weakestRing(rings, now, { LIFE, DECAY }) {
+  let best = 0, least = Infinity;
+  for (const [i, r] of rings.entries()) {
+    const age = now - r.z, left = r.w <= 0 || age > LIFE || age < 0 ? -1 : r.w * Math.exp(-DECAY * age);
+    if (left < least) { least = left; best = i; }
+  }
+  return best;
+}
+
 /** One tracker per viewer. `surfaceAt(x, z)`: the surface there now, or null on dry ground. `emit.ripple(x, z, strength)`
  *  rings the water; `emit.splash(x, y, z, power, vx, vz, why)` throws it (a crossing that splashes has already rung). */
 export function makeSplashTracker(surfaceAt, emit) {

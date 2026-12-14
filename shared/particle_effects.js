@@ -14,7 +14,8 @@
 //     shape?:   {type: point | sphere | sphere-surface | box | ring, extents? [x, y, z] (m: a sphere's semi-axes, a box's
 //                half-sizes), radius? (a round sphere), ring: radius, inner, height, cone (rad, 0..π/2), axis},
 //     velocity?:{direction? [x, y, z], spread? (rad, 0..π), flatness? 0..1, speed? [min, max] (m/s)}  |  {min: [x,y,z], max: [x,y,z]},
-//                either with inherit? 0..1 (the share of a source's velocity a particle is born with: a sub-emitter's parent),
+//                either with inherit? -2..2 (Godot's inherit_velocity_ratio: the share of a source's velocity added at
+//                birth; today the source is a sub-emitter's parent particle, later a world-space emitter's own motion),
 //     forces?:  {gravity? [x, y, z] (m/s², WORLD frame), linear?, radial?, tangential? ([min, max] m/s²), damping? ([min, max] m/s²)},
 //     rotation?:{angle? [min, max] (rad), velocity? [min, max] (rad/s)},
 //     size?:    {base (m, a quad's side), random? [min, max] (×), curve? [[t, ×], …] over life},
@@ -22,13 +23,16 @@
 //                birth), hue? [min, max] (turns)},
 //     drift?: {amount (m), rate? (rad/s)}, swirl?: {radius (m), rate? (rad/s)}, converge?: {amount 0..1}, flicker?: {amount 0..1, rate? (rad/s)},
 //     collision?: {mode?: rigid (default) | hide, bounce? 0..1, friction? 0..1}: Godot's collision_mode, against the world's
-//                ground and water (each viewer's own, as it draws them),
-//     sub?:     {emitter (another emitter's index), on?: collision, amount? 1..16}: Godot's sub-emitter; the target
-//                emitter is born only from these and stops emitting on its own,
+//                collision surfaces (today its ground and water, as each viewer draws them; more may join). Water is
+//                solid here, and under a surface is inside it: an emitter under water with collision ends at birth,
+//     sub?:     [{emitter (another emitter's index), on?: collision, amount? 1..16}, …] (1..4; Unity's Sub Emitters list):
+//                each target is born only from its sources and never emits on its own; on collision needs collision;
+//                no emitter may lead back to itself. A target collides only if it has its own collision (else it falls
+//                through the world),
 //     render?:  {texture? (eidoverse/assets/particle_textures/<name>.png; none: a soft dot), blend?: add | alpha,
 //                flipbook?: {h, v (frames across and down), speed? [min, max] (runs per life), offset? [min, max] 0..1, loop?},
-//                mode?: billboard | stretched (drawn along its motion), stretch?: {length? 0..16 (× size, default 1),
-//                velocity? 0..10 (× size per m/s seen, default 0), max? 0..16 (default 8)}},
+//                mode?: billboard | stretched (Unity's names: drawn along its motion), stretch? (with stretched only):
+//                {length? 0..16 (× size, default 1), velocity? 0..10 (× size per m/s seen, default 0), max? 0..16 (default 8)}},
 //     name?:    a string (≤ 80)
 //   }
 //   Param = {type: number | area | vec3 | color | texture | enum | bool, default?, min?, max?, values? (enum), help?,
@@ -52,8 +56,8 @@
 // colour wheel (a hue rotation, not a direction).
 //
 // UNKNOWN FIELDS: a reader SKIPS a field, module, param field or binding it doesn't know and draws the rest
-// (readableEffect); the authority's validator (effectProblem) stays strict at upload. An unknown VALUE of a known field
-// (a new shape type) is not skipped: that document isn't readable here.
+// (readableEffect); the authority's validator (effectProblem) stays strict at upload. An enum VALUE it doesn't know drops
+// what holds it, with the same note: the module (shape, collision), the field (render.blend, render.mode), the entry (sub).
 // RESERVED names (refused at upload, so they can't come to mean anything else): RESERVED_EMITTER, RESERVED_FIELDS below,
 // and the instance's `t0` (componentspec particles.reservedFields).
 // TRIAL: the effect document format is trial and expected to grow: additions are additive, and a breaking change ships
@@ -74,7 +78,7 @@ export const EFFECT_LIMITS = Object.freeze({
   emitters: 4, amount: 4000, totalAmount: 8000, lifetime: [0.05, 30], preprocess: [0, 30], speedScale: [0.01, 10],
   extent: 64, speed: 50, accel: 100, damping: 100, angle: 20 * Math.PI, angularVelocity: 20 * Math.PI, size: [0.001, 8], random: [0, 10],
   points: 16, curveValue: [0, 16], hue: [-1, 1], params: 16, bindings: 8, frames: 16, animSpeed: 64,
-  drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80, subAmount: 16, stretch: 16, stretchVelocity: 10,
+  drift: 2, rate: 60, swirl: 2, bytes: 16384, text: 80, subAmount: 16, subs: 4, inherit: 2, stretch: 16, stretchVelocity: 10,
 });
 const L = EFFECT_LIMITS;
 
@@ -89,16 +93,19 @@ const FIELDS = {
   forces: ['gravity', 'linear', 'radial', 'tangential', 'damping'],
   rotation: ['angle', 'velocity'], size: ['base', 'random', 'curve'], color: ['base', 'alpha', 'ramp', 'initial', 'hue'],
   drift: ['amount', 'rate'], swirl: ['radius', 'rate'], converge: ['amount'], flicker: ['amount', 'rate'],
-  collision: ['mode', 'bounce', 'friction'], sub: ['emitter', 'on', 'amount'],
+  collision: ['mode', 'bounce', 'friction'],
   render: ['texture', 'blend', 'flipbook', 'mode', 'stretch'],
 };
+/** Objects inside a module, read and checked like a module's own fields (a param can't bind inside one: paths are module.field). */
+const NESTED = { render: { flipbook: ['h', 'v', 'speed', 'offset', 'loop'], stretch: ['length', 'velocity', 'max'] } };
+/** `sub` is a LIST of these (Unity's Sub Emitters list): each names another emitter of the document and when it fires. */
+const SUB_FIELDS = ['emitter', 'on', 'amount'];
 export const COLLISION_MODES = ['rigid', 'hide'];
 export const SUB_ON = ['collision'];
 export const RENDER_MODES = ['billboard', 'stretched'];
-const STRETCH_FIELDS = ['length', 'velocity', 'max'];
+export const BLENDS = ['add', 'alpha'];
 export const SHAPES = ['point', 'sphere', 'sphere-surface', 'box', 'ring'];
 const DOC_FIELDS = ['kind', 'v', 'name', 'reads', 'emitters', 'params'];
-const FLIPBOOK_FIELDS = ['h', 'v', 'speed', 'offset', 'loop'];
 const PARAM_FIELDS = ['type', 'default', 'min', 'max', 'values', 'help', 'to'];
 const BINDING_FIELDS = ['path', 'op', 'times', 'map', 'round'];
 const BINDING_PATH = /^emitters\.(\*|[0-3])\.[a-z]+\.[a-zA-Z]+$/;
@@ -126,7 +133,17 @@ function checkEmitter(e, at) {
     if (!isObj(e[m])) return `${at}.${m} is an object {${fs.join(', ')}}`;
     for (const k of Object.keys(e[m])) if (RESERVED_FIELDS[m]?.[k]) return reservedWhy(`${at}.${m}.${k}`, RESERVED_FIELDS[m][k]);
     for (const k of Object.keys(e[m])) if (!fs.includes(k)) return `${at}.${m}: '${k}' isn't one of its fields (${fs.join(', ')})`;
+    for (const [k, ns] of Object.entries(NESTED[m] ?? {})) { const o = e[m][k];
+      if (o !== undefined && (!isObj(o) || Object.keys(o).some((x) => !ns.includes(x)))) return `${at}.${m}.${k} is {${ns.join(', ')}}`; }
   }
+  if (e.sub !== undefined) {
+    if (!Array.isArray(e.sub) || e.sub.length < 1 || e.sub.length > L.subs) return `${at}.sub is a list of 1..${L.subs} sub-emitters [{emitter, on?, amount?}]`;
+    for (const [j, s] of e.sub.entries()) { const w = `${at}.sub[${j}]`;
+      if (!isObj(s) || Object.keys(s).some((k) => !SUB_FIELDS.includes(k))) return `${w} is {${SUB_FIELDS.join(', ')}}`;
+      if (!(Number.isInteger(s.emitter) && s.emitter >= 0 && s.emitter < L.emitters)) return `${w}.emitter is the index of another emitter of this effect (0..${L.emitters - 1})`;
+      if (s.on !== undefined && !SUB_ON.includes(s.on)) return `${w}.on is ${SUB_ON.join(' | ')}`;
+      if (s.amount !== undefined && !(Number.isInteger(s.amount) && s.amount >= 1 && s.amount <= L.subAmount)) return `${w}.amount is a whole number 1..${L.subAmount}`;
+      if ((s.on ?? 'collision') === 'collision' && !e.collision) return `${w}: on collision needs this emitter's collision (without it, it never fires)`; } }
   const between = (x, [lo, hi], where) => (x === undefined || (isNum(x) && x >= lo && x <= hi) ? null : `${at}.${where} is a number ${lo}..${hi}`);
   const rangeIn = (x, lo, hi, where) => (x === undefined || (isRange(x) && range(x).every((v) => v >= lo && v <= hi)) ? null : `${at}.${where} is a number or [min, max], each ${lo}..${hi}`);
   const vecIn = (x, lim, where) => (x === undefined || (isVec(x) && x.every((v) => Math.abs(v) <= lim)) ? null : `${at}.${where} is [x, y, z], each within ±${lim}`);
@@ -149,14 +166,10 @@ function checkEmitter(e, at) {
     if (box) { const x = vecIn(v.min, L.speed, 'velocity.min') ?? vecIn(v.max, L.speed, 'velocity.max'); if (x) return x;
       if (!isVec(v.min) || !isVec(v.max) || v.min.some((m, i) => m > v.max[i])) return `${at}.velocity's box needs min and max, min ≤ max on each axis`; }
     else { const x = vecIn(v.direction, 1e3, 'velocity.direction') ?? between(v.spread, [0, Math.PI], 'velocity.spread') ?? between(v.flatness, [0, 1], 'velocity.flatness') ?? rangeIn(v.speed, 0, L.speed, 'velocity.speed'); if (x) return x; }
-    const x = between(v.inherit, [0, 1], 'velocity.inherit'); if (x) return x; }
+    const x = between(v.inherit, [-L.inherit, L.inherit], 'velocity.inherit'); if (x) return x; }
   if (e.collision) { const c = e.collision;
     if (c.mode !== undefined && !COLLISION_MODES.includes(c.mode)) return `${at}.collision.mode is ${COLLISION_MODES.join(' | ')}`;
     const x = between(c.bounce, [0, 1], 'collision.bounce') ?? between(c.friction, [0, 1], 'collision.friction'); if (x) return x; }
-  if (e.sub) { const s = e.sub;
-    if (!(Number.isInteger(s.emitter) && s.emitter >= 0 && s.emitter < L.emitters)) return `${at}.sub.emitter is the index of another emitter of this effect (0..${L.emitters - 1})`;
-    if (s.on !== undefined && !SUB_ON.includes(s.on)) return `${at}.sub.on is ${SUB_ON.join(' | ')}`;
-    if (s.amount !== undefined && !(Number.isInteger(s.amount) && s.amount >= 1 && s.amount <= L.subAmount)) return `${at}.sub.amount is a whole number 1..${L.subAmount}`; }
   if (e.forces) { const f = e.forces;
     const x = vecIn(f.gravity, L.accel, 'forces.gravity') ?? rangeIn(f.linear, -L.accel, L.accel, 'forces.linear') ?? rangeIn(f.radial, -L.accel, L.accel, 'forces.radial')
       ?? rangeIn(f.tangential, -L.accel, L.accel, 'forces.tangential') ?? rangeIn(f.damping, 0, L.damping, 'forces.damping'); if (x) return x; }
@@ -182,15 +195,14 @@ function checkEmitter(e, at) {
   if (e.converge) { const x = between(e.converge.amount, [0, 1], 'converge.amount'); if (x) return x; if (e.converge.amount === undefined) return `${at}.converge needs amount`; }
   if (e.render) { const r = e.render;
     if (r.texture !== undefined && !(typeof r.texture === 'string' && TEXTURE_RE.test(r.texture))) return `${at}.render.texture is a .png in ${TEXTURE_DIR}`;
-    if (r.blend !== undefined && !['add', 'alpha'].includes(r.blend)) return `${at}.render.blend is add | alpha`;
+    if (r.blend !== undefined && !BLENDS.includes(r.blend)) return `${at}.render.blend is ${BLENDS.join(' | ')}`;
     if (r.flipbook !== undefined) { const f = r.flipbook;
-      if (!isObj(f) || Object.keys(f).some((k) => !FLIPBOOK_FIELDS.includes(k))) return `${at}.render.flipbook is {h, v, speed?, offset?, loop?}`;
       if (![f.h, f.v].every((x) => Number.isInteger(x) && x >= 1 && x <= L.frames)) return `${at}.render.flipbook.h and .v are whole numbers 1..${L.frames}`;
       const x = rangeIn(f.speed, -L.animSpeed, L.animSpeed, 'render.flipbook.speed') ?? rangeIn(f.offset, 0, 1, 'render.flipbook.offset'); if (x) return x;
       if (f.loop !== undefined && typeof f.loop !== 'boolean') return `${at}.render.flipbook.loop is true or false`; }
     if (r.mode !== undefined && !RENDER_MODES.includes(r.mode)) return `${at}.render.mode is ${RENDER_MODES.join(' | ')}`;
     if (r.stretch !== undefined) { const t = r.stretch;
-      if (!isObj(t) || Object.keys(t).some((k) => !STRETCH_FIELDS.includes(k))) return `${at}.render.stretch is {length?, velocity?, max?}`;
+      if (r.mode !== 'stretched') return `${at}.render.stretch only applies with render.mode "stretched"`;
       const x = between(t.length, [0, L.stretch], 'render.stretch.length') ?? between(t.velocity, [0, L.stretchVelocity], 'render.stretch.velocity') ?? between(t.max, [0, L.stretch], 'render.stretch.max'); if (x) return x; } }
   if (e.name !== undefined && !(typeof e.name === 'string' && e.name.length <= L.text)) return `${at}.name is a string ≤ ${L.text}`;
   return null;
@@ -236,6 +248,18 @@ export function paramValueProblem(p, v) {
 
 /** Why a document isn't a particle effect this protocol runs, or null. Bounded in size, shape and cost. STRICT: this is the
  *  authority's door (upload), where an unknown field or module is refused; a reader uses readableEffect. */
+/** A sub-emitter names ANOTHER emitter of the document, and none feeds itself through others: a target is born only
+ *  from its source (Godot), so a ring of them would never start. */
+function subProblem(es) {
+  const next = (i) => (Array.isArray(es[i]?.sub) ? es[i].sub.map((s) => s.emitter) : []);
+  for (const [i] of es.entries()) for (const [j, t] of next(i).entries())
+    if (t === i || t >= es.length) return `emitters[${i}].sub[${j}].emitter names another emitter of this effect (0..${es.length - 1}, not ${i})`;
+  const seen = new Set(), on = new Set();
+  const walk = (i) => { if (on.has(i)) return true; if (seen.has(i)) return false; seen.add(i); on.add(i); const r = next(i).some(walk); on.delete(i); return r; };
+  for (const [i] of es.entries()) if (walk(i)) return `emitters[${i}].sub: its sub-emitters lead back to it; a target is born only from its source, so none of them would ever start`;
+  return null;
+}
+
 export function effectProblem(doc) {
   if (!isObj(doc)) return 'a particle effect is an object {kind: "particle-effect", v: 1, emitters: [...]}';
   let bytes = 0; try { bytes = JSON.stringify(doc).length; } catch { return 'a particle effect is plain JSON'; }
@@ -245,8 +269,8 @@ export function effectProblem(doc) {
   if (doc.v !== 1) return 'v must be 1 (the only version of the effect document)';
   for (const k of ['name', 'reads']) if (doc[k] !== undefined && !(typeof doc[k] === 'string' && doc[k].length <= L.text && !/[\u0000-\u001f‪-‮⁦-⁩]/.test(doc[k]))) return `${k} is one line of text ≤ ${L.text}`;
   if (!Array.isArray(doc.emitters) || doc.emitters.length < 1 || doc.emitters.length > L.emitters) return `emitters is a list of 1..${L.emitters}`;
-  for (const [i, e] of doc.emitters.entries()) { const bad = checkEmitter(e, `emitters[${i}]`); if (bad) return bad;
-    if (e.sub && (e.sub.emitter === i || e.sub.emitter >= doc.emitters.length)) return `emitters[${i}].sub.emitter names another emitter of this effect (0..${doc.emitters.length - 1}, not ${i})`; }
+  for (const [i, e] of doc.emitters.entries()) { const bad = checkEmitter(e, `emitters[${i}]`); if (bad) return bad; }
+  const ring = subProblem(doc.emitters); if (ring) return ring;
   const total = doc.emitters.reduce((s, e) => s + e.spawn.amount, 0);
   if (total > L.totalAmount) return `the emitters' amounts add to ${total}; an effect holds at most ${L.totalAmount} particles`;
   if (doc.params !== undefined) {
@@ -257,21 +281,40 @@ export function effectProblem(doc) {
   return null;
 }
 
+/**
+ * An enum value this build doesn't know (a newer authority's) drops what holds it, noted on `skipped`, and the rest draws
+ * (glTF's rule for what a reader doesn't understand): the module for shape and collision, the field for render's
+ * blend and mode (render also holds the texture), the entry for a sub-emitter. A sub-emitter's TARGET stays driven:
+ * resolveParticles reads that from the document as written, so a trigger from later leaves its target silent.
+ */
+function dropUnknownValues(o, at, skipped) {
+  const drop = (what, v) => skipped.push(`${at}.${what} (${JSON.stringify(v)})`);
+  if (isObj(o.shape) && o.shape.type !== undefined && !SHAPES.includes(o.shape.type)) { drop('shape', o.shape.type); delete o.shape; }
+  if (isObj(o.collision) && o.collision.mode !== undefined && !COLLISION_MODES.includes(o.collision.mode)) { drop('collision', o.collision.mode); delete o.collision; }
+  if (isObj(o.render) && o.render.blend !== undefined && !BLENDS.includes(o.render.blend)) { drop('render.blend', o.render.blend); delete o.render.blend; }
+  if (isObj(o.render) && o.render.mode !== undefined && !RENDER_MODES.includes(o.render.mode)) { drop('render.mode', o.render.mode); delete o.render.mode; delete o.render.stretch; }
+  if (Array.isArray(o.sub)) {
+    o.sub = o.sub.filter((x, j) => { const on = isObj(x) ? x.on ?? 'collision' : null;
+      const keep = on !== null && SUB_ON.includes(on) && (on !== 'collision' || o.collision);
+      if (!keep) drop(`sub[${j}]`, on); return keep; });
+    if (!o.sub.length) delete o.sub; }
+  return o;
+}
 const pick = (o, keys, at, skipped) => { const out = {}; for (const [k, x] of Object.entries(o)) { if (keys.includes(k)) out[k] = x; else skipped.push(`${at}${k}`); } return out; };
 /**
  * The document with every field, module, param field and binding this build doesn't know left out (their paths pushed
  * onto `skipped`), if what remains is an effect this protocol runs; else null. So a document a newer authority stored
- * still draws its known parts here. An unknown VALUE of a known field isn't skipped: the document draws nothing.
+ * still draws its known parts here. An enum VALUE it doesn't know drops what holds it (dropUnknownValues), the same way.
  */
 export function readableEffect(doc, skipped = []) {
   if (!isObj(doc)) return null;
   const out = pick(doc, DOC_FIELDS, '', skipped);
   if (Array.isArray(out.emitters)) out.emitters = out.emitters.map((e, i) => { if (!isObj(e)) return e;
     const o = pick(e, MODULES, `emitters[${i}].`, skipped);
-    for (const [m, fs] of Object.entries(FIELDS)) if (isObj(o[m])) o[m] = pick(o[m], fs, `emitters[${i}].${m}.`, skipped);
-    if (isObj(o.render?.flipbook)) o.render.flipbook = pick(o.render.flipbook, FLIPBOOK_FIELDS, `emitters[${i}].render.flipbook.`, skipped);
-    if (isObj(o.render?.stretch)) o.render.stretch = pick(o.render.stretch, STRETCH_FIELDS, `emitters[${i}].render.stretch.`, skipped);
-    return o; });
+    for (const [m, fs] of Object.entries(FIELDS)) if (isObj(o[m])) { o[m] = pick(o[m], fs, `emitters[${i}].${m}.`, skipped);
+      for (const [k, ns] of Object.entries(NESTED[m] ?? {})) if (isObj(o[m][k])) o[m][k] = pick(o[m][k], ns, `emitters[${i}].${m}.${k}.`, skipped); }
+    if (Array.isArray(o.sub)) o.sub = o.sub.map((x, j) => (isObj(x) ? pick(x, SUB_FIELDS, `emitters[${i}].sub[${j}].`, skipped) : x));
+    return dropUnknownValues(o, `emitters[${i}]`, skipped); });
   if (isObj(out.params)) { const ps = {};
     for (const [n, p] of Object.entries(out.params)) { if (!isObj(p)) { ps[n] = p; continue; }
       const q = pick(p, PARAM_FIELDS, `params.${n}.`, skipped);
@@ -345,7 +388,8 @@ export function resolveEmitter(e) {
     render: { texture: rd.texture ?? null, blend: rd.blend ?? 'alpha', flipbook: { h: fb.h ?? 1, v: fb.v ?? 1, speed: range(fb.speed, [0, 0]), offset: range(fb.offset, [0, 0]), loop: fb.loop !== false },
       mode: rd.mode ?? 'billboard', stretch: { length: rd.stretch?.length ?? 1, velocity: rd.stretch?.velocity ?? 0, max: rd.stretch?.max ?? 8 } },
     collision: e.collision ? { mode: e.collision.mode ?? 'rigid', bounce: e.collision.bounce ?? 0, friction: e.collision.friction ?? 0 } : null,
-    sub: e.sub ? { emitter: e.sub.emitter ?? null, on: e.sub.on ?? 'collision', amount: e.sub.amount ?? 1 } : null,
+    sub: (e.sub ?? []).map((x) => ({ emitter: x.emitter, on: x.on ?? 'collision', amount: x.amount ?? 1 })),
+    driven: false,   // another emitter's sub-emitter target (resolveParticles sets it): born only from its source
   };
 }
 
@@ -528,7 +572,10 @@ export function resolveParticles(v, { entityId = '', lookup = () => null } = {})
   const at = isVec(inst.at) ? inst.at.map((x) => Math.max(-8, Math.min(8, x))) : [0, 0, 0];
   if (isVec(inst.at) && inst.at.some((x) => Math.abs(x) > 8)) notes.push('at is bounded to ±8 m — place a far emitter on its own thing');
   const seed = isNum(inst.seed) ? Math.floor(inst.seed) >>> 0 : hashSeed(`${entityId}:${essentialNameOf(inst.effect) ?? inst.effect ?? ''}`);
-  return { ok: true, effect: inst.effect, emitters: applied.emitters.map(resolveEmitter), seed, at, part: typeof inst.part === 'string' ? inst.part : null,
+  // a sub-emitter's target, from the document AS WRITTEN: one whose trigger this build doesn't know stays silent, never free-runs
+  const driven = new Set((Array.isArray(raw.emitters) ? raw.emitters : []).flatMap((e) => (Array.isArray(e?.sub) ? e.sub.map((x) => x?.emitter) : [])));
+  const emitters = applied.emitters.map((e, i) => ({ ...resolveEmitter(e), driven: driven.has(i) }));
+  return { ok: true, effect: inst.effect, emitters, seed, at, part: typeof inst.part === 'string' ? inst.part : null,
     playing: inst.playing !== false, scale: isNum(inst.scale) && inst.scale > 0 ? inst.scale : 1, reads: doc.reads ?? doc.name ?? null, notes };
 }
 /** FNV-1a over a string → a 32-bit seed (the derived seed when none is written, as before). */

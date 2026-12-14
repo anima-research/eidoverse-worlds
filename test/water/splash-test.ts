@@ -1,6 +1,7 @@
 // bun test/water/splash-test.ts — which bodies ring the water and throw it, and how hard (shared/splashlogic.js). Pure.
 // Ported from socketteer's splash test in #265.
-import { makeSplashTracker, SPLASH } from "../../shared/splashlogic.js";
+import { makeSplashTracker, SPLASH, SPLASH_EFFECT, weakestRing } from "../../shared/splashlogic.js";
+import { effectProblem } from "../../shared/particle_effects.js";
 import { suite } from "../gate/suite.ts";
 const { check, done } = suite("splash");
 
@@ -71,4 +72,14 @@ const body = (key: string, root: number[], parts: Record<string, number[]> = {},
   const r = run((i) => (i < 30 ? [body("g", [0, -1, 0])] : []), 60);
   check("SP9 a body that leaves is forgotten", r.T.size === 0);
 }
+{ // the GPU look's fall (12-14): 5 impact rings, then ~143 faint landing rings over 1.6 s, into ripples.js's 48 slots
+  const RIPPLE = { LIFE: 3.5, DECAY: 1.1 };   // ripples.js RIPPLE
+  const slots = Array.from({ length: 48 }, () => ({ z: -1e6, w: 0, impact: false }));
+  const add = (now: number, w: number, impact = false) => Object.assign(slots[weakestRing(slots, now, RIPPLE)], { z: now, w, impact });
+  for (let k = 0; k < 5; k++) add(0, 1, true);
+  for (let k = 0; k < 143; k++) add(0.2 + (1.4 * k) / 143, 0.25);
+  const kept = slots.filter((r) => r.impact).length;
+  check("SP10 a fall's strong impact rings outlast its many faint landing rings in the 48-ring buffer (the weakest gives up its slot, not the oldest)", kept === 5, { kept });
+}
+check("SP11 the splash's drops are a particle-effect document the door accepts (the same rules as any stored effect)", effectProblem(SPLASH_EFFECT) === null, effectProblem(SPLASH_EFFECT));
 done();

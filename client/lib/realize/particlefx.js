@@ -12,7 +12,7 @@ const _st = [0, 1], _ra = [1, 0, 0], _ua = [0, 1, 0];
 
 /**
  * Build the mesh for one resolved emitter. opts: {map (a texture or null), seed, name, budget () => 0..1 (the share
- * of particles this viewer draws: by index for the cycle's, at birth for emit()'s), colliders (default the world's) and
+ * of particles this viewer has born: sim.ratio), colliders (default the world's) and
  * onCollision (makeSim's, for em.collision), far (m from the camera past which it isn't stepped or drawn; null: always, a world-wide pool)}.
  * Returns {mesh, sim, update(nowMs), setEmitting(on), dispose()}; update is what the frame loop calls.
  */
@@ -77,10 +77,9 @@ export function buildEmitter(em, { map = null, seed = 0, name = 'particles', bud
     uRight.value.setFromMatrixColumn(cam.matrixWorld, 0).normalize().applyQuaternion(_qi);
     uUp.value.setFromMatrixColumn(cam.matrixWorld, 1).normalize().applyQuaternion(_qi);
     if (stretched) { uRight.value.toArray(_ra); uUp.value.toArray(_ua); }
-    const cap = Math.max(1, Math.round(n * sim.ratio));
     const P = aPos.array, C = aCol.array, S = aSa.array; let k = 0;
     for (let i = 0; i < n; i++) {
-      if (!sim.alive[i] || (!sim.emitted[i] && cap < n && Math.floor((i + 1) * cap / n) === Math.floor(i * cap / n))) continue;
+      if (!sim.alive[i]) continue;   // the quality share was applied at birth (sim.ratio)
       P[k * 3] = sim.pos[i * 3]; P[k * 3 + 1] = sim.pos[i * 3 + 1]; P[k * 3 + 2] = sim.pos[i * 3 + 2];
       C[k * 4] = sim.color[i * 4]; C[k * 4 + 1] = sim.color[i * 4 + 1]; C[k * 4 + 2] = sim.color[i * 4 + 2]; C[k * 4 + 3] = sim.color[i * 4 + 3];
       if (stretched) stretchOf(sim.vel[i * 3], sim.vel[i * 3 + 1], sim.vel[i * 3 + 2], _ra, _ua, em.render.stretch, _st);
