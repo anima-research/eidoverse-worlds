@@ -96,16 +96,16 @@ let agentTokCache: { mtime: string; byToken: Map<string, string>; names: Set<str
 export function agentTokens() {
   let mtime = "";
   try {
-    const stamp = (p: string) => { if (!existsSync(p)) return 0; const st = statSync(p); return `${st.mtimeMs}/${st.ctimeMs}/${st.size}/${st.mode}`; };
+    const stamp = (p: string) => { try { const st = statSync(p); return `${st.mtimeMs}/${st.ctimeMs}/${st.size}/${st.mode}`; } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? 0 : `!${(e as NodeJS.ErrnoException).code}`; } };
     const live = stamp(AGENT_TOKENS_PATH); mtime = `${live}:${stamp(AGENT_TOKENS_EXAMPLE)}`;
     if (!agentTokCache || agentTokCache.mtime !== mtime) {
       const byToken = new Map<string, string>();
       const names = new Set<string>();
       const bySub = new Map<string, string>();
       if (live) {
-        const accepted = readTokenRegistry(AGENT_TOKENS_PATH, AGENT_TOKENS_EXAMPLE);
         const raw = JSON.parse(readFileSync(AGENT_TOKENS_PATH, "utf8")) as Record<string, { id?: string; subs?: string[] }>;
         if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not an object of tokens");
+        const accepted = readTokenRegistry(AGENT_TOKENS_PATH, AGENT_TOKENS_EXAMPLE);
         const entries = Object.entries(raw).filter(([, v]) => typeof v?.id === "string" && v.id);
         const spellings = new Map<string, Set<string>>(); for (const [, v] of entries) { const k = v.id!.toLowerCase(); spellings.set(k, (spellings.get(k) ?? new Set()).add(v.id!)); }
         const refused: string[] = [];
@@ -115,12 +115,12 @@ export function agentTokens() {
           for (const s of v.subs ?? []) if (typeof s === "string") bySub.set(s, id);
           if (Object.hasOwn(accepted, tok)) byToken.set(tok, id);
         }
-        if (refused.length) console.error(`[perm] mcpl/tokens.json: ${refused.length} enrolment(s) refused (an id must match ${ENROLMENT_ID.source} lowercased, and no other id may differ from it only in case): ${refused.map((i) => JSON.stringify(i)).join(", ")}`);
+        if (refused.length) console.error(`[perm] ${AGENT_TOKENS_PATH}: ${refused.length} enrolment(s) refused (an id must match ${ENROLMENT_ID.source} lowercased, and no other id may differ from it only in case): ${refused.map((i) => JSON.stringify(i)).join(", ")}`);
       }
       agentTokCache = { mtime, byToken, names, bySub };
     }
   } catch (e) {
-    console.error("[perm] mcpl/tokens.json unreadable:", (e as Error).message);
+    console.error(`[perm] ${AGENT_TOKENS_PATH} unreadable:`, (e as Error).message);
     agentTokCache = { mtime, byToken: new Map(), names: agentTokCache?.names ?? new Set(), bySub: new Map() };
   }
   return agentTokCache;
