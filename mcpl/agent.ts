@@ -258,11 +258,11 @@ export class WorldAgent {
           text = `moved ${on}, the seat you were on, so you are standing where it was${typeof m.why === "string" ? ` (${m.why})` : ""}`; } }
       else if (m.type === "body-revoked") text = `withdrew consent for ${m.class}: what you were doing to their body has ended`;
       else if (m.type === "reach-refused") {
-        const to = String(m.to ?? ""), who = this.nameOfActor(to) ?? to;
-        this.reachRefusals.push({ to, cls: String(m.class ?? "touch"), why: String(m.why ?? "their consent refused it"), ...(m.fix ? { fix: String(m.fix) } : {}), ...(typeof m.limb === "string" ? { limb: m.limb } : {}), ts });
+        const to = String(m.to ?? ""), who = this.nameOfActor(to) ?? to, why = String(m.why ?? "their consent refused it");
+        this.reachRefusals.push({ to, cls: String(m.class ?? "touch"), why, ...(m.fix ? { fix: String(m.fix) } : {}), ...(typeof m.limb === "string" ? { limb: m.limb } : {}), ts });
         if (this.reachRefusals.length > 20) this.reachRefusals.shift();
         const dropped = this.reaching.dropReachesAt(to, typeof m.limb === "string" ? m.limb : undefined, String(m.class ?? "touch"));
-        text = `your hand toward ${who}${m.point ? `'s ${m.point}` : ""} was not shown to anyone (consent class ${m.class}): ${String(m.why).split(to).join(who)}.${m.fix ? ` ${String(m.fix).replace(/\.?$/, ".")}` : ""}${dropped.length ? ` Withdrawn: ${dropped.join(", ")}` : ""}`; }
+        text = `your hand toward ${who}${m.point ? `'s ${m.point}` : ""} was not shown to anyone (consent class ${m.class}): ${to ? why.split(to).join(who) : why}.${m.fix ? ` ${String(m.fix).replace(/\.?$/, ".")}` : ""}${dropped.length ? ` Withdrawn: ${dropped.join(", ")}` : ""}`; }
       if (text) { const who = subj; this.inbox.push({ ts, kind: "act", who, text }); this.onEvent?.({ ts, kind: "act", who, text }); }
     }
   }

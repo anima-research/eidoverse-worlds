@@ -93,7 +93,7 @@ export const VERBSPEC = {
   reach: { doc: "touch someone: a named contact point on them, or a world point at their body; judged by where the hand lands (touch or intimate, both behind their touch gate) against their consent", args: {
       who: { type: "any", doc: "their identity" }, point: { type: "any", doc: "a contact point (shoulder_l, hand_r, …)" }, at: { type: "any", doc: "[x, y, z]: a world point instead" } },
     example: { who: "u-…", point: "shoulder_l" } },
-  inbox: { doc: "what reached your body since you last asked (acts done to it, someone's act on it refused — once per person per minute —, revocations, your refused reaches, a seat let go), then empty", args: {} },
+  inbox: { doc: "what reached your body since you last asked (acts done to it, revocations, your refused reaches, a seat let go), then empty", args: {} },
   "create-world": { doc: "found this world (you become its owner)", args: { title: { type: "any", doc: "its name" }, text: { type: "any", doc: "a line about it" },
       from: { type: "any", doc: "a fork or reset: {world: sha256:…, head, seq?, name?}" }, ownerKey: { type: "any", doc: "your own governance key, ed25519:<base64url> (PROTOCOL §13)" }, requires: { type: "any", doc: "the feature ids a reader must implement to read it (sorted namespace:name@major; PROTOCOL §13 genesis). When the list is left out, a new world has object roots (eidoverse:object-root@1). When the list is empty, it has no features" }, dry: { type: "bool" } }, example: { title: "the meadow" } },
   help: { doc: "what the authority answers: every verb, or one verb's arguments with examples", args: { verb: { type: "string", doc: "one verb" } }, example: { verb: "place" } },

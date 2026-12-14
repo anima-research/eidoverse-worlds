@@ -626,7 +626,7 @@ copy that was updated and is published again keeps its parts' keys.
   <class> right now`: a closed touch gate and a block read the same), and
   the general rule (`refusalFix`: touch is opt-in, and how a person opens
   their own), never the target's state. The cause goes only to the
-  target's own record of tries (below) (server/reachgate.ts → the
+  target's own record of tries (below; server/reachgate.ts → the
   authority's `reachAdmits`; shared/protocol/consent.js `refusalWords`).
   Consent is its person's own: `look` shows each viewer their own gates and
   who poses, drags or touches them, and of anyone else only where they

@@ -5,8 +5,8 @@
 // Below them, the refused tries on me, read from the authority each time the tab opens (nothing is pushed: PROTOCOL §5).
 import { makeSection, flashHint } from './ui.js';
 import { register as registerAction } from './actions.js';
-import { sendRequest, presentName, guests } from '../net.js';
-import { GATES, GATE_WORDS, BLOCK_FOLLOW_WORDS, gate, setGate, listed, setListed, onConsentChange, onHeldChange } from '../player/consent.js';
+import { sendRequest, personName, guests } from '../net.js';
+import { GATES, GATE_WORDS, BLOCK_FOLLOW_WORDS, gate, setGate, listed, listOf, setListed, onConsentChange, onHeldChange } from '../player/consent.js';
 
 /** what people type into the lantern (Ctrl/⌘K) looking for these */
 const FIND = { move: ['consent', 'move', 'carry', 'push', 'shove', 'drag', 'personal space'], touch: ['consent', 'touch', 'hug', 'hold hands', 'pose', 'personal space'] };
@@ -16,7 +16,7 @@ const LISTS = [['allow', 'Always allowed', 'always yes, whatever the switches sa
 export function initConsentPanel() {
   for (const g of GATES) registerAction({ id: `consent:${g}`, title: `${GATE_WORDS[g].label}: on / off`, group: 'body', keywords: FIND[g], detail: GATE_WORDS[g].tip, run: () => flip(g) });
   makeSection('🧍 body', (body) => {
-    if (body.dataset.init) { void paintTries(body.querySelector('[data-tries]')); return; }
+    if (body.dataset.init) { void readTries(body.querySelector('[data-tries]')); return; }
     body.dataset.init = '1';
     body.dataset.panel = 'consent';
     const boxes = {};
@@ -32,7 +32,7 @@ export function initConsentPanel() {
     const rule = document.createElement('div'); rule.className = 'row wide'; rule.dataset.note = 'rule';
     rule.textContent = "Everyone's switches start like yours; each person opens only their own."; body.appendChild(rule);
     const lists = document.createElement('div'); lists.dataset.lists = '1'; body.appendChild(lists);
-    const tries = document.createElement('div'); tries.dataset.tries = '1'; body.appendChild(tries); void paintTries(tries);
+    const tries = document.createElement('div'); tries.dataset.tries = '1'; body.appendChild(tries); void readTries(tries);
     const paintLists = () => {
       lists.textContent = '';
       for (const [list, title, says] of LISTS) {
@@ -53,34 +53,40 @@ export function initConsentPanel() {
         const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = 'right-click someone in People Here to always or never allow them'; hint.append(nm); lists.append(hint); }
     };
     paintLists();
-    onConsentChange(() => { for (const g of GATES) boxes[g].checked = gate(g); paintLists(); });
-    onHeldChange(() => { for (const g of GATES) boxes[g].checked = gate(g); paintLists(); });
+    onConsentChange(() => { for (const g of GATES) boxes[g].checked = gate(g); paintLists(); paintTries(tries); });
+    onHeldChange(() => { for (const g of GATES) boxes[g].checked = gate(g); paintLists(); paintTries(tries); });
   }, { id: 'body', host: 'settings', keywords: [...new Set([...FIND.move, ...FIND.touch])] });
 }
 
-/** The refused tries on my body, one row per person (guests pooled as `guests`) and kind, newest first; those from people I
- *  never allow are folded apart. Nobody was told of any of them. */
-async function paintTries(box) {
+/** The refused tries on my body, read from the authority when the tab opens (the latest read wins). */
+async function readTries(box) {
   if (!box) return;
-  const r = await sendRequest('consent', {}).catch(() => null);
+  const seq = box.seq = (box.seq ?? 0) + 1, r = await sendRequest('consent', {}).catch(() => null);
+  if (seq !== box.seq) return;
+  const rows = (x) => (Array.isArray(x) ? x : []).filter((t) => typeof t?.from === 'string');
+  box.rows = r?.ok ? [...rows(r.attempts), ...rows(r.blocked)].sort((a, b) => b.last - a.last) : [];
+  paintTries(box);
+}
+/** One row per person (guests pooled as `guests`) and kind, newest first. Those from people I never allow are folded apart by
+ *  listOf, the same answer the Never allowed list shows, so a block set here moves its row at once (no re-read to race the
+ *  block's send). Nobody was told of any of them. */
+function paintTries(box) {
+  if (!box?.rows) return;
   box.textContent = '';
-  const refused = (rows) => (Array.isArray(rows) ? rows : []).filter((t) => typeof t?.from === 'string');
-  const open = refused(r?.attempts), shut = refused(r?.blocked);
-  if (!r?.ok || (!open.length && !shut.length)) return;
-  const nameOf = (id) => presentName(id) ?? id;
+  const shut = (t) => listOf(t.from) === 'block', open = box.rows.filter((t) => !shut(t)), blocked = box.rows.filter(shut);
   const line = (t, withBlock) => {
     const row = document.createElement('div'); row.className = 'row wide'; row.dataset.try = t.from;
     const nm = document.createElement('span'); nm.className = 'nm';
-    nm.textContent = `${nameOf(t.from)} · ${t.cls}${t.n > 1 ? ` ×${t.n}` : ''} · ${new Date(t.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    nm.textContent = `${personName(t.from)} · ${t.cls}${t.n > 1 ? ` ×${t.n}` : ''} · ${new Date(t.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     row.append(nm);
-    if (withBlock && t.from !== 'guests') { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'never allow'; b.title = `put ${nameOf(t.from)} on your Never allowed list`;
-      b.onclick = () => { const n = nameOf(t.from); if (setListed(t.from, 'block', n, { guest: guests.has(n) })) flashHint(`${n}: never allowed`); void paintTries(box); };
+    if (withBlock && t.from !== 'guests') { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'never allow'; b.title = `put ${personName(t.from)} on your Never allowed list`;
+      b.onclick = () => { const n = personName(t.from); if (setListed(t.from, 'block', n, { guest: guests.has(t.from) })) flashHint(`${n}: never allowed`); };
       const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.append(b); row.append(ctl); }
     return row;
   };
   if (open.length) { const head = document.createElement('div'); head.className = 'row wide';
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = 'Refused tries on you'; nm.title = 'nobody was told; only you see this'; head.append(nm); box.append(head);
     for (const t of open) box.append(line(t, true)); }
-  if (shut.length) { const d = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = `from people you never allow (${shut.length})`; d.append(sm);
-    for (const t of shut) d.append(line(t, false)); box.append(d); }
+  if (blocked.length) { const d = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = `from people you never allow (${blocked.length})`; d.append(sm);
+    for (const t of blocked) d.append(line(t, false)); box.append(d); }
 }

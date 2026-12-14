@@ -5,6 +5,7 @@
 //   · renderer select without needsReload (videopanel.js) → "grows the reload button"
 //   · presence dispatch not reaching setPresence (profile.js) → "presence() is busy" / "dock dot"
 //   · announceWorn not emitting avatar-worn (mybody.js)          → "announceWorn emits avatar-worn with the name (the switch site and the initial body call it)"
+//   · "never allow" waiting on a re-read (consentpanel.js)     → "never allow folds the row at once"
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/settings-panels-test.ts
 import { fileURLToPath } from "node:url";
@@ -208,6 +209,15 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   check('quad dispatch(fulldetail) reaches setFullDetail', since(c2, 'setFullDetail')[0]?.[1] === true);
   check('…and the quad\'s full-detail check reads it back', quad.fields().find((x: any) => x.k === 'fulldetail')?.value === true);
 }
+
+console.log('BODY — "never allow" on a refused try folds its row at once, even while the authority still reads it as open');
+{ stub.replies.consent = { ok: true, attempts: [{ from: 'u-pest', cls: 'touch', n: 2, last: Date.now() }, { from: 'guests', cls: 'move', n: 1, last: Date.now() - 1 }], blocked: [] };
+  const body = await openSection('body'); await tick();
+  const tries = body.querySelector('[data-tries]')!, inOpen = () => [...tries.children].filter((e) => e.tagName !== 'DETAILS').map((e) => (e as HTMLElement).dataset.try).filter(Boolean);
+  check('setup: both rows are open, only the person has a button', inOpen().join() === 'u-pest,guests' && tries.querySelectorAll('button').length === 1, tries.innerHTML);
+  (tries.querySelector('[data-try="u-pest"] button') as HTMLElement).click(); await tick();   // the stub's read still says attempts: consentsync's block hasn't landed
+  check('never allow folds the row at once', inOpen().join() === 'guests' && tries.querySelector('details [data-try="u-pest"]') !== null, tries.innerHTML);
+  delete stub.replies.consent; }
 
 // ============================================================ profile: presence
 console.log('PROFILE — presence dispatch reaches setPresence; the dock dot repaints on presence:me');

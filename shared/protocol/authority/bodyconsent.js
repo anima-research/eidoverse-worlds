@@ -27,10 +27,12 @@ const coolKey = (w, from) => (w.kindOf?.(from) === "anon" ? "guests" : from);
 function noteRefusal(w, from, to, cls, now) { const P = w.presence, who = coolKey(w, from);
   (P.refusals ??= []).push({ ts: now, from: who, to, cls }); P.refusals = P.refusals.filter((r) => now - r.ts < 600000);
   const mine = P.refusals.filter((r) => r.from === who && r.cls === cls), recent = mine.filter((r) => now - r.ts < 300000);
-  const people = new Set(recent.flatMap((r) => [].concat(r.to))).size, one = Math.max(...[].concat(to).map((t) => mine.filter((r) => [].concat(r.to).includes(t)).length));
-  if (((recent.length >= 5 && people >= 3) || one >= 10) && !(P.flagged?.[`${who}:${cls}`] > now)) {
-    (P.flagged ??= {})[`${who}:${cls}`] = now + 600000; w.appendMod({ actor: "system", verb: "auto-cooldown", who: from, class: cls,
-      why: `${one >= 10 ? `${one} refusals of ${cls} at one person in 10 min` : `${recent.length} refusals of ${cls} from ${people} people in 5 min`}${who === "guests" ? " (guests count as one)" : ""}. This only tells moderators; nothing was restricted` }); } }
+  const people = new Set(recent.flatMap((r) => [].concat(r.to))).size, at = (t) => mine.filter((r) => [].concat(r.to).includes(t)).length;
+  const hit = [].concat(to).reduce((a, t) => (at(t) > at(a) ? t : a)), one = at(hit), F = (P.flagged ??= {});
+  for (const [k, until] of Object.entries(F)) if (until <= now) delete F[k];
+  if (((recent.length >= 5 && people >= 3) || one >= 10) && !(F[`${who}:${cls}`] > now)) {
+    F[`${who}:${cls}`] = now + 600000; w.appendMod({ actor: "system", verb: "auto-cooldown", who, class: cls,
+      why: `${one >= 10 ? `${one} refusals of ${cls} at ${hit} in 10 min` : `${recent.length} refusals of ${cls} from ${people} people in 5 min`}${who === "guests" ? " (guests count as one)" : ""}. This only tells moderators; nothing was restricted` }); } }
 /** A blast's refused bodies (bodyGate with uncounted), counted toward the cool-down once for the whole blast. */
 export function noteBlastRefusals(w, from, tos, cls) { if (tos.length) noteRefusal(w, from, tos, cls, w.now()); }
 /** The relay refused `from`'s act on `to` itself (server/messages.ts bodyRefusal: a puppet or a grab): recorded and counted
