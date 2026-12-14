@@ -21,7 +21,8 @@ import { mergePose } from "../shared/humanoid.js";
 import { resolveBriefing } from "../shared/briefing.js";
 import { requestGrid, shapeReady, withShaping } from "../shared/terrainshape.js";
 import { foldOffset } from "../shared/clockoffset.js";
-import { bodyHeightFor, forgetReadings, gltfFor } from "./rigbones.ts";
+import { bodyHeightFor, forgetReadings, headerAndJson } from "./rigbones.ts";
+import { glbJson } from "./rig.ts";
 import { surfaceOffset, waveClock } from "../shared/waves.js";
 import { floatStep, footprintSurface } from "../shared/buoyancy.js";
 import { analyzeWater } from "../shared/waterkind.js";
@@ -1411,8 +1412,9 @@ export class WorldAgent {
     const avatar = this.avatar;
     if (this.bodyBoneNames && this.bodyBonesFor === avatar) return this.bodyBoneNames;
     try {
-      const g = await gltfFor(this.httpBase, avatar);
-      if (!g) throw new Error("no glTF JSON");
+      const buf = await headerAndJson(`${this.httpBase}/library/${avatar}`, { notFoundThrows: true });
+      if (!buf) throw new Error("no glTF JSON");
+      const g = glbJson(buf);
       const names = (g.nodes ?? []).filter((n: any) => n?.name).map((n: any) => n.name);
       if (this.avatar === avatar) {
         this.bodyBoneNames = names;
@@ -1422,7 +1424,7 @@ export class WorldAgent {
       }
     } catch (e) {
       if (this.avatar === avatar && this.bodyBonesFor !== avatar) this.bodyBonesFailedFor = avatar;
-      console.warn(`[door] couldn't read the bones of ${avatar}: ${(e as Error).message}`);
+      console.warn(`[door] couldn't read the bones of ${avatar}: ${(e as Error).message.replace(/^the world server answered /, "")}`);
     }
     return this.bodyBoneNames;
   }

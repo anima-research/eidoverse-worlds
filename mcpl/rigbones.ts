@@ -82,31 +82,27 @@ export function rigBonesFor(httpBase: string, avatarPath: string): Promise<RigBo
  *  this won't read (or 404/410/416 unless notFoundThrows is set). */
 export async function headerAndJson(url: string, opts: { timeoutMs?: number; notFoundThrows?: boolean; cache?: RequestCache } = {}): Promise<Uint8Array | null> {
   const { timeoutMs = WORLD_READ_MS, notFoundThrows = false, cache } = opts;
-  const upTo = async (end: number) => {
-    const ac = new AbortController();
-    const res = await fetch(url, {
-      ...(cache ? { cache } : {}),
-      headers: { Range: `bytes=0-${end}`, "Accept-Encoding": "identity" },
-      signal: AbortSignal.any([ac.signal, AbortSignal.timeout(timeoutMs)]),
-    });
-    return { res, ac };
-  };
-  const { res: head, ac: headAc } = await upTo(19);
+  const upTo = (end: number) => fetch(url, {
+    ...(cache ? { cache } : {}),
+    headers: { Range: `bytes=0-${end}`, "Accept-Encoding": "identity" },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const head = await upTo(19);
   if (!head.ok) {
-    letGo(head, headAc);
+    letGo(head);
     if (!notFoundThrows && (head.status === 404 || head.status === 410 || head.status === 416)) return null;
     throw new Error(`the world server answered ${head.status}`);
   }
-  if (head.status !== 206) return prefixOf(head, headAc);
-  const buf = await readAtMost(head, 20, headAc);
-  if (buf.length < 20) return null;
+  if (head.status !== 206) return prefixOf(head);
+  const buf = await readAtMost(head, 20);
+  if (buf.length < 20) return buf.length >= 4 && new DataView(buf.buffer, buf.byteOffset).getUint32(0, true) !== GLB_MAGIC ? buf : null;
   const dv = new DataView(buf.buffer, buf.byteOffset);
   if (dv.getUint32(0, true) !== GLB_MAGIC) return buf;   // not a GLB: glbJson says what it is
   const len = dv.getUint32(12, true);
   if (len > GLB_MAX_JSON) return null;
-  const { res: body, ac: bodyAc } = await upTo(19 + len);
-  if (!body.ok) { letGo(body, bodyAc); throw new Error(`the world server answered ${body.status}`); }
-  const all = body.status === 206 ? await readAtMost(body, 20 + len, bodyAc) : await prefixOf(body, bodyAc);
+  const body = await upTo(19 + len);
+  if (!body.ok) { letGo(body); throw new Error(`the world server answered ${body.status}`); }
+  const all = body.status === 206 ? await readAtMost(body, 20 + len) : await prefixOf(body);
   if (!all || all.length < 20) throw new Error("the model changed while it was read");
   const dv2 = new DataView(all.buffer, all.byteOffset);
   if (dv2.getUint32(0, true) !== GLB_MAGIC || dv2.getUint32(12, true) !== len) throw new Error("the model changed while it was read");
@@ -114,11 +110,11 @@ export async function headerAndJson(url: string, opts: { timeoutMs?: number; not
   return all;
 }
 const GLB_MAGIC = 0x46546c67;   // "glTF"
-/** An answer this read won't use: its body is cancelled and socket aborted, not left open until the deadline. */
-const letGo = (r: Response, ac?: AbortController) => { r.body?.cancel().catch(() => {}); ac?.abort(); };
+/** An answer this read won't use: its body is cancelled, not left open until the deadline. */
+const letGo = (r: Response) => { r.body?.cancel().catch(() => {}); };
 
-/** Read at most `max` bytes off a response stream, cancelling and aborting only if more bytes remain. */
-async function readAtMost(res: Response, max: number, ac?: AbortController): Promise<Uint8Array> {
+/** Read at most `max` bytes off a response stream, cancelling immediately if more bytes remain. */
+async function readAtMost(res: Response, max: number): Promise<Uint8Array> {
   if (!res.body) return new Uint8Array(0);
   const reader = res.body.getReader(), parts: Uint8Array[] = [];
   let have = 0, eof = false;
@@ -133,14 +129,14 @@ async function readAtMost(res: Response, max: number, ac?: AbortController): Pro
     return concat(parts, have);
   } finally {
     const cl = res.headers.get("content-length");
-    if (!eof && !(cl !== null && Number(cl) === have)) { reader.cancel().catch(() => {}); ac?.abort(); }
+    if (!eof && !(cl !== null && Number(cl) === have)) reader.cancel().catch(() => {});
   }
 }
 
-/** A whole-file answer's header and JSON chunk, read off its stream, which is then cancelled and aborted: the rest is
- *  the BIN chunk, which nothing here reads. Null for fewer than a header's bytes, or a JSON chunk past GLB_MAX_JSON;
- *  throws for a stream that ends inside its JSON chunk (cut off: asked again). */
-async function prefixOf(res: Response, ac?: AbortController): Promise<Uint8Array | null> {
+/** A whole-file answer's header and JSON chunk, read off its stream, which is then cancelled: the rest is the BIN
+ *  chunk, which nothing here reads. Null for fewer than a header's bytes (or non-GLB returned for glbJson), or a JSON
+ *  chunk past GLB_MAX_JSON; throws for a stream that ends inside its JSON chunk (cut off: asked again). */
+async function prefixOf(res: Response): Promise<Uint8Array | null> {
   if (!res.body) return null;
   const reader = res.body.getReader(), parts: Uint8Array[] = [];
   let have = 0, need = 20, eof = false;
@@ -159,7 +155,14 @@ async function prefixOf(res: Response, ac?: AbortController): Promise<Uint8Array
         return buf.subarray(0, need);
       }
       const { done, value } = await reader.read();
-      if (done) { eof = true; if (have < 20) return null; throw new Error("the world server stopped sending the file inside its JSON chunk"); }
+      if (done) {
+        eof = true;
+        if (have < 20) {
+          const buf = concat(parts, have);
+          return have >= 4 && new DataView(buf.buffer, buf.byteOffset).getUint32(0, true) !== GLB_MAGIC ? buf : null;
+        }
+        throw new Error("the world server stopped sending the file inside its JSON chunk");
+      }
       const limit = need > 20 ? need : 20 + GLB_MAX_JSON;
       const cap = Math.max(0, limit - have);
       const take = value.length > cap ? value.subarray(0, cap) : value;
@@ -167,7 +170,7 @@ async function prefixOf(res: Response, ac?: AbortController): Promise<Uint8Array
     }
   } finally {
     const cl = res.headers.get("content-length");
-    if (!eof && !(cl !== null && Number(cl) === have)) { reader.cancel().catch(() => {}); ac?.abort(); }
+    if (!eof && !(cl !== null && Number(cl) === have)) reader.cancel().catch(() => {});
   }
 }
 const concat = (parts: Uint8Array[], n: number) => {
