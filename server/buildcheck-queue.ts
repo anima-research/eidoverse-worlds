@@ -6,7 +6,7 @@ import { windowLimiter } from "./ratewindow.ts";
 import { disposable } from "./disposable.ts";
 import { sha256Bytes as sha256 } from "../shared/protocol/hash.js";
 
-export const CHECK_VERSION = 4;
+export const CHECK_VERSION = 5;
 export const checkConfig = {
   runner: join(ROOT, "server", "buildcheck-run.ts"),
   timeoutMs: 90_000,

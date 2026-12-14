@@ -1,3 +1,4 @@
+// gate: lane=browser
 // xr-mirror-probe — Settings › VR › desktop view draws the scene onto the canvas at the CANVAS's size while presenting.
 // The bug (xrmirror.js header): three's XRManager gives the renderer's CanvasTarget the XR layer's size for the whole
 // session, so every canvas pass drew through an intermediate target the size of both eyes. IWER sizes its layer from
@@ -14,26 +15,17 @@
 // row); make the killswitch need 300 slow frames, or 31 (the killswitch rows). Rows B (the banner): in xrmirror.js, show 'In VR'
 // before a session (B1), no sync at entry (B2), no xr:prefs listener (B4; B3 was folded into it, 12-07), left:40% (B5), 'In VR' over the killed
 // banner (B6), no hide at exit (B7).
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
-const { check, na, done } = checker();
+import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
+const C = checker(), { check, done } = C;
 const LAYER = [4000, 2000];
 const J = (x) => JSON.stringify(x);
 const { browser, page } = await launchBrowser();
-const noGL = await noWebGL2(page);
-if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-confirm: every row is n/a, with the reason
-  na('xr-mirror (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
-  console.log(`OPTIONAL xr-mirror: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-  await browser.close(); done(` (${noGL})`);
-}
-// Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
-check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-if (noGL) { await browser.close(); done(); }
+await xrGLOrNa('xr-mirror', page, C, () => browser.close());
 
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
 const errs = [];
 // a pinned main thread must print a line, not hang the run
-const ev = (pg, fn, arg, ms = 60000) => Promise.race([pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error(`evaluate timed out after ${ms} ms`)), ms))]);
+const ev = evalTimeout;
 try {
   const pg = await page();
   pg.on('pageerror', (e) => errs.push(String(e)));

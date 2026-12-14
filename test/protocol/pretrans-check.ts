@@ -1,3 +1,4 @@
+// gate: needs=python3
 // test/protocol/pretrans-check.ts — the protocol edges the Commons translation makes permanent (review 2026-10-07
 // "protocol shape", H1–H5, M3, M5, M7, L2, L3; R's rulings the same day). Every case here was red before its fix.
 //   bun test/protocol/pretrans-check.ts               every case
@@ -131,7 +132,7 @@ await C("A1", "the agent tools call a translated act what the log calls it: impo
 const py = (args: string[], cwd = path.join(T, "spec/conformance")) => Bun.spawnSync([process.env.PYTHON || "python3", "-B", ...args], { cwd, env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
 await C("G1", "gov.py: a lower tier can't add or promote keys into a higher tier (test_gov.py, with the reviewer's escalation as GV1)", () => {
   const r = py(["test_gov.py"]); const out = r.stdout.toString() + r.stderr.toString(); return [r.exitCode === 0, out.split("\n").filter((l) => /FAIL|passed|Error/.test(l))]; });
-await C("G2", "the suite runs the governance tests (compare.ts lists test_gov.py)", () => /"test_gov\.py"/.test(read("test/protocol/compare.ts")));
+await C("G2", "the suite runs the governance tests (conformance-check.ts lists test_gov.py)", () => /"test_gov\.py"/.test(read("test/protocol/conformance-check.ts")));
 await C("G3", "§13 marks governance RESERVED (review #260 item 8): the server never writes a `sequencer` entry and refuses a log holding one; the draft rules (GOV-1..5, the signed message) live on the wishlist and in gov.py, not in the spec", () => {
   const g = SPEC.slice(SPEC.indexOf("## 13."), SPEC.indexOf("## 14."));
   const need = ["Governance is RESERVED", "refuses to serve a log that holds one", "conformance/gov.py", "not normative"]; const gone = ["eidoverse-gov:", "GOV-3"];
@@ -417,7 +418,7 @@ await C("K20", "a person whose name begins local: is a name, not an account (tra
   const spawn = lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "spawn");
   return [ann.length === 1 && Object.keys(r.planned).length === 1 && !(r.planned[ann[0]].subs ?? []).length && spawn?.actor === ann[0] && w[`roles:${ann[0]}`]?.role === "builder",
     { ann, planned: r.planned, spawn: spawn?.actor, roles: Object.keys(w).filter((k) => k.startsWith("roles:")) }]; });
-await C("K21", "the sweep's independent reading agrees with the translator on accounts (test/protocol/sweep.ts over a world with a local: placer, an entry keyed by an account, a component an account names and fills, its only one, the same under an escaped name, a role and a ban kept by their account, a ban by someone named by their account, and a local: account in a kept value): no loss, and the snapshot oracle's reading of the directory finds a local: sub's person", async () => {
+await C("K21", "the sweep's independent reading agrees with the translator on accounts (test/protocol/sweep-check.ts over a world with a local: placer, an entry keyed by an account, a component an account names and fills, its only one, the same under an escaped name, a role and a ban kept by their account, a ban by someone named by their account, and a local: account in a kept value): no loss, and the snapshot oracle's reading of the directory finds a local: sub's person", async () => {
   const { spawnSync } = await import("node:child_process");
   const W = scratch("k21"), dir = path.join(W, "worlds", "acct"); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
@@ -433,7 +434,7 @@ await C("K21", "the sweep's independent reading agrees with the translator on ac
     // a ban kept by its account, and a ban by someone named by their account (its `by`, dropped with no mapper)
     { seq: 8, ts: 9, actor: "world", verb: "ban", args: { id: "human:discord:45", reason: "spam" } },
     { seq: 9, ts: 10, actor: "human:discord:46", verb: "ban", args: { id: "Zed", reason: "spam" } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const p = spawnSync(process.execPath, [path.join(T, "test/protocol/sweep.ts")], { cwd: T, env: { ...process.env, PROTOCOL_WORLDS: path.join(W, "worlds") }, encoding: "utf8", timeout: 120000 });
+  const p = spawnSync(process.execPath, [path.join(T, "test/protocol/sweep-check.ts")], { cwd: T, env: { ...process.env, PROTOCOL_WORLDS: path.join(W, "worlds") }, encoding: "utf8", timeout: 120000 });
   const out = `${p.stdout}${p.stderr}`; const fails = out.split("\n").filter((l) => /FAIL/.test(l));
   // the sweep counts this world beside the repo's own fixture logs (distinct by content, as it reads them)
   const seen = new Set<string>(); const walk = (d: string, depth = 0) => { if (depth > 5) return; for (const n of fs.readdirSync(d)) { const q = path.join(d, n);

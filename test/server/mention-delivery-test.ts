@@ -6,7 +6,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratchSequencer, freePort, ROOT } from "../harness/harness.ts";
+import { scratchSequencer, startDoor } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 
@@ -39,19 +39,19 @@ const h = await scratchSequencer("mention-delivery", {
     serverEnv.AGENT_TOKENS_PATH = tokenPath;
   },
 });
-const port = freePort(h.PORT + 100);
 const statePath = join(h.SCRATCH, "state.json");
 // First visitor admission exercises the older timestamp-only replay path.
 writeFileSync(statePath, JSON.stringify({ "visitor-guest": 1 }));
 const examplePath = join(h.SCRATCH, "tokens.example.json");
 writeFileSync(examplePath, "{}");
-const door = h.track(Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  cwd: ROOT,
-  env: { ...process.env, ...authEnv, MCPL_PORT: String(port), MCPL_INSTANCE_NONCE: h.NONCE,
-    WORLD_URL: h.BASE.replace("http", "ws") + "/ws", WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
-    MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath },
-  stdout: Bun.file(join(h.SCRATCH, "door.log")), stderr: Bun.file(join(h.SCRATCH, "door.stderr.log")),
-}));
+const startedDoor = await startDoor({
+  ...process.env, ...authEnv, MCPL_INSTANCE_NONCE: h.NONCE,
+  WORLD_URL: h.BASE.replace("http", "ws") + "/ws", WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
+  MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,
+}, h.SCRATCH, { from: h.PORT + 100, tag: "door" });
+if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
+const port = startedDoor.port;
+h.track(startedDoor.proc);
 const S = suite("mention-delivery"), { ok, done } = S;
 const check = (name: string, cond: unknown, detail?: unknown) => ok(cond, name, detail);
 const hosts: Host[] = [];
@@ -108,10 +108,6 @@ class Host {
 }
 
 try {
-  await until("owned door ready", async () => {
-    try { return (await (await fetch(`http://127.0.0.1:${port}/healthz`)).text()).trim() === `ok ${h.NONCE}`; }
-    catch { return false; }
-  }, { ms: 8000 });
   let listener = await new Host("listener-token").init();
   const artie = await new Host("artie-token").init();
   let twinSaid = "";
@@ -180,8 +176,8 @@ try {
   check("refused reload cannot erase an active author's name", (await listener.message("after-failed-reload-marker")).author.name === "Artie (kube)");
 } catch (error) {
   check("the sequence ran to its end", false, String(error));
-  console.error(readFileSync(join(h.SCRATCH, "door.stderr.log"), "utf8"));
-  console.error(readFileSync(join(h.SCRATCH, "door.log"), "utf8"));
+  console.error(readFileSync(startedDoor.errPath, "utf8"));
+  console.error(readFileSync(startedDoor.logPath, "utf8"));
   h.record("failure.jsonl", { error: String(error) });
 } finally {
   for (const host of hosts) host.ws.close();

@@ -167,7 +167,6 @@ fs.rmSync(tmp, { recursive: true, force: true });
 { const d = fs.mkdtempSync(path.join(os.tmpdir(), "shard-plan-")), f = path.join(d, "receipt.json"); fs.writeFileSync(f, "{\"kept\":1}\n");
   const r = run("--shard", "1/6", "--plan", "--receipt", f), kept = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null; fs.rmSync(d, { recursive: true, force: true });
   ok(r.status === 0 && kept === "{\"kept\":1}\n", "P8 run.ts --shard 1/6 --plan --receipt <file> leaves a receipt already at <file> as it was: a plan runs nothing, so it writes and deletes nothing", { status: r.status, kept }); }
-
 // ---- W: the workflow runs each OS's whole split and merges it with the same N ----
 // GitHub's expansion: the lists' product, less `exclude`; then each `include` row adds its keys to every combination it doesn't
 // contradict on a key the lists gave (os, shard), and a row that fits none is a combination of its own

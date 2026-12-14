@@ -1,3 +1,4 @@
+// gate: timeout=210
 // The door's typing relay (mcpl/typing-relay.ts) on a short clock: signals at `start`, keeps on while the host re-says
 // `start`, stops at `stop` or when the refresh is overdue (a lost `stop` can't leave the dots up), and only through the
 // body the latest `start` named. The wire is typing-mcpl-test.ts. Waits: test/gate/wait.ts.
@@ -5,6 +6,7 @@
 import { TypingRelay, TYPING_REASSERT_MS, TYPING_OVERDUE_MS } from "../../mcpl/typing-relay.ts";
 import { suite } from "../gate/suite.ts";
 import { came, pause } from "../gate/wait.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 
 const S = suite("typing-relay");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
@@ -46,13 +48,12 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
 {
   // the default clock is monotonic: a wall clock stepped back an hour must not hold off the overdue stop
   const r = new TypingRelay(REASSERT, OVERDUE), b = body();
-  const wall = Date.now;
   try {
     r.start(b);
-    Date.now = () => wall() - 3_600_000;
-    check("a wall clock stepped back doesn't hold off the overdue stop", await came(() => !r.active, { ms: DEADLINE, step: 5 }));
+    await withFakeClock({ date: (wall) => wall() - 3_600_000 }, async () => {
+      check("a wall clock stepped back doesn't hold off the overdue stop", await came(() => !r.active, { ms: DEADLINE, step: 5 }));
+    });
   } finally {
-    Date.now = wall;
     r.stop();
   }
 }
@@ -102,17 +103,13 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   ag.joined = true;
   ag.ws = { readyState: 1, send() { sent++; } } as unknown as WebSocket;
   ag.typing();
-  const wall = Date.now;
-  try {
-    Date.now = () => wall() - 3_600_000;
+  await withFakeClock({ date: (wall) => wall() - 3_600_000 }, async () => {
     ag.typing();
     check("the body sends at most one typing signal a second", sent === 1, `sent=${sent}`);
     await pause("past the body's one-a-second throttle", 1100);
     ag.typing();
     check("a wall clock stepped back doesn't hold the body's next signal", sent === 2, `sent=${sent}`);
-  } finally {
-    Date.now = wall;
-  }
+  });
 }
 
 S.done();

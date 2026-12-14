@@ -5,10 +5,12 @@
 // plate, its own body does not cut it, bubbles on top) are gated nowhere now: typing-pill-test holds the sprites' depth
 // settings only, no pixels. plateanchor-test holds where a plate hangs, namereveal-test the hold-to-reveal input.
 import { plugin } from "bun";
-import { stubResolve } from "../harness/stub.ts";
+import { stubModule } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
-const STUB = `${import.meta.dir}/../stubs/platecard-stub.mjs`;
-plugin({ name: "platecard-stub", setup(b) { stubResolve(b, /^(\.\.?\/)+(xr\/domquad|base)\.js$/, () => ({ path: STUB })); } });
+plugin({ name: "platecard-stub", setup(b) {
+  stubModule(b, /^(\.\.?\/)+base\.js$/, "const h=new Map(); export const bus={on(t,f){(h.get(t)??h.set(t,[]).get(t)).push(f);},emit(t,p){for(const f of h.get(t)??[])f(p);}}, CONFIG={name:'tester',world:'w',token:'',params:new URLSearchParams()}, tee=()=>{}, report=()=>{};");
+  stubModule(b, /^(\.\.?\/)+xr\/domquad\.js$/, "export const prepareQuadMaterial = () => {};");
+} });
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 GlobalRegistrator.register({ width: 1280, height: 720 });
 const THREE = await import("three");

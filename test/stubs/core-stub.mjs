@@ -19,7 +19,9 @@ class MeshPhysicalNodeMaterial extends THREE_RAW.MeshPhysicalMaterial {
 class NodeMaterial extends THREE_RAW.Material { constructor(p) { super(); this.isNodeMaterial = true; if (p) this.setValues(p); } }
 // avatar.js's nameplate is a SpriteNodeMaterial (WebGPU only); the plain sprite material stands in
 class SpriteNodeMaterial extends THREE_RAW.SpriteMaterial { constructor(p) { super(p); this.isNodeMaterial = true; } }
-export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial });
+// lightrig's casting slot takes pointshadow.js's PointShadowNode subclass headless (lamp-slot-policy-test.mjs)
+class PointShadowNode { constructor(light) { this.light = light; } }
+export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial, PointShadowNode });
 export const scene = { add() {}, remove() {} };
 export const ground = null;
 export const grid = null;

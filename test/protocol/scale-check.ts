@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR timeout=625 meter=native
 // test/protocol/scale-check.ts — the authority at scale, and what the 10-06 reviews found there (the 10-06 top-down review
 // S0-2, S0-3 and S3's request globals; the 10-06 security review pass 2, H-A and M-C). Every world on a server shares
 // ONE thread, and every request goes through shared/protocol/authority.js on it: no request may hold it for long.
@@ -29,8 +30,10 @@
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, archiveTo, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE, scratch, archiveTo, linkInto, readLF } from "../gate/common.ts";
+import { mutantTree } from "../gate/mutants.ts";
 import { suite } from "../gate/suite.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 
 import { CAPACITY, CAPACITY_CEILING } from "../../shared/protocol/authority.js";
 import { COMPONENTS } from "../../shared/protocol/componentspec.js";
@@ -101,13 +104,6 @@ async function runSelf(tree: string, only: string[] | null, timeoutMs = 0) {
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]); const code = await p.exited; if (t) clearTimeout(t);
   return { code, timedOut, out: out + err };
 }
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "test", "defs", "client", "mcpl"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));
-  for (const f of ["package.json", "tsconfig.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
 if (argv.includes("--mutants")) {
   let bad = 0, ran = 0; const only = opt("only")?.split(",") ?? null;
   // I4 needs the library's GLBs; without them its row is red for want of them, which would credit its mutant with a kill
@@ -116,7 +112,7 @@ if (argv.includes("--mutants")) {
   for (const [name, file, find, repl, cases] of MUTANTS) {
     if (only && !cases.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cases.length)) continue;
     if (noLib && cases.length && cases.every((c) => c === "I4")) { console.log(`skip mutant '${name}': the library isn't on this host (${LIB}), so I4 can't judge it`); continue; }
-    ran++; const d = mutantTree("smut");
+    ran++; const d = mutantTree("smut", { copy: ["shared", "server", "tools", "test", "defs", "client", "mcpl", "package.json", "tsconfig.json", "bunfig.toml"] });
     // a gate in two places is reverted in both (each in its own file, the row's by default)
     const edits: [string, string, string][] = (Array.isArray(find) ? find : [[find, repl]]).map(([a, b, g]) => [g ?? file, a, b]);
     const missing = edits.find(([g, a]) => readLF(path.join(d, g)).split(a).length !== 2);
@@ -355,10 +351,10 @@ const cases: Case[] = [
         request: async () => { const r = { ok: true }; RM.authorityTime.set(r, 1000 * RM.METER_SCALE); return r; } } }; me.world = w;
       const ask = () => new Promise<any>((res) => RW.REQUEST_MESSAGES.request({ c: me, ws: { send: (d: string) => res(JSON.parse(d)) }, expel: () => {}, sweep: () => {} },
         { type: "request", id: 1, verb: "set", args: { id: "@world", component: "note", value: 1 } }));
-      const got: string[] = [], why: string[] = [], realNow = Date.now, t0 = realNow();
-      Date.now = () => t0;
-      try { for (let i = 0; i < 4; i++) { const r = await ask(); got.push(r.reply?.refused?.code ?? (r.ok ? "ok" : "no")); why.push(r.reply?.refused?.reason ?? ""); } }
-      finally { Date.now = realNow; }
+      const got: string[] = [], why: string[] = [];
+      await withFakeClock({ date: true }, async () => {
+        for (let i = 0; i < 4; i++) { const r = await ask(); got.push(r.reply?.refused?.code ?? (r.ok ? "ok" : "no")); why.push(r.reply?.refused?.reason ?? ""); }
+      });
       return { got, why: why[3], scale: RM.METER_SCALE, cap: 3000 * RM.METER_SCALE }; },
     good: (o) => o.scale === 1 && o.cap === 3000 && o.got?.join() === "ok,ok,ok,rate" && (o.why ?? "").includes(`took ${o.cap} ms of the server's time in 10 s (at most ${o.cap};`) },
   { id: "Q5", what: "settling orphaned holds at load is bounded: 400 holders left by a crash end quickly, the first ≤16 settled, the rest said to wait (counts and time only; how each is put down is grab-check's)", run(s) { cast(s);

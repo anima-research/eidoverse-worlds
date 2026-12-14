@@ -1,3 +1,4 @@
+// gate: lane=browser
 // htmlmesh-wrap-probe — a VR panel's text that WRAPS draws on its own lines, after what precedes it. Before, a wrapped
 // text node was one fillText at its bounding box: a chat message began at the line's left edge, over the name, and
 // the wrapped lines stayed empty (the owner's headset pass, 09-27). Real client page; the real vendored HTMLMesh.

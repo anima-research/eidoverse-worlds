@@ -1,3 +1,4 @@
+// gate: lane=browser
 // getting up and rejoining after going limp, in a real browser: the body
 // stands on the floor it lay on — a stair landing, an upper floor — through
 // the shipping call sites (localbody.js getUp; a reload's restore through the

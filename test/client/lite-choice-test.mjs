@@ -157,8 +157,8 @@ console.log('  -- the tripwire is per world: capability is a property of the (de
 }
 
 console.log('  -- a renderer is never lite (rule 0; 2026-10-24, the roaming renderers) --');
-// The /snap renderers' watchdog kills them by design, and a kill runs no pagehide: the tripwire read every kill as a
-// device that cannot, two in a row landed four of five roamers in lite, and a lite roamer answered every snapshot in
+// The /screenshot renderers' watchdog kills them by design, and a kill runs no pagehide: the tripwire read every kill as a
+// device that cannot, two in a row landed four of five roamers in lite, and a lite roamer answered every screenshot in
 // the world it was sent to "this client has no renderer".
 const macUA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 HeadlessChrome/141 Safari/537.36';
 check('a renderer is full on a desktop', desk('renderer').lite === false && desk('renderer').why === 'renderer');

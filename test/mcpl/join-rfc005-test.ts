@@ -13,16 +13,17 @@ import { fileURLToPath } from "node:url";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, statSync, readFileSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, scratchState, startDoor, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
-// probe-then-release is racy, which is why readiness below verifies ownership rather than trusting whatever answers
-const WPORT = freePort(8950);
-const MPORT = freePort(WPORT + 2000);
-const worldsDir = mkdtempSync(join(tmpdir(), "eido-join-"));
-const tokensPath = join(worldsDir, "tokens.json");
+const runDir = mkdtempSync(join(tmpdir(), "eido-join-"));
+const worldsDir = join(runDir, "worlds");
+const logDir = join(runDir, "logs");
+mkdirSync(worldsDir, { recursive: true });
+mkdirSync(logDir, { recursive: true });
+const tokensPath = join(runDir, "tokens.json");
 // the worlds an agent may join exist before the run (joining never founds one; a world is founded by its operator)
 foundWorlds(worldsDir, ["commons", "annex"]);
 // a world the roamer agent owns, for THE WORLD DECIDES below (its owner closes and opens it)
@@ -33,7 +34,7 @@ writeFileSync(join(worldsDir, "rehearsal", "log.jsonl"), [
   { seq: 0, ts: 1_700_000_000_000, actor: "world", verb: "grant", args: { id: "Roamer", role: "owner", sub: "agent:token:roamer" } },
 ].map((e) => JSON.stringify(e)).join("\n") + "\n");
 // The door's durable state lives with this run's scratch and dies with it.
-const statePath = join(worldsDir, "state.json");
+const statePath = join(runDir, "state.json");
 // Repository state must be untouched by a run. Snapshot before, compare after.
 const REPO_STATE = fileURLToPath(new URL("../../mcpl/state.json", import.meta.url));
 const repoStateBefore = existsSync(REPO_STATE)
@@ -55,70 +56,17 @@ writeFileSync(tokensPath, JSON.stringify({
 const S = suite("join-rfc005");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
 
-// A nonce this run owns, echoed by the door's /healthz.
+// A nonce this run owns, echoed by the door's /healthz (and /version on the world).
 const NONCE = `t${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
 
-// Every child is registered as it is spawned, so the finally block and the exit hook reach it even if a later spawn
-// throws.
-const spawned: { pid: number; kill: (sig?: string) => void; exitCode: number | null }[] = [];
-function spawnChild(args: string[], env: Record<string, string>) {
-  const child = Bun.spawn(args, { env: { ...process.env, ...env }, stdout: "ignore", stderr: "ignore" });
-  spawned.push(child as unknown as typeof spawned[number]);
-  return child;
-}
-// Last-resort net: if anything between here and the try throws (a spawn included: installed before the first; bot #333 203), or the process
-// dies by signal, the children still go. process.exit does NOT run finally
-// blocks, so this cannot be left to the one at the bottom.
-const reap = () => { for (const c of spawned) { try { c.kill(); } catch { /* gone */ } } };
-process.on("exit", reap);
-process.on("uncaughtException", (e) => { reap(); console.error(e); process.exit(1); });
-const world = spawnChild([process.execPath, "server/server.ts"], {
-  ...scratchState(), PORT: String(WPORT), WORLDS_DIR: worldsDir, WORLD_INSTANCE_NONCE: NONCE, SKIP_OPT_SWEEP: "1",
-  // the sequencer reads the SAME credential file as the door (as in production, where both read mcpl/tokens.json): the
-  // world honours the same enrolments, and the door asks it /access as the agent, so it must know the agent's bearer
-  AGENT_TOKENS_PATH: tokensPath, HN_SESSIONS_FILE: join(worldsDir, "sessions.json"),
-});
 // Seed a stale tmp, as a previous incarnation killed between write and rename leaves: the door must sweep it at boot,
 // so the "no temp file" rows exercise the cleanup on every run.
 writeFileSync(`${statePath}.tmp`, "");
 const seqsWritten: Record<string, number>[] = [];
-const stateWatch = watch(worldsDir, (_, file) => {
+const stateWatch = watch(runDir, (_, file) => {
   if (file !== "state.json") return;
   try { seqsWritten.push(JSON.parse(readFileSync(statePath, "utf8")).__seq ?? {}); } catch { /* replaced again as it was read */ }
 });
-const doorEnv = {
-  MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
-  MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
-  MCPL_WAIT_FLOOR_MS: "100", MCPL_WAIT_CAP_MS: "250",
-};
-let mcpl = spawnChild([process.execPath, "mcpl/net-server.ts"], doorEnv);
-async function startDoor(extraEnv: Record<string, string>) {
-  const port = freePort(MPORT + 10);
-  const child = spawnChild([process.execPath, "mcpl/net-server.ts"], {
-    ...doorEnv, MCPL_PORT: String(port), MCPL_STATE: join(worldsDir, `state-${port}.json`), ...extraEnv,
-  });
-  await until(`door :${port} /healthz echoes our nonce`, async () => {
-    if (child.exitCode !== null) throw new Error(`door :${port} exited early (${child.exitCode})`);
-    const r = await fetch(`http://127.0.0.1:${port}/healthz`).catch(() => null);
-    return !!r?.ok && (await r.text()).trim() === `ok ${NONCE}`;
-  }, { ms: 15_000 });
-  const stop = async () => {
-    try { child.kill(); } catch { }
-    await tryUntil(`door :${port} exits`, () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 });
-  };
-  return { port, child, stop };
-}
-/** Restart ONLY the door — same port, same state file, same nonce — and wait
- *  until the new process proves it is ours. (§4l: what a door restart keeps.) */
-async function restartDoor() {
-  try { mcpl.kill(); } catch { /* already gone */ }
-  await tryUntil("the old door exits", () => mcpl.exitCode !== null || mcpl.signalCode !== null, { ms: 5000 });
-  mcpl = spawnChild([process.execPath, "mcpl/net-server.ts"], doorEnv);
-  await ready("restarted door /healthz echoes our nonce", async () => {
-    const r = await fetch(`http://127.0.0.1:${MPORT}/healthz`);
-    return r.ok && (await r.text()).trim() === `ok ${NONCE}`;
-  });
-}
 
 /** PIDs listening on a TCP port, from the OS; null when this platform cannot answer (no `ss`), which is not the same
  *  as "nothing is listening". Linux-only, so it is the second opinion: the portable proof is the per-run nonce. */
@@ -154,17 +102,6 @@ function descendantsOf(root: number): number[] {
   return out;
 }
 
-/** until() on a readiness probe, failing FAST (not at the deadline) when a child dies or the probe names a stale
- *  listener: the probe returns true when ready, a string when it never will be. */
-async function ready(what: string, probe: () => Promise<boolean | string>, ms = 20_000) {
-  const r = await until(what, async () => {
-    if (world.exitCode !== null) return `world child exited early (code ${world.exitCode})`;
-    if (mcpl.exitCode !== null) return `door child exited early (code ${mcpl.exitCode})`;
-    return await probe();
-  }, { ms });
-  if (r !== true) throw new Error(`${what}: ${r}`);
-}
-
 /** The port must be held by the child we spawned (or a descendant). This is
  *  the OS's answer, not the app's — an app endpoint can only tell you what the
  *  app believes, and a stale listener believes it is fine. */
@@ -186,42 +123,53 @@ function ownsPort(name: string, port: number, child: { pid: number }) {
   };
 }
 
-/** Whether the OS-level check ran on this platform: printed, so a reader knows which proofs the run got. */
-async function osOwnershipAvailable(): Promise<boolean> {
-  return (await listenerPids(WPORT)) !== null && existsSync("/proc");
-}
-
-// Identity, not liveness: "the port answers" is the check a stale listener passes. Every probe runs inside the try,
-// so a startup or identity failure still reaches the teardown.
+// Identity, not liveness: startServer/startDoor prove per-attempt nonce ownership before returning, and ownsPort adds
+// the OS-level second opinion on Linux. Every child starts inside the try so startup failures still reach teardown.
+let world: Awaited<ReturnType<typeof startServer>> | null = null;
+let mcpl: Awaited<ReturnType<typeof startDoor>> | null = null;
 let osOwnership = false;
 try {
-await ready("world /version echoes our nonce", async () => {
-  const r = await fetch(`http://127.0.0.1:${WPORT}/version`);
-  if (!r.ok) return false;
-  const body = await r.json().catch(() => null) as { instance?: string } | null;
-  // A world answering WITHOUT our instance field is a stale listener, not a
-  // slow start — say so rather than spinning until the deadline.
-  if (body && !("instance" in body)) {
-    return "a world answered but WITHOUT our nonce — stale listener on this port";
-  }
-  return body?.instance === NONCE;
-});
-await ready("world port is owned by OUR child", ownsPort("world", WPORT, world));
-// Two independent proofs for the door: it echoes a nonce only we set, AND the
-// OS says the port is our child's. The nonce is the PORTABLE one; the OS check
-// is a stricter second opinion, and is skipped (loudly, below) where the
-// platform cannot answer.
-await ready("door /healthz echoes our nonce", async () => {
-  const r = await fetch(`http://127.0.0.1:${MPORT}/healthz`);
-  if (!r.ok) return false;
-  const body = (await r.text()).trim();
-  if (body === "ok") return "a door answered but WITHOUT our nonce — stale listener on this port";
-  return body === `ok ${NONCE}`;
-});
-await ready("door port is owned by OUR child", ownsPort("door", MPORT, mcpl));
+world = await startServer({
+  ...process.env, ...scratchState(), WORLDS_DIR: worldsDir, WORLD_INSTANCE_NONCE: NONCE, SKIP_OPT_SWEEP: "1",
+  // the sequencer reads the SAME credential file as the door (as in production, where both read mcpl/tokens.json): the
+  // world honours the same enrolments, and the door asks it /access as the agent, so it must know the agent's bearer
+  AGENT_TOKENS_PATH: tokensPath, HN_SESSIONS_FILE: join(runDir, "sessions.json"),
+}, logDir, { from: 8950, probe: "/version", ms: 20_000, tag: "world" });
+if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.logPath}`);
+const WPORT = world.port;
+
+const doorEnv = {
+  ...process.env,
+  WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
+  MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
+  MCPL_WAIT_FLOOR_MS: "100", MCPL_WAIT_CAP_MS: "250",
+};
+mcpl = await startDoor(doorEnv, logDir, { from: WPORT + 2000, ms: 20_000, tag: "door" });
+if (mcpl.dead) throw new Error(`MCPL door failed to start (exit ${mcpl.proc.exitCode}); logs at ${mcpl.logPath}`);
+const MPORT = mcpl.port;
+
+async function startExtraDoor(extraEnv: Record<string, string>, tag: string) {
+  const door = await startDoor({
+    ...doorEnv, MCPL_STATE: join(runDir, `state-${tag}.json`), ...extraEnv,
+  }, logDir, { from: MPORT + 10, ms: 15_000, tag });
+  if (door.dead) throw new Error(`door ${tag} failed to start (exit ${door.proc.exitCode}); logs at ${door.logPath}`);
+  return { port: door.port, proc: door.proc, stop: door.close };
+}
+/** Restart ONLY the door — same port, same state file, same nonce — and wait
+ *  until the new process proves it is ours. (§4l: what a door restart keeps.) */
+async function restartDoor() {
+  if (mcpl) await mcpl.close();
+  mcpl = await startDoor(doorEnv, logDir, { port: MPORT, ms: 20_000, tag: "door-restart" });
+  if (mcpl.dead) throw new Error(`restarted door failed to start (exit ${mcpl.proc.exitCode}); logs at ${mcpl.logPath}`);
+}
+
+const ownWorldRes = await until("world port is owned by OUR child", ownsPort("world", WPORT, world.proc), { ms: 20_000 });
+if (ownWorldRes !== true) throw new Error(`world port is owned by OUR child: ${ownWorldRes}`);
+const ownDoorRes = await until("door port is owned by OUR child", ownsPort("door", MPORT, mcpl.proc), { ms: 20_000 });
+if (ownDoorRes !== true) throw new Error(`door port is owned by OUR child: ${ownDoorRes}`);
 
 // Say which proofs this run got: nonce only, or nonce + OS.
-osOwnership = await osOwnershipAvailable();
+osOwnership = (await listenerPids(WPORT)) !== null && existsSync("/proc");
 console.log(osOwnership
   ? "  identity: per-run nonce + OS port ownership (linux)"
   : "  identity: per-run nonce only (no ss//proc on this platform — OS check skipped)");
@@ -885,7 +833,7 @@ async function shut(h: { ws: WebSocket }) {
         close(ws) { links.delete(ws); ws.data.up?.close(); },
       },
     });
-    const upDoor = await startDoor({ WORLD_URL: `ws://127.0.0.1:${proxy.port}/ws` });
+    const upDoor = await startExtraDoor({ WORLD_URL: `ws://127.0.0.1:${proxy.port}/ws` }, "upgrade");
     try {
       const live = await connectHost("waiter-token", RESUME, "accept", upDoor.port);
       const chLive = await live.request("channels/list", {});
@@ -912,7 +860,7 @@ async function shut(h: { ws: WebSocket }) {
     }
 
     // Dedicated short-cap door so the hold cap never races the open-world rows above
-    const capDoor = await startDoor({ MCPL_WAIT_MAX_MS: "1200" });
+    const capDoor = await startExtraDoor({ MCPL_WAIT_MAX_MS: "1200" }, "cap");
     try {
       const stuck = await connectHost("stuck-token", RESUME, "accept", capDoor.port);
       const stuckClose = await new Promise<number>((resolve) => {
@@ -930,8 +878,8 @@ async function shut(h: { ws: WebSocket }) {
   // ── 5. world server down → travel refused before detaching; connection kept ─
   // (last: it kills the sequencer)
   const victim = await connectHost("roamer-token");
-  world.kill();                        // the sequencer goes away mid-session
-  await until("the world server exits", () => world.exitCode !== null || world.signalCode !== null, { ms: 5000 });
+  world.proc.kill();                        // the sequencer goes away mid-session
+  await until("the world server exits", () => world!.proc.exitCode !== null || world!.proc.signalCode !== null, { ms: 5000 });
   const failed = await victim.request("tools/call", { name: "travel", arguments: { world: "annex" } });  // exists, so this tests ATTACH failure
   // The tool lane reports failure as isError + text (the MCP contract), not a JSON-RPC error code. The travel gate
   // asks the world (/access) before detaching, so a dead sequencer is caught there: nothing moves, and the agent is
@@ -955,16 +903,11 @@ async function shut(h: { ws: WebSocket }) {
     c5.ws.close();
   }
 } finally {
-  // Verified termination: kill(), then AWAIT the exit (kill() alone returns while a child still holds its port or is
-  // mid-write). Escalate to SIGKILL rather than hang the suite.
+  // Verified termination via ownedChild's bounded close() (SIGTERM → SIGKILL).
   for (const [name, child] of [["world", world], ["door", mcpl]] as const) {
-    try { child.kill(); } catch { /* already gone */ }
-    const gone = () => child.exitCode !== null || child.signalCode !== null;
-    if (!(await tryUntil(`${name} child exits on SIGTERM`, gone, { ms: 5000 }))) {
-      try { child.kill("SIGKILL"); } catch { /* already gone */ }
-      await tryUntil(`${name} child exits on SIGKILL`, gone, { ms: 2000 });
-    }
-    check(`${name} child terminated`, child.exitCode !== null || child.signalCode !== null,
+    if (!child) continue;
+    await child.close();
+    check(`${name} child terminated`, child.proc.exitCode !== null || child.proc.signalCode !== null,
       "still running after SIGTERM+SIGKILL");
   }
 
@@ -1002,6 +945,6 @@ async function shut(h: { ws: WebSocket }) {
       `${seqsWritten.length} versions read; negatives: ${JSON.stringify(negatives.slice(0, 5))} | last: ${JSON.stringify(seqs)}`);
   }
 
-  try { rmSync(worldsDir, { recursive: true, force: true }); } catch { /* best effort */ }
+  try { rmSync(runDir, { recursive: true, force: true }); } catch { /* best effort */ }
 }
 S.done();
