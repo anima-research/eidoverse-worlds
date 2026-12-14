@@ -16,8 +16,6 @@
  "test/gate/mv-module-test.ts ./user's-gone.js": "its scratch trees' fixture text",
  "test/mcpl/door-cap-gate-live-test.mjs ../../mcpl/state.json": "mcpl's runtime state file",
  "test/mcpl/join-rfc005-test.ts ../../mcpl/state.json": "mcpl's runtime state file",
- "test/protocol/authority-layers-check.ts ../authority.js": "a comment's example",
- "test/protocol/authority-layers-check.ts ./spatial.js": "a comment's example",
  "test/protocol/catalogue-check.ts ../test/harness/labmodels.js": "a rule's sample text",
  "test/protocol/determinism-check.ts ./x": "fixture source text",
  "test/protocol/kernel-check.ts ../sha256.js": "fixture source text",

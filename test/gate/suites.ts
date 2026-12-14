@@ -26,7 +26,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["nov1", "protocol/nov1-check.ts", 1],         // no runtime file loads the old-world importer or speaks v1
   ["vocab", "protocol/vocab-check.ts", 1],       // one vocabulary: a record is read in the protocol's names (model, flat components), never lib / comp
   ["vocab-fixtures", "protocol/vocab-fixtures-check.ts", 1], // docs/decisions/LOG-VOCABULARY.md §5: F4, F5, F7, F10, F12, F20 (a reader given the next v: unknown-version, nothing folded; no minor)
-  ["nonumber", "protocol/nonumber-check.ts", 1], // the protocol's number lives only in genesis {dialect, v}
   ["determinism", "protocol/determinism-check.ts", 1], // Covenant I: no host sin/cos/atan2/exp/log/pow/random, Date.now or performance.now in fold.js, eidosim or the sim modules they reach
   ["hostile", "protocol/hostile-check.ts", 2],   // PROTOCOL §6 proof 1: hostile logs against the strict fold
   ["attack", "protocol/attack-check.ts", 2],     // §6 proofs 2–3: 25d H1/H2/H4 attacks through the authority (admit, L7)
@@ -37,7 +36,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
   ["optimize-pump", "server/optimize-pump-test.ts", 1], // the optimizer pump with a fake child: estimate, defer, queue
   ["rebuild", "server/rebuild-test.ts", 1], // a Build card's rebuild: rebuildAsset reruns one object's KTX2 + LOD passes; POST /rebuild takes a sign-in, refuses a key in the URL, 4 per address per minute
-  ["ktx2-tf-purge", "server/ktx2-tf-purge-test.ts", 1], // the KTX2 purge tool's two detectors on synthetic headers
   ["image-lie", "server/image-lie-test.ts", 1], // the optimizer's output check (findImageLies) catches an image that is not what its mimeType says
   ["glbperf-file", "server/glbperf-file-test.ts", 1], // glbPerfOfFile ranks a GLB on disk from its header, JSON chunk and image heads
   ["gaps", "protocol/gaps-check.ts", 2],         // research 34: creator rights, presence track, rate, two hands
@@ -46,8 +44,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["siminputs", "protocol/siminputs-check.ts", 1], // #144: the sim reads outside the log only through SIM_INPUTS; a client that lacks one refolds once it lands
   ["phystick", "protocol/phystick-check.ts", 1], // the engine's heartbeat: rests log on the server beat, requests stay cheap, passes are bounded
   ["server-clock", "client/server-clock-test.ts", 1], // the server sends its time and the client's clock follows it through the real net.js and remotes.js
-  ["tick", "server/tick-test.ts", 1], // the server heartbeat (tick.ts): systems run on their period, one that throws never stops the others
-  ["agent-tokens-reload", "server/agent-tokens-reload-test.ts", 1], // a tokens.json gone malformed authorizes nobody; reserved names stay reserved
   ["physseeds", "protocol/physseeds-check.ts", 1], // shape grammar, physical properties, spin on release, the state sample, one clock (a real server whose log is ahead of wall time)
   ["eidosim", "protocol/eidosim-check.ts", 1], // eidosim's adapter: any schedule reaching tick T gives the same bits; spin capped like v; a mirror is the same box
   ["eidosim-live", "protocol/eidosim-live-check.ts", 1], // eidosim at the authority: locks (own, ancestor, descendant) hold against knocks; knocked children rest on the record; spheres on the live host
@@ -107,7 +103,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["seatlab-measure", "client/seatlab-measure-test.ts", 1], // tools/seatlab measureSeat reports the seat's pose and anchor from its station
   ["msgrate", "server/msgrate-test.ts", 1], // server/msgrate.ts: the message cap is a token bucket (a server stall is not the client's flood)
   ["upload-cap", "server/upload-cap-test.ts", 1], // /upload's whole-body cap bites at UPLOAD_CAP, with a length or chunked (MUTATION-SAMPLE S2)
-  ["request-body-cap", "server/request-body-cap-test.ts", 1], // the other capped reads: /seat-profile, /thumb and /perflog one byte over their caps, and exactly at them (#333 G4-027)
   ["image-upload", "client/image-upload-test.ts", 1], // /upload?as=image: judged by its bytes, content-addressed, served back whole, its pixel size read and capped at 8192
   ["audio-upload", "client/audio-upload-test.ts", 1], // /upload?as=audio: the five containers judged by their bytes, content-addressed, served back with their type
   ["clientlog", "server/clientlog-test.ts", 1], // the /clientlog tee's door and budget (server/clientlog.ts: rate, size, scrub, disk; no read path) and the client's side of it
@@ -116,7 +111,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["renderer-cred", "server/renderer-cred-test.ts", 1], // #260 I143/I144: the renderers' credential (flag + key) watches an invite-only world; a stranger's /snap and /heightmap of it are 404
   ["renderer-join", "client/renderer-join-test.ts", 1], // a page claims to be a renderer only when it can render
   ["render-health", "server/render-health-test.ts", 1], // the watchdog's verdict on a renderer page
-  ["replay", "protocol/replay-check.ts", 1],     // L1: the fold alone, self-agreement, the lab's digest
   ["conformance", "protocol/compare.ts", 3],     // the JS fold vs the Python reference reader (+ its own tests)
   ["sweep", "protocol/sweep.ts", 4], // the old-world importer (tools/import-v1/) on every local old world log + her dialect-3 goldens + pins
   ["oracle", "../tools/import-v1/snapshot-oracle.ts", 2], // owner 10-15: the translator against the OLD ENGINE — every old world whose snapshot.json is a complete fold of its log, compared with its translation (and the server's lifted load)
@@ -139,7 +133,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["selection", "client/selection-test.ts", 1], // one selection store (edit/selection.js) and its listener
   ["parts", "client/parts-test.ts", 1], // sub-object motion: motion.js's part tier
   ["motioneval", "client/motioneval-test.ts", 1], // motion.js's evaluator matches its parity fixture (#92 B3)
-  ["drag-q", "server/drag-q-test.ts", 1], // the rotate gizmo's live drag carries the full orientation
   ["components-corpus", "shared/components-corpus-test.ts", 1], // the component view is lossless on every committed world
   ["component-needs", "shared/component-needs-test.ts", 1], // Add Component brings its needs; Remove names its dependants
   ["scriptcard-expect", "client/scriptcard-expect-test.ts", 1], // house 6340433633: the editor's new-script card sends expect from the thing as planned, not as it stands after the upload
@@ -176,8 +169,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["multi-move", "client/multi-move-test.ts", 1], // the rest of the selection follows a gizmo or mesh drag: the topmost selected ancestor leads, riders ride, one batch on release
   ["hierarchy-commit", "client/hierarchy-commit-test.ts", 1], // a Hierarchy drag is ONE undo step, through commitEdit and the door, and Ctrl+Z takes it back (revived by D2)
   ["hierarchy", "shared/hierarchy-test.ts", 1], // the Hierarchy's tree over 657 door cases: parenting, ordering by name with numbers as numbers, what a drag may do
-  ["verbclasses", "protocol/verbclasses-check.ts", 1], // one home for READ_ONLY/GHOST_OK/WIRE_READS/PERSON_ACTS (DEBT 10-12 #10); classes pinned as of 10-12
-  ["authority-layers", "protocol/authority-layers-check.ts", 1], // C11 (DEBT 10-12 #4b): the authority split is a DAG — a leaf under shared/protocol/authority/ never imports the gate or a leaf above it
   ["authority", "protocol/authority-check.ts", 1],
   ["object-root", "protocol/object-root-check.ts", 1], // an object is a root and its parts (object-root): use, measure, place and look resolve to the object; publish, copy and delete walk down
   ["ids", "protocol/ids-check.ts", 1], // ID HARDENING: opaque minting, writers never choose ids ($placeholders), delete clears refs, lint finds dangling ones
@@ -198,7 +189,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["served-routes", "server/served-routes-test.ts", 1], // a route per family the client needs (a sample), really served, every response isolated (COOP/COEP)
   ["native-login", "server/native-login-test.ts", 1], // the native login HTTP handler, isolated
   ["mkconfig", "server/mkconfig-test.ts", 1], // deploy/projector/mkconfig.sh renders mediamtx.template.yml
-  ["heightmap-route", "server/heightmap-route-test.ts", 1], // GET /heightmap: the export door's budget gates before the work
   ["harness", "client/harness-test.ts", 1], // the bench harness itself: failures keep their evidence, a foreign nonce is refused, a port squatter moves us to a fresh port
   ["config-env", "server/config-env-test.ts", 1], // env numbers are validated (limits.ts envNumber): unset, junk and out-of-range fall back
   ["identity", "protocol/identity-check.ts", 1], // who a joiner is: C1-C3, H1, H3-H5 (security review 10-06), one identity per account
@@ -224,12 +214,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["force", "protocol/force-check.ts", 1], // force {at, radius, power} (/boom): bodies through their consent, loose things through the punt
   ["physconst", "shared/physconst-test.ts", 1], // one binding for reach and hand numbers (the authority's, the client's); R 10-28: the punt's reach is KICK's alone
   ["agentshove", "protocol/agentshove-check.ts", 1], // …an agent's walk shoves too, through the same punt (a real WorldAgent on a real server)
-  ["hands", "protocol/hands-check.ts", 1],       // what is in a hand and where a put lands: held things are not ground, no perching, an edit takes it from the hand, two hands
   ["put-settle", "client/put-settle-test.ts", 1], // a thing leaving a hand eases from where it was drawn to where the fold puts it
-  ["reset", "protocol/reset-check.ts", 1],       // a reset button: reactions kind reset, the home component
   ["settle", "protocol/settle-check.ts", 1], // what a thing at rest is attached to
-  ["disabled", "protocol/disabled-check.ts", 1],   // a switched-off thing: no handling, no body, nothing stands on it; back on, all returns
-  ["histdiff", "protocol/history-diff-check.ts", 1], // history {id}: each entry says what changed (a field, from what to what)
   ["reachgate", "protocol/reachgate-check.ts", 1], // design review 10-15 item 1: a hand on another body relays only with their consent (the relay strips it, the reacher is told)
   ["consent", "protocol/consent-check.ts", 1],   // the consent tool never writes through a prototype (security pass 2, H-0); a refused change changes nothing
   ["gates", "protocol/gates-check.ts", 1],       // R 10-28: body consent is two gates (move, touch) and two lists (allow, block): the order, the world default, a stored switch or table migrated never wider
@@ -239,7 +225,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["rolespanels-access", "client/rolespanels-access-test.ts", 1], // 333-cm a1/a2: a two-write door is one {requests} batch; the newcomer warning reads default-role.can
   ["people-menu", "client/people-menu-test.ts", 1], // #448 bot 3: the desktop person menu dims its rank line by id, never by wording
   ["groundpanel", "client/groundpanel-test.ts", 1], // 333-cm a6/a7: grow never sends a delete; a palette missing a grass dial says so instead of throwing
-  ["history-rows", "protocol/history-rows-check.ts", 1],   // the editor History never shows a refused attempt as done (Commons parity audit)
   ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests, each once, at 72 things (their replies) and at 2 000 (counted work against ceilings); look, rotated furniture and a step, counted too; one 2 s hang bound; gates before work; capacity; indoors (review 10-06)
   ["roles", "protocol/roles-check.ts", 1],       // roles + moderation (research roles 10-06): ranks, permissions, the grant rule, sanctions
   ["access", "protocol/access-check.ts", 1],     // who may come in (upstream #258/#259 in our terms): @world.access join/watch, per-caller /worlds and /access, the settle (4010), timed grants (expire-roles), reset keeps the door
@@ -308,7 +293,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["structure-route", "shared/structure-route-test.ts", 1], // routing over a griddled structure (structure-route.js)
   ["navgrid-rows", "client/navgrid-rows-test.ts", 1], // a route on built boxes ends where a body stands or says why; a scaled thing scales its places, never the body's tolerances
   ["places", "mcpl/places-test.ts", 1],    // #239: named places (move {to: "thing/place"}, which room you're in, name_place), look's places in sight, "?"
-  ["blank-part-uvs", "server/blank-part-uvs-test.ts", 1], // a named blank part keeps its UVs through the store's optimize pass
   ["storey-walk", "mcpl/storey-walk-test.ts", 1], // #140/#200: the storey a body stands on is the one its walk, its feet, its flights and look reason about; a walk from a floor stays on it
   ["walk-support-lifecycle", "mcpl/walk-support-lifecycle-test.ts", 1], // a walk's support from planning to its last tick, and how a walk ends: arrival, stop, replacement, close
   ["agent-reads", "mcpl/agent-reads-test.ts", 1], // every read the agent makes of the world server has a deadline; a geometry read that timed out is asked again
@@ -362,7 +346,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["screenshots", "harness/bun-test.ts test/server/screenshots-test.ts", 1], // the screenshot broker: selection, cooldown, journeys, timeouts
   ["snapframe-render", "client/snapframe-render-test.ts", 1], // where the renderer leg puts the camera
   ["snapframe", "server/snapframe-test.ts", 1], // /snap framing (dist, height, pitch) end to end through the door's agent on an owned sequencer
-  ["anim-backpressure", "server/anim-backpressure-test.ts", 1], // an anim skips a socket holding a backlog; a stop never does
   ["anim-wire", "mcpl/anim-wire-test.ts", 1], // an anim's replace flag through the relay: legacy replaces, an explicit merge merges, a puppet's owner rebroadcasts it as sent
   ["panels", "client/panels-test.ts", 1], // steppers per thing, focus keeps the panel, Tab adds to the hidden set
   ["panels-history", "client/panels-history-test.ts", 1], // when a read of the History panel fails, the panel tries again on its own, for the whole world and for a single thing, whether the server refused the read or never answered (G2-024)
@@ -451,9 +434,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["killz-slumped", "server/killz-slumped-test.ts", 1], // a knocked-down agent body is judged by its hips as it falls and lies: on a floor at or above the kill line (KILL_MARGIN under @world.bounds.min.y) it stays; below it, it is sent back once, and arrives standing
   ["getup-floor", "client/getup-floor-test.ts", 1], // #274: a limp body gets up on the floor it lay on (client/lib/getup.js), not at height 0; the real Bullet ragdoll on the skeleton fixture
   ["arrival-hold", "client/arrival-hold-test.ts", 1], // #274: which placed models a restored body waits for, and which are near it (client/lib/arrivalnear.js); the hold in a real browser is the getup-browser suite
-  ["geom-followup", "server/geom-followup-test.ts", 1], // #274 (#338 review): every join gets its geom follow-up after the snapshot, a world without models too (the arrival hold stops waiting on unsized models then)
   ["consent-scripts-list", "server/consent-scripts-list-test.ts", 1], // consent {allow|block} naming a script or a sponsor's scripts reaches the authority through the server; an allow naming nobody says how to name someone
-  ["custody-save", "server/custody-save-test.ts", 1], // a governance key is handed out only once the keys file holds it: a failed save hands out nothing
   ["briefing", "server/briefing-test.ts", 1], // #214: a join's briefing names the agent guide and its version; /agents.md serves it with an etag
   ["door-frame", "mcpl/door-frame-test.ts", 1],   // a malformed frame from anyone closes that one socket, never the MCPL door (Bun 1.4's ws throws an 'error' nobody listens for)
   // gated by the #333 trim: green with no blocker left (the reasons that had kept them out of the gate had gone stale)
@@ -468,7 +449,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["chatbridge", "services/chatbridge-test.ts", 1], // the Discord chat bridge (services/chatbridge) against an owned scratch world, in its DRY_RUN
   ["spoken-say-door", "server/spoken-say-door-test.ts", 1], // #100: the advertised MCPL surface (tools/call say) against an owned door, watched on the world socket
   ["sfu", "server/sfu-test.ts", 1], // the SFU's policy over real RTP (loopback werift peers): the acceptance rows checkable without a browser
-  ["sfu-verb-gate", "server/sfu-verb-gate-test.mjs", 1], // every sfu-* verb in server.ts dispatch gates on spectator/surface (the sfu-pos remote-mute hole)
   ["tts", "client/tts-test.ts", 1], // the synthesizer, executed (#91 B2)
   ["heightmap-readiness", "mcpl/heightmap-readiness-test.ts", 1], // a real WorldAgent never commits noise in a heightmap's place: a failed grid keeps the last ground, a late one builds once
   ["emitter-percept", "mcpl/emitter-percept-test.ts", 1], // text-tier perception of the particles component (eidoverse-worlds #25), serverless
@@ -481,20 +461,14 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["lod-normals", "server/lod-normals-test.ts", 1], // a simplify keeps hard edges and UV seams (simplifyAttributes): an LOD keeps its shading, no encoder needed
   ["client-tools", "harness/run-client.ts --import-only --skip-suites --strict-env", 14], // refactor plan 2 D5: every test/**/*-{test,check} the gate doesn't run as its own row loads (a stub missing an export, a moved module); a hung import reads SLOW, not red (run-client-settle pins it); the full run is `bun test/harness/run-client.ts`
   ["help-words", "shared/help-words-test.ts", 1], // help lists and refusals say what the code holds: role-defs' permissions, undo's roles, the Light note; no review tags
-  ["detach", "server/detach-test.ts", 1], // server/detach.ts: a fire-and-forget promise's rejection is logged, never left unhandled (which exits the server)
-  ["gzcache", "server/gzcache-test.ts", 1], // server/gzcache.ts: gzip copies stay under GZIP_CACHE_MB, least recently served out first; a file over GZIP_MAX_MB is served plain
   ["join-rate", "server/join-rate-test.ts", 1], // joins per connection (JOIN_RATE, JOIN_BURST) and sockets per address (WS_PER_ADDRESS), on a scratch server; loopback is not counted
-  ["perflog", "server/perflog-test.ts", 1], // the load beacon's file is rotated past PERFLOG_MB, never left full for good
-  ["geom-gate", "server/geom-gate-test.ts", 1], // GET /geom?lib= new parses are rate-limited (a cached answer never is) and a failed parse is remembered by mtime
   ["zero-off", "server/zero-off-test.ts", 1], // every DoS rail takes 0 as no limit (R: rails are settings), one fresh process per setting; the runbook's one sentence names exactly these
   ["geom-retry", "mcpl/geom-retry-test.ts", 1], // an agent's support sync that meets /geom's 429 asks again on a timer, backing off (a join replay is when the limit is met), and not for a thing removed meanwhile
-  ["gz-stall", "server/gz-stall-test.ts", 1], // a body over GZIP_MAX_MB (32) is served uncompressed, by design: gzip runs on the serving thread (the cold review's 2.4 s stalls at 128)
   ["gpu-noise", "harness/gpu-noise-test.ts", 1], // test/harness/gpu-noise.ts: the two headless GPU noise texts dropped only when the page says its GPU is gone; every other text kept; a page that can't answer is live (#380)
   ["xr-headset-entry", "client/xr-headset-entry-test.mjs", 1], // Chrome on Windows: on desktop the classic XRWebGLLayer, by the UA test alone (a standalone headset keeps three's projection layer); "no headset" at 10 s of poseless frames (each counts its gap, at most 250 ms; none while the session is hidden), or by a 25 s backstop when no frame comes
   ["xr-headset-entry-probe", "client/xr-headset-entry-probe.mjs", 1], // …bound in a real browser, one session (IWER, the real visor and enterVR): a Windows UA gets the classic layer, and no pose ever is ended as no-headset after 10 s, its toast once the veil is gone; the whole matrix is test/labs/xr-headset-entry.lab.mjs. On Windows without WebGL 2 the W rows are n/a and H1 still runs; on any other OS a missing WebGL 2 context fails row H0
   // retiring ungated.json, step 3: KTX2 suites on the stand-in encoder (test/fixtures/fake-ktx2.ts)
   ["ktx2-resize", "server/ktx2-resize-test.ts", 1], // what optimize.ts asks a KTX2 encoder for, on the stand-in: sharp keeps the 1024² cap for `ktx create`, no sharp skips, data maps assign linear (both encoders' flags)
-  ["vrm-ktx2-mark", "server/vrm-ktx2-mark-test.ts", 1], // the avatar arm (transcodeVrmKtx2) converts an image and stamps KTX2_TF_MARK on it, on the stand-in encoder
   ["lod-budget", "server/lod-budget-test.ts", 1], // the LOD's screen-space budget: geometry error, texel caps, the bounds gate, texture-only LODs whose capped maps reach the file
   // retiring ungated.json, step 2 (nissa's ruling 12-02): canaries that pull on a copy of the engine, never the checkout
   ["store-variants", "server/store-variants-test.ts", 1], // the store's KTX2 shadow: the refusal seams, upload → variant → served, and a pull under a running sequencer (on an engineCopy) can't poison the key
@@ -502,7 +476,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["seat-lifecycle", "server/seat-lifecycle-test.ts", 1], // #101's matrix on a real sequencer and WorldAgent: profile verdicts, the proposal door, countersign at a reviewed revision, a legacy and a surface seat (socket children), live invalidation; reads the library's rigs
   ["name-snowball", "client/name-snowball-test.ts", 1], // #221: a renderer's or spectator's stored name never grows its transport prefix: nameFromJoinAck, and net.js onSnapshot calling it (fresh process per page load)
   ["presence-clock", "client/presence-clock-test.ts", 1], // the present/away clock (presence.js): coming back to the tab counts as input
-  ["eidoindex-store", "server/eidoindex-store-test.ts", 1], // a store/ blob's original is found on every rung /library serves it from, minus patches (the translator kept library store/ models unaddressed)
   // retiring ungated.json, step 6, the rest (12-06): gated alone or slimmed to fit, or their rows ported into these
   ["typing-mcpl", "server/typing-mcpl-test.ts", 1], // the MCPL typing bridge live (door, body, world): a start raises the dots, a say ends them, an unknown op, another channel or a generation chunk raises none, the host's refreshes keep them up through a long walk, a disconnect mid-walk stops them (the relay's clock is typing-relay's)
   ["heightmap-readiness-browser", "client/heightmap-readiness-browser-test.ts", 1], // …the same in a real browser: a heightmap whose grid fails keeps the standing ground and says pending, the grid once it comes is built once, a superseded one never builds
@@ -516,6 +489,12 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["clock-pure", "shared/clock-pure-test.ts", 1], // server clock slew, authority-clock readers, and paced latestRead/backoff (sclock, server-clock-readers, latestread)
   ["body-state-unit", "mcpl/body-state-unit-test.ts", 1], // headless-core export parity and MCPL bundle hygiene (headless-core, body-state-bundle)
   ["stt-unit", "client/stt-unit-test.mjs", 1], // STT push-to-talk and mute/gate contracts (stt-ptt, stt-mute)
+  ["optimize-unit", "server/optimize-unit-test.ts", 1], // GLB/VRM optimization and KTX2 purge unit checks (vrm-ktx2-mark, blank-part-uvs, ktx2-tf-purge)
+  ["routes-env", "server/routes-env-test.ts", 1], // server route/store/auth checks sharing import-time scratch env (perflog, gz-stall, geom-gate, eidoindex-store, agent-tokens-reload)
+  ["server-unit", "server/server-unit-test.ts", 1], // pure server unit checks (detach, custody-save, gzcache, tick)
+  ["server-msg-gate", "server/server-msg-gate-test.ts", 1], // server message relay and spectator/surface gate checks (anim-backpressure, drag-q, sfu-verb-gate)
+  ["server-seq-routes", "server/server-seq-routes-test.ts", 1], // live scratch-sequencer join/cap/heightmap route checks (geom-followup, request-body-cap, heightmap-route)
+  ["proto-pure", "protocol/proto-pure-check.ts", 1], // pure protocol/authority/fold/history checks (authority-layers, verbclasses, history-rows, replay, hands, disabled, reset, histdiff, nonumber)
 ];
 
 // ---- lanes ----

@@ -104,6 +104,7 @@ const EXPECT: Record<string, number> = {
   "micstate": 0.6,
   "micgate-onset": 0.1, "mictoggle-glyph": 6.4, "mic-meter-gate": 1.6, "voicemouths-cue": 16, "stt-mute": 3.1,
   "xr-unit": 1.5, "assets-unit": 1.0, "client-ui-pure": 0.5, "client-dom-ui": 0.5, "client-boot-pure": 1.0, "clock-pure": 0.5, "body-state-unit": 0.5, "stt-unit": 3.5,
+  "optimize-unit": 1.0, "routes-env": 1.5, "server-unit": 1.0, "server-msg-gate": 0.5, "server-seq-routes": 3.0, "proto-pure": 3.5,
 };
 // PROTOCOL_TIMEOUT_SCALE=<factor> stretches (or, to test the kill, shrinks) every timeout; the manifest shows factor 1
 const TIMEOUT_SCALE = Number(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) > 0 ? Number(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) : 1;

@@ -218,7 +218,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | run-client-settle | main | `test/protocol/run-client-settle-check.ts` | bun | ? | 300 s |
 | shard | main | `test/protocol/shard-check.ts` | bun | 1 s | 180 s |
 | vocab-fixtures | main | `test/protocol/vocab-fixtures-check.ts` | bun | ? | 300 s |
-| nonumber | main | `test/protocol/nonumber-check.ts` | bun | 1.4 s | 180 s |
 | determinism | main | `test/protocol/determinism-check.ts` | bun | 0.1 s | 180 s |
 | hostile | main | `test/protocol/hostile-check.ts` | bun | 0.3 s | 180 s |
 | attack | main | `test/protocol/attack-check.ts` | bun | 1.5 s | 180 s |
@@ -229,7 +228,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | variant-status | main | `test/server/variant-status-test.ts` | bun | 0.2 s | 180 s |
 | optimize-pump | main | `test/server/optimize-pump-test.ts` | bun | 11.5 s | 180 s |
 | rebuild | main | `test/server/rebuild-test.ts` | bun | 1 s | 180 s |
-| ktx2-tf-purge | main | `test/server/ktx2-tf-purge-test.ts` | bun | 0.3 s | 180 s |
 | image-lie | main | `test/server/image-lie-test.ts` | bun | 0.2 s | 180 s |
 | glbperf-file | main | `test/server/glbperf-file-test.ts` | bun | 0.3 s | 180 s |
 | gaps | main | `test/protocol/gaps-check.ts` | bun | 5.6 s | 180 s |
@@ -238,8 +236,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | siminputs | main | `test/protocol/siminputs-check.ts` | bun | ? | 300 s |
 | phystick | main | `test/protocol/phystick-check.ts` | bun | 5.7 s | 180 s |
 | server-clock | main | `test/client/server-clock-test.ts` | bun | 1.5 s | 180 s |
-| tick | main | `test/server/tick-test.ts` | bun | 1 s | 180 s |
-| agent-tokens-reload | main | `test/server/agent-tokens-reload-test.ts` | bun | ? | 300 s |
 | physseeds | main | `test/protocol/physseeds-check.ts` | bun | 2.1 s | 180 s |
 | eidosim | main | `test/protocol/eidosim-check.ts` | bun | 12 s | 180 s |
 | eidosim-live | main | `test/protocol/eidosim-live-check.ts` | bun | 1.5 s | 180 s |
@@ -296,7 +292,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | seatlab-measure | main | `test/client/seatlab-measure-test.ts` | bun | 1 s | 180 s |
 | msgrate | main | `test/server/msgrate-test.ts` | bun | 2.8 s | 180 s |
 | upload-cap | main | `test/server/upload-cap-test.ts` | bun | 0.6 s | 180 s |
-| request-body-cap | main | `test/server/request-body-cap-test.ts` | bun | 1.2 s | 180 s |
 | image-upload | main | `test/client/image-upload-test.ts` | bun | 2 s | 180 s |
 | audio-upload | main | `test/client/audio-upload-test.ts` | bun | 2 s | 180 s |
 | clientlog | main | `test/server/clientlog-test.ts` | bun | 3.5 s | 180 s |
@@ -305,7 +300,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | renderer-cred | main | `test/server/renderer-cred-test.ts` | bun | ? | 300 s |
 | renderer-join | main | `test/client/renderer-join-test.ts` | bun | 0.2 s | 180 s |
 | render-health | main | `test/server/render-health-test.ts` | bun | 0.2 s | 180 s |
-| replay | main | `test/protocol/replay-check.ts` | bun | 0.4 s | 180 s |
 | conformance | main | `test/protocol/compare.ts` | python3 + cryptography | 2.9 s | 180 s |
 | sweep | main | `test/protocol/sweep.ts` | bun | 0.3 s | 180 s |
 | oracle | main | `tools/import-v1/snapshot-oracle.ts` | bun | 0.4 s | 180 s |
@@ -327,7 +321,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | selection | main | `test/client/selection-test.ts` | bun | 0.2 s | 180 s |
 | parts | main | `test/client/parts-test.ts` | bun | 0.2 s | 180 s |
 | motioneval | main | `test/client/motioneval-test.ts` | bun | 0.2 s | 180 s |
-| drag-q | main | `test/server/drag-q-test.ts` | bun | 0.2 s | 180 s |
 | components-corpus | main | `test/shared/components-corpus-test.ts` | bun | 0.2 s | 180 s |
 | component-needs | main | `test/shared/component-needs-test.ts` | bun | 0.6 s | 180 s |
 | scriptcard-expect | main | `test/client/scriptcard-expect-test.ts` | bun | 0.5 s | 180 s |
@@ -364,8 +357,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | multi-move | main | `test/client/multi-move-test.ts` | bun | ? | 300 s |
 | hierarchy-commit | main | `test/client/hierarchy-commit-test.ts` | bun | 0.6 s | 180 s |
 | hierarchy | main | `test/shared/hierarchy-test.ts` | bun | 17 s | 180 s |
-| verbclasses | main | `test/protocol/verbclasses-check.ts` | bun | 0 s | 180 s |
-| authority-layers | main | `test/protocol/authority-layers-check.ts` | bun | 0 s | 180 s |
 | object-root | main | `test/protocol/object-root-check.ts` | bun | 1.2 s | 180 s |
 | ids | main | `test/protocol/ids-check.ts` | bun | 1.4 s | 180 s |
 | r8 | main | `test/protocol/r8-check.ts` | bun | 0.9 s | 180 s |
@@ -382,7 +373,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | served-routes | main | `test/server/served-routes-test.ts` | bun | 2.5 s | 180 s |
 | native-login | main | `test/server/native-login-test.ts` | bun | 0.2 s | 180 s |
 | mkconfig | main | `test/server/mkconfig-test.ts` | bun | 0.3 s | 180 s |
-| heightmap-route | main | `test/server/heightmap-route-test.ts` | bun | 1.2 s | 180 s |
 | config-env | main | `test/server/config-env-test.ts` | bun | 0.2 s | 180 s |
 | fork-reset | main | `test/protocol/fork-reset-check.ts` | bun | 6 s | 180 s |
 | fork-copy | main | `test/protocol/fork-copy-check.ts` | bun | 3.4 s | 180 s |
@@ -403,12 +393,8 @@ doesn't pay for its time (nissa, 2026-12-02).
 | force | main | `test/protocol/force-check.ts` | bun | ? | 300 s |
 | physconst | main | `test/shared/physconst-test.ts` | bun | ? | 300 s |
 | agentshove | main | `test/protocol/agentshove-check.ts` | bun | 165 s | 825 s |
-| hands | main | `test/protocol/hands-check.ts` | bun | 1.2 s | 180 s |
 | put-settle | main | `test/client/put-settle-test.ts` | bun | 0.2 s | 180 s |
-| reset | main | `test/protocol/reset-check.ts` | bun | 1.7 s | 180 s |
 | settle | main | `test/protocol/settle-check.ts` | bun | 5.4 s | 180 s |
-| disabled | main | `test/protocol/disabled-check.ts` | bun | 1.2 s | 180 s |
-| histdiff | main | `test/protocol/history-diff-check.ts` | bun | 0.3 s | 180 s |
 | reachgate | main | `test/protocol/reachgate-check.ts` | bun | 22 s | 180 s |
 | consent | main | `test/protocol/consent-check.ts` | bun | 0 s | 180 s |
 | gates | main | `test/protocol/gates-check.ts` | bun | 0.1 s | 180 s |
@@ -418,7 +404,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | rolespanels-access | main | `test/client/rolespanels-access-test.ts` | bun | ? | 300 s |
 | people-menu | main | `test/client/people-menu-test.ts` | bun | ? | 300 s |
 | groundpanel | main | `test/client/groundpanel-test.ts` | bun | ? | 300 s |
-| history-rows | main | `test/protocol/history-rows-check.ts` | bun | 0.6 s | 180 s |
 | scale | main | `test/protocol/scale-check.ts` | EIDOVERSE_DIR | 125 s | 625 s |
 | roles | main | `test/protocol/roles-check.ts` | bun | 3.1 s | 180 s |
 | batch2 | main | `test/protocol/batch2-check.ts` | bun | 1.9 s | 180 s |
@@ -460,7 +445,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | structure-route | main | `test/shared/structure-route-test.ts` | bun | 0.3 s | 180 s |
 | navgrid-rows | main | `test/client/navgrid-rows-test.ts` | bun | 6.3 s | 180 s |
 | places | main | `test/mcpl/places-test.ts` | bun | 130 s | 650 s |
-| blank-part-uvs | main | `test/server/blank-part-uvs-test.ts` | bun | 0.3 s | 180 s |
 | storey-walk | main | `test/mcpl/storey-walk-test.ts` | bun | 1.5 s | 180 s |
 | walk-support-lifecycle | main | `test/mcpl/walk-support-lifecycle-test.ts` | bun | 0.8 s | 180 s |
 | agent-reads | main | `test/mcpl/agent-reads-test.ts` | bun | ? | 300 s |
@@ -514,7 +498,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | screenshots | main | `test/harness/bun-test.ts test/server/screenshots-test.ts` | bun | 9 s | 180 s |
 | snapframe-render | main | `test/client/snapframe-render-test.ts` | bun | 0.1 s | 180 s |
 | snapframe | main | `test/server/snapframe-test.ts` | bun | 2 s | 180 s |
-| anim-backpressure | main | `test/server/anim-backpressure-test.ts` | bun | 0.3 s | 180 s |
 | anim-wire | main | `test/mcpl/anim-wire-test.ts` | bun | 6 s | 180 s |
 | panels | main | `test/client/panels-test.ts` | bun | 1 s | 180 s |
 | panels-history | main | `test/client/panels-history-test.ts` | bun | ? | 300 s |
@@ -592,9 +575,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | killz-slumped | main | `test/server/killz-slumped-test.ts` | bun | 32 s | 180 s |
 | getup-floor | main | `test/client/getup-floor-test.ts` | bun | 3 s | 180 s |
 | arrival-hold | main | `test/client/arrival-hold-test.ts` | bun | 0.5 s | 180 s |
-| geom-followup | main | `test/server/geom-followup-test.ts` | bun | 1 s | 180 s |
 | consent-scripts-list | main | `test/server/consent-scripts-list-test.ts` | bun | 2 s | 180 s |
-| custody-save | main | `test/server/custody-save-test.ts` | bun | 0.1 s | 180 s |
 | briefing | main | `test/server/briefing-test.ts` | bun | ? | 300 s |
 | door-frame | main | `test/mcpl/door-frame-test.ts` | bun | ? | 300 s |
 | auth | main | `test/server/auth-test.ts` | bun | 4 s | 180 s |
@@ -608,7 +589,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | chatbridge | main | `test/services/chatbridge-test.ts` | bun | 15 s | 180 s |
 | spoken-say-door | main | `test/server/spoken-say-door-test.ts` | bun | ? | 300 s |
 | sfu | main | `test/server/sfu-test.ts` | bun | 22 s | 180 s |
-| sfu-verb-gate | main | `test/server/sfu-verb-gate-test.mjs` | bun | 14 s | 180 s |
 | tts | main | `test/client/tts-test.ts` | bun | ? | 300 s |
 | heightmap-readiness | main | `test/mcpl/heightmap-readiness-test.ts` | bun | 6 s | 180 s |
 | emitter-percept | main | `test/mcpl/emitter-percept-test.ts` | bun | ? | 300 s |
@@ -620,25 +600,18 @@ doesn't pay for its time (nissa, 2026-12-02).
 | snap-settle | main | `test/client/snap-settle-test.ts` | bun | 5 s | 180 s |
 | lod-normals | main | `test/server/lod-normals-test.ts` | bun | ? | 300 s |
 | help-words | main | `test/shared/help-words-test.ts` | bun | ? | 300 s |
-| detach | main | `test/server/detach-test.ts` | bun | ? | 300 s |
-| gzcache | main | `test/server/gzcache-test.ts` | bun | ? | 300 s |
 | join-rate | main | `test/server/join-rate-test.ts` | bun | ? | 300 s |
-| perflog | main | `test/server/perflog-test.ts` | bun | ? | 300 s |
-| geom-gate | main | `test/server/geom-gate-test.ts` | bun | ? | 300 s |
 | zero-off | main | `test/server/zero-off-test.ts` | bun | ? | 300 s |
 | geom-retry | main | `test/mcpl/geom-retry-test.ts` | bun | ? | 300 s |
-| gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
 | xr-headset-entry | main | `test/client/xr-headset-entry-test.mjs` | bun | ? | 300 s |
 | ktx2-resize | main | `test/server/ktx2-resize-test.ts` | bun | 0.5 s | 180 s |
-| vrm-ktx2-mark | main | `test/server/vrm-ktx2-mark-test.ts` | bun | 0.1 s | 180 s |
 | lod-budget | main | `test/server/lod-budget-test.ts` | bun | 1.7 s | 180 s |
 | store-variants | main | `test/server/store-variants-test.ts` | bun | 33 s | 180 s |
 | object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
 | seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | EIDOVERSE_DIR | 16 s | 180 s |
 | name-snowball | main | `test/client/name-snowball-test.ts` | bun | 0.3 s | 180 s |
 | presence-clock | main | `test/client/presence-clock-test.ts` | bun | 0.3 s | 180 s |
-| eidoindex-store | main | `test/server/eidoindex-store-test.ts` | bun | 0.3 s | 180 s |
 | typing-mcpl | main | `test/server/typing-mcpl-test.ts` | bun | ? | 300 s |
 | xr-unit | main | `test/client/xr-unit-test.mjs` | bun | 1.5 s | 180 s |
 | assets-unit | main | `test/client/assets-unit-test.mjs` | bun | 1 s | 180 s |
@@ -648,6 +621,12 @@ doesn't pay for its time (nissa, 2026-12-02).
 | clock-pure | main | `test/shared/clock-pure-test.ts` | bun | 0.5 s | 180 s |
 | body-state-unit | main | `test/mcpl/body-state-unit-test.ts` | bun | 0.5 s | 180 s |
 | stt-unit | main | `test/client/stt-unit-test.mjs` | bun | 3.5 s | 180 s |
+| optimize-unit | main | `test/server/optimize-unit-test.ts` | bun | 1 s | 180 s |
+| routes-env | main | `test/server/routes-env-test.ts` | bun | 1.5 s | 180 s |
+| server-unit | main | `test/server/server-unit-test.ts` | bun | 1 s | 180 s |
+| server-msg-gate | main | `test/server/server-msg-gate-test.ts` | bun | 0.5 s | 180 s |
+| server-seq-routes | main | `test/server/server-seq-routes-test.ts` | bun | 3 s | 180 s |
+| proto-pure | main | `test/protocol/proto-pure-check.ts` | bun | 3.5 s | 180 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 90 s | 450 s |
 | render-real | browser | `test/client/render-real-check.ts` | Chromium | 60 s | 300 s |
