@@ -14,7 +14,7 @@
  * Run: bun run test/server/seats-store-test.ts   (scratch dirs only)
  */
 
-import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, appendFileSync as appendFileSyncReal } from "node:fs";
+import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, appendFileSync as appendFileSyncReal } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -371,6 +371,32 @@ try {
     const forked = new SeatStore(OPT, LIB);
     check("vector 5: startup refuses duplicate-revision provenance",
       forked.quarantineReason !== null && /monotonic|duplicate/.test(forked.quarantineReason ?? ""), forked.quarantineReason ?? "");
+
+    // #330: read-only `seat-accept list` never creates WORLDS_DIR or OPT_DIR (and works on an unwritable checkout)
+    {
+      const rwBase = mkdtempSync(join(tmpdir(), "eido-seat-list-rw-"));
+      const roBase = mkdtempSync(join(tmpdir(), "eido-seat-list-ro-"));
+      const rwWorlds = join(rwBase, "worlds"), rwOpt = join(rwBase, "opt");
+      const roWorlds = join(roBase, "worlds"), roOpt = join(roBase, "opt");
+      try {
+        const runList = (w: string, o: string) => Bun.spawnSync([process.execPath, join(ROOT, "tools/operator/seat-accept.ts"), "list"], {
+          env: { ...process.env, WORLDS_DIR: w, OPT_DIR: o, EIDOVERSE_DIR: LIB },
+          stdout: "pipe", stderr: "pipe",
+        });
+        const rw = runList(rwWorlds, rwOpt);
+        if (process.platform !== "win32") chmodSync(roBase, 0o555);
+        const ro = runList(roWorlds, roOpt);
+        check("seat-accept list has no write side effect: succeeds on writable and unwritable dirs without creating WORLDS_DIR or OPT_DIR (#330)",
+          rw.exitCode === 0 && /profiles\.json rev 0/.test(rw.stdout.toString()) && !existsSync(rwWorlds) && !existsSync(rwOpt)
+          && ro.exitCode === 0 && /profiles\.json rev 0/.test(ro.stdout.toString()) && !existsSync(roWorlds) && !existsSync(roOpt),
+          JSON.stringify({ rw: { code: rw.exitCode, out: rw.stdout.toString().trim(), err: rw.stderr.toString().trim(), w: existsSync(rwWorlds), o: existsSync(rwOpt) },
+            ro: { code: ro.exitCode, out: ro.stdout.toString().trim(), err: ro.stderr.toString().trim(), w: existsSync(roWorlds), o: existsSync(roOpt) } }));
+      } finally {
+        if (process.platform !== "win32") chmodSync(roBase, 0o755);
+        rmSync(rwBase, { recursive: true, force: true });
+        rmSync(roBase, { recursive: true, force: true });
+      }
+    }
   }
 } finally {
   rmSync(OPT, { recursive: true, force: true });
