@@ -37,12 +37,17 @@ const DOC = { kind: 'particle-effect', v: 1, name: 'hearth', reads: 'a hearth fi
 const LATER_HEX = 'cd'.repeat(32);
 const LATER = { kind: 'particle-effect', v: 1, name: 'later', emitters: [
   { spawn: { amount: 8, lifetime: 0.5 }, sub: [{ emitter: 1, on: 'trigger' }] }, { spawn: { amount: 8, lifetime: 0.5 }, velocity: { speed: [1, 1] } }] };
+// a source and its sub-emitter's target in the other space: the target's first burst is where the source is
+const subDoc = (src: string, tgt: string) => ({ kind: 'particle-effect', v: 1, name: `${src} to ${tgt}`, emitters: [
+  { space: src, spawn: { amount: 1, lifetime: 9, explosiveness: 1 }, velocity: { speed: [0, 0] }, forces: { gravity: [0, 0, 0] }, sub: [{ emitter: 1, on: 'birth' }] },
+  { space: tgt, spawn: { amount: 4, lifetime: 9 }, velocity: { speed: [0, 0] }, forces: { gravity: [0, 0, 0] } }] });
+const SUBS: Record<string, any> = { ['e1'.repeat(32)]: subDoc('local', 'world'), ['e2'.repeat(32)]: subDoc('world', 'local') };
 const asked: string[] = [];
 mock.module(`${base}core.js`, () => ({ THREE, scene }));
 mock.module(`${base}base.js`, () => ({ bus }));
 mock.module(`${base}world.js`, () => ({ entities, findPart: () => null }));
 mock.module(`${base}assets.js`, () => ({ primeFiles: async () => {} }));
-mock.module(`${base}net.js`, () => ({ sendRequest: async (verb: string, args: any) => { asked.push(`${verb}:${args?.name}`); return verb === 'effect' && args?.name === `sha256:${HEX}` ? { ok: true, effect: DOC } : verb === 'effect' && args?.name === `sha256:${LATER_HEX}` ? { ok: true, effect: LATER } : { ok: false }; } }));
+mock.module(`${base}net.js`, () => ({ sendRequest: async (verb: string, args: any) => { asked.push(`${verb}:${args?.name}`); return verb === 'effect' && args?.name === `sha256:${HEX}` ? { ok: true, effect: DOC } : verb === 'effect' && args?.name === `sha256:${LATER_HEX}` ? { ok: true, effect: LATER } : verb === 'effect' && SUBS[String(args?.name).slice(7)] ? { ok: true, effect: SUBS[String(args.name).slice(7)] } : { ok: false }; } }));
 // the GPU half: one mesh per emitter, counted, with a dispose the host must call
 const { makeSim } = await import('../../shared/particlesim.js');
 const built: { name: string; seed: number; em: any; fx?: any }[] = [];
@@ -52,7 +57,8 @@ mock.module(`${base}realize/particlefx.js`, () => ({
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()); mesh.name = name;
     let on = true;
     const sim = makeSim(em, { seed });   // the real sim, so linkSubEmitters drives what the host resolved
-    const fx = { mesh, sim, update() {}, setEmitting(v: boolean) { on = v; sim.setEmitting(v); }, get emitting() { return on; }, dispose() { disposed++; } };
+    // update as particlefx's: an idle one (a driven target between bursts) returns before it frames or steps
+    const fx = { mesh, sim, update() { if (!sim.active && !sim.emitting && sim.liveCount() === 0) return; sim.setFrame(mesh.matrixWorld.elements); sim.step(1 / 60); }, setEmitting(v: boolean) { on = v; sim.setEmitting(v); }, get emitting() { return on; }, dispose() { disposed++; } };
     built.push({ name, seed, em, fx });
     return fx;
   },
@@ -138,6 +144,18 @@ const [src, tgt] = built.slice(b0).map((b) => b.fx.sim);
 for (let t = 0; t < 1; t += 1 / 60) { src?.step(1 / 60); tgt?.step(1 / 60); }
 check('its source draws and its target, whose only trigger this build doesn\'t know, stays silent (never plays on its own)',
   built.length === b0 + 2 && src.liveCount() > 0 && tgt.liveCount() === 0 && tgt.driven === true, `${built.length - b0} built, ${src?.liveCount()} / ${tgt?.liveCount()} alive`);
+
+// ---- 5. a sub-emitter's target knows where it is, idle or not, whichever space each is in ---------------------------
+console.log('\nsub-emitter targets are framed before any emitter steps\n');
+for (const [hex, what] of [['e1'.repeat(32), 'local → world'], ['e2'.repeat(32), 'world → local']]) {
+  const thing = new THREE.Group(); thing.position.set(10, 2, -5); scene.add(thing); entities.set(`t-${hex}`, thing);
+  const b0 = built.length; await comp(`t-${hex}`, { effect: `sha256:${hex}` }); const hook = hooks[hooks.length - 1];
+  for (let k = 0; k < 3; k++) hook();
+  const tg = built[b0 + 1]; const at = tg ? [0, 1, 2].map((c) => tg.fx.sim.pos[c]) : null;
+  const w = at && new THREE.Vector3(...at).applyMatrix4(tg.fx.mesh.matrixWorld);
+  check(`${what}: the target's burst starts at its source's place in the world (the thing at [10, 2, -5]), not at the origin or twice over`,
+    tg?.fx.sim.liveCount() === 1 && w && w.distanceTo(new THREE.Vector3(10, 2, -5)) < 1e-6, w?.toArray().map((x: number) => +x.toFixed(3)));
+}
 
 clearEmitters();
 check('world teardown takes every emitter and every hook back', emitterCount() === 0

@@ -82,6 +82,14 @@ export async function buildEffect(resolved, { name, ...opts } = {}) {
   return { group, parts };
 }
 
+/** One frame of an effect's emitters: every one's frame first (a sub-emitter's target, idle since its last burst,
+ *  included), then each steps, so a source's sub-emit lands in a target that knows where it is this frame. */
+export function updateEffect(group, parts, now) {
+  group.updateWorldMatrix(true, true);
+  for (const fx of parts) fx.sim.setFrame(fx.mesh.matrixWorld.elements);
+  for (const fx of parts) fx.update(now);
+}
+
 async function build(resolved, { id }) {
   const ent = entities.get(id);
   if (!ent) throw new Error(`entity ${id} is not in the scene`);
@@ -91,7 +99,7 @@ async function build(resolved, { id }) {
   for (const o of [group, ...parts.map((p) => p.mesh)]) { o.userData.emitterOf = id; o.userData.entityId = id; o.userData.noWet = true; o.userData.noCloudShadow = true; }
   const update = ownHook(() => {
     if (resolved.part && group.parent === ent) { const p = findPart(ent, resolved.part); if (p) p.add(group); }
-    const now = performance.now(); for (const fx of parts) fx.update(now); });
+    updateEffect(group, parts, performance.now()); });
   autos().push(update);
   const handle = {
     id, update, mesh: group, parts,

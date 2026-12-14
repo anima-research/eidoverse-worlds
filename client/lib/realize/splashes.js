@@ -11,7 +11,7 @@ import { onWorldChange } from '../state.js';
 import { makeSplashTracker, SPLASH_EFFECT, splashBursts } from '../../../shared/splashlogic.js';
 import { resolveParticles, effectAddress } from '../../../shared/particle_effects.js';
 import { FAR } from './particlefx.js';
-import { buildEffect } from './emitters.js';
+import { buildEffect, updateEffect } from './emitters.js';
 import { addRipple, liveRipples, ripplesMade } from './ripples.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
 
@@ -22,7 +22,7 @@ const SPLASH_ADDRESS = effectAddress(SPLASH_EFFECT);
 const SPLASH = resolveParticles({ effect: SPLASH_ADDRESS, playing: false }, { entityId: 'splash', lookup: (h) => (h === SPLASH_ADDRESS ? SPLASH_EFFECT : null) });
 const landed = (hit) => { if (hit.collider === 'water' && Math.random() < LAND_RING) addRipple(hit.x, hit.z, 0.12 + hit.size * 2); };
 
-let pool = null, building = false, ready = false;   // built when the water first appears, warmed before its first burst
+let pool = null, poolGroup = null, building = false, ready = false;   // built when the water first appears, warmed before its first burst
 async function buildPool() {
   if (!SPLASH.ok) { console.warn(`[splashes] ${SPLASH.why}`); return; }
   const { group, parts } = await buildEffect(SPLASH, { name: 'splash-drops', onCollision: landed, far: null });
@@ -30,7 +30,7 @@ async function buildPool() {
   // the world's, not the sky's (sky.js claimSkyAdditions); no wetness or cloud shadow on a drop
   for (const o of [group, ...group.children]) Object.assign(o.userData, { skyExempt: true, noWet: true, noCloudShadow: true });
   scene.add(group);
-  pool = parts;
+  pool = parts; poolGroup = group;
   warm('splash drops', async () => {
     const meshes = group.children;
     for (const m of meshes) m.count = 1;
@@ -88,7 +88,7 @@ export function updateSplashes(dt) {
     for (const r of remotes.values()) if (r.avatar?.root) bodies.push(sample(r.avatar));
     tracker.update(bodies, dt);
   }
-  if (pool) { const now = performance.now(); for (const fx of pool) fx.update(now); }   // an idle pool only moves its clock
+  if (pool) updateEffect(poolGroup, pool, performance.now());   // an idle pool only moves its clock
 }
 
 /** Probes / the console: drops in the air (and how many a full pool refused), rings on the water. */
