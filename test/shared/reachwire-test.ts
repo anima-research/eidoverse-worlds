@@ -9,7 +9,7 @@
  */
 import {
   REACH_LIMBS, canonicalLimb, normalizeReachTarget, normalizeReachBag,
-  reachTargetsWho, sameReach, describeTarget, diffReach,
+  reachTargetsWho, sameReach, describeTarget, diffReach, classifyIncomingReach,
 } from '../../shared/reachwire.js';
 
 let failures = 0;
@@ -118,6 +118,20 @@ console.log('\nevents fire on edges, exactly once');
 
 console.log('\nwords');
 check("your shoulder", describeTarget(normalizeReachTarget({ who: 'me', point: 'shoulder_l' }), 'me') === 'your shoulder_l');
+
+console.log('\nincoming reach classification (#183)');
+{
+  const c = classifyIncomingReach({ ok: true, gap: 0.01, bound: [], reached: true }, { t: { who: 'me', point: 'shoulder_l' } });
+  const o = classifyIncomingReach({ ok: true, gap: 1.4, bound: ['reach'], reached: false }, { t: { who: 'me', point: 'shoulder_l' } });
+  const j = classifyIncomingReach({ ok: true, gap: 0.2, bound: ['cone'], reached: false }, { t: { who: 'me', point: 'shoulder_l' } });
+  const cyc = classifyIncomingReach({ ok: false, why: 'cyclic-reach' }, { t: { who: 'me', point: 'shoulder_l' } });
+  const att = classifyIncomingReach(undefined, { t: { who: 'me', point: 'shoulder_l' }, reached: true });
+  check('solved close → contact', c.contact === true && c.state === 'contact' && c.stateSource === 'solver', JSON.stringify(c));
+  check('solved bound reach → out_of_range', o.contact === false && o.state === 'out_of_range' && o.stateSource === 'solver', JSON.stringify(o));
+  check('solved joint-bound → tracking', j.contact === false && j.state === 'tracking' && j.stateSource === 'solver', JSON.stringify(j));
+  check('unsolved cyclic → tracking with why', cyc.contact === false && cyc.state === 'tracking' && cyc.why === 'cyclic-reach', JSON.stringify(cyc));
+  check('attestation fallback → contact', att.contact === true && att.state === 'contact' && att.stateSource === 'reacher_attestation', JSON.stringify(att));
+}
 check("their shoulder", describeTarget(normalizeReachTarget({ who: 'mythos', point: 'shoulder_l' })) === "mythos's shoulder_l");
 check('world point', describeTarget(normalizeReachTarget({ p: [1.234, 0, 2] }))?.startsWith('the point [1.23'));
 check('self frame', describeTarget(normalizeReachTarget({ p: [0, 1, 0], space: 'self' }))!.includes('their own frame'));

@@ -1,5 +1,6 @@
 # tmpfiles.d(5): /etc/eidoverse at its modes, contents kept; deploy-vps.sh applies it (docs/operator/RUNNING-A-SERVER.md, "The units")
 d /etc/eidoverse                     0750 root eidoverse -
+f /etc/eidoverse/join-token.env      0600 root root      -
 f /etc/eidoverse/eidoverse.env        0600 root root      -
 f /etc/eidoverse/eidoverse-mcpl.env   0600 root root      -
 f /etc/eidoverse/eido-chatbridge.env  0600 root root      -

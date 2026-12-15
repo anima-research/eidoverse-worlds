@@ -3,7 +3,9 @@
 // One generated table: each variable × [unset, "abc", "-1", its floor (and just under it), its cap and cap+1, a middle].
 // Then the budget's cgroup limit (cgroupMemoryMax), and the units in deploy/ against the files that declare their box.
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // [name, key, fallback (null: machine-derived), scale, floor, floor taken?, cap?, middle]; the _SEC vars are ×1000
 const VARS: [string, string, number | null, number, number, boolean, number | undefined, number][] = [
@@ -91,6 +93,46 @@ if (!(Number.isFinite(budgetDefault) && budgetDefault >= 0)) { fail++; console.e
     .concat(unprefixed.map((e) => `${e}: no "-", so the old deploy-vps.sh would install it on a box not yet moved`));
   rows += 2;
   if (want.size < 5 || !users.size) { fail++; console.error(`FAIL deploy units: too little found to check: ${JSON.stringify({ want: [...want.keys()], users: [...users] })}`); }
-  if (wrong.length) { fail++; console.error(`FAIL deploy units: ${wrong.join("; ")}`); } }
+  if (wrong.length) { fail++; console.error(`FAIL deploy units: ${wrong.join("; ")}`); }
+  // #41: all three join-token-consuming units read /etc/eidoverse/join-token.env before their own per-unit .env
+  const joinTokenMissing: string[] = [];
+  for (const u of ["eidoverse.service.template", "eidoverse-mcpl.service.template", "eido-chatbridge.service"]) {
+    const envFiles = lines(read(u)).filter((l) => /^EnvironmentFile\s*=/.test(l)).map((l) => l.split(/=(.*)/s)[1].trim());
+    if (envFiles[0] !== "-/etc/eidoverse/join-token.env") joinTokenMissing.push(`${u}: first EnvironmentFile is ${envFiles[0] ?? "none"}`);
+  }
+  rows++;
+  if (joinTokenMissing.length) { fail++; console.error(`FAIL deploy join-token.env order: ${joinTokenMissing.join("; ")}`); }
+  // #41: deploy-vps.sh's check_join_tokens refuses mismatched or empty-override join tokens by hash only, never printing secrets
+  if (process.platform !== "win32") {
+    const dv = read("deploy-vps.sh");
+    const fnMatch = dv.match(/check_join_tokens\(\) \{[\s\S]*?\n\}/);
+    rows++;
+    if (!fnMatch) { fail++; console.error("FAIL deploy-vps.sh missing check_join_tokens()"); }
+    else {
+      const dir = mkdtempSync(join(tmpdir(), "eido-join-tok-"));
+      const runCase = (files: Record<string, string>) => {
+        for (const f of readdirSync(dir)) rmSync(join(dir, f));
+        for (const [k, v] of Object.entries(files)) writeFileSync(join(dir, k), v);
+        const p = Bun.spawnSync(["bash", "-euo", "pipefail", "-c", `${fnMatch[0]}\ncheck_join_tokens "$1"`, "_", dir], { stdout: "pipe", stderr: "pipe" });
+        return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
+      };
+      try {
+        const S1 = "super-secret-join-tok-alpha", S2 = "stale-secret-join-tok-beta";
+        const okSingle = runCase({ "join-token.env": `JOIN_TOKEN=${S1}\n`, "eidoverse.env": "HN_NATIVE_ORIGIN=https://x\n", "eidoverse-mcpl.env": "" });
+        const okCompat = runCase({ "join-token.env": `JOIN_TOKEN = "${S1}"\n`, "eidoverse-mcpl.env": `WORLD_TOKEN = ${S1}\n` });
+        const okOpen = runCase({ "join-token.env": "", "eidoverse.env": "PORT=8940\n" });
+        const badDrift = runCase({ "join-token.env": `JOIN_TOKEN=${S1}\n`, "eidoverse-mcpl.env": `WORLD_TOKEN = ${S2}\n` });
+        const badEmpty = runCase({ "join-token.env": `JOIN_TOKEN=${S1}\n`, "eidoverse-mcpl.env": "WORLD_TOKEN =\n" });
+        const badLegacy = runCase({ "eidoverse.env": `JOIN_TOKEN=${S1}\n`, "eidoverse-mcpl.env": `WORLD_TOKEN=${S2}\n` });
+        const leaked = [badDrift.out, badEmpty.out, badLegacy.out].some((t) => t.includes(S1) || t.includes(S2));
+        if (okSingle.code !== 0 || okCompat.code !== 0 || okOpen.code !== 0
+          || badDrift.code === 0 || badEmpty.code === 0 || badLegacy.code === 0
+          || !/join-token\.env:JOIN_TOKEN \(sha256:[0-9a-f]{12}\) != eidoverse-mcpl\.env:WORLD_TOKEN \(sha256:[0-9a-f]{12}\)/.test(badDrift.out)
+          || !/sha256:empty/.test(badEmpty.out) || leaked) {
+          fail++; console.error(`FAIL check_join_tokens: ${JSON.stringify({ okSingle, okCompat, okOpen, badDrift, badEmpty, badLegacy, leaked })}`);
+        }
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+  } }
 if (fail) process.exit(1);
 console.log(`config-env: ${rows} rows ok`);
