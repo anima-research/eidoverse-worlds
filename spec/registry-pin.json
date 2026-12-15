@@ -1092,6 +1092,44 @@
   },
   "on": "world"
  },
+ "speech": {
+  "status": "trial",
+  "fields": {
+   "proximity": "bool",
+   "near": "number",
+   "radius": "number"
+  },
+  "defaults": {
+   "proximity": false,
+   "near": 3,
+   "radius": 20
+  },
+  "ranges": {
+   "near": {
+    "gt": 0,
+    "max": 200
+   },
+   "radius": {
+    "min": 1,
+    "max": 200
+   }
+  },
+  "absentMeans": {
+   "proximity": "false: open-air text reaches the whole world (newly founded worlds set proximity: true); audio-volume zones still apply",
+   "near": "3 m: full voice volume within this distance",
+   "radius": "20 m: silence edge for voice (shared/sound.js gainAt) and proximity text cutoff (1.10× exit hysteresis)"
+  },
+  "docs": {
+   "proximity": "true: open-air text and captions use the same distance cutoff as voice (gain > 0); false: open-air text is world-global",
+   "near": "full voice volume within this many metres (<= radius)",
+   "radius": "silent at and beyond this many metres for voice, and cutoff for proximity text (1..200 m)"
+  },
+  "units": {
+   "near": "m",
+   "radius": "m"
+  },
+  "on": "world"
+ },
  "keep-owner": {
   "status": "trial",
   "type": "bool",
@@ -2730,6 +2768,60 @@
   },
   "units": {
    "factor": "×"
+  },
+  "on": "thing"
+ },
+ "audio-volume": {
+  "status": "trial",
+  "fields": {
+   "label": "string",
+   "inOut": "number",
+   "outIn": "number",
+   "near": "number",
+   "radius": "number"
+  },
+  "defaults": {
+   "inOut": 1,
+   "outIn": 1
+  },
+  "ranges": {
+   "label": {
+    "maxLen": 80
+   },
+   "inOut": {
+    "min": 0,
+    "max": 1
+   },
+   "outIn": {
+    "min": 0,
+    "max": 1
+   },
+   "near": {
+    "gt": 0,
+    "max": 200
+   },
+   "radius": {
+    "min": 1,
+    "max": 200
+   }
+  },
+  "absentMeans": {
+   "label": "the thing's name, or its id",
+   "inOut": "1: speech inside carries outside normally",
+   "outIn": "1: speech outside carries inside normally",
+   "near": "the world's @world.speech.near",
+   "radius": "the world's @world.speech.radius"
+  },
+  "docs": {
+   "label": "human-readable room or zone name shown on entry and in look()",
+   "inOut": "gain multiplier 0..1 for speech inside heard outside (0 = private booth: voice and text stay inside, honest entry notice tells occupants that owners can still read the log)",
+   "outIn": "gain multiplier 0..1 for speech outside heard inside (0 = soundproof inward; 1 = one-way room that hears outside)",
+   "near": "full voice volume distance (m) for speakers inside this volume (<= radius)",
+   "radius": "silence edge and text cutoff (m, 1..200) for speakers inside this volume (may widen a stage or narrow a nook)"
+  },
+  "units": {
+   "near": "m",
+   "radius": "m"
   },
   "on": "thing"
  },

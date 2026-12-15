@@ -41,7 +41,8 @@ const FOUNDING_VERBS = {
     if (a.ownerKey !== undefined && (a.ownerKey === cu.operator() || a.ownerKey === cu.sequencer())) refuse("shape", "ownerKey must be your own key, not this server's", "");
     const ops = [setOp("@world", "about", { name: a.title ?? w.name, text: a.text ?? "" }), setOp("@world", "bounds", { min: [-20, -50, -20], max: [20, 12, 20] }),
       setOp("@world", `roles:${actor}`, { role: "owner" }),
-      setOp("@world", "default-role", { role: "builder" })];
+      setOp("@world", "default-role", { role: "builder" }),
+      setOp("@world", "speech", { proximity: true, near: 3, radius: 20 })];
     for (const op of ops) valueCheck(emptyState(), op, { now: w.now() });
     w.append({ kind: "genesis", actor: "system", body: { dialect: DIALECT, v: VERSION, nonce: nonce16(w), owners: [a.ownerKey ? [a.ownerKey] : [], [cu.operator()]], sequencer: cu.sequencer(),
       ...(a.from?.seq !== undefined ? { parent: { world: a.from.world, seq: a.from.seq, head: a.from.head } } : {}),

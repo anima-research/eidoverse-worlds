@@ -24,6 +24,7 @@ import { tryUntil, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { startServer } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
+import { makeReplica } from "../../shared/protocol/replica.js";
 
 const root = scratch("presence");
 const { ok, done } = suite("presence-check", { quiet: true, cap: 500 });
@@ -155,7 +156,8 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
 { const jsonl = path.join(W, "glade", "world.jsonl"), logAt = fs.readFileSync(jsonl, "utf8").trim().split("\n").length;
   const frames = (s, id, k = 0) => s.since(k).filter((m) => m.type === "frame" && m.poses?.[id]).map((m) => m.poses[id]);
   const diver = await sock("Diver"), watch = await sock("Watcher", { spectate: true });
-  const pose = { p: [12, -30, 8], yaw: 0.2, speed: 1.4, clip: "walk", q: [0, 0, 0, 1], locomotion: { mode: "swim", body: "diver", medium: "water" } };
+  // Deep underwater 3D pose within default 20 m speech range of spawn (14.0 m) so UW6 tests live say delivery.
+  const pose = { p: [6, -12, 4], yaw: 0.2, speed: 1.4, clip: "walk", q: [0, 0, 0, 1], locomotion: { mode: "swim", body: "diver", medium: "water" } };
   diver.send({ type: "pose", pose });
   await tryUntil("the diver's pose is relayed", () => frames(watch, "Diver").length, { ms: 4000, step: 20 });
   ok(JSON.stringify(frames(watch, "Diver")[0]) === JSON.stringify(pose), "UW1 a 3D pose (orientation q, locomotion metadata) is relayed as sent", frames(watch, "Diver"));
@@ -164,15 +166,15 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   // the barrier, not a sleep: each socket's request is answered after its pose is handled, and a pose staged after both
   // rides the same frame or a later one, so once it arrives any frame carrying theirs has too
   const k = late.msgs.length, tick = await sock("Tick");
-  // the invalid sample is marked (x = 13) so a frame carrying it in any form is seen, a q "repaired" to identity included
-  diver.send({ type: "pose", pose: { ...pose, p: [13, -30, 8], q: [0, 0, 0, 0] } }); watch.send({ type: "pose", pose });
+  // the invalid sample is marked (x = 7) so a frame carrying it in any form is seen, a q "repaired" to identity included
+  diver.send({ type: "pose", pose: { ...pose, p: [7, -12, 4], q: [0, 0, 0, 0] } }); watch.send({ type: "pose", pose });
   // both replies must be real ones: req returns {timeout: true} at its deadline, and then the bad pose may not be handled
   // yet, though Tick's pose is relayed (#381 bot review 4)
   const synced = [await diver.req("help"), await watch.req("help")];
   ok(synced.every((r) => r?.ok === true), "(UW setup) the diver's and the watcher's help requests were answered ok: each pose before them was handled", synced);
   tick.at(1, 1);
   const barrier = synced.every((r) => r?.ok === true) && await tryUntil("a pose sent after both is relayed", () => frames(late, "Tick", k).length, { ms: 4000, step: 20 });
-  ok(!!barrier && !frames(late, "Diver", k).some((p) => p.p?.[0] === 13 || p.q?.[3] === 0), "UW3 a pose with a zero quaternion is dropped, not relayed (in no form, repaired or not)", frames(late, "Diver", k));
+  ok(!!barrier && !frames(late, "Diver", k).some((p) => p.p?.[0] === 7 || p.q?.[3] === 0), "UW3 a pose with a zero quaternion is dropped, not relayed (in no form, repaired or not)", frames(late, "Diver", k));
   ok(!!barrier && frames(late, "Watcher", k).length === 0, "UW4 a spectator's pose is never relayed", frames(late, "Watcher", k));
   // UW3's stored side (underwater-wire W3): the dropped pose is not kept either, so a joiner after it gets the last valid one
   const later = await sock("Later", { spectate: true });
@@ -195,6 +197,156 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const left = await tryUntil("Watcher is told the diver left", () => watch.since(kl).some((m) => m.type === "leave" && m.id === "Diver"), { ms: 4000, step: 20 });
   ok(!!left, "UW7 the observer sees the diver leave", watch.since(kl).map((m) => [m.type, m.id]));
   for (const s of [watch, late, tick, later]) s.close(); }
+
+// ---- SP: proximity speech, audio-volumes, zero live timing leak, after cursor, earmuffs (#67) ----
+{ const ann = await sock("Ann"), spk = await sock("Speaker"), near = await sock("Near"), far = await sock("Far");
+  const farRep = makeReplica(); farRep.adopt(far.snap);
+  const feedFar = (k0) => {
+    const res = [];
+    for (const m of far.since(k0)) if (m.type === "log") res.push(farRep.ingest(m.entries ?? [], m.from ?? -1, m.names, m.after, m.speech));
+    return res;
+  };
+  let kFarRep = 0;
+  spk.at(0, 0); near.at(2, 0); far.at(40, 0);
+  await Promise.all([spk.req("help"), near.req("help"), far.req("help")]);
+  feedFar(kFarRep); kFarRep = far.msgs.length;
+
+  // SP1: open-air proximity + zero live bytes on Far + loudness/distance on Near + `after` cursor advances cleanly + history filters out-of-range
+  const kn = near.msgs.length, kf = far.msgs.length;
+  const s1 = await spk.req("say", { text: "close-only" });
+  const nearLog = await tryUntil("Near receives close-only", () => near.since(kn).find((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "close-only")), { ms: 3000, step: 20 });
+  await pause("confirm zero live bytes to out-of-range Far", 150);
+  const farLogDuringWithheld = far.since(kf).filter((m) => m.type === "log");
+  const spMeta = nearLog?.speech?.[String(s1.seq)];
+  ok(!!nearLog && spMeta?.loudness === 1 && spMeta?.distance === 2 && farLogDuringWithheld.length === 0,
+    "SP1 open-air proximity delivers with loudness/distance to Near and sends 0 log bytes live to out-of-range Far",
+    { spMeta, farLogCount: farLogDuringWithheld.length });
+  // Move Speaker beside Far and speak again: Far gets `after` matching its previous head so replica advances without resync
+  spk.at(38, 0); await spk.req("help");
+  const kf2 = far.msgs.length;
+  await spk.req("say", { text: "now-close" });
+  const farClose = await tryUntil("Far receives now-close", () => far.since(kf2).find((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "now-close")), { ms: 3000, step: 20 });
+  const farIngests = feedFar(kFarRep); kFarRep = far.msgs.length;
+  const farHist = await far.req("history", { limit: 50 });
+  const farHistTexts = (farHist.entries ?? []).map((e) => e.body?.text ?? e.text);
+  ok(!!farClose && typeof farClose.after === "number" && farIngests.length === 1 && farIngests[0].resync === false
+    && farHistTexts.includes("now-close") && !farHistTexts.includes("close-only"),
+    "SP1b next audible say carries `after` cursor so replica advances with zero resync, and history never leaks withheld out-of-range says",
+    { after: farClose?.after, farIngests, farHistTexts });
+
+  // SP1c (review MUST #4): brand-new actor whose first log entry is a withheld say still delivers their display name on their next audible entry
+  const newbie = await sock("Newbie");
+  newbie.at(0, 0); await newbie.req("help");
+  const kfNew = far.msgs.length;
+  await newbie.req("say", { text: "newbie-far" });
+  await pause("confirm zero bytes on newbie first withheld say", 100);
+  const farSawNewbieFar = far.since(kfNew).some((m) => m.type === "log");
+  newbie.at(39, 0); await newbie.req("help");
+  const kfNew2 = far.msgs.length;
+  await newbie.req("say", { text: "newbie-close" });
+  const farNewbieLog = await tryUntil("Far receives newbie-close", () => far.since(kfNew2).find((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "newbie-close")), { ms: 3000, step: 20 });
+  ok(!farSawNewbieFar && farNewbieLog?.names?.[newbie.actor] === "Newbie",
+    "SP1c new actor whose first log entry was withheld still delivers their display name on their next audible entry",
+    { farSawNewbieFar, names: farNewbieLog?.names, actor: newbie.actor });
+  newbie.close();
+
+  // SP2: privacy booth (inOut=0, outIn=0) + honest speech-state disclosure (ONLY when inOut=0) + live say/caption/history isolation + owner readChat + disabled door
+  const tf0 = (pos) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
+  const boothR = await ann.req("create", { components: { transform: tf0([60, 0, 0]), zone: { shape: "box", size: [4, 4, 4] }, "audio-volume": { label: "Confessional", inOut: 0, outIn: 0 } } });
+  const studyR = await ann.req("create", { components: { transform: tf0([80, 0, 0]), zone: { shape: "box", size: [4, 4, 4] }, "audio-volume": { label: "Study", inOut: 0.3, outIn: 1 } } });
+  const boothId = boothR.refs?.[0]?.id, studyId = studyR.refs?.[0]?.id;
+  const inA = await sock("InA"), inB = await sock("InB"), out = await sock("Out"), spec = await sock("BoothSpec", { spectate: true });
+  const kaSt = inA.msgs.length, koSt = out.msgs.length;
+  inA.at(60, 0); inB.at(61, 0); out.at(80, 0);
+  const boothState = await tryUntil("InA receives debounced booth speech-state", () => inA.since(kaSt).find((m) => m.type === "speech-state" && m.zone?.id === boothId), { ms: 2000, step: 30 });
+  const studyState = await tryUntil("Out receives debounced study speech-state", () => out.since(koSt).find((m) => m.type === "speech-state" && m.zone?.id === studyId), { ms: 2000, step: 30 });
+  ok(!!boothState && /owners can read it/i.test(boothState.zone?.notice ?? "") && !!studyState && studyState.zone?.notice == null,
+    "SP2 speech-state disclosure fires strictly when inOut===0 (owners can read it) and is omitted for attenuated inOut>0 volumes",
+    { boothR, boothState, studyState });
+
+  out.at(63, 0); await Promise.all([inA.req("help"), inB.req("help"), out.req("help")]);
+  const kb2 = inB.msgs.length, ko2 = out.msgs.length, ks2 = spec.msgs.length;
+  await inA.req("say", { text: "booth-secret" });
+  inA.send({ type: "caption", text: "booth-caption" });
+  inA.send({ type: "typing", state: "mic" });
+  const inBGotSay = await tryUntil("InB hears booth-secret", () => inB.since(kb2).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "booth-secret")), { ms: 3000, step: 20 });
+  const inBGotCap = await tryUntil("InB receives booth-caption", () => inB.since(kb2).some((m) => m.type === "caption" && m.text === "booth-caption"), { ms: 3000, step: 20 });
+  const inBGotTyp = await tryUntil("InB receives booth typing", () => inB.since(kb2).some((m) => m.type === "typing" && m.id === "InA"), { ms: 3000, step: 20 });
+  await pause("confirm zero bytes to Out (3 m away) and Spec", 150);
+  const outGotSecret = out.since(ko2).some((m) => m.type === "log" || m.type === "caption" || (m.type === "typing" && m.id === "InA"));
+  const specGotSecret = spec.since(ks2).some((m) => m.type === "log" || m.type === "caption" || (m.type === "typing" && m.id === "InA"));
+  const outHist = await out.req("history", { limit: 50 });
+  const annHist = await ann.req("history", { limit: 50 });
+  const outTexts = (outHist.entries ?? []).map((e) => e.body?.text ?? e.text);
+  const annTexts = (annHist.entries ?? []).map((e) => e.body?.text ?? e.text);
+  ok(!!inBGotSay && !!inBGotCap && !!inBGotTyp && !outGotSecret && !specGotSecret && !outTexts.includes("booth-secret") && annTexts.includes("booth-secret"),
+    "SP2b inOut=0 booth delivers live say+caption+typing inside, sends 0 bytes to Out (3 m) and spectator, hides from Out history, keeps owner readChat history",
+    { inBGotSay, inBGotCap, inBGotTyp, outGotSecret, specGotSecret, outHas: outTexts.includes("booth-secret"), annHas: annTexts.includes("booth-secret") });
+
+  // SP2c: disabled:true on booth opens the door immediately
+  await ann.req("set", { id: boothId, component: "disabled", value: true });
+  const ko3 = out.msgs.length;
+  await inA.req("say", { text: "door-open" });
+  const outGotOpen = await tryUntil("Out hears door-open once booth disabled", () => out.since(ko3).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "door-open")), { ms: 3000, step: 20 });
+  ok(!!outGotOpen, "SP2c disabling the audio-volume opens the door immediately");
+
+  // SP3: listening-bug script outside a re-enabled inOut=0 booth (non-readChat builder sponsor) gets 0 triggers on booth speech,
+  //      while public speech outside DOES trigger it (positive control proving the script is live)
+  await ann.req("set", { id: boothId, component: "disabled", value: false });
+  await ann.req("set", { id: "@world", component: `roles:${out.actor}`, value: { role: "builder" } });
+  const upBug = await out.req("upload", { text: `world.on("say", (ev) => { world.set("self", "label", "heard:" + ev.text); });\n` });
+  const bugR = await out.req("create", { components: { transform: tf0([63, 0, 0]), label: "silent", "script:bug": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
+  const bugId = bugR.refs?.[0]?.id;
+  await inA.req("say", { text: "still-private" });
+  await pause("give any errant script trigger time to fire", 200);
+  const bugBefore = (await out.req("inspect", { id: bugId }))?.components?.label ?? null;
+  await out.req("say", { text: "public-word" });
+  const bugAfter = await tryUntil("listening-bug hears public speech outside booth", async () => {
+    const r = await out.req("inspect", { id: bugId });
+    return r?.components?.label === "heard:public-word" ? r.components.label : null;
+  }, { ms: 2000, step: 50 });
+  ok(upBug.ok && bugR.ok && bugBefore === "silent" && bugAfter === "heard:public-word",
+    "SP3 listening-bug script outside an inOut=0 booth (non-readChat sponsor) gets 0 booth triggers while still firing on public speech",
+    { bugBefore, bugAfter, upBug: upBug.ok, bugR: bugR.ok });
+  await out.req("delete", { id: bugId });
+
+  // SP3b (review MUST #2): an in-booth script logging booth speech has its console ring redacted for non-readChat Out via BOTH scripts verb and WS debug
+  const upLog = await ann.req("upload", { text: `world.on("say", (ev) => { console.log("secret-ring:" + ev.text); });\n` });
+  const inScrR = await ann.req("create", { components: { transform: tf0([60, 0, 0]), "script:ear": { src: upLog.src, scope: { ids: "self", comps: [] }, on: ["say"] } } });
+  const inScrId = inScrR.refs?.[0]?.id;
+  await inA.req("say", { text: "ring-secret" });
+  const annDbgSeen = await tryUntil("owner sees ring-secret in scripts ring", async () => {
+    const r = await ann.req("scripts", { id: inScrId });
+    return JSON.stringify(r).includes("secret-ring:ring-secret");
+  }, { ms: 2000, step: 50 });
+  const outScripts = await out.req("scripts", { id: inScrId });
+  const koDbg = out.msgs.length;
+  out.send({ type: "debug", reqId: "d1", script: `${inScrId}/ear` });
+  const outDbg = await tryUntil("Out receives debug script answer", () => out.since(koDbg).find((m) => m.type === "debug" && m.reqId === "d1"), { ms: 2000, step: 30 });
+  const outScriptsStr = JSON.stringify(outScripts), outDbgStr = JSON.stringify(outDbg);
+  ok(!!annDbgSeen && !outScriptsStr.includes("ring-secret") && /could not hear/i.test(outScriptsStr)
+    && !outDbgStr.includes("ring-secret") && /could not hear/i.test(outDbgStr),
+    "SP3b in-booth script console ring is visible to owner (readChat) and redacted for non-readChat Out via both scripts verb and WS debug",
+    { annDbgSeen, outScriptsStr: outScriptsStr.slice(0, 260), outDbgStr: outDbgStr.slice(0, 260) });
+  await ann.req("delete", { id: inScrId });
+
+  // SP4: stage widening (60 m) + earmuffs narrow-only clamp (5 m)
+  await ann.req("create", { components: { transform: tf0([120, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "Stage", inOut: 1, outIn: 1, near: 15, radius: 60 } } });
+  const singer = await sock("Singer"), crowd = await sock("Crowd");
+  singer.at(120, 0); crowd.at(165, 0);
+  await Promise.all([singer.req("help"), crowd.req("help")]);
+  const kc1 = crowd.msgs.length;
+  await singer.req("say", { text: "from-stage" });
+  const heardStage = await tryUntil("Crowd hears from-stage at 45 m", () => crowd.since(kc1).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "from-stage")), { ms: 3000, step: 20 });
+  crowd.send({ type: "earmuffs", radius: 5 });
+  await crowd.req("help");
+  const kc2 = crowd.msgs.length;
+  await singer.req("say", { text: "earmuffed-out" });
+  await pause("confirm earmuffs silences out-of-radius speech", 150);
+  const heardEarmuffed = crowd.since(kc2).some((m) => m.type === "log");
+  ok(!!heardStage && !heardEarmuffed, "SP4 stage audio-volume widens reach to 45 m; earmuffs narrows listener radius to 5 m", { heardStage, heardEarmuffed });
+
+  for (const s of [ann, spk, near, far, inA, inB, out, spec, singer, crowd]) s.close(); }
 
 try { proc.kill(); } catch {}
 done();

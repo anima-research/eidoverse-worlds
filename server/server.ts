@@ -468,13 +468,14 @@ export function sanctionSweep(w: World) {
 }
 registerSystem({ name: "sanctions", everyMs: 2000, fn: () => { for (const w of worlds.values()) { try { sanctionSweep(w); } catch (err) { console.error(`[world:${w.name}] sanction sweep`, err); }
   try { w.regateReaches(); } catch (err) { console.error(`[world:${w.name}] re-gating reaches`, err); } } } });
+registerSystem({ name: "speech-state", everyMs: 250, fn: () => { for (const w of worlds.values()) { try { w.speechGate.syncStates(); } catch (err) { console.error(`[world:${w.name}] speech-state`, err); } } } });
 
 /** The join's chat window. Speech is arrival-only, so `chatTotal` counts the says this reader can page back to: the master
  *  log's for a reader with no floor (readChat), else only those since their arrival. `floored` says which, so the client
  *  never promises scrollback the history read will refuse. */
 function chatWindowFor(w: World, c: Client) {
   const floor = w.sayFloorFor(c);
-  return { recentChat: [], chatTotal: floor === null ? (w.state.chatTotal ?? 0) : w.log.readableSays(floor), floored: floor !== null };
+  return { recentChat: [], chatTotal: floor === null ? (w.state.chatTotal ?? 0) : w.log.readableSays(floor, c.actorId ?? null), floored: floor !== null };
 }
 function buildSnapshot(w: World, c: Client) {
     return {
@@ -569,6 +570,7 @@ const server = Bun.serve({
               catch (err) { console.error(`[world:${c.world.name}] rememberPose for ${c.id} on close`, err); }
             }
             c.world.broadcast({ type: "leave", id: c.id }); c.world.scripts.onPresence("leave", c.id, c.actorId);
+            c.world.speechGate.syncStates(Date.now());
             if (!c.superseded && c.actorId) c.world.log?.departed(c.actorId);
             if (!c.superseded) reapAuxLegs(c.world, c, "primary session gone");
           }
@@ -628,6 +630,7 @@ const server = Bun.serve({
             retireAuxLeg(c.world, c);
             if (!c.spectator) {
               c.world.broadcast({ type: "leave", id: c.id }); c.world.scripts.onPresence("leave", c.id, c.actorId);
+            c.world.speechGate.syncStates(Date.now());
               if (c.actorId) c.world.log?.departed(c.actorId);
               reapAuxLegs(c.world, c, "primary traveled");
             }
@@ -658,12 +661,16 @@ const server = Bun.serve({
           // that doesn't ask gets the messages it always did, so a client that
           // takes the first message after a join as the snapshot still works.
           if (msg.clock === true) ws.send(JSON.stringify({ type: "clock", t: authorityNow(w) }));
-          ws.send(JSON.stringify(buildSnapshot(w, c)));
+          const snap = buildSnapshot(w, c);
+          c.sentSeq = snap.seq;
+          c.speechStateKey = undefined;
+          ws.send(JSON.stringify(snap));
           if (w.log) ws.send(JSON.stringify({ type: "mod-state", muted: mutedIn(w.log.sanctions()) }));
           ws.send(JSON.stringify(videoStateFrame()));   // the screens' sources now, not at the next 5 s poll
           sendGeomFollowup(w, c);
           if (!c.spectator) w.broadcast({ type: "arrive", id: c.id, avatar: c.avatar, ...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c), ...(c.actorId ? { actorId: c.actorId } : {}), ...(w.log && c.anonymous ? { guest: true } : {}) }, c);
           if (w.log) sanctionSweep(w);
+          if (!c.spectator) w.speechGate.syncStates(Date.now());
           if (!c.spectator) w.scripts.onPresence("enter", c.id, c.actorId);
           console.log(`[world:${w.name}] ${describe(w)}${c.spectator ? ` — ${c.id} watching` : ` — ${c.id} joined`}`);
           break;

@@ -218,6 +218,8 @@ try {
   check("the walk ends", await came(() => responses.has(walkId), { ms: 30_000 }));
 
   // the host goes away mid-walk: the door can't close the session until the walk returns, but the dots stop with the connection
+  // move watcher near claude ([18, 18], 25.5 m from origin) so the proximity-gated fence say still lands on watcher
+  watcher.send(JSON.stringify({ type: "pose", pose: { p: [18, 0, 18], yaw: 0 } }));
   await throttleClear();
   seen.length = 0;
   typingFor("world:commons", "start");

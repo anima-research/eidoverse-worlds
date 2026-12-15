@@ -72,8 +72,13 @@ Every message belongs to exactly one plane:
 - **Authored** — becomes a log entry, folds, replays, is public forever:
   only the `request` message (one request to the world's authority) writes here, counting the two server-side wrappers that become one (`voice-moderate` → mute/unmute, `operator-repair`); the authority also appends on its own (its settle/drive tick, scripts answering an enter or leave), broadcast the same way. The requester gets
   `reply`; every client gets the raw entries the authority appended as
-  `{type:"log", from, entries}` and folds them itself with
-  `shared/protocol/fold.js`. The stream is authoritative; clients must not
+  `{type:"log", from, entries, names?, after?, speech?}` and folds them itself with
+  `shared/protocol/fold.js`. When a world with proximity speech or `audio-volume`
+  zones withholds a `say` from a connection, zero bytes are sent live; the next
+  deliverable batch carries `after` (the last seq previously delivered to this
+  connection) so `replica.js` advances intentionally withheld gaps without losing
+  dropped-packet detection, and audible says carry `speech: {[seq]: {loudness, distance}}`.
+  The stream is authoritative; clients must not
   self-apply optimistically without reconciling against it. A request is
   the connection's, as it is when it arrives: one that left the world, closed
   or was taken over (4002) while its request waited (a model warm-up) is
@@ -100,7 +105,8 @@ Every message belongs to exactly one plane:
 | `clock` | presence | any | `{t0}` | answered `{type: "clock", t0, t}`: `t` on the world's authority clock (spec/PHYSICS.md §5.1). Never logged. |
 | `state` | presence | embodied | `{s: [sample, …]}` | **reserved** (spec/PHYSICS.md §4.3): each sample `{id, by, aseq, oseq, t, p, q, v, w, sleep}`, absolute and latest-wins. Checked (`shared/presencewire.js stateSampleError`) and refused until live simulation authority exists. |
 | `typing` | presence | embodied, or bound voice leg | `{to?, state?}` | state ∈ ear/think/tool/mic/off (whitelist); `off` takes the sender's cue down at once. |
-| `caption` | presence | embodied, or bound voice leg | `{text≤500, utt?}` | live speech pacing; the finished utterance lands as one `say`. |
+| `caption` | presence | embodied, or bound voice leg | `{text≤500, utt?}` | live speech pacing, gated by the same proximity and `audio-volume` law as `say`; the finished utterance lands as one `say`. |
+| `earmuffs` | presence | embodied | `{radius: number \| null}` | listener-side narrow-only hearing cap (metres, clamped 0.5..200; `null` off). Never widens past world or `audio-volume` rules; never logged. |
 | `drag` | presence | builder+ | `{id, pos, yaw, q?, end?}` | live build feedback, relayed with `by` (the sender's name); the release is one `set transform` request, sent after a last sample with `end: true`. **A live drag is a claim** (locking design 10-11): while samples flow, `by` is editing `id`; clients show it (a tint, `editing: <name>` in the Hierarchy) and may warn before editing it; it lapses on `end` or 1.5 s of silence. Presence: never logged, never a lease. |
 | `anim` | presence | embodied | `{dur, tracks≤64KB, loop?}` | one-shot custom clip, relayed once. |
 | `puppet` | presence | embodied | `{target, pose?, anim?, ragdoll?}` | ROUTED to target, who decides; ragdoll = `true` or `{lean:[x,y,z]}`. |
@@ -201,6 +207,7 @@ Every message belongs to exactly one plane:
   - `pitch`: `first` only. Gaze tilt in degrees, clamped to [-85, 85]; positive looks up, negative looks down. Omitted keeps the existing gaze of about −4.3° (dropped 0.6 m over 8 m).
 - `renderer-travel` — `{world}`: the broker sends an idle roaming renderer to a world no renderer serves; it re-joins there on the same socket.
 - `notice` — `{text}`: something the person should know now that isn't chat (a timed grant ending in five minutes). Shown as a toast and a chat line.
+- `speech-state` — `{proximity, near, radius, effectiveRadius, earmuffs, inRange, zone}`: debounced per-listener speech status (who can hear you now, effective radius, and active `audio-volume` zone; `zone.notice` is server-authored and present strictly when `inOut === 0`, disclosing owner `readChat` access). Never logged.
 - `world-forked`, `world-reset` — admin outcomes.
 - `avatar-updated` / `avatar-profile-updated` — library changes (VRM upload,
   profile edit), broadcast to every world.

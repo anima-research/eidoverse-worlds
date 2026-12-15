@@ -247,14 +247,18 @@ export class AgentSenses {
     const seq = typeof (entry as { seq?: unknown }).seq === "number" ? (entry as { seq: number }).seq : null;
     if (seq != null && seq >= 0 && seq <= this.inboxSeen) return;
     if (seq != null && seq >= 0) this.inboxSeen = seq;
-    this.a.inbox.push({ ts, kind: "say", who: actor, text: args.text, seq });
+    this.a.inbox.push({ ts, kind: "say", who: actor, text: args.text, seq,
+      ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
+      ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
     if (live && actor !== this.a.name) {
       const pp = this.a.people.get(actor)?.pose;
       if (!pp || Math.hypot(pp.p[0] - this.a.pos.x, pp.p[2] - this.a.pos.z) <= this.a.activityRadiusM)
         this.act30.says.set(actor, (this.act30.says.get(actor) ?? 0) + 1);
       const mention = this.a.mentionsMe(String(args.text)) || this.a.isMe(args.to);
       if (mention) this.a.ping({ ts, kind: "mention", who: actor, text: args.text });
-      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention });
+      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention,
+        ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
+        ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
     }
   }
 
@@ -509,6 +513,16 @@ export class AgentSenses {
     } else delete this.a.worldInfo.sky;
     const b = this.a.briefing; if (b?.consent && this.arrivalSaid !== b) { L.push(`On arrival: ${b.consent}`); this.arrivalSaid = b; }
     L.push(...briefingLines(this.a.briefing));
+    const ss = this.a.speechState;
+    if (ss) {
+      const bits: string[] = [];
+      if (ss.zone) bits.push(`${ss.zone.label}${ss.zone.private ? " (private: people outside can't hear or read you; world owners can read the log)" : ""}`);
+      if (ss.speakingRadius != null && ss.speakingRadius !== ss.effectiveRadius) bits.push(`speaking reach ${ss.speakingRadius}m`);
+      if (ss.effectiveRadius != null) bits.push(`hearing radius ${ss.effectiveRadius}m${ss.earmuffs != null ? ` (earmuffs ${ss.earmuffs}m)` : ""}`);
+      else if (ss.proximity === false) bits.push("open-air text is world-wide");
+      if (Array.isArray(ss.inRange)) bits.push(ss.inRange.length ? `can hear you: ${ss.inRange.join(", ")}` : "nobody in earshot");
+      if (bits.length) L.push(`Speech: ${bits.join(" · ")}.`);
+    }
     if (Object.keys(this.a.worldInfo).length) L.push(`World: ${JSON.stringify(this.a.worldInfo)}`);
 
     const others = [...this.a.people.values()];
@@ -605,7 +619,9 @@ export class AgentSenses {
     if (unread.length) {
       L.push(`\nSince you last looked:`);
       for (const m of unread.slice(-25)) {
-        L.push(m.kind === "say" ? `  ${m.who}: ${m.text}`
+        const tag = m.kind === "say" && m.who !== this.a.name && typeof m.loudness === "number"
+          ? ` (loudness ${m.loudness}${typeof m.distance === "number" ? `, ${m.distance}m` : ""})` : "";
+        L.push(m.kind === "say" ? `  ${m.who}${tag}: ${m.text}`
           : m.kind === "act" ? `  * ${m.who} ${m.text}`
           : `  * ${m.who} ${m.kind === "arrive" ? "arrived" : "left"}`);
       }

@@ -1,13 +1,16 @@
 import { bus, CONFIG } from '../base.js';
-import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined } from '../net.js';
+import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined, sendEarmuffs } from '../net.js';
 import { sfuConnect, sfuOnOffer, sfuOnIce, sfuMic, sfuPeerLevels, sfuMyLevel,
   sfuDiagClient, sfuClose, sfuActive, sfuSpeakerEntries, sfuInboundStats, sfuMicOn,
   sfuMicWanted, sfuDropSpeaker, sfuRepublishSynth } from './voicesfu.js';
 import { remotes } from '../player/remotes.js';
 import { myState } from '../player/controller.js';
-import { isHushed, volumeFor, receivingVoice, VOICE_FULL_M, VOICE_SILENT_M } from './voiceconsent.js';
+import { state, onWorldChange } from '../state.js';
+import { isHushed, volumeFor, receivingVoice, earmuffsRadius } from './voiceconsent.js';
 import { setGeneratorRebuildHook, synthProvider } from './voicesource.js';
 import { setModeratorMute } from './micstate.js';
+import { audioVolumesOf, foldOfView, zoneChangeTouches } from '../../../shared/zone.js';
+import { speechConfigOf, speechGain } from '../../../shared/speech.js';
 
 const send = (o) => { sendJoined(o); };
 
@@ -33,6 +36,8 @@ export function initVoiceSfu(name) {
     if (!asked) {
       askOnce(n);
       sendVoiceConsent(receivingVoice());
+      const r = earmuffsRadius();
+      if (r != null) sendEarmuffs(r);
     }
   });
   askOnce(net);
@@ -76,19 +81,41 @@ export function initVoiceSfu(name) {
 
   sendVoiceConsent(receivingVoice());
   bus.on('audio:receive', (on) => sendVoiceConsent(on));
+  if (net.joined) { const r = earmuffsRadius(); if (r != null) sendEarmuffs(r); }
+  bus.on('audio:earmuffs', (r) => sendEarmuffs(r));
 
   bus.on('sfu-offer', (m) => sfuOnOffer(m.sdp, send));
   bus.on('sfu-ice', (m) => sfuOnIce(m.candidate));
   bus.on('sfu-want-negotiate', () => send({ type: 'sfu-want-negotiate' }));
 
-  const FULL_M = VOICE_FULL_M, SILENT_M = VOICE_SILENT_M;
+  let audioVols = [];
+  let audioVolIds = new Set();
+  let speechCfg = speechConfigOf(state.st);
+  const refreshSpeech = () => {
+    speechCfg = speechConfigOf(state.st);
+    const fold = foldOfView(state.st);
+    audioVols = audioVolumesOf(fold);
+    // Include disabled / off-chain audio-volume entities too so re-enabling a parent triggers refreshSpeech.
+    const ids = new Set(audioVols.map((v) => v.id));
+    for (const [id, ent] of Object.entries(fold?.entities ?? {})) {
+      if (ent?.c?.['audio-volume'] !== undefined) ids.add(id);
+    }
+    audioVolIds = ids;
+  };
+  refreshSpeech();
+  onWorldChange((ev) => {
+    if (zoneChangeTouches(ev, state.st.entities, audioVolIds) || (ev?.type === 'change' && ev.comp === 'disabled' && audioVolIds.size > 0)) refreshSpeech();
+  });
+
   setInterval(() => {
+    const myPos = [myState.pos.x, myState.pos.y, myState.pos.z];
+    const ear = earmuffsRadius();
     for (const [id, s] of sfuSpeakers()) {
       const r = remotes.get(id);
       if (!r?.avatar?.root || !s.audio?.srcObject) continue;
-      const d = r.avatar.root.position.distanceTo(myState.pos);
-      const roll = Math.min(1, Math.max(0, 1 - (d - FULL_M) / (SILENT_M - FULL_M)));
-      s.wantVolume = isHushed() ? 0 : roll * volumeFor('voices');
+      const sp = r.avatar.root.position;
+      const g = speechGain(speechCfg, audioVols, [sp.x, sp.y, sp.z], myPos, { mode: 'voice', earmuffs: ear }).gain;
+      s.wantVolume = isHushed() ? 0 : g * volumeFor('voices');
     }
   }, 300);
   const STEP = 60 / 700;

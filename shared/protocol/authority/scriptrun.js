@@ -311,18 +311,25 @@ function drainScripts(w) {
       continue; }
     const seq = w.sayQ.shift(); const e = w.entries[seq]; if (!isE(e) || e.kind !== "say") continue;
     for (const { id, name, v } of scripts) { if (!(Array.isArray(v.on) && v.on.includes("say")) || e.actor === `script:${id}`) continue;
+      if (typeof w.scriptHearsSay === "function" && !w.scriptHearsSay(st, id, sponsorOf(w, id, `script:${name}`)?.sponsor ?? null, e.actor)) continue;
       activate(w, id, name, { on: "say", by: e.actor, text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: e.body.to } : {}), seq, cause: seq }); }
   }
   if (w.changedQ) w.changedQ.length = 0; if (w.sayQ) w.sayQ.length = 0;
 }
 const sandboxUp = (w) => (typeof w.scripts?.available === "function" ? w.scripts.available() : true);
 const SANDBOX_DOWN = "this server's script sandbox isn't available (it didn't load, or the host can't isolate scripts), so no script runs here; only the server's operator can repair or enable it, and asking again won't change it until then";
-const ringFor = (lines, floor) => lines.map(({ sayAt, ...l }) => (floor != null && sayAt !== undefined && sayAt <= floor ? { ts: l.ts, on: l.on, status: l.status, hidden: "a say from before you arrived" } : l));
-function scriptStatus(w, st, id, name, v, floor = null) {
+const ringFor = (lines, floor, audible) => lines.map(({ sayAt, ...l }) => {
+  if (floor == null || sayAt === undefined) return l;
+  if (sayAt <= floor) return { ts: l.ts, on: l.on, status: l.status, hidden: "a say from before you arrived" };
+  if (audible && !audible(sayAt)) return { ts: l.ts, on: l.on, status: l.status, hidden: "a say you could not hear" };
+  return l;
+});
+function scriptStatus(w, st, id, name, v, floor = null, actor = null) {
   const key = `script:${name}`, sp = sponsorOf(w, id, key), rt = w.presence.scripts?.[rtKey(id, name)], cfg = scriptsCfg(st);
   let src = null, unreadable = false; try { src = w.getBlob(v.src); } catch (e) { unreadable = e?.code !== "ENOENT"; }
+  const audible = floor != null && typeof w.sayAudible === "function" ? (seq) => w.sayAudible(actor, seq) : null;
   const base = { id, script: key, src: v.src, sponsor: sp?.sponsor ?? null, sponsorAt: sp?.sponsorAt ?? null, on: v.on ?? [], ...(v.every ? { every: v.every, always: !!v.always } : {}), scope: v.scope,
-    ...(src?.text && SR.looksMinified(src.text) ? { note: "the source looks minified: hard to review" } : {}), last: ringFor(rt?.console?.slice(-3) ?? [], floor) };
+    ...(src?.text && SR.looksMinified(src.text) ? { note: "the source looks minified: hard to review" } : {}), last: ringFor(rt?.console?.slice(-3) ?? [], floor, audible) };
   if (!sp) return { ...base, status: "not-installed", why: UNSPONSORED };
   if (sp && isBanned(w, sp.sponsor)) return { ...base, status: "suspended", why: `sponsor ${said(sp.sponsor)} is banned` };
   if (v.paused === true) { const pb = pausedBy(w, id, key);
@@ -339,12 +346,12 @@ function scriptStatus(w, st, id, name, v, floor = null) {
     return { ...base, status: "dormant", why: `dormant: sponsor ${said(sp.sponsor)} (${roleLabel(st.entities["@world"]?.c, role)} now${since ? `, since seq ${since.seq}` : ""}) can no longer change ${lost.join(", ")}`, adopt: `an owner may: adopt {id: '${id}', script: '${name}'}` }; }
   return { ...base, status: rt?.status === "asleep" ? "asleep" : "active" };
 }
-function scriptsOf(w, st, id, floor = null) {
-  return { scripts: allScripts(st).filter((x) => !id || x.id === id).map((x) => scriptStatus(w, st, x.id, x.name, x.v, floor)),
+function scriptsOf(w, st, id, floor = null, actor = null) {
+  return { scripts: allScripts(st).filter((x) => !id || x.id === id).map((x) => scriptStatus(w, st, x.id, x.name, x.v, floor, actor)),
     ...(id && id !== "@world" ? {} : { imported: importedBehaviours(w, st) }), config: scriptsCfg(st), sandbox: w.scripts ? (sandboxUp(w) === true ? SR.ENGINE : "unavailable") : "none" };
 }
 /** The status view for a host's own readers (a server's debug panel): what `scripts {id?}` answers, without a request. */
-export function scriptsView(w, id, floor = null) { if (!w.exists || w.state().status !== "ok") return { scripts: [], imported: [] }; return withAuthority(w, () => scriptsOf(w, w.state(), id, floor)); }
+export function scriptsView(w, id, floor = null, actor = null) { if (!w.exists || w.state().status !== "ok") return { scripts: [], imported: [] }; return withAuthority(w, () => scriptsOf(w, w.state(), id, floor, actor)); }
 const IMPORTED_WHY = "an imported behaviour, carried by translation from the world's old log. It doesn't run here: it was written for the old script API (world.emit, world.kv) with its author's rights and no declared scope. Re-install it as script:<name> on the thing it belongs to: rewrite the source for today's script API (docs/guide/SCRIPTS.md), upload {text}, then set script:<name> {src, scope, on}";
 function importedBehaviours(w, st) {
   return Object.entries(st.entities["@world"]?.c ?? {}).filter(([k]) => k.startsWith("imported-behavior:")).map(([k, b]) => ({ id: "@world", behavior: k,
@@ -382,6 +389,6 @@ const SCRIPT_VERBS = {
       if (!st.entities[a.id]?.c[`script:${a.script}`]) refuse("not-found", `${a.id} has no script:${a.script}`, "scripts lists them");
       const { cause: _c, dry: _d, ...ev } = a.test;
       return { ok: true, dry: true, test: activate(w, a.id, a.script, { by: actor, ...ev, dry: true, requester: actor }) }; }
-    return { ok: true, ...scriptsOf(w, st, a.id, typeof w.sayFloor === "function" ? w.sayFloor(actor) : null) }; },
+    return { ok: true, ...scriptsOf(w, st, a.id, typeof w.sayFloor === "function" ? w.sayFloor(actor) : null, actor) }; },
 };
 export { SCRIPT_VERBS, activate, drainAll, drainHeld, drainScripts, heldEvent, withAuthority };

@@ -275,10 +275,10 @@ function onReply(msg) {
 function onLog(msg) {
   if (!replica.active) return;
   for (const e of msg.entries ?? []) noteServerFloor(e?.ts);
-  const r = replica.ingest(msg.entries ?? [], msg.from ?? -1, msg.names);
+  const r = replica.ingest(msg.entries ?? [], msg.from ?? -1, msg.names, msg.after, msg.speech);
   if (r.resync) { console.warn(`[replica] can't continue this client's cut (${r.why}): asking for a fresh snapshot`); rejoin(); return; }
   for (const x of r.says) {
-    const e = { seq: x.seq * 1000, ts: x.ts, actor: x.actor, verb: 'say', args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}) } };
+    const e = { seq: x.seq * 1000, ts: x.ts, actor: x.actor, verb: 'say', args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(x.loudness !== undefined ? { loudness: x.loudness } : {}), ...(x.distance !== undefined ? { distance: x.distance } : {}) } };
     hear(shadowState.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });
     if (e.seq > lastSeq) { lastSeq = e.seq; bus.emit('live-entry', e); noteSpeaking(e.actor); }
   }
@@ -295,6 +295,32 @@ function narrate(d, actor) {
     const bits = [rec.role, rec.gen != null ? (rec.gen ? '+gen' : '-gen') : null].filter(Boolean);
     logChat('*', `${who} made ${person(id)} ${bits.join(' ')}`);
   }
+}
+
+/** Listener-side narrow-only hearing radius in metres (#67), presence-only, never logged. */
+export function sendEarmuffs(radius) {
+  if (net.joined && net.ws?.readyState === 1) {
+    net.ws.send(JSON.stringify({ type: 'earmuffs', radius: radius ?? null }));
+  }
+}
+
+let lastPrivateZone = null;
+let lastPrivateWorld = null;
+function onSpeechState(msg) {
+  net.speechState = msg;
+  const z = msg.zone ?? null;
+  if (z?.private && z.notice) {
+    if (lastPrivateZone?.id !== z.id || lastPrivateWorld !== CONFIG.world) {
+      logChat('*', z.notice);
+      lastPrivateZone = { id: z.id, label: z.label || z.id };
+      lastPrivateWorld = CONFIG.world;
+    }
+  } else if (lastPrivateZone) {
+    logChat('*', `Left ${lastPrivateZone.label}.`);
+    lastPrivateZone = null;
+    lastPrivateWorld = null;
+  }
+  bus.emit('speech-state', msg);
 }
 
 let lastPoseSent = 0;
@@ -756,6 +782,7 @@ async function handle(msg, at) {
     case 'body-inbox':
       bus.emit('body-inbox', msg);
       break;
+    case 'speech-state': onSpeechState(msg); break;
     case 'log': onLog(msg); break;
     case 'reply': onReply(msg); break;
 
@@ -859,6 +886,8 @@ async function onSnapshot(msg) {
     return;
   }
   net.myRights = msg.yourRights ?? { role: 'builder', gen: true };
+  if (msg.world && msg.world !== lastPrivateWorld) { lastPrivateZone = null; lastPrivateWorld = null; }
+  net.speechState = null;
   if (msg.avatars) { net.avatars = msg.avatars; bus.emit('avatars', msg.avatars); }
   bus.emit('your-rights', net.myRights);
   markPhase('connect', 1);

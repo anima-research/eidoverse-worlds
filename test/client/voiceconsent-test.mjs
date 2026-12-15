@@ -48,4 +48,12 @@ const otherTab = (prefs) => { const v = prefs === null ? null : JSON.stringify(p
   answer = null; asks.length = 0;
   const got = await vc.ensureSttConsent();
   S.check('VC1c …and the prefs cleared there: never asked here either, so the next ask asks', asks.length === 1 && got === false && stored() === null, JSON.stringify({ asks: asks.length, got, stored: stored() })); }
+{ emitted.length = 0;
+  vc.setEarmuffsRadius(4.5);
+  const e1 = vc.earmuffsRadius();
+  vc.setEarmuffsRadius(null);
+  const e2 = vc.earmuffsRadius();
+  S.check('VC6 earmuffs preference persists (clamped) and emits audio:earmuffs on change/clear',
+    e1 === 4.5 && e2 === null && emitted.some(([t, p]) => t === 'audio:earmuffs' && p === 4.5) && emitted.some(([t, p]) => t === 'audio:earmuffs' && p === null),
+    JSON.stringify({ e1, e2, emitted })); }
 S.done();

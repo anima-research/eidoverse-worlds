@@ -258,5 +258,24 @@ check("retirement clears the leg's moderator mute", (sfuDiag(W) as any).moderato
     hooked && sent.some((p) => p.type === "sfu-route") && !sent.some((p) => p.type === "sfu-offer"), `hooked=${hooked} sent=${JSON.stringify(sent.map((p) => p.type))}`);
 }
 
+// ── speechGate overrides the default 20 m radius (stage widening + booth isolation, #67) ─
+{
+  const { setSfuSpeechGate } = await import("../../server/sfuadapter.ts");
+  const WG = "speech-gate";
+  const st = sfuState(WG);
+  const inEarshot = (l: string, sp: string) =>
+    (st.sfu as unknown as { inEarshot(a: string, b: string): boolean }).inEarshot(l, sp);
+  // 45 m apart normally fails default 20 m SFU check; speechGate allows it (stage) and blocks 1 m (booth)
+  st.sfu.setPosition("lis", 0, 0, 0);
+  st.sfu.setPosition("spk", 45, 0, 0);
+  check("without speechGate, 45 m fails the default 20 m voice radius", !inEarshot("lis", "spk"));
+  let allowStage = true;
+  setSfuSpeechGate(WG, () => allowStage);
+  check("with speechGate allowing (stage), 45 m is permitted", inEarshot("lis", "spk"));
+  st.sfu.setPosition("spk", 1, 0, 0);
+  allowStage = false;
+  check("with speechGate refusing (inOut=0 booth), 1 m is blocked", !inEarshot("lis", "spk"));
+}
+
 console.log(S.fail === 0 ? `\n\x1b[32m✅ sfu-adapter: ${S.pass} passed\x1b[0m` : `\n\x1b[31m❌ ${S.fail} failed\x1b[0m`);
 S.done();
