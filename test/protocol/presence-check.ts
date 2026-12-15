@@ -749,6 +749,76 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
       { bootedCached, prefixBefore, prefixAfter, since: live2.speechActiveSince(), saySeq, cachedSecretClosed });
   }
 
+  // L1 (#58): leave wire reasons (left | timed-out | replaced | kicked) + identical cleanup on goodbye vs crash
+  {
+    const obs = await sock("LeaveObs");
+    const bye = await sock("ByePerson");
+    const drop = await sock("DropPerson");
+    const forged1001 = await sock("Clean1001");
+    const hostLost = await sock("HostLost");
+    const kickee = await sock("KickPerson");
+    // Explicit { type: "leave" } -> replies { type: "left", world }, broadcasts reason: "left", idempotent on 2nd send,
+    // and remembers pose identically to crash.
+    bye.at(11, 22);
+    drop.at(33, 44);
+    await Promise.all([bye.req("help"), drop.req("help")]);
+    const kObs1 = obs.msgs.length;
+    const kBye = bye.msgs.length;
+    bye.send({ type: "leave" });
+    const leftAck1 = await tryUntil("ByePerson receives left ack", () => bye.since(kBye).find((m) => m.type === "left"), { ms: 2000, step: 20 });
+    const byeLeave = await tryUntil("LeaveObs sees ByePerson reason=left", () => obs.since(kObs1).find((m) => m.type === "leave" && m.id === "ByePerson"), { ms: 2000, step: 20 });
+    const kBye2 = bye.msgs.length;
+    bye.send({ type: "leave" });
+    const leftAck2 = await tryUntil("2nd leave ack is idempotent world:null", () => bye.since(kBye2).find((m) => m.type === "left"), { ms: 2000, step: 20 });
+    bye.close();
+
+    // Real abrupt drop (terminate -> 1006) -> broadcasts reason: "timed-out" and runs identical cleanup (pose remembered!)
+    const kObs2 = obs.msgs.length;
+    (drop.ws as any).terminate();
+    const dropLeave = await tryUntil("LeaveObs sees DropPerson reason=timed-out", () => obs.since(kObs2).find((m) => m.type === "leave" && m.id === "DropPerson"), { ms: 2000, step: 20 });
+    // Client-forged close(1001, "Server closed") is still a clean close ("left"); MCPL host-loss 4001 maps to "timed-out".
+    const kObs2b = obs.msgs.length;
+    forged1001.ws.close(1001, "Server closed");
+    hostLost.ws.close(4001, "host lost");
+    const clean1001Leave = await tryUntil("LeaveObs sees Clean1001 reason=left", () => obs.since(kObs2b).find((m) => m.type === "leave" && m.id === "Clean1001"), { ms: 2000, step: 20 });
+    const hostLostLeave = await tryUntil("LeaveObs sees HostLost reason=timed-out", () => obs.since(kObs2b).find((m) => m.type === "leave" && m.id === "HostLost"), { ms: 2000, step: 20 });
+    // Rejoin both ByePerson and DropPerson: both MUST restore their remembered poses (same cleanup on goodbye & crash!)
+    const byeBack = await sock("ByePerson");
+    const dropBack = await sock("DropPerson");
+    const byeRestored = Array.isArray(byeBack.snap?.restore?.p) && Math.abs(byeBack.snap.restore.p[0] - 11) < 0.2;
+    const dropRestored = Array.isArray(dropBack.snap?.restore?.p) && Math.abs(dropBack.snap.restore.p[0] - 33) < 0.2;
+    byeBack.close(); dropBack.close();
+
+    // Kick (expel) -> broadcasts reason: "kicked"
+    const kObs3 = obs.msgs.length;
+    await ann.req("kick", { who: kickee.actor, reason: "test-kick" });
+    const kickLeave = await tryUntil("LeaveObs sees KickPerson reason=kicked", () => obs.since(kObs3).find((m) => m.type === "leave" && m.id === "KickPerson"), { ms: 2000, step: 20 });
+
+    // Session takeover (same account, different display name) -> routes through departClient: broadcasts "replaced" + remembers pose,
+    // WITHOUT calling departed(actorId) so the same account's authority body & holds stay intact.
+    const kObs4 = obs.msgs.length;
+    const repA = await sock("RepOld", { account: "local:rep-acct" });
+    repA.at(8, 8);
+    const cup = await ann.req("create", { components: { transform: tf0([8, 0, 8]), grabbable: { who: "basic" } } });
+    const cupId = cup?.refs?.[0]?.id;
+    await repA.req("move", { to: [8, 0, 8] });
+    const grabbed = await repA.req("grab", { id: cupId });
+    const repB = await sock("RepNew", { account: "local:rep-acct" });
+    const repLeave = await tryUntil("LeaveObs sees RepOld reason=replaced", () => obs.since(kObs4).find((m) => m.type === "leave" && m.id === "RepOld"), { ms: 2000, step: 20 });
+    const repRestored = Array.isArray(repB.snap?.restore?.p) && Math.abs(repB.snap.restore.p[0] - 8) < 0.2;
+    const repKeptHold = await repB.req("drop", { id: cupId });
+    await ann.req("delete", { id: cupId });
+    repA.close(); repB.close(); obs.close();
+
+    ok(leftAck1?.world === "glade" && leftAck2?.world === null && byeLeave?.reason === "left"
+      && dropLeave?.reason === "timed-out" && clean1001Leave?.reason === "left" && hostLostLeave?.reason === "timed-out"
+      && byeRestored && dropRestored
+      && kickLeave?.reason === "kicked" && repLeave?.reason === "replaced" && repRestored
+      && grabbed?.ok === true && repKeptHold?.ok === true,
+      "L1 #58 leave wire reasons (left/timed-out/replaced/kicked), real 1006 drop, 4001 host-loss, takeover keeps holds, and goodbye-vs-crash parity",
+      { repRestored, grabbed, repKeptHold, byeRestored, dropRestored, repLeave });
+  }
+
   for (const s of [ann, spk, near, far, inA, inB, out, spec, singer, crowd]) s.close(); }
 
 try { proc.kill(); } catch {}

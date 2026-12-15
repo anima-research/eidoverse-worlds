@@ -114,20 +114,41 @@ function reapAuxLegs(w: World, primary: Client, closeReason: string) {
   }
 }
 
+type LeaveReason = "left" | "timed-out" | "replaced" | "kicked";
+
+/** ONE shared departure cleanup used by explicit `leave`, `join` travel, `installJoin` takeover, `close(ws)`, and `expel` (#58):
+ *  a goodbye and a crash run the exact same cleanup — only the `reason` label on the `leave` broadcast differs. */
+function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: string, {
+  keepMapped = false,
+  sameIdTakeover = false,
+}: { keepMapped?: boolean; sameIdTakeover?: boolean } = {}) {
+  const wasIn = w.clients.delete(c);
+  screenshots.retire(c);
+  void retireVideo(c).catch(() => {});
+  if (!keepMapped) unmap(c.ws);
+  if (!c.superseded) retireAuxLeg(w, c);
+  if (wasIn && !c.spectator) {
+    if (!sameIdTakeover) {
+      try { if (c.lastPose && c.actorId && !c.anonymous) w.rememberPose(c.actorId, c.lastPose); }
+      catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+      w.dirty.delete(c.id);
+      w.broadcast({ type: "leave", id: c.id, reason });
+      w.scripts.onPresence("leave", c.id, c.actorId);
+      w.speechGate.syncStates(Date.now());
+      if (!c.superseded && c.actorId) w.log?.departed(c.actorId);
+      reapAuxLegs(w, c, auxCloseReason);
+    } else {
+      retireRelayLeg(w, c.id);
+    }
+  }
+  c.world = null;
+}
+
 function expel(w: World, target: Client, why: string, until?: number | null, code = 4006) {
   try { target.ws.send(JSON.stringify({ type: "error", error: why, ...(until ? { until } : {}) })); } catch { }
-  const wasEmbodied = !target.spectator;
-  screenshots.retire(target);
-  retireAuxLeg(w, target);
-  if (wasEmbodied) reapAuxLegs(w, target, "primary removed by moderation");
-  if (wasEmbodied && target.lastPose && target.actorId && !target.anonymous) w.rememberPose(target.actorId, target.lastPose);
+  departClient(w, target, "kicked", "primary removed by moderation");
   target.superseded = true;
-  w.clients.delete(target);
-  unmap(target.ws);
-  target.world = null;
   target.ws.close?.(code, code === 4010 ? "access ended" : "removed by moderation");
-  if (wasEmbodied) { w.broadcast({ type: "leave", id: target.id }); w.scripts.onPresence("leave", target.id, target.actorId); }
-  if (wasEmbodied && target.actorId) w.log?.departed(target.actorId);
 }
 
 function describe(w: World): string {
@@ -403,17 +424,11 @@ function installJoin(c: Client, w: World) {
             && (other.surface ?? "world") === c.surface
             && !(other.spectator && (other.surface ?? "world") === "world")) {
           other.superseded = true;
-          screenshots.retire(other);
           retiredGen = other.gen;
-          w.clients.delete(other);
-          unmap(other.ws);
+          const sameId = (c.surface ?? "world") === "world" && !other.spectator && other.id === c.id;
+          departClient(w, other, "replaced", "session takeover", { sameIdTakeover: sameId });
           other.ws.close?.(4002, "session takeover");
           console.log(`[world:${w.name}] ${c.id}/${c.surface} takeover — gen ${other.gen} retired`);
-          if ((c.surface ?? "world") === "world" && !other.spectator) retireRelayLeg(w, other.id);
-          if ((c.surface ?? "world") === "world" && !other.spectator && other.id !== c.id) {
-            w.dirty.delete(other.id);
-            { w.broadcast({ type: "leave", id: other.id }); w.scripts.onPresence("leave", other.id, other.actorId); }
-          }
         }
       }
     }
@@ -551,31 +566,26 @@ const server = Bun.serve({
         console.error(`[ws] open failed server-side:`, err);
       }
     },
-    close(ws) {
+    close(ws, code, message) {
       try { releaseSocket((ws as unknown as { data?: { sockKey?: string | null } }).data?.sockKey); } catch { }
       try {
         const c = clients.get(ws);
         if (!c) return;
-        screenshots.retire(c);
-        unmap(ws);
         if (c.heldRejoinTimer) { clearTimeout(c.heldRejoinTimer); c.heldRejoinTimer = undefined; }
         if (c.bcRing?.length) {
           console.log(`[bc] ${c.id} last breadcrumbs: ${c.bcRing.join(" | ")}`);
         }
         if (c.world) {
-          const wasIn = c.world.clients.delete(c);
-          if (!c.superseded) retireAuxLeg(c.world, c);
-          if (wasIn && !c.spectator) {
-            if (!c.superseded) {
-              try { if (c.actorId && !c.anonymous) c.world.rememberPose(c.actorId, c.lastPose); }
-              catch (err) { console.error(`[world:${c.world.name}] rememberPose for ${c.id} on close`, err); }
-            }
-            c.world.broadcast({ type: "leave", id: c.id }); c.world.scripts.onPresence("leave", c.id, c.actorId);
-            c.world.speechGate.syncStates(Date.now());
-            if (!c.superseded && c.actorId) c.world.log?.departed(c.actorId);
-            if (!c.superseded) reapAuxLegs(c.world, c, "primary session gone");
-          }
-          console.log(`[world:${c.world.name}] ${describe(c.world)} — ${c.id} ${c.spectator ? "stopped watching" : "left"}`);
+          const w = c.world;
+          // On Bun 1.4.4, both idle timeouts (frozen client) and TCP drops arrive as 1006 (RFC 6455 §7.4.1, never sent on
+          // the wire). The MCPL door closes with 4001 ("host lost") when an agent's host session drops without calling leave.
+          // Every clean WebSocket close (1000, 1001, 1005) is a deliberate departure ("left").
+          const reason: LeaveReason = (code === 1006 || code === 4001) ? "timed-out" : "left";
+          departClient(w, c, reason, "primary session gone");
+          console.log(`[world:${w.name}] ${describe(w)} — ${c.id} ${c.spectator ? "stopped watching" : reason}`);
+        } else {
+          screenshots.retire(c);
+          unmap(ws);
         }
       } catch (err) {
         console.error(`[ws] close failed server-side:`, err);
@@ -600,6 +610,19 @@ const server = Bun.serve({
       // loop turns one bad request into a crash loop for everyone. Refusals are messages, failures are logs.
       try {
       switch (msg.type) {
+        case "leave": {
+          c.heldRejoin = undefined;
+          if (c.heldRejoinTimer) { clearTimeout(c.heldRejoinTimer); c.heldRejoinTimer = undefined; }
+          if (c.world) {
+            const w = c.world;
+            departClient(w, c, "left", "primary left", { keepMapped: true });
+            console.log(`[world:${w.name}] ${describe(w)} — ${c.id} ${c.spectator ? "stopped watching" : "left"}`);
+            try { ws.send(JSON.stringify({ type: "left", world: w.name })); } catch { }
+          } else {
+            try { ws.send(JSON.stringify({ type: "left", world: null })); } catch { }
+          }
+          break;
+        }
         case "join": {
           if (JOIN_RATE > 0 && admitMessage(c.joins ??= newBucket(JOIN_BURST), Date.now(), JOIN_RATE, JOIN_BURST) !== "run") {
             if (c.world && String(msg.world ?? "commons") === c.world.name) { holdRejoin(c, ws, String(raw), wsMessage); return; }
@@ -625,17 +648,7 @@ const server = Bun.serve({
           { const r = checkHello(msg.hello);
             if (r) { ws.send(JSON.stringify(r)); c.ws.close?.(4005, "update-required"); return; } }
           if (c.world) {
-            screenshots.retire(c);
-            c.world.clients.delete(c);
-            void retireVideo(c).catch(() => {});
-            retireAuxLeg(c.world, c);
-            if (!c.spectator) {
-              c.world.broadcast({ type: "leave", id: c.id }); c.world.scripts.onPresence("leave", c.id, c.actorId);
-            c.world.speechGate.syncStates(Date.now());
-              if (c.actorId) c.world.log?.departed(c.actorId);
-              reapAuxLegs(c.world, c, "primary traveled");
-            }
-            c.world = null;
+            departClient(c.world, c, "left", "primary traveled", { keepMapped: true });
           }
           const w = admitJoin(c, ws, msg, auth);
           if (!w) return;

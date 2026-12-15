@@ -161,6 +161,25 @@ try {
     S.check("J5 twenty re-joins at once to the same world: none refused, the last lands", refusals(p) === 0 && seen === true, { refused: refusals(p), last: lastArrive(o, me) });
     S.check("J5b ...and they cost at most JOIN_BURST + 1 snapshots, not twenty", cost >= 1 && cost <= 4, { cost });
     o.ws.close(); p.ws.close(); }
+  // J10 (#58): explicit `leave` clears any rate-limited held re-join so its timer doesn't put the client back in the world
+  { const o = connect(), p = connect("198.51.100.10"); await Promise.all([o.open, p.open]);
+    join(o, "watcher5"); join(p, "leaver", W, body("h0"));
+    await until("both are in", () => snapshots(o) && snapshots(p), { ms: 10_000, step: 50 });
+    const me = youOf(p);
+    // Exhaust JOIN_BURST (3) with same-world re-joins, then queue one more that gets held by holdRejoin.
+    for (let i = 1; i <= 4; i++) join(p, "leaver", W, body(`h${i}`));
+    await until("burst snapshots landed", () => snapshots(p) >= 3, { ms: 5000, step: 20 });
+    const snapsBeforeLeave = snapshots(p);
+    const arrivesBeforeLeave = o.msgs.filter((m) => m.type === "arrive" && m.id === me).length;
+    p.ws.send(JSON.stringify({ type: "leave" }));
+    const leftAck = await tryUntil("leaver receives left ack", () => p.msgs.find((m) => m.type === "left"), { ms: 3000, step: 20 });
+    await pause("held rejoin timer would have fired within ~1.5 s if not cleared", 2000);
+    const snapsAfter = snapshots(p) - snapsBeforeLeave;
+    const arrivesAfter = o.msgs.filter((m) => m.type === "arrive" && m.id === me).length - arrivesBeforeLeave;
+    S.check("J10 explicit leave clears a held rate-limited re-join (no delayed snapshot or arrive afterwards)",
+      leftAck?.world === W && snapsAfter === 0 && arrivesAfter === 0,
+      { leftAck, snapsAfter, arrivesAfter });
+    o.ws.close(); p.ws.close(); }
   // J3: at the defaults, a household or a venue behind one NAT (seventy people, each with a socket) all get in
   { const many = Array.from({ length: 70 }, () => connect("198.51.100.70", WSD));
     const opened = (await Promise.all(many.map((x) => x.open))).filter(Boolean).length;

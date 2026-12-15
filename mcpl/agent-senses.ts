@@ -75,6 +75,10 @@ export class AgentSenses {
     }
     return { pulseSec: this.activityPulseMs / 1000, radiusM: this.a.activityRadiusM };
   }
+  /** The effective live ambient-activity dial (what the running door is actually using). */
+  getActivity(): { pulseSec: number; radiusM: number } {
+    return { pulseSec: this.activityPulseMs / 1000, radiusM: this.a.activityRadiusM };
+  }
   skyState: any = null;
   private skyCursor: any = null;
   private lastSkyKey: string | null = null;
@@ -188,7 +192,7 @@ export class AgentSenses {
     this.a.ping({ ts: now, kind: "approach", who: id });
   }
 
-  noteLeave(id: string) {
+  noteLeave(id: string, reason?: string) {
     this.a.people.delete(id);
     if (this.a.bodySeats.delete(id)) this.a.mounts.delete(id);
     this.a.bodyReader?.forget(id);
@@ -200,7 +204,7 @@ export class AgentSenses {
     for (const k of this.a.reaching.lastReachPing.keys()) {
       if (k.endsWith(`:${id}`)) this.a.reaching.lastReachPing.delete(k);
     }
-    this.a.gate.presence(id, "leave");
+    this.a.gate.presence(id, "leave", Date.now(), reason);
   }
 
   private noteActs(id: string, prev: Pose | null, pose: Pose & { anim?: string; pose?: Record<string, unknown> | null }, dist = Infinity) {
@@ -461,8 +465,9 @@ export class AgentSenses {
     const e = this.a.eff(this.a.name, nowMs); return e.ok ? { x: e.pos[0], y: e.pos[1], z: e.pos[2] } : null;
   }
 
-  look(nowMs = this.a.serverNow()): string {
+  look(nowMs = this.a.serverNow(), laneLine?: string): string {
     const L: string[] = [];
+    if (laneLine) L.push(laneLine);
     const selfOcc = this.a.mounts.get(this.a.name);
     const selfEff = selfOcc ? this.a.eff(this.a.name, nowMs) : null;
     const meKnown = !selfOcc || selfEff?.ok === true;

@@ -6,7 +6,7 @@ import { refusalText } from '../../shared/protocol/refusal.js';
 import { helloOf, refusalWords, NEWER_ENGINE } from '../../shared/protocol/hello.js';
 import { pending, P } from './render/scheduler.js';
 import { wingFoldPresence } from '../../shared/wingpresence.js';
-import { presenceWire, voiceWire, bodyWire, floorStillUnder } from '../../shared/presencewire.js';
+import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf } from '../../shared/presencewire.js';
 import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './serverclock.js';
 import { presence } from './ui/presence.js';
 import { logChat, noteTyping, noteHistoryContext, resyncChatAfter, moderatorHeader } from './ui/chat.js';
@@ -385,9 +385,23 @@ export function sendPoseExact(pose) {
 
 export function rejoin() {
   intentionalClose = net.ws ?? true;
-  try { net.ws?.close(); } catch { }
+  try {
+    if (net.joined && net.ws?.readyState === 1) net.ws.send(JSON.stringify({ type: 'leave' }));
+    net.ws?.close(1000, 'rejoin');
+  } catch { }
   net.joined = false;
   connect();
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pagehide', () => {
+    try {
+      if (net.joined && net.ws?.readyState === 1) {
+        net.ws.send(JSON.stringify({ type: 'leave' }));
+        net.ws.close(1000, 'left');
+      }
+    } catch { }
+  });
 }
 
 let intentionalClose = false;
@@ -683,7 +697,7 @@ async function handle(msg, at) {
 
     case 'leave':
       teardownParticipant(msg.id);
-      logChat('*', `${msg.id} left`);
+      logChat('*', `${msg.id} ${leavePhrase(leaveReasonOf(msg.reason))}`);
       bus.emit('roster');
       break;
 
