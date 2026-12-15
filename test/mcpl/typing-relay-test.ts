@@ -125,8 +125,9 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   const r = new StreamRelay(40, 200, 60, 500, () => t);
   const b = mkBody();
   r.chunk({ inferenceId: "inf-a", index: 0, delta: "Hello" }, b, () => typingStopped++);
+  const utt1 = b.sent[0]?.utt ?? 0;
   check("stream: first chunk emits immediately with state streaming and stops typing",
-    b.sent.length === 1 && b.sent[0]!.text === "Hello" && b.sent[0]!.state === "streaming" && b.sent[0]!.utt === 1 && typingStopped === 1,
+    b.sent.length === 1 && b.sent[0]!.text === "Hello" && b.sent[0]!.state === "streaming" && utt1 >= 1_700_000_000_000 && typingStopped === 1,
     JSON.stringify({ sent: b.sent, typingStopped }));
   // duplicate/out-of-order index ignored; burst inside cadence coalesces into one flush
   r.chunk({ inferenceId: "inf-a", index: 0, delta: "DUP" }, b);
@@ -135,21 +136,23 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   check("stream: burst inside cadence coalesces instead of emitting per token", b.sent.length === 1, JSON.stringify(b.sent));
   t += 50;
   check("stream: coalesced burst flushes accumulated text once",
-    await came(() => b.sent.length === 2, { ms: DEADLINE, step: 5 }) && b.sent[1]!.text === "Hello brave world!" && b.sent[1]!.utt === 1,
+    await came(() => b.sent.length === 2, { ms: DEADLINE, step: 5 }) && b.sent[1]!.text === "Hello brave world!" && b.sent[1]!.utt === utt1,
     JSON.stringify(b.sent));
   // canonical durable publish hands off cleanly; complete emits no cancelled seam
   r.notePublished("Hello brave world!");
+  r.noteSayResult(true);
   r.complete({ inferenceId: "inf-a", content: [{ type: "text", text: "Hello brave world!" }] });
   check("stream: publish + complete closes cleanly without cancelled seam",
-    b.sent.length === 2 && r.activeCount === 0, JSON.stringify({ sent: b.sent, active: r.activeCount }));
+    b.sent.length === 2 && !r.active, JSON.stringify({ sent: b.sent, active: r.active }));
 
-  // 2. Barge-in / cancellation: empty complete emits one cancelled seam with ONLY already-shown text (no unheard tail)
+  // 2. Barge-in / cancellation: empty complete emits one empty-text cancelled seam (never leaks text to latecomers)
   const b2 = mkBody();
   r.chunk({ inferenceId: "inf-b", index: 0, delta: "Wait, I—" }, b2);
+  const utt2 = b2.sent[0]?.utt ?? 0;
   r.chunk({ inferenceId: "inf-b", index: 1, delta: " UNSHOWN TAIL" }, b2); // still buffered in cadence
   r.complete({ inferenceId: "inf-b", content: [] });
-  check("stream: barge-in (empty complete) emits cancelled seam preserving only already-shown prefix",
-    b2.sent.length === 2 && b2.sent[1]!.state === "cancelled" && b2.sent[1]!.text === "Wait, I—" && b2.sent[1]!.utt === 2 && r.activeCount === 0,
+  check("stream: barge-in (empty complete) emits empty-text cancelled seam with matching utt",
+    b2.sent.length === 2 && b2.sent[1]!.state === "cancelled" && b2.sent[1]!.text === "" && b2.sent[1]!.utt === utt2 && utt2 > utt1 && !r.active,
     JSON.stringify(b2.sent));
 
   // 3. Complete-before-publish grace: non-empty complete waits commitGraceMs; publish inside grace suppresses cancel, absent publish cancels
@@ -158,45 +161,67 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   r.complete({ inferenceId: "inf-c", content: [{ type: "text", text: "Almost done" }] });
   check("stream: non-empty complete waits commitGraceMs before cancelling", b3.sent.length === 1, JSON.stringify(b3.sent));
   r.notePublished("Almost done");
+  r.noteSayResult(true);
   await pause("past commitGraceMs after publish", 90);
-  check("stream: paired publish inside grace suppresses cancel", b3.sent.length === 1 && r.activeCount === 0, JSON.stringify(b3.sent));
+  check("stream: paired publish inside grace suppresses cancel", b3.sent.length === 1 && !r.active, JSON.stringify(b3.sent));
 
   const b4 = mkBody();
   r.chunk({ inferenceId: "inf-d", index: 0, delta: "Orphaned stream" }, b4);
   r.complete({ inferenceId: "inf-d", content: [{ type: "text", text: "Orphaned stream" }] });
-  check("stream: non-empty complete with NO publish cancels after commitGraceMs",
-    await came(() => b4.sent.length === 2, { ms: DEADLINE, step: 5 }) && b4.sent[1]!.state === "cancelled" && b4.sent[1]!.text === "Orphaned stream",
+  check("stream: non-empty complete with NO publish cancels with empty text after commitGraceMs",
+    await came(() => b4.sent.length === 2, { ms: DEADLINE, step: 5 }) && b4.sent[1]!.state === "cancelled" && b4.sent[1]!.text === "",
     JSON.stringify(b4.sent));
 
-  // 4. Post-publish voice stream (agent-framework Pattern C): publish -> chunk -> complete neither flickers nor false-cancels,
-  //    while a brand-new live turn merely starting with a prefix of an earlier say still streams normally!
+  // 4. Post-publish voice stream (agent-framework Pattern C): normalized bubble-length match covers > SPEECH_MAX (4000) publishes
+  //    and whitespace differences, while a brand-new live turn merely starting with a short prefix still streams normally!
   const b5 = mkBody();
-  r.notePublished("Already published line.");
-  r.chunk({ inferenceId: "inf-e", index: 0, delta: "Already published line." }, b5);
-  r.complete({ inferenceId: "inf-e", content: [{ type: "text", text: "Already published line." }] });
-  check("stream: post-publish stream (agent-framework order) neither re-streams nor false-cancels",
-    b5.sent.length === 0 && r.activeCount === 0, JSON.stringify({ sent: b5.sent, active: r.activeCount }));
+  const longText = ("Long published paragraph   with   spaces. ").repeat(120); // > 4800 chars (> SPEECH_MAX 4000)
+  r.notePublished(longText.slice(0, 4000));
+  r.chunk({ inferenceId: "inf-e", index: 0, delta: longText }, b5);
+  r.complete({ inferenceId: "inf-e", content: [{ type: "text", text: longText }] });
+  check("stream: post-publish stream > SPEECH_MAX with whitespace/cut diffs neither re-streams nor false-cancels",
+    b5.sent.length === 0 && !r.active, JSON.stringify({ sent: b5.sent, active: r.active }));
   const b5b = mkBody();
-  r.chunk({ inferenceId: "inf-e2", index: 0, delta: "Already" }, b5b);
-  check("stream: new live turn starting with prefix of earlier say still streams normally",
-    b5b.sent.length === 1 && b5b.sent[0]!.text === "Already" && b5b.sent[0]!.state === "streaming",
+  r.chunk({ inferenceId: "inf-e2", index: 0, delta: "Long" }, b5b);
+  check("stream: new live turn starting with short prefix of earlier say still streams normally",
+    b5b.sent.length === 1 && b5b.sent[0]!.text === "Long" && b5b.sent[0]!.state === "streaming",
     JSON.stringify(b5b.sent));
-  r.notePublished("Already streaming!");
-  r.complete({ inferenceId: "inf-e2", content: [{ type: "text", text: "Already streaming!" }] });
+  r.notePublished("Long live reply!");
+  r.noteSayResult(true);
+  r.complete({ inferenceId: "inf-e2", content: [{ type: "text", text: "Long live reply!" }] });
 
-  // 5. Overdue silence watchdog and stop("cancel") both emit cancelled seam cleanly
+  // 5. Refused durable say surfaces a cancel seam instead of leaving the streaming cursor stuck
+  const bRef = mkBody();
+  r.chunk({ inferenceId: "inf-ref", index: 0, delta: "Blocked line" }, bRef);
+  r.notePublished("Blocked line");
+  r.noteSayResult(false);
+  r.complete({ inferenceId: "inf-ref", content: [{ type: "text", text: "Blocked line" }] });
+  check("stream: authority-refused durable say emits empty-text cancel seam",
+    bRef.sent.length === 2 && bRef.sent[1]!.state === "cancelled" && bRef.sent[1]!.text === "" && !r.active,
+    JSON.stringify(bRef.sent));
+
+  // 6. Single stream per session: a new inferenceId supersedes and cancels the previous un-published stream
+  const bSup = mkBody();
+  r.chunk({ inferenceId: "inf-old", index: 0, delta: "Old turn" }, bSup);
+  r.chunk({ inferenceId: "inf-new", index: 0, delta: "New turn" }, bSup);
+  check("stream: new inferenceId supersedes and cancels the prior un-published stream",
+    bSup.sent.length === 3 && bSup.sent[1]!.state === "cancelled" && bSup.sent[1]!.text === "" && bSup.sent[2]!.text === "New turn",
+    JSON.stringify(bSup.sent));
+  r.stop("silent");
+
+  // 7. Overdue silence watchdog and stop("cancel") both emit empty-text cancelled seam cleanly
   const b6 = mkBody();
   r.chunk({ inferenceId: "inf-f", index: 0, delta: "Dropped mid-turn" }, b6);
-  check("stream: overdue stream closes itself as cancelled",
-    await came(() => b6.sent.length === 2, { ms: DEADLINE, step: 5 }) && b6.sent[1]!.state === "cancelled",
+  check("stream: overdue stream closes itself as empty-text cancelled",
+    await came(() => b6.sent.length === 2, { ms: DEADLINE, step: 5 }) && b6.sent[1]!.state === "cancelled" && b6.sent[1]!.text === "",
     JSON.stringify(b6.sent));
 
   const b7 = mkBody();
   r.chunk({ inferenceId: "inf-g", index: 0, delta: "Host disconnected" }, b7);
   r.stop("cancel");
-  check("stream: stop(cancel) emits cancelled seam and clears active streams",
-    b7.sent.length === 2 && b7.sent[1]!.state === "cancelled" && r.activeCount === 0,
-    JSON.stringify({ sent: b7.sent, active: r.activeCount }));
+  check("stream: stop(cancel) emits empty-text cancelled seam and clears active stream",
+    b7.sent.length === 2 && b7.sent[1]!.state === "cancelled" && b7.sent[1]!.text === "" && !r.active,
+    JSON.stringify({ sent: b7.sent, active: r.active }));
 
   // Defaults stay well under server CAPTION_RATE (10/s) and client 18 s streaming bubble TTL
   check("stream: default cadence <= 10/s server rate and overdue < 18 s bubble window",

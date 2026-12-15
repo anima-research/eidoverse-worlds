@@ -6,7 +6,7 @@ import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
 import type { HnSession } from "./auth.ts";
 import { gateReach, reachHitsOf } from "./reachgate.ts";
-import { WORLD_NAME_RE } from "./limits.ts";
+import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { accessTrace, lookup } from "./worldindex.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { SpeechGate } from "./speech-gate.ts";
@@ -63,7 +63,6 @@ export type Client = {
   /** Listener-side narrow-only hearing cap in metres (#67), presence-only, never logged. */
   earmuffsRadius?: number | null;
   speechStateKey?: string;
-  captionBucket?: { tokens: number; at: number };
 };
 
 export class World {
@@ -90,6 +89,23 @@ export class World {
   modStateKey?: string;
   sfuMutedIds?: Set<string>;
   speechGate!: SpeechGate;
+  /** Per-speaker monotonic caption rate buckets (#33), keyed by actorId ?? id so reconnects and voice legs share one budget. */
+  private captionBuckets = new Map<string, { tokens: number; at: number }>();
+  admitCaption(speakerKey: string, terminal: boolean, monoNow = performance.now()): boolean {
+    if (this.captionBuckets.size > 64) {
+      for (const [k, b] of this.captionBuckets) {
+        const refilled = b.tokens + Math.max(0, (monoNow - b.at) / 1000) * LIMITS.CAPTION_RATE;
+        if (refilled >= LIMITS.CAPTION_BURST && monoNow - b.at > 10_000) this.captionBuckets.delete(k);
+      }
+    }
+    let b = this.captionBuckets.get(speakerKey);
+    if (!b) { b = { tokens: LIMITS.CAPTION_BURST, at: monoNow }; this.captionBuckets.set(speakerKey, b); }
+    b.tokens = Math.min(LIMITS.CAPTION_BURST, b.tokens + Math.max(0, (monoNow - b.at) / 1000) * LIMITS.CAPTION_RATE);
+    b.at = monoNow;
+    if (b.tokens < (terminal ? 0 : 1)) return false;
+    b.tokens -= 1;
+    return true;
+  }
   /** Target-side reach barriers (#183): keyed by `reacherActor\0targetActor\0limb`. Holds until the reacher's same leg
    *  sends a pose without that limb aimed at the target, or disconnects/reconnects on a new leg generation. */
   private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number }>();

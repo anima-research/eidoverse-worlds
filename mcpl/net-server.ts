@@ -146,6 +146,7 @@ class Session {
     this.agent = this.createAgent(auth.world ?? "commons");
     this.channelId = `world:${this.agent.world}`;
     this.agent.onSaid = (text) => { this.typing.stop(); if (text) this.stream.notePublished(text); };
+    this.agent.onSayResult = (ok) => this.stream.noteSayResult(ok);
     this.conn.on("notification", (n) => {
       if (n.method === method.CHANNELS_TYPING) {
         try {
@@ -344,6 +345,7 @@ class Session {
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
+    old.onSayResult = null;
     old.onMedia = null;
     old.onFatalClose = null;
     this.typing.stop();
@@ -454,6 +456,7 @@ class Session {
 
   private wireAgentCallbacks(agent: WorldAgent) {
     agent.onSaid = (text) => { this.typing.stop(); if (text) this.stream.notePublished(text); };
+    agent.onSayResult = (ok) => this.stream.noteSayResult(ok);
     // world events → channel traffic (the push path). Tags (§16) say what each thing IS (event-wire.ts); the door
     // decision is made from world state (`channelOpen`, `ev.mention`), never a tag: tags describe, never authorize.
     agent.onEvent = (ev) => {
@@ -528,6 +531,7 @@ class Session {
       agent.onEvent = null;
       agent.onPing = null;
       agent.onSaid = null;
+      agent.onSayResult = null;
       agent.onMedia = null;
       agent.onFatalClose = null;
       agent.close();

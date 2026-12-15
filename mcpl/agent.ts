@@ -2351,12 +2351,19 @@ export class WorldAgent {
       args.utt = extra.utt;
       if (Number.isFinite(extra.t0)) args.t0 = extra.t0;
     }
-    return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
+    return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => {
+      const ok = !(r && r.ok === false);
+      if (!ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`);
+      this.onSayResult?.(ok);
+      return r;
+    });
   }
 
   /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots
    *  or streaming speech bubble up (TypingRelay / StreamRelay) can end cleanly with the durable say. */
   onSaid: ((text?: string) => void) | null = null;
+  /** Called when a `say` request settles so StreamRelay can surface a cancel seam if the authority refused it. */
+  onSayResult: ((ok: boolean) => void) | null = null;
 
   private _typingUntil = 0;
   typing() {
@@ -2368,7 +2375,7 @@ export class WorldAgent {
   }
 
   /** Ephemeral speech caption over this body's head (#33): never logged, proximity- and booth-gated by the server. */
-  caption(text: string, utt: number, state?: "streaming" | "done" | "cancelled") {
+  caption(text: string, utt: number, state?: "streaming" | "cancelled") {
     if (!this.joined || this.ws?.readyState !== 1) return;
     this.ws.send(JSON.stringify({ type: "caption", text, utt, ...(state ? { state } : {}) }));
   }

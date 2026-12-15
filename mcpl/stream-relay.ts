@@ -6,23 +6,26 @@
  * Strictly advisory (§14.5): NEVER writes a durable `say`. `channels/publish`
  * (or the `say` tool) remains the sole canonical durable commit.
  *
+ * One stream per session: a new `inferenceId` supersedes any prior un-published
+ * stream (matching the single head bubble per speaker).
+ *
  * Handles all host timings cleanly:
  * - Pre-publish streaming (`chunk` -> `publish` -> `complete`): grows one
  *   bubble at `cadenceMs` (first chunk immediate), stops typing dots on first
- *   text, hands off seamlessly when durable `say` lands.
+ *   text, hands off seamlessly when durable `say` lands (or cancels with a
+ *   visible seam if the authority refuses the say).
  * - Complete-before-publish (`chunk` -> `complete(text)` -> `publish(text)`):
  *   waits `commitGraceMs` for the paired publish before declaring a cancel.
  * - Barge-in / cancellation / host drop (`complete([])`, truncated complete,
- *   disconnect, grant revocation, or `overdueMs` silence): emits one closing
- *   `caption` with `state: "cancelled"` carrying only text already shown to
- *   the room — visible seam, never silently erasing shown text or fabricating
- *   a durable `say`.
+ *   disconnect, grant revocation, or `overdueMs` silence): emits one empty-text
+ *   closing `caption("", utt, "cancelled")` so each listener marks ONLY what it
+ *   already saw — never leaking un-heard text to latecomers.
  * - Post-publish voice streams (`agent-framework`: `publish` -> `chunk` ->
- *   `complete`): recognizes recently published text so it neither flickers
- *   back to a streaming cursor nor falsely cancels on `complete`.
+ *   `complete`): normalized bubble-length matching against recent publishes so
+ *   already-published rounds (even > SPEECH_MAX) neither flicker nor cancel.
  */
 
-export type CaptionState = "streaming" | "done" | "cancelled";
+export type CaptionState = "streaming" | "cancelled";
 
 /** What the relay signals through: the body the host's stream belongs to. */
 export interface StreamBody {
@@ -52,8 +55,6 @@ export const STREAM_OVERDUE_MS = 15_000;
 export const STREAM_COMMIT_GRACE_MS = 300;
 /** Matches server `LIMITS.CAPTION_LEN` (surrogate-safe cut). */
 export const STREAM_MAX_CHARS = 500;
-/** Cap on concurrent tracked `inferenceId`s per session. */
-export const STREAM_MAX_ACTIVE = 8;
 /** Window for recognizing post-publish `agent-framework` streams. */
 export const RECENT_PUBLISH_TTL_MS = 10_000;
 
@@ -61,6 +62,10 @@ function sliceSafe(text: string, max: number): string {
   if (text.length <= max) return text;
   const end = /[\uD800-\uDBFF]/.test(text[max - 1]!) ? max - 1 : max;
   return text.slice(0, end);
+}
+
+function normBubble(text: string, maxChars: number): string {
+  return sliceSafe(text.trim().replace(/\s+/g, " "), maxChars);
 }
 
 function extractCompleteText(content: unknown): string {
@@ -92,9 +97,11 @@ interface ActiveStream {
 }
 
 export class StreamRelay {
-  private active = new Map<string, ActiveStream>();
-  private recentPublished: { text: string; at: number }[] = [];
-  private nextUtt = 0;
+  private current: ActiveStream | null = null;
+  private unconfirmed: { utt: number; body: StreamBody } | null = null;
+  private recentPublished: { norm: string; at: number }[] = [];
+  /** Seeded from wall ms so a reconnecting session never issues a lower utt than a still-live bubble on clients. */
+  private nextUtt = Date.now();
 
   constructor(
     private readonly cadenceMs = STREAM_CADENCE_MS,
@@ -118,21 +125,22 @@ export class StreamRelay {
 
   private matchesRecentPublish(text: string, delta: string, now: number): boolean {
     this.pruneRecent(now);
-    const t = text.trim();
-    const d = delta.trim();
-    if (!t && !d) return false;
+    const tn = normBubble(text, this.maxChars);
+    const dn = normBubble(delta, this.maxChars);
+    if (!tn && !dn) return false;
     for (let i = this.recentPublished.length - 1; i >= 0; i--) {
-      const pub = this.recentPublished[i]!.text;
-      if ((t && pub === t) || (d && pub === d)) return true;
+      const pub = this.recentPublished[i]!.norm;
+      if ((tn && pub === tn) || (dn && pub === dn)) return true;
     }
     return false;
   }
 
   private cancelStream(s: ActiveStream): void {
     this.clearTimers(s);
-    this.active.delete(s.inferenceId);
-    if (s.shown && !s.published && !s.alreadyPublished && s.lastSentText) {
-      s.body.caption(s.lastSentText, s.utt, "cancelled");
+    if (this.current === s) this.current = null;
+    if (s.shown && !s.published && !s.alreadyPublished) {
+      // Empty text: each listener already holds what it saw, so latecomers never receive un-heard text.
+      s.body.caption("", s.utt, "cancelled");
     }
   }
 
@@ -140,7 +148,7 @@ export class StreamRelay {
     if (s.overdueTimer) clearTimeout(s.overdueTimer);
     s.overdueTimer = setTimeout(() => {
       s.overdueTimer = null;
-      if (this.active.get(s.inferenceId) === s) this.cancelStream(s);
+      if (this.current === s) this.cancelStream(s);
     }, this.overdueMs);
   }
 
@@ -161,15 +169,13 @@ export class StreamRelay {
     if (!inferenceId || !Number.isInteger(index) || index < 0 || delta === null) return;
 
     const now = this.now();
-    let s = this.active.get(inferenceId);
-    if (!s) {
-      if (this.active.size >= STREAM_MAX_ACTIVE) {
-        const oldest = this.active.values().next().value;
-        if (oldest) this.cancelStream(oldest);
-      }
+    let s = this.current;
+    if (!s || s.inferenceId !== inferenceId) {
+      if (s) this.cancelStream(s);
+      this.nextUtt = Math.max(this.nextUtt + 1, Date.now());
       s = {
         inferenceId,
-        utt: ++this.nextUtt,
+        utt: this.nextUtt,
         body,
         lastIndex: -1,
         raw: "",
@@ -185,7 +191,7 @@ export class StreamRelay {
         overdueTimer: null,
         commitTimer: null,
       };
-      this.active.set(inferenceId, s);
+      this.current = s;
     } else {
       s.body = body;
     }
@@ -234,7 +240,7 @@ export class StreamRelay {
       if (!s.flushTimer) {
         s.flushTimer = setTimeout(() => {
           s.flushTimer = null;
-          if (this.active.get(s.inferenceId) === s && s.dirty && !s.published && !s.alreadyPublished) {
+          if (this.current === s && s.dirty && !s.published && !s.alreadyPublished) {
             this.sendChunk(s, this.now());
           }
         }, Math.max(1, this.cadenceMs - elapsed));
@@ -242,41 +248,42 @@ export class StreamRelay {
     }
   }
 
-  /** Record a canonical durable `say` (`channels/publish` or `say` tool) so active streams hand off cleanly. */
+  /** Record a canonical durable `say` (`channels/publish` or `say` tool) so the active stream hands off cleanly. */
   notePublished(text: string): void {
-    const trimmed = text.trim();
-    if (!trimmed) return;
+    const norm = normBubble(text, this.maxChars);
+    if (!norm) return;
     const now = this.now();
     this.pruneRecent(now);
-    this.recentPublished.push({ text: trimmed, at: now });
+    this.recentPublished.push({ norm, at: now });
     if (this.recentPublished.length > 8) this.recentPublished.shift();
 
-    for (const s of [...this.active.values()]) {
-      if (s.published) continue;
-      if (s.shown || s.text || s.completed) {
-        s.published = true;
-        this.clearTimers(s);
-        if (s.completed) this.active.delete(s.inferenceId);
-      }
+    const s = this.current;
+    if (s && !s.published && (s.shown || s.text || s.completed)) {
+      s.published = true;
+      this.clearTimers(s);
+      if (s.shown) this.unconfirmed = { utt: s.utt, body: s.body };
+      if (s.completed) this.current = null;
+      else this.armOverdue(s); // reap if complete() never arrives (won't cancel because s.published is true)
     }
+  }
+
+  /** Outcome of the durable `say` request: if refused by the authority, end the live streaming bubble with a seam. */
+  noteSayResult(ok: boolean): void {
+    const u = this.unconfirmed;
+    this.unconfirmed = null;
+    if (!ok && u) u.body.caption("", u.utt, "cancelled");
   }
 
   /** Handle `channels/outgoing/complete` (§14.5: advisory lifecycle close ONLY, never writes a durable say). */
   complete(params: OutgoingCompleteParams): void {
     const inferenceId = typeof params?.inferenceId === "string" ? params.inferenceId : "";
     if (!inferenceId) return;
-    const s = this.active.get(inferenceId);
-    if (!s) return;
+    const s = this.current;
+    if (!s || s.inferenceId !== inferenceId) return;
 
-    if (s.published || s.alreadyPublished) {
+    if (s.published || s.alreadyPublished || !s.shown) {
       this.clearTimers(s);
-      this.active.delete(inferenceId);
-      return;
-    }
-
-    if (!s.shown) {
-      this.clearTimers(s);
-      this.active.delete(inferenceId);
+      this.current = null;
       return;
     }
 
@@ -294,24 +301,22 @@ export class StreamRelay {
     s.dirty = false;
     s.commitTimer = setTimeout(() => {
       s.commitTimer = null;
-      if (this.active.get(inferenceId) === s) this.cancelStream(s);
+      if (this.current === s) this.cancelStream(s);
     }, this.commitGraceMs);
   }
 
-  /** Stop all active streams on disconnect, travel, leave, or grant revocation. */
+  /** Stop the active stream on disconnect, travel, leave, or grant revocation. */
   stop(reason: "cancel" | "silent" = "cancel"): void {
-    for (const s of [...this.active.values()]) {
-      if (reason === "cancel") {
-        this.cancelStream(s);
-      } else {
-        this.clearTimers(s);
-        this.active.delete(s.inferenceId);
-      }
+    const s = this.current;
+    if (s) {
+      if (reason === "cancel") this.cancelStream(s);
+      else { this.clearTimers(s); this.current = null; }
     }
+    this.unconfirmed = null;
     this.recentPublished.length = 0;
   }
 
-  get activeCount(): number {
-    return this.active.size;
+  get active(): boolean {
+    return this.current !== null;
   }
 }

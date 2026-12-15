@@ -23,6 +23,7 @@ foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
 const tokensPath = join(worldsDir, "tokens.json");
 await Bun.write(tokensPath, JSON.stringify({
   "typing-test-token": { id: "claude", name: "Claude", world: "commons" },
+  "flood-test-token": { id: "flooder", name: "Flooder", world: "commons" },
 }));
 // a "no dots" row: a whole re-assert period, and a second more, with no signal IS the test (the relay re-asserts every
 // TYPING_REASSERT_MS, so a relay left running shows at least once in it)
@@ -233,7 +234,7 @@ try {
     check("#33 history replay shows durable say only, never partial captions",
       histTexts.includes("Good morning!") && !histTexts.includes("Good "), JSON.stringify(histTexts));
 
-    // 3. Barge-in / cancellation: empty complete emits one cancelled seam with shown prefix and writes zero durable say
+    // 3. Barge-in / cancellation: empty complete emits one empty-text cancelled seam and writes zero durable say
     const cancelFrom = all.length;
     rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
       params: { inferenceId: "inf-cancel-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Wait, hold on—" } });
@@ -245,11 +246,20 @@ try {
       all.slice(cancelFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "cancelled" && m.utt === cancelStart?.utt), { ms: 3000 });
     await pause("confirm barge-in wrote no durable say", 120);
     const cancelLogged = saysIn(all).some((s) => /Wait, hold on/.test(s.text));
-    check("#33 barge-in emits cancelled seam preserving shown prefix with zero durable say",
-      !!cancelStart && !!cancelEnd && cancelEnd.text === "Wait, hold on—" && !cancelLogged,
+    check("#33 barge-in emits empty-text cancelled seam with matching utt and zero durable say",
+      !!cancelStart && !!cancelEnd && cancelEnd.text === "" && !cancelLogged,
       JSON.stringify({ start: cancelStart, end: cancelEnd, cancelLogged }));
 
-    // 4. Mid-stream proximity gate: listener moves out of range mid-stream and receives no subsequent chunks
+    // 4. Mid-stream proximity gate + positive control + return-before-cancel non-leak:
+    //    nearWatcher stays in range and DOES receive "Near part far secret"; watcher moves out to 40 m,
+    //    misses "far secret", walks back in before cancel, and receives only empty-text cancelled (zero leaked tail).
+    const nearMsgs: any[] = [];
+    const nearWatcher = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);
+    await new Promise<void>((res, rej) => {
+      const t = setTimeout(() => rej(new Error("nearWatcher join timeout")), 6000);
+      nearWatcher.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); nearMsgs.push(m); if (m.type === "snapshot") { clearTimeout(t); res(); } };
+      nearWatcher.onopen = () => nearWatcher.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "near-watcher", avatar: "a.vrm", replica: true }));
+    });
     const proxFrom = all.length;
     rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
       params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Near part " } });
@@ -260,37 +270,58 @@ try {
     const farFrom = all.length;
     rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
       params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", index: 1, delta: "far secret" } });
-    await pause("confirm out-of-range listener misses post-move chunk", 180);
+    const nearGotSecond = await until("positive control: near listener DOES get post-move chunk", () =>
+      nearMsgs.find((m) => m.type === "caption" && m.id === "claude" && m.text === "Near part far secret"), { ms: 3000 });
+    await pause("confirm out-of-range watcher missed post-move chunk", 120);
+    const farLeaked = all.slice(farFrom).some((m) => m.type === "caption" && m.id === "claude" && /far secret/.test(String(m.text ?? "")));
+    // Walk watcher back into range BEFORE cancel: must NOT receive un-heard "far secret" via the cancel seam
+    watcher.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0 } }));
+    await pause("restore watcher to origin before cancel", 80);
+    const returnFrom = all.length;
     rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
       params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", content: [] } });
-    await pause("confirm out-of-range listener misses post-move cancel", 120);
-    const farLeaked = all.slice(farFrom).some((m) => m.type === "caption" && m.id === "claude" && /far secret/.test(String(m.text ?? "")));
-    watcher.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0 } }));
-    await pause("restore watcher to origin", 80);
-    check("#33 moving listener out of range mid-stream blocks subsequent chunks",
-      !!proxFirst && !farLeaked, JSON.stringify({ proxFirst: proxFirst?.text, farLeaked }));
+    const returnCancel = await until("returned watcher sees empty-text cancelled seam", () =>
+      all.slice(returnFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "cancelled" && m.utt === proxFirst?.utt), { ms: 3000 });
+    nearWatcher.close();
+    check("#33 mid-stream move blocks post-move chunks (positive control near) and return-before-cancel leaks no text",
+      !!proxFirst && !!nearGotSecond && !farLeaked && !!returnCancel && returnCancel.text === "",
+      JSON.stringify({ proxFirst: proxFirst?.text, nearGotSecond: nearGotSecond?.text, farLeaked, returnCancel }));
 
-    // 5. Server-side per-speaker caption rate cap: 20 rapid streaming frames capped to burst while terminal cancelled seam still lands
-    const flooder = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);
-    await new Promise<void>((res, rej) => {
-      const t = setTimeout(() => rej(new Error("flooder join timeout")), 6000);
-      flooder.onmessage = (ev) => { if (JSON.parse(String(ev.data)).type === "snapshot") { clearTimeout(t); res(); } };
-      flooder.onopen = () => flooder.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "flooder", avatar: "a.vrm", replica: true }));
-    });
+    // 5. Server-side per-speaker caption rate cap (keyed by actorId on the world):
+    //    20 rapid streaming frames capped to burst while terminal cancelled seam still lands,
+    //    AND reconnecting immediately as the same speaker gets no fresh burst.
+    const joinFlooder = async () => {
+      const ws = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);
+      await new Promise<void>((res, rej) => {
+        const t = setTimeout(() => rej(new Error("flooder join timeout")), 6000);
+        ws.onmessage = (ev) => { if (JSON.parse(String(ev.data)).type === "snapshot") { clearTimeout(t); res(); } };
+        ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "flooder", agentToken: "flood-test-token", avatar: "a.vrm", replica: true }));
+      });
+      return ws;
+    };
+    const flooder = await joinFlooder();
     const floodFrom = all.length;
     for (let i = 0; i < 20; i++) {
       flooder.send(JSON.stringify({ type: "caption", text: `flood-${i}`, utt: 99, state: "streaming" }));
     }
-    flooder.send(JSON.stringify({ type: "caption", text: "flood-end", utt: 99, state: "cancelled" }));
+    flooder.send(JSON.stringify({ type: "caption", text: "", utt: 99, state: "cancelled" }));
     const floodEnd = await until("terminal cancelled seam lands after burst", () =>
-      all.slice(floodFrom).find((m) => m.type === "caption" && m.id === "flooder" && m.state === "cancelled" && m.text === "flood-end"), { ms: 3000 });
-    await pause("collect all forwarded flood frames", 120);
+      all.slice(floodFrom).find((m) => m.type === "caption" && m.id === "flooder" && m.state === "cancelled"), { ms: 3000 });
     const floodStreaming = all.slice(floodFrom).filter((m) => m.type === "caption" && m.id === "flooder" && m.state === "streaming").length;
+    // Immediately reconnect as the same speaker: shared per-speaker bucket must not grant a fresh full burst
     flooder.close();
+    const flooder2 = await joinFlooder();
+    const reconnFrom = all.length;
+    for (let i = 0; i < 6; i++) {
+      flooder2.send(JSON.stringify({ type: "caption", text: `reconn-${i}`, utt: 100, state: "streaming" }));
+    }
+    await pause("collect any captions after immediate same-speaker reconnect", 80);
+    const reconnStreaming = all.slice(reconnFrom).filter((m) => m.type === "caption" && m.id === "flooder" && m.state === "streaming").length;
+    flooder2.close();
     listener.close();
-    check("#33 server caps rapid per-speaker captions at burst while delivering terminal cancelled seam",
-      floodStreaming <= LIMITS.CAPTION_BURST && floodStreaming >= 1 && !!floodEnd,
-      JSON.stringify({ floodStreaming, burst: LIMITS.CAPTION_BURST, gotCancel: !!floodEnd }));
+    check("#33 server caps rapid per-speaker captions at burst, delivers terminal cancel, and shares bucket across reconnects",
+      floodStreaming <= LIMITS.CAPTION_BURST && floodStreaming >= 1 && !!floodEnd && reconnStreaming < LIMITS.CAPTION_BURST,
+      JSON.stringify({ floodStreaming, reconnStreaming, burst: LIMITS.CAPTION_BURST, gotCancel: !!floodEnd }));
   }
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up

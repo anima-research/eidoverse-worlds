@@ -398,15 +398,15 @@ export class Nameplate {
     const state = opts?.state ?? null;
     const utt = typeof opts?.utt === 'number' ? opts.utt : null;
     const now = performance.now();
-    // Never let a stale streaming/terminal caption overwrite a canonical durable bubble or a newer active stream.
-    if (state === 'done' || state === 'cancelled') {
+    // Never let a stale streaming/cancelled caption overwrite a canonical durable bubble or a newer active stream.
+    if (state === 'cancelled') {
       if (this.bubble && this._bubbleState === null && this._bubbleUtt === null && now < this.bubbleUntil) return;
       if (this.bubble && now < this.bubbleUntil && utt != null && this._bubbleUtt != null && utt < this._bubbleUtt) return;
     } else if (state === 'streaming') {
       if (this.bubble && this._bubbleState === 'streaming' && now < this.bubbleUntil && utt != null && this._bubbleUtt != null && utt < this._bubbleUtt) return;
     }
     const raw = String(text ?? '');
-    const shown = raw || ((state === 'done' || state === 'cancelled') && this.bubble && (utt == null || utt === this._bubbleUtt) ? (this._bubbleText ?? '') : '');
+    const shown = raw || (state === 'cancelled' && this.bubble && (utt == null || utt === this._bubbleUtt) ? (this._bubbleText ?? '') : '');
     if (!shown) return;
     if (this._typingState !== 'mic') this._typingUntil = 0;
     if (this.bubble) { this.a.root.remove(this.bubble); disposeSprite(this.bubble); }
@@ -414,7 +414,7 @@ export class Nameplate {
     this.bubble.position.copy(this.label.position).y += BUBBLE_LIFT;
     this.a.root.add(this.bubble);
     this._bubbleText = shown;
-    this._bubbleState = state === 'done' ? null : state;
+    this._bubbleState = state;
     this._bubbleUtt = state === null ? null : utt;
     if (state === 'streaming') {
       this.bubbleUntil = now + 18000;
