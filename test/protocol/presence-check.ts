@@ -348,16 +348,24 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await out.req("delete", { id: wrapId });
 
   // SP2e (N-flicker + S4): stepping 1 frame outside the booth during the 250 ms debounce — even with an earmuffs update (S4) —
-  //                        keeps the fail-private hold so Out standing right beside InA does NOT hear the say
+  //                        keeps the fail-private hold so Out standing right beside InA does NOT hear the say.
+  //                        Send at(60, 0) immediately after the say request (not after awaiting disk fsync) so a slow CI
+  //                        runner (>250 ms fsync) doesn't leave InA outside past the debounce before SP2c disables the booth.
   const koFlick = out.msgs.length;
   inA.at(63, 0);
   inA.send({ type: "earmuffs", radius: 10 });
-  await inA.req("say", { text: "flicker-secret" });
+  const flickP = inA.req("say", { text: "flicker-secret" });
   inA.at(60, 0);
   inA.send({ type: "earmuffs", radius: null });
+  await flickP;
   await pause("confirm N-flicker + S4 fails private during 250 ms debounce", 120);
   const outGotFlicker = out.since(koFlick).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "flicker-secret"));
   ok(!outGotFlicker, "SP2e N-flicker + S4 stepping 1 frame outside booth + earmuffs keeps fail-private hold", { outGotFlicker });
+  // Ensure InA's confirmed state is still private inside boothId before SP2c disables boothId
+  await tryUntil("InA is confirmed private in booth before SP2c", () => {
+    const last = [...inA.msgs].reverse().find((m) => m.type === "speech-state");
+    return last?.zone?.id === boothId && last?.zone?.private === true;
+  }, { ms: 2000, step: 20 });
 
   // SP2c (N-edit + privacyLost 1 s grace hold): disabled:true sends immediate privacyLost notice, holds in-flight say past
   //                                             180 ms (kills 1000→100 ms grace mutant), and delivers once 1 s expires
@@ -655,10 +663,11 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
       entries.push(e);
       gate.broadcastEntries(seq, [e], null);
     }
-    // Delete the booth (world becomes !isActive() again)
+    // Delete the booth: during the 1 s grace hold isActive() stays true (MUST #2); once grace expires world becomes !isActive()
     entries.push({ kind: "change", op: "delete", body: { id: "booth1", comp: "audio-volume" } });
     st = { entities: { "@world": { c: {} } } };
     const afterEvictAndDelete = gate.sayAudible("u-b", 21);
+    await pause("let 1 s booth-delete grace expire so world is truly !isActive()", 1050);
     // M62: new global say broadcast while inactive in a once-active world MUST still record audience so it stays readable
     const postBoothSeq = entries.length;
     const postBoothSay = { kind: "say", actor: "u-a", body: { text: "post-booth-global" } };

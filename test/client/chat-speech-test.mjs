@@ -8,6 +8,7 @@ import { SpeechGate } from '../../server/speech-gate.ts';
 import { makeReplica } from '../../shared/protocol/replica.js';
 import { DIALECT, VERSION } from '../../shared/protocol/fold.js';
 import { suite } from '../gate/suite.ts';
+import { pause } from '../gate/wait.ts';
 
 const S = suite('chat-speech');
 const check = (name, cond, detail) => S.check(name, cond, detail);
@@ -241,8 +242,9 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   const voiceEar = sgProx.canHearVoice('Lis', 'Spk');
   cLisV.earmuffsRadius = null; cLisV.lastPose = { p: [30, 0, 0] };
   const voiceFar = sgProx.canHearVoice('Lis', 'Spk');
-  // Direct SpeechGate voice prevGeos + floodUntil check (R6 SHOULD): widening 5->20 m keeps voice held at 10 m,
-  // and 17 rapid edits trigger floodUntil so voice fails closed even at 2 m.
+  // Direct SpeechGate voice prevGeos + per-client/world flood check (R6/R7):
+  //   - widening 5->20 m keeps voice held at 10 m during 1 s prevGeos hold
+  //   - 17 rapid cfg edits trigger worldFloodUntil so voice fails closed even at 2 m
   cLisV.lastPose = { p: [10, 0, 0] };
   proxRad = 5; proxSeq++;
   const voiceNarrow = sgProx.canHearVoice('Lis', 'Spk');
@@ -258,6 +260,116 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
     && voiceIn === true && voiceEar === false && voiceFar === false
     && voiceNarrow === false && voiceWidenedHeld === false && voiceFloodClosed === false,
     JSON.stringify({ leg: sgLegacy.sayAudible(null, 99999), prox: sgProx.sayAudible('u-lis', 99999), textAt21: textAt21.audible, voiceAt21: voiceAt21.audible, voiceIn, voiceEar, voiceFar, voiceNarrow, voiceWidenedHeld, voiceFloodClosed }));
+
+  // PS9 (R7 MUST #1, MUST #2, per-client flood, walking speaker, script speaker, HC1 listener-side, HC2 speaker-side, caption/typing hold):
+  const mkCli = (id, actorId, p) => {
+    const sent = [];
+    return { id, actorId, spectator: false, surface: 'world', lastPose: { p }, earmuffsRadius: null, ws: { send: (s) => sent.push(JSON.parse(s)) }, sent };
+  };
+  const tf = (p) => ({ pos: p, q: [0, 0, 0, 1], scale: [1, 1, 1] });
+  const volEnt = (p, size, av, pri = 0) => ({ c: { transform: tf(p), zone: { shape: 'box', size, priority: pri }, 'audio-volume': av } });
+
+  // PS9a (MUST #1): deleting an enclosing wrapper while occupant is mid-flicker outside unchanged booth MUST keep 250 ms debounce (no false privacyLost)
+  {
+    const inA = mkCli('InA', 'u-ina', [60, 0, 0]), outA = mkCli('OutA', 'u-outa', [63, 0, 0]);
+    let seq = 1;
+    let ents = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+      booth: volEnt([60, 0, 0], [4, 4, 4], { label: 'Booth', inOut: 0, outIn: 0 }, 0),
+      wrap: volEnt([60, 0, 0], [20, 4, 20], { label: 'Wrap', inOut: 1, outIn: 1 }, 10),
+    };
+    const w = { name: 'r7a', clients: new Set([inA, outA]), isAdmin: () => false, broadcast: () => {}, log: { get seq() { return seq; }, live: { state: () => ({ entities: ents }) } } };
+    const sg = new SpeechGate(w);
+    sg.syncStates(Date.now());
+    inA.lastPose = { p: [63, 0, 0] }; // 1-frame flicker outside booth
+    sg.onPoseMoved(inA);
+    const kBefore = inA.sent.length;
+    delete ents.wrap; seq++;
+    sg.syncStates(Date.now(), true); // geoChanged=true flush while mid-flicker!
+    const falseLost = inA.sent.slice(kBefore).some((m) => m.privacyLost === true);
+    sg.dispose();
+    check('PS9a MUST #1 deleting wrapper mid-flicker keeps 250 ms anti-flicker debounce on unchanged booth (no false privacyLost)', !falseLost, JSON.stringify({ falseLost, msgs: inA.sent.slice(kBefore) }));
+  }
+
+  // PS9b (MUST #2): setting proximity:false with 0 volumes keeps isActive() true during 1 s prevGeos hold across say, caption, and typing
+  {
+    const spk = mkCli('Spk', 'u-spk', [0, 0, 0]), far = mkCli('Far', 'u-far', [60, 0, 0]);
+    let seq = 1, prox = true, broadcasts = 0;
+    const w = { name: 'r7b', clients: new Set([spk, far]), isAdmin: () => false, broadcast: () => { broadcasts++; },
+      log: { get seq() { return seq; }, live: { state: () => ({ entities: { '@world': { c: { speech: { proximity: prox, near: 3, radius: 20 } } } } }) } } };
+    const sg = new SpeechGate(w);
+    sg.isActive(); // seed seq=1
+    prox = false; seq++;
+    const activeDuringHold = sg.isActive();
+    const kf0 = far.sent.length;
+    sg.broadcastEntries(seq, [{ kind: 'say', actor: 'u-spk', body: { text: 'held-after-off' } }], null);
+    sg.broadcastCaption(spk, { type: 'caption', text: 'cap-held' });
+    sg.broadcastTyping(spk, { type: 'typing', who: 'Spk' });
+    const farHeardAny = far.sent.slice(kf0).length > 0 || broadcasts > 0;
+    sg.dispose();
+    check('PS9b MUST #2 flipping proximity:false with 0 volumes keeps isActive() true during grace across say, caption, and typing',
+      activeDuringHold && !farHeardAny, JSON.stringify({ activeDuringHold, farMsgs: far.sent.slice(kf0), broadcasts }));
+  }
+
+  // PS9c (Per-client flood isolation + flood notice + inRange=[] + walking speaker inside 16 ms + HC1 listener-side + HC2 speaker-side + script speaker):
+  {
+    const a = mkCli('A', 'u-a', [0, 0, 0]), aNear = mkCli('ANear', 'u-anear', [2, 0, 0]);
+    const b = mkCli('B', 'u-b', [500, 0, 0]), c = mkCli('C', 'u-c', [502, 0, 0]);
+    const wLis = mkCli('WLis', 'u-wlis', [100, 0, 0]), wSpk = mkCli('WSpk', 'u-wspk', [105.25, 0, 0]);
+    let seq = 1;
+    let ents = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+      farV: volEnt([900, 0, 0], [2, 2, 2], { label: 'Far', inOut: 1, outIn: 1, radius: 10 }),
+      roomA: volEnt([0, 0, 0], [6, 4, 6], { label: 'RoomA', inOut: 1, outIn: 1, radius: 10 }),
+      walkRm: volEnt([100, 0, 0], [16, 4, 16], { label: 'WalkRm', inOut: 1, outIn: 1, radius: 20 }),
+      scrEnt: { c: { transform: tf([200, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+      scrRm: volEnt([200, 0, 0], [4, 4, 4], { label: 'ScrRm', inOut: 1, outIn: 1, radius: 20 }),
+    };
+    const scrLis = mkCli('ScrLis', 'u-scrlis', [205.25, 0, 0]);
+    const w = { name: 'r7c', clients: new Set([a, aNear, b, c, wLis, wSpk, scrLis]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq; }, live: { state: () => ({ entities: ents }) } } };
+    const sg = new SpeechGate(w);
+    sg.syncStates(Date.now());
+    // HC1 listener-side + script-speaker hysteresis warm at 5.25 m (1.05x of 5 m)
+    const hc1Warm = sg.evalSpeech('u-wspk', 'u-wspk', [105.25, 0, 0], wLis, 'text', true).audible;
+    const scrWarm = sg.evalSpeech('script:scrEnt', 'script:scrEnt', [200, 0, 0], scrLis, 'text', true).audible;
+    ents.walkRm = volEnt([100, 0, 0], [16, 4, 16], { label: 'WalkRm', inOut: 1, outIn: 1, radius: 5 });
+    ents.scrRm = volEnt([200, 0, 0], [4, 4, 4], { label: 'ScrRm', inOut: 1, outIn: 1, radius: 5 });
+    seq++;
+    const hc1Cleared = !sg.evalSpeech('u-wspk', 'u-wspk', [105.25, 0, 0], wLis, 'text', false).audible;
+    const scrCleared = !sg.evalSpeech('script:scrEnt', 'script:scrEnt', [200, 0, 0], scrLis, 'text', false).audible;
+    sg.syncStates(Date.now(), true); // wSpk is now told about 5 m WalkRm before it is deleted
+
+    // Walking speaker inside 16 ms coalescing window: delete walkRm, then wSpk takes a pose step BEFORE flush
+    const kw0 = wSpk.sent.length;
+    delete ents.walkRm; seq++;
+    sg.onWorldSpeechChanged(); // schedules 16 ms timer
+    wSpk.lastPose = { p: [105.5, 0, 0] };
+    sg.onPoseMoved(wSpk); // pose arrives BEFORE 16 ms flush!
+    const walkSpkTold = wSpk.sent.slice(kw0).some((m) => /WalkRm no longer applies here/.test(m.notice ?? ''));
+
+    // Per-client flood isolation: fill 16 prevGeos with far edits, then edit roomA (17th) -> A floods with notice & inRange:[],
+    // while innocent pair B <-> C at 500 m keeps talking freely!
+    for (let i = 0; i < 16; i++) {
+      ents.farV = volEnt([900, 0, 0], [2, 2, 2], { label: `F${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq++; sg.isActive();
+    }
+    const ka0 = a.sent.length;
+    ents.roomA = volEnt([0, 0, 0], [6, 4, 6], { label: 'RoomA', inOut: 1, outIn: 1, radius: 50 });
+    seq++; sg.isActive();
+    const aFloodBlocked = !sg.evalSpeech('u-a', 'u-a', [0, 0, 0], aNear, 'text', false).audible;
+    const bcStillFree = sg.evalSpeech('u-b', 'u-b', [500, 0, 0], c, 'text', false).audible;
+    sg.syncStates(Date.now());
+    const aFloodMsg = a.sent.slice(ka0).find((m) => /too fast/i.test(m.notice ?? ''));
+    const aFloodInRangeEmpty = Array.isArray(aFloodMsg?.inRange) && aFloodMsg.inRange.length === 0;
+    // Wait 150 ms: flood still active (kills 1000->100 ms duration mutant)
+    await pause('confirm per-client flood lasts past 150 ms', 150);
+    const aStillBlockedAt150 = !sg.evalSpeech('u-a', 'u-a', [0, 0, 0], aNear, 'text', false).audible;
+    sg.dispose();
+    check('PS9c per-client flood isolates A (with notice, inRange=[], >150 ms) while B<->C stays free; walking speaker told inside 16 ms; HC1 listener & script-speaker hysteresis cleared',
+      hc1Warm && hc1Cleared && scrWarm && scrCleared && walkSpkTold && aFloodBlocked && bcStillFree && !!aFloodMsg && aFloodInRangeEmpty && aStillBlockedAt150,
+      JSON.stringify({ hc1Warm, hc1Cleared, scrWarm, scrCleared, walkSpkTold, aFloodBlocked, bcStillFree, aFloodMsg: aFloodMsg?.notice, aFloodInRangeEmpty, aStillBlockedAt150 }));
+  }
 }
 
 S.done();
