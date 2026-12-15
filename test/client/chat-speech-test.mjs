@@ -370,6 +370,177 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
       hc1Warm && hc1Cleared && scrWarm && scrCleared && walkSpkTold && aFloodBlocked && bcStillFree && !!aFloodMsg && aFloodInRangeEmpty && aStillBlockedAt150,
       JSON.stringify({ hc1Warm, hc1Cleared, scrWarm, scrCleared, walkSpkTold, aFloodBlocked, bcStillFree, aFloodMsg: aFloodMsg?.notice, aFloodInRangeEmpty, aStillBlockedAt150 }));
   }
+
+  // PS10a (R8 MUST #1): ONE full resolved volume signature catches resize, sphere radius, entity scale, parent scale, origin rotation, and box->sphere
+  {
+    const spk = mkCli('Spk', 'u-spk', [4, 0, 0]), out12 = mkCli('Out12', 'u-out12', [12, 0, 0]);
+    const tfRot = (p, q = [0, 0, 0, 1], scale = [1, 1, 1]) => ({ pos: p, q, scale });
+    let seq = 1;
+    let ents = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+      par: { c: { transform: tfRot([0, 0, 0], [0, 0, 0, 1], [1, 1, 1]) } },
+      room: { c: { transform: tfRot([0, 0, 0]), parent: { to: 'par' }, zone: { shape: 'box', size: [10, 4, 4] }, 'audio-volume': { label: 'Quiet', inOut: 1, outIn: 1, radius: 5 } } },
+    };
+    const w = { name: 'r8a', clients: new Set([spk, out12]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq; }, live: { state: () => ({ entities: ents }) } } };
+    const sg = new SpeechGate(w);
+    sg.syncStates(Date.now());
+    const k0 = spk.sent.length;
+    ents.room = { c: { transform: tfRot([0, 0, 0]), parent: { to: 'par' }, zone: { shape: 'box', size: [4, 4, 4] }, 'audio-volume': { label: 'Quiet', inOut: 1, outIn: 1, radius: 5 } } };
+    seq++;
+    const heldAfterSizeShrink = !sg.evalSpeech('u-spk', 'u-spk', [4, 0, 0], out12, 'text', false).audible;
+    sg.syncStates(Date.now(), true);
+    const toldAfterSizeShrink = spk.sent.slice(k0).some((m) => /Quiet no longer applies here/.test(m.notice ?? ''));
+    // 2) Origin-centred 90 deg Y rotation changes box [10,4,2] (x in [-5,5], z in [-1,1]) -> [2,4,10], removing speaker at [4,0,0]!
+    ents.room = { c: { transform: tfRot([0, 0, 0]), parent: { to: 'par' }, zone: { shape: 'box', size: [10, 4, 2] }, 'audio-volume': { label: 'Quiet', inOut: 1, outIn: 1, radius: 5 } } };
+    seq++; sg.syncStates(Date.now(), true);
+    const q90 = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+    ents.room = { c: { transform: tfRot([0, 0, 0], q90), parent: { to: 'par' }, zone: { shape: 'box', size: [10, 4, 2] }, 'audio-volume': { label: 'Quiet', inOut: 1, outIn: 1, radius: 5 } } };
+    seq++;
+    const heldAfterOriginRot = !sg.evalSpeech('u-spk', 'u-spk', [4, 0, 0], out12, 'text', false).audible;
+    // 3) Parent scale shrink [1,1,1] -> [0.5,1,1], entity scale shrink, sphere radius shrink, box->sphere all flip geoKey!
+    const prevKey = (sg).geoKey;
+    ents.par = { c: { transform: tfRot([0, 0, 0], [0, 0, 0, 1], [0.5, 1, 1]) } }; seq++; sg.isActive();
+    const parScaleChanged = (sg).geoKey !== prevKey;
+    const k1 = (sg).geoKey;
+    ents.room = { c: { transform: tfRot([0, 0, 0], [0, 0, 0, 1], [0.5, 1, 1]), parent: { to: 'par' }, zone: { shape: 'box', size: [10, 4, 2] }, 'audio-volume': { label: 'Quiet', inOut: 1, outIn: 1, radius: 5 } } };
+    seq++; sg.isActive();
+    const entScaleChanged = (sg).geoKey !== k1;
+    const k2 = (sg).geoKey;
+    ents.room = { c: { transform: tfRot([0, 0, 0]), zone: { shape: 'sphere', radius: 6 }, 'audio-volume': { label: 'Quiet', inOut: 1, outIn: 1, radius: 5 } } };
+    seq++; sg.isActive();
+    const boxToSphereChanged = (sg).geoKey !== k2;
+    const k3 = (sg).geoKey;
+    ents.room = { c: { transform: tfRot([0, 0, 0]), zone: { shape: 'sphere', radius: 2 }, 'audio-volume': { label: 'Quiet', inOut: 1, outIn: 1, radius: 5 } } };
+    seq++; sg.isActive();
+    const sphereRadChanged = (sg).geoKey !== k3;
+    sg.dispose();
+    check('PS10a MUST #1 unified volSigOne catches box resize, origin rotation, parent scale, entity scale, box->sphere, and sphere radius',
+      heldAfterSizeShrink && toldAfterSizeShrink && heldAfterOriginRot && parScaleChanged && entScaleChanged && boxToSphereChanged && sphereRadChanged,
+      JSON.stringify({ heldAfterSizeShrink, toldAfterSizeShrink, heldAfterOriginRot, parScaleChanged, entScaleChanged, boxToSphereChanged, sphereRadChanged }));
+  }
+
+  // PS10b (R8 MUST #2 + NIT #2 + NIT #3): flood never hides geometry reach notice, floodTimer auto-resyncs inRange on lapse,
+  // second flood after lapse still notifies, and flood notice inside unchanged room does not re-print "Entered X."
+  {
+    const spk = mkCli('Spk', 'u-spk', [0, 0, 0]), lis12 = mkCli('Lis12', 'u-lis12', [12, 0, 0]);
+    let seq = 1;
+    let ents = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+      farV: volEnt([900, 0, 0], [2, 2, 2], { label: 'Far', inOut: 1, outIn: 1, radius: 10 }),
+      quiet: volEnt([0, 0, 0], [6, 4, 6], { label: 'Quiet', inOut: 1, outIn: 1, radius: 5 }),
+    };
+    const w = { name: 'r8b', clients: new Set([spk, lis12]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq; }, live: { state: () => ({ entities: ents }) } } };
+    const sg = new SpeechGate(w);
+    sg.syncStates(Date.now());
+    // NIT #3 check: stepSpeechNotice with top-level flood notice while still inside Quiet MUST NOT re-emit Quiet's zone notice!
+    const entered = stepSpeechNotice(null, spk.sent[spk.sent.length - 1], 'r8b');
+    const floodedSame = stepSpeechNotice(entered.next, { ...spk.sent[spk.sent.length - 1], notice: 'Room edits are happening too fast — your speech is paused for a moment until they settle.' }, 'r8b');
+    const noDuplicateEnter = floodedSame.lines.length === 1 && /too fast/i.test(floodedSame.lines[0]);
+
+    // Fill 16 far snapshots, then 17th edit deletes Quiet -> speaker gets BOTH flood notice AND "Quiet no longer applies here"
+    for (let i = 0; i < 16; i++) {
+      ents.farV = volEnt([900, 0, 0], [2, 2, 2], { label: `F${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq++; sg.isActive();
+    }
+    const ks0 = spk.sent.length;
+    delete ents.quiet; seq++;
+    sg.syncStates(Date.now(), true);
+    const floodAndReach = spk.sent.slice(ks0).find((m) => /too fast/i.test(m.notice ?? '') && /Quiet no longer applies here/.test(m.notice ?? ''));
+    const emptyDuringFlood = Array.isArray(floodAndReach?.inRange) && floodAndReach.inRange.length === 0;
+    // Wait for floodTimer (~1015 ms): MUST auto-resync without any client pose/sync call and restore Lis12 in inRange!
+    await pause('wait for floodTimer auto-resync after 1 s flood lapse', 1100);
+    const latestAfterLapse = spk.sent[spk.sent.length - 1];
+    const autoRestoredInRange = Array.isArray(latestAfterLapse?.inRange) && latestAfterLapse.inRange.includes('Lis12') && !latestAfterLapse.notice;
+    // Second flood after lapse still emits flood notice (NIT #2)
+    ents.quiet = volEnt([0, 0, 0], [6, 4, 6], { label: 'Quiet', inOut: 1, outIn: 1, radius: 5 }); seq++; sg.syncStates(Date.now(), true);
+    for (let i = 0; i < 16; i++) {
+      ents.farV = volEnt([900, 0, 0], [2, 2, 2], { label: `G${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq++; sg.isActive();
+    }
+    const ks2 = spk.sent.length;
+    delete ents.quiet; seq++; sg.syncStates(Date.now(), true);
+    const secondFloodNoticed = spk.sent.slice(ks2).some((m) => /too fast/i.test(m.notice ?? ''));
+    sg.dispose();
+    check('PS10b MUST #2 flood preserves geometry reach notice, floodTimer auto-resyncs inRange on lapse, 2nd flood re-notifies, no duplicate Entered X',
+      noDuplicateEnter && !!floodAndReach && emptyDuringFlood && autoRestoredInRange && secondFloodNoticed,
+      JSON.stringify({ noDuplicateEnter, floodAndReach: floodAndReach?.notice, emptyDuringFlood, autoRestoredInRange, latestAfterLapse, secondFloodNoticed }));
+  }
+
+  // PS10c (R8 SHOULDs): speaker-only flood, listener-only flood, aux-leg primary flood & hysteresis clear,
+  // isActive() true under worldFloodUntil & clientFloodUntil, appeared-over-open snap, unsettled-flicker overflow, parented script flood
+  {
+    const inA = mkCli('InA', 'u-ina', [0, 0, 0]);
+    const auxA = { id: 'InA', actorId: 'u-ina', spectator: false, surface: 'chat', lastPose: null, earmuffsRadius: null, ws: { send: () => {} } };
+    const out5 = mkCli('Out5', 'u-out5', [5, 0, 0]);
+    const openSpk = mkCli('OpenSpk', 'u-open', [40, 0, 0]);
+    const flk = mkCli('Flk', 'u-flk', [80, 0, 0]), flkOut = mkCli('FlkOut', 'u-flkout', [84, 0, 0]);
+    const scrLis = mkCli('ScrLis', 'u-scrlis', [124, 0, 0]);
+    let seq = 1, prox = true;
+    let ents = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+      farV: volEnt([900, 0, 0], [2, 2, 2], { label: 'Far', inOut: 1, outIn: 1, radius: 10 }),
+      roomA: volEnt([0, 0, 0], [4, 4, 4], { label: 'RoomA', inOut: 1, outIn: 1, radius: 20 }),
+      flkRm: volEnt([80, 0, 0], [4, 4, 4], { label: 'FlkRm', inOut: 0, outIn: 0 }),
+      scrPar: { c: { transform: tf([120, 0, 0]) } },
+      scrChild: { c: { transform: tf([0, 0, 0]), parent: { to: 'scrPar' }, 'script:s': { src: 'sha256:0' } } },
+      scrRm: volEnt([120, 0, 0], [4, 4, 4], { label: 'ScrRm', inOut: 1, outIn: 1, radius: 20 }),
+    };
+    const w = { name: 'r8c', clients: new Set([inA, auxA, out5, openSpk, flk, flkOut, scrLis]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq; }, live: { state: () => ({ entities: { ...ents, '@world': { c: { speech: { proximity: prox, near: 3, radius: 20 } } } } }) } } };
+    const sg = new SpeechGate(w);
+    sg.syncStates(Date.now());
+    // Aux-leg listener-only hysteresis clear: out5 is in an UNCHANGED 5 m speaker room (so out5 is NOT in changedSpeakers);
+    // auxA warms at 4.5 m then sits at 5.25 m (inside 1.10x band). Editing roomA (around inA ONLY) MUST clear auxA's hysteresis!
+    ents.outRm = volEnt([5.25, 0, 0], [3, 4, 3], { label: 'OutRm', inOut: 1, outIn: 1, radius: 5 }); seq++;
+    inA.lastPose = { p: [1, 0, 0] }; // 4.25 m from out5 -> warms auxA hysteresis
+    sg.evalSpeech('u-out5', 'u-out5', [5.25, 0, 0], auxA, 'text', true);
+    inA.lastPose = { p: [0, 0, 0] }; // 5.25 m -> still audible ONLY via warm auxA hysteresis
+    const auxWarm = sg.evalSpeech('u-out5', 'u-out5', [5.25, 0, 0], auxA, 'text', false).audible;
+    ents.roomA = volEnt([0, 0, 0], [4, 4, 4], { label: 'RoomA', inOut: 1, outIn: 0.5, radius: 5 });
+    // Parented script warm at 5.25 m -> clear when scrRm narrows to 5 m (proves worldPose used!)
+    scrLis.lastPose = { p: [125.25, 0, 0] };
+    const parScrWarm = sg.evalSpeech('script:scrChild', 'script:scrChild', [120, 0, 0], scrLis, 'text', true).audible;
+    ents.scrRm = volEnt([120, 0, 0], [4, 4, 4], { label: 'ScrRm', inOut: 1, outIn: 1, radius: 5 });
+    seq++;
+    const auxCleared = !sg.evalSpeech('u-out5', 'u-out5', [5.25, 0, 0], auxA, 'text', false).audible;
+    const parScrCleared = !sg.evalSpeech('script:scrChild', 'script:scrChild', [120, 0, 0], scrLis, 'text', false).audible;
+    delete ents.outRm; seq++;
+    // Appeared-over-open snap: create 5 m room over stationary openSpk -> snaps zoneHold immediately without 250 ms debounce!
+    const ko0 = openSpk.sent.length;
+    ents.overOpen = volEnt([40, 0, 0], [4, 4, 4], { label: 'OverOpen', inOut: 1, outIn: 1, radius: 5 });
+    seq++; sg.syncStates(Date.now(), true);
+    const appearedSnap = openSpk.sent.slice(ko0).some((m) => m.zone?.id === 'overOpen');
+    // Unsettled flicker on overflow + speaker-only flood + listener-only flood + aux primary flood + parented script flood:
+    flk.lastPose = { p: [83, 0, 0] }; sg.onPoseMoved(flk); // flk is now unsettled (mid-250ms debounce)!
+    for (let i = 0; i < 16; i++) {
+      ents.farV = volEnt([900, 0, 0], [2, 2, 2], { label: `H${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq++; sg.isActive();
+    }
+    // 17th edit changes roomA (InA only — Out5 is OUTSIDE roomA!) and scrRm (parented script) while Flk is unsettled!
+    out5.lastPose = { p: [5, 0, 0] }; scrLis.lastPose = { p: [122, 0, 0] };
+    ents.roomA = volEnt([0, 0, 0], [4, 4, 4], { label: 'RoomA', inOut: 1, outIn: 1, radius: 30 });
+    ents.scrRm = volEnt([120, 0, 0], [4, 4, 4], { label: 'ScrRm', inOut: 1, outIn: 1, radius: 30 });
+    seq++; sg.isActive();
+    const spkOnlyFlooded = !sg.evalSpeech('u-ina', 'u-ina', [0, 0, 0], out5, 'text', false).audible;
+    const lisOnlyFlooded = !sg.evalSpeech('u-out5', 'u-out5', [5, 0, 0], inA, 'text', false).audible;
+    const auxPrimaryFlooded = !sg.evalSpeech('u-out5', 'u-out5', [5, 0, 0], auxA, 'text', false).audible;
+    const unsettledFlooded = !sg.evalSpeech('u-flk', 'u-flk', [83, 0, 0], flkOut, 'text', false).audible;
+    const parScriptFlooded = !sg.evalSpeech('script:scrChild', 'script:scrChild', [120, 0, 0], scrLis, 'text', false).audible;
+    // isActive() stays true for clientFloodUntil and worldFloodUntil even with proximity:false, 0 volumes, and prevGeos expired!
+    prox = false; ents = {}; seq++;
+    (sg).prevGeos = [];
+    const activeByClientFlood = sg.isActive();
+    (sg).clientFloodUntil.clear();
+    (sg).scriptFloodUntil.clear();
+    (sg).worldFloodUntil = Date.now() + 500;
+    const activeByWorldFlood = sg.isActive();
+    sg.dispose();
+    check('PS10c speaker-only, listener-only, aux-primary, unsettled-flicker, and parented-script flood; aux & parented-script hysteresis clear; appeared-over-open snap; isActive flood terms',
+      auxWarm && auxCleared && parScrWarm && parScrCleared && appearedSnap && spkOnlyFlooded && lisOnlyFlooded && auxPrimaryFlooded && unsettledFlooded && parScriptFlooded && activeByClientFlood && activeByWorldFlood,
+      JSON.stringify({ auxWarm, auxCleared, parScrWarm, parScrCleared, appearedSnap, spkOnlyFlooded, lisOnlyFlooded, auxPrimaryFlooded, unsettledFlooded, parScriptFlooded, activeByClientFlood, activeByWorldFlood }));
+  }
 }
 
 S.done();

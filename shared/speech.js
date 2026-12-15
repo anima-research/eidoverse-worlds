@@ -84,7 +84,7 @@ export function stepSpeechNotice(prev, msg, worldKey = null) {
   if (msg?.notice) {
     lines.push(msg.notice);
     if (msg.privacyLost) warn = msg.notice;
-    next = null;
+    if (!z?.notice) next = null;
   }
   if (z?.notice) {
     if (next?.id !== z.id || next?.notice !== z.notice || next?.world !== worldKey) {

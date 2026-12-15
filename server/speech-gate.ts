@@ -23,10 +23,10 @@ const pos3 = (p: unknown): [number, number, number] | null =>
   Array.isArray(p) && p.length >= 3 && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Number.isFinite(p[2])
     ? [p[0], p[1], p[2]] : null;
 
-const volSigOne = (v: any) => {
-  const c = typeof v.toLocal === "function" ? v.toLocal([0, 0, 0]) : [0, 0, 0];
-  return JSON.stringify([v.id, v.label, v.inOut, v.outIn, v.audioNear, v.audioRadius, v.priority, Math.round(c[0] * 1000), Math.round(c[1] * 1000), Math.round(c[2] * 1000)]);
-};
+/** ONE full resolved volume signature used by geoKey, volSigList, and zoneHold.sig so fields can never drift (MUST #1).
+ *  `audioVolumesOf()` puts every resolved geometry & transform field (id, priority, label, inOut, outIn, audioNear,
+ *  audioRadius, shape, center, q, size/radius/height) directly on `v` as JSON-serializable values (skipping only `toLocal`). */
+const volSigOne = (v: any) => JSON.stringify(v);
 const volSigList = (vols: any[]) => JSON.stringify(vols.map(volSigOne));
 
 export class SpeechGate {
@@ -40,14 +40,16 @@ export class SpeechGate {
   private scannedHistory = false;
   /** listener client → (`${mode}:${speakerKey}` → wasInRange) for 1.10× distance exit hysteresis */
   private inRange = new WeakMap<Client, Map<string, boolean>>();
-  /** listener client → debounced zone state (`sig` lets geoChanged snap ONLY if held volume vanished or changed) */
+  /** listener client → debounced zone state (`sig` uses the exact same `volSigOne` as `geoKey`) */
   private zoneHold = new WeakMap<Client, { id: string | null; sig: string | null; pendingId: string | null; pendingAt: number }>();
   /** Previous geometry snapshots held for PRIVACY_LOST_GRACE_MS on any cfg/volume edit (never evicted: overflow sets
-   *  per-client `clientFloodUntil` or `worldFloodUntil` so innocent pairs elsewhere are never muted). */
+   *  per-client `clientFloodUntil`, `scriptFloodUntil`, or `worldFloodUntil` so innocent pairs elsewhere are never muted). */
   private prevGeos: { cfg: any; volumes: any[]; until: number }[] = [];
   private worldFloodUntil = 0;
   private clientFloodUntil = new Map<Client, number>();
+  private scriptFloodUntil = new Map<string, number>();
   private floodNoticed = new WeakSet<Client>();
+  private floodTimer: ReturnType<typeof setTimeout> | null = null;
   private geoKey = "";
   private pendingGeoChange = false;
   private pendingCfgChanged = false;
@@ -71,6 +73,50 @@ export class SpeechGate {
   dispose() {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
     if (this.geoSyncTimer) { clearTimeout(this.geoSyncTimer); this.geoSyncTimer = null; }
+    if (this.floodTimer) { clearTimeout(this.floodTimer); this.floodTimer = null; }
+  }
+
+  /** Drop expired and disconnected entries from flood maps and clear stale floodNoticed flags (NIT #1 + #2). */
+  private pruneFloods(now = Date.now()) {
+    if (this.worldFloodUntil && now >= this.worldFloodUntil) {
+      this.worldFloodUntil = 0;
+      for (const c of this.w.clients) {
+        if ((this.clientFloodUntil.get(c) ?? 0) <= now) this.floodNoticed.delete(c);
+      }
+    }
+    for (const [c, until] of this.clientFloodUntil) {
+      if (now >= until || !this.w.clients.has(c)) {
+        this.clientFloodUntil.delete(c);
+        this.floodNoticed.delete(c);
+      }
+    }
+    for (const [sk, until] of this.scriptFloodUntil) {
+      if (now >= until) this.scriptFloodUntil.delete(sk);
+    }
+    for (const c of this.pendingChangedClients) {
+      if (!this.w.clients.has(c)) this.pendingChangedClients.delete(c);
+    }
+  }
+
+  /** Arm a single timer at the earliest flood end so flooded clients automatically recover their live `inRange` list (MUST #2). */
+  private scheduleFloodResync(now = Date.now()) {
+    this.pruneFloods(now);
+    let earliest = Infinity;
+    if (this.worldFloodUntil > now) earliest = Math.min(earliest, this.worldFloodUntil);
+    for (const until of this.clientFloodUntil.values()) {
+      if (until > now) earliest = Math.min(earliest, until);
+    }
+    if (this.floodTimer) { clearTimeout(this.floodTimer); this.floodTimer = null; }
+    if (!Number.isFinite(earliest)) return;
+    const delay = Math.max(10, earliest - now + 15);
+    this.floodTimer = setTimeout(() => {
+      this.floodTimer = null;
+      const t = Date.now();
+      this.pruneFloods(t);
+      this.syncStates(t, false);
+      this.scheduleFloodResync(t);
+    }, delay);
+    if (typeof (this.floodTimer as any)?.unref === "function") (this.floodTimer as any).unref();
   }
 
   private scanActiveSince() {
@@ -117,11 +163,13 @@ export class SpeechGate {
     const prevVolumes = this.volumes;
     if (changed) {
       const now = Date.now();
+      this.pruneFloods(now);
       this.pendingGeoChange = true;
-      // Classify changed clients directly from old vs new volumes at each client's CURRENT pose (no stale cached key!)
-      // and clear hysteresis synchronously at the edit (fixes COAL1, HC1, HC2, walked-in W2/W6, aux legs, and script speakers).
+      // Classify changed clients & script speakers directly from old vs new volumes at CURRENT world positions
+      // and clear hysteresis synchronously at the edit (fixes COAL1, HC1, HC2, walked-in W2/W6, aux legs, parented scripts).
       const cfgChanged = JSON.stringify(prevCfg) !== JSON.stringify(nextCfg);
       const changedNow: Client[] = [];
+      const changedScriptsNow: string[] = [];
       if (cfgChanged) {
         this.pendingCfgChanged = true;
         this.inRange = new WeakMap();
@@ -141,17 +189,20 @@ export class SpeechGate {
             changedSpeakers.add(c.actorId ?? c.id);
           }
         }
-        // Also classify script entities whose position crossed a changed audio-volume (SHOULD #3).
+        // Also classify script entities using their resolved WORLD position (handles parented scripts, SHOULD #3).
         const ents = st?.entities ?? {};
         for (const [eid, ent] of Object.entries(ents) as [string, any][]) {
           const comps = ent?.c;
           if (!comps) continue;
           const hasScript = Object.keys(comps).some((k) => k.startsWith("script:"));
           if (!hasScript) continue;
-          const p = pos3(comps.transform?.pos);
+          const wp = worldPose(st, eid);
+          const p = pos3(wp?.pos);
           if (!p) continue;
           if (volSigList(audioVolumesAt(prevVolumes, p)) !== volSigList(audioVolumesAt(nextVolumes, p))) {
-            changedSpeakers.add(`script:${eid}`);
+            const sk = `script:${eid}`;
+            changedSpeakers.add(sk);
+            changedScriptsNow.push(sk);
           }
         }
         if (changedSpeakers.size || changedClientSet.size) {
@@ -167,21 +218,45 @@ export class SpeechGate {
         }
       }
       // Keep prevGeos[0..15] intact (NEVER evict an owed snapshot!). On overflow, fail closed ONLY for clients whose
-      // geometry changed on the unrecorded edit (or world-wide only on cfg overflow) so unrelated pairs are never muted.
+      // geometry changed on the unrecorded edit OR whose zone hold is unsettled (flicker race, SHOULD #1), plus affected scripts.
       this.prevGeos = this.prevGeos.filter((g) => now < g.until);
+      let floodSet = false;
       if (this.prevGeos.length >= 16) {
         if (cfgChanged) {
           this.worldFloodUntil = now + PRIVACY_LOST_GRACE_MS;
+          floodSet = true;
         } else {
-          for (const c of changedNow) this.clientFloodUntil.set(c, now + PRIVACY_LOST_GRACE_MS);
+          for (const c of changedNow) {
+            this.clientFloodUntil.set(c, now + PRIVACY_LOST_GRACE_MS);
+            floodSet = true;
+          }
+          for (const sk of changedScriptsNow) this.scriptFloodUntil.set(sk, now + PRIVACY_LOST_GRACE_MS);
+          // SHOULD #1: on overflow, also flood any client whose zone hold is unsettled (mid-250ms debounce or raw != held).
+          for (const c of this.w.clients) {
+            if (c.spectator || (c.surface ?? "world") !== "world") continue;
+            const hold = this.zoneHold.get(c);
+            if (!hold) continue;
+            const p = this.posOf(c);
+            const rawVols = p ? audioVolumesAt(nextVolumes, p) : [];
+            const rawId = (rawVols.find((v) => v.inOut === 0) ?? rawVols[0])?.id ?? null;
+            if (hold.pendingId !== hold.id || hold.id !== rawId) {
+              this.clientFloodUntil.set(c, now + PRIVACY_LOST_GRACE_MS);
+              this.pendingChangedClients.add(c);
+              floodSet = true;
+            }
+          }
         }
       } else {
         this.prevGeos.push({ cfg: prevCfg, volumes: prevVolumes, until: now + PRIVACY_LOST_GRACE_MS });
-        if (cfgChanged && now < this.worldFloodUntil) this.worldFloodUntil = now + PRIVACY_LOST_GRACE_MS;
+        if (cfgChanged && now < this.worldFloodUntil) { this.worldFloodUntil = now + PRIVACY_LOST_GRACE_MS; floodSet = true; }
         for (const c of changedNow) {
-          if ((this.clientFloodUntil.get(c) ?? 0) > now) this.clientFloodUntil.set(c, now + PRIVACY_LOST_GRACE_MS);
+          if ((this.clientFloodUntil.get(c) ?? 0) > now) { this.clientFloodUntil.set(c, now + PRIVACY_LOST_GRACE_MS); floodSet = true; }
+        }
+        for (const sk of changedScriptsNow) {
+          if ((this.scriptFloodUntil.get(sk) ?? 0) > now) this.scriptFloodUntil.set(sk, now + PRIVACY_LOST_GRACE_MS);
         }
       }
+      if (floodSet) this.scheduleFloodResync(now);
     }
     this.cfg = nextCfg;
     this.volumes = nextVolumes;
@@ -200,21 +275,28 @@ export class SpeechGate {
     this.refresh();
     if (this.cfg.proximity || this.volumes.length > 0) return true;
     const now = Date.now();
+    this.pruneFloods(now);
     if (now < this.worldFloodUntil) return true;
     for (const g of this.prevGeos) if (now < g.until) return true;
-    for (const [c, until] of this.clientFloodUntil) {
-      if (now < until) return true;
-      this.clientFloodUntil.delete(c);
-    }
+    if (this.clientFloodUntil.size > 0 || this.scriptFloodUntil.size > 0) return true;
     return false;
   }
 
   private isClientFlooded(c: Client | null, now = Date.now()): boolean {
     if (now < this.worldFloodUntil) return true;
+    if (this.worldFloodUntil && now >= this.worldFloodUntil) this.pruneFloods(now);
     if (!c) return false;
     const until = this.clientFloodUntil.get(c) ?? 0;
     if (now < until) return true;
-    if (until) this.clientFloodUntil.delete(c);
+    if (until) { this.clientFloodUntil.delete(c); this.floodNoticed.delete(c); }
+    return false;
+  }
+
+  private isScriptFlooded(speakerKey: string, now = Date.now()): boolean {
+    if (!speakerKey.startsWith("script:")) return false;
+    const until = this.scriptFloodUntil.get(speakerKey) ?? 0;
+    if (now < until) return true;
+    if (until) this.scriptFloodUntil.delete(speakerKey);
     return false;
   }
 
@@ -330,12 +412,12 @@ export class SpeechGate {
       }
     }
     // Reach-widening grace hold (#67 MUST #1 + CAP3): during the 1 s window after ANY cfg or audio-volume change, fail
-    // narrow (require audibility under BOTH old and new geometry); on per-client or world overflow fail closed for affected clients.
+    // narrow (require audibility under BOTH old and new geometry); on per-client, script, or world overflow fail closed.
     if (v.audible && !ignorePrevGeos) {
       const now = Date.now();
       const spkClient = speakerActor ? this.speakerClientOf(speakerActor) : null;
       const lisTarget = isAux ? primary : listener;
-      if (this.isClientFlooded(spkClient, now) || this.isClientFlooded(lisTarget, now)) {
+      if (this.isClientFlooded(spkClient, now) || this.isClientFlooded(lisTarget, now) || this.isScriptFlooded(speakerKey, now)) {
         v.audible = false;
         v.gain = 0;
       } else if (this.prevGeos.length) {
@@ -731,20 +813,23 @@ export class SpeechGate {
     const sameZoneEdit = geoChanged && !!prevZoneInfo && !!activeZone && activeZone.id === prevZoneInfo.id;
     const zoneNotice = audioVolumeNotice(activeZone, this.cfg, activeVols, !sameZoneEdit);
     const flooded = this.isClientFlooded(c, now);
-    let changeNotice: string | null = null;
+    let geomNotice: string | null = null;
     if (privacyLost) {
-      changeNotice = "This room is no longer private — people outside can hear you now.";
-    } else if (flooded && !this.floodNoticed.has(c)) {
-      changeNotice = "Room edits are happening too fast — your speech is paused for a moment until they settle.";
+      geomNotice = "This room is no longer private — people outside can hear you now.";
     } else if (geoChanged && prevZoneInfo && prevZoneInfo.notice && !zoneNotice) {
       // MUST #2 + NIT #1: covers removed, disabled, moved, neutralized, AND inner nested room gone leaving a neutral outer room!
       const nowReach = this.cfg.proximity ? `within ${this.cfg.radius} m` : "across the whole world";
       if (!activeZone || activeZone.id !== prevZoneInfo.id) {
-        changeNotice = `${prevZoneInfo.label} no longer applies here — you're heard ${nowReach} now.`;
+        geomNotice = `${prevZoneInfo.label} no longer applies here — you're heard ${nowReach} now.`;
       } else {
-        changeNotice = `${prevZoneInfo.label} changed — you're heard ${nowReach} now.`;
+        geomNotice = `${prevZoneInfo.label} changed — you're heard ${nowReach} now.`;
       }
     }
+    const floodNotice = flooded && !this.floodNoticed.has(c)
+      ? "Room edits are happening too fast — your speech is paused for a moment until they settle."
+      : null;
+    // MUST #2 (R8): NEVER let the flood notice hide a simultaneous geometry/reach notice!
+    const changeNotice = floodNotice && geomNotice ? `${floodNotice} ${geomNotice}` : (geomNotice ?? floodNotice);
     if (!flooded) this.floodNoticed.delete(c);
 
     let set = flooded ? new Set<string>() : cachedInRange;
