@@ -69,6 +69,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { reap()
 process.on('unhandledRejection', (e) => { console.log(`unhandled: ${String((e as any)?.message ?? e).slice(0, 200)}`); reap(); process.exit(1); });
 // each page's own errors, so the GPU-noise rule (gpu-noise.ts) can ask that page whether its GPU is gone
 const pageErrs = new Map<string, string[]>();
+let gpuNote = '';
 
 // ---- the appliance ----
 const env = { ...process.env, PROJECTOR_PATH: PATH_, PROJECTOR_SOURCE_ID: 'solstice', PROJECTOR_RTSP_PORT: String(ports.RTSP), PROJECTOR_RTMP_PORT: String(ports.RTMP), PROJECTOR_HLS_PORT: String(ports.HLS),
@@ -276,6 +277,10 @@ try {
   try {
     pcs = await C.page();
     await pcs.goto(`${world.origin}/?world=vprobe&key=${world.key}&name=watcher&spectate`, { waitUntil: 'domcontentloaded' });
+    // joined first, with the budget join_ gives the other two: the 40 s below is for the screen's answer, not for a boot.
+    // ubuntu shard 2, run 49467023322: read at 40 s from navigation, the screen said connecting with no retry yet and the
+    // page had drawn 43 frames, so its offer was under 15 s old (CONNECT_WATCHDOG_MS): the boot had taken the rest
+    await until('watcher joined to the world', () => pcs.evaluate(() => import('/lib/net.js').then((n: any) => n.net?.joined === true && n.net?.ws?.readyState === 1)).catch(() => false), { ms: 60000, step: 250 });
     const sp = await screenUntil(pcs, SCREEN, (x) => x.state === 'blocked', 40000);
     await pause('L: a blocked spectator offers nothing over this window', 8000); const sp2 = await st(pcs, SCREEN);
     check('L. a spectator\'s screen says blocked, with the reason', sp?.state === 'blocked' && /only someone in this world/.test(sp?.why ?? ''), JSON.stringify(sp));
@@ -294,9 +299,10 @@ try {
   check('H. …and both browsers dropped the screen', ha === null && hb === null, JSON.stringify({ ha, hb }));
   // windows-latest's headless WebGPU loses the device, and three's error scopes then reject "Instance dropped in
   // popErrorScope" (run 49458617703). That text is dropped only from a page that says its GPU is gone; every other error counts
-  const pages = [['owner', pa], ['viewer', pb]] as const; const real: string[] = []; const notes: string[] = [];
-  for (const [n, pg] of pages) { const r = await beyondGpuNoise(pageErrs.get(n) ?? [], (x) => pg.evaluate(x)); real.push(...r.real.map((e) => `${n}: ${e}`)); if (r.dropped) notes.push(`${n}${r.note}`); }
+  const pages = [['owner', pa], ['viewer', pb]] as const; const real: string[] = []; const notes: string[] = [];   // notes: done()'s line, so a green run still says noise was dropped
+  for (const [n, pg] of pages) { const r = await beyondGpuNoise(pageErrs.get(n) ?? [], (x) => pg.evaluate(x)); real.push(...r.real.map((e) => `${n}: ${e}`)); if (r.dropped) notes.push(`${n}: ${r.note.replace(/^ · /, "")}`); }
   check('no page errors', real.length === 0, `${real.join(' | ')}${notes.length ? ` (${notes.join('; ')})` : ''}`.slice(0, 400));
+  gpuNote = notes.length ? ` · ${notes.join('; ')}` : '';
 } finally {
   await A.close().catch(() => {}); await B.close().catch(() => {});
   await world.close().catch(() => {});
@@ -308,4 +314,4 @@ try {
   check('I. every process this probe started is gone', alive.length === 0, alive.map((p) => p.pid).join(','));
   rmSync(SCR, { recursive: true, force: true });
 }
-done();
+done(gpuNote);
