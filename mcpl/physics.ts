@@ -243,13 +243,14 @@ export function standOn(pos: { x: number; y: number; z: number }, heightAt: (x: 
   return ground;
 }
 
-/** Where shared/unstuck.js findFreeSpot puts a walking body stuck at `pos`, on the colliders the feet use (standOn's).
+/** Where shared/unstuck.js findFreeSpot puts a walking body stuck at `pos`, on the colliders the feet use (standOn's),
+ *  within one walk of `from` (where the authority has it; default `pos`).
  *  → its answer ({x, y, z, how} or null: nothing near is free), or undefined while the collision modules load. */
-export function freeSpotFor(pos: { x: number; y: number; z: number }, heightAt: (x: number, z: number) => number):
+export function freeSpotFor(pos: { x: number; y: number; z: number }, heightAt: (x: number, z: number) => number, from: { x: number; y: number; z: number } | null = null):
   { x: number; y: number; z: number; how: "on-top" | "free" | "nearby" } | null | undefined {
   if (!simMods) { void loadSim(); return undefined; }
   const P = colliderProbes(simMods.colliders, simMods.THREE.Vector3, heightAt, WALKING);
-  return findFreeSpot(P.probe, { x: pos.x, y: pos.y, z: pos.z }, P);
+  return findFreeSpot(P.probe, { x: pos.x, y: pos.y, z: pos.z }, { ...P, from });
 }
 
 /** Run `fn` with the colliders `ids` out of every query (colliders.suspendCollider: out of the grid, the entry kept) and

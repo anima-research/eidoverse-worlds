@@ -1062,8 +1062,14 @@ export class WorldAgent {
 
   private tick() { inWorld(this.world, () => this.tickInWorld()); }
   private respawning = false;
+  /** Break free of a drag, as a person's getUp does (client bodydrag.js revokeDragged): tell the dragger, take the body back. */
+  private breakFree() {
+    if (!this.draggedBy) return;
+    this.ws?.send(JSON.stringify({ type: "bodydrag", target: this.draggedBy, end: true }));
+    this.draggedBy = null;
+  }
   private placeBody(pos: number[], why: FlightEnd, yaw?: number) {
-    this.abandonWalk(); if (this.flight) this.endFlight(why); this.endFloat();
+    this.abandonWalk(); if (this.flight) this.endFlight(why); this.endFloat(); this.breakFree();
     if (this.clip === "ragdoll" || (this.heldPose && !this.heldPoseAuthored)) {
       ++this.bodyEpoch; this.body?.stop(); this.stopSim(false); this.pins.clear();
       if (!this.heldPoseAuthored) this.heldPose = null;
@@ -1103,10 +1109,12 @@ export class WorldAgent {
    *  ordinary walk the authority judges: so within one walk of it (shared/unstuck.js REACH, measured in 3D). */
   async unstuck(): Promise<{ ok: boolean; text: string }> {
     if (this.myOccupancy) return { ok: false, text: "You're on a seat. Vacate first, then call unstuck." };
-    const held = this.support();
+    if (this.feetSettling) return { ok: false, text: "Your body's colliders are still loading. Try again in a moment." };   // held mid-air until its ground is known (#488)
+    const held = this.support();   // "held" here is a drag or a pin: placeBody breaks free of both, as a walk does
     if (held === "air") return { ok: false, text: "You're flying, so nothing holds you. Land first, then call unstuck." };
     if (held === "water" || held === "none") return { ok: false, text: `You're not stuck: you're ${held === "water" ? "swimming" : "in the air"}, so nothing holds you. Once you're standing, unstuck can look again.` };
-    const s = inWorld(this.world, () => freeSpotFor(this.pos, (x, z) => this.heightAt(x, z)));
+    const at = this.trackArrived && this.trackAt ? { x: this.trackAt[0], y: this.trackAt[1], z: this.trackAt[2] } : null;
+    const s = inWorld(this.world, () => freeSpotFor(this.pos, (x, z) => this.heightAt(x, z), at));
     if (s === undefined) return { ok: false, text: "Your body's colliders are still loading. Try again in a moment." };
     if (!s) return { ok: false, text: "Nothing near you is free. Respawn takes you back to the world's arrival place." };
     if (s.how === "free") return { ok: true, text: "You're not stuck: nothing holds you here, so you stay put. Respawn takes you back to the world's arrival place." };
@@ -1823,8 +1831,7 @@ export class WorldAgent {
     }
     if (this.flight) this.endFlight("walk");
     if (this.draggedBy) {
-      this.ws?.send(JSON.stringify({ type: "bodydrag", target: this.draggedBy, end: true }));
-      this.draggedBy = null;
+      this.breakFree();
       this.heldPose = null; this.heldPoseAuthored = false; this.clip = "idle";
     }
     this.pins.clear();

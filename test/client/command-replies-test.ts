@@ -28,7 +28,7 @@ const modules: any = {
   'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, standUp: noop, flightReport: () => '', flying: () => false, offGround: () => exits.off, unstickMe: async () => { exits.asked++; return exits.unstuck; }, respawnAsked: async () => { exits.asked++; return exits.respawn; } },
   'thingphysics.js': { punt: noop, grab: noop, put: (...a: any[]) => { puts.push(a); }, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
   'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scenegraph.js': { sceneAttach: noop, sceneDetach: noop },
-  'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, vacateSeat: noop, isDowned: () => false, getUp: noop }, 'player/mybody.js': { getMe: () => null },
+  'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, vacateSeat: noop }, 'player/mybody.js': { getMe: () => null },
   'edit/writes.js': { send: async (req: any) => { sentReqs.push(req); return { ok: true }; } }, 'ui/stylepanel.js': { panelAlpha: () => 1, setPanelAlpha: noop },
 };
 const at = (name: string) => fileURLToPath(new URL('../../client/lib/' + name, import.meta.url));

@@ -83,7 +83,7 @@ function flightGround(x, z) {
 }
 
 export const flying = () => !!flight;
-let swimNow = false;
+let swimNow = false;   // set wherever a tick ends: a swim stroke (a water volume, a level dive), level water's stance, a climb, placeMe
 /** Why my body isn't standing on anything right now, in words ('swimming', 'in the air': mid-jump or falling), or null when it
  *  stands (flight is flying()'s). */
 export const offGround = () => (swimNow ? 'swimming' : !grounded || mantle ? 'in the air' : null);
@@ -551,7 +551,7 @@ function updateSwimming(dt, me, fwd, strafe, act) {
   _swimQ.multiply(_swimTilt);myState.q=_swimQ.toArray();
   me.root.position.copy(myState.pos);me.root.quaternion.copy(_swimQ);me.setClip('idle',0);
   myState.pitch=THREE.MathUtils.clamp(camPitch-.32,-.45,.55);me.pitch=firstPerson?0:myState.pitch;
-  updateFollowCamera(dt,me);return true;
+  swimNow=true;updateFollowCamera(dt,me);return true;
 }
 
 export function updateMe(dt, me) {
@@ -570,7 +570,7 @@ export function updateMe(dt, me) {
   if (climb) {
     releaseHeightHold();
     if (flight) { flight = null; releaseWings(); }
-    mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; vy = 0; grounded = false; airborneFor = 0;
+    mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; swimNow = false; vy = 0; grounded = false; airborneFor = 0;
     myState.pos.copy(climb.pos); myState.yaw = climb.yaw; myState.speed = climb.speed;
     myState.clip = 'climb'; myState.locomotion = { mode: 'climb', medium: 'air', body: 'diver' }; myState.q = undefined;
     me.locomotion = null; me.root.position.copy(myState.pos); me.root.rotation.set(0, myState.yaw, 0); me.setClip('climb', climb.speed);
@@ -898,12 +898,18 @@ export function setCamPitch(v) { camPitch = THREE.MathUtils.clamp(v, -0.9, 1.2);
 export function setPosture(p) { posture = p; }
 let mountedHook = () => false;
 export function setMountedHook(fn) { if (typeof fn === 'function') mountedHook = fn; }
-let worldFold = () => null, respawnSend = () => {}, askMove = async () => null;
+let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {};
 /** fold: the world's state; send: a fall's move (sent after the body lands); ask: a move asked before the body goes
- *  (client/lib/thingphysics.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered. */
-export function setRespawnHooks({ fold, send, ask } = {}) { if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask; }
+ *  (client/lib/thingphysics.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered;
+ *  tracked: where the authority has my body ([x, y, z], thingphysics.js trackedPlace), null when it tracks none.
+ *  limp: where a limp body would stand ({x, y, z}, localbody.js standingPlace), null when it isn't limp; rise: gets it up
+ *  (getUp), run only once a move is agreed, so a refused or needless one leaves it lying, as an agent's (agent.ts placeBody). */
+export function setRespawnHooks({ fold, send, ask, tracked, limp, rise: up } = {}) {
+  if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask;
+  if (typeof tracked === 'function') trackedAt = tracked; if (typeof limp === 'function') limpAt = limp; if (typeof up === 'function') rise = up;
+}
 function placeMe(pos, yaw = null) {
-  cancelClimb(); mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; vy = 0; grounded = true; airborneFor = 0;
+  cancelClimb(); mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; swimNow = false; vy = 0; grounded = true; airborneFor = 0;
   if (flight) { flight = null; releaseWings(); }
   myState.pos.fromArray(pos);
   if (yaw !== null) { myState.yaw = yaw; setCamYaw(yaw + Math.PI); }
@@ -922,19 +928,21 @@ export async function respawnAsked(fold = worldFold()) {
   const sp = fold && fallBackOf(fold); if (!sp) return { ok: false, unloaded: true };
   const r = await askMove(sp.pos, { teleport: true }).catch(() => null);
   if (!r?.ok) return { ok: false, refused: r?.refused ?? null };
-  placeMe(sp.pos, sp.yaw);
+  rise(); placeMe(sp.pos, sp.yaw);
   return { ok: true, at: sp.pos, spawn: sp.id };
 }
-/** /unstuck: my body out of what it is caught inside, by shared/unstuck.js findFreeSpot on the walker's own colliders,
- *  asked of the authority as an ordinary walk first. → {spot: {x, y, z, how} | null, ok, refused?}: how 'free' (left
+/** /unstuck: my body out of what it is caught inside, by shared/unstuck.js findFreeSpot on the walker's own colliders
+ *  (from where a limp body would stand), within one walk of where the authority has it, asked of the authority as an
+ *  ordinary walk first. → {spot: {x, y, z, how} | null, ok, refused?}: how 'free' (left
  *  alone), 'on-top' or 'nearby' (moved there when ok); spot null when nothing near is free. */
 export async function unstickMe() {
   const P = colliderProbes({ resolveColliders, bodyRoom }, THREE.Vector3, heightAt, colliderFor(meRef()?.userScale));
-  const spot = findFreeSpot(P.probe, myState.pos, P);
+  const at = trackedAt();
+  const spot = findFreeSpot(P.probe, limpAt() ?? myState.pos, { ...P, from: at && { x: at[0], y: at[1], z: at[2] } });
   if (!spot || spot.how === 'free') return { spot, ok: !!spot };
   const r = await askMove([spot.x, spot.y, spot.z]).catch(() => null);
   if (!r?.ok) return { spot, ok: false, refused: r?.refused ?? null };
-  placeMe([spot.x, spot.y, spot.z]);
+  rise(); placeMe([spot.x, spot.y, spot.z]);
   return { spot, ok: true };
 }
 export function sitHere() { if (mountedHook()) return; if (posture !== 'sit') toggleSit(); }

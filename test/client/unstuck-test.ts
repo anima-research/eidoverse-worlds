@@ -12,7 +12,7 @@ plugin({ name: "core-stub", setup(b) { stubResolve(b, /^(\.\.?\/)+core\.js$/, ()
 const { THREE } = await import("../stubs/core-stub.mjs");
 const { mergeGeometries } = await import("../../client/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js");
 const C: any = await import("../../client/lib/colliders.js");
-const { findFreeSpot, colliderProbes } = await import("../../shared/unstuck.js");
+const { findFreeSpot, colliderProbes, REACH } = await import("../../shared/unstuck.js");
 const { colliderFor } = await import("../../shared/bodyscale.js");
 const { MOVER } = await import("../../shared/mover.js");
 
@@ -74,13 +74,17 @@ const unmoved = (s: any, p: { x: number; z: number }) => Math.abs(s.x - p.x) < 1
   ok("U15 'nearby' stays within a step of your height: inside a post on a small deck 3 m up, every spot off the deck is a fall → null", s === null, s);
 
   s = findFreeSpot(makeProbe([], 1), { x: 0, y: 0.5, z: 0 });
-  ok("U16 feet below the ground (half a metre into it) aren't free → sideways to the nearest spot standing on it ('nearby', a step up)", s?.how === "nearby" && Math.abs(s.y - 1) < 1e-9, s);
+  ok("U16 feet half a metre into the ground (a top within a step, as a low slab in an alcove) aren't free → straight up onto it ('on-top'), not sideways", s?.how === "on-top" && unmoved(s, { x: 0, z: 0 }) && Math.abs(s.y - 1) < 1e-9, s);
 
   s = findFreeSpot(makeProbe([]), { x: 0, y: 2, z: 0 });
   ok("U17 a body hanging 2 m over the ground isn't standing: not 'free'", s?.how !== "free", s);
 
   s = findFreeSpot(makeProbe([{ x0: 0, x1: 2, z0: -2, z1: 2, bottom: 0, top: 3 }]), { x: -0.25, y: 0, z: 0 });
   ok("U18 a body the wall shoves even 7 cm isn't free → the nearest spot that isn't shoved", s?.how === "nearby", s);
+
+  const pillar = makeProbe([{ x0: -3.5, x1: 3.5, z0: -3.5, z1: 3.5, bottom: 0, top: 5 }]);   // free only past it, on the last ring
+  s = findFreeSpot(pillar, { x: 0, y: 0, z: 0 }, { from: { x: -0.3, y: 0, z: 0 } });
+  ok("U19 the authority has you 0.3 m behind your feet: the last ring's first spoke (+x, 4.2 m from there) is past one walk from it, so a spoke within one", s?.how === "nearby" && s.x < 1 && Math.hypot(s.x + 0.3, s.y, s.z) <= REACH, s);
 }
 
 for (const thick of [0.3, 0.6, 1.2]) {

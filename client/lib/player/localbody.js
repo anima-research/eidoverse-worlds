@@ -13,7 +13,7 @@ import { THREE } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { mergePose } from '../../../shared/humanoid.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, camYaw, camPitch, setCamYaw,
+  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, camYaw, camPitch, setCamYaw,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, bagOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -59,8 +59,17 @@ export function goLimp(lean = null) {
   myState.floor = undefined;
   flashHint('limp — move to get up');
 }
+/** Where my limp body would stand if it got up now ({x, y, z}: its root's x/z, the floor under it), what getUp goes
+ *  to; null when it isn't limp. /unstuck looks from here (a lying root sits below the floor it stands up onto). */
+export function standingPlace() {
+  if (!downed) return null;
+  const me = getMe();
+  if (!me) return { x: myState.pos.x, y: standingYWithoutAvatar(myState.floor, myState.pos, myBodyPrefs().scale), z: myState.pos.z };
+  const r = me.root.position;
+  return { x: r.x, y: floorUnderLyingBody(me), z: r.z };
+}
 export function getUp() {
-  if (!downed) return;
+  const at = standingPlace(); if (!at) return;
   const me = getMe();
   revokeDragged();
   clearPins();
@@ -68,12 +77,7 @@ export function getUp() {
   myState.pose = null; me?.clearPose();
   me?.setLimp(false);
   myState.clip = 'idle';
-  if (me) {
-    myState.pos.copy(me.root.position);
-    myState.pos.y = floorUnderLyingBody(me);
-  } else {
-    myState.pos.y = standingYWithoutAvatar(myState.floor, myState.pos, myBodyPrefs().scale);
-  }
+  myState.pos.set(at.x, at.y, at.z);
   myState.floor = undefined;
 }
 const _seatP = new THREE.Vector3(), _exO = new THREE.Vector3(), _exD = new THREE.Vector3();
@@ -451,6 +455,7 @@ export function initLocalBody({ logChat: logChatFn }) {
   if (!(CONFIG.renderer || CONFIG.spectate)) { const told = takeNotice(); if (told) toast(told, 'info', 15000); }
 
   setMountedHook(() => avatarMounts.has(CONFIG.name));
+  setRespawnHooks({ limp: standingPlace, rise: getUp });   // /unstuck and /respawn: a limp body gets up only once the world agrees
   bus.on('body-inbox', (msg) => {
     const u = Array.isArray(msg?.messages) ? msg.messages.find((m) => m?.type === 'vacated') : null;
     if (u && vacatedFromMine(u, avatarMounts.get(CONFIG.name)) && dismountMe('script', vacatedAt(u))) toast(`${typeof u.by === 'string' ? u.by : 'someone'} moved what you were occupying, so you stood up`, 'info', 5000);

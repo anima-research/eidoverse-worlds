@@ -29,7 +29,7 @@ import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
 import { setPushable, pushable } from '../../player/consent.js';
-import { trySitOn, vacateSeat, isDowned, getUp } from '../../player/localbody.js';
+import { trySitOn, vacateSeat } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
 import { setMyReach, clearMyReach } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
@@ -462,14 +462,12 @@ register('unstuck', async () => {
   if (seated()) return logChat('*', seatedWords('unstuck'));
   if (flying()) return logChat('*', `You're flying, so nothing holds you. Land first (${keyLabel('body:fly')}), then use /unstuck.`);
   const off = offGround(); if (off) return logChat('*', `You're not stuck: you're ${off}, so nothing holds you. Once you're standing, /unstuck can look again.`);
-  if (isDowned()) getUp();
   const r = await unstickMe();
   if (!r.spot) return logChat('*', `Nothing near you is free. ${BACK}`);
   logChat('*', r.ok ? UNSTUCK_SAID[r.spot.how] : `${refusedWords(r)} ${BACK}`);
 });
 register('respawn', async () => {
   if (seated()) return logChat('*', seatedWords('respawn'));
-  if (isDowned()) getUp();
   const r = await respawnAsked();
   if (r.ok) return logChat('*', 'You\'re back at the world\'s arrival place.');
   logChat('*', r.unloaded ? 'This world hasn\'t loaded yet.' : refusedWords(r));

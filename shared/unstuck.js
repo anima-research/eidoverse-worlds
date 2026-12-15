@@ -26,21 +26,23 @@ function isFree(probe, pos, step, inside) {
  *  solid; `room(x, y, z)` → true when a body could stand there. → {x, y, z, how} or null (nothing near is free: the
  *  caller offers a respawn). how 'free': as the walker has it, you stand (not shoved, feet within `step` of the ground)
  *  and you aren't `inside` anything: you stay where you are, walled in or under a low lintel alike; 'on-top': the
- *  lowest top above you a body has room on, no more than REACH up; 'nearby': the first spot with room whose ground is
- *  within a step of your height, up or down, ring by ring outward (each ring's SPOKES from +x), no more than REACH
- *  away in 3D. REACH keeps either within one ordinary walk for the authority. */
-export function findFreeSpot(probe, pos, { step = MOVER.body.step, inside = null, room = null } = {}) {
+ *  lowest top above your feet a body has room on (a slab a hand high as well as a roof), straight up; 'nearby': the
+ *  first spot with room whose ground is within a step of your height, up or down, ring by ring outward (each ring's
+ *  SPOKES from +x). Either is no more than REACH in 3D from `from` (where the authority has the body, which can lag
+ *  the feet; default `pos`), so within one ordinary walk for it. */
+export function findFreeSpot(probe, pos, { step = MOVER.body.step, inside = null, room = null, from = null } = {}) {
   if (isFree(probe, pos, step, inside)) return { x: pos.x, y: pos.y, z: pos.z, how: 'free' };
-  for (let h = pos.y + step + SCAN; h <= pos.y + REACH; h += SCAN) {
+  const o = from ?? pos, near = (x, y, z) => Math.hypot(x - o.x, y - o.y, z - o.z) <= REACH;
+  for (let h = pos.y + SCAN; h <= pos.y + REACH; h += SCAN) {
     const top = standsFree(probe, pos.x, h, pos.z);
-    if (top !== null && top > pos.y + step && top <= pos.y + REACH && roomy(room, pos.x, top, pos.z)) return { x: pos.x, y: top, z: pos.z, how: 'on-top' };
+    if (top !== null && top > pos.y + 1e-6 && near(pos.x, top, pos.z) && roomy(room, pos.x, top, pos.z)) return { x: pos.x, y: top, z: pos.z, how: 'on-top' };
   }
   for (const r of RINGS) {
     for (let k = 0; k < SPOKES; k++) {
       const a = (k / SPOKES) * Math.PI * 2;
       const x = pos.x + r * Math.cos(a), z = pos.z + r * Math.sin(a);
       const g = standsFree(probe, x, pos.y + step, z);
-      if (g !== null && g >= pos.y - step && g <= pos.y + step && Math.hypot(r, g - pos.y) <= REACH && roomy(room, x, g, z)) return { x, y: g, z, how: 'nearby' };
+      if (g !== null && g >= pos.y - step && g <= pos.y + step && near(x, g, z) && roomy(room, x, g, z)) return { x, y: g, z, how: 'nearby' };
     }
   }
   return null;

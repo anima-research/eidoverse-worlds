@@ -6,6 +6,7 @@ import { suite } from "../gate/suite.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { handleTool, nearestTool } from "../../mcpl/tools.ts";
 import { collidersReady } from "../../mcpl/physics.ts";
+import { REACH } from "../../shared/unstuck.js";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { tryUntil } from "../gate/wait.ts";
 
@@ -74,6 +75,24 @@ noSlab();
   ok(r.isError === true && r2.isError === true && sent.length === 0 && ag.pos.y === 0,
     "A6 seated: neither tool asks the authority or moves the body", { sent, a: textOf(r), b: textOf(r2) });
   noSlab(); }
+
+{ plinth(8, 3); const { ag, sent } = agentAt([1, 0, 1]); ag.feetSettling = true;
+  const t = textOf(await handleTool(ctxOf(ag), "unstuck", {}));
+  ok(sent.length === 0 && ag.pos.y === 0 && /still loading/.test(t), "A12 held mid-air while its ground loads (feetSettling, #488): nothing looked for or sent, the reply says wait", { sent, t });
+  ag.feetSettling = false; noSlab(); }
+
+{ plinth(7.2, 6); C.fitStructureBoxes("ledge", [{ x0: 3.7, y0: 0, z0: -10, x1: 10, y1: 0.5, z1: 10, kind: "floor" }], { position: [0, 0, 0] });
+  const { ag, sent } = agentAt([0, 0, 0]); ag.trackAt = [-0.3, 0, 0]; ag.trackArrived = true;
+  const t = textOf(await handleTool(ctxOf(ag), "unstuck", {}));
+  const to = sent[0]?.args?.to ?? [];
+  ok(sent.length === 1 && Math.hypot(to[0] + 0.3, to[1], to[2]) <= REACH, "A13 AR1's ledge, the authority having the body 0.3 m behind its feet (trackAt): the ledge spot (4.2 m from there) is past one walk, so the walk asked is one within it (no too-fast)", { sent, t });
+  noSlab(); C.removeStructureBoxes("ledge"); }
+
+{ const { ag, sent } = agentAt([20, 0, 20], (v, a) => ({ ok: true, at: a.to })); const wire: any[] = [];
+  ag.ws = { send: (m: string) => wire.push(JSON.parse(m)) }; ag.clip = "ragdoll"; ag.draggedBy = "olive"; ag.pins.set("hips", [20, 0, 20]);
+  await handleTool(ctxOf(ag), "respawn", {});
+  ok(ag.pos.x === 5 && ag.draggedBy === null && ag.pins.size === 0 && wire.some((m) => m.type === "bodydrag" && m.target === "olive" && m.end === true),
+    "B5 dragged and pinned: an agreed respawn breaks free as a walk does (the dragger told, no drag frame copies the body back)", { x: ag.pos.x, by: ag.draggedBy, pins: ag.pins.size, wire }); }
 
 { const { ag, sent } = agentAt([20, 0, 20], (v, a) => ({ ok: true, at: a.to }));
   const r = await handleTool(ctxOf(ag), "respawn", {});

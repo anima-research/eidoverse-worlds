@@ -180,6 +180,9 @@ async function track(force = false, { noTeleport = false } = {}) {
  *  socket) is checked against where the authority has the body now (look's bodies): there, it is {ok: true, late: true};
  *  elsewhere, it didn't land ({refused: {…, didntLand: true, at}}) and the tracker takes the authority's place; with no
  *  answer to that either, it may still land. */
+/** Where the authority has my body ([x, y, z], as its last answer said), or null before an arrival: what /unstuck's
+ *  walk is judged from. */
+export const trackedPlace = () => (arrived && trackedAt ? [...trackedAt] : null);
 export async function moveTracked(to, { teleport = false } = {}) {
   if (!arrived && !teleport) return { ok: true, untracked: true };
   while (moving) await moving;
