@@ -548,23 +548,92 @@ function flashSubject(key) {
   setTimeout(() => { scene.remove(box); box.dispose?.(); }, 1800);
 }
 
-async function copyReceipt() {
-  if (!subjects.size) collect();
-  let gpu = 'unknown';
+function environment() {
+  const b = renderer.backend;
+  let adapter = null;
   try {
     const gl = renderer.getContext?.();
     const ext = gl?.getExtension?.('WEBGL_debug_renderer_info');
-    if (ext) gpu = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
-    else if (renderer.backend?.adapter?.info) {
-      const i = renderer.backend.adapter.info;
-      gpu = `${i.vendor ?? ''} ${i.architecture ?? ''} ${i.device ?? ''}`.trim() || 'webgpu';
+    if (ext) adapter = { vendor: gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) };
+    else if (gl?.getParameter) adapter = { vendor: gl.getParameter(gl.VENDOR), renderer: gl.getParameter(gl.RENDERER) };
+    else if (b?.adapter?.info) {
+      const i = b.adapter.info;
+      adapter = { vendor: i.vendor ?? '', architecture: i.architecture ?? '', device: i.device ?? '', description: i.description ?? '' };
     }
   } catch { }
+  return {
+    backend: b?.isWebGPUBackend ? 'webgpu' : b?.isWebGLBackend ? 'webgl' : 'unknown',
+    adapter,
+    userAgent: navigator.userAgent,
+    platform: navigator.userAgentData?.platform ?? navigator.platform ?? '',
+    devicePixelRatio: globalThis.devicePixelRatio ?? 1,
+  };
+}
+
+async function quality() {
+  try {
+    const g = await import('../render/governor.js');
+    const d = g.governorDebug();
+    return { renderScale: g.getRenderScale(), particleTier: g.getParticleTier(), avatarDetail: g.getAvatarDetail(),
+      fullDetail: d.fullDetail, pixelRatio: d.pixelRatio, casterBudget: d.casterBudget, slotCap: d.slotCap,
+      emitters: d.emitters, grass: d.grass, detailShed: d.detailShed };
+  } catch { return null; }
+}
+
+/** Per-frame ms → count, fps, nearest-rank p50/p95/p99/max, doubled (25–40 ms) and spikes (> 40 ms). */
+export function frameStats(dts) {
+  if (!dts.length) return { count: 0 };
+  const s = [...dts].sort((a, b) => a - b);
+  const at = (p) => +s[Math.max(0, Math.ceil(s.length * p) - 1)].toFixed(2);
+  const total = dts.reduce((a, b) => a + b, 0);
+  return { count: dts.length, fps: +((dts.length * 1000) / total).toFixed(1),
+    frameTimeMs: { p50: at(0.5), p95: at(0.95), p99: at(0.99), max: +s[s.length - 1].toFixed(2) },
+    doubled: dts.filter((d) => d > 25 && d <= 40).length, spikes: dts.filter((d) => d > 40).length };
+}
+
+// rAF never fires for a hung renderer: past STALL_MS the window ends and the open gap counts as a frame.
+const STALL_MS = 5000;
+const RECEIPT_SECS = 3;
+let sampling = null;
+function sampleFrames(secs) {
+  if (sampling) return sampling;
+  if (document.visibilityState === 'hidden') return Promise.resolve({ refused: 'tab hidden: a hidden tab gets no frames' });
+  sampling = new Promise((resolve) => {
+    const dts = [], t0 = performance.now();
+    let last = 0, done = false;
+    const finish = (extra = {}) => {
+      if (done) return;
+      done = true; sampling = null;
+      clearInterval(dog); document.removeEventListener('visibilitychange', onVis);
+      resolve(extra.refused ? extra : { windowS: secs, ...frameStats(dts), ...extra });
+    };
+    const onVis = () => { if (document.visibilityState === 'hidden') finish({ refused: 'tab hidden mid-window' }); };
+    const dog = setInterval(() => {
+      const gap = performance.now() - (last || t0);
+      if (gap > STALL_MS) { dts.push(gap); finish({ stalled: true }); }
+    }, 500);
+    const tick = (now) => {
+      if (done) return;
+      if (last) dts.push(now - last);
+      last = now;
+      if (now - t0 < secs * 1000) requestAnimationFrame(tick); else finish();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    requestAnimationFrame(tick);
+  });
+  return sampling;
+}
+
+/** The receipt a visitor attaches to a bug report: census, environment, quality tier, frame times (#42). */
+export async function perfReceipt({ secs = RECEIPT_SECS } = {}) {
+  const frames = await sampleFrames(secs);
+  if (!subjects.size) collect();
   const info = renderer.info;
   const receipt = {
-    kind: 'perfscope-receipt', v: 1, at: new Date().toISOString(),
+    kind: 'perfscope-receipt', v: 2, at: new Date().toISOString(),
+    // origin + path only: the query carries the door key (?key=, base.js CONFIG.token)
     page: location.origin + location.pathname,
-    ua: navigator.userAgent, gpu,
+    environment: environment(), quality: await quality(), frames,
     measured: { calls: info?.render?.calls, triangles: info?.render?.triangles,
       geometries: info?.memory?.geometries, textures: info?.memory?.textures },
     estimated: true, thresholds: T,
@@ -577,12 +646,16 @@ async function copyReceipt() {
           .sort((a, b) => b.b - a.b).slice(0, 5)
           .map((x) => `${x.w}x${x.h}${x.raw ? ' raw' : ''} ${(x.b / 1e6).toFixed(1)}MB`) })),
   };
+  releaseIfIdle();
+  return receipt;
+}
+
+async function copyReceipt() {
+  const receipt = await perfReceipt();
   const text = JSON.stringify(receipt, null, 1);
   let copied = true;
   try { await navigator.clipboard.writeText(text); } catch { copied = false; console.log(text); }
-  const n = receipt.subjects.length;
-  releaseIfIdle();
-  return { n, copied };
+  return { n: receipt.subjects.length, copied };
 }
 
 /** The loupe's numbers for ONE tree (every mesh visible), outside the census. */
@@ -656,8 +729,9 @@ export function buildPerfPanel(stack, { toast = console.log } = {}) {
   const rcpt = document.createElement('button');
   rcpt.textContent = 'copy receipt';
   rcpt.onclick = async () => {
+    toast(`perfscope: sampling frames for ${RECEIPT_SECS} s…`);
     const { n, copied } = await copyReceipt();
-    toast(`perfscope: receipt ${copied ? 'copied' : 'logged to the console (clipboard refused)'} (${n} subjects)`);
+    toast(`perfscope: receipt ${copied ? 'copied' : 'logged to the console (clipboard refused; /receipt downloads it)'} (${n} subjects)`);
   };
   btns.append(rescan, rcpt);
 

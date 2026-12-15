@@ -42,7 +42,9 @@ and socket postures use the existing fold/motion/seat-profile composition.
 Cycles across
 reaching limbs return `cyclic-reach` and cannot attest successful contact.
 
-World positions are metres. `selfPosition` expresses the same point in the
+World positions are metres. `root` is `{position, yaw, forward}`. Its `yaw` is the body's heading in degrees, from −180 to
+180. At 0 the body faces +Z, and at 90 it faces +X. Before agent tools took degrees, this yaw was in radians. Its
+`forward` is the same direction as a vector. `selfPosition` expresses the same point in the
 observed body's root frame: X lateral, Y up, Z forward. It is suitable for
 `reach` with `space:"self"` when reading yourself, or `space:<who>` when
 reading someone else. A `reachTarget` names a body point and keeps tracking

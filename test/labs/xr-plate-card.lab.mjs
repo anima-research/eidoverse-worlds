@@ -18,10 +18,10 @@
 // Mutations, each seen red (12-06): in xr.js, never pick a plate (`const seen = null`: the open row and all after it);
 // in platecard.js followXR, no pill half-width in the offset (beside the plate), no lookAt (facing), scale × 1.2 (size);
 // in index.html, show the mention button in VR (the mention row).
-import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
 
-const { check, na, done } = checker();
+const C = checker(), { check, done } = C;
 const WORLD = 'plates';
 
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' }, worlds: [WORLD] });
@@ -45,15 +45,7 @@ function peer(id, pose) {
 
 try {
   const L = await launchBrowser(); browser = L.browser;
-  const noGL = await noWebGL2(L.page);
-  if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-confirm: every row is n/a, with the reason
-    na('xr-plate-card (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
-    console.log(`OPTIONAL xr-plate-card: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
-    await browser.close(); await world.close(); done(` (${noGL})`);
-  }
-  // Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
-  check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
-  if (noGL) throw new Error(noGL);
+  await xrGLOrNa('xr-plate-card', L.page, C, async () => { await browser.close(); await world.close(); });
   const pg = await L.page();
   await pg.addInitScript(() => { if (window.__probeInit) return; window.__probeInit = true; try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });   // THE SKY GUARD
   await iwerInit(pg);

@@ -17,6 +17,7 @@ import { openTail } from "./lazylog.ts";
 import { cloneState } from "../shared/protocol/fold.js";
 import { seedPurgedSeqs } from "../shared/protocol/authority/storage.js";
 import { offClock } from "../shared/protocol/authority/ctx.js";
+import { foldWorldName } from "../shared/worldname.js";
 
 type Any = any;
 
@@ -39,10 +40,33 @@ export type LiveOpts = { /** the act rate (server/config.ts RATE_POLICY); defaul
   /** the script sandbox (default QuickJS, shared/protocol/sandbox.js; null = none) */ scripts?: Any;
   /** who is connected beyond the authority's own bodies: [{id, at}] (server/worldlog.ts, from the World's clients) */ present?: () => { id: string; at: number[] | null }[];
   /** speech is arrival-only: the seq at or below which this asker may not read a say's body; null = no floor (storage.js worldOf) */ sayFloor?: (actor: string) => number | null;
+  /** target-authored clear of active incoming reaches (#183) */ clearIncomingReaches?: (target: string, from: string | null, limb: string | null) => Any[] | null;
   /** a sim checkpoint once `every` entries follow the last one (authority checkpointSim; server policy SIM_CHECKPOINT_EVERY); none: only after launches */ simCheckpoint?: { every: number };
   /** the derived fold cache (server/statecache.ts): written every `every` entries; onRefold after a re-derive disagreed */ stateCache?: { every: number; onRefold?: () => void };
   /** read the whole log even when the fold cache would let the boot read only its tail (the fallback; the suites' control) */ eager?: boolean;
   /** a reader's open (info, a dry run): the torn tail is left for the writer to cut, purged leftovers are left in place */ readOnly?: boolean };
+
+/** If any entry in `dir` matches `name` ignoring letter case (exact match or case-only variant), return that entry's
+ *  spelling; else null. Prefers any case-variant (`e !== name`, sorted) over an exact match so callers checking
+ *  `conflict !== name` are 100% deterministic regardless of filesystem readdir order. */
+export function worldDirConflict(dir: string, name: string): string | null {
+  const folded = foldWorldName(name);
+  let entries: string[];
+  try { entries = fs.readdirSync(dir); } catch { return null; }
+  let variant: string | null = null, exact: string | null = null;
+  for (const e of entries) {
+    if (foldWorldName(e) !== folded) continue;
+    if (e !== name) { if (variant === null || e < variant) variant = e; }
+    else exact = e;
+  }
+  return variant ?? exact;
+}
+/** Does `dir` hold a world (current saved world, old-format log, pre-names log, or interrupted in-place swap)?
+ *  Shared by worldindex.ts and tools/world.ts so case-collision detection uses one predicate everywhere. */
+export function isWorldBearing(dir: string): boolean {
+  try { if (!fs.lstatSync(dir).isDirectory()) return false; } catch { return false; }
+  return isSwapUnfinished(dir) || isWorldDir(dir) || isPreNamesDir(dir) || fs.existsSync(path.join(dir, "log.jsonl"));
+}
 
 /** An in-place translation's in-progress marker, like git's index.lock (tools/world.ts translateInPlace). */
 export const SWAP_MARKER = "translation.lock";
@@ -96,7 +120,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   if (!cv.ok) console.warn(`[world:${name}] read-only: ${cv.why} (expected ${cv.expected}, held ${cv.held ?? "none"}); no key is minted`);
   const w: Any = worldOf({
     name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs,
-    scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor,
+    scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, clearIncomingReaches: opts.clearIncomingReaches,
     writeLine: (line: string) => appendDurable(logPath, line),
     presence: { bodies: {}, holds: {}, ...loadConsent(dir) }, savePresence: saveConsent(dir),
     custody: cv.ok ? custodyAt(custodyFile) : readOnlyCustody(custodyFile, cv.why), provenance: serverProvenance,

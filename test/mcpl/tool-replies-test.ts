@@ -9,10 +9,10 @@ let fails = 0; const ok = (c: boolean, what: string, d?: unknown) => { if (c) co
 const textOf = (r: any) => String(r?.content?.[0]?.text ?? "");
 const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } });
 
-// #38: an unresolved seat's notice names the exit that exists (detach), never a sit tool
+// #38: an unresolved seat's notice names the exit that exists (vacate), never a sit tool
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.mounts.set("me", { to: "gone" });
   const head = ag.look(0).split("\n")[0];
-  ok(/position unknown/.test(head) && /detach/.test(head) && /escape: true/.test(head) && !/\bsit\b/.test(head), "38 an unresolved seat's notice says detach (escape if held), not sit", head); }
+  ok(/position unknown/.test(head) && /vacate/.test(head) && /escape: true/.test(head) && !/\bsit\b/.test(head), "38 an unresolved seat's notice says vacate (escape if held), not sit", head); }
 
 // #62: look reads a disabled collider as walk-through; an enabled one still collides
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
@@ -402,5 +402,14 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const { bodyRangeWords } = await import("../../shared/protocol/physconst.js");
   ok(force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),
     "act's force text names the body range, the physics gate, punt's gates and that the cap is counted before them (bot #392 4)", force); }
+
+// every tool that takes a thing says how it reads the name (thingRef; R 10-17). A tool takes a thing when its schema has a
+// string argument namedThings reads (THING_KEYS) or `at`, unless that argument's description says it is a participant;
+// act's things are inside its `args` object, which the schema can't show
+{ const { TOOLS, THING_NAMES, THING_KEYS } = await import("../../mcpl/tools.ts");
+  const str = (p: any) => p?.type === "string" || (p?.anyOf ?? []).some((x: any) => x?.type === "string");
+  const takes = (t: any) => t.name === "act" || Object.entries<any>(t.inputSchema?.properties ?? {}).some(([k, p]) => [...THING_KEYS, "at"].includes(k) && str(p) && !/^a participant/.test(p.description ?? ""));
+  const takers = TOOLS.filter(takes).map((t) => t.name), mute = TOOLS.filter((t) => takes(t) && !t.description.includes(THING_NAMES)).map((t) => t.name);
+  ok(takers.length >= 11 && !mute.length, "every tool that takes a thing says how a thing is named (THING_NAMES)", { takers, mute }); }
 
 console.log(`tool-replies-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);

@@ -1,3 +1,4 @@
+// gate: lane=core
 // Governance is RESERVED (PROTOCOL §13; review #260, Mica item 8): handoff, quorum, reclaim and rewind are specified but the
 // reference server neither writes nor validates governance entries (`kind: "governance"`, the sequencer's). A log that holds one may have moved the writer role
 // somewhere this server can't check, so the server refuses to serve it, truthfully, instead of folding past it and writing on.

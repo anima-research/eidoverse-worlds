@@ -9,6 +9,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 GlobalRegistrator.register();
 
 const S = suite("tts");
@@ -437,9 +438,8 @@ console.log("\n— voicestore: remember, list, open and forget run on a stand-in
   (window as Record<string, unknown>).showOpenFilePicker = async () => [];
   check("canRemember is true once the page has IndexedDB and a file picker.", store.canRemember() === true);
   const handle = (name: string, state = "granted") => ({ name, queryPermission: async () => state, getFile: async () => new File(["x"], name) });
-  const realNow = Date.now;
-  let clock = 1_000; Date.now = () => clock;
-  try {
+  let clock = 1_000;
+  await withFakeClock({ date: () => clock }, async () => {
     const savedA = await store.rememberVoice("id-a", "amy", [handle("amy.onnx"), handle("amy.onnx.json")], { id: "id-a" });
     clock = 2_000;
     const savedB = await store.rememberVoice("id-b", "ben", [handle("ben.onnx"), handle("ben.onnx.json")]);
@@ -458,7 +458,7 @@ console.log("\n— voicestore: remember, list, open and forget run on a stand-in
     const forgot = await store.forgetVoice("id-a");
     const left = await store.listVoices();
     check("Forgetting a voice removes it and keeps the other one.", forgot === true && left.map((v: { id: string }) => v.id).join() === "id-b", JSON.stringify(left.map((v: { id: string }) => v.id)));
-  } finally { Date.now = realNow; }
+  });
   refuse = true;
   const warn = console.warn; console.warn = () => {};
   const refused = { remember: await store.rememberVoice("id-d", "dee", [handle("d.onnx")]), forget: await store.forgetVoice("id-b") };

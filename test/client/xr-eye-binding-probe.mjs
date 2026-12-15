@@ -1,3 +1,4 @@
+// gate: lane=browser
 // Do the headset's eyes render with THEIR OWN matrices after a pre-warm? (REAL three r186, WebGL backend.)
 //
 // r186 binds the stereo camera uniforms to ONE module-global array (Camera nodes: `_cameraProjectionMatrixArray.array =

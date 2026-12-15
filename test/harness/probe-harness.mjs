@@ -6,7 +6,7 @@
 //    identity checks skipped.
 // 3. Every probe's page() from launchBrowser reads two env knobs (not only boot-check's): BOOT_CHECK_VIEWPORT=390x844 (any
 //    WxH; default 1280x720) and BOOT_CHECK_TOUCH=1 (touch emulation, so body gets class 'touch').
-import { launchCdp } from './cdp-pw.mjs';
+import { connectBrowser } from './cdp-pw.mjs';
 import { suite } from '../gate/suite.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { GPU_LOST_WHY, lostVerdict, lostOptional } from './gpu-noise.ts';
@@ -17,13 +17,13 @@ import { fileURLToPath } from 'node:url';
 // vrMicChoice: the pre-VR mic step (client/lib/xr/vrmic.js) would stop every visor-clicking probe, so pages from the
 // returned page() and browser.newContext() start as a browser that answered "not now"; test/client/vrmic-probe.mjs
 // passes null to drive it
-/** One Chromium (SFU_TEST_CHROME, else chrome.ts findChrome). `mic: true` adds the fake-media flags (and mic permission). */
-export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null } = {}) {
+/** One fresh Chromium (SFU_TEST_CHROME, else findChrome). `mic: true` adds fake-media flags. */
+export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null, cspExpected = false } = {}) {
   // no GPU watchdog: a software-rendered sky bake is a 4–7 s frame here, and the watchdog's kill loses every page's
   // WebGL context (gpulost.js then reloads the page mid-probe, 11-03)
   const args = ['--disable-gpu-watchdog', ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required'] : []), ...extra];
-  const b = await launchCdp({ args, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
+  const b = await connectBrowser({ args, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
   // BOOT_CHECK_VIEWPORT=390x844 drives a probe at any viewport, over the probe's own `viewport` (default 1280x720, the authoring viewport)
   const vp = (process.env.BOOT_CHECK_VIEWPORT || '').match(/^(\d+)x(\d+)$/);
   const viewport = vp ? { width: +vp[1], height: +vp[2] } : asked;
@@ -36,7 +36,16 @@ export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: 
   const page = () => b.page({ viewport, touch: process.env.BOOT_CHECK_TOUCH === '1', permissions: mic ? ['microphone'] : [], initScripts: seeds });
   // a context the probe shapes itself (viewport, UA, touch) carries the same seeds, ahead of its own init scripts
   const newContext = async (o) => { const ctx = await b.newContext(o); for (const [fn, arg] of seeds) await ctx.addInitScript(fn, arg); return ctx; };
-  return { browser: { ...b, newContext }, page, close: () => b.close() };
+  let cspChecked = false;
+  const close = async () => {
+    await b.close();
+    if (!cspChecked && b.cspViolations.length && !cspExpected) {
+      cspChecked = true;
+      console.log(`  \x1b[31m✗\x1b[0m FAIL the page broke its Content-Security-Policy ${b.cspViolations.length}× (server/csp.ts): ${[...new Set(b.cspViolations)].slice(0, 4).join(' | ')}`);
+      process.exit(1);
+    }
+  };
+  return { browser: { ...b, newContext, close }, page, close };
 }
 
 export { ownedWorld, proveOwned } from './owned-world.mjs';
@@ -68,7 +77,7 @@ export function checker() {
     lostRows++; S.na(name, `${GPU_LOST_WHY}: ${String(extra ?? '').slice(0, 200)}`);
     console.log(lostOptional(process.argv[1] ?? 'probe', name, `${GPU_LOST_WHY}: ${String(extra ?? '').slice(0, 200)}`));
   };
-  return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), lost,
+  return { check: S.check, na: S.na, lost,
     done: (note = '') => S.done(`${lostRows ? ` (${lostRows} not checked: ${GPU_LOST_WHY})` : ''}${note}`) };
 }
 
@@ -113,6 +122,15 @@ export async function iwerInit(pg, { cloud = null } = {}) {
     window.__iwerDevice = d;
     try { delete window.IWER; } catch { window.IWER = undefined; }
   });
+}
+
+/** `pg.evaluate(fn, arg)` raced against a deadline, clearing the timer on settle so a pinned main thread fails loudly without dangling timers. */
+export function evalTimeout(pg, fn, arg, ms = 60_000) {
+  let to;
+  return Promise.race([
+    pg.evaluate(fn, arg),
+    new Promise((_, rej) => { to = setTimeout(() => rej(new Error(`page main thread pinned for ${ms / 1000} s`)), ms); }),
+  ]).finally(() => clearTimeout(to));
 }
 
 /** Wait until the page has run `n` more animation-frame callbacks: a wait on the document's frames, not on the clock. They
@@ -177,18 +195,25 @@ export async function noWebGL2(page, { ask = 'xr' } = {}) {
 }
 
 /** The one guard for a probe that needs WebGL 2 (`ask`: GL_ASKS). No context: on Windows every row is n/a (OPTIONAL) and the
- *  probe ends; elsewhere row H0 fails and the probe ends, so Linux and macOS never pass empty. Returns only when the probe
- *  may go on; `close` (awaited) releases what the probe started. Call it before starting anything else (a world server). */
-export async function xrGLOrNa(name, page, { check, na, done, say = console.log }, close = async () => {}, { ask = 'xr', platform = process.platform } = {}) {
+ *  probe ends (or returns `why` with `stop: false` so host-only rows like H1 still run); elsewhere row H0 fails. `close`
+ *  (awaited) releases what the probe started whenever WebGL 2 is absent or throws. Call it before starting a world server. */
+export async function xrGLOrNa(name, page, { check, na, done, say = console.log }, close = async () => {}, { ask = 'xr', platform = process.platform, stop = true, rows = null } = {}) {
   let why; try { why = await noWebGL2(page, { ask }); } catch (e) { await close(); throw e; }   // a throwing precondition still releases what the probe started
   const needs = GL_ASKS[ask].page;
   if (why && platform === 'win32') {
-    na(`${name} (every row: ${needs})`, `${why}: ${needs} needs it, so nothing here can run`);
-    say(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
-    await close(); return done(` (${why})`);
+    if (Array.isArray(rows)) {
+      for (const r of rows) na(`${r} (${needs})`, `${why}: ${needs} needs it, so nothing here can run`);
+      say(`OPTIONAL ${name}: ${rows.length} WebGL rows n/a: ${why}`);   // run.ts lists it under "optional, not run"
+    } else {
+      na(`${name} (every row: ${needs})`, `${why}: ${needs} needs it, so nothing here can run`);
+      say(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
+    }
+    await close();
+    return stop ? done(` (${why})`) : why;
   }
   check(`H0 precondition: this host gives a page the WebGL 2 context ${needs} asks for`, !why, why);
-  if (why) { await close(); return done(); }
+  if (why) { await close(); return stop ? done() : why; }
+  return null;
 }
 
 /** Click the real visor and wait until three presents. The page must be an XR boot (`&xr=1`): on a host with WebGPU the

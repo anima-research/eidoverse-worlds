@@ -35,7 +35,7 @@ export const world = { seat: null, inside: null };   // seat: { id, x, y, z, yaw
 export const bodyRoom = (x, y, z) => { const inside = !!world.inside?.(x, y, z); return { inside, room: !inside }; };
 export function findSeat() { return world.seat; }
 // arrivalhold.js: nothing is arriving here (its real module pulls in the whole models realizer)
-export const heightHeld = () => false; export function holdHeightUntilSolid() {}
+export const heightHeld = () => false; export const heldFloor = () => null; export function holdHeightUntilSolid() {} export function releaseHeightHold() {}
 
 // ---- chat.js / ui.js
 export const chat = { open() {}, isOpen: false };

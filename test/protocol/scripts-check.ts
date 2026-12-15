@@ -1,3 +1,4 @@
+// gate: timeout=240
 // test/protocol/scripts-check.ts — scripts (research 41; the lab's 46 B-cases, ported from its toy language to real
 // JavaScript in the QuickJS sandbox), through the real authority, plus `use` → script and a timer through a real server.
 //   bun test/protocol/scripts-check.ts                 every case (the server cases start a scratch sequencer)
@@ -17,7 +18,8 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, readLF } from "../gate/common.ts";
+import { ENGINE, scratch } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { idAliases } from "../harness/idalias.ts";
@@ -28,7 +30,7 @@ import { counted } from "../gate/counted.ts";
 const IDS = idAliases();   // the real-server rows: the suite's names ride as placeholders and minted ids
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { scratchState } from "../harness/harness.ts";
+import { scratchState, startServer } from "../harness/harness.ts";
 
 const argv = process.argv.slice(2);
 if (argv.includes("--control")) { console.log("FAIL --control was retired; use --mutants"); process.exit(1); }
@@ -150,31 +152,11 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a script on @world is the owner's to install", "authority/gate.js", "if (base === \"roles\") return \"grant\";\n  return \"owner\";", "if (base === \"roles\") return \"grant\";\n  return base === \"script\" ? \"thing\" : \"owner\";", ["WL2"]],
   ["CONTROL (no-op: must stay green)", "authority/scripts.js", "export const DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", "export const  DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", []],
 ];
-async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/scripts-check.ts"), "--tree", tree, "--no-server", ...(only ? ["--only", only.join(",")] : []), ...extra];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-function copyShared(tag: string) { const d = scratch(tag); fs.cpSync(path.join(ENGINE, "shared"), path.join(d, "shared"), { recursive: true }); return d; }
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0;
-  const only = opt("only")?.split(",") ?? null;
-  for (const [name, file, find, repl, cases] of MUTANTS) {
-    if (only && !cases.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cases.length)) continue;
-    ran++; const d = copyShared("mut");
-    const edits: [string, string, string][] = (Array.isArray(find) ? find : [[find, repl]]).map(([a, b, g]) => [path.join(d, "shared/protocol", g ?? file), a, b]);
-    const miss = edits.find(([f, a]) => readLF(f).split(a).length !== 2);
-    if (miss) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${path.relative(path.join(d, "shared/protocol"), miss[0])} (the gate moved?)`); continue; }
-    for (const [f, a, b] of edits) fs.writeFileSync(f, readLF(f).replace(a, () => b));
-    const r = await runSelf(d, cases.length ? cases : null);
-    const redIds = [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? r.code !== 0 && cases.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
-  }
-  console.log(`[scripts-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its cases red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+if (argv.includes("--mutants")) await runMutants("scripts-check", MUTANTS, {
+  base: "shared/protocol",
+  tree: () => mutantTree("mut", { copy: ["shared"] }),
+  run: selfRunner("test/protocol/scripts-check.ts", ["--no-server"]),
+});
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const D = await import(TREE + "shared/protocol/authority.js");
@@ -1566,13 +1548,11 @@ const serverCases: Case[] = [{ id: "S1", server: true, what: "the server: a worl
   const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, ...scratchState(path.join(root, "opt")), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "" };
   const f = Bun.spawnSync(["bun", "tools/world.ts", "found", "chimes", "--owner", "Ann"], { cwd: ENGINE, env });
   if (f.exitCode !== 0) return { found: f.stderr.toString() };
-  let port = 0; for (let p = 9300; p < 9500; p++) { if (p === 8968 || p === 8970) continue; try { const t = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); t.stop(true); port = p; break; } catch { /* taken */ } }
-  const logf = path.join(root, "srv.log");
-  const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: { ...env, PORT: String(port) }, stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
+  const srv = await startServer(env, root, { from: 9300, probe: "/worlds", ms: 115_000, cwd: ENGINE, tag: "srv" });
+  const { port } = srv;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   try {
-    const up = !!(await tryUntil("the server answers /worlds", async () => (await fetch(`http://127.0.0.1:${port}/worlds`, { signal: AbortSignal.timeout(1000) })).ok, { ms: 115_000, step: 150 }));
-    if (!up) return { up: false, err: fs.existsSync(logf + ".err") ? fs.readFileSync(logf + ".err", "utf8").slice(-600) : "" };
+    if (srv.dead) return { up: false, err: fs.existsSync(srv.errPath) ? fs.readFileSync(srv.errPath, "utf8").slice(-600) : "" };
     const client = async (name: string) => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs: any[] = []; const waiters = new Map(); let n = 0;
       ws.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); msgs.push(m); if (m.type === "reply") { const fn = waiters.get(m.id); if (fn) { waiters.delete(m.id); fn(m.reply); } } };
       await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -1605,12 +1585,12 @@ const serverCases: Case[] = [{ id: "S1", server: true, what: "the server: a worl
     const { L, st0, tickActs } = w;
     const dbg = await new Promise<any>((res) => { const on = (ev: any) => { const m = JSON.parse(String(ev.data)); if (m.type === "debug" && m.reqId === "d1") { ann.ws.removeEventListener("message", on); res(m); } };
       ann.ws.addEventListener("message", on); ann.send({ type: "debug", scripts: true, reqId: "d1" }); setTimeout(() => res(null), 3000); });
-    const srvLog = fs.readFileSync(logf, "utf8") + (fs.existsSync(logf + ".err") ? fs.readFileSync(logf + ".err", "utf8") : "");
+    const srvLog = fs.readFileSync(srv.logPath, "utf8") + (fs.existsSync(srv.errPath) ? fs.readFileSync(srv.errPath, "utf8") : "");
     ann.ws.close(); bob.ws.close();
     return { mk: mk.ok, inst: show(inst), clock: show(clock), ring: ring.script?.status, ringBusy, waited, rejoined, ringWhy: ring.script?.status === "ran" ? undefined : `${ring.script?.code}: ${ring.script?.why ?? show(ring)}`.slice(0, 160), rung: st0["t/bell"]?.rung, tickActs, beats: st0["t/beats"], hello: st0["t/hello"] === bob.you,
       sawScript: bob.msgs.some((m) => m.type === "log" && m.entries.some((e: any) => e.actor === `script:${B1}` && e.body?.on === "tick")),
       roster: dbg?.events?.map((e: any) => `${String(e.id).replace(B1, "bell1")}:${e.status}`), v1Host: /\[behaviors\]|behavior tick/.test(srvLog), malformed: F.fold(L).diagnostics.filter(([, c]: any) => String(c).startsWith("malformed")).length };
-  } finally { proc.kill(); }
+  } finally { await srv.close(); }
 }, good: (o) => o.mk && o.inst === "ok" && o.clock === "ok" && o.ring === "ran" && o.rung === 1 && o.tickActs >= 1 && o.beats >= 1 && o.hello && o.sawScript
   && o.roster?.includes("bell1/bell:active") && o.roster?.includes("bell1/clock:active") && !o.v1Host && o.malformed === 0 }];
 
@@ -1619,11 +1599,10 @@ serverCases.push({ id: "S3", server: true, what: "the server: `debug {script}` k
     const W4 = path.join(root, "srv3"); fs.mkdirSync(W4, { recursive: true });
     const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, ...scratchState(path.join(root, "opt")), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "" };
     const f = Bun.spawnSync(["bun", "tools/world.ts", "found", "chimes", "--owner", "Ann"], { cwd: ENGINE, env }); if (f.exitCode !== 0) return { found: f.stderr.toString() };
-    let port = 0; for (let p = 9700; p < 9900; p++) { try { const t = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); t.stop(true); port = p; break; } catch { /* taken */ } }
-    const logf = path.join(root, "srv3.log");
-    const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: { ...env, PORT: String(port) }, stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
+    const srv = await startServer(env, root, { from: 9700, probe: "/worlds", ms: 115_000, cwd: ENGINE, tag: "srv3" });
+    const { port } = srv;
     try {
-      if (!(await tryUntil("the server answers /worlds", async () => (await fetch(`http://127.0.0.1:${port}/worlds`, { signal: AbortSignal.timeout(1000) })).ok, { ms: 115_000, step: 150 }))) return { up: false };
+      if (srv.dead) return { up: false };
       const client = async (name: string) => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs: any[] = []; const waiters = new Map(); let n = 0;
         ws.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); msgs.push(m); const k = m.type === "reply" ? m.id : m.type === "debug" ? m.reqId : null; const fn = waiters.get(k); if (fn) { waiters.delete(k); fn(m.type === "reply" ? m.reply : m); } };
         await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -1640,7 +1619,7 @@ serverCases.push({ id: "S3", server: true, what: "the server: `debug {script}` k
       const bob = await client("Bob"); const b = await bob.debug(`${E}/echo`), a = await ann.debug(`${E}/echo`);
       ann.ws.close(); bob.ws.close();
       return { inst: show(inst), said: said.ok, bob: JSON.stringify(b.events ?? null), ann: JSON.stringify(a.events ?? null) };
-    } finally { proc.kill(); }
+    } finally { await srv.close(); }
   }, good: (o) => o.inst === "ok" && o.said && o.ann.includes("early secret") && o.bob !== "null" && /say: nothing/.test(o.bob) && !o.bob.includes("early secret") });
 
 serverCases.push({ id: "S2", server: true, what: "the server: while a hostile script (indexOf on crafted text) runs in one world, another world's requests keep answering within the deadline; each hostile run is stopped and shows as a failure (time) against its script",
@@ -1649,13 +1628,11 @@ serverCases.push({ id: "S2", server: true, what: "the server: while a hostile sc
     const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, ...scratchState(path.join(root, "opt")), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "",
       ...(opt("sandbox") ? { EIDO_SANDBOX: opt("sandbox") } : {}) };
     for (const wn of ["alpha", "beta"]) { const f = Bun.spawnSync(["bun", "tools/world.ts", "found", wn, "--owner", "Ann"], { cwd: ENGINE, env }); if (f.exitCode !== 0) return { found: f.stderr.toString() }; }
-    let port = 0; for (let p = 9500; p < 9700; p++) { try { const t = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); t.stop(true); port = p; break; } catch { /* taken */ } }
-    const logf = path.join(root, "srv2.log");
-    const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: { ...env, PORT: String(port) }, stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
+    const srv = await startServer(env, root, { from: 9500, probe: "/worlds", ms: 115_000, cwd: ENGINE, tag: "srv2" });
+    const { port } = srv;
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     try {
-      const up = !!(await tryUntil("the server answers /worlds", async () => (await fetch(`http://127.0.0.1:${port}/worlds`, { signal: AbortSignal.timeout(1000) })).ok, { ms: 115_000, step: 150 }));
-      if (!up) return { up: false };
+      if (srv.dead) return { up: false };
       const client = async (world: string, name: string) => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs: any[] = []; const waiters = new Map(); let n = 0;
         ws.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); msgs.push(m); if (m.type === "reply") { const fn = waiters.get(m.id); if (fn) { waiters.delete(m.id); fn(m.reply); } } };
         await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -1680,7 +1657,7 @@ serverCases.push({ id: "S2", server: true, what: "the server: while a hostile sc
       const sv = await ann.req("scripts", { id: "box" });
       ann.ws.close(); bea.ws.close();
       return { inst: show(inst), rounds, status: sv.scripts?.[0]?.status, last: sv.scripts?.[0]?.last?.at(-1)?.code };
-    } finally { proc.kill(); }
+    } finally { await srv.close(); }
   }, good: (o) => o.inst === "ok" && o.rounds.filter((r: any) => r.code !== "unavailable").length === 3 && o.rounds.every((r: any) => (r.code === "unavailable" || (r.status === "failed" && r.code === "time")) && r.ms < 800 && r.maxOther < 800) && o.last === "time" });
 
 // ---------------- run ----------------

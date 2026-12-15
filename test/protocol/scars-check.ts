@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/scars-check.ts — the engine-scars and consent-gaps fix pass (two reviews of
 // 2026-10-17; R 10-17 02:45 "I like all of these rulings"). Every row was red first.
 //   bun test/protocol/scars-check.ts                 every row
@@ -20,7 +21,8 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, readLF } from "../gate/common.ts";
+import { ENGINE, scratch } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -54,30 +56,11 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a reserved request is just unknown", "protocol/authority.js", "if (!h && Object.hasOwn(RESERVED_VERBS, verb)) refuse(\"reserved\"", "if (false) refuse(\"reserved\"", ["X4"]],
   ["CONTROL (no-op: must stay green)", "protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/scars-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-// server/ too: L7 scans it for a consent write around bodyconsent.js
-function copyShared(tag: string) { const d = scratch(tag); fs.cpSync(path.join(ENGINE, "shared"), path.join(d, "shared"), { recursive: true });
-  fs.cpSync(path.join(ENGINE, "server"), path.join(d, "server"), { recursive: true, filter: (s) => !s.includes(`${path.sep}node_modules`) });
-  fs.cpSync(path.join(ENGINE, "spec"), path.join(d, "spec"), { recursive: true }); fs.cpSync(path.join(ENGINE, "docs"), path.join(d, "docs"), { recursive: true }); return d; }
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0;
-  for (const [name, file, find, repl, cases] of MUTANTS) {
-    ran++; const d = copyShared("scarmut"); const f = path.join(d, "shared", file); const src = readLF(f);
-    if (src.split(find).length !== 2) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the fix moved?)`); continue; }
-    fs.writeFileSync(f, src.replace(find, repl));
-    const r = await runSelf(d, cases.length ? cases : null);
-    const redIds = [...r.out.matchAll(/^\s*FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? r.code !== 0 && cases.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
-  }
-  console.log(`[scars-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its rows red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+if (argv.includes("--mutants")) await runMutants("scars-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("scarmut", { copy: ["shared", "server", "spec", "docs"] }),
+  run: selfRunner("test/protocol/scars-check.ts"),
+});
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const D = await import(TREE + "shared/protocol/authority.js");
@@ -174,8 +157,8 @@ const cases: Case[] = [
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [0.5, 0, 0] }); s.call("bob", "consent", { move: false });
       const n0 = s.entries().length; const g = s.call("vic", "grab", { id: "body:bob" }); const d = s.call("vic", "body", { to: "bob", kind: "drag" });
       const mine = s.call("bob", "consent", {}).attempts ?? [], theirs = s.call("vic", "consent", {}).attempts ?? [];
-      return { g: show(g), same: JSON.stringify(g.refused) === JSON.stringify(d.refused), why: mine.map((a: any) => a.why ?? null), theirs: theirs.length, wrote: s.entries().length - n0 }; },
-    good: (o) => /^refused consent/.test(o.g) && o.same && o.why.length === 2 && o.why.every((w: any) => typeof w === "string" && w.length > 0) && o.theirs === 0 && o.wrote === 0 },
+      return { g: show(g), same: JSON.stringify(g.refused) === JSON.stringify(d.refused), why: mine.map((a: any) => a.why ?? null), n: mine[0]?.n, theirs: theirs.length, wrote: s.entries().length - n0 }; },
+    good: (o) => /^refused consent/.test(o.g) && o.same && o.why.length === 1 && o.n === 2 && o.why.every((w: any) => typeof w === "string" && w.length > 0) && o.theirs === 0 && o.wrote === 0 },
   // ---------------- K: look ----------------
   { id: "K1", what: "look: vic sees his own consent gates, and nobody else's (bob's closed gates stay bob's)", run(s) { cast(s);
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [1, 0, 0] }); s.call("bob", "consent", { move: false, touch: false }); s.call("vic", "consent", { touch: true });

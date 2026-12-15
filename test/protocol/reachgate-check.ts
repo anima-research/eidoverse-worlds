@@ -5,7 +5,7 @@
 //   usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/reachgate-check.ts
 //   RG1  a stranger's hand on chest_front (both gates off): stripped from the relayed packet, the rest of the pose still
 //        relays, and the reacher is told why (once per cooldown, not per frame)
-//   RG2  a stranger's hand on a shoulder (touch gate off): stripped, told it is theirs to open
+//   RG2  a stranger's hand on a shoulder (touch gate off): stripped, told the general rule (refusalFix)
 //   RG4  a person on the allow list: relayed, every point (an allow is every class); on the block list: it leaves at once
 //   RG5  self-touch: relayed, whatever the point
 //   RG6  a bare world point inside a stranger's torso: stripped; one in open air: relayed
@@ -13,6 +13,8 @@
 //   RG8  a hand toward someone who isn't here: stripped (it would land on whoever arrives under the name)
 //   RG9  the target opens touch: the reach verb's touch relays; closing it ends it again
 //   RG10 the target is never told about a stripped reach as a touch, and nothing is appended to the log
+//   RT1–RT3 a refused act says nothing to its target (R 12-13): a coalesced record they read, blocked people apart
+//        (RT4, the asker never sent the target's notice, retired with the notice; RL1 holds the asker's uniform words)
 // The asks (RG11–RG13, RG15–RG17 but RG16c, RL3) went with the ask (R 10-28; branch archive/consent-ask keeps them).
 // Retired, numbers not reused: RG3 (the friends tier is gone), AG3/AG4 (an allow is every class, so no one-limb split).
 // @ts-nocheck
@@ -22,7 +24,7 @@ import { scratch } from "../gate/common.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { scratchState } from "../harness/harness.ts";
+import { scratchState, startServer } from "../harness/harness.ts";
 const root = scratch("reachgate");
 process.env.WORLDS_DIR = path.join(root, "w"); process.env.OPT_DIR = path.join(root, "opt"); process.env.SKIP_OPT_SWEEP = "1";
 process.env.JOIN_TOKEN ??= "test-door";
@@ -30,7 +32,8 @@ fs.mkdirSync(process.env.WORLDS_DIR, { recursive: true });
 const { foundWorld } = await import("../../server/worldlog.ts");
 const { World } = await import("../../server/world.ts");
 const { MESSAGES } = await import("../../server/messages.ts");
-const { REACH_NOTE_MS, refusalWords } = await import("../../shared/protocol/consent.js");
+const { REACH_NOTE_MS, refusalWords, refusalFix, setConsent } = await import("../../shared/protocol/consent.js");
+const relayNo = (to, cls) => `${refusalWords(to, cls)}. ${refusalFix(cls)}`;
 const { ok, done } = suite("reachgate-check", { cap: 500 });
 
 const OWNER = foundWorld(path.join(process.env.WORLDS_DIR, "touch"), "touch", "olive").owner;
@@ -74,7 +77,7 @@ const head0 = w.log.seq;
   const out = reachTo(sly, { who: "Vic", point: "shoulder_l" });
   const r = refusals(sly, k);
   ok(out && !out.reach, "RG2 a stranger's hand on Vic's shoulder (Vic: touch off, move on) is stripped", out);
-  ok(r.length === 1 && r[0].class === "touch" && r[0].fix === "leave it be: it is theirs to open" && !/ask/.test(JSON.stringify(r[0])), "RG2 …and Sly is told it is Vic's to open (nothing asks)", r); }
+  ok(r.length === 1 && r[0].class === "touch" && /^Touch is opt-in here\. .*`consent \{touch: true\}`/.test(r[0].fix) && !/gate|Vic/.test(r[0].fix) && !/ask/.test(JSON.stringify(r[0])), "RG2 …and Sly is told the general rule (nothing asks)", r); }
 
 // RG4
 { const r = req(vic, "consent", { allow: sly.actorId });
@@ -96,21 +99,29 @@ const head0 = w.log.seq;
   ok(out4 && !out4.reach, "RG4b a block beats Vic's touch gate on: Sly's hand is still stripped", out4);
   req(vic, "consent", { touch: false }); req(vic, "consent", { unlist: sly.actorId }); }
 
-// RT (parity with main, where the target was told "X tried to knock you over"): a refused act on my body is
-// said to ME once per asker per C.TRIED_NOTE_MS, in the body inbox, naming who and which gate; never more often
-{ const told = (c, k) => c.got.slice(k).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages).filter((m) => m.type === "body-refused");
-  const rav = person("Rav", "rv", [0, 0, 20]), ike = person("Ike", "ik", [0.6, 0, 20]);
-  req(rav, "consent", { move: false, touch: false }); const k = rav.got.length, ki = ike.got.length;
-  MESSAGES["puppet"]({ c: ike, ws: ike.ws, now: Date.now(), expel: () => {} }, { type: "puppet", target: "Rav", ragdoll: true });
-  const t1 = told(rav, k);
-  ok(t1.length === 1 && t1[0].from === ike.actorId && t1[0].gate === "move" && t1[0].class === "shove", "RT1 Ike's refused knock-over is said to Rav, once: who, and that it was her move gate", rav.got.slice(k));
-  for (let i = 0; i < 4; i++) MESSAGES["puppet"]({ c: ike, ws: ike.ws, now: Date.now(), expel: () => {} }, { type: "puppet", target: "Rav", ragdoll: true });
-  reachTo(ike, { who: "Rav", point: "shoulder_l" }); req(ike, "body", { to: rav.actorId, kind: "pose" });
-  ok(told(rav, k).length === 1, "RT2 …and not again from Ike within the cooldown, whatever he tries (more shoves, a hand, the body verb): it can't be spammed", told(rav, k));
-  const k2 = rav.got.length; reachTo(tom, { who: "Rav", point: "shoulder_l" });
-  const t3 = told(rav, k2);
-  ok(t3.length === 1 && t3[0].from === tom.actorId && t3[0].gate === "touch", "RT3 another asker (Tom's refused hand) is said once of its own, as touch", rav.got.slice(k2));
-  ok(told(ike, ki).length === 0 && !JSON.stringify(ike.got.slice(ki)).includes("body-refused"), "RT4 the asker is never sent the target's notice: none of Ike's tries above told him anything of Rav's", ike.got.slice(ki)); }
+// RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
+// the tries when I choose (bare consent), one row per asker and kind, and those of people I block apart
+{ const rav = person("Rav", "rv", [0, 0, 20]), ike = person("Ike", "ik", [0.6, 0, 20]);
+  req(rav, "consent", { move: false, touch: false }); const k = rav.got.length;
+  const shove = () => MESSAGES["puppet"]({ c: ike, ws: ike.ws, now: Date.now(), expel: () => {} }, { type: "puppet", target: "Rav", ragdoll: true });
+  for (let i = 0; i < 5; i++) shove();
+  reachTo(ike, { who: "Rav", point: "shoulder_l" }); for (let i = 0; i < 3; i++) req(ike, "body", { to: rav.actorId, kind: "pose" });
+  reachTo(tom, { who: "Rav", point: "shoulder_l" });
+  ok(!rav.got.slice(k).some((m) => m.type === "body-inbox"), "RT1 Rav is sent nothing for any of it: shoves, a hand, the body verb, from two people", rav.got.slice(k));
+  const read = req(rav, "consent", {}), mine = (read?.attempts ?? []).filter((t) => t.from === ike.actorId);
+  const n = Object.fromEntries(mine.map((t) => [t.cls, t.n]));
+  ok(mine.length === 3 && n.pose === 3 && n.shove === 1 && n.touch === 1 && (read?.attempts ?? []).some((t) => t.from === tom.actorId), "RT2 …her own read shows one row per asker and kind, counted (repeats coalesce; the relay records one per REACH_NOTE_MS)", read?.attempts);
+  req(rav, "consent", { block: ike.actorId }); req(ike, "body", { to: rav.actorId, kind: "pose" });
+  const ikes = (l) => (l ?? []).filter((t) => t.from === ike.actorId).map((t) => `${t.cls}${t.n}`).sort().join(), read2 = req(rav, "consent", {});
+  req(rav, "consent", { unlist: ike.actorId }); const read3 = req(rav, "consent", {});
+  ok(ikes(read2?.blocked) === "pose4,shove1,touch1" && ikes(read2?.attempts) === "" && ikes(read3?.attempts) === "pose4,shove1,touch1" && ikes(read3?.blocked) === "",
+    "RT3 once she blocks Ike, all his tries (earlier ones too, one row per kind) read in a list of their own; unlisted, back again", { read2, read3 });
+  for (let i = 0; i < 40; i++) w.log.noteRefused(`u-cap${i}`, rav.actorId, "shove");
+  const kept = w.log.live.presence.tried?.[rav.actorId] ?? [];
+  ok(kept.length === 32 && kept[31].from === "u-cap39" && !kept.some((t) => t.from === ike.actorId), "RT2 …at most 32 rows per body: forty more askers push the oldest out", kept.map((t) => t.from));
+  for (let i = 0; i < 40; i++) { setConsent(w.log.live.presence, rav.actorId, { block: `u-shut${i}` }); w.log.noteRefused(`u-shut${i}`, rav.actorId, "shove"); }
+  const after = (w.log.live.presence.tried?.[rav.actorId] ?? []).map((t) => t.from);
+  ok(after.length === 32 && after.every((f) => f.startsWith("u-cap")), "RT2 …and forty askers she blocks push out none of the open rows", after); }
 
 // RG5
 { const out = reachTo(sly, { who: "Sly", point: "chest_front" });
@@ -212,24 +223,25 @@ live.now = wall;
 // ---- consent refusals don't say WHY to the asker (10-13 consent research; coordinator 10-15) ----
 const lu = person("Lu", "l", [0, 0, -10]), mo = person("Mo", "m", [0.6, 0, -10]);
 const ned = person("Ned", "n", [-0.6, 0, -10]), kit = person("Kit", "k", [0.3, 0, -9.5]);
-const said = () => { const v = rf(req(lu, "reach", { who: mo.actorId, point: "chest_front" })); const g = w.log.reachAdmits(lu.actorId, mo.actorId, "intimate", { point: "chest_front" });
+const said = () => { const v = rf(req(lu, "reach", { who: mo.actorId, point: "chest_front" }));   // whole objects: a field added for one cause is a leak
+  live.presence.reachNotes = {}; const k0 = lu.got.length; const g = w.log.reachAdmits(lu.actorId, mo.actorId, "intimate", { point: "chest_front" }), inbox = refusals(lu, k0).map(({ n, ...m }) => m);   // n: Lu's own inbox counter
   const k = lu.got.length; MESSAGES["puppet"]({ c: lu, ws: lu.ws, now: Date.now(), expel: () => {} }, { type: "puppet", target: "Mo", pose: { head: [0, 0, 0, 1] } });
-  const puppet = lu.got.slice(k).find((m) => m.type === "error")?.error;   // the relay's own puppet path (server/messages.ts bodyRefusal), not the authority's body verb
-  return { verb: v?.reason, verbFix: v?.fix, relay: g.reason, relayFix: g.fix, pose: rf(req(lu, "body", { to: mo.actorId, kind: "pose" }))?.reason, puppet }; };
+  const puppet = lu.got.slice(k).find((m) => m.type === "error");   // the relay's own puppet path (server/messages.ts bodyRefusal), not the authority's body verb
+  return { verb: v, relay: g, inbox, pose: rf(req(lu, "body", { to: mo.actorId, kind: "pose" })), puppet }; };
 let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a block
-{ req(mo, "consent", { touch: false }); tierNobody = said();
+{ req(mo, "consent", { touch: false }); tierNobody = said(); const r1 = rf(req(mo, "consent", {}));
   req(mo, "consent", { touch: true });
   req(mo, "consent", { block: lu.actorId });
   perPerson = said();
-  const same = (k) => tierNobody[k] === perPerson[k] && typeof perPerson[k] === "string";
-  ok(same("verb") && same("verbFix"), "RL1 the reach verb's refusal is byte-identical for a closed touch gate and a block", { tierNobody, perPerson });
-  ok(same("relay") && same("relayFix"), "RL1 …so is what the relay tells a stripped reacher", { tierNobody, perPerson });
+  const same = (k) => JSON.stringify(tierNobody[k]) === JSON.stringify(perPerson[k]) && perPerson[k] != null;
+  ok(same("verb") && perPerson.verb.code === "consent", "RL1 the reach verb's refusal is byte-identical for a closed touch gate and a block", { tierNobody, perPerson });
+  ok(same("relay") && same("inbox") && perPerson.inbox.length === 1, "RL1 …so is what the relay tells a stripped reacher (its answer and its inbox message)", { tierNobody, perPerson });
   ok(same("pose"), "RL1 …and the body verb's (pose)", { tierNobody, perPerson });
-  ok(same("puppet") && perPerson.puppet === refusalWords("Mo", "pose"), "RL1 …and the relay's puppet path (posing someone: server/messages.ts bodyRefusal) says the one uniform sentence", { tierNobody, perPerson, want: refusalWords("Mo", "pose") });
+  ok(same("puppet") && perPerson.puppet.error === relayNo("Mo", "pose"), "RL1 …and the relay's puppet path (posing someone: server/messages.ts bodyRefusal) says the one uniform sentence", { tierNobody, perPerson, want: relayNo("Mo", "pose") });
   ok(![tierNobody, perPerson].some((s) => /gate|never allows|block|from Lu|u-l|from you|their consent|is off/.test(JSON.stringify(s))), "RL1 …neither mentions a gate or a block", perPerson);
-  const att = rf(req(mo, "consent", {}))?.attempts ?? [];
-  ok(att.some((a) => /never allows/.test(a.why ?? "")) && att.some((a) => /touch gate is off/.test(a.why ?? "")),
-    "RL2 Mo's own attempt ring still records the real cause of each", att.map((a) => a.why)); }
+  const r2 = rf(req(mo, "consent", {})), why = (r) => [...(r?.attempts ?? []), ...(r?.blocked ?? [])].filter((a) => a.from === lu.actorId).map((a) => a.why);
+  ok(why(r1).length && why(r1).every((x) => /touch gate is off/.test(x)) && why(r2).length && why(r2).every((x) => /never allows/.test(x)),
+    "RL2 Mo's own record of tries still keeps the real cause (the latest, per row)", { r1: why(r1), r2: why(r2) }); }
 
 // RG26 (review of #260): pulling a nail (unpin) and a drag's stream are held to the target's displace consent (her move
 // gate) like the grab is; the agent runtime applies an unpin on the word that the server checked it
@@ -337,7 +349,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     fresh(); gates(true); const on = { nail: nail(nia, una), hand: hand(nia, una), verb: verb(nia, una) };
     fresh(); gates(false); const off = { nail: nail(nia, una), hand: hand(nia, una), verb: verb(nia, una) };
     ok(on.nail.got === 1 && !on.nail.err && on.hand.relayed && on.verb.ok, "RR9 within range, with her gates open, the nail, the hand and the body verb all go through", on);
-    ok(off.nail.got === 0 && off.nail.err === refusalWords("Una", "displace") && !off.hand.relayed && off.hand.notes.length === 1 && !/get closer|away/.test(off.hand.notes[0])
+    ok(off.nail.got === 0 && off.nail.err === relayNo("Una", "displace") && !off.hand.relayed && off.hand.notes.length === 1 && !/get closer|away/.test(off.hand.notes[0])
       && off.verb.code === "consent", "RR9 …with them shut, all three get the consent words, so the shut arm of RR6–RR8 was really shut", off); }
   // RR10–RR11: a drag starts in range, follows past it, and ends past the break distance (range × BODY_BREAK), told to both
   { const nia = people.Nia, at = (c, x) => { pose(c, { p: [x, 0, 40], yaw: 0 }); return c.lastPose?.p?.[0] === x; };   // Una stands at x 40
@@ -406,9 +418,63 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     // (g) …but only pins and end: anything else the owner sends acts on the dragger's body, and its gate decides
     { const t = Date.now(); const shut = niaMove(false); const g = grabbed(una, t); const r = send(una, nia, { unpin: { joint: "hand_l" } }, t + 50);
       bye(t + 50); niaMove(true);
-      ok(shut && g && r.tgt.length === 0 && r.err === refusalWords("Nia", "displace"), "RR14 with the dragger's move gate shut, the owner's unpin (an act on the dragger's body) is refused with the consent words", { shut, g, r }); }
+      ok(shut && g && r.tgt.length === 0 && r.err === relayNo("Nia", "displace"), "RR14 with the dragger's move gate shut, the owner's unpin (an act on the dragger's body) is refused with the consent words", { shut, g, r }); }
     at(nia, 43); }
   w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: {} }); }
+
+// ---- RC (#183): target-side clear of incoming reaches without altering standing consent ----
+{
+  // Vic allows both Sly and Tom; Sly aims both hands at Vic, Tom aims rightHand at Vic
+  ok(req(vic, "consent", { touch: false })?.ok && req(vic, "consent", { allow: sly.actorId })?.ok && req(vic, "consent", { allow: tom.actorId })?.ok, "(RC setup) Vic allows Sly and Tom");
+  const both = pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  const tomOut = reachTo(tom, { who: "Vic", point: "head_top" });
+  ok(both?.reach?.rightHand && both?.reach?.leftHand && tomOut?.reach?.rightHand, "(RC setup) Sly (both hands) and Tom (rightHand) reach Vic", { both: both?.reach, tom: tomOut?.reach });
+  const seq0 = w.log.seq, ks = sly.got.length, kt = tom.got.length;
+  // RC1: one-limb clear (case-insensitive name match) removes only rightHand, preserves leftHand and standing consent, sends private reach-revoked, logs nothing
+  const c1 = req(vic, "consent", { clear: "sly", limb: "rightHand" });
+  const revSly = sly.got.slice(ks).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages).filter((m) => m.type === "reach-revoked");
+  ok(c1?.ok && c1.state === "released" && c1.cleared?.length === 1 && c1.cleared[0].limb === "rightHand" && c1.cleared[0].from === sly.actorId
+    && !sly.lastPose?.reach?.rightHand && !!sly.lastPose?.reach?.leftHand && c1.table?.allow?.includes(sly.actorId)
+    && revSly.length === 1 && revSly[0].by === vic.actorId && revSly[0].limb === "rightHand" && w.log.seq === seq0,
+    "RC1 target-side one-limb clear strips rightHand, keeps leftHand and standing allow, notifies reacher privately, logs nothing", { c1, last: sly.lastPose?.reach, revSly, seqDiff: w.log.seq - seq0 });
+  // RC2: stale frames from Sly on the same leg stay stripped silently until Sly sends a frame without rightHand (even after quiet regateReaches or target reload)
+  w.regateReaches();
+  const ks2 = sly.got.length;
+  const stale = pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  ok(!stale?.reach?.rightHand && !!stale?.reach?.leftHand && refusals(sly, ks2).length === 0,
+    "RC2 stale frames carrying the cleared limb stay stripped silently with no reattachment or consent refusal noise", { stale: stale?.reach });
+  // RC2b (review F1): target leaves and rejoins (reload) while reacher keeps streaming the cleared limb -> barrier holds and stays stripped
+  w.clients.delete(vic);
+  pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  w.clients.add(vic);
+  const afterReload = pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  ok(!afterReload?.reach?.rightHand && !!afterReload?.reach?.leftHand,
+    "RC2b target leaves and rejoins while reacher keeps streaming the cleared limb -> still stripped", afterReload?.reach);
+  // Once Sly drops rightHand from the raw bag, the barrier lifts and a subsequent deliberate reach works under standing consent
+  pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  const fresh = pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  ok(!!fresh?.reach?.rightHand, "RC2 …once Sly drops the cleared limb, the barrier lifts and a fresh reach relays under standing consent", fresh?.reach);
+  // RC3: clear all incoming reaches across multiple actors + idempotence
+  const cAll = req(vic, "consent", { clear: true });
+  const revTom = tom.got.slice(kt).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages).filter((m) => m.type === "reach-revoked");
+  ok(cAll?.ok && cAll.state === "released" && cAll.cleared?.length === 3 && !sly.lastPose?.reach && !tom.lastPose?.reach && revTom.length === 1,
+    "RC3 consent {clear: true} clears all incoming limbs across multiple actors immediately", { cAll, sly: sly.lastPose?.reach, tom: tom.lastPose?.reach, revTom });
+  const ks3 = sly.got.length;
+  const cIdem = req(vic, "consent", { clear: true });
+  ok(cIdem?.ok && cIdem.state === "released" && cIdem.cleared?.length === 0 && sly.got.length === ks3,
+    "RC3 …and repeating clear is idempotent with empty receipt and no duplicate notices", { cIdem, extra: sly.got.length - ks3 });
+  // RC4: reconnect on a new leg generation lifts any stale barrier from the old leg
+  sly.gen = ++GEN;
+  const reconnected = reachTo(sly, { who: "Vic", point: "shoulder_l" });
+  ok(!!reconnected?.reach?.rightHand, "RC4 reconnecting on a new leg generation allows a fresh consented reach", reconnected?.reach);
+  req(vic, "consent", { clear: true });
+  pose(sly, { p: [0.6, 0, 0], yaw: 0 }); pose(tom, { p: [-0.6, 0, 0], yaw: 0 });
+  // shape refusals
+  const badLimb = req(vic, "consent", { limb: "rightHand" });
+  const badClear = req(vic, "consent", { clear: 123 });
+  ok(badLimb?.ok === false && badLimb.refused?.code === "shape" && badClear?.ok === false && badClear.refused?.code === "shape",
+    "RC shape refusals: limb without clear and non-boolean/string clear are refused", { badLimb, badClear });
+}
 
 let skipped = null; const SKIP = Symbol("skip");
 // ---- AG: an agent's reach through a real server (a real mcpl/agent.ts WorldAgent): the reply says what the world showed ----
@@ -417,19 +483,15 @@ let skipped = null; const SKIP = Symbol("skip");
 //   AG2  once the person puts the agent on her allow list (touch gate still off), a hand on their shoulder relays and the reply doesn't claim a refusal
 { const { ENGINE } = await import("../gate/common.ts");
   const W = path.join(root, "ag"), OPT = path.join(root, "agopt"); fs.mkdirSync(W, { recursive: true }); fs.mkdirSync(OPT, { recursive: true });
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
   const r0 = Bun.spawnSync(["bun", "tools/world.ts", "found", "yard", "--owner", "Ann"], { cwd: ENGINE, env: env() });
   ok(r0.exitCode === 0, "(AG setup) found yard", r0.stderr.toString().slice(-300));
-  let port = 9740; for (; port < 9840; port++) { try { const sv = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }); sv.stop(true); break; } catch {} }
-  const logf = path.join(root, "srv.log");
-  const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: env({ PORT: String(port) }), stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
-  process.on("exit", () => { try { proc.kill(); } catch {} });
+  const srv = await startServer(env(), root, { from: 9740, cwd: ENGINE });
+  const { port } = srv;
   let ag = null, vs = null;
   try {
-    const up = !!(await tryUntil("the server answers /version", async () => (await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(800) })).ok, { ms: 76_000, step: 150 }));
-    ok(up, "(AG setup) the server is up");
+    ok(!srv.dead, "(AG setup) the server is up");
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = [];
     ws.onmessage = (ev) => msgs.push(JSON.parse(String(ev.data)));
     await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -475,7 +537,15 @@ let skipped = null; const SKIP = Symbol("skip");
     const r2 = await call("reach", { who: "Vic", point: "shoulder_l" }); await tryUntil("Vic receives the agent's hand on her shoulder", () => seenReach(k, "shoulder_l"), { ms: 3000 });
     ok(seenReach(k, "shoulder_l"), "AG2 allowed by name, the agent's hand on Vic's shoulder relays", msgs.slice(k).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-2));
     ok(!/not shown/.test(T(r2)) && ag.reaches.has("rightHand"), "AG2 …and the reply claims no refusal", T(r2));
+    // AG3 (#183): Vic clears Hep's incoming rightHand without removing Hep from Vic's allow list; Hep drops its local reach and stops streaming it
+    const clr = await vreq("consent", { clear: "Hep", limb: "rightHand" });
+    const dropped = await tryUntil("agent drops cleared reach locally", () => !ag.reaches.has("rightHand"), { ms: 3000, step: 25 });
+    const kAfter = msgs.length;
+    await tryUntil("a frame after target clear shows no reach", () => msgs.slice(kAfter).some((m) => m.type === "frame" && m.poses?.Hep && !m.poses.Hep.reach), { ms: 4000, step: 25 });
+    ok(clr?.ok && clr.state === "released" && clr.cleared?.length === 1 && clr.table?.allow?.includes(hep) && !!dropped && !seenReach(kAfter, "shoulder_l"),
+      "AG3 target-side consent {clear} strips the reach on the wire, drops the agent's local descriptor, and keeps standing allow intact",
+      { clr, reaches: [...ag.reaches.keys()], frames: msgs.slice(kAfter).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-2) });
   } catch (e) { if (e !== SKIP) ok(false, "AG threw", String(e?.stack ?? e).slice(0, 600)); else console.log(`  SKIP AG1-AG2: the agent can't load here (${skipped}); NODE_PATH=<node_modules with it> runs them`); }
-  try { ag?.close(); } catch {} try { vs?.close(); } catch {} try { proc.kill(); } catch {} }
+  try { ag?.close(); } catch {} try { vs?.close(); } catch {} await srv.close(); }
 
 done(`${skipped ? ", AG skipped (agent can't load)" : ""}`);

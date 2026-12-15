@@ -10,7 +10,7 @@ import { bodyFrame, fromBody } from "../shared/joints.js";
 import { colliderFor } from "../shared/bodyscale.js";
 import { NAV_NUDGE, type NavProbe } from "../shared/navgrid.js";
 import { findFreeSpot, colliderProbes } from "../shared/unstuck.js";
-import { gltfFor } from "./rigbones.ts";
+import { gltfFor, ModelRefusal } from "./rigbones.ts";
 
 const HEADLESS_CORE = fileURLToPath(new URL("./headless-core.mjs", import.meta.url));
 const CLIENT_CORE = fileURLToPath(new URL("../client/lib/core.js", import.meta.url));
@@ -315,6 +315,10 @@ async function skeletonFor(httpBase: string, avatarPath: string): Promise<Record
   let g;
   try { g = await gltfFor(httpBase, avatarPath); }
   catch (e) {
+    if (e instanceof ModelRefusal) {
+      console.error(`[physics] ${key} can't be read for skeleton (${e.message}); falling back to slump`);
+      return null;
+    }
     console.error(`[physics] failed to read ${key} for skeleton (will retry next fall):`, (e as Error).message);
     return null;
   }
@@ -516,13 +520,16 @@ export class HeadlessBody {
     return this._bv;
   }
 
-  private stepIn(dt: number): { pose: Record<string, number[]>; p: number[]; hipsY: number; done: boolean } | null {
+  private stepIn(dt: number): { pose: Record<string, number[]>; p: number[]; hipsY: number; done: boolean; settled: boolean; supported: boolean } | null {
     if (!this.rd) return null;
     this.rd.step(dt);
     const pose = this.rd.done ? this.rd.finalPose : this.rd.pose;
     if (!pose) return null;
     const r = this.av.root.position;
-    const out = { pose, p: [r.x, r.y, r.z], hipsY: Number(this.rd.p?.hips?.y), done: !!this.rd.done };
+    const out = {
+      pose, p: [r.x, r.y, r.z], hipsY: Number(this.rd.p?.hips?.y),
+      done: !!this.rd.done, settled: !!this.rd.settled, supported: !!this.rd.supported,
+    };
     if (this.rd.done && process.env.BODY_DEBUG) {
       let lo = Infinity, who = "";
       for (const [j, v] of Object.entries(this.rd.p ?? {})) {

@@ -5,10 +5,12 @@
 // plate, its own body does not cut it, bubbles on top) are gated nowhere now: typing-pill-test holds the sprites' depth
 // settings only, no pixels. plateanchor-test holds where a plate hangs, namereveal-test the hold-to-reveal input.
 import { plugin } from "bun";
-import { stubResolve } from "../harness/stub.ts";
+import { stubModule } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
-const STUB = `${import.meta.dir}/../stubs/platecard-stub.mjs`;
-plugin({ name: "platecard-stub", setup(b) { stubResolve(b, /^(\.\.?\/)+(xr\/domquad|base)\.js$/, () => ({ path: STUB })); } });
+plugin({ name: "platecard-stub", setup(b) {
+  stubModule(b, /^(\.\.?\/)+base\.js$/, "const h=new Map(); export const bus={on(t,f){(h.get(t)??h.set(t,[]).get(t)).push(f);},emit(t,p){for(const f of h.get(t)??[])f(p);}}, CONFIG={name:'tester',world:'w',token:'',params:new URLSearchParams()}, tee=()=>{}, report=()=>{};");
+  stubModule(b, /^(\.\.?\/)+xr\/domquad\.js$/, "export const prepareQuadMaterial = () => {};");
+} });
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 GlobalRegistrator.register({ width: 1280, height: 720 });
 const THREE = await import("three");
@@ -31,6 +33,10 @@ remotes.set("nearmute", mk("nearmute", 0, -4, { mic: false, hear: false }));
 remotes.set("nearhear", mk("nearhear", 2.5, -4, { mic: true, hear: true, presence: "busy" }));
 const said: string[] = [];
 let vrNow = false;
+// the game's Escape fallback (controller.js) is a window listener registered at import, before any init: it acts only if
+// the press arrives undeclined (#481). Stand-in: what a window listener registered first sees.
+let seenAtWindow: boolean | null = null;
+window.addEventListener("keydown", (e) => { if (e.key === "Escape") seenAtWindow = e.defaultPrevented; });
 PC.initPlates({ camera, canvas, scene, remotes, myPos: () => new THREE.Vector3(0, 0, 0), presenting: () => vrNow, mentionPerson: (n: string) => said.push(n), colorFor: () => "#abc", personMenu: () => {} });
 const card = document.getElementById("platecard")!;
 Object.defineProperty(card, "offsetWidth", { get: () => 180 }); Object.defineProperty(card, "offsetHeight", { get: () => 120 });
@@ -66,8 +72,9 @@ remotes.get("nearhear").avatar.label.userData.occluded = false; PC.updatePlates(
 check("a hearing, busy peer's card: mic on, headphones on, busy", st().for === "nearhear" && /mic on/.test(card.textContent!) && /headphones on/.test(card.textContent!) && /busy/.test(card.textContent!), card.textContent);
 check("…headphones on wears a different glyph from headphones off", glyph("hear").length > 0 && glyph("hear") !== offGlyph, [glyph("hear").slice(0, 80), offGlyph.slice(0, 80)]);
 check("Esc is claimed while the card is open", W.escapeIsClaimed() === "platecard", W.escapeIsClaimed());
-const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }); window.dispatchEvent(ev);
+const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }); document.body.dispatchEvent(ev);   // a real key lands on the page
 check("Esc closes it (and takes the key)", !st().open && ev.defaultPrevented, st());
+check("…before the game's window-level fallback sees it, so closing the card is not also a cancel (#481)", seenAtWindow === true, seenAtWindow);
 check("…and Esc is not claimed once it is closed", W.escapeIsClaimed() !== "platecard", W.escapeIsClaimed());
 PC.updatePlates(4000); PC.updatePlates(4400);
 check("…it does not reopen while the pointer still rests there (dismissed)", !st().open, st());

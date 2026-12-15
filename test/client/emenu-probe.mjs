@@ -1,3 +1,4 @@
+// gate: lane=browser
 // emenu-probe — the ∃ menu as a File-style waterfall (owner, 10-01), in the REAL client against an owned scratch world
 // (probe-harness), with a real mouse and real timing. Clouds forced OFF before boot (a cloudy sky bakes on the CPU in
 // headless Chromium and has frozen the host). dock-test runs the menu's logic as the real module in happy-dom; this
@@ -41,8 +42,7 @@ if (shotDir) mkdirSync(shotDir, { recursive: true });
 
 // the page joins emenu (joining never founds it) as its owner, so it builds: the wrench pin is live
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' }, worlds: ['emenu'], owner: 'emenudesk' });
-// Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
-const { browser, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser, close } = await launchBrowser();
 
 const settle = async (pg) => {
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 120000 });

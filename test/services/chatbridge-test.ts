@@ -8,7 +8,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ROOT, foundWorlds, freePort, saysIn, scratchState } from "../harness/harness.ts";
+import { ROOT, foundWorlds, saysIn, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -16,15 +16,14 @@ import { helloOf } from "../../shared/protocol/hello.js";
 const BRIDGE = process.env.CHATBRIDGE ?? "services/chatbridge/index.ts";   // another build, for a red-first control
 const W = mkdtempSync(join(tmpdir(), "ew-chatbridge-"));
 foundWorlds(W, ["commons"]);
-const PORT = freePort(9720);
-const srv = Bun.spawn([process.execPath, "server/server.ts"], { cwd: ROOT,
-  env: { ...process.env, ...scratchState(), PORT: String(PORT), WORLDS_DIR: W, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" }, stdout: "ignore", stderr: "ignore" });
+const srv = await startServer(
+  { ...process.env, ...scratchState(), WORLDS_DIR: W, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" },
+  W, { from: 9720, probe: "/worlds", ms: 20_000, cwd: ROOT },
+);
+const PORT = srv.port;
 let bridge: Bun.Subprocess<"pipe", "pipe", "pipe"> | null = null;
-const cleanup = () => { try { bridge?.kill(); } catch {} try { srv.kill(); } catch {} rmSync(W, { recursive: true, force: true }); };
-// up = the door answers; with JOIN_TOKEN /worlds is 401 (public reads gated 10-14)
-if (!await tryUntil("the scratch server answers", async () => (await fetch(`http://127.0.0.1:${PORT}/worlds`)).status < 500, { ms: 20_000 })) {
-  console.error("scratch server never came up"); cleanup(); process.exit(2);
-}
+const cleanup = () => { try { bridge?.kill(); } catch {} try { srv.proc.kill(); } catch {} rmSync(W, { recursive: true, force: true }); };
+if (srv.dead) { console.error("scratch server never came up"); cleanup(); process.exit(2); }
 
 const join_ = (id: string) => new Promise<{ ws: WebSocket; msgs: any[] }>((res, rej) => {
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`); const msgs: any[] = [];
@@ -72,7 +71,7 @@ await tryUntil("the whole burst lands", () => landed().length >= N, { ms: 40_000
 check(`a burst of ${N} Discord lines all enter the world, in order`, JSON.stringify(landed()) === JSON.stringify(burst), `${landed().length} landed: ${landed().slice(-3).join(" | ")}`);
 check("…none dropped: no refusal but the rate one, which is retried in place", !/refused/.test(out), out.split("\n").filter((l) => /refused/.test(l)).slice(0, 3).join(" | "));
 check("…paced under the limit: the world never had to ask the bridge to slow down (the rate retry path is not exercised here)", !/slow down/.test(out), out.split("\n").filter((l) => /slow down/.test(l)).slice(0, 2).join(" | "));
-srv.kill(); await srv.exited;
+await srv.close();
 await tryUntil("the bridge sees the world go", () => /world socket closed/.test(out), { ms: 8000 });
 const drops0 = (out.match(/world backlog — dropped/g) ?? []).length;
 for (let i = 0; i < 60; i++) bridge.stdin.write(`Off: offline line ${i}\n`); bridge.stdin.flush();

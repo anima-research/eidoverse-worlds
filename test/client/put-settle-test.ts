@@ -20,6 +20,7 @@ import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { suite } from "../gate/suite.ts";
+import { until } from "../gate/wait.ts";
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 const STUB = here('../stubs/put-settle-stub.mjs');
 plugin({
@@ -31,6 +32,8 @@ plugin({
   },
 });
 const MUTANT = process.argv.includes('--mutant');
+const store = new Map<string, string>();
+(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, String(v)); } };
 
 const SU = suite("put-settle");
 const check = (name: string, ok: unknown, detail?: unknown) => SU.check(name, ok, detail);
@@ -267,6 +270,104 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
   bus.emit('holds', { 'held-at-cut': { by: 'someone' } });
   bus.emit('cut-adopted');   // a fresh cut forgets every hold too (the authority resends them after it)
   check('I load a new copy of the world while someone holds a crate. After that, the crate blocks me.', !S.suspended.has('held-at-cut'), J(S.colliderLog.filter((e: any) => e[0] === 'held-at-cut')));
+}
+
+// ---- physics-off (folded from physics-off-test.ts): per-client "object physics off" switch (ew-phys)
+{
+  const pCrate = new THREE.Group(); new THREE.Scene().add(pCrate); S.entities.set('p-crate', pCrate);
+  S.replica.st.entities['p-crate'] = { c: { physics: { kind: 'dynamic' } } };
+  let clones = 0;
+  S.replica.sim = { sim: { bodies: { 'p-crate': {} } }, launched: { 'p-crate': 1 }, foreign: false };
+  S.replica.simVersion = 1;
+  S.replica.simClone = () => { clones++; return { bodies: { 'p-crate': { p: [5, 1, 5], resting: false } }, epoch: { ts: 0, tickMs: 66 }, tick: 1e9, terrain: {} }; };
+  const reverted: string[] = [];
+  const offRev = bus.on('pose-revert', ({ id }: any) => { reverted.push(id); if (id === 'p-crate') pCrate.position.set(0, 0, 0); });
+  S.sent.length = 0;
+  const pFrame = () => { for (const fn of S.hostHooks) fn(5000); };
+
+  check('on by default (nothing stored)', tp.physicsEnabled() === true);
+  pFrame();
+  check('on: the flight is drawn where the engine has it, its collider sat out', pCrate.position.x === 5 && pCrate.position.y === 1 && S.suspended.has('p-crate'), JSON.stringify([pCrate.position.toArray(), [...S.suspended]]));
+  tp.setPhysicsEnabled(false);
+  check('switched off mid-flight: drawn back at its committed pose, collider back', reverted.includes('p-crate') && pCrate.position.x === 0 && !S.suspended.has('p-crate'), JSON.stringify([reverted, pCrate.position.toArray(), [...S.suspended]]));
+  check('…and the choice is kept on this device (ew-phys)', store.get('ew-phys') === '0');
+  const c0 = clones; S.replica.simVersion = 2; pFrame(); pFrame();
+  check('off: no copy of the sim is folded or drawn; the thing stays at its committed pose', clones === c0 && pCrate.position.x === 0 && !S.suspended.has('p-crate'), JSON.stringify({ clones: clones - c0, at: pCrate.position.toArray() }));
+  const thingSends = S.sent.filter(([v]: any) => v !== 'move');
+  check('…and nothing was sent (harmless to everyone else)', thingSends.length === 0, JSON.stringify(thingSends));
+  tp.setPhysicsEnabled(true); pFrame();
+  check('on again: the flight is drawn again', pCrate.position.x === 5 && clones > c0 && store.get('ew-phys') === '1', JSON.stringify([pCrate.position.toArray(), clones - c0]));
+  offRev();
+  S.replica.sim = null; S.entities.delete('p-crate'); delete S.replica.st.entities['p-crate'];
+}
+
+// ---- track-teleport (folded from track-teleport-test.ts): forced track re-arrival throttle & noTeleport shove guard; moveTracked, the ask /unstuck and /respawn make
+{
+  const prevNow = (globalThis.performance as any).now;
+  let tt = 0;
+  (globalThis.performance as any).now = () => tt;
+  try {
+    S.sent.length = 0;
+    bus.emit('cut-adopted');
+    me.root.position.set(0, 0, 0);
+    let arrivedYet = false;
+    S.setReply((verb: string, a: any) => (verb !== 'move' || a.teleport || !arrivedYet ? { ok: true } : { ok: false, refused: { code: 'too-fast' } }));
+    const teleports = () => S.sent.filter(([v, a]: any) => v === 'move' && a.teleport).length;
+    tt = 10_000; arrivedYet = false;
+    check('the first track arrives (one move, no teleport)', (await tp.physicsApi.track()) === true && tp.physicsApi.body().arrived && teleports() === 0, JSON.stringify(tp.physicsApi.body()));
+    arrivedYet = true;
+    me.root.position.set(1, 0, 0);
+    tt = 10_100; await tp.physicsApi.track();
+    check('a forced track whose step is refused too-fast re-arrives by teleport', tp.physicsApi.body().lastMove?.teleport === true && teleports() === 1, JSON.stringify(tp.physicsApi.body().lastMove));
+    me.root.position.set(2, 0, 0);
+    tt = 10_600; const n0 = S.sent.length; await tp.physicsApi.track();
+    const steps = S.sent.slice(n0);
+    check('0.5 s later a forced track sends its step, which the authority refuses too-fast (the setup)', steps[0]?.[0] === 'move' && !steps[0][1].teleport && arrivedYet, JSON.stringify(steps));
+    check('…and does NOT teleport again inside 3 s', teleports() === 1, `${teleports()} teleports`);
+    me.root.position.set(3, 0, 0);
+    tt = 13_200; await tp.physicsApi.track();
+    check('past 3 s since the last, a forced track teleports again', teleports() === 2, `${teleports()} teleports`);
+
+    bus.emit('cut-adopted'); tt = 20_000; await tp.physicsApi.track({ noTeleport: true });
+    check('a noTeleport track that has to arrive sends its move, refused, and does NOT teleport', tp.physicsApi.body().lastMove?.arrive === true && teleports() === 2, `${teleports()} teleports; ${JSON.stringify(tp.physicsApi.body().lastMove)}`);
+
+    S.setReply((verb: string, a: any) => (verb === 'punt' ? { ok: false, refused: { code: 'not-here' } }
+      : verb !== 'move' || a.teleport ? { ok: true } : { ok: false, refused: { code: 'too-fast' } }));
+    tt = 40_000; const nP = S.sent.length;
+    await tp.physicsApi.request('punt', { id: 'ball', v: [1, 0, 0], contact: true }, { noTeleport: true });
+    check('a shove\'s punt refused not-here re-arrives without teleporting', teleports() === 2 && S.sent.slice(nP).some(([v, a]: any) => v === 'move' && !a.teleport),
+      `${teleports()} teleports; ${JSON.stringify(S.sent.slice(nP))}`);
+
+    const src = (await import('node:fs')).readFileSync(new URL('../../client/lib/thingphysics.js', import.meta.url), 'utf8');
+    const body = src.slice(src.indexOf('async function shove('), src.indexOf('\n}\n', src.indexOf('async function shove('))).replace(/^\s*\/\/.*$/gm, '');
+    check('shove sends its punt with noTeleport, so the not-here re-arrive cannot teleport', /sendRequest\(\s*'punt'\s*,\s*\{[^}]*\}\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*,?\s*\)/.test(body), body.slice(0, 200));
+    check('…and its first track, before the punt, is noTeleport too (bot #391 37)', /\btrack\(\s*true\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*\)/.test(body), body.slice(0, 200));
+
+    // moveTracked (/unstuck and /respawn): one ask, and the tracker makes no move of its own for it
+    S.setReply(() => ({ ok: true })); bus.emit('cut-adopted');
+    me.root.position.set(5, 0, 5); tt = 60_000; await tp.physicsApi.track();
+    me.root.position.set(0, 0, 0); const n = S.sent.length;
+    const r = await tp.moveTracked([0, 0, 0], { teleport: true }); tt = 61_000; await frame();
+    const moves = S.sent.slice(n).filter(([v]: any) => v === 'move');
+    check('P11 a /respawn the world agrees to is one teleport: the tracker takes the new place as its own and sends no move after it', r?.ok && moves.length === 1 && moves[0][1].teleport === true, JSON.stringify(moves));
+
+    const answers: ((v: any) => void)[] = [];
+    S.setReply((verb: string) => (verb === 'move' ? new Promise((res) => { answers.push(res); }) : { ok: true }));
+    const n2 = S.sent.length; const asked = tp.moveTracked([1, 0, 0]);
+    me.root.position.set(2.5, 0, 0); tt = 62_000; await frame();
+    await until('the move is asked', () => answers.length || null, { ms: 2000 }); for (const a of answers) a({ ok: true }); await asked; await frame();
+    const moves2 = S.sent.slice(n2).filter(([v]: any) => v === 'move');
+    check('P12 while /unstuck\'s move waits for its answer, the tracker sends no move though the body has moved on', moves2.length === 1, JSON.stringify(moves2));
+
+    const late = { ok: false, refused: { code: 'timeout', reason: "the authority didn't answer 'move' in 15 s", mayHaveLanded: true } };
+    for (const [row, seen, ok] of [['P13 a timed-out move that look has landed counts as done', [3, 0, 0], true], ['P13b one that look has elsewhere didn\'t land, and says so', [1, 0, 0], false]] as [string, number[], boolean][]) {
+      S.setReply((verb: string) => (verb === 'move' ? late : verb === 'look' ? { ok: true, bodies: [{ id: 'me', at: seen }] } : { ok: true }));
+      const r3 = await tp.moveTracked([3, 0, 0]);
+      check(row, ok ? r3?.ok === true && r3.late === true : r3?.ok === false && r3.refused?.didntLand === true && r3.refused?.mayHaveLanded === false && r3.refused?.at?.[0] === 1, JSON.stringify(r3));
+    }
+  } finally {
+    (globalThis.performance as any).now = prevNow;
+  }
 }
 
 SU.done();

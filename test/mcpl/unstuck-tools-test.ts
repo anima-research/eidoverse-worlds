@@ -73,8 +73,8 @@ const noSlab = () => C.removeCollider("slab");
 { slab(8, 2, 4.4); const { ag, sent } = agentAt([1, 2, 1]); ag.setOccupant({ to: "bench.seat" });
   const r = await handleTool(ctxOf(ag), "unstuck", {});
   const r2 = await handleTool(ctxOf(ag), "respawn", {});
-  ok(r.isError === true && r2.isError === true && sent.length === 0 && /Detach first/.test(textOf(r)) && /Detach first/.test(textOf(r2)),
-    "A6 seated: neither tool moves the body; both say detach first", { sent, a: textOf(r), b: textOf(r2) });
+  ok(r.isError === true && r2.isError === true && sent.length === 0 && /Vacate first/.test(textOf(r)) && /Vacate first/.test(textOf(r2)),
+    "A6 seated: neither tool moves the body; both say vacate first", { sent, a: textOf(r), b: textOf(r2) });
   noSlab(); }
 
 { const { ag, sent } = agentAt([20, 0, 20], (v, a) => ({ ok: true, at: a.to }));

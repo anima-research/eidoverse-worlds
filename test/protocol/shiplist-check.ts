@@ -21,7 +21,8 @@
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { recordComponents } from "../../shared/protocol/view.js";
 import { suite } from "../gate/suite.ts";
 
@@ -36,7 +37,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a named openable toggles open", "shared/protocol/authority/sockets.js", "field: h.field ?? (comp === \"openable\" ? \"open\" : undefined)", "field: h.field ?? (h.component === undefined ? \"open\" : undefined)", ["R3b"]],
   // R3 sees a default of door only once door itself is taken again (its refusal names openable too)
   ["toggle's default is openable", "shared/protocol/authority/sockets.js", [["const comp = h.component ?? \"openable\"; return", "const comp = h.component ?? \"door\"; return"], ["if (name === \"door\") refuse(", "if (false) refuse(", "shared/protocol/schema-check.js"]], "", ["O3", "R3"]],
-  ["Add Component plans what it offers (every plan an error: R1 would check nothing)", "shared/editschema.js", "  const own = addOwnOps(ent, id, name, np.ops.length ? undefined : value);", "  const own = { ops: [], errors: [\"mutant\"] };", ["R1"]],
+  ["Add Component plans what it offers (every plan an error: R1 would check nothing)", "shared/editschema.js", "  const own = addOwnOps(ent, id, name, np.ops.length ? undefined : value, live);", "  const own = { ops: [], errors: [\"mutant\"] };", ["R1"]],
   ["openable: angle or slide", "shared/protocol/authority/checks.js", "if (v.angle !== undefined && v.slide !== undefined) refuse(", "if (false) refuse(", ["O2"]],
   // the write check and the catalogue's slide range both bound a slide
   ["openable: slide bounds", "shared/protocol/authority/checks.js", [["if (v.slide !== undefined && !nums(v.slide, 3, 10)) refuse(", "if (false) refuse("], [", slide: { min: -10, max: 10 } },", " },", "shared/protocol/componentspec.js"]], "", ["O2"]],
@@ -71,37 +72,10 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a person's refusal names things", "shared/protocol/refusal.js", "const n = nameOf(id); if (!n) return m;", "const n = null; if (!n) return m;", ["P1", "P2"]],
   ["CONTROL (no-op: must stay green)", "shared/protocol/refusal.js", "export function refusalText(what, reply) {", "export function  refusalText(what, reply) {", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/shiplist-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-const SUBS = ["shared", "server", "tools", "test", "defs", "client/lib"];
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of SUBS) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));
-  for (const f of ["package.json", "tsconfig.json", "bunfig.toml", "AGENTS.md"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
-if (argv.includes("--mutants")) {
-  let bad = 0;
-  const only = opt("only")?.split(",") ?? null;
-  for (const [name, file, find, repl, cases] of MUTANTS) {
-    if (only && !cases.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cases.length)) continue;
-    const d = mutantTree("smut");
-    const edits: [string, string, string][] = (Array.isArray(find) ? find : [[find, repl]]).map(([a, b, g]) => [g ?? file, a, b]);
-    const miss = edits.find(([g, a]) => readLF(path.join(d, g)).split(a).length !== 2);
-    if (miss) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${miss[0]} (the gate moved?)`); continue; }
-    for (const [g, a, b] of edits) { const f = path.join(d, g); fs.writeFileSync(f, readLF(f).replace(a, () => b)); }
-    const r = await runSelf(d, cases.length ? cases : null);
-    const red = [...r.out.matchAll(/^\s*FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? r.code !== 0 && cases.every((c) => red.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${[...new Set(red)].join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
-  }
-  console.log(`\nshiplist mutants: ${MUTANTS.length - bad}/${MUTANTS.length} as they should be`);
-  process.exit(bad ? 1 : 0);
-}
+if (argv.includes("--mutants")) await runMutants("shiplist-check", MUTANTS, {
+  tree: () => mutantTree("smut", { copy: ["shared", "server", "tools", "test", "defs", "client/lib", "package.json", "tsconfig.json", "bunfig.toml", "AGENTS.md"] }),
+  run: selfRunner("test/protocol/shiplist-check.ts"),
+});
 
 // ---------------- the cases ----------------
 const T = opt("tree") ?? ENGINE;

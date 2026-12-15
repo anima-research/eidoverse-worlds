@@ -4,7 +4,7 @@
 // key, so while desktop and XR shared the default map every switch rebuilt every object (the first exit recompiled
 // every material: bench/xr-switch-compile-measure.mjs). Routing stereo cameras to their own map ('xr', 'xr:backSide')
 // lets both variants live side by side; compileAsync resolves through the same get(), so a stereo warm lands where
-// the headset reads. Test: test/client/xrpass-test.mjs.
+// the headset reads. Test: test/client/xr-unit-test.mjs.
 const isStereo = (camera) => camera?.isArrayCamera === true && camera.cameras.length > 0;
 
 export function separateXRPass(renderer) {

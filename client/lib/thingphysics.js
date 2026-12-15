@@ -6,6 +6,7 @@ import { remotes, serverNow } from './player/remotes.js';
 import { colliders, suspendCollider } from './colliders.js';
 import { pushHostHook } from './render/autohooks.js';
 import { colliderFor } from '../../shared/bodyscale.js';
+import { commandIs, keyLabel } from '../../shared/input.js';
 import { TRACK } from '../../shared/mover.js';
 const CHUNK = TRACK.cap - 0.5;
 import { replica, net, sendRequest as rawSend, identities } from './net.js';
@@ -500,9 +501,10 @@ export async function grab(name) {
   return r;
 }
 /** Set down what you hold: at `spot` [x, z] when given, else just in front of your feet (the authority finds the height). */
-export async function put(name, spot = null) {
+export async function put(name, spot = null, into = null) {
   const id = name || myHolds()[0]; if (!id) return say('you aren\'t holding anything');
   await track(true);
+  if (into?.to) { const r = await sendRequest('put', { id, to: into.to, ...(into.socket ? { socket: into.socket } : {}) }); return r?.ok ? r : refused('put', r, id); }
   if (Array.isArray(spot)) { const r = await sendRequest('put', { id, at: [r3(spot[0]), r3(spot[1])] }); return r?.ok ? r : refused('put', r, id); }
   const f = feet(), yaw = hooks?.myState?.()?.yaw, obj = entities.get(id), sz = obj ? sizeOf(id, obj) : null;
   const out = Math.min(1.2, Math.sqrt(Math.max(0, (REACH - 0.1) ** 2 - HAND_Y ** 2)), colliderFor(hooks?.me?.()?.userScale).r + (Array.isArray(sz) ? Math.max(sz[0], sz[2]) / 2 : 0.15) + 0.12);
@@ -731,15 +733,15 @@ async function vrLetGo(side, id) {
 }
 
 const KEYS = [
-  { code: 'KeyT', key: 'T', id: 'body:take', title: 'pick up / put down', keywords: ['grab', 'carry', 'hold', 'take', 'put'], icon: 'hand',
+  { id: 'body:take', title: 'pick up / put down', keywords: ['grab', 'carry', 'hold', 'take', 'put'], icon: 'hand',
     run: () => (myHolds().length ? put() : grab()) },
-  { code: 'KeyQ', key: 'Q', id: 'body:throw', title: 'throw what you hold / punt what\'s beside you', keywords: ['throw', 'kick', 'punt', 'toss'],
+  { id: 'body:throw', title: 'throw what you hold / punt what\'s beside you', keywords: ['throw', 'kick', 'punt', 'toss'],
     run: () => (myHolds().length ? throwHeld(hooks?.aim?.() ?? undefined) : punt()) },
 ];
-for (const { code, ...a } of KEYS) registerAction({ ...a, group: 'body' });
+for (const a of KEYS) registerAction({ ...a, key: keyLabel(a.id), group: 'body' });
 bus.on('key', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || hooks?.editing?.() || hooks?.photo?.()) return;
-  KEYS.find((k) => k.code === e.code)?.run();
+  KEYS.find((k) => commandIs(e, k.id))?.run();
 });
 
 /** The hint bar's line about my hands (localbody.js updateSeatHint): what I hold and how to let go, else what's in reach
@@ -748,9 +750,9 @@ bus.on('key', (e) => {
 export function handsHint() {
   if (!replica.active || hooks?.editing?.() || xrActive()) return null;
   const held = myHolds()[0];
-  if (held) return html`holding <b>${nameOf(held) ?? held}</b> — click a spot to set it down there · <kbd>T</kbd> at your feet · <kbd>Q</kbd> throws at the cursor · right-click for more`;
+  if (held) return html`holding <b>${nameOf(held) ?? held}</b> — click a spot to set it down there · <kbd>${keyLabel('body:take')}</kbd> at your feet · <kbd>${keyLabel('body:throw')}</kbd> throws at the cursor · right-click for more`;
   const near = nearest(inHand, grabbableIds(), prioOf);
-  return near ? html`click or <kbd>T</kbd> to pick up <b>${nameOf(near) ?? near}</b>` : null;
+  return near ? html`click or <kbd>${keyLabel('body:take')}</kbd> to pick up <b>${nameOf(near) ?? near}</b>` : null;
 }
 
 const letGoAt = (pos) => { const f = feet(); if (!pos || !f) return pos; const h = new THREE.Vector3(f[0], f[1] + HAND_Y, f[2]);

@@ -10,7 +10,7 @@
 //       (`cascade`), and who set up a handler skips it, live and read back from disk; only a recorded follow-up is
 //       restored as one by undo (holes L2); the fold takes `cascade` only well formed
 //   M   the occupant exemption is the seat's assembly as it was when the occupant sat (a handler added since unseats them)
-//   E   a station's leaveBy "script" keeps the occupant's escape (sockbody, the agent's detach {escape})
+//   E   a station's leaveBy "script" keeps the occupant's escape (sockbody, the agent's vacate {escape})
 //   A   the auditor re-runs an arrival with a stand-in; on a mismatch with the log, with a second: a part both agree on is flagged
 //   U   an agent hears `vacated` (its seat cleared, standing where the authority let it go); only for the seat it is on
 //   T   leaving a seat restarts the authority's track of the body at the seat (no too-fast after being carried), for a
@@ -21,6 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch, linkInto, readLF } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -47,34 +48,10 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["an unlogged grab records who", "shared/protocol/authority/scriptrun.js", "const anon = ANON_EVENTS.has(ev.on) || (GRIP_EVENTS.has(ev.on) && ev.seq === undefined);", "const anon = ANON_EVENTS.has(ev.on);", ["L3"]],
   ["CONTROL (no-op: must stay green)", "shared/protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/r9-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-// a mutant tree: shared/ copied, mcpl/ copied without its node_modules (linked back to the real one)
-function copyTree(tag: string) { const d = scratch(tag);
-  fs.cpSync(path.join(ENGINE, "shared"), path.join(d, "shared"), { recursive: true });
-  fs.cpSync(path.join(ENGINE, "mcpl"), path.join(d, "mcpl"), { recursive: true, filter: (src) => !src.includes(`${path.sep}node_modules`) });
-  try { linkInto(path.join(ENGINE, "mcpl", "node_modules"), path.join(d, "mcpl", "node_modules")); } catch { /* no node_modules: the import says so */ }
-  // everything else the copied files import from the checkout (server/, client/, node_modules…) is the checkout's own
-  for (const k of fs.readdirSync(ENGINE)) if (!["shared", "mcpl", ".git"].includes(k) && !fs.existsSync(path.join(d, k))) try { linkInto(path.join(ENGINE, k), path.join(d, k)); } catch { /* best effort */ }
-  return d; }
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0;
-  for (const [name, file, find, repl, cases] of MUTANTS) {
-    ran++; const d = copyTree("r9mut"); const f = path.join(d, file); const src = readLF(f);
-    if (src.split(find).length !== 2) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the fix moved?)`); continue; }
-    fs.writeFileSync(f, src.replace(find, repl));
-    const r = await runSelf(d, cases.length ? cases : null);
-    const redIds = [...r.out.matchAll(/^\s*FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? r.code !== 0 && cases.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
-  }
-  console.log(`[r9-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its rows red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+if (argv.includes("--mutants")) await runMutants("r9-check", MUTANTS, {
+  tree: () => mutantTree("r9mut", { copy: ["shared", "mcpl"], linkRest: true }),
+  run: selfRunner("test/protocol/r9-check.ts"),
+});
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const D = await import(TREE + "shared/protocol/authority.js");
@@ -211,11 +188,11 @@ const cases: Case[] = [
       return { move: SK.mayLeave(b, "move"), jump: SK.mayLeave(b, "jump"), menu: SK.mayLeave(b, "menu"), escape: SK.mayLeave(b, "escape"), script: SK.mayLeave(b, "script"),
         any: SK.mayLeave(SK.bodyOf({ action: "sit" }), "escape"), hold: SK.ESCAPE_HOLD_S, words: SK.describeBody?.("a", b) ?? "" }; },
     good: (o) => !o.move && !o.jump && !o.menu && o.escape && o.script && o.any && o.hold > 0 && o.hold <= 2 && /hold X/.test(o.words) },
-  { id: "E2", what: "an agent on a script seat: detach is refused and names the escape; detach {escape: true} gets it up", async run() {
+  { id: "E2", what: "an agent on a script seat: vacate is refused and names the escape; vacate {escape: true} gets it up", async run() {
       const TL = await import(TREE + "mcpl/tools.ts"); const body = SK.bodyOf({ action: "sit", leaveBy: "script" });
       let seat: any = { to: "s1" };
       const ag: any = { get myOccupancy() { return seat; }, mayVacate: (k: string) => SK.mayLeave(body, k), socketName: () => "the cage (a)", setOccupant: (x: any) => { seat = x; } };
-      const det = TL.HANDLERS?.detach;
+      const det = TL.HANDLERS?.vacate;
       if (!det) return { noHandler: Object.keys(TL) };
       const a = await det(ag, {}); const still = !!seat; const b = await det(ag, { escape: true });
       return { a: a?.content?.[0]?.text, aErr: !!a?.isError, still, b: b?.content?.[0]?.text, off: seat === null }; },

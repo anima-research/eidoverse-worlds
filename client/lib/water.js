@@ -7,6 +7,7 @@ import { dryAt } from './realize/watervolumes.js';
 import { waterParams } from '../../shared/terrainshape.js';
 import { analyzeWater, waterGridSeg } from '../../shared/waterkind.js';
 import { warm, P_AMBIENT } from './render/warmqueue.js';
+import { rippleField, tickRipples, clearRipples } from './realize/ripples.js';
 
 let current = null;
 
@@ -121,8 +122,9 @@ export function applyWater(args, heightAt) {
   const sZ = cos(pz.mul(1.1).add(t.mul(cyc(0.45)))).mul(0.018).add(cos(px.mul(1.9).add(t.mul(cyc(0.35)))).mul(0.01));
   const along = cos(ph1).mul(0.085).add(cos(ph2).mul(0.04)), across = cos(ph2).mul(0.05);
   const rX = F.x.mul(along).sub(F.y.mul(across)), rZ = F.y.mul(along).add(F.x.mul(across));
-  const nx = still.mul(sX).add(river.mul(rX.add(sX.mul(0.5)))).add(ocean.mul(S.x.mul(oSlope).negate().add(sX)));
-  const nz = still.mul(sZ).add(river.mul(rZ.add(sZ.mul(0.5)))).add(ocean.mul(S.y.mul(oSlope).negate().add(sZ)));
+  const rip = rippleField(px, pz);   // the rings bodies make in it (realize/ripples.js)
+  const nx = still.mul(sX).add(river.mul(rX.add(sX.mul(0.5)))).add(ocean.mul(S.x.mul(oSlope).negate().add(sX))).add(rip.x);
+  const nz = still.mul(sZ).add(river.mul(rZ.add(sZ.mul(0.5)))).add(ocean.mul(S.y.mul(oSlope).negate().add(sZ))).add(rip.y);
   mat.normalNode = transformNormalToView(normalize(vec3(nx, float(1), nz)));
 
   const wet = d.add(disp);
@@ -134,6 +136,7 @@ export function applyWater(args, heightAt) {
     .mul(smoothstep(0.55, 1.0, sin(ph1.mul(0.4)).mul(0.5).add(0.5)));
   const foam = band.mul(float(0.08).add(uprush.mul(0.9)))
     .add(streak.mul(river).mul(0.22).mul(float(1).sub(smoothstep(0.5, 2.5, d).mul(0.6))))
+    .add(rip.z.mul(0.85))   // a splash's white crown
     .clamp(0, 1);
 
   const deep = smoothstep(0.0, 2.5, d);
@@ -156,7 +159,7 @@ export function applyWater(args, heightAt) {
   mesh.name = 'water';
   mesh.position.y = W.level;
   mesh.renderOrder = 2;
-  mesh.onBeforeRender = () => { waveT.value = waveTime(); };
+  mesh.onBeforeRender = () => { waveT.value = waveTime(); tickRipples(); };
   // the underside: the sheet's back faces, drawn just before its top; shown by .visible, never a side flip (a new pipeline, #306)
   const under = new THREE.Mesh(geo);
   under.name = 'water-underside';
@@ -193,7 +196,7 @@ export function showUnderside(eyeY) {
   current.under.visible = eyeY < current.level + 1;
 }
 
-onWorldChange((ev) => { if (ev.type === 'reset') applyWater(null); });
+onWorldChange((ev) => { if (ev.type === 'reset') { applyWater(null); clearRipples(); } });
 
 /** What kind of water is at a point, for the HUD and probes (shared/waterkind.js sample). */
 export const waterAt = (x, z) => current?.analysis?.sample(x, z) ?? null;

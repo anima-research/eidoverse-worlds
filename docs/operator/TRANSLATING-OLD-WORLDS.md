@@ -188,6 +188,13 @@ report lists each one):
   world, `none` becomes a ban in `world.mod.jsonl` with the grant's end, so
   they stay out; a live `spectator` (unless `*` is spectator) refuses the
   translation by name, since there is no watch-only grant for one person.
+- *Duplicate old role keys for one identity* (#469): when two old role keys
+  fold to the same account with different grants (role, flags, expiry, or
+  caption deed — for example `Linn` as `owner` and `linn` as `builder`), the
+  translator refuses by name rather than letting the later key overwrite the
+  earlier one; revoke or align the duplicate grant on the old server and
+  translate again. Two keys that fold to the same identity with the same
+  translated grant pass cleanly.
 
 A report reviewed under an earlier translator is never approvable: each
 version translates differently, so its hash differs, and the refusal says so.

@@ -52,6 +52,7 @@ const doorOfEntry = (name: string, e: IndexEntry): Door | null => (e.kind === "s
 export function doorFor(name: string): Door | null {
   if (!WORLD_NAME_RE.test(name)) return null;
   const live = loadedWorlds().get(name), e = lookup(name, { loaded: !!live });
+  if (e.kind === "case-collided") return null;
   return live ? doorOfWorld(live) : doorOfEntry(name, e);
 }
 
@@ -99,12 +100,14 @@ export function discoverable(door: Door | null, who: Who | null, now = Date.now(
  *  for an old world, its recognised owner (worldindex.ts ownerIn). `proven`: the account a credential proved, never a typed
  *  name. A Promise only while an old world's owners are still being read. */
 export type Told = { kind: "door"; door: Door } | { kind: "unavailable" } | { kind: "interrupted" } | { kind: "collided"; ids: string[] }
+  | { kind: "case-collided"; siblings: string[] }
   | { kind: "old"; old: OldWorld; operator: boolean; owner: "bound" | "name" | null; ownerName?: string };
 export function toldOf(name: string, who: Who | null, proven: { account: string; name: string } | null = null): Told | Promise<Told> {
   const no: Told = { kind: "unavailable" };
   if (!WORLD_NAME_RE.test(name)) return no;
   const live = loadedWorlds().get(name), e = lookup(name, { loaded: !!live });
   const operator = isOperator(proven?.account ?? null);
+  if (e.kind === "case-collided") return operator ? { kind: "case-collided", siblings: e.siblings } : no;   // operator-only so a hidden sibling's name never leaks to strangers
   const door = live ? doorOfWorld(live) : doorOfEntry(name, e);
   if (door) return discoverable(door, who) ? { kind: "door", door } : no;
   if (e.kind === "interrupted") return operator ? { kind: "interrupted" } : no;

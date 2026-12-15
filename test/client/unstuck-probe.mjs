@@ -1,8 +1,9 @@
+// gate: lane=browser
 // unstuck-probe — /unstuck and /respawn for a person, in the real client against an owned scratch world: what only a
 // browser shows. Caught inside an exact slab, a typed /unstuck lands the real walker on its top and gravity keeps it there;
 // the ∃ menu's Respawn row, pressed by a real mouse, gets a limp body up at the arrival place, one teleport on the record.
 // Where /unstuck puts you is unstuck-test; the words are command-replies; asked first is posture-tiles; the tracker's
-// part is track-teleport; the menu's rows are dock-test.
+// part is put-settle; the menu's rows are dock-test.
 //   bun test/client/unstuck-probe.mjs
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { until, tryUntil, pause } from '../gate/wait.ts';

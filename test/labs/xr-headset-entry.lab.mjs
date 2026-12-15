@@ -24,31 +24,32 @@
 // A lab, run by hand (each case waits the product's own 10 s or 25 s, seven browsers at once): the gate runs
 // test/client/xr-headset-entry-probe.mjs, a one-session wiring smoke, and xr-headset-entry-test.mjs, the timing on a fake clock.
 // Usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/xr-headset-entry.lab.mjs [origin]
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, noWebGL2 } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { until } from '../gate/wait.ts';
 import { entry as entryIn, leaveOf, WIN, UNMETERED_LOG } from '../harness/xr-entry-rig.mjs';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const { check, na, done } = checker();
+const C = checker(), { check, done } = C;
 // the WebGL rows, read off this file's own row() calls, so a row added later is in the n/a list too (H0, H1: the harness's)
 const ROWS = [...readFileSync(fileURLToPath(import.meta.url), 'utf8').matchAll(/\brow\((['"])([A-G]\d+)\b/g)].map((m) => m[2]);
 // ?xr=1 forces WebGL, software-rendered on a GPU-less host: every pixel costs, and no row reads one
 const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
+let browserClosed = false;
+const closeBrowser = async () => { if (browserClosed) return; browserClosed = true; try { await browser.close(); } catch {} };
 let world = null;
 try {
-  const why = await noWebGL2(page);
-  if (why && process.platform === 'win32') {   // windows-latest's gap: the WebGL rows can't run; H1, the harness's own row, still does
-    for (const r of ROWS) na(`${r} (the WebGL XR entry)`, `${why}: an ?xr=1 boot forces WebGL, so nothing here can run`);
-    console.log(`OPTIONAL xr-headset-entry-probe: ${ROWS.length} WebGL rows n/a: ${why}`);   // run.ts lists it under "optional, not run"
-    await browser.close(); world = await ownedWorld({ live: process.argv[2] ?? null, env: UNMETERED_LOG });
-    try { for (const [n, ok, x] of await h1()) check(n, ok, x); } finally { try { await world.close(); } catch {} }
-    done(` (${why})`);
+  const why = await xrGLOrNa('xr-headset-entry-probe', page, C, closeBrowser, { stop: false, rows: ROWS });
+  if (why) {
+    if (process.platform === 'win32') {
+      world = await ownedWorld({ live: process.argv[2] ?? null, env: UNMETERED_LOG });
+      try { for (const [n, ok, x] of await h1()) check(n, ok, x); } finally { try { await world.close(); } catch {} }
+    }
+    done(process.platform === 'win32' ? ` (${why})` : '');
   }
-  check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !why, why);
-  if (why) { await browser.close(); done(); }
+  await closeBrowser();
   world = await ownedWorld({ live: process.argv[2] ?? null, env: UNMETERED_LOG });
-} catch (e) { try { await browser.close(); } catch {} throw e; }
+} catch (e) { await closeBrowser(); throw e; }
 
 
 const entry = (tag, o) => entryIn(world, tag, o);
@@ -147,7 +148,7 @@ try {
     if (settled[i].status === 'rejected') check(`${r.name} ran to its end`, false, String(settled[i].reason?.stack ?? settled[i].reason).slice(0, 500)); });
   for (const [n, ok, x] of await h1Run) check(n, ok, x);
 } finally {
-  try { await browser.close(); } catch {}
+  await closeBrowser();
   try { await world?.close(); } catch {}
 }
 done();

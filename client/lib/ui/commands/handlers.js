@@ -1,4 +1,5 @@
 import { CONFIG, bus, report } from '../../base.js';
+import { isNewWorldName, isFoundWorldName } from '../../../../shared/worldname.js';
 import { SHOVE_REACH } from '../../../../shared/protocol/physconst.js';
 import { CUSTOM_ID, isOwner, effectiveOf, roleWords, roleName } from '../../../../shared/protocol/roles.js';
 import { DOORS, doorOf, doorWrites, durationMs, leftWords, notADoor } from '../../../../shared/protocol/access.js';
@@ -21,17 +22,18 @@ import {
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
 import { serverNow, serverUntil } from '../../serverclock.js';
-import { myState, setPosture, flightReport, flying, unstickMe, respawnAsked } from '../../player/controller.js';
+import { myState, setPosture, flightReport, standUp, flying, unstickMe, respawnAsked } from '../../player/controller.js';
 import { punt as puntThing, grab, put, drop, throwHeld } from '../../thingphysics.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
 import { setPushable, pushable } from '../../player/consent.js';
-import { trySitOn, isDowned, getUp, occupiedBody } from '../../player/localbody.js';
+import { trySitOn, vacateSeat, isDowned, getUp, occupiedBody } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
 import { setMyReach, clearMyReach } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
+import { keyLabel } from '../../../../shared/input.js';
 import { send } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
@@ -189,7 +191,17 @@ register('punt', (arg) => {
   puntThing(arg);
 });
 register('grab', (arg) => grab((arg || '').trim() || undefined));
-register('put', (arg) => put((arg || '').trim() || undefined));
+register('put', (arg) => {   // /put [held] · /put <held> on|in|onto|into <thing> [socket]; a label may be several words, or quoted
+  const unq = (x) => x.trim().replace(/^(["'])(.*)\1$/, '$2'), line = (arg || '').trim();
+  const into = /^(.+?)\s+(?:on|in|onto|into)\s+(.+)$/i.exec(line);
+  if (!into) { const w = unq(line); const t = thingNamed(w); if (t?.err) return logChat('*', t.err); return put(t?.id ?? (w || undefined)); }
+  const held = thingNamed(unq(into[1])); if (held?.err) return logChat('*', held.err);
+  const rest = into[2].trim(); let to = thingNamed(unq(rest)), socket = null;
+  if (!to && /\s/.test(rest)) { const i = rest.lastIndexOf(' '); to = thingNamed(unq(rest.slice(0, i))); socket = rest.slice(i + 1); }
+  if (to?.err) return logChat('*', to.err);
+  if (!to) return logChat('*', `nothing here called "${unq(rest)}"`);
+  put(held?.id ?? unq(into[1]), null, { to: to.id, socket });
+});
 register('drop', (arg) => drop((arg || '').trim() || undefined));
 register('throw', (arg) => throwHeld(arg));
 register('ban', (arg) => moderate('ban', arg));
@@ -362,14 +374,14 @@ register('pushable', (arg) => {
 register('fork', (arg) => {
   const to = (arg || '').trim();
   if (!to) return logChat('*', 'usage: /fork <new-name> — copies this world into a new one');
-  if (!/^[a-z0-9_-]{1,64}$/i.test(to)) return logChat('*', `"${to}" won't do as a world name — letters, digits, - and _ only`);
+  if (!isNewWorldName(to)) return logChat('*', `"${to}" won't do as a world name — 1 to 64 lowercase letters, digits, - and _ only, starting with a letter or digit`);
   sendWorldFork(to);
 });
 
 register('newworld', (arg) => {
   const [name, ...rest] = (arg || '').trim().split(/\s+/);
   if (!name) return logChat('*', 'usage: /newworld <name> [title] — founds a new, empty world that you own');
-  if (!/^[a-z0-9][a-z0-9-]{2,31}$/.test(name)) return logChat('*', `"${name}" won't do as a world name — 3 to 32 lowercase letters, digits and -`);
+  if (!isFoundWorldName(name)) return logChat('*', `"${name}" won't do as a world name — 3 to 32 lowercase letters, digits and -, starting with a letter or digit`);
   sendWorldFound(name, rest.join(' ') || undefined);
 });
 
@@ -391,6 +403,22 @@ register('debug', (arg) => {
       logChat('*', `${t} [${kind}] ${Object.entries(rest).map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`).join(' ')}`);
     }
   }, (e) => logChat('*', `the flight recorder couldn't be read (${e.message}) — /debug again`));
+});
+
+// Downloads, not the clipboard: Firefox and Safari refuse a clipboard write this long after the keypress (#42).
+register('receipt', (arg) => {
+  const secs = Math.min(20, Math.max(1, parseInt(arg, 10) || 5));
+  logChat('*', `sampling frames for ${secs} s — keep this tab in front`);
+  import('../../debug/perfscope.js').then((m) => m.perfReceipt({ secs })).then((r) => {
+    const a = document.createElement('a');
+    // a data: URL, as saveScreenshot's: no blob URL to revoke, and nothing modhole MH1 has to vouch for
+    a.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(r, null, 1))}`;
+    a.download = `receipt-${CONFIG.world}-${r.at.replace(/[:.]/g, '-')}.json`;
+    a.click();
+    const f = r.frames;
+    logChat('*', f.refused ? `receipt saved without frame times (${f.refused})`
+      : `receipt saved: ${f.fps} fps, p95 ${f.frameTimeMs?.p95} ms on ${r.environment.backend}${f.stalled ? ' (frames stalled)' : ''}`);
+  }, (e) => logChat('*', `the receipt couldn't be taken (${e.message})`));
 });
 
 register('mount', (arg) => {
@@ -424,13 +452,13 @@ const UNSTUCK_SAID = {
   free: 'You\'re not stuck: nothing holds you here, so you stay put. /respawn takes you back to the world\'s arrival place.',
 };
 const BACK = '/respawn takes you back to the world\'s arrival place.';
-const seatedWords = (cmd) => `You're on a seat. Get off first (X), then use /${cmd}.`;
+const seatedWords = (cmd) => `You're on a seat. Get off first (${keyLabel('leave')}), then use /${cmd}.`;
 const refusedWords = (r) => (r.refused?.didntLand ? `You stay where you are. The world didn't answer in time, and it still has you at ${r.refused.at.map((n) => n.toFixed(1)).join(', ')}, so the move didn't land.`
   : r.refused?.mayHaveLanded ? `You stay where you are for now. The world hasn't answered yet, so the move may still land (${r.refused.reason}).`
   : r.refused ? `You stay where you are. The world refused: ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ''}.` : 'You stay where you are, because the world didn\'t answer.');
 register('unstuck', async () => {
   if (occupiedBody()) return logChat('*', seatedWords('unstuck'));
-  if (flying()) return logChat('*', 'You\'re flying, so nothing holds you. Land first (F), then use /unstuck.');
+  if (flying()) return logChat('*', `You're flying, so nothing holds you. Land first (${keyLabel('body:fly')}), then use /unstuck.`);
   if (isDowned()) getUp();
   const r = await unstickMe();
   if (!r.spot) return logChat('*', `Nothing near you is free. ${BACK}`);
@@ -443,6 +471,16 @@ register('respawn', async () => {
   if (r.ok) return logChat('*', 'You\'re back at the world\'s arrival place.');
   logChat('*', r.unloaded ? 'This world hasn\'t loaded yet.' : refusedWords(r));
 });
+
+register('occupy', (arg) => {   // /ride and /drive too: any station; its action only names what you do there
+  const [word, slot] = (arg || '').trim().split(/\s+/);
+  if (!word) return logChat('*', 'usage: /occupy <thing> [socket] — get on a seat or station (/vacate gets you off)');
+  const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
+  if (!t) return logChat('*', `nothing here called "${word}"`);
+  if (!trySitOn(t.id, slot || null)) logChat('*', `${word} has no free seat or station${slot ? ` called "${slot}"` : ''}`);
+});
+register('vacate', () => { vacateSeat(); });
+register('stand', (arg) => { if (/^up$/i.test((arg || '').trim())) standUp(); else logChat('*', '/stand up stands you up: off a seat, or up from sitting or lying (the stand tile)'); });
 
 register('sit', (arg) => {
   const [word, slot] = (arg || '').trim().split(/\s+/);

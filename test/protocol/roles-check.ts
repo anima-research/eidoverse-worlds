@@ -24,7 +24,8 @@
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE, scratch } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -158,37 +159,11 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["CONTROL (no-op: must stay green)", "protocol/roles.js", "export const CAPTION_ON_SCREENS = true;", "export const  CAPTION_ON_SCREENS = true;", []],
 ];
 
-async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/roles-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "test", "defs", "mcpl", "client/lib"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));   // B1 walks client and mcpl too (#260 393)
-  for (const f of ["package.json", "tsconfig.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
-
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0; const only = opt("only")?.split(",") ?? null;
-  for (const [name, file, find, repl, cs] of MUTANTS) {
-    if (only && !cs.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cs.length)) continue;
-    ran++; const d = mutantTree("rmut"); const f = path.join(d, "shared", file); let src = readLF(f);
-    const pairs: [string, string][] = Array.isArray(find) ? find : [[find, repl]];   // a gate in two places is reverted in both
-    if (pairs.some(([a]) => src.split(a).length !== 2)) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the gate moved?)`); continue; }
-    for (const [a, b] of pairs) src = src.replace(a, () => b);
-    fs.writeFileSync(f, src);
-    const r = await runSelf(d, cs.length ? cs : null);
-    const redIds = [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cs.length ? r.code !== 0 && cs.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cs.length ? `red: ${redIds.join(",") || "(none)"} (want ${cs.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-8).join("\n"));
-  }
-  console.log(`[roles-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its cases red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+if (argv.includes("--mutants")) await runMutants("roles-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("rmut", { copy: ["shared", "server", "tools", "test", "defs", "mcpl", "client/lib", "package.json", "tsconfig.json", "bunfig.toml"] }),
+  run: selfRunner("test/protocol/roles-check.ts"),
+});
 
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";

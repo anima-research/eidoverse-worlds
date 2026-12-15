@@ -12,6 +12,7 @@
 import { fileURLToPath } from "node:url";
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
+import { fakeClock } from '../harness/fake-clock.ts';
 const RESTORE = process.argv.includes('--restore');
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
@@ -70,9 +71,8 @@ const intervals: Function[] = [];
 const _setInterval = globalThis.setInterval;
 (globalThis as any).setInterval = (fn: Function, ms: number, ...a: any[]) => { intervals.push(fn); return _setInterval(() => {}, 1e9, ...a); };
 // a controllable clock for the 1.5 s lit window (null: the real one, which tryUntil needs for its deadline)
-const realNow = performance.now.bind(performance);
 let nowMs: number | null = null;
-performance.now = () => nowMs ?? realNow();
+fakeClock({ perf: (real) => nowMs ?? real() });
 
 const stub = await import('../stubs/actionbar-stub.mjs');
 const { initActionBar, ringActionEntries } = await import('../../client/lib/ui/actionbar.js');

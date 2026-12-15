@@ -1,6 +1,6 @@
 // test/harness/stub.ts: a Bun plugin resolver stub that must apply. One that never applied, or that stubbed a relative import
 // naming no file, FAILs its suite at exit, naming where it was registered (nock's scope.done(): a stub whose file moved, or
-// whose regex still accepts the old path, would otherwise pass vacuously). test/harness/stub-test.ts holds both.
+// whose regex still accepts the old path, would otherwise pass vacuously). test/harness/stub-guard-test.ts holds both.
 //   stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: STUB }))     in place of b.onResolve({ filter }, cb), inside plugin({ setup(b) {…} })
 //   stubResolve(b, re, cb, { optional: "why" })                  a stub that may not apply in every run; the why is the one-line reason
 // "Applied" = the resolver returned a result (an importer-conditional resolver that returned undefined did not apply).
@@ -24,6 +24,14 @@ export function stubResolve(build: PluginBuilder, filter: RegExp, resolve: Resol
     if (r) hit(s, args);
     return r ?? undefined;
   });
+}
+
+let modSeq = 0;
+/** Stub matching import(s) with inline JS source (tracked by verifyStubs; one virtual path per target basename). */
+export function stubModule(build: PluginBuilder, filter: RegExp, contents: string, o: { optional?: string } = {}): void {
+  const ns = `stub-mod-${++modSeq}`;
+  stubResolve(build, filter, (a) => ({ path: path.basename(a.path.replace(/[?#].*$/, "")), namespace: ns }), o);
+  build.onLoad({ filter: /.*/, namespace: ns }, () => ({ contents, loader: "js" }));
 }
 
 // STUB_TRACE=<file>: append one line per application, `where <tab> importer <tab> specifier`, so a run before and after a

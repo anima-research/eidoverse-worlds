@@ -110,7 +110,7 @@ export function contextMenu(x, y, items, pick) {
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.min(x, innerWidth - r.width - 6)}px`;
   m.style.top = `${Math.min(y, innerHeight - r.height - 6)}px`;
-  const off = (e) => { if (e.type === 'keydown' && e.key !== 'Escape') return; if (e.type === 'pointerdown' && m.contains(e.target)) return; closeContextMenu(); };
+  const off = (e) => { if (e.type === 'keydown' && e.key !== 'Escape') return; if (e.type === 'pointerdown' && m.contains(e.target)) return; if (e.type === 'keydown') e.preventDefault(); closeContextMenu(); };
   m._off = off;
   for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, off, true);
   return m;
@@ -153,7 +153,7 @@ function stepper(value, f, commit) {
 
   num.onchange = () => {
     if (num.value === shownFace) return;
-    const face = parseEntry(num.value, +toFace(wire));
+    const face = parseEntry(num.value, +toFace(wire), { deg: !!deg, unit });
     if (face == null) { show(wire); return; }
     if (face === +toFace(wire) && !cur.mixed) { show(wire); num.blur(); return; }
     sendTyped(toWire(face));
@@ -162,7 +162,7 @@ function stepper(value, f, commit) {
   num.onkeydown = (e) => {
     if (e.key === 'Escape') { show(wire); num.blur(); e.stopPropagation(); }
     else if (e.key === 'Enter') { e.preventDefault(); num.onchange(); }
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {   // keys: scrub
       e.preventDefault();
       const d = (e.key === 'ArrowUp' ? 1 : -1) * cur.step * (e.shiftKey ? 10 : 1);   // keys: scrub
       send(toWire(+toFace(wire) + d));
@@ -256,7 +256,7 @@ function stepper(value, f, commit) {
     plus.onclick = () => send(toWire(+toFace(wire) + cur.step));
     wrap.append(minus, num, plus);
   } else wrap.append(num);
-  if (unit || deg) wrap.append(el('span', 'sp-unit', deg ? '°' : unit));
+  if (unit || deg) wrap.append(el('span', 'sp-unit', deg ? (cur.rate ? '°/s' : '°') : unit));
 
   wrap.update = (nf) => {
     Object.assign(cur, nf); cur.mixed = !!nf.mixed;
@@ -322,7 +322,7 @@ function openPop(anchor, f, pick) {
   inp.onkeydown = (e) => {
     e.stopPropagation();
     if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) { active = (active + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; light(); } }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) { active = (active + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; light(); } }   // keys: none — the context menu list's own ↑↓
     else if (e.key === 'Enter') { const row = rows[active]; if (row && !row.disabled) row.click(); else { const first = shown.find((x) => !x.disabled); if (first) take(first); } }
   };
   document.addEventListener('pointerdown', onDoc, true);

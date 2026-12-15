@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 /**
  * seat-lifecycle-test — #101's load-bearing integration matrix: a REAL
  * scratch sequencer and a REAL WorldAgent, no injected math anywhere.
@@ -22,14 +23,14 @@
  * (scratch WORLDS_DIR, OPT_DIR and AGENT_TOKENS_PATH in one tmpdir: nothing in the repo is touched)
  */
 
-import { mkdtempSync, existsSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { SeatStore } from "../../server/seats.ts";
 import { HANDLERS } from "../../mcpl/tools.ts";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -40,15 +41,6 @@ const DOOR = "test-door";
 
 const { check, done } = suite("seat-lifecycle");
 const sha = async (path: string) => new Bun.CryptoHasher("sha256").update(await Bun.file(path).arrayBuffer()).digest("hex");
-// ---- the door is OURS or the test is over -----------------------------------
-const PORT = freePort(21000);
-const BASE = `http://127.0.0.1:${PORT}`;
-try { await fetch(`${BASE}/avatars`); throw new Error(`port ${PORT} answered before our child started — refusing to run`); }
-catch (e: any) {
-  const s = `${String(e)} ${e?.code ?? ""} ${e?.message ?? ""}`;
-  if (!/fetch failed|refused|unable to connect|ECONN/i.test(s)) throw e;
-}
-
 // ---- everything this run writes lives in one scratch dir ---------------------
 const SCRATCH = mkdtempSync(join(process.env.PROTOCOL_SCRATCH ?? tmpdir(), "seatlife-"));
 const WORLDS = join(SCRATCH, "worlds"), OPT = join(SCRATCH, "opt"), TOKENS = join(SCRATCH, "tokens.json");
@@ -59,22 +51,15 @@ writeFileSync(TOKENS, JSON.stringify({ [namedToken]: { id: "seatbot" } }));
 const opStore = () => new SeatStore(OPT, LIB, {}, { patchDir: PATCH });   // the operator's hand on the server's store
 // the world exists before anyone joins (joining never founds one), founded by seatbot's enrolment: it builds the crate as the owner
 foundWorlds(WORLDS, ["seatlab"], "agent:token:seatbot");
-const CHILD_LOG = join(SCRATCH, "server-output.txt");
-// process.execPath, not "bun": the PATH "bun" is an npm .cmd shim on Windows
-// whose pid dies immediately, orphaning the real sequencer on this port where
-// it poisons the next run.
-const server = Bun.spawn([process.execPath, "run", "server/server.ts"], {
-  cwd: ROOT,
-  env: { ...process.env, WORLDS_DIR: WORLDS, JOIN_TOKEN: DOOR, PORT: String(PORT), EIDOVERSE_DIR: LIB, ...scratchState(OPT), PATCH_DIR: PATCH, AGENT_TOKENS_PATH: TOKENS, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" },
-  stdout: "pipe", stderr: "pipe",
-});
-// preserve the child's own words — a startup crash must be readable, not mute
-for (const [stream, tag] of [[server.stdout, "out"], [server.stderr, "err"]] as const) {
-  (async () => { for await (const chunk of stream) appendFileSync(CHILD_LOG, `[${tag}] ` + Buffer.from(chunk).toString()); })().catch(() => {});
-}
+const srv = await startServer(
+  { ...process.env, WORLDS_DIR: WORLDS, JOIN_TOKEN: DOOR, EIDOVERSE_DIR: LIB, ...scratchState(OPT), PATCH_DIR: PATCH, AGENT_TOKENS_PATH: TOKENS, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" },
+  SCRATCH, { from: 21000, probe: "/avatars", ms: 30_000, cwd: ROOT, tag: "server" },
+);
+const PORT = srv.port, BASE = `http://127.0.0.1:${PORT}`, server = srv.proc, CHILD_LOG = srv.logPath, CHILD_ERR = srv.errPath;
 const bail = (why: string): never => {
   console.error(`\nFATAL: ${why}\n--- child output ---`);
-  try { console.error(Bun.file(CHILD_LOG).size ? require("node:fs").readFileSync(CHILD_LOG, "utf8").slice(-3000) : "(none)"); } catch { /* none */ }
+  const out = [CHILD_LOG, CHILD_ERR].map((f) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }).join("\n").trim();
+  console.error(out ? out.slice(-3000) : "(none)");
   server.kill(); rmSync(SCRATCH, { recursive: true, force: true });
   process.exit(2);
 };
@@ -85,7 +70,7 @@ let watcher: WebSocket | null = null;
 const watcherEvents: any[] = [];
 
 try {
-  if (!await tryUntil("the scratch server answers /avatars", async () => (await fetch(`${BASE}/avatars`)).ok, { ms: 30_000 })) bail("scratch server never came up");
+  if (srv.dead) bail("scratch server never came up");
 
   console.log("serve-time verdicts");
   {
@@ -107,7 +92,7 @@ try {
   });
   watcher.onmessage = (ev) => { try { const m = JSON.parse(String(ev.data)); if (m.type === "avatar-profile-updated") watcherEvents.push(m); } catch { /* not ours */ } };
   // the world dir is founded before the child starts, so only the child's own words prove the door is ours
-  const owned = await tryUntil("our child says it serves this port", () => existsSync(CHILD_LOG) && new RegExp(`sequencer on http://\\S+:${PORT}\\b`).test(require("node:fs").readFileSync(CHILD_LOG, "utf8")), { ms: 6000 });
+  const owned = await tryUntil("our child says it serves this port", () => existsSync(CHILD_LOG) && new RegExp(`sequencer on http://\\S+:${PORT}\\b`).test(readFileSync(CHILD_LOG, "utf8")), { ms: 6000 });
   if (!owned || server.exitCode !== null) bail(`our child did not say it serves :${PORT} (or exited) — the listener there is not ours`);
   check("door ownership: our child logged it serves this port, and is still running", true);
 
@@ -181,8 +166,8 @@ try {
   const { idAliases } = await import("../harness/idalias.ts"); const IDS = idAliases();
   const areq = async (verb: string, args: any) => IDS.back(await ag!.request(verb, IDS.out(verb, args)));
   // building is door requests (the agent waits for each answer); sitting is presence (the sit tool, nothing logged)
-  // the crate stands 2 m off the spawn at (0, 0), so its seats are too: a body set down at the seat, not where it got on,
-  // is 2 m from where the dismount row expects it
+  // the crate stands 2 m off the spawn at (0, 0), so its seats are too: a body set down beside the seat
+  // lands ~2.7 m out along +z, clearly apart from the stale pre-sit spawn at (0, 0)
   const built = await areq("create", { id: "crate1", model: "eidoverse/assets/models/crate_large_blue.glb", components: { transform: { pos: [0, 0, 2] }, label: "crate1" } });
   check("seatbot (the owner) builds the crate through the door", built?.ok === true, JSON.stringify(built?.refused ?? built));
   // a seat is a socket child of its host, and its station says what a body does there. The legacy seat's station
@@ -196,20 +181,20 @@ try {
   // (two of them: one body per socket, and seatbot is still on seatS when probebot sits below)
   const surface = [await seat("seat-s", "seatS", { anchor: "surface" }), await seat("seat-s2", "seatS2", { anchor: "surface" })];
   check("…and two seats that author their support plane (station.anchor: surface)", surface.every((r) => r?.ok === true), JSON.stringify(surface.map((r) => r?.refused ?? r?.ok)));
-  // the agent attaches by what it sees: wait until its view of crate1 carries all three sockets
+  // the agent occupies by what it sees: wait until its view of crate1 carries all three sockets
   const seesSeats = (a: WorldAgent) => [...a.entities.entries()].some(([id, e]: [string, any]) => e.label === "crate1" && a.socketsOf(id).length === 3);
   await until("seatbot sees crate1's three seats", () => seesSeats(ag!));
 
-  await HANDLERS.attach(ag as any, { to: "crate1", socket: "seatL" }, {} as any, "attach");
+  await HANDLERS.occupy(ag as any, { to: "crate1", socket: "seatL" }, {} as any, "occupy");
   {
     const line = await tryUntil("seatbot seated on crate1", () => { const l = ag!.look(); return /seated on crate1/.test(l) ? l : null; });
     check("legacy socket: seated, byte-identical composition (y = socket)", !!line && /ground height 1\.00m/.test(line ?? ""), line?.split("\n")[0]);
     check("legacy socket: declared, never silent", /seat approximate: legacy socket/.test(line ?? ""), line?.split("\n")[0]);
   }
 
-  await HANDLERS.detach(ag as any, {}, {} as any, "detach");   // get off
+  await HANDLERS.vacate(ag as any, {}, {} as any, "vacate");   // get off
   await until("seatbot off the legacy seat", () => !/seated on/.test(ag!.look().split("\n")[0]));
-  await HANDLERS.attach(ag as any, { to: "crate1", socket: "seatS" }, {} as any, "attach");
+  await HANDLERS.occupy(ag as any, { to: "crate1", socket: "seatS" }, {} as any, "occupy");
   {
     const line = await tryUntil("seatbot seated on crate1", () => { const l = ag!.look(); return /seated on crate1/.test(l) ? l : null; });
     check("surface socket + proposed profile: still approximate, reason names the countersign",
@@ -254,7 +239,7 @@ try {
       avatar: "eidoverse/assets/vrms/seatprobe.vrm" });
     await probeAg.connect();
     await until("probebot sees crate1's three seats", () => seesSeats(probeAg!));
-    await HANDLERS.attach(probeAg as any, { to: "crate1", socket: "seatS2" }, {} as any, "attach");
+    await HANDLERS.occupy(probeAg as any, { to: "crate1", socket: "seatS2" }, {} as any, "occupy");
     const seated = await tryUntil("probebot seated at 0.79", () => { const l = probeAg!.look(); return /ground height 0\.79m/.test(l) ? l : null; }, { ms: 12000 });
     check("probebot seats corrected under its accepted profile", !!seated, probeAg.look().split("\n")[0]);
 
@@ -298,25 +283,24 @@ try {
     check("an unsupported rig serves its refusal", aporia?.seat?.status === "unsupported" && /humanoid/.test(aporia?.seat?.refusal ?? ""), JSON.stringify(aporia?.seat));
   }
 
-  console.log("dismount: a detach of my own (the authority's let-go, vacated.at, is r10-check's)");
+  console.log("dismount: a vacate of my own (the authority's let-go, vacated.at, is r10-check's)");
   {
-    await HANDLERS.detach(ag as any, {}, {} as any, "detach");
+    await HANDLERS.vacate(ag as any, {}, {} as any, "vacate");
     // the check reads the HEADER line only: probebot is still seated nearby,
     // legitimately declaring its stale seat in the People section
     const header = await tryUntil("seatbot off its seat", () => { const h = ag!.look().split("\n")[0]; return !/seated on/.test(h) ? h : null; });
-    // the body is set down where it got on, the spawn at (0, 0), and the seat is 2 m away at z = 2: the bounds tell the two
-    // apart, with room to spare for a body nudged a little as it lands
+    // the body steps 0.7 m clear along the seat's +z facing from crate1 at (0, 0, 2) (pushed just past the crate's face
+    // if colliders are loaded): clearly beside the seat, not back at the stale pre-sit spawn (0, 0)
     const at = /at \((-?[\d.]+), (-?[\d.]+)\)/.exec(header ?? ""), x = Number(at?.[1]), z = Number(at?.[2]);
-    check("dismount clears the seat and its correction: off the seat where it got on, not at the seat, on the ground, nothing approximate",
-      !!header && Math.abs(x) <= 0.1 && Math.abs(z) <= 0.9 && /ground height 0\.00m/.test(header ?? "") && !/seat approximate/.test(header ?? ""), header ?? "");
+    check("dismount clears the seat and its correction: off the seat beside crate1, not back at the spawn, on the ground, nothing approximate",
+      !!header && Math.abs(x) <= 0.1 && z >= 2.5 && z <= 3.3 && /ground height 0\.00m/.test(header ?? "") && !/seat approximate/.test(header ?? ""), header ?? "");
   }
 
 } finally {
   try { ag?.close(); } catch { /* teardown */ }
   try { probeAg?.close(); } catch { /* teardown */ }
   try { watcher?.close(); } catch { /* teardown */ }
-  server.kill();
-  await server.exited;
+  await srv.close();
   rmSync(SCRATCH, { recursive: true, force: true });
 }
 

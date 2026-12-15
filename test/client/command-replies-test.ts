@@ -14,18 +14,20 @@ const messages: string[] = [];
 let debugAnswer: () => Promise<any> = async () => ({ events: [] });
 const sentReqs: any[] = [];
 const exits: { unstuck: any; respawn: any } = { unstuck: { spot: null, ok: false }, respawn: { ok: false, refused: null } };   // what controller.js unstickMe / respawnAsked answer
+const puts: any[][] = [];
+const labels = new Map<string, string>();
 const modules: any = {
   'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop }, report: noop },
   'render/capture.js': { captureFrame: noop },
-  'world.js': { entities: new Map(), bagOf: () => null, roleOf: noop, worldHasOwner: () => true },
+  'world.js': { entities: new Map(), bagOf: (id: string) => (labels.has(id) ? { label: labels.get(id) } : null), roleOf: noop, worldHasOwner: () => true },
   'net.js': { net: { myId: 'me' }, identityOf: () => null, replica: { st: { entities: {} }, active: true }, replicaActive: () => true,
     sendRequest: async () => ({ ok: true }), sendMod: noop, sendPuppet: noop, sendWorldFork: noop, sendWorldFound: noop, sendWorldReset: noop,
     requestDebug: () => debugAnswer(), sendAnim: noop, sendDrag: noop },
   'player/remotes.js': { remotes: new Map() },
-  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, flightReport: () => '', flying: () => false, unstickMe: async () => exits.unstuck, respawnAsked: async () => exits.respawn },
-  'thingphysics.js': { punt: noop, grab: noop, put: noop, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
+  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, standUp: noop, flightReport: () => '', flying: () => false, unstickMe: async () => exits.unstuck, respawnAsked: async () => exits.respawn },
+  'thingphysics.js': { punt: noop, grab: noop, put: (...a: any[]) => { puts.push(a); }, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
   'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scenegraph.js': { sceneAttach: noop, sceneDetach: noop },
-  'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, isDowned: () => false, getUp: noop, occupiedBody: () => null }, 'player/mybody.js': { getMe: () => null },
+  'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, vacateSeat: noop, isDowned: () => false, getUp: noop, occupiedBody: () => null }, 'player/mybody.js': { getMe: () => null },
   'edit/writes.js': { send: async (req: any) => { sentReqs.push(req); return { ok: true }; } }, 'ui/stylepanel.js': { panelAlpha: () => 1, setPanelAlpha: noop },
 };
 const at = (name: string) => fileURLToPath(new URL('../../client/lib/' + name, import.meta.url));
@@ -84,4 +86,10 @@ check("/name's help says the name is chosen at the front door by ?door (not 'the
   }
 }
 
+// /put <held> on|in <thing> [socket] aims put at a socket (the agent's put {id, to, socket?}); without on|in it sets down as before
+modules['world.js'].entities.set('lamp-1', {}).set('rack-1', {}).set('k-9', {}).set('k-8', {}); labels.set('k-9', 'red key').set('k-8', 'key rack');
+for (const [arg, want] of [['lamp in rack hook', [['lamp-1', null, { to: 'rack-1', socket: 'hook' }]]], ['lamp on rack', [['lamp-1', null, { to: 'rack-1', socket: null }]]],
+  ['red key into key rack hook', [['k-9', null, { to: 'k-8', socket: 'hook' }]]], ['"red key" onto "key rack"', [['k-9', null, { to: 'k-8', socket: null }]]], ['red key', [['k-9']]], ['', [[undefined]]]] as const) {
+  puts.length = 0; dispatch('put', arg);
+  check(`/put ${arg}`, JSON.stringify(puts) === JSON.stringify(want), JSON.stringify(puts)); }
 done();

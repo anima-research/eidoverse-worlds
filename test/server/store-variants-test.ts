@@ -416,7 +416,7 @@ async function startServer(extra: Record<string, string | undefined>, cwd?: stri
     LOGS, { from: 20000, ms: 15_000, cwd });
   const proc = s.proc, PORT = s.port;
   live = proc;
-  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
+  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.logPath) + read(s.errPath);
   const base = `http://127.0.0.1:${PORT}`;
   // readiness is identity: up only when /version carries this run's nonce, so nothing below reaches a foreign listener.
   // Asked until it answers, within a readiness bound (one slow answer is not a dead child, #381 bot review 15); a child

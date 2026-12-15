@@ -14,11 +14,12 @@
  * Run: bun run test/server/seats-store-test.ts   (scratch dirs only)
  */
 
-import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, appendFileSync as appendFileSyncReal } from "node:fs";
+import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, appendFileSync as appendFileSyncReal } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SeatStore } from "../../server/seats.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LIB = resolve(process.env.EIDOVERSE_DIR ?? join(ROOT, "..", "eidoverse-video"));
@@ -260,10 +261,9 @@ try {
     clearLock();
 
     writeFileSync(join(seatsDir, ".write-lock"), JSON.stringify({ pid: process.pid, nonce: "held-live", ts: Date.now() }));
-    const wall = Date.now, live = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200 }); let calls = 0;
-    Date.now = () => wall() - (calls++ ? 3000 : 0);
-    const w0 = performance.now(); let back: any;
-    try { back = live.propose(profile("seatdummy"), "clock-stepped"); } finally { Date.now = wall; }
+    const live = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200 }); let calls = 0;
+    const w0 = performance.now();
+    const back: any = withFakeClock({ date: (wall) => wall() - (calls++ ? 3000 : 0) }, () => live.propose(profile("seatdummy"), "clock-stepped"));
     const waited = performance.now() - w0;
     check("G2-074 a wall clock stepped back 3 s while a live holder keeps the lock doesn't stretch the 200 ms wait",
       !back.ok && back.status === 503 && waited < 2000, JSON.stringify({ back, waited: Math.round(waited) }));
@@ -371,6 +371,32 @@ try {
     const forked = new SeatStore(OPT, LIB);
     check("vector 5: startup refuses duplicate-revision provenance",
       forked.quarantineReason !== null && /monotonic|duplicate/.test(forked.quarantineReason ?? ""), forked.quarantineReason ?? "");
+
+    // #330: read-only `seat-accept list` never creates WORLDS_DIR or OPT_DIR (and works on an unwritable checkout)
+    {
+      const rwBase = mkdtempSync(join(tmpdir(), "eido-seat-list-rw-"));
+      const roBase = mkdtempSync(join(tmpdir(), "eido-seat-list-ro-"));
+      const rwWorlds = join(rwBase, "worlds"), rwOpt = join(rwBase, "opt");
+      const roWorlds = join(roBase, "worlds"), roOpt = join(roBase, "opt");
+      try {
+        const runList = (w: string, o: string) => Bun.spawnSync([process.execPath, join(ROOT, "tools/operator/seat-accept.ts"), "list"], {
+          env: { ...process.env, WORLDS_DIR: w, OPT_DIR: o, EIDOVERSE_DIR: LIB },
+          stdout: "pipe", stderr: "pipe",
+        });
+        const rw = runList(rwWorlds, rwOpt);
+        if (process.platform !== "win32") chmodSync(roBase, 0o555);
+        const ro = runList(roWorlds, roOpt);
+        check("seat-accept list has no write side effect: succeeds on writable and unwritable dirs without creating WORLDS_DIR or OPT_DIR (#330)",
+          rw.exitCode === 0 && /profiles\.json rev 0/.test(rw.stdout.toString()) && !existsSync(rwWorlds) && !existsSync(rwOpt)
+          && ro.exitCode === 0 && /profiles\.json rev 0/.test(ro.stdout.toString()) && !existsSync(roWorlds) && !existsSync(roOpt),
+          JSON.stringify({ rw: { code: rw.exitCode, out: rw.stdout.toString().trim(), err: rw.stderr.toString().trim(), w: existsSync(rwWorlds), o: existsSync(rwOpt) },
+            ro: { code: ro.exitCode, out: ro.stdout.toString().trim(), err: ro.stderr.toString().trim(), w: existsSync(roWorlds), o: existsSync(roOpt) } }));
+      } finally {
+        if (process.platform !== "win32") chmodSync(roBase, 0o755);
+        rmSync(rwBase, { recursive: true, force: true });
+        rmSync(roBase, { recursive: true, force: true });
+      }
+    }
   }
 } finally {
   rmSync(OPT, { recursive: true, force: true });

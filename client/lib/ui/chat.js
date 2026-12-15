@@ -181,12 +181,15 @@ export async function resyncChatAfter(seq) {
   restartWalk(before);
 }
 
-/** Tell an arrival that what they are looking at is a window, not the room's whole memory, and roughly how small. */
-export function noteHistoryContext({ total = null, shown = 0, spanMs = null } = {}) {
+/** Tell an arrival that what they are looking at is a window, not the room's whole memory, and roughly how small.
+ *  `total` is what this reader can page back to; `floored`: speech from before they arrived isn't readable (arrival-only),
+ *  so with nothing readable the note says so, and never promises scrollback the history read would refuse. */
+export function noteHistoryContext({ total = null, shown = 0, spanMs = null, floored = false } = {}) {
   if (!logEl) return;
   logEl.querySelectorAll('.hist-note').forEach((n) => n.remove());
   const known = typeof total === 'number' && total > 0;
   if (known && total <= shown) return;
+  if (total === 0 && !floored) return;
   const line = document.createElement('div');
   line.className = 'line sys hist-note';
   const span = spanMs != null && spanMs < 120000 && shown > 1
@@ -194,6 +197,7 @@ export function noteHistoryContext({ total = null, shown = 0, spanMs = null } = 
     : '';
   line.textContent = known
     ? `showing ${shown} of ${total.toLocaleString()} messages${span}. Scroll up for earlier.`
+    : floored ? 'Earlier speech, from before you arrived, isn\'t shown.'
     : 'scroll up for earlier messages';
   logEl.prepend(line);
 }
@@ -634,7 +638,7 @@ function initSidePane() {
     head.setAttribute('role', 'button'); head.tabIndex = 0;
     head.addEventListener('click', () => { if (sideSt.open) toggleSide(); });
     head.addEventListener('keydown', (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && sideSt.open) { e.preventDefault(); e.stopPropagation(); toggleSide(); }
+      if ((e.key === 'Enter' || e.key === ' ') && sideSt.open) { e.preventDefault(); e.stopPropagation(); toggleSide(); }   // keys: none — the People Here toggle's Enter / Space (a button's own keys)
     });
   }
 
@@ -828,7 +832,7 @@ function initChatGear() {
   document.addEventListener('pointerdown', (e) => {
     if (!pop.hidden && !pop.contains(e.target) && !gearAnchor?.contains(e.target)) closePop();
   }, true);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden && gearAnchor) { e.preventDefault(); closePop(); } });   // on document: before the window's cancel fallback
   applyChatPrefs();
 }
 
@@ -928,15 +932,15 @@ export function initChat({ send, typing, people, person }) {
     e.stopPropagation();
 
     if (acItems.length) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); return moveAC(1); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); return moveAC(-1); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); return moveAC(1); }   // keys: none — the chat box's ↑↓ through its autocomplete
+      if (e.key === 'ArrowUp') { e.preventDefault(); return moveAC(-1); }   // keys: none — the chat box's ↑↓ through its autocomplete
       if (e.key === 'Tab' || (e.key === 'Enter' && acKind)) { e.preventDefault(); return acceptAC(); }
       if (e.key === 'Escape') { e.preventDefault(); return closeAC(); }
     }
 
     if (e.key === 'Escape') { chat.close(); return; }
 
-    if (e.key === 'ArrowUp' && !inputEl.value.trim() || (e.key === 'ArrowUp' && historyIdx >= 0 && !inputEl.value.slice(0, inputEl.selectionStart ?? 0).includes('\n'))) {
+    if (e.key === 'ArrowUp' && !inputEl.value.trim() || (e.key === 'ArrowUp' && historyIdx >= 0 && !inputEl.value.slice(0, inputEl.selectionStart ?? 0).includes('\n'))) {   // keys: none — the chat box's ↑ recalls what you sent
       if (sentHistory.length) {
         e.preventDefault();
         historyIdx = Math.min(historyIdx + 1, sentHistory.length - 1);
@@ -945,7 +949,7 @@ export function initChat({ send, typing, people, person }) {
       }
       return;
     }
-    if (e.key === 'ArrowDown' && historyIdx >= 0 && !inputEl.value.slice(inputEl.selectionEnd ?? inputEl.value.length).includes('\n')) {
+    if (e.key === 'ArrowDown' && historyIdx >= 0 && !inputEl.value.slice(inputEl.selectionEnd ?? inputEl.value.length).includes('\n')) {   // keys: none — the chat box's ↓ steps back through what you sent
       e.preventDefault();
       historyIdx--;
       setInput(historyIdx < 0 ? '' : sentHistory[sentHistory.length - 1 - historyIdx]);

@@ -10,6 +10,7 @@ import { register as registerAction } from './actions.js';
 import { openLantern, closeLantern, isLanternOpen, CHORD, pillPinned, setPillPinned } from './commandbar.js';
 import { el, openOverlay, resetHudLayout, toast, toggleHelp } from './ui.js';
 import { SEARCH_ENTRY, bindMenu, dockEntries, iconOf, paintDock, pins, savePins } from './ui-dock.js';
+import { keyLabel } from '../../../shared/input.js';
 const $ = (id) => document.getElementById(id);
 
 addEventListener('keydown', (e) => { if (e.key === 'Alt') document.body.classList.add('altgrab'); });
@@ -62,10 +63,12 @@ function initEMenu() {
   bus.on('dock-moved', () => { paintLayoutBar(); if (!m.hidden) { anchorBeside(m); placeSub(); } });
   bus.on('mic:indicator', () => paintEMenu());
 
-  addEventListener('keydown', (e) => {
+  document.addEventListener('keydown', (e) => {   // on document: before the window's cancel fallback (controller.js)
     if (e.key !== 'Escape') return;
     if (!m.hidden) { if (subFor) closeSub(); else toggleEMenu(false); }
     else if (isLayoutMode()) setLayoutMode(false);
+    else return;
+    e.preventDefault();
   });
   addEventListener('pointerdown', (e) => {
     const t = e.target instanceof Element ? e.target : null;
@@ -226,7 +229,7 @@ function topItems() {
     { id: 'respawn', icon: 'flag', label: 'Respawn', title: '/respawn takes you back to the world\'s arrival place.', away: true, run: () => bus.emit('command', { cmd: 'respawn' }) },
     'sep',
     loginItem(),
-    { id: 'help', icon: 'question', label: 'Help', key: 'H', away: true, run: () => toggleHelp() },
+    { id: 'help', icon: 'question', label: 'Help', key: keyLabel('key:help'), away: true, run: () => toggleHelp() },
     { id: 'keys', icon: 'keyboard', label: 'Keys', away: true, run: () => openKeys() },
     { id: 'about', icon: 'info', label: 'About', sub: true },
   ];

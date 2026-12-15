@@ -13,7 +13,8 @@
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, archiveTo, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE, scratch, archiveTo, linkInto } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -39,7 +40,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["occupied: a seat is left by walking off", "protocol/authority/bodyverbs.js", [["if (w.presence.occupants?.[actor]) clearOccupant(w, actor); }", "}"], ["else delete w.presence.bodies[actor].size; leftOccupied(w, st, actor, to);", "else delete w.presence.bodies[actor].size;"]], "", ["S12", "S21"]],
   ["occupied: one body per socket", "protocol/authority/use.js", "{ const t = taken(pick); if (t) refuse(\"occupied\"", "{ const t = null; if (t) refuse(\"occupied\"", ["S22"]],
   ["occupied: the free socket is picked", "protocol/authority/use.js", "ok.find((x) => !taken(x)) ?? ok[0]", "ok[0]", ["S22"]],
-  ["occupied: snap passes over a sat-in socket", "protocol/authority/manipulate.js", "if (sat?.who) { out.notes.push(", "if (false) { out.notes.push(", ["S23"]],
+  ["occupied: snap passes over a sat-in socket", "protocol/authority/manipulate.js", "if (sat?.who) return { code: \"occupied\"", "if (false) return { code: \"occupied\"", ["S23"]],
   ["occupied: a thing in a socket", "protocol/authority/occupants.js", "const thing = Object.keys(st.entities).find((k) => st.entities[k].c.parent?.to === sock); return thing ? { thing } : null; }", "return null; }", ["S24"]],
   ["occupied: a switched-off socket is no seat", "protocol/authority/occupants.js", "isSocketC(st.entities[s.to]?.c) && !offChain(st, s.to) ? s : null; }", "isSocketC(st.entities[s.to]?.c) ? s : null; }", ["S22"]],
   ["occupied: standing on it", "protocol/authority/occupants.js", "boxes.some((x) => feetOn(x, b.at))) return { who, how: \"is standing on\" };", "false) return { who, how: \"is standing on\" };", ["S13"]],
@@ -59,37 +60,12 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["the wall at the body's own size", "protocol/authority/manipulate.js", "const s = lawOf(me.size).scale;", "const s = 1;", ["S25"]],
   ["CONTROL (no-op: must stay green)", "protocol/physconst.js", "export const REACH = 1.5;", "export const  REACH = 1.5;", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/shove-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server"]) copyTree(path.join(ENGINE, sub), path.join(d, sub));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0;
-  const only = opt("only")?.split(",") ?? null;
-  for (const [name, file, find, repl, cases] of MUTANTS) {
-    if (only && !cases.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cases.length)) continue;
-    ran++; const d = mutantTree("smut"); const f = path.join(d, "shared", file); let src = readLF(f);
-    const pairs: [string, string][] = Array.isArray(find) ? find : [[find, repl]];   // a gate in two places is reverted in both
-    if (pairs.some(([a]) => src.split(a).length !== 2)) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the gate moved?)`); continue; }
-    for (const [a, b] of pairs) src = src.replace(a, () => b);
-    fs.writeFileSync(f, src);
-    const r = await runSelf(d, cases.length ? cases : null);
-    const redIds = [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? r.code !== 0 && cases.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
-  }
-  if (only && !ran) { console.log(`FAIL --only ${only.join(",")} selected no mutant`); process.exit(2); }
-  console.log(`[shove-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its cases red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+const runSelf = selfRunner("test/protocol/shove-check.ts");
+if (argv.includes("--mutants")) await runMutants("shove-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("smut", { copy: ["shared", "server"] }),
+  run: runSelf,
+});
 if (argv.includes("--control")) {
   const d = scratch("sctl"); const r0 = archiveTo(ENGINE, BASE, ["shared", "server"], d);
   if (r0.exitCode !== 0) { console.log(`FAIL can't extract ${BASE}: ${r0.stderr}`); process.exit(1); }

@@ -4,7 +4,7 @@
 //   SHOT=path.png bun test/labs/roaming-renderer.lab.ts          (owns a scratch server with both worlds founded)
 //   LOBBY=<w> WORLD=<w> JOIN_KEY=<k> AGENT_TOKEN=<t> bun test/labs/roaming-renderer.lab.ts http://host:port   (a running server:
 //   both worlds founded by its operator, WORLD owned by the agent the token enrols, which must be `builder-agent` (the
-//   name /snap follows); joining never founds one. It leaves its four crates in WORLD: use a scratch world)
+//   name /screenshot follows); joining never founds one. It leaves its four crates in WORLD: use a scratch world)
 // A roaming renderer page waits in a lobby world; an "agent" then joins another world alone and builds there (several
 // crates). Its arrival alone must send the renderer over (pre-warm); a screenshot must come only once the world is
 // REALIZED (read just after the reply: as many real models as crates, nothing loading; a crate finishing between the
@@ -29,7 +29,7 @@ if (!world || !lobby) { console.error('a running server needs LOBBY and WORLD: t
 const tokDir = mkdtempSync(join(tmpdir(), 'roam-tokens-')), agentToken = live ? (process.env.AGENT_TOKEN ?? '') : crypto.randomUUID();
 if (!live) writeFileSync(join(tokDir, 'tokens.json'), JSON.stringify({ [agentToken]: { id: 'builder-agent' } }));
 const owned = await ownedWorld({ live, worlds: [lobby, world], owner: 'agent:token:builder-agent', env: { AGENT_TOKENS_PATH: join(tokDir, 'tokens.json') } });
-const base = owned.origin, key = owned.key, AUTH = { headers: { authorization: `Bearer ${key}` } };   // /snap is behind the door
+const base = owned.origin, key = owned.key, rendererKey = owned.rendererKey || key, AUTH = { headers: { authorization: `Bearer ${key}` } };   // /screenshot is behind the door
 const crates = ['blue', 'green', 'red', 'yellow'].map((c, i) => ({ type: 'request', id: `crate-${c}`, verb: 'create', args: { model: `eidoverse/assets/models/crate_large_${c}.glb`, at: { pos: [Math.cos(i * 1.57) * 4, 0, 6 + Math.sin(i * 1.57) * 4], yaw: 0 } } }));
 let ws: WebSocket | null = null, keepPose: ReturnType<typeof setInterval> | undefined;
 // A devtools port, so the watchdog's own check (deploy/render-health.ts health) can judge the roamer below. Chrome
@@ -74,7 +74,7 @@ try {
   if (tripped) await page.addInitScript((w) => {
     try { localStorage.setItem(`ew-boot-attempt:${w}`, '1'); localStorage.setItem(`ew-boot-retried:${w}`, '1'); } catch { /* storage blocked */ }
   }, lobby);
-  await page.goto(`${base}/?world=${lobby}&renderer&roam&name=roam-check&key=${encodeURIComponent(key)}`);
+  await page.goto(`${base}/?world=${lobby}&renderer&roam&name=roam-check&key=${encodeURIComponent(rendererKey)}`);
   const boot = await page.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
   console.log(JSON.stringify({ tripped, boot }));
   assert.equal(boot.lite, false, `the roaming renderer boots the full client: ${JSON.stringify(boot)}`);
@@ -103,9 +103,9 @@ try {
   // a grace while the renderer may still be loading (the crates are all made already), or (GRACE_MS=0) none: the
   // renderer must WAIT for the world rather than send what it has so far
   await Bun.sleep(Number(process.env.GRACE_MS ?? 4000));
-  const snap = async () => { const t0 = Date.now(); const r = await fetch(`${base}/snap?world=${world}&follow=builder-agent&view=third`, AUTH);
+  const shoot = async () => { const t0 = Date.now(); const r = await fetch(`${base}/screenshot?world=${world}&follow=builder-agent&view=third`, AUTH);
     return { status: r.status, ms: Date.now() - t0, png: r.ok ? new Uint8Array(await r.arrayBuffer()) : null, err: r.ok ? '' : await r.text() }; };
-  const first = await snap();
+  const first = await shoot();
   console.log(JSON.stringify({ first: { status: first.status, ms: first.ms, err: first.err.slice(0, 160) } }));
   assert.equal(first.status, 200, `the roamer came and served the screenshot: ${first.err}`);
   // read after the reply: at least as many real models as crates, nothing loading (a load ending mid-reply, or another
@@ -117,7 +117,7 @@ try {
   assert.ok(where.real >= crates.length && where.loading === 0 && where.standins === 0, `every crate loaded at capture: ${JSON.stringify(where)}`);
   if (shot && first.png) writeFileSync(shot, first.png);
   await Bun.sleep(2200);   // the broker's per-renderer cooldown
-  const second = await snap();
+  const second = await shoot();
   console.log(JSON.stringify({ second: { status: second.status, ms: second.ms } }));
   assert.equal(second.status, 200); assert.ok(second.ms < 3000, 'the renderer stays: the next screenshot is fast');
   // THE WATCHDOG'S CHECK, over real devtools: the roamer that just served two screenshots is judged healthy (frames
@@ -125,7 +125,7 @@ try {
   // fails a working renderer killed every roamer every two minutes for a week (docs/history/INCIDENTS.md, 2026-10-24).
   const verdict = await health(dbg);
   console.log(JSON.stringify({ watchdog: verdict }));
-  assert.ok(verdict.healthy && (verdict.fps ?? 0) > 0 && /snap=\d+KB/.test(verdict.reason), `the watchdog judges the working roamer healthy: ${JSON.stringify(verdict)}`);
+  assert.ok(verdict.healthy && (verdict.fps ?? 0) > 0 && /shot=\d+KB/.test(verdict.reason), `the watchdog judges the working roamer healthy: ${JSON.stringify(verdict)}`);
   const plain = await browser.newPage();
   await plain.goto(`${base}/version?probe=plain`);
   const notClient = await health(dbg, (u) => u.includes('/version?probe=plain'));
@@ -136,13 +136,13 @@ try {
   // is bad").
   await page.close();
   const again = await browser.newPage();
-  await again.goto(`${base}/?world=${lobby}&renderer&roam&name=roam-check&key=${encodeURIComponent(key)}`);
+  await again.goto(`${base}/?world=${lobby}&renderer&roam&name=roam-check&key=${encodeURIComponent(rendererKey)}`);
   const againWorld = () => again.evaluate(async () => (await import('/lib/base.js')).CONFIG.world).catch(() => null);
   const tb = Date.now(); while (Date.now() - tb < 30000 && (await againWorld()) !== world) await Bun.sleep(250);
   const backMs = Date.now() - tb;
   assert.equal(await againWorld(), world, 'the restarted roamer was sent back to the agent\'s world with no screenshot asked (sweep)');
   await again.waitForFunction(async (n) => { const m = await import('/lib/realize/models.js'); const r = m.residencyDebug(); return r.real >= n && r.loading === 0 && r.standins === 0; }, crates.length, { timeout: 60000 });
-  const afterRestart = await snap();
+  const afterRestart = await shoot();
   console.log(JSON.stringify({ afterRestart: { status: afterRestart.status, ms: afterRestart.ms, backMs } }));
   assert.equal(afterRestart.status, 200, `the first screenshot after the roamer's restart is served: ${afterRestart.err}`);
   assert.ok(afterRestart.ms < 3000, `…at once, from the roamer already there (${afterRestart.ms} ms)`);

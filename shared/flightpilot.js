@@ -1,13 +1,4 @@
-export const DEFAULT_BINDS = {
-  pitchDown: ['KeyW', 'ArrowUp'],
-  pitchUp:   ['KeyS', 'ArrowDown'],
-  bankLeft:  ['KeyA', 'ArrowLeft'],
-  bankRight: ['KeyD', 'ArrowRight'],
-  flap:      ['Space'],
-  spoil:     ['ShiftLeft', 'ShiftRight'],
-  rehearseDown:    ['KeyX'],
-  rehearseRecover: ['KeyR'],
-};
+import { MOVE_MIN, keyLabel } from './input.js';
 
 /** Control authority, per second, at the stick's full deflection. levelReturn
  *  applies only with the stick CENTRED: an autoleveller that fights a held turn
@@ -21,39 +12,36 @@ export const DEFAULT_AUTHORITY = {
   levelReturn: 1.1,
 };
 
-const held = (keys, list) => list.some((k) => keys.has(k));
-
 /**
  * One frame of piloting.
  *
- * @param {Set<string>} keys      held key codes
+ * @param {object} input  the action state (shared/input.js actions()): axisX banks (right +), axisZ pitches
+ *                        (forward, i.e. W, is nose down), jump flaps, run spoils, rehearseDown/rehearseRecover
  * @param {{bank?:number, pitch?:number}} state   flight state (read-only here)
  * @param {number} dt             seconds
- * @param {{binds?:object, authority?:object}} [opts]
+ * @param {{authority?:object}} [opts]
  * @returns {{bank:number, pitch:number, yawRate:number, flap:boolean,
  *            spoil:boolean, edges:string[]}}
  *   `edges` names one-shot intents the caller must debounce (rehearsal
  *   events), because a held key is not a repeated event.
  */
-export function pilotInput(keys, state, dt, opts = {}) {
-  const B = { ...DEFAULT_BINDS, ...(opts.binds || {}) };
+export function pilotInput(input, state, dt, opts = {}) {
   const A = { ...DEFAULT_AUTHORITY, ...(opts.authority || {}) };
 
   let bank = state.bank ?? 0;
   let pitch = state.pitch ?? 0;
 
-  const l = held(keys, B.bankLeft), r = held(keys, B.bankRight);
-  if (l && !r) bank -= A.bankRate * dt;
-  else if (r && !l) bank += A.bankRate * dt;
+  // a stick inside MOVE_MIN is centred: the autoleveller only acts hands-off (a key is -1, 0 or 1)
+  const bx = input.axisX ?? 0;
+  if (Math.abs(bx) > MOVE_MIN) bank += A.bankRate * dt * bx;
   else {
     const back = Math.min(Math.abs(bank), A.levelReturn * dt);
     bank -= Math.sign(bank) * back;
   }
   bank = clamp(bank, -A.maxBank, A.maxBank);
 
-  const d = held(keys, B.pitchDown), u = held(keys, B.pitchUp);
-  if (d && !u) pitch -= A.pitchRate * dt;
-  else if (u && !d) pitch += A.pitchRate * dt;
+  const pz = input.axisZ ?? 0;
+  if (Math.abs(pz) > MOVE_MIN) pitch += A.pitchRate * dt * pz;
   else {
     const back = Math.min(Math.abs(pitch), A.levelReturn * dt);
     pitch -= Math.sign(pitch) * back;
@@ -63,27 +51,28 @@ export function pilotInput(keys, state, dt, opts = {}) {
   const yawRate = A.turnPerBank * bank;
 
   const edges = [];
-  if (held(keys, B.rehearseDown)) edges.push('down');
-  if (held(keys, B.rehearseRecover)) edges.push('recover');
+  if (input.rehearseDown) edges.push('down');
+  if (input.rehearseRecover) edges.push('recover');
 
   return {
     bank, pitch, yawRate,
-    flap: held(keys, B.flap),
-    spoil: held(keys, B.spoil),
+    flap: !!input.jump,
+    spoil: !!input.run,
     edges,
   };
 }
 
 export { airspeedAfter } from './flight.js';
 
-/** Human-readable key hint for a HUD. */
-export function pilotHelp(binds = DEFAULT_BINDS) {
+/** Human-readable key hint for a HUD, read from the binding table (shared/input.js). */
+export function pilotHelp() {
+  const k = (id) => keyLabel(id);
   return [
-    'W/S  nose down / up (trade altitude for speed)',
-    'A/D  bank left / right (a banked wing turns)',
-    'Shift  spoil -- bleed altitude without gaining speed',
-    'Space  flap (expensive: -2/s stamina, you are a glider)',
-    'X  rehearse DOWN   R  rehearse RECOVER',
+    `${k('forward')}/${k('back')}  nose down / up (trade altitude for speed)`,
+    `${k('left')}/${k('right')}  bank left / right (a banked wing turns)`,
+    `${k('run')}  spoil -- bleed altitude without gaining speed`,
+    `${k('jump')}  flap (expensive: -2/s stamina, you are a glider)`,
+    `${k('rehearseDown')}  rehearse DOWN   ${k('rehearseRecover')}  rehearse RECOVER`,
   ].join('\n');
 }
 

@@ -127,12 +127,12 @@ for (const src of SOURCES) {
 {
   const AZ = 200 * Math.PI / 180;   // radians
   const { ag } = await rig({ hours: 8, rate: 24, clouds: "cumulus", azimuth: AZ, forecast: policyArgs });
-  ag.look();
+  ag.look(); ag.look();   // twice: look converts what it prints, never the sky it keeps
   const sky = ag.worldInfo.sky;
   check("World.sky is an object, not a string", typeof sky === "object" && sky !== null && typeof sky !== "string");
-  check("authored/folded fields survive (hours, clouds, azimuth, ts, forecast)",
-    sky.hours === 8 && sky.clouds === "cumulus" && sky.azimuth === AZ && sky.ts === T0 && !!sky.forecast,
-    JSON.stringify(sky));
+  check("authored/folded fields survive (hours, clouds, ts, forecast); azimuth reads 200° as inspect @world shows it, and the kept sky stays radians",
+    sky.hours === 8 && sky.clouds === "cumulus" && sky.azimuth === 200 && ag.senses.skyState.azimuth === AZ && sky.ts === T0 && !!sky.forecast,
+    JSON.stringify({ shown: sky, kept: ag.senses.skyState?.azimuth }));
   check("derived fields ride alongside",
     typeof sky.currentHour === "number" && typeof sky.description === "string"
       && ["authored", "forecast", "manual"].includes(sky.source)

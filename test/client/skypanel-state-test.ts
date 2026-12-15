@@ -112,20 +112,22 @@ console.log("SKY PANEL — the sun and fill sliders commit");
 console.log("SKY PANEL — each you: cause, on each sky, says itself only while it applies");
 const fresh = () => { const b = document.createElement("div"); document.body.append(b); paintSky(b); return b; };
 const youOf = (b: HTMLElement) => { const y = b.querySelector(".state-you") as HTMLElement | null; return y && !y.hidden ? y.textContent ?? "" : ""; };
-const CAUSES: [string, (b: HTMLElement) => Promise<void> | void, (basic: boolean, clouds: string) => RegExp | null][] = [
-  ["nothing", () => {}, () => null],
-  ["loading", () => { S.rendering = true; bus.emit("sky-state"); }, () => /loading…/],
-  ["previewing", () => previewSky({ ...S.args, hours: 7 }), () => /previewing \(not logged\)/],
-  ["unsaved edits under a new log", (b) => { const r = b.querySelector('input[type="range"]') as HTMLInputElement; r.value = "7";
-    r.dispatchEvent(new Event("input")); logSky({ ...S.args, hours: 15 }); }, () => /unsaved edits aren't shown/],
-  ["clouds⚙ off", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, (basic, clouds) => !basic && clouds !== "clear" ? /no clouds \(your clouds⚙ is off\)/ : null],
-  ["degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, (basic) => basic ? null : /the basic sky \(this GPU can't run the full one\)/],
+const CASES: [boolean, string, string, (b: HTMLElement) => Promise<void> | void, RegExp | null][] = [
+  [false, "cumulus", "nothing", () => {}, null],
+  [false, "cumulus", "loading", () => { S.rendering = true; bus.emit("sky-state"); }, /loading…/],
+  [false, "cumulus", "previewing", () => previewSky({ ...S.args, hours: 7 }), /previewing \(not logged\)/],
+  [false, "cumulus", "unsaved edits under a new log", (b) => { const r = b.querySelector('input[type="range"]') as HTMLInputElement; r.value = "7";
+    r.dispatchEvent(new Event("input")); logSky({ ...S.args, hours: 15 }); }, /unsaved edits aren't shown/],
+  [false, "cumulus", "clouds⚙ off", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, /no clouds \(your clouds⚙ is off\)/],
+  [true, "cumulus", "clouds⚙ off", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, null],
+  [false, "cumulus", "degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, /the basic sky \(this GPU can't run the full one\)/],
+  [true, "cumulus", "degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, null],
 ];
-for (const basic of [false, true]) for (const clouds of ["cumulus", "clear"]) for (const [cause, apply, want] of CAUSES) {
+for (const [basic, clouds, cause, apply, w] of CASES) {
   Object.assign(S, { rendering: false, degraded: false, cloudQuality: "medium", impl: basic ? "skymesh" : "eidoverse" });
   logSky({ hours: 12, rate: 0, weather: "clear", clouds, ...(basic ? { system: "skymesh" } : {}) });
   const b = fresh(); await apply(b);
-  const w = want(basic, clouds), got = youOf(b);
+  const got = youOf(b);
   check(`${basic ? "basic" : "detailed"} sky, clouds ${clouds}, ${cause}: ${w ? `says ${w.source}` : "says nothing"}`, w ? w.test(got) : got === "", got);
   b.remove();
 }

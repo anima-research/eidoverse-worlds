@@ -29,6 +29,7 @@ if (v === "orphan" && !existsSync(src + ".orphan")) {   // first run: a grandchi
   const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }); g.unref();   // win32 too, to outlive us: a leaf, so no window
   writeFileSync(src + ".orphan", String(g.pid)); mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, "tiny"); process.exit(0);
 } else if (v === "orphan") v = "0";
+if (v === "noenc") { if (process.argv.some((a) => a.startsWith("--"))) process.exit(3); v = "0"; }   // real host without toktx: store-min succeeds, --ktx2/--lod exit 3
 if (v === "0") { mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, "tiny"); process.exit(0); }
 if (v === "long") {
   for (let i = 0; i < 30; i++) err(\`[optimize] per-texture note \${i}: no sharp to resize it — a long line padded out to well over one hundred characters of text\`);
@@ -161,6 +162,38 @@ ok(ran.invoked.some((d) => d.includes("planted.glb")), `SKIP_OPT_SWEEP unset: th
     { env: { ...process.env, SKIP_OPT_SWEEP: "0", OPT_RECEIPTS: rf, EIDOVERSE_DIR: lib }, cwd: import.meta.dir + "/../..", encoding: "utf8" });
   const got = readFileSync(rf, "utf8").split("\n").filter((d) => d.includes("dup.glb"));
   ok(got.length === 2, `a ↻ then the boot sweep, one model: ${got.length} encode(s) for it (want 2: one --ktx2, one --lod) ${JSON.stringify(got)}`); }
+// 9. no encoder (exit 3) retires stale .deferred markers (#230): on --lod, on the --ktx2 pass that flips ktx2Skip, on
+//    queued --ktx2 passes spliced out behind it, and on later queueOptimize() calls once ktx2Skip is already set.
+{ const noencOpt = join(root, "opt-noenc"), st = join(noencOpt, "store"); mkdirSync(st, { recursive: true });
+  const { ktx2VariantPath, lodVariantPath } = await import("../../server/store-variants.ts");
+  const plant = (name: string) => {
+    const p = join(st, name);
+    writeFileSync(p, Buffer.alloc(500, 3)); writeFileSync(p + ".verdict", "noenc");
+    writeFileSync(ktx2VariantPath(p) + ".deferred", "child died (SIGTRAP)");
+    writeFileSync(lodVariantPath(p) + ".deferred", "child died (SIGTRAP)");
+    return p;
+  };
+  const a = plant("a.glb"), b = plant("b.glb"), c = join(st, "c.glb"), d = join(st, "d.glb");
+  const r = spawnSync(process.execPath, ["-e", `
+    const { writeFileSync } = await import("node:fs");
+    const u = await import("./server/upload.ts");
+    const { ktx2VariantPath } = await import("./server/store-variants.ts");
+    u.sweepStore(); await u.optIdle();
+    for (const p of [${JSON.stringify(c)}, ${JSON.stringify(d)}]) {
+      writeFileSync(p, Buffer.alloc(500, 3));
+      writeFileSync(p + ".verdict", "noenc");
+      writeFileSync(ktx2VariantPath(p) + ".deferred", "child died (SIGTRAP)");
+    }
+    u.queueOptimize(${JSON.stringify(c)});
+    u.rebuildAsset("store/d.glb");
+    await u.optIdle();
+    console.log(JSON.stringify(u.optStatus()));
+  `], { env: { ...process.env, SKIP_OPT_SWEEP: "0", OPT_DIR: noencOpt }, cwd: import.meta.dir + "/../..", encoding: "utf8" });
+  const markers = [ktx2VariantPath(a), lodVariantPath(a), ktx2VariantPath(b), lodVariantPath(b), ktx2VariantPath(c), ktx2VariantPath(d)].map((p) => `${p}.deferred`);
+  const left = markers.filter((m) => existsSync(m)).map((m) => basename(m));
+  const status = JSON.parse(r.stdout.split("\n").find((l) => l.startsWith("{")) || "{}");
+  ok(left.length === 0 && status.deferred === 0 && !existsSync(ktx2VariantPath(a) + ".failed") && !existsSync(lodVariantPath(a) + ".failed"),
+    `no-encoder exit 3 retires stale .deferred across --ktx2, spliced queue, --lod, queueOptimize, and rebuildAsset (left=${JSON.stringify(left)}, status=${JSON.stringify(status)})`); }
 rmSync(root, { recursive: true, force: true });
 console.log("optimize-pump: cases passed");
 process.exit(0);   // row 6's build check leaves its 96 s race timer pending (buildcheck-queue.ts runWorker)

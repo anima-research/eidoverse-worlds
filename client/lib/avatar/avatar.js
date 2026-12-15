@@ -2,7 +2,7 @@ import { THREE, scene, camera, renderer } from '../core.js';
 import { makeCapsuleVrm } from './capsulebody.js';
 import { FADE_PRESS } from './locomotion_clip.js';
 import { report, angleDelta } from '../base.js';
-import { swimPose } from '../../../shared/swimpose.js';
+import { swimPose, usesSwimPose } from '../../../shared/swimpose.js';
 import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
@@ -1091,7 +1091,7 @@ export class Avatar {
       if(r?.live && node.quaternion.equals(r.out))node.quaternion.copy(r.base);
     }
     this._swimNodes=[];
-    if(this.locomotion?.medium==='water' && this.locomotion?.body!=='submarine' && !SWIM_CLIPS.includes(this.postureSlot) && !this._limp && !this._override && !this.onceAnim){
+    if (usesSwimPose(this.locomotion, this.postureSlot, { limp: this._limp, override: !!this._override, onceAnim: !!this.onceAnim })) {
       for(const [name,rotation] of Object.entries(swimPose(now/1000,this.locomotion.mode==='surface'))){
         const node=this.vrm.humanoid?.getNormalizedBoneNode(name);if(!node)continue;
         const r=this._composeBegin(node);
