@@ -575,8 +575,8 @@ try {
   await page(`const m = await import('/lib/net.js'); await m.sendRequest('create', { id: 'hysign', components: { label: 'History sign', transform: { pos: [${me[0]} + 2, 1.2, ${me[1]} + 2] }, text: { text: 'HI', size: 0.2, width: 5.076 } } });
     await new Promise((z) => setTimeout(z, 1600)); return await m.sendRequest('set', { id: 'hysign', component: 'text', value: { text: 'HI', size: 0.2, width: 3.912 } });`);
   await sleep(800);
-  const r = await page(`const b = await import('/lib/edit/build.js'), sg = await import('/lib/scenegraph.js'), base = await import('/lib/base.js'); b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hysign'); await __drawnFor(600);   // the panels repaint on frames
-    base.bus.emit('edit-righttab', 'history'); let lines = []; const h0 = performance.now();   // 15 s at most: one evaluate gets 60 s
+  const r = await page(`const h0 = performance.now(), b = await import('/lib/edit/build.js'), sg = await import('/lib/scenegraph.js'), base = await import('/lib/base.js'); b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hysign'); await __drawnFor(600);   // the panels repaint on frames
+    base.bus.emit('edit-righttab', 'history'); let lines = [];   // no read starts 15 s after this evaluate began, so it ends inside one evaluate's 60 s
     for (let i = 0; i < 20 && performance.now() - h0 < 15000 && !lines.some((l) => /width/.test(l)); i++) { const drew = await __drawnFor(250); lines = [...document.querySelectorAll('[data-frame="history"] .sp-info')].map((e) => e.textContent); if (!drew) break; }
     base.bus.emit('edit-righttab', 'inspector'); b.setBuildMode(false); const n = await import('/lib/net.js'); await n.sendRequest('delete', { id: 'hysign' }); return lines.slice(0, 4);`);
   check("HY1 History says what an edit changed: 'text: width 5.076 → 3.912'", r?.some((l: string) => /text: width 5\.076 → 3\.912/.test(l)), r);
