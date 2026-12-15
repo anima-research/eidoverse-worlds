@@ -24,9 +24,13 @@ const pos3 = (p: unknown): [number, number, number] | null =>
     ? [p[0], p[1], p[2]] : null;
 
 /** ONE full resolved volume signature used by geoKey, volSigList, and zoneHold.sig so fields can never drift (MUST #1).
- *  `audioVolumesOf()` puts every resolved geometry & transform field (id, priority, label, inOut, outIn, audioNear,
- *  audioRadius, shape, center, q, size/radius/height) directly on `v` as JSON-serializable values (skipping only `toLocal`). */
-const volSigOne = (v: any) => JSON.stringify(v);
+ *  Serializes EVERY resolved field `audioVolumesOf()` puts on `v` (skipping only `toLocal`), rounding float vectors to
+ *  1 mm / 1e-4 so matrix-multiply float noise never triggers spurious edits. */
+const volSigOne = (v: any) => JSON.stringify(v, (k, val) => {
+  if ((k === "center" || k === "size") && Array.isArray(val)) return val.map((n) => Math.round(n * 1000));
+  if (k === "q" && Array.isArray(val)) return val.map((n) => Math.round(n * 10000));
+  return val;
+});
 const volSigList = (vols: any[]) => JSON.stringify(vols.map(volSigOne));
 
 export class SpeechGate {
@@ -231,18 +235,30 @@ export class SpeechGate {
             floodSet = true;
           }
           for (const sk of changedScriptsNow) this.scriptFloodUntil.set(sk, now + PRIVACY_LOST_GRACE_MS);
-          // SHOULD #1: on overflow, also flood any client whose zone hold is unsettled (mid-250ms debounce or raw != held).
-          for (const c of this.w.clients) {
-            if (c.spectator || (c.surface ?? "world") !== "world") continue;
-            const hold = this.zoneHold.get(c);
-            if (!hold) continue;
-            const p = this.posOf(c);
-            const rawVols = p ? audioVolumesAt(nextVolumes, p) : [];
-            const rawId = (rawVols.find((v) => v.inOut === 0) ?? rawVols[0])?.id ?? null;
-            if (hold.pendingId !== hold.id || hold.id !== rawId) {
-              this.clientFloodUntil.set(c, now + PRIVACY_LOST_GRACE_MS);
-              this.pendingChangedClients.add(c);
-              floodSet = true;
+          // Narrowed unsettled-hold rule (R9): on overflow, flood an unsettled client ONLY if their held, pending,
+          // or current raw volume actually changed on this edit (never mutes an unrelated walker 500 m away).
+          const prevById = new Map(prevVolumes.map((v) => [v.id, volSigOne(v)]));
+          const nextById = new Map(nextVolumes.map((v) => [v.id, volSigOne(v)]));
+          const changedVolIds = new Set<string>();
+          for (const [id, sig] of prevById) if (nextById.get(id) !== sig) changedVolIds.add(id);
+          for (const [id, sig] of nextById) if (prevById.get(id) !== sig) changedVolIds.add(id);
+          if (changedVolIds.size) {
+            for (const c of this.w.clients) {
+              if (c.spectator || (c.surface ?? "world") !== "world") continue;
+              const hold = this.zoneHold.get(c);
+              if (!hold) continue;
+              const p = this.posOf(c);
+              const rawVols = p ? audioVolumesAt(nextVolumes, p) : [];
+              const rawId = (rawVols.find((v) => v.inOut === 0) ?? rawVols[0])?.id ?? null;
+              const unsettled = hold.pendingId !== hold.id || hold.id !== rawId;
+              const touchesMe = (hold.id != null && changedVolIds.has(hold.id))
+                || (hold.pendingId != null && changedVolIds.has(hold.pendingId))
+                || (rawId != null && changedVolIds.has(rawId));
+              if (unsettled && touchesMe) {
+                this.clientFloodUntil.set(c, now + PRIVACY_LOST_GRACE_MS);
+                this.pendingChangedClients.add(c);
+                floodSet = true;
+              }
             }
           }
         }
