@@ -760,22 +760,29 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     await ann.req("kick", { who: kickee.actor, reason: "test-kick" });
     const kickLeave = await tryUntil("LeaveObs sees KickPerson reason=kicked", () => obs.since(kObs3).find((m) => m.type === "leave" && m.id === "KickPerson"), { ms: 2000, step: 20 });
 
-    // Session takeover (same account, different display name) -> routes through departClient: broadcasts "replaced" + remembers pose
+    // Session takeover (same account, different display name) -> routes through departClient: broadcasts "replaced" + remembers pose,
+    // WITHOUT calling departed(actorId) so the same account's authority body & holds stay intact.
     const kObs4 = obs.msgs.length;
     const repA = await sock("RepOld", { account: "local:rep-acct" });
-    repA.at(55, 66);
-    await repA.req("help");
+    repA.at(8, 8);
+    const cup = await ann.req("create", { components: { transform: tf0([8, 0, 8]), grabbable: { who: "basic" } } });
+    const cupId = cup?.refs?.[0]?.id;
+    await repA.req("move", { to: [8, 0, 8] });
+    const grabbed = await repA.req("grab", { id: cupId });
     const repB = await sock("RepNew", { account: "local:rep-acct" });
     const repLeave = await tryUntil("LeaveObs sees RepOld reason=replaced", () => obs.since(kObs4).find((m) => m.type === "leave" && m.id === "RepOld"), { ms: 2000, step: 20 });
-    const repRestored = Array.isArray(repB.snap?.restore?.p) && Math.abs(repB.snap.restore.p[0] - 55) < 0.2;
+    const repRestored = Array.isArray(repB.snap?.restore?.p) && Math.abs(repB.snap.restore.p[0] - 8) < 0.2;
+    const repKeptHold = await repB.req("drop", { id: cupId });
+    await ann.req("delete", { id: cupId });
     repA.close(); repB.close(); obs.close();
 
     ok(leftAck1?.world === "glade" && leftAck2?.world === null && byeLeave?.reason === "left"
       && dropLeave?.reason === "timed-out" && clean1001Leave?.reason === "left" && hostLostLeave?.reason === "timed-out"
       && byeRestored && dropRestored
-      && kickLeave?.reason === "kicked" && repLeave?.reason === "replaced" && repRestored,
-      "L1 #58 leave wire reasons (left/timed-out/replaced/kicked), real 1006 drop, 4001 host-loss, takeover departClient, and goodbye-vs-crash parity",
-      { leftAck1, leftAck2, byeLeave, dropLeave, clean1001Leave, hostLostLeave, byeRestored, dropRestored, kickLeave, repLeave, repRestored });
+      && kickLeave?.reason === "kicked" && repLeave?.reason === "replaced" && repRestored
+      && grabbed?.ok === true && repKeptHold?.ok === true,
+      "L1 #58 leave wire reasons (left/timed-out/replaced/kicked), real 1006 drop, 4001 host-loss, takeover keeps holds, and goodbye-vs-crash parity",
+      { repRestored, grabbed, repKeptHold, byeRestored, dropRestored, repLeave });
   }
 
   for (const s of [ann, spk, near, far, inA, inB, out, spec, singer, crowd]) s.close(); }

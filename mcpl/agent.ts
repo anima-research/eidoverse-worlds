@@ -472,9 +472,9 @@ export class WorldAgent {
   /** Deliberate death: stop the body, never reconnect. Sessions MUST call
    *  this (not ws.close()) — the auto-reconnect below otherwise resurrects
    *  the body as a zombie that fights its successor over the identity.
-   *  Only deliberate departures (leaveGracefully / travel) send `{ type: "leave" }`;
-   *  host-loss closes with 4001 ("host lost") so the world announces "timed-out". */
-  close(opts?: { code?: number; reason?: string; sendLeave?: boolean }) {
+   *  Host-loss closes with 4001 ("host lost") so the world announces "timed-out";
+   *  clean closes (1000) announce "left". */
+  close(opts?: { code?: number; reason?: string }) {
     this.closed = true;
     if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
     ++this.bodyEpoch;
@@ -493,12 +493,8 @@ export class WorldAgent {
     this.senses.forgetGround();
     forgetAllSourceStates(this.videoStates);
     for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
-    const wasJoined = this.joined;
     this.joined = false;
     if (this.ws?.readyState === 1) {
-      if (opts?.sendLeave && wasJoined) {
-        try { this.ws.send(JSON.stringify({ type: "leave" })); } catch { }
-      }
       try { this.ws.close(opts?.code ?? 1000, opts?.reason ?? "left"); } catch { }
     } else {
       try { this.ws?.close(); } catch { }

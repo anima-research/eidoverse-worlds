@@ -929,10 +929,10 @@ async function shut(h: { ws: WebSocket }) {
     const leftRes = await leaver.request("tools/call", { name: "leave", arguments: {} });
     check("#58 leave succeeds and confirms clean removal",
       !leftRes.result?.isError && /Left "commons"/.test(txt(leftRes)), txt(leftRes));
-    await until("observer receives leave broadcast with reason=left",
+    const sawLeft = await tryUntil("observer receives leave broadcast with reason=left",
       () => obsMsgs.slice(kObs).some((m) => m.type === "leave" && m.id === "roamer" && m.reason === "left"), { ms: 3000 });
     check("#58 observer sees reason=left (not timed-out) on explicit leave",
-      obsMsgs.slice(kObs).some((m) => m.type === "leave" && m.id === "roamer" && m.reason === "left"),
+      sawLeft === true,
       JSON.stringify(obsMsgs.slice(kObs).filter((m) => m.type === "leave")));
     check("#58 MCPL connection stays open after leave and channels/list is empty",
       leaver.ws.readyState === WebSocket.OPEN && ((await leaver.request("channels/list", {})).result?.channels ?? []).length === 0,
@@ -961,10 +961,10 @@ async function shut(h: { ws: WebSocket }) {
     const backHome = await leaver.request("tools/call", { name: "travel", arguments: { world: "commons" } });
     const kHostLoss = obsMsgs.length;
     leaver.ws.close();
-    await until("observer sees reason=timed-out when MCPL host session drops without leave",
+    const sawTimeout = await tryUntil("observer sees reason=timed-out when MCPL host session drops without leave",
       () => obsMsgs.slice(kHostLoss).some((m) => m.type === "leave" && m.id === "roamer" && m.reason === "timed-out"), { ms: 3000 });
     check("#58 dropping MCPL host session without leave announces reason=timed-out (4001 host lost)",
-      !backHome.result?.isError && obsMsgs.slice(kHostLoss).some((m) => m.type === "leave" && m.id === "roamer" && m.reason === "timed-out"),
+      !backHome.result?.isError && sawTimeout === true,
       JSON.stringify(obsMsgs.slice(kHostLoss).filter((m) => m.type === "leave")));
     obsWs.close();
   }

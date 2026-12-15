@@ -336,7 +336,7 @@ class Session {
     old.onMedia = null;
     old.onFatalClose = null;
     this.typing.stop();
-    old.close({ sendLeave: true });
+    old.close();
     this.agent = next;
     this.channelId = `world:${w}`;
     this.caughtUpTo = null;
@@ -1335,7 +1335,7 @@ wss.on("connection", (ws, req) => {
       return { ok: true, auth: f };
     };
     const prev = sessions.get(auth!.id);
-    if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close(); }
+    if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close({ hostLost: true }); }
     const session = new Session(auth!, ws, token ?? "", mintedWorld, recordStart, initialWait, recheckAuth);
     wire.rememberAuthor(auth!);
     sessions.set(auth!.id, session);

@@ -135,7 +135,7 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
       w.broadcast({ type: "leave", id: c.id, reason });
       w.scripts.onPresence("leave", c.id, c.actorId);
       w.speechGate.syncStates(Date.now());
-      if (c.actorId) w.log?.departed(c.actorId);
+      if (!c.superseded && c.actorId) w.log?.departed(c.actorId);
       reapAuxLegs(w, c, auxCloseReason);
     } else {
       retireRelayLeg(w, c.id);
