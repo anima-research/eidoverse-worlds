@@ -66,8 +66,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   const waiting: { world: World; engine: string; seq: number }[] = [];
   const eligible = (c: Client, engine: string) => engine === "auto" || (c.capture?.engine ?? "browser") === engine;
   const joinedAt = new WeakMap<Client, number>();
-  const proven = new WeakSet<Client>();
-  const pinned = (c: Client) => !!c.renderer && !c.roam && (!!c.trustedRenderer || proven.has(c));
+  const pinned = (c: Client) => !!c.trustedRenderer && !!c.renderer && !c.roam;
   const noRenderer = (world: World, engine: string) =>
     `no ${engine === "auto" ? "" : engine + " "}renderer is currently serving world "${world.name}"`;
   let waitSeq = 0;
@@ -87,7 +86,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   }
   function configure(c: Client, value: unknown) {
     retire(c, false);
-    c.capture = (c.surface ?? "world") === "world" ? captureCapability(value) : undefined;
+    c.capture = c.trustedRenderer && (c.surface ?? "world") === "world" ? captureCapability(value) : undefined;
   }
   function request(world: World, follow: string, view = "first", engine = "auto",
     frame: { dist?: number; height?: number; pitch?: number } = {}, at?: string, callerBudgetMs?: number, signal?: AbortSignal): Promise<Result> {
@@ -115,7 +114,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     }
     return dispatch(world, follow, view, engine, frame, target, timeoutMs, at, deadline, signal);
   }
-  const candidatesIn = (world: World, engine: string) => [...world.clients].filter(c => active(c, world) && (c.renderer || c.capture)
+  const candidatesIn = (world: World, engine: string) => [...world.clients].filter(c => active(c, world) && c.trustedRenderer && (c.renderer || c.capture)
     && eligible(c, engine))
     .sort((a, b) => Number(!!b.capture) - Number(!!a.capture));
   const need = (c: Client) => {
@@ -132,7 +131,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     const busy = new Set([...pending.values()].map(p => p.renderer));
     const enRoute = new Set([...travelling.keys()]);
     const onItsWay = (c: Client) => { const s = sent.get(c); return !!s && now() - s.at < travelMs && c.world?.name !== s.to; };
-    const roamers = [...allClients()].filter(c => c.roam && c.renderer && c.world && active(c, c.world)
+    const roamers = [...allClients()].filter(c => c.roam && c.trustedRenderer && c.renderer && c.world && active(c, c.world)
       && c.world !== world && !busy.has(c) && !enRoute.has(c.world.name) && !onItsWay(c) && admits(world, c))
       .map(c => ({ c, n: need(c), off: backedOff(c) }))
       .filter(r => mode === "ask" || (!r.off && (mode === "prewarm" ? r.n !== 2 : r.n === 0)))
@@ -222,7 +221,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     });
   }
   function receive(c: Client, msg: { id?: unknown; dataUrl?: unknown; error?: unknown }) {
-    if (!(c.renderer || c.capture)) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)}, which is not a renderer — dropped`);
+    if (!c.trustedRenderer || !(c.renderer || c.capture)) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)}, which is not a renderer — dropped`);
     const p = typeof msg.id === "string" ? pending.get(msg.id) : undefined;
     if (!p) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)} for an expired or unknown screenshot — dropped`);
     const stale = p.renderer !== c ? `it was sent to ${who(p.renderer)}` : p.gen !== c.gen ? "its session changed"
@@ -235,7 +234,6 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     }
     const png = pngFromDataURL(msg.dataUrl);
     if (!png) log(`[screenshot] ${msg.id}: renderer ${who(c)} sent no valid PNG (${typeof msg.dataUrl === "string" ? `${msg.dataUrl.length} chars` : typeof msg.dataUrl}) — 502`);
-    if (png) proven.add(c);
     p.finish(png ? { ok: true, png, engine: p.engine, scene: p.scene }
       : { ok: false, err: "renderer could not supply a valid image", status: 502 });
   }

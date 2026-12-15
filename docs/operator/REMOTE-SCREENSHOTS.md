@@ -2,21 +2,28 @@
 
 A participant with no renderer calls the MCPL tool `screenshot {view:"first"|"third"|"selfie"}` (its old name `snapshot` is an unknown tool).
 An optional `renderer:"unreal"|"browser"|"auto"` selects the implementation;
-auto prefers an available Unreal donor, otherwise a legacy browser donor.
+auto prefers an available credentialed Unreal renderer, otherwise a credentialed browser renderer.
 HTTP equivalents use `GET /screenshot?world=water&follow=ID&view=first&renderer=unreal`.
 No GPU or Unreal runtime is required on the world server or headless client.
 
-## Native donation (ephemeral protocol, not a log verb)
+## Credentialed renderers only (#294, ephemeral protocol, not a log verb)
 
-A client opts in at join with `capture`, or after joining with:
+Screenshots come **only** from server or local-infra renderers presenting the
+server's `RENDERER_TOKEN` with `renderer: true` at join (fail closed: when
+`RENDERER_TOKEN` is unset, no client can serve screenshots or claim `capture`).
+Untrusted client donation is refused so no participant can spoof `/screenshot`
+ahead of (or in place of) operator renderers.
+
+A credentialed renderer may advertise Unreal capture at join with `capture`, or
+after joining with:
 
 ```json
 {"type":"capture-capabilities","capture":{"version":1,"engine":"unreal","scene":"underwater-prototype"}}
 ```
 
-`capture:null` withdraws. Only the world surface can advertise this capability.
-Unlike legacy `renderer:true` (which still means an invisible browser spectator),
-native donation does not change embodiment, chat rights, or pose authority.
+`capture:null` withdraws. Only a `trustedRenderer` on the world surface can
+advertise this capability; uncredentialed `capture-capabilities` claims are
+refused with an error and never register.
 The server sends the existing framing request:
 
 ```json
@@ -26,13 +33,12 @@ The server sends the existing framing request:
 A request whose framing keeps a field once normalised also carries `frame`,
 `{dist?, height?, pitch?}` (see `docs/reference/WIRE.md`).
 
-The donor returns `{"type":"capture-result","id":"…","dataUrl":"data:image/png;base64,…"}`
+The renderer returns `{"type":"capture-result","id":"…","dataUrl":"data:image/png;base64,…"}`
 or an `error` string. The HTTP caller receives PNG bytes. The response headers
-`x-eidoverse-renderer` and `x-eidoverse-scene` identify the donor implementation.
+`x-eidoverse-renderer` and `x-eidoverse-scene` identify the renderer implementation.
 The headless tool includes a text notice for Unreal: this prototype renders its
 local underwater terrain/habitats plus remote avatars, **not** persistent world
-buildings. These untrusted donor images are visual aids, not authoritative world
-state or evidence that the server verified their contents.
+buildings.
 
 ## Consent and budgets
 

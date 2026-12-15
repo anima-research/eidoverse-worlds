@@ -261,17 +261,19 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
         return null;
       }
     }
-    c.spectator = Boolean(msg.spectate) || c.surface !== "world";
+    c.spectator = Boolean(msg.spectate) || Boolean(msg.renderer) || c.surface !== "world";
     // a status the participant DECLARES (PROTOCOL §6a): optional, presence only, relayed with arrive and the snapshot's
     // present list, never inferred from the credential, the client or anything else, never logged, never read by a gate.
     // Absent is undeclared: no word is assumed. One short lowercase word; anything else is no declaration.
     c.declares = declarationOf(msg.declares) ?? undefined;
     if (typeof msg.session === "string" && PAGE_SESSION_RE.test(msg.session)) c.presenceSession = msg.session;
-    c.renderer = Boolean(msg.renderer);
-    c.roam = c.renderer && Boolean(msg.roam);
-    c.trustedRenderer = c.renderer && Boolean(RENDERER_TOKEN) && String(msg.token ?? "") === RENDERER_TOKEN;
+    // #294: only a connection presenting RENDERER_TOKEN with renderer:true may serve screenshots or claim capture
+    // (fail closed when RENDERER_TOKEN is unset — never fall back to loopback or untrusted client donors).
+    const hasRendererCred = Boolean(RENDERER_TOKEN) && String(msg.token ?? "") === RENDERER_TOKEN;
+    c.trustedRenderer = Boolean(msg.renderer) && hasRendererCred;
+    c.renderer = c.trustedRenderer;
+    c.roam = c.trustedRenderer && Boolean(msg.roam);
     screenshots.configure(c, msg.capture);
-    if (c.renderer) c.spectator = true;
     {
       const at = agentTokens();
       let account: string | null = auth && c.sub ? c.sub : null;

@@ -19,8 +19,8 @@ function armScratchCleanup() {
 
 // `worlds`: founded in the scratch WORLDS_DIR before boot. The server never founds on join (a name with no world is
 // refused), so a page reaching ?world=<name> needs it founded; staging and commons always are. `owner` founds them.
-export async function ownedWorld({ live = null, key = process.env.JOIN_KEY || 'dev', env: extraEnv = {}, worlds = [], owner = 'owner' } = {}) {
-  if (live) return { origin: live, key, owned: false, close: async () => {} };
+export async function ownedWorld({ live = null, key = process.env.JOIN_KEY || 'dev', rendererKey = process.env.RENDERER_TOKEN || (live ? '' : 'dev-renderer'), env: extraEnv = {}, worlds = [], owner = 'owner' } = {}) {
+  if (live) return { origin: live, key, rendererKey, owned: false, close: async () => {} };
   const scratch = mkdtempSync(join(tmpdir(), 'probe-'));
   LIVE_SCRATCHES.add(scratch);
   armScratchCleanup();
@@ -35,7 +35,7 @@ export async function ownedWorld({ live = null, key = process.env.JOIN_KEY || 'd
       // SKIP_OPT_SWEEP by default: a probe server needs no variants, and the sweeps cost its boot. A probe that wants them
       // passes it in env. Its store and relay incarnation are scratch too (scratchState), never the checkout's assets/opt
       env: (port, nonce) => ({
-        ...process.env, SKIP_OPT_SWEEP: '1', JOIN_TOKEN: key, ...extraEnv, ...scratchState(extraEnv.OPT_DIR),
+        ...process.env, SKIP_OPT_SWEEP: '1', JOIN_TOKEN: key, RENDERER_TOKEN: rendererKey, ...extraEnv, ...scratchState(extraEnv.OPT_DIR),
         PORT: String(port), WORLDS_DIR: scratch, BENCH_NONCE: nonce,
       }),
       healthy: (port, nonce) => serverHealthy(port, nonce, { timeoutMs: 1000 }),
@@ -51,7 +51,7 @@ export async function ownedWorld({ live = null, key = process.env.JOIN_KEY || 'd
     await child.close();
     try { rmSync(scratch, { recursive: true, force: true }); } catch { /* best effort */ }
   };
-  return { origin, key, owned: true, close };
+  return { origin, key, rendererKey, owned: true, close };
 }
 
 /** The identity check alone, so a test can show the NEGATIVE (a responder without our nonce is refused). Polls

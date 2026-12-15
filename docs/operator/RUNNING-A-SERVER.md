@@ -173,7 +173,7 @@ deploy/deploy-vps.sh        # the tag, its installs, and both units started
 
 A unit installed from a `.template` stays as you installed it: after a deploy that changes one, install it again.
 
-**Rotating the join token** (coupled across `eidoverse` `JOIN_TOKEN`, `eidoverse-mcpl` / `eido-chatbridge` / bots `WORLD_TOKEN` or `JOIN_TOKEN`, and any Mac renderer donor `KEY` or `JOIN_TOKEN` — #41): keep the single copy in `/etc/eidoverse/join-token.env` (`JOIN_TOKEN=…`, mode `0600 root:root`) and drop any per-unit `JOIN_TOKEN=` / `WORLD_TOKEN=` lines so nothing overrides it. `deploy-vps.sh` checks every `/etc/eidoverse/*.env` by SHA-256 hash before restarting and refuses any mismatch without printing a secret. Quiet-seam rotation:
+**Rotating the join token** (coupled across `eidoverse` `JOIN_TOKEN` and `eidoverse-mcpl` / `eido-chatbridge` / bots `WORLD_TOKEN` or `JOIN_TOKEN` — #41; screenshot renderers authenticate separately with `RENDERER_TOKEN`, #294): keep the single copy in `/etc/eidoverse/join-token.env` (`JOIN_TOKEN=…`, mode `0600 root:root`) and drop any per-unit `JOIN_TOKEN=` / `WORLD_TOKEN=` lines so nothing overrides it. `deploy-vps.sh` checks every `/etc/eidoverse/*.env` by SHA-256 hash before restarting and refuses any mismatch without printing a secret. Quiet-seam rotation:
 
 ```sh
 sudoedit /etc/eidoverse/join-token.env                   # update JOIN_TOKEN=… (never echo it to logs or shell history)
@@ -181,7 +181,7 @@ sudo systemctl restart eidoverse eidoverse-mcpl          # sequencer and MCPL se
 sudo systemctl try-restart eido-chatbridge               # if installed and running
 ```
 
-Update any external renderer donor (`KEY=<new>` or `JOIN_TOKEN=<new>` for `deploy/run-mac-renderer.sh`), then verify one resident connects through MCPL and `look()` succeeds (service `active` alone does not prove the join token matched). To roll back, restore the prior line in `/etc/eidoverse/join-token.env` and restart the same units together.
+Verify one resident connects through MCPL and `look()` succeeds (service `active` alone does not prove the join token matched). External renderers (`deploy/run-mac-renderer.sh`) present `RENDERER_TOKEN` (or `KEY=<RENDERER_TOKEN>`), rotated separately from `JOIN_TOKEN`. To roll back, restore the prior line in `/etc/eidoverse/join-token.env` and restart the same units together.
 
 **Tools that write state** (`tools/world.ts found`, `translate`, the operator tools) run as the units' user with the
 server unit's environment, from the checkout, or the server can't keep writing what they made:

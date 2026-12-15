@@ -13,17 +13,21 @@ function setup(options = {}) {
   const broker = createScreenshotBroker({ cooldownMs: 0, timeoutMs: 100, arrivalTimeoutMs: 0, ...options });
   // a world has a folded state; an open one (no owner) lets every renderer in (server/access.ts)
   const world = { name: "test", clients: new Set<Client>(), state: { roles: {}, bans: {} } } as unknown as World;
-  const make = (id: string, opts = {}) => {
+  const make = (id: string, opts: Record<string, any> = {}) => {
     const messages: any[] = [];
-    const c = { id, world, spectator: false, gen: 1, surface: "world", ws: { readyState: 1, send: (s: string) => messages.push(JSON.parse(s)) }, ...opts } as Client;
+    const trusted = opts.trustedRenderer !== undefined ? opts.trustedRenderer : Boolean(opts.renderer);
+    const c = { id, world, spectator: false, gen: 1, surface: "world", trustedRenderer: trusted, ws: { readyState: 1, send: (s: string) => messages.push(JSON.parse(s)) }, ...opts } as Client;
     world.clients.add(c); return { c, messages };
   };
-  const target = make("agent"), donor = make("player");
+  const target = make("agent"), donor = make("player", { renderer: true, spectator: true, trustedRenderer: true });
   broker.configure(donor.c, cap);
   return { broker, world, make, target, donor };
 }
-test("strict capability normalization; donation does not make an embodied player a spectator", () => {
-  const { donor } = setup(); expect(donor.c.spectator).toBe(false);
+test("strict capability normalization; uncredentialed configure is refused (#294)", () => {
+  const { broker, make, donor } = setup(); expect(donor.c.capture).toEqual(cap);
+  const untrusted = make("mallory", { trustedRenderer: false });
+  broker.configure(untrusted.c, cap);
+  expect(untrusted.c.capture).toBeUndefined();
   expect(captureCapability(cap)).toEqual(cap);
   for (const bad of [null, true, {}, { ...cap, version: 2 }, { ...cap, engine: "unknown" }, { ...cap, scene: "anything" }]) expect(captureCapability(bad)).toBeUndefined();
 });
@@ -82,7 +86,7 @@ test("the cooldown runs on a monotonic clock: a wall-clock step back doesn't tur
 test("opt-out, target disconnect, renderer retirement release pending work", async () => {
   for (const who of ["donor", "target", "opt-out"] as const) {
     const { broker, world, donor, target } = setup(); const result = broker.request(world, "agent");
-    if (who === "opt-out") broker.configure(donor.c, null); else broker.retire(who === "donor" ? donor.c : target.c);
+    if (who === "opt-out") { donor.c.renderer = false; broker.configure(donor.c, null); } else broker.retire(who === "donor" ? donor.c : target.c);
     expect(await result).toMatchObject({ status: 503 }); expect(broker.pendingCount).toBe(0);
   }
 });
@@ -96,9 +100,10 @@ function roamSetup(opts = {}) {
   const all = new Set<Client>();
   const broker = createScreenshotBroker({ cooldownMs: 0, timeoutMs: 200, arrivalTimeoutMs: 400, travelMs: 400, pollMs: 10, allClients: () => all, ...opts });
   const worldOf = (name: string) => ({ name, clients: new Set<Client>(), state: { roles: {}, bans: {} } } as unknown as World);
-  const join = (world: World, id: string, extra = {}) => {
+  const join = (world: World, id: string, extra: Record<string, any> = {}) => {
     const messages: any[] = [];
-    const c = { id, world, spectator: false, gen: 1, surface: "world", ws: { readyState: 1, send: (s: string) => messages.push(JSON.parse(s)) }, ...extra } as Client;
+    const trusted = extra.trustedRenderer !== undefined ? extra.trustedRenderer : Boolean(extra.renderer);
+    const c = { id, world, spectator: false, gen: 1, surface: "world", trustedRenderer: trusted, ws: { readyState: 1, send: (s: string) => messages.push(JSON.parse(s)) }, ...extra } as Client;
     world.clients.add(c); all.add(c); return { c, messages };
   };
   const leave = (c: Client) => { c.world?.clients.delete(c); all.delete(c); c.world = null; };
@@ -647,29 +652,32 @@ test("an asker that went away leaves the queue: it is never dispatched, and does
   broker.receive(donor.c, { id: shots()[1].id, dataUrl: png });
   expect((await live).ok).toBe(true);
 });
-test("a client that only CLAIMS to be a renderer is not taken for the world's pinned one", async () => {
+test("a client without trustedRenderer cannot serve screenshots, roam, claim capture, or hold pinned grace (#294)", async () => {
   let time = 0;
   const { broker, worldOf, join, leave } = roamSetup({ now: () => time, sweepAfterMs: 0 });
   const lobby = worldOf("lobby"), w = worldOf("w"), other = worldOf("other");
-  join(w, "agentW", { tokenVerified: true });
-  const serving = join(w, "roam-serving", { renderer: true, roam: true, spectator: true });   // the roamer serving w
-  const claimer = join(w, "says-renderer", { renderer: true, spectator: true });             // no credential, no frame yet
+  const untrustedRoamer = join(lobby, "untrusted-roam", { renderer: true, roam: true, spectator: true, trustedRenderer: false });
   join(other, "agentO", { tokenVerified: true });
-  const spares = [join(lobby, "spare", { renderer: true, roam: true, spectator: true })];
+  expect(await broker.request(other, "agentO")).toMatchObject({ ok: false, status: 503 });
+  expect(untrustedRoamer.messages).toHaveLength(0);
+  join(w, "agentW", { tokenVerified: true });
+  const serving = join(w, "roam-serving", { renderer: true, roam: true, spectator: true, trustedRenderer: true });
+  const claimer = join(w, "says-renderer", { renderer: true, spectator: true, trustedRenderer: false });
+  broker.configure(claimer.c, cap);
+  expect(claimer.c.capture).toBeUndefined();
+  const spares = [join(lobby, "spare", { renderer: true, roam: true, spectator: true, trustedRenderer: true })];
   const sentTo = (world: string) => spares.reduce((n, r) => n + r.messages.filter((m) => m.type === "renderer-travel" && m.world === world).length, 0);
   broker.sweep();
-  expect(serving.messages.some((m) => m.type === "renderer-travel")).toBe(false);   // not counted as "parked" beside it
-  // and its leaving does not start a pinned renderer's grace: w is swept at once
+  expect(serving.messages.some((m) => m.type === "renderer-travel")).toBe(false);
+  // untrusted claimer leaving does not start a pinned renderer's grace: w is swept at once
   time = 1_000; broker.retire(claimer.c); leave(claimer.c); leave(serving.c);
-  time = 2_000; spares.push(join(lobby, "spare2", { renderer: true, roam: true, spectator: true })); broker.sweep();
+  time = 2_000; spares.push(join(lobby, "spare2", { renderer: true, roam: true, spectator: true, trustedRenderer: true })); broker.sweep();
   expect(sentTo("w")).toBe(1);
-  // a renderer that delivered a frame, though, is believed: it counts as pinned, and its restart's grace holds
-  const proved = join(other, "renderer-other", { renderer: true, spectator: true });
-  const ask = broker.request(other, "agentO"); await Bun.sleep(10);
-  broker.receive(proved.c, { id: proved.messages.find((m) => m.type === "capture").id, dataUrl: png }); await ask;
-  time = 3_000; broker.retire(proved.c); leave(proved.c);
+  // a trusted pinned renderer holds its restart grace window
+  const pinnedRend = join(other, "renderer-other", { renderer: true, spectator: true, trustedRenderer: true });
+  time = 3_000; broker.retire(pinnedRend.c); leave(pinnedRend.c);
   const toOther = sentTo("other");
-  time = 4_000; spares.push(join(lobby, "spare3", { renderer: true, roam: true, spectator: true })); broker.sweep();
-  expect(sentTo("other")).toBe(toOther);                              // no roamer sent to load "other" in its grace
+  time = 4_000; spares.push(join(lobby, "spare3", { renderer: true, roam: true, spectator: true, trustedRenderer: true })); broker.sweep();
+  expect(sentTo("other")).toBe(toOther);
   await Bun.sleep(450);
 });

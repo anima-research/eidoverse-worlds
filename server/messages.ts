@@ -311,7 +311,14 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     void video.offer(c, msg).then((r) => { try { ws.send(JSON.stringify(r)); } catch { /* gone */ } }, () => { try { ws.send(JSON.stringify({ type: "video-error", req, id, why: "the offer failed", code: "unreachable" })); } catch { /* gone */ } });
   },
   "video-close": ({ c }, msg) => { void video.close(c, msg).catch(() => {}); },
-  "capture-capabilities": ({ c }, msg) => { if (c.world) screenshots.configure(c, msg.capture); },
+  "capture-capabilities": ({ c, ws }, msg) => {
+    if (!c.world) return;
+    if (!c.trustedRenderer && msg.capture != null) {
+      ws.send(JSON.stringify({ type: "error", error: "capture requires the renderers' credential (RENDERER_TOKEN)" }));
+      return;
+    }
+    screenshots.configure(c, msg.capture);
+  },
   "capture-result": ({ c }, msg) => { screenshots.receive(c, msg); },
   "shader-refused": ({ c }, msg) => {
     if (!c.world) return;

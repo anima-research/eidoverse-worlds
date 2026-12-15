@@ -29,7 +29,7 @@ if (!world || !lobby) { console.error('a running server needs LOBBY and WORLD: t
 const tokDir = mkdtempSync(join(tmpdir(), 'roam-tokens-')), agentToken = live ? (process.env.AGENT_TOKEN ?? '') : crypto.randomUUID();
 if (!live) writeFileSync(join(tokDir, 'tokens.json'), JSON.stringify({ [agentToken]: { id: 'builder-agent' } }));
 const owned = await ownedWorld({ live, worlds: [lobby, world], owner: 'agent:token:builder-agent', env: { AGENT_TOKENS_PATH: join(tokDir, 'tokens.json') } });
-const base = owned.origin, key = owned.key, AUTH = { headers: { authorization: `Bearer ${key}` } };   // /screenshot is behind the door
+const base = owned.origin, key = owned.key, rendererKey = owned.rendererKey || key, AUTH = { headers: { authorization: `Bearer ${key}` } };   // /screenshot is behind the door
 const crates = ['blue', 'green', 'red', 'yellow'].map((c, i) => ({ type: 'request', id: `crate-${c}`, verb: 'create', args: { model: `eidoverse/assets/models/crate_large_${c}.glb`, at: { pos: [Math.cos(i * 1.57) * 4, 0, 6 + Math.sin(i * 1.57) * 4], yaw: 0 } } }));
 let ws: WebSocket | null = null, keepPose: ReturnType<typeof setInterval> | undefined;
 // A devtools port, so the watchdog's own check (deploy/render-health.ts health) can judge the roamer below. Chrome
@@ -74,7 +74,7 @@ try {
   if (tripped) await page.addInitScript((w) => {
     try { localStorage.setItem(`ew-boot-attempt:${w}`, '1'); localStorage.setItem(`ew-boot-retried:${w}`, '1'); } catch { /* storage blocked */ }
   }, lobby);
-  await page.goto(`${base}/?world=${lobby}&renderer&roam&name=roam-check&key=${encodeURIComponent(key)}`);
+  await page.goto(`${base}/?world=${lobby}&renderer&roam&name=roam-check&key=${encodeURIComponent(rendererKey)}`);
   const boot = await page.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
   console.log(JSON.stringify({ tripped, boot }));
   assert.equal(boot.lite, false, `the roaming renderer boots the full client: ${JSON.stringify(boot)}`);
@@ -136,7 +136,7 @@ try {
   // is bad").
   await page.close();
   const again = await browser.newPage();
-  await again.goto(`${base}/?world=${lobby}&renderer&roam&name=roam-check&key=${encodeURIComponent(key)}`);
+  await again.goto(`${base}/?world=${lobby}&renderer&roam&name=roam-check&key=${encodeURIComponent(rendererKey)}`);
   const againWorld = () => again.evaluate(async () => (await import('/lib/base.js')).CONFIG.world).catch(() => null);
   const tb = Date.now(); while (Date.now() - tb < 30000 && (await againWorld()) !== world) await Bun.sleep(250);
   const backMs = Date.now() - tb;

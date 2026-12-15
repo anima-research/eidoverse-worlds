@@ -39,7 +39,7 @@ console.log(`    crate created as ${CRATE}`);
 const { browser, page } = await launchBrowser();
 try {
   const pg = await page();
-  await pg.goto(`${world.origin}/?renderer&name=rend&world=${W}&key=${world.key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await pg.goto(`${world.origin}/?renderer&name=rend&world=${W}&key=${world.rendererKey}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => globalThis.__ewEngineUp, null, { timeout: 90000 });
   // keep the agent alive + posed while the renderer loads the crate
   const keep = setInterval(() => ws.send(JSON.stringify({ type: 'pose', pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: 'idle' } })), 500);
