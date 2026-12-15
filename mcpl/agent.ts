@@ -441,6 +441,7 @@ export class WorldAgent {
     this.briefing = null;
     this.stop();
     this.stopSim();
+    { const s = this.settled; this.settled = null; s?.done(); }   // a walk waiting on the ground answers now, not never (#488)
     if (this.ticker) { clearInterval(this.ticker); this.ticker = null; }
     if (this.redialTimer) { clearTimeout(this.redialTimer); this.redialTimer = null; }
     if (this.joinTimer) { clearTimeout(this.joinTimer); this.joinTimer = null; }
@@ -1667,20 +1668,29 @@ export class WorldAgent {
       if (this.flight) this.endFlight("walk");
       if (this.simTicker) this.stopSim();
     }
-    if (!this.aloft()) return ready();
-    let timedOut = false;
-    const asked = Date.now(); left = () => timeoutMs - (Date.now() - asked);
-    const giveUp = setTimeout(() => { if (ticket === this.walkTicket) { timedOut = true; this.abandonWalk(); } }, timeoutMs);
-    return new Promise<string | undefined>((res) => this.landWaits.push(res)).then(async (why) => {
-      clearTimeout(giveUp);
-      if (timedOut) { this.walkStopReason = "timed out falling: the body hadn't come down within the walk's time"; return false; }
-      if (ticket !== this.walkTicket) {
-        if (receipt) receipt.refusal = why ?? "superseded by a newer walk or a stop";
-        return false;
-      }
-      const ok = await ready();
-      if (!ok && receipt?.refusal) receipt.refusal += " (asked in the air, the body fell to the ground first)";
-      return ok;
+    const fallThenWalk = () => {
+      if (!this.aloft()) return ready();
+      let timedOut = false;
+      const asked = Date.now(); left = () => timeoutMs - (Date.now() - asked);
+      const giveUp = setTimeout(() => { if (ticket === this.walkTicket) { timedOut = true; this.abandonWalk(); } }, timeoutMs);
+      return new Promise<string | undefined>((res) => this.landWaits.push(res)).then(async (why) => {
+        clearTimeout(giveUp);
+        if (timedOut) { this.walkStopReason = "timed out falling: the body hadn't come down within the walk's time"; return false; }
+        if (ticket !== this.walkTicket) {
+          if (receipt) receipt.refusal = why ?? "superseded by a newer walk or a stop";
+          return false;
+        }
+        const ok = await ready();
+        if (!ok && receipt?.refusal) receipt.refusal += " (asked in the air, the body fell to the ground first)";
+        return ok;
+      });
+    };
+    // a settling body is held until its ground is known; then gravity, not the walk, takes it down (#488)
+    if (!this.settled) return fallThenWalk();
+    return this.settled.promise.then(() => {
+      if (ticket === this.walkTicket) return fallThenWalk();
+      if (receipt) receipt.refusal = "superseded by a newer walk or a stop";
+      return false;
     });
   }
 
@@ -1689,12 +1699,13 @@ export class WorldAgent {
     return !!this.flight || !!this.myOccupancy || !!this.draggedBy || this.pins.size > 0 || !!this.simTicker || this.feetSettling;
   }
   support(): BodySupport {
-    if (this.draggedBy || this.myOccupancy || this.pins.size > 0 || this.feetSettling) return "held";
+    if (this.draggedBy || this.myOccupancy || this.pins.size > 0) return "held";
     if (this.simTicker) return this.simSupported ? "ground" : "none";
     if (this.flight) {
       if (isDown(this.flight.phase)) return this.feetOffGround() ? "none" : "ground";
       return this.airborne() ? "air" : "ground";
     }
+    if (this.feetSettling) return "held";   // after flight: wings hold a body whose ground is still loading (#488)
     if (this.float.on) {
       const wl = this.levelHere();
       if (wl != null && this.pos.y <= wl + 0.02) return "water";
@@ -1855,12 +1866,14 @@ export class WorldAgent {
   private navGrid: { gen: string; grid: ReturnType<typeof makeNavGrid> } | null = null;
   private legTolerance = 0;
   private _feetSettling = false;
+  /** Resolves when feetSettling turns false, after the body's return (#488): what a walk asked while settling waits on. */
+  private settled: { promise: Promise<void>; done: () => void } | null = null;
   private get feetSettling() { return this._feetSettling; }
   private set feetSettling(v: boolean) {
     const was = this._feetSettling;
     this._feetSettling = v;
-    if (v) this.rootStamp = null;
-    else if (was) this.returnBody();
+    if (v) { this.rootStamp = null; if (!was) { let done!: () => void; this.settled = { promise: new Promise<void>((r) => { done = r; }), done }; } }
+    else if (was) { this.returnBody(); const s = this.settled; this.settled = null; s?.done(); }
   }
   private stallTicks = 0;
   walkStall: string | null = null;

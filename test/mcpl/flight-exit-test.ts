@@ -362,6 +362,31 @@ const walkAloft = async (ag: any, y = 20, timeoutMs?: number) => {
   ag.ground.supportPending.delete('still-loading');
   check('a walk asked aloft and refused once down says the body fell first', walk.r === false && /fell to the ground first/.test(receipt.refusal ?? '') && onGround(ag), `walk ${walk.r}; ${receipt.refusal}`);
 }
+for (const flying of [false, true]) {
+  // #488: a walk asked of a body settling mid-air (a redial's snapshot) holds until settled, then falls; never snaps down.
+  const ag = bench(flying ? 'settle-flying' : 'settle-aloft');
+  if (flying) { await ag.takeOff(); toAir(ag, 20); await tick(ag, 3); } else ag.pos.y = 20;
+  const y0 = ag.pos.y;
+  ag.feetSettling = true;
+  const walk = answerOf(ag.walkTo(ag.pos.x + 3, ag.pos.z));
+  const yAsked = ag.pos.y;
+  await tick(ag, 3);
+  const yHeld = ag.pos.y;
+  ag.feetSettling = false;
+  const ys = await fallOut(ag);
+  for (let i = 0; i < 100 && walk.r == null; i++) await tick(ag);
+  check(`a walk asked ${flying ? 'flying' : 'aloft'} while settling holds the body at ${y0.toFixed(1)} m, then it falls and walks on`,
+    yAsked === y0 && yHeld === y0 && ag.flight == null && ys.length > 5 && ys.every((y, i) => i === 0 || y < ys[i - 1]) && onGround(ag) && walk.r === true,
+    `y asked ${yAsked.toFixed(2)}, held ${yHeld.toFixed(2)}, flight ${ag.flight?.phase ?? 'none'}, ${ys.length - 1} ticks falling, walk ${walk.r}`);
+}
+{
+  const ag = bench('settle-close');
+  ag.pos.y = 20; ag.feetSettling = true;
+  const walk = answerOf(ag.walkTo(ag.pos.x + 3, ag.pos.z));
+  ag.close();
+  for (let i = 0; i < 20 && walk.r == null; i++) await Promise.resolve();
+  check('closing while settling answers a waiting walk (false) instead of leaving it pending', walk.r === false, `walk ${walk.r}`);
+}
 for (const how of ['walk', 'close'] as const) {
   // bot r1 #2: a limp flight's ragdoll still loading never begins once the flight is over.
   const ag = bench();
