@@ -7,8 +7,10 @@
 //   bun test/client/unstuck-probe.mjs
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { tryUntil, pause } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 
 const { check, done } = checker();
+let gpuNote = '';
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' }, worlds: ['unstuck'], owner: 'stuck' });
 const { browser } = await launchBrowser();
 try {
@@ -43,7 +45,9 @@ try {
   const recorded = await moves();
   check('P6 …and the authority recorded it: one more teleport by me, with no reason (below-bounds is for a fall)',
     recorded.length === before + 1 && recorded.at(-1).reason === null, JSON.stringify(recorded));
-  check('no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
+  // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
+  check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
 } catch (e) { check('probe ran', false, e.message); }
 finally { try { await browser.close(); } catch {} try { await world.close(); } catch {} }
-done();
+done(gpuNote);
