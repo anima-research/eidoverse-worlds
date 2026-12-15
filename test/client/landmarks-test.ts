@@ -154,40 +154,98 @@ function avatar() {
   assert.ok(Math.abs(orbWorld.pos.x - 2) < 1e-6 && Math.abs(orbWorld.pos.y - 1.5) < 1e-6 && Math.abs(orbWorld.pos.z + 1) < 1e-6,
     'boneless root-anchored contact follows body root');
 
-  // VRM0 browser (rotateVRM0 π-turn) <-> server bodyProfileFromGltf frame parity across node, normalized bone, and root anchors
+  // M1 + S1: REAL three-vrm (GLTFLoader + VRMLoaderPlugin + VRMUtils.rotateVRM0) parity across VRM0/VRM1 (plain & rest-turned)
+  // comparing browser deriveLandmarks/landmarkWorld, server/MCPL headless rig (contactAnchorCtxForGltf), and pure-JSON fallback.
+  const { GLTFLoader } = await import('../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
+  const { VRMLoaderPlugin, VRMMetaLoaderPlugin, VRMUtils } = await import('../../client/node_modules/@pixiv/three-vrm/lib/three-vrm.module.js');
+  const { fixture } = await import('../fixtures/body-fixture.ts');
+  const { glbJson, rigMath } = await import('../../shared/rig.js');
   const { bodyProfileFromGltf } = await import('../../shared/contact.js');
-  const v0Gltf = {
-    asset: { version: '2.0', extras: { eidoverse: { contacts: {
-      tail_tip: { node: 'TailTip', offset: [0, 0, 0.1], tier: 'intimate' },
-      hip_tag: { bone: 'hips', offset: [0.1, -0.2, -0.3], tier: 'social' },
-      halo: { offset: [0, 2.0, -0.1], tier: 'social' },
-    } } } },
-    scenes: [{ nodes: [0] }],
-    nodes: [
-      { name: 'Hips', translation: [0.2, 0.95, 0.1], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], children: [1] },
-      { name: 'TailTip', translation: [0, -0.45, 0.8] },
-    ],
-    extensions: { VRM: { humanoid: { humanBones: [{ bone: 'hips', node: 0 }] } } },
+  const { pointClass } = await import('../../shared/protocol/consent.js');
+  const { contactAnchorCtxForGltf } = rigMath(THREE);
+  const turn = (x: number, y: number, z: number, deg: number) => {
+    const s = Math.sin(deg * Math.PI / 360) / Math.hypot(x, y, z);
+    return [x * s, y * s, z * s, Math.cos(deg * Math.PI / 360)];
   };
-  const v0Root = new THREE.Group(), v0Scene = new THREE.Group();
-  v0Scene.rotation.y = Math.PI; // VRMUtils.rotateVRM0
-  const v0RawHips = new THREE.Object3D(); v0RawHips.name = 'Hips';
-  v0RawHips.position.set(0.2, 0.95, 0.1); v0RawHips.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2);
-  const v0TailTip = new THREE.Object3D(); v0TailTip.name = 'TailTip'; v0TailTip.position.set(0, -0.45, 0.8);
-  v0RawHips.add(v0TailTip); v0Scene.add(v0RawHips);
-  // Normalized humanoid bone in three-vrm sits at the bone's rotated world pos with identity rest rotation
-  const v0NormHips = new THREE.Object3D(); v0NormHips.position.set(-0.2, 0.95, -0.1);
-  v0Root.add(v0Scene); v0Root.add(v0NormHips); v0Root.updateMatrixWorld(true);
-  const v0Prof = bodyProfileFromGltf(v0Gltf);
-  const v0Marks = deriveLandmarks({
-    root: v0Root,
-    vrm: { scene: v0Scene, humanoid: { humanBones: { hips: {} }, getNormalizedBoneNode: (b: string) => (b === 'hips' ? v0NormHips : null) }, userData: { contactSpecs: v0Prof.contacts } },
-  });
-  for (const name of ['tail_tip', 'hip_tag', 'halo']) {
-    const browserPos = landmarkWorld(v0Marks.get(name)).pos;
-    const srvRec = v0Prof.bounds!.receivers.find((r: any) => r.name === name)!;
-    const d = Math.hypot(browserPos.x - srvRec.pts[0][0], browserPos.y - srvRec.pts[0][1], browserPos.z - srvRec.pts[0][2]);
-    assert.ok(d < 1e-6, `VRM0 browser/server frame parity for ${name}: gap=${d}`);
+  const turns = {
+    hips: turn(0, 1, 0, 30), spine: turn(1, 0, 0, 20), chest: turn(0, 1, 1, 47), head: turn(0, 0, 1, 15),
+  };
+  const patchGlb = (bytes: Uint8Array, mutate: (g: any) => void) => {
+    const g = glbJson(bytes);
+    mutate(g);
+    const dv0 = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const oldJsonLen = dv0.getUint32(12, true);
+    const binOffset = 20 + oldJsonLen;
+    const binTail = bytes.subarray(binOffset);
+    const jb = new TextEncoder().encode(JSON.stringify(g));
+    const pad = (4 - (jb.length % 4)) % 4;
+    const newJsonLen = jb.length + pad;
+    const out = new Uint8Array(20 + newJsonLen + binTail.length);
+    const dv = new DataView(out.buffer);
+    dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+    dv.setUint32(12, newJsonLen, true); dv.setUint32(16, 0x4e4f534a, true);
+    out.set(jb, 20); out.fill(0x20, 20 + jb.length, 20 + newJsonLen);
+    out.set(binTail, 20 + newJsonLen);
+    return { bytes: out, json: g };
+  };
+  const loadRealVrm = async (bytes: Uint8Array) => {
+    const loader = new GLTFLoader();
+    loader.register((p: any) => new VRMLoaderPlugin(p, {
+      metaPlugin: new VRMMetaLoaderPlugin(p, { acceptLicenseUrls: [p.json.extensions?.VRMC_vrm?.meta?.licenseUrl] }),
+    }));
+    loader.register(() => ({ name: 'no-texture-upload', loadTexture: async () => new THREE.Texture() }));
+    const gltf: any = await new Promise((res, rej) => loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '', res, rej));
+    const vrm = gltf.userData.vrm;
+    VRMUtils.rotateVRM0(vrm);
+    const root = new THREE.Object3D();
+    root.add(vrm.scene);
+    root.updateMatrixWorld(true);
+    return { vrm, root };
+  };
+  for (const [label, baseBytes] of [
+    ['VRM0', fixture(1, true)],
+    ['VRM0-turned', fixture(1, true, turns)],
+    ['VRM1', fixture(1, false)],
+    ['VRM1-turned', fixture(1, false, turns)],
+  ] as [string, Uint8Array][]) {
+    const { bytes, json } = patchGlb(baseBytes, (g) => {
+      const hipsIdx = g.extensions?.VRMC_vrm?.humanoid?.humanBones?.hips?.node
+        ?? g.extensions?.VRM?.humanoid?.humanBones?.find((h: any) => h.bone === 'hips')?.node;
+      const chestIdx = g.extensions?.VRMC_vrm?.humanoid?.humanBones?.chest?.node
+        ?? g.extensions?.VRM?.humanoid?.humanBones?.find((h: any) => h.bone === 'chest')?.node;
+      const tail1 = g.nodes.length, tailTip = tail1 + 1, wingL = tail1 + 2;
+      g.nodes.push(
+        { name: 'Tail1', translation: [0, -0.2, 0.4], children: [tailTip] },
+        { name: 'TailTip', translation: [0, -0.25, 0.5], extras: { eidoverse: { contact: { name: 'tail_tip', offset: [0, 0, 0.1], tier: 'intimate' } } } },
+        { name: 'Wing_L', translation: [1.2, 0.1, -0.15], extras: { eidoverse: { contact: { name: 'wing_tip', tier: 'social' } } } },
+      );
+      (g.nodes[hipsIdx].children ??= []).push(tail1);
+      (g.nodes[chestIdx].children ??= []).push(wingL);
+      g.asset = { ...(g.asset ?? {}), extras: { eidoverse: { contacts: {
+        hip_tag: { bone: 'hips', offset: [0.1, -0.2, -0.3], tier: 'social' },
+        btail: { bone: 'hips', offset: [0, -0.45, -0.9], tier: 'intimate' },
+        halo: { offset: [0, 2.0, 0.2], tier: 'social' },
+      } } } };
+    });
+    const { vrm, root } = await loadRealVrm(bytes);
+    const profRig = bodyProfileFromGltf(json, contactAnchorCtxForGltf(json));
+    const profJson = bodyProfileFromGltf(json);
+    const marks = deriveLandmarks({ root, vrm: Object.assign(vrm, { userData: { ...(vrm.userData ?? {}), contactSpecs: profRig.contacts } }) });
+    for (const name of ['tail_tip', 'wing_tip', 'hip_tag', 'btail', 'halo']) {
+      const browserPos = landmarkWorld(marks.get(name)).pos;
+      for (const [kind, prof] of [['rig', profRig], ['json', profJson]] as const) {
+        const rec = prof.bounds!.receivers.find((r: any) => r.name === name)!;
+        const d = Math.hypot(browserPos.x - rec.pts[0][0], browserPos.y - rec.pts[0][1], browserPos.z - rec.pts[0][2]);
+        assert.ok(d < 1e-4, `${label}/${kind} three-vrm parity for ${name}: gap=${d}`);
+      }
+    }
+    const btailPos = landmarkWorld(marks.get('btail')).pos;
+    const hipsPos = vrm.humanoid.getNormalizedBoneNode('hips').getWorldPosition(new THREE.Vector3());
+    const midBtail = hipsPos.clone().lerp(btailPos, 0.5);
+    for (const [kind, prof] of [['rig', profRig], ['json', profJson]] as const) {
+      assert.equal(pointClass([0, 0, 0], btailPos.toArray(), prof.bounds), 'intimate', `${label}/${kind}: drawn btail tip gated as intimate`);
+      assert.equal(pointClass([0, 0, 0], midBtail.toArray(), prof.bounds), 'intimate', `${label}/${kind}: drawn btail midpoint gated as intimate`);
+    }
   }
 }
 let tested = 0, worst = 0;

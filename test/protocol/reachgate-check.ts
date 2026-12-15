@@ -305,7 +305,37 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
   const vMulti = rf(req(pCa, "reach", { at: [5, 1.3, 14] }));
   ok(vMulti?.code === "consent" && vMulti.class === "intimate",
     "RG15c #14 M3 authority reach {at} gates every overlapping body (consenting winged neighbour cannot bypass non-consenting chest)",
-    vMulti); }
+    vMulti);
+  // R4 SHOULD 1 (griefing priority): inside PCb's core cylinder, distant PWg's touch:false receiver cannot veto touching consenting PCb
+  req(pWg, "consent", { touch: false });
+  req(pCb, "consent", { touch: true });
+  const vGriefCore = req(pCa, "reach", { at: [5, 1.3, 14] });
+  const rGriefCore = reachTo(pCa, { p: [5, 1.3, 14] });
+  const vGriefWing = rf(req(pCa, "reach", { at: [4.5, 1.3, 14] }));
+  idle(pCa);
+  ok(vGriefCore?.ok && vGriefCore.touching === pCb.actorId && !!rGriefCore?.reach && vGriefWing?.code === "consent",
+    "RG15c #14 R4 core-cylinder priority stops distant touch:false receiver from vetoing reach into consenting torso while still gating outer wing",
+    { vGriefCore, rGriefCore: rGriefCore?.reach, vGriefWing });
+  // R4 SHOULD 2 (S3): overlapping consenting wings record `primary` in P.reaches so revoking `primary` emits body-revoked
+  const pWg2 = person("PWg2", "w2", [3.6, 0, 14]);
+  pWg2.contacts = wingProf.contacts; pWg2.bounds = wingProf.bounds;
+  req(pWg, "consent", { touch: true }); req(pWg2, "consent", { touch: true });
+  const vTwoWings = req(pCa, "reach", { at: [4.6, 1.3, 14] }); // closer to pWg (0.6 m) than pWg2 (1.0 m), both non-core
+  const kRev = pCa.got.length;
+  req(pWg, "consent", { touch: false });
+  const gotRev = pCa.got.slice(kRev).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages).some((m) => m.type === "body-revoked" && m.by === pWg.actorId);
+  ok(vTwoWings?.ok && vTwoWings.touching === pWg.actorId && gotRev,
+    "RG15c #14 R4 S3 multi-hit reach {at} records the same primary body it reports so revoking primary emits body-revoked",
+    { vTwoWings, gotRev });
+  // R4 N3: plain humanoid lying pose uses pose q in world.ts bodyBoundsOf for authority reach {at}
+  const pLie = person("PLie", "li", [2, 0, 14]);
+  pose(pLie, { p: [2, 0, 14], q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
+  req(pLie, "consent", { touch: false });
+  const pLieA = person("PLieA", "la", [2, 0, 12.6]);
+  const vLie = rf(req(pLieA, "reach", { at: [2, 0.05, 12.8] }));
+  ok(vLie?.code === "consent",
+    "RG15c #14 R4 N3 authority reach {at} honors lying plain-humanoid pose rotation via bodyBoundsOf",
+    vLie); }
 live.now = wall;
 
 // ---- consent refusals don't say WHY to the asker (10-13 consent research; coordinator 10-15) ----
@@ -589,9 +619,11 @@ let skipped = null; const SKIP = Symbol("skip");
     } } } },
     scenes: [{ nodes: [0] }],
     nodes: [
-      { name: "CrowRoot", children: [1] },
+      { name: "CrowRoot", mesh: 0, children: [1] },
       { name: "TailTip", translation: [0, 0.5, -0.9], extras: { eidoverse: { contact: { name: "tail_tip", tier: "intimate", tags: ["tail"] } } } },
     ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ min: [-0.3, 0, -0.4], max: [0.3, 1.5, 0.4] }],
   });
   fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/crow.vrm"), crowV1);
   const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), EIDOVERSE_DIR: LIB, SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
@@ -636,8 +668,9 @@ let skipped = null; const SKIP = Symbol("skip");
     const jWing = rf(await vreq("reach", { who: crowActor, point: "wing_l" }));
     const jBeak = rf(await vreq("reach", { who: crowActor, point: "beak" }));
     const jHand = rf(await vreq("reach", { who: crowActor, point: "hand_l" }));
-    // Coordinate reach on Crow's node-anchored TailTip (offset [0,0,0] on node at [0,0.5,-0.9]): requires join-time c.bounds (kills M1b)
+    // Coordinate reach on Crow's node-anchored TailTip (kills M1b) and undeclared torso meshBox (kills R4 M2)
     const jTailCoord = rf(await vreq("reach", { at: [0.5, 0.5, -0.9] }));
+    const jTorsoCoord = rf(await vreq("reach", { at: [0.5, 0.8, 0] }));
     const crowV2 = mkGlb({
       asset: { version: "2.0", extras: { eidoverse: { contacts: {
         wing_l: { offset: [0.3, 1.0, 0], tier: "intimate", tags: ["wing"] },
@@ -651,9 +684,10 @@ let skipped = null; const SKIP = Symbol("skip");
       && jBeak?.code === "consent" && jBeak.class === "intimate"
       && jHand?.code === "shape"
       && jTailCoord?.code === "consent" && jTailCoord.class === "intimate"
+      && jTorsoCoord?.code === "consent" && jTorsoCoord.class === "touch"
       && upRes.status === 200 && jWingAfter?.code === "consent" && jWingAfter.class === "intimate",
-      "AG4 #14 admitJoin reads body contacts & node-anchored receiver bounds from disk GLB and live avatar upload refreshes them",
-      { jWing, jBeak, jHand, jTailCoord, upStatus: upRes.status, jWingAfter });
+      "AG4 #14 admitJoin reads body contacts, meshBox & node-anchored receiver bounds from disk GLB and live avatar upload refreshes them",
+      { jWing, jBeak, jHand, jTailCoord, jTorsoCoord, upStatus: upRes.status, jWingAfter });
     try { cws.close(); } catch {} cws = null;
     // the agent pulls client/lib/avatar/poseclips.js, whose @pixiv/three-vrm-animation not every checkout's node_modules has: then this
     // part says SKIP (counted in the tail line, never as a pass); NODE_PATH=<a node_modules that has it> runs it

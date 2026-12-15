@@ -566,7 +566,16 @@ export class ReachBody {
     this.m = m;
     this.av = m.rig.makeAvatar(P, { vrm0: !!(P as any).__vrm0, realParent });
     this.restAxes = (P as any).__restAxes ?? {};
-    const prof = gltf ? bodyProfileFromGltf(gltf) : { contacts: CONTACT_POINTS, bounds: null };
+    const anchorCtx = gltf ? m.rig.makeContactAnchorCtx(this.av, gltf, P) : {
+      boneNode: (b: string) => this.av.nodes[b] ?? null,
+      rawNode: () => null,
+      rootNode: () => this.av.root,
+      localToWorld: (n: any, off: number[]) => {
+        n.updateWorldMatrix(true, false);
+        return n.localToWorld(new m.THREE.Vector3(off[0], off[1], off[2])).toArray();
+      },
+    };
+    const prof = gltf ? bodyProfileFromGltf(gltf, anchorCtx) : { contacts: CONTACT_POINTS, bounds: null };
     this.contactSpecs = prof.contacts;
     this.bounds = prof.bounds;
     const body = this, at = new m.THREE.Vector3();
@@ -580,57 +589,6 @@ export class ReachBody {
       this.restPositions.set(name, n.position.clone());
       n.updateMatrix = updateMatrix;
     }
-
-    // Resolve optional raw glTF nodes for body-advertised custom contact points (#14), parented to their nearest humanoid ancestor or pivot.
-    const rawProxies = new Map<number, any>();
-    let nodeParent: Map<number, number> | null = null;
-    let humanoidByIdx: Map<number, string> | null = null;
-    let wp: ((i: number) => any) | null = null;
-    let wr: ((i: number) => any) | null = null;
-    const proxyForIndex = (idx: number) => {
-      if (!gltf || !Array.isArray(gltf.nodes) || !gltf.nodes[idx]) return null;
-      if (rawProxies.has(idx)) return rawProxies.get(idx);
-      if (!nodeParent) {
-        nodeParent = new Map<number, number>();
-        gltf.nodes.forEach((n: any, i: number) => (n?.children ?? []).forEach((c: number) => nodeParent!.set(c, i)));
-        const hb = m.rig.humanBones(gltf) ?? {};
-        humanoidByIdx = new Map<number, string>();
-        for (const [bName, bIdx] of Object.entries(hb)) if (Number.isInteger(bIdx)) humanoidByIdx.set(bIdx as number, bName);
-        wp = m.rig.worldPositions(gltf);
-        wr = m.rig.worldRotations(gltf);
-      }
-      if (humanoidByIdx!.has(idx) && this.av.nodes[humanoidByIdx!.get(idx)!]) {
-        const hit = this.av.nodes[humanoidByIdx!.get(idx)!];
-        rawProxies.set(idx, hit);
-        return hit;
-      }
-      let ancBone: string | null = null;
-      for (let p = nodeParent.get(idx), depth = 0; p != null && depth < 64; p = nodeParent.get(p), depth++) {
-        const bn = humanoidByIdx!.get(p);
-        if (bn && this.av.nodes[bn]) { ancBone = bn; break; }
-      }
-      const proxy = new m.THREE.Object3D();
-      proxy.name = gltf.nodes[idx]?.name || `contact_node_${idx}`;
-      const pos = wp!(idx).clone();
-      const base = ancBone && P[ancBone] ? P[ancBone] : new m.THREE.Vector3(0, 0, 0);
-      proxy.position.copy(pos).sub(base);
-      proxy.quaternion.copy(wr!(idx));
-      (ancBone ? this.av.nodes[ancBone] : this.av.pivot).add(proxy);
-      rawProxies.set(idx, proxy);
-      return proxy;
-    };
-    const anchorCtx = {
-      boneNode: (b: string) => this.av.nodes[b] ?? null,
-      rawNode: (n?: string, idx?: number) => {
-        if (idx !== undefined) return proxyForIndex(idx);
-        if (n && gltf && Array.isArray(gltf.nodes)) {
-          const found = gltf.nodes.findIndex((node: any) => node?.name === n);
-          return found >= 0 ? proxyForIndex(found) : null;
-        }
-        return null;
-      },
-      rootNode: () => this.av.root,
-    };
 
     for (const [point, spec] of Object.entries(this.contactSpecs)) {
       if (Array.isArray(spec.offset) && spec.offset.length === 3) {

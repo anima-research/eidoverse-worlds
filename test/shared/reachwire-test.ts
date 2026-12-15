@@ -259,6 +259,85 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
   check('#14 M2 clamps inflated accessor boxes and out-of-range nodes so no asset can capture distant world points',
     pointClass([0, 0, 0], [40, 1, 0], inflatedAcc.bounds) === null
     && pointClass([0, 0, 0], [400, 0.1, 0], inflatedNode.bounds) === null);
+  // R4 M1: VRM0 bone-anchored contacts flip offset (normalizedHumanBonesRoot sits inside π-turned vrm.scene)
+  const vrm0Bone = bodyProfileFromGltf({
+    asset: { version: '2.0', extras: { eidoverse: { contacts: { hip_tag: { bone: 'hips', offset: [0.1, -0.2, -0.3], tier: 'social' } } } } },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'Hips', translation: [0, 1.0, 0] }],
+    extensions: { VRM: { humanoid: { humanBones: [{ bone: 'hips', node: 0 }] } } },
+  });
+  check('#14 R4 M1 VRM0 bone-anchored contact flips offset into browser frame',
+    pointClass([0, 0, 0], [-0.1, 0.8, 0.3], vrm0Bone.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0.1, 0.8, -0.3], vrm0Bone.bounds) === null);
+  // R4 M2: non-humanoids keep clamped meshBox (or core cylinder when meshless) alongside declared contacts
+  const crowProf = bodyProfileFromGltf({
+    asset: { version: '2.0', extras: { eidoverse: { contacts: {
+      wing_l: { offset: [0.3, 1.0, 0], tier: 'social' },
+      beak: { offset: [0, 1.4, 0.2], tier: 'intimate' },
+    } } } },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'CrowMesh', mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ min: [-0.3, 0, -0.4], max: [0.3, 1.5, 0.4] }],
+  });
+  const quadProf = bodyProfileFromGltf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'QuadMesh', mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ min: [-0.3, 0, -1.2], max: [0.3, 1.6, 1.2] }],
+  });
+  const meshlessProf = bodyProfileFromGltf({
+    asset: { version: '2.0', extras: { eidoverse: { contacts: { orb: { offset: [0, 1.0, 0.8], tier: 'social' } } } } },
+    nodes: [{ name: 'Orb' }],
+  });
+  check('#14 R4 M2 non-humanoid keeps coarse meshBox (and core cylinder when meshless) alongside declared receivers',
+    pointClass([0, 0, 0], [0, 0.8, 0], crowProf.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 0.5, 0], crowProf.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.0, -0.3], crowProf.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.4, 0.2], crowProf.bounds) === 'intimate'
+    && pointClass([0, 0, 0], [0, 0.8, 1.0], crowProf.bounds) === null
+    && pointClass([0, 0, 0], [0.25, 0.2, 0.9], quadProf.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.4, 0.9], quadProf.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.0, -1.1], quadProf.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 0.5, 0], meshlessProf.bounds) === 'touch');
+  // R4 M3: parent chain walks full depth (8-joint tail base covered all the way to hips)
+  const tailNodes: any[] = [{ name: 'Hips', translation: [0, 1.0, 0], children: [1] }];
+  for (let i = 1; i <= 8; i++) {
+    tailNodes.push({
+      name: `Tail${i}`,
+      translation: [0, 0, -0.2],
+      ...(i < 8 ? { children: [i + 1] } : { extras: { eidoverse: { contact: { name: 'tail_tip', tier: 'social' } } } }),
+    });
+  }
+  const longTail = bodyProfileFromGltf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: tailNodes,
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  check('#14 R4 M3 full parent chain covers base of an 8-joint tail without step<4 cutoff',
+    pointClass([0, 0, 0], [0, 1.0, -0.35], longTail.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.0, -0.55], longTail.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.0, -1.6], longTail.bounds) === 'touch');
+  // R4 SHOULD 1: radius=99 cap on in-clamp point (kills all radius-clamp mutants) + 64-point cap + selectBodyHits priority
+  const bigRad = bodyProfileFromGltf({
+    asset: { version: '2.0', extras: { eidoverse: { contacts: { big: { offset: [0, 1.0, 0.2], radius: 99, tier: 'social' } } } } },
+    nodes: [{ name: 'Root' }],
+  });
+  const manyPts: Record<string, any> = {};
+  for (let i = 0; i < 70; i++) manyPts[`pt_${i}`] = { offset: [0, 1.0, 0.1 + (i % 10) * 0.1], tier: 'social' };
+  const cappedPts = bodyProfileFromGltf({ asset: { version: '2.0', extras: { eidoverse: { contacts: manyPts } } }, nodes: [{ name: 'Root' }] });
+  const { selectBodyHits } = await import('../../shared/protocol/consent.js');
+  check('#14 R4 SHOULD 1 pins 1 m radius cap, 64-point cap, and core-cylinder hit priority',
+    bigRad.contacts.big?.radius === 1.0
+    && bigRad.bounds?.receivers[0]?.radius === 1.0
+    && pointClass([0, 0, 0], [0, 1.0, 1.15], bigRad.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.0, 1.5], bigRad.bounds) === null
+    && Object.keys(cappedPts.contacts).length === MAX_CONTACT_POINTS
+    && (cappedPts.bounds?.receivers.length ?? 0) <= MAX_CONTACT_POINTS
+    && selectBodyHits([{ id: 'g', core: false }, { id: 'v', core: true }]).map((h: any) => h.id).join(',') === 'v'
+    && selectBodyHits([{ id: 'w1', core: false }, { id: 'w2', core: false }]).length === 2);
   check('#14 prototype & malformed keys rejected', !('constructor' in hc) && !('bad!name' in hc));
   check('#14 contactsMatchingTags finds tagged custom + default points',
     contactsMatchingTags(hc, ['wing']).join(',') === 'wing_l'

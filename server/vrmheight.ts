@@ -4,7 +4,7 @@ import { glbJson, rigMath, GLB_MAX_JSON } from "../shared/rig.js";
 import { CONTACT_POINTS, bodyProfileFromGltf, type BodyBounds, type ContactPoint } from "../shared/contact.js";
 import { resolveLibFile } from "./libfile.ts";
 
-const { stature } = rigMath(THREE);
+const { stature, contactAnchorCtxForGltf } = rigMath(THREE);
 type VrmInfo = { v: string; h: number | null; contacts: Record<string, ContactPoint> | null; bounds: BodyBounds | null };
 const memo = new Map<string, VrmInfo>();
 
@@ -31,7 +31,7 @@ function infoFor(file: string, v: string): VrmInfo {
   try {
     const g = glbJson(headerAndJson(file));
     try { h = stature(g); } catch { h = null; }
-    try { const prof = bodyProfileFromGltf(g); contacts = prof.contacts; bounds = prof.bounds; } catch { contacts = null; bounds = null; }
+    try { const prof = bodyProfileFromGltf(g, contactAnchorCtxForGltf(g)); contacts = prof.contacts; bounds = prof.bounds; } catch { contacts = null; bounds = null; }
   } catch (e) {
     if (typeof (e as { code?: unknown }).code === "string") return { v, h: null, contacts: null, bounds: null };
     h = null; contacts = null; bounds = null;

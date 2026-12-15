@@ -133,6 +133,75 @@ export function rigMath(THREE) {
     return av;
   }
 
+  /** Attach raw glTF node proxies to a `makeAvatar` rig and return the contact anchor context shared by MCPL
+   *  `ReachBody` and server `bodyProfileFromGltf`, matching `three-vrm`'s `rotateVRM0` scene and normalized bones. */
+  function makeContactAnchorCtx(av, g, P = {}) {
+    const rawProxies = new Map();
+    const tmp = new THREE.Vector3();
+    let nodeParent = null;
+    let humanoidByIdx = null;
+    let wm = null;
+    const proxyForIndex = (idx) => {
+      if (!g || !Array.isArray(g.nodes) || !g.nodes[idx]) return null;
+      if (rawProxies.has(idx)) return rawProxies.get(idx);
+      if (!nodeParent) {
+        nodeParent = new Map();
+        g.nodes.forEach((n, i) => (n?.children ?? []).forEach((c) => nodeParent.set(c, i)));
+        const hb = humanBones(g) ?? {};
+        humanoidByIdx = new Map();
+        for (const [bName, bIdx] of Object.entries(hb)) if (Number.isInteger(bIdx)) humanoidByIdx.set(bIdx, bName);
+        wm = worldMatrices(g);
+      }
+      const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scale = new THREE.Vector3();
+      wm(idx).decompose(pos, quat, scale);
+      let ancBone = null;
+      const seen = new Set();
+      for (let p = idx; p != null && !seen.has(p); p = nodeParent.get(p)) {
+        seen.add(p);
+        const bn = humanoidByIdx.get(p);
+        if (bn && av.nodes[bn]) { ancBone = bn; break; }
+      }
+      const proxy = new THREE.Object3D();
+      proxy.name = g.nodes[idx]?.name || `contact_node_${idx}`;
+      const base = ancBone && P[ancBone] ? P[ancBone] : new THREE.Vector3(0, 0, 0);
+      proxy.position.copy(pos).sub(base);
+      proxy.quaternion.copy(quat);
+      proxy.scale.copy(scale);
+      (ancBone ? av.nodes[ancBone] : av.pivot).add(proxy);
+      av.root.updateMatrixWorld(true);
+      rawProxies.set(idx, proxy);
+      return proxy;
+    };
+    return {
+      boneNode: (b) => av.nodes[b] ?? null,
+      rawNode: (n, idx) => {
+        if (Number.isInteger(idx)) return proxyForIndex(idx);
+        if (n && g && Array.isArray(g.nodes)) {
+          const found = g.nodes.findIndex((node) => node?.name === n);
+          return found >= 0 ? proxyForIndex(found) : null;
+        }
+        return null;
+      },
+      rootNode: () => av.root,
+      localToWorld: (node, off) => {
+        node.updateWorldMatrix(true, false);
+        return node.localToWorld(tmp.set(off[0], off[1], off[2])).toArray();
+      },
+    };
+  }
+
+  /** Build a rest-pose `makeAvatar` rig for a glTF/VRM JSON object and return its contact anchor context. */
+  function contactAnchorCtxForGltf(g) {
+    const hb = g && typeof g === 'object' ? humanBones(g) : null;
+    const P = {};
+    if (hb && Array.isArray(g.nodes)) {
+      const wp = worldPositions(g);
+      for (const [b, idx] of Object.entries(hb)) if (Number.isInteger(idx) && g.nodes[idx]) P[b] = wp(idx);
+    }
+    const av = makeAvatar(P, { vrm0: !!(g && typeof g === 'object' && isVrm0(g)) });
+    return makeContactAnchorCtx(av, g, P);
+  }
+
   /** A body's standing height in metres: its humanoid head joint at rest plus a forehead, the browser's rule
    *  (client/lib/avatar/avatar.js bodyHeight). Meshes don't count. Null without a humanoid head or outside 0.5..4 m. */
   function stature(g) {
@@ -141,5 +210,5 @@ export function rigMath(THREE) {
     const y = worldPositions(g)(hb.head).y + 0.13;
     return y > 0.5 && y < 4 ? y : null;
   }
-  return { worldPositions, worldRotations, makeAvatar, stature };
+  return { worldPositions, worldRotations, makeAvatar, makeContactAnchorCtx, contactAnchorCtxForGltf, stature };
 }
