@@ -5,35 +5,35 @@
   "keys": [
     [
       "Move",
-      "<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows"
+      "{{move}}"
     ],
     [
       "Run",
-      "<kbd>Shift</kbd>"
+      "{{run}}"
     ],
     [
       "Walk slowly",
-      "<kbd>Alt</kbd> — for precise positioning"
+      "{{creep}} — for precise positioning"
     ],
     [
       "Jump / climb",
-      "<kbd>Space</kbd> — against a low ledge, mantles onto it"
+      "{{jump}} — against a low ledge, mantles onto it"
     ],
     [
       "Swim",
-      "<kbd>WASD</kbd> move · <kbd>Space</kbd> rise · <kbd>C</kbd> / <kbd>Ctrl</kbd> dive · <kbd>Shift</kbd> faster"
+      "{{move-keys}} move · {{rise}} rise · {{dive*}} dive · {{run}} faster"
     ],
     [
       "Ladders",
-      "<kbd>E</kbd> near a ladder to climb up / down · <kbd>E</kbd> while climbing to let go"
+      "{{body:use}} near a ladder to climb up / down · {{body:use}} while climbing to let go"
     ],
     [
       "Vehicle helm",
-      "<kbd>E</kbd> at a helm to pilot / exit · <kbd>W/S</kbd> thrust · <kbd>A/D</kbd> steer · <kbd>Space</kbd> / <kbd>C</kbd> rise / dive"
+      "{{body:use}} at a helm to pilot / exit · {{forward}}/{{back}} thrust · {{left}}/{{right}} steer · {{rise}} / {{dive}} rise / dive"
     ],
     [
       "Sit / lie",
-      "<kbd>X</kbd> / <kbd>Z</kbd> — near a seat, sits ON it"
+      "{{body:sit}} / {{body:lie}} — near a seat, sits ON it"
     ],
     [
       "Gestures",
@@ -41,7 +41,7 @@
     ],
     [
       "Chat",
-      "<kbd>Enter</kbd> to open · <kbd>@</kbd> mentions · <kbd>/</kbd> commands · <kbd>↑</kbd> recalls"
+      "{{panel:chat}} to open · <kbd>@</kbd> mentions · <kbd>/</kbd> commands · <kbd>↑</kbd> recalls"
     ],
     [
       "Look",
@@ -49,15 +49,15 @@
     ],
     [
       "Names",
-      "hold <kbd>N</kbd> — every name within ~60 m, through walls (VR: hold <kbd>B</kbd> or <kbd>Y</kbd>)"
+      "hold {{key:names}} — every name within ~60 m, through walls (VR: hold <kbd>B</kbd> or <kbd>Y</kbd>)"
     ],
     [
       "Mouselook",
-      "<kbd>M</kbd> toggles · <kbd>Esc</kbd> frees the cursor (browsers only let Esc release it)"
+      "{{view:mouselook}} toggles · <kbd>Esc</kbd> frees the cursor (browsers only let Esc release it)"
     ],
     [
       "Build mode",
-      "<kbd>B</kbd> — off by default, so looking around never moves anything"
+      "{{panel:edit}} — off by default, so looking around never moves anything"
     ],
     [
       "Select",
@@ -77,19 +77,19 @@
     ],
     [
       "Panels",
-      "<kbd>Tab</kbd> hides every panel, again restores them · <kbd>F11</kbd> full screen, <kbd>Esc</kbd> leaves it · <kbd>U</kbd> People Here (Chat's side pane) · grab empty panel space to move, corners to resize"
+      "<kbd>Tab</kbd> hides every panel, again restores them · <kbd>F11</kbd> full screen, <kbd>Esc</kbd> leaves it · {{key:people}} People Here (Chat's side pane) · grab empty panel space to move, corners to resize"
     ],
     [
       "Photo mode",
-      "<kbd>P</kbd> — free camera · <kbd>F1</kbd> hides the UI · <kbd>F2</kbd> saves a shot"
+      "{{key:photo}} — free camera · {{key:hidehud}} hides the UI · {{key:screenshot}} saves a shot"
     ],
     [
       "Debug view",
-      "<kbd>F3</kbd> — collider volumes and the ragdoll skeleton, as the solver reads them"
+      "{{panel:debug}} — collider volumes and the ragdoll skeleton, as the solver reads them"
     ],
     [
       "This help",
-      "<kbd>?</kbd> or <kbd>H</kbd>"
+      "{{key:help-anywhere}} or {{key:help}}"
     ]
   ],
   "sections": [

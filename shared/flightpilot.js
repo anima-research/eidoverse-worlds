@@ -1,4 +1,4 @@
-import { MOVE_MIN } from './input.js';
+import { MOVE_MIN, keyLabel } from './input.js';
 
 /** Control authority, per second, at the stick's full deflection. levelReturn
  *  applies only with the stick CENTRED: an autoleveller that fights a held turn
@@ -64,14 +64,15 @@ export function pilotInput(input, state, dt, opts = {}) {
 
 export { airspeedAfter } from './flight.js';
 
-/** Human-readable key hint for a HUD. */
+/** Human-readable key hint for a HUD, read from the binding table (shared/input.js). */
 export function pilotHelp() {
+  const k = (id) => keyLabel(id);
   return [
-    'W/S  nose down / up (trade altitude for speed)',
-    'A/D  bank left / right (a banked wing turns)',
-    'Shift  spoil -- bleed altitude without gaining speed',
-    'Space  flap (expensive: -2/s stamina, you are a glider)',
-    'X  rehearse DOWN   R  rehearse RECOVER',
+    `${k('forward')}/${k('back')}  nose down / up (trade altitude for speed)`,
+    `${k('left')}/${k('right')}  bank left / right (a banked wing turns)`,
+    `${k('run')}  spoil -- bleed altitude without gaining speed`,
+    `${k('jump')}  flap (expensive: -2/s stamina, you are a glider)`,
+    `${k('rehearseDown')}  rehearse DOWN   ${k('rehearseRecover')}  rehearse RECOVER`,
   ].join('\n');
 }
 

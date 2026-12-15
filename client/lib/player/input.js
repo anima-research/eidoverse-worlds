@@ -1,7 +1,7 @@
 // Browser lifetime/focus boundary shared by keyboard, touch, and gamepad.
 import { bus } from '../base.js';
 import { isOverlayOpen } from '../ui/ui.js';
-import { createPadInput, actions } from '../../../shared/input.js';
+import { createPadInput, actions, commandIs, keyLabel, PAD_LABELS } from '../../../shared/input.js';
 
 /** Held key codes. Only this module and shared/input.js read it: everyone else reads readActions() (test/shared/input-test.ts guards it). */
 export const keys = new Set();
@@ -32,7 +32,8 @@ export function clearInput() {
   bus.emit('input-clear');
 }
 addEventListener('keydown', (e) => {
-  if (inputBlocked() || e.key === 'Enter') return;   // Enter opens chat (controller.js), it is never held
+  if (inputBlocked() || commandIs(e, 'panel:chat')) return;   // Enter opens chat (controller.js), it is never held
+  if (e.code === 'Space') e.preventDefault();   // the page scrolls on Space otherwise
   if (!(e.ctrlKey || e.metaKey) || e.code === 'ControlLeft' || e.code === 'ControlRight') keys.add(e.code);   // a Ctrl/Cmd chord is the browser's
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -62,5 +63,6 @@ export function readActions(out) { return actions(keys, touchState, pad, xrInten
 export function requestAction(action) {
   if (!inputBlocked()) bus.emit('input-action', action);
 }
-export function usePrompt() { return activeInput === 'gamepad' ? 'X / □' : activeInput === 'touch' ? 'Tap' : 'E'; }
-export function cancelPrompt() { return activeInput === 'gamepad' ? 'B / ○' : 'X'; }
+export function usePrompt() { return activeInput === 'gamepad' ? PAD_LABELS.use : activeInput === 'touch' ? 'Tap' : keyLabel('body:use'); }
+export function jumpPrompt() { return activeInput === 'gamepad' ? PAD_LABELS.jump : keyLabel('jump'); }
+export function cancelPrompt() { return activeInput === 'gamepad' ? PAD_LABELS.cancel : keyLabel('leave'); }

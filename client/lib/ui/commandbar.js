@@ -2,10 +2,11 @@ import { list, grouped } from './actions.js';
 import { svg, has, rsvg, hasLine, fsvg, hasFill } from './icons.js';
 import { escapeHtml as esc } from './markup.js';
 import { bus } from '../base.js';
+import { moveLabel, commandIs, keyLabel } from '../../../shared/input.js';
 
 const SEEN_LS = 'ew-lantern-seen';
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent || '');
-export const CHORD = isMac ? '⌘K' : 'Ctrl K';
+export const CHORD = isMac ? `⌘${keyLabel('key:lantern')}` : `Ctrl ${keyLabel('key:lantern')}`;
 
 let root = null, input = null, listEl = null, pill = null;
 let rows = [];
@@ -266,7 +267,7 @@ const EMARK = () => fsvg('lantern', 20) || '∃';
 function paintPill() {
   const fresh = pill.classList.contains('fresh');
   pill.innerHTML = `<span class="lp-glyph" aria-hidden="true">${EMARK()}</span>`
-    + `<span class="lp-text">${fresh ? '<kbd>WASD</kbd> move · type or say anything — try <q>wave</q>' : 'type or say anything'}</span>`
+    + `<span class="lp-text">${fresh ? `<kbd>${moveLabel().keys}</kbd> move · type or say anything — try <q>wave</q>` : 'type or say anything'}</span>`
     + `<kbd class="lp-chord">${CHORD}</kbd>`;
 }
 
@@ -323,7 +324,7 @@ export function initLantern({ submit } = {}) {
   }, 120));
 
   addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.code !== 'KeyK' || e.altKey || e.shiftKey) return;
+    if (!(e.ctrlKey || e.metaKey) || !commandIs(e, 'key:lantern') || e.altKey || e.shiftKey) return;
     if (document.querySelector('.scrim.open')) return;
     e.preventDefault(); e.stopPropagation();
     if (isLanternOpen()) closeLantern(); else openLantern();

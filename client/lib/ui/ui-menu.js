@@ -10,6 +10,7 @@ import { register as registerAction } from './actions.js';
 import { openLantern, closeLantern, isLanternOpen, CHORD, pillPinned, setPillPinned } from './commandbar.js';
 import { el, openOverlay, resetHudLayout, toast, toggleHelp } from './ui.js';
 import { SEARCH_ENTRY, bindMenu, dockEntries, iconOf, paintDock, pins, savePins } from './ui-dock.js';
+import { keyLabel } from '../../../shared/input.js';
 const $ = (id) => document.getElementById(id);
 
 addEventListener('keydown', (e) => { if (e.key === 'Alt') document.body.classList.add('altgrab'); });
@@ -225,7 +226,7 @@ function topItems() {
     }).then((yes) => { if (yes) chooseClient(true); }) },
     'sep',
     loginItem(),
-    { id: 'help', icon: 'question', label: 'Help', key: 'H', away: true, run: () => toggleHelp() },
+    { id: 'help', icon: 'question', label: 'Help', key: keyLabel('key:help'), away: true, run: () => toggleHelp() },
     { id: 'keys', icon: 'keyboard', label: 'Keys', away: true, run: () => openKeys() },
     { id: 'about', icon: 'info', label: 'About', sub: true },
   ];

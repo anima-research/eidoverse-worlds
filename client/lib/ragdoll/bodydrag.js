@@ -7,6 +7,7 @@ import { sendBodyDrag } from '../net.js';
 import { flashHint, toast } from '../ui/ui.js';
 import { isBuilding } from '../edit/build.js';
 import { DRAG_SILENCE_MS } from '../../../shared/protocol/physconst.js';
+import { commandIs, keyLabel } from '../../../shared/input.js';
 
 const GRAB_RANGE = 5;
 const STREAM_MS = 66;
@@ -106,7 +107,7 @@ function pinCurrent() {
 }
 
 addEventListener('keydown', (e) => {
-  if (e.code === 'KeyP' && drag) { e.stopImmediatePropagation(); pinCurrent(); }
+  if (commandIs(e, 'body:pin') && drag) { e.stopImmediatePropagation(); pinCurrent(); }
 }, true);
 
 function beginGrab(e) {
@@ -142,7 +143,7 @@ function beginGrab(e) {
   drag = { id: hitR.id, rd, joint, depth: hit.along, off, sentAt: 0 };
   draggedLocal.add(hitR.id);
   sendBodyDrag(hitR.id, { grab: { joint } });
-  flashHint(`dragging ${hitR.id} by the ${joint} — release to drop · P to nail it here`);
+  flashHint(`dragging ${hitR.id} by the ${joint} — release to drop · ${keyLabel('body:pin')} to nail it here`);
   e.stopImmediatePropagation();
   e.preventDefault();
 }

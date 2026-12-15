@@ -6,6 +6,7 @@ import { defsRegistry } from '../defs.js';
 import { register as registerAction, get as getAction } from './actions.js';
 import { setPillQuiet, resetPillPlace } from './commandbar.js';
 import { EMOJI_ICON, ensureDockEntry } from './ui-dock.js';
+import { fillKeys } from '../../../shared/input.js';
 export { html, markup } from './markup.js';
 
 let loadingItems = () => [];
@@ -411,7 +412,7 @@ export function buildHelp() {
       <h1>${h.title}</h1>
       <p class="sub">${h.sub}</p>
       <h2>Keys</h2>
-      <dl class="keys">${h.keys.map(([label, k]) => `<dt>${label}</dt><dd>${k}</dd>`).join('')}</dl>
+      <dl class="keys">${h.keys.map(([label, k]) => `<dt>${label}</dt><dd>${fillKeys(k)}</dd>`).join('')}</dl>
       ${(h.sections ?? []).map((x) => `<h2>${x.h}</h2><p class="sub">${x.html}</p>`).join('')}`}
       <h2>Your layout</h2>
       <p class="sub">Every panel moves and resizes, and where you put it is

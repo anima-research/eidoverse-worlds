@@ -908,10 +908,10 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
   const toggles = /bus\.on\('key',[\s\S]*?\n\}\);/.exec(ctl)?.[0] ?? '';
   check('the key toggles ignore autorepeat (a held F is one take-off)',
         // the listener dispatches from the BODY_KEYS table (declared after it), so: the guard comes before the dispatch,
-        // and the table is where F lives
+        // and the table holds fly (its key is the translator's command table's, #481)
         /if \(e\.repeat\) return;/.test(toggles) &&
         toggles.indexOf('e.repeat') < toggles.indexOf('BODY_KEYS.find') &&
-        /const BODY_KEYS = \[[\s\S]*?code: 'KeyF'/.test(ctl));
+        /const BODY_KEYS = \[[\s\S]*?id: 'body:fly'/.test(ctl));
   // ...and the guard is on the listener, not the emit: build.js's nudge and raise keys need the repeats
   check('but the key bus still carries repeats (build.js nudges need them)',
         /bus\.emit\('key'/.test(ctl) && !/if \(e\.repeat\) return;\s*\n\s*bus\.emit\('key'/.test(ctl));

@@ -17,7 +17,7 @@ import { bodyModeOf } from '../../../shared/bodymode.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/watervolumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
 import { touchState, xrIntent, inputBlocked, readActions, pollInput, noteInput, requestAction } from './input.js';
-import { moving as isMoving } from '../../../shared/input.js';
+import { moving as isMoving, commandIs, keyLabel, moveLabel, PAD_LABELS } from '../../../shared/input.js';
 import { register as registerAction } from '../ui/actions.js';
 import {
   resolveFirstPersonAnchor, FP_FORWARD, FP_EYE_LIFT, FP_GAZE_AHEAD, FP_GAZE_DROP,
@@ -57,7 +57,7 @@ export function armFlightForBody(av, identity = 'me') {
   let names = null;
   try { if (av && !av.isCapsule && !av.vrm?.isCapsuleBody && av.vrm?.scene) { names = []; av.vrm.scene.traverse((o) => { if (o.name) names.push(o.name); }); } }
   catch { names = null; }
-  return armFlight(names, identity) && av && !flight && !wingsFolded ? 'You can fly in this world — press F to take off' : '';
+  return armFlight(names, identity) && av && !flight && !wingsFolded ? `You can fly in this world — press ${keyLabel('body:fly')} to take off` : '';
 }
 
 function releaseWings() {
@@ -98,7 +98,7 @@ function toggleFold(me) {
   const winged = inspectBody(flightBones ?? []).canAnimateWings;
   if (!wingsFolded && !winged) return null;
   setFolded(!wingsFolded, me);
-  if (wingsFolded) return 'wings folded — the vigil posture costs the sky (G to unfold)';
+  if (wingsFolded) return `wings folded — the vigil posture costs the sky (${keyLabel('body:fold')} to unfold)`;
   if (!winged) return flightBones ? FOLD_RELEASED : "Wing fold cleared (could not read this avatar's bones).";
   const cap = flightProv && resolveFlight(flightProv, { identity: 'me' });
   return cap?.enabled ? 'wings open' : 'wings open — propulsion is still not granted here';
@@ -119,7 +119,7 @@ export function flightReport() {
     L.push(`speed: ${flight.airspeed.toFixed(1)} m/s air · vy=${flight.vel.y.toFixed(2)} · ` +
            // a body known to have no wings isn't told their state, nor one whose bones aren't read (agent-flight.ts flightStatus)
            (flightBones && inspectBody(flightBones).canAnimateWings ? `wings ${flight.wings} · ` : '') + `stamina ${Math.round(flight.stamina)}`);
-    if (flight.phase === 'GROUND') L.push('!! GROUND while held — this is the freeze bug; press F');
+    if (flight.phase === 'GROUND') L.push(`!! GROUND while held — this is the freeze bug; press ${keyLabel('body:fly')}`);
   } else {
     L.push('state: not flying' + (lastFlightEnd
       ? ` · last flight ended ${lastFlightEnd.phase} at t=${lastFlightEnd.t}s, ` +
@@ -146,8 +146,8 @@ if (typeof globalThis !== 'undefined') {
 function toggleFlight() {
   if (flight) { flight = null; releaseWings(); return 'landed'; }
   if (!flightProv) return 'flight not armed for this body';
-  if (wingsFolded) return flightBones ? 'wings are folded — press G to unfold first'   // takeOff would refuse anyway; this names the key
-    : 'Wing fold is on — press G to unfold first (could not read wing bones).';
+  if (wingsFolded) return flightBones ? `wings are folded — press ${keyLabel('body:fold')} to unfold first`   // takeOff would refuse anyway; this names the key
+    : `Wing fold is on — press ${keyLabel('body:fold')} to unfold first (could not read wing bones).`;
   const r = resolveFlight(flightProv, { identity: 'me' });
   if (!r.enabled) return `no: ${r.reason}`;
   flightCfg ??= flightConfig();
@@ -237,12 +237,11 @@ export function setPointerClaim(fn) { pointerClaimed = fn; }
 addEventListener('keydown', (e) => {
   if (inputBlocked()) return;
   noteInput('keyboard');
-  if (e.key === 'Enter') { chat.open(); e.preventDefault(); return; }
-  if (e.code === 'Space') e.preventDefault();      // space scrolls the page otherwise
+  if (commandIs(e, 'panel:chat')) { chat.open(); e.preventDefault(); return; }
   bus.emit('key', e);   // keys: toolKeys
   // Escape is cancel only if nobody consumed it: a pop/menu/overlay closer declines default on document (before this
   // window listener), build's chain on the 'key' emit just above (Godot's _unhandled_input; Unity's used events).
-  if (e.code === 'Escape' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey   // keys: none — bare Escape
+  if (commandIs(e, 'cancel') && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey   // keys: none — bare Escape
       && !e.defaultPrevented) requestAction('cancel');
 });
 bus.on('input-clear', () => { dragging = false; });
@@ -251,7 +250,7 @@ let padHintShown = false;
 bus.on('input-device', kind => {
   if (kind !== 'gamepad' || padHintShown) return;
   padHintShown = true;
-  flashHint('controller — left stick move · right stick look · A / × jump · X / □ use · B / ○ cancel · left stick click run', 6000);
+  flashHint(`controller — left stick move · right stick look · ${PAD_LABELS.jump} jump · ${PAD_LABELS.use} use · ${PAD_LABELS.cancel} cancel · ${PAD_LABELS.run} run`, 6000);
 });
 bus.on('input-action', action => {
   if (action !== 'cancel') return;
@@ -277,20 +276,20 @@ bus.on('key', (e) => {
   if (e.repeat) return;
   if (buildingNow?.()) return;
   if (e.ctrlKey || e.metaKey) return;   // keys: none — the walk's keys, outside build mode (a chord is the browser's)
-  if (e.code === 'KeyE' && !e.altKey && !CONFIG.spectate && !photoMode && !myState.seat && myState.locomotion?.mode !== 'pilot') {   // keys: none — outside build mode
+  if (commandIs(e, 'body:use') && !e.altKey && !CONFIG.spectate && !photoMode && !myState.seat && myState.locomotion?.mode !== 'pilot') {   // keys: none — outside build mode
     if (climbing()) { cancelClimb(); e.worldHandled = true; }
-    else if (startClimb(myState.pos)) { e.worldHandled = true; flashHint('climbing — E to let go'); }
+    else if (startClimb(myState.pos)) { e.worldHandled = true; flashHint(`climbing — ${keyLabel('body:use')} to let go`); }
   }
-  BODY_KEYS.find((k) => k.code === e.code)?.run();
+  BODY_KEYS.find((k) => commandIs(e, k.id))?.run();
 });
 
 const BODY_KEYS = [
-  { code: 'KeyX', key: 'X', id: 'sit', title: 'sit / stand', icon: 'armchair', keywords: ['seat', 'chair', 'posture'], run: () => toggleSit() },
-  { code: 'KeyF', key: 'F', id: 'fly', title: 'fly', keywords: ['flight', 'wings', 'land'], run: () => { const m = toggleFlight(); if (m) flashHint?.(m); } },
-  { code: 'KeyZ', key: 'Z', id: 'lie', title: 'lie down', icon: 'bed', keywords: ['posture', 'rest', 'sleep'], run: () => { posture = posture === 'lie' ? null : 'lie'; myState.seat = null; } },
-  { code: 'KeyG', key: 'G', id: 'fold', title: 'fold wings', keywords: ['wings', 'unfold'], run: () => { const m = toggleFold(meRef()); if (m) flashHint?.(m); } },
+  { id: 'body:sit', title: 'sit / stand', icon: 'armchair', keywords: ['seat', 'chair', 'posture'], run: () => toggleSit() },
+  { id: 'body:fly', title: 'fly', keywords: ['flight', 'wings', 'land'], run: () => { const m = toggleFlight(); if (m) flashHint?.(m); } },
+  { id: 'body:lie', title: 'lie down', icon: 'bed', keywords: ['posture', 'rest', 'sleep'], run: () => { posture = posture === 'lie' ? null : 'lie'; myState.seat = null; } },
+  { id: 'body:fold', title: 'fold wings', keywords: ['wings', 'unfold'], run: () => { const m = toggleFold(meRef()); if (m) flashHint?.(m); } },
 ];
-for (const { code, ...a } of BODY_KEYS) registerAction({ ...a, id: `body:${a.id}`, group: 'body' });
+for (const a of BODY_KEYS) registerAction({ ...a, key: keyLabel(a.id), group: 'body' });
 
 let occupyHook = () => false;
 export function setOccupyHook(fn) { occupyHook = fn; }
@@ -304,7 +303,7 @@ function toggleSit() {
     myState.yaw = seat.yaw;
     myState.seat = { id: seat.id, chair: true };
     grounded = true; vy = 0;
-    flashHint(html`seated — <kbd>X</kbd> to stand`);
+    flashHint(html`seated — <kbd>${keyLabel('body:sit')}</kbd> to stand`);
   } else {
     myState.seat = null;
   }
@@ -339,7 +338,7 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) {
     mouse.set(0, 0);
-    if (!lockHinted) { flashHint(html`mouselook — <kbd>M</kbd> toggles · <kbd>Esc</kbd> frees the cursor`); lockHinted = true; }
+    if (!lockHinted) { flashHint(html`mouselook — <kbd>${keyLabel('view:mouselook')}</kbd> toggles · <kbd>Esc</kbd> frees the cursor`); lockHinted = true; }   // Esc: the browser's own pointer-lock exit, not a binding
   }
 });
 bus.on('build-mode', (on) => { if (on && locked) document.exitPointerLock(); });
@@ -359,7 +358,7 @@ export function frameOn(point, radius = 1) {
 }
 
 addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyM' || e.repeat) return;
+  if (!commandIs(e, 'view:mouselook') || e.repeat) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;   // keys: none — bare M, outside build mode (modified presses are the browser's)
   if (buildingNow() || inputBlocked()) return;
   if (locked) document.exitPointerLock();
@@ -371,7 +370,7 @@ function relock() {
   if (document.pointerLockElement === canvas) return;
   try { canvas.focus?.({ preventScroll: true }); } catch { }
   const p = canvas.requestPointerLock();
-  p?.catch?.(() => flashHint(html`press <kbd>M</kbd> again to look`));
+  p?.catch?.(() => flashHint(html`press <kbd>${keyLabel('view:mouselook')}</kbd> again to look`));
 }
 
 addEventListener('mousemove', (e) => {
@@ -478,7 +477,7 @@ export function constrainMovement(pos) {
 let levelDiving = false;
 const levelHere = () => { const wl = flight ? null : waterLevel(); return wl == null ? null : levelAt(myState.pos, wl); };
 let swimHinted = false;
-const swimHint = () => { if (swimHinted) return; swimHinted = true; flashHint('swimming — WASD where you look (look down to dive), Space rise, C / Ctrl sink, Shift faster', 6000); };
+const swimHint = () => { if (swimHinted) return; swimHinted = true; flashHint(`swimming — ${moveLabel().keys} where you look (look down to dive), ${keyLabel('rise')} rise, ${keyLabel('dive', { all: true })} sink, ${keyLabel('run')} faster`, 6000); };
 const headingDown = (fwd) => fwd * Math.sin(xrIntent.active ? xrIntent.pitchDown : camPitch - .32) > .3;
 function levelDiveWater(me, fwd, act) {
   const wl = levelHere();
@@ -568,7 +567,7 @@ export function updateMe(dt, me) {
   }
   { const fold = worldFold(); if (fold && belowWorld(fold, myState.pos.toArray(), { riding: !!myState.seat || mountedHook() })) respawnMe(fold, FELL); }
   { const near = nearbyClimb(myState.pos), hint = near ? `${near.host}/${near.dir}` : null;
-    if (hint && hint !== lastClimbHint) flashHint(`E — ${near.dir < 0 ? 'climb down' : 'climb up'} ${near.name}`);
+    if (hint && hint !== lastClimbHint) flashHint(`${keyLabel('body:use')} — ${near.dir < 0 ? 'climb down' : 'climb up'} ${near.name}`);
     lastClimbHint = hint; }
   if (autoWalk) {
     const a = autoWalk, dx = a.x - myState.pos.x, dz = a.z - myState.pos.z, d = Math.hypot(dx, dz), now = performance.now();
@@ -820,7 +819,7 @@ export function togglePhotoMode() {
     photo.yaw = camYaw; photo.pitch = camPitch;
     photo.vel.set(0, 0, 0);
     photo.fov = camera.fov;
-    flashHint(html`photo mode — <kbd>WASD</kbd>+<kbd>QE</kbd> fly · <kbd>[</kbd><kbd>]</kbd> lens · <kbd>F1</kbd> hide UI · <kbd>F2</kbd> save · <kbd>P</kbd> exit`, 6000);
+    flashHint(html`photo mode — <kbd>${moveLabel().keys}</kbd>+<kbd>${keyLabel('camDown')}${keyLabel('camUp')}</kbd> fly · <kbd>${keyLabel('zoomIn')}</kbd><kbd>${keyLabel('zoomOut')}</kbd> lens · <kbd>${keyLabel('key:hidehud')}</kbd> hide UI · <kbd>${keyLabel('key:screenshot')}</kbd> save · <kbd>${keyLabel('key:photo')}</kbd> exit`, 6000);
   } else {
     camera.fov = DESKTOP_FOV; camera.updateProjectionMatrix();
     document.body.classList.remove('photo');
