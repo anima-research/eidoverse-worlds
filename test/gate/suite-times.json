@@ -447,7 +447,9 @@
   "panels-tour-probe": 46,
   "emenu-probe": 59,
   "capnotice-probe": 30.6,
-  "platecard": 0.3
+  "platecard": 0.3,
+  "video-probe": 20.3,
+  "videos": 0.5
  },
  "darwin": {
   "kernel": 0.1,
@@ -897,7 +899,8 @@
   "panels-tour-probe": 46,
   "emenu-probe": 59,
   "capnotice-probe": 30.6,
-  "platecard": 0.3
+  "platecard": 0.3,
+  "videos": 0.5
  },
  "win32": {
   "kernel": 0.2,
@@ -1347,6 +1350,7 @@
   "panels-tour-probe": 46,
   "emenu-probe": 59,
   "capnotice-probe": 30.6,
-  "platecard": 0.3
+  "platecard": 0.3,
+  "videos": 0.5
  }
 }

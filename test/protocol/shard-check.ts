@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE } from "../gate/common.ts";
-import { ORDER } from "../gate/suites.ts";
+import { ORDER, suiteNamesOn } from "../gate/suites.ts";
 import { suite } from "../gate/suite.ts";
 import { NAMES, loadTimes, merge, parseShard, partition, partitionHash, timesFrom, DEFAULT_SECONDS, PLATFORMS, TIMES_FILE, type Receipt } from "../gate/shard.ts";
 import * as S from "../gate/shard.ts";
@@ -58,6 +58,8 @@ const says = (r: ReturnType<typeof merge>, re: RegExp) => r.problems.length > 0 
 { const g = good(); g[2].receipt.head = "b".repeat(40); ok(says(m(g), /different heads/), "M6 shards at different heads FAIL", m(g).problems); }
 { const r = m(good(), { head: "c".repeat(40) }); ok(says(r, /not this checkout's/), "M7 shards at a head other than the merging checkout's FAIL", r.problems); }
 { const g = good(); g.push({ ...g[0], file: "again.json" }); ok(says(m(g), /^shard 1\/4 reported twice/), "M8 the same shard twice FAILS", m(g).problems.slice(0, 2)); }
+{ const other = process.platform === "linux" ? "darwin" : "linux", on = suiteNamesOn(other), b = partition(on, loadTimes(other), 4), r = m(good(4, b, other));
+  ok(on.length !== names.length && r.problems.length === 0, `M8b shards from another OS (${other}) merge on this runner against THEIR suite list, not the merging runner's`, [on.length, names.length, r.problems.slice(0, 3)]); }
 { const g = [...good(), { file: "junk.json", receipt: null as unknown as Receipt }]; ok(says(m(g), /junk\.json: not a receipt/), "M9 a file that is not a receipt FAILS", m(g).problems); }
 { const r = merge(good(4), { of: 3, head: HEAD }); ok(says(r, /but this gate is 3 shards/), "M10 receipts of a 4-way split merged as 3 FAIL", r.problems.slice(0, 2)); }
 { const lossy = partition(names, times, 4).map((b, i) => (i === 3 ? [] : b));   // a partition that dropped a bin, on both sides
@@ -72,7 +74,7 @@ const says = (r: ReturnType<typeof merge>, re: RegExp) => r.problems.length > 0 
     "M14 a pull_request run's merged receipt names the PR's head and the merge's parents (the workflow header's promise), as each shard does", { prHead: r.merged.prHead, mergeOf: r.merged.mergeOf }); }
 // two OSes whose times certainly split the gate differently (the checked-in tables may one day agree: they are regenerated)
 const TWO: Record<string, Record<string, number>> = { win32: { [names[0]]: 5000 }, linux: { [names[1]]: 5000 } }, timesOf = (p: string) => TWO[p] ?? {};
-const w6 = partition(names, TWO.win32, 6), l6 = partition(names, TWO.linux, 6), split = /^shard \d\/6: (?:partition|assigned)/;
+const w6 = partition(suiteNamesOn("win32"), TWO.win32, 6), l6 = partition(suiteNamesOn("linux"), TWO.linux, 6), split = /^shard \d\/6: (?:partition|assigned)/;
 { // M15: the merge recomputes the split with the times of the OS the shards ran on, not the merging runner's
   const asWin = merge(good(6, w6, "win32"), { of: 6, head: HEAD, times: timesOf }), relabelled = merge(good(6, w6, "linux"), { of: 6, head: HEAD, times: timesOf });
   ok(partitionHash(w6) !== partitionHash(l6) && asWin.problems.length === 0 && says(relabelled, split),
@@ -100,8 +102,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "shard-check-"));
 { const f = path.join(tmp, "times.json"); fs.writeFileSync(f, JSON.stringify({ linux: { [names[0]]: 1 }, win32: { [names[0]]: 9 } }));
   const got = { linux: loadTimes("linux", f)[names[0]], win32: loadTimes("win32", f)[names[0]], darwin: loadTimes("darwin", f) };
   ok(got.linux === 1 && got.win32 === 9 && JSON.stringify(got.darwin) === "{}", "T1 suite-times.json holds one table per OS: each OS reads its own, an OS with none reads {} (every suite then weighs the default)", got); }
-{ const j = JSON.parse(fs.readFileSync(TIMES_FILE, "utf8")), cover = Object.fromEntries(PLATFORMS.map((p) => [p, names.filter((n) => Number.isFinite(j?.[p]?.[n])).length]));
-  ok(PLATFORMS.every((p) => cover[p] >= 0.9 * names.length), `T2 the checked-in suite-times.json times at least 90% of the ${names.length} suites on each of ${PLATFORMS.join(", ")} (bun test/gate/shard.ts --fetch-times regenerates it)`, cover); }
+// each OS against its own gate: a suite whose `// gate: os=` leaves an OS out isn't that OS's to time
+{ const j = JSON.parse(fs.readFileSync(TIMES_FILE, "utf8")), on = Object.fromEntries(PLATFORMS.map((p) => [p, suiteNamesOn(p)]));
+  const cover = Object.fromEntries(PLATFORMS.map((p) => [p, `${on[p].filter((n) => Number.isFinite(j?.[p]?.[n])).length}/${on[p].length}`]));
+  ok(PLATFORMS.every((p) => on[p].filter((n) => Number.isFinite(j?.[p]?.[n])).length >= 0.9 * on[p].length), `T2 the checked-in suite-times.json times at least 90% of each OS's suites on each of ${PLATFORMS.join(", ")} (bun test/gate/shard.ts --fetch-times regenerates it)`, cover); }
 { const rec = (platform: string, suites: [string, string, number][], extra = {}) => ({ v: 1, verdict: "SHARD", head: HEAD, os: { platform }, suites: suites.map(([name, status, ms]) => ({ name, lane: "main", status, ms, leftovers: 0 })), ...extra });
   const [a, b, c] = names, d = path.join(tmp, "receipts"); fs.mkdirSync(path.join(d, "run2"), { recursive: true });
   const put = (rel: string, v: unknown) => fs.writeFileSync(path.join(d, rel), typeof v === "string" ? v : JSON.stringify(v));

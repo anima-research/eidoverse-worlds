@@ -185,6 +185,10 @@ variants declare it with a `// gate: ...` comment in the top 20 lines of the fil
 - `tail=<n>` (output lines printed on pass, default 1)
 - `runner=bun-test` (runs via `test/harness/bun-runner.ts`)
 - `meter=native` (runs with unscaled authority meter: deletes `EIDO_METER_SCALE` instead of setting it to `10`)
+- `os=linux | darwin | win32` (or a comma list; default every OS): the OSes the gate runs it on. On any other OS the suite
+  isn't in that OS's gate (its shards, its merge, `--manifest`), and the tally and the receipt list it as
+  `<name>: not run on <os>: its // gate: os=…`, never as a pass. Its file still runs there by hand. For a suite whose
+  subject is the same on every OS and whose cost is the runner's (video-probe: real media in a real browser, #499)
 - `also=<suffix>:"<args>"` (repeatable: runs the file bare AND again as `<name>-<suffix>` with `<args>`)
 
 Unknown keys, invalid values, or malformed/misplaced `gate:` comments anywhere in the file fail `--manifest` and preflight loudly. To list every discovered suite,

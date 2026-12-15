@@ -10,6 +10,8 @@
 // PG25–PG26: the gate's environment filter and the record a receipt hashes (review #375).
 // PG30: the at-exit wait through ps: a failed or stalled read is unknown, never "gone" (review #395).
 // PG31: glob discovery & in-file // gate: tags (--manifest format/order, duplicate names, unknown keys, invalid values, unlabelled browser launcher).
+// PG31c: `// gate: os=` — a suite for another OS is not this OS's gate (not in --manifest), is said by name when asked for, and
+//        is listed "not run on <os>" in the tally; one for this OS is an ordinary suite; an OS that isn't one is refused.
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -29,6 +31,7 @@ if (process.env.PG40_STANDIN) {
 }
 const { check, na, done } = suite("procgroup-check", { cap: Infinity });
 import { suite } from "../gate/suite.ts";
+import { linkInto } from "../gate/common.ts";
 const win = process.platform === "win32";
 
 // PG1: a suite's child that starts a grandchild, spawned as run-client and run.ts spawn one (detached on POSIX only: on Windows
@@ -380,7 +383,7 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   const ev = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, signal: r.signal, err: String(r.stderr ?? "").trim().slice(-600), out: String(r.stdout ?? "").trim().slice(-400), ...(r.error ? { error: String(r.error) } : {}) });
   const callTmp = (a: string[]) => spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
   const combined = (r: ReturnType<typeof spawnSync>) => (r.stdout ?? "") + (r.stderr ?? "");
-  let runs: Record<string, any> = {}, nearMiss: Record<string, any> = {}, control: any = null;
+  let runs: Record<string, any> = {}, nearMiss: Record<string, any> = {}, osKey: Record<string, any> = {}, control: any = null;
   try {
     for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
     control = ev(callTmp(["--manifest"]));
@@ -418,6 +421,21 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
       ...plant([[nm, "\n".repeat(24) + '// gate: also=mutants:"--mutants"\nconsole.log("x");\n']],
         [["below-line-20", ["--manifest"], /near-miss-test\.ts:25: \/\/ gate: header must be in the top 20 lines/]]),
     };
+    const other = ["linux", "darwin", "win32"].find((o) => o !== process.platform)!, elsewhere = p("test", "shared", "elsewhere-test.ts"), here = p("test", "shared", "here-test.ts");
+    // the tally row runs a suite in the scratch copy, so its preflight wants the checkout's installs there (linked, and gone after)
+    const links = ["node_modules", "client/node_modules"].filter((d) => fs.existsSync(path.join(ENG, d)) && !fs.existsSync(path.join(tmp, d)));
+    for (const d of links) { fs.mkdirSync(path.dirname(path.join(tmp, d)), { recursive: true }); linkInto(fs.realpathSync(path.join(ENG, d)), path.join(tmp, d)); }
+    osKey = {
+      ...plant([[elsewhere, `// gate: os=${other}\nconsole.log('x');\n`]],
+        [["other-os --manifest", ["--manifest"], /^(?![\s\S]*\| elsewhere \|)/],
+         ["other-os asked for", ["elsewhere"], new RegExp(`elsewhere is not run on ${process.platform}: its // gate: os=${other}`)],
+         ["other-os tally", ["hygiene"], new RegExp(`^\\s+elsewhere: not run on ${process.platform}: its // gate: os=${other}$`, "m")]]),
+      ...plant([[here, `// gate: os=${process.platform},${other}\nconsole.log('x');\n`]],
+        [["this-os --manifest", ["--manifest"], /\| here \| main \|/]]),
+      ...plant([[badVal, "// gate: os=plan9\nconsole.log('x');\n"]],
+        [["bad-os --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: os="plan9"/]]),
+    };
+    for (const d of links) fs.rmSync(path.join(tmp, d), { force: true });
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ } }
   const refused = (r: any) => r.status === 1 && r.said;
   const got = { header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")),
@@ -426,6 +444,12 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   check("PG31 --manifest prints one row per discovered suite, in run order, with no # column and no totals line; duplicate discovered suite names, unknown // gate: keys, invalid lane/timeout values, and a browser launcher without lane=browser are all refused loudly",
     m.status === 0 && got.header === "| suite | lane | file | needs | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
       && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got);
+  // the other OS's suite: --manifest clean and without it, asked for by name it is said (exit 2), and the tally lists it
+  // (whatever the planted run's own verdict); this OS's is listed as usual; plan9 is refused
+  const osOk: Record<string, (r: any) => boolean> = { "other-os --manifest": (r) => r.status === 0 && r.said, "other-os asked for": (r) => r.status === 2 && r.said,
+    "other-os tally": (r) => r.said, "this-os --manifest": (r) => r.status === 0 && r.said, "bad-os --manifest": refused };
+  check("PG31c // gate: os= — another OS's suite is not this OS's gate (not in --manifest), is named with its os when asked for, and the tally lists it as not run on this OS; one naming this OS is an ordinary suite; an OS that isn't one is refused",
+    Object.keys(osKey).length === 5 && Object.entries(osOk).every(([k, f]) => osKey[k] && f(osKey[k])), Object.fromEntries(Object.entries(osKey).map(([k, r]) => [k, osOk[k]?.(r) ? "ok" : r])));
   const gotNM = Object.fromEntries(Object.entries(nearMiss).map(([k, r]) => [k, refused(r) ? "refused" : r]));
   check("PG31b near-miss and misplaced gate comments across the whole file (case mismatch, missing colon, block comment, and // gate: below line 20) are all refused loudly",
     Object.keys(nearMiss).length === 4 && Object.values(nearMiss).every(refused), gotNM); }

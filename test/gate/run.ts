@@ -34,7 +34,7 @@ import fs from "node:fs"; import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE, controlNote, siblingBuiltAt } from "./common.ts";
-import { failLines, outputKeeper, setAside, type Lane, SUITES, SUITE_META, META_BY_NAME, ORDER, browserLauncher, inheritedEnv, laneOf, localImports, shapeProblems, suitePath } from "./suites.ts";
+import { failLines, outputKeeper, setAside, type Lane, SUITES, SUITE_META, META_BY_NAME, NOT_HERE, ORDER, browserLauncher, inheritedEnv, laneOf, localImports, shapeProblems, suitePath } from "./suites.ts";
 import { DEFAULT_SECONDS, loadTimes, parseShard, partition, partitionHash, untimed as untimedIn } from "./shard.ts";
 
 // per-lane default timeouts (seconds); slow suites override via `// gate: timeout=<seconds>` in their own header
@@ -140,6 +140,9 @@ if (SHAPE.length && argv.includes("--manifest")) {
 if (argv.includes("--manifest")) { console.log(manifest()); process.exit(0); }
 const laneArg = valueOf("--lane");
 const only = argv.filter((a, i) => !a.startsWith("--") && !VALUED.includes(argv[i - 1]));
+// a suite whose `// gate: os=` leaves this OS out is named as such, not as unknown (its file still runs by hand: bun <file>)
+const notHereLine = (s: { name: string; os: string[] | null }) => `not run on ${process.platform}: its // gate: os=${(s.os ?? []).join(",")}`;
+for (const n of only) { const away = NOT_HERE.find((s) => s.name === n); if (away) { console.log(`protocol gate: ${n} is ${notHereLine(away)} (run its file by hand: bun test/${away.source.replace(/^test\//, "")})`); process.exit(2); } }
 for (const n of only) if (!SUITES.some(([s]) => s === n)) { console.log(`protocol gate: no suite named "${n}" (bun test/gate/run.ts --manifest lists them)`); process.exit(2); }
 if (laneArg && !["core", "main", "browser"].includes(laneArg)) { console.log(`protocol gate: no lane "${laneArg}" (core | main | browser)`); process.exit(2); }
 const shardArg = valueOf("--shard"), shard = argv.includes("--shard") ? parseShard(shardArg) : null;
@@ -356,6 +359,8 @@ for (const r of results.filter((r) => r.status === "fail")) console.log(`  FAILE
 for (const r of results.filter((r) => r.status === "skip")) { console.log(`  SKIPPED ${r.name} [${r.lane}]: ${r.why}`); for (const s of r.rowSkips) console.log(`          ${s}`); }
 const optional = new Map<string, string>(); for (const r of results) for (const o of r.optional) { const k = o.match(/^OPTIONAL\s+(\S+?):/)?.[1] ?? o; if (!optional.has(k)) optional.set(k, o.replace(/^OPTIONAL\s+\S+?:\s*/, "")); }
 if (!process.env.PROTOCOL_LAB) { const n = controlNote(); const k = n.match(/^OPTIONAL\s+(\S+?):/)?.[1]; if (k && !optional.has(k)) optional.set(k, n.replace(/^OPTIONAL\s+\S+?:\s*/, "")); }
+// a suite this OS doesn't run (`// gate: os=`): listed by name with why, never counted as a pass (the receipt's optional has it too)
+for (const s of NOT_HERE) if (!optional.has(s.name)) optional.set(s.name, notHereLine(s));
 console.log(`  optional, not run: ${optional.size}${optional.size ? "" : " (none)"}`); for (const [k, v] of optional) console.log(`          ${k}: ${v}`);
 const left = results.reduce((a, r) => a + r.leftovers, 0); if (left) console.log(`  leftover processes killed with their suite's group: ${left}`);
 const bad = count(null, "fail") + count(null, "skip");
