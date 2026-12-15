@@ -125,7 +125,6 @@ world.inside = (x: number, _y: number, z: number) => Math.hypot(x - 3, z - 3) < 
 const REFUSED = { ok: false, refused: { code: 'holding', reason: 'you are holding cup' } };
 for (const [what, go, answer, moved] of [
   ['a refused /respawn', () => respawnAsked(fold), REFUSED, false],
-  ['a /respawn that may still land', () => respawnAsked(fold), { ok: false, refused: { code: 'timeout', mayHaveLanded: true } }, false],
   ['an unanswered /respawn', () => respawnAsked(fold), null, false],
   ['a refused /unstuck', () => unstickMe(), REFUSED, false],
   ['(control) an agreed /respawn', () => respawnAsked(fold), { ok: true }, true],

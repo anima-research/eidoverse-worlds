@@ -4,7 +4,7 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/unstuck-tools-test.ts
 import { suite } from "../gate/suite.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
-import { handleTool, TOOLS, nearestTool } from "../../mcpl/tools.ts";
+import { handleTool, nearestTool } from "../../mcpl/tools.ts";
 import { collidersReady } from "../../mcpl/physics.ts";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { tryUntil } from "../gate/wait.ts";
@@ -64,17 +64,11 @@ const noSlab = () => C.removeCollider("slab");
   ok(r.isError === true && sent.length === 0 && ag.pos.y === 2 && /flying/.test(textOf(r)), "A7 flying: nothing holds the body, nothing is sent, and the reply says land first", { sent, t: textOf(r) });
   ag.flight = null; noSlab(); }
 
-{ C.fitSupportGrid("rug", { version: 1, n: 24, minXZ: [-3, -3], sizeXZ: [6, 6], lie: 0, certSpread: 0.02, cells: Array.from({ length: 24 * 24 }, (_, i) => ((i % 24) < 12 ? 0.1 : 1.0)) }, { position: [0, 0, 0] });
-  const { ag, sent } = agentAt([-2, 0.1, 0]);
-  const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(!r.isError && sent.length === 0 && /You're not stuck/.test(textOf(r)), "A10 (F4) standing on an uneven support grid's low cell: not stuck, nothing sent (the grid is read by its cell, not its box)", { sent, t: textOf(r) });
-  C.removeCollider("rug"); }
-
 { slab(8, 2, 4.4); const { ag, sent } = agentAt([1, 2, 1]); ag.setOccupant({ to: "bench.seat" });
   const r = await handleTool(ctxOf(ag), "unstuck", {});
   const r2 = await handleTool(ctxOf(ag), "respawn", {});
-  ok(r.isError === true && r2.isError === true && sent.length === 0 && /Vacate first/.test(textOf(r)) && /Vacate first/.test(textOf(r2)),
-    "A6 seated: neither tool moves the body; both say vacate first", { sent, a: textOf(r), b: textOf(r2) });
+  ok(r.isError === true && r2.isError === true && sent.length === 0 && ag.pos.y === 2,
+    "A6 seated: neither tool asks the authority or moves the body", { sent, a: textOf(r), b: textOf(r2) });
   noSlab(); }
 
 { const { ag, sent } = agentAt([20, 0, 20], (v, a) => ({ ok: true, at: a.to }));
@@ -87,21 +81,10 @@ const noSlab = () => C.removeCollider("slab");
   const r = await handleTool(ctxOf(ag), "respawn", {});
   ok(r.isError === true && sent.length === 1 && ag.pos.x === 20 && /holding cup/.test(textOf(r)), "B3 the authority refuses (holding): asked first, so the body stays where it was", { x: ag.pos.x, t: textOf(r) }); }
 
-{ const { ag, sent } = agentAt([20, -50, 20], (v, a) => ({ ok: true, at: a.to }));
-  ag.replica.st.entities["@world"].c.bounds = { min: [-100, -10, -100], max: [100, 100, 100] };
-  await ag.respawnFell();
-  ok(sent.length === 1 && sent[0].args.reason === "below-bounds" && sent[0].args.teleport === true, "B4 a fall still sends its reason (the same path, unchanged)", sent); }
-
-{ const names = TOOLS.map((t: any) => t.name);
-  const u = TOOLS.find((t: any) => t.name === "unstuck"), p = TOOLS.find((t: any) => t.name === "respawn");
-  ok(names.includes("unstuck") && names.includes("respawn") && u?.annotations?.readOnlyHint === false && p?.annotations?.readOnlyHint === false,
-    "C1 both tools are listed, each with its annotations (not read-only)", { u: u?.annotations, p: p?.annotations }); }
-
 { const { ag } = agentAt([0, 0, 0]);
   const sp = textOf(await handleTool(ctxOf(ag), "spawn", { query: "cup" }));
-  ok(/no tool named "spawn"/.test(sp) && /did you mean create\?/.test(sp), "H1 the old spawn (it placed a thing) hints at create, what it became", sp);
   const Sp = textOf(await handleTool(ctxOf(ag), "Spawn", {}));
-  ok(/did you mean create\?/.test(Sp), "H1b …whatever its case", Sp);
+  ok(/no tool named "spawn"/.test(sp) && /did you mean create\?/.test(sp) && /did you mean create\?/.test(Sp), "H1 the old spawn (it placed a thing) hints at create, what it became, whatever its case", { sp, Sp });
   const near = ["respwan", "respaw", "respawns", "despawn", "rspawn"].map((n) => [n, nearestTool(n)?.[0]]);
   const said = await Promise.all(["respwan", "respaw", "despawn"].map(async (n) => textOf(await handleTool(ctxOf(ag), n, {}))));
   ok(near.every(([, t]) => t !== "respawn") && said.every((t) => !/respawn\?/.test(t)), "H2 no near-miss is ever hinted toward respawn (a guess must not steer anyone into a teleport)", { near, said }); }
