@@ -145,8 +145,10 @@ export function initDock(entries) {
   addEventListener('resize', () => applyDockEdge(loadDockEdge()));
   paintDock();
   bus.on('frames', () => paintDock());
-  bus.on('build-mode', () => paintDock());
-  bus.on('view-mode', () => paintDock());
+  // after this turn's listeners: the wrench reads the edit panels' frames (#161), which main.js shows or hides on these
+  // same events, registered after this one
+  bus.on('build-mode', () => queueMicrotask(paintDock));
+  bus.on('view-mode', () => queueMicrotask(paintDock));
   bus.on('your-rights', () => {
     for (const e of dockEntries) {
       const gate = e.pinGate ?? e.gate;   // pinGate: rights pin and unpin an entry whose gate is not about rights (the wrench, #161)
