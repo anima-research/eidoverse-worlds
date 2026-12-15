@@ -100,7 +100,9 @@ jobs:
           if [ -n "$asset" ]; then
             curl -fsSL -o "$asset" "https://github.com/bluenviron/mediamtx/releases/download/$MEDIAMTX/$asset"
             echo "$sum  $asset" | sha256sum -c -
-            case "$asset" in *.zip) tar -xf "$asset" mediamtx.exe ;; *) tar -xzf "$asset" mediamtx ;; esac
+            # the .zip goes to Windows' own bsdtar by full path: Git Bash's `tar` is GNU tar, which can't read a zip
+            # ("This does not look like a tar archive", run 49452397263), and Git Bash has no unzip
+            case "$asset" in *.zip) "$(cygpath -u "${SYSTEMROOT:-C:\Windows}")/System32/tar.exe" -xf "$asset" mediamtx.exe ;; *) tar -xzf "$asset" mediamtx ;; esac
             if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$d" >> "$GITHUB_PATH"; else echo "$d" >> "$GITHUB_PATH"; fi
             export PATH="$d:$PATH"
           fi
