@@ -29,6 +29,8 @@ const LOOK = {
   inspector: new Set(['fold', 'goto', 'ifilter', 'copyid', 'myhide', 'ed:sound.mute', 'ed:video.mute']),
 };
 const LOOK_PREFIX = { hierarchy: ['hopt:', 'honly:'], inspector: ['selup:'] };
+/** The allow-list itself, for a suite that fires every entry (world-card-probe RO3). */
+export const lookKeys = () => Object.fromEntries(Object.entries(LOOK).map(([p, s]) => [p, [...s, ...(LOOK_PREFIX[p] ?? []).map((x) => `${x}probe`)]]));
 export function viewAllows(panel, action) {
   const a = String(action ?? '');
   return !!LOOK[panel]?.has(a) || (LOOK_PREFIX[panel] ?? []).some((p) => a.startsWith(p));

@@ -81,11 +81,10 @@ async function refreshRoster() {
   const n = ++rosterAsked;
   let r = null, miss = null;
   try { r = await requestDebug({ scripts: true }); } catch (e) { miss = e.message; }
-  if (n < rosterShown) return false;
+  if (n < rosterShown) return;
   rosterShown = n; rosterMiss = miss;
-  if (!r) return false;
+  if (!r) return;
   behaviorRows = (r.events ?? []).filter((e) => e.kind === 'script');
-  return true;
 }
 
 let paintAsked = 0, paintShown = 0;

@@ -168,6 +168,10 @@ const restoredState = async () => {
 const isRestored = (st) => !st.isShim && st.name === 'bound requestAnimationFrame' && st.sameObjAsFirstExit && st.desktopFramesAfterExit >= 2;   // SwiftShader desktop renders at ~4 Hz; the dead-loop bug reads exactly 0
 check('clicking the visor drove the real enterVR to a granted session',
   afterEnter.grants === 1, JSON.stringify(afterEnter));
+if (afterEnter.grants !== 1) {   // a red names its stage: the mic preflight's last word and the page's [xr] lines (two reds under load, 12-15)
+  console.log(`  · __vrmic.lastPre: ${JSON.stringify(await ev(() => globalThis.__vrmic?.lastPre ?? null))}`);
+  console.log(`  · [xr] lines:\n      ${consoleTail.filter((l) => l.includes('[xr]')).slice(-15).join('\n      ') || '—'}`);
+}
 check('installEntryClock SHIMMED window.requestAnimationFrame on the NON-EMULATED product path',
   afterEnter.rafIsNative === false,
   `window.rAF is still native — the install was bypassed (IWER visible to the product? ${await ev(() => !!globalThis.IWER)})`);

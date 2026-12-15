@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { suite } from '../gate/suite.ts';
 const { check, done } = suite('scenegraph-scripts');
 const noop = () => {};
+let canEdit = true;   // build.js mayEdit, as each case sets
 const removed: string[] = [];   // what each remove sent
 let debugAnswer: (opts: any) => Promise<any> = async () => ({ events: [] });
 const sections = new Map<string, (body: HTMLElement) => Promise<void>>();
@@ -18,7 +19,7 @@ const modules: any = {
   'edit/selection.js': { selection: () => ({ kind: 'none', ids: [] }), select: noop, clear: noop },
   'world.js': { entities: worldEntities, metaOf: () => null, bagOf: () => null, avatarMounts: new Map() },
   'edit/inspect.js': { commitEdit: () => ({}) },
-  'edit/build.js': { mayEdit: () => true },
+  'edit/build.js': { mayEdit: () => canEdit },
   'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false } },
   'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what) },
   'state.js': { state: {} },
@@ -134,6 +135,12 @@ const shown = header();
 removed.length = 0;
 (body.querySelector('[data-act="unbind"]') as HTMLElement).click();
 check("remove, clicked under a header, removes that header's script", shown === 'lamp/blink' && removed.length === 1 && removed[0] === `remove ${shown}`, JSON.stringify({ shown, removed }));
+
+// without build rights the watched script's log shows, and no remove is offered (#161: the World panel writes only for builders)
+canEdit = false; debugAnswer = async (o) => (o.scripts ? { events: roster } : logLine('active', 'read only'));
+(body.querySelector('.sg-script[data-id="lamp/blink"]') as HTMLElement).click();
+await tick(); await tick();
+check("without build rights the watched script shows, with no remove", header() === 'lamp/blink' && /read only/.test(text()) && !body.querySelector('[data-act="unbind"]'), JSON.stringify({ header: header(), text: text() }));
 
 
 done();

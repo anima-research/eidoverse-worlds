@@ -3,7 +3,7 @@
 // BUILDS a graph: the playhead test needs a real applyFrom → seekTo pass, so
 // the audio context is a connectable fake, and the clock is a dial the test
 // turns — `serverNow` here stands in for client/lib/serverclock.js's estimate.
-export const registerHandler = () => {};   // the build-mode gestures (upload); this test drives the html block
+export const registerHandler = () => {};   // the Inspector's gestures (upload): not under test here
 export const commitEdit = () => ({ ok: true, errors: [] });
 export const toast = () => {};
 export const flashHint = () => {};

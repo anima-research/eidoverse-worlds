@@ -131,7 +131,7 @@ let outlineTurn = 0;
 /** Every selected thing's box, the first one's brighter. The first MM.MAX_GROUP are measured again every frame (things they carry and
  *  moving parts included), and MM.MAX_GROUP of the rest in turn, so a big selection costs a bounded amount a frame. */
 function drawOutlines() {
-  const s = Sel.selection(); const ids = (buildMode || isViewing()) && s.kind === 'things' ? s.ids : [];
+  const s = Sel.selection(); const ids = (buildMode || isViewing()) && s.kind === 'things' ? s.ids : [];   // a viewer sees the box too; the per-frame hook (followSelection) redraws it
   for (const [id, h] of outlines) if (!ids.includes(id)) { h.removeFromParent(); h.dispose?.(); outlines.delete(id); }
   const extra = ids.length - MM.MAX_GROUP, from = extra > 0 ? (outlineTurn = (outlineTurn + MM.MAX_GROUP) % extra) : 0;
   ids.forEach((id, i) => {
@@ -220,14 +220,13 @@ function followSelection() {
   drawOutlines();
 }
 bus.on('selection', followSelection);
-bus.on('view-mode', () => queueMicrotask(drawOutlines));   // after main.js shows or hides the panels: a viewer sees the selected thing's box too
 /** Build rights ended while building (a demotion, or B pressed before a slow join's rights said no): builder mode closes
  *  quietly, and the Hierarchy and the Inspector stay open, read-only. */
 bus.on('your-rights', () => {
   if (!buildMode || mayEdit()) return;
   setBuildMode(false, { quiet: true });
   setViewing(true);
-  flashHint('Your build rights ended, so builder mode closed. The Hierarchy and the Inspector stay open, read-only.', 6000);
+  flashHint('Builder mode closed: you don\'t have build rights here. The Hierarchy and the Inspector stay open, read-only.', 6000);
 });
 bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;
   if (only?.every((k) => k === 'mesh')) return;

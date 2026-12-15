@@ -8,10 +8,14 @@ export * from './build-gate-stub.mjs';
 export const editHolds = new Set();
 export const onEditHold = () => {};
 export const isEditHeld = (id) => editHolds.has(id);
-export const registerHandler = () => {};   // the Inspector's gestures (upload): not under test here
-export const commitEdit = () => ({ ok: true, errors: [] });
+// edit/inspect.js: the Inspector's handlers, kept so a suite can drive one (picture-realize U), and what they commit
+export const handlers = [];
+export const registerHandler = (type, fn) => { handlers.push([type, fn]); };
+export const commits = [];
+export const commitEdit = (...a) => { commits.push(a); return { ok: true, errors: [] }; };
 // pictures.js: core.js — a picture's texture is clamped to the renderer's maximum anisotropy
 export const renderer = { getMaxAnisotropy: () => 16 };
 // pictures.js: assets.js / ui.js — hang() primes the image; upload failures toast
 export const primeFiles = async () => {};
-export const toast = () => {};
+export const toasts = [];
+export const toast = (t) => { toasts.push(String(t)); };
