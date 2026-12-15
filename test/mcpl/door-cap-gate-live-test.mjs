@@ -142,6 +142,8 @@ const doorNonceProbe = (port) => async () => {
   check("eidoverse.typing uses channels.typing", FEATURE_SETS["eidoverse.typing"].uses.includes(CAP.channelsTyping));
   check("the door advertises channels.streaming", MCPL_ADVERTISEMENT.channels.streaming === true);
   check("eidoverse.streaming uses channels.streaming", FEATURE_SETS["eidoverse.streaming"].uses.includes(CAP.channelsStreaming));
+  check("the door advertises toolInput.streaming", MCPL_ADVERTISEMENT.toolInput.streaming === true);
+  check("eidoverse.tool-streaming uses toolInput.streaming", FEATURE_SETS["eidoverse.tool-streaming"].uses.includes(CAP.toolInputStreaming));
 }
 
 // ── NEGATIVE CONTROL 1: an impostor listener must be REFUSED, not adopted. ──
@@ -353,7 +355,7 @@ try {
   // unavailable for want of channels.typing, so the receipt is degraded and
   // names it, and channels/typing from that host raises no dots.
   r = await full.request("featureSets/update", {
-    effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
+    effectiveCapabilities: ["tools", "toolInput.streaming", "channels.register", "channels.lifecycle",
       "channels.publish", "channels.incoming", "channels.streaming"] });
   const typingSet = r.result?.unavailableFeatures?.find((u) => u.featureSet === "eidoverse.typing");
   check("a grant without channels.typing: mode degraded, eidoverse.typing alone unavailable, for want of channels.typing",
@@ -370,7 +372,7 @@ try {
     heardFirst && typings.length === before, `typing signals: ${typings.length - before}`);
   // Then the grant a host gives this door now: everything it advertises.
   r = await full.request("featureSets/update", {
-    effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
+    effectiveCapabilities: ["tools", "toolInput.streaming", "channels.register", "channels.lifecycle",
       "channels.publish", "channels.incoming", "channels.streaming", "channels.typing"] });
   check("full grant accepted, mode full", r.result?.accepted === true && r.result?.mode === "full",
     JSON.stringify(r).slice(0, 160));
@@ -386,31 +388,39 @@ try {
   r = await full.request("featureSets/update", {
     effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
       "channels.publish", "channels.incoming"] });
-  check("a grant that withdraws channels.typing & channels.streaming is accepted, both feature sets unavailable",
+  check("a grant that withdraws channels.typing, channels.streaming & toolInput.streaming is accepted, all three feature sets unavailable",
     r.result?.accepted === true
       && r.result?.unavailableFeatures?.some((u) => u.featureSet === "eidoverse.typing")
-      && r.result?.unavailableFeatures?.some((u) => u.featureSet === "eidoverse.streaming"),
+      && r.result?.unavailableFeatures?.some((u) => u.featureSet === "eidoverse.streaming")
+      && r.result?.unavailableFeatures?.some((u) => u.featureSet === "eidoverse.tool-streaming"),
     JSON.stringify(r).slice(0, 240));
   const sentBefore = await stoppedAfter(full);
   before = typings.length;
   const capBefore = captions.length;
   full.notify("channels/outgoing/chunk", { inferenceId: "gate-deny-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "LEAK-stream" });
+  full.notify("tools/input/chunk", { toolCallId: "gate-deny-tc1", name: "say", argument: "text", index: 0, delta: "LEAK-tool-stream" });
   await pause("5.5 s spans the body's typing refresh: no new signal in it IS the row", 5500);
   check("…and the dots it was keeping up get no new signal, and ungranted stream chunks emit no caption",
     sentBefore && typings.length === before && captions.length === capBefore,
     `typing signals: ${typings.length - before}, captions: ${captions.length - capBefore}`);
   // Granted again for the rest of the run.
   r = await full.request("featureSets/update", {
-    effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
+    effectiveCapabilities: ["tools", "toolInput.streaming", "channels.register", "channels.lifecycle",
       "channels.publish", "channels.incoming", "channels.streaming", "channels.typing"] });
   check("granted again, mode full", r.result?.accepted === true && r.result?.mode === "full",
     JSON.stringify(r).slice(0, 160));
   const capBeforeOk = captions.length;
+  full.notify("tools/input/chunk", { toolCallId: "gate-allow-tc1", name: "say", argument: "text", index: 0, delta: "Tool streamed ok", last: true });
+  const gotToolStreamCap = !!(await tryUntil("granted tools/input/chunk emits a streaming caption",
+    () => captions.slice(capBeforeOk).some((c) => c.state === "streaming" && c.text === "Tool streamed ok"), { ms: 3000, step: 50 }));
+  full.notify("tools/input/abort", { toolCallId: "gate-allow-tc1", name: "say" });
+  const capBeforeChan = captions.length;
   full.notify("channels/outgoing/chunk", { inferenceId: "gate-allow-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Streamed ok" });
   const gotStreamCap = !!(await tryUntil("granted stream chunk emits a streaming caption",
-    () => captions.slice(capBeforeOk).some((c) => c.state === "streaming" && c.text === "Streamed ok"), { ms: 3000, step: 50 }));
+    () => captions.slice(capBeforeChan).some((c) => c.state === "streaming" && c.text === "Streamed ok"), { ms: 3000, step: 50 }));
   full.notify("channels/outgoing/complete", { inferenceId: "gate-allow-1", conversationId: "c1", channelId: "world:commons", content: [] });
-  check("…and granted channels/outgoing/chunk streams a caption", gotStreamCap, JSON.stringify(captions.slice(capBeforeOk)));
+  check("…and granted tools/input/chunk and channels/outgoing/chunk both stream captions",
+    gotToolStreamCap && gotStreamCap, JSON.stringify(captions.slice(capBeforeOk)));
   await pause("the body's one-a-second typing throttle", 1200);
   check("…and a start under the restored grant raises the dots again", await typingRaised(full, 3000));
   r = await full.request("channels/publish", {

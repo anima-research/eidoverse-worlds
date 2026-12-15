@@ -218,18 +218,20 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "caption": ({ c, ws, now, expel }, msg) => {
     const voiceLeg = c.surface === "voice" && c.auxBound === true;
     if (!c.world || (c.spectator && !voiceLeg)) return;
-    const capState = msg.state === "streaming" || msg.state === "cancelled" ? msg.state : null;
+    const capState = msg.state === "streaming" || msg.state === "aborted" ? msg.state : null;
     const rawText = String(msg.text ?? "");
     const cutEnd = rawText.length > LIMITS.CAPTION_LEN && /[\uD800-\uDBFF]/.test(rawText[LIMITS.CAPTION_LEN - 1]!)
       ? LIMITS.CAPTION_LEN - 1 : LIMITS.CAPTION_LEN;
     const capText = rawText.slice(0, cutEnd);
-    if (!capText && capState !== "cancelled") return;
+    if (!capText && capState !== "aborted") return;
     // Server-side per-speaker caption rate bucket (#33): keyed by actorId ?? id on the world so reconnects
-    // and bound voice legs share one budget; terminal cancelled gets a one-token dip (>= 0).
-    if (!c.world.admitCaption(c.actorId ?? c.id, capState === "cancelled")) return;
+    // and bound voice legs share one budget; terminal aborted gets a one-token dip (>= 0).
+    if (!c.world.admitCaption(c.actorId ?? c.id, capState === "aborted")) return;
     const capUtt = Number(msg.utt);
+    const safeUtt = Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0;
+    c.world.trackCaptionStream(c, safeUtt, capState);
     c.world.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: capText,
-      utt: Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0,
+      utt: safeUtt,
       ...(capState ? { state: capState } : {}) });
   },
   "attest": ({ c, ws, now, expel }, msg) => {

@@ -2290,9 +2290,7 @@ export class WorldAgent {
    *  fix}}. */
   request(verb: string, args: Record<string, unknown> = {}): Promise<any> {
     if (!this.joined || this.ws?.readyState !== 1) return Promise.resolve({ ok: false, refused: { code: "not-joined", reason: "not in a world" } });
-    const saidUtt = verb === "say"
-      ? (this._typingUntil = 0, this.onSaid?.(typeof args.text === "string" ? args.text : undefined) ?? null)
-      : null;
+    if (verb === "say") { this._typingUntil = 0; this.onSaid?.(); }
     if (verb === "move" && this.water && args.height === undefined) args = { ...args, height: this.stature() };
     const id = `v${++this.histId}`;
     return new Promise((resolve) => {
@@ -2300,7 +2298,6 @@ export class WorldAgent {
       this.pendingRequests.set(id, (m) => { clearTimeout(t);
         const reply = m.reply ?? { ok: false, refused: { code: "no-reply", reason: "the authority's answer had no reply" } };
         if (verb === "consent" && reply.ok) this.noteConsent(args);
-        if (verb === "say") this.onSayResult?.(reply.ok !== false, saidUtt);
         resolve(reply); });
       this.ws!.send(JSON.stringify({ type: "request", id, verb, args }));
     });
@@ -2391,15 +2388,15 @@ export class WorldAgent {
       args.spoken = true;
       args.utt = extra.utt;
       if (Number.isFinite(extra.t0)) args.t0 = extra.t0;
+    } else if (extra?.spoken === undefined && extra?.t0 === undefined && Number.isSafeInteger(extra?.utt) && (extra.utt as number) >= 0) {
+      args.utt = extra.utt;
     }
-    return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
+    return this.request("say", args).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
   }
 
   /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots
-   *  or streaming speech bubble up (TypingRelay / StreamRelay) can end cleanly with the durable say. */
-  onSaid: ((text?: string) => number | null | void) | null = null;
-  /** Called when a `say` request settles so StreamRelay can surface a cancel seam if the authority refused it. */
-  onSayResult: ((ok: boolean, utt?: number | null) => void) | null = null;
+   *  up (TypingRelay) can stop them right away rather than waiting for the host's stop notification. */
+  onSaid: (() => void) | null = null;
 
   private _typingUntil = 0;
   typing() {
@@ -2411,7 +2408,7 @@ export class WorldAgent {
   }
 
   /** Ephemeral speech caption over this body's head (#33): never logged, proximity- and booth-gated by the server. */
-  caption(text: string, utt: number, state?: "streaming" | "cancelled") {
+  caption(text: string, utt: number, state?: "streaming" | "aborted") {
     if (!this.joined || this.ws?.readyState !== 1) return;
     this.ws.send(JSON.stringify({ type: "caption", text, utt, ...(state ? { state } : {}) }));
   }

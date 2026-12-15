@@ -99,10 +99,12 @@ export const VALID_USES: ReadonlySet<string> = new Set([
   "channels.streaming",
   "channels.acknowledge",
   "channels.typing",
+  "toolInput.streaming",
 ]);
 
 export const CAP = {
   tools: "tools",
+  toolInputStreaming: "toolInput.streaming",
   channelsRegister: "channels.register",
   channelsLifecycle: "channels.lifecycle",
   channelsPublish: "channels.publish",
@@ -234,8 +236,13 @@ export const FEATURE_SETS: Record<string, FeatureSetDecl> = {
   },
   "eidoverse.streaming": {
     description:
-      "Streams the host's in-flight speech (channels/outgoing/chunk and channels/outgoing/complete) into the world as an ephemeral speech bubble above the body's head while a turn is in flight. Advisory only (§14.5): never writes to the world log; its loss drops live bubbles without affecting channels/publish.",
+      "Streams the host's in-flight channel speech (channels/outgoing/chunk and channels/outgoing/complete) into the world as an ephemeral speech bubble above the body's head. Advisory only (§14.5): never writes to the world log; its loss drops channel live bubbles without affecting channels/publish.",
     uses: [CAP.channelsStreaming],
+  },
+  "eidoverse.tool-streaming": {
+    description:
+      "Streams the `say` tool's `text` argument as the model writes it (MCPL RFC-017: tools/input/chunk and tools/input/abort) into an ephemeral head bubble, swapped cleanly by utterance ID when the paired `tools/call` commits. Speculative and never logged until the call commits; its loss drops live bubbles while ordinary `say` continues unaffected.",
+    uses: [CAP.toolInputStreaming],
   },
 };
 
@@ -255,6 +262,9 @@ for (const [name, fs] of Object.entries(FEATURE_SETS)) {
 export const MCPL_ADVERTISEMENT = {
   version: "0.5",
   pushEvents: false,
+  toolInput: {
+    streaming: true,
+  },
   channels: {
     register: true,
     lifecycle: true,

@@ -53,7 +53,7 @@ export function updateVoiceMouths() {
 function performSpeech({ actor, text, utt = null, state = null }) {
   const av = actor === CONFIG.name ? getMe() : remotes.get(actor)?.avatar;
   av?.say(text, state != null || utt != null ? { utt, state } : undefined);
-  if (actor !== CONFIG.name && state !== 'cancelled') {
+  if (actor !== CONFIG.name && state !== 'aborted') {
     noteSpeaking(actor, state === 'streaming' ? 1500 : Math.min(12000, 3000 + String(text ?? '').length * 30));
   }
 }

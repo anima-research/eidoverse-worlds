@@ -41,7 +41,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { starte
 
 try {
   startedWorld = await startServer({
-    ...process.env, WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
+    ...process.env, WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath, EW_CAPTION_IDLE_MS: "1200",
   }, worldsDir, { from: 9400, ms: 20_000, tag: "world" });
   if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.logPath}`);
   const WPORT = startedWorld.port;
@@ -193,38 +193,50 @@ try {
     params: { inferenceId: "inf1", conversationId: "c1", channelId: "world:commons", content: [] } });
   await control("after a chunk");
 
-  // ---- #33: ephemeral speech streaming (MCPL §14.3 channels/outgoing/chunk + complete -> caption bubbles) ----
+  // ---- #33: ephemeral speech streaming (RFC-017 tools/input/* + advisory channels/outgoing/* + world utt lifecycle) ----
   {
     const listener = new WorldAgent({ name: "plain-agent", world: "commons", url: `ws://127.0.0.1:${WPORT}/ws`, token: "" });
     await listener.connect();
     const inboxStart = listener.inbox.length;
-    const capStart = all.length;
 
-    // 1. Live growing bubble -> one canonical durable say -> clean complete (zero duplicate says, zero chunks to ordinary agent)
-    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
-      params: { inferenceId: "inf-live-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Good " } });
-    const firstCap = await until("watcher gets first streaming caption", () =>
+    // 0. RFC-017 advertisement on `say` tool: _meta["mcpl/streamInput"] === "text" and `text` listed LAST in inputSchema.properties
+    const listId = nextId++;
+    rpc({ jsonrpc: "2.0", id: listId, method: "tools/list", params: {} });
+    const listRes = await until("tools/list reply for RFC-017", () => responses.get(listId), { ms: 3000 });
+    const sayTool = listRes?.result?.tools?.find((t: any) => t.name === "say");
+    const propKeys = Object.keys(sayTool?.inputSchema?.properties ?? {});
+    check("#33 RFC-017: say advertises _meta['mcpl/streamInput']='text' with text listed last in schema",
+      sayTool?._meta?.["mcpl/streamInput"] === "text" && propKeys[propKeys.length - 1] === "text",
+      JSON.stringify({ meta: sayTool?._meta, propKeys }));
+
+    // 1. RFC-017 end-to-end: tools/input/chunk grows one bubble by utt -> paired tools/call (_meta['mcpl/toolCallId'])
+    //    commits ONE durable say carrying THAT EXACT utt (zero spoken residue, zero aborted seam, zero chunks to ordinary agents)
+    const capStart = all.length;
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-live-1", name: "say", argument: "text", index: 0, delta: "Good ", arguments: {} } });
+    const firstCap = await until("watcher gets first RFC-017 streaming caption", () =>
       all.slice(capStart).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Good "), { ms: 3000 });
-    await pause("past 120 ms stream coalescing cadence", 150);
-    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
-      params: { inferenceId: "inf-live-1", conversationId: "c1", channelId: "world:commons", index: 1, delta: "morning!" } });
-    const secondCap = await until("watcher gets growing streaming caption", () =>
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-live-1", name: "say", argument: "text", index: 1, delta: "morning!", last: true } });
+    const secondCap = await until("watcher gets final RFC-017 streaming caption flushed on last:true", () =>
       all.slice(capStart).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Good morning!"), { ms: 3000 });
     const sayFrom = all.length;
-    sayInWorld("Good morning!");
+    const callId1 = nextId++;
+    rpc({ jsonrpc: "2.0", id: callId1, method: "tools/call",
+      params: { name: "say", arguments: { text: "Good morning!" }, _meta: { "mcpl/toolCallId": "tc-live-1" } } });
+    const callRes1 = await until("paired say tools/call answers", () => responses.get(callId1), { ms: 5000 });
     await until("durable Good morning! lands", () => sayAt("Good morning!", sayFrom) >= 0, { ms: 5000 });
-    rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
-      params: { inferenceId: "inf-live-1", conversationId: "c1", channelId: "world:commons", content: [{ type: "text", text: "Good morning!" }] } });
-    await pause("confirm complete emits no second say or false cancel", 150);
+    await pause("confirm commit emits no false abort", 150);
     const liveSays = saysIn(all).filter((s) => s.actor === "claude" && /Good/.test(s.text));
     const gotFinalInbox = await until("ordinary WorldAgent receives final durable say", () =>
       listener.inbox.slice(inboxStart).some((m) => /Good morning!/.test(m.text)), { ms: 4000 });
     const partialInbox = listener.inbox.slice(inboxStart).some((m) => /Good /.test(m.text) && !/Good morning!/.test(m.text));
-    const falseCancel = all.slice(sayFrom).some((m) => m.type === "caption" && m.id === "claude" && m.state === "cancelled" && m.utt === firstCap?.utt);
-    check("#33 live stream grows one bubble by utt, commits exactly one durable say, and sends no chunks to ordinary agents",
-      !!firstCap && !!secondCap && firstCap.utt === secondCap.utt && liveSays.length === 1 && liveSays[0]!.text === "Good morning!"
-        && gotFinalInbox && !partialInbox && !falseCancel,
-      JSON.stringify({ utt1: firstCap?.utt, utt2: secondCap?.utt, liveSays, gotFinalInbox, partialInbox, falseCancel }));
+    const falseAbort = all.slice(sayFrom).some((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && m.utt === firstCap?.utt);
+    check("#33 RFC-017 stream grows one bubble, paired tools/call commits one durable say with matching utt, and sends no chunks to ordinary agents",
+      !callRes1?.result?.isError && !!firstCap && !!secondCap && firstCap.utt === secondCap.utt
+        && liveSays.length === 1 && liveSays[0]!.text === "Good morning!" && liveSays[0]!.body?.utt === firstCap.utt
+        && liveSays[0]!.body?.spoken === undefined && gotFinalInbox && !partialInbox && !falseAbort,
+      JSON.stringify({ utt1: firstCap?.utt, utt2: secondCap?.utt, liveSays, gotFinalInbox, partialInbox, falseAbort }));
 
     // 2. Reconnect/replay history contains only durable says, zero partial captions
     const histFrom = all.length;
@@ -234,25 +246,42 @@ try {
     check("#33 history replay shows durable say only, never partial captions",
       histTexts.includes("Good morning!") && !histTexts.includes("Good "), JSON.stringify(histTexts));
 
-    // 3. Barge-in / cancellation: empty complete emits one empty-text cancelled seam and writes zero durable say
-    const cancelFrom = all.length;
-    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
-      params: { inferenceId: "inf-cancel-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Wait, hold on—" } });
-    const cancelStart = await until("watcher sees streaming caption before cancel", () =>
-      all.slice(cancelFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Wait, hold on—"), { ms: 3000 });
-    rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
-      params: { inferenceId: "inf-cancel-1", conversationId: "c1", channelId: "world:commons", content: [] } });
-    const cancelEnd = await until("watcher sees cancelled seam with matching utt", () =>
-      all.slice(cancelFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "cancelled" && m.utt === cancelStart?.utt), { ms: 3000 });
-    await pause("confirm barge-in wrote no durable say", 120);
-    const cancelLogged = saysIn(all).some((s) => /Wait, hold on/.test(s.text));
-    check("#33 barge-in emits empty-text cancelled seam with matching utt and zero durable say",
-      !!cancelStart && !!cancelEnd && cancelEnd.text === "" && !cancelLogged,
-      JSON.stringify({ start: cancelStart, end: cancelEnd, cancelLogged }));
+    // 3. RFC-017 tools/input/abort: emits one empty-text aborted seam with matching utt and writes zero durable say
+    const abortFrom = all.length;
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-abort-1", name: "say", argument: "text", index: 0, delta: "Wait, hold on—", arguments: {} } });
+    const abortStart = await until("watcher sees streaming caption before tool abort", () =>
+      all.slice(abortFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Wait, hold on—"), { ms: 3000 });
+    rpc({ jsonrpc: "2.0", method: "tools/input/abort",
+      params: { toolCallId: "tc-abort-1", name: "say" } });
+    // Tighter than EW_CAPTION_IDLE_MS (1200 ms) so an un-handled tools/input/abort cannot be masked by the server idle timer
+    const abortEnd = await until("watcher sees aborted seam immediately from tools/input/abort", () =>
+      all.slice(abortFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && m.utt === abortStart?.utt), { ms: 600 });
+    await pause("confirm tool abort wrote no durable say", 120);
+    const abortLogged = saysIn(all).some((s) => /Wait, hold on/.test(s.text));
+    check("#33 RFC-017 tools/input/abort emits empty-text aborted seam with matching utt and zero durable say",
+      !!abortStart && !!abortEnd && abortEnd.text === "" && !abortLogged,
+      JSON.stringify({ start: abortStart, end: abortEnd, abortLogged }));
 
-    // 4. Mid-stream proximity gate + positive control + return-before-cancel non-leak:
+    // 3b. RFC-017 refused tools/call (e.g. empty text) emits empty-text aborted seam for that utt and zero durable say
+    const refFrom = all.length;
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-ref-1", name: "say", argument: "text", index: 0, delta: "Refused line", arguments: {} } });
+    const refStart = await until("watcher sees streaming caption before refused call", () =>
+      all.slice(refFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Refused line"), { ms: 3000 });
+    const refId = nextId++;
+    rpc({ jsonrpc: "2.0", id: refId, method: "tools/call",
+      params: { name: "say", arguments: { text: "" }, _meta: { "mcpl/toolCallId": "tc-ref-1" } } });
+    const refRes = await until("refused say call answers", () => responses.get(refId), { ms: 3000 });
+    const refEnd = await until("refused say emits aborted seam for matching utt", () =>
+      all.slice(refFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && m.utt === refStart?.utt), { ms: 3000 });
+    check("#33 RFC-017 refused paired say emits empty-text aborted seam with matching utt",
+      refRes?.result?.isError === true && !!refStart && !!refEnd && refEnd.text === "",
+      JSON.stringify({ isError: refRes?.result?.isError, start: refStart?.utt, end: refEnd }));
+
+    // 4. Mid-stream proximity gate + positive control + return-before-abort non-leak:
     //    nearWatcher stays in range and DOES receive "Near part far secret"; watcher moves out to 40 m,
-    //    misses "far secret", walks back in before cancel, and receives only empty-text cancelled (zero leaked tail).
+    //    misses "far secret", walks back in before abort, and receives only empty-text aborted (zero leaked tail).
     const nearMsgs: any[] = [];
     const nearWatcher = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);
     await new Promise<void>((res, rej) => {
@@ -261,6 +290,7 @@ try {
       nearWatcher.onopen = () => nearWatcher.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "near-watcher", avatar: "a.vrm", replica: true }));
     });
     const proxFrom = all.length;
+    await pause("refill caption token bucket after back-to-back RFC-017 bursts", 150);
     rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
       params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Near part " } });
     const proxFirst = await until("watcher gets chunk while in range", () =>
@@ -274,21 +304,21 @@ try {
       nearMsgs.find((m) => m.type === "caption" && m.id === "claude" && m.text === "Near part far secret"), { ms: 3000 });
     await pause("confirm out-of-range watcher missed post-move chunk", 120);
     const farLeaked = all.slice(farFrom).some((m) => m.type === "caption" && m.id === "claude" && /far secret/.test(String(m.text ?? "")));
-    // Walk watcher back into range BEFORE cancel: must NOT receive un-heard "far secret" via the cancel seam
+    // Walk watcher back into range BEFORE abort: must NOT receive un-heard "far secret" via the abort seam
     watcher.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0 } }));
-    await pause("restore watcher to origin before cancel", 80);
+    await pause("restore watcher to origin before abort", 80);
     const returnFrom = all.length;
     rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
       params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", content: [] } });
-    const returnCancel = await until("returned watcher sees empty-text cancelled seam", () =>
-      all.slice(returnFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "cancelled" && m.utt === proxFirst?.utt), { ms: 3000 });
+    const returnAbort = await until("returned watcher sees empty-text aborted seam", () =>
+      all.slice(returnFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && m.utt === proxFirst?.utt), { ms: 3000 });
     nearWatcher.close();
-    check("#33 mid-stream move blocks post-move chunks (positive control near) and return-before-cancel leaks no text",
-      !!proxFirst && !!nearGotSecond && !farLeaked && !!returnCancel && returnCancel.text === "",
-      JSON.stringify({ proxFirst: proxFirst?.text, nearGotSecond: nearGotSecond?.text, farLeaked, returnCancel }));
+    check("#33 mid-stream move blocks post-move chunks (positive control near) and return-before-abort leaks no text",
+      !!proxFirst && !!nearGotSecond && !farLeaked && !!returnAbort && returnAbort.text === "",
+      JSON.stringify({ proxFirst: proxFirst?.text, nearGotSecond: nearGotSecond?.text, farLeaked, returnAbort }));
 
     // 5. Server-side per-speaker caption rate cap (keyed by actorId on the world):
-    //    20 rapid streaming frames capped to burst while terminal cancelled seam still lands,
+    //    20 rapid streaming frames capped to burst while terminal aborted seam still lands,
     //    AND reconnecting immediately as the same speaker gets no fresh burst.
     const joinFlooder = async () => {
       const ws = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);
@@ -304,9 +334,9 @@ try {
     for (let i = 0; i < 20; i++) {
       flooder.send(JSON.stringify({ type: "caption", text: `flood-${i}`, utt: 99, state: "streaming" }));
     }
-    flooder.send(JSON.stringify({ type: "caption", text: "", utt: 99, state: "cancelled" }));
-    const floodEnd = await until("terminal cancelled seam lands after burst", () =>
-      all.slice(floodFrom).find((m) => m.type === "caption" && m.id === "flooder" && m.state === "cancelled"), { ms: 3000 });
+    flooder.send(JSON.stringify({ type: "caption", text: "", utt: 99, state: "aborted" }));
+    const floodEnd = await until("terminal aborted seam lands after burst", () =>
+      all.slice(floodFrom).find((m) => m.type === "caption" && m.id === "flooder" && m.state === "aborted"), { ms: 3000 });
     const floodStreaming = all.slice(floodFrom).filter((m) => m.type === "caption" && m.id === "flooder" && m.state === "streaming").length;
     // Immediately reconnect as the same speaker: shared per-speaker bucket must not grant a fresh full burst
     flooder.close();
@@ -318,10 +348,71 @@ try {
     await pause("collect any captions after immediate same-speaker reconnect", 80);
     const reconnStreaming = all.slice(reconnFrom).filter((m) => m.type === "caption" && m.id === "flooder" && m.state === "streaming").length;
     flooder2.close();
-    listener.close();
-    check("#33 server caps rapid per-speaker captions at burst, delivers terminal cancel, and shares bucket across reconnects",
+    check("#33 server caps rapid per-speaker captions at burst, delivers terminal abort, and shares bucket across reconnects",
       floodStreaming <= LIMITS.CAPTION_BURST && floodStreaming >= 1 && !!floodEnd && reconnStreaming < LIMITS.CAPTION_BURST,
-      JSON.stringify({ floodStreaming, reconnStreaming, burst: LIMITS.CAPTION_BURST, gotCancel: !!floodEnd }));
+      JSON.stringify({ floodStreaming, reconnStreaming, burst: LIMITS.CAPTION_BURST, gotAbort: !!floodEnd }));
+
+    // 6. World-server utterance lifecycle (timeout, disconnect, explicit abort, and durable say { utt } commit):
+    //    each row fails if its corresponding server line (idle timer, departClient abort, closeCaptionStreamsForSays, gate utt) is removed.
+    const joinSpeaker = async (id: string) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);
+      await new Promise<void>((res, rej) => {
+        const t = setTimeout(() => rej(new Error(`${id} join timeout`)), 6000);
+        ws.onmessage = (ev) => { if (JSON.parse(String(ev.data)).type === "snapshot") { clearTimeout(t); res(); } };
+        ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id, avatar: "a.vrm", replica: true }));
+      });
+      return ws;
+    };
+    // 6a. Server-side idle timeout auto-aborts a silent open stream with nothing logged
+    const spIdle = await joinSpeaker("idle-sp");
+    const idleFrom = all.length;
+    spIdle.send(JSON.stringify({ type: "caption", text: "Hanging mid-word", utt: 201, state: "streaming" }));
+    await until("idle-sp streaming caption arrives", () =>
+      all.slice(idleFrom).some((m) => m.type === "caption" && m.id === "idle-sp" && m.utt === 201 && m.state === "streaming"), { ms: 3000 });
+    const idleAbort = await until("server auto-aborts idle open stream after EW_CAPTION_IDLE_MS", () =>
+      all.slice(idleFrom).find((m) => m.type === "caption" && m.id === "idle-sp" && m.utt === 201 && m.state === "aborted"), { ms: 3500 });
+    const idleLogged = saysIn(all.slice(idleFrom)).some((s) => s.actor === "idle-sp");
+    spIdle.close();
+    check("#33 server idle timeout auto-aborts a silent open stream and logs nothing",
+      !!idleAbort && idleAbort.text === "" && !idleLogged,
+      JSON.stringify({ idleAbort, idleLogged }));
+
+    // 6b. Server-side WS disconnect auto-aborts an open stream immediately with nothing logged
+    const spDrop = await joinSpeaker("drop-sp");
+    const dropFrom = all.length;
+    spDrop.send(JSON.stringify({ type: "caption", text: "Crashing mid-sentence", utt: 202, state: "streaming" }));
+    await until("drop-sp streaming caption arrives", () =>
+      all.slice(dropFrom).some((m) => m.type === "caption" && m.id === "drop-sp" && m.utt === 202 && m.state === "streaming"), { ms: 3000 });
+    spDrop.close();
+    // Tighter than EW_CAPTION_IDLE_MS (1200 ms) and ordered before `leave`, so disconnect abort cannot be masked by the idle timer
+    const dropAbort = await until("server auto-aborts open stream immediately on WS disconnect", () =>
+      all.slice(dropFrom).find((m) => m.type === "caption" && m.id === "drop-sp" && m.utt === 202 && m.state === "aborted"), { ms: 600 });
+    await until("drop-sp leave arrives", () =>
+      all.slice(dropFrom).some((m) => m.type === "leave" && m.id === "drop-sp"), { ms: 1500 });
+    const dropSlice = all.slice(dropFrom);
+    const abortIdx = dropSlice.findIndex((m) => m.type === "caption" && m.id === "drop-sp" && m.utt === 202 && m.state === "aborted");
+    const leaveIdx = dropSlice.findIndex((m) => m.type === "leave" && m.id === "drop-sp");
+    const dropLogged = saysIn(dropSlice).some((s) => s.actor === "drop-sp");
+    check("#33 server auto-aborts an open stream on WS disconnect (before leave) and logs nothing",
+      !!dropAbort && dropAbort.text === "" && abortIdx >= 0 && abortIdx < leaveIdx && !dropLogged,
+      JSON.stringify({ dropAbort, abortIdx, leaveIdx, dropLogged }));
+
+    // 6c. Durable say { text, utt } preserves utt in the log (without spoken: true) and disarms the server idle timer
+    const spCommit = await joinSpeaker("commit-sp");
+    const commitFrom = all.length;
+    spCommit.send(JSON.stringify({ type: "caption", text: "Finishing thought", utt: 203, state: "streaming" }));
+    await until("commit-sp streaming caption arrives", () =>
+      all.slice(commitFrom).some((m) => m.type === "caption" && m.id === "commit-sp" && m.utt === 203 && m.state === "streaming"), { ms: 3000 });
+    spCommit.send(JSON.stringify({ type: "request", id: "say-203", verb: "say", args: { text: "Finished thought.", utt: 203 } }));
+    const committedEntry = await until("durable say carrying utt: 203 lands in log", () =>
+      saysIn(all.slice(commitFrom)).find((s) => s.actor === "commit-sp" && s.text === "Finished thought."), { ms: 3000 });
+    await pause("wait past EW_CAPTION_IDLE_MS to prove commit disarmed idle abort", 1450);
+    const lateIdleAbort = all.slice(commitFrom).some((m) => m.type === "caption" && m.id === "commit-sp" && m.utt === 203 && m.state === "aborted");
+    spCommit.close();
+    listener.close();
+    check("#33 durable say carries optional utt (without spoken) and disarms the server idle-abort timer",
+      !!committedEntry && committedEntry.body?.utt === 203 && committedEntry.body?.spoken === undefined && !lateIdleAbort,
+      JSON.stringify({ body: committedEntry?.body, lateIdleAbort }));
   }
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up

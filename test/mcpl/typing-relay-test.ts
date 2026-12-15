@@ -4,7 +4,7 @@
 // body the latest `start` named. The wire is typing-mcpl-test.ts. Waits: test/gate/wait.ts.
 
 import { TypingRelay, TYPING_REASSERT_MS, TYPING_OVERDUE_MS } from "../../mcpl/typing-relay.ts";
-import { StreamRelay, STREAM_CADENCE_MS, STREAM_OVERDUE_MS, STREAM_COMMIT_GRACE_MS } from "../../mcpl/stream-relay.ts";
+import { StreamRelay, STREAM_CADENCE_MS, STREAM_OVERDUE_MS } from "../../mcpl/stream-relay.ts";
 import { suite } from "../gate/suite.ts";
 import { came, pause } from "../gate/wait.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
@@ -113,122 +113,91 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   });
 }
 
-// ---- StreamRelay (#33: MCPL §14.3 channels/outgoing/chunk & complete -> ephemeral caption presence) ----
+// ---- StreamRelay (#33: RFC-017 tools/input/* and dumb advisory channels/outgoing/* -> ephemeral caption presence) ----
 {
   const mkBody = () => {
     const sent: { text: string; utt: number; state?: string }[] = [];
     return { sent, caption(text: string, utt: number, state?: string) { sent.push({ text, utt, state }); } };
   };
 
-  // 1. Pre-publish stream: first chunk immediate, stops typing, bursts coalesce at cadence, dedups index, notePublished + complete closes cleanly
+  // 1. RFC-017 tool streaming: first chunk immediate, stops typing, ignores non-say / wrong argument / dup index,
+  //    coalesces bursts, `last: true` flushes immediately, and consumeToolCall returns exact paired utt
   let t = 1000, typingStopped = 0;
-  const r = new StreamRelay(40, 200, 60, 500, () => t);
+  const r = new StreamRelay(40, 200, 500, () => t);
   const b = mkBody();
-  r.chunk({ inferenceId: "inf-a", index: 0, delta: "Hello" }, b, () => typingStopped++);
+  r.toolChunk({ toolCallId: "tc-wrong", name: "move", argument: "text", index: 0, delta: "ignored" }, b, () => typingStopped++);
+  r.toolChunk({ toolCallId: "tc-wrong2", name: "say", argument: "to", index: 0, delta: "ignored" }, b, () => typingStopped++);
+  r.toolChunk({ toolCallId: "tc-1", name: "say", argument: "text", index: 0, delta: "Hello" }, b, () => typingStopped++);
   const utt1 = b.sent[0]?.utt ?? 0;
-  check("stream: first chunk emits immediately with state streaming and stops typing",
+  check("stream: RFC-017 first say/text chunk emits immediately with state streaming, stops typing, and ignores other tools/args",
     b.sent.length === 1 && b.sent[0]!.text === "Hello" && b.sent[0]!.state === "streaming" && utt1 >= 1_700_000_000_000 && typingStopped === 1,
     JSON.stringify({ sent: b.sent, typingStopped }));
-  // duplicate/out-of-order index ignored; burst inside cadence coalesces into one flush
-  r.chunk({ inferenceId: "inf-a", index: 0, delta: "DUP" }, b);
-  r.chunk({ inferenceId: "inf-a", index: 1, delta: " brave" }, b);
-  r.chunk({ inferenceId: "inf-a", index: 2, delta: " world!" }, b);
+  r.toolChunk({ toolCallId: "tc-1", name: "say", argument: "text", index: 0, delta: "DUP" }, b);
+  r.toolChunk({ toolCallId: "tc-1", name: "say", argument: "text", index: 1, delta: " brave" }, b);
   check("stream: burst inside cadence coalesces instead of emitting per token", b.sent.length === 1, JSON.stringify(b.sent));
-  t += 50;
-  check("stream: coalesced burst flushes accumulated text once",
-    await came(() => b.sent.length === 2, { ms: DEADLINE, step: 5 }) && b.sent[1]!.text === "Hello brave world!" && b.sent[1]!.utt === utt1,
+  r.toolChunk({ toolCallId: "tc-1", name: "say", argument: "text", index: 2, delta: " world!", last: true }, b);
+  check("stream: last:true flushes final buffered argument text immediately",
+    b.sent.length === 2 && b.sent[1]!.text === "Hello brave world!" && b.sent[1]!.utt === utt1,
     JSON.stringify(b.sent));
-  // canonical durable publish hands off cleanly; complete emits no cancelled seam
-  r.notePublished("Hello brave world!");
-  r.noteSayResult(true);
-  r.complete({ inferenceId: "inf-a", content: [{ type: "text", text: "Hello brave world!" }] });
-  check("stream: publish + complete closes cleanly without cancelled seam",
-    b.sent.length === 2 && !r.active, JSON.stringify({ sent: b.sent, active: r.active }));
+  const pairedUtt = r.consumeToolCall("tc-1");
+  check("stream: consumeToolCall returns exact paired utt, clears stream without emitting aborted, and returns null for unknown ids",
+    pairedUtt === utt1 && !r.active && b.sent.length === 2 && r.consumeToolCall("tc-unknown") === null,
+    JSON.stringify({ pairedUtt, utt1, active: r.active, sent: b.sent }));
 
-  // 2. Barge-in / cancellation: empty complete emits one empty-text cancelled seam (never leaks text to latecomers)
+  // 2. RFC-017 tools/input/abort emits empty-text aborted seam with matching utt (never leaks buffered tail)
   const b2 = mkBody();
-  r.chunk({ inferenceId: "inf-b", index: 0, delta: "Wait, I—" }, b2);
+  r.toolChunk({ toolCallId: "tc-2", name: "say", argument: "text", index: 0, delta: "Wait, I—" }, b2);
   const utt2 = b2.sent[0]?.utt ?? 0;
-  r.chunk({ inferenceId: "inf-b", index: 1, delta: " UNSHOWN TAIL" }, b2); // still buffered in cadence
-  r.complete({ inferenceId: "inf-b", content: [] });
-  check("stream: barge-in (empty complete) emits empty-text cancelled seam with matching utt",
-    b2.sent.length === 2 && b2.sent[1]!.state === "cancelled" && b2.sent[1]!.text === "" && b2.sent[1]!.utt === utt2 && utt2 > utt1 && !r.active,
+  r.toolChunk({ toolCallId: "tc-2", name: "say", argument: "text", index: 1, delta: " UNSHOWN TAIL" }, b2);
+  r.toolAbort({ toolCallId: "tc-2", name: "say" });
+  check("stream: RFC-017 toolAbort emits empty-text aborted seam with matching utt",
+    b2.sent.length === 2 && b2.sent[1]!.state === "aborted" && b2.sent[1]!.text === "" && b2.sent[1]!.utt === utt2 && utt2 > utt1 && !r.active,
     JSON.stringify(b2.sent));
 
-  // 3. Complete-before-publish grace: non-empty complete waits commitGraceMs; publish inside grace suppresses cancel, absent publish cancels
+  // 3. RFC-017 §3.4: overdue timeout aborts the bubble AND remembers toolCallId so a late tools/call still reconciles by utt ID
   const b3 = mkBody();
-  r.chunk({ inferenceId: "inf-c", index: 0, delta: "Almost done" }, b3);
-  r.complete({ inferenceId: "inf-c", content: [{ type: "text", text: "Almost done" }] });
-  check("stream: non-empty complete waits commitGraceMs before cancelling", b3.sent.length === 1, JSON.stringify(b3.sent));
-  r.notePublished("Almost done");
-  r.noteSayResult(true);
-  await pause("past commitGraceMs after publish", 90);
-  check("stream: paired publish inside grace suppresses cancel", b3.sent.length === 1 && !r.active, JSON.stringify(b3.sent));
+  r.toolChunk({ toolCallId: "tc-late", name: "say", argument: "text", index: 0, delta: "Slow finish" }, b3);
+  const lateUtt = b3.sent[0]?.utt ?? 0;
+  check("stream: overdue RFC-017 stream aborts itself with empty text",
+    await came(() => b3.sent.length === 2, { ms: DEADLINE, step: 5 }) && b3.sent[1]!.state === "aborted" && b3.sent[1]!.text === "",
+    JSON.stringify(b3.sent));
+  const lateConsumed = r.consumeToolCall("tc-late");
+  check("stream: late consumeToolCall after timeout still returns the timed-out utt once (RFC-017 §3.4)",
+    lateConsumed === lateUtt && r.consumeToolCall("tc-late") === null,
+    JSON.stringify({ lateConsumed, lateUtt }));
 
+  // 4. Dumb & explicit channels/outgoing/* (zero text matching): complete([]) -> aborted, complete([text]) -> silent clear
   const b4 = mkBody();
-  r.chunk({ inferenceId: "inf-d", index: 0, delta: "Orphaned stream" }, b4);
-  r.complete({ inferenceId: "inf-d", content: [{ type: "text", text: "Orphaned stream" }] });
-  check("stream: non-empty complete with NO publish cancels with empty text after commitGraceMs",
-    await came(() => b4.sent.length === 2, { ms: DEADLINE, step: 5 }) && b4.sent[1]!.state === "cancelled" && b4.sent[1]!.text === "",
-    JSON.stringify(b4.sent));
-
-  // 4. Post-publish voice stream (agent-framework Pattern C): normalized bubble-length match covers > SPEECH_MAX (4000) publishes
-  //    and whitespace differences, while a brand-new live turn merely starting with a short prefix still streams normally!
+  r.chunk({ inferenceId: "inf-a", index: 0, delta: "Advisory line" }, b4);
+  const chanUtt = b4.sent[0]?.utt ?? 0;
+  r.complete({ inferenceId: "inf-a", content: [{ type: "text", text: "Advisory line" }] });
+  check("stream: channels/outgoing/complete with text clears silently (no false abort, no text matching)",
+    b4.sent.length === 1 && !r.active, JSON.stringify({ sent: b4.sent, active: r.active }));
   const b5 = mkBody();
-  const longText = ("Long published paragraph   with   spaces. ").repeat(120); // > 4800 chars (> SPEECH_MAX 4000)
-  r.notePublished(longText.slice(0, 4000));
-  r.chunk({ inferenceId: "inf-e", index: 0, delta: longText }, b5);
-  r.complete({ inferenceId: "inf-e", content: [{ type: "text", text: longText }] });
-  check("stream: post-publish stream > SPEECH_MAX with whitespace/cut diffs neither re-streams nor false-cancels",
-    b5.sent.length === 0 && !r.active, JSON.stringify({ sent: b5.sent, active: r.active }));
-  const b5b = mkBody();
-  r.chunk({ inferenceId: "inf-e2", index: 0, delta: "Long" }, b5b);
-  check("stream: new live turn starting with short prefix of earlier say still streams normally",
-    b5b.sent.length === 1 && b5b.sent[0]!.text === "Long" && b5b.sent[0]!.state === "streaming",
-    JSON.stringify(b5b.sent));
-  r.notePublished("Long live reply!");
-  r.noteSayResult(true);
-  r.complete({ inferenceId: "inf-e2", content: [{ type: "text", text: "Long live reply!" }] });
+  r.chunk({ inferenceId: "inf-b", index: 0, delta: "Cut short—" }, b5);
+  r.complete({ inferenceId: "inf-b", content: [] });
+  check("stream: channels/outgoing/complete with empty content emits empty-text aborted seam",
+    b5.sent.length === 2 && b5.sent[1]!.state === "aborted" && b5.sent[1]!.text === "" && b5.sent[1]!.utt > chanUtt && !r.active,
+    JSON.stringify(b5.sent));
 
-  // 5. Refused durable say surfaces a cancel seam paired by utt (stale utt cannot cancel a newer stream)
-  const bRef = mkBody();
-  r.chunk({ inferenceId: "inf-ref", index: 0, delta: "Blocked line" }, bRef);
-  const refUtt = r.notePublished("Blocked line");
-  r.noteSayResult(false, (refUtt ?? 0) - 1); // stale utt ignored
-  check("stream: stale utt say refusal does not cancel current stream", bRef.sent.length === 1, JSON.stringify(bRef.sent));
-  r.noteSayResult(false, refUtt);
-  r.complete({ inferenceId: "inf-ref", content: [{ type: "text", text: "Blocked line" }] });
-  check("stream: authority-refused durable say emits empty-text cancel seam for matching utt",
-    bRef.sent.length === 2 && bRef.sent[1]!.state === "cancelled" && bRef.sent[1]!.text === "" && bRef.sent[1]!.utt === refUtt && !r.active,
-    JSON.stringify(bRef.sent));
-
-  // 6. Single stream per session: a new inferenceId supersedes and cancels the previous un-published stream
+  // 5. Single stream per session + stopKind isolation + stop("abort")
   const bSup = mkBody();
-  r.chunk({ inferenceId: "inf-old", index: 0, delta: "Old turn" }, bSup);
-  r.chunk({ inferenceId: "inf-new", index: 0, delta: "New turn" }, bSup);
-  check("stream: new inferenceId supersedes and cancels the prior un-published stream",
-    bSup.sent.length === 3 && bSup.sent[1]!.state === "cancelled" && bSup.sent[1]!.text === "" && bSup.sent[2]!.text === "New turn",
+  r.toolChunk({ toolCallId: "tc-old", name: "say", argument: "text", index: 0, delta: "Old turn" }, bSup);
+  r.stopKind("chan", "abort"); // revoking channels.streaming must NOT abort an active RFC-017 tool stream
+  check("stream: stopKind(chan) leaves active RFC-017 tool stream untouched", r.active && bSup.sent.length === 1, JSON.stringify(bSup.sent));
+  r.toolChunk({ toolCallId: "tc-new", name: "say", argument: "text", index: 0, delta: "New turn" }, bSup);
+  check("stream: new stream supersedes and aborts the prior open stream",
+    bSup.sent.length === 3 && bSup.sent[1]!.state === "aborted" && bSup.sent[1]!.text === "" && bSup.sent[2]!.text === "New turn",
     JSON.stringify(bSup.sent));
-  r.stop("silent");
-
-  // 7. Overdue silence watchdog and stop("cancel") both emit empty-text cancelled seam cleanly
-  const b6 = mkBody();
-  r.chunk({ inferenceId: "inf-f", index: 0, delta: "Dropped mid-turn" }, b6);
-  check("stream: overdue stream closes itself as empty-text cancelled",
-    await came(() => b6.sent.length === 2, { ms: DEADLINE, step: 5 }) && b6.sent[1]!.state === "cancelled" && b6.sent[1]!.text === "",
-    JSON.stringify(b6.sent));
-
-  const b7 = mkBody();
-  r.chunk({ inferenceId: "inf-g", index: 0, delta: "Host disconnected" }, b7);
-  r.stop("cancel");
-  check("stream: stop(cancel) emits empty-text cancelled seam and clears active stream",
-    b7.sent.length === 2 && b7.sent[1]!.state === "cancelled" && b7.sent[1]!.text === "" && !r.active,
-    JSON.stringify({ sent: b7.sent, active: r.active }));
+  r.stop("abort");
+  check("stream: stop(abort) emits empty-text aborted seam and clears active stream",
+    bSup.sent.length === 4 && bSup.sent[3]!.state === "aborted" && bSup.sent[3]!.text === "" && !r.active,
+    JSON.stringify({ sent: bSup.sent, active: r.active }));
 
   // Defaults stay well under server CAPTION_RATE (10/s) and client 18 s streaming bubble TTL
   check("stream: default cadence <= 10/s server rate and overdue < 18 s bubble window",
-    STREAM_CADENCE_MS >= 100 && STREAM_OVERDUE_MS < 18000 && STREAM_COMMIT_GRACE_MS > 0,
-    JSON.stringify({ STREAM_CADENCE_MS, STREAM_OVERDUE_MS, STREAM_COMMIT_GRACE_MS }));
+    STREAM_CADENCE_MS >= 100 && STREAM_OVERDUE_MS < 18000,
+    JSON.stringify({ STREAM_CADENCE_MS, STREAM_OVERDUE_MS }));
 }
 
 S.done();

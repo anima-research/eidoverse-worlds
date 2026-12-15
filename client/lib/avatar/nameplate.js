@@ -94,8 +94,8 @@ function makeBubble(text, state = null) {
   const all = wrap(display, 38);
   const clipped = all.length > BUBBLE_LINES;
   const lines = clipped ? all.slice(0, BUBBLE_LINES) : all;
-  const hasFooter = state === 'cancelled' || clipped;
-  if (state === 'cancelled') lines.push('— interrupted');
+  const hasFooter = state === 'aborted' || clipped;
+  if (state === 'aborted') lines.push('— interrupted');
   else if (clipped) lines.push('▾ more in chat');
   const h = 30 + lines.length * 34;
   return textSprite((ctx) => {
@@ -105,7 +105,7 @@ function makeBubble(text, state = null) {
     ctx.fillStyle = tokv('--pill-bg', 'rgba(8,20,28,0.86)');
     ctx.strokeStyle = state === 'streaming'
       ? tokv('--pill-stream-edge', 'rgba(143,232,200,0.55)')
-      : state === 'cancelled'
+      : state === 'aborted'
         ? tokv('--pill-cancel-edge', 'rgba(139,163,156,0.45)')
         : tokv('--pill-edge', 'rgba(143,232,200,0.25)');
     ctx.lineWidth = 2;
@@ -396,17 +396,19 @@ export class Nameplate {
 
   say(text, opts = null) {
     const state = opts?.state ?? null;
-    const utt = typeof opts?.utt === 'number' ? opts.utt : null;
+    const utt = typeof opts?.utt === 'number' && Number.isSafeInteger(opts.utt) ? opts.utt : null;
     const now = performance.now();
-    // Never let a stale streaming/cancelled caption overwrite a canonical durable bubble or a newer active stream.
-    if (state === 'cancelled') {
-      if (this.bubble && this._bubbleState === null && this._bubbleUtt === null && now < this.bubbleUntil) return;
+    this._committedUtts ??= new Set();
+    // Never let a stale streaming/aborted caption overwrite an already-committed utterance or a newer active stream.
+    if (state !== null && utt != null && this._committedUtts.has(utt)) return;
+    if (state === 'aborted') {
+      if (this.bubble && this._bubbleState === null && now < this.bubbleUntil && (utt == null || this._bubbleUtt == null || utt <= this._bubbleUtt)) return;
       if (this.bubble && now < this.bubbleUntil && utt != null && this._bubbleUtt != null && utt < this._bubbleUtt) return;
     } else if (state === 'streaming') {
       if (this.bubble && this._bubbleState === 'streaming' && now < this.bubbleUntil && utt != null && this._bubbleUtt != null && utt < this._bubbleUtt) return;
     }
     const raw = String(text ?? '');
-    const shown = raw || (state === 'cancelled' && this.bubble && (utt == null || utt === this._bubbleUtt) ? (this._bubbleText ?? '') : '');
+    const shown = raw || (state === 'aborted' && this.bubble && this._bubbleState === 'streaming' && (utt == null || utt === this._bubbleUtt) ? (this._bubbleText ?? '') : '');
     if (!shown) return;
     if (this._typingState !== 'mic') this._typingUntil = 0;
     if (this.bubble) { this.a.root.remove(this.bubble); disposeSprite(this.bubble); }
@@ -415,11 +417,15 @@ export class Nameplate {
     this.a.root.add(this.bubble);
     this._bubbleText = shown;
     this._bubbleState = state;
-    this._bubbleUtt = state === null ? null : utt;
+    this._bubbleUtt = utt;
+    if (state === null && utt != null) {
+      this._committedUtts.add(utt);
+      if (this._committedUtts.size > 32) this._committedUtts.delete(this._committedUtts.values().next().value);
+    }
     if (state === 'streaming') {
       this.bubbleUntil = now + 18000;
       this.a.speakUntil = now + 900;
-    } else if (state === 'cancelled') {
+    } else if (state === 'aborted') {
       this.bubbleUntil = now + 5000;
       this.a.speakUntil = 0;
     } else {

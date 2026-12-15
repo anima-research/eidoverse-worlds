@@ -1,35 +1,42 @@
 /**
- * Streams an MCPL host's in-flight speech (`channels/outgoing/chunk` and
- * `channels/outgoing/complete`, MCPL §14.3) into the world as an ephemeral
- * `caption` presence bubble over the body's head (#33).
+ * Streams in-flight speech into the world as an ephemeral `caption` presence
+ * bubble over the body's head (#33). Never writes to the world log.
  *
- * Strictly advisory (§14.5): NEVER writes a durable `say`. `channels/publish`
- * (or the `say` tool) remains the sole canonical durable commit.
- *
- * One stream per session: a new `inferenceId` supersedes any prior un-published
- * stream (matching the single head bubble per speaker).
- *
- * Handles all host timings cleanly:
- * - Pre-publish streaming (`chunk` -> `publish` -> `complete`): grows one
- *   bubble at `cadenceMs` (first chunk immediate), stops typing dots on first
- *   text, hands off seamlessly when durable `say` lands (or cancels with a
- *   visible seam if the authority refuses the say).
- * - Complete-before-publish (`chunk` -> `complete(text)` -> `publish(text)`):
- *   waits `commitGraceMs` for the paired publish before declaring a cancel.
- * - Barge-in / cancellation / host drop (`complete([])`, truncated complete,
- *   disconnect, grant revocation, or `overdueMs` silence): emits one empty-text
- *   closing `caption("", utt, "cancelled")` so each listener marks ONLY what it
- *   already saw — never leaking un-heard text to latecomers.
- * - Post-publish voice streams (`agent-framework`: `publish` -> `chunk` ->
- *   `complete`): normalized bubble-length matching against recent publishes so
- *   already-published rounds (even > SPEECH_MAX) neither flicker nor cancel.
+ * Supports two MCPL streaming surfaces cleanly without text matching:
+ * 1. **MCPL RFC-017 (`tools/input/chunk`, `tools/input/abort`, `tools/call` `_meta["mcpl/toolCallId"]`)**:
+ *    Streams the `say` tool's `text` argument as the model writes it. Every
+ *    stream ends once — either `tools/call` commits the durable `say` carrying
+ *    the paired `utt` ID (swapping the bubble by ID; even if the stream timed
+ *    out earlier, RFC-017 §3.4 requires the late call to still commit and
+ *    reconcile), or `tools/input/abort` / disconnect / idle timeout emits one
+ *    empty-text `caption("", utt, "aborted")` seam.
+ * 2. **MCPL §14.3 (`channels/outgoing/chunk`, `channels/outgoing/complete`)**:
+ *    Advisory only (§14.5), dumb and explicit: `chunk` grows the bubble,
+ *    `complete` with empty content emits `aborted`, `complete` with content
+ *    clears local state, and idle timeout emits `aborted` — never text matching.
  */
 
-export type CaptionState = "streaming" | "cancelled";
+export type CaptionState = "streaming" | "aborted";
+export type StreamKind = "tool" | "chan";
 
 /** What the relay signals through: the body the host's stream belongs to. */
 export interface StreamBody {
   caption(text: string, utt: number, state?: CaptionState): void;
+}
+
+export interface ToolInputChunkParams {
+  toolCallId?: unknown;
+  name?: unknown;
+  index?: unknown;
+  argument?: unknown;
+  delta?: unknown;
+  last?: unknown;
+  arguments?: unknown;
+}
+
+export interface ToolInputAbortParams {
+  toolCallId?: unknown;
+  name?: unknown;
 }
 
 export interface OutgoingChunkParams {
@@ -49,14 +56,10 @@ export interface OutgoingCompleteParams {
 
 /** Coalescing cadence for in-flight bubble updates (≤ ~8.3/s, safely under server CAPTION_RATE 10/s). */
 export const STREAM_CADENCE_MS = 120;
-/** Silence watchdog: an abandoned stream without `complete` closes cleanly as `cancelled`. */
+/** Silence watchdog: an abandoned stream without commit/abort closes cleanly as `aborted`. */
 export const STREAM_OVERDUE_MS = 15_000;
-/** Short grace window when non-empty `complete` arrives right before its paired `channels/publish`. */
-export const STREAM_COMMIT_GRACE_MS = 300;
 /** Matches server `LIMITS.CAPTION_LEN` (surrogate-safe cut). */
 export const STREAM_MAX_CHARS = 500;
-/** Window for recognizing post-publish `agent-framework` streams. */
-export const RECENT_PUBLISH_TTL_MS = 10_000;
 
 function sliceSafe(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -64,21 +67,20 @@ function sliceSafe(text: string, max: number): string {
   return text.slice(0, end);
 }
 
-function normBubble(text: string, maxChars: number): string {
-  return sliceSafe(text.trim().replace(/\s+/g, " "), maxChars);
-}
-
-function extractCompleteText(content: unknown): string {
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter((b): b is { type: "text"; text: string } => !!b && typeof b === "object" && (b as any).type === "text" && typeof (b as any).text === "string")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
+function hasCompleteText(content: unknown): boolean {
+  if (!Array.isArray(content)) return false;
+  for (const b of content) {
+    if (b && typeof b === "object" && (b as any).type === "text" && typeof (b as any).text === "string" && (b as any).text.trim().length > 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 interface ActiveStream {
-  inferenceId: string;
+  kind: StreamKind;
+  id: string;
+  key: string;
   utt: number;
   body: StreamBody;
   lastIndex: number;
@@ -88,25 +90,20 @@ interface ActiveStream {
   lastSentText: string;
   lastSentAt: number;
   dirty: boolean;
-  published: boolean;
-  alreadyPublished: boolean;
-  completed: boolean;
   flushTimer: ReturnType<typeof setTimeout> | null;
   overdueTimer: ReturnType<typeof setTimeout> | null;
-  commitTimer: ReturnType<typeof setTimeout> | null;
 }
 
 export class StreamRelay {
   private current: ActiveStream | null = null;
-  private unconfirmed: { utt: number; body: StreamBody } | null = null;
-  private recentPublished: { norm: string; at: number }[] = [];
+  /** Remembered `toolCallId -> utt` for timed-out RFC-017 streams so a late `tools/call` still reconciles by ID (§3.4). */
+  private timedOutTools = new Map<string, number>();
   /** Seeded from wall ms so a reconnecting session never issues a lower utt than a still-live bubble on clients. */
   private nextUtt = Date.now();
 
   constructor(
     private readonly cadenceMs = STREAM_CADENCE_MS,
     private readonly overdueMs = STREAM_OVERDUE_MS,
-    private readonly commitGraceMs = STREAM_COMMIT_GRACE_MS,
     private readonly maxChars = STREAM_MAX_CHARS,
     private readonly now: () => number = () => performance.now(),
   ) {}
@@ -114,33 +111,23 @@ export class StreamRelay {
   private clearTimers(s: ActiveStream): void {
     if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
     if (s.overdueTimer) { clearTimeout(s.overdueTimer); s.overdueTimer = null; }
-    if (s.commitTimer) { clearTimeout(s.commitTimer); s.commitTimer = null; }
   }
 
-  private pruneRecent(now: number): void {
-    while (this.recentPublished.length && now - this.recentPublished[0]!.at > RECENT_PUBLISH_TTL_MS) {
-      this.recentPublished.shift();
+  private rememberTimedOutTool(id: string, utt: number): void {
+    this.timedOutTools.set(id, utt);
+    if (this.timedOutTools.size > 32) {
+      const oldest = this.timedOutTools.keys().next().value;
+      if (oldest !== undefined) this.timedOutTools.delete(oldest);
     }
   }
 
-  private matchesRecentPublish(text: string, delta: string, now: number): boolean {
-    this.pruneRecent(now);
-    const tn = normBubble(text, this.maxChars);
-    const dn = normBubble(delta, this.maxChars);
-    if (!tn && !dn) return false;
-    for (let i = this.recentPublished.length - 1; i >= 0; i--) {
-      const pub = this.recentPublished[i]!.norm;
-      if ((tn && pub === tn) || (dn && pub === dn)) return true;
-    }
-    return false;
-  }
-
-  private cancelStream(s: ActiveStream): void {
+  private abortStream(s: ActiveStream, rememberIfTool = false): void {
     this.clearTimers(s);
     if (this.current === s) this.current = null;
-    if (s.shown && !s.published && !s.alreadyPublished) {
+    if (s.shown) {
+      if (rememberIfTool && s.kind === "tool") this.rememberTimedOutTool(s.id, s.utt);
       // Empty text: each listener already holds what it saw, so latecomers never receive un-heard text.
-      s.body.caption("", s.utt, "cancelled");
+      s.body.caption("", s.utt, "aborted");
     }
   }
 
@@ -148,12 +135,12 @@ export class StreamRelay {
     if (s.overdueTimer) clearTimeout(s.overdueTimer);
     s.overdueTimer = setTimeout(() => {
       s.overdueTimer = null;
-      if (this.current === s) this.cancelStream(s);
+      if (this.current === s) this.abortStream(s, true);
     }, this.overdueMs);
   }
 
   private sendChunk(s: ActiveStream, now: number): void {
-    if (!s.text || s.published || s.alreadyPublished) return;
+    if (!s.text) return;
     s.dirty = false;
     s.shown = true;
     s.lastSentText = s.text;
@@ -161,20 +148,25 @@ export class StreamRelay {
     s.body.caption(s.text, s.utt, "streaming");
   }
 
-  /** Handle `channels/outgoing/chunk` for this session's current world. */
-  chunk(params: OutgoingChunkParams, body: StreamBody, onFirstText?: () => void): void {
-    const inferenceId = typeof params?.inferenceId === "string" ? params.inferenceId : "";
-    const index = typeof params?.index === "number" ? params.index : NaN;
-    const delta = typeof params?.delta === "string" ? params.delta : null;
-    if (!inferenceId || !Number.isInteger(index) || index < 0 || delta === null) return;
-
+  private ingest(
+    kind: StreamKind,
+    id: string,
+    index: number,
+    delta: string,
+    last: boolean,
+    body: StreamBody,
+    onFirstText?: () => void,
+  ): void {
+    const key = `${kind}:${id}`;
     const now = this.now();
     let s = this.current;
-    if (!s || s.inferenceId !== inferenceId) {
-      if (s) this.cancelStream(s);
+    if (!s || s.key !== key) {
+      if (s) this.abortStream(s, false);
       this.nextUtt = Math.max(this.nextUtt + 1, Date.now());
       s = {
-        inferenceId,
+        kind,
+        id,
+        key,
         utt: this.nextUtt,
         body,
         lastIndex: -1,
@@ -184,42 +176,20 @@ export class StreamRelay {
         lastSentText: "",
         lastSentAt: 0,
         dirty: false,
-        published: false,
-        alreadyPublished: false,
-        completed: false,
         flushTimer: null,
         overdueTimer: null,
-        commitTimer: null,
       };
       this.current = s;
     } else {
       s.body = body;
     }
 
-    // Ordered / deduplicated by (inferenceId, index)
     if (index <= s.lastIndex) return;
     s.lastIndex = index;
 
-    if (s.raw.length < this.maxChars * 2) s.raw += delta;
+    if (delta && s.raw.length < this.maxChars * 2) s.raw += delta;
     s.text = sliceSafe(s.raw.trimStart(), this.maxChars);
     if (!s.text) return;
-
-    // Recognize post-publish streams (agent-framework sends publish before chunk/complete)
-    if (!s.shown && this.matchesRecentPublish(s.text, delta, now)) {
-      s.alreadyPublished = true;
-      this.armOverdue(s);
-      return;
-    }
-    if (s.alreadyPublished) {
-      if (this.matchesRecentPublish(s.text, delta, now)) {
-        this.armOverdue(s);
-        return;
-      }
-      // Unmatched later text on the same inferenceId starts streaming normally
-      s.alreadyPublished = false;
-    }
-
-    if (s.published) return;
 
     this.armOverdue(s);
 
@@ -232,7 +202,7 @@ export class StreamRelay {
     if (s.text === s.lastSentText) return;
 
     const elapsed = now - s.lastSentAt;
-    if (elapsed >= this.cadenceMs) {
+    if (last || elapsed >= this.cadenceMs) {
       if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
       this.sendChunk(s, now);
     } else {
@@ -240,42 +210,60 @@ export class StreamRelay {
       if (!s.flushTimer) {
         s.flushTimer = setTimeout(() => {
           s.flushTimer = null;
-          if (this.current === s && s.dirty && !s.published && !s.alreadyPublished) {
-            this.sendChunk(s, this.now());
-          }
+          if (this.current === s && s.dirty) this.sendChunk(s, this.now());
         }, Math.max(1, this.cadenceMs - elapsed));
       }
     }
   }
 
-  /** Record a canonical durable `say` (`channels/publish`, `say`, or `act {verb:"say"}`); returns the paired `utt` if a shown stream handed off. */
-  notePublished(text: string): number | null {
-    const norm = normBubble(text, this.maxChars);
-    if (!norm) return null;
-    const now = this.now();
-    this.pruneRecent(now);
-    this.recentPublished.push({ norm, at: now });
-    if (this.recentPublished.length > 8) this.recentPublished.shift();
+  /** Handle MCPL RFC-017 `tools/input/chunk` for `say`'s `text` argument. */
+  toolChunk(params: ToolInputChunkParams, body: StreamBody, onFirstText?: () => void): void {
+    const toolCallId = typeof params?.toolCallId === "string" ? params.toolCallId : "";
+    const name = typeof params?.name === "string" ? params.name : "";
+    const argument = typeof params?.argument === "string" ? params.argument : "";
+    const index = typeof params?.index === "number" ? params.index : NaN;
+    const delta = typeof params?.delta === "string" ? params.delta : null;
+    if (!toolCallId || name !== "say" || argument !== "text" || !Number.isInteger(index) || index < 0 || delta === null) return;
+    this.timedOutTools.delete(toolCallId);
+    this.ingest("tool", toolCallId, index, delta, params.last === true, body, onFirstText);
+  }
 
+  /** Handle MCPL RFC-017 `tools/input/abort`: end that stream without committing any durable say. */
+  toolAbort(params: ToolInputAbortParams): void {
+    const toolCallId = typeof params?.toolCallId === "string" ? params.toolCallId : "";
+    if (!toolCallId) return;
+    this.timedOutTools.delete(toolCallId);
     const s = this.current;
-    if (s && !s.published && (s.shown || s.text || s.completed)) {
-      s.published = true;
+    if (!s || s.key !== `tool:${toolCallId}`) return;
+    this.abortStream(s, false);
+  }
+
+  /** Consume a streamed `say` when its paired `tools/call` arrives (`_meta["mcpl/toolCallId"]`).
+   *  Returns the stream's `utt` (even if the stream already timed out per RFC-017 §3.4 so the late call still commits
+   *  and swaps the bubble by ID), or `null` for an ordinary non-streamed call. */
+  consumeToolCall(toolCallId: string): number | null {
+    if (!toolCallId) return null;
+    const s = this.current;
+    if (s && s.key === `tool:${toolCallId}`) {
       this.clearTimers(s);
-      const utt = s.shown ? s.utt : null;
-      if (s.shown) this.unconfirmed = { utt: s.utt, body: s.body };
-      if (s.completed) this.current = null;
-      else this.armOverdue(s); // reap if complete() never arrives (won't cancel because s.published is true)
-      return utt;
+      this.current = null;
+      return s.shown ? s.utt : null;
+    }
+    const timedOutUtt = this.timedOutTools.get(toolCallId);
+    if (timedOutUtt !== undefined) {
+      this.timedOutTools.delete(toolCallId);
+      return timedOutUtt;
     }
     return null;
   }
 
-  /** Outcome of a durable `say` request, paired by `utt`: if refused by the authority, end that live bubble with a seam. */
-  noteSayResult(ok: boolean, utt?: number | null): void {
-    const u = this.unconfirmed;
-    if (!u || (utt != null && u.utt !== utt)) return;
-    this.unconfirmed = null;
-    if (!ok) u.body.caption("", u.utt, "cancelled");
+  /** Handle `channels/outgoing/chunk` (MCPL §14.3, advisory only — dumb & explicit, never text-matched). */
+  chunk(params: OutgoingChunkParams, body: StreamBody, onFirstText?: () => void): void {
+    const inferenceId = typeof params?.inferenceId === "string" ? params.inferenceId : "";
+    const index = typeof params?.index === "number" ? params.index : NaN;
+    const delta = typeof params?.delta === "string" ? params.delta : null;
+    if (!inferenceId || !Number.isInteger(index) || index < 0 || delta === null) return;
+    this.ingest("chan", inferenceId, index, delta, false, body, onFirstText);
   }
 
   /** Handle `channels/outgoing/complete` (§14.5: advisory lifecycle close ONLY, never writes a durable say). */
@@ -283,41 +271,33 @@ export class StreamRelay {
     const inferenceId = typeof params?.inferenceId === "string" ? params.inferenceId : "";
     if (!inferenceId) return;
     const s = this.current;
-    if (!s || s.inferenceId !== inferenceId) return;
-
-    if (s.published || s.alreadyPublished || !s.shown) {
+    if (!s || s.key !== `chan:${inferenceId}`) return;
+    if (!s.shown || hasCompleteText(params.content)) {
       this.clearTimers(s);
       this.current = null;
       return;
     }
-
-    const completeText = extractCompleteText(params.content);
-    const truncatedOrEmpty = !completeText || completeText.length < s.lastSentText.length;
-    if (truncatedOrEmpty || this.commitGraceMs <= 0) {
-      this.cancelStream(s);
-      return;
-    }
-
-    // Complete arrived with non-empty text before channels/publish: wait briefly for the paired publish
-    // before surfacing a cancellation seam (so complete-then-publish hosts don't flicker cancelled).
-    this.clearTimers(s);
-    s.completed = true;
-    s.dirty = false;
-    s.commitTimer = setTimeout(() => {
-      s.commitTimer = null;
-      if (this.current === s) this.cancelStream(s);
-    }, this.commitGraceMs);
+    this.abortStream(s, false);
   }
 
-  /** Stop the active stream on disconnect, travel, leave, or grant revocation. */
-  stop(reason: "cancel" | "silent" = "cancel"): void {
+  /** Stop only one surface kind (`tool` or `chan`), e.g. when a single grant is revoked in `featureSets/update`. */
+  stopKind(kind: StreamKind, reason: "abort" | "silent" = "abort"): void {
     const s = this.current;
-    if (s) {
-      if (reason === "cancel") this.cancelStream(s);
+    if (s && s.kind === kind) {
+      if (reason === "abort") this.abortStream(s, false);
       else { this.clearTimers(s); this.current = null; }
     }
-    this.unconfirmed = null;
-    this.recentPublished.length = 0;
+    if (kind === "tool") this.timedOutTools.clear();
+  }
+
+  /** Stop any active stream on disconnect, travel, or leave. */
+  stop(reason: "abort" | "silent" = "abort"): void {
+    const s = this.current;
+    if (s) {
+      if (reason === "abort") this.abortStream(s, false);
+      else { this.clearTimers(s); this.current = null; }
+    }
+    this.timedOutTools.clear();
   }
 
   get active(): boolean {

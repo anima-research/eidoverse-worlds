@@ -147,14 +147,25 @@ class Session {
     this.conn.on("error", (e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] connection error: ${(e as Error).message?.slice(0, 160)}`));
     this.agent = this.createAgent(auth.world ?? "commons");
     this.channelId = `world:${this.agent.world}`;
-    this.agent.onSaid = (text) => { this.typing.stop(); return text ? this.stream.notePublished(text) : null; };
-    this.agent.onSayResult = (ok, utt) => this.stream.noteSayResult(ok, utt);
+    this.agent.onSaid = () => this.typing.stop();
     this.conn.on("notification", (n) => {
       if (n.method === method.CHANNELS_TYPING) {
         try {
           this.onTyping(n.params);
         } catch (e) {
           console.error(`[${ts()}] [mcpl:${this.auth.id}] typing signal failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
+      } else if (n.method === "tools/input/chunk") {
+        try {
+          this.onToolInputChunk(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] tool input chunk failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
+      } else if (n.method === "tools/input/abort") {
+        try {
+          this.onToolInputAbort(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] tool input abort failed: ${(e as Error).message?.slice(0, 160)}`);
         }
       } else if (n.method === method.CHANNELS_OUTGOING_CHUNK) {
         try {
@@ -170,7 +181,7 @@ class Session {
         }
       }
     });
-    this.conn.on("close", () => { this.typing.stop(); this.stream.stop("cancel"); });
+    this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
   }
 
   private createAgent(world: string): WorldAgent {
@@ -248,7 +259,7 @@ class Session {
     clearInterval(this.seenTimer);
     this.seenTimer = undefined;
     this.typing.stop();
-    this.stream.stop("cancel");
+    this.stream.stop("abort");
     this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
     if (this.mediaServer) {
@@ -350,11 +361,10 @@ class Session {
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
-    old.onSayResult = null;
     old.onMedia = null;
     old.onFatalClose = null;
     this.typing.stop();
-    this.stream.stop("cancel");
+    this.stream.stop("abort");
     old.close();
     this.agent = next;
     this.channelId = `world:${w}`;
@@ -412,7 +422,8 @@ class Session {
       if (both.length) return { error: `capability in both effectiveCapabilities and deniedCapabilities: ${both.join(", ")}` };
       this.grant = new Set(eff);
       if (!this.capAllowed(CAP.channelsTyping)) this.typing.stop();
-      if (!this.capAllowed(CAP.channelsStreaming)) this.stream.stop("cancel");
+      if (!this.capAllowed(CAP.channelsStreaming)) this.stream.stopKind("chan", "abort");
+      if (!this.capAllowed(CAP.toolInputStreaming) || !this.toolsAllowed()) this.stream.stopKind("tool", "abort");
     }
     // `enabled`/`disabled` name FEATURE SETS, which carry no authority (§6.4): recorded for the log and the receipt,
     // never consulted to decide whether something is allowed
@@ -460,8 +471,7 @@ class Session {
   }
 
   private wireAgentCallbacks(agent: WorldAgent) {
-    agent.onSaid = (text) => { this.typing.stop(); return text ? this.stream.notePublished(text) : null; };
-    agent.onSayResult = (ok, utt) => this.stream.noteSayResult(ok, utt);
+    agent.onSaid = () => this.typing.stop();
     // world events → channel traffic (the push path). Tags (§16) say what each thing IS (event-wire.ts); the door
     // decision is made from world state (`channelOpen`, `ev.mention`), never a tag: tags describe, never authorize.
     agent.onEvent = (ev) => {
@@ -537,11 +547,10 @@ class Session {
       if (agent.lastSeq >= 0) lastSeenSeq[seqKey(this.auth.id, agent.world)] = agent.lastSeq;
       persistState();
       this.typing.stop();
-      this.stream.stop("cancel");
+      this.stream.stop("abort");
       agent.onEvent = null;
       agent.onPing = null;
       agent.onSaid = null;
-      agent.onSayResult = null;
       agent.onMedia = null;
       agent.onFatalClose = null;
       agent.close();
@@ -807,7 +816,13 @@ class Session {
                 this.conn.sendResponse(req.id, { isError: true, content: [{ type: "text", text: this.waitingMessage() }] });
                 break;
               }
-              this.conn.sendResponse(req.id, await handleTool(this.toolCtx(), toolName, (params.arguments ?? {}) as Record<string, any>));
+              const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : null;
+              const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
+              const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
+              const ctx = streamUtt != null ? { ...this.toolCtx(), streamUtt } : this.toolCtx();
+              const res = await handleTool(ctx, toolName, (params.arguments ?? {}) as Record<string, any>);
+              if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
+              this.conn.sendResponse(req.id, res);
               break;
             }
             case "mcpl/manifest":
@@ -976,6 +991,18 @@ class Session {
     else if (p?.op === undefined || p.op === "start") this.typing.start(this.agent);
   }
 
+  private onToolInputChunk(params: unknown): void {
+    if (this.conn.isClosed || !this.attached) return;
+    if (!this.toolsAllowed() || !this.capAllowed(CAP.toolInputStreaming)) return;
+    this.stream.toolChunk(params as Record<string, unknown>, this.agent, () => this.typing.stop());
+  }
+
+  private onToolInputAbort(params: unknown): void {
+    if (this.conn.isClosed || !this.attached) return;
+    if (!this.toolsAllowed() || !this.capAllowed(CAP.toolInputStreaming)) return;
+    this.stream.toolAbort(params as Record<string, unknown>);
+  }
+
   private onOutgoingChunk(params: unknown): void {
     if (this.conn.isClosed || !this.attached) return;
     if (!this.capAllowed(CAP.channelsStreaming)) return;
@@ -1081,6 +1108,7 @@ class Session {
     persistState();
     this.clearWait();
     this.typing.stop();
+    this.stream.stop("abort");
     const old = this.agent;
     old.onEvent = null;
     old.onPing = null;

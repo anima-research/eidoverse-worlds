@@ -106,6 +106,50 @@ export class World {
     b.tokens -= 1;
     return true;
   }
+  /** Active streaming caption utterances per client (#33): auto-aborted on server idle timeout or disconnect, and
+   *  closed silently when the matching durable `say` commits to the world log. */
+  private openStreams = new Map<Client, { utt: number; timer: ReturnType<typeof setTimeout> }>();
+  trackCaptionStream(c: Client, utt: number, state: "streaming" | "aborted" | null): void {
+    const cur = this.openStreams.get(c);
+    if (state === "streaming") {
+      if (cur) {
+        clearTimeout(cur.timer);
+        if (cur.utt !== utt) {
+          this.openStreams.delete(c);
+          this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: cur.utt, state: "aborted" });
+        }
+      }
+      const timer = setTimeout(() => this.abortCaptionStream(c, utt), LIMITS.CAPTION_IDLE_MS);
+      (timer as { unref?: () => void }).unref?.();
+      this.openStreams.set(c, { utt, timer });
+    } else if (state === "aborted" && cur && (utt === 0 || cur.utt === utt)) {
+      clearTimeout(cur.timer);
+      this.openStreams.delete(c);
+    }
+  }
+  /** Abort an open streaming utterance on idle timeout or client departure, routing through `speechGate` (never logged). */
+  abortCaptionStream(c: Client, onlyUtt?: number): void {
+    const cur = this.openStreams.get(c);
+    if (!cur) return;
+    if (onlyUtt !== undefined && cur.utt !== onlyUtt) return;
+    clearTimeout(cur.timer);
+    this.openStreams.delete(c);
+    this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: cur.utt, state: "aborted" });
+  }
+  /** Close any open streaming utterance whose durable `say` just committed, so the idle timer never fires late. */
+  closeCaptionStreamsForSays(entries: any[]): void {
+    if (!this.openStreams.size) return;
+    for (const e of entries) {
+      if (e?.kind !== "say") continue;
+      const bodyUtt = Number.isSafeInteger(e.body?.utt) ? e.body.utt : undefined;
+      for (const [c, cur] of [...this.openStreams]) {
+        if (c.actorId !== e.actor && c.id !== e.actor) continue;
+        if (bodyUtt !== undefined && cur.utt !== bodyUtt) continue;
+        clearTimeout(cur.timer);
+        this.openStreams.delete(c);
+      }
+    }
+  }
   /** Target-side reach barriers (#183): keyed by `reacherActor\0targetActor\0limb`. Holds until the reacher's same leg
    *  sends a pose without that limb aimed at the target, or disconnects/reconnects on a new leg generation. */
   private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number }>();
@@ -191,8 +235,10 @@ export class World {
   private logHost(log: WorldLog) {
     return {
       broadcast: (msg: unknown) => this.broadcast(msg),
-      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) =>
-        this.speechGate.broadcastEntries(from, entries, names),
+      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) => {
+        this.closeCaptionStreamsForSays(entries);
+        this.speechGate.broadcastEntries(from, entries, names);
+      },
       rightsChanged: () => onRightsChanged(this),
       speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
@@ -254,6 +300,8 @@ export class World {
     try {
       this.log.retire();
       this.scripts.disposeAll();
+      for (const cur of this.openStreams.values()) clearTimeout(cur.timer);
+      this.openStreams.clear();
       this.speechGate.dispose();
       this.speechGate = new SpeechGate(this);
       this.log = this.openLog(); opened = true;

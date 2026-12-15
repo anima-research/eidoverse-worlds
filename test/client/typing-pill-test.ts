@@ -84,7 +84,7 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && bub?.material.depthTest === false,
     JSON.stringify({ plate: d(lab), pill: d(pil), bubble: d(bub) })); }
 
-// ---- Streaming speech bubble (#33: caption with state streaming / cancelled / durable say handoff) ----
+// ---- Streaming speech bubble (#33: caption with state streaming / aborted / durable say handoff) ----
 {
   const { bus } = await import("../../client/lib/base.js") as any;
   const captions: any[] = [];
@@ -104,33 +104,37 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
     bo.plate._bubbleState === "streaming" && bo.plate._bubbleUtt === 4 && streamTexts.some((s: string) => s.includes("Hello wor ▍")),
     JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, texts: streamTexts }));
 
-  // Barge-in / cancellation with empty text preserves shown text with an interrupted seam, stops lip motion,
+  // Barge-in / abort with empty text preserves shown text with an interrupted seam, stops lip motion,
   // and draws nothing for a listener who never saw the streaming bubble
   drawn.length = 0;
-  withFakeClock(t3 + 200, () => bo.say("", { utt: 4, state: "cancelled" }));
+  withFakeClock(t3 + 200, () => bo.say("", { utt: 4, state: "aborted" }));
   const cancelTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
   const latecomer = remoteBody("late");
   drawn.length = 0;
-  withFakeClock(t3 + 200, () => latecomer.say("", { utt: 4, state: "cancelled" }));
-  check("empty-text cancelled preserves shown text with interrupted seam, clears speakUntil, and draws nothing for a latecomer",
-    bo.plate._bubbleState === "cancelled" && bo.speakUntil === 0
+  withFakeClock(t3 + 200, () => latecomer.say("", { utt: 4, state: "aborted" }));
+  check("empty-text aborted preserves shown text with interrupted seam, clears speakUntil, and draws nothing for a latecomer",
+    bo.plate._bubbleState === "aborted" && bo.speakUntil === 0
       && cancelTexts.some((s: string) => s.includes("Hello wor"))
       && cancelTexts.some((s: string) => s === "— interrupted")
       && !latecomer.bubble && drawn.length === 0,
     JSON.stringify({ state: bo.plate._bubbleState, speakUntil: bo.speakUntil, texts: cancelTexts, lateBubble: !!latecomer.bubble }));
 
-  // Canonical durable say replaces a streaming bubble cleanly and blocks late stale cancelled frames from overwriting it
+  // Canonical durable say swaps a streaming bubble cleanly BY utt ID (zero text matching),
+  // ignores late streaming OR aborted frames for the committed utt, and allows a newer utt stream to open
   withFakeClock(t3 + 500, () => bo.say("Thinking...", { utt: 5, state: "streaming" }));
   drawn.length = 0;
-  withFakeClock(t3 + 600, () => bo.say("Final canonical reply."));
+  withFakeClock(t3 + 600, () => bo.say("Final canonical reply.", { utt: 5 }));
   const finalTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
   drawn.length = 0;
-  withFakeClock(t3 + 700, () => bo.say("Stale tail", { utt: 5, state: "cancelled" }));
-  check("durable say replaces streaming bubble cleanly and ignores late cancelled for the old utt",
-    bo.plate._bubbleState === null && bo.plate._bubbleUtt === null
-      && finalTexts.some((s: string) => s === "Final canonical reply.")
-      && drawn.length === 0,
-    JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, finalTexts, lateDraws: drawn.length }));
+  withFakeClock(t3 + 700, () => bo.say("Stale tail", { utt: 5, state: "aborted" }));
+  withFakeClock(t3 + 750, () => bo.say("Late chunk", { utt: 5, state: "streaming" }));
+  const lateDraws = drawn.length;
+  withFakeClock(t3 + 800, () => bo.say("Next thought", { utt: 6, state: "streaming" }));
+  check("durable say swaps streaming bubble by utt id, ignores late streaming/aborted for that utt, and allows a newer utt",
+    finalTexts.some((s: string) => s === "Final canonical reply.")
+      && lateDraws === 0
+      && bo.plate._bubbleState === "streaming" && bo.plate._bubbleUtt === 6,
+    JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, finalTexts, lateDraws }));
 }
 
 S.done();
