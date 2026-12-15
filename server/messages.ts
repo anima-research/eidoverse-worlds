@@ -218,11 +218,25 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "caption": ({ c, ws, now, expel }, msg) => {
     const voiceLeg = c.surface === "voice" && c.auxBound === true;
     if (!c.world || (c.spectator && !voiceLeg)) return;
-    const capText = String(msg.text ?? "").slice(0, LIMITS.CAPTION_LEN);
-    if (!capText) return;
+    const capState = msg.state === "streaming" || msg.state === "done" || msg.state === "cancelled" ? msg.state : null;
+    const rawText = String(msg.text ?? "");
+    const cutEnd = rawText.length > LIMITS.CAPTION_LEN && /[\uD800-\uDBFF]/.test(rawText[LIMITS.CAPTION_LEN - 1]!)
+      ? LIMITS.CAPTION_LEN - 1 : LIMITS.CAPTION_LEN;
+    const capText = rawText.slice(0, cutEnd);
+    if (!capText && capState !== "done" && capState !== "cancelled") return;
+    // Server-side per-speaker caption rate bucket (#33): caps chatty hosts at CAPTION_RATE/s (burst CAPTION_BURST),
+    // while giving terminal done/cancelled seams a one-token dip (>= 0) so an immediate cancel right after a burst lands.
+    const monoNow = performance.now();
+    const b = c.captionBucket ?? (c.captionBucket = { tokens: LIMITS.CAPTION_BURST, at: monoNow });
+    b.tokens = Math.min(LIMITS.CAPTION_BURST, b.tokens + Math.max(0, (monoNow - b.at) / 1000) * LIMITS.CAPTION_RATE);
+    b.at = monoNow;
+    const terminal = capState === "done" || capState === "cancelled";
+    if (b.tokens < (terminal ? 0 : 1)) return;
+    b.tokens -= 1;
     const capUtt = Number(msg.utt);
     c.world.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: capText,
-      utt: Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0 });
+      utt: Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0,
+      ...(capState ? { state: capState } : {}) });
   },
   "attest": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;

@@ -84,4 +84,48 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && bub?.material.depthTest === false,
     JSON.stringify({ plate: d(lab), pill: d(pil), bubble: d(bub) })); }
 
+// ---- Streaming speech bubble (#33: caption with state streaming / cancelled / durable say handoff) ----
+{
+  const { bus } = await import("../../client/lib/base.js") as any;
+  const captions: any[] = [];
+  bus.on("caption", (ev: any) => captions.push(ev));
+  const t3 = t2 + 10_000;
+  withFakeClock(t3, () => {
+    net._dispatch({ type: "caption", id: "bo", text: "Hello wor", utt: 4, state: "streaming" });
+  });
+  check("net caption dispatch forwards utt and state on the bus",
+    captions.length === 1 && captions[0].actor === "bo" && captions[0].utt === 4 && captions[0].state === "streaming",
+    JSON.stringify(captions));
+
+  drawn.length = 0;
+  withFakeClock(t3, () => bo.say("Hello wor", { utt: 4, state: "streaming" }));
+  const streamTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
+  check("streaming bubble draws text with cursor and tracks utt/state",
+    bo.plate._bubbleState === "streaming" && bo.plate._bubbleUtt === 4 && streamTexts.some((s: string) => s.includes("Hello wor ▍")),
+    JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, texts: streamTexts }));
+
+  // Barge-in / cancellation preserves shown text with an interrupted seam and stops lip motion
+  drawn.length = 0;
+  withFakeClock(t3 + 200, () => bo.say("", { utt: 4, state: "cancelled" }));
+  const cancelTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
+  check("cancelled caption preserves shown text with interrupted seam and clears speakUntil",
+    bo.plate._bubbleState === "cancelled" && bo.speakUntil === 0
+      && cancelTexts.some((s: string) => s.includes("Hello wor"))
+      && cancelTexts.some((s: string) => s === "— interrupted"),
+    JSON.stringify({ state: bo.plate._bubbleState, speakUntil: bo.speakUntil, texts: cancelTexts }));
+
+  // Canonical durable say replaces a streaming bubble cleanly and blocks late stale cancelled frames from overwriting it
+  withFakeClock(t3 + 500, () => bo.say("Thinking...", { utt: 5, state: "streaming" }));
+  drawn.length = 0;
+  withFakeClock(t3 + 600, () => bo.say("Final canonical reply."));
+  const finalTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
+  drawn.length = 0;
+  withFakeClock(t3 + 700, () => bo.say("Stale tail", { utt: 5, state: "cancelled" }));
+  check("durable say replaces streaming bubble cleanly and ignores late cancelled for the old utt",
+    bo.plate._bubbleState === null && bo.plate._bubbleUtt === null
+      && finalTexts.some((s: string) => s === "Final canonical reply.")
+      && drawn.length === 0,
+    JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, finalTexts, lateDraws: drawn.length }));
+}
+
 S.done();

@@ -2253,7 +2253,7 @@ export class WorldAgent {
    *  fix}}. */
   request(verb: string, args: Record<string, unknown> = {}): Promise<any> {
     if (!this.joined || this.ws?.readyState !== 1) return Promise.resolve({ ok: false, refused: { code: "not-joined", reason: "not in a world" } });
-    if (verb === "say") { this._typingUntil = 0; this.onSaid?.(); }
+    if (verb === "say") { this._typingUntil = 0; this.onSaid?.(typeof args.text === "string" ? args.text : undefined); }
     if (verb === "move" && this.water && args.height === undefined) args = { ...args, height: this.stature() };
     const id = `v${++this.histId}`;
     return new Promise((resolve) => {
@@ -2354,9 +2354,9 @@ export class WorldAgent {
     return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
   }
 
-  /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots up (the door's TypingRelay) can
-   *  let them end with the bubble. */
-  onSaid: (() => void) | null = null;
+  /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots
+   *  or streaming speech bubble up (TypingRelay / StreamRelay) can end cleanly with the durable say. */
+  onSaid: ((text?: string) => void) | null = null;
 
   private _typingUntil = 0;
   typing() {
@@ -2365,6 +2365,12 @@ export class WorldAgent {
     if (now < this._typingUntil) return;
     this._typingUntil = now + 1000;
     this.ws.send(JSON.stringify({ type: "typing", to: null }));
+  }
+
+  /** Ephemeral speech caption over this body's head (#33): never logged, proximity- and booth-gated by the server. */
+  caption(text: string, utt: number, state?: "streaming" | "done" | "cancelled") {
+    if (!this.joined || this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({ type: "caption", text, utt, ...(state ? { state } : {}) }));
   }
 
   /** Hold a custom pose (yourself). Sparse bone -> [x,y,z,w] quaternion. */

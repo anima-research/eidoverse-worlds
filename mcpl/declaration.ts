@@ -107,6 +107,7 @@ export const CAP = {
   channelsLifecycle: "channels.lifecycle",
   channelsPublish: "channels.publish",
   channelsIncoming: "channels.incoming",
+  channelsStreaming: "channels.streaming",
   channelsTyping: "channels.typing",
 } as const;
 
@@ -231,6 +232,11 @@ export const FEATURE_SETS: Record<string, FeatureSetDecl> = {
       "Relays the host's typing signal (channels/typing) into the world as dots above the body's head while the agent works on a turn, until it speaks. Cosmetic: its loss costs the dots, nothing else.",
     uses: [CAP.channelsTyping],
   },
+  "eidoverse.streaming": {
+    description:
+      "Streams the host's in-flight speech (channels/outgoing/chunk and channels/outgoing/complete) into the world as an ephemeral speech bubble above the body's head while a turn is in flight. Advisory only (§14.5): never writes to the world log; its loss drops live bubbles without affecting channels/publish.",
+    uses: [CAP.channelsStreaming],
+  },
 };
 
 /** Fail at boot, not on the wire: a `uses` value outside §6.2 gets the whole set disabled (§6.4.1 `invalid_uses`). */
@@ -243,7 +249,7 @@ for (const [name, fs] of Object.entries(FEATURE_SETS)) {
 
 /**
  * The manifest this door advertises under `capabilities.experimental.mcpl`. `channels` is spelled out leaf by leaf
- * (§5.1): `true` would claim `acknowledge` and `streaming`, which this door doesn't implement. The `revision`
+ * (§5.1): `true` would claim `acknowledge`, which this door doesn't implement. The `revision`
  * (§17.2) is added by manifest.ts; the surface is static, so it never changes mid-connection.
  */
 export const MCPL_ADVERTISEMENT = {
@@ -254,7 +260,7 @@ export const MCPL_ADVERTISEMENT = {
     lifecycle: true,
     publish: true,
     incoming: true,
-    streaming: false,
+    streaming: true,
     acknowledge: false,
     typing: true,
   },

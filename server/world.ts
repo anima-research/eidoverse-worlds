@@ -63,6 +63,7 @@ export type Client = {
   /** Listener-side narrow-only hearing cap in metres (#67), presence-only, never logged. */
   earmuffsRadius?: number | null;
   speechStateKey?: string;
+  captionBucket?: { tokens: number; at: number };
 };
 
 export class World {

@@ -13,6 +13,8 @@ import { helloOf } from "../../shared/protocol/hello.js";
 import { until, came, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { TYPING_OVERDUE_MS, TYPING_REASSERT_MS } from "../../mcpl/typing-relay.ts";
+import { LIMITS } from "../../server/limits.ts";
+import { WorldAgent } from "../../mcpl/agent.ts";
 
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-typing-"));
 foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
@@ -186,7 +188,110 @@ try {
     params: { inferenceId: "inf1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Hel" } });
   to = await mark();
   check("a chunk of the generation stream does not type in this world", framesIn(from, to) === 0, `typing signals before the next say: ${framesIn(from, to)}`);
+  rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
+    params: { inferenceId: "inf1", conversationId: "c1", channelId: "world:commons", content: [] } });
   await control("after a chunk");
+
+  // ---- #33: ephemeral speech streaming (MCPL §14.3 channels/outgoing/chunk + complete -> caption bubbles) ----
+  {
+    const listener = new WorldAgent({ name: "plain-agent", world: "commons", url: `ws://127.0.0.1:${WPORT}/ws`, token: "" });
+    await listener.connect();
+    const inboxStart = listener.inbox.length;
+    const capStart = all.length;
+
+    // 1. Live growing bubble -> one canonical durable say -> clean complete (zero duplicate says, zero chunks to ordinary agent)
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
+      params: { inferenceId: "inf-live-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Good " } });
+    const firstCap = await until("watcher gets first streaming caption", () =>
+      all.slice(capStart).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Good "), { ms: 3000 });
+    await pause("past 120 ms stream coalescing cadence", 150);
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
+      params: { inferenceId: "inf-live-1", conversationId: "c1", channelId: "world:commons", index: 1, delta: "morning!" } });
+    const secondCap = await until("watcher gets growing streaming caption", () =>
+      all.slice(capStart).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Good morning!"), { ms: 3000 });
+    const sayFrom = all.length;
+    sayInWorld("Good morning!");
+    await until("durable Good morning! lands", () => sayAt("Good morning!", sayFrom) >= 0, { ms: 5000 });
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
+      params: { inferenceId: "inf-live-1", conversationId: "c1", channelId: "world:commons", content: [{ type: "text", text: "Good morning!" }] } });
+    await pause("confirm complete emits no second say or false cancel", 150);
+    const liveSays = saysIn(all).filter((s) => s.actor === "claude" && /Good/.test(s.text));
+    const gotFinalInbox = await until("ordinary WorldAgent receives final durable say", () =>
+      listener.inbox.slice(inboxStart).some((m) => /Good morning!/.test(m.text)), { ms: 4000 });
+    const partialInbox = listener.inbox.slice(inboxStart).some((m) => /Good /.test(m.text) && !/Good morning!/.test(m.text));
+    const falseCancel = all.slice(sayFrom).some((m) => m.type === "caption" && m.id === "claude" && m.state === "cancelled" && m.utt === firstCap?.utt);
+    check("#33 live stream grows one bubble by utt, commits exactly one durable say, and sends no chunks to ordinary agents",
+      !!firstCap && !!secondCap && firstCap.utt === secondCap.utt && liveSays.length === 1 && liveSays[0]!.text === "Good morning!"
+        && gotFinalInbox && !partialInbox && !falseCancel,
+      JSON.stringify({ utt1: firstCap?.utt, utt2: secondCap?.utt, liveSays, gotFinalInbox, partialInbox, falseCancel }));
+
+    // 2. Reconnect/replay history contains only durable says, zero partial captions
+    const histFrom = all.length;
+    watcher.send(JSON.stringify({ type: "history", limit: 20, reqId: "h-stream-33" }));
+    const histMsg = await until("history reply for #33", () => all.slice(histFrom).find((m) => m.type === "history" && m.reqId === "h-stream-33"), { ms: 3000 });
+    const histTexts = (histMsg?.entries ?? []).filter((e: any) => e.verb === "say" || e.kind === "say").map((e: any) => String(e.args?.text ?? e.body?.text ?? ""));
+    check("#33 history replay shows durable say only, never partial captions",
+      histTexts.includes("Good morning!") && !histTexts.includes("Good "), JSON.stringify(histTexts));
+
+    // 3. Barge-in / cancellation: empty complete emits one cancelled seam with shown prefix and writes zero durable say
+    const cancelFrom = all.length;
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
+      params: { inferenceId: "inf-cancel-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Wait, hold on—" } });
+    const cancelStart = await until("watcher sees streaming caption before cancel", () =>
+      all.slice(cancelFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Wait, hold on—"), { ms: 3000 });
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
+      params: { inferenceId: "inf-cancel-1", conversationId: "c1", channelId: "world:commons", content: [] } });
+    const cancelEnd = await until("watcher sees cancelled seam with matching utt", () =>
+      all.slice(cancelFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "cancelled" && m.utt === cancelStart?.utt), { ms: 3000 });
+    await pause("confirm barge-in wrote no durable say", 120);
+    const cancelLogged = saysIn(all).some((s) => /Wait, hold on/.test(s.text));
+    check("#33 barge-in emits cancelled seam preserving shown prefix with zero durable say",
+      !!cancelStart && !!cancelEnd && cancelEnd.text === "Wait, hold on—" && !cancelLogged,
+      JSON.stringify({ start: cancelStart, end: cancelEnd, cancelLogged }));
+
+    // 4. Mid-stream proximity gate: listener moves out of range mid-stream and receives no subsequent chunks
+    const proxFrom = all.length;
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
+      params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Near part " } });
+    const proxFirst = await until("watcher gets chunk while in range", () =>
+      all.slice(proxFrom).find((m) => m.type === "caption" && m.id === "claude" && m.text === "Near part "), { ms: 3000 });
+    watcher.send(JSON.stringify({ type: "pose", pose: { p: [40, 0, 0], yaw: 0 } }));
+    await pause("let watcher pose land out of 20 m speech radius", 150);
+    const farFrom = all.length;
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
+      params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", index: 1, delta: "far secret" } });
+    await pause("confirm out-of-range listener misses post-move chunk", 180);
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
+      params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", content: [] } });
+    await pause("confirm out-of-range listener misses post-move cancel", 120);
+    const farLeaked = all.slice(farFrom).some((m) => m.type === "caption" && m.id === "claude" && /far secret/.test(String(m.text ?? "")));
+    watcher.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0 } }));
+    await pause("restore watcher to origin", 80);
+    check("#33 moving listener out of range mid-stream blocks subsequent chunks",
+      !!proxFirst && !farLeaked, JSON.stringify({ proxFirst: proxFirst?.text, farLeaked }));
+
+    // 5. Server-side per-speaker caption rate cap: 20 rapid streaming frames capped to burst while terminal cancelled seam still lands
+    const flooder = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);
+    await new Promise<void>((res, rej) => {
+      const t = setTimeout(() => rej(new Error("flooder join timeout")), 6000);
+      flooder.onmessage = (ev) => { if (JSON.parse(String(ev.data)).type === "snapshot") { clearTimeout(t); res(); } };
+      flooder.onopen = () => flooder.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "flooder", avatar: "a.vrm", replica: true }));
+    });
+    const floodFrom = all.length;
+    for (let i = 0; i < 20; i++) {
+      flooder.send(JSON.stringify({ type: "caption", text: `flood-${i}`, utt: 99, state: "streaming" }));
+    }
+    flooder.send(JSON.stringify({ type: "caption", text: "flood-end", utt: 99, state: "cancelled" }));
+    const floodEnd = await until("terminal cancelled seam lands after burst", () =>
+      all.slice(floodFrom).find((m) => m.type === "caption" && m.id === "flooder" && m.state === "cancelled" && m.text === "flood-end"), { ms: 3000 });
+    await pause("collect all forwarded flood frames", 120);
+    const floodStreaming = all.slice(floodFrom).filter((m) => m.type === "caption" && m.id === "flooder" && m.state === "streaming").length;
+    flooder.close();
+    listener.close();
+    check("#33 server caps rapid per-speaker captions at burst while delivering terminal cancelled seam",
+      floodStreaming <= LIMITS.CAPTION_BURST && floodStreaming >= 1 && !!floodEnd,
+      JSON.stringify({ floodStreaming, burst: LIMITS.CAPTION_BURST, gotCancel: !!floodEnd }));
+  }
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up
   // past the overdue window, not wait unread

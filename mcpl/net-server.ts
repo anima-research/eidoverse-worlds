@@ -25,6 +25,7 @@ import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
+import { StreamRelay } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { verifyToken, aid1Slug, type Aid1Payload } from "../server/aid1.ts";
 import { HN_ISSUER_KEY, HN_ISS, HN_AUD } from "../server/aid1-issuer.ts";
@@ -102,6 +103,7 @@ class Session {
   private waitRedial = redialer({ first: WAIT_FLOOR_MS, ceiling: WAIT_CAP_MS, full: WAIT_FLOOR_MS });
   private seenTimer: ReturnType<typeof setInterval> | undefined;
   private typing = new TypingRelay();
+  private stream = new StreamRelay();
   private mcplClient = false;
   private hostMcplVersion: string | null = null;
   /** The effective grant (§5.4), the only authorization input; null = no policy yet (granted()). Never
@@ -143,16 +145,29 @@ class Session {
     this.conn.on("error", (e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] connection error: ${(e as Error).message?.slice(0, 160)}`));
     this.agent = this.createAgent(auth.world ?? "commons");
     this.channelId = `world:${this.agent.world}`;
-    this.agent.onSaid = () => this.typing.stop();
+    this.agent.onSaid = (text) => { this.typing.stop(); if (text) this.stream.notePublished(text); };
     this.conn.on("notification", (n) => {
-      if (n.method !== method.CHANNELS_TYPING) return;
-      try {
-        this.onTyping(n.params);
-      } catch (e) {
-        console.error(`[${ts()}] [mcpl:${this.auth.id}] typing signal failed: ${(e as Error).message?.slice(0, 160)}`);
+      if (n.method === method.CHANNELS_TYPING) {
+        try {
+          this.onTyping(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] typing signal failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
+      } else if (n.method === method.CHANNELS_OUTGOING_CHUNK) {
+        try {
+          this.onOutgoingChunk(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] stream chunk failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
+      } else if (n.method === method.CHANNELS_OUTGOING_COMPLETE) {
+        try {
+          this.onOutgoingComplete(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] stream complete failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
       }
     });
-    this.conn.on("close", () => this.typing.stop());
+    this.conn.on("close", () => { this.typing.stop(); this.stream.stop("cancel"); });
   }
 
   private createAgent(world: string): WorldAgent {
@@ -227,6 +242,7 @@ class Session {
     clearInterval(this.seenTimer);
     this.seenTimer = undefined;
     this.typing.stop();
+    this.stream.stop("cancel");
     this.agent.close();
     this.conn.close();
     if (this.mediaServer) {
@@ -331,6 +347,7 @@ class Session {
     old.onMedia = null;
     old.onFatalClose = null;
     this.typing.stop();
+    this.stream.stop("cancel");
     old.close();
     this.agent = next;
     this.channelId = `world:${w}`;
@@ -388,6 +405,7 @@ class Session {
       if (both.length) return { error: `capability in both effectiveCapabilities and deniedCapabilities: ${both.join(", ")}` };
       this.grant = new Set(eff);
       if (!this.capAllowed(CAP.channelsTyping)) this.typing.stop();
+      if (!this.capAllowed(CAP.channelsStreaming)) this.stream.stop("cancel");
     }
     // `enabled`/`disabled` name FEATURE SETS, which carry no authority (§6.4): recorded for the log and the receipt,
     // never consulted to decide whether something is allowed
@@ -435,7 +453,7 @@ class Session {
   }
 
   private wireAgentCallbacks(agent: WorldAgent) {
-    agent.onSaid = () => this.typing.stop();
+    agent.onSaid = (text) => { this.typing.stop(); if (text) this.stream.notePublished(text); };
     // world events → channel traffic (the push path). Tags (§16) say what each thing IS (event-wire.ts); the door
     // decision is made from world state (`channelOpen`, `ev.mention`), never a tag: tags describe, never authorize.
     agent.onEvent = (ev) => {
@@ -506,6 +524,7 @@ class Session {
       if (agent.lastSeq >= 0) lastSeenSeq[seqKey(this.auth.id, agent.world)] = agent.lastSeq;
       persistState();
       this.typing.stop();
+      this.stream.stop("cancel");
       agent.onEvent = null;
       agent.onPing = null;
       agent.onSaid = null;
@@ -922,6 +941,22 @@ class Session {
     // `op` is agent-framework's field (the spec has only channelId): missing reads as `start`; unknown is ignored
     if (p?.op === "stop") this.typing.stop();
     else if (p?.op === undefined || p.op === "start") this.typing.start(this.agent);
+  }
+
+  private onOutgoingChunk(params: unknown): void {
+    if (this.conn.isClosed || !this.attached) return;
+    if (!this.capAllowed(CAP.channelsStreaming)) return;
+    const p = params as { channelId?: unknown; inferenceId?: unknown; index?: unknown; delta?: unknown } | undefined;
+    if (p?.channelId !== this.channelId) return;
+    this.stream.chunk(p, this.agent, () => this.typing.stop());
+  }
+
+  private onOutgoingComplete(params: unknown): void {
+    if (this.conn.isClosed || !this.attached) return;
+    if (!this.capAllowed(CAP.channelsStreaming)) return;
+    const p = params as { channelId?: unknown; inferenceId?: unknown; content?: unknown } | undefined;
+    if (p?.channelId !== this.channelId) return;
+    this.stream.complete(p);
   }
 
   private handlePublish(params: ChannelsPublishParams): ChannelsPublishResult & { error?: string } {
