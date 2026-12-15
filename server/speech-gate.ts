@@ -25,10 +25,10 @@ const pos3 = (p: unknown): [number, number, number] | null =>
 
 /** ONE full resolved volume signature used by geoKey, volSigList, and zoneHold.sig so fields can never drift (MUST #1).
  *  Serializes EVERY resolved field `audioVolumesOf()` puts on `v` (skipping only `toLocal`), rounding float vectors to
- *  1 mm / 1e-4 so matrix-multiply float noise never triggers spurious edits. */
+ *  1 µm / 1e-8 so matrix-multiply float noise never triggers spurious edits while keeping 1 km room rotations exact. */
 const volSigOne = (v: any) => JSON.stringify(v, (k, val) => {
-  if ((k === "center" || k === "size") && Array.isArray(val)) return val.map((n) => Math.round(n * 1000));
-  if (k === "q" && Array.isArray(val)) return val.map((n) => Math.round(n * 10000));
+  if ((k === "center" || k === "size") && Array.isArray(val)) return val.map((n) => Math.round(n * 1e6));
+  if (k === "q" && Array.isArray(val)) return val.map((n) => Math.round(n * 1e8));
   return val;
 });
 const volSigList = (vols: any[]) => JSON.stringify(vols.map(volSigOne));
