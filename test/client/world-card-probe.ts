@@ -53,8 +53,9 @@ try {
   // Read-only follows rights (build.js mayEdit), not the way the panels were opened.
   const made = await evalJson(`import('/lib/net.js').then((m) => m.sendRequest('create', { id: '$crate', components: { transform: { pos: [2, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [1, 1, 1] }, sound: { src: 'store/audio/0123456789abcdef.mp3', playing: false }, label: 'crate' } }))`);
   const crate = made?.ids?.$crate;
+  const shelf = (await evalJson(`import('/lib/net.js').then((m) => m.sendRequest('create', { id: '$shelf', components: { transform: { pos: [-2, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [1, 1, 1] }, label: 'shelf' } }))`))?.ids?.$shelf;   // RO5's other thing
   const basic = await evalJson(`import('/lib/net.js').then((m) => m.sendRequest('set', { id: '@world', component: 'default-role', value: { role: 'basic' } }))`);
-  check('(setup) RO the owner makes a crate, and newcomers basic', made?.ok === true && !!crate && basic?.ok === true, JSON.stringify({ made, basic }));
+  check('(setup) RO the owner makes a crate, and newcomers basic', made?.ok === true && !!crate && !!shelf && basic?.ok === true, JSON.stringify({ made, basic }));
   await evalJson(`localStorage.clear(), true`);   // the owner's open panels are remembered per browser; the guest starts clean
   const guestBooted = await boot(`${BASE}/?name=guest&world=wcard`, { splashBypass: false, ms: 60_000 });
   check('(setup) RO a guest, with the basic role, boots', guestBooted
@@ -96,6 +97,17 @@ try {
     n.net.myRights = was; base.bus.emit('your-rights', was); return { entered, building: b.isBuilding() }; })`);
   check('RO4 rights that end while building close builder mode, and the Hierarchy and the Inspector stay open read-only',
     demoted.entered && !demoted.building && await becomes(`${SHOWN} === 'hierarchy,inspector'`) && await becomes(`${LIVE}.length === 0`), JSON.stringify({ demoted, shown: await evalJson(SHOWN), live: await evalJson(LIVE) }));
+  // RO5 a parent pick armed while the page held build rights must not complete once they end. Mutation: drop both the
+  // 'your-rights' clear and the readOnly() return in panels.js's selection handler (either one alone holds).
+  const picked = await evalJson(`Promise.all([import('/lib/net.js'), ${E}, import('/lib/base.js')]).then(async ([n, m, base]) => { const was = n.net.myRights; window.__writes.splice(0);
+    n.net.myRights = { ...was, permissions: ['build'] }; m.editPanelsDebug().hierDo('sel', '${crate}'); m.editPanelsDebug().hierDo('attach', '${crate}'); const armed = m.editPanelsDebug().arming;
+    n.net.myRights = was; base.bus.emit('your-rights', was); m.editPanelsDebug().hierDo('sel', '${shelf}');
+    await n.sendRequest('inspect', { id: '${crate}' }); return { armed, writes: window.__writes.splice(0) }; })`);
+  check('RO5 a parent pick armed before build rights ended does nothing when a row is picked after', picked.armed === crate && picked.writes.length === 0, JSON.stringify(picked));
+  // RO6 VR paints the same read-only fields: the Hierarchy and the Inspector open on the read-only note. Mutation: register
+  // the XR panels with raw p.fields.
+  const xrf = await evalJson(`import('/lib/xr/xrpanels.js').then((x) => { const f = x.xrPanelsDebug().fields; return { h: f.hierarchy?.[0], i: f.inspector?.[0] }; })`);
+  check('RO6 in VR, the Hierarchy and the Inspector are read-only too', xrf.h === 'viewonly' && xrf.i === 'viewonly', JSON.stringify(xrf));
   gpuNote = await pageErrors(check, 'no page errors (the guest)');
 } finally {
   console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);

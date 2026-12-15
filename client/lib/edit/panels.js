@@ -1117,7 +1117,7 @@ function scrubFeelButtons(root) {
 
 export function initEditPanels() {
   for (const p of PANELS) {
-    registerXRPanel({ ...p, ...(p.vr ?? {}) });
+    registerXRPanel({ ...p, fields: () => fieldsOf(p), ...(p.vr ?? {}) });   // VR paints the same read-only fields as the desktop
     const sf = makeSchemaFrame(p.id, { title: p.title, ...p.frame, hidden: true, className: 'edit' });
     if (p.id === 'inspector') scrubFeelButtons(sf.frame.el);
     frames.set(p.id, sf);
@@ -1135,6 +1135,7 @@ export function initEditPanels() {
   bus.on('edit-extend', (id) => extendSelection(id));
   bus.on('edit-select-add', (ids) => { const list = (ids ?? []).filter((id) => entities.get(id)); if (list.length) Sel.extend(list); });
   bus.on('selection', ({ ids, kind }) => {
+    if (readOnly()) return;   // a pick armed before rights ended must not complete
     const id = kind === 'things' ? ids[0] ?? null : null;
     if (armingRef && id && id !== armingRef.id && !String(id).startsWith(OCC_ROW)) {
       const back = armingRef.id;
@@ -1146,6 +1147,7 @@ export function initEditPanels() {
     sceneSelect(child);
   });
   bus.on('disabled-changed', () => repaintAll());
+  bus.on('your-rights', () => { if (readOnly()) { arming = null; armingRef = null; } });
   bus.on('build-mode', (on) => { if (!on) { arming = null; armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
   setEditHooks({ casting: lightCasting });
   setRemoveHook(() => removeMany(removable()));
