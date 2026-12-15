@@ -14,7 +14,7 @@
 //   STREAM_URL     rtsp://127.0.0.1:8554/screen   (deploy/projector; or FILE=path.wav, 16 kHz mono PCM16, to rehearse,
 //                  or FILE=path.jsonl to replay a saved TRANSCRIPT's lines with no audio and no STT)
 //   WORLD_URL      ws(s)://host/ws               (default ws://127.0.0.1:8940/ws)
-//   WORLD_TOKEN    the door's join key, if it has one
+//   WORLD_TOKEN    the door's join key, if it has one (JOIN_TOKEN accepted too, #41)
 //   AGENT_TOKEN    the bot's own token (mcpl/tokens.json): its reserved name, its identity
 //   WORLD_NAME     world                           (default commons)
 //   ACTOR          the bot's actor id              (default captioner)
@@ -64,7 +64,7 @@ const refused = () => {
   process.exit(78);   // 78: EX_CONFIG
 };
 const world = DRY_RUN ? null : new WorldClient({
-  url: env('WORLD_URL', 'ws://127.0.0.1:8940/ws'), token: env('WORLD_TOKEN'), agentToken: env('AGENT_TOKEN') || undefined, world: env('WORLD_NAME', 'commons'),
+  url: env('WORLD_URL', 'ws://127.0.0.1:8940/ws'), token: process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? '', agentToken: env('AGENT_TOKEN') || undefined, world: env('WORLD_NAME', 'commons'),
   actor: env('ACTOR', 'captioner'), screenId: SCREEN_ID, title: env('TITLE') || undefined,
   spool: spool || undefined, spoolBestEffort: env('SPOOL_BEST_EFFORT') === '1',
   maxPending, log, onRefused: refused,

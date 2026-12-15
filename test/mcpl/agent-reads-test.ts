@@ -418,6 +418,26 @@ try {
     check(`a clip roster answered ${status} is asked again by the next clip, which reads the world's path for it (#392 r2 2)`,
       seen.filter((x) => x.url.endsWith("/animations")).length === 2 && seen.some((x) => x.url.endsWith("/library/custom/lie.vrma")), JSON.stringify(seen.map((x) => x.url)));
   }
+  // #41: WorldAgent reads shared JOIN_TOKEN when WORLD_TOKEN is unset; an explicit WORLD_TOKEN (even "") wins
+  { const prevW = process.env.WORLD_TOKEN, prevJ = process.env.JOIN_TOKEN;
+    try {
+      delete process.env.WORLD_TOKEN; process.env.JOIN_TOKEN = "shared-door";
+      const agTok: any = new WorldAgent({ url: "ws://127.0.0.1:1/ws", name: "tok-test", agentToken: "" });
+      const hFallback = agTok.readHeaders.authorization, jFallback = agTok.joinMsg().token;
+      process.env.WORLD_TOKEN = "override-door";
+      const hOverride = agTok.readHeaders.authorization, jOverride = agTok.joinMsg().token;
+      process.env.WORLD_TOKEN = "";
+      const hEmpty = agTok.readHeaders.authorization, jEmpty = agTok.joinMsg().token;
+      agTok.close();
+      check("WorldAgent falls back to JOIN_TOKEN when WORLD_TOKEN is unset, while explicit WORLD_TOKEN (even '') wins (#41)",
+        hFallback === "Bearer shared-door" && jFallback === "shared-door"
+        && hOverride === "Bearer override-door" && jOverride === "override-door"
+        && hEmpty === undefined && jEmpty === "",
+        JSON.stringify({ hFallback, jFallback, hOverride, jOverride, hEmpty, jEmpty }));
+    } finally {
+      if (prevW === undefined) delete process.env.WORLD_TOKEN; else process.env.WORLD_TOKEN = prevW;
+      if (prevJ === undefined) delete process.env.JOIN_TOKEN; else process.env.JOIN_TOKEN = prevJ;
+    } }
 } finally {
   globalThis.fetch = realFetch;
 }

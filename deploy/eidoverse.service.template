@@ -16,7 +16,8 @@ Restart=always
 RestartSec=5
 Environment=PORT=8940
 # EIDOVERSE_DIR defaults to ../eidoverse-video beside the checkout (server/config.ts).
-# JOIN_TOKEN, HN_NATIVE_ORIGIN and the like (README.md): one per line, never in git
+# Shared door key (JOIN_TOKEN=…, never in git) + unit-specific settings (HN_NATIVE_ORIGIN, etc.)
+EnvironmentFile=-/etc/eidoverse/door.env
 EnvironmentFile=/etc/eidoverse/eidoverse.env
 StateDirectory=eidoverse
 StateDirectoryMode=0700

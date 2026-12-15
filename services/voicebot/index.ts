@@ -14,7 +14,7 @@
 //
 // Env:
 //   WORLD_URL      ws(s)://host/ws          (default ws://127.0.0.1:8940/ws)
-//   WORLD_TOKEN    door key                  (if the sequencer has one)
+//   WORLD_TOKEN    door key                  (if the sequencer has one; JOIN_TOKEN accepted too, #41)
 //   WORLD_NAME     world to watch            (default commons)
 //   SPEAKERS       comma list of display names (the stream's `names`, not identity ids) to voice, or "*" for everyone who says
 //   VOICES_FILE    display name→voiceId map  (default voices.json beside this file)
@@ -34,7 +34,7 @@ import { fileURLToPath } from "node:url";
 import { helloOf, refusalWords } from "../../shared/protocol/hello.js";
 
 const WORLD_URL = process.env.WORLD_URL ?? "ws://127.0.0.1:8940/ws";
-const WORLD_TOKEN = process.env.WORLD_TOKEN ?? "";
+const WORLD_TOKEN = process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "";
 const WORLD_NAME = process.env.WORLD_NAME ?? "commons";
 const SPEAKERS = (process.env.SPEAKERS ?? "*").split(",").map((s) => s.trim()).filter(Boolean);
 const VOICES_FILE = process.env.VOICES_FILE ?? fileURLToPath(new URL("./voices.json", import.meta.url));

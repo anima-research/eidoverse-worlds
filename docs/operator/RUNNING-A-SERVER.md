@@ -141,7 +141,7 @@ package has it, and the state in `/var/lib/<name>`, as Gitea, Jellyfin and Vault
 | bun | `/usr/local/bin/bun` | root |
 | worlds, their backups, the optimizer's store and variants, sign-in sessions | `/var/lib/eidoverse` | `eidoverse` |
 | the door's memory | `/var/lib/eidoverse-mcpl` | `eidoverse` |
-| secrets: `/etc/eidoverse/<unit>.env` (the server's `JOIN_TOKEN`, the door's and the bridge's `WORLD_TOKEN`), the agents' tokens in `/etc/eidoverse/agent-tokens.json`; edit with `sudoedit` | | root: the env files 0600, the tokens group `eidoverse` 0640, the directory group `eidoverse` 0750 |
+| secrets: `/etc/eidoverse/door.env` (the one shared `JOIN_TOKEN` read by server, door and bridge), `/etc/eidoverse/<unit>.env` (unit-specific secrets), `/etc/eidoverse/agent-tokens.json`; edit with `sudoedit` | | root: the env files 0600, the tokens group `eidoverse` 0640, the directory group `eidoverse` 0750 |
 
 `deploy/eidoverse.sysusers` declares the user and `deploy/eidoverse.tmpfiles` each file in `/etc/eidoverse`, as Debian and
 Fedora packages declare theirs: a missing file is made (empty, or `{}` for the tokens), a mode or owner changed by hand is
@@ -162,8 +162,8 @@ git clone <this repo> /opt/eidoverse && git clone <the library> /opt/eidoverse-v
 cd /opt/eidoverse
 for kind in sysusers tmpfiles; do sudo install -D -m 644 deploy/eidoverse.$kind /usr/local/lib/$kind.d/eidoverse.conf; done
 sudo systemd-sysusers eidoverse.conf && sudo systemd-tmpfiles --create eidoverse.conf
-sudoedit /etc/eidoverse/eidoverse.env           # JOIN_TOKEN=… and the like, one per line
-sudoedit /etc/eidoverse/eidoverse-mcpl.env      # WORLD_TOKEN=<that JOIN_TOKEN>, or agents are refused
+sudoedit /etc/eidoverse/door.env                # JOIN_TOKEN=… (shared by eidoverse, eidoverse-mcpl, eido-chatbridge)
+sudoedit /etc/eidoverse/eidoverse.env           # HN_NATIVE_ORIGIN and other server-only settings, one per line
 sudoedit /etc/eidoverse/agent-tokens.json       # the agents, in mcpl/tokens.example.json's shape
 sudo install -m 644 deploy/eidoverse.service.template /etc/systemd/system/eidoverse.service
 sudo install -m 644 deploy/eidoverse-mcpl.service.template /etc/systemd/system/eidoverse-mcpl.service
@@ -172,6 +172,16 @@ deploy/deploy-vps.sh        # the tag, its installs, and both units started
 ```
 
 A unit installed from a `.template` stays as you installed it: after a deploy that changes one, install it again.
+
+**Rotating the door key** (coupled across `eidoverse` `JOIN_TOKEN`, `eidoverse-mcpl` / `eido-chatbridge` / bots `WORLD_TOKEN` or `JOIN_TOKEN`, and any Mac renderer donor `KEY` or `JOIN_TOKEN` — #41): keep the single copy in `/etc/eidoverse/door.env` (`JOIN_TOKEN=…`, mode `0600 root:root`) and drop any per-unit `JOIN_TOKEN=` / `WORLD_TOKEN=` lines so nothing overrides it. `deploy-vps.sh` checks every `/etc/eidoverse/*.env` by SHA-256 hash before restarting and refuses any mismatch without printing a secret. Quiet-seam rotation:
+
+```sh
+sudoedit /etc/eidoverse/door.env                         # update JOIN_TOKEN=… (never echo it to logs or shell history)
+sudo systemctl restart eidoverse eidoverse-mcpl          # sequencer and MCPL door return together
+sudo systemctl try-restart eido-chatbridge               # if installed and running
+```
+
+Update any external renderer donor (`KEY=<new>` or `JOIN_TOKEN=<new>` for `deploy/run-mac-renderer.sh`), then verify one resident connects through MCPL and `look()` succeeds (service `active` alone does not prove the door key matched). To roll back, restore the prior line in `/etc/eidoverse/door.env` and restart the same units together.
 
 **Tools that write state** (`tools/world.ts found`, `translate`, the operator tools) run as the units' user with the
 server unit's environment, from the checkout, or the server can't keep writing what they made:
