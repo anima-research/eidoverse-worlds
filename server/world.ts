@@ -5,7 +5,7 @@ import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
 import type { HnSession } from "./auth.ts";
-import { gateReach } from "./reachgate.ts";
+import { gateReach, reachHitsOf } from "./reachgate.ts";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { accessTrace, lookup } from "./worldindex.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
@@ -81,7 +81,65 @@ export class World {
 
   modStateKey?: string;
   sfuMutedIds?: Set<string>;
+  /** Target-side reach barriers (#183): keyed by `reacherActor\0targetActor\0limb`. Holds until the reacher's same leg
+   *  sends a pose without that limb aimed at the target, or disconnects/reconnects on a new leg generation. */
+  private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number }>();
+  private static barrierKey(reacher: string, target: string, limb: string) { return `${reacher}\0${target}\0${limb}`; }
+  private static legOf(c: Client) { return c.legGen ?? c.gen ?? 0; }
+  private gcBarriers(): void {
+    if (!this.reachBarriers.size) return;
+    const live = new Set<string>();
+    for (const c of this.clients) if (c.actorId) live.add(`${c.actorId}\0${World.legOf(c)}`);
+    for (const [k, b] of this.reachBarriers) if (!live.has(`${b.reacherActor}\0${b.legGen}`)) this.reachBarriers.delete(k);
+  }
+  reachBlockedByBarrier(c: Client, targetActor: string, limb: string): boolean {
+    if (!c.actorId) return false;
+    const key = World.barrierKey(c.actorId, targetActor, limb);
+    const b = this.reachBarriers.get(key);
+    if (!b) return false;
+    if (b.legGen !== World.legOf(c)) { this.reachBarriers.delete(key); return false; }
+    return true;
+  }
+  pruneReachBarriers(c: Client, rawAimed: Map<string, Set<string>>): void {
+    if (!c.actorId || !this.reachBarriers.size) return;
+    const leg = World.legOf(c);
+    for (const [k, b] of this.reachBarriers) {
+      if (b.reacherActor !== c.actorId) continue;
+      if (b.legGen !== leg) { this.reachBarriers.delete(k); continue; }
+      if (!rawAimed.get(b.limb)?.has(b.targetActor)) this.reachBarriers.delete(k);
+    }
+  }
+  /** Target-authored immediate clear of active incoming reaches (#183). Never mutates standing consent. */
+  clearIncomingReaches(targetActor: string, fromRaw: string | null, limbFilter: string | null) {
+    this.gcBarriers();
+    const cleared: { from: string; name: string; target: string; limb: string; point: string | null; state: "released" }[] = [];
+    const now = Date.now();
+    for (const c of this.clients) {
+      if (c.spectator || (c.surface ?? "world") !== "world" || !c.actorId || c.actorId === targetActor) continue;
+      if (fromRaw !== null && c.actorId !== fromRaw && c.id !== fromRaw) continue;
+      const hits = reachHitsOf(c, c.lastPose);
+      let clearedAnyForClient = false;
+      let keptTargetForClient = false;
+      for (const [limb, list] of hits) {
+        for (const h of list) {
+          if (h.tc.actorId !== targetActor) continue;
+          if (limbFilter !== null && limb !== limbFilter) { keptTargetForClient = true; continue; }
+          this.reachBarriers.set(World.barrierKey(c.actorId, targetActor, limb), {
+            reacherActor: c.actorId, targetActor, limb, legGen: World.legOf(c), at: now,
+          });
+          cleared.push({ from: c.actorId, name: c.id, target: targetActor, limb, point: h.point ?? null, state: "released" });
+          clearedAnyForClient = true;
+        }
+      }
+      if (clearedAnyForClient && !keptTargetForClient) {
+        const rec = this.log.live?.presence?.reaches?.[c.actorId];
+        if (rec?.to === targetActor) delete this.log.live.presence.reaches[c.actorId];
+      }
+    }
+    return cleared;
+  }
   regateReaches(): void {
+    this.gcBarriers();
     for (const c of this.clients) {
       if (!c.lastPose?.reach) continue;
       const p = structuredClone(c.lastPose) as Record<string, unknown>; gateReach(c, p, { quiet: true });
@@ -114,6 +172,7 @@ export class World {
         for (const c of this.clients) if (c.actorId === actor && !c.spectator && (c.surface ?? "world") === "world") { try { c.ws.send(d); n++; } catch { } }
         return n > 0; },
       sayFloor: (actor: string) => this.sayFloor(actor),
+      clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },
     };

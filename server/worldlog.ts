@@ -43,6 +43,8 @@ export type LogHost = {
   /** speech is arrival-only: the seq at or below which this identity may not read a say back (null = an admin:
    *  no floor). The World answers from its connections (world.ts sayFloor); the authority's history reads it. */
   sayFloor?(actor: string): number | null;
+  /** target-authored clear of active incoming reaches (#183): installs per-leg relay barriers and returns cleared receipts */
+  clearIncomingReaches?(target: string, from: string | null, limb: string | null): { from: string; name: string; target: string; limb: string; point: string | null; state: "released" }[];
   /** after a request: every standing pose that carries a reach is held to the tables as they are now, so a hand a consent
    *  no longer allows leaves at once */
   regateReaches?(): void;
@@ -88,6 +90,7 @@ export class WorldLog {
     this.posesPath = path.join(this.dir, "poses.json");
     this.live = openLive(this.dir, name, { catalogue: ENGINE_CATALOGUE, rate: RATE_POLICY, workClockMs: WORK_BUDGET.ms * METER_SCALE, present: () => this.host?.present?.() ?? [],
       sayFloor: (a: string) => (this.host?.sayFloor ? this.host.sayFloor(a) : Infinity),
+      clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.host?.clearIncomingReaches?.(target, from, limb) ?? null,
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });
     for (const a of this.live.actors()) this.actors.add(a);

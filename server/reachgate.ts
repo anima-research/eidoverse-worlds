@@ -55,6 +55,8 @@ export function rangeRefusal(c: Client, from: unknown, tc: Client, held = false)
 }
 const legNamed = (c: Client, name: string) => [...(c.world?.clients ?? [])].find((o) => o.id === name && bodyLeg(o)) ?? null;
 
+export type ReachHit = Hit;
+
 function touched(c: Client, pose: any, t: any): Hit[] | null {
   if (t.who !== undefined) {
     if (t.who === c.id) return [];
@@ -74,25 +76,49 @@ function touched(c: Client, pose: any, t: any): Hit[] | null {
   return at ? [...own, ...bodiesAt(c, at).filter((h) => h.tc !== tc && !sameBody(tc, h.tc))] : own;
 }
 
-/** Takes out of `pose.reach` (in place) every limb aimed at a body out of range or that hasn't consented to it. Then tells the authority
- *  which bodies a relayed limb rests on: a touch on record ends on the first packet without its hand (an absent reach is
- *  "nobody is reaching", reachwire.js).
+/** Which bodies each valid limb in `pose.reach` currently aims at, using the same target resolution as `gateReach`. */
+export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | undefined): Map<string, Hit[]> {
+  const out = new Map<string, Hit[]>();
+  const bag = pose?.reach as Record<string, any> | null | undefined;
+  if (!bag || typeof bag !== "object" || Array.isArray(bag)) return out;
+  for (const limb of Object.keys(bag)) {
+    if (!REACH_LIMBS.includes(limb)) continue;
+    const t = normalizeReachTarget(bag[limb]?.t);
+    const hits = t ? touched(c, pose, t) : null;
+    if (hits?.length) out.set(limb, hits);
+  }
+  return out;
+}
+
+/** Takes out of `pose.reach` (in place) every limb aimed at a body out of range, cleared by a target-side barrier, or
+ *  that hasn't consented to it. Then tells the authority which bodies a relayed limb rests on: a touch on record ends
+ *  on the first packet without its hand (an absent reach is "nobody is reaching", reachwire.js).
  *
  *  `quiet`: the server re-holding a standing pose to the tables (after a request), not a packet the reacher sent: a limb that
- *  no longer may rest is taken out without a refusal said or an attempt recorded, and no touch record is let go here. */
+ *  no longer may rest is taken out without a refusal said or an attempt recorded, no touch record is let go, and no
+ *  target-side barrier is lifted here. */
 export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = false } = {}): void {
-  const log = c.world?.log, aimed = new Set<string>();
-  const letGo = () => { if (log && c.actorId && !quiet) log.reachLetGo(c.actorId, aimed); };
+  const world = c.world, log = world?.log, aimed = new Set<string>(), rawAimed = new Map<string, Set<string>>();
+  const finish = () => {
+    if (!quiet) world?.pruneReachBarriers?.(c, rawAimed);
+    if (log && c.actorId && !quiet) log.reachLetGo(c.actorId, aimed);
+  };
   const bag = pose.reach as Record<string, any> | null | undefined;
-  if (bag == null) return letGo();
-  if (typeof bag !== "object" || Array.isArray(bag)) { delete pose.reach; return letGo(); }
+  if (bag == null) return finish();
+  if (typeof bag !== "object" || Array.isArray(bag)) { delete pose.reach; return finish(); }
   for (const limb of Object.keys(bag)) {
     if (!REACH_LIMBS.includes(limb)) { delete bag[limb]; continue; }
     const t = normalizeReachTarget(bag[limb]?.t);
     const hits = t ? touched(c, pose, t) : null;
     if (!hits) { delete bag[limb]; continue; }
+    for (const h of hits) {
+      if (!h.tc.actorId) continue;
+      let s = rawAimed.get(limb); if (!s) { s = new Set(); rawAimed.set(limb, s); }
+      s.add(h.tc.actorId);
+    }
     let admitted = true;
     for (const h of hits) {
+      if (h.tc.actorId && world?.reachBlockedByBarrier?.(c, h.tc.actorId, limb)) { delete bag[limb]; admitted = false; break; }
       if (rangeRefusal(c, pose.p, h.tc)) { delete bag[limb]; admitted = false; break; }
       const v = log && c.actorId && h.tc.actorId ? log.reachAdmits(c.actorId, h.tc.actorId, h.cls, { point: h.point, limb, quiet }) : { ok: false };
       if (!v.ok) { delete bag[limb]; admitted = false; break; }
@@ -100,5 +126,5 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     if (admitted) for (const h of hits) if (h.tc.actorId) aimed.add(h.tc.actorId);
   }
   if (!Object.keys(bag).length) delete pose.reach;
-  letGo();
+  finish();
 }
