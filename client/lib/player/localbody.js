@@ -19,8 +19,8 @@ import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, bagOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
 import { outOfMyView } from '../edit/myview.js';
 import { sendAnim } from '../net.js';
-import { readActions, cancelPrompt, jumpPrompt } from './input.js';
-import { moving, neutralLatch, keyLabel, moveLabel, PAD_LABELS } from '../../../shared/input.js';
+import { readActions, cancelPrompt, jumpPrompt, deviceLabel } from './input.js';
+import { moving, neutralLatch, keyLabel, PAD_LABELS } from '../../../shared/input.js';
 import { makeRagdoll } from '../ragdoll/bodysim.js';
 import { jointPositions } from '../ragdoll/ragdoll.js';
 import { initBodyDrag, beingDragged, revokeDragged } from '../ragdoll/bodydrag.js';
@@ -309,7 +309,7 @@ export function updateSeatHint(dt) {
     const scriptHint = key === PAD_LABELS.cancel
       ? html`this seat lets you go when the world does · <kbd>${key}</kbd> twice to get up anyway`
       : html`this seat lets you go when the world does · hold <kbd>${key}</kbd> to get up anyway`;
-    hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>${key}</kbd> get up · <kbd>${moveLabel().keys}</kbd> drive` : html`<kbd>${key}</kbd> get up · <kbd>${moveLabel().keys}</kbd> hop off`)
+    hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> drive` : html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> hop off`)
       : b.leaveBy === 'script' ? scriptHint : b.leaveBy === 'jump' ? html`<kbd>${jumpPrompt()}</kbd> or <kbd>${key}</kbd> get up` : html`<kbd>${key}</kbd> get up`; }
   else if (!downed && nearestSeat(null, OCCUPY_REACH.r)) hint = html`<kbd>${keyLabel('body:sit')}</kbd> — sit`;
   if (!downed) { const hh = handsHint(); if (hh && (myHoldsNow() || !hint)) hint = hh; }

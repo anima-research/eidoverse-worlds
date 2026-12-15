@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
-  createPadInput, stick, standardPad, actions, moving, neutralLatch, MOVE_MIN, COMMAND_KEYS, KEY_BINDS, commandIs, gestureOf, keyLabel, fillKeys,
+  createPadInput, stick, standardPad, actions, moving, neutralLatch, MOVE_MIN, BINDINGS, commandIs, gestureOf, keyLabel, fillKeys,
 } from '../../shared/input.js';
 
 const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard',
@@ -76,7 +76,7 @@ const pressed = (code: string) => {
   const a: any = actions(new Set([code]));
   return Object.keys(a).filter(k => a[k] === true).sort().join(' ');
 };
-const OLD_KEYBOARD: Record<string, string> = {   // written out, not read from KEY_BINDS: changing a binding must be a decision
+const OLD_KEYBOARD: Record<string, string> = {   // written out, not read from BINDINGS: changing a binding must be a decision
   Space: 'jump rise', ShiftLeft: 'camFast run', ShiftRight: 'run', AltLeft: 'camFine creep', AltRight: 'creep',
   KeyC: 'dive', ControlLeft: 'dive', ControlRight: 'dive', KeyX: 'leave rehearseDown', KeyR: 'rehearseRecover',
   KeyE: 'camUp', KeyQ: 'camDown', BracketLeft: 'zoomIn', BracketRight: 'zoomOut', KeyF: '', KeyZ: '',
@@ -95,6 +95,9 @@ assert.equal((actions(new Set(), undefined, { ...neutral, cancel: true }) as any
 const xr = { active: true, fwd: 0.9, strafe: 0, jump: true };
 const vr: any = actions(new Set(['KeyS']), undefined, neutral, xr);
 assert(vr.moveZ < -0.8 && vr.axisZ < -0.8 && vr.jump && vr.rise, 'a headset stick overrides keys; its A jumps and rises');
+const nudge: any = actions(new Set(['KeyS']), undefined, neutral, { ...xr, fwd: 0.05, jump: false });
+assert.equal(nudge.axisZ, -0.05, 'xr.js has already applied its dead zone and rescaled: any non-zero stick is a push, even below MOVE_MIN');
+assert.equal((actions(new Set(['KeyS']), undefined, neutral, { ...xr, fwd: 0, jump: false }) as any).axisZ, 1, 'a centred headset stick leaves the keys');
 const off: any = actions(new Set(), undefined, neutral, { ...xr, active: false });
 assert(!off.jump && off.moveZ === 0, 'outside a session the XR state is ignored');
 
@@ -103,10 +106,14 @@ const OLD_COMMANDS: Record<string, string> = {
   Escape: 'cancel', Enter: 'panel:chat', NumpadEnter: 'panel:chat', KeyE: 'body:use', KeyX: 'body:sit', KeyF: 'body:fly', KeyZ: 'body:lie',
   KeyG: 'body:fold', KeyT: 'body:take', KeyQ: 'body:throw', KeyR: 'body:limp', KeyP: 'body:pin key:photo', KeyH: 'key:help',
   KeyB: 'panel:edit', F1: 'key:hidehud', F2: 'key:screenshot', F3: 'panel:debug', KeyU: 'key:people', KeyN: 'key:names', KeyV: 'voice:mic',
-  KeyM: 'view:mouselook', KeyK: 'key:lantern', Slash: '', KeyW: '', Space: '',
+  KeyM: 'view:mouselook', KeyK: '', Slash: '', KeyW: '', Space: '',
 };
-const ids = (e: object) => Object.keys(COMMAND_KEYS).filter((id) => commandIs(e, id)).sort().join(' ');
+const HELD_IDS = new Set(Object.keys(actions(new Set())));   // one table: commandIs answers for held actions too, compared above
+const ids = (e: object) => Object.keys(BINDINGS).filter((id) => !HELD_IDS.has(id) && !['left', 'right', 'forward', 'back'].includes(id) && commandIs(e, id)).sort().join(' ');
 for (const [code, want] of Object.entries(OLD_COMMANDS)) assert.equal(ids({ code }), want, `${code} runs ${want || 'no command'}`);
+assert.deepEqual([{ ctrlKey: true }, { metaKey: true }].map((m) => ids({ code: 'KeyK', ...m })), ['key:lantern', 'key:lantern'], 'Ctrl+K or ⌘K opens the command bar (Mod+ in the table), bare K does not');
+assert(commandIs({ code: 'Space' }, 'jump') && commandIs({ code: 'ArrowUp' }, 'forward') && !commandIs({ code: 'KeyX' }, 'jump'), 'commandIs reads any id in the one table');
+assert.deepEqual([keyLabel('key:lantern'), keyLabel('key:lantern', { mac: true })], ['Ctrl K', '⌘K'], 'the chord prints as the command bar printed it');
 assert.equal(ids({ code: 'Slash', shiftKey: true }), 'key:help-anywhere', '? (Shift+/) opens help');
 assert.deepEqual([gestureOf({ code: 'Digit1' }), gestureOf({ code: 'Digit9' }), gestureOf({ code: 'Digit0' })], [1, 9, 0], 'digits 1-9 play the gestures');
 assert.deepEqual(['body:sit', 'body:use', 'cancel', 'key:help-anywhere', 'key:hidehud', 'run', 'zoomIn'].map((id) => keyLabel(id)), ['X', 'E', 'Esc', '?', 'F1', 'Shift', '['], 'labels as the hints printed them');
@@ -117,6 +124,7 @@ assert.equal(keyLabel('dive', { all: true }), 'C / Ctrl');
   assert.equal(Object.values(rows).filter((v: any) => v.includes('{{')).length, 0, 'every {{token}} in the help sheet names a binding');
   assert.equal(rows['Swim'], '<kbd>WASD</kbd> move · <kbd>Space</kbd> rise · <kbd>C</kbd> / <kbd>Ctrl</kbd> dive · <kbd>Shift</kbd> faster');
   assert.equal(rows['This help'], '<kbd>?</kbd> or <kbd>H</kbd>');
+  assert.equal(rows['Vehicle helm'], '<kbd>E</kbd> at a helm to pilot / exit · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows thrust and steer · <kbd>Space</kbd> rise · <kbd>C</kbd> / <kbd>Ctrl</kbd> dive', 'the helm row names the arrows and Ctrl, which drive it now');
 }
 
 // ---- #481 guard: only the translator reads physical key codes for held state ----
@@ -128,16 +136,31 @@ const RAW = [
   /import\s*\{[^}]*\b(?:keys|xrIntent)\b[^}]*\}\s*from\s*['"][^'"]*\/controller\.js['"]/,
   /import\s*\{[^}]*\bkeys\b[^}]*\}\s*from\s*['"][^'"]*\/input\.js['"]/,
 ];
-// discrete commands too: a handler matches commandIs(e, id), never a code. The editor's own tool keys (client/lib/edit/)
-// stay theirs, as Unity's scene view and Godot's editor keep theirs outside the game's input map.
+// discrete commands too: a handler matches commandIs(e, id), never a code. Any identifier's .code / .keyCode / .which
+// compared with a key (either order), a `case 'Key…'`, a key list's .includes(e.code), a `code:` table, a Digit regex,
+// a .key compared with a letter, an arrow or Space, and reading a gamepad (getGamepads, .buttons[…]) are physical input.
+// A site that reads its own keys on purpose (the editor's tools, a text box's ↑↓, a dropdown's arrows, the headset's
+// own buttons; Unity's scene view and Godot's editor keep theirs outside the game's input map too) says so on the line:
+// `// keys: <keyhints.js id>` or `// keys: none — <why>`, the convention edit-chrome-test already lints.
 // (a line that builds a KeyboardEvent is a sender, not a reader: the VR keyboard types Enter)
+const KEY = String.raw`['"](?:Key[A-Z]|Digit\d|Numpad\w*|F\d{1,2}|Escape|Enter|Space|Tab|Backspace|Delete|Slash|Comma|Period|Minus|Equal|Backquote|Quote|Semicolon|Arrow(?:Up|Down|Left|Right)|(?:Shift|Control|Alt|Meta)(?:Left|Right)|Bracket(?:Left|Right))['"]`;
+const CHAR = String.raw`['"](?:[A-Za-z?\/ ]|Arrow(?:Up|Down|Left|Right))['"]`;
 const COMMAND_RAW = [
-  /\be\.code\s*[!=]==?\s*['"](?:Key|Digit|F\d|Escape|Enter|Space|Slash|Arrow|Shift|Control|Alt|Bracket|Numpad)/, /\bcode:\s*['"](?:Key|Digit|F\d|Escape|Enter|Space|Slash)/, /\/\^Digit/,
-  /\be\.key\s*[!=]==?\s*['"][A-Za-z?\/]['"]/, /\b[A-Z_]+_CODE\s*=\s*['"]Key/,
+  new RegExp(String.raw`[\w$\])]\??\.code\s*[!=]==?\s*${KEY}`), new RegExp(String.raw`${KEY}\s*[!=]==?\s*[\w$]+\??\.code\b`),
+  /\.(?:keyCode|which)\s*[!=]==?\s*\d|\d\s*[!=]==?\s*[\w$]+\??\.(?:keyCode|which)\b/,
+  new RegExp(String.raw`\bcase\s+${KEY}`),
+  /\.includes\(\s*[\w$]+\??\.code\s*\)|\.has\(\s*(?:e|ev|event|k)\??\.code\s*\)/,
+  new RegExp(String.raw`\bcode:\s*${KEY}`), /\/\^Digit/,
+  new RegExp(String.raw`[\w$]\??\.key\s*[!=]==?\s*${CHAR}|${CHAR}\s*[!=]==?\s*[\w$]+\??\.key\b`),
+  /\b[A-Z_]+_CODE\s*=\s*['"]Key/,
+  /\bgetGamepads\b|\.buttons\??\.?\[/,
 ];
+const HINT_IDS = new Set([...readFileSync(path.join(root, 'client/lib/edit/keyhints.js'), 'utf8').matchAll(/^\s+(\w+):\s*\{\s*before:/gm)].map((m) => m[1]));
+assert(HINT_IDS.has('toolKeys') && HINT_IDS.size > 10, 'fixture: the keyhints.js ids are read');
+const optedOut = (line: string) => { const t = /\/\/\s*keys:\s*([A-Za-z]+)(.*)$/.exec(line); return !!t && (t[1] === 'none' ? /^\s+—\s*\S/.test(t[2]) : HINT_IDS.has(t[1])); };
 const offenders: string[] = [];
 const scan = (rel: string) => readFileSync(path.join(root, rel), 'utf8').split('\n').forEach((line, i) => {
-  if (RAW.some(r => r.test(line)) || (!rel.startsWith('client/lib/edit/') && !/new KeyboardEvent\(/.test(line) && COMMAND_RAW.some(r => r.test(line)))) offenders.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`);
+  if (RAW.some(r => r.test(line)) || (!/new KeyboardEvent\(/.test(line) && !optedOut(line) && COMMAND_RAW.some(r => r.test(line)))) offenders.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`);
 });
 const walk = (dir: string) => {
   for (const n of readdirSync(path.join(root, dir))) {
@@ -147,17 +170,19 @@ const walk = (dir: string) => {
     else if (rel.endsWith('.js') && !TRANSLATOR.has(rel)) scan(rel);
   }
 };
-walk('client/lib'); walk('shared'); scan('client/main.js');
+const clientTop = readdirSync(path.join(root, 'client')).filter((n) => n.endsWith('.js')).map((n) => `client/${n}`);
+assert(clientTop.includes('client/main.js') && clientTop.includes('client/lite.js'), 'fixture: client/*.js is scanned');
+walk('client/lib'); walk('shared'); clientTop.forEach(scan);
 { // every id a handler or hint names is in the table (a typo would bind nothing, silently)
   const named: string[] = [];
   const collect = (rel: string) => { for (const m of readFileSync(path.join(root, rel), 'utf8').matchAll(/\b(?:commandIs\(e, |keyLabel\()'([\w:-]+)'/g)) named.push(`${rel}: ${m[1]}`); };
   const all = (dir: string): string[] => readdirSync(path.join(root, dir)).flatMap((n) => n === 'node_modules' ? [] : statSync(path.join(root, dir, n)).isDirectory() ? all(`${dir}/${n}`) : n.endsWith('.js') ? [`${dir}/${n}`] : []);
-  [...all('client/lib'), ...all('shared'), 'client/main.js'].forEach(collect);
-  const unknown = named.filter((n) => { const id = n.split(': ')[1]; return !(id in COMMAND_KEYS) && !(id in KEY_BINDS); });
+  [...all('client/lib'), ...all('shared'), ...clientTop].forEach(collect);
+  const unknown = named.filter((n) => { const id = n.split(': ')[1]; return !(id in BINDINGS); });
   assert(named.length > 40, `fixture: the handlers and hints name their commands (${named.length})`);
   assert.deepEqual(unknown, [], 'every commandIs / keyLabel id is bound in the table');
 }
-assert.deepEqual(offenders, [], 'gameplay reads actions (client/lib/player/input.js readActions), never held key codes');
+assert.equal(offenders.join('\n'), '', 'gameplay reads actions (client/lib/player/input.js readActions), never held key codes');
 assert.equal(/export const xrIntent/.test(readFileSync(path.join(root, 'client/lib/player/controller.js'), 'utf8')), false, 'xrIntent lives in the translator');
 
 console.log('Input normalization and edge checks passed');

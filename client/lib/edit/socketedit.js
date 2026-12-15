@@ -201,7 +201,7 @@ export function socketKeyDown(e) {
   if (!seatSel) return false;
   if (e.code === 'KeyQ') turnSeat(e.shiftKey ? 0.02 : Math.PI / 12);   // keys: seatTurn
   if (e.code === 'KeyE') turnSeat(e.shiftKey ? -0.02 : -Math.PI / 12);   // keys: seatTurn
-  if (e.code === 'Delete' || e.code === 'Backspace') removeSeat();
+  if (e.code === 'Delete' || e.code === 'Backspace') removeSeat();   // keys: none — the selected seat anchor's Delete (editor tool key)
   return true;
 }
 

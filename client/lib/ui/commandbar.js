@@ -6,7 +6,7 @@ import { moveLabel, commandIs, keyLabel } from '../../../shared/input.js';
 
 const SEEN_LS = 'ew-lantern-seen';
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent || '');
-export const CHORD = isMac ? `⌘${keyLabel('key:lantern')}` : `Ctrl ${keyLabel('key:lantern')}`;
+export const CHORD = keyLabel('key:lantern', { mac: isMac });
 
 let root = null, input = null, listEl = null, pill = null;
 let rows = [];
@@ -303,8 +303,8 @@ export function initLantern({ submit } = {}) {
   input.addEventListener('input', render);
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'ArrowDown') { e.preventDefault(); select(sel + 1, true); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1, true); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); select(sel + 1, true); }   // keys: none — the command bar's own ↑↓ through its rows
+    else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1, true); }   // keys: none — the command bar's own ↑↓ through its rows
     else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
     else if (e.key === 'Tab') { e.preventDefault(); if (!e.shiftKey && rows[sel]?.kind !== 'say') runRow(rows[sel]); }
     else if (e.key === 'Escape') { e.preventDefault(); closeLantern(); }
@@ -324,7 +324,7 @@ export function initLantern({ submit } = {}) {
   }, 120));
 
   addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || !commandIs(e, 'key:lantern') || e.altKey || e.shiftKey) return;
+    if (!commandIs(e, 'key:lantern') || e.altKey || e.shiftKey) return;   // the table binds it as Mod+K (Ctrl or ⌘)
     if (document.querySelector('.scrim.open')) return;
     e.preventDefault(); e.stopPropagation();
     if (isLanternOpen()) closeLantern(); else openLantern();

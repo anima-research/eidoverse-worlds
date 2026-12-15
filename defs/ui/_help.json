@@ -29,7 +29,7 @@
     ],
     [
       "Vehicle helm",
-      "{{body:use}} at a helm to pilot / exit · {{forward}}/{{back}} thrust · {{left}}/{{right}} steer · {{rise}} / {{dive}} rise / dive"
+      "{{body:use}} at a helm to pilot / exit · {{move}} thrust and steer · {{rise}} rise · {{dive*}} dive"
     ],
     [
       "Sit / lie",

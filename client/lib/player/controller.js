@@ -16,8 +16,8 @@ import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion_clip.js';
 import { bodyModeOf } from '../../../shared/bodymode.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/watervolumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
-import { touchState, xrIntent, inputBlocked, readActions, pollInput, noteInput, requestAction } from './input.js';
-import { moving as isMoving, commandIs, keyLabel, moveLabel, PAD_LABELS } from '../../../shared/input.js';
+import { touchState, xrIntent, inputBlocked, readActions, pollInput, noteInput, requestAction, deviceLabel } from './input.js';
+import { moving as isMoving, commandIs, keyLabel, moveLabel, PAD_LABELS, TOUCH_LABELS } from '../../../shared/input.js';
 import { register as registerAction } from '../ui/actions.js';
 import {
   resolveFirstPersonAnchor, FP_FORWARD, FP_EYE_LIFT, FP_GAZE_AHEAD, FP_GAZE_DROP,
@@ -446,7 +446,8 @@ export function enableTouch() {
   canvas.addEventListener('pointercancel', lookEnd);
 
   const btns = document.getElementById('touchbtns');
-  for (const [label, action] of [['⤒', 'rise'], ['⤓', 'dive']]) {   // ⤒ is jump and rise, as Space is
+  for (const action of ['rise', 'dive']) {   // ⤒ is jump and rise, as Space is
+    const label = TOUCH_LABELS[action];
     const b = document.createElement('button');
     b.className = 'panel';
     b.textContent = label;
@@ -477,7 +478,12 @@ export function constrainMovement(pos) {
 let levelDiving = false;
 const levelHere = () => { const wl = flight ? null : waterLevel(); return wl == null ? null : levelAt(myState.pos, wl); };
 let swimHinted = false;
-const swimHint = () => { if (swimHinted) return; swimHinted = true; flashHint(`swimming — ${moveLabel().keys} where you look (look down to dive), ${keyLabel('rise')} rise, ${keyLabel('dive', { all: true })} sink, ${keyLabel('run')} faster`, 6000); };
+/** The swim hint for the device in use: each part drops out where that device has no binding (the pad has no dive). */
+export function swimHintText() {
+  const part = (id, what, o) => { const k = deviceLabel(id, o); return k ? `, ${k} ${what}` : ''; };
+  return `swimming — ${deviceLabel('move')} where you look (look down to dive)${part('rise', 'rise')}${part('dive', 'sink', { all: true })}${part('run', 'faster')}`;
+}
+const swimHint = () => { if (swimHinted) return; swimHinted = true; flashHint(swimHintText(), 6000); };
 const headingDown = (fwd) => fwd * Math.sin(xrIntent.active ? xrIntent.pitchDown : camPitch - .32) > .3;
 function levelDiveWater(me, fwd, act) {
   const wl = levelHere();

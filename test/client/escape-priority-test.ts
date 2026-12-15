@@ -25,6 +25,7 @@ Object.defineProperty(navigator, 'getGamepads', { value: () => {
 } });
 
 const hints: string[] = [];
+let ambient: string | null = null;
 const uses: string[] = [];
 const seatCalls: any[] = [];
 const lamp = new THREE.Group();
@@ -44,7 +45,7 @@ const overrides: Record<string, Record<string, unknown>> = {
   'ui/ui.js': {
     isOverlayOpen: () => overlay,
     flashHint: (h: string) => { hints.push(String(h)); },
-    setAmbientHint() {},
+    setAmbientHint: (h: unknown) => { ambient = h == null ? null : String(h); },
     toast() {},
     html: (s: TemplateStringsArray, ...v: unknown[]) => String.raw({ raw: s }, ...v),
   },
@@ -110,9 +111,9 @@ for (const [file, names] of wanted) {
 const { CONFIG, bus } = await import('../../client/lib/base.js');
 CONFIG.name = 'me';
 const input = await import('../../client/lib/player/input.js');
-const { myState, setPosture, getPosture, togglePhotoMode } = await import('../../client/lib/player/controller.js');
+const { myState, setPosture, getPosture, togglePhotoMode, swimHintText } = await import('../../client/lib/player/controller.js');
 const photo = async () => (await import('../../client/lib/player/controller.js')).photoMode;
-const { goLimp, isDowned, updateGetUp, updateMountedMe, dismountMe } = await import('../../client/lib/player/localbody.js');
+const { goLimp, isDowned, updateGetUp, updateMountedMe, dismountMe, updateSeatHint } = await import('../../client/lib/player/localbody.js');
 const { setBuildMode, isBuilding, select, hasSelection, setEscapeHook } = await import('../../client/lib/edit/build.js');
 const { initUsePrompt } = await import('../../client/lib/ui/useprompt.js');
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => false });
@@ -415,6 +416,23 @@ neutralPad(); seatLeaveBy = 'any'; seatMove = 'drive'; avatarMounts.set('me', { 
 input.keys.add('KeyW'); input.keys.add('KeyD'); updateMountedMe(0.016);
 assert.deepEqual([avatarMounts.get('me')?.in?.throttle, avatarMounts.get('me')?.in?.steer], [1, 1], 'W+D drives a seat that steers at full throttle and full steer');
 neutralPad(); seatMove = 'none'; avatarMounts.delete('me');
+
+// #481: the seat and swim hints name the device in use, from the same tables as every other hint
+{ const seatHint = (kind: string, move: string) => { input.noteInput(kind); seatMove = move; avatarMounts.set('me', { to: 'swing' }); updateSeatHint(1); avatarMounts.delete('me'); return ambient ?? ''; };
+  seatLeaveBy = 'any';
+  assert.equal(seatHint('keyboard', 'none'), '<kbd>X</kbd> get up · <kbd>WASD</kbd> hop off', 'keyboard: the seat hint as it was');
+  assert.equal(seatHint('keyboard', 'drive'), '<kbd>X</kbd> get up · <kbd>WASD</kbd> drive');
+  assert.equal(seatHint('gamepad', 'none'), '<kbd>B / ○</kbd> get up · <kbd>left stick</kbd> hop off', 'pad: B / ○ and the left stick, not X and WASD');
+  assert.equal(seatHint('gamepad', 'drive'), '<kbd>B / ○</kbd> get up · <kbd>left stick</kbd> drive');
+  assert.match(seatHint('touch', 'drive'), /<kbd>stick<\/kbd> drive/, 'touch: the stick');
+  input.noteInput('keyboard');
+  assert.equal(swimHintText(), 'swimming — WASD where you look (look down to dive), Space rise, C / Ctrl sink, Shift faster', 'keyboard: the swim hint as it was');
+  input.noteInput('gamepad');
+  assert.equal(swimHintText(), 'swimming — left stick where you look (look down to dive), A / × rise, left stick click faster', 'pad: its own buttons, and no dive it does not have');
+  input.noteInput('touch');
+  assert.equal(swimHintText(), 'swimming — stick where you look (look down to dive), ⤒ rise, ⤓ sink', 'touch: the stick and the ⤒ ⤓ buttons');
+  input.noteInput('keyboard'); seatMove = 'none'; ambient = null;
+}
 
 console.log('Escape priority, input lifetime, limp/seat thresholds and E arbitration checks passed');
 process.exit(0);

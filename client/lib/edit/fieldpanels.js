@@ -162,7 +162,7 @@ function stepper(value, f, commit) {
   num.onkeydown = (e) => {
     if (e.key === 'Escape') { show(wire); num.blur(); e.stopPropagation(); }
     else if (e.key === 'Enter') { e.preventDefault(); num.onchange(); }
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {   // keys: scrub
       e.preventDefault();
       const d = (e.key === 'ArrowUp' ? 1 : -1) * cur.step * (e.shiftKey ? 10 : 1);   // keys: scrub
       send(toWire(+toFace(wire) + d));
@@ -322,7 +322,7 @@ function openPop(anchor, f, pick) {
   inp.onkeydown = (e) => {
     e.stopPropagation();
     if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) { active = (active + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; light(); } }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) { active = (active + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; light(); } }   // keys: none — the context menu list's own ↑↓
     else if (e.key === 'Enter') { const row = rows[active]; if (row && !row.disabled) row.click(); else { const first = shown.find((x) => !x.disabled); if (first) take(first); } }
   };
   document.addEventListener('pointerdown', onDoc, true);

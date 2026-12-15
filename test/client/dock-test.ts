@@ -12,7 +12,7 @@
 
 import { fileURLToPath } from "node:url";
 import { plugin } from "bun";
-import { stubResolve } from "../harness/stub.ts";
+import { stubResolve, stubModule } from "../harness/stub.ts";
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
   name: "dock-stubs",
@@ -20,6 +20,7 @@ plugin({
     const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
     for (const m of ["base", "(audio/)?mictoggle", "defs", "(ui/)?profile", "(ui/)?stylepanel", "(ui/)?videopanel", "(ui/)?capnotice"])
       stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, "/")) ? { path: here("../stubs/dock-stub.mjs") } : undefined));
+    stubModule(b, /^(\.\.?\/)+net\.js$/, "export async function requestHistory() { return { entries: [], hasMore: false }; }");   // chat.js, for the Escape closers row
   },
 });
 
@@ -696,6 +697,49 @@ console.log("DOCK — Tab OPENS the people pane, never closes it (ui.js togglePe
     && inner.querySelector(".chat-cols")!.classList.contains("side-closed"), `decoyClicks=${decoyClicks}`);
 
   outer.remove(); }
+
+// ============================================================ #481: every Escape closer declines default
+// There is no central "a menu was open" guard any more: a closer that consumes Escape calls preventDefault() on document,
+// and the game's window-level fallback (controller.js) cancels only a press nobody consumed. A closer that forgets brings
+// back "close help while seated, and you stand up too". One row per closer, all six, real modules; the window listener
+// is the fallback's condition through the same table (escape-priority-test pins the real controller.js to it).
+console.log("DOCK — #481 Escape closers: closing one is never also a cancel");
+{
+  const { commandIs } = await import("../../shared/input.js");
+  const A = await import("../../client/lib/ui/actions.js");
+  const { statusChip } = await import("../../client/lib/ui/statuschips.js");
+  const { initChat } = await import("../../client/lib/ui/chat.js");
+  const { contextMenu } = await import("../../client/lib/edit/fieldpanels.js");
+  const { skinSelect } = await import("../../client/lib/edit/dropdown.js");
+  initChat({ send() {}, people: () => [] });
+  let cancels = 0;
+  addEventListener("keydown", (e) => { if (commandIs(e, "cancel") && !e.defaultPrevented) cancels++; });
+  const sel = document.createElement("select"); sel.innerHTML = "<option>a</option><option>b</option>"; document.body.append(sel); skinSelect(sel);
+  const gearPop = () => getFrame("chat")!.body.querySelector(".chat-gearpop") as HTMLElement;   // initChat filled the chat frame this suite already has
+  const CLOSERS: [string, () => void, () => boolean][] = [
+    ["an overlay (ui.js)", () => ui.openOverlay(document.getElementById("help")), () => document.getElementById("help")!.classList.contains("open")],
+    ["the ∃ menu (ui-menu.js)", () => toggleEMenu(true), () => !menu().hidden],
+    ["HUD layout mode (ui-menu.js)", () => A.run("menu:layout"), () => document.body.classList.contains("arranging")],
+    ["a status chip's pop (statuschips.js)", () => statusChip({ id: "esc", label: "esc", open: true }), () => document.getElementById("stchip-esc")?.getAttribute("aria-expanded") === "true"],
+    ["the chat gear pop (chat.js)", () => (getFrame("chat")!.body.querySelector(".chat-compose > .chat-gear") as HTMLButtonElement).click(), () => !gearPop().hidden],
+    ["a panel's context menu (fieldpanels.js)", () => contextMenu(10, 10, [{ label: "x" }], () => {}), () => !!document.querySelector(".sp-ctx")],
+    ["a dropdown list (dropdown.js)", () => (sel.nextElementSibling as HTMLElement).click(), () => !!document.querySelector(".dd-pop")],
+  ];
+  const opened: string[] = [], closed: string[] = [], cancelled: string[] = [];
+  for (const [what, open, isOpen] of CLOSERS) {
+    open(); if (isOpen()) opened.push(what);
+    cancels = 0;
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "Escape", key: "Escape" }));   // where a real key lands
+    if (!isOpen()) closed.push(what);
+    if (cancels) cancelled.push(what);
+  }
+  check("fixture: each closer opened, and Escape closed it", opened.length === CLOSERS.length && closed.length === CLOSERS.length, { opened, closed });
+  check("closing a menu, pop or overlay with Escape is not also a cancel (each closer declines default)", cancelled.length === 0, cancelled);
+  cancels = 0;
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "Escape", key: "Escape" }));
+  check("fixture: with nothing open, Escape is the cancel", cancels === 1, cancels);
+  sel.nextElementSibling?.remove(); sel.remove();
+}
 
 // ============================================================ the wrench's auto-pin across a RELOAD (from dock-boot-test)
 // the session above cannot see a boot: the edit gate's first rights report is where you START, not a grant/revoke edge

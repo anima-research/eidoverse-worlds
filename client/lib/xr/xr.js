@@ -814,16 +814,16 @@ export function updateXR(dtSec = 1 / 72) {
   if (L) {
     xrIntent.fwd = dead(-pickAxis(L.axes[3], L.axes[1]));
     xrIntent.strafe = dead(pickAxis(L.axes[2], L.axes[0]));
-    xrIntent.jump = !!R?.buttons[4]?.pressed;
-    if (held?.hand === 'left' && L.buttons[0]?.pressed) xrIntent.fwd = 0;
-  } else { xrIntent.fwd = 0; xrIntent.strafe = 0; xrIntent.jump = !!R?.buttons[4]?.pressed; }
-  { const x = buttonsTrusted() && !!L?.buttons[4]?.pressed;
+    xrIntent.jump = !!R?.buttons[4]?.pressed;   // keys: none — the headset picks its jump button here; xrIntent carries it to the translator
+    if (held?.hand === 'left' && L.buttons[0]?.pressed) xrIntent.fwd = 0;   // keys: none — a left-hand grab holds the walk still
+  } else { xrIntent.fwd = 0; xrIntent.strafe = 0; xrIntent.jump = !!R?.buttons[4]?.pressed; }   // keys: none — the headset picks its jump button here; xrIntent carries it to the translator
+  { const x = buttonsTrusted() && !!L?.buttons[4]?.pressed;   // keys: none — the headset's own UI: left X mic / push-to-talk
     if (x && !muteBtnWas) {
       if (pttMode()) { if (micLive()) { setPttHeld(true); pttFromX = true; } }
       else { bus.emit('xr:mic'); haptic('left', 0.3, 20); tee('[xr] mic toggled (left X)'); }
     } else if (!x && muteBtnWas && pttFromX) { setPttHeld(false); pttFromX = false; }
     muteBtnWas = x; }
-  { const by = !!L?.buttons[5]?.pressed || !!R?.buttons[5]?.pressed;
+  { const by = !!L?.buttons[5]?.pressed || !!R?.buttons[5]?.pressed;   // keys: none — the headset's own UI: B / Y hide the panels
     if (by && !menuBtnWas && buttonsTrusted()) {
       if (held) releaseGrab(); if (resizing) endResize();
       const hid = xrPanelsHideToggle(); haptic('left', 0.3, 20); haptic('right', 0.3, 20); tee(`[xr] panels ${hid ? 'hidden' : 'shown'} (B/Y)`);
@@ -834,9 +834,9 @@ export function updateXR(dtSec = 1 / 72) {
   if (R) {
     const rx = dead(pickAxis(R.axes[2], R.axes[0]));
     ry = dead(pickAxis(R.axes[3], R.axes[1]));
-    const pressed = !!R.buttons[3]?.pressed;
-    const gripNow = !!R.buttons[1]?.pressed;
-    const trigNow = !!R.buttons[0]?.pressed;
+    const pressed = !!R.buttons[3]?.pressed;   // keys: none — the headset's own UI: right stick click opens the ring
+    const gripNow = !!R.buttons[1]?.pressed;   // keys: none — the headset's own UI: grip grabs
+    const trigNow = !!R.buttons[0]?.pressed;   // keys: none — the headset's own UI: trigger
     const magNow = Math.hypot(rx, ry);
     const nowMs = performance.now();
     if (pressed && !stickPressWas && buttonsTrusted()) {
@@ -881,7 +881,7 @@ export function updateXR(dtSec = 1 / 72) {
       if (!G || !hand) { panelPress[side] = null; sticky[side] = null; dwells[side].reset(); if (hand) { hand.laser.visible = false; hideSurfaceDot(hand.dot); }
         if (held?.hand === side) releaseGrab(); if (resizing?.hand === side) endResize();
         continue; }
-      const grip = !!G.buttons[1]?.pressed, trig = !!G.buttons[0]?.pressed;
+      const grip = !!G.buttons[1]?.pressed, trig = !!G.buttons[0]?.pressed;   // keys: none — the headset's own UI: grip and trigger on the lasers
       const aim = steerAim(hand, dtSec ?? 1 / 72);
       const { ray, panel: panelAt, plate } = stickTo(side, aim, eye, !panelPress[side] && held?.hand !== side && resizing?.hand !== side);
       const panelNow = panelAt?.dist ?? null;

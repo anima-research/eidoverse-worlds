@@ -1,7 +1,7 @@
 // Browser lifetime/focus boundary shared by keyboard, touch, and gamepad.
 import { bus } from '../base.js';
 import { isOverlayOpen } from '../ui/ui.js';
-import { createPadInput, actions, commandIs, keyLabel, PAD_LABELS } from '../../../shared/input.js';
+import { createPadInput, actions, commandIs, keyLabel, moveLabel, PAD_LABELS, PAD_ACTIONS, TOUCH_LABELS } from '../../../shared/input.js';
 
 /** Held key codes. Only this module and shared/input.js read it: everyone else reads readActions() (test/shared/input-test.ts guards it). */
 export const keys = new Set();
@@ -63,6 +63,13 @@ export function readActions(out) { return actions(keys, touchState, pad, xrInten
 export function requestAction(action) {
   if (!inputBlocked()) bus.emit('input-action', action);
 }
-export function usePrompt() { return activeInput === 'gamepad' ? PAD_LABELS.use : activeInput === 'touch' ? 'Tap' : keyLabel('body:use'); }
-export function jumpPrompt() { return activeInput === 'gamepad' ? PAD_LABELS.jump : keyLabel('jump'); }
-export function cancelPrompt() { return activeInput === 'gamepad' ? PAD_LABELS.cancel : keyLabel('leave'); }
+/** What to print for an action on the device in use ('move' is the stick or the walk keys), or '' when that device has
+ *  no binding for it. `all` prints every key ('C / Ctrl'). */
+export function deviceLabel(id, { all = false } = {}) {
+  if (activeInput === 'gamepad') return PAD_LABELS[PAD_ACTIONS[id]] ?? '';
+  if (activeInput === 'touch') return TOUCH_LABELS[id] ?? '';
+  return id === 'move' ? moveLabel().keys : keyLabel(id, { all });
+}
+export function usePrompt() { return deviceLabel('body:use') || keyLabel('body:use'); }
+export function jumpPrompt() { return deviceLabel('jump') || keyLabel('jump'); }
+export function cancelPrompt() { return deviceLabel('leave') || keyLabel('leave'); }
