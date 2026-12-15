@@ -29,7 +29,7 @@ import { makeReplica } from "../../shared/protocol/replica.js";
 import { readLog } from "../../shared/protocol/fold.js";
 import { auditScripts } from "../../shared/protocol/scriptaudit.js";
 import { runScript } from "../../shared/protocol/sandbox.js";
-import { SpeechGate } from "../../server/speech-gate.ts";
+import { SpeechGate, PRIVACY_LOST_GRACE_MS } from "../../server/speech-gate.ts";
 import { openLive } from "../../server/livehost.ts";
 import { request as authRequest } from "../../shared/protocol/authority.js";
 import { WorldAgent } from "../../mcpl/agent.ts";
@@ -47,7 +47,16 @@ ok(!dead, "(setup) the server is up");
 
 async function sock(name, extra = {}) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = [];
-  ws.onmessage = (ev) => msgs.push(JSON.parse(String(ev.data)));
+  const pending = new Map();
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(String(ev.data));
+    msgs.push(m);
+    if (m.type === "reply" && m.id && pending.has(m.id)) {
+      const resolve = pending.get(m.id);
+      pending.delete(m.id);
+      resolve(m.reply);
+    }
+  };
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "glade", id: name, avatar: "", replica: true, ...extra }));
   await tryUntil(`${name}'s join is answered`, () => msgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 50 });
@@ -56,8 +65,12 @@ async function sock(name, extra = {}) {
   return { ws, msgs, snap, actor: snap?.actor ?? null, send: (m) => ws.send(JSON.stringify(m)), close: () => ws.close(),
     since: (k) => msgs.slice(k),
     at: (x, z) => ws.send(JSON.stringify({ type: "pose", pose: { p: [x, 0, z], yaw: 0, speed: 0, clip: "idle" } })),
-    req: async (verb, args = {}) => { const id = `q${++rn}`; ws.send(JSON.stringify({ type: "request", id, verb, args }));
-      const r = await tryUntil(`the reply to ${verb}`, () => msgs.find((m) => m.type === "reply" && m.id === id), { ms: 4000, step: 50 }); return r ? r.reply : { ok: false, timeout: true }; } };
+    req: (verb, args = {}) => new Promise((resolve) => {
+      const id = `q${++rn}`;
+      const timer = setTimeout(() => { if (pending.delete(id)) resolve({ ok: false, timeout: true }); }, 4000);
+      pending.set(id, (reply) => { clearTimeout(timer); resolve(reply); });
+      ws.send(JSON.stringify({ type: "request", id, verb, args }));
+    }) };
 }
 const named = (s) => s.snap?.you;   // the display name the server settled on
 const leave = async (s) => { s.close(); await tryUntil("the socket is closed", () => s.ws.readyState === 3, { ms: 3000, step: 20 }); };
@@ -548,27 +561,48 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   agNotice.close();
 
   // CAP3 (MUST #1): narrow -> undo -> 14 decoys (control: held by prevGeos) AND 16 decoys (overflow: floodUntil fails closed)
-  // Tested for BOTH room variant and world-radius variant!
-  await pause("let prevGeos clear before CAP3", 1050);
-  const cap3R = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "CapRoom", inOut: 1, outIn: 1, radius: 5 } } });
-  const cap3Id = cap3R.refs?.[0]?.id;
-  await tryUntil("InQ enters CapRoom", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === cap3Id), { ms: 1500, step: 20 });
-  await out.req("delete", { id: cap3Id });
-  for (let fi = 1; fi <= 14; fi++) await out.req("set", { id: farVolId, component: "audio-volume", value: { label: `C14_${fi}`, inOut: 1, outIn: 1, radius: 10 + fi } });
-  const koCap14 = outQ.msgs.length;
-  await inQ.req("say", { text: "cap3-14-control" });
-  for (let fi = 15; fi <= 17; fi++) await out.req("set", { id: farVolId, component: "audio-volume", value: { label: `C17_${fi}`, inOut: 1, outIn: 1, radius: 10 + fi } });
-  await inQ.req("say", { text: "cap3-17-overflow" });
-  await pause("confirm CAP3 room 14 control & 17 overflow both held at 15 m", 120);
-  const cap3RoomLeaked = outQ.since(koCap14).some((m) => m.type === "log" && (m.entries ?? []).some((e) => /cap3-(14|17)/.test(e.body?.text ?? "")));
-  await pause("let CAP3 room floodUntil expire", 1050);
-  await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 2, radius: 5 } });
-  await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 3, radius: 20 } });
-  for (let fi = 1; fi <= 16; fi++) await out.req("set", { id: farVolId, component: "audio-volume", value: { label: `W16_${fi}`, inOut: 1, outIn: 1, radius: 10 + fi } });
-  const koCapW = outQ.msgs.length;
-  await inQ.req("say", { text: "cap3-world-overflow" });
-  await pause("confirm CAP3 world-radius overflow fails closed at 15 m", 120);
-  const cap3WorldLeaked = outQ.since(koCapW).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "cap3-world-overflow"));
+  // Tested for BOTH room variant and world-radius variant! Decoys are pipelined via Promise.all so the entire burst lands
+  // well inside PRIVACY_LOST_GRACE_MS (previously 17 serial polling req()s could outrun 1000 ms on a busy runner). Since t0
+  // starts before delete and ends after the say reply, server elapsed <= client elapsed: any leak < PRIVACY_LOST_GRACE_MS
+  // is a real leak and fails immediately; only a leak >= PRIVACY_LOST_GRACE_MS retries once cleanly.
+  const decoyBurst = (prefix, from, to) => Promise.all(
+    Array.from({ length: to - from + 1 }, (_, i) => {
+      const fi = from + i;
+      return out.req("set", { id: farVolId, component: "audio-volume", value: { label: `${prefix}_${fi}`, inOut: 1, outIn: 1, radius: 10 + fi } });
+    }),
+  );
+  let cap3RoomLeaked = false, cap3RoomMs = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await pause("let prevGeos clear before CAP3", 1050);
+    const cap3R = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "CapRoom", inOut: 1, outIn: 1, radius: 5 } } });
+    const cap3Id = cap3R.refs?.[0]?.id;
+    await tryUntil("InQ enters CapRoom", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === cap3Id), { ms: 1500, step: 20 });
+    const t0 = performance.now();
+    await out.req("delete", { id: cap3Id });
+    await decoyBurst(`C14a${attempt}`, 1, 14);
+    const koCap14 = outQ.msgs.length;
+    await inQ.req("say", { text: `cap3-14-control-${attempt}` });
+    await decoyBurst(`C17a${attempt}`, 15, 17);
+    await inQ.req("say", { text: `cap3-17-overflow-${attempt}` });
+    cap3RoomMs = Math.round(performance.now() - t0);
+    await pause("confirm CAP3 room 14 control & 17 overflow both held at 15 m", 120);
+    cap3RoomLeaked = outQ.since(koCap14).some((m) => m.type === "log" && (m.entries ?? []).some((e) => new RegExp(`cap3-(14-control|17-overflow)-${attempt}$`).test(e.body?.text ?? "")));
+    if (!cap3RoomLeaked || cap3RoomMs < PRIVACY_LOST_GRACE_MS) break;
+  }
+  let cap3WorldLeaked = false, cap3WorldMs = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await pause("let CAP3 room floodUntil expire", 1050);
+    const t0 = performance.now();
+    await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 2, radius: 5 } });
+    await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 3, radius: 20 } });
+    await decoyBurst(`W16a${attempt}`, 1, 16);
+    const koCapW = outQ.msgs.length;
+    await inQ.req("say", { text: `cap3-world-overflow-${attempt}` });
+    cap3WorldMs = Math.round(performance.now() - t0);
+    await pause("confirm CAP3 world-radius overflow fails closed at 15 m", 120);
+    cap3WorldLeaked = outQ.since(koCapW).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === `cap3-world-overflow-${attempt}`));
+    if (!cap3WorldLeaked || cap3WorldMs < PRIVACY_LOST_GRACE_MS) break;
+  }
   await out.req("delete", { id: farVolId });
 
   const denR = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "Den", inOut: 0.3, outIn: 1 } } });
@@ -626,7 +660,7 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   ok(!!wideNotice && !farGotDuringWiden && !!farGotAfterWiden && !!moveNotice && !!delNotice && !!agGotDel && !agGotLeft && !outGotDuringDel
     && !cap3RoomLeaked && !cap3WorldLeaked && !!denNotice && !!chairKeptHyst && !!warmed && !heardAfterShrink && !!hc1Warmed && !hc1Leaked,
     "SP4b walked-in W2/W6 + nested removal + G15 agent inbox, CAP3 room/world overflow floodUntil, chair-move hysteresis, COAL1 same-tick & HC1 walked-in hysteresis clear",
-    { wideNotice: wideNotice?.zone?.notice, farGotDuringWiden, farGotAfterWiden, moveNotice: moveNotice?.notice, delNotice: delNotice?.notice, agGotDel: agGotDel?.text, agGotLeft, outGotDuringDel, cap3RoomLeaked, cap3WorldLeaked, denNotice: denNotice?.notice, chairKeptHyst, warmed, heardAfterShrink, hc1Warmed, hc1Leaked });
+    { wideNotice: wideNotice?.zone?.notice, farGotDuringWiden, farGotAfterWiden, moveNotice: moveNotice?.notice, delNotice: delNotice?.notice, agGotDel: agGotDel?.text, agGotLeft, outGotDuringDel, cap3RoomLeaked, cap3RoomMs, cap3WorldLeaked, cap3WorldMs, denNotice: denNotice?.notice, chairKeptHyst, warmed, heardAfterShrink, hc1Warmed, hc1Leaked });
 
   // SP5 (N-evict + N-gain + M51): activeSince high-water mark preserves legacy/anonymous history (M51 + N-gain)
   //                               while failing closed forever on evicted booth says even after booth deletion & restart (N-evict)
