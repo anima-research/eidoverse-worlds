@@ -249,8 +249,12 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
     "RG15 #14 custom body contacts: relay and reach verb agree on touch, fail-closed intimate, and absent points",
     { vWing, rWingCls, vBeak, rBeakCls, vHand, allowedWing: allowedWing?.reach, droppedHand: droppedHand?.reach }); }
 // ---- #14 M1 + S3: VRM0 node-anchored tail tip & mid-tail gated by coordinates + per-target wire canonicalization ----
-{ const { bodyProfileFromGltf } = await import("../../shared/contact.js");
-  const draProf = bodyProfileFromGltf({
+{ const THREE = await import("three");
+  const { rigMath } = await import("../../shared/rig.js");
+  const { contactAnchorCtxForGltf } = rigMath(THREE);
+  const { bodyProfileFromGltf } = await import("../../shared/contact.js");
+  const profileOf = (g: any) => bodyProfileFromGltf(g, contactAnchorCtxForGltf(g));
+  const draProf = profileOf({
     asset: { version: "2.0", extras: { eidoverse: { contacts: {
       nape: { offset: [0, 1.5, -0.1], tier: "social", tags: ["neck"] },
     } } } },
@@ -286,9 +290,12 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
     && rNape?.reach?.rightHand?.t?.point === "nape" && rAlias?.reach?.rightHand?.t?.point === "shoulder_l",
     "RG15b #14 VRM0 node-anchored tail tip & mid-tail are gated by coordinates at relay and authority, and wire aliases resolve per target",
     { rSpaceTip: rSpaceTip?.reach, rSpaceMid: rSpaceMid?.reach, rWorldTip: rWorldTip?.reach, rWorldMid: rWorldMid?.reach, vAtTip, vAtMid, rNape: rNape?.reach, rAlias: rAlias?.reach }); }
-// ---- #14 M3: authority reach {at} gates EVERY body hit (consenting winged neighbour cannot capture non-consenting body) ----
-{ const { bodyProfileFromGltf } = await import("../../shared/contact.js");
-  const wingProf = bodyProfileFromGltf({
+// ---- #14 M3 + R5 M1: authority & relay gate EVERY overlapping body hit (no masking hole) ----
+{ const THREE = await import("three");
+  const { rigMath } = await import("../../shared/rig.js");
+  const { contactAnchorCtxForGltf } = rigMath(THREE);
+  const { bodyProfileFromGltf } = await import("../../shared/contact.js");
+  const wingGltf = {
     asset: { version: "2.0" },
     scenes: [{ nodes: [0] }],
     nodes: [
@@ -297,7 +304,8 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
       { name: "WingR", translation: [-1.5, 0.0, 0.0], extras: { eidoverse: { contact: { name: "wing_r", tier: "social", radius: 0.3 } } } },
     ],
     extensions: { VRMC_vrm: { humanoid: { humanBones: { chest: { node: 0 } } } } },
-  });
+  };
+  const wingProf = bodyProfileFromGltf(wingGltf, contactAnchorCtxForGltf(wingGltf));
   const pWg = person("PWg", "wg", [4, 0, 14]), pCb = person("PCb", "cb", [5, 0, 14]), pCa = person("PCa", "ca", [5, 0, 14.6]);
   pWg.contacts = wingProf.contacts; pWg.bounds = wingProf.bounds;
   req(pWg, "consent", { touch: true });
@@ -306,16 +314,16 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
   ok(vMulti?.code === "consent" && vMulti.class === "intimate",
     "RG15c #14 M3 authority reach {at} gates every overlapping body (consenting winged neighbour cannot bypass non-consenting chest)",
     vMulti);
-  // R4 SHOULD 1 (griefing priority): inside PCb's core cylinder, distant PWg's touch:false receiver cannot veto touching consenting PCb
+  // R5 M1 (no masking hole): a consenting body standing inside a touch:false body's wing must NOT unlock the wing
   req(pWg, "consent", { touch: false });
   req(pCb, "consent", { touch: true });
-  const vGriefCore = req(pCa, "reach", { at: [5, 1.3, 14] });
-  const rGriefCore = reachTo(pCa, { p: [5, 1.3, 14] });
-  const vGriefWing = rf(req(pCa, "reach", { at: [4.5, 1.3, 14] }));
+  const vNoMask = rf(req(pCa, "reach", { at: [5, 1.3, 14] }));
+  const rNoMask = reachTo(pCa, { p: [5, 1.3, 14] });
+  const rSpaceNoMask = reachTo(pCa, { space: "PCb", p: [0, 1.3, 0] });
   idle(pCa);
-  ok(vGriefCore?.ok && vGriefCore.touching === pCb.actorId && !!rGriefCore?.reach && vGriefWing?.code === "consent",
-    "RG15c #14 R4 core-cylinder priority stops distant touch:false receiver from vetoing reach into consenting torso while still gating outer wing",
-    { vGriefCore, rGriefCore: rGriefCore?.reach, vGriefWing });
+  ok(vNoMask?.code === "consent" && !rNoMask?.reach && !rSpaceNoMask?.reach,
+    "RG15c #14 R5 M1 consenting body standing inside touch:false wing cannot mask the wing at authority or relay (world or space)",
+    { vNoMask, rNoMask: rNoMask?.reach, rSpaceNoMask: rSpaceNoMask?.reach });
   // R4 SHOULD 2 (S3): overlapping consenting wings record `primary` in P.reaches so revoking `primary` emits body-revoked
   const pWg2 = person("PWg2", "w2", [3.6, 0, 14]);
   pWg2.contacts = wingProf.contacts; pWg2.bounds = wingProf.bounds;

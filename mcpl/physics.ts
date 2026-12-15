@@ -369,7 +369,7 @@ async function skeletonOf(g: any, key: string): Promise<Record<string, any> | nu
       Object.defineProperty(P, "__wingBones", { value: Object.keys(wingParent), enumerable: false });
     }
     // VRM 0.x bodies face -Z; the reach frame algebra needs to know (non-enumerable: not part of P's contract)
-    Object.defineProperty(P, "__vrm0", { value: !!g.extensions?.VRM, enumerable: false });
+    Object.defineProperty(P, "__vrm0", { value: m.rig.isVrm0(g), enumerable: false });
     Object.defineProperty(P, "__restAxes", { value: restAxes, enumerable: false });
     return P;
   } catch (e) {

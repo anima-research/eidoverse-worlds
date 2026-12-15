@@ -224,27 +224,31 @@ function avatar() {
       g.asset = { ...(g.asset ?? {}), extras: { eidoverse: { contacts: {
         hip_tag: { bone: 'hips', offset: [0.1, -0.2, -0.3], tier: 'social' },
         btail: { bone: 'hips', offset: [0, -0.45, -0.9], tier: 'intimate' },
+        uc_wing: { bone: 'upperChest', offset: [0.9, 0.1, -0.15], tier: 'intimate' },
+        lsh_tag: { bone: 'leftShoulder', offset: [0, 0, -0.6], tier: 'social' },
         halo: { offset: [0, 2.0, 0.2], tier: 'social' },
       } } } };
     });
     const { vrm, root } = await loadRealVrm(bytes);
     const profRig = bodyProfileFromGltf(json, contactAnchorCtxForGltf(json));
-    const profJson = bodyProfileFromGltf(json);
     const marks = deriveLandmarks({ root, vrm: Object.assign(vrm, { userData: { ...(vrm.userData ?? {}), contactSpecs: profRig.contacts } }) });
-    for (const name of ['tail_tip', 'wing_tip', 'hip_tag', 'btail', 'halo']) {
+    for (const name of ['tail_tip', 'wing_tip', 'hip_tag', 'btail', 'uc_wing', 'lsh_tag', 'halo']) {
       const browserPos = landmarkWorld(marks.get(name)).pos;
-      for (const [kind, prof] of [['rig', profRig], ['json', profJson]] as const) {
-        const rec = prof.bounds!.receivers.find((r: any) => r.name === name)!;
-        const d = Math.hypot(browserPos.x - rec.pts[0][0], browserPos.y - rec.pts[0][1], browserPos.z - rec.pts[0][2]);
-        assert.ok(d < 1e-4, `${label}/${kind} three-vrm parity for ${name}: gap=${d}`);
-      }
+      const rec = profRig.bounds!.receivers.find((r: any) => r.name === name)!;
+      assert.ok(rec, `${label} rig produced receiver for ${name}`);
+      const d = Math.hypot(browserPos.x - rec.pts[0][0], browserPos.y - rec.pts[0][1], browserPos.z - rec.pts[0][2]);
+      assert.ok(d < 1e-4, `${label}/rig three-vrm parity for ${name}: gap=${d}`);
     }
-    const btailPos = landmarkWorld(marks.get('btail')).pos;
-    const hipsPos = vrm.humanoid.getNormalizedBoneNode('hips').getWorldPosition(new THREE.Vector3());
-    const midBtail = hipsPos.clone().lerp(btailPos, 0.5);
-    for (const [kind, prof] of [['rig', profRig], ['json', profJson]] as const) {
-      assert.equal(pointClass([0, 0, 0], btailPos.toArray(), prof.bounds), 'intimate', `${label}/${kind}: drawn btail tip gated as intimate`);
-      assert.equal(pointClass([0, 0, 0], midBtail.toArray(), prof.bounds), 'intimate', `${label}/${kind}: drawn btail midpoint gated as intimate`);
+    for (const [name, bone, wantCls] of [
+      ['btail', 'hips', 'intimate'],
+      ['uc_wing', 'upperChest', 'intimate'],
+      ['lsh_tag', 'leftShoulder', 'touch'],
+    ] as const) {
+      const tipPos = landmarkWorld(marks.get(name)).pos;
+      const bonePos = vrm.humanoid.getNormalizedBoneNode(bone).getWorldPosition(new THREE.Vector3());
+      const midPos = bonePos.clone().lerp(tipPos, 0.5);
+      assert.equal(pointClass([0, 0, 0], tipPos.toArray(), profRig.bounds), wantCls, `${label}: drawn ${name} tip gated as ${wantCls}`);
+      assert.equal(pointClass([0, 0, 0], midPos.toArray(), profRig.bounds), wantCls, `${label}: drawn ${name} midpoint gated as ${wantCls}`);
     }
   }
 }

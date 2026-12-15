@@ -112,13 +112,6 @@ export function pointClass(bodyAt, p, extent = null) {
   return pointClassInfo(bodyAt, p, extent)?.cls ?? null;
 }
 
-/** Priority rule: when a coordinate point lands inside any body's core cylinder, gate only the core hits so another
- *  body's outer receivers (wings, tails, or wide-radius receivers) cannot veto a reach into someone's torso. */
-export function selectBodyHits(hits) {
-  const cores = hits.filter((h) => h.core);
-  return cores.length ? cores : hits;
-}
-
 const listed = (t, list, who) => !!t?.[list] && Object.hasOwn(t[list], who);
 /** What the authority holds for one body: each gate as chosen (undefined = never chosen) and the two lists. */
 export function tableOf(P, who) { const t = P.consent?.[who];

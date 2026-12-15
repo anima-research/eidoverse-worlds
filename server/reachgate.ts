@@ -1,5 +1,5 @@
 import { CONTACT_POINTS, extentFromContacts } from "../shared/contact.js";
-import { namedPointClass, pointClass, pointClassInfo, selectBodyHits } from "../shared/protocol/consent.js";
+import { namedPointClass, pointClass } from "../shared/protocol/consent.js";
 import { normalizeReachTarget, REACH_LIMBS } from "../shared/reachwire.js";
 import { bodyBreakOf, bodyRangeOf } from "../shared/protocol/physconst.js";
 import type { Client } from "./world.ts";
@@ -38,15 +38,15 @@ function unturn(pose: any, v: number[]): number[] {
   return [v[0] * c - v[2] * sn, v[1], v[0] * sn + v[2] * c];
 }
 function bodiesAt(c: Client, pt: number[]): Hit[] {
-  const out: (Hit & { core: boolean })[] = [];
+  const out: Hit[] = [];
   for (const o of c.world?.clients ?? []) {
     if (!bodyLeg(o) || sameBody(c, o) || !fin3(o.lastPose?.p)) continue;
     const at = o.lastPose!.p!, s = poseScale(o.lastPose);
     const d = unturn(o.lastPose, [pt[0] - at[0], pt[1] - at[1], pt[2] - at[2]]);
-    const info = pointClassInfo([0, 0, 0], [d[0] / s, d[1] / s, d[2] / s], o.bounds ?? extentFromContacts(o.contacts));
-    if (info) out.push({ tc: o, cls: info.cls as Cls, point: null, core: info.core });
+    const cls = pointClass([0, 0, 0], [d[0] / s, d[1] / s, d[2] / s], o.bounds ?? extentFromContacts(o.contacts)) as Cls | null;
+    if (cls) out.push({ tc: o, cls, point: null });
   }
-  return selectBodyHits(out);
+  return out;
 }
 /** The world's range (@world.body-default.range), asked before consent so an answer out of range reads the same whatever
  *  `tc`'s gates. `from` is the asker's position (the caller says which pose); m between the two bodies' roots. `held`: a drag

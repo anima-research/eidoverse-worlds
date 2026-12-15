@@ -133,34 +133,65 @@ export function rigMath(THREE) {
     return av;
   }
 
-  /** Attach raw glTF node proxies to a `makeAvatar` rig and return the contact anchor context shared by MCPL
-   *  `ReachBody` and server `bodyProfileFromGltf`, matching `three-vrm`'s `rotateVRM0` scene and normalized bones. */
+  /** Attach raw glTF node proxies (and normalized proxies for humanoid bones outside `PARENT`, e.g. `upperChest`,
+   *  shoulders, fingers, toes, jaw, eyes) to a `makeAvatar` rig and return the single contact anchor context shared
+   *  by MCPL `ReachBody` and server `bodyProfileFromGltf`, matching `three-vrm`'s `rotateVRM0` scene and normalized bones. */
   function makeContactAnchorCtx(av, g, P = {}) {
     const rawProxies = new Map();
+    const normProxies = new Map();
     const tmp = new THREE.Vector3();
     let nodeParent = null;
+    let hbMap = null;
     let humanoidByIdx = null;
     let wm = null;
-    const proxyForIndex = (idx) => {
-      if (!g || !Array.isArray(g.nodes) || !g.nodes[idx]) return null;
-      if (rawProxies.has(idx)) return rawProxies.get(idx);
-      if (!nodeParent) {
-        nodeParent = new Map();
-        g.nodes.forEach((n, i) => (n?.children ?? []).forEach((c) => nodeParent.set(c, i)));
-        const hb = humanBones(g) ?? {};
-        humanoidByIdx = new Map();
-        for (const [bName, bIdx] of Object.entries(hb)) if (Number.isInteger(bIdx)) humanoidByIdx.set(bIdx, bName);
-        wm = worldMatrices(g);
-      }
-      const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scale = new THREE.Vector3();
-      wm(idx).decompose(pos, quat, scale);
+    let wp = null;
+    const ensureGraph = () => {
+      if (nodeParent) return;
+      nodeParent = new Map();
+      if (Array.isArray(g?.nodes)) g.nodes.forEach((n, i) => (n?.children ?? []).forEach((c) => nodeParent.set(c, i)));
+      hbMap = g && typeof g === 'object' ? (humanBones(g) ?? {}) : {};
+      humanoidByIdx = new Map();
+      for (const [bName, bIdx] of Object.entries(hbMap)) if (Number.isInteger(bIdx)) humanoidByIdx.set(bIdx, bName);
+      wm = Array.isArray(g?.nodes) ? worldMatrices(g) : null;
+      wp = Array.isArray(g?.nodes) ? worldPositions(g) : null;
+    };
+    const nearestAvAncestor = (startIdx) => {
       let ancBone = null;
       const seen = new Set();
-      for (let p = idx; p != null && !seen.has(p); p = nodeParent.get(p)) {
+      for (let p = startIdx; p != null && !seen.has(p); p = nodeParent.get(p)) {
         seen.add(p);
         const bn = humanoidByIdx.get(p);
         if (bn && av.nodes[bn]) { ancBone = bn; break; }
       }
+      return ancBone;
+    };
+    const boneProxy = (b) => {
+      if (av.nodes[b]) return av.nodes[b];
+      if (normProxies.has(b)) return normProxies.get(b);
+      if (!g || !Array.isArray(g.nodes)) return null;
+      ensureGraph();
+      const idx = hbMap[b];
+      if (!Number.isInteger(idx) || !g.nodes[idx] || !wp) return null;
+      const ancBone = nearestAvAncestor(nodeParent.get(idx));
+      const proxy = new THREE.Object3D();
+      proxy.name = b;
+      const pos = wp(idx).clone();
+      const base = ancBone && P[ancBone] ? P[ancBone] : new THREE.Vector3(0, 0, 0);
+      proxy.position.copy(pos).sub(base);
+      // Normalized humanoid bones carry identity local rest rotation (only VRM0's scene/pivot π-turn applies).
+      (ancBone ? av.nodes[ancBone] : av.pivot).add(proxy);
+      av.root.updateMatrixWorld(true);
+      normProxies.set(b, proxy);
+      return proxy;
+    };
+    const proxyForIndex = (idx) => {
+      if (!g || !Array.isArray(g.nodes) || !g.nodes[idx]) return null;
+      if (rawProxies.has(idx)) return rawProxies.get(idx);
+      ensureGraph();
+      if (!wm) return null;
+      const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scale = new THREE.Vector3();
+      wm(idx).decompose(pos, quat, scale);
+      const ancBone = nearestAvAncestor(idx);
       const proxy = new THREE.Object3D();
       proxy.name = g.nodes[idx]?.name || `contact_node_${idx}`;
       const base = ancBone && P[ancBone] ? P[ancBone] : new THREE.Vector3(0, 0, 0);
@@ -173,7 +204,7 @@ export function rigMath(THREE) {
       return proxy;
     };
     return {
-      boneNode: (b) => av.nodes[b] ?? null,
+      boneNode: (b) => boneProxy(b),
       rawNode: (n, idx) => {
         if (Number.isInteger(idx)) return proxyForIndex(idx);
         if (n && g && Array.isArray(g.nodes)) {

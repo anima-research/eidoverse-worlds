@@ -192,13 +192,14 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   check("#14 S4 cached refusal matches canonical point across wire alias (left shoulder == shoulder_l)",
     rAlias.ok === false && /Ann's consent refused it/.test(rAlias.text) && !agAlias.reaches.has("rightHand"), rAlias.text);
 
-  // R4 N2: custom declared point `nape` (which without targetContacts aliases to `neck_back`) pins targetSpecs wiring
+  // R5 S3: cached refusal on `neck_back` must NOT shadow a reach to declared custom `nape` (without targetSpecs both
+  // canonicalize to `neck_back` and falsely refuse — pins targetSpecs wiring at agent-reach.ts:237)
   const agSpec = reacher([2, 0, 0]);
   agSpec.reaching.reachBodySync = () => ({ contactSpecs: { nape: { offset: [0, 1.5, -0.1], tier: "social", declared: true }, neck_back: { bone: "neck", tier: "familiar" } } });
-  agSpec.reachRefusals.push({ to: "a-ann", cls: "touch", why: "prior nape refusal", limb: "rightHand", point: "nape", ts: Date.now() - 1000 });
+  agSpec.reachRefusals.push({ to: "a-ann", cls: "touch", why: "prior neck_back refusal", limb: "rightHand", point: "neck_back", ts: Date.now() - 1000 });
   const rNape = await agSpec.reach("rightHand", { who: "Ann", point: "nape" });
-  check("#14 R4 N2 cached refusal passes targetContacts so declared nape matches nape rather than humanoid alias neck_back",
-    rNape.ok === false && /Ann's consent refused it/.test(rNape.text) && !agSpec.reaches.has("rightHand"), rNape.text);
+  check("#14 R5 S3 targetSpecs keeps declared nape distinct from cached neck_back refusal (kills S4-noSpecs)",
+    rNape.ok !== false && agSpec.reaches.has("rightHand"), rNape.text);
 }
 
 {

@@ -168,17 +168,16 @@ const BODY_VERBS = {
         const info = C.pointClassInfo(b.at, a.at, ext);
         if (info) hits.push({ to: k, cls: info.cls, core: info.core, d: dist(b.at, a.at) });
       }
-      const selected = C.selectBodyHits(hits);
-      if (!selected.length) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }
-      for (const h of selected) outOfRange(w, actor, me, h.to);
+      if (!hits.length) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }
+      for (const h of hits) outOfRange(w, actor, me, h.to);
       const gates = [];
-      for (const h of selected) {
+      for (const h of hits) {
         const g = bodyGate(w, actor, h.to, "touch", { cls: h.cls, spec: { point: null, at: a.at } });
         if (!g.ok) { w.presenceDirty = true; refuse(g.code, g.reason, g.fix, { class: g.class, stripped: true }); }
         gates.push({ h, g });
       }
       delete P.reaches?.[actor];
-      const primary = selected.find((h) => h.core) ?? selected.reduce((a0, b0) => (b0.d < a0.d ? b0 : a0));
+      const primary = hits.find((h) => h.core) ?? hits.reduce((a0, b0) => (b0.d < a0.d ? b0 : a0));
       // Deliver non-primary hits first and primary last so P.reaches[actor] records primary.to — matching `touching` in the reply.
       for (const { h, g } of gates) if (h !== primary) g.deliver();
       gates.find(({ h }) => h === primary).g.deliver();

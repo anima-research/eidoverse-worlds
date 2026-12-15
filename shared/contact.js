@@ -10,7 +10,7 @@ export const MIN_CONTACT_Y_M = -0.5;
 export const MAX_CONTACT_Y_M = 3.5;
 export const DEFAULT_RECEIVER_RADIUS = 0.20;
 export const MIN_RECEIVER_RADIUS = 0.05;
-export const MAX_RECEIVER_RADIUS = 1.0;
+export const MAX_RECEIVER_RADIUS = 0.35;
 export const TIERS = ['social', 'familiar', 'intimate'];
 export const CONTACT_NAME_RE = /^[a-z][a-z0-9_]{0,47}$/;
 export const CONTACT_TAG_RE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -375,65 +375,25 @@ export function extentFromContacts(contacts) {
   return { humanoid: true, receivers };
 }
 
-/** Pure-JSON anchor context fallback when no Three.js headless rig (`shared/rig.js:contactAnchorCtxForGltf`) is passed.
- *  Matches `three-vrm`: both raw nodes and `humanoid.normalizedHumanBonesRoot` sit inside `vrm.scene` (VRM0 π-turned),
- *  normalized bones have identity local rotation so their `offset` is only π-turned on VRM0, and `avatar.root` sits outside. */
-function gltfSceneAnchorCtx(scene, { vrm0 = false, hb = null } = {}) {
-  const flip = (p) => (vrm0 ? [-p[0], p[1], -p[2]] : [p[0], p[1], p[2]]);
-  return {
-    boneNode: (b) => {
-      const idx = hb?.[b];
-      const m = Number.isInteger(idx) ? scene.nodeWorlds[idx] : null;
-      return m ? { kind: 'bone', m } : null;
-    },
-    rawNode: (n, idx) => {
-      const i = Number.isInteger(idx) ? idx : (n ? scene.byName.get(n) : undefined);
-      const m = i != null ? scene.nodeWorlds[i] : null;
-      return m ? { kind: 'raw', m } : null;
-    },
-    rootNode: () => ({ kind: 'root' }),
-    localToWorld: (node, off) => {
-      if (node.kind === 'bone') {
-        const base = flip([node.m[12], node.m[13], node.m[14]]);
-        const fo = flip(off);
-        return [base[0] + fo[0], base[1] + fo[1], base[2] + fo[2]];
-      }
-      if (node.kind === 'raw') return flip(scene.applyMat(node.m, off[0], off[1], off[2]));
-      return off.slice();
-    },
-  };
-}
-
-/** Resolve one contact spec's rest-pose position in the browser-drawn body-local frame. */
-export function contactRestPosition(spec, scene, { vrm0 = false, hb = null, anchorCtx = null } = {}) {
-  const ctx = anchorCtx ?? gltfSceneAnchorCtx(scene, { vrm0, hb });
-  if (!spec?.bone && !spec?.node && spec?.nodeIndex === undefined && !fin3(spec?.offset)) return null;
-  const pos = contactAnchorPosition(spec, ctx);
-  if (!pos) return null;
-  const nodeIdx = (!spec.bone && (spec.nodeIndex !== undefined || spec.node))
-    ? (Number.isInteger(spec.nodeIndex) ? spec.nodeIndex : (spec.node ? (scene.byName.get(spec.node) ?? null) : null))
-    : null;
-  return { at: pos.at, base: pos.base, nodeIdx };
-}
-
 /** Parse both a body's advertised contacts and its browser-frame clamped contact receivers from glTF JSON in one pass.
- *  When `anchorCtx` is provided (from `shared/rig.js:contactAnchorCtxForGltf` / `makeContactAnchorCtx`), receiver
- *  positions come directly from the shared `makeAvatar` headless rig. Points outside `±2.5 m` horizontally or
- *  `[-0.5, 3.5] m` vertically are dropped and radii are clamped to `<= 1.0 m` so no asset can inflate a huge box.
- *  Non-humanoids always keep their clamped `meshBox` (or core cylinder fallback when meshless) alongside declared receivers.
+ *  Requires `anchorCtx` (from `shared/rig.js:contactAnchorCtxForGltf` / `makeContactAnchorCtx`) so there is a single
+ *  headless-rig frame implementation across server and MCPL. Out-of-range chain tips are clipped (in-clamp ancestors
+ *  stay covered) and radii are clamped to `<= 0.35 m`. Non-humanoids always keep their clamped `meshBox` (or core
+ *  cylinder fallback when meshless) alongside declared receivers.
  *  @returns {{ contacts: Record<string, ContactPoint>, bounds: BodyBounds | null }} */
-export function bodyProfileFromGltf(gltf, anchorCtx = null) {
+export function bodyProfileFromGltf(gltf, anchorCtx) {
+  if (!anchorCtx || typeof anchorCtx.localToWorld !== 'function') {
+    throw new Error('bodyProfileFromGltf requires anchorCtx from shared/rig.js');
+  }
   const contacts = contactsFromGltf(gltf);
   const hb = gltf && typeof gltf === 'object' ? humanBones(gltf) : null;
   const humanoid = !!hb;
-  const vrm0 = !!(gltf && typeof gltf === 'object' && !gltf.extensions?.VRMC_vrm && gltf.extensions?.VRM);
   const scene = walkGltfScene(gltf);
-  const ctx = anchorCtx ?? gltfSceneAnchorCtx(scene, { vrm0, hb });
   const humanoidNodes = new Set(hb ? Object.values(hb).filter(Number.isInteger) : []);
   const rawNodeOrigin = (idx) => {
-    const n = ctx.rawNode ? ctx.rawNode(undefined, idx) : null;
+    const n = anchorCtx.rawNode ? anchorCtx.rawNode(undefined, idx) : null;
     if (!n) return null;
-    const p = ctx.localToWorld(n, [0, 0, 0]);
+    const p = anchorCtx.localToWorld(n, [0, 0, 0]);
     return fin3(p) ? p : null;
   };
   /** @type {ContactReceiver[]} */
@@ -441,15 +401,20 @@ export function bodyProfileFromGltf(gltf, anchorCtx = null) {
   for (const [name, spec] of Object.entries(contacts)) {
     const include = !!spec?.declared || (!humanoid && spec?.how === 'bounds');
     if (!include) continue;
-    const res = contactRestPosition(spec, scene, { vrm0, hb, anchorCtx: ctx });
-    if (!res || !inBodyClamp(res.at)) continue;
-    const pts = [res.at];
-    if (res.nodeIdx !== null) {
-      // Walk the full raw-node parent chain (cycle-guarded) up to the nearest humanoid ancestor so long tails/wings are
-      // covered all the way to their base without claiming empty air beside them. On non-humanoid bodies (no humanoid
-      // ancestor), the chain naturally terminates at the scene root.
-      const seen = new Set([res.nodeIdx]);
-      let cur = scene.parentOf.get(res.nodeIdx);
+    if (!spec.bone && !spec.node && spec.nodeIndex === undefined && !fin3(spec.offset)) continue;
+    const pos = contactAnchorPosition(spec, anchorCtx);
+    if (!pos) continue;
+    const nodeIdx = (!spec.bone && (spec.nodeIndex !== undefined || spec.node))
+      ? (Number.isInteger(spec.nodeIndex) ? spec.nodeIndex : (spec.node ? (scene.byName.get(spec.node) ?? null) : null))
+      : null;
+    const pts = [];
+    if (inBodyClamp(pos.at)) pts.push(pos.at);
+    if (nodeIdx !== null) {
+      // Walk the full raw-node parent chain (cycle-guarded) up to the nearest humanoid ancestor, keeping every in-clamp
+      // point so a tail or wing extending past the clamp still covers its in-clamp base. On non-humanoid bodies (no
+      // humanoid ancestor), the chain naturally terminates at the scene root.
+      const seen = new Set([nodeIdx]);
+      let cur = scene.parentOf.get(nodeIdx);
       while (cur != null && !seen.has(cur)) {
         seen.add(cur);
         const pp = rawNodeOrigin(cur);
@@ -457,10 +422,11 @@ export function bodyProfileFromGltf(gltf, anchorCtx = null) {
         if (humanoidNodes.has(cur)) break;
         cur = scene.parentOf.get(cur);
       }
-    } else if (spec.bone && res.base && inBodyClamp(res.base)) {
-      const dx = res.at[0] - res.base[0], dy = res.at[1] - res.base[1], dz = res.at[2] - res.base[2];
-      if (Math.hypot(dx, dy, dz) > 0.05) pts.push(res.base);
+    } else if (spec.bone && pos.base && inBodyClamp(pos.base)) {
+      const dx = pos.at[0] - pos.base[0], dy = pos.at[1] - pos.base[1], dz = pos.at[2] - pos.base[2];
+      if (!pts.length || Math.hypot(dx, dy, dz) > 0.05) pts.push(pos.base);
     }
+    if (!pts.length) continue;
     const radius = (!spec.declared && spec.how === 'bounds' && name === 'center' && scene.meshBounds)
       ? clampNum(Math.max(
         (scene.meshBounds.max[0] - scene.meshBounds.min[0]) / 2,
