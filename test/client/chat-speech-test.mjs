@@ -141,13 +141,15 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   const nQuietLegacy = audioVolumeNotice(quietRoom, legacyCfg);
   const nWide = audioVolumeNotice(makeBoxVol('w', [0, 0, 0], [4, 4, 4], { label: 'Stage', inOut: 1, outIn: 1, radius: 100 }), proxCfg);
   const nNarrow = audioVolumeNotice(makeBoxVol('n', [0, 0, 0], [4, 4, 4], { label: 'Nook', inOut: 1, outIn: 1, radius: 6 }), proxCfg);
-  check('PS4 audioVolumeNotice discloses readChat holders (S5), honest attenuated text range (PE), and reach-widening/narrowing notices (M1)',
-    typeof nBooth === 'string' && /read all chat here \(owners by default\)/i.test(nBooth) && /Booth/.test(nBooth)
+  const nOneWayBooth = audioVolumeNotice(makeBoxVol('ow', [0, 0, 0], [4, 4, 4], { label: 'Glass', inOut: 0, outIn: 1 }), proxCfg);
+  check('PS4 audioVolumeNotice discloses readChat holders (S5), non-outBlocked booth wording, attenuated text range (PE), and reach widening/narrowing (M1)',
+    typeof nBooth === 'string' && /read all chat here \(owners by default\)/i.test(nBooth) && /and you can't hear them/.test(nBooth) && /Booth/.test(nBooth)
+    && typeof nOneWayBooth === 'string' && /People outside can't hear or read you here\. People allowed to read all chat here \(owners by default\) can read it\./.test(nOneWayBooth) && !/and you can't hear them/.test(nOneWayBooth)
     && typeof nQuiet === 'string' && /Voice is quieter outside/.test(nQuiet) && /20 m/.test(nQuiet)
     && typeof nQuietLegacy === 'string' && /whole world/.test(nQuietLegacy)
     && typeof nWide === 'string' && /carry 100 m here/i.test(nWide)
     && typeof nNarrow === 'string' && /only heard within 6 m here/i.test(nNarrow),
-    JSON.stringify({ nBooth, nQuiet, nQuietLegacy, nWide, nNarrow }));
+    JSON.stringify({ nBooth, nOneWayBooth, nQuiet, nQuietLegacy, nWide, nNarrow }));
 
   // PS4b (PB + uncovered mutant #1): higher-priority enclosing volume CANNOT dissolve an inner inOut===0 booth,
   // and inOut===0 booths still isolate outside listeners in legacy (proximity: false) worlds.

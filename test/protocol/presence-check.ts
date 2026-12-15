@@ -30,6 +30,8 @@ import { readLog } from "../../shared/protocol/fold.js";
 import { auditScripts } from "../../shared/protocol/scriptaudit.js";
 import { runScript } from "../../shared/protocol/sandbox.js";
 import { SpeechGate } from "../../server/speech-gate.ts";
+import { openLive } from "../../server/livehost.ts";
+import { request as authRequest } from "../../shared/protocol/authority.js";
 
 const root = scratch("presence");
 const { ok, done } = suite("presence-check", { quiet: true, cap: 500 });
@@ -356,21 +358,22 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const outGotFlicker = out.since(koFlick).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "flicker-secret"));
   ok(!outGotFlicker, "SP2e N-flicker + S4 stepping 1 frame outside booth + earmuffs keeps fail-private hold", { outGotFlicker });
 
-  // SP2c (N-edit + privacyLost 1 s grace hold): disabled:true sends immediate privacyLost notice, holds in-flight say during
-  //                                             the 1 s grace window, and delivers once grace expires
+  // SP2c (N-edit + privacyLost 1 s grace hold): disabled:true sends immediate privacyLost notice, holds in-flight say past
+  //                                             250 ms (kills 1000→100 ms grace mutant), and delivers once 1 s expires
   const kaDis = inA.msgs.length;
   await ann.req("set", { id: boothId, component: "disabled", value: true });
   const lostSt = await tryUntil("InA receives immediate privacyLost notice when booth disabled", () => inA.since(kaDis).find((m) => m.type === "speech-state" && m.privacyLost === true), { ms: 2000, step: 20 });
+  await pause("still inside 1 s grace hold (past 100 ms)", 250);
   const koGrace = out.msgs.length;
   await inA.req("say", { text: "in-flight-during-grace" });
   await pause("confirm in-flight say stays withheld during 1 s privacyLost grace hold", 150);
   const outGotGrace = out.since(koGrace).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "in-flight-during-grace"));
-  await pause("let 1 s privacyLost grace hold expire", 950);
+  await pause("let 1 s privacyLost grace hold expire", 700);
   const ko3 = out.msgs.length;
   await inA.req("say", { text: "door-open" });
   const outGotOpen = await tryUntil("Out hears door-open after privacyLost grace expires", () => out.since(ko3).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "door-open")), { ms: 3000, step: 20 });
   ok(!!lostSt && /no longer private/i.test(lostSt.notice ?? "") && !outGotGrace && !!outGotOpen,
-    "SP2c N-edit disabling audio-volume sends immediate privacyLost notice, holds 1 s grace, then opens the door",
+    "SP2c N-edit disabling audio-volume sends immediate privacyLost notice, holds 1 s grace (past 250 ms), then opens the door",
     { lostSt, outGotGrace, outGotOpen });
 
   // SP3 (PD): listening-bug script placed INSIDE a re-enabled inOut=0 booth (non-readChat builder sponsor) gets 0 triggers on booth speech,
@@ -390,7 +393,6 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   ok(upBug.ok && bugR.ok && bugBefore === "silent" && bugAfter === "heard:public-word",
     "SP3 PD builder script placed INSIDE an inOut=0 booth gets 0 booth triggers while still firing on public speech",
     { bugBefore, bugAfter, upBug: upBug.ok, bugR: bugR.ok });
-  await out.req("delete", { id: bugId });
 
   // SP3b + SP3c (PC + N-seq + N-audit): owner's readChat-sponsored script chain firing on booth speech redacts console ring for Out,
   //                                     anonymizes trigger/event.by/event.seq AND omits body.seq, and passes auditScripts with 0 flags
@@ -422,7 +424,8 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const wLog = readLog(fs.readFileSync(path.join(wDir, "world.jsonl")));
   const getBlob = (h) => JSON.parse(fs.readFileSync(path.join(wDir, "blobs", `${String(h).replace(/[^a-z0-9]/g, "-")}.json`), "utf8"));
   const audit = auditScripts(wLog, getBlob, { run: runScript });
-  // S7: forging private:true with a trigger, non-readChat sponsor, or tampered src MUST be flagged by auditScripts
+  // S7 + MUST #3: forging private:true with a trigger, non-readChat sponsor, tampered src, or expired timed grant MUST be
+  //               flagged; a real sponsor granted timed readChat AFTER authoring their script MUST pass with 0 flags
   const privIdx = wLog.findIndex((e) => e?.kind === "request" && e?.verb === "script" && e?.body?.private === true);
   const forgedTrig = wLog.map((e, i) => (i === privIdx ? { ...e, body: { ...e.body, trigger: { actor: "u-fake", seq: i - 1 } } } : e));
   const forgedSpon = wLog.map((e, i) => (i === privIdx ? { ...e, body: { ...e.body, sponsor: out.actor } } : e));
@@ -430,13 +433,30 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const flagTrig = auditScripts(forgedTrig, getBlob, { run: runScript }).flags.some((f) => f.check === "private-trigger");
   const flagSpon = auditScripts(forgedSpon, getBlob, { run: runScript }).flags.some((f) => f.check === "private-sponsor");
   const flagSrc = auditScripts(forgedSrc, getBlob, { run: runScript }).flags.some((f) => f.check === "src");
+  // Real late timed readChat grant to `out` (whose script `bugId` was authored earlier in SP3 without readChat)
+  await ann.req("set", { id: "@world", component: `roles:${out.actor}`, value: { role: "builder", can: { readChat: true }, until: Date.now() + 60_000 } });
+  await inA.req("say", { text: "late-grant-secret" });
+  const lateRan = await tryUntil("late-granted sponsor booth script ran", async () => {
+    const r = await ann.req("inspect", { id: bugId });
+    return r?.components?.label === "heard:late-grant-secret";
+  }, { ms: 2000, step: 50 });
+  const wLog2 = readLog(fs.readFileSync(path.join(wDir, "world.jsonl")));
+  const lateAudit = auditScripts(wLog2, getBlob, { run: runScript });
+  const lateAct = [...wLog2].reverse().find((e) => e?.kind === "request" && e?.verb === "script" && e?.body?.private === true && e?.body?.sponsor === out.actor);
+  const expLog = wLog2.map((e) => (e?.kind === "change" && e?.op === "set" && e?.body?.comp === `roles:${out.actor}` && e?.body?.value?.until
+    ? { ...e, body: { ...e.body, value: { ...e.body.value, until: lateAct!.ts } } }
+    : e));
+  const expFlag = !!lateAct && auditScripts(expLog, getBlob, { run: runScript }).flags.some((f) => f.check === "private-sponsor");
+  await ann.req("set", { id: "@world", component: `roles:${out.actor}`, value: { role: "builder" } });
+  await out.req("delete", { id: bugId });
   ok(!!annDbgSeen && !!chainedSeen && !outScriptsStr.includes("ring-secret") && /could not hear/i.test(outScriptsStr)
     && !outDbgStr.includes("ring-secret") && /could not hear/i.test(outDbgStr)
     && !!outScrAct && outScrAct.body?.private === true && outScrAct.body?.trigger === undefined
     && outScrAct.body?.event?.by === undefined && outScrAct.body?.event?.seq === undefined && !("seq" in (outScrAct.body ?? {}))
-    && audit.flags.length === 0 && audit.skipped.length >= 2 && flagTrig && flagSpon && flagSrc,
-    "SP3b/c owner booth script chain redacts ring, anonymizes trigger/event/seq (PC+N-seq), passes auditScripts, and S7 catches forged private acts",
-    { annDbgSeen, chainedSeen, outScrAct, auditFlags: audit.flags, auditSkipped: audit.skipped.length, flagTrig, flagSpon, flagSrc });
+    && audit.flags.length === 0 && audit.skipped.length >= 2 && flagTrig && flagSpon && flagSrc
+    && !!lateRan && lateAudit.flags.length === 0 && expFlag,
+    "SP3b/c owner booth script chain redacts ring, anonymizes trigger/event/seq (PC+N-seq), passes auditScripts, S7 catches forged/expired acts and accepts late readChat grants",
+    { flagTrig, flagSpon, flagSrc, lateRan, lateFlags: lateAudit.flags, expFlag });
   await ann.req("delete", { id: inScrId });
   await ann.req("delete", { id: inScr2Id });
 
@@ -463,6 +483,63 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   ok(!!stageNotice && !!singerGotColIn && !!heardStage && !!singerGotColOut && !heardEarmuffed,
     "SP4 stage widening notice (M1), M67 column update on move, S2 earmuffs clears 1.05× hysteresis & S5a updates speaker inRange",
     { stageNotice: stageNotice?.zone?.notice, singerGotColIn: !!singerGotColIn, heardStage, singerGotColOut: !!singerGotColOut, heardEarmuffed });
+
+  // SP4b (MUST #1 widening hold + MUST #2 removal/change notice + SHOULD #6/#7 world-change hysteresis clear):
+  //   1. Widening Quiet radius 5→200 sends immediate widening notice and holds say narrow for 1 s (past 250 ms)
+  //   2. Deleting Quiet2 sends "Quiet2 was removed — you're heard within 20 m now." and holds say narrow for 1 s
+  //   3. Neutralizing Den (inOut 0.3 → 1) sends "Den changed — you're heard within 20 m now."
+  //   4. Narrowing @world.speech.radius 20→5 clears warm 1.05× hysteresis immediately
+  const inQ = await sock("InQ"), outQ = await sock("OutQ"), farQ = await sock("FarQ");
+  const qR = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "Quiet", inOut: 1, outIn: 1, radius: 5 } } });
+  const qId = qR.refs?.[0]?.id;
+  inQ.at(160, 0); outQ.at(175, 0); farQ.at(220, 0);
+  await tryUntil("InQ enters Quiet", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === qId), { ms: 2000, step: 20 });
+  const kqWide = inQ.msgs.length, kfWide = farQ.msgs.length;
+  await out.req("set", { id: qId, component: "audio-volume", value: { label: "Quiet", inOut: 1, outIn: 1, radius: 200 } });
+  const wideNotice = await tryUntil("InQ gets immediate 200 m notice on widening", () => inQ.since(kqWide).find((m) => m.type === "speech-state" && /carry 200 m here/i.test(m.zone?.notice ?? "")), { ms: 1500, step: 20 });
+  await pause("inside 1 s widening hold (past 100 ms)", 250);
+  await inQ.req("say", { text: "held-narrow-on-widen" });
+  await pause("confirm widening hold blocks farQ at 60 m", 150);
+  const farGotDuringWiden = farQ.since(kfWide).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "held-narrow-on-widen"));
+  await pause("let 1 s widening hold expire", 700);
+  const kfAfter = farQ.msgs.length;
+  await inQ.req("say", { text: "after-widen-hold" });
+  const farGotAfterWiden = await tryUntil("FarQ hears after widening hold expires", () => farQ.since(kfAfter).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "after-widen-hold")), { ms: 2500, step: 20 });
+  await out.req("delete", { id: qId });
+
+  const q2R = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "Quiet2", inOut: 1, outIn: 1, radius: 5 } } });
+  const q2Id = q2R.refs?.[0]?.id;
+  await tryUntil("InQ enters Quiet2", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === q2Id), { ms: 2000, step: 20 });
+  const kqDel = inQ.msgs.length, koDel = outQ.msgs.length;
+  await out.req("delete", { id: q2Id });
+  const delNotice = await tryUntil("InQ gets Quiet2 removal reach line", () => inQ.since(kqDel).find((m) => m.type === "speech-state" && /Quiet2 was removed — you're heard within 20 m now\./.test(m.notice ?? "")), { ms: 1500, step: 20 });
+  await inQ.req("say", { text: "held-narrow-on-delete" });
+  await pause("confirm removal hold blocks outQ at 15 m", 150);
+  const outGotDuringDel = outQ.since(koDel).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "held-narrow-on-delete"));
+
+  const denR = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "Den", inOut: 0.3, outIn: 1 } } });
+  const denId = denR.refs?.[0]?.id;
+  await tryUntil("InQ enters Den", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === denId), { ms: 2000, step: 20 });
+  const kqDen = inQ.msgs.length;
+  await out.req("set", { id: denId, component: "audio-volume", value: { label: "Den", inOut: 1, outIn: 1 } });
+  const denNotice = await tryUntil("InQ gets Den changed reach line", () => inQ.since(kqDen).find((m) => m.type === "speech-state" && /Den changed — you're heard within 20 m now\./.test(m.notice ?? "")), { ms: 1500, step: 20 });
+  await out.req("delete", { id: denId });
+
+  // World speech radius shrink clears warm 1.05× hysteresis immediately (SHOULD #7)
+  outQ.at(165.25, 0); // 5.25 m from InQ
+  await pause("let prevGeos expire before warming hysteresis", 1050);
+  const koWarm = outQ.msgs.length;
+  await inQ.req("say", { text: "warm-at-525" });
+  const warmed = await tryUntil("OutQ hears at 5.25 m (arms hysteresis)", () => outQ.since(koWarm).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "warm-at-525")), { ms: 2500, step: 20 });
+  await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 2, radius: 5 } });
+  const koShrunk = outQ.msgs.length;
+  await inQ.req("say", { text: "silenced-after-world-shrink" });
+  await pause("confirm world speech narrowing clears 1.05× hysteresis", 150);
+  const heardAfterShrink = outQ.since(koShrunk).some((m) => m.type === "log");
+  await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 3, radius: 20 } });
+  ok(!!wideNotice && !farGotDuringWiden && !!farGotAfterWiden && !!delNotice && !outGotDuringDel && !!denNotice && !!warmed && !heardAfterShrink,
+    "SP4b widening/removal 1 s grace hold (MUST #1), removal & neutralize reach notices (MUST #2), and world-change hysteresis clear (SHOULD #7)",
+    { wideNotice: wideNotice?.zone?.notice, farGotDuringWiden, farGotAfterWiden, delNotice: delNotice?.notice, outGotDuringDel, denNotice: denNotice?.notice, warmed, heardAfterShrink });
 
   // SP5 (N-evict + N-gain + M51): activeSince high-water mark preserves legacy/anonymous history (M51 + N-gain)
   //                               while failing closed forever on evicted booth says even after booth deletion & restart (N-evict)
@@ -518,6 +595,36 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
       && afterEvictAndDelete === false && postBoothReadable === true && afterRestartEvicted === false && afterRestartLegacy === true,
       "SP5 N-evict/N-gain/M51/M62 activeSince keeps legacy & post-booth global says readable while failing closed on evicted booth says after delete & restart",
       { legacyAnon, gainLegacyAfterAdd, beforeEvict, afterEvictAndDelete, postBoothReadable, afterRestartEvicted, afterRestartLegacy });
+
+    // SP5b (SHOULD #4): real openLive + statecache restart carries speechActiveSince in foldviews WITHOUT loading lazy prefix.
+    // Delete @world.speech before restart so the reopened world is !isActive() — dropping speechActiveSince from the index or
+    // cached views would leak seq 2 on restart!
+    const cRoot = path.join(root, "cache-speech-restart");
+    const cDir = path.join(cRoot, "cachew");
+    fs.mkdirSync(cDir, { recursive: true });
+    let cNow = 1800000000000;
+    const cOpts = () => ({ now: () => (cNow += 100), custodyFile: path.join(cRoot, ".custody.json"), nameOf: () => null, kindOf: () => "human", scripts: null, stateCache: { every: 1 } });
+    const live1 = openLive(cDir, "cachew", cOpts());
+    authRequest(live1, "u-owner", "create-world", { title: "cachew" });                       // seq 0 genesis, 1 req, 2 speech: { proximity: true }
+    const saySeq = live1.entries.length;
+    authRequest(live1, "u-owner", "say", { text: "prox-secret-cached" });
+    authRequest(live1, "u-owner", "delete", { id: "@world", component: "speech" });           // now !isActive() on reboot!
+    authRequest(live1, "u-owner", "say", { text: "post-delete-pad" });
+    live1.saveCache();
+    const live2 = openLive(cDir, "cachew", cOpts());
+    const bootedCached = live2.bootedFromCache !== null;
+    const prefixBefore = live2.prefixOnDisk();
+    const cachedGate = new SpeechGate({
+      name: "cachew", clients: new Set(), isAdmin: () => false,
+      log: { get seq() { return live2.entries.length - 1; }, live: live2 },
+    } as any);
+    const cachedSecretClosed = cachedGate.sayAudible("u-b", saySeq);
+    const prefixAfter = live2.prefixOnDisk();
+    cachedGate.dispose();
+    ok(bootedCached && prefixBefore > 0 && prefixAfter === prefixBefore && live2.speechActiveSince() === 2
+      && cachedSecretClosed === false,
+      "SP5b real livehost + statecache restart carries speechActiveSince without loading lazy prefix and fails closed even after speech is deleted",
+      { bootedCached, prefixBefore, prefixAfter, since: live2.speechActiveSince(), saySeq, cachedSecretClosed });
   }
 
   for (const s of [ann, spk, near, far, inA, inB, out, spec, singer, crowd]) s.close(); }

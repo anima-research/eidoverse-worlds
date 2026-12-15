@@ -36,6 +36,13 @@ export class SpeechGate {
   private inRange = new WeakMap<Client, Map<string, boolean>>();
   /** listener client → debounced zone state so threshold steps don't flap */
   private zoneHold = new WeakMap<Client, { id: string | null; pendingId: string | null; pendingAt: number }>();
+  /** Previous geometry snapshots held for PRIVACY_LOST_GRACE_MS on any cfg/volume edit so reach-widening changes
+   *  fail narrow (audible only if audible under BOTH old and new geometry) until the occupant has been told. */
+  private prevGeos: { cfg: SpeechConfig; volumes: AudioVolume[]; until: number }[] = [];
+  private geoKey = "";
+  private pendingGeoChange = false;
+  /** speaker client → last sent zone info so a world edit removing/neutralizing a room emits an honest reach line */
+  private lastZoneInfo = new WeakMap<Client, { id: string; label: string; notice: string | null }>();
   /** speaker client → `inOut === 0` volume ids from the last `speech-state` actually sent (N-flicker fail-private) */
   private lastSentPrivate = new WeakMap<Client, string[]>();
   /** speaker client → short grace hold after `privacyLost` so in-flight says sent before the notice landed stay withheld */
@@ -72,7 +79,8 @@ export class SpeechGate {
     }
   }
 
-  private refresh() {
+  /** Refresh cached speech config & audio-volumes from the folded world state. Returns true when cfg or volumes changed. */
+  private refresh(): boolean {
     const live = this.w.log?.live;
     if (typeof live?.speechActiveSince === "function") {
       const idxSince = live.speechActiveSince();
@@ -83,19 +91,32 @@ export class SpeechGate {
       this.scanActiveSince();
     }
     const seq = this.w.log?.seq ?? -1;
-    if (seq === this.cacheSeq) return;
+    if (seq === this.cacheSeq) return false;
     const initial = this.cacheSeq === -1;
     this.cacheSeq = seq;
     const st = live?.state?.();
-    if (!st) { this.cfg = { ...SPEECH_DEFAULTS }; this.volumes = []; this.spawnPos = [0, 0, 0]; return; }
-    this.cfg = speechConfigOf(st);
-    this.volumes = audioVolumesOf(st);
+    if (!st) { this.cfg = { ...SPEECH_DEFAULTS }; this.volumes = []; this.spawnPos = [0, 0, 0]; this.geoKey = ""; return false; }
+    const nextCfg = speechConfigOf(st);
+    const nextVolumes = audioVolumesOf(st);
+    const nextGeoKey = JSON.stringify([nextCfg, nextVolumes]);
+    const changed = !initial && nextGeoKey !== this.geoKey;
+    if (changed) {
+      const now = Date.now();
+      this.prevGeos = this.prevGeos.filter((g) => now < g.until);
+      if (this.prevGeos.length >= 16) this.prevGeos.shift();
+      this.prevGeos.push({ cfg: this.cfg, volumes: this.volumes, until: now + PRIVACY_LOST_GRACE_MS });
+      this.pendingGeoChange = true;
+    }
+    this.cfg = nextCfg;
+    this.volumes = nextVolumes;
+    this.geoKey = nextGeoKey;
     const sp = st.entities?.["@world"]?.c?.spawn?.pos;
     this.spawnPos = pos3(sp) ?? [0, 0, 0];
     if ((this.cfg.proximity || this.volumes.length > 0) && this.activeSince === null) {
       // If already active on initial boot without finding the turning-on op (e.g. mock without index), fail closed from 0.
       this.activeSince = initial ? 0 : Math.max(0, seq);
     }
+    return changed;
   }
 
   /** Whether proximity speech or any audio-volume is active in this world (false = exact legacy global behavior). */
@@ -212,6 +233,28 @@ export class SpeechGate {
           }
         }
       }
+    }
+    // Reach-widening grace hold (#67 MUST #1): during the 1 s window after ANY cfg or audio-volume change, fail narrow —
+    // require the say to be audible under BOTH the previous geometry snapshot(s) and the new geometry.
+    if (v.audible && this.prevGeos.length) {
+      const now = Date.now();
+      let liveCount = 0;
+      for (let i = 0; i < this.prevGeos.length; i++) {
+        const g = this.prevGeos[i];
+        if (now >= g.until) continue;
+        this.prevGeos[liveCount++] = g;
+        const oldV = speechGain(g.cfg, g.volumes, speakerPos, listenerPos, {
+          mode,
+          wasInRange: was,
+          earmuffs: (isAux ? primary?.earmuffsRadius : listener.earmuffsRadius) ?? null,
+          bodilessListener: bodiless,
+        });
+        if (!oldV.audible) {
+          v.audible = false;
+          v.gain = 0;
+        }
+      }
+      this.prevGeos.length = liveCount;
     }
     if (updateHysteresis) this.setIn(listener, mode, speakerKey, v.audible);
     return v;
@@ -483,10 +526,13 @@ export class SpeechGate {
     if (hasPendingZone) this.scheduleDebounce();
   }
 
-  /** World speech/volume config changed (S2): clear all stale hysteresis rows immediately and resync states. */
+  /** World speech/volume config changed (S2 + SHOULD #6): clear hysteresis and resync ONLY when cfg or volumes actually changed. */
   onWorldSpeechChanged() {
+    this.refresh();
+    if (!this.pendingGeoChange) return;
+    this.pendingGeoChange = false;
     this.inRange = new WeakMap();
-    this.syncStates(Date.now());
+    this.syncStates(Date.now(), true);
   }
 
   private scheduleDebounce() {
@@ -498,8 +544,8 @@ export class SpeechGate {
     }
   }
 
-  /** Recompute & send `speech-state` for one embodied client. Returns true if a zone debounce timer is pending. */
-  private syncClient(c: Client, embodied: Client[], now: number, force: boolean, cachedInRange?: Set<string>): boolean {
+  /** Recompute & send `speech-state` for one embodied client (`geoChanged`: world/volume edit, not pose move). */
+  private syncClient(c: Client, embodied: Client[], now: number, geoChanged: boolean, cachedInRange?: Set<string>): boolean {
     if (c.spectator || (c.surface ?? "world") !== "world") return false;
     const myPos = this.posOf(c);
     const rawVols = myPos ? audioVolumesAt(this.volumes, myPos) : [];
@@ -510,10 +556,10 @@ export class SpeechGate {
 
     let hasPendingZone = false;
     let hold = this.zoneHold.get(c);
-    // If the held booth was deleted or disabled out from under the occupant (N-edit), flip immediately so the loud
-    // "no longer private" notice lands right away instead of waiting 250 ms. Never snap on unrelated updates (S4).
+    // If the world/volume geometry itself changed (not the occupant moving), or the held volume vanished, flip immediately
+    // so reach-widening, room-removal, and "no longer private" notices land right away (prevGeos holds the 1 s narrow window).
     const heldGone = hold?.id != null && !this.volumes.some((v) => v.id === hold!.id);
-    if (!hold || heldGone) {
+    if (!hold || geoChanged || heldGone) {
       hold = { id: rawId, pendingId: rawId, pendingAt: now };
       this.zoneHold.set(c, hold);
     } else if (rawId !== hold.id) {
@@ -537,7 +583,15 @@ export class SpeechGate {
     const wasPrivate = prevPrivIds.length > 0;
     const privacyLost = wasPrivate && !nowPrivate;
     const zoneNotice = audioVolumeNotice(activeZone, this.cfg, activeVols);
-    const lostNotice = privacyLost ? "This room is no longer private — people outside can hear you now." : null;
+    const prevZoneInfo = this.lastZoneInfo.get(c) ?? null;
+    let changeNotice: string | null = null;
+    if (privacyLost) {
+      changeNotice = "This room is no longer private — people outside can hear you now.";
+    } else if (geoChanged && prevZoneInfo && prevZoneInfo.notice) {
+      const nowReach = this.cfg.proximity ? `within ${this.cfg.radius} m` : "across the whole world";
+      if (!activeZone) changeNotice = `${prevZoneInfo.label} was removed — you're heard ${nowReach} now.`;
+      else if (activeZone.id === prevZoneInfo.id && !zoneNotice) changeNotice = `${prevZoneInfo.label} changed — you're heard ${nowReach} now.`;
+    }
 
     let set = cachedInRange;
     if (!set) {
@@ -568,7 +622,8 @@ export class SpeechGate {
       effectiveRadius: hearingRadius,
       earmuffs: ear,
       inRange,
-      ...(privacyLost ? { privacyLost: true, notice: lostNotice } : {}),
+      ...(privacyLost ? { privacyLost: true } : {}),
+      ...(changeNotice ? { notice: changeNotice } : {}),
       zone: activeZone ? {
         id: activeZone.id,
         label: activeZone.label,
@@ -593,6 +648,8 @@ export class SpeechGate {
         if (privacyLost && prevPrivIds.length) this.privacyGrace.set(c, { ids: prevPrivIds, until: now + PRIVACY_LOST_GRACE_MS });
         this.lastSentPrivate.delete(c);
       }
+      if (activeZone) this.lastZoneInfo.set(c, { id: activeZone.id, label: activeZone.label || activeZone.id, notice: zoneNotice });
+      else this.lastZoneInfo.delete(c);
     }
     return hasPendingZone;
   }
@@ -622,14 +679,13 @@ export class SpeechGate {
     if (hasPendingZone) this.scheduleDebounce();
   }
 
-  /** Push debounced `speech-state` updates on joins, leaves, world config/zone edits, earmuffs, or debounce flush. */
-  syncStates(now = Date.now(), forceClient?: Client) {
+  /** Push debounced `speech-state` updates on joins, leaves, world config/zone edits, or debounce flush. */
+  syncStates(now = Date.now(), geoChanged = false) {
     this.refresh();
     const embodied = [...this.w.clients].filter((o) => !o.spectator && (o.surface ?? "world") === "world");
-    const targets = forceClient ? [forceClient] : embodied;
     let hasPendingZone = false;
-    for (const c of targets) {
-      if (this.syncClient(c, embodied, now, forceClient === c)) hasPendingZone = true;
+    for (const c of embodied) {
+      if (this.syncClient(c, embodied, now, geoChanged)) hasPendingZone = true;
     }
     if (hasPendingZone) this.scheduleDebounce();
   }
