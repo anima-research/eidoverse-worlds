@@ -664,8 +664,8 @@ export function updateMe(dt, me) {
     }
   }
   if (flight) {
-    releaseHeightHold();
     const input = pilotInput(keys, flight, dt);
+    releaseHeightHold();
     flight = flightStep(flightCfg, flight, dt, { groundY: flightGround, input, box: worldBounds() });
     const [fx, fz] = clampToBounds(flight.pos.x, flight.pos.z);
     if (fx !== flight.pos.x || fz !== flight.pos.z) flight = { ...flight, pos: { ...flight.pos, x: fx, z: fz } };
