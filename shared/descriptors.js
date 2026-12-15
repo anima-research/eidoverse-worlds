@@ -107,7 +107,7 @@ function build(card, c) {
     const lim = r && r.maxLen === undefined && r.maxItems === undefined ? { ...(r.min !== undefined ? { min: r.min } : r.gt !== undefined ? { min: r.gt } : {}), ...(r.max !== undefined ? { max: r.max } : {}) } : {};
     const unit = u == null ? undefined : typeof u === 'string' ? (u.includes('|') ? null : u) : (u[c.type] ?? null);
     const doc = def.docs?.[path];
-    const ui = e.ui ? { ...e.ui, ...lim, ...(unit && !e.ui.deg ? { unit } : {}), ...(e.ui.t === 'enum' && def.enums?.[path] ? { closed: true } : {}) } : null;
+    const ui = e.ui ? { ...e.ui, ...lim, ...(unit && !e.ui.deg ? { unit } : {}), ...(e.ui.deg && unit === 'rad/s' ? { rate: true } : {}), ...(e.ui.t === 'enum' && def.enums?.[path] ? { closed: true } : {}) } : null;
     fields.push({ k: e.k ?? path, param: e.param ?? e.k ?? path, t: typed[path] ?? TYPEOF[typeof def.defaults[path]] ?? 'any', path, ...(e.wire ? { wire: e.wire } : {}), ...(ui ? { ui: Object.freeze(ui) } : {}), ...(decided ? { absent: decided } : {}), ...(doc ? { doc } : {}), ...(lim.min !== undefined || lim.max !== undefined ? { range: Object.freeze(lim) } : {}), ...(unit ? { unit } : {}) });
   }
   return Object.freeze({ key: c.key, card, ...(c.type ? { type: c.type } : {}), fields: Object.freeze(fields.map(Object.freeze)), extra: Object.freeze([...(c.extra ?? [])]), ...(c.floor ? { floor: true } : {}), ...(c.hand ? { hand: true } : {}), ...(c.writeDp !== undefined ? { writeDp: c.writeDp } : {}) });

@@ -1,3 +1,4 @@
+// gate: timeout=1400
 // door-is-error-test — a door tool that didn't do what it was asked says so
 // with isError, so a host shows the call as failed rather than done.
 //
@@ -82,7 +83,7 @@ const door = (name: string, a: Record<string, unknown> = {}) => settle(handleToo
 console.log('\nFLIGHT');
 ag.myRights = { role: 'builder', fly: false };
 /** A fresh flight, as after a body that went down has come to rest: a limp fall can't be launched out of. */
-const relaunch = async () => { ag.flight = null; await call('take_off'); };
+const relaunch = async () => { ag.endFlight('landed'); await call('take_off'); };
 let r = await call('take_off');
 check('a denied take_off is failed', failed(r) && /cannot fly/.test(said(r)), said(r));
 r = await call('fold_wings');

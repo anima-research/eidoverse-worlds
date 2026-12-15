@@ -52,11 +52,11 @@ const ROWS: Row[] = [
   { name: "rot.js owns its numerics: no host transcendental", owner: [], scope: ["shared/rot.js"], forbidden: [/Math\.(sin|cos|tan|atan2?|asin|acos|pow|exp|log|hypot)\b/] },
   { name: "the quad shader reads the ACES inverse arrays, no literals of its own", owner: [], scope: ["client/lib/xr/quadcolour.js"], forbidden: [/1\.76474097|0\.64303825/],
     requires: [["client/lib/xr/quadcolour.js", /mat3\(\.\.\.ACES_OUT_INV\)/], ["client/lib/xr/quadcolour.js", /mat3\(\.\.\.ACES_IN_INV\)/]] },
-  { name: "N (names) is bound in namereveal.js alone", owner: ["client/lib/avatar/namereveal.js"], scope: walk("client").filter((f) => f.endsWith(".js")),
-    forbidden: [/['"]KeyN['"]|key === ['"][nN]['"]/], raw: true },
+  { name: "N (names) is bound in the translator's command table alone (shared/input.js BINDINGS, #481)", owner: [], scope: walk("client").filter((f) => f.endsWith(".js")),
+    forbidden: [/['"]KeyN['"]|key === ['"][nN]['"]/], raw: true, requires: [["client/lib/avatar/namereveal.js", /commandIs\(e, 'key:names'\)/]] },
   { name: "no controller button reveals names (xr.js never calls setReveal)", owner: [], scope: ["client/lib/xr/xr.js"], forbidden: [/setReveal\(/] },
   { name: "a retired command's line is said before dispatch", owner: [], scope: [], forbidden: [], requires: [["client/lib/ui/chat.js", /row\?\.retired\)\s*\{\s*logChat\('\*',\s*row\.retired\)/]] },
-  // a sky's ts, a role's until, an access list's end are the authority's stamps (test/client/server-clock-readers-test.ts runs inspect.js's)
+  // a sky's ts, a role's until, an access list's end are the authority's stamps (test/shared/clock-pure-test.ts runs inspect.js's)
   { name: "a server stamp is read on serverNow, never this machine's Date.now()", owner: ["client/lib/serverclock.js"],
     scope: ["client/lib/sky/sky.js", "client/lib/edit/skypanel.js", "client/lib/render/materials.js", "client/lib/ui/rolespanels.js", "client/lib/edit/panels.js", "client/lib/edit/inspect.js", "client/lib/ui/profile.js"],
     // agoWords/touchWords default `now` to Date.now(), so a call without one is the same read (bot #333 20, 26)
@@ -72,9 +72,13 @@ const ROWS: Row[] = [
   // exempt: breadcrumbs is a boot trace, sent before the join on purpose
   { name: "the world socket is written by net.js's senders (sendJoined), never raw", owner: ["client/lib/net.js"], scope: walk("client").filter((f) => /\.(js|mjs)$/.test(f)),
     exempt: ["client/lib/debug/breadcrumbs.js"], forbidden: [/\bnet\.ws\??\.send\(/] },
-  // the world-name grammar: one regex for every server door, the agent door's included (it once lacked the sequencer's /i)
-  { name: "the world-name grammar is limits.ts's WORLD_NAME_RE", owner: ["server/limits.ts"], scope: files.filter((f) => /^(server|mcpl)\//.test(f)), forbidden: [(l) => l.includes("[a-z0-9_-]{1,64}")],
-    requires: [["mcpl/net-server.ts", /WORLD_NAME_RE\.test\(/], ["server/world.ts", /WORLD_NAME_RE\.test\(/], ["server/routes.ts", /WORLD_NAME_RE\.test\(/]] },  // 333-cm a4: leaving VR restored 60 while the camera is built at 55
+  // the world-name grammar: one owner (shared/worldname.js) across browser, server, MCPL, and tools (videosources.ts is mediamtx stream paths)
+  { name: "the world-name grammar is shared/worldname.js's", owner: ["shared/worldname.js"], scope: [...files, ...walk("tools")], exempt: ["server/videosources.ts"],
+    forbidden: [(l) => l.includes("[a-z0-9_-]{1,64}"), (l) => l.includes("[A-Za-z0-9_-]{1,64}"), (l) => l.includes("[a-z0-9][a-z0-9_-]{0,63}"),
+      (l) => l.includes("[A-Za-z0-9][A-Za-z0-9_-]{0,63}"), (l) => l.includes("[a-z0-9][a-z0-9-]{2,31}")],
+    requires: [["server/limits.ts", /from "\.\.\/shared\/worldname\.js"/], ["client/lib/base.js", /from '\.\.\/\.\.\/shared\/worldname\.js'/],
+      ["client/lib/ui/commands/handlers.js", /from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/worldname\.js'/],
+      ["mcpl/net-server.ts", /WORLD_NAME_RE\.test\(/], ["server/world.ts", /WORLD_NAME_RE\.test\(/], ["server/routes.ts", /WORLD_NAME_RE\.test\(/]] },  // 333-cm a4: leaving VR restored 60 while the camera is built at 55
   { name: "the desktop camera's field of view is core.js's DESKTOP_FOV", owner: ["client/lib/core.js"], scope: walk("client").filter((f) => /\.(js|mjs)$/.test(f)),
     forbidden: [/\bcamera\.fov\s*=\s*\d/], requires: [["client/lib/core.js", /PerspectiveCamera\(DESKTOP_FOV,/], ["client/lib/xr/xr.js", /camera\.fov = DESKTOP_FOV/]] },
   // 333-cm a8: server/upload.ts deprecates ?token= (a URL lands in access logs)

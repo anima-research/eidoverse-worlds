@@ -82,6 +82,17 @@ function legsOf(ag: any, x: number, z: number) {
   return legs;
 }
 
+/** Like legsOf, for a body starting aloft: tick until it lands and plans (#320: aloft walkTo falls first). */
+async function legsAfterFall(ag: any, x: number, z: number) {
+  ag.joined = true;
+  void ag.walkTo(x, z);
+  for (let i = 0; i < 200 && ag.aloft(); i++) ag.tick();
+  await new Promise<void>((go) => setImmediate(go));
+  const legs = ag.legs.slice();
+  ag.stop(); ag.joined = false;
+  return legs;
+}
+
 console.log("\nstorey-aware walking\n");
 {
   const ag = agentIn(0);
@@ -137,14 +148,14 @@ console.log("\nstorey-aware walking\n");
 }
 {
   const ag = agentIn(20);              // floating far above the house: nothing under the feet
-  const legs = legsOf(ag, 3.5, 0.5);
+  const legs = await legsAfterFall(ag, 3.5, 0.5);
   check("a floating y is not trusted: the body resolves to the terrain and walks the ground plan",
     legs.length === 0 && ag.pos.y === 0, `legs=${JSON.stringify(legs)} y=${ag.pos.y}`);
 }
 {
   const ag = agentIn(upperY);
   ag.pos.x = 4.5;                       // off the building's footprint entirely
-  void ag.walkTo(4.5, 0.5); const y = ag.pos.y; ag.stop();
+  await legsAfterFall(ag, 4.5, 0.5); const y = ag.pos.y;
   check("no floor tile under the cell: terrain, even at an upper height", y === 0, String(y));
 }
 {
@@ -216,7 +227,7 @@ console.log("\na corner cut by a diagonal, floored on one half (findings 2 and 3
   // the hole is on the ground floor, and the ground plan is the one to route on.
   const ag = agentIn(up, { house: CORNER });
   ag.pos = { x: 1.2, y: up, z: 0.8 };
-  const legs = legsOf(ag, 0.5, 0.5);
+  const legs = await legsAfterFall(ag, 0.5, 0.5);
   check("a body over the hole is not held in the air by walkTo", ag.pos.y === 0, String(ag.pos.y));
   check("…and walks the open ground plan straight, no legs", legs.length === 0, JSON.stringify(legs));
 }
@@ -868,13 +879,22 @@ console.log("\nwhat is placed on an upper storey is walked round, as it is on th
   // terrain's, and goes down; just over, it is a storey, which a walk from it
   // can't leave. A walk from the ground isn't checked (#200 doesn't change
   // ground walks).
+  const { boxMesh } = await import("../fixtures/two-storey-fixture.ts");
+  const { registerMeshSupport, removeSupport } = await import("../../mcpl/physics.ts");
   for (const [h, storey] of [[+(NAV_STEP - 0.02).toFixed(2), false], [+(NAV_STEP + 0.02).toFixed(2), true]] as const) {
     const LOW = { levels: [{ y: h - 0.1, tiles, walls: [], apertures: [] }] };
     const lowY = planStructure(LOW).levels[0].y;
     const on = agentIn(lowY, { house: LOW });
     const NONE = { entity: "none", level: -2 };   // a walk's own floor that isn't here
     const kind = on.walkSupport().kind, top = on.ground.floorMeant(2.5, 1.5, lowY, {}, NONE)?.entity, groundOf = on.ground.floorMeant(2.5, 1.5, 0, {}, NONE)?.entity;
-    const down = await tryWalk(on, 2.5, 1.5, 0);
+    const deckKey = "test/low-deck";
+    let down: { setOff: boolean; refusal: string };
+    if (!storey) {
+      const { pos, idx } = boxMesh([[0, lowY - 0.1, 0, 4, lowY, 3]]);
+      await registerMeshSupport("storey-walk", deckKey, { positions: new Float32Array(pos), indices: new Uint32Array(idx) }, { position: [0, 0, 0], yaw: 0, scale: 1 });
+    }
+    try { down = await tryWalk(on, 2.5, 1.5, 0); }
+    finally { if (!storey) await removeSupport("storey-walk", deckKey); }
     const off = agentIn(0, { house: LOW });
     off.pos = { x: -1, y: 0, z: 0.5 };
     const up = await tryWalk(off, 2.5, 1.5, lowY);
@@ -1250,6 +1270,130 @@ for (const [what, off, carried, carrierOff] of [["disabled itself", true, false,
   ag.eff = (id: string, t: number) => { const fx = real(id, t); return id === "house" && fx.ok ? { ...fx, pos: [0, 0, 0] } : fx; };
   const told = String(ag.look()).split("\n").find((l: string) => l.includes("(inside [house]")) ?? "";
   check("look says the room a body is in from where the house is now, not its saved pose (G2-056)", told.startsWith(groundRoomAt05()), told || "(no room line)");
+}
+
+// #18: leaving a seat (vacate, setPosture("idle"), walkTo, vacated) stamps where the ride
+// let go rather than reverting to stale pre-sit `pos`, honoring station.exit, wall clearance,
+// elevated storeys/deck colliders, and host fallback when a part-riding seat won't compose.
+console.log("\nunseat landing (#18)\n");
+{
+  const { HANDLERS } = await import("../../mcpl/tools.ts");
+  const { boxMesh } = await import("../fixtures/two-storey-fixture.ts");
+  const { registerMeshSupport, removeSupport } = await import("../../mcpl/physics.ts");
+  const near = (a: number, b: number, tol = 1e-4) => Math.abs(a - b) <= tol;
+  const seatOn = (ag: any, hostId: string, host: Record<string, any>, sockId: string, sock: Record<string, any> = {}) => {
+    ag.entities.set(hostId, { id: hostId, model: "", pos: [0, 0, 0], yaw: 0, actor: "test", ...host });
+    const off = sock.pos ?? [0, 0.5, 0];
+    const yaw = sock.yaw ?? 0;
+    ag.entities.set(sockId, { id: sockId, model: "", pos: off, yaw, actor: "test",
+      socket: { name: "seat", ...(sock.socket ?? {}) }, station: { action: "sit", anim: "sitchair", ...(sock.station ?? {}) } });
+    ag.mounts.set(sockId, { to: hostId, offset: off, yaw });
+    ag.setOccupant({ to: sockId });
+  };
+  const ferry = { pos: [0, 0, 0], yaw: 0, motion: { type: "path", points: [[0, 0, 0], [18, 0, 0]], speed: 10, loop: "once", t0: 0 } };
+
+  // 1. Detach, station.exit, and host fallback on flat ground
+  const flatCases: { label: string; hostId: string; host: Record<string, any>; sockId: string; sock?: Record<string, any>; want: [number, number, number, number] }[] = [
+    { label: "vacate off a moving ferry lands 0.7 m along its live yaw and bumps bodyEpoch",
+      hostId: "ferry", host: ferry, sockId: "ferry-seat", want: [18.7, 0, 0, Math.PI / 2] },
+    { label: "station.exit transforms through the host's world frame (pos + exit yaw)",
+      hostId: "bench", host: { pos: [10, 0, 5], yaw: Math.PI / 2 }, sockId: "bench-seat",
+      sock: { station: { exit: [1.5, 0, 0, Math.PI] } }, want: [10, 0, 3.5, -Math.PI / 2] },
+    { label: "part-riding seat that can't compose falls back to its host's frame, not stale (0, 0)",
+      hostId: "swing", host: { pos: [-24, 0, 11], yaw: 0 }, sockId: "swing-seat",
+      sock: { socket: { name: "perch", part: "rope" } }, want: [-24, 0, 11.7, 0] },
+  ];
+  for (const c of flatCases) {
+    const ag: any = new WorldAgent({ name: "rider", world: "unseat-flat", url: noWorldUrl() });
+    ag.pos = { x: 0, y: 0, z: 0 }; ag.yaw = 0;
+    seatOn(ag, c.hostId, c.host, c.sockId, c.sock);
+    const epoch0 = ag.bodyEpoch;
+    await HANDLERS.vacate(ag, {}, {} as any, "vacate");
+    const [wx, wy, wz, wyaw] = c.want;
+    check(c.label, ag.myOccupancy === null && !ag.mounts.has(ag.name) && ag.bodyEpoch > epoch0
+      && near(ag.pos.x, wx) && near(ag.pos.y, wy) && near(ag.pos.z, wz) && near(ag.yaw, wyaw),
+      JSON.stringify({ pos: ag.pos, yaw: ag.yaw, occ: ag.myOccupancy, epoch: [epoch0, ag.bodyEpoch] }));
+  }
+
+  // Authority `vacated` (2-case table): without `at` falls back to seat pose; with explicit `at` lands verbatim, skipping grounding
+  {
+    const vacCases: { name: string; at?: number[]; want: [number, number, number, number] }[] = [
+      { name: "without at", want: [18.7, 0, 0, Math.PI / 2] },
+      { name: "with explicit at", at: [5.25, 3.4, -1.75], want: [5.25, 3.4, -1.75, Math.PI / 2] },
+    ];
+    const bad: string[] = [];
+    for (const vc of vacCases) {
+      const ag: any = new WorldAgent({ name: "rider", world: "unseat-vacated", url: noWorldUrl() });
+      ag.pos = { x: 0, y: 0, z: 0 }; ag.yaw = 0;
+      seatOn(ag, "ferry", ferry, "ferry-seat");
+      const epoch0 = ag.bodyEpoch;
+      ag.bodyInbox([{ type: "vacated", socket: "ferry-seat", by: "bob", why: "moved", ...(vc.at ? { at: vc.at } : {}) }]);
+      const [wx, wy, wz, wyaw] = vc.want;
+      if (!(ag.myOccupancy === null && !ag.mounts.has(ag.name) && ag.bodyEpoch > epoch0
+        && near(ag.pos.x, wx) && near(ag.pos.y, wy) && near(ag.pos.z, wz) && near(ag.yaw, wyaw))) {
+        bad.push(`${vc.name}: got ${JSON.stringify({ pos: ag.pos, yaw: ag.yaw })}, want ${JSON.stringify(vc.want)}`);
+      }
+    }
+    check("vacated lands from seat pose when `at` is absent and verbatim at `at` (skipping grounding) when present",
+      bad.length === 0, bad.join("; "));
+  }
+
+  // 2. Upper-storey seat (HOUSE upperY = 3): setPosture("idle") stays upstairs; walkTo plans from the
+  //    upstairs landing spot before clearing occupancy (routing through the south door, legs >= 2, not flat ground).
+  {
+    const agStand = agentIn(0);
+    seatOn(agStand, "up-chair", { pos: [0.5, upperY, 0.5], yaw: 0 }, "up-seat");
+    agStand.setPosture("idle");
+    check("setPosture('idle') from an upper-storey seat lands on the upper floor, not bare terrain",
+      agStand.myOccupancy === null && near(agStand.pos.x, 0.5) && near(agStand.pos.y, upperY) && near(agStand.pos.z, 1.2),
+      JSON.stringify(agStand.pos));
+
+    const agWalk = agentIn(0);
+    seatOn(agWalk, "up-chair", { pos: [0.5, upperY, 0.5], yaw: 0 }, "up-seat");
+    const legs = legsOf(agWalk, 3.5, 0.5);
+    check("walkTo from an upper-storey seat plans support and routes upstairs through the door before unseating",
+      agWalk.myOccupancy === null && near(agWalk.pos.x, 0.5) && near(agWalk.pos.y, upperY) && near(agWalk.pos.z, 1.2) && legs.length >= 2,
+      JSON.stringify({ pos: agWalk.pos, legs }));
+  }
+
+  // 3. Wall-blocked upper-storey chair (south outer wall at z=2, solid interior divider at x=2):
+  //    never clips outside the house or into the next room — lands at the seat's own x/z on upperY.
+  {
+    const blockedCases: { name: string; pos: [number, number, number]; yaw: number }[] = [
+      { name: "south outer wall", pos: [0.5, upperY, 1.5], yaw: 0 },
+      { name: "near south wall (0.7 m short of wall center, 0.7+radius crosses)", pos: [0.5, upperY, 1.25], yaw: 0 },
+      { name: "interior divider", pos: [1.5, upperY, 0.5], yaw: Math.PI / 2 },
+    ];
+    const bad: string[] = [];
+    for (const bc of blockedCases) {
+      const ag = agentIn(0);
+      seatOn(ag, "wall-chair", { pos: bc.pos, yaw: bc.yaw }, "wall-seat");
+      await HANDLERS.vacate(ag, {}, {} as any, "vacate");
+      if (!(ag.myOccupancy === null && near(ag.pos.x, bc.pos[0]) && near(ag.pos.y, upperY) && near(ag.pos.z, bc.pos[2]))) {
+        bad.push(`${bc.name}: got ${JSON.stringify(ag.pos)}, want [${bc.pos[0]},${upperY},${bc.pos[2]}]`);
+      }
+    }
+    check("upstairs chair facing outer wall or interior divider lands at the seat instead of clipping through the wall",
+      bad.length === 0, bad.join("; "));
+  }
+
+  // 4. Elevated seat on a deck collider (y = 3 over terrain y = 0, no griddled structure): lands ON the deck
+  {
+    const ag: any = new WorldAgent({ name: "deck-rider", world: "unseat-deck", url: noWorldUrl() });
+    ag.pos = { x: 0, y: 0, z: 0 };
+    const { pos, idx } = boxMesh([[8, 2.8, 8, 14, 3.0, 14]]);
+    const deck = `${ag.world}/deck`;
+    const fitted = await registerMeshSupport("storey-walk-test", deck, { positions: new Float32Array(pos), indices: new Uint32Array(idx) }, { position: [0, 0, 0], yaw: 0, scale: 1 });
+    try {
+      seatOn(ag, "deck-chair", { pos: [10, 3.0, 10], yaw: 0 }, "deck-seat");
+      await HANDLERS.vacate(ag, {}, {} as any, "vacate");
+      check("vacate from a seat on an elevated deck collider lands on the deck (y = 3), not bare terrain",
+        fitted && ag.myOccupancy === null && near(ag.pos.x, 10) && near(ag.pos.y, 3.0) && near(ag.pos.z, 10.7),
+        JSON.stringify({ fitted, pos: ag.pos }));
+    } finally {
+      await removeSupport("storey-walk-test", deck);
+    }
+  }
 }
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

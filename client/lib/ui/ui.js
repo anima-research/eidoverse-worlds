@@ -6,6 +6,7 @@ import { defsRegistry } from '../defs.js';
 import { register as registerAction, get as getAction } from './actions.js';
 import { setPillQuiet, resetPillPlace } from './commandbar.js';
 import { EMOJI_ICON, ensureDockEntry } from './ui-dock.js';
+import { fillKeys } from '../../../shared/input.js';
 export { html, markup } from './markup.js';
 
 let loadingItems = () => [];
@@ -306,7 +307,7 @@ const HOSTS = { settings: () => settingsFrame(), moderation: () => moderationFra
  *  The api is the accordion's: `box` (#sec-<id>, the pane, .open while chosen) holds `body`; `head`
  *  is the tab button (#sec-<id>-tab); toggle(true) chooses it, toggle(false) folds the pane away,
  *  toggle() flips. */
-export function makeSection(title, onOpen, { id = '', host: hostName = 'world' } = {}) {
+export function makeSection(title, onOpen, { id = '', host: hostName = 'world', keywords = [] } = {}) {
   const hostFrame = (HOSTS[hostName] ?? panelFrame)();
   const box = document.createElement('div');
   box.className = 'sec';
@@ -366,7 +367,7 @@ export function makeSection(title, onOpen, { id = '', host: hostName = 'world' }
   let actionId = `section:${hostName}:${label}`;
   for (let n = 2; getAction(actionId); n++) actionId = `section:${hostName}:${label}#${n}`;
   const unregisterSelf = registerAction({
-    id: actionId, title: label, group: hostName, keywords: [hostName],
+    id: actionId, title: label, group: hostName, keywords: [hostName, ...keywords],
     icon: glyph ?? undefined, detail: `open the ${label} tab`,
     run: () => api.toggle(true).catch((e) => report(title, e)),
   });
@@ -388,10 +389,10 @@ export function openOverlay(node) { node.classList.add('open'); }
 export function closeOverlay(node) { node.classList.remove('open'); }
 export const isOverlayOpen = () => document.querySelector('.scrim.open') !== null;
 
-addEventListener('keydown', (e) => {
+document.addEventListener('keydown', (e) => {   // on document: before the window's cancel fallback (controller.js)
   if (e.key !== 'Escape') return;
   const open = document.querySelector('.scrim.open');
-  if (open && open.id !== 'door') closeOverlay(open);
+  if (open && open.id !== 'door') { e.preventDefault(); closeOverlay(open); }
 });
 for (const s of [el.door, el.help]) {
   s.addEventListener('click', (e) => { if (e.target === s && s.id !== 'door') closeOverlay(s); });
@@ -411,7 +412,7 @@ export function buildHelp() {
       <h1>${h.title}</h1>
       <p class="sub">${h.sub}</p>
       <h2>Keys</h2>
-      <dl class="keys">${h.keys.map(([label, k]) => `<dt>${label}</dt><dd>${k}</dd>`).join('')}</dl>
+      <dl class="keys">${h.keys.map(([label, k]) => `<dt>${label}</dt><dd>${fillKeys(k)}</dd>`).join('')}</dl>
       ${(h.sections ?? []).map((x) => `<h2>${x.h}</h2><p class="sub">${x.html}</p>`).join('')}`}
       <h2>Your layout</h2>
       <p class="sub">Every panel moves and resizes, and where you put it is

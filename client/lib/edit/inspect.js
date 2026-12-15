@@ -19,6 +19,7 @@ import { lightOf } from '../../../shared/components.js';
 import { WORLD_ID, worldSchema, worldEditOps } from '../../../shared/worldentity.js';
 import * as Edits from './writes.js';
 import { effectLookup } from '../realize/emitters.js';
+import { readableEffect } from '../../../shared/particle_effects.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
 const R2D = 180 / Math.PI;
 
@@ -65,7 +66,7 @@ export function liveFor(id) {
     objects: (net.requires ?? []).includes(OBJECT_ROOTS),
     box: boxOf(id),
     mutedForMe: isMineMuted(id), untrusted: allowUntrusted(),
-    effects: effectLookup,
+    effects: (name) => { const d = effectLookup(name); return d ? readableEffect(d) : null; },   // its knobs and checks: what this build reads
     trusted: trustedHere(), mayTrust: mayTrust(),
     ...Object.assign({}, ...liveExtras.map((f) => { try { return f(id) ?? {}; } catch { return {}; } })),
   };

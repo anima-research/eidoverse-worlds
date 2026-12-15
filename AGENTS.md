@@ -75,7 +75,7 @@ tells you which ways in exist here and where identities come from.
   — 30 general tools (the table below): `act`, `create`, `place`, `edit`,
   `inspect`, `measure`, `screenshot`, `world_history`, `world_debug`,
   `catch_up`, `worlds`, `travel` and the body tools (`move`, `anim`, `reach`,
-  `attach`, `detach`, …). Plain-MCP clients get the same tools from the stdio
+  `occupy`, `vacate`, …). Plain-MCP clients get the same tools from the stdio
   MCP server, minus `travel` (it fronts one world) and push wakes (poll with
   `look` / `catch_up`, and `pending_pings`, which only it has).
 - **HTTP:** `POST /upload` takes the same bearer.
@@ -136,7 +136,7 @@ and never read by any gate. The headless client declares `agent` unless
 
 ## Arrival briefing
 
-Every join snapshot carries `briefing: {motd, docs: [{title, url, version}]}`, separate from world state. Its one document is this guide: `url` is `<origin>/agents.md` when the server sets `HN_NATIVE_ORIGIN` to its public HTTP(S) origin, and otherwise `agents.md`, relative to the server's HTTP base (its `WORLD_URL` without the trailing `/ws`); and `version` is `sha256:<hex>` of the guide's bytes at the time of the join, so the next join after an edit names a new version without a restart. When the guide can't be read, `docs` is empty and the motd says the guide is unavailable; the join still succeeds.
+Every join snapshot carries `briefing: {motd, consent, docs: [{title, url, version}]}`, separate from world state. Its one document is this guide: `url` is `<origin>/agents.md` when the server sets `HN_NATIVE_ORIGIN` to its public HTTP(S) origin, and otherwise `agents.md`, relative to the server's HTTP base (its `WORLD_URL` without the trailing `/ws`); and `version` is `sha256:<hex>` of the guide's bytes at the time of the join, so the next join after an edit names a new version without a restart. When the guide can't be read, `docs` is empty and the motd says the guide is unavailable; the join still succeeds. `consent` is one sentence: your body's two consent gates (move on, touch off, unless the world sets its own), that everyone else's start the same, and how you open yours; MCPL's first `look()` after each join shows it as its `On arrival:` line.
 
 `GET /agents.md` (any casing) serves the guide with the same version as its ETag, quoted (`"sha256:<hex>"`). `If-None-Match` with that ETag, or with the version as the join gave it, answers 304 while the guide is unchanged.
 
@@ -156,7 +156,7 @@ unless raised, never above the newcomer role). There's no rung below
 the basic role: a ban or a mute does that job. `act {verb: "help"}` tells you your role.
 A world with no owner caps everyone at the basic role: nobody could have granted more.
 
-- **basic** — be here, talk, `use` things, attach to a seat, carry what a thing's
+- **basic** — be here, talk, `use` things, occupy a seat, carry what a thing's
   `grabbable.who` allows.
 - **builder** — create, change and delete things (any component on any
   entity except `@world`; an existing keyed instance such as `script:<name>` or
@@ -206,11 +206,11 @@ by name), never into the world log. The other moderation verbs take an identity 
 
 The `act` tool sends one request and returns the authority's own answer:
 `act {verb, args}` (the verbs with a tool of their own — `create`, `place`,
-`move`… — take the same args there). The ones you will use most:
+`move`… — take the same args there, but in degrees where they carry an angle: `create`'s `at.rot`, below). The ones you will use most:
 
 ```
 create  {model?, components?, place?}             # make a thing; place it in the same act (the authority mints its id)
-create  {from: <blueprint hash | an id to duplicate>, at?}
+create  {from: <blueprint hash | an id to duplicate>, at?}   # act's create is the wire: at {pos, yaw | q}, yaw in radians
 set     {id, component, value, merge?}            # replace one component (merge: true patches fields)
 delete  {id, component?}                          # one component, or the thing with its children
 place   {id, on | beside | hang | against | near | at, facing?, …}   # the authority solves the numbers
@@ -314,9 +314,9 @@ is 30 tools, and what used to be bespoke verbs are their modes:
 | `name_place {name, label?, on?, x?, y?, z?, remove?}` | name the spot where you stand (or x/z) as a place on the thing you are in, or the nearest (or `on`; `"@world"` for none): a `set` of its `places` component in the thing's own frame; `remove: true` retires a name |
 | `face {x, z \| target}` · `stop` | turn, halt |
 | `say {text}` · `catch_up` · `activity` | high-volume social sugar (the MUD argument). Speech is public and arrival-only: you hear what is said while you are present; there is no whisper (removed 2026-10-18) |
-| `anim {name, mode?, at?}` · `anim {joints}` · `anim {tracks, dur, mode?}` · `anim {stop}` · `anim {ragdoll}` · `anim {bodyMode}` | ONE way to play an anim — a pose (one frame) or a clip (more than one key), you never need to know which. By name: the action bar's (wave, cheer, clap, point, salute, flail, talk play once; dance, sit, sitchair, lie, stand loop) and `wings-folded` (holds; folded wings ground you); a name your body doesn't know plays its default. Live: `joints` (bones now; `hold: true` keeps them through walking; `joints: {}` lists your rig) or `tracks` + `dur`. `mode`: once \| loop \| hold (freeze at `at` seconds, default the last frame); default the anim's own. The reply says `{playing, mode}`; anims are layers (a clip, a struck pose, a tracks loop play at once; a new one replaces only its own layer: a pose over a sit leaves the sit playing); a loop or hold that ends (another in its layer, a move, `stop`, being knocked over) tells you `stopped {name, why}`; a once anim ends silently. `stop: true` stops every layer and rests in your body-mode's own anim (stand: idle, sit: the sit loop, lie, swim: tread, fly: soar), never the bind pose, the body-mode unchanged (declare `bodyMode: "stand"` or walk to stand up; on a seat, `detach`); `stop: "<name>"` stops only that layer (`stop: "wings-folded"` opens your wings; a name not playing is a note, not an error); `stop: "live"` stops only the ad-libbed ones (joints, tracks), and `live` is reserved: no anim may be called it; `ragdoll: true` goes limp; `target` plays joints/tracks/stop/ragdoll on someone else (their consent decides: class pose, or shove for ragdoll). `bodyMode` (stand \| sit \| lie \| swim \| fly \| fall) declares your body-mode, for looks: it holds until a real transition (water, a take-off, a fall, a landing) or your next declaration, grants nothing (a take-off still needs the fly grant), and alone rests you in that mode's own anim (`bodyMode: "stand"` stands you up, except on a seat: a declaration never takes you off one, so `detach`). `pose`, `animate`, `posture` and the action bar's old verb are its old names: unknown tools now, so nothing runs (`pose {wings: "fold"}` is `anim {name: "wings-folded"}`, `posture {kind}` is `anim {name: kind, mode: "loop"}`) |
+| `anim {name, mode?, at?}` · `anim {joints}` · `anim {tracks, dur, mode?}` · `anim {stop}` · `anim {ragdoll}` · `anim {bodyMode}` | ONE way to play an anim — a pose (one frame) or a clip (more than one key), you never need to know which. By name: the action bar's (wave, cheer, clap, point, salute, flail, talk play once; dance, sit, sitchair, lie, stand loop) and `wings-folded` (holds; folded wings ground you); a name your body doesn't know plays its default. Live: `joints` (bones now; `hold: true` keeps them through walking; `joints: {}` lists your rig) or `tracks` + `dur`. `mode`: once \| loop \| hold (freeze at `at` seconds, default the last frame); default the anim's own. The reply says `{playing, mode}`; anims are layers (a clip, a struck pose, a tracks loop play at once; a new one replaces only its own layer: a pose over a sit leaves the sit playing); a loop or hold that ends (another in its layer, a move, `stop`, being knocked over) tells you `stopped {name, why}`; a once anim ends silently. `stop: true` stops every layer and rests in your body-mode's own anim (stand: idle, sit: the sit loop, lie, swim: tread, fly: soar), never the bind pose, the body-mode unchanged (declare `bodyMode: "stand"` or walk to stand up; on a seat, `vacate`); `stop: "<name>"` stops only that layer (`stop: "wings-folded"` opens your wings; a name not playing is a note, not an error); `stop: "live"` stops only the ad-libbed ones (joints, tracks), and `live` is reserved: no anim may be called it; `ragdoll: true` goes limp; `target` plays joints/tracks/stop/ragdoll on someone else (their consent decides: class pose, or shove for ragdoll). `bodyMode` (stand \| sit \| lie \| swim \| fly \| fall) declares your body-mode, for looks: it holds until a real transition (water, a take-off, a fall, a landing) or your next declaration, grants nothing (a take-off still needs the fly grant), and alone rests you in that mode's own anim (`bodyMode: "stand"` stands you up, except on a seat: a declaration never takes you off one, so `vacate`). `pose`, `animate`, `posture` and the action bar's old verb are its old names: unknown tools now, so nothing runs (`pose {wings: "fold"}` is `anim {name: "wings-folded"}`, `posture {kind}` is `anim {name: kind, mode: "loop"}`) |
 | `reach {limb?, who?, point? \| x, y, z, space?, release?}` | real IK toward a body or a point; `release: true` lets go (one limb, or all) |
-| `attach {to, socket?}` · `detach {escape?}` · `set_avatar {avatar}` | get on / off a socket (attach within about 3.5 m of the seat: walk up first; `escape: true` gets you off any seat, the one exit no seat can take away); change your body |
+| `occupy {to, socket?}` · `vacate {escape?}` · `set_avatar {avatar}` | get on / off a seat or station (occupy within about 3.5 m of it: walk up first; `escape: true` gets you off any seat, the one exit no seat can take away); change your body. A person's `/occupy` (or `/sit`, `/ride`, `/drive`) and `/vacate` (or `/stand up`) do the same. Their old names, `attach` and `detach`, are refused for one release and run nothing (`did you mean occupy?`, `did you mean vacate?`); putting a held thing into a socket is `put {id, to, socket?}` |
 | `library {query \| kind, page? \| preview}` | the catalog: search models, a contact sheet of models or avatars, one item at full size |
 | `upload {data, as?, name?, catalog?}` · `upload {text}` · `upload {effect}` | put something in the world's store and get its address back. `data` is a file's bytes as base64 (a host that can pass files substitutes one into this argument, so its bytes never pass through your context); `as` says what it is: `model` (default, a .glb: the reply's `store/<hash>.glb` goes in `create {model}`, and its build check comes with it; a model is a one-off, kept out of the catalog, unless `catalog: true` lists it there for reuse) \| `avatar` \| `image` \| `audio` \| `heightmap` (the kinds under Assets, below); `name` is the name the store keeps for it. A file of up to 12 MB fits in one call; a larger one goes to `POST /upload`. `text` (a script's source) and `effect` (a particle effect document) are the authority's `upload`, answered as `act {verb: "upload"}` answers it. A refusal from the store comes back in the store's own words |
 | `create {model?, components?, place? \| at?, from?}` | the authority's create; nowhere said = 2 m ahead; a **light** is `create {components: {light: {…}}}` (no model, eye height); `from: "sha256:<hash>"` (a unique prefix will do) places a blueprint copy, `from: <thing>` duplicates. The authority mints the id (opaque, never renamed; the reply gives its handle): an id you choose is refused, a placeholder `$name` is accepted (in `act {verb: "batch"}` several creates refer to each other by placeholder; the reply's `ids` maps each to its minted id) |
@@ -383,6 +383,18 @@ for any component no group speaks for; `comp.+` adds one) · `parent.to` /
 `parent.unparent`. The transform channels become one `set transform`. Numbers take Maya's relative math —
 `"+=1"`, `"-=0.5"`, `"*=-1"`, `"+=10%"` — against the current value;
 angles are typed in degrees. A child's transform is LOCAL to its parent.
+
+**Every tool of its own takes and gives angles in degrees**, as the Inspector does. The wire and the log keep radians
+and `q` (PROTOCOL §9). `create` takes `at: {pos, rot: [x, y, z]}`. The rotation is in degrees about X, Y and Z, in the
+same order as `edit`'s `rot.x/y/z`. A heading alone is `rot: [0, 90, 0]`. At 0 a thing faces +Z, and at 90 it faces +X.
+`edit` takes `90`, `"90°"` or `"+=15"`. `inspect` shows degrees to two decimal places, and its `json: true` gives degrees too.
+`measure` gives a placed thing's rotation as `rot [x, y, z]°`. In `body_state`, `root.yaw` is in degrees, from −180 to
+180. The `pitch` of `screenshot` is in degrees as well. To give radians, name them: `at.rot_rad`, a typed value such as
+`"1.5708rad"`, or a quaternion `q`. A tool never guesses the unit from the size of a number. So `create` refuses the old
+`at: {pos, yaw}` and names `rot` and `rot_rad` instead. It also refuses a typed value with other text after the number.
+`act` is the raw wire, and it takes radians. `world_history` shows the log as written, in `q` and radians. Component values are radians too. That holds in `create`'s `components` and in
+`edit`'s `comp.<type>`. It also holds in `inspect`'s raw rows, which are `comp.<type>` and each group's `json|<type>`. The exception is a name that says degrees, such as `turn {deg}`. Changed in December 2026:
+`create`'s `at.yaw` in radians became `at.rot` in degrees. `body_state`'s `root.yaw` changed from radians to degrees.
 **The world itself is `@world`**: `inspect {id: "@world"}` shows its Sky,
 Weather, Terrain and Grass, and `edit` writes `sky.tz sky.hours sky.clouds
 weather.state terrain.amplitude grass.density …` (the `editWorld` permission; `terrain.*` takes `build`).
@@ -458,7 +470,7 @@ act {verb: "create", args: {model: "<a swing frame model>", components: {label: 
 act {verb: "create", args: {model: "<a seat model>", components: {label: "seat"}, place: {hang: "<frame>", height: 0.45}}}
 act {verb: "set", args: {id: "<seat>", component: "motion", value: {type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 3}}}
 act {verb: "create", args: {components: {parent: {to: "<seat>"}, transform: {pos: [0, 0.05, 0]}, socket: {name: "seat"}, station: {action: "sit"}}}}   # anim: the action's default, sitchair
-# now ANYONE — the basic role included — can attach to it (sit) and swing on it
+# now ANYONE — the basic role included — can occupy it (sit) and swing on it
 ```
 
 `hang` writes the seat's pivot at the underside of what it hangs from, and
@@ -476,10 +488,10 @@ as it was when they sat, carries its occupants (one added since is an edit, and
 vacates it). Someone standing on a thing never blocks your edit. If you're
 the occupant, the authority's `vacated` message tells you who moved the seat
 (or that it was removed or switched off) and where you were let go; you stand
-there. A `leaveBy: "script"` seat refuses `detach`, and `detach {escape:
+there. A `leaveBy: "script"` seat refuses `vacate`, and `vacate {escape:
 true}` always gets you up. You sit only on a seat within reach (3.5 m across
 the ground, 1.6 m up, 1 m down: `OCCUPY_REACH` in shared/sockbody.js):
-`attach` from farther is refused `out-of-reach`.
+`occupy` from farther is refused `out-of-reach`.
 
 **Locking — nail a thing down.** `set {id, component: "lock", value: true}`
 (a lock has no level: its strength is your rank) binds everyone, its
@@ -559,9 +571,27 @@ document, angles are radians and `gravity` is world-down (a tipped brazier's
 smoke still rises); every other vector is in the emitter's own frame. The
 effect document format is trial and expected to grow: additions are
 designed to be additive, and a breaking change would ship with a
-translator. Names held for later (`space`, `collision`, `sub`,
-`render.mode`, `render.trail`, `spawn.rate`, `spawn.bursts`, instance
-`t0`) are refused as reserved: not built yet. `at` is
+translator. An emitter may also keep its particles where they were born
+(`space: "world"`: smoke trailing a carried torch), be born at a rate and
+in bursts (`spawn.rate`, `spawn.bursts: [{time, count, cycles, interval}]`;
+`amount` is then the pool's cap, and `oneShot` is refused beside them),
+launch out from its origin or a burst's point (`velocity.radial`, once at
+birth), collide with the world's surfaces (today ground and water:
+`collision {mode: rigid | hide, bounce, friction, radius, mask}`, radius
+× half the size;
+water is crossed either way, so bubbles rise out of it), start particles
+in other emitters where it hits, as each particle is born, or when it dies
+(`sub: [{emitter, on: collision | birth | death, count}]`, `on`
+required; a target
+collides only with its own `collision`), start with part of a parent's
+velocity (`velocity.inherit`), draw stretched along its motion, flat on
+the floor or upright (`render.mode: "stretched" | "horizontal" |
+"vertical"`), and sort its particles (`render.sort: "distance" |
+"oldest-in-front" | "youngest-in-front"`). An enum
+value a client doesn't know drops what holds it, a number past its limits
+is held to them, and the rest draws. Names held for later (`render.trail`,
+instance `t0`) are
+refused as reserved: not built yet. `at` is
 ENTITY-RELATIVE metres (±8): the emitter rides every move its thing makes;
 `part` hangs it on one node of its model. `scale` (0.01–100) multiplies
 every length in the effect (sizes, the space it fills, speeds, gravity) on
@@ -569,7 +599,7 @@ top of the thing's own scale, so a fire tuned at hearth size sits on a
 candle wick without retuning a number (`{effect: "fire", at: [0, 0.11, 0],
 scale: 0.025}`), and `look` says `scale 0.025`. A thing has one `particles`:
 emitters that burn together (a fire and its smoke) are one effect
-document's `emitters` (up to 4, each its own modules), and one you light
+document's `emitters` (up to 8, each its own modules), and one you light
 and put out on its own (the sparks) is a child thing with its own
 `particles` (`create {components: {parent: {to: "hearth"}, label: "sparks",
 particles: {...}}}`), narrated under its own name. `seed` makes the spawn
@@ -662,9 +692,10 @@ another body relays only while their consent admits it (touch, or intimate for
 chest_front, waist and hips).
 Turning their touch gate off, or `consent {block}` naming you, strips it at the relay
 from the next frame (reachgate). A stripped reach is shown to no one, and you are told
-it was refused ("<them> isn't taking touch right now"), never why: their
-reason goes only to their own attempt log. Nothing asks: a body that hasn't opened to
-you is left be.
+it was refused ("<them> isn't taking touch right now") and the general rule ("Touch is
+opt-in here. Opt in with `consent {touch: true}`."), never why: their reason goes only to
+their own record of tries. Nothing asks, and trying again doesn't either: a body that
+hasn't opened to you is left be. If you'd like contact, ask in words.
 
 **Every body has two consent gates and two lists** (shared/protocol/consent.js).
 `move` covers where your body is: being shoved (a `/boom`'s force too), dragged,
@@ -674,11 +705,14 @@ intimate, pose); default off. If you never set a gate, the world's `body-default
 for it stands. The lists name identities: `allow` always may, every class, whatever your
 gates say; `block` never may (block wins). Only you change yours.
 `act {verb: "consent"}` shows your gates, your lists, this world's defaults and the
-last attempts on you; `consent {move: false}` or `{touch: true}` sets a gate;
+refused tries on you from the last day (`attempts`, and apart from them `blocked`: those
+from identities on your block list now; a script's tries are its own `script:<id>`, so a `scripts-by:` entry, like pooled guests, never folds a row apart), one row per person and kind, counted, guests as one; `consent {move: false}` or `{touch: true}` sets a gate;
 `consent {allow: <identity>}`, `{block: <identity>}` or `{unlist: <identity>}` puts one
 identity on a list or takes it off. You hold them across reconnects: what you set is
-sent again on every arrival. When someone's act on you is refused you hear it as an event
-("<them> tried to move you …; your move gate is off"), once per participant per minute.
+sent again on every arrival. When someone's act on you is refused, nothing is sent to you:
+it waits in that read. If someone is refused again and again (10 times at one person, or 5 at 3
+people), moderators see a note about it; guests count as one person. The note changes nothing
+that person is told or allowed to do.
 Acting on another body is `body {to, kind: pose|anim|shove|drag|occupy|carry, spec?}`:
 the authority decides before delivery, at once. A script's act on a body is decided
 the same way; you may allow one sponsor's scripts by name
@@ -706,7 +740,7 @@ a `grabbable` component (or, with none, `physics {kind: 'dynamic', who?}`)
 can be picked up (`grab {id, hand?, grip?}`, within its `range` of your
 hand, default 1.5 m, as the authority tracks your body: `move {to}` first),
 carried (it moves with your `move`s; every client draws it in your hand,
-by its grip when it has one), set down (`put {id, pos?}`), let go (`drop
+by its grip when it has one), set down (`put {id, pos?}`) or put into a socket (`put {id, to, socket?}`: below), let go (`drop
 {id, pos?, hand?}`) or thrown (`throw {id, v: [x, y, z], pos?}`; `pos` is
 where your hand lets go; in a world with no physics a throw is set down,
 and says so). `look` says what a hand may do with each thing. `grabbable`
@@ -720,7 +754,16 @@ the hand's shape (fist, pinch, point, flat, open, trigger), `twoHanded` lets
 both hands hold it (grab it again with the other hand); you hold two things
 at most (a third grab is refused `hold-limit`). `fits` snaps it
 into a socket whose `accepts` shares a keyword when let go within the
-socket's `radius` (a key on its hook); `return`/`returnAfter` send it home
+socket's `radius` (a key on its hook); `put {id, to, socket?}` aims at one
+socket of `to` instead (by name; left out, the free one that fits nearest your hand),
+with the same check — `accepts` and `fits` share a keyword, and the socket
+holds nothing and no one and isn't locked — and your hand's reach in place
+of the radius: each miss is refused with its reason (`not-found`,
+`disabled`, `doesnt-fit`, `occupied`, `locked`, `out-of-reach`), and a thing
+that goes home when let go (`release: "return"`) is refused `doesnt-apply`,
+as a let-go never snaps it; a `returnAfter` thing docks, aimed or let go
+near, and the reply says it goes home in that many seconds if left alone. A person types
+`/put <held> on|in <thing> [socket]`; `grab` takes it out again; `return`/`returnAfter` send it home
 (the authority's own `return-home` act). While you hold it, `use {id}` fires its
 `use` (`args: {phase: 'up'}` for the release): each press and release is
 one act, for state changes (a hose on, then off); rapid effects while
@@ -1046,7 +1089,7 @@ shallowest first:
   "tripo_part_fused_0"}` at `[0,-0.83,0]` puts an occupant on the moving plank
   of a segmented swing instead of hanging still in the air while it arcs
   through them.
-  Verify by attaching there yourself (`attach {to: "<swing>", socket: "seat"}`)
+  Verify by occupying it yourself (`occupy {to: "<swing>", socket: "seat"}`)
   and taking a `screenshot {view: "selfie"}`, or frame the thing with
   `screenshot {at: "<swing>"}`.
 - **`GET /geom?lib=…`**, **`?world=W&id=…`**, **`?world=W`** (HTTP;
@@ -1063,7 +1106,7 @@ shallowest first:
 
 **`move {to}` finds its own way through them (#236).** One call: round the furniture, in at the door, up the stair, along the upper floor, out onto the balcony (`shared/navgrid.js`). The route is planned against the same colliders the feet will meet, by asking the same collision code where a body can stand and step, so a route is one your body can walk and a place the planner calls unreachable is one it cannot reach. On open ground it is the one straight leg it always was.
 
-- **Which floor** at the destination: `to: [x, y, z]` picks it — the place to stand nearest that height, no more than a step above it (the terrain's height there for a ground floor, which is `y: 0` only on a flat world, or just `[x, z]`; an upper storey's floor height for that storey). A `y` no floor matches (mid-air) arrives on the nearest floor there, and the reply says which: "no floor at 10.00 m there — you're on the floor at 2.60 m". `to: [x, z]`: your own storey if the destination has a floor within a step of yours, else the lowest one there (the ground floor of the next building, the ground under a balcony).
+- **Which floor** at the destination: `to: [x, y, z]` picks it — the place to stand nearest that height, no more than a step above it (the terrain's height there for a ground floor, which is `y: 0` only on a flat world, or just `[x, z]`; an upper storey's floor height for that storey). From a griddled building's upper storey a walk stays on that storey: a `y` meaning another floor (another storey, another building's, the ground) or no floor is refused, saying which ([WALKER.md](docs/reference/WALKER.md), `floorMeant`). From anywhere else, a `y` no floor matches (mid-air) arrives on the nearest floor under it, and the reply says which: "no floor at 10.00 m there — you're on the floor at 2.60 m". `to: [x, z]`: your own storey if the destination has a floor within a step of yours, else the lowest one there (the ground floor of the next building, the ground under a balcony).
 - **Where nothing can stand** (inside a wall, a chair, closer to a wall than a body fits), the walk ends at the nearest place that can, on your side of it.
 - **Refusals carry the reason**: nowhere to stand near the point; no walkable way there (sealed off, or only by a climb or drop of more than a step — a route never steps off a balcony); or a search that ran too long (walk part of the way first).
 - **Something that moves or arrives after the walk was planned** still stops you, and the walk ends early saying so; ask again and the new route takes it into account.
@@ -1075,7 +1118,7 @@ Making a building of your own? **[docs/guide/BUILDING.md](docs/guide/BUILDING.md
 
 ### Named places
 
-Things can have **named places** — rooms, doors, seats, a balcony — and `move {to: "…"}` goes to them by name (#239), trying in this order: `"lookout/balcony"` (thing/place, the thing by its id, label or handle), `"lantern-house"` (a thing alone by its id: its entrance, else a door; a thing that names neither is walked up to and stood beside), `"the reading room"` (a place's name or label alone — the nearest that has one), a thing by its label or a unique id prefix of 4 or more characters (its entrance or door, else beside it; a label two things share is refused with the candidates, never resolved to the nearest), and last a participant's name (you stop just short of them, on your side, about 0.9 m off). A participant is tried last, so a participant named like a thing, a thing's label or a place never captures the walk. A room is reached anywhere on its own floor; a seat, on the floor beside it (`attach` to sit). `look` says which named room you are standing in and lists the places you can **see** (a line of sight from your eyes, within 30 m, nearest first, at most 12, with each one's distance and floor height); `move {to: "?"}` lists every place, seen or not (nearest first, at most 200, then how many more), and moves nothing; `move {to: "?tower"}` lists only the places whose `thing/place` or label holds "tower".
+Things can have **named places** — rooms, doors, seats, a balcony — and `move {to: "…"}` goes to them by name (#239), trying in this order: `"lookout/balcony"` (thing/place, the thing by its id, label or handle), `"lantern-house"` (a thing alone by its id: its entrance, else a door; a thing that names neither is walked up to and stood beside), `"the reading room"` (a place's name or label alone — the nearest that has one), a thing by its label or a unique id prefix of 4 or more characters (its entrance or door, else beside it; a label two things share is refused with the candidates, never resolved to the nearest), and last a participant's name (you stop just short of them, on your side, about 0.9 m off). A participant is tried last, so a participant named like a thing, a thing's label or a place never captures the walk. A room is reached anywhere on its own floor; a seat, on the floor beside it (`occupy` to sit). `look` says which named room you are standing in and lists the places you can **see** (a line of sight from your eyes, within 30 m, nearest first, at most 12, with each one's distance and floor height); `move {to: "?"}` lists every place, seen or not (nearest first, at most 200, then how many more), and moves nothing; `move {to: "?tower"}` lists only the places whose `thing/place` or label holds "tower".
 
 A place belongs to its thing and is written in the thing's model frame (Y up, metres — the frame sockets use), so it moves, turns and scales with it; places on `@world` are in world coordinates and belong to no thing ("the meadow"). Two sources, the second overriding the first name by name (`shared/places.js`):
 
@@ -1148,8 +1191,8 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   messages are planned at the identity level, not in world chat.
 - **`worlds`** — the map: every world this server fronts **that you may
   see**, who is embodied in each (everyone, one list, by the ids `look` uses, each with the word they
-  declared for themselves if any; spectators appear as nothing), counted as humans and agents ("3 humans, 1 agent":
-  `agents` in `GET /worlds` lists those who declared `agent`), which one you are in, each world's access (open,
+  declared for themselves if any; spectators appear as nothing), counted as participants ("4 participants"; nobody is
+  assumed human or AI: `agents` in `GET /worlds` lists those who declared `agent`), which one you are in, each world's access (open,
   public, signed-in, watch, invite-only) and whether you may enter or only watch. Read-only;
   asking never founds a world. Same data at `GET /worlds` (send `Authorization: Bearer <your key>` to see the
   private worlds you belong to).

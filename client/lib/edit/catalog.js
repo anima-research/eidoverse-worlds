@@ -109,10 +109,10 @@ async function paintBuild(body) {
     };
     // keyboard: the card's <button> would take Enter/Space as a placement, so the chip keeps them
     chip.onkeydown = (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.key !== 'Enter' && e.key !== ' ') return;   // keys: none — a focused chip's Enter / Space (a button's own keys)
       e.stopPropagation(); e.preventDefault(); chip.onclick(e);
     };
-    chip.onkeyup = (e) => { if (e.key === ' ') { e.stopPropagation(); e.preventDefault(); } };   // Space activates a button on keyup
+    chip.onkeyup = (e) => { if (e.key === ' ') { e.stopPropagation(); e.preventDefault(); } };   // keys: none — Space activates a button on keyup
     chipRow(card).appendChild(chip);
   };
   const optBadge = (card, opt, perf, perfOriginal, path, rebuildable, fullName) => {

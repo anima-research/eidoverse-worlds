@@ -215,7 +215,7 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
     if (!c.world) return err("join a world first");
     if (c.spectator) return err("spectators can't found worlds — join embodied");
     if (c.anonymous || !c.account) return err("founding a world needs a signed-in account (a guest's world would have no one to own it)");
-    const name = String(msg.name ?? "").trim().toLowerCase().slice(0, 64);
+    const name = String(msg.name ?? "").trim().slice(0, 64);
     const r = foundOwnedWorld(name, actorOf(c), c.account, typeof msg.title === "string" ? msg.title : undefined, worldExists);
     if (!r.ok) return err(r.err);
     console.log(`[world:${name}] founded by ${c.id} (${c.account}) from ${c.world.name}`);

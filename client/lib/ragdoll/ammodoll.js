@@ -205,6 +205,7 @@ export class AmmoRagdoll extends BodyEngineBase {
     info.set_m_splitImpulsePenetrationThreshold(-0.02);
 
     this._statics = [];
+    this._staticPtrs = new Set();
     const addStatic = (halfX, halfY, halfZ, pos, quat, friction) =>
       addStaticShape(keep(new AMMO.btBoxShape(keep(new AMMO.btVector3(halfX, halfY, halfZ)))), pos, quat, friction);
     const addStaticShape = (shape, pos, quat, friction) => {
@@ -220,6 +221,7 @@ export class AmmoRagdoll extends BodyEngineBase {
       rb.setRestitution(0);
       this.world.addRigidBody(rb, G_STATIC, -1);
       this._statics.push(rb);
+      this._staticPtrs.add(AMMO.getPointer(rb));
       return rb;
     };
     const hips = live.hips ?? avatar.root.position;
@@ -521,6 +523,7 @@ export class AmmoRagdoll extends BodyEngineBase {
       for (const body of this._cores) {
         if (!bodyIndex.has(body)) this.world.addRigidBody(body, G_FINGER, G_STATIC);
       }
+      this._corePtrs = new Set(this._cores.map((b) => AMMO.getPointer(b)));
     }
 
     this._constraints = [];
@@ -1053,6 +1056,27 @@ export class AmmoRagdoll extends BodyEngineBase {
     return wet;
   }
 
+  _hasSupport() {
+    const disp = this.world?.getDispatcher?.();
+    if (!disp || !this._staticPtrs || !this._corePtrs) return false;
+    const n = disp.getNumManifolds();
+    for (let i = 0; i < n; i++) {
+      const m = disp.getManifoldByIndexInternal(i);
+      const p0 = AMMO.getPointer(m.getBody0()), p1 = AMMO.getPointer(m.getBody1());
+      const s0 = this._staticPtrs.has(p0), s1 = this._staticPtrs.has(p1);
+      if (s0 === s1) continue;
+      if (!this._corePtrs.has(s0 ? p1 : p0)) continue;
+      const nc = m.getNumContacts();
+      for (let k = 0; k < nc; k++) {
+        const pt = m.getContactPoint(k);
+        if (pt.getDistance() > 0.02) continue;
+        const nB = pt.get_m_normalWorldOnB();
+        if ((s1 ? nB.y() : -nB.y()) > 0.3) return true;
+      }
+    }
+    return false;
+  }
+
   _syncP() {
     for (const s of this.segs.values()) {
       const t = s.body.getCenterOfMassTransform();
@@ -1084,7 +1108,7 @@ export class AmmoRagdoll extends BodyEngineBase {
     }
     // water (shared/buoyancy.js, part by part): every submerged core part is buoyed and dragged toward the water's
     // own motion. Bullet holds an applied force through every substep of the one stepSimulation.
-    this.floating = dt > 0 && this._water();
+    if (dt > 0) this.floating = this._water();
     if (dt > 0) this.world.stepSimulation(dt, MAX_SUBSTEPS, FIXED_DT);
 
     for (const body of this._cores) {
@@ -1133,7 +1157,9 @@ export class AmmoRagdoll extends BodyEngineBase {
       hs.node.updateMatrix();   // a springbone joint has matrixAutoUpdate false: this is the write
     }
 
+    this.supported = this._hasSupport();
     if (this.settledFor >= SETTLE_TIME || this.elapsed >= DEADLINE) {
+      this.settled = this.settledFor >= SETTLE_TIME;
       this.done = true;
       this.finalPose = pose;
       this.dispose();
@@ -1168,6 +1194,8 @@ export class AmmoRagdoll extends BodyEngineBase {
     if (this._cores) this._cores.length = 0;
     if (this._statics) this._statics.length = 0;
     this.segs?.clear();
+    this._staticPtrs?.clear();
+    this._corePtrs?.clear();
     this._pinCons?.clear();
     this.pins?.clear();
     this.world = null;

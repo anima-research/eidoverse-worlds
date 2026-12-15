@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNativeLogin } from "../../server/native-login.ts";
 import type { HnSession } from "../../server/auth.ts";
-import { foundWorlds, freePort, ROOT } from "../harness/harness.ts";
+import { foundWorlds, ROOT, startServer } from "../harness/harness.ts";
 import { pause, until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -137,19 +137,23 @@ console.log("NATIVE LOGIN — over a real server's HTTP + WS");
   const scratch = mkdtempSync(join(tmpdir(), "ew-native-login-"));
   mkdirSync(join(scratch, "opt"), { recursive: true });
   foundWorlds(join(scratch, "worlds"), ["water", "commons", "native-elsewhere"]);   // a join founds nothing: the worlds it joins exist
-  const port = freePort(18000), origin = `http://127.0.0.1:${port}`;
   const pair = generateKeyPairSync("ed25519"), pub = createPublicKey(pair.privateKey).export({ format: "der", type: "spki" }) as Buffer;
   const issuer = `ed25519:${pub.subarray(pub.length - 32).toString("base64url")}`;
   // a native session paired before native sessions became ordinary ones, as the server restores it: nativeWorld "water", no native mark
   const legacySid = randomBytes(32).toString("hex"), legacy = `ew_sess=${legacySid}`;
   writeFileSync(join(scratch, "sessions.json"), JSON.stringify({ [legacySid]: { sub: "human:discord:legacy", name: "Legacy Native",
     scopes: ["worlds:join", "worlds:spectate"], exp: Date.now() + 600_000, nativeWorld: "water" } }), { mode: 0o600 });
-  const server = Bun.spawn([process.execPath, join(ROOT, "server/server.ts")], { env: { ...process.env,
-    HOST: "127.0.0.1", PORT: String(port), JOIN_TOKEN: "native-test-door", WORLDS_DIR: join(scratch, "worlds"),
+  const srv = await startServer({ ...process.env,
+    HOST: "127.0.0.1", JOIN_TOKEN: "native-test-door", WORLDS_DIR: join(scratch, "worlds"),
     OPT_DIR: join(scratch, "opt"), RELAY_STATE_DIR: join(scratch, "opt"), SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0",
     HN_SESSIONS_FILE: join(scratch, "sessions.json"), AGENT_TOKENS_PATH: join(scratch, "tokens.json"),
     HN_ISSUER_KEY: issuer, HN_ISS: "id.test", HN_AUD: "eidoverse", HN_NATIVE_ORIGIN: "", HN_REQUIRE_LOGIN: "0",   // unset, as a self-hoster runs it: the pairing page is this server's own origin, never the public show's
-  }, stdout: "ignore", stderr: "pipe" });
+  }, scratch, { from: 18000, probe: "/authcfg" });
+  if (srv.dead) {
+    const tail = (() => { try { return readFileSync(srv.errPath, "utf8").trim().slice(-600); } catch { return ""; } })();
+    throw new Error(`scratch server failed to start (exit ${srv.proc.exitCode})${tail ? `\n${tail}` : ""}`);
+  }
+  const origin = `http://127.0.0.1:${srv.port}`;
   const sockets: WebSocket[] = [];
   const post = (path: string, body: object, headers: Record<string, string> = {}) =>
     fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -163,10 +167,6 @@ console.log("NATIVE LOGIN — over a real server's HTTP + WS");
     return { ws, messages };
   }
   try {
-    await until("the scratch server answers /authcfg", async () => {
-      if (server.exitCode !== null) throw new Error("scratch server exited: " + await new Response(server.stderr).text());
-      return (await fetch(origin + "/authcfg")).ok;
-    });
     const now = Math.floor(Date.now() / 1000);
     const payload = { v: 1, iss: "id.test", sub: "human:discord:fixture", kind: "human", name: "Native Fixture", aud: "eidoverse", scopes: ["worlds:join", "worlds:spectate"], iat: now, exp: now + 600, jti: "native-wire-test" };
     const segment = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -230,7 +230,7 @@ console.log("NATIVE LOGIN — over a real server's HTTP + WS");
     const [wn, wb] = [(await fetch(origin + "/whoami", { headers: { cookie: native } })).status, (await fetch(origin + "/whoami", { headers: { cookie: browser } })).status];
     check("W9 ...ends it alone: native 401, browser still 200", wn === 401 && wb === 200, { native: wn, browser: wb });
     S.mode("W10 sessions persist private (0600)", join(scratch, "sessions.json"), 0o600);
-  } finally { for (const ws of sockets) ws.close(); server.kill(); await server.exited; }
+  } finally { for (const ws of sockets) ws.close(); await srv.close(); }
 }
 
 S.done();

@@ -1,4 +1,5 @@
 import { suite } from "../gate/suite.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 const OWN_WORLDS = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'shader-refused-'));
 process.env.WORLDS_DIR = OWN_WORLDS;
 process.env.JOIN_TOKEN ??= 'test-door';
@@ -36,12 +37,11 @@ try {
   const b = ctx('u-b');
   for (let i = 0; i < 40; i++) send(b, { what: "y", fs: distinctFs++, vs: 1, budget: 256 });
   check('SR4 another connection has its own allowance', rec.filter((x) => x.who === 'u-b').length === 10);
-  {
-    const realNow = Date.now; let t = realNow();
-    Date.now = () => t;
-    try { const d = ctx('u-d'); for (let i = 0; i < 50; i++) { t += 2000; send(d, { what: 'z', fs: distinctFs++, vs: 1, budget: 256 }); }
-      check('SR7 at most 32 lines per identity per world in any 10 minutes, however they are spaced', rec.filter((x) => x.who === 'u-d').length === 32); }
-    finally { Date.now = realNow; } }
+  withFakeClock({ date: true }, (clk) => {
+    const d = ctx('u-d');
+    for (let i = 0; i < 50; i++) { clk.advance(2000); send(d, { what: 'z', fs: distinctFs++, vs: 1, budget: 256 }); }
+    check('SR7 at most 32 lines per identity per world in any 10 minutes, however they are spaced', rec.filter((x) => x.who === 'u-d').length === 32);
+  });
   {
     const w2 = mkWorld(), n0 = rec.length;
     for (let i = 0; i < 5; i++) send(ctx(`u-v${i}`, w2), { what: 'Mesh NodeMaterial', vs: 35733, fs: 1757399, budget: 256, sky: true });
@@ -50,8 +50,9 @@ try {
       sky.length === 1 && sky[0].sky === true && /^u-v0's WebGL client drew the sky more simply\. The engine's own sky shader is 1758 KB, over the WebGL budget of 256 KB per shader\. It stays simple until a smaller sky ships with the engine, and nothing in this world needs to change\.$/.test(sky[0].line)
         && !/raise|shaderKB/.test(sky[0].line), sky);
     check('SR9 five participants meeting the same refused sky are one line, not five (the recorder\'s ring is shared with the authority\'s refusals)', sky.length === 1);
-    const realNow = Date.now; const t = realNow() + 601_000; Date.now = () => t;
-    try { send(ctx('u-v9', w2), { what: 'Mesh NodeMaterial', vs: 35733, fs: 1757399, budget: 256, sky: true }); } finally { Date.now = realNow; }
+    withFakeClock({ date: Date.now() + 601_000 }, () => {
+      send(ctx('u-v9', w2), { what: 'Mesh NodeMaterial', vs: 35733, fs: 1757399, budget: 256, sky: true });
+    });
     check('SR9b …and after 10 minutes it is recorded again', rec.length === n0 + 2 && rec.at(-1).who === 'u-v9'); }
   {
     const w3 = mkWorld(), e = ctx('u-e', w3), f = ctx('u-f', w3), n0 = rec.length;

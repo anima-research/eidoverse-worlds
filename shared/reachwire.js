@@ -132,3 +132,23 @@ export function diffReach(prevBag, bag, selfId) {
   }
   return events;
 }
+
+/** Classify an active incoming reach from either a live IK solve (`solved: { ok?, gap?, bound?, reached?, why? }`)
+ *  or the reacher's wire attestation (`entry.reached`). Shared by browser UI (`reachnet.js`) and `body_state` so
+ *  both doors agree on `contact` vs `out_of_range` vs `tracking`. */
+export function classifyIncomingReach(solved, entry, whyUnsolved = undefined) {
+  if (solved && solved.ok !== false && Number.isFinite(solved.gap)) {
+    const bound = Array.isArray(solved.bound) ? solved.bound : [];
+    const contact = solved.reached !== undefined ? !!solved.reached : (solved.gap <= TOUCH_GAP && !bound.includes('no-target'));
+    const state = contact ? 'contact' : bound.includes('reach') ? 'out_of_range' : 'tracking';
+    return { contact, state, stateSource: 'solver', gap: solved.gap, bound };
+  }
+  if (solved && solved.ok === false) {
+    return { contact: false, state: 'tracking', stateSource: 'unsolved', ...(solved.why ? { why: solved.why } : {}) };
+  }
+  if (whyUnsolved) {
+    return { contact: false, state: 'tracking', stateSource: 'unsolved', why: whyUnsolved };
+  }
+  const contact = entry?.reached === true;
+  return { contact, state: contact ? 'contact' : 'tracking', stateSource: 'reacher_attestation' };
+}

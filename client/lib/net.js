@@ -16,6 +16,8 @@ import { OLD_FORMAT_SPLASH } from '../../shared/oldformat.js';
 import { makeReplica } from '../../shared/protocol/replica.js';
 import { redialer, REDIAL } from '../../shared/redial.js';
 import { actorName } from '../../shared/protocol/names.js';
+import { refusalFix } from '../../shared/protocol/consent.js';
+import { CHORD } from './ui/commandbar.js';
 export const replica = makeReplica({ freeze: CONFIG.dev });
 /** Is this client in a world (it has adopted the authority's cut)? */
 export const replicaActive = () => replica.active;
@@ -842,7 +844,7 @@ async function handle(msg, at) {
     case 'error':
       if (/no voice relay/i.test(String(msg.error ?? ''))) window.__voiceRelayAbsent = true;
       noteRefusal(msg.error, msg.refused);
-      toast(msg.error, 'warn');
+      toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
       bus.emit('verb-refused', { error: String(msg.error ?? '') });
       break;
   }
@@ -923,6 +925,7 @@ async function onSnapshot(msg) {
   const rc = msg.chat?.recentChat ?? [];
   noteHistoryContext({
     total: msg.chat?.chatTotal ?? null,
+    floored: msg.chat?.floored === true,
     shown: rc.length,
     spanMs: rc.length > 1 ? rc[rc.length - 1].ts - rc[0].ts : null,
   });

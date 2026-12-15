@@ -377,7 +377,7 @@ export const WIDGETS = {
       const setOpen = (on) => { if (on && dis) return; openPickers[on ? 'add' : 'delete'](f.k); pick.hidden = !on; sw.classList.toggle('open', on); if (on) paintRecent(); };
       function commit(c) { if (dis || !Number.isInteger(c)) return; cur = c; noteRecent(c); paintRecent(); show(); edit(f.k, c); }
       sw.onclick = () => setOpen(pick.hidden);
-      sw.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(pick.hidden); } };
+      sw.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(pick.hidden); } };   // keys: none — a focused swatch's Enter / Space (a button's own keys)
       hexIn.onchange = () => { const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hexIn.value.trim()); if (!m) { hexIn.value = hex(cur); return; } const h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]; commit(parseInt(h, 16)); };
       pick.append(grid, recentRow, hexIn);
       row.append(sw, pick);

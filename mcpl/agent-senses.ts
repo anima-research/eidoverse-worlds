@@ -23,6 +23,7 @@ import { INSTANCES, describeInstances } from "../shared/instances.js";
 import { type Effective } from "./effective.ts";
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
+import { R2D } from "../shared/euler.js";
 
 const EMITTER_COALESCE_MS = Number(process.env.EW_EMITTER_COALESCE_SEC ?? 4) * 1000;
 /** What a person's voice state means for YOU, in words. Read from the live pose (shared/presencewire.js voiceWire,
@@ -47,6 +48,7 @@ export class AgentSenses {
 
   private inboxCursor = 0;
   private inboxSeen = -Infinity;
+  private arrivalSaid: unknown = null;   // the join briefing whose consent line look() has said (once per join)
   emitterNarration = new Map<string, { announced: unknown; latest: unknown; actor: string; timer: ReturnType<typeof setTimeout> }>();
   private lastNear = new Map<string, number>();
   private nearArmed = new Map<string, boolean>();
@@ -466,7 +468,7 @@ export class AgentSenses {
     if (meKnown) {
       L.push(`You are "${this.a.name}" in world "${this.a.world}" at (${me.x.toFixed(1)}, ${me.z.toFixed(1)}), ground height ${(this.a.float.on ? this.a.heightAt(me.x, me.z) : me.y).toFixed(2)}m${this.waterHere(me.x, me.z, me.y)}, facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}.`);
     } else {
-      L.push(`You are "${this.a.name}" in world "${this.a.world}", position unknown (${selfEff && !selfEff.ok ? selfEff.why : "seat unresolved"}), facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}. Distances are withheld until your seat resolves — detach gets you up, back to a stamped position (detach {escape: true} if the seat holds you; walking, where the seat allows it).`);
+      L.push(`You are "${this.a.name}" in world "${this.a.world}", position unknown (${selfEff && !selfEff.ok ? selfEff.why : "seat unresolved"}), facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}. Distances are withheld until your seat resolves — vacate gets you up, back to a stamped position (vacate {escape: true} if the seat holds you; walking, where the seat allows it).`);
     }
     { const ws = this.waterSummary(); if (ws) L.push(ws); }
     if (this.a.ground.pendingTerrain) L.push(`The world's ground is a heightmap that has not loaded yet: heights here are the last ground you had${this.a.ground.terrain ? "" : " (flat)"}, until it does.`);
@@ -496,6 +498,8 @@ export class AgentSenses {
       const ck = effectiveClock(this.skyState, now);
       this.a.worldInfo.sky = {
         ...this.skyState,
+        // the sun's azimuth in degrees, as inspect {id: "@world"} shows and edit takes it (the wire keeps radians)
+        ...(typeof this.skyState.azimuth === "number" ? { azimuth: +(this.skyState.azimuth * R2D).toFixed(2) } : {}),
         currentHour: Number(hoursAt(this.skyState, now).toFixed(2)),
         ...(eff.weather ? { currentWeather: eff.weather } : {}),
         source: eff.source,
@@ -503,6 +507,7 @@ export class AgentSenses {
         description: describeSky(this.skyState, now),
       };
     } else delete this.a.worldInfo.sky;
+    const b = this.a.briefing; if (b?.consent && this.arrivalSaid !== b) { L.push(`On arrival: ${b.consent}`); this.arrivalSaid = b; }
     L.push(...briefingLines(this.a.briefing));
     if (Object.keys(this.a.worldInfo).length) L.push(`World: ${JSON.stringify(this.a.worldInfo)}`);
 
@@ -555,14 +560,14 @@ export class AgentSenses {
         const on = (sid: string) => [...this.a.mounts.entries()].filter(([, m]) => m.to === sid).map(([rid]) => rid);
         const lines = socks.map((x) => { const b = bodyOf(x.station); const who = on(x.id); return b ? `${describeBody(x.name, b, { door: true })}${who.length ? ` — ${who.join(", ")} is on it` : ""}` : null; }).filter(Boolean);
         const things = socks.filter((x) => !bodyOf(x.station)).map((x) => { const held = on(x.id); return `${x.name}${held.length ? ` (holding ${held.join(", ")})` : ""}`; });
-        if (lines.length) aff.push(`use it (attach {to: "${this.a.handle(e.id)}", socket}): ${lines.join(" · ")}`);
+        if (lines.length) aff.push(`use it (occupy {to: "${this.a.handle(e.id)}", socket}): ${lines.join(" · ")}`);
         if (things.length) aff.push(`attach points: ${things.join(", ")}`); }
       if (c.reactions) { const acts = Object.keys(c.reactions).filter((a) => a !== openAction(c)); if (acts.length) aff.push(`reacts to: ${acts.join(", ")}`); }
       { const gr = grabOf(c); if (gr) aff.push(`${describeGrab(gr, "it")} — act {verb: "grab", args: {id: "${this.a.handle(e.id)}"}}`); }
       if (c.motion?.type) aff.push(`in motion (${c.motion.type})`);
       if (c.particles) aff.push(describeParticles(c.particles));
       { const ents = this.a.st.entities as Record<string, any>;
-        for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now() })) aff.push(line); }
+        for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
       if (c.captions) aff.push(describeCaptions(c.captions));
       if (c.lock) aff.push(`🔒 locked (to lift the lock: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; to change the thing anyway: edit with throughLock: true; both need the right to edit the thing and, in a world with an owner, a rank of at least builder and at least the lock setter's)`);
       if (c.hidden === true) aff.push(`hidden (not drawn; edit {id: "${this.a.handle(e.id)}", set: {"flags.hidden": false}} shows it)`);
@@ -592,7 +597,7 @@ export class AgentSenses {
       }
     }
     if (ents.some((e) => e?.reactions) || [...this.a.entities.values()].some(isSocketRec)) {
-      L.push(`  (use a thing: act {verb: "use", args: {id, action?}} · sit or ride: attach {to: id, socket?} — a thing's \`who\` may limit either, and the reply says; detach gets you off, escape: true if it holds you)`);
+      L.push(`  (use a thing: act {verb: "use", args: {id, action?}} · sit or ride: occupy {to: id, socket?} — a thing's \`who\` may limit either, and the reply says; vacate gets you off, escape: true if it holds you)`);
     }
 
     const unread = this.a.inbox.slice(this.inboxCursor);

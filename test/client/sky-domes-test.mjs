@@ -193,4 +193,27 @@ console.log('The baked sky dome follows the camera in a rig.');
   }
 }
 
+// Both domes draw on the far plane (sky-far.js), so ground nearer than the far plane covers them whatever their radius: the
+// vertex shader three builds for each writes a clip position whose z is its w (0 under a reversed depth buffer).
+// Mutation: drop either dome's `vertexNode = atFarPlane` -> red.
+console.log('Both sky domes draw on the far plane.');
+{
+  const A = new THREE.RenderTarget(64, 32), bakeScene = new THREE.Scene(); bakeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicNodeMaterial()));
+  const live = new THREE.Mesh(new THREE.SphereGeometry(3200, 8, 4)); scene.add(live);
+  sb.attachBakedDome({ _internals: { sky: { domes: [live], _envTarget: A, _envBake: { scene: bakeScene, camera: new THREE.OrthographicCamera(), key: 'k|c0' }, uniforms: {} } } }, { noClouds: true });
+  si.showInterimSky({ zenith: { value: new THREE.Vector3() }, horizon: { value: new THREE.Vector3() } });
+  const clipZ = (mesh, reversedDepthBuffer) => {   // the z of the clip position the built vertex shader writes, in terms of its w
+    const r = Object.assign(new THREE.WebGPURenderer({ canvas: {}, reversedDepthBuffer }), { hasFeature: () => false });   // never initialised: no GPU here
+    const b = new THREE.WGSLNodeBuilder(mesh, r);
+    b.camera = camera; b.scene = scene; b.build();
+    const v = /builtinClipSpace = (\w+);/.exec(b.vertexShader)?.[1];
+    const m = v && new RegExp(`${v} = vec4<f32>\\( (\\w+)\\.xy, ([\\w.]+), (\\w+)\\.w \\);`).exec(b.vertexShader);
+    return !m ? 'not z=f(w)' : m[2] === `${m[1]}.w` ? 'w' : m[2];
+  };
+  const got = { baked: [clipZ(sb.bakedDomeObject(), false), clipZ(sb.bakedDomeObject(), true)], interim: [clipZ(si.interimSkyObject(), false), clipZ(si.interimSkyObject(), true)] };
+  check('The baked dome and the interim gradient both write z = w (z = 0 with a reversed depth buffer): the far plane',
+    JSON.stringify(got) === JSON.stringify({ baked: ['w', '0.0'], interim: ['w', '0.0'] }), got);
+  si.hideInterimSky(); sb.detachBakedDome(); live.removeFromParent();
+}
+
 S.done();

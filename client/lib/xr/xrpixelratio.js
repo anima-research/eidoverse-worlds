@@ -3,7 +3,7 @@
 // shed pixels the right eye's viewport moved. While presenting the ratio belongs to the XR layer: callers are
 // deferred, not refused, and the last value asked for is handed back at exit via takeDeferred() (one equal to the ratio
 // in force clears it: below).
-// Applied by core.js; test/client/xrpixelratio-test.mjs.
+// Applied by core.js; test/client/xr-unit-test.mjs.
 export function guardPixelRatioInXR(renderer) {
   if (!renderer || renderer.__xrPixelRatioGuard) return null;
   const apply = renderer.setPixelRatio.bind(renderer);

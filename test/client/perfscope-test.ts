@@ -6,6 +6,7 @@
 //   · applyTint skipping fabric when solid (perfscope.js `if (fabric && !solidOn) continue`) → "solid tints the fabric"
 //   · setMode('off') leaving overlays behind (perfscope.js `if (mode === 'off') clearTint()`) → "off tears every overlay down"
 //   · texBytes without the mip factor (perfscope.js `(hasMips ? 4 / 3 : 1)`)                → "texture VRAM counts the mip chain"
+//   · the receipt's page keeping its query (perfscope.js `location.origin + location.pathname`) → "the receipt carries no credential"
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/perfscope-test.ts
 import { fileURLToPath } from "node:url";
@@ -15,6 +16,7 @@ const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'perfscope-stubs', setup(b) {
   for (const m of ['core', 'base', 'world']) stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: here('../stubs/perfscope-stub.mjs') }));
   stubResolve(b, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(b, /^(\.\.?\/)+render\/governor\.js$/, () => ({ path: here('../stubs/perfscope-stub.mjs') }));
 } });
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { suite } from "../gate/suite.ts";
@@ -119,9 +121,12 @@ let receipt: any = null;
   const toasts: string[] = [];
   ps.buildPerfPanel(stack, { toast: (m: string) => toasts.push(m) });
   const btn = [...stack.querySelectorAll('button')].find((b) => b.textContent === 'copy receipt') as HTMLElement;
-  const url0 = location.href; (window as any).happyDOM.setURL('http://localhost/world?join=secret-join-key&w=keep');
-  check('setup: the page carries a join key in its query', location.search.includes('secret-join-key'), location.href);
-  btn.click(); await tick(); await tick();
+  const url0 = location.href; (window as any).happyDOM.setURL('http://localhost/world?key=secret-door-key&token=secret-token&w=keep');
+  check('setup: the page carries a door key and a token in its query', /secret-door-key.*secret-token/.test(location.search), location.href);
+  // a hidden tab: the receipt refuses to sample frames, so the click needs no frame window here
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+  btn.click(); for (let i = 0; i < 50 && !clip; i++) await tick();
+  await tick();
   (window as any).happyDOM.setURL(url0);
   console.log = _log;
   receipt = clip ? JSON.parse(clip) : null;
@@ -136,12 +141,14 @@ let receipt: any = null;
   check('crowd: 50 instances × 12 tris', sub('crowd')?.tris === 600 && sub('crowd')?.instances === 50, JSON.stringify(sub('crowd')));
   check('the label carries the model\'s word (shared/eido.js modelWord: its file name, no extension)', sub('fountain')?.label === 'fountain  (fountain)', sub('fountain')?.label);
   check('the mode select reflects the live mode', (stack.querySelector('select') as HTMLSelectElement).value === 'tex');
-  check('the receipt\'s page is the origin and path alone: no query (join key)', receipt?.page === 'http://localhost/world', receipt?.page);
+  check('the receipt carries no credential anywhere (?key=, ?token=): its page is the origin and path alone', receipt?.page === 'http://localhost/world' && !/secret-/.test(clip), receipt?.page);
   let defined = false;
   try { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('denied'); } }, configurable: true }); defined = true; } catch {}
   toasts.length = 0; let logged = '';
   console.log = (...a: any[]) => { if (typeof a[0] === 'string' && a[0].startsWith('{')) logged = a[0]; else _log(...a); };
-  btn.click(); await tick(); await tick();
+  btn.click(); for (let i = 0; i < 50 && !logged; i++) await tick();
+  await tick();
+  delete (document as any).visibilityState;
   console.log = _log;
   check('a refused clipboard logs the receipt and the toast says so', defined && !!logged
     && toasts.some((t) => t.includes('logged to the console')) && !toasts.some((t) => t.includes('copied')), toasts.join(' | '));

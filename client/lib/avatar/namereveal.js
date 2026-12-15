@@ -10,6 +10,7 @@
 // a keyup never arrives when focus leaves with the key down (mictoggle.js's stuck-key class).
 import { revealRamp, revealEase } from './platesize.js';
 import { register } from '../ui/actions.js';
+import { commandIs, keyLabel } from '../../../shared/input.js';
 
 const sources = new Set();
 let held = false, t0 = -1e9, k0 = 0;
@@ -53,15 +54,14 @@ export const typingTarget = () => {
   if (el.tagName === 'TEXTAREA') return true;
   return el.tagName === 'INPUT' && TEXT_INPUT.test(el.type ?? '');
 };
-const REVEAL_CODE = 'KeyN';
-export const revealKeyDown = (e) => e.code === REVEAL_CODE && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !typingTarget();
+export const revealKeyDown = (e) => commandIs(e, 'key:names') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !typingTarget();
 
 if (typeof addEventListener === 'function') {
   addEventListener('keydown', (e) => { if (revealKeyDown(e)) setReveal('key', true); });
-  addEventListener('keyup', (e) => { if (e.code === REVEAL_CODE) setReveal('key', false); });
+  addEventListener('keyup', (e) => { if (commandIs(e, 'key:names')) setReveal('key', false); });
   addEventListener('blur', () => setReveal('key', false));
 }
 
-register({ id: 'key:names', title: 'show every name (hold)', key: 'N', group: 'view',
+register({ id: 'key:names', title: 'show every name (hold)', key: keyLabel('key:names'), group: 'view',
   keywords: ['names', 'nameplates', 'labels', 'tags', 'who', 'reveal', 'through walls'],
-  detail: 'hold N — every name in range, through walls', run: () => pulseReveal(2000) });
+  detail: `hold ${keyLabel('key:names')} — every name in range, through walls`, run: () => pulseReveal(2000) });

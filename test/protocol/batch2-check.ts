@@ -25,7 +25,7 @@ import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.t
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { runMutants } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
@@ -77,19 +77,10 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["credits: moves group into sessions", "shared/credits.js", "if (last && last.by === by && last.what === what && ts - last.at < SESSION_MS) { last.at = ts; continue; }", "", ["C1"]],
   ["CONTROL (no-op: must stay green)", "shared/says.js", "export const STORY_LOOK_MAX = 160;", "export const  STORY_LOOK_MAX = 160;", []],
 ];
-async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/batch2-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "test", "defs", "client/lib", "mcpl"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));   // mcpl: server/auth.ts imports it (P6 reads upload.ts)
-  for (const f of ["package.json", "tsconfig.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
-if (argv.includes("--mutants")) await runMutants("batch2-check", MUTANTS, { tree: () => mutantTree("b2mut"), run: runSelf });
+if (argv.includes("--mutants")) await runMutants("batch2-check", MUTANTS, {
+  tree: () => mutantTree("b2mut", { copy: ["shared", "server", "tools", "test", "defs", "client/lib", "mcpl", "package.json", "tsconfig.json", "bunfig.toml"] }),
+  run: selfRunner("test/protocol/batch2-check.ts"),
+});
 
 // ---------------- the code, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";

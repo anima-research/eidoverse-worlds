@@ -1160,15 +1160,15 @@ export function initEditPanels() {
     scroll.addEventListener('pointerdown', () => { if (!/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) scroll.focus({ preventScroll: true }); });
     hf.frame.el.addEventListener('keydown', (e) => {
       if (/INPUT|TEXTAREA/.test(e.target?.tagName ?? '')) return;
-      if (e.code === 'F2') {
+      if (e.code === 'F2') {   // keys: none — F2 renames in the hierarchy (editor key)
         const sel = sceneSelected(); if (!sel) return;
         const line = [...scroll.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === sel);
         if (line?._rename) { e.preventDefault(); e.stopPropagation(); line._rename(); }
         return;
       }
-      if (e.code !== 'ArrowUp' && e.code !== 'ArrowDown') return;
+      if (e.code !== 'ArrowUp' && e.code !== 'ArrowDown') return;   // keys: none — ↑↓ step the hierarchy (editor key)
       e.preventDefault(); e.stopPropagation();
-      hierarchyDispatch('step', e.code === 'ArrowUp' ? -1 : 1);
+      hierarchyDispatch('step', e.code === 'ArrowUp' ? -1 : 1);   // keys: none — ↑↓ step the hierarchy (editor key)
     });
   }
   bus.on('selection', () => { if (shown) refreshBehaviors(); });

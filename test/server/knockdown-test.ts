@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 import { helloOf } from "../../shared/protocol/hello.js";
 // Headless bodies are pushable: the WorldAgent's knockdown semantics, against
 // a real scratch sequencer. The agent's own headless sim tumbles it, so it

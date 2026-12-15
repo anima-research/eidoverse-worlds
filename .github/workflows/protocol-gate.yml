@@ -71,13 +71,33 @@ jobs:
       - name: let Chrome's sandbox read its own install (Windows)
         # windows-latest installs playwright's chromium under the runner profile, which Chrome's sandboxed (AppContainer)
         # processes can't read: stderr says "Sandbox cannot access executable", and ~150 ms after launch the network service
-        # crashes and restarts. A first navigation landing in that gap is cancelled and the page "never boots": client-b2,
-        # build-client and colour-picker each went red on one run and green on the next. Probe 40048347613 (10-23): the
+        # crashes and restarts. A first navigation landing in that gap is cancelled and the page "never boots": batch2-probe,
+        # build-probe and colour-picker-probe each went red on one run and green on the next. Probe 40048347613 (10-23): the
         # untouched runner showed both lines; granting ALL APPLICATION PACKAGES read showed neither, on 3 of 3 jobs;
         # --disable-features=NetworkServiceSandbox stopped the crash but not the access error.
         if: runner.os == 'Windows'
         shell: bash
         run: MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$LOCALAPPDATA/ms-playwright")" /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /Q
+      - name: video-probe's tools, on the Linux shard that runs it (mediamtx and ffmpeg; #367)
+        # video-probe is `// gate: os=linux` (#499): macOS and Windows list it as not run there, so they install nothing.
+        # ffmpeg from apt; mediamtx is a pinned release, checked against its sha256
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          MEDIAMTX: v1.22.1
+          MEDIAMTX_SHA256_LINUX: 654fefeaefacec7af6b439ab918cddef24189111a50a6df23ee29aa0c0c31d13
+        run: |
+          set -euo pipefail
+          plan="$(bun test/gate/run.ts --shard "${{ matrix.shard }}/${{ matrix.of }}" --plan | tr -d '\r')"
+          case " $(printf '%s\n' "$plan" | sed -n 's/^  suites //p') " in *" video-probe "*) ;; *) echo "video-probe is not in this shard"; exit 0 ;; esac
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+          d="$RUNNER_TEMP/mediamtx"; mkdir -p "$d"; cd "$d"
+          asset="mediamtx_${MEDIAMTX}_linux_amd64.tar.gz"
+          curl -fsSL -o "$asset" "https://github.com/bluenviron/mediamtx/releases/download/$MEDIAMTX/$asset"
+          echo "$MEDIAMTX_SHA256_LINUX  $asset" | sha256sum -c -
+          tar -xzf "$asset" mediamtx
+          echo "$d" >> "$GITHUB_PATH"; export PATH="$d:$PATH"
+          mediamtx --version; ffmpeg -hide_banner -version | sed -n 1p
       - name: asset library (pinned in run.ts)
         shell: bash
         run: bun test/gate/run.ts --library "$RUNNER_TEMP/eidoverse-video"

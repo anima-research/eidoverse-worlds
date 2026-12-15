@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/access-panel-probe.ts — World Settings › Who may come in › Listed here, in headless Chromium against a scratch
 // sequencer (test/harness/harness.ts scratchBench). The panel reads @world's roles:* from the page's own fold and edits them with
 // ordinary requests; the authority judges, and its refusal is shown in words (R 10-27; docs/decisions/WORLD-ACCESS.md § UX).
@@ -24,7 +25,7 @@ process.env.TRUST_NAMES = "1";   // a private test server: a name is the account
 let worldsDir = "";
 const found = (w: string, owner: string) => { const r = Bun.spawnSync(["bun", "tools/world.ts", "found", w, "--owner", owner, "--title", "access panel probe"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
   if (r.exitCode !== 0) throw new Error("founding failed: " + r.stderr.toString()); };
-const { cdp, evalJson, cleanup, die, BASE } = await scratchBench("access-panel", {
+const { cdp, evalJson, boot: bootPage, pageErrors, cleanup, die, BASE } = await scratchBench("access-panel", {
   prepare: (scratch) => { worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true }); found(WORLD, ME); found(AWAY, "carol"); },
 });
 const { check: check0, tally } = mkCheck();
@@ -49,15 +50,12 @@ const click = (sel: string) => evalJson(`(() => { const b = ${P}?.querySelector(
 const boot = async (name: string) => {
   // a fresh person: the page keeps who it was (cookie, stored identity) across a navigation
   await cdp.send("Network.clearBrowserCookies"); await cdp.send("Storage.clearDataForOrigin", { origin: BASE, storageTypes: "all" });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${name}&world=${WORLD}` });
-  const up = await waitFor(`document.querySelectorAll('.sec').length >= 4`, 80000);
-  if (!up) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
+  if (!(await bootPage(`${BASE}/?name=${name}&world=${WORLD}`))) await die(1, "the page never booted");
   return waitFor(`import('/lib/net.js').then((m) => m.replicaActive() && !!m.net.myRights)`, 20000);
 };
 
+let gpuNote = "";
 try {
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));` });
   const carol = await sock(AWAY, "carol");   // the server knows carol (she is in another world); this world has never seen her
   check("boot: the owner's page is in the world", await boot(ME));
   const bob = await sock(WORLD, "bob");
@@ -156,9 +154,9 @@ try {
   await click(`.ap-hit[data-who="${carol.id}"] button`);
   check("AP6b …a non-owner pressing add anyway is refused by the authority (grantRoles), the words are shown, and nothing is written", await waitFor(`/grantRoles|owner/.test(${P}?.querySelector('.ap-refused')?.textContent ?? '')`, 6000) && Object.keys(wc()).length === n6 && !wc()[`roles:${carol.id}`], await panelText());
 
-  check("no page errors", !(await evalJson(`__errs.length`)), await evalJson(`__errs`));
+  gpuNote = await pageErrors(check, "no page errors");
   bob.ws.close(); carol.ws.close();
 } catch (e: any) { check("probe ran to the end", false, String(e?.stack ?? e).slice(0, 500)); }
-console.log(`[access-panel-probe] ${tally.passed} passed, ${tally.failed} failed`);
+console.log(`[access-panel-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

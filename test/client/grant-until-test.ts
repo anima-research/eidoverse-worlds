@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pinned } from "../gate/clock.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 
 process.env.WORLDS_DIR = join(mkdtempSync(join(tmpdir(), "ew-grant-until-")), "worlds");
 let passed = 0, failed = 0;
@@ -32,14 +33,13 @@ const whole = W.call("set", { id: "@world", component: "roles:u-pip", value: { r
 check("…and accepts the same time rounded", whole.ok, JSON.stringify(whole.refused ?? whole));
 
 // 2. serverUntil
-const realNow = performance.now.bind(performance);
-performance.now = () => realNow() + 0.123;
-const clock = await import("../../client/lib/serverclock.js");
-check("serverNow is fractional here (the premise)", !Number.isInteger(clock.serverNow()), String(clock.serverNow()));
-const u = typeof clock.serverUntil === "function" ? clock.serverUntil(7_200_000) : undefined;
-check("serverUntil(ms) is a safe integer", Number.isSafeInteger(u), String(u));
-check("…about ms from now", Number.isSafeInteger(u) && Math.abs(u - (clock.serverNow() + 7_200_000)) < 50, String(u));
-performance.now = realNow;
+await withFakeClock({ perf: (real) => real() + 0.123 }, async () => {
+  const clock = await import("../../client/lib/serverclock.js");
+  check("serverNow is fractional here (the premise)", !Number.isInteger(clock.serverNow()), String(clock.serverNow()));
+  const u = typeof clock.serverUntil === "function" ? clock.serverUntil(7_200_000) : undefined;
+  check("serverUntil(ms) is a safe integer", Number.isSafeInteger(u), String(u));
+  check("…about ms from now", Number.isSafeInteger(u) && Math.abs(u - (clock.serverNow() + 7_200_000)) < 50, String(u));
+});
 
 // 3. no client writer computes until from the raw clock: test/client/wiring-check.ts
 

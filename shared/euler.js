@@ -5,6 +5,13 @@ export const ROT_MODES = [...ROT_ORDERS, QUAT_MODE];
  *  never world state) when valid, else XYZ. */
 export const rotOrderOf = (ent) => (ROT_MODES.includes(ent?.rotOrder) ? ent.rotOrder : 'XYZ');
 
+/** Degrees per radian. Humans and agents read and type angles in degrees; the wire and the log keep radians or q
+ *  (spec/PROTOCOL.md §9), so this is the one factor every door converts by. */
+export const R2D = 180 / Math.PI;
+/** An angle in degrees read back into (-180, 180], the range Godot's rotation_degrees and Roblox's Orientation read in:
+ *  a quarter turn left is -90, never 270. */
+export const wrapDeg = (d) => { const w = ((d % 360) + 360) % 360; return w > 180 ? w - 360 : w; };
+
 const AX = { X: 0, Y: 1, Z: 2 };
 const TAU = 2 * Math.PI;
 /** The gimbal-lock threshold: cos(middle) below this = locked (≈0.00006° from ±90°). */
@@ -101,4 +108,14 @@ export function setEulerChannel(q, order, hint, ax, value) {
 export function sameRotation(a, b, eps = 1e-9) {
   const d = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
   return d >= 1 - eps;
+}
+
+/** How a person or an agent reads q: [x, y, z] in degrees, XYZ order (the order create's at.rot and an agent's edit
+ *  rot.x/y/z use), each in (-180, 180]. An upright q reads as its heading alone, [0, h, 0], as the inspector reads it,
+ *  never [180, 180 - h, 180]. A q that isn't four finite numbers with a nonzero norm is identity (PROTOCOL §9.1): [0, 0, 0]. */
+export function rotDegOf(q) {
+  if (!Array.isArray(q) || q.length !== 4 || !q.every(Number.isFinite) || !Math.hypot(...q)) return [0, 0, 0];
+  const upright = Math.abs(q[0]) < 1e-12 && Math.abs(q[2]) < 1e-12;
+  const { e } = eulerFromQ(q, 'XYZ', upright ? [0, 2 * Math.atan2(q[1], q[3]), 0] : null);
+  return e.map((r) => wrapDeg(r * R2D));
 }

@@ -89,7 +89,8 @@ export function queueOptimize(absPath: string) {
     optQueue.push({ src: absPath, dest: join(STORE_MIN, basename(absPath)) });
     pushed = true;
   }
-  if (!ktx2Skip && !optQueue.some((q) => q.src === absPath && q.mode === "--ktx2")) {
+  if (ktx2Skip) undefer(ktx2VariantPath(absPath));
+  else if (!optQueue.some((q) => q.src === absPath && q.mode === "--ktx2")) {
     optQueue.push({ src: absPath, dest: ktx2VariantPath(absPath), mode: "--ktx2" });
     pushed = true;
   }
@@ -123,7 +124,7 @@ export function rebuildAsset(rel: string): { queued: string[]; cooldownS?: numbe
   if (cap > 0 && waitingForced > 0 && waitingForced + adds > cap) return { queued: [], busy: true };
   const queued: string[] = [];
   for (const [mode, dest] of Object.entries(dests) as [NonNullable<OptItem["mode"]>, string][]) {
-    if (mode === "--ktx2" && ktx2Skip) continue;
+    if (mode === "--ktx2" && ktx2Skip) { undefer(dest); continue; }
     for (const m of [`${dest}.failed`, `${dest}.deferred`]) if (existsSync(m)) try { rmSync(m); } catch { }
     optDeferred.delete(dest);
     const waiting = optQueue.find((q) => q.src === src && q.mode === mode);
@@ -233,11 +234,13 @@ async function pumpOptimize() {
         console.error(`[${mode ? "ktx2" : "store"}] ${base} REFUSED — optimized output failed its image check, `
           + `serving the original: ${err.split("\n").filter((l) => l.includes("declares")).join(" | ") || err.split("\n").pop()}`);
       } else if (code === 3 && mode === "--lod") {
+        undefer(dest);
         if (!lodEncoderWarned) { console.log("[lod] no KTX2 encoder — textured objects keep their originals until one lands (docs/operator/KTX2-ENCODER.md)"); lodEncoderWarned = true; }
       } else if (code === 3 && mode) {
+        undefer(dest);
         console.log("[ktx2] no encoder — set KTX2_TOKTX or put toktx/ktx on PATH (docs/operator/KTX2-ENCODER.md); variants skipped this boot");
         ktx2Skip = true;
-        for (let i = optQueue.length - 1; i >= 0; i--) if (optQueue[i].mode && optQueue[i].mode !== "--lod") optQueue.splice(i, 1);
+        for (let i = optQueue.length - 1; i >= 0; i--) if (optQueue[i].mode && optQueue[i].mode !== "--lod") { undefer(optQueue[i].dest); optQueue.splice(i, 1); }
       } else if (code === 6) {   // optimize.ts OPT_PARENT_PIPE: its pipe closed, so it stopped; a stop is no verdict
         console.error(`[${mode ? "ktx2" : "store"}] ${base}: the pass stopped (its pipe closed) — nothing marked`);
       } else if (code === 5 && mode) {

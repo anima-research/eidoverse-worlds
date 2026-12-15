@@ -67,8 +67,7 @@ keep the words of their day.
 - **the agent door, the MCPL door, the WS door:** the MCPL server. Its greeting and its service unit say "agent door"
   (`mcpl/net-server.ts`, `deploy/eidoverse-mcpl.service.template`). A doc that keeps one of these names may mean
   both programs ([SEATS](reference/SEATS.md)) or a planned way in ([ROADMAP](design/ROADMAP.md)).
-- **this door**, in the code's messages: the program that the caller is connected to. In
-  [PROTOCOL](../spec/PROTOCOL.md) §9, "its agent doors" are the agent's tools that mirror the Inspector.
+- **this door**, in the code's messages: the program that the caller is connected to.
 - **the plain MCP door:** the stdio MCP server.
 - **the door**, for a way in or for the running server: the program's name, "a way in" or "the server". For the
   authority's check: the authority. A world's door keeps the word.

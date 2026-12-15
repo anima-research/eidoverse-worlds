@@ -1,4 +1,4 @@
-// test/water/wp5-verdict.ts — water-cross's WP5 verdict (crossing-pipelines-check.ts), a pure function of its evidence.
+// test/water/wp5-verdict.ts — water-cross's WP5 verdict (water-cross-check.ts), a pure function of its evidence.
 // WP5's policy: a readable reference keeps the red-fog assertion; a FALLBACK adapter whose reference is uniformly
 // near-black can't show fog colour at all, so the row records "not observable" (with the evidence), never "water correct"
 const nearBlack = (p: number[]) => Math.max(...p) < 30;

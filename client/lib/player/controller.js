@@ -9,13 +9,15 @@ import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, MO
 import { waterLevel, waterAt, waveTime } from '../water.js';
 import { surfaceOffset } from '../../../shared/waves.js';
 import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
-import { heightHeld } from '../arrivalhold.js';
+import { heldFloor, releaseHeightHold } from '../arrivalhold.js';
 import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
 import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion_clip.js';
 import { bodyModeOf } from '../../../shared/bodymode.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/watervolumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
+import { touchState, xrIntent, inputBlocked, readActions, pollInput, noteInput, requestAction, deviceLabel } from './input.js';
+import { moving as isMoving, commandIs, keyLabel, moveLabel, PAD_LABELS, TOUCH_LABELS } from '../../../shared/input.js';
 import { register as registerAction } from '../ui/actions.js';
 import {
   resolveFirstPersonAnchor, FP_FORWARD, FP_EYE_LIFT, FP_GAZE_AHEAD, FP_GAZE_DROP,
@@ -55,7 +57,7 @@ export function armFlightForBody(av, identity = 'me') {
   let names = null;
   try { if (av && !av.isCapsule && !av.vrm?.isCapsuleBody && av.vrm?.scene) { names = []; av.vrm.scene.traverse((o) => { if (o.name) names.push(o.name); }); } }
   catch { names = null; }
-  return armFlight(names, identity) && av && !flight && !wingsFolded ? 'You can fly in this world — press F to take off' : '';
+  return armFlight(names, identity) && av && !flight && !wingsFolded ? `You can fly in this world — press ${keyLabel('body:fly')} to take off` : '';
 }
 
 function releaseWings() {
@@ -96,7 +98,7 @@ function toggleFold(me) {
   const winged = inspectBody(flightBones ?? []).canAnimateWings;
   if (!wingsFolded && !winged) return null;
   setFolded(!wingsFolded, me);
-  if (wingsFolded) return 'wings folded — the vigil posture costs the sky (G to unfold)';
+  if (wingsFolded) return `wings folded — the vigil posture costs the sky (${keyLabel('body:fold')} to unfold)`;
   if (!winged) return flightBones ? FOLD_RELEASED : "Wing fold cleared (could not read this avatar's bones).";
   const cap = flightProv && resolveFlight(flightProv, { identity: 'me' });
   return cap?.enabled ? 'wings open' : 'wings open — propulsion is still not granted here';
@@ -117,7 +119,7 @@ export function flightReport() {
     L.push(`speed: ${flight.airspeed.toFixed(1)} m/s air · vy=${flight.vel.y.toFixed(2)} · ` +
            // a body known to have no wings isn't told their state, nor one whose bones aren't read (agent-flight.ts flightStatus)
            (flightBones && inspectBody(flightBones).canAnimateWings ? `wings ${flight.wings} · ` : '') + `stamina ${Math.round(flight.stamina)}`);
-    if (flight.phase === 'GROUND') L.push('!! GROUND while held — this is the freeze bug; press F');
+    if (flight.phase === 'GROUND') L.push(`!! GROUND while held — this is the freeze bug; press ${keyLabel('body:fly')}`);
   } else {
     L.push('state: not flying' + (lastFlightEnd
       ? ` · last flight ended ${lastFlightEnd.phase} at t=${lastFlightEnd.t}s, ` +
@@ -144,8 +146,8 @@ if (typeof globalThis !== 'undefined') {
 function toggleFlight() {
   if (flight) { flight = null; releaseWings(); return 'landed'; }
   if (!flightProv) return 'flight not armed for this body';
-  if (wingsFolded) return flightBones ? 'wings are folded — press G to unfold first'   // takeOff would refuse anyway; this names the key
-    : 'Wing fold is on — press G to unfold first (could not read wing bones).';
+  if (wingsFolded) return flightBones ? `wings are folded — press ${keyLabel('body:fold')} to unfold first`   // takeOff would refuse anyway; this names the key
+    : `Wing fold is on — press ${keyLabel('body:fold')} to unfold first (could not read wing bones).`;
   const r = resolveFlight(flightProv, { identity: 'me' });
   if (!r.enabled) return `no: ${r.reason}`;
   flightCfg ??= flightConfig();
@@ -184,8 +186,6 @@ export const myState = {
   floor: undefined,
 };
 
-export const keys = new Set();
-export const xrIntent = { fwd: 0, strafe: 0, yawDelta: 0, jump: false, active: false, pitchDown: 0 };
 let xrPresenting = () => false;
 export function setXrProbe(fn) { xrPresenting = fn; }
 let posture = null;
@@ -231,27 +231,44 @@ export const mouse = new THREE.Vector2();
 export let firstPerson = false;
 export let photoMode = false;
 
-const MOVE_KEYS = {
-  fwd: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'],
-  left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-};
-const held = (list) => list.some((k) => keys.has(k));
-
 let pointerClaimed = () => false;
 export function setPointerClaim(fn) { pointerClaimed = fn; }
 
-const typing = () => document.activeElement?.tagName === 'INPUT'
-  || document.activeElement?.tagName === 'TEXTAREA';
-
 addEventListener('keydown', (e) => {
-  if (typing() || isOverlayOpen()) return;
-  if (e.key === 'Enter') { chat.open(); e.preventDefault(); return; }
-  if (e.code === 'Space') e.preventDefault();      // space scrolls the page otherwise
-  if (!(e.ctrlKey || e.metaKey) || e.code === 'ControlLeft' || e.code === 'ControlRight') keys.add(e.code);   // keys: toolKeys
-  bus.emit('key', e);
+  if (inputBlocked()) return;
+  noteInput('keyboard');
+  if (commandIs(e, 'panel:chat')) { chat.open(); e.preventDefault(); return; }
+  bus.emit('key', e);   // keys: toolKeys
+  // Escape is cancel only if nobody consumed it: a pop/menu/overlay closer declines default on document (before this
+  // window listener), build's chain on the 'key' emit just above (Godot's _unhandled_input; Unity's used events).
+  if (commandIs(e, 'cancel') && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey   // keys: none — bare Escape
+      && !e.defaultPrevented) requestAction('cancel');
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());   // a key held across a focus loss would stay down forever
+bus.on('input-clear', () => { dragging = false; });
+addEventListener('blur', () => { dragging = false; });
+let padHintShown = false;
+bus.on('input-device', kind => {
+  if (kind !== 'gamepad' || padHintShown) return;
+  padHintShown = true;
+  flashHint(`controller — left stick move · right stick look · ${PAD_LABELS.jump} jump · ${PAD_LABELS.use} use · ${PAD_LABELS.cancel} cancel · ${PAD_LABELS.run} run`, 6000);
+});
+bus.on('input-action', action => {
+  if (action !== 'cancel') return;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  if (photoMode) { togglePhotoMode(); return; }
+  posture = null; myState.seat = null;
+  bus.emit('cancel-stand');
+});
+
+export function updateInput(dt) {
+  const pad = pollInput();
+  if (pad.lookX || pad.lookY) look(pad.lookX * Math.min(dt, 0.1) * 2.4, pad.lookY * Math.min(dt, 0.1) * 1.9);
+}
+function look(yaw, pitch) {
+  if (inputBlocked()) return;
+  camYaw -= yaw;
+  camPitch = THREE.MathUtils.clamp(camPitch + pitch, buildingNow() ? -1.45 : -0.9, buildingNow() ? 1.45 : 1.2);   // the editor's camera looks further up and down
+}
 
 bus.on('key', (e) => {
   // every binding here is a toggle, so autorepeat is not a press (a held F would take off and land at the OS repeat
@@ -259,20 +276,20 @@ bus.on('key', (e) => {
   if (e.repeat) return;
   if (buildingNow?.()) return;
   if (e.ctrlKey || e.metaKey) return;   // keys: none — the walk's keys, outside build mode (a chord is the browser's)
-  if (e.code === 'KeyE' && !e.altKey && !CONFIG.spectate && !photoMode && !myState.seat && myState.locomotion?.mode !== 'pilot') {   // keys: none — outside build mode
+  if (commandIs(e, 'body:use') && !e.altKey && !CONFIG.spectate && !photoMode && !myState.seat && myState.locomotion?.mode !== 'pilot') {   // keys: none — outside build mode
     if (climbing()) { cancelClimb(); e.worldHandled = true; }
-    else if (startClimb(myState.pos)) { e.worldHandled = true; flashHint('climbing — E to let go'); }
+    else if (startClimb(myState.pos)) { e.worldHandled = true; flashHint(`climbing — ${keyLabel('body:use')} to let go`); }
   }
-  BODY_KEYS.find((k) => k.code === e.code)?.run();
+  BODY_KEYS.find((k) => commandIs(e, k.id))?.run();
 });
 
 const BODY_KEYS = [
-  { code: 'KeyX', key: 'X', id: 'sit', title: 'sit / stand', icon: 'armchair', keywords: ['seat', 'chair', 'posture'], run: () => toggleSit() },
-  { code: 'KeyF', key: 'F', id: 'fly', title: 'fly', keywords: ['flight', 'wings', 'land'], run: () => { const m = toggleFlight(); if (m) flashHint?.(m); } },
-  { code: 'KeyZ', key: 'Z', id: 'lie', title: 'lie down', icon: 'bed', keywords: ['posture', 'rest', 'sleep'], run: () => { posture = posture === 'lie' ? null : 'lie'; myState.seat = null; } },
-  { code: 'KeyG', key: 'G', id: 'fold', title: 'fold wings', keywords: ['wings', 'unfold'], run: () => { const m = toggleFold(meRef()); if (m) flashHint?.(m); } },
+  { id: 'body:sit', title: 'sit / stand', icon: 'armchair', keywords: ['seat', 'chair', 'posture'], run: () => toggleSit() },
+  { id: 'body:fly', title: 'fly', keywords: ['flight', 'wings', 'land'], run: () => { const m = toggleFlight(); if (m) flashHint?.(m); } },
+  { id: 'body:lie', title: 'lie down', icon: 'bed', keywords: ['posture', 'rest', 'sleep'], run: () => { posture = posture === 'lie' ? null : 'lie'; myState.seat = null; } },
+  { id: 'body:fold', title: 'fold wings', keywords: ['wings', 'unfold'], run: () => { const m = toggleFold(meRef()); if (m) flashHint?.(m); } },
 ];
-for (const { code, ...a } of BODY_KEYS) registerAction({ ...a, id: `body:${a.id}`, group: 'body' });
+for (const a of BODY_KEYS) registerAction({ ...a, key: keyLabel(a.id), group: 'body' });
 
 let occupyHook = () => false;
 export function setOccupyHook(fn) { occupyHook = fn; }
@@ -286,7 +303,7 @@ function toggleSit() {
     myState.yaw = seat.yaw;
     myState.seat = { id: seat.id, chair: true };
     grounded = true; vy = 0;
-    flashHint(html`seated — <kbd>X</kbd> to stand`);
+    flashHint(html`seated — <kbd>${keyLabel('body:sit')}</kbd> to stand`);
   } else {
     myState.seat = null;
   }
@@ -294,7 +311,8 @@ function toggleSit() {
 }
 
 canvas.addEventListener('mousedown', (e) => {
-  if (pointerClaimed()) return;
+  if (pointerClaimed() || inputBlocked()) return;
+  noteInput('keyboard');
   if (buildingNow()) {
     if (e.button === 1) { e.preventDefault(); dragging = true; dragMode = 'pan'; }
     else if (e.altKey) { e.preventDefault(); dragging = true; dragMode = e.button === 2 ? 'dolly' : 'orbit'; }   // keys: editCamera
@@ -320,7 +338,7 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) {
     mouse.set(0, 0);
-    if (!lockHinted) { flashHint(html`mouselook — <kbd>M</kbd> toggles · <kbd>Esc</kbd> frees the cursor`); lockHinted = true; }
+    if (!lockHinted) { flashHint(html`mouselook — <kbd>${keyLabel('view:mouselook')}</kbd> toggles · <kbd>Esc</kbd> frees the cursor`); lockHinted = true; }   // Esc: the browser's own pointer-lock exit, not a binding
   }
 });
 bus.on('build-mode', (on) => { if (on && locked) document.exitPointerLock(); });
@@ -340,9 +358,9 @@ export function frameOn(point, radius = 1) {
 }
 
 addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyM' || e.repeat) return;
+  if (!commandIs(e, 'view:mouselook') || e.repeat) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;   // keys: none — bare M, outside build mode (modified presses are the browser's)
-  if (buildingNow() || isOverlayOpen() || chat.isOpen) return;
+  if (buildingNow() || inputBlocked()) return;
   if (locked) document.exitPointerLock();
   else relock();
 });
@@ -352,7 +370,7 @@ function relock() {
   if (document.pointerLockElement === canvas) return;
   try { canvas.focus?.({ preventScroll: true }); } catch { }
   const p = canvas.requestPointerLock();
-  p?.catch?.(() => flashHint(html`press <kbd>M</kbd> again to look`));
+  p?.catch?.(() => flashHint(html`press <kbd>${keyLabel('view:mouselook')}</kbd> again to look`));
 }
 
 addEventListener('mousemove', (e) => {
@@ -363,13 +381,14 @@ addEventListener('mousemove', (e) => {
   } else if (dragging && dragMode === 'dolly') {
     camDist = THREE.MathUtils.clamp(camDist * Math.exp((e.movementY - e.movementX) * 0.006), 0.8, EDIT_DIST);
   } else if (locked || dragging) {
-    camYaw -= e.movementX * 0.005;
-    camPitch = THREE.MathUtils.clamp(camPitch + e.movementY * 0.004, buildingNow() ? -1.45 : -0.9, buildingNow() ? 1.45 : 1.2);
+    if (e.movementX || e.movementY) noteInput('keyboard');
+    look(e.movementX * 0.005, e.movementY * 0.004);
   }
   if (!locked) mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('wheel', (e) => {
+  if (inputBlocked()) return;
   e.preventDefault();
   camDist = buildingNow() ? THREE.MathUtils.clamp(camDist * Math.exp(e.deltaY * 0.0012), 0.8, EDIT_DIST) : THREE.MathUtils.clamp(camDist + e.deltaY * 0.004, 0.0, PLAY_DIST);
   const wasFP = firstPerson;
@@ -377,20 +396,22 @@ canvas.addEventListener('wheel', (e) => {
   if (firstPerson !== wasFP) flashHint(firstPerson ? 'first person' : 'third person');
 }, { passive: false });
 
-const touchState = { moveX: 0, moveZ: 0, lookId: null, lastX: 0, lastY: 0 };
-function enableTouch() {
+export function enableTouch() {
   document.body.classList.add('touch');
   const stick = document.getElementById('stick');
   const nub = stick.querySelector('.nub');
   let stickId = null, cx = 0, cy = 0;
   const R = 46;
   stick.addEventListener('pointerdown', (e) => {
+    if (inputBlocked()) return;
+    noteInput('touch');
     stickId = e.pointerId;
     const r = stick.getBoundingClientRect();
     cx = r.left + r.width / 2; cy = r.top + r.height / 2;
     stick.setPointerCapture(e.pointerId);
   });
   stick.addEventListener('pointermove', (e) => {
+    if (inputBlocked()) return;
     if (e.pointerId !== stickId) return;
     let dx = e.clientX - cx, dy = e.clientY - cy;
     const d = Math.hypot(dx, dy);
@@ -405,16 +426,19 @@ function enableTouch() {
   };
   stick.addEventListener('pointerup', end);
   stick.addEventListener('pointercancel', end);
+  stick.addEventListener('lostpointercapture', end);
+  bus.on('input-clear', () => { stickId = null; nub.style.transform = ''; });
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (inputBlocked()) return;
     if (e.pointerType !== 'touch' || touchState.lookId !== null) return;
+    noteInput('touch');
     touchState.lookId = e.pointerId;
     touchState.lastX = e.clientX; touchState.lastY = e.clientY;
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId !== touchState.lookId) return;
-    camYaw -= (e.clientX - touchState.lastX) * 0.006;
-    camPitch = THREE.MathUtils.clamp(camPitch + (e.clientY - touchState.lastY) * 0.005, -0.9, 1.2);
+    look((e.clientX - touchState.lastX) * 0.006, (e.clientY - touchState.lastY) * 0.005);
     touchState.lastX = e.clientX; touchState.lastY = e.clientY;
   });
   const lookEnd = (e) => { if (e.pointerId === touchState.lookId) touchState.lookId = null; };
@@ -422,20 +446,23 @@ function enableTouch() {
   canvas.addEventListener('pointercancel', lookEnd);
 
   const btns = document.getElementById('touchbtns');
-  for (const [label, code] of [['⤒', 'Space'], ['⤓', 'KeyC']]) {
+  for (const action of ['rise', 'dive']) {   // ⤒ is jump and rise, as Space is
+    const label = TOUCH_LABELS[action];
     const b = document.createElement('button');
     b.className = 'panel';
     b.textContent = label;
-    b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); keys.add(code); });
-    b.addEventListener('pointercancel', () => keys.delete(code));
-    b.addEventListener('lostpointercapture', () => keys.delete(code));
-    b.addEventListener('pointerup', () => keys.delete(code));
+    b.addEventListener('pointerdown', e => {
+      if (inputBlocked()) return;
+      noteInput('touch'); b.setPointerCapture(e.pointerId); touchState[action] = true;
+    });
+    for (const end of ['pointercancel', 'lostpointercapture', 'pointerup']) b.addEventListener(end, () => { touchState[action] = false; });
     btns.appendChild(b);
   }
 }
 if (matchMedia('(pointer: coarse)').matches) enableTouch();
 
 const _dir = new THREE.Vector3();
+const _moveScratch = {};
 const _wp = new THREE.Vector3();
 const _eye = new THREE.Vector3();
 const _facing = new THREE.Vector3();
@@ -450,17 +477,21 @@ export function constrainMovement(pos) {
 }
 let levelDiving = false;
 const levelHere = () => { const wl = flight ? null : waterLevel(); return wl == null ? null : levelAt(myState.pos, wl); };
-const levelDiveKeys = () => keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
 let swimHinted = false;
-const swimHint = () => { if (swimHinted) return; swimHinted = true; flashHint('swimming — WASD where you look (look down to dive), Space rise, C / Ctrl sink, Shift faster', 6000); };
+/** The swim hint for the device in use: each part drops out where that device has no binding (the pad has no dive). */
+export function swimHintText() {
+  const part = (id, what, o) => { const k = deviceLabel(id, o); return k ? `, ${k} ${what}` : ''; };
+  return `swimming — ${deviceLabel('move')} where you look (look down to dive)${part('rise', 'rise')}${part('dive', 'sink', { all: true })}${part('run', 'faster')}`;
+}
+const swimHint = () => { if (swimHinted) return; swimHinted = true; flashHint(swimHintText(), 6000); };
 const headingDown = (fwd) => fwd * Math.sin(xrIntent.active ? xrIntent.pitchDown : camPitch - .32) > .3;
-function levelDiveWater(me, fwd) {
+function levelDiveWater(me, fwd, act) {
   const wl = levelHere();
   const w = wl == null ? null : waterAt(myState.pos.x, myState.pos.z);
   if (!w) { levelDiving = false; return null; }
   const stature = deskEyeY(me?.userScale) / deskEyeY(1);
   if (!levelDiving) {
-    const wantDive = levelDiveKeys() || headingDown(fwd);
+    const wantDive = act.dive || headingDown(fwd);
     if (!wantDive || !(w.depth > MOVER.swim.deep * floatDepth(MOVER.body.height * stature))) return null;
     const top = wl + surfaceOffset(w, myState.pos.x, myState.pos.z, waveTime());
     if (!(myState.pos.y < top - 0.5 * floatDepth(MOVER.body.height * stature))) return null;
@@ -470,23 +501,24 @@ function levelDiveWater(me, fwd) {
     speed: MOVER.swim.speed * MOVER.swim.dive * (me?.userScale ?? 1) };
 }
 export const isLevelDiving = () => levelDiving;
-function updateSwimming(dt, me, fwd, strafe) {
+function updateSwimming(dt, me, fwd, strafe, act) {
   _swimProbe.copy(myState.pos); _swimProbe.y += .7;
-  const water = volumeAt(_swimProbe) ?? levelDiveWater(me, fwd);
+  const water = volumeAt(_swimProbe) ?? levelDiveWater(me, fwd, act);
   if (!water || myState.seat) { swimVelocity=[0,0,0];levelDiving=false;return false; }
   _swimProbe.copy(myState.pos);
   const floor = resolveColliders(_swimProbe,heightAt);
   const xr=xrIntent.active;
-  const rise=keys.has('Space')||(xr&&xrIntent.jump), dive=keys.has('KeyC')||keys.has('ControlLeft')||keys.has('ControlRight');
+  const rise=act.rise, dive=act.dive;
   const stature=deskEyeY(me?.userScale)/deskEyeY(1);
   if(floor >= waveHeight(water,myState.pos.x,myState.pos.z,waterTime())-floatDepth(MOVER.body.height*stature) && !rise) { levelDiving=false; return false; }
   if(flight){flight=null;releaseWings();}
+  releaseHeightHold();
   swimHint();
   mantle=null;posture=null;grounded=false;vy=0;airborneFor=0;
   _dir.set(strafe,0,-fwd).applyAxisAngle(UP,camYaw);
   _dir.y = Number(rise)-Number(dive)-fwd*Math.sin(xr?xrIntent.pitchDown:camPitch-.32);
   const lookDive=!rise&&headingDown(fwd);
-  const input={direction:_dir.toArray(),rise,dive:dive||lookDive,fast:keys.has('ShiftLeft')||keys.has('ShiftRight'),stature,factor:speedAt(myState.pos,'swim')};
+  const input={direction:_dir.toArray(),rise,dive:dive||lookDive,fast:act.run,stature,factor:speedAt(myState.pos,'swim')};
   let mode='swim';const steps=Math.max(1,Math.ceil(dt/(1/60)));
   for(let i=0;i<steps;i++){
     _swimOld.copy(myState.pos);
@@ -521,13 +553,8 @@ export function updateMe(dt, me) {
   if (!me) return;
   if (photoMode) { updatePhotoCamera(dt); bumpTick(null, dt); return; }
 
-  let fwd = Number(held(MOVE_KEYS.fwd)) - Number(held(MOVE_KEYS.back));
-  let strafe = Number(held(MOVE_KEYS.right)) - Number(held(MOVE_KEYS.left));
-  if (touchState.moveX || touchState.moveZ) { strafe = touchState.moveX; fwd = -touchState.moveZ; }
-  if (xrIntent.active) {
-    fwd = xrIntent.fwd; strafe = xrIntent.strafe;
-    if (xrIntent.yawDelta) { camYaw += xrIntent.yawDelta; xrIntent.yawDelta = 0; }
-  }
+  const act = readActions(_moveScratch);
+  let fwd = -act.moveZ, strafe = act.moveX;
 
   // a NaN in the accumulators (a VR stick axis on wake) would black out the view for the session: nothing below clears it
   if (!Number.isFinite(myState.speed)) myState.speed = 0;
@@ -536,6 +563,7 @@ export function updateMe(dt, me) {
   const climb = stepOnClimb(dt);
   myState.climb = climbPresence() ?? undefined;
   if (climb) {
+    releaseHeightHold();
     if (flight) { flight = null; releaseWings(); }
     mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; vy = 0; grounded = false; airborneFor = 0;
     myState.pos.copy(climb.pos); myState.yaw = climb.yaw; myState.speed = climb.speed;
@@ -545,7 +573,7 @@ export function updateMe(dt, me) {
   }
   { const fold = worldFold(); if (fold && belowWorld(fold, myState.pos.toArray(), { riding: !!myState.seat || mountedHook() })) respawnMe(fold, FELL); }
   { const near = nearbyClimb(myState.pos), hint = near ? `${near.host}/${near.dir}` : null;
-    if (hint && hint !== lastClimbHint) flashHint(`E — ${near.dir < 0 ? 'climb down' : 'climb up'} ${near.name}`);
+    if (hint && hint !== lastClimbHint) flashHint(`${keyLabel('body:use')} — ${near.dir < 0 ? 'climb down' : 'climb up'} ${near.name}`);
     lastClimbHint = hint; }
   if (autoWalk) {
     const a = autoWalk, dx = a.x - myState.pos.x, dz = a.z - myState.pos.z, d = Math.hypot(dx, dz), now = performance.now();
@@ -559,25 +587,25 @@ export function updateMe(dt, me) {
   if (isFreeCam()) {
     if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08) {
       camera.matrixWorld.extractBasis(_panR, _panU, _flyF);
-      const sp = Math.max(camDist, 3) * 1.1 * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3 : 1) * dt;
+      const sp = Math.max(camDist, 3) * 1.1 * (act.run ? 3 : 1) * dt;
       freeCam.focus.addScaledVector(_flyF, -fwd * sp).addScaledVector(_panR, strafe * sp);
     }
     fwd = 0; strafe = 0;
   }
-  if (updateSwimming(dt, me, fwd, strafe)) return;
+  if (updateSwimming(dt, me, fwd, strafe, act)) return;
   myState.q = undefined;
   myState.locomotion = undefined;
   me.locomotion = null;
   me.root.rotation.set(0, myState.yaw, 0);
-  const moving = Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08;
+  const moving = isMoving({ moveX: strafe, moveZ: -fwd });
   wantMove = moving;
   if (moving && buildingNow() && (editPan.lengthSq() > 0 || camDist > PLAY_DIST)) {
     const k = Math.exp(-dt / 0.12);
     editPan.multiplyScalar(k); if (editPan.lengthSq() < 1e-4) editPan.set(0, 0, 0);
     if (camDist > PLAY_DIST) camDist = Math.max(PLAY_DIST, PLAY_DIST + (camDist - PLAY_DIST) * k - 0.01);
   }
-  const running = keys.has('ShiftLeft') || keys.has('ShiftRight') || !!autoWalk?.run;
-  const creeping = keys.has('AltLeft') || keys.has('AltRight');
+  const running = act.run || !!autoWalk?.run;
+  const creeping = act.creep;
   const mag = Math.min(1, Math.hypot(fwd, strafe));
   const fast = xrIntent.active ? mag > 0.5 : running;
   const full = walkSpeed({ run: fast, creep: creeping, scale: me.userScale });
@@ -622,7 +650,8 @@ export function updateMe(dt, me) {
     }
   }
   if (flight) {
-    const input = pilotInput(keys, flight, dt);
+    const input = pilotInput(act, flight, dt);
+    releaseHeightHold();
     flight = flightStep(flightCfg, flight, dt, { groundY: flightGround, input, box: worldBounds() });
     const [fx, fz] = clampToBounds(flight.pos.x, flight.pos.z);
     if (fx !== flight.pos.x || fz !== flight.pos.z) flight = { ...flight, pos: { ...flight.pos, x: fx, z: fz } };
@@ -663,7 +692,7 @@ export function updateMe(dt, me) {
     myState.pos.lerpVectors(mantle.from, mantle.to, e);
     if (k >= 1) { mantle = null; grounded = true; vy = 0; }
   } else {
-    if (grounded && !swimming && (keys.has('Space') || (xrIntent.active && xrIntent.jump))) {
+    if (grounded && !swimming && act.jump) {
       posture = null; myState.seat = null;
       const reach = blockedTop !== null ? blockedTop - myState.pos.y : 0;
       if (blockedTop !== null && canMantle(reach, me.userScale)) {
@@ -674,12 +703,12 @@ export function updateMe(dt, me) {
         grounded = false;
       } else { vy = 5.6; grounded = false; jumped = true; }
     }
-    if (!mantle && heightHeld(myState.pos)) {
-      vy = 0; grounded = true;
-    } else if (!mantle) {
+    if (!mantle) {
+      const holdY = heldFloor(myState.pos);
       const nowMs = performance.now();
       const afloat = _float.on && nowMs - _float.at <= 250;
       if (swimming && (afloat || myState.pos.y <= support + 0.3)) {
+        releaseHeightHold();
         if (!afloat) { _float.on = true; _float.y = myState.pos.y; _float.vy = vy; swimHint(); }
         _float.at = nowMs;
         const t = waveTime();
@@ -687,8 +716,10 @@ export function updateMe(dt, me) {
         floatStep(_float, surf, wadeH, dt, ground);
         myState.pos.y = _float.y; vy = 0; grounded = true;
       } else {
+        const effSupport = holdY != null ? Math.max(support, holdY) : support;
+        const effFloor = holdY != null ? Math.max(swimming ? ground : support, holdY) : (swimming ? ground : support);
         const walked = Math.hypot(myState.pos.x - x0, myState.pos.z - z0);
-        const s = groundStep({ y: myState.pos.y, vy, grounded }, support, dt, walked, { floor: swimming ? ground : support });
+        const s = groundStep({ y: myState.pos.y, vy, grounded }, effSupport, dt, walked, { floor: effFloor });
         myState.pos.y = s.y; vy = s.vy; grounded = s.grounded;
       }
       if (!swimming) _float.on = false;
@@ -786,7 +817,7 @@ const photo = {
   pos: new THREE.Vector3(), vel: new THREE.Vector3(),
   yaw: 0, pitch: 0, fov: 55, speed: 6,
 };
-const _f = new THREE.Vector3(), _right = new THREE.Vector3(), _want = new THREE.Vector3();
+const _f = new THREE.Vector3(), _right = new THREE.Vector3(), _want = new THREE.Vector3(), _photoScratch = {};
 export function togglePhotoMode() {
   photoMode = !photoMode;
   if (photoMode) {
@@ -794,7 +825,7 @@ export function togglePhotoMode() {
     photo.yaw = camYaw; photo.pitch = camPitch;
     photo.vel.set(0, 0, 0);
     photo.fov = camera.fov;
-    flashHint(html`photo mode — <kbd>WASD</kbd>+<kbd>QE</kbd> fly · <kbd>[</kbd><kbd>]</kbd> lens · <kbd>F1</kbd> hide UI · <kbd>F2</kbd> save · <kbd>P</kbd> exit`, 6000);
+    flashHint(html`photo mode — <kbd>${moveLabel().keys}</kbd>+<kbd>${keyLabel('camDown')}${keyLabel('camUp')}</kbd> fly · <kbd>${keyLabel('zoomIn')}</kbd><kbd>${keyLabel('zoomOut')}</kbd> lens · <kbd>${keyLabel('key:hidehud')}</kbd> hide UI · <kbd>${keyLabel('key:screenshot')}</kbd> save · <kbd>${keyLabel('key:photo')}</kbd> exit`, 6000);
   } else {
     camera.fov = DESKTOP_FOV; camera.updateProjectionMatrix();
     document.body.classList.remove('photo');
@@ -803,7 +834,8 @@ export function togglePhotoMode() {
 }
 function updatePhotoCamera(dt) {
   if (dragging) { }
-  const fine = keys.has('AltLeft');
+  const act = readActions(_photoScratch);
+  const fine = act.camFine;
   const lookTau = fine ? LOOK_TAU_FINE : LOOK_TAU;
   photo.yaw = dampAngle(photo.yaw, camYaw, lookTau, dt);
   photo.pitch = damp(photo.pitch, camPitch, lookTau, dt);
@@ -811,14 +843,10 @@ function updatePhotoCamera(dt) {
     -Math.cos(photo.yaw) * Math.cos(photo.pitch));
   _right.crossVectors(_f, UP).normalize();
 
-  const boost = (keys.has('ShiftLeft') ? 3.5 : 1) * (fine ? FINE_MPS / photo.speed : 1);
-  _want.set(0, 0, 0);
-  if (held(MOVE_KEYS.fwd)) _want.add(_f);
-  if (held(MOVE_KEYS.back)) _want.sub(_f);
-  if (held(MOVE_KEYS.right)) _want.add(_right);
-  if (held(MOVE_KEYS.left)) _want.sub(_right);
-  if (keys.has('KeyE')) _want.y += 1;
-  if (keys.has('KeyQ')) _want.y -= 1;
+  const boost = (act.camFast ? 3.5 : 1) * (fine ? FINE_MPS / photo.speed : 1);
+  // per axis, not the normalized walk vector: W+D+E is the old sum of three unit pushes, normalized below
+  _want.set(0, 0, 0).addScaledVector(_f, -act.axisZ).addScaledVector(_right, act.axisX);
+  _want.y += Number(act.camUp) - Number(act.camDown);
   if (_want.lengthSq() > 1) _want.normalize();
   _want.multiplyScalar(photo.speed * boost);
 
@@ -826,8 +854,8 @@ function updatePhotoCamera(dt) {
   photo.vel.addScaledVector(_want.sub(photo.vel), k);
   photo.pos.addScaledVector(photo.vel, dt);
 
-  if (keys.has('BracketLeft')) photo.fov = Math.max(12, photo.fov - 30 * dt);
-  if (keys.has('BracketRight')) photo.fov = Math.min(95, photo.fov + 30 * dt);
+  if (act.zoomIn) photo.fov = Math.max(12, photo.fov - 30 * dt);
+  if (act.zoomOut) photo.fov = Math.min(95, photo.fov + 30 * dt);
   const fov = damp(camera.fov, photo.fov, FOV_TAU, dt);
   if (Math.abs(fov - camera.fov) > 1e-4) { camera.fov = fov; camera.updateProjectionMatrix(); }
 

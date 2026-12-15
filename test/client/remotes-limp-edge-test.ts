@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { withFakeClock } from "../harness/fake-clock.ts";
 GlobalRegistrator.register();
 
 let failures = 0;
@@ -16,11 +17,7 @@ const remotesMod: any = await import("../../client/lib/player/remotes.js");
 const camera: any = stubs.camera;
 camera.getWorldPosition ??= (v: any) => v.copy(camera.position);
 
-const heldStill = <T>(fn: () => T): T => {
-  const real = performance.now, p = real.call(performance);
-  performance.now = () => p;
-  try { return fn(); } finally { performance.now = real; }
-};
+const heldStill = <T>(fn: () => T): T => withFakeClock({ perf: true }, () => fn());
 
 async function drawnBetween(id: string, a: Record<string, unknown>, b: Record<string, unknown>) {
   const r = await remotesMod.ensureRemote(id, null);

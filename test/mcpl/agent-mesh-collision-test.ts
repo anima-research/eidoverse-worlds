@@ -1,3 +1,4 @@
+// gate: timeout=460
 // bun test/mcpl/agent-mesh-collision-test.ts — an agent's body collides against
 // the same fitted colliders a browser's does.
 //

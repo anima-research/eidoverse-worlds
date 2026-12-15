@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { ENGINE } from "./common.ts";
-import { SUITES, ORDER } from "./suites.ts";
+import { SUITES, ORDER, suiteNamesOn } from "./suites.ts";
 
 export const TIMES_FILE = ENGINE + "test/gate/suite-times.json";
 export const DEFAULT_SECONDS = 30;   // a suite the timings don't know yet
@@ -58,7 +58,7 @@ export type Receipt = { v: number; verdict: string; head: string; dirty: boolean
 /** Whether `got` (shard receipts, any order, unparseable ones as null) is the whole gate at `head`, split `of` ways as this
  *  checkout's SUITES and timings split it; and the merged receipt (run.ts's shape, plus `shards`). Any problem fails. */
 export function merge(got: { file: string; receipt: Receipt | null }[], o: { of: number; head: string | null; names?: string[]; times?: (platform: string) => Record<string, number>; bins?: string[][] }) {
-  const names = o.names ?? NAMES(), problems: string[] = [];
+  const problems: string[] = [];
   for (const g of got) if (!g.receipt) problems.push(`${g.file}: not a receipt`);
   const rs = got.filter((g) => g.receipt?.shard).map((g) => ({ file: g.file, r: g.receipt! }));
   for (const g of got) if (g.receipt && !g.receipt.shard) problems.push(`${g.file}: not a shard receipt (no shard field)`);
@@ -73,6 +73,7 @@ export function merge(got: { file: string; receipt: Receipt | null }[], o: { of:
   // the split is recomputed with the times of the OS these shards ran on (they must all agree on it: checked below). Only the
   // shards counted above choose it: a stray receipt from another OS is refused by name, and doesn't re-pack the rest
   const platform = [...byIndex.values()].map((x) => x.r.os?.platform).find(Boolean) ?? process.platform;
+  const names = o.names ?? suiteNamesOn(platform);   // the shards' OS decides which suites belong, not the merging runner's
   const bins = o.bins ?? partition(names, (o.times ?? loadTimes)(platform), o.of), hash = partitionHash(bins);   // bins, times: a test's stand-ins
   for (let i = 1; i <= o.of; i++) {
     const x = byIndex.get(i);

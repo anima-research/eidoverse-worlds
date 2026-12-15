@@ -12,6 +12,7 @@ import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { suite } from '../gate/suite.ts';
 const THREE_PATH = fileURLToPath(new URL('../../client/node_modules/three/build/three.module.js', import.meta.url));
+const INPUT_PATH = fileURLToPath(new URL('../../shared/input.js', import.meta.url));
 const STUBS: Record<string, string> = {
   base: `const on = new Map(); export const CONFIG = { name: 'me' };
     export const bus = { on(e, f) { (on.get(e) ?? on.set(e, []).get(e)).push(f); }, emit(e, a) { for (const f of on.get(e) ?? []) f(a); } };
@@ -20,7 +21,7 @@ const STUBS: Record<string, string> = {
     export const bagOf = (id) => bags[id] ?? null; globalThis.__hl.world = { entities, bags, THREE };`,
   mounts: `export const avatarMounts = new Map(); globalThis.__hl.avatarMounts = avatarMounts;`,
   net: `export const sendDrive = (...a) => globalThis.__hl.sent.push(a);`,
-  controller: `export const keys = new Set(); globalThis.__hl.keys = keys;`,
+  input: `import { actions } from ${JSON.stringify(INPUT_PATH)}; const held = globalThis.__hl.held = new Set(); export const readActions = (o = {}) => actions(held, undefined, undefined, undefined, o);`,   // the real translator over a held-key set
   colliders: `export const reindexCollider = () => {};`,
 };
 plugin({
@@ -35,7 +36,7 @@ const G = globalThis as any; G.__hl = { sent: [] };
 const { check, done } = suite("helm-leave-test");
 
 const v: any = await import('../../client/lib/player/vehicles.js');
-const { bus, world, avatarMounts, keys } = G.__hl;
+const { bus, world, avatarMounts, held } = G.__hl;
 const { THREE } = world;
 // a hull with drive at x 0, its helm a socket child that drives it
 const hull = new THREE.Object3D(); hull.position.set(0, 0, 0); world.entities.set('hull', hull);
@@ -59,9 +60,18 @@ check('HL1 got up from the helm, someone else\'s relayed drive of the hull moves
 // HL2: someone moved it while I was off; I sit at its helm again and drive one frame with no key: the hull stays where
 // it is, not where I left it (a stale pose would snap it back to x ~0)
 relayed(9);
-sit(); keys.clear();
+sit(); held.clear();
 const n0 = G.__hl.sent.length; v.updateHelm(0.016);
 const sentTo = G.__hl.sent.slice(n0).at(-1)?.[1];
 check('HL2 …sitting at its helm again drives on from where the hull is, not from where I left it', Math.abs(hull.position.x - 9) < 0.05 && (!sentTo || Math.abs(sentTo[0] - 9) < 0.05), `x ${hull.position.x}, sent ${JSON.stringify(sentTo)}`);
+
+// HL3 (#481): the helm reads actions: W/S thrust, A/D steer, Space/C rise and sink, as its own key table did
+const { stepDrive, driveOf } = await import('../../shared/drive.js');
+const from = { pos: hull.position.toArray(), q: hull.quaternion.toArray() };
+const want = stepDrive(from, [0, 0, 0], { throttle: 1, steer: -1, rise: 1 }, driveOf(world.bags.hull), 0.05);
+for (const k of ['KeyW', 'KeyD', 'Space']) held.add(k);
+v.updateHelm(0.05); held.clear();
+const got = [...hull.position.toArray(), ...hull.quaternion.toArray()], exp = [...want.pos, ...want.q];
+check('HL3 W+D+Space at the helm is full thrust, steer as D did (A minus D = -1) and rise, as the helm key table had it', got.every((x, i) => Math.abs(x - exp[i]) < 1e-9) && Math.abs(want.pos[1]) > 1e-6, `got ${got.map((x) => x.toFixed(3))}, want ${exp.map((x) => x.toFixed(3))}`);
 
 done();

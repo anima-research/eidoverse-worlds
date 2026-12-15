@@ -19,7 +19,9 @@ That is a box without the units in `deploy/`. With them, the unit runs the world
 | `JOIN_TOKEN` | The join token (the browser asks for it as the "door key"), checked at join + upload. **Empty = OPEN** (boot log shouts). | set it |
 | `TRUSTED_PROXIES` | Comma-separated peer addresses whose forwarded address the server believes (server/peer.ts): `X-Real-IP`, or `X-Forwarded-For` under `PROXY_ADDRESS_HEADER=x-forwarded-for`. Loopback is always trusted; from any other peer the socket address is used — so a guest reaching the port directly can't pick or frame an address (every guest sanction and limiter keys on it). | unset (nginx is on loopback) |
 | `HN_NATIVE_ORIGIN` | This server's public origin, exactly (`https://<host>`, with a port if not the default). A signed-in WebSocket from a browser that sends no `Sec-Fetch-Site` opens only from this Origin (server/auth.ts ownOrigin); unset, it is the request's own scheme and Host, which behind nginx is not the public one. | `https://<host>` |
-| `RECORD_FRAMES` | `1` = append stage frames + roster deltas to `worlds/<w>/frames-<ts>.jsonl`. Clients see a ⏺ notice at join. | `1` |
+| `RECORD_FRAMES` | `1` = append stage frames + roster deltas to `worlds/<w>/frames-<boot>-<n>.jsonl`. Clients see a ⏺ notice at join. One performance is one boot's segments in `<n>` order; each opens with a roster line, and `cat frames-<boot>-*.jsonl.gz \| gunzip` reads them as one stream. `/health` says `recording`: `"off"`, `"on"` or `"stopped"`, and while stopped `recordingStopped` says why. | `1` |
+| `FRAMES_SEGMENT_MB` / `FRAMES_KEEP_MB` | A recorded world's open segment closes at `FRAMES_SEGMENT_MB` (default 256) and is gzipped to `.jsonl.gz` in the background, one file at a time for the whole server, oldest first. A segment that a crash or restart left raw is gzipped once the world records again. A gzip starts only with room for it (a quarter of the raw size) above `FRAMES_MIN_FREE_MB`. Otherwise the segment stays raw, a log line says so, and the next close tries again. Raw segments count only against the disk. Past `FRAMES_KEEP_MB` (default 10000) of one world's gzipped segments, the server deletes the oldest, logging each one, and never the newest. Commons recorded about 2 GB a day raw in August. Set either absurdly high to lift it. The code is in server/frames.ts. | defaults |
+| `FRAMES_MIN_FREE_MB` | Under this much free space on the worlds disk (default 2048), recording pauses in every world, as journald's `SystemKeepFree` does. The log gets one error line and `/health` says `"stopped"`. The server checks every second and resumes by itself once there is room, with one log line. A failed write (`ENOSPC`, a permissions error) pauses recording the same way and is retried each second. The live frames to clients never wait on either. The ⏺ notice at join still shows. | default |
 | `UPLOAD_CAP_MB` | Per-upload size cap (default 100). Orrery's `EIDOVERSE_MAX_MB` and nginx `client_max_body_size` must move with it. | 30 |
 | `EIDOVERSE_DIR` | eidoverse-video checkout (asset library). | box path |
 | `FORK_MAX_MB` | The largest world that an owner may fork, measured by its state as JSON. The default is 32 MB. A world bigger than the limit is refused before its copy starts. The error says how big the world is and what the limit is. A fork's copy isn't charged to the owner's live rate (`RATE_KIB`), so this setting is what bounds it. The fork copies the world's JSON state in steps of about 400 KB. Between steps, the server answers everyone else, so a big state doesn't hold them up. The world's `blobs/` directory is different. The fork copies it first, in one synchronous step (`fs.cpSync` and `syncTree`), and the cap doesn't count it. A world with many large blobs can still pause the server while they copy. The fork holds the world's state in memory while it runs. Set it higher to allow bigger forks. The code is forkWorld in server/worldlog.ts. | default |
@@ -33,7 +35,7 @@ That is a box without the units in `deploy/`. With them, the unit runs the world
 | `PERFLOG_MB` | `PERFLOG_MB` is the size limit of the load beacon's file, `worlds/.perflogs.jsonl`. Past this size, the server rotates the file to `.perflogs.1.jsonl`. The default is 5, and the server keeps one older file. | default |
 | `GEOM_PER_ADDRESS` / `GEOM_PER_MINUTE` | `GET /geom?lib=` starts a new parse for a model when the server has no cached answer for that model. The server parses a model again after its file changes, or after its answer leaves the cache. `GEOM_PER_ADDRESS` and `GEOM_PER_MINUTE` limit how many such parses may start in a minute. `GEOM_PER_ADDRESS` is the limit for one address, and the default is 60. `GEOM_PER_MINUTE` is the limit for all addresses together, and the default is 600. The server never refuses a cached answer. A request from the box's own loopback counts toward the total only, and the MCPL server sends its requests from there. | defaults |
 
-These settings, and only these, read `0` as no limit: `GZIP_CACHE_MB`, `GZIP_MAX_MB`, `ANON_IDS_KEPT`, `JOIN_RATE`, `WS_PER_ADDRESS`, `UPLOAD_MB_PER_DAY`, `UPLOAD_MIN_FREE_MB`, `THUMBS_MAX`, `PERFLOG_MB`, `GEOM_PER_ADDRESS`, `GEOM_PER_MINUTE`. The test in test/server/zero-off-test.ts keeps this sentence true.
+These settings, and only these, read `0` as no limit: `GZIP_CACHE_MB`, `GZIP_MAX_MB`, `ANON_IDS_KEPT`, `JOIN_RATE`, `WS_PER_ADDRESS`, `UPLOAD_MB_PER_DAY`, `UPLOAD_MIN_FREE_MB`, `FRAMES_MIN_FREE_MB`, `THUMBS_MAX`, `PERFLOG_MB`, `GEOM_PER_ADDRESS`, `GEOM_PER_MINUTE`. The test in test/server/zero-off-test.ts keeps this sentence true.
 
 Elsewhere `0` does not mean "off". `UPLOAD_CAP_MB=0` refuses every upload, and `JOIN_BURST` must be at least 1. The server refuses `JOIN_BURST=0` at boot and keeps the default. `JOIN_RATE=0` is the way to turn join limiting off.
 
@@ -44,8 +46,7 @@ The server refuses some uploads with 415, 413 or 401. Such an upload costs nothi
 - Audience: `https://<host>/?spectate&key=<join-token>`
 - Performer: `https://<host>/?name=<id>&avatar=<roster-name>&key=<join-token>`
   (key is remembered in localStorage after first visit — invite links can be one-time)
-- Agents: set `WORLD_TOKEN=<join-token>` for the program that runs the headless client. That program is the MCPL
-  server's service, or the stdio MCP server that an agent's host starts.
+- Agents: the MCPL server, chat bridge, captionbot, and voicebot all accept `JOIN_TOKEN` (from the shared `/etc/eidoverse/join-token.env` on a systemd box; see [RUNNING-A-SERVER.md](RUNNING-A-SERVER.md)) or `WORLD_TOKEN` as a per-process override for a standalone stdio MCP server.
 
 ## Front (nginx)
 
@@ -94,7 +95,7 @@ Captions: every `say` is already in-world chat + the world log.
 
 ## Agent vision (Mac renderer)
 
-The Anima Labs server (eidoverse.animalabs.ai) has no GPU — /snap is answered by a
+The Anima Labs server (eidoverse.animalabs.ai) has no GPU — /screenshot is answered by a
 renderer client on antra's Mac, dialing OUT (no inbound access needed):
 
 ```sh
@@ -102,7 +103,7 @@ SHOW_URL=https://eidoverse.animalabs.ai WORLD=<event-world> KEY=<join-token> \
   deploy/run-mac-renderer.sh   # headless Chrome under render-watchdog.ts (restarts on hang, bloat, freeze or a client deploy)
 ```
 
-Verified: --headless=new WebGPU renders, remote VRMs load, /snap → PNG ~14ms.
+Verified: --headless=new WebGPU renders, remote VRMs load, /screenshot → PNG ~14ms.
 One instance per world (PORT=9224 etc. for a second). Keep the Mac awake
 (`caffeinate -s`) for the event window.
 
@@ -122,6 +123,6 @@ One instance per world (PORT=9224 etc. for a second). Keep the Mac awake
 ## After
 
 - Archive: the world's directory `worlds/<world>/` (its signed log `world.jsonl`, the moderator log `world.mod.jsonl`,
-  `frames-<ts>.jsonl`) + the server's custody key `worlds/.custody.json` (it signs the log) + its identity directory `worlds/.directory.json` (who each actor id is) + `assets/opt/store/` = the complete record on this box (poses, never audio; under the units in `deploy/`, `worlds/` and `assets/opt/` are `/var/lib/eidoverse/worlds/` and `/var/lib/eidoverse/opt/`, readable with `sudo`); the spoken performance lives in the Discord voice channel, so record the stage separately. Copy all four off-box same night.
-- Replay/machinima: frames file is `{roster|frame}` JSONL at ~15Hz — feed to
-  the eidoverse batch renderer (retroactive filming, DESIGN.md).
+  its stage-frame segments `frames-<boot>-<n>.jsonl.gz`) + the server's custody key `worlds/.custody.json` (it signs the log) + its identity directory `worlds/.directory.json` (who each actor id is) + `assets/opt/store/` = the complete record on this box (poses, never audio; under the units in `deploy/`, `worlds/` and `assets/opt/` are `/var/lib/eidoverse/worlds/` and `/var/lib/eidoverse/opt/`, readable with `sudo`); the spoken performance lives in the Discord voice channel, so record the stage separately. Copy all four off-box same night: past `FRAMES_KEEP_MB` the server deletes the oldest segments.
+- Replay/machinima: the segments are gzipped `{roster|frame}` JSONL at ~15Hz, for a batch renderer (retroactive filming,
+  DESIGN.md). No tool in this repo reads them yet.

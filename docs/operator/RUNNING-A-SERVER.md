@@ -40,6 +40,8 @@ when they try to join. Nothing is deleted. Keep the directory as it is; you can 
 offline repair (an issue on eidoverse-worlds). Roles with other ids, such as `admin`, load as before. A new built-in role will take
 an id no world is likely to have used; if one ever clashes with a world's own role anyway, that world is collided too.
 
+**World names and case-only collisions.** New worlds, forks and translation destinations take lowercase names only (`1–64` lowercase letters, digits, `-` or `_`, starting with a letter or digit; browser `/newworld` is `3–32` lowercase letters, digits or `-`), and must be unique ignoring case on every OS. An existing world with uppercase letters or a leading `_`/`-` is still served as long as its name is unique ignoring case. On a case-sensitive filesystem (Linux), if two world directories differ only in letter case (for example `Lampfall/` and `lampfall/`), the server serves neither, deletes nothing, logs `[boot] worlds "Lampfall" and "lampfall" are NOT being served`, omits both from `/worlds`, and refuses in-place `tools/world.ts translate`. To resolve it, rename or move/archive one of the directories so world names are unique ignoring case, then restart the server.
+
 ## Behind a reverse proxy
 
 The client's address rides `X-Real-IP`; the server believes that header only from loopback or the peers named in
@@ -139,7 +141,7 @@ package has it, and the state in `/var/lib/<name>`, as Gitea, Jellyfin and Vault
 | bun | `/usr/local/bin/bun` | root |
 | worlds, their backups, the optimizer's store and variants, sign-in sessions | `/var/lib/eidoverse` | `eidoverse` |
 | the door's memory | `/var/lib/eidoverse-mcpl` | `eidoverse` |
-| secrets: `/etc/eidoverse/<unit>.env` (the server's `JOIN_TOKEN`, the door's and the bridge's `WORLD_TOKEN`), the agents' tokens in `/etc/eidoverse/agent-tokens.json`; edit with `sudoedit` | | root: the env files 0600, the tokens group `eidoverse` 0640, the directory group `eidoverse` 0750 |
+| secrets: `/etc/eidoverse/join-token.env` (the one shared `JOIN_TOKEN` read by server, MCPL server and bridge), `/etc/eidoverse/<unit>.env` (unit-specific secrets), `/etc/eidoverse/agent-tokens.json`; edit with `sudoedit` | | root: the env files 0600, the tokens group `eidoverse` 0640, the directory group `eidoverse` 0750 |
 
 `deploy/eidoverse.sysusers` declares the user and `deploy/eidoverse.tmpfiles` each file in `/etc/eidoverse`, as Debian and
 Fedora packages declare theirs: a missing file is made (empty, or `{}` for the tokens), a mode or owner changed by hand is
@@ -160,8 +162,8 @@ git clone <this repo> /opt/eidoverse && git clone <the library> /opt/eidoverse-v
 cd /opt/eidoverse
 for kind in sysusers tmpfiles; do sudo install -D -m 644 deploy/eidoverse.$kind /usr/local/lib/$kind.d/eidoverse.conf; done
 sudo systemd-sysusers eidoverse.conf && sudo systemd-tmpfiles --create eidoverse.conf
-sudoedit /etc/eidoverse/eidoverse.env           # JOIN_TOKEN=… and the like, one per line
-sudoedit /etc/eidoverse/eidoverse-mcpl.env      # WORLD_TOKEN=<that JOIN_TOKEN>, or agents are refused
+sudoedit /etc/eidoverse/join-token.env          # JOIN_TOKEN=… (shared by eidoverse, eidoverse-mcpl, eido-chatbridge)
+sudoedit /etc/eidoverse/eidoverse.env           # HN_NATIVE_ORIGIN and other server-only settings, one per line
 sudoedit /etc/eidoverse/agent-tokens.json       # the agents, in mcpl/tokens.example.json's shape
 sudo install -m 644 deploy/eidoverse.service.template /etc/systemd/system/eidoverse.service
 sudo install -m 644 deploy/eidoverse-mcpl.service.template /etc/systemd/system/eidoverse-mcpl.service
@@ -170,6 +172,16 @@ deploy/deploy-vps.sh        # the tag, its installs, and both units started
 ```
 
 A unit installed from a `.template` stays as you installed it: after a deploy that changes one, install it again.
+
+**Rotating the join token** (coupled across `eidoverse` `JOIN_TOKEN` and `eidoverse-mcpl` / `eido-chatbridge` / bots `WORLD_TOKEN` or `JOIN_TOKEN` — #41; screenshot renderers authenticate separately with `RENDERER_TOKEN`, #294): keep the single copy in `/etc/eidoverse/join-token.env` (`JOIN_TOKEN=…`, mode `0600 root:root`) and drop any per-unit `JOIN_TOKEN=` / `WORLD_TOKEN=` lines so nothing overrides it. `deploy-vps.sh` checks every `/etc/eidoverse/*.env` by SHA-256 hash before restarting and refuses any mismatch without printing a secret. Quiet-seam rotation:
+
+```sh
+sudoedit /etc/eidoverse/join-token.env                   # update JOIN_TOKEN=… (never echo it to logs or shell history)
+sudo systemctl restart eidoverse eidoverse-mcpl          # sequencer and MCPL server return together
+sudo systemctl try-restart eido-chatbridge               # if installed and running
+```
+
+Verify one resident connects through MCPL and `look()` succeeds (service `active` alone does not prove the join token matched). External renderers (`deploy/run-mac-renderer.sh`) present `RENDERER_TOKEN` (or `KEY=<RENDERER_TOKEN>`), rotated separately from `JOIN_TOKEN`. To roll back, restore the prior line in `/etc/eidoverse/join-token.env` and restart the same units together.
 
 **Tools that write state** (`tools/world.ts found`, `translate`, the operator tools) run as the units' user with the
 server unit's environment, from the checkout, or the server can't keep writing what they made:

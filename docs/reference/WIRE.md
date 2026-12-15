@@ -93,7 +93,7 @@ Every message belongs to exactly one plane:
 
 | type | plane | who may send | shape (essentials) | notes |
 |---|---|---|---|---|
-| `join` | — | anyone admitted | `{world, id?, token?, avatar?, surface?, spectate?, declares?, renderer?, roam?, agentToken?, replica, session?, clock?, hello?}` | travel = leave A, join B on the same socket. Verified sessions: `id` ignored, login name wins. An embodied (`world` surface) join must say `replica: true` — it folds the log itself — or it is refused. `session`: the page's own id (8–64 of `A-Za-z0-9_-`), relayed as its presence `session` (§4). `clock: true`: the server's time comes just before the snapshot (`clock {t}`, §4). `roam` (with `renderer`): a roaming renderer the screenshot broker may send to any world (`renderer-travel`); `token` = `RENDERER_TOKEN` with `renderer` lets it watch any world, closed ones included. `hello {dialect, v, features}` (exactly those keys) (shared/protocol/hello.js) is checked before any world lookup (`{type: "refused", code: "update-required", need}`), and the world's `requires` against `features` only after access (`unsupported-feature`); it is required: a join without one is refused `update-required`, and every in-repo client sends `helloOf()`. A world that doesn't exist and one the joiner may not discover answer alike: `{type: "error", code: "world-unavailable", error: "No accessible world named X."}`, close 4005 (4011 to a watcher). The door's refusals: 4005 (a bad link, world-unavailable, a conversion interrupted mid-swap, a client that doesn't fold the log; 4005 "full" is transient), 4006 (moderation), 4010 (this world isn't open to you, `@world.access`), 4011 (nothing to watch yet: redial). Answers `snapshot` (§4). |
+| `join` | — | anyone admitted | `{world, id?, token?, avatar?, surface?, spectate?, declares?, renderer?, roam?, agentToken?, replica, session?, clock?, hello?}` | travel = leave A, join B on the same socket. Verified sessions: `id` ignored, login name wins. An embodied (`world` surface) join must say `replica: true` — it folds the log itself — or it is refused. `session`: the page's own id (8–64 of `A-Za-z0-9_-`), relayed as its presence `session` (§4). `clock: true`: the server's time comes just before the snapshot (`clock {t}`, §4). `roam` (with `renderer`): a roaming renderer the screenshot broker may send to any world (`renderer-travel`); `token` = `RENDERER_TOKEN` with `renderer` is required to serve screenshots, claim `capture`, roam, or watch closed worlds (fail closed when `RENDERER_TOKEN` is unset — uncredentialed `renderer` / `capture` claims are never served). `hello {dialect, v, features}` (exactly those keys) (shared/protocol/hello.js) is checked before any world lookup (`{type: "refused", code: "update-required", need}`), and the world's `requires` against `features` only after access (`unsupported-feature`); it is required: a join without one is refused `update-required`, and every in-repo client sends `helloOf()`. A world that doesn't exist and one the joiner may not discover answer alike: `{type: "error", code: "world-unavailable", error: "No accessible world named X."}`, close 4005 (4011 to a watcher). The door's refusals: 4005 (a bad link, world-unavailable, a conversion interrupted mid-swap, a client that doesn't fold the log; 4005 "full" is transient), 4006 (moderation), 4010 (this world isn't open to you, `@world.access`), 4011 (nothing to watch yet: redial). Answers `snapshot` (§4). |
 | `history` | read | anyone incl. spectators | `{before?, after?, limit?≤300, verbs?, reqId?}` | pages the chat newest-first; answers `history` with `{entries, oldestSeq, hasMore, floored}`. `floored` is true when a floor is in effect for the asker (`floor !== null`), so speech from before their arrival isn't readable. It is the same on every page of a walk, including pages with `hasMore: true`, so it doesn't mean the walk has ended. Arrival-only: only lines said since the earliest arrival among this identity's connections here now (server/world.ts sayFloor), unless the asker holds read-back by effective permission (the owner, or anyone currently holding `readChat` — a server operator only by a role here — granted to a whole role by the owner's Roles toggle, or to one person by a `grantRoles` holder in People, below their own role and only with permissions they hold): they page the master log. |
 | `debug` | read | anyone incl. spectators | `{limit?, kinds?}` or `{script}` or `{scripts:true}` | the flight recorder (every refusal) + script status; answers `debug`. |
 | `pose` | presence | embodied | `{pose}` | latest-wins into the world's dirty map; fanned out in stage `frame`s at ~15Hz. Bag fields incl. the C18 `xr` tracked-body contract: **docs/reference/POSE-WIRE.md**. At the source (`server/posecheck.ts`, 09-06) a non-finite / malformed core field drops the sample; a bad optional field is deleted and the rest kept (POSE-WIRE.md). |
@@ -109,7 +109,7 @@ Every message belongs to exactly one plane:
 | `rtc` | removed | — | — | removed 2026-10 with voice.js (§4 "retired"): the SFU signaling verbs replaced it. |
 | `attest` | presence | bound voice leg only | `{seq, digest, gen}` | per-utterance performance receipt; verified against `recentSays` (≤300s, sha256 of text, current gen) then broadcast as `performed`. |
 | `bc` | dev | anyone | `{tag}` | crash breadcrumbs, printed on disconnect. |
-| `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/snap`). |
+| `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/screenshot`). |
 | `shader-refused` | service | any joined leg | `{id?, what, vs, fs, budget}` | this WebGL client refused a shader over the world's budget (`@world.capacity.shaderKB`, client/lib/render/syncgate.js): one `shader` line in the flight recorder, read by `debug` and `world_debug`. The client's claim: numbers and a sanitized name, at most 32 per connection and 10 per 10 s (server/messages.ts). Never logged. |
 | `capture-capabilities` | service | embodied legs | `{capture: {version: 1, engine: "unreal", scene}}` | an opt-in native donor says it can capture (server/screenshots.ts captureCapability); anything else clears it. |
 | `world-fork` | admin | owner | `{to}` | a new world (its own genesis) whose founding request names this one, holding a copy of its current state; answers `world-forked`. The copy isn't charged to the owner's rate; a world over `FORK_MAX_MB` (default 32) is refused, and an owner makes one copy at a time. |
@@ -123,16 +123,17 @@ Every message belongs to exactly one plane:
 
 - `snapshot` — the join answer, flat: `{type: "snapshot", dialect, v, requires,
   world: <world id>, name: <directory name>, you, actor, gen, seq, state,
-  physics, names, holds, mine, verbs, chat: {recentChat, chatTotal}, yourSurfaces,
+  physics, names, holds, mine, verbs, chat: {recentChat, chatTotal, floored}, yourSurfaces,
   recording, avatars (roster), yourRights, restore, present[{id, avatar, pose,
   declares?, surfaces, session}], briefing}`. `world` is the world id, as in the log; the
   directory name is `name`; `you` is this connection's id and `actor` the id
   the log knows you by. `state` is the fold at `seq` (each component
   wrapped `{v}` or `{redacted: true}`, as in the digest); `physics` is the
   sim layer's snapshot (what flies, from which launch); `chat` is always
-  `recentChat: []`, since speech is arrival-only, and `chatTotal` the master
-  log's line count for an admin, else 0. `briefing` is `{motd, docs: [{title,
-  url, version}]}`: each `url` is absolute at the server's public origin when
+  `recentChat: []`, since speech is arrival-only, `chatTotal` the master
+  log's line count for an admin, else the says this reader can page back to (those since
+  their arrival), and `floored` whether an arrival floor is in effect (as on `history`). `briefing` is `{motd, consent, docs: [{title,
+  url, version}]}` (`consent`: the one-sentence join line on body consent): each `url` is absolute at the server's public origin when
   `HN_NATIVE_ORIGIN` is set to an http(s) one, and otherwise relative to the
   world server's HTTP base (resolve it against that base with a trailing `/`), and
   `version` is `sha256:` and the hex digest of the bytes `GET /agents.md`
@@ -187,13 +188,14 @@ Every message belongs to exactly one plane:
   clients can scope a sender's utterance counter by it. It grants nothing.
   `surface-transition` — `{id, surface, gen, retired}`: aux-leg
   join/takeover visibility (sfu-* re-keying, TTS hold capability).
-- `error` — `{error}`: every refusal, human-readable. `mod` — `{text}`:
+- `error` — `{error, refused?}`: every refusal, human-readable; `refused`
+  (`{code, reason, fix?, class?}`), where present, is the same cause for a program. `mod` — `{text}`:
   moderation query/act summaries.
 - `history`, `debug` — request answers (echo `reqId`).
 - `anim`, `puppet`,
   `bodydrag`, `caption`, `typing`, `drag`, `performed` — presence
   relays, shapes as sent (see §3) plus attribution stamps.
-- `capture` — `{id, follow?, view?, at?, width?, height?, frame?}`: server asks a renderer leg (or an opt-in native donor, `capture-capabilities`) for a PNG; answered by `capture-result {id, dataUrl? | error?}` (server/screenshots.ts, the broker: roaming renderers, PNG validation, generations). `at` frames a placed thing instead of a body. `width` and `height` are the image size (960 × 540). `frame` is the optional framing, `{dist?, height?, pitch?}`, normalised by `shared/snapframe.js` on both ends and sent only when a field is given; absent = the fixed default framing. It is nested so that no field of the message itself, such as the image's `height`, is read as framing. Its fields:
+- `capture` — `{id, follow?, view?, at?, width?, height?, frame?}`: server asks a renderer leg (or an opt-in native donor, `capture-capabilities`) for a PNG; answered by `capture-result {id, dataUrl? | error?}` (server/screenshots.ts, the broker: roaming renderers, PNG validation, generations). `at` frames a placed thing instead of a body. `width` and `height` are the image size (960 × 540). `frame` is the optional framing, `{dist?, height?, pitch?}`, normalised by `shared/shotframe.js` on both ends and sent only when a field is given; absent = the fixed default framing. It is nested so that no field of the message itself, such as the image's `height`, is read as framing. Its fields:
   - `dist`: `third`/`selfie` only. Flat distance from the body in metres, clamped to [0.5, 30]. The camera sits behind the body for `third` and in front for `selfie`. Defaults: 3.4 for `third`, 2.6 for `selfie`.
   - `height`: `third`/`selfie` only. Camera height above the body's feet in metres, clamped to [0, 30]. Defaults: 2.1 for `third`, 1.6 for `selfie`.
   - `pitch`: `first` only. Gaze tilt in degrees, clamped to [-85, 85]; positive looks up, negative looks down. Omitted keeps the existing gaze of about −4.3° (dropped 0.6 m over 8 m).
@@ -224,8 +226,8 @@ feature is a new component.
 (archipelago-home) · `/version` + `/client-version` (build identity) ·
 `/library/*` + `/library-list` + `/library-models` (asset library:
 upstream-patched > store > eidoverse-video precedence) · `/upload` POST ·
-`/avatars` + `/animations` (rosters) · `/geom` (bbox summaries) · `/snap`
-(render-for-me via a renderer leg) · `/thumb`, `/thumb/*` (thumbnails) ·
+`/avatars` + `/animations` (rosters) · `/geom` (bbox summaries) · `/screenshot`
+(render-for-me via a renderer leg; its old name `/snap` answers too until 2027-03-01, shared/shims.js) · `/thumb`, `/thumb/*` (thumbnails) ·
 `/perflog` POST (client perf beacons) · `/agents.md` (the agent guide, its ETag
 the guide's current version, quoted, 304 to an `If-None-Match` naming it, 503
 when it can't be read) · `/shared/*`, `/node_modules/*`, `/` (client serving).

@@ -1,12 +1,12 @@
 import { nameAtDoor } from "./display-names.ts";
-import { existsSync, appendFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { fileIncludes } from "./durable.ts";
 import { join } from "node:path";
 import { TRUST_NAMES } from "./config.ts";
 import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hello.js";
 import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
-import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, SNAP_TIMEOUT_MS, SNAP_SWEEP_GRACE_MS, SNAP_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
+import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
 import { type HnSession, agentTokens, accountOf } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
 import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, type Told, type Expel } from "./access.ts";
@@ -18,8 +18,8 @@ import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
 import { isWorldSaved } from "./worldlog.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
-import { collidedVisitorText } from "./collided.ts";
-import { warmIndex, collidedWorlds, lookup } from "./worldindex.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
+import { warmIndex, collidedWorlds, caseCollidedWorlds, lookup } from "./worldindex.ts";
 import { oldFormatRefused, provenWho } from "./upgrade.ts";
 import { detach } from "./detach.ts";
 import { releaseSocket } from "./sockcount.ts";
@@ -28,6 +28,7 @@ import { isNativeSession } from "./native-login.ts";
 import { custodyFileIn, directoryFileIn } from "./keyfiles.ts";
 import { requestHandler, actorOf as actorIdOf, gagged, guestSanctionByAddress, requestAs } from "./requestwire.ts";
 import { withoutOnceAnim } from "../shared/onceanim.js";
+import { FrameRecorder } from "./frames.ts";
 import { directoryFor, foldName, accountTag, nameTagKey } from "./directory.ts";
 import { route, avatarRoster } from "./routes.ts";
 import { joinBriefing } from "./briefing.ts";
@@ -39,7 +40,7 @@ import { LIMITS, envNumber, WORLD_NAME_RE } from "./limits.ts";
 import { defsFingerprint } from "./defs.ts";
 import { seatStore } from "./seats.ts";
 import { announceProfileUpdate } from "./seats.ts";
-import { PATCH_DIR } from "./config.ts";
+import { PATCH_DIR, ensureServerDirs } from "./config.ts";
 import { relayEnabled, bootIncarnation, currentIncarnation, voiceTransport } from "./transport.ts";
 import { installSfuTransportGuard } from "./sfuguard.ts";
 import { onVoiceServiceChange, markVoiceDegraded, voiceServiceState } from "./sfusupervisor.ts";
@@ -49,6 +50,7 @@ import { newBucket, admitMessage } from "./msgrate.ts";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
 import { mintSfuCredential, setSfuConsent, setSfuModeratorMute, revokeSfuLeg, sfuDiag,
   sfuAcceptAnswer, sfuAcceptIce, sfuNegotiate, sfuSetPosition, registerSfuSender, admitSfuLeg, liveLegState, sfuLegAdmitted, markSfuLegAdmitted } from "./sfuadapter.ts";
+ensureServerDirs();
 bootIncarnation(process.env.RELAY_STATE_DIR ?? OPT_DIR);
 
 installSfuTransportGuard((err, kind) => markVoiceDegraded(`${kind}: ${String(err).slice(0, 120)}`));
@@ -79,7 +81,7 @@ function settledPose(pose: unknown): Record<string, unknown> | null {
   if (still.clip === "ragdoll") {
     still.clip = "idle"; delete still.pose;
     const p = still.p as number[] | undefined;
-    if (Array.isArray(p) && p.length === 3)
+    if (Array.isArray(p) && p.length === 3 && still.bodyMode !== "fall")
       still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]];
   }
   delete still.floor;
@@ -175,12 +177,12 @@ try {
   for (const name of readdirSync(WORLDS_DIR)) {
     try {
       if (!WORLD_NAME_RE.test(name) || !isWorldSaved(name)) continue;
-      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:') && lookup(name).kind !== "collided") { getWorld(name); woken++; }   // the boot notice names it (§7)
+      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:') && lookup(name).kind === "saved") { getWorld(name); woken++; }   // the boot notice names it (§7 / case-collision)
     } catch (err) { console.error(`[boot] world ${name} peek failed`, err); }
   }
   if (woken) console.log(`[boot] ${woken} scripted world(s) woken — their scripts run with no one in the world`);
 } catch (err) { console.error("[boot] world sweep failed", err); }
-try { const notice = bootNotice(WORLDS_DIR, collidedWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
+try { const notice = bootNotice(WORLDS_DIR, collidedWorlds(), caseCollidedWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
 try { await warmIndex((n) => worlds.has(n)); } catch (err) { console.error("[boot] access index failed", err); }
 { const bad = backupsDirProblem(WORLDS_DIR); if (bad) console.log(`[boot] ${bad}. Upgrades of old-format worlds refuse until it is moved.`); }
 
@@ -189,9 +191,9 @@ const clients = new Map<unknown, Client>();
 function unmap(ws: unknown) { const c = clients.get(ws); if (c?.actorId && c.anonymous) directoryFor(WORLDS_DIR).release(c.actorId); clients.delete(ws); }
 screenshots.setClients(() => clients.values());
 screenshots.setAdmission((w, c) => entryFor(doorOfWorld(w), whoOf(c), "watch") === null);
-screenshots.setFrameTimeout(SNAP_TIMEOUT_MS);
-screenshots.setSweepGrace(SNAP_SWEEP_GRACE_MS);
-setInterval(() => { try { screenshots.sweep(); } catch (e) { console.error("[snap] sweep failed:", e); } }, SNAP_SWEEP_EVERY_MS);
+screenshots.setFrameTimeout(SCREENSHOT_TIMEOUT_MS);
+screenshots.setSweepGrace(SCREENSHOT_SWEEP_GRACE_MS);
+setInterval(() => { try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); } }, SCREENSHOT_SWEEP_EVERY_MS);
 let GEN = 0;
 const PAGE_SESSION_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const presenceSession = (c: Client) => (c.presenceSession ??= crypto.randomUUID());
@@ -259,17 +261,19 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
         return null;
       }
     }
-    c.spectator = Boolean(msg.spectate) || c.surface !== "world";
+    c.spectator = Boolean(msg.spectate) || Boolean(msg.renderer) || c.surface !== "world";
     // a status the participant DECLARES (PROTOCOL §6a): optional, presence only, relayed with arrive and the snapshot's
     // present list, never inferred from the credential, the client or anything else, never logged, never read by a gate.
     // Absent is undeclared: no word is assumed. One short lowercase word; anything else is no declaration.
     c.declares = declarationOf(msg.declares) ?? undefined;
     if (typeof msg.session === "string" && PAGE_SESSION_RE.test(msg.session)) c.presenceSession = msg.session;
-    c.renderer = Boolean(msg.renderer);
-    c.roam = c.renderer && Boolean(msg.roam);
-    c.trustedRenderer = c.renderer && Boolean(RENDERER_TOKEN) && String(msg.token ?? "") === RENDERER_TOKEN;
+    // #294: only a connection presenting RENDERER_TOKEN with renderer:true may serve screenshots or claim capture
+    // (fail closed when RENDERER_TOKEN is unset — never fall back to loopback or untrusted client donors).
+    const hasRendererCred = Boolean(RENDERER_TOKEN) && String(msg.token ?? "") === RENDERER_TOKEN;
+    c.trustedRenderer = Boolean(msg.renderer) && hasRendererCred;
+    c.renderer = c.trustedRenderer;
+    c.roam = c.trustedRenderer && Boolean(msg.roam);
     screenshots.configure(c, msg.capture);
-    if (c.renderer) c.spectator = true;
     {
       const at = agentTokens();
       let account: string | null = auth && c.sub ? c.sub : null;
@@ -305,6 +309,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
       const answer = (t: Told) => {
         if (t.kind === "interrupted") { ws.send(JSON.stringify({ type: "error", error: interruptedVisitorText(wname) })); c.ws.close?.(4005, "interrupted conversion"); }
         else if (t.kind === "collided") { ws.send(JSON.stringify({ type: "error", error: collidedVisitorText(wname, t.ids) })); c.ws.close?.(4005, "collided world"); }
+        else if (t.kind === "case-collided") { ws.send(JSON.stringify({ type: "error", error: caseCollidedOperatorText(wname, t.siblings) })); c.ws.close?.(4005, "case-collided world"); }
         else if (t.kind === "old") { ws.send(JSON.stringify({ type: "error", error: t.old.visitor, refused: oldFormatRefused(t.old.kind, t.old.visitor, t.operator, t.owner) })); c.ws.close?.(4005, "old-format world"); }
         else if (t.kind === "unavailable") unavailableHere();
         return null; };
@@ -417,7 +422,7 @@ function installJoin(c: Client, w: World) {
     w.clients.add(c);
     screenshots.noteJoin(c);
     if (c.tokenVerified && !c.spectator) screenshots.prewarm(w);
-    if (c.roam) setTimeout(() => { try { screenshots.sweep(); } catch (e) { console.error("[snap] sweep failed:", e); } }, 1_000);
+    if (c.roam) setTimeout(() => { try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); } }, 1_000);
     if (c.surface && c.surface !== "world") {
       const transition = JSON.stringify({ type: "surface-transition",
         id: c.id, surface: c.surface, gen: c.gen, retired: retiredGen ?? null });
@@ -466,6 +471,13 @@ export function sanctionSweep(w: World) {
 registerSystem({ name: "sanctions", everyMs: 2000, fn: () => { for (const w of worlds.values()) { try { sanctionSweep(w); } catch (err) { console.error(`[world:${w.name}] sanction sweep`, err); }
   try { w.regateReaches(); } catch (err) { console.error(`[world:${w.name}] re-gating reaches`, err); } } } });
 
+/** The join's chat window. Speech is arrival-only, so `chatTotal` counts the says this reader can page back to: the master
+ *  log's for a reader with no floor (readChat), else only those since their arrival. `floored` says which, so the client
+ *  never promises scrollback the history read will refuse. */
+function chatWindowFor(w: World, c: Client) {
+  const floor = w.sayFloorFor(c);
+  return { recentChat: [], chatTotal: floor === null ? (w.state.chatTotal ?? 0) : w.log.readableSays(floor), floored: floor !== null };
+}
 function buildSnapshot(w: World, c: Client) {
     return {
       type: "snapshot",
@@ -481,7 +493,7 @@ function buildSnapshot(w: World, c: Client) {
       recording: RECORD,
       ...w.log.info(), ...w.log.clientSnapshot(actorIdOf(c)),
       ...versionLine(featureDecision(w.log.live?.entries ?? [], KNOWN_FEATURES).requires),
-      chat: { recentChat: [], chatTotal: w.isAdmin(c) ? (w.state.chatTotal ?? 0) : 0 },
+      chat: chatWindowFor(w, c),
       throughSeq: w.log.snapSeq,
       avatars: avatarRoster(),
       yourRights: rightsFor(w, c),
@@ -782,18 +794,14 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
     // ahead of the wall clock (physseeds SV1)
     const data = JSON.stringify({ type: "frame", seq: w.frameSeq++, t: authorityNow(w), poses: Object.fromEntries(w.dirty) });
     w.dirty.clear();
-    if (RECORD) {
-      if (!w.recPath) {
-        w.recPath = join(WORLDS_DIR, w.name, `frames-${Date.now()}.jsonl`);
-        console.log(`[world:${w.name}] ⏺ recording stage frames → ${w.recPath}`);
-      }
-      const roster = JSON.stringify([...w.clients].filter((c) => !c.spectator).map((c) => ({ id: c.id, avatar: c.avatar })));
-      if (roster !== w.lastRoster) { w.lastRoster = roster; appendFileSync(w.recPath, `{"type":"roster","t":${Date.now()},"roster":${roster}}\n`); }
-      appendFileSync(w.recPath, data + "\n");
-    }
     for (const c of w.clients) {
       if ((c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED) continue;
       c.ws.send(data);
+    }
+    // the broadcast first: recording is a side effect and its append never throws (server/frames.ts)
+    if (RECORD) {
+      w.rec ??= new FrameRecorder(join(WORLDS_DIR, w.name), w.name);
+      w.rec.append(JSON.stringify([...w.clients].filter((c) => !c.spectator).map((c) => ({ id: c.id, avatar: c.avatar }))), data);
     }
     } catch (err) { console.error(`[world:${w.name}] frame tick`, err); }
   }
