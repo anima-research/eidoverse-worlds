@@ -60,6 +60,9 @@ export const sendRequest = async (verb) => replies[verb] ?? { ok: false };
 export const presentName = () => null;
 export const personName = (id) => id;
 export const guests = new Set();
+export const identities = new Map();
+export const remotes = new Map();
+export const incomingReaches = () => [];
 
 // ---- catalog.js
 let onSwitch = null;

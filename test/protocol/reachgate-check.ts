@@ -422,6 +422,60 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     at(nia, 43); }
   w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: {} }); }
 
+// ---- RC (#183): target-side clear of incoming reaches without altering standing consent ----
+{
+  // Vic allows both Sly and Tom; Sly aims both hands at Vic, Tom aims rightHand at Vic
+  ok(req(vic, "consent", { touch: false })?.ok && req(vic, "consent", { allow: sly.actorId })?.ok && req(vic, "consent", { allow: tom.actorId })?.ok, "(RC setup) Vic allows Sly and Tom");
+  const both = pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  const tomOut = reachTo(tom, { who: "Vic", point: "head_top" });
+  ok(both?.reach?.rightHand && both?.reach?.leftHand && tomOut?.reach?.rightHand, "(RC setup) Sly (both hands) and Tom (rightHand) reach Vic", { both: both?.reach, tom: tomOut?.reach });
+  const seq0 = w.log.seq, ks = sly.got.length, kt = tom.got.length;
+  // RC1: one-limb clear (case-insensitive name match) removes only rightHand, preserves leftHand and standing consent, sends private reach-revoked, logs nothing
+  const c1 = req(vic, "consent", { clear: "sly", limb: "rightHand" });
+  const revSly = sly.got.slice(ks).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages).filter((m) => m.type === "reach-revoked");
+  ok(c1?.ok && c1.state === "released" && c1.cleared?.length === 1 && c1.cleared[0].limb === "rightHand" && c1.cleared[0].from === sly.actorId
+    && !sly.lastPose?.reach?.rightHand && !!sly.lastPose?.reach?.leftHand && c1.table?.allow?.includes(sly.actorId)
+    && revSly.length === 1 && revSly[0].by === vic.actorId && revSly[0].limb === "rightHand" && w.log.seq === seq0,
+    "RC1 target-side one-limb clear strips rightHand, keeps leftHand and standing allow, notifies reacher privately, logs nothing", { c1, last: sly.lastPose?.reach, revSly, seqDiff: w.log.seq - seq0 });
+  // RC2: stale frames from Sly on the same leg stay stripped silently until Sly sends a frame without rightHand (even after quiet regateReaches or target reload)
+  w.regateReaches();
+  const ks2 = sly.got.length;
+  const stale = pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  ok(!stale?.reach?.rightHand && !!stale?.reach?.leftHand && refusals(sly, ks2).length === 0,
+    "RC2 stale frames carrying the cleared limb stay stripped silently with no reattachment or consent refusal noise", { stale: stale?.reach });
+  // RC2b (review F1): target leaves and rejoins (reload) while reacher keeps streaming the cleared limb -> barrier holds and stays stripped
+  w.clients.delete(vic);
+  pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  w.clients.add(vic);
+  const afterReload = pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  ok(!afterReload?.reach?.rightHand && !!afterReload?.reach?.leftHand,
+    "RC2b target leaves and rejoins while reacher keeps streaming the cleared limb -> still stripped", afterReload?.reach);
+  // Once Sly drops rightHand from the raw bag, the barrier lifts and a subsequent deliberate reach works under standing consent
+  pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  const fresh = pose(sly, { p: [0.6, 0, 0], yaw: 0, reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } }, leftHand: { t: { who: "Vic", point: "hand_r" } } } });
+  ok(!!fresh?.reach?.rightHand, "RC2 …once Sly drops the cleared limb, the barrier lifts and a fresh reach relays under standing consent", fresh?.reach);
+  // RC3: clear all incoming reaches across multiple actors + idempotence
+  const cAll = req(vic, "consent", { clear: true });
+  const revTom = tom.got.slice(kt).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages).filter((m) => m.type === "reach-revoked");
+  ok(cAll?.ok && cAll.state === "released" && cAll.cleared?.length === 3 && !sly.lastPose?.reach && !tom.lastPose?.reach && revTom.length === 1,
+    "RC3 consent {clear: true} clears all incoming limbs across multiple actors immediately", { cAll, sly: sly.lastPose?.reach, tom: tom.lastPose?.reach, revTom });
+  const ks3 = sly.got.length;
+  const cIdem = req(vic, "consent", { clear: true });
+  ok(cIdem?.ok && cIdem.state === "released" && cIdem.cleared?.length === 0 && sly.got.length === ks3,
+    "RC3 …and repeating clear is idempotent with empty receipt and no duplicate notices", { cIdem, extra: sly.got.length - ks3 });
+  // RC4: reconnect on a new leg generation lifts any stale barrier from the old leg
+  sly.gen = ++GEN;
+  const reconnected = reachTo(sly, { who: "Vic", point: "shoulder_l" });
+  ok(!!reconnected?.reach?.rightHand, "RC4 reconnecting on a new leg generation allows a fresh consented reach", reconnected?.reach);
+  req(vic, "consent", { clear: true });
+  pose(sly, { p: [0.6, 0, 0], yaw: 0 }); pose(tom, { p: [-0.6, 0, 0], yaw: 0 });
+  // shape refusals
+  const badLimb = req(vic, "consent", { limb: "rightHand" });
+  const badClear = req(vic, "consent", { clear: 123 });
+  ok(badLimb?.ok === false && badLimb.refused?.code === "shape" && badClear?.ok === false && badClear.refused?.code === "shape",
+    "RC shape refusals: limb without clear and non-boolean/string clear are refused", { badLimb, badClear });
+}
+
 let skipped = null; const SKIP = Symbol("skip");
 // ---- AG: an agent's reach through a real server (a real mcpl/agent.ts WorldAgent): the reply says what the world showed ----
 //   AG1  a stranger agent's hand on a person's chest_front: no frame the person receives carries it, and the reach reply
@@ -483,6 +537,14 @@ let skipped = null; const SKIP = Symbol("skip");
     const r2 = await call("reach", { who: "Vic", point: "shoulder_l" }); await tryUntil("Vic receives the agent's hand on her shoulder", () => seenReach(k, "shoulder_l"), { ms: 3000 });
     ok(seenReach(k, "shoulder_l"), "AG2 allowed by name, the agent's hand on Vic's shoulder relays", msgs.slice(k).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-2));
     ok(!/not shown/.test(T(r2)) && ag.reaches.has("rightHand"), "AG2 …and the reply claims no refusal", T(r2));
+    // AG3 (#183): Vic clears Hep's incoming rightHand without removing Hep from Vic's allow list; Hep drops its local reach and stops streaming it
+    const clr = await vreq("consent", { clear: "Hep", limb: "rightHand" });
+    const dropped = await tryUntil("agent drops cleared reach locally", () => !ag.reaches.has("rightHand"), { ms: 3000, step: 25 });
+    const kAfter = msgs.length;
+    await tryUntil("a frame after target clear shows no reach", () => msgs.slice(kAfter).some((m) => m.type === "frame" && m.poses?.Hep && !m.poses.Hep.reach), { ms: 4000, step: 25 });
+    ok(clr?.ok && clr.state === "released" && clr.cleared?.length === 1 && clr.table?.allow?.includes(hep) && !!dropped && !seenReach(kAfter, "shoulder_l"),
+      "AG3 target-side consent {clear} strips the reach on the wire, drops the agent's local descriptor, and keeps standing allow intact",
+      { clr, reaches: [...ag.reaches.keys()], frames: msgs.slice(kAfter).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-2) });
   } catch (e) { if (e !== SKIP) ok(false, "AG threw", String(e?.stack ?? e).slice(0, 600)); else console.log(`  SKIP AG1-AG2: the agent can't load here (${skipped}); NODE_PATH=<node_modules with it> runs them`); }
   try { ag?.close(); } catch {} try { vs?.close(); } catch {} await srv.close(); }
 

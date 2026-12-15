@@ -81,7 +81,7 @@ function settledPose(pose: unknown): Record<string, unknown> | null {
   if (still.clip === "ragdoll") {
     still.clip = "idle"; delete still.pose;
     const p = still.p as number[] | undefined;
-    if (Array.isArray(p) && p.length === 3)
+    if (Array.isArray(p) && p.length === 3 && still.bodyMode !== "fall")
       still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]];
   }
   delete still.floor;

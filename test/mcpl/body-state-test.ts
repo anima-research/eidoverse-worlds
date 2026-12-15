@@ -496,6 +496,56 @@ try {
     solo.close();
   }
 
+  // #183: structured incoming reach readback (contact vs out_of_range vs cyclic vs released) + target-side clear (self-only incoming)
+  {
+    const invoke = (a: any, name: string, args: any = {}) => handleTool({ agent: a, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } }, name, args);
+    const reacher = await agent("r183-reacher");
+    const target = await agent("r183-target");
+    const witness = await agent("r183-witness");
+    await invoke(target, "act", { verb: "consent", args: { touch: true } });
+    await invoke(reacher, "act", { verb: "consent", args: { touch: true } });
+    await invoke(reacher, "move", { to: [0, 0, 0] });
+    await invoke(target, "move", { to: [0, 0, 0.35] });
+    await invoke(witness, "move", { to: [0, 0, 2] });
+    await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "chest_front" });
+    await waitUntil("reacher pose relayed to target & witness", () => !!target.people.get(reacher.name)?.pose?.reach?.rightHand && !!witness.people.get(reacher.name)?.pose?.reach?.rightHand);
+    const closeT = await read(target, { detail: "all" });
+    const closeW = await read(witness, { who: target.name, detail: "all" });
+    check("#183 close reach reports incoming contact on target's own body_state and omits incoming on third-party reads",
+      closeT.ok && closeT.incoming?.length === 1 && closeT.incoming[0].from === reacher.name && closeT.incoming[0].limb === "rightHand"
+      && closeT.incoming[0].point === "chest_front" && closeT.incoming[0].contact === true && closeT.incoming[0].state === "contact"
+      && closeW.ok && closeW.incoming === undefined && closeT.summary.includes("incoming reach"),
+      JSON.stringify({ closeT: closeT.incoming, closeW: closeW.incoming, summary: closeT.summary }));
+    // target walks away: ordinary reach does NOT immobilize, contact ends while intent stays out_of_range
+    await invoke(target, "move", { to: [3.2, 0, 0] });
+    await waitUntil("target walked out of arm reach", () => {
+      const tp = reacher.people.get(target.name)?.pose?.p, wp = witness.people.get(target.name)?.pose?.p;
+      return Array.isArray(tp) && tp[0] > 2.5 && Array.isArray(wp) && wp[0] > 2.5;
+    });
+    const farT = await read(target, { detail: "all" });
+    check("#183 after target walks away, contact ends while incoming truthfully reports out_of_range",
+      farT.ok && farT.incoming?.length === 1 && farT.incoming[0].contact === false && farT.incoming[0].state === "out_of_range",
+      JSON.stringify(farT.incoming));
+    // cyclic reach: reacher's rightHand aims at target's leftHand while target's leftHand aims back at reacher's rightHand
+    await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });
+    await invoke(target, "reach", { limb: "leftHand", who: reacher.name, point: "hand_r" });
+    await waitUntil("cyclic reach relayed", () => target.people.get(reacher.name)?.pose?.reach?.rightHand?.t?.point === "hand_l" && !!witness.people.get(target.name)?.pose?.reach?.leftHand);
+    const cycT = await read(target, { detail: "all" });
+    check("#183 cyclic incoming reach reports tracking with cyclic-reach reason rather than false contact",
+      cycT.incoming?.length === 1 && cycT.incoming[0].contact === false && cycT.incoming[0].state === "tracking" && cycT.incoming[0].why === "cyclic-reach",
+      JSON.stringify(cycT.incoming));
+    await invoke(target, "reach", { release: true });
+    // target clears incoming reach without closing touch gate
+    const clrRes = await invoke(target, "act", { verb: "consent", args: { clear: reacher.name, limb: "rightHand" } });
+    await waitUntil("cleared incoming reach absent everywhere", () => !reacher.reaches.has("rightHand") && !target.people.get(reacher.name)?.pose?.reach?.rightHand && !witness.people.get(reacher.name)?.pose?.reach?.rightHand);
+    const goneT = await read(target, { detail: "all" });
+    const goneW = await read(witness, { who: reacher.name, detail: "summary" });
+    check("#183 after target clears incoming reach, descriptor is absent for target, reacher, and witness",
+      !clrRes.isError && goneT.ok && goneT.incoming?.length === 0 && !goneW.reaches?.rightHand && !reacher.reaches.has("rightHand"),
+      JSON.stringify({ clr: clrRes.content?.[0]?.text, goneT: goneT.incoming, goneW: goneW.reaches, reacher: [...reacher.reaches.keys()] }));
+    reacher.close(); target.close(); witness.close();
+  }
+
   // Models a reader must handle on its own: `neck` named on the head's node (#272), no humanoid skeleton
   // and bytes that aren't a model (#273), each counted per download.
   const fixtureJson = () => JSON.parse(fixture().subarray(20).toString());

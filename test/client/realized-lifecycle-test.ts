@@ -37,6 +37,7 @@ const stub: any = await import('../stubs/lod-client-stub.mjs');
 const M: any = await import('../../client/lib/realize/models.js');
 const S: any = await import('../../client/lib/state.js');
 const H: any = await import('../../client/lib/arrivalhold.js');
+const { groundStep } = await import('../../client/lib/player/groundstep.js');
 const { scratchWorld } = await import('../harness/scratchworld.ts');
 const { emptyView } = await import('../../shared/protocol/view.js');
 const { qFromYaw } = await import('../../shared/rot.js');
@@ -177,6 +178,44 @@ stub.camera.position.set(0, 0, 0);
       check('AH10 before the world is hydrated, a restore holds: nothing is known to have arrived', !S.state.hydrated && H.heightHeld(body));
       now += 1100;
       check('AH10 ...up to its bound', !H.heightHeld(body) && /the world never hydrated/.test(warned.at(-1) ?? ''), JSON.stringify(warned.at(-1)));
+      // AH11 (#339 #6): virtual safety floor — jump rises & returns to heldY, higher collider steps up, and once the
+      // arriving collider finishes loading (before timeout) heldFloor turns null so a lower real floor drops immediately.
+      S.hydrate(emptyView());
+      bus.emit('lib-geom', { [lib('pad')]: BLDG });
+      ahDoor('create', { id: 'pad3', model: lib('pad'), components: { transform: { pos: [0, 0, 0] } } });
+      await settle();
+      const restored = { x: 0, y: 3.3, z: 0 };
+      H.holdHeightUntilSolid(120_000);
+      const hy = H.heldFloor(restored);
+      let st = { y: restored.y, vy: 5.6, grounded: false }, apex = restored.y;
+      for (let i = 0; i < 60; i++) {
+        const fl = Math.max(0, H.heldFloor({ x: 0, y: st.y, z: 0 }) ?? 0);
+        st = groundStep(st, fl, 1 / 60, 0, { floor: fl });
+        if (st.y > apex) apex = st.y;
+      }
+      const jumpedAndLanded = apex > 4.0 && Math.abs(st.y - 3.3) < 1e-6 && st.grounded;
+      const steppedUp = groundStep({ y: 3.3, vy: 0, grounded: true }, Math.max(3.6, H.heldFloor(restored) ?? 0), 1 / 60, 0.2, { floor: 3.6 }).y === 3.6;
+      // Finish loading pad3 AND fit its collider (drain) well before the 120 s timeout; real floor is lower (1.8 < 3.3).
+      stub.setHold(false);
+      await releaseAll();
+      const beforeCollider = H.heldFloor(restored);
+      drain();
+      const afterLoad = H.heldFloor(restored);
+      let fall = { y: 3.3, vy: 0, grounded: true };
+      for (let i = 0; i < 60; i++) fall = groundStep(fall, 1.8, 1 / 60, 0, { floor: 1.8 });
+      check('AH11 virtual floor lets jump/step-up run while held, then ends as soon as the collider fits so a lower floor drops immediately',
+        hy === 3.3 && jumpedAndLanded && steppedUp && beforeCollider === 3.3 && afterLoad === null && Math.abs(fall.y - 1.8) < 1e-6 && fall.grounded,
+        JSON.stringify({ hy, apex: +apex.toFixed(2), stY: +st.y.toFixed(2), steppedUp, beforeCollider, afterLoad, fallY: +fall.y.toFixed(2) }));
+      ahDoor('delete', { id: 'pad3' });
+      // AH12 (#339 #13): releaseHeightHold disarms a pending or active hold while a collider is still loading.
+      stub.setHold(true);
+      ahDoor('create', { id: 'pad4', model: lib('pad'), components: { transform: { pos: [0, 0, 0] } } });
+      await settle();
+      H.holdHeightUntilSolid(120_000);
+      H.releaseHeightHold();
+      check('AH12 releaseHeightHold disarms a pending hold even while a solid model is still loading',
+        M.modelArriving('pad4') && H.heldFloor(restored) === null && !H.heightHeld(restored), said('pad4'));
+      ahDoor('delete', { id: 'pad4' });
     } finally {
       (performance as any).now = realNow;
       console.warn = realWarn;
