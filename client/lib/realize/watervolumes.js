@@ -1,4 +1,5 @@
-import { THREE, TSL, scene, camera, sun } from '../core.js';
+import { THREE, TSL, scene, camera, sun, renderer } from '../core.js';
+import { warm, P_AMBIENT } from '../render/warmqueue.js';
 import { report } from '../base.js';
 import { state, onWorldChange } from '../state.js';
 import { MAX_WATER, MAX_AIR, mediumAt } from '../../../shared/water.js';
@@ -194,6 +195,26 @@ function placeUnderBackground(lvl) {
     hideSkyForWater(true);
   } else if (backgroundOn) { scene.backgroundNode = backgroundSaved; backgroundSaved = null; backgroundOn = false; hideSkyForWater(false); }
 }
+// the under-water background's pipeline, compiled once a level water exists so the first dive builds nothing (#306)
+let backgroundWarmed = false;
+const NOTHING = new THREE.Group();
+function warmUnderBackground() {
+  if (backgroundWarmed || typeof renderer?.compileAsync !== 'function') return;
+  backgroundWarmed = true;
+  const compile = async () => {
+    const saved = scene.backgroundNode; let compiled;
+    try { scene.backgroundNode = underBackground; compiled = renderer.compileAsync(NOTHING, camera, scene); }
+    finally { scene.backgroundNode = saved; }
+    await compiled?.catch(() => {});
+  };
+  warm('water background', async () => {
+    if (backgroundOn) return;
+    const key = underBackground.getCacheKey();
+    await compile();
+    // the node's cache key moves on its first build, and three's Background rebuilds on a key change: once more (#306)
+    if (!backgroundOn && underBackground.getCacheKey() !== key) await compile();
+  }, { p: P_AMBIENT });
+}
 const NO_WATER = [1e7, 1e7, 1e7];
 function cameraDryBox() {
   camera.getWorldPosition(_cam);
@@ -209,6 +230,7 @@ export function updateWaterView() {
   else { mins.array[0].set(...NO_WATER, 0); maxs.array[0].set(...NO_WATER, 0); }
   dryIdx.value = lvl ? cameraDryBox() : -1;
   if (lvl) lvlTop.value = lvl.max[1];
+  if (!backgroundWarmed && levelWaterInfo()) warmUnderBackground();
   placeUnderBackground(lvl);
   camera.getWorldPosition(_cam); showUnderside(_cam.y);
   waterCount.value = waters.length > 0 || lvl ? 1 + waters.length : 0;
