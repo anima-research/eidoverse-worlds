@@ -172,7 +172,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   w.simFromCache = simCover ? hit!.coversIndex : null;
   w.prefixOnDisk = () => lazy?.prefix.onDisk() ?? 0;
   const loadPrefix = () => lazy?.prefix.loadAll();
-  w.actors = () => X.actors; w.saySeqs = () => X.says;
+  w.actors = () => X.actors; w.saySeqs = () => X.says; w.speechActiveSince = () => X.speechActiveSince;
   w.viewsNow = () => captureViews(w, X, sim.view());
   if (opts.simCheckpoint?.every) w.simCheckpointEvery = opts.simCheckpoint.every;
 

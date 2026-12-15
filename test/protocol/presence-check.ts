@@ -305,9 +305,9 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   inA.at(60, 0); inB.at(61, 0); out.at(80, 0);
   const boothState = await tryUntil("InA receives debounced booth speech-state", () => inA.since(kaSt).find((m) => m.type === "speech-state" && m.zone?.id === boothId), { ms: 2000, step: 30 });
   const studyState = await tryUntil("Out receives debounced study speech-state", () => out.since(koSt).find((m) => m.type === "speech-state" && m.zone?.id === studyId), { ms: 2000, step: 30 });
-  ok(!!boothState && boothState.zone?.private === true && /owners can read it/i.test(boothState.zone?.notice ?? "")
+  ok(!!boothState && boothState.zone?.private === true && /read all chat here \(owners by default\)/i.test(boothState.zone?.notice ?? "")
     && !!studyState && studyState.zone?.private === false && /Voice is quieter outside.*text still reaches/i.test(studyState.zone?.notice ?? ""),
-    "SP2 speech-state gives private owner-readChat notice for inOut===0 and honest attenuated text-range notice for 0<inOut<1 (PE)",
+    "SP2 speech-state gives honest readChat-holder notice for inOut===0 (S5) and attenuated text-range notice for 0<inOut<1 (PE)",
     { boothR, boothState, studyState });
 
   out.at(63, 0); await Promise.all([inA.req("help"), inB.req("help"), out.req("help")]);
@@ -329,7 +329,8 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     "SP2b inOut=0 booth delivers live say+caption+typing inside, sends 0 bytes to Out (3 m) and spectator, hides from Out history, keeps owner readChat history",
     { inBGotSay, inBGotCap, inBGotTyp, outGotSecret, specGotSecret, outHas: outTexts.includes("booth-secret"), annHas: annTexts.includes("booth-secret") });
 
-  // SP2d (PB): builder wraps booth in a larger higher-priority audio-volume — booth stays private and notice stays private
+  // SP2d (PB): builder wraps booth in a larger higher-priority audio-volume (audio-volume stays a normal builder component per Rab) —
+  //            booth stays private and notice stays private
   await ann.req("set", { id: "@world", component: `roles:${out.actor}`, value: { role: "builder" } });
   const wrapR = await out.req("create", { components: { transform: tf0([60, 0, 0]), zone: { shape: "box", size: [20, 4, 20], priority: 10 }, "audio-volume": { label: "Confessional", inOut: 1, outIn: 1 } } });
   const wrapId = wrapR.refs?.[0]?.id;
@@ -338,31 +339,39 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await pause("confirm PB wrapper does not dissolve booth", 150);
   const outGotWrapped = out.since(koPb).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "still-isolated-under-wrapper"));
   const inALastSt = [...inA.msgs].reverse().find((m) => m.type === "speech-state");
-  ok(wrapR.ok && !outGotWrapped && inALastSt?.zone?.private === true && /owners can read it/i.test(inALastSt?.zone?.notice ?? ""),
+  ok(wrapR.ok && !outGotWrapped && inALastSt?.zone?.private === true && /read all chat here \(owners by default\)/i.test(inALastSt?.zone?.notice ?? ""),
     "SP2d PB higher-priority enclosing volume authored by builder cannot dissolve an inOut===0 booth or spoof its privacy state",
     { wrapR: wrapR.ok, outGotWrapped, inALastSt });
   await out.req("delete", { id: wrapId });
 
-  // SP2e (N-flicker): stepping 1 frame outside the booth during the 250 ms debounce while last-sent state is still private
-  //                   fails private — Out standing right beside InA does NOT hear the say before the notice flips
+  // SP2e (N-flicker + S4): stepping 1 frame outside the booth during the 250 ms debounce — even with an earmuffs update (S4) —
+  //                        keeps the fail-private hold so Out standing right beside InA does NOT hear the say
   const koFlick = out.msgs.length;
   inA.at(63, 0);
+  inA.send({ type: "earmuffs", radius: 10 });
   await inA.req("say", { text: "flicker-secret" });
   inA.at(60, 0);
-  await pause("confirm N-flicker fails private during 250 ms debounce", 120);
+  inA.send({ type: "earmuffs", radius: null });
+  await pause("confirm N-flicker + S4 fails private during 250 ms debounce", 120);
   const outGotFlicker = out.since(koFlick).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "flicker-secret"));
-  ok(!outGotFlicker, "SP2e N-flicker stepping 1 frame outside booth while last-sent state is private fails private", { outGotFlicker });
+  ok(!outGotFlicker, "SP2e N-flicker + S4 stepping 1 frame outside booth + earmuffs keeps fail-private hold", { outGotFlicker });
 
-  // SP2c (N-edit): disabled:true on booth immediately sends a loud privacyLost notice to InA and opens the door
+  // SP2c (N-edit + privacyLost 1 s grace hold): disabled:true sends immediate privacyLost notice, holds in-flight say during
+  //                                             the 1 s grace window, and delivers once grace expires
   const kaDis = inA.msgs.length;
   await ann.req("set", { id: boothId, component: "disabled", value: true });
   const lostSt = await tryUntil("InA receives immediate privacyLost notice when booth disabled", () => inA.since(kaDis).find((m) => m.type === "speech-state" && m.privacyLost === true), { ms: 2000, step: 20 });
+  const koGrace = out.msgs.length;
+  await inA.req("say", { text: "in-flight-during-grace" });
+  await pause("confirm in-flight say stays withheld during 1 s privacyLost grace hold", 150);
+  const outGotGrace = out.since(koGrace).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "in-flight-during-grace"));
+  await pause("let 1 s privacyLost grace hold expire", 950);
   const ko3 = out.msgs.length;
   await inA.req("say", { text: "door-open" });
-  const outGotOpen = await tryUntil("Out hears door-open once booth disabled", () => out.since(ko3).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "door-open")), { ms: 3000, step: 20 });
-  ok(!!lostSt && /no longer private/i.test(lostSt.notice ?? "") && !!outGotOpen,
-    "SP2c N-edit disabling the audio-volume sends an immediate privacyLost notice and opens the door",
-    { lostSt, outGotOpen });
+  const outGotOpen = await tryUntil("Out hears door-open after privacyLost grace expires", () => out.since(ko3).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "door-open")), { ms: 3000, step: 20 });
+  ok(!!lostSt && /no longer private/i.test(lostSt.notice ?? "") && !outGotGrace && !!outGotOpen,
+    "SP2c N-edit disabling audio-volume sends immediate privacyLost notice, holds 1 s grace, then opens the door",
+    { lostSt, outGotGrace, outGotOpen });
 
   // SP3 (PD): listening-bug script placed INSIDE a re-enabled inOut=0 booth (non-readChat builder sponsor) gets 0 triggers on booth speech,
   //           while public speech outside DOES trigger it (positive control proving the script is live)
@@ -413,31 +422,47 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const wLog = readLog(fs.readFileSync(path.join(wDir, "world.jsonl")));
   const getBlob = (h) => JSON.parse(fs.readFileSync(path.join(wDir, "blobs", `${String(h).replace(/[^a-z0-9]/g, "-")}.json`), "utf8"));
   const audit = auditScripts(wLog, getBlob, { run: runScript });
+  // S7: forging private:true with a trigger, non-readChat sponsor, or tampered src MUST be flagged by auditScripts
+  const privIdx = wLog.findIndex((e) => e?.kind === "request" && e?.verb === "script" && e?.body?.private === true);
+  const forgedTrig = wLog.map((e, i) => (i === privIdx ? { ...e, body: { ...e.body, trigger: { actor: "u-fake", seq: i - 1 } } } : e));
+  const forgedSpon = wLog.map((e, i) => (i === privIdx ? { ...e, body: { ...e.body, sponsor: out.actor } } : e));
+  const forgedSrc = wLog.map((e, i) => (i === privIdx ? { ...e, body: { ...e.body, src: "sha256:" + "0".repeat(64) } } : e));
+  const flagTrig = auditScripts(forgedTrig, getBlob, { run: runScript }).flags.some((f) => f.check === "private-trigger");
+  const flagSpon = auditScripts(forgedSpon, getBlob, { run: runScript }).flags.some((f) => f.check === "private-sponsor");
+  const flagSrc = auditScripts(forgedSrc, getBlob, { run: runScript }).flags.some((f) => f.check === "src");
   ok(!!annDbgSeen && !!chainedSeen && !outScriptsStr.includes("ring-secret") && /could not hear/i.test(outScriptsStr)
     && !outDbgStr.includes("ring-secret") && /could not hear/i.test(outDbgStr)
     && !!outScrAct && outScrAct.body?.private === true && outScrAct.body?.trigger === undefined
     && outScrAct.body?.event?.by === undefined && outScrAct.body?.event?.seq === undefined && !("seq" in (outScrAct.body ?? {}))
-    && audit.flags.length === 0 && audit.skipped.length >= 2,
-    "SP3b/c owner booth script chain redacts ring, anonymizes trigger/event/seq (PC+N-seq), and passes auditScripts with 0 flags (N-audit)",
-    { annDbgSeen, chainedSeen, outScrAct, auditFlags: audit.flags, auditSkipped: audit.skipped.length });
+    && audit.flags.length === 0 && audit.skipped.length >= 2 && flagTrig && flagSpon && flagSrc,
+    "SP3b/c owner booth script chain redacts ring, anonymizes trigger/event/seq (PC+N-seq), passes auditScripts, and S7 catches forged private acts",
+    { annDbgSeen, chainedSeen, outScrAct, auditFlags: audit.flags, auditSkipped: audit.skipped.length, flagTrig, flagSpon, flagSrc });
   await ann.req("delete", { id: inScrId });
   await ann.req("delete", { id: inScr2Id });
 
-  // SP4: stage widening (60 m) + earmuffs narrow-only clamp (5 m)
+  // SP4 (M1 + S2 + S5a + M67): stage widening (60 m) sends reach-widening notice; moving listener updates stationary speaker's
+  //                            inRange column (M67); earmuffs clears stale 1.10× hysteresis immediately (S2) & updates speaker column (S5a)
   await ann.req("create", { components: { transform: tf0([120, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "Stage", inOut: 1, outIn: 1, near: 15, radius: 60 } } });
   const singer = await sock("Singer"), crowd = await sock("Crowd");
-  singer.at(120, 0); crowd.at(165, 0);
-  await Promise.all([singer.req("help"), crowd.req("help")]);
+  const ksSt = singer.msgs.length;
+  singer.at(120, 0); crowd.at(190, 0);
+  const stageNotice = await tryUntil("Singer receives widening stage notice", () => singer.since(ksSt).find((m) => m.type === "speech-state" && /carry 60 m here/i.test(m.zone?.notice ?? "")), { ms: 2000, step: 30 });
+  const ksCol1 = singer.msgs.length;
+  crowd.at(125.25, 0);   // 5.25 m from Singer (inside 60 m, and inside 1.05× of a 5 m earmuffs band!)
+  const singerGotColIn = await tryUntil("M67 Singer inRange column adds Crowd on Crowd move", () => singer.since(ksCol1).find((m) => m.type === "speech-state" && (m.inRange ?? []).includes("Crowd")), { ms: 2000, step: 20 });
   const kc1 = crowd.msgs.length;
   await singer.req("say", { text: "from-stage" });
-  const heardStage = await tryUntil("Crowd hears from-stage at 45 m", () => crowd.since(kc1).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "from-stage")), { ms: 3000, step: 20 });
-  crowd.send({ type: "earmuffs", radius: 5 });
-  await crowd.req("help");
+  const heardStage = await tryUntil("Crowd hears from-stage (arms hysteresis)", () => crowd.since(kc1).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "from-stage")), { ms: 3000, step: 20 });
+  const ksCol2 = singer.msgs.length;
+  crowd.send({ type: "earmuffs", radius: 5 });   // Crowd is at 5.25 m = 1.05× of 5 m: S2 must clear stale hysteresis immediately!
+  const singerGotColOut = await tryUntil("S5a Singer inRange column drops Crowd when Crowd narrows earmuffs", () => singer.since(ksCol2).find((m) => m.type === "speech-state" && !(m.inRange ?? []).includes("Crowd")), { ms: 2000, step: 20 });
   const kc2 = crowd.msgs.length;
   await singer.req("say", { text: "earmuffed-out" });
-  await pause("confirm earmuffs silences out-of-radius speech", 150);
+  await pause("confirm S2 earmuffs silences 1.05× hysteresis-band listener immediately", 150);
   const heardEarmuffed = crowd.since(kc2).some((m) => m.type === "log");
-  ok(!!heardStage && !heardEarmuffed, "SP4 stage audio-volume widens reach to 45 m; earmuffs narrows listener radius to 5 m", { heardStage, heardEarmuffed });
+  ok(!!stageNotice && !!singerGotColIn && !!heardStage && !!singerGotColOut && !heardEarmuffed,
+    "SP4 stage widening notice (M1), M67 column update on move, S2 earmuffs clears 1.05× hysteresis & S5a updates speaker inRange",
+    { stageNotice: stageNotice?.zone?.notice, singerGotColIn: !!singerGotColIn, heardStage, singerGotColOut: !!singerGotColOut, heardEarmuffed });
 
   // SP5 (N-evict + N-gain + M51): activeSince high-water mark preserves legacy/anonymous history (M51 + N-gain)
   //                               while failing closed forever on evicted booth says even after booth deletion & restart (N-evict)
@@ -478,15 +503,21 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     entries.push({ kind: "change", op: "delete", body: { id: "booth1", comp: "audio-volume" } });
     st = { entities: { "@world": { c: {} } } };
     const afterEvictAndDelete = gate.sayAudible("u-b", 21);
+    // M62: new global say broadcast while inactive in a once-active world MUST still record audience so it stays readable
+    const postBoothSeq = entries.length;
+    const postBoothSay = { kind: "say", actor: "u-a", body: { text: "post-booth-global" } };
+    entries.push(postBoothSay);
+    gate.broadcastEntries(postBoothSeq, [postBoothSay], null);
+    const postBoothReadable = gate.sayAudible("u-b", postBoothSeq);
     // Simulate server restart: fresh SpeechGate scanning the same log entries
     const restarted = new SpeechGate(wMock);
     const afterRestartEvicted = restarted.sayAudible("u-b", 21);
     const afterRestartLegacy = restarted.sayAudible(null, 5);
     gate.dispose(); restarted.dispose();
     ok(legacyAnon === true && gainLegacyAfterAdd === true && beforeEvict === false
-      && afterEvictAndDelete === false && afterRestartEvicted === false && afterRestartLegacy === true,
-      "SP5 N-evict/N-gain/M51 activeSince keeps legacy & anonymous history readable after booth add while failing closed forever on evicted booth says after delete & restart",
-      { legacyAnon, gainLegacyAfterAdd, beforeEvict, afterEvictAndDelete, afterRestartEvicted, afterRestartLegacy });
+      && afterEvictAndDelete === false && postBoothReadable === true && afterRestartEvicted === false && afterRestartLegacy === true,
+      "SP5 N-evict/N-gain/M51/M62 activeSince keeps legacy & post-booth global says readable while failing closed on evicted booth says after delete & restart",
+      { legacyAnon, gainLegacyAfterAdd, beforeEvict, afterEvictAndDelete, postBoothReadable, afterRestartEvicted, afterRestartLegacy });
   }
 
   for (const s of [ann, spk, near, far, inA, inB, out, spec, singer, crowd]) s.close(); }

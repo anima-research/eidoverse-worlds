@@ -34,8 +34,10 @@ export function clampEarmuffs(radius) {
 }
 
 /** Server-authored disclosure shown on entering an audio-volume:
- *  - Any containing volume with inOut === 0 (even when wrapped in a higher-priority volume): private booth disclosure.
- *  - Attenuated room (0 < inOut < 1): honest notice that voice is quieter outside while text still carries to full range. */
+ *  - Any containing volume with inOut === 0 (even when wrapped in a higher-priority volume): private booth disclosure
+ *    naming everyone allowed to read all chat (not only owners).
+ *  - Attenuated room (0 < inOut < 1): honest notice that voice is quieter outside while text still carries to full range.
+ *  - Reach-changing volume (widening or narrowing speaking radius vs world open-air reach): explicit reach notice. */
 export function audioVolumeNotice(vol, cfg = null, containingVols = null) {
   const list = Array.isArray(containingVols) && containingVols.length ? containingVols : (vol ? [vol] : []);
   const priv = list.find((v) => v && v.inOut === 0) ?? null;
@@ -43,18 +45,27 @@ export function audioVolumeNotice(vol, cfg = null, containingVols = null) {
     const name = priv.label || priv.id;
     const outBlocked = list.some((v) => v && v.outIn === 0);
     if (outBlocked) {
-      return `Entered ${name}. People outside can't hear or read you here, and you can't hear them. This world's owners can read it.`;
+      return `Entered ${name}. People outside can't hear or read you here, and you can't hear them. People allowed to read all chat here (owners by default) can read it.`;
     }
-    return `Entered ${name}. People outside can't hear or read you here. This world's owners can read it.`;
+    return `Entered ${name}. People outside can't hear or read you here. People allowed to read all chat here (owners by default) can read it.`;
   }
-  if (vol && fin(vol.inOut) && vol.inOut > 0 && vol.inOut < 1) {
-    const name = vol.label || vol.id;
-    const range = fin(vol.audioRadius) && vol.audioRadius > 0
-      ? vol.audioRadius
-      : (cfg?.proximity === true && fin(cfg.radius) ? cfg.radius : null);
+  if (!vol) return null;
+  const name = vol.label || vol.id;
+  const volR = fin(vol.audioRadius) && vol.audioRadius > 0 ? vol.audioRadius : null;
+  const worldProx = cfg?.proximity === true;
+  const worldR = worldProx && fin(cfg?.radius) ? cfg.radius : null;
+  if (fin(vol.inOut) && vol.inOut > 0 && vol.inOut < 1) {
+    const range = volR ?? worldR;
     return range != null
       ? `Entered ${name}. Voice is quieter outside, but your text still reaches everyone within ${range} m.`
       : `Entered ${name}. Voice is quieter outside, but your text still reaches the whole world.`;
+  }
+  if (volR != null) {
+    if (worldR != null && volR > worldR) return `Entered ${name}. Your voice and text carry ${volR} m here.`;
+    if (worldR == null || volR < worldR) return `Entered ${name}. You are only heard within ${volR} m here.`;
+  }
+  if (list.some((v) => v && v.outIn === 0)) {
+    return `Entered ${name}. People outside can't be heard from here, but people outside can still hear you.`;
   }
   return null;
 }

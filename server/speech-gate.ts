@@ -15,6 +15,7 @@ import { worldPose } from "../shared/protocol/simlayer.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 
 const ZONE_DEBOUNCE_MS = 250;
+const PRIVACY_LOST_GRACE_MS = 1000;
 const MAX_AUDIENCE_MEMORY = 2048;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -37,6 +38,8 @@ export class SpeechGate {
   private zoneHold = new WeakMap<Client, { id: string | null; pendingId: string | null; pendingAt: number }>();
   /** speaker client → `inOut === 0` volume ids from the last `speech-state` actually sent (N-flicker fail-private) */
   private lastSentPrivate = new WeakMap<Client, string[]>();
+  /** speaker client → short grace hold after `privacyLost` so in-flight says sent before the notice landed stay withheld */
+  private privacyGrace = new WeakMap<Client, { ids: string[]; until: number }>();
   /** speaker client → cached set of embodied listener ids currently in range (O(N) row+column pose updates) */
   private inRangeSets = new WeakMap<Client, Set<string>>();
   /** listener client → actorIds whose first log entry was withheld from this client so their display name is sent on next deliverable entry */
@@ -70,7 +73,12 @@ export class SpeechGate {
   }
 
   private refresh() {
-    if (!this.scannedHistory && Array.isArray(this.w.log?.live?.entries)) {
+    const live = this.w.log?.live;
+    if (typeof live?.speechActiveSince === "function") {
+      const idxSince = live.speechActiveSince();
+      if (idxSince !== null && (this.activeSince === null || idxSince < this.activeSince)) this.activeSince = idxSince;
+      this.scannedHistory = true;
+    } else if (!this.scannedHistory && Array.isArray(live?.entries)) {
       this.scannedHistory = true;
       this.scanActiveSince();
     }
@@ -78,14 +86,14 @@ export class SpeechGate {
     if (seq === this.cacheSeq) return;
     const initial = this.cacheSeq === -1;
     this.cacheSeq = seq;
-    const st = this.w.log?.live?.state?.();
+    const st = live?.state?.();
     if (!st) { this.cfg = { ...SPEECH_DEFAULTS }; this.volumes = []; this.spawnPos = [0, 0, 0]; return; }
     this.cfg = speechConfigOf(st);
     this.volumes = audioVolumesOf(st);
     const sp = st.entities?.["@world"]?.c?.spawn?.pos;
     this.spawnPos = pos3(sp) ?? [0, 0, 0];
     if ((this.cfg.proximity || this.volumes.length > 0) && this.activeSince === null) {
-      // If already active on initial boot without finding the turning-on op (e.g. lazy state-cache prefix), fail closed from 0.
+      // If already active on initial boot without finding the turning-on op (e.g. mock without index), fail closed from 0.
       this.activeSince = initial ? 0 : Math.max(0, seq);
     }
   }
@@ -146,6 +154,19 @@ export class SpeechGate {
     if (val) row.set(k, true); else row.delete(k);
   }
 
+  /** Active fail-private volume IDs for `c` (either last-sent private state or unexpired `privacyLost` grace hold). */
+  private heldPrivateIds(c: Client | null, now = Date.now()): string[] | null {
+    if (!c) return null;
+    const sent = this.lastSentPrivate.get(c);
+    if (sent?.length) return sent;
+    const g = this.privacyGrace.get(c);
+    if (g) {
+      if (now < g.until) return g.ids;
+      this.privacyGrace.delete(c);
+    }
+    return null;
+  }
+
   /** Evaluate whether `listener` hears a speaker at `speakerPos` (same-actor always hears self). */
   evalSpeech(
     speakerActor: string | null,
@@ -177,11 +198,10 @@ export class SpeechGate {
       earmuffs: (isAux ? primary?.earmuffsRadius : listener.earmuffsRadius) ?? null,
       bodilessListener: bodiless,
     });
-    // N-flicker (#67): fail private while the speaker's last-sent speech-state still reports private (250 ms debounce
-    // or booth moved/disabled/deleted before the "no longer private" notice landed).
+    // N-flicker + privacyLost grace (#67): fail private while the speaker's last-sent speech-state still reports private
+    // OR during the 1 s grace window after `privacyLost` so in-flight says sent before the notice landed stay withheld.
     if (v.audible && speakerActor) {
-      const spkClient = this.speakerClientOf(speakerActor);
-      const heldPriv = spkClient ? this.lastSentPrivate.get(spkClient) : undefined;
+      const heldPriv = this.heldPrivateIds(this.speakerClientOf(speakerActor));
       if (heldPriv?.length) {
         for (const vid of heldPriv) {
           const vol = this.volumes.find((x) => x.id === vid);
@@ -421,13 +441,12 @@ export class SpeechGate {
   }
 
   /** Whether `speakerActor` is currently inside ANY `inOut === 0` privacy booth, OR their last-sent speech-state is
-   *  still private (PB-safe + N-flicker fail-private). */
+   *  still private / in its post-privacyLost grace hold (PB-safe + N-flicker fail-private). */
   sayIsPrivate(speakerActor: string): boolean {
     this.refresh();
     const sp = this.speakerPosOf(speakerActor);
     if (sp && audioVolumesAt(this.volumes, sp).some((v) => v.inOut === 0)) return true;
-    const spkClient = this.speakerClientOf(speakerActor);
-    return (spkClient ? (this.lastSentPrivate.get(spkClient)?.length ?? 0) : 0) > 0;
+    return (this.heldPrivateIds(this.speakerClientOf(speakerActor))?.length ?? 0) > 0;
   }
 
   /** Script `on: ["say"]` gate (PD + PB): inside ANY `inOut === 0` booth, NO script hears booth speech
@@ -437,10 +456,37 @@ export class SpeechGate {
     return !!(sponsorActor && this.w.log?.may(sponsorActor, "readChat"));
   }
 
-  /** Set listener earmuffs radius (m) or null to disable; never widens past world/volume rules. */
+  /** Set listener earmuffs radius (m) or null to disable; never widens past world/volume rules.
+   *  S2: clears this listener's hysteresis rows immediately; S4: never bypasses zoneHold; S5a: updates speakers' inRange columns. */
   setEarmuffs(c: Client, radius: unknown) {
     c.earmuffsRadius = clampEarmuffs(radius);
-    this.syncStates(Date.now(), c);
+    this.inRange.delete(c);
+    const now = Date.now();
+    this.refresh();
+    const embodied = [...this.w.clients].filter((o) => !o.spectator && (o.surface ?? "world") === "world");
+    let hasPendingZone = this.syncClient(c, embodied, now, false);
+    if (!c.spectator && (c.surface ?? "world") === "world") {
+      for (const o of embodied) {
+        if (o === c) continue;
+        const cached = this.inRangeSets.get(o);
+        if (!cached) {
+          if (this.syncClient(o, embodied, now, false)) hasPendingZone = true;
+          continue;
+        }
+        const audible = this.evalSpeech(o.actorId ?? null, o.actorId ?? o.id, this.posOf(o), c, "text", false).audible;
+        if (audible !== cached.has(c.id)) {
+          if (audible) cached.add(c.id); else cached.delete(c.id);
+          if (this.syncClient(o, embodied, now, false, cached)) hasPendingZone = true;
+        }
+      }
+    }
+    if (hasPendingZone) this.scheduleDebounce();
+  }
+
+  /** World speech/volume config changed (S2): clear all stale hysteresis rows immediately and resync states. */
+  onWorldSpeechChanged() {
+    this.inRange = new WeakMap();
+    this.syncStates(Date.now());
   }
 
   private scheduleDebounce() {
@@ -465,9 +511,9 @@ export class SpeechGate {
     let hasPendingZone = false;
     let hold = this.zoneHold.get(c);
     // If the held booth was deleted or disabled out from under the occupant (N-edit), flip immediately so the loud
-    // "no longer private" notice lands right away instead of waiting 250 ms.
+    // "no longer private" notice lands right away instead of waiting 250 ms. Never snap on unrelated updates (S4).
     const heldGone = hold?.id != null && !this.volumes.some((v) => v.id === hold!.id);
-    if (!hold || force || heldGone) {
+    if (!hold || heldGone) {
       hold = { id: rawId, pendingId: rawId, pendingAt: now };
       this.zoneHold.set(c, hold);
     } else if (rawId !== hold.id) {
@@ -487,7 +533,8 @@ export class SpeechGate {
     const activeVols = activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : [];
     const nowPrivateVols = activeVols.filter((v) => v.inOut === 0);
     const nowPrivate = nowPrivateVols.length > 0;
-    const wasPrivate = (this.lastSentPrivate.get(c)?.length ?? 0) > 0;
+    const prevPrivIds = this.lastSentPrivate.get(c) ?? [];
+    const wasPrivate = prevPrivIds.length > 0;
     const privacyLost = wasPrivate && !nowPrivate;
     const zoneNotice = audioVolumeNotice(activeZone, this.cfg, activeVols);
     const lostNotice = privacyLost ? "This room is no longer private — people outside can hear you now." : null;
@@ -538,8 +585,14 @@ export class SpeechGate {
       c.speechStateKey = key;
       try { c.ws.send(key); } catch {}
       // Update fail-private hold ONLY once the state transition has actually been sent (N-flicker).
-      if (nowPrivate) this.lastSentPrivate.set(c, nowPrivateVols.map((v) => v.id));
-      else this.lastSentPrivate.delete(c);
+      // On private → public, keep a short grace hold so in-flight says sent before the notice landed stay withheld.
+      if (nowPrivate) {
+        this.lastSentPrivate.set(c, nowPrivateVols.map((v) => v.id));
+        this.privacyGrace.delete(c);
+      } else {
+        if (privacyLost && prevPrivIds.length) this.privacyGrace.set(c, { ids: prevPrivIds, until: now + PRIVACY_LOST_GRACE_MS });
+        this.lastSentPrivate.delete(c);
+      }
     }
     return hasPendingZone;
   }

@@ -177,7 +177,7 @@ export class World {
       broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) =>
         this.speechGate.broadcastEntries(from, entries, names),
       rightsChanged: () => onRightsChanged(this),
-      speechChanged: () => this.speechGate.syncStates(Date.now()),
+      speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
       present: () => [...this.clients].filter((c) => !c.spectator && c.actorId && (c.surface ?? "world") === "world").map((c) => ({ id: c.actorId!, at: Array.isArray(c.lastPose?.p) ? c.lastPose!.p! : null, ...(Number.isFinite(c.lastPose?.yaw) ? { yaw: c.lastPose!.yaw as number } : {}) })),
       toActor: (actor: string, msg: unknown) => { const d = JSON.stringify(msg); let n = 0;
