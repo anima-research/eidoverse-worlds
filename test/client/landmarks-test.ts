@@ -153,6 +153,42 @@ function avatar() {
   const orbWorld = landmarkWorld(orbMarks.get('halo'));
   assert.ok(Math.abs(orbWorld.pos.x - 2) < 1e-6 && Math.abs(orbWorld.pos.y - 1.5) < 1e-6 && Math.abs(orbWorld.pos.z + 1) < 1e-6,
     'boneless root-anchored contact follows body root');
+
+  // VRM0 browser (rotateVRM0 π-turn) <-> server bodyProfileFromGltf frame parity across node, normalized bone, and root anchors
+  const { bodyProfileFromGltf } = await import('../../shared/contact.js');
+  const v0Gltf = {
+    asset: { version: '2.0', extras: { eidoverse: { contacts: {
+      tail_tip: { node: 'TailTip', offset: [0, 0, 0.1], tier: 'intimate' },
+      hip_tag: { bone: 'hips', offset: [0.1, -0.2, -0.3], tier: 'social' },
+      halo: { offset: [0, 2.0, -0.1], tier: 'social' },
+    } } } },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: 'Hips', translation: [0.2, 0.95, 0.1], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], children: [1] },
+      { name: 'TailTip', translation: [0, -0.45, 0.8] },
+    ],
+    extensions: { VRM: { humanoid: { humanBones: [{ bone: 'hips', node: 0 }] } } },
+  };
+  const v0Root = new THREE.Group(), v0Scene = new THREE.Group();
+  v0Scene.rotation.y = Math.PI; // VRMUtils.rotateVRM0
+  const v0RawHips = new THREE.Object3D(); v0RawHips.name = 'Hips';
+  v0RawHips.position.set(0.2, 0.95, 0.1); v0RawHips.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2);
+  const v0TailTip = new THREE.Object3D(); v0TailTip.name = 'TailTip'; v0TailTip.position.set(0, -0.45, 0.8);
+  v0RawHips.add(v0TailTip); v0Scene.add(v0RawHips);
+  // Normalized humanoid bone in three-vrm sits at the bone's rotated world pos with identity rest rotation
+  const v0NormHips = new THREE.Object3D(); v0NormHips.position.set(-0.2, 0.95, -0.1);
+  v0Root.add(v0Scene); v0Root.add(v0NormHips); v0Root.updateMatrixWorld(true);
+  const v0Prof = bodyProfileFromGltf(v0Gltf);
+  const v0Marks = deriveLandmarks({
+    root: v0Root,
+    vrm: { scene: v0Scene, humanoid: { humanBones: { hips: {} }, getNormalizedBoneNode: (b: string) => (b === 'hips' ? v0NormHips : null) }, userData: { contactSpecs: v0Prof.contacts } },
+  });
+  for (const name of ['tail_tip', 'hip_tag', 'halo']) {
+    const browserPos = landmarkWorld(v0Marks.get(name)).pos;
+    const srvRec = v0Prof.bounds!.receivers.find((r: any) => r.name === name)!;
+    const d = Math.hypot(browserPos.x - srvRec.pts[0][0], browserPos.y - srvRec.pts[0][1], browserPos.z - srvRec.pts[0][2]);
+    assert.ok(d < 1e-6, `VRM0 browser/server frame parity for ${name}: gap=${d}`);
+  }
 }
 let tested = 0, worst = 0;
 const good = suiteRigs(), reached = new Set<string>();   // rig/side pairs with an unbounded palm-down reach

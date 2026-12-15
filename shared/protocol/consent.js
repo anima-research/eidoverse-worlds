@@ -39,6 +39,27 @@ export const refusalWords = (to, cls) => `${to} isn't taking ${cls} right now`;
 export function refusalFix(cls, chord = "") { const g = GATE_OF[classOf(cls)] === "move" ? "move" : "touch";
   const how = chord ? `Settings ▸ Body, or search '${g}' (${chord})` : `\`consent {${g}: true}\``;
   return g === "move" ? `Being moved is each person's own choice here. Change yours ${chord ? "in" : "with"} ${how}.` : `Touch is opt-in here. Opt in with ${how}.`; }
+function distSqToPolyline(dx, dy, dz, pts) {
+  if (!Array.isArray(pts) || !pts.length) return Infinity;
+  if (pts.length === 1) {
+    const a = pts[0];
+    const ex = dx - a[0], ey = dy - a[1], ez = dz - a[2];
+    return ex * ex + ey * ey + ez * ez;
+  }
+  let best = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const lenSq = abx * abx + aby * aby + abz * abz;
+    const t = lenSq > 1e-12 ? Math.max(0, Math.min(1, ((dx - a[0]) * abx + (dy - a[1]) * aby + (dz - a[2]) * abz) / lenSq)) : 0;
+    const ex = dx - (a[0] + abx * t), ey = dy - (a[1] + aby * t), ez = dz - (a[2] + abz * t);
+    const d2 = ex * ex + ey * ey + ez * ez;
+    if (d2 < best) best = d2;
+  }
+  return best;
+}
+/** Classify a coordinate hit against a body's clamped contact receivers (nearest receiver within its radius)
+ *  and (for humanoid/default bodies) the core standing cylinder. */
 export function pointClass(bodyAt, p, extent = null) {
   let dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
   if (extent) {
@@ -57,21 +78,22 @@ export function pointClass(bodyAt, p, extent = null) {
       dx /= extent.scale; dy /= extent.scale; dz /= extent.scale;
     }
   }
-  const h = Math.hypot(dx, dz);
-  if (h <= 0.25 + 0.05 && dy >= -0.05 && dy <= 1.85) {
-    return h <= 0.2 && dy >= 0.8 && dy <= 1.5 ? "intimate" : "touch";
-  }
-  if (extent && Array.isArray(extent.min) && Array.isArray(extent.max)) {
-    const pad = 0.05;
-    if (dx >= extent.min[0] - pad && dx <= extent.max[0] + pad
-      && dy >= extent.min[1] - pad && dy <= extent.max[1] + pad
-      && dz >= extent.min[2] - pad && dz <= extent.max[2] + pad) {
-      if (Array.isArray(extent.intimate)) {
-        for (const ip of extent.intimate) {
-          if (Math.hypot(dx - ip[0], dy - ip[1], dz - ip[2]) <= 0.2) return "intimate";
-        }
+  if (extent && Array.isArray(extent.receivers) && extent.receivers.length) {
+    let bestD2 = Infinity, bestCls = null;
+    for (const r of extent.receivers) {
+      const rad = typeof r.radius === "number" && r.radius > 0 ? r.radius : 0.2;
+      const d2 = distSqToPolyline(dx, dy, dz, r.pts);
+      if (d2 <= rad * rad && d2 < bestD2) {
+        bestD2 = d2;
+        bestCls = r.cls === "intimate" ? "intimate" : "touch";
       }
-      return "touch";
+    }
+    if (bestCls) return bestCls;
+  }
+  if (extent?.humanoid !== false) {
+    const h = Math.hypot(dx, dz);
+    if (h <= 0.25 + 0.05 && dy >= -0.05 && dy <= 1.85) {
+      return h <= 0.2 && dy >= 0.8 && dy <= 1.5 ? "intimate" : "touch";
     }
   }
   return null;

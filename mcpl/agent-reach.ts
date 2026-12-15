@@ -1,5 +1,6 @@
 import type { WorldAgent } from "./agent.ts";
 import { REACH_NOTE_MS, namedPointClass, pointClass } from "../shared/protocol/consent.js";
+import { canonicalPoint } from "../shared/contact.js";
 import { type ActResult, type Pose, done, refused, posePosition } from "./agent-result.ts";
 import { ReachBody } from "./physics.ts";
 import { names } from "../shared/places.js";
@@ -102,13 +103,17 @@ export class AgentReach {
     if (t?.space === name && Array.isArray(t.p)) return pointClass([0, 0, 0], t.p.map((v: number) => v / scale), targetBounds ?? null);
     return null;
   }
-  private async reachRefusalFor(limb: string, holders: { name: string; actor: string; cls: string }[], since: number, point?: string) {
-    // Fresh refusals (ts >= since) match on (target actor, limb) with no client-side class check; cached cooldown
-    // replays (ts < since) also require matching target point or class so a prior refusal on another point/class
-    // doesn't shadow an allowed reach.
+  private async reachRefusalFor(limb: string, holders: { name: string; actor: string; cls: string }[], since: number, point?: string, targetContacts?: Record<string, any> | null) {
+    // Fresh refusals (ts >= since) match on (target actor, limb) with no client-side class check.
+    // Cached cooldown replays (ts < since) compare canonical point names on named reaches (never falling back to
+    // class, so a prior refusal on chest_front can't shadow an allowed reach to hip_l), and match by class only on
+    // coordinate reaches where no point name exists.
     const holderOf = (x: { to: string }) => holders.find((h) => h.actor === x.to);
+    const canon = point ? (canonicalPoint(point, targetContacts ?? undefined) ?? point) : undefined;
     const cachedHolderOf = (x: { to: string; cls: string; point?: string }) =>
-      holders.find((h) => h.actor === x.to && ((point && x.point === point) || h.cls === x.cls));
+      holders.find((h) => h.actor === x.to && (canon
+        ? (x.point !== undefined && (canonicalPoint(x.point, targetContacts ?? undefined) ?? x.point) === canon)
+        : (x.point === undefined && h.cls === x.cls)));
     for (let i = 0; i < 16 && this.a.joined && !this.a.closed; i++) {
       const r = this.a.reachRefusals.find((x) => x.ts >= since && (x.limb ?? limb) === limb && holderOf(x));
       if (r) return { r, by: holderOf(r)!.name, fresh: true };
@@ -226,7 +231,10 @@ export class AgentReach {
     const what = describeTarget(t, this.a.name);
     const holders = this.reachHolders(t).flatMap((h) => { const actor = this.a.actorIds.get(h.name); return actor ? [{ ...h, actor }] : []; });
     if (holders.length && this.a.joined) {
-      const refused = await this.reachRefusalFor(limb, holders, since, t.point);
+      const targetSpecs = t.who !== undefined && t.who !== this.a.name
+        ? this.reachBodySync(this.a.people.get(t.who)?.avatar || DEFAULT_BODY)?.contactSpecs ?? null
+        : null;
+      const refused = await this.reachRefusalFor(limb, holders, since, t.point, targetSpecs);
       if (refused) {
         if (this.a.reaches.get(limb) === entry) this.a.reaches.delete(limb);
         const { r } = refused, ago = Math.round((Date.now() - r.ts) / 1000);

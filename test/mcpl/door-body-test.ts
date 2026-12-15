@@ -166,6 +166,34 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
 }
 
 {
+  // #14 S4: fresh refusal matches (target, limb) regardless of client-side class drift; body-revoked for touch
+  // drops intimate reaches too; named cooldown compares canonical point names without shadowing another point
+  const ag = reacher([2, 0, 0]);
+  setTimeout(() => ag.reachRefusals.push({ to: "a-ann", cls: "intimate", why: "their table says no", limb: "rightHand", point: "custom_wing", ts: Date.now() }), 40);
+  const rFresh = await ag.reach("rightHand", { who: "Ann", point: "custom_wing" });
+  check("#14 S4 fresh refusal with server class intimate is caught even when local body isn't loaded (S4b)",
+    fresh(rFresh, "Ann") && !ag.reaches.has("rightHand"), rFresh.text);
+
+  const agRev = reacher([2, 0, 0]);
+  agRev.reaches.set("rightHand", { t: { who: "Cal", point: "chest_front" } });
+  agRev.bodyInbox([{ type: "body-revoked", by: "a-cal", class: "touch" }]);
+  check("#14 S4 body-revoked for touch withdraws intimate reach too (shared touch gate, S4d)",
+    !agRev.reaches.has("rightHand"), JSON.stringify([...agRev.reaches.keys()]));
+
+  const agCool = reacher([2, 0, 0]);
+  agCool.reachRefusals.push({ to: "a-ann", cls: "intimate", why: "prior chest refusal", limb: "rightHand", point: "chest_front", ts: Date.now() - 1000 });
+  const rHip = await agCool.reach("rightHand", { who: "Ann", point: "hip_l" });
+  check("#14 S4 prior chest_front refusal does not shadow an allowed reach to hip_l (different point, same class)",
+    rHip.ok !== false && agCool.reaches.has("rightHand"), rHip.text);
+
+  const agAlias = reacher([2, 0, 0]);
+  agAlias.reachRefusals.push({ to: "a-ann", cls: "touch", why: "prior shoulder refusal", limb: "rightHand", point: "shoulder_l", ts: Date.now() - 1000 });
+  const rAlias = await agAlias.reach("rightHand", { who: "Ann", point: "left shoulder" });
+  check("#14 S4 cached refusal matches canonical point across wire alias (left shoulder == shoulder_l)",
+    rAlias.ok === false && /Ann's consent refused it/.test(rAlias.text) && !agAlias.reaches.has("rightHand"), rAlias.text);
+}
+
+{
   // G2-053: the inbox keeps its newest lines, not every line of the visit, and look's unread cursor moves with a trim
   const ag: any = new WorldAgent({ name: "listener", world: "w", url: noWorldUrl() });
   const { INBOX_MAX } = await import("../../mcpl/agent-senses.ts");

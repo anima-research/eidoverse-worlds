@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { poseChannels } from "../shared/humanoid.js";
 import { clampBodyScale } from "../shared/presencewire.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
-import { CONTACT_POINTS, contactSeed, bodyProfileFromGltf, type BodyBounds, type ContactPoint } from "../shared/contact.js";
+import { CONTACT_POINTS, contactSeed, bodyProfileFromGltf, resolveContactAnchor, type BodyBounds, type ContactPoint } from "../shared/contact.js";
 import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leafforce.js";
 import { bodyFrame, fromBody } from "../shared/joints.js";
 import { colliderFor } from "../shared/bodyscale.js";
@@ -619,19 +619,22 @@ export class ReachBody {
       rawProxies.set(idx, proxy);
       return proxy;
     };
-    const resolveAnchor = (spec: ContactPoint) => {
-      if (spec.bone) return this.av.nodes[spec.bone] ?? null;
-      if (spec.nodeIndex !== undefined) return proxyForIndex(spec.nodeIndex);
-      if (spec.node && gltf && Array.isArray(gltf.nodes)) {
-        const idx = gltf.nodes.findIndex((n: any) => n?.name === spec.node);
-        return idx >= 0 ? proxyForIndex(idx) : null;
-      }
-      return this.av.pivot;
+    const anchorCtx = {
+      boneNode: (b: string) => this.av.nodes[b] ?? null,
+      rawNode: (n?: string, idx?: number) => {
+        if (idx !== undefined) return proxyForIndex(idx);
+        if (n && gltf && Array.isArray(gltf.nodes)) {
+          const found = gltf.nodes.findIndex((node: any) => node?.name === n);
+          return found >= 0 ? proxyForIndex(found) : null;
+        }
+        return null;
+      },
+      rootNode: () => this.av.root,
     };
 
     for (const [point, spec] of Object.entries(this.contactSpecs)) {
       if (Array.isArray(spec.offset) && spec.offset.length === 3) {
-        const node = resolveAnchor(spec);
+        const node = resolveContactAnchor(spec, anchorCtx);
         if (!node) continue;
         const nrm = Array.isArray(spec.normal) && spec.normal.length === 3 ? spec.normal : [0, 1, 0];
         const nv = new m.THREE.Vector3(nrm[0], nrm[1], nrm[2]);

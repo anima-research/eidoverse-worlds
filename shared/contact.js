@@ -5,6 +5,12 @@ import { humanBones } from './rig.js';
 
 export const MAX_CONTACT_POINTS = 64;
 export const MAX_CONTACT_TAGS = 16;
+export const MAX_CONTACT_EXTENT_M = 2.5;
+export const MIN_CONTACT_Y_M = -0.5;
+export const MAX_CONTACT_Y_M = 3.5;
+export const DEFAULT_RECEIVER_RADIUS = 0.20;
+export const MIN_RECEIVER_RADIUS = 0.05;
+export const MAX_RECEIVER_RADIUS = 1.0;
 export const TIERS = ['social', 'familiar', 'intimate'];
 export const CONTACT_NAME_RE = /^[a-z][a-z0-9_]{0,47}$/;
 export const CONTACT_TAG_RE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -103,6 +109,9 @@ export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex
   if (fin3(raw.offset) && Math.hypot(raw.offset[0], raw.offset[1], raw.offset[2]) <= 20) {
     spec.offset = [raw.offset[0], raw.offset[1], raw.offset[2]];
     spec.normal = normVec3(raw.normal) ?? [0, 1, 0];
+    if (typeof raw.radius === 'number' && Number.isFinite(raw.radius) && raw.radius > 0) {
+      spec.radius = Math.min(MAX_RECEIVER_RADIUS, Math.max(MIN_RECEIVER_RADIUS, raw.radius));
+    }
     spec.how = 'declared';
   } else if (bone && normVec3(raw.from)) {
     spec.from = [raw.from[0], raw.from[1], raw.from[2]];
@@ -118,14 +127,33 @@ export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex
     // Node-anchored or root-anchored contact with no explicit offset sits directly at the anchor origin.
     spec.offset = [0, 0, 0];
     spec.normal = normVec3(raw.normal) ?? normVec3(raw.from) ?? [0, 1, 0];
+    if (typeof raw.radius === 'number' && Number.isFinite(raw.radius) && raw.radius > 0) {
+      spec.radius = Math.min(MAX_RECEIVER_RADIUS, Math.max(MIN_RECEIVER_RADIUS, raw.radius));
+    }
     spec.how = 'declared';
   }
   return spec;
 }
 
-/** @typedef {{min: number[], max: number[], intimate?: number[][]}} BodyBounds */
+/** @typedef {{name: string, pts: number[][], radius: number, cls: 'touch'|'intimate'}} ContactReceiver */
+/** @typedef {{humanoid: boolean, receivers: ContactReceiver[]}} BodyBounds */
 
-/** Walk a glTF scene graph once (cycle-safe) for mesh bounds and node rest-pose world transforms. */
+const clampNum = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const inBodyClamp = (p) => fin3(p)
+  && Math.abs(p[0]) <= MAX_CONTACT_EXTENT_M
+  && Math.abs(p[2]) <= MAX_CONTACT_EXTENT_M
+  && p[1] >= MIN_CONTACT_Y_M
+  && p[1] <= MAX_CONTACT_Y_M;
+
+/** Shared anchor resolver used by browser `landmarks.js` and MCPL `ReachBody` so bone, raw-node, and root frames agree. */
+export function resolveContactAnchor(spec, { boneNode, rawNode, rootNode }) {
+  if (!spec || typeof spec !== 'object') return null;
+  if (spec.bone) return boneNode ? boneNode(spec.bone) : null;
+  if (spec.nodeIndex !== undefined || spec.node) return rawNode ? rawNode(spec.node, spec.nodeIndex) : null;
+  return rootNode ? rootNode() : null;
+}
+
+/** Walk a glTF scene graph once (cycle-safe) for mesh bounds, parent links, and node rest-pose world transforms. */
 function walkGltfScene(gltf) {
   const accessors = Array.isArray(gltf?.accessors) ? gltf.accessors : [];
   const meshes = Array.isArray(gltf?.meshes) ? gltf.meshes : [];
@@ -133,6 +161,7 @@ function walkGltfScene(gltf) {
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   const nodeWorlds = new Array(nodes.length).fill(null);
+  const parentOf = new Map();
   const byName = new Map();
   const grow = (x, y, z) => {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
@@ -193,7 +222,10 @@ function walkGltfScene(gltf) {
     nodeWorlds[idx] = m;
     if (typeof nodes[idx].name === 'string' && nodes[idx].name && !byName.has(nodes[idx].name)) byName.set(nodes[idx].name, idx);
     if (Number.isInteger(nodes[idx].mesh)) addMesh(nodes[idx].mesh, m);
-    for (const ch of Array.isArray(nodes[idx].children) ? nodes[idx].children : []) visit(ch, m, depth + 1);
+    for (const ch of Array.isArray(nodes[idx].children) ? nodes[idx].children : []) {
+      if (!parentOf.has(ch)) parentOf.set(ch, idx);
+      visit(ch, m, depth + 1);
+    }
   };
   const sceneIdx = Number.isInteger(gltf?.scene) ? gltf.scene : 0;
   const roots = Array.isArray(gltf?.scenes?.[sceneIdx]?.nodes) ? gltf.scenes[sceneIdx].nodes : null;
@@ -206,10 +238,16 @@ function walkGltfScene(gltf) {
   } else {
     for (let i = 0; i < meshes.length; i++) addMesh(i, ID);
   }
-  return { meshBounds: Number.isFinite(min[0]) ? { min, max } : null, nodeWorlds, byName, applyMat };
+  const meshBounds = Number.isFinite(min[0])
+    ? {
+      min: [clampNum(min[0], -MAX_CONTACT_EXTENT_M, MAX_CONTACT_EXTENT_M), clampNum(min[1], MIN_CONTACT_Y_M, MAX_CONTACT_Y_M), clampNum(min[2], -MAX_CONTACT_EXTENT_M, MAX_CONTACT_EXTENT_M)],
+      max: [clampNum(max[0], -MAX_CONTACT_EXTENT_M, MAX_CONTACT_EXTENT_M), clampNum(max[1], MIN_CONTACT_Y_M, MAX_CONTACT_Y_M), clampNum(max[2], -MAX_CONTACT_EXTENT_M, MAX_CONTACT_EXTENT_M)],
+    }
+    : null;
+  return { meshBounds, nodeWorlds, parentOf, byName, applyMat };
 }
 
-/** Pure axis-aligned bounds from glTF POSITION accessors (transformed by node TRS/matrix, cycle-safe). */
+/** Pure axis-aligned bounds from glTF POSITION accessors (clamped to sane body size, cycle-safe). */
 function gltfBounds(gltf) {
   return walkGltfScene(gltf).meshBounds ?? { min: [-0.35, 0, -0.35], max: [0.35, 1.4, 0.35] };
 }
@@ -297,70 +335,103 @@ export function contactsFromGltf(gltf) {
   return out;
 }
 
-/** Derive a body-local coordinate extent from declared contact offsets (fallback when full glTF bounds aren't cached). */
+const receiverRadius = (spec) => (typeof spec?.radius === 'number' && Number.isFinite(spec.radius) && spec.radius > 0
+  ? clampNum(spec.radius, MIN_RECEIVER_RADIUS, MAX_RECEIVER_RADIUS)
+  : DEFAULT_RECEIVER_RADIUS);
+
+/** Derive clamped sphere receivers from root-anchored declared contact offsets (fallback when full glTF scene isn't cached). */
 export function extentFromContacts(contacts) {
   if (!contacts) return null;
-  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  const intimate = [];
-  const pad = 0.15;
-  const grow = (x, y, z, p = 0) => {
-    if (x - p < min[0]) min[0] = x - p; if (x + p > max[0]) max[0] = x + p;
-    if (y - p < min[1]) min[1] = y - p; if (y + p > max[1]) max[1] = y + p;
-    if (z - p < min[2]) min[2] = z - p; if (z + p > max[2]) max[2] = z + p;
-  };
-  const entries = contacts instanceof Map ? [...contacts.values()] : Object.values(contacts);
-  for (const spec of entries) {
-    if (!spec?.declared || !fin3(spec.offset)) continue;
-    const [x, y, z] = spec.offset;
-    grow(x, y, z, pad);
-    grow(0, y, 0, pad);
-    if (spec.tier === 'intimate') intimate.push([x, y, z]);
+  /** @type {ContactReceiver[]} */
+  const receivers = [];
+  const entries = contacts instanceof Map ? [...contacts.entries()] : Object.entries(contacts);
+  for (const [name, spec] of entries) {
+    if (!spec?.declared || spec.bone || spec.node || spec.nodeIndex !== undefined) continue;
+    if (!fin3(spec.offset) || !inBodyClamp(spec.offset)) continue;
+    receivers.push({
+      name,
+      pts: [spec.offset.slice()],
+      radius: receiverRadius(spec),
+      cls: spec.tier === 'intimate' ? 'intimate' : 'touch',
+    });
+    if (receivers.length >= MAX_CONTACT_POINTS) break;
   }
-  if (!Number.isFinite(min[0])) return null;
-  return intimate.length ? { min, max, intimate } : { min, max };
+  if (!receivers.length) return null;
+  return { humanoid: true, receivers };
 }
 
-/** Parse both a body's advertised contacts and its local coordinate extent from glTF JSON in one pass.
- *  - Non-humanoids use their mesh bounds unioned with every declared contact's rest-pose position.
- *  - Humanoids with no declared contacts return bounds = null (preserving the core standing cylinder without T-pose arm bloat);
- *    humanoids with declared contacts cover every declared point back to the body core axis (so wings/tails are gated by coordinates too).
+/** Resolve one contact spec's rest-pose position in the browser-drawn body-local frame:
+ *  - `spec.bone`: normalized humanoid bone (world position with VRM0 π-turn + unrotated `offset`)
+ *  - `spec.node` / `spec.nodeIndex`: raw glTF node inside `vrm.scene` (`nodeWorld * offset`, with VRM0 π-turn)
+ *  - root-anchored: `offset` directly on `avatar.root` (never VRM0-flipped). */
+export function contactRestPosition(spec, scene, { vrm0 = false, hb = null } = {}) {
+  const flip = (p) => (vrm0 ? [-p[0], p[1], -p[2]] : [p[0], p[1], p[2]]);
+  const off = fin3(spec?.offset) ? spec.offset : [0, 0, 0];
+  if (spec?.bone) {
+    const idx = hb?.[spec.bone];
+    const m = Number.isInteger(idx) ? scene.nodeWorlds[idx] : null;
+    if (!m) return null;
+    const base = flip([m[12], m[13], m[14]]);
+    return { at: [base[0] + off[0], base[1] + off[1], base[2] + off[2]], base, nodeIdx: null };
+  }
+  if (spec?.nodeIndex !== undefined || spec?.node) {
+    const idx = Number.isInteger(spec.nodeIndex) ? spec.nodeIndex : (spec.node ? scene.byName.get(spec.node) : undefined);
+    const m = idx != null ? scene.nodeWorlds[idx] : null;
+    if (!m) return null;
+    return { at: flip(scene.applyMat(m, off[0], off[1], off[2])), base: flip([m[12], m[13], m[14]]), nodeIdx: idx };
+  }
+  return fin3(spec?.offset) ? { at: off.slice(), base: null, nodeIdx: null } : null;
+}
+
+/** Parse both a body's advertised contacts and its browser-frame clamped contact receivers from glTF JSON in one pass.
+ *  Each contact receiver is a clamped sphere or parent-chain capsule in the same frame the browser draws (VRM0 π-turn,
+ *  normalized bones, root outside turn). Points outside `±2.5 m` horizontally or `[-0.5, 3.5] m` vertically are dropped
+ *  and radii are clamped to `<= 1.0 m` so no asset can inflate a world-spanning box.
  *  @returns {{ contacts: Record<string, ContactPoint>, bounds: BodyBounds | null }} */
 export function bodyProfileFromGltf(gltf) {
   const contacts = contactsFromGltf(gltf);
   const hb = gltf && typeof gltf === 'object' ? humanBones(gltf) : null;
   const humanoid = !!hb;
-  const { meshBounds, nodeWorlds, byName, applyMat } = walkGltfScene(gltf);
-  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  const intimate = [];
-  const pad = 0.15;
-  const grow = (x, y, z, p = 0) => {
-    if (x - p < min[0]) min[0] = x - p; if (x + p > max[0]) max[0] = x + p;
-    if (y - p < min[1]) min[1] = y - p; if (y + p > max[1]) max[1] = y + p;
-    if (z - p < min[2]) min[2] = z - p; if (z + p > max[2]) max[2] = z + p;
-  };
-  if (!humanoid && meshBounds) {
-    grow(meshBounds.min[0], meshBounds.min[1], meshBounds.min[2], 0);
-    grow(meshBounds.max[0], meshBounds.max[1], meshBounds.max[2], 0);
-  }
-  for (const spec of Object.values(contacts)) {
-    if (!spec?.declared) continue;
-    const off = fin3(spec.offset) ? spec.offset : [0, 0, 0];
-    let at = null;
-    if (Number.isInteger(spec.nodeIndex) && nodeWorlds[spec.nodeIndex]) {
-      at = applyMat(nodeWorlds[spec.nodeIndex], off[0], off[1], off[2]);
-    } else if (spec.node && byName.has(spec.node) && nodeWorlds[byName.get(spec.node)]) {
-      at = applyMat(nodeWorlds[byName.get(spec.node)], off[0], off[1], off[2]);
-    } else if (spec.bone && hb?.[spec.bone] != null && nodeWorlds[hb[spec.bone]]) {
-      at = applyMat(nodeWorlds[hb[spec.bone]], off[0], off[1], off[2]);
-    } else if (fin3(spec.offset)) {
-      at = off.slice();
+  const vrm0 = !!(gltf && typeof gltf === 'object' && gltf.extensions?.VRM);
+  const scene = walkGltfScene(gltf);
+  const flip = (p) => (vrm0 ? [-p[0], p[1], -p[2]] : [p[0], p[1], p[2]]);
+  const humanoidNodes = new Set(hb ? Object.values(hb).filter(Number.isInteger) : []);
+  /** @type {ContactReceiver[]} */
+  const receivers = [];
+  for (const [name, spec] of Object.entries(contacts)) {
+    const include = !!spec?.declared || (!humanoid && spec?.how === 'bounds');
+    if (!include) continue;
+    const res = contactRestPosition(spec, scene, { vrm0, hb });
+    if (!res || !inBodyClamp(res.at)) continue;
+    const pts = [res.at];
+    if (res.nodeIdx !== null) {
+      // Walk raw-node parent chain up to first humanoid ancestor (capped) so tails/wings are covered along the appendage,
+      // not across empty air between distant parts.
+      let cur = scene.parentOf.get(res.nodeIdx);
+      for (let step = 0; cur != null && step < 4; step++) {
+        const pm = scene.nodeWorlds[cur];
+        if (pm) {
+          const pp = flip([pm[12], pm[13], pm[14]]);
+          if (inBodyClamp(pp)) pts.push(pp);
+        }
+        if (humanoidNodes.has(cur)) break;
+        cur = scene.parentOf.get(cur);
+      }
+    } else if (spec.bone && res.base && inBodyClamp(res.base)) {
+      const dx = res.at[0] - res.base[0], dy = res.at[1] - res.base[1], dz = res.at[2] - res.base[2];
+      if (Math.hypot(dx, dy, dz) > 0.05) pts.push(res.base);
     }
-    if (!at) continue;
-    grow(at[0], at[1], at[2], pad);
-    grow(0, at[1], 0, pad);
-    if (spec.tier === 'intimate') intimate.push(at);
+    const radius = (!spec.declared && spec.how === 'bounds' && name === 'center' && scene.meshBounds)
+      ? clampNum(Math.max(
+        (scene.meshBounds.max[0] - scene.meshBounds.min[0]) / 2,
+        (scene.meshBounds.max[1] - scene.meshBounds.min[1]) / 2,
+        (scene.meshBounds.max[2] - scene.meshBounds.min[2]) / 2,
+      ), DEFAULT_RECEIVER_RADIUS, MAX_RECEIVER_RADIUS)
+      : receiverRadius(spec);
+    receivers.push({ name, pts, radius, cls: spec.tier === 'intimate' ? 'intimate' : 'touch' });
+    if (receivers.length >= MAX_CONTACT_POINTS) break;
   }
-  const bounds = Number.isFinite(min[0]) ? (intimate.length ? { min, max, intimate } : { min, max }) : null;
+  const bounds = (humanoid && receivers.length === 0) ? null : { humanoid, receivers };
   return { contacts, bounds };
 }
 

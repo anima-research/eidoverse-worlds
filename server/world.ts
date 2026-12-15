@@ -199,10 +199,12 @@ export class World {
       bodyBoundsOf: (actor: string) => {
         for (const c of this.clients) {
           if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) {
+            // Authority supplies body origin (P.bodies[k].at); live pose supplies orientation/scale alongside cached receivers.
             const b = c.bounds ?? extentFromContacts(c.contacts);
-            if (!b) return null;
             const pose = c.lastPose as any;
-            return { ...b, ...(pose?.q ? { q: pose.q } : {}), ...(typeof pose?.yaw === "number" ? { yaw: pose.yaw } : {}), ...(typeof pose?.scale === "number" ? { scale: pose.scale } : {}) };
+            const rot = { ...(pose?.q ? { q: pose.q } : {}), ...(typeof pose?.yaw === "number" ? { yaw: pose.yaw } : {}), ...(typeof pose?.scale === "number" ? { scale: pose.scale } : {}) };
+            if (!b && !Object.keys(rot).length) return null;
+            return { ...(b ?? {}), ...rot };
           }
         }
         return null;

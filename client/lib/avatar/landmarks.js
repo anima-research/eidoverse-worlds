@@ -1,5 +1,5 @@
 import { THREE } from '../core.js';
-import { CONTACT_POINTS, contactSeed } from '../../../shared/contact.js';
+import { CONTACT_POINTS, contactSeed, resolveContactAnchor } from '../../../shared/contact.js';
 import { bodyFrame, fromBody } from '../../../shared/joints.js';
 
 const _v = new THREE.Vector3();
@@ -111,15 +111,15 @@ export function deriveLandmarks(avatar, specs = avatar?.vrm?.userData?.contactSp
       scale = (hips && head) ? Math.max(0.2, head.distanceTo(hips)) : 0.6;
     }
 
-    const resolveAnchor = (spec) => {
-      if (spec.bone) return h?.getNormalizedBoneNode?.(spec.bone) ?? null;
-      if (spec.node) return scene.getObjectByName?.(spec.node) ?? null;
-      return avatar.root ?? scene;
+    const anchorCtx = {
+      boneNode: (b) => h?.getNormalizedBoneNode?.(b) ?? null,
+      rawNode: (n) => (n ? scene.getObjectByName?.(n) ?? null : null),
+      rootNode: () => avatar.root ?? scene,
     };
 
     for (const [name, spec] of entries) {
       if (!spec || typeof spec !== 'object') continue;
-      const node = resolveAnchor(spec);
+      const node = resolveContactAnchor(spec, anchorCtx);
       if (!node) continue;
       const tags = Array.isArray(spec.tags) ? [...spec.tags] : [];
       const baseEntry = { bone: spec.bone ?? null, nodeName: spec.node ?? null, node, tier: spec.tier, declared: !!spec.declared, tags };

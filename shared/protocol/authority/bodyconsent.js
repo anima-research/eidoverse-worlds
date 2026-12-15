@@ -160,10 +160,29 @@ const BODY_VERBS = {
     g.deliver(); return { ok: true, outcome: "allowed", delivered: true, consent: g.consent, recorded: false }; },
   reach(w, actor, a) { const me = body(w, actor); const P = w.presence; let to, cls, point = a.point ?? null;
     if (Array.isArray(a.at)) { if (a.at.length !== 3 || a.at.some((n) => !Number.isFinite(n))) refuse("shape", "at: [x, y, z]", "");
-      for (const [k, b] of Object.entries(P.bodies)) { if (k === actor) continue; const ext = typeof w.bodyBoundsOf === "function" ? w.bodyBoundsOf(k) : null; const c = C.pointClass(b.at, a.at, ext); if (c) { to = k; cls = c; break; } }
       if (dist(gripPoint(me), a.at) > REACH) refuse("out-of-reach", `that point is ${r3(dist(gripPoint(me), a.at))} m from your hand`, "get closer");
-      if (to) outOfRange(w, actor, me, to);
-      if (!to) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; } }
+      const hits = [];
+      for (const [k, b] of Object.entries(P.bodies)) {
+        if (k === actor) continue;
+        const ext = typeof w.bodyBoundsOf === "function" ? w.bodyBoundsOf(k) : null;
+        const c = C.pointClass(b.at, a.at, ext);
+        if (c) {
+          const core = !!C.pointClass(b.at, a.at, ext ? { q: ext.q, yaw: ext.yaw, scale: ext.scale, humanoid: ext.humanoid } : null);
+          hits.push({ to: k, cls: c, core, d: dist(b.at, a.at) });
+        }
+      }
+      if (!hits.length) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }
+      for (const h of hits) outOfRange(w, actor, me, h.to);
+      const gates = [];
+      for (const h of hits) {
+        const g = bodyGate(w, actor, h.to, "touch", { cls: h.cls, spec: { point: null, at: a.at } });
+        if (!g.ok) { w.presenceDirty = true; refuse(g.code, g.reason, g.fix, { class: g.class, stripped: true }); }
+        gates.push({ h, g });
+      }
+      delete P.reaches?.[actor];
+      for (const { g } of gates) g.deliver();
+      const primary = hits.find((h) => h.core) ?? hits.reduce((a0, b0) => (b0.d < a0.d ? b0 : a0));
+      return { ok: true, outcome: "allowed", touching: primary.to, class: primary.cls, recorded: false }; }
     else { to = bodyRef(a.who);
       const targetContacts = (to && typeof w.bodyContactsOf === "function" && w.bodyContactsOf(to)) || null;
       const pointList = targetContacts ? Object.keys(targetContacts) : C.REACH_POINTS;

@@ -149,7 +149,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
 {
   const { contactsFromGltf, bodyProfileFromGltf, canonicalPoint, contactsMatchingTags, pointsUpTo, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS } = await import('../../shared/contact.js');
   const { namedPointClass, pointClass } = await import('../../shared/protocol/consent.js');
-  // 1. Humanoid VRM with asset.extras + per-node extras + null hide + tighten-only overrides
+  // 1. Humanoid VRM with asset.extras + per-node extras + null hide + author overrides (tiers stand as written)
   const vrmWithCustom = {
     asset: {
       version: '2.0',
@@ -157,9 +157,9 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
         eidoverse: {
           contacts: {
             wing_l: { node: 'Wing_L', offset: [0.3, 0.1, 0], normal: [0, 1, 0], tier: 'social', tags: ['wing', 'limb', 'WING'] },
-            chest_front: { bone: 'chest', offset: [0, 0.1, 0.15], tier: 'social', tags: ['chest'] }, // tighten-only: stays intimate!
-            head_top: { bone: 'head', offset: [0, 0.2, 0], tier: 'social', tags: ['crown', 'head'] }, // tighten-only: stays familiar!
-            shoulder_l: { bone: 'leftUpperArm', offset: [0.1, 0, 0], tier: 'intimate', tags: ['shoulder'] }, // tightening allowed!
+            chest_front: { bone: 'chest', offset: [0, 0.1, 0.15], tier: 'social', tags: ['chest'] }, // author override stands
+            head_top: { bone: 'head', offset: [0, 0.2, 0], tier: 'social', tags: ['crown', 'head'] }, // author override stands
+            shoulder_l: { bone: 'leftUpperArm', offset: [0.1, 0, 0], tier: 'intimate', tags: ['shoulder'] }, // author override stands
             hand_l: null, // hides default
             constructor: { offset: [0, 0, 0], tier: 'social' }, // prototype key ignored
             'bad!name': { offset: [0, 0, 0], tier: 'social' }, // malformed name ignored
@@ -203,16 +203,62 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     && canonicalPoint('left wing', hc) === 'wing_l'
     && canonicalPoint('hand_l', hc) === null && namedPointClass('hand_l', hc) === null);
   check('#14 pointsUpTo excludes tierless specs', pointsUpTo('social', { x: {} as any }).length === 0);
-  // M1 pure: bodyProfileFromGltf bounds cover far declared tail/wing without widening unrelated axes
-  const draProfile = bodyProfileFromGltf({
-    asset: { version: '2.0', extras: { eidoverse: { contacts: { tail_tip: { offset: [0, 0.5, -0.9], tier: 'intimate' } } } } },
-    nodes: [{ name: 'Hips' }],
+  // M1 + M2 + S4 pure: VRM0 π-turn, VRM1 rest-rotated normalized bone, parent-chain tail, empty-air exclusion, and ±500 m / 800 m clamp
+  const vrm0Tail = bodyProfileFromGltf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: 'Hips', translation: [0, 0.95, 0], children: [1] },
+      { name: 'TailTip', translation: [0, -0.45, 0.9], extras: { eidoverse: { contact: { name: 'tail_tip', tier: 'intimate', tags: ['tail'] } } } },
+    ],
+    extensions: { VRM: { humanoid: { humanBones: [{ bone: 'hips', node: 0 }] } } },
+  });
+  check('#14 VRM0 node-anchored tail receiver lands behind wearer (tip + mid-tail), never in front',
+    pointClass([0, 0, 0], [0, 0.5, -0.9], vrm0Tail.bounds) === 'intimate'
+    && pointClass([0, 0, 0], [0, 0.78, -0.5], vrm0Tail.bounds) === 'intimate'
+    && pointClass([0, 0, 0], [0, 0.9, -0.32], vrm0Tail.bounds) === 'intimate'
+    && pointClass([0, 0, 0], [0, 0.5, 0.9], vrm0Tail.bounds) === null);
+  const vrm1RotBone = bodyProfileFromGltf({
+    asset: { version: '2.0', extras: { eidoverse: { contacts: { tail_tip: { bone: 'hips', offset: [0, -0.45, -0.9], tier: 'intimate' } } } } },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'Hips', translation: [0, 0.95, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] }],
     extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
   });
-  check('#14 bodyProfileFromGltf bounds cover declared far tail for coordinate hits without grabbing bystanders',
-    pointClass([0, 0, 0], [0, 0.5, -0.9], draProfile.bounds) === 'intimate'
-    && pointClass([0, 0, 0], [0, 0.5, -0.5], draProfile.bounds) === 'touch'
-    && pointClass([0, 0, 0], [0.6, 1.2, 0], draProfile.bounds) === null);
+  check('#14 VRM1 bone-anchored contact uses normalized (unrotated) bone frame, not raw rest rotation',
+    pointClass([0, 0, 0], [0, 0.5, -0.9], vrm1RotBone.bounds) === 'intimate'
+    && pointClass([0, 0, 0], [-0.9, 0.5, 0], vrm1RotBone.bounds) === null);
+  const winged = bodyProfileFromGltf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: 'Chest', translation: [0, 1.3, 0], children: [1, 2] },
+      { name: 'WingL', translation: [1.5, 0.1, -0.2], extras: { eidoverse: { contact: { name: 'wing_l', tier: 'social' } } } },
+      { name: 'WingR', translation: [-1.5, 0.1, -0.2], extras: { eidoverse: { contact: { name: 'wing_r', tier: 'social' } } } },
+    ],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { chest: { node: 0 } } } } },
+  });
+  check('#14 receiver capsules cover wings without claiming empty air in front of them',
+    pointClass([0, 0, 0], [1.5, 1.4, -0.2], winged.bounds) === 'touch'
+    && pointClass([0, 0, 0], [1.2, 1.4, 0.1], winged.bounds) === null);
+  const inflatedAcc = bodyProfileFromGltf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'Huge', mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ min: [-500, -500, -500], max: [500, 500, 500] }],
+  });
+  const inflatedNode = bodyProfileFromGltf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: 'Hips', translation: [0, 0.9, 0], children: [1] },
+      { name: 'Far', translation: [800, 0, 0], extras: { eidoverse: { contact: { name: 'far_pt', tier: 'social', radius: 99 } } } },
+    ],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  check('#14 M2 clamps inflated accessor boxes and out-of-range nodes so no asset can capture distant world points',
+    pointClass([0, 0, 0], [40, 1, 0], inflatedAcc.bounds) === null
+    && pointClass([0, 0, 0], [400, 0.1, 0], inflatedNode.bounds) === null);
   check('#14 prototype & malformed keys rejected', !('constructor' in hc) && !('bad!name' in hc));
   check('#14 contactsMatchingTags finds tagged custom + default points',
     contactsMatchingTags(hc, ['wing']).join(',') === 'wing_l'
