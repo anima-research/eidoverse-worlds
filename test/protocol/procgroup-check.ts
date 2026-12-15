@@ -1,3 +1,4 @@
+// gate: lane=core
 // The gate finds and kills a suite's processes on Linux, macOS and Windows (review #260, rereview blocker 2;
 // server/procgroup.ts, under the gate's name test/gate/procgroup.ts).
 // PG1 runs for real on whatever OS this is. PG2 checks the macOS path (ps) agrees with what the OS reports, on any POSIX
@@ -6,9 +7,11 @@
 // table and kill, and the Windows sweep after a root exited. PG13, PG15 and PG18–PG22 are the gate's own habits: a FAIL's
 // evidence kept, leftover files set aside, sibling builds, the output cut, OPTIONAL rows, the preflight. PG23: deploy retries.
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
-// PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
+// PG25–PG26: the gate's environment filter and the record a receipt hashes (review #375).
 // PG30: the at-exit wait through ps: a failed or stalled read is unknown, never "gone" (review #395).
-// PG31: the manifest's shape (no row numbers or totals, run order) and the refusal of a duplicate name, run in a scratch engine.
+// PG31: glob discovery & in-file // gate: tags (--manifest format/order, duplicate names, unknown keys, invalid values, unlabelled browser launcher).
+// PG31c: `// gate: os=` — a suite for another OS is not this OS's gate (not in --manifest), is said by name when asked for, and
+//        is listed "not run on <os>" in the tally; one for this OS is an ordinary suite; an OS that isn't one is refused.
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -28,6 +31,7 @@ if (process.env.PG40_STANDIN) {
 }
 const { check, na, done } = suite("procgroup-check", { cap: Infinity });
 import { suite } from "../gate/suite.ts";
+import { linkInto } from "../gate/common.ts";
 const win = process.platform === "win32";
 
 // PG1: a suite's child that starts a grandchild, spawned as run-client and run.ts spawn one (detached on POSIX only: on Windows
@@ -322,24 +326,6 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
   check("PG26 the record a receipt hashes holds every verdict line the cut dropped, then the tail (two runs that differ only in a dropped FAIL hash apart), and run.ts hashes that record",
     red.out === other.out && rec(red) !== rec(other) && rec(red).startsWith("FAIL B2 early red\n") && rec(red).endsWith(red.out) && /out: kept\.record\(\)/.test(rs) && /createHash\("sha256"\)\.update\(r\.out\)/.test(rs),
     { dropped: red.dropped, recorded: typeof red.record === "function" }); }
-{ // PG27 (G4-224): --write-manifest rewrites only GATE-MANIFEST's generated block; a doc without one is refused
-  const { spliceGenerated } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
-  const B = "<!-- BEGIN -->", E = "<!-- END -->", doc = `# head\n\n${B}\n| old |\n${E}\ntail\n`;
-  const got = typeof spliceGenerated === "function" ? { fresh: spliceGenerated(doc, B, E, "| new |\n| row |\n"), none: spliceGenerated("# no block\n", B, E, "| new |") } : null;
-  check("PG27 --write-manifest puts --manifest's table between the GENERATED markers and leaves every other byte; a doc with no block is refused, not appended to",
-    !!got && got.fresh === `# head\n\n${B}\n| new |\n| row |\n${E}\ntail\n` && got.none === null && /argv\.includes\("--write-manifest"\)/.test(rs) && /spliceGenerated\(t, BEGIN, END, manifest\(\)\)/.test(rs)
-      && /fs\.writeFileSync\(DOC, next\)/.test(rs), got); }   // …and writes what it spliced (review #375 25)
-{ // PG28 (review #375 14): a CRLF doc (a Windows checkout) gets its generated block in CRLF too: one line ending throughout
-  const { spliceGenerated } = (await import("../gate/suites.ts")) as any;
-  const B = "<!-- BEGIN -->", E = "<!-- END -->", doc = `# head\r\n${B}\r\n| old |\r\n${E}\r\ntail\r\n`, got = spliceGenerated(doc, B, E, "| new |\n| row |\n");
-  check("PG28 --write-manifest on a CRLF doc writes the table in CRLF: no LF-only line in the result",
-    got === `# head\r\n${B}\r\n| new |\r\n| row |\r\n${E}\r\ntail\r\n` && !/(?<!\r)\n/.test(got), JSON.stringify(got)); }
-{ // PG29 (review #375 15): two blocks, or one nested in another, are refused by the writer and the checker alike, not half-handled
-  const { spliceGenerated, generatedBlock } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
-  const B = "<!-- BEGIN -->", E = "<!-- END -->", nested = `${B}\nprose\n${B}\n| a |\n${E}\n`, twice = `${B}\n| a |\n${E}\nprose\n${B}\n| b |\n${E}\n`;
-  const got = { nested: spliceGenerated(nested, B, E, "| x |"), twice: spliceGenerated(twice, B, E, "| x |"), one: typeof generatedBlock === "function" ? generatedBlock(`${B}\n| a |\n${E}\n`, B, E) : "none" };
-  check("PG29 a doc with a second or nested generated block is refused by --write-manifest, and --check-manifest reads the block from the same helper",
-    got.nested === null && got.twice === null && JSON.stringify(got.one) === JSON.stringify({ a: B.length, b: B.length + 7 }) && /at = generatedBlock\(t, BEGIN, END\)/.test(rs), got); }
 { // PG30 (review #395): the at-exit wait through `ps` (macOS, other POSIX; run here as "darwin") is judged by what it counted,
   // never by a clock. A fake `ps` first on PATH counts its own calls: in "counted" it fails twice, then says the member is
   // alive twice, then hands over to the real `ps`, so the wait must read the table at least 5 times and end with the group
@@ -386,42 +372,87 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   }
 }
 
-{ // PG31 (11-30): the manifest has no row numbers or totals, so a new suite changes only its own row (PRs that add suites in
-  // different gaps of the table merge there). Its rows stay in run order (ORDER). Without the numbers nothing else would
-  // catch two PRs that add the same name, so the manifest commands and the preflight refuse a name a list holds twice (#399
-  // review 1-3). The refusals are run, not read: run.ts runs from a scratch copy of the engine whose suites.ts is broken.
+{ // PG31: glob discovery & in-file // gate: tags. --manifest prints one row per discovered suite in run order (no row numbers
+  // or totals). Duplicate derived suite names, unknown // gate: keys, invalid lane/timeout values, and a browser launcher
+  // missing // gate: lane=browser are all refused loudly by run.ts in a scratch copy of the engine.
   const { SUITES, ORDER } = (await import("../gate/suites.ts")) as any, runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
   const E = { encoding: "utf8" as const, timeout: 60_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } };
   const m = spawnSync(process.execPath, [runTs, "--manifest"], E);
   const lines = (m.stdout ?? "").trim().split("\n"), names = lines.slice(2).map((l) => l.split(" | ")[0].replace(/^\| /, ""));
   const ENG = path.resolve(path.dirname(runTs), "../.."), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg31-"));
-  // the scratch engine: what run.ts reads at load. If run.ts comes to read more, the clean control run fails and says so
-  // a child's evidence, kept for the FAIL line: the scratch engine is gone by the time anyone reads it (Winifred, #399)
   const ev = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, signal: r.signal, err: String(r.stderr ?? "").trim().slice(-600), out: String(r.stdout ?? "").trim().slice(-400), ...(r.error ? { error: String(r.error) } : {}) });
-  let runs: Record<string, any> = {}, control: any = null;
-  try { for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "docs/contributing/GATE-MANIFEST.md", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
-  const suites = path.join(tmp, "test/gate/suites.ts"), doc = path.join(tmp, "docs/contributing/GATE-MANIFEST.md"), clean = fs.readFileSync(suites, "utf8"), docWas = fs.readFileSync(doc, "utf8");
-  const broken = (label: string, edit: (t: string) => string, args: string[][]) => { const t = edit(clean);
-    if (t === clean) return { [label]: { anchor: "the edit for this case matched nothing in suites.ts, so its anchor needs updating" } };
-    fs.writeFileSync(suites, t);
-    return Object.fromEntries(args.map((a) => { fs.writeFileSync(doc, docWas); const r = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
-      return [`${label} ${a.join(" ")}`, { ...ev(r), said: /more than once|more than one suite named/.test((r.stdout ?? "") + (r.stderr ?? "")), docSame: fs.readFileSync(doc, "utf8") === docWas }]; })); };
-  // a main-lane name twice with a DIFFERENT file (review 1): every manifest command and a partial run refuse, and nothing is written
-  runs = { ...broken("main", (t) => t.replace(/^(\s*\["rand", "shared\/rand-test\.ts", 1\],)/m, '$1\n  ["rand", "protocol/grab-check.ts", 1],'),
-      [["--manifest"], ["--write-manifest"], ["--check-manifest"], ["rand"]]),
-    // a name twice in CORE (review R1.3) or BROWSER, with SUITES itself unique
-    ...broken("core", (t) => t.replace('export const CORE = ["kernel", ', 'export const CORE = ["kernel", "kernel", '), [["--check-manifest"], ["kernel"]]),
-    ...broken("browser", (t) => t.replace('export const BROWSER = ["browser", ', 'export const BROWSER = ["browser", "browser", '), [["--check-manifest"]]) };
-  fs.writeFileSync(suites, clean); fs.writeFileSync(doc, docWas); control = ev(spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), "--check-manifest"], E));
+  const callTmp = (a: string[]) => spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
+  const combined = (r: ReturnType<typeof spawnSync>) => (r.stdout ?? "") + (r.stderr ?? "");
+  let runs: Record<string, any> = {}, nearMiss: Record<string, any> = {}, osKey: Record<string, any> = {}, control: any = null;
+  try {
+    for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
+    control = ev(callTmp(["--manifest"]));
+    const plant = (files: [string, string][], cases: [string, string[], RegExp][]) => {
+      for (const [rel, body] of files) { const at = path.join(tmp, rel); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, body); }
+      const out = Object.fromEntries(cases.map(([label, a, re]) => { const r = callTmp(a); return [label, { ...ev(r), said: re.test(combined(r)) }]; }));
+      for (const [rel] of files) fs.rmSync(path.join(tmp, rel), { force: true });
+      return out;
+    };
+    const p = (...a: string[]) => a.join("/"), esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const dupA = p("test", "client", "dup-x-test.ts"), dupB = p("test", "shared", "dup-x-test.ts");
+    const badKey = p("test", "shared", "bad-key-test.ts"), badVal = p("test", "shared", "bad-val-test.ts"), sneaky = p("test", "client", "sneaky-browser-test.ts");
+    const nm = p("test", "shared", "near-miss-test.ts");
+    runs = {
+      ...plant([[dupA, "console.log('a');\n"], [dupB, "console.log('b');\n"]],
+        [["dup --manifest", ["--manifest"], new RegExp(`duplicate suite name "dup-x".*${esc(dupA)}.*${esc(dupB)}`)],
+         ["dup preflight", ["hygiene"], /duplicate suite name "dup-x"/]]),
+      ...plant([[badKey, "// gate: lnae=browser\nconsole.log('x');\n"]],
+        [["bad-key --manifest", ["--manifest"], /bad-key-test\.ts.*unknown \/\/ gate: key "lnae"/],
+         ["bad-key preflight", ["hygiene"], /bad-key-test\.ts.*unknown \/\/ gate: key "lnae"/]]),
+      ...plant([[badVal, "// gate: lane=bogus timeout=abc\nconsole.log('x');\n"]],
+        [["bad-lane --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: lane="bogus"/],
+         ["bad-timeout --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: timeout="abc"/]]),
+      // split the call name so procgroup-check itself does not match BROWSER_MARK
+      ...plant([[sneaky, `${"scratch" + "Bench"}("x");\n`]],
+        [["unlabelled-browser preflight", ["hygiene"], /sneaky-browser launches a Chromium.*not in the BROWSER lane/]]),
+    };
+    nearMiss = {
+      ...plant([[nm, "// Gate: lane=core\nconsole.log('x');\n"]],
+        [["case-mismatch", ["--manifest"], /near-miss-test\.ts:1: malformed \/\/ gate: header/]]),
+      ...plant([[nm, "// gate lane=core\nconsole.log('x');\n"]],
+        [["missing-colon", ["--manifest"], /near-miss-test\.ts:1: malformed \/\/ gate: header/]]),
+      ...plant([[nm, "/* gate: lane=core */\nconsole.log('x');\n"]],
+        [["block-comment", ["--manifest"], /near-miss-test\.ts:1: malformed \/\/ gate: header/]]),
+      ...plant([[nm, "\n".repeat(24) + '// gate: also=mutants:"--mutants"\nconsole.log("x");\n']],
+        [["below-line-20", ["--manifest"], /near-miss-test\.ts:25: \/\/ gate: header must be in the top 20 lines/]]),
+    };
+    const other = ["linux", "darwin", "win32"].find((o) => o !== process.platform)!, elsewhere = p("test", "shared", "elsewhere-test.ts"), here = p("test", "shared", "here-test.ts");
+    // the tally row runs a suite in the scratch copy, so its preflight wants the checkout's installs there (linked, and gone after)
+    const links = ["node_modules", "client/node_modules"].filter((d) => fs.existsSync(path.join(ENG, d)) && !fs.existsSync(path.join(tmp, d)));
+    for (const d of links) { fs.mkdirSync(path.dirname(path.join(tmp, d)), { recursive: true }); linkInto(fs.realpathSync(path.join(ENG, d)), path.join(tmp, d)); }
+    osKey = {
+      ...plant([[elsewhere, `// gate: os=${other}\nconsole.log('x');\n`]],
+        [["other-os --manifest", ["--manifest"], /^(?![\s\S]*\| elsewhere \|)/],
+         ["other-os asked for", ["elsewhere"], new RegExp(`elsewhere is not run on ${process.platform}: its // gate: os=${other}`)],
+         ["other-os tally", ["hygiene"], new RegExp(`^\\s+elsewhere: not run on ${process.platform}: its // gate: os=${other}$`, "m")]]),
+      ...plant([[here, `// gate: os=${process.platform},${other}\nconsole.log('x');\n`]],
+        [["this-os --manifest", ["--manifest"], /\| here \| main \|/]]),
+      ...plant([[badVal, "// gate: os=plan9\nconsole.log('x');\n"]],
+        [["bad-os --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: os="plan9"/]]),
+    };
+    for (const d of links) fs.rmSync(path.join(tmp, d), { force: true });
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ } }
-  const refused = (r: any) => r.status === 1 && r.said && r.docSame;
+  const refused = (r: any) => r.status === 1 && r.said;
   const got = { header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")),
-    // a passing child is "refused"; a failing one keeps its exit, signal and output tails
     runs: Object.fromEntries(Object.entries(runs).map(([k, r]) => [k, refused(r) ? "refused" : r])), control: control?.status === 0 ? "clean" : control,
     ...(m.status === 0 ? {} : { manifest: ev(m) }) };
-  check("PG31 --manifest prints one row per suite, in run order, with no # column and no totals line. A name listed twice in SUITES, CORE or BROWSER is refused, even with a different file in each row. All three manifest commands refuse it and write nothing, and so does a gate run",
-    m.status === 0 && got.header === "| suite | lane | file | needs | expected | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
-      && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got); }
+  check("PG31 --manifest prints one row per discovered suite, in run order, with no # column and no totals line; duplicate discovered suite names, unknown // gate: keys, invalid lane/timeout values, and a browser launcher without lane=browser are all refused loudly",
+    m.status === 0 && got.header === "| suite | lane | file | needs | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
+      && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got);
+  // the other OS's suite: --manifest clean and without it, asked for by name it is said (exit 2), and the tally lists it
+  // (whatever the planted run's own verdict); this OS's is listed as usual; plan9 is refused
+  const osOk: Record<string, (r: any) => boolean> = { "other-os --manifest": (r) => r.status === 0 && r.said, "other-os asked for": (r) => r.status === 2 && r.said,
+    "other-os tally": (r) => r.said, "this-os --manifest": (r) => r.status === 0 && r.said, "bad-os --manifest": refused };
+  check("PG31c // gate: os= — another OS's suite is not this OS's gate (not in --manifest), is named with its os when asked for, and the tally lists it as not run on this OS; one naming this OS is an ordinary suite; an OS that isn't one is refused",
+    Object.keys(osKey).length === 5 && Object.entries(osOk).every(([k, f]) => osKey[k] && f(osKey[k])), Object.fromEntries(Object.entries(osKey).map(([k, r]) => [k, osOk[k]?.(r) ? "ok" : r])));
+  const gotNM = Object.fromEntries(Object.entries(nearMiss).map(([k, r]) => [k, refused(r) ? "refused" : r]));
+  check("PG31b near-miss and misplaced gate comments across the whole file (case mismatch, missing colon, block comment, and // gate: below line 20) are all refused loudly",
+    Object.keys(nearMiss).length === 4 && Object.values(nearMiss).every(refused), gotNM); }
 
 { // PG41: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold
   const dv = new DataView(new ArrayBuffer(568)); dv.setUint32(0, 568, true);
@@ -571,6 +602,97 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
   ];
   check("PG39 run.ts makes the job right after the spawn (Windows, killOnClose) and says so when it can't; the timeout's kill, the gate's own exit, the leftover count and the last kill are the job's, which is forgotten as it is closed; with no job each is main's, from the suite's id, and nothing kills a leftover by an id of its own; the server's one-shots use the same winJob",
     pins.every(([, ok]) => ok), { missing: pins.filter(([, ok]) => !ok).map(([what]) => what) });
+}
+
+{ // PG45–PG50: pure (no-spawn) unit rows for harness serverHealthy and doorHealthy
+  const { serverHealthy, doorHealthy } = await import("../harness/harness.ts");
+  const mockFetch = (fn: (url: string) => Response | Promise<Response>) =>
+    ((input: string | URL | Request) => Promise.resolve(fn(typeof input === "string" ? input : input instanceof URL ? input.href : input.url))) as typeof fetch;
+
+  const r1Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => Response.json({ ok: true, nonce: "n-ours", pid: 42 })) });
+  const r1Probe = await serverHealthy(9999, "n-ours", { probe: "/version", fetchFn: mockFetch((u) => u.endsWith("/health") ? Response.json({ ok: true, nonce: "n-ours" }) : new Response("{}")) });
+  const r1Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("ok n-ours\n")) });
+  check("PG45 serverHealthy and doorHealthy return 'ours' when the nonce matches (and optional secondary probe is 200)",
+    r1Server === "ours" && r1Probe === "ours" && r1Door === "ours", { r1Server, r1Probe, r1Door });
+
+  const r2Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => Response.json({ ok: true, nonce: "n-other", pid: 99 })) });
+  const r2Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("ok n-other\n")) });
+  const r2Bare = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("ok\n")) });
+  const r2SamePid = await serverHealthy(9999, "n-ours", { pid: 42, fetchFn: mockFetch(() => Response.json({ ok: true, nonce: "n-other", pid: 42 })) });
+  check("PG46 serverHealthy and doorHealthy return 'other' for a foreign or missing nonce, and serverHealthy returns an Error when our own pid echoes another nonce",
+    r2Server === "other" && r2Door === "other" && r2Bare === "other" && r2SamePid instanceof Error && /another sequencer's nonce/.test(r2SamePid.message),
+    { r2Server, r2Door, r2Bare, r2SamePid: r2SamePid instanceof Error ? r2SamePid.message : r2SamePid });
+
+  const r3Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("<html>200 ok</html>", { headers: { "content-type": "text/html" } })) });
+  const r3Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("<html>200 ok</html>")) });
+  check("PG47 serverHealthy and doorHealthy return 'other' on a non-JSON / HTML 200 response body",
+    r3Server === "other" && r3Door === "other", { r3Server, r3Door });
+
+  let r4Err: string | null = null;
+  let r4Server: unknown = null;
+  try {
+    r4Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("null", { headers: { "content-type": "application/json" } })) });
+  } catch (e) { r4Err = String(e); }
+  check("PG48 serverHealthy returns 'other' on a JSON null response body (never throws TypeError on h?.nonce)",
+    r4Err === null && r4Server === "other", { r4Server, r4Err });
+
+  const r5Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("Internal Server Error", { status: 500 })) });
+  const r5Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("Internal Server Error", { status: 500 })) });
+  const r5Probe500 = await serverHealthy(9999, "n-ours", { probe: "/version", fetchFn: mockFetch((u) => u.endsWith("/health") ? Response.json({ ok: true, nonce: "n-ours" }) : new Response("booting", { status: 500 })) });
+  check("PG49 HTTP 500 on /health or /healthz returns 'other'; HTTP 500 on the secondary probe after our nonce matched returns 'starting'",
+    r5Server === "other" && r5Door === "other" && r5Probe500 === "starting", { r5Server, r5Door, r5Probe500 });
+
+  const failFetch = mockFetch(() => Promise.reject(new Error("ECONNREFUSED")));
+  const r6Server = await serverHealthy(9999, "n-ours", { fetchFn: failFetch });
+  const r6Door = await doorHealthy(9999, "n-ours", { fetchFn: failFetch });
+  check("PG50 connection refused / fetch throws returns 'starting' for both serverHealthy and doorHealthy",
+    r6Server === "starting" && r6Door === "starting", { r6Server, r6Door });
+}
+
+{ // PG51: ownChild signal reaping — SIGINT (130), SIGTERM (143), SIGHUP (129) exit with 128+sig, run beforeSignalExit hooks, and reap owned sleepers
+  if (win) na("PG51 ownChild signal reaping (SIGINT 130, SIGTERM 143, SIGHUP 129) and beforeSignalExit hook", "POSIX signals");
+  else {
+    const HURL = new URL("../harness/harness.ts", import.meta.url).href;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg51-"));
+    const childScript = path.join(tmp, "owner.ts");
+    fs.writeFileSync(childScript, `import fs from "node:fs";
+import { ownChild, beforeSignalExit } from ${JSON.stringify(HURL)};
+const hookOut = process.env.PG51_HOOK;
+if (hookOut) beforeSignalExit((sig, code) => { fs.writeFileSync(hookOut, sig + ":" + code); });
+const sleeper = ownChild(Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }));
+console.log("SLEEPER " + sleeper.pid);
+await new Promise(() => {});
+`);
+    // processTable() skips zombies: in a container/PID namespace where PID 1 does not reap orphans immediately,
+    // a SIGKILL'd grandchild stays <defunct> (Z) and still answers kill(pid, 0), even though it is already dead.
+    const live = (pid: number) => processTable().some((r) => r.pid === pid && !r.zombie);
+    const results: Record<string, any> = {};
+    try {
+      for (const [sig, wantCode, withHook] of [["SIGINT", 130, false], ["SIGTERM", 143, true], ["SIGHUP", 129, false]] as const) {
+        const hookFile = withHook ? path.join(tmp, `hook-${sig}.txt`) : "";
+        const p = Bun.spawn([process.execPath, childScript], {
+          stdout: "pipe", stderr: "pipe",
+          env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...(hookFile ? { PG51_HOOK: hookFile } : {}) },
+        });
+        let out = "", err = "";
+        void (async () => { for await (const c of p.stdout) out += new TextDecoder().decode(c); })();
+        void (async () => { for await (const c of p.stderr) err += new TextDecoder().decode(c); })();
+        const pidStr = await tryUntil(`owner prints sleeper pid (${sig})`, () => /SLEEPER (\d+)/.exec(out)?.[1] ?? (p.exitCode != null ? "EXITED" : null), { ms: 10_000 });
+        const sleeperPid = pidStr && pidStr !== "EXITED" ? Number(pidStr) : 0;
+        const aliveBefore = sleeperPid > 0 && live(sleeperPid);
+        p.kill(sig);
+        const code = await p.exited;
+        const gone = sleeperPid > 0 && !!(await tryUntil(`sleeper reaped on ${sig}`, () => !live(sleeperPid), { ms: 5000, step: 50 }));
+        if (sleeperPid > 0 && live(sleeperPid)) { try { process.kill(sleeperPid, "SIGKILL"); } catch { /* gone */ } }
+        const hookSaw = hookFile && fs.existsSync(hookFile) ? fs.readFileSync(hookFile, "utf8") : null;
+        results[sig] = { code, wantCode, sleeperPid, aliveBefore, gone, ...(withHook ? { hookSaw } : {}), ...(err ? { err: err.trim().slice(-200) } : {}) };
+      }
+    } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ } }
+    const okAll = (["SIGINT", "SIGTERM", "SIGHUP"] as const).every((s) => results[s]?.code === results[s]?.wantCode && results[s]?.aliveBefore && results[s]?.gone)
+      && results.SIGTERM?.hookSaw === "SIGTERM:143";
+    check("PG51 ownChild reaps owned children on SIGINT (130), SIGTERM (143) and SIGHUP (129), running beforeSignalExit hooks before exit",
+      okAll, results);
+  }
 }
 
 done();

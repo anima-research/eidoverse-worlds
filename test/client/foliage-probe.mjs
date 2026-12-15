@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/foliage-probe.mjs — Video › foliage (client/lib/vegetation/foliage.js) through the REAL prepareObject.
 // A synthetic canopy: six stacked leaf planes whose texture has solid leaflets, 50% rims and see-through gaps
 // (transparent + map + opacity 1 → qualifies), and a glass pane (transparent, no map, opacity 0.4 → must not).
@@ -13,13 +14,12 @@
 //   auto      — resolves to soft on the desktop
 // Usage: bun test/client/foliage-probe.mjs   (run under a memory guard: headless Chromium renders on the CPU)
 import { launchBrowser, ownedWorld, checker, drawn } from '../harness/probe-harness.mjs';
-import { GPU_GONE_EXPR, beyondGpuNoise } from '../harness/gpu-noise.ts';
+import { GPU_GONE_EXPR, beyondGpuNoise, lostOptional } from '../harness/gpu-noise.ts';
 
 const { check, na, done } = checker();
 let pageMs = null, phases = '';   // the page's own time and each step's, on the last line: the only one a passing suite shows in the gate log (its limit is 120 s)
 const world = await ownedWorld({});
-// Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
-const { browser, page } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+const { browser, page } = await launchBrowser();
 
 // on a stall, a second short evaluate tells (a) rAF stopped from (b) a link or (c) a fence that never ends: commit message
 const STALL = `(async () => { let raf = false; requestAnimationFrame(() => { raf = true; }); const f0 = globalThis.__perf?.frameNo;
@@ -219,7 +219,7 @@ try {
     check(ROWS[3], r.odFast && r.odSoft && r.odFast.perCovered <= 1.5 && r.odSoft.perCovered > 3, `${r.odSoft?.perCovered} → ${r.odFast?.perCovered} layers/px`);
   } else {
     for (const row of ROWS) na(row, `no live device to draw on: ${JSON.stringify(pre)}`);
-    console.log(`OPTIONAL foliage-pixels: control, restore, look and fill not observable on ${process.platform}: the headless WebGPU device was gone before the probe (${JSON.stringify(pre)}); they run where a device stays up (Linux/macOS WebGL 2, a host with a GPU)`);
+    console.log(lostOptional('foliage', 'pixels', `the headless WebGPU device was gone before the probe (${JSON.stringify(pre)})`));
   }
   check('raycast: the core twin is invisible to rays (no hit is a core)', r.hits.length > 0 && r.hits.every((h) => h !== 'foliage-core'), r.hits.join(','));
   check('clones: the prototype itself gets no core', r.protoCores === 0, String(r.protoCores));

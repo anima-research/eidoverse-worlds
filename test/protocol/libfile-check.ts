@@ -1,3 +1,4 @@
+// gate: tail=2
 // @ts-nocheck
 // test/protocol/libfile-check.ts — the ONE resolver from a library path to a file (server/libfile.ts) agrees with what
 // /library serves (upstream #213's resolver contract): the resolver walks /library's own ladder, in its order, and

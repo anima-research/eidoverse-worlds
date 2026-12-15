@@ -1,3 +1,4 @@
+// gate: lane=browser timeout=985
 // test/protocol/shiplist-probe.ts — the ship list's group A in a real browser (one headless Chromium against a scratch
 // sequencer, test/harness/harness.ts scratchBench; test:protocol runs it under the house guards, like client-check):
 //   D   a desktop viewer's door: the hint bar offers "E open “Gate”" within reach; E opens it through the authority (one
@@ -28,7 +29,7 @@ import { pageWaiter, tryUntil, pause } from "../gate/wait.ts";
 // minted ids back (NODE), and N(name) reads a scene name as its id for the node-side checks
 const NAMES = ["mta", "mtb", "prbox0", "prbox1", "prbox2", "acbox", "anchor", "atbox", "box1", "clbox", "cloud", "ctbox", "cuball", "gate", "getool", "hdsign", "hpball", "htcrate", "hysign", "nhball", "nlbox", "pobase", "potop", "rbbtn", "rbtgt", "slcrate", "slfloor", "sthigh", "stlow", "syb", "syorb", "wbcrate", "wgcrate", "sba", "sbb", "crate-2", "crate-3"];
 const NODE = new Map<string, string>(); const N = (n: string) => NODE.get(n) ?? n;
-const { cdp, evalJson: evalRaw, cleanup, die, BASE, SCRATCH } = await scratchBench("shiplist", {
+const { cdp, evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE, SCRATCH } = await scratchBench("shiplist", {
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
     // standalone, the store is the checkout's assets/opt, which lacks the prop fixtures (HP's props/ball.glb): seed a scratch
@@ -83,6 +84,7 @@ const key = (code: string) => evalJson(`dispatchEvent(new KeyboardEvent('keydown
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
 const hint = `(document.getElementById('hintbar')?.textContent ?? '')`;
 
+let gpuNote = "";
 try {
   // The drawn clock, for drawnFor (above). If one wait gives up because the page has stopped drawing, later waits count
   // wall time until the page has drawn normally for 200 ms again. Otherwise each would take 20 s longer. One page
@@ -93,20 +95,17 @@ try {
       if (wall >= ms && (window.__drawnMs - d0 >= ms || window.__undrawn)) return res(true);
       if (wall >= ms + 20000) { window.__undrawn = true; (window.__drawnGaveUp ??= []).push(ms); return res(false); }
       setTimeout(tick, 16); }; tick(); });` });
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
-    window.__refused = []; window.__warned = []; window.__phys = [];
-    import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('edit-warned', (e) => __warned.push(e)); m.bus.on('thingphysics-refused', (e) => __phys.push({ verb: e.verb, code: e.refused?.code })); });` });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
-  const sections = async () => (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0;
-  const secs = (await tryUntil("the client's sections", async () => { const n = await sections(); return n >= 4 ? n : null; }, { ms: 80000, step: 500 })) ?? await sections();
-  check("boot: the client comes up", secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
+  const booted = await boot(`${BASE}/?name=${ME}&world=${WORLD}`, {
+    init: `window.__refused = []; window.__warned = []; window.__phys = [];
+    import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); m.bus.on('edit-warned', (e) => __warned.push(e)); m.bus.on('thingphysics-refused', (e) => __phys.push({ verb: e.verb, code: e.refused?.code })); });`,
+  });
+  check("boot: the client comes up", booted);
+  if (!booted) await die(1, "the page never booted");
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
 
   // each stage's verdict stands alone: a stage that throws is a FAIL of that stage, and the next still runs (the base: every stage red);
 // later stages read what earlier ones made (D's gate, F's box1, CU's cuball for FL); a STAGES= subset must list them itself
-  const ONLY = process.env.STAGES ? new Set(process.env.STAGES.split(",")) : null;   // STAGES=HT,HP runs just those (a quick look; the suite runs all)
+  const ONLY = process.env.STAGES ? new Set(process.env.STAGES.split(",")) : null;
   const stage = async (id: string, fn: () => Promise<void>) => { if (ONLY && !ONLY.has(id)) return; try { await fn(); } catch (e) { check(`${id} (the stage threw)`, false, String(e?.message ?? e)); }
     // Report once per stage any drawn wait that gave up, in the page or here, since the reads after it may have come too early.
     const gave = await evalJson(`(window.__drawnGaveUp ?? []).splice(0)`).catch(() => []);
@@ -888,9 +887,9 @@ try {
   // vertex code, and holds the renderer to zero shader errors. A function added to the language is in this sweep at once.
   await stage("SH", async () => {
   const me = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
-  await page(`if (!window.__gfx) { window.__gfx = []; window.__frames = 0; const ce = console.error; console.error = (...a) => { try { const t = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (/shader|pipeline|wgsl|program|GPUValidation/i.test(t)) window.__gfx.push(t.slice(0, 300)); } catch {} ce(...a); };
-      const core = await import('/lib/core.js'); core.renderer?.backend?.device?.addEventListener?.('uncapturederror', (e) => window.__gfx.push('gpu: ' + String(e.error?.message ?? e).slice(0, 300)));
-      const f = () => { window.__frames++; requestAnimationFrame(f); }; requestAnimationFrame(f); } return true;`);
+  await page(`window.__gfx = []; window.__frames = 0; const ce = console.error; console.error = (...a) => { try { const t = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (/shader|pipeline|wgsl|program|GPUValidation/i.test(t)) window.__gfx.push(t.slice(0, 300)); } catch {} ce(...a); };
+    const core = await import('/lib/core.js'); core.renderer?.backend?.device?.addEventListener?.('uncapturederror', (e) => window.__gfx.push('gpu: ' + String(e.error?.message ?? e).slice(0, 300)));
+    const f = () => { window.__frames++; requestAnimationFrame(f); }; requestAnimationFrame(f); return true;`);
   const frames = async (n: number) => { const f0 = await evalJson(`window.__frames`); return waitFor(`window.__frames >= ${f0 + n}`, 60000); };
   const sweep = await page(`const n = await import('/lib/net.js'); const L = await import('/shared/shaderlang.js');
     const VALS = { float: 'uv.x', vec2: 'uv', vec3: 'position', vec4: 'vertexColor' }, T = ['float', 'vec2', 'vec3', 'vec4'];
@@ -925,12 +924,10 @@ try {
   // for what it drew), so a mesh off camera or culled can't pass as "no errors"
   await page(`const w = await import('/lib/world.js'); for (const id of window.__shIds) w.entities.get(id)?.traverse((o) => { if (o.isMesh && !o.userData.__counted) { o.userData.__counted = true; o.userData.__draws = 0; o.frustumCulled = false; const was = o.onAfterRender; o.onAfterRender = function (...a) { o.userData.__draws++; return was.apply(this, a); }; } }); return true;`);
   const drawnExpr = `import('/lib/world.js').then((w) => window.__shIds.map((id) => { let n = 0; w.entities.get(id)?.traverse((o) => { if (o.isMesh) n = Math.max(n, o.userData.__draws ?? 0); }); return n; }))`;
-  const allDrawn = await waitFor(`${drawnExpr}.then((d) => d.every((n) => n >= 10))`, 60000); await frames(20);
-  const [gfx, draws] = [await evalJson(`window.__gfx`), await evalJson(drawnExpr)];
   // A software renderer (a CI host with no graphics card: SwiftShader, llvmpipe) builds shaders off the frame and takes
   // minutes over these: the frames go by and the meshes are not drawn yet, so "no errors" there says nothing about the
-  // graphics card. Such a host is named and the verdict on the card is left to the hosts that have one (a Mac, a
-  // runner with a GPU); on a graphics card every sweep mesh must be drawn.
+  // graphics card. Detect it first so a software host waits briefly (5 s) instead of burning 60 s waiting for all draws
+  // that will only be marked OPTIONAL anyway; on a real graphics card every sweep mesh must be drawn (60 s budget).
   // What the browser itself says it draws with, asked both ways whatever backend the client chose: a scratch WebGL
   // context's renderer name, and the WebGPU adapter (a fallback adapter is a software one).
   const drawsWith = await evalJson(`(async () => { const gl = document.createElement('canvas').getContext('webgl2') ?? document.createElement('canvas').getContext('webgl'); const ext = gl?.getExtension?.('WEBGL_debug_renderer_info');
@@ -939,7 +936,10 @@ try {
     return { gl: glName, gpu: a ? [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(' ') : null, fallback: !!a && (i.isFallbackAdapter === true || a.isFallbackAdapter === true), backend: (await import('/lib/core.js')).renderer?.backend?.isWebGPUBackend ? 'webgpu' : 'webgl' }; })()`);
   const SOFT = /swiftshader|llvmpipe|lavapipe|software|basic render|warp/i;
   const software = drawsWith && (drawsWith.fallback || SOFT.test(drawsWith.gl) || SOFT.test(drawsWith.gpu ?? "")) ? `${drawsWith.backend}: ${drawsWith.gl || drawsWith.gpu || "a fallback adapter"}` : null;
-  if (software && !allDrawn) console.log(`OPTIONAL SH1-on-a-graphics-card: this host draws with a software renderer (${String(software).slice(0, 80)}), which had drawn ${draws.filter((n: number) => n > 0).length} of ${draws.length} sweep meshes in 60 s; the row below holds only that nothing it built was refused`);
+  const drawWaitMs = software ? 5000 : 60000;
+  const allDrawn = await waitFor(`${drawnExpr}.then((d) => d.every((n) => n >= 10))`, drawWaitMs); await frames(software ? 5 : 20);
+  const [gfx, draws] = [await evalJson(`window.__gfx`), await evalJson(drawnExpr)];
+  if (software && !allDrawn) console.log(`OPTIONAL SH1-on-a-graphics-card: this host draws with a software renderer (${String(software).slice(0, 80)}), which had drawn ${draws.filter((n: number) => n > 0).length} of ${draws.length} sweep meshes in ${drawWaitMs / 1000} s; the row below holds only that nothing it built was refused`);
   check(`SH1 every function in every argument form (${sweep?.calls} calls in ${sweep?.shaders} shaders, pixel and vertex code) builds a shader the graphics card accepts: every sweep mesh drawn ten times and more, and zero shader errors`,
     sweep?.calls > 150 && sweep.bad.length === 0 && sweep.made === sweep.shaders && allDressed && (allDrawn || !!software) && gfx.length === 0, { sweep, allDressed, allDrawn, software, drawsWith, draws, gfx: gfx.slice(0, 3) });
   // SH2..SH5 on a library model (a classic material: the copy is its node twin) beside an untouched one
@@ -1332,8 +1332,8 @@ try {
   check("NP1 a request in flight (sent on a live socket) when the socket drops is answered at the drop (offline), not 15 s later", r?.live && r.went === 1 && r?.out?.ok === false && r?.out?.refused?.code === "offline" && r.ms >= 250 && r.ms < 1500, r);
   check("NP2 …and the client reconnects", await waitFor(`import('/lib/net.js').then((m) => m.net.joined)`, 15000));
   });
-  check("errors: no page error", await evalJson(`__errs.length === 0`), await evalJson(`__errs`));
+  gpuNote = await pageErrors(check, "errors: no page error");
 } catch (e) { check("the run threw", false, String(e?.stack ?? e)); }
-console.log(`[shiplist-probe] ${tally.passed} passed, ${tally.failed} failed`);
+console.log(`[shiplist-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

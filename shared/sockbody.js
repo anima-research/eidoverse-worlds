@@ -1,4 +1,5 @@
 import { REACH_CHAINS } from './joints.js';
+import { qRotate } from './rot.js';
 import { HUMANOID_BONES } from './humanoid.js';
 import { checkAccepts, checkKeys, nearMiss } from './grab.js';
 import { isReservedAnimName } from './animdefs.js';
@@ -6,6 +7,7 @@ import { BUILTIN_IDS, isWhoValue, whoWords, readWho } from './protocol/roles.js'
 import { COMPONENTS, materialize } from './protocol/componentspec.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
+import { MOVER } from './mover.js';
 
 export const ANCHORS = COMPONENTS.station.enums.anchor;
 const LEAVE_BY = COMPONENTS.station.enums.leaveBy;
@@ -109,6 +111,48 @@ export const vacatedFromMine = (u, mount) => !!(u && mount && typeof u.socket ==
 /** Where the authority let me go (`vacated {at}`, its track of my body restarts there): [x, y, z] or null. The browser and the
  *  agent both stand there, so the body and the authority's track start together. */
 export const vacatedAt = (u) => (Array.isArray(u?.at) && u.at.length === 3 && u.at.every((n) => typeof n === 'number' && Number.isFinite(n)) ? u.at.slice() : null);
+/** Default step-out distance (m) along a seat's yaw when no station.exit is authored. */
+const SEAT_EXIT_STEP_M = 0.7;
+
+function applyHostLinear(host, v) {
+  if (host.lin) return [
+    host.lin[0][0] * v[0] + host.lin[0][1] * v[1] + host.lin[0][2] * v[2],
+    host.lin[1][0] * v[0] + host.lin[1][1] * v[1] + host.lin[1][2] * v[2],
+    host.lin[2][0] * v[0] + host.lin[2][1] * v[1] + host.lin[2][2] * v[2],
+  ];
+  const s = host.scale3 ?? [1, 1, 1];
+  return qRotate(host.quat, [v[0] * s[0], v[1] * s[1], v[2] * s[2]]);
+}
+
+/** Where a body lands when leaving a seat (browser localbody.js and headless agent.ts share this rule):
+ *  1. explicit authority `at` (`vacated.at`) — returned verbatim (`fromAt: true`, caller skips grounding);
+ *  2. declared `exit` (`station.exit`, [x, y, z] or [x, y, z, yaw] in `host`'s frame) when `host` resolves;
+ *  3. 0.7 m along `seat.yaw` from `seat.pos`, checking clearance out to `0.7 + radius` (`MOVER.body.radius`)
+ *     via `isClear(from, reach)`; if blocked, the seat's own `seat.pos` (never refuse to stand).
+ *  Note: clearance covers structure walls on the headless agent (`walkStructures`) and one ray on the browser
+ *  (`raySegment`); furniture clearance is a known follow-up. */
+export function seatExitPos({ at = null, seat = null, exit = null, host = null, fallbackPos = [0, 0, 0], fallbackYaw = 0, isClear = null, radius = MOVER.body.radius }) {
+  const yaw0 = isNum(seat?.yaw) ? seat.yaw : fallbackYaw;
+  if (Array.isArray(at) && at.length === 3 && at.every(isNum)) {
+    return { pos: [at[0], at[1], at[2]], yaw: yaw0, fromAt: true };
+  }
+  let yaw = yaw0;
+  let pos = seat?.pos ? [seat.pos[0], seat.pos[1], seat.pos[2]] : [fallbackPos[0], fallbackPos[1], fallbackPos[2]];
+  if (exit && host?.pos) {
+    const d = applyHostLinear(host, [exit[0], exit[1], exit[2]]);
+    pos = [host.pos[0] + d[0], host.pos[1] + d[1], host.pos[2] + d[2]];
+    if (exit.length === 4) {
+      const f = applyHostLinear(host, [Math.sin(exit[3]), 0, Math.cos(exit[3])]);
+      if (Math.hypot(f[0], f[2]) > 1e-9) yaw = Math.atan2(f[0], f[2]);
+    }
+  } else if (seat?.pos) {
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const step = [seat.pos[0] + dx * SEAT_EXIT_STEP_M, seat.pos[1], seat.pos[2] + dz * SEAT_EXIT_STEP_M];
+    const reach = [seat.pos[0] + dx * (SEAT_EXIT_STEP_M + radius), seat.pos[1], seat.pos[2] + dz * (SEAT_EXIT_STEP_M + radius)];
+    pos = (!isClear || isClear(seat.pos, reach)) ? step : [seat.pos[0], seat.pos[1], seat.pos[2]];
+  }
+  return { pos, yaw, fromAt: false };
+}
 /** How near a body must be to sit (a sit from afar would be an unlogged teleport): within `r` m on the ground and
  *  `up`/`down` m of the feet (client/lib/player/localbody.js nearestSeat); the authority allows `lag` more on each, since its
  *  track trails a walking body by one tracked step (client/lib/thingphysics.js, 5 a second). */
@@ -121,7 +165,7 @@ export function inOccupyReach(feet, seat, lag = 0) {
 /** Is a leave request of this kind allowed by the socket? kind: 'move' (a movement key), 'jump', 'menu' (the explicit
  *  get-up), 'script', 'escape'. A seat whose input takes the movement keys (drive, walk) never treats them as "get off".
  *  'escape' is the exit no seat can take away: holding the get-up for ESCAPE_HOLD_S, repeating it within ESCAPE_REPEAT_S
- *  of a refusal, or an agent's detach {escape: true}. A seat may make leaving deliberate, never impossible. */
+ *  of a refusal, or an agent's vacate {escape: true}. A seat may make leaving deliberate, never impossible. */
 export function mayLeave(body, kind) {
   if (!body) return true;
   if (kind === 'script' || kind === 'escape') return true;
@@ -312,7 +356,7 @@ export function socketsIn(entities, host, opts) {
   return socketsUnder(host, (h) => Object.keys(E).filter((k) => up(k) === h), recC, opts);
 }
 /** One line saying what a body does at a socket, for anyone reading it as text (the agent process's look, the sit reply).
- *  door: the agents' door reads it, so the way off is the door's own (detach, or a move; detach {escape: true} past a
+ *  door: the agents' door reads it, so the way off is the door's own (vacate, or a move; vacate {escape: true} past a
  *  seat that holds you), not a person's controls (X, get up, jump: no agent has them). */
 export function describeBody(slot, b, { door = false } = {}) {
   if (!b) return `${slot}: an attach point (things only)`;
@@ -325,7 +369,7 @@ export function describeBody(slot, b, { door = false } = {}) {
   if (b.input.move === 'drive') bits.push('drives it (movement is throttle/steer)'); else if (b.input.move === 'walk') bits.push('movement shapes your pose');
   if (b.input.look === 'locked') bits.push('view locked forward'); else if (b.look.limited) bits.push(`head turns ${b.look.yaw[0]}…${b.look.yaw[1]}°`);
   if (b.enter || b.approach) bits.push(`gets on${b.approach ? ' from its approach point' : ''}${b.enter ? ` with ${b.enter}` : ''}`);
-  if (door) bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (detach {escape: true} gets you up anyway)' : 'detach, or a move, gets you off');
+  if (door) bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (vacate {escape: true} gets you up anyway)' : 'vacate, or a move, gets you off');
   else bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (hold X to get up anyway)' : b.leaveBy === 'menu' ? 'get up explicitly to leave' : b.leaveBy === 'jump' ? 'jump or get up to leave' : 'walk or get up to leave');
   if (b.fromSeat) bits.push('you can move here from another seat');
   if (b.who) bits.push(`${whoWords(b.who)} only`);

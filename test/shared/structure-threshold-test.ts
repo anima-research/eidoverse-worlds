@@ -34,7 +34,8 @@ function setTerrain(a: WorldAgent, heightAt: (x: number, z: number) => number) {
   const g = (a as any).ground; g.terrain = { heightAt }; g.navTerrainRev++;
 }
 function standOn(a: WorldAgent, entity: string, level: number, height: number) {
-  (a as any).walkSupport=()=>({kind:"floor",height,entity,level});
+  (a as any).walkSupport = () => ({ kind: "floor", height, entity, level });
+  (a as any).groundAt = () => height;
 }
 try {
   // ============================================================ the authored-plan cache (from route-preparation-test)

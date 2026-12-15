@@ -1,3 +1,4 @@
+// gate: also=mutants:"--mutants"
 // lightrig.js's shadows, three sequences, one suite: casters FADE in and out of the budget (R 10-11); the follow box,
 // the caster budget and the light slots rank from the camera's WORLD position (VR parents the camera to the rig); the
 // resident's shadow switch and the lamp's casting slot agree. lightrig reads the shadow preference AT IMPORT, so those

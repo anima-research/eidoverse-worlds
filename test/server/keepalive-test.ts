@@ -7,11 +7,10 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, startServer, startDoor } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 
-const WPORT = freePort(8957), MPORT = freePort(WPORT + 1);
 // MISSES is overridable so the suite can prove this test has teeth: run it
 // with KEEPALIVE_MISSES=1 (the old single-miss behaviour) and the
 // survive-a-miss assertion must FAIL.
@@ -24,21 +23,9 @@ await Bun.write(tokensPath, JSON.stringify({ "keepalive-labtok": { id: "claude",
 const S = suite("keepalive");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
 
-// process.execPath, not "bun": the PATH "bun" is an npm .cmd shim on Windows
-// whose pid dies immediately, orphaning both of these on their ports where
-// they poison the next run.
-const world = Bun.spawn([process.execPath, "server/server.ts"], {
-  env: { ...process.env, ...scratchState(), PORT: String(WPORT), WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath },   // the world honours the same enrolments the MCPL door does
-  stdout: "ignore", stderr: "ignore",
-});
-const mcpl = Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  env: {
-    ...process.env, MCPL_PORT: String(MPORT),
-    WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
-    MCPL_PING_SEC: String(PING_SEC), MCPL_PING_MISSES: String(MISSES), MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
-  },
-  stdout: "ignore", stderr: "ignore",
-});
+let world: Awaited<ReturnType<typeof startServer>> | null = null;
+let startedDoor: Awaited<ReturnType<typeof startDoor>> | null = null;
+let MPORT = 0;
 
 /** Minimal masked client text frame (payloads here are well under 64KiB). */
 function textFrame(s: string): Buffer {
@@ -94,13 +81,17 @@ async function handshake(p: Peer) {
   await until("the door answered initialize", () => p.heard.includes('"result"'));
   p.send(INITED);
 }
-const listening = (port: number) => new Promise<boolean>((res) => {
-  const s = connect(port, "127.0.0.1"); s.on("connect", () => { s.destroy(); res(true); }); s.on("error", () => res(false));
-});
-
 try {
-  await until("the world serves", () => fetch(`http://127.0.0.1:${WPORT}/`).then(() => true, () => false), { ms: 20_000 });
-  await until("the MCPL door listens", () => listening(MPORT), { ms: 20_000 });
+  world = await startServer({
+    ...process.env, WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
+  }, worldsDir, { from: 8957, ms: 20_000, tag: "world" });
+  if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.logPath}`);
+  startedDoor = await startDoor({
+    ...process.env, WORLD_URL: `ws://127.0.0.1:${world.port}/ws`,
+    MCPL_PING_SEC: String(PING_SEC), MCPL_PING_MISSES: String(MISSES), MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
+  }, worldsDir, { from: world.port + 1, ms: 20_000, tag: "door" });
+  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
+  MPORT = startedDoor.port;
 
   // ── a thinking agent: connected, handshaken, then silent ──
   const quiet = await deafPeer();
@@ -135,6 +126,8 @@ try {
 } catch (e) {
   check("the suite ran to the end", false, (e as Error).stack);
 } finally {
-  world.kill(); mcpl.kill();
+  const procs = [world?.proc, startedDoor?.proc].filter((p): p is Bun.Subprocess => !!p);
+  for (const p of procs) p.kill();
+  await Promise.all(procs.map((p) => p.exited));
 }
 S.done();

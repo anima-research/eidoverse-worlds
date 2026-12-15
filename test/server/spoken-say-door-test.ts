@@ -3,15 +3,14 @@
 // an owned scratch sequencer + door, and watches the world socket for what truly
 // lands in the log: a tool dispatch that rebuilt {text} bare would strip the valid
 // trio at exactly this door, and only a call through the door can see that.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, ownChild, PORT_TAKEN, saysIn, startServer } from "../harness/harness.ts";
+import { foundWorlds, saysIn, scratchState, startDoor, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
-import { until, WAIT_SCALE } from "../gate/wait.ts";
+import { until } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
-const NONCE = `spokensay-${process.pid}-${Date.now()}`;   // the door's /healthz echoes it: the responder is our child
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-spokensay-"));
 foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
 // a scratch enrolment both doors honour ("dev-token" is in the tracked example, which the registry refuses anywhere)
@@ -20,48 +19,33 @@ await Bun.write(tokensPath, JSON.stringify({ "spokensay-labtok": { id: "claude",
 const S = suite("spoken-say-door");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
 
-// freePort's port is free when it looks, not when the child binds: under a loaded gate a neighbour's server can win it
-// first. Then our child exits (EADDRINUSE) and the neighbour answers in its place: this suite once read another
-// world's says ("2 says", "not in a world"). So readiness is identity. The world comes from the harness's startServer,
-// which knows its own child by nonce and moves to a fresh port when one is taken. startServer starts only
-// server/server.ts, so the door keeps its own loop: it is ready when /healthz echoes this try's nonce, a door that exits
-// saying its port is taken is started again on a fresh one, and any other early exit fails at once.
-// Each child's output goes to a log in `logs`; a fatal prints the tails, and the logs stay. A clean run removes them.
-const logs = mkdtempSync(join(tmpdir(), "eido-spokensay-logs-"));
-let world: Awaited<ReturnType<typeof startServer>>["proc"] | undefined, mcpl: ReturnType<typeof Bun.spawn> | undefined, worldLog = "", mcplLog = "";
-let WPORT = 0, MPORT = 0;
-const tailOf = (f: string) => { try { return readFileSync(f, "utf8").split("\n").slice(-15).join("\n"); } catch { return ""; } };
-async function boot() {
-  const w = await startServer({ ...process.env, WORLDS_DIR: worldsDir, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath }, logs, { from: 8800, tag: "world", ms: 20_000 });
-  world = w.proc; WPORT = w.port; worldLog = w.log;
-  if (w.dead) throw new Error(`the world on :${WPORT} never answered:\n${tailOf(worldLog + ".err")}`);
-  for (let attempt = 1; ; attempt++) {
-    MPORT = freePort(11800); const nonce = `${NONCE}-${attempt}`; mcplLog = join(logs, `door-${attempt}.log`);
-    const door = mcpl = ownChild(Bun.spawn(["bun", "mcpl/net-server.ts"], {
-      env: { ...process.env, MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`, MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json", MCPL_INSTANCE_NONCE: nonce },
-      stdout: Bun.file(mcplLog), stderr: Bun.file(mcplLog + ".err"),
-    }));
-    const d = await until("the owned door answers /healthz with our nonce", async () => world!.exitCode != null || world!.signalCode != null ? "world exited"
-      : door.exitCode != null || door.signalCode != null ? "exited"
-      : (await (await fetch(`http://127.0.0.1:${MPORT}/healthz`, { signal: AbortSignal.timeout(2000) })).text()).includes(nonce) ? "owned" : undefined, { ms: 20_000 });
-    if (d === "owned") return;
-    if (d === "world exited") throw new Error(`the world on :${WPORT} exited while the door came up:\n${tailOf(worldLog + ".err")}`);
-    await door.exited; const err = tailOf(mcplLog + ".err");
-    // a taken port is the one exit that starts the door again; any other is a real failure
-    if (!PORT_TAKEN.test(err)) throw new Error(`the door on :${MPORT} exited (${door.exitCode ?? door.signalCode}) before it answered, not for a lost port:\n${err}`);
-    if (attempt === 3) throw new Error(`the door lost its port 3 times; the last one said:\n${err}`);
-    console.log(`(the door on :${MPORT} lost its port to a neighbour; starting it again on a fresh port)`);
+let world: Awaited<ReturnType<typeof startServer>> | null = null;
+let mcpl: Awaited<ReturnType<typeof startDoor>> | null = null;
+const showLog = (log: string, name: string) => {
+  for (const [label, f] of [["out", log], ["err", log + ".err"]] as const) {
+    try { const text = readFileSync(f, "utf8"); if (text.trim()) console.log(`--- ${name} ${label} (tail) ---\n${text.split("\n").slice(-15).join("\n")}`); } catch { /* none */ }
   }
-}
+};
 
 try {
-  await boot();
+  world = await startServer(
+    { ...process.env, ...scratchState(), WORLDS_DIR: worldsDir, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath },
+    worldsDir, { from: 8800, probe: "/worlds", ms: 20_000, tag: "world" },
+  );
+  if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.logPath}`);
+  const WPORT = world.port;
+  mcpl = await startDoor(
+    { ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`, MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json" },
+    worldsDir, { from: 11800, ms: 20_000, tag: "door" },
+  );
+  if (mcpl.dead) throw new Error(`MCPL door failed to start (exit ${mcpl.proc.exitCode}); logs at ${mcpl.logPath}`);
+  const MPORT = mcpl.port;
 
   // World-side watcher: the ground truth for what reached the log.
   const seen: any[] = [];
   const watcher = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);
   await new Promise<void>((res, rej) => {
-    const t = setTimeout(() => rej(new Error("watcher join timeout — is the owned world up?")), Math.round(8000 * WAIT_SCALE));
+    const t = setTimeout(() => rej(new Error("watcher join timeout — is the owned world up?")), 8000);
     watcher.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); seen.push(m);
       if (m.type === "snapshot") { clearTimeout(t); res(); } };
     watcher.onopen = () => watcher.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "watcher", spectate: true, replica: true }));
@@ -225,11 +209,9 @@ try {
 } catch (e) {
   S.ok(false, "the run reaches its end without throwing", (e as Error).message);   // S.fail is a getter: `S.fail++` threw here and hid e
   console.log(`\x1b[31mFATAL\x1b[0m ${(e as Error).message}\n${(e as Error).stack}`);
-  for (const [name, f] of [["world", worldLog], ["door", mcplLog]]) for (const ext of ["", ".err"]) {
-    const t = f && tailOf(f + ext); if (t.trim()) console.log(`--- ${name} ${ext ? "err" : "out"} (tail) ---\n${t}`);
-  }
+  if (world) showLog(world.logPath, "world");
+  if (mcpl) showLog(mcpl.logPath, "mcpl");
 } finally {
-  world?.kill(); mcpl?.kill();
-  if (!S.fail && !process.env.PROTOCOL_KEEP) rmSync(logs, { recursive: true, force: true });
+  await Promise.all([mcpl?.close(), world?.close()]);
 }
 S.done();

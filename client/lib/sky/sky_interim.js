@@ -1,5 +1,6 @@
 import { THREE, scene, camera } from '../core.js';
 import { bus } from '../base.js';
+import { atFarPlane } from './sky-far.js';
 
 const R = 14000;
 let mesh = null, uni = null, lastKey = '';
@@ -28,7 +29,8 @@ export function showInterimSky(uniforms) {
   if (!mesh) {
     const g = new THREE.SphereGeometry(R, 32, 16);
     g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
-    mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false }));
+    mesh = new THREE.Mesh(g, new THREE.MeshBasicNodeMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false }));
+    mesh.material.vertexNode = atFarPlane;
     mesh.name = 'interim sky'; mesh.renderOrder = -101; mesh.frustumCulled = false; mesh.userData.noCamCollide = true;
     mesh.userData.noSupportCheck = true;
     lastKey = '';

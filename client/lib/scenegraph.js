@@ -56,9 +56,6 @@ export function treeData() {
 }
 
 let editingComp = null;
-// the 📜 badges the tree last painted; a skipped paint (an input had focus) leaves it old, so the next poll paints the change
-let paintedBadges = null;
-const badgeKey = () => behaviorRows.map((b) => `${b.attach} ${b.id}`).join('\n');
 
 function paintScene(force = false) {
   if (!sceneBody) return;
@@ -68,7 +65,6 @@ function paintScene(force = false) {
     const ae = document.activeElement;
     if (sceneBody.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae?.tagName ?? '')) return;
   }
-  paintedBadges = badgeKey();   // what this paint shows: the scripts poll repaints when the roster no longer matches it (#327)
   const { roots, kids, occupants } = treeData();
   const rows = [];
   const row = (id, depth) => {
@@ -273,13 +269,18 @@ let pollTimer = null;
 let rosterMiss = null;
 let rosterAsked = 0, rosterShown = 0;
 
+const badgeSig = (rows) => rows.map((b) => `${b.attach ?? ''}\0${b.id}`).join('\n');
 async function refreshRoster() {
   const n = ++rosterAsked;
   let r = null, miss = null;
   try { r = await requestDebug({ scripts: true }); } catch (e) { miss = e.message; }
-  if (n < rosterShown) return;
+  if (n < rosterShown) return false;
   rosterShown = n; rosterMiss = miss;
-  if (r) behaviorRows = (r.events ?? []).filter((e) => e.kind === 'script');
+  if (!r) return false;
+  const next = (r.events ?? []).filter((e) => e.kind === 'script');
+  const changed = badgeSig(next) !== badgeSig(behaviorRows);
+  behaviorRows = next;
+  return changed;
 }
 
 let paintAsked = 0, paintShown = 0;
@@ -332,14 +333,13 @@ export function initSceneGraph() {
   bus.on('hydrated', () => { if (replica.active && scriptsApi) { scriptsApi.remove(); scriptsApi = null; } });
   scriptsApi = makeSection('📜 scripts', async (body) => {
     scriptsBody = body;
-    await refreshRoster();
+    if (await refreshRoster() && sceneApi?.isOpen) paintScene();
     await paintScripts();
     clearInterval(pollTimer);
     pollTimer = setInterval(async () => {
       if (!scriptsApi?.isOpen) { clearInterval(pollTimer); pollTimer = null; return; }
-      await refreshRoster();
+      if (await refreshRoster() && sceneApi?.isOpen) paintScene();
       await paintScripts();
-      if (sceneApi?.isOpen && badgeKey() !== paintedBadges) paintScene();   // the tree's 📜 badges come from this roster too (#327)
     }, 2500);
   }, { id: 'scripts' });
 

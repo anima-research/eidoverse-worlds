@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isWorldDir, isPreNamesDir, isSwapUnfinished, swapRecovery } from "./livehost.ts";
+import { isWorldDir, isPreNamesDir, isSwapUnfinished, swapRecovery, worldDirConflict } from "./livehost.ts";
 import { notPlainIn, notPlainWords } from "./backups.ts";
-import { collidedBootLine } from "./collided.ts";
+import { collidedBootLine, caseCollidedBootLine } from "./collided.ts";
+import { WORLD_CLI_RE, foldWorldName } from "../shared/worldname.js";
 
 export type OldWorldKind = "translatable" | "pre-names";
 export type OldWorld = {
@@ -30,7 +31,6 @@ export function noFoldRefusal(world: string, native: boolean): string {
     : `"${world}" needs a client that folds its log, and this one doesn't — reload the page for the current client, or update the agent`;
 }
 
-const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const TOOL = "bun tools/world.ts";
 export const HASH_PLACEHOLDER = "<the report hash the dry run printed>";
 /** Who claims a world with no owner (tools/world.ts --claim): the operator running the commands, as the browser path's upgrader does. */
@@ -49,10 +49,11 @@ export const OPERATOR_BIND = "bun tools/operator/operator-repair.ts bind ";
 export const forOperator = (s: string, worldsDir: string) => s.replaceAll(OPERATOR_BIND, () => `WORLDS_DIR=${shellWord(worldsDir)} ${OPERATOR_BIND}`);
 
 function freeName(dir: string, name: string): string {
+  const base = foldWorldName(name);
   for (let k = 2; ; k++) {
     const tail = `-${k}`;
-    const cand = name.slice(0, 64 - tail.length) + tail;
-    if (!fs.existsSync(path.join(dir, cand))) return cand;
+    const cand = base.slice(0, 64 - tail.length) + tail;
+    if (!worldDirConflict(dir, cand)) return cand;
   }
 }
 
@@ -64,7 +65,7 @@ export function visitorText(name: string, kind: OldWorldKind): string {
 
 /** The old world at `dir/name`, or null when that is a current world, holds no old log (an empty directory), or is missing. */
 export function oldWorldAt(dir: string, name: string): OldWorld | null {
-  if (!NAME.test(name)) return null;
+  if (!WORLD_CLI_RE.test(name)) return null;
   const d = path.join(dir, name);
   let st: fs.Stats; try { st = fs.lstatSync(d); } catch { return null; }
   if (!st.isDirectory() || isWorldDir(d) || isSwapUnfinished(d)) return null;
@@ -93,15 +94,17 @@ export function oldWorldsIn(dir: string): OldWorld[] {
 /** Every world in `dir` whose in-place translation stopped mid-swap (it holds livehost's SWAP_MARKER), by name. */
 export function interruptedSwapsIn(dir: string): string[] {
   let names: string[]; try { names = fs.readdirSync(dir).sort(); } catch { return []; }
-  return names.filter((n) => NAME.test(n) && isSwapUnfinished(path.join(dir, n)));
+  return names.filter((n) => WORLD_CLI_RE.test(n) && isSwapUnfinished(path.join(dir, n)));
 }
 export const interruptedVisitorText = (name: string) => `"${name}" is in the middle of a one-time conversion that was interrupted, so it can't open yet. Whoever runs this server needs to finish it. Nothing is lost.`;
 
-/** `collided`: the index's collided worlds (worldindex.ts collidedWorlds), so no log is read here. */
-export function bootNotice(dir: string, collided: { name: string; ids: string[] }[] = []): string {
-  const half = [...interruptedSwapsIn(dir).map((n) => `[boot] world "${n}" is NOT being served: ${swapRecovery(n, `WORLDS_DIR=${shellWord(dir)} ${TOOL}`)}`),
-    ...collided.map((c) => collidedBootLine(c.name, c.ids))].join("\n");
-  const old = oldWorldsIn(dir);
+/** `collided` / `caseCollided`: the index's collided worlds (worldindex.ts), so no log is read here. */
+export function bootNotice(dir: string, collided: { name: string; ids: string[] }[] = [], caseCollided: string[][] = []): string {
+  const ccNames = new Set(caseCollided.flat());
+  const half = [...interruptedSwapsIn(dir).filter((n) => !ccNames.has(n)).map((n) => `[boot] world "${n}" is NOT being served: ${swapRecovery(n, `WORLDS_DIR=${shellWord(dir)} ${TOOL}`)}`),
+    ...collided.filter((c) => !ccNames.has(c.name)).map((c) => collidedBootLine(c.name, c.ids)),
+    ...caseCollided.map((siblings) => caseCollidedBootLine(siblings))].join("\n");
+  const old = oldWorldsIn(dir).filter((o) => !ccNames.has(o.name));
   if (!old.length) return half;
   const blocks = old.map((o) => {
     const at = path.relative(dir, o.file).split(path.sep).join("/");

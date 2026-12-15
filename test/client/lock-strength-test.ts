@@ -1,3 +1,4 @@
+// gate: lane=browser
 // lock-strength-test — the Hierarchy row's padlock word is the strength of the lock the thing holds now.
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/lock-strength-test.ts
@@ -7,7 +8,7 @@ import { pageWaiter, tryUntil } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
 
 const WORLD = 'locks';
-const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench('lock-strength', { worlds: [WORLD], owner: 'editbot', serverEnv: { TRUST_NAMES: '1', ACT_RATE: '1000' } });
+const { evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE } = await scratchBench('lock-strength', { worlds: [WORLD], owner: 'editbot', serverEnv: { TRUST_NAMES: '1', ACT_RATE: '1000' } });
 const evalJson = pagedEval(evalRaw, ['crate', 'chest']);
 const { check, tally } = mkCheck();
 const waitFor = pageWaiter(evalJson, 20000);
@@ -17,12 +18,11 @@ const ask = (verb: string, args: string) => evalJson(`import('/lib/net.js').then
 const folded = (expr: string) => waitFor(`import('/lib/net.js').then((m) => { const e = m.replica.st.entities; return ${expr}; })`);
 
 let ws: WebSocket | null = null;
+let gpuNote = '';
 try {
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));` });
-  await cdp.send('Page.navigate', { url: `${BASE}/?name=editbot&world=${WORLD}` });
-  const secs = (await tryUntil('the client boots', async () => { const n = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; return n >= 4 ? n : 0; }, { ms: 60000 })) ?? 0;
-  check('client boots', secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, 'the client did not boot');
+  const booted = await boot(`${BASE}/?name=editbot&world=${WORLD}`, { splashBypass: false, ms: 60_000 });
+  check('client boots', booted);
+  if (!booted) await die(1, 'the client did not boot');
   check('the fold is live', await waitFor(`import('/lib/net.js').then((m) => m.replica.active)`));
 
   const replies = new Map<string, (r: any) => void>();
@@ -143,11 +143,11 @@ try {
   // the control: Unlock on the question about the lock there now lifts it
   if (ls8.again) await press('Unlock');
   check('LS8b …and Unlock on that question lifts it', ls8.again && await folded(`!e['crate']?.c.lock`), JSON.stringify(ls8));
-  check('no page errors', (await evalJson(`window.__errs`))?.length === 0, JSON.stringify(await evalJson(`window.__errs`)));
+  gpuNote = await pageErrors(check, 'no page errors');
 } catch (e: any) { check('the test ran to the end', false, String(e?.stack ?? e).slice(0, 500)); }
 finally {
   (ws as WebSocket | null)?.close();
-  console.log(`\n${tally.passed} passed, ${tally.failed} failed`);
+  console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
   await cleanup(tally.failed ? 1 : 0);
 }
 process.exit(tally.failed ? 1 : 0);

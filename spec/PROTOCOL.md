@@ -277,7 +277,12 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   exit?, leaveBy?, who?}` (what a person's body does at that socket, on the same entity; `anim`, like
   `grabbable.anim`, is an open name of a pose (one frame, only the bones it names) or a clip (more than one key):
   a name the body doesn't know plays its default, never a refusal; the old `sockets` map is no name here: only the
-  v1 translator knows it, and lifts it into socket children with their stations and a socket's old `body` block into its station),
+  v1 translator knows it, and lifts it into socket children with their stations and a socket's old `body` block into its station); a socket takes a thing when its `accepts` and the thing's `grabbable.fits` share a keyword, it holds nothing and no one, and it isn't
+  locked: a let-go snaps into the nearest such socket within its `radius`, and `put {id, to, socket?}` aims at one socket of `to`
+  (by name; absent, the free one nearest the hand) within the hand's reach instead, refused `not-found`, `disabled`,
+  `doesnt-fit`, `occupied`, `locked` or `out-of-reach` by the first check it fails, never set down elsewhere; a thing that goes home
+  when let go (`grabbable.release: "return"`) is refused `doesnt-apply`, as a let-go never snaps it; one with `returnAfter` snaps in either
+  way and goes home when left alone that long, which the reply says),
   `params`, `reactions`, `lock`, `hidden`, `disabled`, `clickthrough`,
   `collider {shape, enabled?, blocks?, layer?, mask?}` (mesh, box or sphere; absent, its size decides), `places` (named places to walk to, in the
   thing's own frame; on `@world`, world coordinates),
@@ -570,22 +575,64 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   address (`sha256:<64 hex>`; an `eido:sha256/<64 hex>` spelling stored
   before 10-17 is read as the same bytes), whose
   emitters are modules (spawn, shape, velocity, forces, rotation, size,
-  colour, render) and whose `params` are the knobs an instance may set. A
+  colour, collision, sub, render) and whose `params` are the knobs an
+  instance may set. An emitter's `space` is `local` (it rides its thing)
+  or `world` (a particle stays where it was born, and `velocity.inherit`
+  takes the emitter's own motion). It is born on Godot's cycle (`amount`
+  every `lifetime`), or at `spawn.rate` a second and in `spawn.bursts`,
+  where `amount` is only the pool's cap (`oneShot`, `explosiveness` and
+  `randomness` shape a cycle, so they are refused beside either).
+  `velocity.radial` is a launch impulse at birth, out from the emitter's
+  origin; for an emitted or sub-emitted burst it is out from the burst's
+  point. `collision` makes particles
+  meet the world's collision surfaces (today its ground and water, as each
+  viewer draws them; more may join; `mask` names the ones it meets), and
+  bounce or vanish there, their centre `radius` × half their size from
+  the surface (Unity's radiusScale: 1 rests a particle on its edge).
+  The ground is solid, and under it is inside it; water is crossed either
+  way, so rain goes in and bubbles come out. An impact is an arrival: a
+  particle at rest on a surface doesn't hit it again every frame. `sub`
+  is a list: each entry's `on` (required: `collision`, `birth` or
+  `death`, a lifetime's end) starts `count` particles in another emitter
+  of the same document, which is then born only that way (it collides
+  only if it has its own `collision`, and starts on its parent's side of
+  each surface they both meet).
+  `velocity.inherit` is the share of a parent's velocity a particle
+  starts with. `render.mode` draws a particle facing the camera, along
+  its motion (`stretched`), flat on the floor (`horizontal`) or upright
+  (`vertical`); `render.sort` orders an emitter's particles: `index`
+  (slot order, the default), `distance` (farthest first, by the squared
+  distance to the camera's position, so turning a head never reorders
+  them), `oldest-in-front` (the oldest drawn last, over the rest) or
+  `youngest-in-front` (the youngest drawn last); emitters draw in list
+  order. A
   document is bounded (how many particles, how long, how fast) and checked
   when it is stored and when it is named, because it runs on every
   participant's machine. Its angles are radians (§9.2); its `gravity` is a
   world-frame vector (down stays down on a tipped thing) and every other
   vector is in the emitter's own frame. A reader skips an optional field or
-  module it doesn't know and draws what it understands; the authority's
-  validator refuses one at upload, and names held for later (`space`,
-  `collision`, `sub`, `render.mode`, `render.trail`, `spawn.rate`,
-  `spawn.bursts`, the instance's `t0`) are refused as reserved. The effect
+  module it doesn't know and draws what it understands; an enum value it
+  doesn't know drops what holds it (the field, the module, the `sub` entry
+  or the `mask` name), and a sub-emitter's target stays silent even when
+  its trigger is dropped; a number past the reader's own limits is held to
+  them, never refused, so a raised limit never blanks an older reader. A
+  flipbook past the reader's frames a side is the exception: its cells
+  would be the wrong ones, so that emitter is left out and noted. The
+  authority's validator refuses each of these (an unknown name or value, a
+  number past its limits) at upload, and names held for
+  later (`render.trail`, the instance's `t0`) are refused as reserved. A
+  client from before this protocol opened these names skips them: its
+  particles pass through the ground, ride their thing, draw unstretched,
+  are born on Godot's cycle where a rate was written, and a sub-emitter's
+  target plays on its own as an ordinary emitter. The
+  web client ships with its server, so this is mostly another client
+  (Unreal's) or a stale cache. The effect
   document format is trial and expected to grow: additions are designed to
   be additive, and a breaking change would ship with a translator. The
   first protocol's flat bag is still read (a stored value is read forever)
   and no longer written; its `scale` is the instance's. A thing carries one
   `particles`: emitters that burn together are one document's `emitters`
-  (1–4), and an emitter lit and put out on its own is a child thing with its
+  (1–8), and an emitter lit and put out on its own is a child thing with its
   own `particles` (the translator writes the first protocol's
   `particles:<name>` that way, §14).
 - **Parameters, never code.** A component holds data. Code lives in a blob
@@ -623,9 +670,10 @@ copy that was updated and is published again keeps its parts' keys.
   waist and the hips. Otherwise the limb is stripped from the packet and
   from the pose kept for late joiners, and the reacher is told only that
   it was refused, in one sentence whatever the cause (`<them> isn't taking
-  <class> right now`: a closed touch gate and a block read the same). The
-  cause goes only to the target's own attempt ring, which
-  `consent {}` shows them as `attempts` (server/reachgate.ts → the
+  <class> right now`: a closed touch gate and a block read the same), and
+  the general rule (`refusalFix`: touch is opt-in, and how a person opens
+  their own), never the target's state. The cause goes only to the
+  target's own record of tries (below; server/reachgate.ts → the
   authority's `reachAdmits`; shared/protocol/consent.js `refusalWords`).
   Consent is its person's own: `look` shows each viewer their own gates and
   who poses, drags or touches them, and of anyone else only where they
@@ -660,7 +708,7 @@ copy that was updated and is published again keeps its parts' keys.
   station's `leaveBy: "script"` turns off the occupant's casual exits
   (moving, jumping, one press of the get-up), but the escape stays on and
   no seat can remove it: every client offers a deliberate escape that
-  always stands the occupant up (an agent's `detach {escape: true}`; the
+  always stands the occupant up (an agent's `vacate {escape: true}`; the
   reference client's binding is `docs/reference/SEATS.md`). A
   yes to an ask is one touch: it ends when the hand lets go, when either
   body leaves, when the target closes that class, or after 10 minutes. The pose packet's fields, and how a
@@ -758,9 +806,27 @@ copy that was updated and is published again keeps its parts' keys.
   touch?}`), else `move` on and `touch` off. A list is set per person:
   `consent {allow|block|unlist: <who>}` (one list at a time; `unlist` takes
   them off both). Nothing asks: the answer is there before the act. A
-  refused act is also said to its target, quietly: `body-refused {from,
-  class, gate}` in their body inbox (`gate` null: their block list), once
-  per asker per minute whatever the asker tries meanwhile. Distance is no
+  refused act is **never said to its target** (no platform pushes a notice
+  when the target's own standing setting refused an act; a push would carry
+  no decision, only the asker's name). It is recorded for them to read when
+  they choose: bare `consent {}` answers `attempts` and, apart, `blocked`
+  (rows whose asker's own identity is on their block list as it is at the
+  read; a guest's tries are pooled and a script's are its own, so a guest or
+  a `scripts-by:` entry on the list never folds a row apart), newest
+  first, ten each, from the last 24 h (a row quiet that long starts over),
+  one row per asker and class, counted
+  (`{from, cls, why, n, first, last}`; `why` the latest cause; guests
+  pooled as one asker, `from: "guests"`), at most 32 rows per body; past
+  that, a blocked asker's oldest row goes first, so blocked askers never push
+  out the others. Only refusals are recorded.
+  What a refusal says and records is rate-limited, never the decision: the
+  relay records a refused reach, puppet, grab or drag once per pair and
+  class per 15 s. Repeated refusals (5 of a class from 3 or more people in 5
+  min, or 10 at one person in 10 min) write one `auto-cooldown` row for
+  moderators per 10 min; guests count as one asker (a guest's identity is per
+  connection). Nothing else changes: the asker is told the same consent
+  words and rule, and an act the target allows goes
+  through. Distance is no
   part of consent: the relay forwards a knock-over, pose or grab of another
   body from any distance unless the world sets `@world.body-default.range`
   (m). Where it does, every act on another body (a puppet, a drag, a reach
@@ -819,7 +885,8 @@ Speech in a world is public and **arrival-only**:
   an identity with several connections here counts from the earliest one present. A reconnect is a new arrival.
 - Reading the master log's speech back past your own arrival is a permission, `readChat` (§7: a role holds it; owners
   hold every permission); a server operator (`SERVER_OPERATORS`) reads back only by a role here. Their join says how many lines the log holds
-  (`state.chatTotal`); everyone else's says 0. No built-in role below owner holds it, and a grant whose end has passed
+  (`state.chatTotal`); everyone else's counts only the says they can read back (those since their arrival) and
+  carries `floored: true`, so a client never promises scrollback the history read refuses. No built-in role below owner holds it, and a grant whose end has passed
   holds nothing. A world that turns it on through the newcomer role (`default-role.can`) hands every past line to anyone
   who joins: an owner's choice, made in the open.
 - There is no private channel in world chat. **`whisper` was removed**: a client that still sends one is refused with
@@ -1256,10 +1323,13 @@ arguments (`create at {yaw}`, `set transform {yaw}`), the authority's notes,
 and presence (`{yaw, pitch}`). This holds everywhere on the wire except
 station `look` yaw/pitch limits (§9.2), which are degrees. So a bare `yaw` is always radians: 1.5708 is
 a quarter turn, and the authority refuses one past ±2π written to a
-transform or a create's `at` (`shape`: degrees typed as radians). Degrees are for people: the Inspector and its agent doors
-(`inspect`, and `edit`'s `pos.yaw` and `rot.x/y/z`), `screenshot`'s `pitch`
-(a camera tilt, not a protocol field) and the rest of the UI show and take
-degrees, and convert at the edge.
+transform or a create's `at` (`shape`: degrees typed as radians). Degrees are for humans and agents: the Inspector and
+every MCPL tool of its own (`create`'s `at.rot`, `inspect`, `edit`'s `pos.yaw` and `rot.x/y/z`, `measure`, `body_state`'s
+`root.yaw` and `screenshot`'s `pitch`) and the rest of the UI show and take degrees, and convert at the edge, once.
+(`screenshot`'s `pitch` is a camera tilt, not a protocol field.) A tool takes radians only by name (`create`'s
+`at.rot_rad`, `edit`'s `"1.5708rad"`) or as `q`, and never reads a unit from a number's size. Three things show the wire
+as written, in `q` and radians: the `act` tool, `world_history`, and a component's raw JSON (`create`'s `components`,
+`edit`'s `comp.<type>`, and `inspect`'s `comp.<type>` and `json|<type>` rows).
 
 ### 9.1 Orientation: `q`
 

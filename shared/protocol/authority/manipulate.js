@@ -81,6 +81,13 @@ function secondGrip(w, actor, a, h, e) {
   return { ok: true, recorded: false, holding: a.id, ...how, note: `moved to your ${hand} hand` };
 }
 const fliesIn = (st, id) => !!st.entities["@world"]?.c["physics-engine"] && st.entities[id]?.c.physics?.kind === "dynamic";
+/** Why socket x can't take thing id right now (null: it can) — full, sat in or locked: the check a snap and an aimed put share. */
+function socketTaken(st, id, x, w) {
+  if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return { code: "occupied", why: "something already sits in that socket" };   // a held thing keeps its parent until let go: not in it
+  const sat = w ? occupantOn(w, st, x.id, null) : null; if (sat?.who) return { code: "occupied", why: `${said(sat.who)} sits in that socket` };
+  const lk = [x.id, ...ancestors(st, x.id)].find((k) => lockedC(st.entities[k]?.c)); if (lk) return { code: "locked", why: `${lk} is locked`, lock: lk };
+  return null;
+}
 function snapTarget(st, id, g, p, w = null) {
   const out = { to: null, notes: [] }; if (!g?.fits?.length || !Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)) return out;
   const fam = new Set([id, ...descendants(st, id)]);
@@ -91,9 +98,7 @@ function snapTarget(st, id, g, p, w = null) {
     if (!fitsSocket(g, sk)) continue;
     const d = dist(socketPoint(st, x), p); if (d > socketRadius(sk)) continue;
     const where = { to: x.id };
-    if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id)) { out.notes.push({ passedOver: where, why: "something already sits in that socket" }); continue; }
-    const sat = w ? occupantOn(w, st, x.id, null) : null; if (sat?.who) { out.notes.push({ passedOver: where, why: `${said(sat.who)} sits in that socket` }); continue; }
-    const lk = [at, ...ancestors(st, at)].find((k) => lockedC(st.entities[k]?.c)); if (lk) { out.notes.push({ passedOver: where, why: `${lk} is locked` }); continue; }
+    const no = socketTaken(st, id, x, w); if (no) { out.notes.push({ passedOver: where, why: no.why }); continue; }
     if (!out.to || d < out.to.d) out.to = { ...x, d, where };
   }
   return out;
@@ -232,4 +237,4 @@ function launch(w, actor, a, verb, g = null) {
   delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: verb, seq: act });
   return { ok: true, seq, act, flying: a.id, from: h.pose.pos.map(r3), ...(notes.length ? { notes } : {}), next: "wait (or any request) logs where it comes to rest" };
 }
-export { fliesIn, flyingWorld, gripHow, homeScale, launch, recentRests, releasePos, returnDue, returnHome, returnPlan, sameHome, secondGrip, shaped, shoveGate, snapTarget, stampHomes, stampResetHomes, vec3s };
+export { fliesIn, flyingWorld, gripHow, homeScale, launch, recentRests, releasePos, returnDue, returnHome, returnPlan, sameHome, secondGrip, shaped, shoveGate, snapTarget, socketTaken, stampHomes, stampResetHomes, vec3s };

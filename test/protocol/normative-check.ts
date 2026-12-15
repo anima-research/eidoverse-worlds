@@ -1,3 +1,4 @@
+// gate: lane=core
 // normative-check — spec/NORMATIVE.md is the closed set, and its tables say what the reference does.
 //   N1 every file the normative set lists exists; nothing outside spec/ is listed as normative
 //   N2 the consent gates row equals consent.js GATES and GATE_OF (R 10-28: two gates and two lists replaced the switch)

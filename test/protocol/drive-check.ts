@@ -9,7 +9,7 @@ import "../harness/fixture-ids.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch, copyTree } from "../gate/common.ts";
-import { runMutants } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -57,12 +57,11 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a hull's own blocks makes it a ghost", "protocol/authority/drive.js", "if (!e || solidOff(e.c)) return null;", "if (!e || solidOff(e.c, \"hulls\")) return null;", ["D28"]],
   ["CONTROL (no-op: must stay green)", "drive.js", "export const LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", "export const  LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/drive-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-if (argv.includes("--mutants")) await runMutants("drive-check", MUTANTS, { base: "shared", run: runSelf,   // a tools/ file is named ../tools/…
-  tree: () => { const d = scratch("dmut"); for (const sub of ["shared", "server", "tools/import-v1"]) copyTree(path.join(ENGINE, sub), path.join(d, sub)); return d; } });
+if (argv.includes("--mutants")) await runMutants("drive-check", MUTANTS, {
+  base: "shared",   // a tools/ file is named ../tools/…
+  tree: () => mutantTree("dmut", { copy: ["shared", "server", "tools/import-v1"] }),
+  run: selfRunner("test/protocol/drive-check.ts"),
+});
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const imp = async (p: string) => { try { return await import(TREE + p); } catch (e) { return { __missing: String(e?.message ?? e).slice(0, 160) }; } };

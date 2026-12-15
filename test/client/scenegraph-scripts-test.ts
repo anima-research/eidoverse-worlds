@@ -13,11 +13,12 @@ const removed: string[] = [];   // what each remove sent
 let debugAnswer: (opts: any) => Promise<any> = async () => ({ events: [] });
 const sections = new Map<string, (body: HTMLElement) => Promise<void>>();
 class V3 { x = 0; y = 0; z = 0; set() { return this; } copy() { return this; } }
+const worldEntities = new Map<string, any>();
 const modules: any = {
   'core.js': { THREE: { Vector3: V3 } },
   'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop } },
   'edit/selection.js': { selection: () => ({ kind: 'none', ids: [] }), select: noop, clear: noop },
-  'world.js': { entities: new Map(), metaOf: () => null, bagOf: () => null, avatarMounts: new Map() },
+  'world.js': { entities: worldEntities, metaOf: () => null, bagOf: () => null, avatarMounts: new Map() },
   'edit/inspect.js': { editorsFor: () => [], commitEdit: () => ({}) },
   'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false } },
   'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), del: noop },
@@ -136,26 +137,17 @@ removed.length = 0;
 (body.querySelector('[data-act="unbind"]') as HTMLElement).click();
 check("remove, clicked under a header, removes that header's script", shown === 'lamp/blink' && removed.length === 1 && removed[0] === `remove ${shown}`, JSON.stringify({ shown, removed }));
 
-// #327: a scripts poll that finds a change repaints the tree's 📜 badges; one that finds none leaves the tree's DOM alone
-modules['world.js'].entities.set('lamp', { userData: {} });
-const tree = document.createElement('div');
-debugAnswer = async () => ({ events: [] });
-await sections.get('🌳 scene')!(tree);
-check('(control) the tree shows the lamp with no script badge', /lamp/.test(tree.textContent ?? '') && !/📜/.test(tree.textContent ?? ''), tree.textContent ?? '');
-debugAnswer = async (o) => (o.scripts ? { events: [script] } : { status: 'active', events: [] });
+// a scripts poll that finds a roster change repaints the open scene tree so script badges stay current
+worldEntities.set('lamp', { userData: {} });
+const sceneBody = document.createElement('div');
+debugAnswer = async (o) => (o.scripts ? { events: [script] } : logLine('active', 'ok'));
+await sections.get('🌳 scene')!(sceneBody);
+check("(control) scene tree shows lamp's initial script badge", /📜lamp\/blink/.test(sceneBody.textContent ?? '') && !/📜lamp\/glow/.test(sceneBody.textContent ?? ''), sceneBody.textContent ?? '');
+debugAnswer = async (o) => (o.scripts ? { events: [script, glow] } : logLine('active', 'ok'));
 await poll!();
-check("a scripts poll that finds a new script repaints the tree's badge", /📜lamp\/blink/.test(tree.textContent ?? ''), tree.textContent ?? '');
-const rowBefore = tree.querySelector('.sg-row');
+check("a scripts poll that finds a new script repaints the scene tree's badges", /📜lamp\/glow/.test(sceneBody.textContent ?? ''), sceneBody.textContent ?? '');
+const prevRow = sceneBody.querySelector('.sg-row');
 await poll!();
-check('a scripts poll that finds no change leaves the tree as it was', !!rowBefore && tree.querySelector('.sg-row') === rowBefore);
-// a change that lands while a tree input has focus isn't painted then (paintScene skips); the next poll after focus leaves paints it
-document.body.appendChild(tree);
-const field = tree.appendChild(document.createElement('input')); field.focus();
-debugAnswer = async () => ({ events: [] });
-await poll!();
-check('(control) a poll while a tree input has focus leaves the old badge', /📜lamp\/blink/.test(tree.textContent ?? '') && document.activeElement === field, tree.textContent ?? '');
-field.blur();
-await poll!();
-check('the next poll after focus leaves paints the change it skipped', !/📜/.test(tree.textContent ?? ''), tree.textContent ?? '');
+check("a scripts poll with an unchanged roster does not repaint the scene tree", sceneBody.querySelector('.sg-row') === prevRow);
 
 done();

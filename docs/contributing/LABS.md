@@ -83,6 +83,20 @@ Run one by hand when its area changes:
 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/xr-pointer.lab.mjs
 ```
 
+## The video lab: the full pass of a gated smoke pass
+
+The gate runs video-probe's smoke pass on Linux only (`// gate: os=linux`, #499): one browser plays a real stream from
+a real mediamtx appliance, look says live, the audio track is wired, and taking the screen down closes the session.
+`test/labs/video-full.lab.ts` runs the same file with `LAB_FULL=1`: those rows, then the publisher stopping (the screen
+leaves `playing`, look says offline) and restarting (it plays again on its own). Run it on any OS, with `mediamtx` and
+`ffmpeg` on PATH, when `client/lib/realize/videos.js`, `server/videosources.ts`, `deploy/projector/` or the mediamtx pin
+changes. The client's logic (the screen cap, pacing, refusals, the stall and backoff, the gain) is
+`test/client/videos-test.mjs`, and the broker's is video-check and video-join-check, all gated on every OS.
+
+```sh
+BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/video-full.lab.ts
+```
+
 ## Mutation suites
 
 Two suites prove their tests by mutation: each removes one seam in a copy of the tree (or in memory) and checks that
@@ -96,7 +110,7 @@ changes. Their anchors stay checked by the gate's `mutant-anchors-check`, so a m
 
 ## Manual checks
 
-Five checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
+Four checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
 
 - `test/labs/sfu-browser.lab.mjs` sends two real Chromium bodies through the SFU. A pass on localhost proves nothing
   about WebRTC, as its header explains. Point it at a running `VOICE_TRANSPORT=sfu` server with `BASE=<url> KEY=<token>`.
@@ -110,9 +124,6 @@ Five checks need things that a gate host lacks, so they live in `test/labs/` and
   it once the world is realized, in a real browser. It needs a GPU, so a GPU-less host fails it at the first
   screenshot (docs/operator/REMOTE-SCREENSHOTS.md). The broker and the watchdog's verdict are gated (screenshots,
   render-health).
-- `test/labs/video.lab.ts` plays a real stream end to end: a mediamtx appliance, an ffmpeg test feed, a world server
-  with `VIDEO_SOURCES` and two browsers on one screen. It needs `mediamtx` and `ffmpeg` on PATH (its header lists
-  what must hold). The broker and the screen's rules are gated (video, video-join).
 
 ## Tools and repros
 

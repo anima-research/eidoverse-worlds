@@ -8,6 +8,7 @@
 // the playhead arithmetic.
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
+import { withFakeClock } from '../harness/fake-clock.ts';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 const here = (p: string) => join(dirname(fileURLToPath(import.meta.url)), p);
@@ -48,36 +49,34 @@ const sounds: any = await import('../../client/lib/realize/sounds.js');
 const SKEW_MS = 5_000;
 const T0 = 1_760_000_000_000;                        // the author's stamp, server time
 seams.clock.server = T0 + 12_000;                    // 12 s into the loop, by the server
-const realNow = Date.now;
-Date.now = () => seams.clock.server + SKEW_MS;
-
-console.log('\n— the seek reads the server clock —\n');
-stub.bus.emit('comp', { id: 'radio1', type: 'sound', data: { src: 'store/audio/0123456789abcdef.mp3', playing: true, loop: true, t0: T0 } });
-const h = sounds._playing.get('radio1');
-check('a playing sound built its graph', !!h);
-check('seeks to (serverNow − t0) mod duration = 12 s, not the skewed 17 s',
-  h && Math.abs(h.el.currentTime - 12) < 1e-9, h ? `currentTime=${h.el.currentTime}` : 'no handle');
-
-console.log('\n— the editor leaves t0 to the authority —\n');
 const editor = seams.editors[0];
-check('sounds.js registered its editor', typeof editor === 'function');
-stub.entities.set('radio1', { userData: {} });
-stub.entityMeta.set('radio1', { actor: 'ra', kind: 'model', ts: 1, placer: { id: 'ra', sub: 'human:discord:9001' } });
-stub.net.myId = 'ra'; stub.net.mySub = 'human:discord:9001'; stub.net.myRights = { role: 'owner' };
-const committed: any[] = [];
-const block = editor({ id: 'radio1', obj: { userData: {} }, meta: stub.entityMeta.get('radio1'), bag: {}, commit: (component: string, value: any) => committed.push({ component, value }), esc: (t: string) => t });
-check('the editor offered the form', !!block?.html && typeof block.wire === 'function');
-document.body.innerHTML = block.html;
-block.wire(document.body);
-const src = document.querySelector('[data-se="src"]') as HTMLInputElement;
-src.value = 'store/audio/0123456789abcdef.mp3';
-(document.querySelector('[data-se="play"]') as HTMLElement).click();
-const play = committed.find((c) => c.component === 'sound');
-check('play committed a playing sound', !!play && play.value?.playing === true, JSON.stringify(committed));
-check('…with no t0 of its own: neither the machine\'s clock nor its estimate of the server\'s is the playhead\'s origin',
-  play && !('t0' in (play.value ?? {})), play ? `t0=${play.value?.t0} server=${seams.clock.server} machine=${Date.now()}` : '');
 
-Date.now = realNow;
+withFakeClock({ date: () => seams.clock.server + SKEW_MS }, () => {
+  console.log('\n— the seek reads the server clock —\n');
+  stub.bus.emit('comp', { id: 'radio1', type: 'sound', data: { src: 'store/audio/0123456789abcdef.mp3', playing: true, loop: true, t0: T0 } });
+  const h = sounds._playing.get('radio1');
+  check('a playing sound built its graph', !!h);
+  check('seeks to (serverNow − t0) mod duration = 12 s, not the skewed 17 s',
+    h && Math.abs(h.el.currentTime - 12) < 1e-9, h ? `currentTime=${h.el.currentTime}` : 'no handle');
+
+  console.log('\n— the editor leaves t0 to the authority —\n');
+  check('sounds.js registered its editor', typeof editor === 'function');
+  stub.entities.set('radio1', { userData: {} });
+  stub.entityMeta.set('radio1', { actor: 'ra', kind: 'model', ts: 1, placer: { id: 'ra', sub: 'human:discord:9001' } });
+  stub.net.myId = 'ra'; stub.net.mySub = 'human:discord:9001'; stub.net.myRights = { role: 'owner' };
+  const committed: any[] = [];
+  const block = editor({ id: 'radio1', obj: { userData: {} }, meta: stub.entityMeta.get('radio1'), bag: {}, commit: (component: string, value: any) => committed.push({ component, value }), esc: (t: string) => t });
+  check('the editor offered the form', !!block?.html && typeof block.wire === 'function');
+  document.body.innerHTML = block.html;
+  block.wire(document.body);
+  const src = document.querySelector('[data-se="src"]') as HTMLInputElement;
+  src.value = 'store/audio/0123456789abcdef.mp3';
+  (document.querySelector('[data-se="play"]') as HTMLElement).click();
+  const play = committed.find((c) => c.component === 'sound');
+  check('play committed a playing sound', !!play && play.value?.playing === true, JSON.stringify(committed));
+  check('…with no t0 of its own: neither the machine\'s clock nor its estimate of the server\'s is the playhead\'s origin',
+    play && !('t0' in (play.value ?? {})), play ? `t0=${play.value?.t0} server=${seams.clock.server} machine=${Date.now()}` : '');
+});
 
 console.log('\n— the editor reads no guard —\n');
 // a block that still carries a stored `guard` (one lock for everything now, decided at the door; the house's §7 Locks): the

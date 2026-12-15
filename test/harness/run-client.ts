@@ -4,7 +4,7 @@
 //                                                                                 "Export named … not found", no missing module
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/harness/run-client.ts                  every file run to the end, sorted pass / red /
 //                                                                                 dead at import / timed out / env / skipped
-//                                                                                 (a bun:test file, test()/describe, runs under `bun test`, as the gate's harness/bun-test.ts)
+//                                                                                 (a bun:test file, test()/describe, runs under `bun test`, as the gate's harness/bun-runner.ts)
 //   … --jobs 4  --timeout 90  --slow (run the SLOW table too)  --unreached (list only)  <name-fragment> … (only those)
 //
 // A test whose stub or import graph broke dies before its first check and says nothing a person reads (six "stub missing
@@ -19,7 +19,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join, relative, basename } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { SUITES, browserLauncher, bunTestCall, suitePath } from "../gate/suites.ts";
+import { ALL_SUITES as SUITES, browserLauncher, bunTestCall, suitePath } from "../gate/suites.ts";   // every OS's gate rows
 import { killSuiteAsync, killSuiteAtExit } from "../gate/procgroup.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -58,7 +58,7 @@ const launchesBrowser = (f: string) => browserLauncher(f) !== null;
 
 // what the other runners reach
 const reached = new Set<string>();
-// a row's runner and each file argument it takes (bun-test.ts plus a test file), as hygiene-check's ungatedTests reads them
+// a row's runner and each file argument it takes (bun-runner.ts plus a test file), as hygiene-check's ungatedTests reads them
 const rowFiles = (file: string) => [rel(suitePath(file)), ...file.split(" ").slice(1).filter((a) => /\.(?:ts|mjs|js)$/.test(a)).map((a) => rel(join(ROOT, a)))];
 for (const [, file] of SUITES) for (const f of rowFiles(file)) reached.add(f);
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));

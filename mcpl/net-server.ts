@@ -258,6 +258,8 @@ class Session {
     if (isUpgradingState(a)) return { ok: false, code: -32024, why: `"${target}" is being upgraded and isn't open yet; try again in ~30s` };
     if (a.exists) {
       if (a.you === "enter") return { ok: true, founding: false };
+      if ((a.state === "collided" || a.state === "case-collided") && a.why)
+        return { ok: false, code: -32017, why: a.why };
       return { ok: false, code: -32017, why: a.you === "watch"
         ? `you may watch "${target}" but not travel into it; its owners decide who comes in`
         : `"${target}" isn't open to you; its owners decide who comes in` };
@@ -1186,7 +1188,8 @@ wss.on("connection", (ws, req) => {
       }
       if (a.exists && a.you !== "enter") {
         console.log(`[${ts()}] [audit] dial-time world "${wname}" not open to ${auth!.id} (${a.you}) — refusing connection`);
-        refuse(a.you === "watch" ? `you may watch "${wname}" but not join it in a body` : `"${wname}" isn't open to you`);
+        refuse((a.state === "collided" || a.state === "case-collided") && a.why ? a.why
+          : a.you === "watch" ? `you may watch "${wname}" but not join it in a body` : `"${wname}" isn't open to you`);
         return;
       }
       if (!a.exists && chosen) {

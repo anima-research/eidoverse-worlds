@@ -671,10 +671,11 @@ export function surfaceUnder(x, z, terrainAt, maxY = Infinity, skipId = null) {
       _local.set(x - obj.position.x, 0, z - obj.position.z)
         .applyAxisAngle(UP, -yaw).divideScalar(s);
       const fromY = (Math.min(maxY, obj.position.y + box.max.y * s) - obj.position.y) / s;
-      _ray.origin.set(_local.x, fromY + 0.01, _local.z);
+      // Start 1 world cm above maxY so a face at maxY is hit at any scale.
+      _ray.origin.set(_local.x, fromY + 0.01 / Math.abs(s), _local.z);
       _ray.direction.set(0, -1, 0);
-      const hit = exact.bvh.raycastFirst(_ray, THREE.DoubleSide);
-      if (hit) {
+      // One raycast returns every face down the column; take the highest at or below maxY.
+      for (const hit of exact.bvh.raycast(_ray, THREE.DoubleSide)) {
         const topY = obj.position.y + hit.point.y * s;
         if (topY > y && topY <= maxY) { y = topY; onto = id; }
       }

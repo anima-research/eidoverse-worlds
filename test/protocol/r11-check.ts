@@ -8,17 +8,18 @@
 // Rows:
 //   C   consent after recut A2: a stored table narrows to two gates (C4); the verb's doc names them and a retired argument
 //       (friend, delegate…) is refused with a pointer (C5). C1/C2/C3/C6 retired with the tier they tested
-//   B   the agent's body (stern L1, L2): declaring stand on a seat says to detach (it never moves you off); a declaration
+//   B   the agent's body (stern L1, L2): declaring stand on a seat says to vacate (it never moves you off); a declaration
 //       is passed on as sent, never read as a kind
 //   R   renames (stern L3): a stored null old field is a removal; renames are admitted per thing
-//   D   repo items (claims R1, R3, R4) and the docs pass: the consent code's words, move's name order, attach's dead pose
+//   D   repo items (claims R1, R3, R4) and the docs pass: the consent code's words, move's name order, occupy's dead pose
 //       arg and /seatpose gone, replies and help in today's words; a removed
 //       command (/ghost, /unghost) answers why
 //   (stern L4, the interrupted in-place swap, is inplace-check IP13: it needs a v1 world and the CLI)
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE, scratch } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -38,40 +39,13 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a declaration dropped", "mcpl/ping-wire.ts", "const d = typeof declares === \"string\" && declares ? { declares } : {};", "const d = {};", ["B2"]],
   ["the consent code's old words", "shared/protocol/refusalcodes.js", "(touch, pose, shove, displace…)", "(touch, pose, shove, move…)", ["D1"]],
   ["move's old name order", "AGENTS.md", "a thing by id (its entrance, else beside it), a place's name or label, a thing's label or handle,", "a thing (id, label or handle: its entrance, else beside it), a place's name or label,", ["D2"]],
-  ["attach takes pose again", "mcpl/tools.ts", ", action: { type: \"string\" } }, required: [\"to\"] } },", ", action: { type: \"string\" }, pose: { type: \"string\" } }, required: [\"to\"] } },", ["D3"]],
+  ["occupy takes pose again", "mcpl/tools.ts", ", action: { type: \"string\" } }, required: [\"to\"] } },", ", action: { type: \"string\" }, pose: { type: \"string\" } }, required: [\"to\"] } },", ["D3"]],
   ["CONTROL (no-op: must stay green)", "shared/protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/r11-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-// a mutant tree: shared/, mcpl/ (without node_modules), client/lib/, spec/, docs/ and AGENTS.md copied; the rest linked back
-function mutantTree(tag: string) { const d = scratch(tag);
-  fs.cpSync(path.join(ENGINE, "shared"), path.join(d, "shared"), { recursive: true });
-  fs.cpSync(path.join(ENGINE, "mcpl"), path.join(d, "mcpl"), { recursive: true, filter: (src) => !src.includes(`${path.sep}node_modules`) });
-  try { linkInto(path.join(ENGINE, "mcpl", "node_modules"), path.join(d, "mcpl", "node_modules")); } catch { /* no node_modules: the import says so */ }
-  fs.mkdirSync(path.join(d, "client"), { recursive: true });
-  for (const k of fs.readdirSync(path.join(ENGINE, "client"))) if (k !== "lib") linkInto(path.join(ENGINE, "client", k), path.join(d, "client", k));
-  fs.cpSync(path.join(ENGINE, "client", "lib"), path.join(d, "client", "lib"), { recursive: true });
-  for (const k of ["spec", "docs", "AGENTS.md"]) copyTree(path.join(ENGINE, k), path.join(d, k));
-  for (const k of fs.readdirSync(ENGINE)) if (!["shared", "mcpl", "client", ".git"].includes(k) && !fs.existsSync(path.join(d, k))) try { linkInto(path.join(ENGINE, k), path.join(d, k)); } catch { /* best effort */ }
-  return d; }
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0;
-  for (const [name, file, find, repl, cases] of MUTANTS) {
-    ran++; const d = mutantTree("r11mut"); const f = path.join(d, file); const src = readLF(f);
-    if (src.split(find).length !== 2) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the fix moved?)`); continue; }
-    fs.writeFileSync(f, src.replace(find, repl));
-    const r = await runSelf(d, cases.length ? cases : null);
-    const redIds = [...r.out.matchAll(/^\s*FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? r.code !== 0 && cases.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
-  }
-  console.log(`[r11-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its rows red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+if (argv.includes("--mutants")) await runMutants("r11-check", MUTANTS, {
+  tree: () => mutantTree("r11mut", { copy: ["shared", "spec", "docs", "mcpl", "client/lib", "AGENTS.md"], linkRest: true }),
+  run: selfRunner("test/protocol/r11-check.ts"),
+});
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const D = await import(TREE + "shared/protocol/authority.js");
@@ -135,14 +109,14 @@ const cases: Case[] = [
       return { doc: /move and touch/.test(doc) && /allow, block and unlist/.test(doc) && !/delegate|switch|asks? /.test(doc), r: show(r), r2: show(r2) }; },
     good: (o) => o.doc && [o.r, o.r2].every((x) => /^refused shape/.test(x) && /two gates/.test(x)) },
   // ---------------- B: the agent's body (stern L1, L2) ----------------
-  { id: "B1", what: "(stern L1) on a seat, anim {bodyMode: stand} never takes you off it (body-mode grants nothing): the reply says you're still attached and to detach; the tool's text says the same", async run() {
+  { id: "B1", what: "(stern L1) on a seat, anim {bodyMode: stand} never takes you off it (body-mode grants nothing): the reply says you're still on it and to vacate; the tool's text says the same", async run() {
       const TL = await import(TREE + "mcpl/tools.ts"); let detached = false, mode: any = null;
       const ag: any = { myOccupancy: { to: "seat1" }, socketName: () => "the bench", anims: [], clip: "sitchair", target: null,
         set bodyMode(m: any) { mode = m; }, get bodyMode() { return mode ?? "stand"; }, bodyModeNow: () => "sit", restClip: () => "sitchair", setOccupant: () => { detached = true; } };
       const r = await TL.HANDLERS.anim(ag, { bodyMode: "stand" }, {}); const txt = r?.content?.[0]?.text ?? "";
       const desc = TL.TOOLS.find((t: any) => t.name === "anim")?.description ?? "";
-      return { txt: txt.slice(0, 400), detached, desc: /on a seat, detach/.test(desc) && !/to stand up, declare bodyMode stand, or walk\)/.test(desc) }; },
-    good: (o) => /still (attached|on) /.test(o.txt) && /detach/.test(o.txt) && !o.detached && o.desc },
+      return { txt: txt.slice(0, 400), detached, desc: /on a seat, vacate/.test(desc) && !/to stand up, declare bodyMode stand, or walk\)/.test(desc) }; },
+    good: (o) => /still on /.test(o.txt) && /vacate/.test(o.txt) && !o.detached && o.desc },
   { id: "B2", what: "(stern L2, §6a rule 3) the agent reads no kind from another's declaration: a ping from someone who declares `ai` carries `declares: \"ai\"` as sent, nobody gets chat:from-agent, and the agent's files hold no `declares === \"agent\"`", async run() {
       const PW = await import(TREE + "mcpl/ping-wire.ts"); const P = (kind: string) => ({ ts: 1, kind, who: "digi", text: "touches your head_top (left hand)" });
       const a = PW.pingDelivery(P("touch"), "ai"), b = PW.pingDelivery(P("touch"), null);
@@ -161,8 +135,8 @@ const cases: Case[] = [
   { id: "D2", what: "(claims R3) AGENTS.md's move row tries names in the order tools.ts does: a thing by id, a place's name or label, a thing's label or handle, then a participant", run() {
       const ag = readText("AGENTS.md"); const row = ag.split("\n").find((l) => l.startsWith("| `move {to")) ?? ""; return { ok: /a thing by id[^|]*, a place's name or label, a thing's label or handle[^|]*, then a participant/.test(row) }; },
     good: (o) => o.ok },
-  { id: "D3", what: "(claims R4) attach has no `pose` arg (a station's poses menu is reserved: the arg could only be refused); the browser's /seatpose, the same dead menu, is gone with chooseSeatPose", run() {
-      const tl = readText("mcpl/tools.ts"); const row = tl.split("\n").find((l) => l.includes('{ name: "attach"')) ?? ""; const reg = readText("client/lib/ui/commands/registry.js"), h = readText("client/lib/ui/commands/handlers.js"), lb = readText("client/lib/player/localbody.js");
+  { id: "D3", what: "(claims R4) occupy has no `pose` arg (a station's poses menu is reserved: the arg could only be refused); the browser's /seatpose, the same dead menu, is gone with chooseSeatPose", run() {
+      const tl = readText("mcpl/tools.ts"); const row = tl.split("\n").find((l) => l.includes('{ name: "occupy"')) ?? ""; const reg = readText("client/lib/ui/commands/registry.js"), h = readText("client/lib/ui/commands/handlers.js"), lb = readText("client/lib/player/localbody.js");
       return { schema: /pose: \{ type/.test(row), handler: /a\.pose != null && body\.poses/.test(tl), seatpose: /seatpose/.test(reg + h), choose: /chooseSeatPose/.test(h + lb) }; },
     good: (o) => !o.schema && !o.handler && !o.seatpose && !o.choose },
   { id: "D4", what: "(docs pass) replies and help in today's words: travel names anims and body-mode (not held pose and posture); ragdoll and live-pose replies name anim; /pushable says everyone (not a stranger); no sockets.<slot>|pose", run() {

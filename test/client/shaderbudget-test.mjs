@@ -240,11 +240,10 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   };
   const world = table(), inert = table({ parallel: false }), bake = table({ target: { width: 8, height: 8 } }), off = table({ gate: false });
   const xrEye = table({ target: { isXRRenderTarget: true } }), post = table({ target: { width: 8, height: 8, isPostProcessingRenderTarget: true } }), giant = table({ target: { width: 8, height: 8 }, fsChars: 400001, budgetParam: '9000' });   // under a raised budget, or it is refused
-  ok('D1 census: a render-path build is counted, deferred or not', [world, inert, bake, off].every((r) => r.renderPath === 1), { world, inert, bake, off });
-  ok('D2 without the extension nothing is deferred: the build links in place', inert.how === 'in place' && inert.deferred === 0, inert);
+  ok('D2 without the extension nothing is deferred: the build links in place', inert.how === 'in place' && inert.deferred === 0 && inert.renderPath === 1, inert);
   ok('D3 with it, the world pass is deferred to the poll (the XR eye target and the post-processing target too), and a one-shot render into a target links in place',
-    world.how === 'polled' && world.deferred === 1 && xrEye.how === 'polled' && post.how === 'polled' && post.intoTarget === 0 && bake.how === 'in place' && bake.deferred === 0 && bake.intoTarget === 1, { world, xrEye, post, bake });
-  ok('D4 ?syncgate=0 (gate off) defers nothing, even with the extension', off.how === 'in place' && off.deferred === 0, off);
+    world.how === 'polled' && world.deferred === 1 && world.renderPath === 1 && xrEye.how === 'polled' && post.how === 'polled' && post.intoTarget === 0 && bake.how === 'in place' && bake.deferred === 0 && bake.intoTarget === 1 && bake.renderPath === 1, { world, xrEye, post, bake });
+  ok('D4 ?syncgate=0 (gate off) defers nothing, even with the extension', off.how === 'in place' && off.deferred === 0 && off.renderPath === 1, off);
   ok('D5 a giant program into a target is the exception: deferred (its owner redraws once it links)', giant.how === 'polled' && giant.deferred === 1, giant);
   // D6: the page's own URL binds the gate (core.js passes syncGateParams(CONFIG.params)). Mutation: syncGateParams ignoring ?syncgate -> red.
   const P = (q) => SG.syncGateParams(new URLSearchParams(q)), fromUrl = table({ gate: P('?world=w&syncgate=0').gate });

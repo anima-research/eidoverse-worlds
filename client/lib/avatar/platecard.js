@@ -58,7 +58,7 @@ export function initPlates(deps) {
     const id = hitAt(e.clientX, e.clientY);
     if (id) open(id, 'tap');
   }, { passive: true });
-  addEventListener('keydown', (e) => {
+  document.addEventListener('keydown', (e) => {   // on document: before the window's cancel fallback (controller.js), so closing the card isn't also a cancel
     if (e.key === 'Escape' && !card.hidden) { e.preventDefault(); close(); }
   });
   claimEscape(() => (card.hidden ? null : 'platecard'));

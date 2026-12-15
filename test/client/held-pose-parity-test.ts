@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 // A held pose's rotation, translation and scale, read by the headless
 // stand-ins (body_state's reader, the reach solver, the ragdoll's start) and
 // drawn by the renderer, must put every joint in the same place. The renderer

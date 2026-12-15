@@ -55,6 +55,11 @@ const ROWS: Record<string, () => Promise<Result>> = {
       st.push((await handleUpload(new Request(url, { method: "POST", body }), url, from("192.0.2.7"))).status); }
     return { ok: st.every((x) => x === 200), detail: st };
   },
+  // a full disk (0 bytes free) still records: the floor's guard is "free < floor", never "free <= floor"
+  FRAMES_MIN_FREE_MB: async () => {
+    const f = await import("../../server/frames.ts"); f.framesDisk.free = () => 0; const r = new f.FrameRecorder(process.env.SCR!, "z", 1); r.append("[]", "{}");
+    return { ok: !f.framesStatus.stopped && (await import("node:fs")).existsSync(process.env.SCR + "/frames-1-0001.jsonl"), detail: f.framesStatus };
+  },
   UPLOAD_MIN_FREE_MB: async () => { const { diskNearlyFull } = await import("../../server/upload.ts"); return { ok: diskNearlyFull(1e18) === false }; },
   // ten travels at once on one socket, past JOIN_BURST (5): none refused (the join handler's guard: at 0 the bucket would never refill)
   JOIN_RATE: async () => {
