@@ -76,11 +76,15 @@ const cases: [string, Uint8Array][] = [
   ["headless", body(null)], ["nothing", body(null)], ["giant", body(V1, { headY: 9 })], ["notglb", notGlb],
   ["small", sized(0.55)], ["tiny", sized(0.45)], ["tall", sized(3.95)], ["toolong", sized(4.05)],
   ["my body", body(null)],
+  ["holey1", body({ VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { ...V1.VRMC_vrm.humanoid.humanBones, leftEye: null } } } })],
+  ["holey0", body({ VRM: { humanoid: { humanBones: [V0.VRM.humanoid.humanBones[0], null, V0.VRM.humanoid.humanBones[1]] } } })],
 ];
 for (const [name, bytes] of cases) put(name, bytes);
 const files = Object.fromEntries(cases.map(([n]) => [n, join(vdir, `${n}.vrm`)]));
 check("a VRM 1.0 body reads its head joint plus 0.13 m, not its mesh's 2.2 m box", near(vrmHeightFor(files.plain, "1"), 1.5), vrmHeightFor(files.plain, "1"));
 check("a VRM 0.x body reads the same", near(vrmHeightFor(files.worn, "1"), 1.5), vrmHeightFor(files.worn, "1"));
+check("a humanoid map with a null entry (VRM 1.0 or 0.x) still reads its stature: the entry is skipped, not a throw",
+  near(vrmHeightFor(files.holey1, "1"), 1.5) && near(vrmHeightFor(files.holey0, "1"), 1.5), [vrmHeightFor(files.holey1, "1"), vrmHeightFor(files.holey0, "1")]);
 check("a scale on the armature scales the stature", near(vrmHeightFor(files.scaled, "1"), 1.37 * 1.651 + 0.13), vrmHeightFor(files.scaled, "1"));
 check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1") === null);
 check("a head joint far out of range has none", vrmHeightFor(files.giant, "1") === null, vrmHeightFor(files.giant, "1"));
