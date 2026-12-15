@@ -65,14 +65,14 @@ check("pitch keeps the heading (yaw 0 → +z, no x drift)", near(up.dx, 0) && ne
 
 // ---- 3. the wire ------------------------------------------------------------
 console.log("wire (scratch sequencer + fake renderer + plain-door agent)");
-const WORLD = "framing", TOKEN = "shotframe-test";
+const WORLD = "framing", TOKEN = "shotframe-test", RTOKEN = "shotframe-renderer-cred";
 // the world is founded first (joining never founds one), joins fold the log (replica: true), the broker speaks
 // capture / capture-result, the agent's tool is screenshot, and a box with a door key keeps /worlds and /screenshot behind it
 const WORLDS = mkdtempSync(join(tmpdir(), "shotframe-"));
 foundWorlds(WORLDS, [WORLD]);
 const KEY = { headers: { authorization: `Bearer ${TOKEN}` } };
 const LOGS = mkdtempSync(join(tmpdir(), "shotframe-logs-"));
-const { port: PORT, proc: seq, dead, logPath: seqLog, errPath: seqErr } = await startServer({ ...process.env, JOIN_TOKEN: TOKEN, SKIP_OPT_SWEEP: "1", WORLDS_DIR: WORLDS }, LOGS, { from: 8000 });
+const { port: PORT, proc: seq, dead, logPath: seqLog, errPath: seqErr } = await startServer({ ...process.env, JOIN_TOKEN: TOKEN, RENDERER_TOKEN: RTOKEN, SKIP_OPT_SWEEP: "1", WORLDS_DIR: WORLDS }, LOGS, { from: 8000 });
 let mcp: ReturnType<typeof Bun.spawn> | null = null;
 process.on("exit", () => { try { mcp?.kill(); } catch {} seq.kill(); });
 if (dead) {
@@ -97,7 +97,7 @@ for (let i = 1; i <= 10; i++) {
   await new Promise<void>((res, rej) => {
     const timer = setTimeout(() => rej(new Error(`renderer-fake-${i}'s join had no answer in 10 s`)), 10_000);
     ws.onerror = () => { clearTimeout(timer); rej(new Error(`renderer-fake-${i}'s socket failed`)); };
-    ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: `renderer-fake-${i}`, spectate: true, renderer: true, token: TOKEN, replica: true }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: `renderer-fake-${i}`, spectate: true, renderer: true, token: RTOKEN, replica: true }));
     ws.onmessage = (ev) => { if (JSON.parse(String(ev.data)).type === "snapshot") { clearTimeout(timer); res(); } };
   });
   ws.onmessage = (ev) => {
@@ -199,8 +199,9 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
   mkdirSync(join(scratch, "opt"));
   foundWorlds(join(scratch, "worlds"), ["screenshot-test", "other-world", "sweep-lobby", "sweep-build"]);
   writeFileSync(join(scratch, "tokens.json"), JSON.stringify({ "sweep-agent-token": { id: "sweep-agent", name: "Sweep agent" } }));   // the sweep's agent: an enrolment
+  const BROKER_RTOKEN = "screenshot-test-renderer";
   const brokerSrv = await startServer({ ...process.env,
-    HOST: "127.0.0.1", JOIN_TOKEN: "screenshot-test-door", WORLDS_DIR: join(scratch, "worlds"),
+    HOST: "127.0.0.1", JOIN_TOKEN: "screenshot-test-door", RENDERER_TOKEN: BROKER_RTOKEN, WORLDS_DIR: join(scratch, "worlds"),
     OPT_DIR: join(scratch, "opt"), RELAY_STATE_DIR: join(scratch, "opt"), SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0",
     HN_SESSIONS_FILE: join(scratch, "sessions.json"), AGENT_TOKENS_PATH: join(scratch, "tokens.json"),
     HN_ISSUER_KEY: "", HN_REQUIRE_LOGIN: "0", SCREENSHOT_SWEEP_GRACE_SEC: "0", SCREENSHOT_SWEEP_EVERY_SEC: "600",   // only a roamer joining can sweep in this run
@@ -233,7 +234,8 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     // the bystander's (refused) image differs from the renderer's, so a 200 says whose reply answered it
     const PNG_BYSTANDER = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     const bytesOf = (dataUrl: string) => Buffer.from(dataUrl.split(",")[1], "base64");
-    const env = { SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0" };
+    const OUT_RTOKEN = "outcomes-renderer-cred";
+    const env = { SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0", RENDERER_TOKEN: OUT_RTOKEN };
     const lines: string[] = [];
     const A = await scratchSequencer("shot-window", { serverEnv: { ...env, SCREENSHOT_TIMEOUT_SEC: "2" }, worlds: ["shotw"], onLine: (l) => lines.push(l) });
     const C = await scratchSequencer("shot-long", { serverEnv: { ...env, SCREENSHOT_TIMEOUT_SEC: "20" }, worlds: ["shotw"], portFrom: 9050 });
@@ -241,9 +243,10 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     const log = () => lines;
     const logLine = async (from: number, pred: (l: string) => boolean, ms = 3000) => !!(await tryUntil("a [screenshot] line", () => log().slice(from).some(pred), { ms, step: 20 }));
     const on = (s: { BASE: string }) => ({ origin: s.BASE, token: "" });
+    const onRend = (s: { BASE: string }) => ({ origin: s.BASE, token: OUT_RTOKEN });
     /** A fake renderer leg: `reply(id)` decides each capture; `next()` resolves on the next capture it receives. */
     const fakeRenderer = async (s: { BASE: string }, id: string) => {
-      const { ws } = await connect(id, { spectate: true, renderer: true }, "shotw", on(s));
+      const { ws } = await connect(id, { spectate: true, renderer: true }, "shotw", onRend(s));
       const r = { ws, reply: (_id: string) => {}, waiters: [] as ((id: string) => void)[], next: () => new Promise<string>((res) => r.waiters.push(res)) };
       ws.addEventListener("message", (ev) => { const m = JSON.parse(String(ev.data)); if (m.type !== "capture") return; r.waiters.splice(0).forEach((w) => w(m.id)); r.reply(m.id); });
       return r;
@@ -267,7 +270,7 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     const shoot = async () => { await cooldown(); const r = await fetch(`${A.BASE}/screenshot?world=shotw&follow=target`); lastShot = Date.now(); return r; };
     // a connection logs one dropped reply per 10 s: a case that needs a line gets a fresh connection
     let freshN = 0;
-    const fresh = async (asRenderer: boolean) => (await connect(`fresh-${asRenderer ? "renderer" : "bystander"}-${++freshN}`, asRenderer ? { spectate: true, renderer: true } : { spectate: true }, "shotw", on(A))).ws;
+    const fresh = async (asRenderer: boolean) => (await connect(`fresh-${asRenderer ? "renderer" : "bystander"}-${++freshN}`, asRenderer ? { spectate: true, renderer: true } : { spectate: true }, "shotw", asRenderer ? onRend(A) : on(A))).ws;
 
     // the reply table: what the renderer sends → the status, its body, and the one [screenshot] line it writes
     const later = (ms: number, body: object) => (id: string) => setTimeout(() => reply(renderer.ws, id, body), ms);
@@ -351,15 +354,16 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     const target = await connect("screenshot-agent", { avatar: "eidoverse/assets/vrms/claude.vrm" });
     target.send({ type: "pose", pose: { p: [15, -29, 65], q: [0, 0, 0, 1], yaw: 0, clip: "idle", locomotion: { mode: "swim" } } });
     const cap = { version: 1, engine: "unreal", scene: "underwater-prototype" };
-    const donor = await connect("unreal-player", { capture: cap });
+    const atRend = { origin, token: BROKER_RTOKEN };
+    const donor = await connect("unreal-renderer", { renderer: true, capture: cap }, "screenshot-test", atRend);
     const observer = await connect("observer", { spectate: true });
-    check("B1 a capture donor stays embodied", observer.messages[0].present.some((p: any) => p.id === "unreal-player"));
+    check("B1 a credentialed Unreal renderer joins as an invisible spectator", !observer.messages[0].present.some((p: any) => p.id === "unreal-renderer"));
     const url = origin + "/screenshot?world=screenshot-test&follow=screenshot-agent";
     const captures = () => donor.messages.filter((m) => m.type === "capture");
-    const response = fetch(url, KEY); await until("a capture dispatched to the donor", () => captures().length === 1);
+    const response = fetch(url, KEY); await until("a capture dispatched to the credentialed renderer", () => captures().length === 1);
     const request = captures()[0];
     // a renderer watches a world that EXISTS (watching an unfounded name is 4011, retried): other-world is founded above
-    const other = await connect("other-renderer", { renderer: true }, "other-world");
+    const other = await connect("other-renderer", { renderer: true }, "other-world", atRend);
     // a distinct image from the wrong renderer: were it taken, the response below would carry it (#260 house I338)
     other.send({ type: "capture-result", id: request.id, dataUrl: forged }); await handled(other.ws);   // the stray reply is handled before the donor's
     // the stray reply finished nothing: the donor is still busy, so a second ask WAITS for it (server/screenshots.ts)
@@ -369,7 +373,7 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     check("B2 a second ask waits while the donor is busy", queuedDone === false);
     donor.send({ type: "capture-result", id: request.id, dataUrl: png });
     const r = await response;
-    check("B3 the donor's own frame answers, with its engine and scene; another world's renderer's reply is not taken", r.status === 200 && r.headers.get("x-eidoverse-renderer") === "unreal"
+    check("B3 the credentialed renderer's own frame answers, with its engine and scene; another world's renderer's reply is not taken", r.status === 200 && r.headers.get("x-eidoverse-renderer") === "unreal"
       && r.headers.get("x-eidoverse-scene") === "underwater-prototype" && Buffer.from(await r.arrayBuffer()).toString("base64") === png.split(",")[1], r.status);
     // …and once the donor is free (after its cooldown), the waiting ask goes to it and is served: no "busy" on a first try
     await until("the queued capture dispatched", () => captures().length === 2);
@@ -394,25 +398,60 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     donor.send({ type: "capture-result", id: captures()[4].id, dataUrl: png });
     check("B8 a budget under 1 s is ignored, not applied", (await ranged).status === 200);
     donor.send({ type: "capture-capabilities", capture: null }); await handled(donor.ws);
-    const noRenderer = await fetch(url, KEY);
-    check("B9 opted out, with no renderer and no roamer: 503, not retryable", noRenderer.status === 503 && noRenderer.headers.get("retry-after") === null, `${noRenderer.status} ${noRenderer.headers.get("retry-after")}`);
-    const legacy = await connect("legacy", { renderer: true });
-    const oldResponse = fetch(url + "&renderer=browser", KEY); await until("a browser capture", () => legacy.messages.some((m) => m.type === "capture"));
+    const noUnreal = await fetch(url + "&renderer=unreal", KEY);
+    check("B9 after withdrawing capture, &renderer=unreal answers 503, not retryable", noUnreal.status === 503 && noUnreal.headers.get("retry-after") === null, `${noUnreal.status} ${noUnreal.headers.get("retry-after")}`);
+    const legacy = await connect("legacy", { renderer: true }, "screenshot-test", atRend);
+    // #294: uncredentialed donor (with JOIN_TOKEN only) cannot claim capture at join or via capture-capabilities, nor preempt a credentialed browser renderer
+    const mallory = await connect("mallory", { capture: cap });
+    mallory.send({ type: "capture-capabilities", capture: cap }); await handled(mallory.ws);
+    const uncredRend = await connect("uncred-rend", { renderer: true });   // JOIN_TOKEN only, not RENDERER_TOKEN
+    const wrongTokClosed = await new Promise<number | null>((res) => {
+      const ws = new WebSocket(origin.replace("http:", "ws:") + "/ws"); sockets.push(ws);
+      ws.onclose = (e) => res(e.code);
+      ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "screenshot-test", id: "wrong-rend", renderer: true, token: "wrong-token", replica: true }));
+    });
+    const autoShot = fetch(url, KEY);
+    await until("auto capture goes to credentialed browser renderer, not mallory or uncred-rend", () => legacy.messages.some((m) => m.type === "capture"));
     legacy.send({ type: "capture-result", id: legacy.messages.find((m) => m.type === "capture").id, dataUrl: png });
-    check("B10 &renderer=browser goes to a browser renderer and is served", (await oldResponse).status === 200);
+    const autoRes = await autoShot;
+    check("B10 #294 uncredentialed donor/renderer (JOIN_TOKEN or wrong token) is refused and never preempts a credentialed renderer",
+      autoRes.status === 200 && autoRes.headers.get("x-eidoverse-renderer") === "browser"
+      && mallory.messages.some((m) => m.type === "error" && /RENDERER_TOKEN/.test(m.error))
+      && !mallory.messages.some((m) => m.type === "capture")
+      && !uncredRend.messages.some((m) => m.type === "capture")
+      && wrongTokClosed === 4003,
+      JSON.stringify({ status: autoRes.status, rend: autoRes.headers.get("x-eidoverse-renderer"), wrongTokClosed, malCaps: mallory.messages.filter((m) => m.type === "capture").length }));
+    mallory.ws.close(); uncredRend.ws.close();
     donor.send({ type: "capture-capabilities", capture: cap }); await handled(donor.ws); await pause(COOLDOWN, 2100);
     const before = captures().length;
     const pending = fetch(url + "&renderer=unreal", KEY); await until("the next capture", () => captures().length === before + 1);
     donor.ws.close();
-    check("B11 a donor that disconnects mid-capture answers 503", (await pending).status === 503);
+    check("B11 a renderer that disconnects mid-capture answers 503", (await pending).status === 503);
     // THE SWEEP: a roamer that joins its lobby is sent at once to an agent's world with no roamer (an agent: an enrolment, §6a)
     await connect("sweep-agent", { agentToken: "sweep-agent-token" }, "sweep-build");
-    const roamer = await connect("sweep-roamer", { renderer: true, roam: true }, "sweep-lobby");
+    const roamer = await connect("sweep-roamer", { renderer: true, roam: true }, "sweep-lobby", atRend);
     // the timer sweep is 10 min away in this run (SCREENSHOT_SWEEP_EVERY_SEC), so only the join can have sent it
     const swept = !!(await tryUntil("the roamer is swept to sweep-build", () => roamer.messages.some((m) => m.type === "renderer-travel" && m.world === "sweep-build"), { ms: 3000, step: 50 }));
     check("B12 a roamer joining is swept to the agent's world within 3 s", swept);
     const wlog = readFileSync(join(scratch, "worlds", "screenshot-test", "world.jsonl"), "utf8");
     check("B13 capture is ephemeral: nothing of it in the world's log", !wlog.includes("capture-result") && !wlog.includes("capture-capabilities"));
+    // B14 (#294): fail closed when RENDERER_TOKEN is unset — even on 127.0.0.1 loopback, neither donor capture nor renderer:true serves screenshots
+    {
+      const noTok = await scratchSequencer("shot-notok", { serverEnv: { SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0", RENDERER_TOKEN: "" }, worlds: ["notok"], portFrom: 9120 });
+      try {
+        const atNoTok = { origin: noTok.BASE, token: "" };
+        await connect("agent-nt", {}, "notok", atNoTok);
+        const ntDonor = await connect("donor-nt", { capture: cap }, "notok", atNoTok);
+        ntDonor.send({ type: "capture-capabilities", capture: cap }); await handled(ntDonor.ws);
+        const ntRend = await connect("rend-nt", { renderer: true }, "notok", atNoTok);
+        const ntRes = await fetch(`${noTok.BASE}/screenshot?world=notok&follow=agent-nt`);
+        check("B14 #294 with no RENDERER_TOKEN set, server fails closed (503) — neither donor nor renderer:true serves on loopback",
+          ntRes.status === 503 && !ntDonor.messages.some((m) => m.type === "capture") && !ntRend.messages.some((m) => m.type === "capture")
+          && ntDonor.messages.some((m) => m.type === "error" && /RENDERER_TOKEN/.test(m.error)),
+          `status=${ntRes.status}`);
+        ntDonor.ws.close(); ntRend.ws.close();
+      } finally { await noTok.cleanup(); }
+    }
     await outcomes();
   } finally { for (const ws of sockets) ws.close(); await brokerSrv.close(); }
 }
