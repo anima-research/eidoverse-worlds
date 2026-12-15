@@ -778,6 +778,73 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
       heldByPrevGeo && openAfterPrevGeo && spkClientFlooded && lisScriptFlooded && spkScriptFlooded && worldFlooded,
       JSON.stringify({ heldByPrevGeo, openAfterPrevGeo, spkClientFlooded, lisScriptFlooded, spkScriptFlooded, worldFlooded }));
   }
+
+  // PS11c (#505 R2 liveThingPos: holds -> engine -> log at listener, speaker, and flood classifier + S1 @world flood)
+  {
+    const atPickup = mkCli('AtPickup', 'u-pick', [0, 0, 0]);
+    const atHolder = mkCli('AtHolder', 'u-hold', [45, 0, 0]); // outside holdRm (4x4x4 @ 40), within 10 m of 40
+    const atNearOrigin = mkCli('AtNearOrig', 'u-orig', [5, 0, 0]); // outside origRm (4x4x4 @ 0), within 10 m of 0
+    let seq = 1;
+    const holds = {
+      heldScr: { by: 'u-hold', pose: { pos: [40, 1.1, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } },
+      heldTray: { by: 'u-hold', pose: { pos: [40, 1.1, 0], q: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: [1, 1, 1] } },
+      bothHeldAndEngine: { by: 'u-hold', pose: { pos: [40, 1.1, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } },
+    };
+    const simFrame = {
+      launched: { thrownScr: { seq: 1 }, bothHeldAndEngine: { seq: 1 } },
+      sim: { bodies: { thrownScr: { p: [40, 2, 0], q: [0, 0, 0, 1] }, bothHeldAndEngine: { p: [0, 0, 0], q: [0, 0, 0, 1] } } },
+    };
+    const ents = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 10 }, 'script:ws': { src: 'sha256:0' } } },
+      heldScr: { c: { transform: tf([0, 0, 0]), 'script:h': { src: 'sha256:0' } } },
+      heldTray: { c: { transform: tf([0, 0, 0]) } },
+      childMic: { c: { transform: tf([2, 0, 0]), parent: { to: 'heldTray' }, 'script:m': { src: 'sha256:0' } } },
+      thrownScr: { c: { transform: tf([0, 0, 0]), 'script:t': { src: 'sha256:0' } } },
+      bothHeldAndEngine: { c: { transform: tf([0, 0, 0]), 'script:b': { src: 'sha256:0' } } },
+      farV: volEnt([900, 0, 0], [2, 2, 2], { label: 'Far', inOut: 1, outIn: 1, radius: 10 }),
+      holdRm: volEnt([40, 1.1, 0], [4, 4, 4], { label: 'HoldRm', inOut: 1, outIn: 1, radius: 10 }),
+      origRm: volEnt([0, 0, 0], [4, 4, 4], { label: 'OrigRm', inOut: 1, outIn: 1, radius: 10 }),
+    };
+    const st = () => ({ entities: ents });
+    const w = {
+      name: 'ps11c', clients: new Set([atPickup, atHolder, atNearOrigin]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq; }, may: () => false, live: { state: st, presence: { holds }, simPeek: () => simFrame, sim: () => simFrame } },
+    };
+    const sg = new SpeechGate(w);
+    sg.isActive();
+
+    const heldSilentAtPickup = !sg.scriptHearsSay(st(), 'heldScr', 'u-builder', 'u-pick');
+    const heldHearsHolder = sg.scriptHearsSay(st(), 'heldScr', 'u-builder', 'u-hold');
+    const childSilentAtPickup = !sg.scriptHearsSay(st(), 'childMic', 'u-builder', 'u-pick');
+    const childHearsHolder = sg.scriptHearsSay(st(), 'childMic', 'u-builder', 'u-hold');
+    const thrownSilentAtLog = !sg.scriptHearsSay(st(), 'thrownScr', 'u-builder', 'u-pick');
+    const thrownHearsFlight = sg.scriptHearsSay(st(), 'thrownScr', 'u-builder', 'u-hold');
+    const holdBeatsEngine = !sg.scriptHearsSay(st(), 'bothHeldAndEngine', 'u-builder', 'u-pick')
+      && sg.scriptHearsSay(st(), 'bothHeldAndEngine', 'u-builder', 'u-hold');
+    const spkPosHeld = sg.speakerPosOf('script:heldScr', st());
+    const spkAtHolder = Array.isArray(spkPosHeld) && Math.abs(spkPosHeld[0] - 40) < 0.01;
+
+    // Flood classifier uses live held pose (holdRm @ 40 floods heldScr ONLY; atHolder @ 45 is outside holdRm)
+    // and includes @world (origRm @ 0 floods script:@world ONLY; atNearOrigin @ 5 is outside origRm, S1)
+    for (let i = 0; i < 16; i++) {
+      ents.farV = volEnt([900, 0, 0], [2, 2, 2], { label: `F${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq++; sg.isActive();
+    }
+    ents.holdRm = volEnt([40, 1.1, 0], [4, 4, 4], { label: 'HoldRm', inOut: 1, outIn: 1, radius: 15 });
+    seq++; sg.isActive();
+    const heldFloodedAtHoldRm = !sg.scriptHearsSay(st(), 'heldScr', 'u-builder', 'u-hold');
+    ents.origRm = volEnt([0, 0, 0], [4, 4, 4], { label: 'OrigRm', inOut: 1, outIn: 1, radius: 15 });
+    seq++; sg.isActive();
+    const worldScriptFloodedAtOrigin = !sg.evalSpeech('script:@world', 'script:@world', [0, 0, 0], atNearOrigin, 'text').audible;
+    sg.dispose();
+
+    check('PS11c #505 live thing pose (holds -> engine -> log) for held, child-of-held, thrown, speakerPosOf, held flood, and @world flood (S1)',
+      heldSilentAtPickup && heldHearsHolder && childSilentAtPickup && childHearsHolder
+      && thrownSilentAtLog && thrownHearsFlight && holdBeatsEngine && spkAtHolder
+      && heldFloodedAtHoldRm && worldScriptFloodedAtOrigin,
+      JSON.stringify({ heldSilentAtPickup, heldHearsHolder, childSilentAtPickup, childHearsHolder,
+        thrownSilentAtLog, thrownHearsFlight, holdBeatsEngine, spkPosHeld, heldFloodedAtHoldRm, worldScriptFloodedAtOrigin }));
+  }
 }
 
 S.done();

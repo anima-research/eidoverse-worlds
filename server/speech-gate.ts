@@ -11,7 +11,7 @@ import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 import { opsOf } from "../shared/protocol/fold.js";
 import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
-import { worldPose } from "../shared/protocol/simlayer.js";
+import { liveWorldPose } from "../shared/protocol/simlayer.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 
 const ZONE_DEBOUNCE_MS = 250;
@@ -193,16 +193,14 @@ export class SpeechGate {
             changedSpeakers.add(c.actorId ?? c.id);
           }
         }
-        // Also classify script entities using their resolved WORLD position (handles parented scripts, SHOULD #3).
+        // Also classify script entities using their resolved LIVE world position (holds -> engine -> log).
         const ents = st?.entities ?? {};
         for (const [eid, ent] of Object.entries(ents) as [string, any][]) {
-          if (eid === "@world") continue;
           const comps = ent?.c;
           if (!comps) continue;
           const hasScript = Object.keys(comps).some((k) => k.startsWith("script:"));
           if (!hasScript) continue;
-          const wp = worldPose(st, eid);
-          const p = pos3(wp?.pos);
+          const p = this.thingPosOf(st, eid);
           if (!p) continue;
           if (volSigList(audioVolumesAt(prevVolumes, p)) !== volSigList(audioVolumesAt(nextVolumes, p))) {
             const sk = `script:${eid}`;
@@ -344,14 +342,24 @@ export class SpeechGate {
     return null;
   }
 
+  /** Live world position of a thing (holds -> physics engine -> logged transform), shared by
+   *  refresh() flood classification, speakerPosOf(), and scriptHearsSay() (#505). */
+  private thingPosOf(st: any, id: string): [number, number, number] | null {
+    if (!st || !id) return null;
+    const live = this.w.log?.live as any;
+    const holds = live?.presence?.holds ?? null;
+    const peek = live?.simPeek?.();
+    const simFrame = peek ? (Object.keys(peek.launched ?? {}).length ? (live.sim?.() ?? peek) : peek) : (live?.sim?.() ?? null);
+    return pos3(liveWorldPose(st, id, { holds, simFrame })?.pos);
+  }
+
   /** Authoritative speaker position for a log actor (embodied client, or script:<entityId>). */
   speakerPosOf(actor: string, st?: any): [number, number, number] | null {
     const c = this.speakerClientOf(actor);
     if (c) return this.posOf(c);
     if (actor.startsWith("script:")) {
       const s = st ?? this.w.log?.live?.state?.();
-      const pose = s ? worldPose(s, actor.slice(7)) : null;
-      return pos3(pose?.pos);
+      return s ? this.thingPosOf(s, actor.slice(7)) : null;
     }
     return null;
   }
@@ -716,8 +724,7 @@ export class SpeechGate {
     if (!this.isActive()) return true;
     const isWorldScript = scriptEntityId === "@world";
     const worldSt = st ?? this.w.log?.live?.state?.();
-    const pose = !isWorldScript && worldSt ? worldPose(worldSt, scriptEntityId) : null;
-    const listenerPos = pos3(pose?.pos);
+    const listenerPos = !isWorldScript && worldSt ? this.thingPosOf(worldSt, scriptEntityId) : null;
     const bodiless = isWorldScript || !listenerPos;
     const speakerPos = this.speakerPosOf(speakerActor, worldSt);
     const opts = { mode: "text" as const, bodilessListener: bodiless };

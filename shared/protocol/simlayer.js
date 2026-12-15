@@ -3,7 +3,7 @@ import { fold, opsOf, applyOps, applyInPlace, emptyState, Malformed, REDACTED, r
 import * as eidosim from "../sim.js";
 import { isBoxShape, shapeError } from "./shapes.js";
 import { r3, r2 } from "./round.js";
-import { composePose } from "../rot.js";
+import { composePose, qAxisAngle } from "../rot.js";
 import { scale3 } from "../scale3.js";
 import { groundArgs } from "../terrainshape.js";
 
@@ -36,6 +36,39 @@ export function worldPose(st, id) {
     const e = st.entities[k], t = e.c.transform ?? {};
     chain.unshift({ pos: t.pos ?? [0, 0, 0], q: t.q ?? [0, 0, 0, 1], scale: scale3(t.scale ?? [1, 1, 1]) });
     const p = e.c.parent?.to;
+    if (!p || chain.length > 33 || !st.entities[p]) break;
+    k = p;
+  }
+  return composePose(chain);
+}
+/** A thing's live world pose (holds -> physics engine -> logged transform), matching grab's precedence
+ *  (bodyverbs.js): walks up the parent chain until the nearest held or launched ancestor, then composes
+ *  local transforms below it via composePose(). */
+export function liveWorldPose(st, id, { holds = null, simFrame = null } = {}) {
+  if (!st?.entities?.[id]) return null;
+  const chain = [];
+  for (let k = id; ;) {
+    const e = st.entities[k];
+    const h = holds?.[k]?.pose;
+    if (h && Array.isArray(h.pos)) {
+      const base = worldPose(st, k);
+      chain.unshift({
+        pos: h.pos,
+        q: Array.isArray(h.q) ? h.q : (base?.q ?? [0, 0, 0, 1]),
+        scale: scale3(h.scale ?? base?.scale ?? [1, 1, 1]),
+      });
+      break;
+    }
+    const eb = simFrame?.launched?.[k] ? simFrame.sim?.bodies?.[k] : null;
+    if (eb && Array.isArray(eb.p)) {
+      const base = worldPose(st, k);
+      const q = Array.isArray(eb.q) ? eb.q : typeof eb.yaw === "number" ? qAxisAngle([0, 1, 0], eb.yaw) : (base?.q ?? [0, 0, 0, 1]);
+      chain.unshift({ pos: eb.p, q, scale: scale3(base?.scale ?? [1, 1, 1]) });
+      break;
+    }
+    const t = e.c?.transform ?? {};
+    chain.unshift({ pos: t.pos ?? [0, 0, 0], q: t.q ?? [0, 0, 0, 1], scale: scale3(t.scale ?? [1, 1, 1]) });
+    const p = e.c?.parent?.to;
     if (!p || chain.length > 33 || !st.entities[p]) break;
     k = p;
   }

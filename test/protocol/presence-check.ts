@@ -474,40 +474,31 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await ann.req("delete", { id: inScrId });
   await ann.req("delete", { id: inScr2Id });
 
-  // SP3d (#505): booth-free proximity script hearing — builder scripts obey speechGain at entity worldPose (including parented),
-  //              while readChat-sponsored scripts still hear at any distance.
-  const nearScrR = await out.req("create", { components: { transform: tf0([68, 0, 0]), label: "init-near", "script:ear": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
-  const farParR = await out.req("create", { components: { transform: tf0([140, 0, 0]) } });
-  const farParId = farParR.refs?.[0]?.id;
-  const farScrR = await out.req("create", { components: { transform: tf0([0, 0, 0]), parent: { to: farParId }, label: "init-far", "script:ear": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
-  const ownerFarR = await ann.req("create", { components: { transform: tf0([140, 0, 0]), label: "init-own", "script:ear": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
-  const nearScrId = nearScrR.refs?.[0]?.id, farScrId = farScrR.refs?.[0]?.id, ownerFarId = ownerFarR.refs?.[0]?.id;
-  // `out` stands in open air at [63, 0, 0] (radius 20 m): nearScr is 5 m away, parented farScr & ownerFar are 77 m away
-  await out.req("say", { text: "prox-open-air" });
-  const nearHeard = await tryUntil("near builder script hears open-air say at 5 m", async () => {
-    const r = await out.req("inspect", { id: nearScrId });
-    return r?.components?.label === "heard:prox-open-air";
+  // SP3d (#505 R2): carried scripted grabbable hears from its live held position, NOT its pick-up spot
+  const carryR = await out.req("create", { components: { transform: tf0([0, 0, 0]), grabbable: { who: "basic" }, label: "init-carry", "script:ear": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
+  const carryId = carryR.refs?.[0]?.id;
+  out.at(0, 0);
+  await out.req("move", { to: [0, 0, 0] });
+  const carryGrab = await out.req("grab", { id: carryId });
+  const carryMove = await out.req("move", { to: [3.5, 0, 0] });
+  out.at(3.5, 0);
+  // spk at [-18, 0, 0] is 18 m from the pick-up spot [0,0,0] (< 20 m) but 21.5 m from the carried spot [3.5,1.1,0] (> 20 m):
+  // without liveWorldPose the carried script would still hear spk; with it, spk is silent and out (at [3.5,0,0]) is heard.
+  spk.at(-18, 0);
+  await spk.req("say", { text: "at-pickup-spot" });
+  await pause("confirm carried script ignores speech within 20 m of pick-up spot but >20 m from holder", 150);
+  const pickupSilent = ((await out.req("inspect", { id: carryId }))?.components?.label ?? null) === "init-carry";
+  await out.req("say", { text: "at-holder-spot" });
+  const holderHeard = await tryUntil("carried script hears speech beside holder", async () => {
+    const r = await out.req("inspect", { id: carryId });
+    return r?.components?.label === "heard:at-holder-spot";
   }, { ms: 2000, step: 50 });
-  const ownerFarHeard = await tryUntil("readChat-sponsored script hears open-air say at 77 m", async () => {
-    const r = await ann.req("inspect", { id: ownerFarId });
-    return r?.components?.label === "heard:prox-open-air";
-  }, { ms: 2000, step: 50 });
-  await pause("confirm parented far builder script gets 0 triggers at 77 m", 150);
-  const farSilent = ((await out.req("inspect", { id: farScrId }))?.components?.label ?? null) === "init-far";
-  // Move parent into range ([68, 0, 0] -> 5 m): parented builder script now hears!
-  await out.req("set", { id: farParId, component: "transform", value: tf0([68, 0, 0]) });
-  await out.req("say", { text: "prox-moved-in" });
-  const farHeardMoved = await tryUntil("parented builder script hears once parent moves within 20 m", async () => {
-    const r = await out.req("inspect", { id: farScrId });
-    return r?.components?.label === "heard:prox-moved-in";
-  }, { ms: 2000, step: 50 });
-  ok(nearScrR.ok && farParR.ok && farScrR.ok && ownerFarR.ok && !!nearHeard && !!ownerFarHeard && farSilent && !!farHeardMoved,
-    "SP3d #505 booth-free proximity: near & readChat scripts hear, parented far builder script stays silent at 77 m until parent moves within 20 m",
-    { nearHeard, ownerFarHeard, farSilent, farHeardMoved });
-  await out.req("delete", { id: nearScrId });
-  await out.req("delete", { id: farScrId });
-  await out.req("delete", { id: farParId });
-  await ann.req("delete", { id: ownerFarId });
+  spk.at(0, 0);
+  await out.req("drop", { id: carryId });
+  await out.req("delete", { id: carryId });
+  ok(carryR.ok && carryGrab.ok && carryMove.ok && pickupSilent && !!holderHeard,
+    "SP3d #505 carried scripted grabbable stops hearing pick-up spot and hears beside holder",
+    { carryGrab, carryMove, pickupSilent, holderHeard });
 
   // SP4 (M1 + S2 + S5a + M67): stage widening (60 m) sends reach-widening notice; moving listener updates stationary speaker's
   //                            inRange column (M67); earmuffs clears stale 1.10× hysteresis immediately (S2) & updates speaker column (S5a)
