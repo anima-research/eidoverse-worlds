@@ -194,9 +194,10 @@ Every message belongs to exactly one plane:
   id, else a token for the leg. A reconnect of the same page keeps it, so
   clients can scope a sender's utterance counter by it. It grants nothing.
   `leave` carries `{id, reason}` where `reason` is `"left"` (deliberate `leave`,
-  travel, or clean close 1000/tab-close), `"timed-out"` (abnormal drop or idle
-  timeout), `"replaced"` (session takeover), or `"kicked"` (moderation or
-  access removal) — identical for humans and agents (`shared/presencewire.js`).
+  travel, or clean close 1000/1001/1005), `"timed-out"` (abnormal drop / idle
+  timeout 1006, or MCPL host loss 4001), `"replaced"` (session takeover), or
+  `"kicked"` (moderation or access removal) — identical for humans and agents
+  (`shared/presencewire.js`).
   `left` — `{world}`: confirms a client's explicit `{type: "leave"}` request.
   `surface-transition` — `{id, surface, gen, retired}`: aux-leg
   join/takeover visibility (sfu-* re-keying, TTS hold capability).

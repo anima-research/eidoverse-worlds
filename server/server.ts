@@ -116,25 +116,30 @@ function reapAuxLegs(w: World, primary: Client, closeReason: string) {
 
 type LeaveReason = "left" | "timed-out" | "replaced" | "kicked";
 
-/** ONE shared departure cleanup used by explicit `leave`, `join` travel, `close(ws)`, and `expel` (#58):
+/** ONE shared departure cleanup used by explicit `leave`, `join` travel, `installJoin` takeover, `close(ws)`, and `expel` (#58):
  *  a goodbye and a crash run the exact same cleanup — only the `reason` label on the `leave` broadcast differs. */
-function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: string, { keepMapped = false }: { keepMapped?: boolean } = {}) {
+function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: string, {
+  keepMapped = false,
+  sameIdTakeover = false,
+}: { keepMapped?: boolean; sameIdTakeover?: boolean } = {}) {
   const wasIn = w.clients.delete(c);
   screenshots.retire(c);
   void retireVideo(c).catch(() => {});
   if (!keepMapped) unmap(c.ws);
   if (!c.superseded) retireAuxLeg(w, c);
   if (wasIn && !c.spectator) {
-    if (!c.superseded) {
+    if (!sameIdTakeover) {
       try { if (c.lastPose && c.actorId && !c.anonymous) w.rememberPose(c.actorId, c.lastPose); }
       catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+      w.dirty.delete(c.id);
+      w.broadcast({ type: "leave", id: c.id, reason });
+      w.scripts.onPresence("leave", c.id, c.actorId);
+      w.speechGate.syncStates(Date.now());
+      if (c.actorId) w.log?.departed(c.actorId);
+      reapAuxLegs(w, c, auxCloseReason);
+    } else {
+      retireRelayLeg(w, c.id);
     }
-    w.dirty.delete(c.id);
-    w.broadcast({ type: "leave", id: c.id, reason });
-    w.scripts.onPresence("leave", c.id, c.actorId);
-    w.speechGate.syncStates(Date.now());
-    if (!c.superseded && c.actorId) w.log?.departed(c.actorId);
-    if (!c.superseded) reapAuxLegs(w, c, auxCloseReason);
   }
   c.world = null;
 }
@@ -419,17 +424,11 @@ function installJoin(c: Client, w: World) {
             && (other.surface ?? "world") === c.surface
             && !(other.spectator && (other.surface ?? "world") === "world")) {
           other.superseded = true;
-          screenshots.retire(other);
           retiredGen = other.gen;
-          w.clients.delete(other);
-          unmap(other.ws);
+          const sameId = (c.surface ?? "world") === "world" && !other.spectator && other.id === c.id;
+          departClient(w, other, "replaced", "session takeover", { sameIdTakeover: sameId });
           other.ws.close?.(4002, "session takeover");
           console.log(`[world:${w.name}] ${c.id}/${c.surface} takeover — gen ${other.gen} retired`);
-          if ((c.surface ?? "world") === "world" && !other.spectator) retireRelayLeg(w, other.id);
-          if ((c.surface ?? "world") === "world" && !other.spectator && other.id !== c.id) {
-            w.dirty.delete(other.id);
-            { w.broadcast({ type: "leave", id: other.id, reason: "replaced" }); w.scripts.onPresence("leave", other.id, other.actorId); }
-          }
         }
       }
     }
@@ -578,9 +577,10 @@ const server = Bun.serve({
         }
         if (c.world) {
           const w = c.world;
-          // Bun's WebSocket idleTimeout fires code 1001 with message "Server closed"; explicit browser/agent close is 1000
-          // or non-server-closed 1001 (tab navigation). Abnormal drops (1006) and idle timeouts both report "timed-out".
-          const reason: LeaveReason = code === 1000 || (code === 1001 && message !== "Server closed") ? "left" : "timed-out";
+          // On Bun 1.4.4, both idle timeouts (frozen client) and TCP drops arrive as 1006 (RFC 6455 §7.4.1, never sent on
+          // the wire). The MCPL door closes with 4001 ("host lost") when an agent's host session drops without calling leave.
+          // Every clean WebSocket close (1000, 1001, 1005) is a deliberate departure ("left").
+          const reason: LeaveReason = (code === 1006 || code === 4001) ? "timed-out" : "left";
           departClient(w, c, reason, "primary session gone");
           console.log(`[world:${w.name}] ${describe(w)} — ${c.id} ${c.spectator ? "stopped watching" : reason}`);
         } else {
@@ -611,6 +611,8 @@ const server = Bun.serve({
       try {
       switch (msg.type) {
         case "leave": {
+          c.heldRejoin = undefined;
+          if (c.heldRejoinTimer) { clearTimeout(c.heldRejoinTimer); c.heldRejoinTimer = undefined; }
           if (c.world) {
             const w = c.world;
             departClient(w, c, "left", "primary left", { keepMapped: true });

@@ -38,7 +38,7 @@ import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mo
 import { FOLD_RELEASED, inspectBody } from "../shared/flightbody.js";
 import { foldedIn, wingFoldPresence } from "../shared/wingpresence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/bodymode.js";
-import { clampBodyScale, standingYFromLyingRoot } from "../shared/presencewire.js";
+import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf } from "../shared/presencewire.js";
 import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leafforce.js";
 
 
@@ -471,8 +471,10 @@ export class WorldAgent {
 
   /** Deliberate death: stop the body, never reconnect. Sessions MUST call
    *  this (not ws.close()) — the auto-reconnect below otherwise resurrects
-   *  the body as a zombie that fights its successor over the identity. */
-  close() {
+   *  the body as a zombie that fights its successor over the identity.
+   *  Only deliberate departures (leaveGracefully / travel) send `{ type: "leave" }`;
+   *  host-loss closes with 4001 ("host lost") so the world announces "timed-out". */
+  close(opts?: { code?: number; reason?: string; sendLeave?: boolean }) {
     this.closed = true;
     if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
     ++this.bodyEpoch;
@@ -494,8 +496,10 @@ export class WorldAgent {
     const wasJoined = this.joined;
     this.joined = false;
     if (this.ws?.readyState === 1) {
-      try { if (wasJoined) this.ws.send(JSON.stringify({ type: "leave" })); } catch { }
-      try { this.ws.close(1000, "left"); } catch { }
+      if (opts?.sendLeave && wasJoined) {
+        try { this.ws.send(JSON.stringify({ type: "leave" })); } catch { }
+      }
+      try { this.ws.close(opts?.code ?? 1000, opts?.reason ?? "left"); } catch { }
     } else {
       try { this.ws?.close(); } catch { }
     }
@@ -822,7 +826,7 @@ export class WorldAgent {
             this.gate.presence(msg.id, "arrive");
             break;
           case "leave":
-            this.senses.noteLeave(msg.id, typeof msg.reason === "string" ? msg.reason : undefined);
+            this.senses.noteLeave(msg.id, leaveReasonOf(msg.reason));
             break;
           case "left":
             this.joined = false;

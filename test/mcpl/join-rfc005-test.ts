@@ -952,14 +952,20 @@ async function shut(h: { ws: WebSocket }) {
     check("#58 second leave is idempotent (not an error)",
       !leftAgain.result?.isError && /not in any world/i.test(txt(leftAgain)), txt(leftAgain));
 
-    // Re-enter another world via travel on the SAME MCPL session
+    // Re-enter another world via travel on the SAME MCPL session, then return to commons and drop host without leave
     const reEnter = await leaver.request("tools/call", { name: "travel", arguments: { world: "annex" } });
     const lookBack = txt(await leaver.request("tools/call", { name: "look", arguments: {} }));
     check("#58 travel after leave cleanly re-attaches and look reports live in the new world",
       !reEnter.result?.isError && /^Lane: live in "annex" \(channel world:annex open,/.test(lookBack),
       `${txt(reEnter)} | ${lookBack.split("\n")[0]}`);
-
+    const backHome = await leaver.request("tools/call", { name: "travel", arguments: { world: "commons" } });
+    const kHostLoss = obsMsgs.length;
     leaver.ws.close();
+    await until("observer sees reason=timed-out when MCPL host session drops without leave",
+      () => obsMsgs.slice(kHostLoss).some((m) => m.type === "leave" && m.id === "roamer" && m.reason === "timed-out"), { ms: 3000 });
+    check("#58 dropping MCPL host session without leave announces reason=timed-out (4001 host lost)",
+      !backHome.result?.isError && obsMsgs.slice(kHostLoss).some((m) => m.type === "leave" && m.id === "roamer" && m.reason === "timed-out"),
+      JSON.stringify(obsMsgs.slice(kHostLoss).filter((m) => m.type === "leave")));
     obsWs.close();
   }
 

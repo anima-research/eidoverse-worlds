@@ -58,6 +58,7 @@ export function presenceWire() { return null; }
 export function applyBodyWire() { return false; }   // this body's size / plate lift — recovery applies nothing
 export function bodyWire() { return {}; }
 export function leavePhrase() { return 'left'; }
+export function leaveReasonOf() { return 'left'; }
 // remotes.js stamps each sample with sampleTime (the one time base, PHYSICS §5.1). It is pure, so it is the real body,
 // not an inert one: a sample's own capture time when it is sane against its frame's, else the frame's.
 export const SAMPLE_STALE_MS = 1000;

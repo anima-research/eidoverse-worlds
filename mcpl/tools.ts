@@ -544,7 +544,7 @@ function groundPieces(ag: any): string {
 export const HANDLERS: Record<string, ToolHandler> = {
   look: async (ag, a, ctx, name) => {
     if (ctx.attached && !ctx.attached()) return text(ctx.laneLine ? ctx.laneLine() : "Lane: not in any world.");
-    return text(ag.look(undefined, ctx.laneLine?.()));
+    return text(ag.look(undefined, ctx.laneLine?.() ?? `Lane: ${ag.joined ? `live in "${ag.world}"` : `reconnecting to "${ag.world}"`}.`));
   },
   body_state: async (ag, a) => {
     const self = a.who == null || a.who === "self" || a.who === ag.name;

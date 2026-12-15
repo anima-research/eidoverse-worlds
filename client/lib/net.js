@@ -6,7 +6,7 @@ import { refusalText } from '../../shared/protocol/refusal.js';
 import { helloOf, refusalWords, NEWER_ENGINE } from '../../shared/protocol/hello.js';
 import { pending, P } from './render/scheduler.js';
 import { wingFoldPresence } from '../../shared/wingpresence.js';
-import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase } from '../../shared/presencewire.js';
+import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf } from '../../shared/presencewire.js';
 import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './serverclock.js';
 import { presence } from './ui/presence.js';
 import { logChat, noteTyping, noteHistoryContext, resyncChatAfter, moderatorHeader } from './ui/chat.js';
@@ -697,7 +697,7 @@ async function handle(msg, at) {
 
     case 'leave':
       teardownParticipant(msg.id);
-      logChat('*', `${msg.id} ${leavePhrase(msg.reason)}`);
+      logChat('*', `${msg.id} ${leavePhrase(leaveReasonOf(msg.reason))}`);
       bus.emit('roster');
       break;
 

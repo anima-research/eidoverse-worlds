@@ -224,12 +224,15 @@ class Session {
     if (this.waitCapTimer) { clearTimeout(this.waitCapTimer); this.waitCapTimer = null; }
   }
 
-  close() {
+  private closed = false;
+  close(opts?: { hostLost?: boolean }) {
+    if (this.closed) return;
+    this.closed = true;
     this.clearWait();
     clearInterval(this.seenTimer);
     this.seenTimer = undefined;
     this.typing.stop();
-    this.agent.close();
+    this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
     if (this.mediaServer) {
       try { this.mediaServer.stop(true); } catch (e) { console.warn("[door] media bridge stop:", (e as Error).message); }
@@ -333,7 +336,7 @@ class Session {
     old.onMedia = null;
     old.onFatalClose = null;
     this.typing.stop();
-    old.close();
+    old.close({ sendLeave: true });
     this.agent = next;
     this.channelId = `world:${w}`;
     this.caughtUpTo = null;
@@ -890,7 +893,7 @@ class Session {
         }
         persistState();
       }
-      this.close();
+      this.close({ hostLost: true });
     }
   }
 
@@ -1363,7 +1366,7 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
     .catch((e) => { console.error(`[${ts()}] [session:${auth.id}]`, e.message); })
     .finally(() => {
       clearInterval(pinger);
-      session.close();
+      session.close({ hostLost: true });
       if (sessions.get(auth.id) === session) sessions.delete(auth.id);
       console.log(`[${ts()}] [mcpl] ${auth.id} session ended`);
     });

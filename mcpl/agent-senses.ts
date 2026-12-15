@@ -467,7 +467,7 @@ export class AgentSenses {
 
   look(nowMs = this.a.serverNow(), laneLine?: string): string {
     const L: string[] = [];
-    L.push(laneLine ?? `Lane: ${this.a.joined ? `live in "${this.a.world}"` : `reconnecting to "${this.a.world}"`}.`);
+    if (laneLine) L.push(laneLine);
     const selfOcc = this.a.mounts.get(this.a.name);
     const selfEff = selfOcc ? this.a.eff(this.a.name, nowMs) : null;
     const meKnown = !selfOcc || selfEff?.ok === true;
