@@ -104,7 +104,7 @@ export function initVoiceSfu(name) {
   };
   refreshSpeech();
   onWorldChange((ev) => {
-    if (zoneChangeTouches(ev, state.st.entities, audioVolIds) || (ev?.type === 'change' && ev.comp === 'disabled' && audioVolIds.size > 0)) refreshSpeech();
+    if (zoneChangeTouches(ev, state.st.entities, audioVolIds)) refreshSpeech();
   });
 
   setInterval(() => {
