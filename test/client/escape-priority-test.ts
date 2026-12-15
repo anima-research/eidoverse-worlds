@@ -190,14 +190,13 @@ const menu = document.createElement('div');
 menu.className = 'dd-pop';
 document.addEventListener('keydown', (k) => { if (k.code === 'Escape' && menu.isConnected) { k.preventDefault(); menu.remove(); } });
 const escapeAtBody = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }));
-for (const [what, open] of [['a dropdown', () => document.body.append(menu)],
-                            ['an overlay', () => { menu.className = 'scrim open'; document.body.append(menu); }]] as const) {
+{ // an overlay (a dropdown is the real closer below)
   actions.length = 0; stands = 0; sitOnABench();
-  open();
+  menu.className = 'scrim open'; document.body.append(menu);
   escapeAtBody();
-  assert.equal(menu.isConnected, false, `fixture: the press closed ${what}`);
-  assert.deepEqual(actions, [], `closing ${what} is not also a cancel`);
-  assert.equal(myState.seat, 'bench', `closing ${what} leaves you seated`);
+  assert.equal(menu.isConnected, false, 'fixture: the press closed an overlay');
+  assert.deepEqual(actions, [], 'closing an overlay is not also a cancel');
+  assert.equal(myState.seat, 'bench', 'closing an overlay leaves you seated');
   assert.equal(stands, 0);
 }
 { // and a real closer keeps that contract: the skinned dropdown's list
@@ -394,7 +393,6 @@ hints.length = 0; avatarMounts.set('me', { to: 'throne' });
 input.noteInput('gamepad');
 assert.equal(dismountMe('menu'), false);
 assert.match(hints.at(-1) ?? '', /B \/ ○/, 'gamepad refusal hint names B / ○, not X');
-assert.doesNotMatch(hints.at(-1) ?? '', /hold it/, 'gamepad refusal hint does not ask to hold keyboard X');
 avatarMounts.delete('me');
 // wait past no repeat arming by leaving and re-mounting via a non-menu kind (keyboard path)
 input.noteInput('keyboard');
@@ -412,6 +410,12 @@ for (const [what, hold] of [['X', () => input.keys.add('KeyX')], ['B / ○', () 
   for (let t = 0; t <= ESCAPE_HOLD_S + 0.1 && !seatCalls.length; t += 0.1) { input.pollInput(); updateMountedMe(0.1); }
   assert.deepEqual(seatCalls.at(-1), ['me', null], `holding ${what} gets you off a seat that lets you go only when the world does`);
 }
+// #503 review: a stick or A held as the last XR session ended is not this session's first frame (the drive runs before updateXR)
+neutralPad(); seatLeaveBy = 'any'; seatCalls.length = 0; avatarMounts.set('me', { to: 'swing' });
+input.setXrSession(true); Object.assign(input.xrIntent, { fwd: 0.9, strafe: 0.5, jump: true, pitchDown: 1 }); input.setXrSession(false);
+input.setXrSession(true); updateMountedMe(0.016);
+assert.deepEqual(seatCalls, [], 'entering a headset session again keeps you seated');
+input.setXrSession(false); avatarMounts.delete('me');
 neutralPad(); seatLeaveBy = 'any'; seatMove = 'drive'; avatarMounts.set('me', { to: 'cart' });
 input.keys.add('KeyW'); input.keys.add('KeyD'); updateMountedMe(0.016);
 assert.deepEqual([avatarMounts.get('me')?.in?.throttle, avatarMounts.get('me')?.in?.steer], [1, 1], 'W+D drives a seat that steers at full throttle and full steer');

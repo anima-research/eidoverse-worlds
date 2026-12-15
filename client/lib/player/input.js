@@ -8,6 +8,10 @@ export const keys = new Set();
 export const touchState = { moveX: 0, moveZ: 0, rise: false, dive: false, lookId: null, lastX: 0, lastY: 0 };
 /** The headset's locomotion, written by xr.js each XR frame: left stick (fwd/strafe), right A (jump), head pitch. */
 export const xrIntent = { fwd: 0, strafe: 0, jump: false, active: false, pitchDown: 0 };
+/** A session starts or ends with the whole intent neutral: the drive systems run before updateXR, so a stick or A held as
+ *  the last session ended must not reach the new session's first frame (it ejected a seat, stood up a limp body). The one
+ *  writer of xrIntent.active (test/shared/input-test.ts guards it). */
+export function setXrSession(on) { Object.assign(xrIntent, { fwd: 0, strafe: 0, jump: false, pitchDown: 0, active: !!on }); }
 export let activeInput = 'keyboard';
 const padInput = createPadInput();
 let available = () => true;

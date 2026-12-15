@@ -615,7 +615,7 @@ bus.on('key', (e) => {
   if (ghostKey(e)) return;
   if (socketKeyDown(e)) return;
   if (!e.ctrlKey && !e.metaKey && !e.altKey) {   // keys: toolKeys
-    const t = { KeyQ: 'select', KeyG: 'move', KeyE: 'rotate', KeyR: 'scale', KeyP: 'pivot' }[e.code];
+    const t = { KeyQ: 'select', KeyG: 'move', KeyE: 'rotate', KeyR: 'scale', KeyP: 'pivot' }[e.code];   // keys: toolKeys
     if (t) {
       if (t === getTool() && SPACES[t]?.length > 1) { const s = cycleSpace(t); flashHint(html`${t} in <b>${s}</b> axes · ${{ move: 'G', rotate: 'E' }[t]} again to switch`, 2200); return; }
       setTool(t); return;

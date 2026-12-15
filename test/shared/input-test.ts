@@ -100,6 +100,8 @@ assert.equal(nudge.axisZ, -0.05, 'xr.js has already applied its dead zone and re
 assert.equal((actions(new Set(['KeyS']), undefined, neutral, { ...xr, fwd: 0, jump: false }) as any).axisZ, 1, 'a centred headset stick leaves the keys');
 const off: any = actions(new Set(), undefined, neutral, { ...xr, active: false });
 assert(!off.jump && off.moveZ === 0, 'outside a session the XR state is ignored');
+const bad: any = actions(new Set(), undefined, neutral, { ...xr, fwd: 0.5, strafe: NaN, jump: false });
+assert.deepEqual([bad.axisX, bad.axisZ, bad.moveX, bad.moveZ], [0, -0.5, 0, -0.5], 'one NaN axis is read as centred and does not poison its partner');
 
 // ---- #481: the discrete commands' keys, written out as each handler had them, and the labels printed for them ----
 const OLD_COMMANDS: Record<string, string> = {
@@ -130,38 +132,61 @@ assert.equal(keyLabel('dive', { all: true }), 'C / Ctrl');
 // ---- #481 guard: only the translator reads physical key codes for held state ----
 const root = path.join(import.meta.dir, '../..');
 const TRANSLATOR = new Set(['client/lib/player/input.js', 'shared/input.js']);
+// Each file is scanned whole, so a match may span lines (a multiline import). Structural reads, no opt-out:
 const RAW = [
-  /\.has\(\s*['"](?:Key[A-Z]|Digit\d|Arrow(?:Up|Down|Left|Right)|Shift(?:Left|Right)|Control(?:Left|Right)|Alt(?:Left|Right)|Space|Bracket(?:Left|Right))['"]/,
-  /\[\s*['"]Key[A-Z]['"]\s*,\s*['"]Arrow/,   // a held-key table (MOVE_KEYS-shaped: a letter and its arrow)
   /import\s*\{[^}]*\b(?:keys|xrIntent)\b[^}]*\}\s*from\s*['"][^'"]*\/controller\.js['"]/,
   /import\s*\{[^}]*\bkeys\b[^}]*\}\s*from\s*['"][^'"]*\/input\.js['"]/,
+  /import\s*\*\s*as\s+[\w$]+\s+from\s*['"][^'"]*\/(?:input|controller)\.js['"]/,   // a namespace import reaches keys too
+  /\bxrIntent\.active\s*=(?!=)/,   // setXrSession() is the one writer: a session starts and ends neutral (#503 review)
 ];
-// discrete commands too: a handler matches commandIs(e, id), never a code. Any identifier's .code / .keyCode / .which
-// compared with a key (either order), a `case 'Key…'`, a key list's .includes(e.code), a `code:` table, a Digit regex,
-// a .key compared with a letter, an arrow or Space, and reading a gamepad (getGamepads, .buttons[…]) are physical input.
-// A site that reads its own keys on purpose (the editor's tools, a text box's ↑↓, a dropdown's arrows, the headset's
-// own buttons; Unity's scene view and Godot's editor keep theirs outside the game's input map too) says so on the line:
-// `// keys: <keyhints.js id>` or `// keys: none — <why>`, the convention edit-chrome-test already lints.
+// discrete commands too: a handler matches commandIs(e, id), never a code. A key name that only a .code carries (KeyQ,
+// Digit1, Space, ShiftLeft, …), quoted or as an object key, is a physical read wherever it is: a table, a Set, a
+// `{ KeyQ: … }[e.code]` map, a destructured `code` compared with it. Names .key shares (Escape, Enter, Tab, arrows, F1)
+// are a read when compared with a .code or a bare `code`, cased, or put in a `code:` table; a lookup by any .code
+// (.has / .get / .includes / [ ]), .keyCode / .which, a .key compared with a letter, an arrow or Space, a Digit regex
+// and reading a gamepad (getGamepads, .buttons[…]) are physical input. A site that reads its own keys on purpose (the
+// editor's tools, a text box's ↑↓, a dropdown's arrows, the headset's own buttons; Unity's scene view and Godot's editor
+// keep theirs outside the game's input map too) says so on the line where the read starts: `// keys: <keyhints.js id>`
+// or `// keys: none — <why>`, the convention edit-chrome-test already lints.
 // (a line that builds a KeyboardEvent is a sender, not a reader: the VR keyboard types Enter)
-const KEY = String.raw`['"](?:Key[A-Z]|Digit\d|Numpad\w*|F\d{1,2}|Escape|Enter|Space|Tab|Backspace|Delete|Slash|Comma|Period|Minus|Equal|Backquote|Quote|Semicolon|Arrow(?:Up|Down|Left|Right)|(?:Shift|Control|Alt|Meta)(?:Left|Right)|Bracket(?:Left|Right))['"]`;
+const CODE_ONLY = String.raw`(?:Key[A-Z]|Digit\d|Numpad\w+|Space|Slash|Backslash|Comma|Period|Minus|Equal|Backquote|Quote|Semicolon|(?:Shift|Control|Alt|Meta)(?:Left|Right)|Bracket(?:Left|Right))`;
+const KEY = String.raw`['"](?:${CODE_ONLY}|F\d{1,2}|Escape|Enter|Tab|Backspace|Delete|Arrow(?:Up|Down|Left|Right))['"]`;
 const CHAR = String.raw`['"](?:[A-Za-z?\/ ]|Arrow(?:Up|Down|Left|Right))['"]`;
+const CODE = String.raw`(?:[\w$\])]\??\.code|(?<![\w$.])code)\b`;   // e.code, e?.code, or a destructured code
 const COMMAND_RAW = [
-  new RegExp(String.raw`[\w$\])]\??\.code\s*[!=]==?\s*${KEY}`), new RegExp(String.raw`${KEY}\s*[!=]==?\s*[\w$]+\??\.code\b`),
+  new RegExp(String.raw`['"]${CODE_ONLY}['"]|[{,]\s*${CODE_ONLY}\s*:`),
+  new RegExp(String.raw`${CODE}\s*[!=]==?\s*${KEY}|${KEY}\s*[!=]==?\s*${CODE}`),
+  /(?:\.(?:has|get|includes)\(|\[)\s*[\w$]+\??\.code\s*[)\]]/,
   /\.(?:keyCode|which)\s*[!=]==?\s*\d|\d\s*[!=]==?\s*[\w$]+\??\.(?:keyCode|which)\b/,
-  new RegExp(String.raw`\bcase\s+${KEY}`),
-  /\.includes\(\s*[\w$]+\??\.code\s*\)|\.has\(\s*(?:e|ev|event|k)\??\.code\s*\)/,
-  new RegExp(String.raw`\bcode:\s*${KEY}`), /\/\^Digit/,
+  new RegExp(String.raw`\bcase\s+${KEY}|\bcode:\s*${KEY}|\.has\(\s*${KEY}`), /\/\^Digit/,
   new RegExp(String.raw`[\w$]\??\.key\s*[!=]==?\s*${CHAR}|${CHAR}\s*[!=]==?\s*[\w$]+\??\.key\b`),
-  /\b[A-Z_]+_CODE\s*=\s*['"]Key/,
   /\bgetGamepads\b|\.buttons\??\.?\[/,
 ];
 const HINT_IDS = new Set([...readFileSync(path.join(root, 'client/lib/edit/keyhints.js'), 'utf8').matchAll(/^\s+(\w+):\s*\{\s*before:/gm)].map((m) => m[1]));
 assert(HINT_IDS.has('toolKeys') && HINT_IDS.size > 10, 'fixture: the keyhints.js ids are read');
 const optedOut = (line: string) => { const t = /\/\/\s*keys:\s*([A-Za-z]+)(.*)$/.exec(line); return !!t && (t[1] === 'none' ? /^\s+—\s*\S/.test(t[2]) : HINT_IDS.has(t[1])); };
+const offendersIn = (src: string, rel: string) => {
+  const lines = src.split('\n'), hits = new Set<number>();
+  const at = (i: number) => src.slice(0, i).split('\n').length - 1;
+  for (const r of RAW) for (const m of src.matchAll(new RegExp(r, 'g'))) hits.add(at(m.index!));
+  for (const r of COMMAND_RAW) for (const m of src.matchAll(new RegExp(r, 'g'))) {
+    const n = at(m.index!); if (!/new KeyboardEvent\(/.test(lines[n]) && !optedOut(lines[n])) hits.add(n);
+  }
+  return [...hits].sort((a, b) => a - b).map((n) => `${rel}:${n + 1}: ${lines[n].trim().slice(0, 120)}`);
+};
+const EVASIONS: Record<string, string> = {   // each form a reviewer found slipping past the line-by-line guard (#503); paths real from here (mv-module resolves them)
+  'a multiline import of keys': "import {\n  readActions,\n  keys,\n} from '../../client/lib/player/input.js';",
+  'a namespace import of the translator': "import * as inp from '../../client/lib/player/input.js';",
+  'an object-literal key map': "const TOOLS = { KeyQ: 'select', KeyG: 'move' };",
+  'a destructured code': "const { code } = e; if (code === 'Escape') close();",
+  'a Set of codes read by any event name': "if (CLOSE.has(evt.code)) close();",
+  'a Map lookup by code': "const f = handlers.get(e.code);",
+  'a second writer of xrIntent.active': 'xrIntent.active = true;',
+};
+for (const [what, src] of Object.entries(EVASIONS)) assert.equal(offendersIn(src, 'f.js').length, 1, `the guard sees ${what}`);
+assert.deepEqual(offendersIn("const t = { KeyQ: 'select' }[e.code];   // keys: toolKeys", 'f.js'), [], 'the opt-out tag on the line clears it');
 const offenders: string[] = [];
-const scan = (rel: string) => readFileSync(path.join(root, rel), 'utf8').split('\n').forEach((line, i) => {
-  if (RAW.some(r => r.test(line)) || (!/new KeyboardEvent\(/.test(line) && !optedOut(line) && COMMAND_RAW.some(r => r.test(line)))) offenders.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`);
-});
+const scan = (rel: string) => offenders.push(...offendersIn(readFileSync(path.join(root, rel), 'utf8'), rel));
 const walk = (dir: string) => {
   for (const n of readdirSync(path.join(root, dir))) {
     const rel = `${dir}/${n}`;
@@ -174,13 +199,14 @@ const clientTop = readdirSync(path.join(root, 'client')).filter((n) => n.endsWit
 assert(clientTop.includes('client/main.js') && clientTop.includes('client/lite.js'), 'fixture: client/*.js is scanned');
 walk('client/lib'); walk('shared'); clientTop.forEach(scan);
 { // every id a handler or hint names is in the table (a typo would bind nothing, silently)
+  const namedIn = (src: string) => [...src.matchAll(/\b(?:commandIs\([^,()]+,\s*|(?:keyLabel|deviceLabel)\()(['"])([\w:-]+)\1/g)].map((m) => m[2]);
+  assert.deepEqual(namedIn(`commandIs(ev, "a:b"); deviceLabel('c'); keyLabel('d', { all: true })`), ['a:b', 'c', 'd'], 'any event name, either quote, and deviceLabel are read');
   const named: string[] = [];
-  const collect = (rel: string) => { for (const m of readFileSync(path.join(root, rel), 'utf8').matchAll(/\b(?:commandIs\(e, |keyLabel\()'([\w:-]+)'/g)) named.push(`${rel}: ${m[1]}`); };
   const all = (dir: string): string[] => readdirSync(path.join(root, dir)).flatMap((n) => n === 'node_modules' ? [] : statSync(path.join(root, dir, n)).isDirectory() ? all(`${dir}/${n}`) : n.endsWith('.js') ? [`${dir}/${n}`] : []);
-  [...all('client/lib'), ...all('shared'), ...clientTop].forEach(collect);
-  const unknown = named.filter((n) => { const id = n.split(': ')[1]; return !(id in BINDINGS); });
+  [...all('client/lib'), ...all('shared'), ...clientTop].forEach((rel) => { for (const id of namedIn(readFileSync(path.join(root, rel), 'utf8'))) named.push(`${rel}: ${id}`); });
+  const unknown = named.filter((n) => { const id = n.split(': ')[1]; return !(id in BINDINGS) && id !== 'move'; });   // 'move' is deviceLabel's stick or walk keys
   assert(named.length > 40, `fixture: the handlers and hints name their commands (${named.length})`);
-  assert.deepEqual(unknown, [], 'every commandIs / keyLabel id is bound in the table');
+  assert.deepEqual(unknown, [], 'every commandIs / keyLabel / deviceLabel id is bound in the table');
 }
 assert.equal(offenders.join('\n'), '', 'gameplay reads actions (client/lib/player/input.js readActions), never held key codes');
 assert.equal(/export const xrIntent/.test(readFileSync(path.join(root, 'client/lib/player/controller.js'), 'utf8')), false, 'xrIntent lives in the translator');

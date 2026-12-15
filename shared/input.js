@@ -122,6 +122,8 @@ export function actions(keys, touch = NO_TOUCH, pad = empty(), xr = NO_XR, out =
   if (moving(pad)) { x = pad.moveX; z = pad.moveZ; }
   const xrOn = !!xr?.active;
   if (xrOn && (xr.strafe || xr.fwd)) { x = xr.strafe; z = -xr.fwd; }
+  if (!Number.isFinite(x)) x = 0;   // one bad axis (a NaN from a device) must not poison its partner and all four outputs
+  if (!Number.isFinite(z)) z = 0;
   out.axisX = Math.max(-1, Math.min(1, x));
   out.axisZ = Math.max(-1, Math.min(1, z));
   const length = Math.max(1, Math.hypot(x, z));

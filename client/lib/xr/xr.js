@@ -15,7 +15,7 @@ import { stroke, fillPath } from '../ui/icons.js';
 import { xrPanelsEnter, xrPanelsExit, xrPanelsPick, xrPanelsAt, xrPanelsPress, xrPanelsDrag, xrPanelsReleasePress, showXRPanel, xrPanelHas, xrPanelOpen, xrPanelsGrab, xrPanelRelease, xrPanelsShown, xrPanelsHideToggle, xrPanelsHidden } from './xrpanels.js';
 import { TEXT_SEL, domQuadsScroll, domQuadResizeBegin, domQuadResizeMove, domQuadResizeEnd, domQuadsRevealOnly, domQuadMesh } from './domquad.js';
 import { myState, camYaw, setCamYaw, setXrProbe } from '../player/controller.js';
-import { xrIntent } from '../player/input.js';
+import { xrIntent, setXrSession } from '../player/input.js';
 import { ringActionEntries } from '../ui/actionbar.js';
 import { entities, bagOf, socketsOn, objectOfId } from '../world.js';
 import { xrHand as grabHand, bindPresenting as bindGrabPresenting } from '../thingphysics.js';
@@ -577,7 +577,7 @@ async function enterVR({ retryOf = null } = {}) {
     if (!consoleTapped) { consoleTapped = true; for (const k of ['error', 'warn']) { const orig = console[k].bind(console);
       console[k] = (...a) => { try { const m = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (presenting && shaderTees < 6 && /shader|program|link|compile|GLSL|uniform|invalid/i.test(m)) { shaderTees++; tee(`[xr] console.${k}: ${m.slice(0, 300)}`); } } catch {} orig(...a); }; } }
     renderer.xr.cameraAutoUpdate = false;
-    xrIntent.active = true;
+    setXrSession(true);
     selfFirstPerson(true);
     { const t = performance.now(); xrPanelsEnter(rig); tee(`[xr] panels enter ${(performance.now() - t).toFixed(1)} ms`); }
     session.addEventListener('end', () => {
@@ -587,7 +587,7 @@ async function enterVR({ retryOf = null } = {}) {
       try {
       presenting = false; vrprobe(false); bus.emit('xr:state', false); eyeBase = null; setXRCurtain(false); curtainState = null;
       renderer.xr.cameraAutoUpdate = true;
-      xrIntent.active = false;
+      setXrSession(false);
       if (radialOpen) closeRadial(false);
       resetFingers(getSelf()?.vrm);
       selfFirstPerson(false);
