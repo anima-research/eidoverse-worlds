@@ -4,21 +4,21 @@
 // the agents' read verbs don't already show.
 import { bus } from '../base.js';
 
-let viewing = false;
-let onScreen = () => viewing;
-/** Is the read-only Hierarchy and Inspector open? */
-export const isViewing = () => viewing;
-/** Open (true) or close the read-only panels. Opening again re-shows panels closed by their own ×. */
-export function setViewing(on) {
-  on = !!on;
-  if (!on && !viewing) return viewing;
-  viewing = on;
-  bus.emit('view-mode', on);
-  return viewing;
-}
-/** The panels say whether they are still on screen (edit/panels.js): a toggle after their own × opens them again. */
+// Read-only follows rights, not a mode: edit/panels.js greys the fields and refuses the writes whenever this client
+// may not build (build.js mayEdit). "Viewing" is only whether those two panels are on screen outside build mode, read
+// off the frames themselves, so closing them by their × or Tab leaves no stale flag behind.
+let onScreen = () => false;
+/** Are the Hierarchy and the Inspector on screen outside build mode? */
+export const isViewing = () => onScreen();
+/** The panels say whether they are on screen (edit/panels.js). */
 export function setViewProbe(fn) { onScreen = fn; }
-export const toggleViewing = () => setViewing(!(viewing && onScreen()));
+/** Show (true) or hide the two panels outside build mode (client/main.js shows them on 'view-mode'). */
+export function setViewing(on) {
+  if (!on && !isViewing()) return false;
+  bus.emit('view-mode', !!on);
+  return !!on;
+}
+export const toggleViewing = () => setViewing(!isViewing());
 
 /** What a viewer may do in each panel: look, find, filter, fold, copy an id, and hide a thing in their own view. Every
  *  other action writes to the world (or starts a gesture that does), and is refused while viewing. An allow-list, so
@@ -42,7 +42,7 @@ export function readOnlyFields(panel, fields) {
   for (const f of fields) {
     if (SHOWS.has(f.t)) { out.push(f.t === 'group' && f.actions?.length ? { ...f, actions: [] } : f); continue; }
     if (f.t === 'tree') {
-      out.push({ ...f, rootDrop: undefined, rows: (f.rows ?? []).map((r) => ({ ...r, noDrag: true, rename: undefined, offable: false, lockable: false,
+      out.push({ ...f, rootDrop: undefined, ...(f.menu ? { menu: f.menu.filter((m) => viewAllows(panel, m.k)) } : {}), rows: (f.rows ?? []).map((r) => ({ ...r, noDrag: true, rename: undefined, offable: false, lockable: false,
         ...(r.menu ? { menu: r.menu.filter((m) => viewAllows(panel, m.k)) } : {}) })) });
       continue;
     }
@@ -56,4 +56,4 @@ export function readOnlyFields(panel, fields) {
 }
 /** The line at the top of each read-only panel. */
 export const VIEW_NOTE = { t: 'info', k: 'viewonly', label: '', value: 'read-only: you can look here; changing things needs build rights',
-  hint: 'what things are called and what they are made of, as the agents\' inspect and hierarchy tools read them. Nothing you do here changes the world' };
+  hint: 'This shows what each thing is called and made of, the same as the agents\' inspect and hierarchy tools see. Nothing you do here changes the world.' };

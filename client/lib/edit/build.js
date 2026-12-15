@@ -65,7 +65,6 @@ export function setBuildMode(on, { quiet = false } = {}) {
   }
   if (buildMode === on) return buildMode;
   buildMode = on;
-  if (on) setViewing(false);
   document.body.classList.toggle('build-mode', on);
   if (!on) { cancelGhost(); deselect(); resetSockets(); }
   refreshSocketGizmos();
@@ -81,7 +80,7 @@ export function setBuildMode(on, { quiet = false } = {}) {
  *  (#161): one inspector, its writes gated. A phone still hears why there is no edit mode. */
 export function toggleBuildMode() {
   if (buildMode || !editSurface() || mayEdit()) return setBuildMode(!buildMode);
-  if (toggleViewing()) flashHint(html`looking only: the Hierarchy and the Inspector show what things are called and made of · <kbd>B</kbd> or <kbd>Esc</kbd> closes them · building needs build rights`, 5000);
+  if (toggleViewing()) flashHint(html`You are looking, not building: the Hierarchy lists the things here, and the Inspector shows what each one is made of. Press <kbd>B</kbd> or <kbd>Esc</kbd> to close them. Changing things needs build rights.`, 5000);
   return buildMode;
 }
 

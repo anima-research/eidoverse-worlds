@@ -19,7 +19,7 @@ import { backoff } from './backoff.js';
 import { state, onWorldChange } from '../state.js';
 import { treeRows, kindHint, ancestors } from '../../../shared/hierarchy.js';
 import { handleOf } from '../../../shared/thingref.js';
-import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool } from './build.js';
+import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, mayEdit, isBuilding } from './build.js';
 import { armSocketPlacement, socketArmed, cancelSocketArm } from './socketedit.js';
 import { defsRegistry } from '../defs.js';
 import { WORLD_ID, describeWorld, worldPick, worldChoice } from '../../../shared/worldentity.js';
@@ -44,7 +44,7 @@ import { recordComponents } from '../../../shared/protocol/view.js';
 import { RANK, lockWord } from '../../../shared/protocol/roles.js';
 import { KEYHINTS, withKeys } from './keyhints.js';
 import { called } from '../ui/plainwords.js';
-import { isViewing, viewAllows, readOnlyFields, VIEW_NOTE, setViewProbe } from './viewonly.js';
+import { viewAllows, readOnlyFields, VIEW_NOTE, setViewProbe } from './viewonly.js';
 
 const _wp = new THREE.Vector3();
 const round = (v, dp = 3) => +(+v).toFixed(dp);
@@ -1080,11 +1080,13 @@ const PANELS = [
   { id: 'console', title: 'Console', theme: 'edit', fields: consoleFields, dispatch: consoleDispatch, optional: true, frame: { x: 'center', y: -24, w: 560, h: 240, minW: 320, minH: 120 } },
 ];
 const frames = new Map();
-/** What a panel paints: read-only while viewing without build rights (viewonly.js). */
-const fieldsOf = (p) => (isViewing() && VIEW_PANELS.includes(p.id) ? [VIEW_NOTE, ...readOnlyFields(p.id, p.fields())] : p.fields());
+/** Without build rights (build.js mayEdit) the Hierarchy and the Inspector are read-only (viewonly.js): a rule of rights,
+ *  not of a mode, so it holds however the panels were opened and follows a grant or a demotion as it lands. */
+const readOnly = () => !mayEdit();
+const fieldsOf = (p) => (readOnly() && VIEW_PANELS.includes(p.id) ? [VIEW_NOTE, ...readOnlyFields(p.id, p.fields())] : p.fields());
 const VIEW_PANELS = ['hierarchy', 'inspector'];
 /** A write asked for while viewing: refused here, before anything is planned or sent. */
-const viewRefused = (panel, action) => { if (!isViewing() || viewAllows(panel, action)) return false; flashHint('read-only here: changing things needs build rights', 3000); return true; };
+const viewRefused = (panel, action) => { if (!readOnly() || viewAllows(panel, action)) return false; flashHint('read-only here: changing things needs build rights', 3000); return true; };
 let queued = false;
 function repaintAll() {
   globalThis.__panelTrace?.push(['ask', performance.now() | 0, queued]);
@@ -1144,17 +1146,17 @@ export function initEditPanels() {
     sceneSelect(child);
   });
   bus.on('disabled-changed', () => repaintAll());
-  bus.on('build-mode', (on) => { if (!on) { armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
+  bus.on('build-mode', (on) => { if (!on) { arming = null; armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
   setEditHooks({ casting: lightCasting });
   setRemoveHook(() => removeMany(removable()));
   bus.on('edit-find', () => findSelected());
   bus.on('edit-reset', (what) => resetTransform(what));
   bus.on('key', (e) => {   // Ctrl+D duplicates (Maya, Unity, Godot), Alt+D as well; preventDefault stops the bookmark
-    if (!shown || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
+    if (!shown || readOnly() || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
     if (sceneSelected()) { e.preventDefault(); hierarchyDispatch('duplicate', sceneSelected()); }
   });
   bus.on('key', (e) => {
-    if (!shown || isViewing() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
+    if (!shown || readOnly() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
     const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();
@@ -1195,7 +1197,7 @@ export function initEditPanels() {
       await refreshBehaviors(); if (open && watching) { await refreshWatch(); repaintAll(); }
     }, 2500); }
   };
-  setViewProbe(() => VIEW_PANELS.some((id) => frames.get(id)?.frame.visible));
+  setViewProbe(() => !isBuilding() && VIEW_PANELS.some((id) => frames.get(id)?.frame.visible));
   return { show };
 }
 

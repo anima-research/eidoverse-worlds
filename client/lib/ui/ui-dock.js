@@ -146,10 +146,12 @@ export function initDock(entries) {
   paintDock();
   bus.on('frames', () => paintDock());
   bus.on('build-mode', () => paintDock());
+  bus.on('view-mode', () => paintDock());
   bus.on('your-rights', () => {
     for (const e of dockEntries) {
-      if (!e.action || !e.gate) continue;
-      const now = !!e.gate(), was = gateWas.get(e.id);
+      const gate = e.pinGate ?? e.gate;   // pinGate: rights pin and unpin an entry whose gate is not about rights (the wrench, #161)
+      if (!e.action || !gate) continue;
+      const now = !!gate(), was = gateWas.get(e.id);
       gateWas.set(e.id, now);
       if (was === undefined) continue;
       if (was === now) continue;

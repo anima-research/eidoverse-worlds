@@ -1,6 +1,7 @@
 // gate: lane=browser
 // world-card-probe — Create ▸ Environment and the Hierarchy's environment rows open the world's card for that component
 // (333-cm bug a5), and both scroll its header into view (a5 and G2-067 below).
+// RO (#161): someone without build rights opens the Hierarchy and the Inspector read-only, and nothing in them writes.
 // A real browser against an owned world.
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/world-card-probe.ts
@@ -49,6 +50,7 @@ try {
   // RO (#161) someone without build rights opens the Hierarchy and the Inspector read-only: B (the wrench) shows both,
   // every field in them is greyed, and nothing they offer sends a write. Mutations (must go red): toggleBuildMode
   // straight to setBuildMode (RO1); drop readOnlyFields from panels.js fieldsOf (RO2); drop either viewRefused line (RO3).
+  // Read-only follows rights (build.js mayEdit), not the way the panels were opened.
   const made = await evalJson(`import('/lib/net.js').then((m) => m.sendRequest('create', { id: '$crate', components: { transform: { pos: [2, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [1, 1, 1] }, label: 'crate' } }))`);
   const crate = made?.ids?.$crate;
   const basic = await evalJson(`import('/lib/net.js').then((m) => m.sendRequest('set', { id: '@world', component: 'default-role', value: { role: 'basic' } }))`);
@@ -63,30 +65,29 @@ try {
   check('RO1 the guest\'s B opens the Hierarchy and the Inspector, and not builder mode', !!(await tryUntil('view', async () => (await evalJson(`${SHOWN} === 'hierarchy,inspector'`)) || (await evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })), false`)), { ms: 20_000, step: 1500 }))
     && await evalJson(`import('/lib/edit/build.js').then((b) => !b.isBuilding())`), JSON.stringify(await evalJson(SHOWN)));
   await evalJson(`${E}.then((m) => { m.editPanelsDebug().hierDo('sel', '${crate}'); return true; })`);
-  // every control on screen in both panels: greyed, but for the filter box, folding, the row menus (find only), the id, the
-  // JSON view's toggle and your own eye
+  // every control on screen in both panels: greyed, but for the filter box, the view Options, folding, the row menus (find
+  // only), the id, the JSON view's toggle and your own eye
   const LIVE = `[...document.querySelectorAll('[data-frame="hierarchy"] .schema-scroll, [data-frame="inspector"] .schema-scroll')].flatMap((p) => [...p.querySelectorAll('input, textarea, select, button')])
-    .filter((x) => !x.disabled && x.getClientRects().length && !x.closest('.sp-handle, .sp-mine') && !/sp-disc|sp-eye|sp-group|sp-pop-btn|sp-ctxbtn|sp-json-tog/.test(x.className) && !(x.matches('input[type=text], input:not([type])') && /filter/.test(x.placeholder ?? '')))
+    .filter((x) => !x.disabled && x.getClientRects().length && !x.closest('.sp-handle, .sp-mine') && !/sp-disc|sp-eye|sp-group|sp-ctxbtn|sp-json-tog/.test(x.className) && !/^Options/.test(x.textContent) && !(x.matches('input[type=text], input:not([type])') && /filter/.test(x.placeholder ?? '')))
     .map((x) => x.outerHTML.slice(0, 90))`;
-  check('(setup) RO the Inspector shows the crate: its name, greyed', await becomes(`[...document.querySelectorAll('[data-frame="inspector"] input')].some((x) => x.value === 'crate' && x.disabled)`, 10_000));
-  check('RO2 …and no control in either panel can change anything', await becomes(`${LIVE}.length === 0`), JSON.stringify(await evalJson(LIVE)));
+  const painted = `[...document.querySelectorAll('[data-frame="inspector"] input')].some((x) => x.value === 'crate')`;   // not vacuous: the crate's card is up
+  check('RO2 …the Inspector shows the crate, and no control in either panel can change anything', await becomes(`${painted} && ${LIVE}.length === 0`, 10_000), JSON.stringify(await evalJson(`({ painted: ${painted}, live: ${LIVE} })`)));
   // every action the panels' fields name (and the ones the tree's rows make), fired at the dispatch with the crate's id or
   // a value: the socket sees no write. Control: the same recorder sees the rename a closed view would send.
   await evalJson(`import('/lib/net.js').then((m) => { window.__writes = []; const real = m.net.ws.send.bind(m.net.ws); const reads = new Set(${JSON.stringify(Object.keys(READ_VERBS))});
     m.net.ws.send = (x) => { const q = JSON.parse(x); if ((q.type === 'request' && !reads.has(q.verb)) || q.type === 'drag' || String(q.type).startsWith('world-')) window.__writes.push(q.verb ?? q.type); return real(x); }; return true; })`);
   const keys = await evalJson(`${E}.then((m) => { const D = m.editPanelsDebug(); const ks = (fs) => fs.flatMap((f) => [f.k, ...(f.items ?? []).map((i) => i.k), ...(f.actions ?? []).map((a) => a.k),
     ...(f.rows ?? []).flatMap((r) => [...(r.menu ?? []).map((i) => i.k), ...(r.actions ?? []).map((a) => a.k)])]).filter(Boolean);
-    return { h: [...new Set([...ks(D.hierFields()), 'rename', 'drop', 'enable', 'lock', 'remove', 'duplicate', 'attach', 'detach', 'hide', 'off'])], i: [...new Set(ks(D.inspFields()))] }; })`);
-  await evalJson(`import('/lib/edit/viewonly.js').then((v) => v.setViewing(false))`);
-  await evalJson(`${E}.then((m) => { m.editPanelsDebug().hierDo('sel', '${crate}'); m.editPanelsDebug().hierDo('rename', '${crate}'); return true; })`);
-  check('(control) RO3 with the view closed, the recorder sees the rename\'s write', await becomes(`window.__writes.length > 0`, 3000), JSON.stringify(await evalJson(`window.__writes`)));
-  await evalJson(`import('/lib/edit/viewonly.js').then((v) => (window.__writes = [], v.setViewing(true)))`);
+    return { h: [...new Set([...ks(D.hierFields()), ...D.hierFields().flatMap((f) => (f.menu ?? []).map((i) => i.k)), 'rename', 'drop', 'enable', 'lock', 'remove', 'duplicate', 'attach', 'detach', 'hide', 'off'])], i: [...new Set(ks(D.inspFields()))] }; })`);
+  // control: the recorder sees a write. The page is lent the build right for one rename (the world refuses it), then not
+  const lent = await evalJson(`Promise.all([import('/lib/net.js'), ${E}]).then(([n, m]) => { const was = n.net.myRights; n.net.myRights = { ...was, permissions: ['build'] };
+    m.editPanelsDebug().hierDo('sel', '${crate}'); m.editPanelsDebug().hierDo('rename', '${crate}'); n.net.myRights = was; return window.__writes.splice(0); })`);
   await evalJson(`${E}.then(async (m) => { const D = m.editPanelsDebug(); D.hierDo('sel', '${crate}');
     for (const k of ${JSON.stringify(keys.h)}) { if (k === 'step' || k === 'wsel') continue; try { D.hierDo(k, k === 'drop' ? { id: '${crate}', onto: null } : '${crate}'); } catch { } D.hierDo('sel', '${crate}'); }
     for (const k of ${JSON.stringify(keys.i)}) { for (const v of [undefined, 1, true, 'x']) { try { D.inspDo(k, v); } catch { } } D.hierDo('sel', '${crate}'); }
     await (await import('/lib/net.js')).sendRequest('inspect', { id: '${crate}' }); return true; })`);   // a round trip after: a write sent before it shows by then
-  check(`RO3 …and open, none of the ${keys.h.length + keys.i.length} actions the panels offer sends a write`, (await evalJson(`window.__writes.length`)) === 0 && keys.i.length > 10,
-    JSON.stringify({ writes: await evalJson(`window.__writes`), keys }));
+  check(`RO3 …and none of the ${keys.h.length + keys.i.length} actions the panels offer sends a write (the recorder saw the lent rename: ${lent.join(',')})`,
+    lent.length > 0 && (await evalJson(`window.__writes.length`)) === 0 && keys.i.length > 10, JSON.stringify({ writes: await evalJson(`window.__writes`), keys }));
   gpuNote = await pageErrors(check, 'no page errors (the guest)');
 } finally {
   console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
