@@ -12,6 +12,7 @@ import { wireEntry } from "./worldlog.ts";
 import { opsOf } from "../shared/protocol/fold.js";
 import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
 import { liveWorldPose } from "../shared/protocol/simlayer.js";
+import { heldQNow, qAxisAngle } from "../shared/rot.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 
 const ZONE_DEBOUNCE_MS = 250;
@@ -195,12 +196,13 @@ export class SpeechGate {
         }
         // Also classify script entities using their resolved LIVE world position (holds -> engine -> log).
         const ents = st?.entities ?? {};
+        const liveOf = this.liveThingResolver();
         for (const [eid, ent] of Object.entries(ents) as [string, any][]) {
           const comps = ent?.c;
           if (!comps) continue;
           const hasScript = Object.keys(comps).some((k) => k.startsWith("script:"));
           if (!hasScript) continue;
-          const p = this.thingPosOf(st, eid);
+          const p = this.thingPosOf(st, eid, liveOf);
           if (!p) continue;
           if (volSigList(audioVolumesAt(prevVolumes, p)) !== volSigList(audioVolumesAt(nextVolumes, p))) {
             const sk = `script:${eid}`;
@@ -342,15 +344,41 @@ export class SpeechGate {
     return null;
   }
 
-  /** Live world position of a thing (holds -> physics engine -> logged transform), shared by
-   *  refresh() flood classification, speakerPosOf(), and scriptHearsSay() (#505). */
-  private thingPosOf(st: any, id: string): [number, number, number] | null {
-    if (!st || !id) return null;
+  /** Build one per-call `liveOf(k)` resolver (holds with holder-turn `heldQNow` -> physics engine -> log)
+   *  for `liveWorldPose()`. Reads `simPeek()` only so the speech gate never advances physics from a read path
+   *  (the server's FRAME_MS physics loop keeps `simPeek()` current). */
+  private liveThingResolver() {
     const live = this.w.log?.live as any;
     const holds = live?.presence?.holds ?? null;
-    const peek = live?.simPeek?.();
-    const simFrame = peek ? (Object.keys(peek.launched ?? {}).length ? (live.sim?.() ?? peek) : peek) : (live?.sim?.() ?? null);
-    return pos3(liveWorldPose(st, id, { holds, simFrame })?.pos);
+    const simFrame = live?.simPeek?.() ?? null;
+    let facingByActor: Map<string, number> | null | undefined;
+    const facingOf = (actor: string): number | null => {
+      if (facingByActor === undefined) {
+        const list = live?.present?.();
+        facingByActor = Array.isArray(list) ? new Map() : null;
+        if (facingByActor) for (const p of list) if (p && typeof p.id === "string" && Number.isFinite(p.yaw)) facingByActor.set(p.id, p.yaw);
+      }
+      return facingByActor?.get(actor) ?? null;
+    };
+    return (k: string) => {
+      const h = holds?.[k];
+      if (h?.pose && Array.isArray(h.pose.pos)) {
+        return { pos: h.pose.pos, q: heldQNow(h, facingOf(h.by)), scale: h.pose.scale };
+      }
+      const eb = simFrame?.launched?.[k] ? simFrame.sim?.bodies?.[k] : null;
+      if (eb && Array.isArray(eb.p)) {
+        const q = Array.isArray(eb.q) ? eb.q : typeof eb.yaw === "number" ? qAxisAngle([0, 1, 0], eb.yaw) : undefined;
+        return { pos: eb.p, q };
+      }
+      return null;
+    };
+  }
+
+  /** Live world position of a thing (holds -> physics engine -> logged transform), shared by
+   *  refresh() flood classification, speakerPosOf(), and scriptHearsSay() (#505). */
+  private thingPosOf(st: any, id: string, liveOf = this.liveThingResolver()): [number, number, number] | null {
+    if (!st || !id) return null;
+    return pos3(liveWorldPose(st, id, liveOf)?.pos);
   }
 
   /** Authoritative speaker position for a log actor (embodied client, or script:<entityId>). */

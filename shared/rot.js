@@ -77,6 +77,13 @@ export function qWithHeading(q, yaw) {
   return qNorm(qMul(qFromYaw(yaw - qHeading(q)), q));
 }
 
+/** A held thing's world rotation now: as it was taken, turned about world +Y by how far its holder has turned since. */
+export function heldQNow(h, yawNow) {
+  const q = h?.pose?.q;
+  if (!Number.isFinite(h?.facing) || !Number.isFinite(yawNow) || !Array.isArray(q)) return q;
+  return qMul(qFromYaw(yawNow - h.facing), q).map((n) => { const r = Math.round(n * 1e6) / 1e6; return r === 0 ? 0 : r; });
+}
+
 /** The orientation an entity folds to: its q if it has one, else its yaw. */
 export function orientOf(ent) {
   return ent?.q ?? qFromYaw(ent?.yaw ?? 0);
