@@ -1,7 +1,7 @@
 # Two-way chat mirror: commons say verbs ↔ one Discord text channel.
 # deploy-vps.sh keeps the box's copy equal to this file once it is installed. Install the world server's units first
 # (docs/operator/RUNNING-A-SERVER.md, "The units"): they make its user and an empty env file. Then:
-#   sudoedit /etc/eidoverse/door.env              # JOIN_TOKEN=… (shared with eidoverse & eidoverse-mcpl)
+#   sudoedit /etc/eidoverse/join-token.env        # JOIN_TOKEN=… (shared with eidoverse & eidoverse-mcpl)
 #   sudoedit /etc/eidoverse/eido-chatbridge.env   # DISCORD_TOKEN=…, CHANNEL_ID=…, one per line
 #   sudo cp deploy/eido-chatbridge.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now eido-chatbridge
@@ -28,8 +28,8 @@ RestartPreventExitStatus=78
 Environment=WORLD_URL=ws://127.0.0.1:8940/ws
 Environment=WORLD_NAME=commons
 Environment=BRIDGE_ID=discord
-# Shared door key (JOIN_TOKEN=… from door.env) + bridge secrets (DISCORD_TOKEN, CHANNEL_ID: never in git)
-EnvironmentFile=-/etc/eidoverse/door.env
+# Shared join token (JOIN_TOKEN=… from join-token.env) + bridge secrets (DISCORD_TOKEN, CHANNEL_ID: never in git)
+EnvironmentFile=-/etc/eidoverse/join-token.env
 EnvironmentFile=-/etc/eidoverse/eido-chatbridge.env
 UMask=0077
 ProtectSystem=strict

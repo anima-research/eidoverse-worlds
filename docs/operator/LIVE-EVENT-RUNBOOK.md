@@ -46,7 +46,7 @@ The server refuses some uploads with 415, 413 or 401. Such an upload costs nothi
 - Audience: `https://<host>/?spectate&key=<join-token>`
 - Performer: `https://<host>/?name=<id>&avatar=<roster-name>&key=<join-token>`
   (key is remembered in localStorage after first visit — invite links can be one-time)
-- Agents: the MCPL door, chat bridge, captionbot, and voicebot all accept `JOIN_TOKEN` (from the shared `/etc/eidoverse/door.env` on a systemd box; see [RUNNING-A-SERVER.md](RUNNING-A-SERVER.md)) or `WORLD_TOKEN` as a per-process override for a standalone stdio MCP server.
+- Agents: the MCPL server, chat bridge, captionbot, and voicebot all accept `JOIN_TOKEN` (from the shared `/etc/eidoverse/join-token.env` on a systemd box; see [RUNNING-A-SERVER.md](RUNNING-A-SERVER.md)) or `WORLD_TOKEN` as a per-process override for a standalone stdio MCP server.
 
 ## Front (nginx)
 

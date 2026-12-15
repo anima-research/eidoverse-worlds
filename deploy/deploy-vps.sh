@@ -28,20 +28,20 @@ done
 # an env file wins over the unit's Environment= without a word, so a path the templates set goes in a drop-in instead
 over=$(sudo sh -c 'grep -lE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS)=" /etc/eidoverse/*.env' 2>/dev/null || true)
 [ -z "$over" ] || refuse "$(echo $over) sets a path the units' templates set: move it to a drop-in"
-# #41: one door key across units (/etc/eidoverse/door.env). Every JOIN_TOKEN or WORLD_TOKEN set in any
-# /etc/eidoverse/*.env must agree by SHA-256 hash (catching stale or empty per-unit overrides of door.env);
+# #41: one join token across units (/etc/eidoverse/join-token.env). Every JOIN_TOKEN or WORLD_TOKEN set in any
+# /etc/eidoverse/*.env must agree by SHA-256 hash (catching stale or empty per-unit overrides of join-token.env);
 # never print any token value.
-check_door_tokens() {
-  local dir=$1 f line val hash first_hash="" first_src="" door_file="$1/door.env"
+check_join_tokens() {
+  local dir=$1 f line k val hash first_hash="" first_src="" shared_file="$1/join-token.env"
   local -a files=()
-  [ -f "$door_file" ] && files+=("$door_file")
+  [ -f "$shared_file" ] && files+=("$shared_file")
   for f in "$dir"/*.env; do
     [ -f "$f" ] || continue
-    [ "$f" = "$door_file" ] && continue
+    [ "$f" = "$shared_file" ] && continue
     files+=("$f")
   done
   [ "${#files[@]}" -gt 0 ] || return 0
-  _cdt_one() {
+  _cjt_one() {
     local src=$1 v=$2 h
     case "$v" in
       \"*\") v="${v#\"}"; v="${v%\"}" ;;
@@ -53,7 +53,7 @@ check_door_tokens() {
     if [ -z "$first_hash" ]; then
       first_hash="$h"; first_src="$src"
     elif [ "$h" != "$first_hash" ]; then
-      echo "door key mismatch: $first_src (sha256:$first_hash) != $src (sha256:$h) — keep one JOIN_TOKEN in /etc/eidoverse/door.env and drop per-unit copies" >&2
+      echo "join token mismatch: $first_src (sha256:$first_hash) != $src (sha256:$h) — keep one JOIN_TOKEN in /etc/eidoverse/join-token.env and drop per-unit copies" >&2
       return 1
     fi
   }
@@ -64,16 +64,21 @@ check_door_tokens() {
       line="${line#"${line%%[![:space:]]*}"}"
       case "$line" in ''|'#'*|';'*) continue ;; esac
       case "$line" in
-        JOIN_TOKEN=*)  val="${line#JOIN_TOKEN=}";  val="${val%$'\r'}"; j_seen=1; j_val="$val" ;;
-        WORLD_TOKEN=*) val="${line#WORLD_TOKEN=}"; val="${val%$'\r'}"; w_seen=1; w_val="$val" ;;
+        *=*)
+          k="${line%%=*}"; k="${k%"${k##*[![:space:]]}"}"
+          val="${line#*=}"; val="${val#"${val%%[![:space:]]*}"}"; val="${val%$'\r'}"
+          case "$k" in
+            JOIN_TOKEN)  j_seen=1; j_val="$val" ;;
+            WORLD_TOKEN) w_seen=1; w_val="$val" ;;
+          esac ;;
       esac
     done < "$f"
-    [ "$j_seen" = 1 ] && { _cdt_one "$base:JOIN_TOKEN" "$j_val" || return 1; }
-    [ "$w_seen" = 1 ] && { _cdt_one "$base:WORLD_TOKEN" "$w_val" || return 1; }
+    [ "$j_seen" = 1 ] && { _cjt_one "$base:JOIN_TOKEN" "$j_val" || return 1; }
+    [ "$w_seen" = 1 ] && { _cjt_one "$base:WORLD_TOKEN" "$w_val" || return 1; }
   done
   return 0
 }
-token_err=$(sudo bash -c "$(declare -f check_door_tokens); check_door_tokens /etc/eidoverse" 2>&1) || refuse "$token_err"
+token_err=$(sudo bash -c "$(declare -f check_join_tokens); check_join_tokens /etc/eidoverse" 2>&1) || refuse "$token_err"
 [ -x "$BUN" ] || refuse "no bun at $BUN"
 
 before=$(git rev-parse --short HEAD)
