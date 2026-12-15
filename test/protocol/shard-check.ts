@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE } from "../gate/common.ts";
-import { ORDER } from "../gate/suites.ts";
+import { ORDER, suiteNamesOn } from "../gate/suites.ts";
 import { suite } from "../gate/suite.ts";
 import { NAMES, loadTimes, merge, parseShard, partition, partitionHash, timesFrom, DEFAULT_SECONDS, PLATFORMS, TIMES_FILE, type Receipt } from "../gate/shard.ts";
 import * as S from "../gate/shard.ts";
@@ -100,8 +100,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "shard-check-"));
 { const f = path.join(tmp, "times.json"); fs.writeFileSync(f, JSON.stringify({ linux: { [names[0]]: 1 }, win32: { [names[0]]: 9 } }));
   const got = { linux: loadTimes("linux", f)[names[0]], win32: loadTimes("win32", f)[names[0]], darwin: loadTimes("darwin", f) };
   ok(got.linux === 1 && got.win32 === 9 && JSON.stringify(got.darwin) === "{}", "T1 suite-times.json holds one table per OS: each OS reads its own, an OS with none reads {} (every suite then weighs the default)", got); }
-{ const j = JSON.parse(fs.readFileSync(TIMES_FILE, "utf8")), cover = Object.fromEntries(PLATFORMS.map((p) => [p, names.filter((n) => Number.isFinite(j?.[p]?.[n])).length]));
-  ok(PLATFORMS.every((p) => cover[p] >= 0.9 * names.length), `T2 the checked-in suite-times.json times at least 90% of the ${names.length} suites on each of ${PLATFORMS.join(", ")} (bun test/gate/shard.ts --fetch-times regenerates it)`, cover); }
+// each OS against its own gate: a suite whose `// gate: os=` leaves an OS out isn't that OS's to time
+{ const j = JSON.parse(fs.readFileSync(TIMES_FILE, "utf8")), on = Object.fromEntries(PLATFORMS.map((p) => [p, suiteNamesOn(p)]));
+  const cover = Object.fromEntries(PLATFORMS.map((p) => [p, `${on[p].filter((n) => Number.isFinite(j?.[p]?.[n])).length}/${on[p].length}`]));
+  ok(PLATFORMS.every((p) => on[p].filter((n) => Number.isFinite(j?.[p]?.[n])).length >= 0.9 * on[p].length), `T2 the checked-in suite-times.json times at least 90% of each OS's suites on each of ${PLATFORMS.join(", ")} (bun test/gate/shard.ts --fetch-times regenerates it)`, cover); }
 { const rec = (platform: string, suites: [string, string, number][], extra = {}) => ({ v: 1, verdict: "SHARD", head: HEAD, os: { platform }, suites: suites.map(([name, status, ms]) => ({ name, lane: "main", status, ms, leftovers: 0 })), ...extra });
   const [a, b, c] = names, d = path.join(tmp, "receipts"); fs.mkdirSync(path.join(d, "run2"), { recursive: true });
   const put = (rel: string, v: unknown) => fs.writeFileSync(path.join(d, rel), typeof v === "string" ? v : JSON.stringify(v));

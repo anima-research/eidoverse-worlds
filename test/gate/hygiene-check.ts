@@ -65,7 +65,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { ENGINE, linkInto } from "./common.ts";
-import { SUITES, localImports, suitePath } from "./suites.ts";
+import { ALL_SUITES as SUITES, localImports, suitePath } from "./suites.ts";   // every OS's: a Linux-only suite is still gated code
 import { suite } from "./suite.ts";
 import { SHIMS, expiredShims } from "../../shared/shims.js";
 

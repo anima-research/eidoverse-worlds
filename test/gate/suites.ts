@@ -16,6 +16,8 @@ export type SuiteMeta = {
   timeout: number | null;
   tail: number;
   meter: "native" | null;
+  /** `os=linux` (or a comma list): the OSes the gate runs it on; null: every OS. Elsewhere it is listed "not run on <os>". */
+  os: string[] | null;
 };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -24,6 +26,8 @@ const SUITE_GLOB = /-(test|check|probe)\.(ts|mjs|js)$/;
 const BUN_TEST_RUNNER = "harness/bun-runner.ts";
 const VALID_LANES = new Set<Lane>(["core", "main", "browser"]);
 const VALID_NEEDS = new Set(["EIDOVERSE_DIR", "python3", "python3 + cryptography"]);
+/** The OSes CI runs the gate on, as process.platform names them (shard.ts's PLATFORMS): what `os=` may name. */
+export const GATE_OSES = ["linux", "darwin", "win32"] as const;
 const GATE_LIKE = /^\s*(?:\/\/|\/\*+|\*)\s*gate(?:\s*:|\s+[a-z][a-z0-9_-]*=)/i;
 
 /** Derive the suite name from a test/-relative path: strip `-(test|check).<ext>`, keep `-probe` for `*-probe.<ext>`. */
@@ -41,9 +45,10 @@ function parseSuffixArgs(spec: string): { suffix: string; args: string } | null 
 /** Parse `// gate: ...` directives in the top 20 lines of a suite file, refusing misplaced/near-miss gate comments anywhere in the file, unknown keys, and malformed values. */
 export function parseGateHeader(src: string, rel: string): {
   lane: Lane; needs: string | null; timeout: number | null; tail: number; runner: "bun-test" | null; meter: "native" | null;
-  also: { suffix: string; args: string }[]; problems: string[];
+  os: string[] | null; also: { suffix: string; args: string }[]; problems: string[];
 } {
   let lane: Lane = "main", laneSet = false, needs: string | null = null, timeout: number | null = null, tail = 1, tailSet = false, runner: "bun-test" | null = null, meter: "native" | null = null;
+  let os: string[] | null = null;
   const also: { suffix: string; args: string }[] = [], problems: string[] = [];
   const lines = src.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -88,16 +93,21 @@ export function parseGateHeader(src: string, rel: string): {
         if (meter !== null) problems.push(`${at}: duplicate // gate: key "meter"`);
         else if (val !== "native") problems.push(`${at}: invalid // gate: meter=${JSON.stringify(val)} (expected native)`);
         else meter = "native";
+      } else if (key === "os") {
+        const list = val.split(",");
+        if (os !== null) problems.push(`${at}: duplicate // gate: key "os"`);
+        else if (!list.length || list.some((o) => !(GATE_OSES as readonly string[]).includes(o)) || new Set(list).size !== list.length) problems.push(`${at}: invalid // gate: os=${JSON.stringify(val)} (expected one or more of ${GATE_OSES.join(", ")}, comma-separated)`);
+        else os = list;
       } else if (key === "also") {
         const parsed = parseSuffixArgs(raw);
         if (!parsed || !parsed.args) problems.push(`${at}: invalid // gate: ${tok} (expected also=<suffix>:"<args>")`);
         else also.push(parsed);
       } else {
-        problems.push(`${at}: unknown // gate: key ${JSON.stringify(key)} in ${JSON.stringify(tok)} (allowed: lane, needs, timeout, tail, runner, meter, also)`);
+        problems.push(`${at}: unknown // gate: key ${JSON.stringify(key)} in ${JSON.stringify(tok)} (allowed: lane, needs, timeout, tail, runner, meter, os, also)`);
       }
     }
   }
-  return { lane, needs, timeout, tail, runner, meter, also, problems };
+  return { lane, needs, timeout, tail, runner, meter, os, also, problems };
 }
 
 /** Discover every gate suite under `<root>/test/` matching `-(test|check|probe).(ts|mjs|js)`. */
@@ -122,8 +132,8 @@ export function discoverSuites(root = ENGINE): { suites: SuiteMeta[]; problems: 
     problems.push(...h.problems);
     const base = suiteNameOf(rel), source = `test/${rel}`;
     const fileBase = h.runner === "bun-test" ? `${BUN_TEST_RUNNER} ${source}` : rel;
-    suites.push({ name: base, file: fileBase, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter });
-    for (const a of h.also) suites.push({ name: `${base}-${a.suffix}`, file: `${fileBase} ${a.args}`, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter });
+    suites.push({ name: base, file: fileBase, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter, os: h.os });
+    for (const a of h.also) suites.push({ name: `${base}-${a.suffix}`, file: `${fileBase} ${a.args}`, source, lane: h.lane, needs: h.needs, timeout: h.timeout, tail: h.tail, meter: h.meter, os: h.os });
   }
   const byName = new Map<string, string[]>();
   for (const s of suites) (byName.get(s.name) ?? (byName.set(s.name, []), byName.get(s.name)!)).push(s.source);
@@ -133,18 +143,29 @@ export function discoverSuites(root = ENGINE): { suites: SuiteMeta[]; problems: 
 }
 
 const DISCOVERED = discoverSuites(ENGINE);
+/** Every discovered suite, whatever OS it runs on (hygiene and the preflight read them all). */
 export const SUITE_META: SuiteMeta[] = DISCOVERED.suites;
 export const DISCOVER_PROBLEMS: string[] = DISCOVERED.problems;
 export const META_BY_NAME: Map<string, SuiteMeta> = new Map(SUITE_META.map((s) => [s.name, s]));
-export const SUITES: [string, string, number][] = SUITE_META.map((s) => [s.name, s.file, s.tail]);
+/** Whether the gate runs `s` on `platform` (its `os=` key, or every OS). */
+export const runsOn = (s: Pick<SuiteMeta, "os">, platform: string = process.platform) => !s.os || s.os.includes(platform);
+/** The gate's suites on `platform`: what the shards split and the merge counts there. */
+export const suiteNamesOn = (platform: string = process.platform) => SUITE_META.filter((s) => runsOn(s, platform)).map((s) => s.name);
+/** The suites whose `os=` leaves this OS out: run.ts lists each as "not run on <os>", never as a pass. */
+export const NOT_HERE: SuiteMeta[] = SUITE_META.filter((s) => !runsOn(s));
+const HERE = SUITE_META.filter((s) => runsOn(s));
+/** Every discovered suite as [name, file, tail], whatever its OS: what hygiene and run-client count as gated files. */
+export const ALL_SUITES: [string, string, number][] = SUITE_META.map((s) => [s.name, s.file, s.tail]);
+/** This OS's gate: [name, file, tail]. */
+export const SUITES: [string, string, number][] = HERE.map((s) => [s.name, s.file, s.tail]);
 
 // ---- lanes ----
 // CORE runs first, and a failure there stops the gate
-export const CORE: string[] = SUITE_META.filter((s) => s.lane === "core").map((s) => s.name).sort(cmp);
-export const BROWSER: string[] = SUITE_META.filter((s) => s.lane === "browser").map((s) => s.name).sort(cmp);
+export const CORE: string[] = HERE.filter((s) => s.lane === "core").map((s) => s.name).sort(cmp);
+export const BROWSER: string[] = HERE.filter((s) => s.lane === "browser").map((s) => s.name).sort(cmp);
 export const laneOf = (name: string): Lane => META_BY_NAME.get(name)?.lane ?? (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core, then main (sorted), then browser (sorted)
-export const ORDER: string[] = [...CORE, ...SUITE_META.filter((s) => s.lane === "main").map((s) => s.name).sort(cmp), ...BROWSER];
+export const ORDER: string[] = [...CORE, ...HERE.filter((s) => s.lane === "main").map((s) => s.name).sort(cmp), ...BROWSER];
 
 /** Each name that `names` holds more than once, once each. */
 const repeated = (names: string[]) => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
