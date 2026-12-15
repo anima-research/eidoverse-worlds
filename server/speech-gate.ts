@@ -4,14 +4,15 @@
 //   3. live voice captions & typing (server/messages.ts caption, typing)
 //   4. history / catch_up / readableSays / performed (WorldLog + authority/reads.js via sayAudible; readChat keeps full access)
 //   5. mentions / chimes (only fire on delivered says)
-//   6. script `on: ["say"]` triggers (blocked inside any inOut===0 booth unless sponsor holds readChat; booth triggers anonymized)
+//   6. script `on: ["say"]` triggers (same speechGain / prevGeos / flood law at script worldPose; booths blocked even inside unless sponsor holds readChat)
 //   7. speech-state presence updates (event-driven + 250 ms zone debounce; honest notice on private & attenuated rooms)
 
 import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 import { opsOf } from "../shared/protocol/fold.js";
 import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
-import { worldPose } from "../shared/protocol/simlayer.js";
+import { liveWorldPose } from "../shared/protocol/simlayer.js";
+import { heldQNow, qAxisAngle } from "../shared/rot.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 
 const ZONE_DEBOUNCE_MS = 250;
@@ -193,15 +194,15 @@ export class SpeechGate {
             changedSpeakers.add(c.actorId ?? c.id);
           }
         }
-        // Also classify script entities using their resolved WORLD position (handles parented scripts, SHOULD #3).
+        // Also classify script entities using their resolved LIVE world position (holds -> engine -> log).
         const ents = st?.entities ?? {};
+        const liveOf = this.liveThingResolver();
         for (const [eid, ent] of Object.entries(ents) as [string, any][]) {
           const comps = ent?.c;
           if (!comps) continue;
           const hasScript = Object.keys(comps).some((k) => k.startsWith("script:"));
           if (!hasScript) continue;
-          const wp = worldPose(st, eid);
-          const p = pos3(wp?.pos);
+          const p = this.thingPosOf(st, eid, liveOf);
           if (!p) continue;
           if (volSigList(audioVolumesAt(prevVolumes, p)) !== volSigList(audioVolumesAt(nextVolumes, p))) {
             const sk = `script:${eid}`;
@@ -343,16 +344,72 @@ export class SpeechGate {
     return null;
   }
 
+  /** Build one per-call `liveOf(k)` resolver (holds with holder-turn `heldQNow` -> physics engine -> log)
+   *  for `liveWorldPose()`. Reads `simPeek()` only so the speech gate never advances physics from a read path
+   *  (the server's FRAME_MS physics loop keeps `simPeek()` current). */
+  private liveThingResolver() {
+    const live = this.w.log?.live as any;
+    const holds = live?.presence?.holds ?? null;
+    const simFrame = live?.simPeek?.() ?? null;
+    let facingByActor: Map<string, number> | null | undefined;
+    const facingOf = (actor: string): number | null => {
+      if (facingByActor === undefined) {
+        const list = live?.present?.();
+        facingByActor = Array.isArray(list) ? new Map() : null;
+        if (facingByActor) for (const p of list) if (p && typeof p.id === "string" && Number.isFinite(p.yaw)) facingByActor.set(p.id, p.yaw);
+      }
+      return facingByActor?.get(actor) ?? null;
+    };
+    return (k: string) => {
+      const h = holds?.[k];
+      if (h?.pose && Array.isArray(h.pose.pos)) {
+        return { pos: h.pose.pos, q: heldQNow(h, facingOf(h.by)), scale: h.pose.scale };
+      }
+      const eb = simFrame?.launched?.[k] ? simFrame.sim?.bodies?.[k] : null;
+      if (eb && Array.isArray(eb.p)) {
+        const q = Array.isArray(eb.q) ? eb.q : typeof eb.yaw === "number" ? qAxisAngle([0, 1, 0], eb.yaw) : undefined;
+        return { pos: eb.p, q };
+      }
+      return null;
+    };
+  }
+
+  /** Live world position of a thing (holds -> physics engine -> logged transform), shared by
+   *  refresh() flood classification, speakerPosOf(), and scriptHearsSay() (#505). */
+  private thingPosOf(st: any, id: string, liveOf = this.liveThingResolver()): [number, number, number] | null {
+    if (!st || !id) return null;
+    return pos3(liveWorldPose(st, id, liveOf)?.pos);
+  }
+
   /** Authoritative speaker position for a log actor (embodied client, or script:<entityId>). */
-  speakerPosOf(actor: string): [number, number, number] | null {
+  speakerPosOf(actor: string, st?: any): [number, number, number] | null {
     const c = this.speakerClientOf(actor);
     if (c) return this.posOf(c);
     if (actor.startsWith("script:")) {
-      const st = this.w.log?.live?.state?.();
-      const pose = st ? worldPose(st, actor.slice(7)) : null;
-      return pos3(pose?.pos);
+      const s = st ?? this.w.log?.live?.state?.();
+      return s ? this.thingPosOf(s, actor.slice(7)) : null;
     }
     return null;
+  }
+
+  /** Fail-narrow check across every unexpired `prevGeos` snapshot (pruning expired entries in place). */
+  private allowedByPrevGeos(
+    speakerPos: [number, number, number] | null,
+    listenerPos: [number, number, number] | null,
+    opts: { mode: "text" | "voice"; wasInRange?: boolean; earmuffs?: number | null; bodilessListener?: boolean },
+    now: number,
+  ): boolean {
+    if (!this.prevGeos.length) return true;
+    let liveCount = 0;
+    let ok = true;
+    for (let i = 0; i < this.prevGeos.length; i++) {
+      const g = this.prevGeos[i];
+      if (now >= g.until) continue;
+      this.prevGeos[liveCount++] = g;
+      if (!speechGain(g.cfg, g.volumes, speakerPos, listenerPos, opts).audible) ok = false;
+    }
+    this.prevGeos.length = liveCount;
+    return ok;
   }
 
   private wasIn(listener: Client, mode: "text" | "voice", speakerKey: string): boolean {
@@ -436,24 +493,14 @@ export class SpeechGate {
       if (this.isClientFlooded(spkClient, now) || this.isClientFlooded(lisTarget, now) || this.isScriptFlooded(speakerKey, now)) {
         v.audible = false;
         v.gain = 0;
-      } else if (this.prevGeos.length) {
-        let liveCount = 0;
-        for (let i = 0; i < this.prevGeos.length; i++) {
-          const g = this.prevGeos[i];
-          if (now >= g.until) continue;
-          this.prevGeos[liveCount++] = g;
-          const oldV = speechGain(g.cfg, g.volumes, speakerPos, listenerPos, {
-            mode,
-            wasInRange: was,
-            earmuffs: (isAux ? primary?.earmuffsRadius : listener.earmuffsRadius) ?? null,
-            bodilessListener: bodiless,
-          });
-          if (!oldV.audible) {
-            v.audible = false;
-            v.gain = 0;
-          }
-        }
-        this.prevGeos.length = liveCount;
+      } else if (!this.allowedByPrevGeos(speakerPos, listenerPos, {
+        mode,
+        wasInRange: was,
+        earmuffs: (isAux ? primary?.earmuffsRadius : listener.earmuffsRadius) ?? null,
+        bodilessListener: bodiless,
+      }, now)) {
+        v.audible = false;
+        v.gain = 0;
       }
     }
     if (updateHysteresis) this.setIn(listener, mode, speakerKey, v.audible);
@@ -692,11 +739,31 @@ export class SpeechGate {
     return (this.heldPrivateIds(this.speakerClientOf(speakerActor))?.length ?? 0) > 0;
   }
 
-  /** Script `on: ["say"]` gate (PD + PB): inside ANY `inOut === 0` booth, NO script hears booth speech
-   *  unless its sponsor holds `readChat` (even if the script entity sits inside the booth). */
-  scriptHearsSay(_st: any, _scriptEntityId: string, sponsorActor: string | null, speakerActor: string): boolean {
-    if (!this.sayIsPrivate(speakerActor)) return true;
-    return !!(sponsorActor && this.w.log?.may(sponsorActor, "readChat"));
+  /** Script `on: ["say"]` gate (#67 PD + PB, #505):
+   *  - A `readChat`-sponsored script hears every say (booth triggers are still anonymized by `scriptrun.js`).
+   *  - Inside ANY `inOut === 0` privacy booth (or fail-private grace hold), NO non-`readChat` script hears it (even one placed inside).
+   *  - In a pure legacy world (no proximity, no `audio-volume`s, no live grace/flood holds), all scripts hear open-air speech.
+   *  - Otherwise a non-`readChat` script hears what a listener at its entity's `worldPose` would hear under the exact same
+   *    `speechGain` law, `prevGeos` narrow hold, and flood holds (`@world` has no entity position: bodiless, fails closed). */
+  scriptHearsSay(st: any, scriptEntityId: string, sponsorActor: string | null, speakerActor: string): boolean {
+    this.refresh();
+    if (sponsorActor && this.w.log?.may(sponsorActor, "readChat")) return true;
+    if (this.sayIsPrivate(speakerActor)) return false;
+    if (!this.isActive()) return true;
+    const isWorldScript = scriptEntityId === "@world";
+    const worldSt = st ?? this.w.log?.live?.state?.();
+    const listenerPos = !isWorldScript && worldSt ? this.thingPosOf(worldSt, scriptEntityId) : null;
+    const bodiless = isWorldScript || !listenerPos;
+    const speakerPos = this.speakerPosOf(speakerActor, worldSt);
+    const opts = { mode: "text" as const, bodilessListener: bodiless };
+    if (!speechGain(this.cfg, this.volumes, speakerPos, listenerPos, opts).audible) return false;
+    const now = Date.now();
+    const spkClient = this.speakerClientOf(speakerActor);
+    const listenerKey = `script:${scriptEntityId}`;
+    if (this.isClientFlooded(spkClient, now) || this.isScriptFlooded(speakerActor, now) || this.isScriptFlooded(listenerKey, now)) {
+      return false;
+    }
+    return this.allowedByPrevGeos(speakerPos, listenerPos, opts, now);
   }
 
   /** Set listener earmuffs radius (m) or null to disable; never widens past world/volume rules.

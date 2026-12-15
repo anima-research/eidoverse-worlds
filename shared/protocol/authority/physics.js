@@ -3,7 +3,7 @@ import { COMPONENTS } from "../componentspec.js";
 import { livePoses, digestOf, restEta, ENGINES, carried, TICK_MS, engineName, stampOf } from "../simlayer.js";
 import { HAND_Y } from "../physconst.js";
 import { r3, noNeg0 } from "../round.js";
-import { qFromYaw, qMul } from "../../rot.js";
+import { heldQNow } from "../../rot.js";
 import { UP } from "./ctx.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { readback, delOp, holdsCustody, isE, opsQuiet, scratch, setOp } from "./storage.js";
@@ -145,9 +145,7 @@ function body(w, actor) {
 }
 function facingOf(w, actor) { for (const p of w.present?.() ?? []) if (p && p.id === actor && Number.isFinite(p.yaw)) return p.yaw; return null; }
 /** A held thing's world rotation now: as it was taken, turned about up by how far its holder has turned since. */
-function heldQ(w, h) { const y = facingOf(w, h.by); const q = h.pose?.q;
-  if (!Number.isFinite(h.facing) || y === null || !Array.isArray(q)) return q;
-  return qMul(qFromYaw(y - h.facing), q).map((n) => noNeg0(Math.round(n * 1e6) / 1e6)); }
+function heldQ(w, h) { return heldQNow(h, facingOf(w, h.by)); }
 function gripOf(w, actor, id) {
   const h = w.presence.holds[id];
   if (!w.state().entities[id]) { if (h) { delete w.presence.holds[id]; w.savePresence(); } refuse("gone", h?.by === actor || !h ? `${id} isn't here any more (it was deleted)` : `${id} was deleted`, "your hand is empty now"); }

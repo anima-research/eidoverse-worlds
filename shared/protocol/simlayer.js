@@ -41,6 +41,32 @@ export function worldPose(st, id) {
   }
   return composePose(chain);
 }
+/** A thing's live world pose: walks up the parent chain until the first ancestor where `liveOf(k)`
+ *  returns a live world pose `{ pos, q?, scale? }`, then composes local transforms below it via composePose().
+ *  When `liveOf(k)` omits `q` or `scale`, falls back to `worldPose(st, k)` (needed because live holds/bodies
+ *  operate in world scale, not local transform scale — bodyverbs.js:198). */
+export function liveWorldPose(st, id, liveOf = null) {
+  if (!st?.entities?.[id]) return null;
+  const chain = [];
+  for (let k = id; ;) {
+    const live = liveOf ? liveOf(k) : null;
+    if (live && Array.isArray(live.pos)) {
+      const base = (!Array.isArray(live.q) || !live.scale) ? worldPose(st, k) : null;
+      chain.unshift({
+        pos: live.pos,
+        q: Array.isArray(live.q) ? live.q : (base?.q ?? [0, 0, 0, 1]),
+        scale: scale3(live.scale ?? base?.scale ?? [1, 1, 1]),
+      });
+      break;
+    }
+    const e = st.entities[k], t = e.c?.transform ?? {};
+    chain.unshift({ pos: t.pos ?? [0, 0, 0], q: t.q ?? [0, 0, 0, 1], scale: scale3(t.scale ?? [1, 1, 1]) });
+    const p = e.c?.parent?.to;
+    if (!p || chain.length > 33 || !st.entities[p]) break;
+    k = p;
+  }
+  return composePose(chain);
+}
 export const engineBox = (ph) => (isBoxShape(ph?.shape) ? ph.shape : null);
 const meshKey = (ph) => { const b = engineBox(ph); return b ? `mesh:${b[0].join(",")}|${b[1].join(",")}` : undefined; };
 export const libOf = (e) => (typeof e?.c.model === "string" ? e.c.model : e?.c.mesh !== undefined ? meshKey(e.c.physics) : undefined);

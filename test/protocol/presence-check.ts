@@ -398,8 +398,8 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     "SP2c N-edit disabling audio-volume sends immediate privacyLost notice, holds 1 s grace (past 250 ms), then opens the door",
     { lostSt, outGotGrace, outGotOpen });
 
-  // SP3 (PD): listening-bug script placed INSIDE a re-enabled inOut=0 booth (non-readChat builder sponsor) gets 0 triggers on booth speech,
-  //           while public speech outside DOES trigger it (positive control proving the script is live)
+  // SP3 (PD + #505 outIn=0): listening-bug script placed INSIDE a re-enabled inOut=0, outIn=0 booth (non-readChat builder sponsor)
+  //                          gets 0 triggers on booth speech AND 0 triggers on outside speech; once moved outside it fires on public speech
   await ann.req("set", { id: boothId, component: "disabled", value: false });
   const upBug = await out.req("upload", { text: `world.on("say", (ev) => { world.set("self", "label", "heard:" + ev.text); });\n` });
   const bugR = await out.req("create", { components: { transform: tf0([60, 0, 0]), label: "silent", "script:bug": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
@@ -407,14 +407,19 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await inA.req("say", { text: "still-private" });
   await pause("give any errant script trigger time to fire", 200);
   const bugBefore = (await out.req("inspect", { id: bugId }))?.components?.label ?? null;
+  await out.req("say", { text: "blocked-by-outIn" });
+  await pause("give any errant outIn=0 script trigger time to fire", 150);
+  const bugOutIn = (await out.req("inspect", { id: bugId }))?.components?.label ?? null;
+  await out.req("set", { id: bugId, component: "transform", value: tf0([63, 0, 0]) });
   await out.req("say", { text: "public-word" });
-  const bugAfter = await tryUntil("listening-bug hears public speech outside booth", async () => {
+  const bugAfter = await tryUntil("listening-bug hears public speech once moved outside booth", async () => {
     const r = await out.req("inspect", { id: bugId });
     return r?.components?.label === "heard:public-word" ? r.components.label : null;
   }, { ms: 2000, step: 50 });
-  ok(upBug.ok && bugR.ok && bugBefore === "silent" && bugAfter === "heard:public-word",
-    "SP3 PD builder script placed INSIDE an inOut=0 booth gets 0 booth triggers while still firing on public speech",
-    { bugBefore, bugAfter, upBug: upBug.ok, bugR: bugR.ok });
+  await out.req("set", { id: bugId, component: "transform", value: tf0([60, 0, 0]) });
+  ok(upBug.ok && bugR.ok && bugBefore === "silent" && bugOutIn === "silent" && bugAfter === "heard:public-word",
+    "SP3 PD + #505 builder script inside an inOut=0,outIn=0 booth gets 0 booth & 0 outside triggers, then fires once moved outside",
+    { bugBefore, bugOutIn, bugAfter, upBug: upBug.ok, bugR: bugR.ok });
 
   // SP3b + SP3c (PC + N-seq + N-audit): owner's readChat-sponsored script chain firing on booth speech redacts console ring for Out,
   //                                     anonymizes trigger/event.by/event.seq AND omits body.seq, and passes auditScripts with 0 flags
@@ -481,6 +486,32 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     { flagTrig, flagSpon, flagSrc, lateRan, lateFlags: lateAudit.flags, expFlag });
   await ann.req("delete", { id: inScrId });
   await ann.req("delete", { id: inScr2Id });
+
+  // SP3d (#505 R2): carried scripted grabbable hears from its live held position, NOT its pick-up spot
+  const carryR = await out.req("create", { components: { transform: tf0([0, 0, 0]), grabbable: { who: "basic" }, label: "init-carry", "script:ear": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
+  const carryId = carryR.refs?.[0]?.id;
+  out.at(0, 0);
+  await out.req("move", { to: [0, 0, 0] });
+  const carryGrab = await out.req("grab", { id: carryId });
+  const carryMove = await out.req("move", { to: [3.5, 0, 0] });
+  out.at(3.5, 0);
+  // spk at [-18, 0, 0] is 18 m from the pick-up spot [0,0,0] (< 20 m) but 21.5 m from the carried spot [3.5,1.1,0] (> 20 m):
+  // without liveWorldPose the carried script would still hear spk; with it, spk is silent and out (at [3.5,0,0]) is heard.
+  spk.at(-18, 0);
+  await spk.req("say", { text: "at-pickup-spot" });
+  await pause("confirm carried script ignores speech within 20 m of pick-up spot but >20 m from holder", 150);
+  const pickupSilent = ((await out.req("inspect", { id: carryId }))?.components?.label ?? null) === "init-carry";
+  await out.req("say", { text: "at-holder-spot" });
+  const holderHeard = await tryUntil("carried script hears speech beside holder", async () => {
+    const r = await out.req("inspect", { id: carryId });
+    return r?.components?.label === "heard:at-holder-spot";
+  }, { ms: 2000, step: 50 });
+  spk.at(0, 0);
+  await out.req("drop", { id: carryId });
+  await out.req("delete", { id: carryId });
+  ok(carryR.ok && carryGrab.ok && carryMove.ok && pickupSilent && !!holderHeard,
+    "SP3d #505 carried scripted grabbable stops hearing pick-up spot and hears beside holder",
+    { carryGrab, carryMove, pickupSilent, holderHeard });
 
   // SP4 (M1 + S2 + S5a + M67): stage widening (60 m) sends reach-widening notice; moving listener updates stationary speaker's
   //                            inRange column (M67); earmuffs clears stale 1.10× hysteresis immediately (S2) & updates speaker column (S5a)
