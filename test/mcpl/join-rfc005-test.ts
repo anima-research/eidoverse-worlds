@@ -809,11 +809,13 @@ async function shut(h: { ws: WebSocket }) {
 
     const held = await connectHost("waiter-token", RESUME);
     const chBefore = await held.request("channels/list", {});
-    const premature = await held.request("tools/call", { name: "look", arguments: {} });
-    check("home world upgrading: MCPL session is held open (initialize ok, channels/list empty, premature look refused)",
+    const prematureLook = await held.request("tools/call", { name: "look", arguments: {} });
+    const prematureSay = await held.request("tools/call", { name: "say", arguments: { text: "too-early" } });
+    check("home world upgrading: MCPL session is held open (initialize ok, channels/list empty, look reports waiting lane, premature say refused)",
       held.ws.readyState === WebSocket.OPEN && Array.isArray(chBefore.result?.channels) && chBefore.result.channels.length === 0
-        && premature.result?.isError === true,
-      { chBefore: chBefore.result, premature: txt(premature) });
+        && !prematureLook.result?.isError && /^Lane: waiting for "rehearsal"/.test(txt(prematureLook))
+        && prematureSay.result?.isError === true,
+      { chBefore: chBefore.result, prematureLook: txt(prematureLook), prematureSay: txt(prematureSay) });
 
     rmSync(join(worldsDir, "rehearsal"), { recursive: true, force: true });
     foundWorlds(worldsDir, ["rehearsal"]);
@@ -897,6 +899,68 @@ async function shut(h: { ws: WebSocket }) {
     } finally {
       await capDoor.stop();
     }
+  }
+
+  // ── 4c. #58 explicit `leave` tool + `look` lane-state header + re-travel ───
+  {
+    const obsWs = new WebSocket(`ws://127.0.0.1:${world.port}/ws`);
+    const obsMsgs: any[] = [];
+    await new Promise<void>((resolve, reject) => {
+      obsWs.onopen = () => obsWs.send(JSON.stringify({ type: "join", world: "commons", id: "LeaveWatcher", replica: true, hello: helloOf() }));
+      obsWs.onmessage = (ev) => {
+        const m = JSON.parse(String(ev.data));
+        obsMsgs.push(m);
+        if (m.type === "snapshot") resolve();
+      };
+      obsWs.onerror = () => reject(new Error("obs ws failed"));
+    });
+
+    const leaver = await connectHost("roamer-token");
+    const listedL = await leaver.request("tools/list", {});
+    check("#58 leave is advertised alongside travel",
+      listedL.result?.tools?.some((t: any) => t.name === "leave"), "leave tool missing");
+
+    const lookLive = txt(await leaver.request("tools/call", { name: "look", arguments: {} }));
+    check("#58 look opens with live lane header naming current world, channel, push, and effective activity",
+      /^Lane: live in "commons" \(channel world:commons open, push (on|off), activity /.test(lookLive), lookLive.split("\n")[0]);
+
+    // Leave cleanly while keeping the MCPL session open
+    const kObs = obsMsgs.length;
+    const leftRes = await leaver.request("tools/call", { name: "leave", arguments: {} });
+    check("#58 leave succeeds and confirms clean removal",
+      !leftRes.result?.isError && /Left "commons"/.test(txt(leftRes)), txt(leftRes));
+    await until("observer receives leave broadcast with reason=left",
+      () => obsMsgs.slice(kObs).some((m) => m.type === "leave" && m.id === "roamer" && m.reason === "left"), { ms: 3000 });
+    check("#58 observer sees reason=left (not timed-out) on explicit leave",
+      obsMsgs.slice(kObs).some((m) => m.type === "leave" && m.id === "roamer" && m.reason === "left"),
+      JSON.stringify(obsMsgs.slice(kObs).filter((m) => m.type === "leave")));
+    check("#58 MCPL connection stays open after leave and channels/list is empty",
+      leaver.ws.readyState === WebSocket.OPEN && ((await leaver.request("channels/list", {})).result?.channels ?? []).length === 0,
+      `readyState=${leaver.ws.readyState}`);
+
+    // look, worlds, say, and idempotent 2nd leave while absent
+    const lookAbsent = txt(await leaver.request("tools/call", { name: "look", arguments: {} }));
+    check("#58 look reports absent lane honestly without stale world state",
+      /^Lane: not in any world \(left "commons"\)/.test(lookAbsent) && !lookAbsent.includes("People ("), lookAbsent);
+    const worldsAbsent = txt(await leaver.request("tools/call", { name: "worlds", arguments: {} }));
+    check("#58 worlds confirms agent is no longer marked present in commons",
+      !/commons ←/.test(worldsAbsent) && !/\broamer\b/i.test(worldsAbsent), worldsAbsent);
+    const sayWhileOut = await leaver.request("tools/call", { name: "say", arguments: { text: "ghost?" } });
+    check("#58 world-only tools fail honestly while departed (not waiting)",
+      sayWhileOut.result?.isError === true && /not in any world.*left "commons"/i.test(txt(sayWhileOut)), txt(sayWhileOut));
+    const leftAgain = await leaver.request("tools/call", { name: "leave", arguments: {} });
+    check("#58 second leave is idempotent (not an error)",
+      !leftAgain.result?.isError && /not in any world/i.test(txt(leftAgain)), txt(leftAgain));
+
+    // Re-enter another world via travel on the SAME MCPL session
+    const reEnter = await leaver.request("tools/call", { name: "travel", arguments: { world: "annex" } });
+    const lookBack = txt(await leaver.request("tools/call", { name: "look", arguments: {} }));
+    check("#58 travel after leave cleanly re-attaches and look reports live in the new world",
+      !reEnter.result?.isError && /^Lane: live in "annex" \(channel world:annex open,/.test(lookBack),
+      `${txt(reEnter)} | ${lookBack.split("\n")[0]}`);
+
+    leaver.ws.close();
+    obsWs.close();
   }
 
   // ── 5. world server down → travel refused before detaching; connection kept ─

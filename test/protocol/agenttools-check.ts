@@ -71,12 +71,12 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   const by = Object.fromEntries(TOOLS.map((t) => [t.name, t.annotations ?? {}]));
   const reads = ["look", "inspect", "measure", "world_history", "world_debug", "hierarchy", "blueprints", "whois", "body_state", "screenshot", "library", "worlds", "catch_up"];
   ok(reads.every((n) => by[n]?.readOnlyHint === true && by[n]?.destructiveHint === false), "AT4 the reads are read-only and not destructive", reads.filter((n) => !(by[n]?.readOnlyHint === true && by[n]?.destructiveHint === false)));
-  const writes = ["move", "create", "place", "edit", "act", "say", "occupy", "travel", "set_avatar", "anim", "reach", "upload"];
+  const writes = ["move", "create", "place", "edit", "act", "say", "occupy", "travel", "leave", "set_avatar", "anim", "reach", "upload"];
   ok(writes.every((n) => by[n]?.readOnlyHint === false), "AT4 everything that changes the world or a body is not read-only", writes.filter((n) => by[n]?.readOnlyHint !== false));
   ok(["act", "edit"].every((n) => by[n]?.destructiveHint === true) && ["create", "say", "move"].every((n) => by[n]?.destructiveHint === false), "AT4 act (delete, kick, ban…) and editing in place are destructive; making, saying and walking are not",
     Object.fromEntries(["act", "edit", "create", "say", "move"].map((n) => [n, by[n]?.destructiveHint])));
-  ok(["create", "say", "act", "edit"].every((n) => by[n]?.idempotentHint === false) && ["place", "set_avatar", "travel", "move"].every((n) => by[n]?.idempotentHint === true),
-    "AT4 making, saying, act and an edit (relative math) are not idempotent; placing, a body change, travel and a walk are", Object.fromEntries(["create", "say", "act", "edit", "place", "set_avatar", "travel", "move"].map((n) => [n, by[n]?.idempotentHint])));
+  ok(["create", "say", "act", "edit"].every((n) => by[n]?.idempotentHint === false) && ["place", "set_avatar", "travel", "leave", "move"].every((n) => by[n]?.idempotentHint === true),
+    "AT4 making, saying, act and an edit (relative math) are not idempotent; placing, a body change, travel, leave and a walk are", Object.fromEntries(["create", "say", "act", "edit", "place", "set_avatar", "travel", "leave", "move"].map((n) => [n, by[n]?.idempotentHint])));
   ok(["act", "say"].every((n) => by[n]?.openWorldHint === true) && ["edit", "look", "create"].every((n) => by[n]?.openWorldHint === false), "AT4 act and say reach beyond the world record (open world); an edit, a look and a create don't",
     Object.fromEntries(["act", "say", "edit", "look", "create"].map((n) => [n, by[n]?.openWorldHint])));
   ok(["say", "act", "anim"].every((n) => by[n]?.openWorldHint === true) && !by.whisper && ["look", "inspect", "move"].every((n) => by[n]?.openWorldHint === false), "AT4 what reaches other people is open-world; reading the world and walking in it are not");
@@ -114,7 +114,7 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   const names = TOOLS.map((t) => t.name);
   const folded = ["take_off", "climb_to", "glide_to", "land_at", "rehearse_down", "rehearse_recover", "fold_wings", "unfold_wings", "flight_status",
     "clear_pose", "clear_reach", "posture", "ragdoll", "library_sheet", "library_preview", "list_library", "light", "remove", "blueprint_place", "kick", "ban", "unban", "list_bans"];
-  ok(names.length <= 32 && names.length >= 28, `AT6 the table is ~30 tools (${names.length})`, names);
+  ok(names.length <= 33 && names.length >= 28, `AT6 the table is ~30 tools (${names.length})`, names);
   ok(!folded.some((n) => names.includes(n)), "AT6 none of the folded names is a tool of its own", folded.filter((n) => names.includes(n)));
   ok(["move", "act", "anim", "reach", "library", "set_avatar", "create", "edit", "body_state"].every((n) => names.includes(n)) && !["walk_to", "snapshot", "spawn", "check_model", "pose", "animate", "em" + "ote", "posture"].some((n) => names.includes(n)), "AT6 the general tools they folded into exist (anim: R 10-17 15:31); no old name is advertised (Mica 11-05)");
   ok(/mode/.test(desc.move) && /fly/.test(desc.move) && /altitude/.test(desc.move) && /name/.test(desc.move), "AT6 move documents mode: \"fly\" (altitude) and to: <a name>", desc.move.slice(0, 300));

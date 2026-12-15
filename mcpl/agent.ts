@@ -130,7 +130,7 @@ function stepSides(ok: (Vec2 | null)[]): Vec2[] {
   return sides;
 }
 
-type InboxItem = { ts: number; kind: "say" | "arrive" | "leave" | "act"; who: string; text?: string; seq?: number | null; loudness?: number; distance?: number | null };
+type InboxItem = { ts: number; kind: "say" | "arrive" | "leave" | "act"; who: string; text?: string; reason?: string; seq?: number | null; loudness?: number; distance?: number | null };
 
 type PoseValue = number[] | { q?: number[]; t?: number[]; s?: number[] | number };
 
@@ -334,7 +334,7 @@ export class WorldAgent {
   pings: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }[] = [];
   onPing: ((p: { ts: number; kind: string; who: string; text?: string }) => void) | null = null;
   /** live world events (say, act, arrive, leave, activity, weather, world-change) — the channel fan-out hook */
-  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; mention?: boolean; part?: "ground" }) => void) | null = null;
+  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; part?: "ground" }) => void) | null = null;
   /** MEDIA seam. The SFU's publish path is gated to the embodied primary, which
    *  for an agent is this server, so the door relays the media-signalling frames
    *  between the world and a local voice sidecar. The door never synthesizes,
@@ -390,7 +390,7 @@ export class WorldAgent {
   gate = new NoiseGate((ev) => {
     if (ev.kind === "arrive") this.senses.act30.arrivals++;
     else if (ev.kind === "leave") this.senses.act30.departures++;
-    this.inbox.push({ ts: ev.ts, kind: ev.kind, who: ev.who, ...(ev.text != null ? { text: ev.text } : {}) });
+    this.inbox.push({ ts: ev.ts, kind: ev.kind, who: ev.who, ...(ev.text != null ? { text: ev.text } : {}), ...(ev.reason ? { reason: ev.reason } : {}) });
     this.onEvent?.(ev);
   });
   activityRadiusM = ACTIVITY_RADIUS_M;
@@ -444,11 +444,37 @@ export class WorldAgent {
 
   closed = false;
   restoredPose = false;
+  private pendingLeft: (() => void) | null = null;
+
+  /** Deliberate goodbye (#58): send `{ type: "leave" }`, wait briefly for the server's `{ type: "left" }` confirmation
+   *  so the body is guaranteed removed before callers check `worlds`/`look`, then close cleanly (1000). */
+  async leaveGracefully(timeoutMs = 1500): Promise<boolean> {
+    if (this.closed) return true;
+    const ws = this.ws;
+    let confirmed = false;
+    if (this.joined && ws && ws.readyState === 1) {
+      confirmed = await new Promise<boolean>((resolve) => {
+        const done = (ok: boolean) => {
+          clearTimeout(t);
+          if (this.pendingLeft === onLeft) this.pendingLeft = null;
+          resolve(ok);
+        };
+        const onLeft = () => done(true);
+        const t = setTimeout(() => done(false), timeoutMs);
+        this.pendingLeft = onLeft;
+        try { ws.send(JSON.stringify({ type: "leave" })); } catch { done(false); }
+      });
+    }
+    this.close();
+    return confirmed;
+  }
+
   /** Deliberate death: stop the body, never reconnect. Sessions MUST call
    *  this (not ws.close()) — the auto-reconnect below otherwise resurrects
    *  the body as a zombie that fights its successor over the identity. */
   close() {
     this.closed = true;
+    if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
     ++this.bodyEpoch;
     if (this.flight) this.endFlight("closed");
     this.briefing = null;
@@ -465,7 +491,14 @@ export class WorldAgent {
     this.senses.forgetGround();
     forgetAllSourceStates(this.videoStates);
     for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
-    this.ws?.close();
+    const wasJoined = this.joined;
+    this.joined = false;
+    if (this.ws?.readyState === 1) {
+      try { if (wasJoined) this.ws.send(JSON.stringify({ type: "leave" })); } catch { }
+      try { this.ws.close(1000, "left"); } catch { }
+    } else {
+      try { this.ws?.close(); } catch { }
+    }
   }
 
   private malformedSeen = 0;
@@ -789,7 +822,11 @@ export class WorldAgent {
             this.gate.presence(msg.id, "arrive");
             break;
           case "leave":
-            this.senses.noteLeave(msg.id);
+            this.senses.noteLeave(msg.id, typeof msg.reason === "string" ? msg.reason : undefined);
+            break;
+          case "left":
+            this.joined = false;
+            if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
             break;
           case "avatar-updated":
             this.invalidateBodyAsset(msg.name, msg.path, msg.v);
@@ -2510,6 +2547,7 @@ export class WorldAgent {
   }
   readonly senses = new AgentSenses(this);
   setActivity(opts: { pulseSec?: number; radiusM?: number }) { return this.senses.setActivity(opts); }
+  getActivity() { return this.senses.getActivity(); }
   private notePose(...a: Parameters<AgentSenses["notePose"]>) { return this.senses.notePose(...a); }
   setEarmuffs(radius: number | null) {
     this.earmuffsRadius = clampEarmuffs(radius);

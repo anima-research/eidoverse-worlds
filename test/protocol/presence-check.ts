@@ -28,6 +28,7 @@ import { helloOf } from "../../shared/protocol/hello.js";
 import { makeReplica } from "../../shared/protocol/replica.js";
 import { readLog } from "../../shared/protocol/fold.js";
 import { auditScripts } from "../../shared/protocol/scriptaudit.js";
+import { LEAVE_REASONS, leavePhrase } from "../../shared/presencewire.js";
 import { runScript } from "../../shared/protocol/sandbox.js";
 import { SpeechGate } from "../../server/speech-gate.ts";
 import { openLive } from "../../server/livehost.ts";
@@ -713,6 +714,61 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
       && cachedSecretClosed === false,
       "SP5b real livehost + statecache restart carries speechActiveSince without loading lazy prefix and fails closed even after speech is deleted",
       { bootedCached, prefixBefore, prefixAfter, since: live2.speechActiveSince(), saySeq, cachedSecretClosed });
+  }
+
+  // L1 (#58): leave wire reasons (left | timed-out | replaced | kicked) + identical cleanup on goodbye vs crash
+  {
+    const obs = await sock("LeaveObs");
+    const bye = await sock("ByePerson");
+    const drop = await sock("DropPerson");
+    const kickee = await sock("KickPerson");
+    // Explicit { type: "leave" } -> replies { type: "left", world }, broadcasts reason: "left", idempotent on 2nd send,
+    // no duplicate leave broadcast on subsequent ws.close(), and remembers pose identically to crash.
+    bye.at(11, 22);
+    drop.at(33, 44);
+    await Promise.all([bye.req("help"), drop.req("help")]);
+    const kObs1 = obs.msgs.length;
+    const kBye = bye.msgs.length;
+    bye.send({ type: "leave" });
+    const leftAck1 = await tryUntil("ByePerson receives left ack", () => bye.since(kBye).find((m) => m.type === "left"), { ms: 2000, step: 20 });
+    const byeLeave = await tryUntil("LeaveObs sees ByePerson reason=left", () => obs.since(kObs1).find((m) => m.type === "leave" && m.id === "ByePerson"), { ms: 2000, step: 20 });
+    const kBye2 = bye.msgs.length;
+    bye.send({ type: "leave" });
+    const leftAck2 = await tryUntil("2nd leave ack is idempotent world:null", () => bye.since(kBye2).find((m) => m.type === "left"), { ms: 2000, step: 20 });
+    bye.close();
+    await pause("no duplicate leave broadcast on close after explicit leave", 150);
+    const byeLeaveCount = obs.since(kObs1).filter((m) => m.type === "leave" && m.id === "ByePerson").length;
+
+    // Abnormal drop (non-1000 close / crash) -> broadcasts reason: "timed-out" and runs identical cleanup (pose remembered!)
+    const kObs2 = obs.msgs.length;
+    drop.ws.close(4000, "simulated-drop");
+    const dropLeave = await tryUntil("LeaveObs sees DropPerson reason=timed-out", () => obs.since(kObs2).find((m) => m.type === "leave" && m.id === "DropPerson"), { ms: 2000, step: 20 });
+    // Rejoin both ByePerson and DropPerson: both MUST restore their remembered poses (same cleanup on goodbye & crash!)
+    const byeBack = await sock("ByePerson");
+    const dropBack = await sock("DropPerson");
+    const byeRestored = Array.isArray(byeBack.snap?.restore?.p) && Math.abs(byeBack.snap.restore.p[0] - 11) < 0.2;
+    const dropRestored = Array.isArray(dropBack.snap?.restore?.p) && Math.abs(dropBack.snap.restore.p[0] - 33) < 0.2;
+    byeBack.close(); dropBack.close();
+
+    // Kick (expel) -> broadcasts reason: "kicked"
+    const kObs3 = obs.msgs.length;
+    await ann.req("kick", { who: kickee.actor, reason: "test-kick" });
+    const kickLeave = await tryUntil("LeaveObs sees KickPerson reason=kicked", () => obs.since(kObs3).find((m) => m.type === "leave" && m.id === "KickPerson"), { ms: 2000, step: 20 });
+
+    // Session takeover (same account, different display name) -> broadcasts reason: "replaced"
+    const kObs4 = obs.msgs.length;
+    const repA = await sock("RepOld", { account: "local:rep-acct" });
+    const repB = await sock("RepNew", { account: "local:rep-acct" });
+    const repLeave = await tryUntil("LeaveObs sees RepOld reason=replaced", () => obs.since(kObs4).find((m) => m.type === "leave" && m.id === "RepOld"), { ms: 2000, step: 20 });
+    repA.close(); repB.close(); obs.close();
+
+    const phrasesOk = LEAVE_REASONS.length === 4 && leavePhrase("left") === "left" && leavePhrase("timed-out") === "timed out"
+      && leavePhrase("replaced") === "reconnected elsewhere" && leavePhrase("kicked") === "was removed" && leavePhrase(undefined) === "left";
+    ok(leftAck1?.world === "glade" && leftAck2?.world === null && byeLeave?.reason === "left" && byeLeaveCount === 1
+      && dropLeave?.reason === "timed-out" && byeRestored && dropRestored
+      && kickLeave?.reason === "kicked" && repLeave?.reason === "replaced" && phrasesOk,
+      "L1 #58 leave wire reasons (left/timed-out/replaced/kicked), idempotent leave ack, and identical goodbye-vs-crash cleanup",
+      { leftAck1, leftAck2, byeLeave, byeLeaveCount, dropLeave, byeRestored, dropRestored, kickLeave, repLeave, phrasesOk });
   }
 
   for (const s of [ann, spk, near, far, inA, inB, out, spec, singer, crowd]) s.close(); }
