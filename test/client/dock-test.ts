@@ -92,7 +92,7 @@ const PUZZLE = "puzzle-piece";
 
 // the built-in frames the rail lists (main.js makes these before initDock)
 for (const id of ["chat", "world", "actions", "debug"]) makeFrame(id, { title: id });
-let editOn = false, editGate = false, editFired = 0;
+let editOn = false, editGate = false, editFired = 0, buildRights = false;
 
 console.log("DOCK — initDock");
 initDock([
@@ -101,7 +101,8 @@ initDock([
   { id: "nofrx", label: "👥" },        // synthetic: a declared entry with NO frame and NO pin
   { id: "actions", label: "👋" },
   { id: "debug", label: "🐞" },
-  { id: "edit", label: "🔧", icon: "wrench", last: true, action: () => { editFired++; editOn = !editOn; }, active: () => editOn, gate: () => editGate },
+  { id: "edit", label: "🔧", icon: "wrench", last: true, action: () => { editFired++; editOn = !editOn; }, active: () => editOn, gate: () => editGate,
+    pinGate: () => buildRights },   // as client/main.js: alive on a desktop (gate), pinned by build rights (pinGate, #161)
 ]);
 await tick();   // initPanels' dynamic imports land and repaint
 // DEFAULT_LAYOUT opens chat and the action bar (world starts closed; windows.js); every rail assertion below starts from CLOSED
@@ -364,12 +365,12 @@ check("the wrench has a row while gated open", !!row("edit"));
   // row (buildPanels) — a captured element goes stale across exactly the emits driven here.
   const pinNow = () => sub().querySelector(`.mpin[data-pin="edit"]`) as HTMLButtonElement | null;
 
-  editGate = true; bus.emit("your-rights");            // settle: granted, remembered
+  buildRights = true; bus.emit("your-rights");            // settle: granted, remembered
   if (isPinned()) { pinNow()!.click(); }               // start from UNPINNED, whatever the default was
   check("...starting unpinned", !isPinned(), JSON.stringify(savedPins()));
 
-  editGate = false; bus.emit("your-rights");           // REVOKE
-  editGate = true; bus.emit("your-rights");            // THE GRANT
+  buildRights = false; bus.emit("your-rights");           // REVOKE
+  buildRights = true; bus.emit("your-rights");            // THE GRANT
   check("a rights grant auto-pins the wrench", isPinned(), JSON.stringify(savedPins()));
 
   // a FIRST grant with nothing saved (pins hydrate from DEFAULT_PINS, which has 'edit') is bound below, in DOCK BOOT
@@ -377,11 +378,11 @@ check("the wrench has a row while gated open", !!row("edit"));
   // R asked for BOTH verbs: "gray out AND UNPIN ... and it activates and pins
   // automatically when you do get it". Shipping only the pin left a demoted
   // user with a dead wrench welded to a GLOBAL pin list. (round 5)
-  editGate = false; bus.emit("your-rights");
+  buildRights = false; bus.emit("your-rights");
   check("...and losing the rights unpins it again", !isPinned(), JSON.stringify(savedPins()));
 
   // the override: re-grant, unpin by hand, repaint at the SAME level
-  editGate = true; bus.emit("your-rights");
+  buildRights = true; bus.emit("your-rights");
   pinNow()!.click();
   check("...and a manual unpin actually unpins it", !isPinned(), JSON.stringify(savedPins()));
   bus.emit("your-rights");
