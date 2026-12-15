@@ -15,7 +15,7 @@ import { worldPose } from "../shared/protocol/simlayer.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 
 const ZONE_DEBOUNCE_MS = 250;
-const PRIVACY_LOST_GRACE_MS = 1000;
+export const PRIVACY_LOST_GRACE_MS = 1000;
 const MAX_AUDIENCE_MEMORY = 2048;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;

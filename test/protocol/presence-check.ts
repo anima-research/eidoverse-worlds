@@ -29,7 +29,7 @@ import { makeReplica } from "../../shared/protocol/replica.js";
 import { readLog } from "../../shared/protocol/fold.js";
 import { auditScripts } from "../../shared/protocol/scriptaudit.js";
 import { runScript } from "../../shared/protocol/sandbox.js";
-import { SpeechGate } from "../../server/speech-gate.ts";
+import { SpeechGate, PRIVACY_LOST_GRACE_MS } from "../../server/speech-gate.ts";
 import { openLive } from "../../server/livehost.ts";
 import { request as authRequest } from "../../shared/protocol/authority.js";
 import { WorldAgent } from "../../mcpl/agent.ts";
@@ -562,8 +562,9 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
 
   // CAP3 (MUST #1): narrow -> undo -> 14 decoys (control: held by prevGeos) AND 16 decoys (overflow: floodUntil fails closed)
   // Tested for BOTH room variant and world-radius variant! Decoys are pipelined via Promise.all so the entire burst lands
-  // well inside the 1000 ms hold (previously 17 serial polling req()s could outrun 1000 ms on a busy runner), and if a host
-  // stall still pushes a burst past 850 ms we retry cleanly once so a timing stall is never confused with a privacy leak.
+  // well inside PRIVACY_LOST_GRACE_MS (previously 17 serial polling req()s could outrun 1000 ms on a busy runner). Since t0
+  // starts before delete and ends after the say reply, server elapsed <= client elapsed: any leak < PRIVACY_LOST_GRACE_MS
+  // is a real leak and fails immediately; only a leak >= PRIVACY_LOST_GRACE_MS retries once cleanly.
   const decoyBurst = (prefix, from, to) => Promise.all(
     Array.from({ length: to - from + 1 }, (_, i) => {
       const fi = from + i;
@@ -586,7 +587,7 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     cap3RoomMs = Math.round(performance.now() - t0);
     await pause("confirm CAP3 room 14 control & 17 overflow both held at 15 m", 120);
     cap3RoomLeaked = outQ.since(koCap14).some((m) => m.type === "log" && (m.entries ?? []).some((e) => new RegExp(`cap3-(14-control|17-overflow)-${attempt}$`).test(e.body?.text ?? "")));
-    if (!cap3RoomLeaked || cap3RoomMs < 850) break;
+    if (!cap3RoomLeaked || cap3RoomMs < PRIVACY_LOST_GRACE_MS) break;
   }
   let cap3WorldLeaked = false, cap3WorldMs = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -600,7 +601,7 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     cap3WorldMs = Math.round(performance.now() - t0);
     await pause("confirm CAP3 world-radius overflow fails closed at 15 m", 120);
     cap3WorldLeaked = outQ.since(koCapW).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === `cap3-world-overflow-${attempt}`));
-    if (!cap3WorldLeaked || cap3WorldMs < 850) break;
+    if (!cap3WorldLeaked || cap3WorldMs < PRIVACY_LOST_GRACE_MS) break;
   }
   await out.req("delete", { id: farVolId });
 
