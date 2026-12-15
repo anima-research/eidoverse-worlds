@@ -13,10 +13,11 @@ import { helloOf } from "../../shared/protocol/hello.js";
 
 const BOT = process.env.VOICEBOT ?? "services/voicebot/index.ts";   // another build, for a red-first control
 const W = mkdtempSync(join(tmpdir(), "ew-voicebot-"));
-foundWorlds(W, ["commons"]);
+// #67: spectators in proximity worlds need readChat (owner/moderator) to hear live speech
+foundWorlds(W, ["commons"], "voice");
 const voices = join(W, "voices.json"); writeFileSync(voices, JSON.stringify({ nobody: "REPLACE-me" }));
 const srv = await startServer(
-  { ...process.env, ...scratchState(), WORLDS_DIR: W, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" },
+  { ...process.env, ...scratchState(), WORLDS_DIR: W, JOIN_TOKEN: "", TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" },
   W, { from: 9740, probe: "/worlds", ms: 15_000, cwd: ROOT },
 );
 const PORT = srv.port;

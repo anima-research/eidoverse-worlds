@@ -886,7 +886,7 @@ async function onSnapshot(msg) {
     return;
   }
   net.myRights = msg.yourRights ?? { role: 'builder', gen: true };
-  if (msg.world && msg.world !== lastPrivateWorld) { lastPrivateZone = null; lastPrivateWorld = null; }
+  if (msg.world && msg.world !== lastNoticedWorld) { lastNoticedZone = null; lastNoticedWorld = null; }
   net.speechState = null;
   if (msg.avatars) { net.avatars = msg.avatars; bus.emit('avatars', msg.avatars); }
   bus.emit('your-rights', net.myRights);
