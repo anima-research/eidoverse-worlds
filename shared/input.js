@@ -59,19 +59,53 @@ export function createPadInput() {
   };
 }
 
-/** Combine keyboard, touch and pad into one unit-clamped movement vector.
- *  Pass a scratch `out` on the frame loop to avoid per-frame allocations; omit for a fresh object. */
-export function movement(keys, touch, pad, out = {}) {
-  const held = (...codes) => codes.some(code => keys.has(code));
-  let moveX = Number(held('KeyD', 'ArrowRight')) - Number(held('KeyA', 'ArrowLeft'));
-  let moveZ = Number(held('KeyS', 'ArrowDown')) - Number(held('KeyW', 'ArrowUp'));
-  if (touch.moveX || touch.moveZ) { moveX = touch.moveX; moveZ = touch.moveZ; }
-  if (moving(pad)) { moveX = pad.moveX; moveZ = pad.moveZ; }
-  const length = Math.max(1, Math.hypot(moveX, moveZ));
-  out.moveX = moveX / length;
-  out.moveZ = moveZ / length;
-  out.jump = keys.has('Space') || pad.jump;
-  out.run = held('ShiftLeft', 'ShiftRight') || pad.run;
-  out.creep = held('AltLeft', 'AltRight');
+/** Keyboard bindings, one table (Godot's InputMap, Unity's action map). Actions read by name; only this file
+ *  and client/lib/player/input.js know key codes. The photo camera's actions are their own map, as a Unity
+ *  action map would be: its keys differ from the walk's (E/Q, left Shift, left Alt). */
+export const KEY_BINDS = {
+  left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
+  forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'],
+  jump: ['Space'], run: ['ShiftLeft', 'ShiftRight'], creep: ['AltLeft', 'AltRight'],
+  rise: ['Space'], dive: ['KeyC', 'ControlLeft', 'ControlRight'],
+  leave: ['KeyX'],
+  rehearseDown: ['KeyX'], rehearseRecover: ['KeyR'],
+  camUp: ['KeyE'], camDown: ['KeyQ'], camFast: ['ShiftLeft'], camFine: ['AltLeft'],
+  zoomIn: ['BracketLeft'], zoomOut: ['BracketRight'],
+};
+const STICK = new Set(['left', 'right', 'forward', 'back']);
+const BUTTONS = Object.keys(KEY_BINDS).filter(k => !STICK.has(k));
+const NO_TOUCH = { moveX: 0, moveZ: 0, rise: false, dive: false };
+const NO_XR = { active: false, fwd: 0, strafe: 0, jump: false };
+
+/**
+ * One action state from every source: keyboard key set, touch stick and buttons, standard pad, XR sticks.
+ *  moveX/moveZ  the walk vector, length at most 1 (Godot Input.get_vector; Unity's DigitalNormalized 2D composite)
+ *  axisX/axisZ  the same stick per axis, not normalized together (Godot Input.get_axis; Unity's Digital composite):
+ *               helm, seat, flight and the photo camera, where W+D is full throttle AND full steer
+ *  buttons      booleans, held state (edges are the caller's, see neutralLatch / createPadInput)
+ * A pad or XR stick past MOVE_MIN overrides keys; a touch stick that is off centre does too.
+ * Pass a scratch `out` on the frame loop to avoid per-frame allocations; every field is overwritten.
+ */
+export function actions(keys, touch = NO_TOUCH, pad = empty(), xr = NO_XR, out = {}) {
+  const held = (action) => KEY_BINDS[action].some(code => keys.has(code));
+  let x = Number(held('right')) - Number(held('left'));
+  let z = Number(held('back')) - Number(held('forward'));
+  if (touch.moveX || touch.moveZ) { x = touch.moveX; z = touch.moveZ; }
+  if (moving(pad)) { x = pad.moveX; z = pad.moveZ; }
+  const xrOn = !!xr?.active;
+  if (xrOn && (Math.abs(xr.strafe) > MOVE_MIN || Math.abs(xr.fwd) > MOVE_MIN)) { x = xr.strafe; z = -xr.fwd; }
+  out.axisX = Math.max(-1, Math.min(1, x));
+  out.axisZ = Math.max(-1, Math.min(1, z));
+  const length = Math.max(1, Math.hypot(x, z));
+  out.moveX = x / length;
+  out.moveZ = z / length;
+  out.lookX = pad.lookX; out.lookY = pad.lookY;
+  for (const b of BUTTONS) out[b] = held(b);
+  const up = !!touch.rise || !!pad.jump || (xrOn && !!xr.jump);
+  out.jump ||= up;
+  out.rise ||= up;
+  out.dive ||= !!touch.dive;
+  out.run ||= !!pad.run;
+  out.leave ||= !!pad.cancel;
   return out;
 }

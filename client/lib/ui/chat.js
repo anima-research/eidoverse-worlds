@@ -832,7 +832,7 @@ function initChatGear() {
   document.addEventListener('pointerdown', (e) => {
     if (!pop.hidden && !pop.contains(e.target) && !gearAnchor?.contains(e.target)) closePop();
   }, true);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden && gearAnchor) { e.preventDefault(); closePop(); } });   // on document: before the window's cancel fallback
   applyChatPrefs();
 }
 

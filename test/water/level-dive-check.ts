@@ -31,7 +31,7 @@ const C = "(await import('/lib/player/controller.js'))";
 const js = (body: string) => evalJson(`(async () => { ${body} })()`);
 const y = () => js(`return +${C}.myState.pos.y.toFixed(2);`);
 const diving = () => js(`return ${C}.isLevelDiving();`);
-const key = (op: "add" | "delete", k: string) => js(`${C}.keys.${op}(${JSON.stringify(k)}); return true;`);
+const key = (op: "add" | "delete", k: string) => js(`(await import('/lib/player/input.js')).keys.${op}(${JSON.stringify(k)}); return true;`);
 const put = (yy: number) => js(`${C}.myState.pos.set(0, ${yy}, 30); return true;`);
 let gpuNote = "";   // gpu-noise.ts: on the last line, the only one a passing suite shows in the gate log
 try {

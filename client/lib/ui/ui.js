@@ -388,10 +388,10 @@ export function openOverlay(node) { node.classList.add('open'); }
 export function closeOverlay(node) { node.classList.remove('open'); }
 export const isOverlayOpen = () => document.querySelector('.scrim.open') !== null;
 
-addEventListener('keydown', (e) => {
+document.addEventListener('keydown', (e) => {   // on document: before the window's cancel fallback (controller.js)
   if (e.key !== 'Escape') return;
   const open = document.querySelector('.scrim.open');
-  if (open && open.id !== 'door') closeOverlay(open);
+  if (open && open.id !== 'door') { e.preventDefault(); closeOverlay(open); }
 });
 for (const s of [el.door, el.help]) {
   s.addEventListener('click', (e) => { if (e.target === s && s.id !== 'door') closeOverlay(s); });

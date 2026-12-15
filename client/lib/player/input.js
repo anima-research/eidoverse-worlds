@@ -1,10 +1,13 @@
 // Browser lifetime/focus boundary shared by keyboard, touch, and gamepad.
 import { bus } from '../base.js';
 import { isOverlayOpen } from '../ui/ui.js';
-import { createPadInput, movement } from '../../../shared/input.js';
+import { createPadInput, actions } from '../../../shared/input.js';
 
+/** Held key codes. Only this module and shared/input.js read it: everyone else reads readActions() (test/shared/input-test.ts guards it). */
 export const keys = new Set();
-export const touchState = { moveX: 0, moveZ: 0, lookId: null, lastX: 0, lastY: 0 };
+export const touchState = { moveX: 0, moveZ: 0, rise: false, dive: false, lookId: null, lastX: 0, lastY: 0 };
+/** The headset's locomotion, written by xr.js each XR frame: left stick (fwd/strafe), right A (jump), head pitch. */
+export const xrIntent = { fwd: 0, strafe: 0, jump: false, active: false, pitchDown: 0 };
 export let activeInput = 'keyboard';
 const padInput = createPadInput();
 let available = () => true;
@@ -19,15 +22,20 @@ export function noteInput(kind) {
   bus.emit('input-device', kind);
 }
 let dirty = false;
-const held = () => keys.size || touchState.moveX || touchState.moveZ || touchState.lookId !== null;
+const held = () => keys.size || touchState.moveX || touchState.moveZ || touchState.rise || touchState.dive || touchState.lookId !== null;
 export function clearInput() {
   if (!dirty && !held()) return;
   dirty = false;
   keys.clear();
-  touchState.moveX = touchState.moveZ = 0; touchState.lookId = null;
+  touchState.moveX = touchState.moveZ = 0; touchState.rise = touchState.dive = false; touchState.lookId = null;
   padInput.clear(); pad = padInput.sample([]);
   bus.emit('input-clear');
 }
+addEventListener('keydown', (e) => {
+  if (inputBlocked() || e.key === 'Enter') return;   // Enter opens chat (controller.js), it is never held
+  if (!(e.ctrlKey || e.metaKey) || e.code === 'ControlLeft' || e.code === 'ControlRight') keys.add(e.code);   // a Ctrl/Cmd chord is the browser's
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', clearInput);
 addEventListener('pagehide', clearInput);
 addEventListener('gamepaddisconnected', () => { clearInput(); noteInput('keyboard'); });
@@ -49,8 +57,8 @@ export function pollInput() {
   else if (pad.edges.use) bus.emit('input-action', 'use');
   return pad;
 }
-/** Pass a scratch object on the frame loop (see shared/input.js movement()); omit for a fresh object. */
-export function movementInput(out) { return movement(keys, touchState, pad, out); }
+/** The action state for this frame (shared/input.js actions()). Pass a scratch object on the frame loop; omit for a fresh object. */
+export function readActions(out) { return actions(keys, touchState, pad, xrIntent, out); }
 export function requestAction(action) {
   if (!inputBlocked()) bus.emit('input-action', action);
 }

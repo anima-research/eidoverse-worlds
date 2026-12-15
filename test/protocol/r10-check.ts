@@ -14,7 +14,7 @@
 //   F   the authority's consequences are follow-ups (scars M3): resettle is the system's act; a delete's set-down passes no lock
 //   U   vacated: sent when a socket goes or is switched off (holes L6); the browser and agent stand at its `at` (claims O1);
 //       a follow-up on the seat isn't an edit of the seat's own motion (claims O3)
-//   E   the stand tile pressed and held escapes a script seat, as X held does (claims R6)
+//   E   the stand tile pressed and held escapes a script seat, as held leave (X, B / ○) does (claims R6)
 //   L   lows: undo drops references to things gone since (holes L1); a prototype key isn't a body verb (holes L2)
 //   X   the spec says it (holes M4 / scars M1, M2, M5; claims R1–R7)
 // @ts-nocheck
@@ -43,7 +43,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["lastSetterOf: a restore doesn't step over its delete", "shared/protocol/authority/rights.js", "if (restored) { restored = false; continue; } }", "}", ["H2"]],
   ["creatorAt: a restore doesn't step over its delete", "shared/protocol/scriptaudit.js", "\n  for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu = cascadeOf(e);", "\n  for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu0 = cascadeOf(e), fu = { has: (k) => fu0.has(k) && ops[k].op !== \"delete\" };", ["H2"]],
   ["sponsorAt: a restore doesn't step over its delete", "shared/protocol/scriptaudit.js", "scan: for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu = cascadeOf(e);", "scan: for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu0 = cascadeOf(e), fu = { has: (k) => fu0.has(k) && ops[k].op !== \"delete\" };", ["H2"]],
-  ["the stand tile held does nothing", "client/lib/player/localbody.js", "if ((keys.has('KeyX') || escapeTile) && !mayLeave(body, 'menu'))", "if (keys.has('KeyX') && !mayLeave(body, 'menu'))", ["E1"]],
+  ["the stand tile held does nothing", "client/lib/player/localbody.js", "if ((act.leave || escapeTile) && !mayLeave(body, 'menu'))", "if (act.leave && !mayLeave(body, 'menu'))", ["E1"]],
   ["creatorOf merges a new life", "shared/protocol/authority/rights.js", "if (o.op === \"set\" && o.comp === comp) restored = false;", "", ["H3"]],
   ["the second stand-in is minted-shaped", "shared/protocol/scriptaudit.js", "export const ARRIVAL_STAND_IN_2 = \"zq-stand-in\";", "export const ARRIVAL_STAND_IN_2 = \"u-\" + \"b\".repeat(20);", ["A1", "A2"]],
   ["an arrival mismatch is a forgery", "shared/protocol/scriptaudit.js", ": {}) }); return; }", ": {}) }); }", ["A3"]],
@@ -294,7 +294,7 @@ const cases: Case[] = [
   { id: "E1", what: "(claims R6) the stand tile pressed and held escapes a script seat, as X held does (touch and phone parity): the tile says so on pointer down and up, and the per-frame escape reads it", run() {
       const lb = readText("client/lib/player/localbody.js"), eb = readText("client/lib/ui/actionbar.js");
       return { emits: /k === 'stand'\) \{ b\.onpointerdown = \(\) => bus\.emit\('escape-hold', true\); b\.onpointerup = b\.onpointerleave = b\.onpointercancel = \(\) => bus\.emit\('escape-hold', false\)/.test(eb),
-        hears: /bus\.on\('escape-hold', \(on\) => \{ escapeTile = !!on; \}\)/.test(lb), reads: /\(keys\.has\('KeyX'\) \|\| escapeTile\) && !mayLeave\(body, 'menu'\)/.test(lb), hold: SK.ESCAPE_HOLD_S }; },
+        hears: /bus\.on\('escape-hold', \(on\) => \{ escapeTile = !!on; \}\)/.test(lb), reads: /\(act\.leave \|\| escapeTile\) && !mayLeave\(body, 'menu'\)/.test(lb), hold: SK.ESCAPE_HOLD_S }; },
     good: (o) => o.emits && o.hears && o.reads && o.hold === 1.5 },
   // ---------------- L: lows ----------------
   { id: "L1", what: "(holes L1, p5) olive deletes x, then y (both in the lever's reset), then undoes the first: x is back in the reset, y's reference stays cleared (said), not the whole undo refused", run(s) {

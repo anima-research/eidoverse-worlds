@@ -594,7 +594,7 @@ bus.on('key', (e) => {
     if (e.repeat) return;
     if (dragging?.armed && cancelDrag()) { e.preventDefault(); return; }
     if (escapeHook()) { e.preventDefault(); return; }
-    if (e.menuClosed) return;
+    if (e.defaultPrevented) return;   // a menu or pop closed on this press (it declines default on document)
     if (structureTool()) setStructureTool(null);
     else if (cancelSocketArm()) { }
     else if (ghost || holdPending()) cancelGhost();

@@ -16,10 +16,8 @@ import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion_clip.js';
 import { bodyModeOf } from '../../../shared/bodymode.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/watervolumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
-import { keys, touchState, inputBlocked, movementInput, pollInput, noteInput, requestAction } from './input.js';
+import { touchState, xrIntent, inputBlocked, readActions, pollInput, noteInput, requestAction } from './input.js';
 import { moving as isMoving } from '../../../shared/input.js';
-import { escapeDismisses } from '../ui/windows.js';
-export { keys } from './input.js';
 import { register as registerAction } from '../ui/actions.js';
 import {
   resolveFirstPersonAnchor, FP_FORWARD, FP_EYE_LIFT, FP_GAZE_AHEAD, FP_GAZE_DROP,
@@ -188,7 +186,6 @@ export const myState = {
   floor: undefined,
 };
 
-export const xrIntent = { fwd: 0, strafe: 0, yawDelta: 0, jump: false, active: false, pitchDown: 0 };
 let xrPresenting = () => false;
 export function setXrProbe(fn) { xrPresenting = fn; }
 let posture = null;
@@ -234,29 +231,20 @@ export const mouse = new THREE.Vector2();
 export let firstPerson = false;
 export let photoMode = false;
 
-const MOVE_KEYS = {
-  fwd: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'],
-  left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-};
-const held = (list) => list.some((k) => keys.has(k));
-
 let pointerClaimed = () => false;
 export function setPointerClaim(fn) { pointerClaimed = fn; }
-
-// Capture-phase mark so Escape closers that don't preventDefault still suppress standing-state dismiss and cancel.
-addEventListener('keydown', (e) => { if (e.code === 'Escape' && escapeDismisses()) e.menuClosed = true; }, true);
 
 addEventListener('keydown', (e) => {
   if (inputBlocked()) return;
   noteInput('keyboard');
   if (e.key === 'Enter') { chat.open(); e.preventDefault(); return; }
   if (e.code === 'Space') e.preventDefault();      // space scrolls the page otherwise
-  if (!(e.ctrlKey || e.metaKey) || e.code === 'ControlLeft' || e.code === 'ControlRight') keys.add(e.code);   // keys: toolKeys
-  bus.emit('key', e);
-  if (e.code === 'Escape' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey   // keys: none — bare Escape; build's chain consumed its presses above
-      && !e.defaultPrevented && !e.menuClosed) requestAction('cancel');
+  bus.emit('key', e);   // keys: toolKeys
+  // Escape is cancel only if nobody consumed it: a pop/menu/overlay closer declines default on document (before this
+  // window listener), build's chain on the 'key' emit just above (Godot's _unhandled_input; Unity's used events).
+  if (e.code === 'Escape' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey   // keys: none — bare Escape
+      && !e.defaultPrevented) requestAction('cancel');
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
 bus.on('input-clear', () => { dragging = false; });
 addEventListener('blur', () => { dragging = false; });
 let padHintShown = false;
@@ -459,17 +447,15 @@ export function enableTouch() {
   canvas.addEventListener('pointercancel', lookEnd);
 
   const btns = document.getElementById('touchbtns');
-  for (const [label, code] of [['⤒', 'Space'], ['⤓', 'KeyC']]) {
+  for (const [label, action] of [['⤒', 'rise'], ['⤓', 'dive']]) {   // ⤒ is jump and rise, as Space is
     const b = document.createElement('button');
     b.className = 'panel';
     b.textContent = label;
     b.addEventListener('pointerdown', e => {
       if (inputBlocked()) return;
-      noteInput('touch'); b.setPointerCapture(e.pointerId); keys.add(code);
+      noteInput('touch'); b.setPointerCapture(e.pointerId); touchState[action] = true;
     });
-    b.addEventListener('pointercancel', () => keys.delete(code));
-    b.addEventListener('lostpointercapture', () => keys.delete(code));
-    b.addEventListener('pointerup', () => keys.delete(code));
+    for (const end of ['pointercancel', 'lostpointercapture', 'pointerup']) b.addEventListener(end, () => { touchState[action] = false; });
     btns.appendChild(b);
   }
 }
@@ -491,17 +477,16 @@ export function constrainMovement(pos) {
 }
 let levelDiving = false;
 const levelHere = () => { const wl = flight ? null : waterLevel(); return wl == null ? null : levelAt(myState.pos, wl); };
-const levelDiveKeys = () => keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
 let swimHinted = false;
 const swimHint = () => { if (swimHinted) return; swimHinted = true; flashHint('swimming — WASD where you look (look down to dive), Space rise, C / Ctrl sink, Shift faster', 6000); };
 const headingDown = (fwd) => fwd * Math.sin(xrIntent.active ? xrIntent.pitchDown : camPitch - .32) > .3;
-function levelDiveWater(me, fwd) {
+function levelDiveWater(me, fwd, act) {
   const wl = levelHere();
   const w = wl == null ? null : waterAt(myState.pos.x, myState.pos.z);
   if (!w) { levelDiving = false; return null; }
   const stature = deskEyeY(me?.userScale) / deskEyeY(1);
   if (!levelDiving) {
-    const wantDive = levelDiveKeys() || headingDown(fwd);
+    const wantDive = act.dive || headingDown(fwd);
     if (!wantDive || !(w.depth > MOVER.swim.deep * floatDepth(MOVER.body.height * stature))) return null;
     const top = wl + surfaceOffset(w, myState.pos.x, myState.pos.z, waveTime());
     if (!(myState.pos.y < top - 0.5 * floatDepth(MOVER.body.height * stature))) return null;
@@ -511,14 +496,14 @@ function levelDiveWater(me, fwd) {
     speed: MOVER.swim.speed * MOVER.swim.dive * (me?.userScale ?? 1) };
 }
 export const isLevelDiving = () => levelDiving;
-function updateSwimming(dt, me, fwd, strafe) {
+function updateSwimming(dt, me, fwd, strafe, act) {
   _swimProbe.copy(myState.pos); _swimProbe.y += .7;
-  const water = volumeAt(_swimProbe) ?? levelDiveWater(me, fwd);
+  const water = volumeAt(_swimProbe) ?? levelDiveWater(me, fwd, act);
   if (!water || myState.seat) { swimVelocity=[0,0,0];levelDiving=false;return false; }
   _swimProbe.copy(myState.pos);
   const floor = resolveColliders(_swimProbe,heightAt);
   const xr=xrIntent.active;
-  const rise=keys.has('Space')||(xr&&xrIntent.jump), dive=keys.has('KeyC')||keys.has('ControlLeft')||keys.has('ControlRight');
+  const rise=act.rise, dive=act.dive;
   const stature=deskEyeY(me?.userScale)/deskEyeY(1);
   if(floor >= waveHeight(water,myState.pos.x,myState.pos.z,waterTime())-floatDepth(MOVER.body.height*stature) && !rise) { levelDiving=false; return false; }
   if(flight){flight=null;releaseWings();}
@@ -528,7 +513,7 @@ function updateSwimming(dt, me, fwd, strafe) {
   _dir.set(strafe,0,-fwd).applyAxisAngle(UP,camYaw);
   _dir.y = Number(rise)-Number(dive)-fwd*Math.sin(xr?xrIntent.pitchDown:camPitch-.32);
   const lookDive=!rise&&headingDown(fwd);
-  const input={direction:_dir.toArray(),rise,dive:dive||lookDive,fast:keys.has('ShiftLeft')||keys.has('ShiftRight'),stature,factor:speedAt(myState.pos,'swim')};
+  const input={direction:_dir.toArray(),rise,dive:dive||lookDive,fast:act.run,stature,factor:speedAt(myState.pos,'swim')};
   let mode='swim';const steps=Math.max(1,Math.ceil(dt/(1/60)));
   for(let i=0;i<steps;i++){
     _swimOld.copy(myState.pos);
@@ -563,12 +548,8 @@ export function updateMe(dt, me) {
   if (!me) return;
   if (photoMode) { updatePhotoCamera(dt); bumpTick(null, dt); return; }
 
-  const input = movementInput(_moveScratch);
-  if (xrIntent.active) {
-    input.moveX = xrIntent.strafe; input.moveZ = -xrIntent.fwd;
-    if (xrIntent.yawDelta) { camYaw += xrIntent.yawDelta; xrIntent.yawDelta = 0; }
-  }
-  let fwd = -input.moveZ, strafe = input.moveX;
+  const act = readActions(_moveScratch);
+  let fwd = -act.moveZ, strafe = act.moveX;
 
   // a NaN in the accumulators (a VR stick axis on wake) would black out the view for the session: nothing below clears it
   if (!Number.isFinite(myState.speed)) myState.speed = 0;
@@ -601,12 +582,12 @@ export function updateMe(dt, me) {
   if (isFreeCam()) {
     if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08) {
       camera.matrixWorld.extractBasis(_panR, _panU, _flyF);
-      const sp = Math.max(camDist, 3) * 1.1 * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3 : 1) * dt;
+      const sp = Math.max(camDist, 3) * 1.1 * (act.run ? 3 : 1) * dt;
       freeCam.focus.addScaledVector(_flyF, -fwd * sp).addScaledVector(_panR, strafe * sp);
     }
     fwd = 0; strafe = 0;
   }
-  if (updateSwimming(dt, me, fwd, strafe)) return;
+  if (updateSwimming(dt, me, fwd, strafe, act)) return;
   myState.q = undefined;
   myState.locomotion = undefined;
   me.locomotion = null;
@@ -618,8 +599,8 @@ export function updateMe(dt, me) {
     editPan.multiplyScalar(k); if (editPan.lengthSq() < 1e-4) editPan.set(0, 0, 0);
     if (camDist > PLAY_DIST) camDist = Math.max(PLAY_DIST, PLAY_DIST + (camDist - PLAY_DIST) * k - 0.01);
   }
-  const running = input.run || !!autoWalk?.run;
-  const creeping = input.creep;
+  const running = act.run || !!autoWalk?.run;
+  const creeping = act.creep;
   const mag = Math.min(1, Math.hypot(fwd, strafe));
   const fast = xrIntent.active ? mag > 0.5 : running;
   const full = walkSpeed({ run: fast, creep: creeping, scale: me.userScale });
@@ -664,7 +645,7 @@ export function updateMe(dt, me) {
     }
   }
   if (flight) {
-    const input = pilotInput(keys, flight, dt);
+    const input = pilotInput(act, flight, dt);
     releaseHeightHold();
     flight = flightStep(flightCfg, flight, dt, { groundY: flightGround, input, box: worldBounds() });
     const [fx, fz] = clampToBounds(flight.pos.x, flight.pos.z);
@@ -706,7 +687,7 @@ export function updateMe(dt, me) {
     myState.pos.lerpVectors(mantle.from, mantle.to, e);
     if (k >= 1) { mantle = null; grounded = true; vy = 0; }
   } else {
-    if (grounded && !swimming && (input.jump || (xrIntent.active && xrIntent.jump))) {
+    if (grounded && !swimming && act.jump) {
       posture = null; myState.seat = null;
       const reach = blockedTop !== null ? blockedTop - myState.pos.y : 0;
       if (blockedTop !== null && canMantle(reach, me.userScale)) {
@@ -831,7 +812,7 @@ const photo = {
   pos: new THREE.Vector3(), vel: new THREE.Vector3(),
   yaw: 0, pitch: 0, fov: 55, speed: 6,
 };
-const _f = new THREE.Vector3(), _right = new THREE.Vector3(), _want = new THREE.Vector3();
+const _f = new THREE.Vector3(), _right = new THREE.Vector3(), _want = new THREE.Vector3(), _photoScratch = {};
 export function togglePhotoMode() {
   photoMode = !photoMode;
   if (photoMode) {
@@ -848,7 +829,8 @@ export function togglePhotoMode() {
 }
 function updatePhotoCamera(dt) {
   if (dragging) { }
-  const fine = keys.has('AltLeft');
+  const act = readActions(_photoScratch);
+  const fine = act.camFine;
   const lookTau = fine ? LOOK_TAU_FINE : LOOK_TAU;
   photo.yaw = dampAngle(photo.yaw, camYaw, lookTau, dt);
   photo.pitch = damp(photo.pitch, camPitch, lookTau, dt);
@@ -856,14 +838,10 @@ function updatePhotoCamera(dt) {
     -Math.cos(photo.yaw) * Math.cos(photo.pitch));
   _right.crossVectors(_f, UP).normalize();
 
-  const boost = (keys.has('ShiftLeft') ? 3.5 : 1) * (fine ? FINE_MPS / photo.speed : 1);
-  _want.set(0, 0, 0);
-  if (held(MOVE_KEYS.fwd)) _want.add(_f);
-  if (held(MOVE_KEYS.back)) _want.sub(_f);
-  if (held(MOVE_KEYS.right)) _want.add(_right);
-  if (held(MOVE_KEYS.left)) _want.sub(_right);
-  if (keys.has('KeyE')) _want.y += 1;
-  if (keys.has('KeyQ')) _want.y -= 1;
+  const boost = (act.camFast ? 3.5 : 1) * (fine ? FINE_MPS / photo.speed : 1);
+  // per axis, not the normalized walk vector: W+D+E is the old sum of three unit pushes, normalized below
+  _want.set(0, 0, 0).addScaledVector(_f, -act.axisZ).addScaledVector(_right, act.axisX);
+  _want.y += Number(act.camUp) - Number(act.camDown);
   if (_want.lengthSq() > 1) _want.normalize();
   _want.multiplyScalar(photo.speed * boost);
 
@@ -871,8 +849,8 @@ function updatePhotoCamera(dt) {
   photo.vel.addScaledVector(_want.sub(photo.vel), k);
   photo.pos.addScaledVector(photo.vel, dt);
 
-  if (keys.has('BracketLeft')) photo.fov = Math.max(12, photo.fov - 30 * dt);
-  if (keys.has('BracketRight')) photo.fov = Math.min(95, photo.fov + 30 * dt);
+  if (act.zoomIn) photo.fov = Math.max(12, photo.fov - 30 * dt);
+  if (act.zoomOut) photo.fov = Math.min(95, photo.fov + 30 * dt);
   const fov = damp(camera.fov, photo.fov, FOV_TAU, dt);
   if (Math.abs(fov - camera.fov) > 1e-4) { camera.fov = fov; camera.updateProjectionMatrix(); }
 

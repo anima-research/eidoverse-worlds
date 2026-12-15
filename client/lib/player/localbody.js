@@ -13,13 +13,13 @@ import { THREE } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { mergePose } from '../../../shared/humanoid.js';
 import {
-  myState, updateFollowCamera, setPosture, keys, setOccupyHook, setMountedHook, camYaw, camPitch, setCamYaw, xrIntent,
+  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, camYaw, camPitch, setCamYaw,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, bagOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
 import { outOfMyView } from '../edit/myview.js';
 import { sendAnim } from '../net.js';
-import { movementInput, cancelPrompt } from './input.js';
+import { readActions, cancelPrompt } from './input.js';
 import { moving, neutralLatch } from '../../../shared/input.js';
 import { makeRagdoll } from '../ragdoll/bodysim.js';
 import { jointPositions } from '../ragdoll/ragdoll.js';
@@ -167,8 +167,6 @@ function stepLeaving(dt) {
   }
 }
 
-const MOVE = { fwd: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'] };
-const held = (l) => l.some((k) => keys.has(k));
 const _camUp = new THREE.Vector3(), _camQ = new THREE.Quaternion(), _camO = new THREE.Vector3(), _camD = new THREE.Vector3();
 let lastSeat = null;
 /** /vacate (and /stand up): get off what I occupy, as the get-up key does; a seat that holds me says how to get up anyway. */
@@ -189,10 +187,8 @@ export function updateMountedMe(dt) {
   releaseHeightHold();
   const seatYaw = lastSeat?.yaw ?? myState.yaw;
   const inp = {};
-  if (body.input.move !== 'none') {
-    inp.throttle = Math.max(-1, Math.min(1, (held(MOVE.fwd) ? 1 : 0) - (held(MOVE.back) ? 1 : 0) + (xrIntent.active ? xrIntent.fwd : 0)));
-    inp.steer = Math.max(-1, Math.min(1, (held(MOVE.right) ? 1 : 0) - (held(MOVE.left) ? 1 : 0) + (xrIntent.active ? xrIntent.strafe : 0)));
-  }
+  const act = readActions(_seatMove);
+  if (body.input.move !== 'none') { inp.throttle = -act.axisZ; inp.steer = act.axisX; }
   if (body.input.look !== 'locked') {
     inp.aimYaw = Math.atan2(Math.sin(camYaw + Math.PI - seatYaw), Math.cos(camYaw + Math.PI - seatYaw));
     inp.aimPitch = Math.max(-1.5, Math.min(1.5, -(camPitch - 0.32)));
@@ -221,10 +217,9 @@ export function updateMountedMe(dt) {
     camera.up.copy(_camUp.set(0, 1, 0).applyQuaternion(tilt));
     camera.lookAt(_camO.copy(camera.position).add(_camD.applyQuaternion(tilt)));
   } else camera.up.set(0, 1, 0);
-  const seatInput = movementInput(_seatMove);
-  if (moving(seatInput) && body.input.move === 'none') { if (mayLeave(body, 'move')) { camera.up.set(0, 1, 0); dismountMe('move'); } }
-  else if (seatInput.jump || (xrIntent.active && xrIntent.jump)) { if (mayLeave(body, 'jump')) { camera.up.set(0, 1, 0); dismountMe('jump'); } }
-  if ((keys.has('KeyX') || escapeTile) && !mayLeave(body, 'menu')) { escapeHeld += dt; if (escapeHeld >= ESCAPE_HOLD_S) { camera.up.set(0, 1, 0); dismountMe('escape'); } }
+  if (moving(act) && body.input.move === 'none') { if (mayLeave(body, 'move')) { camera.up.set(0, 1, 0); dismountMe('move'); } }
+  else if (act.jump) { if (mayLeave(body, 'jump')) { camera.up.set(0, 1, 0); dismountMe('jump'); } }
+  if ((act.leave || escapeTile) && !mayLeave(body, 'menu')) { escapeHeld += dt; if (escapeHeld >= ESCAPE_HOLD_S) { camera.up.set(0, 1, 0); dismountMe('escape'); } }
   else escapeHeld = 0;
 }
 
@@ -232,7 +227,7 @@ const getUpLatch = neutralLatch();
 /** Stand a limp body up on fresh movement or jump after a neutral frame. */
 export function updateGetUp() {
   if (!downed) return;
-  const input = movementInput(_getUpMove);
+  const input = readActions(_getUpMove);
   if (getUpLatch.edge(moving(input) || input.jump)) getUp();
 }
 

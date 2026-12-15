@@ -98,7 +98,7 @@ check("ArrowDown at the last option is a no-op", sel.value === "c" && changes ==
 
 console.log("DROPDOWN — closing");
 btn().click();
-window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));   // a real key targets the page, not window
 check("Esc closes the pop", !pop() && btn().getAttribute("aria-expanded") === "false");
 btn().click();
 document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));

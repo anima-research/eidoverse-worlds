@@ -31,14 +31,14 @@ const lamp = new THREE.Group();
 const entities = new Map<string, any>([['lamp', lamp]]);
 const things = new Map<string, any>();
 const avatarMounts = new Map<string, any>();
-let ladder = false, seated = false, seatLeaveBy = 'any';
+let ladder = false, seated = false, seatLeaveBy = 'any', seatMove = 'none';
 const me = {
   root: new THREE.Object3D(), pitch: 0, vrm: { scene: { visible: true } },
   setLimp() {}, setClip() {}, setPose() {}, clearPose() {}, ensureClip() {},
   headWorldPosition: () => null, restBonePositions: () => new Map(),
 };
 
-const REAL = new Set(['edit/selection.js', 'base.js', 'player/input.js', 'player/controller.js', 'player/localbody.js', 'edit/build.js', 'ui/useprompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js']);
+const REAL = new Set(['edit/selection.js', 'base.js', 'player/input.js', 'player/controller.js', 'player/localbody.js', 'edit/build.js', 'ui/useprompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
 const overrides: Record<string, Record<string, unknown>> = {
   'core.js': { THREE, scene, camera, canvas, renderer: null },
   'ui/ui.js': {
@@ -54,7 +54,7 @@ const overrides: Record<string, Record<string, unknown>> = {
     entities, avatarMounts, bags: () => things, bagOf: (id: string) => things.get(id) ?? null,
     comps: new Map(), entityMeta: new Map(), editHolds: new Set(), objectOfId: (id: string) => id,
     mountTransform: (_id: string, out: any) => (seated ? (out.set(0, 0.5, 0), { yaw: 0, pose: 'sit' }) : null),
-    seatSocket: () => ({ host: null, station: { action: 'sit', leaveBy: seatLeaveBy } }),
+    seatSocket: () => ({ host: null, station: { action: 'sit', leaveBy: seatLeaveBy, input: { move: seatMove } } }),
     setBodySeat: (name: string, to: any) => { seatCalls.push([name, to]); if (to) avatarMounts.set(name, to); else avatarMounts.delete(name); },
     socketsOn: () => [], parentIdOf: () => null, socketWorldPos: () => null,
   },
@@ -88,7 +88,7 @@ const overrides: Record<string, Record<string, unknown>> = {
 };
 const wanted = new Map<string, Set<string>>();
 const libKey = (file: string, spec: string) => { const k = path.relative(base, path.resolve(base, path.dirname(file), spec)).split(path.sep).join('/'); return k.startsWith('..') ? null : k; };
-for (const file of ['player/controller.js', 'player/localbody.js', 'edit/build.js', 'edit/multi-move.js', 'ui/useprompt.js', 'player/input.js']) {
+for (const file of ['player/controller.js', 'player/localbody.js', 'edit/build.js', 'edit/multi-move.js', 'ui/useprompt.js', 'player/input.js', 'edit/dropdown.js']) {
   const src = readFileSync(base + file, 'utf8');
   for (const m of src.matchAll(/import\s+(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?\s*from\s*'(\.\.?\/[\w./]+\.js)'/g)) {
     const key = libKey(file, m[4]); if (!key) continue;
@@ -183,10 +183,11 @@ for (const press of [() => { escape(); }, () => bus.emit('input-action', 'cancel
   assert.equal(stands, 1);
 }
 
-// Escape closing a menu/overlay suppresses standing-state dismiss and cancel, but yields to live gestures
+// Escape closing a menu/overlay suppresses standing-state dismiss and cancel, but yields to live gestures. The closer's
+// contract (#481): it declines default on the press it consumes, on document, so the window's fallback sees it.
 const menu = document.createElement('div');
 menu.className = 'dd-pop';
-document.addEventListener('keydown', (k) => { if (k.code === 'Escape') menu.remove(); }, true);
+document.addEventListener('keydown', (k) => { if (k.code === 'Escape' && menu.isConnected) { k.preventDefault(); menu.remove(); } });
 const escapeAtBody = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }));
 for (const [what, open] of [['a dropdown', () => document.body.append(menu)],
                             ['an overlay', () => { menu.className = 'scrim open'; document.body.append(menu); }]] as const) {
@@ -197,6 +198,18 @@ for (const [what, open] of [['a dropdown', () => document.body.append(menu)],
   assert.deepEqual(actions, [], `closing ${what} is not also a cancel`);
   assert.equal(myState.seat, 'bench', `closing ${what} leaves you seated`);
   assert.equal(stands, 0);
+}
+{ // and a real closer keeps that contract: the skinned dropdown's list
+  const { skinSelect } = await import('../../client/lib/edit/dropdown.js');
+  const sel = document.createElement('select'); sel.innerHTML = '<option>a</option><option>b</option>'; document.body.append(sel); skinSelect(sel);
+  actions.length = 0; stands = 0; sitOnABench();
+  (sel.nextElementSibling as HTMLElement).click();
+  assert.ok(document.querySelector('.dd-pop'), 'fixture: the dropdown list is open');
+  (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }));
+  assert.equal(document.querySelector('.dd-pop'), null, 'Escape closes the dropdown list');
+  assert.deepEqual(actions, [], 'and is not also a cancel');
+  assert.equal(myState.seat, 'bench', 'so you stay seated');
+  sel.nextElementSibling?.remove(); sel.remove();
 }
 sitOnABench(); setBuildMode(true, { quiet: true }); select('lamp');
 menu.className = 'dd-pop'; document.body.append(menu);
@@ -290,7 +303,7 @@ assert.equal(input.usePrompt(), 'X / □');
 assert.equal(input.cancelPrompt(), 'B / ○');
 input.keys.add('KeyW'); input.touchState.moveX = 1;
 focused = false; window.dispatchEvent(new Event('blur')); input.pollInput();
-assert.equal(input.movementInput().moveX, 0); assert.equal(input.movementInput().moveZ, 0);
+assert.equal(input.readActions().moveX, 0); assert.equal(input.readActions().moveZ, 0);
 focused = true; input.pollInput(); assert.equal(actions.length, 1);
 pad.buttons[2].pressed = false; input.pollInput();
 overlay = true; pad.buttons[2].pressed = true; input.pollInput();
@@ -299,31 +312,31 @@ pad.buttons[2].pressed = false; input.pollInput();
 
 const editor = document.createElement('div'); editor.contentEditable = 'true'; editor.tabIndex = 0;
 document.body.append(editor); editor.focus();
-pad.axes[0] = 1; input.pollInput(); assert.equal(input.movementInput().moveX, 0);
+pad.axes[0] = 1; input.pollInput(); assert.equal(input.readActions().moveX, 0);
 editor.blur(); pad.axes[0] = 0; input.pollInput();
-pad.axes[0] = 1; input.pollInput(); assert.equal(input.movementInput().moveX, 1);
+pad.axes[0] = 1; input.pollInput(); assert.equal(input.readActions().moveX, 1);
 
 editor.setAttribute('contenteditable', '');
 let clears = 0; bus.on('input-clear', () => { clears++; });
 editor.focus();
 assert.equal(input.typing(), true, 'bare contenteditable is someone typing');
 for (let i = 0; i < 5; i++) input.pollInput();
-assert.equal(input.movementInput().moveX, 0);
+assert.equal(input.readActions().moveX, 0);
 assert.equal(clears, 1, 'a blocked frame clears once, not every frame');
 editor.blur(); editor.remove();
 pad.axes[0] = 0; input.pollInput(); pad.axes[0] = 1; input.pollInput();
-assert.equal(input.movementInput().moveX, 1);
+assert.equal(input.readActions().moveX, 1);
 
 pad.connected = false; window.dispatchEvent(new Event('gamepaddisconnected'));
-input.pollInput(); assert.equal(input.movementInput().moveX, 0);
+input.pollInput(); assert.equal(input.readActions().moveX, 0);
 denied = true; input.keys.add('KeyW'); input.pollInput();
-assert.equal(input.movementInput().moveZ, -1, 'denied API retains keyboard');
+assert.equal(input.readActions().moveZ, -1, 'denied API retains keyboard');
 bus.emit('net', { joined: false }); assert.equal(input.keys.size, 0);
 input.keys.add('KeyW'); input.touchState.moveX = 1;
 document.dispatchEvent(new Event('visibilitychange'));
 assert.equal(input.keys.size, 0); assert.equal(input.touchState.moveX, 0);
 input.keys.add('Space'); window.dispatchEvent(new Event('pagehide'));
-assert.equal(input.movementInput().jump, false);
+assert.equal(input.readActions().jump, false);
 input.setInputAvailable(() => false); input.requestAction('use'); assert.equal(actions.length, 1);
 input.setInputAvailable(() => true); denied = false; pad.connected = true; pad.axes.fill(0); input.pollInput();
 
@@ -388,6 +401,20 @@ avatarMounts.set('me', { to: 'throne' });
 hints.length = 0;
 assert.equal(dismountMe('move'), false);
 assert.match(hints.at(-1) ?? '', /<kbd>X<\/kbd> again \(or hold it\)/, 'keyboard refusal hint names X again or hold');
+
+// #481: the seat reads actions. Held leave (keyboard X, pad B / ○) gets you off a seat that holds you; a seat that steers
+// reads the per-axis stick (W+D is full throttle and full steer, as the held keys were)
+const { ESCAPE_HOLD_S } = await import('../../shared/sockbody.js');
+for (const [what, hold] of [['X', () => input.keys.add('KeyX')], ['B / ○', () => { pad.buttons[1].pressed = true; }]] as const) {
+  neutralPad(); seatCalls.length = 0; avatarMounts.set('me', { to: 'throne' });
+  hold(); input.pollInput();
+  for (let t = 0; t <= ESCAPE_HOLD_S + 0.1 && !seatCalls.length; t += 0.1) { input.pollInput(); updateMountedMe(0.1); }
+  assert.deepEqual(seatCalls.at(-1), ['me', null], `holding ${what} gets you off a seat that lets you go only when the world does`);
+}
+neutralPad(); seatLeaveBy = 'any'; seatMove = 'drive'; avatarMounts.set('me', { to: 'cart' });
+input.keys.add('KeyW'); input.keys.add('KeyD'); updateMountedMe(0.016);
+assert.deepEqual([avatarMounts.get('me')?.in?.throttle, avatarMounts.get('me')?.in?.steer], [1, 1], 'W+D drives a seat that steers at full throttle and full steer');
+neutralPad(); seatMove = 'none'; avatarMounts.delete('me');
 
 console.log('Escape priority, input lifetime, limp/seat thresholds and E arbitration checks passed');
 process.exit(0);

@@ -62,10 +62,12 @@ function initEMenu() {
   bus.on('dock-moved', () => { paintLayoutBar(); if (!m.hidden) { anchorBeside(m); placeSub(); } });
   bus.on('mic:indicator', () => paintEMenu());
 
-  addEventListener('keydown', (e) => {
+  document.addEventListener('keydown', (e) => {   // on document: before the window's cancel fallback (controller.js)
     if (e.key !== 'Escape') return;
     if (!m.hidden) { if (subFor) closeSub(); else toggleEMenu(false); }
     else if (isLayoutMode()) setLayoutMode(false);
+    else return;
+    e.preventDefault();
   });
   addEventListener('pointerdown', (e) => {
     const t = e.target instanceof Element ? e.target : null;

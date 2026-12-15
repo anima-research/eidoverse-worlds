@@ -16,7 +16,7 @@ function ensure() {
   document.body.append(strip, pop);
   addEventListener('resize', place);
   bus.on('dock-moved', place);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && openId) { e.preventDefault(); collapse(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openId) { e.preventDefault(); collapse(); } });   // on document: before the window's cancel fallback
   document.addEventListener('pointerdown', (e) => {
     if (!openId || pop.contains(e.target) || chips.get(openId)?.el.contains(e.target)) return;
     collapse();

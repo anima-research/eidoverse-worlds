@@ -110,7 +110,7 @@ export function contextMenu(x, y, items, pick) {
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.min(x, innerWidth - r.width - 6)}px`;
   m.style.top = `${Math.min(y, innerHeight - r.height - 6)}px`;
-  const off = (e) => { if (e.type === 'keydown' && e.key !== 'Escape') return; if (e.type === 'pointerdown' && m.contains(e.target)) return; closeContextMenu(); };
+  const off = (e) => { if (e.type === 'keydown' && e.key !== 'Escape') return; if (e.type === 'pointerdown' && m.contains(e.target)) return; if (e.type === 'keydown') e.preventDefault(); closeContextMenu(); };
   m._off = off;
   for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, off, true);
   return m;
