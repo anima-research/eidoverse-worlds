@@ -1156,12 +1156,12 @@ export function initEditPanels() {
     if (sceneSelected()) { e.preventDefault(); hierarchyDispatch('duplicate', sceneSelected()); }
   });
   bus.on('key', (e) => {
-    if (!shown || readOnly() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
+    if (!shown || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
     const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();
     const on = state.st.entities[ids[0]]?.disabled === true;
-    for (const id of ids) setEnabled(id, on);
+    for (const id of ids) hierarchyDispatch('enable', { id, on });   // through the dispatch, so its read-only gate covers the key too
   });
   const hf = frames.get('hierarchy');
   if (hf) {
@@ -1203,7 +1203,7 @@ export function initEditPanels() {
 
 export const editPanelsDebug = () => ({
   hierarchy: hierarchyFields().length, hierFields: () => hierarchyFields(), consoleFields: () => consoleFields(), consoleEmpty: () => frames.get('console')?.frame.body.querySelector('.sp-empty')?.textContent ?? null, watch: (id) => watchScript(id), inspector: inspectorFields().length, inspFields: () => inspectorFields(),
-  inspDo: (a, v, o) => inspectorDispatch(a, v, undefined, o), hierDo: (a, v) => hierarchyDispatch(a, v),
+  inspDo: (a, v, o) => inspectorDispatch(a, v, undefined, o), hierDo: (a, v, o) => hierarchyDispatch(a, v, undefined, o),
   build: buildFields().length, buildFields: () => buildFields(), buildVR: buildVRFields().length, buildVRFields: () => buildVRFields(), buildVRDo: (a, v) => buildVRDispatch(a, v), worldSel: worldSel(), selected: sceneSelected(), arming,
   groups: sceneSelected() ? schemaFor(sceneSelected()).groups.map((g) => g.group) : [], behaviors: behaviors.length, rows: visibleRows, selection: selection(),
   watching, consoleLines: watchLog?.lines?.length ?? 0,

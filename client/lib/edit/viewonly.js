@@ -20,12 +20,13 @@ export function setViewing(on) {
 }
 export const toggleViewing = () => setViewing(!isViewing());
 
-/** What a viewer may do in each panel: look, find, filter, fold, copy an id, and hide a thing in their own view. Every
- *  other action writes to the world (or starts a gesture that does), and is refused while viewing. An allow-list, so
- *  an action added later is refused until it is named here. */
+/** What someone without build rights may do in each panel: look, find, filter, fold, copy an id, and the switches that
+ *  are theirs alone (hide a thing in their own view, mute a sound or a video for themselves). Every other action writes
+ *  to the world (or starts a gesture that does), and is refused. An allow-list, so an action added later is refused
+ *  until it is named here. */
 const LOOK = {
   hierarchy: new Set(['sel', 'wsel', 'find', 'filter', 'open', 'step', 'fold:all-open', 'fold:all-shut', 'myhide', 'myshowall']),
-  inspector: new Set(['fold', 'goto', 'ifilter', 'copyid', 'myhide']),
+  inspector: new Set(['fold', 'goto', 'ifilter', 'copyid', 'myhide', 'ed:sound.mute', 'ed:video.mute']),
 };
 const LOOK_PREFIX = { hierarchy: ['hopt:', 'honly:'], inspector: ['selup:'] };
 export function viewAllows(panel, action) {
@@ -47,9 +48,9 @@ export function readOnlyFields(panel, fields) {
       continue;
     }
     if (f.t === 'list') { out.push({ ...f, rows: (f.rows ?? []).map((r) => ({ ...r, actions: (r.actions ?? []).filter((a) => viewAllows(panel, a.k)) })) }); continue; }
-    if (f.t === 'btn') { if (viewAllows(panel, f.k)) out.push(f); continue; }
     if (f.t === 'pop') { if (f.items?.length && f.items.every((it) => viewAllows(panel, it.k))) out.push(f); continue; }
-    if ((f.k === 'filter' && panel === 'hierarchy') || (f.k === 'ifilter' && panel === 'inspector')) { out.push(f); continue; }
+    if (viewAllows(panel, f.k)) { out.push(f); continue; }   // the filter box, Copy id, your own eye and mutes stay live
+    if (f.t === 'btn') continue;
     out.push({ ...f, disabled: true });
   }
   return out;

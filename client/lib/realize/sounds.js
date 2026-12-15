@@ -35,18 +35,16 @@
 //  10. Mute for me (mediaprefs.js): a muted thing's sound is gain 0, never logged.
 import { THREE, camera } from '../core.js';
 import { bus, CONFIG } from '../base.js';
-import { entities, bags, bagOf } from '../world.js';
+import { entities, bags } from '../world.js';
 import { audioContext, existingAudioContext } from '../audio/audioctx.js';
 import { serverNow } from '../serverclock.js';
 import { playWhenAllowed } from '../audio/audiounlock.js';
 import { volumeFor } from '../audio/voiceconsent.js';
-import { registerEditor, registerHandler, commitEdit } from '../edit/inspect.js';
+import { registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
-import { normalizeSound, gainAt, evenGainAt, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_STORE, SOUND_MAX_RADIUS } from '../../../shared/sound.js';
-import { mediaWrite } from '../../../shared/editschema.js';
+import { normalizeSound, gainAt, evenGainAt, SOUND_STORE } from '../../../shared/sound.js';
 import { mediaTier, clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
 import { allowUntrusted, isMineMuted, toggleMineMuted, RIGHTS_WARNING } from '../mediaprefs.js';
-import { escapeHtml as esc } from '../ui/markup.js';
 
 export const VOICES = 32;
 const playing = new Map();
@@ -212,75 +210,6 @@ async function uploadSound(file) {
   if (typeof path !== 'string' || !path.startsWith(SOUND_STORE)) throw new Error(`upload answered with an unexpected path: ${path}`);
   return path;
 }
-
-registerEditor(({ id, obj, bag, commit }) => {
-  if (!obj) return null;
-  const cur = bag?.sound && typeof bag.sound === 'object' ? bag.sound : null;
-  const vol = Number(cur?.volume ?? 0.8), rad = Number(cur?.radius ?? 12);
-  return {
-    html: `<div data-se-root style="display:flex;flex-direction:column;gap:4px;margin:4px 0">
-      <div><b>🔊 sound</b> <span style="color:var(--dim);font-size:11px">${cur ? (cur.playing === false ? 'paused' : 'playing') : 'none'}</span></div>
-      <label style="display:flex;gap:6px;align-items:center">file
-        <input data-se="src" type="text" placeholder="store/audio/… or an https link" value="${esc(cur?.src ?? '')}" style="flex:1;font-size:11px">
-        <input data-se="file" type="file" accept="${SOUND_ACCEPT}" style="display:none">
-        <button data-se="pick" title="upload an MP3, Ogg, WAV, WebM or M4A into the store and use it">upload…</button></label>
-      <label style="display:flex;flex-direction:column;gap:2px" title="${esc(SOUND_DESCRIPTION_HINT)}">description <span style="color:var(--dim);font-size:11px">(what is playing, in words; ≤${SOUND_DESCRIPTION_MAX})</span>
-        <textarea data-se="description" rows="2" style="font-size:11px;font-family:inherit">${esc(cur?.description ?? '')}</textarea></label>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <label style="display:flex;gap:4px;align-items:center">volume <input data-se="volume" type="range" min="0" max="1" step="0.05" value="${vol}"></label>
-        <label style="display:flex;gap:4px;align-items:center">radius <input data-se="radius" type="number" min="1" max="${SOUND_MAX_RADIUS}" step="1" value="${rad}" style="width:4em"> m (silent beyond)</label>
-        <label style="display:flex;gap:4px;align-items:center;cursor:pointer"><input data-se="loop" type="checkbox"${cur?.loop === false ? '' : ' checked'}> loop</label>
-      </div>
-      <div style="display:flex;gap:6px">
-        <button data-se="play">${cur ? 'apply + play' : 'play'}</button>
-        ${cur && cur.playing !== false ? '<button data-se="pause">pause</button>' : ''}
-        ${cur ? '<button data-se="silence" title="delete {id, component: \\"sound\\"}">silence</button>' : ''}
-        <span data-se="msg" style="color:var(--dim);font-size:11px"></span>
-      </div>
-    </div>`,
-    wire(root) {
-      const q = (k) => root.querySelector(`[data-se="${k}"]`);
-      const msg = (t, warn = false) => { const m = q('msg'); if (m) { m.textContent = t; m.style.color = warn ? 'var(--warn, #e8a33d)' : 'var(--dim)'; } };
-      const bagFrom = (playingNow) => {
-        const prev = bagOf(id)?.sound ?? cur;
-        const data = {
-          src: q('src').value.trim(),
-          volume: Number(q('volume').value),
-          radius: Number(q('radius').value),
-          loop: !!q('loop').checked,
-          playing: playingNow,
-          ...(prev?.near !== undefined ? { near: prev.near } : {}),
-          ...(prev?.pitch !== undefined ? { pitch: prev.pitch } : {}),
-          ...(prev?.spatial !== undefined ? { spatial: prev.spatial } : {}),
-        };
-        const said = q('description').value.trim(); if (said) data.description = said;
-        return data;
-      };
-      q('pick')?.addEventListener('click', () => { flashHint(`🔊 ${RIGHTS_WARNING}`, 4000); q('file')?.click(); });
-      q('file')?.addEventListener('change', async (ev) => {
-        const file = ev.target.files?.[0]; if (!file) return;
-        msg(`uploading ${file.name}…`);
-        try { const path = await uploadSound(file); q('src').value = path; msg(`in the store as ${path.split('/').pop()} — now play it`); }
-        catch (err) { msg(`upload failed: ${err.message}`, true); toast(`sound upload failed — ${err.message}`, 'warn', 8000); }
-        ev.target.value = '';
-      });
-      q('play')?.addEventListener('click', (ev) => {
-        const m = mediaWrite('sound', bagFrom(true));
-        if (!m.ok) { msg(m.why, true); return; }
-        commit('sound', m.value);
-        msg(m.notes.length ? m.notes.join(' · ') : 'playing');
-        if (m.notes.length) flashHint(`🔊 ${m.notes[0]}`);
-        ev.target.blur();
-      });
-      q('pause')?.addEventListener('click', (ev) => {
-        const m = mediaWrite('sound', { ...bagFrom(false), ...(bagOf(id)?.sound?.t0 ? { t0: bagOf(id).sound.t0 } : {}) });
-        if (!m.ok) { msg(m.why, true); return; }
-        commit('sound', m.value); msg('paused'); ev.target.blur();
-      });
-      q('silence')?.addEventListener('click', (ev) => { commit('sound', null); msg('silenced'); ev.target.blur(); });
-    },
-  };
-});
 
 function pickFile(accept) {
   return new Promise((resolve) => {

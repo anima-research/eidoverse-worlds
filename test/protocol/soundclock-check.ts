@@ -15,7 +15,7 @@ const SU = suite("soundclock", { cap: Infinity });
 const ok = (id: string, cond: any, what: string, detail?: any) => { if (SU.runs(id)) SU.ok(cond, `${id} ${what}`, detail); };
 plugin({ name: "soundclock-stubs", setup(b) {   // sounds.js loads with its DOM and audio seams faked
   for (const m of ["core", "base", "world"]) stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: path.join(ENGINE, "test/stubs/guard-label-stub.mjs") }));
-  const audioInert = "export const editors=[],registerEditor=f=>editors.push(f),registerHandler=()=>{},commitEdit=()=>({ok:true,errors:[]}),toast=()=>{},flashHint=()=>{},audioContext=()=>{throw new Error('this stub builds no graph');},audioContextState=()=>'none',existingAudioContext=()=>null,playWhenAllowed=()=>{},volumeFor=()=>1,serverNow=()=>0;";
+  const audioInert = "export const registerHandler=()=>{},commitEdit=()=>({ok:true,errors:[]}),toast=()=>{},flashHint=()=>{},audioContext=()=>{throw new Error('this stub builds no graph');},audioContextState=()=>'none',existingAudioContext=()=>null,playWhenAllowed=()=>{},volumeFor=()=>1,serverNow=()=>0;";
   for (const m of ["edit/inspect", "(ui/)?ui", "(audio/)?audioctx", "(audio/)?audiounlock", "(audio/)?voiceconsent"]) stubModule(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), audioInert);
 } });
 const { GlobalRegistrator } = await import("@happy-dom/global-registrator");

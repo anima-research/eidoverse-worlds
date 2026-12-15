@@ -10,7 +10,6 @@ import { serverNow } from '../serverclock.js';
 import { trustedOf } from '../../../shared/drafts.js';
 import { enc } from '../../../shared/protocol/names.js';
 import { THREE } from '../core.js';
-import { renderDOM } from './fieldpanels.js';
 import { inspectSchema, editOps, fieldAt } from '../../../shared/editschema.js';
 import { namedParts } from '../parts.js';
 import { sameRotation } from '../../../shared/euler.js';
@@ -24,7 +23,6 @@ import { isOwner } from '../../../shared/protocol/roles.js';
 const R2D = 180 / Math.PI;
 
 const handlers = new Map();
-const htmlEditors = [];
 let hooks = { casting: null };
 
 export function registerHandler(group, fn) { if (!handlers.has(group)) handlers.set(group, []); handlers.get(group).push(fn); }
@@ -38,7 +36,6 @@ registerHandler('light', (id, _obj, k, value, opts) => {
   if (!opts?.live || (k !== 'intensity' && k !== 'range')) return false; const n = Number(value);
   return Number.isFinite(n) && previewLight(id, { [k]: n });
 });
-export function registerEditor(fn) { htmlEditors.push(fn); }
 const liveExtras = [];
 /** Adds a host's own live view of a thing to the inspector (realize/videos.js: this viewer's playback state). */
 export function registerLive(fn) { liveExtras.push(fn); }
@@ -167,20 +164,3 @@ export function commitMany(id, edits, what) {
   return { ok: !errors.length, errors, ops };
 }
 
-/** Every editor as html+wire for the look-mode scene panel: the registered html editors, then the schema's groups. */
-export function editorsFor(ctx) {
-  const out = [];
-  for (const fn of htmlEditors) { try { const e = fn(ctx); if (e) out.push(e); } catch { } }
-  const schema = schemaFor(ctx.id);
-  schema.groups.filter((g) => !['pos', 'flags', 'comp', 'picture', 'sound'].includes(g.group)).forEach((g, i) => {
-    const host = `data-fe="${i}"`;
-    out.push({
-      html: `<div style="margin:4px 0"><b>${ctx.esc?.(g.label ?? g.group) ?? g.group}</b><div ${host}></div></div>`,
-      wire(root) {
-        const div = root.querySelector(`[${host}]`);
-        if (div) renderDOM(div, g.fields, (k, v, _f, o) => { if (k === 'fold') return; commitEdit(ctx.id, `${g.group}.${k}`, v, o); });
-      },
-    });
-  });
-  return out;
-}

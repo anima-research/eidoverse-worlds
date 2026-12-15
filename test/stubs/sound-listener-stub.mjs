@@ -17,7 +17,6 @@ export const bagOf = () => null;
 export const serverNow = () => 0;
 export const playWhenAllowed = () => {};
 export const volumeFor = () => 1;
-export const registerEditor = () => {};
 export const registerHandler = () => {};
 export const commitEdit = () => ({ ok: true, errors: [] });
 export const toast = () => {};

@@ -182,7 +182,7 @@ initDock([
     action: toggleBuildMode,
     active: () => isBuilding() || isViewing(),
     // without build rights the wrench opens the Hierarchy and the Inspector read-only (edit/viewonly.js, #161)
-    title: () => (isBuilding() ? 'leave builder mode (B)' : isViewing() ? 'close the read-only Hierarchy and Inspector (B)'
+    title: () => (isBuilding() ? 'leave builder mode (B)' : isViewing() && !mayBuildStrict() ? 'close the read-only Hierarchy and Inspector (B)'
       : mayBuildStrict() ? null : 'Open the Hierarchy and the Inspector to see what things are called and what they are made of (B). You can look but not change anything, because building here needs build rights.'),
     gate: () => editSurface(),
     pinGate: () => editSurface() && mayBuildStrict(),   // build rights still pin it to the rail and their loss unpins it, as before

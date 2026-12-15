@@ -2,16 +2,13 @@ import { THREE, renderer } from '../core.js';
 import { ANISO_MAX, textureAnisotropy } from '../render/anisotropy.js';
 import { bus } from '../base.js';
 import { primeFiles } from '../assets.js';
-import { entities, bags, bagOf } from '../world.js';
+import { entities, bags } from '../world.js';
 import { CONFIG } from '../base.js';
-import { registerEditor, registerHandler, commitEdit } from '../edit/inspect.js';
-import { namedParts } from '../parts.js';
+import { registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
-import { normalizePicture, PICTURE_LIT, PICTURE_DESCRIPTION_MAX, PICTURE_STORE, DESCRIPTION_HINT } from '../../../shared/picture.js';
-import { mediaWrite } from '../../../shared/editschema.js';
+import { normalizePicture, PICTURE_STORE } from '../../../shared/picture.js';
 import { clientMayFetch } from '../../../shared/mediasrc.js';
 import { allowUntrusted, RIGHTS_WARNING } from '../mediaprefs.js';
-import { escapeHtml as esc } from '../ui/markup.js';
 
 const QUAD_MAX_EXTENT = 50;
 const MAX_TEXTURE_PX = 2048;
@@ -108,7 +105,6 @@ function applyFrom(id, data) {
 bus.on('comp', ({ id, type, data }) => {
   if (type !== 'picture') return;
   applyFrom(id, data);
-  reconcileNote(id, data);
 });
 
 bus.on('entity', ({ id, kind }) => {
@@ -116,7 +112,7 @@ bus.on('entity', ({ id, kind }) => {
     bump(id);
     const h = hung.get(id);
     if (h) { hung.delete(id); h.quad.userData.dispose?.(); if (kind === 'demote') pending.set(id, h.picture); }
-    if (kind === 'remove') { pending.delete(id); notes.delete(id); }
+    if (kind === 'remove') pending.delete(id);
   } else if (kind === 'spawn') {
     const rev = bump(id);
     const h = hung.get(id);
@@ -125,26 +121,11 @@ bus.on('entity', ({ id, kind }) => {
   }
 });
 
-const notes = new Map();
-
-function pictureKey(data) {
-  if (data == null) return 'none';
-  const n = normalizePicture(data);
-  const p = n.ok ? n.picture : data;
-  return JSON.stringify([p?.src ?? '', p?.description ?? '', p?.lit ?? 'scene', p?.width ?? 1]);
-}
-
-function reconcileNote(id, data) {
-  const n = notes.get(id);
-  if (n && n.about !== pictureKey(data)) notes.delete(id);
-}
-
 bus.on('world-reset', () => clearPictures());
 bus.on('media:trust', () => { for (const [id, c] of bags()) if (c?.picture) applyFrom(id, c.picture); });
 
 function clearPictures() {
   pending.clear();
-  notes.clear();
   for (const id of revision.keys()) bump(id);
   for (const id of [...hung.keys()]) takeDown(id);
 }
@@ -161,69 +142,6 @@ async function uploadPicture(file) {
   if (typeof path !== 'string' || !path.startsWith(PICTURE_STORE)) throw new Error(`upload answered with an unexpected path: ${path}`);
   return path;
 }
-
-registerEditor(({ id, obj, bag, commit }) => {
-  if (!obj || obj.userData?.empty) return null;
-  const parts = namedParts(obj);
-  if (!parts.length) return null;
-  const cur = bag?.picture && typeof bag.picture === 'object' ? bag.picture : null;
-  const lit = cur?.lit === 'self' ? 'self' : 'scene';
-  return {
-    html: `<div data-pe-root style="display:flex;flex-direction:column;gap:4px;margin:4px 0">
-      <div><b>🖼 picture</b> <span style="color:var(--dim);font-size:11px">${cur ? 'hung' : 'none hung'}</span></div>
-      <label style="display:flex;gap:6px;align-items:center">image
-        <input data-pe="src" type="text" placeholder="eidoverse/assets/… or store/images/…" value="${esc(cur?.src ?? '')}" style="flex:1;font-size:11px">
-        <input data-pe="file" type="file" accept="${PICTURE_ACCEPT}" style="display:none">
-        <button data-pe="pick" title="upload a PNG, JPEG or WebP into the store and use it">upload…</button></label>
-      <label style="display:flex;flex-direction:column;gap:2px" title="${esc(DESCRIPTION_HINT)}">description <span style="color:var(--dim);font-size:11px">(what it shows, in words; ≤${PICTURE_DESCRIPTION_MAX})</span>
-        <textarea data-pe="description" rows="2" style="font-size:11px;font-family:inherit">${esc(cur?.description ?? '')}</textarea></label>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <label style="display:flex;gap:4px;align-items:center">lit
-          <select data-pe="lit">${Object.entries(PICTURE_LIT).map(([k, v]) => `<option value="${k}"${k === lit ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-      </div>
-      <div style="display:flex;gap:6px">
-        <button data-pe="hang">${cur ? 'update' : 'hang'}</button>
-        ${cur ? '<button data-pe="down" title="comp {type: \"picture\", data: null}">take down</button>' : ''}
-        <span data-pe="msg" style="color:${notes.get(id)?.warn ? 'var(--warn, #e8a33d)' : 'var(--dim)'};font-size:11px">${esc(notes.get(id)?.text ?? '')}</span>
-      </div>
-    </div>`,
-    wire(root) {
-      const q = (k) => root.querySelector(`[data-pe="${k}"]`);
-      const msg = (t, warn = false, about = bagOf(id)?.picture ?? null) => {
-        notes.set(id, { text: t, warn, about: pictureKey(about) });
-        const m = q('msg'); if (m) { m.textContent = t; m.style.color = warn ? 'var(--warn, #e8a33d)' : 'var(--dim)'; }
-      };
-      q('pick')?.addEventListener('click', () => { flashHint(`🖼 ${RIGHTS_WARNING}`, 4000); q('file')?.click(); });
-      q('file')?.addEventListener('change', async (ev) => {
-        const file = ev.target.files?.[0];
-        if (!file) return;
-        msg(`uploading ${file.name}…`);
-        try {
-          const path = await uploadPicture(file);
-          q('src').value = path;
-          msg(`in the store as ${path.split('/').pop()} — now hang it`);
-        } catch (err) { msg(`upload failed: ${err.message}`, true); toast(`picture upload failed — ${err.message}`, 'warn', 8000); }
-        ev.target.value = '';
-      });
-      q('hang')?.addEventListener('click', (ev) => {
-        const data = { src: q('src').value.trim(), lit: q('lit').value, ...(cur?.width !== undefined ? { width: cur.width } : {}) };
-        const said = q('description').value.trim();
-        if (said) data.description = said;
-        const m = mediaWrite('picture', data);
-        if (!m.ok) { msg(m.why, true); return; }
-        commit('picture', m.value);
-        msg(m.notes.length ? m.notes.join(' · ') : 'hung', false, m.value);
-        if (m.notes.length) flashHint(`🖼 ${m.notes[0]}`);
-        ev.target.blur();
-      });
-      q('down')?.addEventListener('click', (ev) => {
-        commit('picture', null);
-        msg('taken down', false, null);
-        ev.target.blur();
-      });
-    },
-  };
-});
 
 function pickFile(accept) {
   return new Promise((resolve) => {
