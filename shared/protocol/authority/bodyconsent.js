@@ -160,7 +160,7 @@ const BODY_VERBS = {
     g.deliver(); return { ok: true, outcome: "allowed", delivered: true, consent: g.consent, recorded: false }; },
   reach(w, actor, a) { const me = body(w, actor); const P = w.presence; let to, cls, point = a.point ?? null;
     if (Array.isArray(a.at)) { if (a.at.length !== 3 || a.at.some((n) => !Number.isFinite(n))) refuse("shape", "at: [x, y, z]", "");
-      for (const [k, b] of Object.entries(P.bodies)) { if (k === actor) continue; const c = C.pointClass(b.at, a.at); if (c) { to = k; cls = c; break; } }
+      for (const [k, b] of Object.entries(P.bodies)) { if (k === actor) continue; const ext = typeof w.bodyBoundsOf === "function" ? w.bodyBoundsOf(k) : null; const c = C.pointClass(b.at, a.at, ext); if (c) { to = k; cls = c; break; } }
       if (dist(gripPoint(me), a.at) > REACH) refuse("out-of-reach", `that point is ${r3(dist(gripPoint(me), a.at))} m from your hand`, "get closer");
       if (to) outOfRange(w, actor, me, to);
       if (!to) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; } }

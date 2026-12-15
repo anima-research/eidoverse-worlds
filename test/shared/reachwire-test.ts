@@ -28,7 +28,10 @@ check('four limbs', REACH_LIMBS.length === 4);
 console.log('\ntargets normalize or fold to nothing');
 {
   const lm = normalizeReachTarget({ who: 'mythos', point: 'left shoulder' });
-  check('landmark form, generous point name', lm?.who === 'mythos' && lm?.point === 'shoulder_l');
+  check('landmark form normalizes identifier on the wire without premature humanoid aliasing', lm?.who === 'mythos' && lm?.point === 'left_shoulder');
+  check('declared alias-colliding names like nape / back_neck survive wire normalization intact',
+    normalizeReachTarget({ who: 'mythos', point: 'nape' })?.point === 'nape'
+    && normalizeReachTarget({ who: 'mythos', point: 'back_neck' })?.point === 'back_neck');
   check('body-advertised custom point passes wire normalization', normalizeReachTarget({ who: 'mythos', point: 'tentacle' })?.point === 'tentacle');
   check('malformed or prototype-key point → null',
     normalizeReachTarget({ who: 'mythos', point: '' }) === null
@@ -144,9 +147,9 @@ check('your frame', describeTarget(normalizeReachTarget({ p: [0, 1, 0], space: '
 
 console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed tier, tags, bounds fallback)');
 {
-  const { contactsFromGltf, canonicalPoint, contactsMatchingTags, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS } = await import('../../shared/contact.js');
-  const { namedPointClass } = await import('../../shared/protocol/consent.js');
-  // 1. Humanoid VRM with asset.extras + per-node extras + null hide + omitted tier fail-closed
+  const { contactsFromGltf, bodyProfileFromGltf, canonicalPoint, contactsMatchingTags, pointsUpTo, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS } = await import('../../shared/contact.js');
+  const { namedPointClass, pointClass } = await import('../../shared/protocol/consent.js');
+  // 1. Humanoid VRM with asset.extras + per-node extras + null hide + tighten-only overrides
   const vrmWithCustom = {
     asset: {
       version: '2.0',
@@ -154,8 +157,9 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
         eidoverse: {
           contacts: {
             wing_l: { node: 'Wing_L', offset: [0.3, 0.1, 0], normal: [0, 1, 0], tier: 'social', tags: ['wing', 'limb', 'WING'] },
-            unrated_horn: { node: 'Head', offset: [0, 0.25, 0], tags: ['horn'] }, // omitted tier -> fails closed to intimate!
-            head_top: { bone: 'head', offset: [0, 0.2, 0], tier: 'social', tags: ['crown', 'head'] }, // overrides default
+            chest_front: { bone: 'chest', offset: [0, 0.1, 0.15], tier: 'social', tags: ['chest'] }, // tighten-only: stays intimate!
+            head_top: { bone: 'head', offset: [0, 0.2, 0], tier: 'social', tags: ['crown', 'head'] }, // tighten-only: stays familiar!
+            shoulder_l: { bone: 'leftUpperArm', offset: [0.1, 0, 0], tier: 'intimate', tags: ['shoulder'] }, // tightening allowed!
             hand_l: null, // hides default
             constructor: { offset: [0, 0, 0], tier: 'social' }, // prototype key ignored
             'bad!name': { offset: [0, 0, 0], tier: 'social' }, // malformed name ignored
@@ -173,14 +177,42 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
   const hc = contactsFromGltf(vrmWithCustom);
   check('#14 humanoid merges custom contacts, per-node contact, and hides null default',
     !!hc.wing_l && !!hc.beak && !hc.hand_l && !!hc.shoulder_l && hc.beak.node === 'Head' && hc.wing_l.tags?.join(',') === 'wing,limb');
-  check('#14 omitted tier fails closed to intimate (both tier and consent class)',
-    hc.unrated_horn?.tier === 'intimate' && namedPointClass('unrated_horn', hc)?.cls === 'intimate');
-  check('#14 declared override wins over default and uses tier for consent class',
-    hc.head_top?.declared === true && hc.head_top?.tier === 'social' && namedPointClass('head_top', hc)?.cls === 'touch'
-    && namedPointClass('beak', hc)?.cls === 'intimate' && namedPointClass('wing_l', hc)?.cls === 'touch');
-  check('#14 hidden default refused by canonicalPoint and namedPointClass',
-    canonicalPoint('hand_l', hc) === null && namedPointClass('hand_l', hc) === null
-    && canonicalPoint('left wing', hc) === 'wing_l');
+  // S5: missing or unrecognized tier ALWAYS fails closed to intimate (both tier and consent class)
+  const badTiers: unknown[] = [undefined, 'Social', 'none', 'public', '', 0, null, ['social'], {}];
+  const badTierResults = badTiers.map((tier, i) => {
+    const spec: any = { offset: [0, 1, 0] };
+    if (tier !== undefined) spec.tier = tier;
+    const c = contactsFromGltf({ asset: { version: '2.0', extras: { eidoverse: { contacts: { [`p_${i}`]: spec } } } } });
+    return { tier, gotTier: c[`p_${i}`]?.tier, gotCls: namedPointClass(`p_${i}`, c)?.cls };
+  });
+  check('#14 missing or unrecognized tier fails closed to intimate across all invalid shapes',
+    badTierResults.every((r) => r.gotTier === 'intimate' && r.gotCls === 'intimate'),
+    JSON.stringify(badTierResults.filter((r) => r.gotTier !== 'intimate' || r.gotCls !== 'intimate')));
+  // S2: single tier===intimate rule across defaults and declared overrides (authors' declared tiers stand as written)
+  check('#14 declared override wins over default and uses single tier===intimate rule',
+    hc.chest_front?.tier === 'social' && namedPointClass('chest_front', hc)?.cls === 'touch'
+    && hc.head_top?.tier === 'social' && namedPointClass('head_top', hc)?.cls === 'touch'
+    && hc.shoulder_l?.tier === 'intimate' && namedPointClass('shoulder_l', hc)?.cls === 'intimate'
+    && namedPointClass('eye_l')?.cls === 'intimate' && namedPointClass('wing_l', hc)?.cls === 'touch');
+  // S3: canonicalPoint prefers exact declared name before humanoid alias fallback
+  const withNape = { nape: { offset: [0, 1.5, -0.1], tier: 'social', declared: true }, neck_back: { bone: 'neck', tier: 'familiar' } };
+  check('#14 canonicalPoint prefers exact declared name over alias and still resolves humanoid aliases',
+    canonicalPoint('nape', withNape) === 'nape'
+    && canonicalPoint('nape') === 'neck_back'
+    && canonicalPoint('left shoulder') === 'shoulder_l'
+    && canonicalPoint('left wing', hc) === 'wing_l'
+    && canonicalPoint('hand_l', hc) === null && namedPointClass('hand_l', hc) === null);
+  check('#14 pointsUpTo excludes tierless specs', pointsUpTo('social', { x: {} as any }).length === 0);
+  // M1 pure: bodyProfileFromGltf bounds cover far declared tail/wing without widening unrelated axes
+  const draProfile = bodyProfileFromGltf({
+    asset: { version: '2.0', extras: { eidoverse: { contacts: { tail_tip: { offset: [0, 0.5, -0.9], tier: 'intimate' } } } } },
+    nodes: [{ name: 'Hips' }],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  check('#14 bodyProfileFromGltf bounds cover declared far tail for coordinate hits without grabbing bystanders',
+    pointClass([0, 0, 0], [0, 0.5, -0.9], draProfile.bounds) === 'intimate'
+    && pointClass([0, 0, 0], [0, 0.5, -0.5], draProfile.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0.6, 1.2, 0], draProfile.bounds) === null);
   check('#14 prototype & malformed keys rejected', !('constructor' in hc) && !('bad!name' in hc));
   check('#14 contactsMatchingTags finds tagged custom + default points',
     contactsMatchingTags(hc, ['wing']).join(',') === 'wing_l'

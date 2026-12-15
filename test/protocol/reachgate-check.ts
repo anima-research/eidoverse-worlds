@@ -248,6 +248,34 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
     && vHand?.code === "shape" && allowedWing?.reach?.rightHand?.t?.point === "wing_l" && !droppedHand?.reach,
     "RG15 #14 custom body contacts: relay and reach verb agree on touch, fail-closed intimate, and absent points",
     { vWing, rWingCls, vBeak, rBeakCls, vHand, allowedWing: allowedWing?.reach, droppedHand: droppedHand?.reach }); }
+// ---- #14 M1 + S3: coordinate reaches at declared far parts (tail/wing) + per-target wire canonicalization ----
+{ const { bodyProfileFromGltf } = await import("../../shared/contact.js");
+  const draProf = bodyProfileFromGltf({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: {
+      tail_tip: { offset: [0, 0.5, -0.9], tier: "intimate", tags: ["tail"] },
+      nape: { offset: [0, 1.5, -0.1], tier: "social", tags: ["neck"] },
+    } } } },
+    nodes: [{ name: "Hips" }],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  const reacher = person("Ren2", "r2", [0, 0, 18]), dra = person("Dra", "dr", [0.4, 0, 18.6]);
+  dra.contacts = draProf.contacts; dra.bounds = draProf.bounds;
+  req(dra, "consent", { touch: false });
+  const tailWorld = [0.4, 0.5, 18.6 - 0.9];
+  const rSpace = reachTo(reacher, { space: "Dra", p: [0, 0.5, -0.9] });
+  const rWorld = reachTo(reacher, { p: tailWorld });
+  const vAt = rf(req(reacher, "reach", { at: tailWorld }));
+  idle(reacher);
+  req(dra, "consent", { touch: true });
+  const rNape = reachTo(reacher, { who: "Dra", point: "nape" });
+  const hum = person("Hum", "hm", [-0.4, 0, 18]);
+  req(hum, "consent", { touch: true });
+  const rAlias = reachTo(reacher, { who: "Hum", point: "left shoulder" });
+  idle(reacher);
+  ok(!rSpace?.reach && !rWorld?.reach && vAt?.code === "consent" && vAt.class === "intimate"
+    && rNape?.reach?.rightHand?.t?.point === "nape" && rAlias?.reach?.rightHand?.t?.point === "shoulder_l",
+    "RG15b #14 coordinate reaches at declared far tail are gated at relay and authority, and wire aliases resolve per target",
+    { rSpace: rSpace?.reach, rWorld: rWorld?.reach, vAt, rNape: rNape?.reach, rAlias: rAlias?.reach }); }
 live.now = wall;
 
 // ---- consent refusals don't say WHY to the asker (10-13 consent research; coordinator 10-15) ----
@@ -512,14 +540,33 @@ let skipped = null; const SKIP = Symbol("skip");
 //        says it wasn't shown and why
 //   AG2  once the person puts the agent on her allow list (touch gate still off), a hand on their shoulder relays and the reply doesn't claim a refusal
 { const { ENGINE } = await import("../gate/common.ts");
-  const W = path.join(root, "ag"), OPT = path.join(root, "agopt"); fs.mkdirSync(W, { recursive: true }); fs.mkdirSync(OPT, { recursive: true });
-  const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
+  const W = path.join(root, "ag"), OPT = path.join(root, "agopt"), LIB = path.join(root, "aglib");
+  fs.mkdirSync(W, { recursive: true }); fs.mkdirSync(OPT, { recursive: true });
+  fs.mkdirSync(path.join(LIB, "eidoverse/assets/vrms"), { recursive: true });
+  const mkGlb = (obj) => {
+    const jb = new TextEncoder().encode(JSON.stringify(obj));
+    const pad = (4 - (jb.length % 4)) % 4, jl = jb.length + pad;
+    const out = new Uint8Array(20 + jl), dv = new DataView(out.buffer);
+    dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+    dv.setUint32(12, jl, true); dv.setUint32(16, 0x4e4f534a, true);
+    out.set(jb, 20); out.fill(0x20, 20 + jb.length);
+    return out;
+  };
+  const crowV1 = mkGlb({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: {
+      wing_l: { offset: [0.3, 1.0, 0], tier: "social", tags: ["wing"] },
+      beak: { offset: [0, 1.4, 0.2], tags: ["face"] },
+    } } } },
+    nodes: [{ name: "CrowRoot" }],
+  });
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/crow.vrm"), crowV1);
+  const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), EIDOVERSE_DIR: LIB, SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
   const r0 = Bun.spawnSync(["bun", "tools/world.ts", "found", "yard", "--owner", "Ann"], { cwd: ENGINE, env: env() });
   ok(r0.exitCode === 0, "(AG setup) found yard", r0.stderr.toString().slice(-300));
   const srv = await startServer(env(), root, { from: 9740, cwd: ENGINE });
   const { port } = srv;
-  let ag = null, vs = null;
+  let ag = null, vs = null, cws = null;
   try {
     ok(!srv.dead, "(AG setup) the server is up");
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = [];
@@ -575,7 +622,43 @@ let skipped = null; const SKIP = Symbol("skip");
     ok(clr?.ok && clr.state === "released" && clr.cleared?.length === 1 && clr.table?.allow?.includes(hep) && !!dropped && !seenReach(kAfter, "shoulder_l"),
       "AG3 target-side consent {clear} strips the reach on the wire, drops the agent's local descriptor, and keeps standing allow intact",
       { clr, reaches: [...ag.reaches.keys()], frames: msgs.slice(kAfter).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-2) });
+    // AG4 (#14 S6): server reads body contacts from disk GLB at admitJoin and refreshes them live on avatar upload
+    cws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const cmsgs = [];
+    cws.onmessage = (ev) => cmsgs.push(JSON.parse(String(ev.data)));
+    await new Promise((r, j) => { cws.onopen = r; cws.onerror = j; });
+    cws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "yard", id: "Crow", avatar: "crow", replica: true }));
+    await tryUntil("Crow join answered", () => cmsgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 50 });
+    let crn = 0; const creq = async (verb, args = {}) => { const id = `cq${++crn}`; cws.send(JSON.stringify({ type: "request", id, verb, args }));
+      const r = await tryUntil(`Crow ${verb}`, () => cmsgs.find((m) => m.type === "reply" && m.id === id), { ms: 4000, step: 50 }); return r ? r.reply : { ok: false, timeout: true }; };
+    await vreq("move", { to: [0, 0, 0] });
+    await creq("move", { to: [0.5, 0, 0] });
+    await creq("consent", { touch: false });
+    const crowActor = await tryUntil("Vic learns Crow actorId", () => {
+      for (const m of msgs) {
+        if (m.id === "Crow" && typeof m.actorId === "string") return m.actorId;
+        for (const p of m.present ?? []) if (p.id === "Crow" && typeof p.actorId === "string") return p.actorId;
+      }
+      return null;
+    }, { ms: 3000, step: 25 });
+    const jWing = rf(await vreq("reach", { who: crowActor, point: "wing_l" }));
+    const jBeak = rf(await vreq("reach", { who: crowActor, point: "beak" }));
+    const jHand = rf(await vreq("reach", { who: crowActor, point: "hand_l" }));
+    const crowV2 = mkGlb({
+      asset: { version: "2.0", extras: { eidoverse: { contacts: {
+        wing_l: { offset: [0.3, 1.0, 0], tier: "intimate", tags: ["wing"] },
+        beak: { offset: [0, 1.4, 0.2], tags: ["face"] },
+      } } } },
+      nodes: [{ name: "CrowRoot" }],
+    });
+    const upRes = await fetch(`http://127.0.0.1:${port}/upload?as=avatar&name=crow`, { method: "POST", body: crowV2 });
+    const jWingAfter = rf(await vreq("reach", { who: crowActor, point: "wing_l" }));
+    ok(jWing?.code === "consent" && jWing.class === "touch"
+      && jBeak?.code === "consent" && jBeak.class === "intimate"
+      && jHand?.code === "shape"
+      && upRes.status === 200 && jWingAfter?.code === "consent" && jWingAfter.class === "intimate",
+      "AG4 #14 admitJoin reads body contacts from disk GLB and live avatar upload refreshes them",
+      { jWing, jBeak, jHand, upStatus: upRes.status, jWingAfter });
   } catch (e) { if (e !== SKIP) ok(false, "AG threw", String(e?.stack ?? e).slice(0, 600)); else console.log(`  SKIP AG1-AG2: the agent can't load here (${skipped}); NODE_PATH=<node_modules with it> runs them`); }
-  try { ag?.close(); } catch {} try { vs?.close(); } catch {} await srv.close(); }
+  try { ag?.close(); } catch {} try { vs?.close(); } catch {} try { cws?.close(); } catch {} await srv.close(); }
 
 done(`${skipped ? ", AG skipped (agent can't load)" : ""}`);

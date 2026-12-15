@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { poseChannels } from "../shared/humanoid.js";
 import { clampBodyScale } from "../shared/presencewire.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
-import { CONTACT_POINTS, contactSeed, contactsFromGltf, type ContactPoint } from "../shared/contact.js";
+import { CONTACT_POINTS, contactSeed, bodyProfileFromGltf, type BodyBounds, type ContactPoint } from "../shared/contact.js";
 import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leafforce.js";
 import { bodyFrame, fromBody } from "../shared/joints.js";
 import { colliderFor } from "../shared/bodyscale.js";
@@ -555,6 +555,7 @@ export class ReachBody {
   private m: NonNullable<typeof simMods>;
   av: any;
   readonly contactSpecs: Record<string, ContactPoint>;
+  readonly bounds: BodyBounds | null;
   private chains = new Map<string, any>();
   private restPositions = new Map<string, any>();
   private restAxes: Record<string, number[]>;
@@ -565,7 +566,9 @@ export class ReachBody {
     this.m = m;
     this.av = m.rig.makeAvatar(P, { vrm0: !!(P as any).__vrm0, realParent });
     this.restAxes = (P as any).__restAxes ?? {};
-    this.contactSpecs = gltf ? contactsFromGltf(gltf) : CONTACT_POINTS;
+    const prof = gltf ? bodyProfileFromGltf(gltf) : { contacts: CONTACT_POINTS, bounds: null };
+    this.contactSpecs = prof.contacts;
+    this.bounds = prof.bounds;
     const body = this, at = new m.THREE.Vector3();
     const updateMatrix = function (this: any) {
       const raw = body.drawn ? this.userData : null;

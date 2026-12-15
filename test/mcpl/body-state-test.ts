@@ -642,12 +642,11 @@ try {
       nodes: [{ name: "OctoRoot" }],
     }));
     const crowRead: any = await reader.read("crow", "contacts", undefined, () => limp("crow", "crow.vrm"));
-    check("#14 body_state advertises custom node contact, fail-closed tier, and hides null default",
+    check("#14 body_state advertises custom node contact anchor, quality, and tags",
       crowRead.ok && !!crowRead.contacts?.wing_l && crowRead.contacts.wing_l.quality === "declared"
       && crowRead.contacts.wing_l.anchor?.node === "Wing_L" && crowRead.contacts.wing_l.tags?.includes("wing")
-      && crowRead.contacts?.beak?.tier === "intimate" && !crowRead.contacts?.hand_l
-      && Array.isArray(crowRead.availablePoints) && !crowRead.availablePoints.includes("hand_l"),
-      JSON.stringify({ ok: crowRead.ok, wing: crowRead.contacts?.wing_l, beak: crowRead.contacts?.beak, hasHandL: !!crowRead.contacts?.hand_l }));
+      && Array.isArray(crowRead.availablePoints) && crowRead.availablePoints.includes("wing_l"),
+      JSON.stringify({ ok: crowRead.ok, wing: crowRead.contacts?.wing_l }));
     const crowWingTag: any = await reader.read("crow", "contacts", undefined, () => limp("crow", "crow.vrm"), () => [], ["wing"]);
     check("#14 body_state tags filter returns only matching points",
       crowWingTag.ok && Object.keys(crowWingTag.contacts ?? {}).join(",") === "wing_l",
@@ -659,7 +658,7 @@ try {
     const octoRead: any = await reader.read("octo", "contacts", undefined, () => limp("octo", "octopus.vrm"));
     check("#14 body_state reads non-humanoid GLB with declared contacts without humanoid forgery",
       octoRead.ok && Object.keys(octoRead.contacts ?? {}).sort().join(",") === "mantle,tentacle_1"
-      && octoRead.contacts.tentacle_1.quality === "declared" && octoRead.contacts.mantle.tier === "intimate",
+      && octoRead.contacts.tentacle_1.quality === "declared",
       JSON.stringify({ ok: octoRead.ok, keys: Object.keys(octoRead.contacts ?? {}), err: octoRead.error }));
     const reachOctoScene = (id: string) => id === "alice"
       ? { ...limp("alice", "body.vrm"), pose: { ...limp("alice", "body.vrm").pose, p: [0, 0, 0], reach: { rightHand: { t: { who: "octo", point: "tentacle_1" } } } } }

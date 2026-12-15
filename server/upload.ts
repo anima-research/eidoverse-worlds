@@ -15,7 +15,7 @@ import { envNumber } from "./limits.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
-import { contactsForAvatarPath } from "./vrmheight.ts";
+import { bodyProfileForAvatarPath } from "./vrmheight.ts";
 import { ipBucketKey } from "./clientlog.ts";
 import { disposable } from "./disposable.ts";
 
@@ -536,11 +536,21 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
       console.log(`[upload] avatar "${name}" (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     }
     const rel = `eidoverse/assets/vrms/${name}.vrm`;
-    const update = JSON.stringify({ type: "avatar-updated", name, path: rel, v: Date.now() });
+    const v = Date.now();
+    const update = JSON.stringify({ type: "avatar-updated", name, path: rel, v });
     let notified = 0;
-    for (const w of worlds.values()) for (const c of w.clients) {
-      if (c.avatar && c.avatar.split(/[?#]/, 1)[0] === rel) c.contacts = contactsForAvatarPath(c.avatar);
-      c.ws.send(update); notified++;
+    for (const w of worlds.values()) {
+      let updatedHere = false;
+      for (const c of w.clients) {
+        if (c.avatar && c.avatar.split(/[?#]/, 1)[0] === rel) {
+          const prof = bodyProfileForAvatarPath(c.avatar, String(v));
+          c.contacts = prof.contacts;
+          c.bounds = prof.bounds;
+          updatedHere = true;
+        }
+        c.ws.send(update); notified++;
+      }
+      if (updatedHere) w.regateReaches?.();
     }
     if (notified) console.log(`[upload] avatar-updated "${name}" → ${notified} client(s)`);
     return new Response(JSON.stringify({ name, path: rel }),

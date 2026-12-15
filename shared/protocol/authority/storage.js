@@ -39,6 +39,7 @@ export function worldOf(io) {
   w.scriptHearsSay = io.scriptHearsSay ?? null;
   w.sayIsPrivate = io.sayIsPrivate ?? null;
   w.bodyContactsOf = io.bodyContactsOf ?? null;
+  w.bodyBoundsOf = io.bodyBoundsOf ?? null;
   w.clearIncomingReaches = io.clearIncomingReaches ?? null;
   w.workClockMs = io.workClockMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };

@@ -11,6 +11,7 @@ import { accessTrace, lookup } from "./worldindex.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { SpeechGate } from "./speech-gate.ts";
 import { setSfuSpeechGate } from "./sfuadapter.ts";
+import { extentFromContacts, type BodyBounds } from "../shared/contact.js";
 export { worldDirConflict } from "./livehost.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -64,6 +65,7 @@ export type Client = {
   earmuffsRadius?: number | null;
   speechStateKey?: string;
   contacts?: Record<string, any>;
+  bounds?: BodyBounds | null;
 };
 
 export class World {
@@ -191,6 +193,17 @@ export class World {
       bodyContactsOf: (actor: string) => {
         for (const c of this.clients) {
           if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) return c.contacts ?? null;
+        }
+        return null;
+      },
+      bodyBoundsOf: (actor: string) => {
+        for (const c of this.clients) {
+          if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) {
+            const b = c.bounds ?? extentFromContacts(c.contacts);
+            if (!b) return null;
+            const pose = c.lastPose as any;
+            return { ...b, ...(pose?.q ? { q: pose.q } : {}), ...(typeof pose?.yaw === "number" ? { yaw: pose.yaw } : {}), ...(typeof pose?.scale === "number" ? { scale: pose.scale } : {}) };
+          }
         }
         return null;
       },

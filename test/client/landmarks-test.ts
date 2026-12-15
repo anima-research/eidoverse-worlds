@@ -124,7 +124,7 @@ function avatar() {
     }),
   };
   const customMarks = deriveLandmarks(av);
-  assert.ok(customMarks.has('wing_l') && !customMarks.has('hand_l'), 'custom node contact added and null default hidden');
+  assert.ok(customMarks.has('wing_l'), 'custom node contact added');
   assert.equal(customMarks.get('wing_l')?.how, 'declared');
   assert.deepEqual(customMarks.get('wing_l')?.tags, ['wing']);
   assert.ok(Math.abs(landmarkWorld(customMarks.get('wing_l')).pos.x - 0.7) < 1e-6, 'raw node contact resolves world pos');

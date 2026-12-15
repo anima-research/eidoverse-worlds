@@ -123,13 +123,17 @@ export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex
   return spec;
 }
 
-/** Pure axis-aligned bounds from glTF POSITION accessors (transformed by node TRS/matrix, cycle-safe). */
-function gltfBounds(gltf) {
+/** @typedef {{min: number[], max: number[], intimate?: number[][]}} BodyBounds */
+
+/** Walk a glTF scene graph once (cycle-safe) for mesh bounds and node rest-pose world transforms. */
+function walkGltfScene(gltf) {
   const accessors = Array.isArray(gltf?.accessors) ? gltf.accessors : [];
   const meshes = Array.isArray(gltf?.meshes) ? gltf.meshes : [];
   const nodes = Array.isArray(gltf?.nodes) ? gltf.nodes : [];
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
+  const nodeWorlds = new Array(nodes.length).fill(null);
+  const byName = new Map();
   const grow = (x, y, z) => {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
     if (x < min[0]) min[0] = x; if (x > max[0]) max[0] = x;
@@ -186,6 +190,8 @@ function gltfBounds(gltf) {
     if (depth > 64 || seen.has(idx) || !nodes[idx]) return;
     seen.add(idx);
     const m = mulMat(parentM, nodeMat(nodes[idx]));
+    nodeWorlds[idx] = m;
+    if (typeof nodes[idx].name === 'string' && nodes[idx].name && !byName.has(nodes[idx].name)) byName.set(nodes[idx].name, idx);
     if (Number.isInteger(nodes[idx].mesh)) addMesh(nodes[idx].mesh, m);
     for (const ch of Array.isArray(nodes[idx].children) ? nodes[idx].children : []) visit(ch, m, depth + 1);
   };
@@ -200,8 +206,12 @@ function gltfBounds(gltf) {
   } else {
     for (let i = 0; i < meshes.length; i++) addMesh(i, ID);
   }
-  if (!Number.isFinite(min[0])) return { min: [-0.35, 0, -0.35], max: [0.35, 1.4, 0.35] };
-  return { min, max };
+  return { meshBounds: Number.isFinite(min[0]) ? { min, max } : null, nodeWorlds, byName, applyMat };
+}
+
+/** Pure axis-aligned bounds from glTF POSITION accessors (transformed by node TRS/matrix, cycle-safe). */
+function gltfBounds(gltf) {
+  return walkGltfScene(gltf).meshBounds ?? { min: [-0.35, 0, -0.35], max: [0.35, 1.4, 0.35] };
 }
 
 /** Root/bounds fallback contacts for a non-humanoid GLB with no declared `extras.eidoverse.contacts`. */
@@ -287,6 +297,73 @@ export function contactsFromGltf(gltf) {
   return out;
 }
 
+/** Derive a body-local coordinate extent from declared contact offsets (fallback when full glTF bounds aren't cached). */
+export function extentFromContacts(contacts) {
+  if (!contacts) return null;
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const intimate = [];
+  const pad = 0.15;
+  const grow = (x, y, z, p = 0) => {
+    if (x - p < min[0]) min[0] = x - p; if (x + p > max[0]) max[0] = x + p;
+    if (y - p < min[1]) min[1] = y - p; if (y + p > max[1]) max[1] = y + p;
+    if (z - p < min[2]) min[2] = z - p; if (z + p > max[2]) max[2] = z + p;
+  };
+  const entries = contacts instanceof Map ? [...contacts.values()] : Object.values(contacts);
+  for (const spec of entries) {
+    if (!spec?.declared || !fin3(spec.offset)) continue;
+    const [x, y, z] = spec.offset;
+    grow(x, y, z, pad);
+    grow(0, y, 0, pad);
+    if (spec.tier === 'intimate') intimate.push([x, y, z]);
+  }
+  if (!Number.isFinite(min[0])) return null;
+  return intimate.length ? { min, max, intimate } : { min, max };
+}
+
+/** Parse both a body's advertised contacts and its local coordinate extent from glTF JSON in one pass.
+ *  - Non-humanoids use their mesh bounds unioned with every declared contact's rest-pose position.
+ *  - Humanoids with no declared contacts return bounds = null (preserving the core standing cylinder without T-pose arm bloat);
+ *    humanoids with declared contacts cover every declared point back to the body core axis (so wings/tails are gated by coordinates too).
+ *  @returns {{ contacts: Record<string, ContactPoint>, bounds: BodyBounds | null }} */
+export function bodyProfileFromGltf(gltf) {
+  const contacts = contactsFromGltf(gltf);
+  const hb = gltf && typeof gltf === 'object' ? humanBones(gltf) : null;
+  const humanoid = !!hb;
+  const { meshBounds, nodeWorlds, byName, applyMat } = walkGltfScene(gltf);
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const intimate = [];
+  const pad = 0.15;
+  const grow = (x, y, z, p = 0) => {
+    if (x - p < min[0]) min[0] = x - p; if (x + p > max[0]) max[0] = x + p;
+    if (y - p < min[1]) min[1] = y - p; if (y + p > max[1]) max[1] = y + p;
+    if (z - p < min[2]) min[2] = z - p; if (z + p > max[2]) max[2] = z + p;
+  };
+  if (!humanoid && meshBounds) {
+    grow(meshBounds.min[0], meshBounds.min[1], meshBounds.min[2], 0);
+    grow(meshBounds.max[0], meshBounds.max[1], meshBounds.max[2], 0);
+  }
+  for (const spec of Object.values(contacts)) {
+    if (!spec?.declared) continue;
+    const off = fin3(spec.offset) ? spec.offset : [0, 0, 0];
+    let at = null;
+    if (Number.isInteger(spec.nodeIndex) && nodeWorlds[spec.nodeIndex]) {
+      at = applyMat(nodeWorlds[spec.nodeIndex], off[0], off[1], off[2]);
+    } else if (spec.node && byName.has(spec.node) && nodeWorlds[byName.get(spec.node)]) {
+      at = applyMat(nodeWorlds[byName.get(spec.node)], off[0], off[1], off[2]);
+    } else if (spec.bone && hb?.[spec.bone] != null && nodeWorlds[hb[spec.bone]]) {
+      at = applyMat(nodeWorlds[hb[spec.bone]], off[0], off[1], off[2]);
+    } else if (fin3(spec.offset)) {
+      at = off.slice();
+    }
+    if (!at) continue;
+    grow(at[0], at[1], at[2], pad);
+    grow(0, at[1], 0, pad);
+    if (spec.tier === 'intimate') intimate.push(at);
+  }
+  const bounds = Number.isFinite(min[0]) ? (intimate.length ? { min, max, intimate } : { min, max }) : null;
+  return { contacts, bounds };
+}
+
 /** Return point names from `specs` whose tags intersect any requested tag. */
 export function contactsMatchingTags(specs, tags) {
   const want = new Set(normalizeContactTags(tags));
@@ -323,7 +400,7 @@ export function pointsUpTo(tier, specs = CONTACT_POINTS) {
   if (max < 0) return [];
   const entries = specs instanceof Map ? [...specs.entries()] : Object.entries(specs ?? CONTACT_POINTS);
   return entries
-    .filter(([, p]) => TIERS.indexOf(p?.tier) <= max)
+    .filter(([, p]) => { const idx = TIERS.indexOf(p?.tier); return idx >= 0 && idx <= max; })
     .map(([n]) => n);
 }
 
@@ -333,8 +410,8 @@ export function canonicalPoint(name, available = CONTACT_POINTS) {
   if (typeof name !== 'string' || !available) return null;
   const k = name.trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (!k || BAD_KEYS.has(k) || k in Object.prototype) return null;
-  if (['back_of_the_neck', 'back_of_neck', 'nape', 'back_neck'].includes(k) && hasKey(available, 'neck_back')) return 'neck_back';
   if (hasKey(available, k)) return k;
+  if (['back_of_the_neck', 'back_of_neck', 'nape', 'back_neck'].includes(k) && hasKey(available, 'neck_back')) return 'neck_back';
   const lower = name.toLowerCase();
   const side = /left/.test(lower) ? '_l' : /right/.test(lower) ? '_r' : '';
   const base = k.replace(/left_?|right_?|_l$|_r$/g, '');

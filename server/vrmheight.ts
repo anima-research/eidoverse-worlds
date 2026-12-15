@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { glbJson, rigMath, GLB_MAX_JSON } from "../shared/rig.js";
-import { CONTACT_POINTS, contactsFromGltf, type ContactPoint } from "../shared/contact.js";
+import { CONTACT_POINTS, bodyProfileFromGltf, type BodyBounds, type ContactPoint } from "../shared/contact.js";
 import { resolveLibFile } from "./libfile.ts";
 
 const { stature } = rigMath(THREE);
-type VrmInfo = { v: string; h: number | null; contacts: Record<string, ContactPoint> | null };
+type VrmInfo = { v: string; h: number | null; contacts: Record<string, ContactPoint> | null; bounds: BodyBounds | null };
 const memo = new Map<string, VrmInfo>();
 
 function headerAndJson(file: string): Uint8Array {
@@ -27,15 +27,16 @@ function infoFor(file: string, v: string): VrmInfo {
   if (hit?.v === v) return hit;
   let h: number | null = null;
   let contacts: Record<string, ContactPoint> | null = null;
+  let bounds: BodyBounds | null = null;
   try {
     const g = glbJson(headerAndJson(file));
     try { h = stature(g); } catch { h = null; }
-    try { contacts = contactsFromGltf(g); } catch { contacts = null; }
+    try { const prof = bodyProfileFromGltf(g); contacts = prof.contacts; bounds = prof.bounds; } catch { contacts = null; bounds = null; }
   } catch (e) {
-    if (typeof (e as { code?: unknown }).code === "string") return { v, h: null, contacts: null };
-    h = null; contacts = null;
+    if (typeof (e as { code?: unknown }).code === "string") return { v, h: null, contacts: null, bounds: null };
+    h = null; contacts = null; bounds = null;
   }
-  const entry: VrmInfo = { v, h, contacts };
+  const entry: VrmInfo = { v, h, contacts, bounds };
   memo.set(file, entry);
   return entry;
 }
@@ -50,15 +51,30 @@ export function avatarContactsFor(file: string, v: string): Record<string, Conta
   return infoFor(file, v).contacts;
 }
 
-/** Resolve an avatar library path to its body's authoritative contact points (falling back to the 27 default humanoid `CONTACT_POINTS` when the asset file isn't on disk, e.g. in mock tests). */
-export function contactsForAvatarPath(avatarPath: string | null | undefined): Record<string, ContactPoint> {
-  if (!avatarPath) return CONTACT_POINTS;
+/** Authoritative body profile (contacts + local coordinate extent) read from a body asset file, cached by `(file, v)`. */
+export function avatarProfileFor(file: string, v: string): { contacts: Record<string, ContactPoint> | null; bounds: BodyBounds | null } {
+  const info = infoFor(file, v);
+  return { contacts: info.contacts, bounds: info.bounds };
+}
+
+/** Resolve an avatar library path to its body's authoritative contacts and local extent.
+ *  - When no library file exists on disk at all (e.g., minimal test harness without `EIDOVERSE_DIR`), falls back to the 27 humanoid defaults.
+ *  - When the file exists in the library but is corrupt or unreadable just now, fails closed to an empty contact map (never resurrecting hidden defaults). */
+export function bodyProfileForAvatarPath(avatarPath: string | null | undefined, versionHint?: string): { contacts: Record<string, ContactPoint>; bounds: BodyBounds | null } {
+  if (!avatarPath) return { contacts: CONTACT_POINTS, bounds: null };
   const file = resolveLibFile(avatarPath);
-  if (!file) return CONTACT_POINTS;
+  if (!file) return { contacts: CONTACT_POINTS, bounds: null };
   try {
     const st = statSync(file);
-    return avatarContactsFor(file, `${st.mtimeMs}:${st.size}`) ?? CONTACT_POINTS;
+    const ver = versionHint ? `${st.mtimeMs}:${st.size}:${versionHint}` : `${st.mtimeMs}:${st.size}`;
+    const info = infoFor(file, ver);
+    if (!info.contacts) return { contacts: Object.create(null), bounds: null };
+    return { contacts: info.contacts, bounds: info.bounds };
   } catch {
-    return CONTACT_POINTS;
+    return { contacts: Object.create(null), bounds: null };
   }
+}
+
+export function contactsForAvatarPath(avatarPath: string | null | undefined, versionHint?: string): Record<string, ContactPoint> {
+  return bodyProfileForAvatarPath(avatarPath, versionHint).contacts;
 }
