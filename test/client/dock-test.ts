@@ -550,6 +550,9 @@ console.log("DOCK — the waterfall: what dismisses it, and what does not");
   check("the mouse wandering off and back within the grace keeps it", !menu().hidden);
   pm(document.body); await wait(520);
   check("the mouse leaving it dismisses it (after a ~450 ms grace)", menu().hidden);
+  openPanels(); pm(document.body); pd(document.body);       // the mouse wanders off (the grace starts), then a press outside closes it
+  toggleEMenu(true); await wait(520);                         // reopened inside the old grace
+  check("a reopened menu is not closed by the last opening's mouse-away grace", !menu().hidden);
 }
 
 console.log("DOCK — HUD layout mode: the old click-∃ arranging, a switch of its own");

@@ -25,6 +25,8 @@ const SAVE_WHY = 'not yet — this world already keeps every change as it happen
 const LOAD_WHY = 'not yet — restoring a saved world needs server support; a copy made with /fork is its own world (?world=<name>)';
 const NO_LOGIN = 'this server has no sign-in — it admits by door key';
 const AWAY_MS = 450;
+let away = null;   // the mouse-away close; it belongs to one opening of the menu, so toggleEMenu clears it
+const disarm = () => { clearTimeout(away); away = null; };
 
 const emenuEl = () => document.getElementById('emenu');
 const subEl = () => document.getElementById('emenu-sub');
@@ -79,9 +81,7 @@ function initEMenu() {
       if (!inChrome) setLayoutMode(false);
     }
   }, true);
-  let away = null;
   const arm = () => { if (!away) away = setTimeout(() => { away = null; toggleEMenu(false); }, AWAY_MS); };
-  const disarm = () => { clearTimeout(away); away = null; };
   document.addEventListener('pointermove', (e) => {
     if (m.hidden || e.pointerType !== 'mouse') return;
     if (e.target instanceof Element && e.target.closest('#emenu, #emenu-sub, #hud')) disarm(); else arm();
@@ -111,6 +111,7 @@ function initEMenu() {
 export function toggleEMenu(force) {
   const m = emenuEl();
   const open = force ?? m.hidden;
+  disarm();
   if (!open) { closeSub(); m.hidden = true; return; }
   m.hidden = false;
   paintEMenu();
