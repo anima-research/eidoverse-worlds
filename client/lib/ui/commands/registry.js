@@ -7,7 +7,7 @@ export const COMMANDS = [
   { name: 'name', aliases: ['rename'], help: 'what the world calls you: choose it at the front door, by reloading with ?door=1 (renaming mid-visit isn\'t supported yet; a Discord-verified name is Discord\'s)' },
   { name: 'me', help: 'describe an action — "/me waves"' },
   { name: 'anim', help: '/anim <name> — play one of the action bar\'s anims once (🎭, or number keys)' },
-  { name: 'sit', help: '/sit [thing] [slot] — sit down, on a seat if one is near (or the one you name)' },
+  { name: 'sit', help: '/sit — sit right where you stand; /sit <thing> [slot] sits on that thing (X takes a seat in reach)' },
   { name: 'occupy', aliases: ['ride', 'drive'], help: '/occupy <thing> [socket] — get on a seat or station (/ride and /drive too: any of them takes any station)' },
   { name: 'vacate', help: '/vacate — get off what you occupy (X does it too; /stand up also stands you up from sitting on the ground)' },
   { name: 'stand', listed: false, help: '/stand up — stand up: off a seat, or up from sitting or lying (the stand tile)' },

@@ -259,6 +259,14 @@ function nearestSeat(arg, reach) {
   return best;
 }
 
+/** bare /sit (and /sit ground, /sit here): sit where you stand, never on a seat (#152). Seated, get off first; a seat that won't let you go keeps you. */
+export function sitOnGround() {
+  if (avatarMounts.has(CONFIG.name) && !dismountMe('menu')) return false;
+  myState.seat = null;
+  setPosture('sit');
+  return true;
+}
+
 let sitTicket = 0;
 export function trySitOn(arg, slot = null) {
   const mine = avatarMounts.get(CONFIG.name);

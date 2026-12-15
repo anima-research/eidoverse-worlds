@@ -29,7 +29,7 @@ import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
 import { setPushable, pushable } from '../../player/consent.js';
-import { trySitOn, vacateSeat } from '../../player/localbody.js';
+import { trySitOn, vacateSeat, sitOnGround } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
 import { setMyReach, clearMyReach } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
@@ -485,8 +485,9 @@ register('stand', (arg) => { if (/^up$/i.test((arg || '').trim())) standUp(); el
 
 register('sit', (arg) => {
   const [word, slot] = (arg || '').trim().split(/\s+/);
+  if (!word || /^(ground|here)$/i.test(word)) { sitOnGround(); return; }   // the command is literal: seats only by name; X is the contextual one (#152)
   const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
-  if (!trySitOn(t?.id ?? (word || null), slot || null)) setPosture('sit');
+  if (!trySitOn(t?.id ?? word, slot || null)) setPosture('sit');
 });
 
 register('anim', (arg) => {

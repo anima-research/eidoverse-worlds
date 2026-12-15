@@ -1,6 +1,6 @@
 // posture tiles (client/lib/player/controller.js sitHere / standUp / setMountedHook / getPosture) — the action bar's
-// sit tile shares X's seat search (stand is standUp, lie is setPosture('lie'): neither searches), and a declared-seat MOUNT (sockets, localbody.js) is neither a
-// posture nor myState.seat: on a mount the sit tile is a no-op and the stand tile is the dismount. Drives the
+// sit tile is bare /sit: it sits where you stand and searches no seat, a chair pan or a declared one (that's X, #152), and a
+// declared-seat MOUNT (sockets, localbody.js) is neither a posture nor myState.seat: on a mount the sit tile is a no-op and the stand tile is the dismount. Drives the
 // REAL controller.js against test/stubs/posture-tiles-stub.mjs (flat world, one optional chair pan) with the same
 // hook pair localbody.js registers (mounted → dismount; seat in reach → mount; else fall through).
 //
@@ -8,6 +8,7 @@
 //
 // Each block names the product line that would silence it:
 //   sitHere() without its mountedHook() guard        → "mounted: sit tile is a no-op" goes red
+//   sitHere() running X's seat search again (#152)   → "sit tile beside a chair pan" / "...beside a declared seat" go red
 //   standUp() not calling occupyHook() while mounted → "mounted: stand tile dismounts through the seat hook" goes red
 //   standUp() clearing posture without myState.seat  → "stand from a chair clears the seat" goes red
 //   locomotion_clip.js's seatedClip losing its chair → "a chair sit renders the sitchair clip" goes red
@@ -72,7 +73,7 @@ reset();
 setPosture('lie');
 check('lie via setPosture → posture lie, clip lie', getPosture() === 'lie' && tick() === 'lie');
 sitHere();
-check('sit tile from lie runs the seat search → sit', getPosture() === 'sit');
+check('sit tile from lie → sit', getPosture() === 'sit');
 setPosture('lie');
 standUp();
 check('stand from lie clears the posture', getPosture() === null && tick() === 'idle');
@@ -81,13 +82,11 @@ console.log('\na chair pan in reach (geometry seat, findSeat)');
 reset();
 world.seat = { id: 'stool-1', x: 2, y: 0.45, z: -1, yaw: 1.2 };
 sitHere();
-check('sit tile sits ON the chair: myState.seat {id, chair:true}', myState.seat?.id === 'stool-1' && myState.seat?.chair === true, JSON.stringify(myState.seat));
-check('...moved to the pan and faced its yaw', myState.pos.x === 2 && myState.pos.z === -1 && myState.yaw === 1.2);
-check('...posture sit', getPosture() === 'sit');
+check('sit tile beside a chair pan sits where you stand: no seat, not moved onto the pan', getPosture() === 'sit' && myState.seat === null && myState.pos.x === 0 && myState.pos.z === 0, JSON.stringify({ seat: myState.seat, pos: myState.pos }));
+setPosture('sit'); myState.seat = { id: 'stool-1', chair: true }; myState.pos.set(2, 0.45, -1);   // as X's chair sit leaves it (controller.js toggleSit)
 check('a chair sit renders the sitchair clip', tick() === 'sitchair', myState.clip);
-check('...the hint says seated — X to stand', stub.hints.at(-1)?.startsWith('seated'), stub.hints.at(-1));
 sitHere();
-check('sit again on the chair is a no-op', getPosture() === 'sit' && myState.seat?.id === 'stool-1');
+check('sit tile on the chair is a no-op', getPosture() === 'sit' && myState.seat?.id === 'stool-1');
 standUp();
 check('stand from a chair clears the seat', getPosture() === null && myState.seat === null);
 check('...and the clip is idle again', tick() === 'idle');
@@ -96,7 +95,8 @@ console.log('\na declared seat in reach (socket mount through the seat hook)');
 reset();
 socket.inReach = true;
 sitHere();
-check('sit tile: the socket gets first claim — mounted, not a posture', socket.mounted && socket.mounts === 1 && getPosture() === null, `mounted=${socket.mounted} posture=${getPosture()}`);
+check('sit tile beside a declared seat sits where you stand: nothing mounted', !socket.mounted && socket.mounts === 0 && getPosture() === 'sit', `mounted=${socket.mounted} posture=${getPosture()}`);
+setPosture(null); socket.mounted = true; socket.mounts = 1;   // as X's mount leaves it (localbody.js trySitOn)
 sitHere();
 check('mounted: sit tile is a no-op (no second mount, no ground sit)', socket.mounts === 1 && getPosture() === null && socket.dismounts === 0);
 world.seat = { id: 'stool-2', x: 5, y: 0.4, z: 5, yaw: 0 };

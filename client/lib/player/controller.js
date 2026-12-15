@@ -945,7 +945,7 @@ export async function unstickMe() {
   rise(); placeMe([spot.x, spot.y, spot.z]);
   return { spot, ok: true };
 }
-export function sitHere() { if (mountedHook()) return; if (posture !== 'sit') toggleSit(); }
+export function sitHere() { if (mountedHook() || posture === 'sit') return; posture = 'sit'; myState.seat = null; }   // the sit tile is bare /sit: where you stand, no seat search (that's X, #152)
 export function standUp() {
   if (mountedHook()) { occupyHook(); return; }
   if (posture === 'sit' || posture === 'lie') { posture = null; myState.seat = null; }
