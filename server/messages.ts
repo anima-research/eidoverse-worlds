@@ -315,8 +315,12 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       return;
     }
     gateReach(c, pose);
+    const prevP = c.lastPose?.p;
     c.lastPose = pose;
     c.world.dirty.set(c.id, pose);
+    if (c.world.speechGate && (!prevP || prevP[0] !== pose.p[0] || prevP[1] !== pose.p[1] || prevP[2] !== pose.p[2])) {
+      c.world.speechGate.onPoseMoved(c);
+    }
   },
   "video-offer": ({ c, ws }, msg) => {
     const req = typeof msg?.req === "string" ? msg.req.slice(0, 64) : null, id = typeof msg?.id === "string" ? msg.id.slice(0, 128) : null;

@@ -19,6 +19,7 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { ENGINE, scratch } from "../gate/common.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
@@ -155,9 +156,8 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
 // ---- UW: a 3D pose on the wire (moved from underwater-wire-test, #333 backlog G4-198, G6-148) ----
 { const jsonl = path.join(W, "glade", "world.jsonl"), logAt = fs.readFileSync(jsonl, "utf8").trim().split("\n").length;
   const frames = (s, id, k = 0) => s.since(k).filter((m) => m.type === "frame" && m.poses?.[id]).map((m) => m.poses[id]);
-  const diver = await sock("Diver"), watch = await sock("Watcher", { spectate: true });
-  // Deep underwater 3D pose within default 20 m speech range of spawn (14.0 m) so UW6 tests live say delivery.
-  const pose = { p: [6, -12, 4], yaw: 0.2, speed: 1.4, clip: "walk", q: [0, 0, 0, 1], locomotion: { mode: "swim", body: "diver", medium: "water" } };
+  const diver = await sock("Diver"), watch = await sock("Ann", { spectate: true });
+  const pose = { p: [12, -30, 8], yaw: 0.2, speed: 1.4, clip: "walk", q: [0, 0, 0, 1], locomotion: { mode: "swim", body: "diver", medium: "water" } };
   diver.send({ type: "pose", pose });
   await tryUntil("the diver's pose is relayed", () => frames(watch, "Diver").length, { ms: 4000, step: 20 });
   ok(JSON.stringify(frames(watch, "Diver")[0]) === JSON.stringify(pose), "UW1 a 3D pose (orientation q, locomotion metadata) is relayed as sent", frames(watch, "Diver"));
@@ -166,16 +166,16 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   // the barrier, not a sleep: each socket's request is answered after its pose is handled, and a pose staged after both
   // rides the same frame or a later one, so once it arrives any frame carrying theirs has too
   const k = late.msgs.length, tick = await sock("Tick");
-  // the invalid sample is marked (x = 7) so a frame carrying it in any form is seen, a q "repaired" to identity included
-  diver.send({ type: "pose", pose: { ...pose, p: [7, -12, 4], q: [0, 0, 0, 0] } }); watch.send({ type: "pose", pose });
+  // the invalid sample is marked (x = 13) so a frame carrying it in any form is seen, a q "repaired" to identity included
+  diver.send({ type: "pose", pose: { ...pose, p: [13, -30, 8], q: [0, 0, 0, 0] } }); watch.send({ type: "pose", pose });
   // both replies must be real ones: req returns {timeout: true} at its deadline, and then the bad pose may not be handled
   // yet, though Tick's pose is relayed (#381 bot review 4)
   const synced = [await diver.req("help"), await watch.req("help")];
   ok(synced.every((r) => r?.ok === true), "(UW setup) the diver's and the watcher's help requests were answered ok: each pose before them was handled", synced);
   tick.at(1, 1);
   const barrier = synced.every((r) => r?.ok === true) && await tryUntil("a pose sent after both is relayed", () => frames(late, "Tick", k).length, { ms: 4000, step: 20 });
-  ok(!!barrier && !frames(late, "Diver", k).some((p) => p.p?.[0] === 7 || p.q?.[3] === 0), "UW3 a pose with a zero quaternion is dropped, not relayed (in no form, repaired or not)", frames(late, "Diver", k));
-  ok(!!barrier && frames(late, "Watcher", k).length === 0, "UW4 a spectator's pose is never relayed", frames(late, "Watcher", k));
+  ok(!!barrier && !frames(late, "Diver", k).some((p) => p.p?.[0] === 13 || p.q?.[3] === 0), "UW3 a pose with a zero quaternion is dropped, not relayed (in no form, repaired or not)", frames(late, "Diver", k));
+  ok(!!barrier && frames(late, "Ann", k).length === 0, "UW4 a spectator's pose is never relayed", frames(late, "Ann", k));
   // UW3's stored side (underwater-wire W3): the dropped pose is not kept either, so a joiner after it gets the last valid one
   const later = await sock("Later", { spectate: true });
   const held = later.snap?.present?.find((p) => p.id === "Diver")?.pose;
@@ -250,7 +250,49 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     { farSawNewbieFar, names: farNewbieLog?.names, actor: newbie.actor });
   newbie.close();
 
-  // SP2: privacy booth (inOut=0, outIn=0) + honest speech-state disclosure (ONLY when inOut=0) + live say/caption/history isolation + owner readChat + disabled door
+  // SP1d (PA + PF + WS history + readableSays/chatTotal + performed gate + spectator earmuffs refusal):
+  //   - non-readChat spectator & aux leg for Far (body at [40,0,0]) hear 0 bytes on open-air say at spawn [0,0,0]
+  //   - typing follows the same proximity gate as say (Near gets it, Far gets 0 bytes)
+  //   - WS history (worldlog.readHistory) and snapshot chatTotal (readableSays) both filter out withheld says
+  //   - voice attest -> performed reaches Near (who heard the say) and sends 0 bytes to Far (who didn't)
+  const proxSpec = await sock("ProxSpec", { spectate: true });
+  const farAux = await sock("Far", { surface: "x" });
+  const spkVoice = await sock("Speaker", { surface: "voice" });
+  spk.at(0, 0); near.at(2, 0); far.at(40, 0);
+  await Promise.all([spk.req("help"), near.req("help"), far.req("help")]);
+  const ksP = proxSpec.msgs.length, kfa = farAux.msgs.length, knP = near.msgs.length, kfP = far.msgs.length;
+  spk.send({ type: "typing", state: "mic" });
+  const sayAtt = await spk.req("say", { text: "attested-close" });
+  const nearGotTyp = await tryUntil("Near gets proximity typing", () => near.since(knP).some((m) => m.type === "typing" && m.id === "Speaker"), { ms: 2000, step: 20 });
+  const nearGotAttSay = await tryUntil("Near hears attested-close", () => near.since(knP).find((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "attested-close")), { ms: 3000, step: 20 });
+  const attIdx = (nearGotAttSay?.entries ?? []).findIndex((e) => e.body?.text === "attested-close");
+  const attLogSeq = attIdx >= 0 && Number.isInteger(nearGotAttSay?.from) ? nearGotAttSay.from + attIdx : -1;
+  if (attLogSeq >= 0 && spkVoice.snap?.gen != null) {
+    const digest = crypto.createHash("sha256").update("attested-close").digest("hex");
+    spkVoice.send({ type: "attest", seq: attLogSeq * 1000, digest, gen: spkVoice.snap.gen });
+  }
+  const nearGotPerf = await tryUntil("Near receives performed for audible say", () => near.since(knP).some((m) => m.type === "performed" && m.seq === attLogSeq * 1000), { ms: 2000, step: 20 });
+  proxSpec.send({ type: "earmuffs", radius: 5 });
+  await pause("confirm PA/PF/performed/earmuffs zero leakage", 150);
+  const specGotOpen = proxSpec.since(ksP).some((m) => m.type === "log" || m.type === "typing" || m.type === "performed" || m.type === "speech-state");
+  const farAuxGotOpen = farAux.since(kfa).some((m) => m.type === "log" || m.type === "typing" || m.type === "performed");
+  const farGotTypOrPerf = far.since(kfP).some((m) => m.type === "typing" || m.type === "performed" || m.type === "log");
+  // WS history (worldlog.readHistory) + spectator snapshot chatTotal (readableSays) without displacing primary sockets
+  const kfH = far.msgs.length;
+  far.send({ type: "history", reqId: "ws-h1", limit: 50 });
+  const wsHist = await tryUntil("Far receives WS history reply", () => far.since(kfH).find((m) => m.type === "history" && m.reqId === "ws-h1"), { ms: 2000, step: 20 });
+  const wsHistTexts = (wsHist?.entries ?? []).map((e) => e.args?.text);
+  const far2 = await sock("Far", { spectate: true });
+  const ann2 = await sock("Ann", { spectate: true });
+  ok(sayAtt.ok && !!nearGotTyp && !!nearGotPerf && !specGotOpen && !farAuxGotOpen && !farGotTypOrPerf
+    && wsHistTexts.includes("now-close") && !wsHistTexts.includes("close-only") && !wsHistTexts.includes("attested-close")
+    && typeof far2.snap?.chat?.chatTotal === "number" && typeof ann2.snap?.chat?.chatTotal === "number"
+    && far2.snap.chat.chatTotal === 2 && far2.snap.chat.chatTotal < ann2.snap.chat.chatTotal,
+    "SP1d PA spectator & aux leg hear 0 at spawn, PF typing gated, performed gated, WS history & chatTotal filtered, spectator earmuffs ignored",
+    { nearGotTyp, nearGotPerf, specGotOpen, farAuxGotOpen, farGotTypOrPerf, wsHistTexts, farTot: far2.snap?.chat?.chatTotal, annTot: ann2.snap?.chat?.chatTotal });
+  for (const s of [proxSpec, farAux, spkVoice, far2, ann2]) s.close();
+
+  // SP2: privacy booth (inOut=0, outIn=0) + honest speech-state disclosure (private booth + PE attenuated room notice)
   const tf0 = (pos) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
   const boothR = await ann.req("create", { components: { transform: tf0([60, 0, 0]), zone: { shape: "box", size: [4, 4, 4] }, "audio-volume": { label: "Confessional", inOut: 0, outIn: 0 } } });
   const studyR = await ann.req("create", { components: { transform: tf0([80, 0, 0]), zone: { shape: "box", size: [4, 4, 4] }, "audio-volume": { label: "Study", inOut: 0.3, outIn: 1 } } });
@@ -260,8 +302,9 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   inA.at(60, 0); inB.at(61, 0); out.at(80, 0);
   const boothState = await tryUntil("InA receives debounced booth speech-state", () => inA.since(kaSt).find((m) => m.type === "speech-state" && m.zone?.id === boothId), { ms: 2000, step: 30 });
   const studyState = await tryUntil("Out receives debounced study speech-state", () => out.since(koSt).find((m) => m.type === "speech-state" && m.zone?.id === studyId), { ms: 2000, step: 30 });
-  ok(!!boothState && /owners can read it/i.test(boothState.zone?.notice ?? "") && !!studyState && studyState.zone?.notice == null,
-    "SP2 speech-state disclosure fires strictly when inOut===0 (owners can read it) and is omitted for attenuated inOut>0 volumes",
+  ok(!!boothState && boothState.zone?.private === true && /owners can read it/i.test(boothState.zone?.notice ?? "")
+    && !!studyState && studyState.zone?.private === false && /Voice is quieter outside.*text still reaches/i.test(studyState.zone?.notice ?? ""),
+    "SP2 speech-state gives private owner-readChat notice for inOut===0 and honest attenuated text-range notice for 0<inOut<1 (PE)",
     { boothR, boothState, studyState });
 
   out.at(63, 0); await Promise.all([inA.req("help"), inB.req("help"), out.req("help")]);
@@ -283,6 +326,20 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     "SP2b inOut=0 booth delivers live say+caption+typing inside, sends 0 bytes to Out (3 m) and spectator, hides from Out history, keeps owner readChat history",
     { inBGotSay, inBGotCap, inBGotTyp, outGotSecret, specGotSecret, outHas: outTexts.includes("booth-secret"), annHas: annTexts.includes("booth-secret") });
 
+  // SP2d (PB): builder wraps booth in a larger higher-priority audio-volume — booth stays private and notice stays private
+  await ann.req("set", { id: "@world", component: `roles:${out.actor}`, value: { role: "builder" } });
+  const wrapR = await out.req("create", { components: { transform: tf0([60, 0, 0]), zone: { shape: "box", size: [20, 4, 20], priority: 10 }, "audio-volume": { label: "Confessional", inOut: 1, outIn: 1 } } });
+  const wrapId = wrapR.refs?.[0]?.id;
+  const koPb = out.msgs.length;
+  await inA.req("say", { text: "still-isolated-under-wrapper" });
+  await pause("confirm PB wrapper does not dissolve booth", 150);
+  const outGotWrapped = out.since(koPb).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "still-isolated-under-wrapper"));
+  const inALastSt = [...inA.msgs].reverse().find((m) => m.type === "speech-state");
+  ok(wrapR.ok && !outGotWrapped && inALastSt?.zone?.private === true && /owners can read it/i.test(inALastSt?.zone?.notice ?? ""),
+    "SP2d PB higher-priority enclosing volume authored by builder cannot dissolve an inOut===0 booth or spoof its privacy state",
+    { wrapR: wrapR.ok, outGotWrapped, inALastSt });
+  await out.req("delete", { id: wrapId });
+
   // SP2c: disabled:true on booth opens the door immediately
   await ann.req("set", { id: boothId, component: "disabled", value: true });
   const ko3 = out.msgs.length;
@@ -290,12 +347,11 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const outGotOpen = await tryUntil("Out hears door-open once booth disabled", () => out.since(ko3).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "door-open")), { ms: 3000, step: 20 });
   ok(!!outGotOpen, "SP2c disabling the audio-volume opens the door immediately");
 
-  // SP3: listening-bug script outside a re-enabled inOut=0 booth (non-readChat builder sponsor) gets 0 triggers on booth speech,
-  //      while public speech outside DOES trigger it (positive control proving the script is live)
+  // SP3 (PD): listening-bug script placed INSIDE a re-enabled inOut=0 booth (non-readChat builder sponsor) gets 0 triggers on booth speech,
+  //           while public speech outside DOES trigger it (positive control proving the script is live)
   await ann.req("set", { id: boothId, component: "disabled", value: false });
-  await ann.req("set", { id: "@world", component: `roles:${out.actor}`, value: { role: "builder" } });
   const upBug = await out.req("upload", { text: `world.on("say", (ev) => { world.set("self", "label", "heard:" + ev.text); });\n` });
-  const bugR = await out.req("create", { components: { transform: tf0([63, 0, 0]), label: "silent", "script:bug": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
+  const bugR = await out.req("create", { components: { transform: tf0([60, 0, 0]), label: "silent", "script:bug": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
   const bugId = bugR.refs?.[0]?.id;
   await inA.req("say", { text: "still-private" });
   await pause("give any errant script trigger time to fire", 200);
@@ -306,28 +362,34 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     return r?.components?.label === "heard:public-word" ? r.components.label : null;
   }, { ms: 2000, step: 50 });
   ok(upBug.ok && bugR.ok && bugBefore === "silent" && bugAfter === "heard:public-word",
-    "SP3 listening-bug script outside an inOut=0 booth (non-readChat sponsor) gets 0 booth triggers while still firing on public speech",
+    "SP3 PD builder script placed INSIDE an inOut=0 booth gets 0 booth triggers while still firing on public speech",
     { bugBefore, bugAfter, upBug: upBug.ok, bugR: bugR.ok });
   await out.req("delete", { id: bugId });
 
-  // SP3b (review MUST #2): an in-booth script logging booth speech has its console ring redacted for non-readChat Out via BOTH scripts verb and WS debug
-  const upLog = await ann.req("upload", { text: `world.on("say", (ev) => { console.log("secret-ring:" + ev.text); });\n` });
-  const inScrR = await ann.req("create", { components: { transform: tf0([60, 0, 0]), "script:ear": { src: upLog.src, scope: { ids: "self", comps: [] }, on: ["say"] } } });
+  // SP3b + SP3c (PC): owner's readChat-sponsored script firing on booth speech redacts console ring for Out
+  //                   AND anonymizes body.trigger / cause / event.by / event.seq so live log & history leak neither speaker nor seq
+  const upLog = await ann.req("upload", { text: `world.on("say", (ev) => { console.log("secret-ring:" + ev.text); world.set("self", "label", "tick"); });\n` });
+  const inScrR = await ann.req("create", { components: { transform: tf0([60, 0, 0]), label: "init", "script:ear": { src: upLog.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
   const inScrId = inScrR.refs?.[0]?.id;
+  const koPc = out.msgs.length;
   await inA.req("say", { text: "ring-secret" });
   const annDbgSeen = await tryUntil("owner sees ring-secret in scripts ring", async () => {
     const r = await ann.req("scripts", { id: inScrId });
     return JSON.stringify(r).includes("secret-ring:ring-secret");
   }, { ms: 2000, step: 50 });
+  const outScrAct = await tryUntil("Out sees anonymized script request entry", () =>
+    out.since(koPc).flatMap((m) => (m.type === "log" ? m.entries ?? [] : [])).find((e) => e.kind === "request" && e.verb === "script" && e.actor === `script:${inScrId}`),
+    { ms: 2000, step: 20 });
   const outScripts = await out.req("scripts", { id: inScrId });
   const koDbg = out.msgs.length;
   out.send({ type: "debug", reqId: "d1", script: `${inScrId}/ear` });
   const outDbg = await tryUntil("Out receives debug script answer", () => out.since(koDbg).find((m) => m.type === "debug" && m.reqId === "d1"), { ms: 2000, step: 30 });
   const outScriptsStr = JSON.stringify(outScripts), outDbgStr = JSON.stringify(outDbg);
   ok(!!annDbgSeen && !outScriptsStr.includes("ring-secret") && /could not hear/i.test(outScriptsStr)
-    && !outDbgStr.includes("ring-secret") && /could not hear/i.test(outDbgStr),
-    "SP3b in-booth script console ring is visible to owner (readChat) and redacted for non-readChat Out via both scripts verb and WS debug",
-    { annDbgSeen, outScriptsStr: outScriptsStr.slice(0, 260), outDbgStr: outDbgStr.slice(0, 260) });
+    && !outDbgStr.includes("ring-secret") && /could not hear/i.test(outDbgStr)
+    && !!outScrAct && outScrAct.body?.trigger === undefined && outScrAct.body?.event?.by === undefined && outScrAct.body?.event?.seq === undefined,
+    "SP3b/c owner booth script redacts console ring for Out AND anonymizes trigger/event.by/event.seq (PC)",
+    { annDbgSeen, outScrAct, outScriptsStr: outScriptsStr.slice(0, 260), outDbgStr: outDbgStr.slice(0, 260) });
   await ann.req("delete", { id: inScrId });
 
   // SP4: stage widening (60 m) + earmuffs narrow-only clamp (5 m)

@@ -1,16 +1,16 @@
-// speechgate — ONE server-side gate for every speech route (#67):
+// speech-gate — ONE server-side gate for every speech route (#67):
 //   1. live say entries (WorldLog.afterWrite → broadcastEntries, zero live bytes when withheld, `after` cursor on next send)
 //   2. live voice RTP fanout (Sfu.setSpeechGate)
-//   3. live voice captions (server/messages.ts caption)
-//   4. history / catch_up readback (WorldLog.readHistory + authority/reads.js via sayAudible; readChat keeps full access)
+//   3. live voice captions & typing (server/messages.ts caption, typing)
+//   4. history / catch_up / readableSays / performed (WorldLog + authority/reads.js via sayAudible; readChat keeps full access)
 //   5. mentions / chimes (only fire on delivered says)
-//   6. script `on: ["say"]` triggers (blocked outside an inOut===0 audio-volume unless script entity is inside or sponsor holds readChat)
-//   7. speech-state presence updates (honest privacy entry notice strictly when inOut===0 + live inRange list)
+//   6. script `on: ["say"]` triggers (blocked inside any inOut===0 booth unless sponsor holds readChat; booth triggers anonymized)
+//   7. speech-state presence updates (event-driven + 250 ms zone debounce; honest notice on private & attenuated rooms)
 
 import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 import { opsOf } from "../shared/protocol/fold.js";
-import { audioVolumesOf, audioVolumeAt, inZoneShape } from "../shared/zone.js";
+import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
 import { worldPose } from "../shared/protocol/simlayer.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 
@@ -27,6 +27,7 @@ export class SpeechGate {
   private cfg = { ...SPEECH_DEFAULTS };
   private volumes: any[] = [];
   private spawnPos: [number, number, number] = [0, 0, 0];
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   /** listener client → (`${mode}:${speakerKey}` → wasInRange) for 1.10× distance exit hysteresis */
   private inRange = new WeakMap<Client, Map<string, boolean>>();
   /** listener client → debounced zone state so threshold steps don't flap */
@@ -37,6 +38,10 @@ export class SpeechGate {
   private audience = new Map<number, Set<string>>();
 
   constructor(private w: World) {}
+
+  dispose() {
+    if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
+  }
 
   private refresh() {
     const seq = this.w.log?.seq ?? -1;
@@ -50,15 +55,20 @@ export class SpeechGate {
     this.spawnPos = pos3(sp) ?? [0, 0, 0];
   }
 
-  /** Authoritative world position of a client's body (or spawn anchor for a bodiless spectator). */
+  /** Whether proximity speech or any audio-volume is active in this world (false = exact legacy global behavior). */
+  isActive(): boolean {
+    this.refresh();
+    return this.cfg.proximity || this.volumes.length > 0;
+  }
+
+  /** Authoritative world position of an embodied client's body.
+   *  PA (#67): spectators return null (never spawn); aux legs inherit ONLY their primary embodied body's position (or null). */
   posOf(c: Client): [number, number, number] | null {
-    if (c.spectator) {
-      if (c.surface === "voice" && c.auxBound) {
-        const primary = this.primaryFor(c.id, c.actorId);
-        return primary ? this.posOf(primary) : this.spawnPos;
-      }
-      return this.spawnPos;
+    if ((c.surface ?? "world") !== "world") {
+      const primary = this.primaryFor(c.id, c.actorId);
+      return primary ? this.posOf(primary) : null;
     }
+    if (c.spectator) return null;
     return pos3(c.lastPose?.p) ?? this.spawnPos;
   }
 
@@ -106,16 +116,24 @@ export class SpeechGate {
     this.refresh();
     if (speakerActor && listener.actorId && speakerActor === listener.actorId) {
       const sp = speakerPos ?? this.posOf(listener);
-      const z = sp ? audioVolumeAt(this.volumes, sp) : null;
+      const z = sp ? (audioVolumesAt(this.volumes, sp)[0] ?? null) : null;
       return { audible: true, gain: 1, distance: 0, speakerZone: z, listenerZone: z, effectiveRadius: Infinity };
     }
-    const listenerPos = this.posOf(listener);
+    const isAux = (listener.surface ?? "world") !== "world";
+    const primary = isAux ? this.primaryFor(listener.id, listener.actorId) : null;
+    const bodiless = isAux ? !primary : Boolean(listener.spectator);
+    // PA (#67): a readChat spectator / unbound aux leg (e.g. owner observer, chatbridge with readChat) hears all text.
+    if (bodiless && mode === "text" && this.w.isAdmin(listener)) {
+      const spkVol = speakerPos ? (audioVolumesAt(this.volumes, speakerPos)[0] ?? null) : null;
+      return { audible: true, gain: 1, distance: null, speakerZone: spkVol, listenerZone: null, effectiveRadius: Infinity };
+    }
+    const listenerPos = isAux ? (primary ? this.posOf(primary) : null) : this.posOf(listener);
     const was = this.wasIn(listener, mode, speakerKey);
     const v = speechGain(this.cfg, this.volumes, speakerPos, listenerPos, {
       mode,
       wasInRange: was,
-      earmuffs: listener.earmuffsRadius ?? null,
-      bodilessListener: Boolean(listener.spectator && !(listener.surface === "voice" && listener.auxBound)),
+      earmuffs: (isAux ? primary?.earmuffsRadius : listener.earmuffsRadius) ?? null,
+      bodilessListener: bodiless,
     });
     if (updateHysteresis) this.setIn(listener, mode, speakerKey, v.audible);
     return v;
@@ -131,35 +149,31 @@ export class SpeechGate {
 
   /** Live caption filter (`server/messages.ts`). */
   broadcastCaption(sender: Client, msg: Record<string, unknown>) {
+    if (!this.isActive()) { this.w.broadcast(msg, sender); return; }
     const speakerPos = this.posOf(sender);
     const speakerActor = sender.actorId ?? null;
     const speakerKey = speakerActor ?? sender.id;
     const raw = JSON.stringify(msg);
     for (const c of this.w.clients) {
       if (c === sender) continue;
-      const v = this.evalSpeech(speakerActor, speakerKey, speakerPos, c, "text", true);
-      if (v.audible) {
+      if (this.evalSpeech(speakerActor, speakerKey, speakerPos, c, "text", true).audible) {
         try { c.ws.send(raw); } catch {}
       }
     }
   }
 
-  /** Live typing filter (`server/messages.ts`): keeps open-air typing global while isolating `inOut === 0` privacy booths. */
+  /** Live typing filter (`server/messages.ts`, PF): follows the exact same speech gate as say in proximity/volume worlds. */
   broadcastTyping(sender: Client, msg: Record<string, unknown>) {
-    this.refresh();
+    if (!this.isActive()) { this.w.broadcast(msg, sender); return; }
     const speakerPos = this.posOf(sender);
-    const speakerZone = speakerPos ? audioVolumeAt(this.volumes, speakerPos) : null;
+    const speakerActor = sender.actorId ?? null;
+    const speakerKey = speakerActor ?? sender.id;
     const raw = JSON.stringify(msg);
-    const isolated = !!(speakerZone && speakerZone.inOut === 0);
     for (const c of this.w.clients) {
       if (c === sender) continue;
-      if (isolated && !(sender.actorId && c.actorId && sender.actorId === c.actorId)) {
-        const bodiless = Boolean(c.spectator && !(c.surface === "voice" && c.auxBound));
-        const lp = bodiless ? null : this.posOf(c);
-        const lz = lp ? audioVolumeAt(this.volumes, lp) : null;
-        if (!lz || lz.id !== speakerZone.id) continue;
+      if (this.evalSpeech(speakerActor, speakerKey, speakerPos, c, "text", false).audible) {
+        try { c.ws.send(raw); } catch {}
       }
-      try { c.ws.send(raw); } catch {}
     }
   }
 
@@ -177,15 +191,53 @@ export class SpeechGate {
     return undefined;
   }
 
+  /** Collect display names referenced by a single non-say entry (actor + any @world roles:<id> ops). */
+  private addEntryNames(c: Client, e: any, allNames: Record<string, string> | null, into: Record<string, string> | null): Record<string, string> | null {
+    const add = (id: unknown) => {
+      const n = this.takeName(c, id, allNames);
+      if (n) (into ??= {})[String(id)] = n;
+    };
+    add(e?.actor);
+    if (e?.kind === "change") {
+      let ops: any[] = [];
+      try { ops = opsOf(e); } catch {}
+      for (const o of ops) if (o?.id === "@world" && String(o.comp ?? "").startsWith("roles:")) add(String(o.comp).slice(6));
+    }
+    return into;
+  }
+
   /** Per-client log broadcast (`WorldLog.afterWrite`):
-   *  - Withheld says send 0 bytes live (no timing side-channel, no speaker name leak).
-   *  - Next deliverable batch carries `after: c.sentSeq` so `replica.js` advances cleanly while preserving dropped-packet detection.
+   *  - Legacy worlds without @world.speech or audio-volumes broadcast identically to main (zero audience tracking).
+   *  - Active worlds send 0 live bytes on withheld says and attach `after: c.sentSeq` on next deliverable batch.
    *  - Audible says carry per-listener `speech: {[seq]: {loudness, distance}}`. */
-  broadcastEntries(from: number, entries: any[], allNames: Record<string, string> | null, nameOf: (id: string) => string | undefined) {
-    this.refresh();
-    const hasSay = entries.some((e) => e?.kind === "say");
+  broadcastEntries(from: number, entries: any[], allNames: Record<string, string> | null) {
+    const active = this.isActive();
     const wired = entries.map(wireEntry);
 
+    if (!active) {
+      const basePayload = { type: "log", world: this.w.name, from, entries: wired, ...(allNames ? { names: allNames } : {}) };
+      const raw = JSON.stringify(basePayload);
+      for (const c of this.w.clients) {
+        const needsAfter = c.sentSeq !== undefined && c.sentSeq < from - 1;
+        if (needsAfter || this.deferredNames.get(c)?.size) {
+          let sendNames: Record<string, string> | null = allNames && Object.keys(allNames).length ? { ...allNames } : null;
+          for (const e of entries) sendNames = this.addEntryNames(c, e, allNames, sendNames);
+          const payload = {
+            type: "log", world: this.w.name, from,
+            ...(needsAfter ? { after: c.sentSeq } : {}),
+            entries: wired,
+            ...(sendNames ? { names: sendNames } : {}),
+          };
+          try { c.ws.send(JSON.stringify(payload)); } catch {}
+        } else {
+          try { c.ws.send(raw); } catch {}
+        }
+        c.sentSeq = from + entries.length - 1;
+      }
+      return;
+    }
+
+    const hasSay = entries.some((e) => e?.kind === "say");
     // Record per-say audience before sending so concurrent/subsequent history reads see it immediately.
     const sayAudienceByIdx = new Map<number, Set<string>>();
     const sayPosByIdx = new Map<number, [number, number, number] | null>();
@@ -206,19 +258,7 @@ export class SpeechGate {
       if (!hasSay) {
         let sendNames: Record<string, string> | null = allNames && Object.keys(allNames).length ? { ...allNames } : null;
         if (this.deferredNames.get(c)?.size) {
-          for (const e of entries) {
-            const n1 = this.takeName(c, e?.actor, allNames);
-            if (n1) (sendNames ??= {})[String(e.actor)] = n1;
-            if (e?.kind === "change") {
-              let ops: any[] = [];
-              try { ops = opsOf(e); } catch {}
-              for (const o of ops) if (o?.id === "@world" && String(o.comp ?? "").startsWith("roles:")) {
-                const rid = String(o.comp).slice(6);
-                const n2 = this.takeName(c, rid, allNames);
-                if (n2) (sendNames ??= {})[rid] = n2;
-              }
-            }
-          }
+          for (const e of entries) sendNames = this.addEntryNames(c, e, allNames, sendNames);
         }
         const after = c.sentSeq !== undefined && c.sentSeq < from - 1 ? c.sentSeq : undefined;
         const payload: Record<string, unknown> = {
@@ -265,10 +305,7 @@ export class SpeechGate {
           const actor = String(e.actor ?? "");
           const v = this.evalSpeech(actor || null, actor || `seq:${seq}`, sayPosByIdx.get(i) ?? null, c, "text", true);
           if (!v.audible) {
-            if (actor) {
-              const nm = allNames?.[actor] ?? (this.deferredNames.get(c)?.has(actor) ? undefined : nameOf(actor));
-              if (allNames && actor in allNames && nm) this.deferName(c, actor, nm);
-            }
+            if (actor && allNames && actor in allNames && allNames[actor]) this.deferName(c, actor, allNames[actor]);
             flush();
             continue;
           }
@@ -286,12 +323,7 @@ export class SpeechGate {
         } else {
           if (runStart < 0) runStart = seq;
           runEntries.push(wired[i]);
-          addName(e?.actor);
-          if (e?.kind === "change") {
-            let ops: any[] = [];
-            try { ops = opsOf(e); } catch {}
-            for (const o of ops) if (o?.id === "@world" && String(o.comp ?? "").startsWith("roles:")) addName(String(o.comp).slice(6));
-          }
+          runNames = this.addEntryNames(c, e, allNames, runNames);
         }
       }
       flush();
@@ -306,29 +338,28 @@ export class SpeechGate {
     }
   }
 
-  /** History / catch_up / script-ring / attest filter for non-readChat readers (owners / readChat pass floor === null and bypass this).
-   *  Fails closed on unrecorded or evicted seqs so >MAX_AUDIENCE_MEMORY eviction never leaks private-booth or out-of-range says. */
+  /** History / catch_up / readableSays / script-ring / attest filter for non-readChat readers.
+   *  Legacy worlds without @world.speech or audio-volumes (and no recorded booth says) behave identically to main.
+   *  Active worlds fail closed on unrecorded/evicted seqs so eviction never leaks private or out-of-range says. */
   sayAudible(actor: string | null, seq: number): boolean {
     const set = this.audience.get(seq);
-    if (set === undefined) return false;
-    return !!actor && set.has(actor);
+    if (set !== undefined) return !!actor && set.has(actor);
+    if (!this.isActive()) return true;
+    return false;
   }
 
-  /** Script `on: ["say"]` gate: blocks scripts outside an inOut===0 audio-volume unless their host entity is inside that
-   *  exact volume (respecting nested higher-priority volumes) or their sponsor holds `readChat`. */
-  scriptHearsSay(st: any, scriptEntityId: string, sponsorActor: string | null, speakerActor: string): boolean {
+  /** Whether `speakerActor` is currently inside ANY `inOut === 0` privacy booth (PB-safe across nested volumes). */
+  sayIsPrivate(speakerActor: string): boolean {
     this.refresh();
     const sp = this.speakerPosOf(speakerActor);
-    if (!sp) return true;
-    const vz = audioVolumeAt(this.volumes, sp);
-    if (!vz || vz.inOut > 0) return true;
-    if (scriptEntityId === vz.id) return true;
-    if (sponsorActor && this.w.log?.may(sponsorActor, "readChat")) return true;
-    if (scriptEntityId !== "@world") {
-      const pose = worldPose(st, scriptEntityId);
-      if (pose?.pos && audioVolumeAt(this.volumes, pose.pos)?.id === vz.id) return true;
-    }
-    return false;
+    return !!sp && audioVolumesAt(this.volumes, sp).some((v) => v.inOut === 0);
+  }
+
+  /** Script `on: ["say"]` gate (PD + PB): inside ANY `inOut === 0` booth, NO script hears booth speech
+   *  unless its sponsor holds `readChat` (even if the script entity sits inside the booth). */
+  scriptHearsSay(_st: any, _scriptEntityId: string, sponsorActor: string | null, speakerActor: string): boolean {
+    if (!this.sayIsPrivate(speakerActor)) return true;
+    return !!(sponsorActor && this.w.log?.may(sponsorActor, "readChat"));
   }
 
   /** Set listener earmuffs radius (m) or null to disable; never widens past world/volume rules. */
@@ -337,15 +368,25 @@ export class SpeechGate {
     this.syncStates(Date.now(), c);
   }
 
+  /** Event-driven hook on pose position change (replaces global 250 ms polling). */
+  onPoseMoved(_c: Client) {
+    if (!this.isActive()) return;
+    this.syncStates(Date.now());
+  }
+
   /** Push debounced `speech-state` updates when a client's active audio-volume, effective radius, or audible set changes. */
   syncStates(now = Date.now(), forceClient?: Client) {
     this.refresh();
     const embodied = [...this.w.clients].filter((o) => !o.spectator && (o.surface ?? "world") === "world");
     const targets = forceClient ? [forceClient] : embodied;
+    let hasPendingZone = false;
     for (const c of targets) {
       if (c.spectator || (c.surface ?? "world") !== "world") continue;
       const myPos = this.posOf(c);
-      const rawZone = myPos ? audioVolumeAt(this.volumes, myPos) : null;
+      const rawVols = myPos ? audioVolumesAt(this.volumes, myPos) : [];
+      // PB (#67): any containing inOut===0 booth keeps priority for private state & notice even under an enclosing higher-priority volume.
+      const rawPriv = rawVols.find((v) => v.inOut === 0) ?? null;
+      const rawZone = rawPriv ?? rawVols[0] ?? null;
       const rawId = rawZone?.id ?? null;
 
       let hold = this.zoneHold.get(c);
@@ -355,15 +396,19 @@ export class SpeechGate {
       } else if (rawId !== hold.id) {
         if (hold.pendingId !== rawId) {
           hold.pendingId = rawId; hold.pendingAt = now;
+          hasPendingZone = true;
         } else if (now - hold.pendingAt >= ZONE_DEBOUNCE_MS) {
           hold.id = rawId;
+        } else {
+          hasPendingZone = true;
         }
       } else {
         hold.pendingId = rawId; hold.pendingAt = now;
       }
 
       const activeZone = hold.id ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null;
-      const notice = audioVolumeNotice(activeZone);
+      const activeVols = activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : [];
+      const notice = audioVolumeNotice(activeZone, this.cfg, activeVols);
       const inRange: string[] = [];
       for (const o of embodied) {
         if (o === c) continue;
@@ -393,7 +438,7 @@ export class SpeechGate {
         zone: activeZone ? {
           id: activeZone.id,
           label: activeZone.label,
-          private: activeZone.inOut === 0,
+          private: activeVols.some((v) => v.inOut === 0),
           inOut: activeZone.inOut,
           outIn: activeZone.outIn,
           ...(activeZone.audioNear != null ? { near: activeZone.audioNear } : {}),
@@ -406,6 +451,12 @@ export class SpeechGate {
         c.speechStateKey = key;
         try { c.ws.send(key); } catch {}
       }
+    }
+    if (hasPendingZone && !this.debounceTimer) {
+      this.debounceTimer = setTimeout(() => {
+        this.debounceTimer = null;
+        this.syncStates(Date.now());
+      }, ZONE_DEBOUNCE_MS);
     }
   }
 }

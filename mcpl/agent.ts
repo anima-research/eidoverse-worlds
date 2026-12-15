@@ -397,7 +397,7 @@ export class WorldAgent {
   worldInfo: Record<string, unknown> = {};
   speechState: any = null;
   earmuffsRadius: number | null = null;
-  private lastPrivateZone: { id: string; label: string } | null = null;
+  private lastPrivateZone: { id: string; label: string; notice?: string } | null = null;
   briefing: ReturnType<typeof resolveBriefing> = null;
   private resolveRelative: boolean;
   private ticker: ReturnType<typeof setInterval> | null = null;
@@ -760,10 +760,10 @@ export class WorldAgent {
           case "speech-state": {
             this.speechState = msg;
             const z = (msg as any).zone ?? null;
-            if (z?.private && z.notice) {
-              if (this.lastPrivateZone?.id !== z.id) {
+            if (z?.notice) {
+              if (this.lastPrivateZone?.id !== z.id || this.lastPrivateZone?.notice !== z.notice) {
                 this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: z.notice });
-                this.lastPrivateZone = { id: z.id, label: z.label || z.id };
+                this.lastPrivateZone = { id: z.id, label: z.label || z.id, notice: z.notice };
               }
             } else if (this.lastPrivateZone) {
               this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: `Left ${this.lastPrivateZone.label}.` });

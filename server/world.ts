@@ -174,8 +174,8 @@ export class World {
   private logHost(log: WorldLog) {
     return {
       broadcast: (msg: unknown) => this.broadcast(msg),
-      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null, nameOf: (id: string) => string | undefined) =>
-        this.speechGate.broadcastEntries(from, entries, names, nameOf),
+      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) =>
+        this.speechGate.broadcastEntries(from, entries, names),
       rightsChanged: () => onRightsChanged(this),
       speechChanged: () => this.speechGate.syncStates(Date.now()),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
@@ -186,6 +186,7 @@ export class World {
       sayFloor: (actor: string) => this.sayFloor(actor),
       sayAudible: (actor: string | null, seq: number) => this.speechGate.sayAudible(actor, seq),
       scriptHearsSay: (st: any, sid: string, sponsor: string | null, actor: string) => this.speechGate.scriptHearsSay(st, sid, sponsor, actor),
+      sayIsPrivate: (actor: string) => this.speechGate.sayIsPrivate(actor),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },
@@ -236,6 +237,7 @@ export class World {
     try {
       this.log.retire();
       this.scripts.disposeAll();
+      this.speechGate.dispose();
       this.speechGate = new SpeechGate(this);
       this.log = this.openLog(); opened = true;
       this.scripts = new WorldScripts(this.log);

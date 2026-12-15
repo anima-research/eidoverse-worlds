@@ -304,21 +304,21 @@ export function sendEarmuffs(radius) {
   }
 }
 
-let lastPrivateZone = null;
-let lastPrivateWorld = null;
+let lastNoticedZone = null;
+let lastNoticedWorld = null;
 function onSpeechState(msg) {
   net.speechState = msg;
   const z = msg.zone ?? null;
-  if (z?.private && z.notice) {
-    if (lastPrivateZone?.id !== z.id || lastPrivateWorld !== CONFIG.world) {
+  if (z?.notice) {
+    if (lastNoticedZone?.id !== z.id || lastNoticedZone?.notice !== z.notice || lastNoticedWorld !== CONFIG.world) {
       logChat('*', z.notice);
-      lastPrivateZone = { id: z.id, label: z.label || z.id };
-      lastPrivateWorld = CONFIG.world;
+      lastNoticedZone = { id: z.id, label: z.label || z.id, notice: z.notice };
+      lastNoticedWorld = CONFIG.world;
     }
-  } else if (lastPrivateZone) {
-    logChat('*', `Left ${lastPrivateZone.label}.`);
-    lastPrivateZone = null;
-    lastPrivateWorld = null;
+  } else if (lastNoticedZone) {
+    logChat('*', `Left ${lastNoticedZone.label}.`);
+    lastNoticedZone = null;
+    lastNoticedWorld = null;
   }
   bus.emit('speech-state', msg);
 }

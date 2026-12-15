@@ -137,10 +137,27 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   // PS4: honest privacy disclosure strictly when inOut === 0
   const quietRoom = makeBoxVol('quiet', [10, 0, 0], [4, 4, 4], { label: 'Study', inOut: 0.3, outIn: 0 });
   const nBooth = audioVolumeNotice(booth);
-  const nQuiet = audioVolumeNotice(quietRoom);
-  check('PS4 audioVolumeNotice fires strictly when inOut===0 and discloses owner readChat access',
-    typeof nBooth === 'string' && /owners can read it/i.test(nBooth) && /Booth/.test(nBooth) && nQuiet === null,
-    JSON.stringify({ nBooth, nQuiet }));
+  const nQuiet = audioVolumeNotice(quietRoom, proxCfg);
+  const nQuietLegacy = audioVolumeNotice(quietRoom, legacyCfg);
+  check('PS4 audioVolumeNotice discloses owner readChat when inOut===0 and gives honest text-range notice on attenuated inOut>0 rooms (PE)',
+    typeof nBooth === 'string' && /owners can read it/i.test(nBooth) && /Booth/.test(nBooth)
+    && typeof nQuiet === 'string' && /Voice is quieter outside/.test(nQuiet) && /20 m/.test(nQuiet)
+    && typeof nQuietLegacy === 'string' && /whole world/.test(nQuietLegacy),
+    JSON.stringify({ nBooth, nQuiet, nQuietLegacy }));
+
+  // PS4b (PB + uncovered mutant #1): higher-priority enclosing volume CANNOT dissolve an inner inOut===0 booth,
+  // and inOut===0 booths still isolate outside listeners in legacy (proximity: false) worlds.
+  const wrapper = { ...makeBoxVol('wrap', [0, 0, 0], [30, 6, 30], { label: 'Booth', inOut: 1, outIn: 1 }), priority: 10 };
+  const nestedVols = [booth, wrapper]; // priority ascending: wrapper wins audioVolumeAt, booth still contains speaker
+  const pbOut = speechGain(proxCfg, nestedVols, [0, 0, 0], [5, 0, 0]);
+  const pbIn = speechGain(proxCfg, nestedVols, [0, 0, 0], [1, 0, 0]);
+  const pbNotice = audioVolumeNotice(wrapper, proxCfg, [wrapper, booth]);
+  const legacyBooth = speechGain(legacyCfg, [booth], [0, 0, 0], [5, 0, 0]);
+  const paSpecProx = speechGain(proxCfg, [], [0, 0, 0], [0, 0, 0], { bodilessListener: true });
+  check('PS4b higher-priority enclosing volume never dissolves inner inOut===0 booth (PB); legacy world booth still blocks outside; prox spectator hears nothing (PA)',
+    !pbOut.audible && pbIn.audible && typeof pbNotice === 'string' && /owners can read it/i.test(pbNotice)
+    && !legacyBooth.audible && !paSpecProx.audible,
+    JSON.stringify({ pbOut, pbIn, pbNotice, legacyBooth, paSpecProx }));
 
   // PS5: stage widening + earmuffs narrow-only clamp (never widens past world or booth)
   const stage = makeBoxVol('stage', [50, 0, 0], [6, 4, 6], { label: 'Stage', inOut: 1, outIn: 1, near: 15, radius: 60 });
@@ -180,15 +197,31 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
     !badRes.audible && zeroNear.audible && zeroNear.gain === 1 && Number.isFinite(nanVolRes.gain),
     JSON.stringify({ badRes, zeroNear, nanVolRes }));
 
-  // PS8: SpeechGate sayAudible fails closed on unrecorded/evicted seqs, and text/voice hysteresis stay independent
-  const fakeWorld = { name: 'w', clients: new Set(), log: { seq: 0, live: { state: () => ({ entities: { '@world': { c: {} } } }) } } };
-  const sg = new SpeechGate(fakeWorld);
+  // PS8: legacy worlds skip sayAudible (exact main parity); proximity worlds fail closed on unrecorded/evicted seqs;
+  // text/voice hysteresis stay independent; real SpeechGate.canHearVoice enforces distance, booth, and earmuffs.
+  const legacyWorld = { name: 'w', clients: new Set(), isAdmin: () => false, log: { seq: 0, live: { state: () => ({ entities: { '@world': { c: {} } } }) } } };
+  const sgLegacy = new SpeechGate(legacyWorld);
   const cLis = { id: 'Lis', actorId: 'u-lis', spectator: false, surface: 'world', lastPose: { p: [21, 0, 0] } };
-  const textAt21 = sg.evalSpeech('u-spk', 'u-spk', [0, 0, 0], cLis, 'text', true);
-  const voiceAt21 = sg.evalSpeech('u-spk', 'u-spk', [0, 0, 0], cLis, 'voice', true);
-  check('PS8 sayAudible fails closed on unrecorded/evicted seqs; legacy global text at 21 m never widens voice entry past 20 m',
-    sg.sayAudible('u-lis', 99999) === false && textAt21.audible === true && voiceAt21.audible === false,
-    JSON.stringify({ unrecorded: sg.sayAudible('u-lis', 99999), textAt21: textAt21.audible, voiceAt21: voiceAt21.audible }));
+  const textAt21 = sgLegacy.evalSpeech('u-spk', 'u-spk', [0, 0, 0], cLis, 'text', true);
+  const voiceAt21 = sgLegacy.evalSpeech('u-spk', 'u-spk', [0, 0, 0], cLis, 'voice', true);
+
+  const cSpkV = { id: 'Spk', actorId: 'u-spk', spectator: false, surface: 'world', lastPose: { p: [0, 0, 0] } };
+  const cLisV = { id: 'Lis', actorId: 'u-lis', spectator: false, surface: 'world', lastPose: { p: [10, 0, 0] }, earmuffsRadius: null };
+  const proxWorld = {
+    name: 'p', clients: new Set([cSpkV, cLisV]), isAdmin: () => false,
+    log: { seq: 1, live: { state: () => ({ entities: { '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } } } }) } },
+  };
+  const sgProx = new SpeechGate(proxWorld);
+  const voiceIn = sgProx.canHearVoice('Lis', 'Spk');
+  cLisV.earmuffsRadius = 5;
+  const voiceEar = sgProx.canHearVoice('Lis', 'Spk');
+  cLisV.earmuffsRadius = null; cLisV.lastPose = { p: [30, 0, 0] };
+  const voiceFar = sgProx.canHearVoice('Lis', 'Spk');
+  check('PS8 legacy world skips sayAudible (main parity), prox fails closed, text/voice hysteresis stay separate, real canHearVoice enforces range + earmuffs',
+    sgLegacy.sayAudible(null, 99999) === true && sgProx.sayAudible('u-lis', 99999) === false
+    && textAt21.audible === true && voiceAt21.audible === false
+    && voiceIn === true && voiceEar === false && voiceFar === false,
+    JSON.stringify({ leg: sgLegacy.sayAudible(null, 99999), prox: sgProx.sayAudible('u-lis', 99999), textAt21: textAt21.audible, voiceAt21: voiceAt21.audible, voiceIn, voiceEar, voiceFar }));
 }
 
 S.done();

@@ -34,7 +34,7 @@ export function isWorldSaved(name: string): boolean { const d = path.join(WORLDS
 export type LogHost = {
   broadcast(msg: unknown): void;
   /** Per-client gated log broadcast (#67): filters says through SpeechGate and carries `after` + `speech` per listener. */
-  broadcastEntries?(from: number, entries: Any[], names: Record<string, string> | null, nameOf: (id: string) => string | undefined): void;
+  broadcastEntries?(from: number, entries: Any[], names: Record<string, string> | null): void;
   rightsChanged(): void;
   speechChanged?(): void;
   debug(kind: string, detail: Record<string, unknown>): void;
@@ -50,6 +50,8 @@ export type LogHost = {
   sayAudible?(actor: string | null, seq: number): boolean;
   /** proximity & audio-volume script gate (#67): whether a script on `scriptEntityId` may hear a say by `speakerActor` */
   scriptHearsSay?(st: Any, scriptEntityId: string, sponsorActor: string | null, speakerActor: string): boolean;
+  /** proximity & audio-volume privacy check (#67): whether `speakerActor` is inside an inOut===0 booth */
+  sayIsPrivate?(speakerActor: string): boolean;
   /** target-authored clear of active incoming reaches (#183): installs per-leg relay barriers and returns cleared receipts */
   clearIncomingReaches?(target: string, from: string | null, limb: string | null): { from: string; name: string; target: string; limb: string; point: string | null; state: "released" }[];
   /** after a request: every standing pose that carries a reach is held to the tables as they are now, so a hand a consent
@@ -99,6 +101,7 @@ export class WorldLog {
       sayFloor: (a: string) => (this.host?.sayFloor ? this.host.sayFloor(a) : Infinity),
       sayAudible: (a: string, seq: number) => (this.host?.sayAudible ? this.host.sayAudible(a, seq) : true),
       scriptHearsSay: (st: Any, sid: string, sp: string | null, actor: string) => (this.host?.scriptHearsSay ? this.host.scriptHearsSay(st, sid, sp, actor) : true),
+      sayIsPrivate: (actor: string) => (this.host?.sayIsPrivate ? this.host.sayIsPrivate(actor) : false),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.host?.clearIncomingReaches?.(target, from, limb) ?? null,
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });
@@ -292,7 +295,7 @@ export class WorldLog {
       for (const o of ops) if (o?.id === "@world" && String(o.comp ?? "").startsWith("roles:")) named.add(String(o.comp).slice(6)); }
     const namesMap = named.size ? this.names(named) : null;
     if (this.host?.broadcastEntries) {
-      this.host.broadcastEntries(from, fresh, namesMap, (id) => directoryFor(WORLDS_DIR).nameOf(id) ?? undefined);
+      this.host.broadcastEntries(from, fresh, namesMap);
     } else {
       const msg = { type: "log", world: this.name, from, entries: fresh.map(wireEntry), ...(namesMap ? { names: namesMap } : {}) };
       this.host?.broadcast(msg);

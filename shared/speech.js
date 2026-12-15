@@ -4,7 +4,7 @@
 // any crossed audio-volume boundary (inOut / outIn). Text stays binary: delivered iff gain > 0.
 
 import { gainAt } from "./sound.js";
-import { audioVolumeAt } from "./zone.js";
+import { audioVolumesAt } from "./zone.js";
 
 export const SPEECH_DEFAULTS = Object.freeze({ proximity: false, near: 3, radius: 20 });
 export const NEW_WORLD_SPEECH = Object.freeze({ proximity: true, near: 3, radius: 20 });
@@ -15,17 +15,14 @@ export const SPEECH_MAX_RADIUS = 200;
 const fin = Number.isFinite;
 const pos3 = (p) => Array.isArray(p) && p.length >= 3 && fin(p[0]) && fin(p[1]) && fin(p[2]);
 
-/** Read @world.speech from a folded state or world view. Absent = legacy global open-air text with 3..20 m voice. */
+/** Read @world.speech from a folded state or world view (validated at the authority door by componentspec).
+ *  Absent = legacy global open-air text with 3..20 m voice. */
 export function speechConfigOf(st) {
   const raw = st?.entities?.["@world"]?.c?.speech ?? st?.speech ?? null;
   if (!raw || typeof raw !== "object") return { ...SPEECH_DEFAULTS };
-  const radius = fin(raw.radius) && raw.radius >= 1 && raw.radius <= SPEECH_MAX_RADIUS ? raw.radius : SPEECH_DEFAULTS.radius;
-  const nearRaw = fin(raw.near) && raw.near > 0 && raw.near <= SPEECH_MAX_RADIUS ? raw.near : SPEECH_DEFAULTS.near;
-  return {
-    proximity: raw.proximity === true,
-    near: Math.min(nearRaw, radius),
-    radius,
-  };
+  const radius = fin(raw.radius) && raw.radius > 0 ? raw.radius : SPEECH_DEFAULTS.radius;
+  const near = fin(raw.near) && raw.near > 0 ? Math.min(raw.near, radius) : Math.min(SPEECH_DEFAULTS.near, radius);
+  return { proximity: raw.proximity === true, near, radius };
 }
 
 /** Clamp a listener's optional earmuffs radius (m), or null when off. */
@@ -36,14 +33,30 @@ export function clampEarmuffs(radius) {
   return Math.max(EARMUFFS_MIN_M, Math.min(SPEECH_MAX_RADIUS, n));
 }
 
-/** Server-authored disclosure shown on entering an audio-volume. Returned ONLY when inOut === 0 (never on attenuated rooms where text can still carry outside). */
-export function audioVolumeNotice(vol) {
-  if (!vol || vol.inOut !== 0) return null;
-  const name = vol.label || vol.id;
-  if (vol.outIn === 0) {
-    return `Entered ${name}. People outside can't hear or read you here, and you can't hear them. This world's owners can read it.`;
+/** Server-authored disclosure shown on entering an audio-volume:
+ *  - Any containing volume with inOut === 0 (even when wrapped in a higher-priority volume): private booth disclosure.
+ *  - Attenuated room (0 < inOut < 1): honest notice that voice is quieter outside while text still carries to full range. */
+export function audioVolumeNotice(vol, cfg = null, containingVols = null) {
+  const list = Array.isArray(containingVols) && containingVols.length ? containingVols : (vol ? [vol] : []);
+  const priv = list.find((v) => v && v.inOut === 0) ?? null;
+  if (priv) {
+    const name = priv.label || priv.id;
+    const outBlocked = list.some((v) => v && v.outIn === 0);
+    if (outBlocked) {
+      return `Entered ${name}. People outside can't hear or read you here, and you can't hear them. This world's owners can read it.`;
+    }
+    return `Entered ${name}. People outside can't hear or read you here. This world's owners can read it.`;
   }
-  return `Entered ${name}. People outside can't hear or read you here. This world's owners can read it.`;
+  if (vol && fin(vol.inOut) && vol.inOut > 0 && vol.inOut < 1) {
+    const name = vol.label || vol.id;
+    const range = fin(vol.audioRadius) && vol.audioRadius > 0
+      ? vol.audioRadius
+      : (cfg?.proximity === true && fin(cfg.radius) ? cfg.radius : null);
+    return range != null
+      ? `Entered ${name}. Voice is quieter outside, but your text still reaches everyone within ${range} m.`
+      : `Entered ${name}. Voice is quieter outside, but your text still reaches the whole world.`;
+  }
+  return null;
 }
 
 /**
@@ -51,31 +64,33 @@ export function audioVolumeNotice(vol) {
  * - `mode`: "text" (say/caption) or "voice" (SFU/WebAudio).
  * - `wasInRange`: applies SPEECH_HYSTERESIS (1.10×) to the exit rim so boundary steps never flap.
  * - `earmuffs`: listener-side narrow-only radius cap (never widens past world or volume rules).
- * - `bodilessListener`: spectator without readChat.
+ * - `bodilessListener`: spectator or unbound aux leg without readChat.
+ * Privacy invariant (PB): EVERY containing volume's boundary multiplies `mult` when crossed, so an
+ * enclosing higher-priority volume can never dissolve an inner `inOut === 0` (or `outIn === 0`) booth.
  */
 export function speechGain(cfg, volumes, speakerPos, listenerPos, { mode = "text", wasInRange = false, earmuffs = null, bodilessListener = false } = {}) {
   const sp = pos3(speakerPos) ? speakerPos : null;
   const lp = pos3(listenerPos) ? listenerPos : null;
-  const speakerZone = sp ? audioVolumeAt(volumes, sp) : null;
-  // A bodiless listener (spectator) is never embodied inside an audio-volume, even if their camera anchor overlaps one.
-  const listenerZone = !bodilessListener && lp ? audioVolumeAt(volumes, lp) : null;
+  const spkVols = sp ? audioVolumesAt(volumes, sp) : [];
+  // A bodiless listener (spectator / unbound aux) is never embodied inside an audio-volume.
+  const lisVols = !bodilessListener && lp ? audioVolumesAt(volumes, lp) : [];
+  const speakerZone = spkVols[0] ?? null;
+  const listenerZone = lisVols[0] ?? null;
 
-  const cfgRadius = fin(cfg?.radius) && cfg.radius > 0 ? Math.min(SPEECH_MAX_RADIUS, cfg.radius) : SPEECH_DEFAULTS.radius;
+  const cfgRadius = fin(cfg?.radius) && cfg.radius > 0 ? cfg.radius : SPEECH_DEFAULTS.radius;
   const cfgNear = fin(cfg?.near) && cfg.near > 0 ? Math.min(cfg.near, cfgRadius) : Math.min(SPEECH_DEFAULTS.near, cfgRadius);
-  const effRadius = fin(speakerZone?.audioRadius) && speakerZone.audioRadius > 0
-    ? Math.min(SPEECH_MAX_RADIUS, speakerZone.audioRadius) : cfgRadius;
-  const rawNear = fin(speakerZone?.audioNear) && speakerZone.audioNear > 0 ? speakerZone.audioNear : cfgNear;
-  const effNear = Math.min(rawNear, effRadius);
+  const effRadius = fin(speakerZone?.audioRadius) && speakerZone.audioRadius > 0 ? speakerZone.audioRadius : cfgRadius;
+  const effNear = Math.min(fin(speakerZone?.audioNear) && speakerZone.audioNear > 0 ? speakerZone.audioNear : cfgNear, effRadius);
 
-  const clampMult = (m) => (fin(m) ? Math.max(0, Math.min(1, m)) : 1);
-  const sameZone = !!(speakerZone && listenerZone && speakerZone.id === listenerZone.id);
   let mult = 1;
-  if (!sameZone) {
-    if (speakerZone) mult *= clampMult(speakerZone.inOut);
-    if (listenerZone) mult *= clampMult(listenerZone.outIn);
+  if (spkVols.length || lisVols.length) {
+    const lisIds = new Set(lisVols.map((v) => v.id));
+    const spkIds = new Set(spkVols.map((v) => v.id));
+    for (const v of spkVols) if (!lisIds.has(v.id)) mult *= fin(v.inOut) ? v.inOut : 1;
+    for (const v of lisVols) if (!spkIds.has(v.id)) mult *= fin(v.outIn) ? v.outIn : 1;
   }
 
-  const distance = sp && lp ? Math.hypot(sp[0] - lp[0], sp[1] - lp[1], sp[2] - lp[2]) : null;
+  const distance = !bodilessListener && sp && lp ? Math.hypot(sp[0] - lp[0], sp[1] - lp[1], sp[2] - lp[2]) : null;
   const ear = clampEarmuffs(earmuffs);
   const rangedByWorld = mode === "voice" || cfg?.proximity === true || (fin(speakerZone?.audioRadius) && speakerZone.audioRadius > 0);
   const baseRadius = rangedByWorld ? effRadius : Infinity;
@@ -83,6 +98,10 @@ export function speechGain(cfg, volumes, speakerPos, listenerPos, { mode = "text
 
   if (mult <= 0) {
     return { audible: false, gain: 0, distance, speakerZone, listenerZone, effectiveRadius };
+  }
+  // PA (#67): in a proximity-ranged world/stage, a bodiless listener without readChat has no body position and hears nothing.
+  if (bodilessListener && rangedByWorld) {
+    return { audible: false, gain: 0, distance: null, speakerZone, listenerZone: null, effectiveRadius };
   }
   if (!Number.isFinite(effectiveRadius)) {
     return { audible: true, gain: mult, distance, speakerZone, listenerZone, effectiveRadius };

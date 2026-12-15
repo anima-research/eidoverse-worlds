@@ -121,7 +121,7 @@ export function fogSlots({ waters = [], airs = [] } = {}, { maxWater = MAX_WATER
 }
 
 /** Does world point `p` lie inside an oriented zone `{shape, size?, radius?, height?, toLocal}`? */
-export function inZoneShape(p, z) {
+function inZoneShape(p, z) {
   if (!z || !p) return false;
   if (z.global === true) return true;
   const l = z.toLocal(p);
@@ -138,7 +138,7 @@ export function inZoneShape(p, z) {
 }
 
 /** The audio volumes (componentspec audio-volume on a non-global box/sphere/capsule/cylinder zone; Unreal Audio Volume /
- *  Mozilla Hubs Audio Zone) in world space, sorted priority ascending then id (last containing volume wins). */
+ *  Mozilla Hubs Audio Zone) in world space, sorted priority ascending then id (last containing volume wins for room params). */
 export function audioVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
   const out = [];
   for (const id of Object.keys(st?.entities ?? {})) {
@@ -155,10 +155,10 @@ export function audioVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) 
     const priority = Number.isInteger(z.priority) ? z.priority : 0;
     const toLocal = (p) => qRotate(qConj(q), [p[0] - center[0], p[1] - center[1], p[2] - center[2]]);
     const label = (typeof a.label === "string" && a.label.trim()) || (typeof c.name === "string" && c.name.trim()) || id;
-    const inOut = fin(a.inOut) ? Math.max(0, Math.min(1, a.inOut)) : 1;
-    const outIn = fin(a.outIn) ? Math.max(0, Math.min(1, a.outIn)) : 1;
-    const audioRadius = fin(a.radius) && a.radius >= 1 && a.radius <= 200 ? a.radius : null;
-    const audioNear = fin(a.near) && a.near > 0 && a.near <= 200 ? (audioRadius != null ? Math.min(a.near, audioRadius) : a.near) : null;
+    const inOut = fin(a.inOut) ? a.inOut : 1;
+    const outIn = fin(a.outIn) ? a.outIn : 1;
+    const audioRadius = fin(a.radius) && a.radius > 0 ? a.radius : null;
+    const audioNear = fin(a.near) && a.near > 0 ? (audioRadius != null ? Math.min(a.near, audioRadius) : a.near) : null;
     const base = { id, priority, label, inOut, outIn, audioNear, audioRadius, shape, center, q, toLocal };
     if (shape === "box") out.push({ ...base, size: z.size.map((x, i) => Math.abs(x) * scale[i]) });
     else if (shape === "sphere") out.push({ ...base, radius: z.radius * Math.max(scale[0], scale[1], scale[2]) });
@@ -167,14 +167,20 @@ export function audioVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) 
   return out.sort(cmp);
 }
 
-/** The highest-priority audio-volume containing world point `p`, or null. */
-export function audioVolumeAt(volumes, p) {
-  if (!volumes?.length || !p) return null;
+/** All audio-volumes containing world point `p`, highest-priority first. */
+export function audioVolumesAt(volumes, p) {
+  if (!volumes?.length || !p) return [];
+  const hit = [];
   for (let i = volumes.length - 1; i >= 0; i--) {
     const v = volumes[i];
-    if (inZoneShape(p, v)) return v;
+    if (inZoneShape(p, v)) hit.push(v);
   }
-  return null;
+  return hit;
+}
+
+/** The highest-priority audio-volume containing world point `p`, or null. */
+export function audioVolumeAt(volumes, p) {
+  return audioVolumesAt(volumes, p)[0] ?? null;
 }
 
 const READS = new Set(["zone", "water", "water-exclusion", "physics-volume", "audio-volume", "disabled"]);

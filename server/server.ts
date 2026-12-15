@@ -468,7 +468,6 @@ export function sanctionSweep(w: World) {
 }
 registerSystem({ name: "sanctions", everyMs: 2000, fn: () => { for (const w of worlds.values()) { try { sanctionSweep(w); } catch (err) { console.error(`[world:${w.name}] sanction sweep`, err); }
   try { w.regateReaches(); } catch (err) { console.error(`[world:${w.name}] re-gating reaches`, err); } } } });
-registerSystem({ name: "speech-state", everyMs: 250, fn: () => { for (const w of worlds.values()) { try { w.speechGate.syncStates(); } catch (err) { console.error(`[world:${w.name}] speech-state`, err); } } } });
 
 /** The join's chat window. Speech is arrival-only, so `chatTotal` counts the says this reader can page back to: the master
  *  log's for a reader with no floor (readChat), else only those since their arrival. `floored` says which, so the client
