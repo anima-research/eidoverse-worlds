@@ -100,13 +100,13 @@ export class World {
     if (b.legGen !== World.legOf(c)) { this.reachBarriers.delete(key); return false; }
     return true;
   }
-  pruneReachBarriers(c: Client, rawAimed: Map<string, Set<string>>): void {
+  pruneReachBarriers(c: Client, rawLimbs: Set<string>): void {
     if (!c.actorId || !this.reachBarriers.size) return;
     const leg = World.legOf(c);
     for (const [k, b] of this.reachBarriers) {
       if (b.reacherActor !== c.actorId) continue;
       if (b.legGen !== leg) { this.reachBarriers.delete(k); continue; }
-      if (!rawAimed.get(b.limb)?.has(b.targetActor)) this.reachBarriers.delete(k);
+      if (!rawLimbs.has(b.limb)) this.reachBarriers.delete(k);
     }
   }
   /** Target-authored immediate clear of active incoming reaches (#183). Never mutates standing consent. */
@@ -114,9 +114,10 @@ export class World {
     this.gcBarriers();
     const cleared: { from: string; name: string; target: string; limb: string; point: string | null; state: "released" }[] = [];
     const now = Date.now();
+    const fromLow = fromRaw !== null ? fromRaw.toLowerCase() : null;
     for (const c of this.clients) {
       if (c.spectator || (c.surface ?? "world") !== "world" || !c.actorId || c.actorId === targetActor) continue;
-      if (fromRaw !== null && c.actorId !== fromRaw && c.id !== fromRaw) continue;
+      if (fromRaw !== null && c.actorId !== fromRaw && c.id.toLowerCase() !== fromLow) continue;
       const hits = reachHitsOf(c, c.lastPose);
       let clearedAnyForClient = false;
       let keptTargetForClient = false;

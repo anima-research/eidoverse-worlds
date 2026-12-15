@@ -98,9 +98,9 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
  *  no longer may rest is taken out without a refusal said or an attempt recorded, no touch record is let go, and no
  *  target-side barrier is lifted here. */
 export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = false } = {}): void {
-  const world = c.world, log = world?.log, aimed = new Set<string>(), rawAimed = new Map<string, Set<string>>();
+  const world = c.world, log = world?.log, aimed = new Set<string>(), rawLimbs = new Set<string>();
   const finish = () => {
-    if (!quiet) world?.pruneReachBarriers?.(c, rawAimed);
+    if (!quiet) world?.pruneReachBarriers?.(c, rawLimbs);
     if (log && c.actorId && !quiet) log.reachLetGo(c.actorId, aimed);
   };
   const bag = pose.reach as Record<string, any> | null | undefined;
@@ -108,14 +108,10 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
   if (typeof bag !== "object" || Array.isArray(bag)) { delete pose.reach; return finish(); }
   for (const limb of Object.keys(bag)) {
     if (!REACH_LIMBS.includes(limb)) { delete bag[limb]; continue; }
+    rawLimbs.add(limb);
     const t = normalizeReachTarget(bag[limb]?.t);
     const hits = t ? touched(c, pose, t) : null;
     if (!hits) { delete bag[limb]; continue; }
-    for (const h of hits) {
-      if (!h.tc.actorId) continue;
-      let s = rawAimed.get(limb); if (!s) { s = new Set(); rawAimed.set(limb, s); }
-      s.add(h.tc.actorId);
-    }
     let admitted = true;
     for (const h of hits) {
       if (h.tc.actorId && world?.reachBlockedByBarrier?.(c, h.tc.actorId, limb)) { delete bag[limb]; admitted = false; break; }

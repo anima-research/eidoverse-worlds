@@ -78,10 +78,10 @@ function paintIncoming(box) {
   box.textContent = '';
   if (!rows.length) return;
   const head = document.createElement('div'); head.className = 'row wide';
-  const hnm = document.createElement('span'); hnm.className = 'nm'; hnm.textContent = 'Incoming reaches'; hnm.title = 'clear ends a reach right now without changing your consent';
+  const hnm = document.createElement('span'); hnm.className = 'nm'; hnm.textContent = 'Incoming reaches (clears now — to keep them off, block them)'; hnm.title = 'clear ends a reach right now without changing your consent; to keep someone off, block them';
   head.append(hnm);
   if (rows.length > 1) {
-    const all = document.createElement('button'); all.type = 'button'; all.textContent = 'clear all'; all.title = 'clear every incoming reach right now';
+    const all = document.createElement('button'); all.type = 'button'; all.textContent = 'clear all'; all.title = 'clear every incoming reach right now — to keep someone off, block them';
     all.onclick = () => { void clearIncoming(true).then(() => paintIncoming(box)); };
     const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(all);
     head.append(ctl);
