@@ -42,6 +42,7 @@ export type LiveOpts = { /** the act rate (server/config.ts RATE_POLICY); defaul
   /** speech is arrival-only: the seq at or below which this asker may not read a say's body; null = no floor (storage.js worldOf) */ sayFloor?: (actor: string) => number | null;
   /** proximity & audio-volume speech gate (#67): whether `actor` could hear `seq` live */ sayAudible?: (actor: string, seq: number) => boolean;
   /** proximity & audio-volume script gate (#67): whether a script on `scriptEntityId` may hear a say by `speakerActor` */ scriptHearsSay?: (st: any, scriptEntityId: string, sponsorActor: string | null, speakerActor: string) => boolean;
+  /** target-authored clear of active incoming reaches (#183) */ clearIncomingReaches?: (target: string, from: string | null, limb: string | null) => Any[] | null;
   /** a sim checkpoint once `every` entries follow the last one (authority checkpointSim; server policy SIM_CHECKPOINT_EVERY); none: only after launches */ simCheckpoint?: { every: number };
   /** the derived fold cache (server/statecache.ts): written every `every` entries; onRefold after a re-derive disagreed */ stateCache?: { every: number; onRefold?: () => void };
   /** read the whole log even when the fold cache would let the boot read only its tail (the fallback; the suites' control) */ eager?: boolean;
@@ -121,7 +122,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   if (!cv.ok) console.warn(`[world:${name}] read-only: ${cv.why} (expected ${cv.expected}, held ${cv.held ?? "none"}); no key is minted`);
   const w: Any = worldOf({
     name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs,
-    scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, sayAudible: opts.sayAudible, scriptHearsSay: opts.scriptHearsSay,
+    scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, sayAudible: opts.sayAudible, scriptHearsSay: opts.scriptHearsSay, clearIncomingReaches: opts.clearIncomingReaches,
     writeLine: (line: string) => appendDurable(logPath, line),
     presence: { bodies: {}, holds: {}, ...loadConsent(dir) }, savePresence: saveConsent(dir),
     custody: cv.ok ? custodyAt(custodyFile) : readOnlyCustody(custodyFile, cv.why), provenance: serverProvenance,

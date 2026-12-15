@@ -33,6 +33,8 @@ export function occupyCorrectionFor() { return null; }
 export function applyRemoteReach() {}
 export function noteReachEvents() {}
 export function clearMyReach() {}
+export function clearMyReachesAt() { return false; }
+export function incomingReaches() { return []; }
 export const myReachBag = null;
 // poseclips.js — reached through assets.js in the composed tree (#197 normalises pose clips through
 // it); the recovery path never parses one, so these only need to exist.

@@ -37,6 +37,7 @@ export function worldOf(io) {
   w.sayFloor = io.sayFloor ?? null;
   w.sayAudible = io.sayAudible ?? null;
   w.scriptHearsSay = io.scriptHearsSay ?? null;
+  w.clearIncomingReaches = io.clearIncomingReaches ?? null;
   w.workClockMs = io.workClockMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };
   if (w.presence.seats && !w.presence.occupants) w.presence.occupants = w.presence.seats;

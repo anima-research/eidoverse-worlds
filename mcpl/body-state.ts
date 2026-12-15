@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { glbJson, humanBones, worldPositions, worldRotations, isVrm0 } from "./rig.ts";
 import { headerAndJson, ModelRefusal } from "./rigbones.ts";
 import { CONTACT_POINTS, canonicalPoint } from "../shared/contact.js";
-import { normalizeReachBag, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
+import { normalizeReachBag, reachTargetsWho, classifyIncomingReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
 import { ReachBody } from "./physics.ts";
 import { PoseClips } from "./pose-clips.ts";
 import { CLIP_SLOTS } from "../shared/clipdefs.js";
@@ -174,13 +174,13 @@ export class BodyStateReader {
 
   /** A bounded measurement, not a claim about unseen browser animation.
    * Samples only this query's reconstructed skeleton; no background timer. */
-  async readWindow(who: string, detail: string, points: unknown, windowMs: unknown, observe: (who: string) => BodyObservation | null) {
+  async readWindow(who: string, detail: string, points: unknown, windowMs: unknown, observe: (who: string) => BodyObservation | null, present: () => BodyObservation[] = () => []) {
     if (!Number.isInteger(windowMs) || (windowMs as number) < 0 || (windowMs as number) > 5000) {
       return { ok: false, error: `window_ms must be a whole number of milliseconds from 0 to 5000, so nothing was read; you sent ${shown(windowMs)}` };
     }
-    if (!windowMs) return this.read(who, detail, points, observe);
+    if (!windowMs) return this.read(who, detail, points, observe, present);
     if (!DETAILS.includes(detail)) return detailRefused(detail);
-    let last = await this.read(who, "all", points, observe);
+    let last = await this.read(who, "all", points, observe, present);
     if (!last.ok) return last;
     const start = Date.now(), generation = last.bodyGeneration.value;
     let previous = last, previousAt = start, samples = 1, maxDelta = 0, maxSpeed = 0;
@@ -193,7 +193,7 @@ export class BodyStateReader {
     endpoint(last);
     while (Date.now() - start < (windowMs as number)) {
       await new Promise(r => setTimeout(r, Math.min(100, (windowMs as number) - (Date.now() - start))));
-      last = await this.read(who, "all", points, observe);
+      last = await this.read(who, "all", points, observe, present);
       if (!last.ok || last.bodyGeneration.value !== generation) return { ...last, ok: false,
         error: last.error ?? `the body changed during the window (a new avatar or model, or a rejoin), so the measurement stopped after ${samples} sample${samples === 1 ? "" : "s"}; reading again measures it as it is now`,
         stability: { status: "interrupted", samples } };
@@ -219,7 +219,7 @@ export class BodyStateReader {
     return last;
   }
 
-  async read(who: string, detail: string, requestedPoints: unknown, observe: (who: string) => BodyObservation | null): Promise<any> {
+  async read(who: string, detail: string, requestedPoints: unknown, observe: (who: string) => BodyObservation | null, present: () => BodyObservation[] = () => []): Promise<any> {
     if (!DETAILS.includes(detail)) return detailRefused(detail);
     let points = Object.keys(CONTACT_POINTS);
     if (requestedPoints != null) {
@@ -235,17 +235,37 @@ export class BodyStateReader {
     }
     const initial = observe(who);
     if (!initial) return { ok: false, error: `nobody called ${shown(who)} is here, so nothing was read; look lists who is present, and leaving who out reads your own body` };
-    const base = (o: BodyObservation): any => {
+    const collectIncoming = (targetId: string) => {
+      const rows: { obs: BodyObservation; limb: string; entry: any }[] = [];
+      for (const o of present()) {
+        if (!o || o.who === targetId) continue;
+        const bag = normalizeReachBag(o.pose?.reach);
+        if (!bag) continue;
+        for (const [limb, entry] of Object.entries(bag)) {
+          if (reachTargetsWho(entry, targetId)) rows.push({ obs: o, limb, entry });
+        }
+      }
+      return rows;
+    };
+    const incomingSummaryRow = ({ obs, limb, entry }: { obs: BodyObservation; limb: string; entry: any }, solved?: any, whyUnsolved?: string) => ({
+      from: obs.who, target: who, limb, point: entry.t?.point ?? null, descriptor: entry,
+      freshness: freshness(obs), ...classifyIncomingReach(solved, entry, whyUnsolved),
+    });
+    const incomingTail = (rows: any[] | undefined) => (rows?.length
+      ? `, ${rows.length} incoming reach${rows.length === 1 ? "" : "es"} (${rows.map((r) => `${r.from} ${r.limb}${r.point ? `→${r.point}` : ""}: ${r.state}`).join("; ")})`
+      : "");
+    const base = (o: BodyObservation, incomingRows?: any[]): any => {
       const f = freshness(o), p = o.pose, valid = !validate(o);
       const bones = p?.pose ?? {}, reaches = normalizeReachBag(p?.reach);
       const count = valid ? Object.keys(bones).length : null;
       const unreadable = valid ? Object.entries(bones).filter(([, v]) => !poseChannels(v)).map(([n]) => n) : [];
       const fold = foldedIn(p); const wing = fold === true ? ", wings folded" : fold === false ? ", wings open" : "";
+      const incoming = o.self ? (incomingRows ?? collectIncoming(who).map((r) => incomingSummaryRow(r))) : undefined;
       return {
         ok: f.status === "current", who, avatar: o.avatar || null, self: o.self,
         bodyGeneration: { scope: "this observer", value: o.generation }, freshness: f,
         frame: o.frame ?? { source: "presence" },
-        summary: `${who}: ${f.status}; ${valid ? `${readBodyMode(p) ?? "body-mode unknown"}${p!.clip ? ` (playing ${p!.clip})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.join(", ")})` : ""}, ${Object.keys(reaches ?? {}).length} held reach(es)` : "pose unknown"}.`,
+        summary: `${who}: ${f.status}; ${valid ? `${readBodyMode(p) ?? "body-mode unknown"}${p!.clip ? ` (playing ${p!.clip})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.join(", ")})` : ""}, ${Object.keys(reaches ?? {}).length} held reach(es)${incomingTail(incoming)}` : "pose unknown"}.`,
         root: valid ? { position: [...p!.p], yaw: wrapDeg(p!.yaw * R2D), forward: new THREE.Vector3(0, 0, 1).applyQuaternion(rootQ(p!)).toArray() } : null,
         scale: clampBodyScale(p?.scale),
         bodyMode: readBodyMode(p), clip: p?.clip ?? null, posture: p?.clip ?? null,
@@ -254,6 +274,7 @@ export class BodyStateReader {
           sourceBasis: o.self ? "owner state" : o.source === "physics" ? "ragdoll clip; original author unknown" : "producer does not publish provenance" },
         unreadableBones: valid ? unreadable : null,
         reaches: reaches ?? {},
+        ...(incoming !== undefined ? { incoming } : {}),
         stability: { status: "unmeasured", reason: "single observation; use window_ms to measure reconstructed joint motion" },
         ...(f.status !== "current" ? { error: validate(o) ?? "body observation is stale; wait for a fresh presence sample" } : {}),
         ...(detail === "summary" ? { more: "detail:'bones' includes rotations and world joint positions; detail:'contacts' includes named points and reach targets; detail:'all' includes both" } : {}),
@@ -279,6 +300,11 @@ export class BodyStateReader {
     };
     try {
       const deps = new Map<string, BodyObservation>([[who, initial]]);
+      if (initial.self) {
+        for (const { obs } of collectIncoming(who)) {
+          if (deps.size < 64 && !deps.has(obs.who) && freshness(obs).status === "current") deps.set(obs.who, obs);
+        }
+      }
       for (const [owner, source] of deps) {
         if (deps.size > 64) throw new Error("the reaches around this body link more than 64 bodies, and one reading follows at most 64");
         for (const e of Object.values(normalizeReachBag(source.pose?.reach) ?? {}) as any[]) {
@@ -393,6 +419,15 @@ export class BodyStateReader {
         evaluations.set(key, { ...receipt, target: Array.isArray(target) ? target : target?.pos, held: true, tracking: "requested", reached: r.ok && r.gap <= TOUCH_GAP });
       }
       for (const limb of Object.keys(normalizeReachBag(pose.reach) ?? {})) out.reachEvaluation[limb] = evaluations.get(reachKey(who, limb)) ?? { ok: false, why: "unresolved reach", reached: false };
+      if (latest.self) {
+        const solvedIncoming = collectIncoming(who).map((r) => {
+          const solved = evaluations.get(reachKey(r.obs.who, r.limb));
+          const why = !solved ? (unloaded.get(r.obs.who) ?? skipped.get(r.obs.who) ?? (freshness(r.obs).status !== "current" ? "reacher observation is stale" : "reacher skeleton could not be evaluated")) : undefined;
+          return incomingSummaryRow(r, solved, why);
+        });
+        out.incoming = solvedIncoming;
+        out.summary = base(latest, solvedIncoming).summary;
+      }
       Object.defineProperty(out, "body", { value: own.body, enumerable: false });
       own.body.av.root.updateMatrixWorld(true);
       const incomplete = Object.values(out.reachEvaluation).some((r: any) => !r.ok);

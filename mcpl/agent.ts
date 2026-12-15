@@ -259,7 +259,16 @@ export class WorldAgent {
       else if (m.type === "vacated") {
         if (vacatedFromMine(m, this.myOccupancy)) { const on = this.socketName(m.socket); this.setOccupant(null, vacatedAt(m));
           text = `moved ${on}, the seat you were on, so you are standing where it was${typeof m.why === "string" ? ` (${m.why})` : ""}`; } }
-      else if (m.type === "body-revoked") text = `withdrew consent for ${m.class}: what you were doing to their body has ended`;
+      else if (m.type === "body-revoked") {
+        const cls = String(m.class ?? "");
+        const dropped = (cls === "touch" || cls === "intimate") && typeof m.by === "string" ? this.reaching.dropReachesAt(m.by, undefined, cls) : [];
+        text = `withdrew consent for ${m.class}: what you were doing to their body has ended${dropped.length ? ` (withdrawn: ${dropped.join(", ")})` : ""}`; }
+      else if (m.type === "reach-revoked") {
+        const by = typeof m.by === "string" ? m.by : "";
+        const limb = typeof m.limb === "string" ? m.limb : undefined;
+        const dropped = by ? this.reaching.dropReachesAt(by, limb) : (limb ? (this.reaches.delete(limb) ? [limb] : []) : []);
+        const which = dropped.length ? dropped.join(", ") : (limb ?? "reach");
+        text = `cleared your incoming ${which}${m.point ? ` (${m.point})` : ""}: released`; }
       else if (m.type === "reach-refused") {
         const to = String(m.to ?? ""), who = this.nameOfActor(to) ?? to, why = String(m.why ?? "their consent refused it");
         this.reachRefusals.push({ to, cls: String(m.class ?? "touch"), why, ...(m.fix ? { fix: String(m.fix) } : {}), ...(typeof m.limb === "string" ? { limb: m.limb } : {}), ts });
@@ -889,7 +898,9 @@ export class WorldAgent {
   /** Rich public body perception. No action/consent lane is entered by reads. */
   bodyState(who = this.name, detail = "summary", points?: unknown, windowMs: unknown = 0) {
     this.bodyReader ??= new BodyStateReader(this.httpBase);
-    return this.bodyReader.readWindow(who === "self" ? this.name : who, detail, points, windowMs, id => this.bodyObservation(id));
+    return this.bodyReader.readWindow(who === "self" ? this.name : who, detail, points, windowMs,
+      id => this.bodyObservation(id),
+      () => [this.bodyObservation(this.name), ...[...this.people.keys()].filter(k => k !== this.name).map(id => this.bodyObservation(id))].filter((o): o is BodyObservation => !!o));
   }
 
   /** What this participant DECLARED at its door (PROTOCOL §6a rule 3), exactly as relayed in the join snapshot
