@@ -311,4 +311,32 @@ await C("Z14", "the doc says what the code does: water-exclusion.docs.bodies nev
   const CS = await import(TREE + "shared/protocol/componentspec.js"); const doc = CS.COMPONENTS["water-exclusion"].docs.bodies;
   return [!/always/.test(doc) && /only those named/.test(doc) && /@world/.test(doc), doc]; });
 
+await C("Z15", "audio-volume and @world.speech (#67): create-world seeds proximity defaults; audio-volume needs bounded zone, respects disabled, and validates shapes/bounds", () => {
+  const s = session();
+  const seeded = s.st().entities?.["@world"]?.c?.speech;
+  const noZone = s.call("create", { id: "av-nozone", components: { transform: tf([0, 0, 0]), "audio-volume": { inOut: 0 } } });
+  const globalAv = s.call("create", { id: "av-global", components: { transform: tf([0, 0, 0]), zone: { shape: "box", global: true }, "audio-volume": { inOut: 0 } } });
+  const badInOut = s.call("create", { id: "av-bad", components: { transform: tf([0, 0, 0]), zone: box([4, 4, 4]), "audio-volume": { inOut: 2 } } });
+  const badRange = s.call("create", { id: "av-range", components: { transform: tf([0, 0, 0]), zone: box([4, 4, 4]), "audio-volume": { near: 30, radius: 10 } } });
+  const booth = s.call("create", { id: "booth", components: { transform: tf([10, 0, 0]), zone: box([4, 4, 4]), "audio-volume": { label: "Booth", inOut: 0, outIn: 0 } } });
+  const sphere = s.call("create", { id: "dome", components: { transform: tf([30, 0, 0]), zone: { shape: "sphere", radius: 3 }, "audio-volume": { label: "Dome", inOut: 0.5, radius: 40 } } });
+  const dropZone = s.call("delete", { id: "booth", component: "zone" });
+  const vols1 = Z.audioVolumesOf(s.st());
+  const inBooth = Z.audioVolumeAt(vols1, [10, 0, 0])?.id;
+  const inDome = Z.audioVolumeAt(vols1, [32, 0, 0])?.id;
+  const outDome = Z.audioVolumeAt(vols1, [34, 0, 0])?.id ?? null;
+  s.call("set", { id: "booth", component: "disabled", value: true });
+  const inDisabled = Z.audioVolumeAt(Z.audioVolumesOf(s.st()), [10, 0, 0])?.id ?? null;
+  const badWorldSpeech = s.call("set", { id: "@world", component: "speech", value: { proximity: true, near: 30, radius: 10 } });
+  const okWorldSpeech = s.call("set", { id: "@world", component: "speech", value: { proximity: false, near: 3, radius: 20 } });
+  const o = { seeded, noZone: show(noZone), globalAv: show(globalAv), badInOut: show(badInOut), badRange: show(badRange), booth: show(booth), sphere: show(sphere), dropZone: show(dropZone), inBooth, inDome, outDome, inDisabled, badWorldSpeech: show(badWorldSpeech), okWorldSpeech: show(okWorldSpeech) };
+  return [
+    seeded?.proximity === true && seeded?.near === 3 && seeded?.radius === 20
+    && noZone.refused?.code === "needs" && globalAv.refused?.code === "shape" && !badInOut.ok && !badRange.ok
+    && booth.ok && sphere.ok && dropZone.refused?.code === "needs"
+    && inBooth === "booth" && inDome === "dome" && outDome === null && inDisabled === null
+    && !badWorldSpeech.ok && okWorldSpeech.ok,
+    o,
+  ]; });
+
 console.log(`[zone-water-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

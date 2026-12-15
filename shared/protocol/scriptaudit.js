@@ -31,6 +31,7 @@ import { fold, opsOf, cascadeOf, jcs, redactedBodies } from "./fold.js";
 import { elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
 import { KNOWN_FEATURES, OBJECT_ROOTS, declaredBefore, featureDecision } from "./features.js";
 import { canonRoles } from "./old-roles.js";
+import { effectiveOf, isOwner } from "./roles.js";
 
 const isKinded = (e) => e && typeof e === "object" && typeof e.kind === "string";
 const isScriptActor = (a) => typeof a === "string" && a.startsWith("script:");
@@ -101,6 +102,30 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
     if (d > maxD) flags.push({ seq, check: "depth-limit", view: d });
     if (seedOf(a.world, seq, `${id}/${b.script}`) !== b.seed) flags.push({ seq, check: "seed", why: "seed isn't H(world, act seq, script key)" });
     if (!run) return;
+    if (b.on === "say" && b.private === true) {
+      // S7 (#67): prevent a dishonest host from forging a public act as private: reject any trigger fields, verify src at
+      // seq-1, and require the sponsor to hold active readChat at seq-1 (dropping expired timed grants as WorldLog.may does).
+      if (b.trigger !== undefined || b.event?.by !== undefined || b.event?.seq !== undefined) {
+        flags.push({ seq, check: "private-trigger", why: "a private booth script act must not carry trigger/event.by/event.seq" });
+        return;
+      }
+      const stPrev = fold(L, { until: seq - 1 });
+      const vPrev = stPrev.entities[id]?.c[b.script];
+      if (!vPrev || vPrev.src !== b.src) { flags.push({ seq, check: "src", claimed: b.src, view: vPrev?.src ?? null }); return; }
+      const rawWc = stPrev.entities["@world"]?.c ?? {};
+      // Expiry is compared against the act's recorded `ts` (log time; live WorldLog.may checks wall-clock Date.now(), so a
+      // grant expiring at the exact sub-millisecond boundary between live check and log write can differ by <1 ms).
+      const actTs = Number.isSafeInteger(a.ts) ? a.ts : Infinity;
+      const wc = Object.fromEntries(Object.entries(rawWc).filter(([k, g]) =>
+        !(k.startsWith("roles:") && g && typeof g === "object" && Number.isSafeInteger(g.until) && g.until <= actTs)));
+      const owners = Object.keys(wc).some((k) => k.startsWith("roles:") && isOwner(wc[k]));
+      if (!effectiveOf(wc, b.sponsor, { owners }).can.readChat) {
+        flags.push({ seq, check: "private-sponsor", why: "a private booth script act requires a sponsor holding active readChat at seq-1" });
+        return;
+      }
+      skipped.push({ seq, why: "triggered by a say inside a privacy booth, which the act withholds: it can't be re-run" });
+      return;
+    }
     const st = fold(L, { until: b.seq }); const v = st.entities[id]?.c[b.script];
     if (!v || v.src !== b.src) { flags.push({ seq, check: "src", claimed: b.src, view: v?.src ?? null }); return; }
     let blob; try { blob = getBlob(b.src); } catch { flags.push({ seq, check: "src", why: "the source blob is missing" }); return; }

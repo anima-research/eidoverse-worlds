@@ -33,7 +33,10 @@ export function isWorldSaved(name: string): boolean { const d = path.join(WORLDS
 
 export type LogHost = {
   broadcast(msg: unknown): void;
+  /** Per-client gated log broadcast (#67): filters says through SpeechGate and carries `after` + `speech` per listener. */
+  broadcastEntries?(from: number, entries: Any[], names: Record<string, string> | null): void;
   rightsChanged(): void;
+  speechChanged?(): void;
   debug(kind: string, detail: Record<string, unknown>): void;
   /** who is here (embodied, not spectating): their identity and last known position. Scripts' timers sleep when this
    *  is empty (an `always` timer excepted), and world.near(r) reads it */
@@ -43,6 +46,12 @@ export type LogHost = {
   /** speech is arrival-only: the seq at or below which this identity may not read a say back (null = an admin:
    *  no floor). The World answers from its connections (world.ts sayFloor); the authority's history reads it. */
   sayFloor?(actor: string): number | null;
+  /** proximity & audio-volume speech gate (#67): whether `actor` could hear `seq` live */
+  sayAudible?(actor: string | null, seq: number): boolean;
+  /** proximity & audio-volume script gate (#67): whether a script on `scriptEntityId` may hear a say by `speakerActor` */
+  scriptHearsSay?(st: Any, scriptEntityId: string, sponsorActor: string | null, speakerActor: string): boolean;
+  /** proximity & audio-volume privacy check (#67): whether `speakerActor` is inside an inOut===0 booth */
+  sayIsPrivate?(speakerActor: string): boolean;
   /** target-authored clear of active incoming reaches (#183): installs per-leg relay barriers and returns cleared receipts */
   clearIncomingReaches?(target: string, from: string | null, limb: string | null): { from: string; name: string; target: string; limb: string; point: string | null; state: "released" }[];
   /** after a request: every standing pose that carries a reach is held to the tables as they are now, so a hand a consent
@@ -90,6 +99,9 @@ export class WorldLog {
     this.posesPath = path.join(this.dir, "poses.json");
     this.live = openLive(this.dir, name, { catalogue: ENGINE_CATALOGUE, rate: RATE_POLICY, workClockMs: WORK_BUDGET.ms * METER_SCALE, present: () => this.host?.present?.() ?? [],
       sayFloor: (a: string) => (this.host?.sayFloor ? this.host.sayFloor(a) : Infinity),
+      sayAudible: (a: string, seq: number) => (this.host?.sayAudible ? this.host.sayAudible(a, seq) : true),
+      scriptHearsSay: (st: Any, sid: string, sp: string | null, actor: string) => (this.host?.scriptHearsSay ? this.host.scriptHearsSay(st, sid, sp, actor) : true),
+      sayIsPrivate: (actor: string) => (this.host?.sayIsPrivate ? this.host.sayIsPrivate(actor) : false),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.host?.clearIncomingReaches?.(target, from, limb) ?? null,
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });
@@ -270,7 +282,7 @@ export class WorldLog {
     const from = this.live.entries.length;
     try { presenceEvent(this.live, kind, who); } finally { if (this.live.entries.length > from) this.afterWrite(from); }
   }
-  scriptsView(id?: string, floor: number | null = null) { return scriptsView(this.live, id, floor); }
+  scriptsView(id?: string, floor: number | null = null, actor: string | null = null) { return scriptsView(this.live, id, floor, actor); }
 
   private stale = false;
   private afterWrite(from: number) {
@@ -281,12 +293,19 @@ export class WorldLog {
     const named = new Set<string>(newActors);
     for (const e of fresh) { if (e?.kind !== "change") continue; let ops: Any[] = []; try { ops = opsOf(e); } catch { }
       for (const o of ops) if (o?.id === "@world" && String(o.comp ?? "").startsWith("roles:")) named.add(String(o.comp).slice(6)); }
-    const msg = { type: "log", world: this.name, from, entries: fresh.map(wireEntry), ...(named.size ? { names: this.names(named) } : {}) };
-    this.host?.broadcast(msg);
+    const namesMap = named.size ? this.names(named) : null;
+    if (this.host?.broadcastEntries) {
+      this.host.broadcastEntries(from, fresh, namesMap);
+    } else {
+      const msg = { type: "log", world: this.name, from, entries: fresh.map(wireEntry), ...(namesMap ? { names: namesMap } : {}) };
+      this.host?.broadcast(msg);
+    }
     for (const e of fresh) if (e?.kind === "say") this.hearSay(e);
     this.stale = true;
     const roles = (e: Any) => { try { return e?.kind === "change" && opsOf(e).some((o: Any) => o.id === "@world" && (String(o.comp ?? "").startsWith("roles:") || ["role-defs", "default-role", "access"].includes(o.comp))); } catch { return false; } };
     if (fresh.some(roles)) this.host?.rightsChanged();
+    const speech = (e: Any) => { try { return e?.kind === "change" && opsOf(e).some((o: Any) => (o.id === "@world" && o.comp === "speech") || o.comp === "audio-volume" || o.comp === "zone" || o.comp === "disabled" || o.comp === "transform" || o.comp === "parent" || (o.op === "delete" && o.comp === undefined)); } catch { return false; } };
+    if (fresh.some(speech)) this.host?.speechChanged?.();
   }
   private record(e: ChatLine) {
     this.hist.push(e); if (this.hist.length > 512) this.hist.splice(0, this.hist.length - 512);
@@ -297,21 +316,24 @@ export class WorldLog {
    *  speech is arrival-only, so a say at or below this log seq isn't read back (null = an admin: every say). `floored` is true
    *  when this reader can't read speech from before they arrived. It is the same on every page, so it says nothing about what
    *  was said before then. */
-  readHistory({ before = Infinity, after = -Infinity, limit = 50, verbs = null as Set<string> | null, floor = Infinity as number | null }) {
+  readHistory({ before = Infinity, after = -Infinity, limit = 50, verbs = null as Set<string> | null, floor = Infinity as number | null, actor = null as string | null }) {
     if (verbs && !verbs.has("say")) return { entries: [], oldestSeq: null, hasMore: false, floored: floor !== null };
     const out: ChatLine[] = []; let more = false; const E = this.live.entries, S: number[] = this.live.saySeqs();
     for (let k = S.length - 1; k >= 0; k--) { const e = E[S[k]]; if (!e || e.kind !== "say" || e.body?.commitment !== undefined) continue;
       if (floor !== null && !(e.seq > floor)) break;
+      if (floor !== null && this.host?.sayAudible && !this.host.sayAudible(actor, e.seq)) continue;
       const seq = e.seq * 1000; if (seq >= before) continue; if (seq <= after) break;
       if (out.length === limit) { more = true; break; } out.push(this.sayLine(e)); }
     out.reverse();
     return { entries: out, oldestSeq: out.length ? out[0].seq : null, hasMore: more, floored: floor !== null };
   }
   /** How many says a reader with this arrival floor can read back: `readHistory`'s rule, counted. */
-  readableSays(floor: number): number {
+  readableSays(floor: number, actor: string | null = null): number {
     let n = 0; const E = this.live.entries, S: number[] = this.live.saySeqs();
     for (let k = S.length - 1; k >= 0; k--) { const e = E[S[k]]; if (!e || e.kind !== "say" || e.body?.commitment !== undefined) continue;
-      if (!(e.seq > floor)) break; n++; }
+      if (!(e.seq > floor)) break;
+      if (this.host?.sayAudible && !this.host.sayAudible(actor, e.seq)) continue;
+      n++; }
     return n;
   }
   private freshen() {

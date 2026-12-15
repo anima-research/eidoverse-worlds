@@ -9,6 +9,7 @@ import { mentionRegexFor } from "./mention.ts";
 
 import { type ActResult, type Entity, type Pose, bodyStructure, done, refused, isDown, RAGDOLL_ROOT_DROP, WORLD_READ_MS, isSocketRec } from "./agent-result.ts";
 export { voiceNote } from "./agent-senses.ts";
+import { clampEarmuffs, stepSpeechNotice } from "../shared/speech.js";
 import { AgentSenses } from "./agent-senses.ts";
 export { GLIDE_ARRIVE_M } from "./agent-flight.ts";
 import { AgentFlight, type FlightEnd } from "./agent-flight.ts";
@@ -129,7 +130,7 @@ function stepSides(ok: (Vec2 | null)[]): Vec2[] {
   return sides;
 }
 
-type InboxItem = { ts: number; kind: "say" | "arrive" | "leave" | "act"; who: string; text?: string; seq?: number | null };
+type InboxItem = { ts: number; kind: "say" | "arrive" | "leave" | "act"; who: string; text?: string; seq?: number | null; loudness?: number; distance?: number | null };
 
 type PoseValue = number[] | { q?: number[]; t?: number[]; s?: number[] | number };
 
@@ -394,6 +395,9 @@ export class WorldAgent {
   });
   activityRadiusM = ACTIVITY_RADIUS_M;
   worldInfo: Record<string, unknown> = {};
+  speechState: any = null;
+  earmuffsRadius: number | null = null;
+  private lastPrivateZone: { id: string; label: string; notice?: string } | null = null;
   briefing: ReturnType<typeof resolveBriefing> = null;
   private resolveRelative: boolean;
   private ticker: ReturnType<typeof setInterval> | null = null;
@@ -650,6 +654,10 @@ export class WorldAgent {
             void this.ground.supportReady(10_000).then(() => { if (this.settleGen === sGen) this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
+            this.speechState = null;
+            if (this.earmuffsRadius != null && this.ws?.readyState === 1) {
+              this.ws.send(JSON.stringify({ type: "earmuffs", radius: this.earmuffsRadius }));
+            }
             this.resumeWalkGate();
             void this.replayConsent();
             this.seatCache.init().catch(() => { });
@@ -735,10 +743,10 @@ export class WorldAgent {
             break;
           case "log": {
             if (!this.replica?.active) break;
-            const r = this.replica.ingest((msg as any).entries ?? [], (msg as any).from ?? -1, (msg as any).names);
+            const r = this.replica.ingest((msg as any).entries ?? [], (msg as any).from ?? -1, (msg as any).names, (msg as any).after, (msg as any).speech);
             if (r.resync) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(this.joinMsg())); break; }
             for (const x of r.says) {
-              const e = { seq: x.seq * 1000, ts: x.ts, actor: x.actor, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}) } };
+              const e = { seq: x.seq * 1000, ts: x.ts, actor: x.actor, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(typeof x.loudness === "number" ? { loudness: x.loudness } : {}), ...(typeof x.distance === "number" ? { distance: x.distance } : {}) } };
               this.lastSeq = Math.max(this.lastSeq, e.seq);
               this.senses.noteOwnSay(e);
               hear(this.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });
@@ -747,6 +755,13 @@ export class WorldAgent {
             if (r.sky) this.senses.skyStamp = r.sky;
             if (r.clock) this.senses.clockStamp = r.clock;
             if (r.changed) await this.applyView(true, r.actor ?? null, r.ts ?? null);
+            break;
+          }
+          case "speech-state": {
+            this.speechState = msg;
+            const r = stepSpeechNotice(this.lastPrivateZone, msg, this.world);
+            this.lastPrivateZone = r.next;
+            for (const line of r.lines) this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: line });
             break;
           }
           case "reply": {
@@ -2496,6 +2511,13 @@ export class WorldAgent {
   readonly senses = new AgentSenses(this);
   setActivity(opts: { pulseSec?: number; radiusM?: number }) { return this.senses.setActivity(opts); }
   private notePose(...a: Parameters<AgentSenses["notePose"]>) { return this.senses.notePose(...a); }
+  setEarmuffs(radius: number | null) {
+    this.earmuffsRadius = clampEarmuffs(radius);
+    if (this.joined && this.ws?.readyState === 1) {
+      this.ws.send(JSON.stringify({ type: "earmuffs", radius: this.earmuffsRadius }));
+    }
+    return this.earmuffsRadius;
+  }
   private hearSay(...a: Parameters<AgentSenses["hearSay"]>) { return this.senses.hearSay(...a); }
   checkSky(...a: Parameters<AgentSenses["checkSky"]>) { return this.senses.checkSky(...a); }
   ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }) { return this.senses.ping(p); }

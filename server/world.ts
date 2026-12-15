@@ -9,6 +9,8 @@ import { gateReach, reachHitsOf } from "./reachgate.ts";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { accessTrace, lookup } from "./worldindex.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
+import { SpeechGate } from "./speech-gate.ts";
+import { setSfuSpeechGate } from "./sfuadapter.ts";
 export { worldDirConflict } from "./livehost.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -56,6 +58,11 @@ export type Client = {
   verbQueue?: Promise<void>;
   queued?: number;
   arrivedSeq?: number;
+  /** Last log seq delivered to this connection (#67): used to emit `after` when withheld says were skipped. */
+  sentSeq?: number;
+  /** Listener-side narrow-only hearing cap in metres (#67), presence-only, never logged. */
+  earmuffsRadius?: number | null;
+  speechStateKey?: string;
 };
 
 export class World {
@@ -81,6 +88,7 @@ export class World {
 
   modStateKey?: string;
   sfuMutedIds?: Set<string>;
+  speechGate!: SpeechGate;
   /** Target-side reach barriers (#183): keyed by `reacherActor\0targetActor\0limb`. Holds until the reacher's same leg
    *  sends a pose without that limb aimed at the target, or disconnects/reconnects on a new leg generation. */
   private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number }>();
@@ -166,13 +174,19 @@ export class World {
   private logHost(log: WorldLog) {
     return {
       broadcast: (msg: unknown) => this.broadcast(msg),
+      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) =>
+        this.speechGate.broadcastEntries(from, entries, names),
       rightsChanged: () => onRightsChanged(this),
+      speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
       present: () => [...this.clients].filter((c) => !c.spectator && c.actorId && (c.surface ?? "world") === "world").map((c) => ({ id: c.actorId!, at: Array.isArray(c.lastPose?.p) ? c.lastPose!.p! : null, ...(Number.isFinite(c.lastPose?.yaw) ? { yaw: c.lastPose!.yaw as number } : {}) })),
       toActor: (actor: string, msg: unknown) => { const d = JSON.stringify(msg); let n = 0;
         for (const c of this.clients) if (c.actorId === actor && !c.spectator && (c.surface ?? "world") === "world") { try { c.ws.send(d); n++; } catch { } }
         return n > 0; },
       sayFloor: (actor: string) => this.sayFloor(actor),
+      sayAudible: (actor: string | null, seq: number) => this.speechGate.sayAudible(actor, seq),
+      scriptHearsSay: (st: any, sid: string, sponsor: string | null, actor: string) => this.speechGate.scriptHearsSay(st, sid, sponsor, actor),
+      sayIsPrivate: (actor: string) => this.speechGate.sayIsPrivate(actor),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },
@@ -181,12 +195,14 @@ export class World {
 
   constructor(name: string) {
     this.name = name;
+    this.speechGate = new SpeechGate(this);
     if (!isWorldSaved(name)) throw new Error(`world "${name}" holds no log here (a world saved by the old protocol is translated once, in place: bun tools/world.ts translate <its name>)`);
     { const e = lookup(name);
       if (e.kind === "collided") throw new Error(collidedVisitorText(name, e.ids));
       if (e.kind === "case-collided") throw new Error(caseCollidedOperatorText(name, e.siblings)); }   // §7 / case-collision: not served, nothing deleted
     this.log = this.openLog();
     this.openSeq = this.log.snapSeq + 1;
+    setSfuSpeechGate(this.name, (l, s) => this.speechGate.canHearVoice(l, s));
     this.scripts = new WorldScripts(this.log);
     this.scripts.sync();
     console.log(`[world:${name}] loaded — ${Object.keys(this.state.entities).length} things, seq ${this.log.seq}, `
@@ -206,7 +222,7 @@ export class World {
     const data = JSON.stringify(msg);
     for (const c of this.clients) if (c !== except) c.ws.send(data);
   }
-  readHistory(opts: { before?: number; after?: number; limit?: number; verbs?: Set<string> | null; floor?: number | null }) {
+  readHistory(opts: { before?: number; after?: number; limit?: number; verbs?: Set<string> | null; floor?: number | null; actor?: string | null }) {
     return this.log.readHistory(opts);
   }
   rememberPose(id: string, pose: unknown) { this.log.rememberPose(id, pose, settle); }
@@ -221,6 +237,8 @@ export class World {
     try {
       this.log.retire();
       this.scripts.disposeAll();
+      this.speechGate.dispose();
+      this.speechGate = new SpeechGate(this);
       this.log = this.openLog(); opened = true;
       this.scripts = new WorldScripts(this.log);
       this.scripts.sync();

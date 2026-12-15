@@ -35,6 +35,7 @@ import { helloOf, refusalWords } from "../../shared/protocol/hello.js";
 
 const WORLD_URL = process.env.WORLD_URL ?? "ws://127.0.0.1:8940/ws";
 const WORLD_TOKEN = process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "";
+const AGENT_TOKEN = process.env.AGENT_TOKEN ?? "";
 const WORLD_NAME = process.env.WORLD_NAME ?? "commons";
 const SPEAKERS = (process.env.SPEAKERS ?? "*").split(",").map((s) => s.trim()).filter(Boolean);
 const VOICES_FILE = process.env.VOICES_FILE ?? fileURLToPath(new URL("./voices.json", import.meta.url));
@@ -138,7 +139,7 @@ let head = -1;                             // the log's head at join: lines at o
 function connectWorld() {
   const ws = new WebSocket(WORLD_URL);
   let refusedWith: string | null = null;
-  ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD_NAME, id: "voice", avatar: "", spectate: true, token: WORLD_TOKEN, replica: true }));
+  ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD_NAME, id: "voice", avatar: "", spectate: true, token: WORLD_TOKEN, ...(AGENT_TOKEN ? { agentToken: AGENT_TOKEN } : {}), replica: true }));
   ws.onclose = () => {
     if (refusedWith) { log(`join refused (${refusedWith}); stopping reconnects`); process.exit(78); }   // 78: EX_CONFIG
     log("world socket closed — reconnecting"); setTimeout(connectWorld, 1500);

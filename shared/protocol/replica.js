@@ -95,11 +95,17 @@ export function makeReplica({ freeze = true } = {}) {
   /** The view the renderer and panels read, carrying a chat window (chat isn't in the fold). */
   v.view = (chat) => viewState(v.st, { recentChat: chat?.recentChat ?? [], chatTotal: chat?.chatTotal ?? 0 });
   /** Fold the authority's fresh entries. Returns {changed, says: [chat lines], resync, why?, ts?, actor?, sky?, clock?}. `sky`
-   *  names the last entry that wrote the sky, and `clock` names the last entry that changed the time of day. */
-  v.ingest = (entries, from, names) => {
+   *  names the last entry that wrote the sky, and `clock` names the last entry that changed the time of day.
+   *  `after` (optional): server-attested last seq previously sent to this connection; when `after === v.seq && from > v.seq`,
+   *  the skipped entries were intentionally withheld (e.g. out-of-range or private-booth says) rather than dropped packets.
+   *  `speech` (optional): per-say listener vantage metadata `{[seq]: {loudness, distance}}`. */
+  v.ingest = (entries, from, names, after = undefined, speech = undefined) => {
     learn(names);
     if (!v.active) return { changed: false, says: [], resync: false };
     inputsLanded();
+    if (after !== undefined && Number.isInteger(after) && after === v.seq && Number.isInteger(from) && from > v.seq) {
+      v.seq = from - 1;
+    }
     const says = []; let changed = false, ts = null, actor = null, lastAct = null, sky = null, clock = null;
     for (let i = 0; i < (entries?.length ?? 0); i++) {
       const seq = from + i; const e = entries[i];
@@ -124,7 +130,13 @@ export function makeReplica({ freeze = true } = {}) {
         feedOne(seq, e);
         if (waiting && waiting.fed.push([seq, e]) > WAIT_MAX) waiting = null;
         if (v.sim?.rev !== rev) v.simVersion++; }
-      if (e?.kind === "say" && typeof e.body?.text === "string") says.push({ seq, ts: e.ts, actor: v.nameOf(e.actor), by: String(e.actor), text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: v.nameOf(e.body.to) } : {}), ...spokenOf(e.body) });
+      if (e?.kind === "say" && typeof e.body?.text === "string") {
+        const sp = speech?.[seq] ?? speech?.[String(seq)];
+        says.push({ seq, ts: e.ts, actor: v.nameOf(e.actor), by: String(e.actor), text: String(e.body?.text ?? ""),
+          ...(e.body?.to ? { to: v.nameOf(e.body.to) } : {}), ...spokenOf(e.body),
+          ...(sp && typeof sp.loudness === "number" ? { loudness: sp.loudness } : {}),
+          ...(sp && typeof sp.distance === "number" ? { distance: sp.distance } : {}) });
+      }
       if (e?.kind === "request") { lastAct = v.nameOf(e.actor); if (actor === null) actor = lastAct; }
       if (Number.isInteger(e?.ts)) ts = e.ts;
       v.seq = seq; v.stats.ingested++;

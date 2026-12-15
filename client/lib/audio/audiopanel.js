@@ -1,7 +1,8 @@
 import { makeSection } from '../ui/ui.js';
 import { audioPrefs, setVolume, receivingVoice, setReceiveVoice,
   sttConsented, setSttConsent, isHushed, setHush,
-  micFloor, setMicFloor, pttMode, setPttMode } from './voiceconsent.js';
+  micFloor, setMicFloor, pttMode, setPttMode,
+  earmuffsRadius, setEarmuffsRadius } from './voiceconsent.js';
 import { gateUnavailable, ungatedConsent, allowUngated, gateLookahead } from './micgate.js';
 import { selfMonitor, selfMonitoring } from './micstate.js';
 import { why } from '../debuglog.js';
@@ -190,6 +191,36 @@ function paint(body) {
     });
   _sync.hear = hearRow.querySelector('input');
   body_.append(hearRow);
+  {
+    let lastEar = earmuffsRadius() ?? 3;
+    const earRangeRow = document.createElement('div');
+    earRangeRow.className = 'sp-row row wide';
+    earRangeRow.innerHTML =
+      `<span class="nm" title="narrows your own hearing (voice and text) to this radius — never widens past what the world or room allows">earmuffs range</span>` +
+      `<span class="ctl">` +
+        `<input type="range" min="0.5" max="20" step="0.5" value="${lastEar}" style="flex:1">` +
+        `<span class="v" style="min-width:40px;text-align:right">${lastEar.toFixed(1)} m</span>` +
+      `</span>`;
+    const earInput = earRangeRow.querySelector('input');
+    const earOut = earRangeRow.querySelector('.v');
+    const syncEar = () => {
+      const r = earmuffsRadius();
+      earRangeRow.style.display = r == null ? 'none' : '';
+      if (r != null) { lastEar = r; earInput.value = String(r); earOut.textContent = `${r.toFixed(1)} m`; }
+    };
+    earInput.oninput = () => {
+      const v = setEarmuffsRadius(Number(earInput.value));
+      if (v != null) { lastEar = v; earOut.textContent = `${v.toFixed(1)} m`; }
+    };
+    const earToggle = checkRow('earmuffs (narrow hearing)',
+      'narrows your own hearing radius for both voice and text (VRChat-style) — never widens past what the world or audio volume allows',
+      earmuffsRadius() != null, (on) => {
+        setEarmuffsRadius(on ? lastEar : null);
+        syncEar();
+      });
+    syncEar();
+    body_.append(earToggle, earRangeRow);
+  }
   const ttsHost = document.createElement('div');
   for (const [cat, label, hint] of ROWS) {
     if (cat === 'tts') body_.append(ttsHost);

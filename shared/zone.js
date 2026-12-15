@@ -120,28 +120,91 @@ export function fogSlots({ waters = [], airs = [] } = {}, { maxWater = MAX_WATER
   return { waters: ws, airs: as, masks };
 }
 
-const READS = new Set(["zone", "water", "water-exclusion", "physics-volume", "disabled"]);
+/** Does world point `p` lie inside an oriented zone `{shape, size?, radius?, height?, toLocal}`? */
+function inZoneShape(p, z) {
+  if (!z || !p) return false;
+  if (z.global === true) return true;
+  const l = z.toLocal(p);
+  if (z.shape === "box") return l.every((v, k) => Math.abs(v) <= z.size[k] / 2);
+  if (z.shape === "sphere") return l[0] * l[0] + l[1] * l[1] + l[2] * l[2] <= z.radius * z.radius;
+  if (z.shape === "cylinder") return Math.abs(l[1]) <= z.height / 2 && l[0] * l[0] + l[2] * l[2] <= z.radius * z.radius;
+  if (z.shape === "capsule") {
+    const halfSeg = Math.max(0, z.height / 2 - z.radius);
+    const cy = Math.max(-halfSeg, Math.min(halfSeg, l[1]));
+    const dy = l[1] - cy;
+    return l[0] * l[0] + dy * dy + l[2] * l[2] <= z.radius * z.radius;
+  }
+  return false;
+}
+
+/** The audio volumes (componentspec audio-volume on a non-global box/sphere/capsule/cylinder zone; Unreal Audio Volume /
+ *  Mozilla Hubs Audio Zone) in world space, sorted priority ascending then id (last containing volume wins for room params). */
+export function audioVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
+  const out = [];
+  for (const id of Object.keys(st?.entities ?? {})) {
+    const c = st.entities[id]?.c ?? {}, a = c["audio-volume"], z = c.zone;
+    if (id === "@world" || !a || typeof a !== "object" || !z || z.global === true || offChain(st, id)) continue;
+    const shape = z.shape;
+    if (!["box", "sphere", "capsule", "cylinder"].includes(shape)) continue;
+    if (shape === "box" && !v3(z.size)) continue;
+    if ((shape === "sphere" || shape === "capsule" || shape === "cylinder") && !(fin(z.radius) && z.radius > 0)) continue;
+    if ((shape === "capsule" || shape === "cylinder") && !(fin(z.height) && z.height > 0)) continue;
+    const pose = poseOf(id); if (!pose) continue;
+    const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1];
+    const q = pose.q ?? [0, 0, 0, 1], center = [...pose.pos];
+    const priority = Number.isInteger(z.priority) ? z.priority : 0;
+    const toLocal = (p) => qRotate(qConj(q), [p[0] - center[0], p[1] - center[1], p[2] - center[2]]);
+    const label = (typeof a.label === "string" && a.label.trim()) || (typeof c.name === "string" && c.name.trim()) || id;
+    const inOut = fin(a.inOut) ? a.inOut : 1;
+    const outIn = fin(a.outIn) ? a.outIn : 1;
+    const audioRadius = fin(a.radius) && a.radius > 0 ? a.radius : null;
+    const audioNear = fin(a.near) && a.near > 0 ? (audioRadius != null ? Math.min(a.near, audioRadius) : a.near) : null;
+    const base = { id, priority, label, inOut, outIn, audioNear, audioRadius, shape, center, q, toLocal };
+    if (shape === "box") out.push({ ...base, size: z.size.map((x, i) => Math.abs(x) * scale[i]) });
+    else if (shape === "sphere") out.push({ ...base, radius: z.radius * Math.max(scale[0], scale[1], scale[2]) });
+    else out.push({ ...base, radius: z.radius * Math.max(scale[0], scale[2]), height: z.height * scale[1] });
+  }
+  return out.sort(cmp);
+}
+
+/** All audio-volumes containing world point `p`, highest-priority first. */
+export function audioVolumesAt(volumes, p) {
+  if (!volumes?.length || !p) return [];
+  const hit = [];
+  for (let i = volumes.length - 1; i >= 0; i--) {
+    const v = volumes[i];
+    if (inZoneShape(p, v)) hit.push(v);
+  }
+  return hit;
+}
+
+/** The highest-priority audio-volume containing world point `p`, or null. */
+export function audioVolumeAt(volumes, p) {
+  return audioVolumesAt(volumes, p)[0] ?? null;
+}
+
+const READS = new Set(["zone", "water", "water-exclusion", "physics-volume", "audio-volume", "disabled"]);
 /** Does a world change touch what zonesOf read? `entities`: the view's (state.st.entities); `owners`: the ids that held a body
  *  or an exclusion at the last build (a removed one still counts). */
 export function zoneChangeTouches(ev, entities, owners) {
   if (ev?.type === "hydrated" || ev?.type === "reset") return true;
-  if (ev?.type === "world") return ev.key === "water";
+  if (ev?.type === "world") return ev.key === "water" || ev.key === "speech";
   if (ev?.type !== "change") return false;
   const { what, comp: name } = ev; if (what === "comp" && !READS.has(name)) return false;
   const id = ev.id; if (owners.has(id)) return true;
-  const c = entities?.[id]; if (c && (c.zone || c.water || c["water-exclusion"] || c["physics-volume"])) return true;
+  const c = entities?.[id]; if (c && (c.zone || c.water || c["water-exclusion"] || c["physics-volume"] || c["audio-volume"])) return true;
   for (const v of owners) for (let p = entities?.[v]?.parent?.to, n = 0; p && n < 33; p = entities?.[p]?.parent?.to, n++) if (p === id) return true;
   return false;
 }
 
-/** The view (view.js viewState) as the fold shape zonesOf reads: each record's transform, parent and components, and @world's water. */
+/** The view (view.js viewState) as the fold shape zonesOf reads: each record's transform, parent and components, and @world's water/speech. */
 export function foldOfView(view) {
   const entities = {};
   for (const [id, r] of Object.entries(view?.entities ?? {})) {
     const { pos, q, scale, scale3, yaw, parent, born, ...rest } = r;
     entities[id] = { c: { ...rest, transform: { pos: pos ?? [0, 0, 0], q: q ?? [0, 0, 0, 1], scale: scale3 ?? (fin(scale) ? [scale, scale, scale] : [1, 1, 1]) }, ...(parent?.to ? { parent: { to: parent.to } } : {}) } };
   }
-  if (view?.water) entities["@world"] = { c: { water: view.water } };
+  if (view?.water || view?.speech) entities["@world"] = { c: { ...(view.water ? { water: view.water } : {}), ...(view.speech ? { speech: view.speech } : {}) } };
   return { entities };
 }
 

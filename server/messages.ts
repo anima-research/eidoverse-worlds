@@ -90,14 +90,19 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       limit: pageLimit(msg.limit),
       verbs: Array.isArray(msg.verbs) && msg.verbs.length ? new Set(msg.verbs.map(String)) : null,
       floor: c.world.sayFloorFor(c),
+      actor: c.actorId ?? null,
     });
     ws.send(JSON.stringify({ type: "history", reqId: msg.reqId ?? null, ...r }));
+  },
+  "earmuffs": ({ c }, msg) => {
+    if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;
+    c.world.speechGate.setEarmuffs(c, msg.radius ?? null);
   },
   "debug": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
     const limit = pageLimit(msg.limit);
     if (msg.script != null) {
-      const b = c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c));
+      const b = c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c), c.actorId ?? null);
       ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null,
         script: String(msg.script),
         status: b?.status ?? "no such script",
@@ -216,8 +221,8 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     const capText = String(msg.text ?? "").slice(0, LIMITS.CAPTION_LEN);
     if (!capText) return;
     const capUtt = Number(msg.utt);
-    c.world.broadcast({ type: "caption", id: c.id, text: capText,
-      utt: Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0 }, c);
+    c.world.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: capText,
+      utt: Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0 });
   },
   "attest": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
@@ -254,7 +259,12 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       rung: "authorized-claim",
       incarnation: currentIncarnation(),
       id: c.id, seq, gen: c.gen, surface: c.surface });
-    for (const t of c.world.clients) t.ws.send(performed);
+    const logSeq = Math.floor(seq / 1000);
+    for (const t of c.world.clients) {
+      if (t === c || (c.actorId && t.actorId === c.actorId) || c.world.speechGate.sayAudible(t.actorId ?? null, logSeq)) {
+        try { t.ws.send(performed); } catch {}
+      }
+    }
     return;
   },
   "typing": ({ c, ws, now, expel }, msg) => {
@@ -262,7 +272,9 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (!c.world || (c.spectator && !voiceLeg)) return;
     const st = typeof msg.state === "string" && ["ear", "think", "tool", "mic", "off"].includes(msg.state) ? msg.state : null;
     const tt = presenceTarget(c.world, msg.toActor, typeof msg.to === "string" ? msg.to : "", false).tc;
-    c.world.broadcast({ type: "typing", id: c.id, to: tt?.id ?? null, ...(tt?.actorId ? { toActor: tt.actorId } : {}), ...(st ? { state: st } : {}) }, c);
+    const typMsg = { type: "typing", id: c.id, to: tt?.id ?? null, ...(tt?.actorId ? { toActor: tt.actorId } : {}), ...(st ? { state: st } : {}) };
+    if (c.world.speechGate) c.world.speechGate.broadcastTyping(c, typMsg);
+    else c.world.broadcast(typMsg, c);
   },
   "drag": ({ c, ws, now, expel }, msg) => {
     if (!c.world || c.spectator) return;
@@ -303,8 +315,12 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       return;
     }
     gateReach(c, pose);
+    const prevP = c.lastPose?.p;
     c.lastPose = pose;
     c.world.dirty.set(c.id, pose);
+    if (c.world.speechGate && (!prevP || prevP[0] !== pose.p[0] || prevP[1] !== pose.p[1] || prevP[2] !== pose.p[2])) {
+      c.world.speechGate.onPoseMoved(c);
+    }
   },
   "video-offer": ({ c, ws }, msg) => {
     const req = typeof msg?.req === "string" ? msg.req.slice(0, 64) : null, id = typeof msg?.id === "string" ? msg.id.slice(0, 128) : null;

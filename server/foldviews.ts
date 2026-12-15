@@ -15,14 +15,23 @@ export const VIEW_FILES = ["./foldviews.ts", "./livehost.ts", "../shared/protoco
 /** The host's own views (livehost.ts): id → the change seqs touching it, actors in first-seen order, say seqs, sim checkpoint
  *  seqs, the last change seq, and how many redaction entries the log holds. */
 export function logIndex() {
-  const X = { touching: new Map<string, number[]>(), actors: new Set<string>(), says: [] as number[], ckpts: [] as number[], lastChange: -1, purges: 0, n: 0,
+  const X = { touching: new Map<string, number[]>(), actors: new Set<string>(), says: [] as number[], ckpts: [] as number[], lastChange: -1, purges: 0, speechActiveSince: null as number | null, n: 0,
     add(seq: number, e: Any) { X.n = seq + 1; if (e && typeof e.actor === "string") X.actors.add(e.actor);
       if (!isE(e)) return;
+      if (X.speechActiveSince === null && e.kind === "genesis" && e.body?.speech?.proximity === true) X.speechActiveSince = 0;
       if (e.kind === "say") X.says.push(seq);
       else if (e.kind === "redaction") X.purges++;
       else if (e.kind === "physics" && e.verb === "checkpoint") X.ckpts.push(seq);
       else if (e.kind === "change") { X.lastChange = seq;
-        for (const id of new Set(opsQuiet(e).map((o: Any) => o.id))) { let a = X.touching.get(id as string); if (!a) X.touching.set(id as string, (a = [])); a.push(seq); } } } };
+        const ops = opsQuiet(e);
+        if (X.speechActiveSince === null) {
+          for (const o of ops) {
+            const { id, comp, value } = o as Any;
+            if ((id === "@world" && comp === "speech" && value?.proximity === true)
+              || (comp === "audio-volume" && value && typeof value === "object")) { X.speechActiveSince = seq; break; }
+          }
+        }
+        for (const id of new Set(ops.map((o: Any) => o.id))) { let a = X.touching.get(id as string); if (!a) X.touching.set(id as string, (a = [])); a.push(seq); } } } };
   return X;
 }
 export type LogIndex = ReturnType<typeof logIndex>;
@@ -43,7 +52,7 @@ export function captureViews(w: Any, X: LogIndex, sf: Any) {
   const G = guestScan(w, G0 ? { n: G0.n, made: new Map(G0.made), pending: new Map(), ids: new Map() } : { n: 0, made: new Map(), pending: new Map(), ids: new Map() });
   const k = ckptScanOf(w); const o = orphanScan(w, (w.__orphans ??= { n: 0, lifted: new Map(), parentOf: new Map() }));
   const simOk = sf && !sf.sim && sf.spec === null && !sf.foreign && !sf.lifted?.size && !Object.keys(sf.launched ?? {}).length && !sf.unknownEpoch && !sf.unknownHold;
-  return { n, touch: mapOut(X.touching), actors: [...X.actors], says: delta(X.says), ckpts: X.ckpts, lastChange: X.lastChange,
+  return { n, touch: mapOut(X.touching), actors: [...X.actors], says: delta(X.says), ckpts: X.ckpts, lastChange: X.lastChange, speechActiveSince: X.speechActiveSince,
     act: { actsOf: mapOut(x.actsOf), resultOf: [...x.resultOf].flat(), undone: [...x.undone], changes: delta(x.changes), rests: delta(x.rests), restAfter: [...x.restAfter], lastAct: x.lastAct },
     ever: [...w.everIds()], guests: [...G.made], ckpt: { ...k, newest: Number.isFinite(k.newest) ? k.newest : null },
     orphans: { n: o.n, lifted: [...o.lifted].map(([id, l]: Any) => [id, l.seq, l.by]), parentOf: [...o.parentOf] },
@@ -53,7 +62,7 @@ export function captureViews(w: Any, X: LogIndex, sf: Any) {
 /** Seed w's scans and the host's index X from carried views (n = coversIndex + 1). */
 export function seedViews(w: Any, X: LogIndex, V: Any, st: Any) {
   const n = V.n;
-  X.touching = mapIn(V.touch); X.actors = new Set(V.actors); X.says = undelta(V.says); X.ckpts = [...V.ckpts]; X.lastChange = V.lastChange; X.purges = 0; X.n = n;
+  X.touching = mapIn(V.touch); X.actors = new Set(V.actors); X.says = undelta(V.says); X.ckpts = [...V.ckpts]; X.lastChange = V.lastChange; X.purges = 0; X.speechActiveSince = V.speechActiveSince ?? null; X.n = n;
   const r = V.act.resultOf, resultOf = new Map(); for (let i = 0; i < r.length; i += 2) resultOf.set(r[i], r[i + 1]);
   seedActIndex(w, n, { actsOf: mapIn(V.act.actsOf), resultOf, undone: new Set(V.act.undone), changes: undelta(V.act.changes), touch: mapIn(V.touch),
     rests: undelta(V.act.rests), restAfter: new Map(V.act.restAfter), lastAct: V.act.lastAct }, st);

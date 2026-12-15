@@ -54,6 +54,8 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
   if (id === "@world" && obj && !carry && (comp === "capacity" || comp === "script-settings")) { const top = comp === "capacity" ? CAPACITY_CEILING : scriptCeiling();
     for (const [k, n] of Object.entries(top)) if (Number.isFinite(v[k]) && v[k] > n) refuse("bounds", `${at}.${k} is ${v[k]}; this server allows at most ${n}`, `set it at ${n} or below (schema reports this server's defaults and ceilings)`, { ceiling: n }); }
   if (id === "@world" && comp === "access" && obj && v.soft !== undefined && v.max !== undefined && v.soft > v.max) refuse("bounds", `${at}.soft (${v.soft}) can't be above max (${v.max})`, "soft is the recommended capacity; max is the hard one");
+  if ((id === "@world" && comp === "speech" || comp === "audio-volume") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius)
+    refuse("bounds", `${at}.near (${v.near}) can't be above radius (${v.radius})`, "near is full-volume distance; radius is where speech reaches silence");
   const whoOk = (x, where) => { if (carry || x === undefined) return;
     const fix = "who may: a role name (that rank or above), {permission: '<name>'} (anyone holding it), or {roles: ['<id>', …]} (exactly those)";
     if (typeof x === "string") { if (!R.roleDef(wcS, x)) refuse("shape", `${where}.who must be a role here (${roleIds().join(", ")}; got ${JSON.stringify(x)})${R.renamedRole(wcS, x)}`, fix, { didYouMean: guess(String(x), roleIds()) }); return; }
@@ -232,6 +234,10 @@ export function zoneRules(s, ids) {
         return { code: "shape", reason: `${id}.physics-volume.modes is ${JSON.stringify(off.length ? off : pa.modes)}${off.length ? ", not a mode" : ""}: a non-empty list of ${VOLUME_MODES.join(" | ")}`,
           fix: `modes: any of ${VOLUME_MODES.join(", ")}, or leave it out for every mode` }; } }
     if (c["physics-volume"] !== undefined && !(c.zone?.shape === "box" || c.zone?.global === true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.physics-volume: ${c.zone === undefined ? "a physics-volume on a thing needs a sibling zone {shape, size} (its extent)" : `it reads a box zone or a global one (shape '${c.zone.shape}' isn't read yet)`}`, fix: zoneFix(id, "a physics-volume") };
+    if (c["audio-volume"] !== undefined) {
+      if (!c.zone) return { code: "needs", reason: `${id}.audio-volume: an audio-volume on a thing needs a sibling zone {shape, ...} (its extent)`, fix: zoneFix(id, "an audio-volume") };
+      if (c.zone.global === true) return { code: "shape", reason: `${id}.audio-volume cannot use a global zone: world-wide speech range goes on @world.speech`, fix: "use a bounded zone (box, sphere, capsule or cylinder), or set @world.speech for world-wide range" };
+    }
     const has = ZONED.filter((k) => c[k] !== undefined); if (!has.length) continue;
     if (has.length > 1) return { code: "shape", reason: `${id} has both water and water-exclusion: a thing is a water body or a dry pocket, not both`, fix: "put the dry pocket on a child thing with its own zone" };
     if (c.zone === undefined) return { code: "needs", reason: `${id}.${has[0]}: ${has[0]} on a thing needs a sibling zone {shape, size} (its extent)`, fix: zoneFix(id, has[0]) };

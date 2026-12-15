@@ -322,6 +322,7 @@ class Session {
     const next = this.createAgent(w);
     this.wireAgentCallbacks(next);
     if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    if (old.earmuffsRadius != null) next.setEarmuffs(old.earmuffsRadius);
     // detach BEFORE close: frames already queued can fire the old body's onmessage after close() returns, and the
     // shared closures would attribute a late say to the new world's channel
     old.onEvent = null;
@@ -683,6 +684,7 @@ class Session {
     }
     const next = this.createAgent(wname);
     if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    if (this.agent?.earmuffsRadius != null) next.setEarmuffs(this.agent.earmuffsRadius);
     this.wireAgentCallbacks(next);
     try {
       await next.connect();

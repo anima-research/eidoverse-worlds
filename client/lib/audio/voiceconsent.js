@@ -1,10 +1,12 @@
 import { bus } from '../base.js';
 import { chooseCenter } from '../edit/confirmcenter.js';   // the house question: the centre card, or the ask quad in a headset
+import { clampEarmuffs, SPEECH_DEFAULTS } from '../../../shared/speech.js';
 
 const KEY = 'eido.audio.prefs';
 const DEFAULTS = { recvVoice: false, volVoices: 1, volWorld: 1, volTts: 1, sttConsent: null,
   micFloor: 0.12,
-  pttMode: false };
+  pttMode: false,
+  earmuffs: null };
 
 // a stored false without sttAnswered is from before #386, when a dismissal was saved as false too: not an answer
 const answered = (p) => (p.sttConsent === false && !p.sttAnswered ? { ...p, sttConsent: null } : p);
@@ -18,7 +20,16 @@ if (typeof addEventListener === 'function') addEventListener('storage', (e) => {
 
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private mode */ } };
 
-export const VOICE_FULL_M = 3, VOICE_SILENT_M = 20;
+export const VOICE_FULL_M = SPEECH_DEFAULTS.near, VOICE_SILENT_M = SPEECH_DEFAULTS.radius;
+
+export const earmuffsRadius = () => clampEarmuffs(prefs.earmuffs);
+export function setEarmuffsRadius(v) {
+  const next = clampEarmuffs(v);
+  if (next === prefs.earmuffs) return next;
+  prefs.earmuffs = next; save();
+  bus.emit('audio:earmuffs', next);
+  return next;
+}
 
 export const audioPrefs = () => ({ ...prefs });
 export const receivingVoice = () => prefs.recvVoice;
