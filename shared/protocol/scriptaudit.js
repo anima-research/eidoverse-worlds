@@ -113,6 +113,8 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
       const vPrev = stPrev.entities[id]?.c[b.script];
       if (!vPrev || vPrev.src !== b.src) { flags.push({ seq, check: "src", claimed: b.src, view: vPrev?.src ?? null }); return; }
       const rawWc = stPrev.entities["@world"]?.c ?? {};
+      // Expiry is compared against the act's recorded `ts` (log time; live WorldLog.may checks wall-clock Date.now(), so a
+      // grant expiring at the exact sub-millisecond boundary between live check and log write can differ by <1 ms).
       const actTs = Number.isSafeInteger(a.ts) ? a.ts : Infinity;
       const wc = Object.fromEntries(Object.entries(rawWc).filter(([k, g]) =>
         !(k.startsWith("roles:") && g && typeof g === "object" && Number.isSafeInteger(g.until) && g.until <= actTs)));

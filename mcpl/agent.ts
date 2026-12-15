@@ -9,7 +9,7 @@ import { mentionRegexFor } from "./mention.ts";
 
 import { type ActResult, type Entity, type Pose, bodyStructure, done, refused, isDown, RAGDOLL_ROOT_DROP, WORLD_READ_MS, isSocketRec } from "./agent-result.ts";
 export { voiceNote } from "./agent-senses.ts";
-import { clampEarmuffs } from "../shared/speech.js";
+import { clampEarmuffs, stepSpeechNotice } from "../shared/speech.js";
 import { AgentSenses } from "./agent-senses.ts";
 export { GLIDE_ARRIVE_M } from "./agent-flight.ts";
 import { AgentFlight, type FlightEnd } from "./agent-flight.ts";
@@ -759,20 +759,9 @@ export class WorldAgent {
           }
           case "speech-state": {
             this.speechState = msg;
-            const z = (msg as any).zone ?? null;
-            if ((msg as any).notice) {
-              this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: (msg as any).notice });
-              this.lastPrivateZone = null;
-            }
-            if (z?.notice) {
-              if (this.lastPrivateZone?.id !== z.id || this.lastPrivateZone?.notice !== z.notice) {
-                this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: z.notice });
-                this.lastPrivateZone = { id: z.id, label: z.label || z.id, notice: z.notice };
-              }
-            } else if (this.lastPrivateZone) {
-              this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: `Left ${this.lastPrivateZone.label}.` });
-              this.lastPrivateZone = null;
-            }
+            const r = stepSpeechNotice(this.lastPrivateZone, msg, this.world);
+            this.lastPrivateZone = r.next;
+            for (const line of r.lines) this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: line });
             break;
           }
           case "reply": {

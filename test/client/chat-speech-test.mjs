@@ -3,7 +3,7 @@
 import { mentionRx, mentionPattern } from '../../client/lib/ui/mention-rx.js';
 import { mentionRegexFor } from '../../mcpl/mention.ts';
 import { spokenForm, ttsChunks } from '../../client/lib/audio/tts-chunk.js';
-import { speechGain, audioVolumeNotice, clampEarmuffs, speechConfigOf } from '../../shared/speech.js';
+import { speechGain, audioVolumeNotice, stepSpeechNotice, clampEarmuffs, speechConfigOf } from '../../shared/speech.js';
 import { SpeechGate } from '../../server/speech-gate.ts';
 import { makeReplica } from '../../shared/protocol/replica.js';
 import { DIALECT, VERSION } from '../../shared/protocol/fold.js';
@@ -140,16 +140,33 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   const nQuiet = audioVolumeNotice(quietRoom, proxCfg);
   const nQuietLegacy = audioVolumeNotice(quietRoom, legacyCfg);
   const nWide = audioVolumeNotice(makeBoxVol('w', [0, 0, 0], [4, 4, 4], { label: 'Stage', inOut: 1, outIn: 1, radius: 100 }), proxCfg);
+  const nWideEdited = audioVolumeNotice(makeBoxVol('w', [0, 0, 0], [4, 4, 4], { label: 'Stage', inOut: 1, outIn: 1, radius: 100 }), proxCfg, null, false);
   const nNarrow = audioVolumeNotice(makeBoxVol('n', [0, 0, 0], [4, 4, 4], { label: 'Nook', inOut: 1, outIn: 1, radius: 6 }), proxCfg);
   const nOneWayBooth = audioVolumeNotice(makeBoxVol('ow', [0, 0, 0], [4, 4, 4], { label: 'Glass', inOut: 0, outIn: 1 }), proxCfg);
-  check('PS4 audioVolumeNotice discloses readChat holders (S5), non-outBlocked booth wording, attenuated text range (PE), and reach widening/narrowing (M1)',
+  check('PS4 audioVolumeNotice discloses readChat holders (S5), non-outBlocked booth wording, attenuated text range (PE), and reach widening/narrowing + stationary edit wording (M1)',
     typeof nBooth === 'string' && /read all chat here \(owners by default\)/i.test(nBooth) && /and you can't hear them/.test(nBooth) && /Booth/.test(nBooth)
     && typeof nOneWayBooth === 'string' && /People outside can't hear or read you here\. People allowed to read all chat here \(owners by default\) can read it\./.test(nOneWayBooth) && !/and you can't hear them/.test(nOneWayBooth)
     && typeof nQuiet === 'string' && /Voice is quieter outside/.test(nQuiet) && /20 m/.test(nQuiet)
     && typeof nQuietLegacy === 'string' && /whole world/.test(nQuietLegacy)
-    && typeof nWide === 'string' && /carry 100 m here/i.test(nWide)
+    && typeof nWide === 'string' && /^Entered Stage\..*carry 100 m here/i.test(nWide)
+    && typeof nWideEdited === 'string' && /^Stage changed:.*carry 100 m here/i.test(nWideEdited)
     && typeof nNarrow === 'string' && /only heard within 6 m here/i.test(nNarrow),
-    JSON.stringify({ nBooth, nOneWayBooth, nQuiet, nQuietLegacy, nWide, nNarrow }));
+    JSON.stringify({ nBooth, nOneWayBooth, nQuiet, nQuietLegacy, nWide, nWideEdited, nNarrow }));
+
+  // PS4c (SHOULD #4): shared stepSpeechNotice replay (used by both client/lib/net.js and mcpl/agent.ts)
+  // Verifies top-level notice WITHOUT privacyLost prints the reach line and clears lastZone (never "Left Quiet.").
+  const s0 = stepSpeechNotice(null, { zone: { id: 'q', label: 'Quiet', notice: 'Entered Quiet. You are only heard within 5 m here.' } }, 'w1');
+  const s1 = stepSpeechNotice(s0.next, { notice: "Quiet no longer applies here — you're heard within 20 m now.", zone: { id: 'hall', label: 'Hall' } }, 'w1');
+  const s2 = stepSpeechNotice(s1.next, { zone: { id: 'hall', label: 'Hall' } }, 'w1');
+  const s3 = stepSpeechNotice(s0.next, { zone: null }, 'w1');
+  const s4 = stepSpeechNotice(s0.next, { privacyLost: true, notice: 'This room is no longer private — people outside can hear you now.', zone: null }, 'w1');
+  check('PS4c stepSpeechNotice replays top-level notice without privacyLost (no Left line, no warn toast), walk-out Left line, and privacyLost warn',
+    s0.lines.length === 1 && /Entered Quiet/.test(s0.lines[0])
+    && s1.lines.length === 1 && /Quiet no longer applies here/.test(s1.lines[0]) && !s1.lines.some((l) => /^Left /.test(l)) && s1.warn === null && s1.next === null
+    && s2.lines.length === 0
+    && s3.lines.length === 1 && s3.lines[0] === 'Left Quiet.'
+    && s4.lines.length === 1 && s4.warn === s4.lines[0],
+    JSON.stringify({ s0, s1, s2, s3, s4 }));
 
   // PS4b (PB + uncovered mutant #1): higher-priority enclosing volume CANNOT dissolve an inner inOut===0 booth,
   // and inOut===0 booths still isolate outside listeners in legacy (proximity: false) worlds.

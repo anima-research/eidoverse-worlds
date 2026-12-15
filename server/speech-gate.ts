@@ -40,7 +40,11 @@ export class SpeechGate {
    *  fail narrow (audible only if audible under BOTH old and new geometry) until the occupant has been told. */
   private prevGeos: { cfg: SpeechConfig; volumes: AudioVolume[]; until: number }[] = [];
   private geoKey = "";
+  private prevCfgKey = "";
   private pendingGeoChange = false;
+  private geoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  /** per embodied client: last acoustic geometry key affecting them (for selective hysteresis & zone-snap on world edits) */
+  private clientGeoKey = new WeakMap<Client, string>();
   /** speaker client → last sent zone info so a world edit removing/neutralizing a room emits an honest reach line */
   private lastZoneInfo = new WeakMap<Client, { id: string; label: string; notice: string | null }>();
   /** speaker client → `inOut === 0` volume ids from the last `speech-state` actually sent (N-flicker fail-private) */
@@ -58,6 +62,7 @@ export class SpeechGate {
 
   dispose() {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
+    if (this.geoSyncTimer) { clearTimeout(this.geoSyncTimer); this.geoSyncTimer = null; }
   }
 
   private scanActiveSince() {
@@ -103,7 +108,12 @@ export class SpeechGate {
     if (changed) {
       const now = Date.now();
       this.prevGeos = this.prevGeos.filter((g) => now < g.until);
-      if (this.prevGeos.length >= 16) this.prevGeos.shift();
+      if (this.prevGeos.length >= 16) {
+        // MUST #1 (#67 R5): never evict the oldest live snapshot (`prevGeos[0]`) under rapid builder edits; drop from
+        // the middle and extend `prevGeos[0].until` so a flood fails narrow for as long as it lasts.
+        this.prevGeos.splice(1, 1);
+        this.prevGeos[0].until = now + PRIVACY_LOST_GRACE_MS;
+      }
       this.prevGeos.push({ cfg: this.cfg, volumes: this.volumes, until: now + PRIVACY_LOST_GRACE_MS });
       this.pendingGeoChange = true;
     }
@@ -188,7 +198,8 @@ export class SpeechGate {
     return null;
   }
 
-  /** Evaluate whether `listener` hears a speaker at `speakerPos` (same-actor always hears self). */
+  /** Evaluate whether `listener` hears a speaker at `speakerPos` (same-actor always hears self).
+   *  `ignorePrevGeos`: used ONLY when computing the display `inRange` list in `syncClient` so rapid edits stay O(N² × 1) instead of O(N² × 17). */
   evalSpeech(
     speakerActor: string | null,
     speakerKey: string,
@@ -196,6 +207,7 @@ export class SpeechGate {
     listener: Client,
     mode: "text" | "voice" = "text",
     updateHysteresis = true,
+    ignorePrevGeos = false,
   ) {
     this.refresh();
     if (speakerActor && listener.actorId && speakerActor === listener.actorId) {
@@ -236,7 +248,7 @@ export class SpeechGate {
     }
     // Reach-widening grace hold (#67 MUST #1): during the 1 s window after ANY cfg or audio-volume change, fail narrow —
     // require the say to be audible under BOTH the previous geometry snapshot(s) and the new geometry.
-    if (v.audible && this.prevGeos.length) {
+    if (v.audible && !ignorePrevGeos && this.prevGeos.length) {
       const now = Date.now();
       let liveCount = 0;
       for (let i = 0; i < this.prevGeos.length; i++) {
@@ -526,13 +538,56 @@ export class SpeechGate {
     if (hasPendingZone) this.scheduleDebounce();
   }
 
-  /** World speech/volume config changed (S2 + SHOULD #6): clear hysteresis and resync ONLY when cfg or volumes actually changed. */
+  /** World speech/volume config changed (S2 + SHOULD #3/#6): snapshot `prevGeos` synchronously, coalesce resyncs to one
+   *  per tick (16 ms), and clear hysteresis / snap zone holds ONLY for clients whose own acoustic geometry changed. */
   onWorldSpeechChanged() {
     this.refresh();
     if (!this.pendingGeoChange) return;
+    if (this.geoSyncTimer) return;
+    this.geoSyncTimer = setTimeout(() => {
+      this.geoSyncTimer = null;
+      this.flushWorldSpeechChanged();
+    }, 16);
+  }
+
+  private flushWorldSpeechChanged() {
+    this.refresh();
+    if (!this.pendingGeoChange) return;
     this.pendingGeoChange = false;
-    this.inRange = new WeakMap();
-    this.syncStates(Date.now(), true);
+    const now = Date.now();
+    const cfgKey = JSON.stringify(this.cfg);
+    const cfgChanged = this.prevCfgKey !== "" && cfgKey !== this.prevCfgKey;
+    this.prevCfgKey = cfgKey;
+    const embodied = [...this.w.clients].filter((o) => !o.spectator && (o.surface ?? "world") === "world");
+    const changedClients = new Set<Client>();
+    const changedSpeakerKeys = new Set<string>();
+    for (const c of embodied) {
+      const myPos = this.posOf(c);
+      const vols = myPos ? audioVolumesAt(this.volumes, myPos) : [];
+      const k = JSON.stringify(vols.map((v) => [v.id, v.inOut, v.outIn, v.audioNear, v.audioRadius]));
+      const prevK = this.clientGeoKey.get(c);
+      if (cfgChanged || prevK === undefined || k !== prevK) {
+        this.clientGeoKey.set(c, k);
+        changedClients.add(c);
+        changedSpeakerKeys.add(c.actorId ?? c.id);
+      }
+    }
+    if (cfgChanged) {
+      this.inRange = new WeakMap();
+    } else if (changedClients.size) {
+      for (const c of this.w.clients) {
+        if (changedClients.has(c)) { this.inRange.delete(c); continue; }
+        const m = this.inRange.get(c);
+        if (!m) continue;
+        for (const sk of changedSpeakerKeys) { m.delete(`text:${sk}`); m.delete(`voice:${sk}`); }
+      }
+    }
+    let hasPendingZone = false;
+    for (const c of embodied) {
+      const cChanged = changedClients.has(c);
+      if (this.syncClient(c, embodied, now, cChanged)) hasPendingZone = true;
+    }
+    if (hasPendingZone) this.scheduleDebounce();
   }
 
   private scheduleDebounce() {
@@ -582,15 +637,20 @@ export class SpeechGate {
     const prevPrivIds = this.lastSentPrivate.get(c) ?? [];
     const wasPrivate = prevPrivIds.length > 0;
     const privacyLost = wasPrivate && !nowPrivate;
-    const zoneNotice = audioVolumeNotice(activeZone, this.cfg, activeVols);
     const prevZoneInfo = this.lastZoneInfo.get(c) ?? null;
+    const sameZoneEdit = geoChanged && !!prevZoneInfo && !!activeZone && activeZone.id === prevZoneInfo.id;
+    const zoneNotice = audioVolumeNotice(activeZone, this.cfg, activeVols, !sameZoneEdit);
     let changeNotice: string | null = null;
     if (privacyLost) {
       changeNotice = "This room is no longer private — people outside can hear you now.";
-    } else if (geoChanged && prevZoneInfo && prevZoneInfo.notice) {
+    } else if (geoChanged && prevZoneInfo && prevZoneInfo.notice && !zoneNotice) {
+      // MUST #2 + NIT #1: covers removed, disabled, moved, neutralized, AND inner nested room gone leaving a neutral outer room!
       const nowReach = this.cfg.proximity ? `within ${this.cfg.radius} m` : "across the whole world";
-      if (!activeZone) changeNotice = `${prevZoneInfo.label} was removed — you're heard ${nowReach} now.`;
-      else if (activeZone.id === prevZoneInfo.id && !zoneNotice) changeNotice = `${prevZoneInfo.label} changed — you're heard ${nowReach} now.`;
+      if (!activeZone || activeZone.id !== prevZoneInfo.id) {
+        changeNotice = `${prevZoneInfo.label} no longer applies here — you're heard ${nowReach} now.`;
+      } else {
+        changeNotice = `${prevZoneInfo.label} changed — you're heard ${nowReach} now.`;
+      }
     }
 
     let set = cachedInRange;
@@ -598,8 +658,8 @@ export class SpeechGate {
       set = new Set<string>();
       for (const o of embodied) {
         if (o === c) continue;
-        // Who can hear ME right now? (legibility: speaker = c, listener = o)
-        if (this.evalSpeech(c.actorId ?? null, c.actorId ?? c.id, myPos, o, "text", false).audible) set.add(o.id);
+        // Who can hear ME right now? (display list skips prevGeos loop so 50-client sync stays O(N²) × 1)
+        if (this.evalSpeech(c.actorId ?? null, c.actorId ?? c.id, myPos, o, "text", false, true).audible) set.add(o.id);
       }
       this.inRangeSets.set(c, set);
     }
@@ -650,6 +710,10 @@ export class SpeechGate {
       }
       if (activeZone) this.lastZoneInfo.set(c, { id: activeZone.id, label: activeZone.label || activeZone.id, notice: zoneNotice });
       else this.lastZoneInfo.delete(c);
+      if (!this.clientGeoKey.has(c)) {
+        this.clientGeoKey.set(c, JSON.stringify(rawVols.map((v) => [v.id, v.inOut, v.outIn, v.audioNear, v.audioRadius])));
+      }
+      if (!this.prevCfgKey) this.prevCfgKey = JSON.stringify(this.cfg);
     }
     return hasPendingZone;
   }

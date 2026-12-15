@@ -17,6 +17,7 @@ import { makeReplica } from '../../shared/protocol/replica.js';
 import { redialer, REDIAL } from '../../shared/redial.js';
 import { actorName } from '../../shared/protocol/names.js';
 import { refusalFix } from '../../shared/protocol/consent.js';
+import { stepSpeechNotice } from '../../shared/speech.js';
 import { CHORD } from './ui/commandbar.js';
 export const replica = makeReplica({ freeze: CONFIG.dev });
 /** Is this client in a world (it has adopted the authority's cut)? */
@@ -305,27 +306,12 @@ export function sendEarmuffs(radius) {
 }
 
 let lastNoticedZone = null;
-let lastNoticedWorld = null;
 function onSpeechState(msg) {
   net.speechState = msg;
-  const z = msg.zone ?? null;
-  if (msg.notice) {
-    logChat('*', msg.notice);
-    if (msg.privacyLost) toast(msg.notice, 'warn', 8000);
-    lastNoticedZone = null;
-    lastNoticedWorld = null;
-  }
-  if (z?.notice) {
-    if (lastNoticedZone?.id !== z.id || lastNoticedZone?.notice !== z.notice || lastNoticedWorld !== CONFIG.world) {
-      logChat('*', z.notice);
-      lastNoticedZone = { id: z.id, label: z.label || z.id, notice: z.notice };
-      lastNoticedWorld = CONFIG.world;
-    }
-  } else if (lastNoticedZone) {
-    logChat('*', `Left ${lastNoticedZone.label}.`);
-    lastNoticedZone = null;
-    lastNoticedWorld = null;
-  }
+  const r = stepSpeechNotice(lastNoticedZone, msg, CONFIG.world);
+  lastNoticedZone = r.next;
+  for (const line of r.lines) logChat('*', line);
+  if (r.warn) toast(r.warn, 'warn', 8000);
   bus.emit('speech-state', msg);
 }
 
@@ -892,7 +878,7 @@ async function onSnapshot(msg) {
     return;
   }
   net.myRights = msg.yourRights ?? { role: 'builder', gen: true };
-  if (msg.world && msg.world !== lastNoticedWorld) { lastNoticedZone = null; lastNoticedWorld = null; }
+  if (msg.world && lastNoticedZone && msg.world !== lastNoticedZone.world) { lastNoticedZone = null; }
   net.speechState = null;
   if (msg.avatars) { net.avatars = msg.avatars; bus.emit('avatars', msg.avatars); }
   bus.emit('your-rights', net.myRights);

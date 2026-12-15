@@ -33,41 +33,69 @@ export function clampEarmuffs(radius) {
   return Math.max(EARMUFFS_MIN_M, Math.min(SPEECH_MAX_RADIUS, n));
 }
 
-/** Server-authored disclosure shown on entering an audio-volume:
+/** Server-authored disclosure shown on entering or editing an audio-volume:
  *  - Any containing volume with inOut === 0 (even when wrapped in a higher-priority volume): private booth disclosure
  *    naming everyone allowed to read all chat (not only owners).
  *  - Attenuated room (0 < inOut < 1): honest notice that voice is quieter outside while text still carries to full range.
- *  - Reach-changing volume (widening or narrowing speaking radius vs world open-air reach): explicit reach notice. */
-export function audioVolumeNotice(vol, cfg = null, containingVols = null) {
+ *  - Reach-changing volume (widening or narrowing speaking radius vs world open-air reach): explicit reach notice.
+ *  `entered === false` (in-place edit while stationary inside the same volume) phrases it as "<Name> changed:" instead of "Entered <Name>." */
+export function audioVolumeNotice(vol, cfg = null, containingVols = null, entered = true) {
   const list = Array.isArray(containingVols) && containingVols.length ? containingVols : (vol ? [vol] : []);
   const priv = list.find((v) => v && v.inOut === 0) ?? null;
   if (priv) {
     const name = priv.label || priv.id;
+    const lead = entered ? `Entered ${name}.` : `${name} changed:`;
     const outBlocked = list.some((v) => v && v.outIn === 0);
     if (outBlocked) {
-      return `Entered ${name}. People outside can't hear or read you here, and you can't hear them. People allowed to read all chat here (owners by default) can read it.`;
+      return `${lead} People outside can't hear or read you here, and you can't hear them. People allowed to read all chat here (owners by default) can read it.`;
     }
-    return `Entered ${name}. People outside can't hear or read you here. People allowed to read all chat here (owners by default) can read it.`;
+    return `${lead} People outside can't hear or read you here. People allowed to read all chat here (owners by default) can read it.`;
   }
   if (!vol) return null;
   const name = vol.label || vol.id;
+  const lead = entered ? `Entered ${name}.` : `${name} changed:`;
   const volR = fin(vol.audioRadius) && vol.audioRadius > 0 ? vol.audioRadius : null;
   const worldProx = cfg?.proximity === true;
   const worldR = worldProx && fin(cfg?.radius) ? cfg.radius : null;
   if (fin(vol.inOut) && vol.inOut > 0 && vol.inOut < 1) {
     const range = volR ?? worldR;
     return range != null
-      ? `Entered ${name}. Voice is quieter outside, but your text still reaches everyone within ${range} m.`
-      : `Entered ${name}. Voice is quieter outside, but your text still reaches the whole world.`;
+      ? `${lead} Voice is quieter outside, but your text still reaches everyone within ${range} m.`
+      : `${lead} Voice is quieter outside, but your text still reaches the whole world.`;
   }
   if (volR != null) {
-    if (worldR != null && volR > worldR) return `Entered ${name}. Your voice and text carry ${volR} m here.`;
-    if (worldR == null || volR < worldR) return `Entered ${name}. You are only heard within ${volR} m here.`;
+    if (worldR != null && volR > worldR) return `${lead} Your voice and text carry ${volR} m here.`;
+    if (worldR == null || volR < worldR) return `${lead} You are only heard within ${volR} m here.`;
   }
   if (list.some((v) => v && v.outIn === 0)) {
-    return `Entered ${name}. People outside can't be heard from here, but people outside can still hear you.`;
+    return `${lead} People outside can't be heard from here, but people outside can still hear you.`;
   }
   return null;
+}
+
+/** Shared client state transition for `speech-state` notices (used identically by client/lib/net.js and mcpl/agent.ts).
+ *  Returns `{ next, lines, warn }`: top-level `msg.notice` (privacyLost or room removed/changed) prints once and clears
+ *  `lastZone` so a stationary occupant never receives a misleading "Left <name>." line. */
+export function stepSpeechNotice(prev, msg, worldKey = null) {
+  const lines = [];
+  let warn = null;
+  let next = prev;
+  const z = msg?.zone ?? null;
+  if (msg?.notice) {
+    lines.push(msg.notice);
+    if (msg.privacyLost) warn = msg.notice;
+    next = null;
+  }
+  if (z?.notice) {
+    if (next?.id !== z.id || next?.notice !== z.notice || next?.world !== worldKey) {
+      lines.push(z.notice);
+      next = { id: z.id, label: z.label || z.id, notice: z.notice, world: worldKey };
+    }
+  } else if (next) {
+    lines.push(`Left ${next.label}.`);
+    next = null;
+  }
+  return { next, lines, warn };
 }
 
 /**
