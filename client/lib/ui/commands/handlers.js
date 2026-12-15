@@ -22,7 +22,7 @@ import {
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
 import { serverNow, serverUntil } from '../../serverclock.js';
-import { myState, setPosture, flightReport, standUp, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
+import { myState, setPosture, flightReport, standUp, sitHere, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
 import { punt as puntThing, grab, put, drop, throwHeld } from '../../thingphysics.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
@@ -485,8 +485,9 @@ register('stand', (arg) => { if (/^up$/i.test((arg || '').trim())) standUp(); el
 
 register('sit', (arg) => {
   const [word, slot] = (arg || '').trim().split(/\s+/);
+  if (!word || /^(ground|here)$/i.test(word)) { sitHere(); return; }   // the command is literal: seats only by name; X is the contextual one (#152)
   const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
-  if (!trySitOn(t?.id ?? (word || null), slot || null)) setPosture('sit');
+  if (!trySitOn(t?.id ?? word, slot || null)) setPosture('sit');
 });
 
 register('anim', (arg) => {
