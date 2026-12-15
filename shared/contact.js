@@ -15,6 +15,22 @@ export const TIERS = ['social', 'familiar', 'intimate'];
 export const CONTACT_NAME_RE = /^[a-z][a-z0-9_]{0,47}$/;
 export const CONTACT_TAG_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 
+/** Known built-in contact tag family aligned with VRChat's built-in body-part contact tags
+ *  (Head, Torso, Hand/HandL/HandR, Foot/FootL/FootR, Finger/FingerL/FingerR).
+ *  Anchors use VRM humanoid bone names (`bone`) or glTF node names (`node`). */
+export const BUILTIN_CONTACT_TAGS = Object.freeze([
+  'head', 'torso',
+  'hand', 'hand_l', 'hand_r',
+  'foot', 'foot_l', 'foot_r',
+  'finger', 'finger_l', 'finger_r',
+]);
+
+const VRC_TAG_ALIAS = Object.freeze({
+  handl: 'hand_l', handr: 'hand_r',
+  footl: 'foot_l', footr: 'foot_r',
+  fingerl: 'finger_l', fingerr: 'finger_r',
+});
+
 const BAD_KEYS = new Set([
   '__proto__', 'constructor', 'prototype',
   'tostring', 'valueof', 'hasownproperty', 'isprototypeof',
@@ -30,14 +46,14 @@ const normVec3 = (v) => {
 
 /** @type {Record<string, ContactPoint>} */
 export const CONTACT_POINTS = {
-  hand_l:      { bone: 'leftHand',      from: [1, 0.2, 0.3],   toward: 'leftMiddleProximal', extendFrom: 'leftLowerArm', radius: 0.22, tier: 'social',   tags: ['hand', 'limb', 'left'] },
-  hand_r:      { bone: 'rightHand',     from: [-1, 0.2, 0.3],  toward: 'rightMiddleProximal', extendFrom: 'rightLowerArm', radius: 0.22, tier: 'social', tags: ['hand', 'limb', 'right'] },
+  hand_l:      { bone: 'leftHand',      from: [1, 0.2, 0.3],   toward: 'leftMiddleProximal', extendFrom: 'leftLowerArm', radius: 0.22, tier: 'social',   tags: ['hand', 'hand_l', 'limb', 'left'] },
+  hand_r:      { bone: 'rightHand',     from: [-1, 0.2, 0.3],  toward: 'rightMiddleProximal', extendFrom: 'rightLowerArm', radius: 0.22, tier: 'social', tags: ['hand', 'hand_r', 'limb', 'right'] },
   shoulder_l:  { bone: 'leftUpperArm',  from: [0.6, 1, 0],     tier: 'social',   tags: ['shoulder', 'arm', 'left'] },
   shoulder_r:  { bone: 'rightUpperArm', from: [-0.6, 1, 0],    tier: 'social',   tags: ['shoulder', 'arm', 'right'] },
   forearm_l:   { bone: 'leftLowerArm',  from: [0, 0.3, 1],     toward: 'leftHand', radius: 0.28, tier: 'social', tags: ['arm', 'forearm', 'limb', 'left'] },
   forearm_r:   { bone: 'rightLowerArm', from: [0, 0.3, 1],    toward: 'rightHand', radius: 0.28, tier: 'social', tags: ['arm', 'forearm', 'limb', 'right'] },
-  wrist_l:     { bone: 'leftLowerArm', toward: 'leftHand', along: 1, from: [0, 1, 0], radius: 0.16, tier: 'social', tags: ['wrist', 'hand', 'limb', 'left'] },
-  wrist_r:     { bone: 'rightLowerArm', toward: 'rightHand', along: 1, from: [0, 1, 0], radius: 0.16, tier: 'social', tags: ['wrist', 'hand', 'limb', 'right'] },
+  wrist_l:     { bone: 'leftLowerArm', toward: 'leftHand', along: 1, from: [0, 1, 0], radius: 0.16, tier: 'social', tags: ['wrist', 'hand', 'hand_l', 'limb', 'left'] },
+  wrist_r:     { bone: 'rightLowerArm', toward: 'rightHand', along: 1, from: [0, 1, 0], radius: 0.16, tier: 'social', tags: ['wrist', 'hand', 'hand_r', 'limb', 'right'] },
   upper_back:  { bone: 'chest',         from: [0, 0.2, -1],    tier: 'social',   tags: ['back', 'torso'] },
 
   head_top:    { bone: 'head',          from: [0, 1, 0.05],    tier: 'familiar', tags: ['head', 'top'] },
@@ -47,8 +63,8 @@ export const CONTACT_POINTS = {
   knee_l:      { bone: 'leftLowerLeg',  from: [0.2, 0.2, 1],   tier: 'familiar', tags: ['leg', 'knee', 'limb', 'left'] },
   knee_r:      { bone: 'rightLowerLeg', from: [-0.2, 0.2, 1],  tier: 'familiar', tags: ['leg', 'knee', 'limb', 'right'] },
 
-  foot_l:      { bone: 'leftFoot', toward: 'leftToes', fallbackOffset: [0, 0, 0.10], from: [0, 1, 0], radius: 0.25, tier: 'familiar', tags: ['foot', 'limb', 'left'] },
-  foot_r:      { bone: 'rightFoot', toward: 'rightToes', fallbackOffset: [0, 0, 0.10], from: [0, 1, 0], radius: 0.25, tier: 'familiar', tags: ['foot', 'limb', 'right'] },
+  foot_l:      { bone: 'leftFoot', toward: 'leftToes', fallbackOffset: [0, 0, 0.10], from: [0, 1, 0], radius: 0.25, tier: 'familiar', tags: ['foot', 'foot_l', 'limb', 'left'] },
+  foot_r:      { bone: 'rightFoot', toward: 'rightToes', fallbackOffset: [0, 0, 0.10], from: [0, 1, 0], radius: 0.25, tier: 'familiar', tags: ['foot', 'foot_r', 'limb', 'right'] },
   neck_back:   { bone: 'neck', toward: 'head', along: 0.35, from: [0, 0, -1], radius: 0.25, tier: 'familiar', tags: ['neck', 'back'] },
 
   eye_l:       { bone: 'head', atBone: 'leftEye', fallbackOffset: [0.055, 0.16, 0.12], from: [0, 0, 1], radius: 0.16, tier: 'intimate', tags: ['eye', 'face', 'head', 'left'] },
@@ -72,14 +88,15 @@ export function normalizeContactName(name) {
   return k;
 }
 
-/** Normalize a VRChat-style tag list (lowercase, unique, max MAX_CONTACT_TAGS). */
+/** Normalize a VRChat-style tag list (lowercase, VRChat built-in CamelCase aliases mapped, unique, max MAX_CONTACT_TAGS). */
 export function normalizeContactTags(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
   const seen = new Set();
   for (const item of raw) {
     if (typeof item !== 'string') continue;
-    const t = item.trim().toLowerCase().replace(/\s+/g, '_');
+    const rawKey = item.trim().toLowerCase().replace(/\s+/g, '_');
+    const t = VRC_TAG_ALIAS[rawKey] ?? rawKey;
     if (!CONTACT_TAG_RE.test(t) || BAD_KEYS.has(t) || seen.has(t)) continue;
     seen.add(t);
     out.push(t);
@@ -88,8 +105,21 @@ export function normalizeContactTags(raw) {
   return out;
 }
 
-/** Normalize one authored contact point spec from glTF `extras.eidoverse.contacts`.
- *  Fail-closed: an omitted or unrecognized `tier` defaults to `'intimate'`. */
+/**
+ * Normalize one authored contact point spec from glTF `extras.eidoverse.contacts` (or per-node `contact`).
+ *
+ * Public asset schema (unknown fields such as future `shape`, `sense`, or `pressure` are ignored):
+ * - Anchor: `bone` (VRM humanoid bone name) or `node` (glTF node name; implicit on node-level `contact`), else root.
+ * - `offset`: `[x, y, z]` metres in anchor local frame (default `[0, 0, 0]`, finite, `<= 20 m`).
+ * - `normal`: `[x, y, z]` outward surface normal (default `[0, 1, 0]`, normalized).
+ * - `radius`: receiver sphere radius in metres (clamped to `[MIN_RECEIVER_RADIUS, MAX_RECEIVER_RADIUS]`).
+ * - `tier`: `'social' | 'familiar' | 'intimate'` (omitted/unrecognized fails closed to `'intimate'`).
+ *   A tier is the author's default label; the wearer's gates decide, and a wearer may override a tier on a body they wear.
+ * - `tags`: string[] (known built-in family in `BUILTIN_CONTACT_TAGS`, plus author-defined tags).
+ *
+ * Internal landmark raycast hints (`from`, `toward`, `along`, `extendFrom`, `atBone`, `fallbackOffset`) are reserved for
+ * the built-in 27 `CONTACT_POINTS` only and are ignored in authored glTF assets.
+ */
 export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex = undefined } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const tier = typeof raw.tier === 'string' && TIERS.includes(raw.tier) ? raw.tier : 'intimate';
@@ -101,36 +131,17 @@ export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex
   const nodeIndex = !bone && !node && Number.isInteger(defaultNodeIndex) && defaultNodeIndex >= 0 ? defaultNodeIndex : undefined;
 
   /** @type {ContactPoint} */
-  const spec = { tier, tags, declared: true };
+  const spec = { tier, tags, declared: true, how: 'declared' };
   if (bone) spec.bone = bone;
   else if (node) spec.node = node;
   else if (nodeIndex !== undefined) spec.nodeIndex = nodeIndex;
 
-  if (fin3(raw.offset) && Math.hypot(raw.offset[0], raw.offset[1], raw.offset[2]) <= 20) {
-    spec.offset = [raw.offset[0], raw.offset[1], raw.offset[2]];
-    spec.normal = normVec3(raw.normal) ?? [0, 1, 0];
-    if (typeof raw.radius === 'number' && Number.isFinite(raw.radius) && raw.radius > 0) {
-      spec.radius = Math.min(MAX_RECEIVER_RADIUS, Math.max(MIN_RECEIVER_RADIUS, raw.radius));
-    }
-    spec.how = 'declared';
-  } else if (bone && normVec3(raw.from)) {
-    spec.from = [raw.from[0], raw.from[1], raw.from[2]];
-    if (typeof raw.toward === 'string' && raw.toward.trim()) spec.toward = raw.toward.trim();
-    if (typeof raw.extendFrom === 'string' && raw.extendFrom.trim()) spec.extendFrom = raw.extendFrom.trim();
-    if (typeof raw.atBone === 'string' && raw.atBone.trim()) spec.atBone = raw.atBone.trim();
-    if (typeof raw.along === 'number' && Number.isFinite(raw.along) && raw.along >= 0 && raw.along <= 2) spec.along = raw.along;
-    if (typeof raw.radius === 'number' && Number.isFinite(raw.radius) && raw.radius > 0 && raw.radius <= 5) spec.radius = raw.radius;
-    if (fin3(raw.fallbackOffset) && Math.hypot(raw.fallbackOffset[0], raw.fallbackOffset[1], raw.fallbackOffset[2]) <= 5) {
-      spec.fallbackOffset = [raw.fallbackOffset[0], raw.fallbackOffset[1], raw.fallbackOffset[2]];
-    }
-  } else {
-    // Node-anchored or root-anchored contact with no explicit offset sits directly at the anchor origin.
-    spec.offset = [0, 0, 0];
-    spec.normal = normVec3(raw.normal) ?? normVec3(raw.from) ?? [0, 1, 0];
-    if (typeof raw.radius === 'number' && Number.isFinite(raw.radius) && raw.radius > 0) {
-      spec.radius = Math.min(MAX_RECEIVER_RADIUS, Math.max(MIN_RECEIVER_RADIUS, raw.radius));
-    }
-    spec.how = 'declared';
+  spec.offset = fin3(raw.offset) && Math.hypot(raw.offset[0], raw.offset[1], raw.offset[2]) <= 20
+    ? [raw.offset[0], raw.offset[1], raw.offset[2]]
+    : [0, 0, 0];
+  spec.normal = normVec3(raw.normal) ?? [0, 1, 0];
+  if (typeof raw.radius === 'number' && Number.isFinite(raw.radius) && raw.radius > 0) {
+    spec.radius = Math.min(MAX_RECEIVER_RADIUS, Math.max(MIN_RECEIVER_RADIUS, raw.radius));
   }
   return spec;
 }

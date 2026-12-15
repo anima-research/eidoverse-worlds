@@ -147,7 +147,7 @@ check('your frame', describeTarget(normalizeReachTarget({ p: [0, 1, 0], space: '
 
 console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed tier, tags, bounds fallback)');
 {
-  const { contactsFromGltf, bodyProfileFromGltf, canonicalPoint, contactsMatchingTags, pointsUpTo, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS } = await import('../../shared/contact.js');
+  const { contactsFromGltf, bodyProfileFromGltf, canonicalPoint, contactsMatchingTags, pointsUpTo, normalizeContactSpec, normalizeContactTags, BUILTIN_CONTACT_TAGS, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS } = await import('../../shared/contact.js');
   const { namedPointClass, pointClass } = await import('../../shared/protocol/consent.js');
   // 1. Humanoid VRM with asset.extras + per-node extras + null hide + author overrides (tiers stand as written)
   const vrmWithCustom = {
@@ -408,6 +408,25 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
   const capped = contactsFromGltf({ asset: { version: '2.0', extras: { eidoverse: { contacts: many } } }, nodes: [{ children: [1] }, { children: [0] }] });
   check('#14 caps contact points and tags per body safely even on cyclic nodes',
     Object.keys(capped).length === MAX_CONTACT_POINTS && capped.pt_0.tags!.length === MAX_CONTACT_TAGS);
+
+  // 5. Public glTF asset schema narrows strictly to anchor, offset, normal, radius (clamped 0.05..0.35), tier, tags:
+  //    internal raycast hints and unknown future fields (shape, sense, pressure) are ignored; VRChat built-in tags map cleanly.
+  const narrowed = normalizeContactSpec({
+    bone: 'head',
+    from: [0, 1, 0], toward: 'neck', along: 0.5, extendFrom: 'chest', atBone: 'leftEye', fallbackOffset: [0, 0, 0.1],
+    shape: 'capsule', sense: 'pressure', pressure: [0, 1],
+    radius: 3.0, tier: 'social', tags: ['Head', 'HandL', 'FootR', 'FingerL', 'custom-wing'],
+  });
+  check('#14 R6 public glTF schema ignores internal raycast hints & future fields, clamps radius to 0.35, and normalizes VRChat built-in tags',
+    !!narrowed
+    && narrowed.how === 'declared'
+    && narrowed.radius === 0.35
+    && !('from' in narrowed) && !('toward' in narrowed) && !('along' in narrowed)
+    && !('extendFrom' in narrowed) && !('atBone' in narrowed) && !('fallbackOffset' in narrowed)
+    && !('shape' in narrowed) && !('sense' in narrowed) && !('pressure' in narrowed)
+    && narrowed.tags?.join(',') === 'head,hand_l,foot_r,finger_l,custom-wing'
+    && BUILTIN_CONTACT_TAGS.includes('head') && BUILTIN_CONTACT_TAGS.includes('hand_l') && BUILTIN_CONTACT_TAGS.includes('finger_r')
+    && normalizeContactTags(['Torso', 'HandR', 'FootL']).join(',') === 'torso,hand_r,foot_l');
 }
 
 console.log(failures ? `\n\x1b[31m${failures} failing\x1b[0m` : '\n\x1b[32mall passing\x1b[0m');
