@@ -9,7 +9,7 @@ import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, MO
 import { waterLevel, waterAt, waveTime } from '../water.js';
 import { surfaceOffset } from '../../../shared/waves.js';
 import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
-import { heightHeld } from '../arrivalhold.js';
+import { heldFloor, releaseHeightHold } from '../arrivalhold.js';
 import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
 import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion_clip.js';
@@ -522,6 +522,7 @@ function updateSwimming(dt, me, fwd, strafe) {
   const stature=deskEyeY(me?.userScale)/deskEyeY(1);
   if(floor >= waveHeight(water,myState.pos.x,myState.pos.z,waterTime())-floatDepth(MOVER.body.height*stature) && !rise) { levelDiving=false; return false; }
   if(flight){flight=null;releaseWings();}
+  releaseHeightHold();
   swimHint();
   mantle=null;posture=null;grounded=false;vy=0;airborneFor=0;
   _dir.set(strafe,0,-fwd).applyAxisAngle(UP,camYaw);
@@ -576,6 +577,7 @@ export function updateMe(dt, me) {
   const climb = stepOnClimb(dt);
   myState.climb = climbPresence() ?? undefined;
   if (climb) {
+    releaseHeightHold();
     if (flight) { flight = null; releaseWings(); }
     mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; vy = 0; grounded = false; airborneFor = 0;
     myState.pos.copy(climb.pos); myState.yaw = climb.yaw; myState.speed = climb.speed;
@@ -662,6 +664,7 @@ export function updateMe(dt, me) {
     }
   }
   if (flight) {
+    releaseHeightHold();
     const input = pilotInput(keys, flight, dt);
     flight = flightStep(flightCfg, flight, dt, { groundY: flightGround, input, box: worldBounds() });
     const [fx, fz] = clampToBounds(flight.pos.x, flight.pos.z);
@@ -714,12 +717,12 @@ export function updateMe(dt, me) {
         grounded = false;
       } else { vy = 5.6; grounded = false; jumped = true; }
     }
-    if (!mantle && heightHeld(myState.pos)) {
-      vy = 0; grounded = true;
-    } else if (!mantle) {
+    if (!mantle) {
+      const holdY = heldFloor(myState.pos);
       const nowMs = performance.now();
       const afloat = _float.on && nowMs - _float.at <= 250;
       if (swimming && (afloat || myState.pos.y <= support + 0.3)) {
+        releaseHeightHold();
         if (!afloat) { _float.on = true; _float.y = myState.pos.y; _float.vy = vy; swimHint(); }
         _float.at = nowMs;
         const t = waveTime();
@@ -727,8 +730,10 @@ export function updateMe(dt, me) {
         floatStep(_float, surf, wadeH, dt, ground);
         myState.pos.y = _float.y; vy = 0; grounded = true;
       } else {
+        const effSupport = holdY != null ? Math.max(support, holdY) : support;
+        const effFloor = holdY != null ? Math.max(swimming ? ground : support, holdY) : (swimming ? ground : support);
         const walked = Math.hypot(myState.pos.x - x0, myState.pos.z - z0);
-        const s = groundStep({ y: myState.pos.y, vy, grounded }, support, dt, walked, { floor: swimming ? ground : support });
+        const s = groundStep({ y: myState.pos.y, vy, grounded }, effSupport, dt, walked, { floor: effFloor });
         myState.pos.y = s.y; vy = s.vy; grounded = s.grounded;
       }
       if (!swimming) _float.on = false;

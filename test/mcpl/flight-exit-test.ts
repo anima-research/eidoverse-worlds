@@ -925,6 +925,21 @@ console.log('\nbody support ownership (returnBody, root stamp, ragdoll contacts 
       `${rSeat.text}; seat=${JSON.stringify(agPerch.myOccupancy)}`);
   }
 
+  // #339 #18: pre-sanitizer ragdoll restore wakes at standingYFromLyingRoot (using floor, or root + ROOT_BELOW_FLOOR * scale).
+  {
+    const { standingYFromLyingRoot } = await import('../../shared/presencewire.js');
+    const agFloor = bench('restore-ragdoll-floor');
+    agFloor.applyRestore({ p: [1, 0.74, 2], clip: 'ragdoll', floor: 1.8, scale: 1 });
+    const agNoFloor = bench('restore-ragdoll-scale');
+    agNoFloor.applyRestore({ p: [1, 0.74, 2], clip: 'ragdoll', scale: 2 });
+    const agIdle = bench('restore-idle');
+    agIdle.applyRestore({ p: [1, 0.74, 2], clip: 'idle', floor: 1.8, scale: 1 });
+    const wantScale = standingYFromLyingRoot(0.74, { scale: 2 });
+    check('pre-sanitizer ragdoll restore wakes at standingYFromLyingRoot (floor or scaled root offset), leaving idle restores untouched',
+      agFloor.pos.y === 1.8 && Math.abs(agNoFloor.pos.y - wantScale) < 1e-9 && agIdle.pos.y === 0.74,
+      `floor=${agFloor.pos.y}, noFloor=${agNoFloor.pos.y} (want ${wantScale}), idle=${agIdle.pos.y}`);
+  }
+
   const RealWS = globalThis.WebSocket;
   class DragWS { readyState = 1; onopen: any; onclose: any; onmessage: any; onerror: any; send() {} close() {} }
   (globalThis as any).WebSocket = DragWS;
