@@ -66,7 +66,7 @@ const put = (name: string, bytes: Uint8Array | string, at = 1_700_000_000_000) =
 
 // ---- 1. the file's stature ---------------------------------------------------
 console.log("the file's stature (server/vrmheight.ts)");
-const { vrmHeightFor } = await import("../../server/vrmheight.ts");
+const { vrmHeightFor, avatarContactsFor } = await import("../../server/vrmheight.ts");
 // stature for a target height: the head joint sits 1.37 m up, times the armature's scale
 const sized = (m: number) => body(V1, { scale: (m - 0.13) / 1.37 });
 const notGlb = body(V1);
@@ -87,6 +87,23 @@ check("a humanoid map with a null entry (VRM 1.0 or 0.x) still reads its stature
   near(vrmHeightFor(files.holey1, "1"), 1.5) && near(vrmHeightFor(files.holey0, "1"), 1.5), [vrmHeightFor(files.holey1, "1"), vrmHeightFor(files.holey0, "1")]);
 check("a scale on the armature scales the stature", near(vrmHeightFor(files.scaled, "1"), 1.37 * 1.651 + 0.13), vrmHeightFor(files.scaled, "1"));
 check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1") === null);
+{
+  const cJson: any = {
+    asset: { version: "2.0", extras: { eidoverse: { contacts: {
+      wing_l: { offset: [0.3, 1.0, 0], tier: "social", tags: ["wing"] },
+      beak: { offset: [0, 1.4, 0.2], tags: ["face"] },
+    } } } },
+    nodes: [{ name: "Crow" }],
+  };
+  const cf = put("crow-contacts", glb(cJson));
+  const c1 = avatarContactsFor(cf, "1");
+  cJson.asset.extras.eidoverse.contacts.wing_l.tier = "intimate";
+  put("crow-contacts", glb(cJson));
+  const c2 = avatarContactsFor(cf, "2");
+  check("#14 avatarContactsFor reads declared contacts from disk GLB, fails closed on omitted tier, and refreshes on version bump",
+    c1?.wing_l?.tier === "social" && c1?.beak?.tier === "intimate" && c2?.wing_l?.tier === "intimate" && !c1?.hand_l,
+    { c1: c1 && Object.keys(c1), c2Tier: c2?.wing_l?.tier });
+}
 check("a head joint far out of range has none", vrmHeightFor(files.giant, "1") === null, vrmHeightFor(files.giant, "1"));
 check("the range is 0.5 to 4 m: 0.55 and 3.95 are kept, 0.45 and 4.05 have none",
   near(vrmHeightFor(files.small, "1"), 0.55) && near(vrmHeightFor(files.tall, "1"), 3.95)

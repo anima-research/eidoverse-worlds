@@ -63,6 +63,7 @@ export type Client = {
   /** Listener-side narrow-only hearing cap in metres (#67), presence-only, never logged. */
   earmuffsRadius?: number | null;
   speechStateKey?: string;
+  contacts?: Record<string, any>;
 };
 
 export class World {
@@ -187,6 +188,12 @@ export class World {
       sayAudible: (actor: string | null, seq: number) => this.speechGate.sayAudible(actor, seq),
       scriptHearsSay: (st: any, sid: string, sponsor: string | null, actor: string) => this.speechGate.scriptHearsSay(st, sid, sponsor, actor),
       sayIsPrivate: (actor: string) => this.speechGate.sayIsPrivate(actor),
+      bodyContactsOf: (actor: string) => {
+        for (const c of this.clients) {
+          if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) return c.contacts ?? null;
+        }
+        return null;
+      },
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },

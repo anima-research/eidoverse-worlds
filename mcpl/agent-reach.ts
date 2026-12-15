@@ -1,5 +1,6 @@
 import type { WorldAgent } from "./agent.ts";
 import { REACH_NOTE_MS, namedPointClass, pointClass } from "../shared/protocol/consent.js";
+import { contactsFor } from "./rigbones.ts";
 import { type ActResult, type Pose, done, refused, posePosition } from "./agent-result.ts";
 import { ReachBody } from "./physics.ts";
 import { names } from "../shared/places.js";
@@ -59,9 +60,12 @@ export class AgentReach {
     }
     return out;
   }
-  private reachHolders(t: any): { name: string; cls: string }[] {
+  private reachHolders(t: any, targetContacts?: Record<string, any> | null): { name: string; cls: string }[] {
     if (t?.who !== undefined) {
-      const cls = t.who !== this.a.name ? AgentReach.reachClass(t, t.who) : null;
+      if (t.who === this.a.name) return [];
+      const person = this.a.people.get(t.who);
+      const specs = targetContacts ?? (person ? this.reachBodySync(person.avatar || DEFAULT_BODY)?.contactSpecs : undefined);
+      const cls = AgentReach.reachClass(t, t.who, 1, specs);
       return cls ? [{ name: t.who, cls }] : [];
     }
     if (!Array.isArray(t?.p) || t.p.length !== 3 || !t.p.every(Number.isFinite)) return [];
@@ -88,8 +92,8 @@ export class AgentReach {
     const yaw = Number(pose.yaw) || 0, c = Math.cos(yaw), sn = Math.sin(yaw);
     return [at[0] + l[0] * c + l[2] * sn, at[1] + l[1], at[2] - l[0] * sn + l[2] * c];
   }
-  static reachClass(t: any, name: string, scale = 1): string | null {
-    if (t?.who === name) return namedPointClass(t.point)?.cls ?? null;
+  static reachClass(t: any, name: string, scale = 1, targetContacts?: Record<string, any>): string | null {
+    if (t?.who === name) return namedPointClass(t.point, targetContacts)?.cls ?? null;
     if (t?.space === name && Array.isArray(t.p)) return pointClass([0, 0, 0], t.p.map((v: number) => v / scale));
     return null;
   }
@@ -210,7 +214,10 @@ export class AgentReach {
     if (res.state === "ok" && res.reached) entry.reached = true;
     const limbW = AgentReach.LIMB_WORD[limb];
     const what = describeTarget(t, this.a.name);
-    const holders = this.reachHolders(t).flatMap((h) => { const actor = this.a.actorIds.get(h.name); return actor ? [{ ...h, actor }] : []; });
+    const targetContacts = (t.who !== undefined && t.who !== this.a.name)
+      ? await contactsFor(this.a.httpBase, this.a.people.get(t.who)?.avatar || DEFAULT_BODY).catch(() => null)
+      : null;
+    const holders = this.reachHolders(t, targetContacts).flatMap((h) => { const actor = this.a.actorIds.get(h.name); return actor ? [{ ...h, actor }] : []; });
     if (holders.length && this.a.joined) {
       const refused = await this.reachRefusalFor(limb, holders, since);
       if (refused) {

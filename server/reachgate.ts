@@ -1,3 +1,4 @@
+import { CONTACT_POINTS } from "../shared/contact.js";
 import { namedPointClass, pointClass } from "../shared/protocol/consent.js";
 import { normalizeReachTarget, REACH_LIMBS } from "../shared/reachwire.js";
 import { bodyBreakOf, bodyRangeOf } from "../shared/protocol/physconst.js";
@@ -62,7 +63,7 @@ function touched(c: Client, pose: any, t: any): Hit[] | null {
     if (t.who === c.id) return [];
     const tc = legNamed(c, t.who); if (!tc) return null;
     if (sameBody(c, tc)) return [];
-    const np = namedPointClass(t.point); if (!np) return null;
+    const np = namedPointClass(t.point, tc.contacts ?? CONTACT_POINTS); if (!np) return null;
     return [{ tc, cls: np.cls as Cls, point: np.point }];
   }
   if (t.space === undefined) return bodiesAt(c, t.p);

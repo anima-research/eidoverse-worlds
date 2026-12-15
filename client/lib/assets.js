@@ -23,6 +23,7 @@ import { registerFoliage } from './vegetation/foliage.js';
 import { setKeeper, discardNow } from './render/discard.js';
 import { markDrawBatchSource } from './render/draw_batches.js';
 import { libRelOf, modelWord } from '../../shared/eido.js';
+import { contactsFromGltf } from '../../shared/contact.js';
 
 const loads = new Map();
 const bytes = { done: 0, total: 0 };
@@ -241,6 +242,7 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       const vrm = gltf.userData.vrm;
       // every bone's rest before anything writes it (avatar.js _rawRest): the skeleton pass drops unweighted joints
       vrm.userData ??= {};
+      vrm.userData.contactSpecs = contactsFromGltf(gltf.parser?.json);
       vrm.userData.boneRest = Object.create(null);
       vrm.scene.traverse((o) => {
         if (o.isBone && o.name && !(o.name in vrm.userData.boneRest)) {

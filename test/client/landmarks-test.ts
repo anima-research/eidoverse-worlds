@@ -108,6 +108,51 @@ function avatar() {
     assert.equal(canonicalPoint(alias), name);
   }
   assert.ok(!pointsUpTo('familiar').includes('eye_l'), 'eyes retain intimate tier');
+
+  // #14: body-advertised contacts on raw glTF nodes, root-anchored boneless bodies, and null-hidden defaults
+  const { contactsFromGltf } = await import('../../shared/contact.js');
+  const wing = new THREE.Object3D(); wing.name = 'Wing_L'; wing.position.set(0.5, 1.3, -0.1);
+  av.vrm.scene.add(wing); av.root.updateMatrixWorld(true);
+  av.vrm.userData = {
+    contactSpecs: contactsFromGltf({
+      asset: { version: '2.0', extras: { eidoverse: { contacts: {
+        wing_l: { node: 'Wing_L', offset: [0.2, 0, 0], normal: [0, 1, 0], tier: 'social', tags: ['wing'] },
+        hand_l: null,
+      } } } },
+      nodes: [{ name: 'hips' }, { name: 'Wing_L' }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+    }),
+  };
+  const customMarks = deriveLandmarks(av);
+  assert.ok(customMarks.has('wing_l') && !customMarks.has('hand_l'), 'custom node contact added and null default hidden');
+  assert.equal(customMarks.get('wing_l')?.how, 'declared');
+  assert.deepEqual(customMarks.get('wing_l')?.tags, ['wing']);
+  assert.ok(Math.abs(landmarkWorld(customMarks.get('wing_l')).pos.x - 0.7) < 1e-6, 'raw node contact resolves world pos');
+  wing.position.x = 0.9; av.root.updateMatrixWorld(true);
+  assert.ok(Math.abs(landmarkWorld(customMarks.get('wing_l')).pos.x - 1.1) < 1e-6, 'raw node contact moves with its node');
+
+  // Boneless / non-humanoid body (no vrm.humanoid at all)
+  const orbRoot = new THREE.Group();
+  const orbAv = {
+    root: orbRoot,
+    vrm: {
+      scene: orbRoot,
+      humanoid: null,
+      userData: {
+        contactSpecs: contactsFromGltf({
+          asset: { version: '2.0', extras: { eidoverse: { contacts: {
+            halo: { offset: [0, 1.5, 0], normal: [0, 1, 0], tier: 'social', tags: ['head', 'halo'] },
+          } } } },
+        }),
+      },
+    },
+  };
+  orbRoot.position.set(2, 0, -1); orbRoot.updateMatrixWorld(true);
+  const orbMarks = deriveLandmarks(orbAv);
+  assert.equal(orbMarks.size, 1, 'boneless body advertises only its declared contact');
+  const orbWorld = landmarkWorld(orbMarks.get('halo'));
+  assert.ok(Math.abs(orbWorld.pos.x - 2) < 1e-6 && Math.abs(orbWorld.pos.y - 1.5) < 1e-6 && Math.abs(orbWorld.pos.z + 1) < 1e-6,
+    'boneless root-anchored contact follows body root');
 }
 let tested = 0, worst = 0;
 const good = suiteRigs(), reached = new Set<string>();   // rig/side pairs with an unbounded palm-down reach

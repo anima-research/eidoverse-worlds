@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { poseChannels } from "../shared/humanoid.js";
 import { clampBodyScale } from "../shared/presencewire.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
-import { CONTACT_POINTS, contactSeed } from "../shared/contact.js";
+import { CONTACT_POINTS, contactSeed, contactsFromGltf, type ContactPoint } from "../shared/contact.js";
 import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leafforce.js";
 import { bodyFrame, fromBody } from "../shared/joints.js";
 import { colliderFor } from "../shared/bodyscale.js";
@@ -554,16 +554,18 @@ export class HeadlessBody {
 export class ReachBody {
   private m: NonNullable<typeof simMods>;
   av: any;
+  readonly contactSpecs: Record<string, ContactPoint>;
   private chains = new Map<string, any>();
   private restPositions = new Map<string, any>();
   private restAxes: Record<string, number[]>;
-  private landmarks = new Map<string, { node: any; offset: any; normal: any }>();
+  private landmarks = new Map<string, { node: any; offset: any; normal: any; quality: string }>();
   private drawn = true;
 
-  private constructor(m: NonNullable<typeof simMods>, P: Record<string, any>, realParent: Record<string, string | null> | null = null) {
+  private constructor(m: NonNullable<typeof simMods>, P: Record<string, any>, realParent: Record<string, string | null> | null = null, gltf: any = null) {
     this.m = m;
     this.av = m.rig.makeAvatar(P, { vrm0: !!(P as any).__vrm0, realParent });
     this.restAxes = (P as any).__restAxes ?? {};
+    this.contactSpecs = gltf ? contactsFromGltf(gltf) : CONTACT_POINTS;
     const body = this, at = new m.THREE.Vector3();
     const updateMatrix = function (this: any) {
       const raw = body.drawn ? this.userData : null;
@@ -575,29 +577,95 @@ export class ReachBody {
       this.restPositions.set(name, n.position.clone());
       n.updateMatrix = updateMatrix;
     }
-    for (const point of Object.keys(CONTACT_POINTS)) {
-      const frame = this.estimateContact(point);
-      const node = this.av.nodes[(CONTACT_POINTS as any)[point].bone];
+
+    // Resolve optional raw glTF nodes for body-advertised custom contact points (#14), parented to their nearest humanoid ancestor or pivot.
+    const rawProxies = new Map<number, any>();
+    let nodeParent: Map<number, number> | null = null;
+    let humanoidByIdx: Map<number, string> | null = null;
+    let wp: ((i: number) => any) | null = null;
+    let wr: ((i: number) => any) | null = null;
+    const proxyForIndex = (idx: number) => {
+      if (!gltf || !Array.isArray(gltf.nodes) || !gltf.nodes[idx]) return null;
+      if (rawProxies.has(idx)) return rawProxies.get(idx);
+      if (!nodeParent) {
+        nodeParent = new Map<number, number>();
+        gltf.nodes.forEach((n: any, i: number) => (n?.children ?? []).forEach((c: number) => nodeParent!.set(c, i)));
+        const hb = m.rig.humanBones(gltf) ?? {};
+        humanoidByIdx = new Map<number, string>();
+        for (const [bName, bIdx] of Object.entries(hb)) if (Number.isInteger(bIdx)) humanoidByIdx.set(bIdx as number, bName);
+        wp = m.rig.worldPositions(gltf);
+        wr = m.rig.worldRotations(gltf);
+      }
+      if (humanoidByIdx!.has(idx) && this.av.nodes[humanoidByIdx!.get(idx)!]) {
+        const hit = this.av.nodes[humanoidByIdx!.get(idx)!];
+        rawProxies.set(idx, hit);
+        return hit;
+      }
+      let ancBone: string | null = null;
+      for (let p = nodeParent.get(idx), depth = 0; p != null && depth < 64; p = nodeParent.get(p), depth++) {
+        const bn = humanoidByIdx!.get(p);
+        if (bn && this.av.nodes[bn]) { ancBone = bn; break; }
+      }
+      const proxy = new m.THREE.Object3D();
+      proxy.name = gltf.nodes[idx]?.name || `contact_node_${idx}`;
+      const pos = wp!(idx).clone();
+      const base = ancBone && P[ancBone] ? P[ancBone] : new m.THREE.Vector3(0, 0, 0);
+      proxy.position.copy(pos).sub(base);
+      proxy.quaternion.copy(wr!(idx));
+      (ancBone ? this.av.nodes[ancBone] : this.av.pivot).add(proxy);
+      rawProxies.set(idx, proxy);
+      return proxy;
+    };
+    const resolveAnchor = (spec: ContactPoint) => {
+      if (spec.bone) return this.av.nodes[spec.bone] ?? null;
+      if (spec.nodeIndex !== undefined) return proxyForIndex(spec.nodeIndex);
+      if (spec.node && gltf && Array.isArray(gltf.nodes)) {
+        const idx = gltf.nodes.findIndex((n: any) => n?.name === spec.node);
+        return idx >= 0 ? proxyForIndex(idx) : null;
+      }
+      return this.av.pivot;
+    };
+
+    for (const [point, spec] of Object.entries(this.contactSpecs)) {
+      if (Array.isArray(spec.offset) && spec.offset.length === 3) {
+        const node = resolveAnchor(spec);
+        if (!node) continue;
+        const nrm = Array.isArray(spec.normal) && spec.normal.length === 3 ? spec.normal : [0, 1, 0];
+        const nv = new m.THREE.Vector3(nrm[0], nrm[1], nrm[2]);
+        if (nv.lengthSq() < 1e-9) nv.set(0, 1, 0); else nv.normalize();
+        this.landmarks.set(point, {
+          node,
+          offset: new m.THREE.Vector3(spec.offset[0], spec.offset[1], spec.offset[2]),
+          normal: nv,
+          quality: spec.how === "bounds" ? "bounds_fallback" : "declared",
+        });
+        continue;
+      }
+      const frame = this.estimateContact(point, spec);
+      const node = spec.bone ? this.av.nodes[spec.bone] : null;
       if (!frame || !node) continue;
       const inv = node.matrixWorld.clone().invert();
       this.landmarks.set(point, { node,
         offset: new m.THREE.Vector3(...frame.pos).applyMatrix4(inv),
-        normal: new m.THREE.Vector3(...frame.normal).transformDirection(inv) });
+        normal: new m.THREE.Vector3(...frame.normal).transformDirection(inv),
+        quality: "anatomical_estimate" });
     }
+    this.av.root.updateMatrixWorld(true);
   }
 
   static async create(httpBase: string, avatarPath: string): Promise<ReachBody | null> {
     const m = await loadSim();
     if (!m) return null;
+    const g = await gltfFor(httpBase, avatarPath).catch(() => null);
     const P = await skeletonFor(httpBase, avatarPath);
-    if (!P) return null;
-    return new ReachBody(m, P);
+    if (!P) return g ? new ReachBody(m, {}, null, g) : null;
+    return new ReachBody(m, P, null, g);
   }
 
-  /** Build from an already-parsed skeleton (readback passes real ancestry). Each call gets private nodes. */
-  static async fromSkeleton(P: Record<string, any>, realParent: Record<string, string | null> | null = null): Promise<ReachBody | null> {
+  /** Build from an already-parsed skeleton (readback passes real ancestry and optional glTF for body-advertised contacts). Each call gets private nodes. */
+  static async fromSkeleton(P: Record<string, any>, realParent: Record<string, string | null> | null = null, gltf: any = null): Promise<ReachBody | null> {
     const m = await loadSim();
-    return m ? new ReachBody(m, P, realParent) : null;
+    return m ? new ReachBody(m, P, realParent, gltf) : null;
   }
 
   /** Put the stand-in where the streamed presence says. `pose`: the wire's sparse bone map, or null. `scale`: the
@@ -707,9 +775,12 @@ export class ReachBody {
     return { pos: p.addScaledVector(n, standoff).toArray(), normal: n.toArray() };
   }
 
-  private estimateContact(point: string): { pos: number[]; normal: number[] } | null {
-    const spec = (CONTACT_POINTS as any)[point];
-    if (!spec) return null;
+  contactQuality(point: string): string {
+    return this.landmarks.get(point)?.quality ?? "unavailable";
+  }
+
+  private estimateContact(point: string, spec: ContactPoint = (CONTACT_POINTS as any)[point]): { pos: number[]; normal: number[] } | null {
+    if (!spec || !spec.bone || !spec.from) return null;
     const node = this.av.nodes[spec.bone];
     if (!node) return null;
     const P: Record<string, number[]> = {};

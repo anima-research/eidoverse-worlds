@@ -889,11 +889,12 @@ export class WorldAgent {
   }
 
   /** Rich public body perception. No action/consent lane is entered by reads. */
-  bodyState(who = this.name, detail = "summary", points?: unknown, windowMs: unknown = 0) {
+  bodyState(who = this.name, detail = "summary", points?: unknown, windowMs: unknown = 0, tags?: unknown) {
     this.bodyReader ??= new BodyStateReader(this.httpBase);
     return this.bodyReader.readWindow(who === "self" ? this.name : who, detail, points, windowMs,
       id => this.bodyObservation(id),
-      () => [this.bodyObservation(this.name), ...[...this.people.keys()].filter(k => k !== this.name).map(id => this.bodyObservation(id))].filter((o): o is BodyObservation => !!o));
+      () => [this.bodyObservation(this.name), ...[...this.people.keys()].filter(k => k !== this.name).map(id => this.bodyObservation(id))].filter((o): o is BodyObservation => !!o),
+      tags);
   }
 
   /** What this participant DECLARED at its door (PROTOCOL §6a rule 3), exactly as relayed in the join snapshot

@@ -22,8 +22,17 @@ const DEFAULT_PRESET = "normal";
 export const REACH_NOTE_MS = 15000;
 const INTIMATE_POINTS = new Set(["chest_front", "waist_l", "waist_r", "hip_l", "hip_r"]);
 export const REACH_POINTS = Object.keys(CONTACT_POINTS);
-/** a named contact point (any spelling canonicalPoint takes) → { point (canonical), cls: touch | intimate }; null if not a point */
-export function namedPointClass(name) { const point = canonicalPoint(name); return point ? { point, cls: INTIMATE_POINTS.has(point) ? "intimate" : "touch" } : null; }
+/** a named contact point (against `available`, default the 27 humanoid CONTACT_POINTS) → { point (canonical), cls: touch | intimate };
+ *  null if the target body does not advertise that point.
+ *  One knob (`tier`): declared custom points map tier === "intimate" → "intimate", else "touch" (undeclared tier already failed
+ *  closed to "intimate"); legacy 27 humanoid defaults keep their exact INTIMATE_POINTS mapping. */
+export function namedPointClass(name, available = CONTACT_POINTS) {
+  const point = canonicalPoint(name, available);
+  if (!point) return null;
+  const spec = available instanceof Map ? available.get(point) : available?.[point];
+  const cls = spec?.declared ? (spec.tier === "intimate" ? "intimate" : "touch") : (INTIMATE_POINTS.has(point) ? "intimate" : "touch");
+  return { point, cls };
+}
 export const refusalWords = (to, cls) => `${to} isn't taking ${cls} right now`;
 /** What a refused actor is told next: the general rule, the same for every cause (gate, block, world default), never the
  *  target's state, in words they could pass on (PROTOCOL §5). A browser passes its lantern key (`chord`) and is pointed at

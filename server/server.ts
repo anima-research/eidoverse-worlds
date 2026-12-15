@@ -13,6 +13,7 @@ import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorld
 import { isOperator, mintSetupToken } from "./operators.ts";
 import { setupLine } from "./setup.ts";
 import { resolveLibFile } from "./libfile.ts";
+import { contactsForAvatarPath } from "./vrmheight.ts";
 import { standingYFromLyingRoot } from "../shared/presencewire.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
@@ -250,6 +251,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     c.avatar = !a ? DEFAULT_BODY
       : a.includes("/") ? a
       : (avatarRoster().find((r) => r.name === a)?.path ?? DEFAULT_BODY);
+    c.contacts = contactsForAvatarPath(c.avatar);
   }
     {
       const rawSurface = msg.surface == null ? "world" : String(msg.surface);

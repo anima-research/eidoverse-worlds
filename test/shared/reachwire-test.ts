@@ -29,7 +29,12 @@ console.log('\ntargets normalize or fold to nothing');
 {
   const lm = normalizeReachTarget({ who: 'mythos', point: 'left shoulder' });
   check('landmark form, generous point name', lm?.who === 'mythos' && lm?.point === 'shoulder_l');
-  check('unknown point → null', normalizeReachTarget({ who: 'mythos', point: 'tentacle' }) === null);
+  check('body-advertised custom point passes wire normalization', normalizeReachTarget({ who: 'mythos', point: 'tentacle' })?.point === 'tentacle');
+  check('malformed or prototype-key point → null',
+    normalizeReachTarget({ who: 'mythos', point: '' }) === null
+    && normalizeReachTarget({ who: 'mythos', point: 'bad!point' }) === null
+    && normalizeReachTarget({ who: 'mythos', point: 'constructor' }) === null
+    && normalizeReachTarget({ who: 'mythos', point: '__proto__' }) === null);
   check('standoff clamps to 0.2', normalizeReachTarget({ who: 'a', point: 'head_top', standoff: 9 })?.standoff === 0.2);
   check('negative standoff drops', normalizeReachTarget({ who: 'a', point: 'head_top', standoff: -1 })?.standoff === undefined);
   { let r; try { r = normalizeReachTarget(JSON.parse('{"who":"a","point":"head_top","standoff":{"valueOf":0,"toString":0}}')); } catch (e) { r = `threw ${e}`; }
@@ -51,7 +56,7 @@ console.log('\nbags: unknown limbs and malformed entries drop');
     rightHand: { t: { who: 'a', point: 'head_top' }, palm: false, reached: true },
     leftHand: { t: { p: [0, 0, 0], space: 'self' } },
     tail: { t: { p: [0, 0, 0] } },
-    leftFoot: { t: { who: 'a', point: 'nope' } },
+    leftFoot: { t: { who: 'a', point: 'bad!point' } },
   });
   check('two limbs survive', bag !== null && Object.keys(bag!).length === 2);
   check('palm:false kept', bag?.rightHand?.palm === false);
@@ -136,6 +141,92 @@ check("their shoulder", describeTarget(normalizeReachTarget({ who: 'mythos', poi
 check('world point', describeTarget(normalizeReachTarget({ p: [1.234, 0, 2] }))?.startsWith('the point [1.23'));
 check('self frame', describeTarget(normalizeReachTarget({ p: [0, 1, 0], space: 'self' }))!.includes('their own frame'));
 check('your frame', describeTarget(normalizeReachTarget({ p: [0, 1, 0], space: 'me' }), 'me')!.includes('your frame'));
+
+console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed tier, tags, bounds fallback)');
+{
+  const { contactsFromGltf, canonicalPoint, contactsMatchingTags, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS } = await import('../../shared/contact.js');
+  const { namedPointClass } = await import('../../shared/protocol/consent.js');
+  // 1. Humanoid VRM with asset.extras + per-node extras + null hide + omitted tier fail-closed
+  const vrmWithCustom = {
+    asset: {
+      version: '2.0',
+      extras: {
+        eidoverse: {
+          contacts: {
+            wing_l: { node: 'Wing_L', offset: [0.3, 0.1, 0], normal: [0, 1, 0], tier: 'social', tags: ['wing', 'limb', 'WING'] },
+            unrated_horn: { node: 'Head', offset: [0, 0.25, 0], tags: ['horn'] }, // omitted tier -> fails closed to intimate!
+            head_top: { bone: 'head', offset: [0, 0.2, 0], tier: 'social', tags: ['crown', 'head'] }, // overrides default
+            hand_l: null, // hides default
+            constructor: { offset: [0, 0, 0], tier: 'social' }, // prototype key ignored
+            'bad!name': { offset: [0, 0, 0], tier: 'social' }, // malformed name ignored
+          },
+        },
+      },
+    },
+    nodes: [
+      { name: 'Hips', children: [1, 2] },
+      { name: 'Head', extras: { eidoverse: { contact: { name: 'beak', offset: [0, 0, 0.12], normal: [0, 0, 1], tier: 'intimate', tags: ['face', 'beak'] } } } },
+      { name: 'Wing_L' },
+    ],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 }, head: { node: 1 } } } } },
+  };
+  const hc = contactsFromGltf(vrmWithCustom);
+  check('#14 humanoid merges custom contacts, per-node contact, and hides null default',
+    !!hc.wing_l && !!hc.beak && !hc.hand_l && !!hc.shoulder_l && hc.beak.node === 'Head' && hc.wing_l.tags?.join(',') === 'wing,limb');
+  check('#14 omitted tier fails closed to intimate (both tier and consent class)',
+    hc.unrated_horn?.tier === 'intimate' && namedPointClass('unrated_horn', hc)?.cls === 'intimate');
+  check('#14 declared override wins over default and uses tier for consent class',
+    hc.head_top?.declared === true && hc.head_top?.tier === 'social' && namedPointClass('head_top', hc)?.cls === 'touch'
+    && namedPointClass('beak', hc)?.cls === 'intimate' && namedPointClass('wing_l', hc)?.cls === 'touch');
+  check('#14 hidden default refused by canonicalPoint and namedPointClass',
+    canonicalPoint('hand_l', hc) === null && namedPointClass('hand_l', hc) === null
+    && canonicalPoint('left wing', hc) === 'wing_l');
+  check('#14 prototype & malformed keys rejected', !('constructor' in hc) && !('bad!name' in hc));
+  check('#14 contactsMatchingTags finds tagged custom + default points',
+    contactsMatchingTags(hc, ['wing']).join(',') === 'wing_l'
+    && contactsMatchingTags(hc, ['crown']).includes('head_top'));
+
+  // 2. Non-humanoid GLB with declared contacts: NO forged humanoid points, declared `top` wins cleanly
+  const octopusGlb = {
+    asset: {
+      version: '2.0',
+      extras: {
+        eidoverse: {
+          contacts: {
+            top: { offset: [0, 0.9, 0], normal: [0, 1, 0], tier: 'social', tags: ['mantle', 'top'] },
+            tentacle_1: { offset: [0.4, 0.2, 0.3], tier: 'social', tags: ['tentacle', 'limb'] },
+          },
+        },
+      },
+    },
+    nodes: [{ name: 'Mantle' }],
+  };
+  const oc = contactsFromGltf(octopusGlb);
+  check('#14 non-humanoid GLB uses only declared contacts (no forged humanoid bones, declared top wins)',
+    Object.keys(oc).sort().join(',') === 'tentacle_1,top' && oc.top.declared === true && oc.top.offset?.[1] === 0.9);
+
+  // 3. Non-humanoid GLB with ZERO declared contacts: falls back to mesh bounds { center, top, front, back }
+  const bareGlb = {
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'Body', mesh: 0, translation: [0, 0.5, 0] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ min: [-0.4, -0.5, -0.3], max: [0.4, 0.5, 0.3] }],
+  };
+  const bc = contactsFromGltf(bareGlb);
+  check('#14 undeclared non-humanoid GLB falls back to root/bounds center, top, front, back',
+    Object.keys(bc).sort().join(',') === 'back,center,front,top'
+    && Math.abs(bc.top.offset![1] - 1.0) < 1e-6 && Math.abs(bc.center.offset![1] - 0.5) < 1e-6
+    && Math.abs(bc.front.offset![2] - 0.3) < 1e-6 && Math.abs(bc.back.offset![2] + 0.3) < 1e-6
+    && bc.top.how === 'bounds');
+
+  // 4. Caps enforced (MAX_CONTACT_POINTS, MAX_CONTACT_TAGS) and cyclic node graph never hangs
+  const many: Record<string, any> = {};
+  for (let i = 0; i < MAX_CONTACT_POINTS + 10; i++) many[`pt_${i}`] = { offset: [0, 0, 0], tier: 'social', tags: Array.from({ length: MAX_CONTACT_TAGS + 5 }, (_, j) => `t${j}`) };
+  const capped = contactsFromGltf({ asset: { version: '2.0', extras: { eidoverse: { contacts: many } } }, nodes: [{ children: [1] }, { children: [0] }] });
+  check('#14 caps contact points and tags per body safely even on cyclic nodes',
+    Object.keys(capped).length === MAX_CONTACT_POINTS && capped.pt_0.tags!.length === MAX_CONTACT_TAGS);
+}
 
 console.log(failures ? `\n\x1b[31m${failures} failing\x1b[0m` : '\n\x1b[32mall passing\x1b[0m');
 process.exit(failures ? 1 : 0);

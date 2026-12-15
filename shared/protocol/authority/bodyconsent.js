@@ -164,8 +164,12 @@ const BODY_VERBS = {
       if (dist(gripPoint(me), a.at) > REACH) refuse("out-of-reach", `that point is ${r3(dist(gripPoint(me), a.at))} m from your hand`, "get closer");
       if (to) outOfRange(w, actor, me, to);
       if (!to) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; } }
-    else { to = bodyRef(a.who); if (!to || !point) refuse("shape", "reach {who, point} or {at: [x, y, z]}", "points: " + C.REACH_POINTS.join(", "));
-      const np = C.namedPointClass(point); if (!np) refuse("shape", `no point '${point}'`, C.REACH_POINTS.join(", "));
+    else { to = bodyRef(a.who);
+      const targetContacts = (to && typeof w.bodyContactsOf === "function" && w.bodyContactsOf(to)) || null;
+      const pointList = targetContacts ? Object.keys(targetContacts) : C.REACH_POINTS;
+      if (!to || !point) refuse("shape", "reach {who, point} or {at: [x, y, z]}", "points: " + pointList.join(", "));
+      const np = targetContacts ? C.namedPointClass(point, targetContacts) : C.namedPointClass(point);
+      if (!np) refuse("shape", `no point '${point}'`, pointList.join(", "));
       point = np.point; cls = np.cls; outOfRange(w, actor, me, to);
       const t = P.bodies[to]; if (t && dist(me.at, t.at) > BODY_REACH) refuse("out-of-reach", `${to} is ${r3(dist(me.at, t.at))} m away`, "get closer"); }
     delete P.reaches?.[actor];

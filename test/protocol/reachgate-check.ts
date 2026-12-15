@@ -218,6 +218,36 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
     const relayCls = refusals(fay, k)[0]?.class ?? "relayed";
     if (verbCls !== relayCls) bad.push({ point, verb: verbCls, relay: relayCls }); }
   ok(Object.keys(CONTACT_POINTS).length === 27 && bad.length === 0, "RG14 each of the 27 contact points: the reach verb's class is the relay's (one classifier)", bad); }
+// ---- #14: body-advertised contact points (per-target contacts at both relay and authority, fail-closed tier) ----
+{ const { contactsFromGltf } = await import("../../shared/contact.js");
+  const crowContacts = contactsFromGltf({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: {
+      wing_l: { offset: [0.3, 1.0, 0], tier: "social", tags: ["wing"] },
+      beak: { offset: [0, 1.4, 0.2], tags: ["face"] },   // omitted tier -> fails closed to intimate
+    } } } },
+    nodes: [{ name: "CrowRoot" }],
+  });
+  const reacher = person("Ren", "rn", [0, 0, 14]), crow = person("Crow", "cw", [0.6, 0, 14]);
+  crow.contacts = crowContacts;
+  req(crow, "consent", { touch: false });
+  const vWing = rf(req(reacher, "reach", { who: crow.actorId, point: "wing_l" }));
+  const vBeak = rf(req(reacher, "reach", { who: crow.actorId, point: "beak" }));
+  const vHand = rf(req(reacher, "reach", { who: crow.actorId, point: "hand_l" }));
+  skew += REACH_NOTE_MS + 1; const k1 = reacher.got.length;
+  reachTo(reacher, { who: "Crow", point: "wing_l" }); idle(reacher);
+  const rWingCls = refusals(reacher, k1)[0]?.class ?? "relayed";
+  skew += REACH_NOTE_MS + 1; const k2 = reacher.got.length;
+  reachTo(reacher, { who: "Crow", point: "beak" }); idle(reacher);
+  const rBeakCls = refusals(reacher, k2)[0]?.class ?? "relayed";
+  req(crow, "consent", { touch: true });
+  const allowedWing = reachTo(reacher, { who: "Crow", point: "wing_l" });
+  const droppedHand = reachTo(reacher, { who: "Crow", point: "hand_l" });
+  idle(reacher);
+  ok(vWing?.code === "consent" && vWing.class === "touch" && rWingCls === "touch"
+    && vBeak?.code === "consent" && vBeak.class === "intimate" && rBeakCls === "intimate"
+    && vHand?.code === "shape" && allowedWing?.reach?.rightHand?.t?.point === "wing_l" && !droppedHand?.reach,
+    "RG15 #14 custom body contacts: relay and reach verb agree on touch, fail-closed intimate, and absent points",
+    { vWing, rWingCls, vBeak, rBeakCls, vHand, allowedWing: allowedWing?.reach, droppedHand: droppedHand?.reach }); }
 live.now = wall;
 
 // ---- consent refusals don't say WHY to the asker (10-13 consent research; coordinator 10-15) ----

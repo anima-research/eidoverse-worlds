@@ -607,6 +607,67 @@ try {
       JSON.stringify({ up: upright.reachEvaluation?.leftHand?.target, tilted: tilted.reachEvaluation?.leftHand?.target }));
     check("…and the root's forward is +z turned by q",
       near(upright.root?.forward, [0, 0, 1]) && near(tilted.root?.forward, [0, -1, 0]), JSON.stringify({ up: upright.root?.forward, tilted: tilted.root?.forward }));
+
+    // #14: body-advertised contact points in BodyStateReader (raw node under chest, omitted tier fail-closed,
+    //      null-hidden default, tags filter, non-humanoid declared contacts, and live IK reach toward a custom point)
+    const customVrmJson = JSON.parse(new TextDecoder().decode(fixture().subarray(20, 20 + new DataView(fixture().buffer).getUint32(12, true))));
+    const chestIdx = customVrmJson.extensions.VRMC_vrm.humanoid.humanBones.chest.node;
+    const wingIdx = customVrmJson.nodes.length;
+    customVrmJson.nodes.push({ name: "Wing_L", translation: [0.35, 0.05, -0.1] });
+    customVrmJson.nodes[chestIdx].children = [...(customVrmJson.nodes[chestIdx].children ?? []), wingIdx];
+    customVrmJson.asset.extras = {
+      eidoverse: {
+        contacts: {
+          wing_l: { node: "Wing_L", offset: [0.1, 0, 0], normal: [0, 1, 0], tier: "social", tags: ["wing", "limb"] },
+          beak: { bone: "head", offset: [0, 0, 0.15], normal: [0, 0, 1], tags: ["face"] }, // omitted tier -> fails closed to intimate
+          hand_l: null,
+        },
+      },
+    };
+    const encGlb = (obj: unknown) => {
+      const jb = new TextEncoder().encode(JSON.stringify(obj));
+      const pad = (4 - (jb.length % 4)) % 4, jl = jb.length + pad;
+      const out = new Uint8Array(20 + jl), dv = new DataView(out.buffer);
+      dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+      dv.setUint32(12, jl, true); dv.setUint32(16, 0x4e4f534a, true);
+      out.set(jb, 20); out.fill(0x20, 20 + jb.length);
+      return out;
+    };
+    models.set("crow.vrm", encGlb(customVrmJson));
+    models.set("octopus.vrm", encGlb({
+      asset: { version: "2.0", extras: { eidoverse: { contacts: {
+        tentacle_1: { offset: [0.3, 1.1, 0.2], normal: [0, 0, 1], tier: "social", tags: ["tentacle", "limb"] },
+        mantle: { offset: [0, 1.5, 0], normal: [0, 1, 0], tags: ["head"] }, // omitted tier -> intimate
+      } } } },
+      nodes: [{ name: "OctoRoot" }],
+    }));
+    const crowRead: any = await reader.read("crow", "contacts", undefined, () => limp("crow", "crow.vrm"));
+    check("#14 body_state advertises custom node contact, fail-closed tier, and hides null default",
+      crowRead.ok && !!crowRead.contacts?.wing_l && crowRead.contacts.wing_l.quality === "declared"
+      && crowRead.contacts.wing_l.anchor?.node === "Wing_L" && crowRead.contacts.wing_l.tags?.includes("wing")
+      && crowRead.contacts?.beak?.tier === "intimate" && !crowRead.contacts?.hand_l
+      && Array.isArray(crowRead.availablePoints) && !crowRead.availablePoints.includes("hand_l"),
+      JSON.stringify({ ok: crowRead.ok, wing: crowRead.contacts?.wing_l, beak: crowRead.contacts?.beak, hasHandL: !!crowRead.contacts?.hand_l }));
+    const crowWingTag: any = await reader.read("crow", "contacts", undefined, () => limp("crow", "crow.vrm"), () => [], ["wing"]);
+    check("#14 body_state tags filter returns only matching points",
+      crowWingTag.ok && Object.keys(crowWingTag.contacts ?? {}).join(",") === "wing_l",
+      JSON.stringify(Object.keys(crowWingTag.contacts ?? {})));
+    const crowBadPt: any = await reader.read("crow", "contacts", ["hand_l"], () => limp("crow", "crow.vrm"));
+    check("#14 body_state refuses hidden default point with body's own availablePoints",
+      !crowBadPt.ok && Array.isArray(crowBadPt.availablePoints) && crowBadPt.availablePoints.includes("wing_l") && !crowBadPt.availablePoints.includes("hand_l"),
+      JSON.stringify({ ok: crowBadPt.ok, err: crowBadPt.error }));
+    const octoRead: any = await reader.read("octo", "contacts", undefined, () => limp("octo", "octopus.vrm"));
+    check("#14 body_state reads non-humanoid GLB with declared contacts without humanoid forgery",
+      octoRead.ok && Object.keys(octoRead.contacts ?? {}).sort().join(",") === "mantle,tentacle_1"
+      && octoRead.contacts.tentacle_1.quality === "declared" && octoRead.contacts.mantle.tier === "intimate",
+      JSON.stringify({ ok: octoRead.ok, keys: Object.keys(octoRead.contacts ?? {}), err: octoRead.error }));
+    const reachOctoScene = (id: string) => id === "alice"
+      ? { ...limp("alice", "body.vrm"), pose: { ...limp("alice", "body.vrm").pose, p: [0, 0, 0], reach: { rightHand: { t: { who: "octo", point: "tentacle_1" } } } } }
+      : id === "octo" ? { ...limp("octo", "octopus.vrm"), pose: { ...limp("octo", "octopus.vrm").pose, p: [0, 0, 0.5] } } : null;
+    const reachOcto: any = await reader.read("alice", "all", undefined, reachOctoScene);
+    check("#14 humanoid reacher solves IK cleanly toward non-humanoid body's declared tentacle_1",
+      reachOcto.ok && reachOcto.reachEvaluation?.rightHand?.ok === true && near(reachOcto.reachEvaluation.rightHand.target, [0.3, 1.1, 0.72]),
+      JSON.stringify(reachOcto.reachEvaluation?.rightHand));
   } finally { library.stop(true); }
   // #330 Box 3: BodyStateReader reads only the GLB header + JSON chunk (ranged 206 or stream-cancelled 200), never whole multi-MB bodies
   {
