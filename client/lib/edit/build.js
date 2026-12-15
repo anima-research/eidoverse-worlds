@@ -27,6 +27,7 @@ import { isOwner } from '../../../shared/protocol/roles.js';
 import { currentTool as structureTool, setTool as setStructureTool } from './structure_ui.js';
 import { state } from '../state.js';
 import * as Edits from './writes.js';
+import { isViewing, setViewing, toggleViewing } from './viewonly.js';
 import { refreshSocketGizmos, resetSockets, armSocketPlacement, socketArmed, socketSelected,
   cancelSocketArm, deselectSocket, socketMouseDown, socketKeyDown, updateSocketDrag } from './socketedit.js';
 
@@ -64,6 +65,7 @@ export function setBuildMode(on, { quiet = false } = {}) {
   }
   if (buildMode === on) return buildMode;
   buildMode = on;
+  if (on) setViewing(false);
   document.body.classList.toggle('build-mode', on);
   if (!on) { cancelGhost(); deselect(); resetSockets(); }
   refreshSocketGizmos();
@@ -75,7 +77,13 @@ export function setBuildMode(on, { quiet = false } = {}) {
   bus.emit('build-mode', on);
   return buildMode;
 }
-export const toggleBuildMode = () => setBuildMode(!buildMode);
+/** B and the wrench. Without build rights on a desktop they open the Hierarchy and the Inspector read-only instead
+ *  (#161): one inspector, its writes gated. A phone still hears why there is no edit mode. */
+export function toggleBuildMode() {
+  if (buildMode || !editSurface() || mayEdit()) return setBuildMode(!buildMode);
+  if (toggleViewing()) flashHint(html`looking only: the Hierarchy and the Inspector show what things are called and made of · <kbd>B</kbd> or <kbd>Esc</kbd> closes them · building needs build rights`, 5000);
+  return buildMode;
+}
 
 let tool = 'move';
 export const getTool = () => tool;
@@ -601,6 +609,7 @@ bus.on('key', (e) => {
     else if (socketSelected()) deselectSocket();
     else if (primaryThing()) deselectAll();
     else if (buildMode) setBuildMode(false);
+    else if (isViewing()) setViewing(false);
     else return;
     e.preventDefault();
     return;

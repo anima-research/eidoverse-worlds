@@ -53,6 +53,7 @@ import {
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/posecommands.js';
 import { updateBuild, toggleBuildMode, isBuilding, editSurface } from './lib/edit/build.js';
+import { isViewing } from './lib/edit/viewonly.js';
 const mayBuildStrict = () => (Array.isArray(net.myRights?.permissions) ? net.myRights.permissions.includes('build') : isOwner(net.myRights));
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
@@ -179,9 +180,11 @@ initDock([
   {
     id: 'edit', label: '🔧', icon: 'wrench', last: true,
     action: toggleBuildMode,
-    active: () => isBuilding(),
-    title: (on) => (on ? 'leave builder mode (B)' : null),
-    gate: () => editSurface() && mayBuildStrict(),
+    active: () => isBuilding() || isViewing(),
+    // without build rights the wrench opens the Hierarchy and the Inspector read-only (edit/viewonly.js, #161)
+    title: () => (isBuilding() ? 'leave builder mode (B)' : isViewing() ? 'close the read-only Hierarchy and Inspector (B)'
+      : mayBuildStrict() ? null : 'Hierarchy and Inspector, read-only (B): see what things are called and made of. Building needs build rights in this world'),
+    gate: () => editSurface(),
     deadWhy: () => (editSurface() ? null : ' — builder mode is for a desktop or tablet'),
   },
 ]);
@@ -267,6 +270,7 @@ function start() {
   initSceneGraph();
   const editPanels = initEditPanels();
   bus.on('build-mode', (on) => editPanels.show(!!on));
+  bus.on('view-mode', (on) => { if (!isBuilding()) editPanels.show(!!on, { view: true }); });
   initGizmo();
   initGripEdit();
   initMaterialOverrides();

@@ -44,6 +44,7 @@ import { recordComponents } from '../../../shared/protocol/view.js';
 import { RANK, lockWord } from '../../../shared/protocol/roles.js';
 import { KEYHINTS, withKeys } from './keyhints.js';
 import { called } from '../ui/plainwords.js';
+import { isViewing, viewAllows, readOnlyFields, VIEW_NOTE, setViewProbe } from './viewonly.js';
 
 const _wp = new THREE.Vector3();
 const round = (v, dp = 3) => +(+v).toFixed(dp);
@@ -277,6 +278,7 @@ function myHide(id) {
   repaintAll();
 }
 function hierarchyDispatch(action, payload, _field, opts = {}) {
+  if (viewRefused('hierarchy', action)) return;
   let sel = sceneSelected();
   switch (action) {
     case 'hopt:ids': case 'hopt:kinds': case 'hopt:comps': { const k = action.slice(5); hopts[k] = !hopts[k]; saveHopts(); repaintAll(); return; }
@@ -667,6 +669,7 @@ function setEnabled(id, on) {
   }).finally(() => { enabledSettle++; repaintAll(); });
 }
 function inspectorDispatch(action, payload, field, opts = {}) {
+  if (viewRefused('inspector', action)) return;
   const id = worldSel() ? WORLD_ID : sceneSelected(); const obj = entities.get(id);
   if (action === 'fold') { toggleFold(id, payload); repaintAll(); return; }
   if (action === '__run' && id && payload && typeof payload === 'object') {
@@ -690,7 +693,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
   if (action === 'myhide' && id && id !== WORLD_ID) { myHide(id); return; }
   if (action === 'copyid' && id) { const cid = selection().includes(Sel.active()) ? Sel.active() : id;
-    try { void navigator.clipboard?.writeText(String(cid)); flashHint(`copied its id: ${cid}`); } catch { } return; }
+    try { void navigator.clipboard?.writeText(String(cid))?.catch(() => { }); flashHint(`copied its id: ${cid}`); } catch { } return; }
   if (action === 'ed:grabbable.gripedit') { openGripEditor(id); return; }
   if (action === 'ed:home.sethere') { void Edits.setHomeHere([id]); return; }
   if (id === WORLD_ID && WORLD_PICKS[action]) { pickWorld(action, payload); repaintAll(); return; }
@@ -1077,6 +1080,11 @@ const PANELS = [
   { id: 'console', title: 'Console', theme: 'edit', fields: consoleFields, dispatch: consoleDispatch, optional: true, frame: { x: 'center', y: -24, w: 560, h: 240, minW: 320, minH: 120 } },
 ];
 const frames = new Map();
+/** What a panel paints: read-only while viewing without build rights (viewonly.js). */
+const fieldsOf = (p) => (isViewing() && VIEW_PANELS.includes(p.id) ? [VIEW_NOTE, ...readOnlyFields(p.id, p.fields())] : p.fields());
+const VIEW_PANELS = ['hierarchy', 'inspector'];
+/** A write asked for while viewing: refused here, before anything is planned or sent. */
+const viewRefused = (panel, action) => { if (!isViewing() || viewAllows(panel, action)) return false; flashHint('read-only here: changing things needs build rights', 3000); return true; };
 let queued = false;
 function repaintAll() {
   globalThis.__panelTrace?.push(['ask', performance.now() | 0, queued]);
@@ -1086,7 +1094,7 @@ function repaintAll() {
     queued = false;
     globalThis.__panelTrace?.push(['paint', performance.now() | 0]);
     lastAway = null;
-    for (const p of PANELS) frames.get(p.id)?.set(p.fields(), (a, v, fld, o) => p.dispatch(a, v, fld, o));
+    for (const p of PANELS) frames.get(p.id)?.set(fieldsOf(p), (a, v, fld, o) => p.dispatch(a, v, fld, o));
     bus.emit('xr:repaint');
   });
 }
@@ -1115,7 +1123,7 @@ export function initEditPanels() {
   setInterval(() => { if (!lastAway || document.hidden || !frames.get('inspector')?.frame?.el?.getClientRects().length) return; const id = sceneSelected(); const o = id === lastAway.id ? entities.get(id) : null;
     if (!o) { lastAway = null; return; } if (Math.round(o.getWorldPosition(_wp).distanceTo(myState.pos)) !== lastAway.m) repaintAll(); }, 500);
   bus.on('selection', () => { const id = sceneSelected(); if (id) revealPath(id); });
-  for (const ev of ['entity', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state']) bus.on(ev, repaintAll);
+  for (const ev of ['entity', 'comp', 'mount', 'build-mode', 'view-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state']) bus.on(ev, repaintAll);
   const WORLD_KEYS = new Set(['sky', 'terrain', 'grass', 'blueprints'])
   onWorldChange((ev) => { if (ev.type !== 'change' && (ev.type !== 'world' || WORLD_KEYS.has(ev.key))) repaintAll(); });
   onWorldChange(({ type, id, what, comp }) => { if (type === 'reset' || type === 'hydrated') lockStrength.clear(); else if (type === 'change' && (what === 'gone' || comp === 'lock')) lockStrength.delete(id); });
@@ -1146,7 +1154,7 @@ export function initEditPanels() {
     if (sceneSelected()) { e.preventDefault(); hierarchyDispatch('duplicate', sceneSelected()); }
   });
   bus.on('key', (e) => {
-    if (!shown || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
+    if (!shown || isViewing() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
     const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();
@@ -1176,9 +1184,10 @@ export function initEditPanels() {
   globalThis.__editPanels = editPanelsDebug;
   globalThis.__editStep = (d) => { const sel = sceneSelected(); const i = visibleRows.indexOf(sel); hierarchyDispatch('step', d); return { sel, i, rows: [...visibleRows], after: sceneSelected(), has: entities.has(visibleRows[i + d]) }; };
   import('./layout.js').then((m) => { globalThis.__editLayout = m.editLayoutDebug; });
-  const show = (on) => {
+  /** on: the editor's panels; view: only the Hierarchy and the Inspector, read-only (viewonly.js). */
+  const show = (on, { view = false } = {}) => {
     shown = !!on;
-    for (const p of PANELS) { const sf = frames.get(p.id); if (!sf) continue; if (!on) sf.frame.hide(); else if (!p.optional) sf.frame.show(); }
+    for (const p of PANELS) { const sf = frames.get(p.id); if (!sf) continue; if (!on || (view && !VIEW_PANELS.includes(p.id))) sf.frame.hide(); else if (!p.optional) sf.frame.show(); }
     clearInterval(rosterTimer); rosterTimer = 0;
     if (on) { refreshBehaviors(); let n = 0; rosterTimer = setInterval(async () => {
       const open = frames.get('console')?.frame.visible;
@@ -1186,6 +1195,7 @@ export function initEditPanels() {
       await refreshBehaviors(); if (open && watching) { await refreshWatch(); repaintAll(); }
     }, 2500); }
   };
+  setViewProbe(() => VIEW_PANELS.some((id) => frames.get(id)?.frame.visible));
   return { show };
 }
 

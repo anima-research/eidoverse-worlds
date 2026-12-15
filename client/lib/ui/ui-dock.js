@@ -69,7 +69,7 @@ export function dockPins() {
 
 const PANEL_TITLE = { actions: 'action bar', edit: 'builder mode', debug: 'debug panel' };
 const PANEL_WORDS = { world: ['catalog', 'build'], profile: ['avatar', 'presence', 'friends', 'satchel'],
-  chat: ['messages', 'log', 'people'], edit: ['build', 'builder', 'edit', 'place'], settings: ['preferences', 'options'] };
+  chat: ['messages', 'log', 'people'], edit: ['build', 'builder', 'edit', 'place', 'hierarchy', 'inspector', 'inspect'], settings: ['preferences', 'options'] };
 function addDockButton(entry) {
   const { id, label, action } = entry;
   const icon = iconOf(entry);

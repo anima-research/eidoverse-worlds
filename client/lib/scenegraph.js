@@ -213,6 +213,9 @@ function paintScene(force = false) {
 export const sceneSelected = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids[0] ?? null : null; };
 let editUI = false;
 bus.on('build-mode', (on) => { editUI = !!on; });
+/** The read-only Hierarchy and Inspector (edit/viewonly.js) show a selection themselves: this older scene tab stays shut. */
+let viewUI = false;
+bus.on('view-mode', (on) => { viewUI = !!on; });
 /** Clear the inspector's selection (Esc, Edit ▸ deselect) — sceneSelect refuses a null id. */
 export function sceneDeselect() {
   if (sceneSelected() == null) return;
@@ -229,7 +232,7 @@ export function sceneSelect(id) {
 function followSelection({ ids, kind }) {
   const id = kind === 'things' ? ids[0] ?? null : null;
   if (!sceneApi) return;
-  if (id == null || editUI) { if (sceneApi.isOpen) paintScene(true); return; }
+  if (id == null || editUI || viewUI) { if (sceneApi.isOpen) paintScene(true); return; }
   const reveal = () => {
     paintScene(true);
     sceneBody?.querySelector(`.sg-row[data-id="${CSS.escape(id)}"]`)
