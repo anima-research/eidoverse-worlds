@@ -1,11 +1,12 @@
 // ground-sit-test — bare /sit sits right where you stand (#152): it never takes a seat in reach, and /sit ground
 // (or /sit here) is the same ground sit even beside a thing called "ground". Seats are taken by name (/sit <thing>)
 // or by X. Drives the REAL handlers.js, registry.js and localbody.js; every other import is a stand-in derived
-// from their import lines (harness from atomantic's PR #165).
+// from their import lines (harness from atomantic's PR #165). controller.js sitHere (the ground sit itself, and the
+// sit tile) is posture-tiles-test's.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/ground-sit-test.ts
 // The product line each row guards:
 //   G1 handlers.js's sit going back to trySitOn(null) for a bare /sit, or thingNamed/trySitOn for ground|here → red
-//   G2 sitOnGround() striking the posture without dismountMe's yes → a seat that won't let you go loses you
+//   G2 dismountMe's end posture lost on either way off (at once, or after a leave clip) → you stand up, not sit
 import { mock } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve, relative, sep } from 'node:path';
@@ -16,6 +17,8 @@ const { check, done } = suite('ground-sit');
 const base = resolve(import.meta.dir, '../../client/lib') + sep;
 const requests: [string, any][] = [];
 const postures: string[] = [];
+let groundSits = 0;
+let me: any = null;
 const myState: any = { pos: new THREE.Vector3(), yaw: 0, seat: null, clip: 'idle' };
 const avatarMounts = new Map<string, any>();
 const entities = new Map<string, any>();
@@ -35,7 +38,7 @@ const REAL = new Set(['player/localbody.js', 'ui/commands/handlers.js', 'ui/comm
 const overrides: Record<string, Record<string, unknown>> = {
   'core.js': { THREE, camera: new THREE.PerspectiveCamera(60, 1, 0.05, 100) },
   'base.js': { CONFIG: { name: 'me' }, bus: { on() {}, emit() {} }, report() {} },
-  'player/controller.js': { myState, keys: new Set(), xrIntent: {}, camYaw: 0, camPitch: 0, setPosture: (p: string) => { postures.push(p); } },
+  'player/controller.js': { myState, keys: new Set(), xrIntent: {}, camYaw: 0, camPitch: 0, setPosture: (p: string) => { postures.push(p); }, sitHere: () => { groundSits++; } },
   'world.js': {
     avatarMounts, entities, bags: () => bags, bagOf: (id: string) => bags.get(id) ?? null,
     parentIdOf: (sid: string) => parents.get(sid) ?? null,
@@ -51,7 +54,7 @@ const overrides: Record<string, Record<string, unknown>> = {
   'ui/ui.js': { flashHint: () => {}, html: (s: TemplateStringsArray, ...v: unknown[]) => String.raw({ raw: s }, ...v) },
   'ui/plainwords.js': { plain: (w: string) => w, called: (id: string) => id, typeable: (w: string) => w },
   'edit/myview.js': { outOfMyView: () => false },
-  'player/mybody.js': { getMe: () => null },
+  'player/mybody.js': { getMe: () => me },
   'thingphysics.js': { physicsApi: { mine: () => [] } },
 };
 const wanted = new Map<string, Set<string>>();
@@ -78,24 +81,31 @@ for (const [file, names] of wanted) {
 
 await import('../../client/lib/ui/commands/handlers.js');
 const { dispatch } = await import('../../client/lib/ui/commands/registry.js');
+const { dismountMe, updateMountedMe } = await import('../../client/lib/player/localbody.js');
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };   // sendRequest's answer, then take()
-const reset = () => { requests.length = 0; postures.length = 0; myState.seat = null; avatarMounts.clear(); };
+const reset = () => { requests.length = 0; postures.length = 0; groundSits = 0; myState.seat = null; avatarMounts.clear(); me = null; };
 
 seat('chair', 'chair', [0.6, 0, 0]);               // well inside X's reach
 seat('ground-bench', 'ground', [1, 0, 0]);         // its id and its label both start with "ground"
+seat('swing', 'swing', [9, 0, 0], { action: 'sit', leave: 'swing_off' });   // getting off plays a clip
 const sat: Record<string, unknown> = {};
 for (const words of ['', 'ground', ' GROUND ', 'here']) {
   reset(); dispatch('sit', words); await settle();
-  sat[`/sit ${words.trim()}`.trim()] = { asked: requests.map(([v, a]) => `${v} ${a?.id}`), postures: [...postures], mounted: avatarMounts.get('me')?.to ?? null };
+  sat[`/sit ${words.trim()}`.trim()] = { asked: requests.map(([v, a]) => `${v} ${a?.id}`), groundSits, mounted: avatarMounts.get('me')?.to ?? null };
 }
-check('G1 bare /sit beside a chair, and /sit ground|here beside a ground-bench: sat on the ground where you stand, no seat asked for',
-  Object.values(sat).every((s: any) => s.asked.length === 0 && s.postures.join() === 'sit' && s.mounted === null), JSON.stringify(sat));
+check('G1 bare /sit beside a chair, and /sit ground|here beside a ground-bench: the ground sit where you stand, no seat asked for',
+  Object.values(sat).every((s: any) => s.asked.length === 0 && s.groundSits === 1 && s.mounted === null), JSON.stringify(sat));
 
-// a seat that lets you go only when the world does (leaveBy 'script'): /sit is not a way off it
-reset(); seat('throne', 'throne', [0.5, 0, 0], { action: 'sit', leaveBy: 'script' });
-avatarMounts.set('me', { to: 'throne-seat' });
-dispatch('sit', ''); await settle();
-check("G2 on a seat that won't let you go, bare /sit keeps you on it and strikes no ground posture",
-  avatarMounts.get('me')?.to === 'throne-seat' && postures.length === 0, JSON.stringify({ mounted: avatarMounts.get('me'), postures }));
+// getting off to sit (controller.js sitHere's hook, as localbody.js registers it): you end sitting where getting off puts you
+const off: Record<string, unknown> = {};
+for (const how of ['at once', 'after a leave clip']) {
+  reset(); avatarMounts.set('me', { to: how === 'at once' ? 'chair-seat' : 'swing-seat' });
+  if (how !== 'at once') me = { root: new THREE.Object3D(), ensureClip: () => ({ getClip: () => ({ duration: 0.01 }) }), setSeatBlend() {}, locomotion: null };
+  const left = dismountMe('menu', null, 'sit');
+  if (me) { const now = performance.now; performance.now = () => now.call(performance) + 1000; try { updateMountedMe(1 / 60); } finally { performance.now = now; } }
+  off[how] = { left, mounted: avatarMounts.get('me')?.to ?? null, postures: [...postures] };
+}
+check('G2 off a seat to sit, at once or after its leave clip: off it, and sitting (not standing) where that put you',
+  Object.values(off).every((o: any) => o.left && o.mounted === null && o.postures.at(-1) === 'sit'), JSON.stringify(off));
 
 done();

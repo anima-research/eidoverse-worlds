@@ -6,7 +6,7 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/actionbar-test.ts
 //
 // Each block names the product line that would silence it:
-//   posture('sit') no longer calling sitHere          → "sit tile runs the controller seat search" goes red
+//   posture('sit') no longer calling sitHere          → "sit tile runs the controller ground sit" goes red
 //   lit tile following only myState.anim (old code)  → "fired tile stays lit after net.js clears" goes red
 //   posture('stand') also emitting xr:stand (old code) → "stand tile takes one path" goes red (double dismount = escape)
 import { fileURLToPath } from "node:url";
@@ -261,7 +261,7 @@ check('show() refits the saved size (still 9×1)', f.visible && f._state.w === 3
 console.log('ACTIONBAR — posture tiles act on the body, by one path');
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=sit]').onclick!(new Event('click'));
-check('sit tile runs the controller seat search: sitHere()', postureCalls.length === 1 && postureCalls[0] === 'sitHere', JSON.stringify(postureCalls));
+check('sit tile runs the controller ground sit: sitHere()', postureCalls.length === 1 && postureCalls[0] === 'sitHere', JSON.stringify(postureCalls));
 check('sit tile takes one path: no xr:sit on top of sitHere()', !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify(busLog));
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=stand]').onclick!(new Event('click'));
