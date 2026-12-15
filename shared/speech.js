@@ -1,5 +1,5 @@
 // speech — shared proximity speech & audio-volume law (#67).
-// Pure leaf module used identically by server/speechgate.ts, client/lib/audio/voicesfubridge.js,
+// Pure leaf module used identically by server/speech-gate.ts, client/lib/audio/voicesfubridge.js,
 // and mcpl/agent.ts. Voice and text share shared/sound.js gainAt(d, near, radius) multiplied by
 // any crossed audio-volume boundary (inOut / outIn). Text stays binary: delivered iff gain > 0.
 
