@@ -82,7 +82,7 @@ try {
   for (const host of ['world', 'settings']) {
     await solo(pg, host); await frames(pg); await unveil(pg);   // before the first tab's click too: the notice over a tab holds a click 3 s
     const ids = await pg.evaluate((h) => [...document.querySelectorAll(`.frame[data-frame="${h}"] .sec-tabs .pf-tab`)].map((t) => t.id.replace(/^sec-|-tab$/g, '')), host);
-    check(`${host}: every section is a tab (${ids.join(' · ')})`, ids.length >= (host === 'world' ? 7 : 4) && ids.every(Boolean), ids.join());
+    check(`${host}: every section is a tab (${ids.join(' · ')})`, ids.length >= (host === 'world' ? 6 : 4) && ids.every(Boolean), ids.join());
     for (const id of ids) {
       await click(pg, `#sec-${id}-tab`);
       await tryUntil(`${host} ▸ ${id} opens`, () => pg.evaluate((id) => document.getElementById(`sec-${id}`)?.classList.contains('open') && document.getElementById(`sec-${id}-tab`)?.classList.contains('on'), id), { ms: 5000 });

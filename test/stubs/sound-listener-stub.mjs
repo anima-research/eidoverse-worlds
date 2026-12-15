@@ -25,4 +25,3 @@ export const allowUntrusted = () => false;
 export const isMineMuted = () => false;
 export const toggleMineMuted = () => false;
 export const RIGHTS_WARNING = '';
-export const escapeHtml = (s) => String(s);

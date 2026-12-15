@@ -163,4 +163,3 @@ export function commitMany(id, edits, what) {
   if (ops.length) Edits.sendOps(ops, { what: `${what} of ${ids.length > 1 ? `${ids.length} things` : ids[0]}` });
   return { ok: !errors.length, errors, ops };
 }
-
