@@ -100,11 +100,23 @@ const world = await ownedWorld({ worlds: ['vprobe'], owner: 'owner', env: { VIDE
 const VIEW = { viewport: { width: 480, height: 270 } };
 const A = await launchBrowser(VIEW), B = await launchBrowser(VIEW);
 const wsIn: string[] = [];
+// the page's [gpu]/[renderer] console lines, the last few per browser: B's detail carries them, since a non-FAIL line
+// can fall outside the gate's tail (macOS run 49452397263 lost browser 1's)
+const gpuLines = new Map<string, string[]>();
+// diagnostic only, read-only, never a bar: which backend and adapter this page draws with, and whether its GPU was
+// lost. ew-gpu-lost is seeded with 2 entries by launchBrowser; a loss that fired appends a third (gpulost.js)
+const gpuState = (pg: any) => pg.evaluate(() => { const r: any = (globalThis as any)._r, be = r?.backend; let a: any = null, gl: any = null, seen: any = null;
+  try { const i = be?.device?.adapterInfo; if (i) a = { vendor: i.vendor, arch: i.architecture, desc: String(i.description ?? '').slice(0, 40), fallback: i.isFallbackAdapter }; } catch { /* older Chrome */ }
+  try { const c = be?.gl; if (c) { const d = c.getExtension('WEBGL_debug_renderer_info'); gl = String(d ? c.getParameter(d.UNMASKED_RENDERER_WEBGL) : c.getParameter(c.RENDERER)).slice(0, 60); } } catch { /* none */ }
+  try { seen = JSON.parse(sessionStorage.getItem('ew-gpu-lost') || 'null'); } catch { seen = 'unreadable'; }
+  return { backend: be ? (be.isWebGLBackend ? 'webgl' : 'webgpu') : null, adapter: a, gl, lostFired: (globalThis as any).__gpuLost?.fired ?? null,
+    gpuLostKey: Array.isArray(seen) ? `${seen.length} entr${seen.length === 1 ? 'y' : 'ies'}${seen.length === 2 ? ' (the seed only)' : seen.length > 2 ? ' (seed + a loss)' : ''}` : seen,
+    hidden: document.hidden }; }).catch((e: any) => `(unreadable: ${String(e?.message ?? e).slice(0, 60)})`);
 const offersSent = new Map<string, number>();
 async function join_(br: any, name: string) {
   const pg = await br.page();
   pg.on('pageerror', (e: any) => errs.push(`${name}: ${e.message}`));
-  pg.on('console', (m: any) => { const x = m.text(); if (/\[gpu\]|\[renderer\]|context lost|reloading/i.test(x)) console.log(`   ${name} console: ${x.slice(0, 200)}`); });
+  pg.on('console', (m: any) => { const x = m.text(); if (/\[gpu\]|\[renderer\]|context lost|reloading/i.test(x)) { console.log(`   ${name} console: ${x.slice(0, 200)}`); gpuLines.set(name, [...(gpuLines.get(name) ?? []), x.slice(0, 120)].slice(-4)); } });
   pg.on('framenavigated', (f: any) => console.log(`   ${name} navigated: ${f.url().slice(0, 120)}`));   // the harness fires it for the main frame only
   // the page's websocket frames, from its own CDP session (the harness's page has no 'websocket' event, and its on()
   // accepts an unknown name silently: a counter that never fires would make K's "offers nothing" pass on nothing)
@@ -153,7 +165,13 @@ try {
     const rafN = await raf.catch((e: any) => `(lost: ${String(e.message).slice(0, 60)})`);
     console.log(`   browser ${n}: page rAF ${rafN} in 3 s; video frames ${(b?.frames ?? 0) - (a?.frames ?? 0)}; builds ${builds.join(', ')}`);
     // frames presented (requestVideoFrameCallback) is the evidence: half the page's own rAF count, between 5 and 31 (software GL under load: #367); a stopped screen must not say playing
-    check(`B. browser ${n}'s frames advance over 3 s (presented frames, not a held one)`, (b?.frames ?? 0) - (a?.frames ?? 0) >= (typeof rafN === 'number' ? Math.max(5, Math.min(31, Math.floor(rafN / 2))) : 31) && b?.state === 'playing', JSON.stringify({ a, b, rafN }));
+    // the detail also carries the rAF line and the page's GPU state (diagnostic only: the bar is unchanged)
+    const gpu = await gpuState(pg);
+    check(`B. browser ${n}'s frames advance over 3 s (presented frames, not a held one)`, (b?.frames ?? 0) - (a?.frames ?? 0) >= (typeof rafN === 'number' ? Math.max(5, Math.min(31, Math.floor(rafN / 2))) : 31) && b?.state === 'playing',
+      // the diagnostic first and a and b trimmed to what this row reads: suite.ts cuts a detail at 400 characters
+      JSON.stringify({ line: `page rAF ${rafN} in 3 s; video frames ${(b?.frames ?? 0) - (a?.frames ?? 0)}; builds ${builds.join(', ')}`, gpu,
+        gpuConsole: (gpuLines.get(n === '1' ? 'owner' : 'viewer') ?? []).slice(-2).map((x) => x.slice(0, 70)),
+        a: a && { state: a.state, frames: a.frames, t: a.t, why: a.why }, b: b && { state: b.state, frames: b.frames, t: b.t, why: b.why, retries: b.retries.length } }));
   }
   check('B. the appliance holds one WebRTC session per viewer', (await sessions()) === 2, String(await sessions()));
 
