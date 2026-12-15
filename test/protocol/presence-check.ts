@@ -385,8 +385,8 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     "SP2c N-edit disabling audio-volume sends immediate privacyLost notice, holds 1 s grace (past 250 ms), then opens the door",
     { lostSt, outGotGrace, outGotOpen });
 
-  // SP3 (PD): listening-bug script placed INSIDE a re-enabled inOut=0 booth (non-readChat builder sponsor) gets 0 triggers on booth speech,
-  //           while public speech outside DOES trigger it (positive control proving the script is live)
+  // SP3 (PD + #505 outIn=0): listening-bug script placed INSIDE a re-enabled inOut=0, outIn=0 booth (non-readChat builder sponsor)
+  //                          gets 0 triggers on booth speech AND 0 triggers on outside speech; once moved outside it fires on public speech
   await ann.req("set", { id: boothId, component: "disabled", value: false });
   const upBug = await out.req("upload", { text: `world.on("say", (ev) => { world.set("self", "label", "heard:" + ev.text); });\n` });
   const bugR = await out.req("create", { components: { transform: tf0([60, 0, 0]), label: "silent", "script:bug": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
@@ -394,14 +394,19 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await inA.req("say", { text: "still-private" });
   await pause("give any errant script trigger time to fire", 200);
   const bugBefore = (await out.req("inspect", { id: bugId }))?.components?.label ?? null;
+  await out.req("say", { text: "blocked-by-outIn" });
+  await pause("give any errant outIn=0 script trigger time to fire", 150);
+  const bugOutIn = (await out.req("inspect", { id: bugId }))?.components?.label ?? null;
+  await out.req("set", { id: bugId, component: "transform", value: tf0([63, 0, 0]) });
   await out.req("say", { text: "public-word" });
-  const bugAfter = await tryUntil("listening-bug hears public speech outside booth", async () => {
+  const bugAfter = await tryUntil("listening-bug hears public speech once moved outside booth", async () => {
     const r = await out.req("inspect", { id: bugId });
     return r?.components?.label === "heard:public-word" ? r.components.label : null;
   }, { ms: 2000, step: 50 });
-  ok(upBug.ok && bugR.ok && bugBefore === "silent" && bugAfter === "heard:public-word",
-    "SP3 PD builder script placed INSIDE an inOut=0 booth gets 0 booth triggers while still firing on public speech",
-    { bugBefore, bugAfter, upBug: upBug.ok, bugR: bugR.ok });
+  await out.req("set", { id: bugId, component: "transform", value: tf0([60, 0, 0]) });
+  ok(upBug.ok && bugR.ok && bugBefore === "silent" && bugOutIn === "silent" && bugAfter === "heard:public-word",
+    "SP3 PD + #505 builder script inside an inOut=0,outIn=0 booth gets 0 booth & 0 outside triggers, then fires once moved outside",
+    { bugBefore, bugOutIn, bugAfter, upBug: upBug.ok, bugR: bugR.ok });
 
   // SP3b + SP3c (PC + N-seq + N-audit): owner's readChat-sponsored script chain firing on booth speech redacts console ring for Out,
   //                                     anonymizes trigger/event.by/event.seq AND omits body.seq, and passes auditScripts with 0 flags
@@ -468,6 +473,41 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     { flagTrig, flagSpon, flagSrc, lateRan, lateFlags: lateAudit.flags, expFlag });
   await ann.req("delete", { id: inScrId });
   await ann.req("delete", { id: inScr2Id });
+
+  // SP3d (#505): booth-free proximity script hearing — builder scripts obey speechGain at entity worldPose (including parented),
+  //              while readChat-sponsored scripts still hear at any distance.
+  const nearScrR = await out.req("create", { components: { transform: tf0([68, 0, 0]), label: "init-near", "script:ear": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
+  const farParR = await out.req("create", { components: { transform: tf0([140, 0, 0]) } });
+  const farParId = farParR.refs?.[0]?.id;
+  const farScrR = await out.req("create", { components: { transform: tf0([0, 0, 0]), parent: { to: farParId }, label: "init-far", "script:ear": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
+  const ownerFarR = await ann.req("create", { components: { transform: tf0([140, 0, 0]), label: "init-own", "script:ear": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
+  const nearScrId = nearScrR.refs?.[0]?.id, farScrId = farScrR.refs?.[0]?.id, ownerFarId = ownerFarR.refs?.[0]?.id;
+  // `out` stands in open air at [63, 0, 0] (radius 20 m): nearScr is 5 m away, parented farScr & ownerFar are 77 m away
+  await out.req("say", { text: "prox-open-air" });
+  const nearHeard = await tryUntil("near builder script hears open-air say at 5 m", async () => {
+    const r = await out.req("inspect", { id: nearScrId });
+    return r?.components?.label === "heard:prox-open-air";
+  }, { ms: 2000, step: 50 });
+  const ownerFarHeard = await tryUntil("readChat-sponsored script hears open-air say at 77 m", async () => {
+    const r = await ann.req("inspect", { id: ownerFarId });
+    return r?.components?.label === "heard:prox-open-air";
+  }, { ms: 2000, step: 50 });
+  await pause("confirm parented far builder script gets 0 triggers at 77 m", 150);
+  const farSilent = ((await out.req("inspect", { id: farScrId }))?.components?.label ?? null) === "init-far";
+  // Move parent into range ([68, 0, 0] -> 5 m): parented builder script now hears!
+  await out.req("set", { id: farParId, component: "transform", value: tf0([68, 0, 0]) });
+  await out.req("say", { text: "prox-moved-in" });
+  const farHeardMoved = await tryUntil("parented builder script hears once parent moves within 20 m", async () => {
+    const r = await out.req("inspect", { id: farScrId });
+    return r?.components?.label === "heard:prox-moved-in";
+  }, { ms: 2000, step: 50 });
+  ok(nearScrR.ok && farParR.ok && farScrR.ok && ownerFarR.ok && !!nearHeard && !!ownerFarHeard && farSilent && !!farHeardMoved,
+    "SP3d #505 booth-free proximity: near & readChat scripts hear, parented far builder script stays silent at 77 m until parent moves within 20 m",
+    { nearHeard, ownerFarHeard, farSilent, farHeardMoved });
+  await out.req("delete", { id: nearScrId });
+  await out.req("delete", { id: farScrId });
+  await out.req("delete", { id: farParId });
+  await ann.req("delete", { id: ownerFarId });
 
   // SP4 (M1 + S2 + S5a + M67): stage widening (60 m) sends reach-widening notice; moving listener updates stationary speaker's
   //                            inRange column (M67); earmuffs clears stale 1.10× hysteresis immediately (S2) & updates speaker column (S5a)

@@ -615,6 +615,169 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
       unsettledAffectedFlooded && unsettledUnrelatedFree && scriptFloodAlone && activeByClientFloodAlone && activeByWorldFloodAlone,
       JSON.stringify({ unsettledAffectedFlooded, unsettledUnrelatedFree, scriptFloodAlone, activeByClientFloodAlone, activeByWorldFloodAlone }));
   }
+
+  // PS11 (#505): scriptHearsSay obeys speechGain at entity worldPose (near/far, parented, stage, outIn=0, booth PD, legacy, cascade, @world)
+  {
+    const spk = mkCli('Spk', 'u-spk', [0, 0, 0]);
+    const st = {
+      entities: {
+        '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+        nearScr: { c: { transform: tf([5, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+        farScr: { c: { transform: tf([50, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+        parFar: { c: { transform: tf([50, 0, 0]) } },
+        childFar: { c: { transform: tf([0, 0, 0]), parent: { to: 'parFar' }, 'script:s': { src: 'sha256:0' } } },
+        stage: volEnt([100, 0, 0], [6, 4, 6], { label: 'Stage', inOut: 1, outIn: 1, radius: 60 }),
+        stageScr: { c: { transform: tf([145, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+        quiet: volEnt([200, 0, 0], [4, 4, 4], { label: 'Quiet', inOut: 1, outIn: 0 }),
+        quietScr: { c: { transform: tf([200, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+        booth: volEnt([300, 0, 0], [4, 4, 4], { label: 'Booth', inOut: 0, outIn: 1 }),
+        boothScr: { c: { transform: tf([300, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+        casSrc: { c: { transform: tf([400, 0, 0]), 'script:a': { src: 'sha256:0' } } },
+        casNear: { c: { transform: tf([405, 0, 0]), 'script:b': { src: 'sha256:0' } } },
+        casFar: { c: { transform: tf([450, 0, 0]), 'script:c': { src: 'sha256:0' } } },
+      },
+    };
+    let seq = 1;
+    const may = (actor, cap) => cap === 'readChat' && actor === 'u-owner';
+    const w = { name: 'ps11', clients: new Set([spk]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq; }, may, live: { state: () => st } } };
+    const sg = new SpeechGate(w);
+
+    const nearOk = sg.scriptHearsSay(st, 'nearScr', 'u-builder', 'u-spk');
+    const farNo = !sg.scriptHearsSay(st, 'farScr', 'u-builder', 'u-spk');
+    const parentedFarNo = !sg.scriptHearsSay(st, 'childFar', 'u-builder', 'u-spk');
+    const ownerFarOk = sg.scriptHearsSay(st, 'farScr', 'u-owner', 'u-spk');
+    const worldNo = !sg.scriptHearsSay(st, '@world', 'u-builder', 'u-spk');
+    const worldOwnerOk = sg.scriptHearsSay(st, '@world', 'u-owner', 'u-spk');
+
+    // Stage widening (100 -> 145 = 45 m < 60 m on stage; off stage at 110 -> 145 = 35 m >= 20 m)
+    spk.lastPose = { p: [100, 0, 0] };
+    const onStageOk = sg.scriptHearsSay(st, 'stageScr', 'u-builder', 'u-spk');
+    spk.lastPose = { p: [110, 0, 0] };
+    const offStageNo = !sg.scriptHearsSay(st, 'stageScr', 'u-builder', 'u-spk');
+
+    // Quiet room (outIn === 0) blocks builder script inside even at 3 m; readChat sponsor still hears
+    spk.lastPose = { p: [203, 0, 0] };
+    const quietNo = !sg.scriptHearsSay(st, 'quietScr', 'u-builder', 'u-spk');
+    const quietOwnerOk = sg.scriptHearsSay(st, 'quietScr', 'u-owner', 'u-spk');
+
+    // Privacy booth (inOut === 0) STILL blocks builder script placed INSIDE the same booth (PD)
+    spk.lastPose = { p: [300, 0, 0] };
+    const boothInsideNo = !sg.scriptHearsSay(st, 'boothScr', 'u-builder', 'u-spk');
+    const boothOwnerOk = sg.scriptHearsSay(st, 'boothScr', 'u-owner', 'u-spk');
+
+    // Script-to-script cascade obeys speaker entity worldPose
+    const casNearOk = sg.scriptHearsSay(st, 'casNear', 'u-builder', 'script:casSrc');
+    const casFarNo = !sg.scriptHearsSay(st, 'casFar', 'u-builder', 'script:casSrc');
+    sg.dispose();
+
+    // Pure legacy global world (proximity: false, no volumes) + narrow room in legacy world
+    const spkL = mkCli('SpkL', 'u-spkl', [0, 0, 0]);
+    const stL = {
+      entities: {
+        '@world': { c: {} },
+        farL: { c: { transform: tf([500, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+        nearL: { c: { transform: tf([3, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+      },
+    };
+    let seqL = 1;
+    const wL = { name: 'ps11leg', clients: new Set([spkL]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seqL; }, may: () => false, live: { state: () => stL } } };
+    const sgL = new SpeechGate(wL);
+    const legacyFarOk = sgL.scriptHearsSay(stL, 'farL', 'u-builder', 'u-spkl');
+    const legacyWorldOk = sgL.scriptHearsSay(stL, '@world', 'u-builder', 'u-spkl');
+    stL.entities.narrow = volEnt([0, 0, 0], [4, 4, 4], { label: 'Narrow', inOut: 1, outIn: 1, radius: 5 }); seqL++;
+    const narrowNearOk = sgL.scriptHearsSay(stL, 'nearL', 'u-builder', 'u-spkl');
+    const narrowFarNo = !sgL.scriptHearsSay(stL, 'farL', 'u-builder', 'u-spkl');
+    const narrowWorldNo = !sgL.scriptHearsSay(stL, '@world', 'u-builder', 'u-spkl');
+    sgL.dispose();
+
+    check('PS11 #505 scriptHearsSay matches speechGain at worldPose (near/far/parented/stage/outIn=0/booth-PD/cascade/legacy/@world)',
+      nearOk && farNo && parentedFarNo && ownerFarOk && worldNo && worldOwnerOk
+        && onStageOk && offStageNo && quietNo && quietOwnerOk && boothInsideNo && boothOwnerOk
+        && casNearOk && casFarNo && legacyFarOk && legacyWorldOk && narrowNearOk && narrowFarNo && narrowWorldNo,
+      JSON.stringify({ nearOk, farNo, parentedFarNo, ownerFarOk, worldNo, worldOwnerOk,
+        onStageOk, offStageNo, quietNo, quietOwnerOk, boothInsideNo, boothOwnerOk,
+        casNearOk, casFarNo, legacyFarOk, legacyWorldOk, narrowNearOk, narrowFarNo, narrowWorldNo }));
+  }
+
+  // PS11b (#505 isolated narrow-hold & flood guards on scriptHearsSay — each guard tested alone)
+  {
+    // (1) prevGeos narrow hold ALONE: widening @world.speech radius 20 -> 100 holds far script (40 m) silent until grace expires
+    const spk = mkCli('Spk', 'u-spk', [0, 0, 0]);
+    let seq1 = 1, rad1 = 20;
+    const st1 = () => ({
+      entities: {
+        '@world': { c: { speech: { proximity: true, near: 3, radius: rad1 } } },
+        farScr: { c: { transform: tf([40, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+      },
+    });
+    const w1 = { name: 'ps11b1', clients: new Set([spk]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq1; }, may: () => false, live: { state: st1 } } };
+    const sg1 = new SpeechGate(w1);
+    sg1.isActive();
+    rad1 = 100; seq1++;
+    const heldByPrevGeo = !sg1.scriptHearsSay(st1(), 'farScr', 'u-builder', 'u-spk');
+    sg1.prevGeos.length = 0;
+    const openAfterPrevGeo = sg1.scriptHearsSay(st1(), 'farScr', 'u-builder', 'u-spk');
+    sg1.dispose();
+
+    // (2) Isolated clientFloodUntil on speaker, scriptFloodUntil on listener script, scriptFloodUntil on speaker script
+    const spkF = mkCli('SpkF', 'u-spkf', [10, 0, 0]);
+    let seq2 = 1;
+    const ents2 = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+      farV: volEnt([900, 0, 0], [2, 2, 2], { label: 'Far', inOut: 1, outIn: 1, radius: 10 }),
+      spkRm: volEnt([10, 0, 0], [4, 4, 4], { label: 'SpkRm', inOut: 1, outIn: 1, radius: 20 }),
+      lisRm: volEnt([200, 0, 0], [4, 4, 4], { label: 'LisRm', inOut: 1, outIn: 1, radius: 20 }),
+      lisScr: { c: { transform: tf([15, 0, 0]), 'script:l': { src: 'sha256:0' } } },
+      rmLisScr: { c: { transform: tf([200, 0, 0]), 'script:rl': { src: 'sha256:0' } } },
+      rmSpkScr: { c: { transform: tf([205, 0, 0]), 'script:rs': { src: 'sha256:0' } } },
+    };
+    const w2 = { name: 'ps11b2', clients: new Set([spkF]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq2; }, may: () => false, live: { state: () => ({ entities: ents2 }) } } };
+    const sg2 = new SpeechGate(w2);
+    sg2.isActive();
+    for (let i = 0; i < 16; i++) {
+      ents2.farV = volEnt([900, 0, 0], [2, 2, 2], { label: `F${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq2++; sg2.isActive();
+    }
+    // 17th edit widens spkRm -> floods spkF ONLY (lisScr at 15 m outside spkRm, all prevGeos audible at 5 m)
+    ents2.spkRm = volEnt([10, 0, 0], [4, 4, 4], { label: 'SpkRm', inOut: 1, outIn: 1, radius: 30 });
+    seq2++; sg2.isActive();
+    const spkClientFlooded = !sg2.scriptHearsSay({ entities: ents2 }, 'lisScr', 'u-builder', 'u-spkf');
+    // 18th edit widens lisRm -> floods script:rmLisScr ONLY (rmSpkScr at 205 m outside lisRm, all prevGeos audible at 5 m)
+    ents2.lisRm = volEnt([200, 0, 0], [4, 4, 4], { label: 'LisRm', inOut: 1, outIn: 1, radius: 30 });
+    seq2++; sg2.isActive();
+    const lisScriptFlooded = !sg2.scriptHearsSay({ entities: ents2 }, 'rmLisScr', 'u-builder', 'script:rmSpkScr');
+    const spkScriptFlooded = !sg2.scriptHearsSay({ entities: ents2 }, 'rmSpkScr', 'u-builder', 'script:rmLisScr');
+    sg2.dispose();
+
+    // (3) Isolated worldFloodUntil on scriptHearsSay (prevGeos cleared, proximity=true, distance=5 m < 20 m)
+    const spkW = mkCli('SpkW', 'u-spkw', [0, 0, 0]);
+    let seq3 = 1, rad3 = 20;
+    let far3 = volEnt([900, 0, 0], [2, 2, 2], { label: 'FW', inOut: 1, outIn: 1, radius: 10 });
+    const st3 = () => ({
+      entities: {
+        '@world': { c: { speech: { proximity: true, near: 3, radius: rad3 } } },
+        farV: far3,
+        nearScr: { c: { transform: tf([5, 0, 0]), 'script:s': { src: 'sha256:0' } } },
+      },
+    });
+    const w3 = { name: 'ps11b3', clients: new Set([spkW]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq3; }, may: () => false, live: { state: st3 } } };
+    const sg3 = new SpeechGate(w3);
+    sg3.isActive();
+    for (let i = 0; i < 16; i++) { far3 = volEnt([900, 0, 0], [2, 2, 2], { label: `W${i}`, inOut: 1, outIn: 1, radius: 10 + i }); seq3++; sg3.isActive(); }
+    rad3 = 30; seq3++; sg3.isActive(); // 17th edit cfgChanged -> sets worldFloodUntil
+    sg3.prevGeos.length = 0;
+    const worldFlooded = !sg3.scriptHearsSay(st3(), 'nearScr', 'u-builder', 'u-spkw');
+    sg3.dispose();
+
+    check('PS11b #505 isolated prevGeos narrow hold, speaker clientFlood, listener/speaker scriptFlood, and worldFlood on scriptHearsSay',
+      heldByPrevGeo && openAfterPrevGeo && spkClientFlooded && lisScriptFlooded && spkScriptFlooded && worldFlooded,
+      JSON.stringify({ heldByPrevGeo, openAfterPrevGeo, spkClientFlooded, lisScriptFlooded, spkScriptFlooded, worldFlooded }));
+  }
 }
 
 S.done();
