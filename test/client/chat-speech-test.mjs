@@ -230,9 +230,10 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
 
   const cSpkV = { id: 'Spk', actorId: 'u-spk', spectator: false, surface: 'world', lastPose: { p: [0, 0, 0] } };
   const cLisV = { id: 'Lis', actorId: 'u-lis', spectator: false, surface: 'world', lastPose: { p: [10, 0, 0] }, earmuffsRadius: null };
+  let proxSeq = 1, proxRad = 20;
   const proxWorld = {
     name: 'p', clients: new Set([cSpkV, cLisV]), isAdmin: () => false,
-    log: { seq: 1, live: { state: () => ({ entities: { '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } } } }) } },
+    log: { get seq() { return proxSeq; }, live: { state: () => ({ entities: { '@world': { c: { speech: { proximity: true, near: 3, radius: proxRad } } } } }) } },
   };
   const sgProx = new SpeechGate(proxWorld);
   const voiceIn = sgProx.canHearVoice('Lis', 'Spk');
@@ -240,11 +241,23 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   const voiceEar = sgProx.canHearVoice('Lis', 'Spk');
   cLisV.earmuffsRadius = null; cLisV.lastPose = { p: [30, 0, 0] };
   const voiceFar = sgProx.canHearVoice('Lis', 'Spk');
-  check('PS8 legacy world skips sayAudible (main parity), prox fails closed, text/voice hysteresis stay separate, real canHearVoice enforces range + earmuffs',
+  // Direct SpeechGate voice prevGeos + floodUntil check (R6 SHOULD): widening 5->20 m keeps voice held at 10 m,
+  // and 17 rapid edits trigger floodUntil so voice fails closed even at 2 m.
+  cLisV.lastPose = { p: [10, 0, 0] };
+  proxRad = 5; proxSeq++;
+  const voiceNarrow = sgProx.canHearVoice('Lis', 'Spk');
+  proxRad = 20; proxSeq++;
+  const voiceWidenedHeld = sgProx.canHearVoice('Lis', 'Spk');
+  cLisV.lastPose = { p: [2, 0, 0] };
+  for (let fi = 0; fi < 17; fi++) { proxRad = 15 + (fi % 5); proxSeq++; sgProx.canHearVoice('Lis', 'Spk'); }
+  const voiceFloodClosed = sgProx.canHearVoice('Lis', 'Spk');
+  sgProx.dispose(); sgLegacy.dispose();
+  check('PS8 legacy world skips sayAudible (main parity), prox fails closed, text/voice hysteresis stay separate, real canHearVoice enforces range, earmuffs, prevGeos, and floodUntil',
     sgLegacy.sayAudible(null, 99999) === true && sgProx.sayAudible('u-lis', 99999) === false
     && textAt21.audible === true && voiceAt21.audible === false
-    && voiceIn === true && voiceEar === false && voiceFar === false,
-    JSON.stringify({ leg: sgLegacy.sayAudible(null, 99999), prox: sgProx.sayAudible('u-lis', 99999), textAt21: textAt21.audible, voiceAt21: voiceAt21.audible, voiceIn, voiceEar, voiceFar }));
+    && voiceIn === true && voiceEar === false && voiceFar === false
+    && voiceNarrow === false && voiceWidenedHeld === false && voiceFloodClosed === false,
+    JSON.stringify({ leg: sgLegacy.sayAudible(null, 99999), prox: sgProx.sayAudible('u-lis', 99999), textAt21: textAt21.audible, voiceAt21: voiceAt21.audible, voiceIn, voiceEar, voiceFar, voiceNarrow, voiceWidenedHeld, voiceFloodClosed }));
 }
 
 S.done();
