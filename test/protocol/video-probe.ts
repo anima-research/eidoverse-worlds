@@ -34,6 +34,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
+import { killSuite, suiteMembers } from '../gate/procgroup.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 
 // no tool, no run: a named SKIP and exit 77, which the gate counts as a failure (#367)
 const missing = ['mediamtx', 'ffmpeg'].filter((t) => !Bun.which(t));
@@ -56,11 +58,17 @@ await Promise.all(held.map((s) => new Promise((r) => s.close(r))));
 const procs: any[] = [];
 // whatever ends this probe (a check that throws, an unhandled rejection, ^C), what it started goes with it: a crashed run
 // once left a mediamtx bound to :8892, and every later appliance on this machine failed to start
-const reap = () => { for (const p of procs) { try { p.kill('SIGKILL'); } catch { /* gone */ } } };
+// a process with everything it started: on Windows `ffmpeg` on PATH is Chocolatey's shim (the CI install log: "ShimGen has
+// successfully created a shim for ffmpeg.exe"), which runs the real ffmpeg.exe as its child and leaves it running when the
+// shim alone is killed. Run 49458617703: F killed the shim, the publisher went on publishing, and the appliance still said
+// live 30 s on. killSuite takes the tree on Windows (taskkill /T, and orphans by parent id); elsewhere the pid is the tool
+const stop = (p: any) => { if (process.platform === 'win32') killSuite(p.pid, 'SIGKILL'); else { try { p.kill('SIGKILL'); } catch { /* gone */ } } };
+const reap = () => { for (const p of procs) stop(p); };
 process.on('exit', reap);
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { reap(); process.exit(130); });
 process.on('unhandledRejection', (e) => { console.log(`unhandled: ${String((e as any)?.message ?? e).slice(0, 200)}`); reap(); process.exit(1); });
-const errs: string[] = [];
+// each page's own errors, so the GPU-noise rule (gpu-noise.ts) can ask that page whether its GPU is gone
+const pageErrs = new Map<string, string[]>();
 
 // ---- the appliance ----
 const env = { ...process.env, PROJECTOR_PATH: PATH_, PROJECTOR_SOURCE_ID: 'solstice', PROJECTOR_RTSP_PORT: String(ports.RTSP), PROJECTOR_RTMP_PORT: String(ports.RTMP), PROJECTOR_HLS_PORT: String(ports.HLS),
@@ -83,8 +91,8 @@ check('the appliance\'s API answers on loopback', apiUp, apiUp ? '' : readFileSy
 let ff: any = null;
 const publish = () => { ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-re', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
   '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-g', '30', '-bf', '0', '-profile:v', 'baseline', '-c:a', 'libopus', '-ar', '48000', '-ac', '2',
-  '-f', 'rtsp', '-rtsp_transport', 'tcp', `rtsp://publisher:${PUBKEY}@127.0.0.1:${ports.RTSP}/${PATH_}`], { stdio: ['ignore', 'ignore', 'pipe'] });
-  ff.stderr.on('data', (d: Buffer) => errs.push(`ffmpeg: ${d.toString().slice(0, 200)}`)); procs.push(ff); };
+  '-f', 'rtsp', '-rtsp_transport', 'tcp', `rtsp://publisher:${PUBKEY}@127.0.0.1:${ports.RTSP}/${PATH_}`], { stdio: 'ignore' });
+  procs.push(ff); };
 const ready = async () => (await api(`/v3/paths/get/${PATH_}`))?.ready === true;
 publish();
 await tryUntil('the appliance says the feed is ready', ready, { ms: 15000, step: 250 });
@@ -115,7 +123,7 @@ const gpuState = (pg: any) => pg.evaluate(() => { const r: any = (globalThis as 
 const offersSent = new Map<string, number>();
 async function join_(br: any, name: string) {
   const pg = await br.page();
-  pg.on('pageerror', (e: any) => errs.push(`${name}: ${e.message}`));
+  pg.on('pageerror', (e: any) => pageErrs.set(name, [...(pageErrs.get(name) ?? []), String(e.message)]));
   pg.on('console', (m: any) => { const x = m.text(); if (/\[gpu\]|\[renderer\]|context lost|reloading/i.test(x)) { console.log(`   ${name} console: ${x.slice(0, 200)}`); gpuLines.set(name, [...(gpuLines.get(name) ?? []), x.slice(0, 120)].slice(-4)); } });
   pg.on('framenavigated', (f: any) => console.log(`   ${name} navigated: ${f.url().slice(0, 120)}`));   // the harness fires it for the main frame only
   // the page's websocket frames, from its own CDP session (the harness's page has no 'websocket' event, and its on()
@@ -135,7 +143,12 @@ async function join_(br: any, name: string) {
 }
 const pa = await join_(A, 'owner');
 const req = (pg: any, verb: string, args: any) => pg.evaluate(({ verb, args }) => import('/lib/net.js').then((n: any) => n.sendRequest(verb, args)), { verb, args });
-const st = (pg: any, id: string) => pg.evaluate((id) => import('/lib/realize/videos.js').then((v: any) => { const s = v._screens.get(id); return s ? { state: s.state, why: s.why ?? null, w: s.el?.videoWidth ?? 0, t: s.el?.currentTime ?? 0, frames: s.frames ?? 0, retries: (s.retries ?? []).map((r: any) => r.why), gain: s.audio?.gain?.gain?.value ?? null, quad: !!s.quad } : null; }), id);
+const st = (pg: any, id: string) => pg.evaluate((id) => import('/lib/realize/videos.js').then((v: any) => { const s = v._screens.get(id); return s ? { state: s.state, why: s.why ?? null, w: s.el?.videoWidth ?? 0, t: s.el?.currentTime ?? 0, frames: s.frames ?? 0, retries: (s.retries ?? []).map((r: any) => r.why), gain: s.audio?.gain?.gain?.value ?? null, quad: !!s.quad,
+  // diagnostic only, never a bar: the page's frame-loop count and visibility. tickVideos (the stall check, the gain) runs on
+  // that loop, and presented frames need the page to draw: a row whose fn doesn't move was read off a page that didn't draw
+  fn: (globalThis as any).__perf?.frameNo ?? null, vis: document.visibilityState } : null; }), id);
+// a state as a row's detail, short enough that two fit suite.ts's 400 characters (G's two whole states were cut, run 49458617703)
+const brief = (x: any) => x && { st: x.why ? `${x.state}: ${x.why}` : x.state, frames: x.frames, t: +Number(x.t).toFixed(1), gain: x.gain === null ? null : +Number(x.gain).toFixed(4), r: x.retries?.length ?? 0, fn: x.fn, vis: x.vis };
 // the screen's last state: the one that held, or at the deadline the last one read (the row reports it)
 const screenUntil = async (pg: any, id: string, pred: (s: any) => boolean, ms = 30000) => { let s; return (await tryUntil(`screen ${id}`, async () => { s = await st(pg, id); return s && pred(s) ? s : null; }, { ms, step: 250 })) ?? s; };
 // null when the API can't be read: an unreadable count is never zero sessions
@@ -191,33 +204,33 @@ try {
   // E. sound
   for (const pg of [pa, pb]) { await pg.mouse.click(240, 135); await pg.keyboard.press('Shift'); }
   const near = await screenUntil(pa, SCREEN, (s) => (s.gain ?? 0) > 0, 10000);
-  check('E. after a gesture the screen is heard near it', (near?.gain ?? 0) > 0, JSON.stringify(near));
+  check('E. after a gesture the screen is heard near it', (near?.gain ?? 0) > 0, JSON.stringify(brief(near)));
   await pa.evaluate((id) => import('/lib/mediaprefs.js').then((m: any) => m.toggleMineMuted(id)), SCREEN);
   const muted = await screenUntil(pa, SCREEN, (s) => s.gain === 0, 5000); const other = await st(pb, SCREEN);
-  check('E. mute-for-me silences it for this viewer only', muted?.gain === 0 && (other?.gain ?? 0) > 0, JSON.stringify({ muted, other }));
+  check('E. mute-for-me silences it for this viewer only', muted?.gain === 0 && (other?.gain ?? 0) > 0, JSON.stringify({ muted: brief(muted), other: brief(other) }));
   await pa.evaluate((id) => import('/lib/mediaprefs.js').then((m: any) => m.toggleMineMuted(id)), SCREEN);
   // the law beyond near and mute: the authored volume scales it, and past the radius it is silent
   const base_ = (await screenUntil(pa, SCREEN, (x) => (x.gain ?? 0) > 0, 5000))?.gain ?? 0;
   await req(pa, 'set', { id: SCREEN, component: 'video', value: { source: 'solstice', description: 'the probe stage', width: 3, radius: 15, volume: 0.4 } });
   const half = await screenUntil(pa, SCREEN, (x) => (x.gain ?? 0) > 0 && Math.abs(x.gain / base_ - 0.5) < 0.05, 5000);
-  check('E. the authored volume scales the gain (0.8 to 0.4 halves it)', base_ > 0 && Math.abs((half?.gain ?? 0) / base_ - 0.5) < 0.05, JSON.stringify({ base: base_, half: half?.gain }));
+  check('E. the authored volume scales the gain (0.8 to 0.4 halves it)', base_ > 0 && Math.abs((half?.gain ?? 0) / base_ - 0.5) < 0.05, JSON.stringify({ base: base_, half: brief(half) }));
   await req(pa, 'set', { id: SCREEN, component: 'transform', value: { pos: [0, 1, -60], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
   const far = await screenUntil(pa, SCREEN, (x) => x.gain === 0, 5000);
-  check('E. past its radius (15 m) the screen is silent', far?.gain === 0, JSON.stringify(far));
+  check('E. past its radius (15 m) the screen is silent', far?.gain === 0, JSON.stringify(brief(far)));
   await req(pa, 'set', { id: SCREEN, component: 'transform', value: { pos: [0, 1, -4], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
   await req(pa, 'set', { id: SCREEN, component: 'video', value: { source: 'solstice', description: 'the probe stage', width: 3, radius: 15 } });
 
   // F. the publisher stops
-  ff.kill('SIGKILL');
+  stop(ff);
   const fa = await screenUntil(pa, SCREEN, (s) => s.state !== 'playing', 15000), fb = await screenUntil(pb, SCREEN, (s) => s.state !== 'playing', 15000);
-  check('F. both screens stop saying playing when frames stop (stalled, or reconnecting)', ['stalled', 'error', 'connecting', 'buffering'].includes(fa?.state) && ['stalled', 'error', 'connecting', 'buffering'].includes(fb?.state), JSON.stringify({ fa, fb }));
+  check('F. both screens stop saying playing when frames stop (stalled, or reconnecting)', ['stalled', 'error', 'connecting', 'buffering'].includes(fa?.state) && ['stalled', 'error', 'connecting', 'buffering'].includes(fb?.state), JSON.stringify({ fa: brief(fa), fb: brief(fb) }));
   const off = await lineUntil(/its source is offline/, 30000);
   check('F. look says the source is offline', /its source is offline \(as of \d+ s ago\)/.test(off), off);
 
   // G. the publisher restarts
   publish();
   const ga = await screenUntil(pa, SCREEN, (s) => s.state === 'playing', 90000), gb = await screenUntil(pb, SCREEN, (s) => s.state === 'playing', 90000);
-  check('G. both screens come back to playing on their own', ga?.state === 'playing' && gb?.state === 'playing', JSON.stringify({ ga, gb }));
+  check('G. both screens come back to playing on their own', ga?.state === 'playing' && gb?.state === 'playing', JSON.stringify({ ga: brief(ga), gb: brief(gb) }));
 
   // J. five screens at once: paced, capped, and a freed slot taken
   const extra: string[] = [];
@@ -279,12 +292,17 @@ try {
   const ha = await st(pa, SCREEN), hb = await st(pb, SCREEN);
   check('H. taking the video down closes every appliance session this probe opened', down?.ok && left === 0, `${JSON.stringify(down?.refused ?? 'ok')} sessions=${left}`);
   check('H. …and both browsers dropped the screen', ha === null && hb === null, JSON.stringify({ ha, hb }));
-  check('no page errors', !errs.some((e) => !e.startsWith('ffmpeg')), errs.join(' | ').slice(0, 400));
+  // windows-latest's headless WebGPU loses the device, and three's error scopes then reject "Instance dropped in
+  // popErrorScope" (run 49458617703). That text is dropped only from a page that says its GPU is gone; every other error counts
+  const pages = [['owner', pa], ['viewer', pb]] as const; const real: string[] = []; const notes: string[] = [];
+  for (const [n, pg] of pages) { const r = await beyondGpuNoise(pageErrs.get(n) ?? [], (x) => pg.evaluate(x)); real.push(...r.real.map((e) => `${n}: ${e}`)); if (r.dropped) notes.push(`${n}${r.note}`); }
+  check('no page errors', real.length === 0, `${real.join(' | ')}${notes.length ? ` (${notes.join('; ')})` : ''}`.slice(0, 400));
 } finally {
   await A.close().catch(() => {}); await B.close().catch(() => {});
   await world.close().catch(() => {});
-  for (const p of procs) { try { p.kill('SIGKILL'); } catch { /* gone */ } }
-  const isAlive = (p: any) => { try { process.kill(p.pid, 0); return true; } catch { return false; } };
+  for (const p of procs) stop(p);
+  // on Windows a process counts with its tree: the shim gone and its ffmpeg.exe left running is a process still alive
+  const isAlive = (p: any) => { if (process.platform === 'win32') return suiteMembers(p.pid).length > 0; try { process.kill(p.pid, 0); return true; } catch { return false; } };
   await tryUntil('every spawned process is gone', () => !procs.some(isAlive), { ms: 5000, step: 100 });
   const alive = procs.filter(isAlive);
   check('I. every process this probe started is gone', alive.length === 0, alive.map((p) => p.pid).join(','));
