@@ -396,7 +396,7 @@ export class WorldAgent {
   private spelling: Promise<unknown> = Promise.resolve();
   private joinMsg() {
     return { type: "join", world: this.world, id: this.name, avatar: this.avatar, ...(this.declares ? { declares: this.declares } : {}), replica: true,
-      token: process.env.WORLD_TOKEN ?? "", agentToken: this.agentToken, clock: true, hello: helloOf() };
+      token: process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "", agentToken: this.agentToken, clock: true, hello: helloOf() };
   }
   private pendingRequests = new Map<string, (m: any) => void>();
   private pendingDebug = new Map<string, (m: any) => void>();
@@ -420,7 +420,7 @@ export class WorldAgent {
     { const d = opts.declares !== undefined ? opts.declares : process.env.AGENT_DECLARES ?? "agent"; this.declares = d || null; }
   }
 
-  get readHeaders(): Record<string, string> { const k = this.agentToken || process.env.WORLD_TOKEN || ""; return k ? { authorization: `Bearer ${k}` } : {}; }
+  get readHeaders(): Record<string, string> { const k = this.agentToken || (process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? ""); return k ? { authorization: `Bearer ${k}` } : {}; }
   get httpBase(): string {
     const u = new URL(this.url);
     u.protocol = u.protocol === "wss:" ? "https:" : "http:";
