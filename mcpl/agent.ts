@@ -2253,14 +2253,18 @@ export class WorldAgent {
    *  fix}}. */
   request(verb: string, args: Record<string, unknown> = {}): Promise<any> {
     if (!this.joined || this.ws?.readyState !== 1) return Promise.resolve({ ok: false, refused: { code: "not-joined", reason: "not in a world" } });
-    if (verb === "say") { this._typingUntil = 0; this.onSaid?.(typeof args.text === "string" ? args.text : undefined); }
+    const saidUtt = verb === "say"
+      ? (this._typingUntil = 0, this.onSaid?.(typeof args.text === "string" ? args.text : undefined) ?? null)
+      : null;
     if (verb === "move" && this.water && args.height === undefined) args = { ...args, height: this.stature() };
     const id = `v${++this.histId}`;
     return new Promise((resolve) => {
       const t = setTimeout(() => { this.pendingRequests.delete(id); resolve({ ok: false, refused: { code: "timeout", reason: "the authority did not answer within 8 s", fix: "it may still land: look before trying again", mayHaveLanded: true } }); }, this.requestTimeoutMs);
       this.pendingRequests.set(id, (m) => { clearTimeout(t);
-        if (verb === "consent" && m.reply?.ok) this.noteConsent(args);
-        resolve(m.reply ?? { ok: false, refused: { code: "no-reply", reason: "the authority's answer had no reply" } }); });
+        const reply = m.reply ?? { ok: false, refused: { code: "no-reply", reason: "the authority's answer had no reply" } };
+        if (verb === "consent" && reply.ok) this.noteConsent(args);
+        if (verb === "say") this.onSayResult?.(reply.ok !== false, saidUtt);
+        resolve(reply); });
       this.ws!.send(JSON.stringify({ type: "request", id, verb, args }));
     });
   }
@@ -2351,19 +2355,14 @@ export class WorldAgent {
       args.utt = extra.utt;
       if (Number.isFinite(extra.t0)) args.t0 = extra.t0;
     }
-    return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => {
-      const ok = !(r && r.ok === false);
-      if (!ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`);
-      this.onSayResult?.(ok);
-      return r;
-    });
+    return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
   }
 
   /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots
    *  or streaming speech bubble up (TypingRelay / StreamRelay) can end cleanly with the durable say. */
-  onSaid: ((text?: string) => void) | null = null;
+  onSaid: ((text?: string) => number | null | void) | null = null;
   /** Called when a `say` request settles so StreamRelay can surface a cancel seam if the authority refused it. */
-  onSayResult: ((ok: boolean) => void) | null = null;
+  onSayResult: ((ok: boolean, utt?: number | null) => void) | null = null;
 
   private _typingUntil = 0;
   typing() {

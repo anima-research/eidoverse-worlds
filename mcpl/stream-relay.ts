@@ -248,10 +248,10 @@ export class StreamRelay {
     }
   }
 
-  /** Record a canonical durable `say` (`channels/publish` or `say` tool) so the active stream hands off cleanly. */
-  notePublished(text: string): void {
+  /** Record a canonical durable `say` (`channels/publish`, `say`, or `act {verb:"say"}`); returns the paired `utt` if a shown stream handed off. */
+  notePublished(text: string): number | null {
     const norm = normBubble(text, this.maxChars);
-    if (!norm) return;
+    if (!norm) return null;
     const now = this.now();
     this.pruneRecent(now);
     this.recentPublished.push({ norm, at: now });
@@ -261,17 +261,21 @@ export class StreamRelay {
     if (s && !s.published && (s.shown || s.text || s.completed)) {
       s.published = true;
       this.clearTimers(s);
+      const utt = s.shown ? s.utt : null;
       if (s.shown) this.unconfirmed = { utt: s.utt, body: s.body };
       if (s.completed) this.current = null;
       else this.armOverdue(s); // reap if complete() never arrives (won't cancel because s.published is true)
+      return utt;
     }
+    return null;
   }
 
-  /** Outcome of the durable `say` request: if refused by the authority, end the live streaming bubble with a seam. */
-  noteSayResult(ok: boolean): void {
+  /** Outcome of a durable `say` request, paired by `utt`: if refused by the authority, end that live bubble with a seam. */
+  noteSayResult(ok: boolean, utt?: number | null): void {
     const u = this.unconfirmed;
+    if (!u || (utt != null && u.utt !== utt)) return;
     this.unconfirmed = null;
-    if (!ok && u) u.body.caption("", u.utt, "cancelled");
+    if (!ok) u.body.caption("", u.utt, "cancelled");
   }
 
   /** Handle `channels/outgoing/complete` (§14.5: advisory lifecycle close ONLY, never writes a durable say). */

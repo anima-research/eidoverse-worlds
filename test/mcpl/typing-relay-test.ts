@@ -190,14 +190,16 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   r.noteSayResult(true);
   r.complete({ inferenceId: "inf-e2", content: [{ type: "text", text: "Long live reply!" }] });
 
-  // 5. Refused durable say surfaces a cancel seam instead of leaving the streaming cursor stuck
+  // 5. Refused durable say surfaces a cancel seam paired by utt (stale utt cannot cancel a newer stream)
   const bRef = mkBody();
   r.chunk({ inferenceId: "inf-ref", index: 0, delta: "Blocked line" }, bRef);
-  r.notePublished("Blocked line");
-  r.noteSayResult(false);
+  const refUtt = r.notePublished("Blocked line");
+  r.noteSayResult(false, (refUtt ?? 0) - 1); // stale utt ignored
+  check("stream: stale utt say refusal does not cancel current stream", bRef.sent.length === 1, JSON.stringify(bRef.sent));
+  r.noteSayResult(false, refUtt);
   r.complete({ inferenceId: "inf-ref", content: [{ type: "text", text: "Blocked line" }] });
-  check("stream: authority-refused durable say emits empty-text cancel seam",
-    bRef.sent.length === 2 && bRef.sent[1]!.state === "cancelled" && bRef.sent[1]!.text === "" && !r.active,
+  check("stream: authority-refused durable say emits empty-text cancel seam for matching utt",
+    bRef.sent.length === 2 && bRef.sent[1]!.state === "cancelled" && bRef.sent[1]!.text === "" && bRef.sent[1]!.utt === refUtt && !r.active,
     JSON.stringify(bRef.sent));
 
   // 6. Single stream per session: a new inferenceId supersedes and cancels the previous un-published stream
