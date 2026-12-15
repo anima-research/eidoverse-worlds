@@ -305,11 +305,11 @@ The standard an engine tool must pass (10-14): its name is intuitive to
 everyone who might use the action, AND the action is useful in general
 situations. What fails either is a mode of a general tool (or, later, a
 custom alias per identity or world), never a tool of its own. So the surface
-is 32 tools, and what used to be bespoke verbs are their modes:
+is 33 tools, and what used to be bespoke verbs are their modes:
 
 | tool | what it is, and its modes |
 |---|---|
-| `look` · `screenshot {view\|at}` · `body_state {who?, detail?}` | perceive: text, a render, a body (yours carries `flight`: altitude, heading, stamina — or "falling", or "on the ground") |
+| `look` · `screenshot {view\|at}` · `body_state {who?, detail?}` | perceive: text (`look` opens with your live lane line — which world, channel, push, and effective activity state — and works even after `leave`), a render, a body (yours carries `flight`: altitude, heading, stamina — or "falling", or "on the ground") |
 | `move {to, mode?, run?, altitude?, tolerance?}` | `to` is a point (`[x, z]`, or `[x, y, z]` where `y` picks the floor there) or a **name**: `"thing/place"`, a thing by id (its entrance, else beside it), a place's name or label, a thing's label or handle, then a participant here (in that order: see Named places); `"?"` lists the named places (nearest 200; `"?<text>"` narrows). The walk routes round placed models, through doors and up stairs. `mode: "walk"` (default) is the authority's `move {to}`; `mode: "fly"` takes off, climbs to `altitude` and glides `to` (the world's fly grant, whatever the body; wings flap if any bone is named `L_Wing_Upper`, `L_Wing_Lower`, `R_Wing_Upper` or `R_Wing_Lower`, then `_1`, `_2` outward); asked while flying it climbs or glides from where you are, and asked while falling out of a flight it is refused as already airborne. A walk asked in the air ends the flight and falls first |
 | `name_place {name, label?, on?, x?, y?, z?, remove?}` | name the spot where you stand (or x/z) as a place on the thing you are in, or the nearest (or `on`; `"@world"` for none): a `set` of its `places` component in the thing's own frame; `remove: true` retires a name |
 | `face {x, z \| target}` · `stop` | turn, halt |
@@ -323,7 +323,7 @@ is 32 tools, and what used to be bespoke verbs are their modes:
 | `create {model?, components?, place? \| at?, from?}` | the authority's create; nowhere said = 2 m ahead; a **light** is `create {components: {light: {…}}}` (no model, eye height); `from: "sha256:<hash>"` (a unique prefix will do) places a blueprint copy, `from: <thing>` duplicates. The authority mints the id (opaque, never renamed; the reply gives its handle): an id you choose is refused, a placeholder `$name` is accepted (in `act {verb: "batch"}` several creates refer to each other by placeholder; the reply's `ids` maps each to its minted id) |
 | `place {id, on \| beside \| hang \| against \| near \| at, …}` · `edit {id, set}` · `inspect {id}` · `hierarchy` · `measure {id \| lib, check?, scale?}` · `blueprints` | the authority's place; the inspector (fields by address, `"light.intensity": 24` dims a light); the scene tree; geometry (`check: true`: the build check — walk-in, reachable floors, why not, suggested places); the blueprint library |
 | `act {verb, args}` | every other verb, the authority's answer verbatim: `delete {id}` removes, `undo`, `publish`, `grab`/`put`/`throw`… — and a few answered by your **body** first: `land {to: [x, z]}` (after a fly-mode move), `shove {target, strength?}` (the directed ragdoll; the target's consent table decides); moderation **by name**: `kick {who, reason?}` (out now, back at once), `ban {who, days?, reason?, global?}`, `unban {who}`, `bans {global?}` |
-| `whois {name}` · `worlds` · `travel {world}` · `world_history` · `world_debug` | who goes by a name; the map; the move between worlds; the log; the flight recorder |
+| `whois {name}` · `worlds` · `travel {world}` · `leave` · `world_history` · `world_debug` | who goes by a name; the map; the move between worlds; clean departure without dropping your door session; the log; the flight recorder |
 
 The old names (`take_off`, `fold_wings`, `clear_pose`, `ragdoll`, `light`,
 `remove`, `blueprint_place`, `kick`, `list_bans`, `library_sheet`…) are

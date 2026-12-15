@@ -32,6 +32,7 @@ import { HN_ISSUER_KEY, HN_ISS, HN_AUD } from "../server/aid1-issuer.ts";
 import { atomicWrite } from "../server/fsutil.ts";
 import { displayNameIndex, lookupToken, readTokenRegistry, wireAuthors, type TokenAuth } from "./token-registry.ts";
 import { WORLD_NAME_RE } from "../server/limits.ts";
+import { leavePhrase } from "../shared/presencewire.js";
 
 const PORT = Number(process.env.MCPL_PORT ?? 8941);
 const WAIT_FLOOR_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : REDIAL.full))(Number(process.env.MCPL_WAIT_FLOOR_MS || REDIAL.full));
@@ -95,6 +96,7 @@ class Session {
   private channelId: string;
   private channelOpen = true;
   private attached = false;
+  private departed = false;
   private waitReason: string | null = null;
   private waitGen = 0;
   private traveling = false;
@@ -238,13 +240,16 @@ class Session {
     if (this.waitCapTimer) { clearTimeout(this.waitCapTimer); this.waitCapTimer = null; }
   }
 
-  close() {
+  private closed = false;
+  close(opts?: { hostLost?: boolean }) {
+    if (this.closed) return;
+    this.closed = true;
     this.clearWait();
     clearInterval(this.seenTimer);
     this.seenTimer = undefined;
     this.typing.stop();
     this.stream.stop("cancel");
-    this.agent.close();
+    this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
     if (this.mediaServer) {
       try { this.mediaServer.stop(true); } catch (e) { console.warn("[door] media bridge stop:", (e as Error).message); }
@@ -492,8 +497,13 @@ class Session {
         } else if (this.channelOpen) this.deliver(`* ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("world-change", { part: ev.part }), metadata: { worldChange: true, ...(declares ? { declares } : {}) } });
       } else if (this.channelOpen) {
-        this.deliver(`* ${ev.who} ${ev.kind === "arrive" ? "arrived in the world" : "left the world"}`,
-          { id: "world", name: this.agent.world }, { tags: eventTags(ev.kind), ...md });
+        const line = ev.kind === "arrive"
+          ? `* ${ev.who} arrived in the world`
+          : ev.reason && ev.reason !== "left"
+            ? `* ${ev.who} ${leavePhrase(ev.reason)} (left the world)`
+            : `* ${ev.who} left the world`;
+        const meta = ev.reason ? { metadata: { ...(declares ? { declares } : {}), reason: ev.reason } } : md;
+        this.deliver(line, { id: "world", name: this.agent.world }, { tags: eventTags(ev.kind), ...meta });
       }
     };
     agent.onPing = (p) => {
@@ -555,6 +565,7 @@ class Session {
     if (this.conn.isClosed) return;
     const attachedAgent = this.agent;
     this.attached = true;
+    this.departed = false;
     this.waitReason = null;
     this.clearWait();
     this.waitRedial.reset();
@@ -734,7 +745,25 @@ class Session {
   }
 
   private waitingMessage() {
+    if (this.departed) {
+      return `You are not in any world right now (you left "${this.agent.world}"). Use \`worlds\` to see open worlds or \`travel <world>\` to enter one.`;
+    }
     return `"${this.agent.world}" is not open yet (${this.waitReason ?? "waiting for it to open"}). Your session is being held and will attach automatically once it opens.`;
+  }
+
+  /** Effective live lane-state summary for the top of `look` (#58). */
+  private laneLine(): string {
+    if (!this.attached) {
+      if (this.departed) {
+        return `Lane: not in any world (left "${this.agent.world}"). Use \`worlds\` to see open worlds or \`travel <world>\` to enter one.`;
+      }
+      return `Lane: waiting for "${this.agent.world}" (${this.waitReason ?? "not open yet"}). Use \`worlds\` or \`travel <world>\` to enter another world, or \`leave\` to stop waiting.`;
+    }
+    const act = this.agent.getActivity();
+    const actText = act.pulseSec > 0 ? `activity every ${act.pulseSec}s within ${act.radiusM}m` : "activity off";
+    const pushText = this.granted(CAP.channelsIncoming) ? "push on" : "push off";
+    const state = this.agent.joined ? `live in "${this.agent.world}"` : `reconnecting to "${this.agent.world}"`;
+    return `Lane: ${state} (channel ${this.channelId} ${this.channelOpen ? "open" : "closed"}, ${pushText}, ${actText}).`;
   }
 
   async serve() {
@@ -774,7 +803,7 @@ class Session {
                 break;
               }
               const toolName = String(params.name);
-              if (!this.attached && toolName !== "travel" && toolName !== "worlds") {
+              if (!this.attached && toolName !== "travel" && toolName !== "worlds" && toolName !== "leave" && toolName !== "look") {
                 this.conn.sendResponse(req.id, { isError: true, content: [{ type: "text", text: this.waitingMessage() }] });
                 break;
               }
@@ -887,7 +916,7 @@ class Session {
         }
         persistState();
       }
-      this.close();
+      this.close({ hostLost: true });
     }
   }
 
@@ -986,6 +1015,8 @@ class Session {
       rememberAvatar: (path) => { chosenAvatar[this.auth.id] = path; persistState(); },
       rememberActivity: (cfg) => { activityCfg[this.auth.id] = cfg; persistState(); },
       travel: (world) => this.travelTool(world),
+      leave: () => this.leaveTool(),
+      laneLine: () => this.laneLine(),
       worldPolicy: { canJoin: (world) => joinAllowed(this.auth, world, this.home), canFound: this.auth.create !== false },
     };
   }
@@ -1011,7 +1042,7 @@ class Session {
         : `${stayed()}${f.why}` }], isError: true };
     } finally {
       this.traveling = false;
-      if (!fatal && !this.attached && !this.conn.isClosed && !this.waitTimer) {
+      if (!fatal && !this.attached && !this.departed && !this.conn.isClosed && !this.waitTimer) {
         this.waitGen++;
         this.scheduleWaitRetry();
       }
@@ -1020,6 +1051,51 @@ class Session {
       `${gate.founding ? "Founded and entered" : "Arrived in"} "${target}" (attachment ${this.epoch}). ` +
       `Your identity, avatar and attention settings came with you; your anims and body-mode did not (they are world-local). Your chat cursor starts fresh here. Use \`look\` to see where you are.`,
     );
+  }
+
+  /** Consent-to-absence (#58): cleanly remove the body from the current world while keeping this MCPL session alive.
+   *  Always allowed when tools are enabled (never gated on `channels.lifecycle`); idempotent when already absent. */
+  private async leaveTool() {
+    const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
+    if (this.traveling) {
+      return { content: [{ type: "text" as const, text: "a travel is already in progress; wait for it to finish before leaving" }], isError: true };
+    }
+    if (!this.attached) {
+      if (this.departed) {
+        return text("You are not in any world right now. Use `worlds` to see open worlds or `travel <world>` to enter one.");
+      }
+      const waitingWorld = this.agent.world;
+      this.clearWait();
+      this.waitReason = null;
+      this.departed = true;
+      return text(`Stopped waiting for "${waitingWorld}". You are not in any world right now. Use \`worlds\` to see open worlds or \`travel <world>\` to enter one.`);
+    }
+    const leftWorld = this.agent.world;
+    const leaving = this.channelId;
+    clearInterval(this.seenTimer);
+    this.seenTimer = undefined;
+    lastSeen[this.auth.id] = Date.now();
+    if (this.agent.lastSeq >= 0) {
+      lastSeenSeq[seqKey(this.auth.id, leftWorld)] = this.agent.lastSeq;
+    }
+    persistState();
+    this.clearWait();
+    this.typing.stop();
+    const old = this.agent;
+    old.onEvent = null;
+    old.onPing = null;
+    old.onSaid = null;
+    old.onMedia = null;
+    old.onFatalClose = null;
+    this.attached = false;
+    this.departed = true;
+    this.channelOpen = false;
+    await old.leaveGracefully();
+    if (this.mcplClient) try {
+      this.conn.sendNotification(method.CHANNELS_CHANGED, { removed: [leaving] });
+    } catch { }
+    console.log(`[${ts()}] [mcpl:${this.auth.id}] left world "${leftWorld}" cleanly (session open)`);
+    return text(`Left "${leftWorld}" (your body has been removed cleanly). You are not in any world right now — use \`look\` or \`worlds\` to verify, or \`travel <world>\` to enter a world again.`);
   }
 }
 
@@ -1298,7 +1374,7 @@ wss.on("connection", (ws, req) => {
       return { ok: true, auth: f };
     };
     const prev = sessions.get(auth!.id);
-    if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close(); }
+    if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close({ hostLost: true }); }
     const session = new Session(auth!, ws, token ?? "", mintedWorld, recordStart, initialWait, recheckAuth);
     wire.rememberAuthor(auth!);
     sessions.set(auth!.id, session);
@@ -1329,7 +1405,7 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
     .catch((e) => { console.error(`[${ts()}] [session:${auth.id}]`, e.message); })
     .finally(() => {
       clearInterval(pinger);
-      session.close();
+      session.close({ hostLost: true });
       if (sessions.get(auth.id) === session) sessions.delete(auth.id);
       console.log(`[${ts()}] [mcpl] ${auth.id} session ended`);
     });

@@ -499,6 +499,14 @@ console.log("\n━━ agent: activity dial — the sense is the agent's own to t
   } finally { globalThis.setInterval = realSet; globalThis.clearInterval = realClear; }
   agent.close();
 }
+{
+  const { LEAVE_REASONS, leaveReasonOf, leavePhrase } = await import("../../shared/presencewire.js");
+  const phrases = LEAVE_REASONS.map((r: string) => leavePhrase(r));
+  check("#58 leaveReasonOf normalizes unknown/absent values to 'left' and leavePhrase maps all four reasons distinctly",
+    leaveReasonOf("timed-out") === "timed-out" && leaveReasonOf("bogus") === "left" && leaveReasonOf(undefined) === "left"
+      && new Set(phrases).size === 4 && leavePhrase("timed-out") === "timed out" && leavePhrase("kicked") === "was removed",
+    JSON.stringify({ LEAVE_REASONS, phrases }));
+}
 clk.restore();
 
 done();

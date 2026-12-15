@@ -94,7 +94,8 @@ bus.on('escape-hold', (on) => { escapeTile = !!on; });
 bus.on('cancel-stand', () => { if (avatarMounts.has(CONFIG.name)) dismountMe('menu'); });
 /** Get off my seat, if the socket lets this kind of leaving through ('move' | 'jump' | 'menu' | 'script'). True when
  *  I'm off (or on my way off, with a leave clip). `at`: where the authority let me go ([x, y, z], its `vacated.at`). */
-export function dismountMe(kind = 'menu', at = null) {
+/** end: the posture you're in once off, where getting off puts you ('sit': bare /sit and the sit tile, controller.js sitHere) */
+export function dismountMe(kind = 'menu', at = null, end = 'stand') {
   const m = avatarMounts.get(CONFIG.name);
   if (!m) return false;
   const body = occupiedBody();
@@ -138,13 +139,13 @@ export function dismountMe(kind = 'menu', at = null) {
   releaseOccupied(me);
   if (leaveClip && me) {
     const a = me.ensureClip(leaveClip);
-    leaving = { from, to: new THREE.Vector3(off.x, off.y, off.z), yaw: exitYaw, clip: leaveClip, t0: performance.now(), dur: a ? a.getClip().duration : 1.2 };
+    leaving = { from, to: new THREE.Vector3(off.x, off.y, off.z), yaw: exitYaw, clip: leaveClip, t0: performance.now(), dur: a ? a.getClip().duration : 1.2, end };
     myState.clip = leaveClip;
   } else {
     me?.root.rotation.set(0, exitYaw, 0);
     myState.pos.set(off.x, off.y, off.z); myState.yaw = exitYaw;
     myState.q = undefined;
-    setPosture('stand');
+    setPosture(end);
   }
   return true;
 }
@@ -164,8 +165,7 @@ function stepLeaving(dt) {
   }
   if (u >= 1) {
     me?.setSeatBlend(null); me?.root.rotation.set(0, leaving.yaw, 0);
-    myState.pos.copy(leaving.to); myState.clip = 'idle'; leaving = null;
-    setPosture('stand');
+    myState.pos.copy(leaving.to); myState.clip = 'idle'; setPosture(leaving.end); leaving = null;
   }
 }
 
@@ -454,7 +454,7 @@ export function initLocalBody({ logChat: logChatFn }) {
   onConsentChange(consentSync.sync);
   if (!(CONFIG.renderer || CONFIG.spectate)) { const told = takeNotice(); if (told) toast(told, 'info', 15000); }
 
-  setMountedHook(() => avatarMounts.has(CONFIG.name));
+  setMountedHook(() => avatarMounts.has(CONFIG.name), () => dismountMe('menu', null, 'sit'));
   setRespawnHooks({ limp: standingPlace, rise: getUp });   // /unstuck and /respawn: a limp body gets up only once the world agrees
   bus.on('body-inbox', (msg) => {
     const u = Array.isArray(msg?.messages) ? msg.messages.find((m) => m?.type === 'vacated') : null;

@@ -29,7 +29,7 @@ import { makeReplica } from "../../shared/protocol/replica.js";
 import { readLog } from "../../shared/protocol/fold.js";
 import { auditScripts } from "../../shared/protocol/scriptaudit.js";
 import { runScript } from "../../shared/protocol/sandbox.js";
-import { SpeechGate } from "../../server/speech-gate.ts";
+import { SpeechGate, PRIVACY_LOST_GRACE_MS } from "../../server/speech-gate.ts";
 import { openLive } from "../../server/livehost.ts";
 import { request as authRequest } from "../../shared/protocol/authority.js";
 import { WorldAgent } from "../../mcpl/agent.ts";
@@ -47,7 +47,16 @@ ok(!dead, "(setup) the server is up");
 
 async function sock(name, extra = {}) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = [];
-  ws.onmessage = (ev) => msgs.push(JSON.parse(String(ev.data)));
+  const pending = new Map();
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(String(ev.data));
+    msgs.push(m);
+    if (m.type === "reply" && m.id && pending.has(m.id)) {
+      const resolve = pending.get(m.id);
+      pending.delete(m.id);
+      resolve(m.reply);
+    }
+  };
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "glade", id: name, avatar: "", replica: true, ...extra }));
   await tryUntil(`${name}'s join is answered`, () => msgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 50 });
@@ -56,8 +65,12 @@ async function sock(name, extra = {}) {
   return { ws, msgs, snap, actor: snap?.actor ?? null, send: (m) => ws.send(JSON.stringify(m)), close: () => ws.close(),
     since: (k) => msgs.slice(k),
     at: (x, z) => ws.send(JSON.stringify({ type: "pose", pose: { p: [x, 0, z], yaw: 0, speed: 0, clip: "idle" } })),
-    req: async (verb, args = {}) => { const id = `q${++rn}`; ws.send(JSON.stringify({ type: "request", id, verb, args }));
-      const r = await tryUntil(`the reply to ${verb}`, () => msgs.find((m) => m.type === "reply" && m.id === id), { ms: 4000, step: 50 }); return r ? r.reply : { ok: false, timeout: true }; } };
+    req: (verb, args = {}) => new Promise((resolve) => {
+      const id = `q${++rn}`;
+      const timer = setTimeout(() => { if (pending.delete(id)) resolve({ ok: false, timeout: true }); }, 4000);
+      pending.set(id, (reply) => { clearTimeout(timer); resolve(reply); });
+      ws.send(JSON.stringify({ type: "request", id, verb, args }));
+    }) };
 }
 const named = (s) => s.snap?.you;   // the display name the server settled on
 const leave = async (s) => { s.close(); await tryUntil("the socket is closed", () => s.ws.readyState === 3, { ms: 3000, step: 20 }); };
@@ -385,8 +398,8 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     "SP2c N-edit disabling audio-volume sends immediate privacyLost notice, holds 1 s grace (past 250 ms), then opens the door",
     { lostSt, outGotGrace, outGotOpen });
 
-  // SP3 (PD): listening-bug script placed INSIDE a re-enabled inOut=0 booth (non-readChat builder sponsor) gets 0 triggers on booth speech,
-  //           while public speech outside DOES trigger it (positive control proving the script is live)
+  // SP3 (PD + #505 outIn=0): listening-bug script placed INSIDE a re-enabled inOut=0, outIn=0 booth (non-readChat builder sponsor)
+  //                          gets 0 triggers on booth speech AND 0 triggers on outside speech; once moved outside it fires on public speech
   await ann.req("set", { id: boothId, component: "disabled", value: false });
   const upBug = await out.req("upload", { text: `world.on("say", (ev) => { world.set("self", "label", "heard:" + ev.text); });\n` });
   const bugR = await out.req("create", { components: { transform: tf0([60, 0, 0]), label: "silent", "script:bug": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
@@ -394,14 +407,19 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await inA.req("say", { text: "still-private" });
   await pause("give any errant script trigger time to fire", 200);
   const bugBefore = (await out.req("inspect", { id: bugId }))?.components?.label ?? null;
+  await out.req("say", { text: "blocked-by-outIn" });
+  await pause("give any errant outIn=0 script trigger time to fire", 150);
+  const bugOutIn = (await out.req("inspect", { id: bugId }))?.components?.label ?? null;
+  await out.req("set", { id: bugId, component: "transform", value: tf0([63, 0, 0]) });
   await out.req("say", { text: "public-word" });
-  const bugAfter = await tryUntil("listening-bug hears public speech outside booth", async () => {
+  const bugAfter = await tryUntil("listening-bug hears public speech once moved outside booth", async () => {
     const r = await out.req("inspect", { id: bugId });
     return r?.components?.label === "heard:public-word" ? r.components.label : null;
   }, { ms: 2000, step: 50 });
-  ok(upBug.ok && bugR.ok && bugBefore === "silent" && bugAfter === "heard:public-word",
-    "SP3 PD builder script placed INSIDE an inOut=0 booth gets 0 booth triggers while still firing on public speech",
-    { bugBefore, bugAfter, upBug: upBug.ok, bugR: bugR.ok });
+  await out.req("set", { id: bugId, component: "transform", value: tf0([60, 0, 0]) });
+  ok(upBug.ok && bugR.ok && bugBefore === "silent" && bugOutIn === "silent" && bugAfter === "heard:public-word",
+    "SP3 PD + #505 builder script inside an inOut=0,outIn=0 booth gets 0 booth & 0 outside triggers, then fires once moved outside",
+    { bugBefore, bugOutIn, bugAfter, upBug: upBug.ok, bugR: bugR.ok });
 
   // SP3b + SP3c (PC + N-seq + N-audit): owner's readChat-sponsored script chain firing on booth speech redacts console ring for Out,
   //                                     anonymizes trigger/event.by/event.seq AND omits body.seq, and passes auditScripts with 0 flags
@@ -468,6 +486,32 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     { flagTrig, flagSpon, flagSrc, lateRan, lateFlags: lateAudit.flags, expFlag });
   await ann.req("delete", { id: inScrId });
   await ann.req("delete", { id: inScr2Id });
+
+  // SP3d (#505 R2): carried scripted grabbable hears from its live held position, NOT its pick-up spot
+  const carryR = await out.req("create", { components: { transform: tf0([0, 0, 0]), grabbable: { who: "basic" }, label: "init-carry", "script:ear": { src: upBug.src, scope: { ids: "self", comps: ["label"] }, on: ["say"] } } });
+  const carryId = carryR.refs?.[0]?.id;
+  out.at(0, 0);
+  await out.req("move", { to: [0, 0, 0] });
+  const carryGrab = await out.req("grab", { id: carryId });
+  const carryMove = await out.req("move", { to: [3.5, 0, 0] });
+  out.at(3.5, 0);
+  // spk at [-18, 0, 0] is 18 m from the pick-up spot [0,0,0] (< 20 m) but 21.5 m from the carried spot [3.5,1.1,0] (> 20 m):
+  // without liveWorldPose the carried script would still hear spk; with it, spk is silent and out (at [3.5,0,0]) is heard.
+  spk.at(-18, 0);
+  await spk.req("say", { text: "at-pickup-spot" });
+  await pause("confirm carried script ignores speech within 20 m of pick-up spot but >20 m from holder", 150);
+  const pickupSilent = ((await out.req("inspect", { id: carryId }))?.components?.label ?? null) === "init-carry";
+  await out.req("say", { text: "at-holder-spot" });
+  const holderHeard = await tryUntil("carried script hears speech beside holder", async () => {
+    const r = await out.req("inspect", { id: carryId });
+    return r?.components?.label === "heard:at-holder-spot";
+  }, { ms: 2000, step: 50 });
+  spk.at(0, 0);
+  await out.req("drop", { id: carryId });
+  await out.req("delete", { id: carryId });
+  ok(carryR.ok && carryGrab.ok && carryMove.ok && pickupSilent && !!holderHeard,
+    "SP3d #505 carried scripted grabbable stops hearing pick-up spot and hears beside holder",
+    { carryGrab, carryMove, pickupSilent, holderHeard });
 
   // SP4 (M1 + S2 + S5a + M67): stage widening (60 m) sends reach-widening notice; moving listener updates stationary speaker's
   //                            inRange column (M67); earmuffs clears stale 1.10× hysteresis immediately (S2) & updates speaker column (S5a)
@@ -548,27 +592,48 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   agNotice.close();
 
   // CAP3 (MUST #1): narrow -> undo -> 14 decoys (control: held by prevGeos) AND 16 decoys (overflow: floodUntil fails closed)
-  // Tested for BOTH room variant and world-radius variant!
-  await pause("let prevGeos clear before CAP3", 1050);
-  const cap3R = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "CapRoom", inOut: 1, outIn: 1, radius: 5 } } });
-  const cap3Id = cap3R.refs?.[0]?.id;
-  await tryUntil("InQ enters CapRoom", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === cap3Id), { ms: 1500, step: 20 });
-  await out.req("delete", { id: cap3Id });
-  for (let fi = 1; fi <= 14; fi++) await out.req("set", { id: farVolId, component: "audio-volume", value: { label: `C14_${fi}`, inOut: 1, outIn: 1, radius: 10 + fi } });
-  const koCap14 = outQ.msgs.length;
-  await inQ.req("say", { text: "cap3-14-control" });
-  for (let fi = 15; fi <= 17; fi++) await out.req("set", { id: farVolId, component: "audio-volume", value: { label: `C17_${fi}`, inOut: 1, outIn: 1, radius: 10 + fi } });
-  await inQ.req("say", { text: "cap3-17-overflow" });
-  await pause("confirm CAP3 room 14 control & 17 overflow both held at 15 m", 120);
-  const cap3RoomLeaked = outQ.since(koCap14).some((m) => m.type === "log" && (m.entries ?? []).some((e) => /cap3-(14|17)/.test(e.body?.text ?? "")));
-  await pause("let CAP3 room floodUntil expire", 1050);
-  await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 2, radius: 5 } });
-  await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 3, radius: 20 } });
-  for (let fi = 1; fi <= 16; fi++) await out.req("set", { id: farVolId, component: "audio-volume", value: { label: `W16_${fi}`, inOut: 1, outIn: 1, radius: 10 + fi } });
-  const koCapW = outQ.msgs.length;
-  await inQ.req("say", { text: "cap3-world-overflow" });
-  await pause("confirm CAP3 world-radius overflow fails closed at 15 m", 120);
-  const cap3WorldLeaked = outQ.since(koCapW).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "cap3-world-overflow"));
+  // Tested for BOTH room variant and world-radius variant! Decoys are pipelined via Promise.all so the entire burst lands
+  // well inside PRIVACY_LOST_GRACE_MS (previously 17 serial polling req()s could outrun 1000 ms on a busy runner). Since t0
+  // starts before delete and ends after the say reply, server elapsed <= client elapsed: any leak < PRIVACY_LOST_GRACE_MS
+  // is a real leak and fails immediately; only a leak >= PRIVACY_LOST_GRACE_MS retries once cleanly.
+  const decoyBurst = (prefix, from, to) => Promise.all(
+    Array.from({ length: to - from + 1 }, (_, i) => {
+      const fi = from + i;
+      return out.req("set", { id: farVolId, component: "audio-volume", value: { label: `${prefix}_${fi}`, inOut: 1, outIn: 1, radius: 10 + fi } });
+    }),
+  );
+  let cap3RoomLeaked = false, cap3RoomMs = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await pause("let prevGeos clear before CAP3", 1050);
+    const cap3R = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "CapRoom", inOut: 1, outIn: 1, radius: 5 } } });
+    const cap3Id = cap3R.refs?.[0]?.id;
+    await tryUntil("InQ enters CapRoom", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === cap3Id), { ms: 1500, step: 20 });
+    const t0 = performance.now();
+    await out.req("delete", { id: cap3Id });
+    await decoyBurst(`C14a${attempt}`, 1, 14);
+    const koCap14 = outQ.msgs.length;
+    await inQ.req("say", { text: `cap3-14-control-${attempt}` });
+    await decoyBurst(`C17a${attempt}`, 15, 17);
+    await inQ.req("say", { text: `cap3-17-overflow-${attempt}` });
+    cap3RoomMs = Math.round(performance.now() - t0);
+    await pause("confirm CAP3 room 14 control & 17 overflow both held at 15 m", 120);
+    cap3RoomLeaked = outQ.since(koCap14).some((m) => m.type === "log" && (m.entries ?? []).some((e) => new RegExp(`cap3-(14-control|17-overflow)-${attempt}$`).test(e.body?.text ?? "")));
+    if (!cap3RoomLeaked || cap3RoomMs < PRIVACY_LOST_GRACE_MS) break;
+  }
+  let cap3WorldLeaked = false, cap3WorldMs = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await pause("let CAP3 room floodUntil expire", 1050);
+    const t0 = performance.now();
+    await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 2, radius: 5 } });
+    await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 3, radius: 20 } });
+    await decoyBurst(`W16a${attempt}`, 1, 16);
+    const koCapW = outQ.msgs.length;
+    await inQ.req("say", { text: `cap3-world-overflow-${attempt}` });
+    cap3WorldMs = Math.round(performance.now() - t0);
+    await pause("confirm CAP3 world-radius overflow fails closed at 15 m", 120);
+    cap3WorldLeaked = outQ.since(koCapW).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === `cap3-world-overflow-${attempt}`));
+    if (!cap3WorldLeaked || cap3WorldMs < PRIVACY_LOST_GRACE_MS) break;
+  }
   await out.req("delete", { id: farVolId });
 
   const denR = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "Den", inOut: 0.3, outIn: 1 } } });
@@ -626,7 +691,7 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   ok(!!wideNotice && !farGotDuringWiden && !!farGotAfterWiden && !!moveNotice && !!delNotice && !!agGotDel && !agGotLeft && !outGotDuringDel
     && !cap3RoomLeaked && !cap3WorldLeaked && !!denNotice && !!chairKeptHyst && !!warmed && !heardAfterShrink && !!hc1Warmed && !hc1Leaked,
     "SP4b walked-in W2/W6 + nested removal + G15 agent inbox, CAP3 room/world overflow floodUntil, chair-move hysteresis, COAL1 same-tick & HC1 walked-in hysteresis clear",
-    { wideNotice: wideNotice?.zone?.notice, farGotDuringWiden, farGotAfterWiden, moveNotice: moveNotice?.notice, delNotice: delNotice?.notice, agGotDel: agGotDel?.text, agGotLeft, outGotDuringDel, cap3RoomLeaked, cap3WorldLeaked, denNotice: denNotice?.notice, chairKeptHyst, warmed, heardAfterShrink, hc1Warmed, hc1Leaked });
+    { wideNotice: wideNotice?.zone?.notice, farGotDuringWiden, farGotAfterWiden, moveNotice: moveNotice?.notice, delNotice: delNotice?.notice, agGotDel: agGotDel?.text, agGotLeft, outGotDuringDel, cap3RoomLeaked, cap3RoomMs, cap3WorldLeaked, cap3WorldMs, denNotice: denNotice?.notice, chairKeptHyst, warmed, heardAfterShrink, hc1Warmed, hc1Leaked });
 
   // SP5 (N-evict + N-gain + M51): activeSince high-water mark preserves legacy/anonymous history (M51 + N-gain)
   //                               while failing closed forever on evicted booth says even after booth deletion & restart (N-evict)
@@ -713,6 +778,76 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
       && cachedSecretClosed === false,
       "SP5b real livehost + statecache restart carries speechActiveSince without loading lazy prefix and fails closed even after speech is deleted",
       { bootedCached, prefixBefore, prefixAfter, since: live2.speechActiveSince(), saySeq, cachedSecretClosed });
+  }
+
+  // L1 (#58): leave wire reasons (left | timed-out | replaced | kicked) + identical cleanup on goodbye vs crash
+  {
+    const obs = await sock("LeaveObs");
+    const bye = await sock("ByePerson");
+    const drop = await sock("DropPerson");
+    const forged1001 = await sock("Clean1001");
+    const hostLost = await sock("HostLost");
+    const kickee = await sock("KickPerson");
+    // Explicit { type: "leave" } -> replies { type: "left", world }, broadcasts reason: "left", idempotent on 2nd send,
+    // and remembers pose identically to crash.
+    bye.at(11, 22);
+    drop.at(33, 44);
+    await Promise.all([bye.req("help"), drop.req("help")]);
+    const kObs1 = obs.msgs.length;
+    const kBye = bye.msgs.length;
+    bye.send({ type: "leave" });
+    const leftAck1 = await tryUntil("ByePerson receives left ack", () => bye.since(kBye).find((m) => m.type === "left"), { ms: 2000, step: 20 });
+    const byeLeave = await tryUntil("LeaveObs sees ByePerson reason=left", () => obs.since(kObs1).find((m) => m.type === "leave" && m.id === "ByePerson"), { ms: 2000, step: 20 });
+    const kBye2 = bye.msgs.length;
+    bye.send({ type: "leave" });
+    const leftAck2 = await tryUntil("2nd leave ack is idempotent world:null", () => bye.since(kBye2).find((m) => m.type === "left"), { ms: 2000, step: 20 });
+    bye.close();
+
+    // Real abrupt drop (terminate -> 1006) -> broadcasts reason: "timed-out" and runs identical cleanup (pose remembered!)
+    const kObs2 = obs.msgs.length;
+    (drop.ws as any).terminate();
+    const dropLeave = await tryUntil("LeaveObs sees DropPerson reason=timed-out", () => obs.since(kObs2).find((m) => m.type === "leave" && m.id === "DropPerson"), { ms: 2000, step: 20 });
+    // Client-forged close(1001, "Server closed") is still a clean close ("left"); MCPL host-loss 4001 maps to "timed-out".
+    const kObs2b = obs.msgs.length;
+    forged1001.ws.close(1001, "Server closed");
+    hostLost.ws.close(4001, "host lost");
+    const clean1001Leave = await tryUntil("LeaveObs sees Clean1001 reason=left", () => obs.since(kObs2b).find((m) => m.type === "leave" && m.id === "Clean1001"), { ms: 2000, step: 20 });
+    const hostLostLeave = await tryUntil("LeaveObs sees HostLost reason=timed-out", () => obs.since(kObs2b).find((m) => m.type === "leave" && m.id === "HostLost"), { ms: 2000, step: 20 });
+    // Rejoin both ByePerson and DropPerson: both MUST restore their remembered poses (same cleanup on goodbye & crash!)
+    const byeBack = await sock("ByePerson");
+    const dropBack = await sock("DropPerson");
+    const byeRestored = Array.isArray(byeBack.snap?.restore?.p) && Math.abs(byeBack.snap.restore.p[0] - 11) < 0.2;
+    const dropRestored = Array.isArray(dropBack.snap?.restore?.p) && Math.abs(dropBack.snap.restore.p[0] - 33) < 0.2;
+    byeBack.close(); dropBack.close();
+
+    // Kick (expel) -> broadcasts reason: "kicked"
+    const kObs3 = obs.msgs.length;
+    await ann.req("kick", { who: kickee.actor, reason: "test-kick" });
+    const kickLeave = await tryUntil("LeaveObs sees KickPerson reason=kicked", () => obs.since(kObs3).find((m) => m.type === "leave" && m.id === "KickPerson"), { ms: 2000, step: 20 });
+
+    // Session takeover (same account, different display name) -> routes through departClient: broadcasts "replaced" + remembers pose,
+    // WITHOUT calling departed(actorId) so the same account's authority body & holds stay intact.
+    const kObs4 = obs.msgs.length;
+    const repA = await sock("RepOld", { account: "local:rep-acct" });
+    repA.at(8, 8);
+    const cup = await ann.req("create", { components: { transform: tf0([8, 0, 8]), grabbable: { who: "basic" } } });
+    const cupId = cup?.refs?.[0]?.id;
+    await repA.req("move", { to: [8, 0, 8] });
+    const grabbed = await repA.req("grab", { id: cupId });
+    const repB = await sock("RepNew", { account: "local:rep-acct" });
+    const repLeave = await tryUntil("LeaveObs sees RepOld reason=replaced", () => obs.since(kObs4).find((m) => m.type === "leave" && m.id === "RepOld"), { ms: 2000, step: 20 });
+    const repRestored = Array.isArray(repB.snap?.restore?.p) && Math.abs(repB.snap.restore.p[0] - 8) < 0.2;
+    const repKeptHold = await repB.req("drop", { id: cupId });
+    await ann.req("delete", { id: cupId });
+    repA.close(); repB.close(); obs.close();
+
+    ok(leftAck1?.world === "glade" && leftAck2?.world === null && byeLeave?.reason === "left"
+      && dropLeave?.reason === "timed-out" && clean1001Leave?.reason === "left" && hostLostLeave?.reason === "timed-out"
+      && byeRestored && dropRestored
+      && kickLeave?.reason === "kicked" && repLeave?.reason === "replaced" && repRestored
+      && grabbed?.ok === true && repKeptHold?.ok === true,
+      "L1 #58 leave wire reasons (left/timed-out/replaced/kicked), real 1006 drop, 4001 host-loss, takeover keeps holds, and goodbye-vs-crash parity",
+      { repRestored, grabbed, repKeptHold, byeRestored, dropRestored, repLeave });
   }
 
   for (const s of [ann, spk, near, far, inA, inB, out, spec, singer, crowd]) s.close(); }

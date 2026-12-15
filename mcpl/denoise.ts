@@ -1,4 +1,4 @@
-export type GateEvent = { kind: "arrive" | "leave" | "act"; who: string; text?: string; ts: number };
+export type GateEvent = { kind: "arrive" | "leave" | "act"; who: string; text?: string; reason?: string; ts: number };
 
 const env = (k: string, d: number) => {
   const v = Number(process.env[k]);
@@ -66,7 +66,7 @@ export const ACTIVITY_REFRESH_MS = env("EW_ACTIVITY_REFRESH_SEC", 600) * 1000;
 export const MOVER_MIN_M = env("EW_MOVER_MIN_M", 1.0);
 
 type IdState = {
-  pending: { kind: "arrive" | "leave"; ts: number; timer: ReturnType<typeof setTimeout> } | null;
+  pending: { kind: "arrive" | "leave"; ts: number; reason?: string; timer: ReturnType<typeof setTimeout> } | null;
   charge: number;
   chargedAt: number;
   lastAct: Map<string, number>;
@@ -100,7 +100,7 @@ export class NoiseGate {
 
   /** An arrive or leave for an identity. Held; the opposite event inside the
    *  hold window annihilates the pair. */
-  presence(id: string, kind: "arrive" | "leave", ts = Date.now()) {
+  presence(id: string, kind: "arrive" | "leave", ts = Date.now(), reason?: string) {
     const s = this.state(id);
     if (s.pending) {
       if (s.pending.kind !== kind) {
@@ -123,9 +123,9 @@ export class NoiseGate {
         return;
       }
       s.charge += 1;
-      this.emit({ kind, who: id, ts });
+      this.emit({ kind, who: id, ts, ...(reason ? { reason } : {}) });
     }, hold);
-    s.pending = { kind, ts, timer };
+    s.pending = { kind, ts, ...(reason ? { reason } : {}), timer };
   }
 
   /** An embodied act (gesture, posture start, pose strike…). `key` names the

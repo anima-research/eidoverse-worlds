@@ -108,3 +108,19 @@ export function floorStillUnder(floor, root) {
 export function standingYWithoutAvatar(floor, root, scale) {
   return floorStillUnder(floor, root) ?? standingYFromLyingRoot(root.y, { scale });
 }
+
+/** Reasons broadcast on `{ type: 'leave', id, reason }` (#58) — identical across humans and agents. */
+export const LEAVE_REASONS = Object.freeze(['left', 'timed-out', 'replaced', 'kicked']);
+
+export function leaveReasonOf(reason) {
+  return LEAVE_REASONS.includes(reason) ? reason : 'left';
+}
+
+export function leavePhrase(reason) {
+  switch (reason) {
+    case 'timed-out': return 'timed out';
+    case 'replaced': return 'reconnected elsewhere';
+    case 'kicked': return 'was removed';
+    default: return 'left';
+  }
+}
