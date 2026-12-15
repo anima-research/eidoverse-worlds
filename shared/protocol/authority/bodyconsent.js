@@ -1,4 +1,5 @@
 import * as C from "../consent.js";
+import { canonicalLimb } from "../../reachwire.js";
 import { REACH, BODY_REACH, bodyRangeOf } from "../physconst.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
@@ -102,11 +103,50 @@ function farFrom(w, actor, at, to) { syncDefault(w); to = bodyRef(to); const r =
   if (!Array.isArray(at)) return { code: "out-of-reach", reason: `this world's range is ${r} m, and this act has no place here to measure ${to}'s distance from`, fix: "act from a body or a placed thing" };
   const m = dist(at, t.at); return m > r ? { code: "out-of-reach", reason: `${to} is ${r3(m)} m away (this world's range is ${r} m)`, fix: "get closer" } : null; }
 function outOfRange(w, actor, me, to) { const f = farFrom(w, actor, me.at, to); if (f) refuse("out-of-reach", f.reason, f.fix); }
+function clearTargetReaches(w, actor, rawClear, rawLimb) {
+  if (rawClear !== true && !(typeof rawClear === "string" && rawClear.trim().length > 0 && rawClear.length <= 64)) {
+    refuse("shape", "clear: true (every incoming reach) or a person's name/identity", C.CONSENT_FIX);
+  }
+  const limb = rawLimb === undefined ? null : canonicalLimb(rawLimb);
+  if (rawLimb !== undefined && !limb) {
+    refuse("shape", `no limb '${String(rawLimb)}': leftHand, rightHand, leftFoot or rightFoot`, "consent {clear: true, limb: 'rightHand'}");
+  }
+  const from = rawClear === true ? null : rawClear.trim();
+  const P = w.presence;
+  const hostCleared = typeof w.clearIncomingReaches === "function" ? w.clearIncomingReaches(actor, from, limb) : null;
+  const cleared = [];
+  if (Array.isArray(hostCleared)) {
+    for (const item of hostCleared) {
+      cleared.push(item);
+      inboxPush(P, item.from, { type: "reach-revoked", by: actor, limb: item.limb, ...(item.point ? { point: item.point } : {}) });
+    }
+    if (cleared.length) w.presenceDirty = true;
+    return cleared;
+  }
+  // standalone authority (no World relay host): clear matching authority-side reach records
+  for (const [reacher, r] of Object.entries(P.reaches ?? {})) {
+    if (r?.to !== actor) continue;
+    if (from !== null && reacher !== from) continue;
+    delete P.reaches[reacher];
+    const entry = { from: reacher, target: actor, limb: limb ?? null, point: r.point ?? null, state: "released" };
+    cleared.push(entry);
+    inboxPush(P, reacher, { type: "reach-revoked", by: actor, ...(limb ? { limb } : {}), ...(r.point ? { point: r.point } : {}) });
+    w.presenceDirty = true;
+  }
+  return cleared;
+}
 const BODY_VERBS = {
   consent(w, actor, a) { const P = w.presence;
+    if (a.limb !== undefined && a.clear === undefined) refuse("shape", "limb is only used with clear (e.g. consent {clear: '<who>', limb: 'rightHand'})", C.CONSENT_FIX);
     const changing = [...C.GATES, ...C.PERSON_OPS, ...C.RETIRED_CONSENT].some((k) => a[k] !== undefined);
-    if (changing) { const r = C.setConsent(P, actor, a); if (!r.ok) refuse(r.code, r.reason, r.fix ?? C.CONSENT_FIX);
-      const ended = revokeAfter(w, actor); w.presenceDirty = true; return { ok: true, recorded: false, of: actor, ...(ended.length ? { ended } : {}), table: readTable(P, actor) }; }
+    const clearing = a.clear !== undefined;
+    if (changing || clearing) {
+      let ended = [];
+      if (changing) { const r = C.setConsent(P, actor, a); if (!r.ok) refuse(r.code, r.reason, r.fix ?? C.CONSENT_FIX);
+        ended = revokeAfter(w, actor); w.presenceDirty = true; }
+      const cleared = clearing ? clearTargetReaches(w, actor, a.clear, a.limb) : null;
+      return { ok: true, recorded: false, of: actor, ...(ended.length ? { ended } : {}),
+        ...(cleared !== null ? { state: "released", cleared } : {}), table: readTable(P, actor) }; }
     syncDefault(w); const now = w.now(), t = readTable(P, actor), shut = (r) => t.block.includes(r.from);
     const tries = (P.tried?.[actor] ?? []).filter((r) => now - r.last < TRIED_AGE_MS).map((r) => ({ ...r })).reverse();   // blocked: by the list as it is now
     return { ok: true, table: t, world: { ...C.DEFAULT_GATES, ...C.worldGates(P.bodyDefault) },

@@ -29,7 +29,7 @@ import { pushable, bodyTable, onConsentChange, noteHeld, forget, landed, useWorl
 import { makeConsentSync } from './consentsync.js';
 import { bodyActAsPuppet, reachRefusedWords } from './bodyact.js';
 import { CHORD } from '../ui/commandbar.js';
-import { clearMyReach } from './reachnet.js';
+import { clearMyReach, clearMyReachesAt } from './reachnet.js';
 import { getMe, myBodyPrefs } from './mybody.js';
 import { floorUnderLyingBody, standingYWithoutAvatar } from '../getup.js';
 
@@ -465,7 +465,23 @@ export function initLocalBody({ logChat: logChatFn }) {
     if (u && vacatedFromMine(u, avatarMounts.get(CONFIG.name)) && dismountMe('script', vacatedAt(u))) toast(`${typeof u.by === 'string' ? u.by : 'someone'} moved what you were occupying, so you stood up`, 'info', 5000);
     const nameOf = (a) => (typeof a === 'string' ? ([...identities].find(([, id]) => id === a)?.[0] ?? a) : null);
     for (const m of Array.isArray(msg?.messages) ? msg.messages : []) {
-      if (m?.type === 'reach-refused') { reachRefused(m, (a) => [...identities].find(([, id]) => id === a)?.[0] ?? null); continue; }   // never a raw id
+      if (m?.type === 'reach-refused') {
+        const toName = [...identities].find(([, id]) => id === m.to)?.[0] ?? null;
+        clearMyReachesAt(toName, typeof m.limb === 'string' ? m.limb : null);
+        reachRefused(m, () => toName);
+        continue;
+      }   // never a raw id
+      if (m?.type === 'reach-revoked') {
+        const byName = [...identities].find(([, id]) => id === m.by)?.[0] ?? null;
+        const dropped = clearMyReachesAt(byName, typeof m.limb === 'string' ? m.limb : null);
+        if (dropped.length) toast(`${byName ?? 'someone'} cleared your incoming reach`, 'info', 4000);
+        continue;
+      }
+      if (m?.type === 'body-revoked' && (m.class === 'touch' || m.class === 'intimate')) {
+        const byName = [...identities].find(([, id]) => id === m.by)?.[0] ?? null;
+        clearMyReachesAt(byName);
+        continue;
+      }
       const p = bodyActAsPuppet(m); if (!p) continue;
       applyPuppet({ by: nameOf(m.from) ?? 'someone', ...p });
     }
