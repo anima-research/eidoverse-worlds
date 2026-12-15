@@ -632,8 +632,9 @@ export function panelsToggle() {
 }
 /** How many panels the standing Tab-quiet put away (0 = only the resting line; also 0 when not quiet). */
 export const escapeHid = () => panelStash?.length ?? 0;
-/** What an Escape press would close right now ('pop' | 'overlay' | 'layout' | null), queried before closers run. */
-export function escapeDismisses() {
+/** A transient pop, an overlay or HUD layout mode is open ('pop' | 'overlay' | 'layout' | null): Tab leaves the panels
+ *  alone then. Escape doesn't ask this: whoever closes something on Escape declines default (controller.js). */
+function popOpen() {
   if (document.querySelector('.pf-pop, .dd-pop, .sp-ctx, .chat-gearpop:not([hidden]), #emenu:not([hidden]), #stpop:not([hidden])')) return 'pop';
   if (document.querySelector('.scrim.open')) return 'overlay';
   if (document.body.classList.contains('arranging')) return 'layout';
@@ -643,7 +644,7 @@ export function escapeIsClaimed() {
   for (const fn of escClaims) { const c = fn(); if (c) return c; }
   const a = document.activeElement;
   if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return 'field';
-  const d = escapeDismisses(); if (d) return d;
+  const d = popOpen(); if (d) return d;
   if (document.pointerLockElement) return 'pointer-lock';
   return null;
 }

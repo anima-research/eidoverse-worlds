@@ -11,6 +11,7 @@ import { flashHint } from './ui.js';
 import { usePrompt } from '../player/input.js';
 import { html } from './markup.js';
 import * as OP from '../../../shared/requests.js';
+import { commandIs, keyLabel } from '../../../shared/input.js';
 
 import { USE_REACH } from '../../../shared/protocol/physconst.js';
 export { USE_REACH };
@@ -89,9 +90,9 @@ async function useNearest() {
   return useThing(u.id, u.action, u.verb);
 }
 
-registerAction({ id: 'body:use', key: 'E', title: 'use what\'s in front of you (open a door, ring a bell)', keywords: ['use', 'open', 'interact', 'press'], icon: 'hand', group: 'body', run: () => { void useNearest(); } });
+registerAction({ id: 'body:use', key: keyLabel('body:use'), title: 'use what\'s in front of you (open a door, ring a bell)', keywords: ['use', 'open', 'interact', 'press'], icon: 'hand', group: 'body', run: () => { void useNearest(); } });
 bus.on('key', (e) => {
-  if (e.code !== 'KeyE' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.worldHandled || hooks?.editing?.() || hooks?.busy?.()) return;
+  if (!commandIs(e, 'body:use') || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.worldHandled || hooks?.editing?.() || hooks?.busy?.()) return;
   void useNearest();
 });
 bus.on('input-action', (action) => {

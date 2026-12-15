@@ -2,7 +2,7 @@ import { bus, CONFIG } from '../base.js';
 import { entities, bagOf } from '../world.js';
 import { avatarMounts } from './mounts.js';
 import { sendDrive } from '../net.js';
-import { keys } from './controller.js';
+import { readActions } from './input.js';
 import { reindexCollider } from '../colliders.js';
 import { driveOf, isHelmC, stepDrive } from '../../../shared/drive.js';
 
@@ -15,17 +15,17 @@ export function helmHull() {
   const host = c && isHelmC(c) ? c.parent?.to : null;
   return host && driveOf(bagOf(host)) ? host : null;
 }
-const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b));
+const _act = {};
 
 /** One frame at the helm: W/S thrust (or set the throttle), A/D steer, Space/C rise and sink (Space leaves a helm whose leaveBy lets a jump). */
 export function updateHelm(dt) {
   const id = helmHull(), o = id ? entities.get(id) : null, spec = id ? driveOf(bagOf(id)) : null;
   if (!o || !spec) { leaveHelm(); return false; }
   if (driving !== id) { driving = id; vel = [0, 0, 0]; level = 0; lastSent = 0; local = { pos: o.position.toArray(), q: o.quaternion.toArray() }; }
-  const push = axis('KeyW', 'KeyS');
+  const act = readActions(_act), push = -act.axisZ;
   if (spec.throttle) level = Math.max(-1, Math.min(1, level + push * dt * 0.5));
   const n = stepDrive(local, vel,
-    { throttle: spec.throttle ? level : push, steer: axis('KeyA', 'KeyD'), rise: axis('Space', 'KeyC') }, spec, dt);
+    { throttle: spec.throttle ? level : push, steer: -act.axisX, rise: Number(act.rise) - Number(act.dive) }, spec, dt);
   vel = n.vel; local = { pos: n.pos, q: n.q }; o.position.fromArray(n.pos); o.quaternion.fromArray(n.q); o.updateMatrixWorld(true); reindexCollider(id);
   const now = performance.now(); if (now - lastSent >= SEND_MS) { lastSent = now; sendDrive(id, n.pos, n.q); }
   return true;

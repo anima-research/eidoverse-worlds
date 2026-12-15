@@ -14,7 +14,8 @@ import { resetFingers, xrBodyDebug } from './xrbody.js';
 import { stroke, fillPath } from '../ui/icons.js';
 import { xrPanelsEnter, xrPanelsExit, xrPanelsPick, xrPanelsAt, xrPanelsPress, xrPanelsDrag, xrPanelsReleasePress, showXRPanel, xrPanelHas, xrPanelOpen, xrPanelsGrab, xrPanelRelease, xrPanelsShown, xrPanelsHideToggle, xrPanelsHidden } from './xrpanels.js';
 import { TEXT_SEL, domQuadsScroll, domQuadResizeBegin, domQuadResizeMove, domQuadResizeEnd, domQuadsRevealOnly, domQuadMesh } from './domquad.js';
-import { myState, xrIntent, camYaw, setCamYaw, setXrProbe } from '../player/controller.js';
+import { myState, camYaw, setCamYaw, setXrProbe } from '../player/controller.js';
+import { xrIntent, setXrSession } from '../player/input.js';
 import { ringActionEntries } from '../ui/actionbar.js';
 import { entities, bagOf, socketsOn, objectOfId } from '../world.js';
 import { xrHand as grabHand, bindPresenting as bindGrabPresenting } from '../thingphysics.js';
@@ -576,7 +577,7 @@ async function enterVR({ retryOf = null } = {}) {
     if (!consoleTapped) { consoleTapped = true; for (const k of ['error', 'warn']) { const orig = console[k].bind(console);
       console[k] = (...a) => { try { const m = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (presenting && shaderTees < 6 && /shader|program|link|compile|GLSL|uniform|invalid/i.test(m)) { shaderTees++; tee(`[xr] console.${k}: ${m.slice(0, 300)}`); } } catch {} orig(...a); }; } }
     renderer.xr.cameraAutoUpdate = false;
-    xrIntent.active = true;
+    setXrSession(true);
     selfFirstPerson(true);
     { const t = performance.now(); xrPanelsEnter(rig); tee(`[xr] panels enter ${(performance.now() - t).toFixed(1)} ms`); }
     session.addEventListener('end', () => {
@@ -586,7 +587,7 @@ async function enterVR({ retryOf = null } = {}) {
       try {
       presenting = false; vrprobe(false); bus.emit('xr:state', false); eyeBase = null; setXRCurtain(false); curtainState = null;
       renderer.xr.cameraAutoUpdate = true;
-      xrIntent.active = false;
+      setXrSession(false);
       if (radialOpen) closeRadial(false);
       resetFingers(getSelf()?.vrm);
       selfFirstPerson(false);
@@ -813,16 +814,16 @@ export function updateXR(dtSec = 1 / 72) {
   if (L) {
     xrIntent.fwd = dead(-pickAxis(L.axes[3], L.axes[1]));
     xrIntent.strafe = dead(pickAxis(L.axes[2], L.axes[0]));
-    xrIntent.jump = !!R?.buttons[4]?.pressed;
-    if (held?.hand === 'left' && L.buttons[0]?.pressed) xrIntent.fwd = 0;
-  } else { xrIntent.fwd = 0; xrIntent.strafe = 0; xrIntent.jump = !!R?.buttons[4]?.pressed; }
-  { const x = buttonsTrusted() && !!L?.buttons[4]?.pressed;
+    xrIntent.jump = !!R?.buttons[4]?.pressed;   // keys: none — the headset picks its jump button here; xrIntent carries it to the translator
+    if (held?.hand === 'left' && L.buttons[0]?.pressed) xrIntent.fwd = 0;   // keys: none — a left-hand grab holds the walk still
+  } else { xrIntent.fwd = 0; xrIntent.strafe = 0; xrIntent.jump = !!R?.buttons[4]?.pressed; }   // keys: none — the headset picks its jump button here; xrIntent carries it to the translator
+  { const x = buttonsTrusted() && !!L?.buttons[4]?.pressed;   // keys: none — the headset's own UI: left X mic / push-to-talk
     if (x && !muteBtnWas) {
       if (pttMode()) { if (micLive()) { setPttHeld(true); pttFromX = true; } }
       else { bus.emit('xr:mic'); haptic('left', 0.3, 20); tee('[xr] mic toggled (left X)'); }
     } else if (!x && muteBtnWas && pttFromX) { setPttHeld(false); pttFromX = false; }
     muteBtnWas = x; }
-  { const by = !!L?.buttons[5]?.pressed || !!R?.buttons[5]?.pressed;
+  { const by = !!L?.buttons[5]?.pressed || !!R?.buttons[5]?.pressed;   // keys: none — the headset's own UI: B / Y hide the panels
     if (by && !menuBtnWas && buttonsTrusted()) {
       if (held) releaseGrab(); if (resizing) endResize();
       const hid = xrPanelsHideToggle(); haptic('left', 0.3, 20); haptic('right', 0.3, 20); tee(`[xr] panels ${hid ? 'hidden' : 'shown'} (B/Y)`);
@@ -833,9 +834,9 @@ export function updateXR(dtSec = 1 / 72) {
   if (R) {
     const rx = dead(pickAxis(R.axes[2], R.axes[0]));
     ry = dead(pickAxis(R.axes[3], R.axes[1]));
-    const pressed = !!R.buttons[3]?.pressed;
-    const gripNow = !!R.buttons[1]?.pressed;
-    const trigNow = !!R.buttons[0]?.pressed;
+    const pressed = !!R.buttons[3]?.pressed;   // keys: none — the headset's own UI: right stick click opens the ring
+    const gripNow = !!R.buttons[1]?.pressed;   // keys: none — the headset's own UI: grip grabs
+    const trigNow = !!R.buttons[0]?.pressed;   // keys: none — the headset's own UI: trigger
     const magNow = Math.hypot(rx, ry);
     const nowMs = performance.now();
     if (pressed && !stickPressWas && buttonsTrusted()) {
@@ -880,7 +881,7 @@ export function updateXR(dtSec = 1 / 72) {
       if (!G || !hand) { panelPress[side] = null; sticky[side] = null; dwells[side].reset(); if (hand) { hand.laser.visible = false; hideSurfaceDot(hand.dot); }
         if (held?.hand === side) releaseGrab(); if (resizing?.hand === side) endResize();
         continue; }
-      const grip = !!G.buttons[1]?.pressed, trig = !!G.buttons[0]?.pressed;
+      const grip = !!G.buttons[1]?.pressed, trig = !!G.buttons[0]?.pressed;   // keys: none — the headset's own UI: grip and trigger on the lasers
       const aim = steerAim(hand, dtSec ?? 1 / 72);
       const { ray, panel: panelAt, plate } = stickTo(side, aim, eye, !panelPress[side] && held?.hand !== side && resizing?.hand !== side);
       const panelNow = panelAt?.dist ?? null;

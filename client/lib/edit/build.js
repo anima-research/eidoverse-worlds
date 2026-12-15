@@ -298,8 +298,8 @@ export const ghostPose = () => (ghost ? { yaw: ghost.yaw, scale: ghost.scale, li
 function ghostKey(e) {
   if (!ghost || ghost.lib === '@light' || ghost.lib === '@empty' || e.ctrlKey || e.metaKey || e.altKey) return false;   // keys: ghostKeys
   const fine = !!e.shiftKey;   // keys: ghostKeys
-  if (e.code === 'KeyQ' || e.code === 'KeyE') ghost.yaw += (e.code === 'KeyQ' ? 1 : -1) * (fine ? GHOST_TURN_FINE : GHOST_TURN);
-  else if (e.code === 'Comma' || e.code === 'Period') { const k = fine ? GHOST_SIZE_FINE : GHOST_SIZE; ghost.scale = THREE.MathUtils.clamp(ghost.scale * (e.code === 'Period' ? k : 1 / k), 0.1, 12); }
+  if (e.code === 'KeyQ' || e.code === 'KeyE') ghost.yaw += (e.code === 'KeyQ' ? 1 : -1) * (fine ? GHOST_TURN_FINE : GHOST_TURN);   // keys: ghostKeys
+  else if (e.code === 'Comma' || e.code === 'Period') { const k = fine ? GHOST_SIZE_FINE : GHOST_SIZE; ghost.scale = THREE.MathUtils.clamp(ghost.scale * (e.code === 'Period' ? k : 1 / k), 0.1, 12); }   // keys: ghostKeys
   else return false;
   ghost.yaw = Math.atan2(Math.sin(ghost.yaw), Math.cos(ghost.yaw));
   flashHint(html`turned <b>${Math.round(ghost.yaw * 180 / Math.PI)}°</b> · size <b>×${ghost.scale.toFixed(2)}</b>`, 1500);
@@ -590,11 +590,11 @@ const escapeHooks = [];
 const escapeHook = () => escapeHooks.some((f) => f());
 export function setEscapeHook(fn) { escapeHooks.unshift(fn); }
 bus.on('key', (e) => {
-  if (e.code === 'Escape') {
+  if (e.code === 'Escape') {   // keys: none — build mode's Escape chain (editor key)
     if (e.repeat) return;
     if (dragging?.armed && cancelDrag()) { e.preventDefault(); return; }
     if (escapeHook()) { e.preventDefault(); return; }
-    if (e.menuClosed) return;
+    if (e.defaultPrevented) return;   // a menu or pop closed on this press (it declines default on document)
     if (structureTool()) setStructureTool(null);
     else if (cancelSocketArm()) { }
     else if (ghost || holdPending()) cancelGhost();
@@ -615,13 +615,13 @@ bus.on('key', (e) => {
   if (ghostKey(e)) return;
   if (socketKeyDown(e)) return;
   if (!e.ctrlKey && !e.metaKey && !e.altKey) {   // keys: toolKeys
-    const t = { KeyQ: 'select', KeyG: 'move', KeyE: 'rotate', KeyR: 'scale', KeyP: 'pivot' }[e.code];
+    const t = { KeyQ: 'select', KeyG: 'move', KeyE: 'rotate', KeyR: 'scale', KeyP: 'pivot' }[e.code];   // keys: toolKeys
     if (t) {
       if (t === getTool() && SPACES[t]?.length > 1) { const s = cycleSpace(t); flashHint(html`${t} in <b>${s}</b> axes · ${{ move: 'G', rotate: 'E' }[t]} again to switch`, 2200); return; }
       setTool(t); return;
     }
-    if (e.code === 'KeyF' && keyTarget()) { bus.emit('edit-find', keyTarget()); return; }
-    if (e.code === 'KeyX' && keyTarget()) { removeTargets(); return; }
+    if (e.code === 'KeyF' && keyTarget()) { bus.emit('edit-find', keyTarget()); return; }   // keys: none — F frames the selection (editor tool key)
+    if (e.code === 'KeyX' && keyTarget()) { removeTargets(); return; }   // keys: none — X removes the selection (editor tool key)
   }
-  if ((e.code === 'Delete' || e.code === 'Backspace') && keyTarget()) { e.preventDefault?.(); removeTargets(); }
+  if ((e.code === 'Delete' || e.code === 'Backspace') && keyTarget()) { e.preventDefault?.(); removeTargets(); }   // keys: none — Delete removes the selection (editor tool key)
 });

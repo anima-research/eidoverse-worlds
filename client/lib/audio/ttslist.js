@@ -153,7 +153,7 @@ export function renderVoiceList(host, { items, selected, on, busy, loading }) {
       }
     row.onclick = () => on.select?.(it.id);
     row.onkeydown = (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on.select?.(it.id); }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on.select?.(it.id); }   // keys: none — a focused row's Enter / Space (a button's own keys)
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); on.remove?.(it.id); }
     };
     pane.appendChild(row);
@@ -166,7 +166,7 @@ export function renderVoiceList(host, { items, selected, on, busy, loading }) {
   if (busy) { add.style.opacity = '.3'; add.style.pointerEvents = 'none'; }
   else {
     add.onclick = () => on.addFile?.();
-    add.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on.addFile?.(); } };
+    add.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on.addFile?.(); } };   // keys: none — a focused button's Enter / Space
   }
   host.appendChild(add);
   const ep = document.createElement('div');
@@ -175,7 +175,7 @@ export function renderVoiceList(host, { items, selected, on, busy, loading }) {
   ep.textContent = '+ add a speech server…';
   ep.title = 'the address of a text-to-speech server you are already running (ws:// or http://)';
   ep.onclick = () => on.addEndpoint?.();
-  ep.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on.addEndpoint?.(); } };
+  ep.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on.addEndpoint?.(); } };   // keys: none — a focused button's Enter / Space
   host.appendChild(ep);
   return host;
 }

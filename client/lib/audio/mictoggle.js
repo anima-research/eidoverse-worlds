@@ -1,6 +1,7 @@
 import { micOn, toggleMic, setPttHeld, pttHeld, roomHears, muteReason, laneSynthetic } from './micstate.js';
 import { setSTT, sttAvailable } from './stt.js';
 import { CONFIG } from '../base.js';
+import { commandIs, keyLabel } from '../../../shared/input.js';
 import { receivingVoice, setReceiveVoice, ensureSttConsent, sttConsented,
   isHushed, setHush, pttMode } from './voiceconsent.js';
 import { bus } from '../base.js';
@@ -171,7 +172,7 @@ function applyPairVisibility() {
 export const micLive = () => { try { return micIsOn(); } catch { return false; } };
 export const earOn = () => { try { return receivingVoice() && !isHushed(); } catch { return false; } };
 export { flipMic, flipEar };
-registerAction({ id: 'voice:mic', title: 'microphone on / off', group: 'voice', key: 'V', icon: 'mic',
+registerAction({ id: 'voice:mic', title: 'microphone on / off', group: 'voice', key: keyLabel('voice:mic'), icon: 'mic',
   keywords: ['mic', 'mute', 'unmute', 'talk', 'speak', 'voice'], run: () => flipMic() });
 registerAction({ id: 'voice:ear', title: 'hear voices on / off', group: 'voice', icon: 'headphones',
   keywords: ['ear', 'hush', 'deafen', 'headphones', 'listen', 'voice'], run: () => flipEar() });
@@ -299,7 +300,7 @@ const typingTarget = () => {
 };
 window.addEventListener('keydown', (e) => {
   if (e.repeat || typingTarget()) return;
-  if (e.code !== 'KeyV' || e.shiftKey) return;
+  if (!commandIs(e, 'voice:mic') || e.shiftKey) return;
   if (pttMode()) {
     if (micIsOn()) { setPttHeld(true); paint(); }
     return;
@@ -307,7 +308,7 @@ window.addEventListener('keydown', (e) => {
   flipMic();
 });
 window.addEventListener('keyup', (e) => {
-  if (e.code !== 'KeyV') return;
+  if (!commandIs(e, 'voice:mic')) return;
   setPttHeld(false);
   if (pttMode()) paint();
 });

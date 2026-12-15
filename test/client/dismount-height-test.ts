@@ -17,7 +17,7 @@ const STUBS: Record<string, string> = {
   core: `import * as THREE from ${JSON.stringify(THREE_PATH)}; export { THREE }; export const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 100); globalThis.__dm.THREE = THREE;`,
   base: `export const CONFIG = { name: 'me' }; export const bus = { on() {}, emit() {} };`,
   controller: `import * as THREE from ${JSON.stringify(THREE_PATH)};
-    export const myState = { pos: new THREE.Vector3(), yaw: 0, speed: 0, clip: 'idle' }; export const keys = new Set(); export const xrIntent = {};
+    export const myState = { pos: new THREE.Vector3(), yaw: 0, speed: 0, clip: 'idle' };
     export const camYaw = 0, camPitch = 0; export const setCamYaw = () => {}; export const updateFollowCamera = () => {};
     export const postures = []; export const setPosture = (p) => postures.push(p); export const setOccupyHook = () => {}; export const setMountedHook = () => {};
     globalThis.__dm.ctl = { myState, postures };`,
@@ -27,7 +27,7 @@ const STUBS: Record<string, string> = {
     export const mountTransform = (name, out) => { out.set(seatAt.p[0], seatAt.p[1], seatAt.p[2]); return { yaw: seatAt.yaw }; };
     export const socketWorldPos = () => null; export const setBodySeat = () => {}; export const seatSocket = () => socket; export const socketsOn = () => []; export const parentIdOf = () => null;
     globalThis.__dm.world = { avatarMounts, socket, entities };`,
-  input: `export const movementInput = (o = {}) => Object.assign(o, { moveX: 0, moveZ: 0, jump: false, run: false }); export const cancelPrompt = () => 'X';`,
+  input: `export const readActions = (o = {}) => Object.assign(o, { moveX: 0, moveZ: 0, axisX: 0, axisZ: 0, jump: false, run: false, leave: false }); export const cancelPrompt = () => 'X'; export const jumpPrompt = () => 'Space'; export const deviceLabel = () => 'WASD';`,
   arrivalhold: `export const heightHeld = () => false; export const heldFloor = () => null; export function holdHeightUntilSolid() {} export function releaseHeightHold() {}`,
   'avatar/occupybody': `export const driveOccupied = () => {}; export const releaseOccupied = () => {};`,
   remotes: `export const serverNow = () => Date.now();`,

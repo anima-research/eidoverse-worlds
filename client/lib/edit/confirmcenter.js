@@ -67,7 +67,7 @@ export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) settle(false); }
       else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (!e.repeat && armed(e)) settle(!e.target?.classList?.contains('cc-no')); }
       else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); (e.target === okB ? noB : okB).focus(); }
-      else { if (e.key === ' ') spaced(e); e.stopPropagation(); }   // typing here is never walking or a hotkey; Space clicks at its keyup
+      else { if (e.key === ' ') spaced(e); e.stopPropagation(); }   // keys: none — typing here is never walking or a hotkey; Space clicks at its keyup
     };
     let release = () => {};
     function settle(v) {
@@ -115,7 +115,7 @@ export function askCenter({ title, body = '', value = '', placeholder = '', ok =
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) settle(null); }
       else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (!e.repeat && armed(e)) settle(e.target === noB ? null : answer()); }
       else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); const ring = [inp, noB, okB], i = ring.indexOf(e.target); ring[(i + (e.shiftKey ? ring.length - 1 : 1)) % ring.length].focus(); }
-      else { if (e.key === ' ') spaced(e); e.stopPropagation(); }   // typing a name is never walking or a hotkey; Space clicks at its keyup
+      else { if (e.key === ' ') spaced(e); e.stopPropagation(); }   // keys: none — typing a name is never walking or a hotkey; Space clicks at its keyup
     };
     let release = () => {};
     function settle(v) {
@@ -166,7 +166,7 @@ export function chooseCenter({ title, body = '', choices = [], cancel = null, fo
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) settle(cancel); }
       else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); const i = btns.indexOf(e.target); if (!e.repeat && armed(e)) settle(i >= 0 ? choices[i].v : cancel); }
       else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); const i = btns.indexOf(e.target); btns[(i + (e.shiftKey ? btns.length - 1 : 1)) % btns.length].focus(); }
-      else { if (e.key === ' ') spaced(e); e.stopPropagation(); }   // typing here is never walking or a hotkey; Space clicks at its keyup
+      else { if (e.key === ' ') spaced(e); e.stopPropagation(); }   // keys: none — typing here is never walking or a hotkey; Space clicks at its keyup
     };
     let release = () => {};
     function settle(v) {
