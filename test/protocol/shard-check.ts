@@ -58,6 +58,8 @@ const says = (r: ReturnType<typeof merge>, re: RegExp) => r.problems.length > 0 
 { const g = good(); g[2].receipt.head = "b".repeat(40); ok(says(m(g), /different heads/), "M6 shards at different heads FAIL", m(g).problems); }
 { const r = m(good(), { head: "c".repeat(40) }); ok(says(r, /not this checkout's/), "M7 shards at a head other than the merging checkout's FAIL", r.problems); }
 { const g = good(); g.push({ ...g[0], file: "again.json" }); ok(says(m(g), /^shard 1\/4 reported twice/), "M8 the same shard twice FAILS", m(g).problems.slice(0, 2)); }
+{ const other = process.platform === "linux" ? "darwin" : "linux", on = suiteNamesOn(other), b = partition(on, loadTimes(other), 4), r = m(good(4, b, other));
+  ok(on.length !== names.length && r.problems.length === 0, `M8b shards from another OS (${other}) merge on this runner against THEIR suite list, not the merging runner's`, [on.length, names.length, r.problems.slice(0, 3)]); }
 { const g = [...good(), { file: "junk.json", receipt: null as unknown as Receipt }]; ok(says(m(g), /junk\.json: not a receipt/), "M9 a file that is not a receipt FAILS", m(g).problems); }
 { const r = merge(good(4), { of: 3, head: HEAD }); ok(says(r, /but this gate is 3 shards/), "M10 receipts of a 4-way split merged as 3 FAIL", r.problems.slice(0, 2)); }
 { const lossy = partition(names, times, 4).map((b, i) => (i === 3 ? [] : b));   // a partition that dropped a bin, on both sides
@@ -72,7 +74,7 @@ const says = (r: ReturnType<typeof merge>, re: RegExp) => r.problems.length > 0 
     "M14 a pull_request run's merged receipt names the PR's head and the merge's parents (the workflow header's promise), as each shard does", { prHead: r.merged.prHead, mergeOf: r.merged.mergeOf }); }
 // two OSes whose times certainly split the gate differently (the checked-in tables may one day agree: they are regenerated)
 const TWO: Record<string, Record<string, number>> = { win32: { [names[0]]: 5000 }, linux: { [names[1]]: 5000 } }, timesOf = (p: string) => TWO[p] ?? {};
-const w6 = partition(names, TWO.win32, 6), l6 = partition(names, TWO.linux, 6), split = /^shard \d\/6: (?:partition|assigned)/;
+const w6 = partition(suiteNamesOn("win32"), TWO.win32, 6), l6 = partition(suiteNamesOn("linux"), TWO.linux, 6), split = /^shard \d\/6: (?:partition|assigned)/;
 { // M15: the merge recomputes the split with the times of the OS the shards ran on, not the merging runner's
   const asWin = merge(good(6, w6, "win32"), { of: 6, head: HEAD, times: timesOf }), relabelled = merge(good(6, w6, "linux"), { of: 6, head: HEAD, times: timesOf });
   ok(partitionHash(w6) !== partitionHash(l6) && asWin.problems.length === 0 && says(relabelled, split),
