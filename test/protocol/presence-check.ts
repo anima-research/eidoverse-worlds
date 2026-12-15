@@ -661,23 +661,26 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const chairKeptHyst = await tryUntil("OutQ still hears at 21 m after unrelated chair move", () => outQ.since(koChair).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "chair-move-keeps-hyst")), { ms: 2500, step: 20 });
   await out.req("delete", { id: chairId });
 
-  outQ.at(170.5, 0); // 10.5 m = 1.05× of 10 m
+  const hasSay = (ms) => ms.some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.kind === "say"));
+  outQ.at(170.5, 0); await outQ.req("help"); // 10.5 m = 1.05× of 10 m
   const koWarm = outQ.msgs.length;
   await inQ.req("say", { text: "warm-at-105" });
   const warmed = await tryUntil("OutQ hears at 10.5 m (arms hysteresis)", () => outQ.since(koWarm).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "warm-at-105")), { ms: 2500, step: 20 });
   await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 2, radius: 10 } });
   // COAL1: NO pause — say in exact same tick MUST be silenced because refresh() clears hysteresis synchronously!
+  // Check for any `kind === "say"` entry (not bare `m.type === "log"`), because `ann.req("set")` emits a
+  // `{ kind: "request" | "change" }` log broadcast on outQ's separate socket that can land right after `ann`'s reply.
   const koShrunk = outQ.msgs.length;
   await inQ.req("say", { text: "silenced-same-tick-coal1" });
   await pause("confirm COAL1 same-tick world shrink clears 1.05× hysteresis", 120);
-  const heardAfterShrink = outQ.since(koShrunk).some((m) => m.type === "log");
+  const heardAfterShrink = hasSay(outQ.since(koShrunk));
   await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 3, radius: 20 } });
 
   // HC1: walked-in listener inside a room narrowed from 20 -> 5 m has hysteresis cleared synchronously
   await pause("let world-radius restore hold expire", 1050);
   const hcRoomR = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [16, 4, 16] }, "audio-volume": { label: "HcRoom", inOut: 1, outIn: 1, radius: 20 } } });
   const hcRoomId = hcRoomR.refs?.[0]?.id;
-  outQ.at(165.25, 0); // 5.25 m = 1.05× of 5 m, walked into HcRoom!
+  outQ.at(165.25, 0); await outQ.req("help"); // 5.25 m = 1.05× of 5 m, walked into HcRoom!
   const koHcWarm = outQ.msgs.length;
   await inQ.req("say", { text: "hc1-warm" });
   const hc1Warmed = await tryUntil("HC1 walked-in OutQ hears at 5.25 m", () => outQ.since(koHcWarm).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "hc1-warm")), { ms: 2500, step: 20 });
@@ -685,7 +688,7 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const koHcShrunk = outQ.msgs.length;
   await inQ.req("say", { text: "hc1-silenced" });
   await pause("confirm HC1 walked-in room shrink clears hysteresis synchronously", 120);
-  const hc1Leaked = outQ.since(koHcShrunk).some((m) => m.type === "log");
+  const hc1Leaked = hasSay(outQ.since(koHcShrunk));
   await out.req("delete", { id: hcRoomId });
 
   ok(!!wideNotice && !farGotDuringWiden && !!farGotAfterWiden && !!moveNotice && !!delNotice && !!agGotDel && !agGotLeft && !outGotDuringDel
