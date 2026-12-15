@@ -1,9 +1,11 @@
 import { MOVER } from "./mover.js";
 
 export const SHOVE_EPS = 1e-3;
-export const REACH = MOVER.track.cap;
+/** One authority walk (MOVER.track.cap, 4 m, measured in 3D), less a centimetre for the millimetre rounding on the wire. */
+export const REACH = MOVER.track.cap - 0.01;
 export const SCAN = 0.25;
-export const RINGS = [0.75, 1.5, 2.5, REACH];
+/** The last ring sits where a spot a whole step up or down is still within REACH (3.91 m at scale 1). */
+export const RINGS = [0.75, 1.5, 2.5, Math.sqrt(REACH ** 2 - MOVER.body.step ** 2)];
 export const SPOKES = 12;
 
 function standsFree(probe, x, y, z) {
@@ -21,12 +23,12 @@ function isFree(probe, pos, step, inside) {
 
 /** Where to put a body that is stuck at `pos`. `probe(x, y, z)` → {x, z, ground}: what the walker's collider resolver
  *  does to a body stood there (x/z moved: a wall shoved it). `inside(x, y, z)` → true when its feet are in something
- *  solid; `room(x, y, z)` → true when a body could stand there: inside nothing, nothing over it within its height.
- *  → {x, y, z, how} or null (nothing near is free: the caller offers a respawn). how 'free': as the walker has it, you
- *  stand (not shoved, feet within `step` of the ground) and you aren't inside anything: you stay where you are, walled
- *  in or under a low lintel alike; 'on-top': the nearest top above you a body has room on, no more than REACH up (the
- *  authority's one-step walk); 'nearby': the nearest spot with room whose ground is within a step of your height, up
- *  or down, out to the last of RINGS. */
+ *  solid; `room(x, y, z)` → true when a body could stand there. → {x, y, z, how} or null (nothing near is free: the
+ *  caller offers a respawn). how 'free': as the walker has it, you stand (not shoved, feet within `step` of the ground)
+ *  and you aren't `inside` anything: you stay where you are, walled in or under a low lintel alike; 'on-top': the
+ *  lowest top above you a body has room on, no more than REACH up; 'nearby': the first spot with room whose ground is
+ *  within a step of your height, up or down, ring by ring outward (each ring's SPOKES from +x), no more than REACH
+ *  away in 3D. REACH keeps either within one ordinary walk for the authority. */
 export function findFreeSpot(probe, pos, { step = MOVER.body.step, inside = null, room = null } = {}) {
   if (isFree(probe, pos, step, inside)) return { x: pos.x, y: pos.y, z: pos.z, how: 'free' };
   for (let h = pos.y + step + SCAN; h <= pos.y + REACH; h += SCAN) {
@@ -38,7 +40,7 @@ export function findFreeSpot(probe, pos, { step = MOVER.body.step, inside = null
       const a = (k / SPOKES) * Math.PI * 2;
       const x = pos.x + r * Math.cos(a), z = pos.z + r * Math.sin(a);
       const g = standsFree(probe, x, pos.y + step, z);
-      if (g !== null && g >= pos.y - step && g <= pos.y + step && roomy(room, x, g, z)) return { x, y: g, z, how: 'nearby' };
+      if (g !== null && g >= pos.y - step && g <= pos.y + step && Math.hypot(r, g - pos.y) <= REACH && roomy(room, x, g, z)) return { x, y: g, z, how: 'nearby' };
     }
   }
   return null;
@@ -47,7 +49,8 @@ export function findFreeSpot(probe, pos, { step = MOVER.body.step, inside = null
 /** The probe, inside and room findFreeSpot needs, read from client/lib/colliders.js (the walker's own resolver, which
  *  the browser and an agent's headless body both load): `C` = {resolveColliders, bodyRoom}; `V` = THREE.Vector3; `cap`
  *  = {r, tall}, the body's capsule (shared/bodyscale.js colliderFor). → {probe, step, inside, room}, ready to pass as
- *  findFreeSpot's options; step is the walker's own, scaled with the body as resolveColliders scales it. The probe never moves a live body. */
+ *  findFreeSpot's options; step is the walker's own, scaled with the body as resolveColliders scales it. `inside` is
+ *  bodyRoom's: feet within a box, never a mesh. The probe never moves a live body. */
 export function colliderProbes(C, V, heightAt, cap) {
   const v = new V();
   return {

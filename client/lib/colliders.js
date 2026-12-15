@@ -506,14 +506,12 @@ export function raySegment(origin, dir, far, ignoreId = null) {
 }
 
 const _brO = new THREE.Vector3(), _brRay = new THREE.Ray(), _brPost = new THREE.Box3();
-const AXES6 = [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
 /** A body standing at (x, y, z), `tall` high, as /unstuck reads it (shared/unstuck.js colliderProbes). → {inside, room}.
- *  inside: its feet are in something solid. A box: they are within it. An exact mesh: the ray straight down meets a
- *  triangle's back first (its normal along the ray: three-mesh-bvh's DoubleSide raycast answers either side at the
- *  same distance, so the distance alone can't tell), and so does the ray straight up, or at least four of six rays
- *  along the axes do; with no face under the feet or none over them, a mesh is never solid around them. A heuristic,
- *  not a point-in-mesh test. A support grid has no inside. room: nothing over the feet within `tall`; a grid counts by
- *  the cell they stand in, never by its box. */
+ *  inside: its feet are within a box (a box is solid all through). A mesh is never solid around them: a closed shell is
+ *  a boulder or a one-shell room alike, and only the walker's own test says a body there is held. A support grid has no
+ *  inside. room: a body could land here. Nothing over the feet within `tall` (a grid by the cell they stand in, never
+ *  its box), and on an exact mesh the face under them is a front face (three-mesh-bvh's DoubleSide raycast answers
+ *  either side at the same distance, so the normal tells), so nothing lands on an underside from within. */
 export function bodyRoom(x, y, z, tall) {
   let inside = false, room = true;
   const feet = y + 0.05, head = tall - 0.05;
@@ -530,15 +528,11 @@ export function bodyRoom(x, y, z, tall) {
       continue;
     }
     if (F.exact?.bvh) {
-      let backs = 0, above = null, floorBack = false;
-      for (const d of AXES6) {
-        _brRay.origin.copy(_brO); _brRay.direction.copy(d);
-        const hit = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
-        if (d.y === 1) above = hit;
-        const back = !!hit?.face && hit.face.normal.dot(d) > 0;
-        if (back) { backs++; if (d.y === -1) floorBack = true; }
-      }
-      if (floorBack && above?.face && (above.face.normal.y > 0 || backs >= 4)) inside = true;
+      _brRay.origin.copy(_brO); _brRay.direction.set(0, -1, 0);
+      const under = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
+      if (under?.face && under.face.normal.y < 0) room = false;
+      _brRay.direction.set(0, 1, 0);
+      const above = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
       if (above && above.distance < h) room = false;
       continue;
     }

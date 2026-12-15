@@ -83,6 +83,10 @@ function flightGround(x, z) {
 }
 
 export const flying = () => !!flight;
+let swimNow = false;
+/** Why my body isn't standing on anything right now, in words ('swimming', 'in the air': mid-jump or falling), or null when it
+ *  stands (flight is flying()'s). */
+export const offGround = () => (swimNow ? 'swimming' : !grounded || mantle ? 'in the air' : null);
 let speedCap = null;
 export function capSpeed(v, ms) { if (Number.isFinite(v) && ms > 0) speedCap = { v: Math.max(0, v), until: performance.now() + ms }; }
 
@@ -635,6 +639,7 @@ export function updateMe(dt, me) {
   const wst = wl != null ? waterStance(wl, ground, wadeH) : null;
   const support = wst ? wst.y : ground;
   const swimming = !!wst?.swimming;
+  swimNow = swimming;
   const blockedTop = lastBlockedTop();
   bumpTick(lastContacts(), dt);
   if (flight) {

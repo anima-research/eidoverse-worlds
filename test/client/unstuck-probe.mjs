@@ -1,12 +1,12 @@
 // gate: lane=browser
-// unstuck-probe — /unstuck and /respawn for a person, in the real client against an owned scratch world: what only a
-// browser shows. Caught inside an exact slab, a typed /unstuck lands the real walker on its top and gravity keeps it there;
-// the ∃ menu's Respawn row, pressed by a real mouse, gets a limp body up at the arrival place, one teleport on the record.
-// Where /unstuck puts you is unstuck-test; the words are command-replies; asked first is posture-tiles; the tracker's
-// part is put-settle; the menu's rows are dock-test.
+// unstuck-probe — /respawn for a person, in the real client against an owned scratch world: what only a browser shows.
+// The ∃ menu's Respawn row, pressed by a real mouse, gets a limp body up at the arrival place, its visible body there,
+// one teleport on the record. Where /unstuck puts you is unstuck-test (and unstuck-tools, through the real authority);
+// the words are command-replies; asked first is posture-tiles; the tracker's part is put-settle; the menu's rows are
+// dock-test. (killz-slumped is the agent's limp respawn; it has no browser, so these person rows can't fold into it.)
 //   bun test/client/unstuck-probe.mjs
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
-import { until, tryUntil, pause } from '../gate/wait.ts';
+import { tryUntil, pause } from '../gate/wait.ts';
 
 const { check, done } = checker();
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' }, worlds: ['unstuck'], owner: 'stuck' });
@@ -21,38 +21,10 @@ try {
 
   const pos = () => pg.evaluate(async () => { const p = (await import('./lib/player/controller.js')).myState.pos; return { x: p.x, y: p.y, z: p.z }; });
   const put = (x, y, z) => pg.evaluate(async ([x, y, z]) => { (await import('./lib/player/controller.js')).myState.pos.set(x, y, z); }, [x, y, z]);
-  const lines = () => pg.evaluate(() => [...(document.querySelector('#chatlog')?.children ?? [])].map((e) => e.textContent));
-  const say = async (t) => {
-    const n = (await lines()).length;
-    const left = await pg.evaluate((t) => {
-      const el = document.querySelector('#chatline'); el.value = t; el.dispatchEvent(new Event('input', { bubbles: true }));
-      for (let i = 0; i < 3 && el.value.trim(); i++) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-      return el.value;
-    }, t);
-    const now = await tryUntil(`a chat line answers ${t}`, async () => { const L = await lines(); return L.length > n ? L : null; }, { ms: 8000, step: 100 });
-    return { left, last: now?.at(-1) ?? '' };
-  };
   const moves = () => pg.evaluate(async () => {
     const r = await (await import('./lib/net.js')).sendRequest('history', { verbs: ['move'], limit: 200 });
     return (r?.entries ?? []).filter((e) => e.kind === 'request' && e.body?.args?.teleport === true).map((e) => ({ actor: e.actor, reason: e.body.args.reason ?? null }));
   });
-
-  const slab = await pg.evaluate(async () => {
-    const { THREE } = await import('./lib/core.js'); const C = await import('./lib/colliders.js');
-    const m = new THREE.Mesh(new THREE.BoxGeometry(6, 2.5, 6)); m.position.set(-10, 3.25, 0); m.updateMatrixWorld(true);
-    C.fitCollider('slab', m, { collide: 'exact' }); m.updateMatrixWorld(true); C.reindexCollider('slab');
-    return !!C.colliders.get('slab')?.exact;
-  });
-  check('(setup) an exact slab thicker than a body (2..4.5 m) floats over open ground', slab);
-  await put(-10, 3, 0);
-  const inSlab = await tryUntil('the walker settles the body inside the slab', async () => { const p = await pos(); return p.y > 1.9 && p.y < 3.2 ? p : null; }, { ms: 3000, step: 100 }) ?? await pos();
-  check('(control) the body is caught inside the slab: it stands on the slab\'s underside, its head in the slab', inSlab.y > 1.9 && inSlab.y < 3.2, JSON.stringify(inSlab));
-  const r3u = await say('/unstuck');
-  const onSlab = await pos();
-  check('P3 /unstuck typed in the chat line puts you on its top, never on its underside inside it, and says so', Math.abs(onSlab.y - 4.5) < 0.1 && /on top of what you were stuck in/.test(r3u.last), JSON.stringify({ onSlab, r3u }));
-  await pause('gravity runs on the slab', 1500);
-  const settled = await pos();
-  check('P3b …and you stay there once gravity has run (1.5 s)', Math.abs(settled.y - 4.5) < 0.1, JSON.stringify(settled));
 
   await put(5, 0, 5);
   const arrived = await pg.evaluate(async () => (await (await import('./lib/net.js')).sendRequest('move', { to: [5, 0, 5] }))?.ok === true);
