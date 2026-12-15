@@ -99,9 +99,11 @@ function activate(w, id, name, ev) {
   const anon = ANON_EVENTS.has(ev.on) || (GRIP_EVENTS.has(ev.on) && ev.seq === undefined);
   const hide = anon || privateSay === true;
   const actCause = privateSay === true ? sp.sponsorAt : cause;
+  // N-audit (#67): recorded depth must match recorded cause (depthOf walks a.cause); cascade limit above still checks true cause.
+  const actDepth = privateSay === true ? 1 + (actCause !== undefined ? scriptDepth(w, actCause) : 0) : depth;
   const actE = { kind: "request", actor: `script:${id}`, verb: "script", ...(actCause !== undefined ? { cause: actCause } : {}),
     body: { script: key, src: v.src, sponsor: sp.sponsor, sponsorAt: sp.sponsorAt, on: ev.on, ...(ev.by && !hide ? { trigger: { actor: ev.by, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) } } : {}),
-      event: hide ? anonEvent(recorded(event)) : recorded(event), seq: actSeq - 1, seed, depth, engine: SR.ENGINE, api: SR.API, ...(res.reads ? { reads: res.reads } : {}),
+      event: hide ? anonEvent(recorded(event)) : recorded(event), ...(privateSay === true ? { private: true } : { seq: actSeq - 1 }), seed, depth: actDepth, engine: SR.ENGINE, api: SR.API, ...(res.reads ? { reads: res.reads } : {}),
       ...(gates.length ? { bodies: gates.map((g) => ({ kind: g.kind, to: `body:${g.to}` })) } : {}), ...(uses.length ? { uses } : {}) } };
   const sayE = (t, c) => ({ kind: "say", actor: `script:${id}`, cause: c, body: { text: t } });
   let act, state = null;

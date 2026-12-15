@@ -309,6 +309,12 @@ let lastNoticedWorld = null;
 function onSpeechState(msg) {
   net.speechState = msg;
   const z = msg.zone ?? null;
+  if (msg.privacyLost && msg.notice) {
+    logChat('*', msg.notice);
+    toast(msg.notice, 'warn', 8000);
+    lastNoticedZone = null;
+    lastNoticedWorld = null;
+  }
   if (z?.notice) {
     if (lastNoticedZone?.id !== z.id || lastNoticedZone?.notice !== z.notice || lastNoticedWorld !== CONFIG.world) {
       logChat('*', z.notice);

@@ -28,10 +28,17 @@ export class SpeechGate {
   private volumes: any[] = [];
   private spawnPos: [number, number, number] = [0, 0, 0];
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Earliest log seq at which this world had proximity speech or any audio-volume (null = never active, pure legacy). */
+  private activeSince: number | null = null;
+  private scannedHistory = false;
   /** listener client → (`${mode}:${speakerKey}` → wasInRange) for 1.10× distance exit hysteresis */
   private inRange = new WeakMap<Client, Map<string, boolean>>();
   /** listener client → debounced zone state so threshold steps don't flap */
   private zoneHold = new WeakMap<Client, { id: string | null; pendingId: string | null; pendingAt: number }>();
+  /** speaker client → `inOut === 0` volume ids from the last `speech-state` actually sent (N-flicker fail-private) */
+  private lastSentPrivate = new WeakMap<Client, string[]>();
+  /** speaker client → cached set of embodied listener ids currently in range (O(N) row+column pose updates) */
+  private inRangeSets = new WeakMap<Client, Set<string>>();
   /** listener client → actorIds whose first log entry was withheld from this client so their display name is sent on next deliverable entry */
   private deferredNames = new WeakMap<Client, Map<string, string>>();
   /** say seq → set of actorIds who were eligible to hear it live */
@@ -43,9 +50,33 @@ export class SpeechGate {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
   }
 
+  private scanActiveSince() {
+    const entries: any[] | undefined = this.w.log?.live?.entries;
+    if (!Array.isArray(entries)) return;
+    for (let seq = 0; seq < entries.length; seq++) {
+      const e = entries[seq];
+      if (!e || typeof e !== "object") continue;
+      if (e.kind === "genesis" && e.body?.speech?.proximity === true) { this.activeSince = 0; return; }
+      if (e.kind !== "change") continue;
+      let ops: any[] = [];
+      try { ops = opsOf(e); } catch {}
+      for (const o of ops) {
+        if (!o || typeof o !== "object") continue;
+        const { id, comp, value } = o;
+        if (id === "@world" && comp === "speech" && value?.proximity === true) { this.activeSince = seq; return; }
+        if (comp === "audio-volume" && value && typeof value === "object") { this.activeSince = seq; return; }
+      }
+    }
+  }
+
   private refresh() {
+    if (!this.scannedHistory && Array.isArray(this.w.log?.live?.entries)) {
+      this.scannedHistory = true;
+      this.scanActiveSince();
+    }
     const seq = this.w.log?.seq ?? -1;
     if (seq === this.cacheSeq) return;
+    const initial = this.cacheSeq === -1;
     this.cacheSeq = seq;
     const st = this.w.log?.live?.state?.();
     if (!st) { this.cfg = { ...SPEECH_DEFAULTS }; this.volumes = []; this.spawnPos = [0, 0, 0]; return; }
@@ -53,6 +84,10 @@ export class SpeechGate {
     this.volumes = audioVolumesOf(st);
     const sp = st.entities?.["@world"]?.c?.spawn?.pos;
     this.spawnPos = pos3(sp) ?? [0, 0, 0];
+    if ((this.cfg.proximity || this.volumes.length > 0) && this.activeSince === null) {
+      // If already active on initial boot without finding the turning-on op (e.g. lazy state-cache prefix), fail closed from 0.
+      this.activeSince = initial ? 0 : Math.max(0, seq);
+    }
   }
 
   /** Whether proximity speech or any audio-volume is active in this world (false = exact legacy global behavior). */
@@ -80,11 +115,18 @@ export class SpeechGate {
     return null;
   }
 
+  private speakerClientOf(actor: string | null): Client | null {
+    if (!actor) return null;
+    for (const o of this.w.clients) {
+      if (!o.spectator && (o.surface ?? "world") === "world" && o.actorId === actor) return o;
+    }
+    return null;
+  }
+
   /** Authoritative speaker position for a log actor (embodied client, or script:<entityId>). */
   speakerPosOf(actor: string): [number, number, number] | null {
-    for (const o of this.w.clients) {
-      if (!o.spectator && (o.surface ?? "world") === "world" && o.actorId === actor) return this.posOf(o);
-    }
+    const c = this.speakerClientOf(actor);
+    if (c) return this.posOf(c);
     if (actor.startsWith("script:")) {
       const st = this.w.log?.live?.state?.();
       const pose = st ? worldPose(st, actor.slice(7)) : null;
@@ -135,6 +177,22 @@ export class SpeechGate {
       earmuffs: (isAux ? primary?.earmuffsRadius : listener.earmuffsRadius) ?? null,
       bodilessListener: bodiless,
     });
+    // N-flicker (#67): fail private while the speaker's last-sent speech-state still reports private (250 ms debounce
+    // or booth moved/disabled/deleted before the "no longer private" notice landed).
+    if (v.audible && speakerActor) {
+      const spkClient = this.speakerClientOf(speakerActor);
+      const heldPriv = spkClient ? this.lastSentPrivate.get(spkClient) : undefined;
+      if (heldPriv?.length) {
+        for (const vid of heldPriv) {
+          const vol = this.volumes.find((x) => x.id === vid);
+          if (!vol || !listenerPos || !audioVolumesAt([vol], listenerPos).length) {
+            v.audible = false;
+            v.gain = 0;
+            break;
+          }
+        }
+      }
+    }
     if (updateHysteresis) this.setIn(listener, mode, speakerKey, v.audible);
     return v;
   }
@@ -215,6 +273,18 @@ export class SpeechGate {
     const wired = entries.map(wireEntry);
 
     if (!active) {
+      // If the world was ever active (N-evict), record live audience for any new global says so post-booth global says
+      // stay readable while evicted booth says at >= activeSince still fail closed.
+      if (this.activeSince !== null) {
+        for (let i = 0; i < entries.length; i++) {
+          const e = entries[i];
+          if (e?.kind !== "say") continue;
+          const set = new Set<string>();
+          if (e.actor) set.add(String(e.actor));
+          for (const c of this.w.clients) if (c.actorId) set.add(c.actorId);
+          this.recordAudience(from + i, set);
+        }
+      }
       const basePayload = { type: "log", world: this.w.name, from, entries: wired, ...(allNames ? { names: allNames } : {}) };
       const raw = JSON.stringify(basePayload);
       for (const c of this.w.clients) {
@@ -331,6 +401,7 @@ export class SpeechGate {
   }
 
   private recordAudience(seq: number, set: Set<string>) {
+    if (this.activeSince === null) this.activeSince = seq;
     this.audience.set(seq, set);
     if (this.audience.size > MAX_AUDIENCE_MEMORY) {
       const oldest = this.audience.keys().next().value;
@@ -339,20 +410,24 @@ export class SpeechGate {
   }
 
   /** History / catch_up / readableSays / script-ring / attest filter for non-readChat readers.
-   *  Legacy worlds without @world.speech or audio-volumes (and no recorded booth says) behave identically to main.
-   *  Active worlds fail closed on unrecorded/evicted seqs so eviction never leaks private or out-of-range says. */
+   *  - Seqs before `activeSince` (or worlds never active) stay readable (legacy exact-main parity + N-gain).
+   *  - Seqs at or after `activeSince` with no live audience record fail closed forever, even after booth deletion (N-evict). */
   sayAudible(actor: string | null, seq: number): boolean {
     const set = this.audience.get(seq);
     if (set !== undefined) return !!actor && set.has(actor);
-    if (!this.isActive()) return true;
+    this.refresh();
+    if (this.activeSince === null || seq < this.activeSince) return true;
     return false;
   }
 
-  /** Whether `speakerActor` is currently inside ANY `inOut === 0` privacy booth (PB-safe across nested volumes). */
+  /** Whether `speakerActor` is currently inside ANY `inOut === 0` privacy booth, OR their last-sent speech-state is
+   *  still private (PB-safe + N-flicker fail-private). */
   sayIsPrivate(speakerActor: string): boolean {
     this.refresh();
     const sp = this.speakerPosOf(speakerActor);
-    return !!sp && audioVolumesAt(this.volumes, sp).some((v) => v.inOut === 0);
+    if (sp && audioVolumesAt(this.volumes, sp).some((v) => v.inOut === 0)) return true;
+    const spkClient = this.speakerClientOf(speakerActor);
+    return (spkClient ? (this.lastSentPrivate.get(spkClient)?.length ?? 0) : 0) > 0;
   }
 
   /** Script `on: ["say"]` gate (PD + PB): inside ANY `inOut === 0` booth, NO script hears booth speech
@@ -368,95 +443,141 @@ export class SpeechGate {
     this.syncStates(Date.now(), c);
   }
 
-  /** Event-driven hook on pose position change (replaces global 250 ms polling). */
-  onPoseMoved(_c: Client) {
-    if (!this.isActive()) return;
-    this.syncStates(Date.now());
+  private scheduleDebounce() {
+    if (!this.debounceTimer) {
+      this.debounceTimer = setTimeout(() => {
+        this.debounceTimer = null;
+        this.syncStates(Date.now());
+      }, ZONE_DEBOUNCE_MS);
+    }
   }
 
-  /** Push debounced `speech-state` updates when a client's active audio-volume, effective radius, or audible set changes. */
+  /** Recompute & send `speech-state` for one embodied client. Returns true if a zone debounce timer is pending. */
+  private syncClient(c: Client, embodied: Client[], now: number, force: boolean, cachedInRange?: Set<string>): boolean {
+    if (c.spectator || (c.surface ?? "world") !== "world") return false;
+    const myPos = this.posOf(c);
+    const rawVols = myPos ? audioVolumesAt(this.volumes, myPos) : [];
+    // PB (#67): any containing inOut===0 booth keeps priority for private state & notice even under an enclosing higher-priority volume.
+    const rawPriv = rawVols.find((v) => v.inOut === 0) ?? null;
+    const rawZone = rawPriv ?? rawVols[0] ?? null;
+    const rawId = rawZone?.id ?? null;
+
+    let hasPendingZone = false;
+    let hold = this.zoneHold.get(c);
+    // If the held booth was deleted or disabled out from under the occupant (N-edit), flip immediately so the loud
+    // "no longer private" notice lands right away instead of waiting 250 ms.
+    const heldGone = hold?.id != null && !this.volumes.some((v) => v.id === hold!.id);
+    if (!hold || force || heldGone) {
+      hold = { id: rawId, pendingId: rawId, pendingAt: now };
+      this.zoneHold.set(c, hold);
+    } else if (rawId !== hold.id) {
+      if (hold.pendingId !== rawId) {
+        hold.pendingId = rawId; hold.pendingAt = now;
+        hasPendingZone = true;
+      } else if (now - hold.pendingAt >= ZONE_DEBOUNCE_MS) {
+        hold.id = rawId;
+      } else {
+        hasPendingZone = true;
+      }
+    } else {
+      hold.pendingId = rawId; hold.pendingAt = now;
+    }
+
+    const activeZone = hold.id ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null;
+    const activeVols = activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : [];
+    const nowPrivateVols = activeVols.filter((v) => v.inOut === 0);
+    const nowPrivate = nowPrivateVols.length > 0;
+    const wasPrivate = (this.lastSentPrivate.get(c)?.length ?? 0) > 0;
+    const privacyLost = wasPrivate && !nowPrivate;
+    const zoneNotice = audioVolumeNotice(activeZone, this.cfg, activeVols);
+    const lostNotice = privacyLost ? "This room is no longer private — people outside can hear you now." : null;
+
+    let set = cachedInRange;
+    if (!set) {
+      set = new Set<string>();
+      for (const o of embodied) {
+        if (o === c) continue;
+        // Who can hear ME right now? (legibility: speaker = c, listener = o)
+        if (this.evalSpeech(c.actorId ?? null, c.actorId ?? c.id, myPos, o, "text", false).audible) set.add(o.id);
+      }
+      this.inRangeSets.set(c, set);
+    }
+    const inRange = [...set].sort();
+
+    const speakingRadius = activeZone?.audioRadius ?? (this.cfg.proximity ? this.cfg.radius : null);
+    const baseR = activeZone?.audioRadius ?? this.cfg.radius;
+    const baseNear = Math.min(activeZone?.audioNear ?? this.cfg.near, baseR);
+    const ear = c.earmuffsRadius ?? null;
+    const hearingRadius = (this.cfg.proximity || ear != null)
+      ? Math.min(this.cfg.proximity ? this.cfg.radius : Infinity, ear ?? Infinity)
+      : null;
+
+    const msg = {
+      type: "speech-state",
+      proximity: this.cfg.proximity,
+      near: baseNear,
+      radius: baseR,
+      speakingRadius,
+      effectiveRadius: hearingRadius,
+      earmuffs: ear,
+      inRange,
+      ...(privacyLost ? { privacyLost: true, notice: lostNotice } : {}),
+      zone: activeZone ? {
+        id: activeZone.id,
+        label: activeZone.label,
+        private: nowPrivate,
+        inOut: activeZone.inOut,
+        outIn: activeZone.outIn,
+        ...(activeZone.audioNear != null ? { near: activeZone.audioNear } : {}),
+        ...(activeZone.audioRadius != null ? { radius: activeZone.audioRadius } : {}),
+        ...(zoneNotice ? { notice: zoneNotice } : {}),
+      } : null,
+    };
+    const key = JSON.stringify(msg);
+    if (key !== c.speechStateKey) {
+      c.speechStateKey = key;
+      try { c.ws.send(key); } catch {}
+      // Update fail-private hold ONLY once the state transition has actually been sent (N-flicker).
+      if (nowPrivate) this.lastSentPrivate.set(c, nowPrivateVols.map((v) => v.id));
+      else this.lastSentPrivate.delete(c);
+    }
+    return hasPendingZone;
+  }
+
+  /** Event-driven O(N) pose hook: recomputes ONLY the mover's row (who hears mover) and column (who mover hears). */
+  onPoseMoved(mover: Client) {
+    if (!this.isActive()) return;
+    if (mover.spectator || (mover.surface ?? "world") !== "world") return;
+    const now = Date.now();
+    this.refresh();
+    const embodied = [...this.w.clients].filter((o) => !o.spectator && (o.surface ?? "world") === "world");
+    let hasPendingZone = this.syncClient(mover, embodied, now, false);
+    for (const o of embodied) {
+      if (o === mover) continue;
+      const cached = this.inRangeSets.get(o);
+      if (!cached) {
+        if (this.syncClient(o, embodied, now, false)) hasPendingZone = true;
+        continue;
+      }
+      const audible = this.evalSpeech(o.actorId ?? null, o.actorId ?? o.id, this.posOf(o), mover, "text", false).audible;
+      const had = cached.has(mover.id);
+      if (audible !== had) {
+        if (audible) cached.add(mover.id); else cached.delete(mover.id);
+        if (this.syncClient(o, embodied, now, false, cached)) hasPendingZone = true;
+      }
+    }
+    if (hasPendingZone) this.scheduleDebounce();
+  }
+
+  /** Push debounced `speech-state` updates on joins, leaves, world config/zone edits, earmuffs, or debounce flush. */
   syncStates(now = Date.now(), forceClient?: Client) {
     this.refresh();
     const embodied = [...this.w.clients].filter((o) => !o.spectator && (o.surface ?? "world") === "world");
     const targets = forceClient ? [forceClient] : embodied;
     let hasPendingZone = false;
     for (const c of targets) {
-      if (c.spectator || (c.surface ?? "world") !== "world") continue;
-      const myPos = this.posOf(c);
-      const rawVols = myPos ? audioVolumesAt(this.volumes, myPos) : [];
-      // PB (#67): any containing inOut===0 booth keeps priority for private state & notice even under an enclosing higher-priority volume.
-      const rawPriv = rawVols.find((v) => v.inOut === 0) ?? null;
-      const rawZone = rawPriv ?? rawVols[0] ?? null;
-      const rawId = rawZone?.id ?? null;
-
-      let hold = this.zoneHold.get(c);
-      if (!hold || forceClient === c) {
-        hold = { id: rawId, pendingId: rawId, pendingAt: now };
-        this.zoneHold.set(c, hold);
-      } else if (rawId !== hold.id) {
-        if (hold.pendingId !== rawId) {
-          hold.pendingId = rawId; hold.pendingAt = now;
-          hasPendingZone = true;
-        } else if (now - hold.pendingAt >= ZONE_DEBOUNCE_MS) {
-          hold.id = rawId;
-        } else {
-          hasPendingZone = true;
-        }
-      } else {
-        hold.pendingId = rawId; hold.pendingAt = now;
-      }
-
-      const activeZone = hold.id ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null;
-      const activeVols = activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : [];
-      const notice = audioVolumeNotice(activeZone, this.cfg, activeVols);
-      const inRange: string[] = [];
-      for (const o of embodied) {
-        if (o === c) continue;
-        // Who can hear ME right now? (legibility: speaker = c, listener = o)
-        const v = this.evalSpeech(c.actorId ?? null, c.actorId ?? c.id, myPos, o, "text", false);
-        if (v.audible) inRange.push(o.id);
-      }
-      inRange.sort();
-
-      const speakingRadius = activeZone?.audioRadius ?? (this.cfg.proximity ? this.cfg.radius : null);
-      const baseR = activeZone?.audioRadius ?? this.cfg.radius;
-      const baseNear = Math.min(activeZone?.audioNear ?? this.cfg.near, baseR);
-      const ear = c.earmuffsRadius ?? null;
-      const hearingRadius = (this.cfg.proximity || ear != null)
-        ? Math.min(this.cfg.proximity ? this.cfg.radius : Infinity, ear ?? Infinity)
-        : null;
-
-      const msg = {
-        type: "speech-state",
-        proximity: this.cfg.proximity,
-        near: baseNear,
-        radius: baseR,
-        speakingRadius,
-        effectiveRadius: hearingRadius,
-        earmuffs: ear,
-        inRange,
-        zone: activeZone ? {
-          id: activeZone.id,
-          label: activeZone.label,
-          private: activeVols.some((v) => v.inOut === 0),
-          inOut: activeZone.inOut,
-          outIn: activeZone.outIn,
-          ...(activeZone.audioNear != null ? { near: activeZone.audioNear } : {}),
-          ...(activeZone.audioRadius != null ? { radius: activeZone.audioRadius } : {}),
-          ...(notice ? { notice } : {}),
-        } : null,
-      };
-      const key = JSON.stringify(msg);
-      if (key !== c.speechStateKey) {
-        c.speechStateKey = key;
-        try { c.ws.send(key); } catch {}
-      }
+      if (this.syncClient(c, embodied, now, forceClient === c)) hasPendingZone = true;
     }
-    if (hasPendingZone && !this.debounceTimer) {
-      this.debounceTimer = setTimeout(() => {
-        this.debounceTimer = null;
-        this.syncStates(Date.now());
-      }, ZONE_DEBOUNCE_MS);
-    }
+    if (hasPendingZone) this.scheduleDebounce();
   }
 }

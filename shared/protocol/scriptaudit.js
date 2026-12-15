@@ -101,6 +101,7 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
     if (d > maxD) flags.push({ seq, check: "depth-limit", view: d });
     if (seedOf(a.world, seq, `${id}/${b.script}`) !== b.seed) flags.push({ seq, check: "seed", why: "seed isn't H(world, act seq, script key)" });
     if (!run) return;
+    if (b.on === "say" && b.private === true) { skipped.push({ seq, why: "triggered by a say inside a privacy booth, which the act withholds: it can't be re-run" }); return; }
     const st = fold(L, { until: b.seq }); const v = st.entities[id]?.c[b.script];
     if (!v || v.src !== b.src) { flags.push({ seq, check: "src", claimed: b.src, view: v?.src ?? null }); return; }
     let blob; try { blob = getBlob(b.src); } catch { flags.push({ seq, check: "src", why: "the source blob is missing" }); return; }

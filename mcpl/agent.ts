@@ -760,6 +760,10 @@ export class WorldAgent {
           case "speech-state": {
             this.speechState = msg;
             const z = (msg as any).zone ?? null;
+            if ((msg as any).privacyLost && (msg as any).notice) {
+              this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: (msg as any).notice });
+              this.lastPrivateZone = null;
+            }
             if (z?.notice) {
               if (this.lastPrivateZone?.id !== z.id || this.lastPrivateZone?.notice !== z.notice) {
                 this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: z.notice });

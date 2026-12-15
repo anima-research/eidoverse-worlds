@@ -143,7 +143,7 @@ Events (`e`): every event has `on`.
   identity; a hold a world's load ends is `return` with its `return-held` or return-home act, or `drop` with no act and
   so none, recording no identity, as `grab`). `grab` and `release` reach every
   script whose scope covers the thing (`self` on the thing itself; `subtree` or ids for a game that watches its pieces);
-- `say`: `by`, `text`, `to?`, `seq`;
+- `say`: `by`, `text`, `to?`, `seq`. When the speaker is inside a privacy booth (`audio-volume` with `inOut: 0`), only scripts whose sponsor holds `readChat` fire, and the recorded script act sets `private: true`, chains `cause` to `sponsorAt` (with matching recorded `depth`, while the live cascade-depth limit still counts the real chain), and omits `trigger`, `event.by`, `event.seq`, and `body.seq` so the public log leaks neither who spoke nor which seq triggered it. `auditScripts` verifies `sponsor`, `depth`, and `seed` on these acts and reports their re-run as `skipped` rather than flagging missing `input`;
 - `enter` / `leave`: `by`, live only: the act records no identity for an arrival or a departure (no `trigger` actor, no
   `event.by`), so the log never holds who came and went because a script listened. How an auditor re-runs one with
   stand-ins: "Auditing a script", below;
