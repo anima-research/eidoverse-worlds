@@ -78,6 +78,33 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$LOCALAPPDATA/ms-playwright")" /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /Q
+      - name: video-probe's tools, on the shards that run it (mediamtx and ffmpeg; #367)
+        # each OS's package manager; mediamtx on Linux and Windows is a pinned release, checked against its sha256
+        shell: bash
+        env:
+          MEDIAMTX: v1.22.1
+          MEDIAMTX_SHA256_LINUX: 654fefeaefacec7af6b439ab918cddef24189111a50a6df23ee29aa0c0c31d13
+          MEDIAMTX_SHA256_WINDOWS: 6e089bab90e6bc95ac1493665935c27c6f0c317df085785f14ed704c366b80a2
+        run: |
+          set -euo pipefail
+          plan="$(bun test/gate/run.ts --shard "${{ matrix.shard }}/${{ matrix.of }}" --plan)"
+          case " $(printf '%s\n' "$plan" | sed -n 's/^  suites //p') " in *" video-probe "*) ;; *) echo "video-probe is not in this shard"; exit 0 ;; esac
+          d="$RUNNER_TEMP/mediamtx"; mkdir -p "$d"; cd "$d"
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+              asset="mediamtx_${MEDIAMTX}_linux_amd64.tar.gz"; sum="$MEDIAMTX_SHA256_LINUX" ;;
+            macOS) brew install mediamtx ffmpeg; asset="" ;;
+            Windows) choco install ffmpeg -y --no-progress
+              asset="mediamtx_${MEDIAMTX}_windows_amd64.zip"; sum="$MEDIAMTX_SHA256_WINDOWS" ;;
+          esac
+          if [ -n "$asset" ]; then
+            curl -fsSL -o "$asset" "https://github.com/bluenviron/mediamtx/releases/download/$MEDIAMTX/$asset"
+            echo "$sum  $asset" | sha256sum -c -
+            case "$asset" in *.zip) unzip -o -q "$asset" mediamtx.exe ;; *) tar -xzf "$asset" mediamtx ;; esac
+            if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$d" >> "$GITHUB_PATH"; else echo "$d" >> "$GITHUB_PATH"; fi
+            export PATH="$d:$PATH"
+          fi
+          mediamtx --version; ffmpeg -hide_banner -version | sed -n 1p
       - name: asset library (pinned in run.ts)
         shell: bash
         run: bun test/gate/run.ts --library "$RUNNER_TEMP/eidoverse-video"
