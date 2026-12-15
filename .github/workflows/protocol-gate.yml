@@ -87,7 +87,7 @@ jobs:
           MEDIAMTX_SHA256_WINDOWS: 6e089bab90e6bc95ac1493665935c27c6f0c317df085785f14ed704c366b80a2
         run: |
           set -euo pipefail
-          plan="$(bun test/gate/run.ts --shard "${{ matrix.shard }}/${{ matrix.of }}" --plan)"
+          plan="$(bun test/gate/run.ts --shard "${{ matrix.shard }}/${{ matrix.of }}" --plan | tr -d '\r')"
           case " $(printf '%s\n' "$plan" | sed -n 's/^  suites //p') " in *" video-probe "*) ;; *) echo "video-probe is not in this shard"; exit 0 ;; esac
           d="$RUNNER_TEMP/mediamtx"; mkdir -p "$d"; cd "$d"
           case "$RUNNER_OS" in
@@ -100,7 +100,7 @@ jobs:
           if [ -n "$asset" ]; then
             curl -fsSL -o "$asset" "https://github.com/bluenviron/mediamtx/releases/download/$MEDIAMTX/$asset"
             echo "$sum  $asset" | sha256sum -c -
-            case "$asset" in *.zip) unzip -o -q "$asset" mediamtx.exe ;; *) tar -xzf "$asset" mediamtx ;; esac
+            case "$asset" in *.zip) tar -xf "$asset" mediamtx.exe ;; *) tar -xzf "$asset" mediamtx ;; esac
             if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$d" >> "$GITHUB_PATH"; else echo "$d" >> "$GITHUB_PATH"; fi
             export PATH="$d:$PATH"
           fi

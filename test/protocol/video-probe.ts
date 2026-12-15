@@ -93,7 +93,7 @@ check('the synthetic OBS feed is publishing (the appliance says ready)', await r
 // ---- the sequencer ----
 writeFileSync(join(SCR, 'sources.json'), JSON.stringify({ sources: entry }, null, 2));
 const world = await ownedWorld({ worlds: ['vprobe'], owner: 'owner', env: { VIDEO_SOURCES: join(SCR, 'sources.json'), TRUST_NAMES: '1', VERB_RATE: '1000',
-  EIDOVERSE_DIR: process.env.EIDOVERSE_DIR ?? join(process.env.HOME!, 'origin/eidoverse-video') } });
+  EIDOVERSE_DIR: process.env.EIDOVERSE_DIR ?? join(ROOT, '..', 'eidoverse-video') } });
 
 // ---- two browser processes ----
 // small pages: the probe reads state, not pixels, and software GL's cost is per pixel (#367)
@@ -152,8 +152,8 @@ try {
     const builds = await pg.evaluate(() => import('/lib/realize/videos.js').then((v: any) => v._builds.map((x: any) => `${x.why}@${x.at}`)));
     const rafN = await raf.catch((e: any) => `(lost: ${String(e.message).slice(0, 60)})`);
     console.log(`   browser ${n}: page rAF ${rafN} in 3 s; video frames ${(b?.frames ?? 0) - (a?.frames ?? 0)}; builds ${builds.join(', ')}`);
-    // frames presented (requestVideoFrameCallback) is the evidence: over 30, or at least 5 where the page itself draws under 31 (software GL under load: #367); a stopped screen must not say playing
-    check(`B. browser ${n}'s frames advance over 3 s (presented frames, not a held one)`, (b?.frames ?? 0) - (a?.frames ?? 0) >= (typeof rafN === 'number' && rafN < 31 ? 5 : 31) && b?.state === 'playing', JSON.stringify({ a, b, rafN }));
+    // frames presented (requestVideoFrameCallback) is the evidence: half the page's own rAF count, between 5 and 31 (software GL under load: #367); a stopped screen must not say playing
+    check(`B. browser ${n}'s frames advance over 3 s (presented frames, not a held one)`, (b?.frames ?? 0) - (a?.frames ?? 0) >= (typeof rafN === 'number' ? Math.max(5, Math.min(31, Math.floor(rafN / 2))) : 31) && b?.state === 'playing', JSON.stringify({ a, b, rafN }));
   }
   check('B. the appliance holds one WebRTC session per viewer', (await sessions()) === 2, String(await sessions()));
 
