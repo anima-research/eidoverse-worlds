@@ -20,6 +20,7 @@ import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { suite } from "../gate/suite.ts";
+import { until } from "../gate/wait.ts";
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 const STUB = here('../stubs/put-settle-stub.mjs');
 plugin({
@@ -300,7 +301,7 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
   S.replica.sim = null; S.entities.delete('p-crate'); delete S.replica.st.entities['p-crate'];
 }
 
-// ---- track-teleport (folded from track-teleport-test.ts): forced track re-arrival throttle & noTeleport shove guard
+// ---- track-teleport (folded from track-teleport-test.ts): forced track re-arrival throttle & noTeleport shove guard; moveTracked, the ask /unstuck and /respawn make
 {
   const prevNow = (globalThis.performance as any).now;
   let tt = 0;
@@ -341,6 +342,29 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
     const body = src.slice(src.indexOf('async function shove('), src.indexOf('\n}\n', src.indexOf('async function shove('))).replace(/^\s*\/\/.*$/gm, '');
     check('shove sends its punt with noTeleport, so the not-here re-arrive cannot teleport', /sendRequest\(\s*'punt'\s*,\s*\{[^}]*\}\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*,?\s*\)/.test(body), body.slice(0, 200));
     check('…and its first track, before the punt, is noTeleport too (bot #391 37)', /\btrack\(\s*true\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*\)/.test(body), body.slice(0, 200));
+
+    // moveTracked (/unstuck and /respawn): one ask, and the tracker makes no move of its own for it
+    S.setReply(() => ({ ok: true })); bus.emit('cut-adopted');
+    me.root.position.set(5, 0, 5); tt = 60_000; await tp.physicsApi.track();
+    me.root.position.set(0, 0, 0); const n = S.sent.length;
+    const r = await tp.moveTracked([0, 0, 0], { teleport: true }); tt = 61_000; await frame();
+    const moves = S.sent.slice(n).filter(([v]: any) => v === 'move');
+    check('P11 a /respawn the world agrees to is one teleport: the tracker takes the new place as its own and sends no move after it', r?.ok && moves.length === 1 && moves[0][1].teleport === true, JSON.stringify(moves));
+
+    const answers: ((v: any) => void)[] = [];
+    S.setReply((verb: string) => (verb === 'move' ? new Promise((res) => { answers.push(res); }) : { ok: true }));
+    const n2 = S.sent.length; const asked = tp.moveTracked([1, 0, 0]);
+    me.root.position.set(2.5, 0, 0); tt = 62_000; await frame();
+    await until('the move is asked', () => answers.length || null, { ms: 2000 }); for (const a of answers) a({ ok: true }); await asked; await frame();
+    const moves2 = S.sent.slice(n2).filter(([v]: any) => v === 'move');
+    check('P12 while /unstuck\'s move waits for its answer, the tracker sends no move though the body has moved on', moves2.length === 1, JSON.stringify(moves2));
+
+    const late = { ok: false, refused: { code: 'timeout', reason: "the authority didn't answer 'move' in 15 s", mayHaveLanded: true } };
+    for (const [row, seen, ok] of [['P13 a timed-out move that look has landed counts as done', [3, 0, 0], true], ['P13b one that look has elsewhere didn\'t land, and says so', [1, 0, 0], false]] as [string, number[], boolean][]) {
+      S.setReply((verb: string) => (verb === 'move' ? late : verb === 'look' ? { ok: true, bodies: [{ id: 'me', at: seen }] } : { ok: true }));
+      const r3 = await tp.moveTracked([3, 0, 0]);
+      check(row, ok ? r3?.ok === true && r3.late === true : r3?.ok === false && r3.refused?.didntLand === true && r3.refused?.mayHaveLanded === false && r3.refused?.at?.[0] === 1, JSON.stringify(r3));
+    }
   } finally {
     (globalThis.performance as any).now = prevNow;
   }

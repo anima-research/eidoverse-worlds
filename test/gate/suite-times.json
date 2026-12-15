@@ -449,7 +449,10 @@
   "capnotice-probe": 30.6,
   "platecard": 0.3,
   "video-probe": 20.3,
-  "videos": 0.5
+  "videos": 0.5,
+  "unstuck": 0.3,
+  "unstuck-tools": 1.2,
+  "unstuck-probe": 66.9
  },
  "darwin": {
   "kernel": 0.1,
@@ -900,7 +903,10 @@
   "emenu-probe": 59,
   "capnotice-probe": 30.6,
   "platecard": 0.3,
-  "videos": 0.5
+  "videos": 0.5,
+  "unstuck": 0.3,
+  "unstuck-tools": 1.2,
+  "unstuck-probe": 66.9
  },
  "win32": {
   "kernel": 0.2,
@@ -1351,6 +1357,9 @@
   "emenu-probe": 59,
   "capnotice-probe": 30.6,
   "platecard": 0.3,
-  "videos": 0.5
+  "videos": 0.5,
+  "unstuck": 0.3,
+  "unstuck-tools": 1.2,
+  "unstuck-probe": 66.9
  }
 }

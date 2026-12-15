@@ -132,5 +132,6 @@ export function ringActionEntries() {
   return [
     ...POSTURES.map((k) => ({ svg: nameSvg(k), label: k, on: () => (k === 'lie' ? getPosture() === 'lie' : k === 'sit' ? getPosture() === 'sit' : false), close: true, act: () => posture(k) })),
     ...ANIM_ORDER.map((name) => ({ svg: nameSvg(name), label: name, close: true, act: () => { getMe()?.playOnce(name); myState.anim = name; } })),
+    ...['unstuck', 'respawn'].map((cmd) => ({ svg: nameSvg(cmd), label: cmd, close: true, act: () => bus.emit('command', { cmd }) })),
   ];
 }

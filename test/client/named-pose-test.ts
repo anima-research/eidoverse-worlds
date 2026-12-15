@@ -301,7 +301,7 @@ async function browserOwnerPart() {
   }));
   mock.module(base + "base.js", () => ({ ...realBase, CONFIG: BENCH_CONFIG, bus, report() {}, tee() {} }));
   mock.module(base + "terrain.js", () => ({ heightAt: () => 0, setWaterField() {}, rainSurfaceAt: () => 0 }));
-  mock.module(base + "colliders.js", () => ({ resolveColliders: () => 0, lastBlockedTop: () => 0, findSeat: () => null, raySegment: () => null,
+  mock.module(base + "colliders.js", () => ({ resolveColliders: () => 0, lastBlockedTop: () => 0, findSeat: () => null, raySegment: () => null, bodyRoom: () => ({ inside: false, room: true }),
     frameOf: () => null, lastContacts: () => [], colliders: new Map() }));
   mock.module(base + "arrivalhold.js", () => ({ heightHeld: () => false, heldFloor: () => null, holdHeightUntilSolid() {}, releaseHeightHold() {} }));   // the arrival hold reads the models realizer, which is not under test
   mock.module(base + "assets.js", () => ({ forgetBytes() {}, primeFiles: async () => {} }));

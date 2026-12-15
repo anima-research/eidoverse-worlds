@@ -45,6 +45,8 @@ export const COMMANDS = [
   { name: 'fork', aliases: ['copy'], help: '/fork <new-name> — copy this world as it stands into a new one (its chat stays here) (owner)' },
   { name: 'newworld', aliases: ['found'], help: '/newworld <name> [title] — found a new, empty world that you own (signed in)' },
   { name: 'reset', aliases: ['erase'], help: 'erase this world back to zero, archived not destroyed (owner)' },
+  { name: 'unstuck', help: 'Caught inside something? /unstuck lifts you onto its top, or moves you a few metres to a free spot nearby.' },
+  { name: 'respawn', help: '/respawn takes you back to the world\'s arrival place.' },
   { name: 'goto', help: '/goto <name> — how far away someone is, and which way' },
   { name: 'clear', help: 'clear your chat log' },
   { name: 'receipt', help: '/receipt [secs] — a performance receipt for a bug report: fps and frame times, GPU, backend, quality tier; downloads a JSON file' },

@@ -278,6 +278,11 @@ ringActionEntries().find((e: any) => e.label === 'stand')!.act();
 check('the ring\'s stand entry takes the same path', postureCalls[0] === 'standUp');
 { ANIM_ORDER.push('rock & roll'); const svg = ringActionEntries().find((e: any) => e.label === 'rock & roll')?.svg ?? ''; ANIM_ORDER.pop();
   check('a ring entry\'s name is escaped in its SVG (a bare & would leave the image blank)', svg.includes('rock &amp; roll') && !/&(?!amp;|lt;|gt;|quot;|#39;)/.test(svg), svg); }
+{ const cmds: any[] = []; bus.on('command', (p: any) => cmds.push(p));
+  const ring = ringActionEntries(), u = ring.find((e: any) => e.label === 'unstuck'), r = ring.find((e: any) => e.label === 'respawn');
+  u?.act(); r?.act();
+  check('XR1 the ring\'s actions carry unstuck and respawn (a headset has no ∃ menu), each running its command and closing the ring',
+    !!u && !!r && u.close === true && r.close === true && JSON.stringify(cmds) === JSON.stringify([{ cmd: 'unstuck' }, { cmd: 'respawn' }]), JSON.stringify(cmds)); }
 myState.clip = 'sit'; paint();
 check('the sit tile is lit while the body\'s clip is sit', tile('[data-posture=sit]').classList.contains('on') && !tile('[data-posture=stand]').classList.contains('on'));
 myState.clip = null; paint();

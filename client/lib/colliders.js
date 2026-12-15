@@ -28,6 +28,10 @@ function buildExact(obj) {
       if(o.isInstancedMesh){o.getMatrixAt(i,instance);transform.multiply(instance);}
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       g.applyMatrix4(transform);
+      if (transform.determinant() < 0) {
+        const p = g.getAttribute('position');
+        for (let t = 0; t + 2 < p.count; t += 3) { const x = p.getX(t + 1), y = p.getY(t + 1), z = p.getZ(t + 1); p.setXYZ(t + 1, p.getX(t + 2), p.getY(t + 2), p.getZ(t + 2)); p.setXYZ(t + 2, x, y, z); }
+      }
       const clean = new THREE.BufferGeometry();
       clean.setAttribute('position',g.getAttribute('position'));
       geoms.push(clean);
@@ -499,6 +503,48 @@ export function raySegment(origin, dir, far, ignoreId = null) {
     }
   }
   return bestT === Infinity ? null : bestT;
+}
+
+const _brO = new THREE.Vector3(), _brRay = new THREE.Ray(), _brPost = new THREE.Box3();
+/** A body standing at (x, y, z), `tall` high, as /unstuck reads it (shared/unstuck.js colliderProbes). → {inside, room}.
+ *  inside: its feet are within a box (a box is solid all through). A mesh is never solid around them: a closed shell is
+ *  a boulder or a one-shell room alike, and only the walker's own test says a body there is held. A support grid has no
+ *  inside. room: a body could land here. Nothing over the feet within `tall` (a grid by the cell they stand in, never
+ *  its box), and on an exact mesh the face under them is a front face (three-mesh-bvh's DoubleSide raycast answers
+ *  either side at the same distance, so the normal tells), so nothing lands on an underside from within. */
+export function bodyRoom(x, y, z, tall) {
+  let inside = false, room = true;
+  const feet = y + 0.05, head = tall - 0.05;
+  for (const [, e] of nearColliders(x, z, 0.5)) {
+    if (!e.box || e.mask || e.camGhost) continue;
+    const F = frameOf(e), o = e.obj, s = o.scale?.x || 1, h = head / s;
+    _brO.set(x - o.position.x, feet - o.position.y, z - o.position.z);
+    if (F.yaw) _brO.applyAxisAngle(UP, -F.yaw);
+    _brO.divideScalar(s);
+    if (F.grid) {
+      const g = F.grid, gx = Math.floor(((_brO.x - g.minX) / g.w) * g.n), gz = Math.floor(((_brO.z - g.minZ) / g.d) * g.n);
+      const top = gx >= 0 && gx < g.n && gz >= 0 && gz < g.n ? g.tops[gz * g.n + gx] : null;
+      if (top !== null && top > _brO.y && top - _brO.y < h) room = false;
+      continue;
+    }
+    if (F.exact?.bvh) {
+      _brRay.origin.copy(_brO); _brRay.direction.set(0, -1, 0);
+      const under = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
+      if (under?.face && under.face.normal.y < 0) room = false;
+      _brRay.direction.set(0, 1, 0);
+      const above = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
+      if (above && above.distance < h) room = false;
+      continue;
+    }
+    let box = F.box;
+    if (F.pillar) {
+      const mx = (box.min.x + box.max.x) / 2, mz = (box.min.z + box.max.z) / 2;
+      _brPost.min.set(mx - 0.25, box.min.y, mz - 0.25); _brPost.max.set(mx + 0.25, box.max.y, mz + 0.25); box = _brPost;
+    }
+    if (box.containsPoint(_brO)) { inside = true; continue; }
+    if (_brO.x >= box.min.x && _brO.x <= box.max.x && _brO.z >= box.min.z && _brO.z <= box.max.z && box.min.y > _brO.y && box.min.y - _brO.y < h) room = false;
+  }
+  return { inside, room };
 }
 
 let blockedTop = null;

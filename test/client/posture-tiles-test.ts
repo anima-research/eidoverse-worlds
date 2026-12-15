@@ -11,6 +11,9 @@
 //   standUp() not calling occupyHook() while mounted → "mounted: stand tile dismounts through the seat hook" goes red
 //   standUp() clearing posture without myState.seat  → "stand from a chair clears the seat" goes red
 //   locomotion_clip.js's seatedClip losing its chair → "a chair sit renders the sitchair clip" goes red
+//   unstickMe / respawnAsked getting a limp body up before the world's yes → P10's refused rows go red; unstickMe
+//     judging from the lying root, not limpAt → P14; nor within a walk of the authority's place (tracked) → P15
+//   updateSwimming's stroke not setting swimNow → P16; placeMe not clearing it → P17
 import { fileURLToPath } from "node:url";
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
@@ -115,5 +118,54 @@ check('a hook answering mounted makes the sit tile a no-op even with nothing mou
 setMountedHook(() => false);
 sitHere();
 check('...and answering not-mounted restores the ground sit', getPosture() === 'sit');
+
+console.log('\n/unstuck and /respawn ask the world first (P10)');
+reset();
+const { unstickMe, respawnAsked, setRespawnHooks } = ctl;
+const asked: any[] = [];
+const fold = { entities: { '@world': { c: {} } } };
+world.inside = (x: number, _y: number, z: number) => Math.hypot(x - 3, z - 3) < 0.3;   // the feet are in something at (3, 0, 3) only
+const REFUSED = { ok: false, refused: { code: 'holding', reason: 'you are holding cup' } };
+// limp: a limp body (localbody.js's limp/rise hooks) gets up only once the world agrees, just before it goes (as an agent's)
+let limp: { x: number; y: number; z: number } | null = { x: 3, y: 0, z: 3 }; const rose: number[] = [];
+setRespawnHooks({ limp: () => limp, rise: () => { rose.push(myState.pos.x); limp = null; } });
+for (const [what, go, answer, moved] of [
+  ['a refused /respawn', () => respawnAsked(fold), REFUSED, false],
+  ['an unanswered /respawn', () => respawnAsked(fold), null, false],
+  ['a refused /unstuck', () => unstickMe(), REFUSED, false],
+  ['(control) an agreed /respawn', () => respawnAsked(fold), { ok: true }, true],
+  ['(control) an agreed /unstuck', () => unstickMe(), { ok: true }, true],
+] as [string, () => Promise<any>, any, boolean][]) {
+  myState.pos.set(3, 0, 3); asked.length = 0; rose.length = 0; limp = { x: 3, y: 0, z: 3 };
+  setRespawnHooks({ ask: async (to: number[], o: any) => { asked.push([to, o]); return answer; } });
+  const r = await go();
+  const stayed = myState.pos.x === 3 && myState.pos.z === 3;
+  check(`${what}: asked once, and the body ${moved ? 'moves only after the yes, getting up just before it goes' : 'stays where it was, still limp'}`,
+    asked.length === 1 && stayed === !moved && !!r.ok === moved && JSON.stringify(rose) === (moved ? '[3]' : '[]'), JSON.stringify({ asked, r, pos: myState.pos, rose }));
+}
+world.inside = null;
+{ myState.pos.set(6, -0.3, 6); limp = { x: 6, y: 0, z: 6 }; asked.length = 0; rose.length = 0;   // a lying root sits under the floor it stands up onto
+  const r = await unstickMe();
+  check('P14 limp, the lying root 0.3 m under the floor it would stand on: judged from where it would stand (free), nothing asked, still lying', r.spot?.how === 'free' && asked.length === 0 && rose.length === 0, JSON.stringify({ r, asked, rose })); }
+limp = null;
+world.inside = (x: number, _y: number, z: number) => Math.hypot(x - 3, z - 3) < 0.3;
+{ myState.pos.set(3, 0, 3); asked.length = 0;
+  setRespawnHooks({ tracked: () => [-0.5, 0, 3], ask: async (to: number[]) => { asked.push([to]); return REFUSED; } });   // the authority has me 3.5 m behind my feet
+  await unstickMe(); const to = asked[0]?.[0] ?? [];
+  check('P15 the authority has the body 3.5 m behind its feet (thingphysics trackedPlace): the walk asked is within one walk of there, not of the feet', asked.length === 1 && Math.hypot(to[0] + 0.5, to[1], to[2] - 3) <= 3.99, JSON.stringify(asked));
+  setRespawnHooks({ tracked: () => null }); }
+world.inside = null;
+
+console.log('\nswimming in a water volume is swimming, to /unstuck too (offGround)');
+{ const st = await import('../../client/lib/state.js'); const wv = await import('../../client/lib/realize/watervolumes.js'); wv.setWaterObjects(() => new Map());
+  const pool = (on: boolean) => { st.applyView({ ...(st.state.st ?? {}), entities: on ? { pool: { pos: [0, 5, 0], q: [0, 0, 0, 1], scale: 1, zone: { shape: 'box', size: [40, 10, 40] }, water: {} } } : {} });
+    try { wv.updateWater(); } catch {} };   // its surface mesh needs a renderer and throws here; the volumes the swim query reads are set before it
+  reset(); pool(true); myState.pos.set(0, 5, 0);
+  check('(setup) a 10 m deep water volume where the body is', wv.waterAt([0, 5, 0])?.id === 'pool');
+  for (let i = 0; i < 3; i++) tick();
+  check('P16 a body swimming in a water volume is swimming (not "in the air")', myState.locomotion?.medium === 'water' && ctl.offGround() === 'swimming', JSON.stringify({ loco: myState.locomotion, off: ctl.offGround() }));
+  setRespawnHooks({ ask: async () => ({ ok: true }) }); await respawnAsked(fold);
+  check('P17 …and an agreed /respawn out of it stands it at once: not swimming before the next tick', ctl.offGround() === null, ctl.offGround());
+  pool(false); reset(); }
 
 S.done();

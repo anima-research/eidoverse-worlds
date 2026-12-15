@@ -9,8 +9,8 @@
 //
 // What must hold:
 //   the menu hangs beside the rail (ui-menu.js anchorBeside: the rail's right edge, its top), OVER the mic/headphones
-//     glyphs (on top of them); its top level reads Save world · Load world | Panels ▸ · Lite client | Log in · Help ·
-//     Keys · About ▸;
+//     glyphs (on top of them); its top level reads Save world · Load world | Panels ▸ · Lite client | Unstuck ·
+//     Respawn | Log in · Help · Keys · About ▸;
 //   Panels ▸ opens on hover beside its row, inside the viewport; a voice glyph, the lantern, a window and the owner's
 //     wrench turn and turn back under a real mouse with the menu and the flyout open throughout, the highlight, the
 //     stored choice and the HUD agreeing; a pin pressed while the lantern is open leaves the lantern open;
@@ -111,7 +111,7 @@ try {
     && await pg.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#emenu'), [mic.cx, mic.cy]), JSON.stringify({ m, mic }));
   check('…and opening it is not HUD layout mode', !(await state(pg)).arranging);
   const items = await pg.evaluate(() => [...document.getElementById('emenu').children].map((c) => c.dataset.item ?? (c.className === 'msep' ? '|' : '?')).join(' '));
-  check('top level: save load | panels lite | login help keys about', items === 'save load | panels lite | login help keys about', items);
+  check('top level: save load | panels lite | unstuck respawn | login help keys about', items === 'save load | panels lite | unstuck respawn | login help keys about', items);
   await shot(pg, '02-open-1280x720.png');
 
   // PANELS ▸

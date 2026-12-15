@@ -13,17 +13,19 @@ const noop = () => {};
 const messages: string[] = [];
 let debugAnswer: () => Promise<any> = async () => ({ events: [] });
 const sentReqs: any[] = [];
+const exits: { unstuck: any; respawn: any; asked: number; off: string | null } = { unstuck: { spot: null, ok: false }, respawn: { ok: false, refused: null }, asked: 0, off: null };   // what controller.js unstickMe / respawnAsked / offGround answer
+const mounts = new Map<string, any>();
 const puts: any[][] = [];
 const labels = new Map<string, string>();
 const modules: any = {
   'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop }, report: noop },
   'render/capture.js': { captureFrame: noop },
-  'world.js': { entities: new Map(), bagOf: (id: string) => (labels.has(id) ? { label: labels.get(id) } : null), roleOf: noop, worldHasOwner: () => true },
+  'world.js': { entities: new Map(), avatarMounts: mounts, bagOf: (id: string) => (labels.has(id) ? { label: labels.get(id) } : null), roleOf: noop, worldHasOwner: () => true },
   'net.js': { net: { myId: 'me' }, identityOf: () => null, replica: { st: { entities: {} }, active: true }, replicaActive: () => true,
     sendRequest: async () => ({ ok: true }), sendMod: noop, sendPuppet: noop, sendWorldFork: noop, sendWorldFound: noop, sendWorldReset: noop,
     requestDebug: () => debugAnswer(), sendAnim: noop, sendDrag: noop },
   'player/remotes.js': { remotes: new Map() },
-  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, standUp: noop, flightReport: () => '' },
+  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, standUp: noop, flightReport: () => '', flying: () => false, offGround: () => exits.off, unstickMe: async () => { exits.asked++; return exits.unstuck; }, respawnAsked: async () => { exits.asked++; return exits.respawn; } },
   'thingphysics.js': { punt: noop, grab: noop, put: (...a: any[]) => { puts.push(a); }, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
   'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scenegraph.js': { sceneAttach: noop, sceneDetach: noop },
   'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, vacateSeat: noop }, 'player/mybody.js': { getMe: () => null },
@@ -65,6 +67,35 @@ check("/rename's hint says ?door re-opens the front door, a Discord-verified nam
 const nameHelp = COMMANDS.find((c: any) => c.name === 'name')?.help ?? '';
 check("/name's help says the name is chosen at the front door by ?door (not 'the authority'), a Discord-verified one being Discord's",
   /front door/.test(nameHelp) && /\?door/.test(nameHelp) && !/authority/.test(nameHelp) && /Discord/.test(nameHelp), nameHelp);
+
+
+// /unstuck and /respawn: which answer of controller.js unstickMe / respawnAsked the reply tells apart. Not stuck and nothing
+// free both point to /respawn (walled in is a /respawn case, R 12-08); a refusal gives the world's reason; a timeout
+// that may still land never says refused; one that didn't land says so.
+{
+  const REF = { code: 'holding', reason: 'you are holding cup', fix: 'put it down first' };
+  for (const [cmd, answer, want, not] of [
+    ['unstuck', { spot: { x: 0, y: 0, z: 0, how: 'free' }, ok: true }, /not stuck.*\/respawn/, null],
+    ['unstuck', { spot: null, ok: false }, /\/respawn/, null],
+    ['unstuck', { spot: { x: 0, y: 0, z: 0, how: 'on-top' }, ok: false, refused: REF }, /refused: you are holding cup \(put it down first\)/, null],
+    ['respawn', { ok: false, refused: { code: 'timeout', reason: 'r', mayHaveLanded: true } }, /may still land/, /refused/],
+    ['respawn', { ok: false, refused: { code: 'timeout', reason: 'r', didntLand: true, at: [1, 0, 2] } }, /1\.0, 0\.0, 2\.0.*didn't land/, /may still land/],
+  ] as [string, any, RegExp, RegExp | null][]) {
+    exits.unstuck = cmd === 'unstuck' ? answer : exits.unstuck; exits.respawn = cmd === 'respawn' ? answer : exits.respawn;
+    const said = await run(cmd);
+    check(`/${cmd} answered ${JSON.stringify(answer).slice(0, 70)} says ${want}`, said.length === 1 && want.test(said[0]) && !(not && not.test(said[0])), JSON.stringify(said));
+  }
+  exits.unstuck = { spot: { x: 0, y: 0, z: 0, how: 'nearby' }, ok: false, refused: { code: 'too-fast', reason: "that's 3 m", fix: 'walk there in steps, or move {to, teleport: true}' } };
+  let said = await run('unstuck');
+  check('/unstuck refused with a fix that says teleport: the reason, never that fix (/respawn is named instead)', said.length === 1 && /that's 3 m/.test(said[0]) && !/teleport/.test(said[0]) && /\/respawn/.test(said[0]), JSON.stringify(said));
+  exits.asked = 0; mounts.set('me', { to: 'bench.hook' });   // on a socket with no station: occupiedBody() is null, the mount is real
+  const seated = [await run('unstuck'), await run('respawn')];
+  check('/unstuck and /respawn on a socket with no station: seated (avatarMounts, as localbody.js and the agent read it), nothing asked', exits.asked === 0 && seated.every((l) => /on a seat/.test(l[0] ?? '')), JSON.stringify(seated));
+  mounts.clear(); exits.off = 'in the air'; exits.asked = 0;
+  said = await run('unstuck');
+  check('/unstuck mid-jump or falling: not stuck, nothing asked (not "nothing near you is free")', exits.asked === 0 && /not stuck: you're in the air/.test(said[0] ?? ''), JSON.stringify(said));
+  exits.off = null;
+}
 
 // /put <held> on|in <thing> [socket] aims put at a socket (the agent's put {id, to, socket?}); without on|in it sets down as before
 modules['world.js'].entities.set('lamp-1', {}).set('rack-1', {}).set('k-9', {}).set('k-8', {}); labels.set('k-9', 'red key').set('k-8', 'key rack');

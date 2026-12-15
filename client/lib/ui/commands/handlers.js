@@ -8,7 +8,7 @@ const worldComponents = () => replica.st?.entities?.['@world']?.c ?? {};
 import { captureFrame } from '../../render/capture.js';
 import { register, dispatch } from './registry.js';
 import { plain } from '../plainwords.js';
-import { entities, worldHasOwner, bagOf } from '../../world.js';
+import { entities, worldHasOwner, bagOf, avatarMounts } from '../../world.js';
 import { resolveThing, handleOf } from '../../../../shared/thingref.js';
 function thingNamed(word) {
   if (!word) return null;
@@ -22,7 +22,7 @@ import {
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
 import { serverNow, serverUntil } from '../../serverclock.js';
-import { myState, setPosture, flightReport, standUp } from '../../player/controller.js';
+import { myState, setPosture, flightReport, standUp, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
 import { punt as puntThing, grab, put, drop, throwHeld } from '../../thingphysics.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
@@ -33,6 +33,7 @@ import { trySitOn, vacateSeat } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
 import { setMyReach, clearMyReach } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
+import { keyLabel } from '../../../../shared/input.js';
 import { send } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
@@ -443,6 +444,33 @@ register('use', (arg) => {
   if (!t) return logChat('*', `nothing here called "${word}"`);
   const id = t.id;
   send(OP.use(id, action || null), { what: action ? `${action} ${id}` : `use ${id}` });
+});
+
+const UNSTUCK_SAID = {
+  'on-top': 'You\'re now standing on top of what you were stuck in.',
+  nearby: 'You moved to a free spot nearby.',
+  free: 'You\'re not stuck: nothing holds you here, so you stay put. /respawn takes you back to the world\'s arrival place.',
+};
+const BACK = '/respawn takes you back to the world\'s arrival place.';
+const seatedWords = (cmd) => `You're on a seat. Get off first (${keyLabel('leave')}), then use /${cmd}.`;
+const seated = () => avatarMounts.has(CONFIG.name);   // mounted at all, as localbody.js and the agent's myOccupancy read it
+const fixSaid = (fix) => (fix && !/teleport/.test(fix) ? ` (${fix})` : '');   // a refused walk's fix may offer a teleport: the reply names /respawn instead
+const refusedWords = (r) => (r.refused?.didntLand ? `You stay where you are. The world didn't answer in time, and it still has you at ${r.refused.at.map((n) => n.toFixed(1)).join(', ')}, so the move didn't land.`
+  : r.refused?.mayHaveLanded ? `You stay where you are for now. The world hasn't answered yet, so the move may still land (${r.refused.reason}).`
+  : r.refused ? `You stay where you are. The world refused: ${r.refused.reason}${fixSaid(r.refused.fix)}.` : 'You stay where you are, because the world didn\'t answer.');
+register('unstuck', async () => {
+  if (seated()) return logChat('*', seatedWords('unstuck'));
+  if (flying()) return logChat('*', `You're flying, so nothing holds you. Land first (${keyLabel('body:fly')}), then use /unstuck.`);
+  const off = offGround(); if (off) return logChat('*', `You're not stuck: you're ${off}, so nothing holds you. Once you're standing, /unstuck can look again.`);
+  const r = await unstickMe();
+  if (!r.spot) return logChat('*', `Nothing near you is free. ${BACK}`);
+  logChat('*', r.ok ? UNSTUCK_SAID[r.spot.how] : `${refusedWords(r)} ${BACK}`);
+});
+register('respawn', async () => {
+  if (seated()) return logChat('*', seatedWords('respawn'));
+  const r = await respawnAsked();
+  if (r.ok) return logChat('*', 'You\'re back at the world\'s arrival place.');
+  logChat('*', r.unloaded ? 'This world hasn\'t loaded yet.' : refusedWords(r));
 });
 
 register('occupy', (arg) => {   // /ride and /drive too: any station; its action only names what you do there

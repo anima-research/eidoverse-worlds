@@ -481,8 +481,8 @@ check("...pin it back", btn("chat")!.hidden === false && savedPins().includes("c
 console.log("DOCK — the waterfall: its top level (owner, 10-01)");
 { toggleEMenu(false); toggleEMenu(true);
   const items = [...menu().children].map((c) => (c as HTMLElement).dataset.item ?? (c.className === "msep" ? "|" : "?")).join(" ");
-  check("top level: Save world · Load world | Panels ▸ · Lite client | Log in · Help · Keys · About ▸ (Settings and Profile stay on the rail)",
-    items === "save load | panels lite | login help keys about", items);
+  check("top level: Save world · Load world | Panels ▸ · Lite client | Unstuck · Respawn | Log in · Help · Keys · About ▸ (Settings and Profile stay on the rail)",
+    items === "save load | panels lite | unstuck respawn | login help keys about", items);
   check("…Panels and About carry a caret and open a flyout; the rest are plain items", top("panels")!.getAttribute("aria-haspopup") === "menu" && top("about")!.getAttribute("aria-haspopup") === "menu" && !top("help")!.hasAttribute("aria-haspopup"));
   check("…the menu is a menu to assistive tech", menu().getAttribute("role") === "menu" && top("help")!.getAttribute("role") === "menuitem");
   // SAVE / LOAD: honest stubs — listed, greyed, and a press says why (no server save points exist; grep, 10-01)

@@ -7,10 +7,10 @@ export async function commandsFor(getMe:()=>any, messages:string[]) {
   const modules:any={
     'base.js':{CONFIG:{name:'owner'},bus:{on:noop,emit:noop},report:noop},
     'render/capture.js':{captureFrame:noop},
-    'world.js':{entities:new Map(),bagOf:()=>null,roleOf:noop,worldHasOwner:()=>false},   // bagOf: handlers.js resolves a thing by its label (R 10-17)
+    'world.js':{entities:new Map(),avatarMounts:new Map(),bagOf:()=>null,roleOf:noop,worldHasOwner:()=>false},   // bagOf: handlers.js resolves a thing by its label (R 10-17)
     'net.js':{net:{myId:'owner'},identityOf:()=>null,replica:{st:{entities:{}},active:true},replicaActive:()=>true,sendRequest:async()=>({ok:true}),sendMod:noop,sendPuppet:noop,sendWorldFork:noop,sendWorldFound:noop,sendWorldReset:noop,requestDebug:noop,sendAnim:noop,sendDrag:noop},
     'player/remotes.js':{remotes:new Map()},
-    'player/controller.js':{myState:{pos:{x:0,y:0,z:0}},setPosture:noop,standUp:noop,flightReport:()=>''},
+    'player/controller.js':{myState:{pos:{x:0,y:0,z:0}},setPosture:noop,standUp:noop,flightReport:()=>'',flying:()=>false,offGround:()=>null,unstickMe:async()=>({spot:null,ok:false}),respawnAsked:async()=>({ok:false,refused:null})},
     'thingphysics.js':{punt:noop,grab:noop,put:noop,drop:noop,throwHeld:noop},'ui/chat.js':{logChat:(_who:string,text:string)=>messages.push(text)},
     'ui/ui.js':{toggleHelp:noop,flashHint:noop,toast:noop},'scenegraph.js':{sceneAttach:noop,sceneDetach:noop},
     'player/consent.js':{setPushable:noop,pushable:()=>false},'player/localbody.js':{trySitOn:noop,vacateSeat:noop},'player/mybody.js':{getMe},

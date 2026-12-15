@@ -173,6 +173,34 @@ async function track(force = false, { noTeleport = false } = {}) {
   moving = go().catch(() => false).finally(() => { moving = null; lastTrack = performance.now(); });
   return moving;
 }
+/** Ask the authority to move my body (move {to}, or a teleport), as /unstuck and /respawn do, and on ok make it the
+ *  tracker's own position, so the tracker sends no second move for it. It holds the tracker for its whole duration (no
+ *  tick sends a move meanwhile). A walk for a body the authority doesn't track (a world without physics, before an
+ *  arrival) has nothing to ask: {ok: true, untracked: true}. A reply that may still land (net.js: a timeout or a dropped
+ *  socket) is checked against where the authority has the body now (look's bodies): there, it is {ok: true, late: true};
+ *  elsewhere, it didn't land ({refused: {…, didntLand: true, at}}) and the tracker takes the authority's place; with no
+ *  answer to that either, it may still land. */
+/** Where the authority has my body ([x, y, z], as its last answer said), or null before an arrival: what /unstuck's
+ *  walk is judged from. */
+export const trackedPlace = () => (arrived && trackedAt ? [...trackedAt] : null);
+export async function moveTracked(to, { teleport = false } = {}) {
+  if (!arrived && !teleport) return { ok: true, untracked: true };
+  while (moving) await moving;
+  const want = to.map(r3);
+  const ask = (async () => {
+    let r = await sendRequest('move', { to: want, ...(teleport ? { teleport: true } : {}) });
+    if (r?.refused?.mayHaveLanded) {
+      const seen = await rawSend('look', { limit: 1 });
+      const at = seen?.ok ? seen.bodies?.find((b) => b.id === net.you)?.at : null;
+      if (at && Math.hypot(at[0] - want[0], at[1] - want[1], at[2] - want[2]) < 0.05) r = { ok: true, at, late: true };
+      else if (at) { if (arrived) trackedAt = at; r = { ok: false, refused: { ...r.refused, mayHaveLanded: false, didntLand: true, at } }; }
+    }
+    if (r?.ok && arrived) { trackedAt = r.at ?? want; stuck = null; }
+    return r;
+  })();
+  moving = ask.then(() => true, () => false).finally(() => { moving = null; lastTrack = performance.now(); });
+  return ask;
+}
 let stuck = null;
 function tickTrack(now) {
   if (!replica.active || moving || now - lastTrack < TRACK_MS) return;
