@@ -37,7 +37,7 @@ import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mo
 import { FOLD_RELEASED, inspectBody } from "../shared/flightbody.js";
 import { foldedIn, wingFoldPresence } from "../shared/wingpresence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/bodymode.js";
-import { clampBodyScale } from "../shared/presencewire.js";
+import { clampBodyScale, standingYFromLyingRoot } from "../shared/presencewire.js";
 import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leafforce.js";
 
 
@@ -620,16 +620,7 @@ export class WorldAgent {
             this.st = emptyView();
             this.simRested.clear(); this.simFlying.clear();
             if (msg.restore && !this.restoredPose && !this.target && this.pos.x === 0 && this.pos.z === 0) {
-              this.pos.x = msg.restore.p[0]; this.pos.z = msg.restore.p[2];
-              if (Number.isFinite(msg.restore.p[1])) this.pos.y = msg.restore.p[1];
-              this.yaw = msg.restore.yaw ?? 0;
-              if (msg.restore.clip && msg.restore.clip !== "ragdoll") this.clip = msg.restore.clip;
-              if (msg.restore.pose && msg.restore.clip !== "ragdoll") { this.heldPose = msg.restore.pose; this.heldPoseAuthored = true; }
-              this.wingsFolded = foldedIn(msg.restore) === true;
-              this.fitFold();
-              if (this.wingsFolded) void this.loadBodyBones();
-              this.bodyMode = readBodyMode(msg.restore);
-              this.returnBody();
+              this.applyRestore(msg.restore);
             }
             this.restoredPose = true;
             this.trackArrived = false; this.trackAt = null;
@@ -1888,6 +1879,24 @@ export class WorldAgent {
       || Math.abs(this.pos.x - f.x) > 1e-4
       || Math.abs(this.pos.y - f.y) > 1e-4
       || Math.abs(this.pos.z - f.z) > 1e-4;
+  }
+
+  /** Apply a server-remembered pose restore; pre-sanitizer ragdoll records wake at standingYFromLyingRoot (#339). */
+  applyRestore(r: { p: number[]; yaw?: number; clip?: string; pose?: Record<string, number[]>; floor?: number; scale?: number; wingsFolded?: boolean; bodyMode?: string }) {
+    this.pos.x = r.p[0]; this.pos.z = r.p[2];
+    if (Number.isFinite(r.p[1])) {
+      this.pos.y = r.clip === "ragdoll"
+        ? standingYFromLyingRoot(r.p[1], { floor: r.floor, scale: r.scale })
+        : r.p[1];
+    }
+    this.yaw = r.yaw ?? 0;
+    if (r.clip && r.clip !== "ragdoll") this.clip = r.clip;
+    if (r.pose && r.clip !== "ragdoll") { this.heldPose = r.pose; this.heldPoseAuthored = true; }
+    this.wingsFolded = foldedIn(r) === true;
+    this.fitFold();
+    if (this.wingsFolded) void this.loadBodyBones();
+    this.bodyMode = readBodyMode(r);
+    this.returnBody();
   }
 
   /** The ONE return-to-locomotion gate (#320): only this and stepBody write `grounded` and `vy`. */

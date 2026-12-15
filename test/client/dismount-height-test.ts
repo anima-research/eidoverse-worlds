@@ -28,6 +28,7 @@ const STUBS: Record<string, string> = {
     export const socketWorldPos = () => null; export const setBodySeat = () => {}; export const seatSocket = () => socket; export const socketsOn = () => []; export const parentIdOf = () => null;
     globalThis.__dm.world = { avatarMounts, socket, entities };`,
   input: `export const movementInput = (o = {}) => Object.assign(o, { moveX: 0, moveZ: 0, jump: false, run: false }); export const cancelPrompt = () => 'X';`,
+  arrivalhold: `export const heightHeld = () => false; export const heldFloor = () => null; export function holdHeightUntilSolid() {} export function releaseHeightHold() {}`,
   'avatar/occupybody': `export const driveOccupied = () => {}; export const releaseOccupied = () => {};`,
   remotes: `export const serverNow = () => Date.now();`,
   net: `export const sendRequest = async () => ({ ok: true }); export const sendAnim = () => {}; export const identities = new Map();`,

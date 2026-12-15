@@ -98,8 +98,11 @@ console.log("wire + call-site invariants (asserted against the source):");
   // a seat is presence (the body's own frames carry it, nothing is logged): leaving it is setOccupant(null)
   const leaves = src.match(/this\.myOccupancy && this\.mayVacate\("menu"\)\) this\.setOccupant\(null\)/g) ?? [];
   ok(leaves.length >= 2, "walking AND standing both leave the seat (found " + leaves.length + " call sites)");
-  ok(/msg\.restore\.pose && msg\.restore\.clip !== "ragdoll"\) \{ this\.heldPose = msg\.restore\.pose; this\.heldPoseAuthored = true/.test(src),
+  const ar = agent();
+  ar.applyRestore({ p: [0, 0, 0], clip: "idle", pose: BAG });
+  ok(ar.heldPose === BAG && ar.heldPoseAuthored === true && /this\.applyRestore\(msg\.restore\)/.test(src),
      "a restored pose (post-settledPose server memory) counts as authored");
+  ar.stop();
 }
 
 done();

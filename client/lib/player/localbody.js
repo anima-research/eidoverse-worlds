@@ -1,5 +1,6 @@
 import { bodyOf } from '../../../shared/components.js';
 import { mayLeave, vacatedFromMine, vacatedAt, seatExitPos, OCCUPY_REACH, ESCAPE_HOLD_S, ESCAPE_REPEAT_S } from '../../../shared/sockbody.js';
+import { releaseHeightHold } from '../arrivalhold.js';
 import { raySegment } from '../colliders.js';
 import { driveOccupied, releaseOccupied } from '../avatar/occupybody.js';
 import { serverNow } from './remotes.js';
@@ -185,6 +186,7 @@ export function updateMountedMe(dt) {
     dismountMe('script');
     return;
   }
+  releaseHeightHold();
   const seatYaw = lastSeat?.yaw ?? myState.yaw;
   const inp = {};
   if (body.input.move !== 'none') {
