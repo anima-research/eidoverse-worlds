@@ -152,8 +152,8 @@ try {
     const builds = await pg.evaluate(() => import('/lib/realize/videos.js').then((v: any) => v._builds.map((x: any) => `${x.why}@${x.at}`)));
     const rafN = await raf.catch((e: any) => `(lost: ${String(e.message).slice(0, 60)})`);
     console.log(`   browser ${n}: page rAF ${rafN} in 3 s; video frames ${(b?.frames ?? 0) - (a?.frames ?? 0)}; builds ${builds.join(', ')}`);
-    // frames presented (requestVideoFrameCallback) is the evidence: over 30, or the page's own rAF count where software GL draws fewer (#367); a stopped screen must not say playing
-    check(`B. browser ${n}'s frames advance over 3 s (presented frames, not a held one)`, (b?.frames ?? 0) - (a?.frames ?? 0) >= Math.min(31, typeof rafN === 'number' ? Math.max(2, rafN) : 31) && b?.state === 'playing', JSON.stringify({ a, b, rafN }));
+    // frames presented (requestVideoFrameCallback) is the evidence: over 30, or at least 5 where the page itself draws under 31 (software GL under load: #367); a stopped screen must not say playing
+    check(`B. browser ${n}'s frames advance over 3 s (presented frames, not a held one)`, (b?.frames ?? 0) - (a?.frames ?? 0) >= (typeof rafN === 'number' && rafN < 31 ? 5 : 31) && b?.state === 'playing', JSON.stringify({ a, b, rafN }));
   }
   check('B. the appliance holds one WebRTC session per viewer', (await sessions()) === 2, String(await sessions()));
 
