@@ -9,7 +9,8 @@
 //   M  the component: its meaning, the door, look
 //   B  the broker: registry, source state, sessions
 //   K  kept (green at base and now)
-// The real appliance and browsers: test/protocol/video-probe.ts, gated (#367).
+// The real appliance and a browser: test/protocol/video-probe.ts, gated on Linux (#367, #499); its full pass is
+// test/labs/video-full.lab.ts. The client's logic: test/client/videos-test.mjs.
 // @ts-nocheck
 import "../harness/fixture-ids.ts";
 import fs from "node:fs";
