@@ -450,6 +450,12 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     && reachHitClass([0, 0, 0], [1.70, 1.2, 0], wingBounds, 0.35) === 'touch'
     && reachHitClass([0, 0, 0], [1.95, 1.2, 0], wingBounds, 0.35) === 'near'
     && reachHitClass([0, 0, 0], [1.95, 1.2, 0], wingBounds, 0.15) === null);
+  // A5: clamp box grows by spaceM for near (receiver at 2.5 gets bubble to 2.85, oversized receiver at 3.0 stays clamped past 2.85)
+  const edgeRec = { humanoid: true, receivers: [{ pts: [[2.5, 1.2, 0]], radius: 0.15, cls: 'touch' }] };
+  const farRec = { humanoid: true, receivers: [{ pts: [[3.0, 1.2, 0]], radius: 0.15, cls: 'touch' }] };
+  check('#14 Slice 2 A5 query-time clamp grows by spaceM for near and still clips out-of-clamp receivers',
+    reachHitClass([0, 0, 0], [2.75, 1.2, 0], edgeRec, 0.35) === 'near'
+    && reachHitClass([0, 0, 0], [2.95, 1.2, 0], farRec, 0.35) === null);
 }
 
 console.log(failures ? `\n\x1b[31m${failures} failing\x1b[0m` : '\n\x1b[32mall passing\x1b[0m');

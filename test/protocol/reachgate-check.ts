@@ -128,7 +128,15 @@ const head0 = w.log.seq;
 { const out = reachTo(sly, { who: "Sly", point: "chest_front" });
   ok(out?.reach?.rightHand?.t?.who === "Sly", "RG5 self-touch relays", out);
   const out2 = reachTo(sly, { p: [0.1, 1.2, 0.05], space: "self" });
-  ok(out2?.reach?.rightHand?.t?.space === "self", "RG5 …a point in your own frame, inside you, too", out2); }
+  ok(out2?.reach?.rightHand?.t?.space === "self", "RG5 …a point in your own frame, outside a neighbor's bubble, too", out2);
+  // Lead call 2: no volumetric self-touch exemption — [0.6, 1.2, 0.05] is inside Sly's chest AND Vic's 0.35 m bubble
+  const selfInBubble = reachTo(sly, { p: [0, 1.2, 0.05], space: "self" });
+  const worldInBubble = reachTo(sly, { p: [0.6, 1.2, 0.05] });
+  const authInBubble = req(sly, "reach", { at: [0.6, 1.2, 0.05] });
+  ok(selfInBubble && !selfInBubble.reach && worldInBubble && !worldInBubble.reach
+    && authInBubble?.ok === false && authInBubble.refused?.class === "near" && authInBubble.refused?.reason === `that's too close to ${vic.actorId}`,
+    "RG5 …but a coordinate reach inside your own body still counts against a neighbor's bubble on relay (self & world) and authority",
+    { selfInBubble: selfInBubble?.reach, worldInBubble: worldInBubble?.reach, authInBubble }); }
 
 // RG6
 { const out = reachTo(sly, { p: [0.02, 1.2, 0.05] });

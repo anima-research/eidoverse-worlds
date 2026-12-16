@@ -674,7 +674,9 @@ copy that was updated and is published again keeps its parts' keys.
   margin, 0–1.5 m in 0.01 m increments, browser slider step 0.05 m,
   default 0.35 m, 0 = off; governed by the wearer's `touch` gate and
   allow/block lists; an allowed `near` reach passes without fabricating
-  a touch). Otherwise
+  a touch; only `target === reacher` is exempt as self-touch, so a
+  coordinate reach into your own body still counts against a neighbor's
+  bubble). Otherwise
   the limb is stripped from the packet and from the pose kept for late
   joiners, and the reacher is told only that it was refused, in one
   sentence whatever the cause (`<them> isn't taking <class> right now`,

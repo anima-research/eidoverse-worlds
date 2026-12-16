@@ -109,11 +109,6 @@ function bodyHit(bodyAt, p, extent = null) {
   return { dx, dy, dz, cls: recCls ?? coarseCls, dist: minDist };
 }
 
-/** Euclidean distance (body-local units; <= 0 inside) from `p` to the union of a body's touch volumes. */
-export function distToBody(bodyAt, p, extent = null) {
-  return bodyHit(bodyAt, p, extent).dist;
-}
-
 /** Classify a body-local coordinate hit against a body's touch volumes, clamped to the body box at query time. */
 export function pointClass(bodyAt, p, extent = null) {
   const h = bodyHit(bodyAt, p, extent);
