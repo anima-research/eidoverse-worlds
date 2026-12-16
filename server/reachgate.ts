@@ -1,5 +1,5 @@
 import { CONTACT_POINTS } from "../shared/contact.js";
-import { DEFAULT_SPACE_M, namedPointClass, pointClass, reachHitClass } from "../shared/protocol/consent.js";
+import { DEFAULT_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
 import { clampBodyScale } from "../shared/presencewire.js";
 import { normalizeReachTarget, REACH_LIMBS } from "../shared/reachwire.js";
 import { bodyBreakOf, bodyRangeOf } from "../shared/protocol/physconst.js";
@@ -29,18 +29,16 @@ function frameToWorld(pose: any, local: number[]): number[] | null {
   const yaw = Number(pose.yaw) || 0, c = Math.cos(yaw), sn = Math.sin(yaw);
   return [p[0] + l[0] * c + l[2] * sn, p[1] + l[1], p[2] - l[0] * sn + l[2] * c];
 }
-function bodiesAt(c: Client, pt: number[], ignoreNear = false): Hit[] {
+function bodiesAt(c: Client, pt: number[]): Hit[] {
   const out: Hit[] = [];
   for (const o of c.world?.clients ?? []) {
     if (!bodyLeg(o) || sameBody(c, o) || !fin3(o.lastPose?.p)) continue;
     const local = worldToBodyLocal(o.lastPose!.p!, pt, o.lastPose);
-    const cls = (ignoreNear ? pointClass([0, 0, 0], local, o.bounds ?? null) : reachHitClass([0, 0, 0], local, o.bounds ?? null, spaceLocalOf(o))) as Cls | null;
+    const cls = reachHitClass([0, 0, 0], local, o.bounds ?? null, spaceLocalOf(o)) as Cls | null;
     if (cls) out.push({ tc: o, cls, point: null });
   }
   return out;
 }
-const inSelfBody = (c: Client, pose: any, worldPt: number[]) =>
-  fin3(pose?.p) && !!pointClass([0, 0, 0], worldToBodyLocal(pose.p, worldPt, pose), c.bounds ?? null);
 /** The world's range (@world.body-default.range), asked before consent so an answer out of range reads the same whatever
  *  `tc`'s gates. `from` is the asker's position (the caller says which pose); m between the two bodies' roots. `held`: a drag
  *  under way, measured against the break distance instead (physconst.js BODY_BREAK). Null = in range. */
@@ -65,21 +63,18 @@ function touched(c: Client, pose: any, t: any): Hit[] | null {
     const np = namedPointClass(t.point, tc.contacts ?? CONTACT_POINTS); if (!np) return null;
     return [{ tc, cls: np.cls as Cls, point: np.point }];
   }
-  if (t.space === undefined) return bodiesAt(c, t.p, inSelfBody(c, pose, t.p));
+  if (t.space === undefined) return bodiesAt(c, t.p);
   if (t.space === "self" || t.space === c.id) {
     const at = frameToWorld(pose, t.p);
-    if (!at) return null;
-    const selfTouch = !!pointClass([0, 0, 0], worldToBodyLocal([0, 0, 0], t.p, { scale: pose?.scale }), c.bounds ?? null);
-    return bodiesAt(c, at, selfTouch);
+    return at ? bodiesAt(c, at) : null;
   }
   const tc = legNamed(c, t.space); if (!tc) return null;
   if (sameBody(c, tc)) return [];
   const local = worldToBodyLocal([0, 0, 0], t.p, { scale: tc.lastPose?.scale });
   const at = frameToWorld(tc.lastPose, t.p);
-  const selfTouch = !!at && inSelfBody(c, pose, at);
-  const cls = (selfTouch ? pointClass([0, 0, 0], local, tc.bounds ?? null) : reachHitClass([0, 0, 0], local, tc.bounds ?? null, spaceLocalOf(tc))) as Cls | null;
+  const cls = reachHitClass([0, 0, 0], local, tc.bounds ?? null, spaceLocalOf(tc)) as Cls | null;
   const own: Hit[] = cls ? [{ tc, cls, point: null }] : [];
-  return at ? [...own, ...bodiesAt(c, at, selfTouch).filter((h) => h.tc !== tc && !sameBody(tc, h.tc))] : own;
+  return at ? [...own, ...bodiesAt(c, at).filter((h) => h.tc !== tc && !sameBody(tc, h.tc))] : own;
 }
 
 /** Which bodies each valid limb in `pose.reach` currently touches (direct body/named hits, excluding `near` keep-away buffers). */

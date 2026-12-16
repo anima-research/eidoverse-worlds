@@ -127,7 +127,7 @@ const head0 = w.log.seq;
 // RG5
 { const out = reachTo(sly, { who: "Sly", point: "chest_front" });
   ok(out?.reach?.rightHand?.t?.who === "Sly", "RG5 self-touch relays", out);
-  const out2 = reachTo(sly, { p: [0, 1.2, 0.05], space: "self" });
+  const out2 = reachTo(sly, { p: [0.1, 1.2, 0.05], space: "self" });
   ok(out2?.reach?.rightHand?.t?.space === "self", "RG5 …a point in your own frame, inside you, too", out2); }
 
 // RG6
@@ -643,43 +643,80 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     && zeroBodyRef?.ok === false && zeroBodyRef.refused?.class === "intimate",
     "PS-NEAR2 space: 0 turns off personal space (0.50 m passes) while keeping direct body hits gated",
     { setZero: setZero?.table, zeroAuthOk, zeroBodyRef });
-  // 3) allow list (or touch:true) lets 0.50 m pass WITHOUT fabricating a touch (touching:null, zero inbox touch, consent{clear} ignores it)
+  // 3) allow list (or touch:true) lets 0.50 m pass WITHOUT fabricating a touch (touching:null, zero inbox touch, consent{clear} ignores it),
+  //    AND sliding a hand from direct touch on Vic into Vic's allowed near bubble clears the held touch record via reachLetGo (D2),
+  //    while a denied near against another body does NOT clear an unrelated held touch record (D4).
   req(vic, "consent", { space: 0.35 });
   req(vic, "consent", { allow: sly.actorId });
-  req(vic, "inbox"); // drain
+  const directTouchAuth = req(sly, "reach", { who: vic.actorId, point: "shoulder_l" });
+  reachTo(sly, { who: "Vic", point: "shoulder_l" }); // marks P.reaches[sly].seen = true
+  const heldBeforeSlide = w.log.live.presence.reaches?.[sly.actorId]?.to === vic.actorId;
+  const allowRelay = reachTo(sly, { p: [0.50, 1.0, 0] }); // slide from Vic's body into Vic's allowed bubble -> must clear held touch!
+  const heldAfterSlide = w.log.live.presence.reaches?.[sly.actorId];
+  req(vic, "inbox"); // drain direct touch notice before checking allowed near leaves zero inbox event
   const allowAuth = req(sly, "reach", { at: [0.50, 1.0, 0] });
   const vicInboxAfterAllow = req(vic, "inbox");
-  const allowRelay = reachTo(sly, { p: [0.50, 1.0, 0] });
   const clearNear = req(vic, "consent", { clear: true });
-  ok(allowAuth?.ok === true && allowAuth.touching === null && (vicInboxAfterAllow?.messages?.length ?? 0) === 0
-    && !!allowRelay?.reach?.rightHand && clearNear?.ok && clearNear.cleared?.length === 0,
-    "PS-NEAR3 allowed near reach passes without fabricating a touch (touching:null, zero inbox event, clear ignores keep-away buffer)",
-    { allowAuth, vicInboxAfterAllow, allowRelay: allowRelay?.reach, clearNear });
+  // D4: denied near (from Vic with touch:false after unlist) does not delete an existing held touch record for Vic while another limb wasn't touching
+  req(sly, "reach", { who: vic.actorId, point: "shoulder_l" });
+  const beforeDeniedNear = w.log.live.presence.reaches?.[sly.actorId]?.to === vic.actorId;
+  w.log.live.presence.consent[vic.actorId].allow = {}; // directly clear allow without revokeAfter so held record remains for D4 probe
+  const deniedNearDirect = w.log.reachAdmits(sly.actorId, vic.actorId, "near", { limb: "leftHand", quiet: true });
+  const stillHeldAfterDeniedNear = w.log.live.presence.reaches?.[sly.actorId]?.to === vic.actorId;
+  delete w.log.live.presence.reaches?.[sly.actorId];
+  req(vic, "consent", { allow: sly.actorId });
+  ok(directTouchAuth?.ok && heldBeforeSlide && !!allowRelay?.reach?.rightHand && !heldAfterSlide
+    && allowAuth?.ok === true && allowAuth.touching === null && (vicInboxAfterAllow?.messages?.length ?? 0) === 0
+    && clearNear?.ok && clearNear.cleared?.length === 0
+    && beforeDeniedNear && !deniedNearDirect.ok && stillHeldAfterDeniedNear,
+    "PS-NEAR3 allowed near passes without fabricating a touch, sliding out of touch into allowed near clears reachLetGo (D2), and denied near keeps held touch (D4)",
+    { heldBeforeSlide, heldAfterSlide, allowAuth, vicInboxAfterAllow, clearNear, beforeDeniedNear, deniedNearDirect, stillHeldAfterDeniedNear });
   // 4) block list beats touch:true with the exact same uniform "that's too close" wording
   req(vic, "consent", { touch: true });
   req(vic, "consent", { block: sly.actorId });
   const blkNear = req(sly, "reach", { at: [0.50, 1.0, 0] });
   ok(blkNear?.ok === false && blkNear.refused?.class === "near" && blkNear.refused?.reason === `that's too close to ${vic.actorId}`,
     "PS-NEAR4 block list beats touch:true with uniform 'that's too close' refusal", blkNear);
-  // 5) Mid-reach target scale change (0.5 -> 2.0): constant world-metre margin at 0.5x (0.15+0.35=0.50 m -> 0.55 m passes!),
-  //    then when Vic scales to 2.0x (0.60+0.35=0.95 m!), regateReaches() immediately strips Sly's standing reach at 0.70 m!
+  // 5) Mid-reach target scale change (0.5 -> 2.0): constant world-metre margin at 0.5x (0.15+0.35=0.50 m -> 0.55/0.70 m pass on BOTH relay & authority!),
+  //    then when Vic scales to 2.0x (0.60+0.35=0.95 m!), regateReaches() immediately strips Sly's standing reach at 0.70 m and authority refuses 0.70 m (C3)!
   req(vic, "consent", { unlist: sly.actorId });
   req(vic, "consent", { touch: false, space: 0.35 });
   pose(vic, { p: [0, 0, 0], yaw: 0, scale: 0.5 });
   const halfInside = reachTo(sly, { p: [0.45, 0.5, 0] }); // 0.15 + 0.35 = 0.50 m -> stripped!
   const halfOutside = reachTo(sly, { p: [0.70, 0.5, 0] }); // > 0.50 m -> relays!
+  const halfAuthIn = req(sly, "reach", { at: [0.45, 0.5, 0] }); // local 0.90 (0.60 > 0.35 unscaled, <= 0.70 scaled) -> authority refuses (C3)!
   pose(vic, { p: [0, 0, 0], yaw: 0, scale: 2.0 }); // regateReaches() runs immediately: 0.60 + 0.35 = 0.95 m -> strips Sly's standing 0.70 m reach!
   const afterGrow = !sly.lastPose?.reach?.rightHand;
+  const growAuthOut = req(sly, "reach", { at: [1.10, 0.5, 0] }); // local 0.55 (0.25 <= 0.35 unscaled, > 0.175 scaled) -> authority allows (C3)!
   // 6) Privacy: look shows Vic's own shield.space (0.35) and NEVER exposes Vic's space to Sly
   const vicLook = req(vic, "look"), slyLook = req(sly, "look");
   const vicSelf = (vicLook?.bodies ?? []).find((b) => b.id === vic.actorId);
   const vicBodyInSly = (slyLook?.bodies ?? []).find((b) => b.id === vic.actorId);
   ok(halfInside && !halfInside.reach && !!halfOutside?.reach?.rightHand && afterGrow
+    && halfAuthIn?.ok === false && halfAuthIn.refused?.class === "near"
+    && growAuthOut?.ok === true && growAuthOut.touching === null
     && vicSelf?.shield?.space === 0.35 && !("space" in (vicBodyInSly ?? {})) && !("shield" in (vicBodyInSly ?? {})),
-    "PS-NEAR5 world-metre scaling (0.5x vs 2.0x), mid-reach pose.scale regateReaches strip, and look privacy (own shield.space only)",
-    { halfInside: halfInside?.reach, halfOutside: halfOutside?.reach, afterGrow, vicShield: vicSelf?.shield, vicBodyInSly });
+    "PS-NEAR5 world-metre scaling on relay & authority (C3), mid-reach pose.scale regateReaches strip, and look privacy (own shield.space only)",
+    { halfInside: halfInside?.reach, halfOutside: halfOutside?.reach, afterGrow, halfAuthIn, growAuthOut, vicShield: vicSelf?.shield, vicBodyInSly });
+  // 7) Range skip for `near` (E3, E4): in a ranged world (range=0.8 m), reaching a point 1.2 m from Sly beside an allowing friend at 1.6 m
+  //    (0.4 m from friend's root = inside friend's 0.5 m bubble, outside 0.8 m body range) succeeds on BOTH authority & relay!
+  pose(vic, { p: [1.6, 0, 0], yaw: 0 });
+  pose(sly, { p: [0, 0, 0], yaw: 0 });
+  req(vic, "move", { to: [1.6, 0, 0] });
+  req(sly, "move", { to: [0, 0, 0] });
+  req(vic, "consent", { touch: true, space: 0.50 });
+  w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: { range: 0.8 } });
+  const rangeAuthNear = req(sly, "reach", { at: [1.0, 1.0, 0] }); // 1.0 m from Sly (in REACH 1.2 m), 0.6 m from Vic (0.3+0.5=0.8 -> near!), 1.6 m > 0.8 m world range
+  const rangeRelayNear = reachTo(sly, { p: [1.0, 1.0, 0] });
+  w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: {} });
+  req(vic, "consent", { touch: false, space: 0.35 });
+  ok(rangeAuthNear?.ok === true && rangeAuthNear.touching === null && !!rangeRelayNear?.reach?.rightHand,
+    "PS-NEAR6 ranged world skips body-range check for near on both authority (E3) and relay (E4)",
+    { rangeAuthNear, rangeRelayNear: rangeRelayNear?.reach });
   pose(vic, { p: [0, 0, 0], yaw: 0 });
   pose(sly, { p: [0.6, 0, 0], yaw: 0 });
+  req(vic, "move", { to: [0, 0, 0] });
+  req(sly, "move", { to: [0.6, 0, 0] });
 }
 
 let skipped = null; const SKIP = Symbol("skip");

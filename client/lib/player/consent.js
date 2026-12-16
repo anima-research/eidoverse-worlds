@@ -2,7 +2,7 @@ import { GATES, DEFAULT_GATES, DEFAULT_SPACE_M, MAX_SPACE_M, CONSENT_SHAPE } fro
 export { GATES, DEFAULT_SPACE_M, MAX_SPACE_M };
 export const GATE_WORDS = {
   move: { label: 'Allow being moved', tip: 'Whether other people may move your body: shove or knock you over (a /boom blast too), drag you, carry you, or sit you down on something. On by default, unless this world sets its own default.' },
-  touch: { label: 'Allow being posed and touched', tip: 'Whether other people may put their hands on you (anywhere, intimate places included) or pose your body. Off by default, unless this world sets its own default.' },
+  touch: { label: 'Allow being posed and touched', tip: 'Whether other people may put their hands on you (anywhere, intimate places included), reach into your personal space, or pose your body. Off by default, unless this world sets its own default.' },
 };
 export const SPACE_WORDS = {
   label: 'Personal space',

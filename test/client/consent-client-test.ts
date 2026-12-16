@@ -253,5 +253,20 @@ const run = async (reply: (n: number) => any, want = T({ move: false })) => {
   await syncer(D, W3).sync();
   check('B4 …while an off still follows me everywhere (narrower)', W3.sent.some((a) => a.move === false) && decide(W3.P, 'stan', 'me', 'shove').mode === 'deny', JSON.stringify(W3.sent)); }
 
+// #14 Slice 2: browser personal-space 0 = off must persist, read back as 0 (not DEFAULT_SPACE_M: B2), and sync space: 0 to authority (B3)
+{ store.clear();
+  const S0 = await import('../../client/lib/player/consent.js?space0=set');
+  const setOk = S0.setSpace(0);
+  const S0Reload = await import('../../client/lib/player/consent.js?space0=reload');
+  const P: any = { consent: Object.create(null) };
+  setConsent(P, 'me', { space: 0.75 });
+  const sent: any[] = [];
+  const send = async (_: string, a: any) => { sent.push(a); return Object.keys(a).length ? setConsent(P, 'me', a) : { ok: true, table: tableOf(P, 'me') }; };
+  const s = makeConsentSync({ table: S0Reload.bodyTable, send, toast: () => {}, on: () => {}, later: () => {}, held: S0Reload.noteHeld });
+  await s.sync();
+  check('PS-B2/B3 browser setSpace(0) reads back as 0 (not default 0.35), survives reload, and syncs space: 0 to authority',
+    setOk && S0.space() === 0 && S0Reload.space() === 0 && sent.some((a) => a.space === 0) && tableOf(P, 'me').space === 0,
+    JSON.stringify({ setOk, s0: S0.space(), reload: S0Reload.space(), sent, held: tableOf(P, 'me') })); }
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

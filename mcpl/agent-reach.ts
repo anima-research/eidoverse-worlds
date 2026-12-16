@@ -1,5 +1,5 @@
 import type { WorldAgent } from "./agent.ts";
-import { REACH_NOTE_MS, DEFAULT_SPACE_M, MAX_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
+import { REACH_NOTE_MS, CORE_RADIUS_M, DEFAULT_SPACE_M, MAX_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
 import { canonicalPoint } from "../shared/contact.js";
 import { type ActResult, type Pose, done, refused, posePosition } from "./agent-result.ts";
 import { ReachBody } from "./physics.ts";
@@ -114,15 +114,27 @@ export class AgentReach {
       holders.find((h) => h.actor === x.to && (canon
         ? (x.point !== undefined && (canonicalPoint(x.point, targetContacts ?? undefined) ?? x.point) === canon)
         : (x.point === undefined && h.cls === x.cls
-          && (h.cls !== "near" || (typeof h.d === "number" && h.d <= (typeof x.d === "number" ? x.d : 0.30 + DEFAULT_SPACE_M) + 0.05)))));
-    for (let i = 0; i < 16 && this.a.joined && !this.a.closed; i++) {
-      const r = this.a.reachRefusals.find((x) => x.ts >= since && (x.limb ?? limb) === limb && holderOf(x));
-      if (r) {
-        const h = holderOf(r)!;
-        if (r.cls === "near" && typeof h.d === "number") (r as any).d = Math.min((r as any).d ?? Infinity, h.d);
-        return { r, by: h.name, fresh: true };
+          && (h.cls !== "near" || (typeof h.d === "number" && h.d <= (typeof x.d === "number" ? x.d : CORE_RADIUS_M + DEFAULT_SPACE_M) + 0.05)))));
+    if (this.a.joined && !this.a.closed) {
+      if ((this.a as any).ws) {
+        await this.a.syncPoseFence();
+        const r = this.a.reachRefusals.find((x) => x.ts >= since && (x.limb ?? limb) === limb && holderOf(x));
+        if (r) {
+          const h = holderOf(r)!;
+          if (r.cls === "near" && typeof h.d === "number") (r as any).d = Math.min((r as any).d ?? Infinity, h.d);
+          return { r, by: h.name, fresh: true };
+        }
+      } else {
+        for (let i = 0; i < 16 && this.a.joined && !this.a.closed; i++) {
+          const r = this.a.reachRefusals.find((x) => x.ts >= since && (x.limb ?? limb) === limb && holderOf(x));
+          if (r) {
+            const h = holderOf(r)!;
+            if (r.cls === "near" && typeof h.d === "number") (r as any).d = Math.min((r as any).d ?? Infinity, h.d);
+            return { r, by: h.name, fresh: true };
+          }
+          await new Promise((res) => setTimeout(res, 50));
+        }
       }
-      await new Promise((res) => setTimeout(res, 50));
     }
     const r = [...this.a.reachRefusals].reverse().find((x) => cachedHolderOf(x) && x.ts > Date.now() - REACH_NOTE_MS);
     return r ? { r, by: cachedHolderOf(r)!.name, fresh: false } : null;

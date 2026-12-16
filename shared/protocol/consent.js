@@ -9,6 +9,7 @@ export const GATE_OF = Object.freeze({ shove: "move", displace: "move", near: "t
 export const DEFAULT_GATES = Object.freeze({ move: true, touch: false });
 export const DEFAULT_SPACE_M = 0.35;
 export const MAX_SPACE_M = 1.5;
+export const CORE_RADIUS_M = 0.30;
 export const KIND_CLASS = { pose: "pose", anim: "pose", shove: "shove", drag: "displace", occupy: "displace", carry: "displace", touch: "touch" };
 const LEGACY_TIER = Object.freeze({ strangers: "everyone" });
 const LEGACY_MODE = Object.freeze({ everyone: "allow", nobody: "deny" });
@@ -61,56 +62,72 @@ function distSqToPolyline(dx, dy, dz, pts) {
   }
   return best;
 }
-/** Classify a body-local coordinate hit against a body's contact receivers (clamped to the body box at query time)
- *  plus its coarse body volume (core standing cylinder for humanoids and meshless non-humanoids; clamped `meshBox`
- *  for meshed non-humanoids). Callers convert world coordinates into body-local via `worldToBodyLocal` first. */
-export function pointClass(bodyAt, p, extent = null) {
+const inBodyClamp = (dx, dy, dz, margin = 0) =>
+  Math.abs(dx) <= MAX_CONTACT_EXTENT_M + margin
+  && Math.abs(dz) <= MAX_CONTACT_EXTENT_M + margin
+  && dy >= MIN_CONTACT_Y_M - margin
+  && dy <= MAX_CONTACT_Y_M + margin;
+
+/** Single signed-distance + direct-class evaluator over everything that answers touch on a body: declared contact
+ *  receivers (capsules/spheres) plus its coarse body volume (clamped `meshBox` for meshed non-humanoids, else the
+ *  core standing cylinder of radius CORE_RADIUS_M, y ∈ [-0.05, 1.85]). Both `pointClass` and `reachHitClass` share
+ *  this geometry, so wings, tails, ears, and non-humanoid meshes all grow the wearer's personal-space bubble by
+ *  construction. Callers convert world coordinates into body-local via `worldToBodyLocal` first. */
+function bodyHit(bodyAt, p, extent = null) {
   const dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
-  if (!(Math.abs(dx) <= MAX_CONTACT_EXTENT_M && Math.abs(dz) <= MAX_CONTACT_EXTENT_M && dy >= MIN_CONTACT_Y_M && dy <= MAX_CONTACT_Y_M)) return null;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return { dx, dy, dz, cls: null, dist: Infinity };
+  let minDist = Infinity, recD2 = Infinity, recCls = null;
   if (extent && Array.isArray(extent.receivers) && extent.receivers.length) {
-    let bestD2 = Infinity, bestCls = null;
     for (const r of extent.receivers) {
       const rad = typeof r.radius === "number" && r.radius > 0 ? r.radius : 0.2;
       const d2 = distSqToPolyline(dx, dy, dz, r.pts);
-      if (d2 <= rad * rad && d2 < bestD2) {
-        bestD2 = d2;
-        bestCls = r.cls === "intimate" ? "intimate" : "touch";
+      const d = Math.sqrt(d2) - rad;
+      if (d < minDist) minDist = d;
+      if (d2 <= rad * rad && d2 < recD2) {
+        recD2 = d2;
+        recCls = r.cls === "intimate" ? "intimate" : "touch";
       }
     }
-    if (bestCls) return bestCls;
   }
-  if (extent?.humanoid === false) {
-    const mb = extent.meshBox;
-    if (mb && Array.isArray(mb.min) && Array.isArray(mb.max)) {
-      return (dx >= mb.min[0] && dx <= mb.max[0] && dy >= mb.min[1] && dy <= mb.max[1] && dz >= mb.min[2] && dz <= mb.max[2]) ? "touch" : null;
-    }
+  let coarseCls = null;
+  const mb = extent?.humanoid === false ? extent.meshBox : null;
+  if (mb && Array.isArray(mb.min) && Array.isArray(mb.max)) {
+    const ox = dx < mb.min[0] ? mb.min[0] - dx : dx > mb.max[0] ? dx - mb.max[0] : 0;
+    const oy = dy < mb.min[1] ? mb.min[1] - dy : dy > mb.max[1] ? dy - mb.max[1] : 0;
+    const oz = dz < mb.min[2] ? mb.min[2] - dz : dz > mb.max[2] ? dz - mb.max[2] : 0;
+    const d = Math.hypot(ox, oy, oz);
+    if (d < minDist) minDist = d;
+    if (d === 0) coarseCls = "touch";
+  } else {
+    const h = Math.hypot(dx, dz);
+    const dh = Math.max(0, h - CORE_RADIUS_M);
+    const dv = dy < -0.05 ? -0.05 - dy : dy > 1.85 ? dy - 1.85 : 0;
+    const d = Math.hypot(dh, dv);
+    if (d < minDist) minDist = d;
+    if (d === 0) coarseCls = h <= 0.2 && dy >= 0.8 && dy <= 1.5 ? "intimate" : "touch";
   }
-  const h = Math.hypot(dx, dz);
-  if (h > 0.25 + 0.05 || dy < -0.05 || dy > 1.85) return null;
-  return h <= 0.2 && dy >= 0.8 && dy <= 1.5 ? "intimate" : "touch";
+  return { dx, dy, dz, cls: recCls ?? coarseCls, dist: minDist };
 }
 
-/** Classify a body-local coordinate reach against a body's contacts/coarse volume (`pointClass`), and if outside the body
+/** Euclidean distance (body-local units; <= 0 inside) from `p` to the union of a body's touch volumes. */
+export function distToBody(bodyAt, p, extent = null) {
+  return bodyHit(bodyAt, p, extent).dist;
+}
+
+/** Classify a body-local coordinate hit against a body's touch volumes, clamped to the body box at query time. */
+export function pointClass(bodyAt, p, extent = null) {
+  const h = bodyHit(bodyAt, p, extent);
+  return h.cls && inBodyClamp(h.dx, h.dy, h.dz, 0) ? h.cls : null;
+}
+
+/** Classify a body-local coordinate reach against a body's touch volumes (`pointClass`), and if outside the body
  *  itself, against the wearer's personal-space bubble (`spaceM` in body-local units = world metres / body scale).
  *  Returns "intimate" | "touch" for a direct body hit, "near" inside the bubble outside the body, or null outside. */
 export function reachHitClass(bodyAt, p, extent = null, spaceM = 0) {
-  const direct = pointClass(bodyAt, p, extent);
-  if (direct) return direct;
+  const h = bodyHit(bodyAt, p, extent);
+  if (h.cls && inBodyClamp(h.dx, h.dy, h.dz, 0)) return h.cls;
   if (!(typeof spaceM === "number" && Number.isFinite(spaceM) && spaceM > 0)) return null;
-  const dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
-  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return null;
-  if (extent?.humanoid === false) {
-    const mb = extent.meshBox;
-    if (mb && Array.isArray(mb.min) && Array.isArray(mb.max)) {
-      const ox = dx < mb.min[0] ? mb.min[0] - dx : dx > mb.max[0] ? dx - mb.max[0] : 0;
-      const oy = dy < mb.min[1] ? mb.min[1] - dy : dy > mb.max[1] ? dy - mb.max[1] : 0;
-      const oz = dz < mb.min[2] ? mb.min[2] - dz : dz > mb.max[2] ? dz - mb.max[2] : 0;
-      return ox * ox + oy * oy + oz * oz <= spaceM * spaceM ? "near" : null;
-    }
-  }
-  const dh = Math.max(0, Math.hypot(dx, dz) - 0.30);
-  const dv = dy < -0.05 ? -0.05 - dy : dy > 1.85 ? dy - 1.85 : 0;
-  return dh * dh + dv * dv <= spaceM * spaceM ? "near" : null;
+  return inBodyClamp(h.dx, h.dy, h.dz, spaceM) && h.dist <= spaceM ? "near" : null;
 }
 
 /** Effective wearer-owned personal-space margin in world metres (0 = off, default DEFAULT_SPACE_M). Private to `who`. */

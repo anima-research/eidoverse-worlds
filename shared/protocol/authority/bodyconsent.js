@@ -163,14 +163,12 @@ const BODY_VERBS = {
   reach(w, actor, a) { const me = body(w, actor); const P = w.presence; let to, cls, point = a.point ?? null;
     if (Array.isArray(a.at)) { if (a.at.length !== 3 || a.at.some((n) => !Number.isFinite(n))) refuse("shape", "at: [x, y, z]", "");
       if (dist(gripPoint(me), a.at) > REACH) refuse("out-of-reach", `that point is ${r3(dist(gripPoint(me), a.at))} m from your hand`, "get closer");
-      const selfProf = typeof w.bodyProfileOf === "function" ? w.bodyProfileOf(actor) : null;
-      const selfTouch = !!C.pointClass([0, 0, 0], worldToBodyLocal(me.at, a.at, selfProf?.pose), selfProf?.bounds ?? null);
       const hits = [];
       for (const [k, b] of Object.entries(P.bodies)) {
         if (k === actor) continue;
         const prof = typeof w.bodyProfileOf === "function" ? w.bodyProfileOf(k) : null;
         const local = worldToBodyLocal(b.at, a.at, prof?.pose);
-        const spaceLocal = selfTouch ? 0 : C.spaceOf(P, k) / clampBodyScale(prof?.pose?.scale);
+        const spaceLocal = C.spaceOf(P, k) / clampBodyScale(prof?.pose?.scale);
         const cls = C.reachHitClass([0, 0, 0], local, prof?.bounds ?? null, spaceLocal);
         if (cls) hits.push({ to: k, cls, d: dist(b.at, a.at) });
       }
