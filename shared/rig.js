@@ -116,10 +116,11 @@ export function walkGltfGraph(g, { strict = false } = {}) {
         rootSeen.add(r);
       }
     }
+    const meshCount = Array.isArray(g?.meshes) ? g.meshes.length : 0;
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       if (!n || typeof n !== 'object' || Array.isArray(n)) throw new Error(`off-spec glTF node ${i}`);
-      if (n.mesh !== undefined && (!Number.isInteger(n.mesh) || n.mesh < 0)) throw new Error(`off-spec glTF mesh index on node ${i}`);
+      if (n.mesh !== undefined && (!Number.isInteger(n.mesh) || n.mesh < 0 || n.mesh >= meshCount)) throw new Error(`off-spec glTF mesh index on node ${i}`);
       if (n.children === undefined) continue;
       if (!Array.isArray(n.children)) throw new Error(`off-spec glTF children on node ${i}`);
       for (const ch of n.children) {

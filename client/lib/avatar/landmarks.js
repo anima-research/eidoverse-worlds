@@ -113,8 +113,8 @@ export function deriveLandmarks(avatar, specs = avatar?.vrm?.userData?.contactSp
 
     const anchorCtx = {
       boneNode: (b) => h?.getNormalizedBoneNode?.(b) ?? null,
-      // GLTFLoader sanitizes/dedupes duplicate node names whereas the server's rig uses first-match findIndex/nodeIndex;
-      // missing browser landmarks err closed, and authors should use unique raw node names for contacts.
+      // Both browser `getObjectByName` and server `walkGltfGraph` resolve names in DFS tree order;
+      // missing browser landmarks err closed, and authors should still use unique raw node names for contacts.
       rawNode: (n) => (n ? scene.getObjectByName?.(n) ?? null : null),
       rootNode: () => avatar.root ?? scene,
     };

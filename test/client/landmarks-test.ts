@@ -254,6 +254,28 @@ function avatar() {
       assert.equal(pointClass([0, 0, 0], midPos.toArray(), profRig.bounds), wantCls, `${label}: drawn ${name} midpoint gated as ${wantCls}`);
     }
   }
+  // R9 NIT: duplicate node names resolve in DFS tree order on both browser `getObjectByName` and server `walkGltfGraph`
+  {
+    const dupJson = {
+      asset: { version: '2.0', extras: { eidoverse: { contacts: { dup_tag: { node: 'Tag', offset: [0, 0, 0], tier: 'social' } } } } },
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [
+        { name: 'Root', children: [2, 1] },
+        { name: 'Tag', translation: [0.9, 1.0, 0] },  // lower array index, later in DFS tree order
+        { name: 'Tag', translation: [-0.4, 1.0, 0] }, // higher array index, FIRST in DFS tree order
+      ],
+    };
+    const root = new THREE.Group(); root.name = 'Root';
+    const first = new THREE.Object3D(); first.name = 'Tag'; first.position.set(-0.4, 1.0, 0);
+    const second = new THREE.Object3D(); second.name = 'Tag'; second.position.set(0.9, 1.0, 0);
+    root.add(first); root.add(second); root.updateMatrixWorld(true);
+    const av = { root, vrm: { scene: root, humanoid: null, userData: { contactSpecs: contactsFromGltf(dupJson) } } };
+    const lm = deriveLandmarks(av);
+    const bPos = landmarkWorld(lm.get('dup_tag')!).pos.toArray();
+    const sPos = bodyProfileFromGltf(dupJson, contactAnchorCtxForGltf(dupJson)).bounds!.receivers[0]!.pts[0]!;
+    assert.ok(Math.abs(bPos[0] - (-0.4)) < 1e-6 && Math.abs(sPos[0] - bPos[0]) < 1e-6,
+      `duplicate node name resolves in DFS tree order on both browser and server: browser=${JSON.stringify(bPos)}, server=${JSON.stringify(sPos)}`);
+  }
 }
 let tested = 0, worst = 0;
 const good = suiteRigs(), reached = new Set<string>();   // rig/side pairs with an unbounded palm-down reach

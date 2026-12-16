@@ -143,6 +143,26 @@ check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1")
     chainMs < 200 && (pChainOk.bounds?.receivers?.length ?? 0) === 1 && isFailClosed(pChainOver),
     { chainMs: Number(chainMs.toFixed(1)), okRecv: pChainOk.bounds?.receivers?.length, overBounds: pChainOver.bounds });
 
+  // R9 MUST: mesh fan-out (8000 nodes referencing one 10,000-primitive mesh) stays O(primitives + nodes) (< 200 ms)
+  const fanNodes: any[] = [];
+  for (let i = 0; i < 8000; i++) fanNodes.push({ name: `n${i}`, mesh: 0, translation: [0, i === 7999 ? 1.5 : 0.2, 0] });
+  const fanPrims = Array.from({ length: 10_000 }, () => ({ attributes: { POSITION: 0 } }));
+  const fanJson = {
+    asset: { version: "2.0" },
+    scene: 0, scenes: [{ nodes: fanNodes.map((_, i) => i) }],
+    nodes: fanNodes,
+    meshes: [{ primitives: fanPrims }],
+    accessors: [{ min: [-0.2, 0, -0.2], max: [0.2, 0.4, 0.2] }],
+  };
+  const fFan = put("mesh-fanout", glb(fanJson));
+  avatarProfileFor(fFan, "warm");
+  const tFan0 = performance.now();
+  const pFan = avatarProfileFor(fFan, "timed");
+  const fanMs = performance.now() - tFan0;
+  check("#14 R9 MUST: 8000-node x 10k-primitive mesh fan-out profiles in < 200 ms with transformed meshBox",
+    fanMs < 200 && pFan.bounds?.humanoid === false && Math.abs((pFan.bounds?.meshBox?.max?.[1] ?? 0) - 1.9) < 1e-6,
+    { fanMs: Number(fanMs.toFixed(1)), meshBox: pFan.bounds?.meshBox });
+
   // R8 MUST 2: strict-or-closed validation fails closed on every off-spec graph / humanoid index case
   const strictCases: [string, any][] = [
     ["string child index", {
@@ -188,11 +208,58 @@ check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1")
       nodes: [{ name: "A", children: {} }],
       asset: { version: "2.0" },
     }],
+    ["string mesh index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Body", mesh: "0" }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      accessors: [{ min: [-0.5, 0, -0.5], max: [0.5, 1.5, 0.5] }],
+      asset: { version: "2.0" },
+    }],
+    ["out-of-range mesh index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Body", mesh: 99 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      asset: { version: "2.0" },
+    }],
+    ["string scene index", {
+      scene: "0", scenes: [{ nodes: [0] }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["out-of-range scene index", {
+      scene: 5, scenes: [{ nodes: [0] }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["non-array scene.nodes", {
+      scene: 0, scenes: [{ nodes: {} }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["string scene root index", {
+      scene: 0, scenes: [{ nodes: ["0"] }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["duplicate scene root", {
+      scene: 0, scenes: [{ nodes: [0, 0] }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["non-object node entry", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [null], asset: { version: "2.0" },
+    }],
+    ["wrong VRMC_vrm humanBones shape", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips" }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: [] } } }, asset: { version: "2.0" },
+    }],
+    ["out-of-range VRMC_vrm humanBone index", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips" }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 99 } } } } }, asset: { version: "2.0" },
+    }],
+    ["wrong VRM0 humanBones shape", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips" }],
+      extensions: { VRM: { humanoid: { humanBones: {} } } }, asset: { version: "2.0" },
+    }],
+    ["out-of-range VRM0 humanBone index", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips" }],
+      extensions: { VRM: { humanoid: { humanBones: [{ bone: "hips", node: 99 }] } } }, asset: { version: "2.0" },
+    }],
   ];
   for (const [label, json] of strictCases) {
     const f = put(`strict-${label.replace(/[^a-z0-9]+/gi, "-")}`, glb(json));
     const p = avatarProfileFor(f, "1");
-    check(`#14 R8 MUST 2 strict-or-closed: ${label} fails closed to full body clamp`, isFailClosed(p), p);
+    check(`#14 R8/R9 strict-or-closed: ${label} fails closed to full body clamp`, isFailClosed(p), p);
   }
   // R7 NIT: MCPL physics __vrm0 uses isVrm0(g) (dual VRMC_vrm + VRM asset is VRM1, not VRM0)
   const { ReachBody } = await import("../../mcpl/physics.ts");
@@ -208,13 +275,26 @@ check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1")
       VRM: { humanoid: { humanBones: [{ bone: "hips", node: 0 }, { bone: "head", node: 1 }] } },
     },
   };
-  const dualSrv = Bun.serve({ port: 0, fetch: () => new Response(glb(dualJson)) });
+  const badRbJson = {
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing: { node: "Wing", tier: "intimate" } } } } },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [{ name: "Hips", translation: [0, 1.0, 0], children: ["1"] }, { name: "Wing", translation: [0.9, 0.5, 0] }],
+    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 } } } } },
+  };
+  const dualSrv = Bun.serve({
+    port: 0,
+    fetch: (req) => new Response(glb(req.url.includes("bad.vrm") ? badRbJson : dualJson)),
+  });
   try {
     const rb = await ReachBody.create(`http://127.0.0.1:${dualSrv.port}`, "eidoverse/assets/vrms/dual.vrm?v=1");
     const tgt = rb?.contact("nose_fwd", 0);
     check("#14 R7 NIT MCPL ReachBody __vrm0 uses isVrm0(g) (dual VRMC_vrm+VRM stays +Z VRM1)",
       !!rb && !!tgt && tgt.pos[2] > 0.25,
       { pos: tgt?.pos });
+    const badRb = await ReachBody.create(`http://127.0.0.1:${dualSrv.port}`, "eidoverse/assets/vrms/bad.vrm?v=1");
+    check("#14 R9 SHOULD MCPL ReachBody strict mode fails closed on off-spec glTF",
+      !!badRb && isFailClosed({ bounds: badRb.bounds, contacts: badRb.contactSpecs }),
+      { bounds: badRb?.bounds, contacts: badRb?.contactSpecs });
   } finally { dualSrv.stop(true); }
 }
 check("a head joint far out of range has none", vrmHeightFor(files.giant, "1") === null, vrmHeightFor(files.giant, "1"));

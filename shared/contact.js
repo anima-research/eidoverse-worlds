@@ -282,17 +282,31 @@ function walkGltfScene(gltf, { strict = false, graph = null } = {}) {
       t[0], t[1], t[2], 1,
     ];
   };
-  const addMesh = (meshIdx, m) => {
+  const meshBoxMemo = new Map();
+  const meshLocalBox = (meshIdx) => {
+    if (meshBoxMemo.has(meshIdx)) return meshBoxMemo.get(meshIdx);
     const mesh = meshes[meshIdx];
-    if (!mesh || !Array.isArray(mesh.primitives)) return;
+    if (!mesh || !Array.isArray(mesh.primitives)) { meshBoxMemo.set(meshIdx, null); return null; }
+    const lmin = [Infinity, Infinity, Infinity], lmax = [-Infinity, -Infinity, -Infinity];
     for (const prim of mesh.primitives) {
       const acc = accessors[prim?.attributes?.POSITION];
       if (!acc || !fin3(acc.min) || !fin3(acc.max)) continue;
-      const xs = [acc.min[0], acc.max[0]], ys = [acc.min[1], acc.max[1]], zs = [acc.min[2], acc.max[2]];
-      for (const x of xs) for (const y of ys) for (const z of zs) {
-        const p = applyMat(m, x, y, z);
-        grow(p[0], p[1], p[2]);
+      for (let a = 0; a < 3; a++) {
+        if (acc.min[a] < lmin[a]) lmin[a] = acc.min[a];
+        if (acc.max[a] > lmax[a]) lmax[a] = acc.max[a];
       }
+    }
+    const box = Number.isFinite(lmin[0]) ? { min: lmin, max: lmax } : null;
+    meshBoxMemo.set(meshIdx, box);
+    return box;
+  };
+  const addMesh = (meshIdx, m) => {
+    const box = meshLocalBox(meshIdx);
+    if (!box) return;
+    const xs = [box.min[0], box.max[0]], ys = [box.min[1], box.max[1]], zs = [box.min[2], box.max[2]];
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const p = applyMat(m, x, y, z);
+      grow(p[0], p[1], p[2]);
     }
   };
   const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
