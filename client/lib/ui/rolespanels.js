@@ -1,6 +1,6 @@
 // rolespanels — the Moderation (only while you hold a moderation right) and World Settings (everyone reads; owners edit,
-// and Card and Places also take editWorld) dock panels. Nothing is written on open (absence = the server's default,
-// PROTOCOL §9.2). Roles, access and the World dials write each change as it is made; Card and Places write on Save, a
+// and Card and Places also take editWorld) dock panels. Nothing is written on open (a role's absent permission
+// reads as its built-in value, which never changes: PROTOCOL §7 "Permissions"). Roles, access and the World dials write each change as it is made; Card and Places write on Save, a
 // section at a time (the card's name and text together; spawn and bounds together). In a headset these are quads:
 // buttons, selects, checkboxes and text fields (no hover, no long-press).
 import { bus, report, CONFIG } from '../base.js';
@@ -198,7 +198,7 @@ function paintAccess(body) {
     + `<label class="rp-field">Who can come in ${sel('join', [['anyone', 'Anyone'], ['signed-in', 'Signed-in participants'], ['listed', 'Only participants with a role here']], a.join ?? 'anyone')}</label>`
     + (a.join === 'listed' ? `<label class="rp-field">Everyone else ${sel('watch', [['', 'can\'t see this world'], ['anyone', 'may watch (no body)']], a.watch ?? '')}</label>` : '')
     + `<label class="rp-field">Participants who arrive get ${sel('role', roles.map((r) => [r.id, r.name]), def?.id ?? R.BASE)}</label>`
-    + `<label class="rp-field">Participants without an account get ${sel('guests', roles.filter((r) => !R.GUESTS_AT_MOST_DEFAULT || r.rank <= (def?.rank ?? 0)).map((r) => [r.id, r.name]), R.guestRoleOf(wc()))}</label>`
+    + `<label class="rp-field">Participants without an account get ${sel('guests', roles.filter((r) => r.rank <= (def?.rank ?? 0)).map((r) => [r.id, r.name]), R.guestRoleOf(wc()))}</label>`
     + `<label class="rp-field">Most participants at once <input type="number" min="1" max="200" data-k="max" value="${a.max ?? ''}" placeholder="no limit" ${edit ? '' : 'disabled'}></label>`
     + `<label class="rp-field">Accounts at least <input type="number" min="0" max="365" step="1" data-k="minAccountDays" value="${a.minAccountDays || ''}" placeholder="any age" ${edit ? '' : 'disabled'}> days old</label>`
     + `<p class="rp-dim">when set, guests can't come in; agents are exempt</p>`

@@ -50,17 +50,19 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["role-defs: built-in ranks are fixed", "protocol/roles.js", "if (d.rank !== undefined && d.rank !== BUILTIN[id].rank) return bad(\"rank\"", "if (false) return bad(\"rank\"", ["R4"]],
   ["custom roles resolve to their rank", "protocol/roles.js", "if (!d || !CUSTOM_ID.test(id) || !Number.isInteger(d.rank) || d.rank < 1 || d.rank > 254) return null;", "return null;", ["R5", "R6", "S2", "S4"]],
   ["default-role: never owner", "protocol/authority/checks.js", "comp === \"default-role\" && (R.isOwner(v) ||", "comp === \"default-role\" && (false ||", ["R6", "K2"]],
-  ["guests: at most the default role (write)", "protocol/authority/checks.js", "(R.GUESTS_AT_MOST_DEFAULT && R.rankOfRole(wcS, v.guests) > R.rankOfRole(wcS, v.role))", "false", ["R6"]],
+  ["guests: at most the default role (write)", "protocol/authority/checks.js", "R.rankOfRole(wcS, v.guests) > R.rankOfRole(wcS, v.role)", "false", ["R6"]],
   ["per-person can applies", "protocol/roles.js", "if (isObj(entry?.can)) Object.assign(can, pickPermissions(entry.can));", "", ["R7", "S1", "S3"]],
   ["per-person can: names checked", "protocol/authority/checks.js", "if (v.can !== undefined) { const bad = R.checkCan(v.can, at); if (bad) refuse(", "if (v.can !== undefined) { const bad = null; if (bad) refuse(", ["R7"]],
   ["per-person can: dependencies at write", "protocol/authority/checks.js", "if (!R.isOwner(v)) { const br = R.brokenNeed(", "if (!R.isOwner(v)) { const br = null && R.brokenNeed(", ["R7"]],
   ["a held custom role can't vanish", "protocol/authority/gate.js", "  rolesCheck(st, s, norm);", "", ["R1", "R2", "R3", "R4", "R8"]],
   ["held roles: counted", "protocol/roles.js", "const n = held(id);\n    if (n > 0) return bad(\"held\"", "const n = 0;\n    if (n > 0) return bad(\"held\"", ["R8"]],
   ["role-defs edits built-ins", "protocol/roles.js", "const b = BUILTIN[id]; const can = { ...b.can, ...(isObj(d?.can) ? pickPermissions(d.can) : {}) };", "const b = BUILTIN[id]; const can = { ...b.can };", ["R9"]],
+  ["a stored can overlays a built-in key by key", "protocol/roles.js", "const can = { ...b.can, ...(isObj(d?.can) ? pickPermissions(d.can) : {}) };", "const can = isObj(d?.can) ? { ...on(), ...pickPermissions(d.can) } : { ...b.can };", ["R9"]],
+  ["a new role name reading as owner is refused", "protocol/roles.js", "if (looksOwner(d.name) && ", "if (false && ", ["R11"]],
   ["role-defs is owner-only", "protocol/authority/gate.js", "  if (base === \"roles\") return \"grant\";\n  return \"owner\";", "  if (base === \"roles\") return \"grant\";\n  return \"build\";", ["K3", "S2"]],
   // S2
   ["editOthers on things others made", "protocol/authority/gate.js", "const c = creatorOf(w, op.id); return c && c.rights === holder ? null : \"editOthers\";", "return null;", ["S1"]],
-  ["editWorld covers the world's look", "protocol/authority/gate.js", "if (R.EDIT_WORLD_PERMISSION && (WORLD_LOOK.has(base) ||", "if (false && (WORLD_LOOK.has(base) ||", ["S2"]],
+  ["editWorld covers the world's look", "protocol/authority/gate.js", "if (WORLD_LOOK.has(base) || base === \"terrain-paint\") return \"editWorld\";", "", ["S2"]],
   ["scripts permission gates install", "protocol/authority/scripts.js", "if (!may(st, installer, \"scripts\")) refuse(\"rights\"", "if (false) refuse(\"rights\"", ["S3"]],
   ["scripts permission gates upload", "protocol/authority/scriptrun.js", "if (!may(w.state(), actor, \"scripts\")) refuse(\"rights\", `uploading", "if (false) refuse(\"rights\", `uploading", ["S3"]],
   ["who reads custom ranks", "protocol/authority/rights.js", "const whoRank = (st, name) => R.roleDef(wcOf(st), name)?.rank ?? RANK.owner;", "const whoRank = (st, name) => ({ visitor: 0, builder: 100, moderator: 200, owner: 255 })[name] ?? 0;", ["S4"]],
@@ -156,7 +158,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   // the review's findings
   ["seniority: the start of the unbroken run", "protocol/authority/gate.js", "if (o.op === \"set\" && o.comp === comp && R.isOwner(o.value)) since = i; else return since; } }", "if (o.op === \"set\" && o.comp === comp && R.isOwner(o.value)) return i; else return since; } }", ["F5"]],
   ["seniority: no re-affirm of a senior owner", "protocol/authority/gate.js", "  if (ownerSince(w, st, target) <= ownerSince(w, st, holder))", "  if (op.value?.role === \"owner\") return;\n  if (ownerSince(w, st, target) <= ownerSince(w, st, holder))", ["F1"]],
-  ["CONTROL (no-op: must stay green)", "protocol/roles.js", "export const CAPTION_ON_SCREENS = true;", "export const  CAPTION_ON_SCREENS = true;", []],
+  ["CONTROL (no-op: must stay green)", "protocol/roles.js", "export const MUTE_MAX_MIN = 7 * 24 * 60;", "export const  MUTE_MAX_MIN = 7 * 24 * 60;", []],
 ];
 
 if (argv.includes("--mutants")) await runMutants("roles-check", MUTANTS, {
@@ -287,6 +289,10 @@ const cases: Case[] = [
       return { one: why(role(s, "vic", { role: "visitor" })), def: why(set(s, "olive", "default-role", { role: "visitor" })),
         guests: why(set(s, "olive", "default-role", { role: "builder", guests: "visitor" })) }; },
     good: (o) => [o.one, o.def, o.guests].every((t) => /^shape: /.test(t) && /'visitor' is called basic now/.test(t)) },
+  { id: "R11", what: "a role's new name that reads as owner is refused (any case, a Cyrillic О, full width); Co-owner isn't; one stored before, resent unchanged, is", run(s) { cast(s);
+      const nm = (d: any) => code(set(s, "olive", "role-defs", d)); const old = { crew: { name: "Оwner", rank: 150 } };
+      return { b: nm({ builder: { name: "owner" } }), cyr: nm({ crew: { name: "Оwner", rank: 150 } }), wide: nm({ crew: { name: "ＯＷＮＥＲ", rank: 150 } }), co: nm({ crew: { name: "Co-owner", rank: 150 } }), resent: RL.checkRoleDefs(old, old) }; },
+    good: (o) => o.b === "shape" && o.cyr === "shape" && o.wide === "shape" && o.co === undefined && o.resent === null },
   { id: "R7", what: "per-person can: exceptions both ways, refused with did-you-mean, and checked for dependencies at write", run(s) { cast(s);
       const up = role(s, "vic", { role: "basic", can: { fly: true } }), down = role(s, "mo", { role: "moderator", can: { ban: false } });
       const typo = role(s, "ann", { role: "basic", can: { flie: true } }), dep = role(s, "ann", { role: "basic", can: { editOthers: true } });
@@ -300,8 +306,8 @@ const cases: Case[] = [
   { id: "R9", what: "role-defs edits a built-in's permissions: builders lose editOthers world-wide; renaming keeps the rank", run(s) { cast(s);
       s.call("olive", "create", { id: "crate", model: "crate", place: { at: [0, 0] } });
       const r = set(s, "olive", "role-defs", { builder: { name: "Maker", can: { editOthers: false } } });
-      return { r: show(r), bob: code(set(s, "bob", "label", "x", "crate")), rank: eff(s, "bob")?.rank, name: eff(s, "bob")?.name }; },
-    good: (o) => o.r === "ok" && o.bob === "rights" && o.rank === 100 && o.name === "Maker" },
+      return { r: show(r), bob: code(set(s, "bob", "label", "x", "crate")), rank: eff(s, "bob")?.rank, name: eff(s, "bob")?.name, sw: eff(s, "bob")?.permissions }; },
+    good: (o) => o.r === "ok" && o.bob === "rights" && o.rank === 100 && o.name === "Maker" && o.sw?.join() === "build,scripts" },   // the keys it left out keep builder's values (§7 "Permissions")
   { id: "K3", what: "kept: role-defs is owner-only (a moderator can't define roles)", run(s) { cast(s);
       return { mo: code(set(s, "mo", "role-defs", { crew: { name: "Crew", rank: 150 } })) }; },
     good: (o) => o.mo === "rights" },

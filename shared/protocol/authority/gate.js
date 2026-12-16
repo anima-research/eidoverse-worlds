@@ -168,7 +168,7 @@ const needOf = (op) => {
   const base = String(op.comp ?? "").split(":")[0];
   if (base === "blueprints" || GROUND.has(base)) return "build";
   if (base === "assets") return "generate";
-  if (R.EDIT_WORLD_PERMISSION && (WORLD_LOOK.has(base) || base === "terrain-paint")) return "editWorld";
+  if (WORLD_LOOK.has(base) || base === "terrain-paint") return "editWorld";
   if (base === "roles") return "grant";
   return "owner";
 };
