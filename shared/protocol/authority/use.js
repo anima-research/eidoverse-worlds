@@ -5,7 +5,7 @@ import { REDACTED } from "../fold.js";
 import { COMPONENTS, PENDULUM, unitTransform } from "../componentspec.js";
 import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
-import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
+import { Refusal, cantRun, idSaid, refuse, said, unseen } from "./refuse.js";
 import { delOp, isE, lockedC, setOp } from "./storage.js";
 import { ancestors, qrot, worldT } from "./math.js";
 import { partsIn, objectAabb, objectGeom, seenAround } from "./spatial.js";
@@ -18,6 +18,7 @@ const actOf = (...a) => UP.actOf(...a);
 const activate = (...a) => UP.activate(...a);
 const commit = (...a) => UP.commit(...a);
 const guess = (...a) => UP.guess(...a);
+const guessThing = (...a) => UP.guessThing(...a);
 const homeScale = (...a) => UP.homeScale(...a);
 const lastTouch = (...a) => UP.lastTouch(...a);
 const offRefuse = (...a) => UP.offRefuse(...a);
@@ -56,7 +57,7 @@ function reactionCap(ctx, id, comp, action) {
 const toldOf = (ctx, id, offers) => (CTX.seen ? actionsOf(seenAround(ctx.st, [id]), id).filter((x) => offers.includes(x)) : offers);
 function buildUse(ctx, a) {
   // a thing a reader without inspect can't perceive was refused at the dispatch, just like one that isn't there
-  const e = ctx.st.entities[a.id]; if (!e) refuse("not-found", `no '${a.id}'`, "", { didYouMean: guess(a.id, Object.keys(ctx.st.entities)) });
+  const e = ctx.st.entities[a.id]; if (!e) refuse("not-found", `no '${a.id}'`, "", { didYouMean: guessThing(a.id, ctx.st) });
   offRefuse(ctx.st, a.id, "used");
   // to a reader without inspect, a secret action (hint: false) they may not use is one the thing doesn't have: its name
   // answers as any other name it doesn't offer
@@ -113,7 +114,10 @@ function buildUse(ctx, a) {
         setOp(t, "transform", unitTransform({ pos: home.pos.slice(), q: (home.q ?? [0, 0, 0, 1]).slice(), scale: homeScale(ctx.st, t, home) })));
       sent.push(t); ctx.refs.add(t); }
     ctx.cap = { ...ctx.cap, ids: [a.id, ...sent], comps: ["transform", "parent"] };
-    if (skipped.length) ctx.notes.push(...skipped.map((x) => ({ ...x, reset: "skipped" })));
+    // why a target was skipped (no home, locked, its home parent gone) is how the world is made: a reader without
+    // inspect is told what moved, or the one line
+    if (skipped.length && !CTX.seen) ctx.notes.push(...skipped.map((x) => ({ ...x, reset: "skipped" })));
+    if (!ops.length && CTX.seen) cantRun(a.id, action);
     if (!ops.length) { const list = skipped.map((x) => `${idSaid(x.id)} (${x.why})`).join(", ");
       if (!skipped.length && !atHome) refuse("nothing-to-reset", `${a.id}'s '${action}' names no targets, so there is nothing to send home`, "someone who may edit it can give it targets (set its reactions); pressing again won't change that");
       if (!skipped.length) refuse("nothing-to-reset", `everything is already home (${atHome === 1 ? "its 1 target" : `all ${atHome} targets`})`, "there is nothing to send home: pressing again won't change that until one of them is moved");

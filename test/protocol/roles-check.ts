@@ -21,9 +21,10 @@
 //       without inspect; inspect, lint, scripts, blueprints and others' history are inspection; a hint: false action isn't
 //       told; a world switches inspect on for basic; a role that held build before inspect existed keeps it; a refusal,
 //       a request's own entry and a reply say no more than perception (a blocker, expect, a handler's grant); undo
-//       without inspect is decided from the act alone; a role on @world is the one write such a reader makes; ids are
-//       matched exactly, never as words in text; IN16 is noninterference: twin worlds, hidden things named with words, with
-//       non-words, or gone, must answer a reader without inspect byte for byte alike (and the reply tripwire stays silent)
+//       without inspect is decided from the act alone; a role on @world is the one write such a reader makes; a reply
+//       reads ids by where they stand, never as words; IN16 is noninterference: twin worlds, hidden things named with words
+//       (every string its replies carry), with non-words, or gone, must answer a reader without inspect byte for byte
+//       alike; IN17 keeps each round-6 collision as its own line
 //   PL  the basic role (visitor → member → basic, none gone; member and guest reserved; a stored member reads as basic
 //       wherever a stored value is read: the fold, elide, a blueprint update, history; a stored guest is no role, and a
 //       who naming it admits owners only, admits included); W, LW `who` as a role id, {permission} or {roles}, and a lock's words
@@ -53,16 +54,30 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["look reads the record, not the projection", "protocol/authority/reads.js", "st = seenAround(real, told.map(([id]) => id));", "st = real;", ["IN1", "IN3"]],
   ["a reference to a thing you can't perceive kept", "protocol/perceive.js", "  return mapRefs(k, pv, (x) => (sees(x) ? x : null)).value;", "  return pv;", ["IN1"]],
   ["the dispatch lets a thing you can't perceive through", "protocol/authority.js", "|| !st.entities[id] || CTX.seen(id)) return;", "|| true) return;", ["IN1", "IN2"]],
-  ["a refusal suggests every id", "protocol/authority.js", "  if (CTX.seen) { const es = CTX.mintW?.state?.()?.entities; if (es) opts = opts.filter((o) => !Object.hasOwn(es, o) || CTX.seen(o)); }\n", "", ["IN2"]],
   ["build verbs read what they name before refusing", "protocol/authority.js", "if (w.exists && BUILD_VERBS.has(verb) && ", "if (false && ", ["IN2"]],
   ["expect names a hidden thing as it is", "protocol/authority.js", "  if (Array.isArray(args.expect)) for (const x of args.expect) if (x && typeof x === \"object\") swap(x, \"id\");\n", "", ["IN2", "IN9"]],
   ["the request entry records the stand-in id", "protocol/authority/writes.js", "body: UP.unalias ? UP.unalias(body) : body });", "body });", ["IN9"]],
-  ["a reply scrubs what the asker sent in an echoed field", "protocol/perceive.js", "(ECHO.has(k) && !!named?.get?.(k)?.has(v))", "(false)", ["IN15"]],
-  ["what the asker sent comes back anywhere in the reply", "protocol/perceive.js", "const hides = (x) => typeof x === \"string\" && x !== \"@world\" && Object.hasOwn(st.entities, x)", "const hides = (x) => typeof x === \"string\" && x !== \"@world\" && ![...(named?.values?.() ?? [])].some((n) => n.has(x)) && Object.hasOwn(st.entities, x)", ["IN15"]],
-  ["every word the asker sent is named (P5)", "protocol/perceive.js", "if (typeof v === \"string\") s.add(v);", "if (typeof v === \"string\") { s.add(v); for (const m of v.matchAll(/[a-z0-9][a-z0-9-]*/g)) s.add(m[0]); }", ["IN15"]],
-  ["an echo field gives back any argument", "protocol/perceive.js", "for (const v of [args?.[k], args?.args?.[k]])", "for (const v of Object.values(args ?? {}))", ["IN15"]],
-  ["a field whose name is a hidden thing's id is dropped", "protocol/perceive.js", "for (const [k, x] of Object.entries(v)) { const y = WORD_FIELDS.has(k)", "for (const [k, x] of Object.entries(v)) { if (hides(k)) continue; const y = WORD_FIELDS.has(k)", ["IN15", "IN16"]],
-  ["a catalogue word that is a hidden thing's id is dropped (find's model ball)", "protocol/perceive.js", "const y = WORD_FIELDS.has(k) && typeof x === \"string\" ? x : scrub(x, hides, scriptHides);", "const y = scrub(x, hides, scriptHides);", ["IN16"]],
+  // perceive.js's table (REPLY, REFUSED): ids by where they stand
+  ["a field's name read as a thing's id", "protocol/perceive.js", "if (s[\"*keys\"] && at(k, s[\"*keys\"], `${p}:key`) === undefined) continue;", "if (at(k, s[\"*keys\"] ?? \"thing\", `${p}:key`) === undefined) continue;", ["IN15", "IN16"]],
+  ["a word read as an id (find's model ball, a door's sit)", "protocol/perceive.js", ": (kind === T || MINTED.test(s)) && hides(s) ? undefined : s), sees);", ": hides(s) ? undefined : s), sees);", ["IN15", "IN16", "IN17"]],
+  ["a minted id at a word's place told", "protocol/perceive.js", ": (kind === T || MINTED.test(s)) && hides(s) ? undefined : s), sees);", ": kind === T && hides(s) ? undefined : s), sees);", ["IN15"]],
+  ["a reply field that names a thing read as words (attach)", "protocol/perceive.js", "attach: { to: T, host: T },", "attach: W,", ["IN16"]],
+  ["a settled thing read as a word (put, drop)", "protocol/perceive.js", "settled: { id: T, in: T, home: { parent: { to: T } } },", "settled: W,", ["IN16"]],
+  ["a refusal's lock read as a word (grab, put, punt)", "protocol/perceive.js", "pausedBy: A, lock: T, thing: T,", "pausedBy: A, lock: W, thing: T,", ["IN16"]],
+  ["a note on a hidden thing told without its id", "protocol/perceive.js", "      if (isObj(x) && isObj(s) && s.id === T && typeof x.id === \"string\" && at(x.id, T, `${p}.id`) === undefined) return;\n", "", ["IN15"]],
+  ["a key naming a hidden thing kept", "protocol/perceive.js", "inFlight: { \"*keys\": T },", "inFlight: W,", ["IN15"]],
+  ["a use's @world script array told", "protocol/perceive.js", "world: new Via((v) => (Array.isArray(v) ? undefined : v), W),", "world: W,", ["IN15"]],
+  // through the authority no row meets a refusal whose extras name a hidden thing (the verbs say "something" and leave out
+  // a hidden blocker themselves): IN15 calls the projection directly
+  ["a refusal as it is", "protocol/perceive.js", "if (isObj(r.refused)) return { ...r, refused: byShape(r.refused, REFUSED, at, \".refused\") };", "if (isObj(r.refused)) return r;", ["IN15"]],
+  ["the scrub rewrites words in text", "protocol/perceive.js", ": (kind === T || MINTED.test(s)) && hides(s) ? undefined : s), sees);", ": s.replace(/[a-z0-9][a-z0-9-]*/g, (m) => (hides(m) ? \"something\" : m))), sees);", ["IN14", "IN15", "IN16"]],
+  ["a script acting from a hidden thing named by its id", "protocol/perceive.js", "kind === A ? (s.startsWith(\"script:\") && scriptHides(s.slice(7)) ? WORLD_SCRIPT : s)", "kind === A ? s", ["IN15"]],
+  ["the asker's reply as it is", "protocol/authority.js", "    if (seen) r = perceivedReply(r, w.state(), seen, w.everIds?.());", "    if (false) r = perceivedReply(r, w.state(), seen, w.everIds?.());", ["IN7"]],
+  ["a guess among things offers one they can't perceive", "protocol/authority.js", "&& (!CTX.seen || CTX.seen(k))));", "));", ["IN2", "IN16"]],
+  ["a hidden solid named as the blocker", "protocol/authority/bodyverbs.js", "...(unseen(block) ? {} : { blocker: block })", "blocker: block", ["IN8"]],
+  ["wait counts rests before it filters them", "protocol/authority/bodyverbs.js", "const rests = recentRests(w, now, sees).map(", "const rests = recentRests(w, now).map(", ["IN17"]],
+  ["a reset that resets nothing says why to a reader without inspect", "protocol/authority/use.js", "    if (!ops.length && CTX.seen) cantRun(a.id, action);\n", "", ["IN17"]],
+  ["a reset's skips told to a reader without inspect", "protocol/authority/use.js", "if (skipped.length && !CTX.seen) ctx.notes.push(", "if (skipped.length) ctx.notes.push(", ["IN17"]],
   ["a gone thing's script named by its id", "protocol/authority/refuse.js", "|| !!CTX.mintW?.everIds?.().has(id));", ");", ["IN15"]],
   ["a gone thing's script named by its id in a reply", "protocol/perceive.js", " && (Object.hasOwn(st.entities, x) || !!ever?.has(x));", " && Object.hasOwn(st.entities, x);", ["IN15"]],
   ["a role write's pass admits any @world component (D5)", "protocol/authority.js", "&& a?.id === \"@world\" && String(a.component ?? \"\").startsWith(\"roles:\");", "&& a?.id === \"@world\";", ["IN13"]],
@@ -78,7 +93,6 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   // gate.js's `at` ("something's transform") isn't here: the one line below answers every refused handler write a reader
   // without inspect can set off before any text naming what it wrote reaches them, so no row reaches it (round 6)
   ["picking up names the hidden things resting on it", "protocol/authority/bodyverbs.js", "set ${dependents.map(idSaid).join(\", \")} falling", "set ${dependents.join(\", \")} falling", ["IN16"]],
-  ["a refusal as it is", "protocol/perceive.js", "if (isObj(r.refused)) return { ...r, refused: top(r.refused) };", "if (isObj(r.refused)) return r;", ["IN8"]],
   ["a refusal names a hidden thing by its label", "protocol/authority/blueprints.js", "if (unseen(id)) return \"something\";", "", ["IN8"]],
   ["text names a hidden thing by its id", "protocol/authority/refuse.js", "const idSaid = (id) => (unseen(String(id)) ? \"something\" : String(id));", "const idSaid = (id) => String(id);", ["IN8", "IN16"]],
   ["pauseScripts doesn't inspect", "protocol/perceive.js", " || eff?.can?.pauseScripts === true;", ";", ["M11"]],
@@ -92,11 +106,6 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["deleting a missing role lists every @world component", "protocol/authority/writes.js", "const has = Object.keys(e.c).filter((k) => !CTX.seen || perceivedComp(a.id, k));", "const has = Object.keys(e.c);", ["IN13"]],
   ["a hidden id guessed from by its stand-in", "protocol/authority.js", "  if (CTX.alias?.has(s)) s = CTX.alias.get(s);\n", "", ["IN2"]],
   ["a secret action the reader may not use is confirmed by name", "protocol/authority/use.js", ".filter((x) => !barred(x))", "", ["IN3"]],
-  ["the scrub rewrites words in text", "protocol/perceive.js", "    return v.startsWith(\"script:\") && scriptHides(v.slice(7)) ? WORLD_SCRIPT : v; }", "    return v.replace(/[a-z0-9][a-z0-9-]*/g, (m) => (hides(m) ? \"something\" : m)); }", ["IN14", "IN15"]],
-  ["a script acting from a hidden thing named by its id", "protocol/perceive.js", "    return v.startsWith(\"script:\") && scriptHides(v.slice(7)) ? WORLD_SCRIPT : v; }", "    return v; }", ["IN15"]],
-  ["a key naming a hidden thing kept", "protocol/perceive.js", "    inFlight: (v, sees) => (isObj(v) ? Object.fromEntries(Object.entries(v).filter(([id]) => sees(id))) : v),", "    inFlight: plain,", ["IN15"]],
-  ["a note naming a hidden thing kept", "protocol/perceive.js", "const n = r[k].filter((x) => !(isObj(x) && typeof x.id === \"string\" && hides(x.id)));", "const n = r[k];", ["IN15"]],
-  ["a use's @world script array told", "protocol/perceive.js", "world: (v) => (Array.isArray(v) ? undefined : v),", "world: \"plain\",", ["IN15"]],
   ["your own request entry as stored", "protocol/perceive.js", "e.actor === viewer.actor ? { ...e, body: ownBody(e.body) }", "e.actor === viewer.actor ? e", ["IN10"]],
   ["a thing hidden in your hand is out of reach", "protocol/authority.js", " || w.presence?.holds?.[id]?.by === actor;", ";", ["IN11"]],
   ["hint: false ignored", "protocol/perceive.js", "if (!isObj(h) || h.hint === false) continue;", "if (!isObj(h)) continue;", ["IN3"]],
@@ -108,7 +117,6 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["the world's blueprints listed to all", "protocol/authority/reads.js", ".filter((b) => all && String", ".filter((b) => String", ["IN6"]],
   ["the whole log read back by anyone", "protocol/authority/reads.js", "const yours = (e) => all ||", "const yours = (e) => true ||", ["IN6"]],
   ["a thing's history read by anyone", "protocol/authority/reads.js", "      if (!viewerOf().all) return inspection(id, \"a thing's history\");\n", "", ["IN6"]],
-  ["the asker's reply as it is", "protocol/authority.js", "    if (seen) r = perceivedReply(r, w.state(), seen, echoesIn(asked), w.everIds?.());", "    if (false) r = perceivedReply(r, w.state(), seen, echoesIn(asked), w.everIds?.());", ["IN7"]],
   ["history entries as stored", "protocol/authority/reads.js", "const shown = (e) => (all || !isE(e) ? e :", "const shown = (e) => (true ? e :", ["IN7"]],
   // S1
   ["role-defs: unknown permission", "protocol/roles.js", "if (!Object.hasOwn(PERMISSIONS, k)) { const dym = guessSwitch(k); return bad(\"schema\"", "if (false) { const dym = guessSwitch(k); return bad(\"schema\"", ["R1"]],
@@ -303,7 +311,6 @@ const oldRecord = (s: any, h: string) => s.w().putBlob(JSON.parse(JSON.stringify
 
 const P = await import(TREE + "shared/protocol/perceive.js");
 const VS_SPEC = await import(TREE + "shared/protocol/verbspec.js");
-const TW = await import("../harness/reply-tripwire.ts");
 const RF = await import(TREE + "shared/protocol/authority/refuse.js"), CX = await import(TREE + "shared/protocol/authority/ctx.js");
 /** IN's room: a visible, locked door that offers knock (listed), whisper and chant (hint: false; chant for builders), with a
  *  hidden latch on it; a hidden trap with a pin under it; a switched-off lamp; a statue that turns to face the trap; a
@@ -324,7 +331,8 @@ const ids = (r: any) => (r?.things ?? []).map((x: any) => x.id);
 // ---------------- IN16: twin worlds (noninterference) ----------------
 // A scenario is built three ways, and then the same requests by vic (basic, no inspect) run in all three, one at a time,
 // at the same clock:
-//   words   the hidden things carry ordinary words (wall, left, door…: shared/'s source says each, so a reply may too)
+//   words   the hidden things carry ordinary words (wall, left, door…), and more hidden things, far off and found only by
+//           naming, are called by every string vic's replies carry in that scenario (a first run of odd collects them)
 //   odd     the same things, every name of theirs a non-word: id, socket name, label, text, inspection component
 //   absent  what is found only by naming it is gone; what is found by trying (a hidden solid in the way, an arrival place,
 //           a reset's target: the body's "found by trying" list) stays, named as in odd
@@ -332,7 +340,9 @@ const ids = (r: any) => (r?.things ?? []).map((x: any) => x.id);
 // byte for byte: the reply, and what the wire sends vic of every entry the request wrote (perceive.js entryFor, with a
 // fresh cut when it flips what vic sees). Only the chain's own fields (world, head, sig: hashes over the whole log) and
 // the world's file name are left out. Where a thing is absent, `H` writes as many refused entries (olive's, at the same
-// clock) as its making took, so every seq and act number lines up.
+// clock) as its making took, so every seq and act number lines up. The things vic can see have ids no reply says as a
+// word ("doorvq"), so in odd every one of their ids, and every hidden thing's, must sit where perceive.js's table reads a
+// thing (readReply): an id anywhere else is a reply field the table is missing.
 const TWINS = ["words", "odd", "absent"] as const;
 // [key, words, odd]; a key ending in "Sock" is a socket name, "comp" a component name, the rest are ids
 const TWIN_NAMES: [string, string, string][] = [["latch", "latch", "latchqz"], ["trap", "trap", "trapqz"], ["pin", "pin", "pinqz"], ["lamp", "lamp", "lampqz"],
@@ -349,21 +359,35 @@ const TWIN_SOCKS = TWIN_NAMES.filter(([k]) => /Sock$/.test(k)).flatMap(([, a, b]
 // inspect, which basic lacks. sculpt meets the room's level floor first (nothing shapes it), past its arguments too
 const IN16_OK = ["body", "caption", "consent", "drive", "drop", "effect", "find", "grab", "help", "history", "inbox", "leave", "look", "measure", "move", "punt", "put", "reach", "say", "schema", "throw", "undo", "use", "wait"];
 type TwinRec = { verb: string; args: string; code: string; past: boolean; n: number; seen: string };
-function twins(scenario: (t: any, v: string, n: Record<string, string>, H: (fn: () => void) => void, ask: (verb: string, args?: any) => any) => void) {
-  const T0 = clock.t + 60_000, pads: [number, number][] = [], out: Record<string, TwinRec[]> = {}, ends: Record<string, number> = {};
-  const V = { all: false, actor: "vic" };
-  for (const v of TWINS) { clock.t = T0; const s0 = session(); let made = 0, k = 0; const rec: TwinRec[] = (out[v] = []);
+/** Every string in a value, its keys too. */
+const stringsIn = (x: any, out = new Set<string>()): Set<string> => { if (typeof x === "string") out.add(x); else if (Array.isArray(x)) for (const y of x) stringsIn(y, out);
+  else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) { out.add(k); stringsIn(y, out); } return out; };
+const IN16_STATS = { named: 0, audited: 0, at: new Set<string>() };
+function twins(scenario: (t: any, v: string, n: Record<string, string>, H: (fn: () => void) => void, ask: (verb: string, args?: any) => any, cover: (t: any) => void) => void) {
+  const T0 = clock.t + 60_000, pads: number[][] = [], out: Record<string, TwinRec[]> = {}, ends: Record<string, number> = {}, audit: string[] = [];
+  const V = { all: false, actor: "vic" }, heard = new Set<string>(); let named: string[] = [];
+  const play = (v: string, probe: boolean) => { clock.t = T0; const s0 = session(); let made = 0, k = 0; const rec: TwinRec[] = probe ? [] : (out[v] = []);
     const file = new RegExp(`(?<![A-Za-z0-9_-])${s0.name}(?![A-Za-z0-9_-])`, "g");
     const t = { ...s0, name: "twin", call: (...a: any[]) => { made++; return (s0.call as any)(...a); } };
     // what happens only where the thing is: in absent, the same count of entries (refused, so nothing changes) and calls
     const H = (fn: () => void) => { const i = k++;
-      if (v !== "absent") { const e0 = s0.w().entries.length, c0 = made; fn(); if (v === "words") pads[i] = [s0.w().entries.length - e0, made - c0]; return; }
-      const [ne, nc] = pads[i]; for (let j = 0; j < Math.max(ne, nc); j++) { if (j < ne) s0.call("olive", "set", { id: "zzpad", component: "label", value: "x" }, j < nc ? 100 : 0); else s0.advance(100); } };
-    const ask = (verb: string, args: any = {}) => { const w = s0.w(), e0 = w.entries.length, b0 = P.baseKinds(w.state());
+      if (v !== "absent") { const e0 = s0.w().entries.length, c0 = made, t0 = clock.t; fn(); if (v === "words") pads[i] = [s0.w().entries.length - e0, made - c0, clock.t - t0]; return; }
+      const [ne, nc, dt] = pads[i] as any, t0 = clock.t; for (let j = 0; j < Math.max(ne, nc); j++) { if (j < ne) s0.call("olive", "set", { id: "zzpad", component: "label", value: "x" }, j < nc ? 100 : 0); else s0.advance(100); }
+      s0.advance(t0 + dt - clock.t); };
+    // the hidden things called by what vic's replies say (words), or by non-words (odd): far off, with nothing to meet or
+    // draw (a hidden mesh still enters the physics digest: the round-7 report)
+    const cover = (tt: any) => { if (probe) return; H(() => { const ids = v === "words" ? named : named.map((_, i) => `cov${i}qz`);
+      for (let i = 0; i < ids.length; i += 200) { const r = tt.call("olive", "batch", { requests: ids.slice(i, i + 200).map((id) => ({ verb: "create", args: { id, components: { hidden: true, label: "zz", transform: { pos: [30, 0, -30], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } })) });
+        if (!r?.ok) throw new Error(`IN16 cover: ${JSON.stringify(r).slice(0, 300)}`); } }); };
+    const ask = (verb: string, args: any = {}) => { const w = s0.w(), e0 = w.entries.length, b0 = P.baseKinds(w.state()), st0 = w.state();
       const r = t.call("vic", verb, args); const st = w.state(), b1 = P.baseKinds(st);
       // a salt is a fresh random nonce per entry (§12's commitments), so no two worlds share one
       const unsalted = (x: any): any => (Array.isArray(x) ? x.map(unsalted) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== "salt").map(([k, y]) => [k, unsalted(y)])) : x);
       const wire = w.entries.slice(e0).map((e: any) => { const { world: _w, head: _h, sig: _s, ...x } = P.entryFor(e, V, (id: string) => P.kindFor(V, b0, id), (id: string) => P.kindFor(V, b1, id), st); return unsalted(x); });
+      if (probe) { stringsIn(r, heard); stringsIn(wire, heard); return r; }
+      // every thing's id in the reply sits where the table reads a thing (or a guess made from what vic perceives)
+      if (v === "odd" && P.readReply) { const ids = new Set([...Object.keys(st0.entities), ...Object.keys(st.entities)]); ids.delete("@world");
+        P.readReply(r, (x: string, kind: string, at: string) => { IN16_STATS.audited++; if (ids.has(x) && (kind === "thing" || kind === "seen")) IN16_STATS.at.add(at.replace(/\[\d+\]/g, "[]")); if (ids.has(x) && kind !== "thing" && kind !== "seen") audit.push(`${verb} ${JSON.stringify(args).slice(0, 80)}: ${x} at ${at}, read as a ${kind}`); return x; }); }
       const flips = P.flipsBetween(b0, b1);
       const { throughLock: _l, expect: _e, ...plain } = args ?? {};
       rec.push({ verb, args: JSON.stringify(args), code: r?.ok ? "ok" : String(code(r) ?? (r?.crashed ? "CRASH" : "?")), past: !VS_SPEC.validate(verb, plain),
@@ -371,7 +395,13 @@ function twins(scenario: (t: any, v: string, n: Record<string, string>, H: (fn: 
         n: e0, seen: JSON.stringify({ r: r?.head ? { ...r, head: "#" } : r, wire, cut: flips.length ? P.wireStateFor(st, V, b1) : null }).replace(file, "twin")
           .replace(/(\\?"salt\\?":\\?")[A-Za-z0-9_-]+/g, "$1#").replace(/("commitment":")[0-9a-f]{64}/g, "$1#") });
       return r; };
-    scenario(t, v, twinNames(v), H, ask); ends[v] = s0.w().entries.length; }
+    scenario(t, v, twinNames(v), H, ask, cover); if (probe) return s0.w().everIds?.() ?? new Set(Object.keys(s0.w().state().entities));
+    ends[v] = s0.w().entries.length; };
+  // every string vic's replies and wire carry that could be a thing's id and isn't one here already: a hidden thing's name
+  const had: Set<string> = play("odd", true) as any;
+  named = [...heard].filter((x) => F.isEntityId(x) && x !== "@world" && !/^u-/.test(x) && !had.has(x) && !TWIN_IDS.includes(x)).sort();
+  IN16_STATS.named += named.length;
+  for (const v of TWINS) play(v, false);
   const mism: string[] = [];
   if (new Set(Object.values(ends)).size !== 1) mism.push(`logs of ${JSON.stringify(ends)} entries`);
   const n = out.words.length; if (TWINS.some((v) => out[v].length !== n)) mism.push(`request counts ${TWINS.map((v) => out[v].length)}`);
@@ -381,7 +411,7 @@ function twins(scenario: (t: any, v: string, n: Record<string, string>, H: (fn: 
     if (a.seen !== b.seen || a.seen !== c.seen) { const other = a.seen !== b.seen ? b.seen : c.seen; let d = 0; while (a.seen[d] === other[d]) d++;
       const at = (x: string) => x.slice(Math.max(0, d - 150), d + 250);
       mism.push(`#${i} ${a.verb} ${a.args.slice(0, 120)} (from character ${d})\n      words  …${at(a.seen)}\n      odd    …${at(b.seen)}\n      absent …${at(c.seen)}`); } }
-  return { recs: out.words, mism };
+  return { recs: out.words, mism, audit: [...new Set(audit)], named };
 }
 
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
@@ -521,101 +551,100 @@ const cases: Case[] = [
         return { walk: JSON.stringify(t.call("vic", "move", { to: [0, 0, 3.5] })?.refused ?? null), bell: JSON.stringify(t.call("vic", "look", {}).things?.find((x: any) => x.id === "bell") ?? null) }; };
       return { without: one(false), with: one(true) }; },
     good: (o) => o.with.walk === o.without.walk && o.with.bell === o.without.bell && /stone wall \(wall\) is in the way/.test(o.with.walk) && /walk around it/.test(o.with.walk) && /a door bell/.test(o.with.bell) },
-  { id: "IN15", what: "a reply to a reader without inspect (perceivedReply) matches ids exactly: a key of inFlight, a list item or a note naming a hidden thing is gone; a script acting from one, there or deleted, is @world's (in a reply and in a refusal's words); a use's @world script array isn't told (help's world card is); what the asker sent comes back as sent in the field that echoes that argument (verb, action), and nowhere else (another echo field, the thing a refusal met, a note, a nested value); text is never rewritten; a field whose name is a hidden thing's id stays (only inFlight is keyed by things)", run(s) { room(s);
-      // what each echo field may give back (round 5's head: every string the request sent)
-      const EC = (a: any) => (P.echoesIn ? P.echoesIn(a) : P.namedIn(a));
-      const st = s.w().state(), R = (r: any, args: any = {}) => JSON.stringify(P.perceivedReply(r, st, undefined, EC(args)));
-      return { keys: R({ ok: true, inFlight: { trap: [1, 2, 3], door: [0, 0, 0] } }), notes: R({ ok: true, notes: [{ id: "trap", why: "x" }, { id: "door", why: "y" }] }),
+  { id: "IN15", what: "a reply to a reader without inspect (perceivedReply) reads ids by where they stand (perceive.js REPLY, REFUSED): where a reply names a thing (a field, a list of things, an inFlight key, a note's or a rest's own id: the whole note or rest) one they can't perceive isn't told; where it names who acted, a script acting from one, there or deleted, is @world's (and in a refusal's words); every other string is a word and goes as it is, even when a hidden thing is called that (a verb, an action, a list of words, a nested value, a field's name, a suggestion, text that starts script:); a string spelled like a minted id is an id wherever it stands; a use's @world script array isn't told (help's world card is)", run(s) { room(s);
+      const before = new Set(Object.keys(s.w().state().entities));
+      const mk = s.call("olive", "create", { components: { hidden: true, label: "minted", transform: { pos: [9, 0, 9], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
+      const M = Object.keys(s.w().state().entities).find((k) => !before.has(k)) ?? JSON.stringify(mk).slice(0, 300);
+      const st = s.w().state(), R = (r: any) => JSON.stringify(P.perceivedReply(r, st, undefined, null)).replaceAll(M, "<M>");
+      return { M: /^[a-z2-7]{26}$/.test(M) || M, keys: R({ ok: true, inFlight: { trap: [1, 2, 3], door: [0, 0, 0] } }), notes: R({ ok: true, notes: [{ id: "trap", why: "x" }, { id: "door", why: "y" }] }),
+        things: R({ ok: true, carrying: ["trap", "door"], holding: "trap", cameToRest: [{ id: "trap", on: "ground" }, { id: "door", on: "ground" }] }),
         world: [R({ ok: true, world: [{ script: "a" }] }), R({ ok: true, world: { title: "t" } })],
-        refused: R({ ok: false, refused: { code: "c", reason: "the trap by the door", by: "script:trap", also: "script:door", list: ["trap", "door"] } }),
+        refused: R({ ok: false, refused: { code: "c", reason: "the trap by the door", by: "script:trap", also: "script:trap", thing: "trap", list: ["trap", "door"], verb: "trap", action: "trap", why: { verb: "trap" }, trap: "kept", didYouMean: ["trap", "sit"] } }),
         // text that starts "script:" is text, not a script's name
         text: R({ ok: false, refused: { code: "c", reason: "r", fix: "script: its name (script:<name>)" } }),
-        echo: R({ ok: false, refused: { code: "c", reason: "r", verb: "trap", action: "trap" } }, { verb: "trap", action: "trap" }),
-        // an echo field gives back its own argument only: trap sent as a note, or as the action, isn't the verb
-        cross: [R({ ok: false, refused: { code: "c", reason: "r", verb: "trap", action: "trap" } }, { note: "trap" }), R({ ok: false, refused: { code: "c", reason: "r", verb: "trap", action: "trap" } }, { action: "trap" })],
-        // a word inside what they sent ("the trap") isn't what they sent
-        inside: R({ ok: false, refused: { code: "c", reason: "r", verb: "trap" } }, { verb: "the trap" }),
-        // a field's name is no thing's, even when a hidden thing is called that
-        field: R({ ok: false, refused: { code: "c", reason: "r", trap: "kept", problems: [{ trap: 1, id: "door" }] } }),
-        // a word they sent comes back only where it is echoed: the thing a refusal met, a note, a nested value are the
-        // authority's own naming, and go as for any other asker
         // a deleted thing ("gone": the world had it) is as unseen as a hidden one; an id no thing ever had is a word
-        gone: [JSON.stringify(P.perceivedReply({ ok: false, refused: { code: "c", reason: "r", by: "script:gone", also: "script:never" } }, st, undefined, null, new Set(["gone"]))),
+        gone: [JSON.stringify(P.perceivedReply({ ok: false, refused: { code: "c", reason: "r", by: "script:gone", also: "script:never" } }, st, undefined, new Set(["gone"]))),
           (() => { const prev = { seen: CX.CTX.seen, mintW: CX.CTX.mintW }; CX.CTX.seen = (x: string) => x === "door"; CX.CTX.mintW = { state: () => st, everIds: () => new Set(["gone", ...Object.keys(st.entities)]) };
             try { return ["script:gone", "script:trap", "script:door", "script:never"].map((x) => RF.said(x)); } finally { Object.assign(CX.CTX, prev); } })()],
-        met: [R({ ok: false, refused: { code: "occupied", reason: "r", thing: "trap", list: ["trap"], why: { verb: "trap" } } }, { verb: "trap" }), R({ ok: true, notes: [{ id: "trap", why: "it is locked" }], inFlight: { trap: 1 } }, { verb: "trap" })] }; },
-    good: (o) => o.keys === '{"ok":true,"inFlight":{"door":[0,0,0]}}' && o.notes === '{"ok":true,"notes":[{"id":"door","why":"y"}]}' && o.world[0] === '{"ok":true}' && o.world[1] === '{"ok":true,"world":{"title":"t"}}'
-      && o.refused === '{"ok":false,"refused":{"code":"c","reason":"the trap by the door","by":"script:@world","also":"script:door","list":["door"]}}' && o.echo === '{"ok":false,"refused":{"code":"c","reason":"r","verb":"trap","action":"trap"}}'
-      && o.inside === '{"ok":false,"refused":{"code":"c","reason":"r"}}' && o.cross[0] === o.inside && o.cross[1] === '{"ok":false,"refused":{"code":"c","reason":"r","action":"trap"}}'
-      && o.field === '{"ok":false,"refused":{"code":"c","reason":"r","trap":"kept","problems":[{"trap":1,"id":"door"}]}}'
+        minted: R({ ok: false, refused: { code: "c", reason: "r", note: M, list: [M, "door"], word: "abcdefghijklmnopqrstuvwxyz" } }) }; },
+    good: (o) => o.M === true && o.keys === '{"ok":true,"inFlight":{"door":[0,0,0]}}' && o.notes === '{"ok":true,"notes":[{"id":"door","why":"y"}]}'
+      && o.things === '{"ok":true,"carrying":["door"],"cameToRest":[{"id":"door","on":"ground"}]}'
+      && o.world[0] === '{"ok":true}' && o.world[1] === '{"ok":true,"world":{"title":"t"}}'
+      && o.refused === '{"ok":false,"refused":{"code":"c","reason":"the trap by the door","by":"script:@world","also":"script:trap","list":["trap","door"],"verb":"trap","action":"trap","why":{"verb":"trap"},"trap":"kept","didYouMean":["trap","sit"]}}'
       && o.text === '{"ok":false,"refused":{"code":"c","reason":"r","fix":"script: its name (script:<name>)"}}'
       && o.gone[0] === '{"ok":false,"refused":{"code":"c","reason":"r","by":"script:@world","also":"script:never"}}' && o.gone[1].join() === "script:@world,script:@world,script:door,script:never"
-      && o.met[0] === '{"ok":false,"refused":{"code":"occupied","reason":"r","list":[],"why":{}}}' && o.met[1] === '{"ok":true,"inFlight":{}}' },
-  { id: "IN16", what: "noninterference: each IN16 scenario is built three ways (its hidden things named with ordinary words, with non-words, and gone where only naming finds them; what is found by trying stays, renamed), and a reader without inspect sends the same requests to all three: the round-4 and round-5 cold reads' sequences (a seat, a helm and a socket under visible hosts, a wall between them and a ball, a prop where a thing a handler moved used to be, a reset whose author lost build, a reset that would make two helms, a thing resting on a crate in a world whose engine isn't carried, a hidden arrival place and a fall back to one, an undo of a use that wrote an inspection component a builder changed since), then every verb with arguments built from its spec, each thing's id in every id argument; every reply, and what the wire sends them of every entry, is the same in all three; every verb that can answer such a reader ok does; no reply trips the reply tripwire", run() {
-      if (!TW.tripwireOn(D)) return { armed: false };
-      const n0 = TW.tripwireHits().length;   // another row's hits stay (the process fails at exit for them)
+      && o.minted === '{"ok":false,"refused":{"code":"c","reason":"r","list":["door"],"word":"abcdefghijklmnopqrstuvwxyz"}}' },
+  { id: "IN16", what: "noninterference: each IN16 scenario is built three ways (its hidden things named with ordinary words, and more hidden things called by every string the reader's replies carry there; with non-words; and gone where only naming finds them, what is found by trying staying, renamed), and a reader without inspect sends the same requests to all three: the round-4 and round-5 cold reads' sequences (a seat, a helm and a socket under visible hosts, a wall between them and a ball, a prop where a thing a handler moved used to be, a reset whose author lost build, a reset that would make two helms, a thing resting on a crate in a world whose engine isn't carried, a hidden arrival place and a fall back to one, an undo of a use that wrote an inspection component a builder changed since), chat, a seat, a throw and its rest, then every verb with arguments built from its spec, each thing's id in every id argument; every reply, and what the wire sends them of every entry, is the same in all three; in the non-word world every thing's id stands where perceive.js's table reads a thing; every verb that can answer such a reader ok does", run() {
       const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = (size: number[]) => ({ shape: "box", size });
       const HID = { hidden: true, collider: { enabled: false } };
       const VS = Object.entries(VS_SPEC.VERBSPEC as Record<string, any>);
-      const mism: string[] = [], recs: TwinRec[] = []; let landing: any = null, here = 0, keySeen: any = null, foreign: any = null, fallen: any = null;
-      const run = (label: string, sc: Parameters<typeof twins>[0]) => { const r = twins(sc); recs.push(...r.recs); for (const m of r.mism) mism.push(`${label} ${m}`); };
+      const mism: string[] = [], recs: TwinRec[] = []; let rested = -1, landing: any = null, here = 0, keySeen: any = null, foreign: any = null, fallen: any = null;
+      const audit: string[] = [], named: Record<string, number> = {};
+      const run = (label: string, sc: Parameters<typeof twins>[0]) => { const r = twins(sc); recs.push(...r.recs); for (const m of r.mism) mism.push(`${label} ${m}`); audit.push(...r.audit.map((x) => `${label} ${x}`)); named[label] = r.named.length; };
       const arrive = (t: any) => { t.call("vic", "move", { to: [0, 0, 0] }); t.advance(2000); };
       // 1. the room: what the cold reads found, then every verb
-      const VISIBLE = ["door", "bench", "hull", "skiff", "skiffhelm", "rack", "key", "crate", "plat", "lever", "screen", "zzq"];
+      const VISIBLE = ["doorvq", "benchvq", "hullvq", "skiffvq", "skiffhelmvq", "rackvq", "keyvq", "cratevq", "stoolvq", "lockboxvq", "platvq", "levervq", "screenvq", "zzq"];
       const THINGS = [...VISIBLE, ...TWIN_IDS];
-      run("room", (t, v, n, H, ask) => { cast(t);
-        t.call("olive", "create", { id: "door", components: { label: "oak door", mesh: box([1, 2, 0.2]), transform: T([0, 0, 2.5]), reactions: { knock: { kind: "set", component: "description", value: "knocked" }, whisper: { kind: "set", component: "description", value: "it creaks open", hint: false }, chant: { kind: "set", component: "description", value: "it hums", hint: false, who: "builder" } } } });
-        H(() => t.call("olive", "create", { id: n.latch, components: { ...HID, label: twinText(v, "latch"), mesh: box([0.1, 0.1, 0.1]), parent: { to: "door" }, transform: T([0, 1, 0]) } }));
-        set(t, "olive", "lock", true, "door");
+      run("room", (t, v, n, H, ask, cover) => { cast(t); cover(t);
+        t.call("olive", "create", { id: "doorvq", components: { label: "oak door", mesh: box([1, 2, 0.2]), transform: T([0, 0, 2.5]), reactions: { knock: { kind: "set", component: "description", value: "knocked" }, sit: { kind: "play" }, whisper: { kind: "set", component: "description", value: "it creaks open", hint: false }, chant: { kind: "set", component: "description", value: "it hums", hint: false, who: "builder" } } } });
+        H(() => t.call("olive", "create", { id: n.latch, components: { ...HID, label: twinText(v, "latch"), mesh: box([0.1, 0.1, 0.1]), parent: { to: "doorvq" }, transform: T([0, 1, 0]) } }));
+        set(t, "olive", "lock", true, "doorvq");
         H(() => t.call("olive", "create", { id: n.trap, components: { ...HID, label: twinText(v, "trap"), mesh: box([1, 0.1, 1]), transform: T([4, 0, 0]), reactions: { spring: { kind: "play" } } } }));
         H(() => t.call("olive", "create", { id: n.pin, components: { label: "pin", mesh: box([0.1, 0.1, 0.1]), parent: { to: n.trap }, transform: T([0, 0.2, 0]) } }));
         H(() => t.call("olive", "create", { id: n.lamp, components: { disabled: true, label: twinText(v, "lamp"), mesh: box([0.3, 0.3, 0.3]), transform: T([-4, 0, 0]), reactions: { light: { kind: "play" } } } }));
-        t.call("olive", "create", { id: "bench", components: { label: "bench", mesh: box([1.2, 0.5, 0.5]), transform: T([0, 0, 1]) } });
-        H(() => t.call("olive", "create", { id: n.seat, components: { parent: { to: "bench" }, transform: { pos: [-0.3, 0.5, 0] }, socket: { name: n.seatSock }, station: { action: "sit" }, hidden: true } }));
-        t.call("olive", "create", { id: "hull", components: { label: "boat", mesh: box([1, 0.4, 2]), transform: T([3, 0, 3]), drive: { maxSpeed: 2, turnRate: 1 } } });
-        H(() => t.call("olive", "create", { id: n.helm, components: { parent: { to: "hull" }, transform: { pos: [0, 0.5, 0] }, socket: { name: n.helmSock }, station: { action: "drive", input: { move: "drive" } }, hidden: true } }));
+        t.call("olive", "create", { id: "benchvq", components: { label: "bench", mesh: box([1.2, 0.5, 0.5]), transform: T([0, 0, 1]) } });
+        H(() => t.call("olive", "create", { id: n.seat, components: { parent: { to: "benchvq" }, transform: { pos: [-0.3, 0.5, 0] }, socket: { name: n.seatSock }, station: { action: "sit" }, hidden: true } }));
+        t.call("olive", "create", { id: "hullvq", components: { label: "boat", mesh: box([1, 0.4, 2]), transform: T([3, 0, 3]), drive: { maxSpeed: 2, turnRate: 1 } } });
+        H(() => t.call("olive", "create", { id: n.helm, components: { parent: { to: "hullvq" }, transform: { pos: [0, 0.5, 0] }, socket: { name: n.helmSock }, station: { action: "drive", input: { move: "drive" } }, hidden: true } }));
         // a boat vic may drive: its helm is drawn
-        t.call("olive", "create", { id: "skiff", components: { label: "skiff", mesh: box([1, 0.4, 2]), transform: T([-1.5, 0, -1.5]), drive: { maxSpeed: 2, turnRate: 1 } } });
-        t.call("olive", "create", { id: "skiffhelm", components: { parent: { to: "skiff" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "stern" }, station: { action: "drive", input: { move: "drive" } } } });
-        t.call("olive", "create", { id: "rack", components: { label: "rack", mesh: box([0.4, 0.8, 0.2]), transform: T([-0.6, 0, -0.5]) } });
-        H(() => t.call("olive", "create", { id: n.slot, components: { parent: { to: "rack" }, transform: { pos: [0, 0.9, 0] }, socket: { name: n.slotSock, accepts: ["key"], radius: 0.3 }, hidden: true } }));
-        t.call("olive", "create", { id: "key", components: { label: "key", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic", fits: ["key"] }, transform: T([-0.5, 0, 0.3]) } });
-        t.call("olive", "create", { id: "crate", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, -0.6]) } });
+        t.call("olive", "create", { id: "skiffvq", components: { label: "skiff", mesh: box([1, 0.4, 2]), transform: T([-1.5, 0, -1.5]), drive: { maxSpeed: 2, turnRate: 1 } } });
+        t.call("olive", "create", { id: "skiffhelmvq", components: { parent: { to: "skiffvq" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "stern" }, station: { action: "drive", input: { move: "drive" } } } });
+        // a stool vic may sit on: its seat is drawn (attach names its socket and action)
+        t.call("olive", "create", { id: "stoolvq", components: { label: "stool", mesh: box([0.5, 0.5, 0.5]), transform: T([1.5, 0, -1]) } });
+        t.call("olive", "create", { id: "stoolseatvq", components: { parent: { to: "stoolvq" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "perch" }, station: { action: "sit" } } });
+        t.call("olive", "create", { id: "rackvq", components: { label: "rack", mesh: box([0.4, 0.8, 0.2]), transform: T([-0.6, 0, -0.5]) } });
+        H(() => t.call("olive", "create", { id: n.slot, components: { parent: { to: "rackvq" }, transform: { pos: [0, 0.9, 0] }, socket: { name: n.slotSock, accepts: ["key"], radius: 0.3 }, hidden: true } }));
+        t.call("olive", "create", { id: "keyvq", components: { label: "key", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic", fits: ["key"] }, transform: T([-0.5, 0, 0.3]) } });
+        t.call("olive", "create", { id: "cratevq", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, -0.6]) } });
+        t.call("olive", "create", { id: "lockboxvq", components: { label: "box", mesh: box([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: T([-0.6, 0, 0.6]) } }); set(t, "olive", "lock", true, "lockboxvq");
+        t.call("olive", "create", { id: "flagvq", components: { label: "flag", mesh: box([0.1, 0.3, 0.1]), parent: { to: "doorvq" }, transform: T([0.4, 2, 0]) } });
         // found by trying: picking up the crate would move what rests on it
         t.call("olive", "create", { id: n.prop, components: { label: twinText(v, "prop"), mesh: box([0.2, 0.2, 0.2]), transform: T([0.6, 0.4, -0.6]), hidden: true } });
-        t.call("olive", "create", { id: "plat", components: { label: "platform", mesh: box([0.6, 0.2, 0.6]), transform: T([-2, 0, -1]), reactions: { go: { kind: "set", component: "transform", value: T([-2, 0, -4]) } } } });
+        t.call("olive", "create", { id: "platvq", components: { label: "platform", mesh: box([0.6, 0.2, 0.6]), transform: T([-2, 0, -1]), reactions: { go: { kind: "set", component: "transform", value: T([-2, 0, -4]) } } } });
         // found by trying: a reset's target (it goes home, or the reset says why not), an arrival place (arrivals there work)
         t.call("olive", "create", { id: n.ball, components: { ...HID, label: twinText(v, "ball"), mesh: box([0.3, 0.3, 0.3]), transform: T([7, 0, 7]), home: { pos: [6, 0, 6] } } });
-        t.call("olive", "create", { id: "lever", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([2, 0, -2]), reactions: { pull: { kind: "reset", targets: [n.ball] } } } });
+        t.call("olive", "create", { id: "levervq", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([2, 0, -2]), reactions: { pull: { kind: "reset", targets: [n.ball] } } } });
         set(t, "olive", "spawn", { pos: [0, 0, 0] });   // vic arrives here; the hidden spawn point is a second arrival place
         t.call("olive", "create", { id: n.spawn, components: { ...HID, label: twinText(v, "arrival"), "spawn-point": {}, transform: T([10, 0, 10]) } });
         H(() => t.call("olive", "create", { id: n.note, components: { ...HID, label: twinText(v, "note"), description: twinText(v, "secret"), mesh: box([0.1, 0.1, 0.1]), transform: T([5, 0, -5]) } }));
-        t.call("olive", "create", { id: "screen", components: { label: "screen", mesh: box([1, 0.6, 0.05]), transform: T([2, 0, 1]), captioners: { ids: ["vic"] } } });
+        t.call("olive", "create", { id: "screenvq", components: { label: "screen", mesh: box([1, 0.6, 0.05]), transform: T([2, 0, 1]), captioners: { ids: ["vic"] } } });
         t.call("ann", "move", { to: [0.8, 0, 0] }); t.call("ann", "consent", { touch: true });   // a pose and a reach are behind the touch gate
         arrive(t); if (v === "words" && t.w().presence.bodies.vic) here++;
         // the cold reads' sequences (r4: s, k, d, u1, p, c, n, o, g), first while vic stands within reach of the rack
-        ask("grab", { id: "key" }); ask("put", { id: "key", pos: [-0.6, 0.9, -0.5] }); if (v === "words") keySeen = P.perceivable(t.w().state(), "key"); ask("grab", { id: "key" });
-        ask("put", { id: "key", to: "rack" }); ask("grab", { id: "key" });
-        for (const x of TWIN_SOCKS) ask("put", { id: "key", to: "rack", socket: x });
-        ask("put", { id: "key", pos: [-0.5, 0, 0.3] });
-        ask("use", { id: "bench", action: "sit" }); ask("use", { id: "bench", action: "sit", args: { socket: "zz" } });
-        for (const x of TWIN_SOCKS) ask("use", { id: "bench", action: "sit", args: { socket: x } });
-        ask("drive", { id: "hull", pos: [3, 0, 3.1], q: [0, 0, 0, 1] }); ask("use", { id: "hull", action: "drive" });
-        ask("grab", { id: "crate" }); ask("put", { id: "crate", pos: [0.6, 0.2, -0.6] });
-        ask("use", { id: "lever", action: "pull" });
-        ask("use", { id: "plat", action: "go" });
+        ask("grab", { id: "keyvq" }); ask("put", { id: "keyvq", pos: [-0.6, 0.9, -0.5] }); if (v === "words") keySeen = P.perceivable(t.w().state(), "keyvq"); ask("grab", { id: "keyvq" });
+        ask("put", { id: "keyvq", to: "rackvq" }); ask("grab", { id: "keyvq" });
+        for (const x of TWIN_SOCKS) ask("put", { id: "keyvq", to: "rackvq", socket: x });
+        ask("put", { id: "keyvq", pos: [-0.5, 0, 0.3] });
+        ask("use", { id: "benchvq", action: "sit" }); ask("use", { id: "benchvq", action: "sit", args: { socket: "zz" } });
+        for (const x of TWIN_SOCKS) ask("use", { id: "benchvq", action: "sit", args: { socket: x } });
+        ask("drive", { id: "hullvq", pos: [3, 0, 3.1], q: [0, 0, 0, 1] }); ask("use", { id: "hullvq", action: "drive" });
+        ask("grab", { id: "cratevq" }); ask("put", { id: "cratevq", pos: [0.6, 0.2, -0.6] }); ask("grab", { id: "lockboxvq" });
+        ask("use", { id: "levervq", action: "pull" });
+        ask("use", { id: "platvq", action: "go" });
         H(() => t.call("olive", "create", { id: n.land, components: { label: twinText(v, "landing"), mesh: box([0.5, 0.5, 0.5]), transform: T([-2, 0, -1]), hidden: true } }));
         const u = ask("undo", {}); if (v === "words") landing = code(u);
         ask("move", { to: [12, 0, 12], teleport: true }); ask("move", { to: [10.5, 0, 10.5], teleport: true }); ask("move", { to: [0, 0, 0], teleport: true });
+        for (const x of ["candle", "note", "noteqz", "hello there"]) ask("say", { text: x });
+        ask("use", { id: "stoolvq", action: "sit" }); ask("look", {}); ask("move", { to: [0, 0, 0], teleport: true });
         ask("history", {}); ask("look", {});
         // what a hand, a person beside you and a screen you caption allow, while vic stands where he arrived
-        ask("grab", { id: "key" }); ask("drop", { id: "key" }); ask("wait", {}); ask("grab", { id: "key" }); ask("throw", { id: "key", v: [0, 1, 1] }); ask("wait", {});
+        ask("grab", { id: "keyvq" }); ask("move", { to: [0.1, 0, 0] }); ask("drop", { id: "keyvq" }); ask("wait", {}); ask("grab", { id: "keyvq" }); ask("throw", { id: "keyvq", v: [0, 1, 1] }); ask("wait", {});
         ask("body", { to: "ann", kind: "pose", spec: { clip: "wave" } }); ask("reach", { who: "ann", point: "shoulder_l" });
-        ask("caption", { id: "screen", session: "2026-10-07T00:00:00.000Z-abc123", n: 1, t0: 0, t1: 1, text: "line one" });
+        ask("caption", { id: "screenvq", session: "2026-10-07T00:00:00.000Z-abc123", n: 1, t0: 0, t1: 1, text: "line one" });
         // moderation needs a permission basic lacks: each answers rights, past its arguments
         for (const vb of ["warn", "mute", "kick", "ban", "unmute", "unban"]) ask(vb, Object.fromEntries(Object.entries({ who: "ann", reason: "x", minutes: 5, days: 1 }).filter(([k]) => k in (VS_SPEC.VERBSPEC[vb].args ?? {}))));
         // 2. every verb, with arguments its spec says it takes (dry only where it has dry), each thing's id in each id argument
-        const fill = (k: string, a: any, ex: any) => (ex && k in ex ? ex[k] : a?.type === "id" || a?.type === "id|xz" ? "crate" : a?.type === "xz" ? [1, 1] : a?.type === "bool" ? true
+        const fill = (k: string, a: any, ex: any) => (ex && k in ex ? ex[k] : a?.type === "id" || a?.type === "id|xz" ? "cratevq" : a?.type === "xz" ? [1, 1] : a?.type === "bool" ? true
           : a?.type === "int" || a?.type === "number" ? 1 : a?.type === "enum" ? a.values[0] : a?.type === "object" ? {} : k === "action" ? "knock" : k === "component" ? "label" : "x");
         for (const [verb, spec] of VS) { if (["create-world", "fork-copy", "leave"].includes(verb)) continue;
           const A = spec.args ?? {}, ex = spec.example ?? {}, modes: string[] = spec.oneOf ?? [];
@@ -626,44 +655,48 @@ const cases: Case[] = [
           for (const k of Object.keys(A).filter((k) => A[k]?.type === "id" || A[k]?.type === "id|xz"))
             for (const x of THINGS) { const a: any = { ...base, ...dry, [k]: x }; if (modes.includes(k)) for (const m of modes) if (m !== k) delete a[m]; ask(verb, a); } }
         // and the requests that need the world to be just so (a thing in hand, a seat taken) to answer ok
-        for (const x of THINGS) { ask("use", { id: x }); ask("grab", { id: x }); ask("put", { id: "key", to: x }); }
-        ask("use", { id: "door", action: "knock" }); ask("undo", {}); ask("use", { id: "door", action: "knock" }); ask("undo", { dry: true });
-        ask("grab", { id: "key" }); ask("throw", { id: "key", v: [0, 1, 1] }); ask("wait", {});
-        ask("grab", { id: "key" }); ask("drop", { id: "key" }); ask("wait", {});
-        ask("grab", { id: "crate" }); ask("punt", { id: "key", power: 1 });
-        ask("use", { id: "skiff", action: "drive" }); ask("drive", { id: "skiff", pos: [-1.5, 0, -1.4], q: [0, 0, 0, 1] }); ask("move", { to: [0, 0, 0], teleport: true });
+        for (const x of THINGS) { ask("use", { id: x }); ask("grab", { id: x }); ask("put", { id: "keyvq", to: x }); }
+        ask("use", { id: "doorvq", action: "knock" }); ask("undo", {}); ask("use", { id: "doorvq", action: "knock" }); ask("undo", { dry: true });
+        ask("grab", { id: "keyvq" }); ask("throw", { id: "keyvq", v: [0, 1, 1] }); ask("wait", {});
+        ask("grab", { id: "keyvq" }); ask("drop", { id: "keyvq" }); ask("wait", {});
+        ask("grab", { id: "cratevq" }); ask("punt", { id: "keyvq", power: 1 });
+        ask("use", { id: "skiffvq", action: "drive" }); ask("drive", { id: "skiffvq", pos: [-1.5, 0, -1.4], q: [0, 0, 0, 1] }); ask("move", { to: [0, 0, 0], teleport: true });
         ask("say", { text: "hello there" }); ask("consent", { touch: true }); ask("inbox", {}); ask("body", { to: "ann", kind: "pose", spec: { clip: "wave" } });
         ask("look", {}); ask("history", {}); ask("leave", {}); });
       // 3. a wall between vic and a ball (found by trying: it stops the push, and is called something)
-      run("wall", (t, v, n, H, ask) => { cast(t); set(t, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
-        t.call("olive", "create", { id: "ball", components: { label: "ball", mesh: box([0.3, 0.3, 0.3]), physics: { kind: "dynamic" }, transform: T([0, 0, 0.75]) } });
+      run("wall", (t, v, n, H, ask, cover) => { cast(t); cover(t); set(t, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+        t.call("olive", "create", { id: "ballvq", components: { label: "ball", mesh: box([0.3, 0.3, 0.3]), physics: { kind: "dynamic" }, transform: T([0, 0, 0.75]) } });
         arrive(t);
         t.call("olive", "create", { id: n.wall, components: { label: twinText(v, "wall"), mesh: box([2, 2, 0.05]), transform: T([0, 0, 0.4]), hidden: true } });
-        ask("punt", { id: "ball", v: [0, 0.1, 1], contact: true }); ask("punt", { id: "ball", power: 1 }); ask("grab", { id: "ball" }); ask("move", { to: [0, 0, 1] }); });
+        ask("punt", { id: "ballvq", v: [0, 0.1, 1], contact: true }); ask("punt", { id: "ballvq", power: 1 }); ask("grab", { id: "ballvq" }); ask("move", { to: [0, 0, 1] }); });
+      // 3b. a ball vic throws comes to rest (wait's cameToRest; no hidden solid here: a proxy's id is in the physics digest)
+      run("rest", (t, v, n, H, ask, cover) => { cast(t); cover(t); set(t, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+        t.call("olive", "create", { id: "ballvq", components: { label: "ball", mesh: box([0.3, 0.3, 0.3]), physics: { kind: "dynamic" }, grabbable: { who: "basic" }, transform: T([0, 0, 0.75]) } });
+        arrive(t); ask("grab", { id: "ballvq" }); ask("throw", { id: "ballvq", v: [0, 1, 1] }); t.advance(4000); const wr = ask("wait", {}); if (v === "words") rested = wr?.cameToRest?.length ?? 0; ask("history", {}); });
       // 4. a world whose engine this server doesn't carry: picking up a crate a hidden cup rests on is refused
-      run("foreign", (t, v, n, H, ask) => { cast(t); set(t, "olive", "physics-engine", { engine: "eidosim@99.0.0" });
-        t.call("olive", "create", { id: "crate", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, 0]) } });
+      run("foreign", (t, v, n, H, ask, cover) => { cast(t); cover(t); set(t, "olive", "physics-engine", { engine: "eidosim@99.0.0" });
+        t.call("olive", "create", { id: "cratevq", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, 0]) } });
         t.call("olive", "create", { id: n.cup, components: { label: twinText(v, "cup"), mesh: box([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: T([0.6, 0.4, 0]), hidden: true } });
-        arrive(t); const r = ask("grab", { id: "crate" }); if (v === "words") foreign = code(r); });
+        arrive(t); const r = ask("grab", { id: "cratevq" }); if (v === "words") foreign = code(r); });
       // 5. a reset whose author lost build, and one that would send a hidden helm home beside a helm (admit's own rules)
-      run("handler", (t, v, n, H, ask) => { cast(t);
+      run("handler", (t, v, n, H, ask, cover) => { cast(t); cover(t);
         t.call("bob", "create", { id: n.ball, components: { ...HID, label: twinText(v, "ball"), mesh: box([0.3, 0.3, 0.3]), transform: T([6, 0, 6]) } });
-        t.call("bob", "create", { id: "lever", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([1, 0, 0]), reactions: { pull: { kind: "reset", targets: [n.ball] } } } });
+        t.call("bob", "create", { id: "levervq", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([1, 0, 0]), reactions: { pull: { kind: "reset", targets: [n.ball] } } } });
         t.call("bob", "set", { id: n.ball, component: "transform", value: T([7, 0, 7]) }); role(t, "bob", { role: "basic" });
-        t.call("olive", "create", { id: "hull", components: { label: "boat", mesh: box([1, 0.4, 2]), transform: T([3, 0, 3]), drive: { maxSpeed: 2, turnRate: 1 } } });
-        t.call("olive", "create", { id: "helm1", components: { parent: { to: "hull" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "stern" }, station: { action: "drive", input: { move: "drive" } } } });
-        t.call("olive", "create", { id: "shelf", components: { label: "shelf", mesh: box([1, 1, 1]), transform: T([-3, 0, -3]), drive: { maxSpeed: 1, turnRate: 1 } } });
-        t.call("olive", "create", { id: n.helm2, components: { parent: { to: "shelf" }, transform: { pos: [0, 1, 0] }, socket: { name: n.helm2Sock }, station: { action: "drive", input: { move: "drive" } }, home: { parent: { to: "hull" }, pos: [0, 0.5, 0.5] }, hidden: true } });
-        t.call("olive", "create", { id: "crank", components: { label: "crank", mesh: box([0.3, 0.3, 0.3]), transform: T([-1, 0, 0]), reactions: { turn: { kind: "reset", targets: [n.helm2] } } } });
-        arrive(t); ask("use", { id: "lever", action: "pull" }); ask("use", { id: "crank", action: "turn" }); ask("history", {}); });
+        t.call("olive", "create", { id: "hullvq", components: { label: "boat", mesh: box([1, 0.4, 2]), transform: T([3, 0, 3]), drive: { maxSpeed: 2, turnRate: 1 } } });
+        t.call("olive", "create", { id: "helm1vq", components: { parent: { to: "hullvq" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "stern" }, station: { action: "drive", input: { move: "drive" } } } });
+        t.call("olive", "create", { id: "shelfvq", components: { label: "shelf", mesh: box([1, 1, 1]), transform: T([-3, 0, -3]), drive: { maxSpeed: 1, turnRate: 1 } } });
+        t.call("olive", "create", { id: n.helm2, components: { parent: { to: "shelfvq" }, transform: { pos: [0, 1, 0] }, socket: { name: n.helm2Sock }, station: { action: "drive", input: { move: "drive" } }, home: { parent: { to: "hullvq" }, pos: [0, 0.5, 0.5] }, hidden: true } });
+        t.call("olive", "create", { id: "crankvq", components: { label: "crank", mesh: box([0.3, 0.3, 0.3]), transform: T([-1, 0, 0]), reactions: { turn: { kind: "reset", targets: [n.helm2] } } } });
+        arrive(t); ask("use", { id: "levervq", action: "pull" }); ask("use", { id: "crankvq", action: "turn" }); ask("history", {}); });
       // 6. undoing their own use, when it wrote an inspection component a builder changed since (only where the change is)
-      run("undo", (t, v, n, H, ask) => { cast(t);
-        t.call("olive", "create", { id: "door", components: { label: "oak door", mesh: box([1, 2, 0.2]), transform: T([0, 0, 1]), reactions: { knock: { kind: "set", component: n.comp, value: { n: 1 } } } } });
-        arrive(t); ask("use", { id: "door", action: "knock" });
-        H(() => t.call("olive", "set", { id: "door", component: n.comp, value: { n: 7 } }));
+      run("undo", (t, v, n, H, ask, cover) => { cast(t); cover(t);
+        t.call("olive", "create", { id: "doorvq", components: { label: "oak door", mesh: box([1, 2, 0.2]), transform: T([0, 0, 1]), reactions: { knock: { kind: "set", component: n.comp, value: { n: 1 } } } } });
+        arrive(t); ask("use", { id: "doorvq", action: "knock" });
+        H(() => t.call("olive", "set", { id: "doorvq", component: n.comp, value: { n: 7 } }));
         ask("undo", {}); ask("history", {}); });
       // 7. a body that fell below the world asks to go back somewhere that isn't an arrival place: where arrivals are
-      run("fall", (t, v, n, H, ask) => { cast(t);
+      run("fall", (t, v, n, H, ask, cover) => { cast(t); cover(t);
         set(t, "olive", "spawn", { pos: [0, 0, 8] });
         t.call("olive", "create", { id: n.spawn, components: { ...HID, label: twinText(v, "arrival"), "spawn-point": {}, transform: T([15, 0, 15]) } });
         set(t, "olive", "bounds", { min: [-50, -10, -50], max: [50, 50, 50] }); set(t, "olive", "terrain", { kind: "flat", height: -70 });
@@ -671,18 +704,72 @@ const cases: Case[] = [
         for (let y = -3.5; y > -64; y -= 3.5) { ask("move", { to: [0, y, 8] }); t.advance(2000); }
         const r = ask("move", { to: [5, 0, 5], teleport: true, reason: "below-bounds" }); if (v === "words") fallen = code(r);
         ask("move", { to: [0, 0, 8], teleport: true, reason: "below-bounds" }); });
-      const hits = TW.tripwireHits().slice(n0);
       for (const m of mism) console.log(`IN16 twins differ: ${m}`);
+      for (const m of audit.slice(0, 20)) console.log(`IN16 an id where the table reads no thing: ${m}`);
+      console.log(`IN16 hidden things named by what the replies say: ${JSON.stringify(named)}; strings read by the table in odd: ${IN16_STATS.audited}; ids where the table reads a thing: ${[...IN16_STATS.at].sort().join(" ")}; rested ${rested}, landing ${landing}, here ${here}, key seen ${keySeen}, foreign ${foreign}, fallen ${fallen}`);
       const okVerbs = [...new Set(recs.filter((r) => r.code === "ok").map((r) => r.verb))].sort();
       const codes: Record<string, string[]> = {}; for (const r of recs) (codes[r.verb] ??= []).includes(r.code) || codes[r.verb].push(r.code);
       console.log(`IN16 ${recs.length} requests ×3 worlds, ${recs.filter((r) => r.past).length} past argument checks; ok from: ${okVerbs.join(" ")}`);
       for (const [vb, cs] of Object.entries(codes)) if (!okVerbs.includes(vb)) console.log(`IN16   never ok: ${vb} (${cs.join(", ")})`);
-      return { armed: true, calls: recs.length, past: recs.filter((r) => r.past).length, okVerbs, verbs: Object.keys(codes).length, all: VS.length, codes, landing, here, keySeen, foreign, fallen, mism, hits: hits.map((h: any) => `${h.verb}: ${h.what} at ${h.at}`) }; },
+      return { calls: recs.length, past: recs.filter((r) => r.past).length, okVerbs, verbs: Object.keys(codes).length, all: VS.length, codes, landing, here, keySeen, foreign, fallen, rested, named, audit, mism }; },
     // undoing a use that moved the thing is decided from the act alone (undo.js): rights, whatever now sits where it was;
     // a put where only a hidden socket is doesn't snap into it: vic still perceives his key (a snap's note can't say so)
-    good: (o) => o.armed && o.here === 1 && o.keySeen === true && o.foreign === "foreign-engine" && o.fallen === "spawn" && o.landing === "rights" && o.calls > 1000
+    good: (o) => o.here === 1 && o.keySeen === true && o.foreign === "foreign-engine" && o.fallen === "spawn" && o.landing === "rights" && o.calls > 1000
       && o.verbs === o.all - 2 && o.past > 1000 && IN16_OK.every((x) => o.okVerbs.includes(x))
-      && Object.entries(o.codes).every(([vb, cs]: any) => IN16_OK.includes(vb) || cs.includes(vb === "sculpt" ? "level-ground" : "rights")) && o.mism.length === 0 && o.hits.length === 0 },
+      && Object.entries(o.codes).every(([vb, cs]: any) => IN16_OK.includes(vb) || cs.includes(vb === "sculpt" ? "level-ground" : "rights")) && o.mism.length === 0 && o.audit.length === 0 && o.rested === 1 && Object.values(o.named).every((x: any) => x >= 10) },
+  { id: "IN17", what: "each collision the round-6 reads reproduced, one line each: a hidden thing far off, found only by naming, called by a word a reply carries, changes nothing a reader without inspect is told (as when it isn't there): chat in their history, a door's actions and offers, a suggested action, a seat's action and socket, a socket's name and a person in look, who they touch, help's verbs and their role, schema's enums and who; wait's rests when a builder throws hidden things (none told, and the cap of 8 counts only what they perceive); and a reset that skips a visible locked thing answers one line, naming nothing it skipped and saying nothing of a lock, whether its other target is hidden and locked, hidden with no home, or deleted; one that sends a visible cup home tells nothing of the locked thing it skipped", run() {
+      const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = (size: number[]) => ({ shape: "box", size });
+      const HID = { hidden: true, collider: { enabled: false } };
+      const norm = (s: any, r: any) => JSON.stringify(r).replaceAll(s.name, "W").replace(/"(ts|head|secondsAgo|seq|act|cause|salt)":("[^"]*"|-?[\d.e+-]+)/g, '"$1":#');
+      // the cold read's room: a door that knocks and sits, a bench whose drawn seat is called left, ann beside vic
+      const one = (X: string, hidden: boolean, verb: string, args: any) => { const s = session(); cast(s); set(s, "olive", "spawn", { pos: [0, 0, 0] });
+        s.call("olive", "create", { id: "door", components: { label: "oak door", mesh: box([1, 2, 0.2]), transform: T([0, 0, 2.5]), reactions: { knock: { kind: "set", component: "description", value: "knocked" }, sit: { kind: "play" } } } });
+        s.call("olive", "create", { id: "bench", components: { label: "bench", mesh: box([1.2, 0.5, 0.5]), transform: T([0, 0, 1]) } });
+        s.call("olive", "create", { id: "seat1", components: { parent: { to: "bench" }, transform: { pos: [-0.3, 0.5, 0] }, socket: { name: "left" }, station: { action: "sit" } } });
+        if (hidden) s.call("olive", "create", { id: X, components: { ...HID, label: "zz", mesh: box([0.1, 0.1, 0.1]), transform: T([18, 0, 18]) } });
+        else s.call("olive", "set", { id: "@world", component: "label", value: "pad" });   // the same count of entries
+        s.call("ann", "move", { to: [0.8, 0, 0] }); s.call("ann", "consent", { touch: true }); s.call("vic", "move", { to: [0, 0, 0] }); s.advance(2000);
+        s.call("ann", "say", { text: X }); s.call("vic", "say", { text: X });
+        return norm(s, s.call("vic", verb, args)); };
+      const LINES: [string, string, string, any][] = [["chat in history", "candle", "history", {}], ["a door's actions", "knock", "look", {}], ["a door's offers", "knock", "use", { id: "door" }],
+        ["a suggested action", "sit", "use", { id: "door", action: "zz" }], ["a seat's action", "sit", "use", { id: "bench", action: "sit" }], ["a seat's socket", "left", "use", { id: "bench", action: "sit", args: { socket: "left" } }],
+        ["a socket's name in look", "left", "look", {}], ["a person in look", "ann", "look", {}], ["who they touch", "ann", "reach", { who: "ann", point: "shoulder_l" }],
+        ["help's verbs", "look", "help", {}], ["their role", "basic", "help", {}], ["schema's enums", "box", "schema", {}], ["schema's who", "basic", "schema", { component: "grabbable" }]];
+      const lines = LINES.map(([what, X, verb, args]) => { const a = one(X, true, verb, args), b = one(X, false, verb, args); let d = 0; while (a[d] === b[d] && d < a.length) d++;
+        return { what, same: a === b, ...(a === b ? {} : { hidden: a.slice(Math.max(0, d - 80), d + 120), absent: b.slice(Math.max(0, d - 80), d + 120) }) }; });
+      // rests: vic's key comes to rest, then a builder throws eight hidden balls; vic waits
+      const rests = (hidden: boolean) => { const s = session(); cast(s); set(s, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+        s.call("olive", "create", { id: "key", components: { label: "key", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic" }, physics: { kind: "dynamic" }, transform: T([0.5, 0, 0]) } });
+        for (let i = 0; i < 8; i++) if (hidden) s.call("olive", "create", { id: `ball${i}`, components: { label: "zz", mesh: box([0.2, 0.2, 0.2]), grabbable: { who: "builder" }, physics: { kind: "dynamic" }, hidden: true, transform: T([5 + 0.4 * Math.cos(i), 0, 5 + 0.4 * Math.sin(i)]) } });
+        else s.call("olive", "set", { id: "@world", component: "label", value: "pad" });
+        s.call("bob", "move", { to: [5, 0, 5] }); s.call("vic", "move", { to: [0, 0, 0] }); s.advance(2000);
+        s.call("vic", "grab", { id: "key" }); s.call("vic", "throw", { id: "key", v: [0, 1, 1] }); s.advance(4000); s.call("olive", "look", {});
+        const thrown = [];
+        for (let i = 0; i < 8; i++) { if (hidden) { thrown.push(ok(s.call("bob", "grab", { id: `ball${i}` })) && ok(s.call("bob", "throw", { id: `ball${i}`, v: [0, 2, 2] }))); s.advance(4000); s.call("olive", "look", {}); }
+          else { s.call("olive", "set", { id: "@world", component: "label", value: "pad" }); s.call("olive", "set", { id: "@world", component: "label", value: "pad" }); s.advance(4000); s.call("olive", "look", {}); } }
+        const r = s.call("vic", "wait", {});
+        return { thrown, wait: JSON.stringify({ inFlight: r.inFlight, cameToRest: (r.cameToRest ?? []).map(({ secondsAgo: _s, ...x }: any) => x), unsettled: r.unsettled }) }; };
+      // a reset: its targets a visible thing locked, and a hidden ball that is locked, has no home, or was deleted since
+      const reset = (how: string) => { const s = session(); cast(s);
+        s.call("olive", "create", { id: "crate", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), transform: T([1, 0, 1]), home: { pos: [1, 0, 0] } } }); set(s, "olive", "lock", true, "crate");
+        s.call("olive", "create", { id: "ball", components: { ...HID, label: "zz", mesh: box([0.3, 0.3, 0.3]), transform: T([7, 0, 7]), ...(how === "homeless" ? {} : { home: { pos: [6, 0, 6] } }) } });
+        s.call("olive", "create", { id: "lever", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([2, 0, -2]), reactions: { pull: { kind: "reset", targets: ["crate", "ball"] } } } });
+        if (how === "locked") set(s, "olive", "lock", true, "ball"); else if (how === "deleted") s.call("olive", "delete", { id: "ball" }); else set(s, "olive", "label", "zz", "ball");
+        s.call("vic", "move", { to: [0, 0, 0] }); s.advance(2000); return norm(s, s.call("vic", "use", { id: "lever", action: "pull" })); };
+      // and one that does send a visible cup home: what it skipped, and why (a lock), isn't told
+      const partial = () => { const s = session(); cast(s);
+        s.call("olive", "create", { id: "crate", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), transform: T([1, 0, 1]), home: { pos: [1, 0, 0] } } }); set(s, "olive", "lock", true, "crate");
+        s.call("olive", "create", { id: "cup", components: { label: "cup", mesh: box([0.2, 0.2, 0.2]), transform: T([-1, 0, 1]), home: { pos: [-1, 0, 0] } } });
+        s.call("olive", "create", { id: "lever", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([2, 0, -2]), reactions: { pull: { kind: "reset", targets: ["crate", "cup"] } } } });
+        s.call("vic", "move", { to: [0, 0, 0] }); s.advance(2000); const r = s.call("vic", "use", { id: "lever", action: "pull" }); return { ok: r.ok === true, notes: JSON.stringify(r.notes ?? []) }; };
+      const out = { lines, rests: [rests(true), rests(false)], reset: ["locked", "homeless", "deleted"].map(reset), partial: partial() };
+      for (const x of lines) if (!x.same) console.log(`IN17 differs: ${x.what}\n      hidden …${x.hidden}\n      absent …${x.absent}`);
+      if (out.rests[0].wait !== out.rests[1].wait) console.log(`IN17 rests differ (thrown ${out.rests[0].thrown})\n      hidden ${out.rests[0].wait.slice(0, 300)}\n      absent ${out.rests[1].wait.slice(0, 300)}`);
+      for (const r of out.reset) console.log(`IN17 reset: ${r.slice(0, 260)}`);
+      console.log(`IN17 partial reset: ${JSON.stringify(out.partial).slice(0, 300)}`);
+      return out; },
+    good: (o) => o.lines.every((x: any) => x.same) && o.rests[0].thrown.length === 8 && o.rests[0].thrown.every(Boolean) && o.rests[0].wait === o.rests[1].wait && /"id":"key"/.test(o.rests[0].wait)
+      && o.reset.every((x: string) => x === o.reset[0]) && /can't run right now/.test(o.reset[0]) && !/crate|ball|lock/.test(JSON.parse(o.reset[0]).refused?.reason ?? "x") && o.partial.ok && !/crate|lock|skipped/.test(o.partial.notes) },
   // B1 (recut B, house: "new code would check permissions rather than role names, with owner-only powers going through one
   // function"): no source outside roles.js compares a `role` variable to a built-in name. roleOf(...) === "owner" isn't matched.
   { id: "B1", what: "(recut B1) no `role` variable compared to a built-in role name outside shared/protocol/roles.js, in shared/ server/ client/ mcpl/ (a roleOf(...) === \"owner\" call isn't checked)", run() {

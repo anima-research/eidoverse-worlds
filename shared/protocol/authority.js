@@ -72,7 +72,7 @@ export { TOUCH_HORIZON } from "./authority/followups.js";
 import { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needThing, notAThing, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
 import { objectIn } from "./objects.js";
-import { echoesIn, inspects, perceivable, perceivedReply } from "./perceive.js";
+import { inspects, perceivable, perceivedReply } from "./perceive.js";
 
 
 function wire(args) {
@@ -96,7 +96,7 @@ export function request(w, actor, verb, args = {}) {
   // rest's digest (computed where the engine stood at the first read) under a later ts, across a tick boundary, and every
   // carrier re-folding the log would then call the authority's own digest wrong.
   const clock = w.now; const t0 = clock(); w.now = () => t0;
-  let asked = args, before = null;
+  let asked = args;
   try {
     if (!isIdentity(actor) || RESERVED.has(actor)) refuse("identity", `'${actor}' isn't an identity the authority can stamp`, "identities are a–z, 0–9 and '-', up to 64 (§3.1); system, sim and world are the authority's own");
     const h = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;
@@ -112,7 +112,7 @@ export function request(w, actor, verb, args = {}) {
     if (w.exists && FEATURE_VERBS.has(verb) && !declaredBefore(featureDecision(w.entries, KNOWN_FEATURES), FEATURE_VERBS.get(verb), w.entries.length))
       { const u = undeclared([FEATURE_VERBS.get(verb)]); refuse("unsupported-feature", u.reason, u.fix, { features: [FEATURE_VERBS.get(verb)], verb }); }
     if (w.exists && verb !== "help" && verb !== "leave" && CTX.operator !== actor && isBanned(w, actor)) refuse("banned", `${said(actor)} is banned from this world`, "the moderator log says so; ask a moderator");
-    CTX.seen = askerSees(w, actor); CTX.alias = null; if (WATCH && CTX.seen) before = w.state();
+    CTX.seen = askerSees(w, actor); CTX.alias = null;
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
     const own = !CTX.forking;
     if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = workOf(w); }
@@ -130,20 +130,18 @@ export function request(w, actor, verb, args = {}) {
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
     if (UP_TO_OBJECT.has(verb) && w.exists && typeof args.id === "string") { const t = objectIn(w.state(), args.id); if (t !== args.id) args = { ...args, id: t }; }   // R1: the object a part belongs to (objects.js)
     const seen = CTX.seen; let r = h(w, actor, args);
-    if (seen) r = perceivedReply(r, w.state(), seen, echoesIn(asked), w.everIds?.());   // the asker's own reply, ok or refused, through the projection (perceive.js)
+    if (seen) r = perceivedReply(r, w.state(), seen, w.everIds?.());   // the asker's own reply, ok or refused, through the projection (perceive.js)
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
     if (own) drainAll(w);
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (r && r.refused && !r.refused.fix) r.refused.fix = verbHelp(verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb";
     if (r && r.refused) noteCode(r.refused.code);
-    if (WATCH && seen) WATCH({ w, actor, verb, args, reply: r, sees: seen, before });
     return unalias(r);
   } catch (e) {
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (e instanceof Refusal) { noteCode(e.code); if (!UNLOGGED_REFUSALS.has(e)) logRefusal(w, actor, verb, asked, e.code); const { code, reason, fix, ...rest } = e;
       const r = { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } };
-      const told = CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, echoesIn(asked), w.everIds?.()) : r;
-      if (WATCH && CTX.seen && w.exists) WATCH({ w, actor, verb, args, reply: told, sees: CTX.seen, before });
+      const told = CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, w.everIds?.()) : r;
       return unalias(told); }
     throw e;
   } finally { exit(); }
@@ -192,12 +190,6 @@ const noteCode = (c) => { if (!isRefusalCode(c)) UNSEEN_CODES.add(String(c)); };
 export function unregisteredCodes() { return [...UNSEEN_CODES]; }
 let FIXTURE_IDS = false;
 export function fixtureIds(on = true) { FIXTURE_IDS = !!on; }
-/** A test's watch over every reply to a reader without inspect (test/harness/reply-tripwire.ts), called with the reply as
- *  the verb answered it (stand-ins for any id they named that they can't perceive, before unalias), the request's args
- *  after that swap, the dispatch's `sees` and the fold before the request. null in a server: nothing calls this outside
- *  test/ (ids-check G1 holds the same for fixtureIds). */
-let WATCH = null;
-export function watchReplies(fn) { WATCH = typeof fn === "function" ? fn : null; }
 const UNLOGGED_REFUSALS = new WeakSet();
 const REF_KEYS = new Set(["id", "to", "on", "beside", "hang", "against", "near", "from", "target", "copy", "facing", "attach"]);
 const REF_LISTS = new Set(["targets", "marks", "ids", "refs"]);
@@ -281,17 +273,18 @@ function expectCheck(w, list) {
 const GUESS_MAX = 80;
 function guess(s, opts) {
   s = String(s).slice(0, GUESS_MAX);
-  // a reader without inspect is never offered a thing they can't perceive (askerSees): left to the reply's scrub, one
-  // would still take a place in the three, and the list would come back short. A swapped id is guessed from by the name
-  // they gave (unseenAsMissing)
+  // a swapped id is guessed from by the name they gave (unseenAsMissing)
   if (CTX.alias?.has(s)) s = CTX.alias.get(s);
-  if (CTX.seen) { const es = CTX.mintW?.state?.()?.entities; if (es) opts = opts.filter((o) => !Object.hasOwn(es, o) || CTX.seen(o)); }
   const d = (a, b) => { let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
     for (let i = 1; i <= a.length; i++) { const row = [i]; for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1)); prev = row; } return prev[b.length]; };
   const toks = (x) => String(x).toLowerCase().split(/[-_\s/:]+/).filter(Boolean);
   const share = (o) => { const a = toks(s), b = toks(o); return a.filter((t) => b.some((u) => u.startsWith(t) || t.startsWith(u))).length; };
   return opts.map((o) => [o, d(String(s), o) - 2 * share(o)]).sort((a, b) => a[1] - b[1]).filter(([o, n]) => n <= 3 || share(o) >= Math.max(1, toks(s).length - 1)).slice(0, 3).map(([o]) => o);
 }
+/** A guess among the things in `st` (@world too, unless `room` is false): for a reader without inspect, only those they
+ *  perceive (askerSees), so a thing they can't is never offered and never takes a place in the three. guess itself
+ *  guesses among words, and leaves every word in. */
+const guessThing = (s, st, room = true) => guess(s, Object.keys(st.entities).filter((k) => (room || k !== "@world") && (!CTX.seen || CTX.seen(k))));
 
 
 const VERBS = {
@@ -323,4 +316,4 @@ export function operatorRepair(w, actor, verb, args = {}) {
       fix: "anything else goes through the world's own roles: repair a role (set {id: '@world', component: 'roles:<id>', value: {role: 'owner'}}), then act as that person" } };
   CTX.operator = actor; try { return request(w, actor, verb, args); } finally { CTX.operator = false; }
 }
-Object.assign(UP, { actEntry, actOf, activate, admit, body, boundsOf, changeEntry, changeShape, commit, danglingRefs, dist, enter, guess, gripPoint, historyDiff, holdsRefs, homeScale, isNum, lacks, lastTouch, letGoEdited, lockCheck, mint, nearMiss, needThing, needWords, notAThing, offRefuse, opsTouching, outsideWorld, rateCheck, request, resolve, restampEngine, returnDue, returnHome, returnPlan, sameHome, occupantOf, occupyRights, serverWritten, setOccupant, settleSim, occupantOn, touchedOf, unknownKeys, vec3s, warnings, withoutRefs });
+Object.assign(UP, { actEntry, actOf, activate, admit, body, boundsOf, changeEntry, changeShape, commit, danglingRefs, dist, enter, guess, guessThing, gripPoint, historyDiff, holdsRefs, homeScale, isNum, lacks, lastTouch, letGoEdited, lockCheck, mint, nearMiss, needThing, needWords, notAThing, offRefuse, opsTouching, outsideWorld, rateCheck, request, resolve, restampEngine, returnDue, returnHome, returnPlan, sameHome, occupantOf, occupyRights, serverWritten, setOccupant, settleSim, occupantOn, touchedOf, unknownKeys, vec3s, warnings, withoutRefs });

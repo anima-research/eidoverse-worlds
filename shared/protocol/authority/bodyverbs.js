@@ -60,6 +60,7 @@ const admit = (...a) => UP.admit(...a);
 const boundsOf = (...a) => UP.boundsOf(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
 const guess = (...a) => UP.guess(...a);
+const guessThing = (...a) => UP.guessThing(...a);
 const notAThing = (...a) => UP.notAThing(...a);
 const offRefuse = (...a) => UP.offRefuse(...a);
 const outsideWorld = (...a) => UP.outsideWorld(...a);
@@ -111,7 +112,7 @@ const EMBODIED_VERBS = {
     if (d > tokens + 1e-9) refuse("too-fast", `that's ${r3(d)} m; right now your body can cover ${r3(tokens)} m (${r3(TRACK.speed * Math.max(1, k))} m/s, ${r3(TRACK.cap * Math.max(1, k))} m at most in one go)`, "walk there in steps, or move {to, teleport: true} (an act on the record; not while holding anything)", { at: me.at });
     const block = pathBlocked(w, st, me.at, to, size);
     if (block?.ground) refuse("solid", block.reason, "walk around it: a gentler slope, or out of the water where the bank is lower", { at: me.at, blocker: "ground" });
-    if (block) refuse("solid", `${thingSaid(st, block)} is in the way`, "walk around it (or through a door someone opens)", { at: me.at, blocker: block });
+    if (block) refuse("solid", `${thingSaid(st, block)} is in the way`, "walk around it (or through a door someone opens)", { at: me.at, ...(unseen(block) ? {} : { blocker: block }) });
     const prev = me.at; w.presence.bodies[actor] = { ...me, at: to, ts: now, tokens: tokens - d }; if (size) w.presence.bodies[actor].size = size; else delete w.presence.bodies[actor].size; leftOccupied(w, st, actor, to);
     const carrying = [];
     for (const [id, h] of Object.entries(w.presence.holds)) if (h.by === actor) { h.pose.pos = h.pose.pos.map((n, i) => n + to[i] - prev[i]); carrying.push(id); }
@@ -121,7 +122,7 @@ const EMBODIED_VERBS = {
   grab(w, actor, a) {
     if (typeof a.id === "string" && a.id.startsWith("body:")) return BODY_VERBS.body(w, actor, { to: a.id, kind: "drag" });
     const me = body(w, actor); const sf = w.sim(); const st = w.state(); const e = st.entities[a.id];
-    if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here", { didYouMean: guess(a.id, Object.keys(st.entities)) });
+    if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here", { didYouMean: guessThing(a.id, st) });
     notAThing(st, a.id, "picked up"); offRefuse(st, a.id, "picked up");
     const held = w.presence.holds[a.id];
     if (a.hand !== undefined && !["left", "right"].includes(a.hand)) refuse("shape", "hand is left or right", "");
@@ -278,7 +279,7 @@ const EMBODIED_VERBS = {
   },
   punt(w, actor, a, blast = null) {
     const me = blast ? { at: blast.from } : body(w, actor); const st = w.state(); const e = st.entities[a.id];
-    if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here", { didYouMean: guess(a.id, Object.keys(st.entities)) });
+    if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here", { didYouMean: guessThing(a.id, st) });
     notAThing(st, a.id, "punted"); offRefuse(st, a.id, "punted");
     const spec = flyingWorld(st);
     const ph = e.c.physics;
@@ -350,10 +351,12 @@ const EMBODIED_VERBS = {
   },
   wait(w) {
     const sf = w.sim(); const now = w.now();
-    const rests = recentRests(w, now).map((r) => {
+    // a reader without inspect hears of what they perceive only, before the cap: another's rests can't push theirs out
+    const sees = CTX.seen ?? (() => true);
+    const rests = recentRests(w, now, sees).map((r) => {
       const par = sf.st.entities[r.id]?.c.parent?.to;
       return { id: r.id, at: r.at.map(r3), ...(r.lost ? { lost: r.lost === "home" ? "landed outside the world; it's back at its home" : "landed outside the world; it's back where it was picked up" } : { on: par ?? "ground" }), secondsAgo: Math.round((now - r.when) / 1000) }; });
-    const stuck = sf.rested.map((r) => ({ id: r.id, launch: r.seq, at: r.p.map(r3), why: (w.unsettled ?? []).find((u) => u.id === r.id)?.reason ?? "not yet logged" }));
+    const stuck = sf.rested.filter((r) => sees(r.id)).map((r) => ({ id: r.id, launch: r.seq, at: r.p.map(r3), why: (w.unsettled ?? []).find((u) => u.id === r.id)?.reason ?? "not yet logged" }));
     return { ok: true, inFlight: livePoses(sf), ...(rests.length ? { cameToRest: rests } : {}), ...(stuck.length ? { unsettled: stuck } : {}) };
   },
 };

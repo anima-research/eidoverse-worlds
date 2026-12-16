@@ -21,6 +21,7 @@ import { BLUEPRINTS } from "./blueprints.js";
 import { baseKinds, entryFor, kindFor, perceivable } from "../perceive.js";
 const danglingRefs = (...a) => UP.danglingRefs(...a);
 const guess = (...a) => UP.guess(...a);
+const guessThing = (...a) => UP.guessThing(...a);
 const historyDiff = (...a) => UP.historyDiff(...a);
 const lastTouch = (...a) => UP.lastTouch(...a);
 const opsTouching = (...a) => UP.opsTouching(...a);
@@ -94,7 +95,7 @@ const READ_VERBS = {
   },
   inspect(w, actor, a) {
     const st = w.state(); const e = st.entities[a.id];
-    if (!e) return { ok: false, refused: { code: "not-found", reason: `no '${a.id}'`, didYouMean: guess(String(a.id), Object.keys(st.entities)) } };
+    if (!e) return { ok: false, refused: { code: "not-found", reason: `no '${a.id}'`, didYouMean: guessThing(String(a.id), st) } };
     if (!viewerOf().all) return inspection(a.id, "inspect");
     const piv = e.c.motion?.type === "pendulum" ? pivotOf(st, a.id) : undefined;
     const keys = Object.keys(e.c).filter((k) => !k.startsWith("terrain-tile:")), said = Object.fromEntries(Object.entries(e.c).map(([k, v]) => [k, tileSaid(k, v)]));

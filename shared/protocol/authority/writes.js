@@ -29,6 +29,7 @@ import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleE
 import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
 const guess = (...a) => UP.guess(...a);
+const guessThing = (...a) => UP.guessThing(...a);
 
 function changeShape(plan, cause, w) {
   const ops = plan.ops.map((o) => (o.op === "set" && "value" in o && o.salt === undefined ? { ...o, salt: nonce16(w) } : o));
@@ -131,7 +132,7 @@ function notAThing(st, id, what) { const c = st.entities[id]?.c;
   if (isSocketC(c)) refuse("not-a-thing", `${id} is a socket on ${c.parent?.to}, so it can't be ${what}`, `use {id: '${id}'} to sit or attach there, or let go of a thing that fits near it to snap it in`); }
 function needThing(ctx, id) {
   const e = ctx.st.entities[id];
-  if (!e) refuse("not-found", `no thing called '${id}'`, "look lists what's here", { didYouMean: guess(String(id), Object.keys(ctx.st.entities)) });
+  if (!e) refuse("not-found", `no thing called '${id}'`, "look lists what's here", { didYouMean: guessThing(String(id), ctx.st) });
   const by = id === "@world" ? null : madeBy(ctx.w, id);
   if (by && by !== ctx.actor && !ctx.__owned?.has(id)) { (ctx.__owned ??= new Set()).add(id); ctx.notes.push({ id, madeBy: by, why: `this is ${said(by)}'s; your change is attributed to you and shows in their "changes to my things"` }); }
   return e;
@@ -226,7 +227,7 @@ function buildSet(ctx, a) {
   if (a.base === undefined && !a.merge && lt && lt.actor !== ctx.actor && a.component in e.c) ctx.notes.push({ id: a.id, component: a.component, overwrote: { by: lt.actor, seq: lt.seq }, why: "you replaced someone else's value without a base version; send base (from inspect) to be refused instead if it changed" });
   let v = a.merge ? merge7396(e.c[a.component], writtenRoles(a.id, a.component, a.value)) : a.value;
   if (a.component === "parent") {
-    if (v?.to && !ctx.st.entities[v.to]) refuse("not-found", `no thing called '${v.to}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guess(v.to, Object.keys(ctx.st.entities)) });
+    if (v?.to && !ctx.st.entities[v.to]) refuse("not-found", `no thing called '${v.to}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guessThing(v.to, ctx.st) });
     if (v?.to && (v.to === a.id || ancestors(ctx.st, v.to).includes(a.id))) refuse("loop", `${a.id} can't be inside ${v.to}: that makes a loop`, `choose a parent that isn't ${a.id} or inside it`);
     const wt = worldT(ctx.st, a.id);
     const t = v?.to ? localFrom(ctx.st, v.to, wt) : wt;
@@ -342,9 +343,9 @@ function buildPlace(ctx, a) {
   const relaxed = []; let pos, support;
   const centreOf = (id) => { const b = objectAabb(st, id); if (b) return [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2]; return worldT(st, id)?.pos; };
   const faceYaw = (p) => { if (!a.facing) return yaw; const tgt = Array.isArray(a.facing) ? [a.facing[0], 0, a.facing[1]] : centreOf(a.facing);
-    if (!tgt) refuse("not-found", `can't face '${a.facing}': facing takes a thing's id or an [x, z] point, not a direction word`, "e.g. facing: 'door-1', or facing: [0, -5] to face north-ish (−z)", { didYouMean: guess(String(a.facing), Object.keys(st.entities)) }); const d = [tgt[0] - p[0], tgt[2] - p[2]]; return Math.atan2(d[0], d[1]) + (a.away ? Math.PI : 0); };
+    if (!tgt) refuse("not-found", `can't face '${a.facing}': facing takes a thing's id or an [x, z] point, not a direction word`, "e.g. facing: 'door-1', or facing: [0, -5] to face north-ish (−z)", { didYouMean: guessThing(String(a.facing), st) }); const d = [tgt[0] - p[0], tgt[2] - p[2]]; return Math.atan2(d[0], d[1]) + (a.away ? Math.PI : 0); };
   if (a.on) {
-    const surfs = objectSurfaces(st, a.on); if (!st.entities[a.on]) refuse("not-found", `no '${a.on}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guess(a.on, Object.keys(st.entities)) });
+    const surfs = objectSurfaces(st, a.on); if (!st.entities[a.on]) refuse("not-found", `no '${a.on}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guessThing(a.on, st) });
     if (!surfs.length) refuse("no-surface", `${a.on} has no surface to put things on`, `measure {id: '${a.on}'} shows its surfaces`);
     const s = surfs[a.level ?? surfs.length - 1] ?? refuse("no-surface", surfs.length === 1 ? `${a.on} has one level, 0` : `${a.on} has levels 0–${surfs.length - 1}`,
       `level takes ${surfs.length === 1 ? "0" : `0–${surfs.length - 1}`} (measure {id: '${a.on}'} shows each), or leave it out for the top one`);
@@ -381,14 +382,14 @@ function buildPlace(ctx, a) {
     if (best.d > 0.01) relaxed.push(`moved ${r3(best.d)} m from where you asked to stay clear and fully supported`);
     pos = [best.x, s.y, best.z]; support = a.on; if (a.attach === undefined) a.attach = true;
   } else if (a.hang) {
-    const ft = worldT(st, a.hang), fb = objectAabb(st, a.hang); if (!fb) refuse("not-found", `no solid '${a.hang}'`, "", { didYouMean: guess(a.hang, Object.keys(st.entities)) });
+    const ft = worldT(st, a.hang), fb = objectAabb(st, a.hang); if (!fb) refuse("not-found", `no solid '${a.hang}'`, "", { didYouMean: guessThing(a.hang, st) });
     yaw = qYaw(ft.q); const right = qrot(ft.q, [1, 0, 0]); const along = a.along ?? 0; const h = a.height ?? 0.5;
     if (h + m.size[1] * scale[1] > fb.max[1]) refuse("no-room", `${a.id} can't hang ${h} m up from ${a.hang}: its top is at ${r3(fb.max[1])} m`, "use a lower height");
     const fc = centreOf(a.hang); pos = [fc[0] + right[0] * along, h, fc[2] + right[2] * along]; support = a.hang; a.attach = true;
     { const [hx, hz] = half(yaw); const box = { min: [pos[0] - hx, h, pos[2] - hz], max: [pos[0] + hx, h + S[1], pos[2] + hz] };
       if (objectHits(box, st, a.hang, 0.01)) refuse("inside", `hanging there would put ${a.id} inside ${a.hang}'s solid parts`, `${a.hang} isn't something to hang from at that spot; hang from a frame or beam (find {query: 'frame'}), or use along to move clear`); }
   } else if (a.beside) {
-    const nb = objectAabb(st, a.beside); const nt = worldT(st, a.beside); if (!nb) refuse("not-found", `no solid '${a.beside}'`, "", { didYouMean: guess(a.beside, Object.keys(st.entities)) });
+    const nb = objectAabb(st, a.beside); const nt = worldT(st, a.beside); if (!nb) refuse("not-found", `no solid '${a.beside}'`, "", { didYouMean: guessThing(a.beside, st) });
     yaw = qYaw(nt.q); const right = qrot(nt.q, [1, 0, 0]), fwd = qrot(nt.q, [0, 0, 1]); const dir = a.side === "left" ? -1 : 1;
     const nm = objectGeom(st, a.beside);
     const nh = nm.size[0] * nt.scale[0] / 2, mh = m.size[0] * scale[0] / 2, gap = a.gap ?? 0.005;
@@ -402,7 +403,7 @@ function buildPlace(ctx, a) {
     pos = p; support = supportBelow(st, p[0], p[2], p[1] + 0.01, fam).id; if (a.attach === undefined) a.attach = true;
     const sb = supportBelow(st, p[0], p[2], p[1] + 0.01, fam); if (Math.abs(sb.y - p[1]) > 0.02) refuse("unsupported", `there's nothing to stand on ${a.side ?? "right"} of ${a.beside}`, "try the other side, or 'on' with an offset");
   } else if (a.against) {
-    const b = objectAabb(st, a.against); if (!b) refuse("not-found", `no solid '${a.against}'`, "look lists what's here", { didYouMean: guess(a.against, Object.keys(st.entities)) });
+    const b = objectAabb(st, a.against); if (!b) refuse("not-found", `no solid '${a.against}'`, "look lists what's here", { didYouMean: guessThing(a.against, st) });
     const thinX = b.max[0] - b.min[0] < b.max[2] - b.min[2];
     const c = [(b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2];
     const side = a.side ?? (thinX ? Math.sign(cur.pos[0] - c[0]) || 1 : Math.sign(cur.pos[2] - c[1]) || 1);

@@ -167,7 +167,7 @@ const cases: Case[] = [
         o.u1 = show(s.call("vic", "use", { id: "lever", action: "go" })); o.author = lastUse(s)?.body?.capability?.author ?? null;
         s.reopen(); o.u2 = show(s.call("vic", "use", { id: "lever", action: "go" })); out[who] = o; }
       return out; },
-    good: (o) => ["olive", "bob"].every((k) => o[k].c === "ok" && o[k].d === "ok" && o[k].dropped && o[k].un === "ok" && JSON.stringify(o[k].undoFU) === '["set lever.reactions"]' && o[k].u1 === "ok" && o[k].author === "bob" && /^ok$|nothing-to-reset/.test(o[k].u2)) },
+    good: (o) => ["olive", "bob"].every((k) => o[k].c === "ok" && o[k].d === "ok" && o[k].dropped && o[k].un === "ok" && JSON.stringify(o[k].undoFU) === '["set lever.reactions"]' && o[k].u1 === "ok" && o[k].author === "bob" && /^ok$|nothing-to-reset|can't run right now/.test(o[k].u2)) },   // a reader without inspect isn't told why a reset moved nothing: one line (use.js), still the handler's
   { id: "H2", what: "…every authorship reader agrees: creatorOf and lastSetterOf name bob (not the deleter, not nobody), the auditor's creatorAt and sponsorAt too; and demoted, bob's restored handler is refused as bob's (the owner's undo never raised it)", run() {
       const s = session(); const o: any = leverUndo(s, "olive"); const w = s.w(); const L = s.entries();
       o.creator = RT.creatorOf(w, "lever", "reactions")?.by ?? null; o.setter = RT.lastSetterOf(w, "lever", "reactions"); o.at = AU.creatorAt(L, "lever", "reactions", L.length - 1)?.rights ?? null;

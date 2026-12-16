@@ -12,6 +12,7 @@ import { unstampShape } from "../objects.js";
 /** A copy's top is an object (objects.js) where the world has objects; where it doesn't, a copy carries no roots. */
 const rooted = (w, c, top) => { if (!objectsOn(w)) delete c["object-root"]; else if (top && c.socket === undefined) c["object-root"] = {}; return c; };   // a socket is never a root
 const guess = (...a) => UP.guess(...a);
+const guessThing = (...a) => UP.guessThing(...a);
 const mint = (...a) => UP.mint(...a);
 const resolve = (...a) => UP.resolve(...a);
 
@@ -33,7 +34,7 @@ function publishLinks(ctx, a, inside, keyOf, partsOf) {
 }
 function buildPublish(ctx, a, w) {
   const roots = Array.isArray(a.from) ? a.from : [a.from];
-  for (const r of roots) if (!ctx.st.entities[r]) refuse("not-found", `no '${r}'`, "look lists what's here", { didYouMean: guess(r, Object.keys(ctx.st.entities)) });
+  for (const r of roots) if (!ctx.st.entities[r]) refuse("not-found", `no '${r}'`, "look lists what's here", { didYouMean: guessThing(r, ctx.st) });
   if (roots.length > 1) return publishGroup(ctx, a, w, roots);
   const from = roots[0];
   const ids = [from, ...descendants(ctx.st, from)];
@@ -176,7 +177,7 @@ function buildCreateFrom(ctx, a) {
 
 function buildDuplicate(ctx, a) {
   const st = ctx.st, src = a.from;
-  if (src === "@world" || !st.entities[src]) refuse("not-found", `no thing called '${src}' to copy`, "from takes a blueprint hash (sha256:…) or the id of a thing here", { didYouMean: guess(String(src), Object.keys(st.entities)) });
+  if (src === "@world" || !st.entities[src]) refuse("not-found", `no thing called '${src}' to copy`, "from takes a blueprint hash (sha256:…) or the id of a thing here", { didYouMean: guessThing(String(src), st) });
   const all = [src, ...descendants(st, src)];
   const sc = st.entities[src].c;
   const id = a.id ?? mint(st);

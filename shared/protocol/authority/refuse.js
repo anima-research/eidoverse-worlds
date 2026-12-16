@@ -15,4 +15,7 @@ const scriptUnseen = (id) => !!CTX.seen && id !== "@world" && !CTX.seen(id)
  *  @world's (perceive.js WORLD_SCRIPT). */
 const said = (id) => { const s = String(id); if (s.startsWith("script:") && scriptUnseen(s.slice(7))) return WORLD_SCRIPT;
   return CTX.nameOf?.(s) ?? dec(s) ?? s; };
-export { Refusal, idSaid, refuse, said, unseen };
+/** A handler that didn't run, to a reader without inspect: one line, whatever stopped it (a lock, a target's home, the
+ *  rules for what it would write are how the world is made, which takes inspect to read). gate.js admit, use.js reset. */
+const cantRun = (id, action) => refuse("rights", `${idSaid(id)}'s '${action}' can't run right now`, "what stops it is how the world is made, which takes inspect to read; a builder can see why");
+export { Refusal, cantRun, idSaid, refuse, said, unseen };

@@ -39,6 +39,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a failed commit drops the lease", "protocol/authority/drive.js", "  commitLease(w, st, host, why, free);", "  try { commitLease(w, st, host, why, free); } catch { /* dropped */ }", ["D14"]],
   ["a drive step's failed commit unseats its driver", "protocol/authority/drive.js", 'commitLease(w, st, a.id, "periodic", false)', 'commitLease(w, st, a.id, "periodic")', ["D19"]],
   ["a failing commit retries forever", "protocol/authority/drive.js", "if (!(x instanceof Refusal) && L.fails < COMMIT_TRIES) throw x;", "throw x;", ["D18"]],
+  ["a hidden wall named as the hull's blocker", "protocol/authority/drive.js", "...(hit !== \"ground\" && unseen(hit) ? {} : { blocker: hit })", "blocker: hit", ["D15"]],
   ["a hull meets no hull-only wall", "protocol/authority/drive.js", "for (const k of hullOnly(st)) if (", "for (const k of []) if (", ["D15"]],
   ["a hull meets every wall", "protocol/authority/drive.js", "!fam.has(k) && !solidOff(st.entities[k].c, \"hulls\", mask) && hitsIx(", "!fam.has(k) && hitsIx(", ["D16"]],
   ["a hull scans [1] whatever its mask", "protocol/authority/drive.js", "mask = maskOf(e.c);", "mask = [1];", ["D25", "D26"]],

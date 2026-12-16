@@ -1294,8 +1294,10 @@ one projection every reader goes through.
   or a role they set on `@world`, and answers `rights` to anything else. Naming such a thing in any other
   request answers exactly as naming a thing that isn't there does: `not-found`, with suggestions drawn only from what
   they perceive, and the request is logged with what they sent. A refusal that meets such a thing (a body walking into
-  an invisible wall) calls it "something", with no id or label. Ids are matched exactly, as values and keys, never
-  as words inside text, since a world's ids can be ordinary words. Asking to inspect a thing you can see answers `rights`.
+  an invisible wall) calls it "something", with no id or label. A reply reads ids by where they stand: a field that
+  names a thing never names one they can't perceive, and every other string is a word, never read as an id, since a
+  world's ids can be ordinary words (a hidden thing called `sit` takes no `sit` out of any reply). A string spelled like
+  a minted id is read as one wherever it stands. Asking to inspect a thing you can see answers `rights`.
   A reference to such a thing (a look-at's target, a story's mark) is taken out of what they read, and so is what their
   own acts changed on it, in the reply and in `history`. How their own act ran (the script it ran, a handler's grant)
   is inspection, and a script on a thing they can't perceive acts and speaks as `script:@world`, the name `@world`'s own scripts

@@ -24,13 +24,13 @@ const changeEntry = (...a) => UP.changeEntry(...a);
 const guess = (...a) => UP.guess(...a);
 const lastTouch = (...a) => UP.lastTouch(...a);
 
-function recentRests(w, now) {
+function recentRests(w, now, keep = () => true) {
   const X = actIndexOf(w); const E = w.entries; const out = [];
   for (let k = X.rests.length - 1; k >= 0 && out.length < 8; k--) { const seq = X.rests[k]; const e = E[seq]; const when = e.ts ?? 0;
     if (!(now - when < 60000)) break;
     // PHYSICS §1: a launch's rest covers every body its flight set moving; each transform in it is one body's rest
     const c = E[e.cause]; const ops = opsQuiet(e).filter((o) => o.comp === "transform" && typeof o.id === "string" && o.value?.pos);
-    for (const op of ops.reverse()) { const ai = X.restAfter.get(`${seq}:${op.id}`); const after = ai === undefined ? null : E[ai];
+    for (const op of ops.reverse()) { if (!keep(op.id)) continue; const ai = X.restAfter.get(`${seq}:${op.id}`); const after = ai === undefined ? null : E[ai];
       out.push({ seq, id: op.id, cause: e.cause, at: op.value.pos, handled: readback(w, e.cause)?.handled ?? [c.actor], when,
         ...(after?.verb === "return-lost" ? { lost: readback(w, ai)?.home === true ? "home" : "picked-up" } : {}), ...(after?.verb === "settle" ? { onto: readback(w, ai)?.onto } : {}) }); } }
   return out.reverse();

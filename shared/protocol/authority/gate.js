@@ -6,7 +6,7 @@ import * as R from "../roles.js";
 const { lockWord } = R;
 import { unNegZero } from "../round.js";
 import { CTX, UP } from "./ctx.js";
-import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
+import { Refusal, cantRun, idSaid, refuse, said, unseen } from "./refuse.js";
 import { FOLLOW_UP, IMPORTED_ONLY, carryRoots, isE, lockedC, opsQuiet } from "./storage.js";
 import { featureOfOp, undeclared, worldDeclares } from "../features.js";
 import { ancestors } from "./math.js";
@@ -18,6 +18,7 @@ import { vacateWhy, vacatesFor } from "./occupants.js";
 import { capacityCheck } from "./capacity.js";
 import { colliderRules, restCheck, valueCheck, writtenRoles, zoneRules } from "./checks.js";
 const guess = (...a) => UP.guess(...a);
+const guessThing = (...a) => UP.guessThing(...a);
 const occupyRights = (...a) => UP.occupyRights(...a);
 const serverWritten = (...a) => UP.serverWritten(...a);
 
@@ -64,7 +65,7 @@ function admit(w, st, who, ops) {
   if (who.cap?.kind !== "reaction" || !CTX.seen) return admitAll(w, st, who, ops);
   try { return admitAll(w, st, who, ops); }
   catch (e) { if (!(e instanceof Refusal) || e.code === "rate") throw e;
-    refuse("rights", `${idSaid(who.cap.ids[0])}'s '${who.cap.action}' can't run right now`, "what stops it is how the world is made, which takes inspect to read; a builder can see why"); }
+    cantRun(who.cap.ids[0], who.cap.action); }
 }
 function admitAll(w, st, who, ops) {
   const { actor, cap } = who;
@@ -91,7 +92,7 @@ function admitAll(w, st, who, ops) {
     if (word === "create") { if (e) refuse("exists", `'${op.id}' already exists`, "choose another id, or leave id out and the authority mints one");
       if (PERSON_ID.test(op.id)) refuse("shape", `'${op.id}' is shaped like a person's identity (u- + 20 or 24 characters): a thing can't wear one, or a reference to it could mean either`, "choose another id, or leave id out and the authority mints one");
       if ((w.everIds().has(op.id) && !who.restores?.has(op.id)) || made.has(op.id)) refuse("reused", `'${op.id}' existed before in this world; an id is never reused`, "choose another id, or leave id out and the authority mints a fresh one"); }
-    else if (!e) refuse("not-found", `no thing called '${op.id}'`, "look lists what's here", { didYouMean: guess(op.id, Object.keys(s.entities)) });
+    else if (!e) refuse("not-found", `no thing called '${op.id}'`, "look lists what's here", { didYouMean: guessThing(op.id, s) });
     else if (op.op === "delete" && op.comp === undefined && op.id === "@world") refuse("world", "@world can't be deleted", "§2: delete or change its components instead (owners only)");
     else if (op.op === "delete" && op.comp !== undefined && !(op.comp in e.c)) refuse("not-found", `${op.id} has no ${op.comp}`, `it has: ${Object.keys(e.c).join(", ")}`);
     else if (op.op === "set" && !("value" in op)) refuse("shape", `set ${at} needs a value`, "");
