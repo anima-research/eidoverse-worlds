@@ -582,7 +582,7 @@ export function particlesPlan(id, comp) {
   const out = [];
   for (const [k, v] of Object.entries(comp ?? {})) {
     if (v == null) continue;
-    if (k === "particles") { const p = particlesOf(v, `${id}:${v?.preset ?? ""}`);
+    if (k === "particles") { const p = particlesOf(v, `${id}:${v?.preset ?? v?.effect ?? ""}`);
       out.push({ emitter: null, host: p.at ? emitterChildId(enc(id), "") : enc(id), ...p }); }
     else if (k.startsWith("particles:") && EMITTER_NAME.test(k.slice(10))) { const name = k.slice(10);
       const seeded = v && typeof v === "object" && !Array.isArray(v) && !Number.isFinite(v.seed) ? { ...v, seed: hashSeed(`${id}:particles:${name}:${v.preset ?? ""}`) } : v;
@@ -668,7 +668,7 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
       if ((k === "traversal" || k === "collision" || k === "environment" || k === "vehicle") && v != null) { carried[k] = v; continue; }
       if (k === "picture" && v != null) { const m = materialOf(v); if (m.material) c.material = m.material; if (m.left) c[keyed("imported", "material")] = m.left; if (m.whole != null) c[keyed("imported", "picture")] = m.whole; continue; }
       if (k.startsWith("motion:") && v && typeof v === "object" && !Array.isArray(v)) { const node = k.slice(7); c[`motion:${partSlot(node)}`] = { ...newMotion(v), node: typeof v.node === "string" && v.node ? v.node : node }; continue; }
-      if (k === "particles") { const p = particlesOf(v, `${id}:${v?.preset ?? ""}`);
+      if (k === "particles") { const p = particlesOf(v, `${id}:${v?.preset ?? v?.effect ?? ""}`);
         if (p.at) { emitters.push([null, v, p]); continue; }
         c.particles = p.value; if (p.droppedOrigin) c[keyed("imported", "particles")] = { ...(c[keyed("imported", "particles")] ?? {}), origin: p.droppedOrigin }; if (p.doc) effects?.set(p.effect, p.doc); for (const a of p.adjusted) adjust(enc(id), "particles", a.field, a.was, a.now, a.why); continue; }
       c[encName(k === "door" && !e.comp.openable ? "openable" : k)] = k === "reactions" ? newReactions(v) : k === "sockets" ? newSockets(v, c) : k === "motion" ? newMotion(v) : k === "captions" ? newCaptions(v) : k === "sound" ? renameFields("sound", v).value : v; }

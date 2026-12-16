@@ -773,19 +773,21 @@ await C("D14", "a map component's entry fields keep their meanings and units in 
   const unitBreak = CAT.pinBreakList(unit).some((b: any) => b.text.startsWith("places.at: its unit"));
   return [["at", "min", "max", "label"].every((f) => typeof docs[f] === "string") && !unpinned.length && meaning && unitBreak, { docs: Object.keys(docs), unpinned, meaning, unitBreak }];
 });
-await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field and fieldless component in COMPONENTS is explicitly classified; pose/offset breaches are frozen to the exact four names (pivot.pos, grabbable.grips, station.exit, station.anim) and particles.at / look-at.offset are gone", () => {
+await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field, scalar angle/rotation field, and fieldless component in COMPONENTS is explicitly classified; pose/offset breaches are frozen to the exact four names (pivot.pos, grabbable.grips, station.exit, station.anim) and particles.at / look-at.offset are gone", () => {
   const SCALARS = new Set(["string", "number", "bool", "int", "sha256"]);
+  const ANGLE_RE = /yaw|pitch|roll|heading|angle|azimuth|rot/i;
   const FROZEN_BREACHES = new Set(["pivot.pos", "grabbable.grips", "station.exit", "station.anim"]);
   const NON_SCALAR_CLASS: Record<string, "transform-pose" | "pose-breach" | "point" | "extent" | "color" | "other"> = {
     "transform.pos": "transform-pose", "transform.q": "transform-pose", "transform.scale": "transform-pose",
-    "home.pos": "transform-pose", "home.q": "transform-pose", "home.scale": "transform-pose", "home.parent": "transform-pose",
+    "home.pos": "transform-pose", "home.q": "transform-pose", "home.scale": "transform-pose",
     "spawn.pos": "transform-pose",
     "pivot.pos": "pose-breach", "grabbable.grips": "pose-breach", "station.exit": "pose-breach", "station.anim": "pose-breach",
     "motion.axis": "point", "motion.pivot": "point", "motion.center": "point", "motion.points": "point",
     "openable.axis": "point", "openable.slide": "point", "look-at.forward": "point", "look-at.up": "point",
     "grass.center": "point", "climb.points": "point", "climb.face": "point", "bounds.min": "point", "bounds.max": "point",
-    "mesh.size": "extent", "zone.size": "extent", "look-at.yaw": "extent", "look-at.pitch": "extent", "water.flow": "extent",
+    "mesh.size": "extent", "zone.size": "extent", "look-at.yaw": "extent", "look-at.pitch": "extent",
     "water.attenuationColor": "color", "water.scatterColor": "color",
+    "home.parent": "other", "water.flow": "other",
     "collider.blocks": "other", "collider.layer": "other", "collider.mask": "other",
     "parent.to": "other", "socket.accepts": "other", "station.who": "other", "station.input": "other",
     "physics.who": "other", "physics.shape": "other", "grabbable.who": "other", "grabbable.fits": "other", "grabbable.use": "other",
@@ -799,31 +801,45 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field a
     "water.waves": "other", "water-exclusion.bodies": "other", "physics-volume.modes": "other", "terrain-tile.mm": "other",
     "script.scope": "other", "script.on": "other", "script.knobs": "other",
   };
+  const SCALAR_ANGLE_CLASS: Record<string, "transform-pose" | "extent" | "other"> = {
+    "spawn.yaw": "transform-pose",
+    "light.angle": "extent", "light.inner": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
+    "motion.phase": "other", "sound.pitch": "other", "sky.azimuth": "other", "grass.heading": "other",
+  };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "surface", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",
     "role-defs", "terrain-grid", "schemas", "blueprints", "terrain-paint", "anim-pose", "anim-clip", "anim-states",
     "camera", "spring-joint", "link", "tags", "body-owner", "edit-grant", "avatar-deny",
   ]);
-  const audit = (comps: Record<string, any>) => {
+  const audit = (comps: Record<string, any>, extraClass: Record<string, string> = {}) => {
     const errors: string[] = [];
     const names = Object.keys(comps ?? {});
     if (!names.length) return ["empty registry"];
-    const seenFields = new Set<string>(), seenNoFields = new Set<string>();
+    const classMap = { ...NON_SCALAR_CLASS, ...extraClass };
+    const seenFields = new Set<string>(), seenAngles = new Set<string>(), seenNoFields = new Set<string>();
     for (const [c, def] of Object.entries(comps)) {
       if (!def?.fields) {
         if (!SCALARS.has(def?.type)) { seenNoFields.add(c); if (!NO_FIELDS_ALLOWED.has(c)) errors.push(`unclassified fieldless component: ${c}`); }
         continue;
       }
       for (const [f, t] of Object.entries<any>(def.fields)) {
-        if (SCALARS.has(t)) continue;
-        const key = `${c}.${f}`; seenFields.add(key);
-        const cls = NON_SCALAR_CLASS[key];
+        const key = `${c}.${f}`;
+        if (SCALARS.has(t)) {
+          if ((t === "number" || t === "int") && (def.units?.[f] === "rad" || ANGLE_RE.test(f))) {
+            seenAngles.add(key);
+            if (!SCALAR_ANGLE_CLASS[key]) errors.push(`unclassified scalar angle/rotation field: ${key} (${t})`);
+          }
+          continue;
+        }
+        seenFields.add(key);
+        const cls = classMap[key];
         if (!cls) errors.push(`unclassified non-scalar field: ${key} (${t})`);
         else if (cls === "pose-breach" && !FROZEN_BREACHES.has(key)) errors.push(`unfrozen breach: ${key}`);
       }
     }
-    for (const k of Object.keys(NON_SCALAR_CLASS)) if (!seenFields.has(k)) errors.push(`stale classification: ${k}`);
-    for (const k of FROZEN_BREACHES) if (NON_SCALAR_CLASS[k] !== "pose-breach" || !seenFields.has(k)) errors.push(`breach pin mismatch: ${k}`);
+    for (const k of Object.keys(classMap)) if (!seenFields.has(k)) errors.push(`stale classification: ${k}`);
+    for (const k of Object.keys(SCALAR_ANGLE_CLASS)) if (!seenAngles.has(k)) errors.push(`stale scalar angle classification: ${k}`);
+    for (const k of FROZEN_BREACHES) if (classMap[k] !== "pose-breach" || !seenFields.has(k)) errors.push(`breach pin mismatch: ${k}`);
     for (const c of NO_FIELDS_ALLOWED) if (!seenNoFields.has(c)) errors.push(`stale fieldless component: ${c}`);
     if ("at" in (comps.particles?.fields ?? {})) errors.push("particles.at still in registry");
     return errors;
@@ -833,15 +849,20 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field a
   const mArray = cloneComps(); mArray.collider.fields.aimOffset = "array";
   const mObj = cloneComps(); mObj.light.fields.orientation = "object";
   const mAny = cloneComps(); mAny.text.fields.pose = "any";
+  const mAngle = cloneComps(); mAngle["look-at"].fields.mountYaw = "number";
   const mNoFields = { ...cloneComps(), "new-joint": { on: "thing" } };
   const mDropBreach = cloneComps(); delete mDropBreach.pivot.fields.pos;
+  const mUnfrozen = cloneComps(); mUnfrozen.light.fields.extraPose = "vec3";
   const guards = {
     empty: audit({}).some((e) => /empty registry/.test(e)),
     array: audit(mArray).some((e) => e.includes("collider.aimOffset")),
     object: audit(mObj).some((e) => e.includes("light.orientation")),
     any: audit(mAny).some((e) => e.includes("text.pose")),
+    scalarAngle: audit(mAngle).some((e) => e.includes("look-at.mountYaw")),
     noFields: audit(mNoFields).some((e) => e.includes("new-joint")),
     staleBreach: audit(mDropBreach).some((e) => e.includes("pivot.pos")),
+    unfrozenBreach: audit(mUnfrozen, { "light.extraPose": "pose-breach" }).some((e) => e.includes("unfrozen breach: light.extraPose")),
+    staleClass: audit(CAT.COMPONENTS, { "ghost.field": "other" }).some((e) => e.includes("stale classification: ghost.field")),
   };
   return [!live.length && Object.values(guards).every(Boolean), { live, guards }];
 });

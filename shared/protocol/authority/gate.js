@@ -71,7 +71,7 @@ function admit(w, st, who, ops) {
   ops.forEach((raw, i) => {
     const { op: word, ...rest } = raw; const op = { op: word, ...shapeOneOrRefuse(word, rest, i) };
     const fu = raw[FOLLOW_UP] === true; if (fu) fuOps.add(op);
-    if (op.op === "set") markCopiedPrev(op, st.entities[op.id]?.c?.[op.comp] ?? copiedPrevOf(raw));
+    if (op.op === "set") markCopiedPrev(op, copiedPrevOf(raw) ?? st.entities[op.id]?.c?.[op.comp]);
     if ("value" in op) op.value = unNegZero(op.value);
     if (op.op === "set" && "value" in op) op.value = writtenRoles(op.id, op.comp, op.value);
     if (!CTX.forking && op.op === "set" && op.comp === "parent" && op.value && typeof op.value === "object" && !Array.isArray(op.value) && "order" in op.value) { const { order: _o, ...rest } = op.value; op.value = rest; }

@@ -611,8 +611,12 @@ export const INSTANCE_FIELDS = Object.freeze(['effect', 'part', 'seed', 'playing
 export const isLegacy = (v) => isObj(v) && v.effect === undefined && v.preset !== undefined;
 /** Legacy offset `[x, y, z]` on an already-stored particles value (`at` or older `origin`), or null. */
 export const legacyOffsetOf = (v) => (isObj(v) ? (isVec(v.at) ? v.at : isVec(v.origin) ? v.origin : null) : null);
-/** True when `v.at` preserves an already-stored `prev.at` unchanged (new or changed `at` is refused, PROTOCOL §9.2). */
-export const unchangedStoredAt = (v, prev) => isObj(v) && isVec(v.at) && isObj(prev) && isVec(prev.at) && v.at.every((n, i) => n === prev.at[i]);
+/** True when `v.at` preserves an already-stored `prev.at` or legacy `prev.origin` unchanged (new or changed `at` is refused, PROTOCOL §9.2). */
+export const unchangedStoredAt = (v, prev) => {
+  if (!isObj(v) || !isVec(v.at)) return false;
+  const prevAt = legacyOffsetOf(prev);
+  return !!prevAt && v.at.every((n, i) => n === prevAt[i]);
+};
 /** Any stored particles value (or grabbable.fx.particles) → the instance it means: {effect, part, seed, playing,
  *  scale, params}. An older value's knobs become params (modernize, below, carries the rest at the top). */
 export function instanceOf(v) {
@@ -629,7 +633,8 @@ export function instanceOf(v) {
 export function modernize(v) {
   if (!isLegacy(v)) return v;
   const rest = {}; for (const [k, x] of Object.entries(v)) if (!LEGACY_FIELDS.includes(k) && k !== 'seed' && k !== 'scale' && k !== 'at') rest[k] = x;
-  return { ...instanceOf(v), ...rest };
+  const off = legacyOffsetOf(v);
+  return { ...instanceOf(v), ...(off ? { at: off.slice() } : {}), ...rest };
 }
 /** The effect document a name means here: an Essential, or a stored one through lookup(blobName) (null: unknown or not
  *  loaded yet). */

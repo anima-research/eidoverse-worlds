@@ -497,23 +497,27 @@ if (EFF) {
 }
 
 // ---- v2 view projection (PROTOCOL §9.2): viewOf() emits parent: { to } with NO offset/yaw/q;
-// mcpl must read local transform from the entity record itself (cup at [0.5, 0.8, 0] on a table at [10, 0, 0] turned 90° → [10, 0.8, -0.5]).
+// mcpl must read local transform (pos AND rotation q/yaw) from the entity record itself:
+// table at [10, 0, 0] turned 90° -> cup at [0.5, 0.8, 0] turned 90° -> spoon at [0.2, 0, 0] resolves to [9.8, 0.8, -0.5] (180° total).
 {
   const { viewState } = await import("../../shared/protocol/view.js");
   const q90 = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
   const folded = {
     entities: {
       table: { c: { transform: { pos: [10, 0, 0], q: q90, scale: [1, 1, 1] } } },
-      cup: { c: { parent: { to: "table" }, transform: { pos: [0.5, 0.8, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } },
+      cup: { c: { parent: { to: "table" }, transform: { pos: [0.5, 0.8, 0], q: q90, scale: [1, 1, 1] } } },
+      spoon: { c: { parent: { to: "cup" }, transform: { pos: [0.2, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } },
     },
   };
   const a = offlineAgent() as any;
   a.st = viewState(folded);
   a.reconcileFromFold();
-  const r = a.eff("cup", T0);
-  check("v2 view (parent: {to} only, no parent.offset/q): mcpl resolves cup on 90°-turned table at [10, 0.8, -0.5], not parent origin",
-    !("offset" in (a.st.entities.cup.parent ?? {})) && r.ok && near3(r.pos, [10, 0.8, -0.5]),
-    JSON.stringify({ parent: a.st.entities.cup.parent, eff: r }));
+  const rCup = a.eff("cup", T0), rSpoon = a.eff("spoon", T0);
+  check("v2 view (parent: {to} only, no parent.offset/q): mcpl resolves mounted cup pos AND local rotation q/yaw (spoon grandchild at [9.8, 0.8, -0.5])",
+    !("offset" in (a.st.entities.cup.parent ?? {}))
+      && rCup.ok && near3(rCup.pos, [10, 0.8, -0.5])
+      && rSpoon.ok && near3(rSpoon.pos, [9.8, 0.8, -0.5]),
+    JSON.stringify({ parent: a.st.entities.cup.parent, cup: rCup, spoon: rSpoon }));
   a.close();
 }
 

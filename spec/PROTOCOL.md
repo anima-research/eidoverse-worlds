@@ -1370,12 +1370,13 @@ away from it.
   as content (path waypoints, climb rungs, orbit centre, a motion slot's pivot
   point, centre of mass). Anything with a rotation, or that something rides,
   parents to, refers to by id, or switches/locks/animates alone, is an entity
-  (often a child under its host). The same rule applies inside a model file's
-  own glTF/VRM node graph (joints and rotated spots are glTF nodes; sphere
-  contacts and places are bare points in a node's frame). Exemptions: `transform`,
-  `home`, `@world.spawn`, and `look-at`'s `yaw`/`pitch` clamp ranges. Remaining
-  trial breaches (`pivot.pos`, `grabbable.grips`, `station.exit`,
-  `station.anim.offset`, `look-at.offset`) are frozen, not migrated yet.
+  (often a child under its host). **Model-file exception:** a model file
+  (`.glb`/`.vrm`) cannot hold world entities, so it may carry a table of spots
+  in its own frame (e.g. avatar contact receivers and glTF `places`). Exemptions:
+  `transform`, `home`, `@world.spawn`, and `look-at`'s `yaw`/`pitch` clamp
+  ranges. Remaining trial breaches are frozen per registry field (`pivot.pos`,
+  `grabbable.grips`, `station.exit`, `station.anim` — frozen whole as an `any`
+  field because it carries `offset`), not migrated yet.
 - **Every vector names its frame** in its definition: the thing's own frame,
   its parent's, or the world's. (A particle effect's `gravity` is the
   world's; its other vectors are the emitter's: shared/particle_effects.js.)
@@ -1612,7 +1613,7 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
   is listed under `unmapped` as the conflict), `sky` `@world.sky.gradient` (sRGB to linear) and
   a directional `light` thing (the first protocol's sun, defaults included), `particles` a `particles` child naming a
   derived dust document with the first protocol's count, range and colour (within the effect limits). What has
-  no home (the sky's `ambient`, a value an effect clamps, an unknown key) rides `imported:<component>` on its thing and
+  no home (the sky's `ambient`, a value an effect clamps, an unknown key, or a v1 `particles` `origin` paired with `part` where lifting to a child would detach from the model node) rides `imported:<component>` on its thing and
   is listed under the report's `unmapped`.
 - **The first protocol's vehicle is carried**: `vehicle {helm, exit, speed, turnRate, minY?, maxY?, probes}` is `drive {maxSpeed: speed,
   turnRate, climbRate: speed}` on its thing (the first protocol's clamps) and a helm child, a socket at `helm` with `station {action:

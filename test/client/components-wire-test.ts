@@ -140,6 +140,12 @@ const settle = async () => { for (let i = 0; i < 6; i++) { M.residencySweep?.();
     rq('plain-light')?.intensity === 9 && rq('plain-light').obj === stub.entities.get('plain-light') && lamps('plain') === 0, JSON.stringify([stub.lampLog.slice(-3), rq('plain-light')?.intensity, lamps('plain')]));
   live('set', { id: 'plain-light', component: 'light', value: { intensity: 12 } });
   check('…changing that light touches no lamps', lamps('plain') === 0 && stub.lampLog.at(-1)?.[1] !== 'entity:plain' && rq('plain-light')?.intensity === 12, JSON.stringify([stub.lampLog.slice(-2), rq('plain-light')?.intensity]));
+  const { bus: revBus } = await import('../../client/lib/base.js');
+  const plObj = stub.entities.get('plain-light');
+  plObj.position.set(9, 9, 9);
+  revBus.emit('pose-revert', { id: 'plain-light' });
+  check('pose-revert on a mounted child restores its local ent.pos ([0, 1, 0]), not [0, 0, 0]',
+    jeq(plObj.position.toArray().map((x: number) => +x.toFixed(6)), [0, 1, 0]), JSON.stringify(plObj.position.toArray()));
   live('delete', { id: 'plain-light' });
   check('…removing the child releases its request and infers no lamp in its place', lamps('plain') === 0 && !rq('plain-light'), JSON.stringify(stub.lampLog.slice(-3)));
   live('delete', { id: 'pivot', component: 'light' });
