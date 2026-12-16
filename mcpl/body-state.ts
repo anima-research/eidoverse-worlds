@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { glbJson, humanBones, worldPositions, worldRotations, isVrm0 } from "./rig.ts";
 import { headerAndJson, ModelRefusal } from "./rigbones.ts";
-import { CONTACT_POINTS, canonicalPoint } from "../shared/contact.js";
+import { CONTACT_POINTS, canonicalPoint, contactsMatchingTags, normalizeContactTags } from "../shared/contact.js";
 import { normalizeReachBag, reachTargetsWho, classifyIncomingReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
 import { ReachBody } from "./physics.ts";
 import { PoseClips } from "./pose-clips.ts";
@@ -38,14 +38,29 @@ const whose = (o: BodyObservation) => o.self ? "your" : `${o.who}'s`;
 const CLIENT_DATA = "it's in what its client publishes, so calling again changes nothing until that client publishes a usable one";
 const DETAILS = ["summary", "bones", "contacts", "all"];
 const detailRefused = (detail: unknown) => ({ ok: false, error: `detail must be summary, bones, contacts or all, so nothing was read; you sent ${shown(detail)}` });
-type Rig = { P: Record<string, any>; parent: Record<string, string | null> };
+type Rig = { P: Record<string, any>; parent: Record<string, string | null>; gltf: any };
 
 class RigRefusal extends Error {}
 class DownloadFailed extends Error {}
 
+function hasDeclaredContacts(g: any): boolean {
+  const root = g?.asset?.extras?.eidoverse?.contacts;
+  if (root && typeof root === "object" && !Array.isArray(root) && Object.keys(root).length > 0) return true;
+  if (Array.isArray(g?.nodes)) {
+    for (const n of g.nodes) {
+      const ex = n?.extras?.eidoverse;
+      if (ex && typeof ex === "object" && (ex.contact || ex.contacts)) return true;
+    }
+  }
+  return false;
+}
+
 function parseRig(bytes: Uint8Array): Rig {
   const g = glbJson(bytes), bones = humanBones(g);
-  if (!bones || !Number.isInteger(bones.hips)) throw new RigRefusal("the avatar's model has no humanoid skeleton, so calling again won't change that");
+  if (!bones || !Number.isInteger(bones.hips)) {
+    if (hasDeclaredContacts(g)) return { P: {}, parent: {}, gltf: g };
+    throw new RigRefusal("the avatar's model has no humanoid skeleton, so calling again won't change that");
+  }
   const nodeParent = new Map<number, number>();
   g.nodes.forEach((n: any, i: number) => (n.children ?? []).forEach((j: number) => nodeParent.set(j, i)));
   const humanoid = Object.entries(bones).filter(([, index]) => Number.isInteger(index) && g.nodes[index as number]) as [string, number][];
@@ -65,7 +80,7 @@ function parseRig(bytes: Uint8Array): Rig {
   }
   Object.defineProperty(P, "__vrm0", { value: isVrm0(g) });
   Object.defineProperty(P, "__restAxes", { value: restAxes });
-  return { P, parent };
+  return { P, parent, gltf: g };
 }
 
 function validate(o: BodyObservation) {
@@ -174,13 +189,13 @@ export class BodyStateReader {
 
   /** A bounded measurement, not a claim about unseen browser animation.
    * Samples only this query's reconstructed skeleton; no background timer. */
-  async readWindow(who: string, detail: string, points: unknown, windowMs: unknown, observe: (who: string) => BodyObservation | null, present: () => BodyObservation[] = () => []) {
+  async readWindow(who: string, detail: string, points: unknown, windowMs: unknown, observe: (who: string) => BodyObservation | null, present: () => BodyObservation[] = () => [], tags?: unknown) {
     if (!Number.isInteger(windowMs) || (windowMs as number) < 0 || (windowMs as number) > 5000) {
       return { ok: false, error: `window_ms must be a whole number of milliseconds from 0 to 5000, so nothing was read; you sent ${shown(windowMs)}` };
     }
-    if (!windowMs) return this.read(who, detail, points, observe, present);
+    if (!windowMs) return this.read(who, detail, points, observe, present, tags);
     if (!DETAILS.includes(detail)) return detailRefused(detail);
-    let last = await this.read(who, "all", points, observe, present);
+    let last = await this.read(who, "all", points, observe, present, tags);
     if (!last.ok) return last;
     const start = Date.now(), generation = last.bodyGeneration.value;
     let previous = last, previousAt = start, samples = 1, maxDelta = 0, maxSpeed = 0;
@@ -193,7 +208,7 @@ export class BodyStateReader {
     endpoint(last);
     while (Date.now() - start < (windowMs as number)) {
       await new Promise(r => setTimeout(r, Math.min(100, (windowMs as number) - (Date.now() - start))));
-      last = await this.read(who, "all", points, observe, present);
+      last = await this.read(who, "all", points, observe, present, tags);
       if (!last.ok || last.bodyGeneration.value !== generation) return { ...last, ok: false,
         error: last.error ?? `the body changed during the window (a new avatar or model, or a rejoin), so the measurement stopped after ${samples} sample${samples === 1 ? "" : "s"}; reading again measures it as it is now`,
         stability: { status: "interrupted", samples } };
@@ -219,19 +234,30 @@ export class BodyStateReader {
     return last;
   }
 
-  async read(who: string, detail: string, requestedPoints: unknown, observe: (who: string) => BodyObservation | null, present: () => BodyObservation[] = () => []): Promise<any> {
+  async read(who: string, detail: string, requestedPoints: unknown, observe: (who: string) => BodyObservation | null, present: () => BodyObservation[] = () => [], requestedTags?: unknown): Promise<any> {
     if (!DETAILS.includes(detail)) return detailRefused(detail);
-    let points = Object.keys(CONTACT_POINTS);
-    if (requestedPoints != null) {
+    const validatePoints = (specs: Record<string, any>) => {
+      const avail = Object.keys(specs);
+      if (requestedPoints == null) return { ok: true as const, points: avail };
       const list: unknown[] | null = Array.isArray(requestedPoints) ? requestedPoints : null;
-      const bad = list ? list.findIndex(p => typeof p !== "string" || !points.includes(canonicalPoint(p))) : -1;
+      const bad = list ? list.findIndex(p => typeof p !== "string" || !canonicalPoint(p, specs)) : -1;
       const problem = !list ? `you sent ${shown(requestedPoints)}`
-        : list.length > points.length ? `it can name at most ${points.length}, and you sent ${list.length}`
+        : list.length > avail.length ? `it can name at most ${avail.length}, and you sent ${list.length}`
         : bad >= 0 ? `${shown(list[bad])} isn't one` : null;
       if (problem || !list) {
-        return { ok: false, error: `points must be a list of contact point names, as availablePoints has them, so nothing was read; ${problem}`, availablePoints: points };
+        return { ok: false as const, error: `points must be a list of contact point names, as availablePoints has them, so nothing was read; ${problem}`, availablePoints: avail };
       }
-      points = [...new Set(list.map(p => canonicalPoint(p)!))];
+      return { ok: true as const, points: [...new Set(list.map(p => canonicalPoint(p as string, specs)!))] };
+    };
+    if (requestedPoints != null && !Array.isArray(requestedPoints)) {
+      return validatePoints(CONTACT_POINTS);
+    }
+    if (requestedTags != null && (!Array.isArray(requestedTags) || requestedTags.some((t) => typeof t !== "string"))) {
+      return { ok: false, error: `tags must be a list of tag strings, so nothing was read; you sent ${shown(requestedTags)}` };
+    }
+    if (detail === "summary" && requestedPoints != null) {
+      const vp = validatePoints(CONTACT_POINTS);
+      if (!vp.ok) return vp;
     }
     const initial = observe(who);
     if (!initial) return { ok: false, error: `nobody called ${shown(who)} is here, so nothing was read; look lists who is present, and leaving who out reads your own body` };
@@ -287,7 +313,7 @@ export class BodyStateReader {
     const loaded = new Map<string, { observation: BodyObservation; body: ReachBody; animation: any; clip: string; rigKey: object }>();
     const loadBody = async (o: BodyObservation) => {
       const rig = await this.rig(o);
-      const body = await ReachBody.fromSkeleton(rig.P, rig.parent);
+      const body = await ReachBody.fromSkeleton(rig.P, rig.parent, rig.gltf);
       if (!body) throw new Error("this door couldn't load its skeleton solver, so it can evaluate no body, and calling again won't change that; if you need joints and contacts, ask whoever runs this door");
       let animation = null;
       if (o.pose?.clip !== "ragdoll") {
@@ -383,7 +409,7 @@ export class BodyStateReader {
       for (const [owner, item] of loaded) for (const [limb, e] of Object.entries(normalizeReachBag(item.observation.pose?.reach) ?? {}) as [string, any][]) {
         entries.push({ owner, limb, target: e.t, entry: e });
       }
-      const plan = planReaches(entries), evaluations = new Map<string, any>();
+      const plan = planReaches(entries, (id: string) => loaded.get(id)?.body?.contactSpecs), evaluations = new Map<string, any>();
       for (const key of this.solveHistory.keys()) {
         const [owner, limb] = JSON.parse(key);
         if (loaded.has(owner) && !entries.some(e => e.owner === owner && e.limb === limb)) this.solveHistory.delete(key);
@@ -447,11 +473,26 @@ export class BodyStateReader {
         }));
       }
       if (detail === "contacts" || detail === "all") {
+        const specs = own.body.contactSpecs;
+        const vp = validatePoints(specs);
+        if (!vp.ok) return vp;
+        let points = vp.points;
+        if (Array.isArray(requestedTags) && requestedTags.length) {
+          const wanted = new Set(contactsMatchingTags(specs, normalizeContactTags(requestedTags)));
+          points = points.filter((p) => wanted.has(p));
+        }
+        out.availablePoints = Object.keys(specs);
         out.contacts = Object.fromEntries(points.map(point => {
+          const spec = specs[point];
           const c = own.body.contact(point, 0);
-          return [point, c ? { position: c.pos, normal: c.normal, selfPosition: selfPoint(c.pos, pose), quality: "anatomical_estimate",
-            ...(!incomplete ? { reachTarget: { who, point } } : {}), bone: (CONTACT_POINTS as any)[point].bone }
-            : { position: null, normal: null, quality: "unavailable", reason: "this rig can't place it: it lacks the point's bone, or its bones don't form a body frame to place it in" }];
+          const anchor = spec?.bone ? { bone: spec.bone } : spec?.node ? { node: spec.node } : { root: true };
+          return [point, c ? { position: c.pos, normal: c.normal, selfPosition: selfPoint(c.pos, pose),
+            quality: own.body.contactQuality(point), tier: spec?.tier ?? "intimate", tags: spec?.tags ?? [], anchor,
+            ...(!incomplete ? { reachTarget: { who, point } } : {}), ...(spec?.bone ? { bone: spec.bone } : {}) }
+            : { position: null, normal: null, quality: "unavailable", tier: spec?.tier ?? "intimate", tags: spec?.tags ?? [], anchor,
+              reason: spec?.bone
+                ? "this rig can't place it: it lacks the point's bone, or its bones don't form a body frame to place it in"
+                : "this rig can't place it: it lacks the point's anchor" }];
         }));
       }
       return out;

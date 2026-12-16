@@ -218,6 +218,144 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
     const relayCls = refusals(fay, k)[0]?.class ?? "relayed";
     if (verbCls !== relayCls) bad.push({ point, verb: verbCls, relay: relayCls }); }
   ok(Object.keys(CONTACT_POINTS).length === 27 && bad.length === 0, "RG14 each of the 27 contact points: the reach verb's class is the relay's (one classifier)", bad); }
+// ---- #14: body-advertised contact points (per-target contacts at both relay and authority, fail-closed tier) ----
+{ const { contactsFromGltf } = await import("../../shared/contact.js");
+  const crowContacts = contactsFromGltf({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: {
+      wing_l: { offset: [0.3, 1.0, 0], tier: "social", tags: ["wing"] },
+      beak: { offset: [0, 1.4, 0.2], tags: ["face"] },   // omitted tier -> fails closed to intimate
+    } } } },
+    nodes: [{ name: "CrowRoot" }],
+  });
+  const reacher = person("Ren", "rn", [0, 0, 14]), crow = person("Crow", "cw", [0.6, 0, 14]);
+  crow.contacts = crowContacts;
+  req(crow, "consent", { touch: false });
+  const vWing = rf(req(reacher, "reach", { who: crow.actorId, point: "wing_l" }));
+  const vBeak = rf(req(reacher, "reach", { who: crow.actorId, point: "beak" }));
+  const vHand = rf(req(reacher, "reach", { who: crow.actorId, point: "hand_l" }));
+  skew += REACH_NOTE_MS + 1; const k1 = reacher.got.length;
+  reachTo(reacher, { who: "Crow", point: "wing_l" }); idle(reacher);
+  const rWingCls = refusals(reacher, k1)[0]?.class ?? "relayed";
+  skew += REACH_NOTE_MS + 1; const k2 = reacher.got.length;
+  reachTo(reacher, { who: "Crow", point: "beak" }); idle(reacher);
+  const rBeakCls = refusals(reacher, k2)[0]?.class ?? "relayed";
+  req(crow, "consent", { touch: true });
+  const allowedWing = reachTo(reacher, { who: "Crow", point: "wing_l" });
+  const droppedHand = reachTo(reacher, { who: "Crow", point: "hand_l" });
+  idle(reacher);
+  ok(vWing?.code === "consent" && vWing.class === "touch" && rWingCls === "touch"
+    && vBeak?.code === "consent" && vBeak.class === "intimate" && rBeakCls === "intimate"
+    && vHand?.code === "shape" && allowedWing?.reach?.rightHand?.t?.point === "wing_l" && !droppedHand?.reach,
+    "RG15 #14 custom body contacts: relay and reach verb agree on touch, fail-closed intimate, and absent points",
+    { vWing, rWingCls, vBeak, rBeakCls, vHand, allowedWing: allowedWing?.reach, droppedHand: droppedHand?.reach }); }
+// ---- #14 M1 + S3: VRM0 node-anchored tail tip & mid-tail gated by coordinates + per-target wire canonicalization ----
+{ const THREE = await import("three");
+  const { rigMath } = await import("../../shared/rig.js");
+  const { contactAnchorCtxForGltf } = rigMath(THREE);
+  const { bodyProfileFromGltf } = await import("../../shared/contact.js");
+  const profileOf = (g: any) => bodyProfileFromGltf(g, contactAnchorCtxForGltf(g));
+  const draProf = profileOf({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: {
+      nape: { offset: [0, 1.5, -0.1], tier: "social", tags: ["neck"] },
+    } } } },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 0.95, 0], children: [1] },
+      // VRM0 raw +z = 0.9 -> browser rotateVRM0 draws tail behind wearer at z = -0.9!
+      { name: "TailTip", translation: [0, -0.45, 0.9], extras: { eidoverse: { contact: { name: "tail_tip", tier: "intimate", tags: ["tail"] } } } },
+    ],
+    extensions: { VRM: { humanoid: { humanBones: [{ bone: "hips", node: 0 }] } } },
+  });
+  const reacher = person("Ren2", "r2", [0, 0, 18]), dra = person("Dra", "dr", [0.4, 0, 18.6]);
+  dra.contacts = draProf.contacts; dra.bounds = draProf.bounds;
+  req(dra, "consent", { touch: false });
+  const tailTipWorld = [0.4, 0.5, 18.6 - 0.9];
+  const midTailWorld = [0.4, 0.78, 18.6 - 0.5];
+  const rSpaceTip = reachTo(reacher, { space: "Dra", p: [0, 0.5, -0.9] });
+  const rSpaceMid = reachTo(reacher, { space: "Dra", p: [0, 0.78, -0.5] });
+  const rWorldTip = reachTo(reacher, { p: tailTipWorld });
+  const rWorldMid = reachTo(reacher, { p: midTailWorld });
+  const vAtTip = rf(req(reacher, "reach", { at: tailTipWorld }));
+  const vAtMid = rf(req(reacher, "reach", { at: midTailWorld }));
+  idle(reacher);
+  req(dra, "consent", { touch: true });
+  const rNape = reachTo(reacher, { who: "Dra", point: "nape" });
+  const hum = person("Hum", "hm", [-0.4, 0, 18]);
+  req(hum, "consent", { touch: true });
+  const rAlias = reachTo(reacher, { who: "Hum", point: "left shoulder" });
+  idle(reacher);
+  ok(!rSpaceTip?.reach && !rSpaceMid?.reach && !rWorldTip?.reach && !rWorldMid?.reach
+    && vAtTip?.code === "consent" && vAtTip.class === "intimate"
+    && vAtMid?.code === "consent" && vAtMid.class === "intimate"
+    && rNape?.reach?.rightHand?.t?.point === "nape" && rAlias?.reach?.rightHand?.t?.point === "shoulder_l",
+    "RG15b #14 VRM0 node-anchored tail tip & mid-tail are gated by coordinates at relay and authority, and wire aliases resolve per target",
+    { rSpaceTip: rSpaceTip?.reach, rSpaceMid: rSpaceMid?.reach, rWorldTip: rWorldTip?.reach, rWorldMid: rWorldMid?.reach, vAtTip, vAtMid, rNape: rNape?.reach, rAlias: rAlias?.reach }); }
+// ---- #14 M3 + R5 M1: authority & relay gate EVERY overlapping body hit (no masking hole) ----
+{ const THREE = await import("three");
+  const { rigMath } = await import("../../shared/rig.js");
+  const { contactAnchorCtxForGltf } = rigMath(THREE);
+  const { bodyProfileFromGltf } = await import("../../shared/contact.js");
+  const wingGltf = {
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Chest", translation: [0, 1.3, 0], children: [1, 2] },
+      { name: "WingL", translation: [1.5, 0.0, 0.0], extras: { eidoverse: { contact: { name: "wing_l", tier: "social", radius: 0.3 } } } },
+      { name: "WingR", translation: [-1.5, 0.0, 0.0], extras: { eidoverse: { contact: { name: "wing_r", tier: "social", radius: 0.3 } } } },
+    ],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { chest: { node: 0 } } } } },
+  };
+  const wingProf = bodyProfileFromGltf(wingGltf, contactAnchorCtxForGltf(wingGltf));
+  const pWg = person("PWg", "wg", [4, 0, 14]), pCb = person("PCb", "cb", [5, 0, 14]), pCa = person("PCa", "ca", [5, 0, 14.6]);
+  pWg.contacts = wingProf.contacts; pWg.bounds = wingProf.bounds;
+  req(pWg, "consent", { touch: true });
+  req(pCb, "consent", { touch: false });
+  const vMulti = rf(req(pCa, "reach", { at: [5, 1.3, 14] }));
+  ok(vMulti?.code === "consent" && vMulti.class === "intimate",
+    "RG15c #14 M3 authority reach {at} gates every overlapping body (consenting winged neighbour cannot bypass non-consenting chest)",
+    vMulti);
+  // R5 M1 (no masking hole): a consenting body standing inside a touch:false body's wing must NOT unlock the wing
+  req(pWg, "consent", { touch: false });
+  req(pCb, "consent", { touch: true });
+  const vNoMask = rf(req(pCa, "reach", { at: [5, 1.3, 14] }));
+  const rNoMask = reachTo(pCa, { p: [5, 1.3, 14] });
+  const rSpaceNoMask = reachTo(pCa, { space: "PCb", p: [0, 1.3, 0] });
+  idle(pCa);
+  ok(vNoMask?.code === "consent" && !rNoMask?.reach && !rSpaceNoMask?.reach,
+    "RG15c #14 R5 M1 consenting body standing inside touch:false wing cannot mask the wing at authority or relay (world or space)",
+    { vNoMask, rNoMask: rNoMask?.reach, rSpaceNoMask: rSpaceNoMask?.reach });
+  // R7 S4: same overlap with creation order reversed (consenting core created BEFORE touch:false wing -> kills bodiesAt first-hit-only)
+  const pCbRev = person("PCbR", "cr", [10, 0, 14]);
+  const pWgRev = person("PWgR", "wr", [9, 0, 14]);
+  const pCaRev = person("PCaR", "ar", [10, 0, 13.4]);
+  pWgRev.contacts = wingProf.contacts; pWgRev.bounds = wingProf.bounds;
+  req(pCbRev, "consent", { touch: true }); req(pWgRev, "consent", { touch: false });
+  const vNoMaskRev = rf(req(pCaRev, "reach", { at: [10, 1.3, 14] }));
+  const rNoMaskRev = reachTo(pCaRev, { p: [10, 1.3, 14] });
+  idle(pCaRev);
+  ok(vNoMaskRev?.code === "consent" && !rNoMaskRev?.reach,
+    "RG15c #14 R7 S4 reversed creation order (consenting core first, touch:false wing second) still refuses both authority and relay",
+    { vNoMaskRev, rNoMaskRev: rNoMaskRev?.reach });
+  // R4 SHOULD 2 (S3): overlapping consenting wings record `primary` in P.reaches so revoking `primary` emits body-revoked
+  const pWg2 = person("PWg2", "w2", [3.6, 0, 14]);
+  pWg2.contacts = wingProf.contacts; pWg2.bounds = wingProf.bounds;
+  req(pWg, "consent", { touch: true }); req(pWg2, "consent", { touch: true });
+  const vTwoWings = req(pCa, "reach", { at: [4.6, 1.3, 14] }); // closer to pWg (0.6 m) than pWg2 (1.0 m), both non-core
+  const kRev = pCa.got.length;
+  req(pWg, "consent", { touch: false });
+  const gotRev = pCa.got.slice(kRev).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages).some((m) => m.type === "body-revoked" && m.by === pWg.actorId);
+  ok(vTwoWings?.ok && vTwoWings.touching === pWg.actorId && gotRev,
+    "RG15c #14 R4 S3 multi-hit reach {at} records the same primary body it reports so revoking primary emits body-revoked",
+    { vTwoWings, gotRev });
+  // R4 N3: plain humanoid lying pose uses pose q in world.ts bodyBoundsOf for authority reach {at}
+  const pLie = person("PLie", "li", [2, 0, 14]);
+  pose(pLie, { p: [2, 0, 14], q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
+  req(pLie, "consent", { touch: false });
+  const pLieA = person("PLieA", "la", [2, 0, 12.6]);
+  const vLie = rf(req(pLieA, "reach", { at: [2, 0.05, 12.8] }));
+  ok(vLie?.code === "consent",
+    "RG15c #14 R4 N3 authority reach {at} honors lying plain-humanoid pose rotation via bodyBoundsOf",
+    vLie); }
 live.now = wall;
 
 // ---- consent refusals don't say WHY to the asker (10-13 consent research; coordinator 10-15) ----
@@ -482,14 +620,81 @@ let skipped = null; const SKIP = Symbol("skip");
 //        says it wasn't shown and why
 //   AG2  once the person puts the agent on her allow list (touch gate still off), a hand on their shoulder relays and the reply doesn't claim a refusal
 { const { ENGINE } = await import("../gate/common.ts");
-  const W = path.join(root, "ag"), OPT = path.join(root, "agopt"); fs.mkdirSync(W, { recursive: true }); fs.mkdirSync(OPT, { recursive: true });
-  const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
+  const W = path.join(root, "ag"), OPT = path.join(root, "agopt"), LIB = path.join(root, "aglib");
+  fs.mkdirSync(W, { recursive: true }); fs.mkdirSync(OPT, { recursive: true });
+  fs.mkdirSync(path.join(LIB, "eidoverse/assets/vrms"), { recursive: true });
+  const mkGlb = (obj) => {
+    const jb = new TextEncoder().encode(JSON.stringify(obj));
+    const pad = (4 - (jb.length % 4)) % 4, jl = jb.length + pad;
+    const out = new Uint8Array(20 + jl), dv = new DataView(out.buffer);
+    dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+    dv.setUint32(12, jl, true); dv.setUint32(16, 0x4e4f534a, true);
+    out.set(jb, 20); out.fill(0x20, 20 + jb.length);
+    return out;
+  };
+  const crowV1 = mkGlb({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: {
+      wing_l: { offset: [0.3, 1.0, 0], tier: "social", tags: ["wing"] },
+      beak: { offset: [0, 1.4, 0.2], tags: ["face"] },
+    } } } },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "CrowRoot", mesh: 0, children: [1] },
+      { name: "TailTip", translation: [0, 0.5, -0.9], extras: { eidoverse: { contact: { name: "tail_tip", tier: "intimate", tags: ["tail"] } } } },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ min: [-0.3, 0, -0.4], max: [0.3, 1.5, 0.4] }],
+  });
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/crow.vrm"), crowV1);
+  // R7 MUST: malformed `children: {}` on a node (which GLTFLoader ignores) must NOT fail open on the drawn wing,
+  // and a corrupt GLB must fail closed to the full body clamp rather than falling back to bare core cylinder.
+  const badChildrenVrm = mkGlb({
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: [1, 2] },
+      { name: "Malformed", translation: [0, 0.2, 0], children: {} },
+      { name: "Wing_L", translation: [0.9, 0.6, -0.15], extras: { eidoverse: { contact: { name: "wing_l", tier: "intimate" } } } },
+    ],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/bad-children.vrm"), badChildrenVrm);
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/str-child.vrm"), mkGlb({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing_tip: { node: "WingTip", tier: "intimate" } } } } },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: ["1"] },
+      { name: "WingTip", translation: [0.9, 0.6, -0.15] },
+    ],
+    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 } } } } },
+  }));
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/oos-parent.vrm"), mkGlb({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing_tip: { node: "WingTip", tier: "intimate" } } } } },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: [1] },
+      { name: "WingTip", translation: [0.9, 0.6, -0.15] },
+      { name: "Rogue", translation: [40, 0, 0], children: [0] },
+    ],
+    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 } } } } },
+  }));
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/str-bone.vrm"), mkGlb({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing_tip: { bone: "head", offset: [0.9, 0.1, -0.15], tier: "intimate" } } } } },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: [1] },
+      { name: "Head", translation: [0, 0.5, 0] },
+    ],
+    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 }, head: { node: "1" } } } } },
+  }));
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/corrupt-body.vrm"), Buffer.from("not-a-valid-glb"));
+  const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), EIDOVERSE_DIR: LIB, SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
   const r0 = Bun.spawnSync(["bun", "tools/world.ts", "found", "yard", "--owner", "Ann"], { cwd: ENGINE, env: env() });
   ok(r0.exitCode === 0, "(AG setup) found yard", r0.stderr.toString().slice(-300));
   const srv = await startServer(env(), root, { from: 9740, cwd: ENGINE });
   const { port } = srv;
-  let ag = null, vs = null;
+  let ag = null, vs = null, cws = null;
   try {
     ok(!srv.dead, "(AG setup) the server is up");
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = [];
@@ -502,6 +707,76 @@ let skipped = null; const SKIP = Symbol("skip");
     vs = ws; if (!msgs.some((m) => m.type === "snapshot")) console.log("  (debug) Vic join:", JSON.stringify(msgs).slice(0, 400));
     const vicPose = () => ws.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
     vicPose();
+    // AG4 (#14 S6 + S2 + S3/M1b): runs BEFORE the optional WorldAgent import so it is never skipped.
+    // Verifies server reads contacts AND node-anchored receiver bounds from disk GLB at admitJoin and refreshes live on upload.
+    cws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const cmsgs = [];
+    cws.onmessage = (ev) => cmsgs.push(JSON.parse(String(ev.data)));
+    await new Promise((r, j) => { cws.onopen = r; cws.onerror = j; });
+    cws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "yard", id: "Crow", avatar: "crow", replica: true }));
+    await tryUntil("Crow join answered", () => cmsgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 50 });
+    let crn = 0; const creq = async (verb, args = {}) => { const id = `cq${++crn}`; cws.send(JSON.stringify({ type: "request", id, verb, args }));
+      const r = await tryUntil(`Crow ${verb}`, () => cmsgs.find((m) => m.type === "reply" && m.id === id), { ms: 4000, step: 50 }); return r ? r.reply : { ok: false, timeout: true }; };
+    await vreq("move", { to: [0, 0, 0] });
+    await creq("move", { to: [0.5, 0, 0] });
+    cws.send(JSON.stringify({ type: "pose", pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+    await creq("consent", { touch: false });
+    const crowActor = await tryUntil("Vic learns Crow actorId", () => {
+      for (const m of msgs) {
+        if (m.id === "Crow" && typeof m.actorId === "string") return m.actorId;
+        for (const p of m.present ?? []) if (p.id === "Crow" && typeof p.actorId === "string") return p.actorId;
+      }
+      return null;
+    }, { ms: 3000, step: 25 });
+    const jWing = rf(await vreq("reach", { who: crowActor, point: "wing_l" }));
+    const jBeak = rf(await vreq("reach", { who: crowActor, point: "beak" }));
+    const jHand = rf(await vreq("reach", { who: crowActor, point: "hand_l" }));
+    // Coordinate reach on Crow's node-anchored TailTip (kills M1b) and undeclared torso meshBox (kills R4 M2)
+    const jTailCoord = rf(await vreq("reach", { at: [0.5, 0.5, -0.9] }));
+    const jTorsoCoord = rf(await vreq("reach", { at: [0.5, 0.8, 0] }));
+    const crowV2 = mkGlb({
+      asset: { version: "2.0", extras: { eidoverse: { contacts: {
+        wing_l: { offset: [0.3, 1.0, 0], tier: "intimate", tags: ["wing"] },
+        beak: { offset: [0, 1.4, 0.2], tags: ["face"] },
+      } } } },
+      nodes: [{ name: "CrowRoot" }],
+    });
+    const upRes = await fetch(`http://127.0.0.1:${port}/upload?as=avatar&name=crow`, { method: "POST", body: crowV2 });
+    const jWingAfter = rf(await vreq("reach", { who: crowActor, point: "wing_l" }));
+    ok(jWing?.code === "consent" && jWing.class === "touch"
+      && jBeak?.code === "consent" && jBeak.class === "intimate"
+      && jHand?.code === "shape"
+      && jTailCoord?.code === "consent" && jTailCoord.class === "intimate"
+      && jTorsoCoord?.code === "consent" && jTorsoCoord.class === "touch"
+      && upRes.status === 200 && jWingAfter?.code === "consent" && jWingAfter.class === "intimate",
+      "AG4 #14 admitJoin reads body contacts, meshBox & node-anchored receiver bounds from disk GLB and live avatar upload refreshes them",
+      { jWing, jBeak, jHand, jTailCoord, jTorsoCoord, upStatus: upRes.status, jWingAfter });
+    try { cws.close(); } catch {} cws = null;
+    // AG4b (#14 R7/R8 MUST 2): strict-or-closed — every off-spec GLB (children:{}, string child index, out-of-scene parent,
+    // string humanBone index) and corrupt GLB fails closed across the full body clamp (never leaving a drawn wing ungated).
+    for (const [id, avName] of [
+      ["BadCh", "bad-children"],
+      ["StrCh", "str-child"],
+      ["OosPar", "oos-parent"],
+      ["StrBone", "str-bone"],
+      ["Corrupt", "corrupt-body"],
+    ] as const) {
+      const mws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const mmsgs: any[] = [];
+      mws.onmessage = (ev) => mmsgs.push(JSON.parse(String(ev.data)));
+      await new Promise((r, j) => { mws.onopen = r; mws.onerror = j; });
+      mws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "yard", id, avatar: avName, replica: true }));
+      await tryUntil(`${id} join answered`, () => mmsgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 50 });
+      let mrn = 0; const mreq = async (verb: string, args: any = {}) => { const rid = `mq${++mrn}`; mws.send(JSON.stringify({ type: "request", id: rid, verb, args }));
+        const r = await tryUntil(`${id} ${verb}`, () => mmsgs.find((m) => m.type === "reply" && m.id === rid), { ms: 4000, step: 50 }); return r ? r.reply : { ok: false, timeout: true }; };
+      await mreq("move", { to: [0.5, 0, 0] });
+      mws.send(JSON.stringify({ type: "pose", pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+      await mreq("consent", { touch: false });
+      const jWingHit = rf(await vreq("reach", { at: [1.4, 1.6, -0.15] }));
+      ok(jWingHit?.code === "consent" && jWingHit.class === "touch",
+        `AG4b #14 R8 ${avName}: coordinate reach on drawn wing [0.9, 1.6, -0.15] fails closed (refused, never ungated)`,
+        jWingHit);
+      try { mws.close(); } catch {}
+      await tryUntil(`${id} left yard`, () => msgs.some((m) => m.type === "leave" && m.id === id), { ms: 3000, step: 25 });
+    }
     // the agent pulls client/lib/avatar/poseclips.js, whose @pixiv/three-vrm-animation not every checkout's node_modules has: then this
     // part says SKIP (counted in the tail line, never as a pass); NODE_PATH=<a node_modules that has it> runs it
     let WorldAgent, HANDLERS;
@@ -545,7 +820,7 @@ let skipped = null; const SKIP = Symbol("skip");
     ok(clr?.ok && clr.state === "released" && clr.cleared?.length === 1 && clr.table?.allow?.includes(hep) && !!dropped && !seenReach(kAfter, "shoulder_l"),
       "AG3 target-side consent {clear} strips the reach on the wire, drops the agent's local descriptor, and keeps standing allow intact",
       { clr, reaches: [...ag.reaches.keys()], frames: msgs.slice(kAfter).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-2) });
-  } catch (e) { if (e !== SKIP) ok(false, "AG threw", String(e?.stack ?? e).slice(0, 600)); else console.log(`  SKIP AG1-AG2: the agent can't load here (${skipped}); NODE_PATH=<node_modules with it> runs them`); }
-  try { ag?.close(); } catch {} try { vs?.close(); } catch {} await srv.close(); }
+  } catch (e) { if (e !== SKIP) ok(false, "AG threw", String(e?.stack ?? e).slice(0, 600)); else console.log(`  SKIP AG1-AG3: the agent can't load here (${skipped}); NODE_PATH=<node_modules with it> runs them`); }
+  try { ag?.close(); } catch {} try { vs?.close(); } catch {} try { cws?.close(); } catch {} await srv.close(); }
 
 done(`${skipped ? ", AG skipped (agent can't load)" : ""}`);
