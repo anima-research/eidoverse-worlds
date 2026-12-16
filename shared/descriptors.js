@@ -64,7 +64,7 @@ const CARDS = {
       time: { ui: { t: 'num', step: 0.1, dp: 2 } } } },
   Parent: { key: 'parent', show: ['to', 'socket'], editor: { socket: { param: 'slot' } } },
   Reactions: { key: 'reactions', whole: 'actions', floor: true },
-  Particles: { key: 'particles', show: ['effect', 'part', 'at', 'seed', 'playing', 'scale', 'params'], writeDp: 3, extra: ['param'],
+  Particles: { key: 'particles', show: ['effect', 'part', 'seed', 'playing', 'scale', 'params'], writeDp: 3, extra: ['param'],
     editor: { effect: { ui: { t: 'enum', def: false } }, playing: { ui: { t: 'check' } }, scale: { ui: { t: 'num', step: 0.1, dp: 2 } }, part: { ui: { t: 'text' } } } },
   Picture: { key: 'picture', show: ['src', 'width', 'description', 'lit'], writeDp: 3,
     editor: { src: { ui: { t: 'text' } }, width: { ui: { t: 'num', step: 0.1, dp: 2, softMin: 0.05 } }, description: { ui: { t: 'text' } }, lit: { ui: { t: 'enum', def: false } } } },

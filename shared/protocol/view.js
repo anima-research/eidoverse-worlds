@@ -61,7 +61,7 @@ export function viewOf(id, c) {
   rec.pos = t.pos; rec.yaw = t.yaw; rec.q = t.q; rec.scale = t.scale;
   if (t.scale3) rec.scale3 = t.scale3;
   const p = parentOf(c);
-  if (p) rec.parent = { ...p, offset: t.pos.slice(), q: t.q.slice() };
+  if (p) rec.parent = p;
   for (const [k, v] of Object.entries(c)) {
     if (k === "transform" || k === "parent" || k.startsWith(IMP)) continue;
     rec[idOut(k)] = clone(v);

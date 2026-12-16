@@ -773,6 +773,34 @@ await C("D14", "a map component's entry fields keep their meanings and units in 
   const unitBreak = CAT.pinBreakList(unit).some((b: any) => b.text.startsWith("places.at: its unit"));
   return [["at", "min", "max", "label"].every((f) => typeof docs[f] === "string") && !unpinned.length && meaning && unitBreak, { docs: Object.keys(docs), unpinned, meaning, unitBreak }];
 });
+await C("D15", "transform rule lint (PROTOCOL §9.2): no component in the registry carries a new placement offset or pose field — only transform/home/@world.spawn, bare content points/extents/colors/non-pose quantities, and the three frozen migrating breaches (pivot.pos, grabbable.grips, station.exit)", () => {
+  const ALLOWED = new Set([
+    "transform.pos", "transform.q", "transform.scale", "home.pos", "home.q", "home.scale", "spawn.pos", "spawn.yaw",
+    "mesh.size", "zone.size", "bounds.min", "bounds.max", "motion.pivot", "motion.center", "grass.center",
+    "openable.slide", "climb.face", "water.attenuationColor", "water.scatterColor", "sound.pitch", "look-at.yaw", "look-at.pitch",
+  ]);
+  const FROZEN_BREACHES = new Set(["pivot.pos", "grabbable.grips", "station.exit"]);
+  const POSE_OR_OFFSET_RE = /(?:^|[_-])(pos|at|offset|origin|q|rot|rotation|yaw|pitch|roll|euler|transform|pose|grips|exit)$/i;
+  const violations = (comps: Record<string, any>) => {
+    const bad: string[] = [];
+    for (const [c, def] of Object.entries(comps)) {
+      for (const [f, t] of Object.entries<any>(def?.fields ?? {})) {
+        const key = `${c}.${f}`;
+        if ((t === "vec3" || t === "quat" || POSE_OR_OFFSET_RE.test(f)) && !ALLOWED.has(key) && !FROZEN_BREACHES.has(key)) bad.push(`${key} (${t})`);
+      }
+    }
+    return bad;
+  };
+  const live = violations(CAT.COMPONENTS);
+  const staleBreach = [...FROZEN_BREACHES].filter((k) => { const [c, f] = k.split("."); return !(f in (CAT.COMPONENTS[c]?.fields ?? {})); });
+  const caught = [
+    violations({ collider: { fields: { offset: "vec3" } } }),
+    violations({ light: { fields: { at: "vec3" } } }),
+    violations({ text: { fields: { rot: "quat" } } }),
+    violations({ seat: { fields: { yaw: "number" } } }),
+  ].every((b) => b.length === 1);
+  return [!live.length && !staleBreach.length && !("at" in (CAT.COMPONENTS.particles?.fields ?? {})) && caught, { live, staleBreach, caught }];
+});
 await C("D13", "a pin break is acknowledged in the record, not just against the live code: every break between an earlier spec/registry-pin.json and the working tree's is a `  - <break>` line spec/REGISTRY-CHANGELOG.md gained since then: on a branch, the base's (the newest merge-base with origin/anima/upstream main, or --base), which is the branch's net change, what reaches main; on main itself, with no base, or with a --base that isn't an ancestor of HEAD, the pin's previous version too (before its newest change) (D8 compares the pin to the code, so the code and the pin edited together, with no line, passed it)", () => {
   const F = "spec/registry-pin.json"; const now = (f: string) => (fs.existsSync(path.join(T, f)) ? read(f) : null);
   const r = PH.unacknowledged(T, [F], "spec/REGISTRY-CHANGELOG.md", now, (was, is) => CAT.pinBreakList(was[F] ?? {}, is[F] ?? {}).map((b: any) => b.text), argv);

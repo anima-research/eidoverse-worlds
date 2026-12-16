@@ -10,7 +10,7 @@ import { waterParams } from "../../shared/water.js";
 import { sha256 } from "../../shared/protocol/hash.js";
 import { checkProvenance } from "../../shared/protocol/provenance.js";
 import { COMPONENTS, registered } from "../../shared/protocol/componentspec.js";
-import { modernize as newParticles, hashSeed, isLegacy, derivedEffect, effectAddress, effectProblem, EFFECT_LIMITS } from "../../shared/particle_effects.js";
+import { modernize as newParticles, hashSeed, isLegacy, legacyOffsetOf, derivedEffect, effectAddress, effectProblem, EFFECT_LIMITS } from "../../shared/particle_effects.js";
 import { CSS_NAMES } from "./cssnames.js";
 import { mapGrassArgs } from "../../shared/flora_args.js";
 import { repairComps, repairWorld, OLD_LIGHT_DECAY, legacyHosts, liftHostOps, renameFields } from "./shapes.js";
@@ -90,11 +90,11 @@ function newReactions(rx) {
   return out;
 }
 
-export const TRANSLATOR = "eidoverse/translate-v1@53";
+export const TRANSLATOR = "eidoverse/translate-v1@54";
 /** The version number in a translator name ("eidoverse/translate-v1@20" → 20), or NaN. Compare numbers, never a regex
  *  of version digits: `@(1[4-9])` quietly stopped matching at @20 and broke four suites (10-22). */
 export const translatorVersion = (name) => { const m = /@(\d+)$/.exec(String(name ?? "")); return m ? Number(m[1]) : NaN; };
-export const TRANSLATOR_SIM = "eidoverse/translate-v1@53";
+export const TRANSLATOR_SIM = "eidoverse/translate-v1@54";
 export const LAB_DOOR_KEY = "ed25519:rRoIPhqlc8rDxC1GZlfHOe1IBJYWQ8MDNg9QuZzMsic";
 const b64url = (bytes) => { let s = ""; for (const x of bytes) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 export function translatedGenesis(oldEntries, { key = LAB_DOOR_KEY, operator = key, nonce, provenance } = {}) {
@@ -529,16 +529,21 @@ const KNOB_NAMES = [...Object.keys(KNOBS), "gravity", "color", "blending"];
 const mainColor = (v) => { if (Number.isInteger(v) && v >= 0 && v <= 0xffffff) return v; const m = typeof v === "string" ? /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim()) : null;
   return m ? parseInt(m[1].length === 3 ? m[1].replace(/./g, (c) => c + c) : m[1], 16) : null; };
 const derivedMemo = new Map();
-/** main's particles bag → {value (today's instance, a retuned preset naming its derived effect), effect, doc, knobs (translated),
+const nonZeroAt = (v) => { const a = legacyOffsetOf(v); return a && a.some((n) => n !== 0) ? a.slice() : null; };
+/** main's particles bag → {value (today's instance, a retuned preset naming its derived effect; never carries `at`), at (nonzero local offset for child transform.pos, or null), effect, doc, knobs (translated),
  *  carried [{field, why}]}. `seedKey`: what main hashed for an unwritten seed (shared/particles.js emitterSeed). */
 export function particlesOf(v, seedKey) {
-  const value = newParticles(v), adjusted = [];
+  const at = nonZeroAt(v);
+  let value = newParticles(v);
+  if (value && typeof value === "object" && !Array.isArray(value) && "at" in value) { const { at: _a, ...rest } = value; value = rest; }
+  if (at && seedKey && value && typeof value === "object" && !Array.isArray(value) && !Number.isFinite(value.seed)) value = { ...value, seed: hashSeed(seedKey) };
+  const adjusted = [];
   if (isLegacy(v) && Number.isFinite(value.scale) && (value.scale < 0.01 || value.scale > 20)) {
     const now = Math.min(20, Math.max(0.01, value.scale)); adjusted.push({ field: "scale", was: value.scale, now, why: "main drew a scale within 0.01..20" }); value.scale = now; }
-  if (!isLegacy(v)) return { value, effect: null, doc: null, knobs: [], carried: [], adjusted };
+  if (!isLegacy(v)) return { value, at, effect: null, doc: null, knobs: [], carried: [], adjusted };
   const present = KNOB_NAMES.filter((k) => v[k] !== undefined && v[k] !== null);
-  if (!present.length) return { value, effect: null, doc: null, knobs: [], carried: [], adjusted };
-  if (!derivedEffect(v.preset)) return { value, effect: null, doc: null, knobs: [], adjusted, carried: present.map((field) => ({ field, why: `no Essential is called ${JSON.stringify(v.preset)}: main drew nothing` })) };
+  if (!present.length) return { value, at, effect: null, doc: null, knobs: [], carried: [], adjusted };
+  if (!derivedEffect(v.preset)) return { value, at, effect: null, doc: null, knobs: [], adjusted, carried: present.map((field) => ({ field, why: `no Essential is called ${JSON.stringify(v.preset)}: main drew nothing` })) };
   const over = {}, knobs = [], carried = [];
   for (const k of present) { const x = v[k];
     if (KNOBS[k]) { if (!Number.isFinite(x)) { carried.push({ field: k, why: "not a number: main drew the preset's own" }); continue; }
@@ -554,18 +559,19 @@ export function particlesOf(v, seedKey) {
     knobs.push(k); }
   const rest = { ...value }; for (const k of present) delete rest[k];
   for (const { field } of carried) rest[field] = v[field];
-  if (!knobs.length) return { value: rest, effect: null, doc: null, knobs, carried, adjusted };
+  if (!knobs.length) return { value: rest, at, effect: null, doc: null, knobs, carried, adjusted };
   const key = `${v.preset}\0${JSON.stringify(over)}`;
   let d = derivedMemo.get(key); if (!d) { const doc = derivedEffect(v.preset, over), bad = effectProblem(doc); d = bad ? { bad } : { doc, effect: effectAddress(doc) }; derivedMemo.set(key, d); }
-  if (d.bad) return { value, effect: null, doc: null, knobs: [], adjusted, carried: present.map((field) => ({ field, why: `the retuned effect is out of bounds (${d.bad})` })) };
-  return { value: { ...rest, effect: d.effect, seed: Number.isFinite(v.seed) ? v.seed : hashSeed(seedKey) }, effect: d.effect, doc: d.doc, knobs, carried, adjusted };
+  if (d.bad) return { value, at, effect: null, doc: null, knobs: [], adjusted, carried: present.map((field) => ({ field, why: `the retuned effect is out of bounds (${d.bad})` })) };
+  return { value: { ...rest, effect: d.effect, seed: Number.isFinite(v.seed) ? v.seed : hashSeed(seedKey) }, at, effect: d.effect, doc: d.doc, knobs, carried, adjusted };
 }
 /** A v1 thing's emitters as project() writes them: [{emitter (null: its own particles), host (the thing written), ...particlesOf}] */
 export function particlesPlan(id, comp) {
   const out = [];
   for (const [k, v] of Object.entries(comp ?? {})) {
     if (v == null) continue;
-    if (k === "particles") out.push({ emitter: null, host: enc(id), ...particlesOf(v, `${id}:${v?.preset ?? ""}`) });
+    if (k === "particles") { const p = particlesOf(v, `${id}:${v?.preset ?? ""}`);
+      out.push({ emitter: null, host: p.at ? emitterChildId(enc(id), "") : enc(id), ...p }); }
     else if (k.startsWith("particles:") && EMITTER_NAME.test(k.slice(10))) { const name = k.slice(10);
       const seeded = v && typeof v === "object" && !Array.isArray(v) && !Number.isFinite(v.seed) ? { ...v, seed: hashSeed(`${id}:particles:${name}:${v.preset ?? ""}`) } : v;
       out.push({ emitter: name, host: emitterChildId(enc(id), name), ...particlesOf(seeded, "") }); } }
@@ -650,7 +656,9 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
       if ((k === "traversal" || k === "collision" || k === "environment" || k === "vehicle") && v != null) { carried[k] = v; continue; }
       if (k === "picture" && v != null) { const m = materialOf(v); if (m.material) c.material = m.material; if (m.left) c[keyed("imported", "material")] = m.left; if (m.whole != null) c[keyed("imported", "picture")] = m.whole; continue; }
       if (k.startsWith("motion:") && v && typeof v === "object" && !Array.isArray(v)) { const node = k.slice(7); c[`motion:${partSlot(node)}`] = { ...newMotion(v), node: typeof v.node === "string" && v.node ? v.node : node }; continue; }
-      if (k === "particles") { const p = particlesOf(v, `${id}:${v?.preset ?? ""}`); c.particles = p.value; if (p.doc) effects?.set(p.effect, p.doc); for (const a of p.adjusted) adjust(enc(id), "particles", a.field, a.was, a.now, a.why); continue; }
+      if (k === "particles") { const p = particlesOf(v, `${id}:${v?.preset ?? ""}`);
+        if (p.at) { emitters.push([null, v, p]); continue; }
+        c.particles = p.value; if (p.doc) effects?.set(p.effect, p.doc); for (const a of p.adjusted) adjust(enc(id), "particles", a.field, a.was, a.now, a.why); continue; }
       c[encName(k === "door" && !e.comp.openable ? "openable" : k)] = k === "reactions" ? newReactions(v) : k === "sockets" ? newSockets(v, c) : k === "motion" ? newMotion(v) : k === "captions" ? newCaptions(v) : k === "sound" ? renameFields("sound", v).value : v; }
     if (e.comp?.guard && !e.comp.lock) { c.lock = true; seen?.guards.add(id); }
     if (c.lock === true) c.lock = { rank: "builder" };
@@ -678,10 +686,11 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
     out[enc(id)] = shapeRepaired(c); if (!ownDecay) lightParity(enc(id), out[enc(id)], adjust);
     for (const [cid, cc] of [...vol.children, ...climbs.children, ...(veh?.helm ? [veh.helm] : []), ...(veh?.walls ?? [])]) out[cid] = shapeRepaired(cc);
     if (e.kind !== "light") for (const [cid, cc] of lampPartsOf(enc(id), col?.lampsOf?.(e.lib))) out[cid] = shapeRepaired(cc);
-    for (const [name, v] of emitters) {
-      const seeded = v && typeof v === "object" && !Array.isArray(v) && !Number.isFinite(v.seed) ? { ...v, seed: hashSeed(`${id}:particles:${name}:${v.preset ?? ""}`) } : v;
-      const p = particlesOf(seeded, ""); if (p.doc) effects?.set(p.effect, p.doc); for (const a of p.adjusted) adjust(emitterChildId(enc(id), name), "particles", a.field, a.was, a.now, a.why);
-      out[emitterChildId(enc(id), name)] = shapeRepaired({ transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, parent: { to: enc(id) }, label: name, particles: p.value });
+    for (const [name, v, pre] of emitters) {
+      const cid = emitterChildId(enc(id), name ?? "");
+      const seeded = pre ? null : (v && typeof v === "object" && !Array.isArray(v) && !Number.isFinite(v.seed) ? { ...v, seed: hashSeed(`${id}:particles:${name}:${v.preset ?? ""}`) } : v);
+      const p = pre ?? particlesOf(seeded, ""); if (p.doc) effects?.set(p.effect, p.doc); for (const a of p.adjusted) adjust(cid, "particles", a.field, a.was, a.now, a.why);
+      out[cid] = shapeRepaired({ transform: { pos: p.at ? [...p.at] : [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, parent: { to: enc(id) }, label: name ?? "particles", particles: p.value });
     }
   }
   const w = {};

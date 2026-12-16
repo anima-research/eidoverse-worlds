@@ -15,7 +15,7 @@
 import {
   PARTICLE_PRESETS, describeParticles, emitterTransition, transitionLine, emitterSeed, mulberry32, drawnCount,
 } from "../../shared/particles.js";
-import { resolveParticles, instanceOf, ESSENTIALS } from "../../shared/particle_effects.js";
+import { resolveParticles, instanceOf, legacyOffsetOf, ESSENTIALS } from "../../shared/particle_effects.js";
 import {
   makeEmitterRegistry, retireEmitter,
 } from "../../client/lib/realize/emitter_field.js";
@@ -78,7 +78,7 @@ check("an unknown tier draws everything", drawnCount(200, 1, "ludicrous") === 20
 check("an authored low (ratio 0.25) + client high stays low (an author's cap is not local)", drawnCount(200, 0.25, "high") === 50);
 check("authored med + client med does not compound", drawnCount(200, 0.5, "med") === 100);
 check("every Essential reads as the preset it was", Object.keys(ESSENTIALS).every((k) => PARTICLE_PRESETS[k].reads === ESSENTIALS[k].reads) && Object.keys(ESSENTIALS).length === 9);
-check("instanceOf keeps every key an older value said (nothing dropped)", JSON.stringify(instanceOf({ preset: "stars", seed: 5, origin: [1, 2, 3], count: 80, lifetime: 2.5 })) === JSON.stringify({ effect: "stars", seed: 5, at: [1, 2, 3], params: { count: 80, lifetime: 2.5 } }));
+check("instanceOf keeps every live key an older value said (retired origin read via legacyOffsetOf)", JSON.stringify(instanceOf({ preset: "stars", seed: 5, origin: [1, 2, 3], count: 80, lifetime: 2.5 })) === JSON.stringify({ effect: "stars", seed: 5, params: { count: 80, lifetime: 2.5 } }) && JSON.stringify(legacyOffsetOf({ preset: "stars", origin: [1, 2, 3] })) === "[1,2,3]");
 
 // ---- 2. lifecycle ----------------------------------------------------------
 console.log("\nlifecycle — attach, replace, remove, late join, no hook growth\n");

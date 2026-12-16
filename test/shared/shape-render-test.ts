@@ -161,7 +161,7 @@ await tryRow('AD', async () => {
 // ===================================================================== particles: an Essential by its name (an address stored before 10-17 still reads), legacy list dropped, on thing
 await tryRow('PT', async () => {
   const P = COMPONENTS.particles;
-  check('PT1 particles: on thing; its fields are the instance only (the ten first-protocol fields are gone from the registry)', P.on === 'thing' && keys(P.fields) === keys({ effect: 1, part: 1, at: 1, seed: 1, playing: 1, scale: 1, params: 1 }) && !P.legacy, [P.on, Object.keys(P.fields), P.legacy]);
+  check('PT1 particles: on thing; its fields are the instance only (the ten first-protocol fields and retired at are gone from the registry)', P.on === 'thing' && keys(P.fields) === keys({ effect: 1, part: 1, seed: 1, playing: 1, scale: 1, params: 1 }) && !P.legacy && typeof P.dropped?.at === 'string', [P.on, Object.keys(P.fields), P.legacy, P.dropped]);
   const fire = PE.essentialAddress?.('fire');
   check('PT2 each Essential has a content address (eido:sha256/<hash of its canonical document>), pinned in code', /^eido:sha256\/[0-9a-f]{64}$/.test(fire ?? '') && PE.ESSENTIAL_NAMES.every((k) => PE.essentialAddress(k) === `eido:sha256/${PE.effectAddress(PE.ESSENTIALS[k]).slice(7)}` && PE.ESSENTIAL_ADDRESSES?.[k] === PE.essentialAddress(k)), [fire, PE.ESSENTIAL_ADDRESSES]);
   check('PT3 an Essential\'s address reads as that Essential (its document, its name)', PE.effectFor(fire) === PE.ESSENTIALS.fire && PE.essentialNameOf?.(fire) === 'fire', '');

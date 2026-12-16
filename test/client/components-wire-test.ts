@@ -180,8 +180,8 @@ const settle = async () => { for (let i = 0; i < 6; i++) { M.residencySweep?.();
   const nudge = editOps(fcRec, 'farlamp-light', { ...poseEdits(fcRec, 'farlamp-light', 'move', gz), ...poseEdits(fcRec, 'farlamp-light', 'scale', gz) }, { world: S.state.st.entities });
   for (const op of nudge.ops) live(op.verb, op.args);
   check('review S1: a zero-length gizmo nudge on a waiting child writes the offset it has (local), and it stays over the far lamp',
-    jeq(farChild.position.toArray(), [0, 1, 2]) && jeq(S.state.st.entities['farlamp-light']?.parent?.offset, [0, 1, 2]) && jeq(entScaleOf(S.state.st.entities['farlamp-light']), 1) && jeq(lit('farlamp-light'), [704, 2, 0]),
-    JSON.stringify({ local: farChild.position.toArray(), offset: S.state.st.entities['farlamp-light']?.parent?.offset, scale: S.state.st.entities['farlamp-light']?.scale, ops: nudge.ops, lit: lit('farlamp-light') }));
+    jeq(farChild.position.toArray(), [0, 1, 2]) && jeq(S.state.st.entities['farlamp-light']?.pos, [0, 1, 2]) && S.state.st.entities['farlamp-light']?.parent?.offset === undefined && jeq(entScaleOf(S.state.st.entities['farlamp-light']), 1) && jeq(lit('farlamp-light'), [704, 2, 0]),
+    JSON.stringify({ local: farChild.position.toArray(), pos: S.state.st.entities['farlamp-light']?.pos, parent: S.state.st.entities['farlamp-light']?.parent, scale: S.state.st.entities['farlamp-light']?.scale, ops: nudge.ops, lit: lit('farlamp-light') }));
   // review S3 (4): the stand-in is hidden with its carrier, so the waiting child is too, as the scene graph would have it
   live('set', { id: 'farlamp', component: 'hidden', value: true });
   const hid = farChild.parent?.visible === false;
@@ -210,7 +210,7 @@ const settle = async () => { for (let i = 0; i < 6; i++) { M.residencySweep?.();
   live('set', { id: 'loose', component: 'parent', value: { to: 'tbl' } });
   for (const cid of ['tcup', 'tem', 'loose']) {
     const o = stub.entities.get(cid);
-    const off = S.state.st.entities[cid]?.parent?.offset?.map((x: number) => +x.toFixed(6) + 0);
+    const off = S.state.st.entities[cid]?.pos?.map((x: number) => +x.toFixed(6) + 0);
     const before = o?.position.toArray();
     live('set', { id: cid, component: 'motion', value: { type: 'spin', degPerSec: 30 } });
     live('delete', { id: cid, component: 'motion' });

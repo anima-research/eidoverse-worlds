@@ -539,7 +539,7 @@ export function inspectSchema(ent, id, live = {}) {
 
   if (c.particles && typeof c.particles === 'object') {
     const inst0 = instanceOf(c.particles) ?? {}; const inst = essentialNameOf(inst0.effect) ? { ...inst0, effect: essentialNameOf(inst0.effect) } : inst0;
-    const doc = effectFor(inst.effect, live.effects ?? (() => null)); const at = Array.isArray(inst.at) ? inst.at : [0, 0, 0];
+    const doc = effectFor(inst.effect, live.effects ?? (() => null));
     const effects = ESSENTIAL_NAMES.includes(inst.effect) ? ESSENTIAL_NAMES : [...ESSENTIAL_NAMES, inst.effect ?? '?'];
     const params = Object.entries(doc?.params ?? {}).flatMap(([name, p]) => { const v = inst.params?.[name] ?? paramShown(doc, name); const k = `param|${name}`, hint = p.help;
       if (p.type === 'number') return [{ t: 'num', k, label: name, value: v, step: angleParam(p) ? 5 : (p.max ?? 10) - (p.min ?? 0) > 20 ? 10 : 0.05, dp: Number.isInteger(v) && (p.max ?? 0) > 20 ? 0 : 2, min: p.min, max: p.max, hint, ...(angleParam(p) ? { deg: true, ...(p.to.every((b) => /\.rotation\.velocity$/.test(String(b.path))) ? { rate: true } : {}) } : {}) }];
@@ -553,7 +553,6 @@ export function inspectSchema(ent, id, live = {}) {
       PA('effect', { label: 'effect', options: effects.map((v) => ({ v, label: v.startsWith('sha256:') || v.startsWith('eido:') ? `${doc?.name ?? 'stored'} (${v.slice(0, 15)}…)` : v })), hint: 'an Essential, or a stored effect document (upload {effect})' }),
       PA('playing', { label: 'playing', hint: 'off: no new particles; the living finish' }),
       PA('scale', { label: 'scale' }),
-      ...[0, 1, 2].map((i) => ({ t: 'num', k: `at|${i}`, label: `at ${'xyz'[i]}`, value: at[i], step: 0.05, dp: 2, ...limitsOf('particles', 'at'), hint: SPEC.particles.docs.at })),
       PA('part', { label: 'part', value: inst.part ?? '', placeholder: 'a node of its model (optional)', hint: 'emit from one part of its model' }),
       ...params,
       { t: 'btn', k: 'out', label: 'put it out', danger: true },
@@ -906,7 +905,7 @@ export function addOps(ent, id, name, value, live = {}) {
   if (own.errors.length || own.choice) return own;
   return { ops: [...np.ops, ...own.ops], errors: [], ...(np.brings ? { brings: np.brings } : {}) };
 }
-const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.parent?.offset) ? ent.parent.offset : Array.isArray(ent?.pos) ? ent.pos : [0, 0, 0]).map((v) => round(+v || 0, 4));
+const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.pos) ? ent.pos : [0, 0, 0]).map((v) => round(+v || 0, 4));
   return [p0, [p0[0], p0[1], round(p0[2] + 2, 4)]]; };
 export function mediaWrite(type, data) {
   const why = schemaRefusal(type, data);
@@ -1263,8 +1262,8 @@ export function editOps(ent, id, edits, live = {}) {
       case 'particles': {
         if (k === 'out') { comps.set('particles', null); break; }
         const next = modernize(comps.get('particles') ?? { ...c.particles });
-        if (k.startsWith('at|')) { const n = num(f, raw); if (n == null) break; next.at = [...(next.at ?? [0, 0, 0])]; next.at[+k.slice(3)] = round(n); }
-        else if (k.startsWith('param|')) { const name = k.slice(6); const v = f?.t === 'num' ? num(f, raw) : f?.t === 'check' ? bool(raw) : f?.t === 'color' ? (typeof raw === 'string' ? parseInt(raw.replace(/^#|^0x/i, ''), 16) : +raw) : String(raw ?? '').trim();
+        delete next.at;
+        if (k.startsWith('param|')) { const name = k.slice(6); const v = f?.t === 'num' ? num(f, raw) : f?.t === 'check' ? bool(raw) : f?.t === 'color' ? (typeof raw === 'string' ? parseInt(raw.replace(/^#|^0x/i, ''), 16) : +raw) : String(raw ?? '').trim();
           if (v == null || v === '') { const { [name]: _, ...rest } = next.params ?? {}; if (Object.keys(rest).length) next.params = rest; else delete next.params; }
           else next.params = { ...(next.params ?? {}), [name]: f?.t === 'num' ? round(v) : v }; }
         else if (k === 'part') { const v = String(raw ?? '').trim(); if (v) next.part = v; else delete next.part; }

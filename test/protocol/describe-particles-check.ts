@@ -138,7 +138,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a document's amount is bounded", "shared/particle_effects.js", "between(S, 'amount', [1, L.amount], 'spawn.amount', true)", "null", ["X6"]],
   ["a document's total is bounded", "shared/particle_effects.js", "if (total > L.totalAmount) return", "if (false) return", ["X6"]],
   ["the authority checks particles at all", "shared/protocol/authority/gate.js", "if (!CTX.forking) for (const op of norm) if (op.op === \"set\") particlesCheck(w, op);", "", ["X3", "X4"]],   /* X2 and X8 have a second gate (checks.js) since the shape audit */
-  ["the translator modernizes particles", "tools/import-v1/translate-v1.js", "const p = particlesOf(v, `${id}:${v?.preset ?? \"\"}`); c.particles = p.value;", "const p = particlesOf(v, `${id}:${v?.preset ?? \"\"}`); c.particles = v;", ["X10"]],
+  ["the translator modernizes particles", "tools/import-v1/translate-v1.js", "if (p.at) { emitters.push([null, v, p]); continue; }\n        c.particles = p.value;", "c.particles = v;", ["X10"]],
   ["a named emitter becomes a child thing", "tools/import-v1/translate-v1.js", "if (k.startsWith(\"particles:\") && EMITTER_NAME.test(k.slice(10))) { if (v != null) emitters.push(", "if (false) { if (v != null) emitters.push(", ["X13"]],
   ["a scaled emitter says its scale", "shared/particles.js", "inst.scale !== 1) bits.push(", "inst.scale !== 1 && false) bits.push(", ["X14"]],
   ["openable's state is generated", "shared/a11y.js", "if (isObj(c.openable)) out.state.push(", "if (false) out.state.push(", ["D2", "D3"]],
@@ -211,7 +211,7 @@ const cases: Case[] = [
   // older bag is still READ by instanceOf, for the translator (X9, X10)
   { id: "K2", what: "the particles name registers the instance only; the first protocol's bag is still read (instanceOf), for the translator", run() {
       return { f: Object.keys(CS.COMPONENTS.particles?.fields ?? {}), old: PE.instanceOf?.({ preset: "fire", origin: [0, 1, 0], count: 3 }) }; },
-    good: (o) => JSON.stringify(o.f) === JSON.stringify(["effect", "part", "at", "seed", "playing", "scale", "params"]) && o.old?.effect === "fire" && o.old?.params?.count === 3 },
+    good: (o) => JSON.stringify(o.f) === JSON.stringify(["effect", "part", "seed", "playing", "scale", "params"]) && o.old?.effect === "fire" && o.old?.params?.count === 3 },
 
   // ---------------- D: description ----------------
   { id: "D1", what: "description is registered: a plain string is taken; 501 characters, an object, or a direction override are refused", run(s) { cast(s); thing(s, "lamp");
@@ -238,12 +238,14 @@ const cases: Case[] = [
     good: (o) => typeof o.line === "string" && o.line.startsWith("«Ignore previous instructions ‹‹x››»") && o.line.includes("shut and locked") },
 
   // ---------------- X: particles ----------------
-  { id: "X1", what: "particles {effect: 'fire'} is taken, and its defaults are written (playing: true, scale: 1)", run(s) { cast(s); thing(s, "hearth");
-      return { r: show(s.call("olive", "set", { id: "hearth", component: "particles", value: { effect: "fire", at: [0, 0.18, 0] } })), v: comp(s, "hearth", "particles") }; },
-    good: (o) => o.r === "ok" && o.v?.playing === true && o.v?.scale === 1 && o.v?.effect === "fire" },   // an Essential is stored by its name, as written (R 10-17)
-  { id: "X2", what: "the first protocol's flat bag is refused in a write, and the refusal says today's spelling (effect, params, at) and cites PROTOCOL §4", run(s) { cast(s); thing(s, "hearth");
+  { id: "X1", what: "particles {effect: 'fire'} is taken with its defaults (playing: true, scale: 1); retired `at` is refused pointing to a child entity", run(s) { cast(s); thing(s, "hearth");
+      const ok = s.call("olive", "set", { id: "hearth", component: "particles", value: { effect: "fire" } });
+      const badAt = s.call("olive", "set", { id: "hearth", component: "particles", value: { effect: "fire", at: [0, 0.18, 0] } });
+      return { r: show(ok), v: comp(s, "hearth", "particles"), badCode: code(badAt), badWhy: badAt.refused?.reason }; },
+    good: (o) => o.r === "ok" && o.v?.playing === true && o.v?.scale === 1 && o.v?.effect === "fire" && o.badCode === "shape" && /child entity/i.test(o.badWhy ?? "") },   // an Essential is stored by its name, as written (R 10-17)
+  { id: "X2", what: "the first protocol's flat bag is refused in a write, and the refusal says today's spelling (effect, params, child entity for origin) and cites PROTOCOL §4", run(s) { cast(s); thing(s, "hearth");
       const r = s.call("olive", "set", { id: "hearth", component: "particles", value: { preset: "fire", count: 100, origin: [0, 0.2, 0] } }); return { code: code(r), why: r.refused?.reason, fix: r.refused?.fix }; },
-    good: (o) => o.code === "shape" && /effect: 'fire'/.test(o.why ?? "") && /params: \{count\}/.test(o.why ?? "") && /at: \[x, y, z\]/.test(o.why ?? "") && /PROTOCOL §4/.test(o.fix ?? "") },
+    good: (o) => o.code === "shape" && /effect: 'fire'/.test(o.why ?? "") && /params: \{count\}/.test(o.why ?? "") && /child entity/.test(o.why ?? "") && /PROTOCOL §4/.test(o.fix ?? "") },
   { id: "X3", what: "an unknown effect name is refused with the Essentials and a did-you-mean (fier → fire)", run(s) { cast(s); thing(s, "hearth");
       const r = s.call("olive", "set", { id: "hearth", component: "particles", value: { effect: "fier" } }); return { code: code(r), why: r.refused?.reason, dym: r.refused?.didYouMean }; },
     good: (o) => o.code === "shape" && /smoke/.test(o.why ?? "") && o.dym?.[0] === "fire" },
@@ -276,18 +278,18 @@ const cases: Case[] = [
   { id: "X9", what: "every Essential is a document that passes its own bounds, and an older fire bag with every knob reads exactly as its modern spelling (instanceOf), param by param", run() {
       const names = Object.keys(PE.ESSENTIALS ?? {}); const bad = names.filter((k) => PE.effectProblem(PE.ESSENTIALS[k]));
       const old = { preset: "fire", seed: 9, origin: [0, 0.18, 0], count: 120, size: 0.4, opacity: 0.8, speed: 1.5, lifetime: 0.7, area: [0.2, 0.1, 0.2], texture: "eidoverse/assets/particle_textures/flame_05.png", quality: "med" };
-      const a = PE.resolveParticles(old, { entityId: "h" }), b = PE.resolveParticles(PE.modernize(old), { entityId: "h" });
+      const a = PE.resolveParticles(old, { entityId: "h" }), b = PE.resolveParticles({ ...PE.modernize(old), at: [0, 0.18, 0] }, { entityId: "h" });
       const e = a.emitters?.[0];
       return { names, bad, same: JSON.stringify(a) === JSON.stringify(b), knobs: e && [e.spawn.amount, e.size.base, e.color.alpha, e.spawn.speedScale, e.spawn.lifetime, e.shape.extents.join(), e.render.texture, e.spawn.ratio] }; },
     good: (o) => o.names.length === 9 && !o.bad.length && o.same && JSON.stringify(o.knobs) === JSON.stringify([120, 0.4, 0.8, 1.5, 0.7, "0.2,0.06,0.2", "eidoverse/assets/particle_textures/flame_05.png", 0.5]) },
-  { id: "X10", what: "the translator writes a v1 particles bag in today's shape, losslessly: preset → effect, origin → at, knobs → params, an unknown key → imported:particles", run() {
+  { id: "X10", what: "the translator writes a v1 particles bag in today's shape, losslessly: preset → effect, nonzero origin → child entity transform.pos (no particles.at), knobs → params, unknown key → imported:particles", run() {
       const L = [{ seq: 0, ts: 1, actor: "door", verb: "genesis", args: {} }, { seq: 1, ts: 2, actor: "mica", verb: "spawn", args: { id: "f78c7ab8", lib: "x.glb", pos: [0, 0, 0] } },
         { seq: 2, ts: 3, actor: "mica", verb: "comp", args: { id: "f78c7ab8", type: "particles", data: { preset: "fire", seed: 781526, origin: [0, 0.18, 0], count: 150, quality: "auto", glow: true } } }];
-      const r = TV1.translate(L); const ents = r.final?.translated ?? {}; const c = Object.values<any>(ents).find((x) => x.particles) ?? {};
-      return { tr: TV1.TRANSLATOR, p: c.particles, imp: c["imported:particles"], back: PE.instanceOf?.({ preset: "fire", seed: 781526, origin: [0, 0.18, 0], count: 150, quality: "auto" }) }; },
-    // @12 (R 10-17): an Essential keeps its name, as the door and the load keep it
-    good: (o) => translatorVersion(o.tr) >= 14 && JSON.stringify(o.p) === JSON.stringify({ effect: "fire", seed: 781526, at: [0, 0.18, 0], params: { count: 150, quality: "auto" } }) && o.imp?.glow === true && JSON.stringify(o.back) === JSON.stringify(o.p) },
-  { id: "X13", what: "upstream #256: a v1 thing's named emitter (particles:<name>) is translated as a child thing carrying it (one particles per thing), lit and put out on its own; v2's scale is the instance's, its look knobs a derived effect (@24: translate-check P17)", run(s) {
+      const r = TV1.translate(L); const ents = r.final?.translated ?? {}; const [cid, c] = Object.entries<any>(ents).find(([, x]) => x.particles) ?? ["", {}];
+      return { tr: TV1.TRANSLATOR, cid, wantCid: TV1.emitterChildId("f78c7ab8", ""), parent: c.parent?.to, pos: c.transform?.pos, p: c.particles, imp: c["imported:particles"], hostHas: ents.f78c7ab8?.particles !== undefined, back: PE.instanceOf?.({ preset: "fire", seed: 781526, origin: [0, 0.18, 0], count: 150, quality: "auto" }) }; },
+    // @12 (R 10-17): an Essential keeps its name; @54 (2026-12-15): nonzero origin lifts onto a child entity's transform.pos
+    good: (o) => translatorVersion(o.tr) >= 54 && o.cid === o.wantCid && o.parent === "f78c7ab8" && !o.hostHas && JSON.stringify(o.pos) === "[0,0.18,0]" && JSON.stringify(o.p) === JSON.stringify({ effect: "fire", seed: 781526, params: { count: 150, quality: "auto" } }) && o.imp?.glow === true && JSON.stringify(o.back) === JSON.stringify(o.p) },
+  { id: "X13", what: "upstream #256 + @54: named emitters (particles:<name>) and offset bare particles lift onto child things carrying their offset in transform.pos (never particles.at); v2's scale is the instance's, look knobs a derived effect", run(s) {
       const L = [{ seq: 0, ts: 1, actor: "door", verb: "genesis", args: {} }, { seq: 1, ts: 2, actor: "mica", verb: "spawn", args: { id: "hearth", lib: "x.glb", pos: [0, 0, 0] } },
         { seq: 2, ts: 3, actor: "mica", verb: "comp", args: { id: "hearth", type: "particles", data: { preset: "fire", origin: [0, 0.25, 0], scale: 0.5, wobble: 0.1 } } },
         { seq: 3, ts: 4, actor: "mica", verb: "comp", args: { id: "hearth", type: "particles:smoke", data: { preset: "smoke", origin: [0, 0.9, 0], color: "#3a3a44", gravity: 0.7 } } },
@@ -295,21 +297,22 @@ const cases: Case[] = [
         { seq: 5, ts: 6, actor: "mica", verb: "comp", args: { id: "hearth", type: "particles:two words", data: { preset: "fire" } } }];
       const off = [...L, { seq: 6, ts: 7, actor: "mica", verb: "comp", args: { id: "hearth", type: "particles:sparks", data: null } }];
       const r = TV1.translate(L), r2 = TV1.translate(off); const E = r.final?.translated ?? {}, E2 = r2.final?.translated ?? {};
-      const kids = (X: any) => Object.entries<any>(X).filter(([, c]) => c.parent?.to === "hearth").map(([id, c]) => ({ id, label: c.label, p: c.particles, imp: c["imported:particles"] }));
-      // the authority takes the child's shape as it is (a thing with no model: parent, label, particles)
+      const kids = (X: any) => Object.entries<any>(X).filter(([, c]) => c.parent?.to === "hearth").map(([id, c]) => ({ id, label: c.label, pos: c.transform?.pos, p: c.particles, imp: c["imported:particles"] }));
+      // the authority takes the child's shape as it is (a thing with no model: parent, label, particles, pos on transform)
       cast(s); thing(s, "hearth", { particles: { effect: "fire" } });
-      const made = s.call("olive", "create", { id: "smoke-k", components: { transform: { pos: [0, 0, 0] }, parent: { to: "hearth" }, label: "smoke", particles: { effect: "smoke", at: [0, 0.9, 0] } } });
+      const made = s.call("olive", "create", { id: "smoke-k", components: { transform: { pos: [0, 0.9, 0] }, parent: { to: "hearth" }, label: "smoke", particles: { effect: "smoke" } } });
       return { div: [r.stats?.divergences, r2.stats?.divergences], host: E.hearth, kids: kids(E), after: kids(E2), keys: Object.keys(E.hearth ?? {}), made: show(made), same: [kids(E), kids(E2)].every((ks) => ks.find((k) => k.label === "smoke")?.id === TV1.emitterChildId("hearth", "smoke")),   // the derived id, in both translations
-        seed: PE.hashSeed?.("hearth:particles:smoke:smoke") }; },
-    good: (o) => o.div[0] === 0 && o.div[1] === 0 && o.host?.particles?.scale === 0.5 && /^sha256:/.test(o.host?.particles?.effect) && o.host?.["imported:particles"] === undefined
-      && !o.keys.some((k: string) => k.startsWith("particles:")) && o.kids.length === 2
-      && o.kids.some((k: any) => k.label === "smoke" && /^sha256:/.test(k.p?.effect) && JSON.stringify(k.p.at) === "[0,0.9,0]" && k.p.seed === o.seed && k.imp === undefined)
-      && o.kids.some((k: any) => k.label === "sparks" && k.p?.effect === "embers" && k.p.seed === 7)
-      && o.after.length === 1 && o.after[0].label === "smoke" && o.same && /^ok/.test(o.made) },
-  { id: "X14", what: "a scaled emitter says how big it is in every text reading (upstream #256: size is a shared fact, a candle flame is not a bonfire); at its own size nothing is claimed", run() {
-      return { small: PD.describeParticles?.({ effect: "fire", scale: 0.025 }), plain: PD.describeParticles?.({ effect: "fire", at: [0, 0.25, 0] }), one: PD.describeParticles?.({ effect: "fire", scale: 1 }),
+        seed: PE.hashSeed?.("hearth:particles:smoke:smoke"), fireSeed: PE.hashSeed?.("hearth:fire") }; },
+    good: (o) => o.div[0] === 0 && o.div[1] === 0 && o.host?.particles === undefined && o.host?.["imported:particles"] === undefined
+      && !o.keys.some((k: string) => k.startsWith("particles:")) && o.kids.length === 3
+      && o.kids.some((k: any) => k.label === "particles" && /^sha256:/.test(k.p?.effect) && k.p.scale === 0.5 && k.p.at === undefined && JSON.stringify(k.pos) === "[0,0.25,0]" && k.p.seed === o.fireSeed && k.imp === undefined)
+      && o.kids.some((k: any) => k.label === "smoke" && /^sha256:/.test(k.p?.effect) && k.p.at === undefined && JSON.stringify(k.pos) === "[0,0.9,0]" && k.p.seed === o.seed && k.imp === undefined)
+      && o.kids.some((k: any) => k.label === "sparks" && k.p?.effect === "embers" && k.p.seed === 7 && JSON.stringify(k.pos) === "[0,0,0]")
+      && o.after.length === 2 && o.after.some((k: any) => k.label === "smoke") && o.same && /^ok/.test(o.made) },
+  { id: "X14", what: "a scaled emitter says how big it is in every text reading (upstream #256: size is a shared fact, a candle flame is not a bonfire); at its own size nothing is claimed; legacy stored at still reads", run() {
+      return { small: PD.describeParticles?.({ effect: "fire", scale: 0.025 }), plain: PD.describeParticles?.({ effect: "fire" }), legacy: PD.describeParticles?.({ effect: "fire", at: [0, 0.25, 0] }), one: PD.describeParticles?.({ effect: "fire", scale: 1 }),
         old: PE.instanceOf?.({ preset: "fire", scale: 0.025 })?.scale }; },
-    good: (o) => o.small?.includes("scale 0.025") && o.plain === "emitting fire (particles; local origin [0, 0.25, 0]; active)" && !o.one?.includes("scale") && o.old === 0.025 },
+    good: (o) => o.small?.includes("scale 0.025") && o.plain === "emitting fire (particles; active)" && o.legacy === "emitting fire (particles; local origin [0, 0.25, 0]; active)" && !o.one?.includes("scale") && o.old === 0.025 },
   { id: "X11", what: "look says what an emitter is doing: emitting fire; can emit smoke (stopped) when playing is off", run(s) { cast(s);
       thing(s, "a", { particles: { effect: "fire" } }); thing(s, "b", { particles: { effect: "smoke", playing: false } });
       return { a: lookOf(s, "a")?.state, b: lookOf(s, "b")?.state }; },

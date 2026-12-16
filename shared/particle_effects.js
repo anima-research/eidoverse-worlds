@@ -2,7 +2,7 @@
 // (the built-in effects, by name), its params, and how an older value reads. Pure: the authority, every client, mcpl and
 // the translator import it, so they can't disagree about what an effect says or whether it's allowed.
 //
-// The instance: `particles {effect, part?, at?, seed?, playing?, scale?, params?}`. `effect` names a document: an
+// The instance: `particles {effect, part?, seed?, playing?, scale?, params?}`. `effect` names a document: an
 // Essentials name ("fire") or the content address of one stored in the world ("sha256:<64 hex>" or "eido:sha256/<64 hex>",
 // spec/EIDO-URIS.md). The document describes emitters as modules, in Godot's ParticleProcessMaterial vocabulary
 // (shared/particlesim.js runs it):
@@ -602,19 +602,22 @@ function jcs(v) {   // RFC 8785 for the plain JSON a document is (keys sorted, n
 }
 
 // ---- the instance ---------------------------------------------------------------------------------------------------
-// The first protocol's bag {preset, seed?, origin?, count?, size?, …} is still READ (PROTOCOL §4): preset is the effect,
-// origin is at, every other knob is the param of the same name. It is never written (the authority refuses it).
+// The first protocol's bag {preset, seed?, origin?, count?, size?, …} and earlier v2 `at` are still READ (PROTOCOL §4):
+// preset is the effect, every other knob is the param of the same name, and an already-stored `at`/`origin` still draws.
+// Neither is ever written (the authority refuses them; offset emitters sit on a child entity, PROTOCOL §9.2).
 export const LEGACY_FIELDS = Object.freeze(['preset', 'origin', 'count', 'size', 'opacity', 'speed', 'lifetime', 'area', 'texture', 'quality']);
 const LEGACY_PARAM_KEYS = ['count', 'size', 'opacity', 'speed', 'lifetime', 'area', 'texture', 'quality'];
-export const INSTANCE_FIELDS = Object.freeze(['effect', 'part', 'at', 'seed', 'playing', 'scale', 'params']);
+export const INSTANCE_FIELDS = Object.freeze(['effect', 'part', 'seed', 'playing', 'scale', 'params']);
 export const isLegacy = (v) => isObj(v) && v.effect === undefined && v.preset !== undefined;
-/** Any stored particles value (or grabbable.fx.particles) → the instance it means: {effect, part, at, seed, playing,
+/** Legacy offset `[x, y, z]` on an already-stored particles value (`at` or older `origin`), or null. */
+export const legacyOffsetOf = (v) => (isObj(v) ? (isVec(v.at) ? v.at : isVec(v.origin) ? v.origin : null) : null);
+/** Any stored particles value (or grabbable.fx.particles) → the instance it means: {effect, part, seed, playing,
  *  scale, params}. An older value's knobs become params (modernize, below, carries the rest at the top). */
 export function instanceOf(v) {
   if (!isObj(v)) return null;
   if (v.effect === undefined && v.preset !== undefined) {
     const params = {}; for (const k of LEGACY_PARAM_KEYS) if (v[k] !== undefined) params[k] = v[k];
-    return { effect: v.preset, ...(v.seed !== undefined ? { seed: v.seed } : {}), ...(v.origin !== undefined ? { at: v.origin } : {}), ...(typeof v.scale === 'number' ? { scale: v.scale } : {}), ...(Object.keys(params).length ? { params } : {}) };
+    return { effect: v.preset, ...(v.seed !== undefined ? { seed: v.seed } : {}), ...(typeof v.scale === 'number' ? { scale: v.scale } : {}), ...(Object.keys(params).length ? { params } : {}) };
   }
   const out = {}; for (const k of INSTANCE_FIELDS) if (v[k] !== undefined) out[k] = v[k];
   return out;
@@ -623,7 +626,7 @@ export function instanceOf(v) {
  *  neither spelling knows stay at the top for the caller to carry (imported:particles). */
 export function modernize(v) {
   if (!isLegacy(v)) return v;
-  const rest = {}; for (const [k, x] of Object.entries(v)) if (!LEGACY_FIELDS.includes(k) && k !== 'seed') rest[k] = x;
+  const rest = {}; for (const [k, x] of Object.entries(v)) if (!LEGACY_FIELDS.includes(k) && k !== 'seed' && k !== 'scale' && k !== 'at') rest[k] = x;
   return { ...instanceOf(v), ...rest };
 }
 /** The effect document a name means here: an Essential, or a stored one through lookup(blobName) (null: unknown or not
@@ -635,12 +638,12 @@ export function effectFor(name, lookup = () => null) {
 }
 /** Why an instance value isn't one the authority takes (the doc already found, or null when it isn't), or null. */
 export function instanceProblem(v, doc) {
-  if (!isObj(v)) return 'particles is {effect, part?, at?, seed?, playing?, scale?, params?}';
+  if (!isObj(v)) return 'particles is {effect, part?, seed?, playing?, scale?, params?}';
   const legacy = Object.keys(v).filter((k) => LEGACY_FIELDS.includes(k));
-  if (legacy.length) return `${legacy.join(', ')} ${legacy.length > 1 ? 'are' : 'is'} the first protocol's spelling (read in older values, never written): write {effect: '${typeof v.preset === 'string' ? v.preset : 'fire'}'${legacy.some((k) => LEGACY_PARAM_KEYS.includes(k)) ? `, params: {${legacy.filter((k) => LEGACY_PARAM_KEYS.includes(k)).join(', ')}}` : ''}${legacy.includes('origin') ? ', at: [x, y, z]' : ''}}`;
+  if (legacy.length) return `${legacy.join(', ')} ${legacy.length > 1 ? 'are' : 'is'} the first protocol's spelling (read in older values, never written): write {effect: '${typeof v.preset === 'string' ? v.preset : 'fire'}'${legacy.some((k) => LEGACY_PARAM_KEYS.includes(k)) ? `, params: {${legacy.filter((k) => LEGACY_PARAM_KEYS.includes(k)).join(', ')}}` : ''}}${legacy.includes('origin') ? ' on a child entity (parent {to}, transform {pos}) for an offset emitter' : ''}`;
+  if (v.at !== undefined) return 'at is retired (a component never offsets itself, PROTOCOL §9.2): put an offset emitter on a child entity (parent {to}, transform {pos})';
   if (typeof v.effect !== 'string' || !v.effect) return 'particles needs effect: an Essentials name or a stored effect\'s address (sha256:<64 hex>)';
   if (!doc) return isEssential(v.effect) ? null : effectBlobName(v.effect) ? `no effect ${v.effect} is stored in this world` : `'${v.effect}' isn't an Essentials effect (${ESSENTIAL_NAMES.join(', ')}); a document of your own goes by its address`;
-  if (v.at !== undefined && !(isVec(v.at) && v.at.every((x) => Math.abs(x) <= 8))) return 'at is [x, y, z] in its own frame, each within ±8 m (a far emitter is its own thing)';
   if (v.part !== undefined && !(typeof v.part === 'string' && v.part.length >= 1 && v.part.length <= 64)) return 'part names a node of its model (≤ 64)';
   if (v.scale !== undefined && !(isNum(v.scale) && v.scale >= 0.01 && v.scale <= 100)) return 'scale is a number 0.01..100';
   if (v.playing !== undefined && typeof v.playing !== 'boolean') return 'playing is true or false';
@@ -692,8 +695,9 @@ export function resolveParticles(v, { entityId = '', lookup = () => null } = {})
   const bad = effectProblem(applied, clamped);   // a param's value inside its own bounds may still take a field past this build's
   if (bad && !isEssential(inst.effect)) return { ok: false, why: `the effect, with its params: ${bad}` };
   if (clamped.length) { const c = [...new Set(clamped)]; notes.push(`clamped to this client's limits: ${c.slice(0, 8).join(', ')}${c.length > 8 ? ', …' : ''}`); }
-  const at = isVec(inst.at) ? inst.at.map((x) => Math.max(-8, Math.min(8, x))) : [0, 0, 0];
-  if (isVec(inst.at) && inst.at.some((x) => Math.abs(x) > 8)) notes.push('at is bounded to ±8 m — place a far emitter on its own thing');
+  const rawAt = legacyOffsetOf(v);
+  const at = rawAt ? rawAt.map((x) => Math.max(-8, Math.min(8, x))) : [0, 0, 0];
+  if (rawAt && rawAt.some((x) => Math.abs(x) > 8)) notes.push('at is bounded to ±8 m — place a far emitter on its own thing');
   const seed = isNum(inst.seed) ? Math.floor(inst.seed) >>> 0 : hashSeed(`${entityId}:${essentialNameOf(inst.effect) ?? inst.effect ?? ''}`);
   // a sub-emitter's target, from the document AS WRITTEN: one whose trigger this build doesn't know stays silent, never free-runs
   const driven = new Set((Array.isArray(raw.emitters) ? raw.emitters : []).flatMap((e) => (Array.isArray(e?.sub) ? e.sub.map((x) => x?.emitter) : [])));

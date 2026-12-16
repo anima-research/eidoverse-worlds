@@ -465,7 +465,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
 - **A load never writes to a stored value.** A world founded today is written in today's spelling from its first
   entry, so nothing repairs it. One write does happen when a server OPENS a world, and it is not a shape rewrite:
   holds left from before a restart are set down (`return-held`, the system's request; `settleOrphans`), the same
-  request a leave writes. A v1 world comes forward through the translator (`translate-v1@53`, §14), which writes today's spelling
+  request a leave writes. A v1 world comes forward through the translator (`translate-v1@54`, §14), which writes today's spelling
   (the shape audit's rules, `tools/import-v1/shapes.js`) and lifts v1's `sockets` maps into socket
   children with its own `lift-sockets {id, made, moved}` requests. The door refuses a write in a spelling renamed
   before release (`grabbable.pose`/`station.pose` → `anim`, a grip's `fingers` → `grasp`, a motion's old type
@@ -1364,6 +1364,17 @@ away from it.
   moved to radians on 10-17, before any document was stored.
 - **Rotations** are unit quaternions `[x, y, z, w]` (§9.1). **Axes** are
   3-vectors (`[0, 1, 0]`), not letters.
+- **Points can be data. Poses are entities. Nothing offsets itself.** An entity
+  is a transform node; its components sit at that transform and carry no
+  placement offset of their own. A component may hold bare position-only points
+  as content (path waypoints, climb rungs, orbit centre, a motion slot's pivot
+  point, centre of mass). Anything with position + rotation, or that something
+  rides, parents to, refers to by id, or switches/locks/animates alone, is an
+  entity (often a child under its host). The same rule applies inside a model
+  file's own glTF/VRM node graph (joints and rotated spots are glTF nodes;
+  sphere contacts and places are bare points in a node's frame). Remaining trial
+  breaches (`pivot`, `grabbable.grips`, `station.exit`) are frozen and migrating
+  off.
 - **Every vector names its frame** in its definition: the thing's own frame,
   its parent's, or the world's. (A particle effect's `gravity` is the
   world's; its other vectors are the emitter's: shared/particle_effects.js.)

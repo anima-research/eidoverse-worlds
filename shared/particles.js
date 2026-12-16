@@ -1,4 +1,4 @@
-import { ESSENTIALS, ESSENTIAL_NAMES, instanceOf, effectBlobName, effectFor, hashSeed, QUALITY_TIERS, essentialNameOf } from './particle_effects.js';
+import { ESSENTIALS, ESSENTIAL_NAMES, instanceOf, legacyOffsetOf, effectBlobName, effectFor, hashSeed, QUALITY_TIERS, essentialNameOf } from './particle_effects.js';
 import { quoted } from './text.js';
 
 export { hashSeed, QUALITY_TIERS };
@@ -38,8 +38,8 @@ export function describeParticles(data, { lookup = () => null } = {}) {
   if (!inst) return 'emitting something (particles; malformed declaration)';
   const known = !!essentialNameOf(inst.effect) || !!effectFor(inst.effect, lookup);
   const bits = ['particles'];
-  const o = Array.isArray(inst.at) && inst.at.length === 3 && inst.at.every((n) => typeof n === 'number' && Number.isFinite(n)) ? inst.at : null;
-  bits.push(`local origin [${(o ?? [0, 0, 0]).join(', ')}]`);
+  const o = legacyOffsetOf(data);
+  if (o) bits.push(`local origin [${o.join(', ')}]`);
   if (typeof inst.part === 'string') bits.push(`on its ${quoted(inst.part, 64)}`);
   if (typeof inst.scale === 'number' && Number.isFinite(inst.scale) && inst.scale !== 1) bits.push(`scale ${+inst.scale.toPrecision(3)}`);
   if (!known && !effectBlobName(inst.effect)) bits.push('effect unknown to this client');
