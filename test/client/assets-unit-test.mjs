@@ -23,8 +23,8 @@ globalThis.fetch = (...a) => fetchHandler(...a);
 const { works } = await import('../stubs/loadwork-stub.mjs');
 const { armBodyGate, bodyGateArmed, releaseBodyGate, bodyGateOpen, awaitBodyGate } = await import('../../client/lib/render/bodygate.js');
 const { fetchBytes, makeLoader, loadGLB, loadVRM } = await import('../../client/lib/assets.js');
-const { resolveWingFold, FOLD_CLIP } = await import('../../client/lib/avatar/wings.js');
-const { addFoldClip, writeGlb } = await import('../../tools/assets/wing-fold-clip.ts');
+const { resolveWingFold } = await import('../../client/lib/avatar/wings.js');
+const { WINGS_FOLDED } = await import('../../shared/wingpresence.js');
 const { parseGlb } = await import('../../server/glbparse.ts');
 
 const S = suite('assets-unit');
@@ -159,42 +159,55 @@ console.log('\nVRM LICENSE');
     check('an open gate is not waited on', !!scene?.isObject3D && !phasesOf('open').includes('body-first'), phasesOf('open').join('>')); }
 }
 
-// ---- 4. loadVRM production wiring: keeps only FOLD_CLIP wing keys (drops other clips & big buffers) ----
-console.log('\nVRM WING FOLD CLIP (loadVRM)');
+// ---- 4. loadVRM production wiring: extracts every named glTF clip once into vrm.userData.rigPoses ----
+console.log('\nVRM RIG POSES TABLE (loadVRM)');
 {
   const base = parseGlb(fixture(1, false));
   base.json.nodes.push({ name: 'L_Wing_Upper', rotation: [0, 0, 0, 1] });
   const wingIdx = base.json.nodes.length - 1;
   base.json.nodes[0].children = [...(base.json.nodes[0].children ?? []), wingIdx];
   const wantQ = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
-  const withFold = addFoldClip(base.json, base.bin, new Map([['L_Wing_Upper', wantQ]]));
-  // Add a decoy sibling action (`wave`) with 200 keyframes that loadVRM must drop (S5)
-  const nWave = 200, off = (withFold.bin.length + 3) & ~3;
-  const bin = new Uint8Array(off + nWave * 20), dv = new DataView(bin.buffer);
-  bin.set(withFold.bin, 0);
+  // Build a BIN chunk with 2-key `wings-folded` + 200-key `wave` clips: loadVRM keeps BOTH names as 4-number first keys
+  const nWave = 200, foldBytes = 8 + 32, waveOff = foldBytes;
+  const bin = new Uint8Array(waveOff + nWave * 20), dv = new DataView(bin.buffer);
+  dv.setFloat32(0, 0, true); dv.setFloat32(4, 1, true);
+  for (let k = 0; k < 4; k++) { dv.setFloat32(8 + k * 4, wantQ[k], true); dv.setFloat32(24 + k * 4, wantQ[k], true); }
   for (let i = 0; i < nWave; i++) {
-    dv.setFloat32(off + i * 4, i * 0.01, true);
-    dv.setFloat32(off + nWave * 4 + i * 16 + 12, 1, true);
+    dv.setFloat32(waveOff + i * 4, i * 0.01, true);
+    dv.setFloat32(waveOff + nWave * 4 + i * 16 + 12, 1, true);
   }
-  withFold.json.buffers[0].byteLength = bin.length;
-  const bvT = withFold.json.bufferViews.push({ buffer: 0, byteOffset: off, byteLength: nWave * 4 }) - 1;
-  const bvV = withFold.json.bufferViews.push({ buffer: 0, byteOffset: off + nWave * 4, byteLength: nWave * 16 }) - 1;
-  const aT = withFold.json.accessors.push({ bufferView: bvT, componentType: 5126, count: nWave, type: 'SCALAR', min: [0], max: [(nWave - 1) * 0.01] }) - 1;
-  const aV = withFold.json.accessors.push({ bufferView: bvV, componentType: 5126, count: nWave, type: 'VEC4' }) - 1;
-  withFold.json.animations.push({ name: 'wave', samplers: [{ input: aT, output: aV, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }] });
-  const vrmBytes = writeGlb(withFold.json, bin);
+  base.json.buffers = [{ byteLength: bin.length }];
+  base.json.bufferViews = [
+    { buffer: 0, byteOffset: 0, byteLength: 8 },
+    { buffer: 0, byteOffset: 8, byteLength: 32 },
+    { buffer: 0, byteOffset: waveOff, byteLength: nWave * 4 },
+    { buffer: 0, byteOffset: waveOff + nWave * 4, byteLength: nWave * 16 },
+  ];
+  base.json.accessors = [
+    { bufferView: 0, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] },
+    { bufferView: 1, componentType: 5126, count: 2, type: 'VEC4' },
+    { bufferView: 2, componentType: 5126, count: nWave, type: 'SCALAR', min: [0], max: [(nWave - 1) * 0.01] },
+    { bufferView: 3, componentType: 5126, count: nWave, type: 'VEC4' },
+  ];
+  base.json.animations = [
+    { name: WINGS_FOLDED, samplers: [{ input: 0, output: 1, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: wingIdx, path: 'rotation' } }] },
+    { name: 'wave', samplers: [{ input: 2, output: 3, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }] },
+  ];
+  const vrmBytes = glbOf(base.json, bin);
   fetchHandler = async (p) => /\.vrm/.test(p)
     ? new Response(vrmBytes, { status: 200, headers: { 'content-length': String(vrmBytes.byteLength) } })
     : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
   const vrm = await loadVRM('wing-fold-wiring.vrm');
-  const anims = vrm?.scene?.animations ?? [];
-  const t = anims[0]?.tracks?.[0];
+  const poses = vrm?.userData?.rigPoses ?? {};
+  const foldKey = poses[WINGS_FOLDED]?.bones?.L_Wing_Upper;
+  const waveKey = poses.wave?.bones?.root;
   const node = vrm?.scene?.getObjectByName('L_Wing_Upper');
-  const resolved = node ? resolveWingFold([{ node, rest: node.quaternion.clone() }], anims) : null;
-  check('loadVRM retains only wings-folded (drops decoy wave clip), copies first key to 16-byte buffer, and feeds resolveWingFold',
-    anims.length === 1 && anims[0].name === FOLD_CLIP && t?.values?.byteLength === 16 && t?.values?.buffer?.byteLength === 16
+  const resolved = node ? resolveWingFold([{ node, rest: node.quaternion.clone() }], poses[WINGS_FOLDED]) : null;
+  check('loadVRM extracts all named glTF clips into vrm.userData.rigPoses as plain 4-number first keys and feeds resolveWingFold',
+    Array.isArray(foldKey) && foldKey.length === 4 && Array.isArray(waveKey) && waveKey.length === 4
+    && (vrm?.scene?.animations?.length ?? 0) === 0
     && resolved?.source === 'clip',
-    `anims=${anims.map((a) => a.name).join(',')}, buf=${t?.values?.buffer?.byteLength}, src=${resolved?.source}`);
+    `poses=${Object.keys(poses).join(',')}, anims=${vrm?.scene?.animations?.length}, src=${resolved?.source}`);
 }
 
 S.done();

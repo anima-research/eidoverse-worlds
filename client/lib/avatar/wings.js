@@ -1,6 +1,8 @@
 import { THREE } from '../core.js';
 import { BREATH } from '../../../shared/breath.js';
-import { WINGS_FOLDED, WING_RE, firstQuatOfTrack } from '../../../shared/wingpresence.js';
+import { WINGS_FOLDED } from '../../../shared/wingpresence.js';
+
+const WING_RE = /^([LR])_Wing_(Upper|Lower)(?:_(\d+))?$/;
 
 // Wings, when a rig has them: [LR]_Wing_(Upper|Lower)[_<n>], four chains off the clavicles, any length. The flap
 // is procedural, not a clip: VRMA addresses only humanoid bones, and the wings must stop being driven the instant
@@ -34,8 +36,7 @@ export const WING_POWER = {
 // inherits the ragdoll handover. Read out of the authored Blender action (wings-folded_1.asset.blend): quaternions
 // local to each bone's rest, in three.js [x,y,z,w] order (Blender stores [w,x,y,z]).
 // This is the DEFAULT fold, authored on mythos-wings. A rig may carry its own as a one-frame glTF animation named
-// FOLD_CLIP (docs/reference/POSE-WIRE.md: a pose names only its bones; a name a rig doesn't know is its default).
-export const FOLD_CLIP = WINGS_FOLDED;
+// WINGS_FOLDED (docs/reference/POSE-WIRE.md: a pose names only its bones; a name a rig doesn't know is its default).
 const WING_FOLDED = {
   L_Wing_Lower: [-0.19528, +0.01928, +0.08113, +0.97720],
   L_Wing_Lower_1: [+0.00000, +0.00000, -0.14119, +0.98998],
@@ -71,13 +72,12 @@ const _wup = new THREE.Vector3();
 const _wsw = new THREE.Quaternion();
 const DEG = Math.PI / 180;
 
-/** Each wing's fold, as a rotation local to its rest: from the rig's own FOLD_CLIP when it carries one, else
- *  WING_FOLDED. A clip key is the bone's absolute local rotation, so fold = rest⁻¹ · key. Only quaternion tracks on
- *  the wing nodes found are read (the clip can't move a humanoid, face or other bone); a wing bone the clip doesn't
- *  name stays at rest. A clip that can't be trusted (multiple FOLD_CLIP clips, a repeated wing name, more than one
- *  rotation track for the same wing bone, zero matching wing rotation tracks, or a key that isn't four finite numbers
- *  of plausible length) is refused whole, for WING_FOLDED, with the reason. */
-export function resolveWingFold(found, clips) {
+/** Each wing's fold, as a rotation local to its rest: from the rig's own WINGS_FOLDED entry in vrm.userData.rigPoses
+ *  when present, else WING_FOLDED. A clip key is the bone's absolute local rotation, so fold = rest⁻¹ · key. Only the
+ *  wing nodes found are read (a pose can't move a humanoid, face or other bone); a wing bone the pose doesn't name
+ *  stays at rest. A pose with an extraction error, zero matching wing keys, or a key that isn't four finite numbers of
+ *  plausible length is refused whole, for WING_FOLDED, with the reason. */
+export function resolveWingFold(found, pose) {
   const shared = (reason = null) => ({
     source: 'default',
     reason,
@@ -86,34 +86,21 @@ export function resolveWingFold(found, clips) {
       return [w, q ? new THREE.Quaternion(q[0], q[1], q[2], q[3]) : null];
     })),
   });
-  const matches = (clips ?? []).filter((c) => c?.name === FOLD_CLIP);
-  if (!matches.length) return shared();
-  if (matches.length > 1) return shared(`more than one ${FOLD_CLIP} clip`);
-  const clip = matches[0];
-  const byName = new Map();
-  for (const w of found) {
-    if (byName.has(w.node.name)) return shared(`wing node "${w.node.name.slice(0, 40)}" appears twice`);
-    byName.set(w.node.name, w);
-  }
+  if (!pose) return shared();
+  if (pose.error) return shared(pose.error);
+  const bones = pose.bones ?? {};
   const folds = new Map(found.map((w) => [w, new THREE.Quaternion()]));
-  const seen = new Set();
-  for (const t of clip.tracks ?? []) {
-    const dot = typeof t?.name === 'string' ? t.name.lastIndexOf('.') : -1;
-    if (dot < 0 || t.name.slice(dot + 1) !== 'quaternion') continue;
-    const w = byName.get(t.name.slice(0, dot));
-    if (!w) continue;
-    if (seen.has(w)) return shared(`${w.node.name}: more than one rotation track`);
-    seen.add(w);
-    const v = firstQuatOfTrack(t);
-    if (!v) return shared(`${w.node.name}: no key`);
+  let matched = 0;
+  for (const w of found) {
+    const v = bones[w.node.name];
+    if (!v) continue;
+    matched++;
     const len = Math.hypot(v[0], v[1], v[2], v[3]);
-    if (!Number.isFinite(v[0]) || !Number.isFinite(v[1]) || !Number.isFinite(v[2]) || !Number.isFinite(v[3]) || len < 0.5 || len > 2) {
-      return shared(`${w.node.name}: key is not a rotation`);
-    }
+    if (!Number.isFinite(len) || len < 0.5 || len > 2) return shared(`${w.node.name}: key is not a rotation`);
     const key = new THREE.Quaternion(v[0], v[1], v[2], v[3]).normalize();
     folds.get(w).copy(w.rest).invert().multiply(key).normalize();
   }
-  if (!seen.size) return shared('no wing rotation track');
+  if (!matched) return shared('no wing rotation track');
   return { source: 'clip', reason: null, folds };
 }
 
@@ -162,10 +149,10 @@ export class Wings {
     });
     if (!found.length) return;
     found.sort((a, b) => a.depth - b.depth);
-    const fold = resolveWingFold(found, this.a.vrm.scene.animations);
+    const fold = resolveWingFold(found, this.a.vrm.userData?.rigPoses?.[WINGS_FOLDED]);
     this.foldSource = fold.source;
     for (const w of found) w.fold = fold.folds.get(w) ?? null;
-    if (fold.reason) console.warn(`[wings] ${FOLD_CLIP} clip refused (${fold.reason}); using the default fold`);
+    if (fold.reason) console.warn(`[wings] ${WINGS_FOLDED} clip refused (${fold.reason}); using the default fold`);
     this._wings = found;
     this.a.__wingRest = new Map(found.map((w) => [w.node, w.rest]));
   }
