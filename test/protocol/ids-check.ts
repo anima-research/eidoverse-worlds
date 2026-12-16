@@ -229,12 +229,12 @@ await C("H6", "a person's lock question names the locked thing by what they call
   return [named === "It rides “tbl”, which is locked by bob." && bare.includes(id) && /lockBody\(r, req\.args\?\.id, thingName\)/.test(ep), [named, bare]]; });
 
 // ---- G: the fixture seam ----
-await C("G1", "fixtureIds (tests' fixtures seed known ids, like a fork's copy) is called from no runtime file", () => {
+await C("G1", "fixtureIds (tests' fixtures seed known ids, like a fork's copy) and untypedLoud (an untyped reply field throws) are called from no runtime file", () => {
   const roots = ["server", "mcpl", "client/lib", "client/src", "shared"]; const hits = [];
   const walk = (d) => { if (!fs.existsSync(path.join(T, d))) return; for (const f of fs.readdirSync(path.join(T, d), { withFileTypes: true })) {
     const p = path.join(d, f.name); if (f.isDirectory()) { if (f.name !== "node_modules") walk(p); continue; }
     if (!/\.(js|ts|mjs)$/.test(f.name) || /-test\.|-check\.|-probe\./.test(f.name)) continue;
-    const s = read(p), rel = p.split(path.sep).join("/"); if (/\bfixtureIds\b/.test(s) && rel !== "shared/protocol/authority.js") hits.push(rel); } };   // "/" on every OS (Windows joined with "\\", CI 10-21)   // named at all (an import alias would dodge a call pattern)
+    const s = read(p), rel = p.split(path.sep).join("/"); if (/\bfixtureIds\b/.test(s) && rel !== "shared/protocol/authority.js") hits.push(rel); if (/\buntypedLoud\b/.test(s) && rel !== "shared/protocol/perceive.js") hits.push(rel); } };   // "/" on every OS (Windows joined with "\\", CI 10-21)   // named at all (an import alias would dodge a call pattern)
   roots.forEach(walk);
   return [typeof D.fixtureIds === "function" && !hits.length, hits]; });
 

@@ -450,7 +450,7 @@ const cases: Case[] = [
       // a switched-off socket isn't there for vic, who doesn't inspect (it answers as "nope" did, and isn't listed); made a builder, he is told it is switched off
       s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "builder" } });
       return { ...o, home, later, offBuilder: go("k2", { to: "rack", socket: "off" }) }; },
-    good: (o) => JSON.stringify(o) === JSON.stringify({ in: ["hook", null], near: ["east", null], full: ["occupied", "vic"], fit: ["doesnt-fit", "vic"], none: ["not-found", "vic"], noneFix: "its sockets: hook", off: ["not-found", "vic"], locked: ["locked", "vic"], reach: ["out-of-reach", "vic"], both: ["shape", "vic"], alone: ["shape", "vic"], home: ["doesnt-apply", "vic"], later: ["east", 30], offBuilder: ["disabled", "vic"] }) },
+    good: (o) => JSON.stringify(o) === JSON.stringify({ in: ["hook", null], near: ["east", null], full: ["occupied", "vic"], fit: ["doesnt-fit", "vic"], none: ["not-found", "vic"], noneFix: "its sockets: hook", off: ["not-found", "vic"], locked: ["rights", "vic"], reach: ["out-of-reach", "vic"], both: ["shape", "vic"], alone: ["shape", "vic"], home: ["doesnt-apply", "vic"], later: ["east", 30], offBuilder: ["disabled", "vic"] }) },
   { id: "R7", what: "taken back out of its socket, it's an ordinary grab, and the put that follows deletes the parent", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"] } }, { place: { at: [0, 0] } });
       s.call("olive", "create", { id: "key", model: "book", components: { grabbable: { who: "basic", fits: ["key"] } }, place: { at: [1, 0] } });
@@ -719,7 +719,7 @@ const cases: Case[] = [
       return { grab: show(grab), lock: show(lock), leave: show(left), holds: Object.keys(s.w().presence.holds), how: comp(s, "board", "t/how") ?? null,
         cause: lact ? s.entries()[lact.cause]?.verb ?? null : null, trigger: lact?.body?.trigger?.actor ?? null, by: lact?.body?.event?.by ?? null, ret }; },
     good: (o) => o.grab === "ok" && o.lock === "ok" && o.leave === "ok" && !o.holds.length && o.how === "left" && o.cause === "return-held" && o.trigger === "vic" && o.by === "vic"
-      && o.ret.length === 1 && o.ret[0].holder === "vic" && o.ret[0].why === "locked" },
+      && o.ret.length === 1 && o.ret[0].holder === "vic" && o.ret[0].why === "rights" },   // the drop's refusal to a basic holder: a lock's one line (roles-check IN18)
   { id: "U3d", what: "bot a leave whose return-held append fails (disk) keeps the hold, so a retried leave still finds the thing and puts it back; the hold ends only once the return is logged", run(s) { cast(s, true);
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); const grab = s.call("vic", "grab", { id: "ball" });
@@ -738,7 +738,7 @@ const cases: Case[] = [
       const before = JSON.stringify(s.w().presence.holds?.ball?.pose?.pos ?? null);
       const t = s.call("vic", "throw", { id: "ball", v: [0, 2, 2], pos: [0.3, 1.2, 0.9] });
       return { g: show(g), lock: show(lock), t: code(t) ?? show(t), before, after: JSON.stringify(s.w().presence.holds?.ball?.pose?.pos ?? null) }; },
-    good: (o) => o.g === "ok" && o.lock === "ok" && o.t === "locked" && o.before !== "null" && o.after === o.before },
+    good: (o) => o.g === "ok" && o.lock === "ok" && o.t === "rights" && o.before !== "null" && o.after === o.before },   // a lock: a basic holder's one line (roles-check IN18)
   { id: "U7", what: "a return its plan refuses (here, its home parent now rides inside it: a loop) is told to the operator once per thing and release, not at every request", run(s) { cast(s);
       s.call("olive", "create", { id: "tbl", model: "crate", place: { at: [0, 0] } });
       s.call("olive", "create", { id: "ball", model: "ball", components: { grabbable: { who: "basic", returnAfter: 30 } }, place: { at: [1, 0] } });
@@ -786,14 +786,15 @@ const cases: Case[] = [
       s.call("vic", "grab", { id: "book2", hand: "left" }); s.call("olive", "set", { id: "book2", component: "lock", value: true });
       const plain = s.call("vic", "put", { id: "book2" });
       return { g: show(g), lock: show(lock), p: code(p) ?? show(p), home, held: s.w().presence.holds?.torch?.by ?? null, plain: code(plain) ?? show(plain) }; },
-    good: (o) => o.g === "ok" && o.lock === "ok" && o.p === "locked" && !o.home && o.held === "vic" && o.plain === "locked" },
+    good: (o) => o.g === "ok" && o.lock === "ok" && o.p === "rights" && !o.home && o.held === "vic" && o.plain === "rights" },   // a lock: a basic holder's one line (roles-check IN18)
   { id: "U10", what: "a grab or punt a lock stops says who may lift that lock (review of #260, protocol core I73): an owner's lock says owners only and names its locker, and a builder's names the Builder role and up (recut B2: strength = the setter's rank)", run(s) { cast(s, true);
       s.call("olive", "create", { id: "tome", model: "book", components: { grabbable: { who: "basic" }, physics: { kind: "dynamic" } }, place: { at: [0.3, 0] } });
       s.call("olive", "set", { id: "tome", component: "lock", value: true });
       s.call("bob", "move", { to: [0.3, 0, 0.6] }); const g = s.call("bob", "grab", { id: "tome" }), p = s.call("bob", "punt", { id: "tome", power: 2 });
       s.call("bob", "create", { id: "slate", model: "book", components: { grabbable: { who: "basic" } }, place: { at: [-0.3, 0] } });
       s.call("bob", "set", { id: "slate", component: "lock", value: true });
-      s.call("vic", "move", { to: [-0.3, 0, 0.6] }); const v = s.call("vic", "grab", { id: "slate" });
+      // a lock is inspection: bob (a builder) reads it; a basic reader is told one line (roles-check IN18)
+      s.call("bob", "move", { to: [-0.3, 0, 0.6] }); const v = s.call("bob", "grab", { id: "slate" });
       return { g: [code(g), g.refused?.fix], p: [code(p), p.refused?.fix], v: [code(v), v.refused?.fix] }; },
     good: (o) => o.g[0] === "locked" && /^owners only \(it was locked by .*olive.*\) can unlock it first/.test(o.g[1] ?? "") && !/builder/.test(o.g[1] ?? "")
       && o.p[0] === "locked" && /^owners only \(it was locked by .*olive.*\) can unlock it first/.test(o.p[1] ?? "")

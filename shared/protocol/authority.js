@@ -112,7 +112,7 @@ export function request(w, actor, verb, args = {}) {
     if (w.exists && FEATURE_VERBS.has(verb) && !declaredBefore(featureDecision(w.entries, KNOWN_FEATURES), FEATURE_VERBS.get(verb), w.entries.length))
       { const u = undeclared([FEATURE_VERBS.get(verb)]); refuse("unsupported-feature", u.reason, u.fix, { features: [FEATURE_VERBS.get(verb)], verb }); }
     if (w.exists && verb !== "help" && verb !== "leave" && CTX.operator !== actor && isBanned(w, actor)) refuse("banned", `${said(actor)} is banned from this world`, "the moderator log says so; ask a moderator");
-    CTX.seen = askerSees(w, actor); CTX.alias = null;
+    CTX.seen = askerSees(w, actor); CTX.alias = null; CTX.verb = verb;
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
     const own = !CTX.forking;
     if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = workOf(w); }
@@ -149,11 +149,17 @@ export function request(w, actor, verb, args = {}) {
 /** What the asker may name (perceive.js): null when they inspect, or the request isn't one person's (an operator, a
  *  fork); else whether a thing id is one they perceive. Refusals read it (guess, and the checks below): for a
  *  reader without inspect, a thing they can't perceive answers exactly like a thing that isn't there. */
-function askerSees(w, actor) {
-  if (!w.exists || CTX.forking || CTX.operator === actor || inspects(effective(w.state(), actor))) return null;
+function askerSees(w, actor) { return CTX.forking || CTX.operator === actor ? null : readerSees(w, actor); }
+/** askerSees for one person, outside a request (a frame the server pushes them): null when they inspect. */
+function readerSees(w, actor) {
+  if (!w.exists || inspects(effective(w.state(), actor))) return null;
   // a thing in your own hand stays yours to perceive, so you can still put it down when it is hidden
   return (id) => perceivable(w.state(), id) || w.presence?.holds?.[id]?.by === actor;
 }
+UP.readerSees = readerSees;
+/** A person's inbox messages as the inbox verb tells them (perceivedReply): server/worldlog.ts forwardInbox's body-inbox. */
+export function inboxSeen(w, actor, messages) { const sees = readerSees(w, actor);
+  return sees ? perceivedReply({ ok: true, messages }, w.state(), sees, w.everIds?.()).messages ?? [] : messages; }
 /** The verbs every success of which needs build (or owner): a reader without inspect (so without build: perceive.js
  *  inspects) is refused `rights` by the dispatch, before anything they named is read, so no answer of these tells them
  *  whether a thing exists, what it holds or how it is made. A reader who inspects is answered by the verb, as before. */

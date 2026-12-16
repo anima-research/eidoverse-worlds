@@ -98,6 +98,11 @@ export function perceivedState(st, viewer) {
  *  perceive, authority.js guessThing; what a thing they perceive rests on; what stopped them, when they perceive it),
  *  a thing or a word ("ground"), and read as neither. */
 const T = "thing", A = "actor", S = "seen", W = "word";
+/** A field a record of the table doesn't list: not told (fails closed), and loud in tests (untypedLoud). */
+const U = "untyped";
+let LOUD = false;
+/** Tests only (test/harness/fixture-ids.ts; ids-check G1 keeps runtime files off it): an untyped field throws instead. */
+export function untypedLoud(on = true) { LOUD = !!on; }
 /** A field told as the verb built it: already projected for this reader (history's entries: entryFor; a component's
  *  value: perceivedValue). */
 const TOLD = "told";
@@ -105,27 +110,40 @@ const TOLD = "told";
 class Via { constructor(project, shape) { this.project = project; this.shape = shape; } }
 /** The fields a note, a warning, a refusal's problem or a skip may name things or people in (they share field names,
  *  and each name means one thing in all of them). */
-const NAMES = { id: T, with: T, above: T, into: T, in: T, to: T, host: T, socket: T, carried: T, fell: T, setDown: T, flying: T, frozen: T,
-  stamped: T, unstamped: T, ids: T, cleared: T, removed: T, kept: T, keptYours: T, orphaned: T, copied: T, as: T, snapped: { to: T }, passedOver: { to: T },
-  unwired: [{ to: T }], unbound: [{ to: T }], takenFrom: A, madeBy: A, who: A, by: A };
-/** Every field an ok reply may carry to a reader without inspection, and where its things and people are. A string's
- *  place says what it is: T and A (a list of them too, item by item), [shape] a list, {field: shape} a record (a field
- *  not listed holds words), "*" every other field, "*keys" an object keyed by things. A field not listed isn't told: a
- *  reply grows one for such a reader only by being listed here, so a new one fails closed (as the registry's `perceived`
- *  does). A string anywhere else is a word, never read as an id, whatever a thing is called ("sit", "ball", "ann"). */
+const NAMES = { id: T, with: T, above: T, into: T, in: T, to: T, socket: T, carried: T, fell: T, setDown: T, flying: T, frozen: T,
+  stamped: T, unstamped: T, ids: T, cleared: T, removed: T, kept: T, keptYours: T, orphaned: T, copied: T, as: T, snapped: { to: T }, passedOver: { to: T, why: W },
+  unwired: [{ to: T }], unbound: [{ to: T }], takenFrom: A, tookFromHand: A, madeBy: A, who: A, by: A, overwrote: { by: A, seq: W },
+  why: W, kind: W, field: W, component: W, comp: W, thrown: W, pulled: W, sent: W, goesHome: W, reset: W, vacated: W, gap: W, bounds: W, depth: W, at: W };
+NAMES.skipped = [NAMES];
+/** Every field a reply may carry to a reader without inspection, and where its things and people are. A string's place
+ *  says what it is: T and A (a list of them too, item by item), W a word (and all under it), [shape] a list, {field:
+ *  shape} a record, "*" every other field of one, "*keys" an object keyed by things. A field the table doesn't list,
+ *  at the top or in a record, isn't told (U: fails closed, and throws in tests), so a reply grows one for such a reader
+ *  only by being listed here, as the registry's `perceived` does. NO: told only to those who inspect. A string at W is
+ *  a word, never read as an id, whatever a thing is called ("sit", "ball", "ann"). */
+const NO = "not told";
 const REPLY = {
   ok: W, dry: W, recorded: W, seq: W, head: W, act: W, txn: W, at: W, inHandAt: W, hand: W, second: W, note: W, release: W, from: W, v: W, volley: W,
   next: W, more: W, left: W, pose: W, driver: W, consent: W, outcome: W, delivered: W, class: W, table: W, now: W, channels: W, until: W, logged: W,
   truncated: W, total: W, bounds: W, size: W, front: W, surfaces: W, models: W, blueprints: W, components: W, statuses: W, server: W, effects: W,
   src: W, name: W, effect: W, undid: W, sculpted: W, grip: W, offset: W, state: W, attempts: W, blocked: W, verbs: W, verb: W, doc: W, oneOf: W,
-  args: W, example: W, held: W,
-  id: T, holding: T, flying: T, carrying: T, wakes: T, lifts: T, resettles: T, ids: { "*": T },
-  settled: { id: T, in: T, home: { parent: { to: T } } }, attach: { to: T, host: T },
-  cameToRest: [{ id: T, on: S }], unsettled: [{ id: T }], dropped: [{ id: T }], vacates: [{ who: A, socket: T }],
-  things: [{ id: T, in: T, heldBy: A, sockets: [{ id: T }] }], bodies: [{ id: A, posedBy: A, draggedBy: A, touchedBy: A }],
-  handled: A, of: A, touching: A, warned: A, muted: A, kicked: A, banned: A, unmuted: A, unbanned: A, you: { id: A }, ended: [{ actor: A }],
-  cleared: [{ from: A, target: A }], records: [{ who: A, by: A, actor: A }], messages: [{ socket: T, host: T, by: A, from: A, to: A }],
-  notes: [NAMES], warnings: [NAMES], refs: [{ id: T }], inFlight: { "*keys": T },
+  args: W, example: W, held: W, target: W, operator: W,
+  script: NO,
+  id: T, holding: T, flying: T, carrying: T, resettles: T,
+  settled: { id: T, in: T, pos: W, home: { parent: { to: T }, pos: W, q: W, scale: W } },
+  attach: { to: T, host: T, socket: W, action: W, who: W, sync: W, reach: W, poses: W, pose: W, look: W, leave: W, leaveBy: W, input: W, hold: W,
+    fromSeat: W, exit: W, enter: W, approach: W, anchor: W },
+  cameToRest: [{ id: T, on: S, at: W, secondsAgo: W, lost: W }], unsettled: [{ id: T, at: W, launch: W, why: W }], dropped: [{ id: T, ok: W, refused: W }],
+  vacates: [{ who: A, socket: T }],
+  things: [{ id: T, in: T, heldBy: A, sockets: [{ id: T, name: W, as: W }], name: W, description: W, can: W, state: W, at: W, moving: W, atRest: W,
+    heldAt: W, heldIn: W, grab: W, actions: W, openable: W, says: W, notForYou: W, depth: W }],
+  bodies: [{ id: A, posedBy: A, draggedBy: A, touchedBy: A, at: W, shield: W }],
+  handled: A, of: A, touching: A, warned: A, muted: A, kicked: A, banned: A, unmuted: A, unbanned: A, you: { id: A, role: W, rank: W, permissions: W },
+  ended: [{ actor: A, class: W }], cleared: [{ from: A, target: A, state: W, point: W, name: W, limb: W }],
+  records: [{ who: A, by: A, actor: A, at: W, channels: W, inForce: W, name: W, reason: W, role: W, seq: W, src: W, ts: W, until: W, verb: W }],
+  messages: [{ socket: T, host: T, by: A, from: A, to: A, type: W, n: W, why: W, at: W, kind: W, cls: W, class: W, consent: W, spec: W, limb: W, point: W,
+    fix: W, code: W }],
+  notes: [NAMES], warnings: [NAMES], refs: [{ id: T, born: W }], inFlight: { "*keys": T, "*": W },
   entries: TOLD,
   // help's world is the world's card (perceived); a use's world is what @world's scripts made of it (inspection)
   world: new Via((v) => (Array.isArray(v) ? undefined : v), W),
@@ -133,10 +151,12 @@ const REPLY = {
     ? Object.fromEntries(Object.entries(c).filter(([k]) => perceivedComp(id, k)).map(([k, x]) => [k, perceivedValue(k, x, sees)]).filter(([, x]) => x !== undefined)) : c])) : v),
   { "*keys": T, "*": TOLD }),
   would: new Via((v, sees) => (Array.isArray(v) ? v.filter((o) => isObj(o) && sees(o.id) && (o.comp === undefined || perceivedComp(o.id, o.comp)))
-    .map((o) => ("value" in o ? { ...o, value: perceivedValue(o.comp, o.value, sees) } : o)) : v), [{ id: T, value: TOLD }]) };
-/** Where a refusal names things and people (its code, reason and fix are words; a refusal is told whole otherwise). */
-const REFUSED = { ...NAMES, pausedBy: A, lock: T, thing: T, skipped: [NAMES], problems: [NAMES], links: [{ to: T }], ops: [{ id: T }],
-  conflicts: [{ id: T }], didYouMean: S, blocker: S };
+    .map((o) => ("value" in o ? { ...o, value: perceivedValue(o.comp, o.value, sees) } : o)) : v), [{ id: T, value: TOLD, op: W, comp: W }]) };
+/** Where a refusal to such a reader names things and people, and its words; the same rule (U for a field not listed). */
+const REFUSED = { code: W, reason: W, fix: W, needs: W, example: W, pose: W, at: W, class: W, until: W, offers: W, stripped: W, features: W, verb: W,
+  component: W, act: W, acts: W, cause: W, status: W, index: W, limit: W, name: W, version: W,
+  id: T, thing: T, by: A, pausedBy: A, didYouMean: S, blocker: S,
+  skipped: [NAMES], problems: [NAMES], ops: [{ id: T, index: W, op: W, component: W, lift: W }] };
 /** Who a script acting from a thing the reader can't perceive is to them: @world's own script, so the two can't be told
  *  apart (actorSeen, refuse.js said). */
 export const WORLD_SCRIPT = "script:@world";
@@ -145,16 +165,18 @@ export const WORLD_SCRIPT = "script:@world";
  *  whose own id isn't told goes whole (a note on a thing they can't perceive, its rest), as a field holding one does. */
 function byShape(v, shape, at, path) {
   if (shape === TOLD) return v;
+  if (shape === U) { at(v, U, path); return undefined; }
+  if (shape === NO) return undefined;
   if (typeof v === "string") return at(v, typeof shape === "string" ? shape : W, path);
   if (Array.isArray(v)) { const s = Array.isArray(shape) ? shape[0] : typeof shape === "string" ? shape : W, out = [];
     v.forEach((x, i) => { const p = `${path}[${i}]`;
       if (isObj(x) && isObj(s) && s.id === T && typeof x.id === "string" && at(x.id, T, `${p}.id`) === undefined) return;
       const y = byShape(x, s, at, p); if (y !== undefined) out.push(y); });
     return out; }
-  if (isObj(v)) { const s = isObj(shape) && !Array.isArray(shape) ? shape : {}, o = {};
+  if (isObj(v)) { const rec = isObj(shape) && !Array.isArray(shape), s = rec ? shape : {}, o = {};
     for (const [k, x] of Object.entries(v)) { const p = `${path}.${k}`;
       if (s["*keys"] && at(k, s["*keys"], `${p}:key`) === undefined) continue;
-      const y = byShape(x, Object.hasOwn(s, k) ? s[k] : s["*"] ?? W, at, p); if (y !== undefined) o[k] = y; }
+      const y = byShape(x, Object.hasOwn(s, k) ? s[k] : s["*"] ?? (rec ? U : W), at, p); if (y !== undefined) o[k] = y; }
     return o; }
   return v;
 }
@@ -164,9 +186,9 @@ function byShape(v, shape, at, path) {
  *  says a thing does). */
 export function readReply(r, at, sees = () => true) {
   if (!isObj(r)) return r;
-  if (isObj(r.refused)) return { ...r, refused: byShape(r.refused, REFUSED, at, ".refused") };
   const out = {};
-  for (const [k, v] of Object.entries(r)) { if (!Object.hasOwn(REPLY, k)) continue; let s = REPLY[k], x = v;
+  for (const [k, v] of Object.entries(r)) { if (k === "refused" && isObj(v)) { out.refused = byShape(v, REFUSED, at, ".refused"); continue; }
+    if (!Object.hasOwn(REPLY, k)) { at(v, U, `.${k}`); continue; } let s = REPLY[k], x = v;
     if (s instanceof Via) { x = s.project(v, sees); s = s.shape; } if (x === undefined) continue;
     const y = byShape(x, s, at, `.${k}`); if (y !== undefined) out[k] = y; }
   return out;
@@ -182,9 +204,11 @@ export function perceivedReply(r, st, sees = (x) => perceivable(st, x), ever = n
   const hides = (x) => x !== "@world" && Object.hasOwn(st.entities, x) && !sees(x);
   // a thing they don't perceive, there or deleted (`ever`); anything else after "script:" is a name, and goes as sent
   const scriptHides = (x) => x !== "@world" && !sees(x) && (Object.hasOwn(st.entities, x) || !!ever?.has(x));
-  return readReply(r, (s, kind) => (kind === A ? (s.startsWith("script:") && scriptHides(s.slice(7)) ? WORLD_SCRIPT : s)
+  return readReply(r, (s, kind, path) => (kind === U ? untold(path) : kind === A ? (s.startsWith("script:") && scriptHides(s.slice(7)) ? WORLD_SCRIPT : s)
     : (kind === T || MINTED.test(s)) && hides(s) ? undefined : s), sees);
 }
+/** A field the table doesn't type: untold; in a test (untypedLoud) it throws, naming where it stands. */
+const untold = (path) => { if (LOUD) throw new Error(`perceive.js: ${path} reaches a reader without inspect untyped; list it in REPLY or REFUSED`); };
 /** The fields of a viewer's own request entry they are told (its args as they sent them, and what the act was); how it
  *  ran (the script it ran, a handler's author and grant, a sponsor) is inspection. */
 const OWN_BODY = new Set(["args", "held", "action", "undoes", "inverse", "handled", "release", "socket", "volley", "radius", "power", "tiles", "clamped",

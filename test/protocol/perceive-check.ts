@@ -19,6 +19,8 @@
 //   WB9 a spectator, a connection with no identity yet, and a world without proximity speech, are filtered like everyone else
 //   WB10 until a connection's fresh cut goes, it is sent only says: the write that shows a hidden thing and relabels it
 //       reaches Vic in his cut, not on the log before it
+//   WB11 the body-inbox frame a server pushes a viewer without inspect is the inbox verb's projection (a hidden thing's script is script:@world)
+//   WB12 the debug frame's scripts roster, a script's log and others' debug lines aren't told a viewer without inspect
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -58,7 +60,7 @@ const MUTANTS = [
   ["a thing hidden in your hand drops out of your holds", "server/sight.ts", "sees(id) || (!!c.actorId && h?.by === c.actorId)", "sees(id)", ["WB7"]],
   ["a hidden thing's script named by its id", "shared/protocol/perceive.js", "  if (who !== e.actor) e = { ...e, actor: who };\n", "", ["WB8"]],
   ["chat history names a hidden thing's script", "server/messages.ts", "entries: c.world.sight.chatFor(c, r.entries) }", "}", ["WB8"]],
-  ["a reply's unlisted field told", "shared/protocol/perceive.js", "if (!Object.hasOwn(REPLY, k)) continue; let s = REPLY[k], x = v;", "let s = Object.hasOwn(REPLY, k) ? REPLY[k] : W, x = v;", ["WB8"]],
+  ["a use's script run told", "shared/protocol/perceive.js", "  script: NO,", "  script: W,", ["WB8"]],
   ["a say goes out as stored beside a filtered write", "server/speech-gate.ts", "          runEntries.push(mine[i]);   // as this connection", "          runEntries.push(wired[i]);   // as this connection", ["WB8"]],
   ["a write carrying a say sends raw entries", "server/speech-gate.ts", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(mine[i]);", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(wired[i]);", ["WB8"]],
   ["an owed connection is sent the log before its cut", "server/sight.ts", "      if (this.owed.has(c)) return saysOnly();\n      const all = this.inspects(c);", "      const all = this.inspects(c);", ["WB10"]],
@@ -66,6 +68,10 @@ const MUTANTS = [
   ["text names a hidden thing's script by its id", "shared/protocol/authority/refuse.js", "if (s.startsWith(\"script:\") && scriptUnseen(s.slice(7))) return WORLD_SCRIPT;", "", ["WB8"]],
   ["a world without proximity speech gets the raw log", "server/speech-gate.ts", "        if (mine !== wired) { this.sendRuns(c, from, entries, mine, allNames); continue; }", "", ["WB9"]],
   ["a connection with no identity inspects", "server/sight.ts", "  inspects(c: Client): boolean { return !!c.actorId && inspects(", "  inspects(c: Client): boolean { return !c.actorId || inspects(", ["WB9"]],
+  ["the body-inbox frame sent raw", "server/worldlog.ts", "messages: inboxSeen(this.live, who, fresh) }", "messages: fresh }", ["WB11"]],
+  ["the debug frame's scripts roster told to everyone", "server/messages.ts", "events: (all ? c.world.scripts.list() : []).map(", "events: c.world.scripts.list().map(", ["WB12"]],
+  ["a script's debug log told to everyone", "server/messages.ts", "const b = all ? c.world.scripts.inspect(", "const b = true ? c.world.scripts.inspect(", ["WB12"]],
+  ["others' debug lines told to everyone", "server/messages.ts", " && (all || e.who === c.id))", ")", ["WB12"]],
   ["CONTROL (no-op: must stay green)", "server/sight.ts", "export const VIEW_MS = 66;", "export const VIEW_MS = 66;", []],
 ];
 if (argv.includes("--mutants")) {
@@ -330,6 +336,47 @@ if (runs("WB9")) {
     "WB9 a spectator is sent the world as perceived, a connection with no identity yet never inspects, and in a world without proximity speech the live log to a viewer without inspect is filtered too",
     { made: mk.ok, speechOff: sp.ok, ed: ed.ok, specJoin: spec.text(0).includes("WB9-TRAP"), specLive: spec.text(ks).includes("WB9-LIVE"), vicLive: vic.text(k).includes("WB9-LIVE"), noId });
   spec.close();
+}
+
+// ---- WB11: the body-inbox frame is the inbox verb's projection ----
+if (runs("WB11")) {
+  const box = { shape: "box", size: [1.2, 0.2, 1.2] };
+  const pl = await ann.req("create", { components: { transform: tf([8, 0, 8]), label: "raft", mesh: box } });
+  const plat = pl.refs?.[0]?.id ?? Object.values(pl.ids ?? {})[0];
+  const seat = await ann.req("create", { components: { parent: { to: plat }, transform: { pos: [0, 0.2, 0] }, socket: { name: "deck" }, station: { action: "sit" } } });
+  const up = await ann.req("upload", { text: `world.on("use", () => { world.set("${plat}", "transform", { pos: [8.5, 0, 8], q: [0, 0, 0, 1], scale: [1, 1, 1] }); });\n` });
+  const tr = await ann.req("create", { components: { transform: tf([-8, 0, 8]), hidden: true, label: "WB11-TRAP", mesh: { shape: "box", size: [0.3, 0.3, 0.3] },
+    reactions: { spring: { kind: "script", script: "spring" } }, "script:spring": { src: up.src, scope: { ids: [plat], comps: ["transform"] }, on: ["use"] } } });
+  const trap = tr.refs?.[0]?.id ?? Object.values(tr.ids ?? {})[0];
+  const sea = await sock("Sea11");   // a basic connection of its own: earlier rows leave Vic elsewhere
+  const mv = await sea.req("move", { to: [8, 0, 8.6], teleport: true });
+  const sat = await sea.req("use", { id: plat, action: "sit" });
+  const k = sea.msgs.length; const fired = await ann.req("use", { id: trap, action: "spring" });
+  await tryUntil("the body-inbox frame", () => sea.msgs.slice(k).some((m) => m.type === "body-inbox"), { ms: 3000, step: 25 }).catch(() => {});
+  const frame = JSON.stringify(sea.msgs.slice(k).filter((m) => m.type === "body-inbox"));
+  ok(pl.ok && seat.ok && tr.ok && sat.ok && fired.ok && frame.includes("vacated") && frame.includes("script:@world") && !frame.includes(trap ?? "?"),
+    "WB11 the body-inbox frame a server pushes is the inbox verb's projection: a hidden thing's script that lets a viewer without inspect go from their seat is script:@world in it, and its id isn't in the frame",
+    { made: [pl.ok, seat.ok, tr.ok], moved: mv.ok ? "ok" : JSON.stringify(mv).slice(0, 160), sat: sat.ok ? "ok" : JSON.stringify(sat).slice(0, 200), fired: fired.ok, frame: frame.slice(0, 300) });
+  sea.close();
+}
+
+// ---- WB12: the debug frame's scripts roster, a script's log and others' debug lines are inspection ----
+if (runs("WB12")) {
+  const up = await ann.req("upload", { text: "world.on(\"use\", () => {});\n" });
+  const tr = await ann.req("create", { components: { transform: tf([-9, 0, -9]), hidden: true, label: "WB12-TRAP", reactions: { spring: { kind: "script", script: "snap" } },
+    "script:snap": { src: up.src, scope: { ids: "self", comps: [] }, on: ["use"] } } });
+  const trap = tr.refs?.[0]?.id ?? Object.values(tr.ids ?? {})[0];
+  const no = await ann.req("use", { id: trap, action: "zzwb12" });   // the owner's refusal names the trap: a debug line
+  const dbg = async (s, m) => { const k = s.msgs.length, reqId = `d${k}`; s.send({ type: "debug", reqId, ...m });
+    await tryUntil("the debug answer", () => s.msgs.slice(k).some((x) => x.type === "debug" && x.reqId === reqId), { ms: 3000, step: 25 }).catch(() => {});
+    return JSON.stringify(s.msgs.slice(k).find((x) => x.type === "debug" && x.reqId === reqId) ?? null); };
+  const v = [await dbg(vic, { scripts: true }), await dbg(vic, { script: trap }), await dbg(vic, {})], a = [await dbg(ann, { scripts: true }), await dbg(ann, { script: trap }), await dbg(ann, {})];
+  const absent = await dbg(vic, { script: "zzwb12nothing" });
+  const masked = (x, id) => x.replaceAll(id, "?").replace(/"reqId":"d\d+"/, "");
+  ok(tr.ok && !no.ok && [v[0], v[2]].every((x) => x !== "null" && !x.includes(trap ?? "?")) && !v.some((x) => x.includes(up.src ?? "?"))
+      && masked(v[1], trap ?? "?") === masked(absent, "zzwb12nothing") && a[0].includes(trap ?? "?") && a[2].includes(trap ?? "?"),
+    "WB12 the debug frame tells a viewer without inspect no script (the roster is empty, a script by its id answers as one that isn't there) and only its own debug lines; the owner reads the roster and the line naming the trap",
+    { vic: v.map((x) => x.slice(0, 160)), ann: a.map((x) => x.includes(trap ?? "?")), absent: absent.slice(0, 120) });
 }
 
 ann.close(); vic.close();

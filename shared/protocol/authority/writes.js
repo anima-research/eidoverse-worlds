@@ -37,12 +37,14 @@ function changeShape(plan, cause, w) {
   const one = ops.length === 1 && !fu.length ? (({ op, ...body }) => ({ op, body }))(ops[0]) : { op: "batch", body: { ops, ...(fu.length ? { cascade: [...fu] } : {}) } };
   return { kind: "change", actor: plan.who.actor, cause, ...one };
 }
+// a vacated message's text names a thing as its reader perceives it (authority.js readerSees; refuse.js idSaid is the asker's)
+const saidTo = (w, who) => { const sees = UP.readerSees?.(w, who); return (id) => (!sees || sees(id) || !w.state().entities[id] ? id : "something"); };
 function changeEntry(w, plan, cause) {
   if (!(plan instanceof Admitted)) throw new Error("authority bug: a state write that admit() didn't produce (§7)");
   const pre = plan.vacate.length ? w.state() : null;
   const seq = w.append(changeShape(plan, cause, w), CHANGE);
   for (const u of plan.vacate) if (w.presence.occupants?.[u.who]?.to === u.socket) { const at = vacateAt(w, pre, u.who, u.socket); clearOccupant(w, u.who);
-    inboxPush(w.presence, u.who, { type: "vacated", socket: u.socket, ...(u.host ? { host: u.host } : {}), by: plan.who.actor, why: vacateWhy(u), ...(at ? { at } : {}) }); }
+    inboxPush(w.presence, u.who, { type: "vacated", socket: u.socket, ...(u.host ? { host: u.host } : {}), by: plan.who.actor, why: vacateWhy(u, saidTo(w, u.who)), ...(at ? { at } : {}) }); }
   (w.changedQ ??= []).push(seq);
   return seq;
 }
@@ -125,7 +127,7 @@ function letGoEdited(w, plan, act, st, after, actor, notes = []) {
     if (gone.length) w.savePresence(); }
   for (const who of Object.keys(w.presence.occupants ?? {})) if (!occupantOf(w, after, who)) { const to = w.presence.occupants[who]?.to; const why = "the socket they occupied was switched off or removed";
     const at = typeof to === "string" && st.entities[to] ? vacateAt(w, st, who, to) : null; clearOccupant(w, who); notes.push({ who, vacated: true, socket: to, why });
-    if (typeof to === "string") inboxPush(w.presence, who, { type: "vacated", socket: to, by: actor, why: `${to}: ${why}`, ...(at ? { at } : {}) }); }
+    if (typeof to === "string") inboxPush(w.presence, who, { type: "vacated", socket: to, by: actor, why: `${saidTo(w, who)(to)}: ${why}`, ...(at ? { at } : {}) }); }
 }
 function offRefuse(st, id, what) { const k = offChain(st, id); if (k) refuse("disabled", k === id ? `${id} is switched off, so it can't be ${what}` : `${id} hangs under ${k}, which is switched off, so it can't be ${what}`, `an editor switches it back on: delete {id: '${k}', component: 'disabled'}`); }
 function notAThing(st, id, what) { const c = st.entities[id]?.c;

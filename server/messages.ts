@@ -101,8 +101,10 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "debug": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
     const limit = pageLimit(msg.limit);
+    // the scripts roster, a script's log and others' lines are inspection: to a viewer without it, as without them (perceive-check WB12)
+    const all = c.world.sight.inspects(c);
     if (msg.script != null) {
-      const b = c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c), c.actorId ?? null);
+      const b = all ? c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c), c.actorId ?? null) : null;
       ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null,
         script: String(msg.script),
         status: b?.status ?? "no such script",
@@ -111,12 +113,12 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     }
     if (msg.scripts) {
       ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null,
-        events: c.world.scripts.list().map((b) => ({ ts: 0, kind: "script", ...b })) }));
+        events: (all ? c.world.scripts.list() : []).map((b) => ({ ts: 0, kind: "script", ...b })) }));
       return;
     }
     const kinds = Array.isArray(msg.kinds) && msg.kinds.length ? new Set(msg.kinds.map(String)) : null;
     const events = c.world.debugLog
-      .filter((e) => !kinds || kinds.has(String(e.kind)))
+      .filter((e) => (!kinds || kinds.has(String(e.kind))) && (all || e.who === c.id))
       .slice(-limit);
     ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null, events }));
   },

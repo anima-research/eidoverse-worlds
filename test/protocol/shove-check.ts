@@ -160,11 +160,11 @@ const cases: Case[] = [
       s.call("vic", "move", { to: [4, 0, 4] }, 1000); s.call("bob", "move", { to: AGAINST }); const b = s.call("bob", "punt", { id: "crate", v: [0, 0.2, 1.5], contact: true });
       return { r: code(r), b: show(b) }; },
     good: (o) => o.r === "rights" && o.b === "ok" },
-  { id: "S8", what: "a locked crate is refused locked", run(s) { cast(s);
+  { id: "S8", what: "a locked crate is refused (to a basic reader, the one line: a lock is inspection, roles-check IN18)", run(s) { cast(s);
       s.call("olive", "set", { id: "crate", component: "lock", value: true });
       s.call("vic", "move", { to: AGAINST }); const r = s.call("vic", "punt", { id: "crate", v: [0, 0.2, 1.5], contact: true });
       return { r: code(r), launches: launches(s) }; },
-    good: (o) => o.r === "locked" && o.launches === 0 },
+    good: (o) => o.r === "rights" && o.launches === 0 },
   { id: "S9", what: "a shove's shape: power instead of v, or v pointing down, is refused shape", run(s) { cast(s);
       s.call("vic", "move", { to: AGAINST });
       const p = s.call("vic", "punt", { id: "crate", power: 2, contact: true }); const d = s.call("vic", "punt", { id: "crate", v: [0, -0.5, 1.5], contact: true });

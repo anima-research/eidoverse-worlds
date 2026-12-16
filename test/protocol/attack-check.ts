@@ -97,7 +97,8 @@ const attacks = [
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); s.call("vic", "grab", { id: "ball" }); s.call("olive", "set", { id: "ball", component: "lock", value: true });
       return { attack: s.call("vic", "put", { id: "ball" }) }; },
-    baseBad: (o) => ok(o.attack), nowGood: (o) => o.attack.refused?.code === "locked" },
+    // a lock is inspection: a basic holder is told the one line (roles-check IN18)
+    baseBad: (o) => ok(o.attack), nowGood: (o) => o.attack.refused?.code === "rights" && /can't run right now/.test(o.attack.refused?.reason ?? "") },
   { id: "H1i", what: "reserved ids through create-from: id '@x/../y'; and a dry run writes a blob", run(s) { cast(s);
       s.call("bob", "create", { id: "seed", model: "crate", place: { at: [6, 6] } }); const p = s.call("bob", "publish", { from: "seed", name: "seed" });
       const hash = p.notes?.find((n) => n.record)?.record; const store = () => fs.readdirSync(s.root + "store").length;

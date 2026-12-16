@@ -154,7 +154,8 @@ Every message belongs to exactly one plane:
   For a connection whose identity doesn't inspect (PROTOCOL §7, Perception and inspection), `state` and `physics` hold
   only what it may perceive, and the proxies its body's simulation meets (each carries `hidden` or hangs under a thing
   that does: never drawn, listed or named); `holds` names only those things, and what the connection holds itself. The
-  `holds`, `drag` and `drive` frames, and the join's `geom` follow-up, follow the same rule.
+  `holds`, `drag` and `drive` frames, and the join's `geom` follow-up, follow the same rule. `body-inbox` is the
+  `inbox` reply's projection, and `debug` tells such a connection no scripts and only its own lines.
 - `view` — `{type: "view", dialect, v, world, seq, state, physics, names, holds, mine, actor}`: a fresh cut of
   the world for this connection alone (server/sight.ts), when something became hidden or shown or its rights changed
   what it may inspect: at most one per connection per presence frame (66 ms), however many flips land. The client

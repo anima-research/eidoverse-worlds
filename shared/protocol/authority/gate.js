@@ -137,7 +137,7 @@ function admitAll(w, st, who, ops) {
     const missing = uses.filter((f) => !worldDeclares(w, f));
     if (missing.length) { const u = undeclared(missing); refuse("unsupported-feature", u.reason, u.fix, { features: missing }); } }
   carryRoots(st, s, norm);
-  return new Admitted(who, norm, s, vacate.map((u) => ({ who: u.who, vacated: true, socket: u.socket, why: vacateWhy(u) })), vacate,
+  return new Admitted(who, norm, s, vacate.map((u) => ({ who: u.who, vacated: true, socket: u.socket, why: vacateWhy(u, idSaid) })), vacate,
     norm.flatMap((o, i) => (fuOps.has(o) ? [i] : [])));
 }
 function lockCheck(w, st, who, role, k, op, at) {
@@ -146,6 +146,7 @@ function lockCheck(w, st, who, role, k, op, at) {
   const miss = who.cap ? null : lacks(w, st, who.actor, { op: "delete", id: k, comp: "lock" });
   const mayUnlock = !who.cap && !miss && !below;
   if (CTX.through && mayUnlock) return;
+  if (CTX.seen) cantRun(op.id, CTX.verb);   // a lock and who set it are inspection (bodyverbs.js lockedOut)
   const by = lastSetterOf(w, k, "lock"); const whose = by && !by.deleted ? ` (locked by ${said(by.by)} at ${by.seq})` : "";
   const what = k === op.id ? `${op.id} is locked${whose}, so ${at} can't change` : `${op.id} is attached to ${k}, which is locked${whose}, so ${at} can't change`;
   const fix = CTX.through && who.cap ? `only your own edits can go through a lock, not a handler, a held thing or a script acting for you. To lift the lock, ask someone who may unlock it; the request: delete {id: '${k}', component: 'lock'}`
