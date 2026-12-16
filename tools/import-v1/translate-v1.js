@@ -533,18 +533,30 @@ const nonZeroAt = (v) => { const a = legacyOffsetOf(v); return a && a.some((n) =
 /** main's particles bag → {value (today's instance, a retuned preset naming its derived effect; never carries `at`), at (nonzero local offset for child transform.pos, or null), effect, doc, knobs (translated),
  *  carried [{field, why}]}. `seedKey`: what main hashed for an unwritten seed (shared/particles.js emitterSeed). */
 export function particlesOf(v, seedKey) {
-  const at = nonZeroAt(v);
+  const rawAt = nonZeroAt(v);
+  const adjusted = [];
+  const baseCarried = [];
+  let at = rawAt;
+  const hasPart = typeof v?.part === "string" && v.part.length > 0;
+  let droppedOrigin = null;
+  if (rawAt && hasPart) {
+    droppedOrigin = rawAt.slice();
+    baseCarried.push({ field: "origin", why: "particles.part binds to a node of its host's model, so lifting an offset onto a model-less child would detach it from that node; kept on the host's part without the offset" });
+    at = null;
+  } else if (rawAt && rawAt.some((n) => Math.abs(n) > 8)) {
+    at = rawAt.map((n) => Math.min(8, Math.max(-8, n)));
+    adjusted.push({ field: "origin", was: rawAt, now: at, why: "main clamped a particle origin to ±8 m on each axis" });
+  }
   let value = newParticles(v);
   if (value && typeof value === "object" && !Array.isArray(value) && "at" in value) { const { at: _a, ...rest } = value; value = rest; }
   if (at && seedKey && value && typeof value === "object" && !Array.isArray(value) && !Number.isFinite(value.seed)) value = { ...value, seed: hashSeed(seedKey) };
-  const adjusted = [];
   if (isLegacy(v) && Number.isFinite(value.scale) && (value.scale < 0.01 || value.scale > 20)) {
     const now = Math.min(20, Math.max(0.01, value.scale)); adjusted.push({ field: "scale", was: value.scale, now, why: "main drew a scale within 0.01..20" }); value.scale = now; }
-  if (!isLegacy(v)) return { value, at, effect: null, doc: null, knobs: [], carried: [], adjusted };
+  if (!isLegacy(v)) return { value, at, droppedOrigin, effect: null, doc: null, knobs: [], carried: baseCarried, adjusted };
   const present = KNOB_NAMES.filter((k) => v[k] !== undefined && v[k] !== null);
-  if (!present.length) return { value, at, effect: null, doc: null, knobs: [], carried: [], adjusted };
-  if (!derivedEffect(v.preset)) return { value, at, effect: null, doc: null, knobs: [], adjusted, carried: present.map((field) => ({ field, why: `no Essential is called ${JSON.stringify(v.preset)}: main drew nothing` })) };
-  const over = {}, knobs = [], carried = [];
+  if (!present.length) return { value, at, droppedOrigin, effect: null, doc: null, knobs: [], carried: baseCarried, adjusted };
+  if (!derivedEffect(v.preset)) return { value, at, droppedOrigin, effect: null, doc: null, knobs: [], adjusted, carried: [...baseCarried, ...present.map((field) => ({ field, why: `no Essential is called ${JSON.stringify(v.preset)}: main drew nothing` }))] };
+  const over = {}, knobs = [], carried = [...baseCarried];
   for (const k of present) { const x = v[k];
     if (KNOBS[k]) { if (!Number.isFinite(x)) { carried.push({ field: k, why: "not a number: main drew the preset's own" }); continue; }
       const c = Math.min(KNOBS[k][1], Math.max(KNOBS[k][0], x));
@@ -558,12 +570,12 @@ export function particlesOf(v, seedKey) {
     else { carried.push({ field: k, why: "not additive or normal: main drew the preset's own" }); continue; }
     knobs.push(k); }
   const rest = { ...value }; for (const k of present) delete rest[k];
-  for (const { field } of carried) rest[field] = v[field];
-  if (!knobs.length) return { value: rest, at, effect: null, doc: null, knobs, carried, adjusted };
+  for (const { field } of carried) if (field !== "origin") rest[field] = v[field];
+  if (!knobs.length) return { value: rest, at, droppedOrigin, effect: null, doc: null, knobs, carried, adjusted };
   const key = `${v.preset}\0${JSON.stringify(over)}`;
   let d = derivedMemo.get(key); if (!d) { const doc = derivedEffect(v.preset, over), bad = effectProblem(doc); d = bad ? { bad } : { doc, effect: effectAddress(doc) }; derivedMemo.set(key, d); }
-  if (d.bad) return { value, at, effect: null, doc: null, knobs: [], adjusted, carried: present.map((field) => ({ field, why: `the retuned effect is out of bounds (${d.bad})` })) };
-  return { value: { ...rest, effect: d.effect, seed: Number.isFinite(v.seed) ? v.seed : hashSeed(seedKey) }, at, effect: d.effect, doc: d.doc, knobs, carried, adjusted };
+  if (d.bad) return { value, at, droppedOrigin, effect: null, doc: null, knobs: [], adjusted, carried: [...baseCarried, ...present.map((field) => ({ field, why: `the retuned effect is out of bounds (${d.bad})` }))] };
+  return { value: { ...rest, effect: d.effect, seed: Number.isFinite(v.seed) ? v.seed : hashSeed(seedKey) }, at, droppedOrigin, effect: d.effect, doc: d.doc, knobs, carried, adjusted };
 }
 /** A v1 thing's emitters as project() writes them: [{emitter (null: its own particles), host (the thing written), ...particlesOf}] */
 export function particlesPlan(id, comp) {
@@ -658,7 +670,7 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
       if (k.startsWith("motion:") && v && typeof v === "object" && !Array.isArray(v)) { const node = k.slice(7); c[`motion:${partSlot(node)}`] = { ...newMotion(v), node: typeof v.node === "string" && v.node ? v.node : node }; continue; }
       if (k === "particles") { const p = particlesOf(v, `${id}:${v?.preset ?? ""}`);
         if (p.at) { emitters.push([null, v, p]); continue; }
-        c.particles = p.value; if (p.doc) effects?.set(p.effect, p.doc); for (const a of p.adjusted) adjust(enc(id), "particles", a.field, a.was, a.now, a.why); continue; }
+        c.particles = p.value; if (p.droppedOrigin) c[keyed("imported", "particles")] = { ...(c[keyed("imported", "particles")] ?? {}), origin: p.droppedOrigin }; if (p.doc) effects?.set(p.effect, p.doc); for (const a of p.adjusted) adjust(enc(id), "particles", a.field, a.was, a.now, a.why); continue; }
       c[encName(k === "door" && !e.comp.openable ? "openable" : k)] = k === "reactions" ? newReactions(v) : k === "sockets" ? newSockets(v, c) : k === "motion" ? newMotion(v) : k === "captions" ? newCaptions(v) : k === "sound" ? renameFields("sound", v).value : v; }
     if (e.comp?.guard && !e.comp.lock) { c.lock = true; seen?.guards.add(id); }
     if (c.lock === true) c.lock = { rank: "builder" };

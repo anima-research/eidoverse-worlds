@@ -1565,7 +1565,8 @@
    "yaw": "array",
    "pitch": "array",
    "speed": "number",
-   "range": "number"
+   "range": "number",
+   "offset": "vec3"
   },
   "defaults": {
    "mode": "yaw",
@@ -1609,6 +1610,9 @@
   "required": [
    "target"
   ],
+  "absentMeans": {
+   "offset": "[0, 0, 0] (the target thing's origin)"
+  },
   "docs": {
    "target": "what it turns to face: a thing's id, @viewer (each viewer's own eyes), @nearest (whoever is nearest within range), or a person's identity",
    "mode": "yaw (turns about its up only, stays upright) | aim (tilts too)",
@@ -1617,13 +1621,15 @@
    "yaw": "[min, max] radians it may turn from rest, within ±π",
    "pitch": "[min, max] radians it may tilt from rest, within ±π/2",
    "speed": "radians a second; 0 = turns at once",
-   "range": "a person further than this many metres: it turns back to rest"
+   "range": "a person further than this many metres: it turns back to rest",
+   "offset": "point [x, y, z] in the target thing's frame to aim at (frozen breach, PROTOCOL §9.2)"
   },
   "units": {
    "speed": "rad/s",
    "range": "m",
    "yaw": "rad",
-   "pitch": "rad"
+   "pitch": "rad",
+   "offset": "m"
   },
   "keyed": "optional",
   "on": "thing"

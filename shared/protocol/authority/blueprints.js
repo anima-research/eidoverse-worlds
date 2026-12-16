@@ -4,7 +4,7 @@ import { COMPONENTS, mapRefs } from "../componentspec.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
-import { clone, createOps, delOp, setOp } from "./storage.js";
+import { clone, createOps, delOp, markCopiedPrev, setOp } from "./storage.js";
 import { descendants, worldT } from "./math.js";
 import { creatorOf } from "./rights.js";
 import { objectsOn } from "../features.js";
@@ -169,7 +169,9 @@ function buildCreateFrom(ctx, a) {
     rebindAll(c, (x, at) => { if (ids.has(x)) return ids.get(x); unbound.push({ from: `${idAt[i]}.${at}`, was: x }); return null; });
     c["copy-of"] = { from: a.from, key: p.key };
     rooted(w, c, idAt[i] === id);
-    ops.push(...createOps(idAt[i], c)); ctx.refs.add(idAt[i]); }
+    const made = createOps(idAt[i], c);
+    for (const op of made) if (op.op === "set") markCopiedPrev(op, p.components[op.comp]);
+    ops.push(...made); ctx.refs.add(idAt[i]); }
   if (unbound.length) ctx.notes.push({ unbound, why: "the record named things that aren't parts of it: those links aren't wired in the copy (set them again)" });
   return ops;
 }
@@ -192,7 +194,9 @@ function buildDuplicate(ctx, a) {
     if (sid === src) { const t = { ...COMPONENTS.transform.defaults, ...(c.transform ?? {}) };
       c.transform = resolve(ctx, id, "transform", a.at ?? { pos: [t.pos[0] + 0.5, t.pos[1], t.pos[2]] }, t); }
     rooted(ctx.w, c, sid === src);
-    ops.push(...createOps(ids.get(sid), c)); ctx.refs.add(ids.get(sid)); }
+    const made = createOps(ids.get(sid), c);
+    for (const op of made) if (op.op === "set") markCopiedPrev(op, orig[op.comp]);
+    ops.push(...made); ctx.refs.add(ids.get(sid)); }
   ctx.notes.push({ copied: src, as: id, parts: all.length, ...(locks ? { why: "a lock isn't copied: the copy is free to move" } : {}), ...(keptLinks.length ? { keptLinks } : {}) });
   return ops;
 }

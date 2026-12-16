@@ -773,33 +773,77 @@ await C("D14", "a map component's entry fields keep their meanings and units in 
   const unitBreak = CAT.pinBreakList(unit).some((b: any) => b.text.startsWith("places.at: its unit"));
   return [["at", "min", "max", "label"].every((f) => typeof docs[f] === "string") && !unpinned.length && meaning && unitBreak, { docs: Object.keys(docs), unpinned, meaning, unitBreak }];
 });
-await C("D15", "transform rule lint (PROTOCOL §9.2): no component in the registry carries a new placement offset or pose field — only transform/home/@world.spawn, bare content points/extents/colors/non-pose quantities, and the three frozen migrating breaches (pivot.pos, grabbable.grips, station.exit)", () => {
-  const ALLOWED = new Set([
-    "transform.pos", "transform.q", "transform.scale", "home.pos", "home.q", "home.scale", "spawn.pos", "spawn.yaw",
-    "mesh.size", "zone.size", "bounds.min", "bounds.max", "motion.pivot", "motion.center", "grass.center",
-    "openable.slide", "climb.face", "water.attenuationColor", "water.scatterColor", "sound.pitch", "look-at.yaw", "look-at.pitch",
+await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field and fieldless component in COMPONENTS is explicitly classified; pose/offset breaches are frozen to the exact five names (pivot.pos, grabbable.grips, station.exit, station.anim, look-at.offset) and particles.at is gone", () => {
+  const SCALARS = new Set(["string", "number", "bool", "int", "sha256"]);
+  const FROZEN_BREACHES = new Set(["pivot.pos", "grabbable.grips", "station.exit", "station.anim", "look-at.offset"]);
+  const NON_SCALAR_CLASS: Record<string, "transform-pose" | "pose-breach" | "point" | "extent" | "color" | "other"> = {
+    "transform.pos": "transform-pose", "transform.q": "transform-pose", "transform.scale": "transform-pose",
+    "home.pos": "transform-pose", "home.q": "transform-pose", "home.scale": "transform-pose", "home.parent": "transform-pose",
+    "spawn.pos": "transform-pose",
+    "pivot.pos": "pose-breach", "grabbable.grips": "pose-breach", "station.exit": "pose-breach", "station.anim": "pose-breach", "look-at.offset": "pose-breach",
+    "motion.axis": "point", "motion.pivot": "point", "motion.center": "point", "motion.points": "point",
+    "openable.axis": "point", "openable.slide": "point", "look-at.forward": "point", "look-at.up": "point",
+    "grass.center": "point", "climb.points": "point", "climb.face": "point", "bounds.min": "point", "bounds.max": "point",
+    "mesh.size": "extent", "zone.size": "extent", "look-at.yaw": "extent", "look-at.pitch": "extent", "water.flow": "extent",
+    "water.attenuationColor": "color", "water.scatterColor": "color",
+    "collider.blocks": "other", "collider.layer": "other", "collider.mask": "other",
+    "parent.to": "other", "socket.accepts": "other", "station.who": "other", "station.input": "other",
+    "physics.who": "other", "physics.shape": "other", "grabbable.who": "other", "grabbable.fits": "other", "grabbable.use": "other",
+    "story.marks": "other", "look-at.target": "other", "captions.line": "other", "captioners.ids": "other",
+    "sky.forecast": "other", "sky.override": "other", "sky.gradient": "other", "sky.colors": "other",
+    "grass.color": "other", "grass.rows": "other", "grass.corn": "other", "grass.strokes": "other",
+    "structure.labels": "other", "structure.levels": "other", "particles.params": "other",
+    "imported-behavior.attach": "other", "imported-behavior.caps": "other", "imported-behavior.knobs": "other", "imported-behavior.state": "other",
+    "roles.can": "other", "default-role.can": "other", "trusted-components.components": "other",
+    "terrain.layers": "other", "terrain.features": "other", "terrain.heightmap": "other",
+    "water.waves": "other", "water-exclusion.bodies": "other", "physics-volume.modes": "other", "terrain-tile.mm": "other",
+    "script.scope": "other", "script.on": "other", "script.knobs": "other",
+  };
+  const NO_FIELDS_ALLOWED = new Set([
+    "places", "params", "reactions", "surface", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",
+    "role-defs", "terrain-grid", "schemas", "blueprints", "terrain-paint", "anim-pose", "anim-clip", "anim-states",
+    "camera", "spring-joint", "link", "tags", "body-owner", "edit-grant", "avatar-deny",
   ]);
-  const FROZEN_BREACHES = new Set(["pivot.pos", "grabbable.grips", "station.exit"]);
-  const POSE_OR_OFFSET_RE = /(?:^|[_-])(pos|at|offset|origin|q|rot|rotation|yaw|pitch|roll|euler|transform|pose|grips|exit)$/i;
-  const violations = (comps: Record<string, any>) => {
-    const bad: string[] = [];
+  const audit = (comps: Record<string, any>) => {
+    const errors: string[] = [];
+    const names = Object.keys(comps ?? {});
+    if (!names.length) return ["empty registry"];
+    const seenFields = new Set<string>(), seenNoFields = new Set<string>();
     for (const [c, def] of Object.entries(comps)) {
-      for (const [f, t] of Object.entries<any>(def?.fields ?? {})) {
-        const key = `${c}.${f}`;
-        if ((t === "vec3" || t === "quat" || POSE_OR_OFFSET_RE.test(f)) && !ALLOWED.has(key) && !FROZEN_BREACHES.has(key)) bad.push(`${key} (${t})`);
+      if (!def?.fields) {
+        if (!SCALARS.has(def?.type)) { seenNoFields.add(c); if (!NO_FIELDS_ALLOWED.has(c)) errors.push(`unclassified fieldless component: ${c}`); }
+        continue;
+      }
+      for (const [f, t] of Object.entries<any>(def.fields)) {
+        if (SCALARS.has(t)) continue;
+        const key = `${c}.${f}`; seenFields.add(key);
+        const cls = NON_SCALAR_CLASS[key];
+        if (!cls) errors.push(`unclassified non-scalar field: ${key} (${t})`);
+        else if (cls === "pose-breach" && !FROZEN_BREACHES.has(key)) errors.push(`unfrozen breach: ${key}`);
       }
     }
-    return bad;
+    for (const k of Object.keys(NON_SCALAR_CLASS)) if (!seenFields.has(k)) errors.push(`stale classification: ${k}`);
+    for (const k of FROZEN_BREACHES) if (NON_SCALAR_CLASS[k] !== "pose-breach" || !seenFields.has(k)) errors.push(`breach pin mismatch: ${k}`);
+    for (const c of NO_FIELDS_ALLOWED) if (!seenNoFields.has(c)) errors.push(`stale fieldless component: ${c}`);
+    if ("at" in (comps.particles?.fields ?? {})) errors.push("particles.at still in registry");
+    return errors;
   };
-  const live = violations(CAT.COMPONENTS);
-  const staleBreach = [...FROZEN_BREACHES].filter((k) => { const [c, f] = k.split("."); return !(f in (CAT.COMPONENTS[c]?.fields ?? {})); });
-  const caught = [
-    violations({ collider: { fields: { offset: "vec3" } } }),
-    violations({ light: { fields: { at: "vec3" } } }),
-    violations({ text: { fields: { rot: "quat" } } }),
-    violations({ seat: { fields: { yaw: "number" } } }),
-  ].every((b) => b.length === 1);
-  return [!live.length && !staleBreach.length && !("at" in (CAT.COMPONENTS.particles?.fields ?? {})) && caught, { live, staleBreach, caught }];
+  const live = audit(CAT.COMPONENTS);
+  const cloneComps = () => Object.fromEntries(Object.entries<any>(CAT.COMPONENTS).map(([k, v]) => [k, v?.fields ? { ...v, fields: { ...v.fields } } : { ...v }]));
+  const mArray = cloneComps(); mArray.collider.fields.aimOffset = "array";
+  const mObj = cloneComps(); mObj.light.fields.orientation = "object";
+  const mAny = cloneComps(); mAny.text.fields.pose = "any";
+  const mNoFields = { ...cloneComps(), "new-joint": { on: "thing" } };
+  const mDropBreach = cloneComps(); delete mDropBreach.pivot.fields.pos;
+  const guards = {
+    empty: audit({}).some((e) => /empty registry/.test(e)),
+    array: audit(mArray).some((e) => e.includes("collider.aimOffset")),
+    object: audit(mObj).some((e) => e.includes("light.orientation")),
+    any: audit(mAny).some((e) => e.includes("text.pose")),
+    noFields: audit(mNoFields).some((e) => e.includes("new-joint")),
+    staleBreach: audit(mDropBreach).some((e) => e.includes("pivot.pos")),
+  };
+  return [!live.length && Object.values(guards).every(Boolean), { live, guards }];
 });
 await C("D13", "a pin break is acknowledged in the record, not just against the live code: every break between an earlier spec/registry-pin.json and the working tree's is a `  - <break>` line spec/REGISTRY-CHANGELOG.md gained since then: on a branch, the base's (the newest merge-base with origin/anima/upstream main, or --base), which is the branch's net change, what reaches main; on main itself, with no base, or with a --base that isn't an ancestor of HEAD, the pin's previous version too (before its newest change) (D8 compares the pin to the code, so the code and the pin edited together, with no line, passed it)", () => {
   const F = "spec/registry-pin.json"; const now = (f: string) => (fs.existsSync(path.join(T, f)) ? read(f) : null);

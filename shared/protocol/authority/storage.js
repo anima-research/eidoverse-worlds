@@ -249,5 +249,8 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace
 
 const FOLLOW_UP = Symbol("follow-up");
 const followUp = (o) => { o[FOLLOW_UP] = true; return o; };
+const COPIED_PREV = new WeakMap();
+const markCopiedPrev = (o, prev) => { if (prev !== undefined) COPIED_PREV.set(o, prev); return o; };
+const copiedPrevOf = (o) => COPIED_PREV.get(o);
 export { cascadeOf };
-export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, ROOTS, VOLATILE, carryRoots, isRoot, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, versionOf, versionSeq };
+export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, ROOTS, VOLATILE, carryRoots, copiedPrevOf, isRoot, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, markCopiedPrev, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, versionOf, versionSeq };

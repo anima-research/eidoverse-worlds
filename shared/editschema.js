@@ -6,7 +6,7 @@ import { normalizeVideo, admittedSources, VIDEO_DESCRIPTION_MAX, VIDEO_DESCRIPTI
 import { mediaTier, tierWords } from './mediasrc.js';
 import { graphemes } from './text.js';
 import { AXES, POSITIVE_AXES } from './axes.js';
-import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam } from './particle_effects.js';
+import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam, unchangedStoredAt } from './particle_effects.js';
 import { readOut, readLine } from './a11y.js';
 import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf } from './protocol/componentspec.js';
 import { schemaRefusal } from './protocol/schema-check.js';
@@ -1262,14 +1262,13 @@ export function editOps(ent, id, edits, live = {}) {
       case 'particles': {
         if (k === 'out') { comps.set('particles', null); break; }
         const next = modernize(comps.get('particles') ?? { ...c.particles });
-        delete next.at;
         if (k.startsWith('param|')) { const name = k.slice(6); const v = f?.t === 'num' ? num(f, raw) : f?.t === 'check' ? bool(raw) : f?.t === 'color' ? (typeof raw === 'string' ? parseInt(raw.replace(/^#|^0x/i, ''), 16) : +raw) : String(raw ?? '').trim();
           if (v == null || v === '') { const { [name]: _, ...rest } = next.params ?? {}; if (Object.keys(rest).length) next.params = rest; else delete next.params; }
           else next.params = { ...(next.params ?? {}), [name]: f?.t === 'num' ? round(v) : v }; }
         else if (k === 'part') { const v = String(raw ?? '').trim(); if (v) next.part = v; else delete next.part; }
         else if (k === 'effect') { if (String(raw) !== next.effect && String(raw) !== essentialNameOf(next.effect)) { next.effect = String(raw); delete next.params; } }
         else if (!writeField('Particles', k, key, f, raw, next)) { errors.push(`${key}: no such field`); break; }
-        const doc = effectFor(next.effect, live.effects ?? (() => null)); const bad = doc || ESSENTIAL_NAMES.includes(next.effect) || !effectBlobName(next.effect) ? instanceProblem(next, doc) : null;
+        const doc = effectFor(next.effect, live.effects ?? (() => null)); const bad = doc || ESSENTIAL_NAMES.includes(next.effect) || !effectBlobName(next.effect) ? instanceProblem(next, doc, { allowAt: unchangedStoredAt(next, c.particles) }) : null;
         if (bad) { errors.push(`particles.${k}: ${bad}`); break; }
         comps.set('particles', next);
         break;

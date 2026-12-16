@@ -1368,13 +1368,14 @@ away from it.
   is a transform node; its components sit at that transform and carry no
   placement offset of their own. A component may hold bare position-only points
   as content (path waypoints, climb rungs, orbit centre, a motion slot's pivot
-  point, centre of mass). Anything with position + rotation, or that something
-  rides, parents to, refers to by id, or switches/locks/animates alone, is an
-  entity (often a child under its host). The same rule applies inside a model
-  file's own glTF/VRM node graph (joints and rotated spots are glTF nodes;
-  sphere contacts and places are bare points in a node's frame). Remaining trial
-  breaches (`pivot`, `grabbable.grips`, `station.exit`) are frozen and migrating
-  off.
+  point, centre of mass). Anything with a rotation, or that something rides,
+  parents to, refers to by id, or switches/locks/animates alone, is an entity
+  (often a child under its host). The same rule applies inside a model file's
+  own glTF/VRM node graph (joints and rotated spots are glTF nodes; sphere
+  contacts and places are bare points in a node's frame). Exemptions: `transform`,
+  `home`, `@world.spawn`, and `look-at`'s `yaw`/`pitch` clamp ranges. Remaining
+  trial breaches (`pivot.pos`, `grabbable.grips`, `station.exit`,
+  `station.anim.offset`, `look-at.offset`) are frozen, not migrated yet.
 - **Every vector names its frame** in its definition: the thing's own frame,
   its parent's, or the world's. (A particle effect's `gravity` is the
   world's; its other vectors are the emitter's: shared/particle_effects.js.)

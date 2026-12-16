@@ -611,6 +611,8 @@ export const INSTANCE_FIELDS = Object.freeze(['effect', 'part', 'seed', 'playing
 export const isLegacy = (v) => isObj(v) && v.effect === undefined && v.preset !== undefined;
 /** Legacy offset `[x, y, z]` on an already-stored particles value (`at` or older `origin`), or null. */
 export const legacyOffsetOf = (v) => (isObj(v) ? (isVec(v.at) ? v.at : isVec(v.origin) ? v.origin : null) : null);
+/** True when `v.at` preserves an already-stored `prev.at` unchanged (new or changed `at` is refused, PROTOCOL §9.2). */
+export const unchangedStoredAt = (v, prev) => isObj(v) && isVec(v.at) && isObj(prev) && isVec(prev.at) && v.at.every((n, i) => n === prev.at[i]);
 /** Any stored particles value (or grabbable.fx.particles) → the instance it means: {effect, part, seed, playing,
  *  scale, params}. An older value's knobs become params (modernize, below, carries the rest at the top). */
 export function instanceOf(v) {
@@ -637,11 +639,11 @@ export function effectFor(name, lookup = () => null) {
   const b = effectBlobName(name); return b ? lookup(b) : null;
 }
 /** Why an instance value isn't one the authority takes (the doc already found, or null when it isn't), or null. */
-export function instanceProblem(v, doc) {
+export function instanceProblem(v, doc, { allowAt = false } = {}) {
   if (!isObj(v)) return 'particles is {effect, part?, seed?, playing?, scale?, params?}';
   const legacy = Object.keys(v).filter((k) => LEGACY_FIELDS.includes(k));
   if (legacy.length) return `${legacy.join(', ')} ${legacy.length > 1 ? 'are' : 'is'} the first protocol's spelling (read in older values, never written): write {effect: '${typeof v.preset === 'string' ? v.preset : 'fire'}'${legacy.some((k) => LEGACY_PARAM_KEYS.includes(k)) ? `, params: {${legacy.filter((k) => LEGACY_PARAM_KEYS.includes(k)).join(', ')}}` : ''}}${legacy.includes('origin') ? ' on a child entity (parent {to}, transform {pos}) for an offset emitter' : ''}`;
-  if (v.at !== undefined) return 'at is retired (a component never offsets itself, PROTOCOL §9.2): put an offset emitter on a child entity (parent {to}, transform {pos})';
+  if (v.at !== undefined && !(allowAt && isVec(v.at))) return 'at is retired (a component never offsets itself, PROTOCOL §9.2): put an offset emitter on a child entity (parent {to}, transform {pos})';
   if (typeof v.effect !== 'string' || !v.effect) return 'particles needs effect: an Essentials name or a stored effect\'s address (sha256:<64 hex>)';
   if (!doc) return isEssential(v.effect) ? null : effectBlobName(v.effect) ? `no effect ${v.effect} is stored in this world` : `'${v.effect}' isn't an Essentials effect (${ESSENTIAL_NAMES.join(', ')}); a document of your own goes by its address`;
   if (v.part !== undefined && !(typeof v.part === 'string' && v.part.length >= 1 && v.part.length <= 64)) return 'part names a node of its model (≤ 64)';

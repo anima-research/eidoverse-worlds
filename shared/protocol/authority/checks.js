@@ -4,7 +4,7 @@ import { motionNode, partSlot } from "../names.js";
 import * as R from "../roles.js";
 import { canonRoles } from "../old-roles.js";
 import { isAdmittedSource, admittedSources } from "../../video.js";
-import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS } from "../../particle_effects.js";
+import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS, unchangedStoredAt } from "../../particle_effects.js";
 import { LAYER_DEFAULT, scans, worldPose } from "../simlayer.js";
 import { trustRefusal } from "../../drafts.js";
 import { VOLUME_MODES } from "../../zone.js";
@@ -20,7 +20,8 @@ import { isNum } from "../is.js";
 import { featureOf, shapeable, tileIndex, tileOf, MAX_NAMED, MAX_TILES, SCULPT } from "../../terrainshape.js";
 const guess = (...a) => UP.guess(...a);
 
-function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {}) {
+function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev } = {}) {
+  const prevVal = prev === undefined ? s.entities[id]?.c?.[comp] : prev;
   const at = `${id}.${comp}`; const obj = v && typeof v === "object" && !Array.isArray(v);
   const on = defOf(comp)?.on;
   if (on === "world" && id !== "@world") refuse("world-only", `${comp.split(":")[0]} is a world setting: it goes on @world, not on ${id}`, `set {id: '@world', component: '${comp}', value: …}`);
@@ -114,7 +115,8 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
   if (comp === "terrain" && obj && v.kind === "flat") { const extra = Object.keys(v).filter((k) => k !== "kind" && k !== "height" && v[k] != null);
     if (extra.length) refuse("shape", `${at} is flat: {kind: 'flat', height} takes no ${extra.join(", ")}`, "terrain {kind: 'flat', height: <m>}; shaped ground is kind noise (features, heightmap)"); }
   if (comp === "terrain" && obj && !carry && Object.hasOwn(COMPONENTS.terrain.reservedKinds, v.kind)) refuse("reserved", `${at}.kind '${v.kind}' is reserved: ${COMPONENTS.terrain.reservedKinds[v.kind]}`, "terrain {kind: 'noise', seed, size, amplitude, …}; an image as the base is heightmap {grid, min, max}", { status: "reserved" });
-  if (baseOf(comp) === "particles" && obj && !carry && (LEGACY_FIELDS.some((k) => k in v) || "at" in v)) refuse("shape", `${at}: ${instanceProblem(v, null)}`, `PROTOCOL §4 / §9.2: {effect: '${ESSENTIAL_NAMES[0]}'} or an uploaded effect's address; place an offset emitter on a child entity (parent {to}, transform {pos})`);
+  const keepParticlesAt = baseOf(comp) === "particles" && unchangedStoredAt(v, prevVal);
+  if (baseOf(comp) === "particles" && obj && !carry && (LEGACY_FIELDS.some((k) => k in v) || ("at" in v && !keepParticlesAt))) refuse("shape", `${at}: ${instanceProblem(v, null)}`, `PROTOCOL §4 / §9.2: {effect: '${ESSENTIAL_NAMES[0]}'} or an uploaded effect's address; place an offset emitter on a child entity (parent {to}, transform {pos})`);
   if (comp === "water" && obj && id === "@world" && v.level === undefined) refuse("schema", `${at} needs level`, COMPONENTS.water.help);
   if (comp === "water" && obj && v.flow !== undefined && !(Array.isArray(v.flow) && (v.flow.length === 2 || (v.flow.length === 3 && id !== "@world")) && v.flow.every(isNum) && v.flow.every((x) => Math.abs(x) <= 100)))
     refuse("shape", id === "@world" ? `${at}.flow is a current [x, z] in metres a second, each within ±100` : `${at}.flow is a current [x, z] or [x, y, z] in metres a second (its own frame), each within ±100`, COMPONENTS.water.help);
@@ -133,7 +135,7 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
     for (const k of geo) if (need && v[k] !== undefined && !need.includes(k)) refuse("shape", `${at}: a ${v.shape} takes ${need.join(" and ")}, not ${k}`, fix);
     if (need && v.global !== true) for (const k of need) if (v[k] === undefined) refuse("schema", `${at}: a ${v.shape} needs ${k}`, fix); }
   for (const [f, allowed] of Object.entries(COMPONENTS[comp.split(":")[0]]?.enums ?? {})) if (obj && v[f] !== undefined && !allowed.includes(v[f])) refuse("shape", `${comp}.${f} must be one of ${allowed.join(" | ")}, got ${JSON.stringify(v[f])}`, `schema {component: '${comp}'}`);
-  schemaCheck(at, comp, v, { carry, guess });
+  schemaCheck(at, comp, v, { carry, guess, allowKeys: keepParticlesAt ? ["at"] : [] });
   if (!carry && (comp.startsWith("terrain-feature:") || comp.startsWith("terrain-tile:"))) groundPieceCheck(s, at, comp, v);
 }
 const LOOK_WORDS = ["@viewer", "@nearest"];
