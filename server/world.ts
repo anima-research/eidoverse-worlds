@@ -6,7 +6,8 @@ import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
 import type { HnSession } from "./auth.ts";
 import { gateReach, reachHitsOf } from "./reachgate.ts";
-import { WORLD_NAME_RE } from "./limits.ts";
+import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
+import { admitMessage, newBucket, type MsgBucket } from "./msgrate.ts";
 import { accessTrace, lookup } from "./worldindex.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { SpeechGate } from "./speech-gate.ts";
@@ -92,6 +93,21 @@ export class World {
   modStateKey?: string;
   sfuMutedIds?: Set<string>;
   speechGate!: SpeechGate;
+  /** Per-speaker monotonic caption rate buckets (#33), keyed by actorId ?? id so reconnects and voice legs share one budget. */
+  private captionBuckets = new Map<string, MsgBucket>();
+  admitCaption(speakerKey: string, terminal: boolean, monoNow = performance.now()): boolean {
+    if (this.captionBuckets.size > 64) {
+      for (const [k, b] of this.captionBuckets) {
+        if (b.at >= 0 && monoNow - b.at > 10_000) this.captionBuckets.delete(k);
+      }
+    }
+    let b = this.captionBuckets.get(speakerKey);
+    if (!b) { b = newBucket(LIMITS.CAPTION_BURST); this.captionBuckets.set(speakerKey, b); }
+    if (admitMessage(b, monoNow, LIMITS.CAPTION_RATE, LIMITS.CAPTION_BURST) === "run") return true;
+    // One terminal-seam grace token so an immediate `aborted` after a burst lands.
+    if (terminal && b.tokens >= 0) { b.tokens -= 1; return true; }
+    return false;
+  }
   /** Target-side reach barriers (#183): keyed by `reacherActor\0targetActor\0limb`. Holds until the reacher's same leg
    *  sends a pose without that limb aimed at the target, or disconnects/reconnects on a new leg generation. */
   private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number }>();
@@ -177,8 +193,7 @@ export class World {
   private logHost(log: WorldLog) {
     return {
       broadcast: (msg: unknown) => this.broadcast(msg),
-      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) =>
-        this.speechGate.broadcastEntries(from, entries, names),
+      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) => this.speechGate.broadcastEntries(from, entries, names),
       rightsChanged: () => onRightsChanged(this),
       speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
