@@ -237,12 +237,11 @@ export function contactAnchorPosition(spec, anchorCtx) {
   return { at, base: fin3(base) ? base : null };
 }
 
-/** Walk a glTF scene graph once (via shared `walkGltfGraph`: cycle-safe, no depth cap, malformed-children safe)
- *  for mesh bounds, parent links, and node rest-pose world transforms. */
-function walkGltfScene(gltf) {
+/** Walk a glTF scene graph once (via shared `walkGltfGraph`) for mesh bounds, parent links, and node rest-pose world transforms. */
+function walkGltfScene(gltf, { strict = false, graph = null } = {}) {
   const accessors = Array.isArray(gltf?.accessors) ? gltf.accessors : [];
   const meshes = Array.isArray(gltf?.meshes) ? gltf.meshes : [];
-  const { nodes, parentOf, byName, order } = walkGltfGraph(gltf);
+  const { nodes, parentOf, byName, order } = graph ?? walkGltfGraph(gltf, { strict });
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   const nodeWorlds = new Array(nodes.length).fill(null);
@@ -297,16 +296,18 @@ function walkGltfScene(gltf) {
     }
   };
   const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  if (nodes.length) {
-    for (const idx of order) {
-      const pIdx = parentOf.get(idx);
-      const parentM = (pIdx !== undefined && nodeWorlds[pIdx]) ? nodeWorlds[pIdx] : ID;
-      const m = mulMat(parentM, nodeMat(nodes[idx]));
-      nodeWorlds[idx] = m;
-      if (Number.isInteger(nodes[idx]?.mesh)) addMesh(nodes[idx].mesh, m);
+  if (meshes.length) {
+    if (nodes.length) {
+      for (const idx of order) {
+        const pIdx = parentOf.get(idx);
+        const parentM = (pIdx !== undefined && nodeWorlds[pIdx]) ? nodeWorlds[pIdx] : ID;
+        const m = mulMat(parentM, nodeMat(nodes[idx]));
+        nodeWorlds[idx] = m;
+        if (Number.isInteger(nodes[idx]?.mesh)) addMesh(nodes[idx].mesh, m);
+      }
+    } else {
+      for (let i = 0; i < meshes.length; i++) addMesh(i, ID);
     }
-  } else {
-    for (let i = 0; i < meshes.length; i++) addMesh(i, ID);
   }
   const meshBounds = Number.isFinite(min[0])
     ? {
@@ -437,20 +438,23 @@ export function extentFromContacts(contacts) {
  *  stay covered) and radii are clamped to `<= 0.35 m`. Non-humanoids always keep their clamped `meshBox` (or core
  *  cylinder fallback when meshless) alongside declared receivers.
  *  @returns {{ contacts: Record<string, ContactPoint>, bounds: BodyBounds | null }} */
-export function bodyProfileFromGltf(gltf, anchorCtx) {
+export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.strict ?? true } = {}) {
   if (!anchorCtx || typeof anchorCtx.localToWorld !== 'function') {
     throw new Error('bodyProfileFromGltf requires anchorCtx from shared/rig.js');
   }
+  const scene = walkGltfScene(gltf, { strict, graph: anchorCtx.graph ?? null });
+  const hb = gltf && typeof gltf === 'object' ? humanBones(gltf, { strict }) : null;
   const contacts = contactsFromGltf(gltf);
-  const hb = gltf && typeof gltf === 'object' ? humanBones(gltf) : null;
   const humanoid = !!hb;
-  const scene = walkGltfScene(gltf);
   const humanoidNodes = new Set(hb ? Object.values(hb).filter(Number.isInteger) : []);
+  const originMemo = new Map();
   const rawNodeOrigin = (idx) => {
+    if (originMemo.has(idx)) return originMemo.get(idx);
     const n = anchorCtx.rawNode ? anchorCtx.rawNode(undefined, idx) : null;
-    if (!n) return null;
-    const p = anchorCtx.localToWorld(n, [0, 0, 0]);
-    return fin3(p) ? p : null;
+    const p = n ? anchorCtx.localToWorld(n, [0, 0, 0]) : null;
+    const out = fin3(p) ? p : null;
+    originMemo.set(idx, out);
+    return out;
   };
   /** @type {ContactReceiver[]} */
   const receivers = [];

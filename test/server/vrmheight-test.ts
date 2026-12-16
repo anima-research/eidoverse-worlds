@@ -103,15 +103,97 @@ check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1")
   check("#14 avatarContactsFor reads declared contacts from disk GLB and refreshes on version bump",
     c1?.wing_l?.tier === "social" && c2?.wing_l?.tier === "intimate" && !c1?.hand_l,
     { c1: c1 && Object.keys(c1), c2Tier: c2?.wing_l?.tier });
-  // R7 MUST: corrupt GLB fails closed to FAIL_CLOSED_BODY_BOUNDS (full body clamp) rather than null
+  // R7 MUST + NIT: corrupt GLB fails closed to literal full body clamp [-2.5,-0.5,-2.5]..[2.5,3.5,2.5] rather than null
   const { avatarProfileFor } = await import("../../server/vrmheight.ts");
-  const { FAIL_CLOSED_BODY_BOUNDS } = await import("../../shared/contact.js");
+  const { MAX_GLTF_NODES } = await import("../../shared/rig.js");
+  const isFailClosed = (prof: any) =>
+    prof?.bounds?.humanoid === false
+    && Array.isArray(prof?.bounds?.receivers) && prof.bounds.receivers.length === 0
+    && JSON.stringify(prof?.bounds?.meshBox?.min) === JSON.stringify([-2.5, -0.5, -2.5])
+    && JSON.stringify(prof?.bounds?.meshBox?.max) === JSON.stringify([2.5, 3.5, 2.5])
+    && Object.keys(prof?.contacts ?? {}).length === 0;
   const badProf = avatarProfileFor(files.notglb, "1");
-  check("#14 R7 corrupt GLB fails closed to FAIL_CLOSED_BODY_BOUNDS (never failing open to null)",
-    badProf.bounds?.meshBox?.min?.[0] === FAIL_CLOSED_BODY_BOUNDS.meshBox.min[0]
-      && badProf.bounds?.meshBox?.max?.[0] === FAIL_CLOSED_BODY_BOUNDS.meshBox.max[0]
-      && Object.keys(badProf.contacts ?? {}).length === 0,
-    badProf);
+  check("#14 R7/R8 corrupt GLB fails closed to literal [-2.5,-0.5,-2.5]..[2.5,3.5,2.5] clamp (never failing open to null)",
+    isFailClosed(badProf), badProf);
+
+  // R8 MUST 1: 8000-node chain profiles in O(N) (< 200 ms) and 8193-node chain (> MAX_GLTF_NODES) fails closed
+  const mkChainJson = (n: number) => {
+    const nodes: any[] = [];
+    for (let i = 0; i < n; i++) {
+      nodes.push({
+        name: i === n - 1 ? "TailTip" : `j${i}`,
+        translation: i === 0 ? [0, 1.0, 0] : [0, 0, -0.0002],
+        ...(i < n - 1 ? { children: [i + 1] } : {}),
+      });
+    }
+    return {
+      scene: 0, scenes: [{ nodes: [0] }], nodes,
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+      asset: { version: "2.0", extras: { eidoverse: { contacts: { tail_tip: { node: "TailTip", offset: [0, 0, 0], tier: "intimate" } } } } },
+    };
+  };
+  const fChainOk = put("chain-8000", glb(mkChainJson(8000)));
+  const fChainOver = put("chain-over", glb(mkChainJson(MAX_GLTF_NODES + 1)));
+  avatarProfileFor(fChainOk, "warm"); // warm JIT once
+  const tChain0 = performance.now();
+  const pChainOk = avatarProfileFor(fChainOk, "timed");
+  const chainMs = performance.now() - tChain0;
+  const pChainOver = avatarProfileFor(fChainOver, "1");
+  check("#14 R8 MUST 1: 8000-node chain profiles in < 200 ms and > 8192 nodes fails closed",
+    chainMs < 200 && (pChainOk.bounds?.receivers?.length ?? 0) === 1 && isFailClosed(pChainOver),
+    { chainMs: Number(chainMs.toFixed(1)), okRecv: pChainOk.bounds?.receivers?.length, overBounds: pChainOver.bounds });
+
+  // R8 MUST 2: strict-or-closed validation fails closed on every off-spec graph / humanoid index case
+  const strictCases: [string, any][] = [
+    ["string child index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Hips", translation: [0, 1, 0], children: ["1"] }, { name: "Wing", translation: [0.9, 0.6, -0.15] }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+      asset: { version: "2.0", extras: { eidoverse: { contacts: { wing: { node: "Wing", tier: "intimate" } } } } },
+    }],
+    ["out-of-scene parent of scene root", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [
+        { name: "Hips", translation: [0, 1, 0], children: [1] },
+        { name: "Wing", translation: [0.9, 0.6, -0.15] },
+        { name: "Rogue", translation: [40, 0, 0], children: [0] },
+      ],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+      asset: { version: "2.0", extras: { eidoverse: { contacts: { wing: { node: "Wing", tier: "intimate" } } } } },
+    }],
+    ["string VRMC_vrm humanBone index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Hips", translation: [0, 1, 0], children: [1] }, { name: "Head", translation: [0, 0.5, 0] }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 }, head: { node: "1" } } } } },
+      asset: { version: "2.0" },
+    }],
+    ["string VRM0 humanBone index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Hips", translation: [0, 1, 0], children: [1] }, { name: "Head", translation: [0, 0.5, 0] }],
+      extensions: { VRM: { humanoid: { humanBones: [{ bone: "hips", node: 0 }, { bone: "head", node: "1" }] } } },
+      asset: { version: "2.0" },
+    }],
+    ["multi-parent node", {
+      scene: 0, scenes: [{ nodes: [0, 1] }],
+      nodes: [{ name: "A", children: [2] }, { name: "B", children: [2] }, { name: "C" }],
+      asset: { version: "2.0" },
+    }],
+    ["cycle", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Root" }, { name: "A", children: [2] }, { name: "B", children: [1] }],
+      asset: { version: "2.0" },
+    }],
+    ["non-array children {}", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "A", children: {} }],
+      asset: { version: "2.0" },
+    }],
+  ];
+  for (const [label, json] of strictCases) {
+    const f = put(`strict-${label.replace(/[^a-z0-9]+/gi, "-")}`, glb(json));
+    const p = avatarProfileFor(f, "1");
+    check(`#14 R8 MUST 2 strict-or-closed: ${label} fails closed to full body clamp`, isFailClosed(p), p);
+  }
   // R7 NIT: MCPL physics __vrm0 uses isVrm0(g) (dual VRMC_vrm + VRM asset is VRM1, not VRM0)
   const { ReachBody } = await import("../../mcpl/physics.ts");
   const dualJson = {

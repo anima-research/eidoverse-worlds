@@ -659,6 +659,34 @@ let skipped = null; const SKIP = Symbol("skip");
     extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
   });
   fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/bad-children.vrm"), badChildrenVrm);
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/str-child.vrm"), mkGlb({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing_tip: { node: "WingTip", tier: "intimate" } } } } },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: ["1"] },
+      { name: "WingTip", translation: [0.9, 0.6, -0.15] },
+    ],
+    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 } } } } },
+  }));
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/oos-parent.vrm"), mkGlb({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing_tip: { node: "WingTip", tier: "intimate" } } } } },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: [1] },
+      { name: "WingTip", translation: [0.9, 0.6, -0.15] },
+      { name: "Rogue", translation: [40, 0, 0], children: [0] },
+    ],
+    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 } } } } },
+  }));
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/str-bone.vrm"), mkGlb({
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing_tip: { bone: "head", offset: [0.9, 0.1, -0.15], tier: "intimate" } } } } },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: [1] },
+      { name: "Head", translation: [0, 0.5, 0] },
+    ],
+    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 }, head: { node: "1" } } } } },
+  }));
   fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/corrupt-body.vrm"), Buffer.from("not-a-valid-glb"));
   const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), EIDOVERSE_DIR: LIB, SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
@@ -723,10 +751,14 @@ let skipped = null; const SKIP = Symbol("skip");
       "AG4 #14 admitJoin reads body contacts, meshBox & node-anchored receiver bounds from disk GLB and live avatar upload refreshes them",
       { jWing, jBeak, jHand, jTailCoord, jTorsoCoord, upStatus: upRes.status, jWingAfter });
     try { cws.close(); } catch {} cws = null;
-    // AG4b (#14 R7 MUST): `children: {}` GLB keeps its drawn wing gated (not failing open), and corrupt GLB fails closed across clamp
-    for (const [id, avName, wantCls] of [
-      ["BadCh", "bad-children", "intimate"],
-      ["Corrupt", "corrupt-body", "touch"],
+    // AG4b (#14 R7/R8 MUST 2): strict-or-closed — every off-spec GLB (children:{}, string child index, out-of-scene parent,
+    // string humanBone index) and corrupt GLB fails closed across the full body clamp (never leaving a drawn wing ungated).
+    for (const [id, avName] of [
+      ["BadCh", "bad-children"],
+      ["StrCh", "str-child"],
+      ["OosPar", "oos-parent"],
+      ["StrBone", "str-bone"],
+      ["Corrupt", "corrupt-body"],
     ] as const) {
       const mws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const mmsgs: any[] = [];
       mws.onmessage = (ev) => mmsgs.push(JSON.parse(String(ev.data)));
@@ -739,8 +771,8 @@ let skipped = null; const SKIP = Symbol("skip");
       mws.send(JSON.stringify({ type: "pose", pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
       await mreq("consent", { touch: false });
       const jWingHit = rf(await vreq("reach", { at: [1.4, 1.6, -0.15] }));
-      ok(jWingHit?.code === "consent" && jWingHit.class === wantCls,
-        `AG4b #14 R7 ${avName}: coordinate reach on drawn wing [0.9, 1.6, -0.15] is refused (${wantCls}, never fails open)`,
+      ok(jWingHit?.code === "consent" && jWingHit.class === "touch",
+        `AG4b #14 R8 ${avName}: coordinate reach on drawn wing [0.9, 1.6, -0.15] fails closed (refused, never ungated)`,
         jWingHit);
       try { mws.close(); } catch {}
       await tryUntil(`${id} left yard`, () => msgs.some((m) => m.type === "leave" && m.id === id), { ms: 3000, step: 25 });

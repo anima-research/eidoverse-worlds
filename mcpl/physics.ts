@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { poseChannels } from "../shared/humanoid.js";
 import { clampBodyScale } from "../shared/presencewire.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
-import { CONTACT_POINTS, contactSeed, bodyProfileFromGltf, resolveContactAnchor, type BodyBounds, type ContactPoint } from "../shared/contact.js";
+import { CONTACT_POINTS, FAIL_CLOSED_BODY_BOUNDS, contactSeed, bodyProfileFromGltf, resolveContactAnchor, type BodyBounds, type ContactPoint } from "../shared/contact.js";
 import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leafforce.js";
 import { bodyFrame, fromBody } from "../shared/joints.js";
 import { colliderFor } from "../shared/bodyscale.js";
@@ -562,7 +562,7 @@ export class ReachBody {
     this.m = m;
     this.av = m.rig.makeAvatar(P, { vrm0: !!(P as any).__vrm0, realParent });
     this.restAxes = (P as any).__restAxes ?? {};
-    const anchorCtx = gltf ? m.rig.makeContactAnchorCtx(this.av, gltf, P) : {
+    const anchorCtx = gltf ? m.rig.makeContactAnchorCtx(this.av, gltf, P, { strict: true }) : {
       boneNode: (b: string) => this.av.nodes[b] ?? null,
       rawNode: () => null,
       rootNode: () => this.av.root,
@@ -571,7 +571,9 @@ export class ReachBody {
         return n.localToWorld(new m.THREE.Vector3(off[0], off[1], off[2])).toArray();
       },
     };
-    const prof = gltf ? bodyProfileFromGltf(gltf, anchorCtx) : { contacts: CONTACT_POINTS, bounds: null };
+    let prof: { contacts: Record<string, ContactPoint>; bounds: BodyBounds | null };
+    try { prof = gltf ? bodyProfileFromGltf(gltf, anchorCtx, { strict: true }) : { contacts: CONTACT_POINTS, bounds: null }; }
+    catch { prof = { contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS }; }
     this.contactSpecs = prof.contacts;
     this.bounds = prof.bounds;
     const body = this, at = new m.THREE.Vector3();
