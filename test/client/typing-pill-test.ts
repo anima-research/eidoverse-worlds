@@ -169,12 +169,18 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
   drawn.length = 0;
   withFakeClock(t3 + 1200, () => net._dispatch({ type: "caption", id: "vm", text: longStream, utt: 2, state: "streaming" }));
   const longStreamTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
+  // N1: wrong-utt abort through net._dispatch -> voicemouths.js must NOT seam active utt 2 (pins utt forwarding in voicemouths.js)
+  drawn.length = 0;
+  withFakeClock(t3 + 1250, () => net._dispatch({ type: "caption", id: "vm", text: "", utt: 9, state: "aborted" }));
+  const wrongUttAbortDraws = drawn.length;
+  const stateAfterWrongUtt = vmBody.plate._bubbleState;
   drawn.length = 0;
   withFakeClock(t3 + 1300, () => bus.emit("speech", { actor: "vm", text: longStream }));
   const longFinalTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
-  check("browser wiring (net._dispatch -> voicemouths.js -> Nameplate): streaming cursor, empty-text abort seam (no noteSpeaking), overflow '▴ …', and durable say replacement",
+  check("browser wiring (net._dispatch / bus 'speech' -> voicemouths.js -> Nameplate): streaming cursor, utt-guarded abort seam (no noteSpeaking), overflow '▴ …', and durable say replacement",
     vmStreamState === "streaming" && vmStreamTexts.some((s: string) => s.includes("Hello live ▍"))
       && vmAbortState === "aborted" && vmAbortTexts.some((s: string) => s.includes("Hello live—")) && vmAbortSpoke === 0
+      && wrongUttAbortDraws === 0 && stateAfterWrongUtt === "streaming"
       && longStreamTexts.length === 9 && longStreamTexts[0] === "▴ …"
       && longStreamTexts.some((s: string) => s.includes("NEWESTWORD ▍"))
       && !longStreamTexts.some((s: string) => s.includes("segment01"))
@@ -182,7 +188,19 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && longFinalTexts.length === 9 && longFinalTexts[longFinalTexts.length - 1] === "▾ more in chat"
       && longFinalTexts[0].includes("segment01")
       && !longFinalTexts.some((s: string) => s.includes("NEWESTWORD")),
-    JSON.stringify({ vmStreamState, vmStreamTexts, vmAbortState, vmAbortTexts, vmAbortSpoke, longStreamTexts, longFinalTexts }));
+    JSON.stringify({ vmStreamState, vmStreamTexts, vmAbortState, vmAbortTexts, vmAbortSpoke, wrongUttAbortDraws, stateAfterWrongUtt, longStreamTexts, longFinalTexts }));
+
+  // Nameplate TTL backstop (with no server stream tracker): streaming bubble expires at +18 s, aborted bubble at +5 s.
+  const ttlBody = remoteBody("ttl");
+  withFakeClock(t3 + 2000, () => ttlBody.say("Still talking", { utt: 1, state: "streaming" }));
+  const upAt17 = (() => { ttlBody.plate.update(1 / 60, t3 + 19_000); return !!ttlBody.plate.bubble; })();
+  const goneAt19 = (() => { ttlBody.plate.update(1 / 60, t3 + 21_000); return !ttlBody.plate.bubble; })();
+  withFakeClock(t3 + 22_000, () => { ttlBody.say("Cut short", { utt: 2, state: "streaming" }); ttlBody.say("", { utt: 2, state: "aborted" }); });
+  const abortUpAt4 = (() => { ttlBody.plate.update(1 / 60, t3 + 26_000); return !!ttlBody.plate.bubble; })();
+  const abortGoneAt6 = (() => { ttlBody.plate.update(1 / 60, t3 + 28_000); return !ttlBody.plate.bubble; })();
+  check("Nameplate TTL expires an unclosed streaming bubble after 18 s and an aborted bubble after 5 s",
+    upAt17 && goneAt19 && abortUpAt4 && abortGoneAt6,
+    JSON.stringify({ upAt17, goneAt19, abortUpAt4, abortGoneAt6 }));
 }
 
 S.done();

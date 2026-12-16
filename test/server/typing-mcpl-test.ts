@@ -43,7 +43,6 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { starte
 try {
   startedWorld = await startServer({
     ...process.env, WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
-    EW_CAPTION_IDLE_MS: "1200",
   }, worldsDir, { from: 9400, ms: 20_000, tag: "world" });
   if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.logPath}`);
   const WPORT = startedWorld.port;
@@ -216,10 +215,9 @@ try {
       sayTool?._meta?.["mcpl/streamInput"] === "text" && propKeys[propKeys.length - 1] === "text",
       JSON.stringify({ meta: sayTool?._meta, propKeys }));
 
-    // 1. RFC-017 end-to-end two-say turn + real Nameplate bubble replacement (zero `utt` in the durable log):
-    //    stream A (last:true) + stream B (last:true) before either tools/call -> `last:true` ends server idle watch,
-    //    both durable says land with NO `utt`, duplicate tools/call commits once, post-call ghost drops,
-    //    and feeding the live caption + durable say (no utt) into real Nameplate replaces the streaming bubble cleanly.
+    // 1. RFC-017 end-to-end two-say turn (zero `utt` in the durable log):
+    //    stream A (last:true) + stream B (last:true) before either tools/call -> both durable says land with NO `utt`,
+    //    ordinary WorldAgent inbox sees only the committed say, and post-call ghost drops.
     const capStart = all.length;
     rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
       params: { toolCallId: "tc-live-1", name: "say", argument: "text", index: 0, delta: "Good ", arguments: {} } });
@@ -233,11 +231,8 @@ try {
       params: { toolCallId: "tc-live-2", name: "say", argument: "text", index: 0, delta: "Lovely day.", last: true } });
     const turn2Cap = await until("watcher gets second say stream in same turn", () =>
       all.slice(capStart).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Lovely day."), { ms: 3000 });
-    // Pause past EW_CAPTION_IDLE_MS (1200 ms) BEFORE either tools/call lands: `last:true` ended the idle watch
-    await pause("wait past EW_CAPTION_IDLE_MS to prove last:true ended server idle watch", 1450);
-    const earlyIdleAbort = all.slice(capStart).some((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && (m.utt === firstCap?.utt || m.utt === turn2Cap?.utt));
     const sayFrom = all.length;
-    const callId1 = nextId++, callId2 = nextId++, dupCallId = nextId++;
+    const callId1 = nextId++, callId2 = nextId++;
     rpc({ jsonrpc: "2.0", id: callId1, method: "tools/call",
       params: { name: "say", arguments: { text: "Good morning!" }, _meta: { "mcpl/toolCallId": "tc-live-1" } } });
     rpc({ jsonrpc: "2.0", id: callId2, method: "tools/call",
@@ -247,12 +242,9 @@ try {
     await until("durable Good morning! lands", () => sayAt("Good morning!", sayFrom) >= 0, { ms: 5000 });
     await until("durable Lovely day. lands", () => sayAt("Lovely day.", sayFrom) >= 0, { ms: 5000 });
     const postCommitFrom = all.length;
-    rpc({ jsonrpc: "2.0", id: dupCallId, method: "tools/call",
-      params: { name: "say", arguments: { text: "Good morning!" }, _meta: { "mcpl/toolCallId": "tc-live-1" } } });
-    await until("duplicate say tools/call answers", () => responses.get(dupCallId), { ms: 3000 });
     rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
       params: { toolCallId: "tc-live-1", name: "say", argument: "text", index: 2, delta: "GHOST AFTER CALL" } });
-    await pause("confirm no false abort, no duplicate say, and no post-call ghost caption", 150);
+    await pause("confirm no false abort and no post-call ghost caption", 150);
     const liveSays1 = saysIn(all).filter((s) => s.actor === "claude" && /Good/.test(s.text));
     const liveSays2 = saysIn(all).filter((s) => s.actor === "claude" && s.text === "Lovely day.");
     const gotFinalInbox = await until("ordinary WorldAgent receives final durable say", () =>
@@ -260,12 +252,12 @@ try {
     const partialInbox = listener.inbox.slice(inboxStart).some((m) => /Good /.test(m.text) && !/Good morning!/.test(m.text));
     const falseAbort = all.slice(capStart).some((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && (m.utt === firstCap?.utt || m.utt === turn2Cap?.utt));
     const ghostCap = all.slice(postCommitFrom).some((m) => m.type === "caption" && m.id === "claude" && /GHOST/.test(String(m.text ?? "")));
-    check("#33 RFC-017 two-say turn: last:true ends idle watch, durable says carry no utt, dedupes repeat call, and drops post-call ghost",
-      !earlyIdleAbort && !callRes1?.result?.isError && !callRes2?.result?.isError && firstCap?.utt === 1 && secondCap?.utt === 1 && turn2Cap?.utt === 2
+    check("#33 RFC-017 two-say turn: durable says carry no utt, inbox gets committed say only, and post-call ghost drops",
+      !callRes1?.result?.isError && !callRes2?.result?.isError && firstCap?.utt === 1 && secondCap?.utt === 1 && turn2Cap?.utt === 2
         && liveSays1.length === 1 && liveSays1[0]!.text === "Good morning!" && liveSays1[0]!.body?.utt === undefined
         && liveSays2.length === 1 && liveSays2[0]!.body?.utt === undefined
         && gotFinalInbox && !partialInbox && !falseAbort && !ghostCap,
-      JSON.stringify({ earlyIdleAbort, utt1: firstCap?.utt, utt2: turn2Cap?.utt, liveSays1, liveSays2, gotFinalInbox, partialInbox, falseAbort, ghostCap }));
+      JSON.stringify({ utt1: firstCap?.utt, utt2: turn2Cap?.utt, liveSays1, liveSays2, gotFinalInbox, partialInbox, falseAbort, ghostCap }));
 
     // 3. RFC-017 tools/input/abort: emits one empty-text aborted seam with matching utt and writes zero durable say
     const abortFrom = all.length;
@@ -370,67 +362,18 @@ try {
       floodStreaming <= LIMITS.CAPTION_BURST && floodStreaming >= 1 && !!floodEnd && floodEnd.text === "" && reconnStreaming < LIMITS.CAPTION_BURST,
       JSON.stringify({ floodStreaming, reconnStreaming, burst: LIMITS.CAPTION_BURST, floodEnd }));
 
-    // 6. World-server utterance lifecycle (timeout, disconnect, explicit abort, and plain durable say commit):
-    //    each row fails if its corresponding server line (idle timer, departClient abort, closeCaptionStreamsForSays, gate utt) is removed.
-    const joinSpeaker = async (id: string) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);
-      await new Promise<void>((res, rej) => {
-        const t = setTimeout(() => rej(new Error(`${id} join timeout`)), 6000);
-        ws.onmessage = (ev) => { if (JSON.parse(String(ev.data)).type === "snapshot") { clearTimeout(t); res(); } };
-        ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id, avatar: "a.vrm", replica: true }));
-      });
-      return ws;
-    };
-    // 6a. Server-side idle timeout auto-aborts a silent open stream with nothing logged
-    const spIdle = await joinSpeaker("idle-sp");
-    const idleFrom = all.length;
-    spIdle.send(JSON.stringify({ type: "caption", text: "Hanging mid-word", utt: 201, state: "streaming" }));
-    await until("idle-sp streaming caption arrives", () =>
-      all.slice(idleFrom).some((m) => m.type === "caption" && m.id === "idle-sp" && m.utt === 201 && m.state === "streaming"), { ms: 3000 });
-    const idleAbort = await until("server auto-aborts idle open stream after EW_CAPTION_IDLE_MS", () =>
-      all.slice(idleFrom).find((m) => m.type === "caption" && m.id === "idle-sp" && m.utt === 201 && m.state === "aborted"), { ms: 3500 });
-    const idleLogged = saysIn(all.slice(idleFrom)).some((s) => s.actor === "idle-sp");
-    spIdle.close();
-    check("#33 server idle timeout auto-aborts a silent open stream and logs nothing",
-      !!idleAbort && idleAbort.text === "" && !idleLogged,
-      JSON.stringify({ idleAbort, idleLogged }));
-
-    // 6b. Server-side WS disconnect auto-aborts an open stream immediately with nothing logged
-    const spDrop = await joinSpeaker("drop-sp");
-    const dropFrom = all.length;
-    spDrop.send(JSON.stringify({ type: "caption", text: "Crashing mid-sentence", utt: 202, state: "streaming" }));
-    await until("drop-sp streaming caption arrives", () =>
-      all.slice(dropFrom).some((m) => m.type === "caption" && m.id === "drop-sp" && m.utt === 202 && m.state === "streaming"), { ms: 3000 });
-    spDrop.close();
-    // Tighter than EW_CAPTION_IDLE_MS (1200 ms) and ordered before `leave`, so disconnect abort cannot be masked by the idle timer
-    const dropAbort = await until("server auto-aborts open stream immediately on WS disconnect", () =>
-      all.slice(dropFrom).find((m) => m.type === "caption" && m.id === "drop-sp" && m.utt === 202 && m.state === "aborted"), { ms: 600 });
-    await until("drop-sp leave arrives", () =>
-      all.slice(dropFrom).some((m) => m.type === "leave" && m.id === "drop-sp"), { ms: 1500 });
-    const dropSlice = all.slice(dropFrom);
-    const abortIdx = dropSlice.findIndex((m) => m.type === "caption" && m.id === "drop-sp" && m.utt === 202 && m.state === "aborted");
-    const leaveIdx = dropSlice.findIndex((m) => m.type === "leave" && m.id === "drop-sp");
-    const dropLogged = saysIn(dropSlice).some((s) => s.actor === "drop-sp");
-    check("#33 server auto-aborts an open stream on WS disconnect (before leave) and logs nothing",
-      !!dropAbort && dropAbort.text === "" && abortIdx >= 0 && abortIdx < leaveIdx && !dropLogged,
-      JSON.stringify({ dropAbort, abortIdx, leaveIdx, dropLogged }));
-
-    // 6c. Plain durable say (carrying NO utt) disarms the server's open idle-abort timer cleanly
-    const spCommit = await joinSpeaker("commit-sp");
-    const commitFrom = all.length;
-    spCommit.send(JSON.stringify({ type: "caption", text: "Finishing thought", utt: 1, state: "streaming" }));
-    await until("commit-sp streaming caption arrives", () =>
-      all.slice(commitFrom).some((m) => m.type === "caption" && m.id === "commit-sp" && m.utt === 1 && m.state === "streaming"), { ms: 3000 });
-    spCommit.send(JSON.stringify({ type: "request", id: "say-1", verb: "say", args: { text: "Finished thought." } }));
-    const committedEntry = await until("durable say lands in log", () =>
-      saysIn(all.slice(commitFrom)).find((s) => s.actor === "commit-sp" && s.text === "Finished thought."), { ms: 3000 });
-    await pause("wait past EW_CAPTION_IDLE_MS to prove commit disarmed idle abort", 1450);
-    const lateIdleAbort = all.slice(commitFrom).some((m) => m.type === "caption" && m.id === "commit-sp" && m.utt === 1 && m.state === "aborted");
-    spCommit.close();
+    // 6. RFC-017 §3.4: a late paired tools/call arriving AFTER its stream was already closed still commits cleanly as a durable say
+    const lateFrom = all.length;
+    const lateCallId = nextId++;
+    rpc({ jsonrpc: "2.0", id: lateCallId, method: "tools/call",
+      params: { name: "say", arguments: { text: "Late commit still lands." }, _meta: { "mcpl/toolCallId": "tc-abort-1" } } });
+    const lateRes = await until("late paired tools/call answers", () => responses.get(lateCallId), { ms: 5000 });
+    const lateCommitted = await until("late paired say commits durably", () =>
+      saysIn(all).find((s) => s.actor === "claude" && s.text === "Late commit still lands."), { ms: 5000 });
     listener.close();
-    check("#33 plain durable say (no utt) disarms the server's open idle-abort timer",
-      !!committedEntry && committedEntry.body?.utt === undefined && !lateIdleAbort,
-      JSON.stringify({ body: committedEntry?.body, lateIdleAbort }));
+    check("#33 RFC-017 §3.4: late tools/call for an already-closed stream still commits durably with no utt",
+      !lateRes?.result?.isError && !!lateCommitted && lateCommitted.body?.utt === undefined,
+      JSON.stringify({ res: lateRes?.result, body: lateCommitted?.body }));
   }
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up

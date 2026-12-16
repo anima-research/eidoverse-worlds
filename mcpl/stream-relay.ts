@@ -26,7 +26,7 @@ export type CaptionState = "streaming" | "aborted";
 
 /** What the relay signals through: the body the host's stream belongs to. */
 export interface StreamBody {
-  caption(text: string, utt: number, state?: CaptionState, opts?: { last?: boolean }): void;
+  caption(text: string, utt: number, state?: CaptionState): void;
 }
 
 export interface ToolInputChunkParams {
@@ -52,13 +52,19 @@ export const STREAM_OVERDUE_MS = 15_000;
 export const STREAM_MAX_CHARS = 500;
 const MAX_ENTRIES = 64;
 
-function sliceSafe(text: string, max: number): string {
+/** The newest `max` chars, never starting inside a surrogate pair; when clipped mid-text,
+ *  advances past a partial leading word (if whitespace appears within 40 chars) so wrapped lines stay calm. */
+function tailSafe(text: string, max: number): string {
   if (text.length <= max) return text;
-  const end = /[\uD800-\uDBFF]/.test(text[max - 1]!) ? max - 1 : max;
-  return text.slice(0, end);
+  let start = text.length - max;
+  if (/[\uDC00-\uDFFF]/.test(text[start]!)) start += 1;
+  const tail = text.slice(start);
+  const ws = tail.search(/\s/);
+  if (ws > 0 && ws <= 40) return tail.slice(ws + 1);
+  return tail;
 }
 
-type StreamPhase = "streaming" | "awaiting" | "timed-out" | "aborted" | "committed";
+type StreamPhase = "streaming" | "awaiting" | "closed";
 
 interface StreamEntry {
   id: string;
@@ -109,32 +115,30 @@ export class StreamRelay {
     }
   }
 
-  private closedStub(id: string, phase: "aborted" | "committed"): StreamEntry {
-    return { id, utt: 0, phase, body: null, lastIndex: -1, raw: "", text: "", shown: false, lastSentText: "", lastSentAt: 0, dirty: false, flushTimer: null, overdueTimer: null };
-  }
-
-  private closeStreaming(e: StreamEntry, phase: "aborted" | "timed-out"): void {
+  /** End a stream once; `seam` tells listeners who saw it (the "—"). */
+  private close(e: StreamEntry, seam: boolean): void {
     this.clearTimers(e);
     if (this.current === e) this.current = null;
-    e.phase = phase;
-    if (e.shown && e.body) e.body.caption("", e.utt, "aborted");
+    if (e.phase === "closed") return;
+    e.phase = "closed";
+    if (seam && e.shown && e.body) e.body.caption("", e.utt, "aborted");
   }
 
   private armOverdue(e: StreamEntry): void {
     if (e.overdueTimer) clearTimeout(e.overdueTimer);
     e.overdueTimer = setTimeout(() => {
       e.overdueTimer = null;
-      if (this.current === e && e.phase === "streaming") this.closeStreaming(e, "timed-out");
+      if (this.current === e) this.close(e, true);
     }, this.overdueMs);
   }
 
-  private sendChunk(e: StreamEntry, now: number, last = false): void {
+  private sendChunk(e: StreamEntry, now: number): void {
     if (!e.text || !e.body) return;
     e.dirty = false;
     e.shown = true;
     e.lastSentText = e.text;
     e.lastSentAt = now;
-    e.body.caption(e.text, e.utt, "streaming", last ? { last: true } : undefined);
+    e.body.caption(e.text, e.utt, "streaming");
   }
 
   /** Handle MCPL RFC-017 `tools/input/chunk` for `say`'s `text` argument. */
@@ -147,14 +151,14 @@ export class StreamRelay {
     if (!toolCallId || name !== "say" || argument !== "text" || !Number.isInteger(index) || index < 0 || delta === null) return;
 
     let e = this.entries.get(toolCallId);
-    // Drop chunks for any already-finished, timed-out (§4.1), aborted, or committed toolCallId.
+    // Drop chunks for any already-finished, timed-out (§4.1), aborted, or consumed toolCallId.
     if (e && e.phase !== "streaming") return;
 
     const isLast = params.last === true;
     const now = this.now();
     if (!e) {
       // Only a stream still open WITHOUT `last: true` is superseded with an abort seam.
-      if (this.current) this.closeStreaming(this.current, "aborted");
+      if (this.current) this.close(this.current, true);
       e = {
         id: toolCallId, utt: ++this.nextUtt, phase: "streaming", body,
         lastIndex: -1, raw: "", text: "", shown: false, lastSentText: "", lastSentAt: 0, dirty: false,
@@ -169,24 +173,24 @@ export class StreamRelay {
     if (index <= e.lastIndex) return;
     e.lastIndex = index;
 
-    if (delta && e.raw.length < this.maxChars * 2) e.raw += delta;
-    e.text = sliceSafe(e.raw.trimStart(), this.maxChars);
+    if (delta) e.raw = tailSafe(e.raw + delta, this.maxChars);
+    e.text = e.raw.trimStart();
 
     if (e.text) {
       if (!e.shown) {
         onFirstText?.();
-        this.sendChunk(e, now, isLast);
-      } else if (isLast || e.text !== e.lastSentText) {
+        this.sendChunk(e, now);
+      } else if (e.text !== e.lastSentText) {
         const elapsed = now - e.lastSentAt;
         if (isLast || elapsed >= this.cadenceMs) {
           if (e.flushTimer) { clearTimeout(e.flushTimer); e.flushTimer = null; }
-          this.sendChunk(e, now, isLast);
+          this.sendChunk(e, now);
         } else {
           e.dirty = true;
           if (!e.flushTimer) {
             e.flushTimer = setTimeout(() => {
               e.flushTimer = null;
-              if (this.current === e && e.phase === "streaming" && e.dirty) this.sendChunk(e, this.now(), false);
+              if (this.current === e && e.phase === "streaming" && e.dirty) this.sendChunk(e, this.now());
             }, Math.max(1, this.cadenceMs - elapsed));
           }
         }
@@ -196,8 +200,7 @@ export class StreamRelay {
     if (isLast) {
       this.clearTimers(e);
       if (this.current === e) this.current = null;
-      // Whitespace-only final stream closes as aborted so late chunks cannot revive it; otherwise parks quietly awaiting tools/call.
-      e.phase = e.shown ? "awaiting" : "aborted";
+      e.phase = "awaiting";
     } else if (e.text) {
       this.armOverdue(e);
     }
@@ -205,60 +208,22 @@ export class StreamRelay {
 
   /** Handle MCPL RFC-017 `tools/input/abort`: end that stream without committing any durable say. */
   toolAbort(params: ToolInputAbortParams): void {
-    const toolCallId = typeof params?.toolCallId === "string" ? params.toolCallId : "";
-    if (!toolCallId) return;
-    const e = this.entries.get(toolCallId);
-    if (!e) { this.put(this.closedStub(toolCallId, "aborted")); return; }
-    if (e.phase === "streaming" || e.phase === "awaiting") {
-      this.closeStreaming(e, "aborted");
-    } else if (e.phase === "timed-out") {
-      e.phase = "aborted";
-    }
+    const e = typeof params?.toolCallId === "string" ? this.entries.get(params.toolCallId) : undefined;
+    if (e) this.close(e, true);
   }
 
-  /** Has this `toolCallId` already committed a durable `say`? Duplicate calls commit once. */
-  isCommitted(toolCallId: string): boolean {
-    return !!toolCallId && this.entries.get(toolCallId)?.phase === "committed";
-  }
-
-  /** Record a committed `toolCallId` so duplicate `tools/call` commits once and late chunks drop. */
-  markCommitted(toolCallId: string): void {
-    if (!toolCallId) return;
-    const e = this.entries.get(toolCallId);
-    if (e) { this.clearTimers(e); if (this.current === e) this.current = null; e.phase = "committed"; }
-    else this.put(this.closedStub(toolCallId, "committed"));
-  }
-
-  /** Consume a streamed `say` when its paired `tools/call` arrives (`_meta["mcpl/toolCallId"]`).
-   *  Returns the stream's `utt` (for `streaming`, `awaiting`, or `timed-out` per §3.4), or `null` for an ordinary call. */
+  /** The paired `tools/call` arrived (`_meta["mcpl/toolCallId"]`): end its stream quietly. Returns the `utt` of a
+   *  bubble still up (so a refused call can seam it), or `null`. A stream given up earlier (§3.4) is already closed. */
   consumeToolCall(toolCallId: string): number | null {
-    if (!toolCallId) return null;
     const e = this.entries.get(toolCallId);
-    if (!e) { this.put(this.closedStub(toolCallId, "aborted")); return null; }
-    if (e.phase === "streaming" || e.phase === "awaiting" || e.phase === "timed-out") {
-      this.clearTimers(e);
-      if (this.current === e) this.current = null;
-      e.phase = "aborted";
-      return e.shown ? e.utt : null;
-    }
-    return null;
+    if (!e || e.phase === "closed") return null;
+    this.close(e, false);
+    return e.shown ? e.utt : null;
   }
 
-  /** Stop any active or awaiting streams on disconnect, travel, leave, or grant revocation. */
+  /** Stop every stream on disconnect, travel, leave, or grant revocation. */
   stop(reason: "abort" | "silent" = "abort"): void {
-    for (const e of this.entries.values()) {
-      this.clearTimers(e);
-      if (reason === "abort" && (e.phase === "streaming" || e.phase === "awaiting") && e.shown && e.body) {
-        e.body.caption("", e.utt, "aborted");
-      }
-    }
-    this.current = null;
+    for (const e of this.entries.values()) this.close(e, reason === "abort");
     this.entries.clear();
-  }
-
-  get active(): boolean {
-    if (this.current !== null) return true;
-    for (const e of this.entries.values()) if (e.phase === "awaiting") return true;
-    return false;
   }
 }

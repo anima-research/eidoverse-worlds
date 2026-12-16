@@ -228,7 +228,6 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (!c.world.admitCaption(c.actorId ?? c.id, capState === "aborted")) return;
     const capUtt = Number(msg.utt);
     const safeUtt = Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0;
-    c.world.trackCaptionStream(c, safeUtt, capState, msg.last === true);
     c.world.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: capText,
       utt: safeUtt,
       ...(capState ? { state: capState } : {}) });

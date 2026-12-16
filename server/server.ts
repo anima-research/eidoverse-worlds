@@ -123,7 +123,6 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   keepMapped = false,
   sameIdTakeover = false,
 }: { keepMapped?: boolean; sameIdTakeover?: boolean } = {}) {
-  w.abortCaptionStream(c);
   const wasIn = w.clients.delete(c);
   screenshots.retire(c);
   void retireVideo(c).catch(() => {});

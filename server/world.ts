@@ -108,78 +108,6 @@ export class World {
     if (terminal && b.tokens >= 0) { b.tokens -= 1; return true; }
     return false;
   }
-  /** Active streaming caption utterances per client (#33): armed with CAPTION_IDLE_MS before `last: true`
-   *  (`last: true` disarms the timer while keeping the slot for disconnect cleanup), cleared when a durable `say` commits. */
-  private openStreams = new Map<Client, Map<number, ReturnType<typeof setTimeout> | null>>();
-  trackCaptionStream(c: Client, utt: number, state: "streaming" | "aborted" | null, isLast = false): void {
-    if (state === "streaming") {
-      if (utt < 1) return;
-      let map = this.openStreams.get(c);
-      if (!map) { map = new Map(); this.openStreams.set(c, map); }
-      const prev = map.get(utt);
-      if (prev) clearTimeout(prev);
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      if (!isLast) {
-        timer = setTimeout(() => this.abortCaptionStream(c, utt), LIMITS.CAPTION_IDLE_MS);
-        (timer as { unref?: () => void }).unref?.();
-      }
-      map.delete(utt);
-      map.set(utt, timer);
-      if (map.size > 16) {
-        const oldestUtt = map.keys().next().value as number | undefined;
-        if (oldestUtt !== undefined) this.abortCaptionStream(c, oldestUtt);
-      }
-    } else if (state === "aborted") {
-      const map = this.openStreams.get(c);
-      if (!map) return;
-      if (utt === 0) {
-        for (const t of map.values()) if (t) clearTimeout(t);
-        this.openStreams.delete(c);
-      } else if (map.has(utt)) {
-        const t = map.get(utt);
-        if (t) clearTimeout(t);
-        map.delete(utt);
-        if (!map.size) this.openStreams.delete(c);
-      }
-    }
-  }
-  /** Abort open streaming utterance(s) on watchdog timeout or client departure, routing through `speechGate` (never logged). */
-  abortCaptionStream(c: Client, onlyUtt?: number): void {
-    const map = this.openStreams.get(c);
-    if (!map) return;
-    if (onlyUtt !== undefined) {
-      if (!map.has(onlyUtt)) return;
-      const t = map.get(onlyUtt);
-      if (t) clearTimeout(t);
-      map.delete(onlyUtt);
-      if (!map.size) this.openStreams.delete(c);
-      this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: onlyUtt, state: "aborted" });
-      return;
-    }
-    const utts = [...map.keys()];
-    for (const t of map.values()) if (t) clearTimeout(t);
-    this.openStreams.delete(c);
-    for (const u of utts) this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: u, state: "aborted" });
-  }
-  /** Clear the oldest open streaming utterance for an actor whose durable `say` just committed (preferring an awaiting `last: true` slot). */
-  closeCaptionStreamsForSays(entries: any[]): void {
-    if (!this.openStreams.size) return;
-    for (const e of entries) {
-      if (e?.kind !== "say") continue;
-      for (const [c, map] of [...this.openStreams]) {
-        if (c.actorId !== e.actor) continue;
-        let victim: number | undefined;
-        for (const [u, t] of map) { if (t === null) { victim = u; break; } }
-        if (victim === undefined) victim = map.keys().next().value;
-        if (victim !== undefined) {
-          const t = map.get(victim);
-          if (t) clearTimeout(t);
-          map.delete(victim);
-          if (!map.size) this.openStreams.delete(c);
-        }
-      }
-    }
-  }
   /** Target-side reach barriers (#183): keyed by `reacherActor\0targetActor\0limb`. Holds until the reacher's same leg
    *  sends a pose without that limb aimed at the target, or disconnects/reconnects on a new leg generation. */
   private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number }>();
@@ -265,10 +193,7 @@ export class World {
   private logHost(log: WorldLog) {
     return {
       broadcast: (msg: unknown) => this.broadcast(msg),
-      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) => {
-        this.closeCaptionStreamsForSays(entries);
-        this.speechGate.broadcastEntries(from, entries, names);
-      },
+      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) => this.speechGate.broadcastEntries(from, entries, names),
       rightsChanged: () => onRightsChanged(this),
       speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
@@ -349,8 +274,6 @@ export class World {
     try {
       this.log.retire();
       this.scripts.disposeAll();
-      for (const map of this.openStreams.values()) for (const t of map.values()) if (t) clearTimeout(t);
-      this.openStreams.clear();
       this.speechGate.dispose();
       this.speechGate = new SpeechGate(this);
       this.log = this.openLog(); opened = true;

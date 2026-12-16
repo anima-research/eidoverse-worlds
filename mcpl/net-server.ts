@@ -806,13 +806,8 @@ class Session {
               const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : null;
               const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
               const toolArgs = (params.arguments ?? {}) as Record<string, any>;
-              if (toolCallId && this.stream.isCommitted(toolCallId)) {
-                this.conn.sendResponse(req.id, { content: [{ type: "text", text: "already said" }] });
-                break;
-              }
               const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
               const res = await handleTool(this.toolCtx(), toolName, toolArgs);
-              if (toolCallId && !res?.isError) this.stream.markCommitted(toolCallId);
               if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
               this.conn.sendResponse(req.id, res);
               break;

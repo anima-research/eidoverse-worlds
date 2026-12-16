@@ -403,8 +403,6 @@ export class Nameplate {
     const state = opts?.state ?? null;
     const utt = typeof opts?.utt === 'number' && Number.isSafeInteger(opts.utt) ? opts.utt : null;
     const now = performance.now();
-    // Ignore stale out-of-order streaming/aborted frames from an older utterance id while a newer stream is live.
-    if ((state === 'streaming' || state === 'aborted') && this.bubble && now < this.bubbleUntil && utt != null && this._bubbleUtt != null && utt < this._bubbleUtt) return;
     const raw = String(text ?? '');
     const shown = raw || (state === 'aborted' && this.bubble && this._bubbleState === 'streaming' && (utt == null || utt === this._bubbleUtt) ? (this._bubbleText ?? '') : '');
     if (!shown) return;

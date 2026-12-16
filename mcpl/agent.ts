@@ -2406,9 +2406,9 @@ export class WorldAgent {
   }
 
   /** Ephemeral speech caption over this body's head (#33): never logged, proximity- and booth-gated by the server. */
-  caption(text: string, utt: number, state?: "streaming" | "aborted", opts?: { last?: boolean }) {
+  caption(text: string, utt: number, state?: "streaming" | "aborted") {
     if (!this.joined || this.ws?.readyState !== 1) return;
-    this.ws.send(JSON.stringify({ type: "caption", text, utt, ...(state ? { state } : {}), ...(opts?.last ? { last: true } : {}) }));
+    this.ws.send(JSON.stringify({ type: "caption", text, utt, ...(state ? { state } : {}) }));
   }
 
   /** Hold a custom pose (yourself). Sparse bone -> [x,y,z,w] quaternion. */
