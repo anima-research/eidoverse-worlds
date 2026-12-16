@@ -74,7 +74,7 @@ const SAY_VERBS = {
       refuse("muted", `you're muted in this world's chat${m.until !== undefined ? ` until ${new Date(m.until).toISOString()}` : ""}${m.reason ? ` (${m.reason})` : ""}`, "it ends on its own; the moderator who muted you can lift it sooner", { until: m.until ?? null }); }
     if (typeof a.text !== "string" || a.text.length > SAY_MAX) refuse("too-big", `a say is at most ${SAY_MAX} characters (this one is ${String(a.text).length})`, "split it, or put a long text in a blob");
     if (a.to !== undefined && (typeof a.to !== "string" || a.to.length > 64)) refuse("shape", "say.to names one person: a string of at most 64 characters", "say {text, to: '<identity>'}");
-    const body = { text: a.text, ...(a.to ? { to: a.to } : {}), ...spokenOf(a, w.now()) };
+    const body = { text: a.text, ...(a.to ? { to: a.to } : {}), ...spokenOf(a, w.now(), w, actor) };
     rateCheck(w, actor, "say", utf8Len(JSON.stringify(body))); const seq = w.append({ kind: "say", actor, body }); (w.sayQ ??= []).push(seq); return { ok: true, seq }; },
   undo: (w, actor, a) => commit(w, actor, "undo", a, (ctx) => buildUndo(ctx, a, w)),
   caption: (w, actor, a) => commit(w, actor, "caption", a, (ctx) => {

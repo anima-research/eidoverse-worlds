@@ -23,13 +23,15 @@ const serverWritten = (...a) => UP.serverWritten(...a);
 
 const RELOCATES = new Set(["transform", "parent", "model"]);
 const MAX_UTTER_MS = 300_000;
-function spokenOf(a, now) {
+function spokenOf(a, now, w, actor) {
   const hasUtt = Number.isSafeInteger(a.utt) && a.utt >= 0;
   if (a.spoken === true && hasUtt) {
     return { spoken: true, utt: a.utt, ...(typeof a.t0 === "number" && Number.isFinite(a.t0) ? { t0: Math.round(Math.min(now, Math.max(now - MAX_UTTER_MS, a.t0))) } : {}) };
   }
-  // Plain durable say may carry `utt` alone (no `spoken`/`t0`) to pair a finished utterance with its live stream bubble by id.
-  if (a.spoken === undefined && a.t0 === undefined && hasUtt) return { utt: a.utt };
+  // Plain durable say may carry `utt` alone ONLY when it matches a stream this speaker opened (S7); otherwise strip it.
+  if (a.spoken === undefined && a.t0 === undefined && Number.isSafeInteger(a.utt) && a.utt >= 1 && typeof w?.admitStreamUtt === "function" && w.admitStreamUtt(actor, a.utt)) {
+    return { utt: a.utt };
+  }
   return {};
 }
 // L7 rate: per actor, over a 10 s window by the authority's clock, in ENTRIES (talk, say, counted apart from building

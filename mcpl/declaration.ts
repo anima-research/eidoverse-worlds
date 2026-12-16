@@ -109,7 +109,6 @@ export const CAP = {
   channelsLifecycle: "channels.lifecycle",
   channelsPublish: "channels.publish",
   channelsIncoming: "channels.incoming",
-  channelsStreaming: "channels.streaming",
   channelsTyping: "channels.typing",
 } as const;
 
@@ -234,11 +233,6 @@ export const FEATURE_SETS: Record<string, FeatureSetDecl> = {
       "Relays the host's typing signal (channels/typing) into the world as dots above the body's head while the agent works on a turn, until it speaks. Cosmetic: its loss costs the dots, nothing else.",
     uses: [CAP.channelsTyping],
   },
-  "eidoverse.streaming": {
-    description:
-      "Streams the host's in-flight channel speech (channels/outgoing/chunk and channels/outgoing/complete) into the world as an ephemeral speech bubble above the body's head. Advisory only (§14.5): never writes to the world log; its loss drops channel live bubbles without affecting channels/publish.",
-    uses: [CAP.channelsStreaming],
-  },
   "eidoverse.tool-streaming": {
     description:
       "Streams the `say` tool's `text` argument as the model writes it (MCPL RFC-017: tools/input/chunk and tools/input/abort) into an ephemeral head bubble, swapped cleanly by utterance ID when the paired `tools/call` commits. Speculative and never logged until the call commits; its loss drops live bubbles while ordinary `say` continues unaffected.",
@@ -270,7 +264,7 @@ export const MCPL_ADVERTISEMENT = {
     lifecycle: true,
     publish: true,
     incoming: true,
-    streaming: true,
+    streaming: false,
     acknowledge: false,
     typing: true,
   },

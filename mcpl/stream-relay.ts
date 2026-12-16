@@ -1,27 +1,32 @@
 /**
- * Streams in-flight speech into the world as an ephemeral `caption` presence
- * bubble over the body's head (#33). Never writes to the world log.
+ * Streams in-flight `say` tool input into the world as an ephemeral `caption`
+ * presence bubble over the body's head (#33). Never writes to the world log.
  *
- * Supports two MCPL streaming surfaces cleanly without text matching:
- * 1. **MCPL RFC-017 (`tools/input/chunk`, `tools/input/abort`, `tools/call` `_meta["mcpl/toolCallId"]`)**:
- *    Streams the `say` tool's `text` argument as the model writes it. Every
- *    stream ends once — either `tools/call` commits the durable `say` carrying
- *    the paired `utt` ID (swapping the bubble by ID; even if the stream timed
- *    out earlier, RFC-017 §3.4 requires the late call to still commit and
- *    reconcile), or `tools/input/abort` / disconnect / idle timeout emits one
- *    empty-text `caption("", utt, "aborted")` seam.
- * 2. **MCPL §14.3 (`channels/outgoing/chunk`, `channels/outgoing/complete`)**:
- *    Advisory only (§14.5), dumb and explicit: `chunk` grows the bubble,
- *    `complete` with empty content emits `aborted`, `complete` with content
- *    clears local state, and idle timeout emits `aborted` — never text matching.
+ * Implements **MCPL RFC-017** (`tools/input/chunk`, `tools/input/abort`, paired
+ * `tools/call` `_meta["mcpl/toolCallId"]`) with zero text matching:
+ * - Each `say` stream gets a monotonic per-speaker utterance ID starting at 1.
+ * - While a stream is open (before `last: true`), chunks coalesce under server
+ *   rate limits and a silence watchdog (`STREAM_OVERDUE_MS = 15s`) guards against
+ *   abandoned streams. Starting another `toolCallId` while the prior stream never
+ *   sent `last: true` supersedes and aborts the prior stream.
+ * - On `last: true` (RFC-017 §4.5), the stream moves quietly into `awaitingCall`
+ *   with a longer call-arrival watchdog (`STREAM_CALL_WAIT_MS = 60s`), so a
+ *   multi-`say` turn can stream a second `say` immediately without emitting a
+ *   false `"aborted"` seam on the first.
+ * - Chunks arriving for a `toolCallId` that already timed out (§4.1), aborted,
+ *   received `last: true`, or committed are dropped rather than resurrecting a
+ *   fragment bubble.
+ * - When `tools/call` arrives carrying `_meta["mcpl/toolCallId"]`, it consumes
+ *   the paired `utt` (even if the stream timed out earlier, per RFC-017 §3.4 so
+ *   late calls still commit and swap the bubble by ID). A duplicate `tools/call`
+ *   with an already-committed `toolCallId` is detected via `isCommitted()`.
  */
 
 export type CaptionState = "streaming" | "aborted";
-export type StreamKind = "tool" | "chan";
 
 /** What the relay signals through: the body the host's stream belongs to. */
 export interface StreamBody {
-  caption(text: string, utt: number, state?: CaptionState): void;
+  caption(text: string, utt: number, state?: CaptionState, opts?: { last?: boolean }): void;
 }
 
 export interface ToolInputChunkParams {
@@ -39,25 +44,12 @@ export interface ToolInputAbortParams {
   name?: unknown;
 }
 
-export interface OutgoingChunkParams {
-  inferenceId?: unknown;
-  conversationId?: unknown;
-  channelId?: unknown;
-  index?: unknown;
-  delta?: unknown;
-}
-
-export interface OutgoingCompleteParams {
-  inferenceId?: unknown;
-  conversationId?: unknown;
-  channelId?: unknown;
-  content?: unknown;
-}
-
 /** Coalescing cadence for in-flight bubble updates (≤ ~8.3/s, safely under server CAPTION_RATE 10/s). */
 export const STREAM_CADENCE_MS = 120;
-/** Silence watchdog: an abandoned stream without commit/abort closes cleanly as `aborted`. */
+/** Mid-stream silence watchdog (before `last: true`): abandoned stream closes cleanly as `aborted`. */
 export const STREAM_OVERDUE_MS = 15_000;
+/** Post-`last` wait watchdog (RFC-017 §4.5): wait longer for the paired `tools/call` before timing out. */
+export const STREAM_CALL_WAIT_MS = 60_000;
 /** Matches server `LIMITS.CAPTION_LEN` (surrogate-safe cut). */
 export const STREAM_MAX_CHARS = 500;
 
@@ -67,20 +59,8 @@ function sliceSafe(text: string, max: number): string {
   return text.slice(0, end);
 }
 
-function hasCompleteText(content: unknown): boolean {
-  if (!Array.isArray(content)) return false;
-  for (const b of content) {
-    if (b && typeof b === "object" && (b as any).type === "text" && typeof (b as any).text === "string" && (b as any).text.trim().length > 0) {
-      return true;
-    }
-  }
-  return false;
-}
-
 interface ActiveStream {
-  kind: StreamKind;
   id: string;
-  key: string;
   utt: number;
   body: StreamBody;
   lastIndex: number;
@@ -94,18 +74,41 @@ interface ActiveStream {
   overdueTimer: ReturnType<typeof setTimeout> | null;
 }
 
+interface AwaitingStream {
+  id: string;
+  utt: number;
+  body: StreamBody;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+function capSet(set: Set<string>, id: string, limit: number): void {
+  set.delete(id);
+  set.add(id);
+  if (set.size > limit) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+  }
+}
+
 export class StreamRelay {
   private current: ActiveStream | null = null;
-  /** Remembered `toolCallId -> utt` for timed-out RFC-017 streams so a late `tools/call` still reconciles by ID (§3.4). */
+  /** Streams that received `last: true` and are waiting quietly for their paired `tools/call` (RFC-017 §4.5). */
+  private awaitingCall = new Map<string, AwaitingStream>();
+  /** Remembered `toolCallId -> utt` for timed-out streams: chunks are dropped (§4.1), late `tools/call` reconciles (§3.4). */
   private timedOutTools = new Map<string, number>();
-  /** Seeded from wall ms so a reconnecting session never issues a lower utt than a still-live bubble on clients. */
-  private nextUtt = Date.now();
+  /** Committed `toolCallId`s: duplicate `tools/call` commits once and late chunks are dropped. */
+  private committedTools = new Set<string>();
+  /** Closed `toolCallId`s (aborted, superseded, or consumed by a call): late chunks are dropped. */
+  private closedTools = new Set<string>();
+  /** Per-speaker monotonic utterance counter starting at 1 (S7). */
+  private nextUtt = 0;
 
   constructor(
     private readonly cadenceMs = STREAM_CADENCE_MS,
     private readonly overdueMs = STREAM_OVERDUE_MS,
     private readonly maxChars = STREAM_MAX_CHARS,
     private readonly now: () => number = () => performance.now(),
+    private readonly callWaitMs = STREAM_CALL_WAIT_MS,
   ) {}
 
   private clearTimers(s: ActiveStream): void {
@@ -114,6 +117,7 @@ export class StreamRelay {
   }
 
   private rememberTimedOutTool(id: string, utt: number): void {
+    this.timedOutTools.delete(id);
     this.timedOutTools.set(id, utt);
     if (this.timedOutTools.size > 32) {
       const oldest = this.timedOutTools.keys().next().value;
@@ -121,11 +125,16 @@ export class StreamRelay {
     }
   }
 
-  private abortStream(s: ActiveStream, rememberIfTool = false): void {
+  private abortStream(s: ActiveStream, rememberTimedOut = false): void {
     this.clearTimers(s);
     if (this.current === s) this.current = null;
+    if (rememberTimedOut) {
+      if (s.shown) this.rememberTimedOutTool(s.id, s.utt);
+      else capSet(this.closedTools, s.id, 64);
+    } else {
+      capSet(this.closedTools, s.id, 64);
+    }
     if (s.shown) {
-      if (rememberIfTool && s.kind === "tool") this.rememberTimedOutTool(s.id, s.utt);
       // Empty text: each listener already holds what it saw, so latecomers never receive un-heard text.
       s.body.caption("", s.utt, "aborted");
     }
@@ -139,35 +148,63 @@ export class StreamRelay {
     }, this.overdueMs);
   }
 
-  private sendChunk(s: ActiveStream, now: number): void {
+  private parkAwaiting(s: ActiveStream): void {
+    this.clearTimers(s);
+    if (this.current === s) this.current = null;
+    if (!s.shown) return;
+    const entry: AwaitingStream = {
+      id: s.id,
+      utt: s.utt,
+      body: s.body,
+      timer: setTimeout(() => {
+        entry.timer = null;
+        if (this.awaitingCall.get(s.id) !== entry) return;
+        this.awaitingCall.delete(s.id);
+        this.rememberTimedOutTool(entry.id, entry.utt);
+        entry.body.caption("", entry.utt, "aborted");
+      }, this.callWaitMs),
+    };
+    this.awaitingCall.set(s.id, entry);
+    if (this.awaitingCall.size > 32) {
+      const oldest = this.awaitingCall.values().next().value as AwaitingStream | undefined;
+      if (oldest) {
+        if (oldest.timer) clearTimeout(oldest.timer);
+        this.awaitingCall.delete(oldest.id);
+        this.rememberTimedOutTool(oldest.id, oldest.utt);
+        oldest.body.caption("", oldest.utt, "aborted");
+      }
+    }
+  }
+
+  private sendChunk(s: ActiveStream, now: number, last = false): void {
     if (!s.text) return;
     s.dirty = false;
     s.shown = true;
     s.lastSentText = s.text;
     s.lastSentAt = now;
-    s.body.caption(s.text, s.utt, "streaming");
+    s.body.caption(s.text, s.utt, "streaming", last ? { last: true } : undefined);
   }
 
-  private ingest(
-    kind: StreamKind,
-    id: string,
-    index: number,
-    delta: string,
-    last: boolean,
-    body: StreamBody,
-    onFirstText?: () => void,
-  ): void {
-    const key = `${kind}:${id}`;
+  /** Handle MCPL RFC-017 `tools/input/chunk` for `say`'s `text` argument. */
+  toolChunk(params: ToolInputChunkParams, body: StreamBody, onFirstText?: () => void): void {
+    const toolCallId = typeof params?.toolCallId === "string" ? params.toolCallId : "";
+    const name = typeof params?.name === "string" ? params.name : "";
+    const argument = typeof params?.argument === "string" ? params.argument : "";
+    const index = typeof params?.index === "number" ? params.index : NaN;
+    const delta = typeof params?.delta === "string" ? params.delta : null;
+    if (!toolCallId || name !== "say" || argument !== "text" || !Number.isInteger(index) || index < 0 || delta === null) return;
+    // RFC-017 §4.1 & SHOULD 3: never resurrect a timed-out, aborted, already-finished, or committed toolCallId.
+    if (this.timedOutTools.has(toolCallId) || this.committedTools.has(toolCallId) || this.closedTools.has(toolCallId) || this.awaitingCall.has(toolCallId)) return;
+
+    const isLast = params.last === true;
     const now = this.now();
     let s = this.current;
-    if (!s || s.key !== key) {
+    if (!s || s.id !== toolCallId) {
+      // Only a stream still open WITHOUT `last: true` is superseded with an abort seam.
       if (s) this.abortStream(s, false);
-      this.nextUtt = Math.max(this.nextUtt + 1, Date.now());
       s = {
-        kind,
-        id,
-        key,
-        utt: this.nextUtt,
+        id: toolCallId,
+        utt: ++this.nextUtt,
         body,
         lastIndex: -1,
         raw: "",
@@ -189,65 +226,84 @@ export class StreamRelay {
 
     if (delta && s.raw.length < this.maxChars * 2) s.raw += delta;
     s.text = sliceSafe(s.raw.trimStart(), this.maxChars);
-    if (!s.text) return;
 
-    this.armOverdue(s);
-
-    if (!s.shown) {
-      onFirstText?.();
-      this.sendChunk(s, now);
-      return;
-    }
-
-    if (s.text === s.lastSentText) return;
-
-    const elapsed = now - s.lastSentAt;
-    if (last || elapsed >= this.cadenceMs) {
-      if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
-      this.sendChunk(s, now);
-    } else {
-      s.dirty = true;
-      if (!s.flushTimer) {
-        s.flushTimer = setTimeout(() => {
-          s.flushTimer = null;
-          if (this.current === s && s.dirty) this.sendChunk(s, this.now());
-        }, Math.max(1, this.cadenceMs - elapsed));
+    if (s.text) {
+      if (!s.shown) {
+        onFirstText?.();
+        this.sendChunk(s, now, isLast);
+      } else if (isLast || s.text !== s.lastSentText) {
+        const elapsed = now - s.lastSentAt;
+        if (isLast || elapsed >= this.cadenceMs) {
+          if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
+          this.sendChunk(s, now, isLast);
+        } else {
+          s.dirty = true;
+          if (!s.flushTimer) {
+            s.flushTimer = setTimeout(() => {
+              s.flushTimer = null;
+              if (this.current === s && s.dirty) this.sendChunk(s, this.now(), false);
+            }, Math.max(1, this.cadenceMs - elapsed));
+          }
+        }
       }
     }
-  }
 
-  /** Handle MCPL RFC-017 `tools/input/chunk` for `say`'s `text` argument. */
-  toolChunk(params: ToolInputChunkParams, body: StreamBody, onFirstText?: () => void): void {
-    const toolCallId = typeof params?.toolCallId === "string" ? params.toolCallId : "";
-    const name = typeof params?.name === "string" ? params.name : "";
-    const argument = typeof params?.argument === "string" ? params.argument : "";
-    const index = typeof params?.index === "number" ? params.index : NaN;
-    const delta = typeof params?.delta === "string" ? params.delta : null;
-    if (!toolCallId || name !== "say" || argument !== "text" || !Number.isInteger(index) || index < 0 || delta === null) return;
-    this.timedOutTools.delete(toolCallId);
-    this.ingest("tool", toolCallId, index, delta, params.last === true, body, onFirstText);
+    if (isLast) {
+      // Quietly move to awaitingCall (no aborted seam; longer callWaitMs timer) so a second `say` in this turn can start cleanly.
+      this.parkAwaiting(s);
+    } else if (s.text) {
+      this.armOverdue(s);
+    }
   }
 
   /** Handle MCPL RFC-017 `tools/input/abort`: end that stream without committing any durable say. */
   toolAbort(params: ToolInputAbortParams): void {
     const toolCallId = typeof params?.toolCallId === "string" ? params.toolCallId : "";
     if (!toolCallId) return;
+    capSet(this.closedTools, toolCallId, 64);
     this.timedOutTools.delete(toolCallId);
     const s = this.current;
-    if (!s || s.key !== `tool:${toolCallId}`) return;
-    this.abortStream(s, false);
+    if (s && s.id === toolCallId) {
+      this.abortStream(s, false);
+      return;
+    }
+    const awaiting = this.awaitingCall.get(toolCallId);
+    if (awaiting) {
+      if (awaiting.timer) clearTimeout(awaiting.timer);
+      this.awaitingCall.delete(toolCallId);
+      awaiting.body.caption("", awaiting.utt, "aborted");
+    }
+  }
+
+  /** Has this `toolCallId` already committed a durable `say`? Duplicate calls commit once. */
+  isCommitted(toolCallId: string): boolean {
+    return !!toolCallId && this.committedTools.has(toolCallId);
+  }
+
+  /** Record a committed `toolCallId` so duplicate `tools/call` commits once and late chunks drop. */
+  markCommitted(toolCallId: string): void {
+    if (!toolCallId) return;
+    capSet(this.committedTools, toolCallId, 64);
+    capSet(this.closedTools, toolCallId, 64);
   }
 
   /** Consume a streamed `say` when its paired `tools/call` arrives (`_meta["mcpl/toolCallId"]`).
    *  Returns the stream's `utt` (even if the stream already timed out per RFC-017 §3.4 so the late call still commits
-   *  and swaps the bubble by ID), or `null` for an ordinary non-streamed call. */
+   *  and swaps the bubble by ID), or `null` for an ordinary non-streamed call. Also closes the id against post-call chunks. */
   consumeToolCall(toolCallId: string): number | null {
     if (!toolCallId) return null;
+    capSet(this.closedTools, toolCallId, 64);
     const s = this.current;
-    if (s && s.key === `tool:${toolCallId}`) {
+    if (s && s.id === toolCallId) {
       this.clearTimers(s);
       this.current = null;
       return s.shown ? s.utt : null;
+    }
+    const awaiting = this.awaitingCall.get(toolCallId);
+    if (awaiting) {
+      if (awaiting.timer) clearTimeout(awaiting.timer);
+      this.awaitingCall.delete(toolCallId);
+      return awaiting.utt;
     }
     const timedOutUtt = this.timedOutTools.get(toolCallId);
     if (timedOutUtt !== undefined) {
@@ -257,50 +313,24 @@ export class StreamRelay {
     return null;
   }
 
-  /** Handle `channels/outgoing/chunk` (MCPL §14.3, advisory only — dumb & explicit, never text-matched). */
-  chunk(params: OutgoingChunkParams, body: StreamBody, onFirstText?: () => void): void {
-    const inferenceId = typeof params?.inferenceId === "string" ? params.inferenceId : "";
-    const index = typeof params?.index === "number" ? params.index : NaN;
-    const delta = typeof params?.delta === "string" ? params.delta : null;
-    if (!inferenceId || !Number.isInteger(index) || index < 0 || delta === null) return;
-    this.ingest("chan", inferenceId, index, delta, false, body, onFirstText);
-  }
-
-  /** Handle `channels/outgoing/complete` (§14.5: advisory lifecycle close ONLY, never writes a durable say). */
-  complete(params: OutgoingCompleteParams): void {
-    const inferenceId = typeof params?.inferenceId === "string" ? params.inferenceId : "";
-    if (!inferenceId) return;
-    const s = this.current;
-    if (!s || s.key !== `chan:${inferenceId}`) return;
-    if (!s.shown || hasCompleteText(params.content)) {
-      this.clearTimers(s);
-      this.current = null;
-      return;
-    }
-    this.abortStream(s, false);
-  }
-
-  /** Stop only one surface kind (`tool` or `chan`), e.g. when a single grant is revoked in `featureSets/update`. */
-  stopKind(kind: StreamKind, reason: "abort" | "silent" = "abort"): void {
-    const s = this.current;
-    if (s && s.kind === kind) {
-      if (reason === "abort") this.abortStream(s, false);
-      else { this.clearTimers(s); this.current = null; }
-    }
-    if (kind === "tool") this.timedOutTools.clear();
-  }
-
-  /** Stop any active stream on disconnect, travel, or leave. */
+  /** Stop any active or awaiting streams on disconnect, travel, leave, or grant revocation. */
   stop(reason: "abort" | "silent" = "abort"): void {
     const s = this.current;
     if (s) {
       if (reason === "abort") this.abortStream(s, false);
       else { this.clearTimers(s); this.current = null; }
     }
+    for (const entry of this.awaitingCall.values()) {
+      if (entry.timer) clearTimeout(entry.timer);
+      if (reason === "abort") entry.body.caption("", entry.utt, "aborted");
+    }
+    this.awaitingCall.clear();
     this.timedOutTools.clear();
+    this.committedTools.clear();
+    this.closedTools.clear();
   }
 
   get active(): boolean {
-    return this.current !== null;
+    return this.current !== null || this.awaitingCall.size > 0;
   }
 }

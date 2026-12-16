@@ -167,18 +167,6 @@ class Session {
         } catch (e) {
           console.error(`[${ts()}] [mcpl:${this.auth.id}] tool input abort failed: ${(e as Error).message?.slice(0, 160)}`);
         }
-      } else if (n.method === method.CHANNELS_OUTGOING_CHUNK) {
-        try {
-          this.onOutgoingChunk(n.params);
-        } catch (e) {
-          console.error(`[${ts()}] [mcpl:${this.auth.id}] stream chunk failed: ${(e as Error).message?.slice(0, 160)}`);
-        }
-      } else if (n.method === method.CHANNELS_OUTGOING_COMPLETE) {
-        try {
-          this.onOutgoingComplete(n.params);
-        } catch (e) {
-          console.error(`[${ts()}] [mcpl:${this.auth.id}] stream complete failed: ${(e as Error).message?.slice(0, 160)}`);
-        }
       }
     });
     this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
@@ -422,8 +410,7 @@ class Session {
       if (both.length) return { error: `capability in both effectiveCapabilities and deniedCapabilities: ${both.join(", ")}` };
       this.grant = new Set(eff);
       if (!this.capAllowed(CAP.channelsTyping)) this.typing.stop();
-      if (!this.capAllowed(CAP.channelsStreaming)) this.stream.stopKind("chan", "abort");
-      if (!this.capAllowed(CAP.toolInputStreaming) || !this.toolsAllowed()) this.stream.stopKind("tool", "abort");
+      if (!this.capAllowed(CAP.toolInputStreaming) || !this.toolsAllowed()) this.stream.stop("abort");
     }
     // `enabled`/`disabled` name FEATURE SETS, which carry no authority (§6.4): recorded for the log and the receipt,
     // never consulted to decide whether something is allowed
@@ -818,10 +805,18 @@ class Session {
               }
               const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : null;
               const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
+              const toolArgs = (params.arguments ?? {}) as Record<string, any>;
+              if (toolCallId && this.stream.isCommitted(toolCallId)) {
+                this.conn.sendResponse(req.id, { content: [{ type: "text", text: "already said" }] });
+                break;
+              }
               const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
-              const ctx = streamUtt != null ? { ...this.toolCtx(), streamUtt } : this.toolCtx();
-              const res = await handleTool(ctx, toolName, (params.arguments ?? {}) as Record<string, any>);
-              if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
+              const isSpokenTrio = toolName === "say" && toolArgs.spoken === true && Number.isSafeInteger(toolArgs.utt) && toolArgs.utt >= 0;
+              if (streamUtt != null && isSpokenTrio) this.agent.caption("", streamUtt, "aborted");
+              const ctx = streamUtt != null && !isSpokenTrio ? { ...this.toolCtx(), streamUtt } : this.toolCtx();
+              const res = await handleTool(ctx, toolName, toolArgs);
+              if (toolCallId && !res?.isError) this.stream.markCommitted(toolCallId);
+              if (streamUtt != null && !isSpokenTrio && res?.isError) this.agent.caption("", streamUtt, "aborted");
               this.conn.sendResponse(req.id, res);
               break;
             }
@@ -1001,22 +996,6 @@ class Session {
     if (this.conn.isClosed || !this.attached) return;
     if (!this.toolsAllowed() || !this.capAllowed(CAP.toolInputStreaming)) return;
     this.stream.toolAbort(params as Record<string, unknown>);
-  }
-
-  private onOutgoingChunk(params: unknown): void {
-    if (this.conn.isClosed || !this.attached) return;
-    if (!this.capAllowed(CAP.channelsStreaming)) return;
-    const p = params as { channelId?: unknown; inferenceId?: unknown; index?: unknown; delta?: unknown } | undefined;
-    if (p?.channelId !== this.channelId) return;
-    this.stream.chunk(p, this.agent, () => this.typing.stop());
-  }
-
-  private onOutgoingComplete(params: unknown): void {
-    if (this.conn.isClosed || !this.attached) return;
-    if (!this.capAllowed(CAP.channelsStreaming)) return;
-    const p = params as { channelId?: unknown; inferenceId?: unknown; content?: unknown } | undefined;
-    if (p?.channelId !== this.channelId) return;
-    this.stream.complete(p);
   }
 
   private handlePublish(params: ChannelsPublishParams): ChannelsPublishResult & { error?: string } {

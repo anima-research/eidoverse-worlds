@@ -21,6 +21,7 @@ export const LIMITS = {
   CAPTION_RATE: envNumber("EW_CAPTION_RATE", 10, (n) => n >= 1),
   CAPTION_BURST: envNumber("EW_CAPTION_BURST", 4, (n) => n >= 1),
   CAPTION_IDLE_MS: envNumber("EW_CAPTION_IDLE_MS", 15_000, (n) => n >= 50),
+  CAPTION_CALL_WAIT_MS: envNumber("EW_CAPTION_CALL_WAIT_MS", 60_000, (n) => n >= 50),
   BAN_REASON_LEN: env("EW_BAN_REASON_LEN", 200),
 
   ANIM_TRACKS_BYTES: env("EW_ANIM_TRACKS_BYTES", 64_000),

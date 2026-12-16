@@ -1208,21 +1208,30 @@ if (runs("CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7", "CP8")) { const R = ca
     fs.writeFileSync(root + "worlds/cp-tr.jsonl", r.out.map((e) => JSON.stringify(e)).join("\n") + "\n");
     const hv = request(openWorld(root, "cp-tr"), "ann", "history", { verbs: ["comp"] });
     ok(hv.ok && hv.entries.length === 1 && hv.entries[0].verb === "imported" && hv.entries[0].body?.verb === "comp" && hv.entries[0].body?.args?.type === "label", "CP7 a translated v1 entry is found by its v1 verb, its args intact", hv); }
-  // the spoken trio rides a say (validated, t0 clamped to the utterance window); plain `utt` alone also rides a say
-  // (#33: pairs a streamed bubble with its durable commit by id); malformed trios (bad utt, or t0 without spoken) leave a plain say
+  // the spoken trio rides a say (validated, t0 clamped to the utterance window); a plain say carries `utt` alone ONLY when
+  // the authority's `admitStreamUtt` confirms that speaker opened that stream (#33 S7); anything malformed or unstreamed is stripped
   const now = clock.t + 100;
   const s1 = R("ann", "say", { text: "spoken one", spoken: true, utt: 3, t0: now - 1000 });
   const s2 = R("ann", "say", { text: "late t0", spoken: true, utt: 4, t0: now - 10_000_000 });
   const s3 = R("ann", "say", { text: "bad utt", spoken: true, utt: -1, t0: now });
-  const s4 = R("ann", "say", { text: "streamed utt", utt: 5 });
-  const s4bad = R("ann", "say", { text: "t0 without spoken", utt: 5, t0: now });
+  const s4 = R("ann", "say", { text: "no spoken", utt: 5 });
   const s5 = R("ann", "say", { text: "future t0", spoken: true, utt: 6, t0: now + 10_000_000 });
   const E = openWorld(root, "cp").entries; const b = (r) => E[r.seq]?.body;
   ok(s1.ok && b(s1).spoken === true && b(s1).utt === 3 && b(s1).t0 === now - 1000, "CP8 a spoken say keeps spoken/utt/t0 (the port dropped them)", b(s1));
   ok(b(s2).t0 >= now + 100 - 300_000 && b(s2).utt === 4, "CP8 …t0 is clamped into the 5-minute utterance window", b(s2));
   ok(b(s5).t0 <= now + 600 && b(s5).t0 >= now, "CP8 …a t0 in the future is clamped to now", b(s5));
-  ok(b(s4).utt === 5 && !("spoken" in b(s4)) && !("t0" in b(s4)), "CP8 …a plain say may carry non-negative utt alone (#33 bubble-id commit) without spoken", b(s4));
-  ok(!("spoken" in b(s3)) && !("utt" in b(s3)) && !("t0" in b(s3)) && !("utt" in b(s4bad)) && !("t0" in b(s4bad)), "CP8 …a malformed trio (utt -1, or t0 without spoken) leaves a plain say", [b(s3), b(s4bad)]);
+  ok(!("spoken" in b(s3)) && !("utt" in b(s3)) && !("t0" in b(s3)) && !("utt" in b(s4)), "CP8 …a malformed trio or unstreamed plain utt leaves a plain say", [b(s3), b(s4)]);
+  { const wStream = openWorld(root, "cp");
+    const open = new Set(["ann:1"]);
+    wStream.admitStreamUtt = (actor: string, utt: number) => open.delete(`${actor}:${utt}`);
+    const okStream = request(wStream, "ann", "say", { text: "streamed one", utt: 1 });
+    const replayStream = request(wStream, "ann", "say", { text: "replayed utt", utt: 1 });
+    const otherStream = request(wStream, "ann", "say", { text: "unopened utt", utt: 99 });
+    const badT0 = request(wStream, "ann", "say", { text: "t0 without spoken", utt: 1, t0: now });
+    const E2 = openWorld(root, "cp").entries; const b2 = (r: any) => E2[r.seq]?.body;
+    ok(okStream.ok && b2(okStream).utt === 1 && !("spoken" in b2(okStream)) && !("utt" in b2(replayStream)) && !("utt" in b2(otherStream)) && !("utt" in b2(badT0)),
+      "CP8 …a plain say keeps utt only when admitStreamUtt confirms an opened stream (consumed once; replays/forged/t0-only stripped)",
+      [b2(okStream), b2(replayStream), b2(otherStream), b2(badT0)]); }
   const k = makeReplica(); k.adopt({ dialect: "eidoverse-log", v: 4, state: wireState(fold(E.slice(0, s1.seq))), seq: s1.seq - 1 });
   const got = k.ingest([E[s1.seq]], s1.seq).says[0];
   ok(got?.spoken === true && got.utt === 3 && got.t0 === now - 1000, "CP8 …and a client's fold hands it on with the chat line", got); }

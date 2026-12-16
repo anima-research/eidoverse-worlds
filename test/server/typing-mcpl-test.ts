@@ -103,6 +103,14 @@ try {
     return sayAt(text, from);
   };
   const framesIn = (from: number, to: number) => all.slice(from, to).filter((m) => m.type === "typing" && m.id === "claude").length;
+  let clockSeq = 1;
+  // Wait for a watcher pose to land on the server before cross-socket says/captions (clock replies in strict TCP order after pose)
+  const syncWatcherPose = async (p: [number, number, number]) => {
+    const t0 = clockSeq++, from = all.length;
+    watcher.send(JSON.stringify({ type: "pose", pose: { p, yaw: 0 } }));
+    watcher.send(JSON.stringify({ type: "clock", t0 }));
+    await until(`watcher pose ${JSON.stringify(p)} processed`, () => all.slice(from).some((m) => m.type === "clock" && m.t0 === t0), { ms: 3000 });
+  };
   // the body sends at most one typing signal a second, and a say clears that throttle: before a row that expects a
   // start to raise the dots at once, say a mark (it also ends any dots still up)
   const throttleClear = () => mark();
@@ -193,7 +201,7 @@ try {
     params: { inferenceId: "inf1", conversationId: "c1", channelId: "world:commons", content: [] } });
   await control("after a chunk");
 
-  // ---- #33: ephemeral speech streaming (RFC-017 tools/input/* + advisory channels/outgoing/* + world utt lifecycle) ----
+  // ---- #33: ephemeral speech streaming (MCPL RFC-017 tools/input/* + world utt lifecycle) ----
   {
     const listener = new WorldAgent({ name: "plain-agent", world: "commons", url: `ws://127.0.0.1:${WPORT}/ws`, token: "" });
     await listener.connect();
@@ -209,8 +217,10 @@ try {
       sayTool?._meta?.["mcpl/streamInput"] === "text" && propKeys[propKeys.length - 1] === "text",
       JSON.stringify({ meta: sayTool?._meta, propKeys }));
 
-    // 1. RFC-017 end-to-end: tools/input/chunk grows one bubble by utt -> paired tools/call (_meta['mcpl/toolCallId'])
-    //    commits ONE durable say carrying THAT EXACT utt (zero spoken residue, zero aborted seam, zero chunks to ordinary agents)
+    // 1. RFC-017 end-to-end two-say turn (MUST 2 + S7 + SHOULD 3):
+    //    stream A (utt=1, last:true) followed immediately by stream B (utt=2, last:true) BEFORE either tools/call arrives
+    //    -> ZERO false aborted seam on A, both calls commit with exact small monotonic utts (1 and 2),
+    //    duplicate tools/call for A commits ONCE, and post-call chunk for A emits ZERO ghost bubble.
     const capStart = all.length;
     rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
       params: { toolCallId: "tc-live-1", name: "say", argument: "text", index: 0, delta: "Good ", arguments: {} } });
@@ -220,31 +230,53 @@ try {
       params: { toolCallId: "tc-live-1", name: "say", argument: "text", index: 1, delta: "morning!", last: true } });
     const secondCap = await until("watcher gets final RFC-017 streaming caption flushed on last:true", () =>
       all.slice(capStart).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Good morning!"), { ms: 3000 });
+    // Second say in the same turn starts before first tools/call arrives (RFC-017 §4.5)
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-live-2", name: "say", argument: "text", index: 0, delta: "Lovely day.", last: true } });
+    const turn2Cap = await until("watcher gets second say stream in same turn", () =>
+      all.slice(capStart).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Lovely day."), { ms: 3000 });
     const sayFrom = all.length;
-    const callId1 = nextId++;
+    const callId1 = nextId++, callId2 = nextId++, dupCallId = nextId++;
     rpc({ jsonrpc: "2.0", id: callId1, method: "tools/call",
       params: { name: "say", arguments: { text: "Good morning!" }, _meta: { "mcpl/toolCallId": "tc-live-1" } } });
-    const callRes1 = await until("paired say tools/call answers", () => responses.get(callId1), { ms: 5000 });
+    rpc({ jsonrpc: "2.0", id: callId2, method: "tools/call",
+      params: { name: "say", arguments: { text: "Lovely day." }, _meta: { "mcpl/toolCallId": "tc-live-2" } } });
+    const callRes1 = await until("paired say #1 tools/call answers", () => responses.get(callId1), { ms: 5000 });
+    const callRes2 = await until("paired say #2 tools/call answers", () => responses.get(callId2), { ms: 5000 });
     await until("durable Good morning! lands", () => sayAt("Good morning!", sayFrom) >= 0, { ms: 5000 });
-    await pause("confirm commit emits no false abort", 150);
-    const liveSays = saysIn(all).filter((s) => s.actor === "claude" && /Good/.test(s.text));
+    await until("durable Lovely day. lands", () => sayAt("Lovely day.", sayFrom) >= 0, { ms: 5000 });
+    // Duplicate tools/call for tc-live-1 must commit ONCE, and a late chunk after commit must drop silently
+    const postCommitFrom = all.length;
+    rpc({ jsonrpc: "2.0", id: dupCallId, method: "tools/call",
+      params: { name: "say", arguments: { text: "Good morning!" }, _meta: { "mcpl/toolCallId": "tc-live-1" } } });
+    await until("duplicate say tools/call answers", () => responses.get(dupCallId), { ms: 3000 });
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-live-1", name: "say", argument: "text", index: 2, delta: "GHOST AFTER CALL" } });
+    await pause("confirm no false abort, no duplicate say, and no post-call ghost caption", 150);
+    const liveSays1 = saysIn(all).filter((s) => s.actor === "claude" && /Good/.test(s.text));
+    const liveSays2 = saysIn(all).filter((s) => s.actor === "claude" && s.text === "Lovely day.");
     const gotFinalInbox = await until("ordinary WorldAgent receives final durable say", () =>
       listener.inbox.slice(inboxStart).some((m) => /Good morning!/.test(m.text)), { ms: 4000 });
     const partialInbox = listener.inbox.slice(inboxStart).some((m) => /Good /.test(m.text) && !/Good morning!/.test(m.text));
-    const falseAbort = all.slice(sayFrom).some((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && m.utt === firstCap?.utt);
-    check("#33 RFC-017 stream grows one bubble, paired tools/call commits one durable say with matching utt, and sends no chunks to ordinary agents",
-      !callRes1?.result?.isError && !!firstCap && !!secondCap && firstCap.utt === secondCap.utt
-        && liveSays.length === 1 && liveSays[0]!.text === "Good morning!" && liveSays[0]!.body?.utt === firstCap.utt
-        && liveSays[0]!.body?.spoken === undefined && gotFinalInbox && !partialInbox && !falseAbort,
-      JSON.stringify({ utt1: firstCap?.utt, utt2: secondCap?.utt, liveSays, gotFinalInbox, partialInbox, falseAbort }));
+    const falseAbort = all.slice(capStart).some((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && (m.utt === firstCap?.utt || m.utt === turn2Cap?.utt));
+    const ghostCap = all.slice(postCommitFrom).some((m) => m.type === "caption" && m.id === "claude" && /GHOST/.test(String(m.text ?? "")));
+    check("#33 RFC-017 two-say turn commits both with monotonic utts (1, 2), zero false abort, deduped repeat call, and no post-call ghost",
+      !callRes1?.result?.isError && !callRes2?.result?.isError && firstCap?.utt === 1 && secondCap?.utt === 1 && turn2Cap?.utt === 2
+        && liveSays1.length === 1 && liveSays1[0]!.text === "Good morning!" && liveSays1[0]!.body?.utt === 1 && liveSays1[0]!.body?.spoken === undefined
+        && liveSays2.length === 1 && liveSays2[0]!.body?.utt === 2
+        && gotFinalInbox && !partialInbox && !falseAbort && !ghostCap,
+      JSON.stringify({ utt1: firstCap?.utt, utt2: turn2Cap?.utt, liveSays1, liveSays2, gotFinalInbox, partialInbox, falseAbort, ghostCap }));
 
-    // 2. Reconnect/replay history contains only durable says, zero partial captions
-    const histFrom = all.length;
-    watcher.send(JSON.stringify({ type: "history", limit: 20, reqId: "h-stream-33" }));
-    const histMsg = await until("history reply for #33", () => all.slice(histFrom).find((m) => m.type === "history" && m.reqId === "h-stream-33"), { ms: 3000 });
-    const histTexts = (histMsg?.entries ?? []).filter((e: any) => e.verb === "say" || e.kind === "say").map((e: any) => String(e.args?.text ?? e.body?.text ?? ""));
-    check("#33 history replay shows durable say only, never partial captions",
-      histTexts.includes("Good morning!") && !histTexts.includes("Good "), JSON.stringify(histTexts));
+    // 1b. MUST 1: channels/outgoing/chunk + complete (today's agent-framework post-publish echo) emits ZERO captions and ZERO false abort
+    const afFrom = all.length;
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
+      params: { inferenceId: "af-post-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "AF echo text" } });
+    rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
+      params: { inferenceId: "af-post-1", conversationId: "c1", channelId: "world:commons", content: [{ type: "text", text: "AF echo text" }] } });
+    await pause("confirm ignored channels/outgoing/* emits no caption or abort", 150);
+    const afCaps = all.slice(afFrom).filter((m) => m.type === "caption" && m.id === "claude");
+    check("#33 channels/outgoing/* is ignored (channels.streaming=false): zero captions and zero false interrupted",
+      afCaps.length === 0, JSON.stringify(afCaps));
 
     // 3. RFC-017 tools/input/abort: emits one empty-text aborted seam with matching utt and writes zero durable say
     const abortFrom = all.length;
@@ -263,7 +295,7 @@ try {
       !!abortStart && !!abortEnd && abortEnd.text === "" && !abortLogged,
       JSON.stringify({ start: abortStart, end: abortEnd, abortLogged }));
 
-    // 3b. RFC-017 refused tools/call (e.g. empty text) emits empty-text aborted seam for that utt and zero durable say
+    // 3b. RFC-017 refused tools/call (e.g. empty text) emits empty-text aborted seam immediately (< 600 ms, before 1200 ms idle timer)
     const refFrom = all.length;
     rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
       params: { toolCallId: "tc-ref-1", name: "say", argument: "text", index: 0, delta: "Refused line", arguments: {} } });
@@ -273,13 +305,23 @@ try {
     rpc({ jsonrpc: "2.0", id: refId, method: "tools/call",
       params: { name: "say", arguments: { text: "" }, _meta: { "mcpl/toolCallId": "tc-ref-1" } } });
     const refRes = await until("refused say call answers", () => responses.get(refId), { ms: 3000 });
-    const refEnd = await until("refused say emits aborted seam for matching utt", () =>
-      all.slice(refFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && m.utt === refStart?.utt), { ms: 3000 });
+    const refEnd = await until("refused say emits aborted seam immediately for matching utt", () =>
+      all.slice(refFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && m.utt === refStart?.utt), { ms: 600 });
     check("#33 RFC-017 refused paired say emits empty-text aborted seam with matching utt",
       refRes?.result?.isError === true && !!refStart && !!refEnd && refEnd.text === "",
       JSON.stringify({ isError: refRes?.result?.isError, start: refStart?.utt, end: refEnd }));
 
-    // 4. Mid-stream proximity gate + positive control + return-before-abort non-leak:
+    // 2. Reconnect/replay history contains only durable says, zero partial chunks and zero aborted/refused streams
+    const histFrom = all.length;
+    watcher.send(JSON.stringify({ type: "history", limit: 30, reqId: "h-stream-33" }));
+    const histMsg = await until("history reply for #33", () => all.slice(histFrom).find((m) => m.type === "history" && m.reqId === "h-stream-33"), { ms: 3000 });
+    const histTexts = (histMsg?.entries ?? []).filter((e: any) => e.verb === "say" || e.kind === "say").map((e: any) => String(e.args?.text ?? e.body?.text ?? ""));
+    check("#33 history replay shows durable says only, never partial chunks or aborted/refused streams",
+      histTexts.includes("Good morning!") && histTexts.includes("Lovely day.")
+        && !histTexts.some((t: string) => t === "Good " || /Wait, hold on|Refused line/.test(t)),
+      JSON.stringify(histTexts));
+
+    // 4. Mid-stream proximity gate + positive control + return-before-abort non-leak (over RFC-017 tools/input/*):
     //    nearWatcher stays in range and DOES receive "Near part far secret"; watcher moves out to 40 m,
     //    misses "far secret", walks back in before abort, and receives only empty-text aborted (zero leaked tail).
     const nearMsgs: any[] = [];
@@ -290,28 +332,26 @@ try {
       nearWatcher.onopen = () => nearWatcher.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "near-watcher", avatar: "a.vrm", replica: true }));
     });
     const proxFrom = all.length;
-    await pause("refill caption token bucket after back-to-back RFC-017 bursts", 150);
-    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
-      params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Near part " } });
+    await pause("refill caption token bucket after back-to-back RFC-017 bursts", 250);
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-prox-1", name: "say", argument: "text", index: 0, delta: "Near part ", arguments: {} } });
     const proxFirst = await until("watcher gets chunk while in range", () =>
       all.slice(proxFrom).find((m) => m.type === "caption" && m.id === "claude" && m.text === "Near part "), { ms: 3000 });
-    watcher.send(JSON.stringify({ type: "pose", pose: { p: [40, 0, 0], yaw: 0 } }));
-    await pause("let watcher pose land out of 20 m speech radius", 150);
+    await syncWatcherPose([40, 0, 0]);
     const farFrom = all.length;
-    rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
-      params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", index: 1, delta: "far secret" } });
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-prox-1", name: "say", argument: "text", index: 1, delta: "far secret", last: true } });
     const nearGotSecond = await until("positive control: near listener DOES get post-move chunk", () =>
       nearMsgs.find((m) => m.type === "caption" && m.id === "claude" && m.text === "Near part far secret"), { ms: 3000 });
     await pause("confirm out-of-range watcher missed post-move chunk", 120);
     const farLeaked = all.slice(farFrom).some((m) => m.type === "caption" && m.id === "claude" && /far secret/.test(String(m.text ?? "")));
     // Walk watcher back into range BEFORE abort: must NOT receive un-heard "far secret" via the abort seam
-    watcher.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0 } }));
-    await pause("restore watcher to origin before abort", 80);
+    await syncWatcherPose([0, 0, 0]);
     const returnFrom = all.length;
-    rpc({ jsonrpc: "2.0", method: "channels/outgoing/complete",
-      params: { inferenceId: "inf-prox-1", conversationId: "c1", channelId: "world:commons", content: [] } });
+    rpc({ jsonrpc: "2.0", method: "tools/input/abort",
+      params: { toolCallId: "tc-prox-1", name: "say" } });
     const returnAbort = await until("returned watcher sees empty-text aborted seam", () =>
-      all.slice(returnFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && m.utt === proxFirst?.utt), { ms: 3000 });
+      all.slice(returnFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && m.utt === proxFirst?.utt), { ms: 600 });
     nearWatcher.close();
     check("#33 mid-stream move blocks post-move chunks (positive control near) and return-before-abort leaks no text",
       !!proxFirst && !!nearGotSecond && !farLeaked && !!returnAbort && returnAbort.text === "",
@@ -397,22 +437,27 @@ try {
       !!dropAbort && dropAbort.text === "" && abortIdx >= 0 && abortIdx < leaveIdx && !dropLogged,
       JSON.stringify({ dropAbort, abortIdx, leaveIdx, dropLogged }));
 
-    // 6c. Durable say { text, utt } preserves utt in the log (without spoken: true) and disarms the server idle timer
+    // 6c. Durable say { text, utt } keeps utt ONLY when speaker opened that stream (S7) and disarms idle timer;
+    //     unstreamed/replayed arbitrary utt is stripped from the log.
     const spCommit = await joinSpeaker("commit-sp");
     const commitFrom = all.length;
-    spCommit.send(JSON.stringify({ type: "caption", text: "Finishing thought", utt: 203, state: "streaming" }));
+    spCommit.send(JSON.stringify({ type: "caption", text: "Finishing thought", utt: 1, state: "streaming" }));
     await until("commit-sp streaming caption arrives", () =>
-      all.slice(commitFrom).some((m) => m.type === "caption" && m.id === "commit-sp" && m.utt === 203 && m.state === "streaming"), { ms: 3000 });
-    spCommit.send(JSON.stringify({ type: "request", id: "say-203", verb: "say", args: { text: "Finished thought.", utt: 203 } }));
-    const committedEntry = await until("durable say carrying utt: 203 lands in log", () =>
+      all.slice(commitFrom).some((m) => m.type === "caption" && m.id === "commit-sp" && m.utt === 1 && m.state === "streaming"), { ms: 3000 });
+    spCommit.send(JSON.stringify({ type: "request", id: "say-1", verb: "say", args: { text: "Finished thought.", utt: 1 } }));
+    spCommit.send(JSON.stringify({ type: "request", id: "say-forged", verb: "say", args: { text: "Arbitrary utt.", utt: 777 } }));
+    const committedEntry = await until("durable say carrying utt: 1 lands in log", () =>
       saysIn(all.slice(commitFrom)).find((s) => s.actor === "commit-sp" && s.text === "Finished thought."), { ms: 3000 });
+    const forgedEntry = await until("durable say with forged utt lands in log", () =>
+      saysIn(all.slice(commitFrom)).find((s) => s.actor === "commit-sp" && s.text === "Arbitrary utt."), { ms: 3000 });
     await pause("wait past EW_CAPTION_IDLE_MS to prove commit disarmed idle abort", 1450);
-    const lateIdleAbort = all.slice(commitFrom).some((m) => m.type === "caption" && m.id === "commit-sp" && m.utt === 203 && m.state === "aborted");
+    const lateIdleAbort = all.slice(commitFrom).some((m) => m.type === "caption" && m.id === "commit-sp" && m.utt === 1 && m.state === "aborted");
     spCommit.close();
     listener.close();
-    check("#33 durable say carries optional utt (without spoken) and disarms the server idle-abort timer",
-      !!committedEntry && committedEntry.body?.utt === 203 && committedEntry.body?.spoken === undefined && !lateIdleAbort,
-      JSON.stringify({ body: committedEntry?.body, lateIdleAbort }));
+    check("#33 durable say keeps utt only for an opened stream (S7), strips arbitrary utt, and disarms idle-abort timer",
+      !!committedEntry && committedEntry.body?.utt === 1 && committedEntry.body?.spoken === undefined
+        && !!forgedEntry && forgedEntry.body?.utt === undefined && !lateIdleAbort,
+      JSON.stringify({ body: committedEntry?.body, forgedBody: forgedEntry?.body, lateIdleAbort }));
   }
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up
@@ -445,8 +490,8 @@ try {
   check("the walk ends", await came(() => responses.has(walkId), { ms: 30_000 }));
 
   // the host goes away mid-walk: the door can't close the session until the walk returns, but the dots stop with the connection
-  // move watcher near claude ([18, 18], 25.5 m from origin) so the proximity-gated fence say still lands on watcher
-  watcher.send(JSON.stringify({ type: "pose", pose: { p: [18, 0, 18], yaw: 0 } }));
+  // move watcher near claude ([18, 18], 25.5 m from origin) and wait for pose to land so the proximity-gated fence say never races
+  await syncWatcherPose([18, 0, 18]);
   await throttleClear();
   seen.length = 0;
   typingFor("world:commons", "start");

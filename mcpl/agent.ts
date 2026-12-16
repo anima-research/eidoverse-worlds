@@ -2296,9 +2296,8 @@ export class WorldAgent {
     return new Promise((resolve) => {
       const t = setTimeout(() => { this.pendingRequests.delete(id); resolve({ ok: false, refused: { code: "timeout", reason: "the authority did not answer within 8 s", fix: "it may still land: look before trying again", mayHaveLanded: true } }); }, this.requestTimeoutMs);
       this.pendingRequests.set(id, (m) => { clearTimeout(t);
-        const reply = m.reply ?? { ok: false, refused: { code: "no-reply", reason: "the authority's answer had no reply" } };
-        if (verb === "consent" && reply.ok) this.noteConsent(args);
-        resolve(reply); });
+        if (verb === "consent" && m.reply?.ok) this.noteConsent(args);
+        resolve(m.reply ?? { ok: false, refused: { code: "no-reply", reason: "the authority's answer had no reply" } }); });
       this.ws!.send(JSON.stringify({ type: "request", id, verb, args }));
     });
   }
@@ -2388,7 +2387,7 @@ export class WorldAgent {
       args.spoken = true;
       args.utt = extra.utt;
       if (Number.isFinite(extra.t0)) args.t0 = extra.t0;
-    } else if (extra?.spoken === undefined && extra?.t0 === undefined && Number.isSafeInteger(extra?.utt) && (extra.utt as number) >= 0) {
+    } else if (extra?.spoken === undefined && extra?.t0 === undefined && Number.isSafeInteger(extra?.utt) && (extra.utt as number) >= 1) {
       args.utt = extra.utt;
     }
     return this.request("say", args).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
@@ -2408,9 +2407,9 @@ export class WorldAgent {
   }
 
   /** Ephemeral speech caption over this body's head (#33): never logged, proximity- and booth-gated by the server. */
-  caption(text: string, utt: number, state?: "streaming" | "aborted") {
+  caption(text: string, utt: number, state?: "streaming" | "aborted", opts?: { last?: boolean }) {
     if (!this.joined || this.ws?.readyState !== 1) return;
-    this.ws.send(JSON.stringify({ type: "caption", text, utt, ...(state ? { state } : {}) }));
+    this.ws.send(JSON.stringify({ type: "caption", text, utt, ...(state ? { state } : {}), ...(opts?.last ? { last: true } : {}) }));
   }
 
   /** Hold a custom pose (yourself). Sparse bone -> [x,y,z,w] quaternion. */

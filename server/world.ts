@@ -106,47 +106,105 @@ export class World {
     b.tokens -= 1;
     return true;
   }
-  /** Active streaming caption utterances per client (#33): auto-aborted on server idle timeout or disconnect, and
-   *  closed silently when the matching durable `say` commits to the world log. */
-  private openStreams = new Map<Client, { utt: number; timer: ReturnType<typeof setTimeout> }>();
-  trackCaptionStream(c: Client, utt: number, state: "streaming" | "aborted" | null): void {
-    const cur = this.openStreams.get(c);
-    if (state === "streaming") {
-      if (cur) {
-        clearTimeout(cur.timer);
-        if (cur.utt !== utt) {
-          this.openStreams.delete(c);
-          this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: cur.utt, state: "aborted" });
-        }
+  /** Active streaming caption utterances per client (#33): supports multiple concurrent awaiting streams per turn
+   *  (RFC-017 §4.5: `last: true` extends wait to CAPTION_CALL_WAIT_MS without aborting prior streams), auto-aborted on
+   *  server watchdog or disconnect, and closed silently when the matching durable `say` commits to the world log. */
+  private openStreams = new Map<Client, Map<number, ReturnType<typeof setTimeout>>>();
+  /** Bounded per-speaker set of streaming utterance IDs opened on this world (#33 S7): a plain durable `say` may
+   *  persist `utt` only when it matches a stream that speaker opened here (consumed once on admission). */
+  private openedStreamUtts = new Map<string, Set<number>>();
+  private recordOpenedStreamUtt(actor: string, utt: number): void {
+    let set = this.openedStreamUtts.get(actor);
+    if (!set) {
+      set = new Set<number>();
+      this.openedStreamUtts.set(actor, set);
+      if (this.openedStreamUtts.size > 64) {
+        const oldest = this.openedStreamUtts.keys().next().value;
+        if (oldest !== undefined) this.openedStreamUtts.delete(oldest);
       }
-      const timer = setTimeout(() => this.abortCaptionStream(c, utt), LIMITS.CAPTION_IDLE_MS);
-      (timer as { unref?: () => void }).unref?.();
-      this.openStreams.set(c, { utt, timer });
-    } else if (state === "aborted" && cur && (utt === 0 || cur.utt === utt)) {
-      clearTimeout(cur.timer);
-      this.openStreams.delete(c);
+    }
+    set.delete(utt);
+    set.add(utt);
+    if (set.size > 32) {
+      const oldest = set.values().next().value;
+      if (oldest !== undefined) set.delete(oldest);
     }
   }
-  /** Abort an open streaming utterance on idle timeout or client departure, routing through `speechGate` (never logged). */
-  abortCaptionStream(c: Client, onlyUtt?: number): void {
-    const cur = this.openStreams.get(c);
-    if (!cur) return;
-    if (onlyUtt !== undefined && cur.utt !== onlyUtt) return;
-    clearTimeout(cur.timer);
-    this.openStreams.delete(c);
-    this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: cur.utt, state: "aborted" });
+  admitStreamUtt(actor: string, utt: number): boolean {
+    const set = this.openedStreamUtts.get(actor);
+    if (!set || !set.has(utt)) return false;
+    set.delete(utt);
+    if (!set.size) this.openedStreamUtts.delete(actor);
+    return true;
   }
-  /** Close any open streaming utterance whose durable `say` just committed, so the idle timer never fires late. */
+  trackCaptionStream(c: Client, utt: number, state: "streaming" | "aborted" | null, isLast = false): void {
+    if (state === "streaming") {
+      if (utt < 1) return;
+      if (c.actorId) this.recordOpenedStreamUtt(c.actorId, utt);
+      let map = this.openStreams.get(c);
+      if (!map) { map = new Map(); this.openStreams.set(c, map); }
+      const prev = map.get(utt);
+      if (prev !== undefined) clearTimeout(prev);
+      const waitMs = isLast ? LIMITS.CAPTION_CALL_WAIT_MS : LIMITS.CAPTION_IDLE_MS;
+      const timer = setTimeout(() => this.abortCaptionStream(c, utt), waitMs);
+      (timer as { unref?: () => void }).unref?.();
+      map.delete(utt);
+      map.set(utt, timer);
+      if (map.size > 16) {
+        const oldestUtt = map.keys().next().value as number | undefined;
+        if (oldestUtt !== undefined) this.abortCaptionStream(c, oldestUtt);
+      }
+    } else if (state === "aborted") {
+      const map = this.openStreams.get(c);
+      if (!map) return;
+      if (utt === 0) {
+        for (const t of map.values()) clearTimeout(t);
+        this.openStreams.delete(c);
+      } else {
+        const t = map.get(utt);
+        if (t !== undefined) {
+          clearTimeout(t);
+          map.delete(utt);
+          if (!map.size) this.openStreams.delete(c);
+        }
+      }
+    }
+  }
+  /** Abort open streaming utterance(s) on watchdog timeout or client departure, routing through `speechGate` (never logged). */
+  abortCaptionStream(c: Client, onlyUtt?: number): void {
+    const map = this.openStreams.get(c);
+    if (!map) return;
+    if (onlyUtt !== undefined) {
+      const t = map.get(onlyUtt);
+      if (t === undefined) return;
+      clearTimeout(t);
+      map.delete(onlyUtt);
+      if (!map.size) this.openStreams.delete(c);
+      this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: onlyUtt, state: "aborted" });
+      return;
+    }
+    const utts = [...map.keys()];
+    for (const t of map.values()) clearTimeout(t);
+    this.openStreams.delete(c);
+    for (const u of utts) {
+      this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: u, state: "aborted" });
+    }
+  }
+  /** Close any open streaming utterance whose durable `say` just committed, so the watchdog timer never fires late. */
   closeCaptionStreamsForSays(entries: any[]): void {
     if (!this.openStreams.size) return;
     for (const e of entries) {
       if (e?.kind !== "say") continue;
       const bodyUtt = Number.isSafeInteger(e.body?.utt) ? e.body.utt : undefined;
-      for (const [c, cur] of [...this.openStreams]) {
-        if (c.actorId !== e.actor && c.id !== e.actor) continue;
-        if (bodyUtt !== undefined && cur.utt !== bodyUtt) continue;
-        clearTimeout(cur.timer);
-        this.openStreams.delete(c);
+      if (bodyUtt === undefined) continue;
+      for (const [c, map] of [...this.openStreams]) {
+        if (c.actorId !== e.actor) continue;
+        const t = map.get(bodyUtt);
+        if (t !== undefined) {
+          clearTimeout(t);
+          map.delete(bodyUtt);
+          if (!map.size) this.openStreams.delete(c);
+        }
       }
     }
   }
@@ -250,6 +308,7 @@ export class World {
       sayAudible: (actor: string | null, seq: number) => this.speechGate.sayAudible(actor, seq),
       scriptHearsSay: (st: any, sid: string, sponsor: string | null, actor: string) => this.speechGate.scriptHearsSay(st, sid, sponsor, actor),
       sayIsPrivate: (actor: string) => this.speechGate.sayIsPrivate(actor),
+      admitStreamUtt: (actor: string, utt: number) => this.admitStreamUtt(actor, utt),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },
@@ -300,8 +359,9 @@ export class World {
     try {
       this.log.retire();
       this.scripts.disposeAll();
-      for (const cur of this.openStreams.values()) clearTimeout(cur.timer);
+      for (const map of this.openStreams.values()) for (const t of map.values()) clearTimeout(t);
       this.openStreams.clear();
+      this.openedStreamUtts.clear();
       this.speechGate.dispose();
       this.speechGate = new SpeechGate(this);
       this.log = this.openLog(); opened = true;

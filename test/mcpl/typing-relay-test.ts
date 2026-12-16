@@ -4,7 +4,7 @@
 // body the latest `start` named. The wire is typing-mcpl-test.ts. Waits: test/gate/wait.ts.
 
 import { TypingRelay, TYPING_REASSERT_MS, TYPING_OVERDUE_MS } from "../../mcpl/typing-relay.ts";
-import { StreamRelay, STREAM_CADENCE_MS, STREAM_OVERDUE_MS } from "../../mcpl/stream-relay.ts";
+import { StreamRelay, STREAM_CADENCE_MS, STREAM_OVERDUE_MS, STREAM_CALL_WAIT_MS } from "../../mcpl/stream-relay.ts";
 import { suite } from "../gate/suite.ts";
 import { came, pause } from "../gate/wait.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
@@ -113,91 +113,100 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   });
 }
 
-// ---- StreamRelay (#33: RFC-017 tools/input/* and dumb advisory channels/outgoing/* -> ephemeral caption presence) ----
+// ---- StreamRelay (#33: MCPL RFC-017 tools/input/* -> ephemeral caption presence, zero text matching) ----
 {
   const mkBody = () => {
-    const sent: { text: string; utt: number; state?: string }[] = [];
-    return { sent, caption(text: string, utt: number, state?: string) { sent.push({ text, utt, state }); } };
+    const sent: { text: string; utt: number; state?: string; last?: boolean }[] = [];
+    return { sent, caption(text: string, utt: number, state?: string, opts?: { last?: boolean }) { sent.push({ text, utt, state, ...(opts?.last ? { last: true } : {}) }); } };
   };
 
-  // 1. RFC-017 tool streaming: first chunk immediate, stops typing, ignores non-say / wrong argument / dup index,
-  //    coalesces bursts, `last: true` flushes immediately, and consumeToolCall returns exact paired utt
+  // 1. RFC-017 tool streaming: per-speaker counter starting at 1 (S7), first chunk immediate, stops typing,
+  //    ignores non-say / wrong argument / dup index, coalesces bursts, `last: true` flushes immediately with last:true,
+  //    and consumeToolCall returns exact paired utt; post-call chunks drop and isCommitted detects duplicate calls (SHOULD 3)
   let t = 1000, typingStopped = 0;
-  const r = new StreamRelay(40, 200, 500, () => t);
+  const r = new StreamRelay(40, 140, 500, () => t, 360);
   const b = mkBody();
   r.toolChunk({ toolCallId: "tc-wrong", name: "move", argument: "text", index: 0, delta: "ignored" }, b, () => typingStopped++);
   r.toolChunk({ toolCallId: "tc-wrong2", name: "say", argument: "to", index: 0, delta: "ignored" }, b, () => typingStopped++);
   r.toolChunk({ toolCallId: "tc-1", name: "say", argument: "text", index: 0, delta: "Hello" }, b, () => typingStopped++);
   const utt1 = b.sent[0]?.utt ?? 0;
-  check("stream: RFC-017 first say/text chunk emits immediately with state streaming, stops typing, and ignores other tools/args",
-    b.sent.length === 1 && b.sent[0]!.text === "Hello" && b.sent[0]!.state === "streaming" && utt1 >= 1_700_000_000_000 && typingStopped === 1,
+  check("stream: RFC-017 first say/text chunk emits immediately with utt=1, state streaming, stops typing, and ignores other tools/args",
+    b.sent.length === 1 && b.sent[0]!.text === "Hello" && b.sent[0]!.state === "streaming" && utt1 === 1 && typingStopped === 1,
     JSON.stringify({ sent: b.sent, typingStopped }));
   r.toolChunk({ toolCallId: "tc-1", name: "say", argument: "text", index: 0, delta: "DUP" }, b);
   r.toolChunk({ toolCallId: "tc-1", name: "say", argument: "text", index: 1, delta: " brave" }, b);
   check("stream: burst inside cadence coalesces instead of emitting per token", b.sent.length === 1, JSON.stringify(b.sent));
   r.toolChunk({ toolCallId: "tc-1", name: "say", argument: "text", index: 2, delta: " world!", last: true }, b);
-  check("stream: last:true flushes final buffered argument text immediately",
-    b.sent.length === 2 && b.sent[1]!.text === "Hello brave world!" && b.sent[1]!.utt === utt1,
+  check("stream: last:true flushes final buffered argument text immediately with last:true",
+    b.sent.length === 2 && b.sent[1]!.text === "Hello brave world!" && b.sent[1]!.utt === utt1 && b.sent[1]!.last === true,
     JSON.stringify(b.sent));
   const pairedUtt = r.consumeToolCall("tc-1");
-  check("stream: consumeToolCall returns exact paired utt, clears stream without emitting aborted, and returns null for unknown ids",
-    pairedUtt === utt1 && !r.active && b.sent.length === 2 && r.consumeToolCall("tc-unknown") === null,
+  r.markCommitted("tc-1");
+  r.toolChunk({ toolCallId: "tc-1", name: "say", argument: "text", index: 3, delta: "GHOST" }, b);
+  check("stream: consumeToolCall returns paired utt, markCommitted detects duplicate call, and post-call chunks drop",
+    pairedUtt === utt1 && r.isCommitted("tc-1") && !r.active && b.sent.length === 2 && r.consumeToolCall("tc-unknown") === null,
     JSON.stringify({ pairedUtt, utt1, active: r.active, sent: b.sent }));
 
-  // 2. RFC-017 tools/input/abort emits empty-text aborted seam with matching utt (never leaks buffered tail)
+  // 2. RFC-017 §4.5 multi-say turn (MUST 2) + longer post-last callWaitMs (SHOULD 2):
+  //    stream A gets `last: true` -> closes quietly (NO aborted seam), stream B starts cleanly,
+  //    both survive past overdueMs (140 ms) without seaming, and both calls reconcile their own utts.
+  const bMulti = mkBody();
+  r.toolChunk({ toolCallId: "tc-m1", name: "say", argument: "text", index: 0, delta: "First of two.", last: true }, bMulti);
+  r.toolChunk({ toolCallId: "tc-m2", name: "say", argument: "text", index: 0, delta: "Second of two.", last: true }, bMulti);
+  const m1Utt = bMulti.sent[0]?.utt ?? 0;
+  const m2Utt = bMulti.sent[1]?.utt ?? 0;
+  await pause("wait past overdueMs (140 ms) while below callWaitMs (360 ms) to prove last:true uses longer wait", 210);
+  const noFalseSeam = bMulti.sent.every((m) => m.state !== "aborted");
+  const gotM1 = r.consumeToolCall("tc-m1");
+  const gotM2 = r.consumeToolCall("tc-m2");
+  check("stream: two-say turn with last:true emits no false abort, survives past overdueMs, and pairs both calls by utt",
+    bMulti.sent.length === 2 && noFalseSeam && m1Utt === 2 && m2Utt === 3 && gotM1 === m1Utt && gotM2 === m2Utt && !r.active,
+    JSON.stringify({ sent: bMulti.sent, gotM1, gotM2, active: r.active }));
+
+  // 3. RFC-017 tools/input/abort emits empty-text aborted seam with matching utt (never leaks buffered tail) and drops late chunks
   const b2 = mkBody();
   r.toolChunk({ toolCallId: "tc-2", name: "say", argument: "text", index: 0, delta: "Wait, I—" }, b2);
   const utt2 = b2.sent[0]?.utt ?? 0;
   r.toolChunk({ toolCallId: "tc-2", name: "say", argument: "text", index: 1, delta: " UNSHOWN TAIL" }, b2);
   r.toolAbort({ toolCallId: "tc-2", name: "say" });
-  check("stream: RFC-017 toolAbort emits empty-text aborted seam with matching utt",
-    b2.sent.length === 2 && b2.sent[1]!.state === "aborted" && b2.sent[1]!.text === "" && b2.sent[1]!.utt === utt2 && utt2 > utt1 && !r.active,
+  r.toolChunk({ toolCallId: "tc-2", name: "say", argument: "text", index: 2, delta: "AFTER ABORT" }, b2);
+  check("stream: RFC-017 toolAbort emits empty-text aborted seam with matching utt and drops late chunks",
+    b2.sent.length === 2 && b2.sent[1]!.state === "aborted" && b2.sent[1]!.text === "" && b2.sent[1]!.utt === utt2 && utt2 > m2Utt && !r.active,
     JSON.stringify(b2.sent));
 
-  // 3. RFC-017 §3.4: overdue timeout aborts the bubble AND remembers toolCallId so a late tools/call still reconciles by utt ID
+  // 4. RFC-017 §4.1 & §3.4: overdue timeout aborts the bubble, DROPS subsequent chunks for that id (SHOULD 1),
+  //    AND remembers toolCallId so a late tools/call still reconciles by utt ID
   const b3 = mkBody();
   r.toolChunk({ toolCallId: "tc-late", name: "say", argument: "text", index: 0, delta: "Slow finish" }, b3);
   const lateUtt = b3.sent[0]?.utt ?? 0;
   check("stream: overdue RFC-017 stream aborts itself with empty text",
     await came(() => b3.sent.length === 2, { ms: DEADLINE, step: 5 }) && b3.sent[1]!.state === "aborted" && b3.sent[1]!.text === "",
     JSON.stringify(b3.sent));
+  r.toolChunk({ toolCallId: "tc-late", name: "say", argument: "text", index: 1, delta: " fragment after timeout" }, b3);
   const lateConsumed = r.consumeToolCall("tc-late");
-  check("stream: late consumeToolCall after timeout still returns the timed-out utt once (RFC-017 §3.4)",
-    lateConsumed === lateUtt && r.consumeToolCall("tc-late") === null,
-    JSON.stringify({ lateConsumed, lateUtt }));
+  check("stream: timed-out id drops late chunks (§4.1) while late consumeToolCall still returns its utt once (§3.4)",
+    b3.sent.length === 2 && lateConsumed === lateUtt && r.consumeToolCall("tc-late") === null,
+    JSON.stringify({ sent: b3.sent, lateConsumed, lateUtt }));
 
-  // 4. Dumb & explicit channels/outgoing/* (zero text matching): complete([]) -> aborted, complete([text]) -> silent clear
-  const b4 = mkBody();
-  r.chunk({ inferenceId: "inf-a", index: 0, delta: "Advisory line" }, b4);
-  const chanUtt = b4.sent[0]?.utt ?? 0;
-  r.complete({ inferenceId: "inf-a", content: [{ type: "text", text: "Advisory line" }] });
-  check("stream: channels/outgoing/complete with text clears silently (no false abort, no text matching)",
-    b4.sent.length === 1 && !r.active, JSON.stringify({ sent: b4.sent, active: r.active }));
-  const b5 = mkBody();
-  r.chunk({ inferenceId: "inf-b", index: 0, delta: "Cut short—" }, b5);
-  r.complete({ inferenceId: "inf-b", content: [] });
-  check("stream: channels/outgoing/complete with empty content emits empty-text aborted seam",
-    b5.sent.length === 2 && b5.sent[1]!.state === "aborted" && b5.sent[1]!.text === "" && b5.sent[1]!.utt > chanUtt && !r.active,
-    JSON.stringify(b5.sent));
-
-  // 5. Single stream per session + stopKind isolation + stop("abort")
+  // 5. Open stream WITHOUT last:true IS superseded with abort seam; stop("abort") aborts both active and awaiting streams
   const bSup = mkBody();
-  r.toolChunk({ toolCallId: "tc-old", name: "say", argument: "text", index: 0, delta: "Old turn" }, bSup);
-  r.stopKind("chan", "abort"); // revoking channels.streaming must NOT abort an active RFC-017 tool stream
-  check("stream: stopKind(chan) leaves active RFC-017 tool stream untouched", r.active && bSup.sent.length === 1, JSON.stringify(bSup.sent));
-  r.toolChunk({ toolCallId: "tc-new", name: "say", argument: "text", index: 0, delta: "New turn" }, bSup);
-  check("stream: new stream supersedes and aborts the prior open stream",
-    bSup.sent.length === 3 && bSup.sent[1]!.state === "aborted" && bSup.sent[1]!.text === "" && bSup.sent[2]!.text === "New turn",
+  r.toolChunk({ toolCallId: "tc-open", name: "say", argument: "text", index: 0, delta: "Unfinished" }, bSup);
+  r.toolChunk({ toolCallId: "tc-next", name: "say", argument: "text", index: 0, delta: "Replacement", last: true }, bSup);
+  r.toolChunk({ toolCallId: "tc-still-open", name: "say", argument: "text", index: 0, delta: "Active now" }, bSup);
+  check("stream: new stream supersedes and aborts a prior stream that never sent last:true",
+    bSup.sent.length === 4 && bSup.sent[1]!.state === "aborted" && bSup.sent[1]!.text === ""
+      && bSup.sent[2]!.text === "Replacement" && bSup.sent[3]!.text === "Active now",
     JSON.stringify(bSup.sent));
   r.stop("abort");
-  check("stream: stop(abort) emits empty-text aborted seam and clears active stream",
-    bSup.sent.length === 4 && bSup.sent[3]!.state === "aborted" && bSup.sent[3]!.text === "" && !r.active,
+  const abortsAfterStop = bSup.sent.slice(4).filter((m) => m.state === "aborted" && m.text === "");
+  check("stream: stop(abort) aborts both active and awaiting streams and clears state",
+    abortsAfterStop.length === 2 && !r.active,
     JSON.stringify({ sent: bSup.sent, active: r.active }));
 
-  // Defaults stay well under server CAPTION_RATE (10/s) and client 18 s streaming bubble TTL
-  check("stream: default cadence <= 10/s server rate and overdue < 18 s bubble window",
-    STREAM_CADENCE_MS >= 100 && STREAM_OVERDUE_MS < 18000,
-    JSON.stringify({ STREAM_CADENCE_MS, STREAM_OVERDUE_MS }));
+  // Defaults stay well under server CAPTION_RATE (10/s), client 18 s streaming bubble TTL, and longer post-last wait
+  check("stream: default cadence <= 10/s server rate, overdue < 18 s bubble window, and callWaitMs > overdueMs",
+    STREAM_CADENCE_MS >= 100 && STREAM_OVERDUE_MS < 18000 && STREAM_CALL_WAIT_MS > STREAM_OVERDUE_MS,
+    JSON.stringify({ STREAM_CADENCE_MS, STREAM_OVERDUE_MS, STREAM_CALL_WAIT_MS }));
 }
 
 S.done();
