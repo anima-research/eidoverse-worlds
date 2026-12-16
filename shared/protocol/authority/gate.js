@@ -6,7 +6,7 @@ import * as R from "../roles.js";
 const { lockWord } = R;
 import { unNegZero } from "../round.js";
 import { CTX, UP } from "./ctx.js";
-import { Refusal, cantRun, idSaid, refuse, said, unseen } from "./refuse.js";
+import { Refusal, cantRun, idSaid, markHandler, refuse, said, unseen } from "./refuse.js";
 import { FOLLOW_UP, IMPORTED_ONLY, carryRoots, isE, lockedC, opsQuiet } from "./storage.js";
 import { featureOfOp, undeclared, worldDeclares } from "../features.js";
 import { ancestors } from "./math.js";
@@ -62,10 +62,11 @@ const operatorRepairs = (who, op) => !!CTX.operator && CTX.operator === who.acto
  *  (a rule a reset would break, a lock, a thing in flight, its author's rights) tells what the handler writes and what it
  *  meets, which is how the world is made. A rate refusal is about the reader, and goes as it is. */
 function admit(w, st, who, ops) {
-  if (who.cap?.kind !== "reaction" || !CTX.seen) return admitAll(w, st, who, ops);
+  if (who.cap?.kind !== "reaction") return admitAll(w, st, who, ops);
   try { return admitAll(w, st, who, ops); }
   catch (e) { if (!(e instanceof Refusal) || e.code === "rate") throw e;
-    cantRun(who.cap.ids[0], who.cap.action, e.real ?? e.code); }
+    if (!CTX.seen) throw markHandler(e);
+    cantRun(who.cap.ids[0], who.cap.action, e.real ?? e.code, true); }
 }
 function admitAll(w, st, who, ops) {
   const { actor, cap } = who;

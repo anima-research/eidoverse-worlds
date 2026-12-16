@@ -139,7 +139,7 @@ export function request(w, actor, verb, args = {}) {
     return unalias(r);
   } catch (e) {
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
-    if (e instanceof Refusal) { noteCode(e.code); if (!UNLOGGED_REFUSALS.has(e)) logRefusal(w, actor, verb, asked, e.code); const { code, reason, fix, ...rest } = e;
+    if (e instanceof Refusal) { noteCode(e.code); if (!UNLOGGED_REFUSALS.has(e)) logRefusal(w, actor, verb, asked, e.real ?? e.code, !!e.viaHandler); const { code, reason, fix, ...rest } = e;   // logged: the true code (refuse.js cantRun)
       const r = { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } };
       const told = unalias(CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, w.everIds?.()) : r);
       if (e.real && told?.refused) Object.defineProperty(told.refused, "real", { value: e.real });   // refuse.js cantRun: for the authority's records only
@@ -243,7 +243,7 @@ function ringRefusal(w, actor, verb, args, code) {
   const ring = (w.refusals ??= []);
   ring.push(rec); if (ring.length > REFUSAL_RING) ring.splice(0, ring.length - REFUSAL_RING);
 }
-function logRefusal(w, actor, verb, args, code) {
+function logRefusal(w, actor, verb, args, code, viaHandler = false) {
   try {
     if (w.exists) ringRefusal(w, actor, verb, args, code);
     if (!w.exists || !(Object.hasOwn(VERBS, verb) || /^[a-z][a-z0-9-]{0,31}$/.test(String(verb))) || READ_ONLY.has(verb) || args?.dry === true || !isIdentity(actor) || RESERVED.has(actor)) return;
@@ -254,7 +254,7 @@ function logRefusal(w, actor, verb, args, code) {
     if (verb === "punt" && args?.contact === true) { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; }
     if (UNLOGGED.has(code)) return;
     const names = argNames(verb, args);
-    const body = { argNames: names.known, refused: { code } }; if (names.unknown) body.unknownArgs = names.unknown;
+    const body = { argNames: names.known, refused: { code, ...(viaHandler ? { handler: true } : {}) } }; if (names.unknown) body.unknownArgs = names.unknown;
     const asVerb = Object.hasOwn(VERBS, verb) || Object.hasOwn(RESERVED_VERBS, verb) || Object.hasOwn(REMOVED_VERBS, verb) ? verb : "unknown-verb";
     const miss = (w.unrecorded ??= new Map()); const n = miss.get(actor) ?? 0; if (n) body.unrecorded = n;
     try { rateCheck(w, actor, "act", jcs(body).length + 256); } catch (x) { if (x instanceof Refusal) { miss.set(actor, n + 1); return; } throw x; }

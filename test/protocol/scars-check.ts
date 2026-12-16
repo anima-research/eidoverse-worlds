@@ -34,7 +34,7 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 
 // [name, file under shared/, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["a refused request logs its values again", "protocol/authority.js", "const body = { argNames: names.known, refused: { code } };", "const body = { argNames: names.known, request: args, refused: { code } };", ["L1"]],
+  ["a refused request logs its values again", "protocol/authority.js", "const body = { argNames: names.known, refused: { code, ...(viaHandler ? { handler: true } : {}) } };", "const body = { argNames: names.known, request: args, refused: { code, ...(viaHandler ? { handler: true } : {}) } };", ["L1"]],
   ["argument names not filtered to the verb's own", "protocol/authority.js", "const known = spec ? keys.filter((k) => ownArg(spec.args, k) || UNIVERSAL_ARGS.has(k)) : [];", "const known = keys;", ["L2"]],
   ["an invented verb's name is logged", "protocol/authority.js", "const asVerb = Object.hasOwn(VERBS, verb) || Object.hasOwn(RESERVED_VERBS, verb) || Object.hasOwn(REMOVED_VERBS, verb) ? verb : \"unknown-verb\";", "const asVerb = verb;", ["L4"]],
   ["presence verbs' refusals are logged", "protocol/authority.js", "    if (PRESENCE_VERBS.has(verb)) return;", "", ["L5"]],

@@ -987,7 +987,8 @@ authority appends the request as a `request` entry (`body {args, salt}`) and its
 caused by it; a refused write is appended as a `request` entry whose body is `{argNames:
 [<the names of the arguments it sent>], refused: {code}}` (with
 `unknownArgs: n` when the request carried names the verb doesn't take, and
-`unrecorded: n` when refusals past the actor's budget went unwritten), and
+`unrecorded: n` when refusals past the actor's budget went unwritten; `refused.handler: true` when what
+refused it was a handler the request set off), and
 nothing else is written. A refused request never holds a value or a name the
 verb doesn't know: a participant can't write text into a permanent, forkable
 record by being refused. The reference authority keeps the values in an
@@ -1300,9 +1301,9 @@ one projection every reader goes through.
   doesn't declare for such a reader isn't sent. A string spelled like a minted id is read as one in any field read as a
   word. A handler that can't run, and an edit lock on what they pick up, put, punt or drive, answer one line (`<thing>'s
   '<action>' can't run right now`, code `rights`), never the lock or who set it; a locked socket a put or a snap passes
-  over "can't take it right now". The authority's own records keep the true reason. Another person's pose names a
-  thing (a seat, a held thing, a route) only when they get that thing. Asking to inspect a thing you can see answers
-  `rights`.
+  over "can't take it right now". The authority's own records keep the true reason, the same whoever asked; such a
+  reader reads their own refused entry with the code they were told. Another person's pose names a thing (a seat, a
+  held thing, a route) only when they get that thing. Asking to inspect a thing you can see answers `rights`.
   A reference to such a thing (a look-at's target, a story's mark) is taken out of what they read, and so is what their
   own acts changed on it, in the reply and in `history`. How their own act ran (the script it ran, a handler's grant)
   is inspection, and a script on a thing they can't perceive acts and speaks as `script:@world`, the name `@world`'s own scripts

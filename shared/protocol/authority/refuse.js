@@ -17,8 +17,13 @@ const said = (id) => { const s = String(id); if (s.startsWith("script:") && scri
   return CTX.nameOf?.(s) ?? dec(s) ?? s; };
 /** A handler that didn't run, to a reader without inspect: one line, whatever stopped it (a lock, a target's home, the
  *  rules for what it would write are how the world is made, which takes inspect to read). gate.js admit, use.js reset. */
-/** `real`: the code that actually stopped it (a lock: "locked"), kept off the wire (not enumerable) for the authority's
- *  own records, which hold what is true, not what this reader was told (bodyverbs.js leave's return-held). */
-const cantRun = (id, action, real) => { const e = new Refusal("rights", `${idSaid(id)}'s '${action}' can't run right now`, "what stops it is how the world is made, which takes inspect to read; a builder can see why");
-  if (real && real !== "rights") Object.defineProperty(e, "real", { value: real }); throw e; };
-export { Refusal, cantRun, idSaid, refuse, said, unseen };
+/** `real`: the code that actually stopped it (a lock: "locked"), and `viaHandler`: a handler the request set off was
+ *  refused. Both kept off the wire (not enumerable) for the authority's own records, which hold what is true, not what
+ *  this reader was told (bodyverbs.js leave's return-held, authority.js logRefusal); perceive.js ownBody softens them
+ *  where such a reader reads their own entry. */
+const cantRun = (id, action, real, viaHandler = false) => { const e = new Refusal("rights", `${idSaid(id)}'s '${action}' can't run right now`, "what stops it is how the world is made, which takes inspect to read; a builder can see why");
+  if (real && real !== "rights") Object.defineProperty(e, "real", { value: real });
+  if (viaHandler) markHandler(e); throw e; };
+/** A refusal met by a handler's write (gate.js admit), for every reader alike: the record says so. */
+const markHandler = (e) => { if (!Object.hasOwn(e, "viaHandler")) Object.defineProperty(e, "viaHandler", { value: true }); return e; };
+export { Refusal, cantRun, idSaid, markHandler, refuse, said, unseen };
