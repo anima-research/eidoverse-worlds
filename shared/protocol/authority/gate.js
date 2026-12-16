@@ -6,7 +6,7 @@ import * as R from "../roles.js";
 const { lockWord } = R;
 import { unNegZero } from "../round.js";
 import { CTX, UP } from "./ctx.js";
-import { idSaid, refuse, said, unseen } from "./refuse.js";
+import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
 import { FOLLOW_UP, IMPORTED_ONLY, carryRoots, isE, lockedC, opsQuiet } from "./storage.js";
 import { featureOfOp, undeclared, worldDeclares } from "../features.js";
 import { ancestors } from "./math.js";
@@ -57,7 +57,16 @@ function writeRateOf(w, actor, ms) {
 }
 export const REPAIR_COMP = (c) => c === "access" || c === "default-role" || c === "role-defs" || (typeof c === "string" && c.startsWith("roles:"));
 const operatorRepairs = (who, op) => !!CTX.operator && CTX.operator === who.actor && !who.cap && op.id === "@world" && REPAIR_COMP(op.comp) && (op.op === "set" || op.op === "delete");
+/** To a reader without inspect, a handler's writes that admit refuses answer one line, whatever refused them: the reason
+ *  (a rule a reset would break, a lock, a thing in flight, its author's rights) tells what the handler writes and what it
+ *  meets, which is how the world is made. A rate refusal is about the reader, and goes as it is. */
 function admit(w, st, who, ops) {
+  if (who.cap?.kind !== "reaction" || !CTX.seen) return admitAll(w, st, who, ops);
+  try { return admitAll(w, st, who, ops); }
+  catch (e) { if (!(e instanceof Refusal) || e.code === "rate") throw e;
+    refuse("rights", `${idSaid(who.cap.ids[0])}'s '${who.cap.action}' can't run right now`, "what stops it is how the world is made, which takes inspect to read; a builder can see why"); }
+}
+function admitAll(w, st, who, ops) {
   const { actor, cap } = who;
   if (rated(cap)) rateCheck(w, actor);
   if (!ops.length) refuse("nothing", "that changes nothing", "");

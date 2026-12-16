@@ -2,6 +2,7 @@ import { fold, foldedValue, opsOf, isIdentity, jcs, REDACTED, redactionsIn, reda
 import { materialize, refsOf } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { CTX, UP } from "./ctx.js";
+import { perceivedComp } from "../perceive.js";
 import { isRootC, movedWith, objectIn, originCoupled } from "../objects.js";
 import { idSaid, refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
@@ -229,11 +230,11 @@ function buildUndo(ctx, a, w) {
   if (!target) { const last = X.lastAct === null ? null : E[X.lastAct];
     refuse("nothing", "nothing of yours to undo" + (last && last.actor !== ctx.actor ? ` (the latest change was ${said(last.actor)}'s; bare undo takes your own; undo {act: <seq>} takes theirs if your rank allows)` : ""), "history shows who did what; to change someone else's work, edit it (they'll see it)"); }
   // a reader without inspect (authority.js askerSees) may take back only their own use of a thing they perceive, every
-  // write of which was to that thing (its handler's grant, below), or a role they set on @world (grantRoles). That is
-  // decided from the act alone, before anything else: judging its writes (a conflict, what was placed since) would name
-  // what they can't perceive
+  // write of which was to a component of that thing they perceive (its handler's grant, below), or a role they set on
+  // @world (grantRoles). That is decided from the act alone, before anything else: judging its writes (a conflict, what was
+  // placed since, who changed an inspection component since) would name what they can't perceive
   if (CTX.seen) { const r = result(target.seq), ops = r ? opsQuiet(r) : [], id = readBody(target.seq)?.args?.id;
-    const own = target.verb === "use" && typeof id === "string" && CTX.seen(id) && ops.every((o) => o.id === id && o.comp !== undefined && !places(o.op, o.comp));
+    const own = target.verb === "use" && typeof id === "string" && CTX.seen(id) && ops.every((o) => o.id === id && o.comp !== undefined && perceivedComp(id, o.comp) && !places(o.op, o.comp));
     const roles = ops.every((o) => o.id === "@world" && String(o.comp ?? "").startsWith("roles:"));
     if (!ops.length || !(own || roles)) refuse("rights", `undoing act ${target.seq} changes how the world is made, which needs builder; ${youHold(ctx.st, ctx.actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" }); }
   if (target.verb === "create-world") refuse("founding", "founding a world can't be undone", "§2: @world can't be deleted or undone as a whole; to hand it over, give the new owner their role first");

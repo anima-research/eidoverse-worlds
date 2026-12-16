@@ -43,7 +43,15 @@ const pausedWhy = (rt) => `paused after ${rt.fails} failed activations in a row$
   "fix what failed, then set the script again; setting the same value only retries, which helps if the cause has passed";
 const sourceWhy = (blob, unreadable, src) => `${unreadable ? `its source ${src} couldn't be read here` : !blob ? `its source ${src} isn't stored here`
   : `its source ${src} isn't ${SR.LANG} source`}; upload the source again (upload {text}) and set the reply's src in the script`;
+/** A script runs as its sponsor, not as whoever set it off: what its run says (its log, a builder's to read) is the same
+ *  whoever pulled the lever, so the asker's view (CTX.seen, the stand-ins for what they named) is set aside while it runs.
+ *  Their reply doesn't carry the run (perceive.js REPLY has no script). */
 function activate(w, id, name, ev) {
+  if (!CTX.seen && !CTX.alias) return activateAs(w, id, name, ev);
+  const asker = { seen: CTX.seen, alias: CTX.alias }; CTX.seen = null; CTX.alias = null;
+  try { return activateAs(w, id, name, ev); } finally { Object.assign(CTX, asker); }
+}
+function activateAs(w, id, name, ev) {
   const st = w.state(), key = `script:${name}`, v = st.entities[id]?.c[key], cfg = scriptsCfg(st);
   const { cause, dry, requester, privateSay, ...event } = ev;
   const rt = dry ? { console: [] } : rtOf(w, id, name);

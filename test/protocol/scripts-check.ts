@@ -14,7 +14,7 @@
 //   H   source hygiene and syntax at upload and install            S   the server: no v1 BehaviorHost; timers tick; use → script
 //   I   isolation (a killable process), the script duty            W   world.use (WL: a script on @world)      N   world.nearby
 //   PA  pausing adopts nothing        Q   the script count and purged installs        UQ  a stored q is a unit quaternion
-//   M   the v1 SDK's three examples, ported
+//   M   the v1 SDK's three examples, ported                     PV  perception: a script runs as its sponsor, whoever set it off
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -150,6 +150,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a world.use act is a link, not a depth level", "authority/scripts.js", "if (e.kind === \"request\" && e.verb === \"script\") n++; e = w.entries[e.cause]; } return n; }", "if (e.kind === \"request\") n++; e = w.entries[e.cause]; } return n; }", ["W4"]],
   ["a script on @world hears every use (world-level)", "authority/use.js", "out.push(activate(w, \"@world\", name,", "out.push(void (w, \"@world\", name,", ["WL1"]],
   ["a script on @world is the owner's to install", "authority/gate.js", "if (base === \"roles\") return \"grant\";\n  return \"owner\";", "if (base === \"roles\") return \"grant\";\n  return base === \"script\" ? \"thing\" : \"owner\";", ["WL2"]],
+  ["a script set off by a reader without inspect runs under their view", "authority/scriptrun.js", "  if (!CTX.seen && !CTX.alias) return activateAs(w, id, name, ev);\n", "  return activateAs(w, id, name, ev);\n", ["PV1"]],
   ["CONTROL (no-op: must stay green)", "authority/scripts.js", "export const DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", "export const  DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", []],
 ];
 if (argv.includes("--mutants")) await runMutants("scripts-check", MUTANTS, {
@@ -1536,6 +1537,18 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const after = Object.keys(s.w().presence.scripts ?? {}).sort();
       return { before, del: show(del), after }; },
     good: (o) => JSON.stringify(o.before) === JSON.stringify(["box|a", "box|b"]) && o.del === "ok" && JSON.stringify(o.after) === JSON.stringify(["box|b"]) },
+  { id: "PV1", what: "a script runs as its sponsor whoever set it off: one a reader without inspect sets off (refused: it writes a hidden thing too big) reads the same in the owner's scripts roster as one the owner sets off, naming what it wrote", run(s) {
+      s.call("olive", "create-world", { title: s.name }); for (const [who, role] of [["bob", "builder"], ["vic", "basic"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
+      const why: Record<string, string> = {};
+      for (const user of ["vic", "olive"]) { const bell = `bell${user}`, vault = `vault${user}`;
+        s.call("bob", "create", { id: vault, model: "crate", components: { hidden: true }, place: { at: [3, user === "vic" ? 0 : 3] } });
+        s.call("bob", "create", { id: bell, model: "bell", place: { at: [0, user === "vic" ? 0 : 3] } });
+        install(s, "bob", bell, "bell", `world.on("use", (e) => { world.set("${vault}", "t/bell", { s: "x".repeat(70000) }); });\n`, { scope: { ids: [vault], comps: ["t/bell"] }, on: ["use"] });
+        s.call("bob", "set", { id: bell, component: "reactions", value: { ring: { kind: "script", script: "bell" } } });
+        useSteady(s, user, { id: bell, action: "ring" }); }
+      for (const x of s.call("olive", "scripts", {}).scripts ?? []) for (const user of ["vic", "olive"]) if (x.id === `bell${user}`) why[user] = String(x.last?.at(-1)?.why ?? "").replaceAll(`vault${user}`, "VAULT");
+      return why; },
+    good: (o) => !!o.vic && o.vic === o.olive && o.vic.startsWith("VAULT.t/bell is ") },
   { id: "H3", what: "source that doesn't parse is refused at upload and at install, with the line", run(s) { cast(s);
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
       const u = s.call("bob", "upload", { text: "world.on('use', () => {\n  world.set('self', 't/a' 1);\n});" });

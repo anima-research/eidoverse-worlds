@@ -1,18 +1,19 @@
 // test/harness/reply-tripwire.ts — the reader's harness tripwire (PROTOCOL §7, Perception and inspection). Imported for its
 // effect (fixture-ids.ts imports it, so every in-process suite that seeds fixtures runs under it). Every reply the
 // authority gives a reader without inspect is searched for what that reader can't perceive:
-//   - the id of a thing they can't perceive (in the fold before the request or after it): as a whole string value, as an
-//     object key, as a script acting from it ("script:<id>", the thing there or gone), or as a word inside text ("wallx is
+//   - the id of a thing they can't perceive (in the fold before the request or after it): as a whole string value, as a
+//     key of the one reply keyed by things (wait's inFlight; every other key is a field's name), as a script acting from it ("script:<id>", the thing there or gone), or as a word inside text ("wallx is
 //     between you…");
-//   - a name such a thing holds (a socket's name, what it accepts), the same ways, when nothing they perceive says it too;
+//   - a name such a thing holds (a socket's name, what it accepts), the same ways, when nothing they perceive says it too
+//     (a field the authority fills from its own words, perceive.js WORD_FIELDS, isn't searched as a whole value);
 //   - a hidden value: text a builder wrote (8+ characters, not an identifier or a hash) that only a thing they can't
 //     perceive, or a component of a seen thing that is inspection, holds.
 // A word inside text is a hit only when it isn't the authority's own vocabulary (a word in shared/'s source: "door",
 // "around", "left", "drive" are words a reply says anyway) and no perceived thing's text holds it ("stone" in a visible
 // "stone wall"), so a world whose ids are such words is checked by value and key only. The reply is the one the verb gave, before the dispatch put back the names the asker gave in its typed id
 // arguments (authority.js unalias): such an id never reaches the verb, which answers as for a missing one. A word the
-// asker sent in a free argument isn't a hit inside text, nor as a whole value in a field that echoes what was sent
-// (perceive.js ECHO: help's verb, use's action); anywhere else it is.
+// asker sent in a free argument isn't a hit inside text, nor as a whole value in the field that echoes that argument
+// (perceive.js ECHO, echoesIn: help's verb, use's action); anywhere else it is.
 // Each hit prints a TRIPWIRE line at once and fails the process at exit; a row reads and resets the hits itself.
 // Not searched: positions and other numbers, frames a server sends beside replies (perceive-check's rows), a thing deleted
 // before the request (a script acting from one is).
@@ -21,7 +22,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { watchReplies } from "../../shared/protocol/authority.js";
-import { ECHO, perceivable, perceivedComp, perceivedRecord, namedIn } from "../../shared/protocol/perceive.js";
+import { ECHO, WORD_FIELDS, echoesIn, perceivable, perceivedComp, perceivedRecord } from "../../shared/protocol/perceive.js";
+
+/** Every string in a request's arguments. */
+function namedIn(v: any, out = new Set<string>()) {
+  if (typeof v === "string") out.add(v);
+  else if (Array.isArray(v)) for (const x of v) namedIn(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) namedIn(x, out);
+  return out;
+}
 
 const HITS: any[] = [];
 // the tripwire's own passes over a world aren't the request's work: a suite that counts whole-world reads (test/gate/counted.ts
@@ -72,22 +81,22 @@ function secretsOf(st0: any, st1: any, sees: (id: string) => boolean, holdsOf: (
 
 /** Every place a reply says what it mustn't: [path, what]. `sent` is the asker's free words (and each word inside one),
  *  `scriptHidden` whether a script acting from a thing is one they can't perceive. */
-export function leaksIn(reply: any, { ids, words, vals, toldWords }: any, sent: Set<string>, scriptHidden: (id: string) => boolean) {
+export function leaksIn(reply: any, { ids, words, vals, toldWords }: any, sent: Set<string>, scriptHidden: (id: string) => boolean, echoes: Map<string, Set<string>> = new Map()) {
   const hits: [string, string][] = [], V = vocab(), named = (x: string) => ids.has(x) || words.has(x);
-  const walk = (v: any, at: string, echo: boolean) => {
+  const walk = (v: any, at: string, echo: string | null, word = false) => {
     if (typeof v === "string") {
-      if (echo && sent.has(v)) return;
-      if (named(v)) hits.push([at, `${ids.has(v) ? "id" : "name"} ${v}`]);
+      if (echo && echoes.get(echo)?.has(v)) return;
+      if (named(v) && !word) hits.push([at, `${ids.has(v) ? "id" : "name"} ${v}`]);
       else if (v.startsWith("script:") && scriptHidden(v.slice(7))) hits.push([at, `script of ${v.slice(7)}`]);
       else { for (const t of v.match(WORD) ?? []) if (named(t) && !sent.has(t) && !V.has(t) && !toldWords.has(t)) hits.push([at, `${ids.has(t) ? "id" : "name"} ${t} in text`]);
         for (const m of v.matchAll(/script:([A-Za-z0-9_-]+)/g)) if (scriptHidden(m[1]) && !sent.has(m[1])) hits.push([at, `script of ${m[1]} in text`]); }
       for (const x of vals) if (v.includes(x) && ![...sent].some((s) => s.includes(x))) hits.push([at, `value ${JSON.stringify(x.slice(0, 40))}`]);
       return; }
-    if (Array.isArray(v)) { v.forEach((x, i) => walk(x, `${at}[${i}]`, false)); return; }
+    if (Array.isArray(v)) { v.forEach((x, i) => walk(x, `${at}[${i}]`, null)); return; }
     if (v && typeof v === "object") { const top = at === "" || at === ".refused";
-      for (const [k, x] of Object.entries(v)) { if (named(k)) hits.push([`${at}.${k}`, `${ids.has(k) ? "id" : "name"} ${k} as a key`]); walk(x, `${at}.${k}`, top && ECHO.has(k)); } }
+      for (const [k, x] of Object.entries(v)) { if (at === ".inFlight" && named(k)) hits.push([`${at}.${k}`, `${ids.has(k) ? "id" : "name"} ${k} as a key`]); walk(x, `${at}.${k}`, top && ECHO.has(k) ? k : null, WORD_FIELDS.has(k)); } }
   };
-  walk(reply, "", false);
+  walk(reply, "", null);
   return hits;
 }
 
@@ -98,7 +107,7 @@ function watch({ w, actor, verb, args, reply, sees, before }) {
   const sent = new Set<string>(); for (const x of namedIn(args ?? {})) { sent.add(x); for (const t of x.match(WORD) ?? []) sent.add(t); }
   // a script acting from a thing they don't perceive, there or gone, is @world's (perceive.js actorSeen)
   const ever = w.everIds?.(), scriptHidden = (id: string) => id !== "@world" && !sees(id) && (Object.hasOwn(st1.entities, id) || !!ever?.has(id));
-  for (const [at, what] of leaksIn(reply, secrets, sent, scriptHidden)) {
+  for (const [at, what] of leaksIn(reply, secrets, sent, scriptHidden, echoesIn(args ?? {}))) {
     const hit = { actor, verb, at, what, reply: JSON.stringify(reply).slice(0, 400) };
     HITS.push(hit);
     console.log(`TRIPWIRE ${actor} ${verb}: ${what} at ${at || "(reply)"} | ${hit.reply}`);

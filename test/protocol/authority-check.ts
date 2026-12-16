@@ -141,7 +141,8 @@ if (runs("P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11
   { // a capability never acts through a lock: a basic-role participant's use of a handler that would move it, flag or not
     call("bob", "set", { throughLock: true, id: "cup2", component: "reactions", value: { nudge: { kind: "set", component: "transform", value: { pos: [0.2, 0.75, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } });
     const v = call("vic", "use", { id: "cup2", action: "nudge", throughLock: true }), b = call("bob", "use", { id: "cup2", action: "nudge", throughLock: true });
-    ok(code(v) === "locked" && /not a handler/.test(v.refused.fix), "P22 a basic-role participant can't move it through a handler with throughLock (they may not remove the lock)", v.refused);
+    // an edit lock is inspection (look hides it): a basic participant's refused handler answers one line, whatever stopped it
+    ok(code(v) === "rights" && /can't run right now/.test(v.refused.reason) && !/lock/.test(JSON.stringify(v.refused)), "P22 a basic-role participant can't move it through a handler with throughLock (they may not remove the lock, and aren't told of it)", v.refused);
     ok(code(b) === "locked", "P23 …nor can a builder through a handler (throughLock covers your own edits, not a capability)", b.refused); }
   ok(code(call("vic", "delete", { id: "tbl", component: "lock" })) === "rights" && code(call("vic", "set", { id: "cup2", component: "lock", value: true })) === "rights", "P24 a basic-role participant may neither unlock nor lock");
   ok(code(call("olive", "set", { id: "@world", component: "lock", value: true })) === "world", "P25 @world can't be locked (even by its owner)");

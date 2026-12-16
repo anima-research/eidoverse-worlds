@@ -72,7 +72,7 @@ export { TOUCH_HORIZON } from "./authority/followups.js";
 import { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needThing, notAThing, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
 import { objectIn } from "./objects.js";
-import { inspects, namedIn, perceivable, perceivedReply } from "./perceive.js";
+import { echoesIn, inspects, perceivable, perceivedReply } from "./perceive.js";
 
 
 function wire(args) {
@@ -130,7 +130,7 @@ export function request(w, actor, verb, args = {}) {
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
     if (UP_TO_OBJECT.has(verb) && w.exists && typeof args.id === "string") { const t = objectIn(w.state(), args.id); if (t !== args.id) args = { ...args, id: t }; }   // R1: the object a part belongs to (objects.js)
     const seen = CTX.seen; let r = h(w, actor, args);
-    if (seen) r = perceivedReply(r, w.state(), seen, namedIn(asked), w.everIds?.());   // the asker's own reply, ok or refused, through the projection (perceive.js)
+    if (seen) r = perceivedReply(r, w.state(), seen, echoesIn(asked), w.everIds?.());   // the asker's own reply, ok or refused, through the projection (perceive.js)
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
     if (own) drainAll(w);
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
@@ -142,7 +142,7 @@ export function request(w, actor, verb, args = {}) {
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (e instanceof Refusal) { noteCode(e.code); if (!UNLOGGED_REFUSALS.has(e)) logRefusal(w, actor, verb, asked, e.code); const { code, reason, fix, ...rest } = e;
       const r = { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } };
-      const told = CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, namedIn(asked), w.everIds?.()) : r;
+      const told = CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, echoesIn(asked), w.everIds?.()) : r;
       if (WATCH && CTX.seen && w.exists) WATCH({ w, actor, verb, args, reply: told, sees: CTX.seen, before });
       return unalias(told); }
     throw e;
