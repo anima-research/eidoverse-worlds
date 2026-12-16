@@ -69,9 +69,12 @@ try {
   check('…and three renders into THAT context (not one of its own)', ctx?.used === true, JSON.stringify(ctx));
   check("…with the antialias three derives itself (ACES → internal target → canvas MSAA off)", ctx && ctx.antialias === ctx.threeWanted, JSON.stringify(ctx));
   const q = () => ev(() => globalThis.__domQuads());
+  let entryWhy = '';
   const enter = async (n) => {
+    const t0 = Date.now();
     await ev(() => document.querySelector('#xrbtn').click());
     await pg.waitForFunction((n) => window.__probe.grants >= n && globalThis.__domQuads().staged > 0, n, { timeout: 30000 }).catch(() => {});
+    entryWhy = `${Date.now() - t0} ms, grants=${await ev(() => window.__probe.grants)}/${n}, session=${await ev(() => !!window.__iwerDevice?.activeSession)}, vrmic=${JSON.stringify(await ev(() => globalThis.__vrmic?.lastPre ?? null))}`;
   };
   const exit = async () => {
     await ev(async () => { await window.__iwerDevice.activeSession?.end(); });
@@ -83,7 +86,7 @@ try {
   const e1 = await q();
   console.log(`  · after entry 1: ${JSON.stringify(e1)}`);
   const unstaged1 = e1.ids.filter((id, i) => e1.onDesktop[i] !== false);
-  check('entry stages every XR frame (its element off the desktop)', e1.staged >= 3 && unstaged1.length === 0, `staged=${e1.staged}, left on the desktop ${JSON.stringify(unstaged1)}`);
+  check('entry stages every XR frame (its element off the desktop)', e1.staged >= 3 && unstaged1.length === 0, `staged=${e1.staged}, left on the desktop ${JSON.stringify(unstaged1)}; entry: ${entryWhy}`);
   check('LAZY: no quad is built at entry (they start hidden)', e1.built === 0 && e1.builds === 0, `built=${e1.built} builds=${e1.builds}`);
   // ── one quad by id (the Debug pane), in ONE evaluate: each round trip in a session waits out a software frame (caps 10+20+15 s, under PINNED_S) ──
   const dbg = await ev(async () => {

@@ -4,11 +4,12 @@ import { mentionRx, mentionPattern } from '../../client/lib/ui/mention-rx.js';
 import { mentionRegexFor } from '../../mcpl/mention.ts';
 import { spokenForm, ttsChunks } from '../../client/lib/audio/tts-chunk.js';
 import { speechGain, audioVolumeNotice, stepSpeechNotice, clampEarmuffs, speechConfigOf } from '../../shared/speech.js';
-import { SpeechGate } from '../../server/speech-gate.ts';
+import { SpeechGate, PRIVACY_LOST_GRACE_MS } from '../../server/speech-gate.ts';
 import { makeReplica } from '../../shared/protocol/replica.js';
 import { DIALECT, VERSION } from '../../shared/protocol/fold.js';
 import { suite } from '../gate/suite.ts';
 import { pause } from '../gate/wait.ts';
+import { withFakeClock } from '../harness/fake-clock.ts';
 
 const S = suite('chat-speech');
 const check = (name, cond, detail) => S.check(name, cond, detail);
@@ -615,6 +616,113 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
       unsettledAffectedFlooded && unsettledUnrelatedFree && scriptFloodAlone && activeByClientFloodAlone && activeByWorldFloodAlone,
       JSON.stringify({ unsettledAffectedFlooded, unsettledUnrelatedFree, scriptFloodAlone, activeByClientFloodAlone, activeByWorldFloodAlone }));
   }
+
+  // PS10e (CAP3 on fake-clock SpeechGate — deterministic replacement for the 75-fsync live CAP3 decoy loops):
+  //   1) Room delete + 14 decoys (control) + 3 overflow decoys (non-eviction of prevGeos[0]) + exact PRIVACY_LOST_GRACE_MS lapse
+  //   2) Full-prevGeos 17th room edit -> clientFloodUntil holds until exact PRIVACY_LOST_GRACE_MS lapse
+  //   3) World-radius narrow -> widen + 16 overflow decoys (non-eviction) + full-prevGeos 17th world edit -> worldFloodUntil + exact lapse
+  withFakeClock({ date: 1_700_000_000_000 }, (clock) => {
+    const inQ = mkCli('InQ', 'u-inq', [160, 0, 0]);
+    const outQ = mkCli('OutQ', 'u-outq', [175, 0, 0]); // 15 m away: blocked at radius 5, audible at radius 20
+
+    // (1) Room delete -> 14 decoys (control) -> 17 decoys (prevGeos[0] NOT evicted!) -> exact grace lapse
+    let seq1 = 1;
+    let ents1 = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+      farV: volEnt([900, 0, 0], [2, 2, 2], { label: 'Far', inOut: 1, outIn: 1, radius: 10 }),
+      capRoom: volEnt([160, 0, 0], [6, 4, 6], { label: 'CapRoom', inOut: 1, outIn: 1, radius: 5 }),
+    };
+    const sg1 = new SpeechGate({
+      name: 'cap3r1', clients: new Set([inQ, outQ]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq1; }, live: { state: () => ({ entities: ents1 }) } },
+    });
+    sg1.syncStates(clock.date());
+    delete ents1.capRoom; seq1++; sg1.isActive(); // prevGeos[0] = CapRoom (radius 5)
+    for (let i = 1; i <= 14; i++) {
+      ents1.farV = volEnt([900, 0, 0], [2, 2, 2], { label: `C${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq1++; sg1.isActive();
+    }
+    clock.advance(500);
+    const room14Held = !sg1.evalSpeech('u-inq', 'u-inq', [160, 0, 0], outQ, 'text', false).audible;
+    for (let i = 15; i <= 17; i++) {
+      ents1.farV = volEnt([900, 0, 0], [2, 2, 2], { label: `C${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq1++; sg1.isActive();
+    }
+    clock.advance(PRIVACY_LOST_GRACE_MS - 501); // t = 999 ms
+    const room17NonEvicted = !sg1.evalSpeech('u-inq', 'u-inq', [160, 0, 0], outQ, 'text', false).audible;
+    clock.advance(1); // t = 1000 ms (exact expiry)
+    const roomAfterGrace = sg1.evalSpeech('u-inq', 'u-inq', [160, 0, 0], outQ, 'text', false).audible;
+    sg1.dispose();
+
+    // (2) Full prevGeos (16 far decoys, all audible at 15 m) + 17th room edit over InQ -> clientFloodUntil holds until exact lapse
+    let seq2 = 1;
+    let ents2 = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+      farV: volEnt([900, 0, 0], [2, 2, 2], { label: 'Far', inOut: 1, outIn: 1, radius: 10 }),
+      capRoom2: volEnt([160, 0, 0], [6, 4, 6], { label: 'CapRoom2', inOut: 1, outIn: 1, radius: 20 }),
+    };
+    const sg2 = new SpeechGate({
+      name: 'cap3r2', clients: new Set([inQ, outQ]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq2; }, live: { state: () => ({ entities: ents2 }) } },
+    });
+    sg2.syncStates(clock.date());
+    for (let i = 1; i <= 16; i++) {
+      ents2.farV = volEnt([900, 0, 0], [2, 2, 2], { label: `F${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq2++; sg2.isActive();
+    }
+    ents2.capRoom2 = volEnt([160, 0, 0], [6, 4, 6], { label: 'CapRoom2', inOut: 1, outIn: 1, radius: 30 });
+    seq2++; sg2.isActive();
+    clock.advance(PRIVACY_LOST_GRACE_MS - 1);
+    const roomFloodHeld = !sg2.evalSpeech('u-inq', 'u-inq', [160, 0, 0], outQ, 'text', false).audible;
+    clock.advance(1);
+    const roomFloodLapsed = sg2.evalSpeech('u-inq', 'u-inq', [160, 0, 0], outQ, 'text', false).audible;
+    sg2.dispose();
+
+    // (3a) World-radius narrow 20 -> 5 -> 20 + 16 far decoys -> prevGeos[1] (radius 5) NOT evicted -> exact lapse
+    let seq3 = 1, rad3 = 20;
+    let far3 = volEnt([900, 0, 0], [2, 2, 2], { label: 'Far', inOut: 1, outIn: 1, radius: 10 });
+    const sg3 = new SpeechGate({
+      name: 'cap3w1', clients: new Set([inQ, outQ]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq3; }, live: { state: () => ({ entities: { '@world': { c: { speech: { proximity: true, near: 2, radius: rad3 } } }, farV: far3 } }) } },
+    });
+    sg3.syncStates(clock.date());
+    rad3 = 5; seq3++; sg3.isActive();
+    rad3 = 20; seq3++; sg3.isActive();
+    for (let i = 1; i <= 16; i++) {
+      far3 = volEnt([900, 0, 0], [2, 2, 2], { label: `W${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq3++; sg3.isActive();
+    }
+    clock.advance(PRIVACY_LOST_GRACE_MS - 1);
+    const worldNonEvicted = !sg3.evalSpeech('u-inq', 'u-inq', [160, 0, 0], outQ, 'text', false).audible;
+    clock.advance(1);
+    const worldAfterGrace = sg3.evalSpeech('u-inq', 'u-inq', [160, 0, 0], outQ, 'text', false).audible;
+    sg3.dispose();
+
+    // (3b) Full prevGeos (16 far decoys, all radius 20) + 17th @world.speech edit -> worldFloodUntil holds until exact lapse
+    let seq4 = 1, rad4 = 20;
+    let far4 = volEnt([900, 0, 0], [2, 2, 2], { label: 'Far', inOut: 1, outIn: 1, radius: 10 });
+    const sg4 = new SpeechGate({
+      name: 'cap3w2', clients: new Set([inQ, outQ]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq4; }, live: { state: () => ({ entities: { '@world': { c: { speech: { proximity: true, near: 2, radius: rad4 } } }, farV: far4 } }) } },
+    });
+    sg4.syncStates(clock.date());
+    for (let i = 1; i <= 16; i++) {
+      far4 = volEnt([900, 0, 0], [2, 2, 2], { label: `WF${i}`, inOut: 1, outIn: 1, radius: 10 + i });
+      seq4++; sg4.isActive();
+    }
+    rad4 = 30; seq4++; sg4.isActive();
+    clock.advance(PRIVACY_LOST_GRACE_MS - 1);
+    const worldFloodHeld = !sg4.evalSpeech('u-inq', 'u-inq', [160, 0, 0], outQ, 'text', false).audible;
+    clock.advance(1);
+    const worldFloodLapsed = sg4.evalSpeech('u-inq', 'u-inq', [160, 0, 0], outQ, 'text', false).audible;
+    sg4.dispose();
+
+    check('PS10e CAP3 fake-clock room & world-radius non-eviction (14 control / 17 overflow), clientFlood/worldFlood overflow, and exact grace lapse',
+      room14Held && room17NonEvicted && roomAfterGrace && roomFloodHeld && roomFloodLapsed
+        && worldNonEvicted && worldAfterGrace && worldFloodHeld && worldFloodLapsed,
+      JSON.stringify({ room14Held, room17NonEvicted, roomAfterGrace, roomFloodHeld, roomFloodLapsed,
+        worldNonEvicted, worldAfterGrace, worldFloodHeld, worldFloodLapsed }));
+  });
 
   // PS11 (#505): scriptHearsSay obeys speechGain at entity worldPose (near/far, parented, stage, outIn=0, booth PD, legacy, cascade, @world)
   {

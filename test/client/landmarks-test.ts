@@ -108,6 +108,173 @@ function avatar() {
     assert.equal(canonicalPoint(alias), name);
   }
   assert.ok(!pointsUpTo('familiar').includes('eye_l'), 'eyes retain intimate tier');
+
+  // #14: body-advertised contacts on raw glTF nodes, root-anchored boneless bodies, and null-hidden defaults
+  const { contactsFromGltf } = await import('../../shared/contact.js');
+  const wing = new THREE.Object3D(); wing.name = 'Wing_L'; wing.position.set(0.5, 1.3, -0.1);
+  av.vrm.scene.add(wing); av.root.updateMatrixWorld(true);
+  av.vrm.userData = {
+    contactSpecs: contactsFromGltf({
+      asset: { version: '2.0', extras: { eidoverse: { contacts: {
+        wing_l: { node: 'Wing_L', offset: [0.2, 0, 0], normal: [0, 1, 0], tier: 'social', tags: ['wing'] },
+        hand_l: null,
+      } } } },
+      nodes: [{ name: 'hips' }, { name: 'Wing_L' }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+    }),
+  };
+  const customMarks = deriveLandmarks(av);
+  assert.ok(customMarks.has('wing_l'), 'custom node contact added');
+  assert.equal(customMarks.get('wing_l')?.how, 'declared');
+  assert.ok(Math.abs(landmarkWorld(customMarks.get('wing_l')).pos.x - 0.7) < 1e-6, 'raw node contact resolves world pos');
+  wing.position.x = 0.9; av.root.updateMatrixWorld(true);
+  assert.ok(Math.abs(landmarkWorld(customMarks.get('wing_l')).pos.x - 1.1) < 1e-6, 'raw node contact moves with its node');
+
+  // Boneless / non-humanoid body (no vrm.humanoid at all)
+  const orbRoot = new THREE.Group();
+  const orbAv = {
+    root: orbRoot,
+    vrm: {
+      scene: orbRoot,
+      humanoid: null,
+      userData: {
+        contactSpecs: contactsFromGltf({
+          asset: { version: '2.0', extras: { eidoverse: { contacts: {
+            halo: { offset: [0, 1.5, 0], normal: [0, 1, 0], tier: 'social', tags: ['head', 'halo'] },
+          } } } },
+        }),
+      },
+    },
+  };
+  orbRoot.position.set(2, 0, -1); orbRoot.updateMatrixWorld(true);
+  const orbMarks = deriveLandmarks(orbAv);
+  assert.equal(orbMarks.size, 1, 'boneless body advertises only its declared contact');
+  const orbWorld = landmarkWorld(orbMarks.get('halo'));
+  assert.ok(Math.abs(orbWorld.pos.x - 2) < 1e-6 && Math.abs(orbWorld.pos.y - 1.5) < 1e-6 && Math.abs(orbWorld.pos.z + 1) < 1e-6,
+    'boneless root-anchored contact follows body root');
+
+  // M1 + S1: REAL three-vrm (GLTFLoader + VRMLoaderPlugin + VRMUtils.rotateVRM0) parity across VRM0/VRM1 (plain & rest-turned)
+  // comparing browser deriveLandmarks/landmarkWorld, server/MCPL headless rig (contactAnchorCtxForGltf), and pure-JSON fallback.
+  const { GLTFLoader } = await import('../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
+  const { VRMLoaderPlugin, VRMMetaLoaderPlugin, VRMUtils } = await import('../../client/node_modules/@pixiv/three-vrm/lib/three-vrm.module.js');
+  const { fixture } = await import('../fixtures/body-fixture.ts');
+  const { glbJson, rigMath } = await import('../../shared/rig.js');
+  const { bodyProfileFromGltf } = await import('../../shared/contact.js');
+  const { pointClass } = await import('../../shared/protocol/consent.js');
+  const { contactAnchorCtxForGltf } = rigMath(THREE);
+  const turn = (x: number, y: number, z: number, deg: number) => {
+    const s = Math.sin(deg * Math.PI / 360) / Math.hypot(x, y, z);
+    return [x * s, y * s, z * s, Math.cos(deg * Math.PI / 360)];
+  };
+  const turns = {
+    hips: turn(0, 1, 0, 30), spine: turn(1, 0, 0, 20), chest: turn(0, 1, 1, 47),
+    upperChest: turn(0, 1, 0, 55), head: turn(0, 0, 1, 15), leftMiddleProximal: turn(0, 0, 1, 65),
+  };
+  const patchGlb = (bytes: Uint8Array, mutate: (g: any) => void) => {
+    const g = glbJson(bytes);
+    mutate(g);
+    const dv0 = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const oldJsonLen = dv0.getUint32(12, true);
+    const binOffset = 20 + oldJsonLen;
+    const binTail = bytes.subarray(binOffset);
+    const jb = new TextEncoder().encode(JSON.stringify(g));
+    const pad = (4 - (jb.length % 4)) % 4;
+    const newJsonLen = jb.length + pad;
+    const out = new Uint8Array(20 + newJsonLen + binTail.length);
+    const dv = new DataView(out.buffer);
+    dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+    dv.setUint32(12, newJsonLen, true); dv.setUint32(16, 0x4e4f534a, true);
+    out.set(jb, 20); out.fill(0x20, 20 + jb.length, 20 + newJsonLen);
+    out.set(binTail, 20 + newJsonLen);
+    return { bytes: out, json: g };
+  };
+  const loadRealVrm = async (bytes: Uint8Array) => {
+    const loader = new GLTFLoader();
+    loader.register((p: any) => new VRMLoaderPlugin(p, {
+      metaPlugin: new VRMMetaLoaderPlugin(p, { acceptLicenseUrls: [p.json.extensions?.VRMC_vrm?.meta?.licenseUrl] }),
+    }));
+    loader.register(() => ({ name: 'no-texture-upload', loadTexture: async () => new THREE.Texture() }));
+    const gltf: any = await new Promise((res, rej) => loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '', res, rej));
+    const vrm = gltf.userData.vrm;
+    VRMUtils.rotateVRM0(vrm);
+    const root = new THREE.Object3D();
+    root.add(vrm.scene);
+    root.updateMatrixWorld(true);
+    return { vrm, root };
+  };
+  for (const [label, baseBytes] of [
+    ['VRM0', fixture(1, true)],
+    ['VRM0-turned', fixture(1, true, turns)],
+    ['VRM1', fixture(1, false)],
+    ['VRM1-turned', fixture(1, false, turns)],
+  ] as [string, Uint8Array][]) {
+    const { bytes, json } = patchGlb(baseBytes, (g) => {
+      const hipsIdx = g.extensions?.VRMC_vrm?.humanoid?.humanBones?.hips?.node
+        ?? g.extensions?.VRM?.humanoid?.humanBones?.find((h: any) => h.bone === 'hips')?.node;
+      const chestIdx = g.extensions?.VRMC_vrm?.humanoid?.humanBones?.chest?.node
+        ?? g.extensions?.VRM?.humanoid?.humanBones?.find((h: any) => h.bone === 'chest')?.node;
+      const tail1 = g.nodes.length, tailTip = tail1 + 1, wingL = tail1 + 2;
+      g.nodes.push(
+        { name: 'Tail1', translation: [0, -0.2, 0.4], children: [tailTip] },
+        { name: 'TailTip', translation: [0, -0.25, 0.5], extras: { eidoverse: { contact: { name: 'tail_tip', offset: [0, 0, 0.1], tier: 'intimate' } } } },
+        { name: 'Wing_L', translation: [1.2, 0.1, -0.15], extras: { eidoverse: { contact: { name: 'wing_tip', tier: 'social' } } } },
+      );
+      (g.nodes[hipsIdx].children ??= []).push(tail1);
+      (g.nodes[chestIdx].children ??= []).push(wingL);
+      g.asset = { ...(g.asset ?? {}), extras: { eidoverse: { contacts: {
+        hip_tag: { bone: 'hips', offset: [0.1, -0.2, -0.3], tier: 'social' },
+        btail: { bone: 'hips', offset: [0, -0.45, -0.9], tier: 'intimate' },
+        uc_wing: { bone: 'upperChest', offset: [0.9, 0.1, -0.15], tier: 'intimate' },
+        lsh_tag: { bone: 'leftShoulder', offset: [0, 0, -0.6], tier: 'social' },
+        lfin_tag: { bone: 'leftMiddleProximal', offset: [0.05, 0.02, -0.1], tier: 'social' },
+        halo: { offset: [0, 2.0, 0.2], tier: 'social' },
+      } } } };
+    });
+    const { vrm, root } = await loadRealVrm(bytes);
+    const profRig = bodyProfileFromGltf(json, contactAnchorCtxForGltf(json));
+    const marks = deriveLandmarks({ root, vrm: Object.assign(vrm, { userData: { ...(vrm.userData ?? {}), contactSpecs: profRig.contacts } }) });
+    for (const name of ['tail_tip', 'wing_tip', 'hip_tag', 'btail', 'uc_wing', 'lsh_tag', 'lfin_tag', 'halo']) {
+      const browserPos = landmarkWorld(marks.get(name)).pos;
+      const rec = profRig.bounds!.receivers.find((r: any) => r.name === name)!;
+      assert.ok(rec, `${label} rig produced receiver for ${name}`);
+      const d = Math.hypot(browserPos.x - rec.pts[0][0], browserPos.y - rec.pts[0][1], browserPos.z - rec.pts[0][2]);
+      assert.ok(d < 1e-4, `${label}/rig three-vrm parity for ${name}: gap=${d}`);
+    }
+    for (const [name, bone, wantCls] of [
+      ['btail', 'hips', 'intimate'],
+      ['uc_wing', 'upperChest', 'intimate'],
+      ['lsh_tag', 'leftShoulder', 'touch'],
+      ['lfin_tag', 'leftMiddleProximal', 'touch'],
+    ] as const) {
+      const tipPos = landmarkWorld(marks.get(name)).pos;
+      const bonePos = vrm.humanoid.getNormalizedBoneNode(bone).getWorldPosition(new THREE.Vector3());
+      const midPos = bonePos.clone().lerp(tipPos, 0.5);
+      assert.equal(pointClass([0, 0, 0], tipPos.toArray(), profRig.bounds), wantCls, `${label}: drawn ${name} tip gated as ${wantCls}`);
+      assert.equal(pointClass([0, 0, 0], midPos.toArray(), profRig.bounds), wantCls, `${label}: drawn ${name} midpoint gated as ${wantCls}`);
+    }
+  }
+  // R9 NIT: duplicate node names resolve in DFS tree order on both browser `getObjectByName` and server `walkGltfGraph`
+  {
+    const dupJson = {
+      asset: { version: '2.0', extras: { eidoverse: { contacts: { dup_tag: { node: 'Tag', offset: [0, 0, 0], tier: 'social' } } } } },
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [
+        { name: 'Root', children: [2, 1] },
+        { name: 'Tag', translation: [0.9, 1.0, 0] },  // lower array index, later in DFS tree order
+        { name: 'Tag', translation: [-0.4, 1.0, 0] }, // higher array index, FIRST in DFS tree order
+      ],
+    };
+    const root = new THREE.Group(); root.name = 'Root';
+    const first = new THREE.Object3D(); first.name = 'Tag'; first.position.set(-0.4, 1.0, 0);
+    const second = new THREE.Object3D(); second.name = 'Tag'; second.position.set(0.9, 1.0, 0);
+    root.add(first); root.add(second); root.updateMatrixWorld(true);
+    const av = { root, vrm: { scene: root, humanoid: null, userData: { contactSpecs: contactsFromGltf(dupJson) } } };
+    const lm = deriveLandmarks(av);
+    const bPos = landmarkWorld(lm.get('dup_tag')!).pos.toArray();
+    const sPos = bodyProfileFromGltf(dupJson, contactAnchorCtxForGltf(dupJson)).bounds!.receivers[0]!.pts[0]!;
+    assert.ok(Math.abs(bPos[0] - (-0.4)) < 1e-6 && Math.abs(sPos[0] - bPos[0]) < 1e-6,
+      `duplicate node name resolves in DFS tree order on both browser and server: browser=${JSON.stringify(bPos)}, server=${JSON.stringify(sPos)}`);
+  }
 }
 let tested = 0, worst = 0;
 const good = suiteRigs(), reached = new Set<string>();   // rig/side pairs with an unbounded palm-down reach

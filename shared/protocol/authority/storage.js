@@ -38,6 +38,7 @@ export function worldOf(io) {
   w.sayAudible = io.sayAudible ?? null;
   w.scriptHearsSay = io.scriptHearsSay ?? null;
   w.sayIsPrivate = io.sayIsPrivate ?? null;
+  w.bodyProfileOf = io.bodyProfileOf ?? null;
   w.clearIncomingReaches = io.clearIncomingReaches ?? null;
   w.workClockMs = io.workClockMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };

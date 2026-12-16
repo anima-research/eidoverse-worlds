@@ -1,4 +1,5 @@
 import { bus } from '../base.js';
+import { canonicalPoint } from '../../../shared/contact.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import {
   REACH_LIMBS, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, sameReach,
@@ -15,7 +16,8 @@ export function initReachNet(h) { hooks = { ...hooks, ...h }; }
 function contactFrameOf(avatar, point, standoff = 0.02) {
   if (!avatar) return null;
   avatar.__marks ??= deriveLandmarks(avatar);
-  const e = avatar.__marks.get(point);
+  const name = canonicalPoint(point, avatar.__marks);
+  const e = name ? avatar.__marks.get(name) : null;
   const hit = e && landmarkWorld(e, standoff);
   return hit ? { pos: hit.pos.toArray(), normal: hit.normal.toArray() } : null;
 }

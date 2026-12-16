@@ -1052,7 +1052,7 @@ export class Avatar {
   /** The typing pill's state, or null to stop (nameplate.js). */
   setTyping(state) { this.plate.setTyping(state); }
   /** A speech bubble over the plate, and the mouth's envelope for it (nameplate.js). */
-  say(text) { this.plate.say(text); }
+  say(text, opts) { this.plate.say(text, opts); }
   get label() { return this.plate.label; }
   get bubble() { return this.plate.bubble; }
   get typing() { return this.plate.typing; }

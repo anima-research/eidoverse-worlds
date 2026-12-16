@@ -40,7 +40,7 @@ const FOUNDING_VERBS = {
       const u = requires.filter((id) => !KNOWN_FEATURES.has(id)); if (u.length) refuse("unsupported-feature", `${NEWER_ENGINE}\n(this server doesn't implement ${u.join(", ")}, so it couldn't read a world requiring it)`, "leave it out, or found the world on a server that implements it"); }
     const cu = w.custody(); if (!cu) throw new Error("authority bug: founding needs io.custody (the sequencer and founder keys, §13)");
     if (a.ownerKey !== undefined && (a.ownerKey === cu.operator() || a.ownerKey === cu.sequencer())) refuse("shape", "ownerKey must be your own key, not this server's", "");
-    const ops = [setOp("@world", "about", { name: a.title ?? w.name, text: a.text ?? "" }), setOp("@world", "bounds", { min: [-20, -50, -20], max: [20, 12, 20] }),
+    const ops = [setOp("@world", "about", { name: a.title ?? w.name, text: a.text ?? "" }), setOp("@world", "bounds", { min: [-1024, -50, -1024], max: [1024, 1024, 1024] }),
       setOp("@world", `roles:${actor}`, { role: "owner" }),
       setOp("@world", "default-role", { role: "builder" }),
       setOp("@world", "speech", { proximity: true, near: 3, radius: 20 })];

@@ -99,10 +99,12 @@ export const VALID_USES: ReadonlySet<string> = new Set([
   "channels.streaming",
   "channels.acknowledge",
   "channels.typing",
+  "toolInput.streaming",
 ]);
 
 export const CAP = {
   tools: "tools",
+  toolInputStreaming: "toolInput.streaming",
   channelsRegister: "channels.register",
   channelsLifecycle: "channels.lifecycle",
   channelsPublish: "channels.publish",
@@ -231,6 +233,11 @@ export const FEATURE_SETS: Record<string, FeatureSetDecl> = {
       "Relays the host's typing signal (channels/typing) into the world as dots above the body's head while the agent works on a turn, until it speaks. Cosmetic: its loss costs the dots, nothing else.",
     uses: [CAP.channelsTyping],
   },
+  "eidoverse.tool-streaming": {
+    description:
+      "Streams the `say` tool's `text` argument as the model writes it (MCPL RFC-017: tools/input/chunk and tools/input/abort) into an ephemeral head bubble, replaced cleanly when the paired `tools/call` commits. Speculative and never logged until the call commits; its loss drops live bubbles while ordinary `say` continues unaffected.",
+    uses: [CAP.toolInputStreaming],
+  },
 };
 
 /** Fail at boot, not on the wire: a `uses` value outside §6.2 gets the whole set disabled (§6.4.1 `invalid_uses`). */
@@ -243,12 +250,15 @@ for (const [name, fs] of Object.entries(FEATURE_SETS)) {
 
 /**
  * The manifest this door advertises under `capabilities.experimental.mcpl`. `channels` is spelled out leaf by leaf
- * (§5.1): `true` would claim `acknowledge` and `streaming`, which this door doesn't implement. The `revision`
+ * (§5.1): `true` would claim `acknowledge`, which this door doesn't implement. The `revision`
  * (§17.2) is added by manifest.ts; the surface is static, so it never changes mid-connection.
  */
 export const MCPL_ADVERTISEMENT = {
   version: "0.5",
   pushEvents: false,
+  toolInput: {
+    streaming: true,
+  },
   channels: {
     register: true,
     lifecycle: true,

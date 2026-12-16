@@ -18,7 +18,7 @@
 // turning the palm to the surface. `reached` is set by the REACHER's own solve when the hand arrives; its rising edge
 // fires a touch event. It is an attestation, trusted exactly as the pose stream that carries it is.
 
-import { canonicalPoint } from './contact.js';
+import { canonicalPoint, normalizeContactName } from './contact.js';
 
 /** The limbs a reach can drive — mirror of shared/joints.js REACH_CHAINS. */
 export const REACH_LIMBS = ['leftHand', 'rightHand', 'leftFoot', 'rightFoot'];
@@ -45,7 +45,7 @@ const fin3 = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinit
 export function normalizeReachTarget(t) {
   if (!t || typeof t !== 'object') return null;
   if (typeof t.who === 'string' && t.who.length && t.who.length <= 64) {
-    const point = canonicalPoint(t.point);
+    const point = normalizeContactName(t.point) ?? canonicalPoint(t.point);
     if (!point) return null;
     const out = { who: t.who, point };
     const s = typeof t.standoff === 'object' ? NaN : Number(t.standoff);   // an object's ToPrimitive can throw (JSON {"valueOf":0})

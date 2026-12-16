@@ -751,7 +751,7 @@ async function handle(msg, at) {
       break;
 
     case 'caption':
-      bus.emit('caption', { actor: msg.id, text: msg.text });
+      bus.emit('caption', { actor: msg.id, text: msg.text, utt: msg.utt, state: msg.state ?? null });
       break;
 
     case 'typing':

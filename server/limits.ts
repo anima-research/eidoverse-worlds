@@ -18,6 +18,8 @@ export const LIMITS = {
   AUX_LEGS: env("EW_AUX_LEGS", 4),
 
   CAPTION_LEN: env("EW_CAPTION_LEN", 500),
+  CAPTION_RATE: envNumber("EW_CAPTION_RATE", 10, (n) => n >= 1),
+  CAPTION_BURST: envNumber("EW_CAPTION_BURST", 4, (n) => n >= 1),
   BAN_REASON_LEN: env("EW_BAN_REASON_LEN", 200),
 
   ANIM_TRACKS_BYTES: env("EW_ANIM_TRACKS_BYTES", 64_000),

@@ -298,11 +298,15 @@ function shovePerson(target, pow, word) {
 }
 
 const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
-const pointOf = (words) => {
+const pointOf = (words, available = CONTACT_POINTS) => {
   const joined = words.join(' ');
   if (!joined) return null;
-  if (/^head$/i.test(joined)) return 'head_top';
-  return canonicalPoint(joined);
+  if (/^head$/i.test(joined)) return canonicalPoint('head_top', available) ?? canonicalPoint(joined, available);
+  return canonicalPoint(joined, available);
+};
+const specsOf = (who) => {
+  const av = who === CONFIG.name ? getMe() : remotes.get(who)?.avatar;
+  return av?.vrm?.userData?.contactSpecs ?? CONTACT_POINTS;
 };
 
 register('touch', (arg) => {
@@ -317,32 +321,37 @@ register('touch', (arg) => {
       if (hit) { who = hit; rest = parts.slice(1); }
     }
   }
+  let targetWho = who;
+  if (!targetWho) {
+    let bestD = 6;
+    for (const [id, r] of remotes) {
+      if (!r.avatar) continue;
+      const d = Math.hypot(r.avatar.root.position.x - myState.pos.x, r.avatar.root.position.z - myState.pos.z);
+      if (d < bestD) { bestD = d; targetWho = id; }
+    }
+  }
+  const available = targetWho ? specsOf(targetWho) : CONTACT_POINTS;
+  const availNames = Object.keys(available);
   let limb = 'rightHand';
   let words = rest;
   const last = rest[rest.length - 1]?.toLowerCase();
   if (last === 'left' || last === 'right') {
     const before = rest.slice(0, -1);
-    if (before.length === 0 || pointOf(before)) {
+    if (before.length === 0 || pointOf(before, available)) {
       limb = last === 'left' ? 'leftHand' : 'rightHand';
       words = before;
     }
   }
-  const point = words.length ? pointOf(words) : 'shoulder_l';
+  const defaultPoint = availNames.includes('shoulder_l') ? 'shoulder_l' : availNames[0];
+  const point = words.length ? pointOf(words, available) : defaultPoint;
   if (!point) {
     if (!who && parts.length) {
-      return logChat('*', `nobody here called "${parts[0]}" (and no contact point by that name) — /who lists people; points: ${Object.keys(CONTACT_POINTS).join(', ')}`);
+      return logChat('*', `nobody here called "${parts[0]}" (and no contact point by that name) — /who lists people; points: ${availNames.join(', ')}`);
     }
-    return logChat('*', `no contact point called "${words.join(' ')}" — try: ${Object.keys(CONTACT_POINTS).join(', ')}`);
+    return logChat('*', `no contact point called "${words.join(' ')}" — try: ${availNames.join(', ')}`);
   }
-  if (!who) {
-    let bestD = 6;
-    for (const [id, r] of remotes) {
-      if (!r.avatar) continue;
-      const d = Math.hypot(r.avatar.root.position.x - myState.pos.x, r.avatar.root.position.z - myState.pos.z);
-      if (d < bestD) { bestD = d; who = id; }
-    }
-    if (!who) return logChat('*', 'nobody nearby to touch — /touch <name> works from farther away');
-  }
+  who = targetWho;
+  if (!who) return logChat('*', 'nobody nearby to touch — /touch <name> works from farther away');
   if (who !== CONFIG.name && !remotes.get(who)?.avatar) return logChat('*', `${who} isn't here (or still loading)`);
   const err = setMyReach(limb, { who, point });
   if (err) return logChat('*', err);

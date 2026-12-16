@@ -642,7 +642,7 @@ const EW = globalThis.EW = {
     const av = who ? remotes.get(who)?.avatar : getMe();
     if (!av) return null;
     av.__marks ??= deriveLandmarks(av);
-    const e = av.__marks.get(canonicalPoint(name) ?? name);
+    const e = av.__marks.get(canonicalPoint(name, av.__marks) ?? name);
     const hit = e && landmarkWorld(e, standoff);
     return hit ? hit.pos.toArray() : null;
   },
@@ -679,7 +679,7 @@ const EW = globalThis.EW = {
     const av = who ? remotes.get(who)?.avatar : getMe();
     if (!av) return null;
     av.__marks ??= deriveLandmarks(av);
-    const e = av.__marks.get(canonicalPoint(name) ?? name);
+    const e = av.__marks.get(canonicalPoint(name, av.__marks) ?? name);
     const hit = e && landmarkWorld(e, standoff);
     return hit ? { pos: hit.pos.toArray(), normal: hit.normal.toArray() } : null;
   },

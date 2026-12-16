@@ -1,7 +1,9 @@
-import { CONTACT_POINTS, canonicalPoint } from "../contact.js";
+import { CONTACT_POINTS, canonicalPoint, MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, MAX_CONTACT_Y_M } from "../contact.js";
 export const CLASSES = ["near", "follow", "touch", "intimate", "pose", "shove", "displace", "voice"];
 export const ENFORCED = ["touch", "intimate", "pose", "shove", "displace"];
 export const GATES = ["move", "touch"];
+// touch and intimate share the single "touch" gate today: the wearer's gates decide admission, and a contact's tier
+// only labels the refusal class. If intimate is ever given its own gate, asset-author tiers become consent-relevant.
 export const GATE_OF = Object.freeze({ shove: "move", displace: "move", touch: "touch", intimate: "touch", pose: "touch" });
 export const DEFAULT_GATES = Object.freeze({ move: true, touch: false });
 export const KIND_CLASS = { pose: "pose", anim: "pose", shove: "shove", drag: "displace", occupy: "displace", carry: "displace", touch: "touch" };
@@ -20,10 +22,16 @@ const PRESETS = {
 };
 const DEFAULT_PRESET = "normal";
 export const REACH_NOTE_MS = 15000;
-const INTIMATE_POINTS = new Set(["chest_front", "waist_l", "waist_r", "hip_l", "hip_r"]);
 export const REACH_POINTS = Object.keys(CONTACT_POINTS);
-/** a named contact point (any spelling canonicalPoint takes) → { point (canonical), cls: touch | intimate }; null if not a point */
-export function namedPointClass(name) { const point = canonicalPoint(name); return point ? { point, cls: INTIMATE_POINTS.has(point) ? "intimate" : "touch" } : null; }
+/** a named contact point (against `available`, default the 27 humanoid CONTACT_POINTS) → { point (canonical), cls: touch | intimate };
+ *  null if the target body does not advertise that point.
+ *  One rule across defaults and declared points: cls = (tier === "intimate") ? "intimate" : "touch". */
+export function namedPointClass(name, available = CONTACT_POINTS) {
+  const point = canonicalPoint(name, available);
+  if (!point) return null;
+  const spec = available instanceof Map ? available.get(point) : available?.[point];
+  return { point, cls: spec?.tier === "intimate" ? "intimate" : "touch" };
+}
 export const refusalWords = (to, cls) => `${to} isn't taking ${cls} right now`;
 /** What a refused actor is told next: the general rule, the same for every cause (gate, block, world default), never the
  *  target's state, in words they could pass on (PROTOCOL §5). A browser passes its lantern key (`chord`) and is pointed at
@@ -31,10 +39,52 @@ export const refusalWords = (to, cls) => `${to} isn't taking ${cls} right now`;
 export function refusalFix(cls, chord = "") { const g = GATE_OF[classOf(cls)] === "move" ? "move" : "touch";
   const how = chord ? `Settings ▸ Body, or search '${g}' (${chord})` : `\`consent {${g}: true}\``;
   return g === "move" ? `Being moved is each person's own choice here. Change yours ${chord ? "in" : "with"} ${how}.` : `Touch is opt-in here. Opt in with ${how}.`; }
-export function pointClass(bodyAt, p) {
-  const h = Math.hypot(p[0] - bodyAt[0], p[2] - bodyAt[2]), y = p[1] - bodyAt[1];
-  if (h > 0.25 + 0.05 || y < -0.05 || y > 1.85) return null;
-  return h <= 0.2 && y >= 0.8 && y <= 1.5 ? "intimate" : "touch";
+function distSqToPolyline(dx, dy, dz, pts) {
+  if (!Array.isArray(pts) || !pts.length) return Infinity;
+  if (pts.length === 1) {
+    const a = pts[0];
+    const ex = dx - a[0], ey = dy - a[1], ez = dz - a[2];
+    return ex * ex + ey * ey + ez * ez;
+  }
+  let best = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const lenSq = abx * abx + aby * aby + abz * abz;
+    const t = lenSq > 1e-12 ? Math.max(0, Math.min(1, ((dx - a[0]) * abx + (dy - a[1]) * aby + (dz - a[2]) * abz) / lenSq)) : 0;
+    const ex = dx - (a[0] + abx * t), ey = dy - (a[1] + aby * t), ez = dz - (a[2] + abz * t);
+    const d2 = ex * ex + ey * ey + ez * ez;
+    if (d2 < best) best = d2;
+  }
+  return best;
+}
+/** Classify a body-local coordinate hit against a body's contact receivers (clamped to the body box at query time)
+ *  plus its coarse body volume (core standing cylinder for humanoids and meshless non-humanoids; clamped `meshBox`
+ *  for meshed non-humanoids). Callers convert world coordinates into body-local via `worldToBodyLocal` first. */
+export function pointClass(bodyAt, p, extent = null) {
+  const dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
+  if (!(Math.abs(dx) <= MAX_CONTACT_EXTENT_M && Math.abs(dz) <= MAX_CONTACT_EXTENT_M && dy >= MIN_CONTACT_Y_M && dy <= MAX_CONTACT_Y_M)) return null;
+  if (extent && Array.isArray(extent.receivers) && extent.receivers.length) {
+    let bestD2 = Infinity, bestCls = null;
+    for (const r of extent.receivers) {
+      const rad = typeof r.radius === "number" && r.radius > 0 ? r.radius : 0.2;
+      const d2 = distSqToPolyline(dx, dy, dz, r.pts);
+      if (d2 <= rad * rad && d2 < bestD2) {
+        bestD2 = d2;
+        bestCls = r.cls === "intimate" ? "intimate" : "touch";
+      }
+    }
+    if (bestCls) return bestCls;
+  }
+  if (extent?.humanoid === false) {
+    const mb = extent.meshBox;
+    if (mb && Array.isArray(mb.min) && Array.isArray(mb.max)) {
+      return (dx >= mb.min[0] && dx <= mb.max[0] && dy >= mb.min[1] && dy <= mb.max[1] && dz >= mb.min[2] && dz <= mb.max[2]) ? "touch" : null;
+    }
+  }
+  const h = Math.hypot(dx, dz);
+  if (h > 0.25 + 0.05 || dy < -0.05 || dy > 1.85) return null;
+  return h <= 0.2 && dy >= 0.8 && dy <= 1.5 ? "intimate" : "touch";
 }
 
 const listed = (t, list, who) => !!t?.[list] && Object.hasOwn(t[list], who);
