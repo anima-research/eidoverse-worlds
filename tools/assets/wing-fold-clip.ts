@@ -9,9 +9,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { CHUNK_BIN, CHUNK_JSON, GLB_MAGIC, align4, parseGlb } from "../../server/glbparse.ts";
 import { qConj, qMul, qNorm } from "../../shared/rot.js";
+import { WINGS_FOLDED, WING_RE } from "../../shared/wingpresence.js";
 
-export const FOLD_CLIP = "wings-folded";
-const WING_RE = /^([LR])_Wing_(Upper|Lower)(?:_(\d+))?$/;
+export const FOLD_CLIP = WINGS_FOLDED;
 type Q = [number, number, number, number];
 
 const isRotation = (q: any): q is Q => {
@@ -55,14 +55,18 @@ export function wingNodes(json: any): Map<string, number> {
   return out;
 }
 
-function readFirstQuat(json: any, bin: Uint8Array, index: number): Q {
+function readFirstQuat(json: any, bin: Uint8Array, index: number, cubic = false): Q {
   const acc = json.accessors?.[index];
-  if (!acc || acc.bufferView == null || acc.componentType !== 5126 || acc.sparse || acc.type !== "VEC4" || !(acc.count >= 1)) {
+  if (!acc || acc.bufferView == null || acc.sparse || acc.type !== "VEC4" || !(acc.count >= (cubic ? 3 : 1))) {
     throw new Error(`accessor ${index}: expected non-empty float32 VEC4`);
+  }
+  if (acc.componentType !== 5126) {
+    throw new Error(`accessor ${index}: expected float32 VEC4 (quantized keys: re-export as float)`);
   }
   const bv = json.bufferViews?.[acc.bufferView];
   if (!bv) throw new Error(`accessor ${index}: missing bufferView ${acc.bufferView}`);
-  const start = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const stride = bv.byteStride ?? 16;
+  const start = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0) + (cubic ? stride : 0);
   if (start < 0 || start + 16 > bin.byteLength) throw new Error(`accessor ${index}: out of BIN bounds`);
   const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
   return [dv.getFloat32(start, true), dv.getFloat32(start + 4, true), dv.getFloat32(start + 8, true), dv.getFloat32(start + 12, true)];
@@ -82,12 +86,29 @@ export function foldClipOf(json: any, bin: Uint8Array): Map<string, Q> | null {
     if (out.has(node.name)) throw new Error(`${node.name}: more than one rotation track`);
     const sampler = anim.samplers?.[ch.sampler];
     if (!sampler || sampler.output == null) throw new Error(`${node.name}: missing animation sampler`);
-    const q = readFirstQuat(json, bin, sampler.output);
+    const q = readFirstQuat(json, bin, sampler.output, sampler.interpolation === "CUBICSPLINE");
     if (!isRotation(q)) throw new Error(`${node.name}: key is not a rotation`);
     out.set(node.name, q);
   }
   if (!out.size) throw new Error(`${FOLD_CLIP}: no wing rotation track`);
   return out;
+}
+
+/** Verify --from posed file and target share matching wing bind rests (within 1e-4 rad) before copying absolute keys. */
+export function transferFoldKeys(targetJson: any, posedJson: any, posedKeys: Map<string, Q>): Map<string, Q> {
+  const targetWings = wingNodes(targetJson), posedWings = wingNodes(posedJson);
+  for (const [name] of posedKeys) {
+    if (!targetWings.has(name)) throw new Error(`"${name}" is not a wing node of this file`);
+    if (!posedWings.has(name)) throw new Error(`"${name}" is not a wing node of the posed file`);
+    const rt = restOf(targetJson.nodes[targetWings.get(name)!]);
+    const rp = restOf(posedJson.nodes[posedWings.get(name)!]);
+    const dot = Math.min(1, Math.abs(rt[0] * rp[0] + rt[1] * rp[1] + rt[2] * rp[2] + rt[3] * rp[3]));
+    const ang = 2 * Math.acos(dot);
+    if (ang > 1e-4) {
+      throw new Error(`${name}: rest differs from posed file by ${(ang * 180 / Math.PI).toFixed(2)}° — export --from a file with matching bind rests`);
+    }
+  }
+  return posedKeys;
 }
 
 /** Add the wings-folded clip with these keys (wing bone name -> absolute local rotation). Refuses a file that
@@ -148,8 +169,9 @@ if (import.meta.main) {
     process.exit(2);
   }
   const posed = parseGlb(new Uint8Array(readFileSync(args[fromAt + 1])));
-  const keys = foldClipOf(posed.json, posed.bin);
-  if (!keys) { console.error(`${args[fromAt + 1]} carries no ${FOLD_CLIP} animation`); process.exit(1); }
+  const rawKeys = foldClipOf(posed.json, posed.bin);
+  if (!rawKeys) { console.error(`${args[fromAt + 1]} carries no ${FOLD_CLIP} animation`); process.exit(1); }
+  const keys = transferFoldKeys(src.json, posed.json, rawKeys);
   const r = addFoldClip(src.json, src.bin, keys);
   const bytes = writeGlb(r.json, r.bin);
   const back = parseGlb(bytes), clip = foldClipOf(back.json, back.bin)!;

@@ -1,5 +1,6 @@
 import { THREE } from '../core.js';
 import { BREATH } from '../../../shared/breath.js';
+import { WINGS_FOLDED, WING_RE, firstQuatOfTrack } from '../../../shared/wingpresence.js';
 
 // Wings, when a rig has them: [LR]_Wing_(Upper|Lower)[_<n>], four chains off the clavicles, any length. The flap
 // is procedural, not a clip: VRMA addresses only humanoid bones, and the wings must stop being driven the instant
@@ -34,7 +35,7 @@ export const WING_POWER = {
 // local to each bone's rest, in three.js [x,y,z,w] order (Blender stores [w,x,y,z]).
 // This is the DEFAULT fold, authored on mythos-wings. A rig may carry its own as a one-frame glTF animation named
 // FOLD_CLIP (docs/reference/POSE-WIRE.md: a pose names only its bones; a name a rig doesn't know is its default).
-export const FOLD_CLIP = 'wings-folded';
+export const FOLD_CLIP = WINGS_FOLDED;
 const WING_FOLDED = {
   L_Wing_Lower: [-0.19528, +0.01928, +0.08113, +0.97720],
   L_Wing_Lower_1: [+0.00000, +0.00000, -0.14119, +0.98998],
@@ -103,8 +104,8 @@ export function resolveWingFold(found, clips) {
     if (!w) continue;
     if (seen.has(w)) return shared(`${w.node.name}: more than one rotation track`);
     seen.add(w);
-    const v = t.values;
-    if (!v || v.length < 4) return shared(`${w.node.name}: no key`);
+    const v = firstQuatOfTrack(t);
+    if (!v) return shared(`${w.node.name}: no key`);
     const len = Math.hypot(v[0], v[1], v[2], v[3]);
     if (!Number.isFinite(v[0]) || !Number.isFinite(v[1]) || !Number.isFinite(v[2]) || !Number.isFinite(v[3]) || len < 0.5 || len > 2) {
       return shared(`${w.node.name}: key is not a rotation`);
@@ -149,7 +150,7 @@ export class Wings {
     }
     const found = [];
     this.a.vrm.scene.traverse((o) => {
-      const m = /^([LR])_Wing_(Upper|Lower)(?:_(\d+))?$/.exec(o.name ?? '');
+      const m = WING_RE.exec(o.name ?? '');
       if (!m) return;
       found.push({
         node: o,

@@ -22,7 +22,10 @@ globalThis.fetch = (...a) => fetchHandler(...a);
 
 const { works } = await import('../stubs/loadwork-stub.mjs');
 const { armBodyGate, bodyGateArmed, releaseBodyGate, bodyGateOpen, awaitBodyGate } = await import('../../client/lib/render/bodygate.js');
-const { fetchBytes, makeLoader, loadGLB } = await import('../../client/lib/assets.js');
+const { fetchBytes, makeLoader, loadGLB, loadVRM } = await import('../../client/lib/assets.js');
+const { resolveWingFold, FOLD_CLIP } = await import('../../client/lib/avatar/wings.js');
+const { addFoldClip, writeGlb } = await import('../../tools/assets/wing-fold-clip.ts');
+const { parseGlb } = await import('../../server/glbparse.ts');
 
 const S = suite('assets-unit');
 const check = (name, ok, note) => S.check(name, ok, note);
@@ -154,6 +157,44 @@ console.log('\nVRM LICENSE');
   { const v = await settledNow(awaitBodyGate(5000)); check('Once the body gate is open, every later wait on it ends at once', v === 'open', show(v)); }
   { const scene = await loadGLB('eidoverse/assets/models/open.glb');
     check('an open gate is not waited on', !!scene?.isObject3D && !phasesOf('open').includes('body-first'), phasesOf('open').join('>')); }
+}
+
+// ---- 4. loadVRM production wiring: keeps only FOLD_CLIP wing keys (drops other clips & big buffers) ----
+console.log('\nVRM WING FOLD CLIP (loadVRM)');
+{
+  const base = parseGlb(fixture(1, false));
+  base.json.nodes.push({ name: 'L_Wing_Upper', rotation: [0, 0, 0, 1] });
+  const wingIdx = base.json.nodes.length - 1;
+  base.json.nodes[0].children = [...(base.json.nodes[0].children ?? []), wingIdx];
+  const wantQ = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+  const withFold = addFoldClip(base.json, base.bin, new Map([['L_Wing_Upper', wantQ]]));
+  // Add a decoy sibling action (`wave`) with 200 keyframes that loadVRM must drop (S5)
+  const nWave = 200, off = (withFold.bin.length + 3) & ~3;
+  const bin = new Uint8Array(off + nWave * 20), dv = new DataView(bin.buffer);
+  bin.set(withFold.bin, 0);
+  for (let i = 0; i < nWave; i++) {
+    dv.setFloat32(off + i * 4, i * 0.01, true);
+    dv.setFloat32(off + nWave * 4 + i * 16 + 12, 1, true);
+  }
+  withFold.json.buffers[0].byteLength = bin.length;
+  const bvT = withFold.json.bufferViews.push({ buffer: 0, byteOffset: off, byteLength: nWave * 4 }) - 1;
+  const bvV = withFold.json.bufferViews.push({ buffer: 0, byteOffset: off + nWave * 4, byteLength: nWave * 16 }) - 1;
+  const aT = withFold.json.accessors.push({ bufferView: bvT, componentType: 5126, count: nWave, type: 'SCALAR', min: [0], max: [(nWave - 1) * 0.01] }) - 1;
+  const aV = withFold.json.accessors.push({ bufferView: bvV, componentType: 5126, count: nWave, type: 'VEC4' }) - 1;
+  withFold.json.animations.push({ name: 'wave', samplers: [{ input: aT, output: aV, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }] });
+  const vrmBytes = writeGlb(withFold.json, bin);
+  fetchHandler = async (p) => /\.vrm/.test(p)
+    ? new Response(vrmBytes, { status: 200, headers: { 'content-length': String(vrmBytes.byteLength) } })
+    : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  const vrm = await loadVRM('wing-fold-wiring.vrm');
+  const anims = vrm?.scene?.animations ?? [];
+  const t = anims[0]?.tracks?.[0];
+  const node = vrm?.scene?.getObjectByName('L_Wing_Upper');
+  const resolved = node ? resolveWingFold([{ node, rest: node.quaternion.clone() }], anims) : null;
+  check('loadVRM retains only wings-folded (drops decoy wave clip), copies first key to 16-byte buffer, and feeds resolveWingFold',
+    anims.length === 1 && anims[0].name === FOLD_CLIP && t?.values?.byteLength === 16 && t?.values?.buffer?.byteLength === 16
+    && resolved?.source === 'clip',
+    `anims=${anims.map((a) => a.name).join(',')}, buf=${t?.values?.buffer?.byteLength}, src=${resolved?.source}`);
 }
 
 S.done();

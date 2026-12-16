@@ -1134,7 +1134,7 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip:')
 {
   const { GLTFLoader } = await import('../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
   const { parseGlb } = await import('../../server/glbparse.ts');
-  const { writeGlb, addFoldClip, foldClipOf, FOLD_CLIP } = await import('../../tools/assets/wing-fold-clip.ts');
+  const { writeGlb, addFoldClip, foldClipOf, transferFoldKeys, FOLD_CLIP } = await import('../../tools/assets/wing-fold-clip.ts');
 
   const NAMES = ['L_Wing_Upper', 'L_Wing_Upper_1', 'L_Wing_Upper_2', 'L_Wing_Lower', 'L_Wing_Lower_1', 'L_Wing_Lower_2',
     'R_Wing_Upper', 'R_Wing_Upper_1', 'R_Wing_Upper_2', 'R_Wing_Lower', 'R_Wing_Lower_1', 'R_Wing_Lower_2'];
@@ -1199,9 +1199,11 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip:')
     && off(bPlain, 'L_Wing_Upper', bRest.multiply(SHARED_L_UPPER)) < 1e-3
     && off(aOwn, 'L_Wing_Upper', aKeys.L_Wing_Upper as THREE.Quaternion) < 1e-3, `${drift.toExponential(2)} rad`);
 
-  // 5. Refused clips fall back to default (NaN key, 0 matching wing rotation tracks, duplicate bone track, duplicate clip, duplicate wing node)
+  // 5. Refused clips fall back to default (NaN key, zero-length key, 0 matching wing rotation tracks, duplicate bone track, duplicate clip, duplicate wing node)
   const nan = wingStand(); const nanKeys: any = keysFor(nan); nanKeys.L_Wing_Lower = [NaN, 0, 0, 1];
   withClip(nan, [clipOf(nanKeys)]); settle(nan, true);
+  const zero = wingStand(); const zeroKeys: any = keysFor(zero); zeroKeys.L_Wing_Lower = [0, 0, 0, 0];
+  withClip(zero, [clipOf(zeroKeys)]);
   const emptyClip = wingStand();
   withClip(emptyClip, [new THREE.AnimationClip(FOLD_CLIP, 0, [new THREE.VectorKeyframeTrack('L_Wing_Upper.position', [0], [9, 9, 9])])]);
   const dupTrack = wingStand(); const dtClip = clipOf(keysFor(dupTrack));
@@ -1210,8 +1212,9 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip:')
   const dupClip = wingStand(); withClip(dupClip, [clipOf(keysFor(dupClip)), clipOf(keysFor(dupClip))]);
   const dupNode = wingStand(); const extra = new THREE.Object3D(); extra.name = 'L_Wing_Upper'; dupNode.nodes.upperChest.add(extra);
   withClip(dupNode, [clipOf(keysFor(dupNode))]);
-  check('refused clips (NaN key, 0 wing rotation tracks, duplicate bone track, duplicate clip, repeated wing node) fall back cleanly to default',
+  check('refused clips (NaN/zero key, 0 wing rotation tracks, duplicate bone track, duplicate clip, repeated wing node) fall back cleanly to default',
     nan.self.wings.foldSource === 'default' && NAMES.every((n) => Number.isFinite(nan.nodes[n].quaternion.w))
+    && zero.self.wings.foldSource === 'default'
     && emptyClip.self.wings.foldSource === 'default'
     && dupTrack.self.wings.foldSource === 'default'
     && dupClip.self.wings.foldSource === 'default'
@@ -1262,22 +1265,50 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip:')
     toolWorst = Math.max(toolWorst, between(rigRest(i).invert().multiply(new THREE.Quaternion().fromArray(t.values)), rigDelta(i)));
   }
   const shuffled = parseGlb(makeRigGlb([...NAMES].reverse()));
-  const merged = addFoldClip(shuffled.json, shuffled.bin, foldClipOf(added.json, added.bin)!);
+  const transferred = transferFoldKeys(shuffled.json, added.json, foldClipOf(added.json, added.bin)!);
+  const merged = addFoldClip(shuffled.json, shuffled.bin, transferred);
   const back = foldClipOf(merged.json, merged.bin)!;
   const moved = Math.max(...NAMES.map((n) => between(new THREE.Quaternion().fromArray(back.get(n)!), new THREE.Quaternion().fromArray(toolKeys.get(n)!))));
-  check('wing-fold-clip: preserves BIN bytes, GLTFLoader reads exact rest⁻¹·key, and --from copies across reordered nodes',
+  // CUBICSPLINE: [inTangent, value, outTangent] — bogus unit in-tangent [0,0,0,1], real 90 deg value
+  const q90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  const cubicBin = new Uint8Array(4 + 48), cdv = new DataView(cubicBin.buffer);
+  cdv.setFloat32(0, 0, true);
+  [0, 0, 0, 1, ...q90.toArray(), 0, 0, 0, 0].forEach((v, k) => cdv.setFloat32(4 + k * 4, v, true));
+  const cubicJson = {
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'Chest', children: [1] }, { name: 'L_Wing_Upper', rotation: [0, 0, 0, 1] }],
+    buffers: [{ byteLength: cubicBin.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 4 }, { buffer: 0, byteOffset: 4, byteLength: 48 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 1, type: 'SCALAR', min: [0], max: [0] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC4' },
+    ],
+    animations: [{ name: FOLD_CLIP, samplers: [{ input: 0, output: 1, interpolation: 'CUBICSPLINE' }], channels: [{ sampler: 0, target: { node: 1, path: 'rotation' } }] }],
+  };
+  const cubicGlb = writeGlb(cubicJson, cubicBin);
+  const cubicToolKey = foldClipOf(cubicJson, cubicBin)?.get('L_Wing_Upper');
+  const cubicGltf: any = await new Promise((res, rej) => new GLTFLoader().parse(cubicGlb.slice().buffer, '', res, rej));
+  const cubicStand = wingStand(); withClip(cubicStand, cubicGltf.animations); settle(cubicStand, true);
+  check('wing-fold-clip: preserves BIN bytes, GLTFLoader reads exact rest⁻¹·key, --from copies across reordered nodes, and CUBICSPLINE reads value (not in-tangent) in client & tool',
     [...parseGlb(glbBytes).bin.subarray(0, 8)].join() === '1,2,3,4,5,6,7,8' && loadedClip?.tracks.length === 12
-    && toolWorst < 1e-5 && back.size === 12 && moved < 1e-6, `${toolWorst.toExponential(2)} / ${moved.toExponential(2)} rad`);
+    && toolWorst < 1e-5 && back.size === 12 && moved < 1e-6
+    && !!cubicToolKey && between(new THREE.Quaternion().fromArray(cubicToolKey), q90) < 1e-5
+    && cubicStand.self.wings.foldSource === 'clip' && off(cubicStand, 'L_Wing_Upper', q90) < 1e-3,
+    `${toolWorst.toExponential(2)} / ${moved.toExponential(2)} rad`);
 
   const refuse = (f: () => unknown) => { try { f(); return ''; } catch (e) { return String((e as Error).message); } };
   const twice = structuredClone(src.json); twice.nodes.push({ name: 'L_Wing_Upper' });
   const dupCh = structuredClone(added.json); dupCh.animations[0].channels.push(dupCh.animations[0].channels[0]);
-  check('wing-fold-clip refuses existing clip, unknown wing bone, non-rotation key, repeated wing node, and duplicate rotation channel',
+  const dupAnim = structuredClone(added.json); dupAnim.animations.push(structuredClone(added.json.animations[0]));
+  const diffRest = structuredClone(src.json); diffRest.nodes[1].rotation = [0, 0, 0, 1];
+  check('wing-fold-clip refuses existing clip, unknown wing bone, non-rotation key, repeated wing node, duplicate channel, duplicate clip, and differing --from bind rests',
     /already carries/.test(refuse(() => addFoldClip(added.json, added.bin, toolKeys)))
     && /not a wing node/.test(refuse(() => addFoldClip(src.json, src.bin, new Map([['L_Wing_Upper_7', [0, 0, 0, 1]]]))))
     && /not a rotation/.test(refuse(() => addFoldClip(src.json, src.bin, new Map([['L_Wing_Upper', [NaN, 0, 0, 1]]]))))
     && /appears twice/.test(refuse(() => addFoldClip(twice, src.bin, toolKeys)))
-    && /more than one rotation track/.test(refuse(() => foldClipOf(dupCh, added.bin))));
+    && /more than one rotation track/.test(refuse(() => foldClipOf(dupCh, added.bin)))
+    && /more than one wings-folded clip/.test(refuse(() => foldClipOf(dupAnim, added.bin)))
+    && /rest differs/.test(refuse(() => transferFoldKeys(diffRest, added.json, toolKeys))));
 }
 
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and

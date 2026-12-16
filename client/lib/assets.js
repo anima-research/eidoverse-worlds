@@ -24,6 +24,7 @@ import { setKeeper, discardNow } from './render/discard.js';
 import { markDrawBatchSource } from './render/draw_batches.js';
 import { libRelOf, modelWord } from '../../shared/eido.js';
 import { contactsFromGltf } from '../../shared/contact.js';
+import { retainWingFoldClips } from '../../shared/wingpresence.js';
 
 const loads = new Map();
 const bytes = { done: 0, total: 0 };
@@ -240,8 +241,8 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       work.phase('parse');
       const gltf = await new Promise((res, rej) => makeLoader(true).parse(buf, '', res, rej));
       const vrm = gltf.userData.vrm;
-      // the rig's own named poses (wings.js reads FOLD_CLIP); nothing plays them as clips
-      vrm.scene.animations = gltf.animations ?? [];
+      // keep only the rig's FOLD_CLIP wing keys (4 floats/bone) so other clips and bufferViews are GC'd
+      vrm.scene.animations = retainWingFoldClips(gltf.animations, THREE);
       // every bone's rest before anything writes it (avatar.js _rawRest): the skeleton pass drops unweighted joints
       vrm.userData ??= {};
       vrm.userData.contactSpecs = contactsFromGltf(gltf.parser?.json);
