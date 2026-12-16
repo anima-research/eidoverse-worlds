@@ -22,8 +22,9 @@ export function makeConsentSync({ table, send, toast, on, later = (fn) => setTim
       const mark = (op, id) => { try { landed(op, id); } catch { } };
       const reopens = (g) => want[g] === false || typeof authority[g] !== 'boolean' || (want.opened ?? []).includes(g);
       for (const g of ['move', 'touch']) if (typeof want[g] === 'boolean' && authority[g] !== want[g] && reopens(g)) gates[g] = want[g];
+      if (typeof want.space === 'number' && authority.space !== want.space) gates.space = want.space;
       for (const g of want.opened ?? []) if (authority[g] === want[g]) mark('gate', g);
-      if (Object.keys(gates).length) { const r = await send('consent', gates).then((r) => r, failed); results.push([Object.entries(gates).map(([g, v]) => `${g} ${v ? 'on' : 'off'}`).join(', '), r]); if (r?.ok) for (const g of Object.keys(gates)) mark('gate', g); }
+      if (Object.keys(gates).length) { const r = await send('consent', gates).then((r) => r, failed); results.push([Object.entries(gates).map(([g, v]) => (g === 'space' ? `space ${v} m` : `${g} ${v ? 'on' : 'off'}`)).join(', '), r]); if (r?.ok) for (const g of Object.keys(gates)) if (g === 'move' || g === 'touch') mark('gate', g); }
       const has = (list, id) => Array.isArray(authority[list]) && authority[list].includes(id);
       for (const list of ['allow', 'block']) for (const id of want[list]) { if (has(list, id)) { mark(list, id); continue; }
         const r = await send('consent', { [list]: id }).then((r) => r, failed);

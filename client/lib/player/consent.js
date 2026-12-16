@@ -1,9 +1,15 @@
-import { GATES, DEFAULT_GATES, CONSENT_SHAPE } from '../../../shared/protocol/consent.js';
-export { GATES };
+import { GATES, DEFAULT_GATES, DEFAULT_SPACE_M, MAX_SPACE_M, CONSENT_SHAPE } from '../../../shared/protocol/consent.js';
+export { GATES, DEFAULT_SPACE_M, MAX_SPACE_M };
 export const GATE_WORDS = {
   move: { label: 'Allow being moved', tip: 'Whether other people may move your body: shove or knock you over (a /boom blast too), drag you, carry you, or sit you down on something. On by default, unless this world sets its own default.' },
   touch: { label: 'Allow being posed and touched', tip: 'Whether other people may put their hands on you (anywhere, intimate places included) or pose your body. Off by default, unless this world sets its own default.' },
 };
+export const SPACE_WORDS = {
+  label: 'Personal space',
+  tip: 'Extra space around your body where strangers may not reach when touch is off (0 m turns personal space off). People on your Always allowed list are exempt.',
+};
+
+const validSpace = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_SPACE_M ? Math.round(v * 100) / 100 : undefined);
 
 export const KEY = 'ew-body-consent';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -26,10 +32,10 @@ export function readStored(get = lsGet, now = Date.now()) {
       : [...Object.entries(block).map(([id, name]) => ({ op: 'block', id, name, at: now, world: null, acked: [] })),
         ...(Array.isArray(raw.unlist) ? raw.unlist.filter((id) => typeof id === 'string') : []).map((id) => ({ op: 'unlist', id, name: id, at: now, world: null, acked: [] }))];
     const opened = Object.fromEntries(GATES.filter((g) => typeof raw.opened?.[g] === 'string').map((g) => [g, raw.opened[g]]));
-    return { move: bool(raw.move), touch: bool(raw.touch), allow, block, queue, notice: raw.notice === true, opened };
+    return { move: bool(raw.move), touch: bool(raw.touch), space: validSpace(raw.space), allow, block, queue, notice: raw.notice === true, opened };
   }
   const sw = get('ew-body-switch'), pushable = get('ew-pushable'), posable = get('ew-posable');
-  const state = { move: undefined, touch: undefined, allow: {}, block: {}, queue: [], notice: false, opened: {} };
+  const state = { move: undefined, touch: undefined, space: undefined, allow: {}, block: {}, queue: [], notice: false, opened: {} };
   if (sw === 'refuse' || sw === 'ask') { state.move = false; state.touch = false; return state; }
   if (sw === 'accept') { state.move = true; state.touch = false; } else { if (pushable !== null) state.move = pushable !== '0'; if (posable !== null) state.touch = false; }
   state.notice = posable === '1';
@@ -38,7 +44,7 @@ export function readStored(get = lsGet, now = Date.now()) {
 
 let current = readStored();
 const guests = new Set();
-const save = () => { lsSet(KEY, JSON.stringify({ v: CONSENT_SHAPE, move: current.move, touch: current.touch, ...(current.notice ? { notice: true } : {}), ...(Object.keys(current.opened ?? {}).length ? { opened: current.opened } : {}),
+const save = () => { lsSet(KEY, JSON.stringify({ v: CONSENT_SHAPE, move: current.move, touch: current.touch, ...(typeof current.space === 'number' ? { space: current.space } : {}), ...(current.notice ? { notice: true } : {}), ...(Object.keys(current.opened ?? {}).length ? { opened: current.opened } : {}),
   allow: Object.fromEntries(Object.entries(current.allow).filter(([id]) => !guests.has(id))), block: Object.fromEntries(Object.entries(current.block).filter(([id]) => !guests.has(id))),
   queue: current.queue.filter((q) => !guests.has(q.id)) }));
   for (const [g, k] of [['move', 'ew-pushable'], ['touch', 'ew-posable']]) { if (typeof current[g] === 'boolean') lsSet(k, current[g] ? '1' : '0'); else lsDel(k); } };
@@ -54,13 +60,17 @@ let world = '';
 /** the world this page syncs with (its authority's lists are the ones shown and sent to) */
 export function useWorld(name) { world = String(name ?? ''); }
 
-let heldGates = null, heldOff = {};
+let heldGates = null, heldOff = {}, heldSpace = undefined;
 const openedHere = (g) => current.opened?.[g] === world;
 /** a gate as it shows, the one in force: what I chose, else what the authority last read (the table's, else the world's), else the built-in */
 export const gate = (g) => (current[g] === true && heldOff[g] && !openedHere(g) ? false : (current[g] ?? heldGates?.[g] ?? DEFAULT_GATES[g]) === true);
 export function setGate(g, on) { if (!GATES.includes(g) || (current[g] === !!on && gate(g) === !!on)) return false;
   const opened = { ...current.opened }; if (on) opened[g] = world; else delete opened[g];
   current = { ...current, [g]: !!on, opened }; changed(); return true; }
+/** personal space in metres as it shows: what I chose, else what the authority last read, else DEFAULT_SPACE_M (0 = off) */
+export const space = () => current.space ?? heldSpace ?? DEFAULT_SPACE_M;
+export function setSpace(m) { const v = validSpace(m); if (v === undefined || (current.space === v && space() === v)) return false;
+  current = { ...current, space: v }; changed(); return true; }
 let held = null;
 const heldListeners = new Set();
 const nameOf = (id) => current.allow[id] ?? current.block[id] ?? current.queue.find((q) => q.id === id)?.name ?? id;
@@ -68,7 +78,8 @@ export function noteHeld(t, worldGates) { const next = { allow: Array.isArray(t?
   const bool = (v) => (typeof v === 'boolean' ? v : undefined);
   const gates = Object.fromEntries(GATES.map((g) => [g, bool(t?.[g]) ?? bool(worldGates?.[g])]).filter(([, v]) => v !== undefined));
   const off = Object.fromEntries(GATES.filter((g) => t?.[g] === false).map((g) => [g, true]));
-  const same = JSON.stringify(next) === JSON.stringify(held) && JSON.stringify(gates) === JSON.stringify(heldGates) && JSON.stringify(off) === JSON.stringify(heldOff); held = next; heldGates = gates; heldOff = off;
+  const nextSpace = validSpace(t?.space);
+  const same = JSON.stringify(next) === JSON.stringify(held) && JSON.stringify(gates) === JSON.stringify(heldGates) && JSON.stringify(off) === JSON.stringify(heldOff) && nextSpace === heldSpace; held = next; heldGates = gates; heldOff = off; heldSpace = nextSpace;
   const allow = Object.fromEntries(next.allow.map((id) => [id, nameOf(id)])), block = Object.fromEntries(next.block.map((id) => [id, nameOf(id)]));
   if (JSON.stringify([allow, block]) !== JSON.stringify([current.allow, current.block])) { current = { ...current, allow, block }; save(); }
   if (!same) for (const fn of heldListeners) fn(); }
@@ -117,7 +128,7 @@ export const listed = (list) => [...new Set([...Object.keys(current.allow), ...O
 export function onConsentChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 /** what consentsync sends to this world: the gates I chose (undefined = never chosen) and my changes not yet landed here */
 export const bodyTable = () => { const now = Date.now(), mine = (op, old = false) => current.queue.filter((q) => q.op === op && (op !== 'unlist' || (q.world === null) === old) && liveOp(q, now) && pendingOf(q.id) === q).map((q) => q.id);
-  return { move: current.move, touch: current.touch, opened: GATES.filter(openedHere), allow: mine('allow'), block: mine('block'), unlist: mine('unlist'), unallow: mine('unlist', true) }; };
+  return { move: current.move, touch: current.touch, space: current.space, opened: GATES.filter(openedHere), allow: mine('allow'), block: mine('block'), unlist: mine('unlist'), unallow: mine('unlist', true) }; };
 
 export const pushable = () => gate('move');
 export const posable = () => gate('touch');

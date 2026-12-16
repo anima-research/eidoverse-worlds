@@ -149,7 +149,7 @@ check('your frame', describeTarget(normalizeReachTarget({ p: [0, 1, 0], space: '
 console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed tier, tags, bounds fallback)');
 {
   const { contactsFromGltf, bodyProfileFromGltf, canonicalPoint, contactsMatchingTags, pointsUpTo, normalizeContactSpec, normalizeContactTags, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS } = await import('../../shared/contact.js');
-  const { namedPointClass, pointClass } = await import('../../shared/protocol/consent.js');
+  const { namedPointClass, pointClass, reachHitClass } = await import('../../shared/protocol/consent.js');
   // 1. Humanoid VRM with asset.extras + per-node extras + null hide + author overrides (tiers stand as written)
   const vrmWithCustom = {
     asset: {
@@ -431,6 +431,21 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     && !('shape' in narrowed) && !('sense' in narrowed) && !('pressure' in narrowed)
     && narrowed.tags?.join(',') === 'head,hand_l,foot_r,finger_l,custom-wing'
     && normalizeContactTags(['Torso', 'HandR', 'FootL']).join(',') === 'torso,hand_r,foot_l');
+
+  // 6. #14 Slice 2: reachHitClass adds wearer personal-space margin outside coarse body volume (humanoid cylinder & non-humanoid meshBox)
+  check('#14 Slice 2 reachHitClass classifies near outside coarse body within spaceM (humanoid cyl & non-humanoid meshBox), direct hits first, 0/NaN off',
+    reachHitClass([0, 0, 0], [0, 1.2, 0], null, 0.35) === 'intimate'
+    && reachHitClass([0, 0, 0], [0.25, 1.0, 0], null, 0.35) === 'touch'
+    && reachHitClass([0, 0, 0], [0.50, 1.0, 0], null, 0.35) === 'near'
+    && reachHitClass([0, 0, 0], [0.64, 1.0, 0], null, 0.35) === 'near'
+    && reachHitClass([0, 0, 0], [0.66, 1.0, 0], null, 0.35) === null
+    && reachHitClass([0, 0, 0], [0, 2.15, 0], null, 0.35) === 'near'
+    && reachHitClass([0, 0, 0], [0, 2.25, 0], null, 0.35) === null
+    && reachHitClass([0, 0, 0], [0.50, 1.0, 0], null, 0) === null
+    && reachHitClass([0, 0, 0], [Number.NaN, 1.0, 0], null, 0.35) === null
+    && reachHitClass([0, 0, 0], [0, 0.8, 0.70], crowProf.bounds, 0.35) === 'near'
+    && reachHitClass([0, 0, 0], [0, 0.8, 1.0], crowProf.bounds, 0.35) === null
+    && reachHitClass([0, 0, 0], [0, 0.8, 0.70], crowProf.bounds, 0) === null);
 }
 
 console.log(failures ? `\n\x1b[31m${failures} failing\x1b[0m` : '\n\x1b[32mall passing\x1b[0m');

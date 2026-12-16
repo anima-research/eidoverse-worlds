@@ -200,6 +200,20 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   const rNape = await agSpec.reach("rightHand", { who: "Ann", point: "nape" });
   check("#14 R5 S3 targetSpecs keeps declared nape distinct from cached neck_back refusal (kills S4-noSpecs)",
     rNape.ok !== false && agSpec.reaches.has("rightHand"), rNape.text);
+
+  // #14 Slice 2: fresh `near` refusal caught + withdrawn, cached `near` cooldown catches same/closer distance without blocking a cup further away
+  const agNear = reacher([5, 0, 0]);
+  setTimeout(() => agNear.reachRefusals.push({ to: "a-ann", cls: "near", why: "that's too close to a-ann", limb: "rightHand", ts: Date.now() }), 40);
+  const rNearFresh = await agNear.reach("rightHand", { p: [0.45, 1.0, 0] });
+  const withdrawnFresh = !agNear.reaches.has("rightHand");
+  const rNearCool = await agNear.reach("rightHand", { p: [0.40, 1.0, 0] });
+  const withdrawnCool = !agNear.reaches.has("rightHand");
+  const rNearFar = await agNear.reach("rightHand", { p: [1.20, 1.0, 0] });
+  check("#14 Slice 2 fresh near refusal caught & withdrawn, cached cooldown catches closer repeat, does not block cup at 1.2 m",
+    rNearFresh.ok === false && /that's too close to Ann/.test(rNearFresh.text) && withdrawnFresh
+    && rNearCool.ok === false && /logged/.test(rNearCool.text) && withdrawnCool
+    && rNearFar.ok !== false && agNear.reaches.has("rightHand"),
+    JSON.stringify({ fresh: rNearFresh.text, cool: rNearCool.text, far: rNearFar.text, withdrawnFresh, withdrawnCool }));
 }
 
 {

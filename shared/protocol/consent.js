@@ -1,11 +1,14 @@
 import { CONTACT_POINTS, canonicalPoint, MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, MAX_CONTACT_Y_M } from "../contact.js";
 export const CLASSES = ["near", "follow", "touch", "intimate", "pose", "shove", "displace", "voice"];
-export const ENFORCED = ["touch", "intimate", "pose", "shove", "displace"];
+export const ENFORCED = ["near", "touch", "intimate", "pose", "shove", "displace"];
 export const GATES = ["move", "touch"];
-// touch and intimate share the single "touch" gate today: the wearer's gates decide admission, and a contact's tier
-// only labels the refusal class. If intimate is ever given its own gate, asset-author tiers become consent-relevant.
-export const GATE_OF = Object.freeze({ shove: "move", displace: "move", touch: "touch", intimate: "touch", pose: "touch" });
+// touch, intimate, and near share the single "touch" gate today: the wearer's gates decide admission, and a contact's
+// tier only labels the refusal class. Personal space (space: 0..1.5 m, default 0.35 m) enforces `near` around the body's
+// coarse volume for coordinate reaches; drag to 0 to turn off.
+export const GATE_OF = Object.freeze({ shove: "move", displace: "move", near: "touch", touch: "touch", intimate: "touch", pose: "touch" });
 export const DEFAULT_GATES = Object.freeze({ move: true, touch: false });
+export const DEFAULT_SPACE_M = 0.35;
+export const MAX_SPACE_M = 1.5;
 export const KIND_CLASS = { pose: "pose", anim: "pose", shove: "shove", drag: "displace", occupy: "displace", carry: "displace", touch: "touch" };
 const LEGACY_TIER = Object.freeze({ strangers: "everyone" });
 const LEGACY_MODE = Object.freeze({ everyone: "allow", nobody: "deny" });
@@ -32,7 +35,7 @@ export function namedPointClass(name, available = CONTACT_POINTS) {
   const spec = available instanceof Map ? available.get(point) : available?.[point];
   return { point, cls: spec?.tier === "intimate" ? "intimate" : "touch" };
 }
-export const refusalWords = (to, cls) => `${to} isn't taking ${cls} right now`;
+export const refusalWords = (to, cls) => (cls === "near" ? `that's too close to ${to}` : `${to} isn't taking ${cls} right now`);
 /** What a refused actor is told next: the general rule, the same for every cause (gate, block, world default), never the
  *  target's state, in words they could pass on (PROTOCOL §5). A browser passes its lantern key (`chord`) and is pointed at
  *  its own surfaces; without one (an agent: the server can't know the reader's keyboard) it names the verb. */
@@ -87,10 +90,39 @@ export function pointClass(bodyAt, p, extent = null) {
   return h <= 0.2 && dy >= 0.8 && dy <= 1.5 ? "intimate" : "touch";
 }
 
+/** Classify a body-local coordinate reach against a body's contacts/coarse volume (`pointClass`), and if outside the body
+ *  itself, against the wearer's personal-space bubble (`spaceM` in body-local units = world metres / body scale).
+ *  Returns "intimate" | "touch" for a direct body hit, "near" inside the bubble outside the body, or null outside. */
+export function reachHitClass(bodyAt, p, extent = null, spaceM = 0) {
+  const direct = pointClass(bodyAt, p, extent);
+  if (direct) return direct;
+  if (!(typeof spaceM === "number" && Number.isFinite(spaceM) && spaceM > 0)) return null;
+  const dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return null;
+  if (extent?.humanoid === false) {
+    const mb = extent.meshBox;
+    if (mb && Array.isArray(mb.min) && Array.isArray(mb.max)) {
+      const ox = dx < mb.min[0] ? mb.min[0] - dx : dx > mb.max[0] ? dx - mb.max[0] : 0;
+      const oy = dy < mb.min[1] ? mb.min[1] - dy : dy > mb.max[1] ? dy - mb.max[1] : 0;
+      const oz = dz < mb.min[2] ? mb.min[2] - dz : dz > mb.max[2] ? dz - mb.max[2] : 0;
+      return ox * ox + oy * oy + oz * oz <= spaceM * spaceM ? "near" : null;
+    }
+  }
+  const dh = Math.max(0, Math.hypot(dx, dz) - 0.30);
+  const dv = dy < -0.05 ? -0.05 - dy : dy > 1.85 ? dy - 1.85 : 0;
+  return dh * dh + dv * dv <= spaceM * spaceM ? "near" : null;
+}
+
+/** Effective wearer-owned personal-space margin in world metres (0 = off, default DEFAULT_SPACE_M). Private to `who`. */
+export function spaceOf(P, who) {
+  const s = P?.consent?.[who]?.space;
+  return typeof s === "number" && Number.isFinite(s) && s >= 0 && s <= MAX_SPACE_M ? s : DEFAULT_SPACE_M;
+}
+
 const listed = (t, list, who) => !!t?.[list] && Object.hasOwn(t[list], who);
-/** What the authority holds for one body: each gate as chosen (undefined = never chosen) and the two lists. */
+/** What the authority holds for one body: each gate and personal-space margin as chosen (undefined = never chosen) and the two lists. */
 export function tableOf(P, who) { const t = P.consent?.[who];
-  return { move: t?.move, touch: t?.touch, allow: Object.keys(t?.allow ?? {}), block: Object.keys(t?.block ?? {}) }; }
+  return { move: t?.move, touch: t?.touch, space: typeof t?.space === "number" ? t.space : undefined, allow: Object.keys(t?.allow ?? {}), block: Object.keys(t?.block ?? {}) }; }
 /** A world's @world.body-default as {move?, touch?}. The older switch's words are read too, in a stored value only,
  *  as a person's stored switch is (migratePresence): refuse and ask → both off, accept → move on. */
 export function worldGates(v) {
@@ -124,13 +156,21 @@ export const PERSON_OPS = ["allow", "block", "unlist"];
 export const RETIRED_CONSENT = ["switch", "deny", "class", "for", "answer", "yes", "preset", "set", "pause", "friend", "unfriend", "delegate", "undelegate", "of"];
 /** entries per list (allow, block); one naming a thing or sponsor not here yet is kept (it may arrive later) */
 export const LIST_MAX = 1024;
-export const CONSENT_FIX = "consent {move: true|false, touch: true|false}, or {allow|block|unlist: <who>} for one person";
+export const CONSENT_FIX = `consent {move: true|false, touch: true|false, space: 0..${MAX_SPACE_M}}, or {allow|block|unlist: <who>} for one person`;
 export function setConsent(P, actor, a) {
   if (a == null || typeof a !== "object") return { ok: false, code: "shape", reason: "consent takes an object" };
   const gone = RETIRED_CONSENT.find((k) => a[k] !== undefined);
   if (gone) return { ok: false, code: "shape", reason: `consent has no '${gone}' field any more, because the two gates replaced the switch`, fix: CONSENT_FIX };
   const bad = GATES.find((g) => a[g] !== undefined && typeof a[g] !== "boolean");
   if (bad) return { ok: false, code: "shape", reason: `${bad}: true or false, got ${JSON.stringify(a[bad])}`, fix: CONSENT_FIX };
+  if (a.space !== undefined) {
+    if (typeof a.space !== "number" || !Number.isFinite(a.space)) {
+      return { ok: false, code: "shape", reason: `space: number in 0..${MAX_SPACE_M} m (0 = off), got ${JSON.stringify(a.space)}`, fix: CONSENT_FIX };
+    }
+    if (a.space < 0 || a.space > MAX_SPACE_M) {
+      return { ok: false, code: "bounds", reason: `space: ${a.space} m is outside 0..${MAX_SPACE_M} m (0 = off)`, fix: CONSENT_FIX };
+    }
+  }
   const ops = PERSON_OPS.filter((k) => a[k] !== undefined);
   if (ops.length > 1) return { ok: false, code: "shape", reason: `one of ${PERSON_OPS.join(", ")} at a time, got ${ops.join(" and ")}`, fix: CONSENT_FIX };
   const op = ops[0], who = op ? a[op] : undefined;
@@ -139,6 +179,7 @@ export function setConsent(P, actor, a) {
   if (size >= LIST_MAX) return { ok: false, code: "bounds", reason: `your ${op} list holds ${LIST_MAX} entries, its limit`, fix: `remove one first: consent {unlist: <who>} (Settings ▸ body: remove)` };
   const t = ((P.consent ??= dict())[actor] ??= dict());
   for (const g of GATES) if (a[g] !== undefined) t[g] = a[g];
+  if (a.space !== undefined) t.space = Math.round(a.space * 100) / 100;
   if (op) { if (t.allow) delete t.allow[who]; if (t.block) delete t.block[who];
     if (op !== "unlist") (t[op] ??= dict())[who] = true; }
   return { ok: true, target: actor };

@@ -19,7 +19,17 @@ const modes = (p: any, wd?: unknown) => Object.fromEntries([...MOVE, ...TOUCH].m
 { const p = P(); const r = set(p, { touch: true }); check("G3", "touch on allows touch, intimate and pose; move stays on", r.ok && all(p, TOUCH, "allow") && all(p, MOVE, "allow"), { r, m: modes(p) }); }
 { const p = P(); set(p, { move: false, touch: true }); check("G4", "pose is under touch, never move: move off and touch on allows a pose and refuses a shove", d(p, "pose") === "allow" && d(p, "shove") === "deny" && d(p, "displace") === "deny", modes(p)); }
 { const p = P(); set(p, { move: true, touch: false }); check("G5", "…and move on, touch off allows a drag (displace: carry, occupy too) and refuses a pose", d(p, "displace") === "allow" && d(p, "pose") === "deny", modes(p)); }
-{ check("G6", "the gate of each enforced class, and nothing else: shove/displace → move, touch/intimate/pose → touch; drag, occupy and carry are displace", JSON.stringify(C.GATE_OF) === JSON.stringify({ shove: "move", displace: "move", touch: "touch", intimate: "touch", pose: "touch" }) && ["drag", "occupy", "carry"].every((k) => C.KIND_CLASS[k] === "displace") && C.KIND_CLASS.pose === "pose" && C.KIND_CLASS.anim === "pose", C.GATE_OF); }
+{ check("G6", "the gate of each enforced class, and nothing else: shove/displace → move, near/touch/intimate/pose → touch; drag, occupy and carry are displace", JSON.stringify(C.GATE_OF) === JSON.stringify({ shove: "move", displace: "move", near: "touch", touch: "touch", intimate: "touch", pose: "touch" }) && ["drag", "occupy", "carry"].every((k) => C.KIND_CLASS[k] === "displace") && C.KIND_CLASS.pose === "pose" && C.KIND_CLASS.anim === "pose", C.GATE_OF); }
+{ const p = P();
+  const badType = set(p, { space: "0.5" }), badNeg = set(p, { space: -0.1 }), badHi = set(p, { space: 2.0 }), badNaN = set(p, { space: Number.NaN });
+  const okZero = set(p, { space: 0 }), okVal = set(p, { space: 0.75 });
+  check("G7", "space validates finite 0..1.5 m (0 = off), defaults to 0.35 m, and near uses uniform 'that's too close to <who>' wording",
+    C.spaceOf(P(), "me") === C.DEFAULT_SPACE_M && C.DEFAULT_SPACE_M === 0.35 && C.MAX_SPACE_M === 1.5
+    && !badType.ok && badType.code === "shape" && !badNaN.ok && badNaN.code === "shape"
+    && !badNeg.ok && badNeg.code === "bounds" && !badHi.ok && badHi.code === "bounds"
+    && okZero.ok && okVal.ok && C.spaceOf(p, "me") === 0.75 && C.tableOf(p, "me").space === 0.75
+    && C.refusalWords("Ada", "near") === "that's too close to Ada" && C.decide(p, "pal", "me", "near").mode === "deny",
+    { badType, badNeg, badHi, okZero, okVal, space: C.spaceOf(p, "me"), words: C.refusalWords("Ada", "near") }); }
 // ---- L: the lists beat the gates, both ways, and block beats allow ----
 { const p = P(); set(p, { move: false, touch: false }); set(p, { allow: "pal" }); check("L1", "allow beats both gates off: every enforced class is yes for that person", all(p, [...MOVE, ...TOUCH], "allow") && d(p, "pose", undefined, "stranger") === "deny", modes(p)); }
 { const p = P(); set(p, { move: true, touch: true }); set(p, { block: "pal" }); check("L2", "block beats both gates on: every enforced class is no for that person, and others still yes", all(p, [...MOVE, ...TOUCH], "deny") && d(p, "pose", undefined, "stranger") === "allow", modes(p)); }
@@ -69,7 +79,7 @@ const mig = (consent: any) => { const p: any = { consent, consentShape: 3, asks:
 { const p = mig({ me: { switch: "refuse" } }); check("M1", "a stored switch refuse → both gates off", p.consent.me.move === false && p.consent.me.touch === false && !("switch" in p.consent.me), p.consent.me); }
 { const p = mig({ me: { switch: "accept" } }); check("M2", "accept → move on, touch left to the world's default (off by default)", p.consent.me.move === true && p.consent.me.touch === undefined && d(p, "pose") === "deny" && d(p, "pose", { touch: true }) === "allow", p.consent.me); }
 { const p = mig({ me: { switch: "ask" } }); check("M3", "ask → both gates off (F3, R 10-28 16:02: ask was no until yes; a world default can't open either)", p.consent.me.move === false && p.consent.me.touch === false && d(p, "pose", { touch: true }) === "deny" && d(p, "shove", { move: true }) === "deny", p.consent.me); }
-{ const full = { touch: { mode: "allow" }, intimate: { mode: "allow" }, pose: { mode: "allow" }, shove: { mode: "allow" }, move: { mode: "allow" } };   // move: displace's word to 10-17
+{ const full = { near: { mode: "allow" }, touch: { mode: "allow" }, intimate: { mode: "allow" }, pose: { mode: "allow" }, shove: { mode: "allow" }, move: { mode: "allow" } };   // move: displace's word to 10-17
   const p = mig({ me: { switch: "accept", over: { pal: full, kit: { pose: { mode: "allow" }, shove: { mode: "deny" } }, tim: { ...full, touch: { mode: "allow", until: 5 } } } } });
   const t = C.tableOf(p, "me"); check("M4", "per-person answers carry over: every enforced class allowed → allow, any denied → block (beats an allow), an allow with an end is dropped", JSON.stringify(t.allow) === '["pal"]' && JSON.stringify(t.block) === '["kit"]' && !("over" in p.consent.me), { t, raw: p.consent.me }); }
 // M7–M9 (review F1, R 10-28 "opt-outs stay no"): allow grants every class, so only a row that already allowed every one becomes it
@@ -92,16 +102,16 @@ const mig = (consent: any) => { const p: any = { consent, consentShape: 3, asks:
   check("M5", "a table from before the switch reads as the switch it became, then as gates: Normal's closed cells → both off; a pause → both off", p.consent.me.move === false && p.consent.me.touch === false && p.consent.eve.move === false && p.consent.eve.touch === false && !/cells|friends|preset|paused/.test(JSON.stringify(p.consent)), p.consent); }
 { const p = mig({ me: { switch: "refuse" } }); const once = JSON.stringify(p); C.migratePresence(p); const twice = JSON.stringify(p) === once; set(p, { move: true });
   check("M6", "the asks, their cool-downs and rate are dropped, the plane is marked, and a second load changes nothing (a gate chosen since stays chosen)", twice && !("asks" in p) && !("cool" in p) && !("asked" in p) && !("askSeq" in p) && p.consentShape === C.CONSENT_SHAPE && C.CONSENT_SHAPE === 4 && (C.migratePresence(p), p.consent.me.move === true) && JSON.parse(once).consent.me.move === false, p); }
-// M12–M13 (#260, Stella item 2): "never wider" covers near, follow and voice too: an old no stays no after the migration
-const UNG = ["near", "follow", "voice"], ung = (p: any, wd?: unknown, from = "pal") => UNG.map((c) => d(p, c, wd, from));
+// M12–M13 (#260, Stella item 2): "never wider" covers ungated classes (follow, voice) too: an old no stays no after migration; near is now gated under touch
+const UNG = ["follow", "voice"], ung = (p: any, wd?: unknown, from = "pal") => UNG.map((c) => d(p, c, wd, from));
 { const paused = mig({ me: { preset: "normal", paused: true } }), refuse = mig({ me: { switch: "refuse" } }), ask = mig({ me: { switch: "ask" } }), accept = mig({ me: { switch: "accept" } });
   const open = mig({ me: { preset: "open", cells: { everyone: { pose: "allow", shove: "allow", displace: "allow", touch: "allow", intimate: "allow" } } } }), fresh = P();
-  check("M12", "a paused table, a refuse or ask switch keep near, follow and voice deny after migration (kept in `closed`); accept, an untouched body and an open row's allows stay allow (open's follow ask → deny)",
-    [paused, refuse, ask].every((p) => ung(p).every((m) => m === "deny") && all(p, [...MOVE, ...TOUCH], "deny")) && JSON.stringify(Object.keys(paused.consent.me.closed ?? {})) === JSON.stringify(UNG)
-    && ung(accept).every((m) => m === "allow") && ung(fresh).every((m) => m === "allow") && JSON.stringify(ung(open)) === '["allow","deny","allow"]',
+  check("M12", "a paused table, a refuse or ask switch keep follow and voice deny after migration (kept in `closed`); accept, an untouched body and an open row's allows stay allow (open's follow ask → deny); near follows touch",
+    [paused, refuse, ask].every((p) => ung(p).every((m) => m === "deny") && d(p, "near") === "deny" && all(p, [...MOVE, ...TOUCH], "deny")) && JSON.stringify(Object.keys(paused.consent.me.closed ?? {})) === JSON.stringify(UNG)
+    && ung(accept).every((m) => m === "allow") && d(accept, "near") === "deny" && ung(fresh).every((m) => m === "allow") && d(fresh, "near") === "deny" && JSON.stringify(ung(open)) === '["deny","allow"]' && d(open, "near") === "deny",
     { paused: ung(paused), refuse: ung(refuse), ask: ung(ask), accept: ung(accept), open: ung(open), closed: paused.consent.me.closed }); }
-{ const p = P(); check("M13", "a world's stored body-default refuse or ask (the switch's words) keeps near, follow and voice deny; the gates' {move, touch} default leaves them allow",
-    ung(p, "refuse").every((m) => m === "deny") && ung(p, "ask").every((m) => m === "deny") && ung(p, { move: true, touch: true }).every((m) => m === "allow") && ung(p, "accept").every((m) => m === "allow"),
+{ const p = P(); check("M13", "a world's stored body-default refuse or ask (the switch's words) keeps follow and voice deny; the gates' {move, touch} default leaves them allow and opens near with touch:true",
+    ung(p, "refuse").every((m) => m === "deny") && ung(p, "ask").every((m) => m === "deny") && ung(p, { move: true, touch: true }).every((m) => m === "allow") && d(p, "near", { move: true, touch: true }) === "allow" && ung(p, "accept").every((m) => m === "allow") && d(p, "near", "accept") === "deny",
     { refuse: ung(p, "refuse"), obj: ung(p, { move: true, touch: true }) }); }
 // M14 (#260, Stella item 3): a friends-row cell the new table can't hold narrows that class off for everyone; the world still loads
 const load = (consent: any) => { const w: any = S.worldOf({ name: "w", entries: [], now: () => 0, presence: { bodies: {}, holds: {}, consent: JSON.parse(JSON.stringify(consent)) } }); return w; };
@@ -115,10 +125,10 @@ const load = (consent: any) => { const w: any = S.worldOf({ name: "w", entries: 
     && open.presenceDirty && dw(open, "stan") === "deny" && dw(open, "pal") === "deny" && open.presence.consent.me.move === false && open.presence.consent.me.touch === undefined
     && dw(oneWay, "stan") === "allow" && oneWay.presence.consent.me.move === true,
     { stella: stella.presence.consent.me, open: open.presence.consent.me, oneWay: oneWay.presence.consent.me }); }
-// M15: an allow never opens an ungated class the migration kept closed
+// M15: an allow never opens a class (enforced `near` or ungated `follow`/`voice`) the migration kept closed
 { const five = Object.fromEntries(["touch", "intimate", "pose", "shove", "displace"].map((c) => [c, { mode: "allow" }]));
   const p = mig({ me: { preset: "normal", cells: { everyone: { near: "ask" } }, over: { pal: five, kit: { ...five, near: { mode: "allow" }, follow: { mode: "allow" }, voice: { mode: "allow" } } } } });
-  check("M15", "everyone-row near:ask + pal's row allowing the five enforced classes: near stays closed and pal is not allow-listed (near was no for pal before); kit, whose row also allowed near, follow and voice, is",
-    p.consent.me.closed?.near === true && d(p, "near", undefined, "pal") === "deny" && !C.tableOf(p, "me").allow.includes("pal") && C.tableOf(p, "me").allow.includes("kit") && d(p, "near", undefined, "kit") === "allow",
+  check("M15", "everyone-row near:ask + pal's row allowing the five old classes: near stays closed and pal is not allow-listed (near was no for pal before); kit, whose row also allowed near, follow and voice, is",
+    p.consent.me.touch === false && p.consent.me.closed?.follow === true && d(p, "near", undefined, "pal") === "deny" && !C.tableOf(p, "me").allow.includes("pal") && C.tableOf(p, "me").allow.includes("kit") && d(p, "near", undefined, "kit") === "allow",
     { me: p.consent.me, pal: d(p, "near", undefined, "pal") }); }
 console.log(`[gates-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
