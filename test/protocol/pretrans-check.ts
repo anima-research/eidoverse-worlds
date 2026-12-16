@@ -773,9 +773,9 @@ await C("D14", "a map component's entry fields keep their meanings and units in 
   const unitBreak = CAT.pinBreakList(unit).some((b: any) => b.text.startsWith("places.at: its unit"));
   return [["at", "min", "max", "label"].every((f) => typeof docs[f] === "string") && !unpinned.length && meaning && unitBreak, { docs: Object.keys(docs), unpinned, meaning, unitBreak }];
 });
-await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field, scalar angle/rotation field, and fieldless component in COMPONENTS is explicitly classified; pose/offset breaches are frozen to the exact four names (pivot.pos, grabbable.grips, station.exit, station.anim) and particles.at / look-at.offset are gone", () => {
-  const SCALARS = new Set(["string", "number", "bool", "int", "sha256"]);
-  const ANGLE_RE = /yaw|pitch|roll|heading|angle|azimuth|rot/i;
+await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field, every numeric scalar field, and every fieldless component in COMPONENTS is exhaustively classified (zero name/unit heuristics); pose/offset breaches are frozen to the exact four names (pivot.pos, grabbable.grips, station.exit, station.anim) and particles.at / look-at.offset are gone", () => {
+  const NON_NUM_SCALARS = new Set(["string", "bool", "sha256"]);
+  const NUM_SCALARS = new Set(["number", "int"]);
   const FROZEN_BREACHES = new Set(["pivot.pos", "grabbable.grips", "station.exit", "station.anim"]);
   const NON_SCALAR_CLASS: Record<string, "transform-pose" | "pose-breach" | "point" | "extent" | "color" | "other"> = {
     "transform.pos": "transform-pose", "transform.q": "transform-pose", "transform.scale": "transform-pose",
@@ -801,34 +801,67 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field, 
     "water.waves": "other", "water-exclusion.bodies": "other", "physics-volume.modes": "other", "terrain-tile.mm": "other",
     "script.scope": "other", "script.on": "other", "script.knobs": "other",
   };
-  const SCALAR_ANGLE_CLASS: Record<string, "transform-pose" | "extent" | "other"> = {
+  // Exhaustive classification of EVERY number/int field in COMPONENTS (no regex heuristics — any new numeric field such as spinDeg/turn/bearing fails D15):
+  const SCALAR_NUM_CLASS: Record<string, "transform-pose" | "extent" | "other"> = {
     "spawn.yaw": "transform-pose",
     "light.angle": "extent", "light.inner": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
-    "motion.phase": "other", "sound.pitch": "other", "sky.azimuth": "other", "grass.heading": "other",
+    // Other scalar numeric fields (quantities, ranges, timings, seeds, colours, and non-entity-pose angles: sky.azimuth = sun compass on @world, grass.heading = wind/blade heading on grass patch):
+    "light.color": "other", "light.intensity": "other", "light.range": "other", "light.decay": "other",
+    "motion.amp": "other", "motion.period": "other", "motion.damp": "other", "motion.phase": "other", "motion.t0": "other",
+    "motion.radius": "other", "motion.degPerSec": "other", "motion.speed": "other", "motion.duration": "other",
+    "socket.radius": "other", "openable.time": "other", "physics.mass": "other", "physics.density": "other",
+    "grabbable.range": "other", "grabbable.priority": "other", "grabbable.throw": "other", "grabbable.returnAfter": "other",
+    "body-default.range": "other", "speech.near": "other", "speech.radius": "other", "physics-engine.tickMs": "other",
+    "sound.volume": "other", "sound.pitch": "other", "sound.near": "other", "sound.radius": "other", "sound.t0": "other",
+    "picture.width": "other", "video.volume": "other", "video.near": "other", "video.radius": "other", "video.width": "other",
+    "text.size": "other", "text.width": "other", "text.color": "other", "text.outlineColor": "other", "text.background": "other",
+    "look-at.speed": "other", "look-at.range": "other", "captions.n": "other", "captions.gen": "other",
+    "sky.hours": "other", "sky.rate": "other", "sky.ts": "other", "sky.weatherK": "other", "sky.transition": "other",
+    "sky.azimuth": "other", "sky.fog": "other", "sky.exposure": "other", "sky.ambient": "other", "sky.sun": "other", "sky.fill": "other",
+    "grass.width": "other", "grass.depth": "other", "grass.size": "other", "grass.height": "other", "grass.density": "other",
+    "grass.wind": "other", "grass.seed": "other", "grass.heading": "other",
+    "structure.tile": "other", "structure.wallH": "other", "structure.wallT": "other", "structure.slabT": "other",
+    "particles.seed": "other", "particles.scale": "other", "imported-behavior.ts": "other", "roles.until": "other",
+    "access.max": "other", "access.soft": "other", "access.minAccountDays": "other", "spawn.radius": "other",
+    "climb.reach": "other", "climb.speed": "other",
+    "drive.maxSpeed": "other", "drive.turnRate": "other", "drive.climbRate": "other", "drive.response": "other",
+    "terrain.seed": "other", "terrain.size": "other", "terrain.amplitude": "other", "terrain.octaves": "other",
+    "terrain.frequency": "other", "terrain.flatRadius": "other", "terrain.flatHeight": "other", "terrain.segments": "other", "terrain.height": "other",
+    "water.level": "other", "water.color": "other", "water.opacity": "other", "water.attenuationDistance": "other", "water.density": "other",
+    "zone.radius": "other", "zone.height": "other", "zone.priority": "other", "zone.blend": "other", "zone.weight": "other",
+    "physics-volume.factor": "other", "audio-volume.inOut": "other", "audio-volume.outIn": "other", "audio-volume.near": "other", "audio-volume.radius": "other",
+    "terrain-feature.x": "other", "terrain-feature.z": "other", "terrain-feature.x1": "other", "terrain-feature.z1": "other",
+    "terrain-feature.x2": "other", "terrain-feature.z2": "other", "terrain-feature.radius": "other", "terrain-feature.height": "other",
+    "terrain-feature.edge": "other", "terrain-feature.order": "other", "script.every": "other",
+    "capacity.entities": "other", "capacity.guestEntities": "other", "capacity.avatar": "other", "capacity.shaderKB": "other",
+    "script-settings.max": "other", "script-settings.budget": "other", "script-settings.cpu": "other",
   };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "surface", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",
     "role-defs", "terrain-grid", "schemas", "blueprints", "terrain-paint", "anim-pose", "anim-clip", "anim-states",
     "camera", "spring-joint", "link", "tags", "body-owner", "edit-grant", "avatar-deny",
   ]);
-  const audit = (comps: Record<string, any>, extraClass: Record<string, string> = {}) => {
+  const audit = (comps: Record<string, any>, extraClass: Record<string, string> = {}, extraNum: Record<string, string> = {}) => {
     const errors: string[] = [];
     const names = Object.keys(comps ?? {});
     if (!names.length) return ["empty registry"];
     const classMap = { ...NON_SCALAR_CLASS, ...extraClass };
-    const seenFields = new Set<string>(), seenAngles = new Set<string>(), seenNoFields = new Set<string>();
+    const numMap = { ...SCALAR_NUM_CLASS, ...extraNum };
+    const seenFields = new Set<string>(), seenNums = new Set<string>(), seenNoFields = new Set<string>();
     for (const [c, def] of Object.entries(comps)) {
       if (!def?.fields) {
-        if (!SCALARS.has(def?.type)) { seenNoFields.add(c); if (!NO_FIELDS_ALLOWED.has(c)) errors.push(`unclassified fieldless component: ${c}`); }
+        if (!NON_NUM_SCALARS.has(def?.type) && !NUM_SCALARS.has(def?.type)) {
+          seenNoFields.add(c);
+          if (!NO_FIELDS_ALLOWED.has(c)) errors.push(`unclassified fieldless component: ${c}`);
+        }
         continue;
       }
       for (const [f, t] of Object.entries<any>(def.fields)) {
         const key = `${c}.${f}`;
-        if (SCALARS.has(t)) {
-          if ((t === "number" || t === "int") && (def.units?.[f] === "rad" || ANGLE_RE.test(f))) {
-            seenAngles.add(key);
-            if (!SCALAR_ANGLE_CLASS[key]) errors.push(`unclassified scalar angle/rotation field: ${key} (${t})`);
-          }
+        if (NON_NUM_SCALARS.has(t)) continue;
+        if (NUM_SCALARS.has(t)) {
+          seenNums.add(key);
+          if (!numMap[key]) errors.push(`unclassified scalar numeric field: ${key} (${t})`);
           continue;
         }
         seenFields.add(key);
@@ -838,7 +871,7 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field, 
       }
     }
     for (const k of Object.keys(classMap)) if (!seenFields.has(k)) errors.push(`stale classification: ${k}`);
-    for (const k of Object.keys(SCALAR_ANGLE_CLASS)) if (!seenAngles.has(k)) errors.push(`stale scalar angle classification: ${k}`);
+    for (const k of Object.keys(numMap)) if (!seenNums.has(k)) errors.push(`stale scalar numeric classification: ${k}`);
     for (const k of FROZEN_BREACHES) if (classMap[k] !== "pose-breach" || !seenFields.has(k)) errors.push(`breach pin mismatch: ${k}`);
     for (const c of NO_FIELDS_ALLOWED) if (!seenNoFields.has(c)) errors.push(`stale fieldless component: ${c}`);
     if ("at" in (comps.particles?.fields ?? {})) errors.push("particles.at still in registry");
@@ -849,20 +882,28 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field, 
   const mArray = cloneComps(); mArray.collider.fields.aimOffset = "array";
   const mObj = cloneComps(); mObj.light.fields.orientation = "object";
   const mAny = cloneComps(); mAny.text.fields.pose = "any";
-  const mAngle = cloneComps(); mAngle["look-at"].fields.mountYaw = "number";
+  const mSpinDeg = cloneComps(); mSpinDeg["look-at"].fields.spinDeg = "number";
+  const mBearing = cloneComps(); mBearing["look-at"].fields.bearing = "int";
   const mNoFields = { ...cloneComps(), "new-joint": { on: "thing" } };
+  const mDropNoFields = cloneComps(); delete mDropNoFields.camera;
   const mDropBreach = cloneComps(); delete mDropBreach.pivot.fields.pos;
   const mUnfrozen = cloneComps(); mUnfrozen.light.fields.extraPose = "vec3";
+  const mPartAt = cloneComps(); mPartAt.particles.fields.at = "vec3";
   const guards = {
     empty: audit({}).some((e) => /empty registry/.test(e)),
     array: audit(mArray).some((e) => e.includes("collider.aimOffset")),
     object: audit(mObj).some((e) => e.includes("light.orientation")),
     any: audit(mAny).some((e) => e.includes("text.pose")),
-    scalarAngle: audit(mAngle).some((e) => e.includes("look-at.mountYaw")),
+    spinDeg: audit(mSpinDeg).some((e) => e.includes("look-at.spinDeg")),
+    bearing: audit(mBearing).some((e) => e.includes("look-at.bearing")),
     noFields: audit(mNoFields).some((e) => e.includes("new-joint")),
-    staleBreach: audit(mDropBreach).some((e) => e.includes("pivot.pos")),
+    staleNoFields: audit(mDropNoFields).some((e) => e.includes("stale fieldless component: camera")),
+    staleBreach: audit(mDropBreach).some((e) => e.includes("breach pin mismatch: pivot.pos")),
+    breachReclass: audit(CAT.COMPONENTS, { "pivot.pos": "point" }).some((e) => e.includes("breach pin mismatch: pivot.pos")),
     unfrozenBreach: audit(mUnfrozen, { "light.extraPose": "pose-breach" }).some((e) => e.includes("unfrozen breach: light.extraPose")),
     staleClass: audit(CAT.COMPONENTS, { "ghost.field": "other" }).some((e) => e.includes("stale classification: ghost.field")),
+    staleNum: audit(CAT.COMPONENTS, {}, { "ghost.spin": "other" }).some((e) => e.includes("stale scalar numeric classification: ghost.spin")),
+    partAt: audit(mPartAt, { "particles.at": "point" }).some((e) => e.includes("particles.at still in registry")),
   };
   return [!live.length && Object.values(guards).every(Boolean), { live, guards }];
 });

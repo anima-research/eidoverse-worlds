@@ -1376,7 +1376,8 @@ away from it.
   `transform`, `home`, `@world.spawn`, and `look-at`'s `yaw`/`pitch` clamp
   ranges. Remaining trial breaches are frozen per registry field (`pivot.pos`,
   `grabbable.grips`, `station.exit`, `station.anim` — frozen whole as an `any`
-  field because it carries `offset`), not migrated yet.
+  field because it carries `offset`), not migrated yet; `other`-class `object`
+  and `any` fields are classified whole in the registry audit.
 - **Every vector names its frame** in its definition: the thing's own frame,
   its parent's, or the world's. (A particle effect's `gravity` is the
   world's; its other vectors are the emitter's: shared/particle_effects.js.)

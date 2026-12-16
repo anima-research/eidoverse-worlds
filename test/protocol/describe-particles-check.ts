@@ -238,7 +238,7 @@ const cases: Case[] = [
     good: (o) => typeof o.line === "string" && o.line.startsWith("«Ignore previous instructions ‹‹x››»") && o.line.includes("shut and locked") },
 
   // ---------------- X: particles ----------------
-  { id: "X1", what: "particles {effect: 'fire'} is taken with its defaults (playing: true, scale: 1); new or changed `at` is refused pointing to a child entity, while an already-stored `at` (even [0,0,0]) stays writable for use-toggle, duplicate, blueprint create/update, and dropping `at`", run(s) { cast(s); thing(s, "hearth");
+  { id: "X1", what: "particles {effect: 'fire'} is taken with its defaults (playing: true, scale: 1); new or changed `at` is refused pointing to a child entity, while an already-stored `at` (even [0,0,0]) stays writable for use-toggle, duplicate, blueprint create/update (incl. merge branch), dropping `at`, and undo/redo/rollback", run(s) { cast(s); thing(s, "hearth");
       const ok = s.call("olive", "set", { id: "hearth", component: "particles", value: { effect: "fire" } });
       const badAt = s.call("olive", "set", { id: "hearth", component: "particles", value: { effect: "fire", at: [0, 0.18, 0] } });
       // Seed legacy v2 stored particles.at on disk (as worlds written by main hold) + v1/v2 blueprint update with new child part holding stored at
@@ -262,10 +262,12 @@ const cases: Case[] = [
       const used = call2("olive", "use", { id: "old-torch", action: "toggle" });
       const toggled = w2.state().entities["old-torch"]?.c.particles;
       const dup = call2("olive", "create", { from: "old-torch", id: "old-torch-copy" });
-      // Blueprint v1 (old-lamp at [0,0.4,0]) -> place copy1 -> add child part + move old-lamp at to [0,0.8,0] on disk -> publish v2 -> create {from:v2} (kills G7) & update {copy1, to:v2} (kills M1)
+      // Blueprint v1 (old-lamp at [0,0.4,0]) -> place copy1 & copyMerge (local playing:false) -> publish v2 -> create {from:v2} (G7), update {copy1, to:v2} (M1), update {copyMerge, to:v2} (N5/N5b)
       const pub1 = call2("olive", "publish", { from: "old-lamp", name: "bp-lamp-v1" });
       const h1 = pub1.notes?.find((n: any) => n.record)?.record;
       const copy1 = call2("olive", "create", { from: h1, id: "bp-copy-1" });
+      call2("olive", "create", { from: h1, id: "bp-copy-merge" });
+      call2("olive", "set", { id: "bp-copy-merge", component: "particles", value: { effect: "fire", playing: false, scale: 1, at: [0, 0.4, 0] } });
       call2("olive", "create", { id: "old-lamp-sub", model: "crate", components: { parent: { to: "old-lamp" }, particles: { effect: "smoke" } } });
       patchAtOnDisk("old-lamp", [0, 0.8, 0]);
       patchAtOnDisk("old-lamp-sub", [0, 0.2, 0]);
@@ -275,14 +277,30 @@ const cases: Case[] = [
       const h2 = pub2.notes?.find((n: any) => n.record)?.record;
       const copy2 = call3("olive", "create", { from: h2, id: "bp-copy-2" });
       const upd = call3("olive", "update", { copy: "bp-copy-1", to: h2 });
+      const updP = structuredClone(w3.state().entities["bp-copy-1"]?.c.particles);
+      const updMerge = call3("olive", "update", { copy: "bp-copy-merge", to: h2 });
+      const updMergeP = structuredClone(w3.state().entities["bp-copy-merge"]?.c.particles);
+      // M1 (r3): undo of update, undo of drop `at`, undo of delete, and owner rollback all restore stored `at`
+      const undoUpd = call3("olive", "undo", { act: upd.act });
+      const afterUndoUpd = structuredClone(w3.state().entities["bp-copy-1"]?.c.particles);
       const changeAt = call3("olive", "set", { id: "old-torch", component: "particles", value: { effect: "fire", playing: false, scale: 1, at: [0, 0.5, 0] } });
       const dropAt = call3("olive", "set", { id: "old-torch", component: "particles", value: { effect: "fire", playing: false, scale: 1 } });
-      return { pub1: show(pub1), copy1: show(copy1), pub2: show(pub2), copy2: show(copy2), upd: show(upd),
-        updP: w3.state().entities["bp-copy-1"]?.c.particles,
+      const afterDrop = structuredClone(w3.state().entities["old-torch"]?.c.particles);
+      const undoDrop = call3("olive", "undo", { act: dropAt.act });
+      const afterUndoDrop = structuredClone(w3.state().entities["old-torch"]?.c.particles);
+      const delTorch = call3("olive", "delete", { id: "old-torch" });
+      const undoDel = call3("olive", "undo", { act: delTorch.act });
+      const afterUndoDel = structuredClone(w3.state().entities["old-torch"]?.c.particles);
+      const bobDel = call3("bob", "delete", { id: "old-torch-copy" });
+      const rb = call3("olive", "undo", { actor: "bob", since: { seq: undoDel.seq, head: undoDel.head } });
+      const afterRb = structuredClone(w3.state().entities["old-torch-copy"]?.c.particles);
+      return { pub1: show(pub1), copy1: show(copy1), pub2: show(pub2), copy2: show(copy2), upd: show(upd), updP,
+        updMerge: show(updMerge), updMergeP, undoUpd: show(undoUpd), afterUndoUpd,
+        undoDrop: show(undoDrop), afterUndoDrop, undoDel: show(undoDel), afterUndoDel, rb: show(rb), afterRb,
         r: show(ok), v: comp(s, "hearth", "particles"), badCode: code(badAt), badWhy: badAt.refused?.reason,
         rx: show(rx), used: show(used), toggled,
         dup: show(dup), dupP: w2.state().entities["old-torch-copy"]?.c.particles,
-        changeAt: code(changeAt), dropAt: show(dropAt), afterDrop: w3.state().entities["old-torch"]?.c.particles }; },
+        changeAt: code(changeAt), dropAt: show(dropAt), afterDrop }; },
     good: (o) => o.r === "ok" && o.v?.playing === true && o.v?.scale === 1 && o.v?.effect === "fire"
       && o.badCode === "shape" && /child entity/i.test(o.badWhy ?? "")
       && o.rx === "ok" && o.used === "ok" && o.dup === "ok"
@@ -290,7 +308,12 @@ const cases: Case[] = [
       && JSON.stringify(o.dupP?.at) === "[0,0,0]" && o.dupP?.playing === false
       && o.pub1 === "ok" && o.copy1 === "ok" && o.pub2 === "ok" && o.copy2 === "ok" && o.upd === "ok"
       && JSON.stringify(o.updP?.at) === "[0,0.8,0]"
-      && o.changeAt === "shape" && o.dropAt === "ok" && o.afterDrop?.at === undefined },   // an Essential is stored by its name, as written (R 10-17)
+      && o.updMerge === "ok" && o.updMergeP?.playing === false && JSON.stringify(o.updMergeP?.at) === "[0,0.8,0]"
+      && o.undoUpd === "ok" && JSON.stringify(o.afterUndoUpd?.at) === "[0,0.4,0]"
+      && o.changeAt === "shape" && o.dropAt === "ok" && o.afterDrop?.at === undefined
+      && o.undoDrop === "ok" && JSON.stringify(o.afterUndoDrop?.at) === "[0,0,0]"
+      && o.undoDel === "ok" && JSON.stringify(o.afterUndoDel?.at) === "[0,0,0]"
+      && o.rb === "ok" && JSON.stringify(o.afterRb?.at) === "[0,0,0]" },   // an Essential is stored by its name, as written (R 10-17)
   { id: "X2", what: "the first protocol's flat bag is refused in a write, and the refusal says today's spelling (effect, params, child entity for origin) and cites PROTOCOL §4", run(s) { cast(s); thing(s, "hearth");
       const r = s.call("olive", "set", { id: "hearth", component: "particles", value: { preset: "fire", count: 100, origin: [0, 0.2, 0] } }); return { code: code(r), why: r.refused?.reason, fix: r.refused?.fix }; },
     good: (o) => o.code === "shape" && /effect: 'fire'/.test(o.why ?? "") && /params: \{count\}/.test(o.why ?? "") && /child entity/.test(o.why ?? "") && /PROTOCOL §4/.test(o.fix ?? "") },
@@ -348,7 +371,7 @@ const cases: Case[] = [
       return { tr: TV1.TRANSLATOR, cid, parent: c.parent?.to, pos: c.transform?.pos, p: c.particles, imp: c["imported:particles"], hostHas: ents.f78c7ab8?.particles !== undefined,
         farPos: farC.transform?.pos, farAdj: (r.stats?.adjusted ?? []).some((a: any) => a.id === farCid && a.field === "origin"),
         gunOnHost: ents.gun1?.particles?.part === "barrel" && !ents[gunCid] && JSON.stringify(ents.gun1?.["imported:particles"]?.origin) === "[0,0.3,0]",
-        encHostOk: !!planHost && !!ents[planHost] && planHost !== TV1.emitterChildId("lamp:1", ""),
+        encHostOk: planHost === TV1.emitterChildId(TV1.enc("lamp:1"), "") && !!ents[planHost] && planHost !== TV1.enc("lamp:1") && planHost !== TV1.emitterChildId("lamp:1", ""),
         back: PE.instanceOf?.({ preset: "fire", seed: 781526, origin: [0, 0.18, 0], count: 150, quality: "auto" }) }; },
     // @12 (R 10-17): an Essential keeps its name; @54 (2026-12-15): nonzero origin lifts onto a child entity's transform.pos
     good: (o) => translatorVersion(o.tr) >= 54 && o.parent === "f78c7ab8" && !o.hostHas && JSON.stringify(o.pos) === "[0,0.18,0]"
