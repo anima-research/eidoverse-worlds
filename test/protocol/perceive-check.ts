@@ -21,6 +21,10 @@
 //       reaches Vic in his cut, not on the log before it
 //   WB11 the body-inbox frame a server pushes a viewer without inspect is the inbox verb's projection (a hidden thing's script is script:@world)
 //   WB12 the debug frame's scripts roster, a script's log and others' debug lines aren't told a viewer without inspect
+//   WB13 a person's pose names no thing a viewer without inspect can't perceive (a seat, a held thing pressed use on, a
+//        climbed route), in the frame broadcast and in a late joiner's `present`; a thing they can see is still named
+//   WB14 a hidden private booth a viewer without inspect stands in is "this space" in their speech-state (its privacy
+//        notice still goes), never its label; the owner standing there is told its label
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -72,6 +76,9 @@ const MUTANTS = [
   ["the debug frame's scripts roster told to everyone", "server/messages.ts", "events: (all ? c.world.scripts.list() : []).map(", "events: c.world.scripts.list().map(", ["WB12"]],
   ["a script's debug log told to everyone", "server/messages.ts", "const b = all ? c.world.scripts.inspect(", "const b = true ? c.world.scripts.inspect(", ["WB12"]],
   ["others' debug lines told to everyone", "server/messages.ts", " && (all || e.who === c.id))", ")", ["WB12"]],
+  ["the frame broadcast's poses sent as they are", "server/server.ts", "c.ws.send(named && !w.sight.inspects(c) ? seenData() : data);", "c.ws.send(data);", ["WB13"]],
+  ["the join's present poses sent as they are", "server/server.ts", "pose: w.sight.poseFor(c, settledPose(o.lastPose)),", "pose: settledPose(o.lastPose),", ["WB13"]],
+  ["a booth's label told to a listener who doesn't perceive it", "server/speech-gate.ts", "const named = (v: any) => (v && this.w.sight && !this.w.sight.perceives(c, v.id) ?", "const named = (v: any) => (false ?", ["WB14"]],
   ["CONTROL (no-op: must stay green)", "server/sight.ts", "export const VIEW_MS = 66;", "export const VIEW_MS = 66;", []],
 ];
 if (argv.includes("--mutants")) {
@@ -377,6 +384,44 @@ if (runs("WB12")) {
       && masked(v[1], trap ?? "?") === masked(absent, "zzwb12nothing") && a[0].includes(trap ?? "?") && a[2].includes(trap ?? "?"),
     "WB12 the debug frame tells a viewer without inspect no script (the roster is empty, a script by its id answers as one that isn't there) and only its own debug lines; the owner reads the roster and the line naming the trap",
     { vic: v.map((x) => x.slice(0, 160)), ann: a.map((x) => x.includes(trap ?? "?")), absent: absent.slice(0, 120) });
+}
+
+// ---- WB13: a pose names no thing the viewer can't perceive ----
+if (runs("WB13")) {
+  const mk = (label, hidden) => ann.req("create", { components: { transform: tf([5, 0, -5]), label, ...(hidden ? { hidden: true } : {}) } });
+  const [h, v] = [await mk("WB13-HIDDEN-SEAT", true), await mk("WB13-SEEN-SEAT", false)];
+  const hid = h.refs?.[0]?.id ?? Object.values(h.ids ?? {})[0], seen = v.refs?.[0]?.id ?? Object.values(v.ids ?? {})[0];
+  // the pose the stock client sends while sat on it, pressing use on it in hand, on its route (client/lib/net.js sendPose)
+  const pose = (id, x) => ({ p: [5, 0.4, x], yaw: 0, seat: { to: id }, use: { id, hand: "right" }, climb: { host: id, progress: 0.5 } });
+  const frames = async (s, k, x) => { await tryUntil("Ann's pose reaches them", () => s.msgs.slice(k).some((m) => m.type === "frame" && m.poses?.Ann?.p?.[2] === x), { ms: 3000, step: 25 }).catch(() => {});
+    return s.msgs.slice(k).filter((m) => m.type === "frame" && m.poses?.Ann); };
+  let kv = vic.msgs.length; ann.send({ type: "pose", pose: pose(seen, -5.1) });
+  const vSeen = (await frames(vic, kv, -5.1)).at(-1)?.poses?.Ann ?? null;
+  kv = vic.msgs.length; const ka = ann.msgs.length; ann.send({ type: "pose", pose: pose(hid, -5.2) });
+  const vf = await frames(vic, kv, -5.2), af = await frames(ann, ka, -5.2), vHid = vf.at(-1)?.poses?.Ann ?? null;
+  const late = await sock("Zed13"), present = late.msgs.find((m) => m.type === "snapshot")?.present?.find((o) => o.id === "Ann")?.pose ?? null;
+  ok(h.ok && v.ok && vSeen?.seat?.to === seen && vSeen?.use?.id === seen && vSeen?.climb?.host === seen
+      && !!vHid && vHid.p?.[2] === -5.2 && !("seat" in vHid) && !("use" in vHid) && !("climb" in vHid) && !JSON.stringify(vf).includes(hid ?? "?")
+      && JSON.stringify(af).includes(hid ?? "?") && !!present && !("seat" in present) && !late.text(0).includes(hid ?? "?"),
+    "WB13 a person's pose names no thing a viewer without inspect can't perceive: sat on a hidden seat, pressing use on it and climbing it, the owner's frames reach Vic and a late joiner's present without its id (the pose still goes), the owner reads it, and a thing Vic can see is named as before",
+    { made: [h.ok, v.ok], seen: JSON.stringify(vSeen).slice(0, 200), hid: JSON.stringify(vHid).slice(0, 200), vicNamed: JSON.stringify(vf).includes(hid ?? "?"), annNamed: JSON.stringify(af).includes(hid ?? "?"),
+      present: JSON.stringify(present).slice(0, 200), lateNamed: late.text(0).includes(hid ?? "?") });
+  late.close();
+}
+
+// ---- WB14: speech-state names a booth the listener doesn't perceive as a place ----
+if (runs("WB14")) {
+  const bo = await ann.req("create", { components: { transform: tf([30, 0, 30]), hidden: true, label: "WB14-BOOTH", zone: { shape: "box", size: [4, 4, 4] }, "audio-volume": { label: "WB14-SECRET-BOOTH", inOut: 0 } } });
+  const booth = bo.refs?.[0]?.id ?? Object.values(bo.ids ?? {})[0];
+  const enter = async (s, name) => { const k = s.msgs.length; s.send({ type: "pose", pose: { p: [30, 0.4, 30], yaw: 0 } });
+    await tryUntil(`${name}'s speech-state in the booth`, () => s.msgs.slice(k).some((m) => m.type === "speech-state" && m.zone?.id === booth), { ms: 3000, step: 25 }).catch(() => {});
+    return s.msgs.slice(k).filter((m) => m.type === "speech-state").at(-1) ?? null; };
+  const v = await enter(vic, "Vic"), a = await enter(ann, "Ann");
+  ok(bo.ok && v?.zone?.id === booth && v.zone.label === "this space" && /^Entered this space\. People outside can't hear or read you here/.test(v.zone.notice ?? "") && !/WB14/.test(JSON.stringify(v))
+      && a?.zone?.label === "WB14-SECRET-BOOTH",
+    "WB14 a hidden private booth a viewer without inspect stands in is \"this space\" in their speech-state, never its label, and its privacy notice still goes; the owner standing there is told its label",
+    { made: bo.ok, vic: JSON.stringify(v?.zone ?? null).slice(0, 300), ann: a?.zone?.label ?? null });
+  for (const s of [vic, ann]) s.send({ type: "pose", pose: { p: [0, 0.4, 0], yaw: 0 } });
 }
 
 ann.close(); vic.close();

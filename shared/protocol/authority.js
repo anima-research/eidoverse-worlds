@@ -141,8 +141,9 @@ export function request(w, actor, verb, args = {}) {
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (e instanceof Refusal) { noteCode(e.code); if (!UNLOGGED_REFUSALS.has(e)) logRefusal(w, actor, verb, asked, e.code); const { code, reason, fix, ...rest } = e;
       const r = { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } };
-      const told = CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, w.everIds?.()) : r;
-      return unalias(told); }
+      const told = unalias(CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, w.everIds?.()) : r);
+      if (e.real && told?.refused) Object.defineProperty(told.refused, "real", { value: e.real });   // refuse.js cantRun: for the authority's records only
+      return told; }
     throw e;
   } finally { exit(); }
 }

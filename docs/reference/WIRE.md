@@ -191,7 +191,8 @@ Every message belongs to exactly one plane:
   normalized `[x,y,z,w]`: the full body's orientation, e.g. a swimmer's tilt) and
   `locomotion` (`{mode?, medium?, body?}`, strings ≤ 32: descriptive, never
   authority; docs/reference/UNDERWATER-PRESENCE.md); both ride `frame`, `present[].pose`
-  and `restore`.
+  and `restore`. To a connection without inspect, a pose's `seat`, `use` and `climb`, in `frame` and
+  `present[].pose`, go only when the thing they name is one it gets on the log (server/sight.ts posesSeen).
 - `clock` — `{t0, t}`: the answer to a client's `clock {t0}` (`t0` echoed, `t`
   the authority clock): a round-trip clock sample (`client/lib/serverclock.js`).
   `{t}` alone (no `t0`): the authority clock sent just before each `snapshot`
@@ -226,7 +227,7 @@ Every message belongs to exactly one plane:
   - `pitch`: `first` only. Gaze tilt in degrees, clamped to [-85, 85]; positive looks up, negative looks down. Omitted keeps the existing gaze of about −4.3° (dropped 0.6 m over 8 m).
 - `renderer-travel` — `{world}`: the broker sends an idle roaming renderer to a world no renderer serves; it re-joins there on the same socket.
 - `notice` — `{text}`: something the person should know now that isn't chat (a timed grant ending in five minutes). Shown as a toast and a chat line.
-- `speech-state` — `{proximity, near, radius, effectiveRadius, earmuffs, inRange, zone}`: debounced per-listener speech status (who can hear you now, effective radius, and active `audio-volume` zone; `zone.notice` is server-authored and present strictly when `inOut === 0`, disclosing owner `readChat` access). Never logged.
+- `speech-state` — `{proximity, near, radius, effectiveRadius, earmuffs, inRange, zone}`: debounced per-listener speech status (who can hear you now, effective radius, and active `audio-volume` zone; `zone.notice` is server-authored and present strictly when `inOut === 0`, disclosing owner `readChat` access). To a listener without inspect, a zone on a thing they don't perceive is labelled "this space" (`zone.label` and the notice). Never logged.
 - `world-forked`, `world-reset` — admin outcomes.
 - `avatar-updated` / `avatar-profile-updated` — library changes (VRM upload,
   profile edit), broadcast to every world.

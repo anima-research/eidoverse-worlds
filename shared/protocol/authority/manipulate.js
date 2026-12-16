@@ -7,7 +7,7 @@ import { REACH, SHOVE } from "../physconst.js";
 import { reachTo, massOf, shoveCap, sweptCovers } from "../../shove.js";
 import { r3, noNeg0 } from "../round.js";
 import { shapeError, isBoxShape } from "../shapes.js";
-import { UP } from "./ctx.js";
+import { CTX, UP } from "./ctx.js";
 import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
 import { VOLATILE, readback, delOp, holdsCustody, isE, lockedC, opsQuiet, scratch, setOp } from "./storage.js";
 import { ancestors, descendants, qYaw, worldT } from "./math.js";
@@ -85,7 +85,7 @@ const fliesIn = (st, id) => !!st.entities["@world"]?.c["physics-engine"] && st.e
 function socketTaken(st, id, x, w) {
   if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return { code: "occupied", why: "something already sits in that socket" };   // a held thing keeps its parent until let go: not in it
   const sat = w ? occupantOn(w, st, x.id, null) : null; if (sat?.who) return { code: "occupied", why: `${said(sat.who)} sits in that socket` };
-  const lk = [x.id, ...ancestors(st, x.id)].find((k) => lockedC(st.entities[k]?.c)); if (lk) return { code: "locked", why: `${lk} is locked`, lock: lk };
+  const lk = [x.id, ...ancestors(st, x.id)].find((k) => lockedC(st.entities[k]?.c)); if (lk) return { code: "locked", why: CTX.seen ? "that socket can't take it right now" : `${lk} is locked`, lock: lk };   // a lock is inspection (bodyverbs.js lockedOut)
   return null;
 }
 function snapTarget(st, id, g, p, w = null) {

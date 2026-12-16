@@ -155,7 +155,7 @@ const REPLY = {
 /** Where a refusal to such a reader names things and people, and its words; the same rule (U for a field not listed). */
 const REFUSED = { code: W, reason: W, fix: W, needs: W, example: W, pose: W, at: W, class: W, until: W, offers: W, stripped: W, features: W, verb: W,
   component: W, act: W, acts: W, cause: W, status: W, index: W, limit: W, name: W, version: W,
-  id: T, thing: T, by: A, pausedBy: A, didYouMean: S, blocker: S,
+  id: T, thing: T, by: A, didYouMean: S, blocker: S,
   skipped: [NAMES], problems: [NAMES], ops: [{ id: T, index: W, op: W, component: W, lift: W }] };
 /** Who a script acting from a thing the reader can't perceive is to them: @world's own script, so the two can't be told
  *  apart (actorSeen, refuse.js said). */
@@ -208,7 +208,13 @@ export function perceivedReply(r, st, sees = (x) => perceivable(st, x), ever = n
     : (kind === T || MINTED.test(s)) && hides(s) ? undefined : s), sees);
 }
 /** A field the table doesn't type: untold; in a test (untypedLoud) it throws, naming where it stands. */
-const untold = (path) => { if (LOUD) throw new Error(`perceive.js: ${path} reaches a reader without inspect untyped; list it in REPLY or REFUSED`); };
+const untold = (path) => { if (LOUD) throw new Error(`perceive.js: ${path} reaches a reader without inspect untyped; list it in REPLY or REFUSED`);
+  // in production it goes quietly, so say so once per field's shape (list places as []), where an operator or a CI log
+  // sees it: failing closed drops a word a reader may have wanted. The path is field names; a record keyed by ids and
+  // not typed *keys would put an id here, in the operator's own console only
+  const k = path.replace(/\[\d+\]/g, "[]"); if (UNTOLD.has(k) || UNTOLD.size >= 256) return; UNTOLD.add(k);
+  console.warn(`perceive.js: ${k} not told to a reader without inspect: REPLY and REFUSED don't list it`); };
+const UNTOLD = new Set();
 /** The fields of a viewer's own request entry they are told (its args as they sent them, and what the act was); how it
  *  ran (the script it ran, a handler's author and grant, a sponsor) is inspection. */
 const OWN_BODY = new Set(["args", "held", "action", "undoes", "inverse", "handled", "release", "socket", "volley", "radius", "power", "tiles", "clamped",

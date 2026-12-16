@@ -1298,9 +1298,11 @@ one projection every reader goes through.
   names a thing never names one they can't perceive, and every other string is a word, never read as an id, since a
   world's ids can be ordinary words (a hidden thing called `sit` takes no `sit` out of any reply). A field a reply
   doesn't declare for such a reader isn't sent. A string spelled like a minted id is read as one in any field read as a
-  word. A handler that can't run, and an edit lock on what they pick up, put or punt, answer one line (`<thing>'s
-  '<action>' can't run right now`, code `rights`), never the lock or who set it. Asking to inspect a thing you can see
-  answers `rights`.
+  word. A handler that can't run, and an edit lock on what they pick up, put, punt or drive, answer one line (`<thing>'s
+  '<action>' can't run right now`, code `rights`), never the lock or who set it; a locked socket a put or a snap passes
+  over "can't take it right now". The authority's own records keep the true reason. Another person's pose names a
+  thing (a seat, a held thing, a route) only when they get that thing. Asking to inspect a thing you can see answers
+  `rights`.
   A reference to such a thing (a look-at's target, a story's mark) is taken out of what they read, and so is what their
   own acts changed on it, in the reply and in `history`. How their own act ran (the script it ran, a handler's grant)
   is inspection, and a script on a thing they can't perceive acts and speaks as `script:@world`, the name `@world`'s own scripts

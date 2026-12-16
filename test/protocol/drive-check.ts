@@ -56,6 +56,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a raw q is kept", "protocol/authority/drive.js", "const next = { pos: a.pos, q: qNorm(a.q) ?? a.q }", "const next = { pos: a.pos, q: a.q }", ["D22"]],
   ["an edit's move is committed over", "protocol/authority/drive.js", "if (L.logged === undefined || loggedKey(st, host) === L.logged) return false;", "return false;", ["D23", "D24"]],
   ["a hull's own blocks makes it a ghost", "protocol/authority/drive.js", "if (!e || solidOff(e.c)) return null;", "if (!e || solidOff(e.c, \"hulls\")) return null;", ["D28"]],
+  ["a lock told to a driver without inspect", "protocol/authority/drive.js", "    if (lock && CTX.seen) cantRun(a.id, \"drive\", \"locked\");", "", ["D9"]],
   ["CONTROL (no-op: must stay green)", "drive.js", "export const LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", "export const  LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", []],
 ];
 if (argv.includes("--mutants")) await runMutants("drive-check", MUTANTS, {
@@ -194,12 +195,14 @@ await C("D8", "a held lease commits every few seconds (why periodic): a long dri
   return [c.length >= 1 && c.every((e: any) => e.body?.why === "periodic") && posOf(s)[2] > 0 && c2.length === 1 && c2[0].body?.why === "periodic" && JSON.stringify(posOf(t)) === "[0,1,1.5]",
     { commits: c.map((e: any) => e.body), pos: posOf(s), c2: c2.map((e: any) => e.body), pos2: posOf(t) }]; });
 
-await C("D9", "the lock and station.who gate who may drive: a locked hull's steps are refused locked; a helm for builders refuses a basic-role participant's use", () => {
+await C("D9", "the lock and station.who gate who may drive: a locked hull's steps are refused locked (to a driver without inspect, a lock's one line: roles-check IN18); a helm for builders refuses a basic-role participant's use", () => {
   const s = session(); s.board("vic"); s.call("set", { id: "hull", component: "lock", value: true });
-  const locked = s.call("drive", { id: "hull", pos: [0, 1, 1], q: [0, 0, 0, 1] }, "vic");
+  const basic = s.call("drive", { id: "hull", pos: [0, 1, 1], q: [0, 0, 0, 1] }, "vic");
+  inspecting(s); const locked = s.call("drive", { id: "hull", pos: [0, 1, 1], q: [0, 0, 0, 1] }, "vic");
   const t = session({ seats: false }); t.call("create", { id: "helm", components: helm("hull", { who: "builder" }) });
   const who = t.board("vic");
-  return [locked.refused?.code === "locked" && who.refused?.code === "rights", { locked: show(locked), who: show(who) }]; });
+  return [basic.refused?.code === "rights" && basic.refused?.reason === "hull's 'drive' can't run right now" && !/lock/.test(JSON.stringify(basic)) && locked.refused?.code === "locked" && who.refused?.code === "rights",
+    { basic: show(basic), locked: show(locked), who: show(who) }]; });
 
 await C("D10", "the step is swept, not only its end: a 50 m/s hull's 18 m step clean through a 0.2 m wall is refused solid naming the wall (the end pose is clear of it); the same step with no wall is taken", () => {
   const fast = { ...HULL, drive: { maxSpeed: 50, turnRate: 0.5 } };

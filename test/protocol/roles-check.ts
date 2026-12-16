@@ -24,7 +24,8 @@
 //       without inspect is decided from the act alone; a role on @world is the one write such a reader makes; a reply
 //       reads ids by where they stand, never as words; IN16 is noninterference: twin worlds, hidden things named with words
 //       (every string its replies carry), with non-words, or gone, must answer a reader without inspect byte for byte
-//       alike; IN17 keeps each round-6 collision as its own line; IN18 a lock is inspection (one line, as a handler's)
+//       alike; IN17 keeps each round-6 collision as its own line; IN18 a lock is inspection (one line, as a handler's, and in a socket's words); IN19 the record keeps
+//       the true reason (return-held)
 //   PL  the basic role (visitor → member → basic, none gone; member and guest reserved; a stored member reads as basic
 //       wherever a stored value is read: the fold, elide, a blueprint update, history; a stored guest is no role, and a
 //       who naming it admits owners only, admits included); W, LW `who` as a role id, {permission} or {roles}, and a lock's words
@@ -64,8 +65,10 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a reply field that names a thing read as words (attach)", "protocol/perceive.js", "attach: { to: T, host: T, socket: W,", "attach: { to: W, host: W, socket: W,", ["IN16"]],
   ["a settled thing read as a word (put, drop)", "protocol/perceive.js", "settled: { id: T, in: T, pos: W,", "settled: { id: W, in: W, pos: W,", ["IN16"]],
   ["a return's home read as a word", "protocol/perceive.js", "home: { parent: { to: T }, pos: W,", "home: { parent: { to: W }, pos: W,", ["IN16"]],
-  ["a lock told to a reader without inspect (grab, put, punt)", "protocol/authority/bodyverbs.js", "const lockedOut = (id, verb) => { if (CTX.seen) cantRun(id, verb); };", "const lockedOut = () => {};", ["IN18"]],
-  ["a lock met while held told to a reader without inspect", "protocol/authority/gate.js", "  if (CTX.seen) cantRun(op.id, CTX.verb);", "", ["IN18"]],
+  ["a lock told to a reader without inspect (grab, put, punt)", "protocol/authority/bodyverbs.js", "const lockedOut = (id, verb) => { if (CTX.seen) cantRun(id, verb, \"locked\"); };", "const lockedOut = () => {};", ["IN18"]],
+  ["a lock met while held told to a reader without inspect", "protocol/authority/gate.js", "  if (CTX.seen) cantRun(op.id, CTX.verb, \"locked\");", "", ["IN18"]],
+  ["a socket's lock told in words to a reader without inspect", "protocol/authority/manipulate.js", "why: CTX.seen ? \"that socket can't take it right now\" : `${lk} is locked`", "why: `${lk} is locked`", ["IN18"]],
+  ["the return-held record keeps what a basic holder was told", "protocol/authority/bodyverbs.js", "returnHeld(w, actor, id, r.refused?.real ?? r.refused?.code, \"left\");", "returnHeld(w, actor, id, r.refused?.code, \"left\");", ["IN19"]],
   ["a note on a hidden thing told without its id", "protocol/perceive.js", "      if (isObj(x) && isObj(s) && s.id === T && typeof x.id === \"string\" && at(x.id, T, `${p}.id`) === undefined) return;\n", "", ["IN15"]],
   ["a key naming a hidden thing kept", "protocol/perceive.js", "inFlight: { \"*keys\": T, \"*\": W },", "inFlight: W,", ["IN15"]],
   ["a use's @world script array told", "protocol/perceive.js", "world: new Via((v) => (Array.isArray(v) ? undefined : v), W),", "world: W,", ["IN15"]],
@@ -581,7 +584,7 @@ const cases: Case[] = [
         // text that starts "script:" is text, not a script's name
         text: R({ ok: false, refused: { code: "c", reason: "r", fix: "script: its name (script:<name>)" } }),
         // a deleted thing ("gone": the world had it) is as unseen as a hidden one; an id no thing ever had is a word
-        gone: [JSON.stringify(P.perceivedReply({ ok: false, refused: { code: "c", reason: "r", by: "script:gone", pausedBy: "script:never" } }, st, undefined, new Set(["gone"]))),
+        gone: [JSON.stringify(P.perceivedReply({ ok: false, refused: { code: "c", reason: "r", by: "script:gone", problems: [{ by: "script:never" }] } }, st, undefined, new Set(["gone"]))),
           (() => { const prev = { seen: CX.CTX.seen, mintW: CX.CTX.mintW }; CX.CTX.seen = (x: string) => x === "door"; CX.CTX.mintW = { state: () => st, everIds: () => new Set(["gone", ...Object.keys(st.entities)]) };
             try { return ["script:gone", "script:trap", "script:door", "script:never"].map((x) => RF.said(x)); } finally { Object.assign(CX.CTX, prev); } })()],
         minted: R({ ok: false, refused: { code: "c", reason: "r", verb: M, needs: [M, "door"], example: "abcdefghijklmnopqrstuvwxyz" } }) }; },
@@ -591,7 +594,7 @@ const cases: Case[] = [
       && o.refused === '{"ok":false,"refused":{"code":"c","reason":"the trap by the door","by":"script:@world","verb":"script:trap","needs":["trap","door"],"example":{"verb":"trap","trap":"kept"},"offers":"trap","didYouMean":["trap","sit"]}}'
       && o.loud.join() === ".refused.zz reaches,.zz reaches" && o.quiet.join() === '{"ok":false,"refused":{"code":"c","reason":"r"}},{"ok":true}' && o.script === '{"ok":true}'
       && o.text === '{"ok":false,"refused":{"code":"c","reason":"r","fix":"script: its name (script:<name>)"}}'
-      && o.gone[0] === '{"ok":false,"refused":{"code":"c","reason":"r","by":"script:@world","pausedBy":"script:never"}}' && o.gone[1].join() === "script:@world,script:@world,script:door,script:never"
+      && o.gone[0] === '{"ok":false,"refused":{"code":"c","reason":"r","by":"script:@world","problems":[{"by":"script:never"}]}}' && o.gone[1].join() === "script:@world,script:@world,script:door,script:never"
       && o.minted === '{"ok":false,"refused":{"code":"c","reason":"r","needs":["door"],"example":"abcdefghijklmnopqrstuvwxyz"}}' },
   { id: "IN16", what: "noninterference: each IN16 scenario is built three ways (its hidden things named with ordinary words, and more hidden things called by every string the reader's replies carry there; with non-words; and gone where only naming finds them, what is found by trying staying, renamed), and a reader without inspect sends the same requests to all three: the round-4 and round-5 cold reads' sequences (a seat, a helm and a socket under visible hosts, a wall between them and a ball, a prop where a thing a handler moved used to be, a reset whose author lost build, a reset that would make two helms, a thing resting on a crate in a world whose engine isn't carried, a hidden arrival place and a fall back to one, an undo of a use that wrote an inspection component a builder changed since), chat, a seat, a throw and its rest, then every verb with arguments built from its spec, each thing's id in every id argument; every reply, and what the wire sends them of every entry, is the same in all three; in the non-word world every thing's id stands where perceive.js's table reads a thing; every verb that can answer such a reader ok does", run() {
       const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = (size: number[]) => ({ shape: "box", size });
@@ -841,9 +844,33 @@ const cases: Case[] = [
         return [g, p, q, h]; };
       const vic = asks("vic"), bea = asks("bea");
       const said = (r: any) => [r?.code ?? "ok", r?.reason ?? "", "lock" in (r ?? {}), /bob/.test(JSON.stringify(r ?? null))];
-      return { vic: vic.map(said), bea: bea.map(said) }; },
+      // in words too: a host with one socket taken and one locked, and a drop past the locked one (manipulate.js socketTaken)
+      s.call("bob", "create", { id: "rack2", components: { label: "rack2", mesh: box([0.4, 0.8, 0.2]), transform: T([-0.5, 0, 1.5]) } });
+      for (const [id, name, x] of [["s1", "left", 0], ["s2", "right", 0.1]]) s.call("bob", "create", { id, components: { parent: { to: "rack2" }, transform: { pos: [x, 0.9, 0] }, socket: { name, accepts: ["key"], radius: 0.3 } } });
+      s.call("bob", "create", { id: "plug", components: { parent: { to: "s1" }, label: "plug", mesh: box([0.05, 0.05, 0.05]), transform: { pos: [0, 0, 0] } } });
+      s.call("bob", "create", { id: "key2", components: { label: "key2", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic", fits: ["key"] }, transform: T([0, 0, 1.9]) } });
+      set(s, "bob", "lock", true, "s2");
+      const words = (who: string) => { s.call(who, "move", { to: [0, 0, 1.5] }); s.advance(2000); s.call(who, "grab", { id: "key2" });
+        const q = s.call(who, "put", { id: "key2", to: "rack2" }), d = s.call(who, "drop", { id: "key2", pos: [-0.4, 0.9, 1.5] });
+        s.call(who, "grab", { id: "key2" }); s.call(who, "put", { id: "key2", pos: [0, 0, 1.9] });
+        return [q?.refused?.code ?? "ok", q?.refused?.reason ?? "", d?.ok ?? d, (d?.notes ?? []).filter((n: any) => n.passedOver?.to === "s2").map((n: any) => n.why)]; };
+      return { vic: vic.map(said), bea: bea.map(said), vicWords: words("vic"), beaWords: words("bea") }; },
     good: (o) => o.vic.every((x: any, i: number) => x[0] === "rights" && x[1] === `${["box's 'grab'", "box's 'punt'", "rack's 'put'", "key's 'put'"][i]} can't run right now` && !x[2] && !x[3])
-      && o.bea.every((x: any) => x[0] === "locked" && x[2] && x[3]) },
+      && o.bea.every((x: any) => x[0] === "locked" && x[2] && x[3])
+      && o.vicWords[0] === "occupied" && /right: that socket can't take it right now/.test(o.vicWords[1]) && !/lock/.test(o.vicWords[1]) && o.vicWords[2] === true && JSON.stringify(o.vicWords[3]) === JSON.stringify(["that socket can't take it right now"])
+      && o.beaWords[0] === "occupied" && /right: s2 is locked/.test(o.beaWords[1]) && JSON.stringify(o.beaWords[3]) === JSON.stringify(["s2 is locked"]) },
+  { id: "IN19", what: "the authority's own record holds what is true, not what a reader was told: a basic holder's leave whose drop meets a lock answers the one line, and the return-held act it writes says locked; the live log sends the holder that act only as a commitment, and their history doesn't list it", run(s) { cast(s);
+      set(s, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+      s.call("bob", "create", { id: "key", components: { label: "key", mesh: { shape: "box", size: [0.1, 0.1, 0.1] }, grabbable: { who: "basic" }, transform: { pos: [0, 0, 0.4], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
+      s.call("vic", "move", { to: [0, 0, 0] }); s.advance(2000); const g = s.call("vic", "grab", { id: "key" }); set(s, "bob", "lock", true, "key");
+      const l = s.call("vic", "leave", {}), rh = [...s.w().entries].reverse().find((e: any) => e?.verb === "return-held");
+      // what the live log sends the holder (server/sight.ts prepare: perceive.js entryFor), and their history (others' acts are inspection)
+      const st = s.w().state(), base = P.baseKinds(st), kind = (id: string) => P.kindFor({ all: false, actor: "vic" }, base, id);
+      const told = rh ? P.entryFor(rh, { all: false, actor: "vic" }, kind, kind, st) : null;
+      const hist = JSON.stringify(s.call("vic", "history", { limit: 200 }));
+      return { g: g?.ok ?? g, dropped: l?.dropped?.[0]?.refused ?? null, rec: rh?.body ?? null, told, hist: [/return-held/.test(hist), /locked/.test(hist)] }; },
+    good: (o) => o.g === true && o.dropped === "key's 'drop' can't run right now" && o.rec?.why === "locked" && o.rec?.holder === "vic"
+      && !!o.told && Object.keys(o.told.body ?? {}).join() === "commitment" && !/locked/.test(JSON.stringify(o.told)) && o.hist.join() === "false,false" },
   { id: "B1", what: "(recut B1) no `role` variable compared to a built-in role name outside shared/protocol/roles.js, in shared/ server/ client/ mcpl/ (a roleOf(...) === \"owner\" call isn't checked)", run() {
       const hits: string[] = []; const RX = /\brole\s*[!=]==?\s*["'](owner|builder|moderator|basic|member|visitor|none)["']|["'](owner|builder|moderator|basic|member|visitor)["']\s*[!=]==?\s*[\w.?]*role\b|\[[^\]]*["'](builder|owner)["'][^\]]*\]\.includes\([\w.?]*role\)/;
       const walk = (d: string) => { for (const e of fs.readdirSync(TREE + d, { withFileTypes: true })) { const rel = d + "/" + e.name;

@@ -11,6 +11,8 @@ import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 import { opsOf } from "../shared/protocol/fold.js";
 import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
+/** What a speech-state calls a booth its listener doesn't perceive. */
+const UNSEEN_ZONE = "this space";
 import { liveWorldPose } from "../shared/protocol/simlayer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
@@ -912,8 +914,11 @@ export class SpeechGate {
       if (heldVol) hold.sig = volSigOne(heldVol);
     }
 
-    const activeZone = hold.id ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null;
-    const activeVols = activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : [];
+    // a booth this listener doesn't perceive (a proxy: its id goes, its label doesn't, perceive.js PROXY_FIELDS) is named
+    // as a place in what they're told, never by its label or name; its privacy notice still goes (server/sight.ts)
+    const named = (v: any) => (v && this.w.sight && !this.w.sight.perceives(c, v.id) ? { ...v, label: UNSEEN_ZONE } : v);
+    const activeZone = named(hold.id ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null);
+    const activeVols = (activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : []).map(named);
     const nowPrivateVols = activeVols.filter((v) => v.inOut === 0);
     const nowPrivate = nowPrivateVols.length > 0;
     const prevPrivIds = this.lastSentPrivate.get(c) ?? [];

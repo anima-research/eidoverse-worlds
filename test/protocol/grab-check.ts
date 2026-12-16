@@ -73,7 +73,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["snapping: within the radius", "protocol/authority/manipulate.js", "if (d > socketRadius(sk)) continue;", "", ["R5", "R5s"]],
   ["snapping: fits meets accepts", "protocol/authority/manipulate.js", "if (!fitsSocket(g, sk)) continue;", "", ["R6"]],
   ["snapping: an occupied socket is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return", "if (false) return", ["R6", "R6a"]],
-  ["snapping: a locked host is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (lk) return { code: \"locked\", why: `${lk} is locked`, lock: lk };", "", ["R6", "R6a"]],
+  ["snapping: a locked host is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (lk) return { code: \"locked\", why: CTX.seen ? \"that socket can't take it right now\" : `${lk} is locked`, lock: lk };", "", ["R6", "R6a"]],
   ["an aimed put lists a socket the asker can't perceive", "protocol/authority/bodyverbs.js", " && E[k].c.parent?.to === host && !unseen(k)).map(sock);", " && E[k].c.parent?.to === host).map(sock);", ["R6a"]],
   ["an aimed put: fits meets accepts", "protocol/authority/bodyverbs.js", "const fit = live.filter((x) => fitsSocket(g, x.sock));", "const fit = live;", ["R6a"]],
   ["an aimed put: the free socket nearest the hand", "protocol/authority/bodyverbs.js", "const free = looked.filter((y) => !y.no).sort((p, q) => p.d - q.d);", "const free = looked.filter((y) => !y.no);", ["R6a"]],
@@ -430,7 +430,7 @@ const cases: Case[] = [
       const c = go("coin", [-0.2, 0.8, -0.15]); const a = go("k1", [0, 0.8, 0.1]); const b = go("k2", [0, 0.8, 0.1]);   // the coin first: the hook is free when it doesn't fit
       s.call("vic", "move", { to: [2.4, 0, 0.6] }, 1000); const d = go("k3", [3, 0.8, 0.1]);
       return { a: slotOf(s, "k1"), b: [show(b), comp(s, "k2", "parent") ?? null, b.notes?.find((n: any) => n.passedOver)?.why], c: [show(c), comp(s, "coin", "parent") ?? null], d: [show(d), comp(s, "k3", "parent") ?? null, d.notes?.find((n: any) => n.passedOver)?.why] }; },
-    good: (o) => o.a === "hook" && o.b[0] === "ok" && o.b[1] === null && /already sits/.test(o.b[2] ?? "") && o.c[0] === "ok" && o.c[1] === null && o.d[0] === "ok" && o.d[1] === null && /locked/.test(o.d[2] ?? "") },
+    good: (o) => o.a === "hook" && o.b[0] === "ok" && o.b[1] === null && /already sits/.test(o.b[2] ?? "") && o.c[0] === "ok" && o.c[1] === null && o.d[0] === "ok" && o.d[1] === null && o.d[2] === "that socket can't take it right now" },   // a lock: a basic holder's one line (roles-check IN18)
   { id: "R6a", what: "put {id, to, socket?} aims at one socket, by the snap's own check and your reach (not its radius): the free fitting one nearest your hand goes in, or it's refused with the reason and stays in your hand", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"], radius: 0.1 } }, { place: { at: [0, 0] } });
       s.call("olive", "create", { id: "rack-off", components: { parent: { to: "rack" }, transform: { pos: [0, 0.4, 0], scale: [1, 1, 1] }, socket: { name: "off", accepts: ["key"] }, disabled: true } });
@@ -719,7 +719,7 @@ const cases: Case[] = [
       return { grab: show(grab), lock: show(lock), leave: show(left), holds: Object.keys(s.w().presence.holds), how: comp(s, "board", "t/how") ?? null,
         cause: lact ? s.entries()[lact.cause]?.verb ?? null : null, trigger: lact?.body?.trigger?.actor ?? null, by: lact?.body?.event?.by ?? null, ret }; },
     good: (o) => o.grab === "ok" && o.lock === "ok" && o.leave === "ok" && !o.holds.length && o.how === "left" && o.cause === "return-held" && o.trigger === "vic" && o.by === "vic"
-      && o.ret.length === 1 && o.ret[0].holder === "vic" && o.ret[0].why === "rights" },   // the drop's refusal to a basic holder: a lock's one line (roles-check IN18)
+      && o.ret.length === 1 && o.ret[0].holder === "vic" && o.ret[0].why === "locked" },   // the true reason, though a basic holder is told a lock's one line (roles-check IN18)
   { id: "U3d", what: "bot a leave whose return-held append fails (disk) keeps the hold, so a retried leave still finds the thing and puts it back; the hold ends only once the return is logged", run(s) { cast(s, true);
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); const grab = s.call("vic", "grab", { id: "ball" });

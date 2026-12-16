@@ -9,6 +9,21 @@ import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 
 type Any = any;
+/** The pose fields that name a thing, each with where its id is: a seat (`seat.to`, a socket), a held thing pressed use
+ *  on (`use.id`), a climbed route (`climb.host`). server/posecheck.ts lets these through; the client fills them. */
+const POSE_THINGS: Record<string, (v: Any) => unknown> = { seat: (v) => v?.to, use: (v) => v?.id, climb: (v) => v?.host };
+const namesThing = (p: Any) => !!p && typeof p === "object" && Object.keys(POSE_THINGS).some((k) => p[k] != null);
+/** Does any of these poses carry a field that names a thing? The frame broadcast's fast path: when none does, every
+ *  connection is sent the one shared frame. */
+export const posesNameThings = (poses: Record<string, Any>): boolean => Object.values(poses).some(namesThing);
+/** A pose without the fields naming a thing `sees` says no to (or that name nothing it can read); the same object when
+ *  nothing goes. */
+function poseSeen(p: Any, sees: (id: string) => boolean): Any {
+  if (!namesThing(p)) return p;
+  let out: Any = null;
+  for (const [k, idOf] of Object.entries(POSE_THINGS)) { if (p[k] == null) continue; const id = idOf(p[k]); if (typeof id !== "string" || !sees(id)) delete (out ??= { ...p })[k]; }
+  return out ?? p;
+}
 /** How long flips gather before the fresh cuts go out: about one presence frame (~15 Hz). */
 export const VIEW_MS = 66;
 
@@ -68,6 +83,21 @@ export class Sight {
     for (const e of Object.values<Any>(wireStateFor(st, { all: false, actor: c.actorId ?? null }, this.kinds()))) { const m = e?.c?.model?.v; if (typeof m === "string") out.add(m); }
     return out;
   }
+  /** Does this connection perceive this thing (inspects, or it is seen: not a proxy, not withheld)? A frame's words
+   *  about a thing (a booth's label in speech-state) go only for these. */
+  perceives(c: Client, id: string): boolean { return this.inspects(c) || kindFor({ all: false, actor: null }, this.kinds(), id) === "seen"; }
+  /** A person's pose as this connection is told it (the join's `present`): a seat, a held thing pressed use on, or a
+   *  climbed route that names a thing it gets nothing of on the log goes, by the same rule as idsFor (proxies stay). */
+  poseFor(c: Client, pose: Any): Any { const sees = this.idsFor(c); return sees ? poseSeen(pose, sees) : pose; }
+  /** Poses (the frame broadcast) as every connection without inspect is told them. kindFor doesn't depend on who reads
+   *  beyond inspect, so one copy serves them all; the same object when nothing goes. */
+  posesSeen(poses: Record<string, Any>): Record<string, Any> {
+    const base = this.kinds(), viewer = { all: false, actor: null }, sees = (id: string) => kindFor(viewer, base, id) !== undefined;
+    let out: Record<string, Any> | null = null;
+    for (const [id, p] of Object.entries(poses)) { const q = poseSeen(p, sees); if (q !== p) (out ??= { ...poses })[id] = q; }
+    return out ?? poses;
+  }
+
   /** Chat lines (the history message) as this connection is told them: a script speaking from a thing it can't perceive
    *  is the world. */
   chatFor(c: Client, lines: Any[]): Any[] {

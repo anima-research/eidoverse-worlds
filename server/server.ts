@@ -16,6 +16,7 @@ import { resolveLibFile } from "./libfile.ts";
 import { standingYFromLyingRoot } from "../shared/presencewire.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
+import { posesNameThings } from "./sight.ts";
 import { isWorldSaved } from "./worldlog.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
@@ -513,7 +514,7 @@ function buildSnapshot(w: World, c: Client) {
       yourRights: rightsFor(w, c),
       restore: c.spectator || !c.actorId ? null : (w.poses[c.actorId] ?? null),
       present: [...w.clients].filter(o => o !== c && !o.spectator).map(o => ({
-        id: o.id, avatar: o.avatar, pose: settledPose(o.lastPose), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
+        id: o.id, avatar: o.avatar, pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
         ...(o.actorId ? { actorId: o.actorId } : {}),
         ...(w.log && o.anonymous ? { guest: true } : {}),
         surfaces: [...w.clients]
@@ -810,11 +811,17 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
     if (w.dirty.size === 0) continue;
     // t is the AUTHORITY's clock (spec/PHYSICS.md §5.1: max(last entry ts, wall)), never raw wall time: a log can run
     // ahead of the wall clock (physseeds SV1)
-    const data = JSON.stringify({ type: "frame", seq: w.frameSeq++, t: authorityNow(w), poses: Object.fromEntries(w.dirty) });
+    const head = { type: "frame", seq: w.frameSeq++, t: authorityNow(w) }, poses = Object.fromEntries(w.dirty);
+    const data = JSON.stringify({ ...head, poses });
     w.dirty.clear();
+    // a pose that names a thing (a seat, a held thing pressed use on, a route) goes to a connection without inspect as
+    // server/sight.ts posesSeen: one copy for all of them, built only when some pose in this frame names a thing
+    const named = posesNameThings(poses);
+    let seen: string | null = null;
+    const seenData = () => (seen ??= ((p) => (p === poses ? data : JSON.stringify({ ...head, poses: p })))(w.sight.posesSeen(poses)));
     for (const c of w.clients) {
       if ((c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED) continue;
-      c.ws.send(data);
+      c.ws.send(named && !w.sight.inspects(c) ? seenData() : data);
     }
     // the broadcast first: recording is a side effect and its append never throws (server/frames.ts)
     if (RECORD) {

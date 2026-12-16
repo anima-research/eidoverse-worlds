@@ -65,7 +65,7 @@ function admit(w, st, who, ops) {
   if (who.cap?.kind !== "reaction" || !CTX.seen) return admitAll(w, st, who, ops);
   try { return admitAll(w, st, who, ops); }
   catch (e) { if (!(e instanceof Refusal) || e.code === "rate") throw e;
-    cantRun(who.cap.ids[0], who.cap.action); }
+    cantRun(who.cap.ids[0], who.cap.action, e.real ?? e.code); }
 }
 function admitAll(w, st, who, ops) {
   const { actor, cap } = who;
@@ -146,7 +146,7 @@ function lockCheck(w, st, who, role, k, op, at) {
   const miss = who.cap ? null : lacks(w, st, who.actor, { op: "delete", id: k, comp: "lock" });
   const mayUnlock = !who.cap && !miss && !below;
   if (CTX.through && mayUnlock) return;
-  if (CTX.seen) cantRun(op.id, CTX.verb);   // a lock and who set it are inspection (bodyverbs.js lockedOut)
+  if (CTX.seen) cantRun(op.id, CTX.verb, "locked");   // a lock and who set it are inspection (bodyverbs.js lockedOut)
   const by = lastSetterOf(w, k, "lock"); const whose = by && !by.deleted ? ` (locked by ${said(by.by)} at ${by.seq})` : "";
   const what = k === op.id ? `${op.id} is locked${whose}, so ${at} can't change` : `${op.id} is attached to ${k}, which is locked${whose}, so ${at} can't change`;
   const fix = CTX.through && who.cap ? `only your own edits can go through a lock, not a handler, a held thing or a script acting for you. To lift the lock, ask someone who may unlock it; the request: delete {id: '${k}', component: 'lock'}`
