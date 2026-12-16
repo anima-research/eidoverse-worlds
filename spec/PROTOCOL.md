@@ -1063,8 +1063,9 @@ The reference authority's ladder is `basic` < `builder` < `moderator` <
 below the basic role; a ban or a mute does that job. Each rung is named for what
 it lets you do. A world MAY give any role except owner a display name of its own
 (`role-defs.<id>.name`); the stored id never changes. Where a name reads as
-`owner`, in any case or with look-alike letters, it is shown with the role's id
-beside it, as in "Owner (crew)". Rank comes from the id, never from the name.
+`owner`, in any case, width or spacing, or with look-alike letters, it is
+shown with the role's id beside it, as in "Owner (crew)". Rank comes from the
+id, never from the name.
 
 A **guest** is a participant with no account, and a **member** is one with an
 account (the plain definitions of participant, guest, member and role are in

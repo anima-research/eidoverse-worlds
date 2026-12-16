@@ -293,8 +293,8 @@ const cases: Case[] = [
       const put = set(s, "olive", "role-defs", { builder: { name: "owner" }, crew: { name: "Оwner", rank: 150 }, deck: { name: "Owner 👑", rank: 160 }, mate: { name: "ᴏᴡɴᴇʀ", rank: 170 }, co: { name: "Co-owner", rank: 180 } });
       const f = session(); f.call("olive", "create-world", { title: f.name });
       const fork = D.forkCopy(f.w(), "olive", { requests: [{ verb: "set", args: { id: "@world", component: "role-defs", value: { crew: { name: "Owner", rank: 150 } } } }] });
-      return { put: show(put), fork: show(fork), names: ["builder", "crew", "deck", "mate", "co"].map((id) => RL.roleDef(s.w().state().entities["@world"].c, id)?.name) }; },
-    good: (o) => o.put === "ok" && o.fork === "ok" && o.names.join("|") === "owner (builder)|Оwner (crew)|Owner 👑 (deck)|ᴏᴡɴᴇʀ (mate)|Co-owner" },
+      return { put: show(put), fork: show(fork), names: ["owner", "builder", "crew", "deck", "mate", "co"].map((id) => RL.roleDef(s.w().state().entities["@world"].c, id)?.name) }; },
+    good: (o) => o.put === "ok" && o.fork === "ok" && o.names.join("|") === "Owner|owner (builder)|Оwner (crew)|Owner 👑 (deck)|ᴏᴡɴᴇʀ (mate)|Co-owner" },
   { id: "R7", what: "per-person can: exceptions both ways, refused with did-you-mean, and checked for dependencies at write", run(s) { cast(s);
       const up = role(s, "vic", { role: "basic", can: { fly: true } }), down = role(s, "mo", { role: "moderator", can: { ban: false } });
       const typo = role(s, "ann", { role: "basic", can: { flie: true } }), dep = role(s, "ann", { role: "basic", can: { editOthers: true } });

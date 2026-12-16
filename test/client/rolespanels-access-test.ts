@@ -1,7 +1,7 @@
 // rolespanels-access-test — World Settings › People & roles, painted under happy-dom with net/ui mocked (333-cm bugs a1, a2).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/rolespanels-access-test.ts
 // Mutations (must go red): in client/lib/ui/rolespanels.js paintAccess, send the door batch as `{ ops }`; read `dr.gen` in the warning; say "Everyone who arrives" (a2b);
-// in refreshCard, compare each field with its defaultValue even after a Save (not with what was sent).
+// in refreshCard, compare each field with its defaultValue even after a Save (not with what was sent); a toggle sends `name: r.name` (R11b).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
 import { pause } from "../gate/wait.ts";
@@ -108,5 +108,13 @@ for (const door of ["open", "public"]) {
   check("bot 6 …and the next log entry keeps it too, while the saved description follows the fold", field("name") === "Typed in flight" && field("text") === "a newer blurb", JSON.stringify({ name: field("name"), text: field("text") }));
   reply = { ok: true };
   card.body.remove();
+}
+// a role whose name reads as owner is shown "Owner (crew)" (roles.js shownName); a toggle resends the STORED name, never the shown one
+{
+  replica.st.entities["@world"].c = { "role-defs": { crew: { name: "Owner", rank: 150 } } }; sent.length = 0;
+  const b = document.createElement("div"); document.body.append(b); _test.paintRoles(b);
+  const cb = b.querySelector('input[type=checkbox][data-r="crew"][data-k="fly"]') as any; cb.checked = true; cb.onchange(); await settle();
+  check("R11b a toggle on a role shown as 'Owner (crew)' stores its name as written", sent[0]?.args?.value?.crew?.name === "Owner" && sent[0]?.args?.value?.crew?.can?.fly === true, JSON.stringify(sent[0]?.args));
+  b.remove();
 }
 S.done();
