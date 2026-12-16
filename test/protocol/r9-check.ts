@@ -106,6 +106,9 @@ function lever(s: any) {
   const c = s.call("bob", "create", { id: "lever", model: "crate", components: { reactions: {
     lit: { kind: "set", component: "t/lit", value: { on: true } }, go: { kind: "reset", targets: ["statue", "x"] } } }, place: { at: [0, 0] } });
   roles(s, { bob: "basic" }); s.call("vic", "move", { to: [0, 0, -1] });
+  // these rows read whose handler was refused from the reason vic is told; why a handler can't run is inspection (PROTOCOL
+  // §7a: without it, one line), so basic inspects here. Inspect gives no build: bob's demotion is as it was
+  s.call("olive", "set", { id: "@world", component: "role-defs", value: { basic: { can: { inspect: true } } } });
   return c;
 }
 
