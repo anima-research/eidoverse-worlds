@@ -90,13 +90,18 @@ function wrap(text, n) {
 }
 const BUBBLE_LINES = 8;
 function makeBubble(text, state = null) {
-  const display = state === 'streaming' ? `${text} ▍` : text;
+  const display = state === 'streaming'
+    ? `${text} ▍`
+    : state === 'aborted'
+      ? (text ? `${text}—` : '—')
+      : text;
   const all = wrap(display, 38);
   const clipped = all.length > BUBBLE_LINES;
-  const lines = clipped ? all.slice(0, BUBBLE_LINES) : all;
-  const hasFooter = state === 'aborted' || clipped;
-  if (state === 'aborted') lines.push('— interrupted');
-  else if (clipped) lines.push('▾ more in chat');
+  const tailWindow = clipped && (state === 'streaming' || state === 'aborted');
+  const lines = clipped
+    ? (tailWindow ? ['▴ earlier in chat', ...all.slice(-BUBBLE_LINES)] : [...all.slice(0, BUBBLE_LINES), '▾ more in chat'])
+    : all;
+  const dimIdx = clipped ? (tailWindow ? 0 : lines.length - 1) : -1;
   const h = 30 + lines.length * 34;
   return textSprite((ctx) => {
     ctx.font = '27px system-ui, "Segoe UI", sans-serif';
@@ -112,7 +117,7 @@ function makeBubble(text, state = null) {
     ctx.beginPath(); ctx.roundRect((704 - w) / 2, 2, w, h - 4, 16); ctx.fill(); ctx.stroke();
     ctx.textAlign = 'center';
     lines.forEach((l, i) => {
-      ctx.fillStyle = hasFooter && i === lines.length - 1 ? tokv('--pill-dim', '#8ba39c') : tokv('--pill-fg', '#e8f4ef');
+      ctx.fillStyle = i === dimIdx ? tokv('--pill-dim', '#8ba39c') : tokv('--pill-fg', '#e8f4ef');
       ctx.fillText(l, 352, 38 + i * 34);
     });
   }, 704, Math.max(64, h), 2.4);

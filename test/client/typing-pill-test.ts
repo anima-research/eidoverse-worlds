@@ -112,10 +112,10 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
   const latecomer = remoteBody("late");
   drawn.length = 0;
   withFakeClock(t3 + 200, () => latecomer.say("", { utt: 4, state: "aborted" }));
-  check("empty-text aborted preserves shown text with interrupted seam, clears speakUntil, and draws nothing for a latecomer",
+  check("empty-text aborted preserves shown text with trailing em-dash (no label), clears speakUntil, and draws nothing for a latecomer",
     bo.plate._bubbleState === "aborted" && bo.speakUntil === 0
-      && cancelTexts.some((s: string) => s.includes("Hello wor"))
-      && cancelTexts.some((s: string) => s === "— interrupted")
+      && cancelTexts.some((s: string) => s.includes("Hello wor—"))
+      && !cancelTexts.some((s: string) => /interrupted/i.test(s))
       && !latecomer.bubble && drawn.length === 0,
     JSON.stringify({ state: bo.plate._bubbleState, speakUntil: bo.speakUntil, texts: cancelTexts, lateBubble: !!latecomer.bubble }));
 
@@ -155,6 +155,24 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && door1Texts.some((s: string) => s.includes("Door stream 1 ▍"))
       && drawn.length === 0,
     JSON.stringify({ voiceCaps, door1Texts, lateDoorDraws: drawn.length }));
+
+  // Overflow while streaming (12+ wrapped lines): shows last 8 lines + top "▴ earlier in chat" so the newest word stays visible;
+  // once committed, switches back to the first 8 lines + bottom "▾ more in chat" (matching main).
+  const longStream = Array.from({ length: 14 }, (_, i) => `segment${String(i + 1).padStart(2, "0")} twentysevencharslongword`).join(" ") + " NEWESTWORD";
+  drawn.length = 0;
+  withFakeClock(t3 + 1200, () => bo.say(longStream, { utt: 7, state: "streaming" }));
+  const longStreamTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
+  drawn.length = 0;
+  withFakeClock(t3 + 1300, () => bo.say(longStream, { utt: 7 }));
+  const longFinalTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
+  check("streaming 12+ lines keeps newest word visible with top '▴ earlier in chat', then commit returns to first 8 lines + '▾ more in chat'",
+    longStreamTexts.length === 9 && longStreamTexts[0] === "▴ earlier in chat"
+      && longStreamTexts.some((s: string) => s.includes("NEWESTWORD ▍"))
+      && !longStreamTexts.some((s: string) => s.includes("segment01"))
+      && longFinalTexts.length === 9 && longFinalTexts[longFinalTexts.length - 1] === "▾ more in chat"
+      && longFinalTexts[0].includes("segment01")
+      && !longFinalTexts.some((s: string) => s.includes("NEWESTWORD")),
+    JSON.stringify({ longStreamTexts, longFinalTexts }));
 }
 
 S.done();
