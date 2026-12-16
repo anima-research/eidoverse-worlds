@@ -427,7 +427,7 @@ The ones you'll reach for:
 | `places` | `{<name>: {at} \| {min, max} \| null}`: named places to walk to, in its own frame (on `@world`: world coordinates); see "Named places" |
 | `lock` | `true`: binds everyone, owners included — no component set, added or removed, no move, reparent, new model or removal, on it or anything attached to it. Anyone at the rank its setter holds now, or above, may act through it (`throughLock: true`) or lift it (below) |
 | `grabbable`, `physics` | it can be carried; it can fall and fly (below) |
-| `particles` | `{effect, part?, at?, seed?, playing?, scale?, params?}`: it emits an effect (below) |
+| `particles` | `{effect, part?, seed?, playing?, scale?, params?}`: it emits an effect (below) |
 | `script:<name>` | a script installed on it (below) |
 | `captions`, `captioners` | a screen's live subtitles, written only by `act {verb: "caption", args: {id, session, n, t0, t1, text, speaker?, title?}}` (one line each; `{id, session, end: true}` clears it); `captioners {ids: [<identity>]}` names who may caption that screen, and anyone who may edit it may too (services/captionbot) |
 

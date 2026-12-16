@@ -465,7 +465,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
 - **A load never writes to a stored value.** A world founded today is written in today's spelling from its first
   entry, so nothing repairs it. One write does happen when a server OPENS a world, and it is not a shape rewrite:
   holds left from before a restart are set down (`return-held`, the system's request; `settleOrphans`), the same
-  request a leave writes. A v1 world comes forward through the translator (`translate-v1@53`, §14), which writes today's spelling
+  request a leave writes. A v1 world comes forward through the translator (`translate-v1@54`, §14), which writes today's spelling
   (the shape audit's rules, `tools/import-v1/shapes.js`) and lifts v1's `sockets` maps into socket
   children with its own `lift-sockets {id, made, moved}` requests. The door refuses a write in a spelling renamed
   before release (`grabbable.pose`/`station.pose` → `anim`, a grip's `fingers` → `grasp`, a motion's old type
@@ -1364,6 +1364,20 @@ away from it.
   moved to radians on 10-17, before any document was stored.
 - **Rotations** are unit quaternions `[x, y, z, w]` (§9.1). **Axes** are
   3-vectors (`[0, 1, 0]`), not letters.
+- **Points can be data. Poses are entities. Nothing offsets itself.** An entity
+  is a transform node; its components sit at that transform and carry no
+  placement offset of their own. A component may hold bare position-only points
+  as content (path waypoints, climb rungs, orbit centre, a motion slot's pivot
+  point, centre of mass). Anything with a rotation, or that something rides,
+  parents to, refers to by id, or switches/locks/animates alone, is an entity
+  (often a child under its host). **Model-file exception:** a model file
+  (`.glb`/`.vrm`) cannot hold world entities, so it may carry a table of spots
+  in its own frame (e.g. avatar contact receivers and glTF `places`). Exemptions:
+  `transform`, `home`, `@world.spawn`, and `look-at`'s `yaw`/`pitch` clamp
+  ranges. Remaining trial breaches are frozen per registry field (`pivot.pos`,
+  `grabbable.grips`, `station.exit`, `station.anim` — frozen whole as an `any`
+  field because it carries `offset`), not migrated yet; `other`-class `object`
+  and `any` fields are classified whole in the registry audit.
 - **Every vector names its frame** in its definition: the thing's own frame,
   its parent's, or the world's. (A particle effect's `gravity` is the
   world's; its other vectors are the emitter's: shared/particle_effects.js.)
@@ -1600,7 +1614,7 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
   is listed under `unmapped` as the conflict), `sky` `@world.sky.gradient` (sRGB to linear) and
   a directional `light` thing (the first protocol's sun, defaults included), `particles` a `particles` child naming a
   derived dust document with the first protocol's count, range and colour (within the effect limits). What has
-  no home (the sky's `ambient`, a value an effect clamps, an unknown key) rides `imported:<component>` on its thing and
+  no home (the sky's `ambient`, a value an effect clamps, an unknown key, or a v1 `particles` `origin` paired with `part` where lifting to a child would detach from the model node) rides `imported:<component>` on its thing and
   is listed under the report's `unmapped`.
 - **The first protocol's vehicle is carried**: `vehicle {helm, exit, speed, turnRate, minY?, maxY?, probes}` is `drive {maxSpeed: speed,
   turnRate, climbRate: speed}` on its thing (the first protocol's clamps) and a helm child, a socket at `helm` with `station {action:

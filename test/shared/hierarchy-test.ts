@@ -125,8 +125,9 @@ function threeWorld(W: any, id: string) {
     o.scale.setScalar(e.scale ?? 1);
     if (e.parent && W[e.parent.to]) {
       make(e.parent.to).add(o);
-      o.position.set(...(e.parent.offset ?? [0, 0, 0]) as [number, number, number]);
-      if (e.parent.q) o.quaternion.set(e.parent.q[0], e.parent.q[1], e.parent.q[2], e.parent.q[3]); else o.rotation.set(0, e.parent.yaw ?? 0, 0);
+      o.position.set(...(e.parent.offset ?? e.pos ?? [0, 0, 0]) as [number, number, number]);
+      const pq = e.parent.q ?? e.q;
+      if (pq) o.quaternion.set(pq[0], pq[1], pq[2], pq[3]); else o.rotation.set(0, e.parent.yaw ?? e.yaw ?? 0, 0);
     } else {
       scene.add(o);
       o.position.set(...(e.pos as [number, number, number]));

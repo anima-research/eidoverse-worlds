@@ -1,10 +1,10 @@
 import { isEntityId, isComponent, jcs, utf8Len, REDACTED } from "../fold.js";
 import { COMPONENTS, registered, baseOf } from "../componentspec.js";
 import * as SR from "../scriptrules.js";
-import { instanceProblem, effectFor, effectBlobName, effectProblem, EFFECT_KIND, ESSENTIAL_NAMES, isEssential } from "../../particle_effects.js";
+import { instanceProblem, effectFor, effectBlobName, effectProblem, EFFECT_KIND, ESSENTIAL_NAMES, isEssential, unchangedStoredAt } from "../../particle_effects.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
-import { VOLATILE, cascadeOf, isE, opsQuiet } from "./storage.js";
+import { VOLATILE, cascadeOf, copiedPrevOf, isE, opsQuiet } from "./storage.js";
 import { descendants } from "./math.js";
 import { backward, creatorOf, entryBy, isScriptActor, may, roleOf, wcOf, youHold } from "./rights.js";
 import * as Roles from "../roles.js";
@@ -48,16 +48,17 @@ function scriptRights(w, st, cap, op, at, made) {
 // applied. The first protocol's flat bag is read in older values (PROTOCOL §4: a stored value is read forever) and never
 // taken in a write: its spelling would be a second way to say one thing. A held thing's fx carries a particles value too.
 function particlesCheck(w, op) {
-  const one = (v, at) => { if (!v || typeof v !== "object" || Array.isArray(v)) return;
+  const prev = copiedPrevOf(op) ?? null;
+  const one = (v, at, prevV) => { if (!v || typeof v !== "object" || Array.isArray(v)) return;
     const b = isEssential(v.effect) ? null : effectBlobName(v.effect); let doc = null;
     if (b) { try { doc = w.getBlob(b); } catch { }
       if (doc && (doc.kind !== EFFECT_KIND || effectProblem(doc))) refuse("shape", `${at}.effect: ${b} isn't a particle effect this protocol runs (${doc.kind !== EFFECT_KIND ? "not a particle-effect document" : effectProblem(doc)})`, "upload {effect: {kind: 'particle-effect', v: 1, emitters: [...]}} stores one and says why it can't"); }
     else doc = effectFor(v.effect);
-    const bad = instanceProblem(v, doc);
+    const bad = instanceProblem(v, doc, { allowAt: unchangedStoredAt(v, prevV) });
     if (bad) refuse(b && !doc ? "not-found" : /^params\.[\w-]+ is (a number|\[x, y, z\])/.test(bad) || /out of bounds/.test(bad) ? "bounds" : "shape", `${at}: ${bad}`, `PROTOCOL §4 (effects are documents): {effect: '${ESSENTIAL_NAMES[0]}'} or an uploaded effect's address; schema {component: 'particles'} lists the Essentials and their params`,
       b && !doc ? undefined : { didYouMean: typeof v.effect === "string" && !b ? guess(v.effect, ESSENTIAL_NAMES) : [] }); };
-  if (baseOf(op.comp) === "particles") one(op.value, `${op.id}.${op.comp}`);
-  if (baseOf(op.comp) === "grabbable" && op.value?.fx?.particles) one(op.value.fx.particles, `${op.id}.${op.comp}.fx.particles`);
+  if (baseOf(op.comp) === "particles") one(op.value, `${op.id}.${op.comp}`, prev);
+  if (baseOf(op.comp) === "grabbable" && op.value?.fx?.particles) one(op.value.fx.particles, `${op.id}.${op.comp}.fx.particles`, prev?.fx?.particles);
 }
 function uploadEffect(w, actor, a) {
   if (!may(w.state(), actor, "build")) refuse("rights", `storing a particle effect needs build; ${youHold(w.state(), actor)}`, "ask the world's owner", { needs: "build" });

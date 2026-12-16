@@ -1003,9 +1003,9 @@ export class WorldAgent {
     for (const [id, e] of Object.entries(this.st.entities)) {
       const p = (e as any).parent;
       if (p) this.mounts.set(id, { to: p.to,
-        ...(p.offset != null ? { offset: p.offset } : {}),
-        ...(p.yaw != null ? { yaw: p.yaw } : {}),
-        ...(p.q != null ? { q: p.q } : {}) });   // the relative orientation (PROTOCOL §9.1): foldRecord's parent must not lose it
+        ...(Array.isArray((e as any).pos) ? { offset: (e as any).pos } : {}),
+        ...((e as any).yaw != null ? { yaw: (e as any).yaw } : {}),
+        ...(Array.isArray((e as any).q) ? { q: (e as any).q } : {}) });   // local transform lives on the record (PROTOCOL §9.2)
     }
     for (const [id, m] of this.bodySeats) this.mounts.set(id, { ...m });
     if (this.myOccupancy) this.mounts.set(this.name, { ...this.myOccupancy });
