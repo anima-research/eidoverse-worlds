@@ -63,7 +63,7 @@ function distSqToPolyline(dx, dy, dz, pts) {
  *  for meshed non-humanoids). Callers convert world coordinates into body-local via `worldToBodyLocal` first. */
 export function pointClass(bodyAt, p, extent = null) {
   const dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
-  if (Math.abs(dx) > MAX_CONTACT_EXTENT_M || Math.abs(dz) > MAX_CONTACT_EXTENT_M || dy < MIN_CONTACT_Y_M || dy > MAX_CONTACT_Y_M) return null;
+  if (!(Math.abs(dx) <= MAX_CONTACT_EXTENT_M && Math.abs(dz) <= MAX_CONTACT_EXTENT_M && dy >= MIN_CONTACT_Y_M && dy <= MAX_CONTACT_Y_M)) return null;
   if (extent && Array.isArray(extent.receivers) && extent.receivers.length) {
     let bestD2 = Infinity, bestCls = null;
     for (const r of extent.receivers) {

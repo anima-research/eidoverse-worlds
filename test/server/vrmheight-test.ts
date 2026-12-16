@@ -115,7 +115,7 @@ check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1")
   check("#14 R7/R8 corrupt GLB fails closed to literal [-2.5,-0.5,-2.5]..[2.5,3.5,2.5] clamp (never failing open to null)",
     isFailClosed(badProf), badProf);
 
-  // R8 MUST 1: 8000-node chain profiles in O(N) (linear scaling vs 4000-node chain, < 1000 ms) and > MAX_GLTF_NODES fails closed
+  // R8 MUST 1: 8000-node chain scales linearly vs 1000-node chain (<= 16x; quadratic is 20-64x) and > MAX_GLTF_NODES fails closed
   const mkChainJson = (n: number) => {
     const nodes: any[] = [];
     for (let i = 0; i < n; i++) {
@@ -131,20 +131,20 @@ check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1")
       asset: { version: "2.0", extras: { eidoverse: { contacts: { tail_tip: { node: "TailTip", offset: [0, 0, 0], tier: "intimate" } } } } },
     };
   };
-  const fChainHalf = put("chain-4000", glb(mkChainJson(4000)));
+  const fChainSmall = put("chain-1000", glb(mkChainJson(1000)));
   const fChainOk = put("chain-8000", glb(mkChainJson(8000)));
   const fChainOver = put("chain-over", glb(mkChainJson(MAX_GLTF_NODES + 1)));
-  avatarProfileFor(fChainHalf, "warm");
-  const tHalf0 = performance.now();
-  avatarProfileFor(fChainHalf, "timed");
-  const chainHalfMs = performance.now() - tHalf0;
+  avatarProfileFor(fChainSmall, "warm");
+  const tSmall0 = performance.now();
+  avatarProfileFor(fChainSmall, "timed");
+  const chainSmallMs = performance.now() - tSmall0;
   const tChain0 = performance.now();
   const pChainOk = avatarProfileFor(fChainOk, "timed");
   const chainMs = performance.now() - tChain0;
   const pChainOver = avatarProfileFor(fChainOver, "1");
-  check("#14 R8 MUST 1: 8000-node chain scales linearly vs 4000-node chain (< 1000 ms) and > 8192 nodes fails closed",
-    chainMs < 1000 && chainMs <= Math.max(chainHalfMs * 4, 80) && (pChainOk.bounds?.receivers?.length ?? 0) === 1 && isFailClosed(pChainOver),
-    { chainHalfMs: Number(chainHalfMs.toFixed(1)), chainMs: Number(chainMs.toFixed(1)), okRecv: pChainOk.bounds?.receivers?.length });
+  check("#14 R8 MUST 1: 8000-node chain scales linearly vs 1000-node chain (<= 16x, < 1000 ms) and > 8192 nodes fails closed",
+    chainMs < 1000 && chainMs <= Math.max(chainSmallMs * 16, 80) && (pChainOk.bounds?.receivers?.length ?? 0) === 1 && isFailClosed(pChainOver),
+    { chainSmallMs: Number(chainSmallMs.toFixed(1)), chainMs: Number(chainMs.toFixed(1)), ratio: Number((chainMs / Math.max(chainSmallMs, 0.1)).toFixed(1)), okRecv: pChainOk.bounds?.receivers?.length });
 
   // R9 MUST: mesh fan-out (8000 nodes referencing one 10,000-primitive mesh, with multi-primitive union) stays O(primitives + nodes)
   const fanNodes: any[] = [];

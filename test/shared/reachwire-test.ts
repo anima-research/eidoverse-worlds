@@ -11,6 +11,7 @@ import {
   REACH_LIMBS, canonicalLimb, normalizeReachTarget, normalizeReachBag,
   reachTargetsWho, sameReach, describeTarget, diffReach, classifyIncomingReach,
 } from '../../shared/reachwire.js';
+import { qFromYaw, worldToBodyLocal } from '../../shared/rot.js';
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: string) => {
@@ -334,6 +335,27 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     pointClass([0, 0, 0], [100, 1.0, 0], anc400.bounds) === null
     && pointClass([0, 0, 0], [3.0, 1.0, 0], anc400.bounds) === null
     && pointClass([0, 0, 0], [0.2, 1.0, 0], anc400.bounds) === 'touch');
+  // M2: Y half of the query-time clamp (+400 m spire and below -0.5 m) + NaN guard + yaw-only worldToBodyLocal sign parity
+  const ySpire = profileOf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: 'Hips', translation: [0, 1.0, 0], children: [1, 2] },
+      { name: 'SkyTip', translation: [0, 399, 0], extras: { eidoverse: { contact: { name: 'sky_tip', tier: 'social' } } } },
+      { name: 'UnderTip', translation: [0, -3.0, 0], extras: { eidoverse: { contact: { name: 'under_tip', tier: 'social' } } } },
+    ],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  const yawLocal = worldToBodyLocal([10, 0, 0], [10, 1, -2], { yaw: Math.PI / 2 });
+  const qLocal = worldToBodyLocal([10, 0, 0], [10, 1, -2], { q: qFromYaw(Math.PI / 2) });
+  check('#14 Y clamp rejects above +3.5 m, below -0.5 m, and NaN while gating in-box spire; yaw-only worldToBodyLocal matches qFromYaw',
+    pointClass([0, 0, 0], [0, 3.8, 0], ySpire.bounds) === null
+    && pointClass([0, 0, 0], [0, -0.8, 0], ySpire.bounds) === null
+    && pointClass([0, 0, 0], [Number.NaN, 1.0, 0], ySpire.bounds) === null
+    && pointClass([0, 0, 0], [0, 3.4, 0], ySpire.bounds) === 'touch'
+    && Math.hypot(yawLocal[0] - qLocal[0], yawLocal[1] - qLocal[1], yawLocal[2] - qLocal[2]) < 1e-6
+    && Math.abs(yawLocal[0] - 2) < 1e-6 && Math.abs(yawLocal[2]) < 1e-6,
+    JSON.stringify({ yawLocal, qLocal }));
   // R5 M1: 0.35 m radius cap on in-clamp point (kills all radius-clamp mutants) + 64-point cap
   const bigRad = profileOf({
     asset: { version: '2.0', extras: { eidoverse: { contacts: { big: { offset: [0, 1.0, 0.2], radius: 99, tier: 'social' } } } } },
