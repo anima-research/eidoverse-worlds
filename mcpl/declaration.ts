@@ -235,7 +235,7 @@ export const FEATURE_SETS: Record<string, FeatureSetDecl> = {
   },
   "eidoverse.tool-streaming": {
     description:
-      "Streams the `say` tool's `text` argument as the model writes it (MCPL RFC-017: tools/input/chunk and tools/input/abort) into an ephemeral head bubble, swapped cleanly by utterance ID when the paired `tools/call` commits. Speculative and never logged until the call commits; its loss drops live bubbles while ordinary `say` continues unaffected.",
+      "Streams the `say` tool's `text` argument as the model writes it (MCPL RFC-017: tools/input/chunk and tools/input/abort) into an ephemeral head bubble, replaced cleanly when the paired `tools/call` commits. Speculative and never logged until the call commits; its loss drops live bubbles while ordinary `say` continues unaffected.",
     uses: [CAP.toolInputStreaming],
   },
 };

@@ -8,9 +8,6 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { plugin } from "bun";
-import { stubResolve } from "../harness/stub.ts";
 import { foundWorlds, saysIn, startServer, startDoor } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { until, came, pause } from "../gate/wait.ts";
@@ -19,12 +16,6 @@ import { TYPING_OVERDUE_MS, TYPING_REASSERT_MS } from "../../mcpl/typing-relay.t
 import { TOOLS } from "../../mcpl/tools.ts";
 import { LIMITS } from "../../server/limits.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
-
-const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
-plugin({
-  name: "typing-mcpl-plate-stubs",
-  setup(b) { stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here("../stubs/core-stub.mjs") })); },
-});
 
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-typing-"));
 foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
@@ -269,36 +260,12 @@ try {
     const partialInbox = listener.inbox.slice(inboxStart).some((m) => /Good /.test(m.text) && !/Good morning!/.test(m.text));
     const falseAbort = all.slice(capStart).some((m) => m.type === "caption" && m.id === "claude" && m.state === "aborted" && (m.utt === firstCap?.utt || m.utt === turn2Cap?.utt));
     const ghostCap = all.slice(postCommitFrom).some((m) => m.type === "caption" && m.id === "claude" && /GHOST/.test(String(m.text ?? "")));
-    // End-to-end client bubble check: feed the live caption + durable say (carrying NO utt) into real Nameplate
-    const drawnTexts: string[] = [];
-    const origDoc = (globalThis as any).document, origGcs = (globalThis as any).getComputedStyle;
-    const ctx2d = new Proxy({}, { get: (_, k) => (k === "measureText" ? () => ({ width: 120, actualBoundingBoxAscent: 30, actualBoundingBoxDescent: 8 })
-      : k === "fillText" ? (txt: string) => { drawnTexts.push(String(txt)); } : () => {}) });
-    (globalThis as any).document = { documentElement: {}, createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) };
-    (globalThis as any).getComputedStyle = () => ({ getPropertyValue: () => "" });
-    let plateStreamState: string | null = null, plateFinalState: string | null = "unset", plateFinalText = "";
-    try {
-      const { THREE } = await import("../stubs/core-stub.mjs") as any;
-      const { Nameplate } = await import("../../client/lib/avatar/nameplate.js") as any;
-      const plate = new Nameplate({ id: "claude", root: new THREE.Group(), speakUntil: 0, bodyScale: () => 1 });
-      plate.label = new THREE.Sprite();
-      plate.say(secondCap!.text, { utt: secondCap!.utt, state: secondCap!.state });
-      plateStreamState = plate._bubbleState;
-      drawnTexts.length = 0;
-      plate.say(liveSays1[0]!.text);
-      plateFinalState = plate._bubbleState;
-      plateFinalText = plate._bubbleText;
-    } finally {
-      (globalThis as any).document = origDoc; (globalThis as any).getComputedStyle = origGcs;
-    }
-    check("#33 RFC-017 two-say turn: last:true ends idle watch, durable says carry no utt, dedupes repeat call, drops ghost, and replaces real Nameplate bubble",
+    check("#33 RFC-017 two-say turn: last:true ends idle watch, durable says carry no utt, dedupes repeat call, and drops post-call ghost",
       !earlyIdleAbort && !callRes1?.result?.isError && !callRes2?.result?.isError && firstCap?.utt === 1 && secondCap?.utt === 1 && turn2Cap?.utt === 2
         && liveSays1.length === 1 && liveSays1[0]!.text === "Good morning!" && liveSays1[0]!.body?.utt === undefined
         && liveSays2.length === 1 && liveSays2[0]!.body?.utt === undefined
-        && gotFinalInbox && !partialInbox && !falseAbort && !ghostCap
-        && plateStreamState === "streaming" && plateFinalState === null && plateFinalText === "Good morning!"
-        && drawnTexts.some((t) => t === "Good morning!"),
-      JSON.stringify({ earlyIdleAbort, utt1: firstCap?.utt, utt2: turn2Cap?.utt, liveSays1, liveSays2, gotFinalInbox, partialInbox, falseAbort, ghostCap, plateStreamState, plateFinalState, plateFinalText, drawnTexts }));
+        && gotFinalInbox && !partialInbox && !falseAbort && !ghostCap,
+      JSON.stringify({ earlyIdleAbort, utt1: firstCap?.utt, utt2: turn2Cap?.utt, liveSays1, liveSays2, gotFinalInbox, partialInbox, falseAbort, ghostCap }));
 
     // 3. RFC-017 tools/input/abort: emits one empty-text aborted seam with matching utt and writes zero durable say
     const abortFrom = all.length;
@@ -403,7 +370,7 @@ try {
       floodStreaming <= LIMITS.CAPTION_BURST && floodStreaming >= 1 && !!floodEnd && floodEnd.text === "" && reconnStreaming < LIMITS.CAPTION_BURST,
       JSON.stringify({ floodStreaming, reconnStreaming, burst: LIMITS.CAPTION_BURST, floodEnd }));
 
-    // 6. World-server utterance lifecycle (timeout, disconnect, explicit abort, and durable say { utt } commit):
+    // 6. World-server utterance lifecycle (timeout, disconnect, explicit abort, and plain durable say commit):
     //    each row fails if its corresponding server line (idle timer, departClient abort, closeCaptionStreamsForSays, gate utt) is removed.
     const joinSpeaker = async (id: string) => {
       const ws = new WebSocket(`ws://127.0.0.1:${WPORT}/ws`);

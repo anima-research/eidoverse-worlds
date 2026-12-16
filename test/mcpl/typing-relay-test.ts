@@ -120,7 +120,7 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
     return { sent, caption(text: string, utt: number, state?: string, opts?: { last?: boolean }) { sent.push({ text, utt, state, ...(opts?.last ? { last: true } : {}) }); } };
   };
 
-  // 1. RFC-017 tool streaming: per-speaker counter starting at 1 (S7), first chunk immediate, stops typing,
+  // 1. RFC-017 tool streaming: per-speaker counter starting at 1, first chunk immediate, stops typing,
   //    ignores non-say / wrong argument / dup index, coalesces bursts, `last: true` flushes immediately with last:true,
   //    and consumeToolCall returns exact paired utt; post-call chunks drop and isCommitted detects duplicate calls (SHOULD 3)
   let t = 1000, typingStopped = 0;
@@ -163,15 +163,20 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
     bMulti.sent.length === 2 && noFalseSeam && m1Utt === 2 && m2Utt === 3 && gotM1 === m1Utt && gotM2 === m2Utt && !r.active,
     JSON.stringify({ sent: bMulti.sent, gotM1, gotM2, active: r.active }));
 
-  // 3. RFC-017 tools/input/abort emits empty-text aborted seam with matching utt (never leaks buffered tail) and drops late chunks
+  // 3. RFC-017 tools/input/abort emits empty-text aborted seam (for both active streaming AND parked awaiting streams) and drops late chunks
   const b2 = mkBody();
   r.toolChunk({ toolCallId: "tc-2", name: "say", argument: "text", index: 0, delta: "Wait, I—" }, b2);
   const utt2 = b2.sent[0]?.utt ?? 0;
   r.toolChunk({ toolCallId: "tc-2", name: "say", argument: "text", index: 1, delta: " UNSHOWN TAIL" }, b2);
   r.toolAbort({ toolCallId: "tc-2", name: "say" });
   r.toolChunk({ toolCallId: "tc-2", name: "say", argument: "text", index: 2, delta: "AFTER ABORT" }, b2);
-  check("stream: RFC-017 toolAbort emits empty-text aborted seam with matching utt and drops late chunks",
-    b2.sent.length === 2 && b2.sent[1]!.state === "aborted" && b2.sent[1]!.text === "" && b2.sent[1]!.utt === utt2 && utt2 > m2Utt && !r.active,
+  // S4: aborting a parked `awaiting` stream (after `last: true`) also emits its empty-text aborted seam
+  r.toolChunk({ toolCallId: "tc-parked", name: "say", argument: "text", index: 0, delta: "Parked line", last: true }, b2);
+  const uttParked = b2.sent[2]?.utt ?? 0;
+  r.toolAbort({ toolCallId: "tc-parked", name: "say" });
+  check("stream: RFC-017 toolAbort emits empty-text aborted seam for active and parked streams and drops late chunks",
+    b2.sent.length === 4 && b2.sent[1]!.state === "aborted" && b2.sent[1]!.text === "" && b2.sent[1]!.utt === utt2 && utt2 > m2Utt
+      && b2.sent[3]!.state === "aborted" && b2.sent[3]!.text === "" && b2.sent[3]!.utt === uttParked && !r.active,
     JSON.stringify(b2.sent));
 
   // 4. RFC-017 §4.1 & §3.4: overdue timeout aborts the bubble, DROPS subsequent chunks for that id (SHOULD 1),

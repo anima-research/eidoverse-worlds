@@ -17,6 +17,7 @@ plugin({
   },
 });
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { mock } from "bun:test";
 import { suite } from "../gate/suite.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
 GlobalRegistrator.register();
@@ -119,6 +120,17 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && !latecomer.bubble && drawn.length === 0,
     JSON.stringify({ state: bo.plate._bubbleState, speakUntil: bo.speakUntil, texts: cancelTexts, lateBubble: !!latecomer.bubble }));
 
+  // S1: an abort for another stream (older or non-matching utt) must NOT seam the live streaming bubble
+  withFakeClock(t3 + 300, () => bo.say("Live stream two", { utt: 5, state: "streaming" }));
+  drawn.length = 0;
+  withFakeClock(t3 + 350, () => {
+    bo.say("", { utt: 4, state: "aborted" });
+    bo.say("", { utt: 99, state: "aborted" });
+  });
+  check("abort for another stream utt does not seam the active streaming bubble",
+    bo.plate._bubbleState === "streaming" && bo.plate._bubbleUtt === 5 && drawn.length === 0,
+    JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, draws: drawn.length }));
+
   // Canonical durable say (carrying NO utt) cleanly replaces an active streaming bubble,
   // and a subsequent newer stream opens cleanly afterwards
   withFakeClock(t3 + 500, () => bo.say("Thinking...", { utt: 5, state: "streaming" }));
@@ -131,23 +143,46 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && bo.plate._bubbleState === "streaming" && bo.plate._bubbleUtt === 6,
     JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, finalTexts }));
 
-  // Overflow while streaming (12+ wrapped lines): shows last 8 lines + top "▴ …" so the newest word stays visible;
-  // once committed, switches back to the first 8 lines + bottom "▾ more in chat" (matching main).
+  // Real browser wiring (net._dispatch -> bus 'caption'/'speech' -> client/lib/audio/voicemouths.js -> Avatar -> Nameplate):
+  // proves streaming (▍), empty-text abort (—), durable say replacement (no utt), and 12+ line '▴ …' overflow all work end-to-end.
+  const vmBody = remoteBody("vm");
+  const vmRemotes = new Map([["vm", { avatar: vmBody }]]);
+  const vmSpoke: [string, number][] = [];
+  mock.module(here("../../client/lib/audio/micstate.js"), () => ({ micOn: () => false, isMuted: () => false, micAnalyserLevel: () => 0 }));
+  mock.module(here("../../client/lib/player/remotes.js"), () => ({ remotes: vmRemotes, noteSpeaking: (id: string, ms: number) => { vmSpoke.push([id, ms]); } }));
+  mock.module(here("../../client/lib/player/mybody.js"), () => ({ getMe: () => null }));
+  await import("../../client/lib/audio/voicemouths.js");
+
+  drawn.length = 0;
+  withFakeClock(t3 + 1000, () => net._dispatch({ type: "caption", id: "vm", text: "Hello live", utt: 1, state: "streaming" }));
+  const vmStreamTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
+  const vmStreamState = vmBody.plate._bubbleState;
+
+  drawn.length = 0;
+  vmSpoke.length = 0;
+  withFakeClock(t3 + 1100, () => net._dispatch({ type: "caption", id: "vm", text: "", utt: 1, state: "aborted" }));
+  const vmAbortTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
+  const vmAbortState = vmBody.plate._bubbleState;
+  const vmAbortSpoke = vmSpoke.length;
+
   const longStream = Array.from({ length: 14 }, (_, i) => `segment${String(i + 1).padStart(2, "0")} twentysevencharslongword`).join(" ") + " NEWESTWORD";
   drawn.length = 0;
-  withFakeClock(t3 + 1200, () => bo.say(longStream, { utt: 7, state: "streaming" }));
+  withFakeClock(t3 + 1200, () => net._dispatch({ type: "caption", id: "vm", text: longStream, utt: 2, state: "streaming" }));
   const longStreamTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
   drawn.length = 0;
-  withFakeClock(t3 + 1300, () => bo.say(longStream));
+  withFakeClock(t3 + 1300, () => bus.emit("speech", { actor: "vm", text: longStream }));
   const longFinalTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
-  check("streaming 12+ lines keeps newest word visible with top '▴ …', then commit returns to first 8 lines + '▾ more in chat'",
-    longStreamTexts.length === 9 && longStreamTexts[0] === "▴ …"
+  check("browser wiring (net._dispatch -> voicemouths.js -> Nameplate): streaming cursor, empty-text abort seam (no noteSpeaking), overflow '▴ …', and durable say replacement",
+    vmStreamState === "streaming" && vmStreamTexts.some((s: string) => s.includes("Hello live ▍"))
+      && vmAbortState === "aborted" && vmAbortTexts.some((s: string) => s.includes("Hello live—")) && vmAbortSpoke === 0
+      && longStreamTexts.length === 9 && longStreamTexts[0] === "▴ …"
       && longStreamTexts.some((s: string) => s.includes("NEWESTWORD ▍"))
       && !longStreamTexts.some((s: string) => s.includes("segment01"))
+      && vmBody.plate._bubbleState === null
       && longFinalTexts.length === 9 && longFinalTexts[longFinalTexts.length - 1] === "▾ more in chat"
       && longFinalTexts[0].includes("segment01")
       && !longFinalTexts.some((s: string) => s.includes("NEWESTWORD")),
-    JSON.stringify({ longStreamTexts, longFinalTexts }));
+    JSON.stringify({ vmStreamState, vmStreamTexts, vmAbortState, vmAbortTexts, vmAbortSpoke, longStreamTexts, longFinalTexts }));
 }
 
 S.done();
