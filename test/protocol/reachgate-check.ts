@@ -348,14 +348,14 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
   ok(vTwoWings?.ok && vTwoWings.touching === pWg.actorId && gotRev,
     "RG15c #14 R4 S3 multi-hit reach {at} records the same primary body it reports so revoking primary emits body-revoked",
     { vTwoWings, gotRev });
-  // R4 N3: plain humanoid lying pose uses pose q in world.ts bodyBoundsOf for authority reach {at}
+  // R4 N3: plain humanoid lying pose uses pose q in world.ts bodyProfileOf for authority reach {at}
   const pLie = person("PLie", "li", [2, 0, 14]);
   pose(pLie, { p: [2, 0, 14], q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
   req(pLie, "consent", { touch: false });
   const pLieA = person("PLieA", "la", [2, 0, 12.6]);
   const vLie = rf(req(pLieA, "reach", { at: [2, 0.05, 12.8] }));
   ok(vLie?.code === "consent",
-    "RG15c #14 R4 N3 authority reach {at} honors lying plain-humanoid pose rotation via bodyBoundsOf",
+    "RG15c #14 R4 N3 authority reach {at} honors lying plain-humanoid pose rotation via bodyProfileOf",
     vLie); }
 live.now = wall;
 
@@ -660,34 +660,6 @@ let skipped = null; const SKIP = Symbol("skip");
     extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
   });
   fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/bad-children.vrm"), badChildrenVrm);
-  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/str-child.vrm"), mkGlb({
-    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing_tip: { node: "WingTip", tier: "intimate" } } } } },
-    scene: 0, scenes: [{ nodes: [0] }],
-    nodes: [
-      { name: "Hips", translation: [0, 1.0, 0], children: ["1"] },
-      { name: "WingTip", translation: [0.9, 0.6, -0.15] },
-    ],
-    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 } } } } },
-  }));
-  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/oos-parent.vrm"), mkGlb({
-    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing_tip: { node: "WingTip", tier: "intimate" } } } } },
-    scene: 0, scenes: [{ nodes: [0] }],
-    nodes: [
-      { name: "Hips", translation: [0, 1.0, 0], children: [1] },
-      { name: "WingTip", translation: [0.9, 0.6, -0.15] },
-      { name: "Rogue", translation: [40, 0, 0], children: [0] },
-    ],
-    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 } } } } },
-  }));
-  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/str-bone.vrm"), mkGlb({
-    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing_tip: { bone: "head", offset: [0.9, 0.1, -0.15], tier: "intimate" } } } } },
-    scene: 0, scenes: [{ nodes: [0] }],
-    nodes: [
-      { name: "Hips", translation: [0, 1.0, 0], children: [1] },
-      { name: "Head", translation: [0, 0.5, 0] },
-    ],
-    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 }, head: { node: "1" } } } } },
-  }));
   fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/corrupt-body.vrm"), Buffer.from("not-a-valid-glb"));
   const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), EIDOVERSE_DIR: LIB, SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
@@ -752,13 +724,9 @@ let skipped = null; const SKIP = Symbol("skip");
       "AG4 #14 admitJoin reads body contacts, meshBox & node-anchored receiver bounds from disk GLB and live avatar upload refreshes them",
       { jWing, jBeak, jHand, jTailCoord, jTorsoCoord, upStatus: upRes.status, jWingAfter });
     try { cws.close(); } catch {} cws = null;
-    // AG4b (#14 R7/R8 MUST 2): strict-or-closed — every off-spec GLB (children:{}, string child index, out-of-scene parent,
-    // string humanBone index) and corrupt GLB fails closed across the full body clamp (never leaving a drawn wing ungated).
+    // AG4b (#14 R7/R8): strict throw (`bad-children`) and outer catch (`corrupt-body`) both fail closed across the full body clamp.
     for (const [id, avName] of [
       ["BadCh", "bad-children"],
-      ["StrCh", "str-child"],
-      ["OosPar", "oos-parent"],
-      ["StrBone", "str-bone"],
       ["Corrupt", "corrupt-body"],
     ] as const) {
       const mws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const mmsgs: any[] = [];

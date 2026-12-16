@@ -5,7 +5,7 @@ import { CONTACT_POINTS, FAIL_CLOSED_BODY_BOUNDS, bodyProfileFromGltf, type Body
 import { resolveLibFile } from "./libfile.ts";
 
 const { stature, contactAnchorCtxForGltf } = rigMath(THREE);
-type VrmInfo = { v: string; h: number | null; contacts: Record<string, ContactPoint> | null; bounds: BodyBounds | null };
+type VrmInfo = { v: string; h: number | null; contacts: Record<string, ContactPoint>; bounds: BodyBounds | null };
 const memo = new Map<string, VrmInfo>();
 
 function headerAndJson(file: string): Uint8Array {
@@ -26,19 +26,19 @@ function infoFor(file: string, v: string): VrmInfo {
   const hit = memo.get(file);
   if (hit?.v === v) return hit;
   let h: number | null = null;
-  let contacts: Record<string, ContactPoint> | null = null;
-  let bounds: BodyBounds | null = null;
+  let contacts: Record<string, ContactPoint> = Object.create(null);
+  let bounds: BodyBounds | null = FAIL_CLOSED_BODY_BOUNDS;
+  let transient = false;
   try {
     const g = glbJson(headerAndJson(file));
     try { h = stature(g); } catch { h = null; }
     try { const prof = bodyProfileFromGltf(g, contactAnchorCtxForGltf(g)); contacts = prof.contacts; bounds = prof.bounds; }
-    catch { contacts = Object.create(null); bounds = FAIL_CLOSED_BODY_BOUNDS; }
+    catch { /* fail closed with empty contacts + FAIL_CLOSED_BODY_BOUNDS */ }
   } catch (e) {
-    if (typeof (e as { code?: unknown }).code === "string") return { v, h: null, contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS };
-    h = null; contacts = Object.create(null); bounds = FAIL_CLOSED_BODY_BOUNDS;
+    transient = typeof (e as { code?: unknown }).code === "string";
   }
   const entry: VrmInfo = { v, h, contacts, bounds };
-  memo.set(file, entry);
+  if (!transient) memo.set(file, entry);
   return entry;
 }
 
@@ -47,13 +47,8 @@ export function vrmHeightFor(file: string, v: string): number | null {
   return infoFor(file, v).h;
 }
 
-/** Authoritative contact points advertised by a body asset file (`extras.eidoverse.contacts`, humanoid defaults, or bounds fallback), cached by `(file, v)`. */
-export function avatarContactsFor(file: string, v: string): Record<string, ContactPoint> | null {
-  return infoFor(file, v).contacts;
-}
-
 /** Authoritative body profile (contacts + local coordinate extent) read from a body asset file, cached by `(file, v)`. */
-export function avatarProfileFor(file: string, v: string): { contacts: Record<string, ContactPoint> | null; bounds: BodyBounds | null } {
+export function avatarProfileFor(file: string, v: string): { contacts: Record<string, ContactPoint>; bounds: BodyBounds | null } {
   const info = infoFor(file, v);
   return { contacts: info.contacts, bounds: info.bounds };
 }
@@ -69,13 +64,8 @@ export function bodyProfileForAvatarPath(avatarPath: string | null | undefined, 
     const st = statSync(file);
     const ver = versionHint ? `${st.mtimeMs}:${st.size}:${versionHint}` : `${st.mtimeMs}:${st.size}`;
     const info = infoFor(file, ver);
-    if (!info.contacts) return { contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS };
     return { contacts: info.contacts, bounds: info.bounds };
   } catch {
     return { contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS };
   }
-}
-
-export function contactsForAvatarPath(avatarPath: string | null | undefined, versionHint?: string): Record<string, ContactPoint> {
-  return bodyProfileForAvatarPath(avatarPath, versionHint).contacts;
 }

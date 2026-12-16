@@ -562,15 +562,7 @@ export class ReachBody {
     this.m = m;
     this.av = m.rig.makeAvatar(P, { vrm0: !!(P as any).__vrm0, realParent });
     this.restAxes = (P as any).__restAxes ?? {};
-    const anchorCtx = gltf ? m.rig.makeContactAnchorCtx(this.av, gltf, P, { strict: true }) : {
-      boneNode: (b: string) => this.av.nodes[b] ?? null,
-      rawNode: () => null,
-      rootNode: () => this.av.root,
-      localToWorld: (n: any, off: number[]) => {
-        n.updateWorldMatrix(true, false);
-        return n.localToWorld(new m.THREE.Vector3(off[0], off[1], off[2])).toArray();
-      },
-    };
+    const anchorCtx = m.rig.makeContactAnchorCtx(this.av, gltf, P, { strict: true });
     let prof: { contacts: Record<string, ContactPoint>; bounds: BodyBounds | null };
     try { prof = gltf ? bodyProfileFromGltf(gltf, anchorCtx, { strict: true }) : { contacts: CONTACT_POINTS, bounds: null }; }
     catch { prof = { contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS }; }
@@ -593,12 +585,10 @@ export class ReachBody {
         const node = resolveContactAnchor(spec, anchorCtx);
         if (!node) continue;
         const nrm = Array.isArray(spec.normal) && spec.normal.length === 3 ? spec.normal : [0, 1, 0];
-        const nv = new m.THREE.Vector3(nrm[0], nrm[1], nrm[2]);
-        if (nv.lengthSq() < 1e-9) nv.set(0, 1, 0); else nv.normalize();
         this.landmarks.set(point, {
           node,
           offset: new m.THREE.Vector3(spec.offset[0], spec.offset[1], spec.offset[2]),
-          normal: nv,
+          normal: new m.THREE.Vector3(nrm[0], nrm[1], nrm[2]),
           quality: spec.how === "bounds" ? "bounds_fallback" : "declared",
         });
         continue;

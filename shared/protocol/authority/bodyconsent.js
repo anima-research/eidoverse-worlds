@@ -1,4 +1,5 @@
 import * as C from "../consent.js";
+import { worldToBodyLocal } from "../../rot.js";
 import { canonicalLimb } from "../../reachwire.js";
 import { REACH, BODY_REACH, bodyRangeOf } from "../physconst.js";
 import { r3 } from "../round.js";
@@ -164,9 +165,10 @@ const BODY_VERBS = {
       const hits = [];
       for (const [k, b] of Object.entries(P.bodies)) {
         if (k === actor) continue;
-        const ext = typeof w.bodyBoundsOf === "function" ? w.bodyBoundsOf(k) : null;
-        const info = C.pointClassInfo(b.at, a.at, ext);
-        if (info) hits.push({ to: k, cls: info.cls, core: info.core, d: dist(b.at, a.at) });
+        const prof = typeof w.bodyProfileOf === "function" ? w.bodyProfileOf(k) : null;
+        const local = worldToBodyLocal(b.at, a.at, prof?.pose);
+        const cls = C.pointClass([0, 0, 0], local, prof?.bounds ?? null);
+        if (cls) hits.push({ to: k, cls, d: dist(b.at, a.at) });
       }
       if (!hits.length) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }
       for (const h of hits) outOfRange(w, actor, me, h.to);
@@ -177,13 +179,13 @@ const BODY_VERBS = {
         gates.push({ h, g });
       }
       delete P.reaches?.[actor];
-      const primary = hits.find((h) => h.core) ?? hits.reduce((a0, b0) => (b0.d < a0.d ? b0 : a0));
+      const primary = hits.reduce((a0, b0) => (b0.d < a0.d ? b0 : a0));
       // Deliver non-primary hits first and primary last so P.reaches[actor] records primary.to — matching `touching` in the reply.
       for (const { h, g } of gates) if (h !== primary) g.deliver();
       gates.find(({ h }) => h === primary).g.deliver();
       return { ok: true, outcome: "allowed", touching: primary.to, class: primary.cls, recorded: false }; }
     else { to = bodyRef(a.who);
-      const targetContacts = (to && typeof w.bodyContactsOf === "function" && w.bodyContactsOf(to)) || null;
+      const targetContacts = (to && typeof w.bodyProfileOf === "function" && w.bodyProfileOf(to)?.contacts) || null;
       const pointList = targetContacts ? Object.keys(targetContacts) : C.REACH_POINTS;
       if (!to || !point) refuse("shape", "reach {who, point} or {at: [x, y, z]}", "points: " + pointList.join(", "));
       const np = targetContacts ? C.namedPointClass(point, targetContacts) : C.namedPointClass(point);

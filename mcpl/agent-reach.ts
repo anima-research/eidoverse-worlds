@@ -8,7 +8,7 @@ import { clampBodyScale } from "../shared/presencewire.js";
 import { canonicalLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
 import { shown } from "../shared/shown.js";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
-import { qConj, qNorm, qRotate } from "../shared/rot.js";
+import { worldToBodyLocal } from "../shared/rot.js";
 
 const unknownLimb = (raw: unknown, done: string) =>
   `there's no limb called ${shown(raw)}, so nothing was ${done}; limb takes leftHand, rightHand, leftFoot or rightFoot`;
@@ -53,13 +53,10 @@ export class AgentReach {
     for (const [name, person] of this.a.people) {
       const at = (person.pose as any)?.p;
       if (name === this.a.name || !Array.isArray(at) || at.length !== 3 || !at.every(Number.isFinite)) continue;
-      const sc = clampBodyScale((person.pose as any)?.scale), q = qNorm((person.pose as any)?.q);
-      const yaw = Number((person.pose as any)?.yaw) || 0;
-      const d = [pt[0] - at[0], pt[1] - at[1], pt[2] - at[2]];
-      let l = q ? qRotate(qConj(q), d) : d;   // into their frame (reachgate unturn)
-      if (!q && yaw) { const cs = Math.cos(yaw), sn = Math.sin(yaw); l = [d[0] * cs - d[2] * sn, d[1], d[0] * sn + d[2] * cs]; }
+      const pose = person.pose as any;
+      const local = worldToBodyLocal(at, pt, { q: pose?.q, yaw: pose?.yaw, scale: clampBodyScale(pose?.scale) });
       const bounds = this.reachBodySync(person.avatar || DEFAULT_BODY)?.bounds ?? null;
-      const cls = pointClass([0, 0, 0], [l[0] / sc, l[1] / sc, l[2] / sc], bounds);
+      const cls = pointClass([0, 0, 0], local, bounds);
       if (cls) out.push({ name, cls });
     }
     return out;

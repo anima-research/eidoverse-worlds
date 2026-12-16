@@ -1,7 +1,7 @@
 import { fromBody } from './joints.js';
 import { humanBones, walkGltfGraph } from './rig.js';
 
-/** @typedef {{bone?: string, node?: string, nodeIndex?: number, offset?: number[], normal?: number[], from?: number[], tier: 'social'|'familiar'|'intimate', tags?: string[], declared?: boolean, how?: 'declared'|'bounds', of?: string, toward?: string, extendFrom?: string, along?: number, radius?: number, atBone?: string, fallbackOffset?: number[]}} ContactPoint */
+/** @typedef {{bone?: string, node?: string, nodeIndex?: number, offset?: number[], normal?: number[], from?: number[], tier: 'social'|'familiar'|'intimate', tags?: string[], how?: 'declared'|'bounds', of?: string, toward?: string, extendFrom?: string, along?: number, radius?: number, atBone?: string, fallbackOffset?: number[]}} ContactPoint */
 
 export const MAX_CONTACT_POINTS = 64;
 export const MAX_CONTACT_TAGS = 16;
@@ -14,16 +14,6 @@ export const MAX_RECEIVER_RADIUS = 0.35;
 export const TIERS = ['social', 'familiar', 'intimate'];
 export const CONTACT_NAME_RE = /^[a-z][a-z0-9_]{0,47}$/;
 export const CONTACT_TAG_RE = /^[a-z][a-z0-9_-]{0,31}$/;
-
-/** Known built-in contact tag family aligned with VRChat's built-in body-part contact tags
- *  (Head, Torso, Hand/HandL/HandR, Foot/FootL/FootR, Finger/FingerL/FingerR).
- *  Anchors use VRM humanoid bone names (`bone`) or glTF node names (`node`). */
-export const BUILTIN_CONTACT_TAGS = Object.freeze([
-  'head', 'torso',
-  'hand', 'hand_l', 'hand_r',
-  'foot', 'foot_l', 'foot_r',
-  'finger', 'finger_l', 'finger_r',
-]);
 
 const VRC_TAG_ALIAS = Object.freeze({
   handl: 'hand_l', handr: 'hand_r',
@@ -115,7 +105,7 @@ export function normalizeContactTags(raw) {
  * - `radius`: receiver sphere radius in metres (clamped to `[MIN_RECEIVER_RADIUS, MAX_RECEIVER_RADIUS]`).
  * - `tier`: `'social' | 'familiar' | 'intimate'` (omitted/unrecognized fails closed to `'intimate'`).
  *   A tier is the author's default label; the wearer's gates decide, and a wearer may override a tier on a body they wear.
- * - `tags`: string[] (known built-in family in `BUILTIN_CONTACT_TAGS`, plus author-defined tags).
+ * - `tags`: string[] (known built-in VRChat-aligned body-part tags plus author-defined tags).
  *
  * Internal landmark raycast hints (`from`, `toward`, `along`, `extendFrom`, `atBone`, `fallbackOffset`) are reserved for
  * the built-in 27 `CONTACT_POINTS` only and are ignored in authored glTF assets.
@@ -131,7 +121,7 @@ export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex
   const nodeIndex = !bone && !node && Number.isInteger(defaultNodeIndex) && defaultNodeIndex >= 0 ? defaultNodeIndex : undefined;
 
   /** @type {ContactPoint} */
-  const spec = { tier, tags, declared: true, how: 'declared' };
+  const spec = { tier, tags, how: 'declared' };
   if (bone) spec.bone = bone;
   else if (node) spec.node = node;
   else if (nodeIndex !== undefined) spec.nodeIndex = nodeIndex;
@@ -161,58 +151,6 @@ export const FAIL_CLOSED_BODY_BOUNDS = Object.freeze({
     max: Object.freeze([MAX_CONTACT_EXTENT_M, MAX_CONTACT_Y_M, MAX_CONTACT_EXTENT_M]),
   }),
 });
-
-const BODY_CLAMP_MIN = [-MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, -MAX_CONTACT_EXTENT_M];
-const BODY_CLAMP_MAX = [MAX_CONTACT_EXTENT_M, MAX_CONTACT_Y_M, MAX_CONTACT_EXTENT_M];
-
-function clipSegmentToBox(a, b, min, max) {
-  let t0 = 0, t1 = 1;
-  for (let k = 0; k < 3; k++) {
-    const d = b[k] - a[k];
-    if (Math.abs(d) < 1e-12) {
-      if (a[k] < min[k] || a[k] > max[k]) return null;
-    } else {
-      let lo = (min[k] - a[k]) / d;
-      let hi = (max[k] - a[k]) / d;
-      if (lo > hi) { const tmp = lo; lo = hi; hi = tmp; }
-      if (lo > t0) t0 = lo;
-      if (hi < t1) t1 = hi;
-      if (t0 > t1) return null;
-    }
-  }
-  const lerp = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-  return [lerp(t0), lerp(t1)];
-}
-
-const samePt = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6 && Math.abs(a[2] - b[2]) < 1e-6;
-
-/** Clip a 3D polyline (or single point) against an axis-aligned box (default: the body clamp).
- *  Returns an array of contiguous in-box polylines, preserving the in-box portion of any segment crossing
- *  the boundary while keeping every vertex strictly inside `[min, max]`. */
-export function clipPolylineToBox(rawPts, min = BODY_CLAMP_MIN, max = BODY_CLAMP_MAX) {
-  const pts = (Array.isArray(rawPts) ? rawPts : []).filter(fin3);
-  if (!pts.length) return [];
-  if (pts.length === 1) {
-    const p = pts[0];
-    return (p[0] >= min[0] && p[0] <= max[0] && p[1] >= min[1] && p[1] <= max[1] && p[2] >= min[2] && p[2] <= max[2])
-      ? [[p.slice()]]
-      : [];
-  }
-  const runs = [];
-  let cur = null;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const clipped = clipSegmentToBox(pts[i], pts[i + 1], min, max);
-    if (!clipped) { cur = null; continue; }
-    const [c0, c1] = clipped;
-    if (cur && samePt(cur[cur.length - 1], c0)) {
-      if (!samePt(c0, c1)) cur.push(c1);
-    } else {
-      cur = samePt(c0, c1) ? [c0] : [c0, c1];
-      runs.push(cur);
-    }
-  }
-  return runs;
-}
 
 /** Shared anchor resolver used by browser `landmarks.js`, MCPL `ReachBody`, and server `bodyProfileFromGltf`. */
 export function resolveContactAnchor(spec, { boneNode, rawNode, rootNode }) {
@@ -329,23 +267,19 @@ function walkGltfScene(gltf, { strict = false, graph = null } = {}) {
       max: [clampNum(max[0], -MAX_CONTACT_EXTENT_M, MAX_CONTACT_EXTENT_M), clampNum(max[1], MIN_CONTACT_Y_M, MAX_CONTACT_Y_M), clampNum(max[2], -MAX_CONTACT_EXTENT_M, MAX_CONTACT_EXTENT_M)],
     }
     : null;
-  return { meshBounds, nodeWorlds, parentOf, byName, applyMat };
-}
-
-/** Pure axis-aligned bounds from glTF POSITION accessors (clamped to sane body size, cycle-safe). */
-function gltfBounds(gltf) {
-  return walkGltfScene(gltf).meshBounds ?? { min: [-0.35, 0, -0.35], max: [0.35, 1.4, 0.35] };
+  return { meshBounds, parentOf, byName };
 }
 
 /** Root/bounds fallback contacts for a non-humanoid GLB with no declared `extras.eidoverse.contacts`. */
-export function boundsFallbackContacts(gltf) {
-  const { min, max } = gltfBounds(gltf);
+export function boundsFallbackContacts(gltf, meshBounds = undefined) {
+  const { min, max } = (meshBounds === undefined ? walkGltfScene(gltf).meshBounds : meshBounds)
+    ?? { min: [-0.35, 0, -0.35], max: [0.35, 1.4, 0.35] };
   const cx = (min[0] + max[0]) / 2, cy = (min[1] + max[1]) / 2, cz = (min[2] + max[2]) / 2;
   const out = Object.create(null);
-  out.center = { offset: [cx, cy, cz], normal: [0, 0, 1], tier: 'social', tags: ['body', 'center'], declared: false, how: 'bounds' };
-  out.top    = { offset: [cx, max[1], cz], normal: [0, 1, 0], tier: 'familiar', tags: ['top', 'head'], declared: false, how: 'bounds' };
-  out.front  = { offset: [cx, cy, max[2]], normal: [0, 0, 1], tier: 'social', tags: ['body', 'front'], declared: false, how: 'bounds' };
-  out.back   = { offset: [cx, cy, min[2]], normal: [0, 0, -1], tier: 'social', tags: ['body', 'back'], declared: false, how: 'bounds' };
+  out.center = { offset: [cx, cy, cz], normal: [0, 0, 1], tier: 'social', tags: ['body', 'center'], how: 'bounds' };
+  out.top    = { offset: [cx, max[1], cz], normal: [0, 1, 0], tier: 'familiar', tags: ['top', 'head'], how: 'bounds' };
+  out.front  = { offset: [cx, cy, max[2]], normal: [0, 0, 1], tier: 'social', tags: ['body', 'front'], how: 'bounds' };
+  out.back   = { offset: [cx, cy, min[2]], normal: [0, 0, -1], tier: 'social', tags: ['body', 'back'], how: 'bounds' };
   return out;
 }
 
@@ -362,7 +296,7 @@ export function boundsFallbackContacts(gltf) {
  *
  * @returns {Record<string, ContactPoint>}
  */
-export function contactsFromGltf(gltf) {
+export function contactsFromGltf(gltf, { meshBounds = undefined } = {}) {
   const humanoid = !!(gltf && typeof gltf === 'object' && humanBones(gltf));
   /** @type {Array<[string, ContactPoint | null]>} */
   const declared = [];
@@ -401,22 +335,15 @@ export function contactsFromGltf(gltf) {
   const out = Object.create(null);
   if (humanoid) {
     for (const [k, v] of Object.entries(CONTACT_POINTS)) {
-      out[k] = { ...v, tags: [...(v.tags ?? [])], declared: false };
+      out[k] = { ...v, tags: [...(v.tags ?? [])] };
     }
-    for (const [name, spec] of declared) {
-      if (spec === null) { delete out[name]; continue; }
-      if (!(name in out) && Object.keys(out).length >= MAX_CONTACT_POINTS) continue;
-      out[name] = spec;
-    }
-    return out;
   }
-
   for (const [name, spec] of declared) {
     if (spec === null) { delete out[name]; continue; }
     if (!(name in out) && Object.keys(out).length >= MAX_CONTACT_POINTS) continue;
     out[name] = spec;
   }
-  if (Object.keys(out).length === 0) return boundsFallbackContacts(gltf);
+  if (!humanoid && Object.keys(out).length === 0) return boundsFallbackContacts(gltf, meshBounds);
   return out;
 }
 
@@ -424,32 +351,10 @@ const receiverRadius = (spec) => (typeof spec?.radius === 'number' && Number.isF
   ? clampNum(spec.radius, MIN_RECEIVER_RADIUS, MAX_RECEIVER_RADIUS)
   : DEFAULT_RECEIVER_RADIUS);
 
-/** Derive clamped sphere receivers from root-anchored declared contact offsets (fallback when full glTF scene isn't cached). */
-export function extentFromContacts(contacts) {
-  if (!contacts) return null;
-  /** @type {ContactReceiver[]} */
-  const receivers = [];
-  const entries = contacts instanceof Map ? [...contacts.entries()] : Object.entries(contacts);
-  for (const [name, spec] of entries) {
-    if (!spec?.declared || spec.bone || spec.node || spec.nodeIndex !== undefined) continue;
-    const clipped = clipPolylineToBox([spec.offset]);
-    if (!clipped.length) continue;
-    receivers.push({
-      name,
-      pts: clipped[0],
-      radius: receiverRadius(spec),
-      cls: spec.tier === 'intimate' ? 'intimate' : 'touch',
-    });
-    if (receivers.length >= MAX_CONTACT_POINTS) break;
-  }
-  if (!receivers.length) return null;
-  return { humanoid: true, receivers };
-}
-
-/** Parse both a body's advertised contacts and its browser-frame clamped contact receivers from glTF JSON in one pass.
+/** Parse both a body's advertised contacts and its browser-frame contact receivers from glTF JSON in one pass.
  *  Requires `anchorCtx` (from `shared/rig.js:contactAnchorCtxForGltf` / `makeContactAnchorCtx`) so there is a single
- *  headless-rig frame implementation across server and MCPL. Out-of-range chain tips are clipped (in-clamp ancestors
- *  stay covered) and radii are clamped to `<= 0.35 m`. Non-humanoids always keep their clamped `meshBox` (or core
+ *  headless-rig frame implementation across server and MCPL. Coordinate hits are clamped to the body box at query time
+ *  in `pointClass()`, and radii are clamped to `<= 0.35 m`. Non-humanoids always keep their clamped `meshBox` (or core
  *  cylinder fallback when meshless) alongside declared receivers.
  *  @returns {{ contacts: Record<string, ContactPoint>, bounds: BodyBounds | null }} */
 export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.strict ?? true } = {}) {
@@ -458,7 +363,7 @@ export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.stric
   }
   const scene = walkGltfScene(gltf, { strict, graph: anchorCtx.graph ?? null });
   const hb = gltf && typeof gltf === 'object' ? humanBones(gltf, { strict }) : null;
-  const contacts = contactsFromGltf(gltf);
+  const contacts = contactsFromGltf(gltf, { meshBounds: scene.meshBounds });
   const humanoid = !!hb;
   const humanoidNodes = new Set(hb ? Object.values(hb).filter(Number.isInteger) : []);
   const originMemo = new Map();
@@ -473,7 +378,7 @@ export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.stric
   /** @type {ContactReceiver[]} */
   const receivers = [];
   for (const [name, spec] of Object.entries(contacts)) {
-    const include = !!spec?.declared || (!humanoid && spec?.how === 'bounds');
+    const include = spec?.how === 'declared' || (!humanoid && spec?.how === 'bounds');
     if (!include) continue;
     if (!spec.bone && !spec.node && spec.nodeIndex === undefined && !fin3(spec.offset)) continue;
     const pos = contactAnchorPosition(spec, anchorCtx);
@@ -484,8 +389,6 @@ export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.stric
     const rawPts = [pos.at];
     if (nodeIdx !== null) {
       // Walk the full raw-node parent chain (cycle-guarded, no depth cap) up to the nearest humanoid ancestor.
-      // Clipping the whole polyline with `clipPolylineToBox` preserves the in-clamp segment of any tail/wing
-      // extending past the clamp while preventing far-off ancestors from inflating the body outside the clamp.
       const seen = new Set([nodeIdx]);
       let cur = scene.parentOf.get(nodeIdx);
       while (cur != null && !seen.has(cur)) {
@@ -499,19 +402,14 @@ export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.stric
       const dx = pos.at[0] - pos.base[0], dy = pos.at[1] - pos.base[1], dz = pos.at[2] - pos.base[2];
       if (Math.hypot(dx, dy, dz) > 0.05) rawPts.push(pos.base);
     }
-    const clippedRuns = clipPolylineToBox(rawPts);
-    if (!clippedRuns.length) continue;
-    const radius = (!spec.declared && spec.how === 'bounds' && name === 'center' && scene.meshBounds)
+    const radius = (spec.how === 'bounds' && name === 'center' && scene.meshBounds)
       ? clampNum(Math.max(
         (scene.meshBounds.max[0] - scene.meshBounds.min[0]) / 2,
         (scene.meshBounds.max[1] - scene.meshBounds.min[1]) / 2,
         (scene.meshBounds.max[2] - scene.meshBounds.min[2]) / 2,
       ), DEFAULT_RECEIVER_RADIUS, MAX_RECEIVER_RADIUS)
       : receiverRadius(spec);
-    for (const pts of clippedRuns) {
-      receivers.push({ name, pts, radius, cls: spec.tier === 'intimate' ? 'intimate' : 'touch' });
-      if (receivers.length >= MAX_CONTACT_POINTS) break;
-    }
+    receivers.push({ name, pts: rawPts, radius, cls: spec.tier === 'intimate' ? 'intimate' : 'touch' });
     if (receivers.length >= MAX_CONTACT_POINTS) break;
   }
   const meshBox = !humanoid && scene.meshBounds

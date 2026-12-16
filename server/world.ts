@@ -11,7 +11,7 @@ import { accessTrace, lookup } from "./worldindex.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { SpeechGate } from "./speech-gate.ts";
 import { setSfuSpeechGate } from "./sfuadapter.ts";
-import { extentFromContacts, type BodyBounds } from "../shared/contact.js";
+import type { BodyBounds } from "../shared/contact.js";
 export { worldDirConflict } from "./livehost.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -190,21 +190,10 @@ export class World {
       sayAudible: (actor: string | null, seq: number) => this.speechGate.sayAudible(actor, seq),
       scriptHearsSay: (st: any, sid: string, sponsor: string | null, actor: string) => this.speechGate.scriptHearsSay(st, sid, sponsor, actor),
       sayIsPrivate: (actor: string) => this.speechGate.sayIsPrivate(actor),
-      bodyContactsOf: (actor: string) => {
-        for (const c of this.clients) {
-          if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) return c.contacts ?? null;
-        }
-        return null;
-      },
-      bodyBoundsOf: (actor: string) => {
+      bodyProfileOf: (actor: string) => {
         for (const c of this.clients) {
           if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) {
-            // Authority supplies body origin (P.bodies[k].at); live pose supplies orientation/scale alongside cached receivers.
-            const b = c.bounds ?? extentFromContacts(c.contacts);
-            const pose = c.lastPose as any;
-            const rot = { ...(pose?.q ? { q: pose.q } : {}), ...(typeof pose?.yaw === "number" ? { yaw: pose.yaw } : {}), ...(typeof pose?.scale === "number" ? { scale: pose.scale } : {}) };
-            if (!b && !Object.keys(rot).length) return null;
-            return { ...(b ?? {}), ...rot };
+            return { contacts: c.contacts ?? null, bounds: c.bounds ?? null, pose: c.lastPose ?? null };
           }
         }
         return null;
