@@ -255,4 +255,33 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   { const call = readFileSync(new URL('../../client/lib/core.js', import.meta.url), 'utf8').match(/installSyncGate\(renderer, \{[^}]*\}\)/g) ?? [];
     ok('D6b core.js hands the page\'s URL flags to installSyncGate, last, so nothing overrides them', call.length === 1 && /\.\.\.syncGateParams\(CONFIG\.params\)\s*\}\)$/.test(call[0]), call); }
 }
+// oneShot: a draw whose frame is used once (capture.js) links canvas builds now (except > 400 KB giant programs),
+// returns the draw's value, unwinds on throw, and counts nested scopes (deltas keep each row local).
+{
+  const r = rig({ budgetParam: '1000' });
+  const mat = (name) => ({ name, type: 'MeshStandardNodeMaterial' });
+  const step = (fn) => {
+    const d0 = r.g.deferred, p0 = r.pending.length, l0 = r.g.oneShotLinked ?? 0;
+    const ret = fn();
+    return { d: r.g.deferred - d0, p: r.pending.length - p0, l: (r.g.oneShotLinked ?? 0) - l0, ret };
+  };
+  const o2 = step(() => r.g.oneShot(() => { r.build(r.object(mat('shot'), 5, 70)); return 'drawn'; }));
+  ok('O2 inside oneShot a canvas build links now: nothing deferred, the link counted, the draw\'s value returned',
+    o2.d === 0 && o2.p === 0 && o2.l === 1 && o2.ret === 'drawn', o2);
+  const o3 = step(() => r.g.oneShot(() => r.build(r.object(mat('giant'), 5, 450))));
+  ok('O3 a giant program (> 400 KB) still defers inside oneShot: its blocking build can reset the driver',
+    o3.d === 1 && o3.p === 1 && o3.l === 0, o3);
+  try { r.g.oneShot(() => { throw new Error('draw failed'); }); } catch {}
+  const o4 = step(() => r.build(r.object(mat('after'), 5, 70)));
+  ok('O4 a draw that throws inside oneShot leaves the scope: the next frame-loop build defers again',
+    o4.d === 1 && o4.p === 1 && o4.l === 0, o4);
+  let innerAfter;
+  r.g.oneShot(() => {
+    r.g.oneShot(() => {});
+    innerAfter = step(() => r.build(r.object(mat('outer-still'), 5, 70)));
+  });
+  const o5out = step(() => r.build(r.object(mat('nested-after'), 5, 70)));
+  ok('O5 nested oneShot scopes count depth: still linking after inner returns, deferring once outer returns',
+    innerAfter.d === 0 && innerAfter.l === 1 && o5out.d === 1 && o5out.l === 0, { innerAfter, o5out });
+}
 S.done();
