@@ -9,6 +9,7 @@ import { CTX, UP } from "./ctx.js";
 import { BATCH_OPS, validate } from "../verbspec.js";
 import { Refusal, refuse } from "./refuse.js";
 import { VOLATILE, createOps, delOp, nonce16, setOp } from "./storage.js";
+import { stored } from "./storage.js";
 import { SPATIAL, clockMs, spend } from "./spatial.js";
 import { muteOf } from "./rights.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
@@ -66,7 +67,7 @@ const WRITE_VERBS = {
   place: (w, actor, a) => commit(w, actor, "place", a, (ctx) => buildPlace(ctx, a)),
   turn: (w, actor, a) => commit(w, actor, "turn", a, (ctx) => buildTurn(ctx, a)),
   publish: (w, actor, a) => commit(w, actor, "publish", a, (ctx) => buildPublish(ctx, a, w)),
-  update: (w, actor, a) => commit(w, actor, "update", a, (ctx) => buildUpdate(ctx, a, w)),
+  update: (w, actor, a) => commit(w, actor, "update", a, (ctx) => stored(buildUpdate(ctx, a, w))),
 };
 const SAY_VERBS = {
   say(w, actor, a) { if (!a.text) refuse("shape", "say needs text", "");
@@ -76,7 +77,7 @@ const SAY_VERBS = {
     if (a.to !== undefined && (typeof a.to !== "string" || a.to.length > 64)) refuse("shape", "say.to names one person: a string of at most 64 characters", "say {text, to: '<identity>'}");
     const body = { text: a.text, ...(a.to ? { to: a.to } : {}), ...spokenOf(a, w.now()) };
     rateCheck(w, actor, "say", utf8Len(JSON.stringify(body))); const seq = w.append({ kind: "say", actor, body }); (w.sayQ ??= []).push(seq); return { ok: true, seq }; },
-  undo: (w, actor, a) => commit(w, actor, "undo", a, (ctx) => buildUndo(ctx, a, w)),
+  undo: (w, actor, a) => commit(w, actor, "undo", a, (ctx) => stored(buildUndo(ctx, a, w))),
   caption: (w, actor, a) => commit(w, actor, "caption", a, (ctx) => {
     const n = normalizeCaptionArgs(a); if (!n.ok) refuse("shape", n.why, "caption {id, session, n, t0, t1, text, speaker?, title?} | {id, session, end: true}");
     const id = n.args.id; const e = ctx.st.entities[id]; if (!e) refuse("not-found", `nothing here called ${id}`, "look lists what's here");

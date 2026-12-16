@@ -4,8 +4,7 @@ import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { UP } from "./ctx.js";
 import { isRootC, movedWith, objectIn, originCoupled } from "../objects.js";
 import { refuse, said } from "./refuse.js";
-import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, markCopiedPrev, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
-const markRestored = (ops) => ops.map((o) => (o.op === "set" ? markCopiedPrev(o, o.value) : o));
+import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
 import { satDepth, worldT } from "./math.js";
 import { isSocketC } from "./sockets.js";
 import { RESERVED, admits, may, rankOf, roleOf, wcOf, youHold } from "./rights.js";
@@ -212,7 +211,7 @@ function buildUndo(ctx, a, w) {
     for (const q of acts) refuseLifted(q);
     if (acts.length > 20 && a.confirm !== true && a.dry !== true) refuse("confirm", `that rolls back ${acts.length} acts by ${said(a.actor)} since act ${from}`, "dry: true lists them; confirm: true does it", { acts: acts.length });
     let st = ctx.st; const all = []; const skippedAll = [], done = [];
-    for (const q of acts) { const { groups, skipped, blocked } = inverseOf(E[q], result(q), st); const ops = blocked ? [] : markRestored(groups.flat());
+    for (const q of acts) { const { groups, skipped, blocked } = inverseOf(E[q], result(q), st); const ops = blocked ? [] : groups.flat();
       skippedAll.push(...(blocked ? [{ act: q, id: blocked.thing, why: blocked.reason, ...(blocked.by ? { by: blocked.by } : {}) }] : skipped)); if (ops.length) { all.push(...ops); st = scratch(st, ops); done.push(q); } }
     if (!all.length) refuse("conflict", `everything ${said(a.actor)} did since then has been changed by others since`, "their later work stands");
     if (skippedAll.length) ctx.notes.push({ skipped: skippedAll });
@@ -257,7 +256,7 @@ function buildUndo(ctx, a, w) {
   const breq = base ? (readBody(base.seq)?.args ?? {}) : req;
   const what = `${base?.verb ?? target.verb}${breq.id ? ` ${breq.id}` : ""}${breq.component ? ` ${breq.component}` : ""}${breq.label ? ` "${breq.label}"` : ""}`;
   ctx.undid = { act: target.seq, kind: dz % 2 ? "redo" : "undo", what, ...(dz ? { of: base?.seq } : {}) };
-  return markRestored(groups.flat());
+  return groups.flat();
 }
 
 const TILE = "terrain-tile:";

@@ -4,7 +4,7 @@ import { COMPONENTS, mapRefs } from "../componentspec.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
-import { clone, createOps, delOp, markCopiedPrev, setOp } from "./storage.js";
+import { clone, createOps, delOp, setOp } from "./storage.js";
 import { descendants, worldT } from "./math.js";
 import { creatorOf } from "./rights.js";
 import { objectsOn } from "../features.js";
@@ -95,20 +95,20 @@ function buildUpdate(ctx, a, w) {
   for (const key of new Set([...Object.keys(B), ...Object.keys(T)])) {
     const id = idOf(key), mineE = ctx.st.entities[id];
     if (!B[key]) { const c = clone(T[key]); c["copy-of"] = { from: a.to, key }; rooted(w ?? ctx.w, c, key === base.root);
-      made.push(...createOps(id, c).map((op) => (op.op === "set" ? markCopiedPrev(op, T[key][op.comp]) : op))); continue; }
+      made.push(...createOps(id, c)); continue; }
     if (!T[key]) { if (mineE && Object.keys(B[key]).every((k) => skipComp.has(k) || eq(unstamp(k, B[key][k]), unstamp(k, mineE.c[k]))) && Object.keys(mineE.c).every((k) => skipComp.has(k) || Object.hasOwn(B[key], k) || onlyStamp(k, mineE.c[k]))) ops.push(delOp(id)); else if (mineE) orphaned.push(id); continue; }
     if (!mineE) { kept.push({ id, why: "you deleted it in this copy" }); continue; }
     for (const comp of new Set([...Object.keys(B[key]), ...Object.keys(T[key])])) {
       if (unmerged.has(comp) || (key === base.root && (comp === "transform" || comp === "parent"))) continue;
       const b = B[key][comp], t = T[key][comp], m = mineE.c[comp];
       if (eq(b, t)) continue;
-      if (eq(m, b)) { ops.push(t === undefined ? delOp(id, comp) : markCopiedPrev(setOp(id, comp, t), t)); continue; }
+      if (eq(m, b)) { ops.push(t === undefined ? delOp(id, comp) : setOp(id, comp, t)); continue; }
       if (eq(m, t)) continue;
       if (isObj(b) && isObj(t) && isObj(m)) {
         const out = clone(m); const clash = [];
         for (const f of new Set([...Object.keys(b), ...Object.keys(t)])) { if (eq(b[f], t[f])) continue; if (eq(m[f], b[f])) { if (t[f] === undefined) delete out[f]; else out[f] = clone(t[f]); } else if (!eq(m[f], t[f])) clash.push(f); }
         if (clash.length) conflicts.push({ id, component: comp, fields: clash, yours: Object.fromEntries(clash.map((f) => [f, m[f]])), theirs: Object.fromEntries(clash.map((f) => [f, t[f]])) });
-        if (!eq(out, m)) ops.push(markCopiedPrev(setOp(id, comp, out), m?.at !== undefined && eq(out.at, m.at) ? m : t)); else if (!clash.length) kept.push({ id, component: comp });
+        if (!eq(out, m)) ops.push(setOp(id, comp, out)); else if (!clash.length) kept.push({ id, component: comp });
       } else conflicts.push({ id, component: comp, yours: m, theirs: t });
     }
   }
@@ -123,8 +123,7 @@ function buildUpdate(ctx, a, w) {
     if (missing.length) refuse("shape", `resolve leaves out ${missing.join(", ")}: once you resolve, name every conflict`, `add each as "yours" or "theirs"; conflicts lists each one with yours and theirs`, { conflicts }); }
   for (const c of conflicts) { const id = c.id; for (const f of c.fields ?? [null]) { const choice = a.resolve?.[f ? `${id}.${c.component}.${f}` : `${id}.${c.component}`] ?? "yours";
       if (choice === "theirs") { const cur = ops.findLast((o) => o.id === id && o.comp === c.component)?.value ?? clone(ctx.st.entities[id].c[c.component]);
-        const v = f ? { ...cur, [f]: c.theirs[f] } : c.theirs;
-        ops.push(markCopiedPrev(setOp(id, c.component, v), f === "at" ? { at: c.theirs.at } : (v?.at !== undefined && eq(v.at, cur?.at) ? cur : c.theirs))); } } }
+        const v = f ? { ...cur, [f]: c.theirs[f] } : c.theirs; ops.push(setOp(id, c.component, v)); } } }
   ops.push(setOp(a.copy, "copy-of", { ...root.c["copy-of"], from: a.to }));
   const was = root.c["copy-of"].from;
   for (const [key, id] of have) { const c = ctx.st.entities[id]?.c["copy-of"];
@@ -170,9 +169,7 @@ function buildCreateFrom(ctx, a) {
     rebindAll(c, (x, at) => { if (ids.has(x)) return ids.get(x); unbound.push({ from: `${idAt[i]}.${at}`, was: x }); return null; });
     c["copy-of"] = { from: a.from, key: p.key };
     rooted(w, c, idAt[i] === id);
-    const made = createOps(idAt[i], c);
-    for (const op of made) if (op.op === "set") markCopiedPrev(op, p.components[op.comp]);
-    ops.push(...made); ctx.refs.add(idAt[i]); }
+    ops.push(...createOps(idAt[i], c)); ctx.refs.add(idAt[i]); }
   if (unbound.length) ctx.notes.push({ unbound, why: "the record named things that aren't parts of it: those links aren't wired in the copy (set them again)" });
   return ops;
 }
@@ -195,9 +192,7 @@ function buildDuplicate(ctx, a) {
     if (sid === src) { const t = { ...COMPONENTS.transform.defaults, ...(c.transform ?? {}) };
       c.transform = resolve(ctx, id, "transform", a.at ?? { pos: [t.pos[0] + 0.5, t.pos[1], t.pos[2]] }, t); }
     rooted(ctx.w, c, sid === src);
-    const made = createOps(ids.get(sid), c);
-    for (const op of made) if (op.op === "set") markCopiedPrev(op, orig[op.comp]);
-    ops.push(...made); ctx.refs.add(ids.get(sid)); }
+    ops.push(...createOps(ids.get(sid), c)); ctx.refs.add(ids.get(sid)); }
   ctx.notes.push({ copied: src, as: id, parts: all.length, ...(locks ? { why: "a lock isn't copied: the copy is free to move" } : {}), ...(keptLinks.length ? { keptLinks } : {}) });
   return ops;
 }
