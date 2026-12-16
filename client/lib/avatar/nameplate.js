@@ -99,7 +99,7 @@ function makeBubble(text, state = null) {
   const clipped = all.length > BUBBLE_LINES;
   const tailWindow = clipped && (state === 'streaming' || state === 'aborted');
   const lines = clipped
-    ? (tailWindow ? ['▴ earlier in chat', ...all.slice(-BUBBLE_LINES)] : [...all.slice(0, BUBBLE_LINES), '▾ more in chat'])
+    ? (tailWindow ? ['▴ …', ...all.slice(-BUBBLE_LINES)] : [...all.slice(0, BUBBLE_LINES), '▾ more in chat'])
     : all;
   const dimIdx = clipped ? (tailWindow ? 0 : lines.length - 1) : -1;
   const h = 30 + lines.length * 34;

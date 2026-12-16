@@ -156,7 +156,7 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && drawn.length === 0,
     JSON.stringify({ voiceCaps, door1Texts, lateDoorDraws: drawn.length }));
 
-  // Overflow while streaming (12+ wrapped lines): shows last 8 lines + top "▴ earlier in chat" so the newest word stays visible;
+  // Overflow while streaming (12+ wrapped lines): shows last 8 lines + top "▴ …" so the newest word stays visible;
   // once committed, switches back to the first 8 lines + bottom "▾ more in chat" (matching main).
   const longStream = Array.from({ length: 14 }, (_, i) => `segment${String(i + 1).padStart(2, "0")} twentysevencharslongword`).join(" ") + " NEWESTWORD";
   drawn.length = 0;
@@ -165,8 +165,8 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
   drawn.length = 0;
   withFakeClock(t3 + 1300, () => bo.say(longStream, { utt: 7 }));
   const longFinalTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
-  check("streaming 12+ lines keeps newest word visible with top '▴ earlier in chat', then commit returns to first 8 lines + '▾ more in chat'",
-    longStreamTexts.length === 9 && longStreamTexts[0] === "▴ earlier in chat"
+  check("streaming 12+ lines keeps newest word visible with top '▴ …', then commit returns to first 8 lines + '▾ more in chat'",
+    longStreamTexts.length === 9 && longStreamTexts[0] === "▴ …"
       && longStreamTexts.some((s: string) => s.includes("NEWESTWORD ▍"))
       && !longStreamTexts.some((s: string) => s.includes("segment01"))
       && longFinalTexts.length === 9 && longFinalTexts[longFinalTexts.length - 1] === "▾ more in chat"
