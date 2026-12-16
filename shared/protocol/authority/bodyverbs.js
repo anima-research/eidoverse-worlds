@@ -90,7 +90,7 @@ const EMBODIED_VERBS = {
       "arrive or teleport without a reason; below-bounds is for a body that fell under the kill line (@world.bounds.min.y − KILL_MARGIN)");
     if (fell && occupantOf(w, st, actor)) refuse("doesnt-apply", "a seated body rides its seat: it doesn't fall out of the world", "stand up first");
     const home = fell ? fallBackOf(st) : null, back = !!home && home.id === null && dist(home.pos, to) <= home.radius;
-    if (fell && !back && !atASpawn(st, to)) refuse("spawn", `a body that fell is sent back to an arrival place: [${to.join(", ")}] isn't within one`, `arrive at one of: ${spawnsOf(st).map((s) => `[${s.pos.join(", ")}] (${s.id})`).join("; ") || "(none)"}`);
+    if (fell && !back && !atASpawn(st, to)) refuse("spawn", `a body that fell is sent back to an arrival place: [${to.join(", ")}] isn't within one`, `arrive at one of: ${spawnsOf(st).map((s) => `[${s.pos.join(", ")}] (${idSaid(s.id)})`).join("; ") || "(none)"}`);
     if (!me || a.teleport === true) {
       const mine = Object.entries(w.presence.holds).filter(([, h]) => h.by === actor).map(([id]) => id);
       if (mine.length && !fell) refuse("holding", `you're holding ${mine.join(", ")}; a teleport can't carry things`, "put it down (or walk it there) first", { at: me?.at });
@@ -169,7 +169,7 @@ const EMBODIED_VERBS = {
       if (ops.length) plan = admit(w, st, { actor, cap: { kind: "system", ids: carriedUp, comps: ["transform", "parent"] } }, ops);
       dependents.length = 0;
     }
-    if (dependents.length && spec && !carried(spec)) refuseForeign(spec, `picking that up would set ${dependents.join(", ")} falling (they rest on it)`);
+    if (dependents.length && spec && !carried(spec)) refuseForeign(spec, `picking that up would set ${dependents.map(idSaid).join(", ")} falling (they rest on it)`);
     if (dependents.length && !spec) {
       const ops = dependents.map((k) => { const b = objectAabb(st, k); const below = supportUnder(st, b, new Set([k, ...fam, ...descendants(st, k)])); const tk = worldT(st, k);
         return setOp(k, "transform", { ...tk, pos: [tk.pos[0], r3(tk.pos[1] - (b.min[1] - below.y)), tk.pos[2]] }); });

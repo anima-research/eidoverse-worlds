@@ -5,7 +5,7 @@ import { REDACTED } from "../fold.js";
 import { COMPONENTS, PENDULUM, unitTransform } from "../componentspec.js";
 import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
-import { Refusal, idSaid, refuse, said } from "./refuse.js";
+import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
 import { delOp, isE, lockedC, setOp } from "./storage.js";
 import { ancestors, qrot, worldT } from "./math.js";
 import { partsIn, objectAabb, objectGeom, seenAround } from "./spatial.js";
@@ -159,7 +159,7 @@ function buildUse(ctx, a) {
 const objOf = (v) => (v && typeof v === "object" && !Array.isArray(v) && v !== REDACTED ? v : {});
 const barredBy = (e, h) => !!h?.unless && objOf(e.c[toggleOf(h).comp])[h.unless] === true;
 const bodySockets = (st, id) => { const e = st.entities[id]; const host = isSocketC(e?.c) ? e.c.parent?.to : id;
-  return socketsOf(st, host).filter((x) => host === id || x.id === id).map((x) => ({ ...x, slot: x.name, body: bodyOf(x.station) })).filter((x) => x.body); };
+  return socketsOf(st, host).filter((x) => (host === id || x.id === id) && !unseen(x.id)).map((x) => ({ ...x, slot: x.name, body: bodyOf(x.station) })).filter((x) => x.body); };
 const IMPLICIT_OPEN = Object.freeze({ kind: "toggle", component: "openable", field: "open", unless: "locked" });
 function unlockFix(e, id) {
   const q = (x) => JSON.stringify(String(x));

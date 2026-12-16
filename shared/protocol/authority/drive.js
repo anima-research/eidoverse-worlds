@@ -2,7 +2,7 @@ import { driveOf, helmOf, implausible, LEASE, slackAfter, slackNow, turnBetween 
 import { qNorm } from "../../rot.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
-import { Refusal, idSaid, refuse, said } from "./refuse.js";
+import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
 import { holdsCustody, lockedC, qr3, scratch, setOp } from "./storage.js";
 import { ancestors, satDepth, worldT } from "./math.js";
 import { familyOf, geoOf, groundOf, hitsIx, hullOnly, near, spend, objectObbs } from "./spatial.js";
@@ -113,7 +113,7 @@ const DRIVE_VERBS = {
     const st = w.state(), e = st.entities[a.id];
     if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here");
     const spec = driveOf(e.c); if (!spec) refuse("doesnt-apply", `${a.id} has no drive: it isn't something to drive`, `a builder gives it one: set {id: '${a.id}', component: 'drive', value: {maxSpeed, turnRate}}`);
-    const helm = helmOf(st, a.id);
+    const helm0 = helmOf(st, a.id), helm = helm0 && !unseen(helm0) ? helm0 : null;
     if (!helm || occupantOf(w, st, actor)?.to !== helm) refuse("rights", helm ? `you aren't at ${a.id}'s helm (${helm})` : `${a.id} has no helm: a socket child with station {action: 'drive', input: {move: 'drive'}}`, helm ? `use {id: '${a.id}', action: 'drive', args: {socket: '${st.entities[helm].c.socket.name}'}} first` : "a builder adds one");
     const lock = [a.id, ...ancestors(st, a.id)].find((k) => lockedC(st.entities[k]?.c));
     if (lock) refuse("locked", `${lock === a.id ? a.id : `${a.id} hangs from ${lock}, which`} is locked: it can't be driven`, "someone who may lift the lock lifts it");

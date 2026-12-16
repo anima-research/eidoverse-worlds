@@ -6,7 +6,7 @@ import * as R from "../roles.js";
 const { lockWord } = R;
 import { unNegZero } from "../round.js";
 import { CTX, UP } from "./ctx.js";
-import { refuse, said } from "./refuse.js";
+import { idSaid, refuse, said, unseen } from "./refuse.js";
 import { FOLLOW_UP, IMPORTED_ONLY, carryRoots, isE, lockedC, opsQuiet } from "./storage.js";
 import { featureOfOp, undeclared, worldDeclares } from "../features.js";
 import { ancestors } from "./math.js";
@@ -74,7 +74,8 @@ function admit(w, st, who, ops) {
     if ("value" in op) op.value = unNegZero(op.value);
     if (op.op === "set" && "value" in op) op.value = writtenRoles(op.id, op.comp, op.value);
     if (!CTX.forking && op.op === "set" && op.comp === "parent" && op.value && typeof op.value === "object" && !Array.isArray(op.value) && "order" in op.value) { const { order: _o, ...rest } = op.value; op.value = rest; }
-    const at = `${op.id}${op.comp !== undefined ? "." + op.comp : ""}`;
+    // a handler's write to a thing its user can't perceive names it as refuse.js idSaid does
+    const at = unseen(op.id) ? `something${op.comp !== undefined ? "'s " + op.comp : ""}` : `${op.id}${op.comp !== undefined ? "." + op.comp : ""}`;
     if ("value" in op) { try { checkIJSON(op.value); } catch (x) { refuse("shape", `${at}: the value isn't I-JSON (${x.code} ${x.detail})`, "finite numbers, integers within 2^53, no -0"); }
       const vb = utf8Len(jcs(op.value)); if (vb > 65536) refuse("too-big", `${at} is ${vb} bytes; the authority keeps values to 64 KiB (65,536 bytes) at most`, "keep values small; a script's source or an effect goes through upload {text|effect}"); }
     const e = s.entities[op.id];
@@ -206,7 +207,7 @@ function rights(w, st, s, who, role, op, at, made, pause) {
       refuse("rights", `a script can't ${op.value?.until !== undefined ? "time a grant" : "grant in a world that admits only people listed"} (${at})`, "who may come into a world is changed by its owners directly");
     return scriptRights(w, st, cap, op, at, made);
   }
-  if (!cap.ids.includes(op.id) || !cap.comps.includes(op.comp)) refuse("rights", `${cap.kind === "reaction" ? `the '${cap.action}' handler` : cap.kind} may change only ${cap.comps.join("/")} of ${cap.ids.join(", ")}, not ${op.op} ${at}`, "a capability is scoped to what it names");
+  if (!cap.ids.includes(op.id) || !cap.comps.includes(op.comp)) refuse("rights", `${cap.kind === "reaction" ? `the '${cap.action}' handler` : cap.kind} may change only ${cap.comps.join("/")} of ${cap.ids.map(idSaid).join(", ")}, not ${op.op} ${at}`, "a capability is scoped to what it names");
   if (cap.kind === "reaction" && lacks(w, st, cap.author, op, made, { viaCap: true })) refuse("rights", `'${cap.action}' was set up by ${said(cap.author)}, who can't change ${at} any more`, "ask someone with the rights to set the reactions again");
   if (cap.kind === "handle" && cap.via === "punt") { const ph = st.entities[op.id]?.c.physics; const n = ph?.who ?? DEFAULT_WHO;
     if (ph?.kind !== "dynamic") refuse("not-dynamic", `${op.id} isn't something you can punt`, "");

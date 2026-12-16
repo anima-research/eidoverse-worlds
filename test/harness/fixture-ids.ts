@@ -4,3 +4,5 @@
 // refusal a writer gets, and holds every runtime file to never calling fixtureIds.
 import { fixtureIds } from "../../shared/protocol/authority.js";
 fixtureIds(true);
+// and every reply to a reader without inspect is searched for what they can't perceive (reply-tripwire.ts)
+import "./reply-tripwire.ts";

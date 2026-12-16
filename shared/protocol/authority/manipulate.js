@@ -8,7 +8,7 @@ import { reachTo, massOf, shoveCap, sweptCovers } from "../../shove.js";
 import { r3, noNeg0 } from "../round.js";
 import { shapeError, isBoxShape } from "../shapes.js";
 import { UP } from "./ctx.js";
-import { Refusal, refuse, said } from "./refuse.js";
+import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
 import { VOLATILE, readback, delOp, holdsCustody, isE, lockedC, opsQuiet, scratch, setOp } from "./storage.js";
 import { ancestors, descendants, qYaw, worldT } from "./math.js";
 import { groundOf, groundReady, objectAabb, objectObbs } from "./spatial.js";
@@ -52,7 +52,7 @@ function shoveGate(w, st, me, a, flying, actor) {
   if (R.d > 0.05 && R.n) { const fam = new Set([a.id, ...descendants(st, a.id)]); const s = lawOf(me.size).scale;
     const L = Math.max(0, R.d - MOVER.body.radius * s), n = Math.ceil(L / 0.05);
     for (let k = 1; k <= n; k++) { const p = [f[0] + R.n[0] * L * k / n, f[1], f[2] + R.n[1] * L * k / n]; const hit = solidAt(w, st, p, fam, null, bodyBox(p, s));
-      if (hit) refuse("out-of-reach", `${hit} is between you and ${a.id}`, "walk round to it"); } }
+      if (hit) refuse("out-of-reach", `${idSaid(hit)} is between you and ${a.id}`, "walk round to it"); } }
   for (const [who, bd] of Object.entries(w.presence.bodies)) if (who !== actor && Array.isArray(bd?.at) && sweptCovers(b, a.v, bd.at))
     refuse("in-the-way", `${said(who)} is where ${a.id} would slide`, "push it another way, or wait till they move", { by: who });
 }
@@ -93,7 +93,7 @@ function snapTarget(st, id, g, p, w = null) {
   const fam = new Set([id, ...descendants(st, id)]);
   for (const x of allSockets(st)) {
     const at = x.id;
-    if (x.host === "@world" || fam.has(x.host) || fam.has(at) || offChain(st, at)) continue;
+    if (x.host === "@world" || fam.has(x.host) || fam.has(at) || offChain(st, at) || unseen(at)) continue;
     const sk = x.sock;
     if (!fitsSocket(g, sk)) continue;
     const d = dist(socketPoint(st, x), p); if (d > socketRadius(sk)) continue;

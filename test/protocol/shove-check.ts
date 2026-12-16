@@ -50,7 +50,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["reach to the oriented box", "protocol/authority/manipulate.js", "const ob = objectObbs(st, a.id);", "const ob = [];", ["S16"]],
   ["by mass", "protocol/authority/manipulate.js", "if (vh > cap + 1e-3 ||", "if (vh > SHOVE.maxV + 1e-3 ||", ["S17"]],
   ["refused shoves unrecorded", "protocol/authority.js", "if (verb === \"punt\" && args?.contact === true) {", "if (false) {", ["S18"]],
-  ["not through a wall", "protocol/authority/manipulate.js", "if (hit) refuse(\"out-of-reach\", `${hit} is between you", "if (false) refuse(\"out-of-reach\", `${hit} is between you", ["S19"]],
+  ["not through a wall", "protocol/authority/manipulate.js", "if (hit) refuse(\"out-of-reach\", `${idSaid(hit)} is between you", "if (false) refuse(\"out-of-reach\", `${idSaid(hit)} is between you", ["S19"]],
   // G4-173: S0, S1, S11, S14, S20 and S25 each have a mutant too
   ["the kick is no shove", "protocol/authority/bodyverbs.js", "if (a.contact !== undefined) shoveGate(w, st, me, a, flying, actor);\n    else if", "if (true) shoveGate(w, st, me, a, flying, actor);\n    else if", ["S0"]],
   ["the act says shove", "protocol/authority/bodyverbs.js", "w.append(actOf(w, actor, \"punt\", a,", "w.append(actOf(w, actor, \"punt\", { ...a, contact: undefined },", ["S1"]],

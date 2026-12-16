@@ -63,7 +63,7 @@ const MUTANTS = [
   ["a write carrying a say sends raw entries", "server/speech-gate.ts", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(mine[i]);", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(wired[i]);", ["WB8"]],
   ["an owed connection is sent the log before its cut", "server/sight.ts", "      if (this.owed.has(c)) return saysOnly();\n      const all = this.inspects(c);", "      const all = this.inspects(c);", ["WB10"]],
   ["a hidden thing's script told as a name of its own", "shared/protocol/perceive.js", "!sees(actor.slice(7)) ? WORLD_SCRIPT : actor);", "!sees(actor.slice(7)) ? \"world\" : actor);", ["WB8"]],
-  ["text names a hidden thing's script by its id", "shared/protocol/authority/refuse.js", "if (s.startsWith(\"script:\") && unseen(s.slice(7))) return WORLD_SCRIPT;", "", ["WB8"]],
+  ["text names a hidden thing's script by its id", "shared/protocol/authority/refuse.js", "if (s.startsWith(\"script:\") && scriptUnseen(s.slice(7))) return WORLD_SCRIPT;", "", ["WB8"]],
   ["a world without proximity speech gets the raw log", "server/speech-gate.ts", "        if (mine !== wired) { this.sendRuns(c, from, entries, mine, allNames); continue; }", "", ["WB9"]],
   ["a connection with no identity inspects", "server/sight.ts", "  inspects(c: Client): boolean { return !!c.actorId && inspects(", "  inspects(c: Client): boolean { return !c.actorId || inspects(", ["WB9"]],
   ["CONTROL (no-op: must stay green)", "server/sight.ts", "export const VIEW_MS = 66;", "export const VIEW_MS = 66;", []],

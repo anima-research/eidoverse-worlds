@@ -96,7 +96,7 @@ export function request(w, actor, verb, args = {}) {
   // rest's digest (computed where the engine stood at the first read) under a later ts, across a tick boundary, and every
   // carrier re-folding the log would then call the authority's own digest wrong.
   const clock = w.now; const t0 = clock(); w.now = () => t0;
-  let asked = args;
+  let asked = args, before = null;
   try {
     if (!isIdentity(actor) || RESERVED.has(actor)) refuse("identity", `'${actor}' isn't an identity the authority can stamp`, "identities are a–z, 0–9 and '-', up to 64 (§3.1); system, sim and world are the authority's own");
     const h = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;
@@ -112,7 +112,7 @@ export function request(w, actor, verb, args = {}) {
     if (w.exists && FEATURE_VERBS.has(verb) && !declaredBefore(featureDecision(w.entries, KNOWN_FEATURES), FEATURE_VERBS.get(verb), w.entries.length))
       { const u = undeclared([FEATURE_VERBS.get(verb)]); refuse("unsupported-feature", u.reason, u.fix, { features: [FEATURE_VERBS.get(verb)], verb }); }
     if (w.exists && verb !== "help" && verb !== "leave" && CTX.operator !== actor && isBanned(w, actor)) refuse("banned", `${said(actor)} is banned from this world`, "the moderator log says so; ask a moderator");
-    CTX.seen = askerSees(w, actor); CTX.alias = null;
+    CTX.seen = askerSees(w, actor); CTX.alias = null; if (WATCH && CTX.seen) before = w.state();
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
     const own = !CTX.forking;
     if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = workOf(w); }
@@ -130,18 +130,21 @@ export function request(w, actor, verb, args = {}) {
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
     if (UP_TO_OBJECT.has(verb) && w.exists && typeof args.id === "string") { const t = objectIn(w.state(), args.id); if (t !== args.id) args = { ...args, id: t }; }   // R1: the object a part belongs to (objects.js)
     const seen = CTX.seen; let r = h(w, actor, args);
-    if (seen) r = perceivedReply(r, w.state(), seen, namedIn(asked));   // the asker's own reply, ok or refused, through the projection (perceive.js)
+    if (seen) r = perceivedReply(r, w.state(), seen, namedIn(asked), w.everIds?.());   // the asker's own reply, ok or refused, through the projection (perceive.js)
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
     if (own) drainAll(w);
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (r && r.refused && !r.refused.fix) r.refused.fix = verbHelp(verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb";
     if (r && r.refused) noteCode(r.refused.code);
+    if (WATCH && seen) WATCH({ w, actor, verb, args, reply: r, sees: seen, before });
     return unalias(r);
   } catch (e) {
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (e instanceof Refusal) { noteCode(e.code); if (!UNLOGGED_REFUSALS.has(e)) logRefusal(w, actor, verb, asked, e.code); const { code, reason, fix, ...rest } = e;
       const r = { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } };
-      return unalias(CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, namedIn(asked)) : r); }
+      const told = CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, namedIn(asked), w.everIds?.()) : r;
+      if (WATCH && CTX.seen && w.exists) WATCH({ w, actor, verb, args, reply: told, sees: CTX.seen, before });
+      return unalias(told); }
     throw e;
   } finally { exit(); }
 }
@@ -189,6 +192,12 @@ const noteCode = (c) => { if (!isRefusalCode(c)) UNSEEN_CODES.add(String(c)); };
 export function unregisteredCodes() { return [...UNSEEN_CODES]; }
 let FIXTURE_IDS = false;
 export function fixtureIds(on = true) { FIXTURE_IDS = !!on; }
+/** A test's watch over every reply to a reader without inspect (test/harness/reply-tripwire.ts), called with the reply as
+ *  the verb answered it (stand-ins for any id they named that they can't perceive, before unalias), the request's args
+ *  after that swap, the dispatch's `sees` and the fold before the request. null in a server: nothing calls this outside
+ *  test/ (ids-check G1 holds the same for fixtureIds). */
+let WATCH = null;
+export function watchReplies(fn) { WATCH = typeof fn === "function" ? fn : null; }
 const UNLOGGED_REFUSALS = new WeakSet();
 const REF_KEYS = new Set(["id", "to", "on", "beside", "hang", "against", "near", "from", "target", "copy", "facing", "attach"]);
 const REF_LISTS = new Set(["targets", "marks", "ids", "refs"]);

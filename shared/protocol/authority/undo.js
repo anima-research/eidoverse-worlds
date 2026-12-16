@@ -233,7 +233,7 @@ function buildUndo(ctx, a, w) {
   // decided from the act alone, before anything else: judging its writes (a conflict, what was placed since) would name
   // what they can't perceive
   if (CTX.seen) { const r = result(target.seq), ops = r ? opsQuiet(r) : [], id = readBody(target.seq)?.args?.id;
-    const own = target.verb === "use" && typeof id === "string" && CTX.seen(id) && ops.every((o) => o.id === id && o.comp !== undefined);
+    const own = target.verb === "use" && typeof id === "string" && CTX.seen(id) && ops.every((o) => o.id === id && o.comp !== undefined && !places(o.op, o.comp));
     const roles = ops.every((o) => o.id === "@world" && String(o.comp ?? "").startsWith("roles:"));
     if (!ops.length || !(own || roles)) refuse("rights", `undoing act ${target.seq} changes how the world is made, which needs builder; ${youHold(ctx.st, ctx.actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" }); }
   if (target.verb === "create-world") refuse("founding", "founding a world can't be undone", "§2: @world can't be deleted or undone as a whole; to hand it over, give the new owner their role first");

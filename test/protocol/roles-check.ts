@@ -22,7 +22,7 @@
 //       told; a world switches inspect on for basic; a role that held build before inspect existed keeps it; a refusal,
 //       a request's own entry and a reply say no more than perception (a blocker, expect, a handler's grant); undo
 //       without inspect is decided from the act alone; a role on @world is the one write such a reader makes; ids are
-//       matched exactly, never as words in text
+//       matched exactly, never as words in text; IN16 drives every verb under the reply tripwire (test/harness/reply-tripwire.ts)
 //   PL  the basic role (visitor → member → basic, none gone; member and guest reserved; a stored member reads as basic
 //       wherever a stored value is read: the fold, elide, a blueprint update, history; a stored guest is no role, and a
 //       who naming it admits owners only, admits included); W, LW `who` as a role id, {permission} or {roles}, and a lock's words
@@ -56,14 +56,27 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["build verbs read what they name before refusing", "protocol/authority.js", "if (w.exists && BUILD_VERBS.has(verb) && ", "if (false && ", ["IN2"]],
   ["expect names a hidden thing as it is", "protocol/authority.js", "  if (Array.isArray(args.expect)) for (const x of args.expect) if (x && typeof x === \"object\") swap(x, \"id\");\n", "", ["IN2", "IN9"]],
   ["the request entry records the stand-in id", "protocol/authority/writes.js", "body: UP.unalias ? UP.unalias(body) : body });", "body });", ["IN9"]],
-  ["a reply scrubs what the asker sent", "protocol/perceive.js", "&& !named?.has(x) && Object.hasOwn(st.entities, x)", "&& Object.hasOwn(st.entities, x)", ["IN15"]],
-  ["a refusal as it is", "protocol/perceive.js", "if (isObj(r.refused)) return { ...r, refused: scrub(r.refused, hides) };", "if (isObj(r.refused)) return r;", ["IN8"]],
+  ["a reply scrubs what the asker sent in an echoed field", "protocol/perceive.js", "const y = ECHO.has(k) && typeof v === \"string\" && named?.has(v) ? v : scrub(", "const y = false ? v : scrub(", ["IN15"]],
+  ["what the asker sent comes back anywhere in the reply", "protocol/perceive.js", "const hides = (x) => typeof x === \"string\" && x !== \"@world\" && Object.hasOwn(st.entities, x)", "const hides = (x) => typeof x === \"string\" && x !== \"@world\" && !named?.has(x) && Object.hasOwn(st.entities, x)", ["IN15"]],
+  ["every word the asker sent is named (P5)", "protocol/perceive.js", "  if (typeof v === \"string\") out.add(v);\n", "  if (typeof v === \"string\") { out.add(v); for (const m of v.matchAll(/[a-z0-9][a-z0-9-]*/g)) out.add(m[0]); }\n", ["IN15"]],
+  ["a gone thing's script named by its id", "protocol/authority/refuse.js", "|| !!CTX.mintW?.everIds?.().has(id));", ");", ["IN15"]],
+  ["a gone thing's script named by its id in a reply", "protocol/perceive.js", " && (Object.hasOwn(st.entities, x) || !!ever?.has(x));", " && Object.hasOwn(st.entities, x);", ["IN15"]],
+  ["a role write's pass admits any @world component (D5)", "protocol/authority.js", "&& a?.id === \"@world\" && String(a.component ?? \"\").startsWith(\"roles:\");", "&& a?.id === \"@world\";", ["IN13"]],
+  ["a listed builders-only action answers as absent (H2)", "protocol/authority/use.js", "return !!CTX.seen && h?.hint === false && !!h.who", "return !!CTX.seen && !!h?.who", ["IN3"]],
+  ["a hidden seat acts and is named", "protocol/authority/use.js", ".filter((x) => (host === id || x.id === id) && !unseen(x.id))", ".filter((x) => (host === id || x.id === id))", ["IN16"]],
+  ["a hidden helm is a helm", "protocol/authority/drive.js", "helm = helm0 && !unseen(helm0) ? helm0 : null;", "helm = helm0;", ["IN16"]],
+  ["a put snaps to a hidden socket", "protocol/authority/manipulate.js", " || offChain(st, at) || unseen(at)) continue;", " || offChain(st, at)) continue;", ["IN16"]],
+  ["undo: a use that moved the thing is taken back", "protocol/authority/undo.js", " && o.comp !== undefined && !places(o.op, o.comp));", " && o.comp !== undefined);", ["IN16"]],
+  ["a contact push names the hidden wall", "protocol/authority/manipulate.js", "refuse(\"out-of-reach\", `${idSaid(hit)} is between you", "refuse(\"out-of-reach\", `${hit} is between you", ["IN16"]],
+  ["a handler's refusal names the hidden thing it writes", "protocol/authority/gate.js", "const at = unseen(op.id) ? `something", "const at = false ? `something", ["IN16"]],
+  ["picking up names the hidden things resting on it", "protocol/authority/bodyverbs.js", "set ${dependents.map(idSaid).join(\", \")} falling", "set ${dependents.join(\", \")} falling", ["IN16"]],
+  ["a refusal as it is", "protocol/perceive.js", "if (isObj(r.refused)) return { ...r, refused: top(r.refused) };", "if (isObj(r.refused)) return r;", ["IN8"]],
   ["a refusal names a hidden thing by its label", "protocol/authority/blueprints.js", "if (unseen(id)) return \"something\";", "", ["IN8"]],
   ["text names a hidden thing by its id", "protocol/authority/refuse.js", "const idSaid = (id) => (unseen(String(id)) ? \"something\" : String(id));", "const idSaid = (id) => String(id);", ["IN8"]],
   ["pauseScripts doesn't inspect", "protocol/perceive.js", " || eff?.can?.pauseScripts === true;", ";", ["M11"]],
   ["undo judges an act's writes before the reader's gate", "protocol/authority/undo.js", "  if (CTX.seen) { const r = result(target.seq)", "  if (false) { const r = result(target.seq)", ["IN12"]],
   ["undo: a use of a thing the reader can't perceive", "protocol/authority/undo.js", " && CTX.seen(id) && ops.every(", " && ops.every(", ["IN12"]],
-  ["undo: a use whose writes reached other things", "protocol/authority/undo.js", "ops.every((o) => o.id === id && o.comp !== undefined);", "true;", ["IN12"]],
+  ["undo: a use whose writes reached other things", "protocol/authority/undo.js", "ops.every((o) => o.id === id && o.comp !== undefined && !places(o.op, o.comp));", "true;", ["IN12"]],
   ["undo: a role on @world isn't taken back", "protocol/authority/undo.js", "const roles = ops.every(", "const roles = false && ops.every(", ["IN12"]],
   ["a role on any thing passes the dispatch", "protocol/authority.js", " && a?.id === \"@world\" && String(a.component", " && String(a.component", ["IN13"]],
   ["a batch with a role write passes the dispatch", "protocol/authority.js", "const withoutBuild = (verb, a) => (verb === \"set\" || verb === \"delete\") && a?.id === \"@world\" && String(a.component ?? \"\").startsWith(\"roles:\");",
@@ -71,8 +84,8 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["deleting a missing role lists every @world component", "protocol/authority/writes.js", "const has = Object.keys(e.c).filter((k) => !CTX.seen || perceivedComp(a.id, k));", "const has = Object.keys(e.c);", ["IN13"]],
   ["a hidden id guessed from by its stand-in", "protocol/authority.js", "  if (CTX.alias?.has(s)) s = CTX.alias.get(s);\n", "", ["IN2"]],
   ["a secret action the reader may not use is confirmed by name", "protocol/authority/use.js", ".filter((x) => !barred(x))", "", ["IN3"]],
-  ["the scrub rewrites words in text", "protocol/perceive.js", "    return v.startsWith(\"script:\") && hides(v.slice(7)) ? WORLD_SCRIPT : v; }", "    return v.replace(/[a-z0-9][a-z0-9-]*/g, (m) => (hides(m) ? \"something\" : m)); }", ["IN14", "IN15"]],
-  ["a script acting from a hidden thing named by its id", "protocol/perceive.js", "    return v.startsWith(\"script:\") && hides(v.slice(7)) ? WORLD_SCRIPT : v; }", "    return v; }", ["IN15"]],
+  ["the scrub rewrites words in text", "protocol/perceive.js", "    return v.startsWith(\"script:\") && scriptHides(v.slice(7)) ? WORLD_SCRIPT : v; }", "    return v.replace(/[a-z0-9][a-z0-9-]*/g, (m) => (hides(m) ? \"something\" : m)); }", ["IN14", "IN15"]],
+  ["a script acting from a hidden thing named by its id", "protocol/perceive.js", "    return v.startsWith(\"script:\") && scriptHides(v.slice(7)) ? WORLD_SCRIPT : v; }", "    return v; }", ["IN15"]],
   ["a key naming a hidden thing kept", "protocol/perceive.js", "for (const [k, x] of Object.entries(v)) { if (hides(k)) continue;", "for (const [k, x] of Object.entries(v)) {", ["IN15"]],
   ["a note naming a hidden thing kept", "protocol/perceive.js", "const n = r[k].filter((x) => !(isObj(x) && typeof x.id === \"string\" && hides(x.id)));", "const n = r[k];", ["IN15"]],
   ["a use's @world script array told", "protocol/perceive.js", "world: (v) => (Array.isArray(v) ? undefined : v),", "world: \"plain\",", ["IN15"]],
@@ -87,7 +100,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["the world's blueprints listed to all", "protocol/authority/reads.js", ".filter((b) => all && String", ".filter((b) => String", ["IN6"]],
   ["the whole log read back by anyone", "protocol/authority/reads.js", "const yours = (e) => all ||", "const yours = (e) => true ||", ["IN6"]],
   ["a thing's history read by anyone", "protocol/authority/reads.js", "      if (!viewerOf().all) return inspection(id, \"a thing's history\");\n", "", ["IN6"]],
-  ["the asker's reply as it is", "protocol/authority.js", "    if (seen) r = perceivedReply(r, w.state(), seen, namedIn(asked));", "    if (false) r = perceivedReply(r, w.state(), seen, namedIn(asked));", ["IN7"]],
+  ["the asker's reply as it is", "protocol/authority.js", "    if (seen) r = perceivedReply(r, w.state(), seen, namedIn(asked), w.everIds?.());", "    if (false) r = perceivedReply(r, w.state(), seen, namedIn(asked), w.everIds?.());", ["IN7"]],
   ["history entries as stored", "protocol/authority/reads.js", "const shown = (e) => (all || !isE(e) ? e :", "const shown = (e) => (true ? e :", ["IN7"]],
   // S1
   ["role-defs: unknown permission", "protocol/roles.js", "if (!Object.hasOwn(PERMISSIONS, k)) { const dym = guessSwitch(k); return bad(\"schema\"", "if (false) { const dym = guessSwitch(k); return bad(\"schema\"", ["R1"]],
@@ -281,6 +294,9 @@ const rewritten = (src: any, edit: (t: string) => string) => { const s = session
 const oldRecord = (s: any, h: string) => s.w().putBlob(JSON.parse(JSON.stringify(s.w().getBlob(h)).replaceAll('"basic"', '"member"')));
 
 const P = await import(TREE + "shared/protocol/perceive.js");
+const VS_SPEC = await import(TREE + "shared/protocol/verbspec.js");
+const TW = await import("../harness/reply-tripwire.ts");
+const RF = await import(TREE + "shared/protocol/authority/refuse.js"), CX = await import(TREE + "shared/protocol/authority/ctx.js");
 /** IN's room: a visible, locked door that offers knock (listed), whisper and chant (hint: false; chant for builders), with a
  *  hidden latch on it; a hidden trap with a pin under it; a switched-off lamp; a statue that turns to face the trap; a
  *  lever that sends home a hidden ball nothing collides with (so it is no proxy: nothing of it is sent). */
@@ -327,9 +343,11 @@ const cases: Case[] = [
       // chant is secret and for builders: to vic, its name answers as a name the door doesn't have
       const asks = (x: string) => JSON.stringify(s.call("vic", "use", { id: "door", action: x })?.refused ?? null).replaceAll(x, "?");
       return { vic: JSON.stringify(v ?? {}), acts: v?.actions ?? [], bob: b?.actions ?? [], fix: typo?.fix ?? "", dym: typo?.didYouMean ?? [], bare: s.w().state().entities.door?.c.description ?? null, bareOk: show(bare), used: show(s.call("vic", "use", { id: "door", action: "whisper" })),
-        chant: asks("chant"), zz: asks("zzchant"), bChant: show(s.call("bob", "use", { id: "door", action: "chant" })) }; },
+        chant: asks("chant"), zz: asks("zzchant"), bChant: show(s.call("bob", "use", { id: "door", action: "chant" })),
+        // a listed action for builders isn't secret: it is offered, and vic is told he may not (H2)
+        polish: (set(s, "olive", "reactions", { polish: { kind: "set", component: "description", value: "shiny", who: "builder" } }, "statue"), code(s.call("vic", "use", { id: "statue", action: "polish" }))) }; },
     good: (o) => o.acts.includes("knock") && !/whisper|chant/.test(o.vic) && o.bob.includes("whisper") && o.bob.includes("chant") && !/whisper/.test(o.fix) && !o.dym.includes("whisper") && o.bareOk === "ok" && o.bare === "knocked" && o.used === "ok"
-      && o.chant === o.zz && /no-action/.test(o.chant) && o.bChant === "ok" },
+      && o.chant === o.zz && /no-action/.test(o.chant) && o.bChant === "ok" && o.polish === "rights" },
   { id: "IN4", what: "an owner switches inspect on for the basic role (role-defs.basic.can.inspect): its holders then see the hidden trap and inspect it", run(s) { room(s);
       const before = code(s.call("vic", "inspect", { id: "trap" }));
       const flip = show(set(s, "olive", "role-defs", { basic: { can: { inspect: true } } }));
@@ -398,7 +416,7 @@ const cases: Case[] = [
       const st = session(); cast(st); set(st, "olive", "default-role", { role: "basic" }); set(st, "olive", "role-defs", { steward: { name: "Steward", rank: 150, can: { grantRoles: true } } }); role(st, "sue", { role: "steward" });
       const g = show(set(st, "sue", "roles:nick", { role: "basic" })), su = show(st.call("sue", "undo", {}));
       return { p1, p2, there, far, pull, lever, hid, gone, k, kept, g, su, sueI: P.inspects(eff(st, "sue")), nick: "roles:nick" in st.w().state().entities["@world"].c }; },
-    good: (o) => o.p1 === "ok" && o.p2 === "ok" && o.there === o.far && /"code":"rights"/.test(o.there) && o.pull === "ok" && /"code":"rights"/.test(o.lever) && !/ball/.test(o.lever)
+    good: (o) => o.p1 === "ok" && o.p2 === "ok" && o.there === o.far && /"code":"rights"/.test(o.there) && o.pull === "ok" && /"code":"rights","reason":"undoing act \d+ changes how the world is made/.test(o.lever) && !/ball/.test(o.lever)
       && o.hid === o.gone && /"code":"rights"/.test(o.hid) && o.k === "ok" && /"ok":true/.test(o.kept) && o.g === "ok" && o.su === "ok" && o.sueI === false && o.nick === false },
   { id: "IN13", what: "the one write a reader without inspect may make is a role on @world, one at a time: a steward (grantRoles alone) grants a role, and deleting a role that isn't there names only @world's perceived components; a role on any other thing, and any batch, is refused before anything it names is read, so a batch naming a hidden thing answers as one naming nothing", run(s) { room(s);
       set(s, "olive", "role-defs", { steward: { name: "Steward", rank: 150, can: { grantRoles: true } } }); role(s, "sue", { role: "steward" });
@@ -410,9 +428,11 @@ const cases: Case[] = [
       const other = s.call("sue", "delete", { id: "door", component: "roles:x" })?.refused;
       const b = (x: string) => JSON.stringify(s.call("sue", "batch", { requests: [{ verb: "set", args: { id: x, component: "label", value: "x" } }] })?.refused ?? null).replaceAll(x, "?");
       const br = s.call("sue", "batch", { requests: [{ verb: "set", args: { id: "@world", component: "roles:ann", value: { role: "basic" } } }] })?.refused;
-      return { g, nf: nf?.code, told, secret, other: [other?.code, other?.needs], bh: b("trap"), bm: b("zzq"), br: [br?.code, br?.needs] }; },
+      // any other @world component is a build write: refused before it is read, there or not (D5)
+      const wc = (c: string) => JSON.stringify(s.call("sue", "delete", { id: "@world", component: c })?.refused ?? null).replaceAll(c, "?");
+      return { g, nf: nf?.code, told, secret, other: [other?.code, other?.needs], bh: b("trap"), bm: b("zzq"), br: [br?.code, br?.needs], wThere: wc("hesperus/notes"), wNot: wc("hesperus/zzq") }; },
     good: (o) => o.g === "ok" && o.nf === "not-found" && o.told.length > 0 && o.secret.length > 0 && !o.secret.some((k: string) => o.told.includes(k))
-      && o.other[0] === "rights" && o.other[1] === "build" && o.bh === o.bm && o.br[0] === "rights" && o.br[1] === "build" },
+      && o.other[0] === "rights" && o.other[1] === "build" && o.bh === o.bm && o.br[0] === "rights" && o.br[1] === "build" && o.wThere === o.wNot && /"code":"rights"/.test(o.wThere) },
   { id: "IN14", what: "in a world whose ids are words, a hidden thing called stone, door or around changes nothing a reader without inspect is told of what they can see: a visible wall's refusal and its fix, a bell's description", run() {
       const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
       const one = (hid: boolean) => { const t = session(); cast(t);
@@ -423,14 +443,96 @@ const cases: Case[] = [
         return { walk: JSON.stringify(t.call("vic", "move", { to: [0, 0, 3.5] })?.refused ?? null), bell: JSON.stringify(t.call("vic", "look", {}).things?.find((x: any) => x.id === "bell") ?? null) }; };
       return { without: one(false), with: one(true) }; },
     good: (o) => o.with.walk === o.without.walk && o.with.bell === o.without.bell && /stone wall \(wall\) is in the way/.test(o.with.walk) && /walk around it/.test(o.with.walk) && /a door bell/.test(o.with.bell) },
-  { id: "IN15", what: "a reply to a reader without inspect (perceivedReply) matches ids exactly: a key, a list item or a note naming a hidden thing is gone; a script acting from one is @world's; a use's @world script array isn't told (help's world card is); what the asker sent comes back as sent; text is never rewritten", run(s) { room(s);
+  { id: "IN15", what: "a reply to a reader without inspect (perceivedReply) matches ids exactly: a key, a list item or a note naming a hidden thing is gone; a script acting from one, there or deleted, is @world's (in a reply and in a refusal's words); a use's @world script array isn't told (help's world card is); what the asker sent comes back as sent in an echoed field (verb, action), and nowhere else (the thing a refusal met, a note, a key, a nested value); text is never rewritten", run(s) { room(s);
       const st = s.w().state(), R = (r: any, named: string[] = []) => JSON.stringify(P.perceivedReply(r, st, undefined, new Set(named)));
       return { keys: R({ ok: true, inFlight: { trap: [1, 2, 3], door: [0, 0, 0] } }), notes: R({ ok: true, notes: [{ id: "trap", why: "x" }, { id: "door", why: "y" }] }),
         world: [R({ ok: true, world: [{ script: "a" }] }), R({ ok: true, world: { title: "t" } })],
         refused: R({ ok: false, refused: { code: "c", reason: "the trap by the door", by: "script:trap", also: "script:door", list: ["trap", "door"] } }),
-        echo: R({ ok: false, refused: { code: "c", reason: "r", id: "trap" } }, ["trap"]) }; },
+        // text that starts "script:" is text, not a script's name
+        text: R({ ok: false, refused: { code: "c", reason: "r", fix: "script: its name (script:<name>)" } }),
+        echo: R({ ok: false, refused: { code: "c", reason: "r", verb: "trap", action: "trap" } }, ["trap"]),
+        // a word inside what they sent ("the trap") isn't what they sent
+        inside: JSON.stringify(P.perceivedReply({ ok: false, refused: { code: "c", reason: "r", verb: "trap" } }, st, undefined, P.namedIn({ note: "the trap" }))),
+        // a word they sent comes back only where it is echoed: the thing a refusal met, a note, a nested value are the
+        // authority's own naming, and go as for any other asker
+        // a deleted thing ("gone": the world had it) is as unseen as a hidden one; an id no thing ever had is a word
+        gone: [JSON.stringify(P.perceivedReply({ ok: false, refused: { code: "c", reason: "r", by: "script:gone", also: "script:never" } }, st, undefined, null, new Set(["gone"]))),
+          (() => { const prev = { seen: CX.CTX.seen, mintW: CX.CTX.mintW }; CX.CTX.seen = (x: string) => x === "door"; CX.CTX.mintW = { state: () => st, everIds: () => new Set(["gone", ...Object.keys(st.entities)]) };
+            try { return ["script:gone", "script:trap", "script:door", "script:never"].map((x) => RF.said(x)); } finally { Object.assign(CX.CTX, prev); } })()],
+        met: [R({ ok: false, refused: { code: "occupied", reason: "r", thing: "trap", list: ["trap"], why: { verb: "trap" } } }, ["trap"]), R({ ok: true, notes: [{ id: "trap", why: "it is locked" }], inFlight: { trap: 1 } }, ["trap"])] }; },
     good: (o) => o.keys === '{"ok":true,"inFlight":{"door":[0,0,0]}}' && o.notes === '{"ok":true,"notes":[{"id":"door","why":"y"}]}' && o.world[0] === '{"ok":true}' && o.world[1] === '{"ok":true,"world":{"title":"t"}}'
-      && o.refused === '{"ok":false,"refused":{"code":"c","reason":"the trap by the door","by":"script:@world","also":"script:door","list":["door"]}}' && o.echo === '{"ok":false,"refused":{"code":"c","reason":"r","id":"trap"}}' },
+      && o.refused === '{"ok":false,"refused":{"code":"c","reason":"the trap by the door","by":"script:@world","also":"script:door","list":["door"]}}' && o.echo === '{"ok":false,"refused":{"code":"c","reason":"r","verb":"trap","action":"trap"}}'
+      && o.inside === '{"ok":false,"refused":{"code":"c","reason":"r"}}'
+      && o.text === '{"ok":false,"refused":{"code":"c","reason":"r","fix":"script: its name (script:<name>)"}}'
+      && o.gone[0] === '{"ok":false,"refused":{"code":"c","reason":"r","by":"script:@world","also":"script:never"}}' && o.gone[1].join() === "script:@world,script:@world,script:door,script:never"
+      && o.met[0] === '{"ok":false,"refused":{"code":"occupied","reason":"r","list":[],"why":{}}}' && o.met[1] === '{"ok":true,"inFlight":{}}' },
+  { id: "IN16", what: "the reply tripwire (test/harness/reply-tripwire.ts): in worlds full of hidden things (a seat, a helm and a socket under visible hosts, a wall between a reader and a ball, a prop where a thing a handler moved used to be, a reset target whose author lost build, a thing resting on a crate in a world whose engine isn't carried, a hidden arrival place), a reader without inspect runs the round-4 cold read's sequences and then every verb, with each thing's id, a missing one and the help example in every id argument; no reply they get names a hidden thing's id or its socket's name, a script acting from one, or a value only a hidden thing or an inspection component holds; undoing a use that moved a thing answers rights; a put where only a hidden socket is doesn't snap into it", run() {
+      if (!TW.tripwireOn(D)) return { armed: false };
+      const n0 = TW.tripwireHits().length;   // another row's hits stay (the process fails at exit for them)
+      const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = (size: number[]) => ({ shape: "box", size });
+      const HID = { hidden: true, collider: { enabled: false } };
+      const VS = Object.entries(VS_SPEC.VERBSPEC as Record<string, any>);
+      let calls = 0, landing = null, here = 0, keySeen = null, foreign = null; const verbs = new Set<string>();
+      const ask = (t: any, verb: string, args: any = {}) => { calls++; verbs.add(verb); return t.call("vic", verb, args); };
+      // the hidden-things world: room's (a latch on the door, trap and pin, a switched-off lamp, a lever resetting a hidden
+      // ball, a statue that looks at the trap) and more, each beside something vic can see
+      const world = () => { const t = session(); room(t);
+        t.call("olive", "create", { id: "bench", components: { label: "bench", mesh: box([1.2, 0.5, 0.5]), transform: T([0, 0, 1]) } });
+        t.call("olive", "create", { id: "seatx", components: { parent: { to: "bench" }, transform: { pos: [-0.3, 0.5, 0] }, socket: { name: "cot" }, station: { action: "sit" }, hidden: true } });
+        t.call("olive", "create", { id: "hull", components: { label: "boat", mesh: box([1, 0.4, 2]), transform: T([3, 0, 3]), drive: { maxSpeed: 2, turnRate: 1 } } });
+        t.call("olive", "create", { id: "helmx", components: { parent: { to: "hull" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "tiller" }, station: { action: "drive", input: { move: "drive" } }, hidden: true } });
+        t.call("olive", "create", { id: "rack", components: { label: "rack", mesh: box([0.4, 0.8, 0.2]), transform: T([-0.6, 0, -0.5]) } });
+        t.call("olive", "create", { id: "slotx", components: { parent: { to: "rack" }, transform: { pos: [0, 0.9, 0] }, socket: { name: "keyhole", accepts: ["key"], radius: 0.3 }, hidden: true } });
+        t.call("olive", "create", { id: "key", components: { label: "key", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic", fits: ["key"] }, transform: T([-0.5, 0, 0.3]) } });
+        t.call("olive", "create", { id: "crate", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, -0.6]) } });
+        t.call("olive", "create", { id: "propx", components: { label: "Secret prop on the crate", mesh: box([0.2, 0.2, 0.2]), transform: T([0.6, 0.4, -0.6]), hidden: true } });
+        t.call("olive", "create", { id: "plat", components: { label: "platform", mesh: box([0.6, 0.2, 0.6]), transform: T([-2, 0, -1]), reactions: { go: { kind: "set", component: "transform", value: T([-2, 0, -4]) } } } });
+        set(t, "olive", "spawn", { pos: [0, 0, 0] });   // vic arrives here; the hidden spawn point is a second arrival place
+        t.call("olive", "create", { id: "spx", components: { label: "Secret arrival place", "spawn-point": {}, transform: T([10, 0, 10]), ...HID } });
+        t.call("olive", "create", { id: "notex", components: { label: "a note nobody may read", description: "The combination is four, two, nine", mesh: box([0.1, 0.1, 0.1]), transform: T([5, 0, -5]), ...HID } });
+        t.call("vic", "move", { to: [0, 0, 0] }); t.advance(2000); if (t.w().presence.bodies.vic) here++;
+        return t; };
+      // 1. the cold reads' sequences (r4: s, k, d, u1, p, c, n, o, g)
+      { const t = world();
+        // first, while vic stands within reach of the rack (a seat would hold him elsewhere)
+        ask(t, "grab", { id: "key" }); ask(t, "put", { id: "key", pos: [-0.6, 0.9, -0.5] }); keySeen = P.perceivable(t.w().state(), "key"); ask(t, "grab", { id: "key" });
+        ask(t, "put", { id: "key", to: "rack" }); ask(t, "grab", { id: "key" }); ask(t, "put", { id: "key", to: "rack", socket: "keyhole" });
+        ask(t, "use", { id: "bench", action: "sit" }); ask(t, "use", { id: "bench", action: "sit", args: { socket: "zz" } }); ask(t, "use", { id: "bench", action: "sit", args: { socket: "cot", note: "propx" } });
+        ask(t, "drive", { id: "hull", pos: [3, 0, 3.1], q: [0, 0, 0, 1] }); ask(t, "use", { id: "hull", action: "drive" });
+        ask(t, "grab", { id: "crate" });
+        ask(t, "use", { id: "lever", action: "pull", args: { note: "ball" } });
+        ask(t, "use", { id: "plat", action: "go" }); t.call("olive", "create", { id: "landx", components: { label: "Secret landing prop", mesh: box([0.5, 0.5, 0.5]), transform: T([-2, 0, -1]), hidden: true } }); landing = code(ask(t, "undo", {}));
+        ask(t, "move", { to: [12, 0, 12], teleport: true }); }
+      { const t = session(); cast(t); set(t, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+        t.call("olive", "create", { id: "ball", components: { label: "ball", mesh: box([0.3, 0.3, 0.3]), physics: { kind: "dynamic" }, transform: T([0, 0, 0.75]) } });
+        t.call("vic", "move", { to: [0, 0, 0] }); t.advance(2000);
+        t.call("olive", "create", { id: "wallx", components: { label: "Secret wall", mesh: box([2, 2, 0.05]), transform: T([0, 0, 0.4]), hidden: true } });
+        ask(t, "punt", { id: "ball", v: [0, 0.1, 1], contact: true }); ask(t, "punt", { id: "ball", power: 1 }); ask(t, "grab", { id: "ball" }); }
+      // a world whose engine this server doesn't carry: picking up a crate a hidden thing rests on is refused
+      { const t = session(); cast(t); set(t, "olive", "physics-engine", { engine: "eidosim@99.0.0" });
+        t.call("olive", "create", { id: "crate", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, 0]) } });
+        t.call("olive", "create", { id: "cupx", components: { label: "Secret cup", mesh: box([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: T([0.6, 0.4, 0]), hidden: true } });
+        t.call("vic", "move", { to: [0, 0, 0] }); t.advance(2000); foreign = code(ask(t, "grab", { id: "crate" })); }
+      { const t = session(); cast(t);
+        t.call("bob", "create", { id: "ballx", components: { ...HID, label: "ball", mesh: box([0.3, 0.3, 0.3]), transform: T([6, 0, 6]) } });
+        t.call("bob", "create", { id: "lever", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([1, 0, 0]), reactions: { pull: { kind: "reset", targets: ["ballx"] } } } });
+        t.call("bob", "set", { id: "ballx", component: "transform", value: T([7, 0, 7]) }); role(t, "bob", { role: "basic" });
+        t.call("vic", "move", { to: [0, 0, 0] }); t.advance(2000); ask(t, "use", { id: "lever", action: "pull" }); }
+      // 2. every verb, with every thing's id, a missing one and the help example in each id argument
+      const t = world(); const things = Object.keys(t.w().state().entities).filter((x) => x !== "@world").concat(["zzq"]);
+      for (const [verb, spec] of VS) { if (["create-world", "fork-copy", "leave"].includes(verb)) continue;
+        const idArgs = Object.entries(spec.args ?? {}).filter(([, a]: any) => a?.type === "id" || a?.type === "id|xz").map(([k]) => k);
+        const base = spec.example ?? {};
+        ask(t, verb, {}); ask(t, verb, base); ask(t, "help", { verb });
+        for (const k of idArgs) for (const x of things) ask(t, verb, { ...base, [k]: x, dry: true });
+        if (!idArgs.length && "id" in base) for (const x of things) ask(t, verb, { ...base, id: x }); }
+      for (const x of things) { ask(t, "inspect", { id: x }); ask(t, "history", { id: x }); ask(t, "use", { id: x }); ask(t, "grab", { id: x }); ask(t, "put", { id: "key", to: x }); }
+      ask(t, "look", {}); ask(t, "history", {}); ask(t, "undo", {}); ask(t, "leave", {});
+      const hits = TW.tripwireHits().slice(n0);
+      return { armed: true, calls, verbs: verbs.size, all: VS.length, landing, here, keySeen, foreign, hits: hits.map((h: any) => `${h.verb}: ${h.what} at ${h.at}`) }; },
+    // undoing a use that moved the thing is decided from the act alone (undo.js): rights, whatever now sits where it was
+    // a put where only a hidden socket is doesn't snap into it: vic still perceives his key (a snap's note can't say so)
+    good: (o) => o.armed && o.here === 2 && o.keySeen === true && o.foreign === "foreign-engine" && o.calls > 500 && o.verbs >= o.all - 3 && o.landing === "rights" && o.hits.length === 0 },
   // B1 (recut B, house: "new code would check permissions rather than role names, with owner-only powers going through one
   // function"): no source outside roles.js compares a `role` variable to a built-in name. roleOf(...) === "owner" isn't matched.
   { id: "B1", what: "(recut B1) no `role` variable compared to a built-in role name outside shared/protocol/roles.js, in shared/ server/ client/ mcpl/ (a roleOf(...) === \"owner\" call isn't checked)", run() {

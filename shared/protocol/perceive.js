@@ -119,38 +119,51 @@ const REPLY = (() => {
 export const WORLD_SCRIPT = "script:@world";
 /** The ids in a value that name a thing the reader can't perceive (`hides`), matched exactly, never as a word inside
  *  text: a string that is one isn't told (an object's key with it, a list's item, a key that is one), and a string that is
- *  a script acting from one ("script:<id>") is told as WORLD_SCRIPT. Text names a thing through refuse.js idSaid and
- *  said (and blueprints.js thingSaid), which say "something" themselves: a world's ids can be words ("door", "around"),
- *  and the text around them is the reader's to read as it is. */
-function scrub(v, hides) {
+ *  a script acting from a thing they don't perceive ("script:<id>", the thing there or gone: `scriptHides`) is told as
+ *  WORLD_SCRIPT. Text names a thing through refuse.js idSaid and said (and blueprints.js thingSaid), which say
+ *  "something" themselves: a world's ids can be words ("door", "around"), and the text around them is the reader's to read
+ *  as it is. */
+function scrub(v, hides, scriptHides) {
   if (typeof v === "string") { if (hides(v)) return undefined;
-    return v.startsWith("script:") && hides(v.slice(7)) ? WORLD_SCRIPT : v; }
-  if (Array.isArray(v)) return v.map((x) => scrub(x, hides)).filter((x) => x !== undefined);
+    return v.startsWith("script:") && scriptHides(v.slice(7)) ? WORLD_SCRIPT : v; }
+  if (Array.isArray(v)) return v.map((x) => scrub(x, hides, scriptHides)).filter((x) => x !== undefined);
   // a key is a name too (wait's inFlight is keyed by the things in the air)
-  if (isObj(v)) { const o = {}; for (const [k, x] of Object.entries(v)) { if (hides(k)) continue; const y = scrub(x, hides); if (y !== undefined) o[k] = y; } return o; }
+  if (isObj(v)) { const o = {}; for (const [k, x] of Object.entries(v)) { if (hides(k)) continue; const y = scrub(x, hides, scriptHides); if (y !== undefined) o[k] = y; } return o; }
   return v;
 }
+/** The fields a reply or a refusal echoes a free argument in, as the asker sent it (help {verb: <a word>}, use's action, a
+ *  seat's socket name): only there does a word they sent come back when it is also a hidden thing's id, as it would for a
+ *  word that names nothing. Anywhere else (a note, a key, the thing a refusal met) the same string is the authority naming
+ *  what it found, and goes like any other. Top level only. */
+export const ECHO = new Set(["verb", "action", "socket", "word", "name", "text"]);
 /** A reply to a reader without inspection, ok or refused, through the same projection. An ok reply keeps only the fields
  *  REPLY lists, each projected: `refs`, `after` and a dry run's `would` only for things they perceive, `after` with only
  *  perceived components (perceivedValue). Then everything left, and a refusal whole, goes through scrub: no id of a thing
  *  they can't perceive, in any field (a blocker, an overlap, a note), and no script acting from one. `sees` is the dispatch's
  *  test (authority.js askerSees: perceivable, or in the asker's own hand); a thing the act deleted isn't in the fold any
- *  more, so it isn't told either. */
-export function perceivedReply(r, st, sees = (x) => perceivable(st, x), named = null) {
+ *  more, so it isn't told either. `named` is every string the request sent (namedIn): one comes back as sent in an ECHO
+ *  field only. `ever` is the world's every id (a deleted thing's script is @world's too). */
+export function perceivedReply(r, st, sees = (x) => perceivable(st, x), named = null, ever = null) {
   if (!isObj(r)) return r;
-  // what the asker sent comes back as they sent it, as for a thing that isn't there (help {verb: <an id>} echoes it):
-  // scrubbing it would tell them it names something
-  const hides = (x) => typeof x === "string" && x !== "@world" && !named?.has(x) && Object.hasOwn(st.entities, x) && !sees(x);
-  if (isObj(r.refused)) return { ...r, refused: scrub(r.refused, hides) };
+  const hides = (x) => typeof x === "string" && x !== "@world" && Object.hasOwn(st.entities, x) && !sees(x);
+  // a thing they don't perceive, there or deleted (`ever`: every id the world has had); anything else after "script:" (an
+  // id no thing ever had, text that starts "script: …") is words, and goes as sent
+  const scriptHides = (x) => x !== "@world" && !sees(x) && (Object.hasOwn(st.entities, x) || !!ever?.has(x));
+  // what the asker sent comes back as they sent it in an echo field, as for a word that names nothing (help {verb: <an
+  // id>} echoes it): scrubbing it there would tell them it names something
+  const top = (o) => { const out = {}; for (const [k, v] of Object.entries(o)) { if (hides(k)) continue;
+    const y = ECHO.has(k) && typeof v === "string" && named?.has(v) ? v : scrub(v, hides, scriptHides); if (y !== undefined) out[k] = y; }
+    return out; };
+  if (isObj(r.refused)) return { ...r, refused: top(r.refused) };
   const out = {};
   for (const [k, v] of Object.entries(r)) { const f = Object.hasOwn(REPLY, k) ? REPLY[k] : null; if (!f) continue;
     const x = f === "plain" ? v : f(v, sees); if (x !== undefined) out[k] = x; }
   for (const k of ["notes", "warnings"]) if (Array.isArray(r[k])) { const n = r[k].filter((x) => !(isObj(x) && typeof x.id === "string" && hides(x.id))); if (n.length) out[k] = n; }
-  return scrub(out, hides);
+  return top(out);
 }
-/** Every string in a request's arguments (and the id in a "script:<id>" one): what perceivedReply echoes as it was sent. */
+/** Every string in a request's arguments: what perceivedReply may echo, whole, as it was sent. */
 export function namedIn(v, out = new Set()) {
-  if (typeof v === "string") { out.add(v); if (v.startsWith("script:")) out.add(v.slice(7)); }
+  if (typeof v === "string") out.add(v);
   else if (Array.isArray(v)) for (const x of v) namedIn(x, out);
   else if (isObj(v)) for (const x of Object.values(v)) namedIn(x, out);
   return out;
