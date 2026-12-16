@@ -467,6 +467,25 @@ try {
         && !!forgedEntry && forgedEntry.body?.utt === undefined
         && !!capForgeEntry && capForgeEntry.body?.utt === undefined && !lateIdleAbort,
       JSON.stringify({ body: committedEntry?.body, forgedBody: forgedEntry?.body, capForgeBody: capForgeEntry?.body, lateIdleAbort }));
+
+    // 6d. 20 aborted streams in a row still advance high so the 21st stream commits with utt: 21 (not silently stripped)
+    const spAbort20 = await joinSpeaker("abort20-sp");
+    const a20From = all.length;
+    for (let u = 1; u <= 20; u++) {
+      spAbort20.send(JSON.stringify({ type: "caption", text: `barge ${u}`, utt: u, state: "streaming" }));
+      spAbort20.send(JSON.stringify({ type: "caption", text: "", utt: u, state: "aborted" }));
+      await pause("pace 20 aborted streams (2 frames each) under CAPTION_RATE (10/s)", 210);
+    }
+    spAbort20.send(JSON.stringify({ type: "caption", text: "After 20 aborts", utt: 21, state: "streaming" }));
+    await until("abort20-sp utt 21 streaming caption arrives", () =>
+      all.slice(a20From).some((m) => m.type === "caption" && m.id === "abort20-sp" && m.utt === 21 && m.state === "streaming"), { ms: 3000 });
+    spAbort20.send(JSON.stringify({ type: "request", id: "say-21", verb: "say", args: { text: "Landed after 20 aborts.", utt: 21 } }));
+    const entry21 = await until("durable say utt 21 lands after 20 aborts", () =>
+      saysIn(all.slice(a20From)).find((s) => s.actor === "abort20-sp" && s.text === "Landed after 20 aborts."), { ms: 3000 });
+    spAbort20.close();
+    check("#33 20 aborted streams in a row advance high so utt 21 commits cleanly with utt: 21",
+      !!entry21 && entry21.body?.utt === 21 && entry21.body?.spoken === undefined,
+      JSON.stringify({ body: entry21?.body }));
   }
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up

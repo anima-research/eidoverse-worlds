@@ -115,9 +115,20 @@ export class World {
   private static readonly STREAM_UTT_WINDOW = 16;
   private openedStreamUtts = new Map<string, Set<number>>();
   private streamUttHigh = new Map<string, number>();
+  private bumpStreamUttHigh(actor: string, utt: number): void {
+    const high = this.streamUttHigh.get(actor) ?? 0;
+    if (utt <= high) return;
+    this.streamUttHigh.delete(actor);
+    this.streamUttHigh.set(actor, utt);
+    if (this.streamUttHigh.size > 256) {
+      const oldest = this.streamUttHigh.keys().next().value;
+      if (oldest !== undefined) this.streamUttHigh.delete(oldest);
+    }
+  }
   private recordOpenedStreamUtt(actor: string, utt: number): void {
     const high = this.streamUttHigh.get(actor) ?? 0;
     if (!Number.isSafeInteger(utt) || utt < 1 || utt > high + World.STREAM_UTT_WINDOW) return;
+    this.bumpStreamUttHigh(actor, utt);
     let set = this.openedStreamUtts.get(actor);
     if (!set) {
       set = new Set<number>();
@@ -141,14 +152,7 @@ export class World {
     if (!set || !set.has(utt)) return false;
     set.delete(utt);
     if (!set.size) this.openedStreamUtts.delete(actor);
-    if (utt > high) {
-      this.streamUttHigh.delete(actor);
-      this.streamUttHigh.set(actor, utt);
-      if (this.streamUttHigh.size > 256) {
-        const oldest = this.streamUttHigh.keys().next().value;
-        if (oldest !== undefined) this.streamUttHigh.delete(oldest);
-      }
-    }
+    this.bumpStreamUttHigh(actor, utt);
     return true;
   }
   trackCaptionStream(c: Client, utt: number, state: "streaming" | "aborted" | null, isLast = false): void {
