@@ -203,6 +203,13 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
     abortsAfterStop.length === 2 && !r.active,
     JSON.stringify({ sent: bSup.sent, active: r.active }));
 
+  // Whitespace-only final stream closes its toolCallId so a later chunk cannot revive it
+  const bWs = mkBody();
+  r.toolChunk({ toolCallId: "tc-ws", name: "say", argument: "text", index: 0, delta: "   ", last: true }, bWs);
+  r.toolChunk({ toolCallId: "tc-ws", name: "say", argument: "text", index: 1, delta: "revived!" }, bWs);
+  check("stream: whitespace-only last:true stream closes its toolCallId against late chunks",
+    bWs.sent.length === 0, JSON.stringify(bWs.sent));
+
   // Defaults stay well under server CAPTION_RATE (10/s), client 18 s streaming bubble TTL, and longer post-last wait
   check("stream: default cadence <= 10/s server rate, overdue < 18 s bubble window, and callWaitMs > overdueMs",
     STREAM_CADENCE_MS >= 100 && STREAM_OVERDUE_MS < 18000 && STREAM_CALL_WAIT_MS > STREAM_OVERDUE_MS,

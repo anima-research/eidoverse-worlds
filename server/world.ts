@@ -111,9 +111,13 @@ export class World {
    *  server watchdog or disconnect, and closed silently when the matching durable `say` commits to the world log. */
   private openStreams = new Map<Client, Map<number, ReturnType<typeof setTimeout>>>();
   /** Bounded per-speaker set of streaming utterance IDs opened on this world (#33 S7): a plain durable `say` may
-   *  persist `utt` only when it matches a stream that speaker opened here (consumed once on admission). */
+   *  persist `utt` only when it matches a stream that speaker opened here within `[1, high + 16]` (consumed once). */
+  private static readonly STREAM_UTT_WINDOW = 16;
   private openedStreamUtts = new Map<string, Set<number>>();
+  private streamUttHigh = new Map<string, number>();
   private recordOpenedStreamUtt(actor: string, utt: number): void {
+    const high = this.streamUttHigh.get(actor) ?? 0;
+    if (!Number.isSafeInteger(utt) || utt < 1 || utt > high + World.STREAM_UTT_WINDOW) return;
     let set = this.openedStreamUtts.get(actor);
     if (!set) {
       set = new Set<number>();
@@ -125,16 +129,26 @@ export class World {
     }
     set.delete(utt);
     set.add(utt);
-    if (set.size > 32) {
+    if (set.size > 16) {
       const oldest = set.values().next().value;
       if (oldest !== undefined) set.delete(oldest);
     }
   }
   admitStreamUtt(actor: string, utt: number): boolean {
+    const high = this.streamUttHigh.get(actor) ?? 0;
+    if (!Number.isSafeInteger(utt) || utt < 1 || utt > high + World.STREAM_UTT_WINDOW) return false;
     const set = this.openedStreamUtts.get(actor);
     if (!set || !set.has(utt)) return false;
     set.delete(utt);
     if (!set.size) this.openedStreamUtts.delete(actor);
+    if (utt > high) {
+      this.streamUttHigh.delete(actor);
+      this.streamUttHigh.set(actor, utt);
+      if (this.streamUttHigh.size > 256) {
+        const oldest = this.streamUttHigh.keys().next().value;
+        if (oldest !== undefined) this.streamUttHigh.delete(oldest);
+      }
+    }
     return true;
   }
   trackCaptionStream(c: Client, utt: number, state: "streaming" | "aborted" | null, isLast = false): void {

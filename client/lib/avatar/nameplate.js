@@ -396,11 +396,13 @@ export class Nameplate {
 
   say(text, opts = null) {
     const state = opts?.state ?? null;
+    const kind = opts?.spoken === true ? 'spoken' : 'stream';
     const utt = typeof opts?.utt === 'number' && Number.isSafeInteger(opts.utt) ? opts.utt : null;
     const now = performance.now();
     this._committedUtts ??= new Set();
-    // Never let a stale streaming/aborted caption overwrite an already-committed utterance or a newer active stream.
-    if (state !== null && utt != null && this._committedUtts.has(utt)) return;
+    // Never let a stale streaming/aborted caption overwrite an already-committed utterance of the same kind, or a newer active stream.
+    // Keyed by kind ('spoken' vs 'stream') so a voice leg's utt k never hides a later door stream's utt k.
+    if (state !== null && utt != null && this._committedUtts.has(`${kind}:${utt}`)) return;
     if (state === 'aborted') {
       if (this.bubble && this._bubbleState === null && now < this.bubbleUntil && (utt == null || this._bubbleUtt == null || utt <= this._bubbleUtt)) return;
       if (this.bubble && now < this.bubbleUntil && utt != null && this._bubbleUtt != null && utt < this._bubbleUtt) return;
@@ -419,7 +421,7 @@ export class Nameplate {
     this._bubbleState = state;
     this._bubbleUtt = utt;
     if (state === null && utt != null) {
-      this._committedUtts.add(utt);
+      this._committedUtts.add(`${kind}:${utt}`);
       if (this._committedUtts.size > 32) this._committedUtts.delete(this._committedUtts.values().next().value);
     }
     if (state === 'streaming') {

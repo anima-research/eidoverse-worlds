@@ -135,6 +135,26 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && lateDraws === 0
       && bo.plate._bubbleState === "streaming" && bo.plate._bubbleUtt === 6,
     JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, finalTexts, lateDraws }));
+
+  // Voice-leg utt namespace vs door-stream utt namespace: voice leg committing spoken utt 1 must NOT hide a later door stream utt 1
+  const dual = remoteBody("dual");
+  const voiceCaps: any[] = [];
+  bus.on("caption", (ev: any) => { if (ev.actor === "dual") voiceCaps.push(ev); });
+  withFakeClock(t3 + 900, () => {
+    net._dispatch({ type: "caption", id: "dual", text: "Spoken live", utt: 1 });
+    dual.say("Spoken live", { utt: 1, spoken: true });
+  });
+  drawn.length = 0;
+  withFakeClock(t3 + 950, () => dual.say("Door stream 1", { utt: 1, state: "streaming" }));
+  const door1Texts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
+  withFakeClock(t3 + 1000, () => dual.say("Door final 1", { utt: 1 }));
+  drawn.length = 0;
+  withFakeClock(t3 + 1050, () => dual.say("Late door 1", { utt: 1, state: "streaming" }));
+  check("voice-leg spoken utt 1 does not hide a later door stream utt 1, while door commit still blocks late door utt 1",
+    voiceCaps.length === 1 && voiceCaps[0].spoken === true
+      && door1Texts.some((s: string) => s.includes("Door stream 1 ▍"))
+      && drawn.length === 0,
+    JSON.stringify({ voiceCaps, door1Texts, lateDoorDraws: drawn.length }));
 }
 
 S.done();

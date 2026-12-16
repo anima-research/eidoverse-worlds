@@ -151,7 +151,11 @@ export class StreamRelay {
   private parkAwaiting(s: ActiveStream): void {
     this.clearTimers(s);
     if (this.current === s) this.current = null;
-    if (!s.shown) return;
+    if (!s.shown) {
+      // Whitespace-only final stream: mark closed so a later chunk cannot revive it.
+      capSet(this.closedTools, s.id, 64);
+      return;
+    }
     const entry: AwaitingStream = {
       id: s.id,
       utt: s.utt,
@@ -165,7 +169,7 @@ export class StreamRelay {
       }, this.callWaitMs),
     };
     this.awaitingCall.set(s.id, entry);
-    if (this.awaitingCall.size > 32) {
+    if (this.awaitingCall.size > 16) {
       const oldest = this.awaitingCall.values().next().value as AwaitingStream | undefined;
       if (oldest) {
         if (oldest.timer) clearTimeout(oldest.timer);
