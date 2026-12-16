@@ -1,9 +1,9 @@
 import { fold, foldedValue, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } from "../fold.js";
 import { materialize, refsOf } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
-import { UP } from "./ctx.js";
+import { CTX, UP } from "./ctx.js";
 import { isRootC, movedWith, objectIn, originCoupled } from "../objects.js";
-import { refuse, said } from "./refuse.js";
+import { idSaid, refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
 import { satDepth, worldT } from "./math.js";
 import { isSocketC } from "./sockets.js";
@@ -171,7 +171,7 @@ function buildUndo(ctx, a, w) {
     const hit = [...othersSince].find((x) => trial.entities[x] && newlyIn(o.id, x, mine));
     if (hit) aside.set(famOf(o.id), { id: o.id, hit, who: later.find((e) => opsQuiet(e).some((q) => q.id === hit))?.actor }); }
   for (let i = groups.length - 1; i >= 0; i--) { const o = groups[i].at(-1), a = aside.get(famOf(o.id)); if (!moves(groups[i]) || !a) continue;
-    skipped.push({ id: o.id, component: o.comp, why: `putting ${a.id === o.id ? "it" : `${idOut(a.id)}, which it goes back with,`} back would land it on ${a.hit}, which ${said(a.who)} has placed since`, by: a.who }); groups.splice(i, 1); }
+    skipped.push({ id: o.id, component: o.comp, why: `putting ${a.id === o.id ? "it" : `${idOut(a.id)}, which it goes back with,`} back would land it on ${idSaid(a.hit)}, which ${said(a.who)} has placed since`, by: a.who }); groups.splice(i, 1); }
   // a kid whose own parent group was set aside above still hangs under a parent being deleted: that create's group lets go of it
   for (const g of groups) for (const k of g.letGo ?? []) if (!groups.some((x) => x.some((o) => o.id === k && o.comp === "parent"))) { g.unshift(setOp(k, "transform", worldT(now, k)), delOp(k, "parent")); ctx.refs.add(k); }
   // an origin change (objects.js originPlan) writes a thing's transform and its children's together: it is put back whole
@@ -228,6 +228,14 @@ function buildUndo(ctx, a, w) {
     : pick((q) => E[q].verb !== "create-world" && depthOf(q) % 2 === 0 && !X.undone.has(q) && X.resultOf.has(q) && !changedNothing(q));
   if (!target) { const last = X.lastAct === null ? null : E[X.lastAct];
     refuse("nothing", "nothing of yours to undo" + (last && last.actor !== ctx.actor ? ` (the latest change was ${said(last.actor)}'s; bare undo takes your own; undo {act: <seq>} takes theirs if your rank allows)` : ""), "history shows who did what; to change someone else's work, edit it (they'll see it)"); }
+  // a reader without inspect (authority.js askerSees) may take back only their own use of a thing they perceive, every
+  // write of which was to that thing (its handler's grant, below), or a role they set on @world (grantRoles). That is
+  // decided from the act alone, before anything else: judging its writes (a conflict, what was placed since) would name
+  // what they can't perceive
+  if (CTX.seen) { const r = result(target.seq), ops = r ? opsQuiet(r) : [], id = readBody(target.seq)?.args?.id;
+    const own = target.verb === "use" && typeof id === "string" && CTX.seen(id) && ops.every((o) => o.id === id && o.comp !== undefined);
+    const roles = ops.every((o) => o.id === "@world" && String(o.comp ?? "").startsWith("roles:"));
+    if (!ops.length || !(own || roles)) refuse("rights", `undoing act ${target.seq} changes how the world is made, which needs builder; ${youHold(ctx.st, ctx.actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" }); }
   if (target.verb === "create-world") refuse("founding", "founding a world can't be undone", "§2: @world can't be deleted or undone as a whole; to hand it over, give the new owner their role first");
   if (X.undone.has(target.seq)) { let head = target.seq; const chain = []; for (let i = 0; i < 64; i++) { const u = undoneBy(head); if (u === undefined) break; chain.push(u); head = u; }
     const live = head !== target.seq && depthOf(head) % 2 === 0 ? head : null;
@@ -251,11 +259,6 @@ function buildUndo(ctx, a, w) {
     const comps = [...new Set(groups.flat().map((o) => o.comp).filter(Boolean))];
     if (groups.flat().every((o) => o.id === ureq.id && o.comp !== undefined)) { reactionCap(ctx, ureq.id, comps[0], ucap.reaction); ctx.cap.comps = comps;
       ctx.actExtra = { undoes: target.seq, capability: ctx.actExtra.capability }; } }
-  // without build, what undo can take back is your own use of a thing (the handler's capability above), a role you gave
-  // (grantRoles) or a script you paused (pauseScripts), as authority.js withoutBuild lets you write them; anything else is
-  // refused here, before its writes are judged one by one (they would name what they touch)
-  const noBuild = (o) => (o.id === "@world" && String(o.comp ?? "").startsWith("roles:")) || (o.op === "set" && String(o.comp ?? "").startsWith("script:") && may(ctx.st, ctx.actor, "pauseScripts"));
-  if (!ctx.cap && !may(ctx.st, ctx.actor, "build") && !groups.flat().every(noBuild)) refuse("rights", `undoing act ${target.seq} changes how the world is made, which needs builder; ${youHold(ctx.st, ctx.actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" });
   const req = readBody(target.seq)?.args ?? {}; const dz = depthOf(target.seq);
   const base = dz ? (() => { let q = target.seq; for (let i = 0; i < dz; i++) q = readBody(q)?.undoes; return E[q]; })() : target;
   const breq = base ? (readBody(base.seq)?.args ?? {}) : req;

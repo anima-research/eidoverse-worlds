@@ -9,7 +9,7 @@ import { r3, noNeg0 } from "../round.js";
 import { unitTransform } from "../componentspec.js";
 import { UP, CTX } from "./ctx.js";
 import * as C from "../consent.js";
-import { Refusal, refuse, said } from "./refuse.js";
+import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
 import { delOp, lockedC, scratch, setOp } from "./storage.js";
 import { ancestors, descendants, localFrom, qYaw, worldT } from "./math.js";
 import { familyOf, groundOf, groundReady, hitsIx, near, supportBelow, supportUnder, objectAabb, objectSurfsIx } from "./spatial.js";
@@ -37,7 +37,7 @@ function aimAt(w, st, id, g, a, hand) {
   if (a.to === "@world") refuse("shape", "@world has no sockets", "put it into a thing's socket: put {id, to: <a thing>}");
   const sock = (k) => ({ id: k, name: E[k].c.socket.name, sock: E[k].c.socket, host: E[k].c.parent?.to });
   const own = isSocketC(E[a.to].c) ? sock(a.to) : null; const host = own ? own.host : a.to;
-  const all = Object.keys(E).filter((k) => isSocketC(E[k].c) && E[k].c.parent?.to === host).map(sock);
+  const all = Object.keys(E).filter((k) => isSocketC(E[k].c) && E[k].c.parent?.to === host && !unseen(k)).map(sock);   // a socket the asker can't perceive isn't there
   const mine = own ? (a.socket === undefined || a.socket === own.name ? [own] : []) : all.filter((x) => a.socket === undefined || x.name === a.socket);
   if (!mine.length) refuse("not-found", `${host} has no socket${a.socket !== undefined ? ` called "${a.socket}"` : ""}`, all.length ? `its sockets: ${all.map((x) => x.name).join(", ")}` : "a builder can add one: a child with socket {name, accepts}");
   if (new Set([id, ...descendants(st, id)]).has(host)) refuse("shape", `${host} is ${id} or hangs under it: a thing can't go into its own socket`, "");
@@ -94,7 +94,7 @@ const EMBODIED_VERBS = {
     if (!me || a.teleport === true) {
       const mine = Object.entries(w.presence.holds).filter(([, h]) => h.by === actor).map(([id]) => id);
       if (mine.length && !fell) refuse("holding", `you're holding ${mine.join(", ")}; a teleport can't carry things`, "put it down (or walk it there) first", { at: me?.at });
-      const inSolid = solidAt(w, st, to, new Set(), null, arrivalBox(st, to, size)); if (inSolid) refuse("solid", `[${to.join(", ")}] is inside ${inSolid}`, "arrive somewhere a body fits", { at: me?.at });
+      const inSolid = solidAt(w, st, to, new Set(), null, arrivalBox(st, to, size)); if (inSolid) refuse("solid", `[${to.join(", ")}] is inside ${idSaid(inSolid)}`, "arrive somewhere a body fits", { at: me?.at });
       if (!may(st, actor, "build") && !back && !atASpawn(st, to)) { const all = spawnsOf(st);
         refuse("spawn", `this world's arrivals are within ${all.map((s) => `${s.radius} m of [${s.pos.join(", ")}]`).join(" or ")}`, "arrive there, then walk", { at: me?.at }); }
       rateCheck(w, actor);
@@ -155,8 +155,8 @@ const EMBODIED_VERBS = {
       if (objectSurfsIx(st, a.id).some((s) => hitsIx(st, { min: [s.min[0], s.y - 0.01, s.min[1]], max: [s.max[0], s.y + 0.03, s.max[1]] }, k, 0))) dependents.push(k); }
     if (physW && !live && !g.carries) for (const k of descendants(st, a.id)) if (st.entities[k]?.c.physics?.kind === "dynamic" && !dependents.includes(k)) dependents.push(k);
     for (const k of dependents) { const gk = grabOf(st.entities[k].c);
-      const lockK = [k, ...ancestors(st, k)].find((x) => lockedC(st.entities[x]?.c)); if (lockK) refuse("locked", `${k} rests on ${a.id}, and ${lockK === k ? "it" : lockK} is locked, so picking ${a.id} up would move it`, `take ${k} off first, or unlock ${lockK} (delete {id: '${lockK}', component: 'lock'})`, { lock: lockK });
-      if (!may(st, actor, "editOthers") && !(gk && gk.enabled && admits(st, actor, gk.who))) refuse("rights", `${k} rests on ${a.id}, and you can't move ${k}`, "picking it up would move what's on it; ask someone who can to take it off first"); }
+      const lockK = [k, ...ancestors(st, k)].find((x) => lockedC(st.entities[x]?.c)); if (lockK) refuse("locked", `${idSaid(k)} rests on ${a.id}, and ${lockK === k ? "it" : idSaid(lockK)} is locked, so picking ${a.id} up would move it`, `take ${idSaid(k)} off first, or unlock ${idSaid(lockK)} (delete {id: '${idSaid(lockK)}', component: 'lock'})`, { lock: lockK });
+      if (!may(st, actor, "editOthers") && !(gk && gk.enabled && admits(st, actor, gk.who))) refuse("rights", `${idSaid(k)} rests on ${a.id}, and you can't move ${idSaid(k)}`, "picking it up would move what's on it; ask someone who can to take it off first"); }
     const spec = st.entities["@world"]?.c["physics-engine"];
     let plan = null;
     let carriedUp = [];
@@ -245,7 +245,7 @@ const EMBODIED_VERBS = {
     const bad = warnings(plan.after, [a.id], true).filter((x) => !(stay && (x.kind === "floating" || x.kind === "sunk")))
       .filter((x) => !(x.with && w.presence.holds[x.with]));
     if (bad.length && a.pos === undefined && !stay && fliesIn(st, a.id)) return EMBODIED_VERBS.drop(w, actor, { id: a.id, pos: [pos[0], r3(h.pose.pos[1]), pos[2]] });
-    if (bad.length) refuse("implausible", `physics wouldn't leave ${a.id} there: ${bad.map((b) => b.kind + (b.with ? ` ${b.with}` : b.above ? ` above ${b.above}` : b.into ? ` into ${b.into}` : "")).join("; ")}`, "a settlement is a claim the authority checks; put it where it would really rest, or leave pos out to set it straight down", { problems: bad });
+    if (bad.length) refuse("implausible", `physics wouldn't leave ${a.id} there: ${bad.map((b) => b.kind + (b.with ? ` ${idSaid(b.with)}` : b.above ? ` above ${idSaid(b.above)}` : b.into ? ` into ${idSaid(b.into)}` : "")).join("; ")}`, "a settlement is a claim the authority checks; put it where it would really rest, or leave pos out to set it straight down", { problems: bad });
     const act = w.append(actOf(w, actor, "put", a, { ...facts(), ...(stay ? { release: "stay" } : {}) }));
     const seq = changeEntry(w, plan, act);
     delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: stay ? "stay" : how, seq: act });

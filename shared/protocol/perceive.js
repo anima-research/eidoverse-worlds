@@ -39,10 +39,10 @@ export function unseenBy(st, id) {
  *  switched off. @world is the room itself. */
 export const perceivable = (st, id) => !!st.entities[id] && (id === "@world" || unseenBy(st, id) === null);
 
-/** May this person inspect? `eff` is roles.js effectiveOf's result. The inspect permission, or build, or editOthers:
- *  you can't change what you can't read, and a world that gave a role build before inspect existed keeps every right
- *  it had. Without one of them you inspect nothing, not even what you placed. */
-export const inspects = (eff) => eff?.can?.inspect === true || eff?.can?.build === true || eff?.can?.editOthers === true;
+/** May this person inspect? `eff` is roles.js effectiveOf's result. The inspect permission, or build, editOthers or
+ *  pauseScripts: you can't change (or pause) what you can't read, and a world that gave a role one of them before inspect
+ *  existed keeps every right it had. Without one of them you inspect nothing, not even what you placed. */
+export const inspects = (eff) => eff?.can?.inspect === true || eff?.can?.build === true || eff?.can?.editOthers === true || eff?.can?.pauseScripts === true;
 /** May `actor` inspect thing `id`? Today the same answer for every thing: inspects(eff).
  *  RESERVED: a body's wearer inspecting their own avatar, once avatars are editable (a `bodyOf(id) === actor` arm here). */
 export const mayInspect = (eff, _actor, _id) => inspects(eff);
@@ -114,13 +114,17 @@ const REPLY = (() => {
       .map((o) => ("value" in o ? { ...o, value: perceivedValue(o.comp, o.value, sees) } : o)) : v) };
   return fields;
 })();
-/** The ids in a value that name a thing the reader can't perceive (`hides`): a string that is one isn't told (an object's
- *  key with it, a list's item, a key that is one), and one inside a longer string is told as "something", as is a script acting from it
- *  ("script:<id>"). Labels never get here: a refusal names a thing through blueprints.js thingSaid, which says
- *  "something" itself. */
+/** Who a script acting from a thing the reader can't perceive is to them: @world's own script, so the two can't be told
+ *  apart (actorSeen, refuse.js said). */
+export const WORLD_SCRIPT = "script:@world";
+/** The ids in a value that name a thing the reader can't perceive (`hides`), matched exactly, never as a word inside
+ *  text: a string that is one isn't told (an object's key with it, a list's item, a key that is one), and a string that is
+ *  a script acting from one ("script:<id>") is told as WORLD_SCRIPT. Text names a thing through refuse.js idSaid and
+ *  said (and blueprints.js thingSaid), which say "something" themselves: a world's ids can be words ("door", "around"),
+ *  and the text around them is the reader's to read as it is. */
 function scrub(v, hides) {
   if (typeof v === "string") { if (hides(v)) return undefined;
-    return /[a-z0-9]/.test(v) ? v.replace(/script:([a-z0-9][a-z0-9-]*)|[a-z0-9][a-z0-9-]*/g, (m, sid) => (sid !== undefined ? (hides(sid) ? "the world" : m) : hides(m) ? "something" : m)) : v; }
+    return v.startsWith("script:") && hides(v.slice(7)) ? WORLD_SCRIPT : v; }
   if (Array.isArray(v)) return v.map((x) => scrub(x, hides)).filter((x) => x !== undefined);
   // a key is a name too (wait's inFlight is keyed by the things in the air)
   if (isObj(v)) { const o = {}; for (const [k, x] of Object.entries(v)) { if (hides(k)) continue; const y = scrub(x, hides); if (y !== undefined) o[k] = y; } return o; }
@@ -129,7 +133,7 @@ function scrub(v, hides) {
 /** A reply to a reader without inspection, ok or refused, through the same projection. An ok reply keeps only the fields
  *  REPLY lists, each projected: `refs`, `after` and a dry run's `would` only for things they perceive, `after` with only
  *  perceived components (perceivedValue). Then everything left, and a refusal whole, goes through scrub: no id of a thing
- *  they can't perceive, in any field (a blocker, an overlap, a note), and no script named by one. `sees` is the dispatch's
+ *  they can't perceive, in any field (a blocker, an overlap, a note), and no script acting from one. `sees` is the dispatch's
  *  test (authority.js askerSees: perceivable, or in the asker's own hand); a thing the act deleted isn't in the fold any
  *  more, so it isn't told either. */
 export function perceivedReply(r, st, sees = (x) => perceivable(st, x), named = null) {
@@ -144,9 +148,9 @@ export function perceivedReply(r, st, sees = (x) => perceivable(st, x), named = 
   for (const k of ["notes", "warnings"]) if (Array.isArray(r[k])) { const n = r[k].filter((x) => !(isObj(x) && typeof x.id === "string" && hides(x.id))); if (n.length) out[k] = n; }
   return scrub(out, hides);
 }
-/** Every string in a request's arguments, and each id-like word in them: what perceivedReply echoes as it was sent. */
+/** Every string in a request's arguments (and the id in a "script:<id>" one): what perceivedReply echoes as it was sent. */
 export function namedIn(v, out = new Set()) {
-  if (typeof v === "string") { out.add(v); for (const m of v.matchAll(/script:([a-z0-9][a-z0-9-]*)|[a-z0-9][a-z0-9-]*/g)) out.add(m[1] ?? m[0]); }
+  if (typeof v === "string") { out.add(v); if (v.startsWith("script:")) out.add(v.slice(7)); }
   else if (Array.isArray(v)) for (const x of v) namedIn(x, out);
   else if (isObj(v)) for (const x of Object.values(v)) namedIn(x, out);
   return out;
@@ -158,8 +162,8 @@ const OWN_BODY = new Set(["args", "held", "action", "undoes", "inverse", "handle
   // a translated act (tools/import-v1/translate-v1.js): its old verb and seq
   "verb", "from"]);
 const ownBody = (b) => (isObj(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => OWN_BODY.has(k))) : b);
-/** Who acted, as a viewer without inspection is told: a script acting from a thing they can't perceive is the world. */
-export const actorSeen = (actor, sees) => (typeof actor === "string" && actor.startsWith("script:") && !sees(actor.slice(7)) ? "world" : actor);
+/** Who acted, as a viewer without inspection is told: a script acting from a thing they can't perceive is @world's. */
+export const actorSeen = (actor, sees) => (typeof actor === "string" && actor.startsWith("script:") && actor !== WORLD_SCRIPT && !sees(actor.slice(7)) ? WORLD_SCRIPT : actor);
 
 /** perceivedState for a few things only: `ids`, what they hang from and every perceivable thing under them (`kidsOf(id)`
  *  lists a thing's children), each through perceivedRecord. Enough to describe those things (their parts, sockets and

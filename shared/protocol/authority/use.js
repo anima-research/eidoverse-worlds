@@ -5,7 +5,7 @@ import { REDACTED } from "../fold.js";
 import { COMPONENTS, PENDULUM, unitTransform } from "../componentspec.js";
 import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
-import { Refusal, refuse, said } from "./refuse.js";
+import { Refusal, idSaid, refuse, said } from "./refuse.js";
 import { delOp, isE, lockedC, setOp } from "./storage.js";
 import { ancestors, qrot, worldT } from "./math.js";
 import { partsIn, objectAabb, objectGeom, seenAround } from "./spatial.js";
@@ -58,7 +58,10 @@ function buildUse(ctx, a) {
   // a thing a reader without inspect can't perceive was refused at the dispatch, just like one that isn't there
   const e = ctx.st.entities[a.id]; if (!e) refuse("not-found", `no '${a.id}'`, "", { didYouMean: guess(a.id, Object.keys(ctx.st.entities)) });
   offRefuse(ctx.st, a.id, "used");
-  const offers = actionsOf(ctx.st, a.id); let t = null; const told = () => (t ??= toldOf(ctx, a.id, offers));
+  // to a reader without inspect, a secret action (hint: false) they may not use is one the thing doesn't have: its name
+  // answers as any other name it doesn't offer
+  const barred = (x) => { const h = handlerOf(e, x); return !!CTX.seen && h?.hint === false && !!h.who && !admits(ctx.st, ctx.asker ?? ctx.actor, h.who); };
+  const offers = actionsOf(ctx.st, a.id).filter((x) => !barred(x)); let t = null; const told = () => (t ??= toldOf(ctx, a.id, offers));
   if (a.action != null ? !offers.includes(a.action) : !told().length) {
     const old = Object.entries(ctx.st.entities["@world"]?.c ?? {}).find(([k, b]) => k.startsWith("imported-behavior:") && b?.attach === a.id);
     if (old) { const name = old[0].slice("imported-behavior:".length);
@@ -82,7 +85,7 @@ function buildUse(ctx, a) {
     if (!ok.length) refuse("rights", `only ${whoWords(socks[0].body.who)} may ${action} ${a.id}`, "ask someone who can");
     const taken = (x) => (ctx.w ? occupantOn(ctx.w, ctx.st, x.id, ctx.actor) : null);
     const pick = socket != null ? ok.find((x) => x.slot === socket) : ok.find((x) => !taken(x)) ?? ok[0];
-    { const t = taken(pick); if (t) refuse("occupied", `${t.who ? said(t.who) : t.thing} ${t.who ? "sits" : "is"} in ${pick.host}'s ${pick.slot}${socket == null && ok.length > 1 ? `, and its other ${action} sockets are taken too` : ""}`, "one body per socket: wait till it's free, or pick another (args: {socket})", t.who ? { by: t.who } : { thing: t.thing }); }
+    { const t = taken(pick); if (t) refuse("occupied", `${t.who ? said(t.who) : idSaid(t.thing)} ${t.who ? "sits" : "is"} in ${pick.host}'s ${pick.slot}${socket == null && ok.length > 1 ? `, and its other ${action} sockets are taken too` : ""}`, "one body per socket: wait till it's free, or pick another (args: {socket})", t.who ? { by: t.who } : { thing: t.thing }); }
     let near = false;
     if (ctx.w) { const me = ctx.w.presence.bodies?.[ctx.actor], cur = occupantOf(ctx.w, ctx.st, ctx.actor);
       const from = cur && ctx.st.entities[cur.to] ? worldT(ctx.st, cur.to).pos : Array.isArray(me?.at) ? me.at : null;
@@ -111,7 +114,7 @@ function buildUse(ctx, a) {
       sent.push(t); ctx.refs.add(t); }
     ctx.cap = { ...ctx.cap, ids: [a.id, ...sent], comps: ["transform", "parent"] };
     if (skipped.length) ctx.notes.push(...skipped.map((x) => ({ ...x, reset: "skipped" })));
-    if (!ops.length) { const list = skipped.map((x) => `${x.id} (${x.why})`).join(", ");
+    if (!ops.length) { const list = skipped.map((x) => `${idSaid(x.id)} (${x.why})`).join(", ");
       if (!skipped.length && !atHome) refuse("nothing-to-reset", `${a.id}'s '${action}' names no targets, so there is nothing to send home`, "someone who may edit it can give it targets (set its reactions); pressing again won't change that");
       if (!skipped.length) refuse("nothing-to-reset", `everything is already home (${atHome === 1 ? "its 1 target" : `all ${atHome} targets`})`, "there is nothing to send home: pressing again won't change that until one of them is moved");
       refuse("nothing-to-reset", `nothing was reset: skipped ${list}${atHome ? `; the rest ${atHome === 1 ? "is" : "are"} already home` : ""}`, "each skip says why; press again once that has changed"); }

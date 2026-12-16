@@ -1279,25 +1279,30 @@ one projection every reader goes through.
   it is, what it says, and how it moves, glows and sounds. It is also what a thing visibly offers, like a seat or a
   door's open, and what you learn by trying. Everyone has perception.
 - **Inspection** is how a thing was made. That is its components as stored, its scripts, hidden and switched-off things,
-  edit locks, who made it, and the change history. Inspection takes the `inspect` permission. `build` and `editOthers`
-  give it too, since you can't change what you can't read. Without one of the three, you inspect nothing, not even
-  what you placed.
+  edit locks, who made it, and the change history. Inspection takes the `inspect` permission. `build`, `editOthers` and
+  `pauseScripts` give it too, since you can't change (or pause) what you can't read. Without one of the four, you
+  inspect nothing, not even what you placed.
 - The basic role has `inspect` off in every world. Builder and up have it on. An owner can turn it on for basic with
   `role-defs.basic.can.inspect`, like any other permission.
 - A component the registry doesn't mark as perceived is inspection, on `@world` too. A namespaced draft is perception
   only when this engine's client draws it (`drafts.js` DRAWN).
 - For someone without inspection, a hidden or switched-off thing doesn't exist, and neither does anything under it.
-  `look`, `measure`, the Hierarchy and refusals leave it out. Build implies inspection, so a verb that needs `build` to
-  succeed answers `rights` to someone without it before anything they named is read. Naming such a thing in any other
+  `look`, `measure`, the Hierarchy and refusals leave it out. Build implies inspection, so for someone without inspection a verb
+  that needs `build` to succeed (a `batch` included) answers `rights` before anything they named is read. The one
+  write they may make is a role on `@world`, one request at a time. Their `undo` is decided from the act alone, before
+  anything it touched is read: it takes back their own use of a thing they perceive (when that use wrote only to it)
+  or a role they set on `@world`, and answers `rights` to anything else. Naming such a thing in any other
   request answers exactly as naming a thing that isn't there does: `not-found`, with suggestions drawn only from what
   they perceive, and the request is logged with what they sent. A refusal that meets such a thing (a body walking into
-  an invisible wall) calls it "something", with no id or label. Asking to inspect a thing you can see answers `rights`.
+  an invisible wall) calls it "something", with no id or label. Ids are matched exactly, as values and keys, never
+  as words inside text, since a world's ids can be ordinary words. Asking to inspect a thing you can see answers `rights`.
   A reference to such a thing (a look-at's target, a story's mark) is taken out of what they read, and so is what their
   own acts changed on it, in the reply and in `history`. How their own act ran (the script it ran, a handler's grant)
-  is inspection, and a script on a thing they can't perceive acts and speaks as `world`.
+  is inspection, and a script on a thing they can't perceive acts and speaks as `script:@world`, the name `@world`'s own scripts
+  carry.
 - An action in `reactions` is perception: a bell says "ring". A handler with `hint: false` is the exception. Only
-  people who inspect are told about it, and `use` without an action never picks it, but anyone who names it can still
-  use it. Labels and descriptions are perception.
+  people who inspect are told about it, and `use` without an action never picks it, and anyone who may use it can do so by naming it. To
+  someone without inspection who may not, its name answers as a name the thing doesn't have. Labels and descriptions are perception.
 
 **On the wire.** A connection without inspection is sent only what it may perceive.
 

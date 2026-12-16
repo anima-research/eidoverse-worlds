@@ -124,7 +124,7 @@ export function request(w, actor, verb, args = {}) {
     CTX.through = throughLock === true;
     const bad = validate(verb, plain); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); }
     // after the request's own shape (which reads nothing of the world), before anything it names is read (BUILD_VERBS)
-    if (w.exists && BUILD_VERBS.has(verb) && !CTX.forking && CTX.operator !== actor && !may(w.state(), actor, "build") && !withoutBuild(w.state(), actor, verb, args))
+    if (w.exists && BUILD_VERBS.has(verb) && CTX.seen && !withoutBuild(verb, args))
       refuse("rights", `${verb} changes how the world is made, which needs builder; ${youHold(w.state(), actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" });
     if (expect !== undefined) expectCheck(w, expect);
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
@@ -153,25 +153,19 @@ function askerSees(w, actor) {
   // a thing in your own hand stays yours to perceive, so you can still put it down when it is hidden
   return (id) => perceivable(w.state(), id) || w.presence?.holds?.[id]?.by === actor;
 }
-/** The verbs every success of which needs build (or owner): a reader without build is refused `rights` by the dispatch,
- *  before anything they named is read, so no answer of these tells whether a thing exists, what it holds or how it is
- *  made (and build implies inspect, perceive.js inspects, so this covers every reader without inspect). */
+/** The verbs every success of which needs build (or owner): a reader without inspect (so without build: perceive.js
+ *  inspects) is refused `rights` by the dispatch, before anything they named is read, so no answer of these tells them
+ *  whether a thing exists, what it holds or how it is made. A reader who inspects is answered by the verb, as before. */
 const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt"]);
-/** The writes someone without build may still make, each of them read as usual: a role on @world (grantRoles; @world is
- *  the room, perceived by all) and a script's pause (pauseScripts, on a thing they name: the swap below answers for one
- *  they can't perceive). */
-function withoutBuild(st, actor, verb, args) {
-  const one = (v, a) => { if (!a || typeof a !== "object") return false; const comp = String(a.component ?? "");
-    if ((v === "set" || v === "delete") && a.id === "@world" && comp.startsWith("roles:")) return true;
-    return v === "set" && comp.startsWith("script:") && may(st, actor, "pauseScripts"); };
-  if (verb === "batch") return Array.isArray(args?.requests) && args.requests.length > 0 && args.requests.every((r) => one(r?.verb, r?.args));
-  return one(verb, args);
-}
+/** The one write a reader without inspect may still make, read as usual: a role on @world (grantRoles; @world is the
+ *  room, perceived by all), one at a time (a batch is a build verb: its requests are never read for such a reader).
+ *  pauseScripts implies inspect, so a pause never gets here. */
+const withoutBuild = (verb, a) => (verb === "set" || verb === "delete") && a?.id === "@world" && String(a.component ?? "").startsWith("roles:");
 /** Every thing id a request names in an argument the verb spec types as one, and in expect, for a reader without
  *  inspect: each one they can't perceive is swapped, in `args`, for a fresh id that names nothing, so the verb answers
  *  exactly as for a thing that isn't there. The map (fresh → named) is how the answer, guess and the request's own
  *  entry (actEntry) speak of it again by the name the asker gave (unalias); null when nothing was swapped. Ids this
- *  request mints are skipped. The build verbs never get here for such a reader (BUILD_VERBS). */
+ *  request mints are skipped. The build verbs don't get here for such a reader (BUILD_VERBS), but for a role on @world. */
 function unseenAsMissing(w, verb, args, minted) {
   const st = w.state(), ever = w.everIds?.() ?? new Set(); let alias = null; const as = new Map();
   const swap = (o, k) => { const id = o[k]; if (typeof id !== "string" || !isEntityId(id) || id.startsWith("@") || minted.has(id) || !st.entities[id] || CTX.seen(id)) return;

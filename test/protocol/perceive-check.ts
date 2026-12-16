@@ -14,9 +14,11 @@
 //       made basic again, what changes on the trigger right after isn't sent to him, and his next cut leaves it out
 //   WB6 the /geom route answers Vic with what he may perceive only, a seen thing without its inspection components
 //   WB7 frames beside the log (holds, a builder's drag, the join's model files) name only what the log would
-//   WB8 a hidden thing's script speaks as the world; a scripted use answers and logs without how it ran; a say beside a
+//   WB8 a hidden thing's script speaks as @world's own (script:@world), and an undo's refusal names it so; a scripted use answers and logs without how it ran; a say beside a
 //       hidden change goes out without it
 //   WB9 a spectator, a connection with no identity yet, and a world without proximity speech, are filtered like everyone else
+//   WB10 until a connection's fresh cut goes, it is sent only says: the write that shows a hidden thing and relabels it
+//       reaches Vic in his cut, not on the log before it
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -59,6 +61,9 @@ const MUTANTS = [
   ["a reply's unlisted field told", "shared/protocol/perceive.js", "const f = Object.hasOwn(REPLY, k) ? REPLY[k] : null;", "const f = Object.hasOwn(REPLY, k) ? REPLY[k] : \"plain\";", ["WB8"]],
   ["a say goes out as stored beside a filtered write", "server/speech-gate.ts", "          runEntries.push(mine[i]);   // as this connection", "          runEntries.push(wired[i]);   // as this connection", ["WB8"]],
   ["a write carrying a say sends raw entries", "server/speech-gate.ts", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(mine[i]);", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(wired[i]);", ["WB8"]],
+  ["an owed connection is sent the log before its cut", "server/sight.ts", "      if (this.owed.has(c)) return saysOnly();\n      const all = this.inspects(c);", "      const all = this.inspects(c);", ["WB10"]],
+  ["a hidden thing's script told as a name of its own", "shared/protocol/perceive.js", "!sees(actor.slice(7)) ? WORLD_SCRIPT : actor);", "!sees(actor.slice(7)) ? \"world\" : actor);", ["WB8"]],
+  ["text names a hidden thing's script by its id", "shared/protocol/authority/refuse.js", "if (s.startsWith(\"script:\") && unseen(s.slice(7))) return WORLD_SCRIPT;", "", ["WB8"]],
   ["a world without proximity speech gets the raw log", "server/speech-gate.ts", "        if (mine !== wired) { this.sendRuns(c, from, entries, mine, allNames); continue; }", "", ["WB9"]],
   ["a connection with no identity inspects", "server/sight.ts", "  inspects(c: Client): boolean { return !!c.actorId && inspects(", "  inspects(c: Client): boolean { return !c.actorId || inspects(", ["WB9"]],
   ["CONTROL (no-op: must stay green)", "server/sight.ts", "export const VIEW_MS = 66;", "export const VIEW_MS = 66;", []],
@@ -281,12 +286,30 @@ if (runs("WB8")) {
   let k = vic.msgs.length; await ann.req("say", { text: "wb8" }); await tryUntil("the trap's say reaches Vic", () => vic.text(k).includes("CLICK"), { ms: 3000, step: 25 }).catch(() => {});
   vic.send({ type: "history", reqId: "wb8" }); await tryUntil("Vic's chat history", () => vic.msgs.slice(k).some((m) => m.type === "history"), { ms: 3000, step: 25 }).catch(() => {});
   const heard = vic.text(k);
+  // the latest change is the hidden trap's script's: bare undo says whose, as @world's
+  const undone = await vic.req("undo", {});
   await vic.req("move", { to: [2, 0, -3.5] }); k = vic.msgs.length;
   const pull = await vic.req("use", { id: lever, action: "pull" }); await tryUntil("the lever's say reaches Vic", () => vic.text(k).includes("the lever clicks"), { ms: 3000, step: 25 }).catch(() => {});
   const own = vic.msgs.slice(k).filter((m) => m.type === "log").flatMap((m) => m.entries).find((e) => e?.kind === "request" && e.actor === vic.actor);
-  ok(mk.ok && lev.ok && heard.includes("CLICK") && !heard.includes(trap) && pull.ok && !("script" in pull) && !("world" in pull) && !!own && !/runs|script:open|sponsor/.test(JSON.stringify(own)) && vic.text(k).includes("the lever clicks") && !vic.text(k).includes("WB8-NEWSECRET"),
+  const asWorld = (heard.match(/"actor":"script:@world"/g) ?? []).length;
+  ok(mk.ok && lev.ok && heard.includes("CLICK") && !heard.includes(trap) && asWorld >= 2 && !/"actor":"world"/.test(heard) && String(undone?.refused?.reason ?? "").includes("script:@world's") && pull.ok && !("script" in pull) && !("world" in pull) && !!own && !/runs|script:open|sponsor/.test(JSON.stringify(own)) && vic.text(k).includes("the lever clicks") && !vic.text(k).includes("WB8-NEWSECRET"),
     "WB8 a script's identity and how it ran are inspection: a hidden thing's script speaks to a viewer without inspect as the world (live and in chat history); their use of a scripted lever answers without the script's run and logs their own request without it; and the say that write carries goes out without the hidden change beside it",
-    { made: mk.ok, lever: lev.ok, click: heard.includes("CLICK"), trapNamed: heard.includes(trap ?? "?"), pull: Object.keys(pull ?? {}), own: JSON.stringify(own ?? null).slice(0, 200), said: vic.text(k).includes("the lever clicks"), leak: vic.text(k).includes("WB8-NEWSECRET") });
+    { made: mk.ok, lever: lev.ok, click: heard.includes("CLICK"), trapNamed: heard.includes(trap ?? "?"), asWorld, undone: undone?.refused?.reason ?? JSON.stringify(undone).slice(0, 160), pull: Object.keys(pull ?? {}), own: JSON.stringify(own ?? null).slice(0, 200), said: vic.text(k).includes("the lever clicks"), leak: vic.text(k).includes("WB8-NEWSECRET") });
+}
+
+// ---- WB10: until its fresh cut goes, a connection owed one is sent only says ----
+if (runs("WB10")) {
+  const mk = await ann.req("create", { components: { transform: tf([-8, 0, 0]), hidden: true, label: "WB10-HIDDEN" } });
+  const x = mk.refs?.[0]?.id ?? Object.values(mk.ids ?? {})[0];
+  await pause("its own cut settles", VIEW_MS * 3);
+  const k = vic.msgs.length;
+  // one write shows it and relabels it: that write is the flip, so it is the first one Vic is owed a cut for
+  const b = await ann.req("batch", { requests: [{ verb: "delete", args: { id: x, component: "hidden" } }, { verb: "set", args: { id: x, component: "label", value: "WB10-SHOWN" } }] });
+  await tryUntil("Vic's fresh cut", () => vic.msgs.slice(k).some((m) => m.type === "view"), { ms: 3000, step: 20 }).catch(() => {});
+  const msgs = vic.msgs.slice(k), vi = msgs.findIndex((m) => m.type === "view"), early = JSON.stringify(vi < 0 ? msgs : msgs.slice(0, vi));
+  ok(mk.ok && b.ok && vi >= 0 && !early.includes("WB10-SHOWN") && JSON.stringify(msgs[vi]?.state?.[x] ?? null).includes("WB10-SHOWN"),
+    "WB10 until a connection's fresh cut goes it is sent only says: a write that shows a hidden thing and relabels it reaches a viewer without inspect in the cut, not on the log before it",
+    { made: mk.ok, batch: b.ok, view: vi, early: early.includes("WB10-SHOWN") });
 }
 
 // ---- WB9: every path to a connection without inspect is filtered ----

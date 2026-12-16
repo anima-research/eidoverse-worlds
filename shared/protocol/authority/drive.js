@@ -2,7 +2,7 @@ import { driveOf, helmOf, implausible, LEASE, slackAfter, slackNow, turnBetween 
 import { qNorm } from "../../rot.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
-import { Refusal, refuse, said } from "./refuse.js";
+import { Refusal, idSaid, refuse, said } from "./refuse.js";
 import { holdsCustody, lockedC, qr3, scratch, setOp } from "./storage.js";
 import { ancestors, satDepth, worldT } from "./math.js";
 import { familyOf, geoOf, groundOf, hitsIx, hullOnly, near, spend, objectObbs } from "./spatial.js";
@@ -125,7 +125,7 @@ const DRIVE_VERBS = {
     if (bad) refuse(bad.what === "shape" ? "shape" : "too-fast", bad.what === "shape" ? `drive's ${bad.said}` : `${a.id} can't have gone there: ${bad.said}`, "drive from the pose that stands (the reply's pose)", stands);
     const B = boundsOf(st); if (B && outsideWorld(B, next.pos)) refuse("out-of-bounds", `[${next.pos.map(r3).join(", ")}] is outside this world`, "drive back inside its bounds", stands);
     const hit = hullHit(st, a.id, next, L.pose);
-    if (hit) refuse("solid", `${a.id} would run into ${hit === "ground" ? "the ground" : hit}`, "steer around it", { ...stands, blocker: hit });
+    if (hit) refuse("solid", `${a.id} would run into ${hit === "ground" ? "the ground" : idSaid(hit)}`, "steer around it", { ...stands, blocker: hit });
     L.slack = slackAfter(slack, L.pose, next, dt, spec); L.pose = { pos: next.pos.slice(), q: next.q.slice() }; L.at = now; w.presenceDirty = true;
     const recorded = now - L.committed >= LEASE.commitMs && commitLease(w, st, a.id, "periodic", false);
     return { ok: true, recorded, pose: L.pose, driver: said(actor), ...(leases(w)[a.id] ? {} : { dropped: true }) };
