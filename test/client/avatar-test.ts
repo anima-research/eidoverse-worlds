@@ -1130,6 +1130,156 @@ console.log('\nwings: rest is the rest recorded at load, so a rebuild while fold
   check('...and the fold does not land twice', spOff < 1e-3, `${spOff.toFixed(5)} rad`);
 }
 
+console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip:');
+{
+  const { GLTFLoader } = await import('../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
+  const { parseGlb } = await import('../../server/glbparse.ts');
+  const { writeGlb, addFoldClip, foldClipOf, FOLD_CLIP } = await import('../../tools/assets/wing-fold-clip.ts');
+
+  const NAMES = ['L_Wing_Upper', 'L_Wing_Upper_1', 'L_Wing_Upper_2', 'L_Wing_Lower', 'L_Wing_Lower_1', 'L_Wing_Lower_2',
+    'R_Wing_Upper', 'R_Wing_Upper_1', 'R_Wing_Upper_2', 'R_Wing_Lower', 'R_Wing_Lower_1', 'R_Wing_Lower_2'];
+  const delta: Record<string, THREE.Quaternion> = {};
+  for (const n of NAMES) {
+    const depth = n.endsWith('_1') ? 1 : n.endsWith('_2') ? 2 : 0;
+    delta[n] = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), [70, 160, 150][depth] * (n.startsWith('L_') ? 1 : -1) * Math.PI / 180);
+  }
+  const clipOf = (keys: Record<string, THREE.Quaternion | number[]>, name = FOLD_CLIP) => new THREE.AnimationClip(name, 0,
+    Object.entries(keys).map(([n, q]) => new THREE.QuaternionKeyframeTrack(`${n}.quaternion`, [0], Array.isArray(q) ? q : q.toArray())));
+  const restOf = (st: any, n: string) => (st.self.vrm.userData?.boneRest?.[n] ? new THREE.Quaternion().fromArray(st.self.vrm.userData.boneRest[n].q) : st.nodes[n].quaternion.clone());
+  const keysFor = (st: any, only = (_n: string) => true) => Object.fromEntries(NAMES.filter(only).map((n) => [n, restOf(st, n).multiply(delta[n])]));
+  const withClip = (st: any, clips: THREE.AnimationClip[]) => { st.self.vrm.scene.animations = clips; st.self.wings._wings = undefined; st.self.wings._findWings(); };
+  const settle = (st: any, folded: boolean, secs = 6) => { st.self.wingsFolded = folded; for (let i = 0; i < secs * 60; i++) st.self.tick(); };
+  const off = (st: any, n: string, want: THREE.Quaternion) => st.nodes[n].quaternion.angleTo(want);
+  const reach = (st: any, chain: string) => { st.self.root.updateMatrixWorld(true);
+    return st.nodes[chain].getWorldPosition(new THREE.Vector3()).distanceTo(st.tipPos(`${chain}_tip`)); };
+  const between = (a: THREE.Quaternion, b: THREE.Quaternion) => { const d = a.clone().invert().multiply(b); return 2 * Math.asin(Math.min(1, Math.hypot(d.x, d.y, d.z))); };
+  const SHARED_L_UPPER = new THREE.Quaternion(-0.61553, +0.10840, -0.23210, +0.74532);
+
+  // 1. Default path unchanged when no clip is present
+  const plain = wingStand();
+  const L = plain.self.wings._wings.find((w: any) => w.node.name === 'L_Wing_Upper');
+  const plainRest = restOf(plain, 'L_Wing_Upper'); settle(plain, true);
+  check('no clip: default fold (L_Wing_Upper lands on rest * WING_FOLDED; unmapped R_Wing_Upper_2 fold is null)',
+    plain.self.wings.foldSource === 'default' && L.fold.angleTo(SHARED_L_UPPER) < 1e-6
+    && plain.self.wings._wings.find((w: any) => w.node.name === 'R_Wing_Upper_2').fold === null
+    && off(plain, 'L_Wing_Upper', plainRest.multiply(SHARED_L_UPPER)) < 1e-3);
+
+  // 2. Own clip found by name among sibling clips, compacts chain, lands on keys
+  const own = wingStand(); const ownKeys = keysFor(own);
+  withClip(own, [clipOf({ L_Wing_Upper: [0, 0, 0, 1] }, 'wave'), clipOf(ownKeys)]);
+  const open = reach(own, 'L_Wing_Upper'); settle(own, true);
+  const worst = Math.max(...NAMES.map((n) => off(own, n, ownKeys[n] as THREE.Quaternion)));
+  const shut = reach(own, 'L_Wing_Upper');
+  check('wings-folded clip found among sibling clips: every bone lands on its key and chain compacts',
+    own.self.wings.foldSource === 'clip' && worst < 1e-3 && shut < open * 0.8,
+    `${(worst * 180 / Math.PI).toFixed(3)} deg off, ${open.toFixed(3)} -> ${shut.toFixed(3)} m`);
+
+  // 3. Unnamed wing bone stays at rest; non-wing and non-rotation tracks are ignored alongside a real wing track
+  const part = wingStand(); const partKeys = keysFor(part, (n) => n.startsWith('L_'));
+  const rRest = restOf(part, 'R_Wing_Upper'), chestBefore = part.nodes.upperChest.quaternion.clone();
+  const mixed = clipOf({ ...partKeys, upperChest: [0, 0, 1, 0] });
+  mixed.tracks.push(new THREE.VectorKeyframeTrack('L_Wing_Upper.position', [0], [9, 9, 9]));
+  withClip(part, [mixed]); settle(part, true);
+  check('unnamed wing stays at rest; non-wing and non-rotation tracks are ignored alongside a valid wing track',
+    part.self.wings.foldSource === 'clip' && off(part, 'R_Wing_Upper', rRest) < 1e-3
+    && off(part, 'L_Wing_Upper', partKeys.L_Wing_Upper as THREE.Quaternion) < 1e-3
+    && part.nodes.upperChest.quaternion.angleTo(chestBefore) < 1e-9 && part.nodes.L_Wing_Upper.position.x < 9);
+
+  // 4. Ten fold/unfold cycles have no drift; side-by-side bodies keep independent folds
+  const twin = wingStand(); withClip(twin, [clipOf(keysFor(twin))]);
+  const cyc = wingStand(); withClip(cyc, [clipOf(keysFor(cyc))]);
+  for (let c = 0; c < 10; c++) { cyc.self.wingsFolded = c % 2 === 0; for (let i = 0; i < 90; i++) { cyc.self.tick(); twin.self.tick(); } }
+  cyc.self.wingsFolded = false; for (let i = 0; i < 600; i++) { cyc.self.tick(); twin.self.tick(); }
+  const drift = Math.max(...NAMES.map((n) => cyc.nodes[n].quaternion.angleTo(twin.nodes[n].quaternion)));
+  const bPlain = wingStand(); const bRest = restOf(bPlain, 'L_Wing_Upper');
+  const aOwn = wingStand(); const aKeys = keysFor(aOwn); withClip(aOwn, [clipOf(aKeys)]);
+  aOwn.self.wingsFolded = true; bPlain.self.wingsFolded = true; for (let i = 0; i < 360; i++) { aOwn.self.tick(); bPlain.self.tick(); }
+  check('ten fold/unfold cycles do not drift, and side-by-side bodies keep independent folds',
+    drift < 1e-4 && bPlain.self.wings.foldSource === 'default'
+    && off(bPlain, 'L_Wing_Upper', bRest.multiply(SHARED_L_UPPER)) < 1e-3
+    && off(aOwn, 'L_Wing_Upper', aKeys.L_Wing_Upper as THREE.Quaternion) < 1e-3, `${drift.toExponential(2)} rad`);
+
+  // 5. Refused clips fall back to default (NaN key, 0 matching wing rotation tracks, duplicate bone track, duplicate clip, duplicate wing node)
+  const nan = wingStand(); const nanKeys: any = keysFor(nan); nanKeys.L_Wing_Lower = [NaN, 0, 0, 1];
+  withClip(nan, [clipOf(nanKeys)]); settle(nan, true);
+  const emptyClip = wingStand();
+  withClip(emptyClip, [new THREE.AnimationClip(FOLD_CLIP, 0, [new THREE.VectorKeyframeTrack('L_Wing_Upper.position', [0], [9, 9, 9])])]);
+  const dupTrack = wingStand(); const dtClip = clipOf(keysFor(dupTrack));
+  dtClip.tracks.push(new THREE.QuaternionKeyframeTrack('L_Wing_Upper.quaternion', [0], [0, 0, 0, 1]));
+  withClip(dupTrack, [dtClip]);
+  const dupClip = wingStand(); withClip(dupClip, [clipOf(keysFor(dupClip)), clipOf(keysFor(dupClip))]);
+  const dupNode = wingStand(); const extra = new THREE.Object3D(); extra.name = 'L_Wing_Upper'; dupNode.nodes.upperChest.add(extra);
+  withClip(dupNode, [clipOf(keysFor(dupNode))]);
+  check('refused clips (NaN key, 0 wing rotation tracks, duplicate bone track, duplicate clip, repeated wing node) fall back cleanly to default',
+    nan.self.wings.foldSource === 'default' && NAMES.every((n) => Number.isFinite(nan.nodes[n].quaternion.w))
+    && emptyClip.self.wings.foldSource === 'default'
+    && dupTrack.self.wings.foldSource === 'default'
+    && dupClip.self.wings.foldSource === 'default'
+    && dupNode.self.wings.foldSource === 'default');
+
+  // 6. Rotated loaded boneRest (#457) lands on absolute key initially and after rebuild while folded
+  const rot = wingStand();
+  NAMES.forEach((n, i) => rot.nodes[n].quaternion.setFromAxisAngle(new THREE.Vector3(1, 0.5, 0.2 * i).normalize(), 0.5 + 0.07 * i));
+  rot.self.vrm.userData = { boneRest: Object.fromEntries(NAMES.map((n) => [n, { q: rot.nodes[n].quaternion.toArray(), p: rot.nodes[n].position.toArray(), s: rot.nodes[n].scale.toArray() }])) };
+  const rotKeys = keysFor(rot); withClip(rot, [clipOf(rotKeys)]); settle(rot, true);
+  const rotOff = () => Math.max(...NAMES.map((n) => off(rot, n, rotKeys[n] as THREE.Quaternion)));
+  const rotFirst = rotOff();
+  rot.self.wings._wings = undefined; rot.self.wings._findWings(); settle(rot, true);
+  check('rotated loaded boneRest lands on absolute key initially and after rebuild while folded',
+    rotFirst < 1e-3 && rotOff() < 1e-3, `${rotFirst.toFixed(5)} / ${rotOff().toFixed(5)} rad`);
+
+  // 7. 170 deg fold under idle sweep moves smoothly without branch-flip jump and lands on key
+  const half = wingStand(); const h = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 170 * Math.PI / 180);
+  const halfKeys = Object.fromEntries(NAMES.map((n) => [n, restOf(half, n).multiply(h)])); withClip(half, [clipOf(halfKeys)]);
+  for (let i = 0; i < 300; i++) half.self.tick();
+  half.self.wingsFolded = true; let jump = 0;
+  for (let i = 0; i < 360; i++) {
+    const was = NAMES.map((n) => half.nodes[n].quaternion.clone()); half.self.tick();
+    NAMES.forEach((n, k) => { jump = Math.max(jump, half.nodes[n].quaternion.angleTo(was[k])); });
+  }
+  const halfOff = Math.max(...NAMES.map((n) => off(half, n, halfKeys[n] as THREE.Quaternion)));
+  check('170 deg fold under idle sweep moves smoothly frame-to-frame and lands on its key',
+    jump < 0.15 && halfOff < 1e-3, `${jump.toFixed(3)} rad max step, ${halfOff.toFixed(5)} rad off`);
+
+  // 8. Authoring tool (tools/assets/wing-fold-clip.ts): GLTFLoader read-back, --from across node order, and refusals
+  const rigRest = (i: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0.4, 0.2 * i).normalize(), 0.3 + 0.1 * i);
+  const rigDelta = (i: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0.2, 1, 0.1 * i).normalize(), 2.9 - 0.15 * i);
+  const makeRigGlb = (order = NAMES) => {
+    const nodes: any[] = [{ name: 'Chest', children: order.map((_, k) => k + 1) }];
+    order.forEach((n) => nodes.push({ name: n, rotation: rigRest(NAMES.indexOf(n)).toArray() }));
+    const json = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes, buffers: [{ byteLength: 8 }], bufferViews: [{ buffer: 0, byteLength: 8 }] };
+    return writeGlb(json, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+  };
+  const src = parseGlb(makeRigGlb());
+  const toolKeys = new Map<string, [number, number, number, number]>(NAMES.map((n, i) => [n, rigRest(i).multiply(rigDelta(i)).toArray() as [number, number, number, number]]));
+  const added = addFoldClip(src.json, src.bin, toolKeys);
+  const glbBytes = writeGlb(added.json, added.bin);
+  const gltf: any = await new Promise((res, rej) => new GLTFLoader().parse(glbBytes.slice().buffer, '', res, rej));
+  const loadedClip = THREE.AnimationClip.findByName(gltf.animations, FOLD_CLIP);
+  let toolWorst = 0;
+  for (const t of loadedClip?.tracks ?? []) {
+    const i = NAMES.indexOf(t.name.slice(0, t.name.lastIndexOf('.')));
+    toolWorst = Math.max(toolWorst, between(rigRest(i).invert().multiply(new THREE.Quaternion().fromArray(t.values)), rigDelta(i)));
+  }
+  const shuffled = parseGlb(makeRigGlb([...NAMES].reverse()));
+  const merged = addFoldClip(shuffled.json, shuffled.bin, foldClipOf(added.json, added.bin)!);
+  const back = foldClipOf(merged.json, merged.bin)!;
+  const moved = Math.max(...NAMES.map((n) => between(new THREE.Quaternion().fromArray(back.get(n)!), new THREE.Quaternion().fromArray(toolKeys.get(n)!))));
+  check('wing-fold-clip: preserves BIN bytes, GLTFLoader reads exact rest⁻¹·key, and --from copies across reordered nodes',
+    [...parseGlb(glbBytes).bin.subarray(0, 8)].join() === '1,2,3,4,5,6,7,8' && loadedClip?.tracks.length === 12
+    && toolWorst < 1e-5 && back.size === 12 && moved < 1e-6, `${toolWorst.toExponential(2)} / ${moved.toExponential(2)} rad`);
+
+  const refuse = (f: () => unknown) => { try { f(); return ''; } catch (e) { return String((e as Error).message); } };
+  const twice = structuredClone(src.json); twice.nodes.push({ name: 'L_Wing_Upper' });
+  const dupCh = structuredClone(added.json); dupCh.animations[0].channels.push(dupCh.animations[0].channels[0]);
+  check('wing-fold-clip refuses existing clip, unknown wing bone, non-rotation key, repeated wing node, and duplicate rotation channel',
+    /already carries/.test(refuse(() => addFoldClip(added.json, added.bin, toolKeys)))
+    && /not a wing node/.test(refuse(() => addFoldClip(src.json, src.bin, new Map([['L_Wing_Upper_7', [0, 0, 0, 1]]]))))
+    && /not a rotation/.test(refuse(() => addFoldClip(src.json, src.bin, new Map([['L_Wing_Upper', [NaN, 0, 0, 1]]]))))
+    && /appears twice/.test(refuse(() => addFoldClip(twice, src.bin, toolKeys)))
+    && /more than one rotation track/.test(refuse(() => foldClipOf(dupCh, added.bin))));
+}
+
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and
 // then the clip, and getting up must hand back the clip's hips, not the kneel nobody owns any more (PR #283 review)
 {
