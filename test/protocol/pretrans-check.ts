@@ -773,14 +773,14 @@ await C("D14", "a map component's entry fields keep their meanings and units in 
   const unitBreak = CAT.pinBreakList(unit).some((b: any) => b.text.startsWith("places.at: its unit"));
   return [["at", "min", "max", "label"].every((f) => typeof docs[f] === "string") && !unpinned.length && meaning && unitBreak, { docs: Object.keys(docs), unpinned, meaning, unitBreak }];
 });
-await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field and fieldless component in COMPONENTS is explicitly classified; pose/offset breaches are frozen to the exact five names (pivot.pos, grabbable.grips, station.exit, station.anim, look-at.offset) and particles.at is gone", () => {
+await C("D15", "transform rule freeze (PROTOCOL §9.2): every non-scalar field and fieldless component in COMPONENTS is explicitly classified; pose/offset breaches are frozen to the exact four names (pivot.pos, grabbable.grips, station.exit, station.anim) and particles.at / look-at.offset are gone", () => {
   const SCALARS = new Set(["string", "number", "bool", "int", "sha256"]);
-  const FROZEN_BREACHES = new Set(["pivot.pos", "grabbable.grips", "station.exit", "station.anim", "look-at.offset"]);
+  const FROZEN_BREACHES = new Set(["pivot.pos", "grabbable.grips", "station.exit", "station.anim"]);
   const NON_SCALAR_CLASS: Record<string, "transform-pose" | "pose-breach" | "point" | "extent" | "color" | "other"> = {
     "transform.pos": "transform-pose", "transform.q": "transform-pose", "transform.scale": "transform-pose",
     "home.pos": "transform-pose", "home.q": "transform-pose", "home.scale": "transform-pose", "home.parent": "transform-pose",
     "spawn.pos": "transform-pose",
-    "pivot.pos": "pose-breach", "grabbable.grips": "pose-breach", "station.exit": "pose-breach", "station.anim": "pose-breach", "look-at.offset": "pose-breach",
+    "pivot.pos": "pose-breach", "grabbable.grips": "pose-breach", "station.exit": "pose-breach", "station.anim": "pose-breach",
     "motion.axis": "point", "motion.pivot": "point", "motion.center": "point", "motion.points": "point",
     "openable.axis": "point", "openable.slide": "point", "look-at.forward": "point", "look-at.up": "point",
     "grass.center": "point", "climb.points": "point", "climb.face": "point", "bounds.min": "point", "bounds.max": "point",
