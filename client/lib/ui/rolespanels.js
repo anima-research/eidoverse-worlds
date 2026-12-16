@@ -1,6 +1,6 @@
 // rolespanels — the Moderation (only while you hold a moderation right) and World Settings (everyone reads; owners edit,
-// and Card and Places also take editWorld) dock panels. Nothing is written on open (absence = the server's default,
-// PROTOCOL §9.2). Roles, access and the World dials write each change as it is made; Card and Places write on Save, a
+// and Card and Places also take editWorld) dock panels. Nothing is written on open (a role's absent permission
+// reads as its built-in value, which never changes: PROTOCOL §7 "Permissions"). Roles, access and the World dials write each change as it is made; Card and Places write on Save, a
 // section at a time (the card's name and text together; spawn and bounds together). In a headset these are quads:
 // buttons, selects, checkboxes and text fields (no hover, no long-press).
 import { bus, report, CONFIG } from '../base.js';
@@ -139,7 +139,7 @@ function paintRoles(body) {
     const rid = cb.dataset.r, k = cb.dataset.k; const r = R.roleDef(wc(), rid); const d = defsValue();
     const can = { ...r.can, [k]: cb.checked };
     if (!cb.checked) for (const x of R.PERMISSION_NAMES) if (R.PERMISSIONS[x].needs.includes(k)) can[x] = false;
-    d[rid] = { ...(d[rid] ?? {}), ...(r.custom ? { name: r.name, rank: r.rank } : {}), can };
+    d[rid] = { ...(d[rid] ?? {}), ...(r.custom ? { name: d[rid]?.name ?? rid, rank: r.rank } : {}), can };
     writeDefs(d, `${r.name}: ${k} ${cb.checked ? 'on' : 'off'}`).then(() => paintRoles(body)); }; });
   body.querySelectorAll('select.rp-above').forEach((s) => { s.onchange = () => {
     const rid = s.dataset.r, below = R.roleDef(wc(), s.value); const above = R.rolesOf(wc()).filter((x) => x.rank > below.rank && x.id !== rid).sort((a, b) => a.rank - b.rank)[0];
@@ -163,7 +163,7 @@ function addRole(body) {
   box.querySelector('.pm-cancel').onclick = () => box.remove();
   box.querySelector('.pm-go').onclick = () => {
     const name = inp.value.trim(); if (!name) return inp.focus();
-    const base = name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').replace(/^[^a-z]+/, '').slice(0, 20) || 'role';
+    const base = R.looksOwner(name) ? 'role' : name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').replace(/^[^a-z]+/, '').slice(0, 20) || 'role';
     const defs = defsValue(); const taken = (x) => R.BUILTIN_IDS.includes(x) || !R.isRoleId(x) || Object.hasOwn(defs, x);
     let id = base; for (let n = 2; taken(id); n++) id = `${base}-${n}`;
     const below = R.roleDef(wc(), box.querySelector('select').value); const above = R.rolesOf(wc()).filter((x) => x.rank > below.rank).sort((a, b) => a.rank - b.rank)[0];
@@ -198,7 +198,7 @@ function paintAccess(body) {
     + `<label class="rp-field">Who can come in ${sel('join', [['anyone', 'Anyone'], ['signed-in', 'Signed-in participants'], ['listed', 'Only participants with a role here']], a.join ?? 'anyone')}</label>`
     + (a.join === 'listed' ? `<label class="rp-field">Everyone else ${sel('watch', [['', 'can\'t see this world'], ['anyone', 'may watch (no body)']], a.watch ?? '')}</label>` : '')
     + `<label class="rp-field">Participants who arrive get ${sel('role', roles.map((r) => [r.id, r.name]), def?.id ?? R.BASE)}</label>`
-    + `<label class="rp-field">Participants without an account get ${sel('guests', roles.filter((r) => !R.GUESTS_AT_MOST_DEFAULT || r.rank <= (def?.rank ?? 0)).map((r) => [r.id, r.name]), R.guestRoleOf(wc()))}</label>`
+    + `<label class="rp-field">Participants without an account get ${sel('guests', roles.filter((r) => r.rank <= (def?.rank ?? 0)).map((r) => [r.id, r.name]), R.guestRoleOf(wc()))}</label>`
     + `<label class="rp-field">Most participants at once <input type="number" min="1" max="200" data-k="max" value="${a.max ?? ''}" placeholder="no limit" ${edit ? '' : 'disabled'}></label>`
     + `<label class="rp-field">Accounts at least <input type="number" min="0" max="365" step="1" data-k="minAccountDays" value="${a.minAccountDays || ''}" placeholder="any age" ${edit ? '' : 'disabled'}> days old</label>`
     + `<p class="rp-dim">when set, guests can't come in; agents are exempt</p>`

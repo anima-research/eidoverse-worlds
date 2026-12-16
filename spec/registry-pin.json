@@ -2150,6 +2150,50 @@
  },
  "role-defs": {
   "status": "trial",
+  "vocab": {
+   "sets": {
+    "basic": [],
+    "builder": [
+     "build",
+     "editOthers",
+     "scripts"
+    ],
+    "moderator": [
+     "build",
+     "editOthers",
+     "scripts",
+     "pauseScripts",
+     "mute",
+     "kick",
+     "ban",
+     "grantRoles"
+    ]
+   },
+   "needs": {
+    "build": [],
+    "editOthers": [
+     "build"
+    ],
+    "editWorld": [
+     "build"
+    ],
+    "generate": [
+     "build"
+    ],
+    "fly": [],
+    "scripts": [
+     "build"
+    ],
+    "pauseScripts": [],
+    "mute": [],
+    "kick": [],
+    "ban": [
+     "kick"
+    ],
+    "grantRoles": [],
+    "readChat": []
+   }
+  },
   "on": "world"
  },
  "access": {
