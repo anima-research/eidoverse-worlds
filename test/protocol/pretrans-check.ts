@@ -773,8 +773,8 @@ await C("D14", "a map component's entry fields keep their meanings and units in 
   const unitBreak = CAT.pinBreakList(unit).some((b: any) => b.text.startsWith("places.at: its unit"));
   return [["at", "min", "max", "label"].every((f) => typeof docs[f] === "string") && !unpinned.length && meaning && unitBreak, { docs: Object.keys(docs), unpinned, meaning, unitBreak }];
 });
-await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field whose type can hold a pose (vec3, array, object, any), every number in radians and every fieldless component is on the reviewed list, so a new one fails here until someone looks; a new number says its unit (the unitless ones are frozen), so an angle can't arrive unnamed; the pose/offset breaches are frozen to four names (pivot.pos, grabbable.grips, station.exit, station.anim)", () => {
-  const POSE_CAPABLE = new Set(["vec3", "array", "object", "any"]);   // a string, bool, hash, number, ref, people or axis says by its type that it is no pose
+await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field outside the scalar/reference non-pose types, every number whose unit (or any mode unit) is an angle, and every fieldless component is on the reviewed list, so a new one fails here until someone looks; a new number says its unit (the unitless ones are frozen), so an angle can't arrive unnamed; the pose/offset breaches are frozen to four names (pivot.pos, grabbable.grips, station.exit, station.anim)", () => {
+  const NO_POSE = new Set(["string", "bool", "sha256", "ref", "refs", "target", "people", "axis"]);
   const SCALAR_TYPES = new Set(["string", "bool", "sha256", "number", "int"]);
   const FROZEN_BREACHES = ["pivot.pos", "grabbable.grips", "station.exit", "station.anim"];
   const REVIEWED: Record<string, "transform-pose" | "point" | "extent" | "color" | "other"> = {
@@ -805,17 +805,20 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field who
     "role-defs", "terrain-grid", "schemas", "blueprints", "terrain-paint", "anim-pose", "anim-clip", "anim-states",
     "camera", "spring-joint", "link", "tags", "body-owner", "edit-grant", "avatar-deny",
   ]);
-  // a number is an angle when its pinned unit says so (PROTOCOL §9.2: angles are radians): those eight are reviewed by name
-  const ANGLES: Record<string, "transform-pose" | "extent" | "other"> = { "spawn.yaw": "transform-pose", "light.angle": "extent", "light.inner": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
+  // a number is an angle when its pinned unit (or any mode-dependent unit) says so (PROTOCOL §9.2: angles are radians): those nine are reviewed by name
+  const ANGLES: Record<string, "transform-pose" | "extent" | "other"> = { "spawn.yaw": "transform-pose", "light.angle": "extent", "light.inner": "extent", "motion.amp": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
     "motion.phase": "other", "sky.azimuth": "other", "grass.heading": "other" };   // sky.azimuth: the sun's compass on @world; grass.heading: the wind's
   const UNITLESS = "light.color light.intensity light.decay grabbable.priority sound.volume sound.pitch video.volume text.color text.outlineColor text.background captions.n sky.weatherK sky.fog sky.exposure sky.ambient sky.sun sky.fill grass.density grass.wind grass.seed particles.seed imported-behavior.ts roles.until access.max access.soft access.minAccountDays terrain.seed terrain.octaves terrain.frequency terrain.segments water.color water.opacity zone.priority zone.weight audio-volume.inOut audio-volume.outIn terrain-feature.order script-settings.max".split(" ");
+  const hasAngleUnit = (unit: any) => (unit && typeof unit === "object" ? Object.values(unit) : [unit]).some((u) => typeof u === "string" && /^(rad|deg|°)$/.test(u));
   const audit = (comps: Record<string, any>, extra: string[] = []) => {
     if (!Object.keys(comps ?? {}).length) return ["empty registry"];
     const errors: string[] = [], known = new Set([...Object.keys(REVIEWED), ...Object.keys(ANGLES), ...UNITLESS, ...FROZEN_BREACHES, ...NO_FIELDS_ALLOWED, ...extra]), seen = new Set<string>();
     for (const [c, def] of Object.entries(comps)) {
       if (!def?.fields) { if (!SCALAR_TYPES.has(def?.type)) { seen.add(c); if (!known.has(c)) errors.push(`unclassified fieldless component: ${c}`); } continue; }
       for (const [f, t] of Object.entries<any>(def.fields)) { const key = `${c}.${f}`, unit = def.units?.[f];
-        const why = POSE_CAPABLE.has(t) ? `unclassified field: ${key} (${t})` : t !== "number" && t !== "int" ? null : unit === undefined ? `a number with no unit: ${key}` : /^(rad|deg|°)$/.test(unit) ? `unclassified angle: ${key}` : null;
+        const why = t === "number" || t === "int"
+          ? (unit === undefined ? `a number with no unit: ${key}` : hasAngleUnit(unit) ? `unclassified angle: ${key}` : null)
+          : (NO_POSE.has(t) ? null : `unclassified field: ${key} (${t})`);
         if (why) { seen.add(key); if (!known.has(key)) errors.push(why); } }
     }
     for (const k of known) if (!seen.has(k)) errors.push(`stale: ${k}`);
@@ -824,13 +827,17 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field who
   const live = audit(CAT.COMPONENTS);
   const cloneComps = () => Object.fromEntries(Object.entries<any>(CAT.COMPONENTS).map(([k, v]) => [k, v?.fields ? { ...v, fields: { ...v.fields } } : { ...v }]));
   const mField = cloneComps(); mField.light.fields.aimOffset = "vec3";
+  const mUnknownType = cloneComps(); mUnknownType["look-at"].fields.mountQ = "quat";
   const mAngle = cloneComps(); mAngle["look-at"] = { ...mAngle["look-at"], fields: { ...mAngle["look-at"].fields, mountYaw: "number" }, units: { ...mAngle["look-at"].units, mountYaw: "rad" } };
+  const mModeAngle = cloneComps(); mModeAngle.motion = { ...mModeAngle.motion, fields: { ...mModeAngle.motion.fields, swing: "number" }, units: { ...mModeAngle.motion.units, swing: { pendulum: "rad", oscillate: "m" } } };
   const mBare = cloneComps(); mBare["look-at"].fields.spinDeg = "number";
   const mDropBreach = cloneComps(); delete mDropBreach.pivot.fields.pos;
   const guards = {
     empty: audit({}).some((e) => /empty registry/.test(e)),
     field: audit(mField).some((e) => e.includes("light.aimOffset")),
+    unknownType: audit(mUnknownType).some((e) => e === "unclassified field: look-at.mountQ (quat)"),
     angle: audit(mAngle).some((e) => e === "unclassified angle: look-at.mountYaw"),
+    modeAngle: audit(mModeAngle).some((e) => e === "unclassified angle: motion.swing"),
     bare: audit(mBare).some((e) => e === "a number with no unit: look-at.spinDeg"),
     noFields: audit({ ...cloneComps(), "new-joint": { on: "thing" } }).some((e) => e.includes("new-joint")),
     stale: audit(mDropBreach).some((e) => e === "stale: pivot.pos") && audit(CAT.COMPONENTS, ["ghost.field"]).some((e) => e === "stale: ghost.field"),

@@ -9,7 +9,7 @@ import { CTX, UP } from "./ctx.js";
 import { BATCH_OPS, validate } from "../verbspec.js";
 import { Refusal, refuse } from "./refuse.js";
 import { VOLATILE, createOps, delOp, nonce16, setOp } from "./storage.js";
-import { stored } from "./storage.js";
+import { stored } from "./storage.js"; // separate from line 11 so scale-check's mutant anchor on line 11 stays verbatim
 import { SPATIAL, clockMs, spend } from "./spatial.js";
 import { muteOf } from "./rights.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";

@@ -280,9 +280,11 @@ const cases: Case[] = [
       const updP = structuredClone(w3.state().entities["bp-copy-1"]?.c.particles);
       const updMerge = call3("olive", "update", { copy: "bp-copy-merge", to: h2 });
       const updMergeP = structuredClone(w3.state().entities["bp-copy-merge"]?.c.particles);
-      // M1 (r3): undo of update, undo of drop `at`, undo of delete, and owner rollback all restore stored `at`
+      // M1 (r3): undo/redo of update, undo of drop `at`, undo of delete, and owner rollback all restore stored `at`
       const undoUpd = call3("olive", "undo", { act: upd.act });
       const afterUndoUpd = structuredClone(w3.state().entities["bp-copy-1"]?.c.particles);
+      const redoUpd = call3("olive", "undo", { act: undoUpd.act });
+      const afterRedoUpd = structuredClone(w3.state().entities["bp-copy-1"]?.c.particles);
       const changeAt = call3("olive", "set", { id: "old-torch", component: "particles", value: { effect: "fire", playing: false, scale: 1, at: [0, 0.5, 0] } });
       const dropAt = call3("olive", "set", { id: "old-torch", component: "particles", value: { effect: "fire", playing: false, scale: 1 } });
       const afterDrop = structuredClone(w3.state().entities["old-torch"]?.c.particles);
@@ -295,7 +297,7 @@ const cases: Case[] = [
       const rb = call3("olive", "undo", { actor: "bob", since: { seq: undoDel.seq, head: undoDel.head } });
       const afterRb = structuredClone(w3.state().entities["old-torch-copy"]?.c.particles);
       return { pub1: show(pub1), copy1: show(copy1), pub2: show(pub2), copy2: show(copy2), upd: show(upd), updP,
-        updMerge: show(updMerge), updMergeP, undoUpd: show(undoUpd), afterUndoUpd,
+        updMerge: show(updMerge), updMergeP, undoUpd: show(undoUpd), afterUndoUpd, redoUpd: show(redoUpd), afterRedoUpd,
         undoDrop: show(undoDrop), afterUndoDrop, undoDel: show(undoDel), afterUndoDel, rb: show(rb), afterRb,
         r: show(ok), v: comp(s, "hearth", "particles"), badCode: code(badAt), badWhy: badAt.refused?.reason,
         rx: show(rx), used: show(used), toggled,
@@ -310,6 +312,7 @@ const cases: Case[] = [
       && JSON.stringify(o.updP?.at) === "[0,0.8,0]"
       && o.updMerge === "ok" && o.updMergeP?.playing === false && JSON.stringify(o.updMergeP?.at) === "[0,0.8,0]"
       && o.undoUpd === "ok" && JSON.stringify(o.afterUndoUpd?.at) === "[0,0.4,0]"
+      && o.redoUpd === "ok" && JSON.stringify(o.afterRedoUpd?.at) === "[0,0.8,0]"
       && o.changeAt === "shape" && o.dropAt === "ok" && o.afterDrop?.at === undefined
       && o.undoDrop === "ok" && JSON.stringify(o.afterUndoDrop?.at) === "[0,0,0]"
       && o.undoDel === "ok" && JSON.stringify(o.afterUndoDel?.at) === "[0,0,0]"
