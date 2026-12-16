@@ -82,10 +82,10 @@ does, and no role overrides it).
 | Timed roles | `until` up to a year; never on owner; ended by the authority's logged request | trial · ratified tel0s 11-06 (delegated) |
 | Locks | `lock: true`; its strength is its setter's rank now (read from the log), basic in a world with no owner; that rank or above may act through it (`throughLock`) or lift it; lower is refused; no levels | default · ratified tel0s 11-06 (delegated) |
 | Caps | mute ≤ 7 days · a kick has no length (out now, back at once: R 10-28; a timed exclusion is a ban) · reason ≤ 500 characters | trial · ratified tel0s 11-06 (delegated) |
-| Q1: caption | a property of the screen it captions (its `captioners`), not a role permission | decided · ratified tel0s 11-06 (delegated) |
-| Q2: owners fly | yes: `fly` is a permission like any other, and the owner holds every permission (v1 had flight off even for owners) | decided · ratified tel0s 11-06 (delegated) |
-| Q3: guests | can't be set above the world's default role | decided · ratified tel0s 11-06 (delegated) |
-| Q4: `editWorld` | a permission, off in every built-in set but owner's (sky, weather, grass, water, the card, spawn, bounds; the ground left it 11-20: the row below) | decided · ratified tel0s 11-06 (delegated) |
+| Q1: caption | a property of the screen it captions (its `captioners`), not a role permission | decided · ratified tel0s 11-06 (delegated); its switch removed, ruled 2026-12-16 by the project lead |
+| Q2: owners fly | yes: `fly` is a permission like any other, and the owner holds every permission (v1 had flight off even for owners) | decided · ratified tel0s 11-06 (delegated); its switch removed, ruled 2026-12-16 by the project lead |
+| Q3: guests | can't be set above the world's default role | decided · ratified tel0s 11-06 (delegated); its switch removed, ruled 2026-12-16 by the project lead |
+| Q4: `editWorld` | a permission, off in every built-in set but owner's (sky, weather, grass, water, the card, spawn, bounds; the ground left it 11-20: the row below) | decided · ratified tel0s 11-06 (delegated); its switch removed, ruled 2026-12-16 by the project lead |
 | The ground | the terrain, its named features (`terrain-feature:<name>`) and its sculpted tiles (`terrain-tile:<i>-<j>`, written by `sculpt`) take `build`, not `editWorld`: shaping the ground is building. The pieces are partition keys (one shared ground), so whoever may shape it may change any of them | decided · antra 2026-11-20: "builders should be able to change the terrain in general" |
 | Q5: bans below owner | any length, or until lifted, the same as an owner's (the ban power is the trust) | decided · R (the fork's maintainer), 2026-11-03 22:24: "I would give moderators permanent ban powers too" |
 

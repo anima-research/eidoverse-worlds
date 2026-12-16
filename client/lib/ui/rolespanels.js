@@ -139,7 +139,7 @@ function paintRoles(body) {
     const rid = cb.dataset.r, k = cb.dataset.k; const r = R.roleDef(wc(), rid); const d = defsValue();
     const can = { ...r.can, [k]: cb.checked };
     if (!cb.checked) for (const x of R.PERMISSION_NAMES) if (R.PERMISSIONS[x].needs.includes(k)) can[x] = false;
-    d[rid] = { ...(d[rid] ?? {}), ...(r.custom ? { name: r.name, rank: r.rank } : {}), can };
+    d[rid] = { ...(d[rid] ?? {}), ...(r.custom ? { name: d[rid]?.name ?? rid, rank: r.rank } : {}), can };
     writeDefs(d, `${r.name}: ${k} ${cb.checked ? 'on' : 'off'}`).then(() => paintRoles(body)); }; });
   body.querySelectorAll('select.rp-above').forEach((s) => { s.onchange = () => {
     const rid = s.dataset.r, below = R.roleDef(wc(), s.value); const above = R.rolesOf(wc()).filter((x) => x.rank > below.rank && x.id !== rid).sort((a, b) => a.rank - b.rank)[0];

@@ -93,6 +93,13 @@ export function whoWords(raw) {
 /** A world's role definitions: @world.role-defs (or {} ). */
 export const defsOf = (wc) => (isObj(wc?.["role-defs"]) ? wc["role-defs"] : {});
 
+/** A name that reads as "owner" once width, case and a few look-alikes are folded and every non-letter dropped. Only a
+ *  label rides on it (shownName): rank lives in the id, so a miss costs a hint, never a right. */
+const LOOKALIKE = { "о": "o", "ο": "o", "օ": "o", "ᴏ": "o", "0": "o", "ԝ": "w", "ω": "w", "ᴡ": "w", "ν": "n", "ɴ": "n", "е": "e", "ε": "e", "ᴇ": "e", "ʀ": "r", "г": "r" };
+export const looksOwner = (name) => typeof name === "string"
+  && [...name.normalize("NFKD").toLowerCase()].map((c) => LOOKALIKE[c] ?? c).join("").replace(/\P{L}/gu, "") === "owner";
+/** A non-owner role's name as people see it: one that reads as owner carries its id ("Owner (crew)", PROTOCOL §7). */
+const shownName = (id, name) => (looksOwner(name) ? `${name} (${id})` : name);
 /** A role by id in a world (its @world components `wc`): {id, name, rank, can, builtin, custom} or null if the world
  *  doesn't define it. Who may install scripts is each role's `scripts` permission. */
 export function roleDef(wc, id) {
@@ -101,10 +108,10 @@ export function roleDef(wc, id) {
   const defs = defsOf(wc); const d = Object.hasOwn(defs, id) && isObj(defs[id]) ? defs[id] : null;
   if (Object.hasOwn(BUILTIN, id)) {
     const b = BUILTIN[id]; const can = { ...b.can, ...(isObj(d?.can) ? pickPermissions(d.can) : {}) };
-    return { id, name: typeof d?.name === "string" ? d.name : b.name, rank: b.rank, can, builtin: true, ...(d?.note ? { note: d.note } : {}) };
+    return { id, name: shownName(id, typeof d?.name === "string" ? d.name : b.name), rank: b.rank, can, builtin: true, ...(d?.note ? { note: d.note } : {}) };
   }
   if (!d || !CUSTOM_ID.test(id) || !Number.isInteger(d.rank) || d.rank < 1 || d.rank > 254) return null;
-  return { id, name: typeof d.name === "string" ? d.name : id, rank: d.rank, can: { ...on(), ...(isObj(d.can) ? pickPermissions(d.can) : {}) }, custom: true, ...(d.note ? { note: d.note } : {}) };
+  return { id, name: shownName(id, typeof d.name === "string" ? d.name : id), rank: d.rank, can: { ...on(), ...(isObj(d.can) ? pickPermissions(d.can) : {}) }, custom: true, ...(d.note ? { note: d.note } : {}) };
 }
 const pickPermissions = (can) => Object.fromEntries(Object.entries(can).filter(([k, v]) => Object.hasOwn(PERMISSIONS, k) && typeof v === "boolean"));
 
@@ -181,7 +188,6 @@ export function checkRoleDefs(v, prev, held = () => 0) {
     if (!isObj(d)) return bad("shape", `role-defs.${id} must be {name, rank, can}`);
     for (const k of Object.keys(d)) if (!["name", "rank", "can", "note"].includes(k)) return bad("schema", `role-defs.${id}: unknown key '${k}'`, "a role is {name, rank, can, note?}");
     if (d.name !== undefined && !(typeof d.name === "string" && d.name.trim().length >= 1 && d.name.length <= 32)) return bad("shape", `role-defs.${id}.name is 1–32 characters`);
-    if (looksOwner(d.name) && d.name !== (isObj(prev?.[id]) ? prev[id].name : undefined)) return bad("shape", `the name of the ${id} role reads as "owner", and only the owner role may be called that`, "pick another name");
     if (d.note !== undefined &&!(typeof d.note === "string" && d.note.length <= 120)) return bad("shape", `role-defs.${id}.note is up to 120 characters`);
     if (Object.hasOwn(BUILTIN, id)) { if (d.rank !== undefined && d.rank !== BUILTIN[id].rank) return bad("rank", `${id}'s rank is fixed at ${BUILTIN[id].rank}`, "make a custom role to stand somewhere else"); }
     else {
@@ -205,10 +211,6 @@ export function checkRoleDefs(v, prev, held = () => 0) {
     if (n > 0) return bad("held", `${n} ${n === 1 ? "participant holds" : "participants hold"} ${id}; give them another role first`, "move them to another role (one batch: their roles:<id> and role-defs together)"); }
   return null;
 }
-/** A name that reads as "owner" once case, width, marks, spacing and a few look-alike letters are folded (Cyrillic о). */
-const LOOKALIKE = { "о": "o", "ο": "o", "0": "o", "ԝ": "w", "ω": "w", "ν": "n", "е": "e", "ε": "e" };
-export const looksOwner = (name) => typeof name === "string"
-  && name.normalize("NFKD").replace(/[\p{M}\p{Cf}\p{Z}\s._-]/gu, "").toLowerCase().replace(/./gu, (c) => LOOKALIKE[c] ?? c) === "owner";
 /** Why this per-person `can` is refused, or null. */
 export function checkCan(can, at) {
   if (!isObj(can)) return { code: "shape", reason: `${at}.can must be {<permission>: true|false}`, fix: `the permissions: ${PERMISSION_NAMES.join(", ")}` };

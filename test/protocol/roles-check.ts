@@ -58,7 +58,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["held roles: counted", "protocol/roles.js", "const n = held(id);\n    if (n > 0) return bad(\"held\"", "const n = 0;\n    if (n > 0) return bad(\"held\"", ["R8"]],
   ["role-defs edits built-ins", "protocol/roles.js", "const b = BUILTIN[id]; const can = { ...b.can, ...(isObj(d?.can) ? pickPermissions(d.can) : {}) };", "const b = BUILTIN[id]; const can = { ...b.can };", ["R9"]],
   ["a stored can overlays a built-in key by key", "protocol/roles.js", "const can = { ...b.can, ...(isObj(d?.can) ? pickPermissions(d.can) : {}) };", "const can = isObj(d?.can) ? { ...on(), ...pickPermissions(d.can) } : { ...b.can };", ["R9"]],
-  ["a new role name reading as owner is refused", "protocol/roles.js", "if (looksOwner(d.name) && ", "if (false && ", ["R11"]],
+  ["a name reading as owner is shown with its id", "protocol/roles.js", "const shownName = (id, name) => (looksOwner(name) ? `${name} (${id})` : name);", "const shownName = (id, name) => name;", ["R11"]],
   ["role-defs is owner-only", "protocol/authority/gate.js", "  if (base === \"roles\") return \"grant\";\n  return \"owner\";", "  if (base === \"roles\") return \"grant\";\n  return \"build\";", ["K3", "S2"]],
   // S2
   ["editOthers on things others made", "protocol/authority/gate.js", "const c = creatorOf(w, op.id); return c && c.rights === holder ? null : \"editOthers\";", "return null;", ["S1"]],
@@ -289,10 +289,12 @@ const cases: Case[] = [
       return { one: why(role(s, "vic", { role: "visitor" })), def: why(set(s, "olive", "default-role", { role: "visitor" })),
         guests: why(set(s, "olive", "default-role", { role: "builder", guests: "visitor" })) }; },
     good: (o) => [o.one, o.def, o.guests].every((t) => /^shape: /.test(t) && /'visitor' is called basic now/.test(t)) },
-  { id: "R11", what: "a role's new name that reads as owner is refused (any case, a Cyrillic О, full width); Co-owner isn't; one stored before, resent unchanged, is", run(s) { cast(s);
-      const nm = (d: any) => code(set(s, "olive", "role-defs", d)); const old = { crew: { name: "Оwner", rank: 150 } };
-      return { b: nm({ builder: { name: "owner" } }), cyr: nm({ crew: { name: "Оwner", rank: 150 } }), wide: nm({ crew: { name: "ＯＷＮＥＲ", rank: 150 } }), co: nm({ crew: { name: "Co-owner", rank: 150 } }), resent: RL.checkRoleDefs(old, old) }; },
-    good: (o) => o.b === "shape" && o.cyr === "shape" && o.wide === "shape" && o.co === undefined && o.resent === null },
+  { id: "R11", what: "a non-owner role whose name reads as owner is shown with its id (any case, Cyrillic О, an emoji, small caps); Co-owner isn't; the write and a fork's copy of it both land", run(s) { cast(s);
+      const put = set(s, "olive", "role-defs", { builder: { name: "owner" }, crew: { name: "Оwner", rank: 150 }, deck: { name: "Owner 👑", rank: 160 }, mate: { name: "ᴏᴡɴᴇʀ", rank: 170 }, co: { name: "Co-owner", rank: 180 } });
+      const f = session(); f.call("olive", "create-world", { title: f.name });
+      const fork = D.forkCopy(f.w(), "olive", { requests: [{ verb: "set", args: { id: "@world", component: "role-defs", value: { crew: { name: "Owner", rank: 150 } } } }] });
+      return { put: show(put), fork: show(fork), names: ["builder", "crew", "deck", "mate", "co"].map((id) => RL.roleDef(s.w().state().entities["@world"].c, id)?.name) }; },
+    good: (o) => o.put === "ok" && o.fork === "ok" && o.names.join("|") === "owner (builder)|Оwner (crew)|Owner 👑 (deck)|ᴏᴡɴᴇʀ (mate)|Co-owner" },
   { id: "R7", what: "per-person can: exceptions both ways, refused with did-you-mean, and checked for dependencies at write", run(s) { cast(s);
       const up = role(s, "vic", { role: "basic", can: { fly: true } }), down = role(s, "mo", { role: "moderator", can: { ban: false } });
       const typo = role(s, "ann", { role: "basic", can: { flie: true } }), dep = role(s, "ann", { role: "basic", can: { editOthers: true } });

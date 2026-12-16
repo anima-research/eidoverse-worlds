@@ -1062,8 +1062,9 @@ The reference authority's ladder is `basic` < `builder` < `moderator` <
 `owner`. A world's custom roles sit at free ranks between them. There is no rung
 below the basic role; a ban or a mute does that job. Each rung is named for what
 it lets you do. A world MAY give any role except owner a display name of its own
-(`role-defs.<id>.name`); the stored id never changes. A new display name that
-reads as `owner`, in any case or with look-alike letters, is refused.
+(`role-defs.<id>.name`); the stored id never changes. Where a name reads as
+`owner`, in any case or with look-alike letters, it is shown with the role's id
+beside it, as in "Owner (crew)". Rank comes from the id, never from the name.
 
 A **guest** is a participant with no account, and a **member** is one with an
 account (the plain definitions of participant, guest, member and role are in
@@ -1095,7 +1096,7 @@ show it to is told why in plain words when they try to join, and nothing is
 deleted. Repair, if wanted, is offline: a rewrite into a new log.
 
 The built-ins are `basic`, `builder`, `moderator` and `owner`. That set is
-frozen: no built-in is added later, so none can clash with a world's own role.
+frozen, and no built-in is ever added.
 A world may rename basic, builder and moderator and edit their powers, but not
 their ranks. The owner holds every power.
 
@@ -1104,9 +1105,8 @@ custom role starts with none. The world may store a `can` for a role in
 `role-defs`, and each key stored there sets that one permission. If the stored
 `can` leaves a permission out, the role keeps the built-in value for it. The
 owner holds every permission, and nothing is stored for it. The built-in sets
-are listed in `spec/NORMATIVE.md` ("Built-in roles"). The registry pin holds
-them too, with each permission's `needs` (`spec/registry-pin.json`,
-`role-defs.vocab`).
+are listed in `spec/NORMATIVE.md` ("Built-in roles"). Each set and each
+permission's `needs` are pinned in `spec/registry-pin.json` (`role-defs.vocab`).
 
 The permissions in each built-in set never change once released. So a role can
 do the same things on every engine version. Its `can` may be stored in full, in
@@ -1114,8 +1114,9 @@ part, or not at all, and a writer MAY do any of these. If a world should start
 out differently, it gets starter config at founding, as it gets `default-role`.
 
 A permission added later is off for every role except the owner. A new
-permission may be split out of an older one, its parent. If a role stores no
-value for the new permission, it gets the parent's value. This rule never ends,
+permission may be split out of an older one, its parent. Wherever a `can`
+holds no value for the new permission, it reads as the parent does there. That
+holds for a role's `can`, the newcomer role's and a person's. This rule never ends,
 because a world's log may sit unopened for years.
 
 A permission's name is never removed or reused, and its `needs` never grow. A
