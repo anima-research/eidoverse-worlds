@@ -135,25 +135,6 @@ export function walkGltfGraph(g, { strict = false } = {}) {
         if (parentOf.has(r)) throw new Error(`glTF out-of-scene parent of scene root ${r}`);
       }
     }
-    const walkStrict = (rootIdx) => {
-      if (seen.has(rootIdx)) return;
-      const stack = [rootIdx];
-      while (stack.length) {
-        const idx = stack.pop();
-        if (seen.has(idx)) throw new Error(`glTF cycle at node ${idx}`);
-        seen.add(idx);
-        order.push(idx);
-        const n = nodes[idx];
-        if (typeof n.name === 'string' && n.name && !byName.has(n.name)) byName.set(n.name, idx);
-        if (!Array.isArray(n.children)) continue;
-        for (let k = n.children.length - 1; k >= 0; k--) stack.push(n.children[k]);
-      }
-    };
-    if (roots) for (const r of roots) walkStrict(r);
-    for (let i = 0; i < nodes.length; i++) if (!seen.has(i) && !parentOf.has(i)) walkStrict(i);
-    // Every node has in-degree <= 1 (no multi-parent), so any node still unvisited belongs to a directed cycle.
-    if (order.length !== nodes.length) throw new Error('glTF node cycle');
-    return { nodes, parentOf, byName, order };
   }
 
   const visitFrom = (rootIdx) => {
@@ -185,6 +166,8 @@ export function walkGltfGraph(g, { strict = false } = {}) {
     for (const c of ch) if (Number.isInteger(c) && c >= 0 && c < nodes.length) childSet.add(c);
   }
   for (let i = 0; i < nodes.length; i++) if (!seen.has(i) && !childSet.has(i)) visitFrom(i);
+  // Every node has in-degree <= 1 after strict validation, so any node still unvisited belongs to a directed cycle.
+  if (strict && order.length !== nodes.length) throw new Error('glTF node cycle');
   for (let i = 0; i < nodes.length; i++) if (!seen.has(i)) visitFrom(i);
   return { nodes, parentOf, byName, order };
 }

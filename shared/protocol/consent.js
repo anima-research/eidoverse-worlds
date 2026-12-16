@@ -1,4 +1,4 @@
-import { CONTACT_POINTS, canonicalPoint } from "../contact.js";
+import { CONTACT_POINTS, canonicalPoint, MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, MAX_CONTACT_Y_M } from "../contact.js";
 export const CLASSES = ["near", "follow", "touch", "intimate", "pose", "shove", "displace", "voice"];
 export const ENFORCED = ["touch", "intimate", "pose", "shove", "displace"];
 export const GATES = ["move", "touch"];
@@ -58,30 +58,12 @@ function distSqToPolyline(dx, dy, dz, pts) {
   }
   return best;
 }
-/** Classify a coordinate hit against a body's clamped contact receivers (nearest receiver within its radius)
+/** Classify a body-local coordinate hit against a body's contact receivers (clamped to the body box at query time)
  *  plus its coarse body volume (core standing cylinder for humanoids and meshless non-humanoids; clamped `meshBox`
- *  for meshed non-humanoids). Returns `{ cls, core } | null`, where `core` is true inside the body's core cylinder. */
-export function pointClassInfo(bodyAt, p, extent = null) {
-  let dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
-  if (extent) {
-    const q = extent.q;
-    if (Array.isArray(q) && q.length === 4 && q.every((n) => typeof n === "number" && Number.isFinite(n))) {
-      const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1, x = -q[0] / n, y = -q[1] / n, z = -q[2] / n, w = q[3] / n;
-      const cx = y * dz - z * dy, cy = z * dx - x * dz, cz = x * dy - y * dx;
-      const ex = y * cz - z * cy, ey = z * cx - x * cz, ez = x * cy - y * cx;
-      dx += 2 * (w * cx + ex); dy += 2 * (w * cy + ey); dz += 2 * (w * cz + ez);
-    } else if (typeof extent.yaw === "number" && Number.isFinite(extent.yaw) && extent.yaw !== 0) {
-      const c = Math.cos(extent.yaw), sn = Math.sin(extent.yaw);
-      const rx = dx * c - dz * sn, rz = dx * sn + dz * c;
-      dx = rx; dz = rz;
-    }
-    if (typeof extent.scale === "number" && Number.isFinite(extent.scale) && extent.scale > 0 && extent.scale !== 1) {
-      dx /= extent.scale; dy /= extent.scale; dz /= extent.scale;
-    }
-  }
-  const h = Math.hypot(dx, dz);
-  const inCoreCyl = h <= 0.25 + 0.05 && dy >= -0.05 && dy <= 1.85;
-  const coreCls = h <= 0.2 && dy >= 0.8 && dy <= 1.5 ? "intimate" : "touch";
+ *  for meshed non-humanoids). Callers convert world coordinates into body-local via `worldToBodyLocal` first. */
+export function pointClass(bodyAt, p, extent = null) {
+  const dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
+  if (Math.abs(dx) > MAX_CONTACT_EXTENT_M || Math.abs(dz) > MAX_CONTACT_EXTENT_M || dy < MIN_CONTACT_Y_M || dy > MAX_CONTACT_Y_M) return null;
   if (extent && Array.isArray(extent.receivers) && extent.receivers.length) {
     let bestD2 = Infinity, bestCls = null;
     for (const r of extent.receivers) {
@@ -92,24 +74,17 @@ export function pointClassInfo(bodyAt, p, extent = null) {
         bestCls = r.cls === "intimate" ? "intimate" : "touch";
       }
     }
-    if (bestCls) return { cls: bestCls, core: inCoreCyl };
+    if (bestCls) return bestCls;
   }
   if (extent?.humanoid === false) {
     const mb = extent.meshBox;
     if (mb && Array.isArray(mb.min) && Array.isArray(mb.max)) {
-      if (dx >= mb.min[0] && dx <= mb.max[0] && dy >= mb.min[1] && dy <= mb.max[1] && dz >= mb.min[2] && dz <= mb.max[2]) {
-        return { cls: "touch", core: inCoreCyl };
-      }
-      return null;
+      return (dx >= mb.min[0] && dx <= mb.max[0] && dy >= mb.min[1] && dy <= mb.max[1] && dz >= mb.min[2] && dz <= mb.max[2]) ? "touch" : null;
     }
   }
-  if (inCoreCyl) return { cls: coreCls, core: true };
-  return null;
-}
-
-/** Classify a coordinate hit against a body (`"touch" | "intimate" | null`). */
-export function pointClass(bodyAt, p, extent = null) {
-  return pointClassInfo(bodyAt, p, extent)?.cls ?? null;
+  const h = Math.hypot(dx, dz);
+  if (h > 0.25 + 0.05 || dy < -0.05 || dy > 1.85) return null;
+  return h <= 0.2 && dy >= 0.8 && dy <= 1.5 ? "intimate" : "touch";
 }
 
 const listed = (t, list, who) => !!t?.[list] && Object.hasOwn(t[list], who);

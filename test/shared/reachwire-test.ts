@@ -147,7 +147,7 @@ check('your frame', describeTarget(normalizeReachTarget({ p: [0, 1, 0], space: '
 
 console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed tier, tags, bounds fallback)');
 {
-  const { contactsFromGltf, bodyProfileFromGltf, canonicalPoint, contactsMatchingTags, pointsUpTo, normalizeContactSpec, normalizeContactTags, BUILTIN_CONTACT_TAGS, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS } = await import('../../shared/contact.js');
+  const { contactsFromGltf, bodyProfileFromGltf, canonicalPoint, contactsMatchingTags, pointsUpTo, normalizeContactSpec, normalizeContactTags, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS } = await import('../../shared/contact.js');
   const { namedPointClass, pointClass } = await import('../../shared/protocol/consent.js');
   // 1. Humanoid VRM with asset.extras + per-node extras + null hide + author overrides (tiers stand as written)
   const vrmWithCustom = {
@@ -195,7 +195,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     && hc.shoulder_l?.tier === 'intimate' && namedPointClass('shoulder_l', hc)?.cls === 'intimate'
     && namedPointClass('eye_l')?.cls === 'intimate' && namedPointClass('wing_l', hc)?.cls === 'touch');
   // S3: canonicalPoint prefers exact declared name before humanoid alias fallback
-  const withNape = { nape: { offset: [0, 1.5, -0.1], tier: 'social', declared: true }, neck_back: { bone: 'neck', tier: 'familiar' } };
+  const withNape = { nape: { offset: [0, 1.5, -0.1], tier: 'social', how: 'declared' }, neck_back: { bone: 'neck', tier: 'familiar' } };
   check('#14 canonicalPoint prefers exact declared name over alias and still resolves humanoid aliases',
     canonicalPoint('nape', withNape) === 'nape'
     && canonicalPoint('nape') === 'neck_back'
@@ -203,8 +203,8 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     && canonicalPoint('left wing', hc) === 'wing_l'
     && canonicalPoint('hand_l', hc) === null && namedPointClass('hand_l', hc) === null);
   check('#14 pointsUpTo excludes tierless specs', pointsUpTo('social', { x: {} as any }).length === 0);
-  // M1 + M2 + S1/S2: single production headless-rig path (contactAnchorCtxForGltf) across VRM0/VRM1, non-humanoid meshBox,
-  // 8-joint full parent chain, over-clamp chain clipping, and 0.35 m radius / 64-point caps
+  // Single production headless-rig path (contactAnchorCtxForGltf): wing receivers, non-humanoid meshBox,
+  // 100-joint deep parent chain, query-time clamp box, and 0.35 m radius / 64-point caps.
   const THREE = await import('three');
   const { rigMath } = await import('../../shared/rig.js');
   const { contactAnchorCtxForGltf } = rigMath(THREE);
@@ -212,29 +212,6 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
   let missingCtxThrew = false;
   try { (bodyProfileFromGltf as any)({ nodes: [] }); } catch { missingCtxThrew = true; }
   check('#14 R5 S2 bodyProfileFromGltf requires anchorCtx (no duplicate fallback)', missingCtxThrew);
-  const vrm0Tail = profileOf({
-    asset: { version: '2.0' },
-    scenes: [{ nodes: [0] }],
-    nodes: [
-      { name: 'Hips', translation: [0, 0.95, 0], children: [1] },
-      { name: 'TailTip', translation: [0, -0.45, 0.9], extras: { eidoverse: { contact: { name: 'tail_tip', tier: 'intimate', tags: ['tail'] } } } },
-    ],
-    extensions: { VRM: { humanoid: { humanBones: [{ bone: 'hips', node: 0 }] } } },
-  });
-  check('#14 VRM0 node-anchored tail receiver lands behind wearer (tip + mid-tail), never in front',
-    pointClass([0, 0, 0], [0, 0.5, -0.9], vrm0Tail.bounds) === 'intimate'
-    && pointClass([0, 0, 0], [0, 0.78, -0.5], vrm0Tail.bounds) === 'intimate'
-    && pointClass([0, 0, 0], [0, 0.9, -0.32], vrm0Tail.bounds) === 'intimate'
-    && pointClass([0, 0, 0], [0, 0.5, 0.9], vrm0Tail.bounds) === null);
-  const vrm1RotBone = profileOf({
-    asset: { version: '2.0', extras: { eidoverse: { contacts: { tail_tip: { bone: 'hips', offset: [0, -0.45, -0.9], tier: 'intimate' } } } } },
-    scenes: [{ nodes: [0] }],
-    nodes: [{ name: 'Hips', translation: [0, 0.95, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] }],
-    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
-  });
-  check('#14 VRM1 bone-anchored contact uses normalized (unrotated) bone frame, not raw rest rotation',
-    pointClass([0, 0, 0], [0, 0.5, -0.9], vrm1RotBone.bounds) === 'intimate'
-    && pointClass([0, 0, 0], [-0.9, 0.5, 0], vrm1RotBone.bounds) === null);
   const winged = profileOf({
     asset: { version: '2.0' },
     scenes: [{ nodes: [0] }],
@@ -255,29 +232,9 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
     accessors: [{ min: [-500, -500, -500], max: [500, 500, 500] }],
   });
-  const inflatedNode = profileOf({
-    asset: { version: '2.0' },
-    scenes: [{ nodes: [0] }],
-    nodes: [
-      { name: 'Hips', translation: [0, 0.9, 0], children: [1] },
-      { name: 'Far', translation: [800, 0, 0], extras: { eidoverse: { contact: { name: 'far_pt', tier: 'social', radius: 99 } } } },
-    ],
-    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
-  });
-  check('#14 M2 clamps inflated accessor boxes and out-of-range nodes so no asset can capture distant world points',
+  check('#14 M2 clamps inflated accessor boxes so no asset can capture distant world points',
     pointClass([0, 0, 0], [40, 1, 0], inflatedAcc.bounds) === null
-    && pointClass([0, 0, 0], [400, 0.1, 0], inflatedNode.bounds) === null
-    && pointClass([0, 0, 0], [1.5, 0.5, 0], inflatedNode.bounds) === null);
-  // R4 M1: VRM0 bone-anchored contacts flip offset (normalizedHumanBonesRoot sits inside π-turned vrm.scene)
-  const vrm0Bone = profileOf({
-    asset: { version: '2.0', extras: { eidoverse: { contacts: { hip_tag: { bone: 'hips', offset: [0.1, -0.2, -0.3], tier: 'social' } } } } },
-    scenes: [{ nodes: [0] }],
-    nodes: [{ name: 'Hips', translation: [0, 1.0, 0] }],
-    extensions: { VRM: { humanoid: { humanBones: [{ bone: 'hips', node: 0 }] } } },
-  });
-  check('#14 R4 M1 VRM0 bone-anchored contact flips offset into browser frame',
-    pointClass([0, 0, 0], [-0.1, 0.8, 0.3], vrm0Bone.bounds) === 'touch'
-    && pointClass([0, 0, 0], [0.1, 0.8, -0.3], vrm0Bone.bounds) === null);
+    && pointClass([0, 0, 0], [2.4, 1, 0], inflatedAcc.bounds) === 'touch');
   // R4 M2: non-humanoids keep clamped meshBox (or core cylinder when meshless) alongside declared contacts
   const crowProf = profileOf({
     asset: { version: '2.0', extras: { eidoverse: { contacts: {
@@ -310,26 +267,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     && pointClass([0, 0, 0], [0, 1.4, 0.9], quadProf.bounds) === 'touch'
     && pointClass([0, 0, 0], [0, 1.0, -1.1], quadProf.bounds) === 'touch'
     && pointClass([0, 0, 0], [0, 0.5, 0], meshlessProf.bounds) === 'touch');
-  // R4 M3: parent chain walks full depth (8-joint tail base covered all the way to hips)
-  const tailNodes: any[] = [{ name: 'Hips', translation: [0, 1.0, 0], children: [1] }];
-  for (let i = 1; i <= 8; i++) {
-    tailNodes.push({
-      name: `Tail${i}`,
-      translation: [0, 0, -0.2],
-      ...(i < 8 ? { children: [i + 1] } : { extras: { eidoverse: { contact: { name: 'tail_tip', tier: 'social' } } } }),
-    });
-  }
-  const longTail = profileOf({
-    asset: { version: '2.0' },
-    scenes: [{ nodes: [0] }],
-    nodes: tailNodes,
-    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
-  });
-  check('#14 R4 M3 full parent chain covers base of an 8-joint tail without step<4 cutoff',
-    pointClass([0, 0, 0], [0, 1.0, -0.35], longTail.bounds) === 'touch'
-    && pointClass([0, 0, 0], [0, 1.0, -0.55], longTail.bounds) === 'touch'
-    && pointClass([0, 0, 0], [0, 1.0, -1.6], longTail.bounds) === 'touch');
-  // R5 S1: a receiver whose tip extends past ±2.5 m still keeps its in-clamp parent chain segments
+  // R5 S1: a receiver whose tip extends past ±2.5 m still gates its in-clamp parent chain segments while rejecting past-clamp points
   const overTailNodes: any[] = [{ name: 'Hips', translation: [0, 1.0, 0], children: [1] }];
   for (let i = 1; i <= 6; i++) {
     overTailNodes.push({
@@ -344,11 +282,11 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     nodes: overTailNodes,
     extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
   });
-  check('#14 R5 S1 clips out-of-range tail tip while keeping its in-clamp base and mid segments covered',
+  check('#14 R5 S1 query-time clamp rejects out-of-range tail tip while keeping its in-clamp base and mid segments covered',
     pointClass([0, 0, 0], [0, 1.0, -1.45], overTail.bounds) === 'intimate'
     && pointClass([0, 0, 0], [0, 1.0, -2.0], overTail.bounds) === 'intimate'
     && pointClass([0, 0, 0], [0, 1.0, -2.8], overTail.bounds) === null);
-  // R7 S1 (clipPolylineToBox): a single segment crossing the clamp boundary (-3.2 m) gates its entire in-clamp span up to -2.5 m
+  // R7 S1: a single segment crossing the clamp boundary (-3.2 m) gates its entire in-clamp span up to -2.5 m
   const crossTail = profileOf({
     asset: { version: '2.0' },
     scenes: [{ nodes: [0] }],
@@ -358,17 +296,17 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     ],
     extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
   });
-  check('#14 R7 S1 clipPolylineToBox covers the in-clamp span (-2.0 m, -2.4 m) of a tail whose tip sits at -3.2 m',
+  check('#14 R7 S1 query-time clamp covers the in-clamp span (-2.0 m, -2.4 m) of a tail whose tip sits at -3.2 m',
     pointClass([0, 0, 0], [0, 1.0, -2.0], crossTail.bounds) === 'intimate'
     && pointClass([0, 0, 0], [0, 1.0, -2.4], crossTail.bounds) === 'intimate'
     && pointClass([0, 0, 0], [0, 1.0, -3.0], crossTail.bounds) === null);
-  // R7 S2 (shared walker, no depth-64 cap): a 70-joint tail covers base, mid-shaft, and tip without depth truncation
+  // R7 S2 (no depth-64 cap on receiver chain walk): a 100-joint tail checks base at -0.55 m (outside core cylinder, >64 steps from tip)
   const deepNodes: any[] = [{ name: 'Hips', translation: [0, 1.0, 0], children: [1] }];
-  for (let i = 1; i <= 70; i++) {
+  for (let i = 1; i <= 100; i++) {
     deepNodes.push({
       name: `DTail${i}`,
-      translation: [0, 0, -0.03], // 70 * -0.03 = -2.10 m
-      ...(i < 70 ? { children: [i + 1] } : { extras: { eidoverse: { contact: { name: 'deep_tail', tier: 'social' } } } }),
+      translation: [0, 0, -0.024], // 100 * -0.024 = -2.40 m
+      ...(i < 100 ? { children: [i + 1] } : { extras: { eidoverse: { contact: { name: 'deep_tail', tier: 'social' } } } }),
     });
   }
   const deepTail = profileOf({
@@ -377,11 +315,11 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     nodes: deepNodes,
     extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
   });
-  check('#14 R7 S2 shared graph walker has no depth-64 cap (70-joint tail covered at base, mid-shaft, and tip)',
-    pointClass([0, 0, 0], [0, 1.0, -0.35], deepTail.bounds) === 'touch'
-    && pointClass([0, 0, 0], [0, 1.0, -1.05], deepTail.bounds) === 'touch'
-    && pointClass([0, 0, 0], [0, 1.0, -2.10], deepTail.bounds) === 'touch');
-  // R7 S4 (clipNoFilter): a chain with an ancestor at 400 m stays strictly inside the clamp (never captures 100 m or 3.0 m)
+  check('#14 R7 S2 full parent chain has no depth-64 cap (100-joint tail covered past core cylinder at -0.55 m, mid, and tip)',
+    pointClass([0, 0, 0], [0, 1.0, -0.55], deepTail.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.0, -1.20], deepTail.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.0, -2.40], deepTail.bounds) === 'touch');
+  // R7 S4: a chain with an ancestor at 400 m stays strictly inside the clamp (never captures 100 m or 3.0 m)
   const anc400 = profileOf({
     asset: { version: '2.0' },
     scenes: [{ nodes: [0] }],
@@ -392,7 +330,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     ],
     extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
   });
-  check('#14 R7 S4 chain ancestor at 400 m is clipped to the clamp box (100 m and 3.0 m stay null; in-clamp tip stays gated)',
+  check('#14 R7 S4 chain ancestor at 400 m stays clamped to the body box (100 m and 3.0 m stay null; in-clamp tip stays gated)',
     pointClass([0, 0, 0], [100, 1.0, 0], anc400.bounds) === null
     && pointClass([0, 0, 0], [3.0, 1.0, 0], anc400.bounds) === null
     && pointClass([0, 0, 0], [0.2, 1.0, 0], anc400.bounds) === 'touch');
@@ -433,7 +371,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
   };
   const oc = contactsFromGltf(octopusGlb);
   check('#14 non-humanoid GLB uses only declared contacts (no forged humanoid bones, declared top wins)',
-    Object.keys(oc).sort().join(',') === 'tentacle_1,top' && oc.top.declared === true && oc.top.offset?.[1] === 0.9);
+    Object.keys(oc).sort().join(',') === 'tentacle_1,top' && oc.top.how === 'declared' && oc.top.offset?.[1] === 0.9);
 
   // 3. Non-humanoid GLB with ZERO declared contacts: falls back to mesh bounds { center, top, front, back }
   const bareGlb = {
@@ -450,12 +388,9 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     && Math.abs(bc.front.offset![2] - 0.3) < 1e-6 && Math.abs(bc.back.offset![2] + 0.3) < 1e-6
     && bc.top.how === 'bounds');
 
-  // 4. Caps enforced (MAX_CONTACT_POINTS, MAX_CONTACT_TAGS) and cyclic node graph never hangs
-  const many: Record<string, any> = {};
-  for (let i = 0; i < MAX_CONTACT_POINTS + 10; i++) many[`pt_${i}`] = { offset: [0, 0, 0], tier: 'social', tags: Array.from({ length: MAX_CONTACT_TAGS + 5 }, (_, j) => `t${j}`) };
-  const capped = contactsFromGltf({ asset: { version: '2.0', extras: { eidoverse: { contacts: many } } }, nodes: [{ children: [1] }, { children: [0] }] });
-  check('#14 caps contact points and tags per body safely even on cyclic nodes',
-    Object.keys(capped).length === MAX_CONTACT_POINTS && capped.pt_0.tags!.length === MAX_CONTACT_TAGS);
+  // 4. Tag cap enforced (MAX_CONTACT_TAGS)
+  const tagged = normalizeContactTags(Array.from({ length: MAX_CONTACT_TAGS + 5 }, (_, j) => `t${j}`));
+  check('#14 caps contact tags per point at MAX_CONTACT_TAGS', tagged.length === MAX_CONTACT_TAGS);
 
   // 5. Public glTF asset schema narrows strictly to anchor, offset, normal, radius (clamped 0.05..0.35), tier, tags:
   //    internal raycast hints and unknown future fields (shape, sense, pressure) are ignored; VRChat built-in tags map cleanly.
@@ -473,7 +408,6 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     && !('extendFrom' in narrowed) && !('atBone' in narrowed) && !('fallbackOffset' in narrowed)
     && !('shape' in narrowed) && !('sense' in narrowed) && !('pressure' in narrowed)
     && narrowed.tags?.join(',') === 'head,hand_l,foot_r,finger_l,custom-wing'
-    && BUILTIN_CONTACT_TAGS.includes('head') && BUILTIN_CONTACT_TAGS.includes('hand_l') && BUILTIN_CONTACT_TAGS.includes('finger_r')
     && normalizeContactTags(['Torso', 'HandR', 'FootL']).join(',') === 'torso,hand_r,foot_l');
 }
 

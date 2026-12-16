@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { glbJson, humanBones, worldPositions, worldRotations, isVrm0 } from "./rig.ts";
 import { headerAndJson, ModelRefusal } from "./rigbones.ts";
-import { CONTACT_POINTS, canonicalPoint, contactsMatchingTags, normalizeContactTags } from "../shared/contact.js";
+import { CONTACT_POINTS, canonicalPoint, contactsFromGltf, contactsMatchingTags, normalizeContactTags } from "../shared/contact.js";
 import { normalizeReachBag, reachTargetsWho, classifyIncomingReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
 import { ReachBody } from "./physics.ts";
 import { PoseClips } from "./pose-clips.ts";
@@ -43,22 +43,10 @@ type Rig = { P: Record<string, any>; parent: Record<string, string | null>; gltf
 class RigRefusal extends Error {}
 class DownloadFailed extends Error {}
 
-function hasDeclaredContacts(g: any): boolean {
-  const root = g?.asset?.extras?.eidoverse?.contacts;
-  if (root && typeof root === "object" && !Array.isArray(root) && Object.keys(root).length > 0) return true;
-  if (Array.isArray(g?.nodes)) {
-    for (const n of g.nodes) {
-      const ex = n?.extras?.eidoverse;
-      if (ex && typeof ex === "object" && (ex.contact || ex.contacts)) return true;
-    }
-  }
-  return false;
-}
-
 function parseRig(bytes: Uint8Array): Rig {
   const g = glbJson(bytes), bones = humanBones(g);
   if (!bones || !Number.isInteger(bones.hips)) {
-    if (hasDeclaredContacts(g)) return { P: {}, parent: {}, gltf: g };
+    if (Object.values(contactsFromGltf(g)).some((s) => s.how === "declared")) return { P: {}, parent: {}, gltf: g };
     throw new RigRefusal("the avatar's model has no humanoid skeleton, so calling again won't change that");
   }
   const nodeParent = new Map<number, number>();

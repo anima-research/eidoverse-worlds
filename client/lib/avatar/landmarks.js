@@ -123,19 +123,15 @@ export function deriveLandmarks(avatar, specs = avatar?.vrm?.userData?.contactSp
       if (!spec || typeof spec !== 'object') continue;
       const node = resolveContactAnchor(spec, anchorCtx);
       if (!node) continue;
-      const tags = Array.isArray(spec.tags) ? [...spec.tags] : [];
-      const baseEntry = { bone: spec.bone ?? null, nodeName: spec.node ?? null, node, tier: spec.tier, declared: !!spec.declared, tags };
+      const baseEntry = { bone: spec.bone ?? null, node, tier: spec.tier };
 
       if (Array.isArray(spec.offset) && spec.offset.length === 3) {
         const nrm = Array.isArray(spec.normal) && spec.normal.length === 3 ? spec.normal : [0, 1, 0];
-        const normal = new THREE.Vector3(nrm[0], nrm[1], nrm[2]);
-        if (normal.lengthSq() < 1e-9) normal.set(0, 1, 0);
-        else normal.normalize();
         out.set(name, {
           ...baseEntry,
           how: spec.how ?? 'declared',
           offset: new THREE.Vector3(spec.offset[0], spec.offset[1], spec.offset[2]),
-          normal,
+          normal: new THREE.Vector3(nrm[0], nrm[1], nrm[2]),
         });
         continue;
       }
