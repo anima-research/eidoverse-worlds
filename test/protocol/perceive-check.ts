@@ -58,7 +58,7 @@ const MUTANTS = [
   ["a thing hidden in your hand drops out of your holds", "server/sight.ts", "sees(id) || (!!c.actorId && h?.by === c.actorId)", "sees(id)", ["WB7"]],
   ["a hidden thing's script named by its id", "shared/protocol/perceive.js", "  if (who !== e.actor) e = { ...e, actor: who };\n", "", ["WB8"]],
   ["chat history names a hidden thing's script", "server/messages.ts", "entries: c.world.sight.chatFor(c, r.entries) }", "}", ["WB8"]],
-  ["a reply's unlisted field told", "shared/protocol/perceive.js", "const f = Object.hasOwn(REPLY, k) ? REPLY[k] : null;", "const f = Object.hasOwn(REPLY, k) ? REPLY[k] : \"plain\";", ["WB8"]],
+  ["a reply's unlisted field told", "shared/protocol/perceive.js", "if (!Object.hasOwn(REPLY, k)) continue; let s = REPLY[k], x = v;", "let s = Object.hasOwn(REPLY, k) ? REPLY[k] : W, x = v;", ["WB8"]],
   ["a say goes out as stored beside a filtered write", "server/speech-gate.ts", "          runEntries.push(mine[i]);   // as this connection", "          runEntries.push(wired[i]);   // as this connection", ["WB8"]],
   ["a write carrying a say sends raw entries", "server/speech-gate.ts", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(mine[i]);", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(wired[i]);", ["WB8"]],
   ["an owed connection is sent the log before its cut", "server/sight.ts", "      if (this.owed.has(c)) return saysOnly();\n      const all = this.inspects(c);", "      const all = this.inspects(c);", ["WB10"]],
