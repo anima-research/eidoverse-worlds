@@ -146,6 +146,7 @@ const afterEnter = await ev(() => ({
   presenting: !!window.__iwerDevice?.activeSession,
   rafIsNative: window.requestAnimationFrame === window.__probe.nativeRAF,
   rafSrc: String(window.requestAnimationFrame).slice(0, 60),
+  vrmic: globalThis.__vrmic?.lastPre ?? null,
 }));
 // WHAT "RESTORED" MEANS: captureNative saves a BOUND copy (xr_frame_clock.js), never `===` the original, so restored
 // = no longer the shim we watched, and native code (a bound native prints `function () { [native code] }`)
