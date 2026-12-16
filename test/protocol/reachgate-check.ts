@@ -38,6 +38,7 @@ const { ok, done } = suite("reachgate-check", { cap: 500 });
 
 const OWNER = foundWorld(path.join(process.env.WORLDS_DIR, "touch"), "touch", "olive").owner;
 const w = new World("touch");
+{ const box = w.log.requestSync(OWNER, "set", { id: "@world", component: "bounds", value: { min: [-20, -50, -20], max: [20, 12, 20] } }); if (!box?.ok) throw new Error("setup: the 40 m box these rows lean on wasn't set: " + JSON.stringify(box)); }   // set explicitly, not the founding default
 const A = (k) => "u-" + k.repeat(20);   // actor ids in the directory's shape
 const people = {}; let GEN = 0;   // each leg's session generation, as the join issues one (server.ts c.gen)
 function person(id, key, at) {
