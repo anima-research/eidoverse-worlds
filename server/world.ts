@@ -7,10 +7,12 @@ import { WorldScripts, type ScriptHost } from "./scripts.ts";
 import type { HnSession } from "./auth.ts";
 import { gateReach, reachHitsOf } from "./reachgate.ts";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
+import { admitMessage, newBucket, type MsgBucket } from "./msgrate.ts";
 import { accessTrace, lookup } from "./worldindex.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { SpeechGate } from "./speech-gate.ts";
 import { setSfuSpeechGate } from "./sfuadapter.ts";
+import { extentFromContacts, type BodyBounds } from "../shared/contact.js";
 export { worldDirConflict } from "./livehost.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -63,6 +65,8 @@ export type Client = {
   /** Listener-side narrow-only hearing cap in metres (#67), presence-only, never logged. */
   earmuffsRadius?: number | null;
   speechStateKey?: string;
+  contacts?: Record<string, any>;
+  bounds?: BodyBounds | null;
 };
 
 export class World {
@@ -90,82 +94,35 @@ export class World {
   sfuMutedIds?: Set<string>;
   speechGate!: SpeechGate;
   /** Per-speaker monotonic caption rate buckets (#33), keyed by actorId ?? id so reconnects and voice legs share one budget. */
-  private captionBuckets = new Map<string, { tokens: number; at: number }>();
+  private captionBuckets = new Map<string, MsgBucket>();
   admitCaption(speakerKey: string, terminal: boolean, monoNow = performance.now()): boolean {
     if (this.captionBuckets.size > 64) {
       for (const [k, b] of this.captionBuckets) {
-        const refilled = b.tokens + Math.max(0, (monoNow - b.at) / 1000) * LIMITS.CAPTION_RATE;
-        if (refilled >= LIMITS.CAPTION_BURST && monoNow - b.at > 10_000) this.captionBuckets.delete(k);
+        if (b.at >= 0 && monoNow - b.at > 10_000) this.captionBuckets.delete(k);
       }
     }
     let b = this.captionBuckets.get(speakerKey);
-    if (!b) { b = { tokens: LIMITS.CAPTION_BURST, at: monoNow }; this.captionBuckets.set(speakerKey, b); }
-    b.tokens = Math.min(LIMITS.CAPTION_BURST, b.tokens + Math.max(0, (monoNow - b.at) / 1000) * LIMITS.CAPTION_RATE);
-    b.at = monoNow;
-    if (b.tokens < (terminal ? 0 : 1)) return false;
-    b.tokens -= 1;
-    return true;
+    if (!b) { b = newBucket(LIMITS.CAPTION_BURST); this.captionBuckets.set(speakerKey, b); }
+    if (admitMessage(b, monoNow, LIMITS.CAPTION_RATE, LIMITS.CAPTION_BURST) === "run") return true;
+    // One terminal-seam grace token so an immediate `aborted` after a burst lands.
+    if (terminal && b.tokens >= 0) { b.tokens -= 1; return true; }
+    return false;
   }
-  /** Active streaming caption utterances per client (#33): supports multiple concurrent awaiting streams per turn
-   *  (RFC-017 §4.5: `last: true` extends wait to CAPTION_CALL_WAIT_MS without aborting prior streams), auto-aborted on
-   *  server watchdog or disconnect, and closed silently when the matching durable `say` commits to the world log. */
-  private openStreams = new Map<Client, Map<number, ReturnType<typeof setTimeout>>>();
-  /** Bounded per-speaker set of streaming utterance IDs opened on this world (#33 S7): a plain durable `say` may
-   *  persist `utt` only when it matches a stream that speaker opened here within `[1, high + 16]` (consumed once). */
-  private static readonly STREAM_UTT_WINDOW = 16;
-  private openedStreamUtts = new Map<string, Set<number>>();
-  private streamUttHigh = new Map<string, number>();
-  private bumpStreamUttHigh(actor: string, utt: number): void {
-    const high = this.streamUttHigh.get(actor) ?? 0;
-    if (utt <= high) return;
-    this.streamUttHigh.delete(actor);
-    this.streamUttHigh.set(actor, utt);
-    if (this.streamUttHigh.size > 256) {
-      const oldest = this.streamUttHigh.keys().next().value;
-      if (oldest !== undefined) this.streamUttHigh.delete(oldest);
-    }
-  }
-  private recordOpenedStreamUtt(actor: string, utt: number): void {
-    const high = this.streamUttHigh.get(actor) ?? 0;
-    if (!Number.isSafeInteger(utt) || utt < 1 || utt > high + World.STREAM_UTT_WINDOW) return;
-    this.bumpStreamUttHigh(actor, utt);
-    let set = this.openedStreamUtts.get(actor);
-    if (!set) {
-      set = new Set<number>();
-      this.openedStreamUtts.set(actor, set);
-      if (this.openedStreamUtts.size > 64) {
-        const oldest = this.openedStreamUtts.keys().next().value;
-        if (oldest !== undefined) this.openedStreamUtts.delete(oldest);
-      }
-    }
-    set.delete(utt);
-    set.add(utt);
-    if (set.size > 16) {
-      const oldest = set.values().next().value;
-      if (oldest !== undefined) set.delete(oldest);
-    }
-  }
-  admitStreamUtt(actor: string, utt: number): boolean {
-    const high = this.streamUttHigh.get(actor) ?? 0;
-    if (!Number.isSafeInteger(utt) || utt < 1 || utt > high + World.STREAM_UTT_WINDOW) return false;
-    const set = this.openedStreamUtts.get(actor);
-    if (!set || !set.has(utt)) return false;
-    set.delete(utt);
-    if (!set.size) this.openedStreamUtts.delete(actor);
-    this.bumpStreamUttHigh(actor, utt);
-    return true;
-  }
+  /** Active streaming caption utterances per client (#33): armed with CAPTION_IDLE_MS before `last: true`
+   *  (`last: true` disarms the timer while keeping the slot for disconnect cleanup), cleared when a durable `say` commits. */
+  private openStreams = new Map<Client, Map<number, ReturnType<typeof setTimeout> | null>>();
   trackCaptionStream(c: Client, utt: number, state: "streaming" | "aborted" | null, isLast = false): void {
     if (state === "streaming") {
       if (utt < 1) return;
-      if (c.actorId) this.recordOpenedStreamUtt(c.actorId, utt);
       let map = this.openStreams.get(c);
       if (!map) { map = new Map(); this.openStreams.set(c, map); }
       const prev = map.get(utt);
-      if (prev !== undefined) clearTimeout(prev);
-      const waitMs = isLast ? LIMITS.CAPTION_CALL_WAIT_MS : LIMITS.CAPTION_IDLE_MS;
-      const timer = setTimeout(() => this.abortCaptionStream(c, utt), waitMs);
-      (timer as { unref?: () => void }).unref?.();
+      if (prev) clearTimeout(prev);
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      if (!isLast) {
+        timer = setTimeout(() => this.abortCaptionStream(c, utt), LIMITS.CAPTION_IDLE_MS);
+        (timer as { unref?: () => void }).unref?.();
+      }
       map.delete(utt);
       map.set(utt, timer);
       if (map.size > 16) {
@@ -176,15 +133,13 @@ export class World {
       const map = this.openStreams.get(c);
       if (!map) return;
       if (utt === 0) {
-        for (const t of map.values()) clearTimeout(t);
+        for (const t of map.values()) if (t) clearTimeout(t);
         this.openStreams.delete(c);
-      } else {
+      } else if (map.has(utt)) {
         const t = map.get(utt);
-        if (t !== undefined) {
-          clearTimeout(t);
-          map.delete(utt);
-          if (!map.size) this.openStreams.delete(c);
-        }
+        if (t) clearTimeout(t);
+        map.delete(utt);
+        if (!map.size) this.openStreams.delete(c);
       }
     }
   }
@@ -193,34 +148,33 @@ export class World {
     const map = this.openStreams.get(c);
     if (!map) return;
     if (onlyUtt !== undefined) {
+      if (!map.has(onlyUtt)) return;
       const t = map.get(onlyUtt);
-      if (t === undefined) return;
-      clearTimeout(t);
+      if (t) clearTimeout(t);
       map.delete(onlyUtt);
       if (!map.size) this.openStreams.delete(c);
       this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: onlyUtt, state: "aborted" });
       return;
     }
     const utts = [...map.keys()];
-    for (const t of map.values()) clearTimeout(t);
+    for (const t of map.values()) if (t) clearTimeout(t);
     this.openStreams.delete(c);
-    for (const u of utts) {
-      this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: u, state: "aborted" });
-    }
+    for (const u of utts) this.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: "", utt: u, state: "aborted" });
   }
-  /** Close any open streaming utterance whose durable `say` just committed, so the watchdog timer never fires late. */
+  /** Clear the oldest open streaming utterance for an actor whose durable `say` just committed (preferring an awaiting `last: true` slot). */
   closeCaptionStreamsForSays(entries: any[]): void {
     if (!this.openStreams.size) return;
     for (const e of entries) {
       if (e?.kind !== "say") continue;
-      const bodyUtt = Number.isSafeInteger(e.body?.utt) ? e.body.utt : undefined;
-      if (bodyUtt === undefined) continue;
       for (const [c, map] of [...this.openStreams]) {
         if (c.actorId !== e.actor) continue;
-        const t = map.get(bodyUtt);
-        if (t !== undefined) {
-          clearTimeout(t);
-          map.delete(bodyUtt);
+        let victim: number | undefined;
+        for (const [u, t] of map) { if (t === null) { victim = u; break; } }
+        if (victim === undefined) victim = map.keys().next().value;
+        if (victim !== undefined) {
+          const t = map.get(victim);
+          if (t) clearTimeout(t);
+          map.delete(victim);
           if (!map.size) this.openStreams.delete(c);
         }
       }
@@ -326,7 +280,25 @@ export class World {
       sayAudible: (actor: string | null, seq: number) => this.speechGate.sayAudible(actor, seq),
       scriptHearsSay: (st: any, sid: string, sponsor: string | null, actor: string) => this.speechGate.scriptHearsSay(st, sid, sponsor, actor),
       sayIsPrivate: (actor: string) => this.speechGate.sayIsPrivate(actor),
-      admitStreamUtt: (actor: string, utt: number) => this.admitStreamUtt(actor, utt),
+      bodyContactsOf: (actor: string) => {
+        for (const c of this.clients) {
+          if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) return c.contacts ?? null;
+        }
+        return null;
+      },
+      bodyBoundsOf: (actor: string) => {
+        for (const c of this.clients) {
+          if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) {
+            // Authority supplies body origin (P.bodies[k].at); live pose supplies orientation/scale alongside cached receivers.
+            const b = c.bounds ?? extentFromContacts(c.contacts);
+            const pose = c.lastPose as any;
+            const rot = { ...(pose?.q ? { q: pose.q } : {}), ...(typeof pose?.yaw === "number" ? { yaw: pose.yaw } : {}), ...(typeof pose?.scale === "number" ? { scale: pose.scale } : {}) };
+            if (!b && !Object.keys(rot).length) return null;
+            return { ...(b ?? {}), ...rot };
+          }
+        }
+        return null;
+      },
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },
@@ -377,9 +349,8 @@ export class World {
     try {
       this.log.retire();
       this.scripts.disposeAll();
-      for (const map of this.openStreams.values()) for (const t of map.values()) clearTimeout(t);
+      for (const map of this.openStreams.values()) for (const t of map.values()) if (t) clearTimeout(t);
       this.openStreams.clear();
-      this.openedStreamUtts.clear();
       this.speechGate.dispose();
       this.speechGate = new SpeechGate(this);
       this.log = this.openLog(); opened = true;

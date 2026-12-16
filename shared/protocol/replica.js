@@ -5,11 +5,7 @@ import { learnNames, actorName } from "./names.js";
 import { simInputsMissing } from "./siminputs.js";
 import { effectiveClock } from "../forecast.js";
 
-export const spokenOf = (b) => {
-  const hasUtt = Number.isSafeInteger(b?.utt) && b.utt >= 0;
-  if (b?.spoken === true && hasUtt) return { spoken: true, utt: b.utt, ...(Number.isFinite(b.t0) ? { t0: b.t0 } : {}) };
-  return hasUtt ? { utt: b.utt } : {};
-};
+export const spokenOf = (b) => (b?.spoken === true && Number.isSafeInteger(b.utt) ? { spoken: true, utt: b.utt, ...(Number.isFinite(b.t0) ? { t0: b.t0 } : {}) } : {});
 
 /** The fold ON THE WIRE (server side): {id: {born, c: {comp: {v: value} | {redacted: true}}}}, the digest's own wrapping
  *  (§2.4), so a redacted value can't be mistaken for a value. Not a view: view.js viewState is what readers draw from. */

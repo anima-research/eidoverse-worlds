@@ -119,42 +119,17 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && !latecomer.bubble && drawn.length === 0,
     JSON.stringify({ state: bo.plate._bubbleState, speakUntil: bo.speakUntil, texts: cancelTexts, lateBubble: !!latecomer.bubble }));
 
-  // Canonical durable say swaps a streaming bubble cleanly BY utt ID (zero text matching),
-  // ignores late streaming OR aborted frames for the committed utt, and allows a newer utt stream to open
+  // Canonical durable say (carrying NO utt) cleanly replaces an active streaming bubble,
+  // and a subsequent newer stream opens cleanly afterwards
   withFakeClock(t3 + 500, () => bo.say("Thinking...", { utt: 5, state: "streaming" }));
   drawn.length = 0;
-  withFakeClock(t3 + 600, () => bo.say("Final canonical reply.", { utt: 5 }));
+  withFakeClock(t3 + 600, () => bo.say("Final canonical reply."));
   const finalTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
-  drawn.length = 0;
-  withFakeClock(t3 + 700, () => bo.say("Stale tail", { utt: 5, state: "aborted" }));
-  withFakeClock(t3 + 750, () => bo.say("Late chunk", { utt: 5, state: "streaming" }));
-  const lateDraws = drawn.length;
   withFakeClock(t3 + 800, () => bo.say("Next thought", { utt: 6, state: "streaming" }));
-  check("durable say swaps streaming bubble by utt id, ignores late streaming/aborted for that utt, and allows a newer utt",
+  check("durable say (no utt) cleanly replaces a streaming bubble, and a newer stream opens afterwards",
     finalTexts.some((s: string) => s === "Final canonical reply.")
-      && lateDraws === 0
       && bo.plate._bubbleState === "streaming" && bo.plate._bubbleUtt === 6,
-    JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, finalTexts, lateDraws }));
-
-  // Voice-leg utt namespace vs door-stream utt namespace: voice leg committing spoken utt 1 must NOT hide a later door stream utt 1
-  const dual = remoteBody("dual");
-  const voiceCaps: any[] = [];
-  bus.on("caption", (ev: any) => { if (ev.actor === "dual") voiceCaps.push(ev); });
-  withFakeClock(t3 + 900, () => {
-    net._dispatch({ type: "caption", id: "dual", text: "Spoken live", utt: 1 });
-    dual.say("Spoken live", { utt: 1, spoken: true });
-  });
-  drawn.length = 0;
-  withFakeClock(t3 + 950, () => dual.say("Door stream 1", { utt: 1, state: "streaming" }));
-  const door1Texts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
-  withFakeClock(t3 + 1000, () => dual.say("Door final 1", { utt: 1 }));
-  drawn.length = 0;
-  withFakeClock(t3 + 1050, () => dual.say("Late door 1", { utt: 1, state: "streaming" }));
-  check("voice-leg spoken utt 1 does not hide a later door stream utt 1, while door commit still blocks late door utt 1",
-    voiceCaps.length === 1 && voiceCaps[0].spoken === true
-      && door1Texts.some((s: string) => s.includes("Door stream 1 ▍"))
-      && drawn.length === 0,
-    JSON.stringify({ voiceCaps, door1Texts, lateDoorDraws: drawn.length }));
+    JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, finalTexts }));
 
   // Overflow while streaming (12+ wrapped lines): shows last 8 lines + top "▴ …" so the newest word stays visible;
   // once committed, switches back to the first 8 lines + bottom "▾ more in chat" (matching main).
@@ -163,7 +138,7 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
   withFakeClock(t3 + 1200, () => bo.say(longStream, { utt: 7, state: "streaming" }));
   const longStreamTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
   drawn.length = 0;
-  withFakeClock(t3 + 1300, () => bo.say(longStream, { utt: 7 }));
+  withFakeClock(t3 + 1300, () => bo.say(longStream));
   const longFinalTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
   check("streaming 12+ lines keeps newest word visible with top '▴ …', then commit returns to first 8 lines + '▾ more in chat'",
     longStreamTexts.length === 9 && longStreamTexts[0] === "▴ …"

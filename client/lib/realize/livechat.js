@@ -41,11 +41,7 @@ export function handleLiveCause(entry) {
         ...(args.spoken === true && Number.isSafeInteger(args.utt)
           ? { spoken: true, utt: args.utt, t0: args.t0 } : {}),
       });
-      const say = {
-        actor, text: args.text,
-        ...(Number.isSafeInteger(args.utt) && args.utt >= 0 ? { utt: args.utt } : {}),
-        ...(args.spoken === true ? { spoken: true } : {}),
-      };
+      const say = { actor, text: args.text };
       if (voiceCapable.has(actor)) {
         const gen = voiceCapable.get(actor);
         const timer = setTimeout(() => {

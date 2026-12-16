@@ -401,19 +401,10 @@ export class Nameplate {
 
   say(text, opts = null) {
     const state = opts?.state ?? null;
-    const kind = opts?.spoken === true ? 'spoken' : 'stream';
     const utt = typeof opts?.utt === 'number' && Number.isSafeInteger(opts.utt) ? opts.utt : null;
     const now = performance.now();
-    this._committedUtts ??= new Set();
-    // Never let a stale streaming/aborted caption overwrite an already-committed utterance of the same kind, or a newer active stream.
-    // Keyed by kind ('spoken' vs 'stream') so a voice leg's utt k never hides a later door stream's utt k.
-    if (state !== null && utt != null && this._committedUtts.has(`${kind}:${utt}`)) return;
-    if (state === 'aborted') {
-      if (this.bubble && this._bubbleState === null && now < this.bubbleUntil && (utt == null || this._bubbleUtt == null || utt <= this._bubbleUtt)) return;
-      if (this.bubble && now < this.bubbleUntil && utt != null && this._bubbleUtt != null && utt < this._bubbleUtt) return;
-    } else if (state === 'streaming') {
-      if (this.bubble && this._bubbleState === 'streaming' && now < this.bubbleUntil && utt != null && this._bubbleUtt != null && utt < this._bubbleUtt) return;
-    }
+    // Ignore stale out-of-order streaming/aborted frames from an older utterance id while a newer stream is live.
+    if ((state === 'streaming' || state === 'aborted') && this.bubble && now < this.bubbleUntil && utt != null && this._bubbleUtt != null && utt < this._bubbleUtt) return;
     const raw = String(text ?? '');
     const shown = raw || (state === 'aborted' && this.bubble && this._bubbleState === 'streaming' && (utt == null || utt === this._bubbleUtt) ? (this._bubbleText ?? '') : '');
     if (!shown) return;
@@ -424,11 +415,7 @@ export class Nameplate {
     this.a.root.add(this.bubble);
     this._bubbleText = shown;
     this._bubbleState = state;
-    this._bubbleUtt = utt;
-    if (state === null && utt != null) {
-      this._committedUtts.add(`${kind}:${utt}`);
-      if (this._committedUtts.size > 32) this._committedUtts.delete(this._committedUtts.values().next().value);
-    }
+    this._bubbleUtt = state === null ? null : utt;
     if (state === 'streaming') {
       this.bubbleUntil = now + 18000;
       this.a.speakUntil = now + 900;

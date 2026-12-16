@@ -811,12 +811,9 @@ class Session {
                 break;
               }
               const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
-              const isSpokenTrio = toolName === "say" && toolArgs.spoken === true && Number.isSafeInteger(toolArgs.utt) && toolArgs.utt >= 0;
-              if (streamUtt != null && isSpokenTrio) this.agent.caption("", streamUtt, "aborted");
-              const ctx = streamUtt != null && !isSpokenTrio ? { ...this.toolCtx(), streamUtt } : this.toolCtx();
-              const res = await handleTool(ctx, toolName, toolArgs);
+              const res = await handleTool(this.toolCtx(), toolName, toolArgs);
               if (toolCallId && !res?.isError) this.stream.markCommitted(toolCallId);
-              if (streamUtt != null && !isSpokenTrio && res?.isError) this.agent.caption("", streamUtt, "aborted");
+              if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
               this.conn.sendResponse(req.id, res);
               break;
             }

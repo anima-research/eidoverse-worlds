@@ -4,7 +4,7 @@
 // body the latest `start` named. The wire is typing-mcpl-test.ts. Waits: test/gate/wait.ts.
 
 import { TypingRelay, TYPING_REASSERT_MS, TYPING_OVERDUE_MS } from "../../mcpl/typing-relay.ts";
-import { StreamRelay, STREAM_CADENCE_MS, STREAM_OVERDUE_MS, STREAM_CALL_WAIT_MS } from "../../mcpl/stream-relay.ts";
+import { StreamRelay, STREAM_CADENCE_MS, STREAM_OVERDUE_MS } from "../../mcpl/stream-relay.ts";
 import { suite } from "../gate/suite.ts";
 import { came, pause } from "../gate/wait.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
@@ -124,7 +124,7 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   //    ignores non-say / wrong argument / dup index, coalesces bursts, `last: true` flushes immediately with last:true,
   //    and consumeToolCall returns exact paired utt; post-call chunks drop and isCommitted detects duplicate calls (SHOULD 3)
   let t = 1000, typingStopped = 0;
-  const r = new StreamRelay(40, 140, 500, () => t, 360);
+  const r = new StreamRelay(40, 140, 500, () => t);
   const b = mkBody();
   r.toolChunk({ toolCallId: "tc-wrong", name: "move", argument: "text", index: 0, delta: "ignored" }, b, () => typingStopped++);
   r.toolChunk({ toolCallId: "tc-wrong2", name: "say", argument: "to", index: 0, delta: "ignored" }, b, () => typingStopped++);
@@ -147,19 +147,19 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
     pairedUtt === utt1 && r.isCommitted("tc-1") && !r.active && b.sent.length === 2 && r.consumeToolCall("tc-unknown") === null,
     JSON.stringify({ pairedUtt, utt1, active: r.active, sent: b.sent }));
 
-  // 2. RFC-017 §4.5 multi-say turn (MUST 2) + longer post-last callWaitMs (SHOULD 2):
-  //    stream A gets `last: true` -> closes quietly (NO aborted seam), stream B starts cleanly,
+  // 2. RFC-017 §4.5 multi-say turn:
+  //    stream A gets `last: true` -> ends the idle watch quietly (NO aborted seam), stream B starts cleanly,
   //    both survive past overdueMs (140 ms) without seaming, and both calls reconcile their own utts.
   const bMulti = mkBody();
   r.toolChunk({ toolCallId: "tc-m1", name: "say", argument: "text", index: 0, delta: "First of two.", last: true }, bMulti);
   r.toolChunk({ toolCallId: "tc-m2", name: "say", argument: "text", index: 0, delta: "Second of two.", last: true }, bMulti);
   const m1Utt = bMulti.sent[0]?.utt ?? 0;
   const m2Utt = bMulti.sent[1]?.utt ?? 0;
-  await pause("wait past overdueMs (140 ms) while below callWaitMs (360 ms) to prove last:true uses longer wait", 210);
+  await pause("wait past overdueMs (140 ms) to prove last:true ends the idle watch", 210);
   const noFalseSeam = bMulti.sent.every((m) => m.state !== "aborted");
   const gotM1 = r.consumeToolCall("tc-m1");
   const gotM2 = r.consumeToolCall("tc-m2");
-  check("stream: two-say turn with last:true emits no false abort, survives past overdueMs, and pairs both calls by utt",
+  check("stream: two-say turn with last:true ends idle watch without false abort and pairs both calls",
     bMulti.sent.length === 2 && noFalseSeam && m1Utt === 2 && m2Utt === 3 && gotM1 === m1Utt && gotM2 === m2Utt && !r.active,
     JSON.stringify({ sent: bMulti.sent, gotM1, gotM2, active: r.active }));
 
@@ -210,10 +210,19 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   check("stream: whitespace-only last:true stream closes its toolCallId against late chunks",
     bWs.sent.length === 0, JSON.stringify(bWs.sent));
 
-  // Defaults stay well under server CAPTION_RATE (10/s), client 18 s streaming bubble TTL, and longer post-last wait
-  check("stream: default cadence <= 10/s server rate, overdue < 18 s bubble window, and callWaitMs > overdueMs",
-    STREAM_CADENCE_MS >= 100 && STREAM_OVERDUE_MS < 18000 && STREAM_CALL_WAIT_MS > STREAM_OVERDUE_MS,
-    JSON.stringify({ STREAM_CADENCE_MS, STREAM_OVERDUE_MS, STREAM_CALL_WAIT_MS }));
+  // Bad chunk indices (negative / non-integer / > MAX_SAFE_INTEGER) and 64-entry map cap stay bounded
+  const bCap = mkBody();
+  r.toolChunk({ toolCallId: "tc-bad", name: "say", argument: "text", index: -1, delta: "nope" }, bCap);
+  r.toolChunk({ toolCallId: "tc-bad", name: "say", argument: "text", index: 1.5, delta: "nope" }, bCap);
+  for (let i = 0; i < 80; i++) r.markCommitted(`tc-cap-${i}`);
+  check("stream: rejects bad chunk indices and caps single entry map cleanly",
+    bCap.sent.length === 0 && r.isCommitted("tc-cap-79") && !r.isCommitted("tc-cap-0"),
+    JSON.stringify({ sent: bCap.sent, latest: r.isCommitted("tc-cap-79"), oldest: r.isCommitted("tc-cap-0") }));
+
+  // Defaults stay well under server CAPTION_RATE (10/s) and client 18 s streaming bubble TTL
+  check("stream: default cadence <= 10/s server rate and overdue < 18 s bubble window",
+    STREAM_CADENCE_MS >= 100 && STREAM_OVERDUE_MS < 18000,
+    JSON.stringify({ STREAM_CADENCE_MS, STREAM_OVERDUE_MS }));
 }
 
 S.done();

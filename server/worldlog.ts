@@ -52,8 +52,9 @@ export type LogHost = {
   scriptHearsSay?(st: Any, scriptEntityId: string, sponsorActor: string | null, speakerActor: string): boolean;
   /** proximity & audio-volume privacy check (#67): whether `speakerActor` is inside an inOut===0 booth */
   sayIsPrivate?(speakerActor: string): boolean;
-  /** streaming say utterance validation (#33 S7): consume a stream `utt` opened by `actor` on this world */
-  admitStreamUtt?(actor: string, utt: number): boolean;
+  /** body-advertised contact points for `actor` (#14), read from their body asset */
+  bodyContactsOf?(actor: string): Record<string, Any> | null;
+  bodyBoundsOf?(actor: string): Any;
   /** target-authored clear of active incoming reaches (#183): installs per-leg relay barriers and returns cleared receipts */
   clearIncomingReaches?(target: string, from: string | null, limb: string | null): { from: string; name: string; target: string; limb: string; point: string | null; state: "released" }[];
   /** after a request: every standing pose that carries a reach is held to the tables as they are now, so a hand a consent
@@ -104,7 +105,8 @@ export class WorldLog {
       sayAudible: (a: string, seq: number) => (this.host?.sayAudible ? this.host.sayAudible(a, seq) : true),
       scriptHearsSay: (st: Any, sid: string, sp: string | null, actor: string) => (this.host?.scriptHearsSay ? this.host.scriptHearsSay(st, sid, sp, actor) : true),
       sayIsPrivate: (actor: string) => (this.host?.sayIsPrivate ? this.host.sayIsPrivate(actor) : false),
-      admitStreamUtt: (actor: string, utt: number) => (this.host?.admitStreamUtt ? this.host.admitStreamUtt(actor, utt) : false),
+      bodyContactsOf: (actor: string) => (this.host?.bodyContactsOf ? this.host.bodyContactsOf(actor) : null),
+      bodyBoundsOf: (actor: string) => (this.host?.bodyBoundsOf ? this.host.bodyBoundsOf(actor) : null),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.host?.clearIncomingReaches?.(target, from, limb) ?? null,
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });

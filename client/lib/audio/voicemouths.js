@@ -50,12 +50,10 @@ export function updateVoiceMouths() {
   }
 }
 
-function performSpeech({ actor, text, utt = null, state = null, spoken = false }) {
+function performSpeech({ actor, text }) {
   const av = actor === CONFIG.name ? getMe() : remotes.get(actor)?.avatar;
-  av?.say(text, state != null || utt != null || spoken ? { utt, state, spoken } : undefined);
-  if (actor !== CONFIG.name && state !== 'aborted') {
-    noteSpeaking(actor, state === 'streaming' ? 1500 : Math.min(12000, 3000 + String(text ?? '').length * 30));
-  }
+  av?.say(text);
+  if (actor !== CONFIG.name) noteSpeaking(actor, Math.min(12000, 3000 + text.length * 30));
 }
 bus.on('caption', performSpeech);
 bus.on('speech', performSpeech);

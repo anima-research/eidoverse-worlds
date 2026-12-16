@@ -222,10 +222,9 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     const rawText = String(msg.text ?? "");
     const cutEnd = rawText.length > LIMITS.CAPTION_LEN && /[\uD800-\uDBFF]/.test(rawText[LIMITS.CAPTION_LEN - 1]!)
       ? LIMITS.CAPTION_LEN - 1 : LIMITS.CAPTION_LEN;
-    const capText = rawText.slice(0, cutEnd);
+    // Server guarantee: aborted carries empty text so latecomers never receive unheard text.
+    const capText = capState === "aborted" ? "" : rawText.slice(0, cutEnd);
     if (!capText && capState !== "aborted") return;
-    // Server-side per-speaker caption rate bucket (#33): keyed by actorId ?? id on the world so reconnects
-    // and bound voice legs share one budget; terminal aborted gets a one-token dip (>= 0).
     if (!c.world.admitCaption(c.actorId ?? c.id, capState === "aborted")) return;
     const capUtt = Number(msg.utt);
     const safeUtt = Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0;

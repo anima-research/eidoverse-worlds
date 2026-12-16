@@ -5,21 +5,21 @@
  * Implements **MCPL RFC-017** (`tools/input/chunk`, `tools/input/abort`, paired
  * `tools/call` `_meta["mcpl/toolCallId"]`) with zero text matching:
  * - Each `say` stream gets a monotonic per-speaker utterance ID starting at 1.
- * - While a stream is open (before `last: true`), chunks coalesce under server
- *   rate limits and a silence watchdog (`STREAM_OVERDUE_MS = 15s`) guards against
- *   abandoned streams. Starting another `toolCallId` while the prior stream never
- *   sent `last: true` supersedes and aborts the prior stream.
- * - On `last: true` (RFC-017 §4.5), the stream moves quietly into `awaitingCall`
- *   with a longer call-arrival watchdog (`STREAM_CALL_WAIT_MS = 60s`), so a
- *   multi-`say` turn can stream a second `say` immediately without emitting a
- *   false `"aborted"` seam on the first.
- * - Chunks arriving for a `toolCallId` that already timed out (§4.1), aborted,
- *   received `last: true`, or committed are dropped rather than resurrecting a
- *   fragment bubble.
- * - When `tools/call` arrives carrying `_meta["mcpl/toolCallId"]`, it consumes
- *   the paired `utt` (even if the stream timed out earlier, per RFC-017 §3.4 so
- *   late calls still commit and swap the bubble by ID). A duplicate `tools/call`
- *   with an already-committed `toolCallId` is detected via `isCommitted()`.
+ * - One `Map<toolCallId, StreamEntry>` (single cap `MAX_ENTRIES = 64`) tracks
+ *   every known toolCallId's phase: `streaming` | `awaiting` | `timed-out` |
+ *   `aborted` | `committed`.
+ * - While `streaming` (before `last: true`), chunks coalesce under server rate
+ *   limits and one silence watchdog (`STREAM_OVERDUE_MS = 15s`) guards against
+ *   abandoned streams. Starting a new `toolCallId` while another is still
+ *   `streaming` supersedes and aborts the prior stream (plain `"—"` seam).
+ * - On `last: true` (RFC-017 §4.5), the final chunk flushes with `{ last: true }`,
+ *   ending the idle watch and parking the entry as `awaiting` so a second `say`
+ *   in the same turn can stream immediately without falsely aborting the first.
+ * - Chunks arriving for any non-`streaming` entry (`awaiting`, `timed-out`,
+ *   `aborted`, `committed`) are dropped (§4.1).
+ * - When `tools/call` arrives with `_meta["mcpl/toolCallId"]`, `consumeToolCall`
+ *   closes the stream (including `timed-out` per §3.4 so late calls still commit),
+ *   and `markCommitted` / `isCommitted` ensures duplicate calls commit once.
  */
 
 export type CaptionState = "streaming" | "aborted";
@@ -48,10 +48,9 @@ export interface ToolInputAbortParams {
 export const STREAM_CADENCE_MS = 120;
 /** Mid-stream silence watchdog (before `last: true`): abandoned stream closes cleanly as `aborted`. */
 export const STREAM_OVERDUE_MS = 15_000;
-/** Post-`last` wait watchdog (RFC-017 §4.5): wait longer for the paired `tools/call` before timing out. */
-export const STREAM_CALL_WAIT_MS = 60_000;
 /** Matches server `LIMITS.CAPTION_LEN` (surrogate-safe cut). */
 export const STREAM_MAX_CHARS = 500;
+const MAX_ENTRIES = 64;
 
 function sliceSafe(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -59,10 +58,13 @@ function sliceSafe(text: string, max: number): string {
   return text.slice(0, end);
 }
 
-interface ActiveStream {
+type StreamPhase = "streaming" | "awaiting" | "timed-out" | "aborted" | "committed";
+
+interface StreamEntry {
   id: string;
   utt: number;
-  body: StreamBody;
+  phase: StreamPhase;
+  body: StreamBody | null;
   lastIndex: number;
   raw: string;
   text: string;
@@ -74,33 +76,11 @@ interface ActiveStream {
   overdueTimer: ReturnType<typeof setTimeout> | null;
 }
 
-interface AwaitingStream {
-  id: string;
-  utt: number;
-  body: StreamBody;
-  timer: ReturnType<typeof setTimeout> | null;
-}
-
-function capSet(set: Set<string>, id: string, limit: number): void {
-  set.delete(id);
-  set.add(id);
-  if (set.size > limit) {
-    const oldest = set.values().next().value;
-    if (oldest !== undefined) set.delete(oldest);
-  }
-}
-
 export class StreamRelay {
-  private current: ActiveStream | null = null;
-  /** Streams that received `last: true` and are waiting quietly for their paired `tools/call` (RFC-017 §4.5). */
-  private awaitingCall = new Map<string, AwaitingStream>();
-  /** Remembered `toolCallId -> utt` for timed-out streams: chunks are dropped (§4.1), late `tools/call` reconciles (§3.4). */
-  private timedOutTools = new Map<string, number>();
-  /** Committed `toolCallId`s: duplicate `tools/call` commits once and late chunks are dropped. */
-  private committedTools = new Set<string>();
-  /** Closed `toolCallId`s (aborted, superseded, or consumed by a call): late chunks are dropped. */
-  private closedTools = new Set<string>();
-  /** Per-speaker monotonic utterance counter starting at 1 (S7). */
+  /** Single source of truth for every `toolCallId`'s lifecycle phase. */
+  private entries = new Map<string, StreamEntry>();
+  /** Currently streaming entry (if any; always in `this.entries` with `phase === "streaming"`). */
+  private current: StreamEntry | null = null;
   private nextUtt = 0;
 
   constructor(
@@ -108,85 +88,53 @@ export class StreamRelay {
     private readonly overdueMs = STREAM_OVERDUE_MS,
     private readonly maxChars = STREAM_MAX_CHARS,
     private readonly now: () => number = () => performance.now(),
-    private readonly callWaitMs = STREAM_CALL_WAIT_MS,
   ) {}
 
-  private clearTimers(s: ActiveStream): void {
-    if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
-    if (s.overdueTimer) { clearTimeout(s.overdueTimer); s.overdueTimer = null; }
+  private clearTimers(e: StreamEntry): void {
+    if (e.flushTimer) { clearTimeout(e.flushTimer); e.flushTimer = null; }
+    if (e.overdueTimer) { clearTimeout(e.overdueTimer); e.overdueTimer = null; }
   }
 
-  private rememberTimedOutTool(id: string, utt: number): void {
-    this.timedOutTools.delete(id);
-    this.timedOutTools.set(id, utt);
-    if (this.timedOutTools.size > 32) {
-      const oldest = this.timedOutTools.keys().next().value;
-      if (oldest !== undefined) this.timedOutTools.delete(oldest);
+  private put(e: StreamEntry): void {
+    this.entries.delete(e.id);
+    this.entries.set(e.id, e);
+    while (this.entries.size > MAX_ENTRIES) {
+      let victim: StreamEntry | undefined;
+      for (const candidate of this.entries.values()) {
+        if (candidate !== this.current) { victim = candidate; break; }
+      }
+      if (!victim) break;
+      this.clearTimers(victim);
+      this.entries.delete(victim.id);
     }
   }
 
-  private abortStream(s: ActiveStream, rememberTimedOut = false): void {
-    this.clearTimers(s);
-    if (this.current === s) this.current = null;
-    if (rememberTimedOut) {
-      if (s.shown) this.rememberTimedOutTool(s.id, s.utt);
-      else capSet(this.closedTools, s.id, 64);
-    } else {
-      capSet(this.closedTools, s.id, 64);
-    }
-    if (s.shown) {
-      // Empty text: each listener already holds what it saw, so latecomers never receive un-heard text.
-      s.body.caption("", s.utt, "aborted");
-    }
+  private closedStub(id: string, phase: "aborted" | "committed"): StreamEntry {
+    return { id, utt: 0, phase, body: null, lastIndex: -1, raw: "", text: "", shown: false, lastSentText: "", lastSentAt: 0, dirty: false, flushTimer: null, overdueTimer: null };
   }
 
-  private armOverdue(s: ActiveStream): void {
-    if (s.overdueTimer) clearTimeout(s.overdueTimer);
-    s.overdueTimer = setTimeout(() => {
-      s.overdueTimer = null;
-      if (this.current === s) this.abortStream(s, true);
+  private closeStreaming(e: StreamEntry, phase: "aborted" | "timed-out"): void {
+    this.clearTimers(e);
+    if (this.current === e) this.current = null;
+    e.phase = phase;
+    if (e.shown && e.body) e.body.caption("", e.utt, "aborted");
+  }
+
+  private armOverdue(e: StreamEntry): void {
+    if (e.overdueTimer) clearTimeout(e.overdueTimer);
+    e.overdueTimer = setTimeout(() => {
+      e.overdueTimer = null;
+      if (this.current === e && e.phase === "streaming") this.closeStreaming(e, "timed-out");
     }, this.overdueMs);
   }
 
-  private parkAwaiting(s: ActiveStream): void {
-    this.clearTimers(s);
-    if (this.current === s) this.current = null;
-    if (!s.shown) {
-      // Whitespace-only final stream: mark closed so a later chunk cannot revive it.
-      capSet(this.closedTools, s.id, 64);
-      return;
-    }
-    const entry: AwaitingStream = {
-      id: s.id,
-      utt: s.utt,
-      body: s.body,
-      timer: setTimeout(() => {
-        entry.timer = null;
-        if (this.awaitingCall.get(s.id) !== entry) return;
-        this.awaitingCall.delete(s.id);
-        this.rememberTimedOutTool(entry.id, entry.utt);
-        entry.body.caption("", entry.utt, "aborted");
-      }, this.callWaitMs),
-    };
-    this.awaitingCall.set(s.id, entry);
-    if (this.awaitingCall.size > 16) {
-      const oldest = this.awaitingCall.values().next().value as AwaitingStream | undefined;
-      if (oldest) {
-        if (oldest.timer) clearTimeout(oldest.timer);
-        this.awaitingCall.delete(oldest.id);
-        this.rememberTimedOutTool(oldest.id, oldest.utt);
-        oldest.body.caption("", oldest.utt, "aborted");
-      }
-    }
-  }
-
-  private sendChunk(s: ActiveStream, now: number, last = false): void {
-    if (!s.text) return;
-    s.dirty = false;
-    s.shown = true;
-    s.lastSentText = s.text;
-    s.lastSentAt = now;
-    s.body.caption(s.text, s.utt, "streaming", last ? { last: true } : undefined);
+  private sendChunk(e: StreamEntry, now: number, last = false): void {
+    if (!e.text || !e.body) return;
+    e.dirty = false;
+    e.shown = true;
+    e.lastSentText = e.text;
+    e.lastSentAt = now;
+    e.body.caption(e.text, e.utt, "streaming", last ? { last: true } : undefined);
   }
 
   /** Handle MCPL RFC-017 `tools/input/chunk` for `say`'s `text` argument. */
@@ -197,55 +145,48 @@ export class StreamRelay {
     const index = typeof params?.index === "number" ? params.index : NaN;
     const delta = typeof params?.delta === "string" ? params.delta : null;
     if (!toolCallId || name !== "say" || argument !== "text" || !Number.isInteger(index) || index < 0 || delta === null) return;
-    // RFC-017 §4.1 & SHOULD 3: never resurrect a timed-out, aborted, already-finished, or committed toolCallId.
-    if (this.timedOutTools.has(toolCallId) || this.committedTools.has(toolCallId) || this.closedTools.has(toolCallId) || this.awaitingCall.has(toolCallId)) return;
+
+    let e = this.entries.get(toolCallId);
+    // Drop chunks for any already-finished, timed-out (§4.1), aborted, or committed toolCallId.
+    if (e && e.phase !== "streaming") return;
 
     const isLast = params.last === true;
     const now = this.now();
-    let s = this.current;
-    if (!s || s.id !== toolCallId) {
+    if (!e) {
       // Only a stream still open WITHOUT `last: true` is superseded with an abort seam.
-      if (s) this.abortStream(s, false);
-      s = {
-        id: toolCallId,
-        utt: ++this.nextUtt,
-        body,
-        lastIndex: -1,
-        raw: "",
-        text: "",
-        shown: false,
-        lastSentText: "",
-        lastSentAt: 0,
-        dirty: false,
-        flushTimer: null,
-        overdueTimer: null,
+      if (this.current) this.closeStreaming(this.current, "aborted");
+      e = {
+        id: toolCallId, utt: ++this.nextUtt, phase: "streaming", body,
+        lastIndex: -1, raw: "", text: "", shown: false, lastSentText: "", lastSentAt: 0, dirty: false,
+        flushTimer: null, overdueTimer: null,
       };
-      this.current = s;
+      this.current = e;
+      this.put(e);
     } else {
-      s.body = body;
+      e.body = body;
     }
 
-    if (index <= s.lastIndex) return;
-    s.lastIndex = index;
+    if (index <= e.lastIndex) return;
+    e.lastIndex = index;
 
-    if (delta && s.raw.length < this.maxChars * 2) s.raw += delta;
-    s.text = sliceSafe(s.raw.trimStart(), this.maxChars);
+    if (delta && e.raw.length < this.maxChars * 2) e.raw += delta;
+    e.text = sliceSafe(e.raw.trimStart(), this.maxChars);
 
-    if (s.text) {
-      if (!s.shown) {
+    if (e.text) {
+      if (!e.shown) {
         onFirstText?.();
-        this.sendChunk(s, now, isLast);
-      } else if (isLast || s.text !== s.lastSentText) {
-        const elapsed = now - s.lastSentAt;
+        this.sendChunk(e, now, isLast);
+      } else if (isLast || e.text !== e.lastSentText) {
+        const elapsed = now - e.lastSentAt;
         if (isLast || elapsed >= this.cadenceMs) {
-          if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
-          this.sendChunk(s, now, isLast);
+          if (e.flushTimer) { clearTimeout(e.flushTimer); e.flushTimer = null; }
+          this.sendChunk(e, now, isLast);
         } else {
-          s.dirty = true;
-          if (!s.flushTimer) {
-            s.flushTimer = setTimeout(() => {
-              s.flushTimer = null;
-              if (this.current === s && s.dirty) this.sendChunk(s, this.now(), false);
+          e.dirty = true;
+          if (!e.flushTimer) {
+            e.flushTimer = setTimeout(() => {
+              e.flushTimer = null;
+              if (this.current === e && e.phase === "streaming" && e.dirty) this.sendChunk(e, this.now(), false);
             }, Math.max(1, this.cadenceMs - elapsed));
           }
         }
@@ -253,10 +194,12 @@ export class StreamRelay {
     }
 
     if (isLast) {
-      // Quietly move to awaitingCall (no aborted seam; longer callWaitMs timer) so a second `say` in this turn can start cleanly.
-      this.parkAwaiting(s);
-    } else if (s.text) {
-      this.armOverdue(s);
+      this.clearTimers(e);
+      if (this.current === e) this.current = null;
+      // Whitespace-only final stream closes as aborted so late chunks cannot revive it; otherwise parks quietly awaiting tools/call.
+      e.phase = e.shown ? "awaiting" : "aborted";
+    } else if (e.text) {
+      this.armOverdue(e);
     }
   }
 
@@ -264,77 +207,58 @@ export class StreamRelay {
   toolAbort(params: ToolInputAbortParams): void {
     const toolCallId = typeof params?.toolCallId === "string" ? params.toolCallId : "";
     if (!toolCallId) return;
-    capSet(this.closedTools, toolCallId, 64);
-    this.timedOutTools.delete(toolCallId);
-    const s = this.current;
-    if (s && s.id === toolCallId) {
-      this.abortStream(s, false);
-      return;
-    }
-    const awaiting = this.awaitingCall.get(toolCallId);
-    if (awaiting) {
-      if (awaiting.timer) clearTimeout(awaiting.timer);
-      this.awaitingCall.delete(toolCallId);
-      awaiting.body.caption("", awaiting.utt, "aborted");
+    const e = this.entries.get(toolCallId);
+    if (!e) { this.put(this.closedStub(toolCallId, "aborted")); return; }
+    if (e.phase === "streaming" || e.phase === "awaiting") {
+      this.closeStreaming(e, "aborted");
+    } else if (e.phase === "timed-out") {
+      e.phase = "aborted";
     }
   }
 
   /** Has this `toolCallId` already committed a durable `say`? Duplicate calls commit once. */
   isCommitted(toolCallId: string): boolean {
-    return !!toolCallId && this.committedTools.has(toolCallId);
+    return !!toolCallId && this.entries.get(toolCallId)?.phase === "committed";
   }
 
   /** Record a committed `toolCallId` so duplicate `tools/call` commits once and late chunks drop. */
   markCommitted(toolCallId: string): void {
     if (!toolCallId) return;
-    capSet(this.committedTools, toolCallId, 64);
-    capSet(this.closedTools, toolCallId, 64);
+    const e = this.entries.get(toolCallId);
+    if (e) { this.clearTimers(e); if (this.current === e) this.current = null; e.phase = "committed"; }
+    else this.put(this.closedStub(toolCallId, "committed"));
   }
 
   /** Consume a streamed `say` when its paired `tools/call` arrives (`_meta["mcpl/toolCallId"]`).
-   *  Returns the stream's `utt` (even if the stream already timed out per RFC-017 §3.4 so the late call still commits
-   *  and swaps the bubble by ID), or `null` for an ordinary non-streamed call. Also closes the id against post-call chunks. */
+   *  Returns the stream's `utt` (for `streaming`, `awaiting`, or `timed-out` per §3.4), or `null` for an ordinary call. */
   consumeToolCall(toolCallId: string): number | null {
     if (!toolCallId) return null;
-    capSet(this.closedTools, toolCallId, 64);
-    const s = this.current;
-    if (s && s.id === toolCallId) {
-      this.clearTimers(s);
-      this.current = null;
-      return s.shown ? s.utt : null;
-    }
-    const awaiting = this.awaitingCall.get(toolCallId);
-    if (awaiting) {
-      if (awaiting.timer) clearTimeout(awaiting.timer);
-      this.awaitingCall.delete(toolCallId);
-      return awaiting.utt;
-    }
-    const timedOutUtt = this.timedOutTools.get(toolCallId);
-    if (timedOutUtt !== undefined) {
-      this.timedOutTools.delete(toolCallId);
-      return timedOutUtt;
+    const e = this.entries.get(toolCallId);
+    if (!e) { this.put(this.closedStub(toolCallId, "aborted")); return null; }
+    if (e.phase === "streaming" || e.phase === "awaiting" || e.phase === "timed-out") {
+      this.clearTimers(e);
+      if (this.current === e) this.current = null;
+      e.phase = "aborted";
+      return e.shown ? e.utt : null;
     }
     return null;
   }
 
   /** Stop any active or awaiting streams on disconnect, travel, leave, or grant revocation. */
   stop(reason: "abort" | "silent" = "abort"): void {
-    const s = this.current;
-    if (s) {
-      if (reason === "abort") this.abortStream(s, false);
-      else { this.clearTimers(s); this.current = null; }
+    for (const e of this.entries.values()) {
+      this.clearTimers(e);
+      if (reason === "abort" && (e.phase === "streaming" || e.phase === "awaiting") && e.shown && e.body) {
+        e.body.caption("", e.utt, "aborted");
+      }
     }
-    for (const entry of this.awaitingCall.values()) {
-      if (entry.timer) clearTimeout(entry.timer);
-      if (reason === "abort") entry.body.caption("", entry.utt, "aborted");
-    }
-    this.awaitingCall.clear();
-    this.timedOutTools.clear();
-    this.committedTools.clear();
-    this.closedTools.clear();
+    this.current = null;
+    this.entries.clear();
   }
 
   get active(): boolean {
-    return this.current !== null || this.awaitingCall.size > 0;
+    if (this.current !== null) return true;
+    for (const e of this.entries.values()) if (e.phase === "awaiting") return true;
+    return false;
   }
 }

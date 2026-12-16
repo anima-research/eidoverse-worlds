@@ -43,7 +43,8 @@ export type LiveOpts = { /** the act rate (server/config.ts RATE_POLICY); defaul
   /** proximity & audio-volume speech gate (#67): whether `actor` could hear `seq` live */ sayAudible?: (actor: string, seq: number) => boolean;
   /** proximity & audio-volume script gate (#67): whether a script on `scriptEntityId` may hear a say by `speakerActor` */ scriptHearsSay?: (st: any, scriptEntityId: string, sponsorActor: string | null, speakerActor: string) => boolean;
   /** proximity & audio-volume privacy check (#67): whether `speakerActor` is currently inside an inOut===0 booth */ sayIsPrivate?: (speakerActor: string) => boolean;
-  /** streaming say utterance validation (#33 S7): consume a stream `utt` opened by `actor` */ admitStreamUtt?: (actor: string, utt: number) => boolean;
+  /** body-advertised contact points (#14) for `actor`, read from their body asset */ bodyContactsOf?: (actor: string) => Record<string, Any> | null;
+  /** body-local coordinate extent (#14) for `actor`, read from their body asset */ bodyBoundsOf?: (actor: string) => Any;
   /** target-authored clear of active incoming reaches (#183) */ clearIncomingReaches?: (target: string, from: string | null, limb: string | null) => Any[] | null;
   /** a sim checkpoint once `every` entries follow the last one (authority checkpointSim; server policy SIM_CHECKPOINT_EVERY); none: only after launches */ simCheckpoint?: { every: number };
   /** the derived fold cache (server/statecache.ts): written every `every` entries; onRefold after a re-derive disagreed */ stateCache?: { every: number; onRefold?: () => void };
@@ -124,7 +125,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   if (!cv.ok) console.warn(`[world:${name}] read-only: ${cv.why} (expected ${cv.expected}, held ${cv.held ?? "none"}); no key is minted`);
   const w: Any = worldOf({
     name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs,
-    scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, sayAudible: opts.sayAudible, scriptHearsSay: opts.scriptHearsSay, sayIsPrivate: opts.sayIsPrivate, admitStreamUtt: opts.admitStreamUtt, clearIncomingReaches: opts.clearIncomingReaches,
+    scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, sayAudible: opts.sayAudible, scriptHearsSay: opts.scriptHearsSay, sayIsPrivate: opts.sayIsPrivate, bodyContactsOf: opts.bodyContactsOf, bodyBoundsOf: opts.bodyBoundsOf, clearIncomingReaches: opts.clearIncomingReaches,
     writeLine: (line: string) => appendDurable(logPath, line),
     presence: { bodies: {}, holds: {}, ...loadConsent(dir) }, savePresence: saveConsent(dir),
     custody: cv.ok ? custodyAt(custodyFile) : readOnlyCustody(custodyFile, cv.why), provenance: serverProvenance,
