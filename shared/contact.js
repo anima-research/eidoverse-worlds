@@ -1,5 +1,5 @@
 import { fromBody } from './joints.js';
-import { humanBones } from './rig.js';
+import { humanBones, walkGltfGraph } from './rig.js';
 
 /** @typedef {{bone?: string, node?: string, nodeIndex?: number, offset?: number[], normal?: number[], from?: number[], tier: 'social'|'familiar'|'intimate', tags?: string[], declared?: boolean, how?: 'declared'|'bounds', of?: string, toward?: string, extendFrom?: string, along?: number, radius?: number, atBone?: string, fallbackOffset?: number[]}} ContactPoint */
 
@@ -150,11 +150,69 @@ export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex
 /** @typedef {{humanoid: boolean, receivers: ContactReceiver[], meshBox?: {min: number[], max: number[]} | null}} BodyBounds */
 
 const clampNum = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-const inBodyClamp = (p) => fin3(p)
-  && Math.abs(p[0]) <= MAX_CONTACT_EXTENT_M
-  && Math.abs(p[2]) <= MAX_CONTACT_EXTENT_M
-  && p[1] >= MIN_CONTACT_Y_M
-  && p[1] <= MAX_CONTACT_Y_M;
+
+/** Fail-closed body extent covering the full body clamp: returned when a body asset file exists on disk
+ *  but fails to parse, so coordinate gating refuses touches anywhere in the clamp instead of failing open. */
+export const FAIL_CLOSED_BODY_BOUNDS = Object.freeze({
+  humanoid: false,
+  receivers: Object.freeze([]),
+  meshBox: Object.freeze({
+    min: Object.freeze([-MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, -MAX_CONTACT_EXTENT_M]),
+    max: Object.freeze([MAX_CONTACT_EXTENT_M, MAX_CONTACT_Y_M, MAX_CONTACT_EXTENT_M]),
+  }),
+});
+
+const BODY_CLAMP_MIN = [-MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, -MAX_CONTACT_EXTENT_M];
+const BODY_CLAMP_MAX = [MAX_CONTACT_EXTENT_M, MAX_CONTACT_Y_M, MAX_CONTACT_EXTENT_M];
+
+function clipSegmentToBox(a, b, min, max) {
+  let t0 = 0, t1 = 1;
+  for (let k = 0; k < 3; k++) {
+    const d = b[k] - a[k];
+    if (Math.abs(d) < 1e-12) {
+      if (a[k] < min[k] || a[k] > max[k]) return null;
+    } else {
+      let lo = (min[k] - a[k]) / d;
+      let hi = (max[k] - a[k]) / d;
+      if (lo > hi) { const tmp = lo; lo = hi; hi = tmp; }
+      if (lo > t0) t0 = lo;
+      if (hi < t1) t1 = hi;
+      if (t0 > t1) return null;
+    }
+  }
+  const lerp = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  return [lerp(t0), lerp(t1)];
+}
+
+const samePt = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6 && Math.abs(a[2] - b[2]) < 1e-6;
+
+/** Clip a 3D polyline (or single point) against an axis-aligned box (default: the body clamp).
+ *  Returns an array of contiguous in-box polylines, preserving the in-box portion of any segment crossing
+ *  the boundary while keeping every vertex strictly inside `[min, max]`. */
+export function clipPolylineToBox(rawPts, min = BODY_CLAMP_MIN, max = BODY_CLAMP_MAX) {
+  const pts = (Array.isArray(rawPts) ? rawPts : []).filter(fin3);
+  if (!pts.length) return [];
+  if (pts.length === 1) {
+    const p = pts[0];
+    return (p[0] >= min[0] && p[0] <= max[0] && p[1] >= min[1] && p[1] <= max[1] && p[2] >= min[2] && p[2] <= max[2])
+      ? [[p.slice()]]
+      : [];
+  }
+  const runs = [];
+  let cur = null;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const clipped = clipSegmentToBox(pts[i], pts[i + 1], min, max);
+    if (!clipped) { cur = null; continue; }
+    const [c0, c1] = clipped;
+    if (cur && samePt(cur[cur.length - 1], c0)) {
+      if (!samePt(c0, c1)) cur.push(c1);
+    } else {
+      cur = samePt(c0, c1) ? [c0] : [c0, c1];
+      runs.push(cur);
+    }
+  }
+  return runs;
+}
 
 /** Shared anchor resolver used by browser `landmarks.js`, MCPL `ReachBody`, and server `bodyProfileFromGltf`. */
 export function resolveContactAnchor(spec, { boneNode, rawNode, rootNode }) {
@@ -179,16 +237,15 @@ export function contactAnchorPosition(spec, anchorCtx) {
   return { at, base: fin3(base) ? base : null };
 }
 
-/** Walk a glTF scene graph once (cycle-safe) for mesh bounds, parent links, and node rest-pose world transforms. */
+/** Walk a glTF scene graph once (via shared `walkGltfGraph`: cycle-safe, no depth cap, malformed-children safe)
+ *  for mesh bounds, parent links, and node rest-pose world transforms. */
 function walkGltfScene(gltf) {
   const accessors = Array.isArray(gltf?.accessors) ? gltf.accessors : [];
   const meshes = Array.isArray(gltf?.meshes) ? gltf.meshes : [];
-  const nodes = Array.isArray(gltf?.nodes) ? gltf.nodes : [];
+  const { nodes, parentOf, byName, order } = walkGltfGraph(gltf);
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   const nodeWorlds = new Array(nodes.length).fill(null);
-  const parentOf = new Map();
-  const byName = new Map();
   const grow = (x, y, z) => {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
     if (x < min[0]) min[0] = x; if (x > max[0]) max[0] = x;
@@ -240,27 +297,14 @@ function walkGltfScene(gltf) {
     }
   };
   const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  const seen = new Set();
-  const visit = (idx, parentM, depth) => {
-    if (depth > 64 || seen.has(idx) || !nodes[idx]) return;
-    seen.add(idx);
-    const m = mulMat(parentM, nodeMat(nodes[idx]));
-    nodeWorlds[idx] = m;
-    if (typeof nodes[idx].name === 'string' && nodes[idx].name && !byName.has(nodes[idx].name)) byName.set(nodes[idx].name, idx);
-    if (Number.isInteger(nodes[idx].mesh)) addMesh(nodes[idx].mesh, m);
-    for (const ch of Array.isArray(nodes[idx].children) ? nodes[idx].children : []) {
-      if (!parentOf.has(ch)) parentOf.set(ch, idx);
-      visit(ch, m, depth + 1);
+  if (nodes.length) {
+    for (const idx of order) {
+      const pIdx = parentOf.get(idx);
+      const parentM = (pIdx !== undefined && nodeWorlds[pIdx]) ? nodeWorlds[pIdx] : ID;
+      const m = mulMat(parentM, nodeMat(nodes[idx]));
+      nodeWorlds[idx] = m;
+      if (Number.isInteger(nodes[idx]?.mesh)) addMesh(nodes[idx].mesh, m);
     }
-  };
-  const sceneIdx = Number.isInteger(gltf?.scene) ? gltf.scene : 0;
-  const roots = Array.isArray(gltf?.scenes?.[sceneIdx]?.nodes) ? gltf.scenes[sceneIdx].nodes : null;
-  if (roots) {
-    for (const r of roots) visit(r, ID, 0);
-  } else if (nodes.length) {
-    const childSet = new Set();
-    for (const n of nodes) for (const ch of Array.isArray(n?.children) ? n.children : []) childSet.add(ch);
-    for (let i = 0; i < nodes.length; i++) if (!childSet.has(i)) visit(i, ID, 0);
   } else {
     for (let i = 0; i < meshes.length; i++) addMesh(i, ID);
   }
@@ -373,10 +417,11 @@ export function extentFromContacts(contacts) {
   const entries = contacts instanceof Map ? [...contacts.entries()] : Object.entries(contacts);
   for (const [name, spec] of entries) {
     if (!spec?.declared || spec.bone || spec.node || spec.nodeIndex !== undefined) continue;
-    if (!fin3(spec.offset) || !inBodyClamp(spec.offset)) continue;
+    const clipped = clipPolylineToBox([spec.offset]);
+    if (!clipped.length) continue;
     receivers.push({
       name,
-      pts: [spec.offset.slice()],
+      pts: clipped[0],
       radius: receiverRadius(spec),
       cls: spec.tier === 'intimate' ? 'intimate' : 'touch',
     });
@@ -418,26 +463,26 @@ export function bodyProfileFromGltf(gltf, anchorCtx) {
     const nodeIdx = (!spec.bone && (spec.nodeIndex !== undefined || spec.node))
       ? (Number.isInteger(spec.nodeIndex) ? spec.nodeIndex : (spec.node ? (scene.byName.get(spec.node) ?? null) : null))
       : null;
-    const pts = [];
-    if (inBodyClamp(pos.at)) pts.push(pos.at);
+    const rawPts = [pos.at];
     if (nodeIdx !== null) {
-      // Walk the full raw-node parent chain (cycle-guarded) up to the nearest humanoid ancestor, keeping every in-clamp
-      // point so a tail or wing extending past the clamp still covers its in-clamp base. On non-humanoid bodies (no
-      // humanoid ancestor), the chain naturally terminates at the scene root.
+      // Walk the full raw-node parent chain (cycle-guarded, no depth cap) up to the nearest humanoid ancestor.
+      // Clipping the whole polyline with `clipPolylineToBox` preserves the in-clamp segment of any tail/wing
+      // extending past the clamp while preventing far-off ancestors from inflating the body outside the clamp.
       const seen = new Set([nodeIdx]);
       let cur = scene.parentOf.get(nodeIdx);
       while (cur != null && !seen.has(cur)) {
         seen.add(cur);
         const pp = rawNodeOrigin(cur);
-        if (pp && inBodyClamp(pp)) pts.push(pp);
+        if (pp) rawPts.push(pp);
         if (humanoidNodes.has(cur)) break;
         cur = scene.parentOf.get(cur);
       }
-    } else if (spec.bone && pos.base && inBodyClamp(pos.base)) {
+    } else if (spec.bone && pos.base) {
       const dx = pos.at[0] - pos.base[0], dy = pos.at[1] - pos.base[1], dz = pos.at[2] - pos.base[2];
-      if (!pts.length || Math.hypot(dx, dy, dz) > 0.05) pts.push(pos.base);
+      if (Math.hypot(dx, dy, dz) > 0.05) rawPts.push(pos.base);
     }
-    if (!pts.length) continue;
+    const clippedRuns = clipPolylineToBox(rawPts);
+    if (!clippedRuns.length) continue;
     const radius = (!spec.declared && spec.how === 'bounds' && name === 'center' && scene.meshBounds)
       ? clampNum(Math.max(
         (scene.meshBounds.max[0] - scene.meshBounds.min[0]) / 2,
@@ -445,7 +490,10 @@ export function bodyProfileFromGltf(gltf, anchorCtx) {
         (scene.meshBounds.max[2] - scene.meshBounds.min[2]) / 2,
       ), DEFAULT_RECEIVER_RADIUS, MAX_RECEIVER_RADIUS)
       : receiverRadius(spec);
-    receivers.push({ name, pts, radius, cls: spec.tier === 'intimate' ? 'intimate' : 'touch' });
+    for (const pts of clippedRuns) {
+      receivers.push({ name, pts, radius, cls: spec.tier === 'intimate' ? 'intimate' : 'touch' });
+      if (receivers.length >= MAX_CONTACT_POINTS) break;
+    }
     if (receivers.length >= MAX_CONTACT_POINTS) break;
   }
   const meshBox = !humanoid && scene.meshBounds

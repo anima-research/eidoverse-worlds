@@ -348,6 +348,54 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     pointClass([0, 0, 0], [0, 1.0, -1.45], overTail.bounds) === 'intimate'
     && pointClass([0, 0, 0], [0, 1.0, -2.0], overTail.bounds) === 'intimate'
     && pointClass([0, 0, 0], [0, 1.0, -2.8], overTail.bounds) === null);
+  // R7 S1 (clipPolylineToBox): a single segment crossing the clamp boundary (-3.2 m) gates its entire in-clamp span up to -2.5 m
+  const crossTail = profileOf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: 'Hips', translation: [0, 1.0, 0], children: [1] },
+      { name: 'LongTailTip', translation: [0, 0, -3.2], extras: { eidoverse: { contact: { name: 'long_tail', tier: 'intimate' } } } },
+    ],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  check('#14 R7 S1 clipPolylineToBox covers the in-clamp span (-2.0 m, -2.4 m) of a tail whose tip sits at -3.2 m',
+    pointClass([0, 0, 0], [0, 1.0, -2.0], crossTail.bounds) === 'intimate'
+    && pointClass([0, 0, 0], [0, 1.0, -2.4], crossTail.bounds) === 'intimate'
+    && pointClass([0, 0, 0], [0, 1.0, -3.0], crossTail.bounds) === null);
+  // R7 S2 (shared walker, no depth-64 cap): a 70-joint tail covers base, mid-shaft, and tip without depth truncation
+  const deepNodes: any[] = [{ name: 'Hips', translation: [0, 1.0, 0], children: [1] }];
+  for (let i = 1; i <= 70; i++) {
+    deepNodes.push({
+      name: `DTail${i}`,
+      translation: [0, 0, -0.03], // 70 * -0.03 = -2.10 m
+      ...(i < 70 ? { children: [i + 1] } : { extras: { eidoverse: { contact: { name: 'deep_tail', tier: 'social' } } } }),
+    });
+  }
+  const deepTail = profileOf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: deepNodes,
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  check('#14 R7 S2 shared graph walker has no depth-64 cap (70-joint tail covered at base, mid-shaft, and tip)',
+    pointClass([0, 0, 0], [0, 1.0, -0.35], deepTail.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.0, -1.05], deepTail.bounds) === 'touch'
+    && pointClass([0, 0, 0], [0, 1.0, -2.10], deepTail.bounds) === 'touch');
+  // R7 S4 (clipNoFilter): a chain with an ancestor at 400 m stays strictly inside the clamp (never captures 100 m or 3.0 m)
+  const anc400 = profileOf({
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: 'Hips', translation: [0, 1.0, 0], children: [1] },
+      { name: 'FarAnc', translation: [400, 0, 0], children: [2] },
+      { name: 'BackIn', translation: [-399.8, 0, 0], extras: { eidoverse: { contact: { name: 'back_in', tier: 'social' } } } },
+    ],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  check('#14 R7 S4 chain ancestor at 400 m is clipped to the clamp box (100 m and 3.0 m stay null; in-clamp tip stays gated)',
+    pointClass([0, 0, 0], [100, 1.0, 0], anc400.bounds) === null
+    && pointClass([0, 0, 0], [3.0, 1.0, 0], anc400.bounds) === null
+    && pointClass([0, 0, 0], [0.2, 1.0, 0], anc400.bounds) === 'touch');
   // R5 M1: 0.35 m radius cap on in-clamp point (kills all radius-clamp mutants) + 64-point cap
   const bigRad = profileOf({
     asset: { version: '2.0', extras: { eidoverse: { contacts: { big: { offset: [0, 1.0, 0.2], radius: 99, tier: 'social' } } } } },

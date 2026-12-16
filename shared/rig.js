@@ -45,6 +45,50 @@ export const PARENT = {
   rightUpperLeg: 'hips', rightLowerLeg: 'rightUpperLeg', rightFoot: 'rightLowerLeg',
 };
 
+/** One shared, cycle-safe glTF node graph walker (shared by rig.js and contact.js).
+ *  Matches GLTFLoader's tolerance for malformed `children` (guards `Array.isArray`, never throws on `children: {}`),
+ *  has NO depth cap (iterative DFS with a visited set), and returns `{ nodes, parentOf, byName, order }`. */
+export function walkGltfGraph(g) {
+  const nodes = Array.isArray(g?.nodes) ? g.nodes : [];
+  const parentOf = new Map();
+  const byName = new Map();
+  const order = [];
+  const seen = new Set();
+  const visitFrom = (rootIdx) => {
+    if (!Number.isInteger(rootIdx) || rootIdx < 0 || rootIdx >= nodes.length || seen.has(rootIdx)) return;
+    const stack = [rootIdx];
+    while (stack.length) {
+      const idx = stack.pop();
+      if (seen.has(idx) || !nodes[idx] || typeof nodes[idx] !== 'object') continue;
+      seen.add(idx);
+      order.push(idx);
+      const n = nodes[idx];
+      if (typeof n.name === 'string' && n.name && !byName.has(n.name)) byName.set(n.name, idx);
+      if (!Array.isArray(n.children)) continue;
+      for (let k = n.children.length - 1; k >= 0; k--) {
+        const ch = n.children[k];
+        if (!Number.isInteger(ch) || ch < 0 || ch >= nodes.length) continue;
+        if (!parentOf.has(ch) && ch !== idx) parentOf.set(ch, idx);
+        if (!seen.has(ch)) stack.push(ch);
+      }
+    }
+  };
+  const sceneIdx = Number.isInteger(g?.scene) ? g.scene : 0;
+  const roots = Array.isArray(g?.scenes?.[sceneIdx]?.nodes) ? g.scenes[sceneIdx].nodes : null;
+  if (roots) {
+    for (const r of roots) visitFrom(r);
+  }
+  const childSet = new Set();
+  for (let i = 0; i < nodes.length; i++) {
+    const ch = nodes[i]?.children;
+    if (!Array.isArray(ch)) continue;
+    for (const c of ch) if (Number.isInteger(c) && c >= 0 && c < nodes.length) childSet.add(c);
+  }
+  for (let i = 0; i < nodes.length; i++) if (!seen.has(i) && !childSet.has(i)) visitFrom(i);
+  for (let i = 0; i < nodes.length; i++) if (!seen.has(i)) visitFrom(i);
+  return { nodes, parentOf, byName, order };
+}
+
 /** The helpers that need vector maths, bound to the host's THREE (so this file imports none). */
 export function rigMath(THREE) {
   /** World rest position of any node, by walking the TRS tree. */
@@ -64,23 +108,40 @@ export function rigMath(THREE) {
   }
 
   function worldMatrices(g) {
-    const parent = new Map();
-    g.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => parent.set(c, i)));
+    const { nodes, parentOf } = walkGltfGraph(g);
     const memo = new Map();
-    const localMatrix = (n) => (n.matrix
-      ? new THREE.Matrix4().fromArray(n.matrix)
-      : new THREE.Matrix4().compose(
-        new THREE.Vector3(...(n.translation ?? [0, 0, 0])),
-        new THREE.Quaternion(...(n.rotation ?? [0, 0, 0, 1])),
-        new THREE.Vector3(...(n.scale ?? [1, 1, 1])),
-      ));
+    const finArr = (a, len) => Array.isArray(a) && a.length === len && a.every(Number.isFinite);
+    const localMatrix = (n) => {
+      if (!n || typeof n !== 'object') return new THREE.Matrix4();
+      if (finArr(n.matrix, 16)) return new THREE.Matrix4().fromArray(n.matrix);
+      const t = finArr(n.translation, 3) ? n.translation : [0, 0, 0];
+      const r = finArr(n.rotation, 4) ? n.rotation : [0, 0, 0, 1];
+      const s = finArr(n.scale, 3) ? n.scale : [1, 1, 1];
+      return new THREE.Matrix4().compose(
+        new THREE.Vector3(t[0], t[1], t[2]),
+        new THREE.Quaternion(r[0], r[1], r[2], r[3]),
+        new THREE.Vector3(s[0], s[1], s[2]),
+      );
+    };
     const world = (i) => {
       if (memo.has(i)) return memo.get(i);
-      const m = localMatrix(g.nodes[i]);
-      const p = parent.get(i);
-      const out = p === undefined ? m : world(p).clone().multiply(m);
-      memo.set(i, out);
-      return out;
+      // Iterative ancestor chain (no recursion depth cap, cycle-safe)
+      const chain = [];
+      const seen = new Set();
+      let cur = i;
+      while (cur != null && !memo.has(cur) && !seen.has(cur) && cur >= 0 && cur < nodes.length) {
+        seen.add(cur);
+        chain.push(cur);
+        cur = parentOf.get(cur);
+      }
+      let acc = (cur != null && memo.has(cur)) ? memo.get(cur) : null;
+      for (let k = chain.length - 1; k >= 0; k--) {
+        const idx = chain[k];
+        const m = localMatrix(nodes[idx]);
+        acc = acc ? acc.clone().multiply(m) : m;
+        memo.set(idx, acc);
+      }
+      return memo.get(i) ?? new THREE.Matrix4();
     };
     return world;
   }
@@ -147,8 +208,7 @@ export function rigMath(THREE) {
     let wp = null;
     const ensureGraph = () => {
       if (nodeParent) return;
-      nodeParent = new Map();
-      if (Array.isArray(g?.nodes)) g.nodes.forEach((n, i) => (n?.children ?? []).forEach((c) => nodeParent.set(c, i)));
+      nodeParent = walkGltfGraph(g).parentOf;
       hbMap = g && typeof g === 'object' ? (humanBones(g) ?? {}) : {};
       humanoidByIdx = new Map();
       for (const [bName, bIdx] of Object.entries(hbMap)) if (Number.isInteger(bIdx)) humanoidByIdx.set(bIdx, bName);

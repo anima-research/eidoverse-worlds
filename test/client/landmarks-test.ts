@@ -168,7 +168,8 @@ function avatar() {
     return [x * s, y * s, z * s, Math.cos(deg * Math.PI / 360)];
   };
   const turns = {
-    hips: turn(0, 1, 0, 30), spine: turn(1, 0, 0, 20), chest: turn(0, 1, 1, 47), head: turn(0, 0, 1, 15),
+    hips: turn(0, 1, 0, 30), spine: turn(1, 0, 0, 20), chest: turn(0, 1, 1, 47),
+    upperChest: turn(0, 1, 0, 55), head: turn(0, 0, 1, 15), leftMiddleProximal: turn(0, 0, 1, 65),
   };
   const patchGlb = (bytes: Uint8Array, mutate: (g: any) => void) => {
     const g = glbJson(bytes);
@@ -226,13 +227,14 @@ function avatar() {
         btail: { bone: 'hips', offset: [0, -0.45, -0.9], tier: 'intimate' },
         uc_wing: { bone: 'upperChest', offset: [0.9, 0.1, -0.15], tier: 'intimate' },
         lsh_tag: { bone: 'leftShoulder', offset: [0, 0, -0.6], tier: 'social' },
+        lfin_tag: { bone: 'leftMiddleProximal', offset: [0.05, 0.02, -0.1], tier: 'social' },
         halo: { offset: [0, 2.0, 0.2], tier: 'social' },
       } } } };
     });
     const { vrm, root } = await loadRealVrm(bytes);
     const profRig = bodyProfileFromGltf(json, contactAnchorCtxForGltf(json));
     const marks = deriveLandmarks({ root, vrm: Object.assign(vrm, { userData: { ...(vrm.userData ?? {}), contactSpecs: profRig.contacts } }) });
-    for (const name of ['tail_tip', 'wing_tip', 'hip_tag', 'btail', 'uc_wing', 'lsh_tag', 'halo']) {
+    for (const name of ['tail_tip', 'wing_tip', 'hip_tag', 'btail', 'uc_wing', 'lsh_tag', 'lfin_tag', 'halo']) {
       const browserPos = landmarkWorld(marks.get(name)).pos;
       const rec = profRig.bounds!.receivers.find((r: any) => r.name === name)!;
       assert.ok(rec, `${label} rig produced receiver for ${name}`);
@@ -243,6 +245,7 @@ function avatar() {
       ['btail', 'hips', 'intimate'],
       ['uc_wing', 'upperChest', 'intimate'],
       ['lsh_tag', 'leftShoulder', 'touch'],
+      ['lfin_tag', 'leftMiddleProximal', 'touch'],
     ] as const) {
       const tipPos = landmarkWorld(marks.get(name)).pos;
       const bonePos = vrm.humanoid.getNormalizedBoneNode(bone).getWorldPosition(new THREE.Vector3());

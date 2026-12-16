@@ -340,11 +340,7 @@ async function skeletonOf(g: any, key: string): Promise<Record<string, any> | nu
     const P: Record<string, any> = {}, restAxes: Record<string, number[]> = {};
     for (const [b, n] of Object.entries(bones)) if (g.nodes[n as number]) { P[b] = wp(n); restAxes[b] = wr(n).toArray(); }
     if (!P.hips) throw new Error("no hips bone");
-    const byName = new Map<string, number>();
-    g.nodes.forEach((n: any, i: number) => { if (n.name) byName.set(n.name, i); });
-    const parentOf = new Map<number, number>();
-    g.nodes.forEach((n: any, i: number) =>
-      (n.children ?? []).forEach((c: number) => parentOf.set(c, i)));
+    const { byName, parentOf } = m.rig.walkGltfGraph(g);
     const hairParent: Record<string, string> = {};
     for (const [name, i] of byName) {
       if (!/^Hair_\d+_\d+$/.test(name)) continue;

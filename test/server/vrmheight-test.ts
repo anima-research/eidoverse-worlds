@@ -103,6 +103,37 @@ check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1")
   check("#14 avatarContactsFor reads declared contacts from disk GLB and refreshes on version bump",
     c1?.wing_l?.tier === "social" && c2?.wing_l?.tier === "intimate" && !c1?.hand_l,
     { c1: c1 && Object.keys(c1), c2Tier: c2?.wing_l?.tier });
+  // R7 MUST: corrupt GLB fails closed to FAIL_CLOSED_BODY_BOUNDS (full body clamp) rather than null
+  const { avatarProfileFor } = await import("../../server/vrmheight.ts");
+  const { FAIL_CLOSED_BODY_BOUNDS } = await import("../../shared/contact.js");
+  const badProf = avatarProfileFor(files.notglb, "1");
+  check("#14 R7 corrupt GLB fails closed to FAIL_CLOSED_BODY_BOUNDS (never failing open to null)",
+    badProf.bounds?.meshBox?.min?.[0] === FAIL_CLOSED_BODY_BOUNDS.meshBox.min[0]
+      && badProf.bounds?.meshBox?.max?.[0] === FAIL_CLOSED_BODY_BOUNDS.meshBox.max[0]
+      && Object.keys(badProf.contacts ?? {}).length === 0,
+    badProf);
+  // R7 NIT: MCPL physics __vrm0 uses isVrm0(g) (dual VRMC_vrm + VRM asset is VRM1, not VRM0)
+  const { ReachBody } = await import("../../mcpl/physics.ts");
+  const dualJson = {
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { nose_fwd: { bone: "head", offset: [0, 0, 0.3], tier: "social" } } } } },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: [1] },
+      { name: "Head", translation: [0, 0.5, 0] },
+    ],
+    extensions: {
+      VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 }, head: { node: 1 } } } },
+      VRM: { humanoid: { humanBones: [{ bone: "hips", node: 0 }, { bone: "head", node: 1 }] } },
+    },
+  };
+  const dualSrv = Bun.serve({ port: 0, fetch: () => new Response(glb(dualJson)) });
+  try {
+    const rb = await ReachBody.create(`http://127.0.0.1:${dualSrv.port}`, "eidoverse/assets/vrms/dual.vrm?v=1");
+    const tgt = rb?.contact("nose_fwd", 0);
+    check("#14 R7 NIT MCPL ReachBody __vrm0 uses isVrm0(g) (dual VRMC_vrm+VRM stays +Z VRM1)",
+      !!rb && !!tgt && tgt.pos[2] > 0.25,
+      { pos: tgt?.pos });
+  } finally { dualSrv.stop(true); }
 }
 check("a head joint far out of range has none", vrmHeightFor(files.giant, "1") === null, vrmHeightFor(files.giant, "1"));
 check("the range is 0.5 to 4 m: 0.55 and 3.95 are kept, 0.45 and 4.05 have none",

@@ -324,6 +324,18 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
   ok(vNoMask?.code === "consent" && !rNoMask?.reach && !rSpaceNoMask?.reach,
     "RG15c #14 R5 M1 consenting body standing inside touch:false wing cannot mask the wing at authority or relay (world or space)",
     { vNoMask, rNoMask: rNoMask?.reach, rSpaceNoMask: rSpaceNoMask?.reach });
+  // R7 S4: same overlap with creation order reversed (consenting core created BEFORE touch:false wing -> kills bodiesAt first-hit-only)
+  const pCbRev = person("PCbR", "cr", [10, 0, 14]);
+  const pWgRev = person("PWgR", "wr", [9, 0, 14]);
+  const pCaRev = person("PCaR", "ar", [10, 0, 13.4]);
+  pWgRev.contacts = wingProf.contacts; pWgRev.bounds = wingProf.bounds;
+  req(pCbRev, "consent", { touch: true }); req(pWgRev, "consent", { touch: false });
+  const vNoMaskRev = rf(req(pCaRev, "reach", { at: [10, 1.3, 14] }));
+  const rNoMaskRev = reachTo(pCaRev, { p: [10, 1.3, 14] });
+  idle(pCaRev);
+  ok(vNoMaskRev?.code === "consent" && !rNoMaskRev?.reach,
+    "RG15c #14 R7 S4 reversed creation order (consenting core first, touch:false wing second) still refuses both authority and relay",
+    { vNoMaskRev, rNoMaskRev: rNoMaskRev?.reach });
   // R4 SHOULD 2 (S3): overlapping consenting wings record `primary` in P.reaches so revoking `primary` emits body-revoked
   const pWg2 = person("PWg2", "w2", [3.6, 0, 14]);
   pWg2.contacts = wingProf.contacts; pWg2.bounds = wingProf.bounds;
@@ -634,6 +646,20 @@ let skipped = null; const SKIP = Symbol("skip");
     accessors: [{ min: [-0.3, 0, -0.4], max: [0.3, 1.5, 0.4] }],
   });
   fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/crow.vrm"), crowV1);
+  // R7 MUST: malformed `children: {}` on a node (which GLTFLoader ignores) must NOT fail open on the drawn wing,
+  // and a corrupt GLB must fail closed to the full body clamp rather than falling back to bare core cylinder.
+  const badChildrenVrm = mkGlb({
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: [1, 2] },
+      { name: "Malformed", translation: [0, 0.2, 0], children: {} },
+      { name: "Wing_L", translation: [0.9, 0.6, -0.15], extras: { eidoverse: { contact: { name: "wing_l", tier: "intimate" } } } },
+    ],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+  });
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/bad-children.vrm"), badChildrenVrm);
+  fs.writeFileSync(path.join(LIB, "eidoverse/assets/vrms/corrupt-body.vrm"), Buffer.from("not-a-valid-glb"));
   const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, ...scratchState(OPT), EIDOVERSE_DIR: LIB, SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
   const r0 = Bun.spawnSync(["bun", "tools/world.ts", "found", "yard", "--owner", "Ann"], { cwd: ENGINE, env: env() });
@@ -697,6 +723,28 @@ let skipped = null; const SKIP = Symbol("skip");
       "AG4 #14 admitJoin reads body contacts, meshBox & node-anchored receiver bounds from disk GLB and live avatar upload refreshes them",
       { jWing, jBeak, jHand, jTailCoord, jTorsoCoord, upStatus: upRes.status, jWingAfter });
     try { cws.close(); } catch {} cws = null;
+    // AG4b (#14 R7 MUST): `children: {}` GLB keeps its drawn wing gated (not failing open), and corrupt GLB fails closed across clamp
+    for (const [id, avName, wantCls] of [
+      ["BadCh", "bad-children", "intimate"],
+      ["Corrupt", "corrupt-body", "touch"],
+    ] as const) {
+      const mws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const mmsgs: any[] = [];
+      mws.onmessage = (ev) => mmsgs.push(JSON.parse(String(ev.data)));
+      await new Promise((r, j) => { mws.onopen = r; mws.onerror = j; });
+      mws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "yard", id, avatar: avName, replica: true }));
+      await tryUntil(`${id} join answered`, () => mmsgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 50 });
+      let mrn = 0; const mreq = async (verb: string, args: any = {}) => { const rid = `mq${++mrn}`; mws.send(JSON.stringify({ type: "request", id: rid, verb, args }));
+        const r = await tryUntil(`${id} ${verb}`, () => mmsgs.find((m) => m.type === "reply" && m.id === rid), { ms: 4000, step: 50 }); return r ? r.reply : { ok: false, timeout: true }; };
+      await mreq("move", { to: [0.5, 0, 0] });
+      mws.send(JSON.stringify({ type: "pose", pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+      await mreq("consent", { touch: false });
+      const jWingHit = rf(await vreq("reach", { at: [1.4, 1.6, -0.15] }));
+      ok(jWingHit?.code === "consent" && jWingHit.class === wantCls,
+        `AG4b #14 R7 ${avName}: coordinate reach on drawn wing [0.9, 1.6, -0.15] is refused (${wantCls}, never fails open)`,
+        jWingHit);
+      try { mws.close(); } catch {}
+      await tryUntil(`${id} left yard`, () => msgs.some((m) => m.type === "leave" && m.id === id), { ms: 3000, step: 25 });
+    }
     // the agent pulls client/lib/avatar/poseclips.js, whose @pixiv/three-vrm-animation not every checkout's node_modules has: then this
     // part says SKIP (counted in the tail line, never as a pass); NODE_PATH=<a node_modules that has it> runs it
     let WorldAgent, HANDLERS;

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { glbJson, rigMath, GLB_MAX_JSON } from "../shared/rig.js";
-import { CONTACT_POINTS, bodyProfileFromGltf, type BodyBounds, type ContactPoint } from "../shared/contact.js";
+import { CONTACT_POINTS, FAIL_CLOSED_BODY_BOUNDS, bodyProfileFromGltf, type BodyBounds, type ContactPoint } from "../shared/contact.js";
 import { resolveLibFile } from "./libfile.ts";
 
 const { stature, contactAnchorCtxForGltf } = rigMath(THREE);
@@ -31,10 +31,11 @@ function infoFor(file: string, v: string): VrmInfo {
   try {
     const g = glbJson(headerAndJson(file));
     try { h = stature(g); } catch { h = null; }
-    try { const prof = bodyProfileFromGltf(g, contactAnchorCtxForGltf(g)); contacts = prof.contacts; bounds = prof.bounds; } catch { contacts = null; bounds = null; }
+    try { const prof = bodyProfileFromGltf(g, contactAnchorCtxForGltf(g)); contacts = prof.contacts; bounds = prof.bounds; }
+    catch { contacts = Object.create(null); bounds = FAIL_CLOSED_BODY_BOUNDS; }
   } catch (e) {
-    if (typeof (e as { code?: unknown }).code === "string") return { v, h: null, contacts: null, bounds: null };
-    h = null; contacts = null; bounds = null;
+    if (typeof (e as { code?: unknown }).code === "string") return { v, h: null, contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS };
+    h = null; contacts = Object.create(null); bounds = FAIL_CLOSED_BODY_BOUNDS;
   }
   const entry: VrmInfo = { v, h, contacts, bounds };
   memo.set(file, entry);
@@ -68,10 +69,10 @@ export function bodyProfileForAvatarPath(avatarPath: string | null | undefined, 
     const st = statSync(file);
     const ver = versionHint ? `${st.mtimeMs}:${st.size}:${versionHint}` : `${st.mtimeMs}:${st.size}`;
     const info = infoFor(file, ver);
-    if (!info.contacts) return { contacts: Object.create(null), bounds: null };
+    if (!info.contacts) return { contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS };
     return { contacts: info.contacts, bounds: info.bounds };
   } catch {
-    return { contacts: Object.create(null), bounds: null };
+    return { contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS };
   }
 }
 
