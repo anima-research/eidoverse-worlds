@@ -271,7 +271,7 @@ const cases: Case[] = [
     good: (o) => /keep: true/.test(o.fold) && /important: true/.test(o.fold) },
   { id: "P5", what: "world_debug: main's behavior / behaviors are refused naming script / scripts, and an unknown argument is refused, not ignored (matrix #10)", async run() {
       const T = await import(TREE + "mcpl/tools.ts"); let asked = 0;
-      const ag: any = { worldDebug: async () => { asked++; return { events: [] }; } };
+      const ag: any = { inspects: () => true, worldDebug: async () => { asked++; return { events: [] }; } };
       const t = (r: any) => ({ err: r?.isError === true, text: r?.content?.[0]?.text ?? "" });
       const old = t(await T.HANDLERS.world_debug(ag, { behaviors: true }, {}, "world_debug")), one = t(await T.HANDLERS.world_debug(ag, { behavior: "door" }, {}, "world_debug"));
       const typo = t(await T.HANDLERS.world_debug(ag, { kind: ["refused"] }, {}, "world_debug")), fine = t(await T.HANDLERS.world_debug(ag, { scripts: true }, {}, "world_debug"));

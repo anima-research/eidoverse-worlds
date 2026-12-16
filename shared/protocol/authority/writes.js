@@ -24,6 +24,7 @@ import { stampHomes, stampResetHomes } from "./manipulate.js";
 import { outsideWorld } from "../../spawn.js";
 import { bareYaw, isLookAt } from "./checks.js";
 import { Admitted, admit, rateCheck, rated, writtenRoles } from "./gate.js";
+import { perceivedComp } from "../perceive.js";
 import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleEntries, stampMedia, stampModelHash, stampShapes, stripDry, touched, warnOrNot, warnings } from "./followups.js";
 import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
@@ -44,7 +45,9 @@ function changeEntry(w, plan, cause) {
   (w.changedQ ??= []).push(seq);
   return seq;
 }
-const actEntry = (w, actor, verb, body) => ({ kind: "request", actor, verb, body });
+// a request's own entry records what the asker sent: an id the dispatch swapped (authority.js unseenAsMissing) goes back
+// to the name they gave, so the log reads as it would for a thing that isn't there
+const actEntry = (w, actor, verb, body) => ({ kind: "request", actor, verb, body: UP.unalias ? UP.unalias(body) : body });
 const actOf = (w, actor, verb, args, extra) => actEntry(w, actor, verb, { args: stripDry(args), ...(extra ?? {}) });
 
 const NATIVE_WORLD = ["sky", "terrain", "grass", "water"];
@@ -251,7 +254,9 @@ function buildDelete(ctx, a) {
       const wt = worldT(ctx.st, a.id); ctx.refs.add(a.id);
       return [delOp(a.id, "parent"), setOp(a.id, "transform", { ...wt, pos: wt.pos.map(r3) })];
     }
-    if (!(a.component in e.c)) refuse("not-found", `${a.id} has no ${a.component}`, `it has: ${Object.keys(e.c).join(", ")}`);
+    // someone without inspect deletes here only a role on @world (authority.js withoutBuild): they are told of perceived names
+    const has = Object.keys(e.c).filter((k) => !CTX.seen || perceivedComp(a.id, k));
+    if (!has.includes(a.component)) refuse("not-found", `${a.id} has no ${a.component}`, `it has: ${has.join(", ")}`);
     ctx.refs.add(a.id);
     return [delOp(a.id, a.component)];
   }

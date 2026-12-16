@@ -1218,7 +1218,8 @@ moderator-log record likewise), so history and the moderation log say who mended
 
 **1. Standing: what a role may do.** A role is a set of named permissions,
 each one sentence (`roles.js`): `build` (make things; change or delete what
-you made; shape the ground; publish blueprints), `editOthers` (change or delete what others
+you made; shape the ground; publish blueprints), `inspect` (see how things are made: below,
+Perception and inspection), `editOthers` (change or delete what others
 made), `editWorld` (sky, weather, grass, water, the card, spawn, bounds), `generate`
 (add models or pictures: the world's credit), `fly`, `scripts` (install and
 edit scripts: they act with your rights), `pauseScripts` (pause scripts whose
@@ -1267,6 +1268,65 @@ it goes dormant with a demoted sponsor and suspended with a banned one (§8).
 person's own gesture over their own acts; reverting someone else's act is a
 deliberate `undo {act}` from history, judged by rule 2 at the time it is
 asked. Nothing is silently lost on either side.
+
+### Perception and inspection
+
+Every kind of mind in a world follows one rule. Which component is which is marked on the registry itself
+(`componentspec.js`: `perceived`, and `sim` with the client line that reads it); `shared/protocol/perceive.js` holds the
+one projection every reader goes through.
+
+- **Perception** is what a body in the room could notice. That is what is drawn and switched on, where it is and how big
+  it is, what it says, and how it moves, glows and sounds. It is also what a thing visibly offers, like a seat or a
+  door's open, and what you learn by trying. Everyone has perception.
+- **Inspection** is how a thing was made. That is its components as stored, its scripts, hidden and switched-off things,
+  edit locks, who made it, and the change history. Inspection takes the `inspect` permission. `build` and `editOthers`
+  give it too, since you can't change what you can't read. Without one of the three, you inspect nothing, not even
+  what you placed.
+- The basic role has `inspect` off in every world. Builder and up have it on. An owner can turn it on for basic with
+  `role-defs.basic.can.inspect`, like any other permission.
+- A component the registry doesn't mark as perceived is inspection, on `@world` too. A namespaced draft is perception
+  only when this engine's client draws it (`drafts.js` DRAWN).
+- For someone without inspection, a hidden or switched-off thing doesn't exist, and neither does anything under it.
+  `look`, `measure`, the Hierarchy and refusals leave it out. Build implies inspection, so a verb that needs `build` to
+  succeed answers `rights` to someone without it before anything they named is read. Naming such a thing in any other
+  request answers exactly as naming a thing that isn't there does: `not-found`, with suggestions drawn only from what
+  they perceive, and the request is logged with what they sent. A refusal that meets such a thing (a body walking into
+  an invisible wall) calls it "something", with no id or label. Asking to inspect a thing you can see answers `rights`.
+  A reference to such a thing (a look-at's target, a story's mark) is taken out of what they read, and so is what their
+  own acts changed on it, in the reply and in `history`. How their own act ran (the script it ran, a handler's grant)
+  is inspection, and a script on a thing they can't perceive acts and speaks as `world`.
+- An action in `reactions` is perception: a bell says "ring". A handler with `hint: false` is the exception. Only
+  people who inspect are told about it, and `use` without an action never picks it, but anyone who names it can still
+  use it. Labels and descriptions are perception.
+
+**On the wire.** A connection without inspection is sent only what it may perceive.
+
+- Its join snapshot holds the things it can perceive, each with its perceived components and what its body's own
+  simulation reads of it (its collider, a volume). An inspection component isn't sent, not even its name. A thing's
+  `reactions` lists only its told actions, and a reference to a thing it can't perceive is taken out.
+- A thing it can't perceive is not sent, with one exception. When its body's simulation meets the thing, like an
+  invisible wall, a water volume or a climbing route, the thing is sent as a **proxy**: its id with only what places it
+  and the fields the simulation reads now (a solid shape whose collider is on, a volume's zone and kind, a route; not a
+  booth's label or water's colour). A hidden thing the simulation doesn't read, such as one with its collider off, isn't
+  sent at all. A proxy carries `hidden` or hangs under a thing that does, so a client never draws, lists or names one.
+- The live log is filtered the same way. Ops on a thing that wasn't sent, or on a component that isn't, are dropped. A
+  perceived value is projected as in the snapshot; when nothing of it is left, the op is sent as that component's
+  delete. Someone else's request body is sent as its §12 `{commitment}` stub, because a request's arguments can carry
+  whole components. The physics snapshot's flights (the launches that threw what is flying) go through the same rule.
+- When something becomes hidden or shown, or a connection's rights change, that connection is sent a fresh cut: a
+  `view` message holding a new fold and its seq. Nothing else about the join changes. Each connection gets at most one
+  `view` per presence frame.
+- Frames beside the log (who holds what, a builder's live drag, a hull's drive pose, the model files a join is told
+  about) name only things the connection gets on the log; what it holds itself stays in its `holds`.
+- A connection with inspection is sent the log as it is.
+- What this costs. A proxy carries what the simulation reads of it, whole: a moving solid's path and timing, a
+  volume's kind and strength. Someone with a modified client can learn that, the shape of invisible walls and volumes,
+  and the model file a hidden solid is fitted from, but not a hidden thing's label, description, actions or scripts;
+  hiding the rest would take server-side movement. Gaps in
+  `seq` and emptied entries show that something they can't perceive changed, by whom and when. Each flip sends every
+  connection without inspection the whole world again.
+- A filtered stream can't be checked against the chain (§12). A future verifying client will check only what its viewer
+  may perceive. Checking per viewer is a later design.
 
 ### Body ownership (avatars)
 

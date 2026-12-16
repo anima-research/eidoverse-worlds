@@ -26,6 +26,9 @@ export const renamedRole = (wc, id) => (typeof id === "string" && Object.hasOwn(
 
 const LIST = [
   ["build", "make things, and change or delete what you made; shape the ground; publish the world's blueprints", []],
+  // no `needs` either way: a world that gave a role build or editOthers before inspect existed keeps every right it had,
+  // because build and editOthers each inspect too (perceive.js inspects). Making a thing doesn't let you inspect it.
+  ["inspect", "see how things are made: their components and scripts, hidden and switched-off things, and the world's change history", []],
   ["editOthers", "change or delete things other people made (undo still goes only along rank)", ["build"]],
   ...(EDIT_WORLD_PERMISSION ? [["editWorld", "change the world's look and layout: sky, weather, grass, water, the card, spawn points, bounds", ["build"]]] : []),
   ["generate", "add new models or pictures to the world's assets (the world's generation credit)", ["build"]],
@@ -52,8 +55,8 @@ export const WARN_POWERS = Object.freeze(["mute", "kick", "ban"]);
 const on = (...ks) => Object.freeze(Object.fromEntries(PERMISSION_NAMES.map((k) => [k, ks.includes(k)])));
 export const BUILTIN = Object.freeze({
   basic:     Object.freeze({ name: "Basic",     rank: RANK.basic,     can: on() }),
-  builder:   Object.freeze({ name: "Builder",   rank: RANK.builder,   can: on("build", "editOthers", "scripts") }),
-  moderator: Object.freeze({ name: "Moderator", rank: RANK.moderator, can: on("build", "editOthers", "scripts", "pauseScripts", "mute", "kick", "ban", "grantRoles") }),
+  builder:   Object.freeze({ name: "Builder",   rank: RANK.builder,   can: on("build", "inspect", "editOthers", "scripts") }),
+  moderator: Object.freeze({ name: "Moderator", rank: RANK.moderator, can: on("build", "inspect", "editOthers", "scripts", "pauseScripts", "mute", "kick", "ban", "grantRoles") }),
   owner:     Object.freeze({ name: "Owner",     rank: RANK.owner,     can: Object.freeze(Object.fromEntries(PERMISSION_NAMES.map((k) => [k, k === "fly" ? OWNERS_FLY : true]))) }),
 });
 

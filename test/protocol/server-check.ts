@@ -27,6 +27,12 @@ import { ENGINE, scratch } from "../gate/common.ts";
 import { tryUntil, pause, WAIT_SCALE } from "../gate/wait.ts";
 import { readLog, fold, digest } from "../../shared/protocol/fold.js";
 import { makeReplica, stateFromWire } from "../../shared/protocol/replica.js";
+import { wireStateFor, inspects } from "../../shared/protocol/perceive.js";
+/** A log's fold as a connection is sent it, by the rights the server last told it: the fold itself to one who inspects,
+ *  the perceived fold to one who doesn't (PROTOCOL §7, Perception and inspection). Either way it holds no drift. */
+const asHeld = (c: any, st: any) => { const r = c.of("your-rights").at(-1)?.rights ?? c.snapshot?.yourRights;
+  const all = inspects({ can: Object.fromEntries((r?.permissions ?? []).map((k: string) => [k, true])) });
+  return all ? digest(st) : digest(stateFromWire(wireStateFor(st, { all: false }))); };
 import { viewState } from "../../shared/protocol/view.js";
 import { enc } from "../../shared/protocol/names.js";
 import { worldPose } from "../../shared/hierarchy.js";
@@ -110,7 +116,8 @@ function heldBy(c: any) {
   let k = null;
   for (const m of c.msgs) {
     if (m.type === "snapshot" && m.state) { k = makeReplica(); k.adopt(JSON.parse(JSON.stringify(m))); }
-    else if (m.type === "log" && k) k.ingest(JSON.parse(JSON.stringify(m.entries)), m.from);
+    else if (m.type === "view" && k) k.adopt(JSON.parse(JSON.stringify(m)));   // a fresh cut, as a client adopts it (client/lib/net.js onView)
+    else if (m.type === "log" && k) k.ingest(JSON.parse(JSON.stringify(m.entries)), m.from, undefined, m.after);
   }
   return k;
 }
@@ -189,10 +196,10 @@ const u2v = await vic.req("undo", { act: c1.act });
 ok(u2v.ok === false && u2v.refused?.code === "rank", "S4 a basic-role participant can't undo someone else's act (rank)", u2v);
 const u2 = await ann.req("undo", { act: c1.act });
 ok(u2.refused?.code === "locked", "S4 …an owner may revert it (here only the lock decides)", u2);
-const ins = await vic.req("inspect", { id: "cup" });
+const ins = await ann.req("inspect", { id: "cup" });
 ok(ins.ok && ins.derived?.madeBy === BOB, "S4 inspect says who made it (a view over the log)", ins);
-const diskDigest = () => digest(fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl")))));
-await tryUntil("every client's fold has caught up with the log on disk", () => [ann, bob, vic, spec].every((c) => digest(heldBy(c).st) === diskDigest()), { ms: 3000, step: 20 });
+const diskFold = () => fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))));
+await tryUntil("every client's fold has caught up with the log on disk", () => [ann, bob, vic, spec].every((c) => digest(heldBy(c).st) === asHeld(c, diskFold())), { ms: 3000, step: 20 });
 const L = readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl")));
 const st = fold(L);
 ok(st.status === "ok" && !st.diagnostics.some(([, k]) => String(k).startsWith("malformed")), "S4 the log on disk reads back strictly", st.diagnostics.slice(0, 3));
@@ -206,14 +213,14 @@ ok(L.every((e, i) => i === 0 || e.ts >= L[i - 1].ts) && L.filter((e) => e.kind =
   ok(causes.size > 0 && !orphan.length && !refusedWrote.length && !silent.length && acts.some(([e]) => e.body?.refused),
     "S4 each act pairs with its result: every change is caused by an earlier accepted act of its actor, a refused act (there are some) causes none, an accepted one causes at least one", { orphan, refusedWrote, silent }); }
 ok(L.filter((e) => e.kind === "request").every((e) => [ANN, BOB].includes(e.actor) || (e.actor === VIC && e.body?.refused) || (e.actor === "system" && e.verb === "repair-shapes")), "S4 acts are stamped with the connection's identity, never the payload's (Vic's are his refused attempts, recorded: round-2 R7; a system repair-shapes marker, where one is written, is the system's, review r8 M3)", [...new Set(L.map((e) => e.actor))]);
-for (const c of [ann, bob, vic, spec]) ok(digest(heldBy(c).st) === digest(st), `S4 what ${c.id} holds (its own fold of what it was sent) = the log on disk (digest)`);
+for (const c of [ann, bob, vic, spec]) ok(digest(heldBy(c).st) === asHeld(c, st), `S4 what ${c.id} holds (its own fold of what it was sent) = the log on disk as it may perceive it (digest)`);
 ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync was needed (one snapshot each)", [ann, bob, vic].map((c) => c.of("snapshot").length));
 { // the sky (which the v1 projection could only resync for) is just another entry in the stream now
   ok((await ann.req("set", { id: "@world", component: "sky", value: { hours: 18 } })).ok, "S4b Ann sets the sky (owner)");
-  await tryUntil("every client's fold has the sky", () => [ann, bob, vic].every((c) => heldBy(c).view().sky?.hours === 18 && digest(heldBy(c).st) === diskDigest()), { ms: 3000, step: 20 });
+  await tryUntil("every client's fold has the sky", () => [ann, bob, vic].every((c) => heldBy(c).view().sky?.hours === 18 && digest(heldBy(c).st) === asHeld(c, diskFold())), { ms: 3000, step: 20 });
   const t2 = fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))));
   ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4b no resync: no second snapshot to anyone", [ann, bob, vic].map((c) => c.of("snapshot").length));
-  for (const c of [ann, bob, vic]) ok(digest(heldBy(c).st) === digest(t2) && heldBy(c).view().sky?.hours === 18, `S4b …and ${c.id} holds it (its fold = the log, sky included)`); }
+  for (const c of [ann, bob, vic]) ok(digest(heldBy(c).st) === asHeld(c, t2) && heldBy(c).view().sky?.hours === 18, `S4b …and ${c.id} holds it (its fold = the log, sky included)`); }
 
 // ---- SY: a bare yaw through the product door (#324, Mica): a number turns the thing; one that isn't (null) is a shape
 //      refusal that writes no change. CA7 (authority-check.ts) is the pure unit row; this is the wire/authority/log seam ----
@@ -499,7 +506,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok((await ann.req("say", { text: "hi" })).ok, "CM9 (Ann says hi)"); await tryUntil("Vic is sent Ann's hi", () => vic.of("log").length > nl, { ms: 3000, step: 50 }); vic.ws.removeEventListener("message", on);
   const line = raw.find((d) => d.includes('"text":"hi"')) ?? ""; const e0 = JSON.parse(line || "{}").entries?.[0] ?? {};
   ok(line.length > 0 && line.length < 200 && !("sig" in e0) && !("head" in e0) && !("world" in e0) && !("salt" in (e0.body ?? {})), "CM9 a two-character say is under 200 bytes on the wire (488: the chain's world, head, sig and salt rode every line, unread)", [line.length, line]);
-  ok(heldBy(vic) && digest(heldBy(vic).st) === digest(fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))))), "CM9 …and what Vic folds from the slimmer stream is still the log on disk (digest)"); }
+  ok(heldBy(vic) && digest(heldBy(vic).st) === asHeld(vic, fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))))), "CM9 …and what Vic folds from the slimmer stream is still the log on disk as he may perceive it (digest)"); }
 
 // ---- S6: translate a v1 world into a new world ----
 { // an old (v1) world's log, as one arrives for translation: the server has no v1 runtime, so it's written as a file

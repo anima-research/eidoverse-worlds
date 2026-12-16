@@ -92,7 +92,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       floor: c.world.sayFloorFor(c),
       actor: c.actorId ?? null,
     });
-    ws.send(JSON.stringify({ type: "history", reqId: msg.reqId ?? null, ...r }));
+    ws.send(JSON.stringify({ type: "history", reqId: msg.reqId ?? null, ...r, entries: c.world.sight.chatFor(c, r.entries) }));
   },
   "earmuffs": ({ c }, msg) => {
     if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;

@@ -64,9 +64,25 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
 
   { const rec: any = { id: "chair-1", pos: [1, 0, 1], q: [0, 0, 0, 1], yaw: 0, scale: 1, "copy-of": { from: "sha256:" + "ab".repeat(32), key: "root" } };
     ag.entities.set(rec.id, rec); (ag.st.entities as any)[rec.id] = rec;
+    ag.myRights = { permissions: ["inspect"] };   // provenance is inspection (perceive.js)
     const line = ag.look().split("\n").find((l: string) => l.includes("[chair-1]")) ?? "";
     check("a blueprint copy's look line names its blueprint once, not copy-of again", line.includes('a copy of "') && !/components:.*copy-of/.test(line));
+    ag.myRights = null;
     ag.entities.delete(rec.id); delete (ag.st.entities as any)[rec.id]; }
+  // perception and inspection (PROTOCOL §7): what an agent without inspect is told, and what a builder is
+  { const wall = { id: "wall-1", pos: [2, 0, 2], q: [0, 0, 0, 1], yaw: 0, scale: 1, model: "crate", lock: true, collider: { shape: "box", enabled: false }, params: { glow: 1 }, home: { pos: [2, 0, 2] } };
+    const trap = { id: "trap-1", pos: [4, 0, 4], q: [0, 0, 0, 1], yaw: 0, scale: 1, model: "crate", hidden: true, label: "spike trap" };
+    for (const r of [wall, trap]) { ag.entities.set(r.id, r as any); (ag.st.entities as any)[r.id] = r; }
+    const fold = { entities: { "wall-1": { born: 1, c: { lock: true } }, "trap-1": { born: 2, c: { hidden: true, label: "spike trap" } } } };
+    const was = ag.replica; ag.replica = { st: fold };
+    const linesOf = (out: string) => ({ wall: out.split("\n").find((l: string) => l.includes("[wall-1]")) ?? "", trap: out.includes("trap-1") || out.includes("spike trap") });
+    ag.myRights = { permissions: [] }; const basic = linesOf(ag.look());
+    const inspBasic = await handleTool({ agent: ag } as any, "inspect", { id: "wall-1" });
+    ag.myRights = { permissions: ["build"] }; const builder = linesOf(ag.look());
+    check("without inspect, look leaves out a hidden thing, an edit lock, a walk-through collider and raw components, and the inspect tool is refused for a thing in view; a builder's look has them",
+      inspBasic.isError === true && /inspect permission/.test(inspBasic.content?.[0]?.text ?? "") && !basic.trap && basic.wall && !/locked|walk-through|components:/.test(basic.wall) && builder.trap && /locked/.test(builder.wall) && /walk-through/.test(builder.wall) && /components:/.test(builder.wall), { basic, builder });
+    ag.myRights = null; ag.replica = was;
+    for (const r of [wall, trap]) { ag.entities.delete(r.id); delete (ag.st.entities as any)[r.id]; } }
   ag.close?.();
 
   // Two WorldAgents in one process connected to different authorities with the same video source id
@@ -84,6 +100,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
       x.entities.set(screen.id, structuredClone(screen)); (x.st.entities as any)[screen.id] = structuredClone(screen);
       x.entities.set(bare.id, structuredClone(bare)); (x.st.entities as any)[bare.id] = structuredClone(bare);
       x.request = async () => ({ ok: false });
+      x.myRights = { permissions: ["build"] };   // they inspect and edit: a builder's tools
     }
     await a.ws.onmessage({ data: JSON.stringify({ type: "video-state", admitted: ["solstice"], states: [{ source: "solstice", state: "live", ageMs: 1000 }] }) });
     await b.ws.onmessage({ data: JSON.stringify({ type: "video-state", admitted: [], states: [{ source: "solstice", state: "offline", ageMs: 1000 }] }) });

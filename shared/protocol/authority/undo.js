@@ -251,6 +251,11 @@ function buildUndo(ctx, a, w) {
     const comps = [...new Set(groups.flat().map((o) => o.comp).filter(Boolean))];
     if (groups.flat().every((o) => o.id === ureq.id && o.comp !== undefined)) { reactionCap(ctx, ureq.id, comps[0], ucap.reaction); ctx.cap.comps = comps;
       ctx.actExtra = { undoes: target.seq, capability: ctx.actExtra.capability }; } }
+  // without build, what undo can take back is your own use of a thing (the handler's capability above), a role you gave
+  // (grantRoles) or a script you paused (pauseScripts), as authority.js withoutBuild lets you write them; anything else is
+  // refused here, before its writes are judged one by one (they would name what they touch)
+  const noBuild = (o) => (o.id === "@world" && String(o.comp ?? "").startsWith("roles:")) || (o.op === "set" && String(o.comp ?? "").startsWith("script:") && may(ctx.st, ctx.actor, "pauseScripts"));
+  if (!ctx.cap && !may(ctx.st, ctx.actor, "build") && !groups.flat().every(noBuild)) refuse("rights", `undoing act ${target.seq} changes how the world is made, which needs builder; ${youHold(ctx.st, ctx.actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" });
   const req = readBody(target.seq)?.args ?? {}; const dz = depthOf(target.seq);
   const base = dz ? (() => { let q = target.seq; for (let i = 0; i < dz; i++) q = readBody(q)?.undoes; return E[q]; })() : target;
   const breq = base ? (readBody(base.seq)?.args ?? {}) : req;

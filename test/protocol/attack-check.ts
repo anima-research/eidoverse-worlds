@@ -205,8 +205,10 @@ const oracles = [
   { id: "H5a", what: "read oracle: a stranger reads a locked sign's text from a dry expect refusal", run(s) { cast(s);
       const made = s.call("olive", "create", { id: "diary", model: "crate", place: { at: [3, 3] }, components: { text: { text: "Janus's Kept Kittycat" } } });
       const locked = s.call("olive", "set", { id: "diary", component: "lock", value: true });
-      // zed holds no role at all. A wrong guess must say "changed", never what it actually is.
-      const probe = s.call("zed", "set", { id: "diary", component: "text", value: { text: "guess" }, dry: true, expect: [{ id: "diary", component: "text", value: { text: "guess" } }] });
+      // zed holds no role at all. A wrong guess must say "changed", never what it actually is. (A set by zed is refused
+      // before anything is read, since build verbs refuse a reader without build first; expect is still checked ahead
+      // of any verb he may send, so the guess goes with a dry use.)
+      const probe = s.call("zed", "use", { id: "diary", dry: true, expect: [{ id: "diary", component: "text", value: { text: "guess" } }] });
       return { made, locked, probe, leaked: JSON.stringify(probe?.refused ?? {}).includes("Kittycat") }; },
     // the setup is asserted: a probe of a thing that was never made leaks nothing and proves nothing
     // and the refusal is expect's own (`changed`), not a rights/shape refusal ahead of it (bot #511)
@@ -217,15 +219,17 @@ const oracles = [
       // READ_ONLY. It must be genuinely OLD (the check is lt.seq > base), so read a version, change the
       // text, and ask with the version from before: zed never needs rights to learn the new value. The lock goes on
       // LAST — a locked thing refuses even its owner's edit, so locking first would make the setup, not the door, fail.
-      const v = s.call("zed", "inspect", { id: "diary" });
+      // (since inspect is a permission, zed can't read versions there; a version is a small seq he could still guess,
+      // so the row takes it from the owner's inspect: the oracle is the refusal, whatever the base came from)
+      const v = s.call("olive", "inspect", { id: "diary" });
       const base = v?.versions?.text;
       const changed = s.call("olive", "set", { id: "diary", component: "text", value: { text: "Janus's Kept Kittycat (v2)" } });
       const locked = s.call("olive", "set", { id: "diary", component: "lock", value: true });
       const probe = s.call("zed", "set", { id: "diary", component: "text", value: { text: "x" }, base, dry: true });
       return { made, locked, changed, stale: !!base, probe, leaked: JSON.stringify(probe?.refused ?? {}).includes("Kittycat") }; },
-    // asserted: a probe with a CURRENT base never reaches the stale branch and proves nothing
-    // and the refusal is the stale branch itself (`stale`, carrying version and by, no text), not one ahead of it (bot #511)
-    baseBad: (o) => o.leaked === true, nowGood: (o) => ok(o.made) && ok(o.locked) && ok(o.changed) && o.stale && o.probe.refused?.code === "stale" && typeof o.probe.refused?.version === "number" && !!o.probe.refused?.by && o.leaked === false },
+    // asserted: a probe with a CURRENT base never reaches the stale branch and proves nothing. Now a reader without
+    // build never reaches it at all: set is refused `rights` before anything it names is read (authority.js BUILD_VERBS)
+    baseBad: (o) => o.leaked === true, nowGood: (o) => ok(o.made) && ok(o.locked) && ok(o.changed) && o.stale && o.probe.refused?.code === "rights" && o.probe.refused?.needs === "build" && o.leaked === false },
   { id: "H5d", what: "a 32-deep parent chain refuses as a LIMIT, not as a loop (a guard: the message must tell the truth)", guard: true, run(s) { cast(s);
       // two batches: 40 creates, then 39 parentings. The engine's own walk (`ancestors`) stops at 32, so the 33rd
       // link is refused: a depth limit (`deep`), nothing is a cycle.

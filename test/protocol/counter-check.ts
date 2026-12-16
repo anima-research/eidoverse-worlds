@@ -221,7 +221,8 @@ let H = "";
   const notMine = W.call("delete", { id: "copy-a" }, "bld-b");      // bld-b didn't make copy-a
   const mine = W.call("delete", { id: "copy-b" }, "bld-b");         // bld-b made copy-b
   check("C12 a non-owner builder may not delete another's copy; its owner may; a basic-role participant's use runs with the SPONSOR's rights (act names sponsor ≠ trigger) where the basic-role participant's own set is refused",
-    byHand.ok === false && byHand.refused?.code === "rights" && r.ok && r.script?.status === "ran" && scr?.body?.sponsor === "bld-b" && scr?.body?.trigger?.actor !== scr?.body?.sponsor && scr?.body?.trigger?.actor === "vis"
+    // (that the script ran is read from the log: how it ran isn't in a basic visitor's reply, perceive.js REPLY)
+    byHand.ok === false && byHand.refused?.code === "rights" && r.ok && scr?.body?.sponsor === "bld-b" && scr?.body?.trigger?.actor !== scr?.body?.sponsor && scr?.body?.trigger?.actor === "vis"
     && ch?.actor === "script:copy-b" && notMine.ok === false && notMine.refused?.code === "rights" && mine.ok && !W.c("copy-b"),
     J({ byHand: code(byHand), r: code(r), script: r.script, sponsor: scr?.body?.sponsor, trigger: scr?.body?.trigger, change: ch?.actor, notMine: code(notMine), mine: code(mine) }));
 }

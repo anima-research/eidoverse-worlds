@@ -2,7 +2,7 @@ import { foldedValue, isEntityId, REDACTED } from "../fold.js";
 import { isObj } from "../is.js";
 import { COMPONENTS, mapRefs } from "../componentspec.js";
 import { r3 } from "../round.js";
-import { UP } from "./ctx.js";
+import { CTX, UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { clone, createOps, delOp, setOp } from "./storage.js";
 import { descendants, worldT } from "./math.js";
@@ -197,5 +197,8 @@ function buildDuplicate(ctx, a) {
   return ops;
 }
 
-const thingSaid = (st, id) => { const l = st?.entities?.[id]?.c?.label; return typeof l === "string" && l.trim() ? `${l.trim()} (${id})` : id; };
+/** A thing as a refusal names it: its label and id; to a reader without inspect who can't perceive it (authority.js
+ *  askerSees), "something" (a hidden wall found by walking into it is there, but not who made it or what it is called). */
+const thingSaid = (st, id) => { if (CTX.seen && !CTX.seen(id)) return "something";
+  const l = st?.entities?.[id]?.c?.label; return typeof l === "string" && l.trim() ? `${l.trim()} (${id})` : id; };
 export { BLUEPRINTS, buildCreateFrom, buildPublish, buildUpdate, thingSaid };

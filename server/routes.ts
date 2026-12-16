@@ -36,6 +36,8 @@ import { windowLimiter } from "./ratewindow.ts";
 import { vrmHeightFor } from "./vrmheight.ts";
 import { checkFile, checkScale, CheckRefused } from "./buildcheck-queue.ts";
 import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
+import { inspects, perceivedState } from "../shared/protocol/perceive.js";
+import { viewState } from "../shared/protocol/view.js";
 import { screenshots } from "./screenshots.ts";
 import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.ts";
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
@@ -465,10 +467,13 @@ const ROUTES: Route[] = [
       if (!mayRead(req)) return unauthorized();
       if (!WORLD_NAME_RE.test(wname) || !visibleTo(doorFor(wname), httpVisitor(req, srv))) return j({ error: "no such world" }, 404);
       const w = getWorld(wname);
+      // the same projection as the wire (shared/protocol/perceive.js): without inspect, the world as they perceive it
+      const who = httpVisitor(req, srv), all = !!who.actorId && inspects(w.log.rightsOf(who.actorId));
+      const view = all ? w.state : viewState(perceivedState(w.log.live.state(), { all: false }));
       const record = (eid: string, e: Record<string, unknown>) => ({ id: eid, ...e, model: e.model ?? null, parent: e.parent ?? null });
       const id = url.searchParams.get("id");
       if (id) {
-        const e = w.state.entities[id];
+        const e = view.entities[id];
         if (!e) return j({ error: `no entity "${id}" in ${wname}` }, 404);
         const file = e.model ? resolveLibFile(e.model) : null;
         const sum = file ? await summarizeGlb(file) : null;
@@ -478,7 +483,7 @@ const ROUTES: Route[] = [
       }
       const withBoxes = url.searchParams.get("boxes") !== "0";
       const out = [];
-      for (const [eid, e] of Object.entries(w.state.entities)) {
+      for (const [eid, e] of Object.entries(view.entities)) {
         const file = withBoxes && e.model ? resolveLibFile(e.model) : null;
         const sum = file ? await summarizeGlb(file) : null;
         out.push({ ...record(eid, e), ...(sum ? { bbox: sum.bbox, tris: sum.tris } : {}) });

@@ -25,6 +25,8 @@ export const meshKeyOf = (ent) => { const m = readMesh(ent?.mesh); return m ? `$
 /** Switched off (componentspec `disabled`), itself or anything it hangs under: not loaded, not drawn, no collider — present
  *  in the world as links, not downloaded, until re-enabled. Same rule as the engine's offChain. */
 export function offIn(stEntities, id) { for (let k = id, n = 0; k && n < 33; k = stEntities[k]?.parent?.to, n++) if (stEntities[k]?.disabled === true) return true; return false; }
+/** Hidden here or anywhere up its chain (componentspec hidden): drawn by no one, though it still collides. */
+export function hiddenIn(stEntities, id) { for (let k = id, n = 0; k && n < 33; k = stEntities[k]?.parent?.to, n++) if (stEntities[k]?.hidden === true) return true; return false; }
 
 /** Diff folded entities against the realized view.
  *  - in state but not realized → create; realized but gone from state → retire

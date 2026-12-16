@@ -82,6 +82,10 @@ fs.mkdirSync(process.env.WORLDS_DIR, { recursive: true });
 const ENGINE = path.resolve(import.meta.dir, "../..");
 const { foundWorld, WorldLog, wireEntry } = await import("../../server/worldlog.ts");
 const { World } = await import("../../server/world.ts");
+const { entryFor } = await import("../../shared/protocol/perceive.js");
+/** A stored line as this connection is sent it: the log as it is to someone who inspects, else as perceived (these
+ *  worlds hold nothing hidden, so every thing is seen; someone else's request body goes as its commitment) */
+const asSent = (c, line) => wireEntry(c.sightAll ? line : entryFor(line, { all: false, actor: c.actorId ?? null }, () => "seen", () => "seen"));
 const { REQUEST_MESSAGES } = await import("../../server/requestwire.ts");
 const { directoryFor } = await import("../../server/directory.ts");
 const { openLive } = await import("../harness/labhost.ts");
@@ -112,7 +116,7 @@ function tab(W_, actorId, { account = undefined, spectator = false } = {}) {
     ws: { send: (d) => { const m = JSON.parse(d);
       if (m.type === "reply") replies.push(m);
       if (m.type === "log") { logs.push(m); const L = lines(W_.name), n = L.length; if (n < m.from + m.entries.length) publishedNotOnDisk.push({ world: W_.name, from: m.from, n: m.entries.length, onDisk: n });
-        else { const differ = m.entries.findIndex((e, i) => JSON.stringify(wireEntry(JSON.parse(L[m.from + i]))) !== JSON.stringify(e));   // the same entries, not just enough lines
+        else { const differ = m.entries.findIndex((e, i) => JSON.stringify(asSent(c, JSON.parse(L[m.from + i]))) !== JSON.stringify(e));   // the same entries, not just enough lines
           if (differ >= 0) publishedNotOnDisk.push({ world: W_.name, from: m.from, differsAt: m.from + differ, sent: JSON.stringify(m.entries[differ]).slice(0, 200), onDisk: L[m.from + differ].slice(0, 200) }); } } } } };
   W_.w.clients.add(c); return { c, replies, logs };
 }
@@ -391,7 +395,7 @@ else { const { replaceDurable, putBlobFile } = await import("../../server/durabl
 // ---------------- T10 ----------------
 { const X = world("t10"); const guest = directoryFor(W).resolve({ sub: null, name: "guest" }); const t = tab(X, guest, { account: undefined }); t.c.anonymous = true;
   // reads and writes alike (a guest may say 20 in 10 s: 14 says, 86 reads), each through both recheck seams
-  for (let i = 0; i < 100; i++) if (i % 7 === 6 && i < 105) send(t, "say", { text: `n${i}` }); else send(t, "inspect", { id: "@world" });
+  for (let i = 0; i < 100; i++) if (i % 7 === 6 && i < 105) send(t, "say", { text: `n${i}` }); else send(t, "look", {});
   await tryUntil("all 100 replies", () => t.replies.length === 100, { ms: 3000, step: 10 });
   const bad = t.replies.filter((m) => !(m.ok === true && m.txn === "committed"));
   ok(t.replies.length === 100 && !bad.length && said(X, "n97") && t.replies.filter((m) => m.verb === "say").length === 14, "T10 100 serial requests from an unchanged guest connection: all committed, no false refusal", { n: t.replies.length, bad: bad.slice(0, 2) }); }

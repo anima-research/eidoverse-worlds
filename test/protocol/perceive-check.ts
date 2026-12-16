@@ -1,0 +1,313 @@
+// gate: also=mutants:"--mutants"
+// test/protocol/perceive-check.ts — perception on the wire (PROTOCOL §7, Perception and inspection; server/sight.ts).
+// Against a real server: scratch port, scratch WORLDS_DIR, TRUST_NAMES. Ann owns the world (she inspects); Vic holds the
+// basic role (he doesn't). usage: bun test/protocol/perceive-check.ts [--mutants]
+//   WB1 one batch makes a visible door (with a script, a drawn draft and a look-at aimed at the trigger), a hidden trigger,
+//       a switched-off lamp and an unknown @world component: nothing Vic is sent (his join snapshot, the live log, a later
+//       joiner's snapshot) names the trigger, the lamp, the @world secret, or the door's script, not even its slot; his
+//       replica folds the door with the draft and without the look-at
+//   WB2 filtering changes nothing stored: the log's chain heads all verify, and Ann's stream is the stored entries
+//   WB3 a hidden floor reaches Vic's agent as a proxy his body stands on, which his look and hierarchy never show; a hidden
+//       prop with its collider off isn't sent at all
+//   WB4 a burst of hidden flips sends Vic at most one fresh cut per frame, and the last one is the world as it ends
+//   WB5 rights change what a connection may perceive: made a builder, Vic is sent a fresh cut with the trigger in it;
+//       made basic again, what changes on the trigger right after isn't sent to him, and his next cut leaves it out
+//   WB6 the /geom route answers Vic with what he may perceive only, a seen thing without its inspection components
+//   WB7 frames beside the log (holds, a builder's drag, the join's model files) name only what the log would
+//   WB8 a hidden thing's script speaks as the world; a scripted use answers and logs without how it ran; a say beside a
+//       hidden change goes out without it
+//   WB9 a spectator, a connection with no identity yet, and a world without proximity speech, are filtered like everyone else
+// @ts-nocheck
+import fs from "node:fs";
+import path from "node:path";
+import { ENGINE, scratch } from "../gate/common.ts";
+import { tryUntil, pause } from "../gate/wait.ts";
+import { suite } from "../gate/suite.ts";
+import { runMutants, mutantTree } from "../gate/mutants.ts";
+import { startServer } from "../harness/harness.ts";
+import { helloOf } from "../../shared/protocol/hello.js";
+
+const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : null; };
+// [name, file, find, replace, rows it must turn red]: the wrong edit each row exists to catch
+const MUTANTS = [
+  ["the log sent to everyone as it is", "server/world.ts", "this.speechGate.broadcastEntries(from, entries, names, this.sight.prepare(entries))", "this.speechGate.broadcastEntries(from, entries, names)", ["WB1"]],
+  ["the join snapshot sent whole", "server/server.ts", "...w.sight.snapshotFor(c, w.log.clientSnapshot(actorIdOf(c))),", "...w.log.clientSnapshot(actorIdOf(c)),", ["WB1"]],
+  ["others' request bodies sent as they are", "shared/protocol/perceive.js", ": { ...e, body: { commitment: bodyCommitment(e.body) } };", ": e;", ["WB1"]],
+  ["an inspection component sent to a viewer of the thing", "shared/protocol/perceive.js", "  return simOf(k) ? v : undefined;\n}", "  return v;\n}", ["WB1"]],
+  ["an unknown or namespaced component is perception", "shared/protocol/perceive.js", "  return isNamespaced(k) && Object.hasOwn(DRAWN, baseOf(k));", "  return true;", ["WB1"]],
+  ["a draft the client draws withheld", "shared/drafts.js", "  'antra/instances': 'client/lib/realize/instances-draft.js:38 (its copies are drawn)',\n", "", ["WB1"]],
+  ["a live value's reference to a hidden thing kept", "shared/protocol/perceive.js", "const v = kind === \"seen\" && perceivedComp(id, o.comp) ? perceivedValue(o.comp, raw[i].value, sees) : kind", "const v = false ? 0 : kind", ["WB1"]],
+  ["an inspector's stream filtered too", "server/sight.ts", "      if (all) return wired;", "      if (false) return wired;", ["WB2"]],
+  ["no proxies: a hidden thing is never sent", "shared/protocol/perceive.js", "    if (offOf(st, id) || !simActive(c).length) continue;", "    continue;", ["WB3"]],
+  ["a hidden thing with its collider off is a proxy", "shared/protocol/perceive.js", " && !(isObj(c.collider) && c.collider.enabled === false)) on.push(", ") on.push(", ["WB3"]],
+  ["the agent's look lists what it can't perceive", "mcpl/agent-senses.ts", " && !this.a.isPart(e.id) && this.a.seesThing(e.id));", " && !this.a.isPart(e.id));", ["WB3"]],
+  ["the agent's hierarchy lists what it can't perceive", "mcpl/tools.ts", "const ents = ([...ag.entities.values()] as any[]).filter((e) => ag.seesThing(e.id));", "const ents = ([...ag.entities.values()] as any[]);", ["WB3"]],
+  ["a fresh cut per flip, not per frame", "server/sight.ts", "    this.timer ??= setTimeout(() => this.flush(), VIEW_MS);", "    queueMicrotask(() => { this.owed.add(c); this.flush(); });", ["WB4"]],
+  ["a flip never sends a fresh cut", "server/sight.ts", "      if (flipsBetween(before, after).length) for (const c of this.w.clients) if (c.sightAll === false) this.owe(c);", "", ["WB4"]],
+  ["a rights change sends no fresh cut", "server/sight.ts", "      else if (all !== c.sightAll) { this.owe(c); return saysOnly(); }", "      else if (all !== c.sightAll) return saysOnly();", ["WB5"]],
+  ["the right a connection had at its last cut decides", "server/sight.ts", "      if (this.owed.has(c)) return saysOnly();\n      const all = this.inspects(c);", "      const all = c.sightAll ?? this.inspects(c);", ["WB5"]],
+  ["/geom answers everyone with everything", "server/routes.ts", "const view = all ? w.state : viewState(perceivedState(w.log.live.state(), { all: false }));", "const view = w.state;", ["WB6"]],
+  ["a delete of a thing never sent is sent", "shared/protocol/perceive.js", "    if (o.op === \"delete\" && o.comp === undefined) { if (before(id)) keep(i, raw[i]); return; }", "    if (o.op === \"delete\" && o.comp === undefined) { keep(i, raw[i]); return; }", ["WB1"]],
+  ["every op on a proxy is sent live", "shared/protocol/perceive.js", "const sent = (k) => (kind === \"proxy\" ? PLACES.has(k) || (c ? simActive(c).includes(k) : !!simOf(k)) :", "const sent = (k) => (kind === \"proxy\" ? true :", ["WB3"]],
+  ["a proxy's components go whole", "shared/protocol/perceive.js", "const proxyValue = (k, v) => (Object.hasOwn(PROXY_FIELDS, k) &&", "const proxyValue = (k, v) => (false &&", ["WB3"]],
+  ["holds sent to everyone", "server/world.ts", "const m = this.sight.frameFor(c, msg);", "const m = msg;", ["WB7"]],
+  ["the join's holds sent whole", "server/sight.ts", ", ...(snap.holds ? { holds: this.holdsFor(c, snap.holds) } : {}) };", " };", ["WB7"]],
+  ["the join's model files read from the whole world", "server/server.ts", "const libs = w.sight.modelsFor(c);", "const libs = new Set<string>(Object.values(w.state.entities).map((e: any) => e.model).filter(Boolean));", ["WB7"]],
+  ["a thing hidden in your hand drops out of your holds", "server/sight.ts", "sees(id) || (!!c.actorId && h?.by === c.actorId)", "sees(id)", ["WB7"]],
+  ["a hidden thing's script named by its id", "shared/protocol/perceive.js", "  if (who !== e.actor) e = { ...e, actor: who };\n", "", ["WB8"]],
+  ["chat history names a hidden thing's script", "server/messages.ts", "entries: c.world.sight.chatFor(c, r.entries) }", "}", ["WB8"]],
+  ["a reply's unlisted field told", "shared/protocol/perceive.js", "const f = Object.hasOwn(REPLY, k) ? REPLY[k] : null;", "const f = Object.hasOwn(REPLY, k) ? REPLY[k] : \"plain\";", ["WB8"]],
+  ["a say goes out as stored beside a filtered write", "server/speech-gate.ts", "          runEntries.push(mine[i]);   // as this connection", "          runEntries.push(wired[i]);   // as this connection", ["WB8"]],
+  ["a write carrying a say sends raw entries", "server/speech-gate.ts", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(mine[i]);", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(wired[i]);", ["WB8"]],
+  ["a world without proximity speech gets the raw log", "server/speech-gate.ts", "        if (mine !== wired) { this.sendRuns(c, from, entries, mine, allNames); continue; }", "", ["WB9"]],
+  ["a connection with no identity inspects", "server/sight.ts", "  inspects(c: Client): boolean { return !!c.actorId && inspects(", "  inspects(c: Client): boolean { return !c.actorId || inspects(", ["WB9"]],
+  ["CONTROL (no-op: must stay green)", "server/sight.ts", "export const VIEW_MS = 66;", "export const VIEW_MS = 66;", []],
+];
+if (argv.includes("--mutants")) {
+  await runMutants("perceive-check", MUTANTS, {
+    tree: () => mutantTree("pmut", { copy: ["shared", "server", "mcpl", "test"], linkRest: true }),
+    run: (tree, only) => { const r = Bun.spawnSync(["bun", path.join(tree, "test/protocol/perceive-check.ts"), ...(only ? ["--only", only.join(",")] : [])], { cwd: tree, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+      return { code: r.exitCode ?? 1, out: r.stdout.toString() + r.stderr.toString() }; },
+  });
+  process.exit(0);
+}
+const ONLY = opt("only")?.split(",") ?? null; const runs = (...ids) => !ONLY || ids.some((x) => ONLY.includes(x));
+
+const { WorldAgent } = await import(ENGINE + "/mcpl/agent.ts");
+const { handleTool } = await import(ENGINE + "/mcpl/tools.ts");
+const { makeReplica } = await import(ENGINE + "/shared/protocol/replica.js");
+const { readLog, REDACTED } = await import(ENGINE + "/shared/protocol/fold.js");
+const { chainStep } = await import(ENGINE + "/shared/protocol/authority/storage.js");
+const { wireEntry } = await import(ENGINE + "/server/worldlog.ts");
+const { VIEW_MS } = await import(ENGINE + "/server/sight.ts");
+
+const root = scratch("perceive");
+const { ok, done } = suite("perceive-check", { quiet: true, cap: 400 });
+const W = path.join(root, "w"); fs.mkdirSync(W, { recursive: true });
+const env = { ...process.env, WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", SESSIONS_PATH: path.join(root, "sessions.json") };
+const r0 = Bun.spawnSync(["bun", "tools/world.ts", "found", "keep", "--owner", "Ann"], { cwd: ENGINE, env });
+ok(r0.exitCode === 0, "(setup) found keep, Ann owns it", r0.stderr.toString().slice(-300));
+const { port, proc, dead } = await startServer(env, root, { from: 9460 });
+process.on("exit", () => { try { proc.kill(); } catch {} });
+ok(!dead, "(setup) the server is up");
+
+/** A connection that folds the log as a browser does (a replica), keeping every message it was sent. */
+async function sock(name, extra = {}) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = [], pending = new Map(), rep = makeReplica({ freeze: false });
+  ws.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); msgs.push(m);
+    if (m.type === "snapshot" || m.type === "view") rep.adopt(m);
+    if (m.type === "log") rep.ingest(m.entries ?? [], m.from ?? -1, m.names, m.after);
+    if (m.type === "reply" && pending.has(m.id)) { pending.get(m.id)(m.reply); pending.delete(m.id); } };
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "keep", id: name, avatar: "", replica: true, ...extra }));
+  await tryUntil(`${name}'s join is answered`, () => msgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 25 });
+  let n = 0;
+  return { ws, msgs, rep, actor: msgs.find((m) => m.type === "snapshot")?.actor ?? null, text: (k = 0) => JSON.stringify(msgs.slice(k)), send: (m) => ws.send(JSON.stringify(m)),
+    req: (verb, args = {}) => new Promise((resolve) => { const id = `q${++n}`; const t = setTimeout(() => { if (pending.delete(id)) resolve({ ok: false, timeout: true }); }, 6000);
+      pending.set(id, (r) => { clearTimeout(t); resolve(r); }); ws.send(JSON.stringify({ type: "request", id, verb, args })); }),
+    close: () => ws.close() };
+}
+const tf = (pos) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
+const settled = (s, k, ms = 1500) => tryUntil("the log reaches this connection", () => s.rep.seq >= k, { ms, step: 20 }).then(() => true, () => false);
+
+const ann = await sock("Ann");
+ok(!!ann.actor, "(setup) Ann joins");
+// a world founded since 10-21 lets newcomers build: make it a game world, where newcomers play
+const dr = await ann.req("set", { id: "@world", component: "default-role", value: { role: "basic" } });
+ok(dr.ok, "(setup) newcomers hold the basic role", dr);
+const vic = await sock("Vic");
+ok(!!vic.actor, "(setup) Vic joins, basic");
+
+// ---- WB1 / WB2: a mixed batch ----
+let trig = null, door = null;
+if (runs("WB1", "WB2", "WB5", "WB6")) {
+  const up = await ann.req("upload", { text: "world.on(\"use\", () => {});\n" });
+  const src = up.src ?? null; if (!src) console.log("upload:", JSON.stringify(up).slice(0, 300));
+  const k0 = vic.msgs.length;
+  const r = await ann.req("batch", { requests: [
+    { verb: "create", args: { id: "$trig", components: { transform: tf([4, 0, 0]), hidden: true, label: "SECRET-TRIGGER", description: "the spikes come up here" } } },
+    { verb: "create", args: { id: "$door", components: { transform: tf([0, 0, 2]), label: "oak door", "look-at": { target: "$trig" }, "antra/instances": { copies: [{ pos: [1, 0, 0] }] }, ...(src ? { "script:greet": { src, scope: { ids: "self", comps: [] }, on: ["use"] } } : {}) } } },
+    { verb: "create", args: { id: "$lamp", components: { transform: tf([-4, 0, 0]), disabled: true, label: "OFF-LAMP" } } },
+    { verb: "set", args: { id: "@world", component: "example.org/answer", value: { word: "PLUGH" } } },
+  ] });
+  door = r.ids?.$door ?? null; trig = r.ids?.$trig ?? null;
+  ok(r.ok && !!door && !!trig && !!src, "(WB1 setup) one batch makes the door, with a script, the hidden trigger, the switched-off lamp and the @world secret", { ok: r.ok, refused: r.refused, door, trig, src });
+  const atSeq = ann.rep.seq;
+  await settled(vic, atSeq);
+  const late = await sock("Lou");
+  const sent = vic.text(0) + late.text(0);
+  const leaks = [trig, "SECRET-TRIGGER", "spikes come up", "OFF-LAMP", "PLUGH", "example.org/answer", src, "script:greet"].filter((x) => x && sent.includes(x));
+  const d = vic.rep.st?.entities?.[door]?.c ?? {};
+  ok(leaks.length === 0 && d.label === "oak door" && Array.isArray(d["antra/instances"]?.copies) && !("look-at" in d) && vic.rep.seq >= atSeq && !vic.rep.st?.entities?.[trig],
+    "WB1 nothing a viewer without inspect is sent (join snapshot, live log, a later joiner's snapshot) names the hidden trigger, the switched-off lamp, an unknown @world component, or the door's script, not even its slot; his replica folds the door with the draft its client draws and without its look-at at the trigger",
+    { leaks, label: d.label, keys: Object.keys(d), seq: vic.rep.seq, atSeq, k0 });
+  late.close();
+  // …and the switched-off lamp's delete: nothing of it was ever sent, so neither is its going
+  const lamp = r.ids?.$lamp, kd = vic.msgs.length, del = await ann.req("delete", { id: lamp }); await settled(vic, ann.rep.seq);
+  ok(del.ok && !!lamp && !vic.text(kd).includes(lamp), "WB1 …and deleting a thing a viewer without inspect was never sent sends them nothing of it", { del: del.ok, lamp, named: vic.text(kd).includes(lamp ?? "?") });
+  // WB2: stored chain and Ann's stream
+  const stored = readLog(fs.readFileSync(path.join(W, "keep", "world.jsonl")));
+  let prev = "00".repeat(32), bad = [];
+  stored.forEach((e, i) => { prev = chainStep(prev, e); if (e?.head !== undefined && e.head !== prev) bad.push(i); });
+  const annLog = new Map(); for (const m of ann.msgs) if (m.type === "log") (m.entries ?? []).forEach((e, i) => annLog.set(m.from + i, e));
+  const differ = [...annLog].filter(([q, e]) => JSON.stringify(e) !== JSON.stringify(wireEntry(stored[q]))).map(([q]) => q);
+  // …and the server's own log in memory: a withheld set, read back through history (which reads memory, not the file)
+  const lk = await ann.req("batch", { requests: [{ verb: "set", args: { id: door, component: "home", value: { pos: [0, 0, 2] } } }, { verb: "set", args: { id: door, component: "description", value: "it creaks" } }] }); await settled(vic, ann.rep.seq);
+  const onDisk = readLog(fs.readFileSync(path.join(W, "keep", "world.jsonl"))), q = onDisk.length - 1;
+  const row = (await ann.req("history", { after: q - 1, limit: 5 }))?.entries?.find((x) => x.seq === q);
+  const memory = row?.body === JSON.stringify(onDisk[q].body).slice(0, 160) && /"comp":"home","value":\{"pos"/.test(row?.body ?? "");
+  ok(lk.ok && bad.length === 0 && stored.some((e) => e?.head) && annLog.size > 3 && differ.length === 0 && memory,
+    "WB2 filtering changes nothing stored: every chain head in the log verifies, an inspector's stream is the stored entries (less the wire's usual salt and head), and the server's log in memory still holds a value it withheld from a viewer", { bad, heads: stored.filter((e) => e?.head).length, got: annLog.size, differ, row: row?.body, disk: JSON.stringify(onDisk[q]?.body).slice(0, 160) });
+}
+
+// ---- WB3: a hidden floor is a proxy for the body, never for the senses ----
+if (runs("WB3")) {
+  const fl = await ann.req("create", { components: { transform: tf([20, 0, 20]), hidden: true, label: "HIDDEN-LEDGE", structure: { levels: [{ y: 2, tiles: [[0, 0]] }] } } });
+  const ledge = fl.refs?.[0]?.id ?? fl.ids?.[Object.keys(fl.ids ?? {})[0]] ?? null;
+  ok(fl.ok && !!ledge, "(WB3 setup) Ann makes a hidden floor 2 m up", fl);
+  const gh = await ann.req("create", { components: { transform: tf([22, 0, 20]), hidden: true, label: "GHOST-PROP", mesh: { shape: "box", size: [1, 1, 1] }, collider: { enabled: false } } });
+  const ghost = gh.refs?.[0]?.id ?? null;
+  const ag = new WorldAgent({ name: "Vee", world: "keep", url: `ws://127.0.0.1:${port}/ws`, token: "" });
+  await ag.connect();
+  await tryUntil("Vee's fold holds the floor", () => !!ag.replica?.st?.entities?.[ledge], { ms: 4000, step: 25 }).catch(() => {});
+  const proxied = ag.replica?.st?.entities?.[ledge]?.c?.hidden === true && !ag.replica.st.entities[ledge].c.label;
+  let under = null; try { await tryUntil("the floor holds Vee up", () => !!(under = ag.ground.storeyUnder(20, 20, 3)), { ms: 4000, step: 50 }); } catch {}
+  const look = ag.look(), tree = (await handleTool({ agent: ag }, "hierarchy", {})).content[0].text, insp = (await handleTool({ agent: ag }, "inspect", { id: ledge })).content[0].text;
+  const named = [look, tree].filter((t) => t.includes(ledge) || t.includes(ag.handle?.(ledge) ?? ledge) || t.includes("HIDDEN-LEDGE"));
+  const ghostSent = !ghost || !!ag.replica?.st?.entities?.[ghost];
+  ok(proxied && !!under && Math.abs(under.height - 2) < 0.25 && named.length === 0 && /no placed thing/.test(insp) && !ghostSent,
+    "WB3 a hidden floor reaches a viewer without inspect as a proxy (its id, no label) that his body stands on, and his look, hierarchy and inspect never show it; a hidden prop with its collider off isn't sent at all",
+    { proxied, under, named: named.length, insp: insp.slice(0, 120), ghost, ghostSent });
+  // a proxy is sent only what the body's simulation reads, live too: a relabel isn't sent, and a hidden booth goes without its label
+  const kp = vic.msgs.length;
+  const rl = await ann.req("set", { id: ledge, component: "label", value: "RELABELLED-LEDGE" });
+  const bo = await ann.req("create", { components: { transform: tf([24, 0, 20]), hidden: true, label: "BOOTH", zone: { shape: "box", size: [2, 2, 2] }, "audio-volume": { label: "SECRET-BOOTH", inOut: 0.2 } } });
+  const booth = bo.refs?.[0]?.id ?? null; await settled(vic, ann.rep.seq);
+  const av = vic.rep.st?.entities?.[booth]?.c?.["audio-volume"];
+  ok(rl.ok && bo.ok && !vic.text(kp).includes("RELABELLED-LEDGE") && !vic.text(kp).includes("SECRET-BOOTH") && av?.inOut === 0.2 && !("label" in (av ?? {})),
+    "WB3 …and a proxy is sent only what the body's simulation reads, live as at join: a relabel of the hidden floor isn't sent, and a hidden booth's audio volume reaches the viewer without its label",
+    { rl: rl.ok, bo: bo.ok, relabel: vic.text(kp).includes("RELABELLED-LEDGE"), booth: vic.text(kp).includes("SECRET-BOOTH"), av });
+  ag.close?.();
+}
+
+// ---- WB4: a burst of flips, one fresh cut per frame ----
+if (runs("WB4")) {
+  const mk = await ann.req("create", { components: { transform: tf([8, 0, 0]), label: "blinker" } });
+  const b = mk.refs?.[0]?.id ?? Object.values(mk.ids ?? {})[0];
+  await pause("the blinker's own cut settles", VIEW_MS * 3);
+  const k = vic.msgs.length, N = 40, t0 = Date.now();
+  const replies = await Promise.all(Array.from({ length: N }, (_, i) => ann.req("set", { id: b, component: "hidden", value: i % 2 === 0 })));
+  const t1 = Date.now(); await pause("the burst's last cut goes out", VIEW_MS * 4);
+  const views = vic.msgs.slice(k).filter((m) => m.type === "view").length;
+  const allowed = Math.ceil((t1 - t0) / VIEW_MS) + 1;
+  // the world as the burst left it: the last write the authority took (a burst may meet the write rate limit)
+  const last = replies.map((r, i) => (r.ok ? i : -1)).reduce((a, b) => Math.max(a, b), -1), final = last % 2 === 0;
+  const took = replies.filter((r) => r.ok).length;
+  const seen = !!vic.rep.st?.entities?.[b];
+  ok(took >= N / 2 && views >= 1 && views <= allowed && views < took && seen === !final,
+    "WB4 a builder flipping hidden in a burst sends a viewer without inspect at most one fresh cut per frame, and the last one is the world as the burst left it", { flips: N, took, views, allowed, ms: t1 - t0, seen, final });
+}
+
+// ---- WB5: rights change what a connection is sent ----
+if (runs("WB5") && trig) {
+  const k = vic.msgs.length;
+  const g = await ann.req("set", { id: "@world", component: `roles:${vic.actor}`, value: { role: "builder" } });
+  await tryUntil("Vic is sent a fresh cut", () => vic.msgs.slice(k).some((m) => m.type === "view"), { ms: 3000, step: 20 }).catch(() => {});
+  const v = vic.msgs.slice(k).find((m) => m.type === "view");
+  // made basic again, and the trigger changes at once: nothing of it reaches him, and his next cut leaves it out
+  const k2 = vic.msgs.length;
+  const dm = await ann.req("set", { id: "@world", component: `roles:${vic.actor}`, value: { role: "basic" } });
+  const rl = await ann.req("set", { id: trig, component: "label", value: "RELABELLED-TRIGGER" });
+  await tryUntil("Vic is sent his cut as basic", () => vic.msgs.slice(k2).some((m) => m.type === "view"), { ms: 3000, step: 20 }).catch(() => {});
+  const after = vic.text(k2), v2 = vic.msgs.slice(k2).find((m) => m.type === "view");
+  ok(g.ok && !!v && !!v.state?.[trig] && dm.ok && rl.ok && !!v2 && !v2.state?.[trig] && !after.includes("RELABELLED") && !vic.rep.st?.entities?.[trig],
+    "WB5 made a builder, a connection is sent a fresh cut of the world with the hidden trigger in it; made basic again, a change to the trigger right after isn't sent to it, and its next cut leaves the trigger out",
+    { granted: g.ok, view: !!v, has: !!v?.state?.[trig], demoted: dm.ok, view2: !!v2, has2: !!v2?.state?.[trig], leak: after.includes("RELABELLED") });
+}
+
+// ---- WB6: the /geom route ----
+if (runs("WB6") && trig) {
+  const as = async (who, q = "") => (await fetch(`http://127.0.0.1:${port}/geom?world=keep&boxes=0${q}`, { headers: { cookie: "", "x-test-name": who } }));
+  const pub = await (await as("")).json();
+  const ids = (pub.entities ?? []).map((e) => e.id), d = (pub.entities ?? []).find((e) => e.id === door) ?? {};
+  const one = await as("", `&id=${trig}`);
+  ok(Array.isArray(pub.entities) && ids.includes(door) && !ids.includes(trig) && !JSON.stringify(pub).includes("SECRET-TRIGGER") && !Object.keys(d).some((k) => k.startsWith("script:")) && one.status === 404,
+    "WB6 the /geom route answers a reader without inspect with what they may perceive: the door without its script, never the hidden trigger (in the list or by id)", { n: ids.length, door: ids.includes(door), trig: ids.includes(trig), keys: Object.keys(d), byId: one.status });
+}
+
+// ---- WB7: frames beside the log name only what the log would ----
+if (runs("WB7")) {
+  const glb = path.join(root, "opt", "test", "wb7-idol.glb");
+  { const { Document, NodeIO } = await import("@gltf-transform/core"); const doc = new Document(); const buf = doc.createBuffer();
+    const pos = doc.createAccessor().setType("VEC3").setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])).setBuffer(buf);
+    doc.createScene().addChild(doc.createNode("n").setMesh(doc.createMesh().addPrimitive(doc.createPrimitive().setAttribute("POSITION", pos))));
+    fs.mkdirSync(path.dirname(glb), { recursive: true }); await new NodeIO().write(glb, doc); }
+  const box = { shape: "box", size: [0.3, 0.3, 0.3] };
+  const mk = await ann.req("batch", { requests: [
+    { verb: "create", args: { id: "$gem", components: { transform: tf([0, 0, 0.5]), hidden: true, label: "WB7-GEM", mesh: box, collider: { enabled: false }, grabbable: { who: "basic" } } } },
+    { verb: "create", args: { id: "$idol", components: { transform: tf([-3, 0, 0]), hidden: true, label: "WB7-IDOL", model: "test/wb7-idol.glb", collider: { enabled: false } } } },
+    { verb: "create", args: { id: "$crate", components: { transform: tf([1.6, 0, 0]), label: "crate", mesh: box, collider: { enabled: false }, grabbable: { who: "basic" } } } },
+  ] });
+  const { $gem: gem, $idol: idol, $crate: crate } = mk.ids ?? {};
+  await ann.req("move", { to: [0, 0, 0] }); await vic.req("move", { to: [1, 0, 0] });
+  const k = vic.msgs.length;
+  const g = await ann.req("grab", { id: gem }); ann.send({ type: "drag", id: idol, pos: [-3, 0, 0.5], yaw: 0 });
+  const vg = await vic.req("grab", { id: crate }); const hid = await ann.req("set", { id: crate, component: "hidden", value: true });
+  await settled(vic, ann.rep.seq);
+  const kh = vic.msgs.length; const dg = await ann.req("drop", { id: gem });   // a fresh holds frame, sent after the crate went hidden
+  await pause("the frames go out", 300);
+  const lou = await sock("Lou7"); await pause("the join's geom follow-up", 600);
+  const frames = vic.text(k), joined = lou.text(0);
+  const holdsNow = vic.msgs.slice(kh).reverse().find((m) => m.type === "holds")?.holds ?? {};
+  ok(mk.ok && g.ok && vg.ok && hid.ok && dg.ok && !frames.includes(gem) && !frames.includes(idol) && !joined.includes(crate) && !joined.includes("wb7-idol") && holdsNow[crate]?.by === vic.actor,
+    "WB7 frames beside the log name only what the log would: a builder holding or dragging a hidden thing nothing collides with sends a viewer without inspect no holds or drag naming it, a later joiner's holds and model files leave out what they can't perceive, and a thing hidden in the viewer's own hand is still listed as theirs",
+    { made: mk.ok, grab: g.ok, vgrab: vg.ok, hid: hid.ok, dropped: dg.ok, gem: frames.includes(gem ?? "?"), idol: frames.includes(idol ?? "?"), joinCrate: joined.includes(crate ?? "?"), joinModel: joined.includes("wb7-idol"), own: holdsNow[crate] });
+  lou.close();
+}
+
+// ---- WB8: a script's identity and how it ran are inspection ----
+if (runs("WB8")) {
+  const box = { shape: "box", size: [0.4, 0.4, 0.4] };
+  const up = await ann.req("upload", { text: "world.on(\"say\", (e) => { if (e.text === \"wb8\") world.say(\"CLICK\"); });\n" });
+  const mk = await ann.req("batch", { requests: [
+    { verb: "create", args: { id: "$trap", components: { transform: tf([0, 0, -6]), hidden: true, label: "WB8-TRAP", "script:click": { src: up.src, scope: { ids: "self", comps: [], say: true }, on: ["say"] } } } },
+    { verb: "create", args: { id: "$safe", components: { transform: tf([3, 0, -6]), hidden: true, label: "WB8-SAFE", mesh: box } } },
+  ] });
+  const { $trap: trap, $safe: safe } = mk.ids ?? {};
+  const up2 = await ann.req("upload", { text: `world.on("use", (e) => { world.set("${safe}", "label", "WB8-NEWSECRET"); world.say("the lever clicks"); });\n` });
+  const lev = await ann.req("create", { components: { transform: tf([2, 0, -4]), label: "lever", mesh: box, reactions: { pull: { kind: "script", script: "open" } }, "script:open": { src: up2.src, scope: { ids: [safe], comps: ["label"], say: true }, on: ["use"] } } });
+  const lever = lev.refs?.[0]?.id; await settled(vic, ann.rep.seq);
+  let k = vic.msgs.length; await ann.req("say", { text: "wb8" }); await tryUntil("the trap's say reaches Vic", () => vic.text(k).includes("CLICK"), { ms: 3000, step: 25 }).catch(() => {});
+  vic.send({ type: "history", reqId: "wb8" }); await tryUntil("Vic's chat history", () => vic.msgs.slice(k).some((m) => m.type === "history"), { ms: 3000, step: 25 }).catch(() => {});
+  const heard = vic.text(k);
+  await vic.req("move", { to: [2, 0, -3.5] }); k = vic.msgs.length;
+  const pull = await vic.req("use", { id: lever, action: "pull" }); await tryUntil("the lever's say reaches Vic", () => vic.text(k).includes("the lever clicks"), { ms: 3000, step: 25 }).catch(() => {});
+  const own = vic.msgs.slice(k).filter((m) => m.type === "log").flatMap((m) => m.entries).find((e) => e?.kind === "request" && e.actor === vic.actor);
+  ok(mk.ok && lev.ok && heard.includes("CLICK") && !heard.includes(trap) && pull.ok && !("script" in pull) && !("world" in pull) && !!own && !/runs|script:open|sponsor/.test(JSON.stringify(own)) && vic.text(k).includes("the lever clicks") && !vic.text(k).includes("WB8-NEWSECRET"),
+    "WB8 a script's identity and how it ran are inspection: a hidden thing's script speaks to a viewer without inspect as the world (live and in chat history); their use of a scripted lever answers without the script's run and logs their own request without it; and the say that write carries goes out without the hidden change beside it",
+    { made: mk.ok, lever: lev.ok, click: heard.includes("CLICK"), trapNamed: heard.includes(trap ?? "?"), pull: Object.keys(pull ?? {}), own: JSON.stringify(own ?? null).slice(0, 200), said: vic.text(k).includes("the lever clicks"), leak: vic.text(k).includes("WB8-NEWSECRET") });
+}
+
+// ---- WB9: every path to a connection without inspect is filtered ----
+if (runs("WB9")) {
+  const mk = await ann.req("create", { components: { transform: tf([0, 0, 9]), hidden: true, label: "WB9-TRAP" } });
+  const t9 = mk.refs?.[0]?.id;
+  const spec = await sock("Sue9", { spectate: true });
+  // no proximity speech and no audio volume: the gate's legacy path (speech-gate.ts isActive), past its 1 s grace
+  for (const [id, e] of Object.entries(ann.rep.st?.entities ?? {})) if (e?.c?.["audio-volume"]) await ann.req("delete", { id });
+  const sp = await ann.req("delete", { id: "@world", component: "speech" }); await settled(vic, ann.rep.seq); await pause("the speech gate's grace runs out", 1300);
+  const k = vic.msgs.length, ks = spec.msgs.length;
+  const ed = await ann.req("set", { id: t9, component: "description", value: "WB9-LIVE" }); await pause("the write goes out", 300);
+  // every joined connection has an identity (directory.resolve); before it does (a rejoin's first moments) it never
+  // inspects, whatever the world would give
+  const { Sight } = await import(ENGINE + "/server/sight.ts");
+  const noId = new Sight({ log: { rightsOf: () => ({ can: { build: true, inspect: true } }) } } as any).inspects({} as any);
+  ok(mk.ok && sp.ok && ed.ok && !spec.text(0).includes("WB9-TRAP") && !spec.text(ks).includes("WB9-LIVE") && !vic.text(k).includes("WB9-LIVE") && noId === false,
+    "WB9 a spectator is sent the world as perceived, a connection with no identity yet never inspects, and in a world without proximity speech the live log to a viewer without inspect is filtered too",
+    { made: mk.ok, speechOff: sp.ok, ed: ed.ok, specJoin: spec.text(0).includes("WB9-TRAP"), specLive: spec.text(ks).includes("WB9-LIVE"), vicLive: vic.text(k).includes("WB9-LIVE"), noId });
+  spec.close();
+}
+
+ann.close(); vic.close();
+done();

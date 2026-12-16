@@ -452,7 +452,9 @@
   "videos": 0.5,
   "unstuck": 0.3,
   "unstuck-tools": 1.2,
-  "unstuck-probe": 66.9
+  "unstuck-probe": 66.9,
+  "perceive": 8,
+  "perceive-mutants": 74
  },
  "darwin": {
   "kernel": 0.1,
@@ -906,7 +908,9 @@
   "videos": 0.5,
   "unstuck": 0.3,
   "unstuck-tools": 1.2,
-  "unstuck-probe": 66.9
+  "unstuck-probe": 66.9,
+  "perceive": 8,
+  "perceive-mutants": 74
  },
  "win32": {
   "kernel": 0.2,
@@ -1360,6 +1364,8 @@
   "videos": 0.5,
   "unstuck": 0.3,
   "unstuck-tools": 1.2,
-  "unstuck-probe": 66.9
+  "unstuck-probe": 66.9,
+  "perceive": 8,
+  "perceive-mutants": 74
  }
 }

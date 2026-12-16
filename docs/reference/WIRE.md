@@ -151,11 +151,22 @@ Every message belongs to exactly one plane:
   it whole with `unknown-version` (shared/protocol/replica.js `adopt`), never
   a half-view. Cost scales with the world, not its history. (`cut` was the
   old nested payload: docs/decisions/LOG-VOCABULARY.md §1.8.)
+  For a connection whose identity doesn't inspect (PROTOCOL §7, Perception and inspection), `state` and `physics` hold
+  only what it may perceive, and the proxies its body's simulation meets (each carries `hidden` or hangs under a thing
+  that does: never drawn, listed or named); `holds` names only those things, and what the connection holds itself. The
+  `holds`, `drag` and `drive` frames, and the join's `geom` follow-up, follow the same rule.
+- `view` — `{type: "view", dialect, v, world, seq, state, physics, names, holds, mine, actor}`: a fresh cut of
+  the world for this connection alone (server/sight.ts), when something became hidden or shown or its rights changed
+  what it may inspect: at most one per connection per presence frame (66 ms), however many flips land. The client
+  adopts it as it adopts a snapshot's fold (replica.js `adopt`) and folds on from `seq + 1`; nothing else about the join
+  changes.
 - `geom` — async join follow-up: `{geom: {lib: {bbox}}}` placeholders. Sent once per join after the snapshot, even
   empty (`{}`: a world without models, or none the server could size): every size this join will get has come, and
   the arrival hold stops waiting on unsized models (client/lib/realize/models.js geomLanded).
 - `log` — `{world, from, entries, names?}`: the raw entries the authority just
-  appended, starting at seq `from`, fanned to everyone; `names` maps new
+  appended, starting at seq `from`, fanned to everyone (to a connection that doesn't inspect, filtered: ops on what it
+  isn't sent dropped, a perceived value projected, someone else's request body as `{commitment}`; `after` marks a
+  skip); `names` maps new
   identities to display names. The authored plane's only carrier. A gap, a
   redaction, a governance entry or a genesis means the client can't continue
   its snapshot and asks for a fresh one (`resync`).

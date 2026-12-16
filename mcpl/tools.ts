@@ -167,6 +167,7 @@ export const TOOLS = TOOL_ROWS.map((t) => {
 for (const n of Object.keys(ANNOTATIONS)) if (!TOOL_ROWS.some((t) => t.name === n)) throw new Error(`[tools] annotations for "${n}", which isn't a tool`);
 
 import { recordComponents } from "../shared/protocol/view.js";
+import { perceivedComp } from "../shared/protocol/perceive.js";
 import { bodyStructure, noOwnCollider } from "./agent-result.ts";
 import { modelWord } from "../shared/eido.js";
 import { OBJECT_ROOTS } from "../shared/protocol/features.js";
@@ -1172,7 +1173,9 @@ export const HANDLERS: Record<string, ToolHandler> = {
           + `\nedit {id: "${WORLD_ID}", set: {"sky.hours": 17.5, "sky.clouds": "cirrus", "weather.state": "rain", "terrain.amplitude": "+=1", "grass.density": 1.4, "grass.mow": true}} — relative math works on every number.`);
       }
       const rec = ag.foldRecord(id) as any;
-      if (!rec) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
+      if (!rec || !ag.seesThing(id)) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
+      // how a thing is made (its components, scripts, provenance) is the inspect permission's (perceive.js); look is perception
+      if (!ag.inspects()) return fail(`inspect: how a thing is made takes the inspect permission (or build), which you don't hold here; look() shows what anyone can see of [${ag.handle(id)}], and an owner can give inspect to a role`);
       const world = foldWorld(ag);
       const schema = inspectSchema(rec, id, { world, box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });
       if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
@@ -1224,17 +1227,20 @@ export const HANDLERS: Record<string, ToolHandler> = {
   },
   hierarchy: async (ag, a) => {
       const q = String(a.filter ?? "").trim().toLowerCase();
-      const ents = [...ag.entities.values()] as any[];
+      // without inspect, the tree is what's in the room: drawn, switched-on things, their perceived components, no lock or
+      // hidden badges (perceive.js)
+      const ins = ag.inspects();
+      const ents = ([...ag.entities.values()] as any[]).filter((e) => ag.seesThing(e.id));
       const kids = new Map<string, string[]>(); const roots: string[] = [];
-      for (const e of ents) { const p = ag.mounts.get(e.id)?.to; if (p && ag.entities.has(p)) { (kids.get(p) ?? kids.set(p, []).get(p)!).push(e.id); } else roots.push(e.id); }
+      for (const e of ents) { const p = ag.mounts.get(e.id)?.to; if (p && ag.entities.has(p) && ag.seesThing(p)) { (kids.get(p) ?? kids.set(p, []).get(p)!).push(e.id); } else roots.push(e.id); }
       const occupants = new Map<string, string[]>();
       for (const [who, m] of ag.mounts) if (!ag.entities.has(who)) (occupants.get(m.to) ?? occupants.set(m.to, []).get(m.to)!).push(who);
       const line = (e: any) => {
         const c = recordComponents(e);
-        const comps = Object.keys(c).filter((k) => k !== "lock" && k !== "label").map((k) => (k === "motion" || k.startsWith("motion:")) ? `${k}(${c[k]?.type ?? "…"})` : k === "socket" ? `socket(${c.socket?.name ?? ""}: ${socketRole(c)})` : k);
-        return `[${ag.handle(e.id)}]${c.label ? ` "${c.label}"` : ""} ${[e.model ? modelWord(e.model) : "", ...comps].filter(Boolean).join(" · ") || "empty"}${c.lock ? " · 🔒" : ""}${c.hidden ? " · hidden" : ""}`;
+        const comps = Object.keys(c).filter((k) => k !== "lock" && k !== "label" && (ins || perceivedComp(e.id, k))).map((k) => (k === "motion" || k.startsWith("motion:")) ? `${k}(${c[k]?.type ?? "…"})` : k === "socket" ? `socket(${c.socket?.name ?? ""}: ${socketRole(c)})` : k);
+        return `[${ag.handle(e.id)}]${c.label ? ` "${c.label}"` : ""} ${[e.model ? modelWord(e.model) : "", ...comps].filter(Boolean).join(" · ") || "empty"}${c.lock && ins ? " · 🔒" : ""}${c.hidden && ins ? " · hidden" : ""}`;
       };
-      const hit = (e: any) => !q || [e.id, e.model, e.model ? modelWord(e.model) : "", e?.label ?? "", ...Object.keys(recordComponents(e))].join(" ").toLowerCase().includes(q);
+      const hit = (e: any) => !q || [e.id, e.model, e.model ? modelWord(e.model) : "", e?.label ?? "", ...Object.keys(recordComponents(e)).filter((k) => ins || perceivedComp(e.id, k))].join(" ").toLowerCase().includes(q);
       const L: string[] = [];
       const walk = (id: string, depth: number): boolean => {
         const e = ag.entities.get(id) as any; if (!e) return false;

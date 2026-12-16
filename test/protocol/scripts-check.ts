@@ -241,6 +241,9 @@ const ZERO = "sha256:" + "0".repeat(64);
 function cast(s: any, extra: [string, string][] = []) {
   s.call("olive", "create-world", { title: s.name });
   for (const [who, role] of [["bob", "builder"], ["ann", "builder"], ["vic", "basic"], ...extra]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
+  // these rows read how a script ran from the reply of the basic participant who set it off; how it ran is inspection
+  // (PROTOCOL §7a), so basic inspects here. Inspect gives no build: every right a row tests is as it was
+  s.call("olive", "set", { id: "@world", component: "role-defs", value: { basic: { can: { inspect: true } } } });
 }
 function install(s: any, who: string, id: string, name: string, text: string, value: any) {
   const u = s.call(who, "upload", { text }); const src = u.src ?? ZERO;

@@ -4,11 +4,11 @@ import { grabOf } from "../../grab.js";
 import { REDACTED } from "../fold.js";
 import { COMPONENTS, PENDULUM, unitTransform } from "../componentspec.js";
 import { r3 } from "../round.js";
-import { UP } from "./ctx.js";
+import { CTX, UP } from "./ctx.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { delOp, isE, lockedC, setOp } from "./storage.js";
 import { ancestors, qrot, worldT } from "./math.js";
-import { partsIn, objectAabb, objectGeom } from "./spatial.js";
+import { partsIn, objectAabb, objectGeom, seenAround } from "./spatial.js";
 import { implicitOpens, isSocketC, socketsOf, toggleOf } from "./sockets.js";
 import { objectIn } from "../objects.js";
 import { admits } from "./rights.js";
@@ -50,21 +50,27 @@ function reactionCap(ctx, id, comp, action) {
   ctx.actExtra = { capability: { reaction: action, author: lt.actor, grantedAt: lt.seq } };
   ctx.cap = { kind: "reaction", ids: [id], comps: [comp], author: lt.actor, action };
 }
+/** The actions this asker is told a thing offers: all of them to a reader who inspects; else those in the thing as they
+ *  perceive it (spatial.js seenAround: a hint: false handler isn't there). Asked only when no action is named, or
+ *  to word a refusal: naming an action the thing has needs no list. */
+const toldOf = (ctx, id, offers) => (CTX.seen ? actionsOf(seenAround(ctx.st, [id]), id).filter((x) => offers.includes(x)) : offers);
 function buildUse(ctx, a) {
+  // a thing a reader without inspect can't perceive was refused at the dispatch, just like one that isn't there
   const e = ctx.st.entities[a.id]; if (!e) refuse("not-found", `no '${a.id}'`, "", { didYouMean: guess(a.id, Object.keys(ctx.st.entities)) });
   offRefuse(ctx.st, a.id, "used");
-  const offers = actionsOf(ctx.st, a.id);
-  if (a.action != null ? !offers.includes(a.action) : !offers.length) {
+  const offers = actionsOf(ctx.st, a.id); let t = null; const told = () => (t ??= toldOf(ctx, a.id, offers));
+  if (a.action != null ? !offers.includes(a.action) : !told().length) {
     const old = Object.entries(ctx.st.entities["@world"]?.c ?? {}).find(([k, b]) => k.startsWith("imported-behavior:") && b?.attach === a.id);
     if (old) { const name = old[0].slice("imported-behavior:".length);
       refuse("no-runtime", `${a.id}${a.action != null ? `'s '${a.action}'` : ""} was handled by main's behaviour '${name}', carried by translation; the authority doesn't run it`, `re-install it as script:${name} and give ${a.id} a reaction that runs it`); }
   }
-  if (a.action == null && !offers.length) refuse("no-action", `${a.id} has nothing to use: it offers no actions`, "inspect shows what a thing offers; a builder gives it reactions, or a seat (a socket child carrying a station)");
-  const mine = a.action == null ? offersFor(ctx.st, a.id, ctx.actor).canDo : offers;
+  // without an action, only what you're told it offers: a secret action (hint: false) runs only when it is named
+  if (a.action == null && !told().length) refuse("no-action", `${a.id} has nothing to use: it offers no actions`, "look shows what a thing offers; a builder gives it reactions, or a seat (a socket child carrying a station)");
+  const mine = a.action == null ? offersFor(ctx.st, a.id, ctx.actor).canDo.filter((x) => told().includes(x)) : offers;
   if (a.action == null && mine.length > 1) refuse("no-action", `${a.id} offers ${mine.length} things to do: say which`, `it offers: ${mine.join(", ")} (use {id: '${a.id}', action: '${mine[0]}'})`, { offers: mine });
-  const action = a.action ?? mine[0] ?? offers[0];
+  const action = a.action ?? mine[0] ?? told()[0];
   ctx.action = action;
-  if (!offers.includes(action)) refuse("no-action", `${a.id} doesn't '${action}'`, `it offers: ${offers.join(", ") || "nothing"}`, { didYouMean: guess(action, offers) });
+  if (!offers.includes(action)) refuse("no-action", `${a.id} doesn't '${action}'`, `it offers: ${told().join(", ") || "nothing"}`, { didYouMean: guess(action, told()) });
   const socks = bodySockets(ctx.st, a.id).filter((x) => x.body.action === action);
   if (socks.length && !e.c.reactions?.[action]) {
     const may = (x) => !x.body.who || admits(ctx.st, ctx.asker ?? ctx.actor, x.body.who);

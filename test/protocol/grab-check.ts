@@ -649,8 +649,9 @@ const cases: Case[] = [
       const d = s.call("vic", "use", { id: "hose", args: { phase: "down" } }); const f1 = comp(s, "hose", "t/flow");
       const u = s.call("vic", "use", { id: "hose", args: { phase: "up" } }); const f2 = comp(s, "hose", "t/flow");
       const sact = s.entries().filter((e: any) => e.kind === "request" && e.verb === "script").at(-1);
-      return { r: show(r), d: d.script?.status, f1, u: u.script?.status, f2, ev: sact?.body?.event }; },
-    good: (o) => o.r === "ok" && o.d === "ran" && JSON.stringify(o.f1) === '{"on":true,"hand":"left","held":true}' && o.u === "ran" && o.f2?.on === false && o.ev?.phase === "up" && o.ev?.hand === "left" },
+      // (that the script ran is read from what it wrote: how it ran isn't in a basic visitor's reply, perceive.js REPLY)
+      return { r: show(r), d: show(d), f1, u: show(u), f2, ev: sact?.body?.event }; },
+    good: (o) => o.r === "ok" && o.d === "ok" && JSON.stringify(o.f1) === '{"on":true,"hand":"left","held":true}' && o.u === "ok" && o.f2?.on === false && o.ev?.phase === "up" && o.ev?.hand === "left" },
   { id: "U3", what: "grab and release are script events: a script whose scope covers the thing hears who took it (hand) and how it was let go (drop, snap with its socket); a script that doesn't cover it hears nothing", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["flag"], radius: 0.3 } }, { place: { at: [0, 0] } });
       s.call("olive", "create", { id: "flag", model: "book", components: { grabbable: { who: "basic", fits: ["flag"] } }, place: { at: [1, 0] } });
@@ -871,9 +872,11 @@ const cases: Case[] = [
       s.call("olive", "create", { id: "lantern", model: "table-lamp", components: { grabbable: { who: "basic", use: { down: "light" }, release: "return", prompt: "Take the lantern" } }, place: { at: [0, 0] } });
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [2, 2] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); s.call("vic", "grab", { id: "lantern", hand: "left" });
-      const lk = s.call("vic", "look", {}).things ?? []; const ins = s.call("vic", "inspect", { id: "lantern" }); const help = s.call("vic", "help", { verb: "grab" });
-      return { lantern: lk.find((t: any) => t.id === "lantern")?.grab ?? null, ball: lk.find((t: any) => t.id === "ball")?.grab ?? null, heldIn: ins.heldIn, args: Object.keys(help.args ?? {}) }; },
-    good: (o) => /^Take the lantern \(anyone may pick it up;.*use while held: light;.*goes home when let go\)$/.test(o.lantern ?? "") && /^pick up .*anyone may pick it up/.test(o.ball ?? "") && o.heldIn === "left" && ["hand", "grip", "offset"].every((k) => o.args.includes(k)) },
+      const lk = s.call("vic", "look", {}).things ?? []; const seen = lk.find((t: any) => t.id === "lantern") ?? {}; const help = s.call("vic", "help", { verb: "grab" });
+      const ins = s.call("olive", "inspect", { id: "lantern" });   // inspect is a builder's read (perceive.js): the owner reads it
+      return { lantern: seen.grab ?? null, ball: lk.find((t: any) => t.id === "ball")?.grab ?? null, heldIn: seen.heldIn, iHeld: ins.heldIn, args: Object.keys(help.args ?? {}) }; },
+    good: (o) => /^Take the lantern \(anyone may pick it up;.*use while held: light;.*goes home when let go\)$/.test(o.lantern ?? "") && /^pick up .*anyone may pick it up/.test(o.ball ?? "") && o.heldIn === "left"
+      && o.iHeld === "left" && ["hand", "grip", "offset"].every((k) => o.args.includes(k)) },
   // ---------------- F: the independent review's findings (each red before its fix) ----------------
   { id: "F1", what: "a put's pos is checked (shape, reach) before snapping: a far or malformed pos never snaps into a socket across the world", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"], radius: 0.3 } }, { place: { at: [20, 20] } });

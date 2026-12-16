@@ -122,7 +122,7 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   keepMapped = false,
   sameIdTakeover = false,
 }: { keepMapped?: boolean; sameIdTakeover?: boolean } = {}) {
-  const wasIn = w.clients.delete(c);
+  const wasIn = w.clients.delete(c); w.sight.forget(c);
   screenshots.retire(c);
   void retireVideo(c).catch(() => {});
   if (!keepMapped) unmap(c.ws);
@@ -220,8 +220,7 @@ const PAGE_SESSION_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const presenceSession = (c: Client) => (c.presenceSession ??= crypto.randomUUID());
 
 function sendGeomFollowup(w: World, c: Client) {
-  const libs = new Set<string>();
-  for (const e of Object.values(w.state.entities)) if (e.model) libs.add(e.model);
+  const libs = w.sight.modelsFor(c);   // only the models this connection's fold names (server/sight.ts)
   (async () => {
     const geom: Record<string, { bbox: unknown }> = {};
     for (const lib of libs) {
@@ -506,7 +505,7 @@ function buildSnapshot(w: World, c: Client) {
         .filter(x => x !== c && x.id === c.id && (x.surface ?? "world") !== "world")
         .map(x => ({ surface: x.surface, gen: x.gen })),
       recording: RECORD,
-      ...w.log.info(), ...w.log.clientSnapshot(actorIdOf(c)),
+      ...w.log.info(), ...w.sight.snapshotFor(c, w.log.clientSnapshot(actorIdOf(c))),
       ...versionLine(featureDecision(w.log.live?.entries ?? [], KNOWN_FEATURES).requires),
       chat: chatWindowFor(w, c),
       throughSeq: w.log.snapSeq,

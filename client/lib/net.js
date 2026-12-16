@@ -287,6 +287,15 @@ function onLog(msg) {
   if (r.changed && !worldSaved) rememberWorld();
   bus.emit('log-applied', { from: msg.from, n: msg.entries?.length ?? 0, entries: msg.entries ?? [] });
 }
+/** A fresh cut of the world for this viewer (server/sight.ts): something became hidden or shown, or my rights changed
+ *  what I may inspect. The fold is replaced and the scene follows it; nothing else about the join changes. */
+function onView(msg) {
+  if (!replica.active) return;
+  const adopted = replica.adopt(msg);   // a view follows a snapshot this page read, so a refusal here is a fault: rejoin
+  if (!adopted) { console.warn('[replica] a fresh view this page can\'t read: asking for a fresh snapshot'); rejoin(); return; }
+  applyView(replica.view(shadowState.st));
+  bus.emit('view-adopted');
+}
 function narrate(d, actor) {
   const who = actor === 'world' || !actor ? 'the world' : actor; const st = shadowState.st;
   const person = (id) => (id === '*' ? 'everyone without a role' : actorName(id));
@@ -790,6 +799,7 @@ async function handle(msg, at) {
       break;
     case 'speech-state': onSpeechState(msg); break;
     case 'log': onLog(msg); break;
+    case 'view': onView(msg); break;
     case 'reply': onReply(msg); break;
 
     case 'renderer-travel':

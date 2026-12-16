@@ -83,8 +83,8 @@ const want = ["basic", "builder", "moderator", "owner"].map((k) => `\`${k}\` ${R
 const perms = (roles.match(/^\| Permissions \|([^|]*)/m)?.[1].match(/`[A-Za-z]+`/g) ?? []).map((x) => x.slice(1, -1));
 const built = roles.match(/^\| Built-in roles \|([^|]*)/m)?.[1] ?? "";
 const can = (k: string) => Object.keys(R.BUILTIN[k].can).filter((x) => R.BUILTIN[k].can[x]);
-const builtOk = can("basic").length === 0 && /basic: none/.test(built) && /builder: build, editOthers, scripts/.test(built) && can("builder").join() === "build,editOthers,scripts"
-  && can("moderator").join() === "build,editOthers,scripts,pauseScripts,mute,kick,ban,grantRoles" && /moderator: those \+ pauseScripts, mute, kick, ban, grantRoles/.test(built)
+const builtOk = can("basic").length === 0 && /basic: none/.test(built) && /builder: build, inspect, editOthers, scripts/.test(built) && can("builder").join() === "build,inspect,editOthers,scripts"
+  && can("moderator").join() === "build,inspect,editOthers,scripts,pauseScripts,mute,kick,ban,grantRoles" && /moderator: those \+ pauseScripts, mute, kick, ban, grantRoles/.test(built)
   && can("owner").length === R.PERMISSION_NAMES.length && /owner: all/.test(built);
 const caps = R.MUTE_MAX_MIN === 7 * 1440 && !("KICK_MAX_MIN" in R) && R.REASON_MAX === 500 && /mute ≤ 7 days · a kick has no length .* · reason ≤ 500/.test(roles);
 const qs = [["Q1", R.CAPTION_ON_SCREENS], ["Q2", R.OWNERS_FLY], ["Q3", R.GUESTS_AT_MOST_DEFAULT], ["Q4", R.EDIT_WORLD_PERMISSION]].every(([q, v]) => v === true && new RegExp(`^\\| ${q}[^\\n]*\\| decided · ratified tel0s 11-06 \\(delegated\\) \\|$`, "m").test(roles))

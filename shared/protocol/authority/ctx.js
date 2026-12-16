@@ -1,6 +1,10 @@
 export const CTX = {
   cat: null, through: false, isAnon: () => false, knownId: (_id) => true, nameOf: null, mintW: null,
   work: { left: Infinity, until: Infinity, k: 0 }, forking: false, operator: false,
+  /** what the request's asker may name (authority.js askerSees): null, or a test of a thing id */
+  seen: null,
+  /** fresh ids the dispatch swapped in for things the asker can't perceive, to the names they gave (authority.js) */
+  alias: null,
 };
 export const UP = {};
 export const clockMs = () => globalThis.performance?.now?.() ?? Date.now();

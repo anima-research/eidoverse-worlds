@@ -22,6 +22,7 @@ import { describeStructure, describeHere, localizePoint } from "../shared/struct
 import { INSTANCES, describeInstances } from "../shared/instances.js";
 import { type Effective } from "./effective.ts";
 import { recordComponents } from "../shared/protocol/view.js";
+import { perceivedComp } from "../shared/protocol/perceive.js";
 import { modelWord } from "../shared/eido.js";
 import { R2D } from "../shared/euler.js";
 
@@ -550,7 +551,9 @@ export class AgentSenses {
       L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
-    const ents = [...this.a.entities.values()].filter((e) => !isSocketRec(e) && !this.a.isPart(e.id));   // a part is told as part of its object
+    // a part is told as part of its object; a thing I can't perceive (hidden, switched off) isn't there unless I inspect
+    const ins = this.a.inspects();
+    const ents = [...this.a.entities.values()].filter((e) => !isSocketRec(e) && !this.a.isPart(e.id) && this.a.seesThing(e.id));
     L.push(ents.length ? `\nThings (${ents.length}):` : "\nNo placed things yet.");
     const fx = new Map<string, Effective>();
     for (const e of ents) fx.set(e.id, this.a.eff(e.id, nowMs));
@@ -561,7 +564,9 @@ export class AgentSenses {
       // an Empty (PROTOCOL §3.2) has no lib and is not a light: say so, not ""
       const drawn = this.a.drawnModelOf(e.id); const short = (drawn ? modelWord(drawn) : "(empty)").split("_").slice(0, 5).join(" ")
         + (typeof e?.label === "string" && e.label ? ` "${e.label}"` : "");
-      const c = recordComponents(e);
+      // without inspect, the thing as I perceive it (perceive.js): my fold is already what the wire sent me, and what the
+      // wire carries only for my body's simulation (its collider, a volume) is found by walking into it, not by looking
+      const c = ins ? recordComponents(e) : Object.fromEntries(Object.entries(recordComponents(e)).filter(([k]) => perceivedComp(e.id, k)));
       const aff: string[] = [];
       if (typeof c.description === "string" && c.description.trim()) aff.push(quoted(c.description, 200));
       if (c.openable && typeof c.openable === "object") { const ax = readOut({ openable: c.openable, reactions: c.reactions });
@@ -601,7 +606,7 @@ export class AgentSenses {
       if (lit) spoken.push("light");
       if (col === "mesh" || col === "exact" || col === "box") spoken.push("collider");
       const extra = Object.keys(c).filter((k) => !spoken.includes(k));
-      if (extra.length) aff.push(`components: ${extra.join(", ")}`);
+      if (extra.length && ins) aff.push(`components: ${extra.join(", ")}`);
       const mnt = this.a.mounts.get(e.id);
       if (mnt) { const by = this.a.eff(mnt.to, nowMs); aff.push(`mounted on ${this.a.socketName(mnt.to)}${by.ok && by.moving ? ` (carried by its ${by.moving})` : ""}`); }
       const sockIds = new Set(socks.map((x) => x.id));

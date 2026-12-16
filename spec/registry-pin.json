@@ -1,6 +1,7 @@
 {
  "transform": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "pos": "vec3",
    "q": "array",
@@ -47,29 +48,34 @@
  },
  "model": {
   "status": "trial",
+  "perceived": true,
   "type": "string",
   "on": "thing"
  },
  "model-hash": {
   "status": "trial",
+  "perceived": false,
   "type": "sha256",
   "writtenBy": "server",
   "on": "thing"
  },
  "label": {
   "status": "trial",
+  "perceived": true,
   "type": "string",
   "maxLen": 80,
   "on": "thing"
  },
  "description": {
   "status": "trial",
+  "perceived": true,
   "type": "string",
   "maxLen": 500,
   "on": "thing"
  },
  "collider": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "shape": "string",
    "enabled": "bool",
@@ -120,6 +126,7 @@
  },
  "stage": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "speaker": "string"
   },
@@ -138,26 +145,31 @@
  },
  "lock": {
   "status": "trial",
+  "perceived": false,
   "type": "bool",
   "on": "thing"
  },
  "hidden": {
   "status": "trial",
+  "perceived": false,
   "type": "bool",
   "on": "thing"
  },
  "clickthrough": {
   "status": "trial",
+  "perceived": true,
   "type": "bool",
   "on": "thing"
  },
  "disabled": {
   "status": "trial",
+  "perceived": false,
   "type": "bool",
   "on": "thing"
  },
  "pivot": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "pos": "vec3"
   },
@@ -183,6 +195,7 @@
  },
  "parent": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "to": "ref",
    "socket": "string"
@@ -198,11 +211,13 @@
  },
  "object-root": {
   "status": "trial",
+  "perceived": true,
   "fields": {},
   "on": "thing"
  },
  "light": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "kind": "string",
    "color": "int",
@@ -294,6 +309,7 @@
  },
  "mesh": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "shape": "string",
    "size": "vec3"
@@ -336,6 +352,7 @@
  },
  "motion": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "type": "string",
    "axis": "axis",
@@ -583,6 +600,7 @@
  },
  "socket": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "name": "string",
    "part": "string",
@@ -619,6 +637,7 @@
  },
  "station": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "action": "string",
    "anim": "any",
@@ -737,6 +756,7 @@
  },
  "home": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "pos": "vec3",
    "q": "array",
@@ -764,6 +784,7 @@
  },
  "places": {
   "status": "trial",
+  "perceived": true,
   "keyPattern": "^[A-Za-z0-9_][A-Za-z0-9_ .:'-]{0,47}$",
   "docs": {
    "at": "a spot to stand, [x, y, z] in the thing's own frame (its y the floor there)",
@@ -779,12 +800,14 @@
  },
  "params": {
   "status": "trial",
+  "perceived": true,
   "keyPattern": "^[a-z][a-zA-Z0-9_-]{0,31}$",
   "maxKeys": 64,
   "on": "thing"
  },
  "reactions": {
   "status": "trial",
+  "perceived": true,
   "handlers": {
    "toggle": [
     "component",
@@ -812,6 +835,7 @@
  },
  "openable": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "open": "bool",
    "locked": "bool",
@@ -873,6 +897,7 @@
  },
  "physics": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "kind": "string",
    "who": "any",
@@ -952,6 +977,7 @@
  },
  "grabbable": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "enabled": "bool",
    "who": "any",
@@ -1066,6 +1092,7 @@
  },
  "body-default": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "move": "bool",
    "touch": "bool",
@@ -1094,6 +1121,7 @@
  },
  "speech": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "proximity": "bool",
    "near": "number",
@@ -1132,11 +1160,13 @@
  },
  "keep-owner": {
   "status": "trial",
+  "perceived": false,
   "type": "bool",
   "on": "world"
  },
  "physics-engine": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "engine": "string",
    "tickMs": "int"
@@ -1167,20 +1197,24 @@
  },
  "surface": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "physics-joint": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "thing"
  },
  "joint": {
   "status": "reserved",
+  "perceived": false,
   "on": "thing"
  },
  "copy-of": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "from": "string",
    "key": "string"
@@ -1201,6 +1235,7 @@
  },
  "sound": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "src": "string",
    "playing": "bool",
@@ -1274,6 +1309,7 @@
  },
  "picture": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "src": "string",
    "width": "number",
@@ -1321,6 +1357,7 @@
  },
  "material": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "node": "string",
    "texture": "string",
@@ -1364,6 +1401,7 @@
  },
  "video": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "source": "string",
    "volume": "number",
@@ -1439,6 +1477,7 @@
  },
  "story": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "title": "string",
    "text": "string",
@@ -1468,6 +1507,7 @@
  },
  "text": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "text": "string",
    "size": "number",
@@ -1557,6 +1597,7 @@
  },
  "look-at": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "target": "target",
    "mode": "string",
@@ -1630,6 +1671,7 @@
  },
  "captions": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "session": "string",
    "n": "int",
@@ -1664,6 +1706,7 @@
  },
  "captioners": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "ids": "people"
   },
@@ -1674,6 +1717,7 @@
  },
  "sky": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "hours": "number",
    "rate": "number",
@@ -1815,6 +1859,7 @@
  },
  "grass": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "species": "string",
    "width": "number",
@@ -1904,6 +1949,7 @@
  },
  "structure": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "tile": "number",
    "wallH": "number",
@@ -1979,6 +2025,7 @@
  },
  "particles": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "effect": "string",
    "part": "string",
@@ -2039,6 +2086,7 @@
  },
  "imported-behavior": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "src": "string",
    "attach": "ref",
@@ -2062,6 +2110,7 @@
  },
  "assets": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "name": "string",
    "path": "string"
@@ -2075,20 +2124,24 @@
  },
  "imported": {
   "status": "trial",
+  "perceived": false,
   "keyed": true
  },
  "imported-roles": {
   "status": "trial",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "imported-bans": {
   "status": "trial",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "roles": {
   "status": "trial-kernel",
+  "perceived": true,
   "fields": {
    "role": "string",
    "can": "object",
@@ -2119,6 +2172,7 @@
    ],
    "permissions": [
     "build",
+    "inspect",
     "editOthers",
     "editWorld",
     "generate",
@@ -2144,6 +2198,7 @@
  },
  "default-role": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "role": "string",
    "can": "object",
@@ -2158,10 +2213,12 @@
  },
  "role-defs": {
   "status": "trial",
+  "perceived": true,
   "on": "world"
  },
  "access": {
   "status": "trial-kernel",
+  "perceived": true,
   "fields": {
    "join": "string",
    "watch": "string",
@@ -2207,6 +2264,7 @@
  },
  "about": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "name": "string",
    "text": "string"
@@ -2227,6 +2285,7 @@
  },
  "trusted-components": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "components": "array"
   },
@@ -2242,6 +2301,7 @@
  },
  "bounds": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "min": "vec3",
    "max": "vec3"
@@ -2262,6 +2322,7 @@
  },
  "spawn": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "pos": "vec3",
    "radius": "number",
@@ -2298,6 +2359,7 @@
  },
  "spawn-point": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "title": "string",
    "team": "string",
@@ -2328,6 +2390,7 @@
  },
  "climb": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "points": "array",
    "reach": "number",
@@ -2384,6 +2447,7 @@
  },
  "drive": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "maxSpeed": "number",
    "turnRate": "number",
@@ -2435,6 +2499,7 @@
  },
  "terrain": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "kind": "string",
    "seed": "int",
@@ -2556,6 +2621,7 @@
  },
  "water": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "level": "number",
    "color": "int",
@@ -2643,6 +2709,7 @@
  },
  "zone": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "shape": "string",
    "size": "vec3",
@@ -2720,6 +2787,7 @@
  },
  "water-exclusion": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "bodies": "refs"
   },
@@ -2738,6 +2806,7 @@
  },
  "physics-volume": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "kind": "string",
    "factor": "number",
@@ -2773,6 +2842,7 @@
  },
  "audio-volume": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "label": "string",
    "inOut": "number",
@@ -2827,6 +2897,7 @@
  },
  "terrain-feature": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "type": "string",
    "x": "number",
@@ -2927,6 +2998,7 @@
  },
  "terrain-tile": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "mm": "array"
   },
@@ -2947,10 +3019,12 @@
  },
  "terrain-grid": {
   "status": "reserved",
+  "perceived": false,
   "on": "world"
  },
  "script": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "src": "string",
    "scope": "object",
@@ -3010,21 +3084,25 @@
  },
  "schemas": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "blueprints": {
   "status": "trial",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "terrain-paint": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "capacity": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "entities": "int",
    "guestEntities": "int",
@@ -3067,6 +3145,7 @@
  },
  "script-settings": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "run": "bool",
    "max": "int",
@@ -3103,37 +3182,47 @@
   "on": "world"
  },
  "anim-pose": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "anim-clip": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "anim-states": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "camera": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "spring-joint": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "link": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "tags": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "body-owner": {
   "status": "reserved",
+  "perceived": false,
   "on": "thing"
  },
  "edit-grant": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "thing"
  },
  "avatar-deny": {
   "status": "reserved",
+  "perceived": false,
   "on": "world"
  }
 }

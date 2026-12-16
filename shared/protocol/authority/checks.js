@@ -213,6 +213,7 @@ function handlerCheck(at, act, h) {
   const R = COMPONENTS.reactions; if (!R.handlers[h.kind]) return;
   const allowed = [...Object.keys(R.common), ...Object.keys(R.handlers[h.kind]?.args ?? {})];
   unknownKeys(`${at}.${act}`, h, [...new Set(allowed)], `a '${h.kind}' handler`);
+  if (h.hint !== undefined && typeof h.hint !== "boolean") refuse("shape", `${at}.${act}.hint is true or false`, "hint: false keeps the action off the list for people who can't inspect");
 }
 function restCheck(w, cap, after) {
   const sf = w.sim();

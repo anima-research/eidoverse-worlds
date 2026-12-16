@@ -91,7 +91,7 @@ const cases = [
     baseBad: (o) => ok(o.use) && ok(o.author) && ok(o.other), nowGood: (o) => ok(o.use) && ok(o.author) && code(o.other) === "rights" },
   { id: "G1g", what: "a library entry's `by` was a stored copy of who published it, so it could lie; now it's a view", run(s) { cast(s); const h = publishCrate(s, "bob");
       s.call("bob", "set", { id: "@world", component: blueprintKey(h), value: { name: "bob's crate", by: "olive", parts: 1 } });
-      return { by: s.call("vic", "find", { kind: "blueprint" }).blueprints?.find((b) => b.hash === h)?.by }; },
+      return { by: s.call("ann", "find", { kind: "blueprint" }).blueprints?.find((b) => b.hash === h)?.by }; },
     baseBad: (o) => o.by === "olive", nowGood: (o) => o.by === "bob" },
   { id: "G1h", guard: true, what: "owner flows still work: a second owner edits roles the first owner wrote; hand-over in the right order", run(s) { cast(s);
       const add = s.call("olive", "set", { id: "@world", component: "roles:ann", value: { role: "owner" } });
