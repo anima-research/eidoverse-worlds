@@ -781,4 +781,39 @@ await new Promise(() => {});
   }
 }
 
+{ // PG52 (D-175): outputKeeper.addPipe buffers stdout and stderr per pipe so interleaved mid-line chunks never weld together and split verdicts
+  const { outputKeeper } = await import("../gate/suites.ts");
+  const k = outputKeeper(1000, 500);
+  k.addPipe("stdout", "FAIL row1 ");
+  k.addPipe("stderr", "unrelated stderr warn\n");
+  k.addPipe("stdout", "expected x\n");
+  k.addPipe("stderr", "trailing no newline");
+  k.flush();
+  const lines = k.lines();
+  check("PG52 outputKeeper.addPipe keeps interleaved stdout and stderr chunks on separate lines and flushes trailing partials",
+    lines.includes("FAIL row1 expected x") && lines.includes("unrelated stderr warn") && lines.includes("trailing no newline")
+      && !lines.some((l) => l.includes("FAIL row1 unrelated")), { lines });
+}
+
+{ // PG53 (E-28): removeScratch retries transient Windows EBUSY handles and unlocks read-only dirs on POSIX
+  const { removeScratch } = await import("../gate/suites.ts");
+  const roRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pg53-ro-"));
+  const roSub = path.join(roRoot, "sub");
+  fs.mkdirSync(roSub); fs.writeFileSync(path.join(roSub, "locked.txt"), "locked");
+  let removed = false;
+  if (process.platform === "win32") {
+    const holder = Bun.spawn([process.execPath, "-e", "console.log('ready'); setTimeout(() => {}, 250)"], { cwd: roRoot, stdout: "pipe", stderr: "ignore" });
+    await holder.stdout.getReader().read();
+    removed = removeScratch(roRoot, { label: "pg53", maxRetries: 25, retryDelay: 50 });
+    await holder.exited;
+  } else {
+    fs.chmodSync(roSub, 0o555);
+    removed = removeScratch(roRoot, { label: "pg53", maxRetries: 2, retryDelay: 10 });
+  }
+  const gone = !fs.existsSync(roRoot);
+  if (!gone) { try { fs.chmodSync(roSub, 0o700); fs.rmSync(roRoot, { recursive: true, force: true }); } catch { /* best effort */ } }
+  check("PG53 removeScratch removes a read-only subdir (POSIX) or transiently busy dir (Windows)",
+    removed && gone, { removed, gone });
+}
+
 done();

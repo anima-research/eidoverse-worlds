@@ -151,9 +151,9 @@ const run = (file: string): Promise<Res> => new Promise((done) => {
     if (importOnly && crash && find(mark, plain) && !find(ran, plain)) return done({ file, kind: "dead", why: `${crash[0]} (uncaught, at ${(ms / 1000).toFixed(1)} s)`, ms, tail });
     if (importOnly) return done({ file, kind: "loaded", ms });
     if (code === 0) return done({ file, kind: "pass", ms });
-    // its reason is the line that names it, from its own pipe: the last line of `out` may be a fragment of either
-    const env = code === 2 ? find(/^.*(?:no browser|no chrome|chromium|no gpu|webgpu).*$/im) : null;
-    if (env) return done({ file, kind: "env", why: env[0].trim(), ms, tail });
+    // its reason is the last matching whole line on its own pipe (stderr before stdout on a tie): an early banner may name chromium/webgpu before the real exit-2 reason
+    const env = code === 2 ? pipes.map((t) => t.match(/^.*(?:no browser|no chrome|chromium|no gpu|webgpu).*$/gim)?.at(-1)?.trim()).find(Boolean) ?? null : null;
+    if (env) return done({ file, kind: "env", why: env, ms, tail });
     // the avatar corpus is gitignored (assets/opt/eidoverse/assets/vrms): a worktree has none until it is linked, and no
     // host here has every rig a suite names (princess0)
     const corpus = find(/ENOENT[^\n]*assets\/opt\/eidoverse|(\w+) fixture required/);

@@ -203,6 +203,37 @@ setInterval(() => {}, 1000);`);
       for (let i = 0; i < 6; i++) { const p = join(dir, `many-${i}.glb`); writeFileSync(p, "same bytes"); await outcome(Q.checkFile(p, 1)); }
       check("the per-path digest memo stays under digestMax", Q.checkStats().digests <= 3, JSON.stringify(Q.checkStats()));
       Q.checkConfig.digestMax = digestMax; }
+    // E-187: race timers are cancelled once a worker finishes, so a caller exits naturally right after DONE without waiting for timeoutMs + graceMs
+    {
+      const tiny = join(dir, "tiny.glb"); writeFileSync(tiny, "glTF");
+      const exitRunner = worker("fast-exit", `console.log(JSON.stringify({ levels: [] }));`);
+      const driver = worker("natural-exit", `
+        process.env.OPT_DIR = ${JSON.stringify(join(dir, "opt-exit"))};
+        const Q = await import(${JSON.stringify(new URL("../../server/buildcheck-queue.ts", import.meta.url).href)});
+        Q.checkConfig.runner = ${JSON.stringify(exitRunner)};
+        Q.checkConfig.timeoutMs = 30_000; Q.checkConfig.graceMs = 5_000;
+        const r = await Q.checkFile(${JSON.stringify(tiny)}, 21.5);
+        console.log("DONE", Array.isArray((r as any)?.levels));
+      `);
+      const child = Bun.spawn([process.execPath, driver], { stdout: "pipe", stderr: "pipe", env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+      let out = "", tDone: number | null = null;
+      const readOut = (async () => {
+        const rd = (child.stdout as ReadableStream<Uint8Array>).getReader(), dec = new TextDecoder();
+        for (;;) { const { done, value } = await rd.read(); if (done) break; out += dec.decode(value, { stream: true }); if (tDone === null && /DONE true/.test(out)) tDone = performance.now(); }
+      })();
+      const readErr = new Response(child.stderr).text();
+      let guard!: ReturnType<typeof setTimeout>;
+      const raced = await Promise.race([
+        child.exited.then((code) => ({ done: true as const, code, at: performance.now() })),
+        new Promise<{ done: false; code: null; at: number }>((r) => { guard = setTimeout(() => r({ done: false, code: null, at: performance.now() }), 30_000); })
+      ]).finally(() => clearTimeout(guard));
+      if (!raced.done) { try { child.kill("SIGKILL"); } catch { } }
+      await Promise.all([readOut.catch(() => {}), readErr.catch(() => "")]);
+      const lag = tDone === null ? Infinity : raced.at - tDone;
+      const errTxt = (await readErr.catch(() => "")).trim();
+      check("a finished check leaves no uncancelled sleep timer keeping the process alive (exits naturally right after DONE)",
+        raced.done && raced.code === 0 && tDone !== null && lag < 3000, `lag=${Number.isFinite(lag) ? lag.toFixed(0) + "ms" : "never"} ${JSON.stringify({ done: raced.done, code: raced.code })} out=${out.trim()} err=${errTxt}`);
+    }
     Q.checkConfig.runner = real;
   }
 

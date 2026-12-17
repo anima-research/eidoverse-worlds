@@ -15,7 +15,7 @@
 //   RG10 the target is never told about a stripped reach as a touch, and nothing is appended to the log
 //   RT1–RT3 a refused act says nothing to its target (R 12-13): a coalesced record they read, blocked people apart
 //        (RT4, the asker never sent the target's notice, retired with the notice; RL1 holds the asker's uniform words)
-// The asks (RG11–RG13, RG15–RG17 but RG16c, RL3) went with the ask (R 10-28; branch archive/consent-ask keeps them).
+// Retired ask rows (RG11–RG13, RG16–RG17 except RG16c, RL3) were removed when the ask tier was dropped.
 // Retired, numbers not reused: RG3 (the friends tier is gone), AG3/AG4 (an allow is every class, so no one-limb split).
 // @ts-nocheck
 import fs from "node:fs";

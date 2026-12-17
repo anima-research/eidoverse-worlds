@@ -241,19 +241,57 @@ export function setAside(root: string, files: string[], base: string, prefix: st
 }
 
 /** The gate's record of a suite's output: the last `keep` chars once it passes `limit`, plus every verdict line (FAIL, SKIP,
- *  OPTIONAL, FLAKY, ✗) the cut dropped, so an early red or retry can't fall off the tail (the evidence lines under it are not kept). */
+ *  OPTIONAL, FLAKY, ✗) the cut dropped, so an early red or retry can't fall off the tail (the evidence lines under it are not kept).
+ *  `addPipe(pipe, chunk)` buffers each pipe's partial line on its own so interleaved stdout/stderr chunks never weld together
+ *  mid-line and split a verdict line; call `flush()` once both pipes have ended. */
 export function outputKeeper(limit = 4e6, keep = 2e6) {
   let out = ""; const dropped: string[] = []; const MARK = /^\s*(FAIL|SKIP|OPTIONAL|FLAKY)\b|✗/;
+  const parts = new Map<string, string>();
+  const add = (s: string) => {
+    out += s; if (out.length <= limit) return;
+    let cut = out.length - keep; const nl = out.indexOf("\n", cut); if (nl >= 0) cut = nl + 1;   // on a line boundary: a kept half-line can't read as a verdict
+    for (const l of out.slice(0, cut).split("\n")) if (MARK.test(l)) dropped.push(l);
+    out = out.slice(cut);
+  };
+  const addPipe = (pipe: string, chunk: string) => {
+    const s = (parts.get(pipe) ?? "") + chunk;
+    const nl = s.lastIndexOf("\n");
+    if (nl < 0) {
+      if (s.length > limit) { parts.delete(pipe); add(s); } else parts.set(pipe, s);
+      return;
+    }
+    const rest = s.slice(nl + 1);
+    if (rest) parts.set(pipe, rest); else parts.delete(pipe);
+    add(s.slice(0, nl + 1));
+  };
+  const flush = () => {
+    for (const [k, s] of parts) { parts.delete(k); if (s) add(s.endsWith("\n") ? s : s + "\n"); }
+  };
   return {
-    add(s: string) { out += s; if (out.length <= limit) return;
-      let cut = out.length - keep; const nl = out.indexOf("\n", cut); if (nl >= 0) cut = nl + 1;   // on a line boundary: a kept half-line can't read as a verdict
-      for (const l of out.slice(0, cut).split("\n")) if (MARK.test(l)) dropped.push(l);
-      out = out.slice(cut); },
+    add, addPipe, flush,
     get out() { return out; }, get dropped() { return dropped; },
     lines() { return [...dropped, ...out.trimEnd().split("\n")]; },
     /** what the gate keeps, as one text: the dropped verdict lines, then the tail (the receipt's outSha256; G4-105) */
     record() { return dropped.map((l) => l + "\n").join("") + out; },
   };
+}
+
+const unlock = (d: string) => { try { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) unlock(path.join(d, e.name)); } catch { /* gone */ } };
+
+/** Remove a suite or gate scratch directory, tolerating read-only dirs (a suite killed mid-test) and transient Windows
+ *  EBUSY/EPERM handle-release windows (Bun's rmSync ignores maxRetries, so retry synchronously via Atomics.wait — works in
+ *  process.on("exit") too). */
+export function removeScratch(dir: string, { label = dir, maxRetries = 5, retryDelay = 100 } = {}): boolean {
+  try { fs.rmSync(dir, { recursive: true, force: true }); return true; } catch { /* unlock and retry below */ }
+  unlock(dir);
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  let lastErr: unknown;
+  for (let i = 0; i <= maxRetries; i++) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); return true; } catch (e) { lastErr = e; }
+    if (i < maxRetries) Atomics.wait(nap, 0, 0, retryDelay);
+  }
+  console.error(`[gate] couldn't remove ${label}: ${(lastErr as Error)?.message ?? lastErr}`);
+  return false;
 }
 
 /** The lines the gate keeps from a failed suite's output: every FAIL / ✗ line, plus the indented lines right under it
