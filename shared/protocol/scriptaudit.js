@@ -4,7 +4,7 @@
 //             whose rights admitted the LATEST write to the key in its current life, a pause-only one aside). An authority that names someone else is caught.
 //   depth   — the number of behaviour acts in its cause chain, recomputed here, and the limit (8 by default).
 //   seed    — seed = H(world ‖ act seq ‖ entity/script key).
-//   re-run  — fold to `head`, load `src`, re-run with the recorded event, ts (the frozen clock), seed and presence reads,
+//   re-run  — fold to `head`, load `src`, re-run with the recorded event, ts (the frozen clock), seed, presence reads and counted limits,
 //             drop no-ops (scriptrules.elide, the authority's own rule), and compare with the change entry the act caused and
 //             with its says. An authority that altered one op, or a script whose result depended on anything else, is caught.
 //   reads   — an act records what its presence reads ASKED and how much came back ({near: [{r, n}], count, names: k}), never
@@ -28,7 +28,7 @@
 //             not proof of a forgery); the act is `skipped` only when no differing part is agreed on.
 // Replay of the WORLD never runs code (PROTOCOL §8); this re-run is an optional audit view.
 import { fold, opsOf, cascadeOf, jcs, redactedBodies } from "./fold.js";
-import { COUNTED, ENGINE, elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
+import { COUNTED, COUNTED_BY_API, ENGINE, elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
 import { KNOWN_FEATURES, OBJECT_ROOTS, declaredBefore, featureDecision } from "./features.js";
 import { canonRoles } from "./old-roles.js";
 import { effectiveOf, isOwner } from "./roles.js";
@@ -84,15 +84,30 @@ export const ARRIVAL_STAND_IN = "u-" + "a".repeat(20);
 export const ARRIVAL_STAND_IN_2 = "zq-stand-in";
 const whoReads = (r) => (r?.near ?? []).some((x) => !Array.isArray(x.ids) && x.n > 0) || (typeof r?.names === "number" && r.names > 0);
 const WHO_WHY = "its result depends on who was near or what someone is called, which the act doesn't record (only how many): it can't be re-run to the same result";
-// a re-run runs under the act's recorded counts (`limits`), with only a hang backstop of time: a stop by the auditor's own host is never evidence
-const recordedLimits = (l) => Object.fromEntries(COUNTED.filter((k) => Number.isSafeInteger(l?.[k]) && l[k] > 0).map((k) => [k, l[k]]));
+// a re-run runs under the act's counted limits: its api's frozen row (scriptrules COUNTED_BY_API) with what its `limits` names
+// over it, never this auditor's live LIMITS, and with only a hang backstop of time (a stop by the auditor's own host is never
+// evidence). A recorded limit past this auditor's ceiling (`ceiling` × its api's row) isn't run: the act is skipped, so a log
+// can't make its auditor spin or swell. Nor is one that isn't a positive whole number.
+export const AUDIT_CEILING = 10;
+function rerunLimits(b, ceiling) {
+  const api = b.api ?? 1, row = Object.hasOwn(COUNTED_BY_API, api) ? COUNTED_BY_API[api] : null, rec = b.limits;
+  if (!row) return { why: `api ${api} has no frozen limits here, so this auditor can't tell what it ran under` };
+  if (rec !== undefined && (!rec || typeof rec !== "object" || Array.isArray(rec))) return { why: "its `limits` isn't an object" };
+  const out = { ...row };
+  for (const k of COUNTED) { if (!rec || !Object.hasOwn(rec, k)) continue; const n = rec[k];
+    if (!Number.isSafeInteger(n) || n <= 0) return { why: `its limits.${k} isn't a positive whole number` };
+    if (n > ceiling * row[k]) return { why: `its limits.${k} (${n}) is past this auditor's ceiling (${ceiling * row[k]}): not re-run` };
+    out[k] = n; }
+  return { limits: out };
+}
 const HOST_STOPS = new Set(["time", "unavailable", "sandbox"]);
 /**
  * @param {any[]} L the log (readLog's entries)
  * @param {(h: string) => any} getBlob
- * @param {{run?: Function, depth?: number, engine?: string}} opts run = the sandbox's runScript (omit to skip re-runs); engine = the build run is
+ * @param {{run?: Function, depth?: number, engine?: string, ceiling?: number}} opts run = the sandbox's runScript (omit to skip re-runs);
+ *   engine = the build run is; ceiling = the most a recorded limit may be, × its api's row (AUDIT_CEILING)
  */
-export function auditScripts(L, getBlob, { run = null, depth: maxD = 8, engine = ENGINE } = {}) {
+export function auditScripts(L, getBlob, { run = null, depth: maxD = 8, engine = ENGINE, ceiling = AUDIT_CEILING } = {}) {
   const FD = featureDecision(L, KNOWN_FEATURES);   // the log's feature declarations, read once
   const flags = [], skipped = []; let acts = 0, maxDepth = 0, reran = 0;
   L.forEach((a, seq) => {
@@ -137,11 +152,12 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8, engine =
       event.text = trig.body.text; if (trig.body.to !== undefined) event.to = trig.body.to; }
     if (b.on === "use" && isKinded(trig) && trig.body?.args?.args !== undefined) event.args = trig.body.args.args;
     const anonWho = ["enter", "leave", "grab", "release"].includes(b.on) && event.by === undefined; if (anonWho) event.by = ARRIVAL_STAND_IN;
-    const rerun = (ev) => run({ text: blob.text, self: id, key: b.script, event: ev, knobs: v.knobs ?? {}, now: a.ts, seed: b.seed, api: b.api ?? 1, st, reads: b.reads ?? { near: [], count: [], names: 0 }, limits: { ...recordedLimits(b.limits), wallMs: 10000 } });
+    const lim = rerunLimits(b, ceiling); if (!lim.limits) { skipped.push({ seq, why: lim.why }); return; }
+    const rerun = (ev) => run({ text: blob.text, self: id, key: b.script, event: ev, knobs: v.knobs ?? {}, now: a.ts, seed: b.seed, api: b.api ?? 1, st, reads: b.reads ?? { near: [], count: [], names: 0 }, limits: { ...lim.limits, wallMs: 10000 } });
     const res = rerun(event);
     const named = typeof b.reads?.names === "number" && b.reads.names > 0;
     if (!res.ok) { if (named) skipped.push({ seq, why: WHO_WHY });
-      else if (HOST_STOPS.has(res.code ?? "")) skipped.push({ seq, why: `the re-run was stopped by this auditor's host (${res.code}): a timed stop says nothing about the act` });
+      else if (HOST_STOPS.has(res.code)) skipped.push({ seq, why: `the re-run was stopped by this auditor's host (${res.code}): a timed stop says nothing about the act` });
       else if (b.engine !== engine) skipped.push({ seq, why: `the act ran on ${b.engine ?? "an unrecorded engine"} and this re-run on ${engine}, where a counted limit can fall elsewhere (${res.code})` });
       else flags.push({ seq, check: "rerun", why: `the re-run failed: ${res.code}: ${res.why}` }); return; }
     if (jcs(readShape(res.reads)) !== jcs(readShape(b.reads))) { if (named && readShape(res.reads).names > 0) { skipped.push({ seq, why: WHO_WHY }); return; }

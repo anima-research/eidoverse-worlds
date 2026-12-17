@@ -33,7 +33,7 @@ export function applyShared(st: Any, ops: Any[], seq: number) {
 }
 
 export type LiveOpts = { /** the act rate (server/config.ts RATE_POLICY); default: gate.js RATE_DEFAULT */ rate?: { n: number; says: number; ms: number; bytes: number; anonBytes: number }; now?: () => number; /** the speed track's elapsed-time clock (ms); default: performance.now, or `now` when given */ pace?: () => number;
-  /** one request's work clock in ms (server/worldlog.ts: WORK_BUDGET.ms × EIDO_METER_SCALE); default WORK_BUDGET.ms */ workClockMs?: number; /** a script activation's wall backstop (server/worldlog.ts: SCRIPT_WALL_MS × EIDO_METER_SCALE) */ scriptWallMs?: number; catalogue?: Any; simModels?: Any; onAppend?: (seq: number, e: Any) => void;
+  /** one request's work clock in ms (server/worldlog.ts: WORK_BUDGET.ms × EIDO_METER_SCALE); default WORK_BUDGET.ms */ workClockMs?: number; /** a script activation's wall backstop (server/worldlog.ts: scriptrules LIMITS.wallMs × EIDO_METER_SCALE) */ scriptWallMs?: number; catalogue?: Any; simModels?: Any; onAppend?: (seq: number, e: Any) => void;
   /** the authority's governance keys file (§2.4); default <worlds dir>/.custody.json, shared by every world in it */ custodyFile?: string;
   /** id → display name (the authority directory, server/directory.ts); default: that worlds dir's directory */ nameOf?: (id: string) => string | null;
   /** id → account|anon|imported (the directory; the authority reads only "anon"); default: that worlds dir's directory */ kindOf?: (id: string) => string | null;

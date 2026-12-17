@@ -49,10 +49,11 @@ export function goneListing(w: World, args: Any) {
 const reads = readMeter();
 export const BUSY = { n: Infinity, ms: scaledMs(3000, 10_000), window: 10_000 };
 const busy = readMeter(BUSY);
-/** Charge a request sent outside `request` (a drive sample) to the connection's busy meter: {no} refused, or {r} = fn()'s. */
-export function chargeBusy(c: Client, fn: () => Any, timed: (r: Any) => number) {
+/** Charge a request sent outside `request` (a drive sample) to the connection's busy meter, by the authority's own time
+ *  for it (authorityTime): {no} refused, or {r} = fn()'s. */
+export function chargeBusy(c: Client, fn: () => Any) {
   const no = busy.check(c, Date.now()); if (no) return { no };
-  const spent = busy.record(c, Date.now()); const r = fn(); spent.ms = timed(r); return { r };
+  const spent = busy.record(c, Date.now()); const r = fn(); spent.ms = (r && typeof r === "object" && authorityTime.get(r)) || 0; return { r };
 }
 const refusalTimes = new WeakMap<Client, number[]>();
 function recordRefusal(c: Client): boolean {

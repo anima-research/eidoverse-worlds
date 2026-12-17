@@ -152,12 +152,14 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a script on @world is the owner's to install", "authority/gate.js", "if (base === \"roles\") return \"grant\";\n  return \"owner\";", "if (base === \"roles\") return \"grant\";\n  return base === \"script\" ? \"thing\" : \"owner\";", ["WL2"]],
   ["a script set off by a reader without inspect runs under their view", "authority/scriptrun.js", "  if (!CTX.seen && !CTX.alias) return activateAs(w, id, name, ev);\n", "  return activateAs(w, id, name, ev);\n", ["PV1"]],
   ["ruling 1: a script act records its counted limits", "authority/scriptrun.js", "...(res.limits ? { limits: res.limits } : {}), ", "", ["D5"]],
-  ["ruling 1: the audit re-runs under the recorded limits", "scriptaudit.js", "...recordedLimits(b.limits), ", "", ["D5"]],
-  ["ruling 1: a re-run the auditor's host stopped is skipped", "scriptaudit.js", "else if (HOST_STOPS.has(res.code ?? \"\"))", "else if (false)", ["D5b"]],
+  ["ruling 1: an act records only the limits that differ from its api's frozen row", "scriptrules.js", "COUNTED.filter((k) => !row || L[k] !== row[k])", "COUNTED.filter((k) => true)", ["D5", "D5a"]],
+  ["ruling 1: the audit re-runs under the recorded limits", "scriptaudit.js", "    out[k] = n; }", "    }", ["D5"]],
+  ["ruling 1: a recorded limit past the auditor's ceiling isn't run", "scriptaudit.js", "if (n > ceiling * row[k]) return", "if (false) return", ["D5b"]],
+  ["ruling 1: a re-run the auditor's host stopped is skipped", "scriptaudit.js", "else if (HOST_STOPS.has(res.code))", "else if (false)", ["D5b"]],
   ["ruling 1: a counted failure on another engine is skipped", "scriptaudit.js", "else if (b.engine !== engine)", "else if (false)", ["D5b"]],
   ["a script's run is off the request's clock", "authority/scriptrun.js", "const res = offClock(() => w.scripts.run(", "const res = ((f) => f())(() => w.scripts.run(", ["E7"]],
   ["the beat's cascades run on a request's budget", "authority/scriptrun.js", "    CTX.work = UP.workOf(w);", "    ", ["E6"]],
-  ["an inner time-out on a starved host is unavailable", "sandbox.js", "m.done.fail?.code === \"time\" && starvation().starved ?", "false ?", ["I8t"]],
+  ["an inner time-out on a starved host is unavailable", "sandbox.js", "return h.finish(sv?.starved ? {", "return h.finish(false ? {", ["I8t"]],
   ["a starved run isn't billed to its sponsor", "authority/scriptrun.js", "if (!dry && res.code !== \"unavailable\") {", "if (!dry) {", ["I8"]],
   ["CONTROL (no-op: must stay green)", "authority/scripts.js", "export const DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", "export const  DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", []],
 ];
@@ -1047,12 +1049,20 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { r: st(s, r), seen: comp(s, "dial", "t/seen"), flags: A.flags.map((f: any) => f.check), skipped: A.skipped?.length ?? null, why: A.skipped?.[0]?.why ?? null }; },
     opts: { nameOf: (id: string) => NAMES[id] ?? null },
     good: (o) => o.r === "ran" && o.seen === 1 && o.flags.length === 0 && o.skipped === 1 && /who was near/.test(o.why) },
-  { id: "D5", what: "ruling 1 (12-16): a script act records the counted limits it ran under (here an operator's fuel of 600, not the default 60), and the auditor re-runs under them: verified, never flagged", opts: { scripts: RAISED }, run(s) {
+  { id: "D5", what: "ruling 1 (12-16): a script act records the counted limits it ran under that differ from its api's frozen row (here only an operator's fuel of 600), and the auditor re-runs under them: verified, never flagged", opts: { scripts: RAISED }, run(s) {
       const r = hungry(s); if (!AU) return { absent: true };
       const act = s.entries()[r.script?.act]; const A = AU.auditScripts(s.entries(), s.w().getBlob, { run: SB.runScript });
       return { r: st(s, r), limits: act?.body?.limits, reran: A.reran, flags: A.flags.map((f: any) => f.check) }; },
-    good: (o) => o.r === "ran" && o.limits?.fuel === 600 && o.limits?.calls === 256 && !("wallMs" in (o.limits ?? {})) && o.reran === 1 && o.flags.length === 0 },
-  { id: "D5b", what: "ruling 1 (12-16): a re-run the auditor's own host stops (time) is skipped, never `rerun`; so is a counted failure on another engine; the same counted failure on the act's own engine is still flagged", opts: { scripts: RAISED }, run(s) {
+    good: (o) => o.r === "ran" && JSON.stringify(o.limits) === '{"fuel":600}' && o.reran === 1 && o.flags.length === 0 },
+  { id: "D5a", what: "ruling 1: an act run under its api's limits (only the wall widened, which is the host's) carries no `limits` field at all, and is verified", opts: { scripts: UNHURRIED }, run(s) { cast(s);
+      s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
+      install(s, "bob", "box", "one", onUse(`world.set("self", "t/n", 1);`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
+      s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "one" } } });
+      const r = useSteady(s, "vic", { id: "box", action: "go" }); if (!AU) return { absent: true };
+      const act = s.entries()[r.script?.act]; const A = AU.auditScripts(s.entries(), s.w().getBlob, { run: SB.runScript });
+      return { r: st(s, r), api: act?.body?.api, has: act?.body ? "limits" in act.body : null, reran: A.reran, flags: A.flags.length }; },
+    good: (o) => o.r === "ran" && o.api === 2 && o.has === false && o.reran === 1 && o.flags === 0 },
+  { id: "D5b", what: "ruling 1 (12-16): a re-run the auditor's own host stops (time) is skipped, never `rerun`; so is a counted failure on another engine; the same counted failure on the act's own engine is still flagged; an act whose recorded memory or fuel is 2**53 - 1 (past the auditor's ceiling) is skipped and never run", opts: { scripts: RAISED }, run(s) {
       const r = hungry(s); if (!AU) return { absent: true };
       const L0 = s.entries(), get = s.w().getBlob, k = r.script?.act;
       const copy = () => F.readLog(Buffer.from(L0.map((e: any) => JSON.stringify(e)).join("\n") + "\n"));
@@ -1060,8 +1070,11 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const at60 = copy(); delete at60[k].body.limits; const other = copy(); delete other[k].body.limits; other[k].body.engine = "quickjs-emscripten@9.9.9/release-sync";
       const A60 = AU.auditScripts(at60, get, { run: SB.runScript }), AO = AU.auditScripts(other, get, { run: SB.runScript });
       const sum = (A: any) => `${A.flags.map((f: any) => f.check).join("+") || "-"}/${A.skipped.length}`;
-      return { r: st(s, r), timed: sum(timed), at60: sum(A60), at60why: A60.flags[0]?.why, other: sum(AO) }; },
-    good: (o) => o.r === "ran" && o.timed === "-/1" && o.at60 === "rerun/0" && /fuel/.test(o.at60why ?? "") && o.other === "-/1" },
+      let ran = 0;
+      const hostile = ["memory", "fuel"].map((key) => { const L1 = copy(); L1[k].body.limits = { ...L1[k].body.limits, [key]: Number.MAX_SAFE_INTEGER };
+        const A = AU.auditScripts(L1, get, { run: () => (ran++, { ok: false, code: "fuel", why: "spy", logs: [], fuel: 0 }) }); return `${sum(A)} ${/ceiling/.test(A.skipped[0]?.why ?? "") ? "ceiling" : "-"}`; });
+      return { r: st(s, r), timed: sum(timed), at60: sum(A60), at60why: A60.flags[0]?.why, other: sum(AO), hostile, ran }; },
+    good: (o) => o.r === "ran" && o.timed === "-/1" && o.at60 === "rerun/0" && /fuel/.test(o.at60why ?? "") && o.other === "-/1" && o.hostile.join() === "-/1 ceiling,-/1 ceiling" && o.ran === 0 },
   { id: "D4d", what: "a forged near read under a forged name count (the script never asks a name, so nothing steered the re-run's reads) is flagged `reads`, not hidden as name-dependent", run(s) { cast(s);
       s.call("bob", "create", { id: "sign", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "sign", "count", onUse(`world.set("self", "t/count", { n: world.near(3).length });`), { scope: { ids: "self", comps: ["t/count"] }, on: ["use"] });

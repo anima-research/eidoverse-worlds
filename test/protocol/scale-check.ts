@@ -67,6 +67,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["place: a ring's sides bound its distance", "shared/protocol/authority/writes.js", "if (lb > best.d) break; }", "if (lb > best.d + 1e9) break; }", ["Q6"]],
   ["the work budget", "shared/protocol/authority/spatial.js", "if ((CTX.work.left -= n) < 0) trip(", "if (false) trip(", ["Q2", "Q3"]],
   ["the work clock", "shared/protocol/authority/spatial.js", "((CTX.work.k = 0), clockMs() > CTX.work.until)) trip(", "((CTX.work.k = 0), false)) trip(", ["Q2c"]],
+  ["a busy refusal is neither logged nor charged to its sender", "shared/protocol/authority.js", "\"unreadable\", \"busy\", \"banned\"", "\"unreadable\", \"banned\"", ["Q2c"]],
   ["the work clock says busy, not too-costly", "shared/protocol/authority/spatial.js", "if (W.spent === \"busy\") refuse(\"busy\"", "if (false) refuse(\"busy\"", ["Q2c"]],
   ["a world's own work clock", "shared/protocol/authority.js", "until: clockMs() + (w.workClockMs ?? WORK_BUDGET.ms), k: 0 });", "until: clockMs() + WORK_BUDGET.ms, k: 0 });", ["Q2c"]],
   ["durable writes run off the work clock", "shared/protocol/authority/ctx.js", "finally { work.offClock = false; work.until += clockMs() - t0; }", "finally { work.offClock = false; }", ["Q2d"]],
@@ -310,16 +311,16 @@ const cases: Case[] = [
       const x = timed(() => s.call("bob", "place", { id: "mug", on: "vast" })); const after = timed(() => s.call("bob", "lint", { id: "mug" }));
       return { made: show(mk), code: code(x.r), why: x.r?.refused?.reason, after: after.units, meter: METER?.units }; },
     good: (o) => o.made === "ok" && o.code === "too-costly" && /^finding room for mug on vast/.test(o.why ?? "") && Number.isFinite(o.after) && Number.isFinite(o.meter) },
-  { id: "Q2c", what: "the work clock (ruling 1, 12-16): with no time left on it, the same search onto a 1000× table, and a batch, are refused busy (the host's thread, never the work's size) at their first clock check, long before the units budget; the clock ships at 150 ms", run(s) { cast(s);
+  { id: "Q2c", what: "the work clock (ruling 1, 12-16): with no time left on it, the same search onto a 1000× table, and a batch, are refused busy (the host's thread, never the work's size) at their first clock check, long before the units budget, and the batch's refusal is neither logged nor charged to the sender (UNLOGGED); the clock ships at 150 ms", run(s) { cast(s);
       s.call("olive", "create", { id: "big", model: "table", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "mug", model: "crate", components: { transform: T0([2, 0, 600]) } });
       if (!SPM?.WORK_BUDGET) return { missing: true };
       const x = clockAt(-1, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })));
-      const batch = clockAt(-1, () => s.call("bob", "batch", { requests: [{ verb: "create", args: { id: "b-1", model: "crate" } }] }));
+      const n0 = s.w().entries.length; const batch = clockAt(-1, () => s.call("bob", "batch", { requests: [{ verb: "create", args: { id: "b-1", model: "crate" } }] })); const logged = s.w().entries.length - n0;
       s.reopen({ workClockMs: -1 }); const own = clockAt(Infinity, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })));
-      return { code: code(x.r), why: x.r?.refused?.reason, units: x.units, batch: code(batch), own: code(own.r), ownUnits: own.units, budget: BUDGET, shipped: SHIPPED_MS }; },
-    good: (o) => o.code === "busy" && /too busy .* its size wasn't the problem/.test(o.why ?? "") && o.units > 0 && o.units < 1000 && o.batch === "busy" && o.own === "busy" && o.ownUnits > 0 && o.ownUnits < 1000 && o.shipped === 150 },
+      return { code: code(x.r), why: x.r?.refused?.reason, units: x.units, batch: code(batch), logged, own: code(own.r), ownUnits: own.units, budget: BUDGET, shipped: SHIPPED_MS }; },
+    good: (o) => o.code === "busy" && /too busy .* its size wasn't the problem/.test(o.why ?? "") && o.units > 0 && o.units < 1000 && o.batch === "busy" && o.logged === 0 && o.own === "busy" && o.ownUnits > 0 && o.ownUnits < 1000 && o.shipped === 150 },
   { id: "Q2d", what: `a create on a slow disk keeps its placement warnings: with each fsync taking ${SLOW_FSYNC_MS} ms, its durable writes run off the 150 ms work clock`, run(s) { cast(s);
       if (!SPM?.WORK_BUDGET) return { missing: true };
       fill(s, 80, () => [0, 0, 0]);
