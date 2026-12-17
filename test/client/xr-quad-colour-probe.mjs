@@ -35,9 +35,14 @@ const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0
 const shotBase = Number(process.env.SHOT_BASE ?? 100);
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 
+const tStart = Date.now(), step = (s) => console.log(`  · [${((Date.now() - tStart) / 1000).toFixed(1)}s] ${s}`);
+step('launchBrowser');
 const { browser, page } = await launchBrowser();
+step('xrGLOrNa');
 await xrGLOrNa('xr-quad-colour', page, C, () => browser.close());
+step('ownedWorld');
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
+step('page+iwerInit');
 const pg = await page();
 const ev = (fn, arg) => evalTimeout(pg, fn, arg);
 let shotN = shotBase;
@@ -64,8 +69,11 @@ pg.on('console', (m) => { if (m.text().startsWith('[colourprobe]')) console.log(
 pg.on('dialog', (d) => d.dismiss().catch(() => {}));
 
 try {
+  step('goto');
   await pg.goto(`${world.origin}/?world=staging&name=colourprobe&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  step('wait #xrbtn');
   await pg.waitForFunction(() => { const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none'; }, null, { timeout: 90000 }).catch(() => {});
+  step('wait settings tabs');
   await pg.waitForFunction(() => !!document.getElementById('sec-style-tab') && !!document.getElementById('sec-sky-tab'), null, { timeout: 60000 }).catch(() => {});   // settings' tabs load lazily (ui.js)
   const gate = await ev(() => ({ xrbtn: !!document.querySelector('#xrbtn'), domQuads: typeof globalThis.__domQuads, sky: !!document.getElementById('sec-sky-tab'), style: !!document.getElementById('sec-style-tab') }));
   check('booted: visor, domquad hook, the sky and style tabs', gate.xrbtn && gate.domQuads === 'function' && gate.sky && gate.style, JSON.stringify(gate));
@@ -103,10 +111,14 @@ try {
   }
 
   // ── into VR: the real entry stages the frames; show the two quads ──
+  step('into VR');
+  const entryT0 = Date.now();
   await ev(() => document.querySelector('#xrbtn').click());
   await pg.waitForFunction(() => window.__probe.grants >= 1 && globalThis.__domQuads().staged > 0, null, { timeout: 30000 }).catch(() => {});
+  const entryWhy = `${Date.now() - entryT0} ms, grants=${await ev(() => window.__probe.grants)}, staged=${await ev(() => globalThis.__domQuads().staged)}, session=${await ev(() => !!window.__iwerDevice?.activeSession)}, vrmic=${JSON.stringify(await ev(() => globalThis.__vrmic?.lastPre ?? null))}`;
   const shown = await ev(async () => { const D = await import('./lib/xr/domquad.js'); return [D.domQuadShow('world', true), D.domQuadShow('settings', true)]; });
-  check('in a session, the world and settings quads show', shown.every(Boolean), JSON.stringify(shown));
+  check('in a session, the world and settings quads show', shown.every(Boolean), `${JSON.stringify(shown)}; entry: ${entryWhy}`);
+  step('wait icons+raster');
   // SVG icons load async (htmlmesh.js EIDO (2) marks each one __eidoReady), and the quads re-raster through the observer:
   // wait for both, then for a raster after the last icon landed
   await ev(async () => {
@@ -307,6 +319,7 @@ try {
   console.log(`  · dimmed fixture, desktop vs quad: ${dimRows.map((r) => `${r.k} rgb(${r.desk}) vs rgb(${r.quad}) Δ${r.d}`).join('; ')}`);
   check('dimmed: every partial-opacity case lands on the quad as on the desktop (Δ ≤ 3 of 255)', dimRows.every((r) => r.d <= 3), dimRows.map((r) => `${r.k} Δ${r.d}`).join(', '));
 
+  step('exit VR + colour');
   // ── exit, then #2: the quad material through the real renderer's output pass ──
   // EXIT IS SLOW HERE, NOT HUNG (09-30, chased): session.end() resolves at once, then the desktop's first frames
   // rebuild its pipelines (the TSL warning burst) on a headless main thread already at ~0.7 s/frame, and the page can
