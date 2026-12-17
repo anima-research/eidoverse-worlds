@@ -311,7 +311,7 @@ async function browserOwnerPart() {
   mock.module(base + "player/remotes.js", () => ({ remotes: new Map(), ensureRemote: async () => null, dropRemote: () => null, pushPose() {}, noteServerTime() {}, noteSpeaking() {} }));
   mock.module(base + "player/reachnet.js", () => ({ myReachBag: () => undefined }));
   mock.module(base + "ui/chat.js", () => ({ chat: {}, logChat() {}, noteTyping() {}, noteHistoryContext() {}, async resyncChatAfter() {}, moderatorHeader: (w) => `From a moderator of world ‹${w}›, not from Eidoverse` }));
-  mock.module(base + "avatar/fp_view.js", () => ({ resolveFirstPersonAnchor: () => null, FP_FORWARD: 0, FP_EYE_LIFT: 0, FP_GAZE_AHEAD: 0, FP_GAZE_DROP: 0, composeFirstPerson() {} }));
+  mock.module(base + "avatar/fp_view.js", () => ({ resolveFirstPersonAnchor: () => null, FP_FORWARD: 0, FP_EYE_LIFT: 0, FP_GAZE_AHEAD: 0, FP_GAZE_DROP: 0, composeFirstPerson() {}, poseFirstPersonCamera() {} }));
   mock.module(base + "boot.js", () => ({ markPhase() {}, refuseBoot() {}, waitBoot() {} }));
   const { html } = await import(base + "ui/markup.js");
   mock.module(base + "ui/ui.js", () => ({ isOverlayOpen: () => false, flashHint: (s: any) => hints.push(String(s)), toast() {}, html }));

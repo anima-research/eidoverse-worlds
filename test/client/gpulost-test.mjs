@@ -264,6 +264,18 @@ const { renderWorld, renderAside } = R;
     try { await prepareCapture(); } catch (e) { err = e; }
     check('prepareCapture resolves on failed compile/giant wait and still waits giant links',
       !err && giantOnFail === 1, JSON.stringify({ err: String(err), giantOnFail }));
+
+    // a hung compileAsync clears at the ceiling so the page recovers on its own (next capture starts fresh)
+    let stuckCalls = 0;
+    hooks.compileAsync = () => { stuckCalls++; return stuckCalls === 1 ? new Promise(() => {}) : Promise.resolve(); };
+    delete globalThis.__syncGate;
+    const h1 = prepareCapture(20), h2 = prepareCapture(20);
+    await Promise.all([h1, h2]);
+    const h3 = prepareCapture(20);
+    await h3;
+    check('prepareCapture clears a hung compile after its ceiling so subsequent captures recover on their own',
+      h1 === h2 && h3 !== h1 && stuckCalls === 2,
+      JSON.stringify({ same: h1 === h2, fresh: h3 !== h1, stuckCalls }));
   } finally {
     delete globalThis.__syncGate;
   }
