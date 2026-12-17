@@ -627,9 +627,14 @@ if (runs("EV2")) { let now = clock.t + 7200; const w = openLive(root + "react-re
   const r2 = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", field: "b", value: { kind: "set", component: "label", value: "v3" } }, b: { kind: "set", component: "label", value: "v1" } } });
   const rBad = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "bogus" } } } } });
   const rBadInner = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "set", component: "label", value: 123 } } } } });
-  ok(r1.ok && r2.ok && !rBad.ok && rBad.refused?.code === "shape" && !rBadInner.ok && rBadInner.refused?.code === "shape",
-    "EV2 a set reaction targeting reactions.<field> stays editable without RangeError recursion, and invalid nested handlers AND non-reactions effects are still refused (E-169)",
-    { r1: r1.ok, r2: r2.ok, rBad: rBad.refused, rBadInner: rBadInner.refused }); }
+  const rBadDeep = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "set", component: "reactions", value: { c: { kind: "bogus" } } } } } } });
+  const rBadDeepVal = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "set", component: "reactions", value: "nope" } } } } });
+  const rBadDeepLbl = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "set", component: "reactions", value: { c: { kind: "set", component: "label", value: 123 } } } } } } });
+  ok(r1.ok && r2.ok && !rBad.ok && rBad.refused?.code === "shape" && !rBadInner.ok && rBadInner.refused?.code === "shape"
+    && !rBadDeep.ok && rBadDeep.refused?.code === "shape" && !rBadDeepVal.ok && rBadDeepVal.refused?.code === "shape"
+    && !rBadDeepLbl.ok && rBadDeepLbl.refused?.code === "shape",
+    "EV2 a set reaction targeting reactions.<field> stays editable without RangeError recursion, and invalid nested handlers (1- and 2-deep) are still refused (E-169)",
+    { r1: r1.ok, r2: r2.ok, rBad: rBad.refused, rBadInner: rBadInner.refused, rBadDeep: rBadDeep.refused, rBadDeepVal: rBadDeepVal.refused, rBadDeepLbl: rBadDeepLbl.refused }); }
 
 // ---- R: a per-op redaction reaches undo (review 11-05 B1: undo read the pre-rename `op` key and wrote the value back) ----
 if (runs("RD1")) { let now = clock.t + 7500; const w = openLive(root + "redact-undo/", "redact-undo", { kindOf: LABKIND, now: () => now, catalogue: LAB_CATALOGUE });

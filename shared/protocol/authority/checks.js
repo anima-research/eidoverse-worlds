@@ -197,18 +197,16 @@ function writtenRoles(id, comp, v) {
     refuse("shape", "@world.role-defs names both member and basic: member is the basic role's earlier id, so the two are one role", "send basic alone");
   return canonRoles(id, comp, v);
 }
-let effectDepth = 0;
+const checkingEffects = new Set();
 function effectCheck(s, id, act, h) {
   if (h.kind !== "set" && h.kind !== "toggle") return;
+  if (checkingEffects.has(h)) return;
   const { comp, field } = h.kind === "toggle" ? toggleOf(h) : { comp: h.component, field: h.field };
-  // a nested reactions write's own schema/handlers are already checked by valueCheck, and its non-reactions handlers still
-  // run effectCheck; only stop a nested reactions-targeting handler from recursing infinitely
-  if (effectDepth > 0 && comp === "reactions") return;
   const c = s.entities[id]?.c ?? {}; const isObj = (x) => x && typeof x === "object" && !Array.isArray(x) && x !== REDACTED;
   const where = `reactions.${act}`;
-  const would = (comp, value) => { effectDepth++; try { valueCheck(s, { id, comp, value: writtenRoles(id, comp, value) }); }   // as the gate will write it
+  const would = (comp, value) => { checkingEffects.add(h); try { valueCheck(s, { id, comp, value: writtenRoles(id, comp, value) }); }   // as the gate will write it
     catch (e) { if (!(e instanceof Refusal)) throw e; refuse(e.code, `${where} would set ${id}.${comp} to something the authority refuses: ${e.reason}`, e.fix, e.didYouMean ? { didYouMean: e.didYouMean } : undefined); }
-    finally { effectDepth--; } };
+    finally { checkingEffects.delete(h); } };
   if (field !== undefined && !isObj(c[comp])) refuse("no-target", `${where} changes ${comp}.${field}, and ${id} has no ${comp}`,
     comp === "openable" && h.component === undefined ? "make it openable first (openable {open: false}), or name the component and field to flip" : `give it ${comp} first (in the same batch is fine)`);
   const ftype = COMPONENTS[comp.split(":")[0]]?.fields?.[field];

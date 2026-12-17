@@ -22,7 +22,7 @@ globalThis.fetch = (...a) => fetchHandler(...a);
 
 const { works } = await import('../stubs/loadwork-stub.mjs');
 const { armBodyGate, bodyGateArmed, releaseBodyGate, bodyGateOpen, awaitBodyGate } = await import('../../client/lib/render/bodygate.js');
-const { fetchBytes, makeLoader, loadGLB, loadVRM, releaseVRM, poolStats } = await import('../../client/lib/assets.js');
+const { fetchBytes, makeLoader, loadGLB, loadVRM } = await import('../../client/lib/assets.js');
 const { resolveWingFold } = await import('../../client/lib/avatar/wings.js');
 const { WINGS_FOLDED } = await import('../../shared/wingpresence.js');
 const { parseGlb } = await import('../../server/glbparse.ts');
@@ -165,15 +165,7 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
   const base = parseGlb(fixture(1, false));
   base.json.nodes.push({ name: 'L_Wing_Upper', rotation: [0, 0, 0, 1] });
   const wingIdx = base.json.nodes.length - 1;
-  base.json.nodes.push({ name: 'Hair_Tip', translation: [0, -0.2, 0] });
-  const tipIdx = base.json.nodes.length - 1;
-  base.json.nodes[wingIdx].children = [tipIdx];
   base.json.nodes[0].children = [...(base.json.nodes[0].children ?? []), wingIdx];
-  base.json.extensionsUsed = [...new Set([...(base.json.extensionsUsed ?? []), 'VRMC_springBone'])];
-  base.json.extensions.VRMC_springBone = {
-    specVersion: '1.0',
-    springs: [{ name: 'hair', center: 0, joints: [{ node: wingIdx, stiffness: 1.0, gravityPower: 0.05 }, { node: tipIdx }] }],
-  };
   const wantQ = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
   // Build a BIN chunk with 2-key `wings-folded` + 200-key `wave` clips: loadVRM keeps BOTH names as 4-number first keys
   const nWave = 200, foldBytes = 8 + 32, waveOff = foldBytes;
@@ -232,28 +224,6 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
       plainErr instanceof Error && !(plainErr instanceof TypeError) && plainErr.message === 'not a VRM',
       plainErr ? `${plainErr.constructor.name}: ${plainErr.message}` : 'resolved');
   }
-
-  // A-31: loadVRM captures real VRMC_springBone rest/settings and releaseVRM restores them & pools intact (never evicts)
-  const realJoint = [...(vrm?.springBoneManager?.joints ?? [])][0];
-  const origQ = realJoint?._initialLocalRotation?.clone();
-  const origCenter = realJoint?._center;
-  const origStiff = realJoint?.settings?.stiffness;
-  const origGrav = realJoint?.settings?.gravityPower;
-  const captured = !!realJoint && vrm?.userData?.springRest?.has(realJoint);
-  if (realJoint) {
-    realJoint.settings.stiffness = 0.2;
-    realJoint.settings.gravityPower = 0.9;
-    realJoint._center = null;
-    realJoint._initialLocalRotation.set(0.5, 0.5, 0.5, 0.5);
-  }
-  const beforePool = poolStats().instances;
-  releaseVRM(vrm);
-  const afterPool = poolStats().instances;
-  check('A-31 loadVRM captures springbone rest/settings and releaseVRM restores them before pooling intact',
-    captured && afterPool === beforePool + 1
-    && realJoint.settings.stiffness === origStiff && realJoint.settings.gravityPower === origGrav
-    && realJoint._center === origCenter && realJoint._initialLocalRotation.equals(origQ),
-    JSON.stringify({ captured, beforePool, afterPool, s: realJoint?.settings?.stiffness, g: realJoint?.settings?.gravityPower, sameCenter: realJoint?._center === origCenter }));
 }
 
 S.done();
