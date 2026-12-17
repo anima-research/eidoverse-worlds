@@ -1003,7 +1003,8 @@ authority appends the request as a `request` entry (`body {args, salt}`) and its
 caused by it. A refused request is answered to its asker and nothing is appended. The reference authority keeps
 it, values included, in an in-memory ring for diagnosis, never persisted. A refused write still costs its asker
 rate, as an entry would; a refusal of what a body does or says about itself (`move`, `body`, `reach`, `consent`,
-`inbox`, `wait`, `leave`), and one about the asker's identity or the rate itself, doesn't. **Every
+`inbox`, `wait`, `leave`), and one about the asker's identity, the rate itself, or `busy` (the host's load or the
+world's moment, never the sender's doing, including an engine cut refused while things are in flight), doesn't. **Every
 code is registered** in `spec/refusal-codes.json` (code, meaning, when, and
 the words renamed before release; the reference keeps it in
 shared/protocol/refusalcodes.js, a pointer): a code is answered to every client, so a removal or a changed
@@ -1400,7 +1401,14 @@ sponsor's scripts go dormant; a banned sponsor's are suspended.
 
 Each activation that changes something is one `request` entry (actor `script:<entity>`,
 naming the source hash, sponsor, trigger, clock and seed) plus one
-all-or-nothing batch through the same `admit`. Every cause chain ends at a
+all-or-nothing batch through the same `admit`. The request also names the
+engine it ran on (`engine`). An act is re-run under its api's counted limits
+(fuel, memory, stack, calls, ops, says, bodies, uses, ids: `scriptrules.js`
+COUNTED_BY_API, never a reader's own defaults); a row never changes, and a new
+default is a new api's row. The act names no
+limits, and never a limit of time: wall time only guards the host's thread,
+so it never judges the work, and a re-run stopped by time is no evidence
+about the act. Every cause chain ends at a
 person. **Replay never re-runs code**: the fold reads the batch. The request
 records what its presence reads asked and how much came back (`reads
 {near: [{r, n}], count: [n], names: k}`), never who was near or what anyone

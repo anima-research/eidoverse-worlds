@@ -10,10 +10,16 @@ import { terrainParams, makeHeightField } from "../../terrainmath.js";
 import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrainshape.js";
 export const WORK_BUDGET = { units: 350000, ms: 150 };
 export const WORK_METER = { units: 0 };
+// units judge the work (too-costly); the clock only shares the host's thread and says busy, never "too big" (ruling 1, 12-16: refusalcodes.js)
+const trip = (code, what, fix) => { const W = CTX.work; W.spent ??= code; W.left = -1; W.until = -Infinity;
+  if (W.spent === "busy") refuse("busy", `the authority's thread was too busy to finish ${what} in the time one request may have (it's shared by every world on this server); this is the host's clock, not the work budget`, "ask again in a moment");
+  refuse("too-costly", `${what} would take more of the authority's time than one request may have (it's shared by every world on this server)`, fix); };
 const spend = (n, what = CTX.work.what ?? "this", fix = "ask about less at once: lint {id} checks one thing; place onto a smaller surface, or at a spot (at: [x, z])") => {
   if (Number.isFinite(n)) WORK_METER.units += n;
-  if ((CTX.work.left -= n) < 0 || ((CTX.work.k += n) >= 64 && ((CTX.work.k = 0), clockMs() > CTX.work.until))) { CTX.work.left = -1; CTX.work.until = -Infinity;
-    refuse("too-costly", `${what} would take more of the authority's time than one request may have (it's shared by every world on this server)`, fix); } };
+  if ((CTX.work.left -= n) < 0) trip("too-costly", what, fix);
+  if ((CTX.work.k += n) >= 64 && ((CTX.work.k = 0), clockMs() > CTX.work.until)) trip("busy", what, fix); };
+/** The request's clock, read between steps (a batch's requests): past it, busy. */
+const clockCheck = (what) => { if (clockMs() > CTX.work.until) trip("busy", what); };
 const GEO = new WeakMap(); const SPATIAL = new WeakMap(); const CELL = 4, BIG = 64;
 function geoOf(st, id) {
   const e = st.entities[id]; if (!e) return null;
@@ -223,4 +229,4 @@ function seenAround(st, ids) {
   if (!CTX.seen) return st;
   const s = perceivedAround(st, ids, (k) => kidsMap(st).get(k)); VOLATILE.add(s.entities); return s;
 }
-export { seenAround, GEO, LASTIX, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, partsIn, spatial, spend, supportBelow, supportUnder, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces, objectSurfsIx };
+export { seenAround, GEO, LASTIX, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockCheck, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, partsIn, spatial, spend, supportBelow, supportUnder, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces, objectSurfsIx };

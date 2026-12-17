@@ -7,7 +7,7 @@ import { WORLDS_DIR } from "./config.ts";
 import { isBanned, inForceOf } from "../shared/protocol/authority.js";
 import { txnRefusal } from "../shared/protocol/authority/storage.js";
 import { WIRE_READS, PERSON_ACTS } from "../shared/protocol/verbclasses.js";
-import { METER_SCALE, readMeter, authorityTime } from "./readmeter.ts";
+import { scaledMs, readMeter, authorityTime } from "./readmeter.ts";
 import { isOperator } from "./operators.ts";
 import { capture, recheck, type ReqCap } from "./request-capability.ts";
 import { isOwner, roleWords } from "../shared/protocol/roles.js";
@@ -47,7 +47,14 @@ export function goneListing(w: World, args: Any) {
       : "whois {name} gives the identity of someone who has been in this world" };
 }
 const reads = readMeter();
-const busy = readMeter({ n: Infinity, ms: 3000 * METER_SCALE, window: 10_000 });
+export const BUSY = { n: Infinity, ms: scaledMs(3000, 10_000), window: 10_000 };
+const busy = readMeter(BUSY);
+/** Charge a request sent outside `request` (a drive sample) to the connection's busy meter, by the authority's own time
+ *  for it (authorityTime): {no} refused, or {r} = fn()'s. */
+export function chargeBusy(c: Client, fn: () => Any) {
+  const no = busy.check(c, Date.now()); if (no) return { no };
+  const spent = busy.record(c, Date.now()); const r = fn(); spent.ms = (r && typeof r === "object" && authorityTime.get(r)) || 0; return { r };
+}
 const refusalTimes = new WeakMap<Client, number[]>();
 function recordRefusal(c: Client): boolean {
   const now = Date.now(); const ts = (refusalTimes.get(c) ?? []).filter((t) => now - t < 10_000);
@@ -127,9 +134,9 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
     const still = () => recheck(cap);
     inOrder(c, ws, async () => {
       { const gone = still(); if (gone) { reply({ ok: false, txn: "rolled-back", refused: { code: "superseded", reason: gone, fix: recheckFix(gone) } }); return; } }
-      if (verb === "whois") { reply(whois(w, args)); return; }
       { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(c, Date.now()); if (no) { metered_no(no); return; } }
       const spent = busy.record(c, Date.now());
+      if (verb === "whois") { const t0 = performance.now(), r = whois(w, args); spent.ms = performance.now() - t0; if (mark) mark.ms = spent.ms; reply(r); return; }
       let wasBanned = false;
       const r = await w.log.request(cap.actorId, verb, args, () => { if ((verb === "ban" || verb === "unban") && typeof args.who === "string") wasBanned = isBanned(w.log.live, String(args.who)); return still(); });
       const ms = (r && typeof r === "object" && authorityTime.get(r)) || 0; if (mark) mark.ms = ms; spent.ms = ms;

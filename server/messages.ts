@@ -6,8 +6,9 @@ import { DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { currentIncarnation } from "./transport.ts";
 import { isOperator } from "./operators.ts";
 import { directoryFor, foldName, isMinted } from "./directory.ts";
-import { actorOf as actorIdOf } from "./requestwire.ts";
+import { actorOf as actorIdOf, chargeBusy } from "./requestwire.ts";
 import { qNorm } from "../shared/rot.js";
+import { standingPose } from "../shared/protocol/authority/drive.js";
 import { decide as consentDecide, refusalWords, refusalFix } from "../shared/protocol/consent.js";
 import { debugFor, worlds, type World, type Client, authorityNow } from "./world.ts";
 import { stateSampleError, clampBodyScale } from "../shared/presencewire.js";
@@ -298,7 +299,9 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   },
   "drive": ({ c, ws }, msg) => {
     if (!c.world || c.spectator || typeof msg.id !== "string") return;
-    const r: any = c.world.log!.requestSync(actorIdOf(c), "drive", { id: msg.id, pos: msg.pos, q: msg.q });
+    const w = c.world, actor = actorIdOf(c); const { r: got, no } = chargeBusy(c, () => w.log!.requestSync(actor, "drive", { id: msg.id, pos: msg.pos, q: msg.q }));
+    // a sample the busy meter refused never reached the authority: snap the lease holder back to their standing pose
+    const r: any = no ? { ok: false, refused: { ...no, pose: w.log!.live ? standingPose(w.log!.live, msg.id, actor) : null } } : got;
     if (r?.ok) c.world.broadcast({ type: "drive", id: msg.id, pos: r.pose.pos, q: r.pose.q, by: c.id }, c);
     else ws.send(JSON.stringify({ type: "drive", id: msg.id, snap: true, ...(r?.refused?.pose ? { pos: r.refused.pose.pos, q: r.refused.pose.q } : {}), why: r?.refused?.reason ?? "refused" }));
   },
