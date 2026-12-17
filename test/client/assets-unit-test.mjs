@@ -217,16 +217,21 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
     && resolved?.source === 'clip',
     `poses=${Object.keys(poses).join(',')}, anims=${vrm?.scene?.animations?.length}, src=${resolved?.source}`);
 
-  // A-43: a plain GLB served under a .vrm path rejects with a clear 'not a VRM' error, never raw TypeError
-  const plainGlb = glbOf({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 });
-  fetchHandler = async (p) => /\.vrm/.test(p)
-    ? new Response(plainGlb, { status: 200, headers: { 'content-length': String(plainGlb.byteLength) } })
-    : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-  let plainErr = null;
-  try { await loadVRM('plain-not-vrm.vrm'); } catch (e) { plainErr = e; }
-  check("A-43 plain GLB loaded via loadVRM rejects with 'not a VRM', never raw TypeError",
-    plainErr instanceof Error && !(plainErr instanceof TypeError) && plainErr.message === 'not a VRM',
-    plainErr ? `${plainErr.constructor.name}: ${plainErr.message}` : 'resolved');
+  // A-43: a plain GLB (with or without a scenes array) served under a .vrm path rejects with 'not a VRM', never raw TypeError
+  for (const [tag, json] of [
+    ['with-scene', { asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 }],
+    ['no-scenes', { asset: { version: '2.0' } }],
+  ]) {
+    const plainGlb = glbOf(json);
+    fetchHandler = async (p) => /\.vrm/.test(p)
+      ? new Response(plainGlb, { status: 200, headers: { 'content-length': String(plainGlb.byteLength) } })
+      : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    let plainErr = null;
+    try { await loadVRM(`plain-not-vrm-${tag}.vrm`); } catch (e) { plainErr = e; }
+    check(`A-43 plain GLB (${tag}) loaded via loadVRM rejects with 'not a VRM', never raw TypeError`,
+      plainErr instanceof Error && !(plainErr instanceof TypeError) && plainErr.message === 'not a VRM',
+      plainErr ? `${plainErr.constructor.name}: ${plainErr.message}` : 'resolved');
+  }
 
   // A-31: loadVRM captures real VRMC_springBone rest/settings and releaseVRM restores them & pools intact (never evicts)
   const realJoint = [...(vrm?.springBoneManager?.joints ?? [])][0];

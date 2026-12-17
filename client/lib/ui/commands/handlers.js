@@ -22,7 +22,7 @@ import {
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
 import { serverNow, serverUntil } from '../../serverclock.js';
-import { myState, setPosture, flightReport, standUp, sitHere, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
+import { myState, flightReport, standUp, sitHere, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
 import { punt as puntThing, grab, put, drop, throwHeld } from '../../thingphysics.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
