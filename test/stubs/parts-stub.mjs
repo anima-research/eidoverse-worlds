@@ -22,6 +22,7 @@ export const resolveColliders = (pos, terrainAt) => terrainAt(pos.x, pos.z);
 // honest stubs — mountTransform returns null for an occupant with no mount.
 export const avatarMounts = new Map();
 export const mountTransform = () => null;
+export const seatSocket = () => null;
 
 // same contract as world.js findPart: name → node, misses retry after 1s
 const _partCache = new WeakMap();

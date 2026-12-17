@@ -1,5 +1,6 @@
 import { THREE } from '../core.js';
 import { avatarMounts, mountTransform, bagOf, entities, findPart, seatSocket } from '../world.js';
+import { hostRestToLivePartWorld } from '../parts.js';
 import { bodyOf, evalPose, choosePose, reachWins } from '../../../shared/sockbody.js';
 import { socketSignals } from './socksignals.js';
 import { xrHandWorld } from '../xr/xrbody.js';
@@ -11,7 +12,7 @@ const smooth = (u) => u * u * (3 - 2 * u);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 const _p = new THREE.Vector3(), _a = new THREE.Vector3(), _q = new THREE.Quaternion(), _qa = new THREE.Quaternion();
-const _m = new THREE.Matrix4(), _mv = new THREE.Vector3(), _mq = new THREE.Quaternion();
+const _mv = new THREE.Vector3(), _mq = new THREE.Quaternion();
 
 function occupyChoices(occupantId, m, body) {
   if (!body?.sync) return m?.pose ? [{ name: m.pose, at: m.at ?? 0 }] : [];
@@ -26,21 +27,11 @@ function occupyChoices(occupantId, m, body) {
   return out;
 }
 
-function thingPoint(id, at, part, out, qIn = null, qOut = null) {
+export function thingPoint(id, at, part, out, qIn = null, qOut = null) {
   const obj = entities.get(id);
   if (!obj) return null;
-  obj.updateWorldMatrix(true, false);
-  out.set(at[0], at[1], at[2]).applyMatrix4(obj.matrixWorld);
-  if (qOut) obj.getWorldQuaternion(qOut).multiply(_mq.fromArray(qIn ?? [0, 0, 0, 1]));
   const p = part ? findPart(obj, part) : null;
-  if (p && p.parent && p.userData.mbase) {
-    const b = p.userData.mbase;
-    p.updateWorldMatrix(true, false);
-    _m.compose(_mv.fromArray(b.pos), _mq.fromArray(b.quat), p.scale).premultiply(p.parent.matrixWorld);
-    if (qOut) { const rest = new THREE.Quaternion(); _m.decompose(_mv, rest, new THREE.Vector3()); p.getWorldQuaternion(_mq); qOut.premultiply(rest.invert()).premultiply(_mq); }
-    out.applyMatrix4(_m.invert()).applyMatrix4(p.matrixWorld);
-  }
-  return out;
+  return hostRestToLivePartWorld(obj, p, at, qIn, out, qOut);
 }
 
 /** Drive one seated body for one frame. Returns {pos, q, yaw, clip, sw, signals, stage} — the root's world pose to set,

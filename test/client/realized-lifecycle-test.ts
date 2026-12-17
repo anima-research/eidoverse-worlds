@@ -339,6 +339,9 @@ console.log('\nrealized lifecycle — four registries, one id, every seam\n');
   door('create', { id: 'cup', model: lib('cup'), components: { parent: { to: seat }, transform: { pos: [0, 0.1, 0] } } }); await settle(); drain();
   const cup = stub.entities.get('cup');
   check('cargo on the part socket rides inside it', cup?.parent === so, JSON.stringify({ parent: cup?.parent?.userData }));
+  door('set', { id: 'cup', component: 'transform', value: { pos: [0, 0.1, 0], scale: [3, 3, 3] } }); await settle(); drain();
+  check('a scale-only edit on a parented thing applies (sc in relKey)', Math.abs(cup.scale.x - 3) < 1e-6, JSON.stringify({ scale: cup.scale.toArray() }));
+  door('set', { id: 'cup', component: 'transform', value: { pos: [0, 0.1, 0], scale: [1, 1, 1] } }); await settle(); drain();
   // the swing swings (motion.js keeps the rest pose as mbase and turns the pivot): the seat and its cargo go with it
   pivot.userData.mbase = { pos: pivot.position.toArray(), quat: pivot.quaternion.toArray() };
   const before = wp(cup).clone();
@@ -349,6 +352,15 @@ console.log('\nrealized lifecycle — four registries, one id, every seam\n');
   delete so.userData.mountRel; M.reconcileModels();
   pivot.quaternion.set(0, 0, 0, 1); host.updateMatrixWorld(true);
   check('re-attached mid-swing, the socket still sits where the part at rest puts it', wp(so).distanceTo(want) < 1e-9, JSON.stringify({ at: wp(so).toArray(), want: want.toArray() }));
+  // pose update on a part-attached socket under a scaled GLB node keeps attachAtRest's compensated scale (refreshModel must not clobber it)
+  pivot.scale.setScalar(0.5);
+  delete so.userData.mountRel; M.reconcileModels();
+  door('set', { id: seat, component: 'transform', value: { pos: [0, 0.5, 0.15], q: [0, 0, 0, 1], scale: [1, 1, 1] } }); await settle(); drain();
+  check('pose update on a part-attached socket under a 0.5x GLB node keeps its compensated 2x local scale',
+    Math.abs(so.scale.x - 2) < 1e-6 && Math.abs(so.scale.y - 2) < 1e-6 && Math.abs(so.scale.z - 2) < 1e-6,
+    JSON.stringify({ scale: so.scale.toArray() }));
+  pivot.scale.setScalar(1);
+  delete so.userData.mountRel; M.reconcileModels();
   // residency: a host whose sockets are bare frames still demotes (they move onto its stand-in); a part socket keeps it real
   spawnAt('bench', 6); await settle(); drain();
   door('create', { id: 'bench-rest', components: { parent: { to: 'bench' }, transform: { pos: [0, 0.5, 0], scale: [1, 1, 1] }, socket: { name: 'rest' }, station: {} } });
