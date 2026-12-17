@@ -32,7 +32,7 @@ import { r3, noNeg0, unNegZero } from "./round.js";
 import { shapeError, isBoxShape } from "./shapes.js";
 import { CTX, UP } from "./authority/ctx.js";
 import { SOCKETS_PER_HOST, isSocketC, socketRules, actionRules, socketsOf, allSockets, socketPoint, socketRole } from "./authority/sockets.js";
-import { Refusal, refuse, said } from "./authority/refuse.js";
+import { Refusal, notRun, refuse, said } from "./authority/refuse.js";
 import { NO_CATALOGUE, modelOf, geomOf, boxOfM, geomE, withCatalogue, meshShape } from "./authority/catalogue.js";
 export { NO_CATALOGUE, withCatalogue, MESH_SIZE, meshSize, meshGeom, meshShape } from "./authority/catalogue.js";
 import { readback } from "./authority/storage.js";
@@ -96,7 +96,6 @@ export function request(w, actor, verb, args = {}) {
   // rest's digest (computed where the engine stood at the first read) under a later ts, across a tick boundary, and every
   // carrier re-folding the log would then call the authority's own digest wrong.
   const clock = w.now; const t0 = clock(); w.now = () => t0;
-  let asked = args;
   try {
     if (!isIdentity(actor) || RESERVED.has(actor)) refuse("identity", `'${actor}' isn't an identity the authority can stamp`, "identities are a–z, 0–9 and '-', up to 64 (§3.1); system, sim and world are the authority's own");
     const h = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;
@@ -112,13 +111,13 @@ export function request(w, actor, verb, args = {}) {
     if (w.exists && FEATURE_VERBS.has(verb) && !declaredBefore(featureDecision(w.entries, KNOWN_FEATURES), FEATURE_VERBS.get(verb), w.entries.length))
       { const u = undeclared([FEATURE_VERBS.get(verb)]); refuse("unsupported-feature", u.reason, u.fix, { features: [FEATURE_VERBS.get(verb)], verb }); }
     if (w.exists && verb !== "help" && verb !== "leave" && CTX.operator !== actor && isBanned(w, actor)) refuse("banned", `${said(actor)} is banned from this world`, "the moderator log says so; ask a moderator");
-    CTX.seen = askerSees(w, actor); CTX.alias = null; CTX.verb = verb;
+    CTX.seen = askerSees(w, actor); CTX.alias = null;
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
     const own = !CTX.forking;
     if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = workOf(w); }
     args = wire(args);
     const minted = h && w.exists && own ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
-    if (CTX.seen) { asked = JSON.parse(JSON.stringify(args)); CTX.alias = unseenAsMissing(w, verb, args, new Set(Object.values(minted?.ids ?? {}))); }
+    if (CTX.seen) CTX.alias = unseenAsMissing(w, verb, args, new Set(Object.values(minted?.ids ?? {})));
     const { throughLock, expect, ...plain } = args;
     if (throughLock !== undefined && typeof throughLock !== "boolean") refuse("shape", `throughLock is true or false, got ${JSON.stringify(throughLock)}`, "send throughLock: true to act through a lock you may remove");
     CTX.through = throughLock === true;
@@ -130,7 +129,7 @@ export function request(w, actor, verb, args = {}) {
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
     if (UP_TO_OBJECT.has(verb) && w.exists && typeof args.id === "string") { const t = objectIn(w.state(), args.id); if (t !== args.id) args = { ...args, id: t }; }   // R1: the object a part belongs to (objects.js)
     const seen = CTX.seen; let r = h(w, actor, args);
-    if (seen) r = perceivedReply(r, w.state(), seen, w.everIds?.());   // the asker's own reply, ok or refused, through the projection (perceive.js)
+    if (seen) r = perceivedReply(r, w.state(), seen);   // the asker's own reply, ok or refused, through the projection (perceive.js)
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
     if (own) drainAll(w);
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
@@ -139,10 +138,13 @@ export function request(w, actor, verb, args = {}) {
     return unalias(r);
   } catch (e) {
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
-    if (e instanceof Refusal) { noteCode(e.code); if (!UNCOUNTED_REFUSALS.has(e)) noteRefusal(w, actor, verb, asked, e.code); const { code, reason, fix, ...rest } = e;
+    if (e instanceof Refusal) { noteCode(e.code); if (!UNCOUNTED_REFUSALS.has(e)) noteRefusal(w, actor, verb, unalias(args), e.code);
+      // a lock and who set it are inspection: to a reader without inspect, any lock answers notRun's one line
+      if (CTX.seen && e.code === "locked") e = notRun(typeof args?.id === "string" ? args.id : null, verb, "locked");
+      const { code, reason, fix, ...rest } = e;
       const r = { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } };
-      const told = unalias(CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, w.everIds?.()) : r);
-      if (e.real && told?.refused) Object.defineProperty(told.refused, "real", { value: e.real });   // refuse.js cantRun: for the authority's records only
+      const told = unalias(CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen) : r);
+      if (e.real && told?.refused) Object.defineProperty(told.refused, "real", { value: e.real });   // for the authority's records only (refuse.js notRun)
       return told; }
     throw e;
   } finally { exit(); }
@@ -160,7 +162,7 @@ function readerSees(w, actor) {
 UP.readerSees = readerSees;
 /** A person's inbox messages as the inbox verb tells them (perceivedReply): server/worldlog.ts forwardInbox's body-inbox. */
 export function inboxSeen(w, actor, messages) { const sees = readerSees(w, actor);
-  return sees ? perceivedReply({ ok: true, messages }, w.state(), sees, w.everIds?.()).messages ?? [] : messages; }
+  return sees ? perceivedReply({ ok: true, messages }, w.state(), sees).messages ?? [] : messages; }
 /** The verbs that change how the world is made: refused `rights` to a reader without inspect before anything named is read (PROTOCOL §7). */
 const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt", "sculpt", "sky", "weather", "upload", "force"]);
 /** Does this request need inspect (BUILD_VERBS, a script's dry run), short of the one write without it (withoutBuild)? */
@@ -237,7 +239,7 @@ function ringRefusal(w, actor, verb, args, code) {
   const ring = (w.refusals ??= []);
   ring.push(rec); if (ring.length > REFUSAL_RING) ring.splice(0, ring.length - REFUSAL_RING);
 }
-/** A refused request: answered to the asker, never appended to the log (R, 2026-12-16). It goes in the in-memory ring,
+/** A refused request: answered to the asker, never appended to the log. It goes in the in-memory ring,
  *  and a refused write still costs its asker rate: one act in the window writeRateOf reads (gate.js countRefused), as
  *  its log entry did. Reads, dry runs, presence, a body's own grab, a contact punt and the codes in UNCOUNTED never did. */
 function noteRefusal(w, actor, verb, args, code) {

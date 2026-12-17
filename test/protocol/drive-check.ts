@@ -56,7 +56,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a raw q is kept", "protocol/authority/drive.js", "const next = { pos: a.pos, q: qNorm(a.q) ?? a.q }", "const next = { pos: a.pos, q: a.q }", ["D22"]],
   ["an edit's move is committed over", "protocol/authority/drive.js", "if (L.logged === undefined || loggedKey(st, host) === L.logged) return false;", "return false;", ["D23", "D24"]],
   ["a hull's own blocks makes it a ghost", "protocol/authority/drive.js", "if (!e || solidOff(e.c)) return null;", "if (!e || solidOff(e.c, \"hulls\")) return null;", ["D28"]],
-  ["a lock told to a driver without inspect", "protocol/authority/drive.js", "    if (lock && CTX.seen) cantRun(a.id, \"drive\", \"locked\");", "", ["D9"]],
+  ["a lock told to a driver without inspect", "protocol/authority.js", "      if (CTX.seen && e.code === \"locked\") e = notRun(", "      if (false) e = notRun(", ["D9"]],
   ["CONTROL (no-op: must stay green)", "drive.js", "export const LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", "export const  LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", []],
 ];
 if (argv.includes("--mutants")) await runMutants("drive-check", MUTANTS, {

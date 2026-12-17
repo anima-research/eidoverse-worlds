@@ -47,7 +47,7 @@ const work = async (base: string, texts: { cottage: string; mods: string[] }) =>
   // for byte), through the authority's fixture seam (R 10-17: a writer never chooses an id)
   M.authority.fixtureIds?.(true);
   const w = M.authority.worldOf(io);
-  // no models: this door has no catalogue (an earlier version's creates named one and were refused; since 12-16 a refusal
+  // no models: this door has no catalogue (an earlier version's creates named one and were refused; a refusal
   // appends nothing, so the scenario has to write)
   const reqs: [string, string, any][] = [["olive", "create-world", { title: "mem" }], ["olive", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } }],
     ["bob", "create", { id: "table-1", components: { label: "table" } }], ["bob", "create", { id: "crate-1", components: { label: "crate", parent: { to: "table-1" } } }],

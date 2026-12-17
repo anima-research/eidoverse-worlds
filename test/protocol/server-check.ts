@@ -32,7 +32,7 @@ import { wireStateFor, inspects } from "../../shared/protocol/perceive.js";
  *  the perceived fold to one who doesn't (PROTOCOL §7, Perception and inspection). Either way it holds no drift. */
 const asHeld = (c: any, st: any) => { const r = c.of("your-rights").at(-1)?.rights ?? c.snapshot?.yourRights;
   const all = inspects({ can: Object.fromEntries((r?.permissions ?? []).map((k: string) => [k, true])) });
-  return all ? digest(st) : digest(stateFromWire(wireStateFor(st, { all: false }))); };
+  return all ? digest(st) : digest(stateFromWire(wireStateFor(st))); };
 import { viewState } from "../../shared/protocol/view.js";
 import { enc } from "../../shared/protocol/names.js";
 import { worldPose } from "../../shared/hierarchy.js";
@@ -205,7 +205,7 @@ const st = fold(L);
 ok(st.status === "ok" && !st.diagnostics.some(([, k]) => String(k).startsWith("malformed")), "S4 the log on disk reads back strictly", st.diagnostics.slice(0, 3));
 ok(L.every((e, i) => i === 0 || e.ts >= L[i - 1].ts) && L.filter((e) => e.kind === "request").length >= 6, "S4 ts never decreases; at least six acts are logged");
 { // G4-130: each act and its result pair up: a change's cause is an earlier act by the same actor, and every act causes at
-  // least one change (a refused one appends nothing, 12-16; a log entry's seq is its index)
+  // least one change (a refused one appends nothing; a log entry's seq is its index)
   const causes = new Set(L.filter((e) => e.kind === "change").map((e) => e.cause));
   const orphan = L.map((e, i) => [e, i]).filter(([e, i]) => e.kind === "change" && !(L[e.cause]?.kind === "request" && L[e.cause].actor === e.actor && e.cause < i)).map(([e, i]) => ({ i, cause: e.cause }));
   const acts = L.map((e, i) => [e, i]).filter(([e]) => e.kind === "request");

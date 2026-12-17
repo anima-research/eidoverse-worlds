@@ -85,7 +85,7 @@ const fliesIn = (st, id) => !!st.entities["@world"]?.c["physics-engine"] && st.e
 function socketTaken(st, id, x, w) {
   if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return { code: "occupied", why: "something already sits in that socket" };   // a held thing keeps its parent until let go: not in it
   const sat = w ? occupantOn(w, st, x.id, null) : null; if (sat?.who) return { code: "occupied", why: `${said(sat.who)} sits in that socket` };
-  const lk = [x.id, ...ancestors(st, x.id)].find((k) => lockedC(st.entities[k]?.c)); if (lk) return { code: "locked", why: CTX.seen ? "that socket can't take it right now" : `${lk} is locked`, lock: lk };   // a lock is inspection (bodyverbs.js lockedOut)
+  const lk = [x.id, ...ancestors(st, x.id)].find((k) => lockedC(st.entities[k]?.c)); if (lk) return { code: "locked", why: CTX.seen ? "that socket can't take it right now" : `${lk} is locked`, lock: lk };   // a lock is inspection (authority.js request)
   return null;
 }
 function snapTarget(st, id, g, p, w = null) {

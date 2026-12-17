@@ -29,9 +29,6 @@ const opsTouching = (...a) => UP.opsTouching(...a);
 const touchedOf = (...a) => UP.touchedOf(...a);
 const warnings = (...a) => UP.warnings(...a);
 
-/** Who is reading (perceive.js): {all: true} when they inspect, else {all: false}. The same answer as the dispatch's
- *  (authority.js askerSees), which has already refused any thing they named and can't perceive. */
-const viewerOf = () => ({ all: !CTX.seen });
 /** The refusal for what only those who inspect may read, to a reader who can see the thing. */
 const inspection = (id, what) => ({ ok: false, refused: { code: "rights", reason: `${what} is how a thing was made, which takes the inspect permission`, fix: `${id ? `look shows what anyone can see of ${id}; ` : ""}an owner can give inspect to a role` } });
 const nameIn = (st, id) => objectName(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k), (m) => modelOf(m)?.label ?? null);
@@ -83,7 +80,7 @@ const READ_VERBS = {
     const live = enginePoses(w.sim());
     // the tree is walked on the fold (its index is shared); a reader without inspect never reaches what they can't perceive,
     // and what is told is read from the projection of the things told (perceive.js)
-    const real = st, all = viewerOf().all; const ids = Object.keys(st.entities).filter((k) => k !== "@world" && !st.entities[k].c.parent);
+    const real = st, all = !CTX.seen; const ids = Object.keys(st.entities).filter((k) => k !== "@world" && !st.entities[k].c.parent);
     const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64 || (!all && !perceivable(st, id))) return; const fold = isSocketC(st.entities[id]?.c) || objectIn(st, id) !== id; if (!fold) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };
     ids.forEach((id) => tree(id, 0));
     const told = order.slice(0, lim); st = seenAround(real, told.map(([id]) => id));
@@ -97,7 +94,7 @@ const READ_VERBS = {
   inspect(w, actor, a) {
     const st = w.state(); const e = st.entities[a.id];
     if (!e) return { ok: false, refused: { code: "not-found", reason: `no '${a.id}'`, didYouMean: guessThing(String(a.id), st) } };
-    if (!viewerOf().all) return inspection(a.id, "inspect");
+    if (CTX.seen) return inspection(a.id, "inspect");
     const piv = e.c.motion?.type === "pendulum" ? pivotOf(st, a.id) : undefined;
     const keys = Object.keys(e.c).filter((k) => !k.startsWith("terrain-tile:")), said = Object.fromEntries(Object.entries(e.c).map(([k, v]) => [k, tileSaid(k, v)]));
     return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w }), born: e.born, components: said, versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
@@ -113,21 +110,21 @@ const READ_VERBS = {
   },
   find(w, actor, a) {
     const q = (a.query ?? "").toLowerCase();
-    if (a.kind === "blueprint") { const st = w.state(), lib = st.entities["@world"]?.c ?? {}; const all = viewerOf().all;
+    if (a.kind === "blueprint") { const st = w.state(), lib = st.entities["@world"]?.c ?? {}; const all = !CTX.seen;
       // a world's blueprints can carry a whole puzzle (its triggers and scripts): inspection
       return { ok: true, blueprints: Object.entries(lib).filter(([k]) => k.startsWith(BLUEPRINTS)).map(([k, v]) => ({ hash: `sha256:${k.slice(BLUEPRINTS.length)}`, ...v, by: creatorOf(w, "@world", k)?.rights ?? null })).filter((b) => all && String(b.name ?? "").toLowerCase().includes(q)) }; }
     return { ok: true, models: CTX.cat.list(q).slice(0, 50).map(([k, m]) => ({ model: k, ...(m.size ? { size: m.size } : { size: null, note: "not measured here" }), about: m.label, surfaces: (m.surfaces ?? []).map((s) => s.y) })) };
   },
   lint(w, actor, a) { const st = w.state();
     // overlaps, floating things and dangling refs reveal hidden structure: inspection
-    if (!viewerOf().all) return inspection(a.id, "lint");
+    if (CTX.seen) return inspection(a.id, "lint");
     const ids = a.id ? [a.id] : Object.keys(st.entities);
     return { ok: true, warnings: [...warnings(st, ids, true), ...danglingRefs(st, ids)] }; },
   history(w, actor, a) {
     if (a.id != null) {
       if (a.verbs !== undefined || a.after !== undefined) refuse("shape", "one thing's history pages back with before only", "leave id out to filter the whole log by verbs, or page it with after");
       const id = String(a.id);
-      if (!viewerOf().all) return inspection(id, "a thing's history");
+      if (CTX.seen) return inspection(id, "a thing's history");
       const lim = Math.max(1, Math.min(50, a.limit ?? 5)); const before = a.before ?? Infinity; const out = [];
       let next = null;
       for (const i of backward(w, id)) { if (i >= before) continue; const e = w.entries[i]; if (!isE(e) || e.kind !== "change") continue;
@@ -144,12 +141,10 @@ const READ_VERBS = {
     if (a.before !== undefined && a.after !== undefined) refuse("shape", "page one way: before or after, not both", "before: older than that seq (the reply's next); after: newer than it");
     const lim = Math.max(1, Math.min(200, a.limit ?? 12)); const vs = a.verbs?.length ? new Set(a.verbs) : null;
     const floor = typeof w.sayFloor === "function" ? w.sayFloor(actor) : null;
-    // the log is the world's source: without inspect you read your own acts (and what they changed: undo needs them)
-    // and the says you could hear, nothing else
-    // …and each entry through the wire's own filter (perceive.js entryFor, how things are seen now): what your act changed
-    // on a thing you can't perceive isn't told, and an entry with nothing left for you isn't listed
-    const all = viewerOf().all, viewer = { all, actor }, base = all ? null : baseKinds(w.state()), kind = (id) => kindFor(viewer, base, id);
-    const shown = (e) => (all || !isE(e) ? e : entryFor(e, viewer, kind, kind, w.state()));
+    // without inspect: your own acts (and what they changed) and the says you could hear, each through the wire's own
+    // filter (perceive.js entryFor, as things are seen now); an entry with nothing left for you isn't listed
+    const all = !CTX.seen, base = all ? null : baseKinds(w.state()), kind = (id) => kindFor(base, id);
+    const shown = (e) => (all || !isE(e) ? e : entryFor(e, actor, kind, kind, w.state()));
     const told = (e) => !(isE(e) && e.kind === "change" && e.op === "batch" && !e.body?.ops?.length);
     const yours = (e) => all || !isE(e) || e.kind === "say" || e.actor === actor || (e.kind === "change" && Number.isInteger(e.cause) && w.entries[e.cause]?.actor === actor);
     const match0 = (e) => !vs || !isE(e) ? !vs : vs.has(e.verb) || vs.has(e.kind) || (e.verb === "imported" && vs.has(e.body?.verb));

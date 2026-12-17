@@ -180,7 +180,7 @@ async function equivalent(label, dir, { writes = true, wantTail = true, mustWrit
     try { fs.writeFileSync(logP(dir), resealed(E)); } catch { continue; }
     const { r: w } = await said(() => open(dir)); if (w.state().status !== "ok") continue;
     const n0 = w.entries.length; grow(w, 60, "fx"); const grew = w.entries.length > n0; w.saveCache(); grow(w, 5, "fx");
-    // nobody growing a fixture without roles may write, so it doesn't grow (a refusal appends nothing, 12-16; before, 60
+    // nobody growing a fixture without roles may write, so it doesn't grow (a refusal appends nothing; before, 60
     // refused lines grew it): a two-line one then has no prefix to leave on disk, and boots whole
     const carried = fs.existsSync(cacheP(dir)) && !!cacheOf(dir).views && (grew || E.length > 2); await equivalent(`fixture ${path.basename(f)}`, dir, { wantTail: carried, mustWrite: false }); n++; }
   ok(n >= 2, "FP2 (setup) the conformance logs at spec/conformance/ and its logs/ (not physics/) that fold cleanly and hold no governance entry were each re-signed, grown and compared (at least two)", { n, seen }); }

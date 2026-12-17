@@ -114,7 +114,7 @@ await C("P7", "a refused request with a placeholder leaves no '$name' in the log
 
 await C("P8", "a chosen id refused beside a placeholder in one batch, or alone: nothing is recorded, its '$name' or its id least of all", () => {
   const W = world(); const r = W.call("batch", { requests: [{ verb: "create", args: { id: "$keep", model: "crate" } }, { verb: "create", args: { id: "chair", model: "crate" } }] });
-  const plain = W.call("create", { id: "table", model: "crate" });   // a chosen id alone is refused like any other attempt: nothing appended (12-16)
+  const plain = W.call("create", { id: "table", model: "crate" });   // a chosen id alone is refused like any other attempt: nothing appended
   return [!r.ok && /request 1/.test(r.refused.reason) && !logText(W).includes("$keep") && !plain.ok && plain.refused?.code === "shape" && !logText(W).includes('"table"'), [why(r), why(plain)]]; });
 
 // ---- Y: system acts keep ids ----

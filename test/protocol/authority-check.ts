@@ -339,7 +339,7 @@ if (runs("UM0", "UM1", "UM2", "UM3", "UM4", "UM5", "UM6")) { const old = [{ seq:
     return { r, added, same: digest(w2.state()) === d, st: w2.state() }; };
   const whole = (u, act, ops) => !u.r.ok && u.r.refused?.code === "undo-unavailable" && u.r.refused.cause === "migration-transformed" && u.r.refused.act === act
     && JSON.stringify(u.r.refused.ops.map((o) => [o.index, o.id, o.component])) === JSON.stringify(ops)
-    && u.added.length === 0 && u.same;   // a refusal appends nothing (12-16)
+    && u.added.length === 0 && u.same;   // a refusal appends nothing
   const a = tryUndo({ act: single });
   ok(whole(a, single, [[0, "tbl", "sockets"]]), "UM1 undo of an imported act whose one op the lift rewrote refuses whole: undo-unavailable, migration-transformed, the act and op 0; no change entry, the state unchanged", [a.r, a.added.map((e) => e.kind)]);
   const bx = tryUndo({ act: mixed });
@@ -483,7 +483,7 @@ if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5"
   const e2 = call("ann", "set", { id: "tbl", component: "transform", value: { ...moved, pos: [5, t0.pos[1], 5] }, expect: [{ id: "tbl", component: "transform", value: moved }] });
   const rec = w.entries.slice(before);
   ok(code(e2) === "changed" && e2.refused.by === "bob" && rec.length === 0 && w.state().entities.tbl.c.transform.pos[0] === 2,
-    "E2 someone changed it since: refused `changed`, naming them; nothing is written (a refusal appends nothing, 12-16)", [e2.refused, rec.map((e) => [e.kind, e.verb])]);
+    "E2 someone changed it since: refused `changed`, naming them; nothing is written (a refusal appends nothing)", [e2.refused, rec.map((e) => [e.kind, e.verb])]);
   ok(code(call("ann", "set", { id: "tbl", component: "label", value: "x", expect: [{ id: "tbl", component: "label", value: "y" }] })) === "changed", "E3 expecting a value that isn't there");
   ok(call("ann", "set", { id: "tbl", component: "label", value: "x", expect: [{ id: "tbl", component: "label" }] }).ok, "E4 value left out = expect it absent");
   ok(code(call("ann", "set", { id: "tbl", component: "label", value: "z", expect: [{ id: "tbl", component: "label" }] })) === "changed", "E4b …and refused once it's there");

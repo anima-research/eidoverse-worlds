@@ -220,10 +220,12 @@ function buildUndo(ctx, a, w) {
     ctx.actExtra = { rollback: { actor: a.actor, since: from, acts: done } };
     ctx.undid = { kind: "rollback", acts: done.length, of: said(a.actor) };
     return all; }
+  // the act a chain of the reader's own undos (redos) of it starts from
+  const rootOf = (seq) => { let q = seq; for (let i = 0; i < 64 && E[q]?.actor === ctx.actor && E[q].verb === "undo"; i++) q = readBody(q)?.undoes; return q; };
   // without inspect: only their own acts, a use of a thing they perceive that wrote only to it or a role on @world, or
   // their own undo of one (a redo), decided from the act alone before anything else is read, even whose it is (PROTOCOL §7)
   const seenGate = (t0, seq = t0?.seq) => { if (!CTX.seen) return;
-    let t = t0; for (let i = 0; i < 64 && t?.actor === ctx.actor && t.verb === "undo"; i++) { const u = readBody(t.seq)?.undoes; t = Number.isInteger(u) && isE(E[u]) ? E[u] : null; }
+    const q = t0 ? rootOf(t0.seq) : null, t = Number.isInteger(q) && isE(E[q]) ? E[q] : null;
     const r = t?.actor === ctx.actor ? result(t.seq) : null, ops = r ? opsQuiet(r) : [], id = t ? readBody(t.seq)?.args?.id : undefined;
     const own = t?.verb === "use" && typeof id === "string" && CTX.seen(id) && ops.every((o) => o.id === id && o.comp !== undefined && perceivedComp(id, o.comp) && !places(o.op, o.comp));
     const roles = ops.every((o) => o.id === "@world" && String(o.comp ?? "").startsWith("roles:"));
@@ -256,8 +258,8 @@ function buildUndo(ctx, a, w) {
   if (!groups.length) refuse("conflict", "everything that act touched has been changed by someone else since", "their later change stands (undo never writes over it); if you still want yours, make the change again yourself, and history shows who did what", { skipped });
   if (skipped.length) ctx.notes.push({ skipped });
   ctx.actExtra = { undoes: target.seq };
-  // your own use, or your own undo of it (a redo, down the chain), writes on the handler's grant, not on build
-  let uq = target.seq; for (let i = 0; i < 64 && E[uq]?.actor === ctx.actor && E[uq].verb === "undo"; i++) uq = readBody(uq)?.undoes;
+  // your own use, or your own undo of it (a redo), writes on the handler's grant, not on build
+  const uq = rootOf(target.seq);
   const ureq = readBody(uq)?.args;
   const ucap = readBody(uq)?.capability;
   const uh = ureq?.id ? ctx.st.entities[ureq.id]?.c.reactions?.[ucap?.reaction] : undefined;

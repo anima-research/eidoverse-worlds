@@ -5,8 +5,6 @@ export const CTX = {
   seen: null,
   /** fresh ids the dispatch swapped in for things the asker can't perceive, to the names they gave (authority.js) */
   alias: null,
-  /** the request's verb (a lock's one line to such an asker: refuse.js cantRun) */
-  verb: null,
 };
 export const UP = {};
 export const clockMs = () => globalThis.performance?.now?.() ?? Date.now();

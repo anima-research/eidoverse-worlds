@@ -62,7 +62,7 @@ const MUTANTS = [
   ["a flip never sends a fresh cut", "server/sight.ts", "      if (flipsBetween(before, after).length) for (const c of this.w.clients) if (c.sightAll === false) this.owe(c);", "", ["WB4"]],
   ["a rights change sends no fresh cut", "server/sight.ts", "      else if (all !== c.sightAll) { this.owe(c); return saysOnly(); }", "      else if (all !== c.sightAll) return saysOnly();", ["WB5"]],
   ["the right a connection had at its last cut decides", "server/sight.ts", "      if (this.owed.has(c)) return saysOnly();\n      const all = this.inspects(c);", "      const all = c.sightAll ?? this.inspects(c);", ["WB5"]],
-  ["/geom answers everyone with everything", "server/routes.ts", "const view = all ? w.state : viewState(perceivedState(w.log.live.state(), { all: false }));", "const view = w.state;", ["WB6"]],
+  ["/geom answers everyone with everything", "server/routes.ts", "const view = all ? w.state : viewState(perceivedState(w.log.live.state()));", "const view = w.state;", ["WB6"]],
   ["a delete of a thing never sent is sent", "shared/protocol/perceive.js", "    if (o.op === \"delete\" && o.comp === undefined) { if (before(id)) keep(i, raw[i]); return; }", "    if (o.op === \"delete\" && o.comp === undefined) { keep(i, raw[i]); return; }", ["WB1"]],
   ["every component of a proxy is sent", "shared/protocol/perceive.js", "(kind === \"proxy\" ? PLACES.has(baseOf(k)) || (c ? simActive(c).includes(k) : !!simOf(k))", "(kind === \"proxy\" ? true", ["WB3"]],
   ["a debug line written while its reader inspected told after a demotion", "server/messages.ts", " && e.inspects === false", "", ["WB12"]],
@@ -77,7 +77,7 @@ const MUTANTS = [
   ["a proxy's components go whole", "shared/protocol/perceive.js", "const proxyValue = (k, v) => (Object.hasOwn(PROXY_FIELDS, k) &&", "const proxyValue = (k, v) => (false &&", ["WB3"]],
   ["holds sent to everyone", "server/world.ts", "const m = this.sight.frameFor(c, msg);", "const m = msg;", ["WB7"]],
   ["the join's holds sent whole", "server/sight.ts", ", ...(snap.holds ? { holds: this.holdsFor(c, snap.holds) } : {}) };", " };", ["WB7"]],
-  ["the join's model files read from the whole world", "server/server.ts", "const libs = w.sight.modelsFor(c);", "const libs = new Set<string>(Object.values(w.state.entities).map((e: any) => e.model).filter(Boolean));", ["WB7"]],
+  ["the join's model files read from the whole world", "server/server.ts", "const libs = modelsOf(state);", "const libs = new Set<string>(Object.values(w.state.entities).map((e: any) => e.model).filter(Boolean));", ["WB7"]],
   ["a thing hidden in your hand drops out of your holds", "server/sight.ts", "sees(id) || (!!c.actorId && h?.by === c.actorId)", "sees(id)", ["WB7"]],
   ["a hidden thing's script named by its id", "shared/protocol/perceive.js", "  if (who !== e.actor) e = { ...e, actor: who };\n", "", ["WB8"]],
   ["chat history names a hidden thing's script", "server/messages.ts", "entries: c.world.sight.chatFor(c, r.entries) }", "}", ["WB8"]],
@@ -487,10 +487,10 @@ if (runs("WB15")) {
 
 // ---- WB16: the wire's one projection on each kind of entry, by hand (no server: perceive.js itself) ----
 if (runs("WB16")) {
-  const P = await import(ENGINE + "/shared/protocol/perceive.js"), V = { all: false, actor: "u-vic" };
+  const P = await import(ENGINE + "/shared/protocol/perceive.js");
   const st = (ents) => ({ entities: Object.fromEntries(Object.entries(ents).map(([id, c], i) => [id, { born: i, c: { transform: tf([i, 0, 0]), ...c } }])) });
   const live = (s0, s1, e) => { const b0 = P.baseKinds(s0), b1 = P.baseKinds(s1);
-    return { cut: P.flipsBetween(b0, b1), e: JSON.stringify(P.entryFor(e, V, (id) => P.kindFor(V, b0, id), (id) => P.kindFor(V, b1, id), s1)), wire: P.wireStateFor(s1, V, b1) }; };
+    return { cut: P.flipsBetween(b0, b1), e: JSON.stringify(P.entryFor(e, "u-vic", (id) => P.kindFor(b0, id), (id) => P.kindFor(b1, id), s1)), wire: P.wireStateFor(s1, b1) }; };
   const chg = (op, id, comp, value) => ({ seq: 9, kind: "change", actor: "u-ann", op, body: { id, comp, ...(value !== undefined ? { value } : {}) } });
   const box = { shape: "box", size: [1, 1, 1] }, climb = { points: [[0, 0, 0], [0, 2, 0]] }, zone = { shape: "box", size: [4, 2, 4] };
   const base = { gem: { hidden: true, mesh: box, collider: { enabled: false } }, rock: { hidden: true, mesh: box },

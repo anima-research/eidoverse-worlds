@@ -7,7 +7,7 @@
 //   bun test/protocol/scars-check.ts --mutants       remove each fix in turn (a copy of those four): its rows must go red; a
 //                                                    no-op control mutation must stay green
 // Rows:
-//   L   a refused request appends nothing (R 12-16; older logs' refused entries are legacy, PROTOCOL §1 request): the values go
+//   L   a refused request appends nothing (older logs' refused entries are legacy, PROTOCOL §1 request): the values go
 //       to an in-memory ring, a refused write still costs its asker rate, and history never lists a legacy one (L9)
 //   K   look: a viewer sees their own consent table and who touches them; nobody else's
 //   O   sitting is consent, standing up is the exit (scars r8 M1): an edit by someone else that would move a seat

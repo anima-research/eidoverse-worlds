@@ -1,8 +1,8 @@
 import { driveOf, helmOf, implausible, LEASE, slackAfter, slackNow, turnBetween } from "../../drive.js";
 import { qNorm } from "../../rot.js";
 import { r3 } from "../round.js";
-import { CTX, UP } from "./ctx.js";
-import { Refusal, cantRun, idSaid, refuse, said, unseen } from "./refuse.js";
+import { UP } from "./ctx.js";
+import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
 import { holdsCustody, lockedC, qr3, scratch, setOp } from "./storage.js";
 import { ancestors, satDepth, worldT } from "./math.js";
 import { familyOf, geoOf, groundOf, hitsIx, hullOnly, near, spend, objectObbs } from "./spatial.js";
@@ -116,7 +116,6 @@ const DRIVE_VERBS = {
     const helm0 = helmOf(st, a.id), helm = helm0 && !unseen(helm0) ? helm0 : null;
     if (!helm || occupantOf(w, st, actor)?.to !== helm) refuse("rights", helm ? `you aren't at ${a.id}'s helm (${helm})` : `${a.id} has no helm: a socket child with station {action: 'drive', input: {move: 'drive'}}`, helm ? `use {id: '${a.id}', action: 'drive', args: {socket: '${st.entities[helm].c.socket.name}'}} first` : "a builder adds one");
     const lock = [a.id, ...ancestors(st, a.id)].find((k) => lockedC(st.entities[k]?.c));
-    if (lock && CTX.seen) cantRun(a.id, "drive", "locked");   // a lock is inspection (bodyverbs.js lockedOut)
     if (lock) refuse("locked", `${lock === a.id ? a.id : `${a.id} hangs from ${lock}, which`} is locked: it can't be driven`, "someone who may lift the lock lifts it");
     const now = paceOf(w); let L = liveLease(w, st, a.id);
     if (!L) { const sat = occupantOf(w, st, actor).t; L = leases(w)[a.id] = { by: actor, pose: poseOf(st, a.id), logged: loggedKey(st, a.id), at: Number.isFinite(sat) ? sat : now, beat: now, committed: now }; w.presenceDirty = true; }

@@ -469,7 +469,7 @@ const ROUTES: Route[] = [
       const w = getWorld(wname);
       // the same projection as the wire (shared/protocol/perceive.js): without inspect, the world as they perceive it
       const who = httpVisitor(req, srv), all = !!who.actorId && inspects(w.log.rightsOf(who.actorId));
-      const view = all ? w.state : viewState(perceivedState(w.log.live.state(), { all: false }));
+      const view = all ? w.state : viewState(perceivedState(w.log.live.state()));
       const record = (eid: string, e: Record<string, unknown>) => ({ id: eid, ...e, model: e.model ?? null, parent: e.parent ?? null });
       const id = url.searchParams.get("id");
       if (id) {

@@ -21,6 +21,8 @@ function poseSeen(p: Any, sees: (id: string) => boolean): Any {
   for (const [k, idOf] of Object.entries(POSE_THINGS)) { if (p[k] == null) continue; const id = idOf(p[k]); if (typeof id !== "string" || !sees(id)) delete (out ??= { ...p })[k]; }
   return out ?? p;
 }
+/** The model files a wire fold names (the join's geom follow-up: only what that connection was sent). */
+export const modelsOf = (state: Record<string, Any>) => new Set<string>(Object.values<Any>(state ?? {}).map((e) => e?.c?.model?.v).filter((m) => typeof m === "string"));
 /** How long flips gather before the fresh cuts go out: about one presence frame (~15 Hz). */
 export const VIEW_MS = 66;
 
@@ -43,20 +45,17 @@ export class Sight {
   snapshotFor(c: Client, snap: Any): Any {
     c.sightAll = this.inspects(c);
     if (c.sightAll) return snap;
-    const st = this.w.log.live.state(), base = this.kinds(), viewer = { all: false, actor: c.actorId ?? null };
-    const has = (id: string) => kindFor(viewer, base, id), ph = snap.physics, state = wireStateFor(st, viewer, base);
-    const models = new Set(Object.values<Any>(state).map((e) => e?.c?.model?.v).filter((m) => typeof m === "string"));
-    const physics = physicsFor(ph, (id: string) => has(id) !== undefined, (id: string) => has(id) === "seen", (e: Any) => wireEntry(entryFor(e, viewer, has, has, st)), models);
+    const st = this.w.log.live.state(), base = this.kinds(), actor = c.actorId ?? null;
+    const has = (id: string) => kindFor(base, id), ph = snap.physics, state = wireStateFor(st, base);
+    const physics = physicsFor(ph, this.gets(), (id: string) => has(id) === "seen", (e: Any) => wireEntry(entryFor(e, actor, has, has, st)), modelsOf(state));
     return { ...snap, state, ...(ph !== undefined ? { physics } : {}), ...(snap.holds ? { holds: this.holdsFor(c, snap.holds) } : {}) };
   }
 
-  /** The thing ids a connection may be told of in a frame beside the log (holds, drag, drive, the join's model files):
+  /** The thing ids a connection may be told of in a frame beside the log (holds, drag, drive):
    *  the log's own rule (kindFor), so a thing it gets no op on is never named to it here either. null: every id. */
-  private idsFor(c: Client): ((id: string) => boolean) | null {
-    if (this.inspects(c)) return null;
-    const base = this.kinds(), viewer = { all: false, actor: c.actorId ?? null };
-    return (id) => kindFor(viewer, base, id) !== undefined;
-  }
+  private idsFor(c: Client): ((id: string) => boolean) | null { return this.inspects(c) ? null : this.gets(); }
+  /** Is anything of this thing sent to a connection without inspect (kindFor)? The same for every such connection. */
+  private gets(): (id: string) => boolean { const base = this.kinds(); return (id) => kindFor(base, id) !== undefined; }
   /** Who holds what, as this connection is told it: only things it gets on the log, and always what it holds itself (a
    *  thing hidden in your hand is still yours to put down). */
   holdsFor(c: Client, holds: Record<string, Any>): Record<string, Any> {
@@ -71,13 +70,6 @@ export class Sight {
     if (msg.type === "drag" || msg.type === "drive") { const sees = this.idsFor(c); return !sees || sees(String(msg.id)) ? msg : null; }
     return msg;
   }
-  /** The model files this connection's fold names (the join's geom follow-up): what wireStateFor sends it. */
-  modelsFor(c: Client): Set<string> {
-    const st = this.w.log.live.state(), out = new Set<string>();
-    if (this.idsFor(c) === null) { for (const e of Object.values<Any>(st.entities)) if (typeof e?.c?.model === "string") out.add(e.c.model); return out; }
-    for (const e of Object.values<Any>(wireStateFor(st, { all: false, actor: c.actorId ?? null }, this.kinds()))) { const m = e?.c?.model?.v; if (typeof m === "string") out.add(m); }
-    return out;
-  }
   /** Does this connection perceive this thing (inspects, or it is seen: not a proxy, not withheld)? A frame's words
    *  about a thing (a booth's label in speech-state) go only for these. */
   perceives(c: Client, id: string): boolean { return this.inspects(c) || this.kinds().get(id) === "seen"; }
@@ -87,7 +79,7 @@ export class Sight {
   /** Poses (the frame broadcast) as every connection without inspect is told them. kindFor doesn't depend on who reads
    *  beyond inspect, so one copy serves them all; the same object when nothing goes. */
   posesSeen(poses: Record<string, Any>): Record<string, Any> {
-    const base = this.kinds(), viewer = { all: false, actor: null }, sees = (id: string) => kindFor(viewer, base, id) !== undefined;
+    const sees = this.gets();
     let out: Record<string, Any> | null = null;
     for (const [id, p] of Object.entries(poses)) { const q = poseSeen(p, sees); if (q !== p) (out ??= { ...poses })[id] = q; }
     return out ?? poses;
@@ -114,9 +106,8 @@ export class Sight {
     // drops (an unsalted hash of a short body could be confirmed by guessing). Every viewer without inspection is sent
     // the same, except that their own request bodies go as their own (perceive.js entryFor)
     let shared: (Any | null)[] | null = null; const st = this.w.log.live.state();
-    const viewer0 = { all: false, actor: null as string | null };
-    const was = (id: string) => kindFor(viewer0, before, id), now = (id: string) => kindFor(viewer0, after, id);
-    const filtered = () => (shared ??= entries.map((e) => (e?.kind === "request" ? null : wireEntry(entryFor(e, viewer0, was, now, st)))));
+    const was = (id: string) => kindFor(before, id), now = (id: string) => kindFor(after, id);
+    const filtered = () => (shared ??= entries.map((e) => (e?.kind === "request" ? null : wireEntry(entryFor(e, null, was, now, st)))));
     const saysOnly = () => filtered().map((e, i) => (entries[i]?.kind === "say" ? e : null));
     return (c, wired) => {
       // owed a fresh cut, or rights that changed since its last one (a demotion, a grant that ran out): only says until
@@ -126,8 +117,7 @@ export class Sight {
       if (c.sightAll === undefined) c.sightAll = all;
       else if (all !== c.sightAll) { this.owe(c); return saysOnly(); }
       if (all) return wired;
-      const viewer = { all: false, actor: c.actorId ?? null };
-      return entries.map((e, i) => (e?.kind === "request" ? wireEntry(entryFor(e, viewer, was, now)) : filtered()[i]));
+      return entries.map((e, i) => (e?.kind === "request" ? wireEntry(entryFor(e, c.actorId ?? null, was, now)) : filtered()[i]));
     };
   }
 

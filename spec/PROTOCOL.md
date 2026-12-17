@@ -1334,8 +1334,8 @@ one projection every reader goes through.
   names a thing never names one they can't perceive, and every other string is a word, never read as an id, since a
   world's ids can be ordinary words (a hidden thing called `sit` takes no `sit` out of any reply). A field a reply
   doesn't declare for such a reader isn't sent. A string spelled like a minted id is read as one in any field read as a
-  word. A handler that can't run, and an edit lock on what they pick up, put, punt or drive, answer one line (`<thing>'s
-  '<action>' can't run right now`, code `rights`), never the lock or who set it; a locked socket a put or a snap passes
+  word. A handler that can't run, and any edit lock they meet, answer one line (`<thing>'s '<action>' can't
+  run right now`, code `rights`; for a lock, the thing and verb they asked for), never the lock or who set it; a locked socket a put or a snap passes
   over "can't take it right now". The authority's own record of a held thing it returns (`return-held`) keeps the true
   reason. Another person's pose names a thing (a seat, a held thing, a route) only when they get that thing, and a
   screen they can't perceive has no video for them. Asking to inspect a thing you can see answers `rights`.

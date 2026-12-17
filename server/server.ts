@@ -18,6 +18,7 @@ import { standingYFromLyingRoot } from "../shared/presencewire.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
 import { isWorldSaved } from "./worldlog.ts";
+import { modelsOf } from "./sight.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { warmIndex, collidedWorlds, caseCollidedWorlds, lookup } from "./worldindex.ts";
@@ -220,8 +221,8 @@ let GEN = 0;
 const PAGE_SESSION_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const presenceSession = (c: Client) => (c.presenceSession ??= crypto.randomUUID());
 
-function sendGeomFollowup(w: World, c: Client) {
-  const libs = w.sight.modelsFor(c);   // only the models this connection's fold names (server/sight.ts)
+function sendGeomFollowup(w: World, c: Client, state: Record<string, unknown>) {
+  const libs = modelsOf(state);   // only the models this connection's fold names (server/sight.ts)
   (async () => {
     const geom: Record<string, { bbox: unknown }> = {};
     for (const lib of libs) {
@@ -684,7 +685,7 @@ const server = Bun.serve({
           ws.send(JSON.stringify(snap));
           if (w.log) ws.send(JSON.stringify({ type: "mod-state", muted: mutedIn(w.log.sanctions()) }));
           ws.send(JSON.stringify(videoStateFrame()));   // the screens' sources now, not at the next 5 s poll
-          sendGeomFollowup(w, c);
+          sendGeomFollowup(w, c, snap.state);
           if (!c.spectator) w.broadcast({ type: "arrive", id: c.id, avatar: c.avatar, ...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c), ...(c.actorId ? { actorId: c.actorId } : {}), ...(w.log && c.anonymous ? { guest: true } : {}) }, c);
           if (w.log) sanctionSweep(w);
           if (!c.spectator) w.speechGate.syncStates(Date.now());

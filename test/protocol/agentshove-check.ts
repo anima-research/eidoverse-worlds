@@ -117,7 +117,7 @@ try {
     const call = (name, a = {}) => HANDLERS[name](ag, a, { agent: ag, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } }, name);
     const entries = () => readLog(fs.readFileSync(path.join(W, world, "world.jsonl")));
     const shoves = (id) => entries().filter((e) => e.kind === "request" && e.verb === "punt" && e.actor === HEP && !e.body?.refused && e.body?.args?.id === N(id) && e.body?.args?.contact === true);
-    // G4-131: a refused punt is never appended (R 12-16), so the log can't say what one was
+    // G4-131: a refused punt is never appended, so the log can't say what one was
     // aimed at: anyPunt is every punt the agent SENT at it (its one route, request "punt") plus any logged by that id
     const sentPunts: any[] = []; { const req0 = ag.request.bind(ag); ag.request = (verb, args, ...rest) => { if (verb === "punt") sentPunts.push(args); return req0(verb, args, ...rest); }; }
     const anyPunt = (id) => [...sentPunts.filter((a) => a?.id === N(id)).map((a) => ({ sent: a })),

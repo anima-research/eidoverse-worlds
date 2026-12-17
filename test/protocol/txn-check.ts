@@ -85,7 +85,7 @@ const { World } = await import("../../server/world.ts");
 const { entryFor } = await import("../../shared/protocol/perceive.js");
 /** A stored line as this connection is sent it: the log as it is to someone who inspects, else as perceived (these
  *  worlds hold nothing hidden, so every thing is seen; someone else's request body goes as its commitment) */
-const asSent = (c, line) => wireEntry(c.sightAll ? line : entryFor(line, { all: false, actor: c.actorId ?? null }, () => "seen", () => "seen"));
+const asSent = (c, line) => wireEntry(c.sightAll ? line : entryFor(line, c.actorId ?? null, () => "seen", () => "seen"));
 const { REQUEST_MESSAGES } = await import("../../server/requestwire.ts");
 const { directoryFor } = await import("../../server/directory.ts");
 const { openLive } = await import("../harness/labhost.ts");

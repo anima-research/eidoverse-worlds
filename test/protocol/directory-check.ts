@@ -192,7 +192,7 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   const m0 = w.entries.length;
   const ref: any = request(w, anon, "delete", { id: "@world" }); request(w, anon, "delete", { id: "@world", dry: true }); request(w, anon, "inspect", { id: "nope" });
   const vb: any = request(w, anon, "frobnicate", {}); const huge: any = request(w, anon, "set", { id: "nope", component: "label", value: "q".repeat(5000) });
-  ok(!ref.ok && vb.refused?.code === "unknown-verb" && !huge.ok && w.entries.length === m0, "B4 a refused write, a dry run, a read and an unknown verb append nothing (R 12-16): a refused request's values reach no log, however long", w.entries.slice(m0).map((e: any) => [e.kind, e.verb]));
+  ok(!ref.ok && vb.refused?.code === "unknown-verb" && !huge.ok && w.entries.length === m0, "B4 a refused write, a dry run, a read and an unknown verb append nothing: a refused request's values reach no log, however long", w.entries.slice(m0).map((e: any) => [e.kind, e.verb]));
   T += 20000; ok(request(w, own, "create", { id: "cube", model: "crate", place: { at: [2, 2] } }).ok, "B9 setup: a real change");
   request(w, own, "delete", { id: "nope-at-all" });  // a refusal after it (appends nothing)
   const u: any = request(w, own, "undo", {});

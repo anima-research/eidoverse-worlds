@@ -278,7 +278,7 @@ const cases = [
       const n0 = s.world().entries.length;
       const r = s.call("bob", "batch", { requests: Array.from({ length: 20 }, (_, i) => ({ verb: "create", args: { from: h, id: `fat-${i}` } })) });
       const L = s.world().entries.slice(n0); return { r: show(r), newActs: L.filter((e) => e.kind === "request").length, newChanges: L.filter((e) => e.kind === "change").length }; },
-    // never an act that claims success with no result (33 C2); a refusal appends nothing (12-16)
+    // never an act that claims success with no result (33 C2); a refusal appends nothing
     baseBad: (o) => o.newActs === 1 && o.newChanges === 0, nowGood: (o) => /refused too-big/.test(o.r) && o.newActs === 0 && o.newChanges === 0 },
   { id: "R6b", what: "33 C2: say with 1.1 MB of text throws inside the authority instead of refusing", run(s) { cast(s);
       const r = s.call("vic", "say", { text: "y".repeat(1100000) }); return { r: show(r) }; },

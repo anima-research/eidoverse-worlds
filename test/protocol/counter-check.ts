@@ -205,7 +205,7 @@ let H = "";
   // is @world.blueprints:<hash> (isPublished, authority/blueprints.js), so the refusal reads `not-published` — the registry entry is gone
   check("C11 the blueprint record deleted from @world and the world reopened: it opens, the copy stands with its text, a new create {from} of that hash is refused (not-published: the registry has no such key), history intact",
     del.ok && st.status === "ok" && !(key in st.entities["@world"].c) && !!W.c("copy-a") && textOf(W, "copy-a") === "2" && mk.ok === false && mk.refused?.code === "not-published"
-    && (hist.entries ?? []).some((h: any) => h.by === "script:copy-a") && insp.ok && W.entries().length === n0 + (del.skipped ? 0 : 2),   // the delete: its act + its change; the refused create appends nothing (§7, 12-16)
+    && (hist.entries ?? []).some((h: any) => h.by === "script:copy-a") && insp.ok && W.entries().length === n0 + (del.skipped ? 0 : 2),   // the delete: its act + its change; the refused create appends nothing (§7)
     J({ del: code(del), status: st.status, keyGone: !(key in st.entities["@world"].c), text: textOf(W, "copy-a"), mk: code(mk), why: mk.refused?.reason, entries: [n0, W.entries().length] }));
 }
 
