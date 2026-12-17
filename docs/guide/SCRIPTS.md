@@ -191,11 +191,12 @@ A timer's or a presence event's act has `cause` = the entry that made its sponso
 reads 814. An auditor may: `shared/protocol/scriptaudit.js` folds to the body's `seq`, re-runs the source with the recorded event,
 clock (the act's `ts`), `seed`, presence `reads` and counted limits, and compares the writes. The counted limits are
 the act's api's frozen ones (`scriptrules.js` COUNTED_BY_API), never the auditor's own. No authority records limits on
-an act, so an act that carries a `limits` field, or names an api with no row there, is flagged `limits`. A re-run that
-fails is flagged `rerun`, whatever the failure (`fuel`, `calls`, `thrown`, `syntax`, `sandbox`, …), except that these
-are `skipped`: an act that read a name (below); a stop by the auditor's own host (`time`, `unavailable`), which says
-nothing about the act; and a `fuel`, `memory` or `stack` failure of an act whose `engine` names another build than the auditor's, where a
-counted limit can fall elsewhere. An act's `reads` say what was asked and
+an act, so an act that carries a `limits` field, or whose `api` is anything but absent (api 1) or a whole number with a row there, is
+flagged `limits`. A re-run that fails is flagged `rerun`, whatever the failure (`fuel`, `memory`, `stack`, `calls`,
+`thrown`, `syntax`, `sandbox`, …) and whatever `engine` the act names, except that these are `skipped`: an act that read a
+name (below); and a stop by the auditor's own host (`time`, `unavailable`), which says nothing about the act. So an
+auditor on another build than the act's may see a `fuel`, `memory` or `stack` flag the act's own build wouldn't raise:
+a false flag to look at, never a forged act passed over. An act's `reads` say what was asked and
 how much came back (`{near: [{r, n}], count: [n], names: k}`; `nearby` is recorded under `near`), never who: so a re-run
 answers `world.near` and `world.nearby` with stand-ins (each `r` away) and `world.name` with `null`. When the writes and says still match, the act is verified; when they differ and the script
 read who was near or a name, the auditor lists it as `skipped` (it can't be re-run to that result), never as verified.

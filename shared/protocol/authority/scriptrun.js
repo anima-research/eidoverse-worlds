@@ -81,9 +81,9 @@ function activateAs(w, id, name, ev) {
     D0.push(now0); w.presenceDirty = true; }
   const t0 = performance.now();
   // off the request's clock: script time is DUTY's to share, and follow-ups keep their own time (docs/guide/SCRIPTS.md, Limits)
-  const res = offClock(() => w.scripts.run({ text: blob.text, self: id, key, event, knobs: v.knobs ?? {}, now, seed, api: SR.API, st, ...(w.scriptWallMs ? { limits: { wallMs: w.scriptWallMs } } : {}),
+  const res = offClock(() => w.scripts.run({ text: blob.text, self: id, key, event, knobs: v.knobs ?? {}, now, seed, api: SR.API, st, ...(w.scriptWallMs != null ? { limits: { wallMs: w.scriptWallMs } } : {}),
     near: (r) => [...here].filter(([, at]) => at && dist(at, me) <= r).map(([k, at]) => ({ id: k, d: r3(dist(at, me)) })).sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0)), count: () => here.size,
-    name: (who) => (typeof who === "string" && (isIdentity(who) || isScriptActor(who)) ? CTX.nameOf?.(who) ?? dec(who) ?? null : null) }));
+    name: (who) => (typeof who === "string" && (isIdentity(who) || isScriptActor(who)) ? CTX.nameOf?.(who) ?? dec(who) ?? null : null) }), false);
   { const ms = performance.now() - t0; dutyLog.push({ at: performance.now(), ms, w: w.worldId }); }
   if (!dry && res.code !== "unavailable") { const ms = performance.now() - t0;   // a starved run isn't billed to its sponsor
     (w.presence.scriptRuns ??= []).push({ ts: now, id, key, sponsor: sp.sponsor, ms: Math.round(ms) }); w.presenceDirty = true; }

@@ -240,7 +240,10 @@ function partWarnings(st, id) {
 }
 function warnings(st, ids, strict = false) {
   const out = []; const ix = spatial(st); const pairs = new Map();
-  const B = boundsOf(st), ground = groundReady(st); let k = 0; const was = CTX.work.what;
+  const B = boundsOf(st), ground = groundReady(st); let k = 0; const W = CTX.work, was = W.what;
+  // a non-strict check that runs out gives back the budget it was handed: the write's cascades (drainAll) run on that, not on
+  // the spent, latched one (Carbon r3 SHOULD 1), as offClock gives back the clock
+  const before = strict ? null : { left: W.left, until: W.until, k: W.k, spent: W.spent };
   CTX.work.what = ids.length === 1 ? `checking ${ids[0]}` : `checking ${ids.length} things`;
   // an object is judged whole, by its own shape and its parts' (a part named here is checked as its object)
   const things = [...new Set(ids.map((id) => (st.entities[id] ? objectIn(st, id) : id)))];
@@ -269,8 +272,9 @@ function warnings(st, ids, strict = false) {
   }
   } catch (e) {
     if (strict || !(e instanceof Refusal) || (e.code !== "too-costly" && e.code !== "busy")) throw e;
+    Object.assign(W, before);
     out.push({ kind: "unchecked", things: things.length - k, why: e.code === "busy" ? "the authority was too busy to check the rest just now; lint {id} checks one thing" : "checking the rest would take more of the authority's time than one request may have; lint {id} checks one thing" });
-  } finally { CTX.work.what = was; }
+  } finally { W.what = was; }
   return out;
 }
 export { applyResettle, clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsSaid, opsTouching, planResettle, resettleEntries, stampMedia, stampModelHash, stampShapes, stripDry, touched, touchedOf, warnOrNot, warnings, withoutRefs };

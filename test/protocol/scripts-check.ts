@@ -152,16 +152,19 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a script on @world is the owner's to install", "authority/gate.js", "if (base === \"roles\") return \"grant\";\n  return \"owner\";", "if (base === \"roles\") return \"grant\";\n  return base === \"script\" ? \"thing\" : \"owner\";", ["WL2"]],
   ["a script set off by a reader without inspect runs under their view", "authority/scriptrun.js", "  if (!CTX.seen && !CTX.alias) return activateAs(w, id, name, ev);\n", "  return activateAs(w, id, name, ev);\n", ["PV1"]],
   ["ruling 1: a re-run the auditor's host stopped is skipped", "scriptaudit.js", "else if (HOST_STOPS.has(fail))", "else if (false)", ["D5b"]],
-  ["ruling 1: a counted failure on another engine is skipped", "scriptaudit.js", "else if (typeof b.engine === \"string\" && b.engine !== engine && BY_ENGINE.has(fail))", "else if (false)", ["D5b"]],
   ["r3: an act carrying `limits` is flagged, not skipped (C1)", "scriptaudit.js", "if (!lim.limits) { flags.push({ seq, check: \"limits\", why: lim.why }); return; }", "if (!lim.limits) { skipped.push({ seq, why: lim.why }); return; }", ["D5c"]],
   ["r3: a `limits` field is never read past", "scriptaudit.js", "  if (b.limits !== undefined) return", "  if (false) return", ["D5c"]],
-  ["r3: an api with no row is flagged, not skipped", "scriptaudit.js", "{ limits: COUNTED_BY_API[api] } : { why: `api ${api} has no frozen counted limits here` };", "{ limits: COUNTED_BY_API[api] } : { limits: COUNTED_BY_API[1] };", ["D5c"]],
+  ["r3: an api with no row is flagged, not skipped", "scriptaudit.js", "{ limits: COUNTED_BY_API[api], api } : { why: `api ${JSON.stringify(api)} has no frozen counted limits here` };", "{ limits: COUNTED_BY_API[api], api } : { limits: COUNTED_BY_API[1], api: 1 };", ["D5c"]],
   ["r3: sandbox isn't a host stop (C2)", "scriptaudit.js", "new Set([\"time\", \"unavailable\"])", "new Set([\"time\", \"unavailable\", \"sandbox\"])", ["D5c"]],
-  ["r3: an engine skip needs an engine named (C3)", "scriptaudit.js", "typeof b.engine === \"string\" && b.engine !== engine", "b.engine !== engine", ["D5c"]],
-  ["r3: an engine skip covers only fuel, memory and stack (C3)", "scriptaudit.js", "b.engine !== engine && BY_ENGINE.has(fail))", "b.engine !== engine)", ["D5c"]],
+  ["r4: a named engine never turns a flag into a skip, not even a well-formed other one (MUST 3)", "scriptaudit.js", [["import { COUNTED_BY_API, elide,", "import { COUNTED_BY_API, ENGINE, elide,"],
+    ["      else flags.push({ seq, check: \"rerun\"", "      else if (typeof b.engine === \"string\" && b.engine.trim() && b.engine !== ENGINE && [\"fuel\", \"memory\", \"stack\"].includes(fail)) skipped.push({ seq, why: \"another engine\" });\n      else flags.push({ seq, check: \"rerun\""]], "", ["D5b", "D5c"]],
+  ["r4: an api is a whole number (SHOULD 2)", "scriptaudit.js", "Number.isInteger(api) && Object.hasOwn(", "Object.hasOwn(", ["D5c"]],
+  ["r4: only an absent api is api 1 (SHOULD 2)", "scriptaudit.js", "const api = b.api === undefined ? 1 : b.api;", "const api = b.api ?? 1;", ["D5c"]],
+  ["r4: a write's warnings give back the budget they ran out of (SHOULD 1)", "authority/followups.js", "    Object.assign(W, before);\n", "", ["E8"]],
   ["a script's run is off the request's clock", "authority/scriptrun.js", "const res = offClock(() => w.scripts.run(", "const res = ((f) => f())(() => w.scripts.run(", ["E7"]],
   ["the beat's cascades run on a request's budget", "authority/scriptrun.js", "    CTX.work = UP.workOf(w);", "    ", ["E6"]],
   ["an inner time-out on a starved host is unavailable", "sandbox.js", "return h.finish(sv?.starved ? {", "return h.finish(false ? {", ["I8t"]],
+  ["r4: a starved inner time-out reads the CPU the process reports itself, on every OS (MUST 1)", "sandbox-child.js", "write({ done, cpu: cpu() });", "write({ done });", ["I8t"]],
   ["a starved run isn't billed to its sponsor", "authority/scriptrun.js", "if (!dry && res.code !== \"unavailable\") {", "if (!dry) {", ["I8"]],
   ["CONTROL (no-op: must stay green)", "authority/scripts.js", "export const DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", "export const  DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", []],
 ];
@@ -927,6 +930,8 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
     opts: { scripts: SB?.SANDBOX ? { ...SB.SANDBOX, run: (x: any) => SB.SANDBOX.run({ ...x, limits: { ...x.limits, fuel: 1e9, wallMs: 2000 }, count: () => { const pid = STOP.pid; STOP.pid = 0;
       if (pid) { process.kill(pid, "SIGSTOP"); Bun.spawn([process.execPath, "-e", "setTimeout(() => process.kill(Number(process.env.STOP_PID), 'SIGCONT'), 1750)"], { env: { ...process.env, STOP_PID: String(pid) } }); }
       return 0; } }) } : null }, run(s) { cast(s);   // resumed ~1.8 s on: a few hundred ms of CPU in its 2000 ms (STARVED 0.3), back before the 2200 ms kill
+      // with no /proc reading (EIDO_SANDBOX_CPU=none), as on macOS: the verdict comes from the CPU the process reports itself (Carbon r3 MUST 1)
+      process.env.EIDO_SANDBOX_CPU = "none"; try {
       if (!SB?.isolationStats || !SB.SANDBOX.isolated()) return { absent: true };
       warmUp();
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
@@ -934,7 +939,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "spin" } } });
       STOP.pid = SB.isolationStats().next; if (!STOP.pid) return { pid: null };
       const { r, ms } = timedUse(s, "vic", { id: "box", action: "go" });
-      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails: s.w().presence.scripts?.["box|spin"]?.fails ?? 0 }; },
+      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails: s.w().presence.scripts?.["box|spin"]?.fails ?? 0 }; } finally { delete process.env.EIDO_SANDBOX_CPU; } },
     good: (o) => o.r === "unavailable unavailable" && /ran past its 2000 ms deadline, but the host was too busy/.test(o.why ?? "") && o.ms < BACK_MS && o.fails === 0 },
   { id: "I9", what: "re-review: reads that keep the AUTHORITY busy (a slow answer, 64 times) can't outlast the deadline by more than one answer (it's checked between answers) and count as the script's own time, never as a starved host", opts: { nameOf: (id: string) => { const t = performance.now(); while (performance.now() - t < 30) { /* a slow directory */ } return id; } },
     run(s) { cast(s);
@@ -1051,7 +1056,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { r: st(s, r), seen: comp(s, "dial", "t/seen"), flags: A.flags.map((f: any) => f.check), skipped: A.skipped?.length ?? null, why: A.skipped?.[0]?.why ?? null }; },
     opts: { nameOf: (id: string) => NAMES[id] ?? null },
     good: (o) => o.r === "ran" && o.seen === 1 && o.flags.length === 0 && o.skipped === 1 && /who was near/.test(o.why) },
-  { id: "D5b", what: "ruling 1 (12-16): an act whose re-run runs out of fuel under its api's row is flagged rerun on the act's own engine; the same act is skipped when the auditor's own host stops the re-run (time, unavailable) or when it names another engine (a counted limit can fall elsewhere there)", opts: { scripts: RAISED }, run(s) {
+  { id: "D5b", what: "ruling 1 (12-16): an act whose re-run runs out of fuel under its api's row is flagged rerun, on its own engine and on one it says is another (Carbon r3 MUST 3: what the act names never makes a skip); the same act is skipped only when the auditor's own host stops the re-run (time, unavailable)", opts: { scripts: RAISED }, run(s) {
       const r = hungry(s); if (!AU) return { absent: true };
       const L0 = s.entries(), get = s.w().getBlob, k = r.script?.act;
       const copy = () => F.readLog(Buffer.from(L0.map((e: any) => JSON.stringify(e)).join("\n") + "\n"));
@@ -1060,8 +1065,8 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const A60 = AU.auditScripts(L0, get, { run: SB.runScript }), AO = AU.auditScripts(other, get, { run: SB.runScript });
       const sum = (A: any) => `${A.flags.map((f: any) => f.check).join("+") || "-"}/${A.skipped.length}`;
       return { r: st(s, r), limits: "limits" in (L0[k]?.body ?? {}), time: sum(stopped("time")), unavailable: sum(stopped("unavailable")), at60: sum(A60), at60why: A60.flags[0]?.why, other: sum(AO) }; },
-    good: (o) => o.r === "ran" && o.limits === false && o.time === "-/1" && o.unavailable === "-/1" && o.at60 === "rerun/0" && /fuel/.test(o.at60why ?? "") && o.other === "-/1" },
-  { id: "D5c", what: "r3 (Carbon r2 MUST 1): a forgery stays flagged under every edit its writer controls. A tampered act (its change's value 1 → 2) is flagged `limits` when it carries a `limits` field (past any row, not a number, null, or the row itself) or names an api with no row. An act whose re-run runs out of fuel stays flagged `rerun` with its engine deleted or not a string; a non-count failure (calls, thrown, sandbox) stays flagged on another engine, and sandbox on its own", opts: { scripts: RAISED }, run(s) {
+    good: (o) => o.r === "ran" && o.limits === false && o.time === "-/1" && o.unavailable === "-/1" && o.at60 === "rerun/0" && /fuel/.test(o.at60why ?? "") && o.other === "rerun/0" },
+  { id: "D5c", what: "r3 (Carbon r2 MUST 1): a forgery stays flagged under every edit its writer controls. A tampered act (its change's value 1 → 2) is flagged `limits` when it carries a `limits` field (past any row, not a number, null, or the row itself) or names an api that isn't a whole number with a row (3, null, \"1\", [1]). An act whose re-run fails stays flagged `rerun` whatever engine it names (deleted, a number, empty, blank, another build) and whatever the failure (a counted one: fuel, memory, stack; or calls, thrown, sandbox) (Carbon r3 MUST 3, SHOULD 2)", opts: { scripts: RAISED }, run(s) {
       const r = hungry(s);
       s.call("bob", "create", { id: "one", model: "crate", place: { at: [2, 0] } });
       install(s, "bob", "one", "one", onUse(`world.set("self", "t/n", 1);`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
@@ -1075,12 +1080,12 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const failing = (code: string) => () => ({ ok: false, code, why: "a stand-in failure", logs: [], fuel: 3 });
       const OTHER = "quickjs-emscripten@9.9.9/release-sync";
       return { r: [st(s, r), st(s, r1)], tampered: on(k, () => {}), honest: verdict(AU.auditScripts(L0, get, { run: SB.runScript }), k),
-        limits: [{ fuel: 601 }, { fuel: "x" }, null, { fuel: 60 }].map((v) => on(k, (b) => { b.limits = v; })), api: on(k, (b) => { b.api = 3; }),
-        engineGone: on(h, (b) => { delete b.engine; }), engineNum: on(h, (b) => { b.engine = 7; }),
+        limits: [{ fuel: 601 }, { fuel: "x" }, null, { fuel: 60 }].map((v) => on(k, (b) => { b.limits = v; })), api: [3, null, "1", [1]].map((v) => on(k, (b) => { b.api = v; })), apiOne: on(k, (b) => { b.api = 1; }),
+        engineGone: on(h, (b) => { delete b.engine; }), engineNum: on(h, (b) => { b.engine = 7; }), engineBlank: ["", "   "].map((v) => on(h, (b) => { b.engine = v; })),
         otherNonCount: ["calls", "thrown", "sandbox"].map((c) => on(h, (b) => { b.engine = OTHER; }, failing(c))), sandbox: on(h, () => {}, failing("sandbox")),
         otherCount: ["fuel", "memory", "stack"].map((c) => on(h, (b) => { b.engine = OTHER; }, failing(c))) }; },
-    good: (o) => o.r.join() === "ran,ran" && o.honest === "verified" && o.tampered === "rerun" && o.limits.join() === "limits,limits,limits,limits" && o.api === "limits"
-      && o.engineGone === "rerun" && o.engineNum === "rerun" && o.otherNonCount.join() === "rerun,rerun,rerun" && o.sandbox === "rerun" && o.otherCount.join() === "skipped,skipped,skipped" },
+    good: (o) => o.r.join() === "ran,ran" && o.honest === "verified" && o.tampered === "rerun" && o.limits.join() === "limits,limits,limits,limits" && o.api.join() === "limits,limits,limits,limits" && o.apiOne === "rerun"
+      && o.engineGone === "rerun" && o.engineNum === "rerun" && o.engineBlank.join() === "rerun,rerun" && o.otherNonCount.join() === "rerun,rerun,rerun" && o.sandbox === "rerun" && o.otherCount.join() === "rerun,rerun,rerun" },
   { id: "D4d", what: "a forged near read under a forged name count (the script never asks a name, so nothing steered the re-run's reads) is flagged `reads`, not hidden as name-dependent", run(s) { cast(s);
       s.call("bob", "create", { id: "sign", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "sign", "count", onUse(`world.set("self", "t/count", { n: world.near(3).length });`), { scope: { ids: "self", comps: ["t/count"] }, on: ["use"] });
@@ -1285,6 +1290,17 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
         const r = useSteady(s, "vic", { id: "lever", action: "pull" });
         return { r: st(s, r), seen: comp(s, "watch", "t/seen"), late: SEEN.filter((x) => x.key === "script:see").map((x) => x.late) }; } finally { D.WORK_BUDGET.ms = was; } },
     good: (o) => o.r === "ran" && o.seen === 1 && JSON.stringify(o.late) === "[false]" },
+  { id: "E8", what: "a write whose warnings run out of budget (here: a nudge of one of 80 crates in a heap, under a 300-unit budget) still lands, says what went unchecked, and leaves its cascade the budget it had, not the spent one (Carbon r3 SHOULD 1): the script it wakes runs with work left and writes", opts: { scripts: CLOCKED }, run(s) { cast(s); SEEN.length = 0;
+      const was = D.WORK_BUDGET.units;
+      try { s.call("bob", "batch", { requests: Array.from({ length: 80 }, (_, k) => ({ verb: "create", args: { id: `heap${k}`, model: "crate", place: { at: [0, 0] } } })) }, 20000);
+        const heap = Object.keys(s.w().state().entities).filter((k) => s.w().state().entities[k].c.model === "crate");
+        s.call("bob", "create", { id: "watch", model: "crate", place: { at: [6, 0] } });
+        install(s, "bob", "watch", "see", `world.on("changed:transform", (e) => { if (e.id !== "self") world.set("self", "transform", { pos: [0, 0, 0.02], q: [0, 0, 0, 1], scale: [1, 1, 1] }); });\n`, { scope: { ids: ["self", heap[0]], comps: ["transform"] }, on: ["changed:transform"] });
+        D.WORK_BUDGET.units = 300;
+        const r = s.call("bob", "set", { id: heap[0], component: "transform", value: { pos: [0.01, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+        return { heap: heap.length, r: show(r), unchecked: (r?.warnings ?? []).some((x: any) => x.kind === "unchecked"), moved: comp(s, "watch", "transform")?.pos?.[2], left: SEEN.filter((x) => x.key === "script:see").map((x) => x.left), last: s.call("bob", "scripts", {}).scripts?.find((x: any) => x.id === "watch")?.last?.at(-1) }; }
+      finally { D.WORK_BUDGET.units = was; } },
+    good: (o) => o.heap >= 80 && o.r === "ok" && o.unchecked && o.moved === 0.02 && o.left.length >= 1 && o.left[0] > 0 },
   // ---------------- P: params (the one signal store) ----------------
   { id: "P1", what: "world.param(id, name, n) writes params.<name> (merged into what's there; a seat pose reads it as param.<name>); a param.<name> key in another registered component (light, here) is refused like any unknown key", run(s) { cast(s);
       s.call("bob", "create", { id: "swing", components: { label: "swing", transform: { pos: [0, 0, 0] } } });   // no model here

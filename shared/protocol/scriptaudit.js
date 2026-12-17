@@ -28,7 +28,7 @@
 //             not proof of a forgery); the act is `skipped` only when no differing part is agreed on.
 // Replay of the WORLD never runs code (PROTOCOL §8); this re-run is an optional audit view.
 import { fold, opsOf, cascadeOf, jcs, redactedBodies } from "./fold.js";
-import { COUNTED_BY_API, ENGINE, elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
+import { COUNTED_BY_API, elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
 import { KNOWN_FEATURES, OBJECT_ROOTS, declaredBefore, featureDecision } from "./features.js";
 import { canonRoles } from "./old-roles.js";
 import { effectiveOf, isOwner } from "./roles.js";
@@ -89,19 +89,19 @@ const WHO_WHY = "its result depends on who was near or what someone is called, w
 // field, or names an api with no row here, is flagged: what it ran under can't be what it says.
 function rerunLimits(b) {
   if (b.limits !== undefined) return { why: "it carries `limits`, which no authority records: every act runs under its api's frozen counted limits" };
-  const api = b.api ?? 1;
-  return Object.hasOwn(COUNTED_BY_API, api) ? { limits: COUNTED_BY_API[api] } : { why: `api ${api} has no frozen counted limits here` };
+  const api = b.api === undefined ? 1 : b.api;   // absent is api 1; anything else must be a whole number with a row (null, "1" and [1] aren't)
+  return Number.isInteger(api) && Object.hasOwn(COUNTED_BY_API, api) ? { limits: COUNTED_BY_API[api], api } : { why: `api ${JSON.stringify(api)} has no frozen counted limits here` };
 }
-// stops by this auditor's host, which say nothing about the act (a timed stop, a starved host); and the failures where a counted
-// limit falls by engine, skipped only for an act that names another engine than this auditor's
-const HOST_STOPS = new Set(["time", "unavailable"]), BY_ENGINE = new Set(["fuel", "memory", "stack"]);
+// stops by this auditor's host, which say nothing about the act (a timed stop, a starved host). Nothing the act says turns a
+// failure into a skip: a counted limit (fuel, memory, stack) that falls on this auditor's build is flagged whatever engine the
+// act names, so an auditor on another build may see a false flag, never a forged act passed over (Carbon r3 MUST 3)
+const HOST_STOPS = new Set(["time", "unavailable"]);
 /**
  * @param {any[]} L the log (readLog's entries)
  * @param {(h: string) => any} getBlob
- * @param {{run?: Function, depth?: number, engine?: string}} opts run = the sandbox's runScript (omit to skip re-runs);
- *   engine = the build run is
+ * @param {{run?: Function, depth?: number}} opts run = the sandbox's runScript (omit to skip re-runs)
  */
-export function auditScripts(L, getBlob, { run = null, depth: maxD = 8, engine = ENGINE } = {}) {
+export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
   const FD = featureDecision(L, KNOWN_FEATURES);   // the log's feature declarations, read once
   const flags = [], skipped = []; let acts = 0, maxDepth = 0, reran = 0;
   L.forEach((a, seq) => {
@@ -147,13 +147,12 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8, engine =
     if (b.on === "use" && isKinded(trig) && trig.body?.args?.args !== undefined) event.args = trig.body.args.args;
     const anonWho = ["enter", "leave", "grab", "release"].includes(b.on) && event.by === undefined; if (anonWho) event.by = ARRIVAL_STAND_IN;
     const lim = rerunLimits(b); if (!lim.limits) { flags.push({ seq, check: "limits", why: lim.why }); return; }
-    const rerun = (ev) => run({ text: blob.text, self: id, key: b.script, event: ev, knobs: v.knobs ?? {}, now: a.ts, seed: b.seed, api: b.api ?? 1, st, reads: b.reads ?? { near: [], count: [], names: 0 }, limits: { ...lim.limits, wallMs: 10000 } });
+    const rerun = (ev) => run({ text: blob.text, self: id, key: b.script, event: ev, knobs: v.knobs ?? {}, now: a.ts, seed: b.seed, api: lim.api, st, reads: b.reads ?? { near: [], count: [], names: 0 }, limits: { ...lim.limits, wallMs: 10000 } });
     const res = rerun(event);
     const named = typeof b.reads?.names === "number" && b.reads.names > 0;
     if (!res.ok) { const fail = String(res.code);
       if (named) skipped.push({ seq, why: WHO_WHY });
       else if (HOST_STOPS.has(fail)) skipped.push({ seq, why: `the re-run was stopped by this auditor's host (${res.code}): a timed stop says nothing about the act` });
-      else if (typeof b.engine === "string" && b.engine !== engine && BY_ENGINE.has(fail)) skipped.push({ seq, why: `the act ran on ${b.engine} and this re-run on ${engine}, where a counted limit can fall elsewhere (${res.code})` });
       else flags.push({ seq, check: "rerun", why: `the re-run failed: ${res.code}: ${res.why}` }); return; }
     if (jcs(readShape(res.reads)) !== jcs(readShape(b.reads))) { if (named && readShape(res.reads).names > 0) { skipped.push({ seq, why: WHO_WHY }); return; }
       flags.push({ seq, check: "reads", why: "the re-run asked different presence reads than the act records", want: readShape(res.reads), got: readShape(b.reads) }); return; }

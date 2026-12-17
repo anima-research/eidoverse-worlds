@@ -9,6 +9,7 @@ import { WORK_BUDGET, forkCopy, operatorRepair as authorityOperatorRepair, reque
 import { authorityTime, METER_SCALE } from "./readmeter.ts";
 import { txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
 import { LIMITS as SCRIPT_LIMITS } from "../shared/protocol/scriptrules.js";
+import { DISK } from "../shared/protocol/authority/ctx.js";
 import { clientSnapshotOf, spokenOf } from "../shared/protocol/replica.js";
 import { viewState, idOut } from "../shared/protocol/view.js";
 import { holdWire } from "../shared/grab.js";
@@ -178,7 +179,7 @@ export class WorldLog {
     this.stats.requests++;
     const live = this.live;
     const from = live.entries.length; const held = this.holdsKey(); const wedgedBefore = wedgedOf(live);
-    const t0 = performance.now(); let r: Any = null; let threw: unknown = null;
+    const t0 = performance.now(), disk0 = DISK.ms; let r: Any = null; let threw: unknown = null;
     try { r = authorityRequest(live, actor, verb, args); }
     catch (err) { threw = err ?? new Error("the authority threw"); }
     finally { this.publish(from, held); }
@@ -188,7 +189,8 @@ export class WorldLog {
       if (o.outcome === "ambiguous") this.host?.debug("ambiguous", { verb: verb.slice(0, 32), from: o.from, wedged: !!o.wedged, line: `a ${verb.slice(0, 32)} ended ambiguous at seq ${o.from}${o.wedged ? ": storage failed mid-write; writes are refused until the world is reopened" : ""}` });
       r = txnRefusal(o);
     } else if (r && typeof r === "object") { r.txn = o.outcome; }
-    if (r && typeof r === "object") authorityTime.set(r, performance.now() - t0);
+    // the authority's own time, less what its durable writes waited on the disk (offClock): the busy meter bills work, not fsync
+    if (r && typeof r === "object") authorityTime.set(r, Math.max(0, performance.now() - t0 - (DISK.ms - disk0)));
     return r;
   }
   private publish(from: number, held: string) {

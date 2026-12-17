@@ -323,7 +323,7 @@ export function runIsolated(x) {
   if (!Q) return h.finish({ fuel: 0, fail: { code: "unavailable", why: `the script sandbox isn't available on this server (${unavailable})` } });
   const c = takeReady(performance.now() + WARM_MS);
   if (!c) return h.finish({ fuel: 0, fail: { code: "unavailable", why: "no sandbox process is ready" } });
-  const sentAt = performance.now(), deadline = sentAt + L.wallMs + GRACE, cpu0 = cpuMs(c.proc.pid); let hostMs = 0, started = false;
+  const sentAt = performance.now(), deadline = sentAt + L.wallMs + GRACE, cpu0 = cpuMs(c.proc.pid); let hostMs = 0, started = false, goCpu = null;
   const stop = (fail) => { pool.splice(pool.indexOf(c), 1); closeChild(c, true); refill(); return h.finish(fail); };
   if (!send(c, JSON.stringify({ text: x.text, input: h.input, event: x.event, limits: L, max: MAX }), deadline)) return stop({ fuel: null, fail: { code: "sandbox", why: "couldn't hand the job to the sandbox process" } });
   for (;;) {
@@ -331,19 +331,21 @@ export function runIsolated(x) {
     if (l === null) { const died = dead(c); if (died) return stop({ fuel: null, fail: { code: "sandbox", why: "the sandbox process died" } });
       return killAt(); }
     let m; try { m = JSON.parse(l); } catch { return stop({ fuel: null, fail: { code: "sandbox", why: "the sandbox process said something unreadable" } }); }
-    if (m.go === true) { started = true; continue; }
+    if (m.go === true) { started = true; goCpu = typeof m.cpu === "number" ? m.cpu : null; continue; }
     if (typeof m.h === "string") {
       if (performance.now() > deadline) return killAt();
       const t1 = performance.now(); const ans = h.call(m.h); const ok = send(c, ans, deadline); hostMs += performance.now() - t1;
       if (!ok) return killAt(); continue; }
-    if (m.done) { const sv = m.done.fail?.code === "time" ? starvation() : null;   // the inner clock is wall time too
+    if (m.done) { const sv = m.done.fail?.code === "time" ? starvation(goCpu !== null && typeof m.cpu === "number" ? Math.max(0, m.cpu - goCpu) : undefined) : null;   // the inner clock is wall time too
       return h.finish(sv?.starved ? { fuel: m.done.fuel, fail: starvedFail("ran past its", L.wallMs, sv) } : m.done); }
     return stop({ fuel: null, fail: { code: "sandbox", why: "the sandbox process said something unexpected" } });
   }
-  function starvation() {
-      const cpu1 = cpuMs(c.proc.pid), wall = performance.now() - sentAt, used = cpu0 !== null && cpu1 !== null ? cpu1 - cpu0 : null, own = wall - hostMs;
-      // where there's no /proc (macOS, Windows) the CPU reading is null; then a process that never even said it took the job
-      // (`go`) by the deadline was never run by the host: the same verdict, from the one signal every OS gives
+  function starvation(told) {   // told: the CPU the process itself reported between `go` and `done` (process.cpuUsage, every OS)
+      const cpu1 = told === undefined ? cpuMs(c.proc.pid) : null, wall = performance.now() - sentAt, own = wall - hostMs;
+      const used = told !== undefined ? Math.round(told) : cpu0 !== null && cpu1 !== null ? cpu1 - cpu0 : null;
+      // a killed process reports nothing, so that reading is /proc's; where there's no /proc (macOS) it is null, and then a
+      // process that never even said it took the job (`go`) by the deadline was never run by the host: the same verdict,
+      // from the one signal every OS gives
       return { starved: used !== null ? own > 0.5 * wall && used < STARVED * own : !started && own > 0.5 * wall, used, wall };
   }
   function starvedFail(how, ms, { used, wall }) {   // the numbers that decided it, not a second reading
