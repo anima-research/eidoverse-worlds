@@ -50,7 +50,7 @@ The bone (normative): **every act on someone else's body goes through one reques
 
 | What | Rule | Status |
 |---|---|---|
-| The gates | Two per body, each on or off: `move` (shove — a `/boom`'s force too — and displace: dragged, carried, seated, occupied) and `touch` (touch, intimate, pose) | trial |
+| The gates | Two per body, each on or off: `move` (shove — a `/boom`'s force too — and displace: dragged, carried, seated, occupied) and `touch` (near, touch, intimate, pose) | trial |
 | The lists | `allow` (always yes, every class, whatever the gates say) and `block` (always no, whatever the gates say), per person, standing until changed | trial |
 | Order | `block` > `allow` > my gate for the class > the world's `body-default` for that gate > the default | trial |
 | Default | `move` on, `touch` off; a world sets its own with `@world.body-default {move?, touch?}` | default |

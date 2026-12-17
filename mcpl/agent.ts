@@ -560,6 +560,8 @@ export class WorldAgent {
       ws.onopen = () => ws.send(JSON.stringify(this.joinMsg()));
       ws.onclose = (ev) => {
         this.joined = false;
+        for (const done of this.clockFences.values()) done();
+        this.clockFences.clear();
         if (this.flight) this.endFlight("link");
         this.briefing = null;
         forgetAllSourceStates(this.videoStates);
@@ -843,6 +845,10 @@ export class WorldAgent {
             break;
           case "clock":
             this.noteServerTime((msg as { t?: unknown }).t);
+            if (typeof msg.t0 === "number") {
+              const done = this.clockFences.get(msg.t0);
+              if (done) { this.clockFences.delete(msg.t0); done(); }
+            }
             break;
           case "frame":
             this.noteServerTime((msg as { t?: unknown }).t);
@@ -1388,6 +1394,14 @@ export class WorldAgent {
     if (this.reaches.size && ++this.reaching.reachTicks % 5 === 0) this.reaching.reachTick();
     this.selfObservedAt = Date.now();
     this.noteClipClock();
+    this.sendPoseNow();
+  }
+
+  private clockFences = new Map<number, () => void>();
+  private clockFenceSeq = 0;
+
+  /** Send the current pose frame immediately (used by the 20 Hz tick and by syncPoseFence). */
+  sendPoseNow() {
     this.ws?.send(JSON.stringify({
       type: "pose",
       pose: {
@@ -1402,6 +1416,27 @@ export class WorldAgent {
       },
     }));
     this.pendingAnim = null;
+  }
+
+  /** Flush current pose (with reaches) and await a TCP-ordered clock echo on the same socket so any synchronous
+   *  reach-refused inbox delivery from server gateReach has arrived before we inspect reachRefusals. */
+  syncPoseFence(timeoutMs = 800): Promise<void> {
+    this.sendPoseNow();
+    if (!this.ws || !this.joined || this.closed) return Promise.resolve();
+    const t0 = ++this.clockFenceSeq;
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.clockFences.delete(t0);
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      this.clockFences.set(t0, finish);
+      try { this.ws!.send(JSON.stringify({ type: "clock", t0 })); } catch { finish(); }
+    });
   }
 
   private bodyNotice(who: string, text: string) {

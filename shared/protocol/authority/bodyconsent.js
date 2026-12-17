@@ -1,5 +1,6 @@
 import * as C from "../consent.js";
 import { worldToBodyLocal } from "../../rot.js";
+import { clampBodyScale } from "../../presencewire.js";
 import { canonicalLimb } from "../../reachwire.js";
 import { REACH, BODY_REACH, bodyRangeOf } from "../physconst.js";
 import { r3 } from "../round.js";
@@ -59,11 +60,11 @@ function bodyGate(w, from, to, kind, extra = {}) { syncDefault(w);
 export function reachAdmits(w, from, to, cls, { point = null, limb = null, quiet = false } = {}) { syncDefault(w);
   const P = w.presence, now = w.now();
   if (from === to) return { ok: true, consent: "self" };
-  if (cls !== "touch" && cls !== "intimate") return { ok: false, code: "shape", class: cls, reason: `a reach is touch or intimate, not '${cls}'` };
+  if (cls !== "touch" && cls !== "intimate" && cls !== "near") return { ok: false, code: "shape", class: cls, reason: `a reach is near, touch or intimate, not '${cls}'` };
   const held = P.reaches?.[from], d = C.decide(P, from, to, cls);
-  if (d.mode === "allow") { if (held?.to === to) held.seen = true;
+  if (d.mode === "allow") { if (cls !== "near" && held?.to === to) held.seen = true;
     return { ok: true, consent: "allowed" }; }
-  if (held?.to === to) delete P.reaches[from];
+  if (cls !== "near" && held?.to === to) delete P.reaches[from];
   const noted = !quiet && noteOnce(P, `${from}>${to}:${cls}`, now);
   if (noted) { noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); }
   const r = answer(to, cls);
@@ -96,9 +97,9 @@ function revokeAfter(w, to) { syncDefault(w); const P = w.presence, b = P.bodies
   if (b.draggedBy) end(b.draggedBy, b.dragSponsor, "displace", () => { delete b.draggedBy; delete b.dragSponsor; });
   for (const [actor, r] of Object.entries(P.reaches ?? {})) if (r?.to === to) end(actor, r.sponsor, r.cls, () => { delete P.reaches[actor]; });
   w.presenceDirty = true; return ended; }
-/** what my own snapshot says I chose (look's `shield`): each gate as chosen, null = the world's default stands */
-const shieldOf = (P, who) => { const t = C.tableOf(P, who); return { move: t.move ?? null, touch: t.touch ?? null }; };
-const readTable = (P, who) => { const t = C.tableOf(P, who); return { move: t.move ?? null, touch: t.touch ?? null, allow: t.allow, block: t.block }; };
+/** what my own snapshot says I chose (look's `shield`): each gate and personal space as chosen, null = default stands */
+const shieldOf = (P, who) => { const t = C.tableOf(P, who); return { move: t.move ?? null, touch: t.touch ?? null, space: t.space ?? null }; };
+const readTable = (P, who) => { const t = C.tableOf(P, who); return { move: t.move ?? null, touch: t.touch ?? null, space: t.space ?? null, allow: t.allow, block: t.block }; };
 function farFrom(w, actor, at, to) { syncDefault(w); to = bodyRef(to); const r = bodyRangeOf(w.presence.bodyDefault), t = w.presence.bodies[to];
   if (r == null || !t || to === actor) return null;
   if (!Array.isArray(at)) return { code: "out-of-reach", reason: `this world's range is ${r} m, and this act has no place here to measure ${to}'s distance from`, fix: "act from a body or a placed thing" };
@@ -139,7 +140,7 @@ function clearTargetReaches(w, actor, rawClear, rawLimb) {
 const BODY_VERBS = {
   consent(w, actor, a) { const P = w.presence;
     if (a.limb !== undefined && a.clear === undefined) refuse("shape", "limb is only used with clear (e.g. consent {clear: '<who>', limb: 'rightHand'})", C.CONSENT_FIX);
-    const changing = [...C.GATES, ...C.PERSON_OPS, ...C.RETIRED_CONSENT].some((k) => a[k] !== undefined);
+    const changing = [...C.GATES, ...C.PERSON_OPS, ...C.RETIRED_CONSENT].some((k) => a[k] !== undefined) || a.space !== undefined;
     const clearing = a.clear !== undefined;
     if (changing || clearing) {
       let ended = [];
@@ -150,7 +151,7 @@ const BODY_VERBS = {
         ...(cleared !== null ? { state: "released", cleared } : {}), table: readTable(P, actor) }; }
     syncDefault(w); const now = w.now(), t = readTable(P, actor), shut = (r) => t.block.includes(r.from);
     const tries = (P.tried?.[actor] ?? []).filter((r) => now - r.last < TRIED_AGE_MS).map((r) => ({ ...r })).reverse();   // blocked: by the list as it is now
-    return { ok: true, table: t, world: { ...C.DEFAULT_GATES, ...C.worldGates(P.bodyDefault) },
+    return { ok: true, table: t, world: { ...C.DEFAULT_GATES, ...C.worldGates(P.bodyDefault), space: C.DEFAULT_SPACE_M },
       attempts: tries.filter((r) => !shut(r)).slice(0, 10), blocked: tries.filter(shut).slice(0, 10) }; },
   body(w, actor, a) { const me = body(w, actor); const to = bodyRef(a.to);
     if (!["pose", "anim", "shove", "drag", "occupy", "carry"].includes(a.kind)) refuse("shape", `no body kind '${a.kind}'`, "body {to, kind: pose|anim|shove|drag|occupy|carry}");
@@ -167,20 +168,22 @@ const BODY_VERBS = {
         if (k === actor) continue;
         const prof = typeof w.bodyProfileOf === "function" ? w.bodyProfileOf(k) : null;
         const local = worldToBodyLocal(b.at, a.at, prof?.pose);
-        const cls = C.pointClass([0, 0, 0], local, prof?.bounds ?? null);
+        const spaceLocal = C.spaceOf(P, k) / clampBodyScale(prof?.pose?.scale);
+        const cls = C.reachHitClass([0, 0, 0], local, prof?.bounds ?? null, spaceLocal);
         if (cls) hits.push({ to: k, cls, d: dist(b.at, a.at) });
       }
       if (!hits.length) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }
-      for (const h of hits) outOfRange(w, actor, me, h.to);
+      for (const h of hits) if (h.cls !== "near") outOfRange(w, actor, me, h.to);
       const gates = [];
       for (const h of hits) {
         const g = bodyGate(w, actor, h.to, "touch", { cls: h.cls, spec: { point: null, at: a.at } });
         if (!g.ok) { w.presenceDirty = true; refuse(g.code, g.reason, g.fix, { class: g.class, stripped: true }); }
-        gates.push({ h, g });
+        if (h.cls !== "near") gates.push({ h, g });
       }
+      if (!gates.length) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }
       delete P.reaches?.[actor];
-      const primary = hits.reduce((a0, b0) => (b0.d < a0.d ? b0 : a0));
-      // Deliver non-primary hits first and primary last so P.reaches[actor] records primary.to — matching `touching` in the reply.
+      const primary = gates.reduce((a0, b0) => (b0.h.d < a0.h.d ? b0 : a0)).h;
+      // Deliver non-primary direct body hits first and primary last so P.reaches[actor] records primary.to — matching `touching` in the reply.
       for (const { h, g } of gates) if (h !== primary) g.deliver();
       gates.find(({ h }) => h === primary).g.deliver();
       return { ok: true, outcome: "allowed", touching: primary.to, class: primary.cls, recorded: false }; }

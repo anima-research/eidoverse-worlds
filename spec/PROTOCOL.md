@@ -665,20 +665,35 @@ copy that was updated and is published again keeps its parts' keys.
   a target, not solved bones — and every client re-solves it locally with
   the same closed-form IK. The server relays the bag after one check: a
   limb aimed at another body (a named point on them, a point in their
-  frame, or a world point inside their capsule) relays only if that body's
-  consent admits it as `touch`, or `intimate` for `chest_front`, the
-  waist and the hips. Otherwise the limb is stripped from the packet and
-  from the pose kept for late joiners, and the reacher is told only that
-  it was refused, in one sentence whatever the cause (`<them> isn't taking
-  <class> right now`: a closed touch gate and a block read the same), and
-  the general rule (`refusalFix`: touch is opt-in, and how a person opens
-  their own), never the target's state. The cause goes only to the
+  frame, or a world point inside their body volume or wearer-owned
+  personal-space bubble) relays only if that body's consent admits it as
+  `touch`, `intimate` (for `chest_front`, the waist, the hips, or
+  intimate-tier contacts), or `near` (outside the body's touch volume —
+  contact receivers plus the coarse body volume, where "humanoid" means
+  a rig with VRM humanoid bones — but within the wearer's `space`
+  margin, 0–1.5 m in 0.01 m increments, browser slider step 0.05 m,
+  default 0.35 m, 0 = off; governed by the wearer's `touch` gate and
+  allow/block lists; an allowed `near` reach passes without fabricating
+  a touch; only `target === reacher` is exempt as self-touch, so a
+  coordinate reach into your own body still counts against a neighbor's
+  bubble). Otherwise
+  the limb is stripped from the packet and from the pose kept for late
+  joiners, and the reacher is told only that it was refused, in one
+  sentence whatever the cause (`<them> isn't taking <class> right now`,
+  or `that's too close to <them>` for `near`: a closed touch gate and a
+  block read the same, and `look`, wire replies, and refusals never
+  print another body's `space`, gates, or lists; known limits: closer-and-closer
+  coordinate probing can trace a bubble's edge — recording `tried` entries
+  and triggering cooldown — and bystanders see whether a relayed reach
+  landed or was stripped, the same exposure as the `touch` gate),
+  and the general rule (`refusalFix`: touch is opt-in, and how a person
+  opens their own), never the target's state. The cause goes only to the
   target's own record of tries (below; server/reachgate.ts → the
   authority's `reachAdmits`; shared/protocol/consent.js `refusalWords`).
-  Consent is its person's own: `look` shows each viewer their own gates and
-  who poses, drags or touches them, and of anyone else only where they
-  stand (and what the viewer is doing to them); another body's gates and lists
-  would undo the uniform words. Sitting includes agreeing to be carried by
+  Consent is its person's own: `look` shows each viewer their own gates,
+  `space` margin, and who poses, drags or touches them, and of anyone
+  else only where they stand (and what the viewer is doing to them);
+  another body's gates, `space`, and lists would undo the uniform words. Sitting includes agreeing to be carried by
   the seat: a seat carries its occupant through whatever moves it, and an edit is never refused because a
   body is on the thing. An edit by anyone but the occupant that would move a
   seat — the `transform`, `parent` or `motion` of the seat or of anything
