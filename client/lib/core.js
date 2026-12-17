@@ -159,7 +159,7 @@ sun.position.set(14, 22, 10);
 scene.add(sun);
 
 export const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(80, 64).rotateX(-Math.PI / 2),
+  new THREE.CircleGeometry(1500, 128).rotateX(-Math.PI / 2),
   new THREE.MeshStandardNodeMaterial({ color: 0x2a3440, roughness: 0.9, metalness: 0.05 }),
 );
 ground.receiveShadow = true;

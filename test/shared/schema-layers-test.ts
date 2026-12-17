@@ -101,11 +101,11 @@ const regUnit = (key: string, path: string, type?: string) => { const u = COMPON
     }
   }
   check(`the inspector's card rows ⊆ the registry's fields, with its limits and units (${s.sections.list.length} cards on one thing)`, !bad.length, bad.slice(0, 8).join(" | "));
-  // the hand cards' own channel rows read the registry too: a mesh's size, an openable's slide, particles' at, physics' numbers
+  // the hand cards' own channel rows read the registry too: a mesh's size, an openable's slide, particles' scale, physics' numbers
   const mesh = inspectSchema({ pos: [0, 0, 0], yaw: 0, mesh: { shape: "box", size: [1, 2, 1] } }, "m");
-  const rows: [any, string, string][] = [[fieldAt(mesh, "mesh.size.x"), "mesh", "size"], [fieldAt(s, "openable.slide|0"), "openable", "slide"], [fieldAt(s, "particles.at|1"), "particles", "at"]];
+  const rows: [any, string, string][] = [[fieldAt(mesh, "mesh.size.x"), "mesh", "size"], [fieldAt(s, "openable.slide|0"), "openable", "slide"], [fieldAt(s, "particles.scale"), "particles", "scale"]];
   const rbad = rows.filter(([f, k, p]) => !f || j({ min: f.min, max: f.max, unit: f.unit }) !== j({ ...regLimits(k, p), unit: regUnit(k, p) })).map(([, k, p]) => `${k}.${p}`);
-  check("the hand cards' channel rows (mesh.size, openable.slide, particles.at) carry the registry's limits and unit", !rbad.length, rbad.join(", "));
+  check("the hand cards' channel rows (mesh.size, openable.slide, particles.scale) carry the registry's limits and unit", !rbad.length, rbad.join(", "));
   // the expectations are the registry's own numbers, never restated here (a copy goes stale when the registry moves)
   const lr = COMPONENTS.light.ranges.range, sr = COMPONENTS.sound.ranges.radius;
   check("limitsOf reads gt as the floor (editschema refuses the bound itself) and skips text caps",

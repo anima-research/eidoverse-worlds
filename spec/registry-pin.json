@@ -2029,7 +2029,6 @@
   "fields": {
    "effect": "string",
    "part": "string",
-   "at": "vec3",
    "seed": "number",
    "playing": "bool",
    "scale": "number",
@@ -2049,10 +2048,6 @@
    },
    "effect": {
     "maxLen": 80
-   },
-   "at": {
-    "min": -8,
-    "max": 8
    }
   },
   "required": [
@@ -2060,7 +2055,6 @@
   ],
   "absentMeans": {
    "part": "it emits from the thing itself, not one node of its model",
-   "at": "[0, 0, 0] in its own frame",
    "seed": "derived from its id and its effect's name (hashSeed(`${id}:${name}`))",
    "playing": "playing: it emits (the component's presence was its state)",
    "scale": "1: the effect at its own size",
@@ -2069,14 +2063,12 @@
   "docs": {
    "effect": "an Essentials name (fire, sparks, embers, smoke, dust, snow, magic, stars, muzzle), stored as written, or the content address sha256:<64 hex> of a document uploaded here (an Essential's eido:sha256/… address stored before 10-17 still reads as that Essential)",
    "part": "a node of its model it emits from",
-   "at": "where it emits, [x, y, z] metres in its own frame, each within ±8",
    "seed": "the random seed; absent: derived from its id",
    "playing": "off: no new particles; the living finish",
    "scale": "every length in the effect (positions, sizes, speeds, accelerations) × this, on top of the thing's own transform scale; 0.01..100",
    "params": "the effect's own knobs {<name>: value}"
   },
   "units": {
-   "at": "m",
    "scale": "×"
   },
   "on": "thing",
@@ -2214,6 +2206,54 @@
  "role-defs": {
   "status": "trial",
   "perceived": true,
+  "vocab": {
+   "sets": {
+    "basic": [],
+    "builder": [
+     "build",
+     "editOthers",
+     "scripts"
+    ],
+    "moderator": [
+     "build",
+     "editOthers",
+     "scripts",
+     "pauseScripts",
+     "mute",
+     "kick",
+     "ban",
+     "grantRoles"
+    ]
+   },
+   "needs": {
+    "build": [],
+    "inspect": [],
+    "editOthers": [
+     "build"
+    ],
+    "editWorld": [
+     "build"
+    ],
+    "generate": [
+     "build"
+    ],
+    "fly": [],
+    "scripts": [
+     "build"
+    ],
+    "pauseScripts": [],
+    "mute": [],
+    "kick": [],
+    "ban": [
+     "kick"
+    ],
+    "grantRoles": [],
+    "readChat": []
+   },
+   "parents": {
+    "inspect": "build"
+   }
+  },
   "on": "world"
  },
  "access": {

@@ -1,4 +1,5 @@
 import { glbJson, humanBones, stature, GLB_MAX_JSON } from "./rig.ts";
+import { contactsFromGltf, type ContactPoint } from "../shared/contact.js";
 import { nameFromAvatarPath } from "../shared/seatcore.js";
 import { setOwn } from "../shared/humanoid.js";
 import { WORLD_READ_MS } from "./agent-result.ts";
@@ -14,8 +15,8 @@ export type RigBones = {
 
 /** What the door reads from a body's header: its rig and its stature, from one read, and the parsed glTF JSON they
  *  came from (physics.ts builds its stand-in skeleton from it: the skeleton is in the JSON, never in the BIN chunk). */
-type Reading = { rig: RigBones | null; height: number | null; gltf: any | null };
-const NOTHING: Reading = { rig: null, height: null, gltf: null };
+type Reading = { rig: RigBones | null; height: number | null; gltf: any | null; contacts: Record<string, ContactPoint> | null };
+const NOTHING: Reading = { rig: null, height: null, gltf: null, contacts: null };
 /** Maximum cached header readings per process (LRU): bounds memory across re-exports and reconnects (#330). */
 export const READINGS_CAP = 64;
 const readings = new Map<string, Promise<Reading>>();
@@ -38,7 +39,7 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     try { g = buf && glbJson(buf); } catch { }
     if (!g || typeof g !== "object") return NOTHING;
     const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
-    return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)), gltf: g };
+    return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)), gltf: g, contacts: or(() => contactsFromGltf(g)) };
   });
   const settled: Promise<Reading> = read.catch((e) => {
     if (!(e instanceof ModelRefusal) && readings.get(key) === settled) readings.delete(key);
@@ -72,6 +73,11 @@ export function gltfFor(httpBase: string, avatarPath: string): Promise<any | nul
 
 export function rigBonesFor(httpBase: string, avatarPath: string): Promise<RigBones | null> {
   return readingOf(httpBase, avatarPath).then((r) => r.rig, () => null);
+}
+
+/** Body-advertised contact points (`extras.eidoverse.contacts`, humanoid defaults, or bounds fallback) from the same cached header read. */
+export function contactsFor(httpBase: string, avatarPath: string): Promise<Record<string, ContactPoint> | null> {
+  return readingOf(httpBase, avatarPath).then((r) => r.contacts, () => null);
 }
 
 /** A GLB's header and JSON chunk, the bytes server/vrmheight.ts reads from disk: 20 bytes say how long the JSON

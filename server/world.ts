@@ -6,12 +6,14 @@ import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
 import type { HnSession } from "./auth.ts";
 import { gateReach, reachHitsOf } from "./reachgate.ts";
-import { WORLD_NAME_RE } from "./limits.ts";
+import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
+import { admitMessage, newBucket, type MsgBucket } from "./msgrate.ts";
 import { accessTrace, lookup } from "./worldindex.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { SpeechGate } from "./speech-gate.ts";
 import { Sight } from "./sight.ts";
 import { setSfuSpeechGate } from "./sfuadapter.ts";
+import type { BodyBounds } from "../shared/contact.js";
 export { worldDirConflict } from "./livehost.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -66,6 +68,8 @@ export type Client = {
   speechStateKey?: string;
   /** Does this connection inspect (server/sight.ts)? Set at each snapshot; a change sends it a fresh cut. */
   sightAll?: boolean;
+  contacts?: Record<string, any>;
+  bounds?: BodyBounds | null;
 };
 
 export class World {
@@ -94,6 +98,21 @@ export class World {
   speechGate!: SpeechGate;
   /** What each connection may perceive of this world, on the wire (server/sight.ts). */
   sight = new Sight(this);
+  /** Per-speaker monotonic caption rate buckets (#33), keyed by actorId ?? id so reconnects and voice legs share one budget. */
+  private captionBuckets = new Map<string, MsgBucket>();
+  admitCaption(speakerKey: string, terminal: boolean, monoNow = performance.now()): boolean {
+    if (this.captionBuckets.size > 64) {
+      for (const [k, b] of this.captionBuckets) {
+        if (b.at >= 0 && monoNow - b.at > 10_000) this.captionBuckets.delete(k);
+      }
+    }
+    let b = this.captionBuckets.get(speakerKey);
+    if (!b) { b = newBucket(LIMITS.CAPTION_BURST); this.captionBuckets.set(speakerKey, b); }
+    if (admitMessage(b, monoNow, LIMITS.CAPTION_RATE, LIMITS.CAPTION_BURST) === "run") return true;
+    // One terminal-seam grace token so an immediate `aborted` after a burst lands.
+    if (terminal && b.tokens >= 0) { b.tokens -= 1; return true; }
+    return false;
+  }
   /** Target-side reach barriers (#183): keyed by `reacherActor\0targetActor\0limb`. Holds until the reacher's same leg
    *  sends a pose without that limb aimed at the target, or disconnects/reconnects on a new leg generation. */
   private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number }>();
@@ -192,6 +211,14 @@ export class World {
       sayAudible: (actor: string | null, seq: number) => this.speechGate.sayAudible(actor, seq),
       scriptHearsSay: (st: any, sid: string, sponsor: string | null, actor: string) => this.speechGate.scriptHearsSay(st, sid, sponsor, actor),
       sayIsPrivate: (actor: string) => this.speechGate.sayIsPrivate(actor),
+      bodyProfileOf: (actor: string) => {
+        for (const c of this.clients) {
+          if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) {
+            return { contacts: c.contacts ?? null, bounds: c.bounds ?? null, pose: c.lastPose ?? null };
+          }
+        }
+        return null;
+      },
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },

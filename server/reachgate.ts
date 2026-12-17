@@ -1,13 +1,14 @@
+import { CONTACT_POINTS } from "../shared/contact.js";
 import { namedPointClass, pointClass } from "../shared/protocol/consent.js";
 import { normalizeReachTarget, REACH_LIMBS } from "../shared/reachwire.js";
 import { bodyBreakOf, bodyRangeOf } from "../shared/protocol/physconst.js";
+import { worldToBodyLocal } from "../shared/rot.js";
 import type { Client } from "./world.ts";
 
 type Cls = "touch" | "intimate";
 type Hit = { tc: Client; cls: Cls; point: string | null };
 
 const fin3 = (p: unknown): p is number[] => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number" && Number.isFinite(n));
-const poseScale = (pose: any) => (typeof pose?.scale === "number" && Number.isFinite(pose.scale) && pose.scale > 0 ? pose.scale : 1);
 const bodyLeg = (o: Client) => !o.spectator && (o.surface ?? "world") === "world";
 const sameBody = (c: Client, o: Client) => o === c || (!!c.actorId && o.actorId === c.actorId);
 function frameToWorld(pose: any, local: number[]): number[] | null {
@@ -23,20 +24,12 @@ function frameToWorld(pose: any, local: number[]): number[] | null {
   const yaw = Number(pose.yaw) || 0, c = Math.cos(yaw), sn = Math.sin(yaw);
   return [p[0] + l[0] * c + l[2] * sn, p[1] + l[1], p[2] - l[0] * sn + l[2] * c];
 }
-function unturn(q: unknown, v: number[]): number[] {
-  if (!(Array.isArray(q) && q.length === 4 && q.every((n: unknown) => typeof n === "number" && Number.isFinite(n)))) return v;
-  const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1, x = -q[0] / n, y = -q[1] / n, z = -q[2] / n, w = q[3] / n;
-  const cx = y * v[2] - z * v[1], cy = z * v[0] - x * v[2], cz = x * v[1] - y * v[0];
-  const dx = y * cz - z * cy, dy = z * cx - x * cz, dz = x * cy - y * cx;
-  return [v[0] + 2 * (w * cx + dx), v[1] + 2 * (w * cy + dy), v[2] + 2 * (w * cz + dz)];
-}
 function bodiesAt(c: Client, pt: number[]): Hit[] {
   const out: Hit[] = [];
   for (const o of c.world?.clients ?? []) {
     if (!bodyLeg(o) || sameBody(c, o) || !fin3(o.lastPose?.p)) continue;
-    const at = o.lastPose!.p!, s = poseScale(o.lastPose);
-    const d = unturn(o.lastPose!.q, [pt[0] - at[0], pt[1] - at[1], pt[2] - at[2]]);
-    const cls = pointClass([0, 0, 0], [d[0] / s, d[1] / s, d[2] / s]) as Cls | null;
+    const local = worldToBodyLocal(o.lastPose!.p!, pt, o.lastPose);
+    const cls = pointClass([0, 0, 0], local, o.bounds ?? null) as Cls | null;
     if (cls) out.push({ tc: o, cls, point: null });
   }
   return out;
@@ -62,15 +55,15 @@ function touched(c: Client, pose: any, t: any): Hit[] | null {
     if (t.who === c.id) return [];
     const tc = legNamed(c, t.who); if (!tc) return null;
     if (sameBody(c, tc)) return [];
-    const np = namedPointClass(t.point); if (!np) return null;
+    const np = namedPointClass(t.point, tc.contacts ?? CONTACT_POINTS); if (!np) return null;
     return [{ tc, cls: np.cls as Cls, point: np.point }];
   }
   if (t.space === undefined) return bodiesAt(c, t.p);
   if (t.space === "self" || t.space === c.id) { const at = frameToWorld(pose, t.p); return at ? bodiesAt(c, at) : null; }
   const tc = legNamed(c, t.space); if (!tc) return null;
   if (sameBody(c, tc)) return [];
-  const s = poseScale(tc.lastPose);
-  const cls = pointClass([0, 0, 0], [t.p[0] / s, t.p[1] / s, t.p[2] / s]) as Cls | null;
+  const local = worldToBodyLocal([0, 0, 0], t.p, { scale: tc.lastPose?.scale });
+  const cls = pointClass([0, 0, 0], local, tc.bounds ?? null) as Cls | null;
   const own: Hit[] = cls ? [{ tc, cls, point: null }] : [];
   const at = frameToWorld(tc.lastPose, t.p);
   return at ? [...own, ...bodiesAt(c, at).filter((h) => h.tc !== tc && !sameBody(tc, h.tc))] : own;
@@ -119,7 +112,12 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
       const v = log && c.actorId && h.tc.actorId ? log.reachAdmits(c.actorId, h.tc.actorId, h.cls, { point: h.point, limb, quiet }) : { ok: false };
       if (!v.ok) { delete bag[limb]; admitted = false; break; }
     }
-    if (admitted) for (const h of hits) if (h.tc.actorId) aimed.add(h.tc.actorId);
+    if (admitted) {
+      if (t!.who !== undefined && hits[0]?.point && bag[limb]?.t && typeof bag[limb].t === "object") {
+        bag[limb].t = { ...t, point: hits[0].point };
+      }
+      for (const h of hits) if (h.tc.actorId) aimed.add(h.tc.actorId);
+    }
   }
   if (!Object.keys(bag).length) delete pose.reach;
   finish();

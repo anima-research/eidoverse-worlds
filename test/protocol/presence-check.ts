@@ -29,7 +29,7 @@ import { makeReplica } from "../../shared/protocol/replica.js";
 import { readLog } from "../../shared/protocol/fold.js";
 import { auditScripts } from "../../shared/protocol/scriptaudit.js";
 import { runScript } from "../../shared/protocol/sandbox.js";
-import { SpeechGate, PRIVACY_LOST_GRACE_MS } from "../../server/speech-gate.ts";
+import { SpeechGate } from "../../server/speech-gate.ts";
 import { openLive } from "../../server/livehost.ts";
 import { request as authRequest } from "../../shared/protocol/authority.js";
 import { WorldAgent } from "../../mcpl/agent.ts";
@@ -537,18 +537,18 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     "SP4 stage widening notice (M1), M67 column update on move, S2 earmuffs clears 1.05× hysteresis & S5a updates speaker inRange",
     { stageNotice: stageNotice?.zone?.notice, singerGotColIn: !!singerGotColIn, heardStage, singerGotColOut: !!singerGotColOut, heardEarmuffed });
 
-  // SP4b (MUST #1 CAP3 floodUntil + MUST #2 walked-in nested room removal/move/change + COAL1 same-tick + HC1/HC2 + G15 agent inbox):
+  // SP4b (walked-in nested room removal/move/change + live widening/removal narrow holds + COAL1 same-tick + HC1 + G15 agent inbox):
   //   1. Walked-in speaker (joined at spawn, walked into Quiet) gets stationary-edit widening notice, nested removal notice
   //      (W2, inside neutral Hall), move-off notice (W6), and real WorldAgent inbox receives the same notice (G15) without "Left …"
-  //   2. CAP3 (room & world-radius variants): narrow -> undo -> 14 decoys (control: held by prevGeos) and 16 decoys (overflow: floodUntil)
+  //   2. Live-server prevGeos narrow-hold wiring on room widen, room delete, and @world.speech widen (each firing ONE say
+  //      immediately after the edit so Windows NTFS fsync stalls cannot age out the 1 s grace window; 17-edit CAP3 overflow &
+  //      non-eviction assertions live on deterministic fake-clock SpeechGate in test/client/chat-speech-test.mjs PS10e)
   //   3. Moving an unrelated chair keeps warm 1.05× hysteresis; COAL1 same-tick world shrink (0 ms wait) & HC1 walked-in room
-  //      shrink clear hysteresis immediately; HC2 room moved back onto listener clears hysteresis
+  //      shrink clear hysteresis immediately
   const inQ = await sock("InQ"), outQ = await sock("OutQ"), farQ = await sock("FarQ");
   // Connect a real WorldAgent (G15) to verify mcpl/agent.ts pushes top-level `notice` (no privacyLost) into inbox without "Left ..."
   const agNotice = new WorldAgent({ name: "AgNotice", world: "glade", url: `ws://127.0.0.1:${port}/ws`, token: "" });
   await agNotice.connect();
-  const farVolR = await out.req("create", { components: { transform: tf0([900, 0, 0]), zone: { shape: "box", size: [2, 2, 2] }, "audio-volume": { label: "Far0", inOut: 1, outIn: 1 } } });
-  const farVolId = farVolR.refs?.[0]?.id;
   // Walked-in speaker: InQ starts at spawn [0,0,0], then walks into Quiet at [160,0,0] AFTER Quiet already exists (tests no stale spawn key!)
   const qR = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "Quiet", inOut: 1, outIn: 1, radius: 5 } } });
   const qId = qR.refs?.[0]?.id;
@@ -559,12 +559,12 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await tryUntil("InQ walks into Quiet", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === qId), { ms: 2000, step: 20 });
   const kqWide = inQ.msgs.length, kfWide = farQ.msgs.length;
   await out.req("set", { id: qId, component: "audio-volume", value: { label: "Quiet", inOut: 1, outIn: 1, radius: 200 } });
-  const wideNotice = await tryUntil("Walked-in InQ gets stationary-edit 200 m notice", () => inQ.since(kqWide).find((m) => m.type === "speech-state" && /Quiet changed:.*carry 200 m here/i.test(m.zone?.notice ?? "")), { ms: 1500, step: 20 });
-  await pause("inside 1 s widening hold (past 100 ms)", 180);
+  // Fire say immediately (1 fsync inside 1000 ms grace) before waiting on notices so Windows NTFS stalls can't age out prevGeos.
   await inQ.req("say", { text: "held-narrow-on-widen" });
+  const wideNotice = await tryUntil("Walked-in InQ gets stationary-edit 200 m notice", () => inQ.since(kqWide).find((m) => m.type === "speech-state" && /Quiet changed:.*carry 200 m here/i.test(m.zone?.notice ?? "")), { ms: 1500, step: 20 });
   await pause("confirm widening hold blocks farQ at 60 m", 120);
   const farGotDuringWiden = farQ.since(kfWide).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "held-narrow-on-widen"));
-  await pause("let 1 s widening hold expire", 780);
+  await pause("let 1 s widening hold expire", 960);
   const kfAfter = farQ.msgs.length;
   await inQ.req("say", { text: "after-widen-hold" });
   const farGotAfterWiden = await tryUntil("FarQ hears after widening hold expires", () => farQ.since(kfAfter).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "after-widen-hold")), { ms: 2500, step: 20 });
@@ -582,59 +582,24 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await tryUntil("InQ + AgNotice enter nested Quiet2", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === q2Id) && (agNotice as any).speechState?.zone?.id === q2Id, { ms: 2000, step: 20 });
   const kqDel = inQ.msgs.length, koDel = outQ.msgs.length, agInbox0 = agNotice.inbox.length;
   await out.req("delete", { id: q2Id });
+  await inQ.req("say", { text: "held-narrow-on-delete" });
   const delNotice = await tryUntil("W2 InQ gets nested Quiet2 removal reach line while still in Hall", () => inQ.since(kqDel).find((m) => m.type === "speech-state" && m.zone?.id === hallId && /Quiet2 no longer applies here — you're heard within 20 m now\./.test(m.notice ?? "")), { ms: 1500, step: 20 });
   const agGotDel = await tryUntil("G15 WorldAgent inbox gets Quiet2 removal reach line", () => agNotice.inbox.slice(agInbox0).find((m) => /Quiet2 no longer applies here/.test(m.text)), { ms: 1500, step: 20 });
   const agGotLeft = agNotice.inbox.slice(agInbox0).some((m) => /^Left Quiet2\.$/.test(m.text));
-  await inQ.req("say", { text: "held-narrow-on-delete" });
   await pause("confirm removal hold blocks outQ at 15 m", 120);
   const outGotDuringDel = outQ.since(koDel).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "held-narrow-on-delete"));
   await out.req("delete", { id: hallId });
   agNotice.close();
 
-  // CAP3 (MUST #1): narrow -> undo -> 14 decoys (control: held by prevGeos) AND 16 decoys (overflow: floodUntil fails closed)
-  // Tested for BOTH room variant and world-radius variant! Decoys are pipelined via Promise.all so the entire burst lands
-  // well inside PRIVACY_LOST_GRACE_MS (previously 17 serial polling req()s could outrun 1000 ms on a busy runner). Since t0
-  // starts before delete and ends after the say reply, server elapsed <= client elapsed: any leak < PRIVACY_LOST_GRACE_MS
-  // is a real leak and fails immediately; only a leak >= PRIVACY_LOST_GRACE_MS retries once cleanly.
-  const decoyBurst = (prefix, from, to) => Promise.all(
-    Array.from({ length: to - from + 1 }, (_, i) => {
-      const fi = from + i;
-      return out.req("set", { id: farVolId, component: "audio-volume", value: { label: `${prefix}_${fi}`, inOut: 1, outIn: 1, radius: 10 + fi } });
-    }),
-  );
-  let cap3RoomLeaked = false, cap3RoomMs = 0;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await pause("let prevGeos clear before CAP3", 1050);
-    const cap3R = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "CapRoom", inOut: 1, outIn: 1, radius: 5 } } });
-    const cap3Id = cap3R.refs?.[0]?.id;
-    await tryUntil("InQ enters CapRoom", () => inQ.msgs.find((m) => m.type === "speech-state" && m.zone?.id === cap3Id), { ms: 1500, step: 20 });
-    const t0 = performance.now();
-    await out.req("delete", { id: cap3Id });
-    await decoyBurst(`C14a${attempt}`, 1, 14);
-    const koCap14 = outQ.msgs.length;
-    await inQ.req("say", { text: `cap3-14-control-${attempt}` });
-    await decoyBurst(`C17a${attempt}`, 15, 17);
-    await inQ.req("say", { text: `cap3-17-overflow-${attempt}` });
-    cap3RoomMs = Math.round(performance.now() - t0);
-    await pause("confirm CAP3 room 14 control & 17 overflow both held at 15 m", 120);
-    cap3RoomLeaked = outQ.since(koCap14).some((m) => m.type === "log" && (m.entries ?? []).some((e) => new RegExp(`cap3-(14-control|17-overflow)-${attempt}$`).test(e.body?.text ?? "")));
-    if (!cap3RoomLeaked || cap3RoomMs < PRIVACY_LOST_GRACE_MS) break;
-  }
-  let cap3WorldLeaked = false, cap3WorldMs = 0;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await pause("let CAP3 room floodUntil expire", 1050);
-    const t0 = performance.now();
-    await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 2, radius: 5 } });
-    await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 3, radius: 20 } });
-    await decoyBurst(`W16a${attempt}`, 1, 16);
-    const koCapW = outQ.msgs.length;
-    await inQ.req("say", { text: `cap3-world-overflow-${attempt}` });
-    cap3WorldMs = Math.round(performance.now() - t0);
-    await pause("confirm CAP3 world-radius overflow fails closed at 15 m", 120);
-    cap3WorldLeaked = outQ.since(koCapW).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === `cap3-world-overflow-${attempt}`));
-    if (!cap3WorldLeaked || cap3WorldMs < PRIVACY_LOST_GRACE_MS) break;
-  }
-  await out.req("delete", { id: farVolId });
+  // Live-server wiring for @world.speech widening narrow hold: pause first so Quiet2's removal hold has expired and ONLY
+  // @world.speech's own prevGeos snapshot blocks outQ at 15 m (just ONE say fsync inside the 1 s grace window).
+  await pause("let Quiet2 removal hold expire before @world.speech widening wiring check", 1050);
+  await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 2, radius: 5 } });
+  const koWorldWiden = outQ.msgs.length;
+  await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 3, radius: 20 } });
+  await inQ.req("say", { text: "held-narrow-on-world-widen" });
+  await pause("confirm live @world.speech widening hold blocks outQ at 15 m", 120);
+  const worldWidenLeaked = outQ.since(koWorldWiden).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "held-narrow-on-world-widen"));
 
   const denR = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [6, 4, 6] }, "audio-volume": { label: "Den", inOut: 0.3, outIn: 1 } } });
   const denId = denR.refs?.[0]?.id;
@@ -661,23 +626,26 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const chairKeptHyst = await tryUntil("OutQ still hears at 21 m after unrelated chair move", () => outQ.since(koChair).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "chair-move-keeps-hyst")), { ms: 2500, step: 20 });
   await out.req("delete", { id: chairId });
 
-  outQ.at(170.5, 0); // 10.5 m = 1.05× of 10 m
+  const hasSay = (ms) => ms.some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.kind === "say"));
+  outQ.at(170.5, 0); await outQ.req("help"); // 10.5 m = 1.05× of 10 m
   const koWarm = outQ.msgs.length;
   await inQ.req("say", { text: "warm-at-105" });
   const warmed = await tryUntil("OutQ hears at 10.5 m (arms hysteresis)", () => outQ.since(koWarm).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "warm-at-105")), { ms: 2500, step: 20 });
   await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 2, radius: 10 } });
   // COAL1: NO pause — say in exact same tick MUST be silenced because refresh() clears hysteresis synchronously!
+  // Check for any `kind === "say"` entry (not bare `m.type === "log"`), because `ann.req("set")` emits a
+  // `{ kind: "request" | "change" }` log broadcast on outQ's separate socket that can land right after `ann`'s reply.
   const koShrunk = outQ.msgs.length;
   await inQ.req("say", { text: "silenced-same-tick-coal1" });
   await pause("confirm COAL1 same-tick world shrink clears 1.05× hysteresis", 120);
-  const heardAfterShrink = outQ.since(koShrunk).some((m) => m.type === "log");
+  const heardAfterShrink = hasSay(outQ.since(koShrunk));
   await ann.req("set", { id: "@world", component: "speech", value: { proximity: true, near: 3, radius: 20 } });
 
   // HC1: walked-in listener inside a room narrowed from 20 -> 5 m has hysteresis cleared synchronously
   await pause("let world-radius restore hold expire", 1050);
   const hcRoomR = await out.req("create", { components: { transform: tf0([160, 0, 0]), zone: { shape: "box", size: [16, 4, 16] }, "audio-volume": { label: "HcRoom", inOut: 1, outIn: 1, radius: 20 } } });
   const hcRoomId = hcRoomR.refs?.[0]?.id;
-  outQ.at(165.25, 0); // 5.25 m = 1.05× of 5 m, walked into HcRoom!
+  outQ.at(165.25, 0); await outQ.req("help"); // 5.25 m = 1.05× of 5 m, walked into HcRoom!
   const koHcWarm = outQ.msgs.length;
   await inQ.req("say", { text: "hc1-warm" });
   const hc1Warmed = await tryUntil("HC1 walked-in OutQ hears at 5.25 m", () => outQ.since(koHcWarm).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "hc1-warm")), { ms: 2500, step: 20 });
@@ -685,13 +653,13 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const koHcShrunk = outQ.msgs.length;
   await inQ.req("say", { text: "hc1-silenced" });
   await pause("confirm HC1 walked-in room shrink clears hysteresis synchronously", 120);
-  const hc1Leaked = outQ.since(koHcShrunk).some((m) => m.type === "log");
+  const hc1Leaked = hasSay(outQ.since(koHcShrunk));
   await out.req("delete", { id: hcRoomId });
 
   ok(!!wideNotice && !farGotDuringWiden && !!farGotAfterWiden && !!moveNotice && !!delNotice && !!agGotDel && !agGotLeft && !outGotDuringDel
-    && !cap3RoomLeaked && !cap3WorldLeaked && !!denNotice && !!chairKeptHyst && !!warmed && !heardAfterShrink && !!hc1Warmed && !hc1Leaked,
-    "SP4b walked-in W2/W6 + nested removal + G15 agent inbox, CAP3 room/world overflow floodUntil, chair-move hysteresis, COAL1 same-tick & HC1 walked-in hysteresis clear",
-    { wideNotice: wideNotice?.zone?.notice, farGotDuringWiden, farGotAfterWiden, moveNotice: moveNotice?.notice, delNotice: delNotice?.notice, agGotDel: agGotDel?.text, agGotLeft, outGotDuringDel, cap3RoomLeaked, cap3RoomMs, cap3WorldLeaked, cap3WorldMs, denNotice: denNotice?.notice, chairKeptHyst, warmed, heardAfterShrink, hc1Warmed, hc1Leaked });
+    && !worldWidenLeaked && !!denNotice && !!chairKeptHyst && !!warmed && !heardAfterShrink && !!hc1Warmed && !hc1Leaked,
+    "SP4b walked-in W2/W6 + nested removal + G15 agent inbox, live room/world narrow-hold wiring, chair-move hysteresis, COAL1 same-tick & HC1 walked-in hysteresis clear",
+    { wideNotice: wideNotice?.zone?.notice, farGotDuringWiden, farGotAfterWiden, moveNotice: moveNotice?.notice, delNotice: delNotice?.notice, agGotDel: agGotDel?.text, agGotLeft, outGotDuringDel, worldWidenLeaked, denNotice: denNotice?.notice, chairKeptHyst, warmed, heardAfterShrink, hc1Warmed, hc1Leaked });
 
   // SP5 (N-evict + N-gain + M51): activeSince high-water mark preserves legacy/anonymous history (M51 + N-gain)
   //                               while failing closed forever on evicted booth says even after booth deletion & restart (N-evict)

@@ -466,7 +466,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
 - **A load never writes to a stored value.** A world founded today is written in today's spelling from its first
   entry, so nothing repairs it. One write does happen when a server OPENS a world, and it is not a shape rewrite:
   holds left from before a restart are set down (`return-held`, the system's request; `settleOrphans`), the same
-  request a leave writes. A v1 world comes forward through the translator (`translate-v1@53`, §14), which writes today's spelling
+  request a leave writes. A v1 world comes forward through the translator (`translate-v1@54`, §14), which writes today's spelling
   (the shape audit's rules, `tools/import-v1/shapes.js`) and lifts v1's `sockets` maps into socket
   children with its own `lift-sockets {id, made, moved}` requests. The door refuses a write in a spelling renamed
   before release (`grabbable.pose`/`station.pose` → `anim`, a grip's `fingers` → `grasp`, a motion's old type
@@ -1053,7 +1053,10 @@ The reference authority's ladder is `basic` < `builder` < `moderator` <
 `owner`. A world's custom roles sit at free ranks between them. There is no rung
 below the basic role; a ban or a mute does that job. Each rung is named for what
 it lets you do. A world MAY give any role except owner a display name of its own
-(`role-defs.<id>.name`); the stored id never changes.
+(`role-defs.<id>.name`); the stored id never changes. Where a name reads as
+`owner`, in any case, width or spacing, or with look-alike letters, it is
+shown with the role's id beside it, as in "Owner (crew)". Rank comes from the
+id, never from the name.
 
 A **guest** is a participant with no account, and a **member** is one with an
 account (the plain definitions of participant, guest, member and role are in
@@ -1084,11 +1087,33 @@ doesn't serve a collided log: it says so at boot, anyone the world's door would
 show it to is told why in plain words when they try to join, and nothing is
 deleted. Repair, if wanted, is offline: a rewrite into a new log.
 
-A new built-in role takes an id no world is likely to have defined already. The
-built-ins are `basic`, `builder`, `moderator` and `owner`. A world may rename
-basic, builder and moderator and edit their powers, never their ranks; owner
-holds every power. If a new built-in ever clashes with a world's own role
-anyway, that world is collided under the same rule.
+The built-ins are `basic`, `builder`, `moderator` and `owner`. That set is
+frozen, and no built-in is ever added.
+A world may rename basic, builder and moderator and edit their powers, but not
+their ranks. The owner holds every power.
+
+**Permissions.** Each role starts from its built-in set of permissions. A
+custom role starts with none. The world may store a `can` for a role in
+`role-defs`, and each key stored there sets that one permission. If the stored
+`can` leaves a permission out, the role keeps the built-in value for it. The
+owner holds every permission, and nothing is stored for it. The built-in sets
+are listed in `spec/NORMATIVE.md` ("Built-in roles"). Each set and each
+permission's `needs` are pinned in `spec/registry-pin.json` (`role-defs.vocab`).
+
+The permissions in each built-in set never change once released. So a role can
+do the same things on every engine version. Its `can` may be stored in full, in
+part, or not at all, and a writer MAY do any of these. If a world should start
+out differently, it gets starter config at founding, as it gets `default-role`.
+
+A permission added later is off for every role except the owner. A new
+permission may be split out of an older one, its parent. Wherever a `can`
+holds no value for the new permission, it reads as the parent does there. That
+holds for a role's `can`, the newcomer role's and a person's. This rule never ends,
+because a world's log may sit unopened for years. `inspect` is the first
+permission read through its parent: it was split out of `build`.
+
+A permission's name is never removed or reused, and its `needs` never grow. A
+retired permission stays a known name that grants nothing.
 
 Changing any
 component of an entity needs builder; changing `@world` needs owner, except
@@ -1270,9 +1295,11 @@ one projection every reader goes through.
   it is, what it says, and how it moves, glows and sounds. It is also what a thing visibly offers, like a seat or a
   door's open, and what you learn by trying. Everyone has perception.
 - **Inspection** is how a thing was made. That is its components as stored, its scripts, hidden and switched-off things,
-  edit locks, who made it, and the change history. Inspection takes the `inspect` permission. `build`, `editOthers` and
-  `pauseScripts` give it too, since you can't change (or pause) what you can't read. Without one of the four, you
-  inspect nothing, not even what you placed.
+  edit locks, who made it, and the change history. Inspection takes the `inspect` permission. Where a `can` stores no
+  value for it, it reads as `build` there ("Permissions", above), so a world that gave a role `build` before `inspect`
+  existed keeps every right it had; a stored `inspect: false` takes it away even from a role that builds.
+  `pauseScripts` gives it too, since you can't pause what you can't read. Without one of them, you inspect nothing,
+  not even what you placed.
 - The basic role has `inspect` off in every world. Builder and up have it on. An owner can turn it on for basic with
   `role-defs.basic.can.inspect`, like any other permission.
 - A component the registry doesn't mark as perceived is inspection, on `@world` too. A namespaced draft is perception
@@ -1427,6 +1454,20 @@ away from it.
   moved to radians on 10-17, before any document was stored.
 - **Rotations** are unit quaternions `[x, y, z, w]` (§9.1). **Axes** are
   3-vectors (`[0, 1, 0]`), not letters.
+- **Points can be data. Poses are entities. Nothing offsets itself.** An entity
+  is a transform node; its components sit at that transform and carry no
+  placement offset of their own. A component may hold bare position-only points
+  as content (path waypoints, climb rungs, orbit centre, a motion slot's pivot
+  point, centre of mass). Anything with a rotation, or that something rides,
+  parents to, refers to by id, or switches/locks/animates alone, is an entity
+  (often a child under its host). **Model-file exception:** a model file
+  (`.glb`/`.vrm`) cannot hold world entities, so it may carry a table of spots
+  in its own frame (e.g. avatar contact receivers and glTF `places`). Exemptions:
+  `transform`, `home`, `@world.spawn`, and `look-at`'s `yaw`/`pitch` clamp
+  ranges. Remaining trial breaches are frozen per registry field (`pivot.pos`,
+  `grabbable.grips`, `station.exit`, `station.anim` — frozen whole as an `any`
+  field because it carries `offset`), not migrated yet; `other`-class `object`
+  and `any` fields are classified whole in the registry audit.
 - **Every vector names its frame** in its definition: the thing's own frame,
   its parent's, or the world's. (A particle effect's `gravity` is the
   world's; its other vectors are the emitter's: shared/particle_effects.js.)
@@ -1455,7 +1496,8 @@ away from it.
   component absent, never a guessed member.
 - **Policy numbers** (capacity, script settings, access limits): an absent
   field means *this server's current default*, which `schema` reports and
-  which may change. Ceilings are the server's policy, not the registry's
+  which may change. Permissions are not policy numbers: an absent one has a
+  fixed meaning (§7, "Permissions"). Ceilings are the server's policy, not the registry's
   ranges. A setting the owner writes is stored as written, even when it
   equals today's default, and settings are never written whole (a panel
   writes only the field that changed). A policy number may be a client's to
@@ -1663,7 +1705,7 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
   is listed under `unmapped` as the conflict), `sky` `@world.sky.gradient` (sRGB to linear) and
   a directional `light` thing (the first protocol's sun, defaults included), `particles` a `particles` child naming a
   derived dust document with the first protocol's count, range and colour (within the effect limits). What has
-  no home (the sky's `ambient`, a value an effect clamps, an unknown key) rides `imported:<component>` on its thing and
+  no home (the sky's `ambient`, a value an effect clamps, an unknown key, or a v1 `particles` `origin` paired with `part` where lifting to a child would detach from the model node) rides `imported:<component>` on its thing and
   is listed under the report's `unmapped`.
 - **The first protocol's vehicle is carried**: `vehicle {helm, exit, speed, turnRate, minY?, maxY?, probes}` is `drive {maxSpeed: speed,
   turnRate, climbRate: speed}` on its thing (the first protocol's clamps) and a helm child, a socket at `helm` with `station {action:

@@ -42,7 +42,7 @@ import { initClickUse, clickUseApi } from './lib/player/clickuse.js';
 import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remotes.js';
 import { initOccupants } from './lib/player/occupants.js';
 import * as participants from './lib/player/remotes.js';
-import { capture, setScreenshotReadiness } from './lib/render/net_capture.js';
+import { capture, setScreenshotReadiness, setScreenshotPrepare } from './lib/render/net_capture.js';
 import { setWaveClock, surfaceHeightAt } from './lib/water.js';
 import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.js';
 import { addRipple } from './lib/realize/ripples.js';
@@ -101,8 +101,9 @@ import { pending, P, onIdle, laneStats as schedLaneStats } from './lib/render/sc
 import { laneStats as loadLaneStats } from './lib/render/loadwork.js';
 import { colliderCacheStats } from './lib/colliders.js';
 import { statusChip, paintHud } from './lib/ui/statuschips.js';
-import { governPerformance, governorDebug, whenCalm, applyPendingPixelRatio } from './lib/render/governor.js';
-import { registerSystem, startFrame, frameDebug } from './lib/render/frameloop.js';
+import { governPerformance, governorDebug, whenCalm, applyPendingPixelRatio, setFullDetail } from './lib/render/governor.js';
+import { registerSystem, setSystemEnabled, startFrame, frameDebug } from './lib/render/frameloop.js';
+import { prepareCapture } from './lib/render/capture.js';
 import { perf } from './lib/render/perf.js';
 import { renderWorld, drawStats, setDrawBatching } from './lib/render/render.js';
 import { updateMaterials, materialsDebug } from './lib/render/materials.js';
@@ -462,6 +463,9 @@ registerSystem('xrvignette', (dt) => tickXRVignette(dt));
 registerSystem('pixel-ratio', () => applyPendingPixelRatio());   // a resize clears the canvas: before the draw, never after
 registerSystem('instances', () => tickInstances());
 registerSystem('render', renderWorld);
+// a session that draws on demand (?renderer, unless ?draw=always) draws only inside a capture (capture.js), at full
+// detail for this page (otherwise the governor would judge detail by an fps that no longer includes drawing)
+if (CONFIG.drawOnDemand) { setSystemEnabled('render', false); setFullDetail(true, { persist: false }); setScreenshotPrepare(prepareCapture); }
 registerSystem('xrmirror', () => tickXRMirror());
 bus.on('xr:mic', async () => { const { xrMicPress } = await import('./lib/xr/vrmic.js'); await xrMicPress(); });
 bus.on('xr:select', (id) => sceneSelect(id));
@@ -642,7 +646,7 @@ const EW = globalThis.EW = {
     const av = who ? remotes.get(who)?.avatar : getMe();
     if (!av) return null;
     av.__marks ??= deriveLandmarks(av);
-    const e = av.__marks.get(canonicalPoint(name) ?? name);
+    const e = av.__marks.get(canonicalPoint(name, av.__marks) ?? name);
     const hit = e && landmarkWorld(e, standoff);
     return hit ? hit.pos.toArray() : null;
   },
@@ -679,7 +683,7 @@ const EW = globalThis.EW = {
     const av = who ? remotes.get(who)?.avatar : getMe();
     if (!av) return null;
     av.__marks ??= deriveLandmarks(av);
-    const e = av.__marks.get(canonicalPoint(name) ?? name);
+    const e = av.__marks.get(canonicalPoint(name, av.__marks) ?? name);
     const hit = e && landmarkWorld(e, standoff);
     return hit ? { pos: hit.pos.toArray(), normal: hit.normal.toArray() } : null;
   },

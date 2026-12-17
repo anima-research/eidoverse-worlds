@@ -182,11 +182,13 @@ function warmUp(want = 2, limitMs = 30000) { if (!SB?.warm) return; SB.warm(); c
 // deadline: not the script's doing, not evidence either way). A case about what a script does asks again, bounded, after
 // the pool is warm; it never retries a real verdict (ran, failed, refused)
 const UNAVAILABLE_RETRIES = 4;
+let currentCase = "";
 // I5's ceilings for one use of HEAVY on a 3000-thing world, as measured on main (09928437b): its reads are the use's own (the
 // returners, socket rules, the script's world.ids() and children()) and two cloneStates; its copies, cowState's
 const I5_CEIL = { reads: 9, copies: 3 };
-function useSteady(s: any, actor: string, args: any, use = () => s.call(actor, "use", args)) { let r: any;
-  for (let i = 0; i <= UNAVAILABLE_RETRIES; i++) { r = use(); if (r?.script?.code !== "unavailable") break; warmUp(); Bun.sleepSync(300); }
+function useSteady(s: any, actor: string, args: any, use = () => s.call(actor, "use", args)) { let r: any, attempts = 0;
+  for (let i = 0; i <= UNAVAILABLE_RETRIES; i++) { attempts++; r = use(); if (r?.script?.code !== "unavailable") break; warmUp(); Bun.sleepSync(300); }
+  if (attempts > 1 && r?.script?.code !== "unavailable") SUITE.flaky(currentCase || "useSteady", "sandbox answered unavailable", attempts);
   return r; }
 // the sandbox with its per-activation wall-clock backstop (LIMITS.wallMs, 300 ms) widened to a hang bound, for rows about counts
 // and caps (B5, R5b, I5): on a slow host the product's clock stopped an innocent activation there ("failed time"), and that clock
@@ -309,7 +311,8 @@ const cases: Case[] = [
   { id: "B2", what: "41 #2 demotion: the sponsor is demoted; the next use's write is refused, the basic-role participant's use still logs, the status says dormant and why", run(s) { cast(s);
       const { u } = bell(s, "bob"); const first = useSteady(s, "vic", { id: "bell1", action: "ring" });
       s.call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "basic" } }); let n0 = s.entries().length;
-      let after: any; for (let a = 0; a <= UNAVAILABLE_RETRIES; a++) { n0 = s.entries().length; after = s.call("vic", "use", { id: "bell1", action: "ring" }); if (after?.script?.code !== "unavailable") break; warmUp(); }   // what the last use logged
+      let after: any, attempts = 0; for (let a = 0; a <= UNAVAILABLE_RETRIES; a++) { attempts++; n0 = s.entries().length; after = s.call("vic", "use", { id: "bell1", action: "ring" }); if (after?.script?.code !== "unavailable") break; warmUp(); }   // what the last use logged
+      if (attempts > 1 && after?.script?.code !== "unavailable") SUITE.flaky("B2", "sandbox answered unavailable", attempts);
       const sv = s.call("olive", "scripts", {}).scripts?.[0];
       return { u: show(u), first: st(s, first), after: st(s, after), newKinds: kinds(s.entries().slice(n0)), status: sv?.status, why: sv?.why }; },
     good: (o) => o.first === "ran" && o.after === "refused rights" && JSON.stringify(o.newKinds) === '{"request":1}' && o.status === "dormant" && /sponsor bob \(basic now.*bell1\.t\/bell/.test(o.why) },
@@ -779,6 +782,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
         const t1 = performance.now(); const other = s2.call("olive", "inspect", { id: "cup" }); const otherMs = performance.now() - t1;
         const run = { k, r: st(s, r), why: r.script?.why, ms: Math.round(ms), act, other: other.ok, otherMs: Math.round(otherMs) };
         if (run.r === "unavailable unavailable" && a < UNAVAILABLE_RETRIES) { starved.push(run); continue; } runs.push(run); break; }
+      if (starved.length > 0 && runs.every((x) => x.r !== "unavailable unavailable")) SUITE.flaky("I2", `sandbox answered unavailable on ${starved.length} activation(s)`, starved.length + runs.length);
       const counted = (s.w().presence.scriptRuns ?? []).filter((x: any) => x.sponsor === "bob").map((x: any) => x.ms);
       s.advance(61000);   // a fresh minute of the sponsor's CPU: three ~500 ms kills sit at its edge (on a loaded host, past it: refused budget)
       const after = useSteady(s, "vic", { id: "box", action: "idx" }); // the 4th failure in a row is still counted, never a hang (a starved run isn't a failure: asked again)
@@ -1670,6 +1674,7 @@ serverCases.push({ id: "S2", server: true, what: "the server: while a hostile sc
         await p; rounds.push({ status: done.r.script?.status, code: done.r.script?.code, ms: Math.round(done.ms), maxOther: Math.round(Math.max(...lat)), looks: lat.length });
         await pause("a new second of script duty", 1100);
       }
+      if (rounds.some((r: any) => r.code === "unavailable") && rounds.filter((r: any) => r.code !== "unavailable").length === 3) SUITE.flaky("S2", "sandbox answered unavailable", rounds.length);
       const sv = await ann.req("scripts", { id: "box" });
       ann.ws.close(); bea.ws.close();
       return { inst: show(inst), rounds, status: sv.scripts?.[0]?.status, last: sv.scripts?.[0]?.last?.at(-1)?.code };
@@ -1690,6 +1695,7 @@ for (const c of all) {
   if (ONLY && !ONLY.includes(c.id)) continue;
   // printed as OPTIONAL, which the gate's receipt records (run.ts `optional`), never as a silent n/a
   if (!isolating && (/^I\d/.test(c.id) || c.id === "S2")) { na++; SUITE.optional(c.id, `not run, no isolation on ${process.platform}${process.env.EIDO_SANDBOX === "inprocess" ? " (EIDO_SANDBOX=inprocess)" : ""} — ${c.what}`); continue; }
+  currentCase = c.id;
   let o: any, good = false;
   try { o = c.server ? await c.run(null) : c.run(session(c.opts)); good = !!c.good(o) && !o?.absent; } catch (e: any) { o = { threw: `${e?.constructor?.name}: ${e?.message}`.slice(0, 300) }; }
   SUITE.ok(good, `${c.id.padEnd(4)} ${c.what}`, o);

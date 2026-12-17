@@ -40,10 +40,11 @@ export function unseenBy(st, id) {
  *  switched off. @world is the room itself. */
 export const perceivable = (st, id) => !!st.entities[id] && (id === "@world" || unseenBy(st, id) === null);
 
-/** May this person inspect? `eff` is roles.js effectiveOf's result. The inspect permission, or build, editOthers or
- *  pauseScripts: you can't change (or pause) what you can't read, and a world that gave a role one of them before inspect
- *  existed keeps every right it had. Without one of them you inspect nothing, not even what you placed. */
-export const inspects = (eff) => eff?.can?.inspect === true || eff?.can?.build === true || eff?.can?.editOthers === true || eff?.can?.pauseScripts === true;
+/** May this person inspect? `eff` is roles.js effectiveOf's result. The inspect permission, which reads as build wherever
+ *  a role's or a person's `can` stores none (roles.js PARENT): a world that gave a role build before inspect existed keeps
+ *  every right it had, and a stored inspect: false wins. Or pauseScripts: you can't pause what you can't read. Without
+ *  one of them you inspect nothing, not even what you placed. */
+export const inspects = (eff) => eff?.can?.inspect === true || eff?.can?.pauseScripts === true;
 /** May `actor` inspect thing `id`? Today the same answer for every thing: inspects(eff).
  *  RESERVED: a body's wearer inspecting their own avatar, once avatars are editable (a `bodyOf(id) === actor` arm here). */
 export const mayInspect = (eff, _actor, _id) => inspects(eff);

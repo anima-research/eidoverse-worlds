@@ -10,7 +10,7 @@ import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { modelOf, boxOfM } from "./catalogue.js";
-import { CHANGE, clone, createOps, delOp, followUp, lockedC, nonce16, qr3, scratch, setOp, versionSeq } from "./storage.js";
+import { CHANGE, clone, createOps, delOp, followUp, lockedC, nonce16, qr3, scratch, setOp, stored, versionSeq } from "./storage.js";
 import { NONE, ancestors, descendants, localFrom, qYaw, qinv, qmul, qrot, inRect, worldT, yawQ } from "./math.js";
 import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces } from "./spatial.js";
 import { isSocketC } from "./sockets.js";
@@ -197,7 +197,7 @@ function createAt(a, comps) {
   comps.transform = { ...(comps.transform ?? {}), ...at }; return null;
 }
 function buildCreate(ctx, a) {
-  if (a.from) return buildCreateFrom(ctx, a);
+  if (a.from) return stored(buildCreateFrom(ctx, a));
   const comps = { ...(a.components ?? {}) };
   if (a.model) comps.model = a.model;
   const placeAt = createAt(a, comps);

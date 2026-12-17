@@ -87,7 +87,7 @@ const builtOk = can("basic").length === 0 && /basic: none/.test(built) && /build
   && can("moderator").join() === "build,inspect,editOthers,scripts,pauseScripts,mute,kick,ban,grantRoles" && /moderator: those \+ pauseScripts, mute, kick, ban, grantRoles/.test(built)
   && can("owner").length === R.PERMISSION_NAMES.length && /owner: all/.test(built);
 const caps = R.MUTE_MAX_MIN === 7 * 1440 && !("KICK_MAX_MIN" in R) && R.REASON_MAX === 500 && /mute ≤ 7 days · a kick has no length .* · reason ≤ 500/.test(roles);
-const qs = [["Q1", R.CAPTION_ON_SCREENS], ["Q2", R.OWNERS_FLY], ["Q3", R.GUESTS_AT_MOST_DEFAULT], ["Q4", R.EDIT_WORLD_PERMISSION]].every(([q, v]) => v === true && new RegExp(`^\\| ${q}[^\\n]*\\| decided · ratified tel0s 11-06 \\(delegated\\) \\|$`, "m").test(roles))
+const qs = ["Q1", "Q2", "Q3", "Q4"].every((q) => new RegExp(`^\\| ${q}[^\\n]*\\| decided · ratified tel0s 11-06 \\(delegated\\); its switch removed, ruled 2026-12-16 by the project lead \\|$`, "m").test(roles))
   && !("MOD_BAN_MAX_DAYS" in R) && /^\| Q5[^\n]*any length[^\n]*\| decided · R \(the fork's maintainer\), 2026-11-03 22:24: /m.test(roles);
 check("N4", "the roles ladder, permissions, built-in roles, caps, Q1–Q4 (ratified tel0s 11-06) and Q5 (R 2026-11-03 22:24: no ban cap below owner) equal roles.js",
   want.every((w) => ladder.includes(w)) && perms.join() === R.PERMISSION_NAMES.join() && builtOk && caps && qs,

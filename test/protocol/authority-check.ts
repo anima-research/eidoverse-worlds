@@ -989,7 +989,7 @@ if (runs("WT1", "WT2", "WT3", "WT4")) { const { warningText } = await import("..
   ok(warningText({ id: "cup", kind: "overlap", with: "x--4d617269676f6c64", by: 0.1 }) === "cup overlaps Marigold by 0.1 m", "WT2 an overlap reads as a sentence, names decoded");
   const ww = callAt("warnwords");
   ww("ann", "create-world", { title: "warnwords" });
-  const far = ww("ann", "create", { id: "far", model: "crate", components: { transform: { pos: [500, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
+  const far = ww("ann", "create", { id: "far", model: "crate", components: { transform: { pos: [5000, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   ok((far.warnings ?? []).some((w) => w.kind === "out-of-bounds" && w.bounds?.max), "WT3 the authority's out-of-bounds warning carries the bounds", far.warnings);
   const { enc } = await import("../../shared/protocol/names.js");
   ww("ann", "set", { id: "@world", component: "roles:" + enc("Hazel"), value: { role: "builder" } });

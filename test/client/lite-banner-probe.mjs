@@ -185,6 +185,32 @@ try {
       if (await p.evaluate(() => document.getElementById('emenu')?.hidden !== false)) await p.locator('#hud').click();
       return p.waitForSelector('#emenu .mrow[data-item=lite]', { state: 'visible', timeout: 5000 }).then(() => true, () => false);
     };
+    // track clicks landing on .mrow[data-item=lite] and capture full DOM state if #confirm-center[data-armed] ever times out
+    await p.evaluate(() => {
+      globalThis.__liteClicks = 0;
+      document.getElementById('emenu')?.addEventListener('click', (e) => { if (e.target.closest?.('.mrow[data-item=lite]')) globalThis.__liteClicks++; }, true);
+    });
+    const waitArmed = async (where) => {
+      const t0 = Date.now();
+      try { await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 }); return; }
+      catch (e) {
+        const snap = await p.evaluate(() => {
+          const cc = document.getElementById('confirm-center'), m = document.getElementById('emenu'), lite = document.querySelector('#emenu .mrow[data-item=lite]');
+          const r = lite?.getBoundingClientRect();
+          const hit = r && r.width > 0 ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+          const tag = (n) => n ? `${n.tagName.toLowerCase()}${n.id ? '#' + n.id : ''}${typeof n.className === 'string' && n.className.trim() ? '.' + n.className.trim().split(/\s+/).join('.') : ''}` : null;
+          return {
+            cc: cc ? { armed: cc.hasAttribute('data-armed'), vis: getComputedStyle(cc).display !== 'none', title: cc.querySelector('#cc-title')?.textContent ?? null } : null,
+            emenuHidden: m?.hidden ?? null, subHidden: document.getElementById('emenu-sub')?.hidden ?? null,
+            liteRect: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null,
+            hitAtLite: tag(hit), active: tag(document.activeElement), liteClicks: globalThis.__liteClicks ?? null,
+            gpuLost: !!globalThis.__gpuLost?.fired, splashGone: !!document.getElementById('splash')?.classList.contains('gone'),
+          };
+        }).catch((err) => ({ evalErr: String(err?.message ?? err) }));
+        const errs = ERRS.get(p);
+        throw new Error(`${where} (${Date.now() - t0} ms): ${e.message} | dom=${JSON.stringify(snap)} errs=${JSON.stringify({ open: errs?.open?.slice(0, 3) ?? [], real: errs?.real?.slice(0, 3) ?? [] })}`);
+      }
+    };
     ok('∃ menu: a "Lite client" item', await menuRow());
     await p.locator('#emenu .mrow[data-item=lite]').click();
     const C = await p.evaluate(() => { const c = document.querySelector('#confirm-center .cc-card')?.getBoundingClientRect(); return c && { cx: Math.round((c.left + c.right) / 2 - innerWidth / 2), cy: Math.round((c.top + c.bottom) / 2 - innerHeight / 2), ok: document.querySelector('#confirm-center .cc-ok').textContent, focus: document.activeElement?.className }; });
@@ -205,11 +231,11 @@ try {
     const onNo = await p.evaluate(() => document.activeElement?.classList.contains('cc-no'));
     await p.keyboard.press('Tab');
     const backOk = await p.evaluate(() => document.activeElement?.classList.contains('cc-ok'));
-    await p.keyboard.press('Tab'); await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 });   // no key counts in the card's first moment (confirmcenter.js ARM_MS)
+    await p.keyboard.press('Tab'); await waitArmed('cancel-confirm');   // no key counts in the card's first moment (confirmcenter.js ARM_MS)
     await p.keyboard.press('Enter'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 3000 }); await frames(p);
     ok('confirm: Tab cycles OK ↔ Cancel inside the card; Enter on Cancel cancels', onNo && backOk && await p.evaluate(() => !document.getElementById('confirm-center') && globalThis.__ewLite === false));
     ok('…and again before the final Switch', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
-    await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 });   // armed first: landedAfter settles the full page's errors right before the click
+    await waitArmed('final-switch-confirm');   // armed first: landedAfter settles the full page's errors right before the click
     ok('…Switch lands in the lite client and REMEMBERS it (ew-lite=1), address clean', await landedAfter(p, true, () => p.locator('#confirm-center .cc-ok').click()) && await p.evaluate(() => localStorage.getItem('ew-lite') === '1'));
     { const e = await realErrs(p); ok('no page errors on the desktop retry (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
   }

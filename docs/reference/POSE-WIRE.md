@@ -93,7 +93,25 @@ Named poses
   rig's own fold path, and a name a rig doesn't know is ignored (its
   default). An empty list holds none; an absent one says nothing. (Before
   release the packet said `wingsFolded: true|false`; a receiver still reads
-  it as that pose.) The same packet carries a body's
+  it as that pose.)
+
+  *Authoring a rig's own named pose (e.g. `wings-folded`):* create a
+  one-frame glTF animation clip inside the avatar's `.vrm`/`.glb` named
+  `wings-folded` containing rotation keys for only the bones that move
+  (e.g. `[LR]_Wing_(Upper|Lower)[_<n>]` — any unkeyed wing bone stays at
+  rest, and non-wing tracks are ignored by the wing consumer). Pose names
+  must match `[A-Za-z][A-Za-z0-9_-]{0,47}` (starts with a letter, up to 48
+  characters — e.g. Blender's duplicate suffix `wings-folded.001` does not
+  match and is skipped silently). In Blender,
+  pose the wing bones into an Action named `wings-folded`, then export as
+  VRM 1.0 with the VRM Add-on's **Export glTF Animations** option enabled
+  (under Advanced Options). At load time (`shared/rigposes.js`), every
+  valid-named glTF animation in the file is read once into
+  `vrm.userData.rigPoses` (first rotation key per bone, supporting
+  `LINEAR`, `STEP`, and `CUBICSPLINE`) so each consumer looks up its own
+  pose name cleanly while raw clip buffers are freed.
+
+  The same packet carries a body's
   size and a person's voice state, each optional, absence meaning the
   default (or, for voice, *unknown*):
   - `pose.bodyMode` — what the body is doing as a whole: `stand` | `sit` |

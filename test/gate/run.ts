@@ -9,6 +9,7 @@
 //   bun test/gate/run.ts --siblings      fetch, pin and build the sibling repos (SIBLINGS, below) in .siblings/, and install the packages that take them
 //   bun test/gate/run.ts --library <dir>    clone (or move) the asset library to its pin at <dir>, for EIDOVERSE_DIR
 //   bun test/gate/run.ts --receipt <file>   also write a JSON receipt of this run (head, OS, runtimes, library, scratch dir, per-suite results and output hashes)
+//   bun test/gate/run.ts --strict-flaky     fail the gate on any `FLAKY <row>: …` in-row retry line (also GATE_STRICT_FLAKY=1)
 //   bun test/gate/run.ts --scratch-out <file>   append `scratch=<the gate's temp dir>` to <file> as soon as it exists (CI: $GITHUB_OUTPUT)
 // Lanes, all required: CORE (transaction + security: the authority, access, durability, the reset race, identity, scars,
 // no-v1, one vocabulary) runs first and stops the gate on any failure; MAIN is every other non-browser suite; BROWSER is
@@ -19,7 +20,8 @@
 // skipped (with reasons) / optional-not-run, and exits nonzero on any failure or any skip.
 // Suites mark: a failed check `FAIL …` or `✗ …`; a skipped check `SKIP <name>: <why>` (fails the gate: every lane is
 // required); exit code 77 = the whole suite skipped (fails the gate); `OPTIONAL <name>: <why>` = an optional extension
-// that did not run (host data, the lab's control arm) — counted and listed, never a failure.
+// that did not run (host data, the lab's control arm) — counted and listed, never a failure; `FLAKY <row>: <cause>, <n> attempts`
+// = an in-row retry after a named inconclusive attempt — counted and listed in tally+receipt, failing only under --strict-flaky / GATE_STRICT_FLAKY=1.
 //   PROTOCOL_LAB=<protocol lab checkout>   also run the control arms (common.ts)
 //   PROTOCOL_WORLDS=<dir>[:<dir>…] (`;` on Windows)         also sweep / oracle a host's own world logs (the repo's fixtures always)
 //   CHROME=<chromium binary>                the browser lane's Chromium (else chrome.ts findChrome: playwright's, else the OS's Chrome/Edge)
@@ -50,7 +52,7 @@ const timeoutOf = (name: string) => Math.max(1, Math.round(baseTimeout(name) * T
 const ENGINES: Record<string, string> = JSON.parse(fs.readFileSync(ENGINE + "package.json", "utf8")).engines ?? {};
 const verOf = (s: string | undefined) => (s?.match(/\d+(?:\.\d+)*/)?.[0] ?? "").split(".").map(Number);
 
-type Result = { name: string; lane: Lane; status: "pass" | "fail" | "skip"; why?: string; ms: number; rowSkips: string[]; optional: string[]; leftovers: number; outSha256?: string };
+type Result = { name: string; lane: Lane; status: "pass" | "fail" | "skip"; why?: string; ms: number; rowSkips: string[]; optional: string[]; flaky: string[]; leftovers: number; outSha256?: string };
 
 
 function manifest() {
@@ -62,6 +64,9 @@ function manifest() {
 }
 
 const argv = process.argv.slice(2);
+const strictFlaky = argv.includes("--strict-flaky") || process.env.GATE_STRICT_FLAKY === "1";
+const rawAttempt = (process.env.GITHUB_RUN_ATTEMPT ?? "").trim();
+const runAttempt = /^[1-9]\d*$/.test(rawAttempt) ? Number(rawAttempt) : null;
 const VALUED = ["--lane", "--receipt", "--scratch-out", "--library", "--shard"];
 const valueOf = (flag: string) => argv.includes(flag) ? argv[argv.indexOf(flag) + 1] ?? null : null;
 // an old receipt at this path must not outlive a run that stops early (merge-receipts would read it as this run's)
@@ -175,6 +180,7 @@ for (const dir of ["", "client/", ...(needSiblings ? ["mcpl/"] : [])]) if (!fs.e
 
 console.log(`protocol gate @ ${ENGINE}`);
 if (shard) console.log(`  shard     ${shard.index}/${shard.of}: ${assigned.length} of ${SUITES.length} suites, partition ${partitionHash(bins).slice(0, 12)}, packed by ${process.platform}'s times${untimed ? ` (${untimed} untimed suite(s) weigh ${DEFAULT_SECONDS} s; bun test/gate/shard.ts --fetch-times times the ones that have run green upstream)` : ""}`);
+if (runAttempt && runAttempt > 1) console.log(`  attempt   ${runAttempt} (rerun: GITHUB_RUN_ATTEMPT=${runAttempt})`);
 if (argv.includes("--plan") && !shard) { console.log("protocol gate: --plan goes with --shard I/N (it says what that shard would run)"); process.exit(2); }
 if (shard && argv.includes("--plan")) { console.log(`  suites    ${assigned.join(" ")}`); process.exit(0); }   // the split, said and nothing run (shard-check P7 reads it)
 const RUNTIMES: Record<string, { found: string | null; declared?: string; where?: string }> = {};   // for --receipt
@@ -319,7 +325,7 @@ let stopped = "";
 for (const name of order) {
   if (!selected(name)) continue;
   const [, file, tail] = SUITES.find(([n]) => n === name)!; const lane = laneOf(name);
-  if (stopped) { results.push({ name, lane, status: "skip", why: stopped, ms: 0, rowSkips: [], optional: [], leftovers: 0 }); continue; }
+  if (stopped) { results.push({ name, lane, status: "skip", why: stopped, ms: 0, rowSkips: [], optional: [], flaky: [], leftovers: 0 }); continue; }
   const t = performance.now();
   if (process.env.CI) console.log(`-- start ${name} (${new Date().toISOString()})`);   // a hang between suites names itself (Windows CI 10-19 went silent for 80 min)
   const before = untracked();
@@ -330,23 +336,26 @@ for (const name of order) {
   const fails = lines.filter((l) => /^\s*FAIL\b|✗/.test(l));   // the browser probes mark a failed check with ✗, not FAIL
   const rowSkips = lines.filter((l) => /^\s*SKIP\b/.test(l)).map((l) => l.trim());
   const optional = lines.filter((l) => /^\s*OPTIONAL\b/.test(l)).map((l) => l.trim());
+  const flaky = lines.filter((l) => /^\s*FLAKY\b/.test(l)).map((l) => l.trim());
   const ms = performance.now() - t;
   let status: Result["status"] = r.code === 0 ? "pass" : r.code === 77 ? "skip" : "fail";
   let why = r.stuck ? `timed out after ${timeoutOf(name)} s, and it wouldn't die: left behind after a minute more (its kill didn't land)` : r.timedOut ? `timed out after ${timeoutOf(name)} s (process group killed)` : r.code === 77 ? (rowSkips.at(-1) ?? lines.at(-1)) : r.code === 0 ? undefined : `exit ${r.code ?? r.signal}`;
   if (status === "pass" && rowSkips.length) { status = "skip"; why = `${rowSkips.length} check(s) skipped`; }
+  if (strictFlaky && status === "pass" && flaky.length) { status = "fail"; why = `${flaky.length} flaky retry line(s) (--strict-flaky)`; }
   if (r.timedOut) status = "fail";
   if (residue.length) { status = "fail";
     const where = [set.moved.length ? `${set.moved.length} moved to ${set.dir}` : "", set.failed.length ? `${set.failed.length} couldn't be moved and stayed: ${set.failed.slice(0, 5).join(", ")}` : ""].filter(Boolean).join("; ");
     why = `${why ? why + "; " : ""}left ${residue.length} file(s) in the checkout${where ? ` (${where})` : ""}: ${residue.slice(0, 5).join(", ")}`; }
-  results.push({ name, lane, status, why, ms, rowSkips, optional, leftovers: r.leftovers, outSha256: createHash("sha256").update(r.out).digest("hex") });
+  results.push({ name, lane, status, why, ms, rowSkips, optional, flaky, leftovers: r.leftovers, outSha256: createHash("sha256").update(r.out).digest("hex") });
   console.log(`\n== ${name} [${lane}] (${file}) ${status.toUpperCase()}${why ? ` (${why})` : ""} ${(ms / 1000).toFixed(1)} s${r.leftovers ? (r.stuck ? ` · ${r.leftovers} process(es) may still be running (the kill didn't land)` : ` · killed ${r.leftovers} leftover process(es)`) : ""}`);
   const evidence = failLines(lines); for (const l of evidence.slice(0, 60)) console.log(l);   // each FAIL with what it saw (10-23)
   for (const l of rowSkips.slice(0, 20)) console.log(l);
+  for (const l of flaky.slice(0, 20)) console.log(l);
   // a suite that failed without one FAIL line crashed: its last line is the runtime's banner, so show enough to read the error (CI 10-21: six Windows reds read 'Bun v1.3.14' and nothing else)
   const crashed = status === "fail" && !fails.length && !r.timedOut;
   // a timed-out suite's last lines are where it stopped: show 40, labelled (CI run 42988218497: server-check at 200 s kept one line)
   if (r.timedOut) console.log(`[gate] ${name} timed out: its last ${Math.max(tail, 40)} lines of output before the kill:`);
-  for (const l of lines.slice(-(crashed ? Math.max(tail, 30) : r.timedOut ? Math.max(tail, 40) : tail))) if (!evidence.includes(l) && !rowSkips.includes(l)) console.log(l);
+  for (const l of lines.slice(-(crashed ? Math.max(tail, 30) : r.timedOut ? Math.max(tail, 40) : tail))) if (!evidence.includes(l) && !rowSkips.includes(l) && !flaky.includes(l)) console.log(l);
   if (lane === "core" && status !== "pass") stopped = `not run: the core lane failed at ${name}`;
 }
 
@@ -362,6 +371,14 @@ if (!process.env.PROTOCOL_LAB) { const n = controlNote(); const k = n.match(/^OP
 // a suite this OS doesn't run (`// gate: os=`): listed by name with why, never counted as a pass (the receipt's optional has it too)
 for (const s of NOT_HERE) if (!optional.has(s.name)) optional.set(s.name, notHereLine(s));
 console.log(`  optional, not run: ${optional.size}${optional.size ? "" : " (none)"}`); for (const [k, v] of optional) console.log(`          ${k}: ${v}`);
+const flaky = new Map<string, string>();
+for (const r of results) for (const f of r.flaky) {
+  const m = f.match(/^FLAKY\s+(\S+?):\s*(.*)$/);
+  const base = m ? `${r.name}/${m[1]}` : r.name, val = m ? m[2] : f.replace(/^FLAKY\s*/, "");
+  let k = base, n = 1; while (flaky.has(k)) k = `${base}#${++n}`;
+  flaky.set(k, val);
+}
+console.log(`  flaky, retried: ${flaky.size}${flaky.size ? "" : " (none)"}`); for (const [k, v] of flaky) console.log(`          ${k}: ${v}`);
 const left = results.reduce((a, r) => a + r.leftovers, 0); if (left) console.log(`  leftover processes killed with their suite's group: ${left}`);
 const bad = count(null, "fail") + count(null, "skip");
 const notRun = SUITES.filter(([n]) => !selected(n)).length;
@@ -380,7 +397,7 @@ if (receiptAt) {
     os: { platform: process.platform, release: os.release(), arch: process.arch }, runtimes: { ...RUNTIMES, bun: { ...RUNTIMES.bun, found: Bun.version } },
     library: LIBRARY ? { head: LIBRARY_HEAD, pinned: LIBRARY_PIN } : null, scratch: { dir: SCRATCH_ROOT, kept: !!process.env.PROTOCOL_KEEP }, seconds: Math.round((performance.now() - t0) / 1000),
     tally: Object.fromEntries((["core", "main", "browser"] as Lane[]).map((l) => [l, { pass: count(l, "pass"), fail: count(l, "fail"), skip: count(l, "skip") }])),
-    notSelected: notRun, suites, optional: Object.fromEntries(optional),
+    notSelected: notRun, suites, optional: Object.fromEntries(optional), flaky: Object.fromEntries(flaky), runAttempt,
     // one hash over every suite's outSha256 (outputKeeper's record: the verdict lines its cut dropped, then the tail), in run order
     logSha256: createHash("sha256").update(suites.map((x) => `${x.name}\t${x.outSha256 ?? ""}`).join("\n")).digest("hex"),
     ...(shard ? { shard: { index: shard.index, of: shard.of, hash: partitionHash(bins), assigned } } : {}),

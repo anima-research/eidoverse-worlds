@@ -62,6 +62,19 @@ Cutting:
    why the fault no longer matters. A costly row that is rarely red can move out of the gate into a standalone
    script in `test/labs/` ([LABS](docs/contributing/LABS.md)).
 
+Retries:
+- **No runner-level or CI-only retries, ever.** `test/gate/run.ts` and `.github/workflows/protocol-gate.yml` run every
+  suite once; a red suite stays red, and a manual CI rerun is recorded (`GITHUB_RUN_ATTEMPT` in the receipt) rather than
+  silent.
+- **In-row retries** are allowed only inside the row itself, and must meet all four rules: (1) name the cause in the
+  row, (2) use a mechanical "inconclusive" predicate based only on evidence the product cannot produce (proving the
+  attempt said nothing about the product; a wrong product answer is never retried), (3) stay bounded (at most 3 attempts
+  by default), and (4) print
+  `FLAKY <row>: <cause>, <n> attempts` whenever a retry ran and reached a conclusive attempt (prefer `suite().retry(...)`
+  for new sites, or `suite().flaky(...)` / `flakyLine(...)` in `test/gate/suite.ts`). `test/gate/run.ts` collects `FLAKY`
+  lines into the tally and receipt, `merge-receipts.ts` carries them across shards (and annotates reruns/retries on CI),
+  and `--strict-flaky` (`GATE_STRICT_FLAKY=1`) fails the gate on any `FLAKY` line.
+
 The description:
 10. **State the test budget:** suites added and removed, gate seconds added (time the new or changed suites
     with `bun test/gate/run.ts <suite>`; `test/gate/suite-times.json` holds the current per-suite times), and test

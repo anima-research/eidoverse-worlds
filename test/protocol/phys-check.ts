@@ -317,6 +317,7 @@ function playground(name) {
   ok(!fs.existsSync(`${root}worlds/${ghost}.jsonl`), "L …and nothing was written");
   const dry = call(ghost, "sage", "create-world", { title: "x", dry: true }); ok(dry.ok && dry.dry && !fs.existsSync(`${root}worlds/${ghost}.jsonl`), "L create-world honours dry", dry);
   const W = playground("pc-l");
+  const box = call(W, "rowan", "set", { id: "@world", component: "bounds", value: { min: [-20, -50, -20], max: [20, 12, 20] } }); ok(box.ok, "L setup: this world is a 40 m box, set explicitly (the edge rows below lean on it, not on the founding default)", box);
   call(W, "rowan", "create", { id: "crate-2", model: "crate", components: { physics: { kind: "dynamic" } }, place: { at: [2, 0] } });
   const b2 = call(W, "rowan", "inspect", { id: "crate-2" });
   const stacked = b2.ok && b2.world.pos[1] > 0.5; // placed `at` the same spot lands on top of crate-1

@@ -23,6 +23,10 @@ export type Opts = {
   print?: (kind: "ok" | "fail" | "na", what: string, detail: string) => void;
   onFail?: () => void;
 };
+/** Canonical countable line for an in-row retry after a named inconclusive attempt (run.ts collects these into tally+receipt). */
+export const flakyLine = (id: string, cause: string, attempts: number): string =>
+  `FLAKY ${id}: ${cause}, ${attempts} attempt${attempts === 1 ? "" : "s"}`;
+
 /** Why a POSIX file-mode row can't apply here, or null where modes exist. */
 export const NO_MODES = process.platform === "win32" ? "Windows has no POSIX file modes (stat says 666 for any writable file); the file is only as private as its directory's ACL" : null;
 export function suite(tag: string, o: Opts = {}) {
@@ -56,8 +60,22 @@ export function suite(tag: string, o: Opts = {}) {
   };
   /** A row this host can't observe, said as the gate's `OPTIONAL <id>: <why>` line (run.ts lists them): accounted for, never counted. */
   const optional = (id: string, why: string): void => { if (!activeRuns(id)) return; seen.add(id); console.log(`OPTIONAL ${id}: ${why}`); };
+  /** An in-row retry ran after a named inconclusive attempt: always printed as `FLAKY <id>: <cause>, <n> attempts` for run.ts to tally. */
+  const flaky = (id: string, cause: string, attempts: number): void => { console.log(flakyLine(id, cause, attempts)); };
+  /** Run `fn(attempt)` up to `max` times (clamped to 1..3, default 3) while `inconclusive(r)` holds; prints `FLAKY` on recovery, or fails by name when every attempt is inconclusive. */
+  const retry = async <T>(id: string, cause: string, opts: { max?: number; inconclusive: (r: T) => boolean }, fn: (attempt: number) => T | Promise<T>): Promise<T> => {
+    const raw = opts.max ?? 3;
+    const max = Number.isFinite(raw) ? Math.max(1, Math.min(3, Math.trunc(raw))) : 3;
+    let res!: T;
+    for (let attempt = 1; attempt <= max; attempt++) {
+      res = await fn(attempt);
+      if (!opts.inconclusive(res)) { if (attempt > 1) flaky(id, cause, attempt); return res; }
+    }
+    ok(false, `${id}: inconclusive on all ${max} attempts (${cause})`, res);
+    return res;
+  };
   return {
-    ok, optional,
+    ok, optional, flaky, retry,
     check: (what: string, cond: unknown, detail?: unknown): void => ok(cond, what, detail),
     na,
     /** `file`'s POSIX mode is `want`; not applicable where there are no modes (NO_MODES). */
