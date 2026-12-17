@@ -61,6 +61,8 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a hint: false key offered to open a locked door", "protocol/authority/use.js", " && !(CTX.seen && h.hint === false)", "", ["IN3"]],
   ["undo says whose act it is before the reader's gate", "protocol/authority/undo.js", "  if (a.act !== undefined) seenGate(", "  if (false) seenGate(", ["IN12"]],
   ["undo: someone else's act is a reader's own", "protocol/authority/undo.js", "const r = t?.actor === ctx.actor ? result(t.seq) : null", "const r = t ? result(t.seq) : null", ["IN12"]],
+  ["a reader's own undo isn't theirs to redo", "protocol/authority/undo.js", "t?.actor === ctx.actor && t.verb === \"undo\"; i++)", "false; i++)", ["IN12"]],
+  ["a redo of a reader's own use needs build", "protocol/authority/undo.js", "E[uq]?.actor === ctx.actor && E[uq].verb === \"undo\"; i++)", "false; i++)", ["IN12"]],
   ["a bare undo names whose change was latest to a reader without inspect", "protocol/authority/undo.js", " && last.actor !== ctx.actor && !CTX.seen ? ", " && last.actor !== ctx.actor ? ", ["IN12"]],
   ["expect names a hidden thing as it is", "protocol/authority.js", "  if (Array.isArray(args.expect)) for (const x of args.expect) if (x && typeof x === \"object\") swap(x, \"id\");\n", "", ["IN2", "IN9"]],
   ["the request entry records the stand-in id", "protocol/authority/writes.js", "body: UP.unalias ? UP.unalias(body) : body });", "body });", ["IN9"]],
@@ -112,7 +114,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a refusal names a hidden thing by its label", "protocol/authority/blueprints.js", "if (unseen(id)) return \"something\";", "", ["IN8"]],
   ["text names a hidden thing by its id", "protocol/authority/refuse.js", "const idSaid = (id) => (unseen(String(id)) ? \"something\" : String(id));", "const idSaid = (id) => String(id);", ["IN8", "IN16"]],
   ["pauseScripts inspects", "protocol/perceive.js", "export const inspects = (eff) => eff?.can?.inspect === true;", "export const inspects = (eff) => eff?.can?.inspect === true || eff?.can?.pauseScripts === true;", ["IN23"]],
-  ["undo judges an act's writes before the reader's gate", "protocol/authority/undo.js", "const seenGate = (t, seq = t?.seq) => { if (!CTX.seen) return;", "const seenGate = (t, seq = t?.seq) => { if (true) return;", ["IN12"]],
+  ["undo judges an act's writes before the reader's gate", "protocol/authority/undo.js", "const seenGate = (t0, seq = t0?.seq) => { if (!CTX.seen) return;", "const seenGate = (t0, seq = t0?.seq) => { if (true) return;", ["IN12"]],
   ["undo: a use of a thing the reader can't perceive", "protocol/authority/undo.js", " && CTX.seen(id) && ops.every(", " && ops.every(", ["IN12"]],
   ["undo: a use whose writes reached other things", "protocol/authority/undo.js", "ops.every((o) => o.id === id && o.comp !== undefined && perceivedComp(id, o.comp) && !places(o.op, o.comp));", "true;", ["IN12"]],
   ["undo: a role on @world isn't taken back", "protocol/authority/undo.js", "const roles = ops.every(", "const roles = false && ops.every(", ["IN12"]],
@@ -528,7 +530,7 @@ const cases: Case[] = [
       set(s, "olive", "hidden", true, "crate"); const d = s.call("vic", "drop", { id: "crate" });
       return { g, d: show(d), held: !!s.w().presence.holds.crate }; },
     good: (o) => o.g === "ok" && o.d === "ok" && o.held === false },
-  { id: "IN12", what: "undo, to a reader without inspect, is decided from the act alone, before anything it touched is read: undoing their own put answers alike whether or not a hidden prop now sits where the thing was; a pull whose writes reached a hidden ball is refused without naming it; a use of a thing hidden since answers as one deleted since; a use that wrote an inspection component answers alike whether or not a builder changed it since; an act number not theirs answers alike whoever's it is or whether it is an act at all, and someone else's act, a role write included, is never theirs to take back (a keeper with editOthers), nor does their bare undo name anyone; their own knock, and a role a steward (grantRoles, no inspect) set, are taken back", run(s) {
+  { id: "IN12", what: "undo, to a reader without inspect, is decided from the act alone, before anything it touched is read: undoing their own put answers alike whether or not a hidden prop now sits where the thing was; a pull whose writes reached a hidden ball is refused without naming it; a use of a thing hidden since answers as one deleted since; a use that wrote an inspection component answers alike whether or not a builder changed it since; an act number not theirs answers alike whoever's it is or whether it is an act at all, and someone else's act, a role write included, is never theirs to take back (a keeper with editOthers), nor does their bare undo name anyone; their own knock (and their undo of it, a redo), and a role a steward (grantRoles, no inspect) set, are taken back", run(s) {
       const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
       const rel = (r: any) => JSON.stringify(r?.refused ?? r).replace(/"(seq|act|head|txn)":("[^"]*"|\d+)/g, "").replace(/act \d+/g, "act N");
       const putThen = (at: number[]) => { const t = session(); cast(t);
@@ -548,6 +550,9 @@ const cases: Case[] = [
       const knockThen = (after: (t: any) => any) => { const t = session(); room(t); const k = show(t.call("vic", "use", { id: "door", action: "knock" })); after(t); return [k, rel(t.call("vic", "undo", {}))]; };
       // the door is locked (room): its owner hides or deletes it through the lock
       const [, hid] = knockThen((t) => t.call("olive", "set", { id: "door", component: "hidden", value: true, throughLock: true })), [, gone] = knockThen((t) => t.call("olive", "delete", { id: "door", throughLock: true })), [k, kept] = knockThen(() => {});
+      // …and their own undo of it is theirs to take back too (a redo): the knock is back
+      const redo = (() => { const t = session(); room(t); t.call("vic", "use", { id: "door", action: "knock" }); const u = t.call("vic", "undo", {});
+        return [show(u), show(t.call("vic", "undo", { act: u.act })), t.w().state().entities.door?.c.description ?? null].join(); })();
       // newcomers hold basic here, so taking nick's grant back gives him nothing the steward doesn't hold
       const st = session(); cast(st); set(st, "olive", "default-role", { role: "basic" }); set(st, "olive", "role-defs", { steward: { name: "Steward", rank: 150, can: { grantRoles: true } } }); role(st, "sue", { role: "steward" });
       const g = show(set(st, "sue", "roles:nick", { role: "basic" })), su = show(st.call("sue", "undo", {}));
@@ -563,11 +568,11 @@ const cases: Case[] = [
         if (touched) t.call("olive", "set", { id: "door", component: "zz/count", value: { n: 7 } });
         return rel(t.call("vic", "undo", {})); };
       const dUntouched = draft(false), dTouched = draft(true);
-      return { p1, p2, there, far, pull, lever, acts, kay, kip, hid, gone, k, kept, g, su, dUntouched, dTouched, sueI: P.inspects(eff(st, "sue")), nick: "roles:nick" in st.w().state().entities["@world"].c }; },
+      return { p1, p2, there, far, pull, lever, acts, kay, kip, redo, hid, gone, k, kept, g, su, dUntouched, dTouched, sueI: P.inspects(eff(st, "sue")), nick: "roles:nick" in st.w().state().entities["@world"].c }; },
     good: (o) => o.p1 === "ok" && o.p2 === "ok" && o.there === o.far && /"code":"rights"/.test(o.there) && o.pull === "ok" && /"code":"rights","reason":"undoing act \d+ changes how the world is made/.test(o.lever) && !/ball/.test(o.lever)
       && new Set(o.acts).size === 1 && /"code":"rights"/.test(o.acts[0]) && o.kay === "ok,ok,false,rights"
       && o.kip.role === o.kip.other && /"code":"rights"/.test(o.kip.role) && /"code":"nothing","reason":"nothing of yours to undo"/.test(o.kip.bare) && !/olive|sue|latest/.test(o.kip.bare)
-      && o.hid === o.gone && /"code":"rights"/.test(o.hid) && o.dTouched === o.dUntouched && /"code":"rights"/.test(o.dTouched) && o.k === "ok" && /"ok":true/.test(o.kept) && o.g === "ok" && o.su === "ok" && o.sueI === false && o.nick === false },
+      && o.hid === o.gone && /"code":"rights"/.test(o.hid) && o.dTouched === o.dUntouched && /"code":"rights"/.test(o.dTouched) && o.k === "ok" && /"ok":true/.test(o.kept) && o.redo === "ok,ok,knocked" && o.g === "ok" && o.su === "ok" && o.sueI === false && o.nick === false },
   { id: "IN13", what: "the one write a reader without inspect may make is a role on @world, one at a time: a steward (grantRoles alone) grants a role, and deleting a role that isn't there names only @world's perceived components; a role on any other thing, and any batch, is refused before anything it names is read, so a batch naming a hidden thing answers as one naming nothing", run(s) { room(s);
       set(s, "olive", "role-defs", { steward: { name: "Steward", rank: 150, can: { grantRoles: true } } }); role(s, "sue", { role: "steward" });
       set(s, "olive", "hesperus/notes", { plan: "the trap" });   // a namespaced draft no client draws: inspection

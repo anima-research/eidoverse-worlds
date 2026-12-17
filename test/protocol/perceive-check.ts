@@ -32,6 +32,7 @@
 //        offer on the hidden screen is answered
 //   WB16 (no server) a physics entry, a proxy whose simulation stops reading a collider or mesh, a keyed motion and a
 //        water-exclusion's bodies all go through the one projection (perceive.js wireValue, entryFor, flipsBetween)
+//   WB17 (no server) the join snapshot's physics (lifted, launched, the sim's statics, boxes and contacts) too (physicsFor)
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -65,6 +66,9 @@ const MUTANTS = [
   ["a delete of a thing never sent is sent", "shared/protocol/perceive.js", "    if (o.op === \"delete\" && o.comp === undefined) { if (before(id)) keep(i, raw[i]); return; }", "    if (o.op === \"delete\" && o.comp === undefined) { keep(i, raw[i]); return; }", ["WB1"]],
   ["every component of a proxy is sent", "shared/protocol/perceive.js", "(kind === \"proxy\" ? PLACES.has(baseOf(k)) || (c ? simActive(c).includes(k) : !!simOf(k))", "(kind === \"proxy\" ? true", ["WB3"]],
   ["a debug line written while its reader inspected told after a demotion", "server/messages.ts", " && e.inspects === false", "", ["WB12"]],
+  ["the join snapshot's physics spread as it is", "server/sight.ts", "const physics = physicsFor(ph,", "const physics = ph; void (physicsFor, ph,", ["WB17"]],
+  ["a flight's thrower told as stored in the join snapshot", "shared/protocol/perceive.js", "...(l.by !== undefined ? { by: who(l.by) } : {})", "...(l.by !== undefined ? { by: l.by } : {})", ["WB17"]],
+  ["the snapshot's statics told whole", "shared/protocol/perceive.js", "statics = things(sim.statics),", "statics = sim.statics,", ["WB17"]],
   ["a physics entry names a thing the viewer gets nothing of", "shared/protocol/perceive.js", "    if (typeof b.id === \"string\" && !after(b.id) && !before(b.id)) return { ...e, body: {} };\n", "", ["WB16"]],
   ["a physics entry names who handled it as stored", "shared/protocol/perceive.js", "const h = Array.isArray(b.handled) ? b.handled.map((a) => actorSeen(a, seen)) : null;", "const h = null;", ["WB16"]],
   ["a proxy's simulated set changing is no flip", "shared/protocol/perceive.js", "(before.get(id) !== k || (k === \"proxy\" && before.sims?.get(id) !== after.sims?.get(id)))", "before.get(id) !== k", ["WB16"]],
@@ -504,6 +508,25 @@ if (runs("WB16")) {
   ok(!lift.includes("gem") && launch.includes('"rock"') && launch.includes("script:@world") && !launch.includes("gem") && o.off.includes("wall") && !o.offWall.includes("mesh") && !o.offWall.includes("collider") && o.gone.includes("wall")
       && o.gate.includes("motion:hinge") && /"motion:hinge"/.test(o.hingeLive) && /"pool-b"/.test(o.exWire) && !/pool-a/.test(o.exWire) && /"pool-b"/.test(o.exLive) && !/pool-a/.test(o.exLive),
     "WB16 every entry a viewer without inspect is sent goes through the one projection: a physics entry names no thing they get nothing of (a proxy's launch still goes, a hidden thing's script handling it as @world's); a change to what a proxy's simulation reads sends a fresh cut; a keyed motion places a proxy; a reference in a simulated component (water-exclusion) to a thing they get nothing of is taken out", o);
+}
+
+// ---- WB17: the join snapshot's physics through the same rule (server/sight.ts snapshotFor, by hand: no server) ----
+if (runs("WB17")) {
+  const { Sight } = await import(ENGINE + "/server/sight.ts");
+  const box = { shape: "box", size: [1, 1, 1] };
+  const ents = { cup: { model: "cupmodel", physics: { kind: "dynamic" } }, gem: { hidden: true, model: "gemmodel", collider: { enabled: false }, physics: { kind: "dynamic", shape: "box" } },
+    rock: { hidden: true, mesh: box } };
+  const st = { entities: Object.fromEntries(Object.entries(ents).map(([id, c], i) => [id, { born: i, c: { transform: tf([i, 0, 0]), ...c } }])) };
+  const w = { clients: new Set(), log: { live: { state: () => st }, rightsOf: () => ({ can: {} }) } };
+  const ph = { clock: 5, spec: { engine: "eidosim@1.0.0" }, foreign: false, lifted: ["gem", "rock"], zz: "gem",
+    launched: { cup: { seq: 9, cause: 8, by: "script:gem", handled: ["u-ann", "script:gem"], woken: true, zz: "gem" }, gem: { seq: 10, by: "u-ann" } },
+    launches: { 9: { seq: 9, kind: "physics", actor: "script:gem", cause: 8, verb: "launch", body: { id: "cup", p: [0, 0, 0], v: [0, 0, 0], handled: ["script:gem"] } } },
+    sim: { epoch: { engine: "eidosim@1.0.0" }, tick: 3, terrain: null, bodies: { cup: { uid: 1 }, gem: { uid: 2 } }, statics: { rock: { uid: 3 }, gem: { uid: 4 } },
+      boxes: { cupmodel: { half: [1, 1, 1] }, gemmodel: { half: [1, 1, 1] } }, e2: { nextUid: 5, stepNo: 2, impulses: [["1:3", 0.1], ["1:4", 0.2]], manifolds: [], pairs: [["2:3", 1]] }, zz: "gem" } };
+  const out = new Sight(w).snapshotFor({ actorId: "u-vic" }, { seq: 1, state: {}, physics: ph }).physics, told = JSON.stringify(out);
+  ok(!told.includes("gem") && out?.lifted?.join() === "rock" && out?.launched?.cup?.by === "script:@world" && out?.launched?.cup?.handled?.join() === "u-ann,script:@world"
+      && out?.launched?.cup?.woken === true && !!out?.sim?.statics?.rock && !!out?.sim?.bodies?.cup && !!out?.sim?.boxes?.cupmodel && out?.sim?.e2?.impulses?.length === 1 && out?.clock === 5,
+    "WB17 the join snapshot's physics reaches a viewer without inspect through the same rule as the log: what is lifted, who threw a flight, the statics, the model boxes and the contact cache name nothing they get nothing of, and a field the rule doesn't list isn't sent", told.slice(0, 600));
 }
 
 ann.close(); vic.close();

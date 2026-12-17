@@ -400,7 +400,8 @@ function legacyPlace(ag: ToolAgent, name: string): { x: number; z: number; what:
 
 const CHECK_MODEL = async (ag: WorldAgent, a: Record<string, any>, ms = 3 * HTTP_READ_MS) => {
   const e = a.id ? ag.entities.get(String(a.id)) : null;
-  if (a.id && !e) return fail(`no thing called "${a.id}" here`);
+  // a hidden proxy answers as no thing at all, as plain measure and inspect do (perceive.js)
+  if (a.id && (!e || !ag.seesThing(String(a.id)))) return fail(`no thing called "${a.id}" here`);
   const lib = String(e?.model ?? a.lib ?? "");
   if (!lib) return fail("measure {check: true} needs the id of a placed model, or a library path");
   let r: any;

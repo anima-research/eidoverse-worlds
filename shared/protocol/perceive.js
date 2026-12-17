@@ -339,6 +339,27 @@ export function entryFor(e, viewer, before, after, st = null) {
   return { ...e, op: "batch", body: { ops: kept.map((o) => (e.op === "batch" || o.op ? o : { op: e.op, ...o })), ...(cascade.length ? { cascade } : {}) } };
 }
 
+/** The physics snapshot (simlayer.js simSnapshotOf) for a viewer without inspection, each field read by where it stands
+ *  and a field not listed here not sent, as a reply is (PROTOCOL §7 "On the wire"). `gets`: kindFor; `seen`: perceives;
+ *  `entry`: a launch through entryFor; `models`: the model files the viewer's fold names. */
+export function physicsFor(ph, gets, seen, entry, models) {
+  if (!isObj(ph)) return ph;
+  const things = (o) => (isObj(o) ? Object.fromEntries(Object.entries(o).filter(([id]) => gets(id))) : {});
+  const who = (a) => actorSeen(a, seen), plain = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === "number" || typeof v === "boolean"));
+  const launched = Object.fromEntries(Object.entries(things(ph.launched)).map(([id, l]) => [id, !isObj(l) ? l
+    : { ...plain(l), ...(l.by !== undefined ? { by: who(l.by) } : {}), ...(Array.isArray(l.handled) ? { handled: l.handled.map(who) } : {}) }]));
+  const launches = Object.fromEntries(Object.entries(isObj(ph.launches) ? ph.launches : {}).map(([q, e]) => [q, entry(e)]));
+  let sim = ph.sim;
+  if (isObj(sim)) { const bodies = things(sim.bodies), statics = things(sim.statics), uids = new Set([...Object.values(bodies), ...Object.values(statics)].map((b) => b?.uid));
+    // the contact cache, keyed "uid:uid": only pairs of bodies sent
+    const pairs = (M) => (Array.isArray(M) ? M.filter((x) => Array.isArray(x) && String(x[0]).split(":").every((u) => uids.has(+u))) : []);
+    const e2 = isObj(sim.e2) ? { nextUid: sim.e2.nextUid, stepNo: sim.e2.stepNo, impulses: pairs(sim.e2.impulses), manifolds: pairs(sim.e2.manifolds), pairs: pairs(sim.e2.pairs) } : sim.e2 ?? null;
+    sim = { epoch: sim.epoch ?? null, tick: sim.tick, terrain: sim.terrain ?? null, bodies, statics, e2,
+      boxes: Object.fromEntries(Object.entries(isObj(sim.boxes) ? sim.boxes : {}).filter(([m]) => models.has(m))) }; }
+  return { clock: ph.clock, spec: ph.spec ?? null, foreign: !!ph.foreign, sim: sim ?? null, launched, launches,
+    lifted: Array.isArray(ph.lifted) ? ph.lifted.filter((id) => gets(id)) : [], ...(ph.unknownEpoch ? { unknownEpoch: true } : {}), ...(ph.unknownHold ? { unknownHold: true } : {}) };
+}
+
 /** The ids whose kind changed for a viewer without inspection between two base maps (a thing hidden, shown, switched
  *  off or on, moved under or out of a hidden thing, or one that became or stopped being a proxy), and proxies whose
  *  simulation reads something else now (a collider switched off, a mesh deleted). Created and deleted ids are not flips:

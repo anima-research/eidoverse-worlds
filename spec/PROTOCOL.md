@@ -1311,7 +1311,7 @@ one projection every reader goes through.
   named is read, and a live drag isn't relayed. A role that stores `inspect: false` beside `build` builds nothing. The one
   write they may make is a role on `@world`, one request at a time. Their `undo` is decided from the act alone, before
   anything it touched is read: it takes back only their own acts, a use of a thing they perceive (when that use wrote only to
-  it) or a role they set on `@world`, and answers `rights` to anything else, whoever's act it is and whether or not it
+  it) or a role they set on `@world`, or their own undo of one (a redo), and answers `rights` to anything else, whoever's act it is and whether or not it
   is one; a bare `undo` with nothing of theirs to take back names no one else. Naming such a thing in any other
   request answers exactly as naming a thing that isn't there does: `not-found`, with suggestions drawn only from what
   they perceive, and nothing is appended (the flight recorder keeps what they sent, §7). A refusal that meets such a thing (a body walking into
@@ -1346,7 +1346,7 @@ one projection every reader goes through.
 - The live log is filtered the same way. Ops on a thing that wasn't sent, or on a component that isn't, are dropped. A
   perceived value is projected as in the snapshot; when nothing of it is left, the op is sent as that component's
   delete. A launch, lift or catch of a thing it gets nothing of is sent with an empty body. Someone else's request body is sent as its §12 `{commitment}` stub, because a request's arguments can carry
-  whole components. The physics snapshot's flights (the launches that threw what is flying) go through the same rule.
+  whole components. The join's physics snapshot (what flies and who threw it, what is held up, the simulation's bodies, statics and contacts) goes through the same rule.
 - When something becomes hidden or shown, a proxy's simulation stops or starts reading something (its collider
   switched off, its mesh deleted), or a connection's rights change, that connection is sent a fresh cut: a
   `view` message holding a new fold and its seq. Nothing else about the join changes. Each connection gets at most one

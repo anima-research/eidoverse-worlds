@@ -4,7 +4,7 @@
 // never sent, or take back what was), so that connection gets a fresh cut of the world instead: a `view` message, at
 // most one per connection per VIEW_MS however many flips land in between.
 import { opsOf } from "../shared/protocol/fold.js";
-import { actorSeen, baseKinds, entryFor, flipsBetween, inspects, kindFor, touchesSight, wireStateFor } from "../shared/protocol/perceive.js";
+import { actorSeen, baseKinds, entryFor, flipsBetween, inspects, kindFor, physicsFor, touchesSight, wireStateFor } from "../shared/protocol/perceive.js";
 import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 
@@ -38,18 +38,16 @@ export class Sight {
   inspects(c: Client): boolean { return !!c.actorId && inspects(this.w.log.rightsOf(c.actorId)); }
   private kinds(): Map<string, string> { return (this.base ??= baseKinds(this.w.log.live.state())); }
 
-  /** The join snapshot (server/worldlog.ts clientSnapshot) as this connection is sent it: its fold, and the physics
-   *  snapshot's flights (which bodies fly, and the launch entries that threw them), through the same rule as the log. */
+  /** The join snapshot (server/worldlog.ts clientSnapshot) as this connection is sent it: its fold, and its physics
+   *  snapshot (perceive.js physicsFor), through the same rule as the log. */
   snapshotFor(c: Client, snap: Any): Any {
     c.sightAll = this.inspects(c);
     if (c.sightAll) return snap;
     const st = this.w.log.live.state(), base = this.kinds(), viewer = { all: false, actor: c.actorId ?? null };
-    const has = (id: string) => kindFor(viewer, base, id), keep = (o: Any) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o).filter(([id]) => has(id))) : o);
-    const ph = snap.physics;
-    const physics = ph && typeof ph === "object" ? { ...ph, launched: keep(ph.launched),
-      launches: Object.fromEntries(Object.entries(ph.launches ?? {}).map(([q, e]) => [q, wireEntry(entryFor(e, viewer, has, has, st))])),
-      ...(ph.sim?.bodies ? { sim: { ...ph.sim, bodies: keep(ph.sim.bodies) } } : {}) } : ph;
-    return { ...snap, state: wireStateFor(st, viewer, base), ...(ph !== undefined ? { physics } : {}), ...(snap.holds ? { holds: this.holdsFor(c, snap.holds) } : {}) };
+    const has = (id: string) => kindFor(viewer, base, id), ph = snap.physics, state = wireStateFor(st, viewer, base);
+    const models = new Set(Object.values<Any>(state).map((e) => e?.c?.model?.v).filter((m) => typeof m === "string"));
+    const physics = physicsFor(ph, (id: string) => has(id) !== undefined, (id: string) => has(id) === "seen", (e: Any) => wireEntry(entryFor(e, viewer, has, has, st)), models);
+    return { ...snap, state, ...(ph !== undefined ? { physics } : {}), ...(snap.holds ? { holds: this.holdsFor(c, snap.holds) } : {}) };
   }
 
   /** The thing ids a connection may be told of in a frame beside the log (holds, drag, drive, the join's model files):
