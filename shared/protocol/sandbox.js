@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { jcs, isEntityId, isComponent } from "./fold.js";
-import { LIMITS, isParamName, API, limitsOf } from "./scriptrules.js";
+import { LIMITS, isParamName, API } from "./scriptrules.js";
 import { materialize } from "./componentspec.js";
 import { isEido, modelWord } from "../eido.js";
 
@@ -166,7 +166,7 @@ export function makeHost(x) {
   const finish = (vm) => {
     if (stop) return { ok: false, ...stop, logs, fuel: vm.fuel };
     if (vm.fail) return { ok: false, ...vm.fail, logs, fuel: vm.fuel };
-    return { ok: true, ran: vm.ran, ops, says, bodies, uses, reads: reads.near.length || reads.count.length || reads.names ? { ...(reads.near.length ? { near: reads.near } : {}), ...(reads.count.length ? { count: reads.count } : {}), ...(reads.names ? { names: reads.names } : {}) } : null, logs, fuel: vm.fuel, limits: limitsOf(L, x.api ?? API) };
+    return { ok: true, ran: vm.ran, ops, says, bodies, uses, reads: reads.near.length || reads.count.length || reads.names ? { ...(reads.near.length ? { near: reads.near } : {}), ...(reads.count.length ? { count: reads.count } : {}), ...(reads.names ? { names: reads.names } : {}) } : null, logs, fuel: vm.fuel };
   };
   return { call, finish, limits: L, input: { self: x.self, key: x.key, knobs: x.knobs ?? {}, now: x.now, seed: x.seed } };
 }

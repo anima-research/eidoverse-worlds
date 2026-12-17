@@ -190,7 +190,7 @@ const scan = (rel: string) => offenders.push(...offendersIn(readFileSync(path.jo
 const walk = (dir: string) => {
   for (const n of readdirSync(path.join(root, dir))) {
     const rel = `${dir}/${n}`;
-    if (n === 'node_modules' || rel === 'shared/protocol') continue;   // the authority's: never sees a key event, and its `.code` is a refusal's
+    if (n === 'node_modules') continue;
     if (statSync(path.join(root, rel)).isDirectory()) walk(rel);
     else if (rel.endsWith('.js') && !TRANSLATOR.has(rel)) scan(rel);
   }

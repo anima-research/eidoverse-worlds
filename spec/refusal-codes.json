@@ -312,7 +312,7 @@
    "when": "more scripts than script-settings.max"
   },
   "too-costly": {
-   "meaning": "more of the authority's time than one request may have",
+   "meaning": "more counted work than one request may have",
    "when": "a request past the work budget (counted: the same on every host)"
   },
   "busy": {

@@ -508,5 +508,5 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
   - role-defs: inspection → perception (every visitor is now sent it)
   - capacity: inspection → perception (every visitor is now sent it)
 - 2026-12-17: normative: ruling 1 (R 12-16): the request work clock refuses busy (the host's shared thread, never the request's size); too-costly is the counted work budget only
-  - refusal too-costly: {"meaning":"more of the authority's time than one request may have","when":"a request past the work budget"} → {"meaning":"more of the authority's time than one request may have","when":"a request past the work budget (counted: the same on every host)"}
+  - refusal too-costly: {"meaning":"more of the authority's time than one request may have","when":"a request past the work budget"} → {"meaning":"more counted work than one request may have","when":"a request past the work budget (counted: the same on every host)"}
   - refusal busy: {"meaning":"not now","when":"an engine cut with things in flight (without force), or the scripts' share of the second is spent"} → {"meaning":"not now","when":"an engine cut with things in flight (without force), the scripts' share of the second is spent, or a request ran past its time on the authority's thread (the host's load, never the request's size)"}

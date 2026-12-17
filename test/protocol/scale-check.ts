@@ -90,6 +90,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["the busy meter's cap as shipped", "server/requestwire.ts", "ms: scaledMs(3000, 10_000)", "ms: scaledMs(30000, 10_000)", ["Q4c"]],
   ["a drive sample is charged to the busy meter", "server/messages.ts", "const { r: got, no } = chargeBusy(c, () => w.log!.requestSync(", "const { r: got, no } = ((c: any, f: any) => ({ r: f(), no: null }))(c, () => w.log!.requestSync(", ["Q4d"]],
   ["whois is on the busy meter", "server/requestwire.ts", "      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", "      if (verb === \"whois\") { reply(whois(w, args)); return; }\n      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", ["Q4d"]],
+  ["a whois is charged its own time on the busy meter", "server/requestwire.ts", "r = whois(w, args); spent.ms = performance.now() - t0;", "r = whois(w, args);", ["Q4d"]],
   ["the busy meter checks each request", "server/requestwire.ts", "?? busy.check(c, Date.now()); if (no)", "?? null; if (no)", ["Q4c"]],
   ["the busy meter is told how long each request took", "server/requestwire.ts", "if (mark) mark.ms = ms; spent.ms = ms;", "if (mark) mark.ms = ms;", ["Q4c"]],
   ["reads per connection: a read is charged when it answers", "server/readmeter.ts", "set ms(v: number) { this.#ms = v; this.t = this.clock(); }", "set ms(v: number) { this.#ms = v; }", ["Q4b"]],
@@ -362,7 +363,7 @@ const cases: Case[] = [
       });
       return { got, why: why[3], scale: RM.METER_SCALE, cap: 3000 * RM.METER_SCALE }; },
     good: (o) => o.scale === 1 && o.cap === 3000 && o.got?.join() === "ok,ok,ok,rate" && (o.why ?? "").includes(`took ${o.cap} ms of the server's time in 10 s (at most ${o.cap};`) },
-  { id: "Q4d", what: "a drive sample and a whois are on the busy meter too (Carbon 12-16): three drives that each held the authority 1 s leave the connection's next request refused \"rate\", and a whois then is refused, not answered", async run() {
+  { id: "Q4d", what: "a drive sample and a whois are on the busy meter too (Carbon 12-16): three drives that each held the authority 1 s leave the connection's next request refused \"rate\", and a whois then is refused, not answered; a whois is charged its own time, so one that held the authority for the whole cap leaves the next request refused", async run() {
       const RW = await imp1("server/requestwire.ts").catch(() => null), MS = await imp1("server/messages.ts").catch(() => null); if (!RM?.authorityTime || !RW || !MS) return { missing: true };
       const me: any = { id: "me", actorId: "u-meterdrivemeterdrive" }; let drives = 0; const sent: any[] = [];
       const w: any = { name: "meter", clients: new Set([me]), debug: () => {}, broadcast: () => {}, log: { roleOf: () => null, bannedHere: () => false, mutedHere: () => false, knownIds: () => [], live: {},
@@ -375,8 +376,15 @@ const cases: Case[] = [
         for (let i = 0; i < 3; i++) MS.MESSAGES.drive({ c: me, ws }, { type: "drive", id: "cart", pos: [0, 0, 0], q: [0, 0, 0, 1] });
         req = await ask("set", { id: "@world", component: "note", value: 1 }); who = await ask("whois", { name: "someone" });
       });
-      return { drives, snaps: sent.filter((m) => m.snap).length, req: req.reply?.refused?.code ?? "ok", who: who.reply?.refused?.code ?? (who.reply?.ok ? "answered" : "?") }; },
-    good: (o) => o.drives === 3 && o.snaps === 0 && o.req === "rate" && o.who === "rate" },
+      // a whois is charged its own time: one that holds the authority for the connection's whole cap leaves its next request refused
+      const you: any = { id: "you", actorId: "u-meterwhoismeterwhoi" }; let P = 0, slow = 0;
+      const w2: any = { ...w, name: "meter2", clients: new Set([you]), log: { ...w.log, knownIds: () => { slow++; P += RW.BUSY.ms; return []; } } }; you.world = w2;
+      const ask2 = (verb: string, args: any) => new Promise<any>((res) => RW.REQUEST_MESSAGES.request({ c: you, ws: { send: (d: string) => res(JSON.parse(d)) }, expel: () => {}, sweep: () => {} }, { type: "request", id: 1, verb, args }));
+      let slowWho: any, after: any;
+      await withFakeClock({ date: true, perf: () => P }, async () => { slowWho = await ask2("whois", { name: "someone" }); after = await ask2("set", { id: "@world", component: "note", value: 1 }); });
+      return { drives, snaps: sent.filter((m) => m.snap).length, req: req.reply?.refused?.code ?? "ok", who: who.reply?.refused?.code ?? (who.reply?.ok ? "answered" : "?"),
+        slow, slowWho: slowWho.reply?.ok === true ? "answered" : slowWho.reply?.refused?.code ?? "?", after: after.reply?.refused?.code ?? "ok" }; },
+    good: (o) => o.drives === 3 && o.snaps === 0 && o.req === "rate" && o.who === "rate" && o.slow === 1 && o.slowWho === "answered" && o.after === "rate" },
   { id: "Q5", what: "settling orphaned holds at load is bounded: 400 holders left by a crash end quickly, the first ≤16 settled, the rest said to wait (counts and time only; how each is put down is grab-check's)", run(s) { cast(s);
       const holds: any = {}, bodies: any = {};
       for (let made = 0; made < 400;) { const ops = []; for (let k = 0; k < 50; k++, made++) ops.push({ verb: "create", args: { id: `g-${made}`, model: "book", components: { transform: T0([made % 20, 0, Math.floor(made / 20)]), grabbable: { who: "basic" } } } });

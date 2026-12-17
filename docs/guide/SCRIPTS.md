@@ -181,7 +181,7 @@ long as it rides; that field is reserved today (a write is refused), so no held 
 ```text
 812 request actor=vic        verb=use     body={args: {id: "bell1", action: "ring"}, runs: "script:bell"}
 813 request actor=script:bell1  verb=script  cause=812  body={script, src, sponsor, sponsorAt, on, trigger, event,
-                                                         head, seed, depth, engine, api, limits?, reads?, bodies?}
+                                                         head, seed, depth, engine, api, reads?, bodies?}
 814 change actor=script:bell1  cause=813    the batch: every write, all or nothing
 815 say    actor=script:bell1  cause=813
 816 request actor=script:bell1  verb=use  cause=813  body={args: {id, action, args?}, sponsor, …}   a world.use: then the
@@ -190,10 +190,12 @@ long as it rides; that field is reserved today (a write is refused), so no held 
 A timer's or a presence event's act has `cause` = the entry that made its sponsor. Replay never runs code: the fold
 reads 814. An auditor may: `shared/protocol/scriptaudit.js` folds to the body's `seq`, re-runs the source with the recorded event,
 clock (the act's `ts`), `seed`, presence `reads` and counted limits, and compares the writes. The counted limits are
-the act's api's frozen ones (`scriptrules.js` COUNTED_BY_API) with any its `limits` names over them: an act names only
-those an operator changed, so most carry none. One past the auditor's ceiling (10× its api's) isn't re-run but `skipped`.
-A re-run that fails is flagged only when it fails a count on the act's own engine; one stopped by the auditor's host
-(`time`, `unavailable`) or run on another engine is `skipped`. An act's `reads` say what was asked and
+the act's api's frozen ones (`scriptrules.js` COUNTED_BY_API), never the auditor's own. No authority records limits on
+an act, so an act that carries a `limits` field, or names an api with no row there, is flagged `limits`. A re-run that
+fails is flagged `rerun`, whatever the failure (`fuel`, `calls`, `thrown`, `syntax`, `sandbox`, …), except that these
+are `skipped`: an act that read a name (below); a stop by the auditor's own host (`time`, `unavailable`), which says
+nothing about the act; and a `fuel`, `memory` or `stack` failure of an act whose `engine` names another build than the auditor's, where a
+counted limit can fall elsewhere. An act's `reads` say what was asked and
 how much came back (`{near: [{r, n}], count: [n], names: k}`; `nearby` is recorded under `near`), never who: so a re-run
 answers `world.near` and `world.nearby` with stand-ins (each `r` away) and `world.name` with `null`. When the writes and says still match, the act is verified; when they differ and the script
 read who was near or a name, the auditor lists it as `skipped` (it can't be re-run to that result), never as verified.

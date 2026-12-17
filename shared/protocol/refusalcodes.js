@@ -77,7 +77,7 @@ export const REFUSAL_CODES = Object.freeze({
   "implausible":    { meaning: "physics wouldn't leave it there", when: "a put or place whose result floats or interpenetrates" },
   "full":           { meaning: "this world is at its entity limit", when: "a write that adds entities past capacity" },
   "too-many":       { meaning: "too many of those", when: "more scripts than script-settings.max" },
-  "too-costly":     { meaning: "more of the authority's time than one request may have", when: "a request past the work budget (counted: the same on every host)" },
+  "too-costly":     { meaning: "more counted work than one request may have", when: "a request past the work budget (counted: the same on every host)" },
   "busy":           { meaning: "not now", when: "an engine cut with things in flight (without force), the scripts' share of the second is spent, or a request ran past its time on the authority's thread (the host's load, never the request's size)" },
   "budget":         { meaning: "the script budget is spent", when: "an activation past the world's, the sponsor's or the script's hourly/per-minute budget" },
   "depth":          { meaning: "a script cascade went too deep", when: "an activation whose cause chain passes this server's cascade depth (its operator sets it, not the world's owner)" },
