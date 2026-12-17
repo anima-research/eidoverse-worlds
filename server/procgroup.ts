@@ -246,6 +246,38 @@ export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platf
   if (!ids.length) return;
   try { spawnSync("taskkill", [...ids.flatMap((p) => ["/PID", String(p)]), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: ms }); } catch { }
 }
+/** At exit on POSIX, kill a non-group-leader child (`root`, spawned attached so it stays in the suite's process group)
+ *  and every descendant found by ppid walk, waiting up to `ms` for all of them to finish exiting (non-zombie). Used by
+ *  `reapAtExit` so Chromium GPU/storage helpers cannot outlive `child.kill('SIGKILL')` and recreate profile files. */
+export function killTreeAtExit(root: number, platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): void {
+  if (platform === "win32") { killSuiteAtExit(root, "win32", ms); return; }
+  const end = performance.now() + ms, nap = new Int32Array(new SharedArrayBuffer(4));
+  const readTable = () => {
+    const left = Math.max(1, Math.ceil(end - performance.now()));
+    return (platform === "linux" ? procTable() : null) ?? psTable(left);
+  };
+  const pids = new Set<number>([root]);
+  // Pause root first (prevents respawning helpers), then freeze newly discovered descendants until stable (<= 4 passes)
+  try { process.kill(root, "SIGSTOP"); } catch { /* gone */ }
+  for (let pass = 0; pass < 4 && performance.now() < end; pass++) {
+    const t = readTable();
+    if (!t) break;
+    let added = 0;
+    for (const p of winKillPlan(root, t, false)) {
+      if (!pids.has(p)) { pids.add(p); added++; try { process.kill(p, "SIGSTOP"); } catch { /* gone */ } }
+    }
+    if (!added) break;
+  }
+  for (const p of pids) try { process.kill(p, "SIGKILL"); } catch { /* gone */ }
+  while (performance.now() < end) {
+    const t = readTable();
+    if (t) {
+      const live = new Set(t.filter((r) => !r.zombie).map((r) => r.pid));
+      if ([...pids].every((p) => !live.has(p))) return;
+    }
+    Atomics.wait(nap, 0, 0, 20);
+  }
+}
 /** A child that isn't a group leader (spawned without `detached`): the child itself on POSIX, its whole tree on Windows,
  *  where a browser's or server's own children outlive a plain kill. Never blocks, and never aims at an exited child's id. */
 export function killChild(p: { pid?: number; exitCode?: number | null; signalCode?: string | null; kill(): void } | null): void {

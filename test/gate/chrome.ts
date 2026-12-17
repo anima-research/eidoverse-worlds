@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { until } from "./wait.ts";
-import { killChild, killSuiteAtExit } from "./procgroup.ts";
+import { killChild, killTreeAtExit } from "./procgroup.ts";
 
 const SYSTEM: Record<string, string[]> = {
   win32: [
@@ -149,11 +149,12 @@ export function evaluateHeld(send: (method: string, params: Record<string, unkno
 const UNCLOSED = new Set<() => void>();
 let reapArmed = false;
 export function reapAtExit(child: { pid?: number; exitCode: number | null; signalCode: string | null; kill(sig?: NodeJS.Signals): boolean }, profile: string): () => void {
-  // on Windows the browser's own children outlive a plain kill: its tree, synchronously
+  // kill the browser and all of its helper children synchronously (taskkill /T on Windows; ppid tree + exit wait on POSIX
+  // so helpers stay in the suite's process group yet cannot outlive child.kill and recreate profile files after rmSync)
   const reap = () => {
-    if (child.exitCode == null && child.signalCode == null && child.pid) { if (process.platform === "win32") killSuiteAtExit(child.pid); else try { child.kill("SIGKILL"); } catch { /* gone */ } }
+    if (child.exitCode == null && child.signalCode == null && child.pid) killTreeAtExit(child.pid);
     // until it stays gone, for up to 3 s, sleeping synchronously ('exit' has no event loop): Windows frees a killed tree's
-    // handles a moment later (EBUSY; Bun's rmSync ignores maxRetries), and on Linux a dying browser's helpers can still write
+    // handles a moment later (EBUSY; Bun's rmSync ignores maxRetries)
     const nap = new Int32Array(new SharedArrayBuffer(4)), end = performance.now() + 3000;
     for (;;) {
       try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: next pass */ }
