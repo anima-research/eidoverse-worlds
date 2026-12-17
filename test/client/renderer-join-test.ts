@@ -39,6 +39,7 @@ function pageLoad(search: string, wire: "none" | "screenshot" | "other-hooks", j
     mock.module(L + "ui/presence.js", () => ({ presence: {} }));
     mock.module(L + "ui/chat.js", () => ({ logChat() {}, logWhisper() {}, noteTyping() {}, noteHistoryContext() {}, resyncChatAfter() {}, moderatorHeader: (w) => "From a moderator of world ‹" + w + "›, not from Eidoverse" }));
     mock.module(L + "boot.js", () => ({ markPhase() {}, refuseBoot() {}, waitBoot: async () => {} }));
+    const { CONFIG } = await import(L + "base.js");
     const net = await import(L + "net.js");
     const wire = ${JSON.stringify(wire)};
     if (wire === "screenshot") net.wireNet({ capture: async () => ({ dataUrl: "data:image/png;base64," }) });
@@ -46,9 +47,9 @@ function pageLoad(search: string, wire: "none" | "screenshot" | "other-hooks", j
     const sent = [];
     net.net.ws = { send: (s) => { const m = JSON.parse(s); if (m.type === "join") sent.push(m); }, readyState: 1 };
     for (let i = 0; i < ${joins}; i++) net.sendJoin();
-    console.log(JSON.stringify({ sent, warnings }));`;
+    console.log(JSON.stringify({ sent, warnings, drawOnDemand: CONFIG.drawOnDemand }));`;
   const r = Bun.spawnSync([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
-  try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!) as { sent: Join[]; warnings: string[] }; }
+  try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!) as { sent: Join[]; warnings: string[]; drawOnDemand?: boolean }; }
   catch { return { sent: [] as Join[], warnings: [`ERROR ${r.stderr.toString().slice(0, 300)}`] }; }
 }
 
@@ -102,6 +103,21 @@ console.log("the entry points wire what this test assumes");
   const firstStart = starts.length ? Math.min(...starts) : -1;
   check("main.js still calls start() or connect() (what the next check measures against)", firstStart >= 0, "found neither");
   check("main.js wires net_capture.js's screenshot before it first calls start() or connect()", wiredAt >= 0 && firstStart >= 0 && wiredAt < firstStart, `wired at ${wiredAt}, first start/connect at ${firstStart}`);
+  // drawOnDemand wiring (PR #527 MUST C(i)): ?renderer sets drawOnDemand, ?draw=always turns it off, and main.js
+  // disables the continuous render system, pins non-persistent full detail, and wires prepareCapture under it.
+  const drawOn = pageLoad("?renderer", "screenshot").drawOnDemand;
+  const drawAlways = pageLoad("?renderer&draw=always", "screenshot").drawOnDemand;
+  const drawPerson = pageLoad("", "screenshot").drawOnDemand;
+  const drawSpect = pageLoad("?spectate", "screenshot").drawOnDemand;
+  check("base.js sets CONFIG.drawOnDemand for ?renderer, off for ?renderer&draw=always and normal/spectate pages",
+    drawOn === true && drawAlways === false && drawPerson === false && drawSpect === false,
+    JSON.stringify({ drawOn, drawAlways, drawPerson, drawSpect }));
+  const drawBlock = m.match(/if\s*\(\s*CONFIG\.drawOnDemand\s*\)\s*\{([^\n]+)\}/)?.[1] ?? "";
+  check("main.js disables render, pins non-persistent full detail, and wires setScreenshotPrepare(prepareCapture) under CONFIG.drawOnDemand",
+    /setSystemEnabled\(\s*['"]render['"]\s*,\s*false\s*\)/.test(drawBlock)
+    && /setFullDetail\(\s*true\s*,\s*\{\s*persist:\s*false\s*\}\s*\)/.test(drawBlock)
+    && /setScreenshotPrepare\(\s*prepareCapture\s*\)/.test(drawBlock),
+    drawBlock.trim());
 }
 
 S.done();

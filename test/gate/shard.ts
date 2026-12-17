@@ -53,11 +53,15 @@ export type Receipt = { v: number; verdict: string; head: string; dirty: boolean
   tally: Record<string, { pass: number; fail: number; skip: number }>; notSelected: number; suites: SuiteResult[]; logSha256: string;
   shard?: { index: number; of: number; hash: string; assigned: string[] }; prHead?: string | null; mergeOf?: string[] | null;
   /** run.ts's OPTIONAL lines, one per name: an extension that did not run, or a row that can't be observed on this host */
-  optional?: Record<string, string> };
+  optional?: Record<string, string>;
+  /** run.ts's FLAKY lines, keyed by <suite>/<row>: in-row retries after named inconclusive attempts */
+  flaky?: Record<string, string>;
+  /** GITHUB_RUN_ATTEMPT as a positive integer on CI (1 on first try, >1 on a rerun), or null locally */
+  runAttempt?: number | null };
 
 /** Whether `got` (shard receipts, any order, unparseable ones as null) is the whole gate at `head`, split `of` ways as this
  *  checkout's SUITES and timings split it; and the merged receipt (run.ts's shape, plus `shards`). Any problem fails. */
-export function merge(got: { file: string; receipt: Receipt | null }[], o: { of: number; head: string | null; names?: string[]; times?: (platform: string) => Record<string, number>; bins?: string[][] }) {
+export function merge(got: { file: string; receipt: Receipt | null }[], o: { of: number; head: string | null; names?: string[]; times?: (platform: string) => Record<string, number>; bins?: string[][]; strictFlaky?: boolean }) {
   const problems: string[] = [];
   for (const g of got) if (!g.receipt) problems.push(`${g.file}: not a receipt`);
   const rs = got.filter((g) => g.receipt?.shard).map((g) => ({ file: g.file, r: g.receipt! }));
@@ -105,13 +109,18 @@ export function merge(got: { file: string; receipt: Receipt | null }[], o: { of:
   // under shards[]): a suite's N/A evidence on one shard must not vanish at the merge
   const optional: Record<string, string> = {};
   for (const r of shards) for (const [k, v] of Object.entries(r.optional ?? {})) if (!Object.hasOwn(optional, k)) optional[k] = v;
+  const flaky: Record<string, string> = {};
+  for (const r of shards) for (const [k, v] of Object.entries(r.flaky ?? {})) if (!Object.hasOwn(flaky, k)) flaky[k] = v;
+  if (o.strictFlaky) for (const [k, v] of Object.entries(flaky)) problems.push(`flaky ${k}: ${v}`);
+  const attempts = shards.map((r) => r.runAttempt).filter((a): a is number => typeof a === "number" && Number.isInteger(a) && a >= 1);
+  const runAttempt = attempts.length ? Math.max(...attempts) : null;
   const merged = {
     v: 1, verdict: problems.length ? "FAILED" : "PASS", head: first?.head ?? null, prHead: first?.prHead ?? null, mergeOf: first?.mergeOf ?? null, dirty: shards.some((r) => r.dirty),
     os: first?.os ?? null, runtimes: first?.runtimes ?? null, library: first?.library ?? null,
     scratch: { dir: null, kept: shards.every((r) => r.scratch?.kept) },   // per shard: shards[].scratch
-    seconds: Math.max(0, ...shards.map((r) => r.seconds)), tally, notSelected: names.length - suites.length, suites, optional,
+    seconds: Math.max(0, ...shards.map((r) => r.seconds)), tally, notSelected: names.length - suites.length, suites, optional, flaky, runAttempt,
     logSha256: createHash("sha256").update(suites.map((x) => `${x.name}\t${x.outSha256 ?? ""}`).join("\n")).digest("hex"),
-    shards: shards.map((r) => ({ index: r.shard!.index, of: o.of, hash: r.shard!.hash, verdict: r.verdict, head: r.head, prHead: r.prHead ?? null, seconds: r.seconds, suites: r.suites.length, scratch: r.scratch, logSha256: r.logSha256, optional: r.optional ?? {} })),
+    shards: shards.map((r) => ({ index: r.shard!.index, of: o.of, hash: r.shard!.hash, verdict: r.verdict, head: r.head, prHead: r.prHead ?? null, seconds: r.seconds, suites: r.suites.length, scratch: r.scratch, logSha256: r.logSha256, optional: r.optional ?? {}, flaky: r.flaky ?? {}, runAttempt: r.runAttempt ?? null })),
     partition: { of: o.of, hash }, problems,
   };
   return { problems, merged };

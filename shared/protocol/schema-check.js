@@ -99,7 +99,7 @@ export function schemaRefusal(comp, v) { try {
     schemaCheck(comp, comp, v);
     return null; } catch (e) { if (e instanceof Refusal) return `${e.code}: ${e.reason}`; throw e; } }
 
-export function schemaCheck(at, comp, v, { carry = false, guess = guessKey } = {}) {
+export function schemaCheck(at, comp, v, { carry = false, guess = guessKey, allowKeys = [] } = {}) {
   const base = baseOf(comp), name = registered(base) ?? base, def = COMPONENTS[name];
   // PROTOCOL §4: a bare name is the registry's. An unregistered one is refused: a typo of a registered name says "did
   // you mean"; a versioned one (light@2) says a new meaning is registered first; anything else is someone's own
@@ -139,9 +139,9 @@ export function schemaCheck(at, comp, v, { carry = false, guess = guessKey } = {
   if (!(v && typeof v === "object" && !Array.isArray(v))) refuse("shape", `${at} must be an object {${fields.join(", ")}}`, def.help);
   if (!carry) { const held = def.reservedFields?.find((k) => k in v);
     if (held !== undefined && name !== "grabbable" && name !== "station") refuse("reserved", def.reservedWhy?.[held] ? `${at}.${held} is reserved: not built yet (${def.reservedWhy[held]}); nothing may write it` : `${at}.${held} is a reserved field: no engine here reads it yet, so nothing may write it (the name and its meaning are held: schema {component: '${name}'})`, def.help, { status: "reserved" });
-    const gone = Object.keys(def.dropped ?? {}).find((k) => k in v);
+    const gone = Object.keys(def.dropped ?? {}).find((k) => k in v && !allowKeys.includes(k));
     if (gone !== undefined) refuse("schema", `${at}.${gone} is gone: ${def.dropped[gone]}`, DROPPED_FIX[`${name}.${gone}`] ?? def.help, DROPPED_DYM[`${name}.${gone}`] ? { didYouMean: DROPPED_DYM[`${name}.${gone}`] } : undefined); }
-  unknownKeys(at, v, carry ? [...fields, ...(def.reservedFields ?? []), ...Object.keys(def.dropped ?? {})] : fields, name);
+  unknownKeys(at, v, carry ? [...fields, ...(def.reservedFields ?? []), ...Object.keys(def.dropped ?? {})] : [...fields, ...allowKeys], name);
   const kind = v.kind ?? def.defaultKind;
   if (def.byKind) { if (!def.byKind[kind]) refuse("schema", `${at}.kind must be one of ${Object.keys(def.byKind).join(" | ")}, got ${JSON.stringify(v.kind)}`, def.help, { didYouMean: guess(String(v.kind), Object.keys(def.byKind)) });
     unknownKeys(at, v, def.byKind[kind], `${name} {kind: '${kind}'}`); }

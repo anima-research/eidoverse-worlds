@@ -52,7 +52,7 @@ import { suite } from "../gate/suite.ts";
 import { startServer } from "../harness/harness.ts";
 
 const root = scratch("identity");
-const { ok, done, runs } = suite("identity-check", { quiet: true });   // runs(ids…): --only runs just the blocks holding the rows it names
+const { ok, done, runs, flaky } = suite("identity-check", { quiet: true });   // runs(ids…): --only runs just the blocks holding the rows it names
 
 // a test home-node issuer
 const pair = generateKeyPairSync("ed25519");
@@ -382,6 +382,7 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
         if (stillHeld && r1 === r0) clean = { told, atSfu };   // the race was live, and the sweep stayed out of it
         else await tryUntil("the SFU lets Moss go before the next attempt", async () => !(await diagMuted()).includes("Moss"), { ms: 5000 });
       }
+      if (clean && tries.length > 1) flaky("RS2c", "2s sanctions sweep intervened", tries.length);
       ok(!!clean && !!clean.told && !clean.atSfu.includes("Moss"),
         "RS2c rights re-sent by a role change after a timed voice mute ends agree with the SFU (the sweep runs first: told unmuted means unmuted), on a run the 2 s sweep stayed out of",
         tries); }

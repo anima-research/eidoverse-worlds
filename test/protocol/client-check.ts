@@ -861,36 +861,48 @@ try {
       await evalJson(`(document.querySelector('[data-frame="history"]')?.textContent ?? '').slice(0, 200)`));
   } catch (e) { check("HT7 (setup)", false, String((e as Error)?.message ?? e)); }
   // HT8: a re-read still queued for the thing you just left must not take the panel from the one you selected (it took a
-  // newer generation, and both replies were dropped as stale: "reading the log…" until the next change). The page holds
-  // back stone A's history reads (1.5 s × the wait scale) and B's longer (3 s ×), so A's re-read (A changed while its read
-  // was out) would run after B's read went out and before B's answer came back; B's history must still arrive.
-  const holdA = Math.round(1500 * WAIT_SCALE), holdB = Math.round(3000 * WAIT_SCALE);   // in-page holds stretch with the waits
+  // newer generation, and both replies were dropped as stale: "reading the log…" until the next change). Instead of racing
+  // wall-clock timers against CDP/WS round trips (which flaked on macOS under 484 ms frame gaps), hold A's first read and
+  // B's read behind explicit release gates: select A, mutate A while A's first read is held (queueing A's re-read), select
+  // B, release A's first read and wait for its reply (so A's queued re-read drains while B's read is still in flight), then
+  // release B's read. B's history must arrive and A's stale re-read must never send.
   try { const mk = async (label: string, at: number[]) => { const made: any = await page(`return (await import('/lib/net.js')).sendRequest('create', { components: { transform: { pos: ${JSON.stringify(at)} }, label: ${JSON.stringify(label)} } });`);
       const id = made?.refs?.[0]?.id; if (!id) throw new Error(`HT8 setup: ${label} wasn't created: ${JSON.stringify(made)}`);
       await waitFor(`import('/lib/world.js').then((m) => m.entities.has(${JSON.stringify(id)}))`); return id; };
     const a = await mk("ht8 a", [4, 0, 4]), b = await mk("ht8 b", [5, 0, 5]);
-    await page(`const n = await import('/lib/net.js'); const ws = n.net.ws, send = ws.send.bind(ws); window.__ht8 = 0;
-      ws.send = (d) => { const m = JSON.parse(d); if (m.type === 'request' && m.verb === 'history' && (m.args?.id === ${JSON.stringify(a)} || m.args?.id === ${JSON.stringify(b)})) { const isA = m.args.id === ${JSON.stringify(a)};
-          if (isA) window.__ht8++; setTimeout(() => send(d), isA ? ${holdA} : ${holdB}); return; }
+    await page(`const n = await import('/lib/net.js'); const ws = n.net.ws, send = ws.send.bind(ws);
+      window.__ht8 = 0; window.__ht8B = 0; window.__ht8AReply = false; window.__ht8T0 = 0;
+      const held = { a: [], b: [] }; let firstAId = null;
+      const onMsg = (ev) => { try { const m = JSON.parse(ev.data); if (m.type === 'reply' && firstAId && m.id === firstAId) queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => { window.__ht8AReply = true; }))); } catch {} };
+      ws.addEventListener('message', onMsg);
+      window.__ht8Cleanup = () => { ws.removeEventListener('message', onMsg); delete ws.send; };
+      window.__ht8Release = (k) => { const list = held[k].splice(0); for (const d of list) send(d); return list.length; };
+      ws.send = (d) => { const m = JSON.parse(d); if (m.type === 'request' && m.verb === 'history' && (m.args?.id === ${JSON.stringify(a)} || m.args?.id === ${JSON.stringify(b)})) {
+          if (m.args.id === ${JSON.stringify(a)}) { window.__ht8++; if (window.__ht8 === 1) { firstAId = m.id; window.__ht8T0 = performance.now(); held.a.push(d); return; } }
+          else { window.__ht8B++; if (window.__ht8B === 1) { held.b.push(d); return; } }
+        }
         return send(d); }; return true;`);
     await page(`(await import('/lib/scenegraph.js')).sceneSelect(${JSON.stringify(a)}); return true;`);
     if (!(await waitFor(`window.__ht8 >= 1`, 3000))) throw new Error("HT8 setup: A's history was never read");
-    // A changes while its read is held: its re-read queues behind the one in flight; then B is selected
+    // A changes while its first read is held: its re-read queues behind the one in flight; then B is selected
     const setA: any = await page(`return (await import('/lib/net.js')).sendRequest('set', { id: ${JSON.stringify(a)}, component: 'label', value: 'ht8 a2' });`);
     if (!setA?.ok) throw new Error(`HT8 setup: A's change was refused: ${JSON.stringify(setA)}`);   // no change, no queued re-read: the test would prove nothing
-    // the panel repainted with A's new name: historyFields saw the new key and queued A's re-read (A's first read is still out)
-    if (!(await waitFor(`/history of\\s*ht8 a2/.test(document.querySelector('[data-frame="history"]')?.textContent ?? '')`, Math.round(1200 * WAIT_SCALE)))) throw new Error("HT8 setup: the panel never showed A's change");
+    // the panel repainted with A's new name: historyFields saw the new key and queued A's re-read (A's first read is still held)
+    if (!(await waitFor(`/history of\\s*ht8 a2/.test(document.querySelector('[data-frame="history"]')?.textContent ?? '')`, Math.round(3000 * WAIT_SCALE)))) throw new Error("HT8 setup: the panel never showed A's change");
     await page(`(await import('/lib/scenegraph.js')).sceneSelect(${JSON.stringify(b)}); return true;`);
-    // the order the test needs: B selected while A's re-read is still queued (only A's first read has gone out). If the host
-    // was too slow and A's re-read already went, this run proves nothing either way: say so, don't pass.
+    if (!(await waitFor(`window.__ht8B >= 1`, 3000))) throw new Error("HT8 setup: B's history was never read");
     const atSelect = await evalJson(`window.__ht8`);
     if (atSelect !== 1) throw new Error(`HT8 setup: A's re-read went out before B was selected (A reads at select: ${atSelect})`);
+    // release A's first read while B's read is still held; wait for A's reply AND latestRead(250)'s gap so A's queued re-read drains first
+    await page(`return window.__ht8Release('a');`);
+    if (!(await waitFor(`window.__ht8AReply === true && performance.now() - window.__ht8T0 >= 350`, 4000))) throw new Error("HT8 setup: A's held read never replied");
+    await page(`return window.__ht8Release('b');`);
     const got = await waitFor(`/history of\\s*ht8 b/.test(document.querySelector('[data-frame="history"]')?.textContent ?? '') && /created/.test(document.querySelector('[data-frame="history"]')?.textContent ?? '')`, Math.round(6000 * WAIT_SCALE));
     const after = await evalJson(`window.__ht8`);   // with the fix the queued re-read never sends (1); without it, it does (2)
     check("HT8 a re-read still queued for the thing you left doesn't take the panel (the selected thing's history arrives, A's stale re-read never sends)", got && after === 1,
       await evalJson(`({ heldReadsOfA: window.__ht8, text: (document.querySelector('[data-frame="history"]')?.textContent ?? '').slice(0, 200) })`));
   } catch (e) { check("HT8 (setup)", false, String((e as Error)?.message ?? e)); }
-  await page(`const n = await import('/lib/net.js'); delete n.net.ws.send; return true;`).catch(() => null);
+  await page(`window.__ht8Cleanup?.(); return true;`).catch(() => null);
   await page(`(await import('/lib/scenegraph.js')).sceneSelect(null); return true;`).catch(() => null);
   await evalJson(`(document.querySelector('.edit-rtabs .edit-tab[data-tab="inspector"]').click(), true)`);
 

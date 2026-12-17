@@ -589,17 +589,20 @@ function execMount(id) {
   if (!parent) return;
   const part = typeof ent?.socket?.part === 'string' ? ent.socket.part : null;
   const partNode = part && !parent.userData.standIn ? findPart(parent, part) : null;
-  const relKey = JSON.stringify([rel, part, !!partNode, !!parent.userData.standIn]);
+  const pos = rel.offset ?? ent.pos ?? [0, 0, 0];
+  const q = Array.isArray(rel.q) && rel.q.length === 4 ? rel.q : Array.isArray(ent.q) && ent.q.length === 4 ? ent.q : null;
+  const yaw = rel.yaw ?? ent.yaw ?? 0;
+  const relKey = JSON.stringify([rel, pos, q, yaw, part, !!partNode, !!parent.userData.standIn]);
   if (child.userData.mountRel === relKey) return;
   const left = child.userData.part === true ? child.userData.mountedTo : null;   // a part moving on: its old object refits
   // a loop (a log written before the authority refused them): parenting a thing under its own descendant would make
   // three.js recurse forever; leave it where it stands (shared/hierarchy.js treeOf shows both as roots)
   for (let p = parent; p; p = p.parent) if (p === child) return;
   parent.add(child);
-  child.position.set(...(rel.offset ?? [0, 0, 0]));
+  child.position.set(...pos);
   applyScale(child, entScale(ent) ?? 1);
-  if (Array.isArray(rel.q) && rel.q.length === 4) child.quaternion.set(rel.q[0], rel.q[1], rel.q[2], rel.q[3]);
-  else child.rotation.set(0, rel.yaw ?? 0, 0);
+  if (q) child.quaternion.set(q[0], q[1], q[2], q[3]);
+  else child.rotation.set(0, yaw, 0);
   if (partNode) attachAtRest(parent, partNode, child);
   child.userData.base = { pos: child.position.toArray(), yaw: child.rotation.y, q: child.quaternion.toArray() };
   child.userData.mountedTo = rel.to;
@@ -868,6 +871,7 @@ function onChange({ id, what, comp }) {
         if (what === 'born') syncCompLight(id);
         break;
       case 'pose':
+        if (ent?.parent) execMount(id);
         if (ent) refreshModel(id, ent);
         syncCompLight(id);
         resyncParkedUnder(id);
@@ -908,8 +912,8 @@ export function initModelsRealizer() {
     if (only && only.every((k) => k === 'mesh')) return;
     if (obj.userData.mountedTo && ent.parent) {
       if (typeof ent?.socket?.part === 'string') { delete obj.userData.mountRel; execMount(id); bus.emit('entity', { id, kind: 'place' }); return; }
-      obj.position.set(...(ent.parent.offset ?? [0, 0, 0]));
-      if (Array.isArray(ent.parent.q) && ent.parent.q.length === 4) obj.quaternion.set(...ent.parent.q);
+      obj.position.set(...(ent.pos ?? [0, 0, 0]));
+      if (Array.isArray(ent.q) && ent.q.length === 4) obj.quaternion.set(...ent.q);
       if (ent.scale != null) applyScale(obj, entScale(ent));
       bus.emit('entity', { id, kind: 'place' });
       return;

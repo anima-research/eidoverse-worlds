@@ -195,16 +195,23 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
     }
     return ret;
   };
+  // A draw whose frame is used once (a capture) runs inside oneShot: a skipped draw there is a wrong picture, not a
+  // frame late, so nothing it builds defers its link (buildRenderPath), except a giant program (> GIANT_FS).
+  let oneShot = 0;
+  stats.oneShot = (draw) => { oneShot++; try { return draw(); } finally { oneShot--; } };
   const buildRenderPath = (renderObject, settle) => {
     stats.renderPath++;
-    if (!isWorldPass(renderer.getRenderTarget())) stats.intoTarget++;
+    const rt = renderer.getRenderTarget();
+    const worldPass = isWorldPass(rt);
+    if (!worldPass) stats.intoTarget++;
     const t0 = performance.now();
-    // Only the world drawn to the screen may wait a frame: a render into a target is usually one-shot (a bake, a
-    // capture), where a skipped draw is a permanently wrong texture. Exception: a giant program (> GIANT_FS) into a
-    // target defers too, since a blocking build of one can reset the driver; its owner redraws once it links.
+    // Only the world drawn to the screen may wait a frame: a render into a target (a bake) or inside oneShot (a
+    // capture) is one-shot, where a skipped draw is a permanently wrong picture. Exception: a giant program (> GIANT_FS)
+    // still defers in both, since a blocking build of one can reset the driver; its owner waits (whenGiantLinked).
     const fsLen = renderObject.pipeline?.fragmentProgram?.code?.length ?? 0;
-    const giantAside = fsLen > GIANT_FS && !isWorldPass(renderer.getRenderTarget());
-    const deferring = gate && !!be.parallel && (isWorldPass(renderer.getRenderTarget()) || giantAside);
+    const giantAside = fsLen > GIANT_FS && !worldPass;
+    const deferring = gate && !!be.parallel && (fsLen > GIANT_FS || (worldPass && !oneShot));
+    if (oneShot && gate && be.parallel && !deferring && worldPass) stats.oneShotLinked = (stats.oneShotLinked ?? 0) + 1;
     if (giantAside && gate && be.parallel) stats.intoTargetDeferred = (stats.intoTargetDeferred ?? 0) + 1;
     let ret;
     const mine = [];

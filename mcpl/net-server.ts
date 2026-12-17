@@ -25,6 +25,7 @@ import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
+import { StreamRelay } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { verifyToken, aid1Slug, type Aid1Payload } from "../server/aid1.ts";
 import { HN_ISSUER_KEY, HN_ISS, HN_AUD } from "../server/aid1-issuer.ts";
@@ -104,6 +105,7 @@ class Session {
   private waitRedial = redialer({ first: WAIT_FLOOR_MS, ceiling: WAIT_CAP_MS, full: WAIT_FLOOR_MS });
   private seenTimer: ReturnType<typeof setInterval> | undefined;
   private typing = new TypingRelay();
+  private stream = new StreamRelay();
   private mcplClient = false;
   private hostMcplVersion: string | null = null;
   /** The effective grant (§5.4), the only authorization input; null = no policy yet (granted()). Never
@@ -147,14 +149,27 @@ class Session {
     this.channelId = `world:${this.agent.world}`;
     this.agent.onSaid = () => this.typing.stop();
     this.conn.on("notification", (n) => {
-      if (n.method !== method.CHANNELS_TYPING) return;
-      try {
-        this.onTyping(n.params);
-      } catch (e) {
-        console.error(`[${ts()}] [mcpl:${this.auth.id}] typing signal failed: ${(e as Error).message?.slice(0, 160)}`);
+      if (n.method === method.CHANNELS_TYPING) {
+        try {
+          this.onTyping(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] typing signal failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
+      } else if (n.method === "tools/input/chunk") {
+        try {
+          this.onToolInputChunk(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] tool input chunk failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
+      } else if (n.method === "tools/input/abort") {
+        try {
+          this.onToolInputAbort(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] tool input abort failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
       }
     });
-    this.conn.on("close", () => this.typing.stop());
+    this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
   }
 
   private createAgent(world: string): WorldAgent {
@@ -232,6 +247,7 @@ class Session {
     clearInterval(this.seenTimer);
     this.seenTimer = undefined;
     this.typing.stop();
+    this.stream.stop("abort");
     this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
     if (this.mediaServer) {
@@ -336,6 +352,7 @@ class Session {
     old.onMedia = null;
     old.onFatalClose = null;
     this.typing.stop();
+    this.stream.stop("abort");
     old.close();
     this.agent = next;
     this.channelId = `world:${w}`;
@@ -393,6 +410,7 @@ class Session {
       if (both.length) return { error: `capability in both effectiveCapabilities and deniedCapabilities: ${both.join(", ")}` };
       this.grant = new Set(eff);
       if (!this.capAllowed(CAP.channelsTyping)) this.typing.stop();
+      if (!this.capAllowed(CAP.toolInputStreaming) || !this.toolsAllowed()) this.stream.stop("abort");
     }
     // `enabled`/`disabled` name FEATURE SETS, which carry no authority (§6.4): recorded for the log and the receipt,
     // never consulted to decide whether something is allowed
@@ -516,6 +534,7 @@ class Session {
       if (agent.lastSeq >= 0) lastSeenSeq[seqKey(this.auth.id, agent.world)] = agent.lastSeq;
       persistState();
       this.typing.stop();
+      this.stream.stop("abort");
       agent.onEvent = null;
       agent.onPing = null;
       agent.onSaid = null;
@@ -784,7 +803,13 @@ class Session {
                 this.conn.sendResponse(req.id, { isError: true, content: [{ type: "text", text: this.waitingMessage() }] });
                 break;
               }
-              this.conn.sendResponse(req.id, await handleTool(this.toolCtx(), toolName, (params.arguments ?? {}) as Record<string, any>));
+              const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : null;
+              const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
+              const toolArgs = (params.arguments ?? {}) as Record<string, any>;
+              const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
+              const res = await handleTool(this.toolCtx(), toolName, toolArgs);
+              if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
+              this.conn.sendResponse(req.id, res);
               break;
             }
             case "mcpl/manifest":
@@ -953,6 +978,18 @@ class Session {
     else if (p?.op === undefined || p.op === "start") this.typing.start(this.agent);
   }
 
+  private onToolInputChunk(params: unknown): void {
+    if (this.conn.isClosed || !this.attached) return;
+    if (!this.toolsAllowed() || !this.capAllowed(CAP.toolInputStreaming)) return;
+    this.stream.toolChunk(params as Record<string, unknown>, this.agent, () => this.typing.stop());
+  }
+
+  private onToolInputAbort(params: unknown): void {
+    if (this.conn.isClosed || !this.attached) return;
+    if (!this.toolsAllowed() || !this.capAllowed(CAP.toolInputStreaming)) return;
+    this.stream.toolAbort(params as Record<string, unknown>);
+  }
+
   private handlePublish(params: ChannelsPublishParams): ChannelsPublishResult & { error?: string } {
     // §3.2.3 cutoff: a publish to a channel we've left is answered, not dropped (the caller maps it to -32023)
     if (params.channelId !== this.channelId) {
@@ -1042,6 +1079,7 @@ class Session {
     persistState();
     this.clearWait();
     this.typing.stop();
+    this.stream.stop("abort");
     const old = this.agent;
     old.onEvent = null;
     old.onPing = null;

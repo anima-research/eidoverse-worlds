@@ -1009,9 +1009,9 @@ export class WorldAgent {
     for (const [id, e] of Object.entries(this.st.entities)) {
       const p = (e as any).parent;
       if (p) this.mounts.set(id, { to: p.to,
-        ...(p.offset != null ? { offset: p.offset } : {}),
-        ...(p.yaw != null ? { yaw: p.yaw } : {}),
-        ...(p.q != null ? { q: p.q } : {}) });   // the relative orientation (PROTOCOL §9.1): foldRecord's parent must not lose it
+        ...(Array.isArray((e as any).pos) ? { offset: (e as any).pos } : {}),
+        ...((e as any).yaw != null ? { yaw: (e as any).yaw } : {}),
+        ...(Array.isArray((e as any).q) ? { q: (e as any).q } : {}) });   // local transform lives on the record (PROTOCOL §9.2)
     }
     for (const [id, m] of this.bodySeats) this.mounts.set(id, { ...m });
     if (this.myOccupancy) this.mounts.set(this.name, { ...this.myOccupancy });
@@ -2427,8 +2427,8 @@ export class WorldAgent {
     return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
   }
 
-  /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots up (the door's TypingRelay) can
-   *  let them end with the bubble. */
+  /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots
+   *  up (TypingRelay) can stop them right away rather than waiting for the host's stop notification. */
   onSaid: (() => void) | null = null;
 
   private _typingUntil = 0;
@@ -2438,6 +2438,12 @@ export class WorldAgent {
     if (now < this._typingUntil) return;
     this._typingUntil = now + 1000;
     this.ws.send(JSON.stringify({ type: "typing", to: null }));
+  }
+
+  /** Ephemeral speech caption over this body's head (#33): never logged, proximity- and booth-gated by the server. */
+  caption(text: string, utt: number, state?: "streaming" | "aborted") {
+    if (!this.joined || this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({ type: "caption", text, utt, ...(state ? { state } : {}) }));
   }
 
   /** Hold a custom pose (yourself). Sparse bone -> [x,y,z,w] quaternion. */

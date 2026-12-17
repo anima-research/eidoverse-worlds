@@ -218,11 +218,19 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "caption": ({ c, ws, now, expel }, msg) => {
     const voiceLeg = c.surface === "voice" && c.auxBound === true;
     if (!c.world || (c.spectator && !voiceLeg)) return;
-    const capText = String(msg.text ?? "").slice(0, LIMITS.CAPTION_LEN);
-    if (!capText) return;
+    const capState = msg.state === "streaming" || msg.state === "aborted" ? msg.state : null;
+    const rawText = String(msg.text ?? "");
+    const cutEnd = rawText.length > LIMITS.CAPTION_LEN && /[\uD800-\uDBFF]/.test(rawText[LIMITS.CAPTION_LEN - 1]!)
+      ? LIMITS.CAPTION_LEN - 1 : LIMITS.CAPTION_LEN;
+    // Server guarantee: aborted carries empty text so latecomers never receive unheard text.
+    const capText = capState === "aborted" ? "" : rawText.slice(0, cutEnd);
+    if (!capText && capState !== "aborted") return;
+    if (!c.world.admitCaption(c.actorId ?? c.id, capState === "aborted")) return;
     const capUtt = Number(msg.utt);
+    const safeUtt = Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0;
     c.world.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: capText,
-      utt: Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0 });
+      utt: safeUtt,
+      ...(capState ? { state: capState } : {}) });
   },
   "attest": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;

@@ -7,7 +7,7 @@ const { lockWord } = R;
 import { unNegZero } from "../round.js";
 import { CTX, UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
-import { FOLLOW_UP, IMPORTED_ONLY, carryRoots, isE, lockedC, opsQuiet } from "./storage.js";
+import { FOLLOW_UP, IMPORTED_ONLY, carryRoots, copiedPrevOf, isE, lockedC, markCopiedPrev, opsQuiet } from "./storage.js";
 import { featureOfOp, undeclared, worldDeclares } from "../features.js";
 import { ancestors } from "./math.js";
 import { socketRules, actionRules } from "./sockets.js";
@@ -71,6 +71,7 @@ function admit(w, st, who, ops) {
   ops.forEach((raw, i) => {
     const { op: word, ...rest } = raw; const op = { op: word, ...shapeOneOrRefuse(word, rest, i) };
     const fu = raw[FOLLOW_UP] === true; if (fu) fuOps.add(op);
+    if (op.op === "set") markCopiedPrev(op, copiedPrevOf(raw) ?? st.entities[op.id]?.c?.[op.comp]);
     if ("value" in op) op.value = unNegZero(op.value);
     if (op.op === "set" && "value" in op) op.value = writtenRoles(op.id, op.comp, op.value);
     if (!CTX.forking && op.op === "set" && op.comp === "parent" && op.value && typeof op.value === "object" && !Array.isArray(op.value) && "order" in op.value) { const { order: _o, ...rest } = op.value; op.value = rest; }
@@ -110,7 +111,7 @@ function admit(w, st, who, ops) {
   occupyRights(w, st, s, who, role, norm.filter((o) => !fuOps.has(o)), made);
   const vacate = CTX.forking ? [] : vacatesFor(w, st, who, norm);
   capacityCheck(w, st, s, who, norm);
-  for (const op of norm) if (op.op === "set") valueCheck(s, op, { carry: CTX.forking, now: w.now() });
+  for (const op of norm) if (op.op === "set") valueCheck(s, op, { carry: CTX.forking, now: w.now(), prev: copiedPrevOf(op) ?? null });
   { const bad = socketRules(s, new Set(norm.map((o) => o.id)), st); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); } }
   if (!CTX.forking) { const bad = actionRules(s, new Set(norm.map((o) => o.id))); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); } }
   if (!CTX.forking) { const bad = zoneRules(s, new Set(norm.map((o) => o.id))); if (bad) refuse(bad.code, bad.reason, bad.fix); }
@@ -168,7 +169,7 @@ const needOf = (op) => {
   const base = String(op.comp ?? "").split(":")[0];
   if (base === "blueprints" || GROUND.has(base)) return "build";
   if (base === "assets") return "generate";
-  if (R.EDIT_WORLD_PERMISSION && (WORLD_LOOK.has(base) || base === "terrain-paint")) return "editWorld";
+  if (WORLD_LOOK.has(base) || base === "terrain-paint") return "editWorld";
   if (base === "roles") return "grant";
   return "owner";
 };

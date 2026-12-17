@@ -204,14 +204,17 @@ console.log("\nthe survivors of the mutation sweep, bound:");
   { const signed = { ...unlocked, ...unlocked.comp, text: { text: "hi" } };
     check("text.outlineColor is a colour the card writes", val(editOps(signed, "c1", { "text.outlineColor": "#ff8800" }), "text")?.outlineColor === 0xff8800); }
   const fire = { ...chair, particles: { preset: "fire", count: 150, origin: [0, 0.25, 0] } };
-  // R 10-07: an older value is written back in today's shape on its first edit: origin is at, the knobs are the effect's params
-  const pr = editOps(fire, "c1", { "particles.at|1": "+=0.5", "particles.param|count": 900, "particles.param|quality": "low" });
+  // R 10-07 + PROTOCOL §9.2: an older value is written back in today's shape on its first edit, preserving its stored legacy origin as `at` so the emitter doesn't silently jump to the host origin
+  const pr = editOps(fire, "c1", { "particles.scale": 1.5, "particles.param|count": 900, "particles.param|quality": "low" });
   const pv = sets(pr, "particles");
-  check("particles: an older value is edited in today's shape (at, params), a count past the door's 600 refused in its words (the old 150 stays), quality passes through — ONE set", pv.length === 1 && flat(pr.ops).length === 1 && pv[0].args.value.at[1] === 0.75 && fire.particles.origin[1] === 0.25 && pv[0].args.value.params.count === 150 && pr.errors.length === 1 && /count is a number 1\.\.600/.test(pr.errors[0]) && pv[0].args.value.params.quality === "low" && pv[0].args.value.effect === "fire" && !("preset" in pv[0].args.value), JSON.stringify(pv));
+  check("particles: an older value is edited in today's shape (scale, params; stored legacy origin carried as at), a count past the door's 600 refused in its words (the old 150 stays), quality passes through — ONE set", pv.length === 1 && flat(pr.ops).length === 1 && pv[0].args.value.scale === 1.5 && JSON.stringify(pv[0].args.value.at) === "[0,0.25,0]" && fire.particles.origin[1] === 0.25 && pv[0].args.value.params.count === 150 && pr.errors.length === 1 && /count is a number 1\.\.600/.test(pr.errors[0]) && pv[0].args.value.params.quality === "low" && pv[0].args.value.effect === "fire" && !("preset" in pv[0].args.value), JSON.stringify(pv));
   const sw = sets(editOps({ ...chair, particles: { effect: "fire", params: { count: 90 } } }, "c1", { "particles.effect": "smoke" }), "particles");
   check("particles: changing the effect drops the old effect's params (another effect's knobs aren't these)", sw[0]?.args.value.effect === "smoke" && sw[0]?.args.value.params === undefined, JSON.stringify(sw));
   const st = sets(editOps({ ...chair, particles: { effect: "fire" } }, "c1", { "particles.playing": false }), "particles");
   check("particles: playing off is written (the living finish)", st[0]?.args.value.playing === false, JSON.stringify(st));
+  const keepAt = editOps({ ...chair, particles: { effect: "fire", playing: true, scale: 1, at: [0, 0.25, 0] } }, "c1", { "particles.playing": false });
+  const keepAtVal = sets(keepAt, "particles")[0]?.args.value;
+  check("particles: editor round-trip on a stored particles.at leaves at unchanged (no silent move to host origin)", !keepAt.errors.length && keepAtVal?.playing === false && JSON.stringify(keepAtVal?.at) === "[0,0.25,0]", JSON.stringify({ errors: keepAt.errors, v: keepAtVal }));
   check("particles.out removes it", dels(editOps(fire, "c1", { "particles.out": 1 }), "particles").length === 1);
   const tc = val(editOps(swing, "s", { "motion.type": "spin" }), "motion");
   check("a motion type change keeps t0/axis, DROPS the old type's params, refuses an unknown type", tc.type === "spin" && tc.t0 === 123 && tc.axis && tc.amp === undefined && tc.period === undefined && /type must be/.test(editOps(swing, "s", { "motion.type": "wobble" }).errors[0] ?? ""), JSON.stringify(tc));

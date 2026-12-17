@@ -250,5 +250,10 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace
 
 const FOLLOW_UP = Symbol("follow-up");
 const followUp = (o) => { o[FOLLOW_UP] = true; return o; };
+const COPIED_PREV = new WeakMap();
+const markCopiedPrev = (o, prev) => { if (prev !== undefined) COPIED_PREV.set(o, prev); return o; };
+const copiedPrevOf = (o) => COPIED_PREV.get(o);
+// ops built whole from what is already stored (a copy, a blueprint, an undo): each set keeps what its own value holds
+const stored = (ops) => { for (const o of ops) if (o.op === "set") COPIED_PREV.set(o, o.value); return ops; };
 export { cascadeOf };
-export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, ROOTS, VOLATILE, carryRoots, isRoot, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, versionOf, versionSeq };
+export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, ROOTS, VOLATILE, carryRoots, copiedPrevOf, isRoot, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, markCopiedPrev, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, stored, versionOf, versionSeq };
