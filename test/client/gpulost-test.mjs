@@ -205,7 +205,7 @@ const { renderWorld, renderAside } = R;
 
 // ---- 5. captureFrame oneShot + prepareCapture (SHOULD 1 & 3) ----
 {
-  const { captureFrame, prepareCapture, isPreparingCapture } = await import('../../client/lib/render/capture.js');
+  const { captureFrame, prepareCapture } = await import('../../client/lib/render/capture.js');
   const events = [];
   let inOneShot = false;
   hooks.render = () => { events.push(inOneShot ? 'draw:oneShot' : 'draw:plain'); };
@@ -239,24 +239,31 @@ const { renderWorld, renderAside } = R;
     let settled = false;
     const done = Promise.all([p1, p2]).then(() => { settled = true; });
     await Promise.resolve();
-    const duringCompile = isPreparingCapture();
+    const duringCompile = !settled && compileCalls === 1;
     while (compileResolvers.length) compileResolvers.shift()();
     await new Promise((r) => setImmediate(r));
-    const duringGiant = isPreparingCapture() && !settled && giantCalls === 1;
+    const duringGiant = !settled && giantCalls === 1;
     while (giantResolvers.length) giantResolvers.shift()();
     await done;
-    check('prepareCapture shares one compileAsync(scene, camera) across concurrent callers and waits for whenGiantLinked',
-      p1 === p2 && compileCalls === 1 && giantCalls === 1 && duringCompile && duringGiant && !isPreparingCapture() && JSON.stringify(events) === '["compile","giant"]',
-      JSON.stringify({ same: p1 === p2, compileCalls, giantCalls, duringCompile, duringGiant, after: isPreparingCapture(), events }));
+    // A subsequent call starts fresh (proves `compiling` was cleared in finally)
+    const p3 = prepareCapture();
+    await Promise.resolve();
+    while (compileResolvers.length) compileResolvers.shift()();
+    await new Promise((r) => setImmediate(r));
+    while (giantResolvers.length) giantResolvers.shift()();
+    await p3;
+    check('prepareCapture shares one compileAsync(scene, camera) across concurrent callers, waits for whenGiantLinked, and clears in-flight state',
+      p1 === p2 && p3 !== p1 && compileCalls === 2 && giantCalls === 2 && duringCompile && duringGiant && JSON.stringify(events) === '["compile","giant","compile","giant"]',
+      JSON.stringify({ same: p1 === p2, fresh: p3 !== p1, compileCalls, giantCalls, duringCompile, duringGiant, events }));
 
-    // failed compileAsync still runs whenGiantLinked, and rejections from either resolve & clear in-flight state
+    // failed compileAsync still runs whenGiantLinked, and rejections from either resolve cleanly
     let giantOnFail = 0;
     hooks.compileAsync = () => Promise.reject(new Error('driver refused'));
     globalThis.__syncGate = { whenGiantLinked: () => { giantOnFail++; return Promise.reject(new Error('giant failed')); } };
     let err = null;
     try { await prepareCapture(); } catch (e) { err = e; }
-    check('prepareCapture resolves on failed compile/giant wait, still waits giant links, and clears isPreparingCapture',
-      !err && giantOnFail === 1 && !isPreparingCapture(), JSON.stringify({ err: String(err), giantOnFail, pending: isPreparingCapture() }));
+    check('prepareCapture resolves on failed compile/giant wait and still waits giant links',
+      !err && giantOnFail === 1, JSON.stringify({ err: String(err), giantOnFail }));
   } finally {
     delete globalThis.__syncGate;
   }

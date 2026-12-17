@@ -84,4 +84,56 @@ console.log("settleBudget");
   check("a negative wait is ignored (the old 20 s)", shotCase(0, -5).budget === 20_000);
 }
 
+console.log("draw-on-demand prepare (bounded by remaining budget, at shot pose)");
+{
+  // Runs real net_capture.capture() with setScreenshotPrepare:
+  // mode='fast' finishes immediately (checking camera is ALREADY at third-person shot pose, not aimAt settle pose);
+  // mode='hang' never resolves and must refuse right at the remaining budget with "shaders compiling" (no bare 504).
+  function prepCase(mode: "fast" | "hang", readyAt: number, wait: number) {
+    const L = join(ROOT, "client/lib") + "/";
+    const code = `
+      const { mock } = await import("bun:test");
+      const L = ${JSON.stringify(L)};
+      const THREE = await import(${JSON.stringify(join(ROOT, "client/node_modules/three/build/three.module.js"))});
+      const camera = { position: new THREE.Vector3(), lookAt() {}, updateMatrixWorld() {} };
+      mock.module(L + "core.js", () => ({ THREE, camera }));
+      const root = { position: new THREE.Vector3(0, -2, -3), rotation: { y: 0 }, visible: true };
+      mock.module(L + "player/remotes.js", () => ({ remotes: new Map([["agent", { avatar: { root, headWorldPosition: () => null, visualBounds: (b) => b } }]]) }));
+      mock.module(L + "avatar/fp_view.js", () => ({ composeFirstPerson: () => "data:image/png;base64,FIRST" }));
+      mock.module(L + "render/capture.js", () => ({ captureFrame: () => "data:image/png;base64,FRAME", captureFrom: () => "data:image/png;base64,FROM" }));
+      mock.module(L + "world.js", () => ({ entities: new Map() }));
+      const cap = await import(L + "render/net_capture.js");
+      let vt = 0; cap.settleClock.now = () => vt; cap.settleClock.pause = async (ms) => { vt += ms; };
+      cap.setScreenshotReadiness(async () => {
+        const ready = vt >= ${readyAt};
+        return { ready, body: true, builds: false, models: ready ? 1 : 0, loading: ready ? 0 : 1, compiling: 0 };
+      });
+      let prepCam = null;
+      cap.setScreenshotPrepare(() => {
+        prepCam = camera.position.toArray().map((n) => +n.toFixed(2));
+        return ${JSON.stringify(mode)} === "fast" ? Promise.resolve() : new Promise(() => {});
+      });
+      const r = await cap.capture({ follow: "agent", view: "third", wait: ${wait} });
+      console.log(JSON.stringify({ r, ms: vt, prepCam }));`;
+    const out = Bun.spawnSync([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
+    try { return JSON.parse(out.stdout.toString().trim().split("\n").pop()!) as { r: any; ms: number; prepCam: number[] | null }; }
+    catch { return { r: { error: `ERROR ${out.stderr.toString().slice(0, 300)}` }, ms: -1, prepCam: null }; }
+  }
+  const fast = prepCase("fast", 0, 4000);
+  // root is [0, -2, -3], yaw 0 -> third eye is [0, 0.1, -6.4] (aimAt settle pose was [0, 0, 0])
+  check("prepare runs AFTER camera is posed to the shot's own eye (not settle aimAt) and captures cleanly",
+    fast.r?.dataUrl === "data:image/png;base64,FROM" && JSON.stringify(fast.prepCam) === "[0,0.1,-6.4]",
+    JSON.stringify(fast));
+  const hang = prepCase("hang", 1000, 4000);
+  check("a prepare that exceeds the remaining budget refuses on budget with 'shader compiling' instead of hanging",
+    /shader compiling/.test(String(hang.r?.error)) && hang.ms === 4000,
+    JSON.stringify(hang));
+  const zeroFast = prepCase("fast", 0, 0);
+  const zeroHang = prepCase("hang", 0, 0);
+  check("with wait 0, an already-resolved prepare captures at 0 ms and a pending prepare refuses immediately",
+    zeroFast.r?.dataUrl === "data:image/png;base64,FROM" && zeroFast.ms === 0
+    && /shader compiling/.test(String(zeroHang.r?.error)) && zeroHang.ms === 0,
+    JSON.stringify({ zeroFast, zeroHang }));
+}
+
 S.done();

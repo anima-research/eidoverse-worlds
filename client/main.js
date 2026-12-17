@@ -42,7 +42,7 @@ import { initClickUse, clickUseApi } from './lib/player/clickuse.js';
 import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remotes.js';
 import { initOccupants } from './lib/player/occupants.js';
 import * as participants from './lib/player/remotes.js';
-import { capture, setScreenshotReadiness } from './lib/render/net_capture.js';
+import { capture, setScreenshotReadiness, setScreenshotPrepare } from './lib/render/net_capture.js';
 import { setWaveClock, surfaceHeightAt } from './lib/water.js';
 import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.js';
 import { addRipple } from './lib/realize/ripples.js';
@@ -103,7 +103,7 @@ import { colliderCacheStats } from './lib/colliders.js';
 import { statusChip, paintHud } from './lib/ui/statuschips.js';
 import { governPerformance, governorDebug, whenCalm, applyPendingPixelRatio, setFullDetail } from './lib/render/governor.js';
 import { registerSystem, setSystemEnabled, startFrame, frameDebug } from './lib/render/frameloop.js';
-import { prepareCapture, isPreparingCapture } from './lib/render/capture.js';
+import { prepareCapture } from './lib/render/capture.js';
 import { perf } from './lib/render/perf.js';
 import { renderWorld, drawStats, setDrawBatching } from './lib/render/render.js';
 import { updateMaterials, materialsDebug } from './lib/render/materials.js';
@@ -140,28 +140,11 @@ if (CONFIG.params.has('mintthumbs')) {
 const isViewer = CONFIG.spectate || CONFIG.renderer;
 
 setResidencyFocus(() => myState?.pos ?? null);
-let capturePreparedAt = -Infinity, capturePreparedModels = -1;
 setScreenshotReadiness(async (follow) => {
   const r = residencyDebug(), warm = warmStats();
   const body = !!remotes.get(follow)?.avatar, builds = anyBuildsPending();
-  let ready = body && !builds && !r.loading && !r.standins;
-  let preparing = false;
-  // a session that draws on demand has drawn nothing yet: compile what the snap will draw before calling it ready.
-  // Report ready: false while in flight instead of blocking settle()'s wait budget, so a slow cold compile answers
-  // with the honest "shaders compiling" message rather than a bare 504, and reuse a fresh compile across settle's
-  // four 250 ms steady checks.
-  if (ready && CONFIG.drawOnDemand) {
-    if (isPreparingCapture()) {
-      preparing = true;
-    } else if (r.real !== capturePreparedModels || performance.now() - capturePreparedAt > 2000) {
-      const models = r.real;
-      prepareCapture().then(() => { capturePreparedAt = performance.now(); capturePreparedModels = models; });
-      if (isPreparingCapture()) preparing = true;
-    }
-    if (preparing) ready = false;
-  }
-  return { ready, body, builds, models: r.real,
-    loading: r.loading + r.standins, compiling: warm.pending + (warm.running ? 1 : 0) + (preparing ? 1 : 0) };
+  return { ready: body && !builds && !r.loading && !r.standins, body, builds, models: r.real,
+    loading: r.loading + r.standins, compiling: warm.pending + (warm.running ? 1 : 0) };
 });
 initShaderBudget();
 initModelsRealizer();
@@ -482,7 +465,7 @@ registerSystem('instances', () => tickInstances());
 registerSystem('render', renderWorld);
 // a session that draws on demand (?renderer, unless ?draw=always) draws only inside a capture (capture.js), at full
 // detail for this page (otherwise the governor would judge detail by an fps that no longer includes drawing)
-if (CONFIG.drawOnDemand) { setSystemEnabled('render', false); setFullDetail(true, { persist: false }); }
+if (CONFIG.drawOnDemand) { setSystemEnabled('render', false); setFullDetail(true, { persist: false }); setScreenshotPrepare(prepareCapture); }
 registerSystem('xrmirror', () => tickXRMirror());
 bus.on('xr:mic', async () => { const { xrMicPress } = await import('./lib/xr/vrmic.js'); await xrMicPress(); });
 bus.on('xr:select', (id) => sceneSelect(id));

@@ -18,8 +18,6 @@ export function captureFrame() {
 }
 
 let compiling = null;
-/** True while a prepareCapture() compile or giant-link wait is in flight. */
-export const isPreparingCapture = () => compiling !== null;
 
 /** Compile what a capture would draw, off the main thread where the driver can (compileAsync), then wait for any
  *  giant (> 400 KB) links (whenGiantLinked) so the capture's draw finds its programs linked instead of deferring or
