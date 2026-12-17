@@ -10,6 +10,7 @@ import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLigh
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { lightOf, colliderOf } from '../../../shared/components.js';
 import { entities, bagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
+import { restChainMatrix } from '../parts.js';
 import { compKeys } from '../../../shared/protocol/view.js';
 import { encName } from '../../../shared/protocol/names.js';
 import { state, onWorldChange } from '../state.js';
@@ -490,9 +491,9 @@ function refreshModel(id, ent) {
   if (!obj.userData.mountedTo) {
     if (ent.pos) obj.position.set(...ent.pos);
     if (ent.q || ent.yaw != null) orientObj(obj, ent);
+    if (ent.scale != null) applyScale(obj, entScale(ent));
     obj.userData.base = restOf(obj, ent);
   }
-  if (ent.scale != null) applyScale(obj, entScale(ent));
   if (!isPlaceholder(obj) && obj.userData.tier !== 'lod') refitCollider(id);
   if (obj.userData.part) refitThingOf(id);   // a part moved or rescaled inside its object
   bus.emit('entity', { id, kind: 'place' });
@@ -592,7 +593,8 @@ function execMount(id) {
   const pos = rel.offset ?? ent.pos ?? [0, 0, 0];
   const q = Array.isArray(rel.q) && rel.q.length === 4 ? rel.q : Array.isArray(ent.q) && ent.q.length === 4 ? ent.q : null;
   const yaw = rel.yaw ?? ent.yaw ?? 0;
-  const relKey = JSON.stringify([rel, pos, q, yaw, part, !!partNode, !!parent.userData.standIn]);
+  const sc = entScale(ent) ?? 1;
+  const relKey = JSON.stringify([rel, pos, q, yaw, sc, part, !!partNode, !!parent.userData.standIn]);
   if (child.userData.mountRel === relKey) return;
   const left = child.userData.part === true ? child.userData.mountedTo : null;   // a part moving on: its old object refits
   // a loop (a log written before the authority refused them): parenting a thing under its own descendant would make
@@ -600,7 +602,7 @@ function execMount(id) {
   for (let p = parent; p; p = p.parent) if (p === child) return;
   parent.add(child);
   child.position.set(...pos);
-  applyScale(child, entScale(ent) ?? 1);
+  applyScale(child, sc);
   if (q) child.quaternion.set(q[0], q[1], q[2], q[3]);
   else child.rotation.set(0, yaw, 0);
   if (partNode) attachAtRest(parent, partNode, child);
@@ -616,16 +618,9 @@ function execMount(id) {
   if (!parent.userData.standIn) pruneStandIn(rel.to);
 }
 
-const _arM = new THREE.Matrix4(), _arL = new THREE.Matrix4(), _arV = new THREE.Vector3(), _arQ = new THREE.Quaternion();
+const _arM = new THREE.Matrix4(), _arL = new THREE.Matrix4();
 function attachAtRest(host, node, child) {
-  const chain = [];
-  for (let n = node; n && n !== host; n = n.parent) chain.push(n);
-  if (!chain.length || chain[chain.length - 1].parent !== host) return;
-  _arM.identity();
-  for (let i = chain.length - 1; i >= 0; i--) {
-    const n = chain[i], b = n.userData.mbase;
-    _arM.multiply(_arL.compose(b ? _arV.fromArray(b.pos) : n.position, b ? _arQ.fromArray(b.quat) : n.quaternion, n.scale));
-  }
+  if (!restChainMatrix(host, node, _arM)) return;
   child.updateMatrix();
   _arL.copy(_arM).invert().multiply(child.matrix);
   node.add(child);

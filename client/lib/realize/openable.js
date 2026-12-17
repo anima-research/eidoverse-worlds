@@ -1,4 +1,5 @@
 import { entities, bags, bagOf, findPart } from '../world.js';
+import { claimPartRest, releasePartRest } from '../parts.js';
 import { reindexCollider } from '../colliders.js';
 import { qAxisAngle, openFraction, openPose, OPEN_DEFAULTS } from '../../../shared/motioneval.js';
 export { openFraction, openPose, OPEN_DEFAULTS };
@@ -25,15 +26,19 @@ function apply(id, bag, o, r, f) {
   const obj = entities.get(id); if (!obj) return;
   if (o.part) {
     const part = findPart(obj, o.part); if (!part) return;
-    const sig = `p|${f}|${o.angle}|${o.axis}|${o.slide}`; if (r.obj === part && r.sig === sig) return;
-    if (f === 0 && !r.drawn) { r.obj = part; r.sig = sig; return; }
-    const pb = part.userData.mbase ?? (part.userData.mbase = { pos: part.position.toArray(), quat: part.quaternion.toArray() });
+    if (r.drawn && r.part && r.obj && r.obj !== part) { releasePartRest(r.obj, 'openable'); r.drawn = false; }
+    const gen = part.userData?.mbase?.gen ?? 0;
+    const sig = `p|${f}|${o.angle}|${o.axis}|${o.slide}|${gen}`; if (r.obj === part && r.sig === sig) return;
+    if (f === 0 && !r.drawn) { r.obj = part; r.sig = sig; r.part = true; return; }
+    const pb = claimPartRest(part, 'openable');
     const p = openPose({ pos: pb.pos, q: pb.quat }, o, f);
     part.position.set(...p.pos); part.quaternion.set(...p.q);
     Object.assign(r, { obj: part, sig, drawn: f !== 0, part: true });
+    if (f === 0) releasePartRest(part, 'openable');
     return;
   }
-  if (bag.motion?.type) return;
+  if (r.drawn && r.part && r.obj) { releasePartRest(r.obj, 'openable'); r.drawn = false; r.part = false; r.obj = null; r.sig = ''; }
+  if (bag.motion?.type && !bag.motion.part) return;
   const base = obj.userData.base; if (!base) return;
   const pv = bag.pivot?.pos; const pivot = Array.isArray(pv) && pv.length === 3 ? pv : [0, 0, 0];
   const sig = `${f}|${o.angle}|${o.axis}|${o.slide}|${pivot}|${obj.scale.x},${obj.scale.y},${obj.scale.z}`;
@@ -41,13 +46,13 @@ function apply(id, bag, o, r, f) {
   if (f === 0 && !r.drawn && r.obj === obj && r.base === base) { r.sig = sig; return; }
   const p = openPose(base, o, f, pivot, [obj.scale.x, obj.scale.y, obj.scale.z]);
   obj.position.set(...p.pos); obj.quaternion.set(...p.q);
-  Object.assign(r, { obj, base, sig, drawn: f !== 0, f });
+  Object.assign(r, { obj, base, sig, drawn: f !== 0, part: false, f });
   if (f === r.to) reindexCollider(id);
 }
 
 function restore(id, r) {
   if (!r?.drawn || !r.obj) return;
-  if (r.part) { const pb = r.obj.userData.mbase; if (pb) { r.obj.position.set(...pb.pos); r.obj.quaternion.fromArray(pb.quat); } return; }
+  if (r.part) { releasePartRest(r.obj, 'openable'); return; }
   const b = r.obj.userData.base; if (!b) return;
   r.obj.position.set(...b.pos); const q = Array.isArray(b.q) && b.q.length === 4 ? b.q : qAxisAngle([0, 1, 0], b.yaw ?? 0); r.obj.quaternion.set(...q);
   reindexCollider(id);

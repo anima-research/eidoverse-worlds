@@ -1,5 +1,6 @@
 import { THREE, camera } from './core.js';
 import { entities, bags, bagOf, findPart } from './world.js';
+import { claimPartRest, releasePartRest } from './parts.js';
 import { reindexCollider } from './colliders.js';
 import { serverNow } from './player/remotes.js';
 import { evalWholeMotion, evalPath, axisOf, ampOf, since, pendulumTheta, rateOf } from '../../shared/motioneval.js';
@@ -88,12 +89,13 @@ export function tickMotion() {
       if (partName) {
         const part = findPart(obj, partName);
         if (!part) continue;
-        const pbase = part.userData.mbase
-          ?? (part.userData.mbase = { pos: part.position.toArray(), quat: part.quaternion.toArray() });
+        const k = `${id}\u0000${partName}`;
+        const pbase = claimPartRest(part, 'motion');
         if (evalPart(m, t, part, pbase)) {
-          const k = `${id}\u0000${partName}`;
           _seenParts.add(k);
           _liveParts.set(k, part);
+        } else if (!_seenParts.has(k) && !_liveParts.has(k)) {
+          releasePartRest(part, 'motion');
         }
       } else {
         const base = obj.userData.base
@@ -113,11 +115,6 @@ export function tickMotion() {
   for (const [k, part] of _liveParts) {
     if (_seenParts.has(k)) continue;
     _liveParts.delete(k);
-    const b = part.userData.mbase;
-    if (b && part.parent) {
-      part.position.set(...b.pos);
-      part.quaternion.fromArray(b.quat);
-    }
-    delete part.userData.mbase;
+    releasePartRest(part, 'motion');
   }
 }
