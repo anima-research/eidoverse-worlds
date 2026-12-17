@@ -227,10 +227,13 @@ const oracles = [
       const changed = s.call("olive", "set", { id: "diary", component: "text", value: { text: "Janus's Kept Kittycat (v2)" } });
       const locked = s.call("olive", "set", { id: "diary", component: "lock", value: true });
       const probe = s.call("zed", "set", { id: "diary", component: "text", value: { text: "x" }, base, dry: true });
-      return { made, locked, changed, stale: !!base, probe, leaked: JSON.stringify(probe?.refused ?? {}).includes("Kittycat") }; },
+      // bob builds and inspects but may not edit olive's work: his stale refusal is the branch itself, and still no text
+      const bobProbe = s.call("bob", "set", { id: "diary", component: "text", value: { text: "x" }, base, dry: true });
+      return { made, locked, changed, stale: !!base, probe, bobProbe, leaked: [probe, bobProbe].some((r) => JSON.stringify(r?.refused ?? {}).includes("Kittycat")) }; },
     // asserted: a probe with a CURRENT base never reaches the stale branch and proves nothing. Now a reader without
     // build never reaches it at all: set is refused `rights` before anything it names is read (authority.js BUILD_VERBS)
-    baseBad: (o) => o.leaked === true, nowGood: (o) => ok(o.made) && ok(o.locked) && ok(o.changed) && o.stale && o.probe.refused?.code === "rights" && o.probe.refused?.needs === "build" && o.leaked === false },
+    baseBad: (o) => o.leaked === true, nowGood: (o) => ok(o.made) && ok(o.locked) && ok(o.changed) && o.stale && o.probe.refused?.code === "rights" && o.probe.refused?.needs === "build"
+      && o.bobProbe.refused?.code === "stale" && typeof o.bobProbe.refused?.version === "number" && !!o.bobProbe.refused?.by && o.leaked === false },
   { id: "H5d", what: "a 32-deep parent chain refuses as a LIMIT, not as a loop (a guard: the message must tell the truth)", guard: true, run(s) { cast(s);
       // two batches: 40 creates, then 39 parentings. The engine's own walk (`ancestors`) stops at 32, so the 33rd
       // link is refused: a depth limit (`deep`), nothing is a cycle.

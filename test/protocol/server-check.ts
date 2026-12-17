@@ -193,7 +193,7 @@ ok(u.ok && u.after?.[IDS.of("cup")] && u.after[IDS.of("cup")].label === null, "S
 // F2 (decided 10-05): revert goes along rank, never upward. A basic-role participant (Vic) can't undo Bob's act; an owner may (here the
 // table's lock still stops it, which is the lock doing its job, not rank)
 const u2v = await vic.req("undo", { act: c1.act });
-ok(u2v.ok === false && u2v.refused?.code === "rank", "S4 a basic-role participant can't undo someone else's act (rank)", u2v);
+ok(u2v.ok === false && u2v.refused?.code === "rights", "S4 a basic-role participant can't undo someone else's act (rights: without inspect, before whose act it is is read)", u2v);
 const u2 = await ann.req("undo", { act: c1.act });
 ok(u2.refused?.code === "locked", "S4 …an owner may revert it (here only the lock decides)", u2);
 const ins = await ann.req("inspect", { id: "cup" });

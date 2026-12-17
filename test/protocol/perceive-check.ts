@@ -14,13 +14,14 @@
 //       made basic again, what changes on the trigger right after isn't sent to him, and his next cut leaves it out
 //   WB6 the /geom route answers Vic with what he may perceive only, a seen thing without its inspection components
 //   WB7 frames beside the log (holds, a builder's drag, the join's model files) name only what the log would
-//   WB8 a hidden thing's script speaks as @world's own (script:@world), and an undo's refusal names it so; a scripted use answers and logs without how it ran; a say beside a
+//   WB8 a hidden thing's script speaks as @world's own (script:@world), and a bare undo's refusal names no one; a scripted use answers and logs without how it ran; a say beside a
 //       hidden change goes out without it
 //   WB9 a spectator, a connection with no identity yet, and a world without proximity speech, are filtered like everyone else
 //   WB10 until a connection's fresh cut goes, it is sent only says: the write that shows a hidden thing and relabels it
 //       reaches Vic in his cut, not on the log before it
 //   WB11 the body-inbox frame a server pushes a viewer without inspect is the inbox verb's projection (a hidden thing's script is script:@world)
-//   WB12 the debug frame's scripts roster, a script's log and others' debug lines aren't told a viewer without inspect
+//   WB12 the debug frame's scripts roster, a script's log, others' debug lines and its own from before a demotion aren't
+//        told a viewer without inspect
 //   WB13 a person's pose names no thing a viewer without inspect can't perceive (a seat, a held thing pressed use on, a
 //        climbed route), in the frame broadcast and in a late joiner's `present`; a thing they can see is still named
 //   WB14 a hidden private booth a viewer without inspect stands in is "this space" in their speech-state (its privacy
@@ -29,6 +30,8 @@
 //        it) is answered byte for byte as an id that isn't there (no-video); a session closes when its screen is hidden,
 //        as one whose video came down, and so does an offer whose screen is hidden while it connects; the owner's
 //        offer on the hidden screen is answered
+//   WB16 (no server) a physics entry, a proxy whose simulation stops reading a collider or mesh, a keyed motion and a
+//        water-exclusion's bodies all go through the one projection (perceive.js wireValue, entryFor, flipsBetween)
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -45,10 +48,10 @@ const MUTANTS = [
   ["the log sent to everyone as it is", "server/world.ts", "this.speechGate.broadcastEntries(from, entries, names, this.sight.prepare(entries))", "this.speechGate.broadcastEntries(from, entries, names)", ["WB1"]],
   ["the join snapshot sent whole", "server/server.ts", "...w.sight.snapshotFor(c, w.log.clientSnapshot(actorIdOf(c))),", "...w.log.clientSnapshot(actorIdOf(c)),", ["WB1"]],
   ["others' request bodies sent as they are", "shared/protocol/perceive.js", ": { ...e, body: { commitment: bodyCommitment(e.body) } };", ": e;", ["WB1"]],
-  ["an inspection component sent to a viewer of the thing", "shared/protocol/perceive.js", "  return simOf(k) ? v : undefined;\n}", "  return v;\n}", ["WB1"]],
+  ["an inspection component sent to a viewer of the thing", "shared/protocol/perceive.js", "  : perceivedComp(id, k) || !!simOf(k));", "  : true);", ["WB1"]],
   ["an unknown or namespaced component is perception", "shared/protocol/perceive.js", "  return isNamespaced(k) && Object.hasOwn(DRAWN, baseOf(k));", "  return true;", ["WB1"]],
   ["a draft the client draws withheld", "shared/drafts.js", "  'antra/instances': 'client/lib/realize/instances-draft.js:38 (its copies are drawn)',\n", "", ["WB1"]],
-  ["a live value's reference to a hidden thing kept", "shared/protocol/perceive.js", "const v = kind === \"seen\" && perceivedComp(id, o.comp) ? perceivedValue(o.comp, raw[i].value, sees) : kind", "const v = false ? 0 : kind", ["WB1"]],
+  ["a value's reference to a hidden thing kept", "shared/protocol/perceive.js", "if (kind === \"seen\" && perceivedComp(id, k)) return perceivedValue(k, v, sees);", "if (kind === \"seen\" && perceivedComp(id, k)) return v;", ["WB1"]],
   ["an inspector's stream filtered too", "server/sight.ts", "      if (all) return wired;", "      if (false) return wired;", ["WB2"]],
   ["no proxies: a hidden thing is never sent", "shared/protocol/perceive.js", "    if (offOf(st, id) || !simActive(c).length) continue;", "    continue;", ["WB3"]],
   ["a hidden thing with its collider off is a proxy", "shared/protocol/perceive.js", " && !(isObj(c.collider) && c.collider.enabled === false)) on.push(", ") on.push(", ["WB3"]],
@@ -60,7 +63,13 @@ const MUTANTS = [
   ["the right a connection had at its last cut decides", "server/sight.ts", "      if (this.owed.has(c)) return saysOnly();\n      const all = this.inspects(c);", "      const all = c.sightAll ?? this.inspects(c);", ["WB5"]],
   ["/geom answers everyone with everything", "server/routes.ts", "const view = all ? w.state : viewState(perceivedState(w.log.live.state(), { all: false }));", "const view = w.state;", ["WB6"]],
   ["a delete of a thing never sent is sent", "shared/protocol/perceive.js", "    if (o.op === \"delete\" && o.comp === undefined) { if (before(id)) keep(i, raw[i]); return; }", "    if (o.op === \"delete\" && o.comp === undefined) { keep(i, raw[i]); return; }", ["WB1"]],
-  ["every op on a proxy is sent live", "shared/protocol/perceive.js", "const sent = (k) => (kind === \"proxy\" ? PLACES.has(k) || (c ? simActive(c).includes(k) : !!simOf(k)) :", "const sent = (k) => (kind === \"proxy\" ? true :", ["WB3"]],
+  ["every component of a proxy is sent", "shared/protocol/perceive.js", "(kind === \"proxy\" ? PLACES.has(baseOf(k)) || (c ? simActive(c).includes(k) : !!simOf(k))", "(kind === \"proxy\" ? true", ["WB3"]],
+  ["a debug line written while its reader inspected told after a demotion", "server/messages.ts", " && e.inspects === false", "", ["WB12"]],
+  ["a physics entry names a thing the viewer gets nothing of", "shared/protocol/perceive.js", "    if (typeof b.id === \"string\" && !after(b.id) && !before(b.id)) return { ...e, body: {} };\n", "", ["WB16"]],
+  ["a physics entry names who handled it as stored", "shared/protocol/perceive.js", "const h = Array.isArray(b.handled) ? b.handled.map((a) => actorSeen(a, seen)) : null;", "const h = null;", ["WB16"]],
+  ["a proxy's simulated set changing is no flip", "shared/protocol/perceive.js", "(before.get(id) !== k || (k === \"proxy\" && before.sims?.get(id) !== after.sims?.get(id)))", "before.get(id) !== k", ["WB16"]],
+  ["a keyed motion doesn't place a proxy", "shared/protocol/perceive.js", "PLACES.has(baseOf(k))", "PLACES.has(k)", ["WB16"]],
+  ["a simulated component's references sent as stored", "shared/protocol/perceive.js", "return pv === REDACTED || !refsOf(k, pv).some((r) => !gets(r.id)) ? pv :", "return true ? pv :", ["WB16"]],
   ["a proxy's components go whole", "shared/protocol/perceive.js", "const proxyValue = (k, v) => (Object.hasOwn(PROXY_FIELDS, k) &&", "const proxyValue = (k, v) => (false &&", ["WB3"]],
   ["holds sent to everyone", "server/world.ts", "const m = this.sight.frameFor(c, msg);", "const m = msg;", ["WB7"]],
   ["the join's holds sent whole", "server/sight.ts", ", ...(snap.holds ? { holds: this.holdsFor(c, snap.holds) } : {}) };", " };", ["WB7"]],
@@ -73,13 +82,12 @@ const MUTANTS = [
   ["a write carrying a say sends raw entries", "server/speech-gate.ts", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(mine[i]);", "        } else {\n          if (runStart < 0) runStart = seq;\n          runEntries.push(wired[i]);", ["WB8"]],
   ["an owed connection is sent the log before its cut", "server/sight.ts", "      if (this.owed.has(c)) return saysOnly();\n      const all = this.inspects(c);", "      const all = this.inspects(c);", ["WB10"]],
   ["a hidden thing's script told as a name of its own", "shared/protocol/perceive.js", "!sees(actor.slice(7)) ? WORLD_SCRIPT : actor);", "!sees(actor.slice(7)) ? \"world\" : actor);", ["WB8"]],
-  ["text names a hidden thing's script by its id", "shared/protocol/authority/refuse.js", "if (s.startsWith(\"script:\") && scriptUnseen(s.slice(7))) return WORLD_SCRIPT;", "", ["WB8"]],
   ["a world without proximity speech gets the raw log", "server/speech-gate.ts", "        if (mine !== wired) { this.sendRuns(c, from, entries, mine, allNames); continue; }", "", ["WB9"]],
   ["a connection with no identity inspects", "server/sight.ts", "  inspects(c: Client): boolean { return !!c.actorId && inspects(", "  inspects(c: Client): boolean { return !c.actorId || inspects(", ["WB9"]],
   ["the body-inbox frame sent raw", "server/worldlog.ts", "messages: inboxSeen(this.live, who, fresh) }", "messages: fresh }", ["WB11"]],
   ["the debug frame's scripts roster told to everyone", "server/messages.ts", "events: (all ? c.world.scripts.list() : []).map(", "events: c.world.scripts.list().map(", ["WB12"]],
   ["a script's debug log told to everyone", "server/messages.ts", "const b = all ? c.world.scripts.inspect(", "const b = true ? c.world.scripts.inspect(", ["WB12"]],
-  ["others' debug lines told to everyone", "server/messages.ts", " && (all || e.who === c.id))", ")", ["WB12"]],
+  ["others' debug lines told to everyone", "server/messages.ts", " && (all || (!!c.actorId && e.actor === c.actorId && e.inspects === false)))", ")", ["WB12"]],
   ["the frame broadcast's poses sent as they are", "server/server.ts", "c.ws.send(seen !== data && !w.sight.inspects(c) ? seen : data);", "c.ws.send(data);", ["WB13"]],
   ["the join's present poses sent as they are", "server/server.ts", "pose: w.sight.poseFor(c, settledPose(o.lastPose)),", "pose: settledPose(o.lastPose),", ["WB13"]],
   ["a booth's label told to a listener who doesn't perceive it", "server/speech-gate.ts", "const named = (v: any) => (v && this.w.sight && !this.w.sight.perceives(c, v.id) ?", "const named = (v: any) => (false ?", ["WB14"]],
@@ -319,7 +327,7 @@ if (runs("WB8")) {
   const pull = await vic.req("use", { id: lever, action: "pull" }); await tryUntil("the lever's say reaches Vic", () => vic.text(k).includes("the lever clicks"), { ms: 3000, step: 25 }).catch(() => {});
   const own = vic.msgs.slice(k).filter((m) => m.type === "log").flatMap((m) => m.entries).find((e) => e?.kind === "request" && e.actor === vic.actor);
   const asWorld = (heard.match(/"actor":"script:@world"/g) ?? []).length;
-  ok(mk.ok && lev.ok && heard.includes("CLICK") && !heard.includes(trap) && asWorld >= 2 && !/"actor":"world"/.test(heard) && String(undone?.refused?.reason ?? "").includes("script:@world's") && pull.ok && !("script" in pull) && !("world" in pull) && !!own && !/runs|script:open|sponsor/.test(JSON.stringify(own)) && vic.text(k).includes("the lever clicks") && !vic.text(k).includes("WB8-NEWSECRET"),
+  ok(mk.ok && lev.ok && heard.includes("CLICK") && !heard.includes(trap) && asWorld >= 2 && !/"actor":"world"/.test(heard) && undone?.refused?.reason === "nothing of yours to undo" && pull.ok && !("script" in pull) && !("world" in pull) && !!own && !/runs|script:open|sponsor/.test(JSON.stringify(own)) && vic.text(k).includes("the lever clicks") && !vic.text(k).includes("WB8-NEWSECRET"),
     "WB8 a script's identity and how it ran are inspection: a hidden thing's script speaks to a viewer without inspect as the world (live and in chat history); their use of a scripted lever answers without the script's run and logs their own request without it; and the say that write carries goes out without the hidden change beside it",
     { made: mk.ok, lever: lev.ok, click: heard.includes("CLICK"), trapNamed: heard.includes(trap ?? "?"), asWorld, undone: undone?.refused?.reason ?? JSON.stringify(undone).slice(0, 160), pull: Object.keys(pull ?? {}), own: JSON.stringify(own ?? null).slice(0, 200), said: vic.text(k).includes("the lever clicks"), leak: vic.text(k).includes("WB8-NEWSECRET") });
 }
@@ -394,10 +402,14 @@ if (runs("WB12")) {
   const v = [await dbg(vic, { scripts: true }), await dbg(vic, { script: trap }), await dbg(vic, {})], a = [await dbg(ann, { scripts: true }), await dbg(ann, { script: trap }), await dbg(ann, {})];
   const absent = await dbg(vic, { script: "zzwb12nothing" });
   const masked = (x, id) => x.replaceAll(id, "?").replace(/"reqId":"d\d+"/, "");
-  ok(tr.ok && !no.ok && [v[0], v[2]].every((x) => x !== "null" && !x.includes(trap ?? "?")) && !v.some((x) => x.includes(up.src ?? "?"))
+  // a builder's own line, written while he inspected (it names the trap), is no longer his to read once he is made basic
+  const wes = await sock("Wes12"), role = (r) => ann.req("set", { id: "@world", component: `roles:${wes.actor}`, value: { role: r } });
+  const up12 = await role("builder"), wNo = await wes.req("use", { id: trap, action: "zzwb12" }), wAs = await dbg(wes, {}), down12 = await role("basic"), wNow = await dbg(wes, {});
+  wes.close();
+  ok(tr.ok && !no.ok && up12.ok && !wNo.ok && down12.ok && wAs.includes(trap ?? "?") && !wNow.includes(trap ?? "?") && [v[0], v[2]].every((x) => x !== "null" && !x.includes(trap ?? "?")) && !v.some((x) => x.includes(up.src ?? "?"))
       && masked(v[1], trap ?? "?") === masked(absent, "zzwb12nothing") && a[0].includes(trap ?? "?") && a[2].includes(trap ?? "?"),
-    "WB12 the debug frame tells a viewer without inspect no script (the roster is empty, a script by its id answers as one that isn't there) and only its own debug lines; the owner reads the roster and the line naming the trap",
-    { vic: v.map((x) => x.slice(0, 160)), ann: a.map((x) => x.includes(trap ?? "?")), absent: absent.slice(0, 120) });
+    "WB12 the debug frame tells a viewer without inspect no script (the roster is empty, a script by its id answers as one that isn't there) and only its own debug lines, written while it had no inspect (not a builder's line from before he was made basic); the owner reads the roster and the line naming the trap",
+    { vic: v.map((x) => x.slice(0, 160)), ann: a.map((x) => x.includes(trap ?? "?")), absent: absent.slice(0, 120), wes: [up12.ok, wNo.ok, down12.ok, wAs.includes(trap ?? "?"), wNow.includes(trap ?? "?")] });
 }
 
 // ---- WB13: a pose names no thing the viewer can't perceive ----
@@ -467,6 +479,31 @@ if (runs("WB15")) {
     "WB15 a video-offer on a screen a viewer without inspect doesn't perceive (a hidden proxy, a screen hidden after they saw it) is answered byte for byte as an id that isn't there; a session closes when its screen is hidden, as one whose video came down, and an offer whose screen is hidden while it connects as one whose video came down meanwhile; the owner's offer on the hidden screen is answered",
     { hid: JSON.stringify(oHid).slice(0, 200), was: JSON.stringify(oWas).slice(0, 200), absent: JSON.stringify(oAbs).slice(0, 200), ann: oAnn?.type ?? null, seen: oSeen?.type ?? null, closed: JSON.stringify(closed).slice(0, 200), slow: JSON.stringify(oSlow).slice(0, 200) });
   for (const s of [b1, b2, b3, b4]) s.close();
+}
+
+// ---- WB16: the wire's one projection on each kind of entry, by hand (no server: perceive.js itself) ----
+if (runs("WB16")) {
+  const P = await import(ENGINE + "/shared/protocol/perceive.js"), V = { all: false, actor: "u-vic" };
+  const st = (ents) => ({ entities: Object.fromEntries(Object.entries(ents).map(([id, c], i) => [id, { born: i, c: { transform: tf([i, 0, 0]), ...c } }])) });
+  const live = (s0, s1, e) => { const b0 = P.baseKinds(s0), b1 = P.baseKinds(s1);
+    return { cut: P.flipsBetween(b0, b1), e: JSON.stringify(P.entryFor(e, V, (id) => P.kindFor(V, b0, id), (id) => P.kindFor(V, b1, id), s1)), wire: P.wireStateFor(s1, V, b1) }; };
+  const chg = (op, id, comp, value) => ({ seq: 9, kind: "change", actor: "u-ann", op, body: { id, comp, ...(value !== undefined ? { value } : {}) } });
+  const box = { shape: "box", size: [1, 1, 1] }, climb = { points: [[0, 0, 0], [0, 2, 0]] }, zone = { shape: "box", size: [4, 2, 4] };
+  const base = { gem: { hidden: true, mesh: box, collider: { enabled: false } }, rock: { hidden: true, mesh: box },
+    wall: { hidden: true, mesh: box, climb }, gate: { hidden: true, mesh: box, "motion:hinge": { type: "hinge", axis: [0, 1, 0] } },
+    "pool-a": { hidden: true, label: "dry" }, "pool-b": { hidden: true, zone, water: { level: 1 } }, hull: { mesh: box, "water-exclusion": { bodies: ["pool-a", "pool-b"] } } };
+  const s0 = st(base), same = (patch) => st({ ...base, ...patch });
+  const lift = live(s0, s0, { seq: 9, kind: "physics", actor: "u-ann", cause: 8, verb: "lift", body: { id: "gem" } }).e;
+  const launch = live(s0, s0, { seq: 9, kind: "physics", actor: "u-ann", cause: 8, verb: "launch", body: { id: "rock", p: [0, 1, 0], v: [0, 0, 0], handled: ["u-ann", "script:gem"] } }).e;
+  const off = live(s0, same({ wall: { ...base.wall, collider: { enabled: false } } }), chg("set", "wall", "collider", { enabled: false }));
+  const gone = live(s0, same({ wall: { hidden: true, climb } }), chg("delete", "wall", "mesh"));
+  const hinge = live(s0, same({ gate: { ...base.gate, "motion:hinge": { type: "hinge", axis: [1, 0, 0] } } }), chg("set", "gate", "motion:hinge", { type: "hinge", axis: [1, 0, 0] }));
+  const excl = live(s0, s0, chg("set", "hull", "water-exclusion", { bodies: ["pool-a", "pool-b"] }));
+  const o = { lift, launch, off: off.cut, offWall: Object.keys(off.wire.wall?.c ?? {}), gone: gone.cut, gate: Object.keys(hinge.wire.gate?.c ?? {}), hingeLive: hinge.e,
+    exWire: JSON.stringify(excl.wire.hull?.c?.["water-exclusion"]), exLive: excl.e };
+  ok(!lift.includes("gem") && launch.includes('"rock"') && launch.includes("script:@world") && !launch.includes("gem") && o.off.includes("wall") && !o.offWall.includes("mesh") && !o.offWall.includes("collider") && o.gone.includes("wall")
+      && o.gate.includes("motion:hinge") && /"motion:hinge"/.test(o.hingeLive) && /"pool-b"/.test(o.exWire) && !/pool-a/.test(o.exWire) && /"pool-b"/.test(o.exLive) && !/pool-a/.test(o.exLive),
+    "WB16 every entry a viewer without inspect is sent goes through the one projection: a physics entry names no thing they get nothing of (a proxy's launch still goes, a hidden thing's script handling it as @world's); a change to what a proxy's simulation reads sends a fresh cut; a keyed motion places a proxy; a reference in a simulated component (water-exclusion) to a thing they get nothing of is taken out", o);
 }
 
 ann.close(); vic.close();

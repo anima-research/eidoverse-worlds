@@ -226,7 +226,7 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   for (const [id, role] of [[dee, "owner"], [bob, "builder"], [cy, "builder"], [vic, "basic"]]) q(ann, "set", { id: "@world", component: `roles:${id}`, value: { role } });
   const actOf = (r: any) => r.act ?? r.seq - 1;
   const b1 = q(bob, "create", { id: "bench", model: "crate", place: { at: [1, 1] } });
-  ok(q(vic, "undo", { act: actOf(b1) }).refused?.code === "rank", "U1 a basic-role participant can't undo someone else's act");
+  ok(q(vic, "undo", { act: actOf(b1) }).refused?.code === "rights", "U1 a basic-role participant can't undo someone else's act (rights: without inspect)");
   const r1 = q(cy, "undo", { act: actOf(b1) });
   ok(r1.ok && !w.state().entities.bench, "U2 a builder undoes another builder's act (peer review)", r1.refused);
   const a1 = q(ann, "create", { id: "arch", model: "crate", place: { at: [3, 3] } });

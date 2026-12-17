@@ -3,6 +3,7 @@ import { materialize, refsOf } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { CTX, UP } from "./ctx.js";
 import { perceivedComp } from "../perceive.js";
+import { isRetiredRefusal } from "../refusal.js";
 import { isRootC, movedWith, objectIn, originCoupled } from "../objects.js";
 import { idSaid, refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
@@ -36,7 +37,7 @@ function indexEntry(x, E, i) {
     const b = x.purged.has(i) ? null : e.body;
     if (e.verb === "undo" && b && b.undoes !== undefined) x.undone.add(b.undoes);
     if (e.verb === "undo" && b && Array.isArray(b.rollback?.acts)) for (const q of b.rollback.acts) x.undone.add(q);
-    if (e.verb !== "undo" && e.actor !== "system") x.lastAct = i;
+    if (e.verb !== "undo" && e.actor !== "system" && !isRetiredRefusal(e)) x.lastAct = i;
     if (e.actor === "system" && b && Number.isInteger(b.rest) && typeof b.id === "string" && !x.restAfter.has(`${b.rest}:${b.id}`)) x.restAfter.set(`${b.rest}:${b.id}`, i); }
   if (e.kind === "change") { x.changes.push(i);
     if (Number.isInteger(e.cause) && e.actor !== "sim" && !x.resultOf.has(e.cause)) x.resultOf.set(e.cause, i);
@@ -219,6 +220,14 @@ function buildUndo(ctx, a, w) {
     ctx.actExtra = { rollback: { actor: a.actor, since: from, acts: done } };
     ctx.undid = { kind: "rollback", acts: done.length, of: said(a.actor) };
     return all; }
+  // without inspect: only their own acts, a use of a thing they perceive that wrote only to it or a role on @world, decided
+  // from the act alone before anything else is read, even whose act it is (PROTOCOL §7)
+  const seenGate = (t, seq = t?.seq) => { if (!CTX.seen) return;
+    const r = t?.actor === ctx.actor ? result(t.seq) : null, ops = r ? opsQuiet(r) : [], id = t ? readBody(t.seq)?.args?.id : undefined;
+    const own = t?.verb === "use" && typeof id === "string" && CTX.seen(id) && ops.every((o) => o.id === id && o.comp !== undefined && perceivedComp(id, o.comp) && !places(o.op, o.comp));
+    const roles = ops.every((o) => o.id === "@world" && String(o.comp ?? "").startsWith("roles:"));
+    if (!ops.length || !(own || roles)) refuse("rights", `undoing act ${seq} changes how the world is made, which needs builder; ${youHold(ctx.st, ctx.actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" }); };
+  if (a.act !== undefined) seenGate(isE(E[a.act]) && E[a.act].kind === "request" ? E[a.act] : null, a.act);
   const othersAct = (seq) => { const e = E[seq]; if (!(isE(e) && e.kind === "request")) return undefined;
     if (RESERVED.has(e.actor)) refuse("rank", `act ${seq} was the authority's own, not a person's`, "undo takes back people's acts");
     const me = rankOf(ctx.st, ctx.actor), them = rankOf(ctx.st, e.actor), eo = may(ctx.st, ctx.actor, "editOthers");
@@ -228,15 +237,8 @@ function buildUndo(ctx, a, w) {
     : a.label ? pick((q) => readBody(q)?.args?.label === a.label && !X.undone.has(q) && X.resultOf.has(q))
     : pick((q) => E[q].verb !== "create-world" && depthOf(q) % 2 === 0 && !X.undone.has(q) && X.resultOf.has(q) && !changedNothing(q));
   if (!target) { const last = X.lastAct === null ? null : E[X.lastAct];
-    refuse("nothing", "nothing of yours to undo" + (last && last.actor !== ctx.actor ? ` (the latest change was ${said(last.actor)}'s; bare undo takes your own; undo {act: <seq>} takes theirs if your rank allows)` : ""), "history shows who did what; to change someone else's work, edit it (they'll see it)"); }
-  // a reader without inspect (authority.js askerSees) may take back only their own use of a thing they perceive, every
-  // write of which was to a component of that thing they perceive (its handler's grant, below), or a role they set on
-  // @world (grantRoles). That is decided from the act alone, before anything else: judging its writes (a conflict, what was
-  // placed since, who changed an inspection component since) would name what they can't perceive
-  if (CTX.seen) { const r = result(target.seq), ops = r ? opsQuiet(r) : [], id = readBody(target.seq)?.args?.id;
-    const own = target.verb === "use" && typeof id === "string" && CTX.seen(id) && ops.every((o) => o.id === id && o.comp !== undefined && perceivedComp(id, o.comp) && !places(o.op, o.comp));
-    const roles = ops.every((o) => o.id === "@world" && String(o.comp ?? "").startsWith("roles:"));
-    if (!ops.length || !(own || roles)) refuse("rights", `undoing act ${target.seq} changes how the world is made, which needs builder; ${youHold(ctx.st, ctx.actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" }); }
+    refuse("nothing", "nothing of yours to undo" + (last && last.actor !== ctx.actor && !CTX.seen ? ` (the latest change was ${said(last.actor)}'s; bare undo takes your own; undo {act: <seq>} takes theirs if your rank allows)` : ""), "history shows who did what; to change someone else's work, edit it (they'll see it)"); }
+  seenGate(target);
   if (target.verb === "create-world") refuse("founding", "founding a world can't be undone", "§2: @world can't be deleted or undone as a whole; to hand it over, give the new owner their role first");
   if (X.undone.has(target.seq)) { let head = target.seq; const chain = []; for (let i = 0; i < 64; i++) { const u = undoneBy(head); if (u === undefined) break; chain.push(u); head = u; }
     const live = head !== target.seq && depthOf(head) % 2 === 0 ? head : null;

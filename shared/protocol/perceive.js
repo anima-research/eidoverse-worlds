@@ -3,7 +3,7 @@
 // PERCEPTION is what a body standing in the room could notice: what is drawn and switched on, where it is, how big, what
 // it says, how it moves, glows and sounds, what it visibly offers, and what you find by acting on it. Everyone has it.
 // INSPECTION is how a thing was made: its components as stored, scripts, hidden and switched-off things, authoring locks,
-// provenance, the change history. Only those who may inspect have it (mayInspect).
+// provenance, the change history. Only those who may inspect have it (inspects).
 //
 // ONE projection: perceivedRecord. Every reader without inspection reads a thing through it: the authority's look and
 // refusals (authority/reads.js, use.js, the dispatch in authority.js), the agent's senses and tools (mcpl/), the /geom
@@ -45,9 +45,6 @@ export const perceivable = (st, id) => !!st.entities[id] && (id === "@world" || 
  *  inspect existed keeps every right it had; a stored inspect: false wins for everyone. You can't change (or pause) what
  *  you can't read, so without it you build nothing and pause nothing, and inspect nothing, not even what you placed. */
 export const inspects = (eff) => eff?.can?.inspect === true;
-/** May `actor` inspect thing `id`? Today the same answer for every thing: inspects(eff).
- *  RESERVED: a body's wearer inspecting their own avatar, once avatars are editable (a `bodyOf(id) === actor` arm here). */
-export const mayInspect = (eff, _actor, _id) => inspects(eff);
 
 /** What a viewer may see of a thing's `reactions`: the action names whose handler doesn't opt out (hint: false), with
  *  only what a use prompt reads (who may, and an openable's toggle so the prompt says open or close). A hidden
@@ -264,14 +261,15 @@ const proxyValue = (k, v) => (Object.hasOwn(PROXY_FIELDS, k) && isObj(v) ? Objec
  *  or "none" (nothing of it is sent). The map holds every entity and is the same for every such viewer; a viewer who
  *  inspects gets "full". */
 export function baseKinds(st) {
-  const kinds = new Map(), unseen = [];
+  const kinds = new Map(), unseen = [], sims = new Map();
   for (const id of Object.keys(st.entities)) { if (perceivable(st, id)) kinds.set(id, "seen"); else unseen.push(id); }
   // a proxy is an unseen thing the simulation reads, or one that such a thing hangs from (its chain)
   for (const id of unseen) { const c = st.entities[id].c;
     if (offOf(st, id) || !simActive(c).length) continue;
     for (let k = id, n = 0; k && n < 33 && st.entities[k] && !kinds.has(k); k = st.entities[k].c.parent?.to, n++) kinds.set(k, "proxy"); }
-  for (const id of unseen) if (!kinds.has(id)) kinds.set(id, "none");
-  return kinds;
+  for (const id of unseen) if (!kinds.has(id)) kinds.set(id, "none"); else sims.set(id, simActive(st.entities[id].c).join());
+  // each proxy's simulated set: a change to it is a flip (flipsBetween)
+  return Object.assign(kinds, { sims });
 }
 // switched off (disabled) anywhere up the chain: no collider, no physics, no volume (componentspec disabled), so no proxy
 const offOf = (st, id) => { for (let k = id, n = 0; k && n < 33; k = st.entities[k]?.c.parent?.to, n++) if (st.entities[k]?.c.disabled === true) return true; return false; };
@@ -279,23 +277,24 @@ const offOf = (st, id) => { for (let k = id, n = 0; k && n < 33; k = st.entities
 /** A viewer: {all: true} (they inspect) or {all: false, actor}. */
 export const kindFor = (viewer, base, id) => { const b = base.get(id); return b === undefined ? undefined : viewer.all ? "full" : b === "none" ? undefined : b; };
 
-/** One component's value on the wire for a thing of this kind, or undefined when it isn't sent. A seen thing's perceived
- *  component goes through perceivedValue; a component the simulation reads goes as stored (a proxy's real id and chain are
- *  how the body meets it); anything else is inspection and isn't sent at all, its name included. `c` is the thing's
- *  record (a proxy's simActive). */
-function wireValue(kind, id, k, v, c, sees) {
+/** Is component `k` sent at all: perceived, or what the simulation reads now (`c` null: anything it could)? PROTOCOL §7 "On the wire". */
+const wireSent = (kind, id, k, c) => kind === "full" || (kind === "proxy" ? PLACES.has(baseOf(k)) || (c ? simActive(c).includes(k) : !!simOf(k))
+  : perceivedComp(id, k) || !!simOf(k));
+/** `k`'s value on the wire, the snapshot's and the log's one rule: perceivedValue, or what the simulation reads less refs to what isn't sent (`gets`). */
+function wireValue(kind, id, k, v, c, sees, gets) {
   if (kind === "full") return v;
-  if (kind === "proxy") return PLACES.has(k) || simActive(c).includes(k) ? proxyValue(k, v) : undefined;
-  if (perceivedComp(id, k)) return perceivedValue(k, v, sees);
-  return simOf(k) ? v : undefined;
+  if (!wireSent(kind, id, k, c)) return undefined;
+  if (kind === "seen" && perceivedComp(id, k)) return perceivedValue(k, v, sees);
+  const pv = kind === "proxy" ? proxyValue(k, v) : v;
+  return pv === REDACTED || !refsOf(k, pv).some((r) => !gets(r.id)) ? pv : mapRefs(k, pv, (x) => (gets(x) ? x : null)).value;
 }
 
 /** The fold on the wire for one viewer ({id: {born, c: {comp: {v} | {redacted: true}}}}, replica.js wireState's shape). */
 export function wireStateFor(st, viewer, base = baseKinds(st)) {
-  const out = {}, sees = (x) => base.get(x) === "seen";
+  const out = {}, sees = (x) => base.get(x) === "seen", gets = (x) => kindFor(viewer, base, x) !== undefined;
   for (const id of Object.keys(st.entities)) { const kind = kindFor(viewer, base, id); if (!kind) continue;
     const e = st.entities[id], c = {};
-    for (const k of Object.keys(e.c)) { const v = wireValue(kind, id, k, e.c[k], e.c, sees);
+    for (const k of Object.keys(e.c)) { const v = wireValue(kind, id, k, e.c[k], e.c, sees, gets);
       if (v !== undefined) c[k] = v === REDACTED ? { redacted: true } : { v }; }
     out[id] = { born: e.born, c }; }
   return out;
@@ -311,13 +310,18 @@ const bodyCommitment = (b) => { const ks = Object.keys(b); if (ks.length === 1 &
  *  fold after the entry (a proxy's simActive); without it a proxy keeps every component the simulation could read. */
 export function entryFor(e, viewer, before, after, st = null) {
   if (!isObj(e) || viewer.all) return e;
-  const who = actorSeen(e.actor, (x) => after(x) === "seen" || before(x) === "seen");
+  const seen = (x) => after(x) === "seen" || before(x) === "seen", who = actorSeen(e.actor, seen);
   if (who !== e.actor) e = { ...e, actor: who };
   if (e.kind === "request") return !isObj(e.body) ? e : e.actor === viewer.actor ? { ...e, body: ownBody(e.body) } : { ...e, body: { commitment: bodyCommitment(e.body) } };
+  // a launch, lift or catch of a thing they get nothing of names nothing (an empty body: their simulation skips it)
+  if (e.kind === "physics") { const b = e.body; if (!isObj(b)) return e;
+    if (typeof b.id === "string" && !after(b.id) && !before(b.id)) return { ...e, body: {} };
+    const h = Array.isArray(b.handled) ? b.handled.map((a) => actorSeen(a, seen)) : null;
+    return h && h.some((a, i) => a !== b.handled[i]) ? { ...e, body: { ...b, handled: h } } : e; }
   if (e.kind !== "change") return e;
   let ops; try { ops = opsOf(e); } catch { return e; }
   const raw = e.op === "batch" ? e.body.ops : [{ op: e.op, ...e.body }];
-  const sees = (x) => after(x) === "seen";
+  const sees = (x) => after(x) === "seen", gets = (x) => !!after(x);
   const kept = [], remap = new Map();
   const keep = (i, o) => { remap.set(i, kept.length); kept.push(o); };
   ops.forEach((o, i) => { const id = o.id;
@@ -325,10 +329,9 @@ export function entryFor(e, viewer, before, after, st = null) {
     if (o.op === "delete" && o.comp === undefined) { if (before(id)) keep(i, raw[i]); return; }
     const kind = after(id) ?? before(id); if (!kind) return;
     const c = st?.entities?.[id]?.c ?? null;
-    const sent = (k) => (kind === "proxy" ? PLACES.has(k) || (c ? simActive(c).includes(k) : !!simOf(k)) : perceivedComp(id, k) || !!simOf(k));
-    if (o.op === "delete") { if (sent(o.comp)) keep(i, raw[i]); return; }
-    if (!("value" in raw[i]) || !sent(o.comp)) return;   // a value stripped by a redaction (§12), or a component not sent
-    const v = kind === "seen" && perceivedComp(id, o.comp) ? perceivedValue(o.comp, raw[i].value, sees) : kind === "proxy" ? proxyValue(o.comp, raw[i].value) : raw[i].value;
+    if (o.op === "delete") { if (wireSent(kind, id, o.comp, c)) keep(i, raw[i]); return; }
+    if (!("value" in raw[i]) || !wireSent(kind, id, o.comp, c)) return;   // a value stripped by a redaction (§12), or a component not sent
+    const v = wireValue(kind, id, o.comp, raw[i].value, c, sees, gets);
     if (v === undefined) { keep(i, (({ value: _v, salt: _s, ...r }) => ({ ...r, op: "delete" }))(raw[i])); return; }
     keep(i, v === raw[i].value ? raw[i] : (({ salt: _s, ...r }) => ({ ...r, value: v }))(raw[i])); });
   if (kept.length === raw.length && kept.every((o, i) => o === raw[i])) return e;
@@ -337,12 +340,13 @@ export function entryFor(e, viewer, before, after, st = null) {
 }
 
 /** The ids whose kind changed for a viewer without inspection between two base maps (a thing hidden, shown, switched
- *  off or on, moved under or out of a hidden thing, or one that became or stopped being a proxy). Created and deleted
- *  ids are not flips: their own ops say so. Such a viewer gets a fresh cut of the world (server/sight.ts): the log's ops
- *  can't add a thing they were never sent, take back what they were, or re-project a reference whose target flipped. */
+ *  off or on, moved under or out of a hidden thing, or one that became or stopped being a proxy), and proxies whose
+ *  simulation reads something else now (a collider switched off, a mesh deleted). Created and deleted ids are not flips:
+ *  their own ops say so. Such a viewer gets a fresh cut of the world (server/sight.ts): the log's ops can't add a thing
+ *  (or a component) they were never sent, take back what they were, or re-project a reference whose target flipped. */
 export function flipsBetween(before, after) {
   const out = [];
-  for (const [id, k] of after) if (before.has(id) && before.get(id) !== k) out.push(id);
+  for (const [id, k] of after) if (before.has(id) && (before.get(id) !== k || (k === "proxy" && before.sims?.get(id) !== after.sims?.get(id)))) out.push(id);
   return out;
 }
 /** Does this change entry touch anything that can change how things are seen (so the base map needs recomputing)? */

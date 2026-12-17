@@ -41,6 +41,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a refused presence act costs rate", "protocol/authority.js", "    if (PRESENCE_VERBS.has(verb) || (verb", "    if ((verb", ["L8"]],
   ["a refused grab of a body costs rate", "protocol/authority.js", " || (verb === \"grab\" && String(args?.id ?? \"\").startsWith(\"body:\"))", "", ["L8"]],
   ["a legacy refused request is listed", "protocol/authority/reads.js", " && !isRetiredRefusal(e)", "", ["L9"]],
+  ["a legacy refused request is the latest act", "protocol/authority/undo.js", " && !isRetiredRefusal(e)) x.lastAct = i;", ") x.lastAct = i;", ["L9"]],
   ["only a rights refusal is retired", "protocol/refusal.js", "typeof e.body?.refused === \"object\" && e.body.refused !== null;", "e.body?.refused?.code === \"rights\";", ["L9"]],
   ["only a refused set is retired", "protocol/refusal.js", "typeof e.body?.refused === \"object\" && e.body.refused !== null;", "typeof e.body?.refused === \"object\" && e.body.refused !== null && e.verb === \"set\";", ["L9"]],
   ["the refusal ring", "protocol/authority.js", "  ring.push(rec); if (ring.length > REFUSAL_RING) ring.splice(0, ring.length - REFUSAL_RING);", "", ["L3"]],
@@ -167,18 +168,21 @@ const cases: Case[] = [
       clock.advance(G.RATE_DEFAULT.ms + 1000); const after = code(s.call("bob", "set", { id: "lamp", component: "label", value: "c" })) ?? "ok";
       return { free: [...new Set(free)], good0, sets, good, after }; },
     good: (o) => !o.free.includes("rate") && o.good0 === "ok" && o.sets.every((c: any) => c === "not-found") && o.good === "rate" && o.after === "ok" },
-  { id: "L9", what: "a legacy log's refused requests (written before 2026-12-16, any verb, code or salt) are never rewritten: they fold past, history lists the real acts around them and never them, for any viewer, either paging way, at their own seqs", run(s) { cast(s);
+  { id: "L9", what: "a legacy log's refused requests (written before 2026-12-16, any verb, code or salt) are never rewritten: they fold past, history lists the real acts around them and never them, for any viewer, either paging way, at their own seqs, and a bare undo's latest change is never one", run(s) { cast(s);
       s.call("olive", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
+      s.call("olive", "set", { id: "@world", component: "roles:ivy", value: { role: "builder" } });   // a reader who inspects, with no acts of her own
       const a1 = s.w().append({ kind: "request", actor: "vic", verb: "set", body: { argNames: ["id", "component", "value"], refused: { code: "rights" } } });
       s.call("bob", "set", { id: "lamp", component: "label", value: "b" });
       const a2 = s.w().append({ kind: "request", actor: "bob", verb: "delete", body: { argNames: ["id"], refused: { code: "locked" }, salt: "UWGy2eg11rNn2Sl6urvUTg" } });
       s.call("olive", "set", { id: "lamp", component: "label", value: "c" });
-      const at = [a1, a2], w = s.reopen(), log = w.entries.map((e: any) => JSON.stringify([e.actor, e.kind, e.verb ?? null]));
+      // the newest request on the log is a legacy refusal: a bare undo's "latest change" is still olive's set, never it
+      const a3 = s.w().append({ kind: "request", actor: "mo", verb: "set", body: { argNames: ["id"], refused: { code: "rights" } } });
+      const at = [a1, a2, a3], w = s.reopen(), latest = s.call("ivy", "undo", {})?.refused?.reason ?? "", log = w.entries.map((e: any) => JSON.stringify([e.actor, e.kind, e.verb ?? null]));
       const reads = [s.call("olive", "history", { limit: 200 }), s.call("olive", "history", { after: 0, limit: 200 }), s.call("vic", "history", { limit: 200 }), s.call("bob", "history", { limit: 200 })];
-      return { at, legacy: at.every((i) => !!w.entries[i]?.body?.refused), fold: F.fold(w.entries).status, label: w.state().entities.lamp?.c?.label,
+      return { at, latest, legacy: at.every((i) => !!w.entries[i]?.body?.refused), fold: F.fold(w.entries).status, label: w.state().entities.lamp?.c?.label,
         listed: reads.map((r: any) => r.entries?.map((e: any) => e.seq) ?? r), same: reads.every((r: any) => r.entries?.every((e: any) => log[e.seq] === JSON.stringify([e.actor, e.kind, e.verb ?? null]))),
         acts: [["bob", a1], ["olive", a2]].every(([who, after]) => reads[0].entries?.some((e: any) => e.actor === who && e.verb === "set" && e.seq > after)) }; },
-    good: (o) => o.legacy && o.fold === "ok" && o.label === "c" && o.same && o.acts && o.listed.every((l: any, i: number) => Array.isArray(l) && (i === 2 || l.length) && !o.at.some((a: number) => l.includes(a))) },
+    good: (o) => o.legacy && o.fold === "ok" && o.label === "c" && o.same && o.acts && /latest change was olive's/.test(o.latest) && o.listed.every((l: any, i: number) => Array.isArray(l) && (i === 2 || l.length) && !o.at.some((a: number) => l.includes(a))) },
   { id: "K1", what: "look: vic sees his own consent gates, and nobody else's (bob's closed gates stay bob's)", run(s) { cast(s);
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [1, 0, 0] }); s.call("bob", "consent", { move: false, touch: false }); s.call("vic", "consent", { touch: true });
       const L = s.call("vic", "look", {}); const me = L.bodies?.find((b: any) => b.id === "vic"), him = L.bodies?.find((b: any) => b.id === "bob");

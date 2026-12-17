@@ -78,9 +78,15 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     const linesOf = (out: string) => ({ wall: out.split("\n").find((l: string) => l.includes("[wall-1]")) ?? "", trap: out.includes("trap-1") || out.includes("spike trap") });
     ag.myRights = { permissions: [] }; const basic = linesOf(ag.look());
     const inspBasic = await handleTool({ agent: ag } as any, "inspect", { id: "wall-1" });
+    // …and so are @world (as the authority's inspect is) and the world's blueprints (refused, not "none yet")
+    const inspWorld = await handleTool({ agent: ag } as any, "inspect", { id: "@world" }), bps = await handleTool({ agent: ag } as any, "blueprints", {});
     ag.myRights = { permissions: ["build", "inspect"] }; const builder = linesOf(ag.look());
-    check("without inspect, look leaves out a hidden thing, an edit lock, a walk-through collider and raw components, and the inspect tool is refused for a thing in view; a builder's look has them",
-      inspBasic.isError === true && /inspect permission/.test(inspBasic.content?.[0]?.text ?? "") && !basic.trap && basic.wall && !/locked|walk-through|components:/.test(basic.wall) && builder.trap && /locked/.test(builder.wall) && /walk-through/.test(builder.wall) && /components:/.test(builder.wall), { basic, builder });
+    check("without inspect, look leaves out a hidden thing, an edit lock, a walk-through collider and raw components, and the inspect tool (a thing in view, @world) and blueprints are refused; a builder's look has them",
+      [inspBasic, inspWorld, bps].every((r: any) => r.isError === true && /inspect permission/.test(r.content?.[0]?.text ?? "")) && !basic.trap && basic.wall && !/locked|walk-through|components:/.test(basic.wall) && builder.trap && /locked/.test(builder.wall) && /walk-through/.test(builder.wall) && /components:/.test(builder.wall), { basic, builder });
+    // a fresh cut that takes a hidden thing and a thing under it away together: the one under it was never perceived
+    ag.myRights = { permissions: [] }; ag.replica = { st: { entities: {} } };
+    const under = ag.seesThing("cup", { parent: { to: "shelf" } }, (k: string) => (k === "shelf" ? { hidden: true } : undefined));
+    check("without inspect, a thing removed with the hidden thing it hung from is not one the agent perceived", under === false, under);
     ag.myRights = null; ag.replica = was;
     for (const r of [wall, trap]) { ag.entities.delete(r.id); delete (ag.st.entities as any)[r.id]; } }
   ag.close?.();

@@ -1028,7 +1028,7 @@ export class WorldAgent {
     this.st = next;
     this.reconcileFromFold();
     for (const c of d.things) {
-      try { this.onThingChange(c, was.get(c.id), live, actor ?? "world", ts ?? this.serverNow()); }
+      try { this.onThingChange(c, was.get(c.id), live, actor ?? "world", ts ?? this.serverNow(), (k) => was.get(k)); }
       catch (e) { console.error(`[agent] ${c.what} ${c.id}:`, e); }
     }
     const W = this.st as any;
@@ -1050,10 +1050,10 @@ export class WorldAgent {
   private grassInfo(args: any) {
     return { area: `${args.species ?? "grass"}, ${args.width ?? args.size}×${args.depth ?? args.size}m around ${JSON.stringify(args.center ?? [0, 0])}` };
   }
-  private onThingChange({ id, what, comp }: { id: string; what: string; comp?: string }, was: any, live: boolean, actor: string, ts: number) {
+  private onThingChange({ id, what, comp }: { id: string; what: string; comp?: string }, was: any, live: boolean, actor: string, ts: number, wasOf?: (id: string) => any) {
     const now = this.entities.get(id);
     // what I'm told happened: only what I can perceive (a proxy is there for my feet, never for my senses)
-    const told = live && this.seesThing(id, what === "gone" ? was : null);
+    const told = live && this.seesThing(id, what === "gone" ? was : null, wasOf);
     switch (what) {
       case "born":
         if (told && now?.particles != null) { const fx = this.eff(id, this.serverNow()); if (fx.ok) this.senses.noteEmitter(actor, id, null, now.particles, fx.pos, ts); else { this.noteEffGap(id, fx.why); this.noteBuild(actor, now?.pos); } }
@@ -1567,15 +1567,17 @@ export class WorldAgent {
   flightCfg: any = null;
   flightCap: any = null;
   myRights: any = null;
-  /** Do I inspect here (perceive.js: the inspect permission, build or editOthers)? Unknown rights read as no. */
+  /** Do I inspect here (perceive.js inspects: the resolved inspect permission)? Unknown rights read as no. */
   inspects(): boolean { const p: unknown = this.myRights?.permissions; return Array.isArray(p) && inspectsWith({ can: Object.fromEntries(p.map((k) => [k, true])) }); }
   /** Is this thing there for me: perceivable, or I inspect? What the server sends a viewer without inspect is already
    *  only what they perceive and the proxies their body meets (perceive.js), which carry `hidden` or hang under a thing
-   *  that does, so this reads the fold. A thing just removed is decided from its record before removal (`was`). */
-  seesThing(id: string, was: any = null): boolean { if (this.inspects()) return true; const st = this.replica?.st;
+   *  that does, so this reads the fold. A thing just removed is decided from its record before removal (`was`), and what
+   *  it hung from from theirs (`wasOf`: a hidden parent a fresh cut took away with it). */
+  seesThing(id: string, was: any = null, wasOf: (id: string) => any = () => undefined): boolean { if (this.inspects()) return true; const st = this.replica?.st;
     if (st?.entities?.[id]) return perceivable(st, id);
-    if (was?.hidden === true || was?.disabled === true) return false;
-    const up = was?.parent?.to; return !up || !st?.entities?.[up] || perceivable(st, up); }
+    for (let r = was, n = 0; r && n < 33; n++) { if (r.hidden === true || r.disabled === true) return false;
+      const up = r.parent?.to; if (!up) return true; if (st?.entities?.[up]) return perceivable(st, up); r = wasOf(up); }
+    return true; }
   wingsFolded = false;
 
   bodyBoneNames: string[] | null = null;

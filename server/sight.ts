@@ -33,7 +33,7 @@ export class Sight {
   stats = { views: 0 };
   constructor(private w: World) {}
 
-  /** Does this connection inspect? An identity's rights here (the inspect permission, build or editOthers); a
+  /** Does this connection inspect? An identity's resolved inspect permission here (perceive.js inspects); a
    *  connection with no identity never does. */
   inspects(c: Client): boolean { return !!c.actorId && inspects(this.w.log.rightsOf(c.actorId)); }
   private kinds(): Map<string, string> { return (this.base ??= baseKinds(this.w.log.live.state())); }

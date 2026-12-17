@@ -1166,7 +1166,10 @@ export const HANDLERS: Record<string, ToolHandler> = {
   inspect: async (ag, a) => {
       { const t = namedThings(ag, a, ["id"]); if ("err" in t) return t.err; a = t.args; }
       const id = String(a.id ?? "");
-      if (id === WORLD_ID) {
+      // how a thing is made (its components, scripts, provenance), @world's included, is the inspect permission's
+      // (perceive.js, as the authority's inspect); look is perception
+      const noInspect = () => fail(`inspect: how a thing is made takes the inspect permission, which you don't hold here; look() shows what anyone can see of [${ag.handle(id)}], and an owner can give inspect to a role`);
+      if (id === WORLD_ID) { if (!ag.inspects()) return noInspect();
         const schema = worldSchema(ag.worldFold(), { now: Date.now() });
         if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
         return text(`[${WORLD_ID}] the world entity — ${describeWorld(ag.worldFold(), Date.now())}`
@@ -1177,8 +1180,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       }
       const rec = ag.foldRecord(id) as any;
       if (!rec || !ag.seesThing(id)) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
-      // how a thing is made (its components, scripts, provenance) is the inspect permission's (perceive.js); look is perception
-      if (!ag.inspects()) return fail(`inspect: how a thing is made takes the inspect permission, which you don't hold here; look() shows what anyone can see of [${ag.handle(id)}], and an owner can give inspect to a role`);
+      if (!ag.inspects()) return noInspect();
       const world = foldWorld(ag);
       const schema = inspectSchema(rec, id, { world, box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });
       if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
@@ -1263,6 +1265,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
       return text(L.join("\n"));
   },
   blueprints: async (ag, a) => {
+      // a world's blueprints can carry a whole puzzle: inspection (authority/reads.js find)
+      if (!ag.inspects()) return fail("blueprints: a world's blueprints are how its things were made, which takes the inspect permission, which you don't hold here; an owner can give inspect to a role");
       const lib = ag.worldBlueprints();
       const copies: Record<string, string[]> = {};
       const W = foldWorld(ag) as Record<string, any>;

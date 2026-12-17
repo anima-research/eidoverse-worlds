@@ -170,7 +170,8 @@ function unlockFix(e, id) {
   const unlocks = (h) => (h?.kind === "toggle" && toggleOf(h).comp === "openable" && toggleOf(h).field === "locked" && !barredBy(e, h))
     || (h?.kind === "set" && h.component === "openable" && (h.field === "locked" ? h.value !== true
       : h.field === undefined && !!h.value && typeof h.value === "object" && !Array.isArray(h.value) && h.value.locked !== true));
-  const keys = Object.entries(e.c.reactions ?? {}).filter(([, h]) => unlocks(h)), setsOpen = keys.some(([, h]) => h.kind === "set" && h.field === undefined);
+  // a hint: false key, to a reader without inspect, is a key the door doesn't have (perceive.js reactionsSeen)
+  const keys = Object.entries(e.c.reactions ?? {}).filter(([, h]) => unlocks(h) && !(CTX.seen && h.hint === false)), setsOpen = keys.some(([, h]) => h.kind === "set" && h.field === undefined);
   const may = (h) => { const w = h.who ? whoWords(h.who) : "anyone"; return w === "anyone" ? "" : ` (only ${w} may)`; };
   const first = keys.length ? keys.map(([k, h]) => `use {id: ${q(id)}, action: ${q(k)}} unlocks it${may(h)}`).join("; or ")
     : `someone who may edit it can unlock it: set {id: ${q(id)}, component: "openable", value: {locked: false}, merge: true}`;

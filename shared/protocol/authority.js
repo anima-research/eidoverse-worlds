@@ -124,7 +124,7 @@ export function request(w, actor, verb, args = {}) {
     CTX.through = throughLock === true;
     const bad = validate(verb, plain); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); }
     // after the request's own shape (which reads nothing of the world), before anything it names is read (BUILD_VERBS)
-    if (w.exists && BUILD_VERBS.has(verb) && CTX.seen && !withoutBuild(verb, args))
+    if (w.exists && CTX.seen && changesTheWorld(verb, args))
       refuse("rights", `${verb} changes how the world is made, which needs builder; ${youHold(w.state(), actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" });
     if (expect !== undefined) expectCheck(w, expect);
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
@@ -161,9 +161,10 @@ UP.readerSees = readerSees;
 /** A person's inbox messages as the inbox verb tells them (perceivedReply): server/worldlog.ts forwardInbox's body-inbox. */
 export function inboxSeen(w, actor, messages) { const sees = readerSees(w, actor);
   return sees ? perceivedReply({ ok: true, messages }, w.state(), sees, w.everIds?.()).messages ?? [] : messages; }
-/** The verbs every success of which needs build (or owner): a reader without inspect (perceive.js inspects) is refused
- *  `rights` by the dispatch, before anything they named is read, so no answer of these tells them whether a thing exists, what it holds or how it is made. A reader who inspects is answered by the verb, as before. */
-const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt"]);
+/** The verbs that change how the world is made: refused `rights` to a reader without inspect before anything named is read (PROTOCOL §7). */
+const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt", "sculpt", "sky", "weather", "upload", "force"]);
+/** Does this request need inspect (BUILD_VERBS, a script's dry run), short of the one write without it (withoutBuild)? */
+const changesTheWorld = (verb, a) => (BUILD_VERBS.has(verb) || (verb === "scripts" && a?.test !== undefined)) && !withoutBuild(verb, a);
 /** The one write a reader without inspect may still make, read as usual: a role on @world (grantRoles; @world is the
  *  room, perceived by all), one at a time (a batch is a build verb: its requests are never read for such a reader).
  *  A pause is a set on a thing: a reader without inspect is refused it with the build verbs. */

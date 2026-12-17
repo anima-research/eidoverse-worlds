@@ -72,6 +72,10 @@ export type Client = {
   bounds?: BodyBounds | null;
 };
 
+/** A debug line about one connection's act, stamped with who and whether they inspected then (server/messages.ts debug). */
+export function debugFor(w: Pick<World, "debug"> & { sight?: Sight }, c: Client, kind: string, detail: Record<string, unknown>): void {
+  w.debug(kind, { who: c.id, actor: c.actorId ?? null, inspects: w.sight ? w.sight.inspects(c) : true, ...detail });
+}
 export class World {
   name: string;
   debugLog: Record<string, unknown>[] = [];
@@ -79,6 +83,7 @@ export class World {
     this.debugLog.push({ ts: Date.now(), kind, ...detail });
     if (this.debugLog.length > 300) this.debugLog.splice(0, this.debugLog.length - 300);
   }
+
   scripts!: ScriptHost;
   log: WorldLog;
   clients = new Set<Client>();

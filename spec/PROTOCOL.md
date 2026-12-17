@@ -1305,11 +1305,14 @@ one projection every reader goes through.
 - A component the registry doesn't mark as perceived is inspection, on `@world` too. A namespaced draft is perception
   only when this engine's client draws it (`drafts.js` DRAWN).
 - For someone without inspection, a hidden or switched-off thing doesn't exist, and neither does anything under it.
-  `look`, `measure`, the Hierarchy and refusals leave it out. Build implies inspection, so for someone without inspection a verb
-  that needs `build` to succeed (a `batch` included) answers `rights` before anything they named is read. The one
+  `look`, `measure`, the Hierarchy and refusals leave it out. You can't change what you can't read, so for someone without inspection
+  every verb that changes how the world is made (one that needs `build` to succeed, a `batch` included, and `sculpt`,
+  `sky`, `weather`, `upload`, `force` and a script's dry run, `scripts {test}`) answers `rights` before anything they
+  named is read, and a live drag isn't relayed. A role that stores `inspect: false` beside `build` builds nothing. The one
   write they may make is a role on `@world`, one request at a time. Their `undo` is decided from the act alone, before
-  anything it touched is read: it takes back their own use of a thing they perceive (when that use wrote only to it)
-  or a role they set on `@world`, and answers `rights` to anything else. Naming such a thing in any other
+  anything it touched is read: it takes back only their own acts, a use of a thing they perceive (when that use wrote only to
+  it) or a role they set on `@world`, and answers `rights` to anything else, whoever's act it is and whether or not it
+  is one; a bare `undo` with nothing of theirs to take back names no one else. Naming such a thing in any other
   request answers exactly as naming a thing that isn't there does: `not-found`, with suggestions drawn only from what
   they perceive, and nothing is appended (the flight recorder keeps what they sent, §7). A refusal that meets such a thing (a body walking into
   an invisible wall) calls it "something", with no id or label. A reply reads ids by where they stand: a field that
@@ -1339,11 +1342,13 @@ one projection every reader goes through.
   and the fields the simulation reads now (a solid shape whose collider is on, a volume's zone and kind, a route; not a
   booth's label or water's colour). A hidden thing the simulation doesn't read, such as one with its collider off, isn't
   sent at all. A proxy carries `hidden` or hangs under a thing that does, so a client never draws, lists or names one.
+  What the simulation reads of any thing (a `water-exclusion`'s bodies) names only things the connection is sent.
 - The live log is filtered the same way. Ops on a thing that wasn't sent, or on a component that isn't, are dropped. A
   perceived value is projected as in the snapshot; when nothing of it is left, the op is sent as that component's
-  delete. Someone else's request body is sent as its §12 `{commitment}` stub, because a request's arguments can carry
+  delete. A launch, lift or catch of a thing it gets nothing of is sent with an empty body. Someone else's request body is sent as its §12 `{commitment}` stub, because a request's arguments can carry
   whole components. The physics snapshot's flights (the launches that threw what is flying) go through the same rule.
-- When something becomes hidden or shown, or a connection's rights change, that connection is sent a fresh cut: a
+- When something becomes hidden or shown, a proxy's simulation stops or starts reading something (its collider
+  switched off, its mesh deleted), or a connection's rights change, that connection is sent a fresh cut: a
   `view` message holding a new fold and its seq. Nothing else about the join changes. Each connection gets at most one
   `view` per presence frame.
 - Frames beside the log (who holds what, a builder's live drag, a hull's drive pose, the model files a join is told
