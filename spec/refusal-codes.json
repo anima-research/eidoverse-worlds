@@ -317,7 +317,7 @@
   },
   "busy": {
    "meaning": "not now",
-   "when": "an engine cut with things in flight (without force), the scripts' share of the second is spent, or a request ran past its time on the authority's thread (the host's load, never the request's size)"
+   "when": "an engine cut with things in flight (without force), the scripts' share of the second is spent, or a request ran past its time on the authority's thread (the host's clock, not the counted work budget)"
   },
   "budget": {
    "meaning": "the script budget is spent",

@@ -98,11 +98,12 @@ export function endDrivesBy(w, st, who) {
     else if (seat && familyOf(st, host).has(seat)) { commitLease(w, st, host, "alight", false); st = w.state(); } }
 }
 
-/** The pose that stands for a helm now (its lease's, else its logged transform), or null: what a refused sample snaps back to
- *  when the authority never saw it (server/messages.ts: a drive the busy meter refuses, Carbon r3 SHOULD 3). A read only. */
-export function standingPose(w, id) {
-  const L = w.presence?.drives?.[id]; if (L?.pose) return { pos: L.pose.pos.slice(), q: L.pose.q.slice() };
-  const st = w.state?.(); return st?.entities?.[id] ? poseOf(st, id) : null;
+/** The pose that stands for `actor`'s own drive lease on `id`, or null: what a refused sample snaps back to when the
+ *  authority never saw it (server/messages.ts: a drive the busy meter refuses). Answers only the lease holder, never a
+ *  logged transform (so a busy refusal cannot probe hidden entities). A read only. */
+export function standingPose(w, id, actor) {
+  const L = w.presence?.drives?.[id];
+  return L?.by === actor && L.pose ? { pos: L.pose.pos.slice(), q: L.pose.q.slice() } : null;
 }
 /** The beat (server: the physics heartbeat): a lease whose stream stopped ends; a held one commits every LEASE.commitMs. */
 export function drives(w) {

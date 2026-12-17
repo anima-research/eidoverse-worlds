@@ -1404,8 +1404,8 @@ naming the source hash, sponsor, trigger, clock and seed) plus one
 all-or-nothing batch through the same `admit`. The request also names the
 engine it ran on (`engine`). An act is re-run under its api's counted limits
 (fuel, memory, stack, calls, ops, says, bodies, uses, ids: `scriptrules.js`
-COUNTED_BY_API, never a reader's own defaults), the most any act of that api
-ran under; those limits may be raised but never lowered. The act names no
+COUNTED_BY_API, never a reader's own defaults); a row never changes, and a new
+default is a new api's row. The act names no
 limits, and never a limit of time: wall time only guards the host's thread,
 so it never judges the work, and a re-run stopped by time is no evidence
 about the act. Every cause chain ends at a

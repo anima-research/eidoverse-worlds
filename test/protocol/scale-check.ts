@@ -67,7 +67,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["place: a ring's sides bound its distance", "shared/protocol/authority/writes.js", "if (lb > best.d) break; }", "if (lb > best.d + 1e9) break; }", ["Q6"]],
   ["the work budget", "shared/protocol/authority/spatial.js", "if ((CTX.work.left -= n) < 0) trip(", "if (false) trip(", ["Q2", "Q3"]],
   ["the work clock", "shared/protocol/authority/spatial.js", "((CTX.work.k = 0), clockMs() > CTX.work.until)) trip(", "((CTX.work.k = 0), false)) trip(", ["Q2c"]],
-  ["a busy refusal is neither logged nor charged to its sender", "shared/protocol/authority.js", "\"unreadable\", \"busy\", \"banned\"", "\"unreadable\", \"banned\"", ["Q2c"]],
+  ["a busy refusal is not charged to its sender", "shared/protocol/authority.js", "\"unreadable\", \"busy\", \"banned\"", "\"unreadable\", \"banned\"", ["Q2c"]],
   ["the work clock says busy, not too-costly", "shared/protocol/authority/spatial.js", "if (W.spent === \"busy\") refuse(\"busy\"", "if (false) refuse(\"busy\"", ["Q2c"]],
   ["a world's own work clock", "shared/protocol/authority.js", "until: clockMs() + (w.workClockMs ?? WORK_BUDGET.ms), k: 0 });", "until: clockMs() + WORK_BUDGET.ms, k: 0 });", ["Q2c"]],
   ["durable writes run off the work clock", "shared/protocol/authority/ctx.js", "work.offClock = false; work.until += ms;", "work.offClock = false;", ["Q2d"]],
@@ -91,7 +91,8 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["the work meter stays a count: spend(Infinity) refuses without adding to it", "shared/protocol/authority/spatial.js", "if (Number.isFinite(n)) WORK_METER.units += n;", "WORK_METER.units += n;", ["Q2b"]],
   ["the busy meter's cap as shipped", "server/requestwire.ts", "ms: scaledMs(3000, 10_000)", "ms: scaledMs(30000, 10_000)", ["Q4c"]],
   ["a drive sample is charged to the busy meter", "server/messages.ts", "const { r: got, no } = chargeBusy(c, () => w.log!.requestSync(", "const { r: got, no } = ((c: any, f: any) => ({ r: f(), no: null }))(c, () => w.log!.requestSync(", ["Q4d"]],
-  ["r4: a drive the busy meter refuses snaps to the pose that stands (SHOULD 3)", "server/messages.ts", "refused: { ...no, pose: w.log!.live ? standingPose(w.log!.live, msg.id) : null } }", "refused: no }", ["Q4d"]],
+  ["r4: a drive the busy meter refuses snaps to the pose that stands (SHOULD 3)", "server/messages.ts", "refused: { ...no, pose: w.log!.live ? standingPose(w.log!.live, msg.id, actor) : null } }", "refused: no }", ["Q4d"]],
+  ["r5: standingPose answers only the sender's own lease, never another lease or hidden entity (MUST 2)", "shared/protocol/authority/drive.js", "return L?.by === actor && L.pose ? { pos: L.pose.pos.slice(), q: L.pose.q.slice() } : null;", "return L?.pose ? { pos: L.pose.pos.slice(), q: L.pose.q.slice() } : null;", ["Q4d"]],
   ["whois is on the busy meter", "server/requestwire.ts", "      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", "      if (verb === \"whois\") { reply(whois(w, args)); return; }\n      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", ["Q4d"]],
   ["a whois is charged its own time on the busy meter", "server/requestwire.ts", "r = whois(w, args); spent.ms = performance.now() - t0;", "r = whois(w, args);", ["Q4d"]],
   ["the busy meter checks each request", "server/requestwire.ts", "?? busy.check(c, Date.now()); if (no)", "?? null; if (no)", ["Q4c"]],
@@ -317,16 +318,17 @@ const cases: Case[] = [
       const x = timed(() => s.call("bob", "place", { id: "mug", on: "vast" })); const after = timed(() => s.call("bob", "lint", { id: "mug" }));
       return { made: show(mk), code: code(x.r), why: x.r?.refused?.reason, after: after.units, meter: METER?.units }; },
     good: (o) => o.made === "ok" && o.code === "too-costly" && /^finding room for mug on vast/.test(o.why ?? "") && Number.isFinite(o.after) && Number.isFinite(o.meter) },
-  { id: "Q2c", what: "the work clock (ruling 1, 12-16): with no time left on it, the same search onto a 1000× table, and a batch, are refused busy (the host's thread, never the work's size) at their first clock check, long before the units budget, and the batch's refusal is neither logged nor charged to the sender (UNLOGGED); the clock ships at 150 ms", run(s) { cast(s);
+  { id: "Q2c", what: "the work clock (ruling 1, 12-16): with no time left on it, the same search onto a 1000× table, and a batch, are refused busy (the host's clock, not the work budget) at their first clock check, long before the units budget, and the batch's refusal is not charged to the sender's rate (UNCOUNTED); the clock ships at 150 ms", run(s) { cast(s);
       s.call("olive", "create", { id: "big", model: "table", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "mug", model: "crate", components: { transform: T0([2, 0, 600]) } });
       if (!SPM?.WORK_BUDGET) return { missing: true };
       const x = clockAt(-1, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })));
-      const n0 = s.w().entries.length; const batch = clockAt(-1, () => s.call("bob", "batch", { requests: [{ verb: "create", args: { id: "b-1", model: "crate" } }] })); const logged = s.w().entries.length - n0;
+      const refusedN = () => [...(s.w().refusedAt?.values() ?? [])].reduce((a: number, xs: any) => a + xs.length, 0);
+      const r0 = refusedN(); const batch = clockAt(-1, () => s.call("bob", "batch", { requests: [{ verb: "create", args: { id: "b-1", model: "crate" } }] })); const charged = refusedN() - r0;
       s.reopen({ workClockMs: -1 }); const own = clockAt(Infinity, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })));
-      return { code: code(x.r), why: x.r?.refused?.reason, units: x.units, batch: code(batch), logged, own: code(own.r), ownUnits: own.units, budget: BUDGET, shipped: SHIPPED_MS }; },
-    good: (o) => o.code === "busy" && /too busy .* its size wasn't the problem/.test(o.why ?? "") && o.units > 0 && o.units < 1000 && o.batch === "busy" && o.logged === 0 && o.own === "busy" && o.ownUnits > 0 && o.ownUnits < 1000 && o.shipped === 150 },
+      return { code: code(x.r), why: x.r?.refused?.reason, units: x.units, batch: code(batch), charged, own: code(own.r), ownUnits: own.units, budget: BUDGET, shipped: SHIPPED_MS }; },
+    good: (o) => o.code === "busy" && /too busy .* host's clock, not the work budget/.test(o.why ?? "") && o.units > 0 && o.units < 1000 && o.batch === "busy" && o.charged === 0 && o.own === "busy" && o.ownUnits > 0 && o.ownUnits < 1000 && o.shipped === 150 },
   { id: "Q2d", what: `a create on a slow disk keeps its placement warnings: with each fsync taking ${SLOW_FSYNC_MS} ms, its durable writes run off the 150 ms work clock`, run(s) { cast(s);
       if (!SPM?.WORK_BUDGET) return { missing: true };
       fill(s, 80, () => [0, 0, 0]);
@@ -368,10 +370,12 @@ const cases: Case[] = [
       });
       return { got, why: why[3], scale: RM.METER_SCALE, cap: 3000 * RM.METER_SCALE }; },
     good: (o) => o.scale === 1 && o.cap === 3000 && o.got?.join() === "ok,ok,ok,rate" && (o.why ?? "").includes(`took ${o.cap} ms of the server's time in 10 s (at most ${o.cap};`) },
-  { id: "Q4d", what: "a drive sample and a whois are on the busy meter too (Carbon 12-16): three drives that each held the authority 1 s leave the connection's next request refused \"rate\", and a whois then is refused, not answered; a fourth drive is refused and snaps its driver to the pose that stands (Carbon r3 SHOULD 3); a whois is charged its own time, so one that held the authority for the whole cap leaves the next request refused", async run() {
+  { id: "Q4d", what: "a drive sample and a whois are on the busy meter too (Carbon 12-16): three drives that each held the authority 1 s leave the connection's next request refused \"rate\", and a whois then is refused, not answered; a fourth drive snaps its lease holder to the pose that stands, while a refused drive naming another driver's lease or a hidden entity leaks no pose; a whois is charged its own time, so one that held the authority for the whole cap leaves the next request refused", async run() {
       const RW = await imp1("server/requestwire.ts").catch(() => null), MS = await imp1("server/messages.ts").catch(() => null); if (!RM?.authorityTime || !RW || !MS) return { missing: true };
       const me: any = { id: "me", actorId: "u-meterdrivemeterdrive" }; let drives = 0; const sent: any[] = [];
-      const w: any = { name: "meter", clients: new Set([me]), debug: () => {}, broadcast: () => {}, log: { roleOf: () => null, bannedHere: () => false, mutedHere: () => false, knownIds: () => [], live: { presence: { drives: { cart: { pose: { pos: [1, 2, 3], q: [0, 0, 0, 1] } } } } },
+      const w: any = { name: "meter", clients: new Set([me]), debug: () => {}, broadcast: () => {}, log: { roleOf: () => null, bannedHere: () => false, mutedHere: () => false, knownIds: () => [],
+        live: { presence: { drives: { cart: { by: me.actorId, pose: { pos: [1, 2, 3], q: [0, 0, 0, 1] } }, other: { by: "u-otherdriverotherdriv", pose: { pos: [7, 8, 9], q: [0, 0, 0, 1] } } } },
+          state: () => ({ entities: { hidden: { c: { transform: { pos: [4, 5, 6], q: [0, 0, 0, 1] } } } } }) },
         requestSync: () => { drives++; const r = { ok: true, pose: { pos: [0, 0, 0], q: [0, 0, 0, 1] } }; RM.authorityTime.set(r, 1000 * RM.METER_SCALE); return r; },
         request: async () => { const r = { ok: true }; RM.authorityTime.set(r, 1); return r; } } }; me.world = w;
       const ws = { send: (d: string) => sent.push(JSON.parse(d)) };
@@ -380,7 +384,9 @@ const cases: Case[] = [
       await withFakeClock({ date: true }, async () => {
         for (let i = 0; i < 3; i++) MS.MESSAGES.drive({ c: me, ws }, { type: "drive", id: "cart", pos: [0, 0, 0], q: [0, 0, 0, 1] });
         req = await ask("set", { id: "@world", component: "note", value: 1 }); who = await ask("whois", { name: "someone" });
-        MS.MESSAGES.drive({ c: me, ws }, { type: "drive", id: "cart", pos: [9, 9, 9], q: [0, 0, 0, 1] });   // refused: snaps to the pose that stands
+        MS.MESSAGES.drive({ c: me, ws }, { type: "drive", id: "cart", pos: [9, 9, 9], q: [0, 0, 0, 1] });     // own lease: snaps to standing pose
+        MS.MESSAGES.drive({ c: me, ws }, { type: "drive", id: "other", pos: [9, 9, 9], q: [0, 0, 0, 1] });    // someone else's lease: no pose leaked
+        MS.MESSAGES.drive({ c: me, ws }, { type: "drive", id: "hidden", pos: [9, 9, 9], q: [0, 0, 0, 1] });   // hidden logged entity: no pose leaked
       });
       // a whois is charged its own time: one that holds the authority for the connection's whole cap leaves its next request refused
       const you: any = { id: "you", actorId: "u-meterwhoismeterwhoi" }; let P = 0, slow = 0;
@@ -388,10 +394,14 @@ const cases: Case[] = [
       const ask2 = (verb: string, args: any) => new Promise<any>((res) => RW.REQUEST_MESSAGES.request({ c: you, ws: { send: (d: string) => res(JSON.parse(d)) }, expel: () => {}, sweep: () => {} }, { type: "request", id: 1, verb, args }));
       let slowWho: any, after: any;
       await withFakeClock({ date: true, perf: () => P }, async () => { slowWho = await ask2("whois", { name: "someone" }); after = await ask2("set", { id: "@world", component: "note", value: 1 }); });
-      const snap = sent.find((m) => m.snap);
-      return { drives, snaps: sent.filter((m) => m.snap).length, snapTo: snap ? JSON.stringify([snap.pos, snap.q]) : null, req: req.reply?.refused?.code ?? "ok", who: who.reply?.refused?.code ?? (who.reply?.ok ? "answered" : "?"),
+      const snapOwn = sent.find((m) => m.snap && m.id === "cart");
+      const snapOther = sent.find((m) => m.snap && m.id === "other");
+      const snapHidden = sent.find((m) => m.snap && m.id === "hidden");
+      return { drives, snaps: sent.filter((m) => m.snap).length, snapTo: snapOwn ? JSON.stringify([snapOwn.pos, snapOwn.q]) : null,
+        otherPose: snapOther?.pos ?? null, hiddenPose: snapHidden?.pos ?? null,
+        req: req.reply?.refused?.code ?? "ok", who: who.reply?.refused?.code ?? (who.reply?.ok ? "answered" : "?"),
         slow, slowWho: slowWho.reply?.ok === true ? "answered" : slowWho.reply?.refused?.code ?? "?", after: after.reply?.refused?.code ?? "ok" }; },
-    good: (o) => o.drives === 3 && o.snaps === 1 && o.snapTo === "[[1,2,3],[0,0,0,1]]" && o.req === "rate" && o.who === "rate" && o.slow === 1 && o.slowWho === "answered" && o.after === "rate" },
+    good: (o) => o.drives === 3 && o.snaps === 3 && o.snapTo === "[[1,2,3],[0,0,0,1]]" && o.otherPose === null && o.hiddenPose === null && o.req === "rate" && o.who === "rate" && o.slow === 1 && o.slowWho === "answered" && o.after === "rate" },
   { id: "Q4e", what: `the busy meter bills the authority's work, not its disk (Carbon r3 MUST 2, Windows SH7): a served world (server/worldlog.ts) whose every fsync takes ${SLOW_FSYNC_MS * 3} ms answers six writes in a row on one connection, none refused "rate", each billed well under its fsync`, run() {
       if (!fs.existsSync(TREE + "server/worldlog.ts")) return { missing: true };
       const dir = path.join(root, "q4e-worlds"); fs.mkdirSync(dir, { recursive: true });

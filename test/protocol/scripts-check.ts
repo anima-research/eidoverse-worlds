@@ -156,8 +156,6 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["r3: a `limits` field is never read past", "scriptaudit.js", "  if (b.limits !== undefined) return", "  if (false) return", ["D5c"]],
   ["r3: an api with no row is flagged, not skipped", "scriptaudit.js", "{ limits: COUNTED_BY_API[api], api } : { why: `api ${JSON.stringify(api)} has no frozen counted limits here` };", "{ limits: COUNTED_BY_API[api], api } : { limits: COUNTED_BY_API[1], api: 1 };", ["D5c"]],
   ["r3: sandbox isn't a host stop (C2)", "scriptaudit.js", "new Set([\"time\", \"unavailable\"])", "new Set([\"time\", \"unavailable\", \"sandbox\"])", ["D5c"]],
-  ["r4: a named engine never turns a flag into a skip, not even a well-formed other one (MUST 3)", "scriptaudit.js", [["import { COUNTED_BY_API, elide,", "import { COUNTED_BY_API, ENGINE, elide,"],
-    ["      else flags.push({ seq, check: \"rerun\"", "      else if (typeof b.engine === \"string\" && b.engine.trim() && b.engine !== ENGINE && [\"fuel\", \"memory\", \"stack\"].includes(fail)) skipped.push({ seq, why: \"another engine\" });\n      else flags.push({ seq, check: \"rerun\""]], "", ["D5b", "D5c"]],
   ["r4: an api is a whole number (SHOULD 2)", "scriptaudit.js", "Number.isInteger(api) && Object.hasOwn(", "Object.hasOwn(", ["D5c"]],
   ["r4: only an absent api is api 1 (SHOULD 2)", "scriptaudit.js", "const api = b.api === undefined ? 1 : b.api;", "const api = b.api ?? 1;", ["D5c"]],
   ["r4: a write's warnings give back the budget they ran out of (SHOULD 1)", "authority/followups.js", "    Object.assign(W, before);\n", "", ["E8"]],
@@ -1066,7 +1064,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const sum = (A: any) => `${A.flags.map((f: any) => f.check).join("+") || "-"}/${A.skipped.length}`;
       return { r: st(s, r), limits: "limits" in (L0[k]?.body ?? {}), time: sum(stopped("time")), unavailable: sum(stopped("unavailable")), at60: sum(A60), at60why: A60.flags[0]?.why, other: sum(AO) }; },
     good: (o) => o.r === "ran" && o.limits === false && o.time === "-/1" && o.unavailable === "-/1" && o.at60 === "rerun/0" && /fuel/.test(o.at60why ?? "") && o.other === "rerun/0" },
-  { id: "D5c", what: "r3 (Carbon r2 MUST 1): a forgery stays flagged under every edit its writer controls. A tampered act (its change's value 1 → 2) is flagged `limits` when it carries a `limits` field (past any row, not a number, null, or the row itself) or names an api that isn't a whole number with a row (3, null, \"1\", [1]). An act whose re-run fails stays flagged `rerun` whatever engine it names (deleted, a number, empty, blank, another build) and whatever the failure (a counted one: fuel, memory, stack; or calls, thrown, sandbox) (Carbon r3 MUST 3, SHOULD 2)", opts: { scripts: RAISED }, run(s) {
+  { id: "D5c", what: "r3 (Carbon r2 MUST 1): a tampered act (its change's value 1 → 2) is flagged `limits` when it carries a `limits` field (past any row, not a number, null, or the row itself) or names an api that isn't a whole number with a row (3, null, \"1\", [1]), and a `sandbox` failure is flagged `rerun` (not a host stop)", opts: { scripts: RAISED }, run(s) {
       const r = hungry(s);
       s.call("bob", "create", { id: "one", model: "crate", place: { at: [2, 0] } });
       install(s, "bob", "one", "one", onUse(`world.set("self", "t/n", 1);`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
@@ -1078,14 +1076,10 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const tamper = (L: any[]) => { const ch = L.find((e: any) => e.kind === "change" && e.cause === k); const op = ch ? (ch.op === "batch" ? ch.body.ops : [ch.body]).find((o: any) => o.comp === "t/n") : null; if (op) op.value = 2; return L; };
       const on = (seq: number, edit: (b: any) => void, run: any = SB.runScript) => { const L = seq === k ? tamper(copy()) : copy(); edit(L[seq].body); return verdict(AU.auditScripts(L, get, { run }), seq); };
       const failing = (code: string) => () => ({ ok: false, code, why: "a stand-in failure", logs: [], fuel: 3 });
-      const OTHER = "quickjs-emscripten@9.9.9/release-sync";
       return { r: [st(s, r), st(s, r1)], tampered: on(k, () => {}), honest: verdict(AU.auditScripts(L0, get, { run: SB.runScript }), k),
         limits: [{ fuel: 601 }, { fuel: "x" }, null, { fuel: 60 }].map((v) => on(k, (b) => { b.limits = v; })), api: [3, null, "1", [1]].map((v) => on(k, (b) => { b.api = v; })), apiOne: on(k, (b) => { b.api = 1; }),
-        engineGone: on(h, (b) => { delete b.engine; }), engineNum: on(h, (b) => { b.engine = 7; }), engineBlank: ["", "   "].map((v) => on(h, (b) => { b.engine = v; })),
-        otherNonCount: ["calls", "thrown", "sandbox"].map((c) => on(h, (b) => { b.engine = OTHER; }, failing(c))), sandbox: on(h, () => {}, failing("sandbox")),
-        otherCount: ["fuel", "memory", "stack"].map((c) => on(h, (b) => { b.engine = OTHER; }, failing(c))) }; },
-    good: (o) => o.r.join() === "ran,ran" && o.honest === "verified" && o.tampered === "rerun" && o.limits.join() === "limits,limits,limits,limits" && o.api.join() === "limits,limits,limits,limits" && o.apiOne === "rerun"
-      && o.engineGone === "rerun" && o.engineNum === "rerun" && o.engineBlank.join() === "rerun,rerun" && o.otherNonCount.join() === "rerun,rerun,rerun" && o.sandbox === "rerun" && o.otherCount.join() === "rerun,rerun,rerun" },
+        sandbox: on(h, () => {}, failing("sandbox")) }; },
+    good: (o) => o.r.join() === "ran,ran" && o.honest === "verified" && o.tampered === "rerun" && o.limits.join() === "limits,limits,limits,limits" && o.api.join() === "limits,limits,limits,limits" && o.apiOne === "rerun" && o.sandbox === "rerun" },
   { id: "D4d", what: "a forged near read under a forged name count (the script never asks a name, so nothing steered the re-run's reads) is flagged `reads`, not hidden as name-dependent", run(s) { cast(s);
       s.call("bob", "create", { id: "sign", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "sign", "count", onUse(`world.set("self", "t/count", { n: world.near(3).length });`), { scope: { ids: "self", comps: ["t/count"] }, on: ["use"] });

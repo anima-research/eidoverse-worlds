@@ -13,28 +13,20 @@ import { sha256 } from "./hash.js";
 
 export const LANG = "js";
 export const API = 2;
+// FROZEN, per api: the counted limits (never wallMs, the host's) an act of that api is re-run under (PROTOCOL §8). The log is
+// forever, so a row never changes: a new default is a new api's row.
+const API_1_2 = Object.freeze({ fuel: 60, memory: 24 << 20, stack: 256 << 10, calls: 256, ops: 256, says: 4, bodies: 4, uses: 4, ids: 1000 });
+export const COUNTED_BY_API = Object.freeze({ 1: API_1_2, 2: API_1_2 });
 export const LIMITS = Object.freeze({
+  ...COUNTED_BY_API[API],
   source: 65536,
-  fuel: 60,             // QuickJS interrupt-handler calls per activation: deterministic for one QuickJS build.
   wallMs: 300,
-  memory: 24 << 20,
-  stack: 256 << 10,
-  calls: 256,
-  ops: 256,
-  says: 4,
-  bodies: 4,
-  uses: 4,
-  ids: 1000,
   logLines: 20,
   cpu: 2000,
   runs: 60,
   uploads: 20,
 });
-// FROZEN, per api: the counted limits (never wallMs, the host's) an act of that api is re-run under (PROTOCOL §8). The log is
-// forever, so a row may be raised but never lowered, and never follows LIMITS: a new default is a new api's row.
-const API_1_2 = Object.freeze({ fuel: 60, memory: 24 << 20, stack: 256 << 10, calls: 256, ops: 256, says: 4, bodies: 4, uses: 4, ids: 1000 });
-export const COUNTED_BY_API = Object.freeze({ 1: API_1_2, 2: API_1_2 });
-// what QuickJS build ran an activation (the act names it, as `sim` names its engine): an auditor re-runs with the same
+// what QuickJS build ran an activation (the act names it, as `sim` names its engine)
 export const ENGINE = "quickjs-emscripten@0.32.0/release-sync";
 
 const BIDI = /[‪-‮⁦-⁩‎‏؜]/, ZW = /[​-‍⁠﻿­]/;
