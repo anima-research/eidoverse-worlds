@@ -36,7 +36,7 @@ import fs from "node:fs"; import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE, controlNote, siblingBuiltAt } from "./common.ts";
-import { failLines, outputKeeper, setAside, type Lane, SUITES, SUITE_META, META_BY_NAME, NOT_HERE, ORDER, browserLauncher, inheritedEnv, laneOf, localImports, shapeProblems, suitePath } from "./suites.ts";
+import { failLines, outputKeeper, removeScratch, setAside, type Lane, SUITES, SUITE_META, META_BY_NAME, NOT_HERE, ORDER, browserLauncher, inheritedEnv, laneOf, localImports, shapeProblems, suitePath } from "./suites.ts";
 import { DEFAULT_SECONDS, loadTimes, parseShard, partition, partitionHash, untimed as untimedIn } from "./shard.ts";
 
 // per-lane default timeouts (seconds); slow suites override via `// gate: timeout=<seconds>` in their own header
@@ -260,11 +260,10 @@ let current: { pid: number; exitCode: number | null; signalCode: string | null }
 const killGroup = (pid: number, sig: NodeJS.Signals, o?: { exited?: boolean | (() => boolean) }) => killSuiteAsync(pid, sig, process.platform, o);
 // Windows: the running suite's job object (procgroup.ts winJob), when one could be made: its kill is the job's, never a walk by process ids
 let currentJob: WinJob | null = null;
-// a suite that dies mid-test can leave a read-only dir behind (clientlog-test's unwritable case did): give every dir its write bit back, then remove
-const unlock = (d: string) => { try { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) unlock(path.join(d, e.name)); } catch { /* gone */ } };
 // once: a signal runs it, then its process.exit runs it again through "exit" (a second synchronous taskkill on Windows)
-const cleanup = () => { const c = current; current = null; if (c && c.exitCode == null && c.signalCode == null) { if (currentJob) currentJob.kill(); else killSuiteAtExit(c.pid); } if (process.env.PROTOCOL_KEEP) return;
-  try { fs.rmSync(GATE_TMP, { recursive: true, force: true }); } catch { unlock(GATE_TMP); try { fs.rmSync(GATE_TMP, { recursive: true, force: true }); } catch (e) { console.error(`[gate] couldn't remove ${GATE_TMP}: ${(e as Error).message}`); } } };
+let cleaned = false;
+const cleanup = () => { if (cleaned) return; cleaned = true; const c = current; current = null; if (c && c.exitCode == null && c.signalCode == null) { if (currentJob) currentJob.kill(); else killSuiteAtExit(c.pid); } if (process.env.PROTOCOL_KEEP) return;
+  removeScratch(GATE_TMP); };
 process.on("exit", cleanup);
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { console.log(`\nprotocol gate: ${sig}: killing the running suite's process group`); cleanup(); process.exit(130); });
 
@@ -299,22 +298,30 @@ async function run(name: string, file: string): Promise<{ code: number | null; s
   currentJob = job;
   if (!job && process.platform === "win32" && child.pid) console.log(`[gate] ${name}: could not create Windows job object; falling back to parent-PID cleanup`);
   current = child as unknown as { pid: number; exitCode: number | null; signalCode: string | null };
-  let timedOut = false; const kept = outputKeeper(); const keep = (b: Buffer) => kept.add(b.toString());   // the tail, and every verdict line the cut dropped (suites.ts outputKeeper)
-  child.stdout!.on("data", keep); child.stderr!.on("data", keep);
+  let timedOut = false; const kept = outputKeeper();   // line-buffered per pipe so stdout/stderr chunks never weld mid-line; the tail, and every verdict line the cut dropped
+  child.stdout!.setEncoding("utf8"); child.stderr!.setEncoding("utf8");
+  child.stdout!.on("data", (s: string) => kept.addPipe("stdout", s)); child.stderr!.on("data", (s: string) => kept.addPipe("stderr", s));
   const gone = () => child.exitCode != null || child.signalCode != null;
   const timer = setTimeout(() => { timedOut = true; if (job) return job.kill(); void killGroup(child.pid!, "SIGTERM", { exited: gone }); setTimeout(() => void killGroup(child.pid!, "SIGKILL", { exited: gone }), 5000).unref(); }, timeoutOf(name) * 1000);
   // the watchdog: a suite still alive a minute past its timeout (its kill didn't land) is left behind and named, never waited on
   let stuck = false; let watchdog: ReturnType<typeof setTimeout> | undefined;
-  const [code, signal] = await new Promise<[number | null, string | null]>((res) => { child.on("exit", (c, s) => res([c, s])); child.on("error", (e) => { kept.add(`\nspawn failed: ${e.message}`); res([null, null]); });
+  const [code, signal] = await new Promise<[number | null, string | null]>((res) => { child.on("exit", (c, s) => res([c, s])); child.on("error", (e) => { kept.addPipe("stderr", `spawn failed: ${e.message}\n`); res([null, null]); });
     watchdog = setTimeout(() => { stuck = true; timedOut = true; res([null, null]); }, (timeoutOf(name) + 60) * 1000); });
   clearTimeout(timer); clearTimeout(watchdog);
   // anything the suite started and left running: on Windows what is in its job (whoever's parent has exited since), elsewhere its process group
   const left = !child.pid ? [] : job ? await stillRunning(() => job.members()) : await stillRunning(() => suiteMembersAsync(child.pid!), { ms: process.platform === "win32" ? 1000 : 0 }), leftovers = left.length;
   if (job) { job.kill(); job.close(); currentJob = current = null; }   // closed: nothing may reach for this handle again (a signal during the wait below, a stuck suite's up to 3 s, would have)
   else if (child.pid) await killGroup(child.pid, "SIGKILL", { exited: () => !stuck || gone() });
-  await new Promise((r) => { if (child.stdout!.readableEnded) return r(null); child.stdout!.once("end", r); setTimeout(r, 3000); });   // the last output, once the group is gone
+  const pipeEnd = (s: NodeJS.ReadableStream) => new Promise((r) => {
+    if ((s as any).readableEnded || (s as any).destroyed) return r(null);
+    const done = () => { clearTimeout(t); s.off("end", done); s.off("close", done); r(null); };
+    const t = setTimeout(done, 3000); t.unref?.();
+    s.once("end", done); s.once("close", done);
+  });
+  await Promise.all([pipeEnd(child.stdout!), pipeEnd(child.stderr!)]);   // the last output on both pipes, once the group is gone
+  kept.flush();
   current = null;
-  if (!process.env.PROTOCOL_KEEP) fs.rmSync(dir, { recursive: true, force: true });
+  if (!process.env.PROTOCOL_KEEP) removeScratch(dir, { label: `${name} scratch (${dir})` });
   return { code, signal, out: kept.record(), lines: kept.lines(), timedOut, leftovers, stuck };
 }
 

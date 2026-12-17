@@ -781,4 +781,47 @@ await new Promise(() => {});
   }
 }
 
+{ // PG52 (D-175): outputKeeper.addPipe buffers stdout and stderr per pipe so interleaved mid-line chunks never weld together and split verdicts
+  const { outputKeeper } = await import("../gate/suites.ts");
+  const k1 = outputKeeper(1000, 500);
+  k1.addPipe("stdout", "FAIL row1 ");
+  k1.addPipe("stderr", "unrelated stderr warn\n");
+  k1.addPipe("stdout", "expected x\n");
+  k1.addPipe("stderr", "trailing no newline");
+  k1.flush();
+  const l1 = k1.lines();
+  const k2 = outputKeeper(200, 120);
+  k2.addPipe("stdout", "FAIL row1 ");
+  k2.addPipe("stderr", "unrelated stderr warn\n");
+  k2.addPipe("stdout", "expected x\n");
+  k2.addPipe("stdout", "ok   filler ".padEnd(180, ".") + "\n");
+  k2.flush();
+  const l2 = k2.lines();
+  check("PG52 outputKeeper.addPipe keeps interleaved stdout and stderr chunks on separate lines and preserves verdicts across cuts",
+    l1.includes("FAIL row1 expected x") && l1.includes("unrelated stderr warn") && l1.includes("trailing no newline")
+      && !l1.some((l) => l.includes("FAIL row1 unrelated")) && l2.includes("FAIL row1 expected x"), { l1, l2 });
+}
+
+{ // PG53 (E-28): removeScratch unlocks read-only files/dirs and removes them without following symlinks outside scratch
+  const { removeScratch } = await import("../gate/suites.ts");
+  const { linkInto } = await import("../gate/common.ts");
+  const roRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pg53-ro-"));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "pg53-outside-"));
+  const outDir = path.join(outside, "dir"), outFile = path.join(outDir, "keep-ro.txt");
+  fs.mkdirSync(outDir); fs.writeFileSync(outFile, "precious");
+  fs.chmodSync(outFile, 0o444);
+  const roSub = path.join(roRoot, "sub"), roFile = path.join(roSub, "locked.txt");
+  fs.mkdirSync(roSub); fs.writeFileSync(roFile, "locked");
+  linkInto(outDir, path.join(roSub, "link-dir"));
+  linkInto(outFile, path.join(roSub, "link.txt"));
+  fs.chmodSync(roFile, 0o444); fs.chmodSync(roSub, 0o555);
+  const removed = removeScratch(roRoot, { label: "pg53", maxRetries: 2, retryDelay: 10 });
+  const gone = !fs.existsSync(roRoot);
+  const outStillRo = fs.existsSync(outFile) && (process.platform === "win32" || (fs.statSync(outFile).mode & 0o777) === 0o444);
+  if (!gone) { try { fs.chmodSync(roSub, 0o700); fs.chmodSync(roFile, 0o600); fs.rmSync(roRoot, { recursive: true, force: true }); } catch { /* best effort */ } }
+  try { fs.chmodSync(outFile, 0o600); fs.rmSync(outside, { recursive: true, force: true }); } catch { /* best effort */ }
+  check("PG53 removeScratch unlocks read-only files and directories and removes scratch without chmodding symlink targets outside scratch",
+    removed && gone && outStillRo, { removed, gone, outStillRo });
+}
+
 done();

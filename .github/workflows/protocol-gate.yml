@@ -115,7 +115,7 @@ jobs:
         run: |
           # Not the upload path (run.ts names its scratch below, on every OS). Kept because with TMPDIR=$RUNNER_TEMP/gate-tmp,
           # browser-check (playwright) closed at launch on Linux and passed with the default /tmp (10-19). Not the
-          # socket-path limit: a CI-length path passes on Burrow. Cause unknown; /tmp/g is nearest the known-good setup.
+          # socket-path limit: a CI-length path passes on a local Linux host. Cause unknown; /tmp/g is nearest the known-good setup.
           # Not on Windows: TEMP/TMP pointed elsewhere hung gov-reserved for 300 s with no output (cause unknown).
           if [ "$RUNNER_OS" != "Windows" ]; then mkdir -p /tmp/g; export TMPDIR=/tmp/g; fi
           bun test/gate/run.ts --shard "${{ matrix.shard }}/${{ matrix.of }}" --receipt "gate-shard-${{ matrix.os }}-${{ matrix.shard }}.json" --scratch-out "$GITHUB_OUTPUT"

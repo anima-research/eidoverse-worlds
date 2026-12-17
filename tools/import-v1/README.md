@@ -105,7 +105,7 @@ key is tier 1. Governance is reserved (§13); the reserved draft must allow ONE 
 tier 0 later, once something (a home-node attestation) can vouch that a key belongs to the world's v1 owner. The public
 Commons was founded by **antra**; its owners (antra, fable, janus, mica, from the v1 log's grants) and builder (Digi_Rat)
 come across as `roles:<id>` (a v1 `visitor` as `basic` in an owned world, since translate-v1@52; an ownerless world's as `builder`), because roles are rights inside the world and governance keys are a separate list (§7, "two
-owner lists, never confused"). Neither R's key nor Burrow's goes in tier 0.
+owner lists, never confused"). Neither an operator's personal key nor a dev host's goes in tier 0.
 
 Before the cut-over, **back up the host's custody** (`WORLDS_DIR/.custody.json`: the file `.custody.json` in the worlds
 directory itself; a worlds dir saved before the 2026-10-07 names pass may still hold it as `.v4-custody.json`, renamed

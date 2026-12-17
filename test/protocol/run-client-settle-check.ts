@@ -198,4 +198,16 @@ process.exit(0);
   ok(rf.exitCode === 1 && /^RED-BESIDE-OTHERS \S*flaky-once-test\.ts: red beside others .*, 2 attempts$/m.test(outf) && /red only beside others \(pass alone\): 1/.test(outf),
     "run-client's diagnostic lone re-run prints RED-BESIDE-OTHERS and still exits 1 (never hides a parallel failure behind exit 0)", { exitCode: rf.exitCode, out: outf.slice(-500) });
 }
+{ // A-98: exit-2 env reason picks the last matching whole line on its pipe, and stderr wins a tie over stdout
+  const ed = path.join(root, "env-last"); fs.mkdirSync(ed);
+  fs.writeFileSync(path.join(ed, "env-last-line-test.ts"), `console.log("probing chromium setup...");\nconsole.log("skip: no webgpu adapter on this host");\nprocess.exit(2);\n`);
+  fs.writeFileSync(path.join(ed, "env-stderr-tie-test.ts"), `console.error("stderr: no browser installed");\nconsole.log("stdout: chromium banner");\nprocess.exit(2);\n`);
+  const re = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", ed, "--jobs", "2", "--timeout", "15"],
+    { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
+  const oute = re.stdout.toString() + re.stderr.toString();
+  ok(re.exitCode === 0
+    && /^ENV\s+\S*env-last-line-test\.ts\s+—\s+skip: no webgpu adapter on this host$/m.test(oute)
+    && /^ENV\s+\S*env-stderr-tie-test\.ts\s+—\s+stderr: no browser installed$/m.test(oute),
+    "exit-2 env reason picks the last matching whole line on its pipe, and stderr wins a tie over stdout (A-98)", oute.slice(-500));
+}
 done();

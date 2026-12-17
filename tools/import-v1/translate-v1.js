@@ -379,7 +379,7 @@ export function unmappedOf(st) {
 const fatesOf = (c, fields) => { const b = Object.fromEntries(fields.filter((f) => FATES[`${c}.${f}`]).map((f) => [f, FATES[`${c}.${f}`]])); return Object.keys(b).length ? { becomes: b } : {}; };
 /** Every use in a v1 log of a feature v4 doesn't carry yet that still stands at its end: [{component, feature, id, seq,
  *  actor, ts}], in log order. A `comp` that removes one (data null), or a `remove` of its thing, ends the uses before it,
- *  so removing it on the old server (the refusal's remedy) clears the refusal. Empty for every old world on Burrow and every
+ *  so removing it on the old server (the refusal's remedy) clears the refusal. Empty for every archived v1 world and every
  *  fixture (checked 2026-10-18). */
 export function deferredFeatures(oldEntries) {
   const standing = new Map();
