@@ -22,7 +22,7 @@ import {
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
 import { serverNow, serverUntil } from '../../serverclock.js';
-import { myState, setPosture, flightReport, standUp, sitHere, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
+import { myState, flightReport, standUp, sitHere, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
 import { punt as puntThing, grab, put, drop, throwHeld } from '../../thingphysics.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
@@ -250,7 +250,9 @@ register('gunban', (arg) => moderateServer('gunban', arg));
 register('gbans', () => sendMod('server-bans'));
 
 register('boom', async (arg) => {
-  const nums = (arg || '').trim().split(/\s+/).filter(Boolean).map(Number).filter(Number.isFinite);
+  const parts = (arg || '').trim().split(/\s+/).filter(Boolean);
+  const nums = parts.map(Number);
+  if (parts.length > 2 || nums.some((n) => !Number.isFinite(n))) return logChat('*', 'usage: /boom [power] [radius]');
   const r = await send({ verb: 'force', args: { at: [myState.pos.x, myState.pos.y, myState.pos.z], ...(nums[0] !== undefined ? { power: nums[0] } : {}), ...(nums[1] !== undefined ? { radius: nums[1] } : {}) } }, { what: 'a blast', record: false });
   if (r?.ok) logChat('*', `boom — ${r.punted?.length ?? 0} thing${r.punted?.length === 1 ? '' : 's'} sent flying, ${r.bodies?.shoved ?? 0} ${r.bodies?.shoved === 1 ? 'body' : 'bodies'} knocked over (${r.radius} m, ${r.power} m/s)`);
 });
@@ -496,7 +498,8 @@ register('sit', (arg) => {
   const [word, slot] = (arg || '').trim().split(/\s+/);
   if (!word || /^(ground|here)$/i.test(word)) { sitHere(); return; }   // the command is literal: seats only by name; X is the contextual one (#152)
   const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
-  if (!trySitOn(t?.id ?? word, slot || null)) setPosture('sit');
+  if (!t) return logChat('*', `nothing here called "${word}"`);
+  if (!trySitOn(t.id, slot || null)) logChat('*', `${word} has no free seat${slot ? ` called "${slot}"` : ''}`);
 });
 
 register('anim', (arg) => {

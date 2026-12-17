@@ -85,5 +85,67 @@ check('demoted mid-session: LEAVING still works (never trapped)', build.isBuildi
 build.setBuildMode(true);
 check('...and cannot re-enter afterwards', build.isBuilding() === false);
 
+// E-182: Shift+marquee over a child part selects its object root (deduped), never the raw part
+{
+  asRole('builder');
+  build.setBuildMode(true);
+  stub.entities.clear(); stub.objectRoots.clear(); stub.setRayHits([]);
+  const lamp = new stub.THREE.Group(); lamp.userData.entityId = 'lamp'; lamp.position.set(0, 0, 0);
+  const shade = new stub.THREE.Group(); shade.userData.entityId = 'lamp-shade'; shade.position.set(0, 0, 0);
+  stub.entities.set('lamp', lamp); stub.entities.set('lamp-shade', shade);
+  stub.objectRoots.set('lamp-shade', 'lamp');
+  const added: string[][] = [];
+  stub.bus.on('edit-select-add', (ids: string[]) => added.push(ids));
+  const cx = innerWidth / 2, cy = innerHeight / 2;
+  stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: true, ctrlKey: false, metaKey: false, clientX: cx - 50, clientY: cy - 50, preventDefault() {} });
+  window.dispatchEvent(new MouseEvent('mouseup', { clientX: cx + 50, clientY: cy + 50 }));
+  check('E-182 marquee selection resolves object parts to their deduplicated object root',
+    added.length === 1 && JSON.stringify(added[0]) === JSON.stringify(['lamp']), JSON.stringify(added));
+}
+
+// C-9: single drag onto a child mesh of a surface walks up to the root entityId so the dragged thing rests ON the surface
+{
+  asRole('builder');
+  build.setBuildMode(true);
+  stub.entities.clear(); stub.comps.clear(); stub.objectRoots.clear();
+  const floor = new stub.THREE.Group(); floor.userData.entityId = 'floor';
+  const tbl = new stub.THREE.Group(); tbl.userData.entityId = 'tbl';
+  const topMesh = new stub.THREE.Mesh();   // child mesh: no userData.entityId of its own
+  tbl.add(topMesh);
+  const cup = new stub.THREE.Group(); cup.userData.entityId = 'cup'; cup.position.set(0, 0.2, 0); cup.parent = stub.scene;
+  const cupMesh = new stub.THREE.Mesh(); cup.add(cupMesh);
+  stub.entities.set('floor', floor); stub.entities.set('tbl', tbl); stub.entities.set('cup', cup);
+  stub.comps.set('cup', { transform: { pos: [0, 0.2, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+  build.setTool('move');
+  // mousedown picks cupMesh; aimPoint('cup') skips cupMesh and hits floor at y=0, so grab.y = 0.2 - 0 = 0.2
+  stub.setRayHits([
+    { object: cupMesh, point: new stub.THREE.Vector3(0, 0.2, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } },
+    { object: floor, point: new stub.THREE.Vector3(0, 0, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } },
+  ]);
+  stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, clientX: 100, clientY: 100, preventDefault() {} });
+  // drag past threshold onto topMesh (child mesh of tbl, different from startOnto='floor') at y=0.8: snaps to 0.8 (not 1.0)
+  stub.setRayHits([{ object: topMesh, point: new stub.THREE.Vector3(1, 0.8, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } }]);
+  window.dispatchEvent(new MouseEvent('mousemove', { clientX: 130, clientY: 100 }));
+  build.updateBuild();
+  const yOntoNew = cup.position.y;
+  window.dispatchEvent(new MouseEvent('mouseup', { clientX: 130, clientY: 100 }));
+  // drag across the SAME surface it started on (F3): moves horizontally while keeping grab.y offset (zero jump on drag start)
+  cup.position.set(0, 0.75, 0);
+  stub.comps.set('cup', { transform: { pos: [0, 0.75, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+  stub.setRayHits([
+    { object: cupMesh, point: new stub.THREE.Vector3(0, 0.75, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } },
+    { object: topMesh, point: new stub.THREE.Vector3(0, 0.8, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } },
+  ]);
+  stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, clientX: 100, clientY: 100, preventDefault() {} });
+  stub.setRayHits([{ object: topMesh, point: new stub.THREE.Vector3(0.5, 0.8, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } }]);
+  window.dispatchEvent(new MouseEvent('mousemove', { clientX: 130, clientY: 100 }));
+  build.updateBuild();
+  const xSameSurf = cup.position.x, ySameSurf = cup.position.y;
+  build.setBuildMode(false);
+  check('C-9 single drag onto a child mesh rests ON a new surface without jumping on the same surface (F3)',
+    Math.abs(yOntoNew - 0.8) < 1e-6 && Math.abs(xSameSurf - 0.5) < 1e-6 && Math.abs(ySameSurf - 0.75) < 1e-6,
+    `yOntoNew=${yOntoNew} (want 0.8), sameSurf=(${xSameSurf},${ySameSurf}) (want 0.5,0.75)`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

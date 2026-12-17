@@ -306,6 +306,10 @@ function ghostKey(e) {
   return true;
 }
 
+/** Nearest ancestor (or self) carrying an entityId (meshes sit under their entity root). */
+const entityRootOf = (obj) => { for (let o = obj; o; o = o.parent) if (o.userData?.entityId) return o; return null; };
+const entityIdOf = (obj) => entityRootOf(obj)?.userData.entityId ?? null;
+
 function aimPoint(skipId = null) {
   raycaster.setFromCamera(mouse, camera);
   const targets = [];
@@ -316,7 +320,7 @@ function aimPoint(skipId = null) {
   if (hits.length) {
     const h = hits[0];
     const n = h.face?.normal ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : null;
-    if (!n || n.y > 0.6) return { point: h.point.clone(), onto: h.object.userData.entityId ?? null };
+    if (!n || n.y > 0.6) return { point: h.point.clone(), onto: entityIdOf(h.object) };
   }
   if (raycaster.ray.intersectPlane(groundPlane, _hit)) {
     const d = _hit.clone().sub(myState.pos); d.y = 0;
@@ -365,7 +369,7 @@ function meshDelta() {
     return move && { move };
   }
   const aim = aimPoint(dragging.id); if (!aim) return null;
-  const to = aim.point.clone().add(dragging.grab); if (aim.onto) to.y = aim.point.y;
+  const to = aim.point.clone().add(dragging.grab); if (aim.onto && aim.onto !== dragging.startOnto) to.y = aim.point.y;
   return { move: to.sub(dragging.startPos) };
 }
 const still = (d) => !d || (d.move ? Math.max(Math.abs(d.move.x), Math.abs(d.move.y), Math.abs(d.move.z)) < 0.005
@@ -465,12 +469,13 @@ function marqueeMove(e) { if (!marquee) return; const x0 = Math.min(marquee.x, e
   Object.assign(marquee.el.style, { left: `${x0}px`, top: `${y0}px`, width: `${Math.abs(e.clientX - marquee.x)}px`, height: `${Math.abs(e.clientY - marquee.y)}px`, display: 'block' }); }
 function marqueeEnd(e) { const m = marquee; marquee = null; if (!m) return; m.el.remove(); removeEventListener('mousemove', marqueeMove); removeEventListener('mouseup', marqueeEnd);
   if (Math.hypot(e.clientX - m.x, e.clientY - m.y) < 5) return;
-  const x0 = Math.min(m.x, e.clientX), x1 = Math.max(m.x, e.clientX), y0 = Math.min(m.y, e.clientY), y1 = Math.max(m.y, e.clientY); const ids = [];
+  const x0 = Math.min(m.x, e.clientX), x1 = Math.max(m.x, e.clientX), y0 = Math.min(m.y, e.clientY), y1 = Math.max(m.y, e.clientY); const ids = new Set();
   const W = state.st?.entities ?? {};
   for (const [id, o] of entities) { if (!o || !o.visible || outOfMyView(o) || !clickable(W, id)) continue; _mb.setFromObject(o); if (_mb.isEmpty()) continue;
     _mb.getCenter(_mc).project(camera); if (_mc.z > 1) continue;
-    const sx = (_mc.x + 1) / 2 * innerWidth, sy = (1 - _mc.y) / 2 * innerHeight; if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) ids.push(id); }
-  if (ids.length) bus.emit('edit-select-add', ids); }
+    const sx = (_mc.x + 1) / 2 * innerWidth, sy = (1 - _mc.y) / 2 * innerHeight;
+    if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) { const root = objectOfId(id) ?? id; if (entities.get(root)?.visible && clickable(W, root)) ids.add(root); } }
+  if (ids.size) bus.emit('edit-select-add', [...ids]); }
 
 function pickHit(nx, ny) {
   mouse.set(nx, ny);
@@ -478,7 +483,7 @@ function pickHit(nx, ny) {
   const targets = [];
   for (const o of entities.values()) if (o) targets.push(o);
   const W = state.st?.entities ?? {};
-  return raycaster.intersectObjects(targets, true).find((h) => { let r = h.object; while (r && !r.userData.entityId) r = r.parent; return r && clickable(W, r.userData.entityId) && !outOfMyView(h.object); }) ?? null;
+  return raycaster.intersectObjects(targets, true).find((h) => { const eid = entityIdOf(h.object); return eid && clickable(W, eid) && !outOfMyView(h.object); }) ?? null;
 }
 
 canvas.addEventListener('mousedown', (e) => {
@@ -494,8 +499,7 @@ canvas.addEventListener('mousedown', (e) => {
     marquee = { x: e.clientX, y: e.clientY, el: d }; addEventListener('mousemove', marqueeMove); addEventListener('mouseup', marqueeEnd); e.preventDefault(); return; }
   if (!hit) { barePress = { x: e.clientX, y: e.clientY }; bus.emit('edit-bare-press'); return; }
   if (socketSelected()) deselectSocket();
-  let root = hit.object;
-  while (root && !root.userData.entityId) root = root.parent;
+  let root = entityRootOf(hit.object);
   if (!root) return;
   const hit0 = root.userData.entityId;
   if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', clickPick(hit0, primaryThing(), objectOfId)); e.preventDefault(); return; }   // keys: selectExtend
@@ -529,6 +533,7 @@ canvas.addEventListener('mousedown', (e) => {
     last: null,
     clientX: e.clientX,
     startPos: at,
+    startOnto: aim?.onto ?? null,
     depth: camera.position.distanceTo(at),
     grab: aim ? at.clone().sub(aim.point) : new THREE.Vector3(),
     plane: fol.ids.length ? (raycaster.setFromCamera(mouse, camera), MM.planeGrab(raycaster.ray, at, hit.point)) : null,

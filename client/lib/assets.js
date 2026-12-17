@@ -241,6 +241,7 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       work.phase('parse');
       const gltf = await new Promise((res, rej) => makeLoader(true).parse(buf, '', res, rej));
       const vrm = gltf.userData.vrm;
+      if (!vrm) { if (gltf.scene) VRMUtils.deepDispose?.(gltf.scene); throw new Error('not a VRM'); }
       // every bone's rest before anything writes it (avatar.js _rawRest): the skeleton pass drops unweighted joints
       vrm.userData ??= {};
       vrm.userData.contactSpecs = contactsFromGltf(gltf.parser?.json);
