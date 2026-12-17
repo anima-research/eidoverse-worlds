@@ -52,9 +52,9 @@ export const editSurface = () => !(globalThis.matchMedia?.('(pointer: coarse)').
  *  grant, and the authority decides anyway; a build click that vanishes on a slow join is worse than one refused out loud. */
 export const mayEdit = () => {
   if (!editSurface()) return false;
-  const r = net.myRights; const role = r?.role;
-  if (Array.isArray(r?.permissions)) return r.permissions.includes('build');
-  return role === undefined || isOwner(r);
+  const r = net.myRights;
+  if (r?.role === undefined && !Array.isArray(r?.permissions)) return true;
+  return Edits.hasBuildRights(r);
 };
 
 export function setBuildMode(on, { quiet = false } = {}) {
@@ -213,6 +213,12 @@ function followSelection() {
   drawOutlines();
 }
 bus.on('selection', followSelection);
+/** Build rights ended while building (a demotion, or B pressed before a slow join's rights said no): close builder mode and say why. */
+bus.on('your-rights', () => {
+  if (!buildMode || mayEdit()) return;
+  setBuildMode(false, { quiet: true });
+  flashHint("Builder mode closed: you don't have build rights here.", 6000);
+});
 bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;
   if (only?.every((k) => k === 'mesh')) return;
   if (MM.touches([dragging.id], id)) dragging.reverted = true; });

@@ -53,7 +53,7 @@ import {
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/posecommands.js';
 import { updateBuild, toggleBuildMode, isBuilding, editSurface } from './lib/edit/build.js';
-const mayBuildStrict = () => (Array.isArray(net.myRights?.permissions) ? net.myRights.permissions.includes('build') : isOwner(net.myRights));
+import { hasBuildRights as mayBuildStrict } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
 import { state as worldState } from './lib/state.js';

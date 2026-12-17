@@ -9,7 +9,7 @@ import { ENGINE } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
 
 plugin({ name: "sound-listener-stubs", setup(b) {
-  for (const m of ["core", "base", "world", "serverclock", "audio/audiounlock", "audio/voiceconsent", "edit/inspect", "ui/ui", "mediaprefs", "ui/markup"])
+  for (const m of ["core", "base", "world", "serverclock", "audio/audiounlock", "audio/voiceconsent", "edit/inspect", "ui/ui", "mediaprefs"])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: path.join(ENGINE, "test/stubs/sound-listener-stub.mjs") }));
 } });
 

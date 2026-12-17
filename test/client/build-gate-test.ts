@@ -46,9 +46,11 @@ asRole('spectator');
 check('spectator: refused', build.mayEdit() === false);
 asRole('moderator');
 check('moderator (its permissions carry build): permitted', build.mayEdit() === true, JSON.stringify((stub.net as any).myRights));
-// the permission decides, never the role name (build.js mayEdit)
+// the permission decides, never the role name (build.js mayEdit); build needs inspect too (PROTOCOL §7)
+(stub.net as any).myRights = { role: 'custom', permissions: ['build', 'inspect'] };
+check('an unknown role with build and inspect: permitted', build.mayEdit() === true);
 (stub.net as any).myRights = { role: 'custom', permissions: ['build'] };
-check('an unknown role with the build permission: permitted', build.mayEdit() === true);
+check('build without inspect: refused', build.mayEdit() === false);
 (stub.net as any).myRights = { role: 'moderator', permissions: ['kick'] };
 check('a moderator whose permissions lack build: refused', build.mayEdit() === false);
 
@@ -84,6 +86,22 @@ build.setBuildMode(false);
 check('demoted mid-session: LEAVING still works (never trapped)', build.isBuilding() === false);
 build.setBuildMode(true);
 check('...and cannot re-enter afterwards', build.isBuilding() === false);
+
+// Demotion via your-rights while building closes builder mode and says why
+asRole('builder');
+build.setBuildMode(true);
+const h2 = stub.hints.length;
+asRole('basic');
+stub.bus.emit('your-rights', (stub.net as any).myRights);
+check('demotion (your-rights losing build) closes active builder mode', build.isBuilding() === false);
+check('...and tells the user why builder mode closed', stub.hints.slice(h2).some((t: string) => /Builder mode closed/.test(t)), JSON.stringify(stub.hints.slice(h2)));
+
+// Losing inspect while keeping build also closes active builder mode (PROTOCOL §7)
+(stub.net as any).myRights = { role: 'custom', permissions: ['build', 'inspect'] };
+build.setBuildMode(true);
+(stub.net as any).myRights = { role: 'custom', permissions: ['build'] };
+stub.bus.emit('your-rights', (stub.net as any).myRights);
+check('demotion losing inspect (keeping build) also closes active builder mode', build.isBuilding() === false);
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

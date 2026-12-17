@@ -9,24 +9,22 @@ import { fileURLToPath } from 'node:url';
 import { suite } from '../gate/suite.ts';
 const { check, done } = suite('scenegraph-scripts');
 const noop = () => {};
+let canEdit = true;   // edit/writes.js hasBuildRights, as each case sets
 const removed: string[] = [];   // what each remove sent
 let debugAnswer: (opts: any) => Promise<any> = async () => ({ events: [] });
 const sections = new Map<string, (body: HTMLElement) => Promise<void>>();
-class V3 { x = 0; y = 0; z = 0; set() { return this; } copy() { return this; } }
 const worldEntities = new Map<string, any>();
 const modules: any = {
-  'core.js': { THREE: { Vector3: V3 } },
-  'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop } },
-  'edit/selection.js': { selection: () => ({ kind: 'none', ids: [] }), select: noop, clear: noop },
-  'world.js': { entities: worldEntities, metaOf: () => null, bagOf: () => null, avatarMounts: new Map() },
-  'edit/inspect.js': { editorsFor: () => [], commitEdit: () => ({}) },
-  'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false }, net: {} },
-  'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), del: noop },
+  'base.js': { bus: { on: noop, emit: noop } },
+  'edit/selection.js': { selection: () => ({ kind: 'none', ids: [] }), set: noop, clear: noop },
+  'world.js': { entities: worldEntities },
+  'edit/inspect.js': { commitEdit: () => ({}) },
+  'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false } },
+  'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), hasBuildRights: () => canEdit },
   'state.js': { state: {} },
   'realize/models_field.js': { offIn: () => null },
-  'ui/ui.js': { makeSection: (title: string, onOpen: any) => { sections.set(title, onOpen); return { isOpen: true, remove: noop }; }, flashHint: noop, html: String },
+  'ui/ui.js': { makeSection: (title: string, onOpen: any) => { sections.set(title, onOpen); return { isOpen: true, remove: noop }; } },
   'ui/chat.js': { logChat: noop },
-  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } } },
   'ui/plainwords.js': { called: String },
 };
 const at = (name: string) => fileURLToPath(new URL('../../client/lib/' + name, import.meta.url));
@@ -137,17 +135,11 @@ removed.length = 0;
 (body.querySelector('[data-act="unbind"]') as HTMLElement).click();
 check("remove, clicked under a header, removes that header's script", shown === 'lamp/blink' && removed.length === 1 && removed[0] === `remove ${shown}`, JSON.stringify({ shown, removed }));
 
-// a scripts poll that finds a roster change repaints the open scene tree so script badges stay current
-worldEntities.set('lamp', { userData: {} });
-const sceneBody = document.createElement('div');
-debugAnswer = async (o) => (o.scripts ? { events: [script] } : logLine('active', 'ok'));
-await sections.get('🌳 scene')!(sceneBody);
-check("(control) scene tree shows lamp's initial script badge", /📜lamp\/blink/.test(sceneBody.textContent ?? '') && !/📜lamp\/glow/.test(sceneBody.textContent ?? ''), sceneBody.textContent ?? '');
-debugAnswer = async (o) => (o.scripts ? { events: [script, glow] } : logLine('active', 'ok'));
-await poll!();
-check("a scripts poll that finds a new script repaints the scene tree's badges", /📜lamp\/glow/.test(sceneBody.textContent ?? ''), sceneBody.textContent ?? '');
-const prevRow = sceneBody.querySelector('.sg-row');
-await poll!();
-check("a scripts poll with an unchanged roster does not repaint the scene tree", sceneBody.querySelector('.sg-row') === prevRow);
+// without build rights the watched script's log shows, and no remove is offered (#161: the World panel writes only for builders)
+canEdit = false; debugAnswer = async (o) => (o.scripts ? { events: roster } : logLine('active', 'read only'));
+(body.querySelector('.sg-script[data-id="lamp/blink"]') as HTMLElement).click();
+await tick(); await tick();
+check("without build rights the watched script shows, with no remove", header() === 'lamp/blink' && /read only/.test(text()) && !body.querySelector('[data-act="unbind"]'), JSON.stringify({ header: header(), text: text() }));
+
 
 done();
