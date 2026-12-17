@@ -67,8 +67,11 @@ console.log('\n— C. the promise kept: unconfirmed, but on disk —\n');
   const r = run({ SPOOL: spool });
   const rows = readFileSync(spool, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   // two lines and the session's `end` (end rides the spool too, so a restart replays it in order)
+  const cCaps = rows.filter((x) => x?.state === 'queued' && typeof x?.args?.text === 'string' && !x?.args?.end);
   check('the spool holds both lines and the end, all queued',
-    rows.every((x) => x.state === 'queued') && rows.filter((x) => x.args?.text).length === 2 && rows.filter((x) => x.args?.end).length === 1,
+    rows.length === 3 && rows.every((x) => x.state === 'queued')
+      && JSON.stringify(cCaps.map((x) => x.args.text)) === JSON.stringify(['first line', 'second line'])
+      && rows.filter((x) => x.args?.end).length === 1,
     JSON.stringify(rows.map((x) => [x.state, x.args?.text ?? (x.args?.end ? 'end' : '?')])));
   check('the summary calls them unconfirmed, in the spool', /3 unconfirmed \(in the spool\)/.test(r.out), r.out.slice(-400));
   check('the run exits zero', r.code === 0, `exit=${r.code}`);
@@ -92,38 +95,63 @@ for (const [label, second] of [
 console.log('\n— E. the spool goes after the lines are on it, before the end —\n');
 {
   const spool = join(dir, 'spool-end.jsonl');
-  const rowsIn = (p: string) => existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter(Boolean).length : 0;
+  const parseRows = (p: string): any[] => existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }) : [];
+  const isCaptionRow = (x: any) => x?.state === 'queued' && typeof x?.args?.text === 'string' && !x?.args?.end;
+  const isEndRow = (x: any) => x?.state === 'queued' && !!x?.args?.end;
+  const hasBothLines = (xs: any[]) => xs.length === 2 && xs.every(isCaptionRow)
+    && xs[0].args.text === 'first line' && xs[1].args.text === 'second line';
+  const waited = (xs: any[]) => {
+    const caps = xs.filter(isCaptionRow), end = xs.find(isEndRow);
+    return !!end && caps.length === 2 && typeof end.at === 'number'
+      && caps.every((c) => typeof c.at === 'number')
+      && end.at - Math.max(...caps.map((c) => c.at)) >= 1500;
+  };
   // the CLI waits 2 s after the replay before it ends the session: once both
   // lines' rows are on disk, a directory takes the spool's place, so the
   // end's append is the first write to fail. A process stalled past those
   // 2 s misses the window (the end's row lands first), which says nothing
-  // about the CLI, so that attempt is run again, up to three times. The
-  // directory is made beside the spool and renamed onto its path: if the
-  // end's row recreated the file after the spool was moved, that rename
-  // fails, and it is a missed window too, not an aborted suite (#381 bot
-  // review 14). The 2 s itself is the CLI's own fixed wait: holding it
-  // would need a seam in the CLI (review 13), which this test does not add.
-  let rows = 0, caught = false, code: number | null = null, out = '';
-  for (let attempt = 1; attempt <= 3 && !caught; attempt++) {
+  // about the CLI, so that attempt is run again, up to three times. Retry
+  // ONLY on mechanical evidence the product cannot produce: the test's own
+  // monotonic clock saw >= 1500 ms elapse between its last < 2 poll and the
+  // swap/kill (proving the test stalled rather than the CLI buffering or
+  // skipping its wait), plus both expected caption lines and waited() >= 1500 ms.
+  const r = await S.retry('spool-swap', 'missed 2s end-of-session window', {
+    max: 3,
+    inconclusive: (x) => x.missedWindow,
+  }, async () => {
     rmSync(spool, { recursive: true, force: true }); rmSync(`${spool}.lines`, { force: true });
     const proc = Bun.spawn([process.execPath, CLI], { env: envFor({ SPOOL: spool }), stdout: 'pipe', stderr: 'pipe' });
     // polled every 10 ms: the window is the CLI's 2 s
-    rows = (await tryUntil('The spool holds the rows for both caption lines.', () => rowsIn(spool) >= 2 && rowsIn(spool), { ms: 30_000, step: 10 })) ?? rowsIn(spool);
-    let swapped = false;
-    if (rows === 2) {
+    let lastShort = performance.now();
+    await tryUntil('The spool holds the rows for both caption lines.', () => {
+      const n = parseRows(spool).length;
+      if (n < 2) lastShort = performance.now();
+      return n >= 2;
+    }, { ms: 30_000, step: 10 });
+    const before = parseRows(spool);
+    let swapped = false, renameLost = false;
+    if (before.length === 2 && !before.some(isEndRow)) {
       mkdirSync(`${spool}.dir`, { recursive: true });
       renameSync(spool, `${spool}.lines`);
-      try { renameSync(`${spool}.dir`, spool); swapped = true; } catch { /* the end's row made a new file first: missed */ }
+      try { renameSync(`${spool}.dir`, spool); swapped = true; } catch { renameLost = true; /* the end's row made a new file first: missed */ }
     } else proc.kill();
-    code = await proc.exited;
-    out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
-    caught = swapped && rowsIn(`${spool}.lines`) === 2;
+    const testStalled = performance.now() - lastShort >= 1500;
+    const code = await proc.exited;
+    const out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
+    const kept = swapped ? parseRows(`${spool}.lines`) : before;
+    const endInBefore = before.length === 3 && hasBothLines(before.filter(isCaptionRow)) && before.some(isEndRow) && waited(before);
+    const endInKept = swapped && kept.length === 3 && hasBothLines(kept.filter(isCaptionRow)) && kept.some(isEndRow) && waited(kept);
+    const recreated = renameLost ? parseRows(spool) : [];
+    const endRecreated = renameLost && hasBothLines(before) && recreated.some(isEndRow) && waited([...before, ...recreated]);
+    const missedWindow = testStalled && (endInBefore || endInKept || endRecreated);
+    const caught = swapped && hasBothLines(kept);
     rmSync(`${spool}.dir`, { recursive: true, force: true });
-  }
-  check('the spool held both lines, and only them, before it went', caught, `rows=${rows}`);
-  check('the end\'s failed write is said', /session's end queues anyway/.test(out), out.slice(-400));
-  check('the summary says the end is NOT in the spool', /3 unconfirmed \(its end is NOT in the spool: /.test(out), out.slice(-400));
-  check('the run exits non-zero', code === 1, `exit=${code}`);
+    return { rows: before.length, kept, caught, missedWindow, code, out };
+  });
+  check('the spool held both lines, and only them, before it went', r.caught, `rows=${r.rows} kept=${JSON.stringify(r.kept.map((x) => x && [x.state, x.args?.text ?? (x.args?.end ? 'end' : '?')]))}`);
+  check('the end\'s failed write is said', /session's end queues anyway/.test(r.out), r.out.slice(-400));
+  check('the summary says the end is NOT in the spool', /3 unconfirmed \(its end is NOT in the spool: /.test(r.out), r.out.slice(-400));
+  check('the run exits non-zero', r.code === 1, `exit=${r.code}`);
 }
 
 console.log('\n— F. no spool: the summary says the lines are in memory only —\n');
